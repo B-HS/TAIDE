@@ -58,14 +58,41 @@ fn handle_drag(drags: &crate::file_drop::WebDrags, tab: &TabId, event: wry::Drag
     }
 }
 
+#[cfg(target_os = "macos")]
+fn drag_handler(
+    ignores_drops: bool,
+    drags: crate::file_drop::WebDrags,
+    tab: TabId,
+    repaint: egui::Context,
+) -> impl Fn(wry::DragDropEvent) -> bool + 'static {
+    move |event| {
+        if ignores_drops {
+            return false;
+        }
+        let is_kept = handle_drag(&drags, &tab, event);
+        repaint.request_repaint();
+        is_kept
+    }
+}
+
 #[derive(Default)]
 pub struct Views {
     #[cfg(target_os = "macos")]
     children: HashMap<TabId, Child>,
     drags: crate::file_drop::WebDrags,
+    ignores_drops: bool,
 }
 
 impl Views {
+    /// Web views of an auxiliary window, which like the original never subscribes to OS file
+    /// drops: a drag over them stays with the web view's default handling.
+    pub(crate) fn ignoring_drops() -> Self {
+        Self {
+            ignores_drops: true,
+            ..Self::default()
+        }
+    }
+
     pub fn clear(&mut self) {
         #[cfg(target_os = "macos")]
         for (tab, _) in self.children.drain() {
@@ -80,7 +107,7 @@ impl Views {
     #[cfg(target_os = "macos")]
     pub fn sync(
         &mut self,
-        frame: &eframe::Frame,
+        parent: &impl wry::raw_window_handle::HasWindowHandle,
         context: &egui::Context,
         live: &HashMap<TabId, Url>,
         placements: &[Placement],
@@ -146,9 +173,6 @@ impl Views {
                 let crashed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let report_crash = crashed.clone();
                 let repaint = context.clone();
-                let drags = self.drags.clone();
-                let drag_tab = placement.tab.clone();
-                let drag_repaint = context.clone();
                 let view = wry::WebViewBuilder::new()
                     .with_url(placement.source.as_str())
                     .with_bounds(bounds)
@@ -171,12 +195,13 @@ impl Views {
                     })
                     .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
                     .with_download_started_handler(|_, _| false)
-                    .with_drag_drop_handler(move |event| {
-                        let is_kept = handle_drag(&drags, &drag_tab, event);
-                        drag_repaint.request_repaint();
-                        is_kept
-                    })
-                    .build_as_child(frame)
+                    .with_drag_drop_handler(drag_handler(
+                        self.ignores_drops,
+                        self.drags.clone(),
+                        placement.tab.clone(),
+                        context.clone(),
+                    ))
+                    .build_as_child(parent)
                     .map_err(|_| {
                         AppError::Internal("isolated preview web view could not be created".into())
                     })?;
@@ -247,9 +272,9 @@ impl Views {
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn sync(
+    pub fn sync<Parent: ?Sized>(
         &mut self,
-        _: &eframe::Frame,
+        _: &Parent,
         _: &egui::Context,
         _: &HashMap<TabId, Url>,
         placements: &[Placement],
@@ -401,6 +426,26 @@ mod tests {
             &tab,
             wry::DragDropEvent::Over { position }
         ));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn 보조_창_web_view의_drag_처리기는_파일_drag도_앱_drop으로_넘기지_않고_기본_처리에_둔다() {
+        let drags = crate::file_drop::WebDrags::default();
+        let tab = TabId::new();
+        let paths = vec![std::path::PathBuf::from("/synthetic/root/a.txt")];
+        let position = (0, 0);
+        let handler = drag_handler(true, drags.clone(), tab, egui::Context::default());
+        assert!(!handler(wry::DragDropEvent::Enter {
+            paths: paths.clone(),
+            position
+        }));
+        assert!(!drags.is_hovering());
+        assert!(!handler(wry::DragDropEvent::Over { position }));
+        assert!(!handler(wry::DragDropEvent::Drop { paths, position }));
+        assert!(drags.take_dropped().is_empty());
+        assert!(Views::ignoring_drops().ignores_drops);
+        assert!(!Views::default().ignores_drops);
     }
 
     #[test]

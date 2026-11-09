@@ -1533,6 +1533,7 @@ impl NativeApplication {
             );
             let mut proceeded = true;
             let mut close_requested = false;
+            let appearances = self.begin_window_appearances(context, window.viewport);
             context.show_viewport_immediate(
                 window.viewport,
                 crate::auxiliary_windows::builder(title),
@@ -1549,9 +1550,26 @@ impl NativeApplication {
                     self.shell_state.auxiliary_pass_root = None;
                     self.shell.scope = root;
                     self.show_auxiliary_toasts(ui.ctx(), window.viewport);
+                    let native_window = eframe::immediate_viewport_window();
+                    self.apply_terminal_option_as_alt(ui.ctx(), native_window.as_deref());
+                    if let Some((placements, is_enabled)) =
+                        pass.auxiliary_web_placements.remove(&window.viewport)
+                        && proceeded
+                    {
+                        let placed = self.show_auxiliary_preview_web_views(
+                            ui.ctx(),
+                            window.viewport,
+                            placements,
+                            is_enabled,
+                        );
+                        pass.auxiliary_web_placed.extend(placed);
+                    }
                     close_requested = ui.input(|input| input.viewport().close_requested());
                 },
             );
+            if let Some(appearances) = appearances {
+                self.finish_window_appearances(context, appearances);
+            }
             if close_requested && is_live {
                 self.close_auxiliary_window(&window.label);
             }
@@ -1583,7 +1601,12 @@ impl NativeApplication {
         if self.shell_state.overlay_viewport == window.viewport {
             self.shell_state.overlay_viewport = egui::ViewportId::ROOT;
         }
+        self.forget_window_appearances(window.viewport);
+        self.forget_auxiliary_web_views(window.viewport);
         self.toasts.retain(|viewport| viewport != window.viewport);
+        self.terminal_agent_state
+            .option_as_alt
+            .remove(&window.viewport);
         let layouts = self.services.state.layouts.read();
         let documents: Vec<DocumentId> = window
             .layout(&layouts)

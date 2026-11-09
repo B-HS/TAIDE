@@ -1,6 +1,6 @@
 use egui::{Color32, Context, FontId, RawInput, Rect, Ui, Vec2};
 use taide_native_editor::documentation::{Block, Inline, RichDocument, Span};
-use taide_native_ui::editor_markup::{Colors, Provider, show, show_preview};
+use taide_native_ui::editor_markup::{Colors, Provider, show, show_preview, show_preview_blocks};
 use taide_native_ui::editor_surface::EditorAppearance;
 
 const SCREEN: Vec2 = egui::vec2(400.0, 700.0);
@@ -2405,4 +2405,214 @@ fn 항목별_type은_두_표시에서_번호_도형_생략을_그린다() {
             }
         }
     }
+}
+
+fn text_rect(output: &egui::FullOutput, label: &str) -> Rect {
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == label => {
+                Some(Rect::from_min_size(text.pos, text.galley.size()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{label}"))
+}
+
+#[test]
+fn 미리보기_br은_같은_문단의_다음_줄에서_시작하고_연속_br은_빈_줄을_남긴다() {
+    let document = RichDocument {
+        blocks: vec![Block::Paragraph(
+            [
+                text("first line"),
+                vec![Inline::Break],
+                text("second line"),
+                vec![Inline::Break, Inline::Break],
+                text("fourth line"),
+            ]
+            .concat(),
+        )],
+    };
+    let context = Context::default();
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        },
+        |ui| show_preview(ui, &document, &appearance(), colors(), &mut Preview),
+    );
+    output.textures_delta.clear();
+    let first = text_rect(&output, "first line");
+    let second = text_rect(&output, "second line");
+    let fourth = text_rect(&output, "fourth line");
+    let pixel = 1.0 / context.pixels_per_point();
+    assert_eq!(second.left(), first.left());
+    assert_eq!(fourth.left(), first.left());
+    for (advance, lines) in [
+        (second.top() - first.top(), 1.0),
+        (fourth.top() - second.top(), 2.0),
+    ] {
+        assert!(
+            (advance - lines * PARAGRAPH_LINE_HEIGHT).abs() <= pixel,
+            "advance={advance} lines={lines}"
+        );
+    }
+}
+
+#[test]
+fn 미리보기_첫_블록은_자기_위_여백만_쓰고_표와_목록은_여백이_없다() {
+    use taide_native_editor::documentation::{Alignment, ListItem};
+    const PARAGRAPH_MARGIN: f32 = 8.0;
+    const LARGE_HEADING_MARGIN: f32 = 16.0;
+    const SMALL_HEADING_MARGIN: f32 = 12.0;
+    const RULE_MARGIN: f32 = 16.0;
+    const RENDER_PASSES: usize = 2;
+    let cases = [
+        (Block::Paragraph(text("first")), PARAGRAPH_MARGIN),
+        (
+            Block::Heading {
+                level: 1,
+                contents: text("first"),
+            },
+            LARGE_HEADING_MARGIN,
+        ),
+        (
+            Block::Heading {
+                level: 3,
+                contents: text("first"),
+            },
+            SMALL_HEADING_MARGIN,
+        ),
+        (
+            Block::Code {
+                language: String::new(),
+                text: "first".into(),
+                style: Default::default(),
+            },
+            PARAGRAPH_MARGIN,
+        ),
+        (Block::Rule, RULE_MARGIN),
+        (
+            Block::Quote(vec![Block::Paragraph(text("first"))]),
+            PARAGRAPH_MARGIN,
+        ),
+        (
+            Block::List {
+                start: None,
+                items: vec![ListItem {
+                    checked: None,
+                    ordinal: None,
+                    marker_style: None,
+                    blocks: vec![Block::Inline(text("first"))],
+                }],
+                style: Default::default(),
+            },
+            0.0,
+        ),
+        (
+            Block::Table {
+                columns: vec![Alignment::Default],
+                header: vec![text("first")],
+                rows: vec![vec![text("cell")]],
+                layout: None,
+            },
+            0.0,
+        ),
+    ];
+    for (block, margin) in cases {
+        let document = RichDocument {
+            blocks: vec![block, Block::Paragraph(text("after"))],
+        };
+        let context = Context::default();
+        let mut origin = 0.0;
+        let mut block_rects = Vec::new();
+        for _ in 0..RENDER_PASSES {
+            let mut output = context.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                    ..Default::default()
+                },
+                |ui| {
+                    origin = ui.max_rect().top();
+                    block_rects =
+                        show_preview_blocks(ui, &document, &appearance(), colors(), &mut Preview);
+                },
+            );
+            output.textures_delta.clear();
+        }
+        assert_eq!(block_rects.len(), 2, "{:?}", document.blocks[0]);
+        assert_eq!(
+            block_rects[0].top() - origin,
+            margin,
+            "{:?}",
+            document.blocks[0]
+        );
+    }
+}
+
+#[test]
+fn 미리보기_목록은_list와_listitem_접근성_역할로_항목을_묶는다() {
+    use egui::accesskit::Role;
+    use taide_native_editor::documentation::ListItem;
+    let item = |label: &str, blocks: Vec<Block>| ListItem {
+        checked: None,
+        ordinal: None,
+        marker_style: None,
+        blocks: [vec![Block::Inline(text(label))], blocks].concat(),
+    };
+    let document = RichDocument {
+        blocks: vec![Block::List {
+            start: None,
+            items: vec![
+                item(
+                    "outer first",
+                    vec![Block::List {
+                        start: Some(1),
+                        items: vec![item("nested", Vec::new())],
+                        style: Default::default(),
+                    }],
+                ),
+                item("outer second", Vec::new()),
+            ],
+            style: Default::default(),
+        }],
+    };
+    let context = Context::default();
+    context.enable_accesskit();
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        },
+        |ui| show_preview(ui, &document, &appearance(), colors(), &mut Preview),
+    );
+    output.textures_delta.clear();
+    let tree = output.platform_output.accesskit_update.as_ref().unwrap();
+    let nodes = tree
+        .nodes
+        .iter()
+        .map(|(id, node)| (*id, node))
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut item_counts = tree
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::List)
+        .map(|(_, list)| {
+            assert!(
+                list.children()
+                    .iter()
+                    .all(|child| nodes[child].role() == Role::ListItem)
+            );
+            list.children().len()
+        })
+        .collect::<Vec<_>>();
+    item_counts.sort_unstable();
+    assert_eq!(item_counts, vec![1, 2]);
+    assert!(
+        tree.nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::ListItem)
+            .all(|(_, item)| !item.children().is_empty())
+    );
 }

@@ -16,6 +16,8 @@ use taide_runtime::AppServices;
 use crate::application::{AppSurfaces, MAX_DOCUMENTS, NativeApplication};
 use crate::host::{HostCommand, HostReply, HostWorker};
 
+pub(crate) const AUXILIARY_WEB_PARENT_UNAVAILABLE: &str =
+    "auxiliary preview window has no native parent";
 const WEB_CONNECTIONS: usize = 16;
 const WEB_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 const WEB_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -61,6 +63,7 @@ pub(crate) struct State {
     pub(crate) helper_executable: PathBuf,
     pub(crate) web_previews: crate::preview_web_cache::Cache,
     pub(crate) web_views: crate::preview_web_view::Views,
+    pub(crate) auxiliary_web_views: HashMap<egui::ViewportId, crate::preview_web_view::Views>,
     pub(crate) open_with: crate::open_with::Registry,
     pub(crate) previews: crate::preview::Cache,
     pub(crate) hwp_previews: crate::preview_hwp::Cache,
@@ -609,37 +612,19 @@ impl NativeApplication {
             .into_iter()
             .flat_map(|kind| self.preview_tab_paths(kind))
             .collect::<HashMap<_, _>>();
-            let restyled = self
-                .preview_state
-                .web_views
-                .evaluate(
-                    &media.keys().cloned().collect(),
-                    &crate::preview_web_media::restyle_script(appearance),
-                )
-                .into_iter()
+            let tabs = media.keys().cloned().collect();
+            let script = crate::preview_web_media::restyle_script(appearance);
+            let restyled = std::iter::once(&self.preview_state.web_views)
+                .chain(self.preview_state.auxiliary_web_views.values())
+                .flat_map(|views| views.evaluate(&tabs, &script))
                 .filter_map(|tab| media.get(&tab).cloned())
                 .collect();
             self.preview_state.web_previews.restyle_media(&restyled);
         }
     }
 
-    pub(crate) fn show_preview_web_views(
-        &mut self,
-        context: &egui::Context,
-        frame: &mut eframe::Frame,
-        web_placements: Vec<crate::preview_web_view::Placement>,
-        is_enabled: bool,
-    ) {
-        let paths = self.web_preview_paths();
-        let open = self.preview_state.web_views.open_tabs();
-        self.preview_state
-            .web_previews
-            .release_restyled(web_placements.iter().filter_map(|placement| {
-                paths
-                    .get(&placement.tab)
-                    .map(|path| (path.as_str(), open.contains(&placement.tab)))
-            }));
-        let live = paths
+    fn live_web_sources(&self, paths: &HashMap<TabId, String>) -> HashMap<TabId, url::Url> {
+        paths
             .iter()
             .filter_map(|(tab, path)| {
                 self.preview_state
@@ -648,9 +633,11 @@ impl NativeApplication {
                     .cloned()
                     .map(|source| (tab.clone(), source))
             })
-            .collect();
-        let web_enabled = is_enabled
-            && !self.commands_state.keybindings.is_open()
+            .collect()
+    }
+
+    fn is_web_view_unobstructed(&self, context: &egui::Context) -> bool {
+        !self.commands_state.keybindings.is_open()
             && !self.commands_state.palette.is_open()
             && self.pending_tab_close.is_none()
             && self.explorer_search_state.pending_entry_delete.is_none()
@@ -658,20 +645,101 @@ impl NativeApplication {
             && !egui::DragAndDrop::has_any_payload(context)
             && !taide_native_ui::project_drag::is_dragging(context)
             && !self.is_any_window_tab_dragging(context)
+    }
+
+    fn fail_web_renderer(
+        &mut self,
+        paths: &HashMap<TabId, String>,
+        web_placements: Vec<crate::preview_web_view::Placement>,
+        error: AppError,
+    ) {
+        for placement in web_placements {
+            if let Some(path) = paths.get(&placement.tab) {
+                self.preview_state.web_previews.renderer_failed(path);
+            }
+        }
+        self.status = Some(error.to_string());
+    }
+
+    pub(crate) fn show_preview_web_views(
+        &mut self,
+        context: &egui::Context,
+        frame: &mut eframe::Frame,
+        web_placements: Vec<crate::preview_web_view::Placement>,
+        auxiliary_placed: Vec<(TabId, bool)>,
+        is_enabled: bool,
+    ) {
+        let paths = self.web_preview_paths();
+        let open = self.preview_state.web_views.open_tabs();
+        self.preview_state.web_previews.release_restyled(
+            web_placements
+                .iter()
+                .map(|placement| (placement.tab.clone(), open.contains(&placement.tab)))
+                .chain(auxiliary_placed)
+                .filter_map(|(tab, has_view)| {
+                    paths.get(&tab).map(|path| (path.as_str(), has_view))
+                }),
+        );
+        let live = self.live_web_sources(&paths);
+        let web_enabled = is_enabled
+            && self.is_web_view_unobstructed(context)
             && !crate::file_drop::is_hovering(context)
             && !self.preview_state.web_views.drags().is_hovering();
         if let Err(error) =
             self.preview_state
                 .web_views
-                .sync(frame, context, &live, &web_placements, web_enabled)
+                .sync(&*frame, context, &live, &web_placements, web_enabled)
         {
             self.preview_state.web_views.clear();
-            for placement in web_placements {
-                if let Some(path) = paths.get(&placement.tab) {
-                    self.preview_state.web_previews.renderer_failed(path);
-                }
-            }
-            self.status = Some(error.to_string());
+            self.fail_web_renderer(&paths, web_placements, error);
+        }
+    }
+
+    /// Places the web views an auxiliary window's pass laid out in that window, which only
+    /// exists as a parent while its immediate viewport runs. Returns each placed tab and whether
+    /// it already had a web view, for the frame's restyled media release.
+    pub(crate) fn show_auxiliary_preview_web_views(
+        &mut self,
+        context: &egui::Context,
+        viewport: egui::ViewportId,
+        web_placements: Vec<crate::preview_web_view::Placement>,
+        is_enabled: bool,
+    ) -> Vec<(TabId, bool)> {
+        let paths = self.web_preview_paths();
+        let live = self.live_web_sources(&paths);
+        let web_enabled = is_enabled && self.is_web_view_unobstructed(context);
+        let views = self
+            .preview_state
+            .auxiliary_web_views
+            .entry(viewport)
+            .or_insert_with(crate::preview_web_view::Views::ignoring_drops);
+        let open = views.open_tabs();
+        let placed = web_placements
+            .iter()
+            .map(|placement| (placement.tab.clone(), open.contains(&placement.tab)))
+            .collect();
+        let result = match eframe::immediate_viewport_window() {
+            Some(window) => views.sync(&*window, context, &live, &web_placements, web_enabled),
+            None if web_placements.is_empty() => Ok(()),
+            None => Err(AppError::Internal(AUXILIARY_WEB_PARENT_UNAVAILABLE.into())),
+        };
+        if let Err(error) = result {
+            views.clear();
+            self.fail_web_renderer(&paths, web_placements, error);
+        }
+        placed
+    }
+
+    pub(crate) fn forget_auxiliary_web_views(&mut self, viewport: egui::ViewportId) {
+        if let Some(mut views) = self.preview_state.auxiliary_web_views.remove(&viewport) {
+            views.clear();
+        }
+    }
+
+    pub(crate) fn clear_preview_web_views(&mut self) {
+        self.preview_state.web_views.clear();
+        for views in self.preview_state.auxiliary_web_views.values_mut() {
+            views.clear();
         }
     }
 

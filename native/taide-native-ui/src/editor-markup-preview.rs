@@ -679,7 +679,9 @@ fn flow_blocks(
     provider: &mut (impl Provider + ?Sized),
     trim_edges: bool,
 ) {
-    flow_blocks_with_prefix(ui, contents, appearance, colors, provider, trim_edges, None);
+    flow_blocks_with_prefix(
+        ui, contents, appearance, colors, provider, trim_edges, None, None,
+    );
 }
 
 fn flow_blocks_with_prefix(
@@ -690,6 +692,7 @@ fn flow_blocks_with_prefix(
     provider: &mut (impl Provider + ?Sized),
     trim_edges: bool,
     prefix: Option<bool>,
+    mut block_rects: Option<&mut Vec<egui::Rect>>,
 ) {
     let mut previous_margin = 0.0f32;
     let mut is_first = true;
@@ -697,13 +700,16 @@ fn flow_blocks_with_prefix(
         let edges = flow::edges(block);
         if edges.through {
             previous_margin = previous_margin.max(edges.top).max(edges.bottom);
+            if let Some(block_rects) = block_rects.as_deref_mut() {
+                block_rects.push(egui::Rect::NOTHING);
+            }
             continue;
         }
         if !is_first || !trim_edges {
             ui.add_space(previous_margin.max(edges.top));
         }
         is_first = false;
-        ui.push_id(index, |ui| match block {
+        let shown = ui.push_id(index, |ui| match block {
             Block::Inline(contents) => {
                 if index == 0
                     && let Some(checked) = prefix
@@ -805,6 +811,9 @@ fn flow_blocks_with_prefix(
                 items,
                 style,
             } => {
+                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    node.set_role(egui::accesskit::Role::List)
+                });
                 let mut previous = 0.0f32;
                 for (index, item) in items.iter().enumerate() {
                     let item_edges = flow::group(&item.blocks);
@@ -812,6 +821,9 @@ fn flow_blocks_with_prefix(
                         ui.add_space(previous.max(item_edges.top))
                     }
                     ui.push_id(index, |ui| {
+                        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                            node.set_role(egui::accesskit::Role::ListItem)
+                        });
                         egui::Frame::new()
                             .inner_margin(Margin {
                                 left: LIST_INDENT,
@@ -869,6 +881,7 @@ fn flow_blocks_with_prefix(
                                             provider,
                                             true,
                                             Some(checked),
+                                            None,
                                         );
                                         return;
                                     }
@@ -1116,6 +1129,9 @@ fn flow_blocks_with_prefix(
                 );
             }
         });
+        if let Some(block_rects) = block_rects.as_deref_mut() {
+            block_rects.push(shown.response.rect);
+        }
         previous_margin = edges.bottom;
     }
     if !trim_edges {
@@ -1129,9 +1145,21 @@ pub(super) fn show(
     appearance: &EditorAppearance,
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
-) {
+) -> Vec<egui::Rect> {
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        blocks(ui, &document.blocks, appearance, colors, provider);
-    });
+        let mut block_rects = Vec::with_capacity(document.blocks.len());
+        flow_blocks_with_prefix(
+            ui,
+            &document.blocks,
+            appearance,
+            colors,
+            provider,
+            false,
+            None,
+            Some(&mut block_rects),
+        );
+        block_rects
+    })
+    .inner
 }

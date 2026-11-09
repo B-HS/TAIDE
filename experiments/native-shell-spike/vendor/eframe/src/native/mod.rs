@@ -1,6 +1,7 @@
 mod app_icon;
 mod epi_integration;
 mod event_loop_context;
+pub mod immediate;
 #[cfg(feature = "preserve_empty_paste_shortcuts")]
 mod paste_shortcuts;
 pub mod run;

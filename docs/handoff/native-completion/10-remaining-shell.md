@@ -312,6 +312,7 @@ assert!(application.take_result().is_ok());
 
 - 2는 vendored eframe Cargo 파일 변경이라 P18 허락이 필요합니다. 허락 전에는 1만 하고 행 비고에 "셀 공유 검사 대기(P18)"를 적습니다.
 - 실기는 배치 31(P23, 사용자 GUI 실행).
+- 갱신(2026-11-09): (d) 1번 완료. `window_state::exit_result`·`WINDOW_NOT_CREATED`를 `APP/window-state.rs`로 옮기고 `main.rs`가 호출합니다. 검사는 (e) 1의 이름 그대로 4사례 + 생성 실패와 eframe 오류가 함께일 때 생성 실패 우선을 단언합니다(`window_state::tests` 14 통과). 2번(셀 공유 검사)은 P18 대기라 행은 partial입니다(`docs/quality-assurance/2026-11-09-native-lane-misc-aux-window.md`).
 
 ---
 
@@ -392,6 +393,8 @@ assert!(application.take_result().is_ok());
 - P20(저장소 밖 crate 소스 확인)은 하위 항목 4만 막습니다.
 - 구문 색 창별 분리 범위는 메인 결정입니다((d) 1.8).
 - 실기는 배치 31(P23).
+- 갱신(2026-11-09): (d) 1(theme preview)·2(WKWebView 배치)는 구현·검사했습니다. 1은 교환 함수를 `swap_presentation_appearances`, 창별 교환을 `begin/finish_window_appearances`로 두었고 캐시는 테마 재적재 응답 성공 때 비웁니다. 2는 vendored eframe에 창 핸들(`immediate_viewport_window`)만 추가했고 placement를 `WindowPass.auxiliary_web_placements`로 그 창 콜백에 넘깁니다. 부모 창이 없으면(glow·headless) 메인 sync 실패처럼 renderer 실패로 둡니다. 3(터미널 raw input)은 하지 않았습니다. 이 절의 설계가 빠뜨린 점: `terminal_surface` `capture_mouse`(2166·2182행)와 wheel 경로(2425행)가 `context.viewport_id()`·`context.layer_id_at(..)`를 써서 hook 시점에는 부모(ROOT) viewport의 layer를 봅니다. egui에는 viewport를 지정한 최상위 layer 조회 공개 API가 없어(`Context::layer_id_at`·`Memory::areas`는 현재 viewport만) vendored egui-input에 읽기 전용 조회를 더할지 결정이 필요합니다(결정 6 A는 eframe만 허용). 행은 partial입니다(`docs/quality-assurance/2026-11-09-native-lane-misc-aux-window.md`).
+- 갱신(2026-11-09, 리뷰 반영): 2의 자동 검사는 headless라 부모 창 없는 실패 경로(`AUXILIARY_WEB_PARENT_UNAVAILABLE`)·배치 라우팅·창 닫힘 해제까지입니다. 자식 WKWebView가 생겨 그 창 bounds에 놓이는 성공 경로는 코드 확인과 실기(P23)에 남습니다. 그 App 검사는 늦은 감시 사건이 주입 source를 지우면 다시 주입해 관찰하도록 고쳤습니다(같은 QA 7절).
 
 ---
 

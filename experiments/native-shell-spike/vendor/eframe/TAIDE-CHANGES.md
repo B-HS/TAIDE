@@ -25,3 +25,9 @@ logic-only 호출은 egui UI pass 없이 필터링된 RawInput을 다음 호출�
 대상은 `src/native/run.rs`와 `src/lib.rs`입니다. `create_native`가 돌려주는 `EframeWinitApplication`을 앱이 직접 `run_app`으로 돌리면, 창 생성 뒤 그리기 등에서 난 오류는 `WinitAppWrapper.return_result`에 기록되고 event loop만 끝나 호출자는 그 오류를 받을 길이 없었습니다(앱 종료 코드 0).
 
 수정은 `return_result`를 `Rc<RefCell<Result>>`(`SharedResult`)로 바꾸고 `EframeWinitApplication`이 같은 셀을 들게 한 것입니다. `create_wgpu`·`create_glow`는 `EframeWinitApplication`을 직접 만들어 돌려주고 `create_native`는 그것을 그대로 반환합니다. 새 공개 함수 `EframeWinitApplication::take_result`가 셀의 오류를 꺼내고 `Ok(())`를 남깁니다. 원본 `run_native`의 `run_and_return` 경로는 같은 셀에서 꺼내므로 동작이 같습니다. 이벤트 처리·종료 순서는 바꾸지 않았습니다. eframe의 dev-dependency(`directories`)가 lock에 없어 vendored crate 단위 검사는 `--locked --offline`으로 돌릴 수 없고, 앱 `main.rs`가 결과를 돌려주는 경로와 실제 오류 종료는 `docs/quality-assurance/2026-11-02-native-lane-shell-windows-layers.md`에서 추적합니다. wasm 빌드는 `native` 모듈을 포함하지 않습니다.
+
+## 2026-11-09 immediate viewport의 창 핸들
+
+대상은 새 `src/native/immediate.rs`, `src/native/mod.rs`, `src/native/wgpu_integration.rs`, `src/lib.rs`입니다. 앱 보조 창은 `show_viewport_immediate`로 그리는데, 원본 eframe은 그 창의 winit `Window`를 앱에 넘기지 않아 보조 창에 자식 web view(WKWebView)를 붙일 부모가 없었습니다(`eframe::Frame`은 root 창 핸들만 가짐).
+
+수정은 `render_immediate_viewport`가 `take_egui_input` 뒤 그 viewport의 `Arc<Window>`를 복제해 두고, `egui_ctx.run_ui` 동안 thread-local에 넣었다가 끝나면 이전 값으로 되돌리는 것입니다(guard의 `Drop`으로 되돌리므로 다시 들어오는 immediate viewport도 자기 창을 보고 나오면 바깥 창이 복원됩니다). 새 공개 함수 `eframe::immediate_viewport_window()`가 지금 UI pass가 도는 immediate viewport의 창을 돌려주고, 그 밖에서는 `None`입니다. 입력 수집·그리기·출력 처리 순서는 바꾸지 않았습니다. glow backend는 기록하지 않아 항상 `None`입니다. headless 검사는 eframe 렌더러를 쓰지 않으므로 이 경로를 직접 실행할 수 없고, 앱 쪽 검사와 실기 항목은 `docs/quality-assurance/2026-11-09-native-lane-misc-aux-window.md`에서 추적합니다. wasm 빌드는 `native` 모듈을 포함하지 않습니다.

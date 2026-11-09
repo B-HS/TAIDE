@@ -323,6 +323,7 @@ workflow 작업자 셸 규칙(변수 대입·`cd`·파이프 금지)에 맞춰 �
 
 - `terminal-agent-19` "Option-as-Meta(`macOptionIsMeta`)", `partial`, 근거 묶음 `terminal-base`(기능표 312행).
 - 비고 요약: 일반 Option 문자 키는 ESC 접두로 보내고 조합 문자를 버림(검사 통과). 남은 것: dead key는 터미널 포커스 중 IME 허용 상태라 `Ime::Preedit`만 와서 ESC 접두가 나가지 않음. 근본 수정 후보는 winit `OptionAsAlt` 전환. 근거 QA `2026-11-02-native-lane-terminal-agent-terminal-core.md` 수정 절 "19: complete → partial".
+- 갱신(2026-11-09): (d) 1단계(메인 창)와 2단계(보조 창)를 구현하고 (e) 1~3 검사가 통과했습니다. 행은 (f)대로 `partial`이고 남은 것은 실기(P23)뿐입니다. 3번 호출은 `frame.winit_window().map(Arc::as_ref)`, 2단계 창 핸들은 misc lane aux-window 묶음의 `eframe::immediate_viewport_window()`를 씁니다. 근거 `docs/quality-assurance/2026-11-09-native-lane-misc-terminal.md`.
 
 #### (b) 원본 TS 동작
 
@@ -455,6 +456,7 @@ self.apply_terminal_option_as_alt(ui.ctx(), native_window.as_deref());
 #### (g) 막는 요소와 처리
 
 - 2단계 선행(shell-5): vendored eframe 변경은 shell 영역이 만듭니다(10번 문서 3.2). 그 전에는 1단계만 하고 행을 partial로 둡니다.
+- 갱신(2026-11-09): 2단계가 쓰는 `eframe::immediate_viewport_window()`(wgpu, 보조 창 콜백 안에서만 `Some`)는 misc lane aux-window 묶음에서 만들었습니다(`TAIDE-CHANGES.md` 2026-11-09, `docs/quality-assurance/2026-11-09-native-lane-misc-aux-window.md`). shell-5는 보조 창 터미널 raw input(vendored egui-input 결정 대기) 때문에 partial이지만 창 핸들 선행조건은 충족됐습니다.
 - 실기(배치 31, P23 사용자 허락): GUI 실행·합성 OS 입력은 작업자 금지입니다. 확인 항목: 포커스된 터미널에서 `cat -v`로 Option+B → `^[b`, Option+E/U/I/N/\` → `^[e` 등, Option+Shift+E → `^[E`, 편집기·팔레트에서 Option+E는 여전히 `é` 조합, 한글 입력 소스에서 Option+키(원본은 keyCode 기준 `ESC + 라틴 글자`), 오른쪽 Option, 터미널 포커스 전환 직후 첫 키, 보조 창 터미널.
 - 실기에서 dead key가 여전히 조합되면: (c) 미검증 위험이 실제라는 뜻입니다. 행을 partial로 두고 메인에게 한 번에 묻습니다 — A안(추천: winit를 vendor해 OptionAsAlt가 적용된 사건은 `interpretKeyEvents`를 건너뛰게 함, P22 허락 필요) / B안(차이를 비고에 남기고 partial 유지).
 - 기존 동작 보존: Ctrl+Option(`key_input`의 ctrl 분기), Cmd 조합, Option+방향키(`\x1b[1;3D`)는 `replace_event`가 ctrl·cmd 조합을 바꾸지 않고(1116-1117) 방향키 글자는 기본 글자와 같아 그대로입니다. 기존 통합 검사가 이 바이트를 계속 확인합니다.
@@ -467,6 +469,7 @@ self.apply_terminal_option_as_alt(ui.ctx(), native_window.as_deref());
 
 - `terminal-agent-55` "훅 설치·제거·상태 UI(설정)", `unwired`, 근거 묶음 `integrations`(기능표 348행). 비고는 "서비스/프로토콜/카탈로그는 있으나 … 소비자는 연결되지 않았습니다"라는 오래된 일반 문구입니다.
 - 같은 기능 행: settings-17 `complete`(기능표 566행, lane settings S1, 병합 `3864e1db`). lane 사양 결정 1 A안대로 settings 영역이 구현했고 이 행은 갱신만 남았습니다.
+- 갱신(2026-11-09): (d) 1의 근거를 재실행해 통과했고(앱 [A] 포함 settings 30건, UI hooks·알림 8건) 기능표 행을 `complete`로 갱신했습니다. 코드 변경은 없습니다. 근거 `docs/quality-assurance/2026-11-09-native-lane-misc-terminal.md`.
 
 #### (b) 원본 TS 동작
 
@@ -580,6 +583,7 @@ self.apply_terminal_option_as_alt(ui.ctx(), native_window.as_deref());
 
 - `terminal-agent-64` "설정 화면의 테스트 알림·시스템 설정 열기", `missing`, 근거 묶음 `terminal-base`(기능표 357행). 비고는 "… 알림 설정 버튼/안내의 실제 native 표면은 없습니다"라는 낡은 문구입니다.
 - 같은 기능 행: settings-21 `complete`(570행), settings-22 `partial`(571행, 남은 것: 전달 성공·플랫폼 오류 [A]), settings-82 `complete`(631행, DEV 안내).
+- 갱신(2026-11-09): settings-22는 이미 `complete`(2026-11-04, [A] `실제_시험_알림은_창_포커스가_없으면_가짜_플랫폼에_한번_보내고_첫전달_안내없이_성공을_알리며_플랫폼_오류를_알린다`)라 (d) "순서 판단"대로 1·2를 건너뛰고 근거 재실행 뒤 이 행만 `complete`로 갱신했습니다. 코드 변경은 없습니다. 근거 `docs/quality-assurance/2026-11-09-native-lane-misc-terminal.md`.
 
 #### (b) 원본 TS 동작
 

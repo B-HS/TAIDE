@@ -107,6 +107,13 @@ pub(crate) struct State {
     pub(crate) status_ide_icons: crate::status_ide::Icons,
     pub(crate) command_colors: Option<taide_native_terminal::CommandColors>,
     pub(crate) cli_status: Option<CliInstallStatus>,
+    pub(crate) option_as_alt: std::collections::HashMap<egui::ViewportId, OptionAsAltState>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct OptionAsAltState {
+    pub(crate) is_wanted: bool,
+    pub(crate) applied: Option<bool>,
 }
 
 pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Option<HostReply> {
@@ -626,6 +633,41 @@ impl NativeApplication {
         ) {
             self.status = Some(error.to_string());
         }
+    }
+
+    pub(crate) fn apply_terminal_option_as_alt(
+        &mut self,
+        context: &egui::Context,
+        window: Option<&winit::window::Window>,
+    ) {
+        let is_wanted = self
+            .terminal_agent_state
+            .terminal_views
+            .has_keyboard_focus(context);
+        let state = self
+            .terminal_agent_state
+            .option_as_alt
+            .entry(context.viewport_id())
+            .or_default();
+        state.is_wanted = is_wanted;
+        let Some(window) = window else {
+            return;
+        };
+        if state.applied == Some(is_wanted) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use winit::platform::macos::{OptionAsAlt, WindowExtMacOS};
+            window.set_option_as_alt(if is_wanted {
+                OptionAsAlt::Both
+            } else {
+                OptionAsAlt::None
+            });
+            state.applied = Some(is_wanted);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = window;
     }
 }
 

@@ -548,12 +548,14 @@ impl NativeApplication {
                 status_ide_icons,
                 command_colors: None,
                 cli_status: None,
+                option_as_alt: HashMap::new(),
             },
             preview_state: domains::preview::State {
                 web_bridge: Some(web_bridge),
                 helper_executable,
                 web_previews: crate::preview_web_cache::Cache::default(),
                 web_views: crate::preview_web_view::Views::default(),
+                auxiliary_web_views: HashMap::new(),
                 open_with: crate::open_with::Registry::default(),
                 previews: crate::preview::Cache::default(),
                 hwp_previews: crate::preview_hwp::Cache::default(),
@@ -674,6 +676,7 @@ impl NativeApplication {
                 sections_ports: Arc::new(crate::settings_ports::Ports::default()),
                 sections_events: settings_events,
                 reported_failures: Default::default(),
+                window_appearances: Default::default(),
             },
             toasts,
             toast_theme,
@@ -1055,7 +1058,7 @@ impl NativeApplication {
         self.clear_builtin_json();
         let syntax = self.editor_syntax.disconnect();
         self.preview_state.web_previews.invalidate_all();
-        self.preview_state.web_views.clear();
+        self.clear_preview_web_views();
         let drafts = self.drafts();
         let services = self.services.clone();
         let repaint = context.clone();
@@ -1391,6 +1394,9 @@ pub(crate) struct WindowPass {
     web_placements: Vec<crate::preview_web_view::Placement>,
     root_enabled: bool,
     overlay: egui::ViewportId,
+    auxiliary_web_placements:
+        HashMap<egui::ViewportId, (Vec<crate::preview_web_view::Placement>, bool)>,
+    auxiliary_web_placed: Vec<(TabId, bool)>,
 }
 
 impl NativeApplication {
@@ -1429,9 +1435,12 @@ impl NativeApplication {
             web_placements: Vec::new(),
             root_enabled: false,
             overlay: self.overlay_viewport(&context),
+            auxiliary_web_placements: HashMap::new(),
+            auxiliary_web_placed: Vec::new(),
         };
         let main_proceeded = self.show_window(ui, frame, &mut pass);
         let auxiliary_proceeded = self.show_auxiliary_windows(&context, frame, &mut pass);
+        self.apply_terminal_option_as_alt(&context, frame.winit_window().map(Arc::as_ref));
         self.shell_state.app_menu.finish_child_passes();
         self.finish_window_frames(&context);
         if main_proceeded && auxiliary_proceeded {
@@ -2068,6 +2077,9 @@ impl NativeApplication {
             self.shell_state
                 .auxiliary_windows
                 .set_focused_editor(context.viewport_id(), new_focus);
+            frame_pass
+                .auxiliary_web_placements
+                .insert(context.viewport_id(), (web_placements, is_enabled));
         }
         for error in settings_output.settings_errors {
             self.toasts
@@ -2307,10 +2319,17 @@ impl NativeApplication {
         let WindowPass {
             web_placements,
             root_enabled: is_enabled,
+            auxiliary_web_placed,
             ..
         } = frame_pass;
         self.flush_persistence(context);
-        self.show_preview_web_views(context, frame, web_placements, is_enabled);
+        self.show_preview_web_views(
+            context,
+            frame,
+            web_placements,
+            auxiliary_web_placed,
+            is_enabled,
+        );
         let toast_position = self.services.state.settings.read().toast_position.clone();
         let toast_enabled = self.toast_interaction_enabled();
         if let Err(error) = self.toasts.main().show(
@@ -2355,7 +2374,7 @@ impl NativeApplication {
         self.clear_builtin_json();
         let syntax = self.editor_syntax.disconnect();
         self.preview_state.web_previews.invalidate_all();
-        self.preview_state.web_views.clear();
+        self.clear_preview_web_views();
         let drafts = self.drafts();
         let services = self.services.clone();
         self.runtime.block_on(async move {

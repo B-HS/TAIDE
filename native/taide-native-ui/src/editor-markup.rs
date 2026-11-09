@@ -85,7 +85,19 @@ pub fn show_preview(
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
 ) {
-    preview::show(ui, document, appearance, colors, provider);
+    show_preview_blocks(ui, document, appearance, colors, provider);
+}
+
+/// Shows a Markdown preview and returns the rect of every top-level block in
+/// `document.blocks` order; blocks that collapse to nothing get [`egui::Rect::NOTHING`].
+pub fn show_preview_blocks(
+    ui: &mut Ui,
+    document: &RichDocument,
+    appearance: &EditorAppearance,
+    colors: Colors,
+    provider: &mut (impl Provider + ?Sized),
+) -> Vec<egui::Rect> {
+    preview::show(ui, document, appearance, colors, provider)
 }
 
 pub(crate) fn unwrapped_width(
@@ -446,7 +458,13 @@ fn inlines(
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
+        let line_height = if heading {
+            size * HEADING_LINE_HEIGHT
+        } else {
+            appearance.line_height
+        };
         let mut grouped_until = 0;
+        let mut is_row_empty = true;
         for (index, inline) in contents.iter().enumerate() {
             if index < grouped_until { continue; }
             if code_frame && let Inline::Text(span) = inline && span.style.code && let Some(element) = span.code_element {
@@ -454,6 +472,7 @@ fn inlines(
                 if count > 1 {
                     egui::Frame::new().fill(colors.code_background).corner_radius(preview::CORNER_RADIUS).inner_margin(preview::INLINE_CODE_PADDING).show(ui, |ui| inlines(ui, &contents[index..index+count], appearance, colors, provider, size, heading, false, weight, true));
                     grouped_until = index + count;
+                    is_row_empty = false;
                     continue;
                 }
             }
@@ -464,11 +483,7 @@ fn inlines(
                             ui, span.style, appearance, size, weight, is_preview,
                         ))
                         .color(colors.foreground)
-                        .line_height(Some(if heading {
-                            size * HEADING_LINE_HEIGHT
-                        } else {
-                            appearance.line_height
-                        }));
+                        .line_height(Some(line_height));
                     if span.style.italic {
                         text = text.italics();
                     }
@@ -537,9 +552,13 @@ fn inlines(
                     }
                 }
                 Inline::Break => {
+                    if is_row_empty {
+                        ui.allocate_exact_size(egui::vec2(0.0, line_height), egui::Sense::hover());
+                    }
                     ui.end_row();
                 }
             }
+            is_row_empty = matches!(inline, Inline::Break);
         }
     });
 }

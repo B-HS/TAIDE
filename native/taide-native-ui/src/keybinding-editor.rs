@@ -521,6 +521,12 @@ impl Editor {
     pub fn set_appearance(&mut self, appearance: Appearance) {
         self.appearance = appearance;
     }
+
+    /// Replaces the appearance and returns the previous one, so a window can draw with its
+    /// own theme and hand the shared one back.
+    pub fn swap_appearance(&mut self, appearance: Appearance) -> Appearance {
+        std::mem::replace(&mut self.appearance, appearance)
+    }
     pub fn is_capturing(&self) -> bool {
         self.open && self.capture.target.is_some()
     }

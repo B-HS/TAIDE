@@ -52,6 +52,48 @@ fn kbd와_samp는_monospace지만_code_요소_박스가_아니다() {
 }
 
 #[test]
+fn 앵커는_id를_name보다_먼저_찾고_최상위_블록_위치와_숨김_제외를_보존한다() {
+    const BLOCK_COUNT: usize = 6;
+    let (document, anchors) = parse_with_anchors(
+        "<p><a href='#second'>jump</a> <span id='first-inline'>inline</span></p><div id='wrapper'><h2 id='second'>Second</h2><p id='second'>duplicate</p></div><ul><li><a name='named'>named</a></li></ul><p hidden id='hidden'>hidden</p><script id='script'></script><a name='second'>name</a>\n\ntail <a name='tail' id='tail-id'></a>",
+        Some(Path::new("/workspace/doc.md")),
+    )
+    .unwrap();
+    assert_eq!(document.blocks.len(), BLOCK_COUNT);
+    for (fragment, block) in [
+        ("first-inline", Some(0)),
+        ("wrapper", Some(1)),
+        ("second", Some(1)),
+        ("named", Some(3)),
+        ("hidden", None),
+        ("script", None),
+        ("tail", Some(5)),
+        ("tail-id", Some(5)),
+        ("missing", None),
+    ] {
+        assert_eq!(anchors.find(fragment), block, "{fragment}");
+    }
+    assert!(matches!(
+        &document.blocks[1],
+        Block::Heading { level: 2, .. }
+    ));
+    assert!(matches!(&document.blocks[4], Block::Inline(_)));
+    let Block::Paragraph(values) = &document.blocks[0] else {
+        panic!("expected paragraph")
+    };
+    assert!(
+        matches!(&values[0], Inline::Text(span) if span.link.as_ref().is_some_and(|link| link.target == "file:///workspace/doc.md#second"))
+    );
+    let (untitled, _) = parse_with_anchors("[jump](#second)", None).unwrap();
+    let Block::Paragraph(values) = &untitled.blocks[0] else {
+        panic!("expected paragraph")
+    };
+    assert!(
+        matches!(&values[0], Inline::Text(span) if span.link.as_ref().is_some_and(|link| link.target == "#second"))
+    );
+}
+
+#[test]
 fn 표_제목의_flow_구조와_셀없는_표의_이미지_링크를_보존한다() {
     let document = parse(
         "<table><caption><p>first</p><p>https://example.com/caption</p><ol start='-1'><li>item</li></ol><pre><code>first code\nsecond code</code></pre><blockquote><p><img src='./caption.png'><a href='./next.md'>next</a></p></blockquote></caption></table>",
