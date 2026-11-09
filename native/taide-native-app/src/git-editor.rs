@@ -663,12 +663,13 @@ impl AppSurfaces<'_> {
                 .max(0.0),
             content.height() * COMPARE_HEIGHT_SHARE,
         );
-        let hide_unchanged = self
-            .services
-            .state
-            .settings
-            .read()
-            .editor_diff_hide_unchanged_regions;
+        let (hide_unchanged, show_moves) = {
+            let settings = self.services.state.settings.read();
+            (
+                settings.editor_diff_hide_unchanged_regions,
+                settings.editor_diff_show_moves,
+            )
+        };
         let title = presentation::message(self.locale, "git.compareChanges", &[]);
         let close_label = presentation::message(self.locale, "common.close", &[]);
         let parts = Parts {
@@ -678,6 +679,7 @@ impl AppSurfaces<'_> {
             services: self.services,
             display: self.editor_display_colors,
             brackets: self.editor_bracket_colors,
+            outline: None,
         };
         let id = egui::Id::new(("taide-git-conflict-compare", pane));
         let response = egui::Modal::new(id).show(context, |ui| -> AppResult<bool> {
@@ -729,9 +731,13 @@ impl AppSurfaces<'_> {
                         },
                     ],
                     hunks: &diff.hunks,
+                    inner: &diff.inner,
+                    moves: &diff.moves,
                     side_by_side: true,
                     stage_lanes: false,
                     hide_unchanged,
+                    show_moves,
+                    ignore_trim_whitespace: false,
                 },
                 appearance.colors,
             )?;

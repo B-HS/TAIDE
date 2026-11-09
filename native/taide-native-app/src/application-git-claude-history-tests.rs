@@ -368,6 +368,98 @@ fn 실제_app_ide_open_diff는_claude_diff_탭을_열고_수정_쪽_편집_뒤_a
     assert_eq!(application.git_state.claude.contents(request_id), "");
 }
 
+fn revert_block(output: &egui::FullOutput) -> Option<egui::Rect> {
+    nodes(output, taide_native_ui::diff_view::REVERT_BLOCK_LABEL)
+        .find(|(_, node)| node.role() == egui::accesskit::Role::Button)
+        .map(|(rect, _)| rect)
+}
+
+#[test]
+fn 실제_app_claude_diff_revert_block은_수정_쪽_hunk를_원본으로_되돌리고_다시_계산한다() {
+    let mut workspace = Workspace::new("claude-revert", &["alpha"]);
+    let root = workspace.roots[0].clone();
+    std::fs::write(root.join("a.txt"), DISK).unwrap();
+    let context = launch_git(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let path = real(&root.join("a.txt"));
+    let reverted = "alpha  \nbeta\ngamma\n";
+    let hunk = [Hunk {
+        old_start: 3,
+        old_lines: 1,
+        new_start: 3,
+        new_lines: 1,
+    }];
+
+    let pending = open_diff(application, &path);
+    until(
+        application,
+        &context,
+        "claude diff tab",
+        |application, _| claude_tab(application, &project).is_some(),
+    );
+    let tab = claude_tab(application, &project).unwrap();
+    let modified = |application: &NativeApplication| {
+        application
+            .store
+            .documents()
+            .find(&DocumentKey::Virtual(VirtualKey {
+                owner: tab.id.clone(),
+                side: VirtualSide::Modified,
+            }))
+            .unwrap()
+    };
+    let revert = |application: &mut NativeApplication| {
+        let output = until(application, &context, "hunk", |application, output| {
+            application.git_state.claude.hunks(&tab.id) == hunk && has_text(output, "GAMMA")
+        });
+        click(application, &context, rightmost(&output, "GAMMA"));
+        let output = until(application, &context, "cursor hunk button", |_, output| {
+            revert_block(output).is_some()
+        });
+        click(
+            application,
+            &context,
+            revert_block(&output).unwrap().center(),
+        );
+        until(application, &context, "reverted", |application, _| {
+            virtual_text(application, &tab.id, VirtualSide::Modified).as_deref() == Some(reverted)
+        });
+    };
+
+    revert(application);
+    assert_eq!(
+        virtual_text(application, &tab.id, VirtualSide::Original).as_deref(),
+        Some(DISK)
+    );
+    until(application, &context, "recomputed", |application, _| {
+        application.git_state.claude.hunks(&tab.id).is_empty()
+    });
+    let document = modified(application);
+    assert!(application.store.undo(document).unwrap());
+    assert_eq!(
+        virtual_text(application, &tab.id, VirtualSide::Modified).as_deref(),
+        Some(PROPOSED),
+        "되돌리기는 undo 한 번으로 돌아갑니다"
+    );
+
+    revert(application);
+    let accept = text(application, "ide.acceptChanges");
+    let output = until(application, &context, "accept", |_, output| {
+        node(output, &accept).is_some()
+    });
+    let (button, _) = node(&output, &accept).unwrap();
+    click(application, &context, button.center());
+    assert_eq!(
+        answered(application, &context, pending),
+        text_content(diff_outcome_text(IdeDiffOutcome::Saved))
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        reverted
+    );
+}
+
 #[test]
 fn 실제_app_claude_diff는_자동_열기_끄기_reject_탭_닫기_ide_close_tab을_원본대로_처리한다() {
     let mut workspace = Workspace::new("claude-reject", &["alpha"]);

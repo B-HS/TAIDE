@@ -26,7 +26,7 @@ fn 첫_줄_diff는_바로_이후_변경은_200ms_뒤에_한_번만_계산한다(
         state.due(now).is_empty(),
         "진행 중인 같은 revision 은 다시 내지 않음"
     );
-    state.finish(&tab, (1, 1), Ok(vec![HUNK]), Some((1, 1)));
+    state.finish(&tab, (1, 1), Ok((vec![HUNK], Vec::new())), Some((1, 1)));
     assert_eq!(state.hunks(&tab), [HUNK]);
 
     state.shown("r", tab.clone(), (1, 2), now);
@@ -43,7 +43,7 @@ fn 첫_줄_diff는_바로_이후_변경은_200ms_뒤에_한_번만_계산한다(
         state.due(now + RECOMPUTE_DELAY + RECOMPUTE_DELAY / 2),
         vec![(tab.clone(), (1, 3))]
     );
-    state.finish(&tab, (1, 3), Ok(Vec::new()), Some((1, 4)));
+    state.finish(&tab, (1, 3), Ok((Vec::new(), Vec::new())), Some((1, 4)));
     assert_eq!(
         state.hunks(&tab),
         [HUNK],
@@ -73,4 +73,33 @@ fn 그려진_요청이_어느_창에도_없으면_대기_목록에서_지운다(
     assert!(!state.begin_resolve("waiting"), "진행 중이면 무시");
     state.finish_resolve("waiting");
     assert!(!state.is_resolving("waiting"));
+}
+
+#[test]
+fn hunk가_지금_revision으로_계산된_뒤에만_revert를_적용한다() {
+    let mut state = State::default();
+    let tab = TabId::new();
+    let now = Instant::now();
+    state.insert("r".into(), "text".into());
+    state.shown("r", tab.clone(), (1, 1), now);
+    assert!(!state.is_current(&tab, (1, 1)), "계산 전");
+    state.due(now);
+    state.finish(&tab, (1, 1), Ok((vec![HUNK], Vec::new())), Some((1, 1)));
+    assert!(state.is_current(&tab, (1, 1)));
+    state.shown("r", tab.clone(), (1, 2), now);
+    assert!(
+        !state.is_current(&tab, (1, 2)),
+        "편집 뒤 다시 계산하기 전은 diff 가 낡음"
+    );
+    state.due(now + RECOMPUTE_DELAY);
+    state.finish(
+        &tab,
+        (1, 2),
+        Err(taide_model::error::AppError::Internal("stopped".into())),
+        Some((1, 2)),
+    );
+    assert!(
+        !state.is_current(&tab, (1, 2)),
+        "실패한 계산은 이전 hunk 를 남기므로 적용하지 않음"
+    );
 }

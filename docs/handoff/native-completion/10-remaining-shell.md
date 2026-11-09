@@ -653,6 +653,7 @@ shell-21 complete(기능표 114행) — 작업 없음.
 #### (a) ID·기능·상태
 
 - shell-89, 기능표 182행. 병합 전 비고는 "searchEditor 연결, 남은 것 diff/commit diff/claudeDiff"였습니다. 현재 partial: "2026-11-03 git lane 병합으로 네 본문이 모두 탭 분기에 연결 … 남은 것: ClaudeDiff 수정 쪽 revert 화살표(git-50)".
+- 갱신(2026-11-09): git-50 revert gutter가 끝나 shell-89 complete입니다. (d)의 `revert_blocks`·`is_diff_current`는 실제 코드에서 `modified_writable`·앱 쪽 `is_current` 확인으로 바뀌었습니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-revert.md`).
 
 #### (b) 원본 TS 동작
 

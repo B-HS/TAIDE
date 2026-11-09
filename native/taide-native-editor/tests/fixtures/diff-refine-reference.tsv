@@ -1,0 +1,340 @@
+word-ws	1	const value = 1;	const total = 1;	1	2	1	2	1:7-1:12>1:7-1:12
+word-trim	0	const value = 1;	const total = 1;	1	2	1	2	1:7-1:12>1:7-1:12
+whitespace-ws	1	    foo(bar);\nx	\tfoo( bar );\nx	1	2	1	2	1:1-1:5>1:1-1:2 1:9-1:9>1:6-1:7 1:12-1:12>1:10-1:11
+whitespace-trim	0	    foo(bar);\nx	\tfoo( bar );\nx	1	2	1	2	1:9-1:9>1:6-1:7 1:12-1:12>1:10-1:11
+trailing-space-ws	1	let a = 1;  \nend	let a = 1;\nend	1	2	1	2	1:11-1:13>1:11-1:11
+trailing-space-trim	0	let a = 1;  \nend	let a = 1;\nend	1	2	1	2	
+mixed-lines-ws	1	a\nfunction alpha() {\n  return 1;\n}\nz	a\nfunction beta() {\n  const x = 2;\n  return x;\n}\nz	2	5	2	6	2:10-2:15>2:10-2:14 3:1-3:1>3:1-4:1 3:10-3:11>4:10-4:11
+mixed-lines-trim	0	a\nfunction alpha() {\n  return 1;\n}\nz	a\nfunction beta() {\n  const x = 2;\n  return x;\n}\nz	2	5	2	6	2:10-2:15>2:10-2:14 3:1-3:1>3:3-4:1 3:10-3:11>4:10-4:11
+empty-lines-ws	1	\n\nb	x\n\nb	1	3	1	3	1:1-1:1>1:1-1:2
+empty-lines-trim	0	\n\nb	x\n\nb	1	3	1	3	1:1-1:1>1:1-1:2
+tabs-ws	1	\tif (a) {\n\t\tb();	\tif (a && c) {\n\t\t\tb();	1	3	1	3	1:7-1:7>1:7-1:12 2:1-2:1>2:1-2:2
+tabs-trim	0	\tif (a) {\n\t\tb();	\tif (a && c) {\n\t\t\tb();	1	3	1	3	1:7-1:7>1:7-1:12
+astral-ws	1	a😀b 😀 tail	a😁b 😀😀 tail	1	2	1	2	1:3-1:6>1:3-1:8
+astral-trim	0	a😀b 😀 tail	a😁b 😀😀 tail	1	2	1	2	1:3-1:6>1:3-1:8
+hangul-ws	1	안녕하세요 세계\nnext	안녕히 가세요 세계\nnext	1	2	1	2	1:3-1:4>1:3-1:6
+hangul-trim	0	안녕하세요 세계\nnext	안녕히 가세요 세계\nnext	1	2	1	2	1:3-1:4>1:3-1:6
+short-match-ws	1	abcdefgh	aXcdYfgh	1	2	1	2	1:2-1:6>1:2-1:6
+short-match-trim	0	abcdefgh	aXcdYfgh	1	2	1	2	1:2-1:6>1:2-1:6
+camel-ws	1	import { Baz, Bar } from "foo";	import { Baz, Bar, Foo } from "foo";	1	2	1	2	1:18-1:18>1:18-1:23
+camel-trim	0	import { Baz, Bar } from "foo";	import { Baz, Bar, Foo } from "foo";	1	2	1	2	1:18-1:18>1:18-1:23
+insert-only-ws	1	a\nb	a\nb\nc	3	3	3	4	2:2-2:2>2:2-3:2
+insert-only-trim	0	a\nb	a\nb\nc	3	3	3	4	2:2-2:2>2:2-3:2
+insert-middle-ws	1	a\nb\nc	a\nb\nX\nc	3	3	3	4	3:1-3:1>3:1-4:1
+insert-middle-trim	0	a\nb\nc	a\nb\nX\nc	3	3	3	4	3:1-3:1>3:1-4:1
+delete-middle-ws	1	a\nX\nb\nc	a\nb\nc	2	3	2	2	2:1-3:1>2:1-2:1
+delete-middle-trim	0	a\nX\nb\nc	a\nb\nc	2	3	2	2	2:1-3:1>2:1-2:1
+dp-below-limit-ws	1	lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dol	lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolo	1	2	1	2	1:10-1:11>1:10-1:11 1:28-1:29>1:28-1:29 1:46-1:47>1:46-1:47 1:64-1:65>1:64-1:65 1:82-1:83>1:82-1:83 1:100-1:101>1:100-1:101 1:118-1:119>1:118-1:119 1:136-1:137>1:136-1:137 1:154-1:155>1:154-1:155 1:172-1:173>1:172-1:173 1:190-1:191>1:190-1:191 1:208-1:209>1:208-1:209 1:226-1:227>1:226-1:227 1:244-1:245>1:244-1:245 1:250-1:250>1:250-1:251
+dp-below-limit-trim	0	lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dol	lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolo	1	2	1	2	1:10-1:11>1:10-1:11 1:28-1:29>1:28-1:29 1:46-1:47>1:46-1:47 1:64-1:65>1:64-1:65 1:82-1:83>1:82-1:83 1:100-1:101>1:100-1:101 1:118-1:119>1:118-1:119 1:136-1:137>1:136-1:137 1:154-1:155>1:154-1:155 1:172-1:173>1:172-1:173 1:190-1:191>1:190-1:191 1:208-1:209>1:208-1:209 1:226-1:227>1:226-1:227 1:244-1:245>1:244-1:245 1:250-1:250>1:250-1:251
+myers-at-limit-ws	1	lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolo	lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolo	1	2	1	2	1:10-1:11>1:10-1:11 1:28-1:29>1:28-1:29 1:46-1:47>1:46-1:47 1:64-1:65>1:64-1:65 1:82-1:83>1:82-1:83 1:100-1:101>1:100-1:101 1:118-1:119>1:118-1:119 1:136-1:137>1:136-1:137 1:154-1:155>1:154-1:155 1:172-1:173>1:172-1:173 1:190-1:191>1:190-1:191 1:208-1:209>1:208-1:209 1:226-1:227>1:226-1:227 1:244-1:245>1:244-1:245
+myers-at-limit-trim	0	lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolo	lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolor lorem ipsom dolo	1	2	1	2	1:10-1:11>1:10-1:11 1:28-1:29>1:28-1:29 1:46-1:47>1:46-1:47 1:64-1:65>1:64-1:65 1:82-1:83>1:82-1:83 1:100-1:101>1:100-1:101 1:118-1:119>1:118-1:119 1:136-1:137>1:136-1:137 1:154-1:155>1:154-1:155 1:172-1:173>1:172-1:173 1:190-1:191>1:190-1:191 1:208-1:209>1:208-1:209 1:226-1:227>1:226-1:227 1:244-1:245>1:244-1:245
+myers-long-ws	1	w0 w1x w2 w3 w4 w5 w6 w7 w8 w9x w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33x w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57 w58 w59 w60 w61 w62 w63 w64 w65 w66 w67 w68 w69 w70 w71 w72 w73 w74 w75 w76 w77 w78 w79 w80x w81 w82 w83 w84 w85 w86 w87 w88 w89 w90 w91 w92 w93 w94 w95 w96 w97 w98 w99 w100 w101 w102 w103 w104 w105 w106 w107 w108 w109 w110 w111 w112 w113 w114 w115 w116 w117 w118 w119	w0 w1 w2x w3 w4 w5 w6 w7 w8 w9x w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40x w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57 w58 w59 w60 w61x w62 w63 w64 w65 w66 w67 w68 w69 w70 w71 w72 w73 w74 w75 w76 w77 w78 w79 w80 w81 w82 w83 w84 w85 w86 w87 w88 w89 w90 w91 w92 w93 w94 w95 w96 w97 w98 w99 w100x w101 w102 w103 w104 w105 w106 w107 w108 w109 w110 w111 w112 w113 w114 w115 w116 w117 w118 w119 w120 w121 w122 w123	1	2	1	2	1:6-1:7>1:6-1:6 1:10-1:10>1:9-1:10 1:128-1:129>1:128-1:128 1:157-1:157>1:156-1:157 1:241-1:241>1:241-1:242 1:317-1:318>1:318-1:318 1:399-1:399>1:399-1:400 1:494-1:494>1:495-1:515
+myers-long-trim	0	w0 w1x w2 w3 w4 w5 w6 w7 w8 w9x w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33x w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57 w58 w59 w60 w61 w62 w63 w64 w65 w66 w67 w68 w69 w70 w71 w72 w73 w74 w75 w76 w77 w78 w79 w80x w81 w82 w83 w84 w85 w86 w87 w88 w89 w90 w91 w92 w93 w94 w95 w96 w97 w98 w99 w100 w101 w102 w103 w104 w105 w106 w107 w108 w109 w110 w111 w112 w113 w114 w115 w116 w117 w118 w119	w0 w1 w2x w3 w4 w5 w6 w7 w8 w9x w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40x w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57 w58 w59 w60 w61x w62 w63 w64 w65 w66 w67 w68 w69 w70 w71 w72 w73 w74 w75 w76 w77 w78 w79 w80 w81 w82 w83 w84 w85 w86 w87 w88 w89 w90 w91 w92 w93 w94 w95 w96 w97 w98 w99 w100x w101 w102 w103 w104 w105 w106 w107 w108 w109 w110 w111 w112 w113 w114 w115 w116 w117 w118 w119 w120 w121 w122 w123	1	2	1	2	1:6-1:7>1:6-1:6 1:10-1:10>1:9-1:10 1:128-1:129>1:128-1:128 1:157-1:157>1:156-1:157 1:241-1:241>1:241-1:242 1:317-1:318>1:318-1:318 1:399-1:399>1:399-1:400 1:494-1:494>1:495-1:515
+long-diffs-short-gap-ws	1	abcdefg abcdefg abcdefg abcdefg abcdefg abcdefg abcdefg abcdefg abcdef = hijklmn hijklmn hijklmn hijklmn hijklmn hijklmn hijklmn hijklmn hijklm	ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEF = HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLM	1	2	1	2	1:1-1:144>1:1-1:144
+long-diffs-short-gap-trim	0	abcdefg abcdefg abcdefg abcdefg abcdefg abcdefg abcdefg abcdefg abcdef = hijklmn hijklmn hijklmn hijklmn hijklmn hijklmn hijklmn hijklmn hijklm	ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEFG ABCDEF = HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLMN HIJKLM	1	2	1	2	1:1-1:144>1:1-1:144
+short-prefix-ws	1	  x = alpha beta alpha beta alpha beta alpha beta alpha beta alpha beta alpha beta alp\ny	  x = gamma delta gamma delta gamma delta gamma delta gamma delta gamma delta gamma de\ny	1	2	1	2	1:7-1:15>1:7-1:16 1:18-1:26>1:19-1:28 1:29-1:37>1:31-1:40 1:40-1:48>1:43-1:52 1:51-1:59>1:55-1:64 1:62-1:70>1:67-1:76 1:73-1:87>1:79-1:87
+short-prefix-trim	0	  x = alpha beta alpha beta alpha beta alpha beta alpha beta alpha beta alpha beta alp\ny	  x = gamma delta gamma delta gamma delta gamma delta gamma delta gamma delta gamma de\ny	1	2	1	2	1:7-1:15>1:7-1:16 1:18-1:26>1:19-1:28 1:29-1:37>1:31-1:40 1:40-1:48>1:43-1:52 1:51-1:59>1:55-1:64 1:62-1:70>1:67-1:76 1:73-1:87>1:79-1:87
+multi-line-block-ws	1	start\none two three\nfour five six\nend	start\none 2 three\nseven\nfour five six!\nend	2	4	2	5	2:5-2:8>2:5-2:6 3:1-3:1>3:1-4:1 3:14-3:14>4:14-4:15
+multi-line-block-trim	0	start\none two three\nfour five six\nend	start\none 2 three\nseven\nfour five six!\nend	2	4	2	5	2:5-2:8>2:5-2:6 3:1-3:1>3:1-4:1 3:14-3:14>4:14-4:15
+all-whitespace-ws	1	   \n\t	  \n	1	3	1	3	1:1-1:2>1:1-1:1 2:1-2:2>2:1-2:1
+all-whitespace-trim	0	   \n\t	  \n	1	3	1	3	
+random-0-tail	1	TotalfooBarfoo_Bazx\n({Total)value(\n Total=.\nend	 Toxalqux1.\nend	1	4	1	2	1:1-3:8>1:1-1:11
+random-1-tail	0	;,x\n}., bar\nend	;,x\nend	1	3	1	2	2:1-3:1>2:1-2:1
+random-2	1	bar가(\nfoobarqux1\n  -.qux1y\nbarfoo(가\nqux1;).)	bar가(\nfoobarqux1\n}-\n  -.qux1y\nbarfoo(가\nqux1;).(	1	6	1	7	3:1-3:1>3:1-4:1 5:8-5:9>6:8-6:9
+random-3-tail	0	,=😀}\n.yy\nTotalvaluevalue;\n}\n) \n \nend	,=😀}\nTotalvaluevalue;\n}\n) \n \nend	1	7	1	6	2:1-3:1>2:1-2:1
+random-4-tail	1	 \t\nend	  bar.;._)\n;foo=Totaly\n \t\nend	1	2	1	4	1:1-1:1>1:1-3:1
+random-5	0	  ,Bazqux1나다\n.\n-\nvaluevalue(\nqux1;{-\nvalue,;	  ,Bazqux1나다\n.\n\nxBaz\nvaluevalue(\nqux1;{-\nvalue,;	1	7	1	8	3:1-3:2>3:1-4:5
+random-6	1	가qux1나다	가yqux1나다	1	2	1	2	1:2-1:2>1:2-1:3
+random-7-tail	0	나다,y\nend	나bar,=y\nend	1	2	1	2	1:2-1:4>1:2-1:7
+random-8	1	;\n}{},	;	1	3	1	2	1:2-2:5>1:2-1:2
+random-9	0	  😀나다  }\nqux1,-\n  _가	  😀나다  \n  _가	1	4	1	3	1:7-2:7>1:7-1:7
+random-10	1	42) \n    ;fooBar\n😀\ny{\ny(fooBar가Total\nfooTotal42😀).	42Total\n    ;fooBar\n😀\ny(fooBar가Total\nfooTotal42😀).	1	7	1	6	1:1-1:5>1:1-1:8 4:1-5:1>4:1-4:1
+random-11	0	나다\nTotal가Total\n,value\n가\n.가😀.-😀	나다\nTotal가Total\n가\n.가😀.-😀	1	6	1	5	3:1-4:1>3:1-3:1
+random-12	1	42\n)baryx_foo\n  )	42\n)baryx_foo	1	4	1	3	2:11-3:4>2:11-2:11
+random-13-tail	0	=Baz\n-=()😀value\n)=})가가\n가\nend	=Baz\n-=()😀value\n)=})가가\n=qux1}\n가\nend	1	5	1	6	4:1-4:1>4:1-5:1
+random-14	1	😀 42Total ,\nfooTotalx;\n))Bazbar_Total\nTotal😀	😀 42Total ,\n))Bazbar_Total\nTotal😀	1	5	1	4	2:1-3:1>2:1-2:1
+random-15	0	foo42_bar)foo\nTotaly	foo42_bar)fo\nTotalyy	1	3	1	3	1:13-1:14>1:13-1:13 2:7-2:7>2:7-2:8
+random-16-tail	1	)yvalue\nend	\t(=\n)yvalue\nend	1	2	1	3	1:1-1:1>1:1-2:1
+random-17-tail	0	}\n _x  qux1\n  )\n.-{\nend	}\n _x  qux.\n  )\n.-{\nend	1	5	1	5	2:9-2:10>2:9-2:10
+random-18	1	-\ny;  -Baz\t\n{Bazbar_	  -\ny;  -Baz\t\n{Bazbr_,	1	4	1	4	1:1-1:1>1:1-1:3 3:6-3:9>3:6-3:9
+random-19	0	.\nxy=()\n  나다foo\n-BazfooBar\tx\t\n=\n,qux1	.\n;;,bar;-\nxy=()\n  나다foo\n-BazfooBar\tx\t\n=\n,qux1	1	7	1	8	2:1-2:1>2:1-3:1
+random-20	1	가.\nybar) foo	yb42r) foo	1	3	1	2	1:1-2:4>1:1-1:5
+random-21	0	;(qux1.value  \ny)-나다.\n)  (\t\nqux1}{나다	;(qux1.value  \n_-,다.\n)  (\t\nqux1}{나다	1	5	1	5	2:1-2:5>2:1-2:4
+random-22-tail	1	qux1😀\n42가;value=\n}=가 ;.\n가Total.y나다\n( ;  ;\nend	42가;value=\n}=가 ;.\n가Total.y나다\n( ;  ;\nend	1	6	1	5	1:1-2:1>1:1-1:1
+random-23-tail	0	value,나다x\nend	  foobarfoxBarfooBar\n😀,qux1qux1Totalvalue\nyfooBarBaz-\nvalue,나다x\nend	1	2	1	5	1:1-1:1>1:3-4:1
+random-24-tail	1	)-\n😀나다{Bazbar\nx ,qux1)\n(,\tvalue ,\nfooBarqux1\nend	)-\n😀나다{B42zbar\nx ,qux1)\n(,\tvalue ,\n bar \n가.\n;😀y=fooBarBaz\nfooBarqux1\nend	1	6	1	9	2:7-2:8>2:7-2:9 5:1-5:1>5:1-8:1
+random-25-tail	0	_  (나다{y\nend	_  (나다{y\nend	1	2	1	2	
+random-26	1	fooBar가{-(😀\n,,\ny\n=가\n-(})qux1)\nBaz value	fooBar가{-(😀\n,{;\nfooBar_y  Baz\ny\n=가\n-(})qux1)	1	7	1	7	2:2-2:3>2:2-3:14 5:10-6:10>6:10-6:10
+random-27	0	;qux1_\nxBazxTotal\nbar42y42fooBaz\n42xfoo	;qux1_\nxBazxTotal\nbar42y42fooBa😀\n42xfoo	1	5	1	5	3:14-3:15>3:14-3:16
+random-28	1	_}value}\ny\nBaz\t(foobar😀	_}vaue}\n42yba((foo\ny\nBaz\t(foobar😀	1	4	1	5	1:5-1:6>1:5-1:5 2:1-2:1>2:1-3:1
+random-29	0	yTotal) \n)Total\n;}value_fooBar=\n-={\nfooBar\n)valuefooBar; 	yTotal) \n-.(\n)Total\n42fooBar\n;}value_fooBar=\n-={\nfooBar	1	7	1	8	2:1-2:1>2:1-3:1 3:1-3:1>4:1-5:1 5:7-6:14>7:7-7:7
+random-30-tail	1	 \n}\n😀Baz;{y나다\nbar,qux1\nend	 \n \n😀Baz;{y나다\nbar,qux1\nend	1	5	1	5	2:1-2:2>2:1-2:2
+random-31-tail	0	.=\n-\n}\n,fooBar\n가fooBar\ny가(Total;\nend	.=\n-\n}\n,😀oBar\nend	1	7	1	5	4:2-5:4>4:2-4:4 6:1-7:1>5:1-5:1
+random-32	1	,(가fooBar\nxfoo{.😀\n42\t\n;qux1;x\n.	-가가,가{\nxfoo{.😀\n42\t\n;qux1;x\n fooBar\n.	1	6	1	7	1:1-1:10>1:1-1:7 5:1-5:1>5:1-6:1
+random-33	0	Baz(\n나다42x\n😀 \n_;=barfooBar}	Baz(\n    \n나-42x\n😀_\n_;=barfooBar}	1	5	1	6	2:1-2:3>2:5-3:3 3:3-3:3>4:3-4:4
+random-34-tail	1	.    \t\nend	=_bar-\n.    fooBar\t\nend	1	2	1	3	1:1-1:1>1:1-2:1 1:6-1:6>2:6-2:12
+random-35	0	Bazbar가fooBar	;v가lue_Total;\n}=42\nBazbar가fooBar	1	2	1	4	1:1-1:1>1:1-3:1
+random-36-tail	1	({(Baz나다bar\n,\n42가value\n\t.qux1y y\n-\n)qux1=y가\nend	({\t(Baz나다bar\n42가vaue\n\t.qux1y y\n-\n)qux1=y가\nend	1	7	1	6	1:3-1:3>1:3-1:4 2:1-3:1>2:1-2:1 3:6-3:7>2:6-2:6
+random-37	0	barx {}}\nTotal{Total  )\n42\n😀(\n{	barx {}}\nTotal{Total  )\n442az\n😀(\n-qux1\n😀	1	6	1	7	3:1-3:3>3:1-3:6 5:1-5:2>5:1-6:3
+random-38	1	_x{valueTotal	)qux1  가\n나다  .\t	1	2	1	3	1:1-1:14>1:1-2:7
+random-39	0	,(42가).\nTotal 	😀)tal 	1	3	1	2	1:1-2:3>1:1-1:4
+random-40	1	value-42fooBar\nqux1\t( \ny;value}}	value-42fooBar\nyxvalu}(}	1	4	1	3	2:1-3:9>2:1-2:9
+random-41	0	😀나다x\nxy	😀나다x\nqux1{나다\nx-	1	3	1	4	2:1-2:3>2:1-3:3
+random-42-tail	1	} .Total나다\n Baz\nend	} .Total나다\n Ba42\nend	1	3	1	3	2:2-2:5>2:2-2:6
+random-43	0	\t\n\t Baz\ny_fooy\t	\n\t Baz\n42(y\ny_fooy\t	1	4	1	5	3:1-3:1>3:1-4:1
+random-44-tail	1	42나다Baz-\n나다Baz(\n😀);\n},y\n  _\nend	42나다Baz-\n나{Baz(\n😀);\n},y\n  _\nend	1	6	1	6	2:2-2:3>2:2-2:3
+random-45	0	{valuequx1fooBarfoovalue\n}_Baz\t\n😀}}_Baz	{valuequx1fooBarfoovalue\n}_Ba}\t\n😀}}_Baz	1	4	1	4	2:5-2:6>2:5-2:6
+random-46-tail	1	={{나다  {\n-.(.\n  가\t  \nxBaz\nend	={{나다  {\n-.(.\n) 가\t  \nxBaz\nend	1	5	1	5	3:1-3:2>3:1-3:2
+random-47	0	y\n; valuevaluey}\nqux1-  \n)	y \n_yyvalue_\n; valuevaluey}\nqux1-  \nBazbar;\n  Baz-value.\n)	1	5	1	8	2:1-2:1>2:1-3:1 4:1-4:1>5:1-7:1
+random-48	1	valueTotal)qux1y=\nfoox\nx가foo=)\nbar\t{(x\t\n 	valueTotal)qux1y=\ny)😀\nx가foo=)\nbar\t{(x\t\n 	1	6	1	6	2:1-2:5>2:1-2:5
+random-49	0	나다qux1\n(x  (x\n나다나다bar가Baz\nfooBar\n가x가bar{	나다fooBarux1\n(  (x\n나다나다bar가Baz\nfooBar\n가x가bar{	1	6	1	6	1:3-2:3>1:3-2:2
+random-50-tail	1	(\n\tvalue\nfoofoo\n가\nBazy  😀\n42valuequx1\nend	\tvalue\nfoofoo\n가\nqux1-   _Total\nBazy  😀\n2valuequx1\nend	1	7	1	7	1:1-2:1>1:1-1:1 5:1-5:1>4:1-5:1 6:1-6:2>6:1-6:1
+random-51	0	 ;\ny42qux1\n  	 	1	4	1	2	1:2-3:1>1:1-1:1
+random-52	1	=\n_=😀\n-;\n42value)\ny={\n_yvaluevalue😀fooBar	=\n-;\n42value)\ny={\n_yvaluevalue😀fooBar	1	7	1	6	2:1-3:1>2:1-2:1
+random-53	0	bar\nx나다bar fooBar	42나다Baz\nx나다bar fooBar_	1	3	1	3	1:1-1:4>1:1-1:8 2:14-2:14>2:14-2:15
+random-54-tail	1	\tbarqux1value)x\nfooBar나다};Total\nyfooBar;\t\nend	42}-\nyfooBar;\t\nend	1	4	1	3	1:1-2:16>1:1-1:5
+random-55	0	;Total-😀	}fooBaryTotal   \n;Tota,-😀	1	2	1	3	1:1-1:1>1:1-2:1 1:6-1:7>2:6-2:7
+random-56-tail	1	yfoo\t_\nBaz\tBaz😀y}\nfoo\nend	Total;=\n-가Totlbar,(\nyfoo\t_\nfoo\nend	1	4	1	5	1:1-1:1>1:1-3:1 2:1-3:1>4:1-4:1
+random-57-tail	0	)qux1Baz}fooBar\nBaz=나다나다}  \nend	)qux1Baz}fooBar\n  42\nBaz=나다나다  \nend	1	3	1	4	2:1-2:1>2:3-3:1 2:9-2:10>3:9-3:9
+random-58	1	..-\n_; \t_	_; _	1	3	1	2	1:1-2:1>1:1-1:1 2:4-2:5>1:4-1:4
+random-59-tail	0	가(\t가y\n barBazbar\nfoo😀\n_qux1\nxbar=yBaz\nyvalue }x\nend	가(\t가y\n barBazbar\nfoo😀\n_qux1\nxbar=yBaz\nyvalue _x\nend	1	7	1	7	6:8-6:9>6:8-6:9
+random-60	1	가-=Total\n나다나다\n}}가	가-=Total\n나다나;\n}}가	1	4	1	4	2:4-2:5>2:4-2:5
+random-61	0	}(-	}(-	1	2	1	2	
+random-62	1	,foo ){😀\nqux1 \nx()	,foovalue){😀\nqux1 \nx()	1	4	1	4	1:2-1:6>1:2-1:10
+random-63	0	=\nqux1😀bar.\ny😀	qux1\nquxfoo😀bar.	1	4	1	3	1:1-2:5>1:1-2:7 2:11-3:4>2:13-2:13
+random-64	1	가.\nqux1_,😀\n가=(,\n가fooBar42.-\n{){ 	가bar\nqux1_,😀\n가(,\n가fooBar42.-\n{){ 	1	6	1	6	1:2-1:3>1:2-1:5 3:2-3:3>3:2-3:2
+random-65-tail	0	value나다y가 \nend	value나나다y가 \nend	1	2	1	2	1:6-1:6>1:6-1:7
+random-66-tail	1	\t=\n_\nTotal,-(\n;qux1;foo\n42-.\nend	\t=\n_\nT{ota😀{,-(\n;qux1;foo\n42-.\nend	1	6	1	6	3:2-3:2>3:2-3:3 3:5-3:6>3:6-3:9
+random-67-tail	0	가qux1;}}}\nqux1  valuebar\n  ,=\t나다\n-barvalue😀qux1\nend	가qux1;}}}\nqux1  valuebar\n  ,=\t나다\n-barvalue😀,qux1\nend	1	5	1	5	4:12-4:12>4:12-4:13
+random-68-tail	1	fooBar{bar-\nqux1,--.,\nfooBar _Total\nend	y_,(qux1\nqux1,--.,\nfooBar _Total\nend	1	4	1	4	1:1-1:12>1:1-1:9
+random-69	0	qux1}42;.\n나다😀\n};=\n42 )나다{	qux1}42;.\n😀다😀\n42 -)나다{	1	5	1	4	2:1-2:2>2:1-2:3 3:1-4:1>3:1-3:1 4:4-4:4>3:4-3:5
+random-70	1	=valuefooBar 	=vauefoBar 	1	2	1	2	1:4-1:5>1:4-1:4 1:9-1:10>1:8-1:8
+random-71	0	fooBarTotalfooBar-\nvalue\nbarfooBarqux1y} \n나다foovalue	fooBarTotalfooBar-\nvalue\nbarfooarqux1y} \n나다foovalue	1	5	1	5	3:7-3:8>3:7-3:7
+random-72-tail	1	.qux1;나다\nBaz_;  .\n=Baz}\nvalue\nend	.qux1;나다\n=Baz}\nvalue\nend	1	5	1	4	2:1-3:1>2:1-2:1
+random-73-tail	0	 {\n}\n=\nend	나다42\nend	1	4	1	2	1:2-3:2>1:1-1:5
+random-74	1	가fooBar-{-_\nx-;=나다,\n가xTotal가_;\n{}=( bar\n42=.\tvalue\n\t,	value{{\nx-;=나다,\n가xotal가_;\n{}=foo( bar\n42=.\tvalue\n\t,	1	7	1	7	1:1-1:12>1:1-1:8 3:3-3:4>3:3-3:3 4:4-4:4>4:4-4:7
+random-75-tail	0	_)valuex\nend	_)va(uex\nend	1	2	1	2	1:5-1:6>1:5-1:6
+random-76	1	y\n42value{	y\n=42value{	1	3	1	3	2:1-2:1>2:1-2:2
+random-77-tail	0	Total가(x😀}\n-;valuebary  \n가fooBarvalue\nend	Tobaral가(x😀\n-;valuebary  \n가fooBarvalue\nend	1	4	1	4	1:3-1:4>1:3-1:6 1:11-1:12>1:13-1:13
+random-78-tail	1	가(}\n(=Total\n  ;\nBaz😀😀;x-\nend	\t)bar가\n가(}\n=fooBaz\n(=Tot-al\n  \nBaz😀😀;x-\nend	1	5	1	7	1:1-1:1>1:1-2:1 2:1-2:1>3:1-4:1 2:6-2:6>4:6-4:7 3:3-3:4>5:3-5:3
+random-79	0	bar{foo}x{\n_\nfoo-나다=-}	bar{foo}x{\n4-2_\nfo  -나다=😀-}	1	4	1	4	2:1-2:1>2:1-2:4 3:3-3:4>3:3-3:5 3:8-3:8>3:9-3:11
+random-80	1	}.\t-value\n_가\n,) value \nfoo\n-value\n)Total42foo=	}.\t-value\n,) value \nfoo\n-value\n)Total42fo=	1	7	1	6	2:1-3:1>2:1-2:1 6:11-6:12>5:11-5:11
+random-81-tail	0	_{나다=나다\n-  fooBar\n.,\nend	_{나다=나다\n)xquyx1.x\n-  fooBar\n.,\nend	1	4	1	5	2:1-2:1>2:1-3:1
+random-82	1	가42=foo\t\nxqux1fooBarvalue42-\nyTotal\t\n_\nx,42나다  \n   나다	=.)};42\n가42=foo\t\nxqux1fooBarvalue42-\nbarTo-al\t\n_\n   나다	1	7	1	7	1:1-1:1>1:1-2:1 3:1-3:7>4:1-4:9 5:1-6:1>6:1-6:1
+random-83-tail	0	,;}\n==,\n42\n  \nend	,;}\n==,\n42fooBar\n  \nend	1	5	1	5	3:1-3:3>3:1-3:9
+random-84-tail	1	(=42._\n.foo\n}😀  -\nfooBar_\n가\n나다 value\nend	(=42._\n. foo\n}😀  -\nfooBar_\nqux1)=나다,\nend	1	7	1	6	2:2-2:2>2:2-2:3 5:1-6:9>5:1-5:10
+random-85	0	_\tbar\n42fooBarBazfoo.\n나다\n}=\nqux1\n가;}-	_\tbar\n나다\n}=}\n😀qux1\n가;}-	1	7	1	6	2:1-3:1>2:1-2:1 4:3-5:1>3:3-4:3
+random-86-tail	1	Total,\tTotal\nTotal} ,foo\n가\n42fooBar=\nvaluebar\nend	Total,\tTotal\nT,tal} ,foo\n4242ooBar=\nvaluebar\nend	1	6	1	5	2:2-2:3>2:2-2:3 3:1-4:4>3:1-3:5
+random-87-tail	0	)\n, -\nyTotal\n  ,=TotalfooBar\nend	--;Bazbar\n)\n, -\nyTotal\nend	1	5	1	5	1:1-1:1>1:1-2:1 4:3-5:1>5:1-5:1
+random-88	1	😀\t{가\nBaz42,_	😀\t{가\n\t\nBaz42,_	1	3	1	4	2:1-2:1>2:1-3:1
+random-89	0	;..qux1 \n  Total\t\nTotal가 =_  	;..qux1- \n  Total\t\n_valuevalue\nTotal가 =_  	1	4	1	5	1:8-1:8>1:8-1:9 3:1-3:1>3:1-4:1
+random-90	1	qux1\tqux1{foo\ny42\nbar(	y4\nbar(	1	4	1	3	1:1-2:4>1:1-1:3
+random-91	0	Totalx42😀_	foo\notalx42😀_{	1	2	1	3	1:1-1:2>1:1-2:1 1:12-1:12>2:11-2:12
+random-92-tail	1	Total\nfooBar\n \tqux1y42fooBar\nfooBarvalue\t\nx42Total.(_\n=Total\nend	Total\nfooBar\n \tqux1y42fooBar\n=Total\nend	1	7	1	5	4:1-6:1>4:1-4:1
+random-93-tail	0	}fooBarfooBar\n😀barbar\tbar-\n(\ny;qux1\tx\nend	}fooBarfooBa,\n(\nend	1	5	1	3	1:13-2:14>1:13-1:14 4:1-5:1>3:1-3:1
+random-94	1	 value{,\nvalue}bar	 value{,\nval(e}bar	1	3	1	3	2:4-2:5>2:4-2:5
+random-95	0	yvaluevalue\n_-42foo나다  \n😀Total)😀{{\nvalue\nfoofooBar\n  .	y  y😀\nyvaluevalue\n_-42foo나다  \n😀Total)😀{{\nvalBaze\nfoofoBar\n= 가,\n  .	1	7	1	9	1:1-1:1>1:1-2:1 4:4-4:5>5:4-5:7 5:6-5:7>6:6-6:6 6:1-6:1>7:1-8:1
+random-96-tail	1	value\n}value😀\n_x\nBaz가\nend	value\n}value😀\n_x\nBqux1az가\nend	1	5	1	5	4:1-4:4>4:1-4:8
+random-97	0	value=\n-),xbar\n..\nTotalfooBar}_ =	value=\n.\nTotalfooBar}_ =	1	5	1	4	2:1-3:2>2:1-2:1
+random-98	1	(😀	(=😀(	1	2	1	2	1:2-1:4>1:2-1:6
+random-99-tail	0	(\t,value.{\n  valuex42\nfooBarfoo 😀x42\nTotal(\n  (-value\nend	(  -Total  ,\n(\t,value.{\nfooBarfoo 😀x42\n__\nTotal(\n  (-value\nend	1	6	1	7	1:1-1:1>1:1-2:1 2:3-3:1>3:1-3:1 4:1-4:1>4:1-5:1
+random-100-tail	1	foo;\n😀qux1가)  \nend	oo;\nend	1	3	1	2	1:1-1:2>1:1-1:1 2:1-3:1>2:1-2:1
+random-101	0	\tqux1==value\n42fooBarfooBar\n가x\nfooBar\nvalue42;-Total_	42fooBrfooBar\n가x\nfoBar\nvalue42;-Total_	1	6	1	5	1:2-2:1>1:1-1:1 2:7-2:8>1:7-1:7 4:3-4:4>3:3-3:3
+random-102	1	bar)Baz나다value나다\n  fooy\n_barbar{\nTotal ;  _\n나다bar{  \n.xBaz}나다Total	  42\nbar)Baz나다value나다\n나다  fooy\nTotal ;  _\n나다bar{  \n.xBaz}나다Total	1	7	1	7	1:1-1:1>1:1-2:1 2:1-2:1>3:1-3:3 3:1-4:1>4:1-4:1
+random-103-tail	0	}value;{\nqux1Total 가\nend	 () 42\n}value;{\nqux1Total 가\nend	1	3	1	4	1:1-1:1>1:2-2:1
+random-104	1	x42\nfooBarBaz\t42\nqux1	x42\nfooBarBaz\t42\n42\nqux1	1	4	1	5	3:1-3:1>3:1-4:1
+random-105	0	x\n)qux1😀value\t\n,\n}bar\n,}  	x\n)qu=1😀value\t\n,ybar\n가;Totaly{ \n}bar\n,}  	1	6	1	7	2:4-2:5>2:4-2:5 3:2-3:2>3:2-4:10
+random-106-tail	1	-\nbar=\n.}(y가\n{bar\nbar\nend	-\n.}y(y가\n{bar\nbar\t\nend	1	6	1	5	2:1-3:3>2:1-2:4 5:4-5:4>4:4-4:5
+random-107	0	y가=}42\nbar\t\tqux1_=\n=y.42Total	y가=}42\nbar\t\tqux1_qux1=\n=y.42Total	1	4	1	4	2:11-2:11>2:11-2:15
+random-108-tail	1	;나다;y\nTotal,\nfooTotal😀,\n.x  value=;\nend	,;나다;y\nTotal,\nfooTotal😀,\nend	1	5	1	4	1:1-1:1>1:1-1:2 4:1-5:1>4:1-4:1
+random-109-tail	0	42나다value\n\t가\nend	42나다  alue\nend	1	3	1	2	1:5-1:6>1:5-1:7 2:2-3:1>2:1-2:1
+random-110-tail	1	가\tfoo(\n}\nfoo  }foo\nend	가\tfoo(\n가}\nfoo  }foo\nend	1	4	1	4	2:1-2:1>2:1-2:2
+random-111-tail	0	Total_)\t\tfoo\nend	TotTotall  _)\t\tfoo\nend	1	2	1	2	1:1-1:1>1:1-1:4 1:6-1:6>1:9-1:12
+random-112-tail	1	_ \n;;\n😀\n,가.x\nend	_;\n;;\n😀\n,가.x\nend	1	5	1	5	1:2-1:3>1:2-1:3
+random-113	0	\t{\n 😀}\nfooBar;_	\t\n 😀y\n가,Bazvalue\tbar\nfooar;_	1	4	1	5	1:2-1:3>1:1-1:1 2:4-2:5>2:4-3:15 3:4-3:5>4:4-4:4
+random-114-tail	1	qux1)qux142=\n))}x\n-{가.\n\t😀  나다_-\n)Baz};;value\n}\nend	qux1)qux142=\nxfoov(lue\n))}\n-{가.\n\t😀  나다_-\n)Baz};;value\n}\nend	1	7	1	8	2:1-2:1>2:1-3:1 2:4-2:5>3:4-3:4
+random-115-tail	0	y😀fooBar\t\nend	y😀fo{Bar\t\nend	1	2	1	2	1:6-1:7>1:6-1:7
+random-116-tail	1	{=\t  나다\nx{,= x\nend	{=\t42 나다\nend	1	3	1	2	1:4-1:5>1:4-1:6 2:1-3:1>2:1-2:1
+random-117-tail	0	가fooBarqux1bar }\nyBaz\nend	가fooBarqux1bar }\n가)xx42bar\nyBaz\nend	1	3	1	4	2:1-2:1>2:1-3:1
+random-118	1	=\n42\n,_가}\n)foo	=\n42\n,)_가}\n)foo	1	5	1	5	3:2-3:2>3:2-3:3
+random-119	0	42\n=(\n  -Total	42\n=(	1	4	1	3	2:3-3:9>2:3-2:3
+random-120-tail	1	,y\ny\t{\nxfoo\ty=fooBar\n  value(-value나다\n_\nend	,y\ny\t{\nxfoo\ty=fooBar\nbar\t{\n  value(-valuefooBar나다\nTotal_\nend	1	6	1	7	4:1-4:1>4:1-5:1 4:10-4:15>5:10-5:21 5:1-5:1>6:1-6:6
+random-121-tail	0	;)\t  \nfooBar나다\nqux1=Total\n가-}Total,-\nend	42qux1Totalfoo x\n;)\t  \nfooBar나다\nqux1=Total\n가-}Total,-\nend	1	5	1	6	1:1-1:1>1:1-2:1
+random-122	1	=.가\tvalue😀\nqux1bar_;\nvalue}=42	qu1bar_;\nvalue}=42	1	4	1	3	1:1-2:4>1:1-1:3
+random-123-tail	0	;foo\nqux1} }😀fooBar\nqux1value😀\nend	;foo\n\t\nbar}}\n ToBaztal\nqux1} }😀fooBar\nqux1value😀\nend	1	4	1	7	2:1-2:1>2:2-5:1
+random-124-tail	1	y\n;{42qux1\tfoo\nend	yy\n;{4)qux1\tfoo\nend	1	3	1	3	1:1-1:1>1:1-1:2 2:4-2:5>2:4-2:5
+random-125	0	;bar.-{\n(가}	;,가\n😀(가	1	3	1	3	1:2-2:4>1:2-2:5
+random-126-tail	1	value\nend	value\nend	1	2	1	2	
+random-127	0	😀\nfooBar\n \t,	 😀\nfooBar\n\t,	1	4	1	4	
+random-128-tail	1	\t\n_}😀42)\n{)\t\n(\nbar\nend	\t\n_}😀42)\n{)\t\nbr\nend	1	6	1	5	4:1-5:3>4:1-4:2
+random-129	0	.\n😀foo(qux1,bar\nTotal\n;)}42\n나다42;;	😀fo(qux1,bar\nTotal\n나다42;;	1	6	1	4	1:1-2:1>1:1-1:1 2:5-2:6>1:5-1:5 4:1-5:1>3:1-3:1
+random-130	1	-,\n;\nTotal \n)\n😀(  x(\n나다	-,\n;\n;😀\nTotal나다\n😀(  x(	1	7	1	6	3:1-3:1>3:1-4:1 3:6-4:2>4:6-4:8 5:8-6:3>5:8-5:8
+random-131	0	BazyBaz_value\n}  fooBar{	BazyBaz_value	1	3	1	2	1:14-2:11>1:14-1:14
+random-132	1	value\nbarfoobarxbar\n-{\n)x;qux1	value\n_Bazfoo\nbarfoobarxbar\n-{\n)x;qux1	1	5	1	6	2:1-2:1>2:1-3:1
+random-133-tail	0	.qux1나다x\nend	qux1나}x\nend	1	2	1	2	1:1-1:2>1:1-1:1 1:7-1:8>1:6-1:7
+random-134	1	=\nqux1;-\n😀	=\n42.;fooBar\nqux1;{	1	4	1	4	2:1-2:1>2:1-3:1 2:6-3:3>3:6-3:7
+random-135	0	.Total(..qux1\ny(qux1)\n-_y_Total	y(qux1)\n-_y-_Total	1	4	1	3	1:1-2:1>1:1-1:1 3:4-3:4>2:4-2:5
+random-136	1	  .;\n)\n)나다Bazxy😀\n)value나다Total, 	  .;\n)\n)나다B)zxy😀\n)value나다Total, 	1	5	1	5	3:5-3:6>3:5-3:6
+random-137-tail	0	=qux1😀  \nBaz42\nend	=qux1😀  \nend	1	3	1	2	2:1-3:1>2:1-2:1
+random-138-tail	1	나다valueTotal(\t\nfoo\n(\n{가(\n,fooyqux1\nend	나다valueTotal(\t\nfBazoo\n-x.\n{가(\nend	1	6	1	5	2:2-2:2>2:2-2:5 3:1-3:2>3:1-3:4 5:1-6:1>5:1-5:1
+random-139	0	.		1	2	1	2	1:1-1:2>1:1-1:1
+random-140-tail	1	 fooBarTotalyfooBar\n,bar(.foo\nend	 fooBarTotalyfooB)r\n(qux1Total;(}\n,bar(.foo\nend	1	3	1	4	1:18-2:1>1:18-3:1
+random-141-tail	0	-)Baz\n{\t-_\nend	-{Baz\n\t\t나다Baz\n42😀\n)y\n{\t-_\nend	1	3	1	6	1:2-1:3>1:2-2:5 2:1-2:1>3:1-5:1
+random-142-tail	1	y😀\n,\n--;\ny}foo42\nend	value,\n--;\ny}foo42\nend	1	5	1	4	1:1-2:1>1:1-1:6
+random-143-tail	0	foofooBarBaz.;fooBar\n;x가\n,\t\nBaz  \nend	foofooBarBaz.;fooBar\n;x가\n,\t\ny;=(bar;\nBaz  \nend	1	5	1	6	4:1-4:1>4:1-5:1
+random-144	1	}\nbar-Baz,\n{},bar \nvaluex나다가=\n가bar가\n_barfoo_qux1x	}\nbar-Baz,\n{},bar \nvaluex나다가=\n가bar\n_barfoo_qx1x	1	7	1	7	5:5-5:6>5:5-5:5 6:10-6:11>6:10-6:10
+random-145	0	value\nfoofoo😀42x	value	1	3	1	2	1:6-2:12>1:6-1:6
+random-146-tail	1	(_\nend	y_\n}\nend	1	2	1	3	1:1-2:1>1:1-3:1
+random-147	0	.)Total\n;😀\nqux1\ny;=\n가Baz;Baz	.)Total\n;😀\nqux1\nfooBary;=\n나다bar\n가Baz;Baz	1	6	1	7	4:1-4:2>4:1-4:8 5:1-5:1>5:1-6:1
+random-148-tail	1	}yx나다\n x{\nyfoobarvalue{=\nend	 x. {\nyfoobarvalu{=\nend	1	4	1	3	1:1-2:3>1:1-1:5 3:12-3:13>2:12-2:12
+random-149	0	qux1 x=😀=\nvalue--bar\t	)😀\t\n u1 x=😀=	1	3	1	3	1:1-1:4>1:1-2:3 1:11-2:11>2:10-2:10
+random-150-tail	1	42\n가가\n(y.qux1 value\nend	가42\n(y.qux1 value\nend	1	4	1	3	1:1-1:1>1:1-1:2 2:1-3:1>2:1-2:1
+random-151-tail	0	_\nfooBarfoox가Baz\nqux1\n,y나다qux1\n42;\nvalue\t)Baz-_\nend	_\nfooBarfoox가Baz\n나다ux1\n😀=\n,y나다qubarx1\n42;\nvalue\t)Baz-_\nend	1	7	1	8	3:1-3:2>3:1-3:3 4:1-4:1>4:1-5:1 4:7-4:7>5:7-5:10
+random-152	1	42\n-{{foofooBar{\n😀_.\n;  42\nbarBaz😀)=Baz	foo나다Total나다나다\n,foo)x;\n42\n-{{foofooBar{\n,Total\n😀_.\n;  42\nbarBaz😀)=Baz	1	6	1	9	1:1-1:1>1:1-3:1 3:1-3:1>5:1-6:1
+random-153-tail	0	foo😀가bar\n fooBar;}\nend	 fooBar;}\nend	1	3	1	2	1:1-2:1>1:1-1:1
+random-154-tail	1	.x가..\n,=\n{가42\nend	.x가..\n42oo=\nend	1	4	1	3	2:1-3:5>2:1-2:6
+random-155	0	(y\n _Total  42\nfooBar나다42value(}\n)\nfoo\t}y\n}x{	(y\n _Total  42\nfooBar다42value(}\n)\nfoo\t}y\n}x{	1	7	1	7	3:7-3:8>3:7-3:7
+random-156-tail	1	  😀_가\n.=\n{}_x.x\n가},\n\t=Baz\n)42가가\nend	  😀_가\n.=\n)},\n\t=Baz\n)42가가\nend	1	7	1	6	3:1-4:2>3:1-3:2
+random-157-tail	0	qux1(-yvalue\nfooBar;😀qux1foo\nTotal\tTotal=Total\nend	qux1(-  yvaue\nend	1	4	1	2	1:7-1:7>1:7-1:9 1:10-1:11>1:12-1:12 2:1-4:1>2:1-2:1
+random-158	1	)\n42\nx\n_=\n{	}\n나다,fooBar_\n 42\nx\n{	1	6	1	6	1:1-2:1>1:1-3:2 4:1-5:1>5:1-5:1
+random-159-tail	0	fooBar)(\n(BazfooBar{.;\nend	fooBar(\n(BazfooBar{.\nend	1	3	1	3	1:7-1:8>1:7-1:7 2:13-2:14>2:13-2:13
+random-160-tail	1	-{😀,;😀\n \nqux1y=;bar\nend	 .\nqux1y=;bar\nend	1	4	1	3	1:1-2:2>1:1-1:3
+random-161-tail	0	xbar\nqux1;y(\t\nTotal42bar\nBazvalue(\n=x가.;\t\nend	xbar\nqux1;y(\t\nTotal42bar\nBa{value(\n=x가.;\t\nend	1	6	1	6	4:3-4:4>4:3-4:4
+random-162	1	가qux1\n{{fooBarbar_\n;😀}.\n,fooBar\t.foo\nx\t😀_	가qux1\n;😀}.\nyfooBar\t.foo\nx\t😀나다	1	6	1	5	2:1-3:1>2:1-2:1 4:1-4:2>3:1-3:2 5:5-5:6>4:5-4:7
+random-163	0	나다;( \nx  \n나다나다.,;	다;( \nbar\t; fooBar\nvalue){y가x\n나다나다.,;	1	4	1	5	1:1-1:2>1:1-1:1 2:1-2:1>2:1-3:10
+random-164-tail	1	qux1}\n  .)=\n=😀yfooBar  Total\nbar(\t\n-\tfooBar42-value\nend	  .Bazoo\n=😀yfooBar  Total\nbar(\t\n-\tfooBar42-value\nend	1	6	1	5	1:1-2:1>1:1-1:1 2:4-2:6>1:4-1:9
+random-165-tail	0	가(qux1\t42.\nbar{_\n😀😀(Baz\n=\n-y.y\nfooBar\nend	가(qux1\t42.\nbar{_\n😀😀BazBaz\nvaluequx1y}{😀\n=\n-y.y\nfooBar\nend	1	7	1	8	3:5-3:6>3:5-3:8 4:1-4:1>4:1-5:1
+random-166	1	BazTotalqux1.	Total)Total\nBazTotalqux1.	1	2	1	3	1:1-1:1>1:1-2:1
+random-167-tail	0	-나다\nend	-valeBaz나\nend	1	2	1	2	1:2-1:4>1:2-1:10
+random-168	1	나다foo)\n .\n}Baz=)Baz=	나다foo)\n .\n  {\n}Baz=)Baz=	1	4	1	5	3:1-3:1>3:1-4:1
+random-169	0	 -xxTotal나다\ny\nfooBar42가😀;\n, \nBazy	 -xxTotal나다\n_Total\nfooBar\n{\nfooBar42가😀;\n, \nBazy	1	6	1	8	2:1-2:2>2:1-4:2
+random-170	1	나다-	다-	1	2	1	2	1:1-1:2>1:1-1:1
+random-171-tail	0	(Baz\n나다_foo\n_)y\tqux1\nend	,yyqux1;\n(Baz\n나다_oo\n_)y\tqux1\nend	1	4	1	5	1:1-1:1>1:1-2:1 2:4-2:5>3:4-3:4
+random-172-tail	1	(y  foo-\n,-\n value}\n;\nbar\nend	(y  foo-\n value}\n;\nbar\nend	1	6	1	5	2:1-3:1>2:1-2:1
+random-173-tail	0	,{.-\nfooBar_\nbar42qux1,  \nend	,{.-\nbar42qux1,  \nend	1	4	1	3	2:1-3:1>2:1-2:1
+random-174-tail	1	,\ty42\nend	,\ty42\nend	1	2	1	2	
+random-175	0	  42;{\n(_,\n42  	  42;{\n(_,	1	4	1	3	2:4-3:3>2:4-2:4
+random-176	1	\t=_bar \nfoo\nqux1	\t=_bar \nfoo\nqux1	1	4	1	4	
+random-177-tail	0	,value\n{,가\n  나다Total\n,Baz\nend	,value\n(TotalfooBarBaz\n{,가\n  나다Total\n,Baz\nend	1	5	1	6	2:1-2:1>2:1-3:1
+random-178	1	value_foobary	value_fooba(y	1	2	1	2	1:12-1:13>1:12-1:13
+random-179-tail	0	_)}42qux1\nend	_)}42qux1\nend	1	2	1	2	
+random-180-tail	1	};Total\n)\n \nTotalfooBar 나다value\nend	};Total\n)\n \nTotalfooBar 나다vale\nend	1	5	1	5	4:18-4:19>4:18-4:18
+random-181-tail	0	  ;.\nfoo42😀Total😀\nfoo  .. ;\nqux1)bar\n_bar)=나다.\nend	foo42😀Total😀bar\n_bar)=나다.\nend	1	6	1	3	1:3-2:1>1:1-1:1 2:15-4:6>1:15-1:15
+random-182-tail	1	--\n42\n Total;fooBar\nx;42 \nend	 Total;fooBa-\nend	1	5	1	2	1:1-3:1>1:1-1:1 3:13-4:6>1:13-1:14
+random-183	0	42xfoo\n=\n(;-\n(42=x  value\n}가(	=\n(;-\n(42=x  value\n}가(	1	6	1	5	1:1-2:1>1:1-1:1
+random-184	1	_(,foo\n-  ;\n._\t};  \n,=,😀	_value-bar😀😀\n-  ;\n._\t};  \n,={😀	1	5	1	5	1:2-1:7>1:2-1:15 4:3-4:4>4:3-4:4
+random-185-tail	0	.Total\nend	y=😀\n(Ttal\nend	1	2	1	3	1:1-1:4>1:1-2:3
+random-186	1	 ,}{나다😀\n(foo\t;	 ,}{다😀\nfooBar-\n(oo\t_;	1	3	1	4	1:5-1:6>1:5-1:5 2:1-2:2>2:1-2:1 2:5-2:6>2:4-3:6
+random-187-tail	0	.x, (\n    qux1x=foo\nTotal\nbar\n  \nend	.xvalue, (\nTotal\nbar\n\t-) 가fooBar\n Total \nend	1	6	1	6	1:2-1:3>1:2-1:8 2:5-3:1>2:1-2:1 5:1-5:1>4:2-5:7
+random-188	1	yfooBar_foovalue\n42fooBar;\n나다fooBar\nqux1valuequx1(foo\n=\t😀qux1bar \ny나다foo	yfooBar_foovalue\n42fooBar;foo\n나다fooBar\nqux1valuequx1(foo\ny나다foo	1	7	1	6	2:10-2:10>2:10-2:13 5:1-6:1>5:1-5:1
+random-189	0	)value-barfoo\n}{_bary	}\n)value-b;rfoo\n}{_bary	1	3	1	4	1:1-1:1>1:1-2:1 1:9-1:10>2:9-2:10
+random-190	1	(\t😀\t\n,fooBar qux1))\n;_\nfooBar,\n)  fooTotal	(\t😀\t\n,fooB(r qux1))\n;_\nqux1Total,value가_\nfooBar,\n)  fooTotal	1	6	1	7	2:6-2:7>2:6-2:7 4:1-4:1>4:1-5:1
+random-191	0	x\n}_😀=\ny\n,qux1bar.\n, 	\n}_😀=\ny\n,qux1bar.\n, 	1	6	1	6	1:1-1:2>1:1-1:1
+random-192-tail	1	_\n Total\n{😀Baz\tBazy\ny- ;나다\nfooqux1Total{value \nend	_\n Total\n{😀Baz\tBazy\ny-;나다\nfooqux1T  tal{value \nend	1	6	1	6	4:3-4:4>4:3-4:3 5:9-5:10>5:9-5:11
+random-193	0	😀}})=\nTotal😀)fooxTotal\n\tBaz  \n(Bazfoo\n.value,	😀}})=\nTotal😀)fooxTotal\nBaz  \n(Bazfoo\n.value,	1	6	1	6	
+random-194-tail	1	qux1y\n-\nfoo_,Total\nend	qu)1_y\n-\nend	1	4	1	3	1:3-1:5>1:3-1:6 3:1-4:1>3:1-3:1
+random-195	0	bar{}가.\n;42fooBar}Totalqux1\n;.-\nfoofooy나다}\n;😀Bazvalue\n.=	bar{}가.\n;.-\nfoofooy나다}\n;😀Bazvalu.\n가()Total나다42\n.	1	7	1	7	2:1-3:1>2:1-2:1 5:11-6:3>4:11-6:2
+random-196-tail	1	😀qux1{)value\n,yTotal\n😀\nx\t  } \nend	,yTotal\nvalue\t  }\nend	1	5	1	3	1:1-2:1>1:1-1:1 3:1-4:2>2:1-2:6 4:6-4:7>2:10-2:10
+random-197	0	}\n(\n42\n;{ \n;__.fooBarx\nfoo	}\n\t\n42\n;{ \n;__.fooBarx\nfo	1	7	1	7	2:1-2:2>2:1-2:1 6:3-6:4>6:3-6:3
+random-198	1	가=valuefoo나다_\nx)\t\nfooBar\nfoo-qux1Baz(\n(foo-Baz  \nTotalvalueBaz,_	가=valuefoo나다_\nx)\t\nfooBar\n(foo-Baz  \nTotalvalueBaz,_	1	7	1	6	4:1-5:1>4:1-4:1
+random-199	0	;{😀valuevalue\nbar\nfoo	;{😀vluevalue\nfoo	1	4	1	3	1:6-1:7>1:6-1:6 2:1-3:1>2:1-2:1
+random-200-tail	1	,\nBaz\nfooBarfoo;\nvalue   x\n가Total)42,}\nTotal)\nend	\nBa\nfooBarfoofoo;\nvalue   x\n가Total)42,}\nTotal)\nend	1	7	1	7	1:1-1:2>1:1-1:1 2:3-2:4>2:3-2:3 3:10-3:10>3:10-3:13
+random-201-tail	0	  Bazbar\nend	qux1\t\t(\n( Bazbar\nend	1	2	1	3	1:1-1:1>1:1-2:3
+random-202-tail	1	x나다  ,\nend	  Baz\nx나다 ,\nend	1	2	1	3	1:1-1:1>1:1-2:1 1:5-1:6>2:5-2:5
+random-203-tail	0	barx_fooBar  \nfooBar\nend	barx_fooBar  }\no  Bar\nend	1	3	1	3	1:12-2:4>1:12-2:4
+random-204	1	,,y\n\tfoo=(foo,\n가\t{,\nTotalTotalxfooBar	,,y\n\tf나다o=(foo,\n가\t가{,\nTotalTotalxfooBar	1	5	1	5	2:2-2:5>2:2-2:6 3:3-3:3>3:3-3:4
+random-205-tail	0	y  나다_\n42\nend	y  나다_\nx42\nend	1	3	1	3	2:1-2:1>2:1-2:2
+random-206	1	  y\n}\tfooy}Baz\n\tfooy-\nTotalfooBar	}\tfoy}Baz\n\tfooy-\nTota lfooBar	1	5	1	4	1:1-2:1>1:1-1:1 2:4-2:5>1:4-1:4 4:5-4:5>3:5-3:6
+random-207	0	 \t.\n 가나다나다y\n;}\n가Total\nbarqux1._\n_value	 \t.\n 가나다나다y\nBaz\n가Total\nbarqux1._\n_value	1	7	1	7	3:1-3:3>3:1-3:4
+random-208	1	value.y나다\n=,,\n-Baz\n,  value=y\n  yy}\t\n  fooBarBaz)}	value.y나다\n-Baz\n,  value=y\n  yy}\t\n  fooBarBaz)}	1	7	1	6	2:1-3:1>2:1-2:1
+random-209-tail	0	,fooBar\nfoofooBarxbarfooy\nend	,fo나다oBar\n\nfoofooBarxbarfooy\nend	1	3	1	4	1:4-1:4>1:4-1:6 2:1-2:1>2:1-3:1
+random-210	1	나다  42{	42_value.나다\n))fooBar(bar	1	2	1	3	1:1-1:8>1:1-2:13
+random-211-tail	0	,(\t)\nfooBarvalue.qux1)\n😀(가\nqux1\nqux142foo_foo\nBazBazy\nend	,(\t)\nfooBarvalue.qux1)\n😀(가\nqux\nBazBazy\nend	1	7	1	6	4:4-5:14>4:4-4:4
+random-212-tail	1	)\n;\n,  _;\t😀\nqux1 42\tTotal;\n)=Baz나다.\nvalue\nend	)\n;\n,  _;\t😀\nqux1 42\tTotal;\n)=Baz나다.\nend	1	7	1	6	6:1-7:1>6:1-6:1
+random-213-tail	0	BazfooBarTotal=}\nend	BazfooBabarTotaltal=}\nend	1	2	1	2	1:8-1:8>1:8-1:10 1:15-1:15>1:17-1:20
+random-214	1	- 가 가{\ny가valuequx1value.\nTotal)TotalfooBary\n.qux1xbarfoo 	- 가 가{\nfoo;  \ny가valuequx1value.\nTotal)TotalfooBary\n.qux1xbarfoqux1o 	1	5	1	6	2:1-2:1>2:1-3:1 4:12-4:12>5:12-5:16
+random-215	0	, 😀가가{	,_😀가가{	1	2	1	2	1:2-1:3>1:2-1:3
+random-216-tail	1	  😀,{\nTotal-가,y\n; \nend	Total-가,y\nend	1	4	1	2	1:1-2:1>1:1-1:1 3:1-4:1>2:1-2:1
+random-217-tail	0	{나다_yx\n42.{__y\n  value_가\nend	{나다_yx\n42.{__\nend	1	4	1	3	2:7-3:10>2:7-2:7
+random-218-tail	1	)\n; \n)\nend	😀Total😀Total  \n)\n; \n)\nend	1	4	1	5	1:1-1:1>1:1-2:1
+random-219-tail	0	나다}😀x\nend	;나다\n나다}😀x\nend	1	2	1	3	1:1-1:1>1:1-2:1
+random-220-tail	1	x\nend	foo.Baz😀)\nend	1	2	1	2	1:1-1:2>1:1-1:11
+random-221-tail	0	Baz_42value\nend	Baz_42valu=\nend	1	2	1	2	1:11-1:12>1:11-1:12
+random-222-tail	1	.가{\nend	.가{\nend	1	2	1	2	
+random-223	0	42fooBar\n나다 x나다-\n-  .value\n(} \n(나다)\n{	42fooBar\n나다 x나다-\n-  .value\nqux1fooBar\n(} \n(나다)\n{	1	7	1	8	4:1-4:1>4:1-5:1
+random-224	1	_.Total\n42\n😀)value\n.\t	_.To-a\n42\n.\t	1	5	1	4	1:5-1:8>1:5-1:7 3:1-4:1>3:1-3:1
+random-225-tail	0	x_;\n😀,Total , \n=  =\nend	😀,Total , \nxvalu\n=  =\nend	1	4	1	4	1:1-2:1>1:1-1:1 3:1-3:1>2:1-3:1
+random-226	1	qux1\n \n😀 ;\n가{Baz	qux1\n\n가{Bz	1	5	1	4	2:1-3:5>2:1-2:1 4:4-4:5>3:4-3:4
+random-227-tail	0	  ,\n{},}-\n;\n. \tbarqux1\n\tfoofoo .{\nx)}\nend	  _\n{},}-\n(;\n. \tbarqux1\n;_\n\tfoofoo .{\nqux1x)}\nend	1	7	1	8	1:3-1:4>1:3-1:4 3:1-3:1>3:1-3:2 5:1-5:1>5:1-6:1 6:1-6:2>7:1-7:6
+random-228	1	){y=가\nxyBaz.	value value😀\nxyBaz	1	3	1	3	1:1-1:6>1:1-1:14 2:6-2:7>2:6-2:6
+random-229	0	-}qux142\t}\nvalue  \n42)_value.	-}qux12\t}\nvalue  \n가\nTotal_.  나다\n42)_value.	1	4	1	6	1:7-1:8>1:7-1:7 3:1-3:1>3:1-5:1
+random-230	1	}bar,\n(  \nTotalfoovalueBazy42\nfoo	}bar,\n( bar\nTotlfoovalueBazy42\n;\nfo나다	1	5	1	6	2:3-2:4>2:3-2:6 3:4-3:5>3:4-3:4 4:1-4:4>4:1-5:5
+random-231-tail	0	_   .value(\n(fooBar}value\t😀\n_{_)\nbarvalue\n{_({\nend	_   .value(\nBaz\t}나다\n_{_)\nbarvalu \n{_({\nend	1	6	1	6	2:1-2:17>2:1-2:8 4:8-4:9>4:8-4:8
+random-232-tail	1	\tvaluequx1_\nend	-qux1\n\tvaluequx)1_\nend	1	2	1	3	1:1-1:1>1:1-2:1 1:10-1:10>2:10-2:11
+random-233	0	foo;  bar-\n=qux1valuefoo\nTotal나다\n-나다나다\nxvalue나다value\n\tfooBar  나다;;	foo;  bar-\n=qux1valuefoo\nTota_lfoo다\n-나다나다\n\tfooBar  나다;;	1	7	1	6	3:5-3:7>3:5-3:10 5:1-6:1>5:1-5:1
+random-234	1	x\tBaz_qux1)\n😀BazTotal=qux142	x\tBaz_qux1)\n😀BazTotal=qx142	1	3	1	3	2:13-2:14>2:13-2:13
+random-235	0	Total fooBar\n나다bar나다\n😀foox )x\n42Total\t	Toal fooBar\n나다bar나다	1	5	1	3	1:3-1:4>1:3-1:3 2:8-4:8>2:8-2:8
+random-236	1	가 	\tfoo;.  \nval,e 	1	2	1	3	1:1-1:2>1:1-2:6
+random-237	0	qux1;foo\nx,\t;😀{\nvalue_ =x\n\t.,-qux1Baz\n😀.\t\n  	,ux1;foo\nx,\t;😀{\nvalue_ =\n\t.,-qux1Baz\n😀.\t\n  	1	7	1	7	1:1-1:2>1:1-1:2 3:9-3:10>3:9-3:9
+random-238-tail	1	,Baz\nBaz  _가-=\nend	 }42가y;\nfoovalue{foo\n,Baz\nBaz  _가-=\nend	1	3	1	5	1:1-1:1>1:1-3:1
+random-239	0	);}-\n}{Baz_\n,fooBar.;value\n)foo{	);}-\n}{Baz_\n,fooBar.;value\n)foo{	1	5	1	5	
+random-240-tail	1	y\t\nxfoo x\ny나다,)\n😀yTotalbar,.\n😀--_)\n가value나다fooBarbar\nend	xfoo x\ny나다,)\n😀yTotalbar,.\n😀--_)\n가value나다fooBarbar\nend	1	7	1	6	1:1-2:1>1:1-1:1
+random-241	0	}}\n;y42Total},	 {{42bar\n}	1	3	1	3	1:1-2:12>1:2-2:2
+random-242-tail	1	가=\nend	가나다\nend	1	2	1	2	1:2-1:3>1:2-1:4
+random-243-tail	0	  ({\tfoo\nend	  ({\tfoo\nend	1	2	1	2	
+random-244-tail	1	  \nfooBarTotal\nend	{;나다=\nBaz value\n(}valuexy\n  \nfooBarTotal\nend	1	3	1	6	1:1-1:1>1:1-4:1
+random-245	0	 -\t(_}\n  ;\n42   \nbar42y😀Baz\nx. \t나다\n😀	 -\t(_}\n  ;\nTotalxqux1;\n42   \nx. \t나다\n_Total\t\n😀	1	7	1	8	3:1-3:1>3:1-4:1 4:1-5:1>5:1-5:1 6:1-6:1>6:1-7:1
+random-246	1	;나다나다value\n}\n{-{{_	\t -;barfooBar\n;나다나다value\n}	1	4	1	4	1:1-1:1>1:1-2:1 2:2-3:6>3:2-3:2
+random-247	0	 )bar;foox\n.;_))	 )bar;foox	1	3	1	2	1:11-2:6>1:11-1:11
+random-248	1	😀}(-{{\nfooBarxqux1foofoo(\n가Bazx나다xy\nfooBazx}( \nx}\n\tbarTotal😀;bar	😀}(-{{\nfooBarxqux1foofoo(\n가Bazx나다xy\nfoxBazx}( \n\tbarTotal😀;bar	1	7	1	6	4:3-4:4>4:3-4:4 5:1-6:1>5:1-5:1
+random-249	0	(fooBar나다bar\n나다yBaz\n{fooBarBaz	(fooBar나다b=r\n나다yBaz\n{fooBarBaz	1	4	1	4	1:11-1:12>1:11-1:12
+random-250-tail	1	;  Total)\n,나다  \t(\n)(-😀\nend	;  otal)\n=;\n,나다  \t(\n)(-😀\nend	1	4	1	5	1:4-1:5>1:4-1:4 2:1-2:1>2:1-3:1
+random-251-tail	0	fooBarTotalBaz가Baz\nend	foBrTotalBaz가Baz\nend	1	2	1	2	1:3-1:6>1:3-1:4
+random-252-tail	1	;qux1  \n42\nfooBar=\ny\n(value\nend	;qux1  \n42\nfooBar=\n)나다_{=\ny\n(value\nend	1	6	1	7	4:1-4:1>4:1-5:1
+random-253-tail	0	( fooBar\nfooBar42\t나다\n=_}\nend	fooBar42\t나다\nBaz{})\n  _}\nend	1	4	1	4	1:1-2:1>1:1-1:1 3:1-3:2>2:1-3:1
+random-254	1	=가😀\nbarqux1😀{	}Baz-=fooBar\n_😀\nbarqux1😀{	1	3	1	4	1:1-1:3>1:1-2:2
+random-255-tail	0	fooBarBaz;)\t_\ny(.foo\n _fooBar-\n 가x\n 가,valuequx1\nbar\nend	,valueTotalbar_\nfooBarBaz;)\t_\ny(.foo\n _fooBar-\n 가x\n\t;\n 가,valuequx1\nbar\nend	1	7	1	9	1:1-1:1>1:1-2:1 5:1-5:1>6:2-7:1
+random-256	1	x=42bar가(\n가나다)value;}\n_;가\n,😀Total;Total;\nfooBar=42bary{	x=42bar가(\n가나다)\tvalue;}\n.\n__;가\n,😀Total;Total;\nfooBar=42bary{	1	6	1	7	2:5-2:5>2:5-2:6 3:1-3:1>3:1-4:2
+random-257-tail	0	foo\t);(  \n}  ;\n.나다-barbarTotal\nend	} . 나다\n.나다-barbarTotal\nend	1	4	1	3	1:1-2:5>1:1-1:7
+random-258	1	(\nfooBar\n가_	(\n가_	1	4	1	3	2:1-3:1>2:1-2:1
+random-259	0	value  \n{-qux1가y\nfoo\nqux1  Total가\ny{(Total	value  \n{-qux1가y\nfoo\nqfoo1  Total가\ny{(Total	1	6	1	6	4:1-4:5>4:1-4:6
+random-260	1	ybar  Baz;나다  )  }_  😀,,fooy,qux1=  42나다 ,_나다😀( \t;}{. Total,\n.qux1 fooBar  --  fooBarbarfoo(bar(,=foo,😀 \nvaluexBaz)😀 }_  ( x-,value=)_bar(42=😀,xqux1{\nx-xfoo{;};qux1;;bar\nbarvalue(fooBar;=,나다나다fooBarfoo-\t{Baz42qux1fooTotal(}나다;-\tBaz가foo42-😀\n  (foo{barbarbarBaz,42).,(foo\t\ny😀😀fooBarx,  나다y-}barfooBar.BazbarBazqux1_😀-y\ty=_나다\tfooBar😀),}_.foo,😀\n;\t=valuexbary)가-{=나다\nx{y)Total_bar=Total.,,가;Baz\tqux1BazyBazx나다))}bar;}qux1(bar;barvalue가fooBarx_ \n=fooBarfoo  ;qux1Totalvalue나다fooBar    =barvaluevalue가fooBar_가)나다}42(_(\t\nTotalqux1qux1    나다가,가BazBaz);Totalfoo	ybar  Baz;나다  )  }_  😀,,fooy,qux1=  42나다 ,_나다😀( \t;}{. Total,\n.qux1 fooBar  --  fooBarbarfoo(bar(,=foo,😀 \nvaluexBaz)😀 }_  ( x-,value=)_bar(42=😀,xqux1{\nx-xfoo{;};qux1;;bar\nbarvalue(fooBar;=,나다나다fooBarfoo-\t{Baz42qux1fooTotal(}나다;-\tBaz가foo42-😀\n  (foo{barbarbarBaz,42).,(foo\t\ny😀😀fooBarx,  나다y-}barfooBar.BazbarBazqux1_😀-y\ty=_나다\tf-oBar😀),}-.foo,😀\n;\t=valuexbary)가-{=나다\nx{y)Total_bar=Total.,,가;Baz\tqux1BazyBazx나다))}bar;}qux1(bar;barvalue가fooBarx_ 	1	12	1	10	7:57-7:58>7:57-7:58 7:67-7:68>7:67-7:68 9:78-11:39>9:78-9:78
+random-261	0	=fooBar;yTotal42\t=가(_  value,(=={qux1).{😀fooBar)Baz나다qux1나다{.Baz_\t\n가yTotal42(,qux1valuequx1_;(가.y\nTotalqux1-(\t  42-value;}fooBar(42나다(42Baz}foo_(fooBar  \t\n-fooBar{bar,xTotalvalue😀_)42foo😀value -_({)bar{\t}fooBarBaz  ).가bar\t😀fooBar{x나다42\n=,42fooBar{\t}-bar가😀foo.x 가.  fooTotalfooqux1=x(.y;{Baz\n,y-42fooBar=;Baz_.\n-42Baz-.foovaluefooqux1나다Bazxvalue나다}-.가fooBar);😀  (foovaluebarfoo가Total-qux1bar\t\n-가}qux1	=fooBar;yTotal42\t=가(_  value,(=={qux1).{😀fooBar)Baz나다qux1나다{.Baz_\t\n가yTotal42(,qux1valuequx1_;(가.y\nTotalqux1-(\t  42-value;}fooBar(42나다(42Baz}foo_(fooBar  \t\n😀fooyBaz  나다Baz y_,  😀\tbar=qux1bar😀.가.qux1) (y42qux1.(나다(value} 😀나다\tfooBar\n-fooBar{bar,xTotalvalue😀_)42foo😀value -_({)bar{\t}fooBarBaz  ).가bar\t😀fooBar{x나다42\n=,42fooBar{\t}-bar가😀foo.x 가.  fooTotalfooqux1=x(.y;{Baz\n,y-42fooBar=;Baz_.\n-42Baz-.foovaluefooqux1나다Bazxvalue나다}-.가fooBar);😀  (foovaluebarfoo가Total-qux1bar\t\n-가}qux1	1	9	1	10	4:1-4:1>4:1-5:1
+random-262	1	42 ),y_   ={qux1\ty;42;Baz bar;  xyxy😀foo   -.Baz=Baz\nTotalqux1😀=\tfooxvalue _(--foo 가-{나다y,Totalqux1_,{\tx=가,=\n,=  ;({x  😀-)value}(나다	42 ),y_   ={qux1\ty;42;Baz bar;  xyxy😀foo   -.Baz=Baz\n;\nTotalqux1😀=\tfooxvalue _(--foo 가-{나다y,Totalqux1_,{\tx=가,=\n,=  ;({x  😀-)value}(나,다	1	4	1	5	2:1-2:1>2:1-3:1 3:23-3:23>4:23-4:24
+random-263-tail	0	나다bar\n{bar))qux1나다valuefoo.-.Total😀x=fooBar=😀,qux1(}가fooy{42foo\n  -)\tBaz(가;{.foo(,BazfooBarvalue{value;;\nend	  -)\tBaz(가;{.foo(,BazfooBarvalue{value;;\nend	1	4	1	2	1:1-3:1>1:1-1:1
+random-264-tail	1	x=Baz나다foovalue=가나다 fooBar;.,_fooBar;\n(\n{Totalqux1_\nxqux1valuebar qux1-fooBar😀42😀;fooy}barvalue\tBaz)=\nend	x=Baz나다foovalue=가나다 fooBar;.,_fooBar;\n{T  talqux=_\nxqux1valuebar qux1-fooBar😀42😀;fooy}barvalue\tBaz)=\nend	1	5	1	4	2:1-3:4>2:1-2:5 3:10-3:11>2:11-2:12
+random-265-tail	0	  ;{_ )나다나다\n,\nBazBaz나다.fooBarfoo\n;,_) =xvalue😀=(😀fooTotal\tbarbar가나다(TotalfoofooBar가bar나다Total😀.(bar)가.(가}\nend	,\nBazBaz나다=.fooBarfoo\n;,_) =xvalue😀=(😀fooTotal\tbarbar=가나(TotalfoofooBar가bar나다Total😀.(bar)가.(가}\nend	1	5	1	4	1:3-2:1>1:1-1:1 3:9-3:9>2:9-2:10 4:34-4:37>3:34-3:37
+random-266	1	y Baz{Baz)value.foo}y(fooBarBaz\t)foo\t42\n=barx\t\t= (가qux1  .foo(나다42나다=value 나다fooBar\nBaz)😀;\n.valuefoo}\n  ;fooBar나다_fooBarfooqux1;\nfoo  value.가--\t.value,42foo  . 나다Bazvalue}42=bar-_(가())x.\n\t-Total}나다fooBarfoo가,{fooBar(fooBarxvalue나다}😀 qux1foo가,\n(foofoofoofooBazfoo-)\tqux1가}\tfoobar;bar-	y Baz{Baz)value.foo}y(fooBarBaz\t)foo\t42\n=barx\t\t= (가qux1  .foo(나다42나다=value 나다fooBar\nBaz)😀;\n.valuefoo}\n  ;fooBar나다_fooBarfooqux1;\nqux1( (=fooBar({({\t\nfoo  value.가--\t.value,42foo  . 나다Bazvalue}42=bar-_(가())x.\n\t-Total}나다fooBarfoo가,{fooBar(fooBarxvalue나다}😀 qux1foo가,\n(foofoofoofooBazfoo-)\tqux1가}\tfoobar;bar-	1	9	1	10	6:1-6:1>6:1-7:1
+random-267	0	bar=valuexfoo}42=)}42Total가😀.나다😀\n나다(가)= {\t(\n={}\t=(가;(\nBazBazx(가Baz,x{Baz\n42,-bar-value}{bar가,=value42Baz{\n =  😀=42() 42Total(,y)x😀){Baz.}42-\t나다)가나다fooBar\n.\tTotal( foo나다,yvalue\tyx=bar,.;Baz42foo qux1barfooy;bar42x)  가Total😀\nTotal,42나다)  ,x  42=x\n={    42barTotalyvalue가Totalbary}가Total\t  Bazbar(Totaly_나다}Bazbar😀fooBar(value  )._😀;}\n-=Baz나다bar(barfooBar{Totalqux1_qux1y},foox Totalbar=;value나다\n_)qux1\n나다Baz😀-  ==-,,\t	,;{  value foo)\t Baz-);)Baz😀  y==Baz  =)xfooBarqux1yqux1qux1\nbar=valuexfoo}42=)}42Total가😀.나다😀\n나다(가)= {\t😀\n={}\t=(가;(\nBazBazx(가Baz,x{Baz\n42,-bar-value}{bar가,=value42Baz{\n =  😀=42() 42Total(,y)x😀){Baz.}42-\t나다)가나다fooBar\n.\tTotal( foo나다,yvalue\tyx=bar,.;Baz42foo qux1barfooy;bar42x)  가Total😀\nTotal,42나다)  ,x  42=x\n={    42barTotalyvalue가Totalbary}가Total\t  Bazbar(Totaly_나다}Bazbar😀fooBar(value  )._😀;}\nx\n-=Baz나다bar(barfooBar{Totalqux1_qux1y},foox Totalbar=;value나다\n_)qux1	1	13	1	14	1:1-1:1>1:1-2:1 2:10-2:11>3:10-3:12 10:1-10:1>11:1-12:1 11:7-12:16>13:7-13:7
+random-268	1	😀bar;(x  qux1}}fooBar-가)Baz=(\t{((= value..qux1barBaz-qux1BazfooBar	😀bar;(x  qux1}}fooBar-가)Baz=(\t{((= value..qux1barB_z-qux1B)azfooBar	1	2	1	2	1:52-1:53>1:52-1:53 1:60-1:60>1:60-1:61
+random-269-tail	0	qux1value나다  Baz).) );y=value(Baz-)barvalue,{  (,나다   ,  \nbar;qux1;.fooqux1 가=valuefooBar,Baz\t,;.{foo}barvalue😀  나다가Baz(qux1fooBaryfoo-yx-\n)Bazy\nend	(_y-.(foo\t= --42fo42o😀{가_42Total_}😀}\nqux1value나다  Baz).) );y=value(Baz-)barvalue,{  (,나다   ,  \nbar;qux1;.fooqux1 가=valuefooBar,Baz\t,;.{foo}barvalue😀  나다가Baz(qux1fooBaryfoo-yx-\n)Bazy\nend	1	4	1	5	1:1-1:1>1:1-2:1
+random-270	1	x.  \tfoo}나다barfoo가   . Total\t  foo{barbar\t가_)value((({Total)가(;-Totalbar나다Baz\n(fooBar😀=42\nfooBar-value}가나다{;bar \n=_,-}bar fooBar  ()\ty{;(,fooBar 나다bar,qux1=fooBar😀=_(=}}42;valuebarbar-	(fooBar😀=42\n=_,-}bar fooBar  ()\ty{;(,fooBar 나다bar,qux1=fooBar😀=_(=}}42;valuebarbar-	1	5	1	3	1:1-2:1>1:1-1:1 3:1-4:1>2:1-2:1
+random-271-tail	0	가yyBaz;bar\t나다x(y;) foo\t.qux1가fooBar.fooy=  (Total😀fooqux1(qux1fooBar\t,value=Total)\nBaz),BazBaz\t가{{{{나다Total_\t_\n.y42Total(=.Baz\n()fooBarxxTotal  나다나다)😀.나다_xxqux1x}나다y_y(Total-  qux1fooBar)\t\n{\tTotal,Total 나다qux1foo=.;bar,TotalBaz\nxqux14242Bazy가y,{=😀😀bar,Baz 42fooBar\nend	가yyBaz;bar\t나다x(y;) foo\t.qux1가fooBar.fooy=  (Total😀fooqux1(qux1fooBar\t,value=Total)\nBaz),BazBaz\t가{{{{나다Total_\t_\n.y42Total(=.Baz\n()fooBarxxTotal  나다나다)😀.나다_xxqux1x}나다y_y(Total-  qux1fooBar)\t\nxqux14242Bazy가y,{=😀😀bar,Baz 42fooBar\nend	1	7	1	6	5:1-6:1>5:1-5:1
+random-272-tail	1	Baz ={(  y;  ;-Baz{- )-value4242foo{.BazbarBazfooBar qux1(qux142-\n;bar-,_),Total\t  _bar=😀qux1  \tfoo foo나다{= 가\n  y,y😀qux1;=가value가Bazbar.)fooBarBaz\n{}bar fooBar;😀;\n_x,fooBarfooBarfooBar42\n),fooBarBazqux1가가 y😀qux1  yxBazvalueBaz가};y barbarfoo나다나다\n,_😀\nend	Baz ={(  y;  ;-Baz{- )-value4242foo{.BazbarBazfooBar qux(qux142-\n;bar-,_),Total\t  _bar=😀qux1  \tfoo foo나다{= 가\n  y,y😀qux1;=가value가Bazbar.)fooBarBaz\n{}bar fooBar;😀;\n_x,fooBarfooBarfooBar42\n),fooBarBazqux1가가 y😀qux1  yxBazvalueBaz가};y barbarfoo나다  나다\n,_😀\nend	1	8	1	8	1:57-1:58>1:57-1:57 6:57-6:57>6:57-6:59
+random-273	0	\tfooBar}나다=Bazbary\nTotal 😀Baz;=bar\t,=foo\n 42xTotal,foo  fooBar😀가\t  ;{     fooBar\nfoo😀,qux1😀bar42barTotal-yfooBarBazBazbar=\t{qux1(_-)_.);😀}y	\tfooxar}나다=Bazbary\nTotal 😀Baz;=bar\t,=foo\n 42xTotal,foo  fooBar😀가\t  ;{     fooBar\nfoo😀,qux1😀bar42barTotal-yfooBarBazBazbar=\t{qux1(_-)_.);😀}y	1	5	1	5	1:5-1:6>1:5-1:6
+random-274	1	(fooBarTotalvalue}42  _=;\nvalueyqux1qux1😀(qux1))\t),foo42Totalqux1)\ty(foo42{😀Total\n)😀나다42value😀  -;42xvalue y _bar😀.}TotalfooBar42qux1x42x,	-}value가-  xfoo{{_,fooBar_fooBar-_(foo;-😀}  \ty  qux1;)나다fooBar \n(fooBarTotalvalue}42  _=;\nvalueyqux1qux1😀(qux1))\t),foo42Totalqux1)\ty(foo42{😀Total\n)😀나다42value😀  -;42xvalue y _bar😀.}Totalfo)Bar42qux142x,	1	4	1	5	1:1-1:1>1:1-2:1 3:45-3:46>4:45-4:46 3:55-3:56>4:55-4:55
+random-275	0	Baz42나다,y.value._{x;foo;bar\nbaryfooBar} y \t가 =;_Baz={fooBar);;,=foo-Total\t fooBar=xvalue{	Baz42나다,y.value._{x;foo;bar\nbar}yfooBar} y \t가 =;_Baz={fooBar);;,=foo-Total\t fooBar=xvale{	1	3	1	3	2:4-2:4>2:4-2:5 2:59-2:60>2:60-2:60
+random-276-tail	1	-}fooqux1Baz\ty(Total나다,;\n,x}_valuevalue.qux1😀}Total=;.나다 .-y;\n,_,bar.foobar\n{)  가qux1foo Baz\nend	-}fooqux1Baz\ty(To42al나다,;\n{)  가qux1foo Baz\nend	1	5	1	3	1:18-1:19>1:18-1:20 2:1-4:1>2:1-2:1
+random-277	0	😀(qux1.foo_ 가    foo😀😀value}\n;)=bar)(y\t\tbar😀\t\n,qux1}xTotalfooBarfoo가Baz)x.Bazqux1Baz가_value😀).\n가가(foofooBar_qux1value\tfooBar나다value.,Totalxy42😀가Total};)fooBar😀\n가)fooBar)  BazBazBaz_fooBar 가value=qux1;(,(value_나다\n나다Baz가barvaluex\t_가.fooBar (Totalfoo{bar가}  -\n\tTotal }가bar가 .value((가가42\ty\t-bar}Total 나다{\nx\n};value=Bazfooqux1나다42.fooBarxfoo_qux1😀qux1)}xfooBar,나다 value\ty,=xfoo,}}	😀(qux1.foo_ 가    foo😀😀value}\n;)=bar)(y\t\tbar😀\t\n,qux1}xTotalfooBarfoo가Baz)x.Bazqux1Baz가_value😀).\n가가(foofooBar_qux1value\tfooBar나다value.,Totalxy42😀가Total};)fooBar😀\n가)fooBar)  BazBazBaz_fooBar 가value=qux1;(,(value_나다\n\tTotal }가bar가 .value((가가42\ty\t-bar}Total 나다{\nx\n};value=Bazfooqux1나다42.fooBarxfoo_qux1😀qux1)}xfooBar,나다 value\ty,=xfoo,}}	1	10	1	9	6:1-7:1>6:1-6:1
+random-278	1	;=;qux1 -foo .,42qux1foovalue-),foo\tfooBarTotal😀fooBarvaluebar}foobar;\tyqux1\nfoo)}_BazTotalBaz.가나다나다나다fooBar=42. ={나다42\n42value,(}bar; 42}😀valuevalueTotalvalue;xxxBaz  ..Bazvalue42Total42나다-.\nfoo=-=)){가.value.42bar  ;\t=;qux1나다;bar😀valueTotal;Total42   qux1_\t\t나다y	=42,Total)  😀({}42  _fooBar(bar  _x{yvaluebar\tTotal(x_ bar-가_42,=\n😀bar.((qux1😀Total}\n;=;qux1 -foo .,42qux1foovalue-),foo\tfooBarTotal😀fooBarvaluebar}foobar;\tyqux1\n42value,(}bar; 42}😀valuevalueTotalvalue;xxxBaz  ..Bazvalue42Total42나다-.\nfoo=-=)){가.value.42bar  ;\t=;qux1나다;bar😀valueTotal;Total42   qux1_\t\t나다y	1	5	1	6	1:1-1:1>1:1-3:1 2:1-3:1>4:1-4:1
+random-279	0	나다,(x)bar	42)나다_Total-barbarxTotal-😀){BazyfooBar)_,}42barTotal,foo;;\n나다,가x)b	1	2	1	3	1:1-1:1>1:1-2:1 1:4-1:10>2:4-2:8
+random-280-tail	1	,Baz-나다y)\t}  나다{\t\tfoo\nx{_(};😀}42(xBaz)42\t}bar}(qux1-)\nbar=bary{,  Bazqux1bar;  나다x}y\nend	,Baz}나다y)\t}  나다{\t\tf나다o\n);\nx{_(};😀}42(xBaz)42\t}bar}(qux1-)\nbar=bary{,  Bazqux1bar;  나다x}y\nend	1	4	1	5	1:5-1:6>1:5-1:6 1:19-2:1>1:19-3:1
+random-281-tail	0	{;나다;)yBaz_가fooBarfooBar😀y.😀  \t  \n;  Total{.}나다.;)xyTotalTotalBazqux1foo{(fooBarTotal\n-.,bar42fooBar_value.나다value나다fooBar.\tqux1foo ,\t나다_Baz;;\n,  valueBaz;{가Baz😀y(,😀foo value\nend	{;나다;)yBaz_가fooBarfooBar😀y.😀  \t  \n;  Total{.}나다.;)xyTotalTotalBazqux1foo{(fooBarTotal\n-.,bar42fooBar_value.나다value나다fooBar.\tqux1foo ,\t나다_Baz;;\nend	1	5	1	4	4:1-5:1>4:1-4:1
+random-282-tail	1	_qux1  나다 나다foo  나다)value가y{가가qux1{}  \nfoovalue_,  bar.Baz가나다42가  .(}fooBar\tyvalue42)_😀😀qux1.,;y)BazTotal.foo가x\t나다\n}value,=valuebarx나다 fooTotal)value_}foofoo\n \tbarvaluefooBar가-  42Baz_😀.;=\t😀x가barvalue\t\nqux1 bar=\t,나다-  value,\nend	_qux1  나다 나다foo  나다)value가y{가가qux1{}  \nfoovalue_,  bar.Baz가나다42가  .(}fooBar\tyvalue42)_😀😀qux1.,;y)BazTotal.foo가x\t나다\n}value,=valuebarx나다 fooTotal)value_}foofoo\n \tbarvaluefooBar가나다-  42Baz_😀.;=\t😀x가barvalue\t\nqux1 ar=\t,나다-  value,,\nend	1	6	1	6	4:18-4:18>4:18-4:20 5:6-5:7>5:6-5:6 5:23-5:23>5:22-5:23
+random-283-tail	0	42 foo{42\t42x{qux1valuevaluequx1나다x\nend	😀Bazvalue;fooBarfooBarqux1 (_Baz \tfoo  \t==fooBarqux1qux1;x  ,{,-,foo\t42BazfooBarbar {,_qux1\nqux1;=\n42 foo{42\t42x{qux1valuevaluequx1나다x\nend	1	2	1	4	1:1-1:1>1:1-3:1
+random-284-tail	1	={_(valuevalue}\t\nend	={_  valu\tevalue}\t\nend	1	2	1	2	1:4-1:5>1:4-1:6 1:9-1:9>1:10-1:11
+random-285-tail	0	fooBar  )(x(=Totalqux1가},-fooBar-  ;yy-_barTotal42)-Bazbar(bar)fooBar. ;,Bazx42qux1\nqux1가😀 x  x😀=Baz).yBaz(y\nBazbar\t{Totalvaluefoo😀=나다_나다Total-x- {_)qux1=가fooBarTotalxfoo)=}-42 y  ,foo  Baz\n😀=value}foo(42(valuey(나다가42=valuequx1{barTotal\nBaz.=42   .}Totalbar}_foo\t}\tBazTotalfoobar😀,가=.Total(_barfoo(\n;;_y\t나다 TotalbarBaz.bar\tBaz;\n😀  ;xfoobarfoo}Total}(x나다😀x 42\n  \t-barqux1=foo가\nend	fooBar  )(x(=Totalqux1가},-fooBar-  ;yy-_barTotal42)-Bazbar(bar)fooBar. ;,Bazx42qux1\nqux1가😀 x  x😀=Baz).yBaz(y\nBazbar\t{Totalvaluefoo😀=나다_나다Total-x- {_)qux1=가fooBarTotalxfoo)=}-42 y  ,foo  Baz\n😀=value}foo(42(valuey(나다가42=valuequx1{barTotal\nBaz.=42   .}Totalbar}_foo\t}\tBazTotalfoobar😀,가=.Total(_barfoo(\n;;_y\t나다 TotalbarBaz.bar\tBaz;\n😀  ;xfoobarfoo}To.tal}(x나다😀x 42\n  \t-barqux1=foo가\nend	1	9	1	9	7:19-7:19>7:19-7:20
+random-286-tail	1	;foobar\tbarvalueBaz가{}value  ;y(나다😀😀Totalfooqux1x가Total \n{-=_fooBarTotal\t42(\n\t},42,  _foo{Total=-)qux1fooBar..foo;Bazvalue{가 xyTotal😀y나다valuefooBar\n_나다42foo=\t가._valueTotal가=    bar\nfooBar_}😀나다\t,y -)x\t Total;_가_ 😀fooBarxy42_😀Totalvaluefooy-;  foo=가\t{-\n{{가qux1yx;(=valuequx142(qux1가value나다foo가foofoo나다bar\tBazbar.fooBar;가가y,Baz가  qux1나다😀}\nBazy42}\n나다value)_나다  bar_42y_x=)}Total\t{\n    ((,)}yvalue😀=.x qux1_qux1}_value-foofoo{나다x\n;. fooBar valuevalue,qux1;value _foo=_😀_\nend	;foobar\tbarvalueBaz가{}value  ;y(나다😀😀Totalfooqux1x가Total \n{-=_fooBarTotal\t42(\n,\n\t},42,  _foo{Total=-)qux1fooBar..foo;Bazvalue{가 xyTotal😀y나다valuefooBar\n_나다42foo=\t가._valueTotal가=    bar\nfooBar_}😀나다\t,y -)x\t Total;_가_ 😀fooBarxy42_😀Totalvaluefooy-;  foo=가\t{-\n{{가qux1yx;(=valuequx142(qux1가value나다foo가foofoo나다bar\tBazbar.fooBar;가가y,Baz가  qux1나다😀}\n-Baz😀{ Total42(}=-{qux1가😀(-{😀42나다{  fooBar{y.=-😀😀_fooBar{-)_(-\nBazy42}\n    ((,)}yvalue😀=.x qux1_qux1}_value-foofoo{나다x\n;. fooBar valuevalue,qux1;value _foo=_😀_\nend	1	11	1	12	3:1-3:1>3:1-4:1 7:1-9:1>8:1-10:1
+random-287-tail	0	😀y((BazxfooBarTotal.-valuefoo{yBaz))qux1\n,😀{=,)  ,나다;-\tfoo가(Total  =\tqux1\n나다(Total가bar((-yqux1(BazBaz))fooTotal}😀42😀 -{TotalTotaly가ybar=\nxqux1)y42  foo}  }. fooBar value))가barfoofoo42valuevalueTotal가\n\t😀\t{,\ny😀\nvalue{나다 qux1  .TotalvalueBaz42._,})\nBaz_\t-valueTotalvaluevalue42}x\t나다가_)\n;;,bar}qux1)_-BazyvaluefooBary}qux1)Total=42-  가 value}{😀barBaz;(qux1_xx\n-_fooBary_Baz.;fooBarvalue-bar나다_\n  foo  😀\t나다fooBar나다{.가{나다가bar=(42Baz42\nend	😀y((BazxfooBarTotal.-valuefoo{yBaz))qux,\n,😀{=,)  ,나다;-\tfoo가(Total  =\tqux1\n나다(Total가bar((-yqux1(BazBaz))fooTotal}😀42😀 -{TotalTotaly가ybar=\nxqux1)y42  foo}  }. fooBar value))가barfoofoo42valuevalueTotal가\n\t😀\t{,\ny😀\nvalue{나다 qux1  .TotalvalueBaz42._,})\nBaz_\t-valueTotalvaluevalue42}x\t나다가_)\n;;,bar}qux1)_-BazyvaluefooBary}qux1)Total=42-  가 value}{😀barBaz;(qux1_xx\n-_fooBary_Baz.;fooBarvalue-bar나다_\n  foo  😀\t나다fooBar나다{.가{나다가bar=(42Baz42\nend	1	12	1	12	1:41-1:42>1:41-1:42
+random-288-tail	1	나다xTotalyxTotal{bar(; barfoo{나다(fooBarfooBar}_}valuebarxx-;Baz=}_x\n   qux1Total,😀\txBazqux1  x(-x가);😀😀-=Totalx;.;qux1 foo.) =   (_,fooBar\nfoo._,가barxy{(-foo나다.Bazx);가}나다foo-,qux1.(  {\n;Total   foo\t😀나다qux1{(-가  value가. 나다😀;y나다Bazx\n{Totalfoo}=y_qux1valuefoo=  qux1Bazbar)가)(😀나다bar;  \n가TotalTotal;가)valuefooBar.(Baz(가(,=가(}\n(,  .y가\n}-가가42()}barbar42나다=x_\t{Baz){😀qux1(;qux1=나다fooBar(value-Baz_\nfooBarqux1}_Total\tx(  -  };,qux1fooBar=가foo}foo\n나다=Total{.=Total{가\nx42qux1나다x가나다bar42y)x)ybar;;42.)fooBar{42qux1Baz나다BazBazy=\t.\n-}(\tBaz.value},42😀;\t\nend	나다xTotalyxTotal{bar(; barfoo{나다(fooBarfooBar}_}valuebarxx-;Baz=}_x\n   qux1Total,😀\txBazqux1  x(-x가);😀😀-=Totalx;.;qux1 foo.) =   (_,fooBar\nfoo._,가barxy{(-foo나다.Bazx);가}나다foo-,qux1.(  {\n;Total   foo\t😀나다qux1{(-가  value가. 나다😀;y나다Bazx\n{Totalfoo}=y_qux1valuefoo=  qux1Bazbar)가)(😀나다bar;  \n(,  .y가\nbar\n}-가가42()}barbar42나다=x_\t{Baz){😀qux1(;qux1=나다fooBar(value-Baz_\nfooBarqux1}_Total\tx(  -  };,qux1fooBar=가foo}foo\n나다=Total{.=Total{가\nx42qux1나다x가나다bar42y)x)ybar;;42.)fooBar{42qux1Baz나다BazBazy=\t.\n-}(\tBaz.value},42😀;\t\nend	1	13	1	13	6:1-7:1>6:1-6:1 8:1-8:1>7:1-8:1
+random-289	0	42x42가}(}=qux1\n TotalfooBar;  fooTotalxfoo나다\t	 TotalfooBar;  fooTotalxfoo나다\t	1	3	1	2	1:1-2:1>1:1-1:1
+random-290-tail	1	foo value{fooBarvaluequx1x{fooBar\n foo;42.,{;qux1=fooBar \n가y,fooBarBazvalue-😀() Total,Total,-😀Totaly}value😀가bar.\t, qux1( (}x_\nx42(=-))value가\n_}qux1😀y=\nend	foo value{fooBarvaluequx1x{fooBar\nqux1{;}x가=  나다가foo_Total 😀bar-\n foo;42.,{;qux1=fooBar \n가y,fooBarBazvalue-😀() Total,Total,-😀Totaly}value😀가bar.\t, qux1( (}x_\nx42(=-))value가\n_}qux1😀y=\nend	1	6	1	7	2:1-2:1>2:1-3:1
+random-291	0	-42-;value가   _ ;😀_fooBar=valuefooBar=가=\t\t=Totalbarfoo_fooBarBaz;  (,😀;yfoo😀(\nbarqux1qux1)\tyTotal😀  fooBar;😀  나다 -가qux1}}value=\t가.😀valuex\n가value,qux1value}fooBarqux1qux1foo42fooTotaly😀value42,)나다y-__qux1,qux1가가=42foox}42Total-xBaz\n_\tBaz,fooBar({  })가나다value\nfooBar42=\tfooBar나다{value}_). \n가  가=}Totalfoo=qux1  .가bar{=\n42y\nTotalvalue}나다_Baz;fooBarbar =나다Total}😀.Baz\t\t가y😀))y 	-42-;value가   _ ;😀_fooBar=valuefooBar=가=\t\t=Totalbarfoo_fooBarBaz;  (,😀;yfoo😀(\nbar😀qux1Total  Total.  Totaly(_\nbarqux1qux1)\tyTotal😀  fooBar;😀  나다 -가qux1}}value=\t가.😀valuex\n가value,qux1value}fooBarqux1qux1foo42fooTotaly😀value42,)나다y-__qux1,qux1가가=42foox}42otal-xBaz\n_\tBaz,fooBar({  })가나다value\nfooBar42=\tfooBar나다{value}_). \n가  가=}Totalfoo=qux1  .가bar{=\nTotalvalue}나다_Baz;fooBarbar =나다Total}😀.Baz\t\t가y😀))y 	1	9	1	9	2:1-2:1>2:1-3:1 3:84-3:85>4:84-4:84 7:1-8:1>8:1-8:1
+random-292	1	barTotal나다{나다😀;,나다Total---(,Baz;={Baz},BazTotaly_fooBaz ))_{{,{.))\n fooBar{;Bazxvalue}-foo(나다,\tfooBar}qux1bary,.가y-😀{qux1}   Baz_\nqux1\t-;xTotalqux1fooBar=y	barTotal나다{나다😀;,나다Total---(,Baz;={Baz},BazTotaly_fooBaz ))_{{,{.))\n fooBar{;Bazxvalue}-foo(나다,\tfooBar}qu.x1bary,.가-😀{qux1}   Baz_\nqux1\t-;xTotalqux1fooBar=y	1	4	1	4	2:38-2:38>2:38-2:39 2:47-2:48>2:48-2:48
+random-293	0	-qux1\n= ((  가	-qux1\n_😀});fooBar;qux1,\n= ((  	1	3	1	4	2:1-2:1>2:1-3:1 2:5-2:8>3:5-3:5
+random-294-tail	1	,=나다42(;\t42yfooBarbar_ 42😀Bazfoo가.나다foo)=\n,\t--\n(😀x=bar{-qux1\tBaz42;yy😀 {((😀fooBar.yBaz(,\n{-Totalvalue)fooBar-나다;😀.;\n_Total가  qux1qux1Total;x\t42qux1;)  \n_x42={=  {Total나다-(yfoo\ny,-fooBar))qux1_)  ;{xy\nend	,=나다42(;\t42yfooBarbar_ 42😀Bazfoo가.나다foo)=\n,\t--\n(😀x=bar{-qux1\tBaz42;yy😀 {((😀fooBar.yBaz(,\n{-Totalvalue)fooBar-나다;😀.;\n_Total가  qux1qux1Total;x\t42qux1;)  \n_x42={=  {Total나다-(yfoo\n--,_,}Bazy\ny,-fooBar))qux1가)  ;{xy\nend	1	8	1	9	7:1-7:1>7:1-8:1 7:16-7:17>8:16-8:17
+random-295-tail	0	qux1(42)😀fooBazbarx;가bar)  나다_  .나다\nfooBar=}({),-}가{BazfooBarvalue x\ny42{42\n{bar.{qux1)qux1fooBar나다-{foo();bar42foo    Baz-_foo_가\n}\t😀\t42fooBar가qux1{}Bazy(({x(,((Total.yvalue나다bar_.가  (}x_foo\n ,}x=fooBar42bar_-;\t나다.Baz{42,y\n.가_;\nend	{qux1-,;xfooTotal,bar  \nqux1(42)😀fooBazbarx;가bar)  나다_  .나다\nfooBar=}({),-}가{BazfooBarvalue x\n=😀 \t ,,{  }}fooBar😀\t나다 나다;);value}TotalfooBarBaz  qux1😀-_가\t,;}yvalue\ny42{42\n{bar.{qux1)qux1fooBar나다-{foo();bar42foo    Baz-_foo_가\n}\t😀\t42fooBar가qux1{}Bazy(({x(,((Total.yvalue나다bar_.가  (}x_foo\n ,}x=fooBar42bar_-;\t나다.Baz{,2,y\n.가_;\nend	1	8	1	10	1:1-1:1>1:1-2:1 3:1-3:1>4:1-5:1 6:28-6:29>8:28-8:29
+random-296-tail	1	가-42qux1가{나다fooBar;foofoo  foo\n42  qux1\tfooBar가 }42{Baz=_😀 y(가y=bar가\n\t(-Total,(42  \t)(yyy가fooBar_fooqux1😀}나다42x나다Total,fooBar.가qux1{가=  가나다,; \n😀-foo가-.fooBarvalue(x(;-value=가fooBarqux1}나다valuexfooBarxqux1fooBar  ,\n나다\n나다\t Total\t (barBaz 가 😀  )😀_)😀bar4242fooBarqux1Total_value{xfooBar\nend	42  qux1\tfooBar가 }42{Baz=_😀 y(가y=bar가\n\t(-Total,(42  \t)(yyy가fooBar_fooqux1😀}나다42x나다Total,fooBar.가qux1{가=  가나다,; \n😀-foo가-.fooBarvalue(x(;-value=가fooBarqux1}나다valuexfooBarxqux1fooBar  ,\n나다\n나다\t Total\t (barBaz 가 😀  )😀_)😀bar4242fooBarqux1Total_value{xfooBar\nend	1	7	1	6	1:1-2:1>1:1-1:1
+random-297-tail	0	foofoo}=xx=BazfooBar나다\t(value \n,qux142{\t xBazBazBaz.42fooBarTotal_..(나다xBazy😀\t{bar    나다.bar-\t42_😀\nx.}fooBarbar)_나다  -.bar,.}fooBar_y  42value나다fooBar=  foo)foo가Baz.\n😀}😀x,bar}(-y;_foo\n ;\n.,Total-😀-xvaluefooBar가yfooBar=barfoo__=,Baz나다나다 qux1나다\n😀bar(,valuebar(},\n42,value_y(가😀나다.Totalx-)qux1value_.x42y\t_-나다x\nvalue가fooBarbar42나다_Baz).\tvalueBaz42(-{}  .-\n;-  ,Bazqux1y--Baz=)42bar_}.\t,value, fooTotal나다가qux1\nBazBazfooBarfooqux1y(..- 42나다.={42x -_qux1Baz가fooBar={{가fooBarbar\nend	foofoo}=xx=BazfooBar나다\t(value \n,qux142{\t xBazBazBaz.42fooBarTotal_..(나다xBazy😀\t{bar    나다.bar-\t42_😀\nx.}fooBarbar)_나다  -.bar,.}fooBar_y  42value나다fooBar=  foo)foo가Baz.\n😀}😀x,bar}(-y;_foo\n ;\n.,Total-😀-xvaluefooBar가yfooBar=barfoo__=,Baz나다나다 qux1나다\n😀Bazvalue가)42Total{x\n😀bar(,valuebar(},\n42,value_y(가😀나다.Totalx-)qux1value_.x42y\t_-나다x\nvalue가fooBarbar42나다_Baz).\tvalueBaz42(-{}  .-\n;-  ,Bazqux1y--Baz=)42bar_}.\t,value, fooTotal나다가qux1\nBazBazfooBarfooqux1y(..- 42나다.={42x -_qux1Baz가fooBar={{가fooBarbar\nend	1	12	1	13	7:1-7:1>7:1-8:1
+random-298-tail	1	qux1=  (나다value가fooBar-_)42Baz,={qux1나다\nBazfooBarTotalBaz(;😀value나다(가나다Baz(Total;{_foo}\n x\n,\nbar😀가qux1-나다42나다나다 .fooBar가,42, qux1foo)\nend	qux1=  (나다value가fooBar-_)42Baz,={qux1나다\n x\n=xy\t(}.가qux1=valuex_\t  x \n,\nbar😀가qux1;-나다42나다나다 .fooBar가,42, qux1foo)\nend	1	6	1	6	2:1-2:22>2:1-3:14 2:27-3:3>3:19-3:26 5:11-5:11>5:11-5:12
+random-299	0	,\t\t42Totalqux1)나다_나다Total😀,value\t_\tbarqux1barbar42x =;foo\ny_\t;fooBar_)valuequx1},qux1;=.. {=yx- {value=Totalvalue(\nfooTotal.😀Totalqux1=qux1barx.Baz\nTotal{barqux1=;valuey==bar\n.\t(}-  \txBaz\t_나다-\t\n =,,Total{yqux1😀}  =}((fooBar.Total    \t\t}Total_=가 {bar가value{나다) qux1;_{\n.Total(xvalue  value.가😀=  \n;-foox{\nTotal\t_fooyvalue}   BazTotal=	y_\t;fooBar_)valuequx1},qux1;=.. {=yx- {value=Totalvalue(\nfooTotal.😀Totalqux1=qux1barx.Baz\nTotal{barqux1=;valuey==bar\n.\t(}-  \txBaz\t_나다-\t\n =,,Total{yqux1😀}  =}((fooBar.Total    \t\t}Total_=가 {bar가value{나다) qux1;_{\n}yBaz Baz-\tx😀\t,}Baz)_;xfooBar  😀{가가 BazfooBar42y42-\t_ =42\n.Total(xvalue  value.가😀=  \n;-foox{\nTotal\t_fooyvalue}   BazTotal=	1	10	1	10	1:1-2:1>1:1-1:1 7:1-7:1>6:1-7:1

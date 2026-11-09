@@ -5,10 +5,13 @@ use egui::{
     Shape, pos2,
 };
 use taide_model::ids::{PaneId, TabId};
+use taide_native_editor::diff_moves::{self, LineMapping, MovedText};
+use taide_native_editor::diff_refine::{self, LineRange, RangeMapping};
 use taide_native_editor::document::{DocumentId, VirtualKey, VirtualSide};
+use taide_native_editor::document_symbols::{DocumentSymbols, Symbol, SymbolKind};
 use taide_native_editor::store::{EditorLimits, EditorStore};
-use taide_native_editor::view::{ScrollPosition, ViewId, ViewKey};
-use taide_native_ui::diff_view::{self, Colors, Hunk, Output, Request, Tokens};
+use taide_native_editor::view::{ScrollPosition, Selection, SelectionSet, ViewId, ViewKey};
+use taide_native_ui::diff_view::{self, Colors, Hunk, Output, Request, Revert, Tokens};
 use taide_native_ui::editor_surface::{
     EditorAppearance, EditorPresentation, EditorTokens, ExtraZone, NativeEditor,
 };
@@ -55,7 +58,18 @@ const COLORS: Colors = Colors {
     unchanged_code: Color32::from_rgb(3, 3, 90),
     unchanged_region: Color32::from_rgb(4, 90, 4),
     unchanged_region_foreground: Color32::from_rgb(250, 250, 5),
+    inserted_text: Color32::from_rgb(2, 120, 60),
+    removed_text: Color32::from_rgb(120, 2, 60),
+    gutter_separator: Color32::from_rgb(6, 160, 160),
+    toolbar_hover: Color32::from_rgb(160, 160, 6),
+    focus_border: Color32::from_rgb(11, 12, 230),
+    unchanged_region_shadow: Color32::from_rgb(13, 14, 15),
+    disabled_foreground: Color32::from_rgb(140, 141, 142),
+    toggled_background: Color32::from_rgb(16, 17, 210),
 };
+const INSERT_CODICON: &str = "\u{ea60}";
+const REMOVE_CODICON: &str = "\u{eb3b}";
+const EMPTY_CHANGE_WIDTH: f32 = 3.0;
 const LONG_LINES: usize = 40;
 const LONG_CHANGED_LINE: usize = 20;
 
@@ -78,7 +92,34 @@ struct Fixture {
     screen: egui::Vec2,
     side_by_side: bool,
     hunks: Vec<Hunk>,
+    inner: Vec<RangeMapping>,
     hide_unchanged: bool,
+    modified_writable: bool,
+    moves: Vec<MovedText>,
+    show_moves: bool,
+    outline: Option<DocumentSymbols>,
+}
+
+fn inner_changes(original: &str, modified: &str, hunks: &[Hunk]) -> Vec<RangeMapping> {
+    let original_lines = diff_refine::split_lines(original);
+    let modified_lines = diff_refine::split_lines(modified);
+    hunks
+        .iter()
+        .filter(|hunk| hunk.old_lines > 0 && hunk.new_lines > 0)
+        .flat_map(|hunk| {
+            diff_refine::refine(
+                &original_lines,
+                &modified_lines,
+                (
+                    LineRange::from_hunk_side(hunk.old_start, hunk.old_lines),
+                    LineRange::from_hunk_side(hunk.new_start, hunk.new_lines),
+                ),
+                true,
+                &mut || true,
+            )
+            .mappings
+        })
+        .collect()
 }
 
 impl Fixture {
@@ -149,8 +190,13 @@ impl Fixture {
             time: 0.0,
             screen,
             side_by_side: true,
+            inner: inner_changes(original_text, modified_text, &hunks),
             hunks,
             hide_unchanged: false,
+            modified_writable: false,
+            moves: Vec::new(),
+            show_moves: false,
+            outline: None,
         }
     }
 
@@ -175,9 +221,15 @@ impl Fixture {
                             original: self.original,
                             modified: self.modified,
                             hunks: &self.hunks,
+                            inner: &self.inner,
                             side_by_side: self.side_by_side,
                             stage_lanes: true,
                             hide_unchanged: self.hide_unchanged,
+                            modified_writable: self.modified_writable,
+                            ignore_trim_whitespace: false,
+                            moves: &self.moves,
+                            show_moves: self.show_moves,
+                            outline: self.outline.as_ref(),
                             presentation: &self.presentation,
                             colors: COLORS,
                         },
@@ -231,7 +283,7 @@ fn painted_texts(output: &FullOutput) -> Vec<String> {
 
 #[test]
 fn 채움_띠는_짧은_쪽_hunk_뒤에_줄_수_차만큼_놓이고_맨_위_삽입은_첫_줄_위다() {
-    let (original, modified) = diff_view::fillers(&HUNKS, LINE_HEIGHT);
+    let (original, modified) = diff_view::fillers(&HUNKS, &[], &|_| u32::MAX, LINE_HEIGHT);
     assert_eq!(
         original,
         vec![ExtraZone {
@@ -654,12 +706,7 @@ fn 내용이_바뀌면_펼침_상태가_처음으로_돌아간다() {
         new_start: LONG_CHANGED_LINE as u32,
         new_lines: 1,
     }];
-    let mut fixture = Fixture::with(
-        TALL,
-        &long_text(None),
-        &long_text(Some("LINE 20")),
-        hunks,
-    );
+    let mut fixture = Fixture::with(TALL, &long_text(None), &long_text(Some("LINE 20")), hunks);
     fixture.hide_unchanged = true;
     fixture.frame(Vec::new());
     let (shown, painted) = fixture.frame(Vec::new());
@@ -679,7 +726,12 @@ fn 내용이_바뀌면_펼침_상태가_처음으로_돌아간다() {
         "위 영역을 모두 폅니다 {texts:?}"
     );
 
-    let modified_document = fixture.store.views().get(fixture.modified).unwrap().document;
+    let modified_document = fixture
+        .store
+        .views()
+        .get(fixture.modified)
+        .unwrap()
+        .document;
     let same = long_text(Some("LINE 20"));
     assert!(
         !fixture
@@ -710,4 +762,875 @@ fn 내용이_바뀌면_펼침_상태가_처음으로_돌아간다() {
         2,
         "내용이 바뀌면 영역이 같아도 처음으로 접습니다"
     );
+}
+
+fn filled_rects(output: &FullOutput, color: Color32) -> Vec<Rect> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Rect(rect) if rect.fill == color => Some(rect.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 문자_변경은_양쪽_글자_배경을_그리고_순수_삽입_삭제_줄은_줄_전체_글자_배경을_더한다() {
+    let mut fixture = Fixture::new(WIDE);
+    assert_eq!(fixture.inner.len(), 1, "two → TWO 한 곳만 바뀝니다");
+    fixture.frame(Vec::new());
+    let (shown, painted) = fixture.frame(Vec::new());
+    let original = shown.original.as_ref().expect("원본 편집기");
+    let top = original.geometry.rect.top();
+    assert_eq!(
+        filled_tops(&painted, COLORS.inserted_text),
+        vec![top, top + 2.0 * LINE_HEIGHT],
+        "맨 위 삽입 줄 전체와 TWO 글자 범위"
+    );
+    assert_eq!(
+        filled_tops(&painted, COLORS.removed_text),
+        vec![top + 2.0 * LINE_HEIGHT, top + 4.0 * LINE_HEIGHT],
+        "two 글자 범위와 삭제된 four 줄 전체"
+    );
+    let text_width = shown.modified.geometry.content_rect.width();
+    let inserted = filled_rects(&painted, COLORS.inserted_text);
+    assert!(
+        inserted
+            .iter()
+            .any(|rect| rect.top() == top && rect.width() == text_width),
+        "순수 삽입 줄은 줄 폭 전체입니다"
+    );
+    assert!(
+        inserted
+            .iter()
+            .any(|rect| rect.top() == top + 2.0 * LINE_HEIGHT
+                && rect.left() == shown.modified.geometry.content_rect.left()
+                && rect.width() < text_width / 2.0),
+        "바뀐 글자 범위만 칠합니다"
+    );
+}
+
+#[test]
+fn 줄바꿈을_넘는_문자_변경은_줄_끝까지_채우고_빈_범위는_3px_막대로_그린다() {
+    let mut fixture = Fixture::with(
+        WIDE,
+        "x\nend\n",
+        "y\nmore\nend\n",
+        vec![Hunk {
+            old_start: 1,
+            old_lines: 1,
+            new_start: 1,
+            new_lines: 2,
+        }],
+    );
+    assert_eq!(fixture.inner.len(), 1);
+    assert_eq!(fixture.inner[0].modified.start.line, 1);
+    assert_eq!(fixture.inner[0].modified.end.line, 2);
+    fixture.frame(Vec::new());
+    let (shown, painted) = fixture.frame(Vec::new());
+    let content = shown.modified.geometry.content_rect;
+    assert!(
+        filled_rects(&painted, COLORS.inserted_text)
+            .iter()
+            .any(|rect| rect.top() == content.top()
+                && rect.left() > content.left()
+                && rect.right() == content.right()),
+        "y 뒤에서 줄 오른쪽 끝까지 채웁니다"
+    );
+
+    let mut fixture = Fixture::with(
+        WIDE,
+        "abc\n",
+        "abXc\n",
+        vec![Hunk {
+            old_start: 1,
+            old_lines: 1,
+            new_start: 1,
+            new_lines: 1,
+        }],
+    );
+    assert!(fixture.inner[0].original.start == fixture.inner[0].original.end);
+    fixture.frame(Vec::new());
+    let (shown, painted) = fixture.frame(Vec::new());
+    let original = shown.original.as_ref().expect("원본 편집기");
+    let marks = filled_rects(&painted, COLORS.removed_text);
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].width(), EMPTY_CHANGE_WIDTH);
+    assert!(original.geometry.content_rect.contains(marks[0].center()));
+}
+
+#[test]
+fn 바뀐_줄은_lane_칸에_더하기_빼기_표시와_gutter_배경을_양쪽_모드에서_그린다() {
+    let mut fixture = Fixture::new(WIDE);
+    fixture.frame(Vec::new());
+    let (shown, painted) = fixture.frame(Vec::new());
+    let texts = painted_texts(&painted);
+    assert_eq!(count(&texts, INSERT_CODICON), 2);
+    assert_eq!(count(&texts, REMOVE_CODICON), 2);
+    let gutter = shown.modified.geometry.gutter_rect;
+    assert!(gutter.width() > 0.0);
+    assert!(
+        filled_rects(&painted, COLORS.inserted_line)
+            .iter()
+            .any(|rect| rect.left() == gutter.left()
+                && rect.right() == gutter.right()
+                && rect.top() == gutter.top()),
+        "삽입 줄의 gutter 를 줄 배경색으로 칠합니다"
+    );
+    let original_gutter = shown.original.as_ref().unwrap().geometry.gutter_rect;
+    assert!(
+        filled_rects(&painted, COLORS.removed_line)
+            .iter()
+            .any(|rect| rect.left() == original_gutter.left()
+                && rect.right() == original_gutter.right()),
+        "삭제 줄의 gutter 를 줄 배경색으로 칠합니다"
+    );
+
+    fixture.screen = NARROW;
+    fixture.frame(Vec::new());
+    let (_, painted) = fixture.frame(Vec::new());
+    assert_eq!(count(&painted_texts(&painted), INSERT_CODICON), 2);
+}
+
+#[test]
+fn hunk_안_문자_변경_경계에서_정렬을_끊어_같은_줄을_같은_높이에_둔다() {
+    let (original_text, modified_text) = ("foo(a)\nbar(b)\n", "foo(A)\nnew line\nbar(B)\n");
+    let hunks = vec![Hunk {
+        old_start: 1,
+        old_lines: 2,
+        new_start: 1,
+        new_lines: 3,
+    }];
+    let mut fixture = Fixture::with(WIDE, original_text, modified_text, hunks.clone());
+    let lines = diff_refine::split_lines(original_text);
+    let max_column = |line: u32| {
+        lines
+            .get(line as usize - 1)
+            .map_or(u32::MAX, |text| text.encode_utf16().count() as u32 + 1)
+    };
+    let (original, modified) = diff_view::fillers(&hunks, &fixture.inner, &max_column, LINE_HEIGHT);
+    assert_eq!(
+        original,
+        vec![ExtraZone {
+            after_line: Some(0),
+            height: LINE_HEIGHT
+        }],
+        "삽입 줄 높이만큼 foo(a) 뒤에 채움 띠를 둡니다"
+    );
+    assert!(modified.is_empty());
+    let (unaligned, _) = diff_view::fillers(&hunks, &[], &max_column, LINE_HEIGHT);
+    assert_eq!(
+        unaligned[0].after_line,
+        Some(1),
+        "내부 변경이 없으면 hunk 끝"
+    );
+
+    fixture.frame(Vec::new());
+    let (_, painted) = fixture.frame(Vec::new());
+    let bar = text_positions(&painted, "bar(b)");
+    let bar_modified = text_positions(&painted, "bar(B)");
+    assert_eq!(bar.len(), 1);
+    assert_eq!(bar_modified.len(), 1);
+    assert_eq!(bar[0].y, bar_modified[0].y, "bar 줄이 같은 높이입니다");
+}
+
+fn text_positions(output: &FullOutput, wanted: &str) -> Vec<Pos2> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.text() == wanted => Some(text.pos),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn inline_보기는_원본_줄_번호_열과_삭제_줄의_빼기_표시와_문자_삭제_배경을_그린다() {
+    let mut fixture = Fixture::new(NARROW);
+    fixture.editor.appearance.line_numbers = true;
+    fixture.frame(Vec::new());
+    let (shown, painted) = fixture.frame(Vec::new());
+    assert!(!shown.is_side_by_side);
+    let geometry = &shown.modified.geometry;
+    let column_right = geometry.rect.left();
+    assert!(
+        column_right > 0.0,
+        "원본 줄 번호 열이 수정 편집기 왼쪽에 있습니다"
+    );
+    let bands = shown
+        .modified
+        .extra_zones
+        .iter()
+        .map(|zone| zone.expect("삭제 줄 띠"))
+        .collect::<Vec<_>>();
+    for (number, band) in [("2", bands[0]), ("4", bands[1])] {
+        assert!(
+            text_positions(&painted, number)
+                .iter()
+                .any(|position| position.x < column_right
+                    && band.y_range().contains(position.y + LINE_HEIGHT / 2.0)),
+            "원본 {number}번 줄 번호를 삭제 띠 높이에 그립니다"
+        );
+    }
+    assert!(
+        text_positions(&painted, "3")
+            .iter()
+            .any(|position| position.x < column_right
+                && (position.y - (geometry.rect.top() + 4.0 * LINE_HEIGHT)).abs() < LINE_HEIGHT),
+        "바뀌지 않은 three 행은 원본 3번입니다"
+    );
+    assert!(
+        filled_rects(&painted, COLORS.removed_line)
+            .iter()
+            .any(|rect| rect.right() == column_right && rect.top() == geometry.rect.top()),
+        "삽입된 zero 행의 원본 열은 삭제 줄 색입니다"
+    );
+    assert_eq!(count(&painted_texts(&painted), REMOVE_CODICON), 2);
+    let mut deleted = filled_rects(&painted, COLORS.removed_text)
+        .into_iter()
+        .filter(|rect| rect.left() >= column_right)
+        .collect::<Vec<_>>();
+    deleted.sort_by(|left, right| left.top().total_cmp(&right.top()));
+    assert_eq!(deleted.len(), 2, "two 의 문자 삭제와 four 의 전체 삭제");
+    assert_eq!(deleted[0].top(), bands[0].top());
+    assert_eq!(deleted[1].top(), bands[1].top());
+    assert!(
+        deleted
+            .iter()
+            .all(|rect| rect.width() < geometry.content_rect.width() / 2.0)
+    );
+}
+
+const REVERT_BUTTON_SIZE: f32 = 16.0;
+const REVERT_BUTTON_INSET: f32 = 9.0;
+const REVERT_SEPARATOR_INSET: f32 = 17.0;
+const REVERT_SEPARATOR_WIDTH: f32 = 2.0;
+const REVERT_SIDE_BY_SIDE_CODICON: &str = "\u{ea9c}";
+const REVERT_INLINE_CODICON: &str = "\u{eae2}";
+const FADE_OUT_FRAMES: usize = 8;
+const BUTTON_TOP_INSET: f32 = 2.0;
+
+fn writable(screen: egui::Vec2) -> Fixture {
+    let mut fixture = Fixture::new(screen);
+    fixture.modified_writable = true;
+    fixture.context.enable_accesskit();
+    fixture
+}
+
+fn revert_buttons(output: &FullOutput, label: &str) -> Vec<Rect> {
+    let mut buttons = output
+        .platform_output
+        .accesskit_update
+        .iter()
+        .flat_map(|update| update.nodes.iter())
+        .filter(|(_, node)| {
+            node.role() == egui::accesskit::Role::Button && node.label() == Some(label)
+        })
+        .filter_map(|(_, node)| node.bounds())
+        .map(|bounds| {
+            Rect::from_min_max(
+                pos2(bounds.x0 as f32, bounds.y0 as f32),
+                pos2(bounds.x1 as f32, bounds.y1 as f32),
+            )
+        })
+        .collect::<Vec<_>>();
+    buttons.sort_by(|left, right| left.top().total_cmp(&right.top()));
+    buttons
+}
+
+fn tops(rects: &[Rect]) -> Vec<f32> {
+    rects.iter().map(Rect::top).collect()
+}
+
+impl Fixture {
+    fn click(&mut self, position: Pos2) -> Output {
+        let button = |pressed| Event::PointerButton {
+            pos: position,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(vec![Event::PointerMoved(position), button(true)]);
+        self.frame(vec![button(false)]).0
+    }
+
+    fn revisions(&self) -> (u64, u64) {
+        let revision = |view| {
+            let document = self.store.views().get(view).unwrap().document;
+            self.store.documents().snapshot(document).unwrap().revision
+        };
+        (revision(self.original), revision(self.modified))
+    }
+
+    fn select_modified(&mut self, bytes: std::ops::Range<usize>) {
+        let view = self.store.views().get(self.modified).unwrap().clone();
+        self.store
+            .set_view_state(
+                self.modified,
+                SelectionSet {
+                    primary: 0,
+                    selections: vec![Selection {
+                        anchor: bytes.start,
+                        head: bytes.end,
+                    }],
+                },
+                view.scroll,
+                view.folds,
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn 쓰기_가능한_수정_쪽은_분할선_왼쪽_35px_열에_hunk마다_revert_block을_두고_커서_hunk만_항상_보인다()
+ {
+    let mut fixture = writable(WIDE);
+    fixture.frame(Vec::new());
+    let (shown, painted) = fixture.frame(Vec::new());
+    let gutter = shown.revert_gutter.expect("revert 열");
+    let split = WIDE.x * diff_view::DEFAULT_SPLIT;
+    assert_eq!(gutter.left(), split - diff_view::REVERT_GUTTER_WIDTH);
+    assert_eq!(gutter.right(), split);
+    assert_eq!(
+        shown.original.as_ref().unwrap().geometry.rect.right(),
+        gutter.left(),
+        "원본 편집기는 열 왼쪽에서 끝납니다"
+    );
+    let always = revert_buttons(&painted, diff_view::REVERT_BLOCK_LABEL);
+    assert_eq!(
+        always,
+        vec![Rect::from_min_size(
+            pos2(gutter.left() + REVERT_BUTTON_INSET, BUTTON_TOP_INSET),
+            egui::Vec2::splat(REVERT_BUTTON_SIZE),
+        )],
+        "커서가 있는 첫 hunk 만 열 밖에서도 보입니다"
+    );
+    assert_eq!(
+        count(&painted_texts(&painted), REVERT_SIDE_BY_SIDE_CODICON),
+        1
+    );
+
+    fixture.frame(vec![Event::PointerMoved(gutter.center())]);
+    let (_, painted) = fixture.frame(Vec::new());
+    let buttons = revert_buttons(&painted, diff_view::REVERT_BLOCK_LABEL);
+    assert_eq!(
+        tops(&buttons),
+        vec![
+            BUTTON_TOP_INSET,
+            2.0 * LINE_HEIGHT + BUTTON_TOP_INSET,
+            4.0 * LINE_HEIGHT + BUTTON_TOP_INSET,
+        ],
+        "삽입·문자 변경·삭제 채움 띠 hunk 마다 가운데에 버튼이 있습니다"
+    );
+    let separators = filled_rects(&painted, COLORS.gutter_separator);
+    let mut spans = separators
+        .iter()
+        .map(|rect| (rect.top(), rect.bottom()))
+        .collect::<Vec<_>>();
+    spans.sort_by(|left, right| left.0.total_cmp(&right.0));
+    assert_eq!(
+        spans,
+        vec![
+            (0.0, LINE_HEIGHT),
+            (2.0 * LINE_HEIGHT, 3.0 * LINE_HEIGHT),
+            (4.0 * LINE_HEIGHT, 5.0 * LINE_HEIGHT),
+        ],
+        "가운데 선은 hunk 줄과 그 뒤 채움 띠를 덮습니다"
+    );
+    assert!(
+        separators
+            .iter()
+            .all(|rect| rect.left() == gutter.left() + REVERT_SEPARATOR_INSET
+                && rect.width() == REVERT_SEPARATOR_WIDTH)
+    );
+
+    fixture.frame(vec![Event::PointerMoved(pos2(
+        WIDE.x - LINE_HEIGHT,
+        WIDE.y / 2.0,
+    ))]);
+    for _ in 0..FADE_OUT_FRAMES {
+        fixture.frame(Vec::new());
+    }
+    let (_, painted) = fixture.frame(Vec::new());
+    assert_eq!(
+        revert_buttons(&painted, diff_view::REVERT_BLOCK_LABEL).len(),
+        1,
+        "열을 벗어나면 커서 hunk 만 남습니다"
+    );
+
+    fixture.modified_writable = false;
+    let (shown, painted) = fixture.frame(Vec::new());
+    assert!(shown.revert_gutter.is_none());
+    assert!(revert_buttons(&painted, diff_view::REVERT_BLOCK_LABEL).is_empty());
+    assert_eq!(
+        shown.original.as_ref().unwrap().geometry.rect.right(),
+        split,
+        "읽기 전용 수정 쪽에는 열이 없습니다"
+    );
+}
+
+#[test]
+fn revert_block을_누르면_hunk의_수정_줄을_원본_줄로_바꾸는_편집을_돌려준다() {
+    let mut fixture = writable(WIDE);
+    fixture.frame(Vec::new());
+    let (shown, _) = fixture.frame(Vec::new());
+    let gutter = shown.revert_gutter.unwrap();
+    fixture.frame(vec![Event::PointerMoved(gutter.center())]);
+    let (_, painted) = fixture.frame(Vec::new());
+    let buttons = revert_buttons(&painted, diff_view::REVERT_BLOCK_LABEL);
+    let revisions = fixture.revisions();
+    let expected = [(0..5, ""), (9..13, "two\n"), (19..19, "four\n")];
+    for (button, (bytes, text)) in buttons.iter().zip(expected) {
+        assert_eq!(
+            fixture.click(button.center()).revert,
+            Some(Revert {
+                revisions,
+                edits: vec![(bytes, text.to_owned())],
+            })
+        );
+    }
+    assert_eq!(
+        fixture.revisions(),
+        revisions,
+        "편집은 호출 측이 적용합니다"
+    );
+    let (shown, _) = fixture.frame(vec![Event::PointerMoved(gutter.center())]);
+    assert_eq!(shown.revert, None);
+}
+
+#[test]
+fn 좁은_폭은_맨_왼쪽_열에_discard_아이콘을_두고_삭제_띠를_항목_범위에_넣는다() {
+    let mut fixture = writable(NARROW);
+    fixture.frame(Vec::new());
+    let (shown, _) = fixture.frame(vec![Event::PointerMoved(pos2(
+        diff_view::REVERT_GUTTER_WIDTH / 2.0,
+        NARROW.y / 2.0,
+    ))]);
+    assert!(!shown.is_side_by_side);
+    let gutter = shown.revert_gutter.expect("revert 열");
+    assert_eq!(
+        (gutter.left(), gutter.right()),
+        (0.0, diff_view::REVERT_GUTTER_WIDTH)
+    );
+    assert!(shown.modified.geometry.rect.left() > gutter.right());
+    let (_, painted) = fixture.frame(Vec::new());
+    let buttons = revert_buttons(&painted, diff_view::REVERT_BLOCK_LABEL);
+    assert_eq!(
+        tops(&buttons),
+        vec![
+            BUTTON_TOP_INSET,
+            2.0 * LINE_HEIGHT + LINE_HEIGHT - REVERT_BUTTON_SIZE / 2.0,
+            5.0 * LINE_HEIGHT + BUTTON_TOP_INSET,
+        ],
+        "문자 변경 hunk 는 위 삭제 띠까지, 순수 삭제는 삭제 띠만 덮습니다"
+    );
+    assert_eq!(count(&painted_texts(&painted), REVERT_INLINE_CODICON), 3);
+    let revisions = fixture.revisions();
+    assert_eq!(
+        fixture.click(buttons[2].center()).revert,
+        Some(Revert {
+            revisions,
+            edits: vec![(19..19, "four\n".to_owned())],
+        })
+    );
+}
+
+#[test]
+fn 수정_쪽_선택이_문자_변경과_겹치면_revert_selection_하나만_두고_겹친_변경만_되돌린다() {
+    let mut fixture = writable(WIDE);
+    fixture.select_modified(0..12);
+    fixture.frame(Vec::new());
+    let (_, painted) = fixture.frame(Vec::new());
+    assert!(revert_buttons(&painted, diff_view::REVERT_BLOCK_LABEL).is_empty());
+    let selection = revert_buttons(&painted, diff_view::REVERT_SELECTION_LABEL);
+    assert_eq!(selection.len(), 1, "선택 항목은 열 밖에서도 보입니다");
+    assert_eq!(
+        selection[0].top(),
+        3.0 * LINE_HEIGHT / 2.0 - REVERT_BUTTON_SIZE / 2.0,
+        "zero 부터 TWO 까지 세 줄 가운데"
+    );
+    let revisions = fixture.revisions();
+    assert_eq!(
+        fixture.click(selection[0].center()).revert,
+        Some(Revert {
+            revisions,
+            edits: vec![(0..5, String::new()), (9..12, "two".to_owned())],
+        })
+    );
+
+    fixture.select_modified(14..17);
+    fixture.frame(Vec::new());
+    let (_, painted) = fixture.frame(Vec::new());
+    assert!(
+        revert_buttons(&painted, diff_view::REVERT_SELECTION_LABEL).is_empty(),
+        "바뀌지 않은 줄 선택은 hunk 항목으로 돌아갑니다"
+    );
+}
+
+#[test]
+fn revert_열_위의_휠은_수정_쪽을_스크롤하고_원본이_따라온다() {
+    let mut fixture = writable(egui::vec2(WIDE.x, 3.0 * LINE_HEIGHT));
+    let (shown, _) = fixture.frame(Vec::new());
+    let gutter = shown.revert_gutter.unwrap();
+    fixture.frame(vec![
+        Event::PointerMoved(gutter.center()),
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -SCROLL_TOP),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    fixture.frame(Vec::new());
+    let (shown, _) = fixture.frame(Vec::new());
+    assert!(shown.modified.geometry.scroll.y > 0.0);
+    assert_eq!(
+        shown.original.as_ref().unwrap().geometry.scroll.y,
+        shown.modified.geometry.scroll.y
+    );
+}
+
+const MOVE_ORIGINAL: &str = "start\nfunction moved() {\n  const total = compute(1, 2);\n  return total * 2;\n}\nmiddle1\nmiddle2\nmiddle3\nmiddle4\nmiddle5\nmiddle6\nend\n";
+const MOVE_MODIFIED: &str = "start\nmiddle1\nmiddle2\nmiddle3\nmiddle4\nmiddle5\nmiddle6\nfunction moved() {\n  const total = compute(1, 2);\n  return total * 3;\n}\nend\n";
+const MOVE_HUNKS: [Hunk; 2] = [
+    Hunk {
+        old_start: 2,
+        old_lines: 4,
+        new_start: 1,
+        new_lines: 0,
+    },
+    Hunk {
+        old_start: 11,
+        old_lines: 0,
+        new_start: 8,
+        new_lines: 4,
+    },
+];
+const MOVED_TO: &str = "Code moved with changes to line 8-11";
+const MOVED_FROM: &str = "Code moved with changes from line 2-5";
+const ONE_TRACK_WIDTH: f32 = 20.0;
+const SETTLE_FRAMES: usize = 3;
+const LABEL_INSET: f32 = 2.0;
+
+fn moved_fixture(screen: egui::Vec2) -> Fixture {
+    let mut fixture = Fixture::with(screen, MOVE_ORIGINAL, MOVE_MODIFIED, MOVE_HUNKS.to_vec());
+    let changes = MOVE_HUNKS
+        .iter()
+        .map(|hunk| LineMapping {
+            original: LineRange::from_hunk_side(hunk.old_start, hunk.old_lines),
+            modified: LineRange::from_hunk_side(hunk.new_start, hunk.new_lines),
+        })
+        .collect::<Vec<_>>();
+    fixture.moves = diff_moves::moved_texts(
+        &diff_refine::split_lines(MOVE_ORIGINAL),
+        &diff_refine::split_lines(MOVE_MODIFIED),
+        &changes,
+        true,
+        &mut || true,
+    );
+    fixture.show_moves = true;
+    fixture
+}
+
+impl Fixture {
+    fn settle(&mut self) -> (Output, FullOutput) {
+        for _ in 0..SETTLE_FRAMES {
+            self.frame(Vec::new());
+        }
+        self.frame(Vec::new())
+    }
+}
+
+fn border_count(output: &FullOutput, color: Color32) -> usize {
+    output
+        .shapes
+        .iter()
+        .filter(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.stroke.color == color))
+        .count()
+}
+
+#[test]
+fn 이동_표시는_좌우_보기에서_양쪽_zone에_문구와_compare를_그리고_테두리와_연결선으로_잇는다() {
+    let mut fixture = moved_fixture(WIDE);
+    assert_eq!(fixture.moves.len(), 1);
+    assert_eq!(fixture.moves[0].changes.len(), 1, "한 줄이 바뀐 이동");
+    let (shown, painted) = fixture.settle();
+    let texts = painted_texts(&painted);
+    assert_eq!(count(&texts, MOVED_TO), 1);
+    assert_eq!(count(&texts, MOVED_FROM), 1);
+    assert_eq!(count(&texts, diff_view::COMPARE_LABEL), 2);
+    let original = shown.original.as_ref().unwrap();
+    assert!(
+        original
+            .extra_zones
+            .iter()
+            .flatten()
+            .any(|zone| zone.height() == diff_view::MOVED_BLOCK_ZONE_HEIGHT)
+    );
+    let ends = text_positions(&painted, "end");
+    assert_eq!(ends.len(), 2);
+    assert!(
+        (ends[0].y - ends[1].y).abs() < HALF,
+        "이동 zone을 다른 쪽 채움으로 맞춰 같은 줄이 같은 높이입니다: {ends:?}"
+    );
+    assert_eq!(border_count(&painted, diff_view::MOVE_BORDER), 2);
+    assert!(painted.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        Shape::Path(path) if path.fill == diff_view::MOVE_BORDER && path.closed
+    )));
+    assert!(painted.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        Shape::Path(path) if !path.closed && path.points.len() == 4
+    )));
+    assert_eq!(
+        original.geometry.rect.right(),
+        WIDE.x * diff_view::DEFAULT_SPLIT - ONE_TRACK_WIDTH,
+        "연결선 열 폭만큼 원본이 좁아집니다"
+    );
+
+    fixture.show_moves = false;
+    let (_, painted) = fixture.settle();
+    assert_eq!(count(&painted_texts(&painted), MOVED_TO), 0);
+
+    fixture.show_moves = true;
+    fixture.screen = NARROW;
+    let (shown, painted) = fixture.settle();
+    assert!(shown.original.is_none());
+    assert_eq!(
+        count(&painted_texts(&painted), MOVED_FROM),
+        0,
+        "inline에는 이동이 없습니다"
+    );
+}
+
+#[test]
+fn compare를_누르면_이동_안의_변경만_칠하고_다시_누르면_원래_장식으로_돌아간다() {
+    let mut fixture = moved_fixture(WIDE);
+    let (_, painted) = fixture.settle();
+    assert_eq!(
+        filled_tops(&painted, COLORS.removed_line).len(),
+        4,
+        "삭제 hunk 네 줄"
+    );
+    let compare = text_positions(&painted, diff_view::COMPARE_LABEL)[1];
+    fixture.click(compare + egui::vec2(LABEL_INSET, LABEL_INSET));
+    let (_, painted) = fixture.settle();
+    assert_eq!(
+        filled_tops(&painted, COLORS.removed_line).len(),
+        1,
+        "이동 안에서 바뀐 줄 하나만"
+    );
+    assert!(!filled_rects(&painted, COLORS.removed_text).is_empty());
+    assert!(!filled_rects(&painted, COLORS.inserted_text).is_empty());
+    assert_eq!(
+        filled_rects(&painted, COLORS.toggled_background).len(),
+        2,
+        "양쪽 zone의 켜진 Compare 배경"
+    );
+    let compare = text_positions(&painted, diff_view::COMPARE_LABEL)[1];
+    fixture.click(compare + egui::vec2(LABEL_INSET, LABEL_INSET));
+    let (_, painted) = fixture.settle();
+    assert_eq!(filled_tops(&painted, COLORS.removed_line).len(), 4);
+    assert!(filled_rects(&painted, COLORS.toggled_background).is_empty());
+}
+
+#[test]
+fn 커서가_이동_블록_안에_있으면_그_이동을_활성_색으로_그린다() {
+    let mut fixture = moved_fixture(WIDE);
+    let (_, painted) = fixture.settle();
+    assert_eq!(border_count(&painted, diff_view::MOVE_ACTIVE_BORDER), 0);
+    let inside = MOVE_MODIFIED.find("const total").unwrap();
+    fixture.select_modified(inside..inside);
+    let (_, painted) = fixture.settle();
+    assert_eq!(border_count(&painted, diff_view::MOVE_ACTIVE_BORDER), 2);
+    assert!(painted.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        Shape::Path(path) if path.fill == diff_view::MOVE_ACTIVE_BORDER
+    )));
+}
+
+const TALL: egui::Vec2 = egui::vec2(1200.0, 1800.0);
+const DRAG_LINES: f32 = 3.0;
+const SMALL_MOVE: f32 = 1.0;
+const SHADOW_EDGE_OPACITY: f32 = 0.2;
+const FOLD_CODICON: &str = "\u{eaf5}";
+const EDGE_BAND_HEIGHT: f32 = 4.0;
+
+fn hidden_fixture() -> Fixture {
+    let hunks = vec![Hunk {
+        old_start: LONG_CHANGED_LINE as u32,
+        old_lines: 1,
+        new_start: LONG_CHANGED_LINE as u32,
+        new_lines: 1,
+    }];
+    let mut fixture = Fixture::with(TALL, &long_text(None), &long_text(Some("LINE 20")), hunks);
+    fixture.hide_unchanged = true;
+    fixture
+}
+
+impl Fixture {
+    fn drag(&mut self, from: Pos2, to: Pos2) -> FullOutput {
+        let button = |pressed, pos| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(vec![Event::PointerMoved(from), button(true, from)]);
+        let (_, during) = self.frame(vec![Event::PointerMoved(to)]);
+        self.frame(vec![button(false, to)]);
+        during
+    }
+}
+
+#[test]
+fn 숨김_막대_가장자리를_끌면_줄_단위로_펼치고_2px_이하로_떼면_20줄을_펼친다() {
+    let mut fixture = hidden_fixture();
+    let (shown, _) = fixture.settle();
+    let bars = shown
+        .modified
+        .extra_zones
+        .iter()
+        .map(|zone| zone.unwrap())
+        .collect::<Vec<_>>();
+    let edge = pos2(bars[1].center().x, bars[1].top() - 1.0);
+    let during = fixture.drag(edge, edge + egui::vec2(0.0, DRAG_LINES * LINE_HEIGHT));
+    assert!(
+        filled_rects(&during, COLORS.focus_border)
+            .iter()
+            .any(|rect| (rect.center().y - bars[1].top()).abs() < HALF),
+        "끄는 띠는 focusBorder로 칠합니다"
+    );
+    let (_, painted) = fixture.settle();
+    let texts = painted_texts(&painted);
+    assert_eq!(count(&texts, "18 hidden lines"), 0);
+    assert_eq!(
+        count(&texts, "15 hidden lines"),
+        4,
+        "첫 영역 15 + 끝 영역 18 - 3"
+    );
+    assert_eq!(count(&texts, "line 26"), 2);
+    assert_eq!(count(&texts, "line 27"), 0);
+
+    let (shown, _) = fixture.settle();
+    let bar = shown.modified.extra_zones[1].unwrap();
+    let edge = pos2(bar.center().x, bar.top() - 1.0);
+    fixture.drag(edge, edge + egui::vec2(0.0, SMALL_MOVE));
+    let (_, painted) = fixture.settle();
+    let texts = painted_texts(&painted);
+    assert_eq!(
+        count(&texts, "15 hidden lines"),
+        2,
+        "2px 이하는 위로 20줄 펼침"
+    );
+    assert_eq!(count(&texts, "line 35"), 2);
+}
+
+#[test]
+fn 숨김_막대는_가장자리_hover를_칠하고_안쪽_그림자를_그리며_전부_펼치면_접기_glyph로_다시_접는다() {
+    let mut fixture = hidden_fixture();
+    let (shown, painted) = fixture.settle();
+    let shadow = COLORS
+        .unchanged_region_shadow
+        .gamma_multiply(SHADOW_EDGE_OPACITY);
+    assert!(painted.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        Shape::Mesh(mesh) if mesh.vertices.iter().any(|vertex| vertex.color == shadow)
+    )));
+    let bar = shown.modified.extra_zones[0].unwrap();
+    fixture.frame(vec![Event::PointerMoved(pos2(
+        bar.center().x,
+        bar.bottom(),
+    ))]);
+    let (_, painted) = fixture.frame(Vec::new());
+    let bands = filled_rects(&painted, COLORS.focus_border);
+    assert_eq!(bands.len(), 1, "hover한 아래 띠만");
+    assert_eq!(bands[0].height(), EDGE_BAND_HEIGHT);
+    assert!((bands[0].center().y - bar.bottom()).abs() < HALF);
+
+    let geometry = shown.modified.geometry.clone();
+    let icon = pos2(
+        (geometry.rect.left() + geometry.content_rect.left()) * HALF,
+        bar.center().y,
+    );
+    fixture.press(icon);
+    let (_, painted) = fixture.settle();
+    assert_eq!(count(&painted_texts(&painted), "15 hidden lines"), 0);
+    assert_eq!(
+        text_positions(&painted, FOLD_CODICON).len(),
+        2,
+        "양쪽 영역 첫 줄의 접기 glyph"
+    );
+    fixture.press(pos2(
+        geometry.rect.left() + LANE_INSET,
+        geometry.rect.top() + HALF * LINE_HEIGHT,
+    ));
+    let (_, painted) = fixture.settle();
+    assert_eq!(count(&painted_texts(&painted), "15 hidden lines"), 2);
+    assert!(text_positions(&painted, FOLD_CODICON).is_empty());
+}
+
+const LINE_BYTES: usize = 8;
+
+fn symbol(name: &str, lines: std::ops::RangeInclusive<usize>) -> Symbol {
+    let start = (lines.start() - 1) * LINE_BYTES;
+    let end = lines.end() * LINE_BYTES - 1;
+    Symbol {
+        name: name.into(),
+        detail: String::new(),
+        kind: SymbolKind::FUNCTION,
+        tags: Vec::new(),
+        parent: None,
+        container_label: String::new(),
+        bytes: start..end,
+        selection: start..start + 1,
+    }
+}
+
+#[test]
+fn 숨김_막대는_숨긴_줄에서_시작해_밖에서_끝나는_심볼을_큰_것부터_잇고_누르면_그_줄까지_펼친다() {
+    let mut fixture = hidden_fixture();
+    let document = fixture
+        .store
+        .views()
+        .get(fixture.modified)
+        .unwrap()
+        .document;
+    let snapshot = fixture.store.documents().snapshot(document).unwrap();
+    fixture.outline = Some(
+        DocumentSymbols::from_symbols(
+            &snapshot,
+            vec![
+                symbol("outer", 5..=30),
+                symbol("inner", 6..=10),
+                symbol("late", 12..=25),
+            ],
+        )
+        .unwrap(),
+    );
+    let (_, painted) = fixture.settle();
+    let texts = painted_texts(&painted);
+    assert_eq!(count(&texts, "\u{a0}outer"), 2);
+    assert_eq!(count(&texts, "\u{a0}late"), 2);
+    assert_eq!(
+        count(&texts, "\u{a0}inner"),
+        0,
+        "숨긴 줄 안에서 끝나는 심볼은 빼고"
+    );
+    let outer = text_positions(&painted, "\u{a0}outer")[1];
+    let late = text_positions(&painted, "\u{a0}late")[1];
+    assert!(outer.x < late.x, "큰 심볼부터");
+    fixture.press(late + egui::vec2(LABEL_INSET, LABEL_INSET));
+    let (_, painted) = fixture.settle();
+    let texts = painted_texts(&painted);
+    assert_eq!(
+        count(&texts, "10 hidden lines"),
+        2,
+        "12번째 줄부터 아래를 펼칩니다"
+    );
+    assert_eq!(count(&texts, "line 12"), 2);
+    assert_eq!(count(&texts, "\u{a0}late"), 0);
+    assert_eq!(count(&texts, "\u{a0}outer"), 2);
 }

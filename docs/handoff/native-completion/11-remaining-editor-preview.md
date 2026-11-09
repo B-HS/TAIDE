@@ -760,6 +760,8 @@ editor-73·74·75 complete(`2026-11-03-native-git-lane-merge.md` 5절). 작업 �
 #### (a) 상태
 editor-76 · diff 편집기(Git diff·commit diff·Claude diff·conflict 비교) · **partial**(`MATRIX` 275줄: "남은 것: git-40의 문자 단위 강조·±·overview ruler와 git-50 ClaudeDiff revert 화살표(결정 4 A)").
 
+갱신(2026-11-09): 문자 단위 강조·±·inline 원본 열(git-40 1/3 묶음)과 ClaudeDiff Revert Block·Revert Selection(git-50)이 끝났습니다. editor-76은 partial이고 남은 것은 git-40 overview ruler(`HO/14-remaining-git.md` 3.3.7)뿐입니다(`QA/2026-11-09-native-lane-git-diff-revert.md`).
+
 #### (b) 원본 동작
 - `TS/features/git/diff-view.tsx` 26~83줄: monaco diff editor, `readOnly`, `ignoreTrimWhitespace: false`, `renderSideBySide`, `hideUnchangedRegions`. ClaudeDiff(`TS/widgets/claude-diff-pane/claude-diff-pane.tsx` 58줄)는 옵션을 주지 않아 Monaco 기본 `ignoreTrimWhitespace: true`, 수정 쪽 편집 가능.
 - Monaco 0.56 diff 기본값(`MON/editor/common/config/diffEditor.js` 5~36줄): `renderSideBySide: true`, `renderMarginRevertIcon: true`, `renderGutterMenu: true`, `renderIndicators: true`, `renderOverviewRuler: true`, `diffAlgorithm: 'advanced'`, `renderSideBySideInlineBreakpoint: 900`.

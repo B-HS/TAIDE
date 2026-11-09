@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Ui};
 use taide_model::ai::{AiCommitMessageRequest, AiTextResponse};
@@ -13,7 +13,12 @@ use taide_model::git::{
 use taide_model::ide::IdeDiffOutcome;
 use taide_model::ids::{PaneId, ProjectId, ShellSlotId, TabId};
 use taide_model::layout::{Tab, TabKind};
-use taide_native_editor::document::{DocumentId, DocumentKey, VirtualKey, VirtualSide};
+use taide_native_editor::diff_moves::{self, MovedText};
+use taide_native_editor::diff_refine::{self, LineRange, RangeMapping};
+use taide_native_editor::document::{
+    DocumentId, DocumentKey, Edit, UndoGroup, VirtualKey, VirtualSide,
+};
+use taide_native_editor::store::Transaction;
 use taide_native_editor::view::ViewKey;
 use taide_native_ui::commands::ShellIntent;
 use taide_native_ui::intents::git::{Intent, Section};
@@ -32,6 +37,7 @@ pub type InitPort = Arc<dyn Fn(Arc<AppServices>, ProjectId) -> InitFuture + Send
 const LOG_PAGE: u32 = 100;
 const HEAD: &str = "HEAD";
 const VIRTUAL_SIDES: [VirtualSide; 2] = [VirtualSide::Original, VirtualSide::Modified];
+const MAX_DIFF_COMPUTATION: Duration = Duration::from_millis(5000);
 const GIT_PULL_NOTIFICATION: [&str; 2] = [
     "notification.gitPullSucceeded",
     "notification.gitPullFailed",
@@ -261,7 +267,7 @@ pub enum Reply {
     Hunks {
         tab: TabId,
         revisions: crate::git_claude_diff::Revisions,
-        result: AppResult<Vec<taide_native_ui::diff_view::Hunk>>,
+        result: AppResult<LineDiff>,
     },
     IdeDiffResolved {
         tab: Option<TabId>,
@@ -496,19 +502,79 @@ fn language_overlays(services: &AppServices) -> Vec<taide_infra::language::Langu
     taide_plugin::service::language_overlays(&loaded)
 }
 
-/// Adds the line hunks of a git diff surface (`ignoreTrimWhitespace: false`), computed off the
-/// async workers.
+/// The line hunks between two texts and the character changes inside the hunks that change both
+/// sides.
+pub(crate) type LineDiff = (Vec<taide_native_ui::diff_view::Hunk>, Vec<RangeMapping>);
+
+/// libgit2 line hunks refined like monaco's `computeDiff` (`refineDiff` per changed run until
+/// `deadline`, whitespace changes considered unless `ignoreTrimWhitespace`).
+fn line_diff(
+    original: &str,
+    modified: &str,
+    ignore_trim_whitespace: bool,
+    deadline: Instant,
+) -> AppResult<LineDiff> {
+    let hunks = taide_git::service::diff_hunks(original, modified, ignore_trim_whitespace)?
+        .into_iter()
+        .map(view_hunk)
+        .collect::<Vec<_>>();
+    let (original_lines, modified_lines) = (
+        diff_refine::split_lines(original),
+        diff_refine::split_lines(modified),
+    );
+    let mut is_valid = move || Instant::now() < deadline;
+    let inner = hunks
+        .iter()
+        .filter(|hunk| hunk.old_lines > 0 && hunk.new_lines > 0)
+        .flat_map(|hunk| {
+            diff_refine::refine(
+                &original_lines,
+                &modified_lines,
+                (
+                    LineRange::from_hunk_side(hunk.old_start, hunk.old_lines),
+                    LineRange::from_hunk_side(hunk.new_start, hunk.new_lines),
+                ),
+                !ignore_trim_whitespace,
+                &mut is_valid,
+            )
+            .mappings
+        })
+        .collect();
+    Ok((hunks, inner))
+}
+
+/// Adds the line hunks of a git diff surface (`ignoreTrimWhitespace: false`) and the blocks moved
+/// across them (monaco `computeMoves`, always computed so the `showMoves` setting applies at once),
+/// all within one computation budget, off the async workers.
 async fn with_hunks(services: &AppServices, sides: DiffSides) -> AppResult<Value> {
     let (original, modified) = (sides.original.clone(), sides.modified.clone());
-    let hunks = services
+    let ((hunks, inner), moves) = services
         .tasks
         .run_blocking_result("native-git-diff-hunks", move || {
-            taide_git::service::diff_hunks(&original, &modified, false)
+            let deadline = Instant::now() + MAX_DIFF_COMPUTATION;
+            let (hunks, inner) = line_diff(&original, &modified, false, deadline)?;
+            let changes = hunks
+                .iter()
+                .map(|hunk| diff_moves::LineMapping {
+                    original: LineRange::from_hunk_side(hunk.old_start, hunk.old_lines),
+                    modified: LineRange::from_hunk_side(hunk.new_start, hunk.new_lines),
+                })
+                .collect::<Vec<_>>();
+            let moves = diff_moves::moved_texts(
+                &diff_refine::split_lines(&original),
+                &diff_refine::split_lines(&modified),
+                &changes,
+                true,
+                &mut || Instant::now() < deadline,
+            );
+            Ok(((hunks, inner), moves))
         })
         .await?;
     Ok(Value::Diff(crate::git_cache::Diff {
         sides,
-        hunks: hunks.into_iter().map(view_hunk).collect(),
+        hunks,
+        inner,
+        moves,
     }))
 }
 
@@ -892,10 +958,14 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
                     let result = services
                         .tasks
                         .run_blocking_result("native-git-diff-hunks", move || {
-                            taide_git::service::diff_hunks(&original, &modified, true)
+                            line_diff(
+                                &original,
+                                &modified,
+                                true,
+                                Instant::now() + MAX_DIFF_COMPUTATION,
+                            )
                         })
-                        .await
-                        .map(|hunks| hunks.into_iter().map(view_hunk).collect());
+                        .await;
                     HostReply::Git(Reply::Hunks {
                         tab,
                         revisions,
@@ -1065,9 +1135,16 @@ struct Surface<'t> {
     language_id: &'t str,
     sides: [SideText<'t>; 2],
     hunks: &'t [taide_native_ui::diff_view::Hunk],
+    inner: &'t [RangeMapping],
+    moves: &'t [MovedText],
     side_by_side: bool,
     stage_lanes: bool,
     hide_unchanged: bool,
+    /// `editorDiffShowMoves` for the git surfaces (`diff-view-settings.ts`); ClaudeDiff never shows
+    /// moves.
+    show_moves: bool,
+    /// The hunks came from a diff that ignored leading and trailing whitespace.
+    ignore_trim_whitespace: bool,
 }
 
 /// The editor state a diff surface draws with.
@@ -1078,6 +1155,9 @@ struct Parts<'a> {
     services: &'a AppServices,
     display: taide_native_ui::editor_display::EditorDisplayColors,
     brackets: taide_native_ui::editor_brackets::EditorBracketColors,
+    /// The editor's document symbol supply and the surface's project, for the collapsed region
+    /// breadcrumbs over the modified document.
+    outline: Option<(&'a crate::editor_symbols::State, &'a ProjectId)>,
 }
 
 /// Opens or refreshes the surface's two virtual documents, attaches its views and draws the diff
@@ -1095,6 +1175,7 @@ fn show_surface(
         services,
         display,
         brackets,
+        outline,
     } = parts;
     let editor_error = crate::application::editor_error;
     let mut views = Vec::with_capacity(VIRTUAL_SIDES.len());
@@ -1147,6 +1228,12 @@ fn show_surface(
     drop(settings);
     editor_presentation.options.colors = Some(display);
     editor_presentation.options.bracket_colors = Some(brackets);
+    let modified_snapshot = store
+        .documents()
+        .snapshot(documents[1])
+        .map_err(editor_error)?;
+    let symbols =
+        outline.and_then(|(symbols, project)| symbols.model(project, &modified_snapshot).cloned());
     let output = taide_native_ui::diff_view::show(
         ui,
         store,
@@ -1155,17 +1242,37 @@ fn show_surface(
             original: views[0],
             modified: views[1],
             hunks: surface.hunks,
+            inner: surface.inner,
             side_by_side: surface.side_by_side,
             stage_lanes: surface.stage_lanes,
             hide_unchanged: surface.hide_unchanged,
+            modified_writable: matches!(surface.sides[1], SideText::Editable(_)),
+            ignore_trim_whitespace: surface.ignore_trim_whitespace,
+            moves: surface.moves,
+            show_moves: surface.show_moves,
+            outline: symbols.as_deref(),
             presentation: &editor_presentation,
             colors,
         },
         &mut crate::git_diff::SyntaxTokens(syntax),
     )
     .map_err(editor_error)?;
-    if let Some(original) = &output.original {
-        syntax.show_lines(documents[0], original.rendered_lines.clone());
+    match &output.original {
+        Some(original) => syntax.show_lines(documents[0], original.rendered_lines.clone()),
+        None => {
+            let removed = surface
+                .hunks
+                .iter()
+                .filter(|hunk| hunk.old_lines > 0)
+                .map(|hunk| {
+                    let start = hunk.old_start.saturating_sub(1) as usize;
+                    start..start + hunk.old_lines as usize
+                })
+                .reduce(|left, right| left.start.min(right.start)..left.end.max(right.end));
+            if let Some(lines) = removed {
+                syntax.show_lines(documents[0], lines);
+            }
+        }
     }
     syntax.show_lines(documents[1], output.modified.rendered_lines.clone());
     Ok((output, [documents[0], documents[1]]))
@@ -2241,6 +2348,17 @@ impl NativeApplication {
                 }
                 context.request_repaint();
             }
+            Intent::RevertClaudeDiff {
+                tab,
+                pane,
+                revisions,
+                edits,
+            } => {
+                if let Err(error) = self.revert_claude_diff(&tab, &pane, revisions, edits) {
+                    self.status = Some(crate::application::editor_error(error).to_string());
+                }
+                context.request_repaint();
+            }
             Intent::OpenFileHistory { project, path } => {
                 self.git_state
                     .histories
@@ -2254,6 +2372,52 @@ impl NativeApplication {
             | Intent::ToggleBlame { .. }
             | Intent::StageSelection { .. }) => self.apply_git_editor_intent(intent, context),
         }
+    }
+
+    /// monaco `DiffEditorWidget.revertRangeMappings`: applies a revert press as one undo step on
+    /// the modified side, only while the documents and the hunks it was built on are still the
+    /// current ones (`isDiffUpToDate`).
+    fn revert_claude_diff(
+        &mut self,
+        tab: &TabId,
+        pane: &PaneId,
+        revisions: crate::git_claude_diff::Revisions,
+        edits: Vec<(std::ops::Range<usize>, String)>,
+    ) -> Result<(), taide_native_editor::document::EditorError> {
+        if claude_revisions(&self.store, tab) != Some(revisions)
+            || !self.git_state.claude.is_current(tab, revisions)
+        {
+            return Ok(());
+        }
+        let Some(document) = self
+            .store
+            .documents()
+            .find(&DocumentKey::Virtual(VirtualKey {
+                owner: tab.clone(),
+                side: VirtualSide::Modified,
+            }))
+        else {
+            return Ok(());
+        };
+        let view = self.store.views().find(&ViewKey {
+            window: crate::git_diff::window(VirtualSide::Modified).into(),
+            pane: pane.clone(),
+            tab: tab.clone(),
+        });
+        self.store.apply_separate(
+            document,
+            Transaction {
+                revision: revisions.1,
+                edits: edits
+                    .into_iter()
+                    .map(|(bytes, text)| Edit { bytes, text })
+                    .collect(),
+                group: UndoGroup(revisions.1),
+                origin: view,
+                selection_after: None,
+            },
+        )?;
+        Ok(())
     }
 
     /// `ide-sync-provider.tsx`, reached through the shell's provider inbox: records an IDE diff
@@ -2401,6 +2565,7 @@ impl NativeApplication {
             services: &self.services,
             display: self.editor_display_colors,
             brackets: self.editor_bracket_colors,
+            outline: Some((&self.editor_symbols, &project)),
         };
         let hide_unchanged = self
             .services
@@ -2449,9 +2614,13 @@ impl NativeApplication {
                             },
                         ],
                         hunks: &diff.hunks,
+                        inner: &diff.inner,
+                        moves: &diff.moves,
                         side_by_side: false,
                         stage_lanes: false,
                         hide_unchanged,
+                        show_moves: false,
+                        ignore_trim_whitespace: false,
                     },
                     diff_appearance.colors,
                 )?;
@@ -2765,12 +2934,13 @@ impl AppSurfaces<'_> {
             .status_result(shown.project)
             .and_then(Result::ok)
             .map_or(&[][..], |status| status.rows.as_slice());
-        let hide_unchanged = self
-            .services
-            .state
-            .settings
-            .read()
-            .editor_diff_hide_unchanged_regions;
+        let (hide_unchanged, show_moves) = {
+            let settings = self.services.state.settings.read();
+            (
+                settings.editor_diff_hide_unchanged_regions,
+                settings.editor_diff_show_moves,
+            )
+        };
         let (output, _) = show_surface(
             ui,
             Parts {
@@ -2780,6 +2950,7 @@ impl AppSurfaces<'_> {
                 services: self.services,
                 display: self.editor_display_colors,
                 brackets: self.editor_bracket_colors,
+                outline: Some((self.editor_symbols, shown.project)),
             },
             Surface {
                 owner: &shown.tab.id,
@@ -2796,10 +2967,14 @@ impl AppSurfaces<'_> {
                     },
                 ],
                 hunks: &diff.hunks,
+                inner: &diff.inner,
+                moves: &diff.moves,
                 side_by_side: shown.is_commit || git.diffs.is_side_by_side(&shown.tab.id),
                 stage_lanes: !shown.is_commit
                     && crate::git_diff::is_stageable(shown.compare_with, shown.path, rows),
                 hide_unchanged,
+                show_moves,
+                ignore_trim_whitespace: false,
             },
             appearance.colors,
         )?;
@@ -2864,6 +3039,7 @@ impl AppSurfaces<'_> {
                 services: self.services,
                 display: self.editor_display_colors,
                 brackets: self.editor_bracket_colors,
+                outline: None,
             },
             Surface {
                 owner: &tab.id,
@@ -2879,14 +3055,28 @@ impl AppSurfaces<'_> {
                     SideText::Editable(git.claude.contents(request_id)),
                 ],
                 hunks: git.claude.hunks(&tab.id),
+                inner: git.claude.inner(&tab.id),
+                moves: &[],
                 side_by_side: true,
                 stage_lanes: false,
                 hide_unchanged: false,
+                show_moves: false,
+                ignore_trim_whitespace: true,
             },
             appearance.colors,
         );
         let modified = match shown {
-            Ok((_, [_, modified])) => modified,
+            Ok((output, [_, modified])) => {
+                if let Some(revert) = output.revert {
+                    intents.push(ShellIntent::Git(Intent::RevertClaudeDiff {
+                        tab: tab.id.clone(),
+                        pane: pane.clone(),
+                        revisions: revert.revisions,
+                        edits: revert.edits,
+                    }));
+                }
+                modified
+            }
             Err(error) => {
                 *self.status = Some(error.to_string());
                 return;

@@ -195,6 +195,13 @@ pub struct SurfaceExtras {
     /// Document line ranges (0-based, end exclusive) hidden on top of folds, such as a diff's
     /// collapsed unchanged regions.
     pub hidden_lines: Vec<Range<usize>>,
+    /// Document line ranges (0-based, end exclusive) whose gutter rows are filled behind the line
+    /// numbers, such as a diff's changed line margins (monaco `gutter-insert`/`gutter-delete`).
+    pub gutter_backgrounds: Vec<(Range<usize>, Color32)>,
+    /// Document bytes at a line's text end from which that line's last row is filled to the text
+    /// area's right edge, such as a diff's character change that continues past the line break
+    /// (monaco `shouldFillLineOnLineBreak`).
+    pub line_end_fills: Vec<(usize, Color32)>,
 }
 
 pub struct EditorRequest<'a, Keymap, Route, Tokens> {
@@ -3373,6 +3380,14 @@ impl NativeEditor {
             gutter,
             appearance,
             decorations: &decorations,
+            #[cfg(feature = "native-host")]
+            gutter_backgrounds: &extras.gutter_backgrounds,
+            #[cfg(not(feature = "native-host"))]
+            gutter_backgrounds: &[],
+            #[cfg(feature = "native-host")]
+            line_end_fills: &extras.line_end_fills,
+            #[cfg(not(feature = "native-host"))]
+            line_end_fills: &[],
         };
         let primary = state.selection.selections[state.selection.primary];
         #[cfg(feature = "native-host")]

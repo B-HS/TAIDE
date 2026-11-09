@@ -737,3 +737,283 @@ fn 실제_app_미변경_영역_숨김_설정은_열린_diff_탭에_바로_반영
         !has_text(output, "15 hidden lines") && text_shapes(output, "line 05").count() == 2
     });
 }
+
+const MOVE_COMMITTED: &str = "start\nfunction moved() {\n  const total = compute(1, 2);\n  return total * 2;\n}\nmiddle1\nmiddle2\nmiddle3\nmiddle4\nmiddle5\nmiddle6\nend\n";
+const MOVE_EDITED: &str = "start\nmiddle1\nmiddle2\nmiddle3\nmiddle4\nmiddle5\nmiddle6\nfunction moved() {\n  const total = compute(1, 2);\n  return total * 2;\n}\nend\n";
+const MOVED_TO: &str = "Code moved to line 8-11";
+const MOVED_FROM: &str = "Code moved from line 2-5";
+const COMPARE_INSET: f32 = 2.0;
+
+fn show_moves(application: &mut NativeApplication, enabled: bool) {
+    assert!(application.submit(HostCommand::Git(Command::PatchSettings(
+        taide_model::settings::SettingsPatch {
+            editor_diff_show_moves: Some(enabled),
+            ..Default::default()
+        }
+    ))));
+}
+
+#[test]
+fn 실제_app_이동_표시_설정은_열린_diff_탭에_바로_반영되고_inline이면_보이지_않는다() {
+    let mut workspace = Workspace::new("diff-moves", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("moved.js", MOVE_COMMITTED)]);
+    std::fs::write(root.join("moved.js"), MOVE_EDITED).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let path = real(&root.join("moved.js"));
+
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(path.clone(), false, None),
+    );
+    let output = until(application, &context, "moved diff", |_, output| {
+        text_shapes(output, "middle2").count() == 2
+    });
+    assert!(!has_text(&output, MOVED_TO), "설정 기본값은 꺼짐입니다");
+    let diff_key = Key::Diff {
+        path,
+        staged: false,
+        before_path: None,
+    };
+    let diff = application
+        .git_state
+        .cache
+        .diff(&project, &diff_key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(diff.moves.len(), 1, "설정과 무관하게 이동을 계산해 둡니다");
+    assert_eq!(
+        (diff.moves[0].original.start, diff.moves[0].modified.start),
+        (2, 8)
+    );
+
+    show_moves(application, true);
+    let output = until(application, &context, "moves shown", |_, output| {
+        has_text(output, MOVED_TO)
+            && has_text(output, MOVED_FROM)
+            && text_shapes(output, taide_native_ui::diff_view::COMPARE_LABEL).count() == 2
+    });
+    let ends = text_shapes(&output, "end")
+        .map(|shape| shape.pos.y)
+        .collect::<Vec<_>>();
+    assert_eq!(ends.len(), 2);
+    assert!(
+        (ends[0] - ends[1]).abs() < 1.0,
+        "이동 zone 뒤에도 바뀌지 않은 줄은 같은 높이입니다: {ends:?}"
+    );
+    assert!(
+        output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Path(path) if path.fill == taide_native_ui::diff_view::MOVE_BORDER
+        )),
+        "연결선 화살표"
+    );
+
+    let toggled = crate::presentation::color(
+        &application.settings_state.resolved_theme,
+        "button.primaryBackground",
+    )
+    .unwrap();
+    assert_eq!(
+        application
+            .git_state
+            .diff_appearance
+            .expect("diff 외형")
+            .colors
+            .toggled_background,
+        toggled,
+        "monaco actionBar.toggledBackground = TAIDE inputOption.activeBackground"
+    );
+    let untoggled = filled(&output, toggled).len();
+    let compare = text_shapes(&output, taide_native_ui::diff_view::COMPARE_LABEL)
+        .last()
+        .unwrap()
+        .pos
+        + egui::vec2(COMPARE_INSET, COMPARE_INSET);
+    frame(
+        application,
+        &context,
+        pointer(compare, egui::PointerButton::Primary),
+    );
+    until(application, &context, "compare toggled", |_, output| {
+        let rects = filled(output, toggled);
+        rects.len() == untoggled + 2 && rects.iter().any(|rect| rect.contains(compare))
+    });
+
+    frame(
+        application,
+        &context,
+        key(egui::Key::Backslash, egui::Modifiers::ALT),
+    );
+    until(
+        application,
+        &context,
+        "inline without moves",
+        |_, output| text_shapes(output, "middle2").count() == 1 && !has_text(output, MOVED_TO),
+    );
+    frame(
+        application,
+        &context,
+        key(egui::Key::Backslash, egui::Modifiers::ALT),
+    );
+    until(application, &context, "side by side moves", |_, output| {
+        has_text(output, MOVED_TO)
+    });
+
+    show_moves(application, false);
+    until(application, &context, "moves hidden", |_, output| {
+        !has_text(output, MOVED_TO) && text_shapes(output, "middle2").count() == 2
+    });
+}
+
+const REFINE_COMMITTED: &str = "value alpha\nkeep\n";
+const REFINE_EDITED: &str = "value omega\nkeep\nadded\n";
+const INSERT_SIGN: &str = "\u{ea60}";
+const REMOVE_SIGN: &str = "\u{eb3b}";
+
+fn filled(output: &egui::FullOutput, color: egui::Color32) -> Vec<egui::Rect> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) if rect.fill == color => Some(rect.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 실제_app_diff_탭은_바뀐_글자만_문자_배경으로_칠하고_바뀐_줄에_더하기_빼기_표시를_그린다() {
+    let mut workspace = Workspace::new("diff-refine", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("a.txt", REFINE_COMMITTED)]);
+    std::fs::write(root.join("a.txt"), REFINE_EDITED).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let path = real(&root.join("a.txt"));
+
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(path.clone(), false, None),
+    );
+    let output = until(application, &context, "refined diff", |_, output| {
+        has_text(output, "value omega") && has_text(output, "added")
+    });
+    let key = Key::Diff {
+        path,
+        staged: false,
+        before_path: None,
+    };
+    let diff = application
+        .git_state
+        .cache
+        .diff(&project, &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(diff.hunks.len(), 2);
+    assert_eq!(diff.inner.len(), 1, "alpha → omega 한 곳");
+    let change = diff.inner[0];
+    assert_eq!(
+        (change.modified.start.column, change.modified.end.column),
+        (7, 12)
+    );
+    let colors = application
+        .git_state
+        .diff_appearance
+        .expect("diff 외형")
+        .colors;
+
+    let omega = text_shapes(&output, "value omega").next().unwrap();
+    let inserted = filled(&output, colors.inserted_text);
+    assert!(
+        inserted.iter().any(|rect| rect.left() > omega.pos.x
+            && rect.right() <= omega.pos.x + omega.galley.size().x + 1.0
+            && rect
+                .y_range()
+                .contains(omega.pos.y + omega.galley.size().y / 2.0)),
+        "omega 글자 범위만 칠합니다"
+    );
+    let added = text_shapes(&output, "added").next().unwrap();
+    assert!(
+        inserted.iter().any(|rect| rect.left() <= added.pos.x
+            && rect.width() > added.galley.size().x
+            && rect
+                .y_range()
+                .contains(added.pos.y + added.galley.size().y / 2.0)),
+        "순수 삽입 줄은 줄 전체 문자 배경을 더합니다"
+    );
+    let alpha = text_shapes(&output, "value alpha").next().unwrap();
+    assert!(
+        filled(&output, colors.removed_text)
+            .iter()
+            .any(|rect| rect.left() > alpha.pos.x
+                && rect
+                    .y_range()
+                    .contains(alpha.pos.y + alpha.galley.size().y / 2.0)),
+        "alpha 글자 범위를 삭제 문자 배경으로 칠합니다"
+    );
+    assert_eq!(text_shapes(&output, INSERT_SIGN).count(), 2);
+    assert_eq!(text_shapes(&output, REMOVE_SIGN).count(), 1);
+}
+
+const JSON_REMOVED_LINE: &str = "\"name\": \"beta\",";
+
+#[test]
+fn 실제_app_inline_diff의_삭제_줄은_원본_구문_색과_빼기_표시와_원본_줄_번호_열을_그린다() {
+    let mut workspace = Workspace::new("diff-inline-syntax", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("package.json", JSON_COMMITTED)]);
+    std::fs::write(root.join("package.json"), JSON_EDITED).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(real(&root.join("package.json")), false, None),
+    );
+    until(application, &context, "side by side json", |_, output| {
+        text_shapes(output, JSON_UNCHANGED_LINE).count() == 2
+    });
+    frame(
+        application,
+        &context,
+        key(egui::Key::Backslash, egui::Modifiers::ALT),
+    );
+    let output = until(
+        application,
+        &context,
+        "inline colored removal",
+        |_, output| {
+            text_shapes(output, JSON_UNCHANGED_LINE).count() == 1
+                && text_shapes(output, JSON_REMOVED_LINE).any(|shape| {
+                    shape
+                        .galley
+                        .job
+                        .sections
+                        .iter()
+                        .map(|section| section.format.color)
+                        .collect::<std::collections::HashSet<_>>()
+                        .len()
+                        > 1
+                })
+        },
+    );
+    assert_eq!(text_shapes(&output, REMOVE_SIGN).count(), 1);
+    assert_eq!(text_shapes(&output, INSERT_SIGN).count(), 1);
+    let removed = text_shapes(&output, JSON_REMOVED_LINE).next().unwrap();
+    assert!(
+        text_shapes(&output, "2").any(|number| number.pos.x < removed.pos.x
+            && (number.pos.y - removed.pos.y).abs() < SAME_ROW),
+        "삭제 줄 행에 원본 줄 번호 2 를 그립니다"
+    );
+}

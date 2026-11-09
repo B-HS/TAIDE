@@ -1,16 +1,22 @@
+use std::collections::{BTreeMap, VecDeque};
 use std::ops::{Range, RangeInclusive};
 
 use egui::{
-    Align2, Color32, CursorIcon, FontId, Id, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align2, Color32, CursorIcon, FontId, Id, Rect, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, pos2,
+    vec2,
 };
 use taide_native_editor::decoration::{
-    Decoration, DecorationKind, DecorationLayer, LaneMark, Stickiness,
+    Decoration, DecorationKind, DecorationLayer, InlineStyle, LaneMark, Stickiness,
 };
-use taide_native_editor::document::{DocumentId, EditorError};
+use taide_native_editor::diff_moves::{LineChange, MovedText};
+use taide_native_editor::diff_refine::{self, LineRange, RangeMapping, TextPosition, TextRange};
+use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
+use taide_native_editor::document_symbols::{DocumentSymbols, SymbolKind};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{ScrollPosition, ViewId};
 
 use crate::editor_geometry::EditorGeometry;
+use crate::editor_row_text::{RowColumns, RowText, RowTokens};
 use crate::editor_surface::{
     EditorOutput, EditorPresentation, EditorRequest, EditorTokens, ExtraZone, NativeEditor,
     SurfaceExtras,
@@ -44,6 +50,92 @@ const HIDDEN_LINES_LABEL: &str = "hidden lines";
 const EDGE_STRIP_ABOVE: f32 = 6.0;
 const EDGE_STRIP_BELOW: f32 = 4.0;
 const FIRST_HIDEABLE_LINE: u32 = 2;
+const EMPTY_CHANGE_WIDTH: f32 = 3.0;
+const EMPTY_DELETE_SHIFT: f32 = 1.0;
+const INDICATOR_SIZE: f32 = 11.0;
+const INDICATOR_OPACITY: f32 = 0.7;
+const INSERT_CODICON: char = '\u{ea60}';
+const REMOVE_CODICON: char = '\u{eb3b}';
+const ORIGINAL_GUTTER_MIN: f32 = 5.0;
+/// Width of the revert gutter column (monaco `gutterFeature.js` `width`).
+pub const REVERT_GUTTER_WIDTH: f32 = 35.0;
+const REVERT_ITEM_WIDTH: f32 = 34.0;
+const REVERT_BUTTON_SIZE: f32 = 16.0;
+const REVERT_SEPARATOR_WIDTH: f32 = 2.0;
+const REVERT_FADE_IN: f32 = 0.1;
+const REVERT_FADE_OUT: f32 = 0.7;
+const CLIP_PIXEL: f32 = 1.0;
+const REVERT_SIDE_BY_SIDE_CODICON: char = '\u{ea9c}';
+const REVERT_INLINE_CODICON: char = '\u{eae2}';
+/// monaco `diffEditor.contribution.js` menu titles, shown in English like the original.
+pub const REVERT_BLOCK_LABEL: &str = "Revert Block";
+pub const REVERT_SELECTION_LABEL: &str = "Revert Selection";
+/// Height of the zone above both sides of a moved block (monaco `PlaceholderViewZone(.., 18)`).
+pub const MOVED_BLOCK_ZONE_HEIGHT: f32 = 18.0;
+/// monaco `diffEditor.move.border` default (TAIDE maps no theme color to it).
+pub const MOVE_BORDER: Color32 = Color32::from_rgba_unmultiplied_const(0x8b, 0x8b, 0x8b, 0x9c);
+/// monaco `diffEditor.moveActive.border` default.
+pub const MOVE_ACTIVE_BORDER: Color32 = Color32::from_rgb(0xff, 0xa5, 0x00);
+/// monaco `MovedBlockOverlayWidget` toggle title, shown in English like the original.
+pub const COMPARE_LABEL: &str = "Compare";
+/// monaco `CollapsedCodeOverlayWidget` titles and the fold glyph hover, in English.
+pub const SHOW_MORE_ABOVE_LABEL: &str = "Click or drag to show more above";
+pub const SHOW_MORE_BELOW_LABEL: &str = "Click or drag to show more below";
+pub const SHOW_UNCHANGED_LABEL: &str = "Show Unchanged Region";
+pub const UNFOLD_HINT_LABEL: &str = "Double click to unfold";
+pub const FOLD_UNCHANGED_LABEL: &str = "Fold Unchanged Region";
+/// Codicon `fold`, drawn on a fully revealed region's first line.
+pub const FOLD_CODICON: char = '\u{eaf5}';
+const CHEVRON_RIGHT_CODICON: char = '\u{eab6}';
+const BREADCRUMB_SEPARATOR: &str = "\u{a0}\u{a0}|\u{a0}\u{a0}";
+const BREADCRUMB_GAP: &str = "\u{a0}";
+const MOVED_BLOCK_PADDING: f32 = 4.0;
+const MOVE_BORDER_WIDTH: f32 = 2.0;
+const MOVE_LINE_WIDTH: f32 = 2.0;
+const MOVE_TRACK_GAP: f32 = 10.0;
+const MOVE_LINE_PADDING: f32 = 10.0;
+const MOVE_MAX_TRACKS: usize = 6;
+const MOVE_ARROW_SIZE: f32 = 15.0;
+const MOVE_ARROW_RECT_HEIGHT: f32 = 18.0;
+const MOVE_LABEL_SIZE: f32 = 11.0;
+const MOVE_LABEL_PADDING: f32 = 3.0;
+const MOVE_LABEL_LIFT: f32 = 4.0;
+const MOVE_LABEL_MARGIN: f32 = 4.0;
+const DRAG_THRESHOLD: f32 = 2.0;
+const EDGE_HIGHLIGHT_INSET: f32 = 4.0;
+const EDGE_HIGHLIGHT_HEIGHT: f32 = 4.0;
+const SHADOW_DEPTH: f32 = 4.0;
+const SHADOW_EDGE_OPACITY: f32 = 0.2;
+const SYMBOL_PROPERTY_CODICON: char = '\u{eb65}';
+/// monaco `SymbolKinds.toIcon`.
+const SYMBOL_CODICONS: [(SymbolKind, char); 26] = [
+    (SymbolKind::FILE, '\u{eb60}'),
+    (SymbolKind::MODULE, '\u{ea8b}'),
+    (SymbolKind::NAMESPACE, '\u{ea8b}'),
+    (SymbolKind::PACKAGE, '\u{ea8b}'),
+    (SymbolKind::CLASS, '\u{eb5b}'),
+    (SymbolKind::METHOD, '\u{ea8c}'),
+    (SymbolKind::PROPERTY, SYMBOL_PROPERTY_CODICON),
+    (SymbolKind::FIELD, '\u{eb5f}'),
+    (SymbolKind::CONSTRUCTOR, '\u{ea8c}'),
+    (SymbolKind::ENUM, '\u{ea95}'),
+    (SymbolKind::INTERFACE, '\u{eb61}'),
+    (SymbolKind::FUNCTION, '\u{ea8c}'),
+    (SymbolKind::VARIABLE, '\u{ea88}'),
+    (SymbolKind::CONSTANT, '\u{eb5d}'),
+    (SymbolKind::STRING, '\u{eb8d}'),
+    (SymbolKind::NUMBER, '\u{ea90}'),
+    (SymbolKind::BOOLEAN, '\u{ea8f}'),
+    (SymbolKind::ARRAY, '\u{ea8a}'),
+    (SymbolKind::OBJECT, '\u{ea8b}'),
+    (SymbolKind::KEY, '\u{ea93}'),
+    (SymbolKind::NULL, '\u{ea8f}'),
+    (SymbolKind::ENUM_MEMBER, '\u{eb5e}'),
+    (SymbolKind::STRUCT, '\u{ea91}'),
+    (SymbolKind::EVENT, '\u{ea86}'),
+    (SymbolKind::OPERATOR, '\u{eb64}'),
+    (SymbolKind::TYPE_PARAMETER, '\u{ea92}'),
+];
 
 /// One changed line run in libgit2 hunk header terms (1-based; a side with no lines names the
 /// line its counterpart follows).
@@ -66,18 +158,58 @@ pub struct Colors {
     pub unchanged_code: Color32,
     pub unchanged_region: Color32,
     pub unchanged_region_foreground: Color32,
+    /// Character change backgrounds (monaco `diffEditor.insertedTextBackground`).
+    pub inserted_text: Color32,
+    /// Character change backgrounds (monaco `diffEditor.removedTextBackground`).
+    pub removed_text: Color32,
+    /// The revert gutter item's center line (monaco `menu.separatorBackground`).
+    pub gutter_separator: Color32,
+    /// A hovered revert button (monaco `toolbar.hoverBackground`).
+    pub toolbar_hover: Color32,
+    /// A hovered or dragged collapsed region edge (monaco `focusBorder`).
+    pub focus_border: Color32,
+    /// The collapsed region bar's inner shadows (monaco `diffEditor.unchangedRegionShadow`).
+    pub unchanged_region_shadow: Color32,
+    /// The moved block caption (monaco `disabledForeground`).
+    pub disabled_foreground: Color32,
+    /// A toggled Compare button (monaco `actionBar.toggledBackground`, which follows
+    /// `inputOption.activeBackground`).
+    pub toggled_background: Color32,
 }
 
 pub struct Request<'a> {
     pub original: ViewId,
     pub modified: ViewId,
     pub hunks: &'a [Hunk],
+    /// Character changes inside the hunks that change both sides (monaco `innerChanges`), in
+    /// document order like the diff computer returns them.
+    pub inner: &'a [RangeMapping],
     pub side_by_side: bool,
     pub stage_lanes: bool,
     /// Collapses long unchanged runs behind a bar (monaco `hideUnchangedRegions.enabled`).
     pub hide_unchanged: bool,
+    /// The modified side takes edits (monaco `diffEditorModifiedWritable`): a revert gutter column
+    /// then offers Revert Block per hunk, or Revert Selection over selected character changes.
+    pub modified_writable: bool,
+    /// The diff ignored leading and trailing whitespace (monaco `ignoreTrimWhitespace`).
+    pub ignore_trim_whitespace: bool,
+    /// Blocks moved across the hunks (monaco `movedTexts`).
+    pub moves: &'a [MovedText],
+    /// Draws the moves while side by side (monaco `experimental.showMoves`).
+    pub show_moves: bool,
+    /// The modified document's symbols, for the collapsed region breadcrumbs (monaco
+    /// `DiffEditorBreadcrumbsSource`).
+    pub outline: Option<&'a DocumentSymbols>,
     pub presentation: &'a EditorPresentation,
     pub colors: Colors,
+}
+
+/// A pressed revert gutter button: modified-side byte ranges and the original text replacing each,
+/// computed against the documents at `revisions` (original, modified).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Revert {
+    pub revisions: (u64, u64),
+    pub edits: Vec<(Range<usize>, String)>,
 }
 
 /// An unchanged run the diff can collapse (monaco `UnchangedRegion`): 1-based first lines on each
@@ -147,19 +279,13 @@ impl UnchangedRegion {
 }
 
 fn side_lines(start: u32, lines: u32) -> Range<u32> {
-    if lines == 0 {
-        start + 1..start + 1
-    } else {
-        start..start + lines
-    }
+    let range = LineRange::from_hunk_side(start, lines);
+    range.start..range.end_exclusive
 }
 
 /// monaco `hideUnchangedRegionsFeature.js` 89-95: a diff whose only region covers every modified
 /// line has nothing to collapse.
-pub fn visible_regions(
-    regions: Vec<UnchangedRegion>,
-    modified_lines: u32,
-) -> Vec<UnchangedRegion> {
+pub fn visible_regions(regions: Vec<UnchangedRegion>, modified_lines: u32) -> Vec<UnchangedRegion> {
     if regions.len() == 1
         && regions[0].modified_start == 1
         && regions[0].line_count == modified_lines
@@ -235,6 +361,9 @@ pub struct Output {
     pub original: Option<EditorOutput>,
     pub modified: EditorOutput,
     pub sash: Option<Rect>,
+    /// The revert gutter column when the modified side is writable.
+    pub revert_gutter: Option<Rect>,
+    pub revert: Option<Revert>,
 }
 
 #[derive(Clone)]
@@ -243,6 +372,11 @@ struct State {
     scroll: Option<Vec2>,
     reveals: Vec<(UnchangedRegion, Reveal)>,
     revisions: Option<(u64, u64)>,
+    move_lines_width: f32,
+    focus_original: bool,
+    cursor: Option<(bool, Option<u32>)>,
+    compare: Option<usize>,
+    dragging: Option<Drag>,
 }
 
 impl Default for State {
@@ -252,8 +386,31 @@ impl Default for State {
             scroll: None,
             reveals: Vec::new(),
             revisions: None,
+            move_lines_width: 0.0,
+            focus_original: false,
+            cursor: None,
+            compare: None,
+            dragging: None,
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    Top,
+    Bottom,
+}
+
+/// A pressed collapsed region edge (monaco `isDragged`): the strip, the pointer's press height,
+/// the revealed count when pressed and whether the pointer went past [`DRAG_THRESHOLD`].
+#[derive(Clone, Copy, PartialEq)]
+struct Drag {
+    strip: Id,
+    region: UnchangedRegion,
+    edge: Edge,
+    start_y: f32,
+    start_value: u32,
+    moved: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -261,6 +418,9 @@ enum BarPress {
     Above,
     Below,
     All,
+    Collapse,
+    Start(Edge, Id),
+    Reveal(Reveal),
 }
 
 /// A collapsed region with its bar zone index on each side.
@@ -278,37 +438,217 @@ fn changed_lines(start: u32, count: u32) -> Range<usize> {
     first..first + count as usize
 }
 
-/// Filler bands that keep both sides aligned: the shorter side of every hunk gets the line count
-/// difference after its last line of that hunk.
-pub fn fillers(hunks: &[Hunk], line_height: f32) -> (Vec<ExtraZone>, Vec<ExtraZone>) {
-    let mut original = Vec::new();
-    let mut modified = Vec::new();
-    for hunk in hunks {
-        let (shorter, start, lines, difference) = if hunk.old_lines < hunk.new_lines {
-            (
-                &mut original,
-                hunk.old_start,
-                hunk.old_lines,
-                hunk.new_lines - hunk.old_lines,
-            )
-        } else {
-            (
-                &mut modified,
-                hunk.new_start,
-                hunk.new_lines,
-                hunk.old_lines - hunk.new_lines,
-            )
-        };
-        if difference == 0 {
-            continue;
-        }
-        let last_line = if lines == 0 { start } else { start + lines - 1 };
-        shorter.push(ExtraZone {
-            after_line: after_line(last_line),
-            height: difference as f32 * line_height,
+/// Filler bands that keep both sides aligned (monaco `computeRangeAlignment` with
+/// `innerHunkAlignment`): inside a hunk that changes both sides, a character change that starts
+/// after unchanged text on both sides, or ends before its original line's end, closes an aligned
+/// run at that line; the hunk end always closes one. The shorter side of every run gets the line
+/// count difference after its last line. `inner` is in document order and `original_max_column` is
+/// the original line's UTF-16 length plus one (monaco `getLineMaxColumn`).
+pub fn fillers(
+    hunks: &[Hunk],
+    inner: &[RangeMapping],
+    original_max_column: &dyn Fn(u32) -> u32,
+    line_height: f32,
+) -> (Vec<ExtraZone>, Vec<ExtraZone>) {
+    aligned_fillers(hunks, inner, original_max_column, line_height, [&[], &[]])
+}
+
+fn hunk_changes(inner: &[RangeMapping], old: LineRange) -> &[RangeMapping] {
+    let first = inner.partition_point(|change| change.original.start.line < old.start);
+    let end = inner.partition_point(|change| change.original.start.line <= old.end_exclusive);
+    inner.get(first..end).unwrap_or_default()
+}
+
+fn push_filler(
+    zones: [&mut Vec<ExtraZone>; 2],
+    [original_end, modified_end]: [u32; 2],
+    [original_height, modified_height]: [f32; 2],
+) {
+    let [original, modified] = zones;
+    if modified_height > original_height {
+        original.push(ExtraZone {
+            after_line: after_line(original_end - 1),
+            height: modified_height - original_height,
+        });
+    } else if original_height > modified_height {
+        modified.push(ExtraZone {
+            after_line: after_line(modified_end - 1),
+            height: original_height - modified_height,
         });
     }
+}
+
+/// [`fillers`] that also aligns the sides around other bands (monaco `getAdditionalLineHeights`):
+/// `extra` holds each side's `(after line, height)` bands, sorted; a band outside the hunks gets a
+/// filler of its height after the matching line of the other side, and the bands inside an aligned
+/// run add to that side's height.
+pub fn aligned_fillers(
+    hunks: &[Hunk],
+    inner: &[RangeMapping],
+    original_max_column: &dyn Fn(u32) -> u32,
+    line_height: f32,
+    extra: [&[(u32, f32)]; 2],
+) -> (Vec<ExtraZone>, Vec<ExtraZone>) {
+    let mut original = Vec::new();
+    let mut modified = Vec::new();
+    let mut queues = extra.map(|bands| bands.iter().copied().collect::<VecDeque<_>>());
+    let mut previous = [0, 0];
+    for hunk in hunks {
+        let old = LineRange::from_hunk_side(hunk.old_start, hunk.old_lines);
+        let new = LineRange::from_hunk_side(hunk.new_start, hunk.new_lines);
+        align_outside(
+            &mut queues,
+            previous,
+            [old.start, new.start],
+            [&mut original, &mut modified],
+        );
+        let mut first = true;
+        let (mut last_original, mut last_modified) = (old.start, new.start);
+        let mut emit = |original_end: u32, modified_end: u32, force: bool| {
+            if original_end < last_original || modified_end < last_modified {
+                return;
+            }
+            if first {
+                first = false;
+            } else if !force && (original_end == last_original || modified_end == last_modified) {
+                return;
+            }
+            let original_lines = original_end - last_original;
+            let modified_lines = modified_end - last_modified;
+            if original_lines == 0 && modified_lines == 0 {
+                return;
+            }
+            let [original_extra, modified_extra] =
+                [(0, original_end), (1, modified_end)].map(|(side, until)| {
+                    let mut height = 0.0;
+                    while let Some((_, band)) = queues[side]
+                        .front()
+                        .copied()
+                        .filter(|(line, _)| *line < until)
+                    {
+                        height += band;
+                        queues[side].pop_front();
+                    }
+                    height
+                });
+            push_filler(
+                [&mut original, &mut modified],
+                [original_end, modified_end],
+                [
+                    original_lines as f32 * line_height + original_extra,
+                    modified_lines as f32 * line_height + modified_extra,
+                ],
+            );
+            (last_original, last_modified) = (original_end, modified_end);
+        };
+        if !old.is_empty() && !new.is_empty() {
+            for change in hunk_changes(inner, old) {
+                if change.original.start.column > 1 && change.modified.start.column > 1 {
+                    emit(
+                        change.original.start.line,
+                        change.modified.start.line,
+                        false,
+                    );
+                }
+                if change.original.end.column < original_max_column(change.original.end.line) {
+                    emit(change.original.end.line, change.modified.end.line, false);
+                }
+            }
+        }
+        emit(old.end_exclusive, new.end_exclusive, true);
+        previous = [old.end_exclusive, new.end_exclusive];
+    }
+    align_outside(
+        &mut queues,
+        previous,
+        [u32::MAX, u32::MAX],
+        [&mut original, &mut modified],
+    );
     (original, modified)
+}
+
+/// monaco `handleAlignmentsOutsideOfDiffs`: pairs each band before `until` with the matching line
+/// of the other side (`previous` holds both sides' first line after the last hunk); the nearer
+/// band goes first and bands equally far apart pair with each other.
+fn align_outside(
+    queues: &mut [VecDeque<(u32, f32)>; 2],
+    previous: [u32; 2],
+    until: [u32; 2],
+    zones: [&mut Vec<ExtraZone>; 2],
+) {
+    let [original, modified] = zones;
+    loop {
+        let [original_next, modified_next] = [0, 1].map(|side| {
+            queues[side]
+                .front()
+                .copied()
+                .filter(|(line, _)| *line < until[side])
+        });
+        let distance = |band: Option<(u32, f32)>, side: usize| {
+            band.map(|(line, _)| i64::from(line) - i64::from(previous[side]))
+        };
+        let (take_original, take_modified) =
+            match (distance(original_next, 0), distance(modified_next, 1)) {
+                (Some(original), Some(modified)) => (original < modified, original > modified),
+                (original, modified) => (original.is_some(), modified.is_some()),
+            };
+        let other = |line: u32, from: usize| {
+            let to = 1 - from;
+            u32::try_from(i64::from(line) - i64::from(previous[from]) + i64::from(previous[to]))
+                .unwrap_or_default()
+        };
+        let (original_band, modified_band) = match (original_next, modified_next) {
+            (Some(band), _) if take_original => {
+                queues[0].pop_front();
+                (band, (other(band.0, 0), 0.0))
+            }
+            (_, Some(band)) if take_modified => {
+                queues[1].pop_front();
+                ((other(band.0, 1), 0.0), band)
+            }
+            (Some(original_band), Some(modified_band)) => {
+                queues[0].pop_front();
+                queues[1].pop_front();
+                (original_band, modified_band)
+            }
+            _ => break,
+        };
+        push_filler(
+            [&mut *original, &mut *modified],
+            [original_band.0 + 1, modified_band.0 + 1],
+            [original_band.1, modified_band.1],
+        );
+    }
+}
+
+fn line_chars(snapshot: &DocumentSnapshot, line: usize) -> Range<usize> {
+    let rope = &snapshot.rope;
+    let start = rope.line_to_char(line);
+    let mut end = if line + 1 < rope.len_lines() {
+        rope.line_to_char(line + 1)
+    } else {
+        rope.len_chars()
+    };
+    for terminator in ['\n', '\r'] {
+        if end > start && rope.char(end - 1) == terminator {
+            end -= 1;
+        }
+    }
+    start..end
+}
+
+/// monaco `getLineMaxColumn` for a 1-based line; lines past the end have no bound.
+fn max_column(snapshot: &DocumentSnapshot, line: u32) -> u32 {
+    let Some(index) = (line as usize)
+        .checked_sub(1)
+        .filter(|index| *index < snapshot.rope.len_lines())
+    else {
+        return u32::MAX;
+    };
+    let chars = line_chars(snapshot, index);
+    let units =
+        snapshot.rope.char_to_utf16_cu(chars.end) - snapshot.rope.char_to_utf16_cu(chars.start);
+    units as u32 + 1
 }
 
 /// Inline mode's removed-line bands on the modified side, each with the original lines it shows.
@@ -380,6 +720,213 @@ fn rgba(color: Color32) -> [u8; 4] {
     color.to_srgba_unmultiplied()
 }
 
+/// The document byte of a 1-based line and UTF-16 column, clamped to the line's text end.
+fn text_byte(snapshot: &DocumentSnapshot, position: TextPosition) -> Option<usize> {
+    let rope = &snapshot.rope;
+    let line = (position.line as usize)
+        .checked_sub(1)
+        .filter(|line| *line < rope.len_lines())?;
+    let chars = line_chars(snapshot, line);
+    let unit = rope.char_to_utf16_cu(chars.start) + (position.column as usize).saturating_sub(1);
+    let unit = unit.min(rope.char_to_utf16_cu(chars.end));
+    Some(rope.char_to_byte(rope.utf16_cu_to_char(unit)))
+}
+
+/// One side's character change marks (monaco `diffEditorDecorations.js` 31-72).
+#[derive(Default)]
+struct TextChanges {
+    whole_lines: Vec<(Range<usize>, DecorationKind)>,
+    decorations: Vec<Decoration>,
+    empty: Vec<usize>,
+    fills: Vec<(usize, Color32)>,
+}
+
+fn text_changes(
+    snapshot: &DocumentSnapshot,
+    hunks: &[Hunk],
+    inner: &[RangeMapping],
+    is_original: bool,
+    color: Color32,
+) -> TextChanges {
+    let sides = |hunk: &Hunk| {
+        let old = LineRange::from_hunk_side(hunk.old_start, hunk.old_lines);
+        let new = LineRange::from_hunk_side(hunk.new_start, hunk.new_lines);
+        if is_original { (old, new) } else { (new, old) }
+    };
+    let mut changes = TextChanges {
+        whole_lines: hunks
+            .iter()
+            .map(sides)
+            .filter(|(this, other)| !this.is_empty() && other.is_empty())
+            .map(|(this, _)| {
+                (
+                    this.start as usize - 1..this.end_exclusive as usize - 1,
+                    DecorationKind::LineBackground(rgba(color)),
+                )
+            })
+            .collect(),
+        ..TextChanges::default()
+    };
+    let refined = hunks
+        .iter()
+        .map(sides)
+        .filter(|(this, other)| !this.is_empty() && !other.is_empty())
+        .map(|(this, _)| this.start..this.end_exclusive)
+        .collect::<Vec<_>>();
+    for mapping in inner {
+        let range = if is_original {
+            mapping.original
+        } else {
+            mapping.modified
+        };
+        let hunk = refined.partition_point(|lines| lines.end <= range.start.line);
+        if refined
+            .get(hunk)
+            .is_some_and(|lines| lines.contains(&range.start.line))
+        {
+            push_text_change(&mut changes, snapshot, range, color);
+        }
+    }
+    changes
+}
+
+fn push_text_change(
+    changes: &mut TextChanges,
+    snapshot: &DocumentSnapshot,
+    range: TextRange,
+    color: Color32,
+) {
+    let (Some(start), Some(end)) = (
+        text_byte(snapshot, range.start),
+        text_byte(snapshot, range.end),
+    ) else {
+        return;
+    };
+    if range.is_empty() {
+        changes.empty.push(start);
+        return;
+    }
+    if start < end {
+        changes.decorations.push(Decoration {
+            bytes: start..end,
+            kind: DecorationKind::Inline(InlineStyle {
+                background: Some(rgba(color)),
+                ..InlineStyle::default()
+            }),
+            stickiness: Stickiness::NeverGrowsWhenTypingAtEdges,
+        });
+    }
+    changes.fills.extend(
+        (range.start.line..range.end.line)
+            .filter_map(|line| {
+                text_byte(
+                    snapshot,
+                    TextPosition {
+                        line,
+                        column: u32::MAX,
+                    },
+                )
+            })
+            .map(|line_end| (line_end, color)),
+    );
+}
+
+/// The compared move's character changes (monaco `diffEditorDecorations.js` 75-90): every inner
+/// change of every line change, without the whole-line marks.
+fn compare_changes(
+    snapshot: &DocumentSnapshot,
+    changes: &[LineChange],
+    is_original: bool,
+    color: Color32,
+) -> TextChanges {
+    let mut result = TextChanges::default();
+    for mapping in changes.iter().flat_map(|change| &change.inner) {
+        let range = if is_original {
+            mapping.original
+        } else {
+            mapping.modified
+        };
+        push_text_change(&mut result, snapshot, range, color);
+    }
+    result
+}
+
+fn compare_lines(changes: &[LineChange], is_original: bool) -> Vec<Range<usize>> {
+    changes
+        .iter()
+        .map(|change| {
+            if is_original {
+                change.original
+            } else {
+                change.modified
+            }
+        })
+        .filter(|lines| !lines.is_empty())
+        .map(|lines| lines.start as usize - 1..lines.end_exclusive as usize - 1)
+        .collect()
+}
+
+/// Monaco `diff-range-empty`: a 3px left border where a character change is empty.
+fn paint_empty_changes(
+    ui: &Ui,
+    output: &EditorOutput,
+    bytes: &[usize],
+    color: Color32,
+    shift: f32,
+) {
+    let geometry = &output.geometry;
+    let painter = ui
+        .painter()
+        .with_clip_rect(geometry.content_rect.intersect(ui.clip_rect()));
+    for byte in bytes {
+        if let Some(caret) = geometry.caret_rect(*byte) {
+            painter.rect_filled(
+                Rect::from_min_size(
+                    pos2(caret.left() - shift, caret.top()),
+                    vec2(EMPTY_CHANGE_WIDTH, geometry.line_height),
+                ),
+                0.0,
+                color,
+            );
+        }
+    }
+}
+
+/// Monaco `insert-sign`/`delete-sign`: the codicon in the line decorations column of every row
+/// of a changed line.
+fn paint_indicators(
+    ui: &Ui,
+    output: &EditorOutput,
+    lines: &[Range<usize>],
+    icon: char,
+    colors: Colors,
+    has_folding: bool,
+) {
+    let geometry = &output.geometry;
+    let column = crate::editor_gutter::lane_column(geometry.gutter_rect, has_folding);
+    let painter = ui
+        .painter()
+        .with_clip_rect(geometry.gutter_rect.intersect(ui.clip_rect()));
+    let font = FontId::new(INDICATOR_SIZE, crate::font_families::codicons(ui));
+    let color = colors.foreground.gamma_multiply(INDICATOR_OPACITY);
+    for row in geometry
+        .rows
+        .iter()
+        .filter(|row| lines.iter().any(|lines| lines.contains(&row.segment.line)))
+    {
+        painter.text(
+            pos2(
+                column.min,
+                row.origin.y + geometry.line_height / CENTER_DIVISOR,
+            ),
+            Align2::LEFT_CENTER,
+            icon,
+            font.clone(),
+            color,
+        );
+    }
+}
+
 fn paint_diagonal_fill(ui: &Ui, clip: Rect, zone: Rect, color: Color32) {
     let painter = ui.painter().with_clip_rect(zone.intersect(clip));
     let stroke = Stroke::new(DIAGONAL_FILL_STROKE, color);
@@ -399,6 +946,9 @@ struct Side<'a> {
     zones: Vec<ExtraZone>,
     hidden_lines: Vec<Range<usize>>,
     decorations: Vec<(Range<usize>, DecorationKind)>,
+    text_decorations: Vec<Decoration>,
+    gutter_backgrounds: Vec<(Range<usize>, Color32)>,
+    line_end_fills: Vec<(usize, Color32)>,
     presentation: &'a EditorPresentation,
     salt: &'static str,
 }
@@ -416,6 +966,11 @@ fn show_side(
         .ok_or(EditorError::NotFound)?
         .document;
     let decorations = layer(store, document, side.decorations)?;
+    let text_decorations = DecorationLayer::new(
+        store.documents().snapshot(document)?.revision,
+        DECORATION_Z_ORDER,
+        side.text_decorations,
+    );
     let side_tokens = tokens.tokens(store, document);
     let mut child = ui.new_child(UiBuilder::new().id_salt(side.salt).max_rect(side.rect));
     child.set_clip_rect(side.rect.intersect(ui.clip_rect()));
@@ -430,7 +985,7 @@ fn show_side(
             presentation: side.presentation,
             tokens: move |_: &EditorStore| side_tokens,
             language: None,
-            decorations: &[&decorations],
+            decorations: &[&decorations, &text_decorations],
             fold_commands: &[],
             fold_controls: None,
             problems: None,
@@ -445,34 +1000,29 @@ fn show_side(
         &SurfaceExtras {
             zones: side.zones,
             hidden_lines: side.hidden_lines,
+            gutter_backgrounds: side.gutter_backgrounds,
+            line_end_fills: side.line_end_fills,
         },
     )
 }
 
 /// Paints a collapsed region bar over `zone` (monaco `CollapsedCodeOverlayWidget`): the unfold
 /// icon over the gutter, the hidden line count over the text, and press strips on both edges.
-fn unchanged_bar(
-    ui: &Ui,
-    id: Id,
-    output: &EditorOutput,
-    zone: Rect,
-    hidden: u32,
-    reveal: Reveal,
-    colors: Colors,
-) -> Option<BarPress> {
-    let geometry = &output.geometry;
-    let bar = Rect::from_x_y_ranges(geometry.rect.x_range(), zone.y_range());
+fn unchanged_bar(ui: &Ui, bar: Bar<'_>) -> Option<BarPress> {
+    let (geometry, colors, reveal) = (&bar.output.geometry, bar.colors, bar.reveal);
+    let rect = Rect::from_x_y_ranges(geometry.rect.x_range(), bar.zone.y_range());
     let painter = ui
         .painter()
         .with_clip_rect(geometry.rect.intersect(ui.clip_rect()));
-    painter.rect_filled(bar, 0.0, colors.unchanged_region);
+    painter.rect_filled(rect, 0.0, colors.unchanged_region);
+    paint_shadows(&painter, rect, colors.unchanged_region_shadow);
     let icon_cell = Rect::from_x_y_ranges(
         geometry.rect.left()..=geometry.content_rect.left(),
-        bar.y_range(),
+        rect.y_range(),
     );
     let label_cell = Rect::from_x_y_ranges(
         geometry.content_rect.left()..=geometry.rect.right(),
-        bar.y_range(),
+        rect.y_range(),
     );
     painter.text(
         icon_cell.center(),
@@ -481,44 +1031,226 @@ fn unchanged_bar(
         FontId::new(CODICON_SIZE, crate::font_families::codicons(ui)),
         colors.unchanged_region_foreground,
     );
-    painter.text(
-        label_cell.center(),
-        Align2::CENTER_CENTER,
-        format!("{hidden} {HIDDEN_LINES_LABEL}"),
-        FontId::proportional(UNCHANGED_FONT_SIZE),
-        colors.unchanged_region_foreground,
-    );
-    let label = ui.interact(label_cell, id.with("label"), Sense::click());
+    let mut pressed = None;
+    let label = paint_bar_label(ui, &painter, &bar, label_cell, &mut pressed);
     let icon = ui
-        .interact(icon_cell, id.with("icon"), Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand);
-    let strip = |edge: f32| {
-        Rect::from_x_y_ranges(
-            bar.x_range(),
-            edge - EDGE_STRIP_ABOVE..=edge + EDGE_STRIP_BELOW,
-        )
+        .interact(icon_cell, bar.id.with("icon"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(SHOW_UNCHANGED_LABEL);
+    let is_fully_revealed = reveal.top + reveal.bottom == bar.region.line_count;
+    let strips = [
+        (Edge::Top, rect.top(), SHOW_MORE_ABOVE_LABEL, "above"),
+        (Edge::Bottom, rect.bottom(), SHOW_MORE_BELOW_LABEL, "below"),
+    ]
+    .map(|(edge, y, title, salt)| (edge, y, title, bar.id.with(salt)));
+    let is_bar_dragged = bar
+        .dragging
+        .is_some_and(|drag| strips.iter().any(|(.., id)| *id == drag.strip));
+    for (edge, y, title, id) in strips {
+        let strip =
+            Rect::from_x_y_ranges(rect.x_range(), y - EDGE_STRIP_ABOVE..=y + EDGE_STRIP_BELOW);
+        let (can_move_top, can_move_bottom) = match edge {
+            Edge::Top => (reveal.top > 0, !is_fully_revealed),
+            Edge::Bottom => (!is_fully_revealed, reveal.bottom > 0),
+        };
+        let response = ui
+            .interact(strip, id, Sense::click_and_drag())
+            .on_hover_cursor(edge_cursor(can_move_top, can_move_bottom));
+        let is_dragged = bar.dragging.is_some_and(|drag| drag.strip == id);
+        if is_dragged || (!is_bar_dragged && response.hovered()) {
+            painter.rect_filled(
+                Rect::from_x_y_ranges(
+                    strip.x_range(),
+                    strip.top() + EDGE_HIGHLIGHT_INSET
+                        ..=strip.top() + EDGE_HIGHLIGHT_INSET + EDGE_HIGHLIGHT_HEIGHT,
+                ),
+                0.0,
+                colors.focus_border,
+            );
+        }
+        if bar.dragging.is_none() && response.on_hover_text(title).is_pointer_button_down_on() {
+            pressed = Some(BarPress::Start(edge, id));
+        }
+    }
+    if icon.clicked() || label.double_clicked() {
+        pressed = Some(BarPress::All);
+    }
+    pressed
+}
+
+/// monaco `edgeCursor` rules of the collapsed region strips (`style.css` 34-50).
+fn edge_cursor(can_move_top: bool, can_move_bottom: bool) -> CursorIcon {
+    match (can_move_top, can_move_bottom) {
+        (true, true) => CursorIcon::ResizeVertical,
+        (true, false) => CursorIcon::ResizeNorth,
+        (false, true) => CursorIcon::ResizeSouth,
+        (false, false) => CursorIcon::Default,
+    }
+}
+
+/// The bar's inner shadows (monaco `.center` `box-shadow: inset 0 ±5px 5px -7px`), as a gradient
+/// from each long edge.
+fn paint_shadows(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let edge = color.gamma_multiply(SHADOW_EDGE_OPACITY);
+    let mut mesh = egui::Mesh::default();
+    for (outer, inner) in [
+        (rect.top(), rect.top() + SHADOW_DEPTH),
+        (rect.bottom(), rect.bottom() - SHADOW_DEPTH),
+    ] {
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(pos2(rect.left(), outer), edge);
+        mesh.colored_vertex(pos2(rect.right(), outer), edge);
+        mesh.colored_vertex(pos2(rect.right(), inner), Color32::TRANSPARENT);
+        mesh.colored_vertex(pos2(rect.left(), inner), Color32::TRANSPARENT);
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
+/// The hidden line count and the breadcrumbs after it, centered over the text area; a
+/// breadcrumb press reveals its symbol's first line from the region bottom (monaco
+/// `ensureModifiedLineIsVisible(.., FromBottom)`). Returns the count label's response.
+fn paint_bar_label(
+    ui: &Ui,
+    painter: &egui::Painter,
+    bar: &Bar<'_>,
+    cell: Rect,
+    pressed: &mut Option<BarPress>,
+) -> egui::Response {
+    let text_font = FontId::proportional(UNCHANGED_FONT_SIZE);
+    let icon_font = FontId::new(CODICON_SIZE, crate::font_families::codicons(ui));
+    let color = bar.colors.unchanged_region_foreground;
+    let layout = |text: String, font: &FontId| painter.layout_no_wrap(text, font.clone(), color);
+    let label = layout(
+        format!("{} {HIDDEN_LINES_LABEL}", bar.hidden.count),
+        &text_font,
+    );
+    let mut pieces = vec![(label, None)];
+    if !bar.breadcrumbs.is_empty() {
+        pieces.push((layout(BREADCRUMB_SEPARATOR.into(), &text_font), None));
+    }
+    for (index, item) in bar.breadcrumbs.iter().enumerate() {
+        pieces.push((
+            layout(symbol_codicon(item.kind).into(), &icon_font),
+            Some(index),
+        ));
+        pieces.push((
+            layout(format!("{BREADCRUMB_GAP}{}", item.name), &text_font),
+            Some(index),
+        ));
+        if index + 1 < bar.breadcrumbs.len() {
+            pieces.push((
+                layout(CHEVRON_RIGHT_CODICON.into(), &icon_font),
+                Some(index),
+            ));
+        }
+    }
+    let width = pieces
+        .iter()
+        .map(|(galley, _)| galley.size().x)
+        .sum::<f32>();
+    let mut x = cell.center().x - width / CENTER_DIVISOR;
+    let mut label_rect = Rect::NOTHING;
+    let mut items = vec![Rect::NOTHING; bar.breadcrumbs.len()];
+    for (galley, item) in pieces {
+        let size = galley.size();
+        let piece = Rect::from_min_size(pos2(x, cell.center().y - size.y / CENTER_DIVISOR), size);
+        match item {
+            Some(index) => items[index] = items[index].union(piece),
+            None if label_rect == Rect::NOTHING => label_rect = piece,
+            None => {}
+        }
+        painter.galley(piece.min, galley, color);
+        x += size.x;
+    }
+    for (index, item) in bar.breadcrumbs.iter().enumerate() {
+        if ui
+            .interact(
+                items[index],
+                bar.id.with(("breadcrumb", index)),
+                Sense::click(),
+            )
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .clicked()
+        {
+            *pressed = Some(BarPress::Reveal(Reveal {
+                bottom: (bar.region.modified_start + bar.region.line_count)
+                    .saturating_sub(item.line),
+                ..bar.reveal
+            }));
+        }
+    }
+    ui.interact(label_rect, bar.id.with("label"), Sense::click())
+        .on_hover_text(UNFOLD_HINT_LABEL)
+}
+
+fn symbol_codicon(kind: SymbolKind) -> char {
+    SYMBOL_CODICONS
+        .iter()
+        .find(|(known, _)| *known == kind)
+        .map_or(SYMBOL_PROPERTY_CODICON, |(_, icon)| *icon)
+}
+
+/// A symbol shown after a collapsed region's hidden line count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Breadcrumb {
+    name: String,
+    kind: SymbolKind,
+    line: u32,
+}
+
+/// monaco `DiffEditorBreadcrumbsSource.getBreadcrumbItems`: the symbols that start inside the
+/// hidden modified lines and end after them, largest first.
+fn breadcrumbs(
+    outline: Option<&DocumentSymbols>,
+    snapshot: &DocumentSnapshot,
+    hidden: Hidden,
+) -> Vec<Breadcrumb> {
+    let Some(outline) = outline.filter(|outline| outline.describes(snapshot)) else {
+        return Vec::new();
     };
-    let above = ui
-        .interact(strip(bar.top()), id.with("above"), Sense::click())
-        .on_hover_cursor(if reveal.top > 0 {
-            CursorIcon::ResizeVertical
-        } else {
-            CursorIcon::ResizeSouth
-        });
-    let below = ui
-        .interact(strip(bar.bottom()), id.with("below"), Sense::click())
-        .on_hover_cursor(if reveal.bottom > 0 {
-            CursorIcon::ResizeVertical
-        } else {
-            CursorIcon::ResizeNorth
-        });
-    if above.clicked() {
-        return Some(BarPress::Above);
-    }
-    if below.clicked() {
-        return Some(BarPress::Below);
-    }
-    (icon.clicked() || label.double_clicked()).then_some(BarPress::All)
+    let lines = hidden.modified_first..hidden.modified_first + hidden.count;
+    let line_of = |byte: usize| {
+        snapshot
+            .rope
+            .try_byte_to_line(byte.min(snapshot.rope.len_bytes()))
+            .map_or(0, |line| line as u32 + 1)
+    };
+    let mut items = outline
+        .symbols()
+        .iter()
+        .map(|symbol| {
+            (
+                line_of(symbol.bytes.start),
+                line_of(symbol.bytes.end),
+                symbol,
+            )
+        })
+        .filter(|(start, end, _)| lines.contains(start) && !lines.contains(end))
+        .collect::<Vec<_>>();
+    items.sort_by_key(|(start, end, _)| std::cmp::Reverse(end.saturating_sub(*start)));
+    items
+        .into_iter()
+        .map(|(line, _, symbol)| Breadcrumb {
+            name: symbol.name.clone(),
+            kind: symbol.kind,
+            line,
+        })
+        .collect()
+}
+
+/// A collapsed region bar to draw over `zone`.
+struct Bar<'a> {
+    id: Id,
+    output: &'a EditorOutput,
+    zone: Rect,
+    region: UnchangedRegion,
+    hidden: Hidden,
+    reveal: Reveal,
+    dragging: Option<Drag>,
+    breadcrumbs: &'a [Breadcrumb],
+    colors: Colors,
 }
 
 struct Collapse {
@@ -570,33 +1302,189 @@ fn collapse(
     }
 }
 
+/// What every bar of the frame shares.
+struct Bars<'a> {
+    regions: &'a [UnchangedRegion],
+    collapsed: &'a [Collapsed],
+    reveals: &'a [Reveal],
+    breadcrumbs: &'a [Vec<Breadcrumb>],
+    dragging: Option<Drag>,
+    colors: Colors,
+}
+
 fn press_bars(
     ui: &Ui,
     id: Id,
     output: &EditorOutput,
     first_bar: usize,
-    collapsed: &[Collapsed],
-    reveals: &[Reveal],
-    colors: Colors,
+    bars: &Bars<'_>,
 ) -> Option<(usize, BarPress)> {
     let mut pressed = None;
-    for (order, item) in collapsed.iter().enumerate() {
+    for (order, item) in bars.collapsed.iter().enumerate() {
         let Some(Some(zone)) = output.extra_zones.get(first_bar + order) else {
             continue;
         };
         if let Some(press) = unchanged_bar(
             ui,
-            id.with(("unchanged", item.index)),
-            output,
-            *zone,
-            item.hidden.count,
-            reveals[item.index],
-            colors,
+            Bar {
+                id: id.with(("unchanged", item.index)),
+                output,
+                zone: *zone,
+                region: bars.regions[item.index],
+                hidden: item.hidden,
+                reveal: bars.reveals[item.index],
+                dragging: bars.dragging,
+                breadcrumbs: &bars.breadcrumbs[item.index],
+                colors: bars.colors,
+            },
         ) {
             pressed = Some((item.index, press));
         }
     }
     pressed
+}
+
+/// The fold glyph on a fully revealed region's first line (monaco `fold-unchanged`): a primary
+/// press collapses the region again. Returns the pressed region.
+fn fold_glyphs(
+    ui: &Ui,
+    id: Id,
+    output: &EditorOutput,
+    lines: impl Iterator<Item = (usize, u32)>,
+    has_folding: bool,
+    color: Color32,
+) -> Option<usize> {
+    let geometry = &output.geometry;
+    let column = crate::editor_gutter::lane_column(geometry.gutter_rect, has_folding);
+    let painter = ui
+        .painter()
+        .with_clip_rect(geometry.gutter_rect.intersect(ui.clip_rect()));
+    let font = FontId::new(CODICON_SIZE, crate::font_families::codicons(ui));
+    let mut pressed = None;
+    for (index, line) in lines {
+        let Some(row) = geometry
+            .rows
+            .iter()
+            .find(|row| row.segment.line + 1 == line as usize)
+        else {
+            continue;
+        };
+        let cell =
+            Rect::from_x_y_ranges(column, row.origin.y..=row.origin.y + geometry.line_height);
+        painter.text(
+            cell.center(),
+            Align2::CENTER_CENTER,
+            FOLD_CODICON,
+            font.clone(),
+            color,
+        );
+        if ui
+            .interact(cell, id.with(("fold", index)), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(FOLD_UNCHANGED_LABEL)
+            .clicked()
+        {
+            pressed = Some(index);
+        }
+    }
+    pressed
+}
+
+/// Follows a pressed region edge (monaco `CollapsedCodeOverlayWidget` mousedown handlers): the
+/// pointer's distance from the press, in whole lines, moves the revealed count (top grows
+/// downwards, bottom upwards); a release that never went past [`DRAG_THRESHOLD`] reveals
+/// [`UNCHANGED_REVEAL_LINES`] instead. Returns the scroll that keeps the lines below the region in
+/// place while the bottom changes.
+fn drag_bar(
+    ui: &Ui,
+    regions: &[UnchangedRegion],
+    reveals: &mut [Reveal],
+    dragging: &mut Option<Drag>,
+    line_height: f32,
+) -> f32 {
+    let Some(mut drag) = *dragging else {
+        return 0.0;
+    };
+    let Some(index) = regions.iter().position(|region| *region == drag.region) else {
+        *dragging = None;
+        return 0.0;
+    };
+    let (region, before) = (regions[index], reveals[index]);
+    let (pointer, is_down) =
+        ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+    let mut after = before;
+    if let Some(pointer) = pointer {
+        let delta = pointer.y - drag.start_y;
+        drag.moved |= delta.abs() > DRAG_THRESHOLD;
+        let lines = (delta / line_height).round() as i64;
+        let clamp = |value: i64, other: u32| {
+            value.clamp(0, i64::from(region.line_count.saturating_sub(other))) as u32
+        };
+        match drag.edge {
+            Edge::Top => after.top = clamp(i64::from(drag.start_value) + lines, after.bottom),
+            Edge::Bottom => after.bottom = clamp(i64::from(drag.start_value) - lines, after.top),
+        }
+    }
+    ui.ctx().request_repaint();
+    if !is_down {
+        *dragging = None;
+        if !drag.moved {
+            let press = match drag.edge {
+                Edge::Top => BarPress::Above,
+                Edge::Bottom => BarPress::Below,
+            };
+            return apply_press(regions, reveals, Some((index, press)), line_height);
+        }
+    } else {
+        *dragging = Some(drag);
+        let is_fully_revealed = after.top + after.bottom == region.line_count;
+        ui.ctx().set_cursor_icon(match drag.edge {
+            Edge::Top => edge_cursor(after.top > 0, !is_fully_revealed),
+            Edge::Bottom => edge_cursor(!is_fully_revealed, after.bottom > 0),
+        });
+    }
+    reveals[index] = after;
+    match drag.edge {
+        Edge::Top => 0.0,
+        Edge::Bottom => (after.bottom as f32 - before.bottom as f32) * line_height,
+    }
+}
+
+/// Starts a drag on a pressed edge, applies any other press, then follows the drag; returns the
+/// scroll that keeps the lines below the changed region in place.
+fn settle_bars(
+    ui: &Ui,
+    regions: &[UnchangedRegion],
+    reveals: &mut [Reveal],
+    pressed: Option<(usize, BarPress)>,
+    dragging: &mut Option<Drag>,
+    line_height: f32,
+) -> f32 {
+    let pressed = match pressed {
+        Some((index, BarPress::Start(edge, strip))) => {
+            let start_y = ui
+                .input(|input| input.pointer.press_origin().or(input.pointer.latest_pos()))
+                .map_or(0.0, |position| position.y);
+            *dragging = Some(Drag {
+                strip,
+                region: regions[index],
+                edge,
+                start_y,
+                start_value: match edge {
+                    Edge::Top => reveals[index].top,
+                    Edge::Bottom => reveals[index].bottom,
+                },
+                moved: false,
+            });
+            None
+        }
+        other => other,
+    };
+    if pressed.is_some() {
+        ui.ctx().request_repaint();
+    }
+    apply_press(regions, reveals, pressed, line_height)
+        + drag_bar(ui, regions, reveals, dragging, line_height)
 }
 
 /// Applies a bar press and returns the scroll that keeps the lines below a region in place after
@@ -616,6 +1504,9 @@ fn apply_press(
         BarPress::Above => region.show_more_above(before),
         BarPress::Below => region.show_more_below(before),
         BarPress::All => region.show_all(before),
+        BarPress::Collapse => Reveal::default(),
+        BarPress::Reveal(reveal) => reveal,
+        BarPress::Start(..) => before,
     };
     reveals[index] = after;
     if press != BarPress::Below {
@@ -639,21 +1530,42 @@ fn scroll_by(store: &mut EditorStore, view: ViewId, delta: f32) -> Result<(), Ed
     store.set_view_state(view, selection, scroll, folds)
 }
 
+/// Inline mode's removed lines inside the modified editor's bands (monaco
+/// `diffEditorViewZones.js` 174-201): the original line tokens' colors, the removed character
+/// changes (the whole text of a pure deletion) and a `-` in the line decorations column.
+struct RemovedLines<'a> {
+    original: DocumentId,
+    zones: &'a [(ExtraZone, Range<usize>)],
+    changes: &'a TextChanges,
+    has_folding: bool,
+}
+
 fn paint_removed_lines(
     ui: &Ui,
     store: &EditorStore,
     editor: &NativeEditor,
-    original: DocumentId,
     output: &EditorOutput,
-    zones: &[(ExtraZone, Range<usize>)],
+    removed: RemovedLines<'_>,
     colors: Colors,
+    tokens: &mut dyn Tokens,
 ) -> Result<(), EditorError> {
-    let snapshot = store.documents().snapshot(original)?;
+    let snapshot = store.documents().snapshot(removed.original)?;
+    let tab_size = editor.indent_options(&snapshot).tab_size;
+    let source_tokens = tokens.tokens(store, removed.original);
     let geometry = &output.geometry;
     let painter = ui
         .painter()
         .with_clip_rect(geometry.rect.intersect(ui.clip_rect()));
-    for (zone, (_, lines)) in output.extra_zones.iter().zip(zones) {
+    let lane = crate::editor_gutter::lane_column(geometry.gutter_rect, removed.has_folding);
+    let sign_font = FontId::new(INDICATOR_SIZE, crate::font_families::codicons(ui));
+    let sign_color = colors.foreground.gamma_multiply(INDICATOR_OPACITY);
+    let whole_lines = removed
+        .changes
+        .whole_lines
+        .iter()
+        .map(|(lines, _)| lines.clone())
+        .collect::<Vec<_>>();
+    for (zone, (_, lines)) in output.extra_zones.iter().zip(removed.zones) {
         let Some(zone) = zone else {
             continue;
         };
@@ -666,27 +1578,623 @@ fn paint_removed_lines(
             if line >= snapshot.rope.len_lines() {
                 break;
             }
-            let text = snapshot.rope.line(line).to_string();
-            let galley = painter.layout_no_wrap(
-                text.trim_end_matches(['\n', '\r']).to_owned(),
-                editor.appearance.font.clone(),
+            let line_start = snapshot.rope.line_to_byte(line);
+            let content = snapshot.rope.line(line).to_string();
+            let content = content.trim_end_matches(['\n', '\r']);
+            let line_end = line_start + content.len();
+            let mut text = RowText::expanded(
+                content,
+                RowColumns {
+                    tab_size,
+                    start_column: 0.0,
+                    indent_columns: 0,
+                },
                 colors.foreground,
             );
-            let top = zone.top()
-                + index as f32 * geometry.line_height
-                + (geometry.line_height - galley.size().y) / CENTER_DIVISOR;
-            painter.galley(
-                pos2(
-                    geometry.content_rect.left() + editor.appearance.horizontal_padding
-                        - geometry.scroll.x,
-                    top,
-                ),
-                galley,
-                colors.foreground,
+            if let Some(tokens) = source_tokens.as_ref() {
+                text.highlight(RowTokens {
+                    spans: tokens.lines.spans(line),
+                    styles: tokens.styles,
+                    row_start_byte: 0,
+                });
+            }
+            let galley = painter.layout_job(text.layout_job(&editor.appearance.font));
+            let row_top = zone.top() + index as f32 * geometry.line_height;
+            let origin = pos2(
+                geometry.content_rect.left() + editor.appearance.horizontal_padding
+                    - geometry.scroll.x,
+                row_top + (geometry.line_height - galley.size().y) / CENTER_DIVISOR,
+            );
+            let x_of = |byte: usize| {
+                let local = byte.saturating_sub(line_start);
+                let column = text
+                    .model_bytes
+                    .iter()
+                    .position(|model| *model as usize >= local)
+                    .unwrap_or(text.model_bytes.len() - 1);
+                origin.x
+                    + galley
+                        .pos_from_cursor(egui::text::CCursor::new(column))
+                        .min
+                        .x
+            };
+            let extents = removed
+                .changes
+                .decorations
+                .iter()
+                .map(|decoration| decoration.bytes.clone())
+                .chain(
+                    whole_lines
+                        .iter()
+                        .any(|lines| lines.contains(&line))
+                        .then_some(line_start..line_end),
+                )
+                .filter_map(|bytes| {
+                    let (start, end) = (bytes.start.max(line_start), bytes.end.min(line_end));
+                    (start < end).then_some((start, end))
+                })
+                .collect::<Vec<_>>();
+            for (start, end) in extents {
+                painter.rect_filled(
+                    Rect::from_x_y_ranges(
+                        x_of(start)..=x_of(end),
+                        row_top..=row_top + geometry.line_height,
+                    ),
+                    0.0,
+                    colors.removed_text,
+                );
+            }
+            painter.galley(origin, galley, colors.foreground);
+            painter.text(
+                pos2(lane.min, row_top + geometry.line_height / CENTER_DIVISOR),
+                Align2::LEFT_CENTER,
+                REMOVE_CODICON,
+                sign_font.clone(),
+                sign_color,
             );
         }
     }
     Ok(())
+}
+
+/// The original line a modified line shows when no hunk changed it.
+fn original_line(hunks: &[Hunk], modified: u32) -> Option<u32> {
+    let mut offset = 0_i64;
+    for hunk in hunks {
+        let new = LineRange::from_hunk_side(hunk.new_start, hunk.new_lines);
+        if (new.start..new.end_exclusive).contains(&modified) {
+            return None;
+        }
+        if new.end_exclusive <= modified {
+            offset += i64::from(hunk.old_lines) - i64::from(hunk.new_lines);
+        }
+    }
+    u32::try_from(i64::from(modified) + offset)
+        .ok()
+        .filter(|line| *line > 0)
+}
+
+/// Inline mode's original line number column, left of the modified editor (monaco
+/// `diffEditorWidget.js` 104-114 narrows the original editor to its line numbers): unchanged rows
+/// show their original number, removed line bands their numbers over the removed line color,
+/// inserted rows the removed line color (`diffEditorViewZones.js` 228-236 `gutter-delete`), and
+/// collapsed region bars their bar color.
+fn paint_original_numbers(
+    ui: &Ui,
+    editor: &NativeEditor,
+    column: Rect,
+    output: &EditorOutput,
+    zones: &[(ExtraZone, Range<usize>)],
+    hunks: &[Hunk],
+    colors: Colors,
+) {
+    let geometry = &output.geometry;
+    let appearance = &editor.appearance;
+    let painter = ui
+        .painter()
+        .with_clip_rect(column.intersect(ui.clip_rect()));
+    let fill = |top: f32, height: f32, color: Color32| {
+        painter.rect_filled(
+            Rect::from_x_y_ranges(column.x_range(), top..=top + height),
+            0.0,
+            color,
+        );
+    };
+    let number = |line: usize, top: f32| {
+        if appearance.line_numbers {
+            painter.text(
+                pos2(column.right(), top),
+                Align2::RIGHT_TOP,
+                (line + 1).to_string(),
+                appearance.font.clone(),
+                appearance.muted,
+            );
+        }
+    };
+    let leading = geometry
+        .rows
+        .first()
+        .map_or(0.0, |row| row.text_origin().y - row.origin.y);
+    for row in geometry.rows.iter() {
+        match original_line(hunks, row.segment.line as u32 + 1) {
+            None => fill(row.origin.y, geometry.line_height, colors.removed_line),
+            Some(line) if !row.segment.is_continuation => {
+                number(line as usize - 1, row.text_origin().y);
+            }
+            Some(_) => {}
+        }
+    }
+    for (order, zone) in output.extra_zones.iter().enumerate() {
+        let Some(zone) = zone else {
+            continue;
+        };
+        let Some((_, lines)) = zones.get(order) else {
+            fill(zone.top(), zone.height(), colors.unchanged_region);
+            continue;
+        };
+        for (index, line) in lines.clone().enumerate() {
+            let top = zone.top() + index as f32 * geometry.line_height;
+            fill(top, geometry.line_height, colors.removed_line);
+            number(line, top + leading);
+        }
+    }
+}
+
+/// One revert gutter item over the modified side (monaco `DiffGutterItem`): Revert Block for a
+/// hunk, or a single Revert Selection over the selected character changes.
+struct RevertItem {
+    lines: LineRange,
+    show_always: bool,
+    action: RevertAction,
+}
+
+enum RevertAction {
+    Block(Hunk),
+    Selection(Vec<RangeMapping>),
+}
+
+/// The 1-based line and UTF-16 column of a document byte (monaco `Position`).
+fn text_position(snapshot: &DocumentSnapshot, byte: usize) -> TextPosition {
+    let rope = &snapshot.rope;
+    let char = rope.byte_to_char(byte.min(rope.len_bytes()));
+    let line = rope.char_to_line(char);
+    let column = rope.char_to_utf16_cu(char) - rope.char_to_utf16_cu(rope.line_to_char(line));
+    TextPosition {
+        line: line as u32 + 1,
+        column: column as u32 + 1,
+    }
+}
+
+/// monaco `Range.areIntersecting`: ranges that only touch do not intersect.
+fn ranges_intersect(left: TextRange, right: TextRange) -> bool {
+    left.end > right.start && right.end > left.start
+}
+
+/// monaco `DiffEditorGutter._selectedDiffs`: with a non-empty modified selection, the character
+/// changes of the hunks on selected lines that intersect a selection. A pure insertion or deletion
+/// has no computed changes, so it is refined here like the diff computer refines every mapping.
+fn selected_changes(
+    store: &EditorStore,
+    request: &Request<'_>,
+    [original, modified]: [DocumentId; 2],
+) -> Result<Vec<RangeMapping>, EditorError> {
+    let view = store
+        .views()
+        .get(request.modified)
+        .ok_or(EditorError::NotFound)?;
+    if view
+        .selection
+        .selections
+        .iter()
+        .all(|selection| selection.anchor == selection.head)
+    {
+        return Ok(Vec::new());
+    }
+    let modified = store.documents().snapshot(modified)?;
+    let selections = view
+        .selection
+        .selections
+        .iter()
+        .map(|selection| TextRange {
+            start: text_position(&modified, selection.anchor.min(selection.head)),
+            end: text_position(&modified, selection.anchor.max(selection.head)),
+        })
+        .collect::<Vec<_>>();
+    let original = store.documents().snapshot(original)?;
+    let mut texts = None;
+    let mut changes = Vec::new();
+    for hunk in request.hunks {
+        let old = LineRange::from_hunk_side(hunk.old_start, hunk.old_lines);
+        let new = LineRange::from_hunk_side(hunk.new_start, hunk.new_lines);
+        if !selections.iter().any(|selection| {
+            selection.start.line < new.end_exclusive && selection.end.line + 1 > new.start
+        }) {
+            continue;
+        }
+        let hunk_changes = if old.is_empty() || new.is_empty() {
+            let [original_text, modified_text] =
+                texts.get_or_insert_with(|| [original.rope.to_string(), modified.rope.to_string()]);
+            diff_refine::refine(
+                &diff_refine::split_lines(original_text),
+                &diff_refine::split_lines(modified_text),
+                (old, new),
+                !request.ignore_trim_whitespace,
+                &mut || true,
+            )
+            .mappings
+        } else {
+            hunk_changes(request.inner, old).to_vec()
+        };
+        changes.extend(hunk_changes.into_iter().filter(|change| {
+            selections
+                .iter()
+                .any(|selection| ranges_intersect(change.modified, *selection))
+        }));
+    }
+    Ok(changes)
+}
+
+/// monaco `DiffEditorGutter` items: one Revert Selection when selected changes exist, otherwise a
+/// Revert Block per hunk, kept visible while the modified cursor is inside it.
+fn revert_items(
+    store: &EditorStore,
+    request: &Request<'_>,
+    documents: [DocumentId; 2],
+) -> Result<Vec<RevertItem>, EditorError> {
+    let selected = selected_changes(store, request, documents)?;
+    let first = selected
+        .iter()
+        .map(|change| change.modified.start.line)
+        .min();
+    let last = selected.iter().map(|change| change.modified.end.line).max();
+    if let (Some(start), Some(last)) = (first, last) {
+        return Ok(vec![RevertItem {
+            lines: LineRange {
+                start,
+                end_exclusive: last + 1,
+            },
+            show_always: true,
+            action: RevertAction::Selection(selected),
+        }]);
+    }
+    let modified = store.documents().snapshot(documents[1])?;
+    let view = store
+        .views()
+        .get(request.modified)
+        .ok_or(EditorError::NotFound)?;
+    let cursor = view
+        .selection
+        .selections
+        .get(view.selection.primary)
+        .map(|selection| text_position(&modified, selection.head).line);
+    Ok(request
+        .hunks
+        .iter()
+        .map(|hunk| {
+            let lines = LineRange::from_hunk_side(hunk.new_start, hunk.new_lines);
+            RevertItem {
+                lines,
+                show_always: cursor
+                    .is_some_and(|line| (lines.start..lines.end_exclusive).contains(&line)),
+                action: RevertAction::Block(*hunk),
+            }
+        })
+        .collect())
+}
+
+/// Screen y of the modified side's line boundaries from its drawn rows and the caller's bands,
+/// like monaco `getTopForLineNumber`/`getBottomForLineNumber` with view zones; a line off screen
+/// counts as one row and a hidden line as none.
+struct Boundaries<'a> {
+    rows: &'a [crate::editor_geometry::Row],
+    bands: Vec<(Option<usize>, f32)>,
+    band_totals: Vec<f64>,
+    hidden: Vec<Range<usize>>,
+    hidden_totals: Vec<usize>,
+    line_height: f32,
+}
+
+impl<'a> Boundaries<'a> {
+    fn new(output: &'a EditorOutput, zones: &[ExtraZone], hidden: &[Range<usize>]) -> Self {
+        let mut bands = BTreeMap::new();
+        for zone in zones {
+            *bands.entry(zone.after_line).or_insert(0.0) += zone.height;
+        }
+        let bands = bands.into_iter().collect::<Vec<_>>();
+        let mut sorted = hidden
+            .iter()
+            .filter(|range| !range.is_empty())
+            .cloned()
+            .collect::<Vec<_>>();
+        sorted.sort_by_key(|range| range.start);
+        let mut merged = Vec::<Range<usize>>::with_capacity(sorted.len());
+        for range in sorted {
+            match merged.last_mut() {
+                Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+                _ => merged.push(range),
+            }
+        }
+        Self {
+            rows: &output.geometry.rows,
+            band_totals: std::iter::once(0.0)
+                .chain(bands.iter().scan(0.0, |total, (_, height)| {
+                    *total += f64::from(*height);
+                    Some(*total)
+                }))
+                .collect(),
+            bands,
+            hidden_totals: std::iter::once(0)
+                .chain(merged.iter().scan(0, |total, range| {
+                    *total += range.len();
+                    Some(*total)
+                }))
+                .collect(),
+            hidden: merged,
+            line_height: output.geometry.line_height,
+        }
+    }
+
+    fn bands_after(&self, line: Option<usize>) -> f32 {
+        self.bands
+            .binary_search_by_key(&line, |(after, _)| *after)
+            .map_or(0.0, |index| self.bands[index].1)
+    }
+
+    fn is_hidden(&self, line: usize) -> bool {
+        let index = self.hidden.partition_point(|range| range.end <= line);
+        self.hidden
+            .get(index)
+            .is_some_and(|range| range.start <= line)
+    }
+
+    fn hidden_before(&self, line: usize) -> usize {
+        let index = self.hidden.partition_point(|range| range.end <= line);
+        self.hidden_totals[index]
+            + self
+                .hidden
+                .get(index)
+                .map_or(0, |range| line.saturating_sub(range.start))
+    }
+
+    /// The height of 0-based `lines` with the bands after each.
+    fn span(&self, lines: Range<usize>) -> f32 {
+        let (start, end) = (lines.start, lines.end.max(lines.start));
+        let shown = end - start - (self.hidden_before(end) - self.hidden_before(start));
+        let [first, last] =
+            [start, end].map(|line| self.bands.partition_point(|(after, _)| *after < Some(line)));
+        shown as f32 * self.line_height + (self.band_totals[last] - self.band_totals[first]) as f32
+    }
+
+    fn text_top(&self, line: usize) -> Option<f32> {
+        let first = self.rows.first()?;
+        if let Some(row) = self.rows.iter().find(|row| row.segment.line == line) {
+            return Some(row.origin.y);
+        }
+        if line < first.segment.line {
+            return Some(first.origin.y - self.span(line..first.segment.line));
+        }
+        let previous = self
+            .rows
+            .iter()
+            .rev()
+            .find(|row| row.segment.line < line)?
+            .segment
+            .line;
+        Some(
+            self.text_bottom(previous)?
+                + self.bands_after(Some(previous))
+                + self.span(previous + 1..line),
+        )
+    }
+
+    fn text_bottom(&self, line: usize) -> Option<f32> {
+        if let Some(row) = self.rows.iter().rev().find(|row| row.segment.line == line) {
+            return Some(row.origin.y + self.line_height);
+        }
+        let height = if self.is_hidden(line) {
+            0.0
+        } else {
+            self.line_height
+        };
+        Some(self.text_top(line)? + height)
+    }
+
+    /// monaco `getTopForLineNumber(line, true)`: above the bands before a 1-based line.
+    fn top_before(&self, line: u32) -> Option<f32> {
+        match (line as usize).checked_sub(2) {
+            Some(before) => self.text_bottom(before),
+            None => Some(self.text_top(0)? - self.bands_after(None)),
+        }
+    }
+
+    /// monaco `EditorGutter.render`: from above the bands before a modified line range to below
+    /// the bands after it.
+    fn item(&self, lines: LineRange) -> Option<egui::Rangef> {
+        let top = self.top_before(lines.start)?;
+        let bottom = match (lines.end_exclusive as usize).checked_sub(2) {
+            Some(last) => self.text_bottom(last)? + self.bands_after(Some(last)),
+            None => self.text_top(0)?,
+        };
+        Some(egui::Rangef::new(top, bottom.max(top)))
+    }
+}
+
+/// monaco `DiffToolBar.layout`: the button top, centered on the item and, when the item is tall
+/// enough, kept a button height inside the column and inside the item (`OffsetRange.clip` keeps a
+/// value below the exclusive end by one pixel).
+fn revert_button_top(item: egui::Rangef, column: egui::Rangef) -> f32 {
+    let (start, end) = (item.min - column.min, item.max - column.min);
+    let margin = REVERT_BUTTON_SIZE;
+    let mut top = start + (end - start) / CENTER_DIVISOR - REVERT_BUTTON_SIZE / CENTER_DIVISOR;
+    let viewport = margin..column.span() - margin - REVERT_BUTTON_SIZE;
+    let parent = start + margin..end - REVERT_BUTTON_SIZE - margin;
+    let clip = |range: &Range<f32>, value: f32| value.min(range.end - CLIP_PIXEL).max(range.start);
+    if viewport.start <= viewport.end && parent.start < parent.end {
+        if !viewport.is_empty() {
+            top = clip(&viewport, top);
+        }
+        top = clip(&parent, top);
+    }
+    column.min + top
+}
+
+/// The edits a revert press applies (monaco `revertRangeMappings`): a block takes the original
+/// lines whole, line start to line start (past the last line: the document end), and a selection
+/// takes each character change's original text.
+fn revert_edits(
+    store: &EditorStore,
+    [original, modified]: [DocumentId; 2],
+    action: &RevertAction,
+) -> Result<Option<Revert>, EditorError> {
+    let original = store.documents().snapshot(original)?;
+    let modified = store.documents().snapshot(modified)?;
+    let original_text = |bytes: Range<usize>| {
+        let rope = &original.rope;
+        rope.slice(rope.byte_to_char(bytes.start)..rope.byte_to_char(bytes.end))
+            .to_string()
+    };
+    let edits = match action {
+        RevertAction::Block(hunk) => {
+            let line_start = |snapshot: &DocumentSnapshot, line: u32| {
+                let index = (line as usize).saturating_sub(1);
+                if index < snapshot.rope.len_lines() {
+                    snapshot.rope.line_to_byte(index)
+                } else {
+                    snapshot.rope.len_bytes()
+                }
+            };
+            let old = LineRange::from_hunk_side(hunk.old_start, hunk.old_lines);
+            let new = LineRange::from_hunk_side(hunk.new_start, hunk.new_lines);
+            vec![(
+                line_start(&modified, new.start)..line_start(&modified, new.end_exclusive),
+                original_text(
+                    line_start(&original, old.start)..line_start(&original, old.end_exclusive),
+                ),
+            )]
+        }
+        RevertAction::Selection(changes) => {
+            let mut edits = Vec::with_capacity(changes.len());
+            for change in changes {
+                let (Some(start), Some(end), Some(from), Some(to)) = (
+                    text_byte(&modified, change.modified.start),
+                    text_byte(&modified, change.modified.end),
+                    text_byte(&original, change.original.start),
+                    text_byte(&original, change.original.end),
+                ) else {
+                    return Ok(None);
+                };
+                edits.push((start..end, original_text(from..to)));
+            }
+            edits
+        }
+    };
+    Ok(Some(Revert {
+        revisions: (original.revision, modified.revision),
+        edits,
+    }))
+}
+
+struct RevertGutter<'a> {
+    id: Id,
+    rect: Rect,
+    output: &'a EditorOutput,
+    zones: &'a [ExtraZone],
+    hidden: &'a [Range<usize>],
+    icon: char,
+    background: Color32,
+}
+
+/// The revert gutter column (monaco `DiffEditorGutter` with `DiffToolBar` items): a center line
+/// and a button per item, shown while the column is hovered and always for the item holding the
+/// cursor or the selection; a wheel over it scrolls the modified side, a press anywhere focuses
+/// it, and a button press returns that item's edits.
+fn revert_gutter(
+    ui: &Ui,
+    store: &mut EditorStore,
+    gutter: RevertGutter<'_>,
+    request: &Request<'_>,
+    documents: [DocumentId; 2],
+) -> Result<Option<Revert>, EditorError> {
+    let painter = ui
+        .painter()
+        .with_clip_rect(gutter.rect.intersect(ui.clip_rect()));
+    painter.rect_filled(gutter.rect, 0.0, gutter.background);
+    let column = ui.interact(gutter.rect, gutter.id, Sense::click());
+    let hovered = ui.rect_contains_pointer(gutter.rect);
+    if hovered {
+        let wheel = ui.input_mut(|input| input.take_scroll_delta_immediate());
+        if wheel.y != 0.0 {
+            scroll_by(store, request.modified, -wheel.y)?;
+            ui.ctx().request_repaint();
+        }
+    }
+    let hover_opacity = ui.ctx().animate_bool_with_time(
+        gutter.id.with("hover"),
+        hovered,
+        if hovered {
+            REVERT_FADE_IN
+        } else {
+            REVERT_FADE_OUT
+        },
+    );
+    let items = revert_items(store, request, documents)?;
+    let boundaries = Boundaries::new(gutter.output, gutter.zones, gutter.hidden);
+    let font = FontId::new(CODICON_SIZE, crate::font_families::codicons(ui));
+    let center = gutter.rect.left() + REVERT_ITEM_WIDTH / CENTER_DIVISOR;
+    let mut pressed = None;
+    for (index, item) in items.iter().enumerate() {
+        let opacity = if item.show_always { 1.0 } else { hover_opacity };
+        let Some(range) = boundaries.item(item.lines) else {
+            continue;
+        };
+        if opacity <= 0.0 || range.max < gutter.rect.top() || range.min > gutter.rect.bottom() {
+            continue;
+        }
+        painter.rect_filled(
+            Rect::from_x_y_ranges(center..=center + REVERT_SEPARATOR_WIDTH, range),
+            0.0,
+            request.colors.gutter_separator.gamma_multiply(opacity),
+        );
+        let button = Rect::from_min_size(
+            pos2(
+                center - REVERT_BUTTON_SIZE / CENTER_DIVISOR,
+                revert_button_top(range, gutter.rect.y_range()),
+            ),
+            Vec2::splat(REVERT_BUTTON_SIZE),
+        );
+        let label = match item.action {
+            RevertAction::Block(_) => REVERT_BLOCK_LABEL,
+            RevertAction::Selection(_) => REVERT_SELECTION_LABEL,
+        };
+        let response = ui
+            .interact(button, gutter.id.with(("item", index)), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+        if response.hovered() {
+            painter.rect_filled(
+                button,
+                0.0,
+                request.colors.toolbar_hover.gamma_multiply(opacity),
+            );
+        }
+        painter.text(
+            button.center(),
+            Align2::CENTER_CENTER,
+            gutter.icon,
+            font.clone(),
+            request.colors.foreground.gamma_multiply(opacity),
+        );
+        if response.on_hover_text(label).clicked() {
+            pressed = Some(index);
+        }
+    }
+    if column.clicked() || pressed.is_some() {
+        gutter.output.response.request_focus();
+    }
+    let Some(index) = pressed else {
+        return Ok(None);
+    };
+    revert_edits(store, documents, &items[index].action)
 }
 
 fn lane_press(
@@ -775,6 +2283,11 @@ pub fn show(
         .ctx()
         .data(|data| data.get_temp::<State>(memory))
         .unwrap_or_default();
+    let moves = if request.show_moves && is_side_by_side {
+        request.moves
+    } else {
+        &[]
+    };
     let ranges = if request.stage_lanes {
         stage_ranges(request.hunks)
     } else {
@@ -787,12 +2300,6 @@ pub fn show(
                 mark: LaneMark::Bar,
                 color: rgba(request.colors.stage),
             },
-        )
-    });
-    let inserted_items = request.hunks.iter().map(|hunk| {
-        (
-            changed_lines(hunk.new_start, hunk.new_lines),
-            DecorationKind::LineBackground(rgba(request.colors.inserted_line)),
         )
     });
     let original_document = store
@@ -830,7 +2337,9 @@ pub fn show(
     if state.revisions != Some(revisions) {
         state.reveals.clear();
         state.revisions = Some(revisions);
+        state.compare = None;
     }
+    state.compare = state.compare.filter(|index| *index < moves.len());
     let mut reveals = regions
         .iter()
         .map(|region| {
@@ -841,68 +2350,243 @@ pub fn show(
                 .map_or_else(Reveal::default, |(_, reveal)| *reveal)
         })
         .collect::<Vec<_>>();
+    let dragged = state.dragging.map(|drag| drag.region);
     let collapsed = regions
         .iter()
         .zip(&reveals)
         .enumerate()
         .filter_map(|(index, (region, reveal))| {
             let hidden = region.hidden(*reveal);
-            (hidden.count > 0).then_some(Collapsed { index, hidden })
+            (hidden.count > 0 || dragged == Some(*region)).then_some(Collapsed { index, hidden })
         })
+        .collect::<Vec<_>>();
+    let folded_back = regions
+        .iter()
+        .zip(&reveals)
+        .enumerate()
+        .filter(|(_, (region, reveal))| {
+            reveal.top + reveal.bottom == region.line_count && dragged != Some(**region)
+        })
+        .map(|(index, (region, _))| (index, *region))
         .collect::<Vec<_>>();
     let [original_collapse, modified_collapse] = [true, false]
         .map(|is_original| collapse(&regions, &collapsed, is_original, request.colors));
+    let original_snapshot = store.documents().snapshot(original_document)?;
+    let modified_snapshot = store.documents().snapshot(modified_document)?;
+    let breadcrumbs = regions
+        .iter()
+        .zip(&reveals)
+        .map(|(region, reveal)| {
+            breadcrumbs(request.outline, &modified_snapshot, region.hidden(*reveal))
+        })
+        .collect::<Vec<_>>();
+    let compared = state.compare.and_then(|index| moves.get(index));
+    let (original_changes, modified_changes, removed_lines, inserted_lines) = match compared {
+        Some(moved) => (
+            compare_changes(
+                &original_snapshot,
+                &moved.changes,
+                true,
+                request.colors.removed_text,
+            ),
+            compare_changes(
+                &modified_snapshot,
+                &moved.changes,
+                false,
+                request.colors.inserted_text,
+            ),
+            compare_lines(&moved.changes, true),
+            compare_lines(&moved.changes, false),
+        ),
+        None => (
+            text_changes(
+                &original_snapshot,
+                request.hunks,
+                request.inner,
+                true,
+                request.colors.removed_text,
+            ),
+            text_changes(
+                &modified_snapshot,
+                request.hunks,
+                request.inner,
+                false,
+                request.colors.inserted_text,
+            ),
+            request
+                .hunks
+                .iter()
+                .filter(|hunk| hunk.old_lines > 0)
+                .map(|hunk| changed_lines(hunk.old_start, hunk.old_lines))
+                .collect::<Vec<_>>(),
+            request
+                .hunks
+                .iter()
+                .filter(|hunk| hunk.new_lines > 0)
+                .map(|hunk| changed_lines(hunk.new_start, hunk.new_lines))
+                .collect::<Vec<_>>(),
+        ),
+    };
+    let inserted_items = inserted_lines.iter().map(|lines| {
+        (
+            lines.clone(),
+            DecorationKind::LineBackground(rgba(request.colors.inserted_line)),
+        )
+    });
     let modified_items = inserted_items
+        .chain(modified_changes.whole_lines)
         .chain(stage_items)
         .chain(modified_collapse.backgrounds)
         .collect::<Vec<_>>();
+    let modified_gutter = inserted_lines
+        .iter()
+        .map(|lines| (lines.clone(), request.colors.inserted_line))
+        .collect::<Vec<_>>();
     let mut pressed = None;
+    let revert_width = if request.modified_writable {
+        REVERT_GUTTER_WIDTH
+    } else {
+        0.0
+    };
+    let modified_hidden = modified_collapse.hidden_lines.clone();
     if !is_side_by_side {
         let zones = inline_zones(request.hunks, line_height);
+        let modified_zones = zones
+            .iter()
+            .map(|(zone, _)| *zone)
+            .chain(modified_collapse.bars)
+            .collect::<Vec<_>>();
+        let original_lines = store
+            .documents()
+            .snapshot(original_document)?
+            .rope
+            .len_lines();
+        let numbers_width = crate::editor_gutter::Gutter::measure(
+            ui.painter(),
+            original_lines,
+            &editor.appearance,
+            false,
+        )
+        .line_numbers_width()
+        .max(ORIGINAL_GUTTER_MIN);
+        let revert_gutter_rect =
+            Rect::from_min_max(rect.min, pos2(rect.left() + revert_width, rect.bottom()));
+        let column = Rect::from_min_max(
+            pos2(revert_gutter_rect.right(), rect.top()),
+            pos2(revert_gutter_rect.right() + numbers_width, rect.bottom()),
+        );
         let modified = show_side(
             ui,
             store,
             editor,
             Side {
                 view: request.modified,
-                rect,
-                zones: zones
-                    .iter()
-                    .map(|(zone, _)| *zone)
-                    .chain(modified_collapse.bars)
-                    .collect(),
+                rect: Rect::from_min_max(pos2(column.right(), rect.top()), rect.max),
+                zones: modified_zones.clone(),
                 hidden_lines: modified_collapse.hidden_lines,
                 decorations: modified_items,
+                text_decorations: modified_changes.decorations,
+                gutter_backgrounds: modified_gutter,
+                line_end_fills: modified_changes.fills,
                 presentation: &presentation,
                 salt: SIDE_SALT[1],
             },
             tokens,
         )?;
+        paint_empty_changes(
+            ui,
+            &modified,
+            &modified_changes.empty,
+            request.colors.inserted_text,
+            0.0,
+        );
+        paint_indicators(
+            ui,
+            &modified,
+            &inserted_lines,
+            INSERT_CODICON,
+            request.colors,
+            presentation.options.folding,
+        );
         paint_removed_lines(
             ui,
             store,
             editor,
-            original_document,
+            &modified,
+            RemovedLines {
+                original: original_document,
+                zones: &zones,
+                changes: &original_changes,
+                has_folding: presentation.options.folding,
+            },
+            request.colors,
+            tokens,
+        )?;
+        paint_original_numbers(
+            ui,
+            editor,
+            column,
             &modified,
             &zones,
+            request.hunks,
             request.colors,
-        )?;
+        );
         pressed = pressed.or(press_bars(
             ui,
             memory.with(SIDE_SALT[1]),
             &modified,
             zones.len(),
-            &collapsed,
-            &reveals,
-            request.colors,
+            &Bars {
+                regions: &regions,
+                collapsed: &collapsed,
+                reveals: &reveals,
+                breadcrumbs: &breadcrumbs,
+                dragging: state.dragging,
+                colors: request.colors,
+            },
         ));
-        let scroll_delta = apply_press(&regions, &mut reveals, pressed, line_height);
+        if let Some(index) = fold_glyphs(
+            ui,
+            memory.with(SIDE_SALT[1]),
+            &modified,
+            folded_back
+                .iter()
+                .map(|(index, region)| (*index, region.modified_start)),
+            presentation.options.folding,
+            request.colors.foreground,
+        ) {
+            pressed = Some((index, BarPress::Collapse));
+        }
+        let scroll_delta = settle_bars(
+            ui,
+            &regions,
+            &mut reveals,
+            pressed,
+            &mut state.dragging,
+            line_height,
+        );
         if scroll_delta != 0.0 {
             scroll_by(store, request.modified, scroll_delta)?;
         }
-        if pressed.is_some() {
-            ui.ctx().request_repaint();
-        }
+        let revert = if request.modified_writable {
+            revert_gutter(
+                ui,
+                store,
+                RevertGutter {
+                    id: memory.with("revert"),
+                    rect: revert_gutter_rect,
+                    output: &modified,
+                    zones: &modified_zones,
+                    hidden: &modified_hidden,
+                    icon: REVERT_INLINE_CODICON,
+                    background: editor.appearance.background,
+                },
+                &request,
+                [original_document, modified_document],
+            )?
+        } else {
+            None
+        };
         state.reveals = regions.into_iter().zip(reveals).collect();
         ui.ctx().data_mut(|data| data.insert_temp(memory, state));
         let lane_press = lane_press(ui, &modified, &ranges, presentation.options.folding);
@@ -912,24 +2596,56 @@ pub fn show(
             original: None,
             modified,
             sash: None,
+            revert_gutter: request.modified_writable.then_some(revert_gutter_rect),
+            revert,
         });
     }
     let split_x = rect.left() + (rect.width() * state.split).round();
-    let original_rect = Rect::from_min_max(rect.min, pos2(split_x, rect.bottom()));
+    let revert_gutter_rect = Rect::from_min_max(
+        pos2(split_x - revert_width, rect.top()),
+        pos2(split_x, rect.bottom()),
+    );
+    let move_lines_width = if moves.is_empty() {
+        0.0
+    } else {
+        state.move_lines_width
+    };
+    let original_rect = Rect::from_min_max(
+        rect.min,
+        pos2(revert_gutter_rect.left() - move_lines_width, rect.bottom()),
+    );
     let modified_rect = Rect::from_min_max(pos2(split_x + BORDER_WIDTH, rect.top()), rect.max);
-    let (original_fillers, modified_fillers) = fillers(request.hunks, line_height);
-    let removed_items = request
-        .hunks
+    let (original_fillers, modified_fillers) = aligned_fillers(
+        request.hunks,
+        request.inner,
+        &|line| max_column(&original_snapshot, line),
+        line_height,
+        [&move_bands(moves, true), &move_bands(moves, false)],
+    );
+    let removed_items = removed_lines
         .iter()
-        .map(|hunk| {
+        .map(|lines| {
             (
-                changed_lines(hunk.old_start, hunk.old_lines),
+                lines.clone(),
                 DecorationKind::LineBackground(rgba(request.colors.removed_line)),
             )
         })
+        .chain(original_changes.whole_lines)
         .chain(original_collapse.backgrounds)
         .collect();
     let filler_counts = [original_fillers.len(), modified_fillers.len()];
+    let first_move_zones = filler_counts.map(|fillers| fillers + collapsed.len());
+    let modified_zones = modified_fillers
+        .into_iter()
+        .chain(modified_collapse.bars)
+        .chain(move_zones(moves, false))
+        .collect::<Vec<_>>();
+    let original_zones = original_fillers
+        .into_iter()
+        .chain(original_collapse.bars)
+        .chain(move_zones(moves, true))
+        .collect::<Vec<_>>();
+    let original_hidden = original_collapse.hidden_lines.clone();
     let original = show_side(
         ui,
         store,
@@ -937,12 +2653,15 @@ pub fn show(
         Side {
             view: request.original,
             rect: original_rect,
-            zones: original_fillers
-                .into_iter()
-                .chain(original_collapse.bars)
-                .collect(),
+            zones: original_zones.clone(),
             hidden_lines: original_collapse.hidden_lines,
             decorations: removed_items,
+            text_decorations: original_changes.decorations,
+            gutter_backgrounds: removed_lines
+                .iter()
+                .map(|lines| (lines.clone(), request.colors.removed_line))
+                .collect(),
+            line_end_fills: original_changes.fills,
             presentation: &presentation,
             salt: SIDE_SALT[0],
         },
@@ -955,17 +2674,45 @@ pub fn show(
         Side {
             view: request.modified,
             rect: modified_rect,
-            zones: modified_fillers
-                .into_iter()
-                .chain(modified_collapse.bars)
-                .collect(),
+            zones: modified_zones.clone(),
             hidden_lines: modified_collapse.hidden_lines,
             decorations: modified_items,
+            text_decorations: modified_changes.decorations,
+            gutter_backgrounds: modified_gutter,
+            line_end_fills: modified_changes.fills,
             presentation: &presentation,
             salt: SIDE_SALT[1],
         },
         tokens,
     )?;
+    for (output, empty, color, shift, lines, icon) in [
+        (
+            &original,
+            &original_changes.empty,
+            request.colors.removed_text,
+            EMPTY_DELETE_SHIFT,
+            &removed_lines,
+            REMOVE_CODICON,
+        ),
+        (
+            &modified,
+            &modified_changes.empty,
+            request.colors.inserted_text,
+            0.0,
+            &inserted_lines,
+            INSERT_CODICON,
+        ),
+    ] {
+        paint_empty_changes(ui, output, empty, color, shift);
+        paint_indicators(
+            ui,
+            output,
+            lines,
+            icon,
+            request.colors,
+            presentation.options.folding,
+        );
+    }
     for ((output, side_rect), fillers) in [(&original, original_rect), (&modified, modified_rect)]
         .into_iter()
         .zip(filler_counts)
@@ -983,16 +2730,139 @@ pub fn show(
             memory.with(salt),
             output,
             fillers,
-            &collapsed,
-            &reveals,
-            request.colors,
+            &Bars {
+                regions: &regions,
+                collapsed: &collapsed,
+                reveals: &reveals,
+                breadcrumbs: &breadcrumbs,
+                dragging: state.dragging,
+                colors: request.colors,
+            },
         ));
     }
-    let scroll_delta = apply_press(&regions, &mut reveals, pressed, line_height);
-    if pressed.is_some() {
+    for (output, salt, is_original) in [
+        (&original, SIDE_SALT[0], true),
+        (&modified, SIDE_SALT[1], false),
+    ] {
+        if let Some(index) = fold_glyphs(
+            ui,
+            memory.with(salt),
+            output,
+            folded_back.iter().map(|(index, region)| {
+                (
+                    *index,
+                    if is_original {
+                        region.original_start
+                    } else {
+                        region.modified_start
+                    },
+                )
+            }),
+            presentation.options.folding,
+            request.colors.foreground,
+        ) {
+            pressed = Some((index, BarPress::Collapse));
+        }
+    }
+    let scroll_delta = settle_bars(
+        ui,
+        &regions,
+        &mut reveals,
+        pressed,
+        &mut state.dragging,
+        line_height,
+    );
+    state.reveals = regions.into_iter().zip(reveals).collect();
+    if original.response.has_focus() {
+        state.focus_original = true;
+    } else if modified.response.has_focus() {
+        state.focus_original = false;
+    }
+    let focused_view = |focus_original: bool| {
+        if focus_original {
+            request.original
+        } else {
+            request.modified
+        }
+    };
+    let cursor = (
+        state.focus_original,
+        cursor_line(store, focused_view(state.focus_original))?,
+    );
+    let active = active_move(moves, cursor);
+    if state.cursor != Some(cursor) {
+        if state.compare != active {
+            state.compare = None;
+            ui.ctx().request_repaint();
+        }
+        state.cursor = Some(cursor);
+    }
+    let move_sides = [
+        MoveSide {
+            output: &original,
+            zones: &original_zones,
+            hidden: &original_hidden,
+            first_zone: first_move_zones[0],
+            is_original: true,
+        },
+        MoveSide {
+            output: &modified,
+            zones: &modified_zones,
+            hidden: &modified_hidden,
+            first_zone: first_move_zones[1],
+            is_original: false,
+        },
+    ];
+    for side in &move_sides {
+        let salt = SIDE_SALT[usize::from(!side.is_original)];
+        if let Some(index) = paint_move_side(
+            ui,
+            memory.with(salt),
+            side,
+            moves,
+            [active, state.compare],
+            request.colors,
+        ) {
+            state.compare = (state.compare != Some(index)).then_some(index);
+            side.output.response.request_focus();
+            state.focus_original = side.is_original;
+            state.cursor = Some((
+                side.is_original,
+                cursor_line(store, focused_view(side.is_original))?,
+            ));
+            ui.ctx().request_repaint();
+        }
+    }
+    let lines_width = paint_move_lines(
+        ui,
+        [&move_sides[0], &move_sides[1]],
+        moves,
+        active,
+        editor.appearance.background,
+    );
+    if lines_width != state.move_lines_width {
+        state.move_lines_width = lines_width;
         ui.ctx().request_repaint();
     }
-    state.reveals = regions.into_iter().zip(reveals).collect();
+    let revert = if request.modified_writable {
+        revert_gutter(
+            ui,
+            store,
+            RevertGutter {
+                id: memory.with("revert"),
+                rect: revert_gutter_rect,
+                output: &modified,
+                zones: &modified_zones,
+                hidden: &modified_hidden,
+                icon: REVERT_SIDE_BY_SIDE_CODICON,
+                background: editor.appearance.background,
+            },
+            &request,
+            [original_document, modified_document],
+        )?
+    } else {
+        None
+    };
     ui.painter().rect_filled(
         Rect::from_min_max(
             pos2(split_x, rect.top()),
@@ -1005,15 +2875,20 @@ pub fn show(
         pos2(split_x + BORDER_WIDTH / CENTER_DIVISOR, rect.center().y),
         vec2(SASH_WIDTH, rect.height()),
     );
-    let sash_response = ui
-        .interact(sash, memory.with("sash"), Sense::drag())
-        .on_hover_cursor(CursorIcon::ResizeHorizontal);
-    if sash_response.dragged()
-        && let Some(position) = sash_response.interact_pointer_pos()
-        && rect.width() > 0.0
-    {
-        state.split = ((position.x - rect.left()) / rect.width()).clamp(MIN_SPLIT, MAX_SPLIT);
-        ui.ctx().request_repaint();
+    drag_split(ui, memory.with("sash"), sash, rect, 0.0, &mut state.split);
+    if request.modified_writable {
+        let revert_sash = Rect::from_center_size(
+            pos2(revert_gutter_rect.left(), rect.center().y),
+            vec2(SASH_WIDTH, rect.height()),
+        );
+        drag_split(
+            ui,
+            memory.with("revert-sash"),
+            revert_sash,
+            rect,
+            revert_width,
+            &mut state.split,
+        );
     }
     let [original_scroll, modified_scroll] =
         [&original, &modified].map(|output| output.geometry.scroll);
@@ -1050,5 +2925,375 @@ pub fn show(
         original: Some(original),
         modified,
         sash: Some(sash),
+        revert_gutter: request.modified_writable.then_some(revert_gutter_rect),
+        revert,
     })
+}
+
+/// A split sash (monaco `DiffEditorSash`); dragging it puts the split at the pointer plus
+/// `offset`, the gutter sash's distance from the split.
+fn drag_split(ui: &Ui, id: Id, sash: Rect, rect: Rect, offset: f32, split: &mut f32) {
+    let response = ui
+        .interact(sash, id, Sense::drag())
+        .on_hover_cursor(CursorIcon::ResizeHorizontal);
+    if response.dragged()
+        && let Some(position) = response.interact_pointer_pos()
+        && rect.width() > 0.0
+    {
+        *split = ((position.x + offset - rect.left()) / rect.width()).clamp(MIN_SPLIT, MAX_SPLIT);
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Each moved block's zone after its first line's predecessor on one side, as aligned bands.
+fn move_bands(moves: &[MovedText], is_original: bool) -> Vec<(u32, f32)> {
+    let mut bands = moves
+        .iter()
+        .map(|moved| {
+            let lines = if is_original {
+                moved.original
+            } else {
+                moved.modified
+            };
+            (lines.start - 1, MOVED_BLOCK_ZONE_HEIGHT)
+        })
+        .collect::<Vec<_>>();
+    bands.sort_by_key(|(line, _)| *line);
+    bands
+}
+
+fn move_zones(moves: &[MovedText], is_original: bool) -> Vec<ExtraZone> {
+    moves
+        .iter()
+        .map(|moved| {
+            let lines = if is_original {
+                moved.original
+            } else {
+                moved.modified
+            };
+            ExtraZone {
+                after_line: after_line(lines.start - 1),
+                height: MOVED_BLOCK_ZONE_HEIGHT,
+            }
+        })
+        .collect()
+}
+
+/// monaco `MovedBlockOverlayWidget` caption.
+fn move_caption(moved: &MovedText, is_original: bool) -> String {
+    let (lines, direction) = if is_original {
+        (moved.modified, "to")
+    } else {
+        (moved.original, "from")
+    };
+    let changes = if moved.changes.is_empty() {
+        ""
+    } else {
+        " with changes"
+    };
+    format!(
+        "Code moved{changes} {direction} line {}-{}",
+        lines.start,
+        lines.end_exclusive - 1
+    )
+}
+
+fn scrollbar_width(geometry: &EditorGeometry) -> f32 {
+    (geometry.rect.right() - geometry.content_rect.right()).max(0.0)
+}
+
+/// One side of the drawn moves.
+struct MoveSide<'a> {
+    output: &'a EditorOutput,
+    zones: &'a [ExtraZone],
+    hidden: &'a [Range<usize>],
+    first_zone: usize,
+    is_original: bool,
+}
+
+/// The moves' captions with a Compare toggle in their zones and their block borders on one side
+/// (monaco `MovedBlockOverlayWidget`, `movedOriginal`/`movedModified` block decorations). Returns
+/// the move whose Compare toggle was pressed.
+fn paint_move_side(
+    ui: &Ui,
+    id: Id,
+    side: &MoveSide<'_>,
+    moves: &[MovedText],
+    [active, compare]: [Option<usize>; 2],
+    colors: Colors,
+) -> Option<usize> {
+    let geometry = &side.output.geometry;
+    let painter = ui
+        .painter()
+        .with_clip_rect(geometry.rect.intersect(ui.clip_rect()));
+    let boundaries = Boundaries::new(side.output, side.zones, side.hidden);
+    let font = FontId::proportional(MOVE_LABEL_SIZE);
+    let right = geometry.rect.right() - scrollbar_width(geometry) - MOVE_LABEL_MARGIN;
+    let mut pressed = None;
+    for (index, moved) in moves.iter().enumerate() {
+        let lines = if side.is_original {
+            moved.original
+        } else {
+            moved.modified
+        };
+        let color = if active == Some(index) {
+            MOVE_ACTIVE_BORDER
+        } else {
+            MOVE_BORDER
+        };
+        if let Some(range) = boundaries.item(lines) {
+            painter.rect_stroke(
+                Rect::from_x_y_ranges(
+                    geometry.content_rect.left() - MOVED_BLOCK_PADDING
+                        ..=geometry.content_rect.right(),
+                    range.min - MOVED_BLOCK_PADDING..=range.max + MOVED_BLOCK_PADDING,
+                ),
+                0.0,
+                Stroke::new(MOVE_BORDER_WIDTH, color),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let Some(Some(zone)) = side.output.extra_zones.get(side.first_zone + index) else {
+            continue;
+        };
+        let top = zone.top() - MOVE_LABEL_LIFT;
+        let compare_label =
+            painter.layout_no_wrap(COMPARE_LABEL.into(), font.clone(), colors.foreground);
+        let compare_rect = Rect::from_min_size(
+            pos2(
+                right - compare_label.size().x - MOVE_LABEL_PADDING * 2.0,
+                top,
+            ),
+            compare_label.size() + Vec2::splat(MOVE_LABEL_PADDING * 2.0),
+        );
+        let caption = painter.layout_no_wrap(
+            move_caption(moved, side.is_original),
+            font.clone(),
+            colors.disabled_foreground,
+        );
+        let caption_min = pos2(
+            compare_rect.left() - caption.size().x - MOVE_LABEL_PADDING,
+            top + MOVE_LABEL_PADDING,
+        );
+        painter.galley(caption_min, caption, colors.disabled_foreground);
+        let is_checked = compare == Some(index);
+        if is_checked {
+            painter.rect_filled(compare_rect, 0.0, colors.toggled_background);
+        }
+        painter.galley(
+            compare_rect.min + Vec2::splat(MOVE_LABEL_PADDING),
+            compare_label,
+            colors.foreground,
+        );
+        let response = ui.interact(compare_rect, id.with(("compare", index)), Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Button, true, is_checked, COMPARE_LABEL)
+        });
+        if response.clicked() {
+            pressed = Some(index);
+        }
+    }
+    pressed
+}
+
+/// A moves column track set (monaco `OffsetRangeSet`).
+#[derive(Default)]
+struct Track {
+    ranges: Vec<(f32, f32)>,
+}
+
+impl Track {
+    fn add(&mut self, (start, end): (f32, f32)) {
+        let first = self.ranges.partition_point(|range| range.1 < start);
+        let last = first
+            + self.ranges[first..]
+                .iter()
+                .take_while(|range| range.0 <= end)
+                .count();
+        if first == last {
+            self.ranges.insert(first, (start, end));
+            return;
+        }
+        let joined = (
+            start.min(self.ranges[first].0),
+            end.max(self.ranges[last - 1].1),
+        );
+        self.ranges.splice(first..last, [joined]);
+    }
+
+    fn intersects_strict(&self, (start, end): (f32, f32)) -> bool {
+        self.ranges
+            .iter()
+            .find(|range| range.1 > start)
+            .is_some_and(|range| range.0 < end)
+    }
+
+    fn overlap(&self, (start, end): (f32, f32)) -> f32 {
+        self.ranges
+            .iter()
+            .map(|range| (range.1.min(end) - range.0.max(start)).max(0.0))
+            .sum()
+    }
+}
+
+/// monaco `LinesLayout.compute`: the first track the line fits in, a new one up to
+/// [`MOVE_MAX_TRACKS`], else the track it overlaps most.
+fn move_tracks(ranges: &[(f32, f32)]) -> (usize, Vec<usize>) {
+    let mut tracks = Vec::<Track>::new();
+    let mut assigned = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        let index = match tracks
+            .iter()
+            .position(|track| !track.intersects_strict(*range))
+        {
+            Some(index) => index,
+            None if tracks.len() >= MOVE_MAX_TRACKS => {
+                tracks
+                    .iter()
+                    .enumerate()
+                    .fold((0, f32::MIN), |best, (index, track)| {
+                        let overlap = track.overlap(*range);
+                        if overlap > best.1 {
+                            (index, overlap)
+                        } else {
+                            best
+                        }
+                    })
+                    .0
+            }
+            None => {
+                tracks.push(Track::default());
+                tracks.len() - 1
+            }
+        };
+        tracks[index].add(*range);
+        assigned.push(index);
+    }
+    (tracks.len(), assigned)
+}
+
+/// The column between the sides linking each moved block's two halves (monaco
+/// `MovedBlocksLinesFeature`): from the original block's middle across to its track, down to the
+/// modified block's middle and on to an arrow before the modified text. Returns the column width
+/// the original side gives up next frame.
+fn paint_move_lines(
+    ui: &Ui,
+    [original, modified]: [&MoveSide<'_>; 2],
+    moves: &[MovedText],
+    active: Option<usize>,
+    background: Color32,
+) -> f32 {
+    if moves.is_empty() {
+        return 0.0;
+    }
+    let boundaries =
+        [original, modified].map(|side| Boundaries::new(side.output, side.zones, side.hidden));
+    let middle = |boundaries: &Boundaries<'_>, lines: LineRange| {
+        Some(
+            (boundaries.top_before(lines.start)? + boundaries.top_before(lines.end_exclusive)?)
+                / CENTER_DIVISOR,
+        )
+    };
+    let mut lines = moves
+        .iter()
+        .enumerate()
+        .filter_map(|(index, moved)| {
+            Some((
+                index,
+                middle(&boundaries[0], moved.original)?,
+                middle(&boundaries[1], moved.modified)?,
+            ))
+        })
+        .collect::<Vec<_>>();
+    lines.sort_by(|(_, from_a, to_a), (_, from_b, to_b)| {
+        let key = |from: f32, to: f32| (from > to, if from > to { from } else { -to });
+        let (a, b) = (key(*from_a, *to_a), key(*from_b, *to_b));
+        a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+    });
+    let (track_count, tracks) = move_tracks(
+        &lines
+            .iter()
+            .map(|(_, from, to)| (from.min(*to), from.max(*to)))
+            .collect::<Vec<_>>(),
+    );
+    let original_geometry = &original.output.geometry;
+    let modified_geometry = &modified.output.geometry;
+    let start_x = original_geometry.rect.right() - scrollbar_width(original_geometry);
+    let right = modified_geometry.content_rect.left() - MOVED_BLOCK_PADDING;
+    let numbers_width = crate::editor_gutter::lane_column(modified_geometry.gutter_rect, false).min
+        - modified_geometry.gutter_rect.left();
+    let painter = ui.painter().with_clip_rect(
+        Rect::from_x_y_ranges(start_x..=right, original_geometry.rect.y_range())
+            .intersect(ui.clip_rect()),
+    );
+    for ((index, from, to), track) in lines.into_iter().zip(tracks) {
+        let color = if active == Some(index) {
+            MOVE_ACTIVE_BORDER
+        } else {
+            MOVE_BORDER
+        };
+        let vertical =
+            original_geometry.rect.right() + MOVE_LINE_PADDING + track as f32 * MOVE_TRACK_GAP;
+        painter.rect_filled(
+            Rect::from_x_y_ranges(
+                right - numbers_width..=right,
+                to - MOVE_ARROW_RECT_HEIGHT / CENTER_DIVISOR
+                    ..=to + MOVE_ARROW_RECT_HEIGHT / CENTER_DIVISOR,
+            ),
+            0.0,
+            background,
+        );
+        painter.add(Shape::line(
+            vec![
+                pos2(start_x, from),
+                pos2(vertical, from),
+                pos2(vertical, to),
+                pos2(right - MOVE_ARROW_SIZE, to),
+            ],
+            Stroke::new(MOVE_LINE_WIDTH, color),
+        ));
+        painter.add(Shape::convex_polygon(
+            vec![
+                pos2(
+                    right - MOVE_ARROW_SIZE,
+                    to - MOVE_ARROW_SIZE / CENTER_DIVISOR,
+                ),
+                pos2(right, to),
+                pos2(
+                    right - MOVE_ARROW_SIZE,
+                    to + MOVE_ARROW_SIZE / CENTER_DIVISOR,
+                ),
+            ],
+            color,
+            Stroke::NONE,
+        ));
+    }
+    (track_count.saturating_sub(1)) as f32 * MOVE_TRACK_GAP + MOVE_LINE_PADDING * 2.0
+}
+
+/// monaco `MovedBlocksLines.setActiveMovedTextFromCursor`: the move holding the cursor line of
+/// the side that last took focus.
+fn active_move(
+    moves: &[MovedText],
+    (focus_original, cursor): (bool, Option<u32>),
+) -> Option<usize> {
+    let line = cursor?;
+    moves.iter().position(|moved| {
+        let lines = if focus_original {
+            moved.original
+        } else {
+            moved.modified
+        };
+        (lines.start..lines.end_exclusive).contains(&line)
+    })
+}
+
+fn cursor_line(store: &EditorStore, view: ViewId) -> Result<Option<u32>, EditorError> {
+    let view = store.views().get(view).ok_or(EditorError::NotFound)?;
+    let snapshot = store.documents().snapshot(view.document)?;
+    Ok(view
+        .selection
+        .selections
+        .get(view.selection.primary)
+        .map(|selection| text_position(&snapshot, selection.head).line))
 }

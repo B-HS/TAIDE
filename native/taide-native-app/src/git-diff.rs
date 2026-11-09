@@ -16,6 +16,13 @@ const DIAGONAL_FILL_DARK: Color32 = Color32::from_rgba_unmultiplied_const(0xcc, 
 const DIAGONAL_FILL_LIGHT: Color32 = Color32::from_rgba_unmultiplied_const(0x22, 0x22, 0x22, 0x33);
 const UNCHANGED_CODE_DARK: Color32 = Color32::from_rgba_unmultiplied_const(0x74, 0x74, 0x74, 0x29);
 const UNCHANGED_CODE_LIGHT: Color32 = Color32::from_rgba_unmultiplied_const(0xb8, 0xb8, 0xb8, 0x29);
+const UNCHANGED_REGION_SHADOW_DARK: Color32 = Color32::from_rgb(0x00, 0x00, 0x00);
+const UNCHANGED_REGION_SHADOW_LIGHT: Color32 =
+    Color32::from_rgba_unmultiplied_const(0x73, 0x73, 0x73, 0xbf);
+const DISABLED_FOREGROUND_DARK: Color32 =
+    Color32::from_rgba_unmultiplied_const(0xcc, 0xcc, 0xcc, 0x80);
+const DISABLED_FOREGROUND_LIGHT: Color32 =
+    Color32::from_rgba_unmultiplied_const(0x61, 0x61, 0x61, 0x80);
 pub(crate) const FAILED_TEXT_SIZE: f32 = 14.0;
 pub(crate) const ORIGINAL_WINDOW: &str = "taide-diff-original";
 pub(crate) const MODIFIED_WINDOW: &str = "taide-diff-modified";
@@ -48,6 +55,20 @@ impl Appearance {
                 },
                 unchanged_region: color("appSidebar.background")?,
                 unchanged_region_foreground: color("app.foreground")?,
+                inserted_text: color("diff.insertedBackground")?,
+                removed_text: color("diff.removedBackground")?,
+                gutter_separator: color("menu.separator")?,
+                toolbar_hover: color("list.hoverBackground")?,
+                focus_border: color("app.focusBorder")?,
+                unchanged_region_shadow: match theme.theme_type {
+                    ThemeType::Dark => UNCHANGED_REGION_SHADOW_DARK,
+                    ThemeType::Light => UNCHANGED_REGION_SHADOW_LIGHT,
+                },
+                disabled_foreground: match theme.theme_type {
+                    ThemeType::Dark => DISABLED_FOREGROUND_DARK,
+                    ThemeType::Light => DISABLED_FOREGROUND_LIGHT,
+                },
+                toggled_background: color("button.primaryBackground")?,
             },
             background: color("editor.background")?,
             error: color("statusIndicator.error")?,

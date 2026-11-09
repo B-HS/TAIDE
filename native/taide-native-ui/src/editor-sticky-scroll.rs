@@ -562,6 +562,8 @@ pub(crate) fn paint(
             gutter: frame.gutter,
             appearance,
             decorations: &decorations,
+            gutter_backgrounds: &[],
+            line_end_fills: &[],
         };
         layers.row_content(
             &row,

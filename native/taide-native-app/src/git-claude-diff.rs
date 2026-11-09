@@ -5,6 +5,7 @@ use eframe::egui::{self, Color32, CornerRadius, FontId, Rect, Sense, Stroke, Ui}
 use taide_model::error::AppResult;
 use taide_model::ids::{ProjectId, TabId};
 use taide_model::theme::ResolvedTheme;
+use taide_native_editor::diff_refine::RangeMapping;
 use taide_native_ui::diff_view::Hunk;
 
 use crate::presentation;
@@ -41,6 +42,8 @@ pub(crate) type Revisions = (u64, u64);
 #[derive(Default)]
 struct Lines {
     hunks: Vec<Hunk>,
+    inner: Vec<RangeMapping>,
+    answered: Option<Revisions>,
     computed: Option<Revisions>,
     wanted: Option<(Revisions, Instant)>,
     in_flight: Option<Revisions>,
@@ -99,6 +102,12 @@ impl State {
         self.lines
             .get(tab)
             .map_or(&[], |lines| lines.hunks.as_slice())
+    }
+
+    pub(crate) fn inner(&self, tab: &TabId) -> &[RangeMapping] {
+        self.lines
+            .get(tab)
+            .map_or(&[], |lines| lines.inner.as_slice())
     }
 
     /// Records a drawn pane and schedules its line diff: the first one at once, later ones
@@ -170,7 +179,7 @@ impl State {
         &mut self,
         tab: &TabId,
         revisions: Revisions,
-        result: AppResult<Vec<Hunk>>,
+        result: AppResult<crate::application::domains::git::LineDiff>,
         current: Option<Revisions>,
     ) {
         let Some(lines) = self.lines.get_mut(tab) else {
@@ -183,9 +192,19 @@ impl State {
             return;
         }
         lines.computed = Some(revisions);
-        if let Ok(hunks) = result {
+        if let Ok((hunks, inner)) = result {
             lines.hunks = hunks;
+            lines.inner = inner;
+            lines.answered = Some(revisions);
         }
+    }
+
+    /// Whether the tab's hunks were computed for exactly these document revisions (monaco
+    /// `isDiffUpToDate`), so a revert press built on them may apply.
+    pub(crate) fn is_current(&self, tab: &TabId, revisions: Revisions) -> bool {
+        self.lines
+            .get(tab)
+            .is_some_and(|lines| lines.answered == Some(revisions))
     }
 
     pub(crate) fn reconnect(&mut self) {

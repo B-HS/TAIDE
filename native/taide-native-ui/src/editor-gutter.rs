@@ -99,6 +99,11 @@ impl Gutter {
         self.line_numbers_width + self.decorations_width
     }
 
+    #[cfg(feature = "native-host")]
+    pub(crate) fn line_numbers_width(&self) -> f32 {
+        self.line_numbers_width
+    }
+
     pub(crate) fn is_line_number(&self, left: f32, x: f32) -> bool {
         left <= x && x < left + self.line_numbers_width
     }
