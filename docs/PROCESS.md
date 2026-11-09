@@ -11,6 +11,7 @@
 - [ ] L3 editor-langsvc — editor-57 J1·C1~C8·3.16 D·H1~H4(CSS/SCSS·HTML·JSON 순수 Rust), editor-16·49·32의 CSS/HTML 부분
 - [ ] L4 misc — editor-72·preview-5 → shell-5(1~3단계)·shell-3 앱 쪽 검사 → terminal-agent-19(1·2단계)·55·64 판정
 - [ ] L5 commands-ui — 묶음 0·3 → 4·5 → 6 → 7(82 제외), settings-67·78
+- 2026-11-09 실행: 기준 `8df2a5e2`(editor-88~91 행 등록 포함), target은 기존 target APFS clone. run ID — git-diff `wf_e09d4e3d-dbc`, editor `wf_cff90270-729`, editor-langsvc `wf_e5ae7076-2d6`, misc `wf_df5a98df-709`, commands-ui `wf_29c6463d-94c`(재개: 같은 script + `resumeFromRunId`)
 - [ ] W6 commands-ui-43(편집기 액션) — L2·L3 병합 뒤
 - [ ] 병합 게이트·기능표 집계·QA·선별 커밋/푸시 — lane마다 메인이 수행
 - 보류(사용자 허락·결정 필요, 마지막에 한 번에 질문): shell-15(P05), explorer-search-16(P10), shell-12(31-A2 설계 결정), editor-57 TS/JS 엔진(P16), 실기·OS 상태 변경(P01~P15·P23: commands-ui-30~34·36 실제 Keychain·CLI·git, preview-14·15·terminal-agent-19 실기 등. 구현과 주입 포트 검사는 진행), 배치 31-B·32·33
