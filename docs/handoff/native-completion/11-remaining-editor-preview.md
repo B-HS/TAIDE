@@ -704,6 +704,8 @@ J1~J3, C1~C8, H1~H4, E6(또는 결정 4가 정한 축소 범위)이 모두 닫�
 #### (a) 상태
 editor-72 · Markdown 미리보기 분할 · **partial**(`MATRIX` 271줄: "결정 7 A 목록의 남은 것: `br` 줄 배치 검증, 혼합 inline code 줄 배치, 중첩 code, 문단 안 이미지 경계, raw `input` 기본 모양(비활성), 첫 블록 여백, `details`/`summary` 접힘, `a name`/`id` 앵커 이동, 표·목록 AccessKit 역할").
 
+갱신(2026-11-09): lane misc가 1(연속 `br` 빈 줄 결함 수정)·6(현행 일치 확인)·8(최상위 블록 단위 앵커 이동)·9의 목록 역할·10을 닫았고, 4는 Tailwind preflight `img{display:block}`(아래 표 4행·6행은 리뷰 반영으로 preflight와 인용 8px을 넣어 고침)라 현행이 원본과 같습니다. 5의 원본 모양도 preflight(`border:0`, `background-color:transparent`) 때문에 text 계열은 테두리·배경 없는 상자입니다. 남은 것: 2, 3, 5, 7, 9의 표 역할. 근거 `QA/2026-11-09-native-lane-misc-preview.md`.
+
 #### (b) 원본 동작
 - 분할·토글: `TS/widgets/editor-pane/editor-pane.tsx` 494~510·548~564줄(`showPreviewPanel = isMarkdown && showMarkdownPreview` 494줄, `<MarkdownPreview html={renderMarkdownToSafeHtml(...)} />` 505줄), 명령 `editor.toggleMarkdownPreview`(`LOC` ko 78줄), 오류 문구 `editor.markdownPreviewError`(79줄). 지연 갱신은 `TS/widgets/editor-pane/use-editor-markdown-preview.ts`(`previewTimeoutRef`).
 - 렌더: `TS/shared/lib/markdown.ts` `marked(source)` → `DOMPurify.sanitize`. DOMPurify 기본 허용 태그에 `details`·`summary`·`input`이 들어 있습니다(`<ROOT>/node_modules/dompurify/dist/purify.es.mjs`).
@@ -719,9 +721,9 @@ editor-72 · Markdown 미리보기 분할 · **partial**(`MATRIX` 271줄: "결�
 | 1 `br` 줄 배치 | 줄 바꿈 | parser는 `Inline::Break`를 냄(`APP/editor-markdown-html.rs` 137~140줄). 미리보기 배치 검사 없음 |
 | 2 혼합 inline code 줄 배치 | code 요소가 줄을 넘으면 조각마다 배경, 좌우 padding·둥근 모서리는 요소 시작·끝 조각에만(CSS 기본 `box-decoration-break: slice`) | 같은 요소 span을 한 Frame으로 묶는 구조(`QA/2026-10-12-native-batch23-markdown.md` 227줄 이후). 줄 넘김 조각 처리 미검증 |
 | 3 중첩 code 박스 | `<code>a<code>b</code></code>`면 바깥 박스 안에 안쪽 박스 | `inlines`가 `code`를 만날 때마다 새 식별자로 덮어써(118~122줄) 안쪽 텍스트는 안쪽 식별자만 가짐 → 인접 박스로 그려짐 |
-| 4 문단 안 이미지 경계 | inline 이미지가 글자 baseline에 붙고 `max-w-full` | `Inline::Image`(142~167줄). 경계 검사 없음 |
+| 4 문단 안 이미지 경계 | Tailwind preflight `img{display:block;vertical-align:middle}`(`<ROOT>/node_modules/tailwindcss/preflight.css` 214-224) 때문에 문단 안 이미지도 앞뒤 글자와 다른 줄의 블록, `max-width:100%`(230-234) | `Inline::Image`(142~167줄). 갱신(2026-11-09): 기존 `[U]` `미리보기_문단의_이미지는_앞뒤_텍스트와_독립된_블록으로_표시된다`가 원본과 같은 배치를 단언(코드 변경 없음) |
 | 5 raw `input` | 체크박스 외 입력(텍스트·버튼 등)이 브라우저 기본 모양(결정 7 A: 비활성 모양) | 작업 목록 checkbox 외에는 버림(`"input" => return,` 141줄) |
-| 6 첫 블록 위 여백 | 컨테이너 padding 16px + 첫 블록 자기 margin(padding이 있어 margin 상쇄 없음): `p` 8px, `h1`·`h2` 16px, `h3` 12px, `pre` 8px, `hr` 16px, `table`·`ul`·`ol`·`blockquote` 0 | 첫 table 위 여백 불일치가 기록됨(`MATRIX` 271줄 "첫 table") |
+| 6 첫 블록 위 여백 | 컨테이너 padding 16px + 첫 블록 자기 margin(padding이 있어 margin 상쇄 없음): `p` 8px, `h1`·`h2` 16px, `h3` 12px, `pre` 8px, `hr` 16px, `blockquote` 8px(자기 margin 없이 `border-left`·`pl-3`만 있어 안쪽 `p`의 `my-2`가 위로 겹침), `table`·`ul`·`ol`(항목이 단순 글자) 0 | 첫 table 위 여백 불일치가 기록됨(`MATRIX` 271줄 "첫 table"). 갱신(2026-11-09): `[U]` `미리보기_첫_블록은_자기_위_여백만_쓰고_표와_목록은_여백이_없다`가 p 8·h1 16·h3 12·pre 8·hr 16·인용 8·목록 0·표 0을 단언하고 현재 코드에서 불일치는 재현되지 않음 |
 | 7 `details`/`summary` | 접힌 상태로 summary와 펼침 표식, 클릭으로 토글, `open` 속성이면 펼침 | `details`·`summary`가 `BLOCK_TAGS`(12~37줄)에 없어 inline으로 흘러 summary와 본문 글자가 한 문단으로 이어짐. `Block`에 해당 변형 없음(`ED/documentation.rs` 47~72줄) |
 | 8 `a name`/`id` 앵커 이동 | `#frag` 클릭 시 미리보기가 그 요소로 스크롤 | `#frag`는 base URL과 합쳐 `file://…#frag`가 되고 `open_link`(`APP/editor-documentation.rs` 848~879줄)의 `"file"` 분기에서 같은 파일을 여는 명령(`Command::OpenDocumentationFile`)이 됨 → 스크롤하지 않음 |
 | 9 표·목록 AccessKit 역할 | 브라우저가 table/row/cell, list/listitem 역할을 노출 | 역할 지정 없음 |
@@ -790,6 +792,8 @@ git-40·git-50 완료(선행). 이 영역 작업자는 행 판정만 갱신합�
 
 #### (a) 상태
 preview-5 · 외부 저장·이동·삭제 시 미리보기 갱신/무효화 · **partial**(`MATRIX` 435줄: "남은 것: HTML·PDF 외부 수정 `[A]`(WebView/PDFKit 실기 의존), 앱 안 rename 뒤 새 경로 표시·override 유지 `[A]`, 앱 안 삭제(휴지통 경로, 허락 항목)").
+
+갱신(2026-11-09): PDF(2026-11-04)에 이어 HTML 외부 수정 `[A]`(무효화·새 token 재요청)와 앱 안 rename `[A]`(새 경로 texture·Editor override 이동)를 추가했고 결함은 없었습니다. lib 검사의 helper 경로(`<임시>/bin/taide`)가 없어 HTML source는 준비되지 않으므로 새 내용 바이트 확인은 통합 검사 수준으로 남습니다. 남은 것: 그 바이트 확인, 앱 안 삭제(P10). 근거 `QA/2026-11-09-native-lane-misc-preview.md`.
 
 #### (b) 원본 동작
 - 외부 변경: `fs:changed`의 경로에 해당하는 `FILE.RAW`·`FILE.CONTENT`를 `fromApp`과 무관하게 무효화합니다(`TS/app/providers/ipc-sync-provider.tsx` 489~496줄 `invalidateQueries({ queryKey: QUERY_KEY.FILE.ALL, predicate: … isFilePathQueryForChangedPaths … })`, 판정 함수 26~51줄) → 미리보기가 다시 읽습니다.

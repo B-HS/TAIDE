@@ -56,6 +56,7 @@ const TASK_ROWS: [&str; 7] = [
     "cargo clippy",
 ];
 const AUXILIARY_FILE: &str = "auxiliary.rs";
+const TERMINAL_BODY: egui::Pos2 = egui::pos2(500.0, 400.0);
 
 fn command_shift() -> egui::Modifiers {
     egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
@@ -1927,4 +1928,198 @@ fn 실제_app_보조창_task_runner는_그_창에_세_출처를_보이고_그_�
             .iter()
             .all(|tab| !matches!(tab.kind, TabKind::Terminal { .. }))
     );
+}
+
+fn option_as_alt(
+    application: &NativeApplication,
+    viewport: egui::ViewportId,
+) -> Option<domains::terminal_agent::OptionAsAltState> {
+    application
+        .terminal_agent_state
+        .option_as_alt
+        .get(&viewport)
+        .copied()
+}
+
+fn wants_option_as_alt(application: &NativeApplication, viewport: egui::ViewportId) -> bool {
+    option_as_alt(application, viewport).is_some_and(|state| state.is_wanted)
+}
+
+#[test]
+fn 실제_app_메인창_터미널_키보드_포커스만_option_as_alt를_원하고_팔레트와_편집기_포커스에서는_원하지_않는다()
+ {
+    let mut fixture = workspace_fixture("option-as-alt");
+    let root = fixture.directory.join("alpha");
+    std::fs::create_dir_all(&root).unwrap();
+    let main_file = root.join("main.rs");
+    std::fs::write(&main_file, SYNTHETIC_SOURCE).unwrap();
+    let project = ProjectId::new();
+    let state = isolated_state(fixture.directory.join("data"));
+    insert_project(&state, &project, &root, "alpha", false);
+    let terminal = terminal_tab("option-as-alt", "");
+    let file = file_tab(&main_file);
+    place_tabs(
+        &state,
+        &project,
+        vec![terminal.clone(), file.clone()],
+        &terminal.id,
+    );
+    state
+        .layouts
+        .write()
+        .get_mut(&project)
+        .unwrap()
+        .shell_view
+        .sidebar_collapsed = true;
+    focus_single_slot(&state, &project, &root, "alpha");
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some("/bin/cat".into());
+    let main = egui::ViewportId::ROOT;
+
+    step_until(application, &context, "terminal focus", |application, _| {
+        session(application, &project, &terminal.id).is_some()
+            && wants_option_as_alt(application, main)
+    });
+    assert_eq!(option_as_alt(application, main).unwrap().applied, None);
+
+    application.commands_state.palette.open(
+        &context,
+        taide_native_ui::command_registry::PaletteEntry::Commands,
+    );
+    step(application, &context, Vec::new());
+    step(application, &context, Vec::new());
+    assert!(application.commands_state.palette.is_open());
+    assert!(!wants_option_as_alt(application, main));
+
+    step(
+        application,
+        &context,
+        super::inlay_hints_tests::key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    assert!(!application.commands_state.palette.is_open());
+    step(
+        application,
+        &context,
+        pointer(TERMINAL_BODY, egui::PointerButton::Primary),
+    );
+    step_until(
+        application,
+        &context,
+        "terminal refocus",
+        |application, _| wants_option_as_alt(application, main),
+    );
+
+    activate(application, &context, &file.id);
+    assert!(!wants_option_as_alt(application, main));
+    step(
+        application,
+        &context,
+        pointer(TERMINAL_BODY, egui::PointerButton::Primary),
+    );
+    step_until(application, &context, "editor focus", |application, _| {
+        application
+            .focused
+            .as_ref()
+            .is_some_and(|(_, tab)| tab == &file.id)
+    });
+    assert!(!wants_option_as_alt(application, main));
+
+    activate(application, &context, &terminal.id);
+    step(
+        application,
+        &context,
+        pointer(TERMINAL_BODY, egui::PointerButton::Primary),
+    );
+    step_until(
+        application,
+        &context,
+        "terminal tab focus",
+        |application, _| wants_option_as_alt(application, main),
+    );
+    assert_eq!(option_as_alt(application, main).unwrap().applied, None);
+}
+
+#[test]
+fn 실제_app_보조창_터미널_키보드_포커스는_그_창_option_as_alt만_원하고_창을_닫으면_기록을_지운다() {
+    let mut fixture = workspace_fixture("option-as-alt-auxiliary");
+    let root = fixture.directory.join("alpha");
+    std::fs::create_dir_all(&root).unwrap();
+    let main_file = root.join("main.rs");
+    std::fs::write(&main_file, SYNTHETIC_SOURCE).unwrap();
+    let project = ProjectId::new();
+    let state = isolated_state(fixture.directory.join("data"));
+    insert_project(&state, &project, &root, "alpha", false);
+    let main_tab = file_tab(&main_file);
+    let main_active = main_tab.id.clone();
+    place_tabs(&state, &project, vec![main_tab], &main_active);
+    let terminal = terminal_tab(AUXILIARY_TERMINAL_TITLE, "");
+    let auxiliary_pane = PaneId::new();
+    state
+        .layouts
+        .write()
+        .get_mut(&project)
+        .unwrap()
+        .auxiliary_windows = vec![AuxWindowLayout {
+        slot: AUXILIARY_SLOT,
+        root: PaneNode::Leaf {
+            id: auxiliary_pane.clone(),
+            tabs: vec![terminal.clone()],
+            active: Some(terminal.id.clone()),
+        },
+        focused_pane: auxiliary_pane,
+    }];
+    focus_single_slot(&state, &project, &root, "alpha");
+    let context = launch(&mut fixture, state);
+    let viewports = route_viewports(&context);
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some("/bin/cat".into());
+    let window = application
+        .shell_state
+        .auxiliary_windows
+        .find(&project, AUXILIARY_SLOT)
+        .unwrap()
+        .clone();
+
+    auxiliary_until(
+        application,
+        &context,
+        &viewports,
+        "auxiliary terminal session",
+        |application, _| {
+            let hub = application.terminal_agent_state.terminals.hub();
+            let layouts = application.services.state.layouts.read();
+            layouts[&project]
+                .auxiliary_windows
+                .iter()
+                .flat_map(|window| crate::tabs::tabs_in(&window.root))
+                .any(|tab| match &tab.kind {
+                    TabKind::Terminal { session_id, .. } => {
+                        tab.id == terminal.id && hub.get(session_id).is_some()
+                    }
+                    _ => false,
+                })
+        },
+    );
+    viewports.borrow_mut().events.insert(
+        window.viewport,
+        pointer(TERMINAL_BODY, egui::PointerButton::Primary),
+    );
+    auxiliary_until(
+        application,
+        &context,
+        &viewports,
+        "auxiliary terminal focus",
+        |application, _| wants_option_as_alt(application, window.viewport),
+    );
+    assert_eq!(
+        option_as_alt(application, window.viewport).unwrap().applied,
+        None
+    );
+    assert!(!wants_option_as_alt(application, egui::ViewportId::ROOT));
+
+    application.close_auxiliary_window(&window.label);
+    assert_eq!(option_as_alt(application, window.viewport), None);
+    unfocused_main_step(application, &context);
+    assert_eq!(option_as_alt(application, window.viewport), None);
 }

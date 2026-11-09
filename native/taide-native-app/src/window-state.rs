@@ -12,6 +12,7 @@ use winit::event_loop::ActiveEventLoop;
 
 pub const FILE_NAME: &str = "native-window-state.json";
 pub const MAIN_LABEL: &str = "main";
+pub const WINDOW_NOT_CREATED: &str = "native main window was not created";
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WindowState {
@@ -144,6 +145,22 @@ impl<'a> MonitorProbe<'a> {
     pub fn take_result(&mut self) -> eframe::Result {
         self.application.take_result()
     }
+}
+
+/// How `main` ends after the event loop returns: the app creation failure first, then a main
+/// window that was never created, then the error that stopped eframe after the window existed.
+///
+/// # Errors
+/// Returns the creation failure, [`WINDOW_NOT_CREATED`], or the eframe error, in that order.
+pub fn exit_result(
+    startup: Option<Result<(), String>>,
+    eframe_result: eframe::Result,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match startup {
+        Some(result) => result?,
+        None => return Err(WINDOW_NOT_CREATED.into()),
+    }
+    Ok(eframe_result?)
 }
 
 impl ApplicationHandler<eframe::UserEvent> for MonitorProbe<'_> {

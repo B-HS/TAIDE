@@ -79,6 +79,158 @@ fn preview_text_contains(
 }
 
 #[test]
+fn 실제_markdown_같은_문서_앵커는_미리보기만_대상_블록으로_scroll하고_kbd는_박스없이_monospace다() {
+    const TARGET: &str = "Anchor target";
+    const JUMP: &str = "jump to target";
+    const BACK: &str = "back to top";
+    const POSITION_TOLERANCE: f32 = 1.0;
+    let content = format!(
+        "[{JUMP}](#target) and <kbd>Ctrl</kbd> <code>code</code>\n\n{filler}<h2 id=\"target\">{TARGET}</h2>\n\n[{BACK}](#top)\n\n{filler}",
+        filler = "filler paragraph\n\n".repeat(SCROLL_PARAGRAPHS)
+    );
+    let mut fixture = fixture_with_view_state(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        None,
+        "original rust",
+    );
+    let path = PathBuf::from(&fixture.path).with_file_name("anchors.md");
+    std::fs::write(&path, &content).unwrap();
+    let path = path.to_str().unwrap().to_owned();
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    assert!(application.submit(HostCommand::Editor(
+        crate::domains::editor::Command::OpenFileTab {
+            project: fixture.project.clone(),
+            pane: None,
+            path: path.clone(),
+            preview: false,
+        }
+    )));
+    wait(application, context, "anchor live view", |application| {
+        application.files.get(&path).is_some_and(|document| {
+            application
+                .store
+                .views()
+                .for_document(document.id)
+                .next()
+                .is_some()
+        })
+    });
+    let document = application.files[&path].id;
+    let key = application
+        .store
+        .views()
+        .for_document(document)
+        .next()
+        .unwrap()
+        .key
+        .clone();
+    paint(application, context, Vec::new());
+    toggle_preview(application, context, &key.pane);
+    let output = paint(application, context, Vec::new());
+    let preview = application
+        .editor_markdown
+        .geometry(context.viewport_id(), &key.pane)
+        .2
+        .unwrap();
+    let text = |output: &egui::FullOutput, label: &str| {
+        output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text)
+                if text.galley.job.text == label && text.pos.x >= preview.left() =>
+            {
+                Some((
+                    egui::Rect::from_min_size(text.pos, text.galley.size()),
+                    text.galley.job.sections[0].format.font_id.family.clone(),
+                ))
+            }
+            _ => None,
+        })
+    };
+    let is_boxed = |output: &egui::FullOutput, label: &str| {
+        let (rect, _) = text(output, label).unwrap();
+        output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Rect(box_shape) if box_shape.fill.a() > 0 && box_shape.rect.contains(rect.center()) && box_shape.rect.width() < preview.width())
+        })
+    };
+    assert_eq!(
+        text(&output, "Ctrl").unwrap().1,
+        egui::FontFamily::Monospace
+    );
+    assert!(!is_boxed(&output, "Ctrl"));
+    assert!(is_boxed(&output, "code"));
+    let files = application.files.len();
+    let editor_scroll_of = |application: &NativeApplication| {
+        application
+            .store
+            .views()
+            .for_document(document)
+            .next()
+            .unwrap()
+            .scroll
+            .clone()
+    };
+    let editor_scroll = editor_scroll_of(application);
+    let click = |application: &mut NativeApplication, position: egui::Pos2| {
+        for pressed in [true, false] {
+            paint(
+                application,
+                context,
+                vec![
+                    egui::Event::PointerMoved(position),
+                    egui::Event::PointerButton {
+                        pos: position,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        for _ in 0..SETTLE_FRAMES {
+            paint(application, context, Vec::new());
+        }
+        paint(application, context, Vec::new())
+    };
+    let output = click(application, text(&output, JUMP).unwrap().0.center());
+    let (offset, inner) = application
+        .editor_markdown
+        .scroll(context.viewport_id(), &key.pane);
+    assert!(offset.y > 0.0);
+    let (target, _) = text(&output, TARGET).unwrap();
+    assert!(
+        (target.top() - inner.top()).abs() < POSITION_TOLERANCE,
+        "target={target:?} inner={inner:?}"
+    );
+    assert_eq!(editor_scroll_of(application), editor_scroll);
+    let output = click(application, text(&output, BACK).unwrap().0.center());
+    assert_eq!(
+        application
+            .editor_markdown
+            .scroll(context.viewport_id(), &key.pane)
+            .0
+            .y,
+        0.0
+    );
+    assert!(text(&output, JUMP).is_some());
+    assert_eq!(editor_scroll_of(application), editor_scroll);
+    assert_eq!(application.files.len(), files);
+    assert_eq!(
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string(),
+        content
+    );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
 fn 실제_markdown_표_셀은_문단_목록_코드와_중첩_표를_분리해_표시한다() {
     const CONTENT: &str = "<table><caption><p><code>first caption</code><code>second code</code><code><strong>styled</strong> plain</code></p><p>second caption</p><p><a href='https://example.com/caption'><img src='./cell.png' width='80' height='40'></a></p><ol start='9883'><li>caption list item</li></ol><ul><li><input disabled type='checkbox'>caption task words wrap across several lines and use the entire list item width</li></ul><pre><code>caption code\nlonger caption code</code></pre></caption><tr><td><p>first paragraph</p><p>second paragraph</p><ol><li>list item</li></ol><pre><code>let cell = 1;\nnext line</code></pre><blockquote><p>linked paragraph<a href='https://example.com'>safe link</a><img src='./cell.png' width='80' height='40'></p></blockquote><table><tr><td>nested table</td></tr></table></td><td>neighbor</td></tr></table>";
     const CELL_IMAGE_SIZE: egui::Vec2 = egui::vec2(80.0, 40.0);

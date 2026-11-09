@@ -1,5 +1,6 @@
 use super::project_rail_tests::{
-    Fixture, insert_project, isolated_state, launch, node_rect, pointer, project_ref, step,
+    Fixture, click_label, insert_project, isolated_state, launch, node_rect, pointer, project_ref,
+    step,
 };
 use super::*;
 use taide_model::app_event::AppEvent;
@@ -168,7 +169,7 @@ fn wait(
     }
 }
 
-fn record_change(
+pub(super) fn record_change(
     application: &NativeApplication,
     project: &ProjectId,
     kind: FsChangeKind,
@@ -519,4 +520,191 @@ fn 실제_app_pdf_미리보기는_외부_수정_뒤_새_쪽수로_다시_읽고_
                     selection.page == 1 && selection.zoom == crate::preview_pdf::INITIAL_ZOOM
                 })
     });
+}
+
+#[test]
+fn 실제_app_html_미리보기는_외부_수정_뒤_결과를_무효화하고_새_요청으로_다시_읽는다() {
+    const PAGE_FILE: &str = "page.html";
+    const SETTLE_FRAMES: usize = 8;
+    let (mut fixture, context, project) = open("preview-html-refresh", |root| {
+        std::fs::write(root.join(PAGE_FILE), "<p>first</p>").unwrap();
+        leaf(vec![file_tab(&root.join(PAGE_FILE))])
+    });
+    let root = fixture.directory.join("alpha");
+    let page = root.join(PAGE_FILE).to_str().unwrap().to_owned();
+    let application = fixture.application.as_mut().unwrap();
+    let token = |application: &NativeApplication| {
+        application
+            .preview_state
+            .web_previews
+            .active_request()
+            .filter(|request| request.path == page)
+            .map(|request| request.token)
+    };
+    let is_settled = |application: &NativeApplication| {
+        token(application).is_none()
+            && application
+                .preview_state
+                .web_previews
+                .error(&page)
+                .is_some()
+    };
+    wait(application, &context, "first request", |application, _| {
+        token(application).is_some()
+    });
+    let first = token(application).unwrap();
+    let deadline = Instant::now() + DEADLINE;
+    let mut settled_frames = 0;
+    while settled_frames < SETTLE_FRAMES {
+        assert!(Instant::now() < deadline, "phase=first result settles");
+        step(application, &context, Vec::new());
+        settled_frames = if is_settled(application) {
+            settled_frames + 1
+        } else {
+            0
+        };
+        std::thread::yield_now();
+    }
+
+    std::fs::write(root.join(PAGE_FILE), "<p>next</p>").unwrap();
+    record_change(application, &project, FsChangeKind::Modified, &page);
+    wait(
+        application,
+        &context,
+        "external request",
+        |application, _| {
+            token(application).is_some_and(|token| token > first)
+                && application
+                    .preview_state
+                    .web_previews
+                    .error(&page)
+                    .is_none()
+        },
+    );
+    wait(
+        application,
+        &context,
+        "external result",
+        |application, _| is_settled(application),
+    );
+}
+
+#[test]
+fn 실제_app_앱_안_이름바꾸기는_미리보기_경로와_override를_옮긴다() {
+    const EDITOR_FILE: &str = "editor.png";
+    const RENAMED_IMAGE: &str = "renamed.png";
+    const RENAMED_EDITOR: &str = "renamed-editor.png";
+    let (mut fixture, context, project) = open("preview-rename", |root| {
+        std::fs::write(root.join(IMAGE_FILE), png(FIRST_SIZE)).unwrap();
+        std::fs::write(root.join(EDITOR_FILE), png(NEXT_SIZE)).unwrap();
+        leaf(vec![
+            file_tab(&root.join(IMAGE_FILE)),
+            file_tab(&root.join(EDITOR_FILE)),
+        ])
+    });
+    let root = fixture.directory.join("alpha");
+    let image = root.join(IMAGE_FILE).to_str().unwrap().to_owned();
+    let editor = root.join(EDITOR_FILE).to_str().unwrap().to_owned();
+    let application = fixture.application.as_mut().unwrap();
+    let tab_path = |application: &NativeApplication, name: &str| {
+        crate::tabs::tabs_in(&application.services.state.layouts.read()[&project].root)
+            .into_iter()
+            .find_map(|tab| match &tab.kind {
+                TabKind::File { path }
+                    if std::path::Path::new(path).file_name()
+                        == Some(std::ffi::OsStr::new(name)) =>
+                {
+                    Some(path.clone())
+                }
+                _ => None,
+            })
+    };
+    let rename = |application: &mut NativeApplication, from: &str, to: &str| {
+        let output = step(application, &context, Vec::new());
+        let target = node_rect(&output, from, tab_bar()).unwrap_or_else(|| panic!("{from}"));
+        step(
+            application,
+            &context,
+            pointer(target.center(), egui::PointerButton::Secondary),
+        );
+        let label = presentation::message(&application.locale, "tab.rename", &[]);
+        click_label(application, &context, &label, |_| egui::Rect::EVERYTHING);
+        let focused = |output: &egui::FullOutput, value: &str| {
+            super::auxiliary_window_tests::focused_text_input(output)
+                .is_some_and(|(text, _, _)| text == value)
+        };
+        wait(application, &context, "rename input", |_, output| {
+            focused(output, from)
+        });
+        step(application, &context, vec![egui::Event::Text(to.into())]);
+        wait(application, &context, "renamed draft", |_, output| {
+            focused(output, to)
+        });
+        step(
+            application,
+            &context,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    };
+    let texture = |application: &NativeApplication, path: &str| {
+        application
+            .preview_state
+            .previews
+            .texture(path)
+            .map(|texture| texture.id())
+    };
+    wait(
+        application,
+        &context,
+        "first image",
+        |application, output| {
+            texture(application, &image).is_some_and(|id| texture_meshes(output, id) > 0)
+        },
+    );
+    application.apply_preview_intent(
+        taide_native_ui::intents::preview::Intent::ReopenWith {
+            path: editor.clone(),
+            preview: false,
+        },
+        &context,
+    );
+    assert_eq!(
+        application.preview_state.open_with.surface(&editor),
+        crate::open_with::Surface::Editor
+    );
+
+    rename(application, IMAGE_FILE, RENAMED_IMAGE);
+    let output = wait(
+        application,
+        &context,
+        "renamed image",
+        |application, output| {
+            tab_path(application, IMAGE_FILE).is_none()
+                && tab_path(application, RENAMED_IMAGE).is_some_and(|path| {
+                    texture(application, &path).is_some_and(|id| texture_meshes(output, id) > 0)
+                })
+        },
+    );
+    assert!(shows_text(&output, RENAMED_IMAGE));
+    assert!(!root.join(IMAGE_FILE).exists());
+    assert_eq!(
+        std::fs::read(root.join(RENAMED_IMAGE)).unwrap(),
+        png(FIRST_SIZE)
+    );
+
+    rename(application, EDITOR_FILE, RENAMED_EDITOR);
+    wait(application, &context, "renamed editor", |application, _| {
+        tab_path(application, EDITOR_FILE).is_none()
+            && tab_path(application, RENAMED_EDITOR).is_some_and(|path| {
+                application.preview_state.open_with.surface(&path)
+                    == crate::open_with::Surface::Editor
+            })
+    });
+    assert!(root.join(RENAMED_EDITOR).exists());
 }

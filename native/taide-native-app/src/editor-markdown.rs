@@ -25,6 +25,9 @@ const BUTTON_SIZE: f32 = 24.0;
 const ICON_SIZE: f32 = 16.0;
 const ICON_RADIUS: f32 = 2.0;
 const ICON_STROKE: f32 = 1.5;
+const PERCENT_ESCAPE_LENGTH: usize = 3;
+const HEX_RADIX: u32 = 16;
+const TOP_FRAGMENT: &str = "top";
 
 type Key = (egui::ViewportId, PaneId);
 
@@ -34,19 +37,87 @@ struct Source {
     observed: Instant,
     pending: Option<DocumentSnapshot>,
     rendered: RichDocument,
+    anchors: crate::editor_markdown_parse::Anchors,
+    base: Option<url::Url>,
     error: Option<AppError>,
     should_reset_scroll: bool,
 }
 
-fn render(snapshot: &DocumentSnapshot) -> (RichDocument, Option<AppError>) {
-    let path = match &snapshot.key {
-        DocumentKey::File(path) => Some(path.as_path()),
-        _ => None,
-    };
-    match crate::editor_markdown_parse::parse(&snapshot.rope.to_string(), path) {
-        Ok(document) => (document, None),
-        Err(error) => (RichDocument::default(), Some(error)),
+impl Source {
+    fn render(&mut self, snapshot: &DocumentSnapshot) {
+        let path = match &snapshot.key {
+            DocumentKey::File(path) => Some(path.as_path()),
+            _ => None,
+        };
+        self.base = path.and_then(|path| url::Url::from_file_path(path).ok());
+        (self.rendered, self.anchors, self.error) =
+            match crate::editor_markdown_parse::parse_with_anchors(&snapshot.rope.to_string(), path)
+            {
+                Ok((document, anchors)) => (document, anchors, None),
+                Err(error) => (RichDocument::default(), Default::default(), Some(error)),
+            };
+        self.should_reset_scroll = self.error.is_some();
     }
+}
+
+fn percent_decoded(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        let escaped = (byte == b'%')
+            .then(|| bytes.get(index + 1..index + PERCENT_ESCAPE_LENGTH))
+            .flatten()
+            .filter(|digits| digits.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|digits| std::str::from_utf8(digits).ok())
+            .and_then(|digits| u8::from_str_radix(digits, HEX_RADIX).ok());
+        if let Some(escaped) = escaped {
+            output.push(escaped);
+            index += PERCENT_ESCAPE_LENGTH;
+            continue;
+        }
+        output.push(byte);
+        index += 1;
+    }
+    String::from_utf8_lossy(&output).into_owned()
+}
+
+fn same_document_fragment(target: &str, base: Option<&url::Url>) -> Option<String> {
+    if base.is_none() {
+        return target.strip_prefix('#').map(str::to_owned);
+    }
+    let mut url = url::Url::parse(target).ok()?;
+    let fragment = url.fragment()?.to_owned();
+    url.set_fragment(None);
+    (Some(&url) == base).then_some(fragment)
+}
+
+fn fragment_offset(
+    fragment: &str,
+    anchors: &crate::editor_markdown_parse::Anchors,
+    block_rects: &[Option<Rect>],
+) -> Option<f32> {
+    if fragment.is_empty() {
+        return Some(0.0);
+    }
+    let decoded = percent_decoded(fragment);
+    let Some(block) = anchors.find(fragment).or_else(|| anchors.find(&decoded)) else {
+        return decoded.eq_ignore_ascii_case(TOP_FRAGMENT).then_some(0.0);
+    };
+    Some(
+        block_rects
+            .get(block..)
+            .and_then(|rects| rects.iter().flatten().next())
+            .map(|rect| rect.top())
+            .or_else(|| {
+                block_rects
+                    .iter()
+                    .flatten()
+                    .last()
+                    .map(|rect| rect.bottom())
+            })
+            .unwrap_or_default(),
+    )
 }
 
 struct Entry {
@@ -54,6 +125,8 @@ struct Entry {
     images: Vec<Rect>,
     #[cfg(test)]
     scroll: Option<(egui::Vec2, Rect)>,
+    block_rects: Vec<Option<Rect>>,
+    scroll_request: Option<f32>,
     enabled: bool,
     fraction: f32,
     source: Option<Source>,
@@ -70,6 +143,8 @@ impl Default for Entry {
             images: Vec::new(),
             #[cfg(test)]
             scroll: None,
+            block_rects: Vec::new(),
+            scroll_request: None,
             enabled: false,
             fraction: INITIAL_FRACTION,
             source: None,
@@ -292,17 +367,19 @@ impl State {
             .as_ref()
             .is_none_or(|source| source.document != snapshot.id)
         {
-            let (rendered, error) = render(snapshot);
-            let should_reset_scroll = error.is_some();
-            entry.source = Some(Source {
+            let mut source = Source {
                 document: snapshot.id,
                 revision: snapshot.revision,
                 observed: now,
                 pending: None,
-                rendered,
-                error,
-                should_reset_scroll,
-            });
+                rendered: RichDocument::default(),
+                anchors: Default::default(),
+                base: None,
+                error: None,
+                should_reset_scroll: false,
+            };
+            source.render(snapshot);
+            entry.source = Some(source);
         }
         let source = entry
             .source
@@ -313,15 +390,12 @@ impl State {
             source.observed = now;
             source.pending = Some(snapshot.clone());
         }
-        if let Some(pending) = &source.pending {
+        if let Some(pending) = source.pending.take() {
             let elapsed = now.saturating_duration_since(source.observed);
             if elapsed >= UPDATE_DELAY {
-                let (rendered, error) = render(pending);
-                source.rendered = rendered;
-                source.error = error;
-                source.should_reset_scroll = source.error.is_some();
-                source.pending = None;
+                source.render(&pending);
             } else {
+                source.pending = Some(pending);
                 ui.ctx().request_repaint_after(UPDATE_DELAY - elapsed);
             }
         }
@@ -343,6 +417,7 @@ impl State {
             .as_mut()
             .expect("preview source remains initialized");
         let should_reset_scroll = std::mem::take(&mut source.should_reset_scroll);
+        let scroll_request = entry.scroll_request.take();
         let mut preview_ui = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt(("markdown-preview", &key))
@@ -368,39 +443,50 @@ impl State {
             owner,
             viewport: key.0,
             commands,
+            anchors: &source.anchors,
+            base: source.base.as_ref(),
+            block_rects: &entry.block_rects,
+            scroll_request: &mut entry.scroll_request,
         };
-        egui::Frame::new()
+        let block_rects = egui::Frame::new()
             .inner_margin(PREVIEW_PADDING)
             .show(&mut preview_ui, |ui| {
                 let scroll = egui::ScrollArea::both()
                     .id_salt(("markdown-scroll", &key))
                     .auto_shrink([false, false]);
-                let scroll = if should_reset_scroll {
-                    scroll.scroll_offset(egui::Vec2::ZERO)
-                } else {
-                    scroll
+                let scroll = match (should_reset_scroll, scroll_request) {
+                    (true, _) => scroll.scroll_offset(egui::Vec2::ZERO),
+                    (false, Some(offset)) => scroll.vertical_scroll_offset(offset),
+                    (false, None) => scroll,
                 };
-                let _output = scroll.show(ui, |ui| {
+                let output = scroll.show(ui, |ui| {
                     if let Some(error) = &source.error {
                         ui.colored_label(
                             ui.visuals().error_fg_color,
                             crate::toast::describe_error(locale, error),
                         );
-                        return;
+                        return Vec::new();
                     }
-                    taide_native_ui::editor_markup::show_preview(
+                    let origin = ui.max_rect().min.to_vec2();
+                    taide_native_ui::editor_markup::show_preview_blocks(
                         ui,
                         &source.rendered,
                         &preview_appearance,
                         colors,
                         &mut provider,
-                    );
+                    )
+                    .into_iter()
+                    .map(|rect| rect.is_finite().then(|| rect.translate(-origin)))
+                    .collect()
                 });
                 #[cfg(test)]
                 {
-                    entry.scroll = Some((_output.state.offset, _output.inner_rect));
+                    entry.scroll = Some((output.state.offset, output.inner_rect));
                 }
-            });
+                output.inner
+            })
+            .inner;
+        entry.block_rects = block_rects;
     }
 }
 
@@ -412,6 +498,10 @@ struct PreviewProvider<'a> {
     owner: &'a ViewKey,
     viewport: egui::ViewportId,
     commands: &'a mut Vec<crate::host::HostCommand>,
+    anchors: &'a crate::editor_markdown_parse::Anchors,
+    base: Option<&'a url::Url>,
+    block_rects: &'a [Option<Rect>],
+    scroll_request: &'a mut Option<f32>,
 }
 
 impl Provider for PreviewProvider<'_> {
@@ -423,6 +513,13 @@ impl Provider for PreviewProvider<'_> {
         self.images.size(self.project?, source, dimensions)
     }
     fn open_link(&mut self, ui: &Ui, target: &str) -> bool {
+        if let Some(fragment) = same_document_fragment(target, self.base) {
+            if let Some(offset) = fragment_offset(&fragment, self.anchors, self.block_rects) {
+                *self.scroll_request = Some(offset);
+                ui.ctx().request_repaint();
+            }
+            return true;
+        }
         crate::editor_documentation::open_link(
             ui,
             target,

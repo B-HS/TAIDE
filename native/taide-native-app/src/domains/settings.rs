@@ -102,12 +102,36 @@ pub(crate) struct State {
     pub(crate) sections_ports: Arc<crate::settings_ports::Ports>,
     pub(crate) sections_events: Arc<Events>,
     pub(crate) reported_failures: ReportedFailures,
+    pub(crate) window_appearances: WindowAppearances,
 }
 
 #[derive(Default)]
 pub(crate) struct ReportedFailures {
     preview: Option<String>,
     app_file_reconcile: Option<String>,
+    window_preview: Option<String>,
+}
+
+/// Appearances an auxiliary window swaps in for its pass, like each original window realm
+/// drawing `previewTheme ?? resolvedTheme` (`theme-provider.tsx` 30) from its own store.
+#[derive(Default)]
+pub(crate) struct WindowAppearances {
+    previews: std::collections::HashMap<
+        egui::ViewportId,
+        (
+            taide_model::theme::ResolvedTheme,
+            crate::presentation_refresh::Appearances,
+        ),
+    >,
+    resolved: Option<crate::presentation_refresh::Appearances>,
+}
+
+/// What an auxiliary window pass swapped in, handed back after the pass to restore the main
+/// window's appearances and keep the window's ones cached.
+pub(crate) struct WindowAppearanceSwap {
+    viewport: egui::ViewportId,
+    preview: Option<taide_model::theme::ResolvedTheme>,
+    main: Option<crate::presentation_refresh::Appearances>,
 }
 
 fn unreported_failure(last: &mut Option<String>, failure: Option<String>) -> Option<String> {
@@ -1051,7 +1075,9 @@ impl NativeApplication {
                                 Ok((appearances, theme)) => {
                                     self.settings_state.resolved_theme = theme;
                                     self.settings_state.preview_theme = None;
-                                    self.apply_presentation_appearances(context, appearances);
+                                    self.settings_state.window_appearances =
+                                        WindowAppearances::default();
+                                    self.swap_presentation_appearances(context, appearances);
                                     self.settings_state.presentation_failures.theme = false;
                                 }
                                 Err(error) => {
@@ -1241,7 +1267,7 @@ impl NativeApplication {
         );
         let failure = match result {
             Ok(appearances) => {
-                self.apply_presentation_appearances(context, appearances);
+                self.swap_presentation_appearances(context, appearances);
                 self.settings_state.preview_theme = preview;
                 context.request_repaint();
                 None
@@ -1255,55 +1281,228 @@ impl NativeApplication {
         }
     }
 
-    fn apply_presentation_appearances(
+    fn swap_presentation_appearances(
         &mut self,
         context: &egui::Context,
         appearances: crate::presentation_refresh::Appearances,
-    ) {
+    ) -> crate::presentation_refresh::Appearances {
+        use std::mem::replace;
+
+        let visuals = context.global_style().visuals.clone();
         presentation::apply_visuals(context, &appearances.visuals);
-        self.shell.colors = appearances.shell;
-        self.editor.appearance = appearances.editor;
-        self.find_appearance = appearances.find;
-        self.editor_display_colors = appearances.editor_display;
-        self.editor_bracket_colors = appearances.editor_brackets;
-        self.editor_sticky_colors = appearances.editor_sticky;
-        self.editor_minimap_colors = appearances.editor_minimap;
-        self.editor_diagnostic_colors = appearances.editor_diagnostics;
-        self.editor_overview_colors = appearances.editor_overview;
-        self.editor_problem_colors = appearances.editor_problems;
-        self.editor_location_colors = appearances.editor_locations;
-        self.editor_documentation_colors = appearances.editor_documentation;
-        self.editor_markdown_colors = appearances.editor_markdown;
-        self.editor_completion_colors = appearances.editor_completion;
-        self.editor_ai_edit_colors = appearances.editor_ai_edit;
-        self.editor_highlight_colors = appearances.editor_highlights;
-        self.editor_code_action_colors = appearances.editor_code_actions;
-        self.editor_inlay_hint_colors = appearances.editor_inlay_hints;
-        self.editor_code_lens_colors = appearances.editor_code_lenses;
-        self.banner_appearance = appearances.banner;
-        self.lsp_status_appearance = appearances.lsp_status;
-        self.status_editor_appearance = appearances.status_editor;
-        self.terminal_agent_state.status_ide_appearance = appearances.status_ide;
-        self.shell_state.system_usage_appearance = appearances.system_usage;
-        self.status_chord_appearance = appearances.status_chord;
-        self.problems_appearance = appearances.problems;
-        self.shell_state.zen_hint_colors = appearances.zen_hint;
-        self.shell_state.file_drop_colors = appearances.file_drop;
-        self.explorer_search_state.explorer_appearance = appearances.explorer;
-        self.explorer_search_state.navigation_appearance = appearances.navigation;
-        self.tooltip_appearance = appearances.tooltip;
-        self.terminal_agent_state.terminal_appearance = appearances.terminal;
-        self.commands_state
-            .keybindings
-            .set_appearance(appearances.keybindings);
-        self.commands_state
-            .palette
-            .set_appearance(appearances.palette);
-        self.settings_state.settings_appearance = appearances.settings;
-        self.preview_state.pdf_appearance = appearances.pdf;
-        self.preview_state.presentation_appearance = appearances.presentation;
-        self.preview_state.spreadsheet_appearance = appearances.spreadsheet;
-        self.toast_theme = appearances.toast;
+        crate::presentation_refresh::Appearances {
+            visuals,
+            shell: replace(&mut self.shell.colors, appearances.shell),
+            editor: replace(&mut self.editor.appearance, appearances.editor),
+            find: replace(&mut self.find_appearance, appearances.find),
+            editor_display: replace(&mut self.editor_display_colors, appearances.editor_display),
+            editor_brackets: replace(&mut self.editor_bracket_colors, appearances.editor_brackets),
+            editor_sticky: replace(&mut self.editor_sticky_colors, appearances.editor_sticky),
+            editor_minimap: replace(&mut self.editor_minimap_colors, appearances.editor_minimap),
+            editor_diagnostics: replace(
+                &mut self.editor_diagnostic_colors,
+                appearances.editor_diagnostics,
+            ),
+            editor_overview: replace(
+                &mut self.editor_overview_colors,
+                appearances.editor_overview,
+            ),
+            editor_problems: replace(&mut self.editor_problem_colors, appearances.editor_problems),
+            editor_locations: replace(
+                &mut self.editor_location_colors,
+                appearances.editor_locations,
+            ),
+            editor_documentation: replace(
+                &mut self.editor_documentation_colors,
+                appearances.editor_documentation,
+            ),
+            editor_markdown: replace(
+                &mut self.editor_markdown_colors,
+                appearances.editor_markdown,
+            ),
+            editor_completion: replace(
+                &mut self.editor_completion_colors,
+                appearances.editor_completion,
+            ),
+            editor_ai_edit: replace(&mut self.editor_ai_edit_colors, appearances.editor_ai_edit),
+            editor_highlights: replace(
+                &mut self.editor_highlight_colors,
+                appearances.editor_highlights,
+            ),
+            editor_code_actions: replace(
+                &mut self.editor_code_action_colors,
+                appearances.editor_code_actions,
+            ),
+            editor_inlay_hints: replace(
+                &mut self.editor_inlay_hint_colors,
+                appearances.editor_inlay_hints,
+            ),
+            editor_code_lenses: replace(
+                &mut self.editor_code_lens_colors,
+                appearances.editor_code_lenses,
+            ),
+            banner: replace(&mut self.banner_appearance, appearances.banner),
+            lsp_status: replace(&mut self.lsp_status_appearance, appearances.lsp_status),
+            status_editor: replace(
+                &mut self.status_editor_appearance,
+                appearances.status_editor,
+            ),
+            status_ide: replace(
+                &mut self.terminal_agent_state.status_ide_appearance,
+                appearances.status_ide,
+            ),
+            system_usage: replace(
+                &mut self.shell_state.system_usage_appearance,
+                appearances.system_usage,
+            ),
+            status_chord: replace(&mut self.status_chord_appearance, appearances.status_chord),
+            problems: replace(&mut self.problems_appearance, appearances.problems),
+            zen_hint: replace(&mut self.shell_state.zen_hint_colors, appearances.zen_hint),
+            file_drop: replace(
+                &mut self.shell_state.file_drop_colors,
+                appearances.file_drop,
+            ),
+            explorer: replace(
+                &mut self.explorer_search_state.explorer_appearance,
+                appearances.explorer,
+            ),
+            navigation: replace(
+                &mut self.explorer_search_state.navigation_appearance,
+                appearances.navigation,
+            ),
+            tooltip: replace(&mut self.tooltip_appearance, appearances.tooltip),
+            terminal: replace(
+                &mut self.terminal_agent_state.terminal_appearance,
+                appearances.terminal,
+            ),
+            keybindings: self
+                .commands_state
+                .keybindings
+                .swap_appearance(appearances.keybindings),
+            palette: self
+                .commands_state
+                .palette
+                .swap_appearance(appearances.palette),
+            settings: replace(
+                &mut self.settings_state.settings_appearance,
+                appearances.settings,
+            ),
+            pdf: replace(&mut self.preview_state.pdf_appearance, appearances.pdf),
+            presentation: replace(
+                &mut self.preview_state.presentation_appearance,
+                appearances.presentation,
+            ),
+            spreadsheet: replace(
+                &mut self.preview_state.spreadsheet_appearance,
+                appearances.spreadsheet,
+            ),
+            toast: replace(&mut self.toast_theme, appearances.toast),
+        }
+    }
+
+    /// Swaps in the appearances `viewport` draws with before its auxiliary pass: its own theme
+    /// preview, else the resolved theme while the main window previews one, else nothing.
+    /// The swap keeps the terminal palette, which other threads read for color queries.
+    pub(crate) fn begin_window_appearances(
+        &mut self,
+        context: &egui::Context,
+        viewport: egui::ViewportId,
+    ) -> Option<WindowAppearanceSwap> {
+        if self.closing.is_some() || self.services.state.is_shutting_down() {
+            return None;
+        }
+        let preview = self
+            .settings_state
+            .settings_views
+            .preview(viewport, &self.services.state);
+        let cached = self
+            .settings_state
+            .window_appearances
+            .previews
+            .remove(&viewport);
+        let (preview, appearances) = match (preview, cached) {
+            (Some(theme), Some((cached_theme, appearances))) if *theme == cached_theme => {
+                (Some(cached_theme), Some(Ok(appearances)))
+            }
+            (Some(theme), _) => {
+                let theme = theme.clone();
+                let settings = self.services.state.settings.read().clone();
+                let appearances = crate::presentation_refresh::Appearances::new(&theme, &settings);
+                (Some(theme), Some(appearances))
+            }
+            (None, _) if self.settings_state.preview_theme.is_some() => {
+                let appearances = match self.settings_state.window_appearances.resolved.take() {
+                    Some(appearances) => Ok(appearances),
+                    None => {
+                        let settings = self.services.state.settings.read().clone();
+                        crate::presentation_refresh::Appearances::new(
+                            &self.settings_state.resolved_theme,
+                            &settings,
+                        )
+                    }
+                };
+                (None, Some(appearances))
+            }
+            (None, _) => (None, None),
+        };
+        let main = match appearances {
+            Some(Ok(appearances)) => Some(self.swap_presentation_appearances(context, appearances)),
+            Some(Err(error)) => {
+                if let Some(message) = unreported_failure(
+                    &mut self.settings_state.reported_failures.window_preview,
+                    Some(format!("native window theme preview failed: {error}")),
+                ) {
+                    log::warn!("{message}");
+                }
+                None
+            }
+            None => None,
+        };
+        Some(WindowAppearanceSwap {
+            viewport,
+            preview,
+            main,
+        })
+    }
+
+    /// Restores the main window's appearances after an auxiliary pass and keeps the window's
+    /// ones for the next frame; a preview the pass changed repaints so the next frame shows it.
+    pub(crate) fn finish_window_appearances(
+        &mut self,
+        context: &egui::Context,
+        swap: WindowAppearanceSwap,
+    ) {
+        let WindowAppearanceSwap {
+            viewport,
+            preview,
+            main,
+        } = swap;
+        let shown = main.map(|main| self.swap_presentation_appearances(context, main));
+        if self
+            .settings_state
+            .settings_views
+            .preview(viewport, &self.services.state)
+            != preview.as_ref()
+        {
+            context.request_repaint();
+        }
+        let Some(shown) = shown else {
+            return;
+        };
+        let appearances = &mut self.settings_state.window_appearances;
+        match preview {
+            Some(theme) => {
+                appearances.previews.insert(viewport, (theme, shown));
+            }
+            None => appearances.resolved = Some(shown),
+        }
+    }
+
+    pub(crate) fn forget_window_appearances(&mut self, viewport: egui::ViewportId) {
+        self.settings_state
+            .window_appearances
+            .previews
+            .remove(&viewport);
     }
 
     pub(crate) fn intercept_settings_command(

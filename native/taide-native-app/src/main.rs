@@ -12,7 +12,6 @@ use taide_runtime::TaskSupervisor;
 const INITIAL_SIZE: [f32; 2] = [1400.0, 900.0];
 const MINIMUM_SIZE: [f32; 2] = [720.0, 480.0];
 const WINDOW_TITLE: &str = "TAIDE";
-const WINDOW_NOT_CREATED: &str = "native main window was not created";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     taide_native_app::stderr_log::install();
@@ -87,9 +86,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut probe = window_state::MonitorProbe::new(application, monitors);
     event_loop.run_app(&mut probe)?;
     let outcome = startup.borrow_mut().take();
-    match outcome {
-        Some(result) => result?,
-        None => return Err(WINDOW_NOT_CREATED.into()),
-    }
-    Ok(probe.take_result()?)
+    window_state::exit_result(outcome, probe.take_result())
 }

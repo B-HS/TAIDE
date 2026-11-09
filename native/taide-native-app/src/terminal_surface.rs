@@ -8919,9 +8919,8 @@ mod tests {
         assert_eq!(texts.len(), usize::from(COLUMNS) * usize::from(ROWS) - 1);
     }
 
-    #[test]
-    fn option_as_meta는_시작전_버퍼에서도_esc_접두와_조합문자_억제를_보존한다() {
-        let alt = |key, shift| Event::Key {
+    fn option_key(key: egui::Key, shift: bool) -> Event {
+        Event::Key {
             key,
             physical_key: Some(key),
             pressed: true,
@@ -8931,18 +8930,22 @@ mod tests {
                 shift,
                 ..Default::default()
             },
-        };
+        }
+    }
+
+    #[test]
+    fn option_as_meta는_시작전_버퍼에서도_esc_접두와_조합문자_억제를_보존한다() {
         let mut view = View::default();
         let events = [
-            alt(egui::Key::B, false),
+            option_key(egui::Key::B, false),
             Event::Text("∫".into()),
-            alt(egui::Key::B, true),
+            option_key(egui::Key::B, true),
             Event::Text("ı".into()),
-            alt(egui::Key::Num1, true),
+            option_key(egui::Key::Num1, true),
             Event::Text("⁄".into()),
-            alt(egui::Key::Space, false),
+            option_key(egui::Key::Space, false),
             Event::Text("\u{a0}".into()),
-            alt(egui::Key::Quote, true),
+            option_key(egui::Key::Quote, true),
             Event::Ime(ImeEvent::Commit("Æ".into())),
             Event::Key {
                 key: egui::Key::Exclamationmark,
@@ -8955,7 +8958,7 @@ mod tests {
                 },
             },
             Event::Text("÷".into()),
-            alt(egui::Key::E, false),
+            option_key(egui::Key::E, false),
             Event::Ime(ImeEvent::Preedit {
                 text: "´".into(),
                 active_range_chars: None,
@@ -8975,11 +8978,38 @@ mod tests {
         let mut plain = View::default();
         assert!(!buffer_starting_input(
             &mut plain,
-            &alt(egui::Key::Plus, false)
+            &option_key(egui::Key::Plus, false)
         ));
         assert!(!plain.meta_text_pending);
         assert!(buffer_starting_input(&mut plain, &Event::Text("y".into())));
         let units = plain.pending.iter().copied().collect::<Vec<_>>();
         assert_eq!(String::from_utf16_lossy(&units), "y");
+    }
+
+    #[test]
+    fn option_as_alt_사건_모양은_dead_key_자리에서도_esc_접두를_보내고_기본_글자를_버린다() {
+        let mut view = View::default();
+        let events = [
+            option_key(egui::Key::E, false),
+            Event::Text("e".into()),
+            option_key(egui::Key::U, true),
+            Event::Text("U".into()),
+            option_key(egui::Key::I, false),
+            Event::Text("i".into()),
+            option_key(egui::Key::N, false),
+            Event::Text("n".into()),
+            option_key(egui::Key::Backtick, false),
+            Event::Text("`".into()),
+        ];
+        for event in &events {
+            assert!(buffer_starting_input(&mut view, event));
+        }
+        assert!(view.preedit.is_empty());
+        assert!(!view.meta_text_pending);
+        let units = view.pending.iter().copied().collect::<Vec<_>>();
+        assert_eq!(
+            String::from_utf16_lossy(&units),
+            "\x1be\x1bU\x1bi\x1bn\x1b`"
+        );
     }
 }

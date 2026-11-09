@@ -26,6 +26,8 @@ const LEFT_RETINA: Monitor = Monitor {
 };
 const SECONDARY_PHYSICAL_ORIGIN: [i32; 2] = [1728, -200];
 const SECONDARY_PHYSICAL_SIZE: [u32; 2] = [2560, 1440];
+const CREATION_FAILURE: &str = "synthetic creation failure";
+const ENGINE_FAILURE: &str = "synthetic eframe failure";
 
 fn directory(name: &str) -> PathBuf {
     let directory = std::env::temp_dir().join(format!(
@@ -386,4 +388,21 @@ fn appkit_zoom은_egui가_최대화를_모를_때도_최대화로_기록하고_�
 #[test]
 fn 창_핸들이_없는_frame의_zoom_상태는_알_수_없음이다() {
     assert_eq!(is_zoomed(&eframe::Frame::_new_kittest()), None);
+}
+
+#[test]
+fn 종료_결과는_생성_실패를_먼저_돌려주고_창이_없으면_오류이며_그_뒤_eframe_오류를_돌려준다() {
+    let engine_failure = || Err(eframe::Error::AppCreation(ENGINE_FAILURE.into()));
+    let creation_first = exit_result(Some(Err(CREATION_FAILURE.to_owned())), engine_failure());
+    assert_eq!(creation_first.unwrap_err().to_string(), CREATION_FAILURE);
+    let creation_failed = exit_result(Some(Err(CREATION_FAILURE.to_owned())), Ok(()));
+    assert_eq!(creation_failed.unwrap_err().to_string(), CREATION_FAILURE);
+    let window_missing = exit_result(None, Ok(()));
+    assert_eq!(window_missing.unwrap_err().to_string(), WINDOW_NOT_CREATED);
+    let stopped = exit_result(Some(Ok(())), engine_failure());
+    assert_eq!(
+        stopped.unwrap_err().to_string(),
+        eframe::Error::AppCreation(ENGINE_FAILURE.into()).to_string()
+    );
+    assert!(exit_result(Some(Ok(())), Ok(())).is_ok());
 }

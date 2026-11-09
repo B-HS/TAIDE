@@ -207,3 +207,66 @@ fn 사라진_viewport의_분할_상태는_같은_pane이_남아도_회수한다(
     assert!(!state.entries[&(root, pane.clone())].enabled);
     assert_eq!(state.entries.len(), 1);
 }
+
+#[test]
+fn 같은_문서_fragment는_id_name_퍼센트_해독_top_순서로_블록_위치를_찾는다() {
+    const SECOND_TOP: f32 = 40.0;
+    const LAST_BOTTOM: f32 = 90.0;
+    let (_, anchors) = crate::editor_markdown_parse::parse_with_anchors(
+        "<p>first</p><p></p><h2 id='second'>second</h2><p id='한글'>korean</p><p><a name='end'></a></p>",
+        None,
+    )
+    .unwrap();
+    let base = url::Url::parse("file:///workspace/doc.md").unwrap();
+    assert_eq!(
+        same_document_fragment("file:///workspace/doc.md#second", Some(&base)).as_deref(),
+        Some("second")
+    );
+    assert_eq!(
+        same_document_fragment("file:///workspace/other.md#second", Some(&base)),
+        None
+    );
+    assert_eq!(
+        same_document_fragment("file:///workspace/doc.md", Some(&base)),
+        None
+    );
+    assert_eq!(
+        same_document_fragment("https://example.com/#second", Some(&base)),
+        None
+    );
+    assert_eq!(
+        same_document_fragment("#second", None).as_deref(),
+        Some("second")
+    );
+    let block_rects = [
+        Some(Rect::from_min_max(
+            egui::pos2(0.0, 8.0),
+            egui::pos2(10.0, 30.0),
+        )),
+        None,
+        Some(Rect::from_min_max(
+            egui::pos2(0.0, SECOND_TOP),
+            egui::pos2(10.0, 60.0),
+        )),
+        Some(Rect::from_min_max(
+            egui::pos2(0.0, 68.0),
+            egui::pos2(10.0, LAST_BOTTOM),
+        )),
+    ];
+    assert_eq!(
+        fragment_offset("second", &anchors, &block_rects),
+        Some(SECOND_TOP)
+    );
+    assert_eq!(
+        fragment_offset("%ED%95%9C%EA%B8%80", &anchors, &block_rects),
+        Some(68.0)
+    );
+    assert_eq!(
+        fragment_offset("end", &anchors, &block_rects),
+        Some(LAST_BOTTOM)
+    );
+    assert_eq!(fragment_offset("", &anchors, &block_rects), Some(0.0));
+    assert_eq!(fragment_offset("TOP", &anchors, &block_rects), Some(0.0));
+    assert_eq!(fragment_offset("missing", &anchors, &block_rects), None);
+    assert_eq!(percent_decoded("a%2x%41%"), "a%2xA%");
+}

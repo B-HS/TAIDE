@@ -194,7 +194,17 @@ fn document_html(source: &str) -> Result<String, fmt::Error> {
     Ok(output.0)
 }
 
+pub(crate) use html::Anchors;
+
+#[cfg(test)]
 pub(crate) fn parse(source: &str, path: Option<&Path>) -> AppResult<RichDocument> {
+    parse_with_anchors(source, path).map(|(document, _)| document)
+}
+
+pub(crate) fn parse_with_anchors(
+    source: &str,
+    path: Option<&Path>,
+) -> AppResult<(RichDocument, Anchors)> {
     let markup = document_html(source).map_err(|_| limit_error())?;
     let base = path.and_then(|path| url::Url::from_file_path(path).ok());
     html::parse(&markup, base.as_ref())

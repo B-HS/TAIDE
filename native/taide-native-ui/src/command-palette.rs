@@ -506,6 +506,12 @@ impl Palette {
         self.appearance = appearance;
     }
 
+    /// Replaces the appearance and returns the previous one, so a window can draw with its
+    /// own theme and hand the shared one back.
+    pub fn swap_appearance(&mut self, appearance: Appearance) -> Appearance {
+        std::mem::replace(&mut self.appearance, appearance)
+    }
+
     #[cfg(any(test, feature = "inspection"))]
     pub fn inspection(&self) -> &Inspection {
         &self.inspection

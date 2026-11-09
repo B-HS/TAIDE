@@ -1149,7 +1149,7 @@ fn render_immediate_viewport(
         mut viewport_ui_cb,
     } = immediate_viewport;
 
-    let input = {
+    let (input, immediate_window) = {
         let SharedState {
             egui_ctx,
             viewports,
@@ -1186,12 +1186,13 @@ fn render_immediate_viewport(
         push_requested_edits(&mut viewport.actions_requested, egui_winit);
 
         let mut input = egui_winit.take_egui_input(window);
+        let window = Arc::clone(window);
         input.viewports = viewports
             .iter()
             .map(|(id, viewport)| (*id, viewport.info.clone()))
             .collect();
         input.time = Some(beginning.elapsed().as_secs_f64());
-        input
+        (input, window)
     };
 
     let egui_ctx = shared.borrow().egui_ctx.clone();
@@ -1206,8 +1207,10 @@ fn render_immediate_viewport(
         shapes,
         pixels_per_point,
         viewport_output,
-    } = egui_ctx.run_ui(input, |ui| {
-        viewport_ui_cb(ui);
+    } = super::immediate::with_window(immediate_window, || {
+        egui_ctx.run_ui(input, |ui| {
+            viewport_ui_cb(ui);
+        })
     });
 
     // ------------------------------------------

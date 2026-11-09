@@ -2,10 +2,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::inlay_hints_tests::key;
+use super::preview_tests::record_change;
 use super::project_rail_tests::{
     Fixture, insert_project, isolated_state, launch, node_rect, pointer, project_ref, step,
 };
 use super::*;
+use taide_model::file::FsChangeKind;
 use taide_model::layout::{AuxWindowLayout, PaneNode};
 use taide_model::project::ShellSlotTree;
 
@@ -2088,4 +2090,348 @@ fn 실제_app_toast는_동작한_보조_창에만_뜨고_주_창_provider_toast�
             .toasts
             .is_showing(taide_native_ui::toast::Kind::Error, &failure)
     );
+}
+
+#[test]
+fn 실제_app_보조_창_html_미리보기는_그_창_pass의_배치로_그_창_web_view를_맞추고_닫힘과_함께_해제한다()
+ {
+    const PAGE_FILE: &str = "page.html";
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir().join(format!(
+            "taide-native-auxiliary-web-view-{}",
+            ProjectId::new()
+        )),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join("alpha");
+    for directory in [&data, &root] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    std::fs::write(root.join("main.txt"), "synthetic\n").unwrap();
+    std::fs::write(root.join(PAGE_FILE), "<p>synthetic</p>").unwrap();
+    let main = file_tab(&root.join("main.txt"));
+    let page_tab = file_tab(&root.join(PAGE_FILE));
+    let page = root.join(PAGE_FILE).to_str().unwrap().to_owned();
+    let project = ProjectId::new();
+    let slot = ShellSlotId::new();
+    let state = isolated_state(data);
+    insert_project(&state, &project, &root, "alpha", false);
+    {
+        let mut layouts = state.layouts.write();
+        let layout = layouts.get_mut(&project).unwrap();
+        let pane = PaneId::new();
+        layout.root = PaneNode::Leaf {
+            id: pane.clone(),
+            tabs: vec![main.clone()],
+            active: Some(main.id.clone()),
+        };
+        layout.focused_pane = pane;
+        layout.auxiliary_windows = vec![auxiliary_window(FIRST_SLOT, &page_tab)];
+    }
+    {
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&project, &root, "alpha")];
+        session.active_project = Some(project.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: project.clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    let viewports = install_viewports(&context);
+    let application = fixture.application.as_mut().unwrap();
+    let viewport = viewport_of(application, &project, FIRST_SLOT);
+    step_until(
+        application,
+        &context,
+        "helper read settled",
+        |application, _| {
+            let previews = &application.preview_state.web_previews;
+            previews.active_request().is_none() && previews.error(&page).is_some()
+        },
+    );
+    let source = std::path::Path::new(&page);
+    let approved = crate::preview_web::approval(&application.services.state, source).unwrap();
+    let inject_ready_source = |application: &mut NativeApplication| {
+        let (owner, _) = crate::preview_web_resource::Owner::admit(
+            application.services.state.clone(),
+            source.into(),
+            approved.clone(),
+        )
+        .unwrap();
+        let prepared = crate::preview_web::Prepared {
+            canonical: approved.canonical.clone(),
+            source: crate::preview_web_document::source_url(&approved.canonical).unwrap(),
+            html: Arc::new("<p>synthetic</p>".into()),
+            owner,
+            ticket: None,
+        };
+        let previews = &mut application.preview_state.web_previews;
+        previews.invalidate(&page);
+        let request = previews.begin(&page).unwrap();
+        previews.accept(request, Ok(prepared), 0);
+        assert!(previews.source(&page).is_some());
+    };
+    let parent_unavailable =
+        AppError::Internal(super::domains::preview::AUXILIARY_WEB_PARENT_UNAVAILABLE.into())
+            .to_string();
+
+    inject_ready_source(application);
+    record_change(application, &project, FsChangeKind::Modified, &page);
+    step(application, &context, Vec::new());
+    assert!(
+        application
+            .preview_state
+            .web_previews
+            .source(&page)
+            .is_none()
+    );
+    assert_ne!(
+        application.status.as_deref(),
+        Some(parent_unavailable.as_str())
+    );
+
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        if application
+            .preview_state
+            .web_previews
+            .source(&page)
+            .is_none()
+        {
+            inject_ready_source(application);
+        }
+        step(application, &context, Vec::new());
+        if matches!(
+            application.preview_state.web_previews.error(&page),
+            Some(crate::preview::Failure::Decode(_))
+        ) && application.status.as_deref() == Some(parent_unavailable.as_str())
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "phase=auxiliary web parent unavailable"
+        );
+        std::thread::yield_now();
+    }
+    assert!(
+        application
+            .preview_state
+            .web_previews
+            .source(&page)
+            .is_none()
+    );
+    assert!(
+        application
+            .preview_state
+            .auxiliary_web_views
+            .contains_key(&viewport)
+    );
+    assert!(application.preview_state.web_views.open_tabs().is_empty());
+
+    viewports.borrow_mut().close.insert(viewport);
+    step_until(
+        application,
+        &context,
+        "auxiliary window closed",
+        |application, _| !is_window_open(application, &project, FIRST_SLOT),
+    );
+    assert!(
+        !application
+            .preview_state
+            .auxiliary_web_views
+            .contains_key(&viewport)
+    );
+}
+
+const WINDOW_PREVIEW_THEME: &str = "solarized-light";
+const MAIN_PREVIEW_THEME: &str = "dracula";
+const BACKDROP_AREA: f32 = AUXILIARY_SCREEN[0] * AUXILIARY_SCREEN[1] / 2.0;
+
+fn settings_tab() -> Tab {
+    Tab {
+        id: TabId::new(),
+        kind: TabKind::Settings,
+        title: "Settings".into(),
+        pinned: false,
+        preview: false,
+        dirty: false,
+        view_state: None,
+    }
+}
+
+fn paints_backdrop(output: &egui::FullOutput, fill: egui::Color32) -> bool {
+    output.shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.fill == fill && rect.rect.area() >= BACKDROP_AREA)
+    })
+}
+
+fn paints_fill(output: &egui::FullOutput, fill: egui::Color32) -> bool {
+    output
+        .shapes
+        .iter()
+        .any(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.fill == fill))
+}
+
+fn set_theme_editor(
+    application: &mut NativeApplication,
+    owner: &crate::settings_view::Owner,
+    theme: Option<&str>,
+) {
+    application
+        .settings_state
+        .settings_views
+        .inspection_mut()
+        .get_mut(owner)
+        .unwrap()
+        .editor = theme.map(|theme| {
+        crate::theme_editor::Editor::new(
+            owner.clone(),
+            theme.into(),
+            crate::theme_draft::Mode::Create,
+            "Preview copy".into(),
+        )
+        .unwrap()
+    });
+}
+
+#[test]
+fn 실제_app_보조_창_theme_preview는_그_창에만_그려지고_메인_preview_중에도_자기_preview나_확정_테마를_쓴다()
+ {
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir().join(format!(
+            "taide-native-auxiliary-theme-preview-{}",
+            ProjectId::new()
+        )),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join("alpha");
+    for directory in [&data, &root] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let main_settings = settings_tab();
+    let window_settings = settings_tab();
+    let window_layout = auxiliary_window(FIRST_SLOT, &window_settings);
+    let project = ProjectId::new();
+    let slot = ShellSlotId::new();
+    let main_pane = PaneId::new();
+    let main_owner = crate::settings_view::Owner {
+        project: project.clone(),
+        pane: main_pane.clone(),
+        tab: main_settings.id.clone(),
+    };
+    let window_owner = crate::settings_view::Owner {
+        project: project.clone(),
+        pane: window_layout.focused_pane.clone(),
+        tab: window_settings.id.clone(),
+    };
+    let state = isolated_state(data);
+    insert_project(&state, &project, &root, "alpha", false);
+    {
+        let mut layouts = state.layouts.write();
+        let layout = layouts.get_mut(&project).unwrap();
+        layout.root = PaneNode::Leaf {
+            id: main_pane.clone(),
+            tabs: vec![main_settings.clone()],
+            active: Some(main_settings.id.clone()),
+        };
+        layout.focused_pane = main_pane;
+        layout.auxiliary_windows = vec![window_layout];
+    }
+    {
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&project, &root, "alpha")];
+        session.active_project = Some(project.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: project.clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state.clone());
+    let viewports = install_viewports(&context);
+    let application = fixture.application.as_mut().unwrap();
+    let viewport = viewport_of(application, &project, FIRST_SLOT);
+    step_until(
+        application,
+        &context,
+        "settings mounted",
+        |application, _| {
+            let views = application.settings_state.settings_views.inspection();
+            views
+                .get(&main_owner)
+                .is_some_and(|view| view.viewport == egui::ViewportId::ROOT)
+                && views
+                    .get(&window_owner)
+                    .is_some_and(|view| view.viewport == viewport)
+        },
+    );
+    let theme = |id: &str| taide_runtime::theme_actions::theme_get(&state, id.into()).unwrap();
+    let color_of = |theme: &taide_model::theme::ResolvedTheme, token: &str| {
+        presentation::color(theme, token).unwrap()
+    };
+    let resolved = application.settings_state.resolved_theme.clone();
+    let window_preview = theme(WINDOW_PREVIEW_THEME);
+    let main_preview = theme(MAIN_PREVIEW_THEME);
+    let resolved_background = color_of(&resolved, "app.background");
+    let window_background = color_of(&window_preview, "app.background");
+    let main_background = color_of(&main_preview, "app.background");
+    let resolved_input = color_of(&resolved, "panel.inputBackground");
+    let window_input = color_of(&window_preview, "panel.inputBackground");
+    assert_ne!(resolved_background, window_background);
+    assert_ne!(resolved_background, main_background);
+    assert_ne!(window_background, main_background);
+    assert_ne!(resolved_input, window_input);
+    let window_paints = |fill: egui::Color32| {
+        viewports
+            .borrow()
+            .outputs
+            .get(&viewport)
+            .is_some_and(|output| paints_backdrop(output, fill))
+    };
+
+    set_theme_editor(application, &window_owner, Some(WINDOW_PREVIEW_THEME));
+    let output = step_until(application, &context, "window preview", |_, _| {
+        window_paints(window_background)
+    });
+    assert!(paints_backdrop(&output, resolved_background));
+    assert!(!paints_backdrop(&output, window_background));
+    assert!(!window_paints(resolved_background));
+    {
+        let viewports = viewports.borrow();
+        let window_output = &viewports.outputs[&viewport];
+        assert!(paints_fill(window_output, window_input));
+        assert!(!paints_fill(window_output, resolved_input));
+    }
+    assert_eq!(application.shell.colors.background, resolved_background);
+    assert_eq!(
+        context.global_style().visuals.text_edit_bg_color(),
+        resolved_input
+    );
+    assert!(application.settings_state.preview_theme.is_none());
+
+    set_theme_editor(application, &main_owner, Some(MAIN_PREVIEW_THEME));
+    step_until(application, &context, "main preview", |_, output| {
+        paints_backdrop(output, main_background)
+    });
+    let output = step(application, &context, Vec::new());
+    assert!(paints_backdrop(&output, main_background));
+    assert!(window_paints(window_background));
+    assert!(!window_paints(main_background));
+    assert_eq!(application.shell.colors.background, main_background);
+
+    set_theme_editor(application, &window_owner, None);
+    step_until(application, &context, "window resolved", |_, _| {
+        window_paints(resolved_background)
+    });
+    let output = step(application, &context, Vec::new());
+    assert!(paints_backdrop(&output, main_background));
+    assert!(window_paints(resolved_background));
+    assert!(!window_paints(main_background));
+    assert!(!window_paints(window_background));
+    assert_eq!(application.shell.colors.background, main_background);
 }

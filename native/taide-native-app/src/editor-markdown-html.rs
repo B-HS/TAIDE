@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use dom_query::{Document, NodeRef};
 use taide_model::error::AppResult;
 use taide_native_editor::documentation::{
@@ -45,7 +47,60 @@ fn name(node: NodeRef<'_>) -> String {
         .unwrap_or_default()
 }
 
+/// Fragment targets of a preview, mapped to the index of the top-level block that contains the
+/// element, following the HTML "find a potential indicated element" order (id before `a[name]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Anchors {
+    ids: HashMap<String, usize>,
+    names: HashMap<String, usize>,
+}
+
+impl Anchors {
+    pub(crate) fn find(&self, fragment: &str) -> Option<usize> {
+        self.ids
+            .get(fragment)
+            .or_else(|| self.names.get(fragment))
+            .copied()
+    }
+
+    fn element(&mut self, node: NodeRef<'_>, block: usize) {
+        if let Some(id) = node.attr("id") {
+            self.ids.entry(id.to_string()).or_insert(block);
+        }
+        if name(node) == "a"
+            && let Some(anchor) = node.attr("name")
+        {
+            self.names.entry(anchor.to_string()).or_insert(block);
+        }
+    }
+
+    fn subtree(&mut self, node: NodeRef<'_>, block: usize) {
+        if !node.is_element()
+            || REMOVED_TAGS.contains(&name(node).as_str())
+            || node.has_attr("hidden")
+        {
+            return;
+        }
+        self.element(node, block);
+        for child in node.children_it(false) {
+            self.subtree(child, block);
+        }
+    }
+
+    fn extend(&mut self, nested: Self, offset: usize) {
+        for (anchor, block) in nested.ids {
+            self.ids.entry(anchor).or_insert(offset + block);
+        }
+        for (anchor, block) in nested.names {
+            self.names.entry(anchor).or_insert(offset + block);
+        }
+    }
+}
+
 fn target(value: &str, base: Option<&Url>, image: bool) -> Option<String> {
+    if base.is_none() && !image && value.starts_with('#') {
+        return Some(value.into());
+    }
     let uri = Url::parse(value)
         .or_else(|_| {
             base.ok_or(url::ParseError::RelativeUrlWithoutBase)?
@@ -277,6 +332,15 @@ fn marker_style(value: &str) -> Option<ListMarkerStyle> {
 }
 
 fn blocks(node: NodeRef<'_>, base: Option<&Url>, bold: bool) -> AppResult<Vec<Block>> {
+    anchored_blocks(node, base, bold, None)
+}
+
+fn anchored_blocks(
+    node: NodeRef<'_>,
+    base: Option<&Url>,
+    bold: bool,
+    mut anchors: Option<&mut Anchors>,
+) -> AppResult<Vec<Block>> {
     let mut output = Vec::new();
     let mut pending = Vec::new();
     let mut next_code_element = 0;
@@ -286,6 +350,9 @@ fn blocks(node: NodeRef<'_>, base: Option<&Url>, bold: bool) -> AppResult<Vec<Bl
             continue;
         }
         if !BLOCK_TAGS.contains(&tag.as_str()) {
+            if let Some(anchors) = anchors.as_deref_mut() {
+                anchors.subtree(child, output.len());
+            }
             inlines(
                 child,
                 base,
@@ -301,6 +368,13 @@ fn blocks(node: NodeRef<'_>, base: Option<&Url>, bold: bool) -> AppResult<Vec<Bl
             continue;
         }
         flush(&mut output, &mut pending);
+        if let Some(anchors) = anchors.as_deref_mut() {
+            match tag.as_str() {
+                "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "pre" | "ul"
+                | "ol" | "table" | "hr" => anchors.subtree(child, output.len()),
+                _ => anchors.element(child, output.len()),
+            }
+        }
         match tag.as_str() {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => output.push(Block::Heading {
                 level: tag.as_bytes()[1] - b'0',
@@ -385,14 +459,23 @@ fn blocks(node: NodeRef<'_>, base: Option<&Url>, bold: bool) -> AppResult<Vec<Bl
             }
             "table" => output.push(table::parse(child, base, bold)?),
             "hr" => output.push(Block::Rule),
-            _ => output.extend(blocks(child, base, bold)?),
+            _ => {
+                let mut nested = anchors.is_some().then(Anchors::default);
+                let children = anchored_blocks(child, base, bold, nested.as_mut())?;
+                if let Some(anchors) = anchors.as_deref_mut()
+                    && let Some(nested) = nested
+                {
+                    anchors.extend(nested, output.len());
+                }
+                output.extend(children);
+            }
         }
     }
     flush(&mut output, &mut pending);
     Ok(output)
 }
 
-pub(super) fn parse(source: &str, base: Option<&Url>) -> AppResult<RichDocument> {
+pub(super) fn parse(source: &str, base: Option<&Url>) -> AppResult<(RichDocument, Anchors)> {
     let document = Document::fragment(source);
     let mut pending = vec![(document.root(), 0)];
     while let Some((node, depth)) = pending.pop() {
@@ -401,7 +484,8 @@ pub(super) fn parse(source: &str, base: Option<&Url>) -> AppResult<RichDocument>
         }
         pending.extend(node.children_it(false).map(|child| (child, depth + 1)));
     }
-    let mut blocks = blocks(document.root(), base, false)?;
+    let mut anchors = Anchors::default();
+    let mut blocks = anchored_blocks(document.root(), base, false, Some(&mut anchors))?;
     crate::editor_markup::autolinks::apply(&mut blocks);
-    Ok(RichDocument { blocks })
+    Ok((RichDocument { blocks }, anchors))
 }
