@@ -7,9 +7,12 @@
 시작 집계(기능표 행 직접 집계): complete 516(git-61 포함) / 분모 579 (89.1%), 미완료 63.
 
 - [ ] L1 git-diff — git-40(refine·문자 강조·±·gutter·inline 줄 번호·정렬·overview ruler) → git-50(revert gutter, terminal-agent-68·shell-89·editor-76 판정) → git-42(showMoves·숨김 막대 세부, settings-28 git 부분)
+    - 1차 `37f6ddc1`(lane 브랜치, 리뷰 pass): git-50·terminal-agent-68·shell-89 complete. git-40·editor-76은 overview ruler, git-42는 breadcrumb 가상 문서 심볼 공급·커서 이동 펼침 잔여. 메인 판단: 커서 이동 펼침은 원본 동작이라 범위 포함. 결정 대기: 14 문서 3.3.8 원본 차이(전구 메뉴·편집기 사이 그림자·diff sticky scroll)의 행 추가 여부
+    - 2차 `wf_1172ce0e-0da`: overview ruler·커서 이동 펼침. breadcrumb 공급은 editor-langsvc 병합 뒤
 - [ ] L2 editor — editor-7 semantic token → 3.16 C 선택 발생 강조 + editor-15 → 3.16 A·B 새 행(editor-88~) + editor-34, settings-28 편집기 부분
 - [ ] L3 editor-langsvc — editor-57 J1·C1~C8·3.16 D·H1~H4(CSS/SCSS·HTML·JSON 순수 Rust), editor-16·49·32의 CSS/HTML 부분
-- [ ] L4 misc — editor-72·preview-5 → shell-5(1~3단계)·shell-3 앱 쪽 검사 → terminal-agent-19(1·2단계)·55·64 판정
+- [x] L4 misc — `c32ef946` 병합 `517af518`. terminal-agent-55·64 complete. editor-72(br·여백·fragment·목록 역할·kbd)·preview-5(HTML 외부 수정·이름 바꾸기 App 검사)·shell-5(보조 창 theme preview·WKWebView 배치)·shell-3(종료 결과 단위 검사)·terminal-agent-19(메인·보조 창 OptionAsAlt) partial. 리뷰 차단 1건(보조 창 HTML 검사 흔들림) 수정. 결정 대기: shell-5 보조 창 터미널 raw input을 위한 vendored egui-input 읽기 전용 조회 추가, editor-72 표 AccessKit(vendored egui)
+    - 2차 실행 `wf_4f954c10-7f4`(기준 `517af518`): editor-72 결정 7 A 잔여(2·3·5·7)와 preview-5 HTML 바이트 통합 검사
 - [ ] L5 commands-ui — 묶음 0·3 → 4·5 → 6 → 7(82 제외), settings-67·78
 - 2026-11-09 실행: 기준 `8df2a5e2`(editor-88~91 행 등록 포함), target은 기존 target APFS clone. run ID — git-diff `wf_e09d4e3d-dbc`, editor `wf_cff90270-729`, editor-langsvc `wf_e5ae7076-2d6`, misc `wf_df5a98df-709`, commands-ui `wf_29c6463d-94c`(재개: 같은 script + `resumeFromRunId`)
 - [ ] W6 commands-ui-43(편집기 액션) — L2·L3 병합 뒤
