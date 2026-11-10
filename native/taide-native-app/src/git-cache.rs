@@ -385,11 +385,14 @@ impl CacheKey for Key {
     }
 }
 
-/// Both texts of a diff with the line hunks between them.
+/// Both texts of a diff with the line hunks between them, the character changes inside them and
+/// the blocks moved across them.
 #[derive(Debug)]
 pub struct Diff {
     pub sides: taide_model::git::DiffSides,
     pub hunks: Vec<taide_native_ui::diff_view::Hunk>,
+    pub inner: Vec<taide_native_editor::diff_refine::RangeMapping>,
+    pub moves: Vec<taide_native_editor::diff_moves::MovedText>,
 }
 
 #[derive(Debug)]

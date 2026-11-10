@@ -634,6 +634,7 @@ self.apply_terminal_option_as_alt(ui.ctx(), native_window.as_deref());
 
 - `terminal-agent-68` "openDiff → Claude diff 탭(원본·제안 비교, 제안 편집, 수락·거절, 탭 닫힘 시 거절)", 현재 `partial`, 근거 묶음 `integrations`(기능표 361행).
 - 같은 기능 행(git 영역, 기능표 526-529행): git-49 `complete`(요청 수신·탭 생성·`ideAutoOpenDiff`), git-50 `partial`(표면, 남은 것: 수정 쪽 revert 표시와 git-40 공통 장식), git-51 `complete`(Accept/Reject), git-52 `partial`(탭 닫힘 처리, 남은 것: 보조 창 이동 뒤 응답 없음·보조 창 Accept App 검사).
+- 갱신(2026-11-09): git-52는 2026-11-04에, git-50은 2026-11-09 git-diff lane에서 complete가 되어 terminal-agent-68도 complete입니다. (d) 2·3단계 확인과 (e) 회귀가 통과했습니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-revert.md`).
 
 #### (b) 원본 TS 동작
 

@@ -221,6 +221,15 @@ pub enum Intent {
         request_id: String,
         content: Option<String>,
     },
+    /// Revert Block or Revert Selection on a Claude diff tab: modified-side byte ranges and the
+    /// original text replacing each, computed against the documents at these (original, modified)
+    /// revisions.
+    RevertClaudeDiff {
+        tab: TabId,
+        pane: PaneId,
+        revisions: (u64, u64),
+        edits: Vec<(std::ops::Range<usize>, String)>,
+    },
     /// Opens the invoking window's file history dialog for `path`.
     OpenFileHistory {
         project: ProjectId,

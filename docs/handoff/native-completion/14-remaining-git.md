@@ -392,6 +392,8 @@ git-38 complete(`tick_git_cache`의 `git_decorations.set`, 검사 `실제_app_�
 
 `git-40` Diff 렌더(side-by-side, 줄 단위 변경 하이라이트, 공백 변경도 diff, 읽기 전용, 자동 레이아웃, 언어별 하이라이트) — **partial**(기능표 517줄). 남은 범위(결정 4 A): 문자 단위 강조, ± 표시, diff overview ruler, inline 삭제 줄의 구문 색과 원본·수정 두 줄 번호 열(`g5-diff.md` 5절). editor-76 행의 남은 것과 같습니다.
 
+갱신(2026-11-09): 3.3.1~3.3.6 완료(`ED/diff-refine.rs` + oracle 340건, 문자 배경·±·gutter 배경·inline 원본 줄 번호 열(편집기 대신 직접 그린 열)·삭제 줄 구문 색·hunk 안 정렬, `docs/quality-assurance/2026-11-09-native-lane-git-diff-refine-render.md`). 남은 것은 3.3.7 overview ruler뿐이고 git-40은 partial입니다.
+
 #### (b) 원본 TS 동작
 
 - `TS/features/git/diff-view.tsx` 46-50줄: `monaco.editor.createDiffEditor(container, { automaticLayout: true, readOnly: true, ignoreTrimWhitespace: false })`, 이후 76줄 `updateOptions({ renderSideBySide })`, 80줄 `updateOptions({ hideUnchangedRegions: { enabled }, experimental: { showMoves } })`. 그 밖은 monaco 기본값입니다.
@@ -542,6 +544,8 @@ pub fn refine(
 
 `git-42` `editorDiffHideUnchangedRegions`/`editorDiffShowMoves` 설정이 diff에 반영 — **partial**(기능표 519줄). 남은 범위: `editorDiffShowMoves`(결정 6 A), 가장자리 끌기, 전부 펼친 뒤 다시 접기 glyph, 가장자리 hover 강조, 막대의 outline breadcrumb, diff 재계산 때 펼침 상태 재매핑. QA(`g5-diff.md` 5절)는 막대 그림자와 아래 펼침 스크롤 보정 자동 검사도 남은 것으로 적었습니다.
 
+갱신(2026-11-09): 3.4.1·3.4.2는 `f8cb76f0`, 3.4.3(showMoves 계산·표시·Compare·연결선)과 3.4.4의 1~5·7(끌기, hover, 그림자, tooltip, 다시 접기 glyph, breadcrumb 표시·누름)은 git-diff lane 3/3에서 구현했습니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-moves-hide.md`). 여전히 partial이고 남은 것은 breadcrumb의 심볼 출처(기존 편집기 심볼 공급을 재사용했으나 가상 diff 문서가 공급 대상 밖이라 실제 앱에서 비어 있음, 범위 결정 필요)와 3.4.4 6번 커서 이동 펼침(범위 확인 필요)입니다. 설계와 달라진 점: `MovedText.changes`는 `Vec<RangeMapping>`이 아니라 monaco처럼 줄 변경 묶음(`LineChange { original, modified, inner }`)이고, 그림자는 4px 그라데이션 mesh, tooltip은 앱 tooltip 경로 대신 egui `on_hover_text`입니다(revert 묶음 선례).
+
 #### (b) 원본 TS 동작
 
 - 설정 소비: `TS/shared/lib/diff-view-settings.ts` 12-15줄 `resolveDiffViewSettingsProps`(두 설정 기본 false)를 DiffPane·CommitFileDiff·충돌 비교가 같은 값으로 씁니다. ClaudeDiff는 적용하지 않습니다(`TS/widgets/claude-diff-pane/claude-diff-pane.tsx` 58줄, 옵션 `{ automaticLayout: true, readOnly: false }`만).
@@ -608,6 +612,8 @@ pub struct MovedText {
    - Compare: 위젯 임시 상태 `compare: Option<usize>`(이동 index). 켜지면 그 이동의 `changes`만 문자 장식으로 쓰고 일반 줄·문자 장식은 그리지 않습니다. 다시 누르면 해제.
 6. 색: `MOVE_BORDER = Color32::from_rgba_unmultiplied_const(0x8b, 0x8b, 0x8b, 0x9c)`, `MOVE_ACTIVE_BORDER = Color32::from_rgb(0xff, 0xa5, 0x00)`(원본 기본값, TAIDE 테마 매핑 없음).
 
+갱신(2026-11-09): 리뷰 반영으로 Compare 켜짐 배경은 `Colors.toggled_background` = `button.primaryBackground`(monaco `actionBar.toggledBackground`가 참조하는 `inputOption.activeBackground`를 TAIDE `theme.ts` 64가 덮음)이고, `moved_texts`는 변경이 2개 미만이면 계산을 건너뜁니다(한 변경 안에서 찾은 이동은 모두 같은 diff 안 이동이라 원본도 버림, 결과 동일). `with_hunks`는 그대로 매 읽기에서 부릅니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-moves-hide.md` 7절).
+
 ##### 3.4.4 숨김 막대 세부
 
 1. 띠를 `Sense::click_and_drag()`로 바꾸고 위젯 임시 상태에 `dragging: Option<(region_index, Edge, start_y, start_value, moved)>`를 둡니다. `drag_started`에서 기록, `dragged`이면 `|dy| > DRAG_THRESHOLD(2.0)`부터 원본 식으로 top/bottom을 바꾸고 아래 끌기는 영역 뒤 첫 줄의 y 변화만큼 양쪽 스크롤을 보정, `drag_stopped`에서 한 번도 2px를 넘지 않았으면 지금의 20줄 펼침.
@@ -651,6 +657,8 @@ cargo test --quiet --manifest-path native/taide-native-app/Cargo.toml --lib --lo
 #### (a) ID·기능·상태
 
 `git-50` ClaudeDiffPane 렌더(원본 = 디스크 파일, 수정 = 요청 내용(편집 가능), 언어 동기화) — **partial**(기능표 527줄). 남은 것: 수정 쪽 revert 화살표(결정 4 A)와 git-40 공통 장식.
+
+갱신(2026-11-09): git-50 complete. Revert Block·Revert Selection gutter를 구현했고(설계와 다른 점: `Request.modified_writable`·`ignore_trim_whitespace`, `Output.revert`가 줄 범위 대신 바이트 편집과 revision, intent `RevertClaudeDiff { tab, pane, revisions, edits }`, `is_current`는 성공한 계산의 revision 비교), 아이콘 색은 gutter 루트 `.monaco-editor`의 `editor.foreground` 상속으로 정적 확정했습니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-revert.md`). overview ruler는 git-40(3.3.7)에 남습니다.
 
 #### (b) 원본 TS 동작
 
@@ -702,6 +710,8 @@ cargo test --quiet --manifest-path native/taide-native-app/Cargo.toml --lib --lo
 
 - 위 검사와 기존 `claude_history_tests` 4개 통과, 3.3의 공통 장식 검사 통과.
 - 기능표 git-50 complete, editor-76·shell-89 claudeDiff 부분 근거 갱신. 애니메이션·색 확인 결과를 QA에 적습니다.
+
+갱신(2026-11-09): git-50 complete 판정에서 "3.3의 공통 장식" 중 3.3.1~3.3.6은 이 표면에도 적용·검사됐고, 3.3.7 overview ruler는 git-40 행으로 이관했습니다(기능표 git-50 비고에 명시, git-40 완료 때 ClaudeDiff 표면도 함께 확인).
 
 #### (g) 막는 요소
 

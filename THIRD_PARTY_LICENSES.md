@@ -559,6 +559,22 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   The same MIT text is retained
   in `native/taide-native-ui/LICENSE-MONACO-FIND`.
 
+- `src/diff-view.rs` adapts the revert gutter of the diff editor from Monaco
+  Editor 0.56.0 (MIT, Copyright (c) Microsoft Corporation): the item, button
+  placement and selection rules of
+  `editor/browser/widget/diffEditor/features/gutterFeature.js` and
+  `utils/editorGutter.js`, the column layout and `revertRangeMappings` of
+  `diffEditorWidget.js`, the menu entries of `diffEditor.contribution.js` and
+  the gutter rules of `style.css` in the same directory. The same MIT text is
+  retained in `native/taide-native-ui/LICENSE-MONACO-FIND`.
+  It also adapts the moved block display of `features/movedBlocksLinesFeature.js`
+  (connection tracks, arrows and the Compare toggle), the moved block decorations
+  of `components/diffEditorDecorations.js`, the alignment around other view
+  zones of `components/diffEditorViewZones/diffEditorViewZones.js`
+  (`computeRangeAlignment`, `getAdditionalLineHeights`), the collapsed region
+  edges, fold glyph and breadcrumbs of `features/hideUnchangedRegionsFeature.js`
+  and the `SymbolKinds.toIcon` table of `editor/common/languages.js`.
+
 ### Restored egui/eframe documentation assets
 
 - `native/taide-native-app/vendor/egui-input/assets/ferris.png` and
@@ -812,6 +828,31 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   the bracket pair parser in
   `model/bracketPairsTextModelPart/bracketPairsTree/parser.js`. The license
   text is the same `native/taide-native-editor/LICENSE-MONACO-SNIPPET`.
+
+- `src/diff-refine.rs` adapts the character level diff refinement of the diff
+  editor from Monaco Editor 0.56.0 (MIT, Copyright (c) Microsoft Corporation):
+  `refineDiff` of
+  `editor/common/diff/defaultLinesDiffComputer/defaultLinesDiffComputer.js`,
+  `toRangeMapping2` of `editor/common/diff/rangeMapping.js`,
+  `algorithms/diffAlgorithm.js`, `algorithms/dynamicProgrammingDiffing.js`,
+  `algorithms/myersDiffAlgorithm.js`, `linesSliceCharSequence.js` and
+  `optimizeSequenceDiffs`, `extendDiffsToEntireWordIfAppropriate`,
+  `removeShortMatches` and `removeVeryShortMatchingTextBetweenLongDiffs` of
+  `heuristicSequenceOptimizations.js` in the same directory. The reference
+  fixture records 340 cases produced by executing the installed original
+  code. The license text is the same
+  `native/taide-native-editor/LICENSE-MONACO-SNIPPET`.
+
+- `src/diff-moves.rs` adapts the moved block detection of the diff editor from
+  Monaco Editor 0.56.0 (MIT, Copyright (c) Microsoft Corporation):
+  `computeMovedLines.js` and `LineRangeFragment` of `utils.js` in
+  `editor/common/diff/defaultLinesDiffComputer/`, `computeMoves` of
+  `defaultLinesDiffComputer.js`, `lineRangeMappingFromRangeMappings` and
+  `getLineRangeMapping` of `editor/common/diff/rangeMapping.js`,
+  `LineRangeSet` of `editor/common/core/ranges/lineRange.js` and
+  `MonotonousArray` of `base/common/arraysFind.js`. The reference fixture
+  records 503 cases produced by executing the installed original code. The
+  license text is the same `native/taide-native-editor/LICENSE-MONACO-SNIPPET`.
 
 ---
 

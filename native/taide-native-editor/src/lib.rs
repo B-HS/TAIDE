@@ -30,6 +30,10 @@ pub mod decoration;
 #[path = "default-colors.rs"]
 pub mod default_colors;
 pub mod diagnostics;
+#[path = "diff-moves.rs"]
+pub mod diff_moves;
+#[path = "diff-refine.rs"]
+pub mod diff_refine;
 #[path = "display-injections.rs"]
 mod display_injections;
 #[path = "display-layout.rs"]

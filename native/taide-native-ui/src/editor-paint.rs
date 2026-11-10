@@ -89,6 +89,8 @@ pub(crate) struct Layers<'a> {
     pub(crate) gutter: Gutter,
     pub(crate) appearance: &'a EditorAppearance,
     pub(crate) decorations: &'a [FrameDecoration],
+    pub(crate) gutter_backgrounds: &'a [(Range<usize>, Color32)],
+    pub(crate) line_end_fills: &'a [(usize, Color32)],
 }
 
 impl Layers<'_> {
@@ -114,6 +116,8 @@ impl Layers<'_> {
         }
         self.line_backgrounds(row);
         self.range_overlays(row);
+        self.gutter_backgrounds(row);
+        self.line_end_fills(row);
     }
 
     pub(crate) fn row_content(&self, row: &Row, carets: &Carets<'_>) {
@@ -211,6 +215,39 @@ impl Layers<'_> {
                     Rect::from_x_y_ranges(self.text_rect.x_range(), self.row_band(row)),
                     0.0,
                     color32(color),
+                );
+            }
+        }
+    }
+
+    fn gutter_backgrounds(&self, row: &Row) {
+        for (lines, color) in self.gutter_backgrounds {
+            if lines.contains(&row.segment.line) {
+                self.painter.rect_filled(
+                    Rect::from_x_y_ranges(
+                        Rangef::new(self.rect.left(), self.text_rect.left()),
+                        self.row_band(row),
+                    ),
+                    0.0,
+                    *color,
+                );
+            }
+        }
+    }
+
+    fn line_end_fills(&self, row: &Row) {
+        if row.wraps {
+            return;
+        }
+        for (byte, color) in self.line_end_fills {
+            if row.segment.bytes.contains(byte) || *byte == row.segment.bytes.end {
+                self.text_painter.rect_filled(
+                    Rect::from_x_y_ranges(
+                        Rangef::new(row.caret_rect(*byte).left(), self.text_rect.right()),
+                        self.row_band(row),
+                    ),
+                    0.0,
+                    *color,
                 );
             }
         }
