@@ -141,7 +141,13 @@ fn 실제_markdown_같은_문서_앵커는_미리보기만_대상_블록으로_s
                 if text.galley.job.text == label && text.pos.x >= preview.left() =>
             {
                 Some((
-                    egui::Rect::from_min_size(text.pos, text.galley.size()),
+                    text.galley
+                        .rows
+                        .iter()
+                        .fold(egui::Rect::NOTHING, |rect, row| {
+                            rect.union(row.rect_without_leading_space())
+                        })
+                        .translate(text.pos.to_vec2()),
                     text.galley.job.sections[0].format.font_id.family.clone(),
                 ))
             }
@@ -1177,6 +1183,274 @@ fn 실제_markdown_lossy_readonly는_미리보기_scroll과_선택을_허용하�
         "readonly markdown closed",
         |application| !application.files.contains_key(&path),
     );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_markdown_중첩_code_raw_input_details는_원본_상자와_접힘을_그리고_입력하면_open_속성으로_돌아간다()
+ {
+    const CONTENT: &str = "intro\n\n<p><code>outer <code>inner</code> tail</code> <input type='text' value='typed'></p>\n\n<details><summary>Sum line</summary>\n\nBody text\n\n</details>\n";
+    const TYPED: &str = "x";
+    let mut fixture = fixture_with_view_state(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        None,
+        "original rust",
+    );
+    let path = PathBuf::from(&fixture.path).with_file_name("details.md");
+    std::fs::write(&path, CONTENT).unwrap();
+    let path = path.to_str().unwrap().to_owned();
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    assert!(application.submit(HostCommand::Editor(
+        crate::domains::editor::Command::OpenFileTab {
+            project: fixture.project.clone(),
+            pane: None,
+            path: path.clone(),
+            preview: false,
+        }
+    )));
+    wait(application, context, "details live view", |application| {
+        application.files.get(&path).is_some_and(|document| {
+            application
+                .store
+                .views()
+                .for_document(document.id)
+                .next()
+                .is_some()
+        })
+    });
+    let document = application.files[&path].id;
+    let view = application
+        .store
+        .views()
+        .for_document(document)
+        .next()
+        .unwrap()
+        .clone();
+    let pane = view.key.pane.clone();
+    paint(application, context, Vec::new());
+    toggle_preview(application, context, &pane);
+    let output = paint(application, context, Vec::new());
+    let preview = application
+        .editor_markdown
+        .geometry(context.viewport_id(), &pane)
+        .2
+        .unwrap();
+    let text_rect = |output: &egui::FullOutput, label: &str| {
+        output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text)
+                if text.galley.job.text == label && text.pos.x >= preview.left() =>
+            {
+                Some(
+                    text.galley
+                        .rows
+                        .iter()
+                        .fold(egui::Rect::NOTHING, |rect, row| {
+                            rect.union(row.rect_without_leading_space())
+                        })
+                        .translate(text.pos.to_vec2()),
+                )
+            }
+            _ => None,
+        })
+    };
+    let boxes = |output: &egui::FullOutput, label: &str| {
+        fn collect(shape: &egui::Shape, rects: &mut Vec<egui::Rect>) {
+            match shape {
+                egui::Shape::Rect(rect) if rect.fill.a() > 0 => rects.push(rect.rect),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        collect(shape, rects)
+                    }
+                }
+                _ => {}
+            }
+        }
+        let center = text_rect(output, label).unwrap().center();
+        let mut rects = Vec::new();
+        for shape in &output.shapes {
+            collect(&shape.shape, &mut rects);
+        }
+        rects
+            .into_iter()
+            .filter(|rect| rect.contains(center) && rect.width() < preview.width())
+            .count()
+    };
+    assert_eq!(boxes(&output, "inner"), 2);
+    assert_eq!(boxes(&output, "outer "), 1);
+    assert_eq!(boxes(&output, "typed"), 0);
+    assert!(preview_text_contains(
+        application,
+        context,
+        &pane,
+        &output,
+        "Sum line"
+    ));
+    assert!(!preview_text_contains(
+        application,
+        context,
+        &pane,
+        &output,
+        "Body text"
+    ));
+    let summary = text_rect(&output, "Sum line").unwrap().center();
+    for pressed in [true, false] {
+        paint(
+            application,
+            context,
+            vec![
+                egui::Event::PointerMoved(summary),
+                egui::Event::PointerButton {
+                    pos: summary,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    let output = paint(application, context, Vec::new());
+    assert!(preview_text_contains(
+        application,
+        context,
+        &pane,
+        &output,
+        "Body text"
+    ));
+    let output = paint(application, context, Vec::new());
+    assert!(preview_text_contains(
+        application,
+        context,
+        &pane,
+        &output,
+        "Body text"
+    ));
+    let body = crate::editor_context_menu::body(context, view.id).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    paint(application, context, vec![egui::Event::Text(TYPED.into())]);
+    assert_eq!(
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string(),
+        format!("{TYPED}{CONTENT}")
+    );
+    application
+        .editor_markdown
+        .expire_update(context.viewport_id(), &pane);
+    let output = paint(application, context, Vec::new());
+    assert!(preview_text_contains(
+        application,
+        context,
+        &pane,
+        &output,
+        &format!("{TYPED}intro")
+    ));
+    assert!(!preview_text_contains(
+        application,
+        context,
+        &pane,
+        &output,
+        "Body text"
+    ));
+    context.memory_mut(|memory| memory.request_focus(body));
+    paint(
+        application,
+        context,
+        key(
+            egui::Key::Z,
+            egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND,
+        ),
+    );
+    assert_eq!(
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string(),
+        CONTENT
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), CONTENT);
+    application
+        .editor_markdown
+        .expire_update(context.viewport_id(), &pane);
+    let output = paint(application, context, Vec::new());
+    assert!(preview_text_contains(
+        application,
+        context,
+        &pane,
+        &output,
+        "intro"
+    ));
+    assert!(
+        !preview_text_contains(application, context, &pane, &output, "Body text"),
+        "undo back to the expanded content keeps the open attribute"
+    );
+    paint(
+        application,
+        context,
+        key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    assert_ne!(
+        context.layer_id_at(summary).map(|layer| layer.order),
+        Some(egui::Order::Tooltip),
+        "the completion list from typing no longer covers the summary"
+    );
+    for pressed in [true, false] {
+        paint(
+            application,
+            context,
+            vec![
+                egui::Event::PointerMoved(summary),
+                egui::Event::PointerButton {
+                    pos: summary,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    let output = paint(application, context, Vec::new());
+    assert!(preview_text_contains(
+        application,
+        context,
+        &pane,
+        &output,
+        "Body text"
+    ));
+    toggle_preview(application, context, &pane);
+    toggle_preview(application, context, &pane);
+    let output = paint(application, context, Vec::new());
+    assert!(preview_text_contains(
+        application,
+        context,
+        &pane,
+        &output,
+        "Sum line"
+    ));
+    assert!(
+        !preview_text_contains(application, context, &pane, &output, "Body text"),
+        "reopening the preview keeps the open attribute"
+    );
+    application.request_tab_close(view.key.tab.clone());
+    application
+        .pending_tab_close
+        .as_mut()
+        .unwrap()
+        .automatic_choice = Some(crate::close_dialog::CloseChoice::Discard);
+    wait(application, context, "details closed", |application| {
+        !application.files.contains_key(&path)
+    });
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), CONTENT);
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }

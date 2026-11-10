@@ -294,6 +294,10 @@ fn collect<'a>(blocks: &'a [Block], sources: &mut HashSet<&'a str>) {
             | Block::Paragraph(contents)
             | Block::Heading { contents, .. } => collect_inline(contents, sources),
             Block::Quote(blocks) => collect(blocks, sources),
+            Block::Details { summary, body, .. } => {
+                collect_inline(summary, sources);
+                collect(body, sources);
+            }
             Block::List { items, .. } => {
                 for item in items {
                     collect(&item.blocks, sources);

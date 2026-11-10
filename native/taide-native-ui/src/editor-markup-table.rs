@@ -119,6 +119,10 @@ fn block_image_metrics(
                 contents: values, ..
             } => inline_image_metrics(values, provider, sizes),
             Block::Quote(values) => block_image_metrics(values, provider, sizes),
+            Block::Details { summary, body, .. } => {
+                inline_image_metrics(summary, provider, sizes);
+                block_image_metrics(body, provider, sizes)
+            }
             Block::List { items, .. } => {
                 for item in items {
                     block_image_metrics(&item.blocks, provider, sizes)

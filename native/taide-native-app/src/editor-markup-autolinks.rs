@@ -110,6 +110,10 @@ impl Autolinks {
                     contents: inlines, ..
                 } => self.inlines(inlines),
                 Block::Quote(blocks) => self.blocks(blocks),
+                Block::Details { summary, body, .. } => {
+                    self.inlines(summary);
+                    self.blocks(body);
+                }
                 Block::List { items, .. } => {
                     for item in items {
                         self.blocks(&mut item.blocks);

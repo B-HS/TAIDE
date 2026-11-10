@@ -1,5 +1,5 @@
 use egui::{Color32, FontId, RichText, Ui};
-use taide_native_editor::documentation::{Alignment, Block, Inline, RichDocument};
+use taide_native_editor::documentation::{Alignment, Block, Inline, InputKind, RichDocument, Span};
 
 use crate::editor_surface::EditorAppearance;
 
@@ -9,10 +9,15 @@ mod preview;
 #[path = "editor-markup-aligned.rs"]
 mod aligned;
 
+#[path = "editor-markup-code.rs"]
+mod code;
+
 const LIST_INDENT: f32 = 20.0;
 const CODE_PADDING: i8 = 5;
 const HEADING_SCALE: [f32; 6] = [2.0, 1.5, 1.17, 1.0, 0.83, 0.67];
 const HEADING_LINE_HEIGHT: f32 = 1.1;
+const INPUT_COLUMN_GLYPH: &str = "0";
+const PLACEHOLDER_OPACITY: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Colors {
@@ -173,9 +178,99 @@ fn inline_job(
             Inline::Image { dimensions, .. } => {
                 images += dimensions.width.unwrap_or_default() as f32;
             }
+            Inline::Input {
+                kind,
+                value,
+                size: columns,
+                ..
+            } => {
+                images += input_width(
+                    ui,
+                    *kind,
+                    value,
+                    *columns,
+                    inline_font(ui, Default::default(), appearance, size, weight, is_preview),
+                    is_preview,
+                );
+            }
         }
     }
     (job, images)
+}
+
+fn input_width(
+    ui: &Ui,
+    kind: InputKind,
+    value: &str,
+    columns: u32,
+    font: FontId,
+    is_preview: bool,
+) -> f32 {
+    let text_width = |text: &str| {
+        ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(text.into(), font.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+    };
+    match kind {
+        InputKind::Text => columns as f32 * text_width(INPUT_COLUMN_GLYPH),
+        InputKind::Button => text_width(value),
+        InputKind::Checkbox | InputKind::Radio if is_preview => preview::TASK_ICON_SIZE,
+        InputKind::Checkbox | InputKind::Radio => ui.spacing().icon_width,
+    }
+}
+
+fn input(
+    ui: &mut Ui,
+    contents: (InputKind, bool, &str, &str, u32),
+    font: FontId,
+    colors: Colors,
+    line_height: f32,
+    is_preview: bool,
+) {
+    let (kind, checked, value, placeholder, columns) = contents;
+    if matches!(kind, InputKind::Checkbox | InputKind::Radio) {
+        ui.scope(|ui| {
+            if is_preview {
+                ui.spacing_mut().icon_width = preview::TASK_ICON_SIZE;
+                ui.spacing_mut().interact_size.y = preview::TASK_ICON_SIZE;
+            }
+            if kind == InputKind::Checkbox {
+                ui.add_enabled(false, egui::Checkbox::without_text(&mut checked.clone()));
+            } else {
+                ui.add_enabled(false, egui::RadioButton::new(checked, ()));
+            }
+        });
+        return;
+    }
+    let width = input_width(ui, kind, value, columns, font.clone(), is_preview);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, line_height), egui::Sense::hover());
+    let (label, color) = if value.is_empty() {
+        (
+            placeholder,
+            colors.foreground.gamma_multiply(PLACEHOLDER_OPACITY),
+        )
+    } else {
+        (value, colors.foreground)
+    };
+    if !label.is_empty() {
+        let galley = ui.fonts_mut(|fonts| fonts.layout_no_wrap(label.into(), font, color));
+        let position = if kind == InputKind::Button {
+            egui::Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size())
+        } else {
+            egui::Align2::LEFT_CENTER.anchor_size(rect.left_center(), galley.size())
+        };
+        ui.painter()
+            .with_clip_rect(rect.intersect(ui.clip_rect()))
+            .galley(position.min, galley, color);
+    }
+    response.widget_info(|| match kind {
+        InputKind::Button => egui::WidgetInfo::labeled(egui::WidgetType::Button, false, value),
+        _ => egui::WidgetInfo::text_edit(false, "", value, placeholder),
+    });
 }
 
 fn code_job(
@@ -241,6 +336,10 @@ fn block_width(
                 block_width(ui, blocks, appearance, provider)
                     + LIST_INDENT
                     + f32::from(CODE_PADDING) * 2.0
+            }
+            Block::Details { summary, body, .. } => {
+                inline_width(ui, summary, appearance, appearance.font.size, false)
+                    .max(block_width(ui, body, appearance, provider))
             }
             Block::List { items, .. } => {
                 items
@@ -341,6 +440,27 @@ fn blocks(
                             blocks(ui, contents, appearance, colors, provider)
                         });
                     });
+            }
+            Block::Details {
+                summary,
+                body,
+                open,
+            } => {
+                inlines(
+                    ui,
+                    summary,
+                    appearance,
+                    colors,
+                    provider,
+                    appearance.font.size,
+                    false,
+                    false,
+                    TextWeight::Normal,
+                    false,
+                );
+                if *open {
+                    blocks(ui, body, appearance, colors, provider)
+                }
             }
             Block::List {
                 start,
@@ -444,6 +564,53 @@ fn blocks(
     }
 }
 
+fn span_text(
+    ui: &Ui,
+    span: &Span,
+    appearance: &EditorAppearance,
+    colors: Colors,
+    (size, line_height, weight): (f32, f32, TextWeight),
+    code_frame: bool,
+    is_preview: bool,
+) -> RichText {
+    let mut text = RichText::new(&span.text)
+        .font(inline_font(
+            ui, span.style, appearance, size, weight, is_preview,
+        ))
+        .color(colors.foreground)
+        .line_height(Some(line_height));
+    if span.style.italic {
+        text = text.italics();
+    }
+    if span.style.strike {
+        text = text.strikethrough();
+    }
+    if span.style.code && !code_frame && !is_preview {
+        text = text.background_color(colors.code_background);
+    }
+    if span.link.is_some() {
+        text = text.color(colors.link).underline();
+    }
+    text
+}
+
+fn show_span(ui: &mut Ui, span: &Span, text: RichText, provider: &mut (impl Provider + ?Sized)) {
+    let label = egui::Label::new(text).selectable(true);
+    let Some(link) = &span.link else {
+        ui.add(label);
+        return;
+    };
+    let response = ui.add(label.sense(egui::Sense::click()));
+    ui.ctx()
+        .register_pointer_preserves_keyboard_focus(response.id);
+    if response.clicked() {
+        provider.open_link(ui, &link.target);
+    }
+    if !link.title.is_empty() {
+        response.on_hover_text(&link.title);
+    }
+}
+
 fn inlines(
     ui: &mut Ui,
     contents: &[Inline],
@@ -463,66 +630,73 @@ fn inlines(
         } else {
             appearance.line_height
         };
+        let parents = code::parents(contents);
         let mut grouped_until = 0;
         let mut is_row_empty = true;
         for (index, inline) in contents.iter().enumerate() {
-            if index < grouped_until { continue; }
-            if code_frame && let Inline::Text(span) = inline && span.style.code && let Some(element) = span.code_element {
-                let count = contents[index..].iter().take_while(|inline| matches!(inline, Inline::Text(span) if span.code_element == Some(element))).count();
-                if count > 1 {
-                    egui::Frame::new().fill(colors.code_background).corner_radius(preview::CORNER_RADIUS).inner_margin(preview::INLINE_CODE_PADDING).show(ui, |ui| inlines(ui, &contents[index..index+count], appearance, colors, provider, size, heading, false, weight, true));
-                    grouped_until = index + count;
-                    is_row_empty = false;
-                    continue;
-                }
+            if index < grouped_until {
+                continue;
+            }
+            if code_frame
+                && let Inline::Text(span) = inline
+                && span.style.code
+                && let Some(element) = span.code_element
+                && let Some(&root) = code::chain(&parents, element).last()
+            {
+                let count = code::group_len(&parents, &contents[index..], root).max(1);
+                let mut show_code_span = |ui: &mut Ui, span: &Span| {
+                    let text = span_text(
+                        ui,
+                        span,
+                        appearance,
+                        colors,
+                        (size, line_height, weight),
+                        code_frame,
+                        is_preview,
+                    );
+                    let (origin, galley) = code::wrapped_galley(ui, &text);
+                    show_span(ui, span, text, provider);
+                    code::rows(origin, &galley)
+                };
+                code::show(
+                    ui,
+                    &contents[index..index + count],
+                    root,
+                    &parents,
+                    colors.code_background,
+                    &mut show_code_span,
+                );
+                grouped_until = index + count;
+                is_row_empty = false;
+                continue;
             }
             match inline {
                 Inline::Text(span) => {
-                    let mut text = RichText::new(&span.text)
-                        .font(inline_font(
-                            ui, span.style, appearance, size, weight, is_preview,
-                        ))
-                        .color(colors.foreground)
-                        .line_height(Some(line_height));
-                    if span.style.italic {
-                        text = text.italics();
-                    }
-                    if span.style.strike {
-                        text = text.strikethrough();
-                    }
-                    if span.style.code && !code_frame && !is_preview {
-                        text = text.background_color(colors.code_background);
-                    }
-                    let label = match &span.link {
-                        Some(_) => egui::Label::new(text.color(colors.link).underline())
-                            .selectable(true)
-                            .sense(egui::Sense::click()),
-                        None => egui::Label::new(text).selectable(true),
-                    };
-                    let response = if span.style.code
-                        && code_frame
-                        && (span.code_element.is_some() || !is_preview)
-                    {
-                        egui::Frame::new()
-                            .fill(colors.code_background)
-                            .corner_radius(preview::CORNER_RADIUS)
-                            .inner_margin(preview::INLINE_CODE_PADDING)
-                            .show(ui, |ui| ui.add(label))
-                            .inner
-                    } else {
-                        ui.add(label)
-                    };
-                    if let Some(link) = &span.link {
-                        ui.ctx()
-                            .register_pointer_preserves_keyboard_focus(response.id);
-                        if response.clicked() {
-                            provider.open_link(ui, &link.target);
-                        }
-                        if !link.title.is_empty() {
-                            response.on_hover_text(&link.title);
-                        }
-                    }
+                    let text = span_text(
+                        ui,
+                        span,
+                        appearance,
+                        colors,
+                        (size, line_height, weight),
+                        code_frame,
+                        is_preview,
+                    );
+                    show_span(ui, span, text, provider);
                 }
+                Inline::Input {
+                    kind,
+                    checked,
+                    value,
+                    placeholder,
+                    size: columns,
+                } => input(
+                    ui,
+                    (*kind, *checked, value, placeholder, *columns),
+                    inline_font(ui, Default::default(), appearance, size, weight, is_preview),
+                    colors,
+                    line_height,
+                    is_preview,
+                ),
                 Inline::Image {
                     source,
                     title,

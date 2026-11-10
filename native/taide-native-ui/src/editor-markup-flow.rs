@@ -15,7 +15,7 @@ pub(super) fn has_content(contents: &[Inline]) -> bool {
             .text
             .chars()
             .any(|character| !character.is_ascii_whitespace()),
-        Inline::Image { .. } | Inline::Break => true,
+        Inline::Image { .. } | Inline::Break | Inline::Input { .. } => true,
     })
 }
 
@@ -53,6 +53,11 @@ pub(super) fn edges(block: &Block) -> Edges {
             through: false,
         },
         Block::Quote(contents) => group(contents),
+        Block::Details { body, open, .. } => Edges {
+            top: 0.0,
+            bottom: if *open { group(body).bottom } else { 0.0 },
+            through: false,
+        },
         Block::List { items, .. } => {
             let top = items
                 .first()

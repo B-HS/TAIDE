@@ -751,6 +751,7 @@ fn 코드_요소의_강조와_링크는_같은_프레임을_공유한다() {
             },
             link,
             code_element: Some(id),
+            code_parent: None,
         })
     };
     let document = RichDocument {
@@ -805,10 +806,12 @@ fn 코드_요소의_강조와_링크는_같은_프레임을_공유한다() {
             .find_map(|shape| match &shape.shape {
                 egui::Shape::Text(text) if text.galley.job.text == label => {
                     Some(text.galley.rows.iter().fold(Rect::NOTHING, |rect, row| {
-                        rect.union(
-                            row.rect_without_leading_space()
-                                .translate(text.pos.to_vec2()),
-                        )
+                        row.glyphs.iter().fold(rect, |rect, glyph| {
+                            rect.union(
+                                content_rect(glyph)
+                                    .translate(text.pos.to_vec2() + row.pos.to_vec2()),
+                            )
+                        })
                     }))
                 }
                 _ => None,
@@ -866,6 +869,7 @@ fn 인라인_코드_프레임은_원본_둥근_배경과_링크_클릭을_보존
                 target: TARGET.into(),
                 title: String::new(),
             }),
+            code_parent: None,
         })])],
     };
     let mut links = Links::default();
@@ -921,6 +925,7 @@ fn 미리보기_kbd와_samp는_코드_요소가_아니라_배경_없이_monospac
                 ..Default::default()
             },
             link: None,
+            code_parent: None,
         })
     };
     let paint = |contents: Vec<Inline>| {
@@ -2614,5 +2619,656 @@ fn 미리보기_목록은_list와_listitem_접근성_역할로_항목을_묶는�
             .iter()
             .filter(|(_, node)| node.role() == Role::ListItem)
             .all(|(_, item)| !item.children().is_empty())
+    );
+}
+
+fn code_fragments(output: &egui::FullOutput) -> Vec<(usize, egui::epaint::RectShape)> {
+    fn collect(
+        shape: &egui::Shape,
+        index: usize,
+        found: &mut Vec<(usize, egui::epaint::RectShape)>,
+    ) {
+        match shape {
+            egui::Shape::Rect(rect) if rect.fill == colors().code_background => {
+                found.push((index, rect.clone()))
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, index, found)
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for (index, shape) in output.shapes.iter().enumerate() {
+        collect(&shape.shape, index, &mut found);
+    }
+    found
+}
+
+fn glyph_rects(output: &egui::FullOutput, label: &str) -> Vec<Rect> {
+    let mut rects = Vec::new();
+    for shape in &output.shapes {
+        let egui::Shape::Text(text) = &shape.shape else {
+            continue;
+        };
+        if text.galley.job.text != label {
+            continue;
+        }
+        for row in &text.galley.rows {
+            for glyph in row.glyphs.iter().filter(|glyph| !glyph.chr.is_whitespace()) {
+                rects.push(content_rect(glyph).translate(text.pos.to_vec2() + row.pos.to_vec2()));
+            }
+        }
+    }
+    rects
+}
+
+fn content_rect(glyph: &egui::epaint::text::Glyph) -> Rect {
+    Rect::from_min_size(
+        glyph.pos - egui::vec2(0.0, glyph.font_ascent),
+        egui::vec2(glyph.advance_width, glyph.font_height),
+    )
+}
+
+#[test]
+fn 미리보기_줄을_넘는_혼합_code는_줄마다_배경을_나누고_시작과_끝_조각만_여백과_둥근_모서리를_쓴다()
+{
+    use taide_native_editor::documentation::Style;
+    const PADDING_X: f32 = 4.0;
+    const PADDING_Y: f32 = 2.0;
+    const RADIUS: u8 = 4;
+    const LEAD: &str = "lead ";
+    const REGULAR: &str = "alpha beta gamma delta epsilon zeta ";
+    const BOLD: &str = "eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau";
+    let code = |label: &str, bold| {
+        Inline::Text(Span {
+            text: label.into(),
+            style: Style {
+                code: true,
+                bold,
+                ..Default::default()
+            },
+            code_element: Some(0),
+            ..Default::default()
+        })
+    };
+    let document = RichDocument {
+        blocks: vec![Block::Paragraph(
+            [text(LEAD), vec![code(REGULAR, false), code(BOLD, true)]].concat(),
+        )],
+    };
+    let context = Context::default();
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        },
+        |ui| show_preview(ui, &document, &appearance(), colors(), &mut Preview),
+    );
+    output.textures_delta.clear();
+    let pixel = 1.0 / context.pixels_per_point();
+    let mut fragments = code_fragments(&output)
+        .into_iter()
+        .map(|(_, shape)| shape)
+        .collect::<Vec<_>>();
+    fragments.sort_by(|left, right| left.rect.top().total_cmp(&right.rect.top()));
+    assert!(fragments.len() >= 2, "{fragments:?}");
+    let glyphs = [glyph_rects(&output, REGULAR), glyph_rects(&output, BOLD)].concat();
+    let lead = glyph_rects(&output, LEAD)[0];
+    let last_index = fragments.len() - 1;
+    for (index, fragment) in fragments.iter().enumerate() {
+        let is_first = index == 0;
+        let is_last = index == last_index;
+        let radius = fragment.corner_radius;
+        assert_eq!(
+            [radius.nw, radius.sw, radius.ne, radius.se],
+            [
+                if is_first { RADIUS } else { 0 },
+                if is_first { RADIUS } else { 0 },
+                if is_last { RADIUS } else { 0 },
+                if is_last { RADIUS } else { 0 },
+            ],
+            "fragment {index}"
+        );
+        let line = glyphs
+            .iter()
+            .filter(|glyph| fragment.rect.y_range().contains(glyph.center().y))
+            .fold(Rect::NOTHING, |line, glyph| line.union(*glyph));
+        assert!(line.is_positive(), "fragment {index} has no glyphs");
+        let expected = Rect::from_min_max(
+            egui::pos2(
+                line.left() - if is_first { PADDING_X } else { 0.0 },
+                line.top() - PADDING_Y,
+            ),
+            egui::pos2(
+                line.right() + if is_last { PADDING_X } else { 0.0 },
+                line.bottom() + PADDING_Y,
+            ),
+        );
+        for (actual, expected) in [
+            (fragment.rect.left(), expected.left()),
+            (fragment.rect.top(), expected.top()),
+            (fragment.rect.right(), expected.right()),
+            (fragment.rect.bottom(), expected.bottom()),
+        ] {
+            assert!(
+                (actual - expected).abs() <= pixel,
+                "fragment {index}: {:?} != {expected:?}",
+                fragment.rect
+            );
+        }
+    }
+    for pair in fragments.windows(2) {
+        assert!(
+            pair[1].rect.top() >= pair[0].rect.bottom(),
+            "{:?} overlaps {:?}",
+            pair[0].rect,
+            pair[1].rect
+        );
+        assert!((pair[1].rect.left() - lead.left()).abs() <= pixel);
+    }
+    assert!(glyphs.iter().all(|glyph| {
+        fragments
+            .iter()
+            .any(|fragment| fragment.rect.contains_rect(*glyph))
+    }));
+}
+
+fn text_shape(output: &egui::FullOutput, label: &str) -> (usize, Rect, f32) {
+    output
+        .shapes
+        .iter()
+        .enumerate()
+        .find_map(|(index, shape)| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == label => {
+                let row = &text.galley.rows[0];
+                Some((
+                    index,
+                    Rect::from_min_size(text.pos, text.galley.size()),
+                    text.pos.x + row.pos.x + row.glyphs[0].pos.x,
+                ))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{label}"))
+}
+
+#[test]
+fn 미리보기_중첩_code는_바깥_상자_안에_안쪽_상자를_그리고_상자마다_시작과_끝에_여백을_둔다() {
+    use taide_native_editor::documentation::Style;
+    const PADDING_X: f32 = 4.0;
+    const RADIUS: u8 = 4;
+    let code = |label: &str, element, parent| {
+        Inline::Text(Span {
+            text: label.into(),
+            style: Style {
+                code: true,
+                ..Default::default()
+            },
+            code_element: Some(element),
+            code_parent: parent,
+            ..Default::default()
+        })
+    };
+    let document = RichDocument {
+        blocks: vec![Block::Paragraph(
+            [
+                text("before "),
+                vec![
+                    code("outer ", 0, None),
+                    code("inner", 1, Some(0)),
+                    code(" tail", 0, None),
+                ],
+            ]
+            .concat(),
+        )],
+    };
+    let context = Context::default();
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        },
+        |ui| show_preview(ui, &document, &appearance(), colors(), &mut Preview),
+    );
+    output.textures_delta.clear();
+    let pixel = 1.0 / context.pixels_per_point();
+    let mut fragments = code_fragments(&output);
+    assert_eq!(fragments.len(), 2, "{fragments:?}");
+    fragments.sort_by(|left, right| left.1.rect.left().total_cmp(&right.1.rect.left()));
+    let (outer_index, outer) = (fragments[0].0, &fragments[0].1);
+    let (inner_index, inner) = (fragments[1].0, &fragments[1].1);
+    for fragment in [outer, inner] {
+        assert_eq!(fragment.corner_radius, egui::CornerRadius::same(RADIUS));
+    }
+    let (outer_text_index, outer_text, outer_pen) = text_shape(&output, "outer ");
+    let (inner_text_index, inner_text, inner_pen) = text_shape(&output, "inner");
+    let (_, tail_text, tail_pen) = text_shape(&output, " tail");
+    for (actual, expected) in [
+        (outer.rect.left(), outer_pen - PADDING_X),
+        (inner.rect.left(), outer_text.right()),
+        (inner_pen, inner.rect.left() + PADDING_X),
+        (inner.rect.right(), inner_text.right() + PADDING_X),
+        (tail_pen, inner.rect.right()),
+        (outer.rect.right(), tail_text.right() + PADDING_X),
+        (inner.rect.top(), outer.rect.top()),
+        (inner.rect.bottom(), outer.rect.bottom()),
+    ] {
+        assert!(
+            (actual - expected).abs() <= pixel,
+            "{actual} != {expected}: outer={:?} inner={:?}",
+            outer.rect,
+            inner.rect
+        );
+    }
+    assert!(outer_index < outer_text_index);
+    assert!(outer_index < inner_index);
+    assert!(inner_index < inner_text_index);
+}
+
+#[test]
+fn 미리보기_raw_input은_text와_button을_테두리와_배경_없는_상자로_checkbox와_radio를_기본_모양으로_그린다()
+ {
+    use egui::accesskit::{Role, Toggled};
+    use taide_native_editor::documentation::InputKind;
+    const DEFAULT_SIZE: u32 = 20;
+    const SHORT_SIZE: u32 = 5;
+    const PLACEHOLDER_OPACITY: f32 = 0.5;
+    const TYPED: &str = "typed";
+    const HINT: &str = "hint";
+    const SEND: &str = "Send";
+    let input = |kind, checked, value: &str, placeholder: &str, size| Inline::Input {
+        kind,
+        checked,
+        value: value.into(),
+        placeholder: placeholder.into(),
+        size,
+    };
+    let document = RichDocument {
+        blocks: vec![Block::Paragraph(
+            [
+                text("name "),
+                vec![input(InputKind::Text, false, TYPED, "", DEFAULT_SIZE)],
+                text(" "),
+                vec![
+                    input(InputKind::Text, false, "", HINT, SHORT_SIZE),
+                    input(InputKind::Button, false, SEND, "", DEFAULT_SIZE),
+                    input(InputKind::Checkbox, true, "", "", DEFAULT_SIZE),
+                    input(InputKind::Radio, false, "", "", DEFAULT_SIZE),
+                ],
+                text(" end"),
+            ]
+            .concat(),
+        )],
+    };
+    let context = Context::default();
+    context.enable_accesskit();
+    let mut zero_width = 0.0;
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        },
+        |ui| {
+            zero_width = ui.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(
+                        "0".into(),
+                        FontId::proportional(PARAGRAPH_SIZE),
+                        Color32::WHITE,
+                    )
+                    .size()
+                    .x
+            });
+            show_preview(ui, &document, &appearance(), colors(), &mut Preview)
+        },
+    );
+    output.textures_delta.clear();
+    let pixel = 1.0 / context.pixels_per_point();
+    for (label, color) in [
+        (TYPED, colors().foreground),
+        (
+            HINT,
+            colors().foreground.gamma_multiply(PLACEHOLDER_OPACITY),
+        ),
+        (SEND, colors().foreground),
+    ] {
+        let shape = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == label => Some(text),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{label}"));
+        assert_eq!(shape.fallback_color, color, "{label}");
+        let center = Rect::from_min_size(shape.pos, shape.galley.size()).center();
+        assert!(
+            !output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect.contains(center))),
+            "{label} has a box"
+        );
+    }
+    let tree = output.platform_output.accesskit_update.as_ref().unwrap();
+    let nodes = |role| {
+        tree.nodes
+            .iter()
+            .filter(move |(_, node)| node.role() == role)
+            .map(|(_, node)| node)
+            .collect::<Vec<_>>()
+    };
+    let mut text_inputs = nodes(Role::TextInput)
+        .into_iter()
+        .map(|node| {
+            let bounds = node.bounds().unwrap();
+            (
+                node.value().unwrap_or_default().to_owned(),
+                node.placeholder().unwrap_or_default().to_owned(),
+                (bounds.x1 - bounds.x0) as f32,
+                node.is_disabled(),
+            )
+        })
+        .collect::<Vec<_>>();
+    text_inputs.sort_by(|left, right| left.0.cmp(&right.0));
+    assert_eq!(text_inputs.len(), 2);
+    for ((value, placeholder, width, is_disabled), (expected_value, expected_placeholder, size)) in
+        text_inputs
+            .into_iter()
+            .zip([("", HINT, SHORT_SIZE), (TYPED, "", DEFAULT_SIZE)])
+    {
+        assert_eq!(value, expected_value);
+        assert_eq!(placeholder, expected_placeholder);
+        assert!(is_disabled);
+        assert!(
+            (width - zero_width * size as f32).abs() <= pixel,
+            "{width} for size {size}"
+        );
+    }
+    let buttons = nodes(Role::Button);
+    assert_eq!(buttons.len(), 1);
+    assert_eq!(buttons[0].label(), Some(SEND));
+    let checkboxes = nodes(Role::CheckBox);
+    assert_eq!(checkboxes.len(), 1);
+    assert_eq!(checkboxes[0].toggled(), Some(Toggled::True));
+    assert!(checkboxes[0].is_disabled());
+    let radios = nodes(Role::RadioButton);
+    assert_eq!(radios.len(), 1);
+    assert_eq!(radios[0].toggled(), Some(Toggled::False));
+    assert!(radios[0].is_disabled());
+    let name = text_shape(&output, "name ").1;
+    let end = text_shape(&output, " end").1;
+    assert!(
+        (end.top() - name.top()).abs() <= pixel,
+        "inputs stay on one line"
+    );
+}
+
+#[test]
+fn 미리보기_details는_접힌_summary와_펼침_표식을_그리고_클릭으로_토글하며_내용이_바뀌면_open_속성으로_돌아간다()
+ {
+    const CLOSED_MARKER: char = '\u{25b8}';
+    const OPEN_MARKER: char = '\u{25be}';
+    const PARAGRAPH_MARGIN: f32 = 8.0;
+    const SUMMARY: &str = "Summary line";
+    const BODY: &str = "Hidden body";
+    let details = |open, after: &str| RichDocument {
+        blocks: vec![
+            Block::Details {
+                summary: text(SUMMARY),
+                body: vec![Block::Paragraph(text(BODY))],
+                open,
+            },
+            Block::Paragraph(text(after)),
+        ],
+    };
+    let context = Context::default();
+    let paint = |document: &RichDocument, events: Vec<egui::Event>| {
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                events,
+                ..Default::default()
+            },
+            |ui| show_preview(ui, document, &appearance(), colors(), &mut Preview),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let has_text = |output: &egui::FullOutput, label: &str| {
+        output.shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == label),
+        )
+    };
+    let has_marker = |output: &egui::FullOutput, marker: char| {
+        output.shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains(marker)),
+        )
+    };
+    let click = |document: &RichDocument, output: &egui::FullOutput| {
+        let position = text_shape(output, SUMMARY).1.center();
+        for pressed in [true, false] {
+            paint(
+                document,
+                vec![
+                    egui::Event::PointerMoved(position),
+                    egui::Event::PointerButton {
+                        pos: position,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        paint(document, Vec::new())
+    };
+    let pixel = 1.0 / context.pixels_per_point();
+    let closed = details(false, "after");
+    let output = paint(&closed, Vec::new());
+    assert!(has_text(&output, SUMMARY));
+    assert!(has_marker(&output, CLOSED_MARKER));
+    assert!(!has_marker(&output, OPEN_MARKER));
+    assert!(!has_text(&output, BODY));
+    let summary = text_shape(&output, SUMMARY).1;
+    let gap = text_shape(&output, "after").1.top() - summary.bottom();
+    assert!((gap - PARAGRAPH_MARGIN).abs() <= pixel, "closed gap {gap}");
+    let output = click(&closed, &output);
+    assert!(has_text(&output, BODY));
+    assert!(has_marker(&output, OPEN_MARKER));
+    assert!(!has_marker(&output, CLOSED_MARKER));
+    let body = text_shape(&output, BODY).1;
+    for (gap, label) in [
+        (body.top() - summary.bottom(), "summary to body"),
+        (
+            text_shape(&output, "after").1.top() - body.bottom(),
+            "body to after",
+        ),
+    ] {
+        assert!((gap - PARAGRAPH_MARGIN).abs() <= pixel, "{label} {gap}");
+    }
+    let output = paint(&closed, Vec::new());
+    assert!(
+        has_text(&output, BODY),
+        "unchanged content keeps the toggle"
+    );
+    let output = click(&closed, &output);
+    assert!(!has_text(&output, BODY));
+    let output = click(&closed, &output);
+    assert!(has_text(&output, BODY));
+    let changed = details(false, "changed after");
+    let output = paint(&changed, Vec::new());
+    assert!(
+        !has_text(&output, BODY),
+        "changed content restores open=false"
+    );
+    let opened = details(true, "after");
+    let output = paint(&opened, Vec::new());
+    assert!(has_text(&output, BODY));
+    let output = click(&opened, &output);
+    assert!(!has_text(&output, BODY));
+    let output = paint(&details(true, "changed after"), Vec::new());
+    assert!(
+        has_text(&output, BODY),
+        "changed content restores open=true"
+    );
+}
+
+const DETAILS_SUMMARY: &str = "Summary line";
+const DETAILS_BODY: &str = "Hidden body";
+
+fn closed_details(after: &str) -> RichDocument {
+    RichDocument {
+        blocks: vec![
+            Block::Details {
+                summary: text(DETAILS_SUMMARY),
+                body: vec![Block::Paragraph(text(DETAILS_BODY))],
+                open: false,
+            },
+            Block::Paragraph(text(after)),
+        ],
+    }
+}
+
+fn paint_preview(
+    context: &Context,
+    document: Option<&RichDocument>,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            if let Some(document) = document {
+                show_preview(ui, document, &appearance(), colors(), &mut Preview)
+            }
+        },
+    );
+    output.textures_delta.clear();
+    output
+}
+
+fn has_details_body(output: &egui::FullOutput) -> bool {
+    output.shapes.iter().any(
+        |shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == DETAILS_BODY),
+    )
+}
+
+fn click_preview(context: &Context, document: &RichDocument, position: egui::Pos2) {
+    for pressed in [true, false] {
+        paint_preview(
+            context,
+            Some(document),
+            vec![
+                egui::Event::PointerMoved(position),
+                egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+}
+
+#[test]
+fn 미리보기_details_펼침은_다른_내용이나_미리보기를_그리지_않은_프레임을_거치면_open_속성으로_돌아간다()
+ {
+    let context = Context::default();
+    let original = closed_details("after");
+    let output = paint_preview(&context, Some(&original), Vec::new());
+    assert!(!has_details_body(&output));
+    let summary = text_shape(&output, DETAILS_SUMMARY).1.center();
+    let expand = || {
+        click_preview(&context, &original, summary);
+        assert!(has_details_body(&paint_preview(
+            &context,
+            Some(&original),
+            Vec::new()
+        )));
+    };
+    expand();
+    paint_preview(&context, Some(&closed_details("changed after")), Vec::new());
+    assert!(
+        !has_details_body(&paint_preview(&context, Some(&original), Vec::new())),
+        "returning to the earlier content restores open=false"
+    );
+    expand();
+    let other_tab = RichDocument {
+        blocks: vec![Block::Paragraph(text("other tab"))],
+    };
+    paint_preview(&context, Some(&other_tab), Vec::new());
+    assert!(
+        !has_details_body(&paint_preview(&context, Some(&original), Vec::new())),
+        "a document without details in between restores open=false"
+    );
+    expand();
+    paint_preview(&context, None, Vec::new());
+    assert!(
+        !has_details_body(&paint_preview(&context, Some(&original), Vec::new())),
+        "a frame without the preview restores open=false"
+    );
+}
+
+#[test]
+fn 미리보기_details_summary는_줄_전체_클릭과_키보드로_토글하고_접근성_펼침_상태를_알린다() {
+    use egui::accesskit::Role;
+    const ROW_END_INSET: f32 = 2.0;
+    let context = Context::default();
+    context.enable_accesskit();
+    let document = closed_details("after");
+    let output = paint_preview(&context, Some(&document), Vec::new());
+    let disclosure = |output: &egui::FullOutput| {
+        let nodes = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::DisclosureTriangle)
+            .map(|(_, node)| (node.label().map(str::to_owned), node.is_expanded()))
+            .collect::<Vec<_>>();
+        assert_eq!(nodes.len(), 1);
+        nodes[0].clone()
+    };
+    assert_eq!(
+        disclosure(&output),
+        (Some(DETAILS_SUMMARY.to_owned()), Some(false))
+    );
+    let summary = text_shape(&output, DETAILS_SUMMARY).1;
+    let row_end = egui::pos2(SCREEN.x - ROW_END_INSET, summary.center().y);
+    assert!(row_end.x > summary.right());
+    click_preview(&context, &document, row_end);
+    let output = paint_preview(&context, Some(&document), Vec::new());
+    assert!(
+        has_details_body(&output),
+        "the summary row toggles beyond its text"
+    );
+    assert_eq!(
+        disclosure(&output),
+        (Some(DETAILS_SUMMARY.to_owned()), Some(true))
+    );
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    paint_preview(&context, Some(&document), vec![key(egui::Key::Tab)]);
+    paint_preview(&context, Some(&document), vec![key(egui::Key::Enter)]);
+    let output = paint_preview(&context, Some(&document), Vec::new());
+    assert!(
+        !has_details_body(&output),
+        "Enter on the focused summary toggles"
+    );
+    assert_eq!(
+        disclosure(&output),
+        (Some(DETAILS_SUMMARY.to_owned()), Some(false))
     );
 }
