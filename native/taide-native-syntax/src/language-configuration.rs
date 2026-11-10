@@ -774,6 +774,18 @@ impl LanguageRules for MonacoLanguage {
             .as_ref()
             .is_some_and(|markers| markers.start.is_match(line))
     }
+
+    fn has_region_markers(&self) -> bool {
+        self.fold_markers.is_some()
+    }
+
+    fn region_marker_length(&self, line: &str) -> Option<usize> {
+        self.fold_markers
+            .as_ref()?
+            .start
+            .first_range(line)
+            .map(|range| range.len())
+    }
 }
 
 struct RegisteredLanguage {

@@ -35,6 +35,43 @@ const REQUEST_TIMEOUT_MS: u64 = 15_000;
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const SAVE_ACTION_TIMEOUT: Duration = Duration::from_secs(5);
+const SEMANTIC_TOKEN_TYPES: [&str; 23] = [
+    "namespace",
+    "type",
+    "class",
+    "enum",
+    "interface",
+    "struct",
+    "typeParameter",
+    "parameter",
+    "variable",
+    "property",
+    "enumMember",
+    "event",
+    "function",
+    "method",
+    "macro",
+    "keyword",
+    "modifier",
+    "comment",
+    "string",
+    "number",
+    "regexp",
+    "operator",
+    "decorator",
+];
+const SEMANTIC_TOKEN_MODIFIERS: [&str; 10] = [
+    "declaration",
+    "definition",
+    "readonly",
+    "static",
+    "deprecated",
+    "abstract",
+    "async",
+    "modification",
+    "documentation",
+    "defaultLibrary",
+];
 
 #[path = "lsp-recovery.rs"]
 mod recovery;
@@ -68,6 +105,8 @@ mod editor_inlay_hints;
 mod editor_rename;
 #[path = "lsp-editor-selection-ranges.rs"]
 mod editor_selection_ranges;
+#[path = "lsp-editor-semantic-tokens.rs"]
+mod editor_semantic_tokens;
 #[path = "lsp-symbol-locations.rs"]
 mod symbol_locations;
 #[path = "lsp-syntax-folding.rs"]
@@ -110,6 +149,9 @@ mod editor_rename_tests;
 #[cfg(all(test, unix))]
 #[path = "lsp-editor-selection-ranges-tests.rs"]
 mod editor_selection_ranges_tests;
+#[cfg(all(test, unix))]
+#[path = "lsp-editor-semantic-tokens-tests.rs"]
+mod editor_semantic_tokens_tests;
 
 #[cfg(all(test, unix))]
 #[path = "lsp-symbol-locations-tests.rs"]
@@ -278,6 +320,7 @@ enum Command {
     Highlights(crate::editor_highlights::Request),
     InlayHints(crate::editor_inlay_hints::Request),
     CodeLensWork(editor_code_lenses::Work),
+    SemanticTokens(crate::editor_semantic_tokens::Request),
     SelectionRanges(crate::editor_selection_ranges::Request),
     SymbolLocations(crate::editor_locations::Request),
     SyntaxFolding(crate::editor_folding::Request),
@@ -348,6 +391,14 @@ pub enum Reply {
         result: AppResult<Option<crate::editor_code_actions::Navigation>>,
     },
     CodeLensRefresh {
+        project: ProjectId,
+        provider: crate::editor_symbols::ProviderIdentity,
+    },
+    SemanticTokens {
+        request: crate::editor_semantic_tokens::Request,
+        result: Result<crate::editor_semantic_tokens::Response, Failure>,
+    },
+    SemanticTokensRefresh {
         project: ProjectId,
         provider: crate::editor_symbols::ProviderIdentity,
     },
@@ -940,6 +991,29 @@ impl LspBridge {
         )))
     }
 
+    pub(crate) fn semantic_token_providers(
+        &self,
+        project: &ProjectId,
+        snapshot: &DocumentSnapshot,
+    ) -> HashSet<crate::editor_symbols::ProviderIdentity> {
+        self.feature_providers(project, snapshot, "textDocument/semanticTokens/full")
+    }
+
+    pub(crate) fn ready_semantic_token_providers(
+        &self,
+        project: &ProjectId,
+        snapshot: &DocumentSnapshot,
+    ) -> HashSet<crate::editor_symbols::ProviderIdentity> {
+        self.ready_feature_providers(project, snapshot, "textDocument/semanticTokens/full")
+    }
+
+    pub(crate) fn semantic_tokens(
+        &self,
+        request: crate::editor_semantic_tokens::Request,
+    ) -> AppResult<()> {
+        self.submit(Command::SemanticTokens(request))
+    }
+
     pub(crate) fn selection_range_providers(
         &self,
         project: &ProjectId,
@@ -1295,6 +1369,13 @@ fn initialize(plan: &Plan) -> Value {
     params["capabilities"]["textDocument"]["codeLens"] = json!({});
     params["capabilities"]["textDocument"]["selectionRange"] = json!({"dynamicRegistration":false});
     params["capabilities"]["workspace"]["codeLens"] = json!({"refreshSupport":true});
+    params["capabilities"]["textDocument"]["semanticTokens"] = json!({
+        "requests":{"full":{"delta":true}},
+        "tokenTypes":SEMANTIC_TOKEN_TYPES, "tokenModifiers":SEMANTIC_TOKEN_MODIFIERS,
+        "formats":["relative"], "overlappingTokenSupport":false, "multilineTokenSupport":false,
+        "serverCancelSupport":false, "augmentsSyntaxTokens":true
+    });
+    params["capabilities"]["workspace"]["semanticTokens"] = json!({"refreshSupport":true});
     if let Some(initialization) = &plan.spec.initialization_options {
         params["initializationOptions"] = initialization.clone();
     }
@@ -1692,10 +1773,11 @@ async fn notice(
     }
     match notice.kind {
         SessionNoticeKind::Request(request) => {
-            if matches!(
-                request.kind.as_ref(),
-                ServerRequestKind::Refresh(RefreshKind::CodeLens)
-            ) {
+            if let ServerRequestKind::Refresh(
+                kind @ (RefreshKind::CodeLens | RefreshKind::SemanticTokens),
+            ) = request.kind.as_ref()
+            {
+                let kind = *kind;
                 if let Err(error) = session
                     .client
                     .reply(request.ticket, ServerReply::Acknowledged)
@@ -1707,13 +1789,16 @@ async fn notice(
                     });
                 }
                 let state = session.client.snapshot();
-                return Some(Reply::CodeLensRefresh {
-                    project: key.project.clone(),
-                    provider: crate::editor_symbols::ProviderIdentity {
-                        owner: session.owner,
-                        generation: state.generation,
-                        capability_revision: state.capability_revision,
-                    },
+                let project = key.project.clone();
+                let provider = crate::editor_symbols::ProviderIdentity {
+                    owner: session.owner,
+                    generation: state.generation,
+                    capability_revision: state.capability_revision,
+                };
+                return Some(if kind == RefreshKind::SemanticTokens {
+                    Reply::SemanticTokensRefresh { project, provider }
+                } else {
+                    Reply::CodeLensRefresh { project, provider }
                 });
             }
             if let ServerRequestKind::ApplyEdit(params) = request.kind.as_ref() {
@@ -2473,6 +2558,50 @@ async fn run(
                     })
                 {
                     Some(rejected.rejected(Failure::TransportClosed))
+                } else {
+                    None
+                }
+            }
+            Command::SemanticTokens(request) => {
+                if request.is_cancelled() {
+                    continue;
+                }
+                let selected = sessions
+                    .iter()
+                    .filter(|(key, session)| {
+                        key.project == request.project
+                            && session.documents.contains_key(&request.snapshot.id)
+                    })
+                    .map(|(key, session)| (key.clone(), session.clone()))
+                    .collect::<HashMap<_, _>>();
+                let sender = replies.clone();
+                let repaint = repaint.clone();
+                let mut cancelled = request.cancelled.clone();
+                let mut stopping = stopping.clone();
+                let rejected = request.clone();
+                if !services.tasks.spawn_transient(
+                    "native-lsp-editor-semantic-tokens",
+                    async move {
+                        let result = tokio::select! {
+                            biased;
+                            _ = stopping.changed() => return,
+                            _ = cancelled.changed() => return,
+                            result = editor_semantic_tokens::request(&selected, &request) => result,
+                        };
+                        if !request.is_cancelled()
+                            && sender
+                                .send(Reply::SemanticTokens { request, result })
+                                .await
+                                .is_ok()
+                        {
+                            repaint();
+                        }
+                    },
+                ) {
+                    Some(Reply::SemanticTokens {
+                        request: rejected,
+                        result: Err(Failure::TransportClosed),
+                    })
                 } else {
                     None
                 }

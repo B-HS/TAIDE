@@ -38,4 +38,10 @@ pub enum Intent {
         tab: TabId,
         command: FoldCommand,
     },
+    #[cfg(feature = "native-host")]
+    UnicodeHighlight(crate::command_registry::UnicodeHighlightCommand),
+    #[cfg(feature = "native-host")]
+    FontZoom(crate::command_registry::FontZoom),
+    #[cfg(feature = "native-host")]
+    ToggleInlineSuggestToolbar,
 }

@@ -155,6 +155,11 @@ fn colors() -> Colors {
         border: [Color32::WHITE; HIGHLIGHT_KIND_COUNT],
         overview: [Color32::GRAY; HIGHLIGHT_KIND_COUNT],
         minimap: Color32::LIGHT_GRAY,
+        selection: Color32::DARK_GRAY,
+        selection_overview: Color32::GRAY,
+        unicode_border: Color32::YELLOW,
+        unicode_background: Color32::TRANSPARENT,
+        active_link: Color32::BLUE,
     }
 }
 

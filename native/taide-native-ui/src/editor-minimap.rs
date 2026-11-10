@@ -28,6 +28,13 @@ const GLYPH_HEIGHT: usize = 2;
 const SLIDER_TRANSITION_SECONDS: f64 = 0.1;
 const POINTER_DRAG_RESET_DISTANCE: f32 = 140.0;
 const SHADOW_WIDTH: f32 = 6.0;
+const SECTION_HEADER_FONT_SIZE: f32 = 9.0;
+const SECTION_HEADER_BACKGROUND_HEIGHT_RATIO: f32 = 1.5;
+const SECTION_HEADER_BACKGROUND_OPACITY: f32 = 0.7;
+const SECTION_HEADER_LETTER_SPACING_PIXELS: f32 = 1.0;
+const SECTION_HEADER_SEPARATOR_OFFSET_PIXELS: f32 = 2.0;
+const SECTION_HEADER_SEPARATOR_WIDTH_PIXELS: f32 = 0.4;
+const SECTION_HEADER_ELLIPSIS: char = '\u{2026}';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EditorMinimapColors {
@@ -79,6 +86,7 @@ struct ImageKey {
     document: DocumentId,
     revision: u64,
     token_generation: Option<u64>,
+    semantic: Option<(u64, u64, u64)>,
     dimensions: MinimapDimensions,
     rows: std::ops::Range<usize>,
     tab_size: u32,
@@ -301,9 +309,14 @@ pub(crate) struct MinimapFrame<'a> {
     pub(crate) appearance: &'a EditorAppearance,
     pub(crate) colors: EditorMinimapColors,
     pub(crate) tokens: Option<EditorTokens<'a>>,
+    pub(crate) semantic: Option<(
+        &'a taide_native_editor::semantic_tokens::Layer,
+        &'a taide_native_editor::semantic_tokens::Overlay,
+    )>,
     pub(crate) tab_size: u32,
     pub(crate) selection: &'a SelectionSet,
     pub(crate) marks: &'a [crate::editor_overview::ScrollMark],
+    pub(crate) section_headers: &'a [taide_native_editor::section_headers::SectionHeader],
     pub(crate) hovered: bool,
     pub(crate) horizontal_overflow: bool,
 }
@@ -313,6 +326,13 @@ pub(crate) fn paint(ui: &Ui, state: &mut MinimapState, frame: MinimapFrame<'_>) 
         document: frame.document.id,
         revision: frame.document.revision,
         token_generation: frame.tokens.map(|tokens| tokens.lines.generation()),
+        semantic: frame.semantic.map(|(layer, overlay)| {
+            (
+                layer.generation(),
+                layer.revision(),
+                overlay.style_generation,
+            )
+        }),
         dimensions: frame.dimensions,
         rows: frame.layout.rows.clone(),
         tab_size: frame.tab_size,
@@ -393,6 +413,21 @@ pub(crate) fn paint(ui: &Ui, state: &mut MinimapState, frame: MinimapFrame<'_>) 
             );
         }
     }
+    for hidden in frame.display.hidden_lines() {
+        if let Some(head) = hidden.start.checked_sub(1) {
+            let end = taide_native_editor::editing::line_content_range(frame.document, head).end;
+            paint_background(
+                &painter,
+                &frame,
+                &mut highlighted,
+                end..end,
+                frame
+                    .appearance
+                    .selection
+                    .gamma_multiply(crate::editor_paint::FOLD_BACKGROUND_OPACITY),
+            );
+        }
+    }
     for mark in frame.marks.iter().rev() {
         if let Some(color) = mark.minimap {
             paint_background(
@@ -410,6 +445,7 @@ pub(crate) fn paint(ui: &Ui, state: &mut MinimapState, frame: MinimapFrame<'_>) 
             paint_range(&painter, &frame, mark.bytes.clone(), color);
         }
     }
+    paint_section_headers(&painter, &frame);
     if frame.horizontal_overflow {
         let mut mesh = egui::Mesh::default();
         let x1 = frame.rect.left() - SHADOW_WIDTH;
@@ -472,6 +508,15 @@ fn render_image(frame: &MinimapFrame<'_>) -> ColorImage {
             .map(|tokens| tokens.lines.spans(segment.line))
             .unwrap_or_default();
         let mut span_index = 0;
+        let semantic_tokens = frame
+            .semantic
+            .map(|(layer, _)| {
+                layer
+                    .intersecting(segment.bytes.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let mut semantic_index = 0;
         let mut x = MINIMAP_GUTTER_WIDTH + segment.indent_columns as usize * scale;
         let mut visible_column = segment.indent_columns as usize;
         let mut byte = segment.bytes.start;
@@ -481,19 +526,32 @@ fn render_image(frame: &MinimapFrame<'_>) -> ColorImage {
             {
                 span_index += 2;
             }
-            let foreground = frame.tokens.map_or(
-                frame.appearance.foreground.to_srgba_unmultiplied(),
-                |tokens| {
-                    let style = spans
-                        .get(span_index + 1)
-                        .copied()
-                        .map(|id| tokens.styles.style(id));
-                    style.map_or(
-                        frame.appearance.foreground.to_srgba_unmultiplied(),
-                        |style| style.foreground,
-                    )
-                },
-            );
+            while semantic_tokens
+                .get(semantic_index)
+                .is_some_and(|token| token.bytes.end <= byte)
+            {
+                semantic_index += 1;
+            }
+            let semantic_foreground = frame
+                .semantic
+                .zip(semantic_tokens.get(semantic_index))
+                .filter(|(_, token)| token.bytes.start <= byte)
+                .map(|((_, overlay), token)| overlay.style(token.target).foreground);
+            let foreground = semantic_foreground.unwrap_or_else(|| {
+                frame.tokens.map_or(
+                    frame.appearance.foreground.to_srgba_unmultiplied(),
+                    |tokens| {
+                        let style = spans
+                            .get(span_index + 1)
+                            .copied()
+                            .map(|id| tokens.styles.style(id));
+                        style.map_or(
+                            frame.appearance.foreground.to_srgba_unmultiplied(),
+                            |style| style.foreground,
+                        )
+                    },
+                )
+            });
             byte += character.len_utf8();
             let foreground_alpha = foreground[3];
             let foreground = [foreground[0], foreground[1], foreground[2]];
@@ -603,6 +661,131 @@ fn paint_background(
             0.0,
             color.gamma_multiply(HALF_OPACITY * CANVAS_OPACITY),
         );
+    }
+}
+
+fn fit_section_header(
+    painter: &egui::Painter,
+    format: &egui::TextFormat,
+    text: &str,
+    max_width: f32,
+) -> String {
+    let measure = |text: &str| {
+        painter
+            .layout_job(egui::text::LayoutJob::single_section(
+                text.to_owned(),
+                format.clone(),
+            ))
+            .size()
+            .x
+    };
+    let width = measure(text);
+    let ellipsis_width = measure(&SECTION_HEADER_ELLIPSIS.to_string());
+    if width <= max_width || width <= ellipsis_width {
+        return text.to_owned();
+    }
+    let characters = text.chars().collect::<Vec<_>>();
+    let length = characters.len() as isize;
+    let average_width = width / characters.len() as f32;
+    let max_count = ((max_width - ellipsis_width) / average_width).floor() as isize - 1;
+    let mut half = (max_count as f32 / 2.0).ceil() as isize;
+    while half > 0 && characters[half as usize - 1].is_whitespace() {
+        half -= 1;
+    }
+    let head = half.clamp(0, length) as usize;
+    let tail = (length - (max_count - half)).clamp(0, length) as usize;
+    characters[..head]
+        .iter()
+        .chain(std::iter::once(&SECTION_HEADER_ELLIPSIS))
+        .chain(characters[tail..].iter())
+        .collect()
+}
+
+fn paint_section_headers(painter: &egui::Painter, frame: &MinimapFrame<'_>) {
+    let pixel_ratio = frame.dimensions.pixel_ratio as f32;
+    let line_height = frame.dimensions.line_height() as f32;
+    let first_row = frame
+        .layout
+        .rows
+        .start
+        .saturating_sub((SECTION_HEADER_FONT_SIZE / line_height).ceil() as usize);
+    let [red, green, blue, _] = frame.colors.background.to_srgba_unmultiplied();
+    let background = Color32::from_rgba_unmultiplied(
+        red,
+        green,
+        blue,
+        (f32::from(u8::MAX) * SECTION_HEADER_BACKGROUND_OPACITY).round() as u8,
+    )
+    .gamma_multiply(CANVAS_OPACITY);
+    let [red, green, blue, _] = frame.appearance.foreground.to_srgba_unmultiplied();
+    let foreground = Color32::from_rgb(red, green, blue).gamma_multiply(CANVAS_OPACITY);
+    let format = egui::TextFormat {
+        font_id: egui::FontId::proportional(SECTION_HEADER_FONT_SIZE),
+        extra_letter_spacing: SECTION_HEADER_LETTER_SPACING_PIXELS / pixel_ratio,
+        color: foreground,
+        ..Default::default()
+    };
+    let gutter = MINIMAP_GUTTER_WIDTH as f32 / pixel_ratio;
+    for header in frame.section_headers {
+        if header.line >= frame.document.rope.len_lines()
+            || frame.display.hidden_lines_at(header.line).is_some()
+        {
+            continue;
+        }
+        let row = frame.display.row_of_byte(
+            frame.document,
+            frame.document.rope.line_to_byte(header.line),
+        );
+        if row < first_row || row >= frame.layout.rows.end {
+            continue;
+        }
+        let top = frame.rect.top() + (row as f32 - frame.layout.rows.start as f32) * line_height;
+        if !header.text.is_empty() {
+            painter.rect_filled(
+                Rect::from_min_size(
+                    pos2(frame.rect.left(), top),
+                    egui::vec2(
+                        frame.rect.width(),
+                        SECTION_HEADER_FONT_SIZE * SECTION_HEADER_BACKGROUND_HEIGHT_RATIO,
+                    ),
+                ),
+                0.0,
+                background,
+            );
+            let text =
+                fit_section_header(painter, &format, &header.text, frame.rect.width() - gutter);
+            let galley =
+                painter.layout_job(egui::text::LayoutJob::single_section(text, format.clone()));
+            let baseline = galley
+                .rows
+                .first()
+                .and_then(|placed| {
+                    placed
+                        .row
+                        .glyphs
+                        .first()
+                        .map(|glyph| placed.pos.y + glyph.pos.y)
+                })
+                .unwrap_or(SECTION_HEADER_FONT_SIZE);
+            painter.galley(
+                pos2(
+                    frame.rect.left() + gutter,
+                    top + SECTION_HEADER_FONT_SIZE - baseline,
+                ),
+                galley,
+                foreground,
+            );
+        }
+        if header.has_separator {
+            let y = top + SECTION_HEADER_SEPARATOR_OFFSET_PIXELS / pixel_ratio;
+            painter.line_segment(
+                [pos2(frame.rect.left(), y), pos2(frame.rect.right(), y)],
+                egui::Stroke::new(
+                    SECTION_HEADER_SEPARATOR_WIDTH_PIXELS / pixel_ratio,
+                    foreground,
+                ),
+            );
+        }
     }
 }
 

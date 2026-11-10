@@ -222,6 +222,20 @@ pub enum Reply {
     },
 }
 
+#[derive(Default)]
+pub(crate) struct State {
+    pub(crate) semantic: crate::editor_semantic_tokens::State,
+    pub(crate) selection_highlight: crate::editor_selection_highlight::State,
+    pub(crate) section_headers: crate::editor_section_headers::State,
+    pub(crate) unicode_highlight: crate::editor_unicode_highlight::State,
+    pub(crate) links: crate::editor_links::State,
+    pub(crate) font_zoom: HashMap<egui::ViewportId, i8>,
+}
+
+const MIN_FONT_ZOOM: i8 = -5;
+const MAX_FONT_ZOOM: i8 = 20;
+const FONT_ZOOM_STEP: f32 = 0.1;
+
 pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Option<HostReply> {
     let services = worker.services;
     let clipboard = worker.clipboard;
@@ -1538,6 +1552,30 @@ impl NativeApplication {
                         .read()
                         .editor_sticky_scroll_enabled,
                 );
+                context.request_repaint();
+            }
+            Intent::UnicodeHighlight(command) => {
+                self.editor_state
+                    .unicode_highlight
+                    .disable(context.viewport_id(), command);
+                context.request_repaint();
+            }
+            Intent::FontZoom(command) => {
+                let level = self
+                    .editor_state
+                    .font_zoom
+                    .entry(context.viewport_id())
+                    .or_default();
+                *level = match command {
+                    taide_native_ui::command_registry::FontZoom::In => level.saturating_add(1),
+                    taide_native_ui::command_registry::FontZoom::Out => level.saturating_sub(1),
+                    taide_native_ui::command_registry::FontZoom::Reset => 0,
+                }
+                .clamp(MIN_FONT_ZOOM, MAX_FONT_ZOOM);
+                context.request_repaint();
+            }
+            Intent::ToggleInlineSuggestToolbar => {
+                taide_native_ui::editor_inline_suggest_toolbar::toggle_always_shown(context);
                 context.request_repaint();
             }
             Intent::RequestSaveTab(tab) => {
@@ -3077,6 +3115,19 @@ impl NativeApplication {
                 }
                 crate::lsp::Reply::CodeLensRefresh { project, provider } => {
                     self.editor_code_lenses
+                        .refresh(&project, provider, Instant::now());
+                }
+                crate::lsp::Reply::SemanticTokens { request, result } => {
+                    self.editor_state.semantic.accept(
+                        &self.store,
+                        &request,
+                        result,
+                        Instant::now(),
+                    );
+                }
+                crate::lsp::Reply::SemanticTokensRefresh { project, provider } => {
+                    self.editor_state
+                        .semantic
                         .refresh(&project, provider, Instant::now());
                 }
                 crate::lsp::Reply::InlayHints { request, result } => {
@@ -5085,6 +5136,51 @@ impl NativeApplication {
         }
     }
 
+    fn tick_editor_semantic_tokens(&mut self, context: &egui::Context) {
+        let now = Instant::now();
+        let enabled = self.closing.is_none()
+            && !self.is_exit_ready
+            && !self.services.state.is_shutting_down()
+            && self
+                .services
+                .state
+                .settings
+                .read()
+                .editor_semantic_highlighting;
+        let (requests, wake) = self.editor_state.semantic.tick(
+            &self.store,
+            enabled,
+            self.editor_syntax.semantic_styles(),
+            |project, document| crate::editor_semantic_tokens::Providers {
+                all: self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
+                    lsp.semantic_token_providers(project, document)
+                }),
+                ready: self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
+                    lsp.ready_semantic_token_providers(project, document)
+                }),
+            },
+            now,
+        );
+        if let Some(wake) = wake {
+            context.request_repaint_after(wake);
+        }
+        for request in requests {
+            let rejected = request.clone();
+            if self
+                .lsp
+                .as_ref()
+                .is_none_or(|lsp| lsp.semantic_tokens(request).is_err())
+            {
+                self.editor_state.semantic.accept(
+                    &self.store,
+                    &rejected,
+                    Err(taide_lsp::native::Failure::TransportClosed),
+                    now,
+                );
+            }
+        }
+    }
+
     pub(crate) fn reconcile_editor_features(
         &mut self,
         context: &egui::Context,
@@ -5151,6 +5247,7 @@ impl NativeApplication {
                 })
             },
         );
+        self.tick_editor_semantic_tokens(context);
         self.editor_inlay_hints.reconcile(
             &self.store,
             |request| {
@@ -5558,6 +5655,14 @@ impl AppSurfaces<'_> {
                         }
                     }
                 }
+                let body_tokens = self.editor_syntax.tokens(self.store, document);
+                let unicode_highlights = self.editor_state.unicode_highlight.display(self.store, document, body_tokens,
+                    &self.editor_highlight_colors, ui.ctx(), Instant::now());
+                let detected_links = self.editor_state.links.display(self.store, view, body_tokens,
+                    (self.editor.appearance.foreground, self.editor_highlight_colors.active_link), ui.ctx(), Instant::now());
+                if let Some(command) = self.editor_state.unicode_highlight.show_banner(ui, document, self.locale, self.banner_appearance.warning) {
+                    self.editor_state.unicode_highlight.disable(ui.ctx().viewport_id(), command);
+                }
                 self.editor_markdown.toolbar(ui, pane, &snapshot.metadata.language_id,
                     &presentation::message(self.locale, "editor.toggleMarkdownPreview", &[]));
                 let (editor_rect, _) = self.editor_markdown.regions(ui, pane,
@@ -5592,11 +5697,25 @@ impl AppSurfaces<'_> {
                 editor_presentation.options.sticky_scroll = self.editor_sticky_scroll;
                 editor_presentation.options.sticky_toggle_label = Some(presentation::message(self.locale, "settings.editorStickyScroll", &[]));
                 drop(settings);
+                if let Some(project) = editor_project {
+                    self.editor_state.semantic.attach(document, project);
+                }
+                editor_presentation.options.semantic = self.editor_state.semantic.overlay(document);
+                if editor_presentation.options.minimap {
+                    let tokens = self.editor_syntax.tokens(self.store, document);
+                    editor_presentation.options.section_headers = self.editor_state.section_headers
+                        .headers(self.store, document, tokens, ui.ctx(), Instant::now());
+                }
                 editor_presentation.options.folding =
                     taide_native_ui::presentation::editor_folding(snapshot.metadata.tier);
                 editor_presentation.options.bracket_pair_colorization &=
                     taide_native_ui::presentation::editor_folding(snapshot.metadata.tier);
-                let editor = self.editor.with_indent(indent);
+                let mut editor = self.editor.with_indent(indent);
+                if let Some(level) = self.editor_state.font_zoom.get(&ui.ctx().viewport_id()).filter(|level| **level != 0) {
+                    let multiplier = 1.0 + f32::from(*level) * FONT_ZOOM_STEP;
+                    editor.appearance.font.size *= multiplier;
+                    editor.appearance.line_height *= multiplier;
+                }
                 if ui.is_enabled()
                     && let Some(path) = path
                     && let Some(position) =
@@ -5643,7 +5762,11 @@ impl AppSurfaces<'_> {
                 let preview_document = self.editor_locations.prepare_preview(self.store, view).map_err(editor_error)?;
                 let preview_tokens = preview_document.and_then(|document| self.editor_syntax.peek_tokens(self.store, document));
                 let hover_tokens = self.editor_locations.hover_document(self.store, view).and_then(|document| self.editor_syntax.peek_tokens(self.store, document));
-                let preview_presentation = editor_presentation.clone();
+                let mut preview_presentation = editor_presentation.clone();
+                if let Some((preview, project)) = preview_document.zip(editor_project) {
+                    self.editor_state.semantic.attach(preview, project);
+                }
+                preview_presentation.options.semantic = preview_document.and_then(|preview| self.editor_state.semantic.overlay(preview));
                 let navigation_highlight = self.editor_locations.highlight(self.store, view, Instant::now(), self.editor_location_colors.highlight.to_array());
                 if let Some((_, delay)) = &navigation_highlight { ui.ctx().request_repaint_after(*delay); }
                 let mut location_commands = Vec::new();
@@ -5874,11 +5997,19 @@ impl AppSurfaces<'_> {
                     self.find_appearance.highlight, self.find_appearance.current_match, self.find_appearance.scope);
                 let scroll_decorations = find.scroll_decorations(self.editor_overview_colors);
                 let document_highlights = highlight_consumer.display(self.store, view);
+                let has_semantic_highlights = editor_project.zip(self.lsp).is_some_and(|(project, lsp)| {
+                    self.store.documents().snapshot(document).is_ok_and(|latest| !lsp.highlight_providers(project, &latest).is_empty())
+                });
+                let selection_highlights = self.editor_state.selection_highlight.display(self.store, view,
+                    crate::editor_selection_highlight::Find { search: &find.search, options: &find.options, visible: find.visible, focused: find_output.focused },
+                    has_semantic_highlights, self.editor_highlight_colors);
                 let git_layers = match (editor_project, path, blame_footer) {
                     (Some(project), Some(path), Some(_)) => self.git.editor_layers(project, pane, path, &self.store.documents().snapshot(document).map_err(editor_error)?),
                     _ => Vec::new(),
                 };
-                let find_layers = find_decorations.iter().chain(scroll_decorations.iter()).chain(navigation_highlight.as_ref().map(|(layer, _)| layer)).chain(document_highlights.as_ref().map(|display| &display.layer)).chain(git_layers.iter()).collect::<Vec<_>>();
+                let find_layers = find_decorations.iter().chain(scroll_decorations.iter()).chain(navigation_highlight.as_ref().map(|(layer, _)| layer)).chain(document_highlights.as_ref().map(|display| &display.layer)).chain(selection_highlights.iter()).chain(git_layers.iter())
+                    .chain(unicode_highlights.as_ref().map(|display| &display.layer))
+                    .chain(detected_links.as_ref().and_then(|display| display.layer.as_ref())).collect::<Vec<_>>();
                 editor_presentation.options.diagnostics = self.diagnostics.display(self.store, &self.store.documents().snapshot(document).map_err(editor_error)?);
                 let fold_commands = if ui.is_enabled() {
                     crate::command_dispatch::take_fold_commands(&tab.id, self.fold_commands)
@@ -6009,6 +6140,32 @@ impl AppSurfaces<'_> {
                     self.commands.extend(output.formatting_inputs.into_iter().map(|input| HostCommand::Editor(Command::FormatEditorInput { project: project.clone(), source: view, owner: view, input })));
                 }
                 if let Some(display) = &document_highlights { display.paint(ui, &output.geometry); }
+                if let Some(display) = &unicode_highlights { display.paint(ui, &output.geometry); }
+                if let Some(display) = &detected_links { display.paint(ui, &output.geometry); }
+                let link_owner = self.store.views().get(view).map(|state| state.key.clone());
+                let clickable_links = detected_links.as_ref().filter(|_| ui.is_enabled() && output.response.hovered());
+                let mut opened_links = self.editor_state.links.input(ui, &output.geometry, clickable_links, view).into_iter().collect::<Vec<_>>();
+                if ui.is_enabled() {
+                    let requests = self.document_edits.extract_if(.., |(owner, edit)| owner == &tab.id && *edit == DocumentEdit::OpenLink).count();
+                    if requests > 0 && let Some(display) = &detected_links {
+                        opened_links.extend(display.at_selection_ends(self.store));
+                    }
+                }
+                if let Some(owner) = &link_owner {
+                    for url in opened_links {
+                        crate::editor_links::open(ui, &url, editor_project, owner, ui.ctx().viewport_id(), self.commands);
+                    }
+                }
+                if let Some(byte) = output.response.hover_pos().and_then(|point| output.geometry.content_byte_at(point)) {
+                    let unicode_hover = unicode_highlights.as_ref().and_then(|display| display.range_at(byte))
+                        .and_then(|range| self.store.documents().snapshot(document).ok()?.rope.get_byte_slice(range)?.chars().next())
+                        .and_then(|character| self.editor_state.unicode_highlight.hover(document, ui.ctx().viewport_id(), character));
+                    let link_hover = detected_links.as_ref().and_then(|display| display.hover_text(ui.ctx(), byte));
+                    let hovers = unicode_hover.into_iter().chain(link_hover).collect::<Vec<_>>();
+                    if !hovers.is_empty() {
+                        output.response.clone().on_hover_ui(|ui| { for text in hovers { ui.label(text); } });
+                    }
+                }
                 inlay_consumer.observe(self.store, editor_project, view, view, output.rendered_lines.clone());
                 self.editor_view_state.observe(self.store, view, &tab.kind, &output.geometry);
                 code_lens_consumer.after(self.store, view, &output.code_lenses);
@@ -6119,3 +6276,16 @@ where
 {
     supplier
 }
+
+#[cfg(all(test, unix))]
+#[path = "../application-minimap-tests.rs"]
+mod minimap_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-selection-highlight-tests.rs"]
+mod selection_highlight_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-semantic-tokens-tests.rs"]
+mod semantic_tokens_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-unicode-links-tests.rs"]
+mod unicode_links_tests;

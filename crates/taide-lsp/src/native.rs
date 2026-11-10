@@ -250,6 +250,13 @@ impl LspCoordinator {
         )
     }
 
+    pub(crate) fn semantic_token_options(
+        &self,
+        uri: &str,
+    ) -> Vec<lsp_types::SemanticTokensOptions> {
+        self.document_options(uri, "semanticTokensProvider", "textDocument/semanticTokens")
+    }
+
     fn document_options<T: DeserializeOwned>(
         &self,
         uri: &str,

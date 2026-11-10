@@ -484,6 +484,54 @@ fn 토큰_세대가_같아도_같은_주소의_스타일_교체는_축소_텍스
 }
 
 #[test]
+fn semantic_층은_축소문자_전경색을_덮고_층이_바뀔_때만_텍스처를_다시_올린다() {
+    let mut fixture = Fixture::new(&text());
+    let document = fixture.store.views().get(fixture.view).unwrap().document;
+    let snapshot = fixture.store.documents().snapshot(document).unwrap();
+    let initial = fixture.show(0.0, Vec::new());
+    assert!(fixture.show(0.1, Vec::new()).images.is_empty());
+    let plain = TokenStyle {
+        foreground: FOREGROUND.to_array(),
+        is_italic: false,
+        is_bold: false,
+        is_underlined: false,
+        is_struck_through: false,
+        kind: TokenKind::Other,
+    };
+    let mut styles = [plain; taide_native_editor::semantic_tokens::TARGET_COUNT];
+    styles[taide_native_editor::semantic_tokens::Target::Keyword.index()] = TokenStyle {
+        foreground: [255, 0, 0, 255],
+        ..plain
+    };
+    fixture.presentation.options.semantic = Some(taide_native_editor::semantic_tokens::Overlay {
+        layer: Arc::new(taide_native_editor::semantic_tokens::Layer::new(
+            document,
+            snapshot.revision,
+            vec![taide_native_editor::semantic_tokens::Token {
+                bytes: 0..1,
+                target: taide_native_editor::semantic_tokens::Target::Keyword,
+            }],
+        )),
+        styles: Arc::new(styles),
+        style_generation: 1,
+    });
+    let colored = fixture.show(0.2, Vec::new());
+    assert_eq!(colored.images.len(), 1);
+    assert_ne!(
+        initial.images[0][(MINIMAP_GUTTER, 0)],
+        colored.images[0][(MINIMAP_GUTTER, 0)]
+    );
+    assert!(fixture.show(0.3, Vec::new()).images.is_empty());
+    fixture.presentation.options.semantic = None;
+    let cleared = fixture.show(0.4, Vec::new());
+    assert_eq!(cleared.images.len(), 1);
+    assert_eq!(
+        initial.images[0][(MINIMAP_GUTTER, 0)],
+        cleared.images[0][(MINIMAP_GUTTER, 0)]
+    );
+}
+
+#[test]
 fn 미니맵_클릭_뒤의_문자_입력은_본문에_입력하고_최종_캐럿을_보인다() {
     let mut fixture = Fixture::new(&text());
     let shown = fixture.warm();
@@ -796,6 +844,118 @@ fn 접기와_줄바꿈은_실제_표시_줄과_함께_축소_이미지를_갱신
     assert!(folded.geometry.visible_rows.end < wrapped.geometry.visible_rows.end);
     assert_ne!(folded.images[0], wrapped.images[0]);
     assert!(fixture.show(0.4, Vec::new()).images.is_empty());
+}
+
+#[test]
+fn section_header는_미니맵_줄_위에_9px_글자와_0_7_배경_구분선을_그리고_빈_label은_선만_그린다() {
+    use taide_native_editor::section_headers::SectionHeader;
+    const HEADER_FONT_SIZE: f32 = 9.0;
+    const HEADER_BACKGROUND_HEIGHT: f32 = 13.5;
+    const HEADER_BACKGROUND_ALPHA: u8 = 179;
+    const CANVAS_OPACITY: f32 = 0.9;
+    const SECOND_HEADER_LINE: usize = 3;
+    let mut fixture = Fixture::new("// MARK: - Foo\nfn a()\n\n// MARK: -\nfn b()");
+    let header = |line: usize, text: &str| SectionHeader {
+        line,
+        end_line: line,
+        start_byte: 0,
+        text: text.into(),
+        has_separator: true,
+        should_be_in_comments: true,
+    };
+    fixture.presentation.options.section_headers = Some(Arc::new(vec![
+        header(0, "Foo"),
+        header(SECOND_HEADER_LINE, ""),
+    ]));
+    let shown = fixture.warm();
+    let minimap = shown.geometry.minimap_rect.unwrap();
+    let in_minimap = shown
+        .shapes
+        .iter()
+        .filter(|shape| shape.clip_rect == minimap)
+        .map(|shape| &shape.shape)
+        .collect::<Vec<_>>();
+    let texts = in_minimap
+        .iter()
+        .filter_map(|shape| match shape {
+            egui::epaint::Shape::Text(text) => Some(text),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(texts.len(), 1);
+    assert_eq!(texts[0].galley.text(), "Foo");
+    assert_eq!(
+        texts[0].galley.job.sections[0].format.font_id.size,
+        HEADER_FONT_SIZE
+    );
+    let background = Color32::from_rgba_unmultiplied(
+        BACKGROUND.r(),
+        BACKGROUND.g(),
+        BACKGROUND.b(),
+        HEADER_BACKGROUND_ALPHA,
+    )
+    .gamma_multiply(CANVAS_OPACITY);
+    let backgrounds = in_minimap
+        .iter()
+        .filter_map(|shape| match shape {
+            egui::epaint::Shape::Rect(rect) if rect.fill == background => Some(rect.rect),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(backgrounds.len(), 1);
+    assert!((backgrounds[0].height() - HEADER_BACKGROUND_HEIGHT).abs() < EPSILON);
+    assert!((backgrounds[0].top() - minimap.top()).abs() < EPSILON);
+    let separators = in_minimap
+        .iter()
+        .filter(|shape| matches!(shape, egui::epaint::Shape::LineSegment { .. }))
+        .count();
+    assert_eq!(separators, 2);
+}
+
+#[test]
+fn 접힌_영역의_시작_줄은_미니맵에_선택색_0_3_배경을_반투명_행으로_표시한다() {
+    const FOLD_BACKGROUND_OPACITY: f32 = 0.3;
+    const ROW_HIGHLIGHT_OPACITY: f32 = 0.45;
+    let mut fixture = Fixture::new("a\n    b\n    c\nd\ne");
+    fixture.presentation.options.folding = true;
+    let fold_background = Color32::BLUE
+        .gamma_multiply(FOLD_BACKGROUND_OPACITY)
+        .gamma_multiply(ROW_HIGHLIGHT_OPACITY);
+    let row_backgrounds = |shown: &Shown| {
+        let minimap = shown.geometry.minimap_rect.unwrap();
+        shown
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Rect(rect)
+                    if rect.fill == fold_background && shape.clip_rect == minimap =>
+                {
+                    Some(rect.rect.top() - minimap.top())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(row_backgrounds(&fixture.warm()).is_empty());
+    let state = fixture.store.views().get(fixture.view).unwrap().clone();
+    let snapshot = fixture.store.documents().snapshot(state.document).unwrap();
+    fixture
+        .store
+        .set_view_state(
+            fixture.view,
+            state.selection,
+            state.scroll,
+            vec![snapshot.rope.line_to_byte(1)..snapshot.rope.line_to_byte(3) - 1],
+        )
+        .unwrap();
+    let folded = fixture.show(0.2, Vec::new());
+    assert_eq!(row_backgrounds(&folded), vec![0.0]);
+    fixture.select(0, 1);
+    let selected = fixture.show(0.3, Vec::new());
+    assert!(row_backgrounds(&selected).is_empty());
+    fixture.select(snapshot.rope.line_to_byte(3), snapshot.rope.line_to_byte(3));
+    let moved = fixture.show(0.4, Vec::new());
+    assert_eq!(row_backgrounds(&moved), vec![0.0]);
 }
 
 #[test]

@@ -56,6 +56,8 @@ pub struct SessionSnapshot {
     pub document_code_action_options: Arc<BTreeMap<String, Vec<lsp_types::CodeActionOptions>>>,
     pub document_on_type_formatting_options:
         Arc<BTreeMap<String, Vec<lsp_types::DocumentOnTypeFormattingOptions>>>,
+    pub document_semantic_token_options:
+        Arc<BTreeMap<String, Vec<lsp_types::SemanticTokensOptions>>>,
     pub pid: Option<u32>,
     pub failure: Option<Failure>,
 }
@@ -230,6 +232,7 @@ impl SessionClient {
             snapshot.document_completion_options = Arc::default();
             snapshot.document_code_action_options = Arc::default();
             snapshot.document_on_type_formatting_options = Arc::default();
+            snapshot.document_semantic_token_options = Arc::default();
         }
         snapshot
     }
@@ -545,6 +548,7 @@ impl SessionRunner {
             document_completion_options: Arc::default(),
             document_code_action_options: Arc::default(),
             document_on_type_formatting_options: Arc::default(),
+            document_semantic_token_options: Arc::default(),
             pid: None,
             failure: None,
         });
@@ -604,6 +608,7 @@ impl SessionRunner {
             document_completion_options,
             document_code_action_options,
             document_on_type_formatting_options,
+            document_semantic_token_options,
         ) = {
             let previous = self.state.borrow();
             if previous.phase == self.coordinator.phase()
@@ -620,6 +625,7 @@ impl SessionRunner {
                     previous.document_completion_options.clone(),
                     previous.document_code_action_options.clone(),
                     previous.document_on_type_formatting_options.clone(),
+                    previous.document_semantic_token_options.clone(),
                 )
             } else {
                 let methods = Arc::new(
@@ -676,12 +682,23 @@ impl SessionRunner {
                         })
                         .collect(),
                 );
+                let semantic_tokens = Arc::new(
+                    self.coordinator
+                        .documents
+                        .keys()
+                        .filter_map(|uri| {
+                            let options = self.coordinator.semantic_token_options(uri);
+                            (!options.is_empty()).then_some((uri.clone(), options))
+                        })
+                        .collect(),
+                );
                 (
                     methods,
                     signatures,
                     completions,
                     code_actions,
                     on_type_formatting,
+                    semantic_tokens,
                 )
             }
         };
@@ -702,6 +719,7 @@ impl SessionRunner {
             document_completion_options,
             document_code_action_options,
             document_on_type_formatting_options,
+            document_semantic_token_options,
             pid: self.process.as_ref().and_then(|process| process.0.pid()),
             failure: if self.initialize_retry.is_some() {
                 None
@@ -1818,6 +1836,90 @@ mod tests {
             .contains_key(rust_uri));
         drop(runner);
         assert!(client.snapshot().document_completion_options.is_empty());
+    }
+
+    #[tokio::test]
+    async fn semantic_token_옵션은_정적_registration형과_동적_등록의_legend와_delta를_문서별로_공급한다(
+    ) {
+        let initialize = json!({"capabilities":{"textDocument":{"semanticTokens":{"dynamicRegistration":true}}}});
+        let (client, mut runner) = prepare(initialize.clone());
+        let rust_uri = "file:///synthetic/rust.rs";
+        let text_uri = "file:///synthetic/text.txt";
+        for (uri, language_id) in [(rust_uri, "rust"), (text_uri, "plaintext")] {
+            runner
+                .coordinator
+                .open(DocumentMirror {
+                    uri: uri.into(),
+                    language_id: language_id.into(),
+                    revision: 0,
+                    version: 0,
+                    text: "synthetic".into(),
+                })
+                .unwrap();
+        }
+        let init = runner.coordinator.begin(0, initialize).unwrap();
+        runner.coordinator.receive(0, 1, json!({"jsonrpc":"2.0","id":init["id"],"result":{"capabilities":{
+            "textDocumentSync":1, "semanticTokensProvider":{
+                "documentSelector":[{"language":"rust"}], "id":"static",
+                "legend":{"tokenTypes":["function","variable"],"tokenModifiers":["declaration"]},
+                "full":{"delta":true}
+            }
+        }}})).unwrap();
+        runner.coordinator.finish_replay(0).unwrap();
+        let registrations = serde_json::from_value(json!({"registrations":[{
+            "id":"semantic", "method":"textDocument/semanticTokens", "registerOptions":{
+                "documentSelector":[{"language":"rust"}],
+                "legend":{"tokenTypes":["class"],"tokenModifiers":[]},
+                "full":true
+            }
+        }]}))
+        .unwrap();
+        runner
+            .coordinator
+            .register_capabilities(0, registrations)
+            .unwrap();
+        runner.publish();
+        let snapshot = client.snapshot();
+        let rust = snapshot
+            .document_semantic_token_options
+            .get(rust_uri)
+            .unwrap();
+        assert_eq!(rust.len(), 2);
+        assert_eq!(
+            rust[0]
+                .legend
+                .token_types
+                .iter()
+                .map(|kind| kind.as_str())
+                .collect::<Vec<_>>(),
+            ["function", "variable"]
+        );
+        assert_eq!(
+            rust[0].full,
+            Some(lsp_types::SemanticTokensFullOptions::Delta { delta: Some(true) })
+        );
+        assert_eq!(rust[1].legend.token_types[0].as_str(), "class");
+        assert_eq!(
+            rust[1].full,
+            Some(lsp_types::SemanticTokensFullOptions::Bool(true))
+        );
+        assert!(snapshot.supports_document(rust_uri, "textDocument/semanticTokens/full/delta"));
+        assert_eq!(
+            snapshot
+                .document_semantic_token_options
+                .get(text_uri)
+                .unwrap()
+                .len(),
+            1
+        );
+        runner.coordinator.close(rust_uri).unwrap();
+        runner.publish();
+        assert!(!client
+            .snapshot()
+            .document_semantic_token_options
+            .contains_key(rust_uri));
+        drop(runner);
+        assert!(client.snapshot().document_semantic_token_options.is_empty());
     }
 
     #[tokio::test]

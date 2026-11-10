@@ -149,6 +149,11 @@ pub struct EditorDisplayOptions {
     pub documentation_colors: Option<crate::editor_documentation::Colors>,
     #[cfg(feature = "native-host")]
     pub completion_colors: Option<crate::editor_completion::Colors>,
+    #[cfg(feature = "native-host")]
+    pub semantic: Option<taide_native_editor::semantic_tokens::Overlay>,
+    #[cfg(feature = "native-host")]
+    pub section_headers:
+        Option<std::sync::Arc<Vec<taide_native_editor::section_headers::SectionHeader>>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -1220,6 +1225,8 @@ impl NativeEditor {
             decorations: &[],
             #[cfg(feature = "native-host")]
             brackets: None,
+            #[cfg(feature = "native-host")]
+            semantic: None,
         }
         .row(index, Pos2::ZERO);
         let gutter = Gutter::measure(
@@ -2401,6 +2408,22 @@ impl NativeEditor {
             .transpose()?;
         let tracked = tracked_layers(store, &document, decorations)?;
         #[cfg(feature = "native-host")]
+        let semantic = presentation
+            .options
+            .semantic
+            .as_ref()
+            .filter(|overlay| overlay.layer.document() == document.id)
+            .and_then(|overlay| {
+                let changes = store
+                    .changes_since(document.id, overlay.layer.revision())
+                    .ok()?;
+                overlay
+                    .layer
+                    .tracking(changes, &document.rope)
+                    .filter(|layer| layer.revision() == document.revision)
+                    .map(|layer| (layer, overlay))
+            });
+        #[cfg(feature = "native-host")]
         let mut tracked = tracked;
         #[cfg(feature = "native-host")]
         let inline_edit = completion
@@ -2906,6 +2929,10 @@ impl NativeEditor {
                 .as_deref()
                 .zip(presentation.options.bracket_colors.as_ref())
                 .filter(|_| presentation.options.bracket_pair_colorization),
+            #[cfg(feature = "native-host")]
+            semantic: semantic
+                .as_ref()
+                .map(|(layer, overlay)| (&**layer, &*overlay.styles)),
         };
         let mut rows: Vec<Row> = visible
             .clone()
@@ -3797,9 +3824,17 @@ impl NativeEditor {
                     appearance,
                     colors: presentation.options.minimap_colors.unwrap(),
                     tokens,
+                    semantic: semantic
+                        .as_ref()
+                        .map(|(layer, overlay)| (&**layer, *overlay)),
                     tab_size: indent.tab_size,
                     selection: &state.selection,
                     marks: &scroll_marks,
+                    section_headers: presentation
+                        .options
+                        .section_headers
+                        .as_deref()
+                        .map_or(&[], Vec::as_slice),
                     hovered: minimap_input
                         .as_ref()
                         .is_some_and(|input| input.response.hovered()),

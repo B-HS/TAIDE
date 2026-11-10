@@ -172,7 +172,16 @@ pub(crate) struct RowLayout<'a> {
         &'a taide_native_editor::bracket_model::BracketModel,
         &'a crate::editor_brackets::EditorBracketColors,
     )>,
+    #[cfg(feature = "native-host")]
+    pub(crate) semantic: Option<SemanticRows<'a>>,
 }
+
+#[cfg(feature = "native-host")]
+pub(crate) type SemanticRows<'a> = (
+    &'a taide_native_editor::semantic_tokens::Layer,
+    &'a [taide_native_editor::line_tokens::TokenStyle;
+            taide_native_editor::semantic_tokens::TARGET_COUNT],
+);
 
 impl RowLayout<'_> {
     pub(crate) fn row(&self, index: usize, origin: Pos2) -> Row {
@@ -194,6 +203,16 @@ impl RowLayout<'_> {
                 styles: tokens.styles,
                 row_start_byte: segment.bytes.start.saturating_sub(line_start),
             });
+        }
+        #[cfg(feature = "native-host")]
+        if let Some((layer, styles)) = self.semantic {
+            for token in layer.intersecting(segment.bytes.clone()) {
+                let start = token.bytes.start.max(segment.bytes.start);
+                let end = token.bytes.end.min(segment.bytes.end);
+                let chars = text.display_char(start - segment.bytes.start)
+                    ..text.display_char(end - segment.bytes.start);
+                text.restyle(chars, styles[token.target.index()]);
+            }
         }
         #[cfg(feature = "native-host")]
         if let Some((model, colors)) = self.brackets {

@@ -1,5 +1,7 @@
 use serde_json::{Value, json};
 use taide_model::theme::ResolvedTheme;
+use taide_native_editor::semantic_tokens::Target;
+use taide_native_editor::syntax::TokenKind;
 
 use super::{TokenTheme, TokenThemeError};
 use crate::theme_settings::{ThemeSetting, ThemeStyle};
@@ -151,4 +153,31 @@ fn 쓰이는_syntax_색이나_monaco가_읽지_못하는_색이_있으면_테마
         illegal_editor,
         Err(TokenThemeError::IllegalTokenColor("#12345".to_owned()))
     );
+}
+
+#[test]
+fn semantic_style_table은_21개_표적을_규칙_색과_글꼴로_채우고_규칙_없는_표적은_편집기_전경색이다() {
+    let theme = TokenTheme::from_resolved(&resolved(json!({
+        "syntax": {
+            "function": { "fg": "#112233", "bold": true, "italic": true },
+            "comment": { "fg": "#445566" },
+        },
+    })))
+    .unwrap();
+    let table = theme.semantic_style_table().unwrap();
+    assert_eq!(
+        Target::ALL.map(Target::name),
+        super::SEMANTIC_TOKEN_THEME_TARGETS
+    );
+    let function = table[Target::Function.index()];
+    assert_eq!(function.foreground, [0x11, 0x22, 0x33, u8::MAX]);
+    assert!(function.is_bold && function.is_italic);
+    assert!(!function.is_underlined && !function.is_struck_through);
+    let comment = table[Target::Comment.index()];
+    assert_eq!(comment.foreground, [0x44, 0x55, 0x66, u8::MAX]);
+    assert!(!comment.is_bold && !comment.is_italic);
+    let variable = table[Target::Variable.index()];
+    assert_eq!(variable.foreground, [0xd4, 0xd4, 0xd4, u8::MAX]);
+    assert!(!variable.is_bold && !variable.is_italic && !variable.is_underlined);
+    assert_eq!(variable.kind, TokenKind::Other);
 }

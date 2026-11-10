@@ -176,6 +176,7 @@ pub(crate) fn apply_document_edits_with_cursor(
                     | DocumentEdit::CodeLens
                     | DocumentEdit::ContextMenu
                     | DocumentEdit::RunSelectedText
+                    | DocumentEdit::OpenLink
             )
     }) {
         let result = match edit {
@@ -221,6 +222,7 @@ pub(crate) fn apply_document_edits_with_cursor(
             DocumentEdit::CodeLens => continue,
             DocumentEdit::ContextMenu => continue,
             DocumentEdit::RunSelectedText => continue,
+            DocumentEdit::OpenLink => continue,
         };
         match result {
             Ok(applied) => changed |= applied,

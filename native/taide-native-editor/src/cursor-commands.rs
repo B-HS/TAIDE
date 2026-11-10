@@ -53,6 +53,13 @@ impl CursorMemory {
         }
     }
 
+    pub(crate) fn word_match_session(&self, revision: u64) -> Option<&str> {
+        self.matches
+            .as_ref()
+            .filter(|session| self.revision == revision && session.whole_word && session.match_case)
+            .map(|session| session.text.as_str())
+    }
+
     pub(crate) fn selection_changed(
         &mut self,
         revision: u64,

@@ -54,6 +54,10 @@ const SRGB_SCALE: f32 = 1.055;
 const SRGB_EXPONENT: f32 = 2.4;
 const LUMINANCE_WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
 const LUMINANCE_PRECISION: f32 = 10_000.0;
+const WARNING_DARK: Color32 = Color32::from_rgb(0xcc, 0xa7, 0x00);
+const WARNING_LIGHT: Color32 = Color32::from_rgb(0xbf, 0x88, 0x03);
+const ACTIVE_LINK_DARK: Color32 = Color32::from_rgb(0x4e, 0x94, 0xce);
+const ACTIVE_LINK_LIGHT: Color32 = Color32::from_rgb(0x00, 0x00, 0xff);
 
 fn luminance(color: Color32) -> f32 {
     let rgba = color.to_srgba_unmultiplied();
@@ -129,7 +133,12 @@ pub(crate) struct Colors {
     background: [Color32; HIGHLIGHT_KIND_COUNT],
     border: [Color32; HIGHLIGHT_KIND_COUNT],
     overview: [Color32; HIGHLIGHT_KIND_COUNT],
-    minimap: Color32,
+    pub(crate) minimap: Color32,
+    pub(crate) selection: Color32,
+    pub(crate) selection_overview: Color32,
+    pub(crate) unicode_border: Color32,
+    pub(crate) unicode_background: Color32,
+    pub(crate) active_link: Color32,
 }
 
 impl Colors {
@@ -198,6 +207,27 @@ impl Colors {
                 )?,
             ],
             minimap: value("minimap.selectionOccurrenceHighlight", selection)?,
+            selection,
+            selection_overview: text_overview,
+            unicode_border: value(
+                "editorUnicodeHighlight.border",
+                value(
+                    "editorWarning.foreground",
+                    if dark { WARNING_DARK } else { WARNING_LIGHT },
+                )?,
+            )?,
+            unicode_background: value(
+                "editorUnicodeHighlight.background",
+                value("editorWarning.background", Color32::TRANSPARENT)?,
+            )?,
+            active_link: value(
+                "editorLink.activeForeground",
+                if dark {
+                    ACTIVE_LINK_DARK
+                } else {
+                    ACTIVE_LINK_LIGHT
+                },
+            )?,
         })
     }
 }
@@ -281,7 +311,7 @@ pub struct Response {
     pub(crate) highlights: Vec<lsp_types::DocumentHighlight>,
 }
 
-fn is_highlight_model(snapshot: &DocumentSnapshot) -> bool {
+pub(crate) fn is_highlight_model(snapshot: &DocumentSnapshot) -> bool {
     snapshot.rope.len_utf16_cu() <= MAX_HIGHLIGHT_UTF16_LENGTH
         && snapshot.rope.len_lines() <= MAX_HIGHLIGHT_LINES
 }

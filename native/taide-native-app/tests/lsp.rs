@@ -344,6 +344,8 @@ fn 실제_저장은_fix_all_resolve_edit_command_server_apply_edit_imports_forma
                     | Reply::CodeLensResolved { .. }
                     | Reply::CodeLensExecuted { .. }
                     | Reply::CodeLensRefresh { .. }
+                    | Reply::SemanticTokens { .. }
+                    | Reply::SemanticTokensRefresh { .. }
                     | Reply::SyntaxFolding { .. }
                     | Reply::Documentation { .. }
                     | Reply::SymbolLocations { .. }

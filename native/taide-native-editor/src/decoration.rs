@@ -62,7 +62,7 @@ pub enum Stickiness {
 }
 
 impl Stickiness {
-    fn start_sticks_to_previous_character(self) -> bool {
+    pub(crate) fn start_sticks_to_previous_character(self) -> bool {
         matches!(
             self,
             Self::AlwaysGrowsWhenTypingAtEdges | Self::GrowsOnlyWhenTypingBefore
@@ -122,7 +122,11 @@ fn is_marker_before(
     }
 }
 
-fn moved_marker(marker: usize, sticks_to_previous_character: bool, span: &ChangeSpan) -> usize {
+pub(crate) fn moved_marker(
+    marker: usize,
+    sticks_to_previous_character: bool,
+    span: &ChangeSpan,
+) -> usize {
     let start = span.start_byte;
     let end = span.old_end_byte;
     let deleting = end - start;
