@@ -1,5 +1,5 @@
 use super::*;
-use egui::{PointerButton, Pos2, RawInput, Rect};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use taide_model::{ids::ProjectId, paths::AppPaths};
 use taide_runtime::{AppState, theme_actions};
 
@@ -15,6 +15,7 @@ const PREVIOUS_FOCUS: &str = "synthetic-previous-focus";
 const PREVIOUS_FOCUS_SIDE: f32 = 8.0;
 const BACKGROUND_BUTTON: &str = "synthetic-background-button";
 const BACKGROUND_BUTTON_CENTER: Pos2 = Pos2::new(4.0, 12.0);
+const OTHER_MODAL: &str = "synthetic-other-modal";
 const OUTSIDE_DIALOG: Pos2 = Pos2::new(20.0, 780.0);
 const SINGLE_LINE_ROW_HEIGHT: f32 = 32.0;
 const TWO_LINE_ROW_HEIGHT: f32 = 48.0;
@@ -52,6 +53,7 @@ struct Scene {
     should_focus_previous: bool,
     background_clicks: usize,
     unconsumed_keys: Vec<Key>,
+    is_other_modal_open: bool,
     #[cfg(feature = "native-host")]
     symbols: Vec<taide_native_editor::document_symbols::Symbol>,
     #[cfg(feature = "native-host")]
@@ -94,6 +96,7 @@ impl Scene {
             should_focus_previous: false,
             background_clicks: 0,
             unconsumed_keys: Vec::new(),
+            is_other_modal_open: false,
             #[cfg(feature = "native-host")]
             symbols: Vec::new(),
             #[cfg(feature = "native-host")]
@@ -150,6 +153,9 @@ impl Scene {
                     Sense::click(),
                 );
                 self.background_clicks += usize::from(button.clicked());
+                if self.is_other_modal_open {
+                    egui::Modal::new(Id::new(OTHER_MODAL)).show(ui.ctx(), |_| {});
+                }
                 output = Some(
                     self.palette
                         .show(
@@ -829,7 +835,8 @@ fn 명령_모드는_등록된_전체_명령을_보이고_실행할_수_없는_�
             .unwrap()
             .clone()
     };
-    assert!(!row("window.reload").is_enabled);
+    assert!(row("window.reload").is_enabled);
+    assert!(!row("terminal.copyImeDebug").is_enabled);
     assert!(row("settings.open").is_enabled);
     assert_eq!(row("settings.open").label, "App: Settings");
     assert_eq!(row("settings.open").shortcut, None);
@@ -1336,9 +1343,14 @@ fn enter는_선택_항목을_실행하고_동작으로_닫힌_팔레트는_이�
         scene.palette.is_open(),
         "선택 항목이 없으면 Enter 는 아무것도 하지 않는다"
     );
-    scene.palette.set_query(">reload window".into());
+    let unavailable = registry()
+        .unwrap()
+        .command("terminal.copyImeDebug")
+        .unwrap()
+        .label(&scene.locale);
+    scene.palette.set_query(format!(">{unavailable}"));
     scene.frame(Vec::new());
-    assert_eq!(scene.labels()[0], "Window: Reload Window");
+    assert_eq!(scene.labels()[0], unavailable);
     assert_eq!(
         scene.selected(),
         None,
@@ -1552,7 +1564,7 @@ fn 팔레트_색상은_모든_builtin_테마의_정본_키로_초기화된다() 
             color(&resolved, "panel.matchHighlight").unwrap()
         );
         assert_eq!(
-            appearance.selection_ring,
+            appearance.tokens.accent_ring,
             color(&resolved, "app.accent").unwrap()
         );
     }
@@ -1711,6 +1723,35 @@ fn 닫힘_전환_중에_다시_열면_열림_전환을_처음부터_시작하고
     let reopened = scene.inspection();
     assert!(reopened.is_open && reopened.has_input_focus);
     assert_eq!(reopened.heading.as_deref(), Some("Files"));
+}
+
+#[test]
+fn 닫힘_전환_중_다른_modal이_열린_뒤_다시_열면_그_modal_위로_올라_입력을_받는다() {
+    let mut scene = Scene::new();
+    scene.open(PaletteEntry::Commands);
+    settle(&mut scene);
+    scene.press(Key::Escape);
+    scene.frame_step = EXIT_FRAME_STEP;
+    scene.is_other_modal_open = true;
+    scene.frame(Vec::new());
+    scene.frame(Vec::new());
+    assert!(
+        dialog_scale(&scene).is_some(),
+        "닫힘 전환이 아직 진행 중이다"
+    );
+    assert_eq!(
+        top_modal_layer(&scene),
+        Some(modal::layer_id(Id::new(OTHER_MODAL)))
+    );
+
+    scene.frame_step = FRAME_STEP;
+    scene.open(PaletteEntry::Commands);
+    assert_eq!(top_modal_layer(&scene), Some(dialog_layer()));
+    scene.type_text("app settings");
+    assert_eq!(
+        scene.press(Key::Enter).action,
+        Some(Action::RunCommand("settings.open".into()))
+    );
 }
 
 #[test]

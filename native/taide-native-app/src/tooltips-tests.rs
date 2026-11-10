@@ -569,3 +569,41 @@ fn tooltip_pointer_down_ref는_focus_왕복에도_up까지_유지된다() {
         [true, false]
     );
 }
+
+#[test]
+fn reset_viewport는_열린_tooltip을_닫고_다음_tooltip은_skip없이_지연부터_다시_연다() {
+    let context = Context::default();
+    let provider = Provider::default();
+    frame(&context, &provider, 0.0, Vec::new(), [true; 2]);
+    frame(&context, &provider, 0.0, moved(FIRST_RECT), [true; 2]);
+    assert_eq!(
+        frame(&context, &provider, AT_DELAY, Vec::new(), [true; 2]).open,
+        [true, false]
+    );
+
+    provider.reset_viewport(&context);
+    let reloaded = AT_DELAY;
+    assert_eq!(
+        frame(&context, &provider, reloaded, Vec::new(), [true; 2]).open,
+        [false; 2]
+    );
+    assert_eq!(
+        frame(&context, &provider, reloaded, moved(SECOND_RECT), [true; 2]).open,
+        [false; 2]
+    );
+    assert_eq!(
+        frame(
+            &context,
+            &provider,
+            reloaded + BEFORE_DELAY,
+            Vec::new(),
+            [true; 2]
+        )
+        .open,
+        [false; 2]
+    );
+    assert_eq!(
+        frame(&context, &provider, reloaded + AT_DELAY, Vec::new(), [true; 2]).open,
+        [false, true]
+    );
+}

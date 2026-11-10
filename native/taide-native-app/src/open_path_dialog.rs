@@ -26,6 +26,11 @@ impl OpenPathDialog {
         self.is_open
     }
 
+    /// Drops the dialog like the original window reload; a submitted open still settles.
+    pub(crate) fn close(&mut self) {
+        self.is_open = false;
+    }
+
     /// Settles a submitted open: success closes the dialog, failure keeps the typed path.
     pub(crate) fn finish(&mut self, is_success: bool) {
         self.is_pending = false;

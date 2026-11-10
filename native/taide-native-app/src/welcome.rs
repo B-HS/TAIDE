@@ -40,6 +40,13 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// Refetches the recent list the next time a Welcome surface is shown, as a reloaded window
+    /// mounts its query again; a fetch still in flight from before the reload is dropped.
+    pub(crate) fn invalidate(&mut self) {
+        self.loaded_for = None;
+        self.pending = None;
+    }
+
     pub(crate) fn tick(
         &mut self,
         snapshot: &Arc<ShellSnapshot>,

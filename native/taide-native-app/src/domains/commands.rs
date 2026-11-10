@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -5,14 +6,18 @@ use eframe::egui;
 use taide_model::error::{AppError, AppResult};
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::TabKind;
+use taide_model::sync::{SyncDownloadResult, SyncStatus};
 use taide_native_editor::view::ViewKey;
 use taide_native_ui::intents::commands::Intent;
 use taide_native_ui::shell::WindowScope;
+use taide_native_ui::toast::{Kind, Options};
 
 use crate::application::{NativeApplication, WINDOW_LABEL, editor_error};
 use crate::command_registry::{CommandContext, DocumentEdit};
 use crate::host::{HostCommand, HostReply, HostWorker};
 use crate::presentation;
+
+const SYNC_TASK: &str = "native-commands-sync";
 
 pub enum Command {
     RunTask(crate::editor_context_menu::TerminalDestination),
@@ -26,6 +31,11 @@ pub enum Command {
         project: ProjectId,
         pane: Option<PaneId>,
         path: String,
+    },
+    SyncUpload(Arc<crate::settings_ports::Ports>),
+    SyncDownload {
+        force: bool,
+        ports: Arc<crate::settings_ports::Ports>,
     },
 }
 
@@ -42,6 +52,8 @@ pub enum Reply {
         project: ProjectId,
         result: AppResult<()>,
     },
+    SyncUploaded(AppResult<SyncStatus>),
+    SyncDownloaded(AppResult<SyncDownloadResult>),
 }
 
 pub(crate) struct State {
@@ -51,6 +63,13 @@ pub(crate) struct State {
     pub(crate) palette_file_changes: Arc<crate::command_palette::FileIndexChanges>,
     pub(crate) palette_commands: Vec<String>,
     pub(crate) task_runner: Option<(u64, ProjectId)>,
+    pub(crate) reported_failures: ReportedFailures,
+}
+
+#[derive(Default)]
+pub(crate) struct ReportedFailures {
+    keybindings: Option<String>,
+    palette: Option<String>,
 }
 
 pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Option<HostReply> {
@@ -115,6 +134,55 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
                 result,
             }))
         }
+        Command::SyncUpload(ports) => {
+            let pending = services.clone();
+            spawn_sync(
+                worker,
+                async move {
+                    Reply::SyncUploaded(
+                        crate::domains::settings::upload_sync(&pending, &ports).await,
+                    )
+                },
+                || Reply::SyncUploaded(Err(crate::host::stopped())),
+            )
+        }
+        Command::SyncDownload { force, ports } => {
+            let pending = services.clone();
+            let reconcile = reconcile.clone();
+            spawn_sync(
+                worker,
+                async move {
+                    Reply::SyncDownloaded(
+                        crate::domains::settings::download_sync(&pending, &ports, reconcile, force)
+                            .await,
+                    )
+                },
+                || Reply::SyncDownloaded(Err(crate::host::stopped())),
+            )
+        }
+    }
+}
+
+fn spawn_sync(
+    worker: &HostWorker<'_>,
+    reply: impl Future<Output = Reply> + Send + 'static,
+    stopped: impl FnOnce() -> Reply,
+) -> Option<HostReply> {
+    let sender = worker.sender.clone();
+    let repaint = worker.repaint.clone();
+    if worker
+        .services
+        .tasks
+        .spawn_transient(SYNC_TASK, async move {
+            let reply = HostReply::Commands(reply.await);
+            if sender.send(reply).await.is_ok() {
+                repaint();
+            }
+        })
+    {
+        None
+    } else {
+        Some(HostReply::Commands(stopped()))
     }
 }
 
@@ -141,6 +209,55 @@ impl NativeApplication {
                     self.toasts.ipc_error(&self.locale, &error, Instant::now());
                 }
             }
+            Reply::SyncUploaded(Ok(_)) => {
+                let title = presentation::message(&self.locale, "settings.syncUploadSuccess", &[]);
+                self.toasts.success(title, Instant::now());
+            }
+            Reply::SyncUploaded(Err(_)) => {
+                let title = presentation::message(&self.locale, "settings.syncUploadFailed", &[]);
+                self.toasts.error(title, Instant::now());
+            }
+            Reply::SyncDownloaded(Ok(SyncDownloadResult::Conflict { .. })) => {
+                let message = |key| presentation::message(&self.locale, key, &[]);
+                let options = Options {
+                    description: Some(message("settings.syncConflictDescription")),
+                    action: Some(taide_native_ui::toast::Action {
+                        label: message("settings.syncConflictPullRemote"),
+                        id: crate::toast::Action::SyncPullRemote,
+                    }),
+                };
+                let title = message("settings.syncConflictTitle");
+                self.toasts
+                    .notify(Kind::Warning, title, options, Instant::now());
+            }
+            Reply::SyncDownloaded(Ok(SyncDownloadResult::Applied { .. })) => {
+                let title =
+                    presentation::message(&self.locale, "settings.syncDownloadSuccess", &[]);
+                self.toasts.success(title, Instant::now());
+            }
+            Reply::SyncDownloaded(Err(_)) => {
+                let title = presentation::message(&self.locale, "settings.syncDownloadFailed", &[]);
+                self.toasts.error(title, Instant::now());
+            }
+        }
+    }
+
+    fn submit_sync_upload(&mut self) {
+        let ports = self.settings_state.sections_ports.clone();
+        if !self.submit(HostCommand::Commands(Command::SyncUpload(ports))) {
+            let title = presentation::message(&self.locale, "settings.syncUploadFailed", &[]);
+            self.toasts.error(title, Instant::now());
+        }
+    }
+
+    pub(crate) fn submit_sync_download(&mut self, force: bool) {
+        let ports = self.settings_state.sections_ports.clone();
+        if !self.submit(HostCommand::Commands(Command::SyncDownload {
+            force,
+            ports,
+        })) {
+            let title = presentation::message(&self.locale, "settings.syncDownloadFailed", &[]);
+            self.toasts.error(title, Instant::now());
         }
     }
 
@@ -170,7 +287,70 @@ impl NativeApplication {
                         .show_tasks(generation, Vec::new());
                 }
             }
+            Intent::SyncUpload => self.submit_sync_upload(),
+            Intent::SyncDownload { force } => self.submit_sync_download(force),
+            Intent::ReloadWindow => self.reload_window(context),
         }
+    }
+
+    fn reload_window(&mut self, context: &egui::Context) {
+        let viewport = context.viewport_id();
+        if viewport == self.shell_state.overlay_viewport {
+            if self.commands_state.palette.is_open() {
+                self.commands_state.palette.dismiss(context);
+            }
+            self.commands_state.keybindings.dismiss(context);
+            self.pending_tab_close = None;
+            if let Some(project) = self
+                .explorer_search_state
+                .pending_entry_delete
+                .as_ref()
+                .map(|pending| pending.request.project.clone())
+            {
+                self.close_explorer_search_discarded_delete(&[project]);
+            }
+            self.shell_state.system_usage.detail_open = false;
+            self.shell_state.open_path_dialog.close();
+            self.shell_state.project_display_dialog.close();
+            self.shell_state.project_group_dialog.close();
+            self.shell_state.project_group_delete.close();
+        }
+        egui::Popup::close_all(context);
+        self.tooltips.reset_viewport(context);
+        taide_native_ui::error_boundary::reset_viewport(context, viewport);
+        if viewport == egui::ViewportId::ROOT {
+            self.toasts.main().clear();
+        } else if let Some(layer) = self.toasts.auxiliary(viewport) {
+            layer.clear();
+        }
+        self.settings_state.presentation_refresh.retry();
+        self.settings_state.settings_views.invalidate_catalog();
+        self.settings_state.settings_views.refresh_resources();
+        let projects = match &self.shell.scope {
+            WindowScope::Main => {
+                self.shell_state.welcome.invalidate();
+                self.services
+                    .state
+                    .layouts
+                    .read()
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+            }
+            WindowScope::Auxiliary { project, .. } => vec![project.clone()],
+        };
+        for project in projects {
+            self.commands_state.palette_files.invalidate(&project);
+            self.git_state
+                .cache
+                .invalidate(&project, &crate::git_cache::Invalidation::repository());
+            self.explorer_search_state.tree_changes.record(
+                &taide_model::app_event::AppEvent::FsRescanRequired {
+                    project_id: project,
+                },
+            );
+        }
+        context.request_repaint();
     }
 
     pub(crate) fn tick_commands_files(
@@ -205,12 +385,22 @@ impl NativeApplication {
             && self.saving_missing_draft.is_none()
             && self.pending_disk_choice.is_none();
         let raw_overrides = self.services.state.settings.read().keymap_overrides.clone();
-        match self.commands_state.keybindings.show(
+        let shown = self.commands_state.keybindings.show(
             context,
             &self.locale,
             raw_overrides.as_deref(),
             keybindings_enabled && !self.commands_state.palette.is_open(),
+        );
+        if let Some(message) = crate::domains::settings::unreported_failure(
+            &mut self.commands_state.reported_failures.keybindings,
+            shown
+                .as_ref()
+                .err()
+                .map(|error| format!("native keybinding editor failed: {:?}", error.kind())),
         ) {
+            log::warn!("{message}");
+        }
+        match shown {
             Ok(output) => {
                 output.show_tooltips(&self.locale, &self.tooltips, &self.tooltip_appearance);
                 if output.started_capture {
@@ -227,7 +417,7 @@ impl NativeApplication {
                     )));
                 }
             }
-            Err(error) => self.status = Some(error.to_string()),
+            Err(_) => (),
         }
         self.show_palette(
             context,
@@ -329,13 +519,19 @@ impl NativeApplication {
             },
             enabled,
         );
-        let action = match output {
-            Ok(output) => output.action,
-            Err(error) => {
-                self.status = Some(error.to_string());
-                return;
-            }
+        if let Some(message) = crate::domains::settings::unreported_failure(
+            &mut self.commands_state.reported_failures.palette,
+            output
+                .as_ref()
+                .err()
+                .map(|error| format!("native command palette failed: {:?}", error.kind())),
+        ) {
+            log::warn!("{message}");
+        }
+        let Ok(output) = output else {
+            return;
         };
+        let action = output.action;
         match action {
             Some(crate::command_palette::Action::CodeLensCommand { generation, index }) => {
                 if let Some(request) =
@@ -348,10 +544,7 @@ impl NativeApplication {
                         .is_none_or(|lsp| lsp.execute_code_lens(request.clone()).is_err())
                     {
                         self.editor_code_lenses.executed(&self.store, &request);
-                        self.status = Some(
-                            editor_error(taide_native_editor::document::EditorError::NotFound)
-                                .to_string(),
-                        );
+                        log::warn!("native code lens command could not reach the language server");
                     }
                     context.request_repaint();
                 }
@@ -385,7 +578,10 @@ impl NativeApplication {
                         &self.services.state.settings.read(),
                     );
                     if let Err(error) = request.apply(&mut self.store, configuration, size) {
-                        self.status = Some(editor_error(error).to_string());
+                        log::warn!(
+                            "native indentation change failed: {:?}",
+                            editor_error(error).kind()
+                        );
                     }
                     context.request_repaint();
                 }
@@ -447,7 +643,10 @@ impl NativeApplication {
                             },
                             id == "monaco.editor.action.smartSelect.expand",
                         ) {
-                            self.status = Some(editor_error(error).to_string());
+                            log::warn!(
+                                "native selection range request failed: {:?}",
+                                editor_error(error).kind()
+                            );
                         }
                         context.request_repaint();
                     }
@@ -646,6 +845,9 @@ impl NativeApplication {
     }
 }
 
+#[cfg(test)]
+#[path = "../string-audit-tests.rs"]
+mod string_audit_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-commands-tests.rs"]
 mod tests;

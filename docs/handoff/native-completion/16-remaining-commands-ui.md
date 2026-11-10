@@ -427,6 +427,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) 근거 재실행(같은 HEAD에서 1회): 앱 `cargo test --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE/native/taide-native-app/Cargo.toml --lib --locked --offline --target-dir <T> -- agent_cli::tests terminal_agent_tests::실제_app_cli command_dispatch::tests --test-threads=2`, UI `… --features native-host,inspection --lib … -- command_registry::tests::cli`. 키 override 경로는 `command_dispatch::accepts`의 무프로젝트 수락 단언이 덮습니다.
 - (f) 위 검사가 현재 HEAD에서 통과 → 세 행 complete.
 - (g) 실제 `/usr/local/bin/taide` 설치·해제와 관리자 암호는 사용자 허락 항목입니다(lane 결정 보류 목록). 자동 검사는 가짜 osascript 포트까지만 합니다.
+- 갱신(2026-11-09): commands-ui lane evidence-git 묶음에서 (e) 검사를 재실행해 통과(앱 `agent_cli::tests` 6, `terminal_agent_tests::실제_app_cli_…` 1, `command_dispatch::tests` 10, UI `command_registry::tests::cli` 1)하고 세 행을 complete로 바꿨습니다. QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-evidence-git.md`.
 
 #### commands-ui-61 find / search / search-replace 키
 
@@ -442,6 +443,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) `… --lib -- search_panel_tests::실제_app_명령_shift_f search_panel_tests::실제_app_보조_창의_명령_shift_f command_dispatch::tests --test-threads=2`.
 - (f) 통과 → complete.
 - (g) 없음.
+- 갱신(2026-11-09): (e) 재실행 통과(검색 App 2, `command_dispatch::tests` 10), 행 complete. QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-evidence-git.md`.
 
 #### commands-ui-83 status-error-banner
 
@@ -452,10 +454,12 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) `… --lib -- explorer_views_tests::실제_app은_테마와_로케일 explorer_views_tests::실제_app은_시작_때 --test-threads=2`.
 - (f) 통과 → complete.
 - (g) 배너 픽셀은 배치 31 실기.
+- 갱신(2026-11-09): (e) 재실행 통과(`explorer_views_tests` 배너 App 3), 행 complete. QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-evidence-git.md`.
 
 #### commands-ui-82 error-boundary(정정만, complete는 wave 4)
 
 - 이 행은 3.6절에 전체 형식으로 적었습니다. 묶음 0에서는 비고를 shell-12 근거로 바꾸고 상태를 missing → partial로 올리는 것만 합니다.
+- 갱신(2026-11-09): 기능표 82를 partial로 정정했습니다(남은 것: 편집기 영역·루트 경계, wave 4). 3.6절 (e)의 workbench 필터 `경계`는 경계 검사가 아니라 탭 drag 검사(`…고정경계를_지켜_재정렬한다`) 1건만 고릅니다. 실제 경계 검사 8건은 `--test workbench -- panic fallback`으로 골라 재실행해 통과했고, 앱 `error_boundary_tests` 4건도 통과했습니다.
 
 ### 3.2 묶음 3: Git 병합이 끝난 뒤 닫는 행(시작 가능)
 
@@ -478,6 +482,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) `APP/application-commands-tests.rs`에 1건: 기존 `실제_app_팔레트_view_explorer는_포커스_슬롯만_접힘을_풀고_파일_보기로_바꾼다`(120~195)를 그대로 본떠(두 프로젝트·두 slot·접힘·두 sidebar Outline) `run_palette(application, &context, "view.git")` → `step_until(.., |_| !collapsed(1))` → focused slot만 `View::Git`(`crate::symbol_sidebar::View`의 Git 변형, 병합 완료로 존재함), 다른 slot은 `View::Outline`·접힘 유지. 추가로 프로젝트 없는 fixture에서 `view.git` 행이 활성이고 실행해도 레이아웃 수·toast 변화가 없음을 단언합니다. 실행: `… --lib -- domains::commands::tests base_tests --test-threads=2`.
 - (f) 팔레트 경로 검사 통과 → complete.
 - (g) 없음.
+- 갱신(2026-11-09): `실제_app_팔레트_view_git은_포커스_슬롯만_접힘을_풀고_git_보기로_바꾼다`(view.explorer 검사와 helper `assert_palette_view_targets_focused_slot` 공유)와 무프로젝트 검사 `실제_app_프로젝트가_없으면_팔레트_git_revert와_태그는_비활성이고_보기_blame_이력은_무동작이다`를 추가해 통과, 행 complete. QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-evidence-git.md`.
 
 #### commands-ui-62 explorer / git 키
 
@@ -488,6 +493,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) git lane 검사가 실제 키를 보내므로 그 검사 재실행을 근거로 씁니다(`… --lib -- base_tests::실제_app_git_키와 base_tests::실제_app_보조_창의_git_키 --test-threads=2`). 프로젝트 없음 → 키 수락(`runs_without_focused_project`)·무동작은 `command_dispatch` 검사의 `PROJECTLESS_KEYMAP_ACTIONS`가 덮습니다.
 - (f) 통과 → complete.
 - (g) 없음.
+- 갱신(2026-11-09): (e) 재실행 통과(`git::base_tests` 키 App 2, `command_dispatch::tests` 10), 행 complete. QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-evidence-git.md`.
 
 #### commands-ui-36 `git.revertHead`
 
@@ -498,6 +504,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) `APP/application-commands-tests.rs`에 1건: `crate::application::domains::git::fixture::repository(&root, &empty, &[("a.txt", "one\n")])`로 임시 저장소를 만들고 두 번째 commit(`b.txt`)을 `fixture::git`으로 추가한 뒤 그 폴더를 프로젝트로 띄웁니다(`insert_project` + `focus_single_slot`). `run_palette(.., "git.revertHead")` → `step_until(.., |application| visible_toasts(application).contains(&(Kind::Success, <git.revertSuccess 문구>)))` → `fixture::git(&root, &empty, &["log", "-1", "--format=%s"])`가 `Revert "<두 번째 메시지>"`, `b.txt` 없음. 프로젝트가 없는 fixture에서는 행이 비활성(`inspection().rows`의 `is_enabled == false`). 실행: `… --lib -- domains::commands::tests::실제_app_팔레트_git --test-threads=2`. 검사는 임시 저장소만 씁니다.
 - (f) 통과 → complete.
 - (g) 병합. 실제 사용자 저장소에서 revert 실행(새 commit)은 사용자 허락 항목(사양 4.2-3).
+- 갱신(2026-11-09): 36·37을 한 검사 `실제_app_팔레트_git_revert_head는_head를_되돌리고_태그_명령은_포커스_slot_git_보기에_head_태그_대화상자를_하나만_연다`로 추가해 통과, 무프로젝트 비활성 행은 `실제_app_프로젝트가_없으면_팔레트_git_…`. 저장소 fixture는 `crate::domains::git::fixture`(경로는 `crate::application::domains::…`와 같음). 행 complete. QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-evidence-git.md`.
 
 #### commands-ui-37 `git.createTagOnHead`
 
@@ -508,6 +515,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) 36의 검사에 이어 같은 fixture에서 `run_palette(.., "git.createTagOnHead")` → focused slot sidebar가 `View::Git`이고 태그 대화상자 제목(`git.createTag` 문구)을 담은 accesskit 노드가 1개(`application-project-rail-tests.rs`의 `has_label` 방식). 다시 실행해도 대화상자는 1개(git lane 검사 이름의 "하나만"과 같은 단언).
 - (f) 통과 → complete.
 - (g) 병합.
+- 갱신(2026-11-09): 대화상자는 제목 텍스트를 머리글과 확인 버튼에 두 번 그리고(`git-graph.rs` `tag_dialog` 574·598), 그래프 머리의 태그 아이콘 버튼도 같은 라벨을 쓰므로 "제목 노드 1개" 단언은 성립하지 않습니다. 검사는 패널 상태(`git_state.panels.panel(..).tag()`의 target `HEAD`와 `opened`)와 제목 텍스트 수를 재실행 전후로 비교해 같은 대화상자 하나임을 단언합니다. 재실행은 명령 채널로 보냈습니다(첫 실행이 팔레트 경로).
+- 갱신(2026-11-09, 리뷰 반영): 위 줄의 "재실행은 명령 채널로 보냈습니다"는 낡은 서술입니다. 현재 검사(`APP/application-commands-tests.rs` 1038)는 재실행도 `run_palette`(팔레트 열기 → `has_input_focus` 단언 → 제목 입력 → 행 선택·활성 단언 → Enter)로 보내 태그 대화상자가 열린 채 팔레트 경로로 실행됨을 단언하고, 재실행해 통과했습니다. 행 complete 유지. QA evidence-git 수정 절 1.
 
 #### commands-ui-38 `git.toggleBlame`
 
@@ -519,6 +528,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) `APP/application-commands-tests.rs`에 1건: 36의 저장소 fixture에서 `a.txt` 파일 탭을 연 상태(`file_tab`이 아니라 저장소 안 파일 경로로 `Tab` 생성)로 띄우고 `run_palette(.., "git.toggleBlame")` → `step_until(.., |application| application.git_state.editors.of_tab(&pane, &tab).is_some_and(|editor| editor.blame.overlay().is_some()))`(`APP/git-blame.rs` 155 `overlay()`, `git-gutter.rs` 247 `of_tab`; `of_tab`은 `&mut self`라 클로저가 아니라 루프 안에서 `application`을 가변으로 빌려 확인). 빈 pane 상태에서 실행 → host 명령·toast 없음(`visible_toasts` 비어 있음).
 - (f) 통과 → complete.
 - (g) 병합.
+- 갱신(2026-11-09): 39 절 끝의 갱신과 같은 검사로 complete. overlay 확인은 `git_state.editors.get(&pane)`(불변 참조)의 `blame.overlay()`로 했습니다.
 
 #### commands-ui-39 `git.openFileHistory`
 
@@ -529,6 +539,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) 38과 같은 fixture에서 `run_palette(.., "git.openFileHistory")` → `application.git_state.histories.get(egui::ViewportId::ROOT).is_some()`. 편집기 없는 상태에서 실행 → `None` 유지.
 - (f) 통과 → complete.
 - (g) 병합.
+- 갱신(2026-11-09): 38·39는 한 검사 `실제_app_팔레트_git_blame과_파일_이력은_빈_pane에서_무동작이고_파일_편집기에서_blame_overlay와_이력을_연다`로 추가해 통과, 행 complete. 주의: `monaco.taide.toggleBlame`·`monaco.taide.openFileHistory` 행은 같은 문구("Git: Toggle Blame", "Git: File History")이고 카탈로그에서 앞이라, 편집기가 활성이면 퍼지 안정 정렬상 먼저 선택될 수 있습니다(그러면 `run_palette` helper의 "선택된 행" 단언이 실패). 검사는 `git.*` 행이 선택될 때까지 ArrowDown 뒤 Enter하는 `run_palette_row`를 씁니다. 파일 탭은 `HostCommand::Editor(OpenFileTab)`에 canonical 경로로 열었습니다(git lane 검사와 같음).
 
 #### commands-ui-59 디스패치 대상(키맵 41개)
 
@@ -541,6 +552,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) `… --lib -- command_dispatch::tests --test-threads=2`.
 - (f) 전수 단언 통과 → complete.
 - (g) 없음.
+- 갱신(2026-11-09): `command_dispatch::tests::키맵_기본값의_모든_id는_실행경로가_있거나_터미널_점프다` 추가(41개·중복 없음, 기존 `KEYMAP_ACTIONS` 39개 또는 터미널 점프 2개로 배타), `command_dispatch::tests` 10·`keymap::compatibility` 16 통과, 행 complete. 87의 git 항목 근거 `git::editor_tests` 5건도 같은 실행에서 통과했습니다(87 행은 scrim 단언이 남아 이번에 바꾸지 않음). QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-evidence-git.md`.
+- 갱신(2026-11-09, 리뷰 반영): 터미널 점프 2개의 실제 PTY 검사 `tests/terminal-host.rs` `terminal_commands는_실제_pty_marker_gutter와_mod_이동을_연결한다`(fixture 셸 `native-terminal-queue-fixture`)를 실행해 통과, 기능표 행 비고에 더함. QA evidence-git 수정 절 2.
 
 ### 3.3 묶음 4: settings 소유 동작을 부르는 명령
 
@@ -583,6 +596,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
     - 실행: `… --lib -- domains::commands::tests::실제_app_sync --test-threads=2`, `… --lib -- command_dispatch::tests settings_sync_remote_tests --test-threads=2`(settings 최소 수정 회귀).
 - (f) 위 검사 통과 → 30·31 complete.
 - (g) 실제 GitHub gist·Keychain PAT는 사용자 허락 항목. 자동 검사는 가짜 gist·메모리 SecretStore만.
+- 갱신(2026-11-09): 30·31 complete. (d)대로 구현하되 `Reply::SyncDownloaded`는 `force`를 담지 않고 원본처럼 결과가 충돌이면 언제나 경고 toast(강제 다운로드는 충돌을 내지 않음), `upload_sync`·`download_sync`는 `APP/domains/settings.rs`에서 `pub(crate)`로 열고 업로드 arm은 그 함수를 부름(동작 불변). 검사 목록에서 `sync.uploadNow`를 빼고 `window.reload`로 거절 의도 유지, `shell_keymap` override 검사와 UI enablement 검사의 `sync.uploadNow` 기대값은 실행 경로가 생겨 갱신. QA `2026-11-09-native-lane-commands-ui-settings-controls.md`.
 
 #### commands-ui-85 toast(sonner)
 
@@ -593,6 +607,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI `toast` 검사 모듈(1611~)에 1건: 4개 `Kind` × (설명 있음/없음) × (동작 있음/없음) 16조합을 `notify`로 넣고 각 `inspection()`의 `kind`·`description`·`action_label`과, 동작이 있을 때만 `action` hit rect가 있음을 단언합니다. 실행 `… --features native-host,inspection --lib -- toast::tests`.
 - (f) 30·31 complete + 조합 검사 통과 → complete. 영역별 toast 문구는 각 영역 행입니다.
 - (g) 없음.
+- 갱신(2026-11-09): complete. UI `toast::tests::일반_toast는_네_종류와_설명_액션_유무_16조합을_…` 추가(동시에 보이는 toast가 `VISIBLE` 3개라 조합마다 새 `Toasts`로 그려 hit rect까지 확인).
 
 ### 3.4 묶음 5: 기본 컨트롤(토큰 먼저)
 
@@ -613,6 +628,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(`UI/ui-button-tests.rs`): 4 variant × 4 size의 rect 높이(36/24/32/24)·채움색·테두리·글자 크기(14/12/14/–), hover 채움(primary 90%, accent), 비활성 50%와 클릭 무시, 키보드 Tab focus일 때만 3px 링(포인터 클릭 focus에는 없음). App 1건: close dirty tab 대화상자의 버리기 버튼 채움색 = `statusIndicator.error`(dirty 탭 닫기 요청 뒤 `output.shapes`에서 버튼 rect 채움 확인). 실행 `… --features native-host,inspection --lib -- ui_button`.
 - (f) 2.6절 (a)(b) 충족 → complete. 다른 영역 화면(git 등)은 (c)로 비고.
 - (g) 없음. 실기 키보드 focus 링 픽셀은 배치 31.
+- 갱신(2026-11-09): partial 유지. 토큰(`UI/ui-tokens.rs`)과 focus-visible 판정(`UI/ui-focus.rs`, snippet-editor `FocusModality`와 같은 규칙, viewport별 temp data)이 준비됐고 `ui-button.rs`·화면 이전은 미착수.
 
 #### commands-ui-69 card
 
@@ -623,6 +639,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(채움·테두리·반경·여백), workbench의 Welcome 검사와 settings 검사에 카드 rect 여백 단언 각 1건.
 - (f) complete.
 - (g) 없음.
+- 갱신(2026-11-09): partial. `UI/ui-card.rs` `show(ui, Padding, add_contents)`(header·content 클로저를 나누지 않고 내용 클로저 하나, `shadow-sm` 포함)를 Settings 카드와 Welcome 단축키 카드(`shell.rs` `Frame::group` 대체)가 씀. 남은 것: Welcome 카드 안쪽 원본 대조(제목 12px+아이콘, 2열 grid gap 16/6)와 workbench Welcome 카드 여백 단언.
 
 #### commands-ui-79 switch
 
@@ -633,6 +650,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(켜짐·꺼짐·비활성 rect·색, 클릭·Space 토글, accesskit `Role::Switch`와 toggled, 전환 중간 프레임 thumb 위치가 두 끝 사이), 기존 settings 검사 통과.
 - (f) complete(settings 스위치는 같은 함수 경유라 (b)로 함께 충족).
 - (g) 없음.
+- 갱신(2026-11-09): complete. 모듈은 `show` 대신 `paint`·`describe` 두 함수(소비자 `switch_lines`가 라벨 행 전체를 클릭 대상으로 두는 원본 `<label>` 구조라 별도 배치 함수의 소비자가 없음).
+- 갱신(2026-11-09, 리뷰 반영): 메인 병합 조건 있음. `Tokens::resolve`로 그리므로 메인 517af518의 보조 창 theme preview(`swap_presentation_appearances`)가 공용 토큰도 교체해야 합니다(86 절 갱신, QA settings-controls 8.1절).
 
 #### commands-ui-70 checkbox
 
@@ -643,6 +662,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(체크/해제/비활성 색·크기 14px·radius 2px, Space·클릭 토글, 라벨), 두 소비 화면 단언 각 1건(검색 결과 그룹 checkbox 클릭 → 선택 변경, VSIX 후보 토글).
 - (f) 2.6절 (b)(c) 충족 → complete.
 - (g) 없음.
+- 갱신(2026-11-09): complete. 모듈 API는 `show`(VSIX, 배치 포함)와 `paint`·`describe`(검색 결과 가상 목록이 rect를 직접 계산). 검색 결과 checkbox는 84 공용 머리 전에 먼저 이 모듈로 옮김. VSIX checkbox는 16px/4px에서 원본 14px/2px로 바뀜. 소비 화면 단언은 기존 `vsix_*` UI 검사와 App `실제_app_모두_바꾸기는_확인한_파일만_바꾸고_…`가 덮음.
+- 갱신(2026-11-09, 리뷰 반영): 메인 병합 조건 있음(79 절과 같음, 86 절 갱신, QA settings-controls 8.1절).
 
 #### commands-ui-76 progress
 
@@ -653,6 +674,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(0·37·100에서 표시줄 폭 비율, 트랙 색, accesskit numeric value), 기존 settings LSP 진행 검사(`UI/settings-sections-view-tests.rs` `progress` helper 278 사용 검사) 통과 + 막대 폭 단언 1건.
 - (f) complete.
 - (g) 없음.
+- 갱신(2026-11-09): complete. 막대 폭 단언은 기존 `lsp_진행은_다운로드_막대와_…`(25%)가 이미 가짐. 범위 밖 값은 Radix처럼 0으로 그리지 않고 0..100으로 자름(QA 원본과 다른 점).
+- 갱신(2026-11-09, 리뷰 반영): 메인 병합 조건 있음(79 절과 같음, 86 절 갱신, QA settings-controls 8.1절).
 
 #### commands-ui-84 file-group-header
 
@@ -663,6 +686,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) APP 단위 검사(`APP/file-group-header-tests.rs`: 요소 순서·간격 4px·chevron 회전·Enter/Space 토글·accesskit expanded·선택 가능 시 왼쪽 8px), 기존 `problems_tests`·`search_results_tests`·`search_panel_tests` 통과, 검색 결과 checkbox 단언 1건.
 - (f) complete.
 - (g) 없음.
+- 갱신(2026-11-09): partial 유지. 검색 결과 그룹 머리의 checkbox만 `ui_checkbox`로 이전(`search-panel.rs` checkbox 색 필드 3개와 `search-results.rs` `PaintIcon<Icon>` bound 삭제). 공용 머리 모듈은 미착수: 문제 패널은 `inputs.activate(.., SpaceActivation::Press)`·`paint_tail`/`paint_label`, 검색 결과는 `activated`·`paint_line`을 써 활성화·글자 배치 경로가 달라 한 함수로 합칠 때 두 패널 검사 회귀 위험이 큼.
 
 #### commands-ui-77 scroll-area / overlay-scrollbar / scroll-container / use-overlay-scrollbar
 
@@ -683,6 +707,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위: 계산식 표(원본 `scrollbar-metrics.test.ts` 사례를 그대로 옮김), 하네스 프레임 검사(스크롤 → 보임 → 1초 뒤 숨김(RawInput `time` 주입), hover 중 유지, thumb drag 비례, track 클릭 중심 이동, 스크롤 불가면 track이 포인터를 받지 않음). 이전한 화면의 기존 검사 통과.
 - (f) complete(Git 화면 중 아직 병합 안 된 것은 (c)).
 - (g) 없음. 작업량이 커서 묶음 5에서 가장 마지막에 둡니다.
+- 갱신(2026-11-09): partial 유지, 미착수(scrollbar 토큰 3개만 `ui_tokens::Tokens`에 있음).
 
 ### 3.5 묶음 6: 겹 위젯(묶음 5 뒤)
 
@@ -716,6 +741,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(`UI/ui-dialog-tests.rs`, `modal-tests.rs` 하네스 방식): 바깥 클릭 무시, Escape = 취소, 첫 focus Cancel, Tab 순환이 대화상자 밖으로 안 나감, 닫힘 후 focus 복귀, sm 폭 320과 2열 footer, default 폭 512. App 1건(`application-commands-tests.rs`): dirty 탭 닫기 → 대화상자 → 바깥 클릭에도 열린 채, Escape → 탭 유지, 버리기 버튼 destructive 색.
 - (f) 2.6절 (a)(b) 충족 → complete. git 소비자는 (c).
 - (g) 없음. VoiceOver·키보드 실기는 배치 31.
+- 갱신(2026-11-09): partial 유지. `UI/ui-dialog.rs`는 사양의 `show_alert` 대신 `alert(ctx, id, &mut Focus, &Alert, tokens, enabled, observe)`와 상태 없는 호출부용 `alert_retained`(그리지 않은 프레임 뒤 다시 열리면 Cancel 첫 focus)를 둠. 이전 완료: settings Alert, `APP/close_dialog.rs`, `APP/delete_dialog.rs`, `APP/search-panel.rs`(sm), `ProjectGroupDeleteDialog`, 테마 편집기 두 확인. 남은 것: 공용 모듈 열림·닫힘 전환과 `Role::AlertDialog`(snippet 편집기는 이미 `Presence` 전환·AlertDialog 역할을 가져 옮기면 기능이 줄어 보류), snippet 편집기 이전, `alert_retained` 소비자의 focus 복귀, git 소비자 (c). App 검사 `실제_app_탐색기_삭제_확인은_알림으로_cancel_focus_바깥_클릭_무시_escape는_파일을_지킨다`. QA `2026-11-09-native-lane-commands-ui-layered.md`.
+- 갱신(2026-11-09, 리뷰 반영): 메인 병합 조건 있음. `alert_retained` 소비자는 `Tokens::resolve`를 넘기므로 메인 517af518의 보조 창 theme preview가 공용 토큰도 교체해야 합니다(86 절 갱신, QA settings-controls 8.1절, layered 7절).
 
 #### commands-ui-73 dialog
 
@@ -727,6 +754,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(바깥 클릭 닫힘, IME preedit 중 Escape 무시(`modal-tests.rs`의 preedit 이벤트 방식), X 클릭 닫힘·accesskit 이름, focus 가둠·복귀). App: 프로젝트 표시 대화상자 X로 닫힘, 경로로 열기(`open_path_dialog`) 바깥 클릭 닫힘(기존 `APP/open-path-dialog-tests.rs` 확장).
 - (f) complete(git 대화상자는 (c)).
 - (g) 없음.
+- 갱신(2026-11-09): partial 유지. `ui_dialog::dialog(ctx, id, &mut Focus, &Dialog, tokens, enabled, content, observe)`(바깥 클릭·X·footer 닫기·IME 아닌 Escape)는 settings VSIX 대화상자만 씀. 나머지 소비 화면(프로젝트 표시·그룹 생성/편집·경로로 열기·키바인딩 편집기·시스템 사용량·새 스니펫 파일) 이전은 미착수.
 
 #### commands-ui-75 popover
 
@@ -737,6 +765,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(틀 색·반경·그림자·4px 간격, IME 중 Escape 유지), Picker·색 선택기 기존 검사(`UI/theme-editor-tests.rs`, `native/taide-native-ui/tests/settings-code-controls.rs`) 통과.
 - (f) complete(branch switcher는 (c)).
 - (g) 없음.
+- 갱신(2026-11-09): complete. 사양의 `takes_escape(ctx, &Composition) -> bool` 대신 `guard_composition_escape(ctx, &mut Composition) -> bool`(조합 중 Escape를 소비해 뒤에 그리는 egui Popup이 닫히지 않게 함). settings Picker는 자체 IME 판정(`composing`)을 이미 가져 틀·간격만 이 모듈을 씀.
+- 갱신(2026-11-09, 리뷰 반영): partial로 낮춤. git lane이 이미 병합되어 branch switcher 화면 `APP/git-branch.rs`(279~301, `egui::Popup` + 자체 `Frame`)가 있는데 `ui_popover`를 쓰지 않아 2.6 (c)를 충족하지 않습니다((f)의 "(c)"는 확인을 미룬 것이지 면제가 아님). 남은 것: branch switcher를 `ui_popover::frame`·`SIDE_OFFSET`으로 이전하고 git branch 검사 재실행(git-diff lane 작업과 겹쳐 이번엔 손대지 않음). QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-layered.md` 7절.
 
 #### commands-ui-71 command(cmdk 목록)
 
@@ -748,6 +778,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(선택 행 두 단서: 배경 + 1px 링, 비활성 50%, 빈 상태, 끝에서 순환 없음), 세 화면 기존 검사(`UI/command-palette-tests.rs`, `UI/project-display-dialog-tests.rs`, settings picker 검사) 통과.
 - (f) complete(branch switcher는 (c)).
 - (g) 없음.
+- 갱신(2026-11-09): partial. `UI/ui-command-list.rs`는 사양의 `paint_item` 대신 `paint_selected(painter, rect, opacity, tokens)`, 그리고 `navigation`·`take`(입력에서 목록 키만 꺼냄)·`target`(순환 없음). 팔레트·settings Picker·프로젝트 표시 아이콘 grid가 씀(Picker는 이제 `⌃N/⌃J/⌃P/⌃K`·`⌘↑/⌘↓`도 이동). 남은 것: `group_heading`·`empty`·`shortcut`·입력 줄 공용화.
 
 #### commands-ui-72 context-menu, commands-ui-74 dropdown-menu
 
@@ -767,6 +798,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위(destructive 색·focus 배경 10%, shortcut 오른쪽 정렬, 구분선 색, Label, 하위 메뉴 →/←, typeahead 1초 누적, 비활성 건너뜀, 끝에서 순환 없음). 각 메뉴의 기존 검사, 특히 `APP/terminal_surface.rs` 안의 터미널 메뉴 typeahead 검사(5268행 이후 `#[cfg(test)] mod tests`)가 옮긴 모듈로 그대로 통과해야 합니다.
 - (f) 두 행 complete(Git 메뉴·검색 이력은 (c)).
 - (g) 없음.
+- 갱신(2026-11-09): 두 행 partial, 미착수(layered 묶음에서 67·71·75를 먼저 처리). menu 토큰 4개(`menu_background`·`menu_border`·`menu_item_hover`·`menu_separator`)는 `ui_tokens::Tokens`에 이미 있음.
 
 ### 3.6 묶음 7: 전역·재적재·감사
 
@@ -809,6 +841,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
     - 실행: `… --lib -- domains::commands::tests::실제_app_window_reload command_dispatch::tests --test-threads=2`, UI `--lib -- error_boundary command_registry toast::tests tooltips`, `--test workbench`(장애 경계 id 변경 회귀).
 - (f) 위 검사 통과 → complete.
 - (g) 없음. git·settings 대화상자 취소는 지금 확인합니다.
+- 갱신(2026-11-09): (d) 1~10 구현(partial). 차이: 장애 경계는 id에 epoch를 넣는 대신 `State.epoch`가 창 epoch와 다르면 새 mount(상태 id 고정), toaster 비우기는 `ToastLayers::clear` 대신 기존 `main()`·`auxiliary(viewport)`에 `Toasts::clear`, 탐색기 트리·미리보기 재조회는 `tree_changes.record(FsRescanRequired)`(감시자 rescan과 같은 경로), 제목 branch는 `git_state.cache.invalidate(.., Invalidation::repository())`. 키바인딩 편집기 `dismiss` 추가. 남은 것: git(태그·hunk·충돌)·settings(Alert·VSIX·sync 충돌·테마 편집 초안) 대화상자 닫기, 보조 창 격리·배너 복구 App 검사. QA `2026-11-09-native-lane-commands-ui-global.md`.
+- 갱신(2026-11-09, 리뷰 반영): 경로로 열기 대화상자도 overlay 창 reload에서 닫히고(`reload_window` 313 `open_path_dialog.close()`) App 검사 `실제_app_window_reload는_…` 끝(750~757)이 단언합니다(기능표·QA 목록 누락만 정정, 동작 결함 아님). 보조 창 경로(`WindowScope::Auxiliary` 분기: 그 창 프로젝트만 재조회, 그 창 toaster만 비움, 메인 창 fallback·toast·Welcome 유지)는 App 검사 없음, partial 유지. Welcome `invalidate`가 진행 중 조회를 버리지 않아 reload 뒤 재조회가 한 번 빠지던 경합을 재현 검사로 확인하고 고침. QA global 7절.
 
 #### commands-ui-82 error-boundary(구역 단위 크래시 격리, 재시도, 포커스 이동)
 
@@ -822,6 +856,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) 묶음 0은 기존 검사 재실행(`--test workbench -- 경계`, 앱 `--lib -- error_boundary_tests --test-threads=2`).
 - (f) wave 4 뒤 shell-12와 함께 complete.
 - (g) wave 4 편집기 입력 트랜잭션 구조 변경(메인 작업). 이 영역은 직접 구현하지 않습니다.
+- 갱신(2026-11-09): 묶음 0 정정 완료(기능표 partial). (e)의 workbench 필터는 `경계`가 아니라 `panic fallback`이어야 경계 검사 8건을 고릅니다(3.1절 82 갱신 참조).
 
 #### commands-ui-86 테마 토큰 → 전역 스타일(CSS 변수 `:root`, `@theme`)
 
@@ -833,7 +868,10 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
     2. 묶음 7: 결정 7 A — `UI/presentation.rs`에 `pub const BODY_FONT_SIZE: f32 = 13.0;`과 `pub fn apply_text_styles(context: &egui::Context)`(모든 style의 `text_styles`에서 `TextStyle::Body`를 `FontId::proportional(BODY_FONT_SIZE)`로)를 두고 `apply_visuals` 호출 두 곳(`APP/application.rs` 395, `APP/domains/settings.rs` 1263) 옆에서 부릅니다. 나머지 크기는 프리미티브가 명시합니다. `user-select: none`은 egui 기본(라벨 선택 불가)과 같습니다.
 - (e) workbench 1018 검사에 `Tokens::new` 전 항목 값 단언 추가, UI 단위 `apply_text_styles` 뒤 `ctx.style().text_styles[&TextStyle::Body].size == 13.0`, 앱 presentation 검사에 모든 번들 테마(`theme_list`)에서 `Tokens::new` 성공.
 - (f) complete.
+- 갱신(2026-11-09): (d) 1 완료(`UI/ui-tokens.rs` `Tokens::{new, from_visuals, store, get, resolve, focus_halo}`, `presentation_refresh::Appearances.tokens`, 두 `apply_visuals` 지점에서 `store`). 2.5절 표의 menu·modal·선택 행 토큰은 소비 위젯(묶음 6)이 생길 때 추가. (d) 2 Body 13px는 남음 → partial.
 - (g) 없음. 주의: Body 크기를 바꾸면 `TextStyle::Body`로 크기를 재는 화면(`UI/shell.rs` 841·852·2449, `UI/editor-completion.rs` 1199)의 rect 단언 검사가 바뀔 수 있습니다. 바뀐 값이 원본(13px)에 가까워졌는지 확인하고 검사 기대값을 고칠 때 근거를 QA에 적습니다(기대값만 맞추는 수정 금지).
+- 갱신(2026-11-09): (d) 2 완료 → complete. 사실 정정: vendored egui 0.36.2 `default_text_styles`의 Body가 이미 13.0 비례라(`vendor/egui-input/src/style.rs` 1414~1424) 화면 크기 변화·rect 단언 변화는 없고, `apply_text_styles`는 그 값을 원본 기준으로 고정합니다. 테마 전환은 `visuals`만 바꾸고 다른 곳이 style을 통째로 바꾸지 않으므로(`all_styles_mut`는 `apply_visuals` 한 곳) 시작 1곳(`APP/application.rs`)에서만 부릅니다.
+- 갱신(2026-11-09, 리뷰 차단 항목): 메인 517af518(misc lane 병합)은 `apply_presentation_appearances`를 창별 테마 교체 `swap_presentation_appearances`(모든 필드 `replace`, `..` 없는 `Appearances` literal 반환, 보조 창 pass 앞뒤 `begin/finish_window_appearances`가 부름)로 바꿨습니다. lane의 `Appearances.tokens`와 store 줄은 병합 때 컴파일·텍스트 충돌하고, 공용 토큰은 `Context` 한 칸이라 함께 교체하지 않으면 보조 창 미리보기 중 `Tokens::resolve` 위젯이 메인 창 토큰으로 그려집니다. lane에는 그 함수가 없어 병합 때 메인이 적용합니다: `let tokens = appearances.tokens.swap(context);`를 `apply_visuals` 앞에 두고 literal에 `tokens`를 넣으며 lane store 줄은 버림. lane 준비는 `Tokens::swap`과 호출 순서 계약 검사 `ui_tokens::tests::저장_전_swap을_visuals_교체_앞에서_…`(추가). 병합 게이트와 보조 창 토큰 단언안은 QA settings-controls 8.1절. 판정은 lane 단독 기준 complete 유지, 병합 뒤에는 그 절차가 조건.
 
 #### commands-ui-87 global.css 보조(reveal 게이트, modal-scrim, shadow-overlay, gutter/blame 클래스, xterm 보정)
 
@@ -855,6 +893,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) UI 단위 1건(`modal-tests.rs`): `Chrome::scrim(1.0)` = 그림자색의 `gamma_multiply(0.5)`. git 항목은 `APP/application-git-editor-tests.rs` 270·517 근거(재실행 `… --lib -- editor_tests --test-threads=2`).
 - (f) 단언 통과 → complete(git-56~63은 병합 완료).
 - (g) 없음.
+- 갱신(2026-11-09): git 항목 근거 `git::editor_tests` 5건(gutter·blame overlay·hunk discard·충돌 영역·두 slot 관찰)을 lane worktree에서 재실행해 통과했습니다. 남은 것은 scrim 단언(묶음 7)뿐이라 87 행은 이번 묶음에서 바꾸지 않았습니다.
+- 갱신(2026-11-09): scrim 단언 추가(`modal::tests::scrim은_원본_modal_scrim처럼_…`, `color-mix(in srgb, shadow 50%, transparent)` = RGB 유지·alpha 절반을 불투명·반투명 그림자로 확인) → complete.
 
 #### commands-ui-96 사용자에게 보이는 비국제화 문자열
 
@@ -871,6 +911,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) 감사 검사 통과, 대표 경로 1건(App: 호스트 큐를 가득 채운 상태(`HOST_COMMAND_CAPACITY` 64개 제출)에서 팔레트 Files 모드 → 화면 문구·status 없음).
 - (f) 감사 검사 통과 + status 대입 0건 → complete.
 - (g) 다른 영역 status 대입 정리(메인 통합).
+- 갱신(2026-11-09): (d) 1·2 완료(partial 유지). code lens 실행 실패는 원본 Monaco `codelensController`가 `notificationService.error` → standalone `console.error`라 `log::warn!`. 팔레트·키바인딩 편집기 표시 실패는 매 프레임 도달하므로 `domains::settings::unreported_failure`로 한 번만 기록. 감사 검사는 `APP/lib.rs` 대신 `APP/domains/commands.rs` 끝에 선언(공용 파일 충돌 방지)하고, 허용 목록에 Monaco suggest 상세 버튼 `Read More`(`UI/editor-completion.rs`, 원본 Monaco NLS 미설정 영어)를 더했으며 `on_hover_text`·`hint_text`·`Label/Button::new`도 검사합니다. (e)의 호스트 큐 가득 참 App 검사는 하지 않았습니다(남은 것). 남은 status 100곳(2026-11-09 재측정).
 
 #### commands-ui-98 앱 전반 lucide 아이콘(소스 약 91개 파일, 고유 약 100종)
 
@@ -885,6 +926,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) `… --features native-host,inspection --lib -- glyph`, 앱 `--lib -- navigation_icons`.
 - (f) native에 있는 모든 화면의 아이콘이 lucide 형상(SVG 또는 path 이식)이고, 화면이 없는 행만 비고로 남으면 complete. git·preview·terminal 화면 아이콘이 아직이면 partial(남은 아이콘 목록을 비고에).
 - (g) preview·terminal-agent 영역의 아이콘 추가(git 병합은 완료).
+- 갱신(2026-11-09): (d) 2·3 완료, 1은 SVG를 더하지 않음 — ChevronDown은 `UI/settings-view.rs`·`UI/settings-code-view.rs` `CHEVRON_POINTS`와 `UI/shell.rs` `CHEVRON_DOWN_POINTS`가 lucide `m6 9 6 6 6-6` 좌표를 그대로 그리는 path 이식이라 쓰이지 않는 `Icon` 변형을 만들지 않았습니다. 대조표 `docs/quality-assurance/2026-11-09-native-lucide-icon-inventory.md`(원본 91파일·import 159종·lucide 151종, native 128종). `Icon`(UI) 전체는 기존 `icons::tests`가 비지 않은 raster를 단언하고, `navigation_icons::Icon`(APP) 39종은 새 `navigation_icons::tests`. 남은 23종은 기능표 98 비고.
 
 ### 3.7 묶음 8: 편집기 액션
 

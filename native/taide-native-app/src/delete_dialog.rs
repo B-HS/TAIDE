@@ -1,13 +1,14 @@
 use eframe::egui::{self, Response};
 use taide_model::locale::ResolvedLocale;
+use taide_native_ui::ui_dialog::{self, AlertChoice, Variant};
+use taide_native_ui::ui_tokens::Tokens;
 
 use crate::explorer_delete::Request;
 
-const MAX_WIDTH: f32 = 512.0;
+const DELETE_ACTION: usize = 0;
 
 pub struct Confirmation {
     pub request: Request,
-    focus_cancel: bool,
 }
 
 pub struct Output {
@@ -18,66 +19,38 @@ pub struct Output {
 
 impl Confirmation {
     pub fn new(request: Request) -> Self {
-        Self {
-            request,
-            focus_cancel: true,
-        }
+        Self { request }
     }
 
     pub fn show(&mut self, context: &egui::Context, locale: &ResolvedLocale) -> Output {
-        let response = egui::Modal::new(egui::Id::new("native-explorer-delete-confirmation")).show(
+        let message =
+            |key, arguments: &[(&str, &str)]| crate::presentation::message(locale, key, arguments);
+        let name = [("name", self.request.name.as_str())];
+        let title = message("explorer.deleteConfirmTitle", &name);
+        let description = message("explorer.deleteConfirmDescription", &name);
+        let cancel = message("common.cancel", &[]);
+        let delete = message("explorer.delete", &[]);
+        let actions = [(delete.as_str(), Variant::Destructive)];
+        let shown = ui_dialog::alert_retained(
             context,
-            |ui| {
-                ui.set_max_width(MAX_WIDTH);
-                ui.heading(crate::presentation::message(
-                    locale,
-                    "explorer.deleteConfirmTitle",
-                    &[("name", &self.request.name)],
-                ));
-                ui.label(crate::presentation::message(
-                    locale,
-                    "explorer.deleteConfirmDescription",
-                    &[("name", &self.request.name)],
-                ));
-                ui.horizontal(|ui| {
-                    let cancel =
-                        ui.button(crate::presentation::message(locale, "common.cancel", &[]));
-                    if self.focus_cancel {
-                        self.focus_cancel = false;
-                        cancel.request_focus();
-                    }
-                    let confirm = ui.button(
-                        egui::RichText::new(crate::presentation::message(
-                            locale,
-                            "explorer.delete",
-                            &[],
-                        ))
-                        .color(ui.visuals().error_fg_color),
-                    );
-                    let choice = if cancel.clicked() {
-                        Some(false)
-                    } else if confirm.clicked() {
-                        Some(true)
-                    } else {
-                        None
-                    };
-                    Output {
-                        choice,
-                        cancel,
-                        confirm,
-                    }
-                })
-                .inner
+            egui::Id::new("native-explorer-delete-confirmation"),
+            &ui_dialog::Alert {
+                title: &title,
+                description: &description,
+                cancel: &cancel,
+                actions: &actions,
+                size: ui_dialog::Size::Default,
             },
+            &Tokens::resolve(context),
+            true,
         );
-        let mut output = response.inner;
-        if response.is_top_modal
-            && !response.any_popup_open
-            && context
-                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            output.choice = Some(false);
+        let mut drawn = shown.actions;
+        Output {
+            choice: shown
+                .choice
+                .map(|choice| choice == AlertChoice::Action(DELETE_ACTION)),
+            cancel: shown.cancel,
+            confirm: drawn.swap_remove(DELETE_ACTION),
         }
-        output
     }
 }

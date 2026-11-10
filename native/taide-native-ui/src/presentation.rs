@@ -16,6 +16,7 @@ const HEX_RGBA: usize = 8;
 const HEX_SHORT: usize = 3;
 const HEX_SHORT_CHANNEL_FACTOR: u8 = 17;
 const HEX_CHANNEL: usize = 2;
+pub const BODY_FONT_SIZE: f32 = 13.0;
 pub const EDITOR_LINE_HEIGHT_FACTOR: f32 = 1.5;
 const EDITOR_MIN_LINE_HEIGHT: f32 = 8.0;
 pub const EDITOR_PADDING: f32 = 8.0;
@@ -226,6 +227,16 @@ pub fn visuals(theme: &ResolvedTheme) -> AppResult<Visuals> {
 
 pub fn apply_visuals(context: &egui::Context, visuals: &Visuals) {
     context.all_styles_mut(|style| style.visuals = visuals.clone());
+}
+
+/// Sets the body text size to the original `body { font-size: 13px }` (`global.css` 316); other
+/// sizes stay with the primitives that state them.
+pub fn apply_text_styles(context: &egui::Context) {
+    context.all_styles_mut(|style| {
+        style
+            .text_styles
+            .insert(egui::TextStyle::Body, FontId::proportional(BODY_FONT_SIZE));
+    });
 }
 
 pub fn editor_appearance(
@@ -546,3 +557,7 @@ pub fn message(locale: &ResolvedLocale, key: &str, arguments: &[(&str, &str)]) -
     }
     text
 }
+
+#[cfg(test)]
+#[path = "presentation-tests.rs"]
+mod tests;

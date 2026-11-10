@@ -760,6 +760,52 @@ fn ai_provider와_모델_선택은_키보드로_패치를_만들고_빈_모델�
 }
 
 #[test]
+fn ai_provider_선택은_cmdk_목록처럼_ctrl_n과_cmd_화살표로도_움직인다() {
+    let with = |key: egui::Key, modifiers: egui::Modifiers| {
+        vec![egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }]
+    };
+    let command = egui::Modifiers {
+        mac_cmd: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    let mut scene = Scene::new();
+    scene.tokens(tokens(true, false, false));
+    let (output, _) = scene.frame(Vec::new());
+    let provider = traces(&output, "settings.aiProviderLabel")[0].rect;
+    scene.frame(click(provider.center()));
+    scene.frame(Vec::new());
+    scene.frame(with(egui::Key::N, egui::Modifiers::CTRL));
+    scene.frame(with(egui::Key::J, egui::Modifiers::CTRL));
+    let (output, _) = scene.frame(key(egui::Key::Enter));
+    assert_eq!(
+        output.changes,
+        vec![Change::Hosted(HostedChange::AiProvider(AiProviderId::Omlx))]
+    );
+    for _ in 0..3 {
+        scene.frame(Vec::new());
+    }
+    let provider = traces(&scene.frame(Vec::new()).0, "settings.aiProviderLabel")[0].rect;
+    scene.frame(click(provider.center()));
+    scene.frame(Vec::new());
+    scene.frame(with(egui::Key::ArrowDown, command));
+    scene.frame(with(egui::Key::K, egui::Modifiers::CTRL));
+    let (output, _) = scene.frame(key(egui::Key::Enter));
+    assert_eq!(
+        output.changes,
+        vec![Change::Hosted(HostedChange::AiProvider(
+            AiProviderId::Codex
+        ))]
+    );
+}
+
+#[test]
 fn ai_auto_tab은_선택_provider가_미설정이면_비활성_힌트이고_설정되면_패치한다() {
     let mut scene = Scene::new();
     scene.tokens(tokens(false, true, false));

@@ -62,14 +62,10 @@ const SNIPPETS_FOLDER_PADDING_X: f32 = 6.0;
 const CUSTOM_ROW_X: i8 = 8;
 const CUSTOM_ROW_Y: i8 = 6;
 const ROW_RADIUS: u8 = 6;
-const CARD_RADIUS: u8 = 8;
 const TOC_ROW_HEIGHT: f32 = 28.0;
 const TOC_ROW_GAP: f32 = 2.0;
-const SWITCH_WIDTH: f32 = 32.0;
-const SWITCH_HEIGHT: f32 = 18.4;
-const SWITCH_THUMB: f32 = 16.0;
-const SWITCH_INSET: f32 = 1.0;
-const DISABLED_OPACITY: f32 = 0.5;
+const SWITCH_WIDTH: f32 = crate::ui_switch::WIDTH;
+const SWITCH_HEIGHT: f32 = crate::ui_switch::HEIGHT;
 const CHECK_SIZE: f32 = 16.0;
 const CHECK_STROKE: f32 = 2.0;
 const HALF: f32 = 0.5;
@@ -127,7 +123,6 @@ impl Request {
 
 pub struct Appearance {
     background: Color32,
-    card: Color32,
     foreground: Color32,
     muted: Color32,
     border: Color32,
@@ -135,13 +130,13 @@ pub struct Appearance {
     active: Color32,
     focus: Color32,
     accent: Color32,
-    input: Color32,
     input_background: Color32,
     primary: Color32,
     editor: crate::theme_editor::Appearance,
     code: code_view::Appearance,
     snippets: crate::snippet_editor::Appearance,
     sections: sections_view::Appearance,
+    tokens: crate::ui_tokens::Tokens,
 }
 
 impl Appearance {
@@ -153,7 +148,6 @@ impl Appearance {
     pub fn new(theme: &ResolvedTheme) -> AppResult<Self> {
         Ok(Self {
             background: color(theme, "app.background")?,
-            card: color(theme, "panel.background")?,
             foreground: color(theme, "app.foreground")?,
             muted: color(theme, "appSidebar.iconDefault")?,
             border: color(theme, "app.border")?,
@@ -161,13 +155,13 @@ impl Appearance {
             active: color(theme, "appSidebar.itemActive")?,
             focus: color(theme, "app.focusBorder")?,
             accent: color(theme, "app.accent")?,
-            input: color(theme, "input.border")?,
             input_background: color(theme, "input.background")?,
             primary: color(theme, "button.primaryBackground")?,
             editor: crate::theme_editor::Appearance::new(theme)?,
             code: code_view::Appearance::new(theme)?,
             snippets: crate::snippet_editor::Appearance::new(theme)?,
             sections: sections_view::Appearance::new(theme)?,
+            tokens: crate::ui_tokens::Tokens::new(theme)?,
         })
     }
 }
@@ -919,12 +913,13 @@ impl View {
                                     let width = ui.available_width();
                                     let mut scroll_card_top = None;
                                     for &section in &sections {
-                                        let card = egui::Frame::NONE
-                                            .fill(appearance.card)
-                                            .stroke(Stroke::new(1.0, appearance.border))
-                                            .corner_radius(CARD_RADIUS)
-                                            .inner_margin(CARD_PADDING)
-                                            .show(ui, |ui| {
+                                        let card = crate::ui_card::show(
+                                            ui,
+                                            crate::ui_card::Padding {
+                                                vertical: f32::from(CARD_PADDING),
+                                                horizontal: f32::from(CARD_PADDING),
+                                            },
+                                            |ui| {
                                                 ui.set_min_width(
                                                     (width
                                                         - f32::from(CARD_PADDING) / HALF
@@ -1105,7 +1100,8 @@ impl View {
                                                         }
                                                     }
                                                 });
-                                            });
+                                            },
+                                        );
                                         if scroll == Some(section) {
                                             scroll_card_top = Some(card.response.rect.top());
                                         }
@@ -2008,30 +2004,8 @@ fn switch_lines(
                     }
                 },
             );
-            let (rect, _) =
-                ui.allocate_exact_size(egui::vec2(SWITCH_WIDTH, SWITCH_HEIGHT), Sense::hover());
-            let opacity = if enabled { 1.0 } else { DISABLED_OPACITY };
-            ui.painter().rect_filled(
-                rect,
-                SWITCH_HEIGHT * HALF,
-                if checked {
-                    appearance.primary
-                } else {
-                    appearance.input
-                }
-                .gamma_multiply(opacity),
-            );
-            let x = if checked {
-                rect.right() - SWITCH_THUMB * HALF - SWITCH_INSET
-            } else {
-                rect.left() + SWITCH_THUMB * HALF + SWITCH_INSET
-            };
-            ui.painter().circle_filled(
-                egui::pos2(x, rect.center().y),
-                SWITCH_THUMB * HALF,
-                appearance.background.gamma_multiply(opacity),
-            );
-            rect
+            ui.allocate_exact_size(egui::vec2(SWITCH_WIDTH, SWITCH_HEIGHT), Sense::hover())
+                .0
         });
         let id = Id::new((ui.id(), "switch-label"));
         let label_response = ui
@@ -2039,26 +2013,19 @@ fn switch_lines(
                 ui.interact(row.response.rect, id, Sense::click())
             })
             .inner;
-        label_response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::Checkbox,
-                label_response.enabled(),
-                checked,
-                label,
-            )
-        });
+        crate::ui_switch::paint(
+            ui,
+            row.inner,
+            id,
+            checked,
+            enabled,
+            crate::ui_focus::is_visible(ui, &label_response),
+        );
+        crate::ui_switch::describe(ui, &label_response, checked, label);
         #[cfg(any(test, feature = "inspection"))]
         _output
             .traces
             .push(Trace::capture(label_key, &label_response));
-        if label_response.has_focus() {
-            ui.painter().rect_stroke(
-                row.inner.expand(SWITCH_INSET),
-                SWITCH_HEIGHT * HALF,
-                Stroke::new(1.0, appearance.focus),
-                egui::StrokeKind::Outside,
-            );
-        }
         if label_response.clicked() {
             changed = true;
         }

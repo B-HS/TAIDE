@@ -10,6 +10,8 @@ use taide_model::search::{
     ReplaceSkipReason, SEARCH_CONTEXT_LINES, SEARCH_MATCH_LIMIT, SearchQuery, SearchReplaceResult,
 };
 use taide_model::theme::ResolvedTheme;
+use taide_native_ui::ui_dialog::{self, AlertChoice, Variant};
+use taide_native_ui::ui_tokens::Tokens;
 
 use crate::explorer::PaintIcon;
 use crate::navigation_icons::Icon;
@@ -53,7 +55,6 @@ const CONTEXT_INPUT_WIDTH: f32 = 56.0;
 const CONTEXT_INPUT_PADDING_X: f32 = 6.0;
 const CONTEXT_INPUT_PADDING_Y: f32 = 4.0;
 const CONTEXT_INPUT_HEIGHT: f32 = LINE_HEIGHT + CONTEXT_INPUT_PADDING_Y * 2.0 + BORDER_WIDTH * 2.0;
-const CONFIRM_MAX_WIDTH: f32 = 384.0;
 pub(crate) const MIN_CONTEXT_LINES: u32 = 0;
 pub(crate) const MAX_CONTEXT_LINES: u32 = 10;
 
@@ -158,9 +159,6 @@ pub(crate) struct Appearance {
     pub(crate) hover: Color32,
     pub(crate) selected: Color32,
     pub(crate) match_highlight: Color32,
-    pub(crate) checkbox_border: Color32,
-    pub(crate) checkbox_checked: Color32,
-    pub(crate) checkbox_check: Color32,
 }
 
 impl Appearance {
@@ -178,9 +176,6 @@ impl Appearance {
             hover: color(theme, "explorer.itemHover")?,
             selected: color(theme, "explorer.itemSelected")?,
             match_highlight: color(theme, "panel.matchHighlight")?,
-            checkbox_border: color(theme, "input.border")?,
-            checkbox_checked: color(theme, "button.primaryBackground")?,
-            checkbox_check: color(theme, "button.primaryForeground")?,
         })
     }
 }
@@ -311,7 +306,7 @@ pub(crate) struct Panel {
     replace_text: String,
     ran_query: Option<SearchQuery>,
     is_replacing: bool,
-    confirm: Option<bool>,
+    confirm: bool,
     excluded: HashSet<String>,
     collapsed: HashSet<String>,
     generation: u64,
@@ -350,7 +345,7 @@ impl Panel {
             replace_text: String::new(),
             ran_query: None,
             is_replacing: false,
-            confirm: None,
+            confirm: false,
             excluded: HashSet::new(),
             collapsed: HashSet::new(),
             generation: 0,
@@ -986,7 +981,7 @@ impl Panel {
                 egui::WidgetInfo::labeled(egui::WidgetType::Button, can_replace, &replace_label)
             });
             if can_replace && replace_all.clicked() {
-                self.confirm = Some(true);
+                self.confirm = true;
             }
             if can_replace {
                 output.tooltips.push((replace_all, replace_label));
@@ -1317,8 +1312,8 @@ impl Panel {
             ResultsView::Searching => {}
         }
         ui.allocate_rect(rect, Sense::hover());
-        if let Some(focus_cancel) = self.confirm {
-            output.replace = self.show_confirm(ui, id, focus_cancel, locale);
+        if self.confirm {
+            output.replace = self.show_confirm(ui, id, locale);
         }
 
         if is_sidebar {
@@ -1347,13 +1342,7 @@ impl Panel {
 
     /// The Replace All confirmation (`search-panel.tsx` 268-281): Cancel takes the first focus,
     /// Escape cancels, and confirming hands back the replace of the checked files.
-    fn show_confirm(
-        &mut self,
-        ui: &Ui,
-        id: Id,
-        focus_cancel: bool,
-        locale: &ResolvedLocale,
-    ) -> Option<Replace> {
+    fn show_confirm(&mut self, ui: &Ui, id: Id, locale: &ResolvedLocale) -> Option<Replace> {
         let message = |key: &str| crate::presentation::message(locale, key, &[]);
         let selected = self
             .results
@@ -1371,33 +1360,30 @@ impl Panel {
             .iter()
             .map(|group| group.path.clone())
             .collect::<Vec<_>>();
-        let response = egui::Modal::new(id.with("replace-confirm")).show(ui.ctx(), |ui| {
-            ui.set_max_width(CONFIRM_MAX_WIDTH);
-            ui.heading(message("search.replaceConfirmTitle"));
-            ui.label(crate::presentation::message(
-                locale,
-                "search.replaceConfirmDescription",
-                &[("files", &files), ("matches", &matches)],
-            ));
-            ui.horizontal(|ui| {
-                let cancel = ui.button(message("common.cancel"));
-                if focus_cancel {
-                    cancel.request_focus();
-                }
-                let confirm = ui.button(message("common.confirm"));
-                (cancel.clicked(), confirm.clicked())
-            })
-            .inner
-        });
-        self.confirm = Some(false);
-        let (is_cancelled, is_confirmed) = response.inner;
-        let is_escaped = response.is_top_modal
-            && !response.any_popup_open
-            && ui
-                .ctx()
-                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if is_confirmed {
-            self.confirm = None;
+        let title = message("search.replaceConfirmTitle");
+        let description = crate::presentation::message(
+            locale,
+            "search.replaceConfirmDescription",
+            &[("files", &files), ("matches", &matches)],
+        );
+        let cancel = message("common.cancel");
+        let confirm = message("common.confirm");
+        let actions = [(confirm.as_str(), Variant::Default)];
+        let shown = ui_dialog::alert_retained(
+            ui.ctx(),
+            id.with("replace-confirm"),
+            &ui_dialog::Alert {
+                title: &title,
+                description: &description,
+                cancel: &cancel,
+                actions: &actions,
+                size: ui_dialog::Size::Small,
+            },
+            &Tokens::resolve(ui.ctx()),
+            true,
+        );
+        if matches!(shown.choice, Some(AlertChoice::Action(_))) {
+            self.confirm = false;
             let query = self.ran_query.clone()?;
             self.is_replacing = true;
             return Some(Replace {
@@ -1406,8 +1392,8 @@ impl Panel {
                 paths: (!paths.is_empty()).then_some(paths),
             });
         }
-        if is_cancelled || is_escaped {
-            self.confirm = None;
+        if shown.choice.is_some() {
+            self.confirm = false;
         }
         None
     }

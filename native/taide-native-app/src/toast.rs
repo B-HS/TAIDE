@@ -21,6 +21,7 @@ pub enum Action {
         project: ProjectId,
         request: RenameRequest,
     },
+    SyncPullRemote,
 }
 
 pub type Toasts = taide_native_ui::toast::Toasts<Action>;

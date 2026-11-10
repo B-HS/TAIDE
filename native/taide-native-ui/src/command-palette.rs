@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat, TextWrapping};
-use egui::{Color32, Event, FontFamily, FontId, Galley, Id, Key, Modifiers, Sense, Stroke, Ui};
+use egui::{Color32, FontFamily, FontId, Galley, Id, Sense, Stroke, Ui};
 use taide_model::error::AppResult;
 use taide_model::locale::ResolvedLocale;
 #[cfg(feature = "native-host")]
@@ -20,6 +20,8 @@ use crate::icons::{Icon, Icons};
 use crate::keymap::catalog::{Overrides, rows};
 use crate::modal::{self, BORDER_WIDTH, Chrome, Composition, FocusReturn, Layer, Presence};
 use crate::presentation::{color, message};
+use crate::ui_command_list::Navigation;
+use crate::ui_tokens::Tokens;
 
 const MODAL_ID: &str = "native-command-palette";
 const INPUT_ID: &str = "native-command-palette-input";
@@ -50,7 +52,6 @@ const ROTATION_ORIGIN: f32 = 0.5;
 const ITEM_PADDING_X: f32 = 8.0;
 const ITEM_PADDING_Y: f32 = 6.0;
 const ITEM_GAP: f32 = 8.0;
-const ITEM_RADIUS: u8 = 4;
 const BODY_FONT: f32 = 14.0;
 const BODY_LINE_HEIGHT: f32 = 20.0;
 const DETAIL_FONT: f32 = 12.0;
@@ -72,10 +73,9 @@ pub struct Appearance {
     foreground: Color32,
     muted: Color32,
     separator: Color32,
-    selected_background: Color32,
     selected_foreground: Color32,
-    selection_ring: Color32,
     match_highlight: Color32,
+    tokens: Tokens,
 }
 
 impl Appearance {
@@ -88,10 +88,9 @@ impl Appearance {
             foreground: color(theme, "app.foreground")?,
             muted: color(theme, "appSidebar.iconDefault")?,
             separator: color(theme, "app.border")?,
-            selected_background: color(theme, "list.activeBackground")?,
             selected_foreground: color(theme, "list.foreground")?,
-            selection_ring: color(theme, "app.accent")?,
             match_highlight: color(theme, "panel.matchHighlight")?,
+            tokens: Tokens::new(theme)?,
         })
     }
 
@@ -226,16 +225,6 @@ pub struct Inspection {
     pub refreshing_icon: Option<(egui::Rect, f32)>,
     pub list: Option<egui::Rect>,
     pub has_input_focus: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Navigation {
-    Next,
-    Previous,
-    First,
-    Last,
-    Activate,
-    Dismiss,
 }
 
 struct Item {
@@ -524,6 +513,7 @@ impl Palette {
         }
         if !self.is_open {
             self.focus_return.capture(context);
+            context.move_to_top(modal::layer_id(Id::new(MODAL_ID)));
             self.is_open = true;
             self.selected = None;
             self.listed_query = None;
@@ -612,7 +602,7 @@ impl Palette {
         let accepts_input = enabled && is_open && !is_covered;
         let is_composing = context.input(|input| self.composition.observe(&input.raw.events));
         let keys = if accepts_input && !is_composing {
-            take_navigation(context)
+            crate::ui_command_list::take(context, |_| true)
         } else {
             Vec::new()
         };
@@ -1255,15 +1245,8 @@ impl Palette {
             .selected
             .as_ref()
             .and_then(|key| candidates.iter().position(|candidate| *candidate == key));
-        let target = match step {
-            Navigation::Next => candidates.get(current.map_or(0, |index| index + 1)),
-            Navigation::Previous => current
-                .and_then(|index| index.checked_sub(1))
-                .and_then(|index| candidates.get(index)),
-            Navigation::First => candidates.first(),
-            Navigation::Last => candidates.last(),
-            Navigation::Activate | Navigation::Dismiss => None,
-        };
+        let target = crate::ui_command_list::target(current, candidates.len(), step)
+            .and_then(|index| candidates.get(index));
         if let Some(key) = target {
             self.select(Some((*key).clone()));
         }
@@ -1601,15 +1584,11 @@ impl Palette {
             return layout;
         }
         if is_selected {
-            ui.painter().rect(
+            crate::ui_command_list::paint_selected(
+                ui.painter(),
                 rect,
-                ITEM_RADIUS,
-                self.appearance.selected_background.gamma_multiply(opacity),
-                Stroke::new(
-                    BORDER_WIDTH,
-                    self.appearance.selection_ring.gamma_multiply(opacity),
-                ),
-                egui::StrokeKind::Inside,
+                opacity,
+                &self.appearance.tokens,
             );
         }
         if has_icon && let Some(image) = self.icons.image(item.icon, muted) {
@@ -1798,56 +1777,6 @@ fn truncation(max_width: f32) -> TextWrapping {
         break_anywhere: true,
         overflow_character: Some(ELLIPSIS),
     }
-}
-
-fn navigation(key: Key, modifiers: Modifiers) -> Option<Navigation> {
-    let is_vim_binding = modifiers.ctrl && !modifiers.shift;
-    let forward = if modifiers.mac_cmd {
-        Navigation::Last
-    } else {
-        Navigation::Next
-    };
-    let backward = if modifiers.mac_cmd {
-        Navigation::First
-    } else {
-        Navigation::Previous
-    };
-    match key {
-        Key::ArrowDown => Some(forward),
-        Key::N | Key::J if is_vim_binding => Some(forward),
-        Key::ArrowUp => Some(backward),
-        Key::P | Key::K if is_vim_binding => Some(backward),
-        Key::Home => Some(Navigation::First),
-        Key::End => Some(Navigation::Last),
-        Key::Enter => Some(Navigation::Activate),
-        Key::Escape => Some(Navigation::Dismiss),
-        _ => None,
-    }
-}
-
-fn take_navigation(context: &egui::Context) -> Vec<Navigation> {
-    let mut keys = Vec::new();
-    context.input_mut(|input| {
-        input.events.retain(|event| {
-            let Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } = event
-            else {
-                return true;
-            };
-            match navigation(*key, *modifiers) {
-                Some(step) => {
-                    keys.push(step);
-                    false
-                }
-                None => true,
-            }
-        })
-    });
-    keys
 }
 
 #[cfg(feature = "native-host")]

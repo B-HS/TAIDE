@@ -10,7 +10,6 @@ use taide_model::locale::ResolvedLocale;
 use taide_model::search::{SearchFileMatches, SearchLineMatch};
 
 use crate::explorer::PaintIcon;
-use crate::navigation_icons::Icon;
 use crate::problems_icons::Glyph;
 
 const GROUP_HEADER_HEIGHT: f32 = 20.0;
@@ -23,10 +22,7 @@ const PADDING: f32 = 8.0;
 const GAP: f32 = 4.0;
 const CHEVRON_SIZE: f32 = 12.0;
 const FILE_ICON_SIZE: f32 = 14.0;
-const CHECKBOX_SIZE: f32 = 14.0;
-const CHECK_ICON_SIZE: f32 = 12.0;
-const CHECKBOX_RADIUS: u8 = 4;
-const BORDER_WIDTH: f32 = 1.0;
+const CHECKBOX_SIZE: f32 = taide_native_ui::ui_checkbox::SIZE;
 const MATCH_INDENT: f32 = 32.0;
 const LINE_NUMBER_WIDTH: f32 = 24.0;
 const LINE_NUMBER_GAP: f32 = 8.0;
@@ -260,7 +256,7 @@ pub(crate) fn show<I>(
     icons: &mut I,
 ) -> AppResult<Vec<Action>>
 where
-    I: PaintIcon<Glyph> + PaintIcon<Icon>,
+    I: PaintIcon<Glyph>,
 {
     let colors = appearance.search();
     let rows = rows(list.groups, list.collapsed);
@@ -324,39 +320,14 @@ where
                                 "search.selectFile",
                                 &[("path", &entry.path)],
                             );
-                            checkbox.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::WidgetType::Checkbox,
-                                    ui.is_enabled(),
-                                    selected,
-                                    &label,
-                                )
-                            });
-                            if selected {
-                                ui.painter().rect_filled(
-                                    bounds,
-                                    CHECKBOX_RADIUS,
-                                    colors.checkbox_checked,
-                                );
-                                PaintIcon::<Icon>::paint(
-                                    icons,
-                                    ui,
-                                    Rect::from_center_size(
-                                        bounds.center(),
-                                        vec2(CHECK_ICON_SIZE, CHECK_ICON_SIZE),
-                                    ),
-                                    Icon::Check,
-                                    colors.checkbox_check,
-                                    0.0,
-                                )?;
-                            } else {
-                                ui.painter().rect_stroke(
-                                    bounds,
-                                    CHECKBOX_RADIUS,
-                                    egui::Stroke::new(BORDER_WIDTH, colors.checkbox_border),
-                                    egui::StrokeKind::Inside,
-                                );
-                            }
+                            taide_native_ui::ui_checkbox::describe(&checkbox, selected, &label);
+                            taide_native_ui::ui_checkbox::paint(
+                                ui,
+                                bounds,
+                                selected,
+                                checkbox.enabled(),
+                                taide_native_ui::ui_focus::is_visible(ui, &checkbox),
+                            );
                             if activated(ui, &checkbox) {
                                 actions.push(Action::Select(entry.path.clone()));
                             }

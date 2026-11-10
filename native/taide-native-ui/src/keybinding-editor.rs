@@ -536,6 +536,12 @@ impl Editor {
         context.request_repaint();
     }
 
+    pub fn dismiss(&mut self, context: &egui::Context) {
+        if self.open {
+            self.close(context);
+        }
+    }
+
     pub fn observe_closed(&mut self, scope: Context, now: Instant) {
         if !self.mounted
             || self.open

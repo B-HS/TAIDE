@@ -733,6 +733,12 @@ mod tests {
         "font-size-down",
         "toggle-zen-mode",
     ];
+    const KEYMAP_DEFAULTS: &str = include_str!("../../taide-native-ui/src/keymap-defaults.json");
+    const KEYMAP_DEFAULT_COUNT: usize = 41;
+    const TERMINAL_JUMP_ACTIONS: [&str; 2] = [
+        "terminal-jump-to-previous-command",
+        "terminal-jump-to-next-command",
+    ];
 
     const FOLD_ACTIONS: [(&str, FoldCommand); 19] = [
         ("editor.fold", FoldCommand::Fold),
@@ -807,10 +813,9 @@ mod tests {
             "terminal-jump-to-previous-command",
             "terminal-jump-to-next-command",
             "unknown.future",
-            "window.reload",
+            "app.showPerfSnapshot",
             "tab.close",
             "tab.moveToMainWindow",
-            "sync.uploadNow",
             "monaco.editor.action.commentLine",
         ] {
             assert!(!accepts(unavailable, true, &project), "{unavailable}");
@@ -828,6 +833,9 @@ mod tests {
             "cli.uninstallShellCommand",
             "view.welcome",
             "tab.moveToNewWindow",
+            "sync.uploadNow",
+            "sync.downloadNow",
+            "window.reload",
         ] {
             assert!(accepts(command, false, &context), "{command}");
         }
@@ -866,6 +874,27 @@ mod tests {
                 ..Default::default()
             }
         ));
+    }
+
+    #[test]
+    fn 키맵_기본값의_모든_id는_실행경로가_있거나_터미널_점프다() {
+        let defaults: Vec<serde_json::Value> = serde_json::from_str(KEYMAP_DEFAULTS).unwrap();
+        assert_eq!(defaults.len(), KEYMAP_DEFAULT_COUNT);
+        assert_eq!(
+            KEYMAP_ACTIONS.len() + TERMINAL_JUMP_ACTIONS.len(),
+            KEYMAP_DEFAULT_COUNT
+        );
+        let ids = defaults
+            .iter()
+            .map(|entry| entry["id"].as_str().unwrap())
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ids.len(), KEYMAP_DEFAULT_COUNT);
+        let context = CommandContext::default();
+        for id in ids {
+            let is_terminal_jump = TERMINAL_JUMP_ACTIONS.contains(&id);
+            assert_ne!(accepts(id, true, &context), is_terminal_jump, "{id}");
+            assert_ne!(KEYMAP_ACTIONS.contains(&id), is_terminal_jump, "{id}");
+        }
     }
 
     #[tokio::test]
@@ -1054,11 +1083,31 @@ mod tests {
                 }
             }
         }
-        for unavailable in ["sync.uploadNow", "tab.close", "unknown.future"] {
+        for unavailable in ["app.showPerfSnapshot", "tab.close", "unknown.future"] {
             assert!(
                 intent(unavailable, &main, &snapshot).is_none(),
                 "{unavailable}"
             );
+        }
+        for scope in [&snapshot, &unfocused] {
+            assert!(matches!(
+                intent("window.reload", &main, scope),
+                Some(ShellIntent::Commands(
+                    taide_native_ui::intents::commands::Intent::ReloadWindow
+                ))
+            ));
+            assert!(matches!(
+                intent("sync.uploadNow", &main, scope),
+                Some(ShellIntent::Commands(
+                    taide_native_ui::intents::commands::Intent::SyncUpload
+                ))
+            ));
+            assert!(matches!(
+                intent("sync.downloadNow", &main, scope),
+                Some(ShellIntent::Commands(
+                    taide_native_ui::intents::commands::Intent::SyncDownload { force: false }
+                ))
+            ));
         }
         assert!(matches!(
             intent("view.welcome", &main, &snapshot),

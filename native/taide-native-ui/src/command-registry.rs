@@ -207,6 +207,10 @@ pub enum Run {
     OpenWelcomeTab,
     #[cfg(feature = "native-host")]
     MoveFocusedTab(WindowMove),
+    #[cfg(feature = "native-host")]
+    Sync(SyncRun),
+    #[cfg(feature = "native-host")]
+    ReloadWindow,
 }
 
 #[cfg(feature = "native-host")]
@@ -214,6 +218,13 @@ pub enum Run {
 pub enum WindowMove {
     NewWindow,
     MainWindow,
+}
+
+#[cfg(feature = "native-host")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncRun {
+    Upload,
+    Download,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -501,6 +512,12 @@ fn execution(id: &str, keymap_id: Option<&str>) -> Execution {
         "tab.moveToNewWindow" => Some(Run::MoveFocusedTab(WindowMove::NewWindow)),
         #[cfg(feature = "native-host")]
         "tab.moveToMainWindow" => Some(Run::MoveFocusedTab(WindowMove::MainWindow)),
+        #[cfg(feature = "native-host")]
+        "sync.uploadNow" => Some(Run::Sync(SyncRun::Upload)),
+        #[cfg(feature = "native-host")]
+        "sync.downloadNow" => Some(Run::Sync(SyncRun::Download)),
+        #[cfg(feature = "native-host")]
+        "window.reload" => Some(Run::ReloadWindow),
         _ => id
             .strip_prefix(EDITOR_ACTION_PREFIX)
             .and_then(fold_command)
@@ -1357,6 +1374,50 @@ mod tests {
     }
 
     #[test]
+    fn sync_두_명령은_native_host에서만_실행경로를_갖고_항상_활성이다() {
+        let registry = registry().unwrap();
+        let contexts = [
+            CommandContext::default(),
+            CommandContext {
+                window: WindowKind::Auxiliary,
+                active_project: Some(ProjectId::new()),
+                ..Default::default()
+            },
+            CommandContext {
+                active_project: Some(ProjectId::new()),
+                ..Default::default()
+            },
+        ];
+        #[cfg(feature = "native-host")]
+        let runs = [
+            Some(Run::Sync(SyncRun::Upload)),
+            Some(Run::Sync(SyncRun::Download)),
+        ];
+        #[cfg(not(feature = "native-host"))]
+        let runs = [None; 2];
+        for (id, run) in ["sync.uploadNow", "sync.downloadNow"].into_iter().zip(runs) {
+            let command = registry.command(id).unwrap();
+            assert!(command.runs_via_command(), "{id}");
+            assert!(command.keymap_id.is_none(), "{id}");
+            assert!(!command.is_mac_only, "{id}");
+            assert_eq!(
+                command.category_key.as_deref(),
+                Some("keymap.category.sync"),
+                "{id}"
+            );
+            assert_eq!(command.enablement, Enablement::Always, "{id}");
+            assert_eq!(
+                command.execution,
+                run.map_or(Execution::Unavailable, Execution::Native),
+                "{id}"
+            );
+            for context in &contexts {
+                assert_eq!(command.runnable(context), run, "{id}");
+            }
+        }
+    }
+
+    #[test]
     fn 실행경로는_native동작이_있는_명령과_keymap액션만_typed요청으로_구분한다() {
         let registry = registry().unwrap();
         let native = registry
@@ -1373,6 +1434,10 @@ mod tests {
                 Execution::Native(Run::Cli(_)) => None,
                 #[cfg(feature = "native-host")]
                 Execution::Native(Run::OpenWelcomeTab | Run::MoveFocusedTab(_)) => None,
+                #[cfg(feature = "native-host")]
+                Execution::Native(Run::Sync(_)) => None,
+                #[cfg(feature = "native-host")]
+                Execution::Native(Run::ReloadWindow) => None,
                 #[cfg(feature = "native-host")]
                 Execution::Native(Run::ChooseIndentation(_)) => None,
                 #[cfg(feature = "native-host")]
@@ -2028,6 +2093,28 @@ mod tests {
             #[cfg(feature = "native-host")]
             if id == "task.runTask" {
                 assert_eq!(command.execution, Execution::Native(Run::OpenTaskRunner));
+                assert_eq!(
+                    contexts.map(|context| command.is_runnable(context)),
+                    allowed
+                );
+                continue;
+            }
+            #[cfg(feature = "native-host")]
+            if id == "window.reload" {
+                assert_eq!(command.execution, Execution::Native(Run::ReloadWindow));
+                assert!(command.keymap_id.is_none());
+                assert_eq!(
+                    contexts.map(|context| command.runnable(context)),
+                    allowed.map(|allowed| allowed.then_some(Run::ReloadWindow))
+                );
+                continue;
+            }
+            #[cfg(feature = "native-host")]
+            if id == "sync.uploadNow" {
+                assert_eq!(
+                    command.execution,
+                    Execution::Native(Run::Sync(SyncRun::Upload))
+                );
                 assert_eq!(
                     contexts.map(|context| command.is_runnable(context)),
                     allowed

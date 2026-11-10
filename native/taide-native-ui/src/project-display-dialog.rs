@@ -1,6 +1,5 @@
 use egui::{
-    Align, Color32, FontId, Id, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind,
-    Ui, Vec2, vec2,
+    Align, Color32, FontId, Id, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 use taide_model::ids::ProjectId;
 use taide_model::project::{ProjectDisplay, ProjectDisplayPatch, ProjectRef};
@@ -13,6 +12,7 @@ use crate::project_rail::{
     resolve_project_color_lane, resolve_project_display, resolve_project_icon_name,
 };
 use crate::shell::ShellColors;
+use crate::ui_command_list::Navigation;
 
 pub const DIALOG_ID: &str = "native-project-display";
 const SEARCH_ID: &str = "native-project-display-icon-search";
@@ -40,13 +40,6 @@ const PREVIEW_SIZE: f32 = 40.0;
 const BOX_RADIUS: f32 = 6.0;
 const ITEM_RADIUS: f32 = 4.0;
 const BORDER_WIDTH: f32 = 1.0;
-const NAVIGATION_KEYS: [Key; 5] = [
-    Key::ArrowDown,
-    Key::ArrowUp,
-    Key::Home,
-    Key::End,
-    Key::Enter,
-];
 
 /// `ProjectDisplayMode`; the three presentations compete for the same 40px rail button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -249,11 +242,11 @@ impl ProjectDisplayDialog {
                 let events = ui.input(|input| input.events.clone());
                 let is_composing = self.composition.observe(&events);
                 let has_focus = ui.memory(|memory| memory.has_focus(search_id));
-                let [down, up, home, end, enter] = NAVIGATION_KEYS.map(|key| {
-                    has_focus
-                        && !is_composing
-                        && ui.input_mut(|input| input.consume_key(Modifiers::NONE, key))
-                });
+                let steps = if has_focus && !is_composing {
+                    crate::ui_command_list::take(ui.ctx(), |step| step != Navigation::Dismiss)
+                } else {
+                    Vec::new()
+                };
                 let search = ui.add(
                     egui::TextEdit::singleline(&mut self.search)
                         .id(search_id)
@@ -268,21 +261,18 @@ impl ProjectDisplayDialog {
                 let matches = icon_matches(&self.search);
                 let last = matches.len().saturating_sub(1);
                 let previous = self.cursor;
-                if down {
-                    self.cursor = (self.cursor + 1).min(last);
-                }
-                if up {
-                    self.cursor = self.cursor.saturating_sub(1);
-                }
-                if home {
-                    self.cursor = 0;
-                }
-                if end {
-                    self.cursor = last;
-                }
                 self.cursor = self.cursor.min(last);
+                for step in steps.iter().copied() {
+                    if let Some(index) =
+                        crate::ui_command_list::target(Some(self.cursor), matches.len(), step)
+                    {
+                        self.cursor = index;
+                    }
+                }
                 self.scroll_to_cursor |= self.cursor != previous;
-                if enter && let Some(name) = matches.get(self.cursor) {
+                if steps.contains(&Navigation::Activate)
+                    && let Some(name) = matches.get(self.cursor)
+                {
                     self.icon = name;
                 }
                 ui.separator();
@@ -341,16 +331,18 @@ impl ProjectDisplayDialog {
                 self.icon = name;
             }
             let is_selected = self.cursor == index;
-            let fill = if is_selected {
-                Some(ui.visuals().selection.bg_fill)
-            } else {
-                (self.icon == name).then_some(colors.rail.item_active)
-            };
-            if let Some(fill) = fill {
-                ui.painter().rect_filled(rect, ITEM_RADIUS, fill);
-                ui.painter().rect_stroke(
+            if is_selected {
+                crate::ui_command_list::paint_selected(
+                    ui.painter(),
+                    rect,
+                    1.0,
+                    &crate::ui_tokens::Tokens::resolve(ui.ctx()),
+                );
+            } else if self.icon == name {
+                ui.painter().rect(
                     rect,
                     ITEM_RADIUS,
+                    colors.rail.item_active,
                     Stroke::new(BORDER_WIDTH, colors.rail.accent),
                     StrokeKind::Inside,
                 );

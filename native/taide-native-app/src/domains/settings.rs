@@ -110,7 +110,10 @@ pub(crate) struct ReportedFailures {
     app_file_reconcile: Option<String>,
 }
 
-fn unreported_failure(last: &mut Option<String>, failure: Option<String>) -> Option<String> {
+pub(crate) fn unreported_failure(
+    last: &mut Option<String>,
+    failure: Option<String>,
+) -> Option<String> {
     let is_new = failure.is_some() && *last != failure;
     *last = failure;
     if is_new { last.clone() } else { None }
@@ -664,22 +667,7 @@ async fn execute_sections(
             )
         }
         sections::Request::Act(sections::Action::SyncUpload) => {
-            let worker = services.clone();
-            let gist = ports.gist.clone();
-            sections::Reply::SyncUploaded(
-                services
-                    .tasks
-                    .run_nonabortable_result("native-settings-sync-upload", async move {
-                        sync_actions::sync_upload(
-                            &worker.state,
-                            worker.secrets.0.as_ref(),
-                            || gist,
-                            worker.events.as_ref(),
-                        )
-                        .await
-                    })
-                    .await,
-            )
+            sections::Reply::SyncUploaded(upload_sync(services, ports).await)
         }
         sections::Request::Act(sections::Action::SyncDownload { force, owner }) => {
             sections::Reply::SyncDownloaded {
@@ -875,7 +863,27 @@ async fn update_settings(
     .map(|_| ())
 }
 
-async fn download_sync(
+pub(crate) async fn upload_sync(
+    services: &Arc<AppServices>,
+    ports: &crate::settings_ports::Ports,
+) -> AppResult<SyncStatus> {
+    let worker = services.clone();
+    let gist = ports.gist.clone();
+    services
+        .tasks
+        .run_nonabortable_result("native-settings-sync-upload", async move {
+            sync_actions::sync_upload(
+                &worker.state,
+                worker.secrets.0.as_ref(),
+                || gist,
+                worker.events.as_ref(),
+            )
+            .await
+        })
+        .await
+}
+
+pub(crate) async fn download_sync(
     services: &Arc<AppServices>,
     ports: &crate::settings_ports::Ports,
     reconcile: Option<crate::remote_preferences::Reconcile>,
@@ -1261,6 +1269,7 @@ impl NativeApplication {
         appearances: crate::presentation_refresh::Appearances,
     ) {
         presentation::apply_visuals(context, &appearances.visuals);
+        appearances.tokens.store(context);
         self.shell.colors = appearances.shell;
         self.editor.appearance = appearances.editor;
         self.find_appearance = appearances.find;

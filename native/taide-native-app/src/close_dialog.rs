@@ -1,6 +1,10 @@
 use eframe::egui;
 use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
+use taide_native_ui::ui_dialog::{self, AlertChoice, Variant};
+use taide_native_ui::ui_tokens::Tokens;
+
+const DISCARD_ACTION: usize = 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseChoice {
@@ -24,66 +28,43 @@ pub fn show_titles(
     titles: &[String],
     busy: bool,
 ) -> Option<CloseChoice> {
-    let response = egui::Modal::new(egui::Id::new("native-close-dirty-tab")).show(context, |ui| {
-        ui.heading(crate::presentation::message(
-            locale,
-            "tab.confirmCloseDirtyTitle",
-            &[],
-        ));
-        let description = if titles.len() == 1 {
-            crate::presentation::message(
-                locale,
-                "tab.confirmCloseDirtyDescription",
-                &[("title", &titles[0])],
-            )
-        } else {
-            crate::presentation::message(
-                locale,
-                "tab.confirmCloseDirtyDescriptionMany",
-                &[
-                    ("count", &titles.len().to_string()),
-                    ("titles", &titles.join(", ")),
-                ],
-            )
-        };
-        ui.label(description);
-        if busy {
-            ui.spinner();
-            return None;
-        }
-        ui.horizontal(|ui| {
-            if ui
-                .button(crate::presentation::message(locale, "common.cancel", &[]))
-                .clicked()
-            {
-                return Some(CloseChoice::Cancel);
-            }
-            if ui
-                .button(crate::presentation::message(
-                    locale,
-                    "tab.confirmCloseDirtyDiscard",
-                    &[],
-                ))
-                .clicked()
-            {
-                return Some(CloseChoice::Discard);
-            }
-            if ui
-                .button(crate::presentation::message(
-                    locale,
-                    "tab.confirmCloseDirtySave",
-                    &[],
-                ))
-                .clicked()
-            {
-                return Some(CloseChoice::Save);
-            }
-            None
-        })
-        .inner
-    });
-    if !busy && response.should_close() {
-        return Some(CloseChoice::Cancel);
+    let message =
+        |key, arguments: &[(&str, &str)]| crate::presentation::message(locale, key, arguments);
+    let description = if titles.len() == 1 {
+        message("tab.confirmCloseDirtyDescription", &[("title", &titles[0])])
+    } else {
+        message(
+            "tab.confirmCloseDirtyDescriptionMany",
+            &[
+                ("count", &titles.len().to_string()),
+                ("titles", &titles.join(", ")),
+            ],
+        )
+    };
+    let title = message("tab.confirmCloseDirtyTitle", &[]);
+    let cancel = message("common.cancel", &[]);
+    let discard = message("tab.confirmCloseDirtyDiscard", &[]);
+    let save = message("tab.confirmCloseDirtySave", &[]);
+    let actions = [
+        (discard.as_str(), Variant::Destructive),
+        (save.as_str(), Variant::Default),
+    ];
+    let shown = ui_dialog::alert_retained(
+        context,
+        egui::Id::new("native-close-dirty-tab"),
+        &ui_dialog::Alert {
+            title: &title,
+            description: &description,
+            cancel: &cancel,
+            actions: &actions,
+            size: ui_dialog::Size::Default,
+        },
+        &Tokens::resolve(context),
+        !busy,
+    );
+    match shown.choice? {
+        AlertChoice::Cancel | AlertChoice::Escape => Some(CloseChoice::Cancel),
+        AlertChoice::Action(DISCARD_ACTION) => Some(CloseChoice::Discard),
+        AlertChoice::Action(_) => Some(CloseChoice::Save),
     }
-    response.inner
 }
