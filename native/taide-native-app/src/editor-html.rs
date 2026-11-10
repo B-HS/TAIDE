@@ -1,21 +1,28 @@
 use std::ops::Range;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use taide_lsp::native::protocol::lsp_types;
 use taide_model::file::{FileSizeTier, LARGE_FILE_BYTES};
-use taide_native_editor::document::{DocumentKey, DocumentSnapshot, EditorError};
+use taide_native_editor::document::{DocumentKey, DocumentSnapshot, Edit, EditorError};
 use taide_native_editor::document_symbols::{DocumentSymbols, Symbol, SymbolKind};
+use taide_native_editor::html_completion;
 use taide_native_editor::html_folding;
 use taide_native_editor::html_format;
+use taide_native_editor::html_highlighting;
+use taide_native_editor::html_hover;
 use taide_native_editor::html_parser;
+use taide_native_editor::html_rename;
 use taide_native_editor::html_selection;
 use taide_native_editor::html_symbols;
 use taide_native_editor::indent::IndentOptions;
 use taide_native_editor::lsp::TextEdit;
 use taide_native_editor::syntax_folding::SyntaxFolds;
 
+use crate::editor_symbols::ProviderIdentity;
+
 const LANGUAGE_ID: &str = "html";
+const MAX_COMPLETION_ITEMS: usize = 16 * 1024;
 const MAX_TOKENS: usize = 1024 * 1024;
 const MAX_NODES: usize = 256 * 1024;
 const MAX_DEPTH: usize = 8192;
@@ -27,6 +34,10 @@ const PARSER_LIMITS: html_parser::Limits = html_parser::Limits {
     max_bytes: LARGE_FILE_BYTES as usize,
     max_tokens: MAX_TOKENS,
     max_nodes: MAX_NODES,
+};
+const COMPLETION_LIMITS: html_completion::Limits = html_completion::Limits {
+    parser: PARSER_LIMITS,
+    max_items: MAX_COMPLETION_ITEMS,
 };
 const SYMBOL_LIMITS: html_symbols::Limits = html_symbols::Limits {
     parser: PARSER_LIMITS,
@@ -102,6 +113,60 @@ pub(crate) fn selection_ranges(
         return Err(EditorError::Capacity);
     }
     html_selection::selection_ranges(&snapshot.rope.to_string(), positions, SELECTION_LIMITS)
+}
+
+fn checked_text(snapshot: &DocumentSnapshot) -> Result<String, EditorError> {
+    if !is_html(snapshot) {
+        return Err(EditorError::Refused);
+    }
+    if snapshot.rope.len_bytes() > PARSER_LIMITS.max_bytes {
+        return Err(EditorError::Capacity);
+    }
+    Ok(snapshot.rope.to_string())
+}
+
+/// The identity of the built-in HTML language service among the language server providers of
+/// one feature, fixed for the process like a registration that is never disposed.
+pub(crate) fn provider() -> ProviderIdentity {
+    static PROVIDER: OnceLock<ProviderIdentity> = OnceLock::new();
+    *PROVIDER.get_or_init(|| ProviderIdentity {
+        owner: crate::diagnostics::Owner::new(),
+        generation: 0,
+        capability_revision: 0,
+    })
+}
+
+/// `doComplete` of the built-in HTML service at the byte offset.
+pub(crate) fn completion(
+    snapshot: &DocumentSnapshot,
+    byte: usize,
+) -> Result<Vec<html_completion::Item>, EditorError> {
+    html_completion::complete(&checked_text(snapshot)?, byte, COMPLETION_LIMITS)
+}
+
+/// `doHover` of the built-in HTML service at the byte offset.
+pub(crate) fn hover(
+    snapshot: &DocumentSnapshot,
+    byte: usize,
+) -> Result<Option<html_hover::Hover>, EditorError> {
+    html_hover::hover(&checked_text(snapshot)?, byte, PARSER_LIMITS)
+}
+
+/// `findDocumentHighlights`: the start and end tag names of the element named at the byte offset.
+pub(crate) fn highlights(
+    snapshot: &DocumentSnapshot,
+    byte: usize,
+) -> Result<Vec<Range<usize>>, EditorError> {
+    html_highlighting::document_highlights(&checked_text(snapshot)?, byte, PARSER_LIMITS)
+}
+
+/// `doRename`: the start and end tag names of the element named at the byte offset.
+pub(crate) fn rename_edits(
+    snapshot: &DocumentSnapshot,
+    byte: usize,
+    name: &str,
+) -> Result<Vec<Edit>, EditorError> {
+    html_rename::rename_edits(&checked_text(snapshot)?, byte, name, PARSER_LIMITS)
 }
 
 pub(crate) fn is_format_eligible(snapshot: &DocumentSnapshot) -> bool {

@@ -19,6 +19,20 @@ fn emmet_items(fixture: &Fixture) -> Vec<String> {
         .collect()
 }
 
+fn settle_builtin(fixture: &mut Fixture) {
+    let deadline = std::time::Instant::now() + CLIPBOARD_DEADLINE;
+    while fixture
+        .state
+        .entries
+        .get(&fixture.view)
+        .is_some_and(|entry| entry.json.is_some())
+    {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+        fixture.frame(Vec::new(), &[]);
+    }
+}
+
 #[test]
 fn native_emmet의_실제완성위젯은_여섯언어와_전체축약식_삽입_undo를_연결한다() {
     for (language, text, output) in [
@@ -51,6 +65,7 @@ fn native_emmet의_실제완성위젯은_여섯언어와_전체축약식_삽입_
             assert_eq!(candidate.insert, 0..text.len());
             assert_eq!(candidate.replace, candidate.insert);
         }
+        settle_builtin(&mut fixture);
         fixture.frame(Vec::new(), &[]);
         assert!(!fixture.geometry.rows.is_empty(), "{language}");
         assert!(fixture.frame(vec![key(Key::Tab, Modifiers::NONE)], &[]));
@@ -58,6 +73,35 @@ fn native_emmet의_실제완성위젯은_여섯언어와_전체축약식_삽입_
         assert!(fixture.store.undo(fixture.document).unwrap());
         assert_eq!(fixture.text(fixture.document), text);
     }
+}
+
+#[test]
+fn native_json의_원본_트리거_문자_입력은_빠른제안_지연없이_내장_완성을_요청한다() {
+    let text = "{\"$schema\": \"http://json-schema.org/draft-07/schema#\", }";
+    let mut fixture = Fixture::with_language(text, text.len() - 1, Arc::from([]), "json");
+    let snapshot = fixture
+        .store
+        .documents()
+        .snapshot(fixture.document)
+        .unwrap();
+    assert_eq!(
+        crate::editor_completion::json::triggers(&snapshot),
+        [" ", ":", "\""]
+    );
+    fixture.frame(Vec::new(), &[]);
+    assert!(!fixture.state.entries.contains_key(&fixture.view));
+    fixture.frame(vec![Event::Text("\"".into())], &[]);
+    assert!(fixture.state.entries.contains_key(&fixture.view));
+    settle_builtin(&mut fixture);
+    fixture.frame(Vec::new(), &[]);
+    assert!(
+        fixture
+            .state
+            .candidates(&fixture.store, fixture.view)
+            .unwrap_or_default()
+            .iter()
+            .any(|candidate| candidate.item.label == "title")
+    );
 }
 
 #[test]
@@ -148,6 +192,7 @@ fn native_emmet의_다른문서_peek_수락은_소유문서를_보존한다() {
     fixture.owner = owner;
     fixture.document = source;
     fixture.frame(Vec::new(), &[Command::Trigger]);
+    settle_builtin(&mut fixture);
     fixture.frame(Vec::new(), &[]);
     assert!(fixture.frame(vec![key(Key::Tab, Modifiers::NONE)], &[]));
     assert_eq!(fixture.text(source), "margin: 10px;");

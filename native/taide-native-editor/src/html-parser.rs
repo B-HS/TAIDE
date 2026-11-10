@@ -89,6 +89,29 @@ impl Document {
             }
         }
     }
+
+    /// `findNodeBefore`: the innermost node that starts before `offset` and either contains it or
+    /// ends with its last child, or the root.
+    pub fn find_node_before(&self, offset: usize) -> usize {
+        let mut node = 0;
+        loop {
+            let children = &self.nodes[node].children;
+            let index = children.partition_point(|&child| self.nodes[child].start < offset);
+            let Some(&child) = index.checked_sub(1).and_then(|index| children.get(index)) else {
+                return node;
+            };
+            let candidate = &self.nodes[child];
+            let continues = offset < candidate.end
+                || candidate
+                    .children
+                    .last()
+                    .is_some_and(|&last| self.nodes[last].end == candidate.end);
+            if !continues {
+                return child;
+            }
+            node = child;
+        }
+    }
 }
 
 pub fn is_void_element(tag: &str) -> bool {

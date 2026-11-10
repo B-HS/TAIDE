@@ -252,7 +252,9 @@ impl State {
         entry.documents.clear();
         entry.snippets = snippets(request, files);
         entry.groups.remove(&super::json::ORDINAL);
-        entry.json = super::json::spawn(request, tasks, repaint.clone());
+        entry.json = super::json::spawn(request, tasks, repaint.clone())
+            .or_else(|| super::css::spawn(request, tasks, repaint.clone()))
+            .or_else(|| super::html::spawn(request, tasks, repaint.clone()));
         entry.update_clipboard_requirement();
         let documents = word_documents(store, request);
         let request = request.clone();
@@ -281,12 +283,13 @@ impl State {
                 };
                 if let Some(result) = result {
                     let token = pending.token;
+                    let provider = pending.provider;
                     entry.json = None;
                     if token == entry.request.token && entry.request.describes(store) {
                         entry.groups.insert(
                             super::json::ORDINAL,
                             super::Group {
-                                provider: super::json::provider(),
+                                provider,
                                 ordinal: super::json::ORDINAL,
                                 candidates: result.unwrap_or_default(),
                             },

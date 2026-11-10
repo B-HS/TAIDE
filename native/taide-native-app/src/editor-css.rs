@@ -1,20 +1,72 @@
 use std::ops::Range;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use taide_lsp::native::protocol::lsp_types;
 use taide_model::file::{FileSizeTier, LARGE_FILE_BYTES};
+use taide_native_editor::css_completion;
 use taide_native_editor::css_folding;
 use taide_native_editor::css_format;
+use taide_native_editor::css_hover;
+use taide_native_editor::css_navigation;
+use taide_native_editor::css_parser;
 use taide_native_editor::css_scanner::Dialect;
+use taide_native_editor::css_selection;
+use taide_native_editor::css_symbols;
+use taide_native_editor::css_validation;
+use taide_native_editor::diagnostics::Marker;
 use taide_native_editor::document::{DocumentKey, DocumentSnapshot, Edit, EditorError};
+use taide_native_editor::document_symbols::{DocumentSymbols, Symbol};
 use taide_native_editor::indent::IndentOptions;
-use taide_native_editor::lsp::{LspRange, TextEdit, byte_to_position, range_to_bytes};
+use taide_native_editor::lsp::{
+    LspRange, TextEdit, byte_to_position, position_to_byte, range_to_bytes,
+};
+use taide_native_editor::symbol_locations::{Kind, Target};
 use taide_native_editor::syntax_folding::SyntaxFolds;
+
+use crate::editor_locations::Group;
+use crate::editor_symbols::ProviderIdentity;
 
 const MAX_TOKENS: usize = 1024 * 1024;
 const MAX_DEPTH: usize = 8192;
 const MAX_FOLD_RANGES: usize = 256 * 1024;
+const MAX_NODES: usize = 1024 * 1024;
+const MAX_PARSE_DEPTH: usize = 128;
+const MAX_SELECTION_POSITIONS: usize = 1024;
+const SCAN_MULTIPLIER: usize = 4;
+const PARSER_LIMITS: css_parser::Limits = css_parser::Limits {
+    max_bytes: LARGE_FILE_BYTES as usize,
+    max_scans: MAX_TOKENS * SCAN_MULTIPLIER,
+    max_nodes: MAX_NODES,
+    max_depth: MAX_PARSE_DEPTH,
+};
+const SYMBOL_LIMITS: css_symbols::Limits = css_symbols::Limits {
+    parser: PARSER_LIMITS,
+    max_symbols: MAX_NODES,
+    max_text_bytes: LARGE_FILE_BYTES as usize * TEXT_MULTIPLIER,
+};
+const SELECTION_LIMITS: css_selection::Limits = css_selection::Limits {
+    parser: PARSER_LIMITS,
+    max_positions: MAX_SELECTION_POSITIONS,
+    max_ranges: MAX_NODES,
+};
+const NAVIGATION_LIMITS: css_navigation::Limits = css_navigation::Limits {
+    parser: PARSER_LIMITS,
+    max_results: MAX_NODES,
+};
+const MAX_COMPLETION_ITEMS: usize = 16 * 1024;
+const COMPLETION_LIMITS: css_completion::Limits = css_completion::Limits {
+    parser: PARSER_LIMITS,
+    max_items: MAX_COMPLETION_ITEMS,
+};
+const HOVER_LIMITS: css_hover::Limits = css_hover::Limits {
+    parser: PARSER_LIMITS,
+};
+const MAX_DIAGNOSTICS: usize = 10 * 1024;
+const VALIDATION_LIMITS: css_validation::Limits = css_validation::Limits {
+    parser: PARSER_LIMITS,
+    max_diagnostics: MAX_DIAGNOSTICS,
+};
 const MAX_FORMAT_RANGES: usize = 1024;
 const MAX_INDENT_WIDTH: usize = 1024;
 const TEXT_MULTIPLIER: usize = 4;
@@ -43,19 +95,194 @@ pub(crate) fn dialect(snapshot: &DocumentSnapshot) -> Option<Dialect> {
     Dialect::from_language_id(&snapshot.metadata.language_id)
 }
 
-pub(crate) fn folds(
+pub(crate) fn models(
     snapshot: &DocumentSnapshot,
     dialect: Dialect,
     cancelled: &AtomicBool,
-) -> Result<Arc<SyntaxFolds>, EditorError> {
+) -> Result<crate::editor_json::Models, EditorError> {
     if snapshot.rope.len_bytes() > FOLD_LIMITS.max_bytes {
         return Err(EditorError::Capacity);
     }
-    let ranges = css_folding::folding_ranges(&snapshot.rope.to_string(), dialect, FOLD_LIMITS)?;
+    let text = snapshot.rope.to_string();
+    let symbols = css_symbols::document_symbols(&text, dialect, SYMBOL_LIMITS)?
+        .into_iter()
+        .map(|symbol| Symbol {
+            name: symbol.name,
+            detail: String::new(),
+            kind: symbol.kind,
+            tags: Vec::new(),
+            parent: None,
+            container_label: String::new(),
+            selection: symbol.bytes.clone(),
+            bytes: symbol.bytes,
+        })
+        .collect::<Vec<_>>();
     if cancelled.load(Ordering::Acquire) {
         return Err(EditorError::StaleRevision);
     }
-    Ok(Arc::new(SyntaxFolds::new(snapshot, vec![ranges])))
+    let ranges = css_folding::folding_ranges(&text, dialect, FOLD_LIMITS)?;
+    if cancelled.load(Ordering::Acquire) {
+        return Err(EditorError::StaleRevision);
+    }
+    Ok(crate::editor_json::Models {
+        symbols: Some(Arc::new(DocumentSymbols::from_symbols(snapshot, symbols)?)),
+        folds: Arc::new(SyntaxFolds::new(snapshot, vec![ranges])),
+    })
+}
+
+/// The built-in CSS diagnostics (`doValidation`) of the document, owned by its language id.
+pub(crate) fn diagnostics(
+    snapshot: &DocumentSnapshot,
+    dialect: Dialect,
+) -> Result<Vec<Marker>, EditorError> {
+    if snapshot.rope.len_bytes() > PARSER_LIMITS.max_bytes {
+        return Err(EditorError::Capacity);
+    }
+    css_validation::diagnostics(
+        &snapshot.rope.to_string(),
+        dialect,
+        &snapshot.metadata.language_id,
+        VALIDATION_LIMITS,
+    )
+}
+
+pub(crate) fn selection_ranges(
+    snapshot: &DocumentSnapshot,
+    dialect: Dialect,
+    positions: &[usize],
+) -> Result<Vec<Vec<Range<usize>>>, EditorError> {
+    if snapshot.rope.len_bytes() > PARSER_LIMITS.max_bytes {
+        return Err(EditorError::Capacity);
+    }
+    css_selection::selection_ranges(
+        &snapshot.rope.to_string(),
+        dialect,
+        positions,
+        SELECTION_LIMITS,
+    )
+}
+
+fn navigation<T>(
+    snapshot: &DocumentSnapshot,
+    query: impl FnOnce(&css_navigation::Navigation) -> Result<T, EditorError>,
+) -> Result<T, EditorError> {
+    let (dialect, text) = checked_text(snapshot)?;
+    query(&css_navigation::Navigation::new(
+        &text,
+        dialect,
+        NAVIGATION_LIMITS,
+    )?)
+}
+
+pub(crate) fn highlights(
+    snapshot: &DocumentSnapshot,
+    byte: usize,
+) -> Result<Vec<css_navigation::Highlight>, EditorError> {
+    navigation(snapshot, |navigation| navigation.highlights(byte))
+}
+
+fn checked_text(snapshot: &DocumentSnapshot) -> Result<(Dialect, String), EditorError> {
+    let dialect = dialect(snapshot).ok_or(EditorError::Refused)?;
+    if snapshot.rope.len_bytes() > PARSER_LIMITS.max_bytes {
+        return Err(EditorError::Capacity);
+    }
+    Ok((dialect, snapshot.rope.to_string()))
+}
+
+/// `doComplete` of the built-in CSS service at the byte offset.
+pub(crate) fn completion(
+    snapshot: &DocumentSnapshot,
+    byte: usize,
+) -> Result<css_completion::Completion, EditorError> {
+    let (dialect, text) = checked_text(snapshot)?;
+    css_completion::complete(&text, dialect, byte, COMPLETION_LIMITS)
+}
+
+/// `doHover` of the built-in CSS service at the byte offset.
+pub(crate) fn hover(
+    snapshot: &DocumentSnapshot,
+    byte: usize,
+) -> Result<Option<css_hover::Hover>, EditorError> {
+    let (dialect, text) = checked_text(snapshot)?;
+    css_hover::hover(&text, dialect, byte, HOVER_LIMITS)
+}
+
+/// The identity of the built-in CSS language service among the language server providers of
+/// one feature, fixed for the process like a registration that is never disposed.
+pub(crate) fn provider() -> ProviderIdentity {
+    static PROVIDER: OnceLock<ProviderIdentity> = OnceLock::new();
+    *PROVIDER.get_or_init(|| ProviderIdentity {
+        owner: crate::diagnostics::Owner::new(),
+        generation: 0,
+        capability_revision: 0,
+    })
+}
+
+/// Whether the built-in CSS service answers `kind` for the document (`findDefinition` and
+/// `findReferences`; locations are file targets, so only file documents take part).
+pub(crate) fn provides_locations(snapshot: &DocumentSnapshot, kind: Kind) -> bool {
+    matches!(kind, Kind::Definition | Kind::References)
+        && matches!(snapshot.key, DocumentKey::File(_))
+        && dialect(snapshot).is_some()
+}
+
+/// The built-in CSS group of a definition or reference request: the declaring node, or every
+/// occurrence `findDocumentHighlights` reports, in the request document.
+pub(crate) fn location_group(request: &crate::editor_locations::Request) -> Option<Group> {
+    if !provides_locations(&request.snapshot, request.kind) {
+        return None;
+    }
+    let DocumentKey::File(path) = &request.snapshot.key else {
+        return None;
+    };
+    let uri: lsp_types::Uri = taide_lsp::service::workspace_folder_uri(path.to_str()?)
+        .parse()
+        .ok()?;
+    let snapshot = &request.snapshot;
+    let byte = position_to_byte(snapshot, request.position).ok()?;
+    let ranges = navigation(snapshot, |navigation| match request.kind {
+        Kind::Definition => Ok(navigation.definition(byte)?.into_iter().collect()),
+        _ => Ok(navigation
+            .highlights(byte)?
+            .into_iter()
+            .map(|highlight| highlight.bytes)
+            .collect::<Vec<_>>()),
+    })
+    .ok()?;
+    let targets = ranges
+        .into_iter()
+        .map(|bytes| {
+            let range = LspRange::new(
+                byte_to_position(snapshot, bytes.start)?,
+                byte_to_position(snapshot, bytes.end)?,
+            );
+            Ok(Target::from_location(lsp_types::Location::new(
+                uri.clone(),
+                range,
+            )))
+        })
+        .collect::<Result<Vec<_>, EditorError>>()
+        .ok()?;
+    Some(Group {
+        provider: provider(),
+        targets,
+    })
+}
+
+/// `doRename`: one edit per occurrence `findDocumentHighlights` reports at the byte offset.
+pub(crate) fn rename_edits(
+    snapshot: &DocumentSnapshot,
+    byte: usize,
+    name: &str,
+) -> Result<Vec<Edit>, EditorError> {
+    let highlights = highlights(snapshot, byte)?;
+    Ok(highlights
+        .into_iter()
+        .map(|highlight| Edit {
+            bytes: highlight.bytes,
+            text: name.to_owned(),
+        })
+        .collect())
 }
 
 pub(crate) fn is_format_eligible(snapshot: &DocumentSnapshot) -> bool {

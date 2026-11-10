@@ -371,3 +371,252 @@ fn actual_app의_html은_외부서버없이_문서_선택_붙여넣기_저장_�
         settings.insert_final_newline_on_save = flags.2;
     }
 }
+
+fn focus_body(application: &mut NativeApplication, context: &egui::Context, view: ViewId) {
+    paint(application, context, Vec::new());
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+}
+
+fn candidate_labels(application: &NativeApplication, view: ViewId) -> Vec<String> {
+    application
+        .editor_completion
+        .candidates(&application.store, view)
+        .map(|items| items.iter().map(|item| item.item.label.clone()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn actual_app의_html은_외부서버없이_열린_요소의_닫는태그_완성을_공급하고_수락뒤_undo한다() {
+    let source = "<div>text</";
+    let accepted = "<div>text</div>";
+    let mut fixture = fixture_with_language(source, "html");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let document = application.store.views().get(view).unwrap().document;
+    let snapshot = application.store.documents().snapshot(document).unwrap();
+    assert!(crate::editor_completion::html::applies(&snapshot));
+    assert_eq!(
+        crate::editor_completion::html::triggers(&snapshot),
+        [".", ":", "<", "\"", "=", "/"]
+    );
+    select(application, view, source.len()..source.len());
+    focus_body(application, &context, view);
+    application.document_edits.push((
+        fixture.tab.clone(),
+        DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
+    ));
+    paint(application, &context, Vec::new());
+    wait(
+        application,
+        &context,
+        "html close tag candidate",
+        |application| candidate_labels(application, view).contains(&"/div".to_owned()),
+    );
+    assert!(
+        application
+            .editor_completion
+            .groups(&application.store, view)
+            .unwrap()
+            .values()
+            .any(|group| group.provider == crate::editor_html::provider())
+    );
+    let candidates = application
+        .editor_completion
+        .candidates(&application.store, view)
+        .unwrap();
+    let close = candidates
+        .iter()
+        .find(|candidate| candidate.item.label == "/div")
+        .cloned()
+        .unwrap();
+    assert_eq!(close.text(), "/div>");
+    assert!(!close.is_snippet());
+    assert_eq!(close.replace, source.len() - 1..source.len());
+    assert_eq!(candidates[0].item.label, "/div");
+    paint(application, &context, Vec::new());
+    paint(
+        application,
+        &context,
+        super::super::inlay_hints_tests::key(egui::Key::Tab, egui::Modifiers::NONE),
+    );
+    assert_eq!(text(application, document), accepted);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    assert!(application.store.undo(document).unwrap());
+    assert_eq!(text(application, document), source);
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn actual_app의_html_내장_완성_hover는_readonly_large_untitled_조건을_따른다() {
+    let source = "<div>a</div>\n<p>text</";
+    let end_tag = source.find("</div>").unwrap() + "</".len();
+    super::assert_builtin_readonly_large_and_untitled(super::BuiltinCase {
+        language: "html",
+        source,
+        hover: end_tag..end_tag + "div".len(),
+        completion: source.len(),
+        candidate: "/p",
+        provider: crate::editor_html::provider(),
+        applies: crate::editor_completion::html::applies,
+    });
+}
+
+#[test]
+fn actual_app의_html은_외부서버없이_태그_설명과_문자참조_hover를_공급한다() {
+    let source = "<div title=\"x\">a &amp; b</div>\n";
+    let mut fixture = fixture_with_language(source, "html");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let document = application.store.views().get(view).unwrap().document;
+    let snapshot = application.store.documents().snapshot(document).unwrap();
+    assert_eq!(
+        crate::editor_documentation::providers(
+            application.lsp.as_ref(),
+            &fixture.project,
+            &snapshot,
+            crate::editor_documentation::Kind::Hover
+        ),
+        std::collections::HashSet::from([crate::editor_html::provider()])
+    );
+    let end_tag = source.rfind("div").unwrap();
+    super::show_json_hover(
+        application,
+        &context,
+        &fixture.tab,
+        view,
+        end_tag + 1,
+        "html end tag hover",
+    );
+    assert_eq!(
+        super::json_hover_ranges(application, view),
+        Some(vec![end_tag..end_tag + "div".len()])
+    );
+    let output = paint(application, &context, Vec::new());
+    assert!(super::super::inlay_hints_tests::text_contains(
+        &output,
+        "The div element has no special meaning"
+    ));
+    let entity = source.find("amp;").unwrap();
+    super::show_json_hover(
+        application,
+        &context,
+        &fixture.tab,
+        view,
+        entity + 1,
+        "html entity hover",
+    );
+    assert_eq!(
+        super::json_hover_ranges(application, view),
+        Some(vec![entity..entity + "amp;".len()])
+    );
+    let output = paint(application, &context, Vec::new());
+    assert!(super::super::inlay_hints_tests::text_contains(
+        &output,
+        "unicode equivalent 'U+0026'"
+    ));
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn actual_app의_html은_외부서버없이_시작태그_이름에서_끝태그_이름까지_하이라이트한다() {
+    let source = "<div><p>a</p></div>\n";
+    let mut fixture = fixture_with_language(source, "html");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    select(application, view, 2..2);
+    focus_body(application, &context, view);
+    let display = |application: &NativeApplication| {
+        application.editor_highlights.display(
+            &application.store,
+            egui::ViewportId::ROOT,
+            view,
+            application.editor_highlight_colors,
+        )
+    };
+    wait(
+        application,
+        &context,
+        "html built-in highlights",
+        |application| display(application).is_some_and(|display| !display.layer.items().is_empty()),
+    );
+    let end_tag = source.rfind("div").unwrap();
+    let inline = display(application)
+        .unwrap()
+        .layer
+        .items()
+        .iter()
+        .filter_map(|item| match item.kind {
+            taide_native_editor::decoration::DecorationKind::Inline(style) => {
+                Some((item.bytes.clone(), style.background))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        inline
+            .iter()
+            .map(|(bytes, _)| bytes.clone())
+            .collect::<Vec<_>>(),
+        [1..4, end_tag..end_tag + "div".len()]
+    );
+    assert_eq!(inline[0].1, inline[1].1);
+}
+
+#[test]
+fn actual_app의_html은_외부서버없이_f2로_시작태그와_끝태그_이름을_함께_바꾸고_undo_한번에_되돌린다()
+{
+    let source = "<div><p>a</p></div>\n";
+    let renamed = "<section><p>a</p></section>\n";
+    let mut fixture = fixture_with_language(source, "html");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let document = application.store.views().get(view).unwrap().document;
+    select(application, view, 2..2);
+    focus_body(application, &context, view);
+    paint(
+        application,
+        &context,
+        super::super::inlay_hints_tests::key(egui::Key::F2, egui::Modifiers::NONE),
+    );
+    wait(
+        application,
+        &context,
+        "html built-in rename prepared",
+        |application| {
+            application
+                .editor_rename
+                .state
+                .prepared()
+                .is_some_and(|(_, prepared)| {
+                    prepared.name == "div" && prepared.provider == crate::editor_html::provider()
+                })
+        },
+    );
+    paint(application, &context, Vec::new());
+    let mut events = vec![egui::Event::Text("section".into())];
+    events.extend(super::super::inlay_hints_tests::key(
+        egui::Key::Enter,
+        egui::Modifiers::NONE,
+    ));
+    paint(application, &context, events);
+    wait(
+        application,
+        &context,
+        "html built-in rename applied",
+        |application| text(application, document) == renamed,
+    );
+    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(application.store.undo(document).unwrap());
+    assert_eq!(text(application, document), source);
+}

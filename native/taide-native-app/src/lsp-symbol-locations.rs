@@ -6,9 +6,12 @@ use super::{Failure, Phase, Session, SessionKey, lsp_types};
 use crate::editor_locations::{Group, Request, Response};
 use crate::editor_symbols::ProviderIdentity;
 
+const BUILTIN_WORKER_NAME: &str = "native-css-locations";
+
 pub(super) async fn request(
     sessions: &HashMap<SessionKey, Session>,
     request: &Request,
+    tasks: &taide_runtime::TaskSupervisor,
 ) -> Result<Response, Failure> {
     if request.is_cancelled() {
         return Err(Failure::Cancelled);
@@ -143,10 +146,20 @@ pub(super) async fn request(
         },
     ))
     .await;
+    let builtin = if crate::editor_css::provides_locations(&request.snapshot, request.kind) {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let worker = request.clone();
+        tasks.spawn_blocking_transient_handle(BUILTIN_WORKER_NAME, move || {
+            drop(sender.send(crate::editor_css::location_group(&worker)));
+        });
+        receiver.await.ok().flatten()
+    } else {
+        None
+    };
     if request.is_cancelled() {
         return Err(Failure::Cancelled);
     }
     Ok(Response {
-        groups: groups.into_iter().flatten().collect(),
+        groups: groups.into_iter().flatten().chain(builtin).collect(),
     })
 }

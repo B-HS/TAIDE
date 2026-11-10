@@ -19,6 +19,7 @@ use crate::editor_json_validation::{SCHEMA_LIMITS, contributions, resource_uri};
 use crate::editor_symbols::ProviderIdentity;
 
 const WORKER_NAME: &str = "native-json-completion";
+const TRIGGER_CHARACTERS: [&str; 3] = [" ", ":", "\""];
 const MAX_ITEMS: usize = 16 * 1024;
 const MAX_TEXT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_WORK: usize = 64 * 1024 * 1024;
@@ -34,6 +35,7 @@ const LIMITS: json_completion::Limits = json_completion::Limits {
 
 pub(super) struct Pending {
     pub token: Uuid,
+    pub provider: ProviderIdentity,
     pub receiver: oneshot::Receiver<Result<Candidates, EditorError>>,
 }
 
@@ -55,6 +57,15 @@ pub(crate) fn applies(snapshot: &DocumentSnapshot) -> bool {
         )
 }
 
+/// The trigger characters `jsonMode.js` registers the built-in JSON completion provider with.
+pub(crate) fn triggers(snapshot: &DocumentSnapshot) -> &'static [&'static str] {
+    if applies(snapshot) {
+        &TRIGGER_CHARACTERS
+    } else {
+        &[]
+    }
+}
+
 pub(super) fn spawn(
     request: &Request,
     tasks: &TaskSupervisor,
@@ -63,9 +74,21 @@ pub(super) fn spawn(
     if !applies(&request.snapshot) {
         return None;
     }
+    spawn_worker(request, tasks, repaint, WORKER_NAME, provider(), complete)
+}
+
+/// Runs one built-in completion provider for the request on a transient worker.
+pub(super) fn spawn_worker(
+    request: &Request,
+    tasks: &TaskSupervisor,
+    repaint: Arc<dyn Fn() + Send + Sync>,
+    name: &'static str,
+    provider: ProviderIdentity,
+    complete: fn(&Request) -> Result<Candidates, EditorError>,
+) -> Option<Pending> {
     let (sender, receiver) = oneshot::channel();
     let worker = request.clone();
-    tasks.spawn_blocking_transient_handle(WORKER_NAME, move || {
+    tasks.spawn_blocking_transient_handle(name, move || {
         if worker.is_cancelled() {
             return;
         }
@@ -77,6 +100,7 @@ pub(super) fn spawn(
     })?;
     Some(Pending {
         token: request.token,
+        provider,
         receiver,
     })
 }

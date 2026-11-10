@@ -1093,13 +1093,19 @@ impl LspBridge {
         )
     }
 
+    /// The language server sessions answering `kind` for the document and, for CSS/SCSS
+    /// definitions and references, the built-in CSS service Monaco registers next to them.
     pub(crate) fn location_providers(
         &self,
         project: &ProjectId,
         snapshot: &DocumentSnapshot,
         kind: taide_native_editor::symbol_locations::Kind,
     ) -> HashSet<crate::editor_symbols::ProviderIdentity> {
-        self.feature_providers(project, snapshot, kind.method())
+        let mut providers = self.feature_providers(project, snapshot, kind.method());
+        if crate::editor_css::provides_locations(snapshot, kind) {
+            providers.insert(crate::editor_css::provider());
+        }
+        providers
     }
 
     fn feature_providers(
@@ -2585,6 +2591,7 @@ async fn run(
                 let mut cancelled = request.cancelled.clone();
                 let mut stopping = stopping.clone();
                 let rejected = request.clone();
+                let tasks = services.tasks.clone();
                 if !services
                     .tasks
                     .spawn_transient("native-lsp-symbol-locations", async move {
@@ -2592,7 +2599,7 @@ async fn run(
                             biased;
                             _ = stopping.changed() => return,
                             _ = cancelled.changed() => return,
-                            result = symbol_locations::request(&selected, &request) => result,
+                            result = symbol_locations::request(&selected, &request, &tasks) => result,
                         };
                         if !request.is_cancelled()
                             && sender

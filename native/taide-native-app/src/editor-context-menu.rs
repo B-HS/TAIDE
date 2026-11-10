@@ -306,7 +306,8 @@ fn conditions(
     context.type_definition = location(Kind::TypeDefinition);
     context.implementation = location(Kind::Implementation);
     context.references = location(Kind::References);
-    context.rename = !lsp.rename_providers(project, &snapshot).is_empty();
+    context.rename =
+        !crate::editor_rename_controller::providers(lsp, project, &snapshot).is_empty();
     use taide_native_editor::formatting::Command as FormatCommand;
     context.document_formatting = !lsp
         .formatting_providers(project, &snapshot, FormatCommand::Document)

@@ -1845,6 +1845,10 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                     commands: &mut documentation_host_commands,
                     appearance: &self.editor.appearance,
                     language: snapshot.metadata.language_id.clone(),
+                    builtin: self
+                        .completion
+                        .as_ref()
+                        .map(|completion| (&completion.services.tasks, completion.context.clone())),
                 });
         let find = &mut session.find;
         let completion_consumer = self.completion.clone();
