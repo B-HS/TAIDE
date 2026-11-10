@@ -394,6 +394,8 @@ git-38 complete(`tick_git_cache`의 `git_decorations.set`, 검사 `실제_app_�
 
 갱신(2026-11-09): 3.3.1~3.3.6 완료(`ED/diff-refine.rs` + oracle 340건, 문자 배경·±·gutter 배경·inline 원본 줄 번호 열(편집기 대신 직접 그린 열)·삭제 줄 구문 색·hunk 안 정렬, `docs/quality-assurance/2026-11-09-native-lane-git-diff-refine-render.md`). 남은 것은 3.3.7 overview ruler뿐이고 git-40은 partial입니다.
 
+갱신(2026-11-09, 2차): 3.3.7 완료로 git-40·editor-76 complete. 설계와 달라진 점: ruler 칸은 편집기 안에서 칠하지 않고 편집기가 `EditorOutput.overview_offsets`(요청 줄 범위의 content 위치)·`content_height`를 돌려주면 diff 위젯이 `editor_overview::paint_zones`(기존 투영 재사용)로 칠합니다. inline의 원본 칸은 삭제 줄 띠 위치, 휠은 revert 열 선례대로 수정 편집기 scroll top을 바로 바꿉니다. 3.3.8은 범위 결정을 기다리는 중이라 구현하지 않았습니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-overview-reveal.md`).
+
 #### (b) 원본 TS 동작
 
 - `TS/features/git/diff-view.tsx` 46-50줄: `monaco.editor.createDiffEditor(container, { automaticLayout: true, readOnly: true, ignoreTrimWhitespace: false })`, 이후 76줄 `updateOptions({ renderSideBySide })`, 80줄 `updateOptions({ hideUnchangedRegions: { enabled }, experimental: { showMoves } })`. 그 밖은 monaco 기본값입니다.
@@ -538,6 +540,8 @@ pub fn refine(
 | side-by-side 두 편집기 사이 그림자(`box-shadow` `scrollbar.shadow` → TAIDE `app.shadow`) | `MONACO/.../diffEditor/style.css` 296-304줄 | 1px 경계선만 |
 | diff 편집기 안 sticky scroll | monaco 기본 `stickyScroll.enabled: true`(`MONACO/editor/common/config/editorOptions.js` 1382줄). 원본 `DiffView`는 이 옵션을 넘기지 않고, 숨김 설정이 켜졌을 때만 꺼짐(`components/diffEditorEditors.js` 162-167줄) | native 위젯은 항상 끔(`UI/diff-view.rs` 755줄 `presentation.options.sticky_scroll = false`). 원본 앱 화면에서 실제로 보이는지 확인 필요(정적 읽기로는 확정 불가) |
 
+갱신(2026-11-09): 세 항목은 범위 결정을 기다리는 중이라 구현하지 않았습니다. sticky scroll은 정적 읽기로 더 확인했습니다: TAIDE 숨김 설정 기본값은 false(`src/shared/lib/diff-view-settings.ts`)라 `diffEditorEditors.js` 162-167이 편집기 기본값을 그대로 넘기고, monaco 기본값은 `enabled: true`·`defaultModel: 'outlineModel'`(`editorOptions.js` 1382), 개요 공급이 없으면 접기 공급·들여쓰기 모델로 대체하며(`stickyScrollModelProvider.js` 47-56), 원본은 `monaco-editor` 전체를 import해(`src/shared/lib/monaco/setup.ts` 1줄) sticky scroll 기여가 등록됩니다. 따라서 기본 설정의 원본 diff에서 들여쓴 코드를 내리면 sticky scroll이 보일 가능성이 높습니다(GUI 확인은 하지 않음). 사용자가 이 절을 범위에 넣으면 git-40·editor-76(3.5 (f) 조건상 git-50도)은 partial로 돌아갑니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-overview-reveal.md` 6절).
+
 ### 3.4 git-42 diff 설정 반영 — showMoves와 숨김 세부
 
 #### (a) ID·기능·상태
@@ -545,6 +549,8 @@ pub fn refine(
 `git-42` `editorDiffHideUnchangedRegions`/`editorDiffShowMoves` 설정이 diff에 반영 — **partial**(기능표 519줄). 남은 범위: `editorDiffShowMoves`(결정 6 A), 가장자리 끌기, 전부 펼친 뒤 다시 접기 glyph, 가장자리 hover 강조, 막대의 outline breadcrumb, diff 재계산 때 펼침 상태 재매핑. QA(`g5-diff.md` 5절)는 막대 그림자와 아래 펼침 스크롤 보정 자동 검사도 남은 것으로 적었습니다.
 
 갱신(2026-11-09): 3.4.1·3.4.2는 `f8cb76f0`, 3.4.3(showMoves 계산·표시·Compare·연결선)과 3.4.4의 1~5·7(끌기, hover, 그림자, tooltip, 다시 접기 glyph, breadcrumb 표시·누름)은 git-diff lane 3/3에서 구현했습니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-moves-hide.md`). 여전히 partial이고 남은 것은 breadcrumb의 심볼 출처(기존 편집기 심볼 공급을 재사용했으나 가상 diff 문서가 공급 대상 밖이라 실제 앱에서 비어 있음, 범위 결정 필요)와 3.4.4 6번 커서 이동 펼침(범위 확인 필요)입니다. 설계와 달라진 점: `MovedText.changes`는 `Vec<RangeMapping>`이 아니라 monaco처럼 줄 변경 묶음(`LineChange { original, modified, inner }`)이고, 그림자는 4px 그라데이션 mesh, tooltip은 앱 tooltip 경로 대신 egui `on_hover_text`입니다(revert 묶음 선례).
+
+갱신(2026-11-09, 2차): 3.4.4 6번 커서 이동 펼침을 메인 결정(원본 동작)으로 구현했습니다(`UnchangedRegion::show_line`, selection 변화 감지, 내용 교체 프레임 제외, 펼친 뒤 caret reveal 요청, 원본 쪽은 monaco `showOriginalLine` 식 결함 대신 수정 쪽 식). git-42는 partial이고 남은 것은 breadcrumb의 가상 diff 문서 심볼 공급뿐입니다(editor-langsvc lane이 같은 파일을 고치는 중이라 이후 묶음, `docs/quality-assurance/2026-11-09-native-lane-git-diff-overview-reveal.md`).
 
 #### (b) 원본 TS 동작
 
@@ -624,6 +630,8 @@ pub struct MovedText {
 6. 커서 이동 펼침: 그린 뒤 각 view의 selection head 줄이 숨긴 줄 범위에 있으면 원본 `ensure..IsVisible(FromCloserSide)`처럼 위·아래 중 가까운 쪽 reveal을 늘립니다. 키보드로 읽기 전용 diff를 탐색할 때 필요합니다. 기능표 비고에 없는 항목이므로 3.3.8과 같이 범위 확인 뒤 진행합니다.
 7. breadcrumb(마지막, 확인 필요): 원본 symbol 출처가 "그 언어의 document symbol provider"라 native에서 같은 결과를 내려면 가상 문서용 symbol 공급이 필요합니다. native 순수 symbol 함수는 JSON(`ED/json-symbols.rs`)·HTML(`ED/html-symbols.rs`)·`ED/document-symbols.rs`가 있고, 가상 문서는 LSP·내장 서비스 대상에서 빠집니다(`g5-diff.md` 6.1, 4절 함정 7). TS/JS는 내장 서비스가 없습니다(editor-57의 임베디드 JS 엔진은 허락 보류 항목). 구현 전에 원본 앱에서 TS·JSON·Markdown diff의 막대에 breadcrumb가 실제로 보이는지 확인하고(LSP adapter가 inmemory 모델 URI에 결과를 주는지 정적 읽기로 불명), 그 결과로 범위를 정합니다.
 
+갱신(2026-11-09): 6번은 메인 결정(원본 동작)으로 구현했습니다. 발생 조건은 head 줄이 아니라 monaco처럼 모든 selection의 anchor·head 변화(같은 줄 안 열 이동 포함)이고, 각 selection의 시작·끝 줄을 모두 확인합니다(2차 리뷰 반영, `docs/quality-assurance/2026-11-09-native-lane-git-diff-overview-reveal.md` 6절). 3.4.4에서 남은 것은 7번 breadcrumb의 가상 diff 문서 심볼 공급뿐입니다.
+
 #### (e) 자동 검사
 
 - `[U]` `native/taide-native-ui/tests/diff-view.rs`:
@@ -651,6 +659,8 @@ cargo test --quiet --manifest-path native/taide-native-app/Cargo.toml --lib --lo
 
 - breadcrumb: 원본 앱 실행으로 symbol 출처를 확인해야 합니다(GUI 실행은 작업자 금지 항목이라 사용자 확인 또는 허락 필요). 확인 전까지 이 하위 항목만 보류합니다.
 - 커서 이동 펼침·tooltip은 기능표 비고 밖이라 범위 확인 뒤 진행합니다.
+
+갱신(2026-11-09): 커서 이동 펼침(메인 결정)과 tooltip(3/3 묶음)은 구현했고, 남은 막는 요소는 breadcrumb 심볼 출처(가상 diff 문서 심볼 공급, editor-langsvc lane과 같은 파일)뿐입니다.
 
 ### 3.5 git-50 ClaudeDiffPane — 수정 쪽 revert
 
@@ -712,6 +722,8 @@ cargo test --quiet --manifest-path native/taide-native-app/Cargo.toml --lib --lo
 - 기능표 git-50 complete, editor-76·shell-89 claudeDiff 부분 근거 갱신. 애니메이션·색 확인 결과를 QA에 적습니다.
 
 갱신(2026-11-09): git-50 complete 판정에서 "3.3의 공통 장식" 중 3.3.1~3.3.6은 이 표면에도 적용·검사됐고, 3.3.7 overview ruler는 git-40 행으로 이관했습니다(기능표 git-50 비고에 명시, git-40 완료 때 ClaudeDiff 표면도 함께 확인).
+
+갱신(2026-11-09, 2차): git-40 완료와 함께 ClaudeDiff 표면의 overview ruler(두 칸·viewport)를 실제 App 검사 `실제_app_claude_diff는_오른쪽_overview_ruler의_두_칸에_원본_삭제와_수정_삽입_위치를_그린다`로 확인했습니다. 3.3 공통 장식은 이 표면에서 모두 확인됐습니다.
 
 #### (g) 막는 요소
 

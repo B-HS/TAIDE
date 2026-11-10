@@ -1017,3 +1017,170 @@ fn 실제_app_inline_diff의_삭제_줄은_원본_구문_색과_빼기_표시와
         "삭제 줄 행에 원본 줄 번호 2 를 그립니다"
     );
 }
+
+const RULER_ROWS: usize = 120;
+const RULER_CHANGED_ROW: usize = 60;
+const RULER_PRESS_FRACTION: f32 = 0.5;
+const RULER_TOLERANCE: f32 = 0.01;
+const SLIDER_ROUNDING: f32 = 1.0;
+
+fn rows(changed: Option<&str>) -> String {
+    (1..=RULER_ROWS)
+        .map(|row| match changed {
+            Some(text) if row == RULER_CHANGED_ROW => format!("{text}\n"),
+            _ => format!("row {row:03}\n"),
+        })
+        .collect()
+}
+
+/// The diff overview ruler column, its left (original) and right (modified) halves and the
+/// viewport drawn over it.
+pub(super) fn overview_ruler(
+    output: &egui::FullOutput,
+    colors: taide_native_ui::diff_view::Colors,
+) -> (egui::Rect, Vec<egui::Rect>, Vec<egui::Rect>, egui::Rect) {
+    let column = filled(output, colors.overview_background)
+        .into_iter()
+        .find(|rect| {
+            (rect.width() - taide_native_ui::diff_view::OVERVIEW_TOTAL_WIDTH).abs()
+                < RULER_TOLERANCE
+        })
+        .expect("overview ruler 열");
+    let middle = column.left() + taide_native_ui::diff_view::OVERVIEW_WIDTH;
+    let lane = |color, left: f32, right: f32| {
+        filled(output, color)
+            .into_iter()
+            .filter(|rect| {
+                (left..right).contains(&rect.center().x)
+                    && (rect.width() - taide_native_ui::diff_view::OVERVIEW_WIDTH).abs()
+                        < RULER_TOLERANCE
+            })
+            .collect::<Vec<_>>()
+    };
+    let viewport = filled(output, colors.viewport)
+        .into_iter()
+        .chain(filled(output, colors.viewport_hover))
+        .find(|rect| rect.x_range() == column.x_range())
+        .expect("viewport");
+    (
+        column,
+        lane(colors.removed_overview, column.left(), middle),
+        lane(colors.inserted_overview, middle, column.right()),
+        viewport,
+    )
+}
+
+#[test]
+fn 실제_app_diff_탭은_오른쪽_overview_ruler에_바뀐_줄과_viewport를_그리고_누르면_그_높이로_스크롤한다()
+ {
+    let mut workspace = Workspace::new("diff-overview", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    let committed = rows(None);
+    fixture::repository(&root, &empty, &[("rows.txt", committed.as_str())]);
+    std::fs::write(root.join("rows.txt"), rows(Some("ROW 060"))).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(real(&root.join("rows.txt")), false, None),
+    );
+    until(application, &context, "diff", |_, output| {
+        text_shapes(output, "row 001").count() == 2
+    });
+    let output = frame(application, &context, Vec::new());
+    let colors = application
+        .git_state
+        .diff_appearance
+        .expect("diff 외형")
+        .colors;
+    let (column, removed, inserted, viewport) = overview_ruler(&output, colors);
+    let first = text_shapes(&output, "row 001")
+        .map(|shape| shape.pos.x)
+        .fold(f32::MIN, f32::max);
+    assert!(first < column.left(), "ruler 는 두 편집기 오른쪽입니다");
+    let middle_of = |rects: &[egui::Rect]| {
+        assert_eq!(rects.len(), 1, "{rects:?}");
+        (rects[0].center().y - column.top()) / column.height()
+    };
+    let (removed_at, inserted_at) = (middle_of(&removed), middle_of(&inserted));
+    assert!(
+        removed_at > 0.0 && removed_at < 1.0 && (removed_at - inserted_at).abs() < RULER_TOLERANCE,
+        "60번째 줄의 삭제·삽입은 두 칸의 같은 높이입니다: {removed_at} {inserted_at}"
+    );
+    assert_eq!(viewport.top(), column.top());
+    assert!(viewport.height() < column.height());
+
+    frame(
+        application,
+        &context,
+        pointer(
+            egui::pos2(
+                column.center().x,
+                column.top() + column.height() * RULER_PRESS_FRACTION,
+            ),
+            egui::PointerButton::Primary,
+        ),
+    );
+    let output = until(application, &context, "scrolled by ruler", |_, output| {
+        !has_text(output, "row 001") && text_shapes(output, "row 070").count() == 2
+    });
+    let (_, _, _, viewport) = overview_ruler(&output, colors);
+    assert!(
+        (viewport.center().y - (column.top() + column.height() * RULER_PRESS_FRACTION)).abs()
+            <= SLIDER_ROUNDING,
+        "누른 높이가 viewport 가운데입니다"
+    );
+}
+
+#[test]
+fn 실제_app_숨김_diff에서_커서가_숨긴_줄로_가면_가까운_쪽부터_그_줄까지_펼친다() {
+    let mut workspace = Workspace::new("diff-cursor-reveal", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    let committed = numbered(None);
+    fixture::repository(&root, &empty, &[("long.txt", committed.as_str())]);
+    std::fs::write(root.join("long.txt"), numbered(Some("LINE 20"))).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    hide_unchanged(application, true);
+
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(real(&root.join("long.txt")), false, None),
+    );
+    let output = until(application, &context, "collapsed", |_, output| {
+        text_shapes(output, "15 hidden lines").count() == 2
+            && text_shapes(output, "18 hidden lines").count() == 2
+    });
+    let changed = text_shapes(&output, "LINE 20").next().unwrap();
+    frame(
+        application,
+        &context,
+        pointer(
+            changed.pos + changed.galley.size() / 2.0,
+            egui::PointerButton::Primary,
+        ),
+    );
+    settle(application, &context);
+    assert!(
+        has_text(&frame(application, &context, Vec::new()), "18 hidden lines"),
+        "보이는 줄을 누르면 펼치지 않습니다"
+    );
+
+    frame(
+        application,
+        &context,
+        key(egui::Key::End, egui::Modifiers::COMMAND),
+    );
+    until(application, &context, "revealed below", |_, output| {
+        text_shapes(output, "17 hidden lines").count() == 2
+            && !has_text(output, "18 hidden lines")
+            && text_shapes(output, "15 hidden lines").count() == 2
+    });
+}

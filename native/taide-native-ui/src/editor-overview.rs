@@ -174,6 +174,27 @@ pub(crate) fn paint(
     );
 }
 
+/// Fills `rect`'s width at each content range of `offsets` projected like the scrollbar marks
+/// (monaco `OverviewZoneManager.resolveColorZones` with its `minimum` height), merging overlaps.
+pub(crate) fn paint_zones(
+    painter: &Painter,
+    rect: Rect,
+    offsets: &[Range<f32>],
+    content_height: f32,
+    minimum: f32,
+    color: Color32,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 || content_height <= 0.0 {
+        return;
+    }
+    let content_height = content_height.max(rect.height());
+    let ranges = offsets
+        .iter()
+        .map(|range| projected(rect, range.start, range.end, content_height, minimum))
+        .collect();
+    paint_ranges(painter, rect.left(), rect.width(), ranges, color, 0.0);
+}
+
 fn paint_ranges(
     painter: &Painter,
     left: f32,
