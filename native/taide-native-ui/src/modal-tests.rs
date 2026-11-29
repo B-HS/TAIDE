@@ -438,6 +438,37 @@ fn 전환_중인_레이어는_화면_전체_scrim과_중심_기준_확대를_그
 }
 
 #[test]
+fn scrim은_원본_modal_scrim처럼_그림자색을_투명과_50퍼센트로_섞는다() {
+    const MODAL_SCRIM_MIX: f32 = 0.5;
+    const OPAQUE_ALPHA: u8 = 255;
+    const TRANSLUCENT_SHADOW_ALPHA: u8 = 102;
+    const CHANNEL_TOLERANCE: f32 = 1.0;
+    let close =
+        |actual: u8, expected: f32| (f32::from(actual) - expected).abs() <= CHANNEL_TOLERANCE;
+    for (shadow, alpha) in [
+        (CHROME.shadow, OPAQUE_ALPHA),
+        (
+            Color32::from_rgba_unmultiplied(0, 0, 0, TRANSLUCENT_SHADOW_ALPHA),
+            TRANSLUCENT_SHADOW_ALPHA,
+        ),
+    ] {
+        let alpha = f32::from(alpha) * MODAL_SCRIM_MIX;
+        let chrome = Chrome { shadow, ..CHROME };
+        let [red, green, blue, scrim_alpha] = chrome.scrim(1.0).to_srgba_unmultiplied();
+        let [shadow_red, shadow_green, shadow_blue, _] = shadow.to_srgba_unmultiplied();
+        assert!(close(scrim_alpha, alpha), "{scrim_alpha}");
+        assert!(
+            close(red, f32::from(shadow_red))
+                && close(green, f32::from(shadow_green))
+                && close(blue, f32::from(shadow_blue)),
+            "{:?}",
+            chrome.scrim(1.0)
+        );
+    }
+    assert_eq!(CHROME.scrim(0.0), Color32::TRANSPARENT);
+}
+
+#[test]
 fn 전환이_없는_레이어는_테마_scrim과_그림자_테두리를_그대로_그린다() {
     let mut scene = Scene::new();
     scene.frame(Vec::new(), Step::Open, None);

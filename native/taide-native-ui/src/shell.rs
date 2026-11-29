@@ -61,6 +61,7 @@ const RAIL_ADD_ICON_SIZE: f32 = 20.0;
 const RAIL_ADD_ICON_STROKE: f32 = 1.5;
 const RAIL_RECENT_MAX_WIDTH: f32 = 288.0;
 const WELCOME_SHORTCUT_COLUMNS: usize = 2;
+const WELCOME_CARD_PADDING: f32 = 16.0;
 const BORDER_WIDTH: f32 = 1.0;
 const DIRTY_RADIUS: f32 = 3.0;
 const TAB_ICON_SIZE: f32 = 14.0;
@@ -2023,7 +2024,11 @@ impl NativeShell {
                     Some(_) => {}
                 }
                 if !content.shortcuts.is_empty() {
-                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                    let padding = crate::ui_card::Padding {
+                        vertical: WELCOME_CARD_PADDING,
+                        horizontal: WELCOME_CARD_PADDING,
+                    };
+                    crate::ui_card::show(ui, padding, |ui| {
                         ui.label(
                             RichText::new(surfaces.text("app.keyboardShortcutsTitle"))
                                 .small()

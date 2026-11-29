@@ -672,6 +672,10 @@ assert!(successes(scene.application()).contains(&label));              // toast 
 
 **(g) 막는 요소**: git 병합은 완료, commands-ui wave 3 선행, editor 영역의 monaco 동작. settings 단독으로는 닫을 수 없습니다. 재측정·분류(1·2단계)는 언제든 할 수 있고, 행은 partial로 두되 6열의 목록을 최신으로 바꿉니다.
 
+갱신(2026-11-09): (라)의 `sync.uploadNow`·`sync.downloadNow`는 commands-ui lane에서 실행 경로가 생겼습니다(commands-ui-30·31 complete, `Run::Sync`, `domains::commands::Command::SyncUpload/SyncDownload`가 `domains::settings::{upload_sync, download_sync}`를 재사용). 재측정 때 두 id는 거절 목록에서 빠집니다. QA `2026-11-09-native-lane-commands-ui-settings-controls.md`.
+
+갱신(2026-11-09, global 묶음): `window.reload`도 실행 경로가 생겨(commands-ui-1) (d) 1·2 재측정을 lane worktree에서 했습니다. UI `routed=196/193 unrouted=22`(mac/그 밖, 미라우팅은 모두 monaco), App `accepted=191 rejected=27` = (가) `terminal-jump-to-*` 2, (나) `terminal.copyImeDebug`·`app.showPerfSnapshot`, (다) `tab.moveToMainWindow`, (라) monaco 22(commands-ui-43·editor-88~91). (라)가 editor 영역에서 닫힐 때까지 partial. 분류 표는 QA `2026-11-09-native-lane-commands-ui-global.md`.
+
 ---
 
 ### settings-78
@@ -711,6 +715,8 @@ assert!(successes(scene.application()).contains(&label));              // toast 
 **(f) 완료 판정**: `status` 필드·라벨 제거, 분류 표 QA 기록, 위 검사 통과 → complete.
 
 **(g) 막는 요소**: 모든 lane 병합은 완료됐습니다. 여러 영역 파일을 동시에 고치므로 lane 병렬 중에는 하지 않습니다. 이 행을 위해 다른 영역 동작을 바꾸지 말고 표면만 원본에 맞춥니다.
+
+갱신(2026-11-09, commands-ui lane global 묶음): `domains/commands.rs` 5곳은 0곳(분류는 QA `2026-11-09-native-lane-commands-ui-global.md`), `unreported_failure`는 `pub(crate)`로 열어 commands가 재사용. 재측정 합계 100곳: `application.rs` 21, `domains/editor.rs` 51, `explorer_search.rs` 8, `git.rs` 8, `terminal_agent.rs` 5(`cli_status` 1 포함), `shell.rs` 4, `preview.rs` 2, `git-editor.rs` 1. 나머지는 위 (d) 그대로 메인 통합.
 
 ---
 

@@ -9,6 +9,7 @@ use egui::{
 };
 
 const STATE_KEY: &str = "native-error-boundary";
+const EPOCH_KEY: &str = "native-error-boundary-epoch";
 const FALLBACK_KEY: &str = "native-error-boundary-fallback";
 const ALERT_KEY: &str = "native-error-boundary-alert";
 const STACK_KEY: &str = "native-error-boundary-stack";
@@ -81,8 +82,24 @@ pub enum Outcome<T> {
 #[derive(Clone, Default)]
 struct State {
     generation: u64,
+    epoch: u64,
     frame: Option<u64>,
     failure: Option<Failure>,
+}
+
+fn epoch_id(viewport: egui::ViewportId) -> egui::Id {
+    egui::Id::new((EPOCH_KEY, viewport))
+}
+
+/// Remounts every boundary of `viewport` on its next pass, as reloading a window remounts its
+/// React tree: fallbacks clear and the regions start with fresh egui state. Other windows keep
+/// their boundaries.
+pub fn reset_viewport(context: &egui::Context, viewport: egui::ViewportId) {
+    context.data_mut(|data| {
+        let epoch = data.get_temp_mut_or_default::<u64>(epoch_id(viewport));
+        *epoch = epoch.wrapping_add(1);
+    });
+    context.request_repaint_of(viewport);
 }
 
 #[derive(Clone)]
@@ -112,18 +129,24 @@ pub fn show_instance<T>(
     text: &dyn Fn(&str) -> String,
     contents: impl FnOnce(&mut Ui) -> T,
 ) -> Outcome<T> {
-    let id = egui::Id::new((STATE_KEY, region, instance, ui.ctx().viewport_id()));
+    let viewport = ui.ctx().viewport_id();
+    let id = egui::Id::new((STATE_KEY, region, instance, viewport));
     let frame = ui.ctx().cumulative_frame_nr();
+    let epoch = ui
+        .data(|data| data.get_temp::<u64>(epoch_id(viewport)))
+        .unwrap_or_default();
     let mut state = ui
         .data(|data| data.get_temp::<State>(id))
         .unwrap_or_default();
-    if region.is_unmounted_while_hidden()
-        && state
-            .frame
-            .is_some_and(|drawn| drawn.saturating_add(1) < frame)
+    if state.epoch != epoch
+        || region.is_unmounted_while_hidden()
+            && state
+                .frame
+                .is_some_and(|drawn| drawn.saturating_add(1) < frame)
     {
         state = State {
             generation: state.generation + 1,
+            epoch,
             ..State::default()
         };
     }
@@ -372,3 +395,7 @@ fn injected_panic_point(context: &egui::Context, region: Region, instance: egui:
         panic!("synthetic native error boundary panic in {region:?}");
     }
 }
+
+#[cfg(test)]
+#[path = "error-boundary-tests.rs"]
+mod tests;

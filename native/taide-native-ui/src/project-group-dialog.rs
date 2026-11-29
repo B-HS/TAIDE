@@ -11,6 +11,7 @@ use crate::project_rail::{
     normalize_project_group_name, resolve_project_color_lane,
 };
 use crate::shell::ShellColors;
+use crate::ui_dialog;
 
 pub const DIALOG_ID: &str = "native-project-group";
 pub const DELETE_DIALOG_ID: &str = "native-project-group-delete";
@@ -209,13 +210,11 @@ impl ProjectGroupDialog {
 #[derive(Default)]
 pub struct ProjectGroupDeleteDialog {
     group: Option<(ProjectGroupId, String)>,
-    focus_cancel: bool,
 }
 
 impl ProjectGroupDeleteDialog {
     pub fn open(&mut self, group: &ProjectGroup) {
         self.group = Some((group.id.clone(), group.name.clone()));
-        self.focus_cancel = true;
     }
 
     pub fn is_open(&self) -> bool {
@@ -237,39 +236,30 @@ impl ProjectGroupDeleteDialog {
         text: &dyn Fn(&str, &[(&str, &str)]) -> String,
     ) -> Option<ProjectGroupId> {
         let (group, name) = self.group.clone()?;
-        let width = dialog_width(context);
-        let response = egui::Modal::new(Id::new(DELETE_DIALOG_ID)).show(context, |ui| {
-            ui.set_width(width);
-            ui.heading(text(
-                "projectGroup.deleteConfirmTitle",
-                &[("name", name.as_str())],
-            ));
-            ui.label(
-                RichText::new(text("projectGroup.deleteConfirmDescription", &[]))
-                    .color(ui.visuals().weak_text_color()),
-            );
-            ui.add_space(SECTION_GAP);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let confirm = ui.button(
-                    RichText::new(text("projectGroup.delete", &[]))
-                        .color(ui.visuals().error_fg_color),
-                );
-                let cancel = ui.button(text("common.cancel", &[]));
-                if std::mem::take(&mut self.focus_cancel) {
-                    cancel.request_focus();
-                }
-                (confirm.clicked(), cancel.clicked())
-            })
-            .inner
-        });
-        let (is_confirmed, is_cancelled) = response.inner;
-        let is_escaped = response.is_top_modal
-            && !response.any_popup_open
-            && context.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
-        if is_confirmed || is_cancelled || is_escaped {
-            self.close();
-        }
-        is_confirmed.then_some(group)
+        let title = text(
+            "projectGroup.deleteConfirmTitle",
+            &[("name", name.as_str())],
+        );
+        let description = text("projectGroup.deleteConfirmDescription", &[]);
+        let cancel = text("common.cancel", &[]);
+        let delete = text("projectGroup.delete", &[]);
+        let actions = [(delete.as_str(), ui_dialog::Variant::Destructive)];
+        let shown = ui_dialog::alert_retained(
+            context,
+            Id::new(DELETE_DIALOG_ID),
+            &ui_dialog::Alert {
+                title: &title,
+                description: &description,
+                cancel: &cancel,
+                actions: &actions,
+                size: ui_dialog::Size::Default,
+            },
+            &crate::ui_tokens::Tokens::resolve(context),
+            true,
+        );
+        let choice = shown.choice?;
+        self.close();
+        matches!(choice, ui_dialog::AlertChoice::Action(_)).then_some(group)
     }
 }
 

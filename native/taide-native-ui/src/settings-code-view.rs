@@ -24,13 +24,9 @@ const SEARCH_ICON_CENTER: f32 = 11.0;
 const SEARCH_ICON_RADIUS: f32 = 8.0;
 const SEARCH_ICON_STROKE: f32 = 2.0;
 const SEARCH_ICON_LINE: [[f32; 2]; 2] = [[16.66, 16.66], [21.0, 21.0]];
-const LIST_ROW_RADIUS: u8 = 4;
 const EMPTY_PADDING: f32 = 16.0;
 const HINT_GAP: f32 = 4.0;
 const SYSTEM_FONT_VALUE: &str = "system-default";
-const POPUP_OFFSET: f32 = 4.0;
-const POPUP_SHADOW_OFFSET: [i8; 2] = [0, 2];
-const POPUP_SHADOW_BLUR: u8 = 8;
 const PICKER_EVENTS: egui::EventFilter = egui::EventFilter {
     tab: false,
     horizontal_arrows: true,
@@ -45,12 +41,7 @@ const POPUP_EVENTS: egui::EventFilter = egui::EventFilter {
 pub(super) struct Appearance {
     pub(super) input_background: Color32,
     pub(super) input_border: Color32,
-    popup_background: Color32,
-    popup_border: Color32,
-    popup_separator: Color32,
-    popup_shadow: Color32,
     pub(super) trigger_hover: Color32,
-    list_active: Color32,
     pub(super) list_foreground: Color32,
 }
 
@@ -59,12 +50,7 @@ impl Appearance {
         Ok(Self {
             input_background: color(theme, "panel.inputBackground")?,
             input_border: color(theme, "panel.inputBorder")?,
-            popup_background: color(theme, "popover.background")?,
-            popup_border: color(theme, "popover.border")?,
-            popup_separator: color(theme, "popover.separator")?,
-            popup_shadow: color(theme, "app.shadow")?,
             trigger_hover: color(theme, "list.hoverBackground")?,
-            list_active: color(theme, "list.activeBackground")?,
             list_foreground: color(theme, "list.foreground")?,
         })
     }
@@ -657,17 +643,17 @@ impl Picker {
             && popup_keyboard
             && ui.ctx().dismissal_layers().last() == Some(&popup_area)
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let [down, up, home, end] = [
-            egui::Key::ArrowDown,
-            egui::Key::ArrowUp,
-            egui::Key::Home,
-            egui::Key::End,
-        ]
-        .map(|key| {
-            (self.open || was_present)
-                && popup_keyboard
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
-        });
+        let moves = if (self.open || was_present) && popup_keyboard {
+            crate::ui_command_list::take(ui.ctx(), |step| {
+                !matches!(
+                    step,
+                    crate::ui_command_list::Navigation::Activate
+                        | crate::ui_command_list::Navigation::Dismiss
+                )
+            })
+        } else {
+            Vec::new()
+        };
         let (rect, _) = ui.allocate_exact_size(
             egui::vec2(ui.available_width(), COMBO_TRIGGER_HEIGHT),
             Sense::hover(),
@@ -787,7 +773,7 @@ impl Picker {
             .id(popup_area)
             .open(present)
             .align(align)
-            .gap(POPUP_OFFSET)
+            .gap(crate::ui_popover::SIDE_OFFSET)
             .fade_in(false)
             .width(rect.width())
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -808,16 +794,7 @@ impl Picker {
             }
             self.layer = Some((ui.ctx().clone(), layer));
             ui.ctx().register_dismissal_layer(popup_area);
-            let frame = egui::Frame::NONE
-                .fill(appearance.code.popup_background)
-                .stroke(Stroke::new(BORDER_WIDTH, appearance.code.popup_border))
-                .shadow(egui::Shadow {
-                    offset: POPUP_SHADOW_OFFSET,
-                    blur: POPUP_SHADOW_BLUR,
-                    spread: 0,
-                    color: appearance.code.popup_shadow,
-                })
-                .corner_radius(ROW_RADIUS)
+            let frame = crate::ui_popover::frame(&appearance.tokens)
                 .inner_margin(0)
                 .show(ui, |ui| {
                     ui.scope_builder(
@@ -896,7 +873,7 @@ impl Picker {
                                         row.response.rect.left_bottom(),
                                         row.response.rect.right_bottom(),
                                     ],
-                                    Stroke::new(BORDER_WIDTH, appearance.code.popup_separator),
+                                    Stroke::new(BORDER_WIDTH, appearance.tokens.popover_separator),
                                 );
                                 let response = row.inner;
                                 input_id = Some(response.id);
@@ -942,18 +919,14 @@ impl Picker {
                             }
                             self.cursor = self.cursor.min(rows.len().saturating_sub(1));
                             if ui.is_enabled() {
-                                if down {
-                                    self.cursor =
-                                        (self.cursor + 1).min(rows.len().saturating_sub(1));
-                                }
-                                if up {
-                                    self.cursor = self.cursor.saturating_sub(1);
-                                }
-                                if home {
-                                    self.cursor = 0;
-                                }
-                                if end {
-                                    self.cursor = rows.len().saturating_sub(1);
+                                for step in &moves {
+                                    if let Some(row) = crate::ui_command_list::target(
+                                        Some(self.cursor),
+                                        rows.len(),
+                                        *step,
+                                    ) {
+                                        self.cursor = row;
+                                    }
                                 }
                                 if enter && let Some((index, _)) = rows.get(self.cursor) {
                                     selected = Some(choices[*index].value.clone());
@@ -1006,21 +979,14 @@ impl Picker {
                                                         &choice.label,
                                                     )
                                                 });
-                                                ui.painter().rect(
-                                                    rect,
-                                                    LIST_ROW_RADIUS,
-                                                    if row == self.cursor {
-                                                        appearance.code.list_active
-                                                    } else {
-                                                        Color32::TRANSPARENT
-                                                    },
-                                                    if row == self.cursor {
-                                                        Stroke::new(BORDER_WIDTH, appearance.accent)
-                                                    } else {
-                                                        Stroke::NONE
-                                                    },
-                                                    egui::StrokeKind::Inside,
-                                                );
+                                                if row == self.cursor {
+                                                    crate::ui_command_list::paint_selected(
+                                                        ui.painter(),
+                                                        rect,
+                                                        1.0,
+                                                        &appearance.tokens,
+                                                    );
+                                                }
                                                 let check_width = if &choice.value == active {
                                                     CHECK_SIZE + f32::from(INPUT_PADDING_X)
                                                 } else {
@@ -1083,8 +1049,7 @@ impl Picker {
                                                 if response.clicked() {
                                                     selected = Some(choice.value.clone());
                                                 }
-                                                if row == self.cursor && (down || up || home || end)
-                                                {
+                                                if row == self.cursor && !moves.is_empty() {
                                                     response.scroll_to_me(None);
                                                 }
                                             });
@@ -1200,7 +1165,7 @@ impl Picker {
                 ui.ctx().request_repaint();
             }
             let (layer, start, end, rect) = shown.inner;
-            let (pivot, _) = placement.pivot_pos(&trigger.rect, POPUP_OFFSET);
+            let (pivot, _) = placement.pivot_pos(&trigger.rect, crate::ui_popover::SIDE_OFFSET);
             let transform = sample.transform(pivot.pos_in_rect(&rect));
             ui.ctx().set_transform_layer(layer, transform);
             if let Some(dialog) = popup_id {

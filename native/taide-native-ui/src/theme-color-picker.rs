@@ -43,7 +43,6 @@ const HUE_STOPS: [Color32; 7] = [
 ];
 
 pub struct Appearance {
-    background: Color32,
     foreground: Color32,
     muted: Color32,
     border: Color32,
@@ -55,7 +54,6 @@ pub struct Appearance {
 impl Appearance {
     pub fn new(theme: &ResolvedTheme) -> AppResult<Self> {
         Ok(Self {
-            background: color(theme, "popover.background")?,
             foreground: color(theme, "app.foreground")?,
             muted: color(theme, "appSidebar.iconDefault")?,
             border: color(theme, "app.border")?,
@@ -143,6 +141,7 @@ pub struct Picker {
     hex_input: String,
     hex_error: bool,
     open: bool,
+    composition: crate::modal::Composition,
     drag: Option<(Slider, Hsv)>,
     tooltip: Option<crate::tooltip_trigger::Trigger>,
     #[cfg(any(test, feature = "inspection"))]
@@ -179,6 +178,7 @@ impl Picker {
             stored: value,
             hex_error: false,
             open: false,
+            composition: crate::modal::Composition::default(),
             drag: None,
             tooltip: None,
             #[cfg(any(test, feature = "inspection"))]
@@ -269,15 +269,19 @@ impl Picker {
                 }
             }
             let mut open = self.open;
+            if open {
+                crate::ui_popover::guard_composition_escape(ui.ctx(), &mut self.composition);
+            } else {
+                self.composition.reset();
+            }
             egui::Popup::from_response(&response)
                 .open_bool(&mut open)
                 .width(POPUP_WIDTH)
+                .gap(crate::ui_popover::SIDE_OFFSET)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .frame(
-                    egui::Frame::popup(ui.style())
-                        .fill(appearance.background)
-                        .stroke(Stroke::new(BORDER_WIDTH, appearance.border)),
-                )
+                .frame(crate::ui_popover::frame(
+                    &crate::ui_tokens::Tokens::resolve(ui.ctx()),
+                ))
                 .show(|ui| {
                     ui.visuals_mut().override_text_color = Some(appearance.foreground);
                     ui.spacing_mut().item_spacing.y = POPUP_GAP;

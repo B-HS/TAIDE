@@ -62,7 +62,6 @@ const XS_BUTTON_HEIGHT: f32 = 24.0;
 const XS_BUTTON_PADDING_X: f32 = 8.0;
 const COPY_ICON_SIZE: f32 = 12.0;
 const PROGRESS_HEIGHT: f32 = 4.0;
-const PROGRESS_TRACK_OPACITY: f32 = 0.2;
 const PROGRESS_GAP: f32 = 4.0;
 const SPIN_SECONDS: f64 = 1.0;
 const ROTATION_ORIGIN: f32 = 0.5;
@@ -106,8 +105,6 @@ const VSIX_DETAIL_GAP: f32 = 6.0;
 const VSIX_WARNING_GAP: f32 = 2.0;
 const VSIX_WARNING_ICON: f32 = 12.0;
 const FAILED_ROW_OPACITY: f32 = 0.5;
-const CHECKBOX_SIZE: f32 = 16.0;
-const CHECKBOX_RADIUS: u8 = 4;
 const DUPLICATE_SEPARATOR: &str = " / ";
 const GITHUB_TOKEN_CREATE_URL: &str =
     "https://github.com/settings/tokens/new?scopes=gist&description=TAIDE%20Sync";
@@ -130,9 +127,6 @@ pub(super) struct Appearance {
     warning: Color32,
     pub(super) error: Color32,
     success: Color32,
-    pub(super) modal: Color32,
-    pub(super) modal_border: Color32,
-    pub(super) shadow: Color32,
     pub(super) primary_foreground: Color32,
     separator: Color32,
 }
@@ -145,9 +139,6 @@ impl Appearance {
             warning: color(theme, "statusIndicator.warning")?,
             error: color(theme, "statusIndicator.error")?,
             success: color(theme, "statusIndicator.success")?,
-            modal: color(theme, "modal.background")?,
-            modal_border: color(theme, "modal.border")?,
-            shadow: color(theme, "app.shadow")?,
             primary_foreground: color(theme, "button.primaryForeground")?,
             separator: color(theme, "modal.separator")?,
         })
@@ -1302,25 +1293,10 @@ fn progress_line(
             }
         });
         if let Some(total) = total {
-            let (track, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), PROGRESS_HEIGHT),
-                Sense::hover(),
-            );
-            let ratio = (progress.received_bytes / total).clamp(0.0, 1.0);
-            let ratio = if ratio.is_nan() { 0.0 } else { ratio as f32 };
-            let radius = PROGRESS_HEIGHT * HALF;
-            ui.painter().rect_filled(
-                track,
-                radius,
-                appearance.primary.gamma_multiply(PROGRESS_TRACK_OPACITY),
-            );
-            ui.painter().rect_filled(
-                Rect::from_min_size(
-                    track.min,
-                    egui::vec2(track.width() * ratio, PROGRESS_HEIGHT),
-                ),
-                radius,
-                appearance.primary,
+            crate::ui_progress::show(
+                ui,
+                (progress.received_bytes / total) as f32 * crate::ui_progress::MAX,
+                PROGRESS_HEIGHT,
             );
         }
     });
@@ -1998,35 +1974,6 @@ fn plugin_list(
     });
 }
 
-fn checkbox(
-    ui: &mut Ui,
-    checked: bool,
-    enabled: bool,
-    appearance: &super::Appearance,
-) -> egui::Response {
-    ui.add_enabled_ui(enabled, |ui| {
-        let (rect, response) =
-            ui.allocate_exact_size(egui::Vec2::splat(CHECKBOX_SIZE), Sense::click());
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), checked, "")
-        });
-        if checked {
-            ui.painter()
-                .rect_filled(rect, CHECKBOX_RADIUS, appearance.primary);
-            check(ui, rect, appearance.sections.primary_foreground);
-        } else {
-            ui.painter().rect_stroke(
-                rect,
-                CHECKBOX_RADIUS,
-                Stroke::new(BORDER_WIDTH, appearance.input),
-                egui::StrokeKind::Inside,
-            );
-        }
-        response
-    })
-    .inner
-}
-
 fn vsix_dialog(
     ui: &mut Ui,
     data: &mut Data,
@@ -2064,7 +2011,6 @@ fn vsix_dialog(
         &description,
         locale,
         appearance,
-        icons,
         output,
         |ui, order, _output| {
             ui.scope(|ui| {
@@ -2106,11 +2052,11 @@ fn vsix_dialog(
                                             ui.set_min_width(ui.available_width());
                                             ui.horizontal(|ui| {
                                                 ui.spacing_mut().item_spacing.x = PLUGIN_INLINE_GAP;
-                                                let check = checkbox(
+                                                let check = crate::ui_checkbox::show(
                                                     ui,
                                                     selected.contains(&candidate.key),
                                                     candidate.failure.is_none(),
-                                                    appearance,
+                                                    "",
                                                 );
                                                 if check.enabled() {
                                                     order.push(check.id);

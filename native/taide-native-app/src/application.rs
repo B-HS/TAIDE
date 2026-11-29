@@ -394,6 +394,8 @@ impl NativeApplication {
             log::warn!("{warning}");
         }
         presentation::apply_visuals(&egui, &appearances.visuals);
+        presentation::apply_text_styles(&egui);
+        appearances.tokens.store(&egui);
         let shell = NativeShell {
             scope: WindowScope::Main,
             colors: appearances.shell,
@@ -657,6 +659,7 @@ impl NativeApplication {
                 palette_file_changes,
                 palette_commands: Vec::new(),
                 task_runner: None,
+                reported_failures: Default::default(),
             },
             indentation_request: None,
             editor_formatting: crate::editor_formatting::State::new(egui.clone()),
@@ -930,6 +933,7 @@ impl NativeApplication {
                         self.rename_entry(project, request);
                     }
                 }
+                crate::toast::Action::SyncPullRemote => self.submit_sync_download(true),
             }
         }
     }

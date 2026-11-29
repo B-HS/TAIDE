@@ -214,6 +214,7 @@ pub(crate) struct Appearances {
     pub(crate) presentation: crate::preview_presentation_surface::Appearance,
     pub(crate) spreadsheet: crate::preview_spreadsheet_surface::Appearance,
     pub(crate) toast: ThemeType,
+    pub(crate) tokens: taide_native_ui::ui_tokens::Tokens,
 }
 
 pub(crate) fn editor_presentation(
@@ -348,6 +349,7 @@ impl Appearances {
                 warning: color(theme, "statusIndicator.warning")?,
             },
             toast: theme.theme_type,
+            tokens: taide_native_ui::ui_tokens::Tokens::new(theme)?,
         })
     }
 }
@@ -591,6 +593,10 @@ mod tests {
             let theme = theme_actions::theme_get(&state, summary.id).unwrap();
             let prepared = Appearances::new(&theme, &settings).unwrap();
             assert_eq!(prepared.toast, theme.theme_type);
+            assert_eq!(
+                prepared.tokens,
+                taide_native_ui::ui_tokens::Tokens::new(&theme).unwrap()
+            );
             assert_eq!(
                 prepared.pdf.background,
                 crate::presentation::color(&theme, "editor.background").unwrap()

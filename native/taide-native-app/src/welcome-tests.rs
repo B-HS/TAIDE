@@ -113,3 +113,36 @@ async fn welcome_최근목록은_자기를_제외하고_상한과_root누락과_
     .unwrap();
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[tokio::test]
+async fn welcome_invalidate는_진행중_조회_결과를_버리고_같은_snapshot에서도_다시_조회한다() {
+    let directory = std::env::temp_dir().join(format!("taide-welcome-{}", ProjectId::new()));
+    let app = AppState::new(AppPaths::new(directory.join("data")));
+    let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
+    let context = eframe::egui::Context::default();
+    let snapshot = Arc::new(ShellSnapshot::read(&app).await);
+    let mut state = State::default();
+    let (stale, receiver) = oneshot::channel();
+    state.pending = Some((Arc::as_ptr(&snapshot) as usize, receiver));
+    state.invalidate();
+    let _ = stale.send(Ok(Arc::new(Vec::new())));
+    state.rail(&[]);
+    state.tick(&snapshot, &app, &tasks, &context);
+    assert!(
+        state.recent.is_none(),
+        "the result requested before reload is dropped"
+    );
+    assert!(
+        state.pending.is_some(),
+        "reload fetches again for the same snapshot"
+    );
+    state.clear();
+    tokio::time::timeout(DEADLINE, async {
+        while tasks.tracked_count() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let _ = std::fs::remove_dir_all(directory);
+}

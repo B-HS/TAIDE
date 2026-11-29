@@ -1025,6 +1025,43 @@ impl Provider {
         }
     }
 
+    /// Drops every tooltip of the window `context` draws, as reloading a window remounts its
+    /// tooltips: open tooltips close at once and the next one waits the full open delay.
+    pub fn reset_viewport(&self, context: &Context) {
+        let (layers, widgets) = {
+            let mut viewports = self.0.lock().expect("native tooltip owner is available");
+            let Some(viewport) = viewports.get_mut(&context.viewport_id()) else {
+                return;
+            };
+            viewport.open = None;
+            viewport.skip_until = None;
+            viewport.is_delayed = true;
+            viewport.pending.clear();
+            viewport.keyboard_closes.clear();
+            (
+                viewport
+                    .layers
+                    .drain()
+                    .map(|(layer, _)| layer)
+                    .collect::<Vec<_>>(),
+                viewport
+                    .widgets
+                    .drain()
+                    .map(|(id, _)| id)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        for layer in layers {
+            context.unregister_dismissal_layer(layer.id);
+            context.set_transform_layer(layer, egui::emath::TSTransform::IDENTITY);
+        }
+        for id in widgets {
+            context.unregister_dismissal_layer(tooltip_id(context, id));
+            clear_transform(context, id);
+        }
+        context.request_repaint();
+    }
+
     pub fn finish_frame(&self, context: &Context) {
         let pending = {
             let mut viewports = self.0.lock().expect("native tooltip owner is available");

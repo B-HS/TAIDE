@@ -6,4 +6,12 @@ pub enum Intent {
     OpenKeybindings,
     #[cfg(feature = "native-host")]
     OpenTaskRunner(taide_model::ids::ProjectId),
+    #[cfg(feature = "native-host")]
+    SyncUpload,
+    #[cfg(feature = "native-host")]
+    SyncDownload {
+        force: bool,
+    },
+    #[cfg(feature = "native-host")]
+    ReloadWindow,
 }

@@ -441,3 +441,7 @@ impl Deferred {
         failure.map_or(Ok(()), Err)
     }
 }
+
+#[cfg(test)]
+#[path = "navigation-icons-tests.rs"]
+mod tests;

@@ -420,6 +420,23 @@ impl<A: Clone> Toasts<A> {
         self.is_reduced_motion = is_reduced_motion;
     }
 
+    /// Empties the toaster as a remounted `Toaster` starts empty, keeping its position, motion
+    /// preference and loaded icons.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.actions.clear();
+        self.bounds.clear();
+        self.hit_targets.clear();
+        self.paused = false;
+        self.hovered = false;
+        self.interacting = false;
+        self.expanded = false;
+        self.focus_within = false;
+        self.previous_focus = None;
+        self.last_owned_focus = None;
+        self.swipe_owner = None;
+    }
+
     pub fn set_position(
         &mut self,
         context: &egui::Context,
@@ -3221,6 +3238,60 @@ mod tests {
     }
 
     #[test]
+    fn 일반_toast는_네_종류와_설명_액션_유무_16조합을_보존하고_액션이_있을때만_버튼을_그린다() {
+        const ENTERED: Duration = Duration::from_millis(400);
+        const DESCRIPTION: &str = "Synthetic description";
+        const LABEL: &str = "Pull Remote";
+        for kind in [Kind::Warning, Kind::Error, Kind::Success, Kind::Info] {
+            for has_description in [false, true] {
+                for has_action in [false, true] {
+                    let case = format!("{kind:?} {has_description} {has_action}");
+                    let context = egui::Context::default();
+                    let now = Instant::now();
+                    let mut toasts = Toasts::<Probe>::with_actions().unwrap();
+                    toasts.notify(
+                        kind,
+                        "Synthetic title".into(),
+                        Options {
+                            description: has_description.then(|| DESCRIPTION.to_owned()),
+                            action: has_action.then(|| Action {
+                                label: LABEL.into(),
+                                id: Probe::PullRemote,
+                            }),
+                        },
+                        now,
+                    );
+                    action_frame(&mut toasts, &context, now, Vec::new());
+                    let output = action_frame(&mut toasts, &context, now + ENTERED, Vec::new());
+                    let inspection = toasts.inspection();
+                    assert_eq!(inspection.len(), 1, "{case}");
+                    let toast = &inspection[0];
+                    assert!(toast.kind == kind, "{case}");
+                    assert_eq!(
+                        toast.description.as_deref(),
+                        has_description.then_some(DESCRIPTION),
+                        "{case}"
+                    );
+                    assert_eq!(
+                        toast.action_label.as_deref(),
+                        has_action.then_some(LABEL),
+                        "{case}"
+                    );
+                    assert_eq!(toast.action.is_some(), has_action, "{case}");
+                    assert!(toast.close.is_some(), "{case}");
+                    let has_text = |value: &str| {
+                        output.shapes.iter().any(|shape| {
+                            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == value)
+                        })
+                    };
+                    assert_eq!(has_text(DESCRIPTION), has_description, "{case}");
+                    assert_eq!(has_text(LABEL), has_action, "{case}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn 일반_toast는_살아있는_같은_알림만_표시중으로_답한다() {
         let now = Instant::now();
         let mut toasts = Toasts::<Probe>::with_actions().unwrap();
@@ -3360,5 +3431,28 @@ mod tests {
             &shape.shape,
             egui::Shape::Rect(rect) if rect.fill == background
         )));
+    }
+
+    #[test]
+    fn clear는_항목과_동작을_비우고_위치와_motion_설정을_유지한다() {
+        let now = Instant::now();
+        let mut toasts = Toasts::new().unwrap();
+        toasts.set_reduced_motion(true);
+        toasts.position = Some(Position::parse("top-center"));
+        toasts.error("synthetic failure".into(), now);
+        toasts.success("synthetic success".into(), now);
+        toasts.hovered = true;
+        toasts.expanded = true;
+        let next_id = toasts.next_id;
+
+        toasts.clear();
+
+        assert!(toasts.inspection().is_empty());
+        assert!(!toasts.hovered && !toasts.expanded && !toasts.paused);
+        assert!(toasts.inspection_reduced_motion());
+        assert!(toasts.position == Some(Position::parse("top-center")));
+        assert_eq!(toasts.next_id, next_id);
+        toasts.warning("after reload".into(), now);
+        assert_eq!(toasts.inspection().len(), 1);
     }
 }

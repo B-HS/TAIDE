@@ -7,7 +7,9 @@ use taide_native_ui::intents;
 use taide_native_ui::shell::WindowScope;
 use taide_native_ui::snapshot::ShellSnapshot;
 
-use crate::command_registry::{Direction, GroupTarget, Run, TabCycle, WindowMove, keymap_run};
+use crate::command_registry::{
+    Direction, GroupTarget, Run, SyncRun, TabCycle, WindowMove, keymap_run,
+};
 
 fn leaves(node: &PaneNode) -> Vec<&PaneNode> {
     match node {
@@ -148,6 +150,19 @@ pub(crate) fn intent(
         Run::Cli(action) => {
             return Some(ShellIntent::TerminalAgent(
                 intents::terminal_agent::Intent::Cli(action),
+            ));
+        }
+        Run::Sync(SyncRun::Upload) => {
+            return Some(ShellIntent::Commands(intents::commands::Intent::SyncUpload));
+        }
+        Run::Sync(SyncRun::Download) => {
+            return Some(ShellIntent::Commands(
+                intents::commands::Intent::SyncDownload { force: false },
+            ));
+        }
+        Run::ReloadWindow => {
+            return Some(ShellIntent::Commands(
+                intents::commands::Intent::ReloadWindow,
             ));
         }
         Run::OpenWelcomeTab if project.is_none() => {
@@ -867,10 +882,14 @@ mod tests {
             ),
             (
                 r#"[{"actionId":"sync.uploadNow","key":"j","mods":["mod"]}]"#,
-                None,
+                Some("sync.uploadNow"),
             ),
             (
                 r#"[{"actionId":"window.reload","key":"j","mods":["mod"]}]"#,
+                Some("window.reload"),
+            ),
+            (
+                r#"[{"actionId":"app.showPerfSnapshot","key":"j","mods":["mod"]}]"#,
                 None,
             ),
         ] {

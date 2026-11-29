@@ -17,6 +17,7 @@ use crate::{
     theme_draft::{ColorDomain, Draft, Mode, SyntaxPatch},
     theme_edit::{Command, DeleteRequest, LoadRequest, Reply, SaveRequest, Session},
     theme_editor_tokens::{COLORS, SYNTAX, TERMINAL},
+    ui_dialog,
 };
 
 const HEADER_X: i8 = 24;
@@ -38,7 +39,6 @@ const BUTTON_HEIGHT: f32 = 32.0;
 const ICON_BUTTON_SIZE: f32 = 24.0;
 const BORDER_WIDTH: f32 = 1.0;
 const MARGIN_SIDES: f32 = 2.0;
-const MODAL_WIDTH: f32 = 512.0;
 
 pub struct Appearance {
     background: Color32,
@@ -52,7 +52,6 @@ pub struct Appearance {
     hover: Color32,
     primary: Color32,
     primary_foreground: Color32,
-    error: Color32,
     picker: theme_color_picker::Appearance,
 }
 
@@ -70,7 +69,6 @@ impl Appearance {
             hover: color(theme, "appSidebar.itemHover")?,
             primary: color(theme, "button.primaryBackground")?,
             primary_foreground: color(theme, "button.primaryForeground")?,
-            error: color(theme, "statusIndicator.error")?,
             picker: theme_color_picker::Appearance::new(theme)?,
         })
     }
@@ -117,7 +115,6 @@ pub struct Editor {
     search: String,
     pickers: HashMap<PickerKey, Picker>,
     dialog: Option<Dialog>,
-    focus_cancel: bool,
 }
 
 #[derive(Default)]
@@ -155,7 +152,6 @@ impl Editor {
             search: String::new(),
             pickers: HashMap::new(),
             dialog: None,
-            focus_cancel: false,
         })
     }
 
@@ -225,7 +221,6 @@ impl Editor {
             .is_some_and(|draft| draft.has_unsaved_changes())
         {
             self.dialog = Some(Dialog::Discard);
-            self.focus_cancel = true;
         } else {
             output.close = true;
         }
@@ -562,73 +557,60 @@ impl Editor {
         }
         if delete {
             self.dialog = Some(Dialog::Delete);
-            self.focus_cancel = true;
         }
-        self.show_dialog(ui, locale, &palette, &mut output);
+        self.show_dialog(ui, locale, &mut output);
         output
     }
 
-    fn show_dialog(
-        &mut self,
-        ui: &Ui,
-        locale: &ResolvedLocale,
-        appearance: &Appearance,
-        output: &mut Output,
-    ) {
+    fn show_dialog(&mut self, ui: &Ui, locale: &ResolvedLocale, output: &mut Output) {
         let Some(dialog) = self.dialog else {
             return;
         };
-        let id = ui.make_persistent_id("theme-confirmation");
-        let mut cancel = false;
-        let mut confirm = false;
-        let response = egui::Modal::new(id).show(ui.ctx(), |ui| {
-            appearance.apply(ui);
-            ui.set_max_width(MODAL_WIDTH);
-            let (title, description, action) = match dialog {
-                Dialog::Discard => (
-                    "common.unsavedChangesTitle",
-                    "common.unsavedChangesDescription",
-                    "common.discardChanges",
-                ),
-                Dialog::Delete => (
-                    "themeEditor.deleteConfirmTitle",
-                    "themeEditor.deleteConfirmDescription",
-                    "themeEditor.deleteTheme",
-                ),
-            };
-            ui.heading(message(locale, title, &[]));
-            let name = self
-                .draft
-                .as_ref()
-                .map_or("", |draft| draft.current().name.as_str());
-            ui.label(message(locale, description, &[("name", name)]));
-            ui.horizontal(|ui| {
-                let response = ui.button(message(locale, "common.cancel", &[]));
-                if self.focus_cancel {
-                    response.request_focus();
-                    self.focus_cancel = false;
-                }
-                cancel = response.clicked();
-                trace(output, "dialog-cancel", &response);
-                let response =
-                    ui.button(RichText::new(message(locale, action, &[])).color(appearance.error));
-                confirm = response.clicked();
-                trace(output, "dialog-confirm", &response);
-            });
-        });
-        if response.is_top_modal
-            && !response.any_popup_open
-            && ui
-                .ctx()
-                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            cancel = true;
+        let (title, description, action, size) = match dialog {
+            Dialog::Discard => (
+                "common.unsavedChangesTitle",
+                "common.unsavedChangesDescription",
+                "common.discardChanges",
+                ui_dialog::Size::Small,
+            ),
+            Dialog::Delete => (
+                "themeEditor.deleteConfirmTitle",
+                "themeEditor.deleteConfirmDescription",
+                "themeEditor.deleteTheme",
+                ui_dialog::Size::Default,
+            ),
+        };
+        let name = self
+            .draft
+            .as_ref()
+            .map_or("", |draft| draft.current().name.as_str());
+        let title = message(locale, title, &[]);
+        let description = message(locale, description, &[("name", name)]);
+        let cancel = message(locale, "common.cancel", &[]);
+        let action = message(locale, action, &[]);
+        let actions = [(action.as_str(), ui_dialog::Variant::Destructive)];
+        let shown = ui_dialog::alert_retained(
+            ui.ctx(),
+            ui.make_persistent_id("theme-confirmation"),
+            &ui_dialog::Alert {
+                title: &title,
+                description: &description,
+                cancel: &cancel,
+                actions: &actions,
+                size,
+            },
+            &crate::ui_tokens::Tokens::resolve(ui.ctx()),
+            true,
+        );
+        trace(output, "dialog-cancel", &shown.cancel);
+        for confirm in &shown.actions {
+            trace(output, "dialog-confirm", confirm);
         }
-        if cancel {
-            self.dialog = None;
-        }
-        if confirm {
-            self.dialog = None;
+        let Some(choice) = shown.choice else {
+            return;
+        };
+        self.dialog = None;
+        if matches!(choice, ui_dialog::AlertChoice::Action(_)) {
             match dialog {
                 Dialog::Discard => output.close = true,
                 Dialog::Delete => self.request_delete(output),
