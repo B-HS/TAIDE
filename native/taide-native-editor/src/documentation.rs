@@ -26,6 +26,7 @@ impl Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     ShowHover,
+    HideHover,
     Signature(SignatureCommand),
 }
 
@@ -33,6 +34,9 @@ impl Command {
     pub fn from_action(action: &str) -> Option<Self> {
         if action == "editor.action.showHover" {
             return Some(Self::ShowHover);
+        }
+        if action == "editor.action.hideHover" {
+            return Some(Self::HideHover);
         }
         SignatureCommand::from_action(action).map(Self::Signature)
     }

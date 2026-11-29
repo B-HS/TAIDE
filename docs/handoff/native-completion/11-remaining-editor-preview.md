@@ -306,6 +306,9 @@ mock은 initialize에서 클라이언트 capability를 확인하고 없으면 �
 #### (a) 상태
 editor-7 · semantic token 강조 · **missing**(`MATRIX` 206줄 비고: "해당 사용자 동작의 실제 native 편집기/앱 소비 경로가 없습니다").
 
+갱신(2026-11-09): editor lane semantic 묶음에서 complete. 구현 위치는 (d)와 같되 차이가 있습니다: SDK 옵션은 `document_options(uri, "semanticTokensProvider", "textDocument/semanticTokens")`(동적 등록 entry의 method가 base 이름이므로 `.../full`이 아님), 결과 캐시(resultId·서버 data)는 worker가 아니라 앱 상태 `APP/editor-semantic-tokens.rs`가 공급자별로 들고 요청에 `previous`로 실어 보냄, overlay 타입은 UI가 아니라 `ED/semantic-tokens.rs`의 `Overlay`(UI `EditorDisplayOptions.semantic`), 문서 대상은 `show_document`가 그린 문서(`attach`)이고 tick은 `reconcile_editor_features`의 `tick_editor_semantic_tokens`. 근거 `docs/quality-assurance/2026-11-09-native-lane-editor-semantic.md`.
+갱신(2026-11-09): 리뷰 보강(2026-11-10). (e) 5 `[A]` (4)에 다른 파일 peek(mock `--native-semantic-tokens-cross-file`), (6)에 종료 뒤 요청 없음·`services.tasks.tracked_count() == 0`을 추가했습니다. 진행 중 요청 취소 자체는 `[L]`만입니다(QA 6·7절).
+
 #### (b) 원본 동작
 - 공급자 등록: `TS/shared/lib/lsp/adapters/semantic-tokens.ts` `registerSemanticTokens`(184~247줄). 서버가 `semanticTokensProvider.full`과 `legend`를 광고할 때만 등록하고, 아니면 아무것도 하지 않습니다(185~188줄). 공급자는 언어마다 등록됩니다(`TS/entities/lsp/lsp-session-registry.ts` 25줄 import, `ensureLanguageRegistered`).
 - delta: `full.delta === true`이고 이 문서의 캐시 `resultId`가 Monaco가 넘긴 `lastResultId`와 같을 때만 `textDocument/semanticTokens/full/delta`(`previousResultId`), 그 밖에는 `full`(213~217줄). delta 응답이 `edits`를 가지면 캐시한 원래 `data`에 **역순** splice로 적용합니다(`applySemanticTokensDeltaEdits` 85~86줄; 모든 edit의 `start`는 적용 전 배열 기준). delta 요청에 서버가 full 형태(`data`)로 답하면 그것을 그대로 씁니다(144~146줄).
@@ -390,6 +393,7 @@ editor-7 · semantic token 강조 · **missing**(`MATRIX` 206줄 비고: "해당
 
 #### (a) 상태
 editor-15 · minimap과 토글 액션 · **partial**(`MATRIX` 214줄: "남은 것은 section header(MARK·region)·접힌 영역 배경·선택 텍스트 발생 강조입니다").
+갱신(2026-11-09): editor-15 complete. 접힌 영역 미니맵 배경((d) 5-2, 머리 줄 끝 byte 기준), 선택 발생 미니맵 표시((d) 6, editor-90), section header((d) 1~5-1·5-3)를 연결했습니다. (d)와 다른 점: 계산은 `spawn_blocking`이 아니라 UI 프레임 동기(Normal 등급만), UI에는 `SectionHeaders { document, revision }` 대신 APP가 `ED/section-headers.rs` `track`으로 현재 revision에 옮긴 `Arc<Vec<SectionHeader>>`를 넘기며, 내용 변경은 새 revision마다 250ms 재예약(debounce), trait에는 `has_region_markers`도 추가했습니다(QA `2026-11-09-native-lane-editor-occurrence-minimap.md`).
 
 #### (b) 원본 동작
 - 표시: `TS/features/editor/code-editor.tsx` 275줄 `updateOptions({ minimap: { enabled: minimap && !largeFile } })`, 토글 액션 `taide.toggleMinimap`(100줄 `TOGGLE_MINIMAP_ACTION_ID`, 문구 `LOC` ko 80줄 `editor.toggleMinimap` "미니맵 전환"). 이미 native에 있습니다.
@@ -444,6 +448,7 @@ section header·접힌 영역 배경·(3.16 C 뒤) 선택 발생 미니맵 표�
 
 #### (a) 상태
 editor-16 · sticky scroll · **partial**(`MATRIX` 215줄: "원본 1순위인 CSS 문서 심볼(파서 필요)·TS 내장 공급 … 이 남아 partial").
+갱신(2026-11-09): editor lane 확인 결과 CSS 언어 서비스에 기대지 않는 잔여가 없습니다. CSS 심볼은 editor-langsvc lane C2, TS/JS는 P16 허락 뒤입니다.
 
 #### (b) 원본 동작
 `TS/features/editor/code-editor.tsx` 279줄 `updateOptions({ stickyScroll: { enabled: stickyScroll } })`. Monaco 고정 줄 모델은 기본 `outlineModel`이며 문서 심볼(outline) → folding 공급자 → 들여쓰기 순으로 대체합니다(`MON/editor/contrib/stickyScroll/browser/stickyScrollModelProvider.js`). 그래서 언어별 내장 문서 심볼이 있으면 그 이름이 고정 줄에 나옵니다. 내장 심볼 공급: CSS/SCSS(`MON/languages/features/css/cssMode.js`의 `DocumentSymbolAdapter`), HTML(`htmlMode.js`), TS/JS(`MON/languages/features/typescript/tsMode.js` 63~65줄 `OutlineAdapter`). 사용자 문자열은 설정 `settings.editorStickyScroll`(`LOC` ko 732줄)뿐입니다.
@@ -467,6 +472,7 @@ editor-57 C1·C2(선행), E6(사용자 허락).
 
 #### (a) 상태
 editor-32 · formatOnType·formatOnPaste · **partial**(`MATRIX` 231줄: "TS 붙여넣기/onType(E6)이 남아 partial").
+갱신(2026-11-09): editor lane 3/3 묶음에서 재확인만 했습니다. CSS·HTML·JSON 공급 경로 변화 없음, TS/JS 내장(E6)은 허락 P16·결정 9절 1번 대기라 partial 유지(QA `2026-11-09-native-lane-editor-unicode-links-actions.md`).
 
 #### (b) 원본 동작
 `TS/features/editor/code-editor.tsx` 299~300줄(`formatOnType`, `formatOnPaste` 설정값). 붙여넣기 포맷은 범위 포맷 공급자를 쓰고, 입력 포맷은 onType 공급자의 트리거 글자에서 동작합니다. 내장 공급자 중 onType이 있는 것은 TS/JS뿐입니다(`MON/languages/features/typescript/tsMode.js` 87~89줄 `FormatOnTypeAdapter`, `languageFeatures.js` 755줄, 트리거 `;` `}` `\n`). CSS·HTML·JSON은 onType 공급자가 없습니다. 설정 문구 `settings.editorFormatOnType`·`settings.editorFormatOnPaste`(`LOC` ko 718·716줄).
@@ -490,6 +496,7 @@ E6 사용자 허락.
 
 #### (a) 상태
 editor-34 · Monaco 액션 팔레트·키바인딩 · **partial**(`MATRIX` 233줄).
+갱신(2026-11-09): openLink·unicodeHighlight disable 3개·fontZoom 3개·hideHover·toggleAlwaysShowToolbar 팔레트 실행을 연결했고 (d) 1번 목록 고정 검사(`UI/command-registry.rs` `실행_경로가_없는_monaco_액션은_남은_목록과_같다`)를 만들었습니다. 남은 Unavailable 13개: gotoLine·quickOutline, hover verbosity 2, inPlaceReplace 2, 서식 복사, pasteAs·pasteAsText, toggleTabFocusMode, 색 선택기, showExcludeOptions, goToLocation(원본 무동작). hideHover는 `ED/documentation.rs` `Command::HideHover`(UI `reset_hover`로 닫기 공유)입니다.
 
 #### (b) 원본 동작
 - 등록: `TS/shared/lib/monaco/monaco-action-commands.ts` 39~46줄. `MONACO_ACTIONS`(`TS/shared/lib/monaco/monaco-actions.ts`) 각 항목이 명령 `monaco.<actionId>`가 되고 실행은 `requestEditorPaneCommand({ type: 'run-monaco-action', actionId })`(41줄, 포커스된 편집기의 action `trigger`). `MONACO_ACTION2_IDS` 21개(12~34줄)는 `getSupportedActions()`에 나타나지 않아 항상 활성, 나머지는 `context.activeEditorActionIds`에 있을 때만 활성(42줄).
@@ -886,6 +893,8 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 #### A. Unicode 강조
 
 **(a)** 행 없음(제안: editor-88 Unicode 강조) · missing.
+갱신(2026-11-09): editor-88 complete(`ED/unicode-data.rs`·`ED/unicode-highlight.rs`·`APP/editor-unicode-highlight.rs`, QA `2026-11-09-native-lane-editor-unicode-links-actions.md`). (d) 3의 "worker"는 프레임 안 계산(250ms 일정)으로, (d) 5의 hover 그룹은 별도 tooltip으로 두었습니다. 원본 standalone의 Disable 액션은 설정 서비스만 바꿔 편집기에 반영되지 않으므로(결함) 창 realm 옵션으로 실제 반영합니다.
+갱신(2026-11-09): 리뷰 보강(2026-11-10). (e)의 hover 문구 `[A]`를 추가했습니다(NBSP 위 tooltip `The character U+00a0 is invisible.`, QA `2026-11-09-native-lane-editor-unicode-links-actions.md` 7절).
 
 **(b) 원본 동작**
 - 기본값(`MON/editor/common/config/editorOptions.js` 2074~2093줄): `nonBasicASCII: 'inUntrustedWorkspace'`, `invisibleCharacters: true`, `ambiguousCharacters: true`, `includeComments: 'inUntrustedWorkspace'`, `includeStrings: true`, `allowedCharacters: {}`, `allowedLocales: { _os: true, _vscode: true }`. standalone의 작업 공간 신뢰는 항상 참(`MON/editor/standalone/browser/standaloneServices.js` 622줄 `isWorkspaceTrusted()`)이므로 `resolveOptions`(`MON/editor/contrib/unicodeHighlighter/browser/unicodeHighlighter.js` 177~187줄) 결과는 nonBasicASCII **false**, includeComments **false**, includeStrings true입니다.
@@ -917,6 +926,8 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 #### B. 텍스트 링크 감지
 
 **(a)** 행 없음(제안: editor-89 텍스트 링크 감지) · missing.
+갱신(2026-11-09): editor-89 complete(`ED/link-computer.rs`·`APP/editor-links.rs`, QA `2026-11-09-native-lane-editor-unicode-links-actions.md`). 밑줄은 `DecorationKind::Inline` 대신 정의 이동 밑줄처럼 geometry 위에 토큰 글자색으로 그리고(Inline은 밑줄 색이 고정이라 원본 currentColor와 다름), 활성 링크 글자색만 Inline 장식입니다. 정의 이동 제스처와는 원본처럼 서로 독립입니다.
+갱신(2026-11-09): 리뷰 보강(2026-11-10). (e)의 file:// `[A]`를 추가했습니다(실제 입력한 `file:///…/peek.rs` ⌘ 클릭 → `OpenDocumentationFile` → 같은 프로젝트 파일 탭 활성). ⌘ 클릭은 `ui.is_enabled()`이고 본문 응답이 `hovered()`일 때만 링크를 엽니다(QA `2026-11-09-native-lane-editor-unicode-links-actions.md` 7절).
 
 **(b) 원본 동작**
 - 공급: `MON/editor/browser/services/editorWorkerService.js` 69~78줄이 모든 언어(`'*'`)에 기본 링크 공급자를 등록하고 worker에서 `computeLinks`(`MON/editor/common/languages/linkComputer.js`)를 돌립니다. 상태 기계는 `http://`, `https://`, `file://`(대소문자 무시)만 링크 시작으로 인정합니다(`getStateMachine` 59~87줄). 강제 종료 문자 `' \t<>\'"、。｡､，．：；‘〈「『〔（［｛｢｣｝］）〕』」〉’｀～…|'`, 끝에 올 수 없는 문자 `.,;:`(`getClassifier` 89~103줄), 앞 글자가 `(`/`[`/`{`이고 링크 끝이 짝 괄호면 그 괄호 제외(`_createLink` 105~138줄). 모델이 너무 크면(`canSyncModel` 거짓) 빈 결과. HTML은 `htmlLinks.js` 공급자도 있으며 결과가 합쳐집니다.
@@ -944,6 +955,8 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 #### C. 선택 텍스트 발생 강조(SelectionHighlighter)
 
 **(a)** 행 없음(제안: editor-90 선택 텍스트 발생 강조) · missing.
+갱신(2026-11-09): editor-90 complete(`APP/editor-selection-highlight.rs`, QA `2026-11-09-native-lane-editor-occurrence-minimap.md`). (d)의 "매 프레임 계산"은 입력 키(문서·revision·선택·찾기 상태)가 바뀔 때만 계산하도록 했고, 빈 커서 Cmd+D 세션 판정은 ED `ViewState::has_word_match_session`을 씁니다.
+갱신(2026-11-09): 리뷰 수정(2026-11-10). 위 줄의 세션 판정은 `ViewState::word_match_session(revision) -> Option<&str>`로 바뀌었고, 세션이 있으면 강조를 끄는 대신 원본처럼(첫 ⌘D의 `_getNextMatch`가 `currentMatch`를 비움) 세션 글자를 단어 단위·대소문자 구분으로 찾아 다른 발생을 강조합니다. 찾기 위젯 비교는 같은 글자·`matchCase`·`wholeWord` 같음·정규식 아님입니다(QA `2026-11-09-native-lane-editor-occurrence-minimap.md` 7절).
 
 **(b) 원본 동작**(`MON/editor/contrib/multicursor/browser/multicursor.js` 688~900줄)
 - 옵션(`editorOptions.js` 3353~3355줄): `selectionHighlight` 기본 true, `selectionHighlightMaxLength` 200(0은 무제한), `selectionHighlightMultiline` false.

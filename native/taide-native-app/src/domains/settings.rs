@@ -1860,3 +1860,7 @@ mod settings_interface_tests;
 #[cfg(test)]
 #[path = "../application-settings-consumers-tests.rs"]
 mod settings_consumers_tests;
+
+#[cfg(all(test, unix))]
+#[path = "../application-settings-editor-display-tests.rs"]
+mod settings_editor_display_tests;

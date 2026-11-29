@@ -150,6 +150,16 @@ pub trait LanguageRules {
     fn fold_marker(&self, line: &str) -> Option<FoldMarker>;
 
     fn starts_marker_region(&self, line: &str) -> bool;
+
+    fn has_region_markers(&self) -> bool {
+        false
+    }
+
+    /// Byte length of the folding-marker start match on `line`, like `match[0].length` in
+    /// Monaco `collectRegionHeaders`.
+    fn region_marker_length(&self, _line: &str) -> Option<usize> {
+        None
+    }
 }
 
 pub trait LineSyntax {

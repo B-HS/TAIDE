@@ -110,6 +110,8 @@ pub enum DocumentEdit {
     RunSelectedText,
     #[cfg(feature = "native-host")]
     Indentation(taide_native_editor::indent::Command),
+    #[cfg(feature = "native-host")]
+    OpenLink,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +139,54 @@ impl IndentationCommand {
             Self::Tabs => IndentationChange::UseTabs(size),
             Self::Spaces => IndentationChange::UseSpaces(size),
             Self::Display => IndentationChange::DisplaySize(size),
+        }
+    }
+}
+
+/// The Unicode highlight switches the palette can turn off (`unicodeHighlighter.js` 501-563).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(feature = "native-host")]
+pub enum UnicodeHighlightCommand {
+    DisableAmbiguous,
+    DisableInvisible,
+    DisableNonBasicAscii,
+}
+
+#[cfg(feature = "native-host")]
+impl UnicodeHighlightCommand {
+    pub fn from_action(action: &str) -> Option<Self> {
+        match action {
+            "editor.action.unicodeHighlight.disableHighlightingOfAmbiguousCharacters" => {
+                Some(Self::DisableAmbiguous)
+            }
+            "editor.action.unicodeHighlight.disableHighlightingOfInvisibleCharacters" => {
+                Some(Self::DisableInvisible)
+            }
+            "editor.action.unicodeHighlight.disableHighlightingOfNonBasicAsciiCharacters" => {
+                Some(Self::DisableNonBasicAscii)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The editor font zoom steps of the window realm (`fontZoom.js` 9-43).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(feature = "native-host")]
+pub enum FontZoom {
+    In,
+    Out,
+    Reset,
+}
+
+#[cfg(feature = "native-host")]
+impl FontZoom {
+    pub fn from_action(action: &str) -> Option<Self> {
+        match action {
+            "editor.action.fontZoomIn" => Some(Self::In),
+            "editor.action.fontZoomOut" => Some(Self::Out),
+            "editor.action.fontZoomReset" => Some(Self::Reset),
+            _ => None,
         }
     }
 }
@@ -207,6 +257,12 @@ pub enum Run {
     OpenWelcomeTab,
     #[cfg(feature = "native-host")]
     MoveFocusedTab(WindowMove),
+    #[cfg(feature = "native-host")]
+    UnicodeHighlight(UnicodeHighlightCommand),
+    #[cfg(feature = "native-host")]
+    FontZoom(FontZoom),
+    #[cfg(feature = "native-host")]
+    ToggleInlineSuggestToolbar,
 }
 
 #[cfg(feature = "native-host")]
@@ -390,6 +446,28 @@ fn execution(id: &str, keymap_id: Option<&str>) -> Execution {
     #[cfg(feature = "native-host")]
     if id == "monaco.codelens.showLensesInCurrentLine" {
         return Execution::Native(Run::EditDocument(DocumentEdit::CodeLens));
+    }
+    #[cfg(feature = "native-host")]
+    if id == "monaco.editor.action.openLink" {
+        return Execution::Native(Run::EditDocument(DocumentEdit::OpenLink));
+    }
+    #[cfg(feature = "native-host")]
+    if let Some(command) = id
+        .strip_prefix(EDITOR_ACTION_PREFIX)
+        .and_then(UnicodeHighlightCommand::from_action)
+    {
+        return Execution::Native(Run::UnicodeHighlight(command));
+    }
+    #[cfg(feature = "native-host")]
+    if let Some(command) = id
+        .strip_prefix(EDITOR_ACTION_PREFIX)
+        .and_then(FontZoom::from_action)
+    {
+        return Execution::Native(Run::FontZoom(command));
+    }
+    #[cfg(feature = "native-host")]
+    if id == "monaco.editor.action.inlineSuggest.toggleAlwaysShowToolbar" {
+        return Execution::Native(Run::ToggleInlineSuggestToolbar);
     }
     #[cfg(feature = "native-host")]
     if let Some(command) = crate::editor_code_actions::Command::from_action(id) {
@@ -816,6 +894,14 @@ impl Registry {
                         Some(action.to_owned())
                     }
                     #[cfg(feature = "native-host")]
+                    Execution::Native(Run::EditDocument(DocumentEdit::OpenLink)) => {
+                        Some(action.to_owned())
+                    }
+                    #[cfg(feature = "native-host")]
+                    Execution::Native(
+                        Run::UnicodeHighlight(_) | Run::ToggleInlineSuggestToolbar,
+                    ) => None,
+                    #[cfg(feature = "native-host")]
                     Execution::Native(Run::EditDocument(DocumentEdit::Completion(
                         taide_native_editor::completion::Command::ResetSize,
                     ))) => Some(action.to_owned()),
@@ -846,6 +932,80 @@ mod tests {
         include_str!("../../taide-native-app/tests/fixtures/keybinding-catalog.json");
     const KEYMAP_DEFAULTS: &str = include_str!("keymap-defaults.json");
     const COMMAND_COUNT: usize = 212;
+    #[cfg(feature = "native-host")]
+    const UNAVAILABLE_EDITOR_ACTIONS: &[&str] = &[
+        "monaco.editor.action.clipboardCopyWithSyntaxHighlightingAction",
+        "monaco.editor.action.decreaseHoverVerbosityLevel",
+        "monaco.editor.action.gotoLine",
+        "monaco.editor.action.goToLocation",
+        "monaco.editor.action.increaseHoverVerbosityLevel",
+        "monaco.editor.action.inPlaceReplace.down",
+        "monaco.editor.action.inPlaceReplace.up",
+        "monaco.editor.action.pasteAs",
+        "monaco.editor.action.pasteAsText",
+        "monaco.editor.action.quickOutline",
+        "monaco.editor.action.showOrFocusStandaloneColorPicker",
+        "monaco.editor.action.toggleTabFocusMode",
+        "monaco.editor.action.unicodeHighlight.showExcludeOptions",
+    ];
+
+    #[cfg(feature = "native-host")]
+    #[test]
+    fn 실행_경로가_없는_monaco_액션은_남은_목록과_같다() {
+        let unavailable = registry()
+            .unwrap()
+            .commands()
+            .iter()
+            .filter(|command| {
+                command.id.starts_with(EDITOR_ACTION_PREFIX)
+                    && command.execution == Execution::Unavailable
+            })
+            .map(|command| command.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(unavailable, UNAVAILABLE_EDITOR_ACTIONS);
+    }
+
+    #[cfg(feature = "native-host")]
+    #[test]
+    fn 링크_열기와_unicode_disable은_실행_경로가_있고_읽기전용에서도_활성화한다() {
+        let registry = registry().unwrap();
+        let open_link = registry.command("monaco.editor.action.openLink").unwrap();
+        assert_eq!(
+            open_link.execution,
+            Execution::Native(Run::EditDocument(DocumentEdit::OpenLink))
+        );
+        let read_only = CommandContext {
+            active_editor_actions: Some(registry.editor_action_ids(ActiveEditor {
+                is_read_only: true,
+                has_folding: true,
+            })),
+            ..Default::default()
+        };
+        assert!(open_link.is_runnable(&read_only));
+        assert!(!open_link.is_runnable(&CommandContext::default()));
+        for (id, command) in [
+            (
+                "monaco.editor.action.unicodeHighlight.disableHighlightingOfAmbiguousCharacters",
+                UnicodeHighlightCommand::DisableAmbiguous,
+            ),
+            (
+                "monaco.editor.action.unicodeHighlight.disableHighlightingOfInvisibleCharacters",
+                UnicodeHighlightCommand::DisableInvisible,
+            ),
+            (
+                "monaco.editor.action.unicodeHighlight.disableHighlightingOfNonBasicAsciiCharacters",
+                UnicodeHighlightCommand::DisableNonBasicAscii,
+            ),
+        ] {
+            let entry = registry.command(id).unwrap();
+            assert_eq!(entry.enablement, Enablement::Always, "{id}");
+            assert_eq!(
+                entry.runnable(&CommandContext::default()),
+                Some(Run::UnicodeHighlight(command)),
+                "{id}"
+            );
+        }
+    }
 
     #[cfg(feature = "native-host")]
     #[test]
@@ -1401,6 +1561,13 @@ mod tests {
                 Execution::Native(Run::EditDocument(DocumentEdit::RunSelectedText)) => None,
                 #[cfg(feature = "native-host")]
                 Execution::Native(Run::EditDocument(DocumentEdit::Indentation(_))) => None,
+                #[cfg(feature = "native-host")]
+                Execution::Native(
+                    Run::EditDocument(DocumentEdit::OpenLink)
+                    | Run::UnicodeHighlight(_)
+                    | Run::FontZoom(_)
+                    | Run::ToggleInlineSuggestToolbar,
+                ) => None,
                 Execution::Native(Run::EditDocument(
                     DocumentEdit::Line(_) | DocumentEdit::Cursor(_),
                 )) => None,
@@ -1609,6 +1776,7 @@ mod tests {
                 .chain(
                     [
                         "editor.action.showHover",
+                        "editor.action.hideHover",
                         "editor.action.triggerParameterHints",
                     ]
                     .into_iter()
@@ -1662,9 +1830,15 @@ mod tests {
                         .filter(|_| cfg!(feature = "native-host")),
                 )
                 .chain(
-                    ["codelens.showLensesInCurrentLine"]
-                        .into_iter()
-                        .filter(|_| cfg!(feature = "native-host")),
+                    [
+                        "codelens.showLensesInCurrentLine",
+                        "editor.action.openLink",
+                        "editor.action.fontZoomIn",
+                        "editor.action.fontZoomOut",
+                        "editor.action.fontZoomReset",
+                    ]
+                    .into_iter()
+                    .filter(|_| cfg!(feature = "native-host")),
                 )
                 .chain(
                     [
@@ -1794,6 +1968,7 @@ mod tests {
         let registry = registry().unwrap();
         for (action, operation) in [
             ("editor.action.showHover", Command::ShowHover),
+            ("editor.action.hideHover", Command::HideHover),
             (
                 "editor.action.triggerParameterHints",
                 Command::Signature(SignatureCommand::Trigger),

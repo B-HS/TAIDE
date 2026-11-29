@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use taide_model::theme::{ResolvedTheme, SyntaxStyle, ThemeType, TokenColorRule};
 use taide_native_editor::line_tokens::{TokenStyle, TokenStyleTable};
+use taide_native_editor::semantic_tokens::{TARGET_COUNT, Target};
+use taide_native_editor::syntax::TokenKind;
 
 use crate::monaco_token_theme::{MonacoTokenRule, MonacoTokenTheme};
 use crate::style_scopes::{normalize_color, normalize_font_style_text, standard_token_kind};
@@ -183,6 +185,28 @@ impl TokenTheme {
                 .map(|style_id| style(tokenizer.monaco_scope(style_id)))
                 .collect(),
         ))
+    }
+
+    /// Styles of the semantic token targets in [`Target::ALL`] order. Like Monaco's
+    /// `getTokenStyleMetadata` (`standaloneThemeService.js` 149-161), every target carries a
+    /// foreground and all four font flags, falling back to the default rule.
+    pub fn semantic_style_table(&self) -> Result<[TokenStyle; TARGET_COUNT], TokenThemeError> {
+        let monaco = self.monaco_theme()?;
+        Ok(Target::ALL.map(|target| {
+            let matched = monaco.matched(&format!(
+                "{SEMANTIC_SCOPE_PREFIX}{SCOPE_SEPARATOR}{}",
+                target.name()
+            ));
+            let [red, green, blue] = matched.foreground;
+            TokenStyle {
+                foreground: [red, green, blue, OPAQUE_ALPHA],
+                is_italic: matched.font_style_bits & FONT_STYLE_ITALIC != 0,
+                is_bold: matched.font_style_bits & FONT_STYLE_BOLD != 0,
+                is_underlined: matched.font_style_bits & FONT_STYLE_UNDERLINE != 0,
+                is_struck_through: matched.font_style_bits & FONT_STYLE_STRIKETHROUGH != 0,
+                kind: TokenKind::Other,
+            }
+        }))
     }
 
     fn monaco_theme(&self) -> Result<MonacoTokenTheme, TokenThemeError> {

@@ -167,13 +167,17 @@ impl State {
         if restore {
             ui.memory_mut(|memory| memory.request_focus_with_filter(body, HOVER_FILTER));
         }
+        self.reset_hover(provider, view);
+        restore
+    }
+
+    fn reset_hover(&mut self, provider: &mut dyn Provider, view: ViewId) {
         provider.close(view, Kind::Hover);
         self.hover = None;
         self.hover_rect = None;
         self.hover_scroll = Vec2::ZERO;
         self.focus_requested = false;
         self.hover_focus = None;
-        restore
     }
 
     fn close_signature(&mut self, provider: &mut dyn Provider, view: ViewId) {
@@ -230,6 +234,13 @@ impl State {
                     hide_at: None,
                 });
                 Ok(true)
+            }
+            Command::HideHover => {
+                let is_open = self.hover.is_some();
+                if is_open {
+                    self.reset_hover(provider, view);
+                }
+                Ok(is_open)
             }
             Command::Signature(SignatureCommand::Trigger) => {
                 self.signature_due = None;

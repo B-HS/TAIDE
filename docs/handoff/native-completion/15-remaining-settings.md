@@ -409,6 +409,7 @@ assert!(successes(scene.application()).contains(&label));              // toast 
 ### settings-28
 
 **(a)** settings-28 · 위 표시·입력 옵션(settings-27의 옵션들)의 에디터 반영 · partial(settings-code, 기능표 577줄)
+갱신(2026-11-09): (e)의 App 검사 4개를 editor lane이 `APP/application-settings-editor-display-tests.rs`(선언은 `APP/domains/settings.rs` 끝, `settings_sections_tests::{Scene, update}` 재사용)로 추가했고 모두 통과했습니다. semantic 소비자는 editor-7 complete로 생겼습니다. 남은 것은 diff `editorDiffShowMoves` 소비자(git-42)뿐이라 partial 유지입니다.
 
 **(b) 원본**
 - `TS/shared/lib/code-editor-settings.ts` 43~65 `resolveCodeEditorSettingsProps`: minimap(기본 true), wordWrap(false), lineNumbers(true), tabSize, insertSpaces(true), detectIndentation(true), renderWhitespace(기본 `selection`), bracketPairColorization(true), fontLigatures(false), cursorStyle, cursorBlinking, scrollBeyondLastLine(true), stickyScroll(true), bracketPairGuides(false), smoothScrolling(false), cursorSmoothCaretAnimation(false), suggestPreview(false), rulers(빈 배열), aiAutoTabEnabled(false). formatOnType/formatOnPaste는 편집기 pane이 따로 읽습니다(37~42 주석).

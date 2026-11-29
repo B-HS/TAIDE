@@ -461,6 +461,29 @@ impl RowText {
         }
     }
 
+    pub fn restyle(&mut self, chars: Range<usize>, style: TokenStyle) {
+        if chars.is_empty() {
+            return;
+        }
+        self.font_styles
+            .resize(self.sections.len(), RowFontStyle::default());
+        self.underline_colors.resize(self.sections.len(), None);
+        self.split_section(chars.start);
+        self.split_section(chars.end);
+        let (foreground, font_style) = section_style(style);
+        let restyled =
+            self.sections
+                .iter_mut()
+                .zip(&mut self.font_styles)
+                .filter(|(section, _)| {
+                    chars.start <= section.chars.start && section.chars.end <= chars.end
+                });
+        for (section, section_font_style) in restyled {
+            section.foreground = foreground;
+            *section_font_style = font_style;
+        }
+    }
+
     fn split_section(&mut self, display_char: usize) {
         let Some(index) = self.sections.iter().position(|section| {
             section.chars.start < display_char && display_char < section.chars.end

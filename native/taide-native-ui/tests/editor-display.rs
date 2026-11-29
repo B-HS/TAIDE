@@ -3392,3 +3392,130 @@ fn overview는_wrap_접기_문제_zone과_dpr을_같은_표시좌표에_투영�
         assert!(filled_guides(&folded, OVERVIEW_ERROR)[0].0.center().y < marker.center().y);
     }
 }
+
+const SEMANTIC_FUNCTION: Color32 = Color32::from_rgb(12, 200, 90);
+const SEMANTIC_STYLE_GENERATION: u64 = 7;
+
+fn semantic_overlay(
+    store: &EditorStore,
+    view: ViewId,
+    tokens: Vec<taide_native_editor::semantic_tokens::Token>,
+) -> taide_native_editor::semantic_tokens::Overlay {
+    let document = store.views().get(view).unwrap().document;
+    let revision = store.documents().snapshot(document).unwrap().revision;
+    let plain = TokenStyle {
+        foreground: [255; 4],
+        is_italic: false,
+        is_bold: false,
+        is_underlined: false,
+        is_struck_through: false,
+        kind: TokenKind::Other,
+    };
+    let mut styles = [plain; taide_native_editor::semantic_tokens::TARGET_COUNT];
+    styles[taide_native_editor::semantic_tokens::Target::Function.index()] = TokenStyle {
+        foreground: SEMANTIC_FUNCTION.to_array(),
+        is_italic: true,
+        is_underlined: true,
+        ..plain
+    };
+    taide_native_editor::semantic_tokens::Overlay {
+        layer: std::sync::Arc::new(taide_native_editor::semantic_tokens::Layer::new(
+            document, revision, tokens,
+        )),
+        styles: std::sync::Arc::new(styles),
+        style_generation: SEMANTIC_STYLE_GENERATION,
+    }
+}
+
+fn text_sections(shown: &Shown) -> Vec<(String, Color32, bool, bool)> {
+    shown
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text) => Some(text),
+            _ => None,
+        })
+        .flat_map(|text| {
+            text.galley
+                .job
+                .sections
+                .iter()
+                .map(|section| {
+                    (
+                        text.galley.job.text[section.byte_range.start.0..section.byte_range.end.0]
+                            .to_owned(),
+                        section.format.color,
+                        section.format.italics,
+                        section.format.underline != egui::Stroke::NONE,
+                    )
+                })
+                .filter(|(text, ..)| !text.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn semantic_강조는_글자색과_글꼴을_덮고_괄호색은_그_위에_오며_편집을_따라간다() {
+    let (context, editor, mut store, view) = fixture("call(x) + call", false);
+    let mut presentation = bracket_options();
+    presentation.options.semantic = Some(semantic_overlay(
+        &store,
+        view,
+        vec![
+            taide_native_editor::semantic_tokens::Token {
+                bytes: 0..5,
+                target: taide_native_editor::semantic_tokens::Target::Function,
+            },
+            taide_native_editor::semantic_tokens::Token {
+                bytes: 5..6,
+                target: taide_native_editor::semantic_tokens::Target::Function,
+            },
+        ],
+    ));
+    let shown = show_brackets(&context, &editor, &mut store, view, &presentation, None);
+    let sections = text_sections(&shown);
+    assert!(sections.contains(&("call".into(), SEMANTIC_FUNCTION, true, true)));
+    assert!(sections.contains(&("(".into(), BRACKET_PALETTE[0], true, true)));
+    assert!(sections.contains(&("x".into(), SEMANTIC_FUNCTION, true, true)));
+    assert!(sections.contains(&(")".into(), BRACKET_PALETTE[0], false, false)));
+    assert!(sections.contains(&(" + call".into(), Color32::WHITE, false, false)));
+    let document = store.views().get(view).unwrap().document;
+    let snapshot = store.documents().snapshot(document).unwrap();
+    store
+        .apply(
+            document,
+            taide_native_editor::store::Transaction {
+                revision: snapshot.revision,
+                edits: vec![taide_native_editor::document::Edit {
+                    bytes: 0..0,
+                    text: "re".into(),
+                }],
+                group: taide_native_editor::document::UndoGroup(snapshot.revision),
+                origin: None,
+                selection_after: None,
+            },
+        )
+        .unwrap();
+    let moved = show_brackets(&context, &editor, &mut store, view, &presentation, None);
+    let sections = text_sections(&moved);
+    assert!(sections.contains(&("re".into(), Color32::WHITE, false, false)));
+    assert!(sections.contains(&("call".into(), SEMANTIC_FUNCTION, true, true)));
+    let mut stale = presentation.clone();
+    stale.options.semantic = Some(semantic_overlay(&store, view, Vec::new()));
+    stale.options.semantic.as_mut().unwrap().layer =
+        std::sync::Arc::new(taide_native_editor::semantic_tokens::Layer::new(
+            document,
+            u64::MAX,
+            vec![taide_native_editor::semantic_tokens::Token {
+                bytes: 0..2,
+                target: taide_native_editor::semantic_tokens::Target::Function,
+            }],
+        ));
+    let unrelated = show_brackets(&context, &editor, &mut store, view, &stale, None);
+    assert!(
+        text_sections(&unrelated)
+            .iter()
+            .all(|(_, color, ..)| *color != SEMANTIC_FUNCTION)
+    );
+}

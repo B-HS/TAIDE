@@ -122,12 +122,18 @@ pub mod line_breaks;
 pub mod line_commands;
 #[path = "line-tokens.rs"]
 pub mod line_tokens;
+#[path = "link-computer.rs"]
+pub mod link_computer;
 pub mod lsp;
 #[path = "problem-navigation.rs"]
 pub mod problem_navigation;
 pub mod save_cleanup;
 #[path = "save-preparation.rs"]
 pub mod save_preparation;
+#[path = "section-headers.rs"]
+pub mod section_headers;
+#[path = "semantic-tokens.rs"]
+pub mod semantic_tokens;
 #[path = "snippet-expansion.rs"]
 pub mod snippet_expansion;
 #[path = "snippet-insertion.rs"]
@@ -152,4 +158,8 @@ pub mod symbol_locations;
 pub mod syntax;
 #[path = "syntax-folding.rs"]
 pub mod syntax_folding;
+#[path = "unicode-data.rs"]
+mod unicode_data;
+#[path = "unicode-highlight.rs"]
+pub mod unicode_highlight;
 pub mod view;

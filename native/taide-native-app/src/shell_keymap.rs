@@ -153,6 +153,21 @@ pub(crate) fn intent(
         Run::OpenWelcomeTab if project.is_none() => {
             return Some(ShellIntent::ShowOpenProjectNotice);
         }
+        Run::UnicodeHighlight(command) => {
+            return Some(ShellIntent::Editor(
+                intents::editor::Intent::UnicodeHighlight(command),
+            ));
+        }
+        Run::FontZoom(command) => {
+            return Some(ShellIntent::Editor(intents::editor::Intent::FontZoom(
+                command,
+            )));
+        }
+        Run::ToggleInlineSuggestToolbar => {
+            return Some(ShellIntent::Editor(
+                intents::editor::Intent::ToggleInlineSuggestToolbar,
+            ));
+        }
         _ => (),
     }
     let project = project?;

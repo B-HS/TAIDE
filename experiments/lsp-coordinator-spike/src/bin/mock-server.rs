@@ -17,6 +17,8 @@ const INITIALIZE_TRANSIENT_FAILURES: usize = 2;
 const INITIALIZE_EXHAUSTED_FAILURES: usize = 3;
 const INITIALIZE_FAILURE_CODE: i64 = -32002;
 const RENAME_ERROR_CODE: i64 = -32603;
+const SEMANTIC_WORDS: [&str; 3] = ["main", "value", "Self"];
+const SEMANTIC_TYPES: [&str; 3] = ["function", "variable", "constructor"];
 
 #[derive(Default)]
 struct MockServer {
@@ -56,6 +58,10 @@ struct MockServer {
     held_code_lenses: BTreeMap<u64, Value>,
     code_lens_counts: BTreeMap<String, usize>,
     code_lens_refresh_uri: Option<String>,
+    semantic_tokens: Option<&'static str>,
+    semantic_results: BTreeMap<String, (String, Vec<u64>)>,
+    semantic_count: usize,
+    has_sent_semantic_refresh: bool,
     selection_ranges: Option<&'static str>,
     held_selection_ranges: BTreeMap<u64, Value>,
     selection_range_counts: BTreeMap<String, usize>,
@@ -114,6 +120,36 @@ fn position_byte(text: &str, position: &Value) -> io::Result<usize> {
         return Ok(start + content.len());
     }
     Err(invalid("format character is not a UTF-16 boundary"))
+}
+
+fn semantic_data(text: &str) -> Vec<u64> {
+    let mut data = Vec::new();
+    let mut previous = (0u64, 0u64);
+    for (line, content) in text.split('\n').enumerate() {
+        let mut tokens = SEMANTIC_WORDS
+            .iter()
+            .enumerate()
+            .flat_map(|(kind, word)| {
+                content
+                    .match_indices(word)
+                    .map(move |(byte, _)| (byte, word.len(), kind))
+            })
+            .collect::<Vec<_>>();
+        tokens.sort_unstable();
+        let line = line as u64;
+        for (byte, length, kind) in tokens {
+            let start = content[..byte].encode_utf16().count() as u64;
+            let delta_line = line - previous.0;
+            let delta_start = if delta_line == 0 {
+                start - previous.1
+            } else {
+                start
+            };
+            data.extend([delta_line, delta_start, length as u64, kind as u64, 0]);
+            previous = (line, start);
+        }
+    }
+    data
 }
 
 fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
@@ -282,6 +318,83 @@ impl MockServer {
         write_response(output, id, result)
     }
 
+    fn handle_semantic_tokens(
+        &mut self,
+        method: &str,
+        message: &Value,
+        output: &mut impl Write,
+    ) -> io::Result<()> {
+        let mode = self
+            .semantic_tokens
+            .ok_or_else(|| invalid("semantic token mode missing"))?;
+        let id = message
+            .get("id")
+            .ok_or_else(|| invalid("semantic token request ID required"))?;
+        let params = &message["params"];
+        let uri = params["textDocument"]["uri"]
+            .as_str()
+            .ok_or_else(|| invalid("semantic token URI required"))?;
+        let text = self
+            .documents
+            .get(uri)
+            .and_then(|document| document["text"].as_str())
+            .ok_or_else(|| invalid("semantic token mirror required"))?
+            .to_owned();
+        if mode == "error" {
+            return write_payload(
+                output,
+                &json!({"jsonrpc":"2.0","id":id,"error":{"code":RENAME_ERROR_CODE,"message":"synthetic semantic error"}}),
+            );
+        }
+        if mode == "null" {
+            return write_response(output, id, Value::Null);
+        }
+        let data = semantic_data(&text);
+        self.semantic_count += 1;
+        let (result_id, result) = if method == "textDocument/semanticTokens/full/delta" {
+            if mode == "full-only" {
+                return Err(invalid("semantic delta was not advertised"));
+            }
+            let (previous_id, previous) = self
+                .semantic_results
+                .get(uri)
+                .ok_or_else(|| invalid("semantic delta without a previous result"))?;
+            if params["previousResultId"] != previous_id.as_str() {
+                return Err(invalid("semantic delta must name the previous result"));
+            }
+            let prefix = previous
+                .iter()
+                .zip(&data)
+                .take_while(|(left, right)| left == right)
+                .count();
+            let suffix = previous[prefix..]
+                .iter()
+                .rev()
+                .zip(data[prefix..].iter().rev())
+                .take_while(|(left, right)| left == right)
+                .count();
+            let result_id = format!("delta-{}", self.semantic_count);
+            let edit = json!({"start":prefix,"deleteCount":previous.len() - prefix - suffix,"data":data[prefix..data.len() - suffix]});
+            (
+                result_id.clone(),
+                json!({"resultId":result_id,"edits":[edit]}),
+            )
+        } else {
+            let result_id = format!("full-{}", self.semantic_count);
+            (result_id.clone(), json!({"resultId":result_id,"data":data}))
+        };
+        self.semantic_results.insert(uri.into(), (result_id, data));
+        write_response(output, id, result)?;
+        if mode == "refresh" && !self.has_sent_semantic_refresh {
+            self.has_sent_semantic_refresh = true;
+            write_payload(
+                output,
+                &json!({"jsonrpc":"2.0","id":"semantic-refresh","method":"workspace/semanticTokens/refresh"}),
+            )?;
+        }
+        Ok(())
+    }
+
     fn handle_code_lens(
         &mut self,
         method: &str,
@@ -421,7 +534,8 @@ impl MockServer {
             && (self.should_send_client_requests
                 || self.has_dynamic_registration
                 || self.highlights == Some("dynamic")
-                || self.code_lenses.is_some())
+                || self.code_lenses.is_some()
+                || self.semantic_tokens.is_some())
         {
             if message.get("id").is_none()
                 || message.get("result").is_some() == message.get("error").is_some()
@@ -451,6 +565,9 @@ impl MockServer {
                     "synthetic lens refresh acknowledged",
                 )?;
             }
+            if message["id"] == "semantic-refresh" && message.get("result") != Some(&Value::Null) {
+                return Err(invalid("semantic token refresh must be acknowledged"));
+            }
             if self.has_dynamic_registration && message["id"] == "unregister" {
                 if message.get("result") != Some(&Value::Null) {
                     return Err(invalid("unregister must be acknowledged"));
@@ -479,6 +596,10 @@ impl MockServer {
             .get("method")
             .and_then(Value::as_str)
             .ok_or_else(|| invalid("fixture requires a method"))?;
+        if self.semantic_tokens.is_some() && method.starts_with("textDocument/semanticTokens/") {
+            self.handle_semantic_tokens(method, &message, output)?;
+            return Ok(None);
+        }
         if self.methods.len() >= MAX_METHODS {
             return Err(invalid("fixture method budget exhausted"));
         }
@@ -526,6 +647,7 @@ impl MockServer {
                 || self.inlay_hints.is_some()
                 || self.rename.is_some()
                 || self.code_actions.is_some()
+                || self.semantic_tokens.is_some()
             {
                 params["rootUri"]
                     .as_str()
@@ -646,6 +768,26 @@ impl MockServer {
                     capabilities["codeLensProvider"] = json!({"resolveProvider":true});
                 }
                 capabilities["executeCommandProvider"] = json!({"commands":["synthetic.lens"]});
+            }
+            if let Some(mode) = self.semantic_tokens {
+                let client = &params["capabilities"]["textDocument"]["semanticTokens"];
+                if client["requests"]["full"]["delta"] != true
+                    || client["tokenTypes"].as_array().is_none_or(Vec::is_empty)
+                    || client["formats"] != json!(["relative"])
+                    || client["augmentsSyntaxTokens"] != true
+                    || params["capabilities"]["workspace"]["semanticTokens"]["refreshSupport"]
+                        != true
+                {
+                    return Err(invalid(
+                        "semantic tokens require delta and refresh capabilities",
+                    ));
+                }
+                if mode != "unsupported" {
+                    capabilities["semanticTokensProvider"] = json!({
+                        "legend":{"tokenTypes":SEMANTIC_TYPES,"tokenModifiers":["declaration"]},
+                        "full": if mode == "full-only" { json!(true) } else { json!({"delta":true}) }
+                    });
+                }
             }
             if let Some(mode) = self.selection_ranges {
                 if params["capabilities"]["textDocument"]["selectionRange"]
@@ -2426,6 +2568,29 @@ fn main() -> io::Result<ExitCode> {
                 "--native-code-lenses-resolve-error" => "resolve-error",
                 "--native-code-lenses-resolve-wait" => "resolve-wait",
                 "--native-code-lenses-refresh" => "refresh",
+                _ => "normal",
+            });
+        }
+        Some(
+            mode @ ("--native-semantic-tokens"
+            | "--native-semantic-tokens-null"
+            | "--native-semantic-tokens-error"
+            | "--native-semantic-tokens-refresh"
+            | "--native-semantic-tokens-unsupported"
+            | "--native-semantic-tokens-full-only"
+            | "--native-semantic-tokens-cross-file"),
+        ) => {
+            server.locations = Some(if mode == "--native-semantic-tokens-cross-file" {
+                "cross-file"
+            } else {
+                "normal"
+            });
+            server.semantic_tokens = Some(match mode {
+                "--native-semantic-tokens-null" => "null",
+                "--native-semantic-tokens-error" => "error",
+                "--native-semantic-tokens-refresh" => "refresh",
+                "--native-semantic-tokens-unsupported" => "unsupported",
+                "--native-semantic-tokens-full-only" => "full-only",
                 _ => "normal",
             });
         }

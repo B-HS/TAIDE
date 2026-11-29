@@ -86,6 +86,8 @@ mod editor_json;
 mod editor_json_formatting;
 #[path = "editor-json-validation.rs"]
 mod editor_json_validation;
+#[path = "editor-links.rs"]
+mod editor_links;
 #[path = "editor-locations.rs"]
 mod editor_locations;
 #[path = "editor-markdown.rs"]
@@ -103,12 +105,20 @@ mod editor_rename_controller;
 pub mod editor_reveal;
 #[path = "editor-schema-transport.rs"]
 pub mod editor_schema_transport;
+#[path = "editor-section-headers.rs"]
+mod editor_section_headers;
+#[path = "editor-selection-highlight.rs"]
+mod editor_selection_highlight;
 #[path = "editor-selection-ranges.rs"]
 mod editor_selection_ranges;
+#[path = "editor-semantic-tokens.rs"]
+mod editor_semantic_tokens;
 #[path = "editor-symbols.rs"]
 mod editor_symbols;
 #[path = "editor-syntax.rs"]
 pub mod editor_syntax;
+#[path = "editor-unicode-highlight.rs"]
+mod editor_unicode_highlight;
 #[path = "editor-view-state.rs"]
 mod editor_view_state;
 #[path = "editor-view-state-sync.rs"]

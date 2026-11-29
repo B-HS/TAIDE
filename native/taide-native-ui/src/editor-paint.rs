@@ -13,7 +13,7 @@ use crate::editor_surface::EditorAppearance;
 
 const SCROLLBAR_IDLE_OPACITY: f32 = 0.4;
 const SCROLLBAR_ENGAGED_OPACITY: f32 = 0.7;
-const FOLD_BACKGROUND_OPACITY: f32 = 0.3;
+pub(crate) const FOLD_BACKGROUND_OPACITY: f32 = 0.3;
 const FOLD_PLACEHOLDER_COLOR: Color32 = Color32::from_gray(128);
 const SQUIGGLE_PERIOD: f32 = 6.0;
 const SQUIGGLE_HEIGHT: f32 = 3.0;

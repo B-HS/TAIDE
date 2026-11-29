@@ -340,6 +340,7 @@ pub struct EditorSyntax {
     followed_plugins: Option<PluginList>,
     plugin_grammar_read: Option<oneshot::Receiver<AppResult<PluginGrammarRead>>>,
     peek_tokens: HashMap<DocumentId, Arc<PeekTokens>>,
+    semantic_styles: Option<crate::editor_semantic_tokens::Styles>,
 }
 
 impl EditorSyntax {
@@ -370,6 +371,7 @@ impl EditorSyntax {
             followed_plugins: None,
             plugin_grammar_read: None,
             peek_tokens: HashMap::new(),
+            semantic_styles: None,
         }
     }
 
@@ -664,9 +666,22 @@ impl EditorSyntax {
             return;
         };
         match TokenTheme::from_resolved(theme) {
-            Ok(token_theme) => self.pipeline.set_theme(token_theme),
+            Ok(token_theme) => {
+                self.semantic_styles = token_theme.semantic_style_table().ok().map(|styles| {
+                    let generation = self
+                        .semantic_styles
+                        .as_ref()
+                        .map_or(0, |(generation, _)| *generation);
+                    (generation + 1, Arc::new(styles))
+                });
+                self.pipeline.set_theme(token_theme);
+            }
             Err(error) => log::warn!("native editor token theme was rejected: {error:?}"),
         }
+    }
+
+    pub(crate) fn semantic_styles(&self) -> Option<crate::editor_semantic_tokens::Styles> {
+        self.semantic_styles.clone()
     }
 
     fn follow_documents(&mut self, store: &EditorStore) {

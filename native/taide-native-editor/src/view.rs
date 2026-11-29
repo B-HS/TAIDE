@@ -276,6 +276,13 @@ pub struct ViewState {
 }
 
 impl ViewState {
+    /// The search text of the add-next-match session that began from a collapsed cursor at
+    /// `revision`; like Monaco's disconnected `MultiCursorSession`, it matches whole words
+    /// case-sensitively.
+    pub fn word_match_session(&self, revision: u64) -> Option<&str> {
+        self.cursor_memory.word_match_session(revision)
+    }
+
     pub fn head_at_row_end(&self, selection: usize, revision: u64) -> bool {
         self.wrap_affinities.as_ref().is_some_and(|affinities| {
             affinities.revision == revision

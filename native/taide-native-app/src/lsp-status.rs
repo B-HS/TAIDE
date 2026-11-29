@@ -129,6 +129,7 @@ mod tests {
             document_completion_options: Default::default(),
             document_code_action_options: Default::default(),
             document_on_type_formatting_options: Default::default(),
+            document_semantic_token_options: Default::default(),
             pid: None,
             failure: None,
         }

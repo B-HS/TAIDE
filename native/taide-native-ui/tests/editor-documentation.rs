@@ -1031,3 +1031,22 @@ fn 명시_호버는_command_chord의_modifier가_눌려있어도_표시한다() 
     assert_eq!(fixture.documentation.requests.len(), 1);
     assert_eq!(fixture.text(), TEXT);
 }
+
+#[test]
+fn hide_hover_명령은_열린_hover만_닫고_닫혀_있으면_무동작이다() {
+    let mut fixture = Fixture::new();
+    fixture.frame(0.0, Vec::new(), &[]);
+    fixture.frame(0.1, Vec::new(), &[Command::HideHover]);
+    assert!(fixture.documentation.closed.is_empty());
+    fixture.frame(0.2, Vec::new(), &[Command::ShowHover]);
+    fixture.frame(0.3, Vec::new(), &[]);
+    assert!(fixture.popup(Kind::Hover).is_some());
+    fixture.frame(0.4, Vec::new(), &[Command::HideHover]);
+    fixture.frame(0.5, Vec::new(), &[]);
+    assert!(fixture.popup(Kind::Hover).is_none());
+    assert_eq!(
+        fixture.documentation.closed,
+        vec![(fixture.view, Kind::Hover)]
+    );
+    assert_eq!(fixture.text(), TEXT);
+}
