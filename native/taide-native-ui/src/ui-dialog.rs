@@ -227,12 +227,12 @@ fn header(ui: &mut Ui, title: &str, description: Option<&str>, gap: f32, tokens:
 }
 
 fn focus_first(ui: &Ui, is_focus_pending: &mut bool, order: &[Id]) {
-    if !*is_focus_pending || ui.is_sizing_pass() {
+    if !*is_focus_pending {
         return;
     }
     if let Some(first) = order.first() {
         ui.memory_mut(|memory| memory.request_focus_with_filter(*first, modal::FOCUS_FILTER));
-        *is_focus_pending = false;
+        *is_focus_pending = ui.is_sizing_pass();
     }
 }
 
