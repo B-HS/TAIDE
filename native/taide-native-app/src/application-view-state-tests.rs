@@ -1,5 +1,6 @@
 use super::inlay_hints_tests::{
-    body_view, fixture_with_view_state, fixture_with_view_state_and_setup, key, paint, wait,
+    body_view, fixture_with_view_state, fixture_with_view_state_and_setup, key, paint,
+    settle_startup_observations, wait,
 };
 use super::*;
 use taide_model::layout::PaneNode;
@@ -210,6 +211,7 @@ fn 실제_일괄_닫힘은_주_보조_영역의_독립_위치와_접기를_보�
             },
             focused_pane: pane,
         });
+    layout.revision += 1;
     taide_runtime::layout_actions::finish_mutation(
         application.services.events.as_ref(),
         &application.services.state,
@@ -1885,6 +1887,7 @@ fn 실제_lossy_readonly_본문은_새_live_view의_위치를_복원하고_선�
     );
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
+    settle_startup_observations(application, context, &fixture.project);
     let previous_view = body_view(application, &fixture.path, &fixture.tab);
     let document = application.files[&fixture.path].id;
     let bytes = [text.as_bytes(), &[INVALID_UTF8]].concat();

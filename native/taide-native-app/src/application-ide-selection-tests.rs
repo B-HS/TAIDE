@@ -1,4 +1,6 @@
-use super::inlay_hints_tests::{body_view, fixture_with_provider, key, paint, wait};
+use super::inlay_hints_tests::{
+    body_view, fixture_with_provider, key, paint, settle_startup_observations, wait,
+};
 use super::selection_ranges_tests::run_palette;
 use super::*;
 use taide_native_editor::view::{Selection, SelectionSet};
@@ -107,6 +109,7 @@ fn 실제_ide_선택은_초기_reveal을_제외하고_utf16과_readonly_본문_�
     let mut fixture = fixture_with_provider("--native-inlay-hints", false, |_, _, _| true);
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
+    settle_startup_observations(application, context, &fixture.project);
     let view = body_view(application, &fixture.path, &fixture.tab);
     let current = application.store.views().get(view).unwrap().clone();
     let document = current.document;
@@ -273,6 +276,7 @@ fn 실제_ide_선택은_초기_reveal을_제외하고_utf16과_readonly_본문_�
 fn 추가_ide_대기와_전송거절은_수명과_동일문서_소유를_보존한다() {
     let mut fixture = fixture_with_provider("--native-inlay-hints", false, |_, _, _| true);
     let application = fixture.application.as_mut().unwrap();
+    settle_startup_observations(application, &fixture.context, &fixture.project);
     let view = body_view(application, &fixture.path, &fixture.tab);
     let document = application.store.views().get(view).unwrap().document;
     start_ide(application, &fixture.directory);

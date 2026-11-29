@@ -132,6 +132,42 @@ pub(super) fn wait(
     );
 }
 
+pub(super) fn settle_startup_observations(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    project: &ProjectId,
+) {
+    wait(
+        application,
+        context,
+        "startup watcher restore",
+        |application| {
+            application
+                .services
+                .state
+                .watchers
+                .read()
+                .contains_key(project)
+        },
+    );
+    let state = application.services.state.clone();
+    let restored = application
+        .runtime
+        .spawn(async move { drop(state.begin_mutation().await) });
+    wait(application, context, "startup watcher release", |_| {
+        restored.is_finished()
+    });
+    wait(
+        application,
+        context,
+        "startup rescan observations",
+        |application| {
+            application.pending_file_observations.is_empty()
+                && application.observing_files.is_empty()
+        },
+    );
+}
+
 fn fixture(mode: &str, is_suggest_preview_enabled: bool) -> Fixture {
     fixture_with_provider(
         mode,
