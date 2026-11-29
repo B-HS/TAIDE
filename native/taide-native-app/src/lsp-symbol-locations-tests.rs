@@ -427,13 +427,7 @@ async fn 실제_다중provider는_등록우선순위_부분오류와_프로젝�
             let snapshot = store.documents().snapshot(id).unwrap();
             assert_eq!(snapshot.metadata.language_id, "python");
             let view = view(&mut store, id);
-            let mock = std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("examples/native-lsp-mock");
+            let mock = crate::lsp_mock::path();
             let mock = mock.to_str().unwrap().replace('\'', "'\\''");
             let mode = if partial_error {
                 "--native-locations-error"

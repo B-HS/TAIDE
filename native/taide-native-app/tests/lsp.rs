@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/lsp-mock.rs"]
+mod lsp_mock;
+
 use std::collections::HashSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -186,13 +189,7 @@ fn 실제_저장은_fix_all_resolve_edit_command_server_apply_edit_imports_forma
             let bin = directory.0.join("bin");
             std::fs::create_dir_all(&root).unwrap();
             std::fs::create_dir_all(&bin).unwrap();
-            let mock = std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("examples/native-lsp-mock");
+            let mock = lsp_mock::path();
             assert!(mock.is_file());
             let executable = bin.join("rust-analyzer");
             let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
@@ -541,13 +538,7 @@ fn 실제_native_app_lsp는_discovery_공유문서_포맷_late_edit_닫기와_�
             let bin = directory.0.join("bin");
             std::fs::create_dir_all(&root).unwrap();
             std::fs::create_dir_all(&bin).unwrap();
-            let mock = std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("examples/native-lsp-mock");
+            let mock = lsp_mock::path();
             assert!(
                 mock.is_file(),
                 "build the native-lsp-mock example before this integration test"

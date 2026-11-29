@@ -98,13 +98,7 @@ impl Fixture {
                 if !real_process {
                     return Err(AppError::Internal("synthetic process rejection".into()));
                 }
-                let mock = std::env::current_exe()
-                    .unwrap()
-                    .parent()
-                    .unwrap()
-                    .parent()
-                    .unwrap()
-                    .join("examples/native-lsp-mock");
+                let mock = crate::lsp_mock::path();
                 assert!(
                     mock.is_file(),
                     "existing native-lsp-mock example is required"

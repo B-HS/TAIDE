@@ -104,13 +104,7 @@ async fn response(process: &LspProcHandle, messages: &mut mpsc::Receiver<String>
 #[tokio::test]
 async fn production_port는_실제_child_message_자동재시작_epoch_generation과_shutdown을_연결한다() {
     let fixture = Fixture::new();
-    let mock = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/native-lsp-mock");
+    let mock = crate::lsp_mock::path();
     assert!(mock.is_file(), "existing synthetic LSP example is required");
     let entry = fixture.entry(mock.to_str().unwrap(), Vec::new());
     let (sender, mut messages) = mpsc::channel(MESSAGE_CAPACITY);

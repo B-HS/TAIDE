@@ -140,13 +140,7 @@ pub(super) fn fixture(mode: &str) -> (Fixture, ProjectId, EditorStore, DocumentI
     let bin = directory.join("bin");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
-    let mock = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/native-lsp-mock");
+    let mock = crate::lsp_mock::path();
     assert!(mock.is_file());
     let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
     let executable = bin.join("rust-analyzer");

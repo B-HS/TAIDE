@@ -291,7 +291,7 @@ async fn rename_boundary_두_공급자의_준비_대체는_선택한_공급자�
             let view = rename_view(&mut store, document);
             let before = store.documents().snapshot(document).unwrap();
             assert_eq!(before.metadata.language_id, "python");
-            let mock = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("examples/native-lsp-mock");
+            let mock = crate::lsp_mock::path();
             let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
             for (binary, selected_mode) in [("basedpyright-langserver", base_mode), ("ruff", mode)] {
                 let path = std::path::PathBuf::from(&bin).join(binary);

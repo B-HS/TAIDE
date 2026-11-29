@@ -189,6 +189,9 @@ pub mod keybinding_editor;
 pub mod keybinding_search;
 pub mod keymap;
 pub mod lsp;
+#[cfg(test)]
+#[path = "../tests/support/lsp-mock.rs"]
+mod lsp_mock;
 #[path = "lsp-process.rs"]
 pub mod lsp_process;
 pub mod lsp_workspace;

@@ -62,13 +62,7 @@ fn fixture(mode: &str, binaries: &[&str]) -> (Fixture, ProjectId, PathBuf, PathB
     let bin = directory.join("bin");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
-    let mock = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/native-lsp-mock");
+    let mock = crate::lsp_mock::path();
     assert!(mock.is_file());
     let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
     for binary in binaries {
@@ -912,13 +906,7 @@ async fn 재초기화는_같은_child_generation에서_세번째_initialize까�
         let session = sessions.values().next().unwrap();
         let mut client = session.client.clone();
         client.wait_for_phase(Phase::Running).await.unwrap();
-        let mock = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("examples/native-lsp-mock");
+        let mock = crate::lsp_mock::path();
         let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
         std::fs::write(
             bin.join("rust-analyzer"),
@@ -1012,13 +1000,7 @@ async fn 재초기화_소진은_worker_owner를_회수하고_다음_열기에_�
         let session = selected.values().next().unwrap();
         let client = session.client.clone();
         assert_eq!(markers.counts()[crate::diagnostics::ERROR], 1);
-        let mock = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("examples/native-lsp-mock");
+        let mock = crate::lsp_mock::path();
         let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
         let executable = bin.join("rust-analyzer");
         std::fs::write(

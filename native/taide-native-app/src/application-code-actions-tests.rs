@@ -229,13 +229,7 @@ fn fixture(mode: &str) -> Fixture {
     wait(application, &fixture.context, "document", |application| {
         application.files.contains_key(&fixture.path)
     });
-    let mock = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/native-lsp-mock");
+    let mock = crate::lsp_mock::path();
     assert!(mock.is_file());
     let mock = mock.to_str().unwrap().replace('\'', "'\\''");
     let executable = bin.join("rust-analyzer");

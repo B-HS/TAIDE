@@ -98,13 +98,7 @@ async fn 실제_child는_다중_공급자의_빈_null_오류와_잘못된_응답
             let document = store.open_file(python, file).unwrap();
             let source = view(&mut store, document);
             let snapshot = store.documents().snapshot(document).unwrap();
-            let mock = std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("examples/native-lsp-mock");
+            let mock = crate::lsp_mock::path();
             let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
             for (binary, mode) in [
                 ("basedpyright-langserver", "--native-inlay-hints"),

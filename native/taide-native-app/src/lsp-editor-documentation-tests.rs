@@ -367,13 +367,7 @@ async fn 실제_복수provider는_호버_우선순위와_첫서명_빈서명_부
             let id = store.open_file(path, file).unwrap();
             let source = view(&mut store, id);
             let snapshot = store.documents().snapshot(id).unwrap();
-            let mock = std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("examples/native-lsp-mock")
+            let mock = crate::lsp_mock::path()
                 .to_str()
                 .unwrap()
                 .replace('\'', "'\\''");

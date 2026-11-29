@@ -255,7 +255,7 @@ async fn workspace_실제_여러_root는_등록순서와_부분오류_및_프로
             std::fs::write(&second_file, "class\n  method\nend").unwrap();
             let opened = taide_file::service::open_file(&second_file, &[], false).unwrap();
             let second_id = store.open_file(second_file.clone(), opened).unwrap();
-            let mock = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("examples/native-lsp-mock");
+            let mock = crate::lsp_mock::path();
             let mock = mock.to_str().unwrap().replace('\'', "'\\''");
             let second_mode = if partial_error { "--native-workspace-symbols-error" } else { "--native-workspace-symbols" };
             let executable = std::path::PathBuf::from(&bin).join("rust-analyzer");

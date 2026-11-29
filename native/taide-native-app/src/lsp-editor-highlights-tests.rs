@@ -435,13 +435,7 @@ async fn multihighlight_실제_공급자_우선순위_빈_null_오류_대체와_
                     id,
                 )
                 .unwrap();
-            let mock = std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("examples/native-lsp-mock");
+            let mock = crate::lsp_mock::path();
             let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
             for (binary, mode) in [
                 ("basedpyright-langserver", "--native-highlights"),

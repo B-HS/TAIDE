@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/lsp-mock.rs"]
+mod lsp_mock;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -76,13 +79,7 @@ async fn 실제_editor_bridge는_child_crash후_같은_session의_문서를_repl
     let bin = directory.0.join("bin");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
-    let mock = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/native-lsp-mock");
+    let mock = lsp_mock::path();
     assert!(mock.is_file());
     let executable = bin.join("rust-analyzer");
     let escaped = mock.to_str().unwrap().replace('\'', "'\\''");

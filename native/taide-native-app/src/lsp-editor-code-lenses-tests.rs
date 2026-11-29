@@ -155,13 +155,7 @@ async fn 실제_child는_전체문서_다중공급자_빈_null_오류와_프로�
                 .unwrap();
             let source = view(&mut store, document);
             let snapshot = store.documents().snapshot(document).unwrap();
-            let mock = std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("examples/native-lsp-mock");
+            let mock = crate::lsp_mock::path();
             let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
             for (binary, mode) in [
                 ("basedpyright-langserver", "--native-code-lenses"),

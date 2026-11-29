@@ -359,13 +359,7 @@ async fn 실제_복수_child와_두_프로젝트는_선택_범위의_공급과_�
             let source = view(&mut store, document);
             let other_source = view(&mut store, document);
             let snapshot = store.documents().snapshot(document).unwrap();
-            let mock = std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("examples/native-lsp-mock");
+            let mock = crate::lsp_mock::path();
             let escaped = mock.to_str().unwrap().replace('\'', "'\\''");
             for (binary, mode) in [
                 ("basedpyright-langserver", "--native-selection-ranges"),

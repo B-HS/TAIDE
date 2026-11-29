@@ -434,13 +434,7 @@ pub(super) fn connect_lsp_mock(
     bin: &std::path::Path,
     mode: &str,
 ) {
-    let mock = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/native-lsp-mock");
+    let mock = crate::lsp_mock::path();
     assert!(mock.is_file());
     let mock = mock.to_str().unwrap().replace('\'', "'\\''");
     let executable = bin.join("rust-analyzer");

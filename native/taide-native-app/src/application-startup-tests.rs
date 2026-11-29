@@ -188,13 +188,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         |application| application.files.contains_key(&path),
     );
     let document = application.files[&path].id;
-    let mock = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/native-lsp-mock");
+    let mock = crate::lsp_mock::path();
     assert!(mock.is_file());
     let mock = mock.to_str().unwrap().replace('\'', "'\\''");
     let executable = bin.join("rust-analyzer");
@@ -1034,13 +1028,7 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
         |application| application.files.contains_key(&path),
     );
     let document = application.files[&path].id;
-    let mock = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/native-lsp-mock");
+    let mock = crate::lsp_mock::path();
     assert!(mock.is_file());
     let mock = mock.to_str().unwrap().replace('\'', "'\\''");
     let executable = bin.join("rust-analyzer");
@@ -2270,13 +2258,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             .revision,
         snapshot.revision
     );
-    let mock = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/native-lsp-mock");
+    let mock = crate::lsp_mock::path();
     assert!(mock.is_file());
     let mock = mock.to_str().unwrap().replace('\'', "'\\''");
     let bin = fixture.directory.join("bin");
