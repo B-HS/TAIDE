@@ -130,10 +130,9 @@ pub(crate) fn prepare(
         families: &[Family::Monospace],
         ..Default::default()
     }));
-    let fallback = definitions
+    let fallback = FontDefinitions::default()
         .families
-        .get(&FontFamily::Monospace)
-        .cloned()
+        .remove(&FontFamily::Monospace)
         .unwrap_or_default();
     let faces = shared
         .iter()
@@ -536,10 +535,11 @@ mod tests {
         let icons = &definitions.families[&icon_family];
         assert_eq!(icons.len(), 1);
         assert_eq!(icons[0], taide_native_ui::editor_find_widget::ICON_FAMILY);
-        assert_eq!(
-            definitions.font_data.len(),
-            defaults.font_data.len() + STACK.len() + icons.len()
-        );
+        let loaded = [crate::terminal_fonts::family(), family(), bold_family()]
+            .iter()
+            .flat_map(|shown| chain(&definitions, shown))
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(loaded.len(), STACK.len());
         render(definitions);
         let font = variable(&font);
         let mut database = Database::new();
