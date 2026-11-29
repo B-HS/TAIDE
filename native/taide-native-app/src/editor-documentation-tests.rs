@@ -633,3 +633,211 @@ fn 활성_서명은_재요청_중_유지되고_빈_최신_응답에서_닫힌다
         .unwrap();
     assert!(state.payload(&store, view, Kind::Signature).is_none());
 }
+
+#[test]
+fn untitled_json_호버는_lsp_뒤에_병합되고_교체된_요청의_늦은_결과를_버린다() {
+    const DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+    const KEY_OFFSET: usize = 3;
+    let prefix = "{\"$schema\": \"http://json-schema.org/draft-07/schema#\", ";
+    let text = format!("{prefix}\"title\": \"x\"}}");
+    let mut store = EditorStore::new(EditorLimits {
+        max_documents: 4,
+        max_views: 4,
+        max_undo_groups: 2,
+        max_document_bytes: BYTE_LIMIT,
+    })
+    .unwrap();
+    let document = store
+        .open_untitled(TabId::new(), &text, "json".into())
+        .unwrap();
+    let view = store
+        .attach_view(
+            ViewKey {
+                window: "synthetic".into(),
+                pane: PaneId::new(),
+                tab: TabId::new(),
+            },
+            document,
+        )
+        .unwrap();
+    let project = ProjectId::new();
+    let snapshot = store.documents().snapshot(document).unwrap();
+    assert_eq!(
+        providers(None, &project, &snapshot, Kind::Hover),
+        HashSet::from([json::provider()])
+    );
+    assert!(providers(None, &project, &snapshot, Kind::Signature).is_empty());
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tasks = taide_runtime::TaskSupervisor::new(runtime.handle().clone());
+    let lsp = provider();
+    let providers = HashSet::from([lsp, json::provider()]);
+    let key = prefix.len()..prefix.len() + "\"title\"".len();
+    let hover_context = || Context {
+        byte: key.start + KEY_OFFSET,
+        fallback: key.clone(),
+        ..context(&project, view, Kind::Hover)
+    };
+    let mut state = State::default();
+    let replaced = state
+        .begin(&store, hover_context(), providers.clone())
+        .unwrap();
+    state.supply_builtin(&replaced, true, Some((&tasks, Arc::new(|| {}))));
+    let request = state
+        .begin(&store, hover_context(), providers.clone())
+        .unwrap();
+    assert!(replaced.is_cancelled());
+    state.supply_builtin(&request, true, Some((&tasks, Arc::new(|| {}))));
+    let Response::Hover { part, .. } = hover(lsp) else {
+        unreachable!()
+    };
+    state
+        .accept(
+            &store,
+            &request,
+            providers.clone(),
+            Ok(Response::Hover {
+                part,
+                complete: true,
+            }),
+        )
+        .unwrap();
+    assert!(state.pending(&store, view, Kind::Hover));
+    let deadline = std::time::Instant::now() + DEADLINE;
+    while !state.poll_builtin(&store) {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(!state.pending(&store, view, Kind::Hover));
+    let Some(Payload::Hover(parts)) = state.payload(&store, view, Kind::Hover) else {
+        panic!("expected hover")
+    };
+    assert_eq!(parts.len(), 2);
+    assert_eq!(
+        parts[0].range,
+        LspRange::new(Position::new(0, 0), Position::new(0, 1))
+    );
+    assert_eq!(
+        taide_native_editor::lsp::range_to_bytes(&snapshot, parts[1].range).unwrap(),
+        key
+    );
+    assert!(!state.poll_builtin(&store));
+    state.close(view, Kind::Hover);
+    assert!(request.is_cancelled());
+    drop(state);
+    runtime.block_on(tasks.shutdown());
+    assert_eq!(tasks.tracked_count(), 0);
+}
+
+#[test]
+fn lsp_호버_오류는_먼저_도착한_내장_호버를_유지하고_늦은_내장_호버도_표시한다() {
+    const DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+    const KEY_OFFSET: usize = 3;
+    let prefix = "{\"$schema\": \"http://json-schema.org/draft-07/schema#\", ";
+    let text = format!("{prefix}\"title\": \"x\"}}");
+    let mut store = EditorStore::new(EditorLimits {
+        max_documents: 4,
+        max_views: 4,
+        max_undo_groups: 2,
+        max_document_bytes: BYTE_LIMIT,
+    })
+    .unwrap();
+    let document = store
+        .open_untitled(TabId::new(), &text, "json".into())
+        .unwrap();
+    let view = store
+        .attach_view(
+            ViewKey {
+                window: "synthetic".into(),
+                pane: PaneId::new(),
+                tab: TabId::new(),
+            },
+            document,
+        )
+        .unwrap();
+    let project = ProjectId::new();
+    let snapshot = store.documents().snapshot(document).unwrap();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tasks = taide_runtime::TaskSupervisor::new(runtime.handle().clone());
+    let lsp = provider();
+    let providers = HashSet::from([lsp, json::provider()]);
+    let key = prefix.len()..prefix.len() + "\"title\"".len();
+    let hover_context = || Context {
+        byte: key.start + KEY_OFFSET,
+        fallback: key.clone(),
+        ..context(&project, view, Kind::Hover)
+    };
+    let wait_builtin = |state: &mut State| {
+        let deadline = std::time::Instant::now() + DEADLINE;
+        while !state.poll_builtin(&store) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    };
+    let builtin_ranges = |state: &State| {
+        let Some(Payload::Hover(parts)) = state.payload(&store, view, Kind::Hover) else {
+            panic!("expected built-in hover")
+        };
+        parts
+            .iter()
+            .map(|part| taide_native_editor::lsp::range_to_bytes(&snapshot, part.range).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let mut state = State::default();
+    let request = state
+        .begin(&store, hover_context(), providers.clone())
+        .unwrap();
+    state.supply_builtin(&request, true, Some((&tasks, Arc::new(|| {}))));
+    wait_builtin(&mut state);
+    assert!(state.pending(&store, view, Kind::Hover));
+    assert_eq!(
+        state.accept(
+            &store,
+            &request,
+            providers.clone(),
+            Err(Failure::TransportClosed)
+        ),
+        Err(Failure::TransportClosed)
+    );
+    assert!(!state.pending(&store, view, Kind::Hover));
+    assert_eq!(builtin_ranges(&state), [key.clone()]);
+    let request = state
+        .begin(&store, hover_context(), providers.clone())
+        .unwrap();
+    state.supply_builtin(&request, true, Some((&tasks, Arc::new(|| {}))));
+    let Response::Hover { part, .. } = hover(lsp) else {
+        unreachable!()
+    };
+    state
+        .accept(
+            &store,
+            &request,
+            providers.clone(),
+            Ok(Response::Hover {
+                part,
+                complete: false,
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        state.accept(
+            &store,
+            &request,
+            providers.clone(),
+            Err(Failure::TransportClosed)
+        ),
+        Err(Failure::TransportClosed)
+    );
+    wait_builtin(&mut state);
+    assert!(!state.pending(&store, view, Kind::Hover));
+    assert_eq!(builtin_ranges(&state), [key]);
+    state.close(view, Kind::Hover);
+    drop(state);
+    runtime.block_on(tasks.shutdown());
+    assert_eq!(tasks.tracked_count(), 0);
+}

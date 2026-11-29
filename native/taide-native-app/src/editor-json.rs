@@ -54,7 +54,9 @@ pub(crate) struct Models {
 }
 
 fn provides_symbols(snapshot: &DocumentSnapshot) -> bool {
-    snapshot.metadata.language_id == "json" || crate::editor_html::is_html(snapshot)
+    snapshot.metadata.language_id == "json"
+        || crate::editor_html::is_html(snapshot)
+        || crate::editor_css::dialect(snapshot).is_some()
 }
 
 struct Entry {
@@ -198,10 +200,7 @@ impl State {
 
 fn build(snapshot: &DocumentSnapshot, cancelled: &AtomicBool) -> Result<Models, EditorError> {
     if let Some(dialect) = crate::editor_css::dialect(snapshot) {
-        return Ok(Models {
-            symbols: None,
-            folds: crate::editor_css::folds(snapshot, dialect, cancelled)?,
-        });
+        return crate::editor_css::models(snapshot, dialect, cancelled);
     }
     if crate::editor_html::is_html(snapshot) {
         return crate::editor_html::models(snapshot, cancelled);

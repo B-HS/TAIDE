@@ -815,6 +815,13 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
             .flatten()
             .flat_map(|options| options.trigger_characters.unwrap_or_default())
             .collect::<Vec<_>>();
+        triggers.extend(
+            super::json::triggers(&document)
+                .iter()
+                .chain(super::css::triggers(&document))
+                .chain(super::html::triggers(&document))
+                .map(|trigger| (*trigger).to_owned()),
+        );
         if matches!(
             document.metadata.tier,
             taide_model::file::FileSizeTier::Normal | taide_model::file::FileSizeTier::Large

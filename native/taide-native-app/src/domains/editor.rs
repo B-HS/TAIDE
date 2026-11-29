@@ -3208,13 +3208,12 @@ impl NativeApplication {
                     }
                 }
                 crate::lsp::Reply::Documentation { request, result } => {
-                    let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                        lsp.documentation_providers(
-                            &request.project,
-                            &request.snapshot,
-                            request.kind,
-                        )
-                    });
+                    let providers = crate::editor_documentation::providers(
+                        self.lsp.as_ref(),
+                        &request.project,
+                        &request.snapshot,
+                        request.kind,
+                    );
                     let active = self
                         .services
                         .state
@@ -5297,11 +5296,12 @@ impl NativeApplication {
                     })
             },
             |project, document, kind| {
-                self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.documentation_providers(project, document, kind)
-                })
+                crate::editor_documentation::providers(self.lsp.as_ref(), project, document, kind)
             },
         );
+        if self.editor_documentation.poll_builtin(&self.store) {
+            context.request_repaint();
+        }
         self.editor_completion.reconcile(
             &self.store,
             &projects,
@@ -5774,6 +5774,7 @@ impl AppSurfaces<'_> {
                 let highlight_consumer = crate::editor_highlights::Consumer {
                     state: std::rc::Rc::new(std::cell::RefCell::new(&mut *self.editor_highlights)),
                     lsp: self.lsp,
+                    tasks: Some(&self.services.tasks),
                     context: ui.ctx().clone(),
                     colors: self.editor_highlight_colors,
                 };
@@ -5828,6 +5829,7 @@ impl AppSurfaces<'_> {
                     owner_key: self.store.views().get(view).ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?.key.clone(),
                     lsp: self.lsp, viewport: ui.ctx().viewport_id(), commands: &mut documentation_host_commands,
                     appearance: &editor.appearance, language: snapshot.metadata.language_id.clone(),
+                    builtin: Some((&self.services.tasks, ui.ctx().clone())),
                 };
                 let documentation_commands = if ui.is_enabled() {
                     self.document_edits.extract_if(.., |(owner, edit)| owner == &tab.id && matches!(edit, DocumentEdit::Documentation(_)))

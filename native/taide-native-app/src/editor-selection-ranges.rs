@@ -166,18 +166,25 @@ fn is_json(snapshot: &DocumentSnapshot) -> bool {
 }
 
 fn is_builtin(snapshot: &DocumentSnapshot) -> bool {
-    is_json(snapshot) || crate::editor_html::is_html(snapshot)
+    is_json(snapshot)
+        || crate::editor_html::is_html(snapshot)
+        || crate::editor_css::dialect(snapshot).is_some()
 }
 
 fn builtin_ranges(request: &Request) -> Result<Vec<Vec<Range<usize>>>, EditorError> {
-    if crate::editor_html::is_html(&request.snapshot) {
-        let positions = request
+    let positions = || {
+        request
             .selection
             .selections
             .iter()
             .map(|selection| selection.head)
-            .collect::<Vec<_>>();
-        return crate::editor_html::selection_ranges(&request.snapshot, &positions);
+            .collect::<Vec<_>>()
+    };
+    if crate::editor_html::is_html(&request.snapshot) {
+        return crate::editor_html::selection_ranges(&request.snapshot, &positions());
+    }
+    if let Some(dialect) = crate::editor_css::dialect(&request.snapshot) {
+        return crate::editor_css::selection_ranges(&request.snapshot, dialect, &positions());
     }
     json_ranges(request)
 }

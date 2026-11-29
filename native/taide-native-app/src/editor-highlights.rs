@@ -10,6 +10,7 @@ use taide_lsp::native::protocol::lsp_types;
 use taide_model::error::AppResult;
 use taide_model::ids::ProjectId;
 use taide_model::theme::{ResolvedTheme, ThemeType};
+use taide_native_editor::css_navigation;
 use taide_native_editor::decoration::{
     Decoration, DecorationKind, DecorationLayer, InlineStyle, OverviewLane, Stickiness,
 };
@@ -19,11 +20,32 @@ use taide_native_editor::lsp::{LspRange, Position, byte_to_position, range_to_by
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{SelectionSet, ViewId, ViewKey};
 use taide_native_ui::command_registry::HighlightCommand;
-use tokio::sync::watch;
+use taide_runtime::TaskSupervisor;
+use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
 use crate::editor_symbols::ProviderIdentity;
 
+const BUILTIN_WORKER: &str = "native-css-highlights";
+const HTML_BUILTIN_WORKER: &str = "native-html-highlights";
+
+fn has_builtin(snapshot: &taide_native_editor::document::DocumentSnapshot) -> bool {
+    crate::editor_css::dialect(snapshot).is_some() || crate::editor_html::is_html(snapshot)
+}
+
+fn builtin_highlights(request: &Request, byte: usize) -> BuiltinResult {
+    if crate::editor_html::is_html(&request.snapshot) {
+        return Ok(crate::editor_html::highlights(&request.snapshot, byte)?
+            .into_iter()
+            .map(|bytes| css_navigation::Highlight {
+                bytes,
+                kind: css_navigation::HighlightKind::Read,
+            })
+            .collect());
+    }
+    crate::editor_css::highlights(&request.snapshot, byte)
+}
+const READ_KIND: usize = 1;
 const REQUEST_DEBOUNCE: Duration = Duration::from_millis(50);
 const TRIGGER_DELAY: Duration = Duration::from_millis(250);
 const BORDER_WIDTH: f32 = 1.0;
@@ -386,6 +408,16 @@ struct Highlight {
     kind: usize,
 }
 
+type BuiltinResult = Result<Vec<css_navigation::Highlight>, EditorError>;
+
+#[derive(Default)]
+enum Builtin {
+    #[default]
+    Idle,
+    Wanted,
+    Pending(oneshot::Receiver<BuiltinResult>),
+}
+
 struct Entry {
     request: Request,
     providers: HashSet<ProviderIdentity>,
@@ -394,6 +426,7 @@ struct Entry {
     submitted: bool,
     render_after: Instant,
     highlights: Vec<Highlight>,
+    builtin: Builtin,
 }
 
 fn has_word_selection(snapshot: &DocumentSnapshot, selection: &SelectionSet) -> bool {
@@ -528,6 +561,7 @@ impl State {
                     submitted: false,
                     render_after: now,
                     highlights: Vec::new(),
+                    builtin: Builtin::Idle,
                 },
             );
         }
@@ -740,6 +774,55 @@ impl State {
         true
     }
 
+    fn want_builtin(&mut self, request: &Request) -> bool {
+        let Some(entry) = self
+            .entries
+            .get_mut(&request.viewport)
+            .filter(|entry| entry.request.token == request.token)
+        else {
+            return false;
+        };
+        entry.builtin = Builtin::Wanted;
+        true
+    }
+
+    fn accept_builtin(&mut self, store: &EditorStore, request: &Request, result: BuiltinResult) {
+        let Ok(highlights) = result else {
+            let providers = self
+                .entries
+                .get(&request.viewport)
+                .map(|entry| entry.providers.clone())
+                .unwrap_or_default();
+            self.accept(
+                store,
+                request,
+                providers,
+                Ok(Response {
+                    provider: None,
+                    highlights: Vec::new(),
+                }),
+            );
+            return;
+        };
+        if let Some(entry) = self
+            .entries
+            .get_mut(&request.viewport)
+            .filter(|entry| entry.request.token == request.token && request.describes(store))
+        {
+            entry.highlights = highlights
+                .into_iter()
+                .filter(|highlight| !highlight.bytes.is_empty())
+                .map(|highlight| Highlight {
+                    bytes: highlight.bytes,
+                    kind: match highlight.kind {
+                        css_navigation::HighlightKind::Read => READ_KIND,
+                        css_navigation::HighlightKind::Write => WRITE_KIND,
+                    },
+                })
+                .collect();
+        }
+    }
+
     pub(crate) fn clear(&mut self) {
         for (_, entry) in self.entries.drain() {
             entry.cancel.send_replace(true);
@@ -843,6 +926,7 @@ impl State {
 pub(crate) struct Consumer<'a, 'state> {
     pub state: Rc<RefCell<&'state mut State>>,
     pub lsp: Option<&'a crate::lsp::LspBridge>,
+    pub tasks: Option<&'a TaskSupervisor>,
     pub context: egui::Context,
     pub colors: Colors,
 }
@@ -860,6 +944,11 @@ impl Consumer<'_, '_> {
         {
             return true;
         }
+        if self.tasks.is_some() && has_builtin(&request.snapshot) {
+            let wanted = self.state.borrow_mut().want_builtin(&request);
+            self.poll_builtin(store);
+            return wanted;
+        }
         self.state.borrow_mut().accept(
             store,
             &request,
@@ -869,6 +958,54 @@ impl Consumer<'_, '_> {
                 highlights: Vec::new(),
             }),
         )
+    }
+
+    fn poll_builtin(&self, store: &EditorStore) {
+        let viewport = self.context.viewport_id();
+        let mut state = self.state.borrow_mut();
+        let Some(entry) = state.entries.get_mut(&viewport) else {
+            return;
+        };
+        match std::mem::take(&mut entry.builtin) {
+            Builtin::Idle => {}
+            Builtin::Wanted => {
+                let Some(tasks) = self.tasks else {
+                    return;
+                };
+                let request = entry.request.clone();
+                let repaint = self.context.clone();
+                let (sender, receiver) = oneshot::channel();
+                let worker = if crate::editor_html::is_html(&request.snapshot) {
+                    HTML_BUILTIN_WORKER
+                } else {
+                    BUILTIN_WORKER
+                };
+                let spawned = tasks.spawn_blocking_transient_handle(worker, move || {
+                    if request.is_cancelled() {
+                        return;
+                    }
+                    let selected = request.selection.selections[request.selection.primary];
+                    let result = builtin_highlights(&request, selected.head);
+                    if !request.is_cancelled() && sender.send(result).is_ok() {
+                        repaint.request_repaint();
+                    }
+                });
+                if spawned.is_some() {
+                    entry.builtin = Builtin::Pending(receiver);
+                }
+            }
+            Builtin::Pending(mut receiver) => match receiver.try_recv() {
+                Ok(result) => {
+                    let request = entry.request.clone();
+                    state.accept_builtin(store, &request, result);
+                    self.context.request_repaint();
+                }
+                Err(oneshot::error::TryRecvError::Empty) => {
+                    entry.builtin = Builtin::Pending(receiver);
+                }
+                Err(oneshot::error::TryRecvError::Closed) => {}
+            },
+        }
     }
 
     fn providers(
@@ -933,6 +1070,7 @@ impl Consumer<'_, '_> {
         owner: ViewId,
         source: ViewId,
     ) {
+        self.poll_builtin(store);
         let providers = project.map_or_else(HashSet::new, |project| {
             self.providers(store, project, source)
         });

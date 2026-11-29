@@ -716,6 +716,7 @@ fn native_textual_서버와_프로젝트가_없는_편집기도_단어_표시와
         let consumer = Consumer {
             state: Rc::new(RefCell::new(&mut state)),
             lsp: None,
+            tasks: None,
             context: context.clone(),
             colors: colors(),
         };
@@ -940,6 +941,7 @@ fn native_textual_peek와_mirror는_원본_문서와_선택을_분리하고_닫�
     let consumer = Consumer {
         state: Rc::new(RefCell::new(&mut state)),
         lsp: None,
+        tasks: None,
         context: egui::Context::default(),
         colors: colors(),
     };

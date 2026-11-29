@@ -711,6 +711,17 @@ fn new_json_untitled(
     pane: &PaneId,
     text: &str,
 ) -> (TabId, DocumentId, ViewId) {
+    new_untitled(application, context, project, pane, text, "json")
+}
+
+fn new_untitled(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    project: &ProjectId,
+    pane: &PaneId,
+    text: &str,
+    language: &str,
+) -> (TabId, DocumentId, ViewId) {
     let existing = application
         .controller
         .snapshot()
@@ -755,7 +766,7 @@ fn new_json_untitled(
     });
     let document = application
         .store
-        .open_untitled(tab.clone(), text, "json".into())
+        .open_untitled(tab.clone(), text, language.into())
         .unwrap();
     wait(application, context, |application| {
         application.untitled.contains_key(&tab)
@@ -2069,6 +2080,450 @@ fn actual_app의_json_완성은_내장_meta_schema_속성을_공급하고_수락
             .rope
             .to_string(),
         original
+    );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+fn json_hover_ranges(
+    application: &NativeApplication,
+    view: ViewId,
+) -> Option<Vec<std::ops::Range<usize>>> {
+    let request = application.editor_documentation.request(
+        &application.store,
+        view,
+        crate::editor_documentation::Kind::Hover,
+    )?;
+    let Some(crate::editor_documentation::Payload::Hover(parts)) =
+        application.editor_documentation.payload(
+            &application.store,
+            view,
+            crate::editor_documentation::Kind::Hover,
+        )
+    else {
+        return None;
+    };
+    parts
+        .iter()
+        .map(|part| taide_native_editor::lsp::range_to_bytes(&request.snapshot, part.range).ok())
+        .collect()
+}
+
+fn show_json_hover(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    tab: &TabId,
+    view: ViewId,
+    byte: usize,
+    phase: &str,
+) {
+    use super::inlay_hints_tests as harness;
+    let state = application.store.views().get(view).unwrap().clone();
+    application
+        .store
+        .set_view_state(
+            view,
+            taide_native_editor::view::SelectionSet {
+                primary: 0,
+                selections: vec![taide_native_editor::view::Selection {
+                    anchor: byte,
+                    head: byte,
+                }],
+            },
+            state.scroll,
+            state.folds,
+        )
+        .unwrap();
+    application.document_edits.push((
+        tab.clone(),
+        DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
+    ));
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    harness::paint(application, context, Vec::new());
+    assert!(
+        application
+            .editor_documentation
+            .request(
+                &application.store,
+                view,
+                crate::editor_documentation::Kind::Hover
+            )
+            .is_some(),
+        "{phase}: no hover request; status={:?}",
+        application.status,
+    );
+    harness::wait(application, context, phase, |application| {
+        !application.editor_documentation.pending(
+            &application.store,
+            view,
+            crate::editor_documentation::Kind::Hover,
+        ) && json_hover_ranges(application, view).is_some_and(|ranges| !ranges.is_empty())
+    });
+}
+
+struct BuiltinCase {
+    language: &'static str,
+    source: &'static str,
+    hover: std::ops::Range<usize>,
+    completion: usize,
+    candidate: &'static str,
+    provider: crate::editor_symbols::ProviderIdentity,
+    applies: fn(&taide_native_editor::document::DocumentSnapshot) -> bool,
+}
+
+fn place_cursor(application: &mut NativeApplication, view: ViewId, byte: usize) {
+    let state = application.store.views().get(view).unwrap().clone();
+    application
+        .store
+        .set_view_state(
+            view,
+            taide_native_editor::view::SelectionSet {
+                primary: 0,
+                selections: vec![taide_native_editor::view::Selection {
+                    anchor: byte,
+                    head: byte,
+                }],
+            },
+            state.scroll,
+            state.folds,
+        )
+        .unwrap();
+}
+
+fn assert_builtin_readonly_large_and_untitled(case: BuiltinCase) {
+    use super::inlay_hints_tests as harness;
+    let mut fixture = harness::fixture_with_language(case.source, case.language);
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = harness::body_view(application, &fixture.path, &fixture.tab);
+    let document = application.store.views().get(view).unwrap().document;
+    let snapshot = application.store.documents().snapshot(document).unwrap();
+    let hover_providers =
+        |application: &NativeApplication,
+         snapshot: &taide_native_editor::document::DocumentSnapshot| {
+            crate::editor_documentation::providers(
+                application.lsp.as_ref(),
+                &fixture.project,
+                snapshot,
+                crate::editor_documentation::Kind::Hover,
+            )
+        };
+    assert_eq!(
+        hover_providers(application, &snapshot),
+        HashSet::from([case.provider])
+    );
+    show_json_hover(
+        application,
+        context,
+        &fixture.tab,
+        view,
+        case.hover.start + 1,
+        "file built-in hover",
+    );
+    assert_eq!(
+        json_hover_ranges(application, view),
+        Some(vec![case.hover.clone()])
+    );
+    let mut readonly = snapshot.clone();
+    readonly.metadata.read_only = true;
+    assert!((case.applies)(&readonly));
+    assert_eq!(
+        hover_providers(application, &readonly),
+        HashSet::from([case.provider])
+    );
+    let mut large = snapshot.clone();
+    large.metadata.tier = taide_model::file::FileSizeTier::Large;
+    assert!(!(case.applies)(&large));
+    assert!(hover_providers(application, &large).is_empty());
+    let pane = application.controller.snapshot().layouts[&fixture.project]
+        .focused_pane
+        .clone();
+    let (tab, untitled_document, untitled_view) = new_untitled(
+        application,
+        context,
+        &fixture.project,
+        &pane,
+        case.source,
+        case.language,
+    );
+    let untitled = application
+        .store
+        .documents()
+        .snapshot(untitled_document)
+        .unwrap();
+    assert!(matches!(
+        untitled.key,
+        taide_native_editor::document::DocumentKey::Untitled(_)
+    ));
+    assert!((case.applies)(&untitled));
+    assert_eq!(
+        hover_providers(application, &untitled),
+        HashSet::from([case.provider])
+    );
+    place_cursor(application, untitled_view, case.completion);
+    application.document_edits.push((
+        tab.clone(),
+        DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
+    ));
+    let body = crate::editor_context_menu::body(context, untitled_view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    harness::paint(application, context, Vec::new());
+    harness::wait(
+        application,
+        context,
+        "untitled built-in completion",
+        |application| {
+            application
+                .editor_completion
+                .groups(&application.store, untitled_view)
+                .is_some_and(|groups| groups.values().any(|group| group.provider == case.provider))
+                && application
+                    .editor_completion
+                    .candidates(&application.store, untitled_view)
+                    .is_some_and(|items| {
+                        items
+                            .iter()
+                            .any(|candidate| candidate.item.label == case.candidate)
+                    })
+        },
+    );
+    harness::paint(
+        application,
+        context,
+        harness::key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    show_json_hover(
+        application,
+        context,
+        &tab,
+        untitled_view,
+        case.hover.start + 1,
+        "untitled built-in hover",
+    );
+    assert_eq!(
+        json_hover_ranges(application, untitled_view),
+        Some(vec![case.hover])
+    );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn actual_app의_json_hover는_내장_schema_설명을_표시하고_readonly_허용_large_제외() {
+    use super::inlay_hints_tests as harness;
+    const DESCRIPTION: &str = "A descriptive title of the element.";
+    let prefix = "{\"$schema\": \"http://json-schema.org/draft-07/schema#\", ";
+    let key = "\"title\"";
+    let original = format!("{prefix}{key}: \"x\"}}");
+    let mut fixture = harness::fixture_with_language(&original, "json");
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = harness::body_view(application, &fixture.path, &fixture.tab);
+    let document = application.store.views().get(view).unwrap().document;
+    let snapshot = application.store.documents().snapshot(document).unwrap();
+    let providers = |application: &NativeApplication,
+                     snapshot: &taide_native_editor::document::DocumentSnapshot,
+                     kind| {
+        crate::editor_documentation::providers(
+            application.lsp.as_ref(),
+            &fixture.project,
+            snapshot,
+            kind,
+        )
+    };
+    assert_eq!(
+        providers(
+            application,
+            &snapshot,
+            crate::editor_documentation::Kind::Hover
+        ),
+        std::collections::HashSet::from([crate::editor_completion::json::provider()])
+    );
+    assert!(
+        providers(
+            application,
+            &snapshot,
+            crate::editor_documentation::Kind::Signature
+        )
+        .is_empty()
+    );
+    let key_range = prefix.len()..prefix.len() + key.len();
+    show_json_hover(
+        application,
+        context,
+        &fixture.tab,
+        view,
+        key_range.start + "\"ti".len(),
+        "JSON file hover",
+    );
+    assert_eq!(
+        json_hover_ranges(application, view),
+        Some(vec![key_range.clone()])
+    );
+    let output = harness::paint(application, context, Vec::new());
+    assert!(harness::text_contains(&output, DESCRIPTION));
+    show_json_hover(
+        application,
+        context,
+        &fixture.tab,
+        view,
+        key_range.end - 1,
+        "JSON second hover",
+    );
+    let mut metadata = snapshot.metadata.clone();
+    metadata.read_only = true;
+    application
+        .store
+        .retarget_file(&snapshot, PathBuf::from(&fixture.path), metadata)
+        .unwrap();
+    let readonly = application.store.documents().snapshot(document).unwrap();
+    assert!(readonly.metadata.read_only);
+    harness::paint(application, context, Vec::new());
+    harness::paint(application, context, Vec::new());
+    show_json_hover(
+        application,
+        context,
+        &fixture.tab,
+        view,
+        key_range.end - 1,
+        "JSON readonly hover",
+    );
+    assert_eq!(json_hover_ranges(application, view), Some(vec![key_range]));
+    application.document_edits.push((
+        fixture.tab.clone(),
+        DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
+    ));
+    harness::paint(application, context, Vec::new());
+    harness::paint(application, context, Vec::new());
+    assert!(
+        application
+            .editor_completion
+            .request(&application.store, view)
+            .is_none()
+    );
+    harness::paint(
+        application,
+        context,
+        harness::key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    let mut metadata = readonly.metadata.clone();
+    metadata.tier = taide_model::file::FileSizeTier::Large;
+    application
+        .store
+        .retarget_file(&readonly, PathBuf::from(&fixture.path), metadata)
+        .unwrap();
+    let large = application.store.documents().snapshot(document).unwrap();
+    assert!(
+        providers(
+            application,
+            &large,
+            crate::editor_documentation::Kind::Hover
+        )
+        .is_empty()
+    );
+    application.document_edits.push((
+        fixture.tab.clone(),
+        DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
+    ));
+    harness::paint(application, context, Vec::new());
+    harness::paint(application, context, Vec::new());
+    assert!(
+        application
+            .editor_documentation
+            .request(
+                &application.store,
+                view,
+                crate::editor_documentation::Kind::Hover
+            )
+            .is_none()
+    );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn actual_app의_untitled_json_탭은_외부서버없이_내장_완성과_hover를_공급한다() {
+    use super::inlay_hints_tests as harness;
+    let prefix = "{\"$schema\": \"http://json-schema.org/draft-07/schema#\", ";
+    let mut fixture = harness::fixture_with_language("{}", "json");
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let pane = application.controller.snapshot().layouts[&fixture.project]
+        .focused_pane
+        .clone();
+    let title = "\"title\"";
+    let partial = ": \"x\", \"rea";
+    let typed = format!("{prefix}{title}{partial}\"}}");
+    let (tab, document, view) =
+        new_json_untitled(application, context, &fixture.project, &pane, &typed);
+    assert!(matches!(
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .key,
+        taide_native_editor::document::DocumentKey::Untitled(_)
+    ));
+    let cursor = prefix.len() + title.len() + partial.len();
+    let state = application.store.views().get(view).unwrap().clone();
+    application
+        .store
+        .set_view_state(
+            view,
+            taide_native_editor::view::SelectionSet {
+                primary: 0,
+                selections: vec![taide_native_editor::view::Selection {
+                    anchor: cursor,
+                    head: cursor,
+                }],
+            },
+            state.scroll,
+            state.folds,
+        )
+        .unwrap();
+    application.document_edits.push((
+        tab.clone(),
+        DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
+    ));
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    harness::paint(application, context, Vec::new());
+    harness::wait(
+        application,
+        context,
+        "untitled JSON completion",
+        |application| {
+            application
+                .editor_completion
+                .candidates(&application.store, view)
+                .is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|candidate| candidate.item.label == "readOnly")
+                        && !items
+                            .iter()
+                            .any(|candidate| candidate.item.label == "title")
+                })
+        },
+    );
+    harness::paint(
+        application,
+        context,
+        harness::key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    show_json_hover(
+        application,
+        context,
+        &tab,
+        view,
+        prefix.len() + 1,
+        "untitled JSON hover",
+    );
+    assert_eq!(
+        json_hover_ranges(application, view),
+        Some(vec![prefix.len()..prefix.len() + title.len()])
     );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);

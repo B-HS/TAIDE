@@ -396,3 +396,106 @@ fn json_hover는_키에서_값_schema의_제목과_설명과_enum_설명을_원�
     let missing_value = format!("{prefix}\"kind\"}}");
     assert_eq!(hover(&missing_value, prefix.len() + 1), None);
 }
+
+include!("fixtures/json-services-oracle.rs");
+
+const CARET: u16 = b'^' as u16;
+
+struct PrefixPattern(Vec<u16>);
+impl Pattern for PrefixPattern {
+    fn is_match(&self, text: &[u16]) -> bool {
+        text.starts_with(&self.0)
+    }
+}
+
+struct PrefixPatterns;
+impl json_schema_string::PatternCompiler for PrefixPatterns {
+    fn compile(
+        &self,
+        source: &[u16],
+        _: bool,
+        _: bool,
+    ) -> Result<Option<Box<dyn Pattern>>, EditorError> {
+        Ok(match source.split_first() {
+            Some((&CARET, prefix)) => Some(Box::new(PrefixPattern(prefix.to_vec()))),
+            _ => None,
+        })
+    }
+}
+
+fn with_oracle_environment<T>(run: impl FnOnce(Environment<'_>) -> T) -> T {
+    let mut contributions = json_schema_document::contributions(VALUES).unwrap();
+    contributions.push(Contribution {
+        uri: ORACLE_SCHEMA_URI.encode_utf16().collect(),
+        schema: Arc::new(json_value::parse(ORACLE_SCHEMA, VALUES).unwrap()),
+    });
+    run(Environment {
+        resource: "file:///project/oracle.json",
+        contributions: &contributions,
+        associations: &NoAssociations,
+        patterns: &PrefixPatterns,
+        cancelled: &|| false,
+    })
+}
+
+fn kind_name(kind: CompletionItemKind) -> String {
+    format!("{kind:?}")
+}
+
+fn documentation_text(documentation: &Option<Documentation>) -> String {
+    match documentation {
+        None => "-".into(),
+        Some(Documentation::String(text)) => format!("P:{text}"),
+        Some(Documentation::MarkupContent(MarkupContent { value, .. })) => format!("M:{value}"),
+    }
+}
+
+#[test]
+fn json_완성과_hover는_원본_language_service의_tuple_패턴속성_기본스니펫_속성이름_결과와_같다() {
+    for (input, byte, is_incomplete, expected) in COMPLETION_CASES {
+        let completion = with_oracle_environment(|environment| {
+            json_completion::complete(input, *byte, environment, COMPLETION).unwrap()
+        });
+        let actual = completion
+            .items
+            .iter()
+            .map(|item| {
+                [
+                    item.label.clone(),
+                    kind_name(item.kind),
+                    item.insert_text.clone(),
+                    item.filter_text.clone().unwrap_or_else(|| "-".into()),
+                    item.sort_text.clone().unwrap_or_else(|| "-".into()),
+                    documentation_text(&item.documentation),
+                    item.detail.clone().unwrap_or_else(|| "-".into()),
+                    item.command
+                        .as_ref()
+                        .map_or_else(|| "-".into(), |command| command.command.clone()),
+                    format!("{}..{}", item.range.start, item.range.end),
+                ]
+                .join("\t")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            (completion.is_incomplete, actual.as_str()),
+            (*is_incomplete, *expected),
+            "{input} @ {byte}"
+        );
+    }
+    for (input, byte, expected) in HOVER_CASES {
+        let actual = with_oracle_environment(|environment| {
+            json_hover::hover(input, *byte, environment, HOVER).unwrap()
+        })
+        .map_or_else(
+            || "-".into(),
+            |hover| {
+                format!(
+                    "{}..{}\t{}",
+                    hover.range.start, hover.range.end, hover.contents
+                )
+            },
+        );
+        assert_eq!(actual, *expected, "{input} @ {byte}");
+    }
+}

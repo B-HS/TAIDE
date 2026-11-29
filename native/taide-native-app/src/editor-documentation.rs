@@ -16,6 +16,37 @@ use uuid::Uuid;
 use crate::editor_symbols::ProviderIdentity;
 pub(crate) use taide_native_editor::documentation::Kind;
 
+#[path = "editor-documentation-css.rs"]
+mod css;
+#[path = "editor-documentation-html.rs"]
+mod html;
+#[path = "editor-documentation-json.rs"]
+mod json;
+
+/// The hover or signature providers of one document: the running LSP sessions plus the built-in
+/// JSON, CSS or HTML hover, which Monaco registers for its languages alongside any external
+/// provider.
+pub(crate) fn providers(
+    lsp: Option<&crate::lsp::LspBridge>,
+    project: &ProjectId,
+    snapshot: &DocumentSnapshot,
+    kind: Kind,
+) -> HashSet<ProviderIdentity> {
+    let mut providers = lsp.map_or_else(HashSet::new, |lsp| {
+        lsp.documentation_providers(project, snapshot, kind)
+    });
+    if kind == Kind::Hover && json::applies(snapshot) {
+        providers.insert(json::provider());
+    }
+    if kind == Kind::Hover && css::applies(snapshot) {
+        providers.insert(css::provider());
+    }
+    if kind == Kind::Hover && html::applies(snapshot) {
+        providers.insert(html::provider());
+    }
+    providers
+}
+
 pub(crate) struct Context {
     pub project: ProjectId,
     pub source: ViewId,
@@ -159,6 +190,17 @@ impl PreparedSignature {
     }
 }
 
+fn prepare_hover(part: &HoverPart) -> Arc<PreparedHover> {
+    Arc::new(PreparedHover {
+        range: part.range,
+        documents: part
+            .contents
+            .iter()
+            .map(|content| Arc::new(crate::editor_markup::parse(content)))
+            .collect(),
+    })
+}
+
 fn prepare_docs(documentation: Option<&lsp_types::Documentation>) -> Option<Arc<RichDocument>> {
     let content = Content::from(documentation?.clone());
     if content.is_empty() {
@@ -179,9 +221,16 @@ struct Entry {
     complete: bool,
     payload: Option<Payload>,
     hovers: BTreeMap<usize, Arc<PreparedHover>>,
+    builtin: Option<json::Pending>,
 }
 
 impl Entry {
+    fn publish_hovers(&mut self) {
+        self.payload = Some(Payload::Hover(Arc::new(
+            self.hovers.values().cloned().collect(),
+        )));
+    }
+
     fn documents(&self) -> Vec<&RichDocument> {
         match &self.payload {
             Some(Payload::Hover(parts)) => parts
@@ -336,9 +385,66 @@ impl State {
                 complete: false,
                 payload,
                 hovers: BTreeMap::new(),
+                builtin: None,
             },
         );
         Ok(request)
+    }
+
+    /// Starts the built-in providers of a request `begin` just recorded. Without an LSP provider
+    /// the request completes once the built-in result arrives; a built-in worker that cannot start
+    /// contributes nothing, like a provider that returns no hover.
+    pub(crate) fn supply_builtin(
+        &mut self,
+        request: &Request,
+        lsp: bool,
+        runtime: Option<(&taide_runtime::TaskSupervisor, Arc<dyn Fn() + Send + Sync>)>,
+    ) {
+        let Some(entry) = self
+            .entries
+            .get_mut(&(request.source, request.kind))
+            .filter(|entry| entry.request.token == request.token)
+        else {
+            return;
+        };
+        entry.complete = !lsp;
+        if json::wanted(request) {
+            entry.builtin =
+                runtime.and_then(|(tasks, repaint)| json::spawn(request, tasks, repaint));
+        } else if css::wanted(request) {
+            entry.builtin =
+                runtime.and_then(|(tasks, repaint)| css::spawn(request, tasks, repaint));
+        } else if html::wanted(request) {
+            entry.builtin =
+                runtime.and_then(|(tasks, repaint)| html::spawn(request, tasks, repaint));
+        }
+    }
+
+    pub(crate) fn poll_builtin(&mut self, store: &EditorStore) -> bool {
+        let mut changed = false;
+        for entry in self.entries.values_mut() {
+            let Some(pending) = &mut entry.builtin else {
+                continue;
+            };
+            let result = match pending.receiver.try_recv() {
+                Ok(result) => result,
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => continue,
+                Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                    Err(EditorError::StaleRevision)
+                }
+            };
+            let token = pending.token;
+            entry.builtin = None;
+            changed = true;
+            if token != entry.request.token || !entry.request.describes(store) {
+                continue;
+            }
+            if let Ok(Some(part)) = result {
+                entry.hovers.insert(json::ORDINAL, prepare_hover(&part));
+            }
+            entry.publish_hovers();
+        }
+        changed
     }
 
     pub(crate) fn is_current(&self, request: &Request) -> bool {
@@ -372,6 +478,10 @@ impl State {
             Err(error) => {
                 entry.complete = true;
                 entry.payload = None;
+                entry.hovers.retain(|ordinal, _| *ordinal == json::ORDINAL);
+                if !entry.hovers.is_empty() {
+                    entry.publish_hovers();
+                }
                 return Err(error);
             }
         };
@@ -388,18 +498,7 @@ impl State {
                                     == Some(group.part.range.end)
                         })
                 {
-                    entry.hovers.insert(
-                        ordinal,
-                        Arc::new(PreparedHover {
-                            range: group.part.range,
-                            documents: group
-                                .part
-                                .contents
-                                .iter()
-                                .map(|content| Arc::new(crate::editor_markup::parse(content)))
-                                .collect(),
-                        }),
-                    );
+                    entry.hovers.insert(ordinal, prepare_hover(&group.part));
                 }
                 Some(Payload::Hover(Arc::new(
                     entry.hovers.values().cloned().collect(),
@@ -442,7 +541,7 @@ impl State {
             && self
                 .entries
                 .get(&(view, kind))
-                .is_some_and(|entry| !entry.complete)
+                .is_some_and(|entry| !entry.complete || entry.builtin.is_some())
     }
 
     pub(crate) fn cycle(
@@ -506,6 +605,7 @@ pub(crate) struct Provider<'a, 'state> {
     pub commands: &'a mut Vec<crate::host::HostCommand>,
     pub appearance: &'a taide_native_ui::editor_surface::EditorAppearance,
     pub language: String,
+    pub builtin: Option<(&'a taide_runtime::TaskSupervisor, eframe::egui::Context)>,
 }
 
 #[derive(Clone)]
@@ -633,23 +733,17 @@ impl FileRequest {
 
 impl taide_native_ui::editor_documentation::Provider for Provider<'_, '_> {
     fn available(&self, store: &EditorStore, view: ViewId, kind: Kind) -> bool {
-        self.project
-            .as_ref()
-            .zip(self.lsp)
-            .is_some_and(|(project, lsp)| {
-                store
-                    .views()
-                    .get(view)
-                    .and_then(|view| store.documents().snapshot(view.document).ok())
-                    .is_some_and(|snapshot| {
-                        !lsp.documentation_providers(project, &snapshot, kind)
-                            .is_empty()
-                    })
-            })
+        self.project.as_ref().is_some_and(|project| {
+            store
+                .views()
+                .get(view)
+                .and_then(|view| store.documents().snapshot(view.document).ok())
+                .is_some_and(|snapshot| !providers(self.lsp, project, &snapshot, kind).is_empty())
+        })
     }
 
     fn version(&self, store: &EditorStore, view: ViewId) -> String {
-        let Some((project, lsp)) = self.project.as_ref().zip(self.lsp) else {
+        let Some(project) = self.project.as_ref() else {
             return String::new();
         };
         let Some(snapshot) = store
@@ -662,7 +756,7 @@ impl taide_native_ui::editor_documentation::Provider for Provider<'_, '_> {
         let mut providers = [Kind::Hover, Kind::Signature]
             .into_iter()
             .flat_map(|kind| {
-                lsp.documentation_providers(project, &snapshot, kind)
+                providers(self.lsp, project, &snapshot, kind)
                     .into_iter()
                     .map(move |provider| format!("{kind:?}/{provider:?}"))
             })
@@ -719,7 +813,7 @@ impl taide_native_ui::editor_documentation::Provider for Provider<'_, '_> {
         if !self.available(store, view, kind) {
             return Ok(false);
         }
-        let Some((project, lsp)) = self.project.clone().zip(self.lsp) else {
+        let Some(project) = self.project.clone() else {
             return Ok(false);
         };
         let snapshot = store.documents().snapshot(
@@ -730,6 +824,10 @@ impl taide_native_ui::editor_documentation::Provider for Provider<'_, '_> {
                 .document,
         )?;
         let fallback = self.word(store, view, byte).unwrap_or(byte..byte);
+        let lsp = self.lsp.filter(|lsp| {
+            !lsp.documentation_providers(&project, &snapshot, kind)
+                .is_empty()
+        });
         let request = self.state.borrow_mut().begin(
             store,
             Context {
@@ -742,9 +840,22 @@ impl taide_native_ui::editor_documentation::Provider for Provider<'_, '_> {
                 viewport: self.viewport,
                 keyboard,
             },
-            lsp.documentation_providers(&project, &snapshot, kind),
+            providers(self.lsp, &project, &snapshot, kind),
         )?;
-        if lsp.documentation(request).is_err() {
+        self.state.borrow_mut().supply_builtin(
+            &request,
+            lsp.is_some(),
+            self.builtin.as_ref().map(|(tasks, context)| {
+                let context = context.clone();
+                (
+                    *tasks,
+                    Arc::new(move || context.request_repaint()) as Arc<dyn Fn() + Send + Sync>,
+                )
+            }),
+        );
+        if let Some(lsp) = lsp
+            && lsp.documentation(request).is_err()
+        {
             self.state.borrow_mut().close(view, kind);
             return Err(EditorError::InvalidBoundary);
         }

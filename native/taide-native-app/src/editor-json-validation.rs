@@ -198,7 +198,8 @@ impl State {
             .documents()
             .snapshots()
             .filter(|snapshot| {
-                snapshot.metadata.language_id == "json"
+                (snapshot.metadata.language_id == "json"
+                    || crate::editor_css::dialect(snapshot).is_some())
                     && snapshot.metadata.tier == FileSizeTier::Normal
                     && !matches!(
                         snapshot.key,
@@ -315,6 +316,13 @@ pub(crate) fn resource_uri(key: &DocumentKey) -> Result<String, EditorError> {
 }
 
 fn build(snapshot: &DocumentSnapshot, cancelled: &AtomicBool) -> Result<Vec<Marker>, EditorError> {
+    if let Some(dialect) = crate::editor_css::dialect(snapshot) {
+        let markers = crate::editor_css::diagnostics(snapshot, dialect)?;
+        if cancelled.load(Ordering::Acquire) {
+            return Err(EditorError::StaleRevision);
+        }
+        return Ok(markers);
+    }
     if snapshot.rope.len_bytes() > LIMITS.parser.scanner.max_bytes {
         return Err(EditorError::Capacity);
     }

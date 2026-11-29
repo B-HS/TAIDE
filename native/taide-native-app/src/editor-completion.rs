@@ -22,12 +22,16 @@ mod augmentation;
 mod cache;
 #[path = "editor-completion-colors.rs"]
 mod colors;
+#[path = "editor-completion-css.rs"]
+pub(crate) mod css;
 #[path = "editor-completion-emmet.rs"]
 mod emmet;
+#[path = "editor-completion-html.rs"]
+pub(crate) mod html;
 #[path = "editor-completion-insertion.rs"]
 mod insertion;
 #[path = "editor-completion-json.rs"]
-mod json;
+pub(crate) mod json;
 #[path = "editor-completion-provider.rs"]
 mod provider;
 #[path = "editor-completion-supply.rs"]

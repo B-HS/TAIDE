@@ -467,6 +467,7 @@ CSS `[A]` + E6(또는 결정 4가 정한 축소 범위) `[A]`. 결정 4가 TS �
 
 #### (g) 막는 요소
 editor-57 C1·C2(선행), E6(사용자 허락).
+갱신(2026-11-09): C1·C2 완료로 CSS 부분 완료(CSS 고정 줄 `[A]` 통과). 남은 것은 E6(허락 P16)과 전체 게이트라 partial.
 
 ### 3.4 editor-32 formatOnType·formatOnPaste
 
@@ -491,6 +492,8 @@ TS `[A]` 통과(또는 결정 4 축소 시 그 문구로 판정).
 
 #### (g) 막는 요소
 E6 사용자 허락.
+
+갱신(2026-11-09): CSS 부분 완료. formatOnType을 켠 CSS 파일에서 `}` 입력이 포맷되지 않음(원본 `cssMode.js`에 onType 공급자 없음)을 실제 App `actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입력을_포맷하지_않는다`로 확인. 남은 것은 TS(E6, 허락 P16)라 partial(`QA/2026-11-09-native-lane-editor-langsvc-css-complete-format.md`).
 
 ### 3.5 editor-34 Monaco 액션의 팔레트·키바인딩 노출
 
@@ -576,6 +579,8 @@ C8 + TS(또는 결정 4 축소 문구).
 #### (g) 막는 요소
 E6 사용자 허락.
 
+갱신(2026-11-09): C8 닫힘(차이 없음). 원본 beautify-css의 `print_string`이 모든 토큰 앞에서 `non_breaking_space`를 켜 `set_wrap_point`가 불리지 않으므로 `wrap_line_length` 120을 받아도 감싸지 않습니다. Monaco HTML 포맷 oracle(`EDT/fixtures/html-style-format-oracle.mjs`, 8사례·120열 초과 줄 포함)과 native 출력 일치(`EDT/html-style-format.rs`). 남은 것은 TS(E6)뿐입니다.
+
 ### 3.7 editor-57 Monaco 내장 언어 서비스(JSON·CSS·HTML·TS)
 
 #### (a) 상태
@@ -629,42 +634,54 @@ editor-57 · Monaco 내장 언어 서비스 · **partial**(`MATRIX` 256줄).
 3. `available`·`version`·`request`가 "LSP 공급자 집합 ∪ {JSON 내장}"을 보게 합니다. `complete`는 LSP 완료 ∧ 내장 완료입니다.
 4. 결과를 `HoverGroup { provider, part }`(88줄)로 넣습니다. ordinal은 LSP 뒤(원본에서 나중에 등록된 LSP가 앞)입니다. `contents`는 markdown 문자열 1개, `range`는 byte입니다.
 5. `[A]` `APP/application-json-tests.rs`에 `$schema` 있는 파일의 키 위 hover → 문서 문구 표시, LSP mock 공존 시 두 그룹.
+6. 갱신(2026-11-09): 완료. `APP/editor-documentation-json.rs`(worker `native-json-hover`)와 `editor_documentation::providers`(LSP∪JSON 내장)로 연결, 실제 App 2건·consumer 1건. JSON 대상 판정·identity는 JSON 완성의 `applies`·`provider()`를 재사용(`editor-completion.rs` `pub(crate) mod json`). LSP 공존은 consumer 검사로 확인했고 JSON을 소유하는 LSP mock의 실제 App 검사는 J3 잔여(`QA/2026-11-09-native-lane-editor-langsvc-json-css-parse.md`).
 
 **J2 JSON 색**: C6과 3.16 D(색 UI)가 생긴 뒤 같은 공급 구조로 연결합니다. JSON 문서는 내장 색 공급자가 있으므로 기본 색 공급자를 쓰지 않습니다(`MON/editor/contrib/colorPicker/browser/color.js` 13~60줄: 다른 공급자가 있으면 기본 공급자 제외).
 
 **J3 JSON 보강**: `[A]` untitled JSON 탭 완성, peek 안 JSON 완성, readonly에서 완성은 되고 포맷은 거절, Large 등급 제외, LSP mock과 공존. oracle은 bun 실행이 허락된 작업자가 `json-completion-oracle.mjs`·`json-hover-oracle.mjs`로 생성합니다(위험: patternProperties 정규식, tuple items, defaultSnippets 배열 깊이, propertyNames enum 설명이 손 계산 밖, `QA/…-json-services.md` 68줄).
+갱신(2026-11-09): oracle은 `EDT/fixtures/json-services-oracle.mjs`(완성·hover 한 파일, 완성11·hover8사례 원본 일치)로 생성했고, untitled 완성·hover와 readonly(원본 `triggerSuggest`는 writable 전제라 완성 거절이 원본과 같음, hover는 허용)·Large 제외는 실제 App으로 확인했습니다. 남은 것: peek 안 JSON 완성, JSON을 소유하는 LSP mock과의 실제 App 공존 검사.
 
 **C1 CSS 파서**
 1. `ED/css-parser.rs`·`ED/css-nodes.rs`(새 파일): `cssParser.js`·`scssParser.js`·`cssNodes.js`를 이식합니다. 기존 `ED/css-scanner.rs`(`Scanner::new(source, Dialect)`)를 씁니다. 노드는 arena(`Vec<Node>` + 부모·자식 index)로 두고, 원본의 노드 종류(`NodeType`)·오류 표식(`ParseError`, `Marker`)을 옮깁니다. 재귀는 명시 스택으로 바꾸고 깊이·노드·토큰 상한을 둡니다(HTML 파서 선례 `ED/html-parser.rs`).
 2. `[C]` `EDT/css-parser.rs`: 규칙·선언·at-rule·SCSS 중첩·mixin·변수·보간 `#{}`·잘못된 입력 복구 위치. oracle은 bun 허락 시 `parseStylesheet` 결과의 노드 종류·offset 직렬화로 생성합니다.
+3. 갱신(2026-11-09): 완료. 재귀는 명시 스택 대신 깊이 상한(`Limits.max_depth`, 앱 128)과 scan·노드·입력 상한으로 막았습니다(넘으면 `Capacity`). oracle `EDT/fixtures/css-parser-oracle.mjs`·`css-parser-inputs.mjs` 93사례(CSS 58·SCSS 35) 노드 종류·위치·필드·오류 일치.
 
 **C2 CSS 문서 심볼(editor-16의 1순위 재료)**
 1. `ED/css-symbols.rs`: Monaco CSS 워커(`MON/languages/features/css/cssWorker.js`)가 부르는 심볼 함수를 확인해 같은 것을 이식합니다(계층/평면 여부도 워커 호출로 결정).
 2. `APP/editor-json.rs` `build`의 CSS 분기에서 `Models { symbols: Some(..), folds }`로 바꾸고 `provides_symbols`(56줄)에 css/scss를 추가합니다.
 3. `[A]` `css_tests`에 고정 줄: 20줄 넘는 규칙 안으로 스크롤 → 고정 줄에 선택자 이름.
+4. 갱신(2026-11-09): 완료. Monaco CSS 워커는 `findDocumentSymbols`(=`findSymbolInformations`, 평면 SymbolInformation)를 부르고 어댑터가 range=selectionRange인 평면 목록으로 바꾸므로 `ED/css-symbols.rs`도 평면입니다. 앱은 `APP/editor-css.rs` `models`에서 심볼·접기를 함께 공급. 실제 App 2건(CSS 고정 줄·media, SCSS 변수·mixin·function).
 
 **C3 CSS 선택 확장**: `ED/css-selection.rs`로 `cssSelectionRange.js` 이식, `APP/editor-selection-ranges.rs`의 `is_builtin`(165줄)·`builtin_ranges`(169줄)에 css/scss 분기를 추가합니다(HTML 선례). `[A]` 스마트 선택 확장/축소.
+갱신(2026-11-09): 완료. oracle `EDT/fixtures/css-services-oracle.mjs` 93사례의 모든 위치 범위 사슬 일치, 실제 App 1건(값→선언→규칙 확장과 축소).
 
 **C4 CSS 탐색**: 하이라이트·정의·참조·rename은 앱에 "내장 공급자" 경로가 없습니다(JSON에도 없음).
 1. 하이라이트: `APP/editor-highlights.rs`의 `Consumer::submit`(821줄)은 LSP 공급자가 없으면 단어 기준 텍스트 공급자 `textual`(289줄)로 대체합니다. 원본 Monaco는 언어 지정 공급자(내장)가 `*` 수준보다 앞이므로 css/scss/html이면 worker에서 내장 결과를 먼저 쓰도록 분기를 추가합니다. 구현 전에 `MON/editor/contrib/wordHighlighter/browser/wordHighlighter.js`의 공급자 그룹 처리를 읽어 "내장이 빈 배열을 주면 텍스트로 넘어가는지"를 확인하고 그대로 따릅니다.
 2. 정의·참조: `APP/symbol-location-host.rs`·`editor-locations.rs`의 위치 공급 경로에 내장 결과를 합칩니다(같은 문서 안 위치만 나옴).
 3. rename: `APP/editor-rename-controller.rs`에 내장 공급을 추가합니다(prepare 여부는 원본 `cssNavigation.js`를 확인해 따름).
 4. `[C]` core 각 함수, `[A]` 변수 위 F2 → 같은 문서의 모든 참조 변경·undo 1회.
+5. 갱신(2026-11-09): 완료. `ED/css-navigation.rs`(하이라이트·정의, oracle 모든 위치 일치), 하이라이트는 `APP/editor-highlights.rs` 내장 worker(빈 결과도 그대로, 원본 `wordHighlighter.js` 41~58줄), 정의·참조는 `APP/lsp.rs` `location_providers`에 CSS 내장 identity·`APP/lsp-symbol-locations.rs`가 LSP 뒤 내장 그룹(파일 문서만), rename은 `APP/editor-rename-controller.rs` `providers`(원본 `RenameAdapter`에 prepare가 없어 단어 위치로 시작). CSS 링크는 `cssMode.js`가 등록하지 않아 원본에 없습니다. 실제 App 3건(`QA/2026-11-09-native-lane-editor-langsvc-css-services.md`).
 
 **C5 CSS 진단**: `ED/css-lint.rs`로 `lint.js`·`lintRules.js`를 이식하고 기본 심각도 표(`css/register.js` 37~59줄)를 상수로 둡니다. 파서 오류도 진단에 넣습니다(`validate: true`). 앱은 `APP/editor-json-validation.rs`처럼 500ms 지연 worker로 계산하고 `self.lsp_diagnostics.publish_builtin(&snapshot, markers, title)`로 게시합니다. 주의: `retain_builtin(&self.store, self.editor_json_validation.documents())`(`APP/domains/editor.rs` 2611~2612줄)는 넘긴 집합 밖의 내장 진단을 지우므로 CSS 검증 문서를 합친 집합을 넘깁니다(4절 함정 5). `[A]` 빈 규칙 경고·알 수 없는 속성 경고·`#ff` 길이 오류가 Problems·밑줄에 나타남.
+갱신(2026-11-09): 완료. 파일은 `ED/css-lint.rs` 대신 `ED/css-validation.rs`(파서 오류+lint, 원본 `doValidation` 135사례 일치), 자료 표는 `docs/utils/2026-11-09-css-web-data.mjs` → `ED/web-data/css-data.rs`. 앱은 새 상태를 만들지 않고 `APP/editor-json-validation.rs`가 css/scss 문서도 검증해 `retain_builtin` 집합 함정을 피했습니다. 원본 파서가 길이 3·4·6·8 hex만 `HexColorValue`로 만들어 `hexColorLength`는 원본에서 나오지 않으므로(`#ff`는 파서 오류) `[A]`는 파서 오류로 대체했습니다.
 
 **C6 CSS 색**: `findDocumentColors`·`getColorPresentations`를 `ED/css-colors.rs`로 이식합니다(`ED/color.rs`의 `Rgba`·`format_*` 재사용). 표시는 3.16 D.
+갱신(2026-11-09): core 완료. `ED/css-colors.rs` `document_colors`·`color_presentations`(원본은 `Rgba`의 8bit 정규화가 아니라 0~1 실수와 `Math.round`·JS 숫자 문자열을 쓰므로 `color::DocumentColor`와 자체 변환을 씀, oracle 105사례+표현 9 일치). 앱 연결은 소비자인 3.16 D와 함께 합니다.
 
 **C7 CSS 완성·hover**
 1. 자료 표 생성: bun 스크립트(`docs/utils/<날짜>-css-web-data.mjs`)로 `MEXT/vscode-css-languageservice/lib/esm/data/webCustomData.js`를 읽어 `ED/web-data/css-data.rs`(속성·at-rule·의사 클래스/요소의 이름·설명·restrictions·values·browsers)를 생성합니다. MIT 출처를 파일 머리에 넣고 `<ROOT>/THIRD_PARTY_LICENSES.md`를 확인합니다. 실행은 `bun <절대 경로>` 한 줄이며 lane workflow는 bun을 허용하지 않으므로 작업 지시에서 허용되는지 먼저 확인합니다.
 2. `ED/css-completion.rs`·`ED/css-hover.rs` 이식, 완성 트리거 `/ - :`. 앱 공급은 JSON 완성 공급(`APP/editor-completion-json.rs`: 별도 worker·provider group으로 외부 LSP와 병합)을 복제해 `APP/editor-completion-css.rs`로 둡니다. hover는 J1 구조를 재사용합니다.
 3. `[C]` 속성 이름·값 완성, `[A]` `.a{col` 뒤 Trigger → `color` 후보·수락.
+갱신(2026-11-09): 완료. 자료 표는 같은 생성기(`docs/utils/2026-11-09-css-web-data.mjs`, 생성 뒤 `cargo fmt`)가 원본 `getEntryDescription` markdown·relevance·restrictions·값·builtinData·scssCompletion 표까지 만듭니다. core `ED/css-completion.rs`·`ED/css-hover.rs`(selectorPrinting 포함)는 oracle `EDT/fixtures/css-completion-oracle.mjs`로 `doComplete` 126사례 6,712위치·`doHover` 111사례 5,977위치 전부 일치. 앱은 JSON 완성 worker를 공유하는 `APP/editor-completion-css.rs`(트리거 `/ - :`, `editor-completion-provider.rs` `triggers`)와 J1 구조의 `APP/editor-documentation-css.rs`. `[A]`는 `.a{colo}`(Monaco 순위에서 `color`가 첫 후보) 수락 → `color: ;`·값 완성 재요청·undo, SCSS 선택자 명시도·속성 설명 hover(`QA/2026-11-09-native-lane-editor-langsvc-css-complete-format.md`).
 
 **C8 `<style>` 120열**: `ED/css-format.rs`에 `wrap_line_length` 옵션 경로를 추가 이식하고 HTML 포맷이 `<style>` 내용을 넘길 때 120을 전달합니다(`ED/html-format.rs`의 css custom beautifier 호출 지점, `css_format::beautify`는 이미 `pub(crate)`). `[C]` 120열 넘는 선언 줄이 감싸짐, CSS 파일 자체 포맷은 여전히 감싸지 않음.
+갱신(2026-11-09): 이 절의 전제가 틀렸습니다. 원본도 감싸지 않습니다(3.6 갱신 참조, Monaco HTML 포맷 oracle 8사례와 native 일치). 구현 변경 없이 닫았습니다.
 
 **H1~H3 HTML 하이라이트·링크·rename**: core는 `ED/html-parser.rs`의 `find_node_at`과 scanner로 이식합니다(`ED/html-highlighting.rs`, `ED/html-links.rs`, `ED/html-rename.rs`). 앱 공급 경로는 C4와 같은 구조를 공유합니다. 링크는 3.16 B의 링크 표시·열기에 공급자로 합칩니다(원본 `getLinks`는 모든 링크 공급자 결과를 합침). `[A]` `<div>` 시작 태그 위 커서 → 끝 태그 이름도 하이라이트, F2로 `div`→`section` 바꾸면 두 태그 모두 변경.
+갱신(2026-11-09): H1·H3 완료(`ED/html-highlighting.rs`·`html-rename.rs`, 앱은 `APP/editor-highlights.rs` 내장 worker `native-html-highlights`와 `APP/editor-rename-controller.rs` 문서별 내장 공급자, 실제 App 2건). H2는 하지 않았습니다: 소비자인 3.16 B 링크 UI(`APP/editor-links.rs`)가 editor lane 소유로 아직 없고, 원본 target은 `findDocumentLinks(document, null)`의 `vscode-uri` 정리 규칙을 따라야 하므로 3.16 B와 함께 합니다(`ED/lib.rs`의 `html_links` 선언 제거, `QA/2026-11-09-native-lane-editor-langsvc-html.md`).
 
 **H4 HTML 완성·hover**: C7과 같은 자료 생성(`languageFacts/data/webCustomData.js` → `ED/web-data/html-data.rs`). 자료 없이 되는 닫는 태그 완성(`</` → 열린 태그)도 같은 파일입니다. 트리거 `. : < " = /`.
+갱신(2026-11-09): 완료. 생성기 `docs/utils/2026-11-10-html-web-data.mjs`(태그·전역 속성·값 집합·`;` 문자 참조, 생성 뒤 `cargo fmt`), core `ED/html-completion.rs`·`ED/html-hover.rs`, 앱 `APP/editor-completion-html.rs`·`APP/editor-documentation-html.rs`. oracle `EDT/fixtures/html-services-oracle.mjs`(완성·hover·하이라이트·rename 28사례 991위치 원본 일치, `EDT/html-language-services.rs`), 실제 App 2건(닫는 태그 완성 수락·undo, 끝 태그·문자 참조 hover).
 
 #### E6 TS/JS 내장 서비스 — 방식 비교(사용자 허락 필요)
 
@@ -705,6 +722,7 @@ J1~J3, C1~C8, H1~H4, E6(또는 결정 4가 정한 축소 범위)이 모두 닫�
 #### (g) 막는 요소
 - E6: 새 의존·플랫폼 framework 사용자 허락(`DEC` 보류 표 첫 행). 허락 전에는 E6을 구현하지 않습니다.
 - C7·H4: bun 실행 허락(자료 표 생성). 허락이 없으면 그 하위 묶음만 보류하고 나머지를 진행합니다.
+- 갱신(2026-11-09): editor-langsvc lane 작업 지시에서 oracle·web 자료 표 생성용 bun 실행(`bun <worktree 안 .mjs 절대 경로>`, 메인 저장소 `node_modules` 절대 경로 읽기 전용)이 허용되어 이 막는 요소는 해소됐습니다.
 
 ### 3.8 editor-72 Markdown 미리보기 분할
 
@@ -996,6 +1014,7 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 **(f) 완료 판정**: 새 행 complete, editor-57 C6·J2의 표시 근거 공유.
 
 **(g) 막는 요소**: CSS 색 공급(C6)은 CSS 파서(C1) 뒤. 기본 공급자 부분은 지금 바로 가능합니다.
+갱신(2026-11-09): 기능표 editor-91로 등록됨, missing. CSS 색 core(C6)는 생겼고 막는 요소는 없습니다. 앱 계산·견본 주입·선택기·J2는 미착수(`QA/2026-11-09-native-lane-editor-langsvc-css-services.md` "3.16 D" 절).
 
 #### E. 사양 1.4 목록 밖의 추가 발견(메인 확인 필요)
 

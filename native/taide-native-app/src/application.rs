@@ -1586,7 +1586,10 @@ impl NativeApplication {
                                     .zip(editor_project)
                                     .is_some_and(|(document, project)| {
                                         self.lsp.as_ref().is_some_and(|lsp| {
-                                            !lsp.rename_providers(project, &document).is_empty()
+                                            !crate::editor_rename_controller::providers(
+                                                lsp, project, &document,
+                                            )
+                                            .is_empty()
                                         })
                                     });
                         }
