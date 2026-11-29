@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use egui::{FontFamily, Margin, RichText, Stroke, Ui};
-use taide_native_editor::documentation::{Alignment, Block, Inline, RichDocument};
+use taide_native_editor::documentation::{Alignment, Block, Inline, RichDocument, Span};
 
 use super::{Colors, Provider, TextWeight, inlines};
 use crate::editor_surface::EditorAppearance;
@@ -31,6 +31,11 @@ pub(super) const CORNER_RADIUS: u8 = 4;
 pub(super) const INLINE_CODE_PADDING: Margin = Margin::symmetric(4, 2);
 const CELL_PADDING: Margin = Margin::symmetric(8, 4);
 const CELL_BORDER: f32 = 1.0;
+const CLOSED_MARKER: &str = "\u{25b8} ";
+const OPEN_MARKER: &str = "\u{25be} ";
+const DOCUMENT_TAG: &str = "taide-markdown-preview-document";
+const DETAILS_STATE: &str = "details-open";
+const DETAILS_SUMMARY: &str = "details-summary";
 const CJK_BREAK_RANGES: &[std::ops::RangeInclusive<char>] = &[
     '\u{4e00}'..='\u{9fff}',
     '\u{3400}'..='\u{4dbf}',
@@ -128,14 +133,40 @@ fn inline_widths(
     let code_padding = f32::from(INLINE_CODE_PADDING.left) + f32::from(INLINE_CODE_PADDING.right);
     let (job, _) = super::inline_job(ui, cell, appearance, font_size, weight, true);
     let (mut min, mut max) = text_widths(ui, job);
-    for (index, inline) in cell.iter().enumerate() {
-        if let Inline::Text(span) = inline
-            && span.style.code
-            && span.code_element.is_some()
-            && !matches!(index.checked_sub(1).and_then(|previous| cell.get(previous)), Some(Inline::Text(previous)) if previous.code_element == span.code_element && previous.style.code)
+    let parents = super::code::parents(cell);
+    let mut previous = Vec::new();
+    for inline in cell {
+        let chain = match inline {
+            Inline::Text(span) if span.style.code => span
+                .code_element
+                .map(|element| super::code::chain(&parents, element))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let starts = chain
+            .iter()
+            .filter(|element| !previous.contains(*element))
+            .count();
+        min += code_padding * starts as f32;
+        max += code_padding * starts as f32;
+        previous = chain;
+        if let Inline::Input {
+            kind,
+            value,
+            size: columns,
+            ..
+        } = inline
         {
-            min += code_padding;
-            max += code_padding;
+            let width = super::input_width(
+                ui,
+                *kind,
+                value,
+                *columns,
+                super::inline_font(ui, Default::default(), appearance, font_size, weight, true),
+                true,
+            );
+            min = min.max(width);
+            max += width;
         }
     }
     (min, max)
@@ -199,6 +230,22 @@ fn block_widths(
             Block::Quote(contents) => {
                 let (min, max) = block_widths(ui, contents, appearance, provider);
                 (min + f32::from(QUOTE_INDENT), max + f32::from(QUOTE_INDENT))
+            }
+            Block::Details {
+                summary,
+                body,
+                open,
+            } => {
+                let (min, max) = inline_widths(
+                    ui,
+                    &summary_contents(summary, *open),
+                    appearance,
+                    provider,
+                    FONT_SIZE,
+                    TextWeight::Normal,
+                );
+                let (body_min, body_max) = block_widths(ui, body, appearance, provider);
+                (min.max(body_min), max.max(body_max))
             }
             Block::List { items, .. } => items
                 .iter()
@@ -563,7 +610,7 @@ fn can_prefix(block: &Block) -> bool {
                 && values.iter().all(|value| match value {
                     Inline::Text(span) => !span.style.code,
                     Inline::Break => true,
-                    Inline::Image { .. } => false,
+                    Inline::Image { .. } | Inline::Input { .. } => false,
                 })
         }
         _ => false,
@@ -602,6 +649,19 @@ fn first_baseline(ui: &Ui, contents: &[Block], appearance: &EditorAppearance, wi
                 0.0,
             )
         }
+        Some(Block::Details { summary, open, .. }) => (
+            super::inline_job(
+                ui,
+                &summary_contents(summary, *open),
+                appearance,
+                FONT_SIZE,
+                TextWeight::Normal,
+                true,
+            )
+            .0,
+            LINE_HEIGHT,
+            0.0,
+        ),
         Some(Block::Code { text, style, .. }) => (
             egui::text::LayoutJob::simple(
                 text.clone(),
@@ -709,7 +769,80 @@ fn flow_blocks_with_prefix(
             ui.add_space(previous_margin.max(edges.top));
         }
         is_first = false;
+        let mut details_bottom = None;
         let shown = ui.push_id(index, |ui| match block {
+            Block::Details {
+                summary,
+                body,
+                open,
+            } => {
+                let state = ui.id().with(DETAILS_STATE);
+                let document = ui
+                    .stack()
+                    .iter()
+                    .find_map(|frame| frame.tags().get_downcast::<egui::Id>(DOCUMENT_TAG).copied());
+                let pass = ui.ctx().cumulative_pass_nr();
+                let is_open = ui
+                    .data(|data| data.get_temp::<DetailsState>(state))
+                    .filter(|rendered| {
+                        rendered.document == document && rendered.pass >= pass.saturating_sub(1)
+                    })
+                    .map_or(*open, |rendered| rendered.is_open);
+                let label = summary
+                    .iter()
+                    .filter_map(|inline| match inline {
+                        Inline::Text(span) => Some(span.text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<String>();
+                let summary = ui
+                    .scope(|ui| {
+                        inline_contents(
+                            ui,
+                            &summary_contents(summary, is_open),
+                            appearance,
+                            colors,
+                            provider,
+                            FONT_SIZE,
+                            LINE_HEIGHT,
+                            TextWeight::Normal,
+                        )
+                    })
+                    .response;
+                let row =
+                    egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), summary.rect.y_range());
+                let response = ui.interact(
+                    summary.rect.union(row),
+                    ui.id().with(DETAILS_SUMMARY),
+                    egui::Sense::click(),
+                );
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_role(egui::accesskit::Role::DisclosureTriangle);
+                    node.set_label(label);
+                    node.set_expanded(is_open);
+                });
+                let clicked = response.clicked();
+                if clicked {
+                    ui.ctx().request_repaint();
+                }
+                ui.data_mut(|data| {
+                    data.insert_temp(
+                        state,
+                        DetailsState {
+                            document,
+                            pass,
+                            is_open: is_open != clicked,
+                        },
+                    )
+                });
+                details_bottom = Some(0.0);
+                if is_open {
+                    let body_edges = flow::group(body);
+                    ui.add_space(body_edges.top);
+                    flow_blocks(ui, body, appearance, colors, provider, true);
+                    details_bottom = Some(body_edges.bottom);
+                }
+            }
             Block::Inline(contents) => {
                 if index == 0
                     && let Some(checked) = prefix
@@ -1132,11 +1265,48 @@ fn flow_blocks_with_prefix(
         if let Some(block_rects) = block_rects.as_deref_mut() {
             block_rects.push(shown.response.rect);
         }
-        previous_margin = edges.bottom;
+        previous_margin = details_bottom.unwrap_or(edges.bottom);
     }
     if !trim_edges {
         ui.add_space(previous_margin);
     }
+}
+
+#[derive(Clone, Copy)]
+struct DetailsState {
+    document: Option<egui::Id>,
+    pass: u64,
+    is_open: bool,
+}
+
+fn summary_contents(summary: &[Inline], open: bool) -> Vec<Inline> {
+    let marker = Inline::Text(Span {
+        text: if open { OPEN_MARKER } else { CLOSED_MARKER }.into(),
+        ..Default::default()
+    });
+    std::iter::once(marker)
+        .chain(summary.iter().cloned())
+        .collect()
+}
+
+fn has_details(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Details { .. } => true,
+        Block::Quote(blocks) => has_details(blocks),
+        Block::List { items, .. } => items.iter().any(|item| has_details(&item.blocks)),
+        Block::Table {
+            layout: Some(layout),
+            ..
+        } => {
+            layout.caption_blocks.as_deref().is_some_and(has_details)
+                || layout
+                    .cells
+                    .iter()
+                    .flatten()
+                    .any(|cell| cell.blocks.as_deref().is_some_and(has_details))
+        }
+        _ => false,
+    })
 }
 
 pub(super) fn show(
@@ -1146,7 +1316,11 @@ pub(super) fn show(
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
 ) -> Vec<egui::Rect> {
-    ui.scope(|ui| {
+    let mut stack = egui::UiStackInfo::default();
+    if has_details(&document.blocks) {
+        stack = stack.with_tag_value(DOCUMENT_TAG, egui::Id::new(&document.blocks));
+    }
+    ui.scope_builder(egui::UiBuilder::new().ui_stack_info(stack), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut block_rects = Vec::with_capacity(document.blocks.len());
         flow_blocks_with_prefix(

@@ -34,7 +34,7 @@ pub(super) fn show_with_prefix(
     if (alignment == Align::Min && prefix.is_none())
         || contents.iter().any(|inline| match inline {
             Inline::Text(span) => span.style.code,
-            Inline::Image { .. } => true,
+            Inline::Image { .. } | Inline::Input { .. } => true,
             Inline::Break => false,
         })
     {
@@ -79,7 +79,7 @@ pub(super) fn show_with_prefix(
                 );
                 character_count += 1;
             }
-            Inline::Image { .. } => unreachable!(),
+            Inline::Image { .. } | Inline::Input { .. } => unreachable!(),
         }
     }
     if prefix.is_some()

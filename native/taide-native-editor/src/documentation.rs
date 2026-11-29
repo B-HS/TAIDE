@@ -69,6 +69,13 @@ pub enum Block {
         layout: Option<TableLayout>,
     },
     Rule,
+    /// A `<details>` disclosure: `summary` is its first `<summary>` child and `open` mirrors the
+    /// `open` attribute the preview starts from whenever the rendered document changes.
+    Details {
+        summary: Vec<Inline>,
+        body: Vec<Block>,
+        open: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -208,6 +215,22 @@ pub enum Inline {
         dimensions: ImageDimensions,
     },
     Break,
+    /// A raw HTML `<input>`; `size` is the text field width in characters.
+    Input {
+        kind: InputKind,
+        checked: bool,
+        value: String,
+        placeholder: String,
+        size: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InputKind {
+    Text,
+    Button,
+    Checkbox,
+    Radio,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -222,6 +245,8 @@ pub struct Span {
     pub style: Style,
     pub link: Option<Link>,
     pub code_element: Option<usize>,
+    /// The `code_element` of the `<code>` element that directly encloses this span's element.
+    pub code_parent: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

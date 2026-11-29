@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use dom_query::{Document, NodeRef};
 use taide_model::error::AppResult;
 use taide_native_editor::documentation::{
-    Block, ImageDimensions, Inline, Link, ListItem, ListMarkerStyle, RichDocument, Span, Style,
+    Block, ImageDimensions, Inline, InputKind, Link, ListItem, ListMarkerStyle, RichDocument, Span,
+    Style,
 };
 use url::Url;
 
@@ -11,6 +12,8 @@ use url::Url;
 mod table;
 
 const MAX_DEPTH: usize = 128;
+const DEFAULT_INPUT_SIZE: u32 = 20;
+const PASSWORD_MASK: &str = "\u{2022}";
 const BLOCK_TAGS: &[&str] = &[
     "html",
     "body",
@@ -36,6 +39,7 @@ const BLOCK_TAGS: &[&str] = &[
     "aside",
     "figure",
     "figcaption",
+    "details",
 ];
 const REMOVED_TAGS: &[&str] = &[
     "script", "style", "iframe", "object", "embed", "template", "base", "link", "meta", "noscript",
@@ -119,11 +123,13 @@ fn append(
     style: Style,
     link: Option<Link>,
     code_element: Option<usize>,
+    code_parent: Option<usize>,
 ) {
     if let Some(Inline::Text(previous)) = contents.last_mut()
         && previous.style == style
         && previous.link == link
         && previous.code_element == code_element
+        && previous.code_parent == code_parent
     {
         previous.text.push_str(text);
         return;
@@ -133,7 +139,42 @@ fn append(
         style,
         link,
         code_element,
+        code_parent,
     }));
+}
+
+fn input(node: NodeRef<'_>) -> Option<Inline> {
+    let value = node
+        .attr("value")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let (kind, value) = match node
+        .attr("type")
+        .map(|kind| kind.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("hidden") => return None,
+        Some("checkbox") => (InputKind::Checkbox, String::new()),
+        Some("radio") => (InputKind::Radio, String::new()),
+        Some("button" | "submit" | "reset") => (InputKind::Button, value),
+        Some("password") => (InputKind::Text, PASSWORD_MASK.repeat(value.chars().count())),
+        _ => (InputKind::Text, value),
+    };
+    Some(Inline::Input {
+        kind,
+        checked: matches!(kind, InputKind::Checkbox | InputKind::Radio) && node.has_attr("checked"),
+        value,
+        placeholder: node
+            .attr("placeholder")
+            .map(|placeholder| placeholder.to_string())
+            .unwrap_or_default(),
+        size: node
+            .attr("size")
+            .and_then(|size| integer(&size))
+            .and_then(|size| u32::try_from(size).ok())
+            .filter(|size| *size > 0)
+            .unwrap_or(DEFAULT_INPUT_SIZE),
+    })
 }
 
 fn inlines(
@@ -143,6 +184,7 @@ fn inlines(
     mut link: Option<Link>,
     output: &mut Vec<Inline>,
     mut code_element: Option<usize>,
+    mut code_parent: Option<usize>,
     next_code_element: &mut usize,
 ) {
     if node.is_text() {
@@ -160,7 +202,7 @@ fn inlines(
                 space = false;
             }
         }
-        append(output, &collapsed, style, link, code_element);
+        append(output, &collapsed, style, link, code_element, code_parent);
         return;
     }
     let tag = name(node);
@@ -173,6 +215,7 @@ fn inlines(
         "del" | "s" | "strike" => style.strike = true,
         "code" => {
             style.code = true;
+            code_parent = code_element;
             code_element = Some(*next_code_element);
             *next_code_element += 1;
         }
@@ -193,7 +236,11 @@ fn inlines(
             output.push(Inline::Break);
             return;
         }
-        "input" => return,
+        "input" if is_task_checkbox(node) => return,
+        "input" => {
+            output.extend(input(node));
+            return;
+        }
         "img" => {
             let alt = node
                 .attr("alt")
@@ -203,7 +250,7 @@ fn inlines(
                 .attr("src")
                 .and_then(|source| target(&source, base, true))
             else {
-                append(output, &alt, style, link, code_element);
+                append(output, &alt, style, link, code_element, code_parent);
                 return;
             };
             output.push(Inline::Image {
@@ -231,6 +278,7 @@ fn inlines(
             link.clone(),
             output,
             code_element,
+            code_parent,
             next_code_element,
         );
     }
@@ -249,6 +297,7 @@ fn contents(node: NodeRef<'_>, base: Option<&Url>, bold: bool) -> Vec<Inline> {
             },
             None,
             &mut output,
+            None,
             None,
             &mut next_code_element,
         );
@@ -270,7 +319,7 @@ fn flush(blocks: &mut Vec<Block>, contents: &mut Vec<Inline>) {
     }
 }
 
-fn checkbox(node: NodeRef<'_>) -> Option<bool> {
+fn checkbox(node: NodeRef<'_>) -> Option<NodeRef<'_>> {
     for child in node.children_it(false) {
         match name(child).as_str() {
             "input"
@@ -278,7 +327,7 @@ fn checkbox(node: NodeRef<'_>) -> Option<bool> {
                     .attr("type")
                     .is_some_and(|value| value.eq_ignore_ascii_case("checkbox")) =>
             {
-                return Some(child.has_attr("checked"));
+                return Some(child);
             }
             "p" => {
                 if let Some(checked) = checkbox(child) {
@@ -289,6 +338,31 @@ fn checkbox(node: NodeRef<'_>) -> Option<bool> {
         }
     }
     None
+}
+
+fn is_task_checkbox(node: NodeRef<'_>) -> bool {
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    let item = if name(parent) == "p" {
+        parent.parent()
+    } else {
+        Some(parent)
+    };
+    item.filter(|item| {
+        name(*item) == "li"
+            && item
+                .parent()
+                .is_some_and(|list| matches!(name(list).as_str(), "ul" | "ol"))
+    })
+    .and_then(checkbox)
+    .is_some_and(|task| task.id == node.id)
+}
+
+fn summary(details: NodeRef<'_>) -> Option<NodeRef<'_>> {
+    details
+        .children_it(false)
+        .find(|node| name(*node) == "summary")
 }
 
 fn integer(value: &str) -> Option<i64> {
@@ -349,6 +423,12 @@ fn anchored_blocks(
         if REMOVED_TAGS.contains(&tag.as_str()) || child.has_attr("hidden") {
             continue;
         }
+        if tag == "summary"
+            && name(node) == "details"
+            && summary(node).is_some_and(|summary| summary.id == child.id)
+        {
+            continue;
+        }
         if !BLOCK_TAGS.contains(&tag.as_str()) {
             if let Some(anchors) = anchors.as_deref_mut() {
                 anchors.subtree(child, output.len());
@@ -363,6 +443,7 @@ fn anchored_blocks(
                 None,
                 &mut pending,
                 None,
+                None,
                 &mut next_code_element,
             );
             continue;
@@ -371,7 +452,7 @@ fn anchored_blocks(
         if let Some(anchors) = anchors.as_deref_mut() {
             match tag.as_str() {
                 "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "pre" | "ul"
-                | "ol" | "table" | "hr" => anchors.subtree(child, output.len()),
+                | "ol" | "table" | "hr" | "details" => anchors.subtree(child, output.len()),
                 _ => anchors.element(child, output.len()),
             }
         }
@@ -441,7 +522,7 @@ fn anchored_blocks(
                             ordinal.saturating_add(1)
                         };
                         Ok(ListItem {
-                            checked: checkbox(item),
+                            checked: checkbox(item).map(|input| input.has_attr("checked")),
                             ordinal: number,
                             marker_style,
                             blocks: blocks(item, base, bold)?,
@@ -459,6 +540,13 @@ fn anchored_blocks(
             }
             "table" => output.push(table::parse(child, base, bold)?),
             "hr" => output.push(Block::Rule),
+            "details" => output.push(Block::Details {
+                summary: summary(child)
+                    .map(|summary| contents(summary, base, bold))
+                    .unwrap_or_default(),
+                body: blocks(child, base, bold)?,
+                open: child.has_attr("open"),
+            }),
             _ => {
                 let mut nested = anchors.is_some().then(Anchors::default);
                 let children = anchored_blocks(child, base, bold, nested.as_mut())?;

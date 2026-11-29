@@ -224,6 +224,7 @@ fn append_text(inlines: &mut Vec<Inline>, text: &str, style: Style, link: Option
         style,
         link,
         code_element: None,
+        code_parent: None,
     }));
 }
 
@@ -294,6 +295,7 @@ fn finish(frames: &mut Vec<Frame>) {
                     Inline::Text(span) => span.text,
                     Inline::Break => "\n".into(),
                     Inline::Image { alt, .. } => alt,
+                    Inline::Input { value, .. } => value,
                 })
                 .collect::<String>();
             if source.is_empty() {

@@ -561,3 +561,118 @@ fn markdown의_html_제목_강조_상대_링크와_이미지는_구조로_표시
     assert!(contents.iter().any(|inline| matches!(inline, Inline::Image { source, alt, .. } if source == "file:///synthetic/project/docs/image.png" && alt == "diagram")));
     assert!(!format!("{document:?}").contains("hidden"));
 }
+
+#[test]
+fn 중첩_code는_안쪽_요소에_바깥_요소_식별자를_남긴다() {
+    let document = parse(
+        "<p><code>outer <code>inner <code>deep</code></code> tail</code> <code>next</code></p>",
+        None,
+    )
+    .unwrap();
+    let Block::Paragraph(contents) = &document.blocks[0] else {
+        panic!("expected paragraph")
+    };
+    let spans = contents
+        .iter()
+        .filter_map(|inline| match inline {
+            Inline::Text(span) if span.style.code => {
+                Some((span.text.as_str(), span.code_element, span.code_parent))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        spans,
+        [
+            ("outer ", Some(0), None),
+            ("inner ", Some(1), Some(0)),
+            ("deep", Some(2), Some(1)),
+            (" tail", Some(0), None),
+            ("next", Some(3), None),
+        ]
+    );
+}
+
+#[test]
+fn raw_input은_종류별_값과_크기를_보존하고_작업_목록_checkbox는_한번만_표시한다() {
+    use taide_native_editor::documentation::InputKind;
+    const DEFAULT_SIZE: u32 = 20;
+    const SHORT_SIZE: u32 = 5;
+    let document = parse(
+        "<p>a <input type='text' value='typed' placeholder='hint' size='5'><input value='plain' size='0'><input type='PASSWORD' value='abc'><input type='hidden' value='secret'><input type='checkbox' checked><input type='radio'><input type='submit' value='Send'></p>\n\n- [x] done <input type='checkbox'>\n",
+        None,
+    )
+    .unwrap();
+    let Block::Paragraph(contents) = &document.blocks[0] else {
+        panic!("expected paragraph")
+    };
+    let inputs = contents
+        .iter()
+        .filter_map(|inline| match inline {
+            Inline::Input {
+                kind,
+                checked,
+                value,
+                placeholder,
+                size,
+            } => Some((*kind, *checked, value.as_str(), placeholder.as_str(), *size)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        inputs,
+        [
+            (InputKind::Text, false, "typed", "hint", SHORT_SIZE),
+            (InputKind::Text, false, "plain", "", DEFAULT_SIZE),
+            (
+                InputKind::Text,
+                false,
+                "\u{2022}\u{2022}\u{2022}",
+                "",
+                DEFAULT_SIZE
+            ),
+            (InputKind::Checkbox, true, "", "", DEFAULT_SIZE),
+            (InputKind::Radio, false, "", "", DEFAULT_SIZE),
+            (InputKind::Button, false, "Send", "", DEFAULT_SIZE),
+        ]
+    );
+    assert!(!format!("{document:?}").contains("secret"));
+    let Block::List { items, .. } = &document.blocks[1] else {
+        panic!("expected task list")
+    };
+    assert_eq!(items[0].checked, Some(true));
+    let inputs = format!("{:?}", items[0].blocks);
+    assert_eq!(inputs.matches("Input {").count(), 1, "{inputs}");
+    assert!(inputs.contains("checked: false"));
+}
+
+#[test]
+fn details는_첫_summary와_나머지_본문과_open_속성을_블록으로_보존한다() {
+    let document = parse(
+        "<details open><summary>More <b>info</b></summary><p>Body</p>loose text<summary>second</summary></details>\n\n<details><p>no summary</p></details>\n",
+        None,
+    )
+    .unwrap();
+    let Block::Details {
+        summary,
+        body,
+        open,
+    } = &document.blocks[0]
+    else {
+        panic!("expected details: {:?}", document.blocks)
+    };
+    assert!(*open);
+    assert!(
+        matches!(summary.as_slice(), [Inline::Text(more), Inline::Text(info)] if more.text == "More " && info.text == "info" && info.style.bold)
+    );
+    assert!(
+        matches!(&body[0], Block::Paragraph(contents) if matches!(&contents[0], Inline::Text(span) if span.text == "Body"))
+    );
+    assert!(
+        matches!(&body[1], Block::Inline(contents) if contents.iter().any(|inline| matches!(inline, Inline::Text(span) if span.text.contains("second"))))
+    );
+    assert!(matches!(
+        &document.blocks[1],
+        Block::Details { summary, body, open: false } if summary.is_empty() && body.len() == 1
+    ));
+}
