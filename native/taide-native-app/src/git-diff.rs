@@ -23,6 +23,9 @@ const DISABLED_FOREGROUND_DARK: Color32 =
     Color32::from_rgba_unmultiplied_const(0xcc, 0xcc, 0xcc, 0x80);
 const DISABLED_FOREGROUND_LIGHT: Color32 =
     Color32::from_rgba_unmultiplied_const(0x61, 0x61, 0x61, 0x80);
+const OVERVIEW_BACKGROUND_DARK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 3);
+const OVERVIEW_BACKGROUND_LIGHT: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 8);
+const OVERVIEW_ALPHA_FACTOR: u8 = 2;
 pub(crate) const FAILED_TEXT_SIZE: f32 = 14.0;
 pub(crate) const ORIGINAL_WINDOW: &str = "taide-diff-original";
 pub(crate) const MODIFIED_WINDOW: &str = "taide-diff-modified";
@@ -38,6 +41,15 @@ pub(crate) struct Appearance {
 impl Appearance {
     pub(crate) fn new(theme: &ResolvedTheme) -> AppResult<Self> {
         let color = |key| presentation::color(theme, key);
+        let overview = |key| {
+            let [red, green, blue, alpha] = color(key)?.to_srgba_unmultiplied();
+            AppResult::Ok(Color32::from_rgba_unmultiplied(
+                red,
+                green,
+                blue,
+                alpha.saturating_mul(OVERVIEW_ALPHA_FACTOR),
+            ))
+        };
         Ok(Self {
             colors: Colors {
                 inserted_line: color("diff.insertedLineBackground")?,
@@ -69,6 +81,14 @@ impl Appearance {
                     ThemeType::Light => DISABLED_FOREGROUND_LIGHT,
                 },
                 toggled_background: color("button.primaryBackground")?,
+                inserted_overview: overview("diff.insertedBackground")?,
+                removed_overview: overview("diff.removedBackground")?,
+                overview_background: match theme.theme_type {
+                    ThemeType::Dark => OVERVIEW_BACKGROUND_DARK,
+                    ThemeType::Light => OVERVIEW_BACKGROUND_LIGHT,
+                },
+                viewport: color("scrollbar.thumb")?,
+                viewport_hover: color("scrollbar.thumbHover")?,
             },
             background: color("editor.background")?,
             error: color("statusIndicator.error")?,

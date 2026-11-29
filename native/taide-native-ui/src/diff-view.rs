@@ -13,7 +13,7 @@ use taide_native_editor::diff_refine::{self, LineRange, RangeMapping, TextPositi
 use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::document_symbols::{DocumentSymbols, SymbolKind};
 use taide_native_editor::store::EditorStore;
-use taide_native_editor::view::{ScrollPosition, ViewId};
+use taide_native_editor::view::{ScrollPosition, SelectionSet, ViewId};
 
 use crate::editor_geometry::EditorGeometry;
 use crate::editor_row_text::{RowColumns, RowText, RowTokens};
@@ -106,6 +106,13 @@ const EDGE_HIGHLIGHT_INSET: f32 = 4.0;
 const EDGE_HIGHLIGHT_HEIGHT: f32 = 4.0;
 const SHADOW_DEPTH: f32 = 4.0;
 const SHADOW_EDGE_OPACITY: f32 = 0.2;
+/// The overview ruler column at the diff's right edge (monaco
+/// `OverviewRulerFeature.ENTIRE_DIFF_OVERVIEW_WIDTH`).
+pub const OVERVIEW_TOTAL_WIDTH: f32 = 30.0;
+/// Each side's ruler inside the column (monaco `OverviewRulerFeature.ONE_OVERVIEW_WIDTH`).
+pub const OVERVIEW_WIDTH: f32 = 15.0;
+const OVERVIEW_MIN_ZONE_HEIGHT: f32 = 4.0;
+const VIEWPORT_MIN_SIZE: f32 = 20.0;
 const SYMBOL_PROPERTY_CODICON: char = '\u{eb65}';
 /// monaco `SymbolKinds.toIcon`.
 const SYMBOL_CODICONS: [(SymbolKind, char); 26] = [
@@ -175,6 +182,18 @@ pub struct Colors {
     /// A toggled Compare button (monaco `actionBar.toggledBackground`, which follows
     /// `inputOption.activeBackground`).
     pub toggled_background: Color32,
+    /// Inserted line ranges in the overview ruler (monaco `diffEditorOverview.insertedForeground`,
+    /// which falls back to the inserted text background at twice its alpha).
+    pub inserted_overview: Color32,
+    /// Removed line ranges in the overview ruler (monaco `diffEditorOverview.removedForeground`).
+    pub removed_overview: Color32,
+    /// The overview ruler column (monaco `.diffOverview` background).
+    pub overview_background: Color32,
+    /// The modified editor's viewport in the overview ruler (monaco `scrollbarSlider.background`).
+    pub viewport: Color32,
+    /// A hovered or dragged viewport (monaco `scrollbarSlider.hoverBackground` and
+    /// `scrollbarSlider.activeBackground`).
+    pub viewport_hover: Color32,
 }
 
 pub struct Request<'a> {
@@ -275,6 +294,34 @@ impl UnchangedRegion {
             bottom: self.line_count.saturating_sub(reveal.top),
             ..reveal
         }
+    }
+
+    /// monaco `showModifiedLine` with `RevealPreference.FromCloserSide`, on either side: when the
+    /// 1-based `line` is hidden under `reveal`, the reveal that shows it by opening the region from
+    /// its top or from its bottom, whichever needs fewer lines.
+    pub fn show_line(&self, reveal: Reveal, line: u32, is_original: bool) -> Option<Reveal> {
+        let hidden = self.hidden(reveal);
+        let (start, first) = if is_original {
+            (self.original_start, hidden.original_first)
+        } else {
+            (self.modified_start, hidden.modified_first)
+        };
+        if !(first..first + hidden.count).contains(&line) {
+            return None;
+        }
+        let top = line + 1 - (start + reveal.top);
+        let bottom = start + self.line_count - reveal.bottom - line;
+        Some(if top < bottom {
+            Reveal {
+                top: reveal.top + top,
+                ..reveal
+            }
+        } else {
+            Reveal {
+                bottom: reveal.bottom + bottom,
+                ..reveal
+            }
+        })
     }
 }
 
@@ -377,6 +424,8 @@ struct State {
     cursor: Option<(bool, Option<u32>)>,
     compare: Option<usize>,
     dragging: Option<Drag>,
+    overview_drag: Option<OverviewDrag>,
+    known_selections: [Option<SelectionSet>; 2],
 }
 
 impl Default for State {
@@ -391,8 +440,61 @@ impl Default for State {
             cursor: None,
             compare: None,
             dragging: None,
+            overview_drag: None,
+            known_selections: [None, None],
         }
     }
+}
+
+/// monaco `ScrollbarState` of the modified editor's vertical scrollbar, which has no arrows: the
+/// slider's offset and size along the visible height, and the slider-to-scroll ratio.
+#[derive(Clone, Copy, PartialEq)]
+struct Slider {
+    position: f32,
+    size: f32,
+    ratio: f32,
+    maximum: f32,
+}
+
+impl Slider {
+    fn new(visible: f32, content: f32, scroll: f32) -> Self {
+        if !(content > 0.0 && content > visible) {
+            return Self {
+                position: 0.0,
+                size: visible.round(),
+                ratio: 0.0,
+                maximum: 0.0,
+            };
+        }
+        let size = (visible * visible / content)
+            .floor()
+            .max(VIEWPORT_MIN_SIZE)
+            .round();
+        let ratio = (visible - size) / (content - visible);
+        Self {
+            position: (scroll * ratio).round(),
+            size,
+            ratio,
+            maximum: content - visible,
+        }
+    }
+
+    /// monaco `getDesiredScrollPositionFromDelta` for a slider placed at `position`.
+    fn scroll_at(&self, position: f32) -> f32 {
+        if self.ratio > 0.0 {
+            (position / self.ratio).round().clamp(0.0, self.maximum)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// A pointer held down on the overview ruler (monaco `_sliderPointerDown`): its press height and
+/// the slider when the drag began.
+#[derive(Clone, Copy, PartialEq)]
+struct OverviewDrag {
+    pointer: f32,
+    slider: Slider,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -436,6 +538,22 @@ fn after_line(anchor: u32) -> Option<usize> {
 fn changed_lines(start: u32, count: u32) -> Range<usize> {
     let first = (start as usize).saturating_sub(1);
     first..first + count as usize
+}
+
+/// Each hunk's changed lines on one side, leaving out the sides a hunk does not change.
+fn changed_ranges(hunks: &[Hunk], is_original: bool) -> Vec<Range<usize>> {
+    hunks
+        .iter()
+        .map(|hunk| {
+            if is_original {
+                (hunk.old_start, hunk.old_lines)
+            } else {
+                (hunk.new_start, hunk.new_lines)
+            }
+        })
+        .filter(|(_, lines)| *lines > 0)
+        .map(|(start, lines)| changed_lines(start, lines))
+        .collect()
 }
 
 /// Filler bands that keep both sides aligned (monaco `computeRangeAlignment` with
@@ -949,6 +1067,7 @@ struct Side<'a> {
     text_decorations: Vec<Decoration>,
     gutter_backgrounds: Vec<(Range<usize>, Color32)>,
     line_end_fills: Vec<(usize, Color32)>,
+    overview_lines: Vec<Range<usize>>,
     presentation: &'a EditorPresentation,
     salt: &'static str,
 }
@@ -1002,6 +1121,7 @@ fn show_side(
             hidden_lines: side.hidden_lines,
             gutter_backgrounds: side.gutter_backgrounds,
             line_end_fills: side.line_end_fills,
+            overview_lines: side.overview_lines,
         },
     )
 }
@@ -2273,6 +2393,14 @@ pub fn show(
     let rect = ui.available_rect_before_wrap();
     ui.allocate_rect(rect, Sense::hover());
     let is_side_by_side = is_side_by_side(request.side_by_side, rect.width());
+    let overview = Rect::from_min_max(
+        pos2(
+            (rect.right() - OVERVIEW_TOTAL_WIDTH).max(rect.left()),
+            rect.top(),
+        ),
+        rect.max,
+    );
+    let rect = Rect::from_min_max(rect.min, pos2(overview.left(), rect.bottom()));
     let line_height = editor.appearance.line_height;
     let mut presentation = request.presentation.clone();
     presentation.options.folding = false;
@@ -2283,6 +2411,11 @@ pub fn show(
         .ctx()
         .data(|data| data.get_temp::<State>(memory))
         .unwrap_or_default();
+    ui.painter()
+        .rect_filled(overview, 0.0, request.colors.overview_background);
+    let overview_response = ui.interact(overview, memory.with("overview"), Sense::click_and_drag());
+    let [removed_ranges, inserted_ranges] =
+        [true, false].map(|is_original| changed_ranges(request.hunks, is_original));
     let moves = if request.show_moves && is_side_by_side {
         request.moves
     } else {
@@ -2334,7 +2467,8 @@ pub fn show(
         store.documents().snapshot(original_document)?.revision,
         store.documents().snapshot(modified_document)?.revision,
     );
-    if state.revisions != Some(revisions) {
+    let is_flushed = state.revisions != Some(revisions);
+    if is_flushed {
         state.reveals.clear();
         state.revisions = Some(revisions);
         state.compare = None;
@@ -2413,18 +2547,8 @@ pub fn show(
                 false,
                 request.colors.inserted_text,
             ),
-            request
-                .hunks
-                .iter()
-                .filter(|hunk| hunk.old_lines > 0)
-                .map(|hunk| changed_lines(hunk.old_start, hunk.old_lines))
-                .collect::<Vec<_>>(),
-            request
-                .hunks
-                .iter()
-                .filter(|hunk| hunk.new_lines > 0)
-                .map(|hunk| changed_lines(hunk.new_start, hunk.new_lines))
-                .collect::<Vec<_>>(),
+            removed_ranges.clone(),
+            inserted_ranges.clone(),
         ),
     };
     let inserted_items = inserted_lines.iter().map(|lines| {
@@ -2488,6 +2612,7 @@ pub fn show(
                 text_decorations: modified_changes.decorations,
                 gutter_backgrounds: modified_gutter,
                 line_end_fills: modified_changes.fills,
+                overview_lines: inserted_ranges,
                 presentation: &presentation,
                 salt: SIDE_SALT[1],
             },
@@ -2565,6 +2690,42 @@ pub fn show(
             &mut state.dragging,
             line_height,
         );
+        state.known_selections[0] = None;
+        reveal_selections(
+            store,
+            Selections {
+                view: request.modified,
+                is_original: false,
+                is_flushed,
+                regions: &regions,
+            },
+            &mut state.known_selections[1],
+            &mut reveals,
+        )?;
+        let removed_offsets = modified
+            .extra_zones
+            .iter()
+            .take(zones.len())
+            .flatten()
+            .map(|zone| {
+                let top = zone.top() - modified.geometry.rect.top() + modified.geometry.scroll.y;
+                top..top + zone.height()
+            })
+            .collect::<Vec<_>>();
+        let overview_scroll = overview_ruler(
+            ui,
+            Ruler {
+                column: overview,
+                response: &overview_response,
+                original: &removed_offsets,
+                original_height: modified.content_height,
+                modified: &modified,
+            },
+            &mut state.overview_drag,
+            request.colors,
+        );
+        let scroll_delta = scroll_delta
+            + overview_scroll.map_or(0.0, |scroll| scroll - modified.geometry.scroll.y);
         if scroll_delta != 0.0 {
             scroll_by(store, request.modified, scroll_delta)?;
         }
@@ -2662,6 +2823,7 @@ pub fn show(
                 .map(|lines| (lines.clone(), request.colors.removed_line))
                 .collect(),
             line_end_fills: original_changes.fills,
+            overview_lines: removed_ranges,
             presentation: &presentation,
             salt: SIDE_SALT[0],
         },
@@ -2680,6 +2842,7 @@ pub fn show(
             text_decorations: modified_changes.decorations,
             gutter_backgrounds: modified_gutter,
             line_end_fills: modified_changes.fills,
+            overview_lines: inserted_ranges,
             presentation: &presentation,
             salt: SIDE_SALT[1],
         },
@@ -2772,7 +2935,35 @@ pub fn show(
         &mut state.dragging,
         line_height,
     );
+    for (index, (view, is_original)) in [(request.original, true), (request.modified, false)]
+        .into_iter()
+        .enumerate()
+    {
+        reveal_selections(
+            store,
+            Selections {
+                view,
+                is_original,
+                is_flushed,
+                regions: &regions,
+            },
+            &mut state.known_selections[index],
+            &mut reveals,
+        )?;
+    }
     state.reveals = regions.into_iter().zip(reveals).collect();
+    let overview_scroll = overview_ruler(
+        ui,
+        Ruler {
+            column: overview,
+            response: &overview_response,
+            original: &original.overview_offsets,
+            original_height: original.content_height,
+            modified: &modified,
+        },
+        &mut state.overview_drag,
+        request.colors,
+    );
     if original.response.has_focus() {
         state.focus_original = true;
     } else if modified.response.has_focus() {
@@ -2892,11 +3083,12 @@ pub fn show(
     }
     let [original_scroll, modified_scroll] =
         [&original, &modified].map(|output| output.geometry.scroll);
-    let target = match state.scroll {
+    let synced = match state.scroll {
         Some(last) if modified_scroll != last => modified_scroll,
         Some(last) if original_scroll != last => original_scroll,
         _ => modified_scroll,
-    } + vec2(0.0, scroll_delta);
+    };
+    let target = vec2(synced.x, overview_scroll.unwrap_or(synced.y) + scroll_delta);
     for (view, scroll) in [
         (request.original, original_scroll),
         (request.modified, modified_scroll),
@@ -2943,6 +3135,199 @@ fn drag_split(ui: &Ui, id: Id, sash: Rect, rect: Rect, offset: f32, split: &mut 
         *split = ((position.x + offset - rect.left()) / rect.width()).clamp(MIN_SPLIT, MAX_SPLIT);
         ui.ctx().request_repaint();
     }
+}
+
+/// The overview ruler's inputs once both editors are shown.
+struct Ruler<'a> {
+    column: Rect,
+    response: &'a egui::Response,
+    original: &'a [Range<f32>],
+    original_height: f32,
+    modified: &'a EditorOutput,
+}
+
+/// monaco `OverviewRulerFeature`: removed ranges in the left ruler and inserted ranges in the right
+/// one, each projected on its editor's scroll height, under the modified editor's viewport. A
+/// press beside the viewport centers it on the pointer and a drag moves it like the modified
+/// editor's scrollbar slider (`delegateVerticalScrollbarPointerDown`), and the wheel scrolls the
+/// modified editor (`delegateScrollFromMouseWheelEvent`); returns the modified editor's new
+/// scroll top.
+fn overview_ruler(
+    ui: &Ui,
+    ruler: Ruler<'_>,
+    drag: &mut Option<OverviewDrag>,
+    colors: Colors,
+) -> Option<f32> {
+    let painter = ui
+        .painter()
+        .with_clip_rect(ruler.column.intersect(ui.clip_rect()));
+    for (index, (offsets, content_height, color)) in [
+        (
+            ruler.original,
+            ruler.original_height,
+            colors.removed_overview,
+        ),
+        (
+            ruler.modified.overview_offsets.as_slice(),
+            ruler.modified.content_height,
+            colors.inserted_overview,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let left = ruler.column.left() + index as f32 * OVERVIEW_WIDTH;
+        crate::editor_overview::paint_zones(
+            &painter,
+            Rect::from_x_y_ranges(left..=left + OVERVIEW_WIDTH, ruler.column.y_range()),
+            offsets,
+            content_height,
+            OVERVIEW_MIN_ZONE_HEIGHT,
+            color,
+        );
+    }
+    let geometry = &ruler.modified.geometry;
+    let slider = Slider::new(
+        geometry.rect.height(),
+        ruler.modified.content_height,
+        geometry.scroll.y,
+    );
+    let wheel = if ruler.response.hovered() {
+        ui.input_mut(|input| input.take_scroll_delta_immediate()).y
+    } else {
+        0.0
+    };
+    let scroll = drag_overview(ui, ruler.response, ruler.column, slider, drag)
+        .or_else(|| (wheel != 0.0).then(|| (geometry.scroll.y - wheel).clamp(0.0, slider.maximum)));
+    let top = ruler.column.top() + slider.position;
+    let viewport = Rect::from_x_y_ranges(ruler.column.x_range(), top..=top + slider.size);
+    let engaged = drag.is_some()
+        || ruler
+            .response
+            .hover_pos()
+            .is_some_and(|pointer| viewport.contains(pointer));
+    painter.rect_filled(
+        viewport,
+        0.0,
+        if engaged {
+            colors.viewport_hover
+        } else {
+            colors.viewport
+        },
+    );
+    scroll
+}
+
+fn drag_overview(
+    ui: &Ui,
+    response: &egui::Response,
+    column: Rect,
+    slider: Slider,
+    drag: &mut Option<OverviewDrag>,
+) -> Option<f32> {
+    let (pointer, is_down) =
+        ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down()));
+    let Some(current) = *drag else {
+        let is_pressed = is_down && response.is_pointer_button_down_on();
+        let origin = response
+            .interact_pointer_pos()
+            .filter(|_| is_pressed || response.clicked())?;
+        let offset = origin.y - column.top();
+        let scroll = (!(slider.position..=slider.position + slider.size).contains(&offset))
+            .then(|| slider.scroll_at(offset - slider.size / CENTER_DIVISOR));
+        if is_pressed {
+            *drag = Some(OverviewDrag {
+                pointer: origin.y,
+                slider: Slider {
+                    position: scroll
+                        .map_or(slider.position, |scroll| (scroll * slider.ratio).round()),
+                    ..slider
+                },
+            });
+        }
+        ui.ctx().request_repaint();
+        return scroll;
+    };
+    if !is_down {
+        *drag = None;
+        return None;
+    }
+    ui.ctx().request_repaint();
+    pointer.map(|pointer| {
+        current
+            .slider
+            .scroll_at(current.slider.position + pointer.y - current.pointer)
+    })
+}
+
+/// The view whose selections reveal collapsed lines, and the regions they may open.
+struct Selections<'a> {
+    view: ViewId,
+    is_original: bool,
+    is_flushed: bool,
+    regions: &'a [UnchangedRegion],
+}
+
+/// monaco `ensureOriginalLineIsVisible`/`ensureModifiedLineIsVisible` on
+/// `onDidChangeCursorPosition`: when any anchor or head of the view's selections changed since
+/// `last` (monaco fires on every cursor state change, not by a new content,
+/// `CursorChangeReason.ContentFlush`), each selection's first and last lines that sit in a
+/// collapsed region open it from the closer side, and the caret is revealed again.
+fn reveal_selections(
+    store: &mut EditorStore,
+    selections: Selections<'_>,
+    last: &mut Option<SelectionSet>,
+    reveals: &mut [Reveal],
+) -> Result<(), EditorError> {
+    let current = store
+        .views()
+        .get(selections.view)
+        .ok_or(EditorError::NotFound)?;
+    let is_changed = last
+        .as_ref()
+        .is_some_and(|known| *known != current.selection);
+    *last = Some(current.selection.clone());
+    if !is_changed || selections.is_flushed {
+        return Ok(());
+    }
+    let snapshot = store.documents().snapshot(current.document)?;
+    let lines = current
+        .selection
+        .selections
+        .iter()
+        .flat_map(|selection| {
+            [
+                text_position(&snapshot, selection.anchor.min(selection.head)).line,
+                text_position(&snapshot, selection.anchor.max(selection.head)).line,
+            ]
+        })
+        .collect::<Vec<_>>();
+    let head = current
+        .selection
+        .selections
+        .get(current.selection.primary)
+        .map(|selection| selection.head);
+    let mut is_revealed = false;
+    for line in lines {
+        if let Some((index, reveal)) = selections
+            .regions
+            .iter()
+            .zip(reveals.iter())
+            .enumerate()
+            .find_map(|(index, (region, reveal))| {
+                region
+                    .show_line(*reveal, line, selections.is_original)
+                    .map(|reveal| (index, reveal))
+            })
+        {
+            reveals[index] = reveal;
+            is_revealed = true;
+        }
+    }
+    if is_revealed && let Some(head) = head {
+        store.request_selection_reveal(selections.view, head..head, false)?;
+    }
+    Ok(())
 }
 
 /// Each moved block's zone after its first line's predecessor on one side, as aligned bands.

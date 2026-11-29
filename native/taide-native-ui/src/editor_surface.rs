@@ -202,6 +202,10 @@ pub struct SurfaceExtras {
     /// area's right edge, such as a diff's character change that continues past the line break
     /// (monaco `shouldFillLineOnLineBreak`).
     pub line_end_fills: Vec<(usize, Color32)>,
+    /// Document line ranges (0-based, end exclusive) whose content offsets
+    /// [`EditorOutput::overview_offsets`] reports in the same order, such as a diff's changed
+    /// lines for its overview ruler.
+    pub overview_lines: Vec<Range<usize>>,
 }
 
 pub struct EditorRequest<'a, Keymap, Route, Tokens> {
@@ -867,6 +871,15 @@ pub struct EditorOutput {
     /// could not place.
     #[cfg(feature = "native-host")]
     pub extra_zones: Vec<Option<Rect>>,
+    /// The scrollable height the vertical scrollbar uses (monaco `getScrollHeight` before the
+    /// viewport floor).
+    #[cfg(feature = "native-host")]
+    pub content_height: f32,
+    /// Content offsets of [`SurfaceExtras::overview_lines`] in the same order: each range's first
+    /// row top down by its rows' height, leaving out bands between its lines (monaco
+    /// `OverviewRulerZone` with `heightInLines`).
+    #[cfg(feature = "native-host")]
+    pub overview_offsets: Vec<Range<f32>>,
     #[cfg(all(feature = "native-host", feature = "inspection"))]
     pub documentation_geometry: crate::editor_documentation::Geometry,
     #[cfg(all(feature = "native-host", feature = "inspection"))]
@@ -3887,6 +3900,21 @@ impl NativeEditor {
                 colors,
             );
         }
+        #[cfg(feature = "native-host")]
+        let overview_offsets = extras
+            .overview_lines
+            .iter()
+            .map(|lines| {
+                let last_line = document.rope.len_lines() - 1;
+                let start = lines.start.min(last_line);
+                let first = display.rows_of_line(start).start;
+                let end = display
+                    .rows_of_line(lines.end.clamp(start + 1, last_line + 1) - 1)
+                    .end;
+                let top = layout.row_top(first);
+                top..top + end.saturating_sub(first).max(1) as f32 * appearance.line_height
+            })
+            .collect::<Vec<_>>();
         if state.scroll != current.scroll {
             input_state.scrolled_at = Some(time);
         }
@@ -4225,6 +4253,10 @@ impl NativeEditor {
             code_lenses: code_lens_output,
             #[cfg(feature = "native-host")]
             extra_zones: extra_zone_rects,
+            #[cfg(feature = "native-host")]
+            content_height,
+            #[cfg(feature = "native-host")]
+            overview_offsets,
             #[cfg(all(feature = "native-host", feature = "inspection"))]
             documentation_geometry,
             #[cfg(all(feature = "native-host", feature = "inspection"))]

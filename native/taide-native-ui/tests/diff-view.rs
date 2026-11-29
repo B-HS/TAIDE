@@ -44,6 +44,7 @@ const FRAME_STEP: f64 = 0.1;
 const BYTE_LIMIT: usize = 4096;
 const WIDE: egui::Vec2 = egui::vec2(1200.0, 600.0);
 const NARROW: egui::Vec2 = egui::vec2(900.0, 600.0);
+const CONTENT_WIDTH: f32 = WIDE.x - diff_view::OVERVIEW_TOTAL_WIDTH;
 const SCROLL_TOP: f32 = 40.0;
 const SASH_TARGET_X: f32 = 300.0;
 const LANE_INSET: f32 = 2.0;
@@ -66,6 +67,11 @@ const COLORS: Colors = Colors {
     unchanged_region_shadow: Color32::from_rgb(13, 14, 15),
     disabled_foreground: Color32::from_rgb(140, 141, 142),
     toggled_background: Color32::from_rgb(16, 17, 210),
+    inserted_overview: Color32::from_rgb(18, 220, 19),
+    removed_overview: Color32::from_rgb(220, 20, 21),
+    overview_background: Color32::from_rgb(22, 23, 24),
+    viewport: Color32::from_rgb(25, 26, 180),
+    viewport_hover: Color32::from_rgb(27, 28, 190),
 };
 const INSERT_CODICON: &str = "\u{ea60}";
 const REMOVE_CODICON: &str = "\u{eb3b}";
@@ -438,7 +444,7 @@ fn 가운데_분할선을_끌면_원본_폭이_바뀐다() {
     let sash = shown.sash.expect("분할선");
     assert_eq!(
         shown.original.as_ref().unwrap().geometry.rect.width(),
-        WIDE.x * diff_view::DEFAULT_SPLIT
+        CONTENT_WIDTH * diff_view::DEFAULT_SPLIT
     );
     let start = sash.center();
     let target = pos2(SASH_TARGET_X, start.y);
@@ -1090,7 +1096,7 @@ fn 쓰기_가능한_수정_쪽은_분할선_왼쪽_35px_열에_hunk마다_revert
     fixture.frame(Vec::new());
     let (shown, painted) = fixture.frame(Vec::new());
     let gutter = shown.revert_gutter.expect("revert 열");
-    let split = WIDE.x * diff_view::DEFAULT_SPLIT;
+    let split = CONTENT_WIDTH * diff_view::DEFAULT_SPLIT;
     assert_eq!(gutter.left(), split - diff_view::REVERT_GUTTER_WIDTH);
     assert_eq!(gutter.right(), split);
     assert_eq!(
@@ -1386,7 +1392,7 @@ fn 이동_표시는_좌우_보기에서_양쪽_zone에_문구와_compare를_그�
     )));
     assert_eq!(
         original.geometry.rect.right(),
-        WIDE.x * diff_view::DEFAULT_SPLIT - ONE_TRACK_WIDTH,
+        CONTENT_WIDTH * diff_view::DEFAULT_SPLIT - ONE_TRACK_WIDTH,
         "연결선 열 폭만큼 원본이 좁아집니다"
     );
 
@@ -1633,4 +1639,334 @@ fn 숨김_막대는_숨긴_줄에서_시작해_밖에서_끝나는_심볼을_큰
     assert_eq!(count(&texts, "line 12"), 2);
     assert_eq!(count(&texts, "\u{a0}late"), 0);
     assert_eq!(count(&texts, "\u{a0}outer"), 2);
+}
+
+const RULER_LEFT: f32 = WIDE.x - diff_view::OVERVIEW_TOTAL_WIDTH;
+const PROJECTION_TOLERANCE: f32 = 0.01;
+const SLIDER_ROUNDING: f32 = 1.0;
+const SHORT_HEIGHT: f32 = 10.0 * LINE_HEIGHT;
+const RULER_PRESS_Y: f32 = 6.0 * LINE_HEIGHT;
+const RULER_DRAG: f32 = 1.5 * LINE_HEIGHT;
+
+fn lane_tops(output: &FullOutput, color: Color32, left: f32) -> Vec<f32> {
+    let mut tops = filled_rects(output, color)
+        .into_iter()
+        .filter(|rect| rect.left() == left && rect.width() == diff_view::OVERVIEW_WIDTH)
+        .map(|rect| rect.top())
+        .collect::<Vec<_>>();
+    tops.sort_by(f32::total_cmp);
+    tops
+}
+
+fn projected(height: f32, content_height: f32, offset: f32) -> f32 {
+    height * offset / content_height.max(height)
+}
+
+fn assert_close(actual: &[f32], expected: &[f32], tolerance: f32) {
+    assert_eq!(actual.len(), expected.len(), "{actual:?} != {expected:?}");
+    assert!(
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| (actual - expected).abs() <= tolerance),
+        "{actual:?} != {expected:?}"
+    );
+}
+
+fn viewport(output: &FullOutput) -> Rect {
+    filled_rects(output, COLORS.viewport)
+        .into_iter()
+        .chain(filled_rects(output, COLORS.viewport_hover))
+        .find(|rect| rect.left() == RULER_LEFT && rect.right() == WIDE.x)
+        .expect("viewport")
+}
+
+#[test]
+fn overview_ruler는_오른쪽_30px_열의_두_칸에_원본_삭제와_수정_삽입_위치를_그리고_viewport를_덮는다()
+{
+    let mut fixture = Fixture::new(WIDE);
+    let (shown, painted) = fixture.settle();
+    let original = shown.original.as_ref().unwrap();
+    assert_eq!(
+        shown.modified.geometry.rect.right(),
+        RULER_LEFT,
+        "수정 편집기는 ruler 열 왼쪽에서 끝납니다"
+    );
+    assert!(
+        filled_rects(&painted, COLORS.overview_background).contains(&Rect::from_min_max(
+            pos2(RULER_LEFT, 0.0),
+            pos2(WIDE.x, WIDE.y)
+        ))
+    );
+    assert_eq!(
+        original.overview_offsets,
+        vec![
+            2.0 * LINE_HEIGHT..3.0 * LINE_HEIGHT,
+            4.0 * LINE_HEIGHT..5.0 * LINE_HEIGHT
+        ],
+        "원본은 맨 위 채움 띠 아래 2·4번째 줄입니다"
+    );
+    assert_eq!(
+        shown.modified.overview_offsets,
+        vec![0.0..LINE_HEIGHT, 2.0 * LINE_HEIGHT..3.0 * LINE_HEIGHT]
+    );
+    assert_close(
+        &lane_tops(&painted, COLORS.removed_overview, RULER_LEFT),
+        &[2.0, 4.0].map(|line| projected(WIDE.y, original.content_height, line * LINE_HEIGHT)),
+        PROJECTION_TOLERANCE,
+    );
+    assert_close(
+        &lane_tops(
+            &painted,
+            COLORS.inserted_overview,
+            RULER_LEFT + diff_view::OVERVIEW_WIDTH,
+        ),
+        &[0.0, 2.0]
+            .map(|line| projected(WIDE.y, shown.modified.content_height, line * LINE_HEIGHT)),
+        PROJECTION_TOLERANCE,
+    );
+    let slider = viewport(&painted);
+    assert_eq!(slider.top(), 0.0);
+    let content = shown.modified.content_height;
+    assert_eq!(
+        slider.height(),
+        if content > WIDE.y {
+            (WIDE.y * WIDE.y / content).floor()
+        } else {
+            WIDE.y
+        }
+    );
+
+    fixture.screen = NARROW;
+    let (shown, painted) = fixture.settle();
+    assert!(!shown.is_side_by_side);
+    let ruler_left = NARROW.x - diff_view::OVERVIEW_TOTAL_WIDTH;
+    assert_eq!(shown.modified.geometry.rect.right(), ruler_left);
+    let content = shown.modified.content_height;
+    assert_close(
+        &lane_tops(&painted, COLORS.removed_overview, ruler_left),
+        &[2.0, 5.0].map(|line| projected(NARROW.y, content, line * LINE_HEIGHT)),
+        PROJECTION_TOLERANCE,
+    );
+    assert_close(
+        &lane_tops(
+            &painted,
+            COLORS.inserted_overview,
+            ruler_left + diff_view::OVERVIEW_WIDTH,
+        ),
+        &[0.0, 3.0].map(|line| projected(NARROW.y, content, line * LINE_HEIGHT)),
+        PROJECTION_TOLERANCE,
+    );
+}
+
+#[test]
+fn overview_ruler를_누르면_viewport_가운데를_그_높이에_두고_끌면_따라오며_휠은_수정_쪽을_스크롤한다()
+ {
+    let hunks = vec![Hunk {
+        old_start: LONG_CHANGED_LINE as u32,
+        old_lines: 1,
+        new_start: LONG_CHANGED_LINE as u32,
+        new_lines: 1,
+    }];
+    let mut fixture = Fixture::with(
+        egui::vec2(WIDE.x, SHORT_HEIGHT),
+        &long_text(None),
+        &long_text(Some("LINE 20")),
+        hunks,
+    );
+    let (_, painted) = fixture.settle();
+    let before = viewport(&painted);
+    assert_eq!(before.top(), 0.0);
+    let ruler_x = RULER_LEFT + diff_view::OVERVIEW_TOTAL_WIDTH * HALF;
+
+    fixture.press(pos2(ruler_x, RULER_PRESS_Y));
+    let (shown, painted) = fixture.settle();
+    let pressed = viewport(&painted);
+    assert!(
+        (pressed.center().y - RULER_PRESS_Y).abs() <= SLIDER_ROUNDING,
+        "누른 높이가 viewport 가운데입니다: {pressed:?}"
+    );
+    assert!(shown.modified.geometry.scroll.y > 0.0);
+    assert_eq!(
+        shown.original.as_ref().unwrap().geometry.scroll.y,
+        shown.modified.geometry.scroll.y,
+        "원본이 따라옵니다"
+    );
+
+    let from = pos2(ruler_x, pressed.center().y);
+    fixture.drag(from, from + egui::vec2(0.0, RULER_DRAG));
+    let (_, painted) = fixture.settle();
+    let dragged = viewport(&painted);
+    assert!(
+        (dragged.top() - (pressed.top() + RULER_DRAG)).abs() <= SLIDER_ROUNDING,
+        "끈 만큼 viewport 가 내려갑니다: {pressed:?} → {dragged:?}"
+    );
+
+    let (shown, _) = fixture.settle();
+    let scroll = shown.modified.geometry.scroll.y;
+    fixture.frame(vec![
+        Event::PointerMoved(pos2(ruler_x, LINE_HEIGHT)),
+        Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -SCROLL_TOP),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    let (shown, _) = fixture.settle();
+    assert_eq!(shown.modified.geometry.scroll.y, scroll + SCROLL_TOP);
+    assert_eq!(
+        shown.original.as_ref().unwrap().geometry.scroll.y,
+        scroll + SCROLL_TOP
+    );
+
+    let clicked = pos2(ruler_x, 2.0 * LINE_HEIGHT);
+    let button = |pressed| Event::PointerButton {
+        pos: clicked,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    fixture.frame(vec![
+        Event::PointerMoved(clicked),
+        button(true),
+        button(false),
+    ]);
+    let (_, painted) = fixture.settle();
+    assert!(
+        (viewport(&painted).center().y - clicked.y).abs() <= SLIDER_ROUNDING,
+        "한 프레임 안의 누름·뗌도 그 높이로 옮깁니다"
+    );
+}
+
+impl Fixture {
+    fn select_line(&mut self, view: ViewId, line: usize) {
+        let state = self.store.views().get(view).unwrap().clone();
+        let snapshot = self.store.documents().snapshot(state.document).unwrap();
+        let byte = snapshot.rope.line_to_byte(line - 1);
+        self.store
+            .set_view_state(
+                view,
+                SelectionSet {
+                    primary: 0,
+                    selections: vec![Selection {
+                        anchor: byte,
+                        head: byte,
+                    }],
+                },
+                state.scroll,
+                state.folds,
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn 커서가_숨긴_줄로_가면_가까운_쪽부터_그_줄까지_펼친다() {
+    let start = diff_view::UnchangedRegion {
+        original_start: 1,
+        modified_start: 1,
+        line_count: 16,
+    };
+    let none = diff_view::Reveal::default();
+    assert_eq!(start.show_line(none, 1, false), None, "보이는 줄");
+    assert_eq!(
+        start.show_line(none, 5, false),
+        Some(diff_view::Reveal { top: 5, bottom: 0 })
+    );
+    assert_eq!(
+        start.show_line(none, 14, false),
+        Some(diff_view::Reveal { top: 0, bottom: 3 })
+    );
+    let shifted = diff_view::UnchangedRegion {
+        original_start: 24,
+        modified_start: 26,
+        line_count: 18,
+    };
+    assert_eq!(
+        shifted.show_line(none, 37, true),
+        Some(diff_view::Reveal { top: 0, bottom: 5 })
+    );
+    assert_eq!(
+        shifted.show_line(none, 30, false),
+        Some(diff_view::Reveal { top: 5, bottom: 0 })
+    );
+
+    let mut fixture = hidden_fixture();
+    let (_, painted) = fixture.settle();
+    let texts = painted_texts(&painted);
+    assert_eq!(count(&texts, "15 hidden lines"), 2);
+    assert_eq!(count(&texts, "18 hidden lines"), 2);
+
+    fixture.select_line(fixture.modified, 5);
+    let (_, painted) = fixture.settle();
+    let texts = painted_texts(&painted);
+    assert_eq!(
+        count(&texts, "11 hidden lines"),
+        2,
+        "수정 쪽 5번째 줄은 위가 가까워 위에서 5줄을 펼칩니다"
+    );
+    assert_eq!(count(&texts, "line 05"), 2);
+    assert_eq!(count(&texts, "line 06"), 0);
+
+    fixture.select_line(fixture.original, 37);
+    let (_, painted) = fixture.settle();
+    let texts = painted_texts(&painted);
+    assert_eq!(
+        count(&texts, "13 hidden lines"),
+        2,
+        "원본 쪽 37번째 줄은 아래가 가까워 아래에서 5줄을 펼칩니다"
+    );
+    assert_eq!(count(&texts, "line 37"), 2);
+    assert_eq!(count(&texts, "line 36"), 0);
+    assert_eq!(
+        count(&texts, "11 hidden lines"),
+        2,
+        "다른 영역은 그대로입니다"
+    );
+
+    fixture.select_line(fixture.modified, 2);
+    let (_, painted) = fixture.settle();
+    assert_eq!(
+        count(&painted_texts(&painted), "11 hidden lines"),
+        2,
+        "보이는 줄로 옮기면 더 펼치지 않습니다"
+    );
+}
+
+const SAME_LINE_COLUMN: usize = 2;
+
+#[test]
+fn 숨긴_줄의_커서가_같은_줄_안에서만_움직여도_그_줄까지_펼친다() {
+    let mut fixture = hidden_fixture();
+    let line = long_text(Some("LINE 20")).find("line 05").unwrap();
+    fixture.select_modified(line..line);
+    let (_, painted) = fixture.settle();
+    assert_eq!(
+        count(&painted_texts(&painted), "15 hidden lines"),
+        2,
+        "처음 본 selection은 기록만 합니다"
+    );
+    assert_eq!(
+        fixture
+            .store
+            .views()
+            .get(fixture.modified)
+            .unwrap()
+            .selection
+            .selections[0]
+            .head,
+        line
+    );
+
+    let moved = line + SAME_LINE_COLUMN;
+    fixture.select_modified(moved..moved);
+    let (_, painted) = fixture.settle();
+    let texts = painted_texts(&painted);
+    assert_eq!(
+        count(&texts, "11 hidden lines"),
+        2,
+        "줄 번호가 같아도 커서 상태가 바뀌면 숨긴 줄을 다시 확인해 위에서 5줄을 펼칩니다"
+    );
+    assert_eq!(count(&texts, "line 05"), 2);
 }

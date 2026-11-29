@@ -15,6 +15,7 @@ use taide_runtime::layout_actions;
 use super::base_tests::{
     Workspace, frame, has_text, node, nodes, settle, text, text_shapes, until,
 };
+use super::diff_tests::overview_ruler;
 use super::{Command, fixture};
 use crate::application::NativeApplication;
 use crate::application::inlay_hints_tests::key;
@@ -458,6 +459,124 @@ fn 실제_app_claude_diff_revert_block은_수정_쪽_hunk를_원본으로_되돌
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
         reverted
     );
+}
+
+#[test]
+fn 실제_app_claude_diff는_오른쪽_overview_ruler의_두_칸에_원본_삭제와_수정_삽입_위치를_그린다() {
+    let mut workspace = Workspace::new("claude-overview", &["alpha"]);
+    let root = workspace.roots[0].clone();
+    std::fs::write(root.join("a.txt"), DISK).unwrap();
+    let context = launch_git(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let path = real(&root.join("a.txt"));
+
+    let hunk = [Hunk {
+        old_start: 3,
+        old_lines: 1,
+        new_start: 3,
+        new_lines: 1,
+    }];
+
+    let pending = open_diff(application, &path);
+    until(
+        application,
+        &context,
+        "claude hunk",
+        |application, output| {
+            claude_tab(application, &project)
+                .is_some_and(|tab| application.git_state.claude.hunks(&tab.id) == hunk)
+                && has_text(output, "GAMMA")
+        },
+    );
+    let output = frame(application, &context, Vec::new());
+    let colors = application
+        .git_state
+        .diff_appearance
+        .expect("diff 외형")
+        .colors;
+    let reject = text(application, "ide.rejectChanges");
+    let (button, _) = node(&output, &reject).expect("reject 버튼");
+    click(application, &context, button.center());
+    assert_eq!(
+        answered(application, &context, pending),
+        text_content(diff_outcome_text(IdeDiffOutcome::Rejected))
+    );
+
+    let (column, removed, inserted, viewport) = overview_ruler(&output, colors);
+    let gamma = text_shapes(&output, "GAMMA").next().unwrap();
+    assert!(
+        gamma.pos.x < column.left(),
+        "ruler 는 수정 편집기 오른쪽입니다"
+    );
+    assert_eq!(
+        (removed.len(), inserted.len()),
+        (1, 1),
+        "원본 3번째 줄 삭제와 수정 3번째 줄 삽입: {column:?} {removed:?} {inserted:?}"
+    );
+    assert_eq!(removed[0].y_range(), inserted[0].y_range());
+    assert!(column.y_range().contains(removed[0].center().y));
+    assert_eq!(viewport.top(), column.top(), "맨 위를 보는 viewport");
+    assert!(viewport.height() > 0.0 && viewport.height() <= column.height());
+}
+
+#[test]
+fn 실제_app_커밋_diff_탭도_오른쪽_overview_ruler의_두_칸에_원본_삭제와_수정_삽입_위치를_그린다() {
+    let mut workspace = Workspace::new("commit-overview", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("a.txt", COMMITTED)]);
+    let first = workspace.git(0, &["rev-parse", "HEAD"]);
+    std::fs::write(root.join("a.txt"), EDITED).unwrap();
+    workspace.git(0, &["add", "--", "a.txt"]);
+    workspace.git(0, &["commit", "-q", "-m", "test(fixture): second"]);
+    let second = workspace.git(0, &["rev-parse", "HEAD"]);
+    let context = launch_git(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let path = real(&root.join("a.txt"));
+
+    open(
+        application,
+        &context,
+        &project,
+        commit_kind(&path, &second, Some(&first)),
+    );
+    let output = until(
+        application,
+        &context,
+        "commit diff ruler",
+        |application, output| {
+            has_text(output, "BETA")
+                && application
+                    .git_state
+                    .diff_appearance
+                    .is_some_and(|appearance| {
+                        let (_, removed, inserted, _) = overview_ruler(output, appearance.colors);
+                        !removed.is_empty() && !inserted.is_empty()
+                    })
+        },
+    );
+    let colors = application
+        .git_state
+        .diff_appearance
+        .expect("diff 외형")
+        .colors;
+
+    let (column, removed, inserted, viewport) = overview_ruler(&output, colors);
+    let edited = text_shapes(&output, "BETA").next().unwrap();
+    assert!(
+        edited.pos.x < column.left(),
+        "ruler 는 수정 편집기 오른쪽입니다"
+    );
+    assert_eq!(
+        (removed.len(), inserted.len()),
+        (1, 1),
+        "원본 2번째 줄 삭제와 수정 2번째 줄 삽입: {column:?} {removed:?} {inserted:?}"
+    );
+    assert_eq!(removed[0].y_range(), inserted[0].y_range());
+    assert!(column.y_range().contains(removed[0].center().y));
+    assert_eq!(viewport.top(), column.top(), "맨 위를 보는 viewport");
+    assert!(viewport.height() > 0.0 && viewport.height() <= column.height());
 }
 
 #[test]

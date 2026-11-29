@@ -574,6 +574,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   (`computeRangeAlignment`, `getAdditionalLineHeights`), the collapsed region
   edges, fold glyph and breadcrumbs of `features/hideUnchangedRegionsFeature.js`
   and the `SymbolKinds.toIcon` table of `editor/common/languages.js`.
+  The overview ruler adapts `features/overviewRulerFeature.js` (column widths,
+  color zones and viewport), the slider size and position of
+  `base/browser/ui/scrollbar/scrollbarState.js`, the pointer handling of
+  `abstractScrollbar.js` in the same directory and the zone projection of
+  `editor/common/viewModel/overviewZoneManager.js`; the cursor reveal of
+  collapsed regions adapts the cursor listeners of
+  `features/hideUnchangedRegionsFeature.js` and `showModifiedLine` of
+  `diffEditorViewModel.js`.
 
 ### Restored egui/eframe documentation assets
 
