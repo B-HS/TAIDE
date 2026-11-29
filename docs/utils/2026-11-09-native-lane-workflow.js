@@ -35,7 +35,7 @@ const BACKGROUND = `
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree ${ROOT} (브랜치 lane/${L.key}) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. ${MAIN} 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: ${MAIN}/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 ${TARGET} 만 씁니다.
-- 다른 lane(git-diff, editor, editor-langsvc, misc, commands-ui)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 ${ROOT}/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(${(args.lanes ?? []).filter((k) => k !== L.key).join(", ") || "없음"})이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 ${ROOT}/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. ${HO}/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 ${MATRIX} 의 해당 행과 실제 코드로 확인합니다.
@@ -56,6 +56,9 @@ const RULES = `
 - 다른 lane 이 동시에 빌드해 CPU 부하가 큽니다. 앱 lib 실제 App 검사는 반드시 이름 필터를 주고 -- --test-threads=2 로 실행하며, 시간 초과로 실패한 검사는 단독으로 1회 재실행해 흔들림과 결함을 구분합니다. 필터 없는 앱 전체 테스트는 메인이 병합 때 실행합니다.
 - 앱 테스트를 넓게 돌릴 때는 휴지통 검사를 반드시 제외합니다: ${SKIPS.map((s) => "--skip " + s).join(" ")}. ${NA}/tests/explorer-delete.rs 는 실행하지 않습니다. 공용 crate taide-git 검사에는 ${HO}/00-README.md 1절 2번의 휴지통 검사 4개 이름을 --skip 으로 붙입니다.
 - 앱 lib 의 LSP 검사는 ${TARGET}/debug/examples/native-lsp-mock 이 필요합니다. 없으면 cargo build --quiet --manifest-path ${NA}/Cargo.toml --example native-lsp-mock ${CARGO_TAIL} 를 먼저 실행합니다. 첫 빌드는 캐시가 비어 오래 걸립니다.
+- 툴체인은 cargo 1.100 입니다. 테스트 실행 파일이 debug/deps 가 아니라 debug/build/<crate>/<hash>/out 에 생기므로 실행 파일 위치에서 상대 경로로 산출물을 찾지 않습니다. LSP mock 경로는 앱 lib 검사에서 crate::lsp_mock::path(), 통합 검사에서 tests/support/lsp-mock.rs 의 lsp_mock::path() 만 씁니다.
+- UI crate 의 tests/snippet-parser.rs·snippet-session.rs 는 bun 으로 node_modules 의 원본을 읽는데 worktree 에는 node_modules 가 없어 실패합니다. 이 lane 변경과 무관하면 그 검사는 필터에서 빼고(-- --skip snippet_) 보고에 적습니다. 메인이 병합 게이트에서 실행합니다.
+- 앱 lib 의 string_audit 검사는 UI·앱 src 의 하드코딩된 위젯 문구를 거절합니다. 사용자에게 보이는 문구를 추가했으면 cargo test ... --lib -- string_audit 를 실행해 확인합니다.
 - 금지: GUI 실행, 사용자 실제 데이터·OS 설정·클립보드·Keychain·휴지통, 실제 OS 알림·시스템 설정 앱 열기·외부 앱 실행, /usr/local/bin 쓰기, 사용자 홈 hooks·lockfile 쓰기, 실제 저장소·원격 변경, 네트워크, 합성 OS 입력, .env·키 파일. 테스트는 임시 디렉터리·주입 포트·가짜 platform 만.
 - 동결 ${RW} 소스·Cargo 파일 변경 금지. UI crate 나 taide-model 을 바꾸면 cargo check --quiet --manifest-path ${RW}/Cargo.toml --target wasm32-unknown-unknown --lib ${CARGO_TAIL} 로 확인합니다.
 - 코드 주석 새로 쓰지 않음(공개 API 영어 /// 만 예외). 매직넘버는 의미 있는 const. #[allow]·테스트 기대값 조작 같은 우회 금지, 근본 원인 수정. 사용자 문자열은 taide-locale 카탈로그 키(원본과 같은 키) 사용.

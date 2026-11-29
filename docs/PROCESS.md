@@ -6,18 +6,21 @@
 
 시작 집계(기능표 행 직접 집계): complete 516(git-61 포함) / 분모 579 (89.1%), 미완료 63.
 
-- [ ] L1 git-diff — git-40(refine·문자 강조·±·gutter·inline 줄 번호·정렬·overview ruler) → git-50(revert gutter, terminal-agent-68·shell-89·editor-76 판정) → git-42(showMoves·숨김 막대 세부, settings-28 git 부분)
-    - 1차 `37f6ddc1`(lane 브랜치, 리뷰 pass): git-50·terminal-agent-68·shell-89 complete. git-40·editor-76은 overview ruler, git-42는 breadcrumb 가상 문서 심볼 공급·커서 이동 펼침 잔여. 메인 판단: 커서 이동 펼침은 원본 동작이라 범위 포함. 결정 대기: 14 문서 3.3.8 원본 차이(전구 메뉴·편집기 사이 그림자·diff sticky scroll)의 행 추가 여부
-    - 2차 `wf_1172ce0e-0da`: overview ruler·커서 이동 펼침. breadcrumb 공급은 editor-langsvc 병합 뒤
-- [ ] L2 editor — editor-7 semantic token → 3.16 C 선택 발생 강조 + editor-15 → 3.16 A·B 새 행(editor-88~) + editor-34, settings-28 편집기 부분
-- [ ] L3 editor-langsvc — editor-57 J1·C1~C8·3.16 D·H1~H4(CSS/SCSS·HTML·JSON 순수 Rust), editor-16·49·32의 CSS/HTML 부분
-- [x] L4 misc — `c32ef946` 병합 `517af518`. terminal-agent-55·64 complete. editor-72(br·여백·fragment·목록 역할·kbd)·preview-5(HTML 외부 수정·이름 바꾸기 App 검사)·shell-5(보조 창 theme preview·WKWebView 배치)·shell-3(종료 결과 단위 검사)·terminal-agent-19(메인·보조 창 OptionAsAlt) partial. 리뷰 차단 1건(보조 창 HTML 검사 흔들림) 수정. 결정 대기: shell-5 보조 창 터미널 raw input을 위한 vendored egui-input 읽기 전용 조회 추가, editor-72 표 AccessKit(vendored egui)
-    - 2차 실행 `wf_4f954c10-7f4`(기준 `517af518`): editor-72 결정 7 A 잔여(2·3·5·7)와 preview-5 HTML 바이트 통합 검사
-- [ ] L5 commands-ui — 묶음 0·3 → 4·5 → 6 → 7(82 제외), settings-67·78
-- 2026-11-09 실행: 기준 `8df2a5e2`(editor-88~91 행 등록 포함), target은 기존 target APFS clone. run ID — git-diff `wf_e09d4e3d-dbc`, editor `wf_cff90270-729`, editor-langsvc `wf_e5ae7076-2d6`, misc `wf_df5a98df-709`, commands-ui `wf_29c6463d-94c`(재개: 같은 script + `resumeFromRunId`)
-- [ ] W6 commands-ui-43(편집기 액션) — L2·L3 병합 뒤
-- [ ] 병합 게이트·기능표 집계·QA·선별 커밋/푸시 — lane마다 메인이 수행
-- 보류(사용자 허락·결정 필요, 마지막에 한 번에 질문): shell-15(P05), explorer-search-16(P10), shell-12(31-A2 설계 결정), editor-57 TS/JS 엔진(P16), 실기·OS 상태 변경(P01~P15·P23: commands-ui-30~34·36 실제 Keychain·CLI·git, preview-14·15·terminal-agent-19 실기 등. 구현과 주입 포트 검사는 진행), 배치 31-B·32·33
+- [x] L1 git-diff — 1차 `37f6ddc1`(병합 `280538ce`)·2차 `d155ed4f`(병합 `36ba2a8e`), 리뷰 pass. git-40·50·editor-76·terminal-agent-68·shell-89 complete. git-42 partial(남은 것: breadcrumb 가상 diff 문서 심볼 공급). monaco refineDiff(oracle 340건)·computeMovedLines(503건) 이식. 결정 대기: 14 문서 3.3.8 원본 차이(전구 메뉴·편집기 사이 그림자·diff sticky scroll)의 행 추가 여부
+- [x] L2 editor — `4c3ebc6a`(병합 `85e2a046`). editor-7·15·88·89·90 complete. editor-34 partial(실행 경로 없는 액션 13개), editor-32 partial(TS/JS, P16), settings-28 partial(editorDiffShowMoves 소비 App 검사). 리뷰 차단 1건(⌘D 세션 중 선택 발생 강조 꺼짐) 수정
+- [x] L3 editor-langsvc — `e7cbfdd1`(병합 `d749952c`), 리뷰 pass. editor-57 J1·J3 일부·C1~C7·H1·H3·H4 완료(CSS 파서 oracle 93사례 일치), editor-16 CSS 부분·editor-49·32의 CSS/HTML 부분 완료. 남은 것: editor-91 색 장식·선택기와 J2, H2 HTML 링크, untitled·peek·LSP 공존 App 검사, TS/JS(P16). 수정 단계는 주간 사용 한도로 실행되지 못함(과대 판정 지적 3건은 다음 lane 지시에 포함)
+- [x] L4 misc — 1차 `c32ef946`(병합 `517af518`)·2차 `83bfc1d7`(병합 `4c09fd72`). terminal-agent-55·64 complete. editor-72(br·여백·fragment·목록 역할·kbd·줄 넘는 code 조각·중첩 code·raw input·details)·preview-5(HTML 외부 수정·이름 바꾸기·새 바이트 통합 검사)·shell-5(보조 창 theme preview·WKWebView 배치)·shell-3(종료 결과 단위 검사)·terminal-agent-19(메인·보조 창 OptionAsAlt) partial. 결정 대기: shell-5 보조 창 터미널 raw input용 vendored egui-input 읽기 전용 조회, editor-72 표 AccessKit(vendored egui 또는 표 렌더 재구성)
+- [x] L5 commands-ui — `e13789ac`(병합 `450ec5c2`). commands-ui 14·30~34·36~39·59·61·62·70·76·79·83·85·86·87 complete. 리뷰 차단 1건(창별 테마 교체에 ui 토큰 누락)은 병합 때 `swap_presentation_appearances`에 `tokens` 교체를 넣어 해결. 남은 것: 68·69·77·84(controls), 67·71·73·75(dialog·command·popover), 72·74(menu), 98(아이콘 23종), 1·96 잔여, 43(편집기 액션), settings-67·78
+- [x] gate-fix — `b8435027`(병합). 시작 감시 복원 대기 도우미(`settle_startup_observations`)로 정지 2건, 보조 창 layout revision 증가로 실패 1건, 편집기 글꼴 fallback 꼬리를 egui 기본 Monospace로 되돌려 editor_fonts 기존 실패 수정. 구현 작업자는 API 안전 장치 오탐으로 보고 없이 끝나 메인이 diff와 검사를 직접 확인
+- 2026-11-10 사용자 "여기서 멈춰"로 정지. 2026-11-30 "재개, workflow 정책 정리, subagent 금지"로 재개. 정책 `docs/acknowledge/2026-11-30-native-workflow-policy.md`(메인 Fable 5.2는 통합만, 작업자 opus·xhigh/sonnet·xhigh 명시, Agent 도구 금지, 동시 lane 4개까지)
+- 2026-11-30 환경 변화: stable 툴체인이 11-22에 cargo 1.100.0으로 갱신돼 테스트 실행 파일이 `debug/build/<crate>/<hash>/out`에 생깁니다. `current_exe()/../../examples/native-lsp-mock` 가정 22곳이 fixture에서 실패해 공용 도우미 `native/taide-native-app/tests/support/lsp-mock.rs`로 교체(`61ce78a8`). 검증: 실패·정지 5건 단독 통과, `ide_selection_tests·view_state_tests·editor_fonts` 23건, `--test lsp --test lsp-recovery` 5건
+- 병합본 집계(기능표 행 직접 집계): complete 548 / 분모 583 (94.0%), 미완료 35(partial 34·missing 1). 게이트 script에 단계별 제한 시간 추가(앱 7200초, 그 외 3600초)
+- [ ] 병합 게이트 통과 뒤 푸시, 끝난 lane worktree·target 회수
+- [ ] W6-A editor-color — editor-91 색 장식·선택기와 J2, editor-57 H2·남은 App 검사, git-42 breadcrumb 심볼 공급, settings-28 판정
+- [ ] W6-B commands-widgets — 68·69·77·84 → 67·71·73·75·1 → 72·74·98
+- [ ] W6-C commands-actions — commands-ui-43, editor-34, settings-67
+- [ ] W7 상태 문구 정리(settings-78·commands-ui-96)와 색 선택기 액션 연결 — 모든 영역 파일을 건드리므로 단독 실행
+- 보류(사용자 허락·결정 필요, 마지막에 한 번에 질문): shell-15(P05), explorer-search-16·preview-5 앱 안 삭제(P10), shell-12·commands-ui-82(31-A2 설계 결정), editor-16·32·49·57의 TS/JS(P16), shell-5 raw input과 editor-72 표 AccessKit(vendored egui 변경), shell-3 eframe 셀 공유 검사(P18), shell-5 dialog 부모 창(P20), 실기(P23: shell-3·5, terminal-agent-19, preview-14·15), git 3.3.8 원본 차이 행 추가, 배치 31-B·32·33
 
 ## 진행: 배치 24 — 셸 상호작용 (2026-10-16)
 

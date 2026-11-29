@@ -1,0 +1,47 @@
+# 병합 게이트 정지·실패 검사 수정과 cargo 1.100 레이아웃 대응 (2026-11-30)
+
+## 1. 대상
+
+기능 행을 새로 닫는 작업이 아니라 병합 게이트(`docs/utils/2026-11-03-native-merge-gate.sh`)를 막던 앱 lib 검사를 고친 기록입니다.
+
+| 검사 | 2026-11-10 관찰(기준 `517af518`) | 원인 | 수정 |
+| --- | --- | --- | --- |
+| `application::ide_selection_tests::추가_ide_대기와_전송거절은_수명과_동일문서_소유를_보존한다` | 단독 300초 제한에서도 끝나지 않음. 2026-11-04 게이트에서도 8시간 넘게 정지 | 시작 때의 파일 감시 복원과 재스캔 관찰이 끝나기 전에 검사가 본문 view를 읽고 조작을 시작함 | 검사 시작에 `settle_startup_observations` 대기 추가 |
+| `application::view_state_tests::실제_lossy_readonly_본문은_새_live_view의_위치를_복원하고_선택만_이동한다` | 같은 정지 | 같음 | 같음 |
+| `application::ide_selection_tests::실제_ide_선택은_초기_reveal을_제외하고_utf16과_readonly_본문_수명을_보존한다` | `application-ide-selection-tests.rs:238` panic(단독 재현) | 같음 | 같음 |
+| `application::view_state_tests::실제_일괄_닫힘은_주_보조_영역의_독립_위치와_접기를_보존한다` | fixture 도우미에서 panic(단독 재현) | 검사가 보조 창 layout을 손으로 만들면서 `revision`을 올리지 않아 `apply_layouts`가 `present.revision >= layout.revision`으로 건너뜀 | 검사에서 `layout.revision += 1`(제품 코드 `taide-layout/service.rs`는 변경마다 revision을 올림) |
+| `editor_fonts::tests::editor_fonts는_터미널이_적재한_정적_face를_공유하고_가변_face는_공유하지_않는다` | 이전부터 있던 실패(`02-stack-and-environment.md` 12.1절) | `ui_fonts::prepare`가 `FontFamily::Monospace`를 다시 쓴 뒤 `editor_fonts::prepare`가 그 값을 꼬리로 가져와 편집기 체인 꼬리가 터미널 체인과 달라짐 | 제품 수정: 편집기 꼬리를 egui 기본 Monospace로 고정(`editor-fonts.rs` `prepare`). 검사의 `font_data` 개수 단언은 세 체인의 face 이름 집합 크기 단언으로 바꿈(`ui_fonts`가 같은 `font_data`를 더 채우기 때문) |
+
+구현 작업자(workflow `wf_afd8ba17-93d`)는 API 안전 장치 오탐으로 보고 없이 끝났습니다. 변경 4파일은 메인이 diff를 읽고 아래 검사로 직접 확인했습니다. 리뷰(sonnet)는 pass였습니다.
+
+## 2. 편집기 글꼴 꼬리 변경의 판단
+
+- 2026-10-06 batch4 설계의 편집기 체인은 `[사용자 글꼴, UI mono, FONT_FALLBACKS, 일반 monospace] + egui 기본 Monospace`입니다. `ui-fonts`의 Monospace 재구성(`b4a67346`, 2026-10-13)이 뒤에 들어오면서 `prepare`가 읽는 `definitions.families[Monospace]`가 바뀌어 꼬리에 UI mono face가 한 번 더 붙었습니다.
+- 편집기는 `ui_monospace(database)`로 UI mono face를 이미 사용자 글꼴 바로 뒤에 넣습니다. 꼬리에서 빠지는 것은 같은 계열의 중복 참조이므로 글리프 fallback 범위는 줄지 않습니다.
+- 터미널 체인은 `ui_fonts::prepare` 전에 꼬리를 잡으므로 원래부터 egui 기본 Monospace입니다. 수정 뒤 편집기 체인의 사용자 글꼴 다음 구간이 터미널 체인과 같아집니다(`regular[1..] == terminal[..]` 단언).
+- 남은 확인: 실제 macOS 글꼴 목록에서 화면 차이가 없는지는 실기(P23)에서 봅니다.
+
+## 3. cargo 1.100 빌드 레이아웃
+
+- 2026-11-22에 rustup stable이 `cargo 1.100.0 (3acc79c0c 2026-11-05)`으로 갱신됐습니다. 저장소에는 `rust-toolchain` 고정 파일이 없고 CI도 stable을 씁니다.
+- 테스트 실행 파일 위치가 `<target>/debug/deps/<이름>-<hash>`에서 `<target>/debug/build/<crate>/<hash>/out/<이름>-<hash>`로 바뀌었습니다. 예제 산출물은 그대로 `<target>/debug/examples/`입니다.
+- `std::env::current_exe()`에서 부모를 두 번 올라가 `examples/native-lsp-mock`을 찾던 검사 22곳(17개 파일)이 `assert!(mock.is_file())`에서 실패했습니다.
+- 수정(`61ce78a8`): `native/taide-native-app/tests/support/lsp-mock.rs`의 `path()`가 실행 파일의 조상 디렉터리를 올라가며 `examples/native-lsp-mock`을 찾습니다. 옛 레이아웃(`deps`의 부모)과 새 레이아웃(`debug`) 모두에서 `<target>/debug/examples`를 찾습니다. 앱 lib 검사는 `crate::lsp_mock::path()`, 통합 검사 `tests/lsp.rs`·`tests/lsp-recovery.rs`는 `lsp_mock::path()`를 씁니다.
+- 실행 파일 위치에서 상대 경로로 산출물을 찾는 코드를 새로 만들지 않습니다.
+
+## 4. 검증 (메인 트리 `61ce78a8` 직전 작업 트리, target `experiments/native-shell-spike/target`)
+
+| 명령 | 결과 |
+| --- | --- |
+| `cargo build --example native-lsp-mock` | exit 0 |
+| 위 표의 5개 검사를 `timeout 900 cargo test --lib -- --exact <이름> --test-threads=1`로 하나씩 | 5건 모두 1 passed |
+| `timeout 1800 cargo test --lib -- application::ide_selection_tests application::view_state_tests editor_fonts --test-threads=4` | 23 passed |
+| `timeout 1800 cargo test --test lsp --test lsp-recovery` | 4 passed, 1 passed |
+| `cargo fmt --manifest-path native/taide-native-app/Cargo.toml -- --check` | exit 0 |
+
+## 5. 남은 위험 (테스트 부채)
+
+- [ ] `settle_startup_observations`의 첫 대기는 실제 파일 감시 생성이 성공해야 통과합니다. FSEvents 등록이 실패하거나 늦는 환경에서는 10초 뒤 `startup watcher restore` 시간 초과로 실패합니다. 실행이 필요해지는 시점: 이 세 검사가 다른 환경(CI 등)에서 실패할 때.
+- [ ] 세 번째 대기(`pending_file_observations`·`observing_files` 비어 있음)는 재스캔 사건이 다음 tick에 채워지기 전에 통과할 수 있는 틈이 있습니다. 부하에서 같은 정지가 다시 보이면 재스캔 효과가 관측될 때까지 기다리는 동기화 지점으로 바꿉니다.
+- [ ] 보조 창 layout을 손으로 만들고 `revision`을 올리지 않는 같은 패턴이 `application-context-menu-tests.rs`, `application-file-loading-tests.rs`, `application-missing-draft-tests.rs`, `application-ide-selection-tests.rs`의 `add_auxiliary_file`에 남아 있습니다. 2026-11-10 게이트에서 부하 중 실패했다가 단독 통과한 `실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_pane을_보존한다`가 이 패턴입니다. 게이트에서 다시 실패하면 같은 한 줄을 적용합니다.
+- [ ] 같은 fixture를 쓰지만 `settle_startup_observations`를 부르지 않는 검사가 남아 있습니다. 실패가 관측된 검사에만 적용했습니다.
