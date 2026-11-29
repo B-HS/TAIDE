@@ -15,12 +15,20 @@
 - 2026-11-10 사용자 "여기서 멈춰"로 정지. 2026-11-30 "재개, workflow 정책 정리, subagent 금지"로 재개. 정책 `docs/acknowledge/2026-11-30-native-workflow-policy.md`(메인 Fable 5.2는 통합만, 작업자 opus·xhigh/sonnet·xhigh 명시, Agent 도구 금지, 동시 lane 4개까지)
 - 2026-11-30 환경 변화: stable 툴체인이 11-22에 cargo 1.100.0으로 갱신돼 테스트 실행 파일이 `debug/build/<crate>/<hash>/out`에 생깁니다. `current_exe()/../../examples/native-lsp-mock` 가정 22곳이 fixture에서 실패해 공용 도우미 `native/taide-native-app/tests/support/lsp-mock.rs`로 교체(`61ce78a8`). 검증: 실패·정지 5건 단독 통과, `ide_selection_tests·view_state_tests·editor_fonts` 23건, `--test lsp --test lsp-recovery` 5건
 - 병합본 집계(기능표 행 직접 집계): complete 548 / 분모 583 (94.0%), 미완료 35(partial 34·missing 1). 게이트 script에 단계별 제한 시간 추가(앱 7200초, 그 외 3600초)
-- [ ] 병합 게이트 통과 뒤 푸시, 끝난 lane worktree·target 회수
-- [ ] W6-A editor-color — editor-91 색 장식·선택기와 J2, editor-57 H2·남은 App 검사, git-42 breadcrumb 심볼 공급, settings-28 판정
+- [x] 병합 게이트 통과 뒤 푸시(`2d705941`), 끝난 lane worktree·브랜치·target 회수
+    - 게이트 1차: UI·editor(86 대상)·syntax(20)·terminal(13)·remote-web Wasm·fmt 통과, 정지 없음. 앱 실패 2건 — `code_actions_tests::실제_app의_다른_uri_참조_명령은…`은 단독 3회·모듈 9건 통과로 부하 흔들림 판정, `tests/explorer-delete.rs` 삭제 확인의 취소 버튼 첫 focus는 commands-ui lane의 공용 알림 이전으로 생긴 회귀
+    - 수정 `ff58a15a`: `ui-dialog.rs` `focus_first`가 크기 측정 단계에서도 focus를 요청하고 대기 표시는 그리기 단계까지 유지(측정 단계에서 소진하면 같은 프레임 재실행 때 여는 버튼의 클릭 focus에 빼앗겨 설정 대화상자 검사 2건이 실패)
+    - 재검사: UI 31 대상 734건·앱 68 대상 1582건 실패 0, remote-web Wasm·UI fmt 통과
+- 2026-11-30 사용자 지시 "내가 정해야하는 내용도 원본 TAIDE를 확인하고 추천하는 방향으로 자동 진행하며 (다만 고도화 여지가있는경우 확장된설계로 구현) 각 단계를 계속 진행한다". 메인 채택: 기능표에 git-66·67·68(diff 원본 기능 3종, 14 문서 3.3.8)과 editor-92·93(구문 강조 복사·Paste As) 등록(`2d705941`, 분모 588·93.2%), 휴지통 이동의 주입 포트 분리, editor-72 표의 행 단위 Ui 재구성, shell-5 raw input용 vendored egui 읽기 전용 조회, 전역 ⌘N 제거, 실행 경로 없는 명령의 키바인딩 편집기 비활성 표시, 번들 테마 7자리 색을 `#083080`(IntelliJ Light Properties key)으로 정정. 실제 환경을 바꾸는 실행(P01~P15의 실제 실행·P23 실기·P24~P26)은 계속 보류
+- 2026-11-30 W6 실행(기준 `2d705941`, lane 4개 동시): editor-color `wf_8729803b-79f`, commands-widgets `wf_b3c21af7-926`, commands-actions `wf_5fbadc7a-2b2`, misc-decisions `wf_14ba2758-038`
+- [ ] W6-A editor-color — editor-91 색 장식·선택기와 J2 → editor-57 H2·남은 App 검사, editor-32 CSS 단언 보강, settings-28 판정
 - [ ] W6-B commands-widgets — 68·69·77·84 → 67·71·73·75·1 → 72·74·98
-- [ ] W6-C commands-actions — commands-ui-43, editor-34, settings-67
-- [ ] W7 상태 문구 정리(settings-78·commands-ui-96)와 색 선택기 액션 연결 — 모든 영역 파일을 건드리므로 단독 실행
-- 보류(사용자 허락·결정 필요, 마지막에 한 번에 질문): shell-15(P05), explorer-search-16·preview-5 앱 안 삭제(P10), shell-12·commands-ui-82(31-A2 설계 결정), editor-16·32·49·57의 TS/JS(P16), shell-5 raw input과 editor-72 표 AccessKit(vendored egui 변경), shell-3 eframe 셀 공유 검사(P18), shell-5 dialog 부모 창(P20), 실기(P23: shell-3·5, terminal-agent-19, preview-14·15), git 3.3.8 원본 차이 행 추가, 배치 31-B·32·33
+- [ ] W6-C commands-actions — commands-ui-43·editor-34·92·93·settings-67 → 전역 ⌘N·키바인딩 편집기 비활성 행·테마 색
+- [ ] W6-D misc-decisions — 휴지통 포트(explorer-search-16·preview-5) → editor-72 표 접근성·shell-5·shell-3 → git-66·67·68·git-42 breadcrumb
+- [ ] W7 편집기·루트 장애 경계(shell-12·commands-ui-82, 31-A2 A안 입력 선처리) — editor_surface.rs를 크게 바꾸므로 W6 병합 뒤
+- [ ] W8 TS/JS 내장 언어 서비스(editor-16·32·49·57) — 추천안(임베디드 JS 엔진) spike 먼저, 기준 미달이면 순수 Rust 축소안
+- [ ] W9 상태 문구 정리(settings-78·commands-ui-96), 색 선택기 액션 연결, shell-15 경로 구조 — 모든 영역 파일을 건드리므로 단독 실행
+- 실행 보류(실제 환경 변경이라 구현·주입 포트 검사까지만): 실제 OS 알림·시스템 설정·외부 앱·클립보드·Keychain·휴지통(P01·P02·P04·P10·P12·P14), `/usr/local/bin` CLI 설치와 홈 hooks·lockfile(P03·P07·P08), 실제 데이터 경로·CLI 연결·실제 저장소·원격 서버(P05·P06·P09·P15), GUI 실기(P13·P23), 서명·릴리스·기본 앱 전환·TS/Tauri 제거(P24~P26)
 
 ## 진행: 배치 24 — 셸 상호작용 (2026-10-16)
 
