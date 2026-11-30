@@ -121,6 +121,7 @@ pub struct Row {
     pub is_overridden: bool,
     pub runs_via_command: bool,
     pub is_monaco: bool,
+    pub is_unavailable: bool,
     pub default_binding_label: Option<String>,
     default_binding: Option<Binding>,
 }
@@ -341,6 +342,7 @@ pub fn rows(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<Row>> {
             is_overridden: false,
             runs_via_command: command.runs_via_command(),
             is_monaco: command.editor_action_id().is_some(),
+            is_unavailable: command.execution == command_registry::Execution::Unavailable,
             default_binding: command
                 .default_binding_label
                 .as_deref()
@@ -372,6 +374,7 @@ pub fn rows(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<Row>> {
             is_overridden: false,
             runs_via_command: false,
             is_monaco: false,
+            is_unavailable: false,
             default_binding_label: None,
             default_binding: None,
         });
@@ -742,5 +745,40 @@ mod tests {
                 "non-mac-control-space-and-chord-gate-removal:sync.uploadNow"
             ]
         );
+    }
+
+    #[test]
+    fn 실행_경로가_없는_명령의_행만_unavailable로_표시하고_검색_목록에는_남긴다() {
+        let registry = command_registry::registry().unwrap();
+        for is_mac in [true, false] {
+            let rows = rows(&Overrides::default(), is_mac).unwrap();
+            for row in &rows {
+                let has_no_execution = row
+                    .command_id
+                    .as_deref()
+                    .and_then(|id| registry.command(id))
+                    .is_some_and(|command| {
+                        command.execution == command_registry::Execution::Unavailable
+                    });
+                assert_eq!(row.is_unavailable, has_no_execution, "{}", row.id);
+            }
+            let is_unavailable = |id: &str| {
+                rows.iter()
+                    .find(|row| row.id == id)
+                    .unwrap_or_else(|| panic!("{id} row is missing"))
+                    .is_unavailable
+            };
+            for id in [
+                "monaco.editor.action.goToLocation",
+                "monaco.editor.action.increaseHoverVerbosityLevel",
+                "monaco.editor.action.decreaseHoverVerbosityLevel",
+                "monaco.editor.action.unicodeHighlight.showExcludeOptions",
+            ] {
+                assert!(is_unavailable(id), "{id}");
+            }
+            for id in ["monaco.editor.fold", "font-size-up"] {
+                assert!(!is_unavailable(id), "{id}");
+            }
+        }
     }
 }

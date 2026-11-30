@@ -22,6 +22,7 @@ pub const EDITOR_FORMATTING_AVAILABLE: bool = cfg!(feature = "native-host");
 pub const EDITOR_RENAME_AVAILABLE: bool = cfg!(feature = "native-host");
 pub const EDITOR_CODE_ACTIONS_AVAILABLE: bool = cfg!(feature = "native-host");
 pub const EDITOR_AI_EDIT_AVAILABLE: bool = cfg!(feature = "native-host");
+pub const EDITOR_COMMANDS_AVAILABLE: bool = cfg!(feature = "native-host");
 const EDITOR_ACTIONS_WITHOUT_SUPPORT_GATE: [&str; 21] = [
     "editor.action.goToImplementation",
     "editor.action.goToLocation",
@@ -112,6 +113,12 @@ pub enum DocumentEdit {
     Indentation(taide_native_editor::indent::Command),
     #[cfg(feature = "native-host")]
     OpenLink,
+    #[cfg(feature = "native-host")]
+    InPlaceReplace(taide_native_editor::inplace_replace::Direction),
+    #[cfg(feature = "native-host")]
+    PasteAsText,
+    #[cfg(feature = "native-host")]
+    CopyWithSyntaxHighlighting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,6 +203,8 @@ pub enum PaletteEntry {
     Files,
     Commands,
     WorkspaceSymbols,
+    Line,
+    Symbol,
 }
 
 /// The Git commands that run on the active project (`git.commands.ts`).
@@ -263,6 +272,8 @@ pub enum Run {
     FontZoom(FontZoom),
     #[cfg(feature = "native-host")]
     ToggleInlineSuggestToolbar,
+    #[cfg(feature = "native-host")]
+    ToggleTabFocusMode,
     #[cfg(feature = "native-host")]
     Sync(SyncRun),
     #[cfg(feature = "native-host")]
@@ -479,6 +490,36 @@ fn execution(id: &str, keymap_id: Option<&str>) -> Execution {
     #[cfg(feature = "native-host")]
     if id == "monaco.editor.action.inlineSuggest.toggleAlwaysShowToolbar" {
         return Execution::Native(Run::ToggleInlineSuggestToolbar);
+    }
+    #[cfg(feature = "native-host")]
+    if id == "monaco.editor.action.toggleTabFocusMode" {
+        return Execution::Native(Run::ToggleTabFocusMode);
+    }
+    #[cfg(feature = "native-host")]
+    if let Some(direction) = id
+        .strip_prefix(EDITOR_ACTION_PREFIX)
+        .and_then(taide_native_editor::inplace_replace::Direction::from_action)
+    {
+        return Execution::Native(Run::EditDocument(DocumentEdit::InPlaceReplace(direction)));
+    }
+    #[cfg(feature = "native-host")]
+    if matches!(
+        id,
+        "monaco.editor.action.pasteAs" | "monaco.editor.action.pasteAsText"
+    ) {
+        return Execution::Native(Run::EditDocument(DocumentEdit::PasteAsText));
+    }
+    #[cfg(feature = "native-host")]
+    if id == "monaco.editor.action.clipboardCopyWithSyntaxHighlightingAction" {
+        return Execution::Native(Run::EditDocument(DocumentEdit::CopyWithSyntaxHighlighting));
+    }
+    #[cfg(feature = "native-host")]
+    if id == "monaco.editor.action.gotoLine" {
+        return Execution::Native(Run::OpenPalette(PaletteEntry::Line));
+    }
+    #[cfg(feature = "native-host")]
+    if id == "monaco.editor.action.quickOutline" {
+        return Execution::Native(Run::OpenPalette(PaletteEntry::Symbol));
     }
     #[cfg(feature = "native-host")]
     if let Some(command) = crate::editor_code_actions::Command::from_action(id) {
@@ -911,12 +952,14 @@ impl Registry {
                         Some(action.to_owned())
                     }
                     #[cfg(feature = "native-host")]
-                    Execution::Native(Run::EditDocument(DocumentEdit::OpenLink)) => {
-                        Some(action.to_owned())
-                    }
+                    Execution::Native(Run::EditDocument(
+                        DocumentEdit::OpenLink | DocumentEdit::CopyWithSyntaxHighlighting,
+                    )) => Some(action.to_owned()),
                     #[cfg(feature = "native-host")]
                     Execution::Native(
-                        Run::UnicodeHighlight(_) | Run::ToggleInlineSuggestToolbar,
+                        Run::UnicodeHighlight(_)
+                        | Run::ToggleInlineSuggestToolbar
+                        | Run::ToggleTabFocusMode,
                     ) => None,
                     #[cfg(feature = "native-host")]
                     Execution::Native(Run::EditDocument(DocumentEdit::Completion(
@@ -951,20 +994,87 @@ mod tests {
     const COMMAND_COUNT: usize = 212;
     #[cfg(feature = "native-host")]
     const UNAVAILABLE_EDITOR_ACTIONS: &[&str] = &[
-        "monaco.editor.action.clipboardCopyWithSyntaxHighlightingAction",
         "monaco.editor.action.decreaseHoverVerbosityLevel",
-        "monaco.editor.action.gotoLine",
         "monaco.editor.action.goToLocation",
         "monaco.editor.action.increaseHoverVerbosityLevel",
-        "monaco.editor.action.inPlaceReplace.down",
-        "monaco.editor.action.inPlaceReplace.up",
-        "monaco.editor.action.pasteAs",
-        "monaco.editor.action.pasteAsText",
-        "monaco.editor.action.quickOutline",
         "monaco.editor.action.showOrFocusStandaloneColorPicker",
-        "monaco.editor.action.toggleTabFocusMode",
         "monaco.editor.action.unicodeHighlight.showExcludeOptions",
     ];
+
+    #[cfg(feature = "native-host")]
+    #[test]
+    fn 편집기_액션_묶음은_원본_조건대로_실행_경로와_활성을_가진다() {
+        use taide_native_editor::inplace_replace::Direction;
+        let registry = registry().unwrap();
+        let context = |is_read_only| CommandContext {
+            active_editor_actions: Some(registry.editor_action_ids(ActiveEditor {
+                is_read_only,
+                has_folding: true,
+            })),
+            ..Default::default()
+        };
+        let (writable, read_only) = (context(false), context(true));
+        for (id, run, runs_read_only) in [
+            (
+                "monaco.editor.action.gotoLine",
+                Run::OpenPalette(PaletteEntry::Line),
+                true,
+            ),
+            (
+                "monaco.editor.action.quickOutline",
+                Run::OpenPalette(PaletteEntry::Symbol),
+                true,
+            ),
+            (
+                "monaco.editor.action.inPlaceReplace.up",
+                Run::EditDocument(DocumentEdit::InPlaceReplace(Direction::Previous)),
+                false,
+            ),
+            (
+                "monaco.editor.action.inPlaceReplace.down",
+                Run::EditDocument(DocumentEdit::InPlaceReplace(Direction::Next)),
+                false,
+            ),
+            (
+                "monaco.editor.action.pasteAs",
+                Run::EditDocument(DocumentEdit::PasteAsText),
+                false,
+            ),
+            (
+                "monaco.editor.action.pasteAsText",
+                Run::EditDocument(DocumentEdit::PasteAsText),
+                false,
+            ),
+            (
+                "monaco.editor.action.clipboardCopyWithSyntaxHighlightingAction",
+                Run::EditDocument(DocumentEdit::CopyWithSyntaxHighlighting),
+                true,
+            ),
+        ] {
+            let command = registry.command(id).unwrap();
+            assert_eq!(command.execution, Execution::Native(run), "{id}");
+            assert_eq!(
+                command.enablement,
+                Enablement::SupportedEditorAction,
+                "{id}"
+            );
+            assert_eq!(command.runnable(&writable), Some(run), "{id}");
+            assert_eq!(
+                command.runnable(&read_only),
+                runs_read_only.then_some(run),
+                "{id}"
+            );
+            assert_eq!(command.runnable(&CommandContext::default()), None, "{id}");
+        }
+        let tab_focus = registry
+            .command("monaco.editor.action.toggleTabFocusMode")
+            .unwrap();
+        assert_eq!(tab_focus.enablement, Enablement::Always);
+        assert_eq!(
+            tab_focus.runnable(&CommandContext::default()),
+            Some(Run::ToggleTabFocusMode)
+        );
+    }
 
     #[cfg(feature = "native-host")]
     #[test]
@@ -1633,6 +1743,16 @@ mod tests {
                     | Run::FontZoom(_)
                     | Run::ToggleInlineSuggestToolbar,
                 ) => None,
+                #[cfg(feature = "native-host")]
+                Execution::Native(
+                    Run::EditDocument(
+                        DocumentEdit::InPlaceReplace(_)
+                        | DocumentEdit::PasteAsText
+                        | DocumentEdit::CopyWithSyntaxHighlighting,
+                    )
+                    | Run::OpenPalette(PaletteEntry::Line | PaletteEntry::Symbol)
+                    | Run::ToggleTabFocusMode,
+                ) => None,
                 Execution::Native(Run::EditDocument(
                     DocumentEdit::Line(_) | DocumentEdit::Cursor(_),
                 )) => None,
@@ -1932,6 +2052,25 @@ mod tests {
                     ["taide.aiInlineEdit"]
                         .into_iter()
                         .filter(|_| EDITOR_AI_EDIT_AVAILABLE && !is_read_only),
+                )
+                .chain(
+                    [
+                        "editor.action.gotoLine",
+                        "editor.action.quickOutline",
+                        "editor.action.clipboardCopyWithSyntaxHighlightingAction",
+                    ]
+                    .into_iter()
+                    .filter(|_| EDITOR_COMMANDS_AVAILABLE),
+                )
+                .chain(
+                    [
+                        "editor.action.inPlaceReplace.up",
+                        "editor.action.inPlaceReplace.down",
+                        "editor.action.pasteAs",
+                        "editor.action.pasteAsText",
+                    ]
+                    .into_iter()
+                    .filter(|_| EDITOR_COMMANDS_AVAILABLE && !is_read_only),
                 )
                 .chain([
                     "taide.toggleBlame",

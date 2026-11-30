@@ -836,6 +836,51 @@ fn enter는_문서_개행과_들여쓰기를_잇고_tab과_shift_tab은_선택_�
 }
 
 #[test]
+fn tab_focus_모드에서는_tab과_shift_tab이_들여쓰지_않고_포커스를_다음_위젯으로_옮긴다() {
+    let (mut store, view) = fixture("one", false);
+    let context = Context::default();
+    let frame = |store: &mut EditorStore, events: Vec<Event>, request_focus: bool| {
+        let mut is_button_focused = false;
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(SCREEN[0], SCREEN[1]),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ui.allocate_ui(vec2(SCREEN[0], SCREEN[1] / 2.0), |ui| {
+                    editor().show(ui, store, view, request_focus).unwrap();
+                });
+                is_button_focused = ui.button("next").has_focus();
+            },
+        );
+        output.textures_delta.clear();
+        is_button_focused
+    };
+    frame(&mut store, Vec::new(), true);
+    assert!(!taide_native_ui::editor_surface::is_tab_focus_mode(
+        &context
+    ));
+    taide_native_ui::editor_surface::toggle_tab_focus_mode(&context);
+    assert!(taide_native_ui::editor_surface::is_tab_focus_mode(&context));
+    frame(&mut store, Vec::new(), false);
+    frame(&mut store, vec![key(Key::Tab, false)], false);
+    assert!(frame(&mut store, Vec::new(), false));
+    assert_eq!(text(&store, view), "one");
+    frame(&mut store, Vec::new(), true);
+    frame(&mut store, vec![chord(Key::Tab, Modifiers::SHIFT)], false);
+    assert_eq!(text(&store, view), "one");
+    taide_native_ui::editor_surface::toggle_tab_focus_mode(&context);
+    frame(&mut store, Vec::new(), true);
+    frame(&mut store, vec![key(Key::Tab, false)], false);
+    assert!(!frame(&mut store, Vec::new(), false));
+    assert_ne!(text(&store, view), "one");
+}
+
+#[test]
 fn 세로_이동은_goal_column을_보존하고_page_이동은_화면_줄_수를_따른다() {
     let (mut store, view) = fixture("abcdef\nab\nabcdef", false);
     let context = Context::default();

@@ -1116,7 +1116,7 @@
         {
             "scope": ["support.constant.property-value.properties", "keyword.other.definition.properties"],
             "settings": {
-                "foreground": "#0083080"
+                "foreground": "#083080"
             }
         },
         {

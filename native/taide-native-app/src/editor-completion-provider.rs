@@ -100,7 +100,7 @@ impl Consumer<'_, '_> {
             state.entries.contains_key(&view),
         )
         .is_some()
-            || state.inline.defers(view, event)
+            || !moves_focus(&self.context, event) && state.inline.defers(view, event)
             || state.snippet_sessions.contains_key(&view)
                 && matches!(event, Event::Key { key: Key::Tab | Key::Escape, pressed: true, modifiers, .. } if !modifiers.ctrl && !modifiers.alt && !modifiers.mac_cmd && !modifiers.command)
     }
@@ -495,6 +495,9 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
         view: ViewId,
         event: &Event,
     ) -> Result<bool, EditorError> {
+        if moves_focus(&self.consumer.context, event) {
+            return Ok(false);
+        }
         let language = inline_language(store, view);
         let mut state = self.consumer.state.borrow_mut();
         state.inline.reconcile_credentials(self.consumer.services);
@@ -1304,6 +1307,17 @@ impl taide_native_ui::editor_markup::Provider for Provider<'_, '_> {
             self.commands,
         )
     }
+}
+
+fn moves_focus(context: &egui::Context, event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Key {
+            key: Key::Tab,
+            pressed: true,
+            ..
+        }
+    ) && taide_native_ui::editor_surface::is_tab_focus_mode(context)
 }
 
 fn inline_language(

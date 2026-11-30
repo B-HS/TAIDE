@@ -55,6 +55,7 @@ const SCROLLBAR_HIDE_DELAY: f64 = 0.5;
 const SCROLLBAR_FADE_IN: f32 = 0.1;
 const SCROLLBAR_FADE_OUT: f32 = 0.8;
 const CLIPBOARD_MEMORY: &str = "native-code-editor-clipboard";
+const TAB_FOCUS_MODE_MEMORY: &str = "native-code-editor-tab-focus-mode";
 const SCROLLBAR_FADE: &str = "scrollbar-fade";
 const COLLAPSED_CHEVRON_ROTATION: f32 = 0.0;
 const EXPANDED_CHEVRON_ROTATION: f32 = std::f32::consts::FRAC_PI_2;
@@ -850,6 +851,7 @@ impl Projection<'_> {
 struct InputContext<'a> {
     is_mac: bool,
     force_crlf: bool,
+    tab_moves_focus: bool,
     page_lines: isize,
     indent: IndentOptions,
     language: Option<Language<'a>>,
@@ -1738,6 +1740,7 @@ impl NativeEditor {
                 pos2(rect.right() - VERTICAL_SCROLLBAR_SIZE, rect.bottom()),
             )
         });
+        let tab_moves_focus = is_tab_focus_mode(ui.ctx());
         let response = ui.interact(
             Rect::from_min_max(rect.min, pos2(editor_right, rect.bottom())),
             id,
@@ -1750,7 +1753,7 @@ impl NativeEditor {
                 memory.request_focus_with_filter(
                     id,
                     egui::EventFilter {
-                        tab: true,
+                        tab: !tab_moves_focus,
                         horizontal_arrows: true,
                         vertical_arrows: true,
                         escape: true,
@@ -1883,6 +1886,7 @@ impl NativeEditor {
         let mut input_context = InputContext {
             is_mac: os.is_mac(),
             force_crlf: os == OperatingSystem::Windows,
+            tab_moves_focus,
             page_lines: ((rect.height() / appearance.line_height).floor() as isize
                 - PAGE_OVERLAP_LINES)
                 .max(1),
@@ -2039,7 +2043,7 @@ impl NativeEditor {
                 memory.set_focus_lock_filter(
                     id,
                     egui::EventFilter {
-                        tab: true,
+                        tab: !tab_moves_focus,
                         horizontal_arrows: true,
                         vertical_arrows: true,
                         escape: true,
@@ -4741,11 +4745,29 @@ fn key_action(key: Key, modifiers: Modifiers, context: &InputContext<'_>) -> Opt
         Key::Backspace => KeyAction::DeleteBackward,
         Key::Delete => KeyAction::DeleteForward,
         Key::Enter => KeyAction::LineBreak,
+        Key::Tab if context.tab_moves_focus => return None,
         Key::Tab if modifiers.shift => KeyAction::Outdent,
         Key::Tab => KeyAction::Tab,
         Key::Escape => KeyAction::Escape,
         _ => return None,
     })
+}
+
+/// Flips the window-scoped Tab focus mode (`toggleTabFocusMode.js` 28-38): while it is on, Tab
+/// and Shift+Tab move keyboard focus instead of indenting.
+pub fn toggle_tab_focus_mode(context: &egui::Context) {
+    let key = tab_focus_mode_key(context);
+    let value = !is_tab_focus_mode(context);
+    context.data_mut(|data| data.insert_temp(key, value));
+}
+
+pub fn is_tab_focus_mode(context: &egui::Context) -> bool {
+    let key = tab_focus_mode_key(context);
+    context.data(|data| data.get_temp(key)).unwrap_or_default()
+}
+
+fn tab_focus_mode_key(context: &egui::Context) -> Id {
+    Id::new(TAB_FOCUS_MODE_MEMORY).with(context.viewport_id())
 }
 
 #[cfg(feature = "native-host")]

@@ -136,6 +136,7 @@ pub(crate) fn apply_document_edits(
         indentation,
         pending,
         errors,
+        &mut Vec::new(),
         |store, command, context| {
             taide_native_editor::cursor_commands::run_cursor_command(store, view, command, context)
         },
@@ -150,6 +151,7 @@ pub(crate) fn apply_document_edits_with_cursor(
     indentation: taide_native_editor::indent::IndentConfiguration,
     pending: &mut Vec<(TabId, DocumentEdit)>,
     errors: &mut Vec<EditorError>,
+    replaced_values: &mut Vec<std::ops::Range<usize>>,
     mut cursor: impl FnMut(
         &mut EditorStore,
         taide_native_editor::cursor_commands::CursorCommand,
@@ -177,6 +179,8 @@ pub(crate) fn apply_document_edits_with_cursor(
                     | DocumentEdit::ContextMenu
                     | DocumentEdit::RunSelectedText
                     | DocumentEdit::OpenLink
+                    | DocumentEdit::PasteAsText
+                    | DocumentEdit::CopyWithSyntaxHighlighting
             )
     }) {
         let result = match edit {
@@ -223,6 +227,21 @@ pub(crate) fn apply_document_edits_with_cursor(
             DocumentEdit::ContextMenu => continue,
             DocumentEdit::RunSelectedText => continue,
             DocumentEdit::OpenLink => continue,
+            DocumentEdit::PasteAsText | DocumentEdit::CopyWithSyntaxHighlighting => continue,
+            DocumentEdit::InPlaceReplace(direction) => {
+                context.syntax.follow_edits(store);
+                let result = taide_native_editor::inplace_replace::run(
+                    store,
+                    view,
+                    direction,
+                    context.word_rules,
+                );
+                context.syntax.follow_edits(store);
+                result.map(|replaced| {
+                    replaced_values.extend(replaced.clone());
+                    replaced.is_some()
+                })
+            }
         };
         match result {
             Ok(applied) => changed |= applied,

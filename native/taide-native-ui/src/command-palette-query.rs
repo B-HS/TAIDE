@@ -83,6 +83,8 @@ pub fn entry_query(entry: PaletteEntry) -> String {
         PaletteEntry::Files => String::new(),
         PaletteEntry::Commands => command_mode_query(""),
         PaletteEntry::WorkspaceSymbols => WORKSPACE_SYMBOL_MODE_PREFIX.into(),
+        PaletteEntry::Line => LINE_MODE_PREFIX.into(),
+        PaletteEntry::Symbol => SYMBOL_MODE_PREFIX.into(),
     }
 }
 
@@ -180,6 +182,8 @@ mod tests {
         assert_eq!(entry_query(PaletteEntry::Files), "");
         assert_eq!(entry_query(PaletteEntry::Commands), ">");
         assert_eq!(entry_query(PaletteEntry::WorkspaceSymbols), "#");
+        assert_eq!(entry_query(PaletteEntry::Line), ":");
+        assert_eq!(entry_query(PaletteEntry::Symbol), "@");
         for mode in [
             Mode::Files,
             Mode::Commands,

@@ -11,6 +11,9 @@ pub const HOST_COMMAND_CAPACITY: usize = 64;
 
 pub type ClipboardWriter = Arc<dyn Fn(&str) -> AppResult<()> + Send + Sync>;
 pub type ClipboardReader = Arc<dyn Fn() -> AppResult<String> + Send + Sync>;
+/// Writes the `text/html` flavor with its plain text alternative, like the copy event's
+/// `ClipboardEventUtils.setTextData` (`clipboardUtils.js`).
+pub type ClipboardHtmlWriter = Arc<dyn Fn(&str, &str) -> AppResult<()> + Send + Sync>;
 
 pub enum HostCommand {
     Shell(crate::application::domains::shell::Command),
@@ -54,6 +57,7 @@ pub(crate) struct HostIntegrations {
     pub(crate) reconcile: Option<crate::remote_preferences::Reconcile>,
     pub(crate) wait_markers: Arc<crate::external_open::WaitMarkers>,
     pub(crate) agent_cli: Arc<crate::agent_cli::Ports>,
+    pub(crate) html_clipboard: ClipboardHtmlWriter,
 }
 
 pub(crate) struct HostWorker<'a> {
@@ -125,6 +129,7 @@ impl HostBridge {
                 view_states: Some(ports.view_states.clone()),
                 wait_markers: ports.wait_markers.clone(),
                 agent_cli: Arc::new(crate::agent_cli::Ports::system()),
+                html_clipboard: clipboard_html_writer(),
             },
         )
     }
@@ -151,6 +156,24 @@ impl HostBridge {
         read_clipboard: ClipboardReader,
         terminals: Option<Terminals>,
     ) -> AppResult<Self> {
+        Self::connect_with_html_clipboard_ports(
+            services,
+            repaint,
+            clipboard,
+            read_clipboard,
+            clipboard_html_writer(),
+            terminals,
+        )
+    }
+
+    pub fn connect_with_html_clipboard_ports(
+        services: Arc<AppServices>,
+        repaint: Arc<dyn Fn() + Send + Sync>,
+        clipboard: ClipboardWriter,
+        read_clipboard: ClipboardReader,
+        html_clipboard: ClipboardHtmlWriter,
+        terminals: Option<Terminals>,
+    ) -> AppResult<Self> {
         Self::connect_with_integrations(
             services,
             repaint,
@@ -162,6 +185,7 @@ impl HostBridge {
                 reconcile: None,
                 wait_markers: Arc::default(),
                 agent_cli: Arc::new(crate::agent_cli::Ports::system()),
+                html_clipboard,
             },
         )
     }
@@ -185,6 +209,7 @@ impl HostBridge {
                 reconcile: Some(reconcile),
                 wait_markers: Arc::default(),
                 agent_cli: Arc::new(crate::agent_cli::Ports::system()),
+                html_clipboard: clipboard_html_writer(),
             },
         )
     }
@@ -207,6 +232,7 @@ impl HostBridge {
                 reconcile: None,
                 wait_markers: Arc::default(),
                 agent_cli: Arc::new(agent_cli),
+                html_clipboard: clipboard_html_writer(),
             },
         )
     }
@@ -302,6 +328,22 @@ fn clipboard_writer() -> ClipboardWriter {
             .as_mut()
             .ok_or_else(unavailable)?
             .set_text(text)
+            .map_err(|_| unavailable())
+    })
+}
+
+fn clipboard_html_writer() -> ClipboardHtmlWriter {
+    let clipboard = std::sync::Mutex::new(None);
+    Arc::new(move |html, text| {
+        let unavailable = || AppError::Internal("native clipboard write failed".into());
+        let mut clipboard = clipboard.lock().map_err(|_| unavailable())?;
+        if clipboard.is_none() {
+            *clipboard = Some(arboard::Clipboard::new().map_err(|_| unavailable())?);
+        }
+        clipboard
+            .as_mut()
+            .ok_or_else(unavailable)?
+            .set_html(html, Some(text))
             .map_err(|_| unavailable())
     })
 }

@@ -509,7 +509,8 @@ impl NativeApplication {
             appearances.keybindings,
             &collation_locale,
             cfg!(target_os = "macos"),
-        )?;
+        )?
+        .with_unavailable_rows_disabled();
         let palette = crate::command_palette::Palette::with_appearance(
             appearances.palette,
             &collation_locale,
@@ -2164,18 +2165,6 @@ impl NativeApplication {
                     self.persistence
                         .changed(document, snapshot.revision, now, mirror, auto_save);
                 }
-            }
-            if !self.commands_state.keybindings.is_capturing()
-                && !self.commands_state.palette.is_open()
-                && context
-                    .input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::N))
-                && let Some(project) = editor_project.as_ref()
-                && let Some(pane) = target.as_ref()
-            {
-                commands.push(HostCommand::Editor(domains::editor::Command::NewUntitled {
-                    project: project.clone(),
-                    pane: pane.clone(),
-                }));
             }
             for tab in load_untitled {
                 if self.untitled_loading.insert(tab.clone())

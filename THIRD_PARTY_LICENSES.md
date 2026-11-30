@@ -915,6 +915,21 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   functions. The license text is the same
   `native/taide-native-editor/LICENSE-MONACO-SNIPPET`.
 
+- `src/inplace-replace.rs` ports `BasicInplaceReplace` of
+  `editor/common/languages/supports/inplaceReplaceSupport.js` and the value-set
+  selection rules of `editor/contrib/inPlaceReplace/browser/inPlaceReplace.js`,
+  `inPlaceReplaceCommand.js` and `editor/common/services/editorWebWorker.js`
+  in Monaco Editor 0.56.0 (MIT, Copyright (c) Microsoft Corporation). The
+  fixture `tests/fixtures/inplace-replace-oracle.rs` holds outputs of the
+  installed original, produced by
+  `docs/utils/2026-11-30-monaco-inplace-replace-oracle.mjs`.
+  `native/taide-native-app/src/editor-rich-copy.rs` ports `getRichTextToCopy`
+  of `editor/common/viewModel/viewModelImpl.js` and `tokenizeLineToHTML` of
+  `editor/common/languages/textToHtmlTokenizer.js`; its fixture
+  `native/taide-native-app/tests/fixtures/rich-copy-oracle.rs` comes from
+  `docs/utils/2026-11-30-monaco-rich-copy-oracle.mjs`. The license text is the
+  same `native/taide-native-editor/LICENSE-MONACO-SNIPPET`.
+
 ---
 
 ## Downloaded Language Servers

@@ -43,7 +43,6 @@ const METADATA_FOREGROUND_MASK: u32 = 0b1_1111_1111;
 const METADATA_COMMENT: u32 = 1;
 const METADATA_STRING: u32 = 2;
 const METADATA_REGEX: u32 = 3;
-const BUNDLED_THEME_WITH_ILLEGAL_COLOR: &str = "intellij-islands-light";
 const REJECTED_SYNTHETIC_THEMES: [&str; 5] = [
     "invalid-editor-color",
     "invalid-rule-background",
@@ -235,7 +234,7 @@ fn 번들_테마_전체의_엔진_설정과_색_표와_스타일_표가_ts_기�
             rejected.insert(theme_id.as_str());
         }
     }
-    assert_eq!(rejected, BTreeSet::from([BUNDLED_THEME_WITH_ILLEGAL_COLOR]));
+    assert_eq!(rejected, BTreeSet::new());
 }
 
 #[test]

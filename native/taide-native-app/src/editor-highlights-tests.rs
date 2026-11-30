@@ -160,6 +160,7 @@ fn colors() -> Colors {
         unicode_border: Color32::YELLOW,
         unicode_background: Color32::TRANSPARENT,
         active_link: Color32::BLUE,
+        value_replacement: None,
     }
 }
 

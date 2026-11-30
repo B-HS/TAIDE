@@ -221,6 +221,24 @@ impl Request {
         project: Option<&ProjectId>,
         scope: &WindowScope,
     ) -> Result<Self, EditorError> {
+        Self::for_action(
+            context,
+            store,
+            owner,
+            project,
+            scope,
+            Action::RunSelectedText,
+        )
+    }
+
+    pub(crate) fn for_action(
+        context: &EguiContext,
+        store: &EditorStore,
+        owner: ViewId,
+        project: Option<&ProjectId>,
+        scope: &WindowScope,
+        action: Action,
+    ) -> Result<Self, EditorError> {
         Ok(Self {
             invocation: menu::Invocation {
                 session: menu::Session::open(
@@ -231,7 +249,7 @@ impl Request {
                     eframe::egui::Pos2::ZERO,
                     Vec::new(),
                 )?,
-                action: Action::RunSelectedText,
+                action,
             },
             context: context.clone(),
             project: project.cloned(),
@@ -455,6 +473,7 @@ pub(crate) enum ClipboardOperation {
     Copy(ClipboardText),
     Cut(ClipboardText),
     Paste,
+    CopyHtml { text: ClipboardText, html: String },
 }
 
 #[derive(Clone)]
