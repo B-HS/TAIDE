@@ -4,6 +4,7 @@ use super::Instant;
 use super::egui::{self, Color32, Event, Id, Key, RichText, Stroke};
 use taide_model::{error::AppResult, locale::ResolvedLocale, theme::ResolvedTheme};
 
+use super::{ui_dialog, ui_tokens::Tokens};
 use crate::keybinding_search::{Search, label};
 use crate::keymap::{
     Context,
@@ -12,7 +13,7 @@ use crate::keymap::{
         capture::{Capture, Effect, Target},
     },
 };
-use crate::modal::{self, Chrome, Composition, FocusReturn, Layer};
+use crate::modal::{self, Composition, FocusReturn};
 use crate::presentation::{color, message};
 
 use crate::ui_icons::{Icon, Icons};
@@ -33,8 +34,6 @@ const ROW_RADIUS: u8 = 2;
 const BORDER_WIDTH: f32 = 1.0;
 const ROW_CONTROL_GAP: f32 = 12.0;
 const ICON_BUTTON_SIZE: f32 = 24.0;
-const CLOSE_INSET: f32 = 16.0;
-const CLOSE_OPACITY: f32 = 0.7;
 const CONTROL_GAP: f32 = 4.0;
 const BINDING_GAP: f32 = 6.0;
 const LABEL_GAP: f32 = 2.0;
@@ -45,8 +44,6 @@ const CAPTURE_HEIGHT: f32 = 28.0;
 const BADGE_PADDING_X: i8 = 4;
 const BADGE_PADDING_Y: i8 = 2;
 const BADGE_OPACITY: f32 = 0.15;
-const CLOSE_FOCUS_RING: f32 = 2.0;
-const CLOSE_FOCUS_OFFSET: f32 = 2.0;
 const BODY_FONT: f32 = 13.0;
 const SEARCH_GAP: f32 = 8.0;
 const PILL_RADIUS: u8 = u8::MAX;
@@ -112,8 +109,6 @@ enum TabTarget {
 }
 
 pub struct Appearance {
-    background: Color32,
-    modal_border: Color32,
     foreground: Color32,
     muted: Color32,
     border: Color32,
@@ -123,7 +118,6 @@ pub struct Appearance {
     focus: Color32,
     input: Color32,
     input_border: Color32,
-    shadow: Color32,
     button_background: Color32,
     button_hover: Color32,
     button_hover_foreground: Color32,
@@ -134,8 +128,6 @@ pub struct Appearance {
 impl Appearance {
     pub fn new(theme: &ResolvedTheme) -> AppResult<Self> {
         Ok(Self {
-            background: color(theme, "modal.background")?,
-            modal_border: color(theme, "modal.border")?,
             foreground: color(theme, "app.foreground")?,
             muted: color(theme, "appSidebar.iconDefault")?,
             border: color(theme, "app.border")?,
@@ -145,7 +137,6 @@ impl Appearance {
             focus: color(theme, "app.focusBorder")?,
             input: color(theme, "panel.inputBackground")?,
             input_border: color(theme, "panel.inputBorder")?,
-            shadow: color(theme, "app.shadow")?,
             button_background: color(theme, "app.background")?,
             button_hover: color(theme, "list.hoverBackground")?,
             button_hover_foreground: color(theme, "list.foreground")?,
@@ -805,17 +796,12 @@ impl Editor {
         }
         self.focus_order.clear();
         self.focus_rows.clear();
-        let dialog = Layer {
-            id: Id::new("native-keybindings-editor"),
-            chrome: Chrome {
-                background: self.appearance.background,
-                border: self.appearance.modal_border,
-                shadow: self.appearance.shadow,
-            },
-            padding: PADDING,
-            transition: None,
-            is_modal: true,
-        };
+        let dialog = ui_dialog::surface(
+            context,
+            Id::new("native-keybindings-editor"),
+            &Tokens::resolve(context),
+            None,
+        );
         let response = dialog.show(context, |ui| {
             let available = context.content_rect().size();
             let width = (available.x - SCREEN_MARGIN * 2.0).min(MAX_WIDTH)
@@ -875,12 +861,14 @@ impl Editor {
             Stroke::new(1.0, self.appearance.input_border);
         ui.visuals_mut().widgets.inactive.corner_radius = ROW_RADIUS.into();
         let mut closed = false;
+        let dialog = ui.unique_id();
         ui.horizontal(|ui| {
-            ui.add(egui::Label::new(
+            let title = ui.add(egui::Label::new(
                 RichText::new(message(locale, "settings.keymapEditorTitle", &[]))
                     .size(TITLE_FONT)
                     .strong(),
             ));
+            ui_dialog::describe(ui, (dialog, egui::accesskit::Role::Dialog), &title, None);
         });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SEARCH_GAP;
@@ -1164,50 +1152,14 @@ impl Editor {
             ui.ctx()
                 .request_discard("keybinding row filtering changed the scroll layout");
         }
-        let close_rect = egui::Rect::from_min_size(
-            egui::pos2(
-                ui.max_rect().right() + f32::from(PADDING) + BORDER_WIDTH
-                    - CLOSE_INSET
-                    - Icon::Close.size(),
-                ui.max_rect().top() - f32::from(PADDING) - BORDER_WIDTH + CLOSE_INSET,
-            ),
-            egui::Vec2::splat(Icon::Close.size()),
-        );
-        let close = ui.interact(
-            close_rect,
+        let close = ui_dialog::corner_close(
+            ui,
             ui.make_persistent_id("native-keybinding-close"),
-            egui::Sense::click(),
+            &message(locale, "common.close", &[]),
+            &Tokens::resolve(ui.ctx()),
         );
         self.close_focus = Some(close.id);
         register_focus_control(&mut self.focus_order, &close);
-        if close.has_focus() {
-            ui.painter().rect_stroke(
-                close_rect.expand(CLOSE_FOCUS_OFFSET),
-                ROW_RADIUS,
-                Stroke::new(CLOSE_FOCUS_OFFSET, self.appearance.button_background),
-                egui::StrokeKind::Inside,
-            );
-            ui.painter().rect_stroke(
-                close_rect.expand(CLOSE_FOCUS_OFFSET + CLOSE_FOCUS_RING),
-                ROW_RADIUS,
-                Stroke::new(CLOSE_FOCUS_RING, self.appearance.focus),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let opacity = if close.hovered() { 1.0 } else { CLOSE_OPACITY };
-        if let Some(image) = self.icons.image(
-            Icon::Close,
-            self.appearance.foreground.gamma_multiply(opacity),
-        ) {
-            image.paint_at(ui, close_rect);
-        }
-        close.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
-                ui.is_enabled(),
-                message(locale, "common.close", &[]),
-            )
-        });
         closed |= close.clicked();
         closed
     }

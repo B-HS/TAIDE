@@ -629,6 +629,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) 2.6절 (a)(b) 충족 → complete. 다른 영역 화면(git 등)은 (c)로 비고.
 - (g) 없음. 실기 키보드 focus 링 픽셀은 배치 31.
 - 갱신(2026-11-09): partial 유지. 토큰(`UI/ui-tokens.rs`)과 focus-visible 판정(`UI/ui-focus.rs`, snippet-editor `FocusModality`와 같은 규칙, viewport별 temp data)이 준비됐고 `ui-button.rs`·화면 이전은 미착수.
+- 갱신(2026-11-30): partial. `UI/ui-button.rs` `show(ui, Spec, &Tokens)`(설계 (d) 1과 달리 색은 인자 `Tokens`, `Spec::new(..).icon(..).enabled(..).width(..)`) 작성, snippet-editor(자체 focus 판정 삭제)·`ui_dialog` footer(모든 alert/dialog 소비자)·오류 경계 재시도·Welcome 버튼(아이콘 없음) 이전, close-dirty-tab App 단언 보강. 남은 화면 목록은 QA `2026-11-30-native-lane-commands-widgets-controls-2.md` 5절.
+- 갱신(2026-11-30, 리뷰 수정): partial 유지. Welcome 버튼이 원본 `FolderOpen`·`FileText`·`Terminal` 아이콘과 `has-[>svg]:px-3`으로 그려집니다(처음 적은 "shell에 아이콘 경로 없음"은 틀린 사유). 남은 화면 목록을 현재 코드로 다시 셌습니다(controls-2 QA 5절 갱신 줄).
 
 #### commands-ui-69 card
 
@@ -640,6 +642,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) complete.
 - (g) 없음.
 - 갱신(2026-11-09): partial. `UI/ui-card.rs` `show(ui, Padding, add_contents)`(header·content 클로저를 나누지 않고 내용 클로저 하나, `shadow-sm` 포함)를 Settings 카드와 Welcome 단축키 카드(`shell.rs` `Frame::group` 대체)가 씀. 남은 것: Welcome 카드 안쪽 원본 대조(제목 12px+아이콘, 2열 grid gap 16/6)와 workbench Welcome 카드 여백 단언.
+- 갱신(2026-11-30): complete. `shell.rs` `welcome_card_title`(lucide keyboard 벡터 14px)·`welcome_shortcut_grid`, workbench `welcome_단축키_카드는_원본_여백과_제목_아이콘_간격과_2열_grid_간격으로_그린다`.
 
 #### commands-ui-79 switch
 
@@ -687,6 +690,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) complete.
 - (g) 없음.
 - 갱신(2026-11-09): partial 유지. 검색 결과 그룹 머리의 checkbox만 `ui_checkbox`로 이전(`search-panel.rs` checkbox 색 필드 3개와 `search-results.rs` `PaintIcon<Icon>` bound 삭제). 공용 머리 모듈은 미착수: 문제 패널은 `inputs.activate(.., SpaceActivation::Press)`·`paint_tail`/`paint_label`, 검색 결과는 `activated`·`paint_line`을 써 활성화·글자 배치 경로가 달라 한 함수로 합칠 때 두 패널 검사 회귀 위험이 큼.
+- 갱신(2026-11-30): partial. `APP/file-group-header.rs` `paint`·`describe`(설계 (d)의 `show`·`Output` 대신 그림과 accesskit만, 활성화·hover·checkbox는 패널에 남음)를 문제 패널·검색 결과 그룹 행이 씀. 남은 것: 활성화·hover·checkbox를 모듈로 옮기기.
 
 #### commands-ui-77 scroll-area / overlay-scrollbar / scroll-container / use-overlay-scrollbar
 
@@ -708,6 +712,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) complete(Git 화면 중 아직 병합 안 된 것은 (c)).
 - (g) 없음. 작업량이 커서 묶음 5에서 가장 마지막에 둡니다.
 - 갱신(2026-11-09): partial 유지, 미착수(scrollbar 토큰 3개만 `ui_tokens::Tokens`에 있음).
+- 갱신(2026-11-30): partial. `UI/ui-scroll.rs`(`metrics` 4함수·상수, `show(ui, id_salt, Orientation, ScrollArea, add_contents)`: 설계 (d) 2와 달리 호출자가 설정한 `ScrollArea`를 받고 id는 `id_salt`) 작성, snippet-editor 두 목록과 `APP/system-usage-view.rs` 이전. 남은 것: (d) 3의 나머지 소비 화면.
 
 ### 3.5 묶음 6: 겹 위젯(묶음 5 뒤)
 
@@ -743,6 +748,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) 없음. VoiceOver·키보드 실기는 배치 31.
 - 갱신(2026-11-09): partial 유지. `UI/ui-dialog.rs`는 사양의 `show_alert` 대신 `alert(ctx, id, &mut Focus, &Alert, tokens, enabled, observe)`와 상태 없는 호출부용 `alert_retained`(그리지 않은 프레임 뒤 다시 열리면 Cancel 첫 focus)를 둠. 이전 완료: settings Alert, `APP/close_dialog.rs`, `APP/delete_dialog.rs`, `APP/search-panel.rs`(sm), `ProjectGroupDeleteDialog`, 테마 편집기 두 확인. 남은 것: 공용 모듈 열림·닫힘 전환과 `Role::AlertDialog`(snippet 편집기는 이미 `Presence` 전환·AlertDialog 역할을 가져 옮기면 기능이 줄어 보류), snippet 편집기 이전, `alert_retained` 소비자의 focus 복귀, git 소비자 (c). App 검사 `실제_app_탐색기_삭제_확인은_알림으로_cancel_focus_바깥_클릭_무시_escape는_파일을_지킨다`. QA `2026-11-09-native-lane-commands-ui-layered.md`.
 - 갱신(2026-11-09, 리뷰 반영): 메인 병합 조건 있음. `alert_retained` 소비자는 `Tokens::resolve`를 넘기므로 메인 517af518의 보조 창 theme preview가 공용 토큰도 교체해야 합니다(86 절 갱신, QA settings-controls 8.1절, layered 7절).
+- 갱신(2026-11-30): partial. 공용 전환(fade+zoom 200ms, 닫힘은 마지막 모습 재생)·`Role::AlertDialog`·`alert_retained` focus 복귀·sm 미만 배치 완료, git 소비자(hunk discard·충돌·git 패널) 이전. 남은 것은 snippet 편집기 3종 이전뿐(닫힘 중 입력 차단 차이 결정 필요). QA `2026-11-30-native-lane-commands-widgets-dialogs.md` 4·5절.
 
 #### commands-ui-73 dialog
 
@@ -755,6 +761,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) complete(git 대화상자는 (c)).
 - (g) 없음.
 - 갱신(2026-11-09): partial 유지. `ui_dialog::dialog(ctx, id, &mut Focus, &Dialog, tokens, enabled, content, observe)`(바깥 클릭·X·footer 닫기·IME 아닌 Escape)는 settings VSIX 대화상자만 씀. 나머지 소비 화면(프로젝트 표시·그룹 생성/편집·경로로 열기·키바인딩 편집기·시스템 사용량·새 스니펫 파일) 이전은 미착수.
+- 갱신(2026-11-30): partial. 프로젝트 표시·그룹 생성/편집·경로로 열기·키바인딩 편집기·시스템 사용량·git 태그·충돌 비교 이전, 전환·`Role::Dialog`, 모서리 X를 원본대로(Radix `DialogClose`에 `data-state`가 없어 채움 없는 글자색 X). 남은 것: 새 스니펫 파일 대화상자, 파일 이력 drawer(`APP/git-history.rs`, 위치·크기 덮어쓰기 필요). QA `2026-11-30-native-lane-commands-widgets-dialogs.md`.
 
 #### commands-ui-75 popover
 
@@ -767,6 +774,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) 없음.
 - 갱신(2026-11-09): complete. 사양의 `takes_escape(ctx, &Composition) -> bool` 대신 `guard_composition_escape(ctx, &mut Composition) -> bool`(조합 중 Escape를 소비해 뒤에 그리는 egui Popup이 닫히지 않게 함). settings Picker는 자체 IME 판정(`composing`)을 이미 가져 틀·간격만 이 모듈을 씀.
 - 갱신(2026-11-09, 리뷰 반영): partial로 낮춤. git lane이 이미 병합되어 branch switcher 화면 `APP/git-branch.rs`(279~301, `egui::Popup` + 자체 `Frame`)가 있는데 `ui_popover`를 쓰지 않아 2.6 (c)를 충족하지 않습니다((f)의 "(c)"는 확인을 미룬 것이지 면제가 아님). 남은 것: branch switcher를 `ui_popover::frame`·`SIDE_OFFSET`으로 이전하고 git branch 검사 재실행(git-diff lane 작업과 겹쳐 이번엔 손대지 않음). QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-layered.md` 7절.
+- 갱신(2026-11-30): complete. branch switcher가 `ui_popover::frame`(p-0)·`SIDE_OFFSET`·`popover_separator` 토큰을 씀, App 검사에 sideOffset 4·start 정렬 단언. QA `2026-11-30-native-lane-commands-widgets-dialogs.md`.
 
 #### commands-ui-71 command(cmdk 목록)
 
@@ -779,6 +787,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) complete(branch switcher는 (c)).
 - (g) 없음.
 - 갱신(2026-11-09): partial. `UI/ui-command-list.rs`는 사양의 `paint_item` 대신 `paint_selected(painter, rect, opacity, tokens)`, 그리고 `navigation`·`take`(입력에서 목록 키만 꺼냄)·`target`(순환 없음). 팔레트·settings Picker·프로젝트 표시 아이콘 grid가 씀(Picker는 이제 `⌃N/⌃J/⌃P/⌃K`·`⌘↑/⌘↓`도 이동). 남은 것: `group_heading`·`empty`·`shortcut`·입력 줄 공용화.
+- 갱신(2026-11-30): partial. branch switcher가 `take`/`target`/`paint_selected`를 씀. 남은 것은 입력 줄·빈 상태·그룹 머리·shortcut 공용화와 네 화면(팔레트·settings Picker·프로젝트 표시·branch switcher) 이전. QA `2026-11-30-native-lane-commands-widgets-dialogs.md` 5절.
 
 #### commands-ui-72 context-menu, commands-ui-74 dropdown-menu
 
@@ -799,6 +808,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) 두 행 complete(Git 메뉴·검색 이력은 (c)).
 - (g) 없음.
 - 갱신(2026-11-09): 두 행 partial, 미착수(layered 묶음에서 67·71·75를 먼저 처리). menu 토큰 4개(`menu_background`·`menu_border`·`menu_item_hover`·`menu_separator`)는 `ui_tokens::Tokens`에 이미 있음.
+- 갱신(2026-11-30): 두 행 complete. `UI/ui-menu.rs`는 사양의 `label(ui, text)` 대신 `label(ui, text, font, line_height)`(사이드바의 `text-xs font-normal` 덮어쓰기 때문), 아이콘은 `Item::icon(Lucide)`(새 `UI/lucide-icons.rs`), 상태 없는 메뉴용 `context_menu`·`dropdown`·`content`·`Menu`를 더 둡니다. 터미널 메뉴 검사는 앱 lib가 아니라 `tests/terminal-host.rs`에 있습니다(55건 통과). breadcrumb는 가상 행·자체 키보드를 유지하고 틀·행 그림·typeahead만 공용입니다. QA `2026-11-30-native-lane-commands-widgets-menus-icons.md`.
+- 갱신(2026-11-30, 리뷰 수정): complete 유지. 처음에 빠졌던 Content 넘침 스크롤(`max-h-available-height overflow-y-auto scrollbar-hidden`)을 `content`에 넣었습니다(창 높이 안, 하위 메뉴 제외, 키보드 focus 항목을 보이게). context menu는 원본처럼 창 전체 높이를 쓰고, 남은 차이는 dropdown도 열린 쪽 공간 대신 창 전체 높이를 쓰는 점과 열기·닫기 zoom·slide 없음. QA menus-icons 8.2절.
 
 ### 3.6 묶음 7: 전역·재적재·감사
 
@@ -843,6 +854,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) 없음. git·settings 대화상자 취소는 지금 확인합니다.
 - 갱신(2026-11-09): (d) 1~10 구현(partial). 차이: 장애 경계는 id에 epoch를 넣는 대신 `State.epoch`가 창 epoch와 다르면 새 mount(상태 id 고정), toaster 비우기는 `ToastLayers::clear` 대신 기존 `main()`·`auxiliary(viewport)`에 `Toasts::clear`, 탐색기 트리·미리보기 재조회는 `tree_changes.record(FsRescanRequired)`(감시자 rescan과 같은 경로), 제목 branch는 `git_state.cache.invalidate(.., Invalidation::repository())`. 키바인딩 편집기 `dismiss` 추가. 남은 것: git(태그·hunk·충돌)·settings(Alert·VSIX·sync 충돌·테마 편집 초안) 대화상자 닫기, 보조 창 격리·배너 복구 App 검사. QA `2026-11-09-native-lane-commands-ui-global.md`.
 - 갱신(2026-11-09, 리뷰 반영): 경로로 열기 대화상자도 overlay 창 reload에서 닫히고(`reload_window` 313 `open_path_dialog.close()`) App 검사 `실제_app_window_reload는_…` 끝(750~757)이 단언합니다(기능표·QA 목록 누락만 정정, 동작 결함 아님). 보조 창 경로(`WindowScope::Auxiliary` 분기: 그 창 프로젝트만 재조회, 그 창 toaster만 비움, 메인 창 fallback·toast·Welcome 유지)는 App 검사 없음, partial 유지. Welcome `invalidate`가 진행 중 조회를 버리지 않아 reload 뒤 재조회가 한 번 빠지던 경합을 재현 검사로 확인하고 고침. QA global 7절.
+- 갱신(2026-11-30): partial. settings 대화상자·테마 편집 초안은 `Views::reset_viewport`(그 창 settings view 재mount), git 대화상자는 `remount_window_git`(git 패널·파일 편집기 git 상태 재mount, 파일 이력 닫기)로 닫힘. App 검사 추가: 보조 창 reload(그 창 toaster·팔레트·파일 색인, 메인 fallback·toast 유지), 테마 파일 복구 뒤 reload 배너 사라짐, git 태그 대화상자 닫힘. 남은 것: 두 프로젝트로 보조 창 재조회 범위, overlay 아닌 창 reload, 메인 reload의 보조 창 상태 유지 App 검사. QA `2026-11-30-native-lane-commands-widgets-dialogs.md` 5절.
 
 #### commands-ui-82 error-boundary(구역 단위 크래시 격리, 재시도, 포커스 이동)
 
@@ -927,6 +939,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) native에 있는 모든 화면의 아이콘이 lucide 형상(SVG 또는 path 이식)이고, 화면이 없는 행만 비고로 남으면 complete. git·preview·terminal 화면 아이콘이 아직이면 partial(남은 아이콘 목록을 비고에).
 - (g) preview·terminal-agent 영역의 아이콘 추가(git 병합은 완료).
 - 갱신(2026-11-09): (d) 2·3 완료, 1은 SVG를 더하지 않음 — ChevronDown은 `UI/settings-view.rs`·`UI/settings-code-view.rs` `CHEVRON_POINTS`와 `UI/shell.rs` `CHEVRON_DOWN_POINTS`가 lucide `m6 9 6 6 6-6` 좌표를 그대로 그리는 path 이식이라 쓰이지 않는 `Icon` 변형을 만들지 않았습니다. 대조표 `docs/quality-assurance/2026-11-09-native-lucide-icon-inventory.md`(원본 91파일·import 159종·lucide 151종, native 128종). `Icon`(UI) 전체는 기존 `icons::tests`가 비지 않은 raster를 단언하고, `navigation_icons::Icon`(APP) 39종은 새 `navigation_icons::tests`. 남은 23종은 기능표 98 비고.
+- 갱신(2026-11-30): complete. 23종 SVG를 lucide-react `__iconNode`에서 생성(`docs/utils/2026-11-30-lucide-menu-icons.mjs`, 외곽 속성은 `check.svg`와 같음)하고 공용 레지스트리 `UI/lucide-icons.rs`(`Lucide` 44종)로 메뉴·welcome Clock이 그립니다. 대조표 재생성 결과 151종 전부 보유. 미리보기 7종과 Type은 이미 화면이 lucide 좌표를 그리던 path 이식이었습니다(`APP/preview_pdf_surface.rs` `button`, `APP/preview_status.rs` `file_icon`, `APP/preview_spreadsheet_surface.rs` `empty`, `APP/preview_web_media.rs` `AUDIO_TEMPLATE`, `APP/status-editor.rs` `paint_icon`). 커밋 그래프 메뉴가 쓰던 `navigation_icons::Icon::{RotateCcw, Tag, Tags}`는 공용 메뉴로 옮겨 지웠습니다(36종). QA `2026-11-30-native-lane-commands-widgets-menus-icons.md`.
+- 갱신(2026-11-30, 리뷰 수정): complete 유지. 대조표는 SVG 존재만 세므로 (f)를 화면으로 다시 확인했고, 빠져 있던 Welcome 버튼 `FolderOpen`·`FileText`(`Lucide` 45종)·`Terminal`과 Welcome·사이드바 추가 메뉴 최근 항목의 root 누락 `TriangleAlert`를 그립니다(최근 항목 경로 줄이 한 줄 truncate로 잘려 안 보이던 기존 결함도 함께 고침). 쓰이지 않는 `Lucide` 8종(path 이식 화면용 SVG 등록)은 삭제가 메인 판단으로 남았습니다. QA menus-icons 8.1·8.4절.
 
 ### 3.7 묶음 8: 편집기 액션
 

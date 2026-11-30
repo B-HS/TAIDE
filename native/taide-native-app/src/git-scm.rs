@@ -17,6 +17,7 @@ use taide_model::theme::ResolvedTheme;
 use taide_native_ui::commands::ShellIntent;
 use taide_native_ui::intents::git::{Intent, RowKey, Section};
 use taide_native_ui::modal::Composition;
+use taide_native_ui::{ui_dialog, ui_menu};
 
 use crate::git_scm_model::{self as model, ChangeRow, Collapsed, ListRow, RowAction};
 use crate::navigation_icons::{Icon, PaintIcon};
@@ -54,7 +55,6 @@ const LIST_ID: &str = "git-change-list";
 const PENDING_FOCUS: &str = "pending-focus";
 const STICKY_PADDING: f32 = ROW_HEIGHT;
 const DISCARD_ID: &str = "git-discard-confirmation";
-const DIALOG_MAX_WIDTH: f32 = 512.0;
 const HEADER_HEIGHT: f32 = 32.0;
 const HEADER_ICON_SIZE: f32 = 14.0;
 const HEADER_BUTTON_SIZE: f32 = 20.0;
@@ -114,10 +114,6 @@ pub(crate) struct Appearance {
     pub(crate) button_hover_foreground: Color32,
     status: [(&'static str, Color32); STATUS_KINDS.len()],
     pub(crate) accent: Color32,
-    pub(crate) list_active: Color32,
-    pub(crate) popover_border: Color32,
-    pub(crate) popover_separator: Color32,
-    pub(crate) shadow: Color32,
     pub(crate) error: Color32,
     input: Color32,
     input_border: Color32,
@@ -156,10 +152,6 @@ impl Appearance {
             button_hover_foreground: color("list.foreground")?,
             status,
             accent: color("app.accent")?,
-            list_active: color("list.activeBackground")?,
-            popover_border: color("popover.border")?,
-            popover_separator: color("popover.separator")?,
-            shadow: color("app.shadow")?,
             error: color("statusIndicator.error")?,
             input: color("panel.inputBackground")?,
             input_border: color("panel.inputBorder")?,
@@ -407,6 +399,13 @@ impl Panels {
                 self.tag_opens = opened;
             }
         }
+    }
+
+    /// Unmounts the panels of the reloaded slots, like a reloaded window: selection, menus,
+    /// confirmations and the tag dialog go, and the next show mounts afresh from the stored
+    /// collapse list.
+    pub(crate) fn remount(&mut self, is_reloaded: impl Fn(&ShellSlotId) -> bool) {
+        self.entries.retain(|slot, _| !is_reloaded(slot));
     }
 
     pub(crate) fn close_tag(&mut self, project: &ProjectId, slot: &ShellSlotId) {
@@ -1536,7 +1535,7 @@ impl List<'_, '_> {
         else {
             return;
         };
-        egui::Popup::new(
+        let popup = egui::Popup::new(
             self.id.with(("menu", &target)),
             ui.ctx().clone(),
             egui::PopupAnchor::PointerFixed,
@@ -1544,25 +1543,27 @@ impl List<'_, '_> {
         )
         .kind(egui::PopupKind::Menu)
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
-        .style(egui::menu::menu_style)
-        .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)))
-        .show(|ui| {
-            for entry in model::row_menu(target.section) {
-                let Some(action) = *entry else {
-                    ui.separator();
-                    continue;
-                };
-                let text = egui::RichText::new(self.view.text(action.label()));
-                let text = if action == RowAction::Discard {
-                    text.color(ui.visuals().error_fg_color)
-                } else {
-                    text
-                };
-                if ui.button(text).clicked() {
-                    intents.push(self.view.row_intent(target.section, change.row, action));
-                    ui.close();
+        .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)));
+        let tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
+        ui_menu::popup(popup, &tokens).show(|ui| {
+            ui_menu::content(ui, |ui, entries| {
+                for entry in model::row_menu(target.section) {
+                    let Some(action) = *entry else {
+                        ui_menu::separator(ui);
+                        continue;
+                    };
+                    let text = self.view.text(action.label());
+                    let item = ui_menu::Item::new(&text);
+                    let item = if action == RowAction::Discard {
+                        item.destructive()
+                    } else {
+                        item
+                    };
+                    if entries.item(ui, item).clicked() {
+                        intents.push(self.view.row_intent(target.section, change.row, action));
+                    }
                 }
-            }
+            })
         });
     }
 }
@@ -1576,35 +1577,28 @@ fn confirmation(
     (title, description): (String, String),
     (confirm, is_destructive): (String, bool),
 ) -> Option<bool> {
-    let response = egui::Modal::new(id).show(context, |ui| {
-        ui.set_max_width(DIALOG_MAX_WIDTH);
-        ui.heading(title);
-        ui.label(description);
-        ui.horizontal(|ui| {
-            let cancel = ui.button(view.text("common.cancel"));
-            let confirm = egui::RichText::new(confirm);
-            let confirm = ui.button(if is_destructive {
-                confirm.color(ui.visuals().error_fg_color)
-            } else {
-                confirm
-            });
-            if !cancel.has_focus() && !confirm.has_focus() {
-                cancel.request_focus();
-            }
-            if cancel.clicked() {
-                Some(false)
-            } else if confirm.clicked() {
-                Some(true)
-            } else {
-                None
-            }
-        })
-        .inner
-    });
-    let is_escaped = response.is_top_modal
-        && !response.any_popup_open
-        && context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape));
-    response.inner.or(is_escaped.then_some(false))
+    let variant = if is_destructive {
+        ui_dialog::Variant::Destructive
+    } else {
+        ui_dialog::Variant::Default
+    };
+    let cancel = view.text("common.cancel");
+    let shown = ui_dialog::alert_retained(
+        context,
+        id,
+        &ui_dialog::Alert {
+            title: &title,
+            description: &description,
+            cancel: &cancel,
+            actions: &[(confirm.as_str(), variant)],
+            size: ui_dialog::Size::Default,
+        },
+        &taide_native_ui::ui_tokens::Tokens::resolve(context),
+        true,
+    );
+    shown
+        .choice
+        .map(|choice| matches!(choice, ui_dialog::AlertChoice::Action(_)))
 }
 
 /// The discard confirmation (`git-panel.tsx` `AlertDialog`).

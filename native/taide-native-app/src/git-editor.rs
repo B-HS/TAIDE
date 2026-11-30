@@ -11,6 +11,7 @@ use taide_native_ui::command_registry::GitRun;
 use taide_native_ui::commands::ShellIntent;
 use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_native_ui::intents::git::{ConflictAction, Intent};
+use taide_native_ui::ui_dialog::{self, Variant};
 
 use super::{Command, Key, Parts, SideText, State, Surface, show_surface, take_fresh};
 use crate::application::{AppSurfaces, NativeApplication, WINDOW_LABEL, editor_error};
@@ -24,12 +25,7 @@ use crate::presentation;
 const COMPARE_HEIGHT_SHARE: f32 = 0.7;
 /// The compare dialog's widest size (`sm:max-w-4xl`).
 const COMPARE_MAX_WIDTH: f32 = 896.0;
-/// Room the dialog keeps on both sides (`max-w-[calc(100%-2rem)]`).
-const COMPARE_MARGIN: f32 = 32.0;
-const COMPARE_HEADER_HEIGHT: f32 = 32.0;
-const CLOSE_SIZE: f32 = 16.0;
-const CLOSE_STROKE: f32 = 1.5;
-const CLOSE_INSET: f32 = 4.0;
+const SIDES: f32 = 2.0;
 
 /// One drawn file editor's parts the Git surfaces read (`EditorPane`).
 pub(crate) struct EditorFrame<'f> {
@@ -576,11 +572,13 @@ impl AppSurfaces<'_> {
         };
         if let Some((start, end)) = editor.pending_hunk {
             let description = range("git.discardHunkDescription", start, end);
+            let confirm = text("git.discardConfirm");
             if let Some(index) = crate::git_gutter::alert(
                 ui.ctx(),
                 egui::Id::new(("taide-git-discard-hunk", frame.pane)),
                 (&text("git.discardHunkTitle"), &description),
-                &[text("common.cancel"), text("git.discardConfirm")],
+                &text("common.cancel"),
+                &[(&confirm, Variant::Default)],
             ) {
                 intents.push(ShellIntent::Git(Intent::ResolveHunkDiscard {
                     pane: frame.pane.clone(),
@@ -597,16 +595,22 @@ impl AppSurfaces<'_> {
                 ConflictAction::AcceptIncoming,
                 ConflictAction::AcceptCurrent,
             ];
+            let (compare, both, incoming, current) = (
+                text("git.compareChanges"),
+                text("git.acceptBothChanges"),
+                text("git.acceptIncomingChange"),
+                text("git.acceptCurrentChange"),
+            );
             if let Some(index) = crate::git_gutter::alert(
                 ui.ctx(),
                 egui::Id::new(("taide-git-resolve-conflict", frame.pane)),
                 (&text("git.resolveConflictTitle"), &description),
+                &text("common.cancel"),
                 &[
-                    text("common.cancel"),
-                    text("git.compareChanges"),
-                    text("git.acceptBothChanges"),
-                    text("git.acceptIncomingChange"),
-                    text("git.acceptCurrentChange"),
+                    (&compare, Variant::Outline),
+                    (&both, Variant::Outline),
+                    (&incoming, Variant::Outline),
+                    (&current, Variant::Default),
                 ],
             ) {
                 intents.push(ShellIntent::Git(Intent::ResolveConflict {
@@ -656,13 +660,9 @@ impl AppSurfaces<'_> {
         diff: &crate::git_cache::Diff,
         appearance: crate::git_diff::Appearance,
     ) -> AppResult<bool> {
-        let content = context.content_rect();
-        let size = egui::vec2(
-            COMPARE_MAX_WIDTH
-                .min(content.width() - COMPARE_MARGIN)
-                .max(0.0),
-            content.height() * COMPARE_HEIGHT_SHARE,
-        );
+        let inset =
+            (f32::from(ui_dialog::PADDING) + taide_native_ui::ui_tokens::BORDER_WIDTH) * SIDES;
+        let height = (context.content_rect().height() * COMPARE_HEIGHT_SHARE - inset).max(0.0);
         let (hide_unchanged, show_moves) = {
             let settings = self.services.state.settings.read();
             (
@@ -683,34 +683,21 @@ impl AppSurfaces<'_> {
             outline: Some((self.editor_symbols, project)),
         };
         let id = egui::Id::new(("taide-git-conflict-compare", pane));
-        let response = egui::Modal::new(id).show(context, |ui| -> AppResult<bool> {
-            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-            let header = egui::Rect::from_min_size(
-                rect.min,
-                egui::vec2(rect.width(), COMPARE_HEADER_HEIGHT),
+        let dialog = ui_dialog::Dialog {
+            title: &title,
+            description: None,
+            close_label: &close_label,
+            show_close: true,
+            footer_close: false,
+            max_width: COMPARE_MAX_WIDTH,
+        };
+        let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);
+        let shown = ui_dialog::dialog_retained(context, id, &dialog, &tokens, true, |ui, _| {
+            let used = ui.cursor().top() - ui.max_rect().top();
+            let (body, _) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), (height - used).max(0.0)),
+                egui::Sense::hover(),
             );
-            ui.painter().text(
-                header.left_center(),
-                egui::Align2::LEFT_CENTER,
-                &title,
-                egui::TextStyle::Heading.resolve(ui.style()),
-                ui.visuals().strong_text_color(),
-            );
-            let close = egui::Rect::from_center_size(
-                egui::pos2(header.right() - CLOSE_SIZE / 2.0, header.center().y),
-                egui::Vec2::splat(CLOSE_SIZE),
-            );
-            let close_response = ui.interact(close, id.with("close"), egui::Sense::click());
-            close_response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &close_label)
-            });
-            let stroke = egui::Stroke::new(CLOSE_STROKE, ui.visuals().text_color());
-            let mark = close.shrink(CLOSE_INSET);
-            ui.painter()
-                .line_segment([mark.left_top(), mark.right_bottom()], stroke);
-            ui.painter()
-                .line_segment([mark.right_top(), mark.left_bottom()], stroke);
-            let body = egui::Rect::from_min_max(egui::pos2(rect.left(), header.bottom()), rect.max);
             let fresh = take_fresh(ui, owner, fetched_at);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
             child.set_clip_rect(body.intersect(ui.clip_rect()));
@@ -741,11 +728,9 @@ impl AppSurfaces<'_> {
                     ignore_trim_whitespace: false,
                 },
                 appearance.colors,
-            )?;
-            Ok(close_response.clicked())
+            )
         });
-        let is_closing = response.backdrop_response.clicked()
-            || taide_native_ui::modal::takes_escape(context, &response);
-        Ok(response.inner? || is_closing)
+        shown.inner?;
+        Ok(shown.close)
     }
 }

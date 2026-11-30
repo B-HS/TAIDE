@@ -7,6 +7,8 @@ use taide_model::ids::{ProjectId, ShellSlotId};
 use taide_model::locale::ResolvedLocale;
 use taide_model::theme::ResolvedTheme;
 use taide_model::tree::{TreeEntryKind, TreeRow, TreeRowPage};
+use taide_native_ui::lucide_icons::Lucide;
+use taide_native_ui::ui_menu;
 
 use crate::explorer_git_decorations::Decoration;
 use crate::problems_icons::{FileColor, Glyph, file, folder};
@@ -33,6 +35,16 @@ const HEADER_FONT_SIZE: f32 = 12.0;
 const HEADER_BORDER: f32 = 1.0;
 const TOOLBAR_TRANSITION_SECONDS: f32 = 0.15;
 const TYPEAHEAD_RESET_SECONDS: f64 = 0.7;
+const SHORTCUT_NEW_FILE: &str = "⌘N";
+const SHORTCUT_NEW_FOLDER: &str = "⇧⌘N";
+const SHORTCUT_REVEAL_IN_FINDER: &str = "⌥⌘R";
+const SHORTCUT_CUT: &str = "⌘X";
+const SHORTCUT_COPY: &str = "⌘C";
+const SHORTCUT_PASTE: &str = "⌘V";
+const SHORTCUT_COPY_PATH: &str = "⌥⌘C";
+const SHORTCUT_COPY_RELATIVE_PATH: &str = "⌥⇧⌘C";
+const SHORTCUT_RENAME: &str = "↩";
+const SHORTCUT_DELETE: &str = "⌘⌫";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenameRequest {
@@ -1534,45 +1546,51 @@ impl Explorer {
                                     ui.memory_mut(|memory| memory.request_focus(tree_id));
                                 }
                                 let can_compare = self.compare_source.is_some();
-                                response.context_menu(|ui| {
-                                    for (key, kind) in [
-                                        ("explorer.newFile", TreeEntryKind::File),
-                                        ("explorer.newFolder", TreeEntryKind::Directory),
+                                ui_menu::context_menu(&response, |ui, entries| {
+                                    let label =
+                                        |key| crate::presentation::message(locale, key, &[]);
+                                    for (key, kind, icon, shortcut) in [
+                                        (
+                                            "explorer.newFile",
+                                            TreeEntryKind::File,
+                                            Lucide::FilePlus,
+                                            SHORTCUT_NEW_FILE,
+                                        ),
+                                        (
+                                            "explorer.newFolder",
+                                            TreeEntryKind::Directory,
+                                            Lucide::FolderPlus,
+                                            SHORTCUT_NEW_FOLDER,
+                                        ),
                                     ] {
-                                        let response = ui.button(crate::presentation::message(
-                                            locale,
-                                            key,
-                                            &[],
-                                        ));
+                                        let text = label(key);
+                                        let item =
+                                            ui_menu::Item::new(&text).icon(icon).shortcut(shortcut);
+                                        let response = entries.item(ui, item);
                                         if response.clicked() {
                                             context_create = Some((row.path.clone(), kind));
-                                            ui.close();
                                         }
                                         output.menu.insert(key, response);
                                     }
-                                    if row.kind == TreeEntryKind::File {
-                                        ui.separator();
-                                        let response = ui.button(crate::presentation::message(
-                                            locale,
-                                            "explorer.openToTheSide",
-                                            &[],
-                                        ));
+                                    let is_file = row.kind == TreeEntryKind::File;
+                                    if is_file {
+                                        ui_menu::separator(ui);
+                                        let text = label("explorer.openToTheSide");
+                                        let item = ui_menu::Item::new(&text).icon(Lucide::Columns2);
+                                        let response = entries.item(ui, item);
                                         if response.clicked() {
                                             output.actions.push(Action::OpenToSide(row.clone()));
-                                            ui.close();
                                         }
                                         output.menu.insert("explorer.openToTheSide", response);
                                     }
-                                    if row.kind == TreeEntryKind::File
+                                    if is_file
                                         && crate::open_with::preview_kind(&row.name).is_some()
                                     {
-                                        let response = ui.menu_button(
-                                            crate::presentation::message(
-                                                locale,
-                                                "explorer.openWith",
-                                                &[],
-                                            ),
-                                            |ui| {
+                                        let text = label("explorer.openWith");
+                                        let (response, _) = entries.submenu(
+                                            ui,
+                                            ui_menu::Item::new(&text),
+                                            |ui, entries| {
                                                 for (key, mode) in [
                                                     (
                                                         "explorer.openWithEditor",
@@ -1583,26 +1601,22 @@ impl Explorer {
                                                         crate::open_with::Mode::Preview,
                                                     ),
                                                 ] {
+                                                    let text = label(key);
                                                     let response =
-                                                        ui.button(crate::presentation::message(
-                                                            locale,
-                                                            key,
-                                                            &[],
-                                                        ));
+                                                        entries.item(ui, ui_menu::Item::new(&text));
                                                     if response.clicked() {
                                                         output.actions.push(Action::OpenWith {
                                                             row: row.clone(),
                                                             mode,
                                                         });
-                                                        ui.close();
                                                     }
                                                     output.menu.insert(key, response);
                                                 }
                                             },
                                         );
-                                        output.menu.insert("explorer.openWith", response.response);
+                                        output.menu.insert("explorer.openWith", response);
                                     }
-                                    if row.kind == TreeEntryKind::File
+                                    if is_file
                                         && row.name.rsplit_once('.').is_some_and(
                                             |(stem, extension)| {
                                                 !stem.is_empty()
@@ -1613,179 +1627,144 @@ impl Explorer {
                                             },
                                         )
                                     {
-                                        let browser = ui.button(crate::presentation::message(
-                                            locale,
-                                            "explorer.openInBrowser",
-                                            &[],
-                                        ));
+                                        let text = label("explorer.openInBrowser");
+                                        let item = ui_menu::Item::new(&text).icon(Lucide::Globe);
+                                        let browser = entries.item(ui, item);
                                         if browser.clicked() {
                                             output
                                                 .actions
                                                 .push(Action::OpenInBrowser(row.path.clone()));
-                                            ui.close();
                                         }
                                         output.menu.insert("explorer.openInBrowser", browser);
                                     }
-                                    if row.kind == TreeEntryKind::File {
-                                        let select = ui.button(crate::presentation::message(
-                                            locale,
-                                            "explorer.selectForCompare",
-                                            &[],
-                                        ));
+                                    if is_file {
+                                        let text = label("explorer.selectForCompare");
+                                        let item = ui_menu::Item::new(&text).icon(Lucide::FileDiff);
+                                        let select = entries.item(ui, item);
                                         if select.clicked() {
                                             output
                                                 .actions
                                                 .push(Action::SelectForCompare(row.path.clone()));
-                                            ui.close();
                                         }
                                         output.menu.insert("explorer.selectForCompare", select);
-                                        let compare = ui.add_enabled(
-                                            can_compare,
-                                            egui::Button::new(crate::presentation::message(
-                                                locale,
-                                                "explorer.compareWithSelected",
-                                                &[],
-                                            )),
-                                        );
+                                        let text = label("explorer.compareWithSelected");
+                                        let item = ui_menu::Item::new(&text)
+                                            .icon(Lucide::GitCompare)
+                                            .enabled(can_compare);
+                                        let compare = entries.item(ui, item);
                                         if compare.clicked() {
                                             output.actions.push(Action::CompareWithSelected(
                                                 row.path.clone(),
                                             ));
-                                            ui.close();
                                         }
                                         output.menu.insert("explorer.compareWithSelected", compare);
-                                        let history = ui.button(crate::presentation::message(
-                                            locale,
-                                            "git.fileHistory",
-                                            &[],
-                                        ));
+                                        let text = label("git.fileHistory");
+                                        let item = ui_menu::Item::new(&text).icon(Lucide::History);
+                                        let history = entries.item(ui, item);
                                         if history.clicked() {
                                             output
                                                 .actions
                                                 .push(Action::FileHistory(row.path.clone()));
-                                            ui.close();
                                         }
                                         output.menu.insert("git.fileHistory", history);
                                     }
-                                    ui.separator();
-                                    let reveal = ui.add(
-                                        egui::Button::new(crate::presentation::message(
-                                            locale,
-                                            "explorer.revealInFinder",
-                                            &[],
-                                        ))
-                                        .shortcut_text("⌥⌘R"),
-                                    );
+                                    ui_menu::separator(ui);
+                                    let text = label("explorer.revealInFinder");
+                                    let item = ui_menu::Item::new(&text)
+                                        .icon(Lucide::FolderOpen)
+                                        .shortcut(SHORTCUT_REVEAL_IN_FINDER);
+                                    let reveal = entries.item(ui, item);
                                     if reveal.clicked() {
                                         output.actions.push(Action::RevealPath(row.path.clone()));
-                                        ui.close();
                                     }
                                     output.menu.insert("explorer.revealInFinder", reveal);
-                                    let terminal = ui.button(crate::presentation::message(
-                                        locale,
-                                        "explorer.openInTerminal",
-                                        &[],
-                                    ));
+                                    let text = label("explorer.openInTerminal");
+                                    let item =
+                                        ui_menu::Item::new(&text).icon(Lucide::SquareTerminal);
+                                    let terminal = entries.item(ui, item);
                                     if terminal.clicked() {
                                         output.actions.push(Action::OpenInTerminal(row.clone()));
-                                        ui.close();
                                     }
                                     output.menu.insert("explorer.openInTerminal", terminal);
                                     if row.kind == TreeEntryKind::Directory {
-                                        let find = ui.button(crate::presentation::message(
-                                            locale,
-                                            "explorer.findInFolder",
-                                            &[],
-                                        ));
-                                        if find.clicked() {
-                                            if let Some(path) = self.relative_path(&row.path) {
-                                                output.actions.push(Action::FindInFolder(path));
-                                            }
-                                            ui.close();
+                                        let text = label("explorer.findInFolder");
+                                        let item = ui_menu::Item::new(&text).icon(Lucide::Search);
+                                        let find = entries.item(ui, item);
+                                        if find.clicked()
+                                            && let Some(path) = self.relative_path(&row.path)
+                                        {
+                                            output.actions.push(Action::FindInFolder(path));
                                         }
                                         output.menu.insert("explorer.findInFolder", find);
                                     }
-                                    ui.separator();
-                                    for (key, mode, shortcut) in [
+                                    ui_menu::separator(ui);
+                                    for (key, mode, icon, shortcut) in [
                                         (
                                             "explorer.cut",
                                             crate::explorer_clipboard::Mode::Cut,
-                                            "⌘X",
+                                            Lucide::Scissors,
+                                            SHORTCUT_CUT,
                                         ),
                                         (
                                             "explorer.copy",
                                             crate::explorer_clipboard::Mode::Copy,
-                                            "⌘C",
+                                            Lucide::Copy,
+                                            SHORTCUT_COPY,
                                         ),
                                     ] {
-                                        let response = ui.add(
-                                            egui::Button::new(crate::presentation::message(
-                                                locale,
-                                                key,
-                                                &[],
-                                            ))
-                                            .shortcut_text(shortcut),
-                                        );
+                                        let text = label(key);
+                                        let item =
+                                            ui_menu::Item::new(&text).icon(icon).shortcut(shortcut);
+                                        let response = entries.item(ui, item);
                                         if response.clicked() {
                                             self.capture_clipboard(row, mode);
-                                            ui.close();
                                         }
                                         output.menu.insert(key, response);
                                     }
-                                    self.paste_button(ui, Some(row), page, locale, &mut output);
-                                    let copy_path = ui.add(
-                                        egui::Button::new(crate::presentation::message(
-                                            locale,
-                                            "explorer.copyPath",
-                                            &[],
-                                        ))
-                                        .shortcut_text("⌥⌘C"),
+                                    self.paste_button(
+                                        ui,
+                                        entries,
+                                        Some(row),
+                                        page,
+                                        locale,
+                                        &mut output,
                                     );
+                                    let text = label("explorer.copyPath");
+                                    let item =
+                                        ui_menu::Item::new(&text).shortcut(SHORTCUT_COPY_PATH);
+                                    let copy_path = entries.item(ui, item);
                                     if copy_path.clicked() {
                                         output.actions.push(Action::CopyText(row.path.clone()));
-                                        ui.close();
                                     }
                                     output.menu.insert("explorer.copyPath", copy_path);
-                                    let copy_relative = ui.add(
-                                        egui::Button::new(crate::presentation::message(
-                                            locale,
-                                            "explorer.copyRelativePath",
-                                            &[],
-                                        ))
-                                        .shortcut_text("⌥⇧⌘C"),
-                                    );
-                                    if copy_relative.clicked() {
-                                        if let Some(path) = self.relative_path(&row.path) {
-                                            output.actions.push(Action::CopyText(path));
-                                        }
-                                        ui.close();
+                                    let text = label("explorer.copyRelativePath");
+                                    let item = ui_menu::Item::new(&text)
+                                        .shortcut(SHORTCUT_COPY_RELATIVE_PATH);
+                                    let copy_relative = entries.item(ui, item);
+                                    if copy_relative.clicked()
+                                        && let Some(path) = self.relative_path(&row.path)
+                                    {
+                                        output.actions.push(Action::CopyText(path));
                                     }
                                     output
                                         .menu
                                         .insert("explorer.copyRelativePath", copy_relative);
-                                    ui.separator();
-                                    if ui
-                                        .button(crate::presentation::message(
-                                            locale,
-                                            "explorer.rename",
-                                            &[],
-                                        ))
-                                        .clicked()
-                                    {
+                                    ui_menu::separator(ui);
+                                    let text = label("explorer.rename");
+                                    let item = ui_menu::Item::new(&text)
+                                        .icon(Lucide::Pencil)
+                                        .shortcut(SHORTCUT_RENAME);
+                                    if entries.item(ui, item).clicked() {
                                         start_rename = Some(row.clone());
-                                        ui.close();
                                     }
-                                    let delete = ui.button(
-                                        egui::RichText::new(crate::presentation::message(
-                                            locale,
-                                            "explorer.delete",
-                                            &[],
-                                        ))
-                                        .color(ui.visuals().error_fg_color),
-                                    );
+                                    let text = label("explorer.delete");
+                                    let item = ui_menu::Item::new(&text)
+                                        .icon(Lucide::Trash2)
+                                        .shortcut(SHORTCUT_DELETE)
+                                        .destructive();
+                                    let delete = entries.item(ui, item);
                                     if delete.clicked() {
                                         output.actions.push(Action::RequestDelete(row.clone()));
-                                        ui.close();
                                     }
                                     output.menu.insert("explorer.delete", delete);
                                 });
@@ -1815,23 +1794,34 @@ impl Explorer {
             {
                 output.actions.push(action);
             }
-            response.context_menu(|ui| {
-                for (key, kind) in [
-                    ("explorer.newFile", TreeEntryKind::File),
-                    ("explorer.newFolder", TreeEntryKind::Directory),
+            ui_menu::context_menu(&response, |ui, entries| {
+                for (key, kind, icon, shortcut) in [
+                    (
+                        "explorer.newFile",
+                        TreeEntryKind::File,
+                        Lucide::FilePlus,
+                        SHORTCUT_NEW_FILE,
+                    ),
+                    (
+                        "explorer.newFolder",
+                        TreeEntryKind::Directory,
+                        Lucide::FolderPlus,
+                        SHORTCUT_NEW_FOLDER,
+                    ),
                 ] {
-                    let button = ui.button(crate::presentation::message(locale, key, &[]));
+                    let text = crate::presentation::message(locale, key, &[]);
+                    let button =
+                        entries.item(ui, ui_menu::Item::new(&text).icon(icon).shortcut(shortcut));
                     if button.clicked() {
                         self.select_only(None);
                         if let Some(action) = self.start_create(kind, page) {
                             output.actions.push(action);
                         }
-                        ui.close();
                     }
                     output.menu.insert(key, button);
                 }
-                ui.separator();
-                self.paste_button(ui, None, page, locale, &mut output);
+                ui_menu::separator(ui);
+                self.paste_button(ui, entries, None, page, locale, &mut output);
             });
             output.blank = Some(response);
         }
@@ -1890,22 +1880,23 @@ impl Explorer {
     fn paste_button(
         &mut self,
         ui: &mut Ui,
+        entries: &mut ui_menu::Menu,
         row: Option<&TreeRow>,
         page: &TreeRowPage,
         locale: &ResolvedLocale,
         output: &mut Output,
     ) {
-        let response = ui.add_enabled(
-            self.clipboard.is_some(),
-            egui::Button::new(crate::presentation::message(locale, "explorer.paste", &[]))
-                .shortcut_text("⌘V"),
-        );
+        let text = crate::presentation::message(locale, "explorer.paste", &[]);
+        let item = ui_menu::Item::new(&text)
+            .icon(Lucide::ClipboardPaste)
+            .shortcut(SHORTCUT_PASTE)
+            .enabled(self.clipboard.is_some());
+        let response = entries.item(ui, item);
         if response.clicked() {
             let suffix = crate::presentation::message(locale, "explorer.pasteConflictSuffix", &[]);
             if let Some(action) = self.paste_request(row, page, &suffix) {
                 output.actions.push(action);
             }
-            ui.close();
         }
         output.menu.insert("explorer.paste", response);
     }

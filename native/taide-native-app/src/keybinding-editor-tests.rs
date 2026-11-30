@@ -54,6 +54,7 @@ mod tests {
             taide_runtime::theme_actions::theme_get(&state, "vscode-light-modern".into()).unwrap();
         let background = color(&light, "modal.background").unwrap();
         editor.set_appearance(Appearance::new(&light).unwrap());
+        Tokens::new(&light).unwrap().store(&context);
         assert!(editor.is_open() && editor.is_capturing());
         assert_eq!(editor.query, "font-size-up");
         assert_eq!(editor.previous_focus, previous);
@@ -321,11 +322,13 @@ mod tests {
             Some(overrides),
             true,
         );
+        let mut settled = raw(Vec::new());
+        settled.time = Some(1.0);
         let (_, drawing) = frame(
             &mut editor,
             &context,
             &locale,
-            raw(Vec::new()),
+            settled,
             Some(overrides),
             true,
         );
@@ -369,6 +372,9 @@ mod tests {
         let mut theme = theme();
         theme.colors.insert("app.shadow".into(), "#4080c080".into());
         let mut editor = Editor::new(&theme, "en-US", true).unwrap();
+        let tokens = Tokens::new(&theme).unwrap();
+        tokens.store(&context);
+        context.enable_accesskit();
         editor.open(&context);
         frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
         let mut settled = raw(Vec::new());
@@ -402,15 +408,26 @@ mod tests {
         let panel = rects
             .iter()
             .find(|rect| {
-                rect.fill == editor.appearance.background
-                    && rect.stroke.color == editor.appearance.modal_border
+                rect.fill == tokens.modal_background && rect.stroke.color == tokens.modal_border
             })
             .unwrap();
         assert_eq!(panel.rect.size(), egui::vec2(768.0, SCREEN[1] * 0.7));
-        let close = icon_position(&drawing, editor.icons.texture_id(Icon::Close).unwrap());
+        let nodes = &drawing.platform_output.accesskit_update.as_ref().unwrap().nodes;
+        assert!(
+            nodes
+                .iter()
+                .any(|(_, node)| node.role() == egui::accesskit::Role::Dialog)
+        );
+        let close = nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("Close"))
+            .and_then(|(_, node)| node.bounds())
+            .unwrap();
+        let inset = BORDER_WIDTH + ui_dialog::CLOSE_INSET;
         assert_eq!(
-            close,
-            egui::pos2(panel.rect.right() - 24.0, panel.rect.top() + 24.0)
+            egui::pos2(close.x1 as f32, close.y0 as f32),
+            egui::pos2(panel.rect.right() - inset, panel.rect.top() + inset),
+            "the shared DialogContent X sits 16px inside the border"
         );
     }
 
@@ -447,8 +464,14 @@ mod tests {
             true,
         );
         assert_eq!(context.memory(|memory| memory.focused()), Some(query));
-        let (_, drawing) = frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
-        let position = icon_position(&drawing, editor.icons.texture_id(Icon::Close).unwrap());
+        let mut settled = raw(Vec::new());
+        settled.time = Some(1.0);
+        frame(&mut editor, &context, &locale, settled, None, true);
+        let position = context
+            .read_response(close)
+            .expect("the shared close X")
+            .rect
+            .center();
         click(&mut editor, &context, &locale, position, None);
         assert!(!editor.is_open());
     }

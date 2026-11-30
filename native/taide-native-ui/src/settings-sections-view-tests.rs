@@ -11,6 +11,7 @@ use taide_runtime::AppState;
 
 const SCREEN: [f32; 2] = [1280.0, 8000.0];
 const FRAME_TIME: f64 = 0.1;
+const DIALOG_EXIT_FRAMES: usize = 3;
 const OUTSIDE: egui::Pos2 = egui::pos2(2.0, 2.0);
 const RATIO_TOLERANCE: f32 = 0.01;
 const DOWNLOAD_RATIO: f32 = 0.25;
@@ -109,6 +110,11 @@ impl Scene {
 
     fn frame(&mut self, events: Vec<egui::Event>) -> (Output, egui::FullOutput) {
         self.draw(events, true)
+    }
+
+    /// Paints past the 200ms fade-out a closed dialog replays (`zoom-out-95`).
+    fn exited(&mut self) -> egui::FullOutput {
+        (0..DIALOG_EXIT_FRAMES).fold(self.frame(Vec::new()).1, |_, _| self.frame(Vec::new()).1)
     }
 
     fn data(&mut self) -> &mut Data {
@@ -1072,7 +1078,7 @@ fn plugin_제거_대화상자는_escape와_바깥클릭을_구분하고_확인�
     let (_, drawing) = scene.frame(Vec::new());
     assert_eq!(count(&drawing, &title), 1);
     scene.frame(key(egui::Key::Escape));
-    let (_, drawing) = scene.frame(Vec::new());
+    let drawing = scene.exited();
     assert_eq!(count(&drawing, &title), 0);
     assert!(scene.data().take_requests().is_empty());
     let (output, _) = scene.frame(Vec::new());
@@ -1083,7 +1089,8 @@ fn plugin_제거_대화상자는_escape와_바깥클릭을_구분하고_확인�
         "focus returns to the trash button that opened the dialog"
     );
     let (_, _) = scene.click_trace("settings.pluginUninstallButton");
-    let (_, drawing) = scene.click_trace("settings.dialog.confirm");
+    scene.click_trace("settings.dialog.confirm");
+    let drawing = scene.exited();
     assert_eq!(count(&drawing, &title), 0);
     assert!(matches!(
         scene.data().take_requests().as_slice(),
@@ -1330,13 +1337,43 @@ fn vsix_대화상자는_모서리_x_바깥클릭_escape로_닫힌다() {
             _ => key(egui::Key::Escape),
         };
         scene.frame(events);
-        let (_, drawing) = scene.frame(Vec::new());
+        let drawing = scene.exited();
         assert_eq!(count(&drawing, "Fixture Themes"), 0, "{close}");
         assert!(
             scene.views.entries[&scene.owner].host.vsix.is_none(),
             "{close}"
         );
     }
+}
+
+#[test]
+fn reset_viewport는_그_창의_settings_view만_새로_mount해_열린_vsix_대화상자를_닫는다() {
+    let mut scene = Scene::new();
+    open_vsix(
+        &mut scene,
+        vec![candidate(0, "Night", "fixture-night", false, 0, None)],
+        &[],
+    );
+    let (_, drawing) = scene.frame(Vec::new());
+    assert!(count(&drawing, "Fixture Themes") > 0);
+    let mount = scene.views.entries[&scene.owner].mount;
+
+    scene
+        .views
+        .reset_viewport(egui::ViewportId::from_hash_of("another window"));
+    let (_, drawing) = scene.frame(Vec::new());
+    assert!(
+        count(&drawing, "Fixture Themes") > 0,
+        "another window's reload"
+    );
+    assert_eq!(scene.views.entries[&scene.owner].mount, mount);
+
+    scene.views.reset_viewport(egui::ViewportId::ROOT);
+    let drawing = scene.exited();
+    assert_eq!(count(&drawing, "Fixture Themes"), 0);
+    let view = &scene.views.entries[&scene.owner];
+    assert!(view.host.vsix.is_none());
+    assert_ne!(view.mount, mount, "the view mounts afresh");
 }
 
 const SYNCED_AT: &str = "2026-10-28T05:05:09Z";
@@ -1624,7 +1661,7 @@ fn sync_충돌_대화상자는_버튼_순서_escape_트랩과_편집기_전환_�
         "container state survives an editor round trip"
     );
     scene.frame(key(egui::Key::Escape));
-    let (_, drawing) = scene.frame(Vec::new());
+    let drawing = scene.exited();
     assert_eq!(count(&drawing, &title), 0);
     assert!(scene.acts().is_empty());
     let (output, _) = scene.frame(Vec::new());
@@ -1636,14 +1673,14 @@ fn sync_충돌_대화상자는_버튼_순서_escape_트랩과_편집기_전환_�
 
     conflict(scene.data());
     scene.data().take_requests();
-    let (_, drawing) = scene.click_trace("settings.dialog.cancel");
-    assert_eq!(count(&drawing, &title), 0);
+    scene.click_trace("settings.dialog.cancel");
+    assert_eq!(count(&scene.exited(), &title), 0);
     assert!(matches!(scene.acts().as_slice(), [Action::SyncUpload]));
 
     conflict(scene.data());
     scene.data().take_requests();
-    let (_, drawing) = scene.click_trace("settings.dialog.confirm");
-    assert_eq!(count(&drawing, &title), 0);
+    scene.click_trace("settings.dialog.confirm");
+    assert_eq!(count(&scene.exited(), &title), 0);
     assert!(matches!(
         scene.acts().as_slice(),
         [Action::SyncDownload { force: true, owner: target }] if *target == owner
@@ -2212,7 +2249,7 @@ fn hooks_프로젝트_행은_조회중_설치됨_미설치와_동의_대화상�
     let (_, drawing) = scene.frame(Vec::new());
     assert_eq!(count(&drawing, &title), 1);
     scene.frame(key(egui::Key::Escape));
-    let (_, drawing) = scene.frame(Vec::new());
+    let drawing = scene.exited();
     assert_eq!(count(&drawing, &title), 0);
     assert!(scene.acts().is_empty());
     let (returned, _) = scene.frame(Vec::new());
@@ -2222,8 +2259,8 @@ fn hooks_프로젝트_행은_조회중_설치됨_미설치와_동의_대화상�
         "focus returns to the install button that opened the dialog"
     );
     scene.click_trace("agent.hooksInstall");
-    let (output, drawing) = scene.click_trace("settings.dialog.confirm");
-    assert_eq!(count(&drawing, &title), 0);
+    let (output, _) = scene.click_trace("settings.dialog.confirm");
+    assert_eq!(count(&scene.exited(), &title), 0);
     assert!(!traces(&output, "agent.hooksInstall")[0].enabled);
     assert!(matches!(
         scene.acts().as_slice(),
@@ -2248,8 +2285,11 @@ fn hooks_프로젝트_행은_조회중_설치됨_미설치와_동의_대화상�
     let (_, drawing) = scene.frame(Vec::new());
     assert_eq!(count(&drawing, &title), 1);
     scene.settings.agent_hooks_enabled = false;
-    let (_, drawing) = scene.frame(Vec::new());
-    assert_eq!(count(&drawing, &title), 0, "the dialog leaves with its row");
+    assert_eq!(
+        count(&scene.exited(), &title),
+        0,
+        "the dialog leaves with its row"
+    );
 }
 
 const HOOKS_STALE_AGE: std::time::Duration = std::time::Duration::from_secs(61);
@@ -2700,7 +2740,7 @@ fn assert_dialog_contract(
     }
     scene.data().take_requests();
     scene.frame(dismiss);
-    let (_, drawing) = scene.frame(Vec::new());
+    let drawing = scene.exited();
     assert_eq!(count(&drawing, marker), 0, "{marker} is closed");
     assert!(
         scene.acts().is_empty(),

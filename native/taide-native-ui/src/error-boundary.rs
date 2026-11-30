@@ -4,9 +4,7 @@ use std::panic::{AssertUnwindSafe, PanicHookInfo};
 use std::sync::{Arc, Once};
 
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{
-    Align, Color32, FontId, Galley, Layout, Rect, RichText, Sense, TextFormat, Ui, UiBuilder, vec2,
-};
+use egui::{Align, Color32, FontId, Galley, Layout, Rect, Sense, TextFormat, Ui, UiBuilder, vec2};
 
 const STATE_KEY: &str = "native-error-boundary";
 const EPOCH_KEY: &str = "native-error-boundary-epoch";
@@ -28,7 +26,6 @@ const STACK_MAX_HEIGHT: f32 = 128.0;
 const RETRY_FONT_SIZE: f32 = 12.0;
 const RETRY_HEIGHT: f32 = 24.0;
 const RETRY_PADDING_X: f32 = 8.0;
-const RETRY_RADIUS: u8 = 6;
 #[cfg(any(test, feature = "inspection"))]
 const INJECTION_KEY: &str = "native-error-boundary-injection";
 
@@ -351,7 +348,6 @@ fn fallback(
                     .layout(arrangement),
                 |ui| {
                     ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-                    ui.spacing_mut().button_padding = vec2(RETRY_PADDING_X, 0.0);
                     ui.add(egui::Label::new(label).selectable(false));
                     ui.add(egui::Label::new(description).selectable(false));
                     if let Some(stack) = stack {
@@ -361,10 +357,14 @@ fn fallback(
                             .max_width(rect.width())
                             .show(ui, |ui| ui.add(egui::Label::new(stack).selectable(false)));
                     }
-                    ui.add(
-                        egui::Button::new(RichText::new(retry).font(retry_font))
-                            .min_size(vec2(0.0, RETRY_HEIGHT))
-                            .corner_radius(RETRY_RADIUS),
+                    crate::ui_button::show(
+                        ui,
+                        crate::ui_button::Spec::new(
+                            &retry,
+                            crate::ui_button::Variant::Outline,
+                            crate::ui_button::Size::Xs,
+                        ),
+                        &crate::ui_tokens::Tokens::resolve(ui.ctx()),
                     )
                     .clicked()
                 },

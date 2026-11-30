@@ -5,6 +5,9 @@ use taide_model::error::AppResult;
 use taide_model::git::{LogEntry, TagInfo};
 use taide_native_ui::commands::ShellIntent;
 use taide_native_ui::intents::git::Intent;
+use taide_native_ui::lucide_icons::Lucide;
+use taide_native_ui::ui_button::{Size, Spec, Variant};
+use taide_native_ui::{ui_dialog, ui_menu};
 
 use crate::git_scm::{ARROWS, TagDialog, View};
 use crate::navigation_icons::{Icon, PaintIcon};
@@ -26,8 +29,7 @@ const REF_PADDING_X: f32 = 4.0;
 const REF_RADIUS: u8 = 2;
 const REF_BORDER: f32 = 1.0;
 const LINE_HEIGHT_RATIO: f32 = 4.0 / 3.0;
-const MENU_ICON_SIZE: f32 = 16.0;
-const DIALOG_MAX_WIDTH: f32 = 512.0;
+const INPUT_GAP: f32 = 8.0;
 const ELLIPSIS: char = '…';
 const SECONDS_PER_MINUTE: f64 = 60.0;
 const MINUTES_PER_HOUR: f64 = 60.0;
@@ -258,7 +260,7 @@ pub(crate) fn show_pane(
     let list = detail.map_or(body, |(_, rect)| {
         Rect::from_x_y_ranges(body.x_range(), body.top()..=rect.top())
     });
-    show_rows(ui, list, view, icons, intents)?;
+    show_rows(ui, list, view, intents);
     if let Some((commit, rect)) = detail {
         crate::git_commit_detail::show(ui, rect, view, commit, icons, intents)?;
     }
@@ -266,13 +268,7 @@ pub(crate) fn show_pane(
 }
 
 /// `CommitGraph`: the virtualized commit rows (12 rows of overscan) and their shared menu.
-fn show_rows(
-    ui: &mut Ui,
-    rect: Rect,
-    view: &View<'_>,
-    icons: &mut impl PaintIcon<Icon>,
-    intents: &mut Vec<ShellIntent>,
-) -> AppResult<()> {
+fn show_rows(ui: &mut Ui, rect: Rect, view: &View<'_>, intents: &mut Vec<ShellIntent>) {
     let log = view.graph.log;
     let nodes = compute_lanes(log);
     let width = (max_lane(&nodes) + 1) as f32 * LANE_WIDTH;
@@ -302,7 +298,7 @@ fn show_rows(
                 );
             }
         });
-    menu(ui, view, opened, icons, intents)
+    menu(ui, view, opened, intents);
 }
 
 /// One commit row: lane drawing, ref badges, summary, then author, age and short hash in the
@@ -449,57 +445,23 @@ fn row(
     }
 }
 
-/// A menu entry with room for its 16px icon in front of the label (`ContextMenuItem` with a Lucide
-/// icon); [`paint_menu_icon`] draws the icon there.
-fn icon_button(label: String) -> egui::Button<'static> {
-    egui::Button::new((
-        egui::Atom::custom(egui::Id::NULL, vec2(MENU_ICON_SIZE, MENU_ICON_SIZE)),
-        label,
-    ))
-}
-
-fn paint_menu_icon(
-    ui: &Ui,
-    response: &egui::Response,
-    icon: Icon,
-    icons: &mut impl PaintIcon<Icon>,
-) -> AppResult<()> {
-    let left = response.rect.left() + ui.spacing().button_padding.x;
-    icons.paint(
-        ui,
-        Rect::from_min_size(
-            pos2(left, response.rect.center().y - MENU_ICON_SIZE / 2.0),
-            vec2(MENU_ICON_SIZE, MENU_ICON_SIZE),
-        ),
-        icon,
-        ui.visuals().text_color(),
-        0.0,
-    )
-}
-
 /// The row menu (`commit-graph.tsx` `ContextMenuContent`): Revert, Create Tag, and Delete Tag with
 /// the commit's tags when it has any. Kept by commit id so a log refresh that drops it closes it.
-fn menu(
-    ui: &Ui,
-    view: &View<'_>,
-    opened: Option<String>,
-    icons: &mut impl PaintIcon<Icon>,
-    intents: &mut Vec<ShellIntent>,
-) -> AppResult<()> {
+fn menu(ui: &Ui, view: &View<'_>, opened: Option<String>, intents: &mut Vec<ShellIntent>) {
     let is_opening = opened.is_some();
     let Some(target) = opened.or_else(|| {
         view.panel
             .and_then(|panel| panel.graph_menu())
             .map(str::to_owned)
     }) else {
-        return Ok(());
+        return;
     };
     let Some(commit) = view.graph.log.iter().find(|commit| commit.id == target) else {
-        return Ok(());
+        return;
     };
     let tags: Vec<_> = tags_targeting(view.graph.tags, &commit.id).collect();
     let project = view.project;
-    let shown = egui::Popup::new(
+    let popup = egui::Popup::new(
         view.mounted_id(MENU_ID).with(&target),
         ui.ctx().clone(),
         egui::PopupAnchor::PointerFixed,
@@ -507,53 +469,45 @@ fn menu(
     )
     .kind(egui::PopupKind::Menu)
     .layout(egui::Layout::top_down_justified(egui::Align::Min))
-    .style(egui::menu::menu_style)
-    .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)))
-    .show(|ui| -> AppResult<()> {
-        let revert = ui.add(icon_button(view.text("git.revert")));
-        paint_menu_icon(ui, &revert, Icon::RotateCcw, icons)?;
-        if revert.clicked() {
-            intents.push(ShellIntent::Git(Intent::Revert {
-                project: project.clone(),
-                rev: commit.id.clone(),
-            }));
-            ui.close();
-        }
-        let create = ui.add(icon_button(view.text("git.createTag")));
-        paint_menu_icon(ui, &create, Icon::Tag, icons)?;
-        if create.clicked() {
-            intents.push(ShellIntent::Git(Intent::RequestCreateTag {
-                project: project.clone(),
-                slot: view.slot.clone(),
-                target: commit.id.clone(),
-            }));
-            ui.close();
-        }
-        if tags.is_empty() {
-            return Ok(());
-        }
-        let destructive = ui.visuals().error_fg_color;
-        let (trigger, _) = egui::containers::menu::SubMenuButton::from_button(
-            icon_button(view.text("git.deleteTag"))
-                .right_text(egui::containers::menu::SubMenuButton::RIGHT_ARROW),
-        )
-        .ui(ui, |ui| {
-            for tag in &tags {
-                if ui
-                    .button(egui::RichText::new(&tag.name).color(destructive))
-                    .clicked()
-                {
-                    intents.push(ShellIntent::Git(Intent::DeleteTag {
-                        project: project.clone(),
-                        name: tag.name.clone(),
-                    }));
-                    ui.close();
-                }
+    .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)));
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
+    ui_menu::popup(popup, &tokens).show(|ui| {
+        ui_menu::content(ui, |ui, entries| {
+            let revert = view.text("git.revert");
+            let item = ui_menu::Item::new(&revert).icon(Lucide::RotateCcw);
+            if entries.item(ui, item).clicked() {
+                intents.push(ShellIntent::Git(Intent::Revert {
+                    project: project.clone(),
+                    rev: commit.id.clone(),
+                }));
             }
-        });
-        paint_menu_icon(ui, &trigger, Icon::Tags, icons)
+            let create = view.text("git.createTag");
+            let item = ui_menu::Item::new(&create).icon(Lucide::Tag);
+            if entries.item(ui, item).clicked() {
+                intents.push(ShellIntent::Git(Intent::RequestCreateTag {
+                    project: project.clone(),
+                    slot: view.slot.clone(),
+                    target: commit.id.clone(),
+                }));
+            }
+            if tags.is_empty() {
+                return;
+            }
+            let delete = view.text("git.deleteTag");
+            let trigger = ui_menu::Item::new(&delete).icon(Lucide::Tags);
+            entries.submenu(ui, trigger, |ui, entries| {
+                for tag in &tags {
+                    let item = ui_menu::Item::new(&tag.name).destructive();
+                    if entries.item(ui, item).clicked() {
+                        intents.push(ShellIntent::Git(Intent::DeleteTag {
+                            project: project.clone(),
+                            name: tag.name.clone(),
+                        }));
+                    }
+                }
+            });
+        })
     });
-    shown.map_or(Ok(()), |shown| shown.inner)
 }
 
 /// `CreateTagDialog`: the target, a name input that takes focus, an optional message, Cancel and
@@ -567,52 +521,74 @@ pub(crate) fn tag_dialog(
 ) {
     let id = view.mounted_id(TAG_DIALOG_ID).with(dialog.opened);
     let mut draft: (String, String) = context.data(|data| data.get_temp(id)).unwrap_or_default();
-    let focus_id = id.with("focused");
-    let is_focused = context.data(|data| data.get_temp::<bool>(focus_id).unwrap_or_default());
-    let response = egui::Modal::new(id).show(context, |ui| {
-        ui.set_max_width(DIALOG_MAX_WIDTH);
-        ui.heading(view.text("git.createTag"));
-        ui.label(&dialog.target);
-        let name = ui.add(
-            egui::TextEdit::singleline(&mut draft.0)
-                .id(id.with("name"))
-                .hint_text(view.text("git.tagNamePlaceholder"))
-                .return_key(None)
-                .desired_width(f32::INFINITY),
-        );
-        ui.add(
-            egui::TextEdit::singleline(&mut draft.1)
-                .id(id.with("message"))
-                .hint_text(view.text("git.tagMessagePlaceholder"))
-                .return_key(None)
-                .desired_width(f32::INFINITY),
-        );
-        if !is_focused {
-            name.request_focus();
-        }
-        ui.horizontal(|ui| {
-            let cancel = ui.button(view.text("common.cancel"));
+    let (title, close, cancel) = (
+        view.text("git.createTag"),
+        view.text("common.close"),
+        view.text("common.cancel"),
+    );
+    let (name_hint, message_hint) = (
+        view.text("git.tagNamePlaceholder"),
+        view.text("git.tagMessagePlaceholder"),
+    );
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);
+    let shown = ui_dialog::dialog_retained(
+        context,
+        id,
+        &ui_dialog::Dialog {
+            title: &title,
+            description: Some(&dialog.target),
+            close_label: &close,
+            show_close: true,
+            footer_close: false,
+            max_width: ui_dialog::DEFAULT_WIDTH,
+        },
+        &tokens,
+        true,
+        |ui, order| {
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = INPUT_GAP;
+                for (text, field, hint) in [
+                    (&mut draft.0, "name", &name_hint),
+                    (&mut draft.1, "message", &message_hint),
+                ] {
+                    let input = ui.add(
+                        egui::TextEdit::singleline(text)
+                            .id(id.with(field))
+                            .hint_text(hint.as_str())
+                            .return_key(None)
+                            .desired_width(f32::INFINITY),
+                    );
+                    order.push(input.id);
+                }
+            });
             let name = draft.0.trim();
-            let confirm = ui.add_enabled(
-                !name.is_empty() && !dialog.is_pending,
-                egui::Button::new(view.text("git.createTag")),
+            let buttons = ui_dialog::footer(
+                ui,
+                vec![
+                    Spec::new(&cancel, Variant::Outline, Size::Default),
+                    Spec::new(&title, Variant::Default, Size::Default)
+                        .enabled(!name.is_empty() && !dialog.is_pending),
+                ],
+                &tokens,
             );
-            if cancel.clicked() {
+            order.extend(
+                buttons
+                    .iter()
+                    .filter(|button| button.enabled())
+                    .map(|button| button.id),
+            );
+            if buttons[0].clicked() {
                 Some(None)
-            } else if confirm.clicked() {
+            } else if buttons[1].clicked() {
                 Some(Some((name.to_owned(), draft.1.trim().to_owned())))
             } else {
                 None
             }
-        })
-        .inner
-    });
-    context.data_mut(|data| {
-        data.insert_temp(focus_id, true);
-        data.insert_temp(id, draft.clone());
-    });
+        },
+    );
+    context.data_mut(|data| data.insert_temp(id, draft.clone()));
     let (project, slot) = (view.project.clone(), view.slot.clone());
-    match response.inner {
+    match shown.inner {
         Some(Some((name, message))) => intents.push(ShellIntent::Git(Intent::CreateTag {
             project,
             slot,
@@ -620,7 +596,7 @@ pub(crate) fn tag_dialog(
             message,
         })),
         Some(None) => intents.push(ShellIntent::Git(Intent::CloseTagDialog { project, slot })),
-        None if response.should_close() => {
+        None if shown.close => {
             intents.push(ShellIntent::Git(Intent::CloseTagDialog { project, slot }))
         }
         None => {}

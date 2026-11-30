@@ -885,3 +885,197 @@ fn 실제_app_행_메뉴_삭제는_확인한_뒤에만_항목을_휴지통으로
             .any(|toast| toast.kind == taide_native_ui::toast::Kind::Error)
     );
 }
+
+#[test]
+fn 실제_app_탐색기_메뉴는_공용_메뉴_틀과_menuitem_역할과_단축키와_destructive_삭제와_화살표_이동을_쓴다()
+ {
+    use super::search_panel_tests::{Launched, launch_project, message};
+    let Launched {
+        mut fixture,
+        context,
+        ..
+    } = launch_project("explorer-shared-menu", &MENU_FILES, false);
+    let application = fixture.application.as_mut().unwrap();
+    let delete = message(application, "explorer.delete", &[]);
+    let new_file = message(application, "explorer.newFile", &[]);
+    let new_folder = message(application, "explorer.newFolder", &[]);
+    let output = step_until(application, &context, "tree", |_, output| {
+        sidebar_node(output, "note.txt").is_some()
+    });
+    let row = sidebar_node(&output, "note.txt").unwrap();
+    step(
+        application,
+        &context,
+        pointer(
+            egui::pos2(row.left() + ROW_CLICK_INSET, row.center().y),
+            egui::PointerButton::Secondary,
+        ),
+    );
+    step_until(application, &context, "menu", |_, output| {
+        node_rect(output, &delete, egui::Rect::EVERYTHING).is_some()
+    });
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(&context);
+    let output = step_until(application, &context, "faded in", |_, output| {
+        output.shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text)
+                if text.galley.text() == delete && text.fallback_color == tokens.destructive)
+        })
+    });
+    let menu_items = output
+        .platform_output
+        .accesskit_update
+        .iter()
+        .flat_map(|update| update.nodes.iter())
+        .filter(|(_, node)| node.role() == egui::accesskit::Role::MenuItem)
+        .filter_map(|(_, node)| node.label().map(str::to_owned))
+        .collect::<Vec<_>>();
+    assert!(menu_items.contains(&delete) && menu_items.contains(&new_file));
+    let delete_rect = node_rect(&output, &delete, egui::Rect::EVERYTHING).unwrap();
+    let text_color = |wanted: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == wanted => {
+                    Some(text.fallback_color)
+                }
+                _ => None,
+            })
+    };
+    assert_eq!(text_color(&delete), Some(tokens.destructive));
+    assert_eq!(text_color("⌘⌫"), Some(tokens.muted_foreground));
+    fn rects(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
+        match shape {
+            egui::Shape::Rect(rect) => found.push(rect.clone()),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| rects(shape, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    output
+        .shapes
+        .iter()
+        .for_each(|clipped| rects(&clipped.shape, &mut found));
+    assert!(found.iter().any(|rect| rect.fill == tokens.menu_background
+        && rect.stroke.color == tokens.menu_border
+        && rect.rect.contains_rect(delete_rect)));
+    assert_eq!(delete_rect.height(), taide_native_ui::ui_menu::HEIGHT);
+    step(
+        application,
+        &context,
+        key(egui::Key::ArrowDown, egui::Modifiers::NONE),
+    );
+    step(
+        application,
+        &context,
+        key(egui::Key::ArrowDown, egui::Modifiers::NONE),
+    );
+    let output = step(application, &context, Vec::new());
+    let focused = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .and_then(|update| update.nodes.iter().find(|(id, _)| *id == update.focus))
+        .and_then(|(_, node)| node.label().map(str::to_owned));
+    assert_eq!(focused.as_deref(), Some(new_folder.as_str()));
+}
+
+#[test]
+fn 실제_app_창보다_긴_탐색기_메뉴는_창_안에서_세로로_스크롤하고_end_키로_마지막_항목을_보인다() {
+    use super::search_panel_tests::{Launched, launch_project, message};
+    const SHORT_WINDOW: egui::Vec2 = egui::vec2(1280.0, 400.0);
+    const DEADLINE: Duration = Duration::from_secs(10);
+    const SCROLL_SETTLE_FRAMES: usize = 30;
+    const TOLERANCE: f32 = 0.5;
+    let Launched {
+        mut fixture,
+        context,
+        ..
+    } = launch_project("explorer-short-menu", &MENU_FILES, false);
+    let application = fixture.application.as_mut().unwrap();
+    let new_file = message(application, "explorer.newFile", &[]);
+    let frame = |application: &mut NativeApplication, events: Vec<egui::Event>| {
+        eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SHORT_WINDOW)),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(application, ui, &mut eframe::Frame::_new_kittest()),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(&context);
+    let menu_frame = |output: &egui::FullOutput, item: egui::Rect| {
+        fn rects(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
+            match shape {
+                egui::Shape::Rect(rect) => found.push(rect.clone()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| rects(shape, found)),
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        output
+            .shapes
+            .iter()
+            .for_each(|clipped| rects(&clipped.shape, &mut found));
+        found
+            .into_iter()
+            .find(|rect| {
+                rect.fill == tokens.menu_background
+                    && rect.stroke.color == tokens.menu_border
+                    && rect.rect.contains(item.center())
+            })
+            .map(|rect| rect.rect)
+    };
+    let focused = |output: &egui::FullOutput| {
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .and_then(|update| update.nodes.iter().find(|(id, _)| *id == update.focus))
+            .filter(|(_, node)| node.role() == egui::accesskit::Role::MenuItem)
+            .and_then(|(_, node)| node.bounds())
+            .map(|bounds| {
+                egui::Rect::from_min_max(
+                    egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                    egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                )
+            })
+    };
+    let deadline = Instant::now() + DEADLINE;
+    let mut output = frame(application, Vec::new());
+    while sidebar_node(&output, "note.txt").is_none() {
+        assert!(Instant::now() < deadline, "tree");
+        output = frame(application, Vec::new());
+    }
+    let row = sidebar_node(&output, "note.txt").unwrap();
+    frame(
+        application,
+        pointer(
+            egui::pos2(row.left() + ROW_CLICK_INSET, row.center().y),
+            egui::PointerButton::Secondary,
+        ),
+    );
+    for _ in 0..SCROLL_SETTLE_FRAMES {
+        output = frame(application, Vec::new());
+    }
+    let first = node_rect(&output, &new_file, egui::Rect::EVERYTHING).expect("menu items");
+    let menu = menu_frame(&output, first).expect("explorer row menu");
+    assert!(
+        menu.top() >= -TOLERANCE && menu.bottom() <= SHORT_WINDOW.y + TOLERANCE,
+        "the menu fits the window: {menu:?}"
+    );
+    frame(application, key(egui::Key::End, egui::Modifiers::NONE));
+    for _ in 0..SCROLL_SETTLE_FRAMES {
+        output = frame(application, Vec::new());
+    }
+    let last = focused(&output).expect("End focuses the last menu item");
+    let menu = menu_frame(&output, last).expect("the focused last item is inside the menu");
+    assert!(
+        last.top() >= menu.top() - TOLERANCE && last.bottom() <= menu.bottom() + TOLERANCE,
+        "the last item is scrolled into view: {last:?} {menu:?}"
+    );
+}

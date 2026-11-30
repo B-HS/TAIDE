@@ -757,6 +757,166 @@ fn 실제_app_window_reload는_일시_ui와_fallback과_toast를_비우고_문�
     assert!(!application.shell_state.open_path_dialog.is_open());
 }
 
+const RELOAD_AUXILIARY_TOAST: &str = "synthetic auxiliary failure before reload";
+
+fn toast_titles(toasts: &crate::toast::Toasts) -> Vec<String> {
+    toasts
+        .inspection()
+        .into_iter()
+        .filter(|toast| !toast.is_dismissed)
+        .map(|toast| toast.title)
+        .collect()
+}
+
+#[test]
+fn 실제_app_보조_창_window_reload는_그_창_toaster와_팔레트만_비우고_메인_창_fallback과_toast는_남긴다()
+ {
+    let mut fixture = fixture("window-reload-auxiliary");
+    let root = fixture.directory.join("alpha");
+    std::fs::create_dir_all(&root).unwrap();
+    let project = ProjectId::new();
+    let state = isolated_state(fixture.directory.join("data"));
+    insert_project(&state, &project, &root, "alpha", false);
+    let moved = file_tab(&root, RELOAD_FILE);
+    {
+        let mut layouts = state.layouts.write();
+        let layout = layouts.get_mut(&project).unwrap();
+        layout.root = PaneNode::Leaf {
+            id: layout.focused_pane.clone(),
+            tabs: vec![moved.clone()],
+            active: Some(moved.id.clone()),
+        };
+    }
+    focus_single_slot(&state, &project, &root, "alpha");
+    let context = launch(&mut fixture, state);
+    let events = route_viewports(&context);
+    let application = fixture.application.as_mut().unwrap();
+    settle(application, &context);
+    run_palette(application, &context, "tab.moveToNewWindow");
+    step_until(application, &context, "auxiliary window", |application| {
+        application
+            .shell_state
+            .auxiliary_windows
+            .find(&project, NEW_WINDOW_SLOT)
+            .is_some()
+    });
+    let viewport = application
+        .shell_state
+        .auxiliary_windows
+        .find(&project, NEW_WINDOW_SLOT)
+        .unwrap()
+        .viewport;
+    settle(application, &context);
+    reopen_files_palette(application, &context);
+    step_until(application, &context, "file index", |application| {
+        application
+            .commands_state
+            .palette_files
+            .view(Some(&project), None)
+            .paths
+            .is_some()
+            && !is_refreshing_files(application, &project)
+    });
+    dismiss_palette(application, &context);
+
+    taide_native_ui::error_boundary::inject_panic(
+        &context,
+        taide_native_ui::error_boundary::Region::StatusBar,
+    );
+    step(application, &context, Vec::new());
+    assert!(has_alert(&step(application, &context, Vec::new())));
+    application
+        .toasts
+        .main()
+        .error(RELOAD_TOAST.into(), Instant::now());
+    application
+        .toasts
+        .auxiliary(viewport)
+        .expect("the auxiliary window toaster")
+        .error(RELOAD_AUXILIARY_TOAST.into(), Instant::now());
+    settle(application, &context);
+    assert_eq!(
+        toast_titles(application.toasts.auxiliary(viewport).unwrap()),
+        [RELOAD_AUXILIARY_TOAST]
+    );
+
+    run_auxiliary_palette(application, &context, &events, viewport, "window.reload");
+    auxiliary_until(application, &context, "auxiliary reload", |application| {
+        !application.commands_state.palette.is_open()
+    });
+    unfocused_main_step(application, &context);
+    assert!(
+        toast_titles(application.toasts.auxiliary(viewport).unwrap()).is_empty(),
+        "the reloaded window's toaster is emptied"
+    );
+    assert_eq!(
+        toast_titles(application.toasts.main()),
+        [RELOAD_TOAST],
+        "the main window toaster is another window's"
+    );
+    assert!(
+        has_alert(&step(application, &context, Vec::new())),
+        "the main window fallback is another window's"
+    );
+    reopen_files_palette(application, &context);
+    assert!(
+        is_refreshing_files(application, &project),
+        "the auxiliary window's project file index is read again"
+    );
+}
+
+const RELOAD_THEME_ID: &str = "synthetic-reload-theme";
+const RELOAD_THEME_JSON: &str = r#"{"version":1,"id":"synthetic-reload-theme","name":"Synthetic","type":"dark","extends":"vscode-dark-modern"}"#;
+const RELOAD_BROKEN_JSON: &str = "{";
+
+#[test]
+fn 실제_app_window_reload는_고친_테마_파일을_다시_읽어_재시도_없이_테마_배너를_닫는다() {
+    let mut fixture = fixture("window-reload-banner");
+    let state = isolated_state(fixture.directory.join("data"));
+    let theme_file = state
+        .paths
+        .themes_dir()
+        .join(format!("{RELOAD_THEME_ID}.json"));
+    std::fs::create_dir_all(theme_file.parent().unwrap()).unwrap();
+    std::fs::write(&theme_file, RELOAD_BROKEN_JSON).unwrap();
+    {
+        let mut settings = state.settings.write();
+        settings.follow_system_theme = false;
+        settings.theme_id = RELOAD_THEME_ID.into();
+        std::fs::write(
+            state.paths.settings_file(),
+            serde_json::to_vec(&*settings).unwrap(),
+        )
+        .unwrap();
+    }
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let banner = presentation::message(&application.locale, "theme.loadFailed", &[]);
+    step_until_output(application, &context, "theme banner", |_, output| {
+        text_count(output, &banner) == 1
+    });
+    assert_ne!(
+        application.settings_state.resolved_theme.id,
+        RELOAD_THEME_ID
+    );
+
+    std::fs::write(&theme_file, RELOAD_THEME_JSON).unwrap();
+    settle(application, &context);
+    assert_eq!(
+        text_count(&step(application, &context, Vec::new()), &banner),
+        1,
+        "a fixed file is not read again before a reload or a retry"
+    );
+    run_palette(application, &context, "window.reload");
+    step_until_output(application, &context, "theme reloaded", |_, output| {
+        text_count(output, &banner) == 0
+    });
+    assert_eq!(
+        application.settings_state.resolved_theme.id,
+        RELOAD_THEME_ID
+    );
+}
+
 #[test]
 fn 실제_app_팔레트_ime_디버그_복사는_비활성_행이라_클릭해도_실행되지_않는다() {
     let mut fixture = fixture("ime-debug");
@@ -1041,6 +1201,47 @@ fn 실제_app_팔레트_git_revert_head는_head를_되돌리고_태그_명령은
     assert!(!application.commands_state.palette.is_open());
     assert_eq!(text_count(&output, &heading), dialog_titles);
     assert_eq!(tag(application), Some((GIT_HEAD.to_owned(), opened)));
+}
+
+#[test]
+fn 실제_app_window_reload는_열린_git_태그_대화상자를_닫고_git_패널을_새로_mount한다() {
+    let (mut fixture, _root, _empty, project, state) = git_project("window-reload-git");
+    let slot = state.session.read().focused_shell_slot.clone().unwrap();
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    settle(application, &context);
+    let heading = presentation::message(&application.locale, "git.createTag", &[]);
+    let tag = |application: &NativeApplication| {
+        application
+            .git_state
+            .panels
+            .panel(&project, &slot)
+            .and_then(|panel| panel.tag())
+            .is_some()
+    };
+    run_palette(application, &context, "git.createTagOnHead");
+    step_until_output(
+        application,
+        &context,
+        "head tag dialog",
+        |application, output| tag(application) && text_count(output, &heading) > 0,
+    );
+
+    run_palette(application, &context, "window.reload");
+    step_until_output(
+        application,
+        &context,
+        "the reloaded window drops the tag dialog",
+        |application, output| !tag(application) && text_count(output, &heading) == 0,
+    );
+    assert!(
+        application
+            .git_state
+            .panels
+            .panel(&project, &slot)
+            .is_some(),
+        "the shown Git view mounts its panel again"
+    );
 }
 
 #[test]
@@ -1555,13 +1756,15 @@ fn 실제_app_dirty_탭_닫기는_공용_알림으로_그려_바깥_클릭에_�
     };
     application.request_tab_close(tab.clone());
     let discard = presentation::message(&application.locale, "tab.confirmCloseDirtyDiscard", &[]);
+    let is_settled_alert = |output: &egui::FullOutput| {
+        flattened_rects(output).iter().any(|rect| {
+            rect.fill == tokens.modal_background && rect.stroke.color == tokens.modal_border
+        })
+    };
     let output = step_until_output(application, &context, "close alert", |_, output| {
-        text_count(output, &discard) == 1
+        text_count(output, &discard) == 1 && is_settled_alert(output)
     });
     let rects = flattened_rects(&output);
-    assert!(rects.iter().any(|rect| {
-        rect.fill == tokens.modal_background && rect.stroke.color == tokens.modal_border
-    }));
     assert!(
         rects.iter().any(|rect| {
             rect.fill == tokens.destructive
@@ -1569,6 +1772,23 @@ fn 실제_app_dirty_탭_닫기는_공용_알림으로_그려_바깥_클릭에_�
                     < BUTTON_TOLERANCE
         }),
         "the discard action is a destructive button"
+    );
+    let is_button = |rect: &&egui::epaint::RectShape| {
+        (rect.rect.height() - taide_native_ui::ui_dialog::BUTTON_HEIGHT).abs() < BUTTON_TOLERANCE
+    };
+    assert!(
+        rects
+            .iter()
+            .filter(is_button)
+            .any(|rect| rect.fill == tokens.primary),
+        "the save action is a default button"
+    );
+    assert!(
+        rects
+            .iter()
+            .filter(is_button)
+            .any(|rect| rect.fill == tokens.background),
+        "the cancel action is an outline button on the background token"
     );
 
     for pressed in [true, false] {
@@ -1649,11 +1869,11 @@ fn 실제_app_탐색기_삭제_확인은_알림으로_cancel_focus_바깥_클릭
     let cancel = presentation::message(&application.locale, "common.cancel", &[]);
     let output = step_until_output(application, &context, "delete alert", |_, output| {
         text_count(output, &title) == 1
+            && flattened_rects(output).iter().any(|rect| {
+                rect.fill == tokens.modal_background && rect.stroke.color == tokens.modal_border
+            })
     });
     let rects = flattened_rects(&output);
-    assert!(rects.iter().any(|rect| {
-        rect.fill == tokens.modal_background && rect.stroke.color == tokens.modal_border
-    }));
     assert!(
         rects.iter().any(|rect| rect.fill == tokens.destructive),
         "the delete action is a destructive button"

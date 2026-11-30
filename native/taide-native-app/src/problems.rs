@@ -575,16 +575,15 @@ impl Views {
                             }
                             None => group_label(entry),
                         };
-                        response.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::WidgetType::Button,
-                                ui.is_enabled(),
-                                &label,
-                            )
-                        });
                         if problem.is_none() {
-                            ui.ctx().accesskit_node_builder(response.id, |node| {
-                                node.set_expanded(!collapsed)
+                            crate::file_group_header::describe(ui, &response, &label, !collapsed);
+                        } else {
+                            response.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    ui.is_enabled(),
+                                    &label,
+                                )
                             });
                         }
                         if response.hovered() || response.has_focus() {
@@ -630,56 +629,23 @@ impl Views {
                                 FontId::proportional(TEXT_SIZE),
                             );
                         } else {
-                            let icon = Rect::from_center_size(
-                                content.left_center() + vec2(ICON_SIZE / 2.0, 0.0),
-                                vec2(ICON_SIZE, ICON_SIZE),
-                            );
-                            icons.paint(
+                            crate::file_group_header::paint(
                                 ui,
-                                icon,
-                                Glyph::ChevronRight,
-                                appearance.foreground,
-                                if collapsed {
-                                    0.0
-                                } else {
-                                    std::f32::consts::FRAC_PI_2
+                                content,
+                                &crate::file_group_header::Header {
+                                    name: &entry.title,
+                                    path: &group_path(entry),
+                                    count: entry.problems.len(),
+                                    is_expanded: !collapsed,
+                                    file_icon: entry.icon.0,
+                                    file_color: appearance.files[&entry.icon.1],
                                 },
+                                &crate::file_group_header::Colors {
+                                    foreground: appearance.foreground,
+                                    muted: appearance.muted,
+                                },
+                                &mut *icons,
                             )?;
-                            content.min.x = icon.right() + GAP;
-                            let file_icon = Rect::from_center_size(
-                                content.left_center() + vec2(PROBLEM_ICON_SIZE / 2.0, 0.0),
-                                vec2(PROBLEM_ICON_SIZE, PROBLEM_ICON_SIZE),
-                            );
-                            icons.paint(
-                                ui,
-                                file_icon,
-                                entry.icon.0,
-                                appearance.files[&entry.icon.1],
-                                0.0,
-                            )?;
-                            content.min.x = file_icon.right() + GAP;
-                            paint_tail(
-                                ui,
-                                &mut content,
-                                &entry.problems.len().to_string(),
-                                appearance.muted,
-                            );
-                            let name = &entry.title;
-                            let width = paint_label(
-                                ui,
-                                content,
-                                &name,
-                                appearance.foreground,
-                                FontId::new(TEXT_SIZE, crate::ui_fonts::medium(ui)),
-                            );
-                            content.min.x += width + GAP;
-                            paint_label(
-                                ui,
-                                content,
-                                &group_path(entry),
-                                appearance.muted,
-                                FontId::proportional(TEXT_SIZE),
-                            );
                         }
                         let activations = inputs.activate(
                             ui,

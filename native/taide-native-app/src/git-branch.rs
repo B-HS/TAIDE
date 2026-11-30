@@ -6,6 +6,9 @@ use taide_model::git::GitBranch;
 use taide_native_ui::commands::ShellIntent;
 use taide_native_ui::intents::git::Intent;
 use taide_native_ui::modal::Composition;
+use taide_native_ui::ui_command_list::{self, Navigation};
+use taide_native_ui::ui_popover;
+use taide_native_ui::ui_tokens::Tokens;
 
 use crate::git_scm::View;
 use crate::navigation_icons::{Icon, PaintIcon};
@@ -18,11 +21,7 @@ const TRIGGER_TEXT_SIZE: f32 = 12.0;
 const TRIGGER_RADIUS: u8 = 2;
 const DISABLED_OPACITY: f32 = 0.5;
 const POPUP_WIDTH: f32 = 256.0;
-const POPUP_OFFSET: f32 = 4.0;
-const POPUP_RADIUS: u8 = 6;
 const BORDER_WIDTH: f32 = 1.0;
-const SHADOW_OFFSET: [i8; 2] = [0, 2];
-const SHADOW_BLUR: u8 = 8;
 const INPUT_HEIGHT: f32 = 36.0;
 const INPUT_PADDING_X: f32 = 12.0;
 const INPUT_ICON_SIZE: f32 = 16.0;
@@ -39,8 +38,6 @@ const ITEM_PADDING_X: f32 = 8.0;
 const ITEM_GAP: f32 = 8.0;
 const ITEM_ICON_SIZE: f32 = 16.0;
 const ITEM_TEXT_SIZE: f32 = 14.0;
-const ITEM_RADIUS: u8 = 2;
-const RING_WIDTH: f32 = 1.0;
 const CHECKOUT_TEXT_SIZE: f32 = 10.0;
 const EMPTY_HEIGHT: f32 = 68.0;
 const ELLIPSIS: char = '…';
@@ -256,26 +253,20 @@ fn popup(
     let mut chosen = None;
     let mut is_moved = false;
     if ui.memory(|memory| memory.has_focus(input_id)) && !is_composing {
-        let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
         let previous = picker.active;
-        if pressed(Key::ArrowDown) {
-            picker.active = (picker.active + 1).min(last);
-        }
-        if pressed(Key::ArrowUp) {
-            picker.active = picker.active.saturating_sub(1);
-        }
-        if pressed(Key::Home) {
-            picker.active = 0;
-        }
-        if pressed(Key::End) {
-            picker.active = last;
+        for step in ui_command_list::take(ui.ctx(), |step| step != Navigation::Dismiss) {
+            if step == Navigation::Activate {
+                chosen = choices.get(picker.active).cloned();
+            } else if let Some(index) =
+                ui_command_list::target(Some(picker.active), choices.len(), step)
+            {
+                picker.active = index;
+            }
         }
         is_moved = picker.active != previous;
-        if pressed(Key::Enter) {
-            chosen = choices.get(picker.active).cloned();
-        }
     }
     picker.active = picker.active.min(last);
+    let tokens = Tokens::resolve(ui.ctx());
     let shown = egui::Popup::new(
         id.with("popup"),
         ui.ctx().clone(),
@@ -284,21 +275,14 @@ fn popup(
     )
     .open(true)
     .align(egui::RectAlign::BOTTOM_START)
-    .gap(POPUP_OFFSET)
+    .gap(ui_popover::SIDE_OFFSET)
     .width(POPUP_WIDTH)
     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
     .frame(egui::Frame::NONE)
     .show(|ui| -> AppResult<Option<(usize, Option<Choice>)>> {
-        egui::Frame::NONE
+        ui_popover::frame(&tokens)
+            .inner_margin(0)
             .fill(appearance.panel)
-            .stroke(Stroke::new(BORDER_WIDTH, appearance.popover_border))
-            .shadow(egui::Shadow {
-                offset: SHADOW_OFFSET,
-                blur: SHADOW_BLUR,
-                spread: 0,
-                color: appearance.shadow,
-            })
-            .corner_radius(POPUP_RADIUS)
             .show(ui, |ui| {
                 let width = POPUP_WIDTH - 2.0 * BORDER_WIDTH;
                 ui.set_width(width);
@@ -351,7 +335,7 @@ fn popup(
                 let separator = row.bottom() - BORDER_WIDTH / 2.0;
                 ui.painter().line_segment(
                     [pos2(row.left(), separator), pos2(row.right(), separator)],
-                    Stroke::new(BORDER_WIDTH, appearance.popover_separator),
+                    Stroke::new(BORDER_WIDTH, tokens.popover_separator),
                 );
                 egui::ScrollArea::vertical()
                     .id_salt(id.with("list"))
@@ -359,6 +343,7 @@ fn popup(
                     .show(ui, |ui| {
                         Items {
                             view,
+                            tokens: &tokens,
                             id,
                             active: picker.active,
                             is_moved,
@@ -407,6 +392,7 @@ fn popup(
 /// ones.
 struct Items<'a, 'v> {
     view: &'a View<'v>,
+    tokens: &'a Tokens,
     id: Id,
     active: usize,
     is_moved: bool,
@@ -518,13 +504,7 @@ impl Items<'_, '_> {
             ui.scroll_to_rect(slot, None);
         }
         if is_active {
-            ui.painter().rect(
-                rect,
-                ITEM_RADIUS,
-                appearance.list_active,
-                Stroke::new(RING_WIDTH, appearance.accent),
-                egui::StrokeKind::Inside,
-            );
+            ui_command_list::paint_selected(ui.painter(), rect, 1.0, self.tokens);
         }
         let is_head = branch.is_some_and(|branch| branch.is_head);
         let icon_color = if is_head {

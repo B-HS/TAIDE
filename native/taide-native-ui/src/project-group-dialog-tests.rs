@@ -7,7 +7,7 @@ const SCREEN: [f32; 2] = [1024.0, 900.0];
 const FRAME_SECONDS: f64 = 1.0 / 60.0;
 const COLOR: Color32 = Color32::GRAY;
 const LANE_RED: u8 = 240;
-const SETTLE_FRAMES: usize = 10;
+const SETTLE_FRAMES: usize = 30;
 const OUTSIDE: egui::Pos2 = egui::pos2(4.0, 4.0);
 
 fn colors() -> ShellColors {
@@ -88,13 +88,17 @@ impl Harness {
         (submitted, deleted, output)
     }
 
-    /// Repaints until the open modal keeps the same rect.
+    /// Repaints until the open modal keeps the same rect and its opening zoom has finished.
     fn settle(&mut self, id: &str) -> egui::FullOutput {
         let mut previous = None;
         for _ in 0..SETTLE_FRAMES {
             let (_, _, output) = self.frame(Vec::new());
             let rect = self.context.memory(|memory| memory.area_rect(Id::new(id)));
-            if rect.is_some() && rect == previous {
+            let is_zooming = self
+                .context
+                .layer_transform_to_global(crate::modal::layer_id(Id::new(id)))
+                .is_some();
+            if rect.is_some() && rect == previous && !is_zooming {
                 return output;
             }
             previous = rect;
@@ -270,7 +274,11 @@ fn 새_그룹_dialog는_빈칸으로_열려_이름_자동focus와_빈이름_비�
         node(&output, "projectGroup.create").unwrap().2,
         "a blank name normalizes to nothing"
     );
-    harness.frame(vec![egui::Event::Text("팀 a".into())]);
+    let (_, _, output) = harness.frame(vec![egui::Event::Text("팀 a".into())]);
+    assert!(
+        !node(&output, "projectGroup.create").unwrap().2,
+        "the typed name enables Create in the same frame"
+    );
     let (submitted, _, _) = harness.frame(key(Key::Enter));
     assert_eq!(
         submitted,

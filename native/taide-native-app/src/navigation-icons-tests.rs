@@ -1,7 +1,7 @@
 use super::*;
 
 const ICON_SIZE: f32 = 16.0;
-const ALL: [Icon; 39] = [
+const ALL: [Icon; 36] = [
     Icon::File,
     Icon::Package,
     Icon::Box,
@@ -27,9 +27,6 @@ const ALL: [Icon; 39] = [
     Icon::RefreshCw,
     Icon::Trash2,
     Icon::Sparkles,
-    Icon::RotateCcw,
-    Icon::Tag,
-    Icon::Tags,
     Icon::X,
     Icon::ArrowLeft,
     Icon::CaseSensitive,
@@ -70,9 +67,6 @@ fn listed(icon: Icon) -> bool {
         | Icon::RefreshCw
         | Icon::Trash2
         | Icon::Sparkles
-        | Icon::RotateCcw
-        | Icon::Tag
-        | Icon::Tags
         | Icon::X
         | Icon::ArrowLeft
         | Icon::CaseSensitive

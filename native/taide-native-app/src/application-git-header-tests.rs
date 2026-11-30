@@ -21,6 +21,7 @@ const SECOND: &str = "second\n";
 const REMOTE_NAME: &str = "origin";
 const HEADER_HALF: f32 = 16.0;
 const AWAY: egui::Pos2 = egui::pos2(1280.0, 800.0);
+const POPOVER_TOLERANCE: f32 = 0.5;
 
 fn launch_git(workspace: &mut Workspace) -> egui::Context {
     let state = workspace.state(isolated_state(workspace.data.clone()));
@@ -293,6 +294,38 @@ fn 실제_app_브랜치_스위처는_필터와_그룹과_키보드로_체크아�
     assert_eq!(
         trigger(&output, &switch).unwrap().1.is_expanded(),
         Some(true)
+    );
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(&context);
+    let is_popover_frame = |output: &egui::FullOutput| {
+        let mut shapes = output
+            .shapes
+            .iter()
+            .map(|clipped| &clipped.shape)
+            .collect::<Vec<_>>();
+        let mut framed = Vec::new();
+        while let Some(shape) = shapes.pop() {
+            match shape {
+                egui::Shape::Vec(children) => shapes.extend(children),
+                egui::Shape::Rect(rect)
+                    if rect.stroke.color == tokens.popover_border
+                        && rect.fill != egui::Color32::TRANSPARENT =>
+                {
+                    framed.push(rect.rect)
+                }
+                _ => {}
+            }
+        }
+        framed.iter().any(|popover| {
+            (popover.top() - switcher.bottom() - taide_native_ui::ui_popover::SIDE_OFFSET).abs()
+                < POPOVER_TOLERANCE
+                && (popover.left() - switcher.left()).abs() < POPOVER_TOLERANCE
+        })
+    };
+    until(
+        application,
+        &context,
+        "the shared PopoverContent frame sideOffset 4 below the trigger, aligned to its start",
+        |_, output| is_popover_frame(output),
     );
 
     typed(application, &context, "FEAT");

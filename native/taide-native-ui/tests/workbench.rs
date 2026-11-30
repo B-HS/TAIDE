@@ -16,6 +16,7 @@ use taide_model::project::{
 use taide_native_ui::commands::{ShellIntent, ShellMutation, dispatch, request_close_tab};
 use taide_native_ui::error_boundary::Region;
 use taide_native_ui::intents::explorer_search;
+use taide_native_ui::lucide_icons::{self, Lucide};
 use taide_native_ui::presentation::{apply_visuals, visuals};
 use taide_native_ui::project_drag::{DRAGGING_OPACITY, is_dragging, slot_drop_preview};
 use taide_native_ui::project_rail::{RailColors, RailIcon};
@@ -1574,6 +1575,102 @@ fn welcome_text_rect(output: &egui::FullOutput, needle: &str) -> Option<Rect> {
         })
 }
 
+fn flat_shapes(output: &egui::FullOutput) -> Vec<&egui::Shape> {
+    output
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes.iter().collect::<Vec<_>>(),
+            shape => vec![shape],
+        })
+        .collect()
+}
+
+fn text_galley(
+    output: &egui::FullOutput,
+    text: &str,
+) -> Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> {
+    flat_shapes(output)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                Some((shape.pos, shape.galley.clone()))
+            }
+            _ => None,
+        })
+}
+
+fn lucide_rects(
+    context: &egui::Context,
+    output: &egui::FullOutput,
+    icon: Lucide,
+    size: f32,
+) -> Vec<Rect> {
+    let texture = lucide_icons::texture(context, icon, size).expect("lucide raster");
+    flat_shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect
+                    .brush
+                    .as_ref()
+                    .is_some_and(|brush| brush.fill_texture_id == texture) =>
+            {
+                Some(rect.rect)
+            }
+            egui::Shape::Mesh(mesh) if mesh.texture_id == texture => Some(mesh.calc_bounds()),
+            _ => None,
+        })
+        .collect()
+}
+
+const RECENT_ROW_TOLERANCE: f32 = 0.5;
+
+fn recent_row_lines(output: &egui::FullOutput, name: &str, detail: &str) -> (Rect, Rect) {
+    let line = |text: &str| {
+        let (position, galley) = text_galley(output, text).unwrap_or_else(|| panic!("{text}"));
+        assert!(
+            !galley.elided && galley.rows.iter().any(|row| !row.glyphs.is_empty()),
+            "{text} is drawn in full"
+        );
+        galley.rect.translate(position.to_vec2())
+    };
+    let (name, detail) = (line(name), line(detail));
+    assert!(
+        (detail.top() - name.bottom()).abs() <= RECENT_ROW_TOLERANCE,
+        "the detail line sits right below the name: {name:?} {detail:?}"
+    );
+    (name, detail)
+}
+
+fn assert_root_missing_icon(
+    context: &egui::Context,
+    output: &egui::FullOutput,
+    name: &str,
+    detail: &str,
+) {
+    const ICON: f32 = 12.0;
+    const GAP: f32 = 4.0;
+    let (name, line) = recent_row_lines(output, name, detail);
+    let icons = lucide_rects(context, output, Lucide::TriangleAlert, ICON);
+    let [warning] = icons.as_slice() else {
+        panic!("one TriangleAlert for the root-missing row: {icons:?}")
+    };
+    assert_eq!(warning.size(), vec2(ICON, ICON));
+    assert!(
+        (warning.left() - name.left()).abs() <= RECENT_ROW_TOLERANCE,
+        "{warning:?} {name:?}"
+    );
+    assert!(
+        (line.left() - warning.right() - GAP).abs() <= RECENT_ROW_TOLERANCE,
+        "{warning:?} {line:?}"
+    );
+    assert!(
+        (warning.center().y - line.center().y).abs() <= RECENT_ROW_TOLERANCE,
+        "{warning:?} {line:?}"
+    );
+}
+
 #[test]
 fn welcome는_최근_프로젝트_root누락_비활성과_조회실패와_단축키카드를_원본처럼_보인다() {
     let mut snapshot = fixture();
@@ -1631,12 +1728,65 @@ fn welcome는_최근_프로젝트_root누락_비활성과_조회실패와_단축
             "{expected}: {texts:?}"
         );
     }
-    assert!(texts.iter().any(|text| text == "alpha\n/work/alpha"));
+    let heading = welcome_text_rect(&output, "app.recentItems").unwrap();
     assert!(
-        texts
-            .iter()
-            .any(|text| text == "beta\napp.recentProjectRootMissing /work/beta")
+        output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(image) if image.brush.is_some() => {
+                let clock = image.rect;
+                clock.width() == 14.0
+                    && (heading.left() - clock.right() - 6.0).abs() <= 1.0
+                    && clock.y_range().intersects(heading.y_range())
+            }
+            _ => false,
+        }),
+        "lucide Clock before the recent heading"
     );
+    let (alpha_name, alpha_root) = recent_row_lines(&output, "alpha", "/work/alpha");
+    assert!((alpha_root.left() - alpha_name.left()).abs() <= RECENT_ROW_TOLERANCE);
+    assert_root_missing_icon(
+        &context,
+        &output,
+        "beta",
+        "app.recentProjectRootMissing /work/beta",
+    );
+    const BUTTON_ICON: f32 = 16.0;
+    const BUTTON_ICON_GAP: f32 = 8.0;
+    const BUTTON_ICON_PADDING: f32 = 12.0;
+    const BUTTON_TOLERANCE: f32 = 0.5;
+    let shapes = flat_shapes(&output);
+    for (key, lucide, border) in [
+        ("app.openFolder", Lucide::FolderOpen, 0.0),
+        ("app.openFile", Lucide::FileText, CSS_BORDER_WIDTH),
+        ("keymap.newTerminal", Lucide::Terminal, CSS_BORDER_WIDTH),
+    ] {
+        let (position, galley) = text_galley(&output, key).unwrap_or_else(|| panic!("{key}"));
+        let label = galley.rect.translate(position.to_vec2());
+        let icons = lucide_rects(&context, &output, lucide, BUTTON_ICON);
+        let [icon] = icons.as_slice() else {
+            panic!("{key}: one {lucide:?} icon: {icons:?}")
+        };
+        assert_eq!(icon.size(), vec2(BUTTON_ICON, BUTTON_ICON), "{key}");
+        assert!(
+            (label.left() - icon.right() - BUTTON_ICON_GAP).abs() <= BUTTON_TOLERANCE,
+            "{key}: {icon:?} {label:?}"
+        );
+        assert!(
+            (icon.center().y - label.center().y).abs() <= BUTTON_TOLERANCE,
+            "{key}: {icon:?} {label:?}"
+        );
+        assert!(
+            shapes.iter().any(|shape| matches!(
+                shape,
+                egui::Shape::Rect(frame)
+                    if frame.corner_radius == CornerRadius::same(CSS_RADIUS_MEDIUM)
+                        && frame.brush.is_none()
+                        && frame.rect.contains(icon.center())
+                        && (icon.left() - frame.rect.left() - BUTTON_ICON_PADDING - border).abs()
+                            <= BUTTON_TOLERANCE
+            )),
+            "{key}: border + has-[>svg]:px-3 left padding"
+        );
+    }
     let click = |rect: Rect| {
         let position = rect.center();
         vec![
@@ -1688,6 +1838,124 @@ fn welcome는_최근_프로젝트_root누락_비활성과_조회실패와_단축
     assert!(welcome_text_rect(&output, "app.recentProjectsUnavailable").is_some());
     assert!(welcome_text_rect(&output, "app.recentItems").is_none());
     assert!(welcome_text_rect(&output, "app.keyboardShortcutsTitle").is_none());
+}
+
+#[test]
+fn welcome_단축키_카드는_원본_여백과_제목_아이콘_간격과_2열_grid_간격으로_그린다() {
+    const CARD_INSET: f32 = 17.0;
+    const TITLE_ROW: f32 = 14.0;
+    const TITLE_TEXT_INSET: f32 = 37.0;
+    const HEADER_GAP: f32 = 16.0;
+    const COLUMN_GAP: f32 = 16.0;
+    const ROW_STEP: f32 = 22.0;
+    const TOLERANCE: f32 = 0.5;
+    const PIXEL: f32 = 1.0;
+    let mut snapshot = fixture();
+    snapshot.projects.clear();
+    snapshot.shell.tree = None;
+    snapshot.shell.focused = None;
+    snapshot.layouts.clear();
+    let shortcut = |description: &str, label: &str| WelcomeShortcutRow {
+        description: description.into(),
+        label: label.into(),
+    };
+    let content = WelcomeContent {
+        recent: Some(Vec::new()),
+        shortcuts: vec![
+            shortcut("Quick Open File", "⌘P"),
+            shortcut("Save", "⌘S"),
+            shortcut("Find", "⌘F"),
+        ],
+    };
+    let (_, output) = welcome_frame(
+        &egui::Context::default(),
+        &snapshot,
+        &content,
+        0.0,
+        Vec::new(),
+    );
+    let text_position = |needle: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == needle => Some(text.pos),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{needle}"))
+    };
+    let title = text_position("app.keyboardShortcutsTitle");
+    let card = output
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes.iter().collect::<Vec<_>>(),
+            shape => vec![shape],
+        })
+        .find_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect.corner_radius == egui::CornerRadius::same(8)
+                    && rect.rect.contains(title) =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("welcome card");
+    let near = |actual: f32, expected: f32| (actual - expected).abs() < TOLERANCE;
+    assert!(
+        near(title.x, card.left() + TITLE_TEXT_INSET),
+        "{title:?} {card:?}"
+    );
+    let title_box = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == "app.keyboardShortcutsTitle" => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .unwrap();
+    let row_top = title_box.center().y - TITLE_ROW / 2.0;
+    assert!(
+        (row_top - (card.top() + CARD_INSET)).abs() <= PIXEL,
+        "{title_box:?} {card:?}"
+    );
+    let first = text_position("Quick Open File");
+    let second = text_position("Save");
+    let third = text_position("Find");
+    let cell = (card.width() - CARD_INSET * 2.0 - COLUMN_GAP) / 2.0;
+    assert!(near(first.x, card.left() + CARD_INSET), "{first:?}");
+    assert!(
+        near(first.y, row_top + TITLE_ROW + HEADER_GAP),
+        "{first:?} {row_top}"
+    );
+    assert!(
+        near(second.x, first.x + cell + COLUMN_GAP),
+        "{second:?} {cell}"
+    );
+    assert!(near(second.y, first.y), "{second:?}");
+    assert!(
+        near(third.x, first.x) && near(third.y, first.y + ROW_STEP),
+        "{third:?}"
+    );
+    let key = text_position("⌘S");
+    let key_right = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == "⌘S" => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()).right())
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        near(key_right, card.right() - CARD_INSET),
+        "{key:?} {key_right}"
+    );
+    assert!(near(key.y, second.y));
 }
 
 #[test]
@@ -2750,11 +3018,12 @@ fn rail_추가메뉴는_경로_finder_최근프로젝트와_root누락_비활성
     ] {
         assert!(texts.iter().any(|text| text == key), "{key}: {texts:?}");
     }
-    assert!(texts.iter().any(|text| text == "gamma\n/work/gamma"));
-    assert!(
-        texts
-            .iter()
-            .any(|text| text == "delta\napp.recentProjectRootMissing /work/delta")
+    recent_row_lines(&output, "gamma", "/work/gamma");
+    assert_root_missing_icon(
+        &context,
+        &output,
+        "delta",
+        "app.recentProjectRootMissing /work/delta",
     );
     let delta = welcome_text_rect(&output, "delta").unwrap();
     let (intents, _) = run(

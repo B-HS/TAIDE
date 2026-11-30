@@ -1,6 +1,4 @@
-use egui::{
-    Align, Color32, FontId, Id, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, vec2,
-};
+use egui::{Align, Color32, FontId, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
 use taide_model::ids::ProjectId;
 use taide_model::project::{ProjectDisplay, ProjectDisplayPatch, ProjectRef};
 
@@ -12,15 +10,14 @@ use crate::project_rail::{
     resolve_project_color_lane, resolve_project_display, resolve_project_icon_name,
 };
 use crate::shell::ShellColors;
+use crate::ui_button::{Size, Spec, Variant};
 use crate::ui_command_list::Navigation;
+use crate::ui_dialog;
 
 pub const DIALOG_ID: &str = "native-project-display";
 const SEARCH_ID: &str = "native-project-display-icon-search";
 const LABEL_ID: &str = "native-project-display-label";
 const ICON_LIST_ID: &str = "native-project-display-icons";
-const DIALOG_CONTENT_WIDTH: f32 = 464.0;
-const DIALOG_VIEWPORT_INSET: f32 = 80.0;
-pub(crate) const SECTION_GAP: f32 = 16.0;
 pub(crate) const ROW_GAP: f32 = 12.0;
 const MODE_GAP: f32 = 16.0;
 const COLOR_LABEL_GAP: f32 = 8.0;
@@ -73,6 +70,7 @@ pub struct ProjectDisplayDialog {
     focus_label: bool,
     scroll_to_cursor: bool,
     composition: Composition,
+    focus: Option<ui_dialog::Focus>,
 }
 
 impl ProjectDisplayDialog {
@@ -89,6 +87,7 @@ impl ProjectDisplayDialog {
         self.icon = resolve_project_icon_name(display.icon.as_deref());
         self.lane = resolve_project_color_lane(display.color.as_deref());
         self.is_pending = false;
+        self.focus = None;
         self.select_mode(self.mode);
     }
 
@@ -124,55 +123,91 @@ impl ProjectDisplayDialog {
         text: &dyn Fn(&str) -> String,
         icon: &mut dyn FnMut(&Ui, Rect, RailIcon<'_>, Color32),
     ) -> Option<(ProjectId, ProjectDisplayPatch)> {
-        let project = self.project.clone()?;
+        let Some(project) = self.project.clone() else {
+            self.focus = None;
+            return None;
+        };
         let mut is_saved = false;
         let mut is_cancelled = false;
-        let width = dialog_width(context);
-        let response = egui::Modal::new(Id::new(DIALOG_ID)).show(context, |ui| {
-            ui.set_width(width);
-            ui.heading(text("project.displayDialogTitle"));
-            ui.add_space(SECTION_GAP);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = MODE_GAP;
-                for (mode, key) in DISPLAY_MODES {
-                    let label = RichText::new(text(key))
-                        .size(SMALL_TEXT_SIZE)
-                        .color(colors.foreground);
-                    if ui.radio(self.mode == mode, label).clicked() && self.mode != mode {
-                        self.select_mode(mode);
+        let (title, close, cancel, save) = (
+            text("project.displayDialogTitle"),
+            text("common.close"),
+            text("common.cancel"),
+            text("common.save"),
+        );
+        let tokens = crate::ui_tokens::Tokens::resolve(context);
+        let mut focus = self
+            .focus
+            .take()
+            .unwrap_or_else(|| ui_dialog::Focus::capture(context));
+        let shown = ui_dialog::dialog(
+            context,
+            Id::new(DIALOG_ID),
+            &mut focus,
+            &ui_dialog::Dialog {
+                title: &title,
+                description: None,
+                close_label: &close,
+                show_close: true,
+                footer_close: false,
+                max_width: ui_dialog::DEFAULT_WIDTH,
+            },
+            &tokens,
+            true,
+            |ui, order| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = MODE_GAP;
+                    for (mode, key) in DISPLAY_MODES {
+                        let label = RichText::new(text(key))
+                            .size(SMALL_TEXT_SIZE)
+                            .color(colors.foreground);
+                        let radio = ui.radio(self.mode == mode, label);
+                        order.push(radio.id);
+                        if radio.clicked() && self.mode != mode {
+                            self.select_mode(mode);
+                        }
                     }
+                });
+                match self.mode {
+                    DisplayMode::Icon => {
+                        self.icon_picker(ui, colors, text, icon);
+                        order.push(Id::new(SEARCH_ID));
+                    }
+                    DisplayMode::Label => {
+                        self.label_field(ui, colors, text);
+                        order.push(Id::new(LABEL_ID));
+                    }
+                    DisplayMode::Default => {}
                 }
-            });
-            match self.mode {
-                DisplayMode::Icon => {
-                    ui.add_space(SECTION_GAP);
-                    self.icon_picker(ui, colors, text, icon);
-                }
-                DisplayMode::Label => {
-                    ui.add_space(SECTION_GAP);
-                    self.label_field(ui, colors, text);
-                }
-                DisplayMode::Default => {}
-            }
-            ui.add_space(SECTION_GAP);
-            color_picker(ui, colors, &text("project.displayColor"), &mut self.lane);
-            ui.add_space(SECTION_GAP);
-            self.preview_row(ui, colors, text, icon);
-            ui.add_space(SECTION_GAP);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                order.extend(color_picker(
+                    ui,
+                    colors,
+                    &text("project.displayColor"),
+                    &mut self.lane,
+                ));
+                self.preview_row(ui, colors, text, icon);
                 let can_save = self.can_save() && !self.is_pending;
-                if ui
-                    .add_enabled(can_save, egui::Button::new(text("common.save")))
-                    .clicked()
-                {
-                    is_saved = true;
-                }
-                if ui.button(text("common.cancel")).clicked() {
-                    is_cancelled = true;
-                }
-            });
-        });
-        if is_cancelled || response.should_close() {
+                let buttons = ui_dialog::footer(
+                    ui,
+                    vec![
+                        Spec::new(&cancel, Variant::Outline, Size::Default),
+                        Spec::new(&save, Variant::Default, Size::Default).enabled(can_save),
+                    ],
+                    &tokens,
+                );
+                order.extend(
+                    buttons
+                        .iter()
+                        .filter(|button| button.enabled())
+                        .map(|button| button.id),
+                );
+                is_cancelled = buttons[0].clicked();
+                is_saved = buttons[1].clicked();
+            },
+            |_, _| (),
+        );
+        self.focus = Some(focus);
+        if is_cancelled || shown.close {
             self.close();
             return None;
         }
@@ -423,29 +458,39 @@ impl ProjectDisplayDialog {
     }
 }
 
-/// Original `DialogContent` width: `sm:max-w-lg` less `p-6`, narrowing like `calc(100%-2rem)`.
-pub(crate) fn dialog_width(context: &egui::Context) -> f32 {
-    DIALOG_CONTENT_WIDTH.min(context.content_rect().width() - DIALOG_VIEWPORT_INSET)
-}
-
 /// The twelve `PROJECT_COLOR_TOKENS` swatches the display and group dialogs share: a press toggles
-/// the lane and the pressed one wears the accent ring.
+/// the lane and the pressed one wears the accent ring. Returns the swatches in Tab order.
 pub(crate) fn color_picker(
     ui: &mut Ui,
     colors: &ShellColors,
     title: &str,
     selected: &mut Option<usize>,
+) -> Vec<Id> {
+    let mut swatches = Vec::new();
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = COLOR_LABEL_GAP;
+        ui.label(
+            RichText::new(title)
+                .size(SMALL_TEXT_SIZE)
+                .color(colors.foreground),
+        );
+        swatch_row(ui, colors, title, selected, &mut swatches);
+    });
+    swatches
+}
+
+fn swatch_row(
+    ui: &mut Ui,
+    colors: &ShellColors,
+    title: &str,
+    selected: &mut Option<usize>,
+    swatches: &mut Vec<Id>,
 ) {
-    ui.label(
-        RichText::new(title)
-            .size(SMALL_TEXT_SIZE)
-            .color(colors.foreground),
-    );
-    ui.add_space(COLOR_LABEL_GAP);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(SWATCH_GAP);
         for (lane, fill) in colors.rail.lanes.iter().copied().enumerate() {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIZE), Sense::click());
+            swatches.push(response.id);
             let is_pressed = *selected == Some(lane);
             let label = format!("{title} {}", lane + 1);
             response.widget_info(|| {

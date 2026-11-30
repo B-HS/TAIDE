@@ -134,6 +134,8 @@ pub mod keybinding_editor;
 #[path = "keybinding-search.rs"]
 pub mod keybinding_search;
 pub mod keymap;
+#[path = "lucide-icons.rs"]
+pub mod lucide_icons;
 pub mod modal;
 pub mod presentation;
 #[path = "project-display-dialog.rs"]
@@ -195,6 +197,8 @@ pub mod toast;
 #[path = "tooltip-trigger.rs"]
 pub mod tooltip_trigger;
 pub mod tooltips;
+#[path = "ui-button.rs"]
+pub mod ui_button;
 #[path = "ui-card.rs"]
 pub mod ui_card;
 #[path = "ui-checkbox.rs"]
@@ -205,10 +209,14 @@ pub mod ui_command_list;
 pub mod ui_dialog;
 #[path = "ui-focus.rs"]
 pub mod ui_focus;
+#[path = "ui-menu.rs"]
+pub mod ui_menu;
 #[path = "ui-popover.rs"]
 pub mod ui_popover;
 #[path = "ui-progress.rs"]
 pub mod ui_progress;
+#[path = "ui-scroll.rs"]
+pub mod ui_scroll;
 #[path = "ui-switch.rs"]
 pub mod ui_switch;
 #[path = "ui-tokens.rs"]

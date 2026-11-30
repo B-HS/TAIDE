@@ -858,9 +858,13 @@ impl Panel {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, has_history, &history_label)
         });
         let mut chosen = None;
-        egui::Popup::menu(&history).show(|ui| {
+        let menu = egui::Popup::menu(&history).align(egui::RectAlign::BOTTOM_START);
+        taide_native_ui::ui_menu::dropdown(menu, |ui, entries| {
             for term in inputs.history {
-                if ui.button(term).clicked() {
+                if entries
+                    .item(ui, taide_native_ui::ui_menu::Item::new(term))
+                    .clicked()
+                {
                     chosen = Some(term.clone());
                 }
             }

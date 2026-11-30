@@ -28,6 +28,7 @@ const LINE_HEIGHT: f32 = 16.0;
 const BACKGROUND_OPACITY: f32 = 0.15;
 const UNDERLINE_WIDTH: f32 = 1.0;
 const LAYER: &str = "native-status-error-banner";
+const SIZING_DISCARD_REASON: &str = "status error banner appears in the same frame";
 const FALLBACK_THEME_ID: &str = taide_model::settings::DEFAULT_THEME_ID;
 const FALLBACK_LOCALE_ID: &str = "en";
 
@@ -130,6 +131,9 @@ pub(crate) fn show(
         .filter_map(|(failed, kind, message)| failed.then_some((kind, message)))
     {
         let layer = layer(kind);
+        if egui::AreaState::load(context, layer.id).is_none() {
+            context.request_discard(SIZING_DISCARD_REASON);
+        }
         let shown = egui::Area::new(layer.id)
             .order(layer.order)
             .fixed_pos(pos2(content.left(), content.top() + offset))

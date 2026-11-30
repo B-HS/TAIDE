@@ -392,8 +392,9 @@ fn 실제_vsix_가져오기는_테마_저장_중복_복사본과_문법_3상태�
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     }]);
-    let output = scene.step(Vec::new());
-    assert!(texts_of(&output, &themes_heading).is_empty());
+    scene.until("the closed dialog fades out", |_, output| {
+        texts_of(output, &themes_heading).is_empty()
+    });
     assert!(scene.context().dismissal_layers().is_empty());
     let output = open_dialog(&mut scene);
     let duplicate = presentation::message(
