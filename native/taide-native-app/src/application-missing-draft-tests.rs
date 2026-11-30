@@ -144,6 +144,7 @@ fn main_fixture() -> (Fixture, TabId) {
                 dirty: true,
                 view_state: None,
             });
+            layout.revision += 1;
             taide_runtime::layout_actions::finish_mutation(
                 services.events.as_ref(),
                 &services.state,
@@ -496,6 +497,7 @@ fn 실제_보조_영역의_삭제_초안은_현재_창에_새_파일을_열고_�
                 },
                 focused_pane: pane.clone(),
             });
+            layout.revision += 1;
             taide_runtime::layout_actions::finish_mutation(
                 services.events.as_ref(),
                 &services.state,

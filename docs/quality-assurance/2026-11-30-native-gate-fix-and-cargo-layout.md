@@ -45,3 +45,8 @@
 - [ ] 세 번째 대기(`pending_file_observations`·`observing_files` 비어 있음)는 재스캔 사건이 다음 tick에 채워지기 전에 통과할 수 있는 틈이 있습니다. 부하에서 같은 정지가 다시 보이면 재스캔 효과가 관측될 때까지 기다리는 동기화 지점으로 바꿉니다.
 - [ ] 보조 창 layout을 손으로 만들고 `revision`을 올리지 않는 같은 패턴이 `application-context-menu-tests.rs`, `application-file-loading-tests.rs`, `application-missing-draft-tests.rs`, `application-ide-selection-tests.rs`의 `add_auxiliary_file`에 남아 있습니다. 2026-11-10 게이트에서 부하 중 실패했다가 단독 통과한 `실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_pane을_보존한다`가 이 패턴입니다. 게이트에서 다시 실패하면 같은 한 줄을 적용합니다.
 - [ ] 같은 fixture를 쓰지만 `settle_startup_observations`를 부르지 않는 검사가 남아 있습니다. 실패가 관측된 검사에만 적용했습니다.
+
+## 6. 갱신 (2026-11-30 저녁, followups 병합 게이트)
+
+- 5절 셋째 항목 실행: 게이트(`0ab6a698`, lane 3개가 동시에 빌드하던 부하)에서 `application::file_loading_tests::실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트_종료를_따른다`가 157행 단언에서 실패했고 단독 3회는 통과했습니다. 적어 둔 대로 보조 창 layout을 손으로 바꾸는 검사 10곳(`application-file-loading-tests.rs` 2, `application-context-menu-tests.rs` 5, `application-missing-draft-tests.rs` 2, `application-ide-selection-tests.rs` 1)의 `finish_mutation` 앞에 `layout.revision += 1`을 넣었습니다. 제품의 layout 변경은 `taide-layout/service.rs`가 변경마다 revision을 올리며, 검사만 그 단계를 빠뜨리고 있었습니다. 검증: 네 모듈 필터 `--test-threads=4` 29건 통과.
+- 새 테스트 부채: `taide-infra`의 `pty::tests::부분_시작_오류는_child_회수_뒤에도_held_output_callback의_실제_join을_기다린다`가 같은 게이트에서 `partial-start cleanup did not reap its child: Elapsed(())`(`crates/taide-infra/src/pty.rs` 1005행)로 실패했고, 단독 3회 중 1회 실패·2회 통과였습니다. 이 검사는 이번 게이트 script 갱신으로 처음 게이트에 들어왔고 `taide-infra`의 PTY 코드는 이번 병합들이 바꾸지 않았습니다. 재현 조건: 다른 cargo 빌드가 모든 코어를 쓰는 부하. 생략 이유: 실제 child 회수 시간이 제한(3초)을 넘는 부하 의존 실패로 보이며 원인(회수 대기의 구조)은 확인하지 않았습니다. 남은 위험: 부하가 큰 환경에서 PTY 부분 시작 실패의 정리가 늦을 수 있습니다. 실행이 필요해지는 시점: 부하 없는 게이트에서도 실패하거나 터미널 시작 실패 뒤 정리 지연이 보고될 때.

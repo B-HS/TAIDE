@@ -79,6 +79,7 @@ fn add_auxiliary_file(
         },
         focused_pane: pane.clone(),
     });
+    layout.revision += 1;
     taide_runtime::layout_actions::finish_mutation(
         application.services.events.as_ref(),
         &application.services.state,

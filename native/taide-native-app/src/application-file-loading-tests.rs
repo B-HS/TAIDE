@@ -133,6 +133,7 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
             },
             focused_pane: pane,
         });
+    layout.revision += 1;
     taide_runtime::layout_actions::finish_mutation(
         application.services.events.as_ref(),
         &application.services.state,
@@ -342,6 +343,7 @@ fn 실제_읽기_실패_탭을_마지막으로_닫고_다시_열면_오류_캐�
         view_state: None,
     });
     *active = Some(failed.clone());
+    layout.revision += 1;
     taide_runtime::layout_actions::finish_mutation(
         application.services.events.as_ref(),
         &application.services.state,

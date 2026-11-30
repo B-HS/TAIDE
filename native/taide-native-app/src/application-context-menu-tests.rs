@@ -1079,6 +1079,7 @@ fn 실제_터미널_실행의_추가_peek와_보조창은_원래_본문과_pane�
         },
         focused_pane: pane,
     });
+    layout.revision += 1;
     taide_runtime::layout_actions::finish_mutation(
         application.services.events.as_ref(),
         &application.services.state,
@@ -1583,6 +1584,7 @@ fn 실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_
         },
         focused_pane: pane.clone(),
     });
+    layout.revision += 1;
     taide_runtime::layout_actions::finish_mutation(
         application.services.events.as_ref(),
         &application.services.state,
@@ -1637,6 +1639,7 @@ fn 실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_
         view_state: None,
     });
     *active = Some(settings_tab);
+    layout.revision += 1;
     taide_runtime::layout_actions::finish_mutation(
         application.services.events.as_ref(),
         &application.services.state,
@@ -1761,6 +1764,7 @@ fn 실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_
     application.editor_terminal_writes.push(queued);
     let mut layout = application.services.state.layouts.read()[&fixture.project].clone();
     layout.auxiliary_windows.clear();
+    layout.revision += 1;
     taide_runtime::layout_actions::finish_mutation(
         application.services.events.as_ref(),
         &application.services.state,
@@ -2200,6 +2204,7 @@ fn 실제_보조창_정의_이동은_그_창의_포커스_pane에_preview_탭을
         },
         focused_pane: pane.clone(),
     });
+    layout.revision += 1;
     taide_runtime::layout_actions::finish_mutation(
         application.services.events.as_ref(),
         &application.services.state,
