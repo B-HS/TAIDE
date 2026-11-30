@@ -14,6 +14,7 @@ const MAIN_FILE: &str = "a.txt";
 const AUX_FILE: &str = "b.txt";
 const CREATED_FILE: &str = "c.txt";
 const SETTLE_FRAMES: usize = 8;
+const REVEAL_FAILURE: &str = "native explorer reveal failed:";
 
 fn directories(name: &str) -> (Fixture, std::path::PathBuf, std::path::PathBuf) {
     let fixture = Fixture {
@@ -372,7 +373,7 @@ fn 실제_app_트리_조회_실패는_누락_화면으로_멈추고_watcher_갱�
             .contains(&alpha)
     );
     let errors = application.toasts.inspection().len();
-    application.status = None;
+    let logged = application.failure_log.logged.clone();
     let refresh = presentation::message(&application.locale, "explorer.refresh", &[]);
     let button = node_rect(&output, &refresh, egui::Rect::EVERYTHING).unwrap();
     step(
@@ -381,7 +382,7 @@ fn 실제_app_트리_조회_실패는_누락_화면으로_멈추고_watcher_갱�
         pointer(button.center(), egui::PointerButton::Primary),
     );
     settle(application, &context);
-    assert!(application.status.is_none());
+    assert_eq!(application.failure_log.logged, logged);
     assert_eq!(application.toasts.inspection().len(), errors);
     assert!(
         application
@@ -525,7 +526,13 @@ fn 실제_app_활성_파일_자동_reveal은_설정과_사이드바_보임을_�
         .unwrap()
         .to_owned();
     let errors = application.toasts.inspection().len();
-    application.status = None;
+    let is_reveal_logged = |application: &NativeApplication| {
+        application
+            .failure_log
+            .logged
+            .iter()
+            .any(|message| message.starts_with(REVEAL_FAILURE))
+    };
     let reveal = |application: &mut NativeApplication, quiet: bool| {
         application.submit(HostCommand::ExplorerSearch(
             domains::explorer_search::Command::RevealExplorerPath {
@@ -539,15 +546,16 @@ fn 실제_app_활성_파일_자동_reveal은_설정과_사이드바_보임을_�
     };
     reveal(application, true);
     settle(application, &context);
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(!is_reveal_logged(application));
     assert_eq!(application.toasts.inspection().len(), errors);
     reveal(application, false);
     step_until(
         application,
         &context,
         "loud reveal failure",
-        |application, _| application.status.is_some(),
+        |application, _| is_reveal_logged(application),
     );
+    assert_eq!(application.toasts.inspection().len(), errors);
 }
 
 const MENU_FILES: [(&str, &str); 3] = [

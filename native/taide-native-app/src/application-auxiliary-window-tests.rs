@@ -2174,9 +2174,10 @@ fn 실제_app_보조_창_html_미리보기는_그_창_pass의_배치로_그_창_
         previews.accept(request, Ok(prepared), 0);
         assert!(previews.source(&page).is_some());
     };
-    let parent_unavailable =
-        AppError::Internal(super::domains::preview::AUXILIARY_WEB_PARENT_UNAVAILABLE.into())
-            .to_string();
+    let parent_unavailable = format!(
+        "native web preview renderer failed: {:?}",
+        AppError::Internal(super::domains::preview::AUXILIARY_WEB_PARENT_UNAVAILABLE.into()).kind()
+    );
 
     inject_ready_source(application);
     record_change(application, &project, FsChangeKind::Modified, &page);
@@ -2188,10 +2189,7 @@ fn 실제_app_보조_창_html_미리보기는_그_창_pass의_배치로_그_창_
             .source(&page)
             .is_none()
     );
-    assert_ne!(
-        application.status.as_deref(),
-        Some(parent_unavailable.as_str())
-    );
+    assert!(!application.failure_log.logged.contains(&parent_unavailable));
 
     let deadline = Instant::now() + DEADLINE;
     loop {
@@ -2207,7 +2205,7 @@ fn 실제_app_보조_창_html_미리보기는_그_창_pass의_배치로_그_창_
         if matches!(
             application.preview_state.web_previews.error(&page),
             Some(crate::preview::Failure::Decode(_))
-        ) && application.status.as_deref() == Some(parent_unavailable.as_str())
+        ) && application.failure_log.logged.contains(&parent_unavailable)
         {
             break;
         }

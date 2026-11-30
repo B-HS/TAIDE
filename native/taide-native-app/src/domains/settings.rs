@@ -1874,3 +1874,7 @@ mod settings_consumers_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-settings-editor-display-tests.rs"]
 mod settings_editor_display_tests;
+
+#[cfg(all(test, unix))]
+#[path = "../application-failure-log-tests.rs"]
+mod failure_log_tests;

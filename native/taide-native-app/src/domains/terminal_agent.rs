@@ -528,7 +528,10 @@ impl NativeApplication {
                             log::warn!("{warning}");
                         }
                     }
-                    Err(error) => self.status = Some(error.to_string()),
+                    Err(error) => self.failure_log.warn(format!(
+                        "native terminal font load failed: {:?}",
+                        error.kind()
+                    )),
                 }
             }
         } else {
@@ -553,7 +556,10 @@ impl NativeApplication {
         {
             Ok(true) => context.request_repaint(),
             Ok(false) => {}
-            Err(error) => self.status = Some(error.to_string()),
+            Err(error) => self.failure_log.warn(format!(
+                "native terminal cursor setup failed: {:?}",
+                error.kind()
+            )),
         }
     }
 
@@ -631,7 +637,10 @@ impl NativeApplication {
             &self.services,
             context,
         ) {
-            self.status = Some(error.to_string());
+            self.failure_log.warn(format!(
+                "native terminal frame flush failed: {:?}",
+                error.kind()
+            ));
         }
     }
 
@@ -730,7 +739,9 @@ impl AppSurfaces<'_> {
                     intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(pane.clone())));
                 }
             }
-            Err(error) => *self.status = Some(error.to_string()),
+            Err(error) => self
+                .failure_log
+                .warn(format!("native terminal view failed: {:?}", error.kind())),
         }
     }
 }

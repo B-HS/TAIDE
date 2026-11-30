@@ -66,11 +66,7 @@ fn frame_until(
     let deadline = Instant::now() + DEADLINE;
     while !ready(application) {
         run(application, context, input(&[], &[]));
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase} status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }
@@ -126,7 +122,7 @@ fn 실제_app은_끄는_동안_drop_안내를_그리고_프로젝트_없이_놓�
     run(application, &context, input(&[], &[]));
 
     let output = run(application, &context, input(&[&loose], &[]));
-    assert!(has_text(&output, &label), "status={:?}", application.status);
+    assert!(has_text(&output, &label));
     let background = application
         .shell_state
         .file_drop_colors
@@ -235,7 +231,7 @@ fn 실제_app은_미리보기_web_view가_받은_drag에도_안내를_그리고_
     let drags = application.preview_state.web_views.drags().clone();
     assert!(drags.enter(&preview, std::slice::from_ref(&alpha)));
     let output = run(application, &context, input(&[], &[]));
-    assert!(has_text(&output, &label), "status={:?}", application.status);
+    assert!(has_text(&output, &label));
     assert!(drags.drop_paths(&preview, std::slice::from_ref(&alpha)));
     let output = run(application, &context, input(&[], &[]));
     assert!(!has_text(&output, &label));

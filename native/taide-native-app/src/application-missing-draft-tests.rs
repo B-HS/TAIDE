@@ -356,8 +356,14 @@ fn 실제_초안_저장_오류는_목적지와_최신_mirror를_보호하고_새
         Some(destination.clone()),
     ])));
     application.save_picker = Arc::new(move |_, _| options.lock().unwrap().pop_front().unwrap());
-    for _ in ["dirty", "outside"] {
+    for case in ["dirty", "outside"] {
         click_save(application, context);
+        if case == "dirty" {
+            assert!(application.toasts.is_showing(
+                taide_native_ui::toast::Kind::Error,
+                super::domains::editor::DIRTY_SAVE_DESTINATION_REFUSED
+            ));
+        }
         assert!(application.saving_missing_draft.is_none());
         assert_eq!(
             application.missing_drafts[&fixture.peek_path]

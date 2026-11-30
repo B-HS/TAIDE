@@ -31,11 +31,7 @@ fn wait_modifiers(
         })
         .await
     });
-    assert!(
-        result.is_ok(),
-        "sticky modifier phase; status={:?}",
-        application.status
-    );
+    assert!(result.is_ok(), "sticky modifier phase");
 }
 
 #[test]

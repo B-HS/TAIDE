@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::egui;
-use taide_model::error::{AppError, AppResult};
+use taide_model::error::AppResult;
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::TabKind;
 use taide_model::sync::{SyncDownloadResult, SyncStatus};
@@ -504,16 +504,16 @@ impl NativeApplication {
             project,
             self.commands_state.palette.observes_files(),
             now,
-        ) && !self.submit(HostCommand::Commands(Command::ListProjectFiles(
-            stale.clone(),
-        ))) {
-            self.commands_state.palette_files.accept(
-                &stale,
-                Err(AppError::Forbidden(
-                    "native file index host is disconnected or full".into(),
-                )),
-                now,
-            );
+        ) && let Err(error) = self.submit_without_report(HostCommand::Commands(
+            Command::ListProjectFiles(stale.clone()),
+        )) {
+            self.failure_log.warn(format!(
+                "native palette file index failed: {:?}",
+                error.kind()
+            ));
+            self.commands_state
+                .palette_files
+                .accept(&stale, Err(error), now);
         }
         let active_editor = project
             .and_then(|project| {

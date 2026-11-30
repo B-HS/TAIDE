@@ -248,7 +248,7 @@ pub struct NativeApplication {
     reveals: crate::editor_reveal::Reveals,
     document_edits: Vec<(TabId, DocumentEdit)>,
     fold_commands: Vec<(TabId, FoldCommand)>,
-    status: Option<String>,
+    failure_log: FailureLog,
     closing: Option<oneshot::Receiver<AppResult<()>>>,
     close_request_active: bool,
     is_exit_ready: bool,
@@ -756,7 +756,7 @@ impl NativeApplication {
             reveals: Default::default(),
             document_edits: Vec::new(),
             fold_commands: Vec::new(),
-            status: None,
+            failure_log: FailureLog::default(),
             closing: None,
             close_request_active: false,
             is_exit_ready: false,
@@ -980,11 +980,7 @@ impl NativeApplication {
             }
             _ => None,
         };
-        let result = self
-            .bridge
-            .as_ref()
-            .ok_or_else(|| AppError::Forbidden("native host is closing".into()))
-            .and_then(|bridge| bridge.submit(command));
+        let result = self.submit_without_report(command);
         if let Err(error) = result {
             if let Some(request) = snippet_catalog {
                 self.settings_state
@@ -1022,6 +1018,13 @@ impl NativeApplication {
             return false;
         }
         true
+    }
+
+    fn submit_without_report(&mut self, command: HostCommand) -> AppResult<()> {
+        self.bridge
+            .as_ref()
+            .ok_or_else(|| AppError::Forbidden("native host is closing".into()))
+            .and_then(|bridge| bridge.submit(command))
     }
 
     fn close(&mut self, context: &egui::Context) {
@@ -1112,7 +1115,10 @@ impl NativeApplication {
             &self.services,
             context,
         ) {
-            self.status = Some(error.to_string());
+            self.failure_log.warn(format!(
+                "native terminal input flush failed: {:?}",
+                error.kind()
+            ));
         }
         self.tick_terminal_agent_fonts(context);
         let editor_font_size = self.services.state.settings.read().editor_font_size;
@@ -1187,7 +1193,6 @@ impl NativeApplication {
         if let Some(lsp) = &self.lsp
             && let Some(error) = self.editor_rename.poll(&mut self.store, lsp)
         {
-            self.status = Some(crate::toast::describe_error(&self.locale, &error));
             self.toasts.ipc_error(&self.locale, &error, Instant::now());
         }
         if let Some(lsp) = &self.lsp {
@@ -1197,7 +1202,6 @@ impl NativeApplication {
             }
             let (error, finished) = self.editor_code_actions.poll(&mut self.store, lsp);
             if let Some(error) = error {
-                self.status = Some(crate::toast::describe_error(&self.locale, &error));
                 self.toasts.ipc_error(&self.locale, &error, Instant::now());
             }
             if let Some(finished) = finished {
@@ -1235,7 +1239,8 @@ impl NativeApplication {
                     context.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 Ok(Err(error)) => {
-                    self.status = Some(error.to_string());
+                    self.failure_log
+                        .warn(format!("native exit failed: {:?}", error.kind()));
                     self.closing = None;
                     self.view_state_flush.resume();
                     if !self.services.state.is_shutting_down() {
@@ -1264,7 +1269,10 @@ impl NativeApplication {
                                     Arc::new(move || repaint_context.request_repaint()),
                                 ) {
                                     Ok(lsp) => self.lsp = Some(lsp),
-                                    Err(error) => self.status = Some(error.to_string()),
+                                    Err(error) => self.failure_log.warn(format!(
+                                        "native language server reconnect failed: {:?}",
+                                        error.kind()
+                                    )),
                                 }
                                 let repaint_context = context.clone();
                                 match crate::editor_syntax::EditorSyntax::connect(
@@ -1272,7 +1280,10 @@ impl NativeApplication {
                                     Arc::new(move || repaint_context.request_repaint()),
                                 ) {
                                     Ok(syntax) => self.editor_syntax = syntax,
-                                    Err(error) => self.status = Some(error.to_string()),
+                                    Err(error) => self.failure_log.warn(format!(
+                                        "native syntax reconnect failed: {:?}",
+                                        error.kind()
+                                    )),
                                 }
                                 self.observing_files.clear();
                                 self.loading_file_tabs.clear();
@@ -1299,14 +1310,17 @@ impl NativeApplication {
                                     }
                                 }
                             }
-                            Err(error) => self.status = Some(error.to_string()),
+                            Err(error) => self
+                                .failure_log
+                                .warn(format!("native host reconnect failed: {:?}", error.kind())),
                         }
                     }
                 }
                 Err(oneshot::error::TryRecvError::Empty) => {}
                 Err(oneshot::error::TryRecvError::Closed) => {
                     self.closing = None;
-                    self.status = Some("native exit owner stopped before completion".into());
+                    self.failure_log
+                        .warn("native exit owner stopped before completion".into());
                 }
             }
         }
@@ -1753,7 +1767,6 @@ impl NativeApplication {
                 .auxiliary_windows
                 .focused_editor(context.viewport_id())
         };
-        let mut status = self.status.take();
         let is_workspace_busy = self.workspace_busy();
         let is_enabled = self.closing.is_none()
             && !self.shell_state.system_usage.detail_open
@@ -1834,7 +1847,10 @@ impl NativeApplication {
                     },
                 )
         {
-            status = Some(error.to_string());
+            self.failure_log.warn(format!(
+                "native window keymap capture failed: {:?}",
+                error.kind()
+            ));
         }
         self.tooltips.begin_frame(&context);
         let lsp_summary = snapshot
@@ -1852,7 +1868,10 @@ impl NativeApplication {
         ) {
             Ok(shortcuts) => shortcuts,
             Err(error) => {
-                status = Some(error.to_string());
+                self.failure_log.warn(format!(
+                    "native welcome shortcuts failed: {:?}",
+                    error.kind()
+                ));
                 Arc::new(Vec::new())
             }
         };
@@ -2001,7 +2020,7 @@ impl NativeApplication {
             target: target.as_ref(),
             focused: &mut new_focus,
             reveals: &mut self.reveals,
-            status: &mut status,
+            failure_log: &mut self.failure_log,
             is_reduced_motion: self.motion_preference.current().unwrap_or(false),
             status_ready: StatusReady::default(),
         };
@@ -2037,7 +2056,10 @@ impl NativeApplication {
                     &presentation::message(&self.locale, "app.dropToOpen", &[]),
                     &mut self.explorer_search_state.navigation_icons,
                 ) {
-                    status = Some(error.to_string());
+                    self.failure_log.warn(format!(
+                        "native file drop overlay failed: {:?}",
+                        error.kind()
+                    ));
                 }
                 for banner in
                     crate::status_error_banner::layer_ids(self.settings_state.presentation_failures)
@@ -2078,9 +2100,11 @@ impl NativeApplication {
                 context.request_repaint();
             }
             Ok(false) => {}
-            Err(error) => status = Some(error.to_string()),
+            Err(error) => self.failure_log.warn(format!(
+                "native status error banner failed: {:?}",
+                error.kind()
+            )),
         }
-        self.status = status;
         if context.viewport_id() == egui::ViewportId::ROOT {
             self.focused = new_focus;
             frame_pass.web_placements = web_placements;
@@ -2141,7 +2165,10 @@ impl NativeApplication {
                     &mut keymap_actions,
                     editor_project.is_some(),
                 ) {
-                    self.status = Some(error.to_string());
+                    self.failure_log.warn(format!(
+                        "native window keymap routing failed: {:?}",
+                        error.kind()
+                    ));
                 }
             }
             if context.viewport_id() == frame_pass.overlay {
@@ -2339,7 +2366,8 @@ impl NativeApplication {
             Instant::now(),
             toast_enabled,
         ) {
-            self.status = Some(error.to_string());
+            self.failure_log
+                .warn(format!("native toast layer failed: {:?}", error.kind()));
         }
         self.run_toast_actions();
         self.fulfill_view_states();
@@ -2521,14 +2549,14 @@ async fn drain_services(services: &Arc<AppServices>) -> AppResult<()> {
 
 fn paint_rail_icon(
     icons: &mut crate::problems_icons::Icons,
-    status: &mut Option<String>,
+    failure_log: &mut FailureLog,
     ui: &Ui,
     rect: egui::Rect,
     icon: taide_native_ui::project_rail::RailIcon<'_>,
     color: egui::Color32,
 ) {
     if let Err(error) = icons.paint(ui, rect, rail_glyph(icon), color, 0.0) {
-        *status = Some(error.to_string());
+        failure_log.warn(format!("native rail icon failed: {:?}", error.kind()));
     }
 }
 
@@ -2555,7 +2583,21 @@ struct StatusBarOutput {
     problem_toggles: usize,
     commands: Vec<HostCommand>,
     is_usage_detail_requested: bool,
-    errors: Vec<String>,
+    errors: Vec<taide_model::error::AppErrorKind>,
+}
+
+#[derive(Default)]
+struct FailureLog {
+    logged: HashSet<String>,
+}
+
+impl FailureLog {
+    fn warn(&mut self, message: String) {
+        if !self.logged.contains(&message) {
+            log::warn!("{message}");
+            self.logged.insert(message);
+        }
+    }
 }
 
 struct AppSurfaces<'a> {
@@ -2687,7 +2729,7 @@ struct AppSurfaces<'a> {
     target: Option<&'a PaneId>,
     focused: &'a mut Option<(PaneId, TabId)>,
     reveals: &'a mut crate::editor_reveal::Reveals,
-    status: &'a mut Option<String>,
+    failure_log: &'a mut FailureLog,
     is_reduced_motion: bool,
     status_ready: StatusReady,
 }
@@ -2726,7 +2768,9 @@ impl ShellSurfaces for AppSurfaces<'_> {
                     .shape(painter.ctx(), rect, glyph, color, 0.0)
             }) {
             Ok(shape) => painter.set(slot, shape),
-            Err(error) => *self.status = Some(error.to_string()),
+            Err(error) => self
+                .failure_log
+                .warn(format!("native rail icon failed: {:?}", error.kind())),
         }
     }
     fn text_with_args(&self, key: &str, arguments: &[(&str, &str)]) -> String {
@@ -2760,7 +2804,8 @@ impl ShellSurfaces for AppSurfaces<'_> {
                         }) {
                         Ok(shape) => Some(crate::tooltips::Icon { size, shape }),
                         Err(error) => {
-                            *self.status = Some(error.to_string());
+                            self.failure_log
+                                .warn(format!("native tooltip icon failed: {:?}", error.kind()));
                             None
                         }
                     }
@@ -2779,16 +2824,23 @@ impl ShellSurfaces for AppSurfaces<'_> {
         self.status_ready = StatusReady::default();
         match self.problems.prepare_status(context) {
             Ok(()) => self.status_ready.problems = true,
-            Err(error) => *self.status = Some(error.to_string()),
+            Err(error) => self
+                .failure_log
+                .warn(format!("native problems status failed: {:?}", error.kind())),
         }
         match self.status_ide_icons.prepare(context) {
             Ok(()) => self.status_ready.ide = true,
-            Err(error) => *self.status = Some(error.to_string()),
+            Err(error) => self
+                .failure_log
+                .warn(format!("native IDE status failed: {:?}", error.kind())),
         }
         if self.system_usage.summary().is_some() {
             match self.system_usage_icon.prepare(context) {
                 Ok(texture) => self.status_ready.usage = Some(texture),
-                Err(error) => *self.status = Some(error.to_string()),
+                Err(error) => self.failure_log.warn(format!(
+                    "native system usage status failed: {:?}",
+                    error.kind()
+                )),
             }
         }
     }
@@ -2802,8 +2854,9 @@ impl ShellSurfaces for AppSurfaces<'_> {
         if output.is_usage_detail_requested {
             self.system_usage.detail_open = true;
         }
-        if let Some(error) = output.errors.into_iter().last() {
-            *self.status = Some(error);
+        for kind in output.errors {
+            self.failure_log
+                .warn(format!("native status bar failed: {kind:?}"));
         }
     }
     fn discard_status_bar(&mut self) {
@@ -2821,7 +2874,7 @@ impl ShellSurfaces for AppSurfaces<'_> {
                     self.problems_appearance,
                 ) {
                     Ok((_, activations)) => output.problem_toggles += activations,
-                    Err(error) => output.errors.push(error.to_string()),
+                    Err(error) => output.errors.push(error.kind()),
                 }
             }
             crate::lsp::status::show(
@@ -2839,10 +2892,7 @@ impl ShellSurfaces for AppSurfaces<'_> {
                     self.services.ide.status(),
                 )
             {
-                output.errors.push(error.to_string());
-            }
-            if let Some(status) = &self.status {
-                ui.label(status);
+                output.errors.push(error.kind());
             }
             crate::status_chord::show(
                 ui,

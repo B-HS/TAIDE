@@ -70,8 +70,8 @@ fn wait(
             let runtime_layouts = application.services.state.layouts.read().keys().cloned().collect::<Vec<_>>();
             let runtime_projects = application.services.state.projects.read().keys().cloned().collect::<Vec<_>>();
             panic!(
-                "{caller}: {error}; project={:?}; snapshot layouts={:?}; runtime layouts={runtime_layouts:?}; runtime projects={runtime_projects:?}; status={:?}; native={:?}; validation={:?}; previews={:?}; views={:?}; focus={:?}; tasks={}",
-                shell.focused_project(), shell.layouts.keys().collect::<Vec<_>>(), application.status,
+                "{caller}: {error}; project={:?}; snapshot layouts={:?}; runtime layouts={runtime_layouts:?}; runtime projects={runtime_projects:?}; native={:?}; validation={:?}; previews={:?}; views={:?}; focus={:?}; tasks={}",
+                shell.focused_project(), shell.layouts.keys().collect::<Vec<_>>(),
                 application.editor_json.documents(),
                 application.editor_json_validation.documents(),
                 application.editor_locations.preview_views(),
@@ -2150,8 +2150,7 @@ fn show_json_hover(
                 crate::editor_documentation::Kind::Hover
             )
             .is_some(),
-        "{phase}: no hover request; status={:?}",
-        application.status,
+        "{phase}: no hover request",
     );
     harness::wait(application, context, phase, |application| {
         !application.editor_documentation.pending(

@@ -109,11 +109,7 @@ pub(super) fn frame_until(
     let deadline = Instant::now() + DEADLINE;
     while !ready(application) {
         frame(application, context, focused);
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase} status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }

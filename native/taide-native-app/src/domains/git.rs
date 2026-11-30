@@ -2365,7 +2365,10 @@ impl NativeApplication {
                 edits,
             } => {
                 if let Err(error) = self.revert_claude_diff(&tab, &pane, revisions, edits) {
-                    self.status = Some(crate::application::editor_error(error).to_string());
+                    self.failure_log.warn(format!(
+                        "native Claude diff revert failed: {:?}",
+                        crate::application::editor_error(error).kind()
+                    ));
                 }
                 context.request_repaint();
             }
@@ -2644,7 +2647,8 @@ impl NativeApplication {
         let action = match shown.inner {
             Ok(action) => action,
             Err(error) => {
-                self.status = Some(error.to_string());
+                self.failure_log
+                    .warn(format!("native file history failed: {:?}", error.kind()));
                 None
             }
         };
@@ -2744,12 +2748,18 @@ impl NativeApplication {
                 .unwrap_or(&self.settings_state.resolved_theme);
             match crate::git_gutter::Appearance::new(theme) {
                 Ok(appearance) => self.git_state.editors.appearance = Some(appearance),
-                Err(error) => self.status = Some(error.to_string()),
+                Err(error) => self.failure_log.warn(format!(
+                    "native git gutter appearance failed: {:?}",
+                    error.kind()
+                )),
             }
         }
         let shown_diffs = self.git_state.diffs.finish_frame();
         if let Err(error) = crate::git_diff::release_hidden(&mut self.store, &shown_diffs) {
-            self.status = Some(crate::application::editor_error(error).to_string());
+            self.failure_log.warn(format!(
+                "native git diff release failed: {:?}",
+                crate::application::editor_error(error).kind()
+            ));
         }
         if self.git_state.diff_appearance.is_none()
             || !shown_diffs.is_empty()
@@ -2770,7 +2780,10 @@ impl NativeApplication {
                     self.git_state.claude_appearance = Some(claude);
                     self.git_state.history_appearance = Some(history);
                 }
-                Err(error) => self.status = Some(error.to_string()),
+                Err(error) => self.failure_log.warn(format!(
+                    "native git diff appearance failed: {:?}",
+                    error.kind()
+                )),
             }
         }
         self.tick_claude_diffs(context, &shown_diffs, open_projects);
@@ -2805,7 +2818,10 @@ impl NativeApplication {
                 .unwrap_or(&self.settings_state.resolved_theme);
             match crate::git_scm::Appearance::new(theme) {
                 Ok(appearance) => self.git_state.appearance = Some(appearance),
-                Err(error) => self.status = Some(error.to_string()),
+                Err(error) => self.failure_log.warn(format!(
+                    "native git panel appearance failed: {:?}",
+                    error.kind()
+                )),
             }
         }
         for project in self
@@ -2844,7 +2860,10 @@ impl GitSurfaces for AppSurfaces<'_> {
             color,
             0.0,
         ) {
-            *self.status = Some(error.to_string());
+            self.failure_log.warn(format!(
+                "native title branch icon failed: {:?}",
+                error.kind()
+            ));
         }
     }
 }
@@ -2927,7 +2946,8 @@ impl AppSurfaces<'_> {
             fetched_at: self.git.cache.fetched_at(project, &key),
         };
         if let Err(error) = self.show_diff(ui, shown, diff, appearance, intents) {
-            *self.status = Some(error.to_string());
+            self.failure_log
+                .warn(format!("native git diff view failed: {:?}", error.kind()));
         }
     }
 
@@ -3092,7 +3112,10 @@ impl AppSurfaces<'_> {
                 modified
             }
             Err(error) => {
-                *self.status = Some(error.to_string());
+                self.failure_log.warn(format!(
+                    "native Claude diff view failed: {:?}",
+                    error.kind()
+                ));
                 return;
             }
         };

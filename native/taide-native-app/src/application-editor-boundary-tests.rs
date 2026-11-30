@@ -139,11 +139,7 @@ fn step_until(
         if ready(application, &output) {
             return output;
         }
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase} status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }
@@ -446,7 +442,7 @@ fn 실제_app은_편집기_그리기_panic에서_그_pane_view의_문제_위젯�
         .iter()
         .all(|view| has_problem_widget(application, &context, &project, *view))
     {
-        assert!(Instant::now() < deadline, "status={:?}", application.status);
+        assert!(Instant::now() < deadline);
         step(application, &context, Vec::new());
     }
     for (view, path) in views.iter().zip(&split.paths) {

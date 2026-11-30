@@ -10,6 +10,7 @@ use crate::application::project_rail_tests::{
 };
 use crate::application::selection_ranges_tests::run_palette;
 use crate::symbol_sidebar::View;
+use taide_model::error::AppError;
 use taide_model::ids::{ShellSlotId, TabId};
 use taide_model::layout::{PaneNode, SplitDir, Tab};
 use taide_model::project::ShellSlotTree;
@@ -96,11 +97,7 @@ fn step_until(
         if ready(application) {
             return;
         }
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase}; status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }
@@ -375,11 +372,7 @@ fn auxiliary_until(
         if ready(application) {
             return;
         }
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase}; status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }
@@ -1226,11 +1219,7 @@ fn step_until_output(
         if ready(application, &output) {
             return output;
         }
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase}; status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }

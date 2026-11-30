@@ -405,7 +405,10 @@ impl NativeApplication {
             &self.preview_state.pdf_appearance,
         ) {
             Ok(bridge) => self.preview_state.web_bridge = Some(bridge),
-            Err(error) => self.status = Some(error.to_string()),
+            Err(error) => self.failure_log.warn(format!(
+                "native web preview reconnect failed: {:?}",
+                error.kind()
+            )),
         }
     }
 
@@ -658,7 +661,10 @@ impl NativeApplication {
                 self.preview_state.web_previews.renderer_failed(path);
             }
         }
-        self.status = Some(error.to_string());
+        self.failure_log.warn(format!(
+            "native web preview renderer failed: {:?}",
+            error.kind()
+        ));
     }
 
     pub(crate) fn show_preview_web_views(

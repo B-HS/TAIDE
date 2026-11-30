@@ -153,11 +153,7 @@ fn step_until(
         if ready(application, &output) {
             return output;
         }
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase}; status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }
@@ -730,11 +726,7 @@ fn step_until_collecting(
         if done {
             return;
         }
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase}; status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }
@@ -1713,11 +1705,7 @@ fn auxiliary_until(
         if ready(application, &viewports.borrow()) {
             return output;
         }
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase}; status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }
@@ -2202,11 +2190,7 @@ fn live_auxiliary_until(
         if ready(application) {
             return;
         }
-        assert!(
-            Instant::now() < deadline,
-            "phase={phase}; status={:?}",
-            application.status
-        );
+        assert!(Instant::now() < deadline, "phase={phase}");
         std::thread::yield_now();
     }
 }
