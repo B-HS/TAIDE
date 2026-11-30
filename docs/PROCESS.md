@@ -32,10 +32,15 @@
 - TS/JS 내장 서비스 엔진: 시스템 JavaScriptCore 채택(`docs/research/2026-11-30-native-typescript-service-jsc-spike.md`, 새 의존성 없음, 첫 요청 약 0.9초·이후 수 ms)
 - 2026-11-30 W7 실행(기준 `2e0a0c71`, lane 4개 동시): followups `wf_5a4de8a8-d85`, widgets-2 `wf_9c08a71c-5b6`, ts-service `wf_5dc4599b-f9c`, boundary `wf_fa2159fe-036`. 게이트(`2e0a0c71` 직전 `dff04da0`): 앱 1638·UI 773·editor 488·syntax 187·terminal 39·공용 crate 480 통과, inspection 단계는 17 통과·Emmet CSS 1건 실패(알려진 회귀)
 - [x] W7-A followups — `17fa15e2`(병합), 리뷰 pass. editor-91·34, commands-ui-43, settings-67, shell-3 complete. 독립 색 선택기는 원본처럼 처음엔 focus 없이 열고 다시 실행하면 focus. Emmet CSS 실패는 검사가 내장 CSS 완성 결과를 기다리지 않고 Tab을 누른 경쟁(제품은 원본의 같은 묶음 공급자 대기와 같음)이라 검사를 상태 기반 대기로 수정, `agent_probe`는 `81e96198` refactor로 옮겨 간 소스를 읽지 못한 낡은 단언. 메인 확인: inspection 18·관련 앱 46·eframe 1·agent_probe 10 통과
-- [ ] W7-B widgets-2 — 67·73(닫힘 전환 입력 차단, snippet·새 파일·파일 이력 대화상자)·71·1 → 68·77·84
-- [ ] W7-C ts-service — JavaScriptCore 기반 TS/JS 내장 언어 서비스(editor-16·32·49·57, git-42)
-- [ ] W7-D boundary — 편집기·루트 장애 경계(shell-12·commands-ui-82, 31-A2 A안)
-- [ ] W8 상태 문구 정리(settings-78·commands-ui-96) — 모든 영역 파일을 건드리므로 단독 실행
+- [x] W7-B widgets-2 — `b972fde4`(병합), 리뷰 pass. commands-ui-1·67·73·84 complete. 대화상자 닫힘 전환 200ms 동안 layer를 유지해 아래 화면 입력을 막음(Radix), snippet 편집기 대화상자 4종과 파일 이력 drawer를 공용 ui_dialog로 이전. 남은 것: 68(settings 두 화면·미리보기·터미널·탐색기·git 화면의 버튼), 71(CommandInput·Empty·Group·Shortcut 공용화, 미착수), 77(ui_scroll track 인자와 남은 소비 화면 약 10곳)
+- [x] W7-C ts-service — `066e4b35`(병합 `cd3effa5`), 리뷰 pass. editor-16·32·49·57, git-42 complete. 시스템 JavaScriptCore FFI(새 의존성 없음)와 전용 작업 스레드에서 원본 TypeScript 5.9.3 서비스를 실행하고 Monaco 어댑터 변환을 oracle로 대조. 자원은 gzip 2.0MB(원문 12.3MB). 측정(개발 빌드): 엔진 시작 94ms, 첫 진단 908ms, 이후 0.18ms, RSS +141MiB. 테스트 부채: 교차 문서 참조 App 검사, rename 대상 다른 문서 거절, 큰 TS 파일 연속 입력 지연, 서명 번들 JIT 속도(P23·P24). 링크 경고 `ld: __eh_frame section too large`는 병합 전후 비교 필요
+- [x] W7-D boundary — `6c533885`(병합 `daa88745`), 리뷰 pass. 31-A2 A안: 편집기 그리기를 입력(경계 밖)·그리기(EditorStore 읽기만)·적용(그리기가 끝났을 때만) 세 단계로 분리, `Region::EditorArea`(pane 단위, 메인 slot·보조 창)와 `Region::App` 루트 경계. shell-12·commands-ui-82는 partial 유지 — 경계가 원본보다 좁음(텍스트 편집기의 그리기 단계와 셸 chrome 직접 render만 감쌈. 터미널·설정·미리보기·diff·claudeDiff·검색 편집기 탭 내용, peek·popup, 문제 패널, 탐색기 begin/finish의 panic은 앱 종료)
+- W7 중 사용 한도로 리뷰 3건과 ts-service 마지막 구현 묶음이 실행되지 못해 2026-12-01에 같은 run을 `resumeFromRunId`로 재개(끝난 묶음은 캐시)
+- W7 병합 뒤 집계: complete 577 / 분모 588 (98.1%), 미완료 11
+- 메인 판단(2026-12-01): shell-12·commands-ui-82의 판정은 다른 행과 같은 기준(구현 + 실제 앱 경로 + 자동 검사, 실기는 배치 31 게이트)을 쓰되, 원본의 편집기 영역 경계가 모든 탭 내용을 감싸므로 경계 범위를 넓힌 뒤 complete로 올립니다. 경계 밖 영역을 '영역 소유 상태 + intent' 구조로 바꿔 경계 안에 넣는 후속 lane(boundary-2)을 실행합니다
+- [ ] W8-A widgets-3 — commands-ui-68·71·77의 남은 소비 화면
+- [ ] W8-B status-strings — settings-78·commands-ui-96(상태 표시줄 문자열 대입을 원본 표면으로 옮기고 status 필드 제거)
+- [ ] W9 boundary-2 — 편집기 밖 탭 내용과 peek·popup·문제 패널을 경계 안으로(shell-12·commands-ui-82). domains 파일을 크게 바꾸므로 W8 병합 뒤
 - 보류: shell-15(기본 데이터 경로 분기는 실제 사용자 데이터를 열므로 배치 32와 함께), 실기 행 terminal-agent-19·preview-14·15
 - 실행 보류(실제 환경 변경이라 구현·주입 포트 검사까지만): 실제 OS 알림·시스템 설정·외부 앱·클립보드·Keychain·휴지통(P01·P02·P04·P10·P12·P14), `/usr/local/bin` CLI 설치와 홈 hooks·lockfile(P03·P07·P08), 실제 데이터 경로·CLI 연결·실제 저장소·원격 서버(P05·P06·P09·P15), GUI 실기(P13·P23), 서명·릴리스·기본 앱 전환·TS/Tauri 제거(P24~P26)
 
