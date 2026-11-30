@@ -228,6 +228,15 @@ impl<'a> SyntaxLease<'a> {
         Some(tokens)
     }
 
+    pub fn cached_tokens(&self, document: &DocumentSnapshot) -> Option<EditorTokens<'a>> {
+        let frame = self.frame_syntax.borrow();
+        let (language, tokens) = frame.as_ref()?;
+        (document.id == self.document
+            && tokens.revision == document.revision
+            && language == &document.metadata.language_id)
+            .then_some(*tokens)
+    }
+
     fn frame_kinds(&self, document: &DocumentSnapshot, line: usize) -> Option<Vec<Token>> {
         let frame = self.frame_syntax.borrow();
         let (language, tokens) = frame.as_ref()?;

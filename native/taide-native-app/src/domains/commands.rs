@@ -845,6 +845,9 @@ impl NativeApplication {
     }
 }
 
+#[cfg(all(test, unix))]
+#[path = "../application-editor-actions-tests.rs"]
+mod editor_actions_tests;
 #[cfg(test)]
 #[path = "../string-audit-tests.rs"]
 mod string_audit_tests;

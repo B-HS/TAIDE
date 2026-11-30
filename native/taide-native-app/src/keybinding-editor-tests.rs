@@ -1163,4 +1163,120 @@ mod tests {
             );
         }
     }
+
+    fn painted_alpha(output: &egui::FullOutput, value: &str) -> f32 {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| {
+                let egui::Shape::Text(text) = &shape.shape else {
+                    return None;
+                };
+                if text.galley.text() != value {
+                    return None;
+                }
+                let painted = text
+                    .galley
+                    .rows
+                    .iter()
+                    .flat_map(|row| row.visuals.mesh.vertices.first())
+                    .map(|vertex| vertex.color)
+                    .find(|color| *color != Color32::PLACEHOLDER);
+                let color = text
+                    .override_text_color
+                    .or(painted)
+                    .unwrap_or(text.fallback_color);
+                Some(f32::from(color.a()) * text.opacity_factor)
+            })
+            .unwrap_or_else(|| panic!("missing rendered text: {value}"))
+    }
+
+    fn change_position_in_row(
+        output: &egui::FullOutput,
+        locale: &ResolvedLocale,
+        row: egui::Pos2,
+    ) -> egui::Pos2 {
+        let change = message(locale, "settings.keymapChange", &[]);
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == change => {
+                    Some(text.pos + text.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .min_by(|left, right| (left.y - row.y).abs().total_cmp(&(right.y - row.y).abs()))
+            .expect("expected a change button")
+    }
+
+    #[test]
+    fn 실행_경로가_없는_명령행은_검색에_남고_흐리게_그려지며_변경과_tab_이동을_막는다() {
+        const UNAVAILABLE: &str = "monaco.editor.action.goToLocation";
+        const AVAILABLE: &str = "font-size-up";
+        let context = egui::Context::default();
+        let locale = locale("en");
+        let mut editor = Editor::new(&theme(), "en-US", true)
+            .unwrap()
+            .with_unavailable_rows_disabled();
+        editor.open(&context);
+        frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+        let mut alphas = Vec::new();
+        for (id, is_editable) in [(UNAVAILABLE, false), (AVAILABLE, true)] {
+            editor.query = id.into();
+            frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+            let (_, drawing) = frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+            let row = editor.rows.iter().find(|row| row.id == id).unwrap();
+            assert_eq!(row.is_unavailable, !is_editable, "{id}");
+            let title = label(row, &locale);
+            alphas.push(painted_alpha(&drawing, &title));
+            assert_eq!(
+                editor
+                    .tab_targets(&locale)
+                    .iter()
+                    .any(|target| matches!(target, TabTarget::Row(control) if control.row == id)),
+                is_editable,
+                "{id}"
+            );
+            let change = change_position_in_row(&drawing, &locale, text_position(&drawing, &title));
+            let output = click(&mut editor, &context, &locale, change, None);
+            assert_eq!(output.started_capture, is_editable, "{id}");
+            assert_eq!(editor.is_capturing(), is_editable, "{id}");
+            editor.capture.cancel();
+            frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+        }
+        assert!(alphas[0] < alphas[1], "{alphas:?}");
+
+        let remote_context = egui::Context::default();
+        let mut remote = Editor::new(&theme(), "en-US", true).unwrap();
+        remote.open(&remote_context);
+        remote.query = UNAVAILABLE.into();
+        frame(
+            &mut remote,
+            &remote_context,
+            &locale,
+            raw(Vec::new()),
+            None,
+            true,
+        );
+        let (_, drawing) = frame(
+            &mut remote,
+            &remote_context,
+            &locale,
+            raw(Vec::new()),
+            None,
+            true,
+        );
+        let title = label(
+            remote
+                .rows
+                .iter()
+                .find(|row| row.id == UNAVAILABLE)
+                .unwrap(),
+            &locale,
+        );
+        let change = change_position_in_row(&drawing, &locale, text_position(&drawing, &title));
+        let output = click(&mut remote, &remote_context, &locale, change, None);
+        assert!(output.started_capture && remote.is_capturing());
+    }
 }

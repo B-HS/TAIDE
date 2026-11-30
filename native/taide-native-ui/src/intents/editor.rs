@@ -44,4 +44,6 @@ pub enum Intent {
     FontZoom(crate::command_registry::FontZoom),
     #[cfg(feature = "native-host")]
     ToggleInlineSuggestToolbar,
+    #[cfg(feature = "native-host")]
+    ToggleTabFocusMode,
 }

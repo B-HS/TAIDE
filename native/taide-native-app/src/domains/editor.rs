@@ -29,6 +29,11 @@ use crate::presentation;
 
 pub enum Command {
     EditorContextMenu(crate::editor_context_menu::Request),
+    EditorRichCopy {
+        request: crate::editor_context_menu::Request,
+        text: taide_native_editor::editing::ClipboardText,
+        html: String,
+    },
     EditorClipboard(crate::editor_context_menu::ClipboardRequest),
     RunEditorText(crate::editor_context_menu::TerminalRequest),
     WriteEditorText(crate::editor_context_menu::TerminalDelivery),
@@ -230,11 +235,19 @@ pub(crate) struct State {
     pub(crate) unicode_highlight: crate::editor_unicode_highlight::State,
     pub(crate) links: crate::editor_links::State,
     pub(crate) font_zoom: HashMap<egui::ViewportId, i8>,
+    pub(crate) value_replacements: HashMap<ViewId, ValueReplacement>,
+}
+
+pub(crate) struct ValueReplacement {
+    pub(crate) bytes: std::ops::Range<usize>,
+    pub(crate) revision: u64,
+    pub(crate) until: Instant,
 }
 
 const MIN_FONT_ZOOM: i8 = -5;
 const MAX_FONT_ZOOM: i8 = 20;
 const FONT_ZOOM_STEP: f32 = 0.1;
+const VALUE_REPLACEMENT_OUTLINE_WIDTH: f32 = 2.0;
 
 pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Option<HostReply> {
     let services = worker.services;
@@ -244,6 +257,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
     let terminals = integrations.terminals.as_ref();
     match command {
         Command::EditorContextMenu(_)
+        | Command::EditorRichCopy { .. }
         | Command::FormatEditorInput { .. }
         | Command::RenameEditor { .. }
         | Command::CodeActions { .. } => None,
@@ -275,6 +289,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             let state = services.state.clone();
             let writer = clipboard.clone();
             let reader = read_clipboard.clone();
+            let html_writer = worker.integrations.html_clipboard.clone();
             let result = services
                 .tasks
                 .run_blocking_result("native-editor-menu-clipboard", move || {
@@ -288,6 +303,10 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
                         crate::editor_context_menu::ClipboardOperation::Copy(text)
                         | crate::editor_context_menu::ClipboardOperation::Cut(text) => {
                             writer(&text.text)?;
+                            None
+                        }
+                        crate::editor_context_menu::ClipboardOperation::CopyHtml { text, html } => {
+                            html_writer(html, &text.text)?;
                             None
                         }
                         crate::editor_context_menu::ClipboardOperation::Paste => {
@@ -1578,6 +1597,10 @@ impl NativeApplication {
                 taide_native_ui::editor_inline_suggest_toolbar::toggle_always_shown(context);
                 context.request_repaint();
             }
+            Intent::ToggleTabFocusMode => {
+                taide_native_ui::editor_surface::toggle_tab_focus_mode(context);
+                context.request_repaint();
+            }
             Intent::RequestSaveTab(tab) => {
                 let document = keymap_documents.get(&tab).copied();
                 self.request_tab_save(tab, document, frame);
@@ -1607,6 +1630,31 @@ impl NativeApplication {
                     false
                 }
             });
+        }
+        if let HostCommand::Editor(Command::EditorRichCopy {
+            request,
+            text,
+            html,
+        }) = command
+        {
+            if self.closing.is_some()
+                || self.services.state.is_shutting_down()
+                || !request.matches(&self.store)
+                || !request.is_active(&self.services.state)
+            {
+                return ControlFlow::Break(false);
+            }
+            let clipboard = self.editor_clipboard.begin(
+                request,
+                crate::editor_context_menu::ClipboardOperation::CopyHtml { text, html },
+            );
+            let submitted = self.submit(HostCommand::Editor(Command::EditorClipboard(
+                clipboard.clone(),
+            )));
+            if !submitted {
+                self.editor_clipboard.finish(&clipboard, &self.store);
+            }
+            return ControlFlow::Break(submitted);
         }
         if let HostCommand::Editor(Command::CodeActions {
             project,
@@ -3996,7 +4044,8 @@ impl NativeApplication {
             .map_err(editor_error)?;
         let mut formatting = None;
         let changed = match &request.operation {
-            ClipboardOperation::Copy(copied) => {
+            ClipboardOperation::Copy(copied)
+            | ClipboardOperation::CopyHtml { text: copied, .. } => {
                 taide_native_ui::editor_surface::remember_clipboard(
                     &request.target.context,
                     copied.clone(),
@@ -5927,6 +5976,7 @@ impl AppSurfaces<'_> {
                         }
                     }
                 }
+                let mut replaced_values = Vec::new();
                 let edited = ui.is_enabled()
                     && crate::command_dispatch::apply_document_edits_with_cursor(
                         self.store,
@@ -5945,6 +5995,7 @@ impl AppSurfaces<'_> {
                         indent_configuration,
                         self.document_edits,
                         &mut edit_errors,
+                        &mut replaced_values,
                         |store, command, context| {
                             if matches!(command, taide_native_editor::cursor_commands::CursorCommand::Expand | taide_native_editor::cursor_commands::CursorCommand::Shrink) {
                                 selection_range_consumer.queue(store, editor_project, view, selection_range_source,
@@ -5959,6 +6010,15 @@ impl AppSurfaces<'_> {
                     );
                 self.command_errors
                     .extend(edit_errors.into_iter().map(editor_error));
+                if let Some(bytes) = replaced_values.pop()
+                    && let Ok(replaced) = self.store.documents().snapshot(document)
+                {
+                    self.editor_state.value_replacements.insert(view, ValueReplacement {
+                        bytes,
+                        revision: replaced.revision,
+                        until: Instant::now() + Duration::from_millis(taide_native_editor::inplace_replace::HIGHLIGHT_MILLISECONDS),
+                    });
+                }
                 let find = self.editor_find.entry(view).or_default();
                 let compiler = taide_native_syntax::MonacoFindPatternCompiler;
                 let rules = language.map(|language| language.rules).or_else(|| crate::editor_syntax::language_rules("plaintext"));
@@ -6144,13 +6204,55 @@ impl AppSurfaces<'_> {
                 if let Some(display) = &document_highlights { display.paint(ui, &output.geometry); }
                 if let Some(display) = &unicode_highlights { display.paint(ui, &output.geometry); }
                 if let Some(display) = &detected_links { display.paint(ui, &output.geometry); }
-                let link_owner = self.store.views().get(view).map(|state| state.key.clone());
+                let now = Instant::now();
+                let revision = self.store.documents().snapshot(document).ok().map(|snapshot| snapshot.revision);
+                self.editor_state.value_replacements.retain(|owner, replacement| {
+                    *owner != view || (now < replacement.until && Some(replacement.revision) == revision)
+                });
+                if let Some(replacement) = self.editor_state.value_replacements.get(&view) {
+                    if let Some(color) = self.editor_highlight_colors.value_replacement {
+                        for rect in output.geometry.range_rects(replacement.bytes.clone()) {
+                            ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(VALUE_REPLACEMENT_OUTLINE_WIDTH, color), egui::StrokeKind::Outside);
+                        }
+                    }
+                    ui.ctx().request_repaint_after(replacement.until.saturating_duration_since(now));
+                }
+                let link_owner =self.store.views().get(view).map(|state| state.key.clone());
                 let clickable_links = detected_links.as_ref().filter(|_| ui.is_enabled() && output.response.hovered());
                 let mut opened_links = self.editor_state.links.input(ui, &output.geometry, clickable_links, view).into_iter().collect::<Vec<_>>();
                 if ui.is_enabled() {
                     let requests = self.document_edits.extract_if(.., |(owner, edit)| owner == &tab.id && *edit == DocumentEdit::OpenLink).count();
                     if requests > 0 && let Some(display) = &detected_links {
                         opened_links.extend(display.at_selection_ends(self.store));
+                    }
+                    let clipboard_edits = self.document_edits.extract_if(.., |(owner, edit)| {
+                        owner == &tab.id && matches!(edit, DocumentEdit::PasteAsText | DocumentEdit::CopyWithSyntaxHighlighting)
+                    }).map(|(_, edit)| edit).collect::<Vec<_>>();
+                    for edit in clipboard_edits {
+                        use taide_native_ui::editor_context_menu::Action;
+                        let action = if edit == DocumentEdit::PasteAsText { Action::Paste } else { Action::Copy };
+                        let request = crate::editor_context_menu::Request::for_action(ui.ctx(), self.store, view, editor_project, self.scope, action)
+                            .map_err(editor_error)?;
+                        let rich_copy = if action == Action::Copy {
+                            let is_windows = ui.ctx().os() == egui::os::OperatingSystem::Windows;
+                            let text = taide_native_editor::editing::clipboard_text(self.store, view, is_windows).map_err(editor_error)?;
+                            let current = self.store.documents().snapshot(document).map_err(editor_error)?;
+                            let selection = self.store.views().get(view).map(|state| state.selection.clone())
+                                .ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?;
+                            let font_family = self.services.state.settings.read().editor_font_family.clone();
+                            let html = crate::editor_rich_copy::html(&current, &selection, syntax_lease.cached_tokens(&current), &crate::editor_rich_copy::Style {
+                                font_family: font_family.as_deref(), font_size: editor.appearance.font.size, line_height: editor.appearance.line_height,
+                                foreground: editor.appearance.foreground, background: editor.appearance.background,
+                                tab_size: editor.indent_options(&current).tab_size as usize, os: ui.ctx().os(),
+                            });
+                            text.zip(html)
+                        } else {
+                            None
+                        };
+                        self.commands.push(HostCommand::Editor(match rich_copy {
+                            Some((text, html)) => Command::EditorRichCopy { request, text, html },
+                            None => Command::EditorContextMenu(request),
+                        }));
                     }
                 }
                 if let Some(owner) = &link_owner {

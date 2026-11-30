@@ -103,6 +103,8 @@ mod editor_rename;
 #[path = "editor-rename-controller.rs"]
 mod editor_rename_controller;
 pub mod editor_reveal;
+#[path = "editor-rich-copy.rs"]
+mod editor_rich_copy;
 #[path = "editor-schema-transport.rs"]
 pub mod editor_schema_transport;
 #[path = "editor-section-headers.rs"]

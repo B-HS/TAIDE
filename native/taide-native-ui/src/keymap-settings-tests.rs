@@ -153,3 +153,68 @@ fn 모든_catalog_행의_override는_새_키로_같은_id를_내고_기본_키�
         );
     }
 }
+
+#[test]
+fn 편집기_액션_기본_키는_원본_monaco_kb_opts대로_플랫폼별_id를_낸다() {
+    if !command_registry::EDITOR_COMMANDS_AVAILABLE {
+        return;
+    }
+    for (is_mac, binding, id) in [
+        (
+            true,
+            json!({"key": "G", "mods": ["ctrl"]}),
+            "monaco.editor.action.gotoLine",
+        ),
+        (
+            false,
+            json!({"key": "G", "mods": ["mod"]}),
+            "monaco.editor.action.gotoLine",
+        ),
+        (
+            true,
+            json!({"key": "O", "mods": ["mod", "shift"]}),
+            "monaco.editor.action.quickOutline",
+        ),
+        (
+            false,
+            json!({"key": "O", "mods": ["mod", "shift"]}),
+            "monaco.editor.action.quickOutline",
+        ),
+        (
+            true,
+            json!({"key": ",", "mods": ["mod", "shift"]}),
+            "monaco.editor.action.inPlaceReplace.up",
+        ),
+        (
+            false,
+            json!({"key": ".", "mods": ["mod", "shift"]}),
+            "monaco.editor.action.inPlaceReplace.down",
+        ),
+        (
+            true,
+            json!({"key": "M", "mods": ["ctrl", "shift"]}),
+            "monaco.editor.action.toggleTabFocusMode",
+        ),
+        (
+            false,
+            json!({"key": "M", "mods": ["mod"]}),
+            "monaco.editor.action.toggleTabFocusMode",
+        ),
+    ] {
+        let mut map = Keymap::new().unwrap();
+        let binding = Binding::parse(&binding).unwrap();
+        let event = binding.event(is_mac);
+        assert_eq!(
+            map.decide_editor(&event, is_mac, Instant::now()),
+            Decision::Dispatch(id.into()),
+            "{id} mac={is_mac}"
+        );
+    }
+    let mut map = Keymap::new().unwrap();
+    let binding = Binding::parse(&json!({"key": "G", "mods": ["mod"]})).unwrap();
+    let command_g = binding.event(true);
+    assert_eq!(
+        map.decide_editor(&command_g, true, Instant::now()),
+        Decision::Dispatch("monaco.editor.action.nextMatchFindAction".into())
+    );
+}

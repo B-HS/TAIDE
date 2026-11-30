@@ -248,6 +248,7 @@ pub struct Editor {
     icons: Icons,
     composition: Composition,
     is_mac: bool,
+    disables_unavailable_rows: bool,
 }
 
 #[cfg(feature = "inspection")]
@@ -330,6 +331,9 @@ impl Editor {
         let conflicts = ConflictIndex::new(&self.rows, self.is_mac);
         for index in self.visible_rows(locale, &conflicts) {
             let row = &self.rows[index];
+            if self.is_row_disabled(row) {
+                continue;
+            }
             let mut kinds = Vec::new();
             if conflicts.find(row).is_some() {
                 kinds.push(RowControlKind::ResolveConflict);
@@ -511,7 +515,20 @@ impl Editor {
             icons: Icons::new()?,
             composition: Composition::default(),
             is_mac,
+            disables_unavailable_rows: false,
         })
+    }
+
+    /// Dims the rows of commands without a native execution path and blocks editing them while
+    /// they stay searchable. The remote client leaves this off: the host it edits keybindings for
+    /// runs those commands, not the client build.
+    pub fn with_unavailable_rows_disabled(mut self) -> Self {
+        self.disables_unavailable_rows = true;
+        self
+    }
+
+    fn is_row_disabled(&self, row: &Row) -> bool {
+        self.disables_unavailable_rows && row.is_unavailable
     }
 
     pub fn is_open(&self) -> bool {
@@ -1127,14 +1144,19 @@ impl Editor {
                     );
                 }
                 for (row, conflict) in &displayed {
-                    ui.scope_builder(
-                        egui::UiBuilder::new().id(Id::new((
-                            "native-keybinding-row",
-                            ui.ctx().viewport_id(),
-                            &row.id,
-                        ))),
-                        |ui| self.row(ui, locale, row, conflict.as_ref(), output),
-                    );
+                    let scope = egui::UiBuilder::new().id(Id::new((
+                        "native-keybinding-row",
+                        ui.ctx().viewport_id(),
+                        &row.id,
+                    )));
+                    let scope = if self.is_row_disabled(row) {
+                        scope.disabled()
+                    } else {
+                        scope
+                    };
+                    ui.scope_builder(scope, |ui| {
+                        self.row(ui, locale, row, conflict.as_ref(), output)
+                    });
                 }
             });
         self.rows_scroll = Some((scroll.id, displayed_ids));

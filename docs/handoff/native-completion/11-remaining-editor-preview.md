@@ -500,6 +500,8 @@ E6 사용자 허락.
 #### (a) 상태
 editor-34 · Monaco 액션 팔레트·키바인딩 · **partial**(`MATRIX` 233줄).
 갱신(2026-11-09): openLink·unicodeHighlight disable 3개·fontZoom 3개·hideHover·toggleAlwaysShowToolbar 팔레트 실행을 연결했고 (d) 1번 목록 고정 검사(`UI/command-registry.rs` `실행_경로가_없는_monaco_액션은_남은_목록과_같다`)를 만들었습니다. 남은 Unavailable 13개: gotoLine·quickOutline, hover verbosity 2, inPlaceReplace 2, 서식 복사, pasteAs·pasteAsText, toggleTabFocusMode, 색 선택기, showExcludeOptions, goToLocation(원본 무동작). hideHover는 `ED/documentation.rs` `Command::HideHover`(UI `reset_hover`로 닫기 공유)입니다.
+갱신(2026-11-30): commands-actions lane이 gotoLine·quickOutline·inPlaceReplace 2·toggleTabFocusMode·pasteAs·pasteAsText·구문 강조 복사를 연결해 남은 Unavailable은 5개(색 선택기 + 결정 2 A 무동작 4: hover verbosity 2·goToLocation·showExcludeOptions)입니다. (d) 5의 hover verbosity는 원본 무동작이라 비활성 유지, (d) 7은 arboard `set_html` 주입 포트(`HostIntegrations.html_clipboard`)로 구현, (d) 8의 "pasteAsText는 붙여넣기 포맷을 건너뜀"은 원본 웹 경로(`Handler.Paste` → `onDidPaste` → formatOnPaste)와 달라 일반 Paste 경로를 그대로 씁니다. QA `docs/quality-assurance/2026-11-30-native-lane-commands-actions-editor-actions.md`.
+갱신(2026-11-30, 리뷰 반영): 구문 강조 복사가 같은 프레임의 두 번째 `SyntaxLease::frame_tokens` 호출로 항상 단색이던 결함을 `cached_tokens`로 고쳤고, inPlaceReplace는 원본 `Cursor.executeCommand`처럼 보조 커서를 지우며, Tab focus 모드의 Tab은 AI inline 제안을 수락하지 않습니다(원본 `tabMovesFocus.toNegated()`). 같은 QA 7절.
 
 #### (b) 원본 동작
 - 등록: `TS/shared/lib/monaco/monaco-action-commands.ts` 39~46줄. `MONACO_ACTIONS`(`TS/shared/lib/monaco/monaco-actions.ts`) 각 항목이 명령 `monaco.<actionId>`가 되고 실행은 `requestEditorPaneCommand({ type: 'run-monaco-action', actionId })`(41줄, 포커스된 편집기의 action `trigger`). `MONACO_ACTION2_IDS` 21개(12~34줄)는 `getSupportedActions()`에 나타나지 않아 항상 활성, 나머지는 `context.activeEditorActionIds`에 있을 때만 활성(42줄).

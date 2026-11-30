@@ -96,6 +96,8 @@ pub mod html_symbols;
 pub mod indent;
 #[path = "inlay-hints.rs"]
 pub mod inlay_hints;
+#[path = "inplace-replace.rs"]
+pub mod inplace_replace;
 #[path = "json-completion.rs"]
 pub mod json_completion;
 #[path = "json-folding.rs"]

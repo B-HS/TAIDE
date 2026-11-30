@@ -80,6 +80,7 @@ const WARNING_DARK: Color32 = Color32::from_rgb(0xcc, 0xa7, 0x00);
 const WARNING_LIGHT: Color32 = Color32::from_rgb(0xbf, 0x88, 0x03);
 const ACTIVE_LINK_DARK: Color32 = Color32::from_rgb(0x4e, 0x94, 0xce);
 const ACTIVE_LINK_LIGHT: Color32 = Color32::from_rgb(0x00, 0x00, 0xff);
+const BRACKET_MATCH_BORDER_LIGHT: Color32 = Color32::from_rgb(0xb9, 0xb9, 0xb9);
 
 fn luminance(color: Color32) -> f32 {
     let rgba = color.to_srgba_unmultiplied();
@@ -161,6 +162,7 @@ pub(crate) struct Colors {
     pub(crate) unicode_border: Color32,
     pub(crate) unicode_background: Color32,
     pub(crate) active_link: Color32,
+    pub(crate) value_replacement: Option<Color32>,
 }
 
 impl Colors {
@@ -250,6 +252,14 @@ impl Colors {
                     ACTIVE_LINK_LIGHT
                 },
             )?,
+            value_replacement: if dark {
+                None
+            } else {
+                Some(value(
+                    "editorBracketMatch.border",
+                    BRACKET_MATCH_BORDER_LIGHT,
+                )?)
+            },
         })
     }
 }

@@ -1,0 +1,11 @@
+[
+    { "id": "monaco.editor.action.gotoLine", "platform": "mac", "key": "G", "mods": ["ctrl"] },
+    { "id": "monaco.editor.action.gotoLine", "platform": "win", "key": "G", "mods": ["mod"] },
+    { "id": "monaco.editor.action.gotoLine", "platform": "linux", "key": "G", "mods": ["mod"] },
+    { "id": "monaco.editor.action.quickOutline", "key": "O", "mods": ["mod", "shift"] },
+    { "id": "monaco.editor.action.inPlaceReplace.up", "key": ",", "mods": ["mod", "shift"] },
+    { "id": "monaco.editor.action.inPlaceReplace.down", "key": ".", "mods": ["mod", "shift"] },
+    { "id": "monaco.editor.action.toggleTabFocusMode", "platform": "mac", "key": "M", "mods": ["ctrl", "shift"] },
+    { "id": "monaco.editor.action.toggleTabFocusMode", "platform": "win", "key": "M", "mods": ["mod"] },
+    { "id": "monaco.editor.action.toggleTabFocusMode", "platform": "linux", "key": "M", "mods": ["mod"] }
+]

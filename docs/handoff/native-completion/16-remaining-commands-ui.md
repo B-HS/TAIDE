@@ -965,6 +965,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (e) 편집기 crate 단위(`ED/inplace-replace.rs` 검사: `5`→`6`, `1.5`→`1.6`, `true`↔`false`, `private`→`public` 순환, `Private`→`Public`; 기대값은 `MON/common/languages/supports/inplaceReplaceSupport.js`를 읽어 정함), UI 단위(zoom 곱으로 글꼴·줄 높이 변화, tab focus 모드에서 Tab이 focus 이동, hideHover로 hover 닫힘), App(`application-commands-tests.rs`: 팔레트와 기본 키 각 1건 — zoom, gotoLine(팔레트가 `:` 모드로 열림, `inspection()`의 query 확인), inPlaceReplace, tab focus, readonly 문서에서 inPlaceReplace 비활성), 레지스트리 전수 검사. 실행: `cargo test --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE/native/taide-native-editor/Cargo.toml --lib --locked --offline --target-dir <T> -- inplace`, UI·앱 필터는 2.7절.
 - (f) 구현 대상 11개 통과 + 나머지가 결정·의존 비고로 정리되면, 결정 5 의존이 남으므로 partial(남은 의존 행 명시). 결정 5 의존 행이 모두 complete가 되고 연결되면 complete.
 - (g) editor 영역 새 행(미등록)과 editor-57 색 선택기 UI. 실제 클립보드 읽기(pasteAsText 실기)는 사용자 허락 항목이고 자동 검사는 주입 포트(`HostBridge::connect_with_clipboard`류, `APP/host.rs` 95)만.
+- 갱신(2026-11-30): commands-actions lane이 gotoLine·quickOutline·inPlaceReplace 2·toggleTabFocusMode·pasteAs·pasteAsText·구문 강조 복사(editor-92·93)를 연결해 Unavailable이 5개(색 선택기 1 + 결정 2 A 4: hover verbosity 2·goToLocation·showExcludeOptions)로 줄었습니다. 43은 색 선택기(editor-91, editor-color lane)만 남은 partial입니다. 표와 다른 실제: inPlaceReplace `1.5` 다음 값은 원본 oracle로 `2.5`(마지막 소수 자리가 아니라 항상 ±1, 소수 자릿수만 유지), pasteAs는 원본 웹 경로대로 picker 없이 일반 붙여넣기. QA `docs/quality-assurance/2026-11-30-native-lane-commands-actions-editor-actions.md`.
+- 갱신(2026-11-30, 리뷰 반영): inPlaceReplace 다중 커서는 원본 `Cursor.executeCommand`처럼 주 커서만 남기고, 구문 강조 복사의 토큰 누락(항상 단색)을 고쳤으며 App 검사를 토큰 색 span 단언으로 강화했습니다. 키바인딩 편집기 비활성 범위에 `Enablement::WebviewDiagnostics` 명령 2개를 넣을지는 메인 확인 대기입니다. 같은 QA 7절.
 
 ---
 

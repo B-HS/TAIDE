@@ -183,6 +183,11 @@ pub(crate) fn intent(
                 intents::editor::Intent::ToggleInlineSuggestToolbar,
             ));
         }
+        Run::ToggleTabFocusMode => {
+            return Some(ShellIntent::Editor(
+                intents::editor::Intent::ToggleTabFocusMode,
+            ));
+        }
         _ => (),
     }
     let project = project?;
