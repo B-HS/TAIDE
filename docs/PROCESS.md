@@ -38,6 +38,8 @@
 - W7 중 사용 한도로 리뷰 3건과 ts-service 마지막 구현 묶음이 실행되지 못해 2026-12-01에 같은 run을 `resumeFromRunId`로 재개(끝난 묶음은 캐시)
 - W7 병합 뒤 집계: complete 577 / 분모 588 (98.1%), 미완료 11
 - 메인 판단(2026-12-01): shell-12·commands-ui-82의 판정은 다른 행과 같은 기준(구현 + 실제 앱 경로 + 자동 검사, 실기는 배치 31 게이트)을 쓰되, 원본의 편집기 영역 경계가 모든 탭 내용을 감싸므로 경계 범위를 넓힌 뒤 complete로 올립니다. 경계 밖 영역을 '영역 소유 상태 + intent' 구조로 바꿔 경계 안에 넣는 후속 lane(boundary-2)을 실행합니다
+- 게이트(`cd3effa5`, 실행 중인 lane 없음): 앱 1676·inspection 18·UI 793·editor 488·syntax 187·terminal 39·공용 crate 480 통과, 앱 1건 실패 `ide_selection_tests::실제_ide_선택은_초기_reveal을_제외하고…`(단독 5회 실패). 원인은 닫힘 전환 입력 차단(widgets-2): 검사가 시스템 사용량 대화상자를 닫은 직후 편집기에 focus·키를 보냄. 전환이 끝날 때까지 기다리도록 수정(`9ec9e4e1`), 모듈 3건 통과 뒤 푸시. 링크 경고 `__eh_frame section too large`는 `dff04da0` 게이트 로그에도 있어 ts-service와 무관
+- 2026-12-01 W8 실행(기준 `9ec9e4e1`, lane 2개 동시): widgets-3 `wf_f4279a8b-a34`, status-strings `wf_dd330a2d-454`
 - [ ] W8-A widgets-3 — commands-ui-68·71·77의 남은 소비 화면
 - [ ] W8-B status-strings — settings-78·commands-ui-96(상태 표시줄 문자열 대입을 원본 표면으로 옮기고 status 필드 제거)
 - [ ] W9 boundary-2 — 편집기 밖 탭 내용과 peek·popup·문제 패널을 경계 안으로(shell-12·commands-ui-82). domains 파일을 크게 바꾸므로 W8 병합 뒤
