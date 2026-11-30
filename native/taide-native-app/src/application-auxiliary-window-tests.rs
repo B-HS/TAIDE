@@ -2435,3 +2435,124 @@ fn 실제_app_보조_창_theme_preview는_그_창에만_그려지고_메인_prev
     assert!(!window_paints(window_background));
     assert_eq!(application.shell.colors.background, main_background);
 }
+
+fn main_unfocused_until(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    phase: &str,
+    ready: impl Fn(&NativeApplication) -> bool,
+) {
+    let deadline = Instant::now() + DEADLINE;
+    while !ready(application) {
+        assert!(Instant::now() < deadline, "phase={phase}");
+        main_unfocused_step(application, context);
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn 실제_app_보조_창_저장_단축키는_그_창_탭을_저장하고_untitled_save_as는_그_창_pass에서_묻는다() {
+    const ORIGINAL: &str = "synthetic\n";
+    const TYPED: &str = "typed";
+    let mut window = single_window("save-shortcut");
+    let context = window.context.clone();
+    let application = window.fixture.application.as_mut().unwrap();
+    let viewport = viewport_of(application, &window.project, FIRST_SLOT);
+    let [TabKind::File { path: notes }, TabKind::File { path: main }] =
+        [&window.notes.kind, &window.main.kind]
+    else {
+        panic!("both windows show file tabs");
+    };
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = asked.clone();
+    let picker_context = context.clone();
+    application.save_picker = Arc::new(move |_, _| {
+        recorded.lock().unwrap().push(picker_context.viewport_id());
+        None
+    });
+    step_until(
+        application,
+        &context,
+        "auxiliary editor",
+        |application, _| {
+            application.files.contains_key(notes)
+                && application.files.contains_key(main)
+                && application
+                    .editor_keymap_targets
+                    .keys()
+                    .any(|(target, _)| *target == viewport)
+        },
+    );
+    let view = super::inlay_hints_tests::body_view(application, notes, &window.notes.id);
+    let editor = application
+        .editor_keymap_targets
+        .iter()
+        .find_map(|((target_viewport, id), (target, _))| {
+            (*target_viewport == viewport && *target == view).then_some(*id)
+        })
+        .expect("the auxiliary editor registers its keymap target");
+    window.viewports.borrow_mut().focus.insert(viewport, editor);
+    main_unfocused_step(application, &context);
+    window
+        .viewports
+        .borrow_mut()
+        .events
+        .insert(viewport, vec![egui::Event::Text(TYPED.into())]);
+    main_unfocused_step(application, &context);
+    let document = application.files[notes.as_str()].id;
+    let edited = application.store.documents().snapshot(document).unwrap();
+    assert!(edited.dirty);
+    assert!(edited.rope.to_string().contains(TYPED));
+
+    window
+        .viewports
+        .borrow_mut()
+        .events
+        .insert(viewport, shortcut(egui::Key::S));
+    main_unfocused_until(application, &context, "auxiliary save", |application| {
+        !application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .dirty
+    });
+    assert_eq!(
+        std::fs::read_to_string(notes.as_str()).unwrap(),
+        edited.rope.to_string()
+    );
+    assert_eq!(std::fs::read_to_string(main.as_str()).unwrap(), ORIGINAL);
+    assert!(asked.lock().unwrap().is_empty());
+
+    let pane = application.controller.snapshot().layouts[&window.project].auxiliary_windows[0]
+        .focused_pane
+        .clone();
+    assert!(application.submit(HostCommand::Editor(
+        crate::domains::editor::Command::NewUntitled {
+            project: window.project.clone(),
+            pane,
+        }
+    )));
+    main_unfocused_until(application, &context, "auxiliary untitled", |application| {
+        let snapshot = application.controller.snapshot();
+        let PaneNode::Leaf { tabs, active, .. } =
+            &snapshot.layouts[&window.project].auxiliary_windows[0].root
+        else {
+            return false;
+        };
+        tabs.iter().any(|tab| {
+            Some(&tab.id) == active.as_ref()
+                && matches!(tab.kind, TabKind::Untitled { .. })
+                && application.untitled.contains_key(&tab.id)
+        })
+    });
+    window
+        .viewports
+        .borrow_mut()
+        .events
+        .insert(viewport, shortcut(egui::Key::S));
+    main_unfocused_until(application, &context, "auxiliary save as", |_| {
+        !asked.lock().unwrap().is_empty()
+    });
+    assert_eq!(*asked.lock().unwrap(), vec![viewport]);
+}

@@ -91,7 +91,9 @@ fn open(
     layout: impl FnOnce(&std::path::Path) -> PaneNode,
 ) -> (Fixture, egui::Context, ProjectId) {
     let mut fixture = Fixture {
-        directory: std::env::temp_dir().join(format!("taide-native-{name}-{}", ProjectId::new())),
+        directory: std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("taide-native-{name}-{}", ProjectId::new())),
         application: None,
     };
     let data = fixture.directory.join("data");
@@ -707,4 +709,83 @@ fn 실제_app_앱_안_이름바꾸기는_미리보기_경로와_override를_옮�
             })
     });
     assert!(root.join(RENAMED_EDITOR).exists());
+}
+
+#[test]
+fn 실제_app_앱_안_삭제는_모든_뷰의_미리보기_탭을_닫고_캐시를_놓으며_다른_이미지는_남긴다() {
+    use super::explorer_search_tests::delete_dialog_confirm;
+    use super::project_rail_tests::isolated_trash;
+    use super::search_panel_tests::click;
+    const KEPT_FILE: &str = "kept.png";
+    const HALF_SHARE: f32 = 50.0;
+    let (mut fixture, context, project) = open("preview-delete", |root| {
+        std::fs::write(root.join(IMAGE_FILE), png(FIRST_SIZE)).unwrap();
+        std::fs::write(root.join(KEPT_FILE), png(NEXT_SIZE)).unwrap();
+        PaneNode::Split {
+            id: PaneId::new(),
+            dir: SplitDir::Horizontal,
+            children: vec![
+                leaf(vec![
+                    file_tab(&root.join(IMAGE_FILE)),
+                    file_tab(&root.join(KEPT_FILE)),
+                ]),
+                leaf(vec![file_tab(&root.join(IMAGE_FILE))]),
+            ],
+            sizes: vec![HALF_SHARE, HALF_SHARE],
+        }
+    });
+    let root = fixture.directory.join("alpha");
+    let image = root.join(IMAGE_FILE).to_str().unwrap().to_owned();
+    let kept = root.join(KEPT_FILE).to_str().unwrap().to_owned();
+    let application = fixture.application.as_mut().unwrap();
+    let trash = isolated_trash(&application.services.state);
+    let texture = |application: &NativeApplication, path: &str| {
+        application
+            .preview_state
+            .previews
+            .texture(path)
+            .map(|texture| texture.id())
+    };
+    let tab_paths = |application: &NativeApplication| {
+        crate::tabs::tabs_in(&application.services.state.layouts.read()[&project].root)
+            .into_iter()
+            .filter_map(|tab| match &tab.kind {
+                TabKind::File { path } => Some(path.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    wait(
+        application,
+        &context,
+        "both views",
+        |application, output| {
+            texture(application, &image).is_some_and(|id| texture_meshes(output, id) == 2)
+        },
+    );
+
+    application.queue_explorer_search_delete(vec![crate::explorer_delete::Request {
+        project: project.clone(),
+        path: image.clone(),
+        name: IMAGE_FILE.into(),
+    }]);
+    let confirm = delete_dialog_confirm(application, &context, IMAGE_FILE);
+    click(application, &context, confirm);
+    let not_supported = presentation::message(&application.locale, "preview.notSupported", &[]);
+    let output = wait(
+        application,
+        &context,
+        "deleted in app",
+        |application, output| {
+            tab_paths(application) == [kept.clone()]
+                && texture(application, &image).is_none()
+                && application.preview_state.previews.error(&image).is_none()
+                && texture(application, &kept).is_some_and(|id| texture_meshes(output, id) > 0)
+        },
+    );
+    assert_eq!(body_texts(&output, &not_supported), 0);
+    assert!(!root.join(IMAGE_FILE).exists());
+    let moved = trash.moved().unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(std::fs::read(&moved[0]).unwrap(), png(FIRST_SIZE));
 }

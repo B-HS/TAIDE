@@ -74,11 +74,14 @@ const LINK_LIMITS: html_links::Limits = html_links::Limits {
 };
 
 pub(crate) fn is_html(snapshot: &DocumentSnapshot) -> bool {
+    !matches!(snapshot.key, DocumentKey::Virtual(_)) && provides_symbols(snapshot)
+}
+
+/// HTML whose built-in symbols and folds the editor computes: every [`is_html`] document and a
+/// diff's virtual documents too, like monaco's HTML worker answers inmemory diff models.
+pub(crate) fn provides_symbols(snapshot: &DocumentSnapshot) -> bool {
     snapshot.metadata.tier == FileSizeTier::Normal
-        && !matches!(
-            snapshot.key,
-            DocumentKey::AppFile(_) | DocumentKey::Virtual(_)
-        )
+        && !matches!(snapshot.key, DocumentKey::AppFile(_))
         && snapshot.metadata.language_id == LANGUAGE_ID
 }
 

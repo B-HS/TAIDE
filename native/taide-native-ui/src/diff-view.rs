@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::ops::{Range, RangeInclusive};
+use std::sync::Arc;
 
 use egui::{
     Align2, Color32, CursorIcon, FontId, Id, Rect, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, pos2,
@@ -12,6 +13,7 @@ use taide_native_editor::diff_moves::{LineChange, MovedText};
 use taide_native_editor::diff_refine::{self, LineRange, RangeMapping, TextPosition, TextRange};
 use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::document_symbols::{DocumentSymbols, SymbolKind};
+use taide_native_editor::sticky_model::StickyModel;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{ScrollPosition, SelectionSet, ViewId};
 
@@ -70,6 +72,21 @@ const REVERT_INLINE_CODICON: char = '\u{eae2}';
 /// monaco `diffEditor.contribution.js` menu titles, shown in English like the original.
 pub const REVERT_BLOCK_LABEL: &str = "Revert Block";
 pub const REVERT_SELECTION_LABEL: &str = "Revert Selection";
+/// monaco `InlineDiffDeletedCodeMargin` menu items, shown in English like the original; the line
+/// items add ` ({line})`.
+pub const COPY_DELETED_LINES_LABEL: &str = "Copy deleted lines";
+pub const COPY_DELETED_LINE_LABEL: &str = "Copy deleted line";
+pub const COPY_CHANGED_LINES_LABEL: &str = "Copy changed lines";
+pub const COPY_CHANGED_LINE_LABEL: &str = "Copy changed line";
+pub const REVERT_CHANGE_LABEL: &str = "Revert this change";
+/// Codicon `lightBulb`, drawn at the gutter's right edge on the hovered removed line.
+pub const LIGHTBULB_CODICON: char = '\u{ea61}';
+const LIGHTBULB_MENU_GAP_DIVISOR: f32 = 3.0;
+const LIGHTBULB_MENU_SALT: &str = "lightbulb-menu";
+/// How far a side-by-side editor's shadow reaches over its neighbor (monaco `style.css` 296-304,
+/// `box-shadow: ∓6px 0 5px -5px`).
+pub const EDITOR_SHADOW_WIDTH: f32 = 6.0;
+const EDITOR_SHADOW_EDGE_OPACITY: f32 = 0.66;
 /// Height of the zone above both sides of a moved block (monaco `PlaceholderViewZone(.., 18)`).
 pub const MOVED_BLOCK_ZONE_HEIGHT: f32 = 18.0;
 /// monaco `diffEditor.move.border` default (TAIDE maps no theme color to it).
@@ -194,6 +211,9 @@ pub struct Colors {
     /// A hovered or dragged viewport (monaco `scrollbarSlider.hoverBackground` and
     /// `scrollbarSlider.activeBackground`).
     pub viewport_hover: Color32,
+    /// The shadow a side-by-side editor casts over its neighbor's edge (monaco
+    /// `scrollbar.shadow`).
+    pub editor_shadow: Color32,
 }
 
 pub struct Request<'a> {
@@ -219,6 +239,10 @@ pub struct Request<'a> {
     /// The modified document's symbols, for the collapsed region breadcrumbs (monaco
     /// `DiffEditorBreadcrumbsSource`).
     pub outline: Option<&'a DocumentSymbols>,
+    /// Each side's sticky scroll model from its document symbols, original then modified (monaco
+    /// `stickyScroll.defaultModel: 'outlineModel'`); a side without one falls back to its
+    /// indentation. Sticky scroll shows only while unchanged regions stay expanded.
+    pub sticky_models: [Option<Arc<StickyModel>>; 2],
     pub presentation: &'a EditorPresentation,
     pub colors: Colors,
 }
@@ -426,6 +450,21 @@ struct State {
     dragging: Option<Drag>,
     overview_drag: Option<OverviewDrag>,
     known_selections: [Option<SelectionSet>; 2],
+    lightbulb: Option<Lightbulb>,
+}
+
+#[derive(Clone, Copy)]
+struct Lightbulb {
+    band: usize,
+    offset: u32,
+    anchor: egui::Pos2,
+}
+
+#[derive(Clone, Copy)]
+enum LightbulbAction {
+    CopyLines,
+    CopyLine,
+    Revert,
 }
 
 impl Default for State {
@@ -442,6 +481,7 @@ impl Default for State {
             dragging: None,
             overview_drag: None,
             known_selections: [None, None],
+            lightbulb: None,
         }
     }
 }
@@ -1777,6 +1817,181 @@ fn paint_removed_lines(
     Ok(())
 }
 
+struct RemovedBands<'a> {
+    id: Id,
+    output: &'a EditorOutput,
+    count: usize,
+}
+
+fn removed_band_menu(
+    ui: &Ui,
+    store: &EditorStore,
+    bands: RemovedBands<'_>,
+    open: &mut Option<Lightbulb>,
+    request: &Request<'_>,
+    documents: [DocumentId; 2],
+) -> Result<Option<Revert>, EditorError> {
+    let removed = request
+        .hunks
+        .iter()
+        .filter(|hunk| hunk.old_lines > 0)
+        .copied()
+        .collect::<Vec<_>>();
+    let geometry = &bands.output.geometry;
+    let clip = geometry.rect.intersect(ui.clip_rect());
+    let menu = bands.id.with(LIGHTBULB_MENU_SALT);
+    if !egui::Popup::is_id_open(ui.ctx(), menu) {
+        *open = None;
+    }
+    let band_at = |band: usize| bands.output.extra_zones.get(band).copied().flatten();
+    let hovered = ui
+        .input(|input| input.pointer.hover_pos())
+        .and_then(|pointer| {
+            (0..removed.len().min(bands.count)).find_map(|band| {
+                let zone = band_at(band)?;
+                let area =
+                    Rect::from_x_y_ranges(geometry.rect.x_range(), zone.y_range()).intersect(clip);
+                if !area.contains(pointer) || !ui.rect_contains_pointer(area) {
+                    return None;
+                }
+                let offset = ((pointer.y - zone.top()) / geometry.line_height).floor() as u32;
+                Some((band, offset.min(removed[band].old_lines - 1)))
+            })
+        });
+    let Some((band, offset)) = open.map(|shown| (shown.band, shown.offset)).or(hovered) else {
+        return Ok(None);
+    };
+    let (Some(zone), Some(hunk)) = (band_at(band), removed.get(band).copied()) else {
+        *open = None;
+        return Ok(None);
+    };
+    let top = zone.top() + offset as f32 * geometry.line_height;
+    let glyph = Rect::from_min_max(
+        pos2(geometry.gutter_rect.right() - CODICON_SIZE, top),
+        pos2(geometry.gutter_rect.right(), top + geometry.line_height),
+    );
+    ui.painter().with_clip_rect(clip).text(
+        glyph.center(),
+        Align2::CENTER_CENTER,
+        LIGHTBULB_CODICON,
+        FontId::new(CODICON_SIZE, crate::font_families::codicons(ui)),
+        request.colors.foreground,
+    );
+    let response = ui
+        .interact(
+            glyph.intersect(clip),
+            bands.id.with(("lightbulb", band)),
+            Sense::click(),
+        )
+        .on_hover_cursor(CursorIcon::PointingHand);
+    let is_opening = response.clicked();
+    if is_opening {
+        let x = response
+            .interact_pointer_pos()
+            .map_or(glyph.left(), |pointer| pointer.x);
+        *open = Some(Lightbulb {
+            band,
+            offset,
+            anchor: pos2(
+                x,
+                glyph.bottom() + (geometry.line_height / LIGHTBULB_MENU_GAP_DIVISOR).floor(),
+            ),
+        });
+        egui::Popup::open_id(ui.ctx(), menu);
+    }
+    let Some(shown) = *open else {
+        return Ok(None);
+    };
+    let is_deletion = hunk.new_lines == 0;
+    let has_lines = hunk.old_lines > 1;
+    let lines_label = match (is_deletion, has_lines) {
+        (true, true) => COPY_DELETED_LINES_LABEL,
+        (true, false) => COPY_DELETED_LINE_LABEL,
+        (false, true) => COPY_CHANGED_LINES_LABEL,
+        (false, false) => COPY_CHANGED_LINE_LABEL,
+    };
+    let line = LineRange::from_hunk_side(hunk.old_start, hunk.old_lines).start + shown.offset;
+    let line_label = has_lines.then(|| {
+        let label = if is_deletion {
+            COPY_DELETED_LINE_LABEL
+        } else {
+            COPY_CHANGED_LINE_LABEL
+        };
+        format!("{label} ({line})")
+    });
+    let mut chosen = None;
+    egui::Popup::new(menu, ui.ctx().clone(), shown.anchor, ui.layer_id())
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .style(egui::containers::menu::menu_style)
+        .open_memory(None)
+        .show(|ui| {
+            let first = ui.button(lines_label);
+            if is_opening {
+                first.request_focus();
+            }
+            let items = [
+                Some((first, LightbulbAction::CopyLines)),
+                line_label.map(|label| (ui.button(label), LightbulbAction::CopyLine)),
+                request
+                    .modified_writable
+                    .then(|| (ui.button(REVERT_CHANGE_LABEL), LightbulbAction::Revert)),
+            ];
+            chosen = items
+                .into_iter()
+                .flatten()
+                .find_map(|(item, action)| item.clicked().then_some(action));
+            if chosen.is_some() {
+                ui.close();
+            }
+        });
+    let Some(action) = chosen else {
+        return Ok(None);
+    };
+    *open = None;
+    let block = revert_edits(store, documents, &RevertAction::Block(hunk))?;
+    let text = match action {
+        LightbulbAction::Revert => return Ok(block),
+        LightbulbAction::CopyLines => block
+            .and_then(|revert| revert.edits.into_iter().next())
+            .map(|(_, text)| text),
+        LightbulbAction::CopyLine => {
+            let original = store.documents().snapshot(documents[0])?;
+            let index = changed_lines(hunk.old_start, hunk.old_lines).start + shown.offset as usize;
+            (index < original.rope.len_lines()).then(|| {
+                let content = original.rope.line(index).to_string();
+                let content = content.trim_end_matches(['\n', '\r']);
+                if content.is_empty() {
+                    original.metadata.line_ending.as_str().to_owned()
+                } else {
+                    content.to_owned()
+                }
+            })
+        }
+    };
+    if let Some(text) = text {
+        ui.ctx().copy_text(text);
+    }
+    Ok(None)
+}
+
+fn paint_editor_shadow(
+    painter: &egui::Painter,
+    [edge, far]: [f32; 2],
+    rows: egui::Rangef,
+    color: Color32,
+) {
+    let shade = color.gamma_multiply(EDITOR_SHADOW_EDGE_OPACITY);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(pos2(edge, rows.min), shade);
+    mesh.colored_vertex(pos2(edge, rows.max), shade);
+    mesh.colored_vertex(pos2(far, rows.max), Color32::TRANSPARENT);
+    mesh.colored_vertex(pos2(far, rows.min), Color32::TRANSPARENT);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(mesh));
+}
+
 /// The original line a modified line shows when no hunk changed it.
 fn original_line(hunks: &[Hunk], modified: u32) -> Option<u32> {
     let mut offset = 0_i64;
@@ -2405,7 +2620,13 @@ pub fn show(
     let mut presentation = request.presentation.clone();
     presentation.options.folding = false;
     presentation.options.minimap = false;
-    presentation.options.sticky_scroll = false;
+    presentation.options.sticky_scroll = !request.hide_unchanged;
+    let [original_presentation, modified_presentation] =
+        request.sticky_models.clone().map(|model| {
+            let mut side = presentation.clone();
+            side.options.sticky_model = model;
+            side
+        });
     let memory = Id::new(("taide-diff-view", request.modified));
     let mut state = ui
         .ctx()
@@ -2472,6 +2693,7 @@ pub fn show(
         state.reveals.clear();
         state.revisions = Some(revisions);
         state.compare = None;
+        state.lightbulb = None;
     }
     state.compare = state.compare.filter(|index| *index < moves.len());
     let mut reveals = regions
@@ -2613,7 +2835,7 @@ pub fn show(
                 gutter_backgrounds: modified_gutter,
                 line_end_fills: modified_changes.fills,
                 overview_lines: inserted_ranges,
-                presentation: &presentation,
+                presentation: &modified_presentation,
                 salt: SIDE_SALT[1],
             },
             tokens,
@@ -2656,6 +2878,18 @@ pub fn show(
             request.hunks,
             request.colors,
         );
+        let band_revert = removed_band_menu(
+            ui,
+            store,
+            RemovedBands {
+                id: memory.with(SIDE_SALT[1]),
+                output: &modified,
+                count: zones.len(),
+            },
+            &mut state.lightbulb,
+            &request,
+            [original_document, modified_document],
+        )?;
         pressed = pressed.or(press_bars(
             ui,
             memory.with(SIDE_SALT[1]),
@@ -2747,7 +2981,8 @@ pub fn show(
             )?
         } else {
             None
-        };
+        }
+        .or(band_revert);
         state.reveals = regions.into_iter().zip(reveals).collect();
         ui.ctx().data_mut(|data| data.insert_temp(memory, state));
         let lane_press = lane_press(ui, &modified, &ranges, presentation.options.folding);
@@ -2824,7 +3059,7 @@ pub fn show(
                 .collect(),
             line_end_fills: original_changes.fills,
             overview_lines: removed_ranges,
-            presentation: &presentation,
+            presentation: &original_presentation,
             salt: SIDE_SALT[0],
         },
         tokens,
@@ -2843,7 +3078,7 @@ pub fn show(
             gutter_backgrounds: modified_gutter,
             line_end_fills: modified_changes.fills,
             overview_lines: inserted_ranges,
-            presentation: &presentation,
+            presentation: &modified_presentation,
             salt: SIDE_SALT[1],
         },
         tokens,
@@ -3054,6 +3289,24 @@ pub fn show(
     } else {
         None
     };
+    let shadow_painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    paint_editor_shadow(
+        &shadow_painter,
+        [split_x, split_x - EDITOR_SHADOW_WIDTH],
+        rect.y_range(),
+        request.colors.editor_shadow,
+    );
+    if original_rect.right() < split_x {
+        paint_editor_shadow(
+            &shadow_painter,
+            [
+                original_rect.right(),
+                (original_rect.right() + EDITOR_SHADOW_WIDTH).min(split_x),
+            ],
+            rect.y_range(),
+            request.colors.editor_shadow,
+        );
+    }
     ui.painter().rect_filled(
         Rect::from_min_max(
             pos2(split_x, rect.top()),

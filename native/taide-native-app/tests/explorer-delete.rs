@@ -6,6 +6,7 @@ use std::time::Duration;
 use eframe::egui::{
     self, Context, Event, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2,
 };
+use taide_infra::trash::DirectoryTrash;
 use taide_model::app_event::AppEvent;
 use taide_model::ids::ProjectId;
 use taide_model::layout::{Tab, TabKind, TabPathChange};
@@ -406,7 +407,8 @@ fn 실제_탐색기_삭제는_확정한_dirty를_회수하고_선택프로젝트
         let root = std::fs::canonicalize(directory.0.join("root")).unwrap();
         let nested = std::fs::canonicalize(nested).unwrap();
         let projects = [ProjectId::new(), ProjectId::new()];
-        let state = AppState::new(AppPaths::new(directory.0.join("data")));
+        let trash = Arc::new(DirectoryTrash::new(directory.0.join("trash")));
+        let state = AppState::with_trash(AppPaths::new(directory.0.join("data")), trash.clone());
         for (id, root) in projects.iter().zip([&root, &nested]) {
             state.projects.write().insert(id.clone(), Project { id: id.clone(), root: root.to_str().unwrap().into(), name: "synthetic explorer delete".into(), capabilities: Vec::new(), root_missing: false, last_opened_at: 0.0, display: Default::default() });
             state.layouts.write().insert(id.clone(), taide_layout::service::default_layout());
@@ -486,6 +488,10 @@ fn 실제_탐색기_삭제는_확정한_dirty를_회수하고_선택프로젝트
         assert!(prepared && committed);
         assert!(!activity.unwrap().is_active());
         assert_eq!(std::fs::read_to_string(&other).unwrap(), "keep");
+        let trashed = trash.moved().unwrap();
+        assert_eq!(trashed.len(), 1);
+        assert_eq!(trashed[0].file_name(), path.file_name());
+        assert_eq!(std::fs::read_to_string(&trashed[0]).unwrap(), "disk");
         let rejected = Request { project: projects[0].clone(), path: root.to_str().unwrap().into(), name: "root".into() };
         let (sender, _receiver) = tokio::sync::mpsc::channel(1);
         let repaint: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
@@ -495,6 +501,7 @@ fn 실제_탐색기_삭제는_확정한_dirty를_회수하고_선택프로젝트
         state.authorize_cli_opened_path(&outside);
         assert!(explorer_delete::apply(&services, Request { project: projects[0].clone(), path: outside.to_str().unwrap().into(), name: "outside.txt".into() }, &sender, &repaint).await.is_err());
         assert_eq!(std::fs::read_to_string(&outside).unwrap(), "outside");
+        assert_eq!(trash.moved().unwrap().len(), 1);
         bridge.disconnect().await.unwrap();
         assert_eq!(tasks.tracked_count(), 0);
     });

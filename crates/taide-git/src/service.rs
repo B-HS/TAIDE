@@ -6,6 +6,7 @@ use git2::build::CheckoutBuilder;
 use git2::Repository;
 use taide_infra::language::{self, LanguageOverlay};
 use taide_infra::redact::mask_known_secrets;
+use taide_infra::trash::Trash;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::file::REFUSED_FILE_BYTES;
 
@@ -183,38 +184,7 @@ pub fn unstage(repo_path: &Path, paths: &[String]) -> AppResult<()> {
     result.map_err(map_git_err)
 }
 
-#[cfg(target_os = "macos")]
-fn trash_untracked_files(workdir: &Path, relatives: &[String]) -> AppResult<()> {
-    use trash::macos::{DeleteMethod, TrashContextExtMacos};
-    use trash::TrashContext;
-
-    let absolute_paths: Vec<PathBuf> = relatives.iter().map(|relative| workdir.join(relative)).collect();
-    let mut context = TrashContext::default();
-    context.set_delete_method(DeleteMethod::NsFileManager);
-    context.delete_all(&absolute_paths).map_err(|error| {
-        AppError::localized(
-            AppErrorKind::Internal,
-            "error.file.trashFailed",
-            format!("failed to move to trash: {error}"),
-        )
-        .with_arg("detail", &error)
-    })
-}
-
-#[cfg(not(target_os = "macos"))]
-fn trash_untracked_files(workdir: &Path, relatives: &[String]) -> AppResult<()> {
-    let absolute_paths: Vec<PathBuf> = relatives.iter().map(|relative| workdir.join(relative)).collect();
-    trash::delete_all(&absolute_paths).map_err(|error| {
-        AppError::localized(
-            AppErrorKind::Internal,
-            "error.file.trashFailed",
-            format!("failed to move to trash: {error}"),
-        )
-        .with_arg("detail", &error)
-    })
-}
-
-pub fn discard(repo_path: &Path, paths: &[String]) -> AppResult<()> {
+pub fn discard(repo_path: &Path, paths: &[String], trash: &dyn Trash) -> AppResult<()> {
     let repo = open_repo(repo_path)?;
     let workdir = repo_workdir(&repo)?;
     let relatives = paths
@@ -230,7 +200,8 @@ pub fn discard(repo_path: &Path, paths: &[String]) -> AppResult<()> {
     });
 
     if !untracked.is_empty() {
-        trash_untracked_files(&workdir, &untracked)?;
+        let absolute_paths: Vec<PathBuf> = untracked.iter().map(|relative| workdir.join(relative)).collect();
+        trash.move_to_trash(&absolute_paths)?;
     }
 
     if tracked.is_empty() {
@@ -2180,6 +2151,9 @@ fn git_command_failed(command: &str, stderr: &str) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use taide_infra::trash::DirectoryTrash;
+
+    const TEST_TRASH_DIR: &str = "taide-test-trash";
 
     #[test]
     fn 실패한_git_명령의_stderr는_message와_detail_양쪽에서_마스킹된다() {
@@ -2222,6 +2196,12 @@ mod tests {
 
         fn path(&self) -> &Path {
             &self.dir
+        }
+
+        /// A trash inside the repository's `.git` directory: outside the working tree, so status
+        /// never lists it, and removed together with the repository.
+        fn trash(&self) -> DirectoryTrash {
+            DirectoryTrash::new(self.dir.join(".git").join(TEST_TRASH_DIR))
         }
 
         fn write_file(&self, relative: &str, content: &str) {
@@ -2525,20 +2505,26 @@ mod tests {
         repo.commit_all("init");
         repo.write_file("a.txt", "modified");
 
-        discard(repo.path(), &["a.txt".to_string()]).expect("discard");
+        let trash = repo.trash();
+        discard(repo.path(), &["a.txt".to_string()], &trash).expect("discard");
 
         let content = std::fs::read_to_string(repo.path().join("a.txt")).unwrap();
         assert_eq!(content, "hello");
+        assert!(trash.moved().unwrap().is_empty());
     }
 
     #[test]
     fn untracked_파일_discard는_휴지통으로_이동해_워킹트리에서_사라진다() {
         let repo = TestRepo::new();
         repo.write_file("a.txt", "hello");
+        let trash = repo.trash();
 
-        discard(repo.path(), &["a.txt".to_string()]).expect("discard");
+        discard(repo.path(), &["a.txt".to_string()], &trash).expect("discard");
 
         assert!(!repo.path().join("a.txt").exists());
+        let moved = trash.moved().unwrap();
+        assert_eq!(moved.len(), 1);
+        assert_eq!(std::fs::read_to_string(&moved[0]).unwrap(), "hello");
     }
 
     #[test]
@@ -2548,11 +2534,15 @@ mod tests {
         repo.commit_all("init");
         repo.write_file("tracked.txt", "modified");
         repo.write_file("untracked.txt", "new");
+        let trash = repo.trash();
 
-        discard(repo.path(), &["tracked.txt".to_string(), "untracked.txt".to_string()]).expect("discard");
+        discard(repo.path(), &["tracked.txt".to_string(), "untracked.txt".to_string()], &trash).expect("discard");
 
         assert_eq!(std::fs::read_to_string(repo.path().join("tracked.txt")).unwrap(), "hello");
         assert!(!repo.path().join("untracked.txt").exists());
+        let moved = trash.moved().unwrap();
+        assert_eq!(moved.len(), 1);
+        assert_eq!(std::fs::read_to_string(&moved[0]).unwrap(), "new");
     }
 
     /// §4-A-10 재현: 상태 행의 `path` 는 `nested/`(트레일링 슬래시)인데 절대경로로 도착한 같은
@@ -2567,9 +2557,13 @@ mod tests {
         let rows = status(repo.path()).expect("status").rows;
         assert_eq!(rows[0].path, "nested/");
 
-        discard(repo.path(), &[rows[0].abs_path.clone()]).expect("discard");
+        let trash = repo.trash();
+        discard(repo.path(), &[rows[0].abs_path.clone()], &trash).expect("discard");
 
         assert!(!repo.path().join("nested").exists());
+        let moved = trash.moved().unwrap();
+        assert_eq!(moved.len(), 1);
+        assert_eq!(std::fs::read_to_string(moved[0].join("a.txt")).unwrap(), "hello");
     }
 
     /// §2 M-1: 상한을 넘는 블롭은 `Odb::read_header` 가 읽은 헤더만으로 거절되어야 하고, 상한과

@@ -313,6 +313,7 @@ assert!(application.take_result().is_ok());
 - 2는 vendored eframe Cargo 파일 변경이라 P18 허락이 필요합니다. 허락 전에는 1만 하고 행 비고에 "셀 공유 검사 대기(P18)"를 적습니다.
 - 실기는 배치 31(P23, 사용자 GUI 실행).
 - 갱신(2026-11-09): (d) 1번 완료. `window_state::exit_result`·`WINDOW_NOT_CREATED`를 `APP/window-state.rs`로 옮기고 `main.rs`가 호출합니다. 검사는 (e) 1의 이름 그대로 4사례 + 생성 실패와 eframe 오류가 함께일 때 생성 실패 우선을 단언합니다(`window_state::tests` 14 통과). 2번(셀 공유 검사)은 P18 대기라 행은 partial입니다(`docs/quality-assurance/2026-11-09-native-lane-misc-aux-window.md`).
+- 갱신(2026-11-30): 셀 공유 검사를 앱 crate 통합 검사로 옮기는 방법도 불가능함을 확인했습니다(`EframeWinitApplication`·`WinitAppWrapper` 비공개, `create_native`는 winit `EventLoop` 필요, macOS winit는 주 스레드 밖 생성에서 panic하고 libtest는 별도 스레드, `harness = false`는 manifest 변경, 셀은 창 생성 뒤 채워짐). P18 대기 그대로입니다(`docs/quality-assurance/2026-11-30-native-lane-misc-decisions-table-a11y-aux-input.md` 3.4절).
 
 ---
 
@@ -395,6 +396,8 @@ assert!(application.take_result().is_ok());
 - 실기는 배치 31(P23).
 - 갱신(2026-11-09): (d) 1(theme preview)·2(WKWebView 배치)는 구현·검사했습니다. 1은 교환 함수를 `swap_presentation_appearances`, 창별 교환을 `begin/finish_window_appearances`로 두었고 캐시는 테마 재적재 응답 성공 때 비웁니다. 2는 vendored eframe에 창 핸들(`immediate_viewport_window`)만 추가했고 placement를 `WindowPass.auxiliary_web_placements`로 그 창 콜백에 넘깁니다. 부모 창이 없으면(glow·headless) 메인 sync 실패처럼 renderer 실패로 둡니다. 3(터미널 raw input)은 하지 않았습니다. 이 절의 설계가 빠뜨린 점: `terminal_surface` `capture_mouse`(2166·2182행)와 wheel 경로(2425행)가 `context.viewport_id()`·`context.layer_id_at(..)`를 써서 hook 시점에는 부모(ROOT) viewport의 layer를 봅니다. egui에는 viewport를 지정한 최상위 layer 조회 공개 API가 없어(`Context::layer_id_at`·`Memory::areas`는 현재 viewport만) vendored egui-input에 읽기 전용 조회를 더할지 결정이 필요합니다(결정 6 A는 eframe만 허용). 행은 partial입니다(`docs/quality-assurance/2026-11-09-native-lane-misc-aux-window.md`).
 - 갱신(2026-11-09, 리뷰 반영): 2의 자동 검사는 headless라 부모 창 없는 실패 경로(`AUXILIARY_WEB_PARENT_UNAVAILABLE`)·배치 라우팅·창 닫힘 해제까지입니다. 자식 WKWebView가 생겨 그 창 bounds에 놓이는 성공 경로는 코드 확인과 실기(P23)에 남습니다. 그 App 검사는 늦은 감시 사건이 주입 source를 지우면 다시 주입해 관찰하도록 고쳤습니다(같은 QA 7절).
+- 갱신(2026-11-30): 3(터미널 raw input)과 4(dialog 부모 창)를 메인 채택 결정 3·4대로 구현했고 행은 complete입니다. 3은 (d) 3의 eframe hook 대신 egui `Plugin::input_hook`(`terminal_surface::ImmediateInput`)을 썼습니다. 그 창 pass 직전에 그 창 view를 hook에 빌려주고(`Views::detach_immediate`) 콜백 첫 줄과 호출 뒤에 되돌립니다(`attach_immediate`). layer 판정은 vendored egui-input `Context::layer_id_at_for(viewport, pos)`(읽기 전용)입니다. `raw_frame`은 viewport별로 바꿨습니다. 4는 registry `tauri-plugin-dialog-2.7.2` `commands.rs` 121-131·220-231(호출 창을 `set_parent`)대로 `file_dialogs::parented`가 그 창 pass이면 `immediate_viewport_window()`를 부모로 씁니다. 하니스 주의: ROOT `RawInput.viewports`에 보조 viewport가 없으면 `release_focus`가 보조 창 view를 매 frame 지우므로, 보조 창 터미널 상태를 보는 검사는 eframe처럼 ROOT 입력에 보조 viewport를 넣어야 합니다. 근거 `docs/quality-assurance/2026-11-30-native-lane-misc-decisions-table-a11y-aux-input.md`.
+- 갱신(2026-11-30, 리뷰 반영): 보조 창 ⌘S 무동작 결함(`domains/editor.rs` `request_tab_save`가 메인 트리에서만 탭을 찾음)을 `all_roots`로 고쳤고, 실제 App 검사 1건이 보조 창 파일 저장과 보조 창 untitled Save As picker가 그 창 pass 안에서 불림을 확인합니다(4의 부모 창 선택 전제). 탭 닫기 확인 대화상자는 `overlay_viewport` pass에서 그려져 그 Save As도 대화상자를 연 창 pass에서 열립니다. 같은 QA 8절.
 
 ---
 

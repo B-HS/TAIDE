@@ -743,6 +743,8 @@ editor-72 · Markdown 미리보기 분할 · **partial**(`MATRIX` 271줄: "결�
 
 갱신(2026-11-09, preview-2 리뷰 반영): 7의 펼침 상태가 옛 fingerprint 항목을 남겨 옛 내용 복귀·탭 전환·미리보기 껐다 켜기 뒤 되살아나던 결함을 고쳤습니다. 이제 상태는 `DetailsState { fingerprint, 마지막 pass, 펼침 }`로 매 프레임 덮어쓰고, 직전 pass에 같은 내용으로 그리지 않았으면 `open` 속성으로 시작합니다((d) 7의 "내용이 바뀌면 초기화"에 원본의 unmount(`editor-pane.tsx` 501~508줄)를 더한 수명). summary는 줄 전체 클릭, Enter/Space, AccessKit DisclosureTriangle·expanded를 갖습니다. 남은 것은 위와 같습니다(9의 표 역할). 근거 `QA/2026-11-09-native-lane-misc-preview-2.md` 7절.
 
+갱신(2026-11-30): 9의 표 역할 구현(메인 채택 결정 2). `UI/editor-markup-table.rs` `show`가 행마다 자식 Ui(Row, 행 번호)와 그 안의 셀 Ui(`th`는 ColumnHeader, 그 밖 Cell, 행·열 번호·병합 수)를 만들고 표 block Ui는 Table(행·열 수)입니다. 머리 셀 판정은 `ED/documentation.rs` `TableCell.header`(parser가 `th`로 설정). (d) 9의 `accesskit_node_builder` 방식과 같고 vendored egui 비공개 API는 쓰지 않았습니다. 기존 표 `[U]` 그대로 통과, 신규 `[U]`1·`[C]`1·`[A]`1, 행 complete(남은 것은 실기). 근거 `QA/2026-11-30-native-lane-misc-decisions-table-a11y-aux-input.md`.
+
 #### (b) 원본 동작
 - 분할·토글: `TS/widgets/editor-pane/editor-pane.tsx` 494~510·548~564줄(`showPreviewPanel = isMarkdown && showMarkdownPreview` 494줄, `<MarkdownPreview html={renderMarkdownToSafeHtml(...)} />` 505줄), 명령 `editor.toggleMarkdownPreview`(`LOC` ko 78줄), 오류 문구 `editor.markdownPreviewError`(79줄). 지연 갱신은 `TS/widgets/editor-pane/use-editor-markdown-preview.ts`(`previewTimeoutRef`).
 - 렌더: `TS/shared/lib/markdown.ts` `marked(source)` → `DOMPurify.sanitize`. DOMPurify 기본 허용 태그에 `details`·`summary`·`input`이 들어 있습니다(`<ROOT>/node_modules/dompurify/dist/purify.es.mjs`).
@@ -839,6 +841,8 @@ preview-5 · 외부 저장·이동·삭제 시 미리보기 갱신/무효화 · 
 갱신(2026-11-09): PDF(2026-11-04)에 이어 HTML 외부 수정 `[A]`(무효화·새 token 재요청)와 앱 안 rename `[A]`(새 경로 texture·Editor override 이동)를 추가했고 결함은 없었습니다. lib 검사의 helper 경로(`<임시>/bin/taide`)가 없어 HTML source는 준비되지 않으므로 새 내용 바이트 확인은 통합 검사 수준으로 남습니다. 남은 것: 그 바이트 확인, 앱 안 삭제(P10). 근거 `QA/2026-11-09-native-lane-misc-preview.md`.
 
 갱신(2026-11-09, preview-2): 바이트 확인은 `APPT/preview-web-refresh.rs`(helper 실행 파일 + loopback 서버, 외부 저장 뒤 token+1 응답이 새 내용)로 닫았고 결함은 없었습니다. 남은 것: 앱 안 삭제(P10). 근거 `QA/2026-11-09-native-lane-misc-preview-2.md`.
+
+갱신(2026-11-30): (d) 4번의 "주입 경로 없음"은 메인 채택 결정 1로 해소됐습니다(`AppState.trash` 포트, 검사는 `DirectoryTrash`). 앱 안 삭제 `[A]` `실제_app_앱_안_삭제는_모든_뷰의_미리보기_탭을_닫고_캐시를_놓으며_다른_이미지는_남긴다`가 통과해 **complete**이고 결함은 없었습니다. 실제 macOS 휴지통 이동은 실기 항목입니다. 근거 `QA/2026-11-30-native-lane-misc-decisions-trash-port.md`.
 
 #### (b) 원본 동작
 - 외부 변경: `fs:changed`의 경로에 해당하는 `FILE.RAW`·`FILE.CONTENT`를 `fromApp`과 무관하게 무효화합니다(`TS/app/providers/ipc-sync-provider.tsx` 489~496줄 `invalidateQueries({ queryKey: QUERY_KEY.FILE.ALL, predicate: … isFilePathQueryForChangedPaths … })`, 판정 함수 26~51줄) → 미리보기가 다시 읽습니다.

@@ -86,11 +86,17 @@ const FORMAT_LIMITS: css_format::Limits = css_format::Limits {
 };
 
 pub(crate) fn dialect(snapshot: &DocumentSnapshot) -> Option<Dialect> {
+    if matches!(snapshot.key, DocumentKey::Virtual(_)) {
+        return None;
+    }
+    symbol_dialect(snapshot)
+}
+
+/// The dialect whose built-in symbols and folds a document gets: every [`dialect`] document and a
+/// diff's virtual documents too, like monaco's CSS worker answers inmemory diff models.
+pub(crate) fn symbol_dialect(snapshot: &DocumentSnapshot) -> Option<Dialect> {
     if snapshot.metadata.tier != FileSizeTier::Normal
-        || matches!(
-            snapshot.key,
-            DocumentKey::AppFile(_) | DocumentKey::Virtual(_)
-        )
+        || matches!(snapshot.key, DocumentKey::AppFile(_))
     {
         return None;
     }

@@ -1,5 +1,7 @@
 #![cfg(all(feature = "native-host", feature = "inspection"))]
 
+use std::sync::Arc;
+
 use egui::{
     Color32, Context, Event, FontId, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Rect,
     Shape, pos2,
@@ -9,9 +11,11 @@ use taide_native_editor::diff_moves::{self, LineMapping, MovedText};
 use taide_native_editor::diff_refine::{self, LineRange, RangeMapping};
 use taide_native_editor::document::{DocumentId, VirtualKey, VirtualSide};
 use taide_native_editor::document_symbols::{DocumentSymbols, Symbol, SymbolKind};
+use taide_native_editor::sticky_model::StickyModel;
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{ScrollPosition, Selection, SelectionSet, ViewId, ViewKey};
 use taide_native_ui::diff_view::{self, Colors, Hunk, Output, Request, Revert, Tokens};
+use taide_native_ui::editor_sticky_scroll::EditorStickyColors;
 use taide_native_ui::editor_surface::{
     EditorAppearance, EditorPresentation, EditorTokens, ExtraZone, NativeEditor,
 };
@@ -72,6 +76,7 @@ const COLORS: Colors = Colors {
     overview_background: Color32::from_rgb(22, 23, 24),
     viewport: Color32::from_rgb(25, 26, 180),
     viewport_hover: Color32::from_rgb(27, 28, 190),
+    editor_shadow: Color32::from_rgb(29, 30, 31),
 };
 const INSERT_CODICON: &str = "\u{ea60}";
 const REMOVE_CODICON: &str = "\u{eb3b}";
@@ -104,6 +109,7 @@ struct Fixture {
     moves: Vec<MovedText>,
     show_moves: bool,
     outline: Option<DocumentSymbols>,
+    sticky_models: [Option<Arc<StickyModel>>; 2],
 }
 
 fn inner_changes(original: &str, modified: &str, hunks: &[Hunk]) -> Vec<RangeMapping> {
@@ -203,6 +209,7 @@ impl Fixture {
             moves: Vec::new(),
             show_moves: false,
             outline: None,
+            sticky_models: [None, None],
         }
     }
 
@@ -236,6 +243,7 @@ impl Fixture {
                             moves: &self.moves,
                             show_moves: self.show_moves,
                             outline: self.outline.as_ref(),
+                            sticky_models: self.sticky_models.clone(),
                             presentation: &self.presentation,
                             colors: COLORS,
                         },
@@ -1969,4 +1977,389 @@ fn 숨긴_줄의_커서가_같은_줄_안에서만_움직여도_그_줄까지_�
         "줄 번호가 같아도 커서 상태가 바뀌면 숨긴 줄을 다시 확인해 위에서 5줄을 펼칩니다"
     );
     assert_eq!(count(&texts, "line 05"), 2);
+}
+
+const LIGHTBULB: &str = "\u{ea61}";
+const BAND_ORIGINAL: &str = "keep\nold one\n\nold three\nkeep2\n";
+const BAND_MODIFIED: &str = "keep\nnew\nkeep2\n";
+const BAND_HUNKS: [Hunk; 1] = [Hunk {
+    old_start: 2,
+    old_lines: 3,
+    new_start: 2,
+    new_lines: 1,
+}];
+const BAND_LINES: &str = "old one\n\nold three\n";
+const BAND_MODIFIED_LINE: std::ops::Range<usize> = 5..9;
+const FIRST_BAND_ROW: f32 = 0.5;
+const EMPTY_BAND_ROW: f32 = 1.5;
+const CODICON_WIDTH: f32 = 16.0;
+const POSITION_TOLERANCE: f32 = 1.0;
+
+fn band_fixture() -> Fixture {
+    let mut fixture = Fixture::with(NARROW, BAND_ORIGINAL, BAND_MODIFIED, BAND_HUNKS.to_vec());
+    fixture.editor.appearance.line_numbers = true;
+    fixture.context.enable_accesskit();
+    fixture
+}
+
+fn text_rects(output: &FullOutput, wanted: &str) -> Vec<Rect> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.text() == wanted => {
+                Some(Rect::from_min_size(text.pos, text.galley.size()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn copied(output: &FullOutput) -> Vec<String> {
+    output
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn focused_label(output: &FullOutput) -> Option<String> {
+    let update = output.platform_output.accesskit_update.as_ref()?;
+    update
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == update.focus)
+        .and_then(|(_, node)| node.label().map(|label| label.to_string()))
+}
+
+impl Fixture {
+    fn release_on(&mut self, position: Pos2) -> (Output, FullOutput) {
+        let button = |pressed| Event::PointerButton {
+            pos: position,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(vec![Event::PointerMoved(position), button(true)]);
+        self.frame(vec![button(false)])
+    }
+
+    fn hover_band(&mut self, band: usize, row: f32) -> (Rect, FullOutput) {
+        let (shown, _) = self.settle();
+        let zone = shown.modified.extra_zones[band].expect("삭제 띠");
+        self.frame(vec![Event::PointerMoved(pos2(
+            shown.modified.geometry.content_rect.center().x,
+            zone.top() + row * LINE_HEIGHT,
+        ))]);
+        let (_, painted) = self.frame(Vec::new());
+        (zone, painted)
+    }
+
+    fn open_lightbulb(&mut self, band: usize, row: f32) -> (Rect, FullOutput) {
+        let (_, painted) = self.hover_band(band, row);
+        let glyph = text_rects(&painted, LIGHTBULB)[0];
+        self.frame(vec![Event::PointerMoved(glyph.center())]);
+        self.release_on(glyph.center());
+        let (_, menu) = self.settle();
+        (glyph, menu)
+    }
+}
+
+#[test]
+fn inline_삭제_띠에_포인터를_올린_줄의_gutter_오른쪽에만_전구를_그린다() {
+    let mut fixture = band_fixture();
+    let (shown, painted) = fixture.settle();
+    assert!(!shown.is_side_by_side);
+    assert!(
+        text_rects(&painted, LIGHTBULB).is_empty(),
+        "띠 밖에서는 그리지 않습니다"
+    );
+    let geometry = shown.modified.geometry.clone();
+    let (zone, painted) = fixture.hover_band(0, EMPTY_BAND_ROW);
+    let glyphs = text_rects(&painted, LIGHTBULB);
+    assert_eq!(glyphs.len(), 1);
+    assert!(
+        (glyphs[0].center().x - (geometry.gutter_rect.right() - CODICON_WIDTH / 2.0)).abs()
+            <= POSITION_TOLERANCE,
+        "gutter 오른쪽 끝 16px 칸입니다"
+    );
+    assert!(
+        (glyphs[0].center().y - (zone.top() + EMPTY_BAND_ROW * LINE_HEIGHT)).abs()
+            <= POSITION_TOLERANCE,
+        "올린 둘째 줄 높이입니다"
+    );
+    fixture.frame(vec![Event::PointerMoved(pos2(
+        geometry.content_rect.center().x,
+        zone.bottom() + FIRST_BAND_ROW * LINE_HEIGHT,
+    ))]);
+    let (_, painted) = fixture.frame(Vec::new());
+    assert!(
+        text_rects(&painted, LIGHTBULB).is_empty(),
+        "띠를 벗어나면 지웁니다"
+    );
+}
+
+#[test]
+fn 전구를_누르면_여러_줄_바뀐_hunk의_메뉴를_첫_항목에_focus해_열고_줄_복사는_빈_줄이면_줄바꿈을_복사한다()
+ {
+    let mut fixture = band_fixture();
+    let (glyph, menu) = fixture.open_lightbulb(0, EMPTY_BAND_ROW);
+    let lines = revert_buttons(&menu, diff_view::COPY_CHANGED_LINES_LABEL);
+    let line_label = format!("{} (3)", diff_view::COPY_CHANGED_LINE_LABEL);
+    let line = revert_buttons(&menu, &line_label);
+    assert_eq!((lines.len(), line.len()), (1, 1));
+    assert!(
+        revert_buttons(&menu, diff_view::REVERT_CHANGE_LABEL).is_empty(),
+        "읽기 전용 수정 쪽에는 되돌리기가 없습니다"
+    );
+    assert!(lines[0].top() > glyph.bottom() && lines[0].top() < line[0].top());
+    assert!(lines[0].left() >= glyph.center().x - POSITION_TOLERANCE);
+    assert_eq!(
+        focused_label(&menu).as_deref(),
+        Some(diff_view::COPY_CHANGED_LINES_LABEL)
+    );
+
+    let (_, released) = fixture.release_on(line[0].center());
+    assert_eq!(copied(&released), vec!["\n".to_owned()]);
+    let (_, closed) = fixture.settle();
+    assert!(
+        revert_buttons(&closed, diff_view::COPY_CHANGED_LINES_LABEL).is_empty(),
+        "항목을 누르면 닫힙니다"
+    );
+
+    let (_, menu) = fixture.open_lightbulb(0, FIRST_BAND_ROW);
+    let line_label = format!("{} (2)", diff_view::COPY_CHANGED_LINE_LABEL);
+    assert_eq!(revert_buttons(&menu, &line_label).len(), 1);
+    let lines = revert_buttons(&menu, diff_view::COPY_CHANGED_LINES_LABEL);
+    let (_, released) = fixture.release_on(lines[0].center());
+    assert_eq!(copied(&released), vec![BAND_LINES.to_owned()]);
+}
+
+#[test]
+fn 쓰기_가능한_수정_쪽의_전구_메뉴는_hunk를_되돌리는_편집을_돌려주고_한_줄_삭제는_줄_항목_없이_그_줄을_복사한다()
+ {
+    let mut fixture = band_fixture();
+    fixture.modified_writable = true;
+    let (_, menu) = fixture.open_lightbulb(0, FIRST_BAND_ROW);
+    let revert = revert_buttons(&menu, diff_view::REVERT_CHANGE_LABEL);
+    assert_eq!(revert.len(), 1);
+    let revisions = fixture.revisions();
+    let (shown, _) = fixture.release_on(revert[0].center());
+    assert_eq!(
+        shown.revert,
+        Some(Revert {
+            revisions,
+            edits: vec![(BAND_MODIFIED_LINE, BAND_LINES.to_owned())],
+        })
+    );
+    assert_eq!(
+        fixture.revisions(),
+        revisions,
+        "편집은 호출 측이 적용합니다"
+    );
+
+    let mut fixture = writable(NARROW);
+    fixture.editor.appearance.line_numbers = true;
+    let (_, menu) = fixture.open_lightbulb(1, FIRST_BAND_ROW);
+    let deleted = revert_buttons(&menu, diff_view::COPY_DELETED_LINE_LABEL);
+    assert_eq!(deleted.len(), 1);
+    assert!(
+        revert_buttons(
+            &menu,
+            &format!("{} (4)", diff_view::COPY_DELETED_LINE_LABEL)
+        )
+        .is_empty(),
+        "한 줄 삭제는 줄 항목이 없습니다"
+    );
+    assert_eq!(
+        revert_buttons(&menu, diff_view::REVERT_CHANGE_LABEL).len(),
+        1
+    );
+    let (_, released) = fixture.release_on(deleted[0].center());
+    assert_eq!(copied(&released), vec!["four\n".to_owned()]);
+}
+
+const EDITOR_SHADOW_EDGE_OPACITY: f32 = 0.66;
+
+fn shadow_spans(output: &FullOutput) -> Vec<(f32, f32)> {
+    let shade = COLORS
+        .editor_shadow
+        .gamma_multiply(EDITOR_SHADOW_EDGE_OPACITY);
+    let mut spans = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Mesh(mesh) => {
+                let edge = mesh.vertices.iter().find(|vertex| vertex.color == shade)?;
+                let far = mesh
+                    .vertices
+                    .iter()
+                    .find(|vertex| vertex.color == Color32::TRANSPARENT)?;
+                Some((edge.pos.x, far.pos.x))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    spans.sort_by(|left, right| left.0.total_cmp(&right.0));
+    spans
+}
+
+#[test]
+fn 좌우_보기는_수정_편집기가_원본_쪽으로_그림자를_드리우고_revert_열이_있으면_원본도_열_위로_드리운다()
+ {
+    let mut fixture = Fixture::new(WIDE);
+    let (_, painted) = fixture.settle();
+    let split = CONTENT_WIDTH * diff_view::DEFAULT_SPLIT;
+    assert_eq!(
+        shadow_spans(&painted),
+        vec![(split, split - diff_view::EDITOR_SHADOW_WIDTH)]
+    );
+
+    let mut fixture = writable(WIDE);
+    let (shown, painted) = fixture.settle();
+    let gutter = shown.revert_gutter.expect("revert 열");
+    assert_eq!(
+        shadow_spans(&painted),
+        vec![
+            (
+                gutter.left(),
+                gutter.left() + diff_view::EDITOR_SHADOW_WIDTH
+            ),
+            (split, split - diff_view::EDITOR_SHADOW_WIDTH),
+        ]
+    );
+
+    fixture.screen = NARROW;
+    let (_, painted) = fixture.settle();
+    assert!(
+        shadow_spans(&painted).is_empty(),
+        "inline에는 그림자가 없습니다"
+    );
+}
+
+const STICKY_BACKGROUND: Color32 = Color32::from_rgb(32, 33, 34);
+const STICKY_ROWS: usize = 30;
+const STICKY_CHANGED_ROW: usize = 25;
+const STICKY_SCROLL: f32 = 5.0 * LINE_HEIGHT;
+
+fn sticky_text(head: &str, indent: &str, changed: bool) -> String {
+    std::iter::once(format!("{head}\n"))
+        .chain((2..=STICKY_ROWS).map(|row| {
+            if changed && row == STICKY_CHANGED_ROW {
+                format!("{indent}ROW{row:02}\n")
+            } else {
+                format!("{indent}row{row:02}\n")
+            }
+        }))
+        .collect()
+}
+
+fn sticky_fixture(head: &str, indent: &str) -> Fixture {
+    let hunks = vec![Hunk {
+        old_start: STICKY_CHANGED_ROW as u32,
+        old_lines: 1,
+        new_start: STICKY_CHANGED_ROW as u32,
+        new_lines: 1,
+    }];
+    let mut fixture = Fixture::with(
+        WIDE,
+        &sticky_text(head, indent, false),
+        &sticky_text(head, indent, true),
+        hunks,
+    );
+    fixture.presentation.options.sticky_colors = Some(EditorStickyColors {
+        background: STICKY_BACKGROUND,
+        border: Color32::from_rgb(35, 36, 37),
+        hover: Color32::from_rgb(38, 39, 40),
+        shadow: Color32::TRANSPARENT,
+    });
+    fixture
+}
+
+impl Fixture {
+    fn scroll_modified(&mut self, top: f32) {
+        let view = self.store.views().get(self.modified).unwrap().clone();
+        self.store
+            .set_view_state(
+                self.modified,
+                view.selection,
+                ScrollPosition { x: 0.0, y: top },
+                view.folds,
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn 숨김_설정이_꺼진_diff는_양쪽_편집기에_sticky_scroll을_그리고_켜면_그리지_않는다() {
+    let mut fixture = sticky_fixture("outer", "    ");
+    let (_, painted) = fixture.settle();
+    assert!(
+        filled_rects(&painted, STICKY_BACKGROUND).is_empty(),
+        "맨 위에서는 고정 줄이 없습니다"
+    );
+    fixture.scroll_modified(STICKY_SCROLL);
+    let (_, painted) = fixture.settle();
+    let split = CONTENT_WIDTH * diff_view::DEFAULT_SPLIT;
+    let backgrounds = filled_rects(&painted, STICKY_BACKGROUND);
+    assert_eq!(
+        backgrounds.len(),
+        2,
+        "원본·수정 쪽 모두 들여쓰기 모델로 outer를 고정합니다"
+    );
+    assert!(backgrounds.iter().any(|rect| rect.left() < split));
+    assert!(backgrounds.iter().any(|rect| rect.left() > split));
+    assert_eq!(count(&painted_texts(&painted), "outer"), 2);
+
+    fixture.hide_unchanged = true;
+    let (_, painted) = fixture.settle();
+    assert!(
+        filled_rects(&painted, STICKY_BACKGROUND).is_empty(),
+        "미변경 영역 숨김이 켜지면 sticky scroll을 끕니다"
+    );
+}
+
+#[test]
+fn diff_sticky_scroll은_그_쪽_문서를_설명하는_심볼_모델을_들여쓰기보다_먼저_쓴다() {
+    let mut fixture = sticky_fixture("head", "");
+    let document = fixture
+        .store
+        .views()
+        .get(fixture.modified)
+        .unwrap()
+        .document;
+    let snapshot = fixture.store.documents().snapshot(document).unwrap();
+    let end = snapshot.rope.len_bytes() - 1;
+    let model = DocumentSymbols::from_symbols(
+        &snapshot,
+        vec![Symbol {
+            name: "head".into(),
+            detail: String::new(),
+            kind: SymbolKind::FUNCTION,
+            tags: Vec::new(),
+            parent: None,
+            container_label: String::new(),
+            bytes: 0..end,
+            selection: 0.."head".len(),
+        }],
+    )
+    .unwrap()
+    .sticky_model()
+    .cloned();
+    fixture.sticky_models = [model.clone(), model];
+    fixture.scroll_modified(STICKY_SCROLL);
+    let (_, painted) = fixture.settle();
+    let split = CONTENT_WIDTH * diff_view::DEFAULT_SPLIT;
+    let backgrounds = filled_rects(&painted, STICKY_BACKGROUND);
+    assert_eq!(
+        backgrounds.len(),
+        1,
+        "들여쓰기가 없는 원본 쪽은 수정 문서 모델을 쓰지 않습니다"
+    );
+    assert!(backgrounds[0].left() > split);
+    assert_eq!(count(&painted_texts(&painted), "head"), 1);
 }

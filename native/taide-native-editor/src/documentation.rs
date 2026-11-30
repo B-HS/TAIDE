@@ -98,6 +98,9 @@ pub struct TableCell {
     pub row_span: usize,
     pub alignment: Alignment,
     pub blocks: Option<Vec<Block>>,
+    /// Whether the cell is a `<th>`, which the preview exposes to accessibility as a column
+    /// header instead of a data cell.
+    pub header: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

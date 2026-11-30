@@ -1258,8 +1258,34 @@ pub struct Views {
     attaching_geometry: HashMap<TabId, Arc<Mutex<WindowSize>>>,
     geometry: HashMap<String, Arc<Mutex<WindowSize>>>,
     resizing: HashSet<String>,
-    raw_frame: Option<(egui::ViewportId, u64)>,
+    raw_frames: HashMap<egui::ViewportId, u64>,
     pointer_sequence: u64,
+}
+
+/// egui input hook that runs terminal mouse and wheel capture on an immediate (auxiliary)
+/// viewport's raw input before that viewport's pass reads it, like [`Views::raw_input`] does for
+/// the root viewport through `eframe::App::raw_input_hook`.
+///
+/// [`Views::detach_immediate`] lends it the views of one viewport right before
+/// `show_viewport_immediate`, and [`Views::attach_immediate`] takes them back inside that
+/// viewport's callback.
+#[derive(Default)]
+pub(crate) struct ImmediateInput {
+    detached: Option<(egui::ViewportId, Views)>,
+}
+
+impl egui::Plugin for ImmediateInput {
+    fn debug_name(&self) -> &'static str {
+        "taide_terminal_immediate_input"
+    }
+
+    fn input_hook(&mut self, context: &egui::Context, input: &mut egui::RawInput) {
+        if let Some((viewport, views)) = &mut self.detached
+            && *viewport == input.viewport_id
+        {
+            views.capture_raw_input(context, input, 0);
+        }
+    }
 }
 
 pub struct Request<'surface> {
@@ -2157,13 +2183,13 @@ impl Views {
     fn capture_mouse(
         &mut self,
         context: &egui::Context,
+        viewport: egui::ViewportId,
         order: EventOrder,
         position: egui::Pos2,
         event: &Event,
         modifiers: egui::Modifiers,
         is_pointer_down: bool,
     ) -> bool {
-        let viewport = context.viewport_id();
         let frame = order.frame;
         let is_wheel = matches!(event, Event::MouseWheel { .. });
         let is_capture = matches!(
@@ -2179,7 +2205,7 @@ impl Views {
                         .as_ref()
                         .is_some_and(|target| target.enabled)
             });
-        let layer = context.layer_id_at(position);
+        let layer = context.layer_id_at_for(viewport, position);
         let mut candidates = self.views.iter_mut().filter(|((owner, _, _), view)| {
             *owner == viewport
                 && view.wheel_target.as_ref().is_some_and(|target| {
@@ -2297,7 +2323,7 @@ impl Views {
             .views
             .entry((viewport, pane.clone(), tab.clone()))
             .or_default();
-        view.is_wheel_routed = self.raw_frame == Some((viewport, frame));
+        view.is_wheel_routed = self.raw_frames.get(&viewport) == Some(&frame);
         view
     }
 
@@ -2330,8 +2356,59 @@ impl Views {
         input: &mut egui::RawInput,
         replayed_events: usize,
     ) {
+        if context.viewport_id() != input.viewport_id {
+            return;
+        }
+        self.capture_raw_input(context, input, replayed_events);
+    }
+
+    /// Lends the views of the immediate viewport `viewport` to the [`ImmediateInput`] hook, so the
+    /// raw input eframe takes for that viewport inside `show_viewport_immediate` is captured
+    /// before egui reads it. Nothing is lent when the hook is not registered.
+    pub(crate) fn detach_immediate(&mut self, context: &egui::Context, viewport: egui::ViewportId) {
+        self.attach_immediate(context);
+        let (lent, kept) = std::mem::take(&mut self.views)
+            .into_iter()
+            .partition(|((owner, _, _), _)| *owner == viewport);
+        self.views = kept;
+        self.raw_frames.remove(&viewport);
+        let mut lent = Some((
+            viewport,
+            Views {
+                views: lent,
+                pointer_sequence: self.pointer_sequence,
+                ..Default::default()
+            },
+        ));
+        context.with_plugin(|hook: &mut ImmediateInput| hook.detached = lent.take());
+        if let Some((_, views)) = lent {
+            self.views.extend(views.views);
+        }
+    }
+
+    /// Takes back the views lent by [`Self::detach_immediate`] with the mouse and wheel packets
+    /// the hook captured. Calling it again, or when nothing is lent, does nothing.
+    pub(crate) fn attach_immediate(&mut self, context: &egui::Context) {
+        let Some(Some((viewport, views))) =
+            context.with_plugin(|hook: &mut ImmediateInput| hook.detached.take())
+        else {
+            return;
+        };
+        self.views.extend(views.views);
+        self.pointer_sequence = self.pointer_sequence.max(views.pointer_sequence);
+        if let Some(frame) = views.raw_frames.get(&viewport) {
+            self.raw_frames.insert(viewport, *frame);
+        }
+    }
+
+    fn capture_raw_input(
+        &mut self,
+        context: &egui::Context,
+        input: &mut egui::RawInput,
+        replayed_events: usize,
+    ) {
         let viewport = input.viewport_id;
-        if context.viewport_id() != viewport || replayed_events > input.events.len() {
+        if replayed_events > input.events.len() {
             return;
         }
         let mut pointer = context.input_for(viewport, |input| input.pointer.hover_pos());
@@ -2341,7 +2418,7 @@ impl Views {
                 view.mouse.frame = frame;
             }
         }
-        self.raw_frame = Some((viewport, frame));
+        self.raw_frames.insert(viewport, frame);
         let mut modifiers = context.input_for(viewport, |input| input.modifiers);
         let mut buttons = context.input_for(viewport, |input| {
             [
@@ -2405,6 +2482,7 @@ impl Views {
             if let Some(position) = pointer
                 && self.capture_mouse(
                     context,
+                    viewport,
                     order,
                     position,
                     event,
@@ -2422,7 +2500,7 @@ impl Views {
                     let Some(position) = pointer else {
                         return true;
                     };
-                    let layer = context.layer_id_at(position);
+                    let layer = context.layer_id_at_for(viewport, position);
                     let mut candidates = self.views.iter_mut().filter(|((owner, _, _), view)| {
                         *owner == viewport
                             && view.wheel_target.as_ref().is_some_and(|target| {
@@ -2718,6 +2796,8 @@ impl Views {
         }
         self.views
             .retain(|(owner, _, _), _| *owner == viewport || live.contains(owner));
+        self.raw_frames
+            .retain(|owner, _| *owner == viewport || live.contains(owner));
         self.keymaps
             .retain(|owner| owner == viewport || live.contains(&owner));
     }
@@ -7348,9 +7428,8 @@ mod tests {
         let second_key = (egui::ViewportId::ROOT, PaneId::new(), TabId::new());
         let mut views = Views::default();
         let frame = |views: &mut Views, enabled, hidden: bool| {
-            let expected_route = views.raw_frame.is_some_and(|(viewport, frame)| {
-                viewport == egui::ViewportId::ROOT && frame == context.cumulative_frame_nr()
-            });
+            let expected_route = views.raw_frames.get(&egui::ViewportId::ROOT)
+                == Some(&context.cumulative_frame_nr());
             let mut output = context.run_ui(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(WIDTH, HEIGHT))),

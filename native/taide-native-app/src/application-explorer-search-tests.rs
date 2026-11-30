@@ -777,3 +777,111 @@ fn 실제_app_삭제_뒤_부모_갱신이_실패하면_오류_toast로_알린다
         |application, _| errors(application) > before,
     );
 }
+
+fn label_rects(output: &egui::FullOutput, label: &str) -> Vec<egui::Rect> {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map(|update| {
+            update
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.label() == Some(label))
+                .filter_map(|(_, node)| node.bounds())
+                .map(|bounds| {
+                    egui::Rect::from_min_max(
+                        egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                        egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn focused_label(output: &egui::FullOutput) -> Option<String> {
+    let update = output.platform_output.accesskit_update.as_ref()?;
+    update
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == update.focus)
+        .and_then(|(_, node)| node.label())
+        .map(str::to_owned)
+}
+
+/// Waits until the explorer delete alert for `name` is past its sizing pass (its cancel button holds
+/// the first focus) and returns where its destructive button is drawn.
+pub(super) fn delete_dialog_confirm(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    name: &str,
+) -> egui::Rect {
+    use super::search_panel_tests::message;
+    let title = message(
+        application,
+        "explorer.deleteConfirmTitle",
+        &[("name", name)],
+    );
+    let cancel = message(application, "common.cancel", &[]);
+    let delete = message(application, "explorer.delete", &[]);
+    let output = step_until(application, context, "delete dialog", |_, output| {
+        texts(output).contains(&title)
+            && focused_label(output).as_deref() == Some(cancel.as_str())
+            && label_rects(output, &delete).len() == 1
+    });
+    label_rects(&output, &delete)[0]
+}
+
+#[test]
+fn 실제_app_행_메뉴_삭제는_확인한_뒤에만_항목을_휴지통으로_옮기고_부모를_다시_읽는다() {
+    use super::project_rail_tests::isolated_trash;
+    use super::search_panel_tests::{click, message, project_state};
+    const DELETED_TEXT: &str = "a\n";
+    const KEPT_TEXT: &str = "b\n";
+    let (mut fixture, state, project, _, root) = project_state(
+        "explorer-delete-trash",
+        &[(MAIN_FILE, DELETED_TEXT), (AUX_FILE, KEPT_TEXT)],
+        false,
+    );
+    let root = std::fs::canonicalize(root).unwrap();
+    state.projects.write().get_mut(&project).unwrap().root = root.to_str().unwrap().into();
+    state.session.write().projects = vec![project_ref(&project, &root, "alpha")];
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let trash = isolated_trash(&application.services.state);
+    let delete = message(application, "explorer.delete", &[]);
+    let title = message(
+        application,
+        "explorer.deleteConfirmTitle",
+        &[("name", MAIN_FILE)],
+    );
+    choose_row_menu(application, &context, MAIN_FILE, &delete);
+    let confirm = delete_dialog_confirm(application, &context, MAIN_FILE);
+    assert!(root.join(MAIN_FILE).exists());
+    assert!(trash.moved().unwrap().is_empty());
+
+    click(application, &context, confirm);
+    step_until(application, &context, "deleted", |application, output| {
+        !application.explorer_search_state.deleting_entry
+            && !root.join(MAIN_FILE).exists()
+            && !texts(output).contains(&title)
+            && sidebar_node(output, MAIN_FILE).is_none()
+            && sidebar_node(output, AUX_FILE).is_some()
+    });
+    let moved = trash.moved().unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].file_name(), Some(std::ffi::OsStr::new(MAIN_FILE)));
+    assert_eq!(std::fs::read_to_string(&moved[0]).unwrap(), DELETED_TEXT);
+    assert_eq!(
+        std::fs::read_to_string(root.join(AUX_FILE)).unwrap(),
+        KEPT_TEXT
+    );
+    assert!(
+        !application
+            .toasts
+            .inspection()
+            .iter()
+            .any(|toast| toast.kind == taide_native_ui::toast::Kind::Error)
+    );
+}
