@@ -981,6 +981,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) editor 영역 새 행(미등록)과 editor-57 색 선택기 UI. 실제 클립보드 읽기(pasteAsText 실기)는 사용자 허락 항목이고 자동 검사는 주입 포트(`HostBridge::connect_with_clipboard`류, `APP/host.rs` 95)만.
 - 갱신(2026-11-30): commands-actions lane이 gotoLine·quickOutline·inPlaceReplace 2·toggleTabFocusMode·pasteAs·pasteAsText·구문 강조 복사(editor-92·93)를 연결해 Unavailable이 5개(색 선택기 1 + 결정 2 A 4: hover verbosity 2·goToLocation·showExcludeOptions)로 줄었습니다. 43은 색 선택기(editor-91, editor-color lane)만 남은 partial입니다. 표와 다른 실제: inPlaceReplace `1.5` 다음 값은 원본 oracle로 `2.5`(마지막 소수 자리가 아니라 항상 ±1, 소수 자릿수만 유지), pasteAs는 원본 웹 경로대로 picker 없이 일반 붙여넣기. QA `docs/quality-assurance/2026-11-30-native-lane-commands-actions-editor-actions.md`.
 - 갱신(2026-11-30, 리뷰 반영): inPlaceReplace 다중 커서는 원본 `Cursor.executeCommand`처럼 주 커서만 남기고, 구문 강조 복사의 토큰 누락(항상 단색)을 고쳤으며 App 검사를 토큰 색 span 단언으로 강화했습니다. 키바인딩 편집기 비활성 범위에 `Enablement::WebviewDiagnostics` 명령 2개를 넣을지는 메인 확인 대기입니다. 같은 QA 7절.
+- 갱신(2026-11-30, followups lane): 색 선택기 `showOrFocusStandaloneColorPicker`를 연결해(editor-91) Unavailable은 결정 2 A 원본 무동작 4개뿐이고 43은 **complete**입니다. 메인 채택 결정으로 `Enablement::WebviewDiagnostics` 명령 2개(`terminal.copyImeDebug`·`app.showPerfSnapshot`)도 키바인딩 편집기 비활성 행에 넣었습니다(`UI/keybinding-catalog.rs` `Row.is_unavailable`). QA `docs/quality-assurance/2026-11-30-native-lane-followups-color-command.md`.
 
 ---
 

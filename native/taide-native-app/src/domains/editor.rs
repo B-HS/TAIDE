@@ -1602,6 +1602,22 @@ impl NativeApplication {
                 taide_native_ui::editor_surface::toggle_tab_focus_mode(context);
                 context.request_repaint();
             }
+            Intent::ShowOrFocusStandaloneColorPicker { tab } => {
+                let Some((_, owner)) =
+                    self.focused_editor_source(context, &tab, keymap_documents.get(&tab).copied())
+                else {
+                    return;
+                };
+                if let Err(error) = self.editor_state.colors.show_or_focus_standalone(
+                    context,
+                    &mut self.store,
+                    owner,
+                    &self.services.tasks,
+                ) {
+                    self.status = Some(editor_error(error).to_string());
+                }
+                context.request_repaint();
+            }
             Intent::RequestSaveTab(tab) => {
                 let document = keymap_documents.get(&tab).copied();
                 self.request_tab_save(tab, document, frame);
@@ -6115,6 +6131,7 @@ impl AppSurfaces<'_> {
                 location_provider.find_appearance = Some(self.find_appearance);
                 let inlay_hints = inlay_consumer.display(self.store, view);
                 let code_lenses = code_lens_consumer.before(self.store, editor_project, view, view);
+                self.editor_state.colors.hide_standalone_on_escape(ui, view);
                 let output = editor
                     .show_request_with_code_lenses(
                         ui,

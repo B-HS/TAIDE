@@ -320,6 +320,16 @@ fn actual_emmet(original: &str, expected: &str, extension: &str, language: &str)
             .editor_completion
             .candidates(&application.store, view)
     );
+    wait(
+        application,
+        context,
+        "built-in completion settled",
+        |application| {
+            !application
+                .editor_completion
+                .pending(&application.store, view)
+        },
+    );
     let output = paint(application, context, Vec::new());
     assert!(text_contains(
         &output,

@@ -434,6 +434,7 @@ struct Fixture {
     top_padding: f32,
     formatting_inputs: Vec<taide_native_ui::editor_formatting_input::Input>,
     shapes: Vec<egui::epaint::ClippedShape>,
+    color_decorations: Option<taide_native_ui::editor_color_decorators::ColorDecorations>,
 }
 
 impl Fixture {
@@ -512,6 +513,7 @@ impl Fixture {
             top_padding: 0.0,
             formatting_inputs: Vec::new(),
             shapes: Vec::new(),
+            color_decorations: None,
         }
     }
 
@@ -542,6 +544,7 @@ impl Fixture {
             shadow: Color32::BLACK,
         };
         presentation.options.suggest_preview = self.preview;
+        presentation.options.color_decorations = self.color_decorations.clone();
         presentation.options.completion_colors = Some(Colors {
             background: Color32::DARK_GRAY,
             foreground: Color32::WHITE,
@@ -2148,4 +2151,109 @@ fn inline_suggest_toolbar는_hover_지연_뒤_표시하고_항목을_inline_명�
             .selections,
         vec![Selection { anchor: 2, head: 2 }]
     );
+}
+
+#[test]
+fn inline_suggest_toolbar의_hover_영역은_색_시작_바이트의_견본을_넓혀_포함하지_않는다() {
+    use taide_native_editor::decoration::{
+        Decoration, DecorationKind, DecorationLayer, InlineStyle, Stickiness,
+    };
+    use taide_native_ui::editor_color_decorators::ColorDecorations;
+    use taide_native_ui::editor_inline_suggest_toolbar::inspect;
+    const COLOR_TEXT: &str = "#ff0000";
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const SHORT_GHOST: &str = "ab";
+    const SWATCH_HOVER_INSET: f32 = 1.0;
+    let mut fixture = Fixture::new();
+    fixture
+        .store
+        .apply(
+            fixture.document,
+            Transaction {
+                revision: 0,
+                edits: vec![Edit {
+                    bytes: 0..2,
+                    text: COLOR_TEXT.into(),
+                }],
+                group: UndoGroup(0),
+                origin: None,
+                selection_after: None,
+            },
+        )
+        .unwrap();
+    fixture
+        .store
+        .set_view_state(
+            fixture.view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection { anchor: 0, head: 0 }],
+            },
+            ScrollPosition::default(),
+            Vec::new(),
+        )
+        .unwrap();
+    let revision = fixture
+        .store
+        .documents()
+        .snapshot(fixture.document)
+        .unwrap()
+        .revision;
+    fixture.color_decorations = Some(ColorDecorations {
+        document: fixture.document,
+        layer: Arc::new(DecorationLayer::new(
+            revision,
+            0,
+            vec![Decoration {
+                bytes: 0..COLOR_TEXT.len(),
+                kind: DecorationKind::Inline(InlineStyle {
+                    background: Some(RED),
+                    ..Default::default()
+                }),
+                stickiness: Stickiness::AlwaysGrowsWhenTypingAtEdges,
+            }],
+        )),
+    });
+    fixture.completion.inline = Some(SHORT_GHOST.into());
+    fixture.frame(0.0, Vec::new(), &[]);
+    fixture.frame(FRAME_STEP, Vec::new(), &[]);
+    let body = fixture.body.unwrap();
+    let geometry = fixture.editor_geometry.clone().unwrap();
+    let swatches = geometry.color_swatches();
+    assert_eq!(swatches.len(), 1);
+    let (byte, color, swatch) = swatches[0];
+    assert_eq!((byte, color), (0, RED));
+    let caret = geometry.caret_rect(0).unwrap();
+    assert!(caret.left() < swatch.left());
+
+    let mut time = 1.0;
+    for x in [
+        swatch.left() + SWATCH_HOVER_INSET,
+        swatch.center().x,
+        swatch.right() - SWATCH_HOVER_INSET,
+    ] {
+        fixture.frame(
+            time,
+            vec![Event::PointerMoved(pos2(x, swatch.center().y))],
+            &[],
+        );
+        fixture.frame(time + TOOLBAR_SHOW_DELAY + FRAME_STEP, Vec::new(), &[]);
+        fixture.frame(
+            time + TOOLBAR_SHOW_DELAY + FRAME_STEP * 2.0,
+            Vec::new(),
+            &[],
+        );
+        assert!(inspect(&fixture.context, body).is_none(), "{x}");
+        time += 1.0;
+    }
+
+    let ghost = pos2((caret.left() + swatch.left()) / 2.0, swatch.center().y);
+    fixture.frame(time, vec![Event::PointerMoved(ghost)], &[]);
+    fixture.frame(time + TOOLBAR_SHOW_DELAY + FRAME_STEP, Vec::new(), &[]);
+    fixture.frame(
+        time + TOOLBAR_SHOW_DELAY + FRAME_STEP * 2.0,
+        Vec::new(),
+        &[],
+    );
+    assert!(inspect(&fixture.context, body).is_some());
 }

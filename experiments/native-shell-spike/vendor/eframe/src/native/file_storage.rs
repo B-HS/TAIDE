@@ -249,24 +249,3 @@ where
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn directories_storage_dir(app_id: &str) -> Option<PathBuf> {
-        directories::ProjectDirs::from("", "", app_id)
-            .map(|proj_dirs| proj_dirs.data_dir().to_path_buf())
-    }
-
-    #[test]
-    fn storage_path_matches_directories() {
-        use super::storage_dir;
-        for app_id in [
-            "MyApp", "My App", "my_app", "my-app", "My.App", "my/app", "my:app", r"my\app",
-        ] {
-            assert_eq!(directories_storage_dir(app_id), storage_dir(app_id));
-        }
-    }
-}
-

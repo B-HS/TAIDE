@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::application::inlay_hints_tests::{body_view, fixture_with_language, key};
 use crate::application::selection_ranges_tests::run_palette;
-use taide_native_editor::view::{Selection, SelectionSet};
+use taide_native_editor::view::{ScrollPosition, Selection, SelectionSet};
 use taide_native_ui::editor_color_picker::Kind;
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -26,6 +26,30 @@ const CENTER_TOLERANCE: f32 = 0.5;
 const DRAG_START_OFFSET: egui::Vec2 = egui::vec2(20.0, 20.0);
 const CURSOR_INSIDE_COLOR: usize = 2;
 const RED_HEX: &str = "#ff0000";
+const STANDALONE_PICKER: &str = "monaco.editor.action.showOrFocusStandaloneColorPicker";
+const TRAILING_LINES: usize = 200;
+const SCROLLED_LINES: usize = 100;
+
+fn picker_focused(context: &egui::Context, view: ViewId) -> bool {
+    taide_native_ui::editor_color_picker::has_focus(
+        context,
+        egui::Id::new(("native-editor-color-picker", view)),
+    )
+}
+
+fn picker_drawn(context: &egui::Context, view: ViewId) -> bool {
+    context.memory(|memory| {
+        memory.areas().visible_last_frame(&egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new(("native-editor-color-picker", view)),
+        ))
+    })
+}
+
+fn body_focused(context: &egui::Context, view: ViewId) -> bool {
+    crate::editor_context_menu::body(context, view)
+        .is_some_and(|body| context.memory(|memory| memory.has_focus(body)))
+}
 
 fn standalone(application: &mut NativeApplication, context: &egui::Context, view: ViewId) {
     application
@@ -468,13 +492,45 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
     frame_until(
         application,
         &context,
+        "본문 초점의 독립 선택기",
+        |application, _| application.editor_state.colors.is_visible(view),
+    );
+    frame(application, &context, Vec::new());
+    assert!(!picker_focused(&context, view));
+    assert!(body_focused(&context, view));
+    let selection = application
+        .store
+        .views()
+        .get(view)
+        .unwrap()
+        .selection
+        .clone();
+    frame(
+        application,
+        &context,
+        key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    frame(application, &context, Vec::new());
+    assert!(!application.editor_state.colors.is_visible(view));
+    assert_eq!(
+        application.store.views().get(view).unwrap().selection,
+        selection
+    );
+
+    standalone(application, &context, view);
+    frame_until(
+        application,
+        &context,
+        "독립 선택기 다시 열림",
+        |application, _| application.editor_state.colors.is_visible(view),
+    );
+    standalone(application, &context, view);
+    frame_until(
+        application,
+        &context,
         "독립 선택기 초점",
         |application, _| {
-            application.editor_state.colors.is_visible(view)
-                && taide_native_ui::editor_color_picker::has_focus(
-                    &context,
-                    egui::Id::new(("native-editor-color-picker", view)),
-                )
+            application.editor_state.colors.is_visible(view) && picker_focused(&context, view)
         },
     );
     frame(
@@ -622,6 +678,203 @@ fn 실제_app_독립_색_선택기는_열때마다_색을_새로_구해_견본_�
     assert_eq!(label(application, view), RED_HEX);
     assert!((picker_rect(application, view).left() - caret.left()).abs() < CENTER_TOLERANCE);
     assert_eq!(text(application, document), source);
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_app_팔레트의_독립_색_선택기는_처음에_focus없이_열고_다시_실행하면_같은_선택기로_focus를_옮기며_esc는_선택을_두고_닫는다()
+ {
+    let mut fixture = fixture_with_language(CSS, "css");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let document = application.store.views().get(view).unwrap().document;
+    frame_until(application, &context, "견본", |application, _| {
+        !swatches(application, view).is_empty()
+    });
+    let start = CSS.find('#').unwrap();
+    place_cursor(application, view, start + CURSOR_INSIDE_COLOR);
+    let body = crate::editor_context_menu::body(&context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    let color_selection = |application: &NativeApplication| {
+        let selection = &application.store.views().get(view).unwrap().selection;
+        (
+            selection.selections.len(),
+            selection.selections[0].anchor,
+            selection.selections[0].head,
+        )
+    };
+
+    run_palette(application, &context, STANDALONE_PICKER);
+    frame_until(
+        application,
+        &context,
+        "팔레트 독립 선택기",
+        |application, _| {
+            application
+                .editor_state
+                .colors
+                .model(view)
+                .is_some_and(|(_, rect, _)| rect.is_some())
+        },
+    );
+    let (_, _, kind) = application.editor_state.colors.model(view).unwrap();
+    assert_eq!(
+        kind,
+        Kind::Standalone {
+            found_in_editor: true
+        }
+    );
+    assert_eq!(label(application, view), RED_HEX);
+    assert_eq!(
+        color_selection(application),
+        (1, start, start + RED_HEX.len())
+    );
+    for _ in 0..SETTLE_FRAMES {
+        frame(application, &context, Vec::new());
+        assert!(application.editor_state.colors.is_visible(view));
+        assert!(!picker_focused(&context, view));
+    }
+    assert!(picker_drawn(&context, view));
+
+    application.commands_state.palette.open(
+        &context,
+        taide_native_ui::command_registry::PaletteEntry::Commands,
+    );
+    for _ in 0..SETTLE_FRAMES {
+        frame(application, &context, Vec::new());
+        assert!(application.editor_state.colors.is_visible(view));
+        assert!(!picker_drawn(&context, view));
+    }
+    assert!(
+        application
+            .commands_state
+            .palette
+            .inspection()
+            .has_input_focus
+    );
+    frame(
+        application,
+        &context,
+        key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    assert!(!application.commands_state.palette.is_open());
+    frame(application, &context, Vec::new());
+    assert!(application.editor_state.colors.is_visible(view));
+    assert!(picker_drawn(&context, view));
+    assert!(!picker_focused(&context, view));
+    assert_eq!(
+        color_selection(application),
+        (1, start, start + RED_HEX.len())
+    );
+
+    run_palette(application, &context, STANDALONE_PICKER);
+    assert!(application.editor_state.colors.is_visible(view));
+    frame_until(
+        application,
+        &context,
+        "팔레트 독립 선택기 초점",
+        |application, _| {
+            application.editor_state.colors.is_visible(view) && picker_focused(&context, view)
+        },
+    );
+    assert_eq!(label(application, view), RED_HEX);
+    assert_eq!(
+        color_selection(application),
+        (1, start, start + RED_HEX.len())
+    );
+    frame(
+        application,
+        &context,
+        key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    frame(application, &context, Vec::new());
+    assert!(!application.editor_state.colors.is_visible(view));
+    assert!(body_focused(&context, view));
+    assert_eq!(
+        color_selection(application),
+        (1, start, start + RED_HEX.len())
+    );
+    assert_eq!(text(application, document), CSS);
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_app_화면_밖의_독립_색_선택기는_다시_실행해도_focus없이_남고_화면에_돌아오면_다시_그린다() {
+    let source = format!("{CSS}{}", "\n".repeat(TRAILING_LINES));
+    let mut fixture = fixture_with_language(&source, "css");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    frame_until(application, &context, "견본", |application, _| {
+        !swatches(application, view).is_empty()
+    });
+    place_cursor(
+        application,
+        view,
+        CSS.find('#').unwrap() + CURSOR_INSIDE_COLOR,
+    );
+    let body = crate::editor_context_menu::body(&context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    let scroll = |application: &mut NativeApplication, y: f32| {
+        let current = application.store.views().get(view).unwrap().clone();
+        application
+            .store
+            .set_view_state(
+                view,
+                current.selection,
+                ScrollPosition { x: 0.0, y },
+                current.folds,
+            )
+            .unwrap();
+    };
+
+    standalone(application, &context, view);
+    frame_until(
+        application,
+        &context,
+        "독립 선택기",
+        |application, _| {
+            application.editor_state.colors.is_visible(view) && picker_drawn(&context, view)
+        },
+    );
+    let line_height = application.editor.appearance.line_height;
+    scroll(application, line_height * SCROLLED_LINES as f32);
+    for _ in 0..SETTLE_FRAMES {
+        frame(application, &context, Vec::new());
+    }
+    assert!(application.editor_state.colors.is_visible(view));
+    assert!(!picker_drawn(&context, view));
+
+    standalone(application, &context, view);
+    for _ in 0..SETTLE_FRAMES {
+        frame(application, &context, Vec::new());
+        assert!(application.editor_state.colors.is_visible(view));
+        assert!(!picker_focused(&context, view));
+    }
+
+    scroll(application, 0.0);
+    frame_until(
+        application,
+        &context,
+        "화면에 돌아온 독립 선택기",
+        |_, _| picker_drawn(&context, view),
+    );
+    assert!(application.editor_state.colors.is_visible(view));
+    assert!(!picker_focused(&context, view));
+    standalone(application, &context, view);
+    frame_until(
+        application,
+        &context,
+        "독립 선택기 초점",
+        |application, _| {
+            application.editor_state.colors.is_visible(view) && picker_focused(&context, view)
+        },
+    );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }

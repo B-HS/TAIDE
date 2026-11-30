@@ -31,3 +31,9 @@ logic-only 호출은 egui UI pass 없이 필터링된 RawInput을 다음 호출�
 대상은 새 `src/native/immediate.rs`, `src/native/mod.rs`, `src/native/wgpu_integration.rs`, `src/lib.rs`입니다. 앱 보조 창은 `show_viewport_immediate`로 그리는데, 원본 eframe은 그 창의 winit `Window`를 앱에 넘기지 않아 보조 창에 자식 web view(WKWebView)를 붙일 부모가 없었습니다(`eframe::Frame`은 root 창 핸들만 가짐).
 
 수정은 `render_immediate_viewport`가 `take_egui_input` 뒤 그 viewport의 `Arc<Window>`를 복제해 두고, `egui_ctx.run_ui` 동안 thread-local에 넣었다가 끝나면 이전 값으로 되돌리는 것입니다(guard의 `Drop`으로 되돌리므로 다시 들어오는 immediate viewport도 자기 창을 보고 나오면 바깥 창이 복원됩니다). 새 공개 함수 `eframe::immediate_viewport_window()`가 지금 UI pass가 도는 immediate viewport의 창을 돌려주고, 그 밖에서는 `None`입니다. 입력 수집·그리기·출력 처리 순서는 바꾸지 않았습니다. glow backend는 기록하지 않아 항상 `None`입니다. headless 검사는 eframe 렌더러를 쓰지 않으므로 이 경로를 직접 실행할 수 없고, 앱 쪽 검사와 실기 항목은 `docs/quality-assurance/2026-11-09-native-lane-misc-aux-window.md`에서 추적합니다. wasm 빌드는 `native` 모듈을 포함하지 않습니다.
+
+## 2026-11-30 dev-dependency 제거와 결과 셀 공유 검사
+
+대상은 `Cargo.toml`, `src/native/file_storage.rs`, `src/native/run.rs`입니다. 상위 eframe의 dev-dependency `directories`는 앱 lock에 없어, 비멤버 path 의존인 이 crate의 단위 검사를 `--locked --offline`으로 실행할 수 없었습니다(`cargo test -p eframe`이 dev-dependency 때문에 거부됨). 이 의존을 쓰는 곳은 `file_storage.rs`의 검사 전용 `directories_storage_dir`과 상위 검사 `storage_path_matches_directories`뿐이므로 dev-dependency와 그 검사 모듈을 함께 지웠습니다. 배포 코드와 lock은 바뀌지 않습니다.
+
+`run.rs` 끝에 검사 모듈을 두었습니다. 모든 메서드가 `None`·`Ok(EventResult::Wait)`인 가짜 `WinitApp`으로 `WinitAppWrapper`를 만들고 `EframeWinitApplication::new`로 감싼 뒤, wrapper가 가진 셀에 오류를 넣으면 `take_result`가 그 오류를 한 번 꺼내고 다음에는 `Ok(())`를 돌려주는지 확인합니다. 오류를 `new` 뒤에 넣으므로 2026-11-02 수정의 "같은 셀 공유"가 값 복사로 바뀌면 실패합니다. 실행 명령과 결과는 `docs/quality-assurance/2026-11-30-native-lane-followups-emmet-eframe.md`에 있습니다.

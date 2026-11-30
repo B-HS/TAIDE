@@ -46,4 +46,8 @@ pub enum Intent {
     ToggleInlineSuggestToolbar,
     #[cfg(feature = "native-host")]
     ToggleTabFocusMode,
+    #[cfg(feature = "native-host")]
+    ShowOrFocusStandaloneColorPicker {
+        tab: TabId,
+    },
 }

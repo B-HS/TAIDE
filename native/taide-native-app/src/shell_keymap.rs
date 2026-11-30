@@ -430,6 +430,11 @@ pub(crate) fn intent(
                 command,
             }))
         }
+        Run::ShowOrFocusStandaloneColorPicker if has_document => Some(ShellIntent::Editor(
+            intents::editor::Intent::ShowOrFocusStandaloneColorPicker {
+                tab: tab.id.clone(),
+            },
+        )),
         Run::EditDocument(edit) if has_document => {
             Some(ShellIntent::Editor(intents::editor::Intent::EditDocument {
                 tab: tab.id.clone(),

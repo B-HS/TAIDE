@@ -677,6 +677,8 @@ assert!(successes(scene.application()).contains(&label));              // toast 
 
 갱신(2026-11-30): 재측정 UI `platform=mac routed=213 unrouted=5`·`platform=other routed=210 unrouted=5`, App `accepted=208 rejected=10`. 거절은 (가) terminal-jump 2, (나) `terminal.copyImeDebug`·`app.showPerfSnapshot`·결정 2 A 비활성 monaco 4(hover verbosity 2·`goToLocation`·`unicodeHighlight.showExcludeOptions`), (다) `tab.moveToMainWindow`, (라) `showOrFocusStandaloneColorPicker` 1개(editor-91, editor-color lane)뿐이라 settings-67은 색 선택기 연결 뒤 재측정하면 닫힙니다. QA `2026-11-30-native-lane-commands-actions-editor-actions.md`.
 
+갱신(2026-11-30, followups lane): 색 선택기 연결 뒤 재측정 UI `platform=mac routed=214 unrouted=4`·`platform=other routed=211 unrouted=4`(미라우팅은 결정 2 A 비활성 monaco 4개), App `accepted=209 rejected=9`. 거절은 (가) terminal-jump 2, (나) `terminal.copyImeDebug`·`app.showPerfSnapshot`·결정 2 A 비활성 monaco 4, (다) `tab.moveToMainWindow`뿐이라 (f) 기준으로 **complete**입니다. QA `2026-11-30-native-lane-followups-color-command.md`.
+
 갱신(2026-11-09, global 묶음): `window.reload`도 실행 경로가 생겨(commands-ui-1) (d) 1·2 재측정을 lane worktree에서 했습니다. UI `routed=196/193 unrouted=22`(mac/그 밖, 미라우팅은 모두 monaco), App `accepted=191 rejected=27` = (가) `terminal-jump-to-*` 2, (나) `terminal.copyImeDebug`·`app.showPerfSnapshot`, (다) `tab.moveToMainWindow`, (라) monaco 22(commands-ui-43·editor-88~91). (라)가 editor 영역에서 닫힐 때까지 partial. 분류 표는 QA `2026-11-09-native-lane-commands-ui-global.md`.
 
 ---
