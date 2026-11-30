@@ -4,10 +4,15 @@
 > 기준: 메인 작업 트리 `/Users/hyunseokbyun/development/TAIDE`(`to_rust_native`, HEAD `7be1ad14`, git lane 병합 `f3a5b5d0` 포함).
 > 2026-11-04 보강: P10의 휴지통 검사를 7개 전체로 넓혔고(앱 3개는 `04-rules-and-conventions.md` 2절과 같고, 루트 workspace 4개는 어느 문서에도 없던 것), P05·P07·P23에 agent hook 자동 재작성 위험, P06에 CLI 실행 자체의 위험, P23에 GPU fallback·sleep/wake·배율 변경 실기, R1·R2 보고 항목, 3절 보호 대상을 더했습니다.
 > 짝 문서: `20-gates-31-33.md`(배치 31~33 절차). 그 문서의 `P01`~`P26`이 이 문서의 번호입니다.
-> 2026-12-01 갱신(아래 표의 해당 행보다 우선): 2026-11-30 사용자 지시로 설계·범위·의존성 결정은 원본을 확인해 추천안으로 진행했고, 아래 항목은 더 이상 대기 상태가 아닙니다. 실제 환경을 바꾸는 실행(P01~P09, P11~P15, P23~P26)은 그대로 보류입니다.
+> 2026-12-01 갱신(아래 표의 해당 행보다 우선): 2026-11-30 사용자 지시로 설계·범위·의존성 결정은 원본을 확인해 추천안으로 진행했고, 2026-12-01에 사용자가 남은 허락 항목 8건을 정했습니다(`docs/acknowledge/2026-12-01-native-user-decisions.md`). 아래 표의 "허락 대기"는 다음처럼 바뀌었습니다.
 >
+> - P01~P15: 실행 허락됨("전부 허용"). GUI 조작이 필요한 항목은 사용자가 실기 체크시트로 직접 실행하고, GUI 없이 가능한 항목은 에이전트가 실행합니다.
+> - P23: 사용자가 직접 실기합니다. 에이전트는 체크시트만 만들고 GUI를 띄우지 않습니다.
+> - P05·shell-15: Tauri와 같은 데이터 경로·Keychain 서비스명으로 구현만 합니다. 실제 데이터로 앱을 띄우는 일은 사용자 실기입니다.
+> - P21·P22: 배치 31 구조 정리(fork 경로 이동, workspace 통합)에 한해 허락됨. remote-web 소스는 그대로 둡니다.
+> - P24~P26: 위임됨. 각 단계는 `20-gates-31-33.md`의 진입 조건이 채워진 뒤 진행합니다.
+> - R1: 종결(사용자가 휴지통을 이미 비웠다고 답함).
 > - P10·R2·4절 "휴지통 검사의 장기 처리": 해소. 휴지통 이동을 주입 포트 `taide_infra::trash::Trash`로 분리했고 표의 검사 7개는 `DirectoryTrash`(임시 디렉터리)를 씁니다. 사용자 휴지통을 쓰는 검사는 없으며 게이트 script와 공용 crate 검사에 `--skip`을 붙이지 않습니다. 제품 진입점만 `SystemTrash`를 씁니다. explorer-search-16·preview-5는 complete입니다. 실제 휴지통 이동은 실기(P23)에서만 봅니다.
-> - R1: 그대로 사용자 확인 대상입니다(과거 실행으로 사용자 휴지통에 합성 항목이 들어갔을 수 있음). 에이전트는 휴지통을 건드리지 않습니다.
 > - P16: 해소. 엔진은 macOS 시스템 `JavaScriptCore.framework`(외부 crate 없음)이고 원본 TypeScript 서비스를 그대로 실행합니다. editor-57 complete. 근거: `docs/research/2026-11-30-native-typescript-service-jsc-spike.md`.
 > - P18: 해소(표의 갱신 문구와 같음). shell-3 complete.
 > - P20: 해소. vendored 소스는 읽기 전용 조회로 처리했고 shell-5 complete입니다.
