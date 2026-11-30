@@ -33,7 +33,7 @@ const SOURCE_TOOLBAR_BUTTON_SIZE: f32 = 24.0;
 const ROW_EDGE_OFFSET: f32 = 2.0;
 const CLICK_SEQUENCE_RESET_SECONDS: f64 = 1.0;
 const SEARCH_START_SECONDS: f64 = 10.0;
-const MENU_TEST_HEIGHT: f32 = 480.0;
+const MENU_TEST_HEIGHT: f32 = 640.0;
 const SCROLL_OVERFLOW_ROW: usize = 20;
 const SCROLL_START_ROW: usize = 2;
 const SCROLL_EPSILON: f32 = egui::emath::GUI_ROUNDING;
@@ -2979,6 +2979,8 @@ fn open_row_menu(
     menu_shapes(context, explorer, project, page)
 }
 
+const SEPARATOR_THICKNESS: f32 = 1.0;
+
 fn separators_between(shapes: &[egui::epaint::ClippedShape], upper: Rect, lower: Rect) -> usize {
     shapes
         .iter()
@@ -2989,6 +2991,13 @@ fn separators_between(shapes: &[egui::epaint::ClippedShape], upper: Rect, lower:
                     && points[0].y < lower.top()
                     && points[0].x.min(points[1].x) < upper.right()
                     && points[0].x.max(points[1].x) > upper.left()
+            }
+            egui::Shape::Rect(line) => {
+                line.rect.height() <= SEPARATOR_THICKNESS
+                    && line.rect.top() > upper.bottom()
+                    && line.rect.bottom() < lower.top()
+                    && line.rect.left() < upper.right()
+                    && line.rect.right() > upper.left()
             }
             _ => false,
         })

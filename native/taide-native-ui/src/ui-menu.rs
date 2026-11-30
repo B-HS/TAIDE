@@ -766,6 +766,7 @@ pub struct Menu {
     items: Vec<(Id, bool, String)>,
     restore: Option<Id>,
     scroll_to: Option<Id>,
+    pointer_focus: Option<Id>,
 }
 
 impl Menu {
@@ -847,6 +848,7 @@ impl Menu {
             && ui.input(|input| input.pointer.delta() != Vec2::ZERO)
         {
             response.request_focus();
+            self.pointer_focus = Some(response.id);
         }
         if self.scroll_to == Some(response.id) {
             response.scroll_to_me(None);
@@ -890,6 +892,7 @@ fn scope<R>(
             items: Vec::new(),
             restore,
             scroll_to: focused.filter(|_| scrolls && focused != level.drawn_focus),
+            pointer_focus: None,
         };
         level.drawn_focus = focused;
         let inner = if scrolls {
@@ -903,6 +906,9 @@ fn scope<R>(
         } else {
             add(ui, &mut menu)
         };
+        if menu.pointer_focus.is_some() {
+            level.drawn_focus = menu.pointer_focus;
+        }
         if level.focus_first && is_interactive {
             if let Some((id, _, _)) = menu.items.iter().find(|(_, enabled, _)| *enabled) {
                 ui.memory_mut(|memory| memory.request_focus(*id));

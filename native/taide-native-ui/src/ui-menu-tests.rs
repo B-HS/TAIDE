@@ -403,6 +403,64 @@ fn 창보다_긴_메뉴는_창_높이_안에서_세로로_스크롤하고_키보
 }
 
 #[test]
+fn 포인터가_올라간_항목은_focus만_받고_메뉴를_스크롤하지_않는다() {
+    const SHORT_SCREEN: f32 = 240.0;
+    const ITEM_COUNT: usize = 12;
+    const SETTLE_FRAMES: usize = 30;
+    const MENU: &str = "hover-menu";
+    const FOLD_INSET: f32 = 8.0;
+    const POINTER_STEP: f32 = 1.0;
+    let mut harness = Harness::new();
+    harness.screen = vec2(SCREEN, SHORT_SCREEN);
+    let labels: Vec<String> = (0..ITEM_COUNT)
+        .map(|index| format!("Item {index}"))
+        .collect();
+    let draw = |harness: &mut Harness, events: Vec<Event>, opening: bool| {
+        harness.frame(events, |ui| {
+            let trigger = ui.button("menu");
+            let popup = egui::Popup::menu(&trigger)
+                .id(Id::new(MENU))
+                .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)));
+            dropdown(popup, |ui, menu| {
+                for label in &labels {
+                    menu.item(ui, Item::new(label));
+                }
+            });
+        })
+    };
+    let first_top = |output: &egui::FullOutput| {
+        texts(output)
+            .into_iter()
+            .find(|(text, _, _)| *text == labels[0])
+            .map(|(_, rect, _)| rect.top())
+            .expect("first item")
+    };
+    draw(&mut harness, Vec::new(), true);
+    let output = draw(&mut harness, Vec::new(), false);
+    let before = first_top(&output);
+    let opened_focus = harness.focused();
+    let menu = egui::AreaState::load(&harness.context, Id::new(MENU))
+        .map(|state| state.rect())
+        .expect("open menu");
+    let fold = pos2(menu.center().x, menu.bottom() - FOLD_INSET);
+    draw(
+        &mut harness,
+        vec![Event::PointerMoved(fold - vec2(0.0, POINTER_STEP))],
+        false,
+    );
+    let mut output = draw(&mut harness, vec![Event::PointerMoved(fold)], false);
+    for _ in 0..SETTLE_FRAMES {
+        output = draw(&mut harness, Vec::new(), false);
+    }
+    assert_ne!(
+        harness.focused(),
+        opened_focus,
+        "moving over an item focuses it"
+    );
+    assert_eq!(first_top(&output), before, "pointer focus prevents scroll");
+}
+
+#[test]
 fn 메뉴_항목을_고르면_닫고_열기_전_focus로_돌아간다() {
     let mut harness = Harness::new();
     let mut labels = Labels { ids: Vec::new() };
