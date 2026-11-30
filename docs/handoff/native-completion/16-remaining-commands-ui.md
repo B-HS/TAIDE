@@ -869,6 +869,10 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) wave 4 뒤 shell-12와 함께 complete.
 - (g) wave 4 편집기 입력 트랜잭션 구조 변경(메인 작업). 이 영역은 직접 구현하지 않습니다.
 - 갱신(2026-11-09): 묶음 0 정정 완료(기능표 partial). (e)의 workbench 필터는 `경계`가 아니라 `panic fallback`이어야 경계 검사 8건을 고릅니다(3.1절 82 갱신 참조).
+- 갱신(2026-11-30): boundary lane 1/3에서 `Region::EditorArea`와 편집기 입력·그리기·적용 단계 분리, pane별 `show_request_bounded`, UI 검사 4건(`--test editor-boundary`)이 들어왔습니다. 여전히 partial이며 앱 편집기 영역 배치와 루트 `Region::App` 경계가 남았습니다. QA `docs/quality-assurance/2026-11-30-native-lane-boundary-survey-split.md`.
+- 갱신(2026-11-30): boundary lane 2/3에서 앱 편집기 영역 배치(`EditorSurfaces` begin/finish/discard, 메인 slot·보조 창 pane별 경계, panic pass 입력 편집의 hot-exit mirror 저장)와 workbench 2건·실제 App 3건이 들어왔습니다. 여전히 partial이며 루트 `Region::App` 경계만 남았습니다. QA `docs/quality-assurance/2026-11-30-native-lane-boundary-editor-boundary.md`.
+- 갱신(2026-11-30): boundary lane 3/3에서 루트 `Region::App` 경계(`NativeShell::show` 전체, 창 전체 fallback, 재시도 = `ReloadWindow` intent로 결정 1 A의 그 창 다시 적재)와 workbench 2건·실제 App 2건이 들어와 shell-12와 함께 complete입니다. 남은 것은 배치 31 실기 픽셀 대조(31-B3)뿐입니다. QA `docs/quality-assurance/2026-11-30-native-lane-boundary-root-boundary.md`.
+- 갱신(2026-11-30, 리뷰 반영): shell-12와 함께 partial로 정정했습니다. 원본 경계 8곳은 모두 배치했지만 편집기 영역·루트는 부분 범위(경계 밖 탭 내용·편집기 입력·적용 단계·셸 밖 앱 코드의 panic은 앱 종료)이고, 20 문서 31-A2 완료 기준은 31-B3 전까지 partial입니다. 남은 것은 10 문서 3.3 갱신 줄과 같습니다. QA root-boundary 8절.
 
 #### commands-ui-86 테마 토큰 → 전역 스타일(CSS 변수 `:root`, `@theme`)
 

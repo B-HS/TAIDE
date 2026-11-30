@@ -480,6 +480,10 @@ pub(crate) fn begin_frame(context: &Context) {
     });
 }
 
+pub(crate) fn discard(context: &Context) {
+    with_memory(context, |memory| *memory = Memory::default());
+}
+
 pub(crate) fn register_rail(context: &Context, rail: Rect) {
     with_memory(context, |memory| memory.frame.rail = Some(rail));
 }

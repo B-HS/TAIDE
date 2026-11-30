@@ -382,17 +382,13 @@ impl Layers<'_> {
         );
     }
 
-    pub(crate) fn scrollbar(&self, slider: Rect, engaged: bool, opacity: f32) {
+    pub(crate) fn scrollbar_fill(&self, engaged: bool, opacity: f32) -> Color32 {
         let strength = if engaged {
             SCROLLBAR_ENGAGED_OPACITY
         } else {
             SCROLLBAR_IDLE_OPACITY
         };
-        self.painter.rect_filled(
-            slider,
-            0.0,
-            self.appearance.muted.gamma_multiply(strength * opacity),
-        );
+        self.appearance.muted.gamma_multiply(strength * opacity)
     }
 }
 

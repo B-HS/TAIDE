@@ -265,6 +265,10 @@ impl State {
         show(store, view, session, coordinate, diagnostics)?;
         Ok(true)
     }
+
+    pub(crate) fn close(&mut self, view: ViewId) {
+        self.sessions.remove(&view);
+    }
 }
 
 pub(crate) struct Provider<'a> {
