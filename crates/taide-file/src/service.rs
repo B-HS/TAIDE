@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use taide_infra::clock::{now_epoch_ms, MS_PER_SECOND};
 use taide_infra::language::{self, LanguageOverlay};
 use taide_infra::persist;
+use taide_infra::trash::Trash;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::file::{
     EditorConfigOptions, FileSizeTier, OpenedFile, LARGE_FILE_BYTES, LARGE_FILE_LINES, READ_ONLY_FILE_BYTES, REFUSED_FILE_BYTES,
@@ -186,33 +187,37 @@ pub fn rename_entry(from: &Path, to: &Path) -> AppResult<()> {
     Ok(std::fs::rename(from, to)?)
 }
 
-#[cfg(target_os = "macos")]
-pub fn delete_entry(path: &Path) -> AppResult<()> {
-    use trash::macos::{DeleteMethod, TrashContextExtMacos};
-    use trash::TrashContext;
+/// [`Trash`] backed by the operating system's trash, the port every app state starts with.
+pub struct SystemTrash;
 
-    let mut context = TrashContext::default();
-    context.set_delete_method(DeleteMethod::NsFileManager);
-    context.delete_all([path]).map_err(|error| {
-        AppError::localized(
-            AppErrorKind::Internal,
-            "error.file.trashFailed",
-            format!("failed to move to trash: {error}"),
-        )
-        .with_arg("detail", &error)
-    })
+impl Trash for SystemTrash {
+    #[cfg(target_os = "macos")]
+    fn move_to_trash(&self, paths: &[PathBuf]) -> AppResult<()> {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        use trash::TrashContext;
+
+        let mut context = TrashContext::default();
+        context.set_delete_method(DeleteMethod::NsFileManager);
+        context.delete_all(paths).map_err(trash_failed)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn move_to_trash(&self, paths: &[PathBuf]) -> AppResult<()> {
+        trash::delete_all(paths).map_err(trash_failed)
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn delete_entry(path: &Path) -> AppResult<()> {
-    trash::delete(path).map_err(|error| {
-        AppError::localized(
-            AppErrorKind::Internal,
-            "error.file.trashFailed",
-            format!("failed to move to trash: {error}"),
-        )
-        .with_arg("detail", &error)
-    })
+fn trash_failed(error: trash::Error) -> AppError {
+    AppError::localized(
+        AppErrorKind::Internal,
+        "error.file.trashFailed",
+        format!("failed to move to trash: {error}"),
+    )
+    .with_arg("detail", &error)
+}
+
+pub fn delete_entry(trash: &dyn Trash, path: &Path) -> AppResult<()> {
+    trash.move_to_trash(&[path.to_path_buf()])
 }
 
 /// Copies `from` to `to`, refusing an existing destination for the same reason [`rename_entry`]
@@ -1165,10 +1170,30 @@ mod tests {
         let dir = temp_dir("delete-missing");
         std::fs::create_dir_all(&dir).unwrap();
         let missing = dir.join("does-not-exist.txt");
+        let trash = taide_infra::trash::DirectoryTrash::new(dir.join("trash"));
 
-        let result = delete_entry(&missing);
+        let result = delete_entry(&trash, &missing);
 
         assert!(result.is_err());
+        assert!(trash.moved().unwrap().is_empty());
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn 삭제는_주입한_휴지통으로_항목을_옮긴다() {
+        let dir = temp_dir("delete-trash");
+        let folder = dir.join("folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("inner.txt"), "inner").unwrap();
+        let trash = taide_infra::trash::DirectoryTrash::new(dir.join("trash"));
+
+        delete_entry(&trash, &folder).unwrap();
+
+        assert!(!folder.exists());
+        let moved = trash.moved().unwrap();
+        assert_eq!(moved.len(), 1);
+        assert_eq!(std::fs::read_to_string(moved[0].join("inner.txt")).unwrap(), "inner");
 
         cleanup(&dir);
     }

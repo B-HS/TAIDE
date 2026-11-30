@@ -7,8 +7,10 @@ use std::time::Duration;
 
 use parking_lot::RwLock;
 
+use taide_file::service::SystemTrash;
 use taide_infra::root_guard;
 use taide_infra::self_write::SelfWriteTracker;
+use taide_infra::trash::Trash;
 use taide_infra::watcher::WatcherHandle;
 use taide_model::ids::ProjectId;
 use taide_model::layout::ProjectLayout;
@@ -89,6 +91,9 @@ pub struct AppStateInner {
     pub watcher_stops: crate::WatcherStopTracker,
     pub self_writes: SelfWriteTracker,
     pub cli_opened_paths: RwLock<HashSet<PathBuf>>,
+    /// Where every delete path (explorer, workspace edits, remote file commands, Git discard of
+    /// untracked files) moves entries. [`AppState::new`] starts with the system trash.
+    pub trash: Arc<dyn Trash>,
     mutation_guard: Arc<tokio::sync::Mutex<()>>,
     flush_handshakes: parking_lot::Mutex<HashMap<FlushScope, FlushHandshake>>,
     next_flush_token: AtomicU64,
@@ -105,6 +110,12 @@ impl Deref for AppState {
 
 impl AppState {
     pub fn new(paths: AppPaths) -> Self {
+        Self::with_trash(paths, Arc::new(SystemTrash))
+    }
+
+    /// Builds the same state as [`Self::new`] with deletions moved through `trash`, so a test can
+    /// delete for real without touching the user's trash.
+    pub fn with_trash(paths: AppPaths, trash: Arc<dyn Trash>) -> Self {
         Self(Arc::new(AppStateInner {
             paths,
             session: RwLock::new(SessionState::default()),
@@ -117,6 +128,7 @@ impl AppState {
             watcher_stops: crate::WatcherStopTracker::default(),
             self_writes: SelfWriteTracker::new(),
             cli_opened_paths: RwLock::new(HashSet::new()),
+            trash,
             mutation_guard: Arc::new(tokio::sync::Mutex::new(())),
             flush_handshakes: parking_lot::Mutex::new(HashMap::new()),
             next_flush_token: AtomicU64::new(0),

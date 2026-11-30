@@ -105,7 +105,7 @@ pub async fn file_delete(state: &AppState, path: String) -> AppResult<()> {
     let _guard = state.begin_mutation().await;
     let projects = state.projects.read().clone();
     let (_, resolved) = root_guard::resolve_entry_owning_project(&projects, Path::new(&path))?;
-    service::delete_entry(&resolved)?;
+    service::delete_entry(state.trash.as_ref(), &resolved)?;
     state.self_writes.mark(&resolved);
     Ok(())
 }

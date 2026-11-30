@@ -181,7 +181,7 @@ pub async fn apply(
                 return Err(AppError::Forbidden("workspace file tabs could not close before deletion".into()));
             }
         }
-        taide_file::service::delete_entry(&requested)?;
+        taide_file::service::delete_entry(work_services.state.trash.as_ref(), &requested)?;
         work_services.state.self_writes.mark(&requested);
         for project in &matching {
             let layout = taide_layout::service::get_layout_mut(&mut layouts, project)?;

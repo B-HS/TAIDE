@@ -3362,6 +3362,26 @@ impl Context {
         })
     }
 
+    /// Top-most layer at the given position in the given viewport, read from that viewport's
+    /// areas, modal layer and pointer regions of its latest pass.
+    ///
+    /// Unlike [`Self::layer_id_at`] this does not depend on which viewport is current, so an input
+    /// hook can hit-test an immediate viewport's raw input before that viewport's pass begins.
+    pub fn layer_id_at_for(&self, viewport_id: ViewportId, pos: Pos2) -> Option<LayerId> {
+        self.read(|ctx| {
+            let viewport = ctx.viewports.get(&viewport_id)?;
+            ctx.memory
+                .viewport_layer_id_at_with_input_regions(viewport_id, pos, |layer, local| {
+                    viewport
+                        .this_pass
+                        .layer_input_regions
+                        .get(&layer)
+                        .or_else(|| viewport.prev_pass.layer_input_regions.get(&layer))
+                        .map(|region| region.bounds.contains(local) && (region.contains)(local))
+                })
+        })
+    }
+
     #[doc = "Registers a local-space pointer region for the current viewport pass. Unregistered layers retain rectangular hit-testing. The predicate must not capture a Context or call its locking APIs."]
     pub fn set_layer_input_region(
         &self,

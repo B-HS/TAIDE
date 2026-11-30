@@ -1155,8 +1155,9 @@ struct Parts<'a> {
     services: &'a AppServices,
     display: taide_native_ui::editor_display::EditorDisplayColors,
     brackets: taide_native_ui::editor_brackets::EditorBracketColors,
+    sticky: taide_native_ui::editor_sticky_scroll::EditorStickyColors,
     /// The editor's document symbol supply and the surface's project, for the collapsed region
-    /// breadcrumbs over the modified document.
+    /// breadcrumbs over the modified document and each side's sticky scroll.
     outline: Option<(&'a crate::editor_symbols::State, &'a ProjectId)>,
 }
 
@@ -1175,6 +1176,7 @@ fn show_surface(
         services,
         display,
         brackets,
+        sticky,
         outline,
     } = parts;
     let editor_error = crate::application::editor_error;
@@ -1228,12 +1230,19 @@ fn show_surface(
     drop(settings);
     editor_presentation.options.colors = Some(display);
     editor_presentation.options.bracket_colors = Some(brackets);
+    editor_presentation.options.sticky_colors = Some(sticky);
+    let original_snapshot = store
+        .documents()
+        .snapshot(documents[0])
+        .map_err(editor_error)?;
     let modified_snapshot = store
         .documents()
         .snapshot(documents[1])
         .map_err(editor_error)?;
     let symbols =
         outline.and_then(|(symbols, project)| symbols.model(project, &modified_snapshot).cloned());
+    let sticky_models = [&original_snapshot, &modified_snapshot]
+        .map(|snapshot| outline.and_then(|(symbols, project)| symbols.sticky(project, snapshot)));
     let output = taide_native_ui::diff_view::show(
         ui,
         store,
@@ -1251,6 +1260,7 @@ fn show_surface(
             moves: surface.moves,
             show_moves: surface.show_moves,
             outline: symbols.as_deref(),
+            sticky_models,
             presentation: &editor_presentation,
             colors,
         },
@@ -2565,6 +2575,7 @@ impl NativeApplication {
             services: &self.services,
             display: self.editor_display_colors,
             brackets: self.editor_bracket_colors,
+            sticky: self.editor_sticky_colors,
             outline: Some((&self.editor_symbols, &project)),
         };
         let hide_unchanged = self
@@ -2950,6 +2961,7 @@ impl AppSurfaces<'_> {
                 services: self.services,
                 display: self.editor_display_colors,
                 brackets: self.editor_bracket_colors,
+                sticky: self.editor_sticky_colors,
                 outline: Some((self.editor_symbols, shown.project)),
             },
             Surface {
@@ -3039,7 +3051,8 @@ impl AppSurfaces<'_> {
                 services: self.services,
                 display: self.editor_display_colors,
                 brackets: self.editor_bracket_colors,
-                outline: None,
+                sticky: self.editor_sticky_colors,
+                outline: Some((self.editor_symbols, project)),
             },
             Surface {
                 owner: &tab.id,

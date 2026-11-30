@@ -273,7 +273,8 @@ pub async fn git_discard(
     let _guard = state.begin_owned_mutation().await;
     let repo_root = resolve_repo_root(state, store, &project_id)?;
     let operation = GitOperation::begin(tasks, Some(_guard))?;
-    run_git_worker(tasks, &operation, move || service::discard(&repo_root, &paths)).await??;
+    let trash = state.trash.clone();
+    run_git_worker(tasks, &operation, move || service::discard(&repo_root, &paths, trash.as_ref())).await??;
     emit_status_changed(events, store, &project_id);
     Ok(())
 }

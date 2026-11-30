@@ -466,6 +466,8 @@ fn choose_row_menu(
 
 - explorer-search-16 · 삭제(⌘⌫, 메뉴) + 확인 대화상자 · **partial**(기능표 394행)
 
+갱신(2026-11-30): 메인 채택 결정 1로 (d)·(g)의 허락 경로 대신 휴지통 이동을 `taide_infra::trash::Trash` 주입 포트(`AppState.trash`, 기본 `SystemTrash` = 이전과 같은 시스템 휴지통, 검사는 `AppState::with_trash` + `DirectoryTrash`)로 분리했습니다. `tests/explorer-delete.rs` 401행 검사를 포함한 휴지통 검사 7개가 임시 디렉터리로만 옮기며 4건 실행 통과, 실제 App `[A]` `실제_app_행_메뉴_삭제는_확인한_뒤에만_항목을_휴지통으로_옮기고_부모를_다시_읽는다`를 추가해 **complete**입니다. 실제 macOS 휴지통 이동은 실기 항목입니다. 근거 `docs/quality-assurance/2026-11-30-native-lane-misc-decisions-trash-port.md`.
+
 #### (b) 원본 TS 동작
 
 - 대화상자 `src/features/explorer/entry-delete-dialog.tsx`: AlertDialog, 제목 `explorer.deleteConfirmTitle{name}`(ko "{{name}} 을(를) 삭제할까요?"), 설명 `explorer.deleteConfirmDescription{name}`(ko "{{name}} 을(를) 휴지통으로 이동합니다."), `common.cancel`, 파괴 버튼 `explorer.delete`. Radix Action이라 확정 순간 닫히고, `onOpenChange(false)`(Escape·배경)는 취소입니다.

@@ -1,5 +1,6 @@
 use super::inlay_hints_tests::paint;
 use super::*;
+use taide_infra::trash::DirectoryTrash;
 use taide_model::agent::{AgentActivity, DetectedAgent};
 use taide_model::ids::{ProjectGroupId, ShellSlotId};
 use taide_model::paths::AppPaths;
@@ -11,6 +12,7 @@ const RAIL_ICON_TEXTURE_PREFIX: &str = "native-glyph-Rocket-";
 const DIALOG_SETTLE_FRAMES: usize = 8;
 const MIRROR_DEBOUNCE_HOLD: Duration = Duration::from_secs(60);
 const UNSAVED_DRAFT: &str = "unsaved beta draft";
+const ISOLATED_TRASH_DIR: &str = "synthetic-trash";
 
 pub(super) struct Fixture {
     pub(super) directory: PathBuf,
@@ -76,9 +78,11 @@ pub(super) fn project_ref(id: &ProjectId, root: &std::path::Path, name: &str) ->
     }
 }
 
-/// Synthetic app data with the IDE server and agent hooks off.
+/// Synthetic app data with the IDE server and agent hooks off, deleting into [`isolated_trash`]
+/// instead of the user's trash.
 pub(super) fn isolated_state(data: PathBuf) -> AppState {
-    let state = AppState::new(AppPaths::new(data));
+    let trash = Arc::new(DirectoryTrash::new(data.join(ISOLATED_TRASH_DIR)));
+    let state = AppState::with_trash(AppPaths::new(data), trash);
     {
         let mut settings = state.settings.write();
         settings.ide_integration_enabled = false;
@@ -90,6 +94,11 @@ pub(super) fn isolated_state(data: PathBuf) -> AppState {
         .unwrap();
     }
     state
+}
+
+/// The trash an [`isolated_state`] moves deleted entries into.
+pub(super) fn isolated_trash(state: &AppState) -> DirectoryTrash {
+    DirectoryTrash::new(state.paths.data_dir.join(ISOLATED_TRASH_DIR))
 }
 
 pub(super) fn insert_project(

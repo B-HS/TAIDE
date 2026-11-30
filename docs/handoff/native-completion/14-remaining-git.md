@@ -542,6 +542,8 @@ pub fn refine(
 
 갱신(2026-11-09): 세 항목은 범위 결정을 기다리는 중이라 구현하지 않았습니다. sticky scroll은 정적 읽기로 더 확인했습니다: TAIDE 숨김 설정 기본값은 false(`src/shared/lib/diff-view-settings.ts`)라 `diffEditorEditors.js` 162-167이 편집기 기본값을 그대로 넘기고, monaco 기본값은 `enabled: true`·`defaultModel: 'outlineModel'`(`editorOptions.js` 1382), 개요 공급이 없으면 접기 공급·들여쓰기 모델로 대체하며(`stickyScrollModelProvider.js` 47-56), 원본은 `monaco-editor` 전체를 import해(`src/shared/lib/monaco/setup.ts` 1줄) sticky scroll 기여가 등록됩니다. 따라서 기본 설정의 원본 diff에서 들여쓴 코드를 내리면 sticky scroll이 보일 가능성이 높습니다(GUI 확인은 하지 않음). 사용자가 이 절을 범위에 넣으면 git-40·editor-76(3.5 (f) 조건상 git-50도)은 partial로 돌아갑니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-overview-reveal.md` 6절).
 
+갱신(2026-11-30): 세 항목은 기능표 git-66·67·68로 등록되어 misc-decisions diff-extras 묶음에서 구현했고 셋 다 complete입니다(전구 메뉴 `removed_band_menu`·복사는 `OutputCommand::CopyText` 단언, 편집기 사이 `app.shadow` 그라데이션, 숨김 꺼짐 diff sticky scroll = outline → 들여쓰기). git-40·editor-76·git-50 판정은 바꾸지 않았습니다(별도 행으로 등록됨). 근거 `docs/quality-assurance/2026-11-30-native-lane-misc-decisions-diff-extras.md`.
+
 ### 3.4 git-42 diff 설정 반영 — showMoves와 숨김 세부
 
 #### (a) ID·기능·상태
@@ -551,6 +553,10 @@ pub fn refine(
 갱신(2026-11-09): 3.4.1·3.4.2는 `f8cb76f0`, 3.4.3(showMoves 계산·표시·Compare·연결선)과 3.4.4의 1~5·7(끌기, hover, 그림자, tooltip, 다시 접기 glyph, breadcrumb 표시·누름)은 git-diff lane 3/3에서 구현했습니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-moves-hide.md`). 여전히 partial이고 남은 것은 breadcrumb의 심볼 출처(기존 편집기 심볼 공급을 재사용했으나 가상 diff 문서가 공급 대상 밖이라 실제 앱에서 비어 있음, 범위 결정 필요)와 3.4.4 6번 커서 이동 펼침(범위 확인 필요)입니다. 설계와 달라진 점: `MovedText.changes`는 `Vec<RangeMapping>`이 아니라 monaco처럼 줄 변경 묶음(`LineChange { original, modified, inner }`)이고, 그림자는 4px 그라데이션 mesh, tooltip은 앱 tooltip 경로 대신 egui `on_hover_text`입니다(revert 묶음 선례).
 
 갱신(2026-11-09, 2차): 3.4.4 6번 커서 이동 펼침을 메인 결정(원본 동작)으로 구현했습니다(`UnchangedRegion::show_line`, selection 변화 감지, 내용 교체 프레임 제외, 펼친 뒤 caret reveal 요청, 원본 쪽은 monaco `showOriginalLine` 식 결함 대신 수정 쪽 식). git-42는 partial이고 남은 것은 breadcrumb의 가상 diff 문서 심볼 공급뿐입니다(editor-langsvc lane이 같은 파일을 고치는 중이라 이후 묶음, `docs/quality-assurance/2026-11-09-native-lane-git-diff-overview-reveal.md`).
+
+갱신(2026-11-30): 메인 채택 결정 6으로 내장 JSON·CSS·HTML 심볼 공급을 가상 diff 문서로 넓히고(`inmemory://model/<owner>` URI) 충돌 비교 outline도 연결해 git-42는 complete입니다. (g)의 원본 앱 확인 요구는 결정 6으로 대체되었고, LSP만 공급하는 언어(TS/JS 등)의 diff breadcrumb는 비어 있습니다(가상 문서는 LSP 대상이 아님, TS/JS 내장 공급은 P16). settings-28 비고의 "diff 2종" 근거는 이 묶음 범위 밖이라 갱신하지 않았습니다(`docs/quality-assurance/2026-11-30-native-lane-misc-decisions-diff-extras.md`).
+
+갱신(2026-11-30, 리뷰 반영): git-42는 partial로 낮췄습니다. 원본 monaco는 내장 TS worker가 inmemory diff model에도 심볼을 주므로 TS/JS diff의 breadcrumb·sticky outline이 원본에는 있고 native에는 없습니다. 남은 것은 TS/JS 가상 diff 문서 심볼 공급(P16 허락 대기)입니다(같은 QA 7절).
 
 #### (b) 원본 TS 동작
 

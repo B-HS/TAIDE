@@ -105,7 +105,7 @@ pub async fn apply(
                 &snapshots,
                 &layouts,
             )?;
-            taide_file::service::delete_entry(&requested)?;
+            taide_file::service::delete_entry(work_services.state.trash.as_ref(), &requested)?;
             work_services.state.self_writes.mark(&requested);
             let selected = taide_layout::service::get_layout_mut(&mut layouts, &request.project)?;
             layout_actions::finish_mutation(

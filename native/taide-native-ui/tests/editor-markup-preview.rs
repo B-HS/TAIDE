@@ -377,6 +377,7 @@ fn 복합_셀의_블록과_중첩_표는_병합_영역과_현재_너비에_맞�
                 row_span: 1,
                 alignment: Alignment::Default,
                 blocks: None,
+                header: false,
             }]],
         }),
     };
@@ -425,6 +426,7 @@ fn 복합_셀의_블록과_중첩_표는_병합_영역과_현재_너비에_맞�
                             row_span: ROW_COUNT,
                             alignment: Alignment::Default,
                             blocks: Some(body),
+                            header: false,
                         },
                         TableCell {
                             column: 1,
@@ -432,6 +434,7 @@ fn 복합_셀의_블록과_중첩_표는_병합_영역과_현재_너비에_맞�
                             row_span: 1,
                             alignment: Alignment::Default,
                             blocks: None,
+                            header: false,
                         },
                     ],
                     vec![TableCell {
@@ -440,6 +443,7 @@ fn 복합_셀의_블록과_중첩_표는_병합_영역과_현재_너비에_맞�
                         row_span: 1,
                         alignment: Alignment::Default,
                         blocks: None,
+                        header: false,
                     }],
                 ],
             }),
@@ -1205,6 +1209,7 @@ fn 표의_이미지_준비와_높이_변경은_경계와_링크_id_캐시_크기
                                     alignment:
                                         taide_native_editor::documentation::Alignment::Default,
                                     blocks: None,
+                                    header: false,
                                 },
                             )
                             .collect()
@@ -1447,6 +1452,7 @@ fn 병합_셀의_내부_경계는_없고_제목과_본문은_병합_영역에_�
                             row_span: 1,
                             alignment: Alignment::Center,
                             blocks: None,
+                            header: false,
                         },
                         TableCell {
                             column: MERGED_SPAN,
@@ -1454,6 +1460,7 @@ fn 병합_셀의_내부_경계는_없고_제목과_본문은_병합_영역에_�
                             row_span: MERGED_SPAN,
                             alignment: Alignment::Default,
                             blocks: None,
+                            header: false,
                         },
                     ],
                     vec![
@@ -1463,6 +1470,7 @@ fn 병합_셀의_내부_경계는_없고_제목과_본문은_병합_영역에_�
                             row_span: 1,
                             alignment: Alignment::Default,
                             blocks: None,
+                            header: false,
                         },
                         TableCell {
                             column: 1,
@@ -1470,6 +1478,7 @@ fn 병합_셀의_내부_경계는_없고_제목과_본문은_병합_영역에_�
                             row_span: 1,
                             alignment: Alignment::Default,
                             blocks: None,
+                            header: false,
                         },
                     ],
                 ],
@@ -1620,6 +1629,7 @@ fn 작업_목록의_체크박스는_첫_줄에만_공간을_예약한다() {
                         row_span: 1,
                         alignment: Alignment::Default,
                         blocks: None,
+                        header: false,
                     }]],
                     column_count: 1,
                     row_count: 1,
@@ -1858,6 +1868,7 @@ fn 목록_본문은_마커_너비와_독립된_들여쓰기와_제목_정렬을_
                         row_span: 1,
                         alignment: Alignment::Default,
                         blocks: None,
+                        header: false,
                     }]],
                     column_count: 1,
                     row_count: 1,
@@ -2037,6 +2048,7 @@ fn 복합_표_제목의_각_문단과_줄은_표의_중앙에_정렬된다() {
                     row_span: 1,
                     alignment: Alignment::Default,
                     blocks: None,
+                    header: false,
                 }]],
                 column_count: 1,
                 row_count: 1,
@@ -2619,6 +2631,119 @@ fn 미리보기_목록은_list와_listitem_접근성_역할로_항목을_묶는�
             .iter()
             .filter(|(_, node)| node.role() == Role::ListItem)
             .all(|(_, item)| !item.children().is_empty())
+    );
+}
+
+#[test]
+fn 미리보기_표는_table_row와_머리_셀_데이터_셀_접근성_역할로_행과_병합_셀을_묶는다() {
+    use egui::accesskit::Role;
+    use taide_native_editor::documentation::{Alignment, TableCell, TableLayout};
+    const COLUMN_COUNT: usize = 2;
+    const ROW_COUNT: usize = 3;
+    const MERGED_SPAN: usize = 2;
+    const SETTLED_FRAMES: usize = 2;
+    let cell = |column, row_span, header| TableCell {
+        column,
+        column_span: 1,
+        row_span,
+        alignment: Alignment::Default,
+        blocks: None,
+        header,
+    };
+    let document = RichDocument {
+        blocks: vec![Block::Table {
+            columns: vec![],
+            header: vec![],
+            rows: vec![
+                vec![text("first head"), text("second head")],
+                vec![text("tall data"), text("plain data")],
+                vec![text("last data")],
+            ],
+            layout: Some(TableLayout {
+                caption_blocks: None,
+                caption: text("table caption"),
+                column_count: COLUMN_COUNT,
+                row_count: ROW_COUNT,
+                cells: vec![
+                    vec![cell(0, 1, true), cell(1, 1, true)],
+                    vec![cell(0, MERGED_SPAN, false), cell(1, 1, false)],
+                    vec![cell(1, 1, false)],
+                ],
+            }),
+        }],
+    };
+    let context = Context::default();
+    context.enable_accesskit();
+    let mut update = None;
+    for _ in 0..SETTLED_FRAMES {
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            },
+            |ui| show_preview(ui, &document, &appearance(), colors(), &mut Preview),
+        );
+        output.textures_delta.clear();
+        update = output.platform_output.accesskit_update;
+    }
+    let tree = update.unwrap();
+    let nodes = tree
+        .nodes
+        .iter()
+        .map(|(id, node)| (*id, node))
+        .collect::<std::collections::HashMap<_, _>>();
+    let tables = tree
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::Table)
+        .map(|(_, node)| node)
+        .collect::<Vec<_>>();
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].row_count(), Some(ROW_COUNT));
+    assert_eq!(tables[0].column_count(), Some(COLUMN_COUNT));
+    let rows = tables[0]
+        .children()
+        .iter()
+        .map(|child| nodes[child])
+        .filter(|node| node.role() == Role::Row)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows.iter().map(|row| row.row_index()).collect::<Vec<_>>(),
+        (0..ROW_COUNT).map(Some).collect::<Vec<_>>()
+    );
+    let cells = rows
+        .iter()
+        .map(|row| {
+            row.children()
+                .iter()
+                .map(|child| {
+                    let cell = nodes[child];
+                    (
+                        cell.role(),
+                        cell.row_index(),
+                        cell.column_index(),
+                        cell.row_span(),
+                        cell.column_span(),
+                        !cell.children().is_empty(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let one = Some(1);
+    assert_eq!(
+        cells,
+        vec![
+            vec![
+                (Role::ColumnHeader, Some(0), Some(0), one, one, true),
+                (Role::ColumnHeader, Some(0), Some(1), one, one, true),
+            ],
+            vec![
+                (Role::Cell, Some(1), Some(0), Some(MERGED_SPAN), one, true),
+                (Role::Cell, Some(1), Some(1), one, one, true),
+            ],
+            vec![(Role::Cell, Some(2), Some(1), one, one, true)],
+        ]
     );
 }
 

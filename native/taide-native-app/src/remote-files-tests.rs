@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde_json::json;
+use taide_infra::trash::DirectoryTrash;
 use taide_model::ids::{ProjectId, TabId};
 use taide_model::paths::AppPaths;
 use taide_model::project::Project;
@@ -207,6 +208,7 @@ struct Fixture {
     project: ProjectId,
     services: Arc<AppServices>,
     backend: Dispatch,
+    trash: Arc<DirectoryTrash>,
 }
 
 impl Fixture {
@@ -217,7 +219,8 @@ impl Fixture {
         let directory = directory.canonicalize().unwrap();
         let root = directory.join("project");
         let project = ProjectId::new();
-        let state = AppState::new(AppPaths::new(directory.join("data")));
+        let trash = Arc::new(DirectoryTrash::new(directory.join("trash")));
+        let state = AppState::with_trash(AppPaths::new(directory.join("data")), trash.clone());
         state.projects.write().insert(
             project.clone(),
             Project {
@@ -252,6 +255,7 @@ impl Fixture {
             project,
             services,
             backend: remote_gateway::with_policy(extend_backend(remaining)),
+            trash,
         }
     }
 
@@ -431,6 +435,10 @@ async fn 실제_파일14명령과_raw는_plugin_overlay_저장_복사_이동_삭
     assert_eq!(std::fs::read_to_string(&moved).unwrap(), CONTENT);
     fixture.ok("file_delete", json!({"path":moved})).await;
     assert!(!moved.exists());
+    let trashed = fixture.trash.moved().unwrap();
+    assert_eq!(trashed.len(), 1);
+    assert_eq!(trashed[0].file_name(), moved.file_name());
+    assert_eq!(std::fs::read_to_string(&trashed[0]).unwrap(), CONTENT);
     fixture
         .ok(
             "file_mirror_dirty",

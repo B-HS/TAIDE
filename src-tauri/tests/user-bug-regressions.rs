@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use taide_infra::trash::DirectoryTrash;
 use taide_lib::domain::{file, git, project, settings, sync, task};
 use taide_lib::ids::ProjectId;
 use taide_lib::infra::root_guard;
@@ -60,9 +61,14 @@ fn 링크_개명과_삭제는_원본을_보존한다() {
     assert!(!link.exists());
 
     let (_, resolved) = root_guard::resolve_entry_owning_project(&projects, &renamed).unwrap();
-    file::service::delete_entry(&resolved).unwrap();
+    let trash_root = Fixture::new();
+    let trash = DirectoryTrash::new(trash_root.root.join("trash"));
+    file::service::delete_entry(&trash, &resolved).unwrap();
     assert!(renamed.symlink_metadata().is_err());
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "original");
+    let moved = trash.moved().unwrap();
+    assert_eq!(moved.len(), 1);
+    assert!(moved[0].symlink_metadata().unwrap().is_symlink());
 }
 
 #[cfg(unix)]

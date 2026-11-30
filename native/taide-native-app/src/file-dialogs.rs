@@ -10,9 +10,15 @@ pub(crate) struct SaveRequest {
 pub(crate) type SavePicker =
     Arc<dyn Fn(&eframe::Frame, SaveRequest) -> Option<PathBuf> + Send + Sync>;
 
+pub(crate) fn parented(dialog: rfd::FileDialog, frame: &eframe::Frame) -> rfd::FileDialog {
+    match eframe::immediate_viewport_window() {
+        Some(window) => dialog.set_parent(&*window),
+        None => dialog.set_parent(frame),
+    }
+}
+
 pub(crate) fn save(frame: &eframe::Frame, request: SaveRequest) -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_parent(frame)
+    parented(rfd::FileDialog::new(), frame)
         .set_directory(request.directory)
         .set_file_name(request.name)
         .set_title(request.title)
@@ -30,8 +36,7 @@ pub(crate) type OpenPicker =
     Arc<dyn Fn(&eframe::Frame, OpenRequest) -> Option<PathBuf> + Send + Sync>;
 
 pub(crate) fn open(frame: &eframe::Frame, request: OpenRequest) -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_parent(frame)
+    parented(rfd::FileDialog::new(), frame)
         .add_filter(request.filter_name, request.extensions)
         .set_title(request.title)
         .pick_file()

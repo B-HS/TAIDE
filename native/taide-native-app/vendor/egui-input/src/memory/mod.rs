@@ -872,6 +872,31 @@ impl Memory {
         }
     }
 
+    pub(crate) fn viewport_layer_id_at_with_input_regions(
+        &self,
+        viewport_id: ViewportId,
+        pos: Pos2,
+        contains: impl Fn(LayerId, Pos2) -> Option<bool>,
+    ) -> Option<LayerId> {
+        let areas = self.areas.get(&viewport_id)?;
+        let layer_id = areas.layer_id_at_with_input_regions(pos, &self.to_global, contains)?;
+        let Some(modal_layer) = self
+            .focus
+            .get(&viewport_id)
+            .and_then(|focus| focus.top_modal_layer)
+        else {
+            return Some(layer_id);
+        };
+        if matches!(
+            areas.compare_order(layer_id, modal_layer),
+            core::cmp::Ordering::Equal | core::cmp::Ordering::Greater
+        ) {
+            Some(layer_id)
+        } else {
+            Some(modal_layer)
+        }
+    }
+
     /// An iterator over all layers. Back-to-front, top is last.
     pub fn layer_ids(&self) -> impl ExactSizeIterator<Item = LayerId> + '_ {
         self.areas().order().iter().copied()

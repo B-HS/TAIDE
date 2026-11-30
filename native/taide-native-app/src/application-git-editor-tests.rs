@@ -243,13 +243,21 @@ fn lane_marks(application: &NativeApplication, output: &egui::FullOutput, kind: 
 }
 
 fn merge_conflict(workspace: &Workspace) {
+    conflict(workspace, "m.txt", [BASE, OURS, THEIRS]);
+    assert_eq!(
+        std::fs::read_to_string(workspace.roots[0].join("m.txt")).unwrap(),
+        MERGED
+    );
+}
+
+fn conflict(workspace: &Workspace, name: &str, [base, ours, theirs]: [&str; 3]) {
     let root = &workspace.roots[0];
-    fixture::repository(root, &workspace.empty, &[("m.txt", BASE)]);
+    fixture::repository(root, &workspace.empty, &[(name, base)]);
     workspace.git(0, &["checkout", "-q", "-b", FEATURE]);
-    std::fs::write(root.join("m.txt"), THEIRS).unwrap();
+    std::fs::write(root.join(name), theirs).unwrap();
     workspace.git(0, &["commit", "-q", "-am", "test(fixture): theirs"]);
     workspace.git(0, &["checkout", "-q", "main"]);
-    std::fs::write(root.join("m.txt"), OURS).unwrap();
+    std::fs::write(root.join(name), ours).unwrap();
     workspace.git(0, &["commit", "-q", "-am", "test(fixture): ours"]);
     let merged = std::process::Command::new("git")
         .current_dir(root)
@@ -264,7 +272,6 @@ fn merge_conflict(workspace: &Workspace) {
         .output()
         .unwrap();
     assert!(!merged.status.success(), "충돌 병합이어야 합니다");
-    assert_eq!(std::fs::read_to_string(root.join("m.txt")).unwrap(), MERGED);
 }
 
 #[test]
@@ -882,4 +889,92 @@ fn virtual_texts(application: &NativeApplication) -> Vec<String> {
         .filter(|snapshot| matches!(snapshot.key, DocumentKey::Virtual(_)))
         .map(|snapshot| snapshot.rope.to_string())
         .collect()
+}
+
+const CONFLICT_OUTLINE_ROWS: usize = 10;
+const CONFLICT_OUTLINE_LINE: usize = 15;
+const CONFLICT_OUTLINE_HIDDEN: &str = "10 hidden lines";
+
+#[test]
+fn 실제_app_충돌_비교_대화상자의_숨긴_영역_막대는_가상_문서의_내장_json_심볼로_breadcrumb를_그린다()
+{
+    let mut workspace = Workspace::new("editor-conflict-outline", &["alpha"]);
+    let sides =
+        [1, 2, 3].map(|changed| super::diff_tests::outline_json(CONFLICT_OUTLINE_ROWS, changed));
+    conflict(
+        &workspace,
+        "data.json",
+        [sides[0].as_str(), sides[1].as_str(), sides[2].as_str()],
+    );
+    let root = workspace.roots[0].clone();
+    let context = launch_editor(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    super::diff_tests::hide_unchanged(application, true);
+    let path = real(&root.join("data.json"));
+
+    open_file(application, &context, &project, &path, "<<<<<<< HEAD");
+    let (pane, _) = active(application, &project);
+    let output = until(
+        application,
+        &context,
+        "conflict region",
+        |application, _| {
+            application
+                .git_state
+                .editors
+                .get(&pane)
+                .is_some_and(|editor| !editor.conflicts.regions().is_empty())
+        },
+    );
+    frame(
+        application,
+        &context,
+        pointer(
+            lane_at(&output, "<<<<<<< HEAD", CONFLICT_OUTLINE_LINE),
+            egui::PointerButton::Primary,
+        ),
+    );
+    let title = text(application, "git.resolveConflictTitle");
+    until(application, &context, "resolve dialog", |_, output| {
+        has(output, |text| text == title)
+    });
+    settle(application, &context);
+    click_label(
+        application,
+        &context,
+        &text(application, "git.compareChanges"),
+    );
+    until(
+        application,
+        &context,
+        "compare symbols",
+        |application, _| {
+            let documents = application
+                .store
+                .documents()
+                .snapshots()
+                .filter(|snapshot| matches!(snapshot.key, DocumentKey::Virtual(_)))
+                .map(|snapshot| snapshot.id)
+                .collect::<Vec<_>>();
+            documents.len() == 2 && super::diff_tests::has_builtin_symbols(application, &documents)
+        },
+    );
+    let output = settle(application, &context);
+    let labels = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => Some(shape.galley.text().to_owned()),
+            _ => None,
+        })
+        .filter(|text| text.contains("hidden") || text.contains('\u{a0}'))
+        .collect::<Vec<_>>();
+    assert!(
+        labels.iter().any(|text| text == CONFLICT_OUTLINE_HIDDEN)
+            && labels
+                .iter()
+                .any(|text| text == super::diff_tests::OUTLINE_BREADCRUMB),
+        "충돌 비교의 숨김 막대가 outer 심볼을 잇습니다: {labels:?}"
+    );
 }

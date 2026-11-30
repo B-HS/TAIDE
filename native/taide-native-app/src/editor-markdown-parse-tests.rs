@@ -343,6 +343,33 @@ fn html_표는_제목_머리_본문_꼬리와_행_그룹_병합을_보존한다(
 }
 
 #[test]
+fn gfm과_html_표의_th는_머리_셀이고_td는_데이터_셀이다() {
+    let headers = |source: &str| {
+        let document = parse(source, None).unwrap();
+        let Block::Table {
+            layout: Some(layout),
+            ..
+        } = &document.blocks[0]
+        else {
+            panic!("expected table")
+        };
+        layout
+            .cells
+            .iter()
+            .map(|row| row.iter().map(|cell| cell.header).collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        headers("| left | right |\n| --- | --- |\n| cell | value |\n"),
+        vec![vec![true, true], vec![false, false]]
+    );
+    assert_eq!(
+        headers("<table><tr><td>data</td><th>head</th></tr><tr><th>row head</th></tr></table>"),
+        vec![vec![false, true], vec![true]]
+    );
+}
+
+#[test]
 fn html_병합_속성은_0_무효값_상한과_암시된_행을_처리한다() {
     const COLUMN_MAX: usize = 1000;
     const ROW_MAX: usize = 65534;

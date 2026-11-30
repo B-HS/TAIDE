@@ -2123,3 +2123,200 @@ fn 실제_app_보조창_터미널_키보드_포커스는_그_창_option_as_alt�
     unfocused_main_step(application, &context);
     assert_eq!(option_as_alt(application, window.viewport), None);
 }
+
+const MOUSE_READY: &str = "mouse-ready";
+const MOUSE_REPORT_PREFIX: &str = "[<";
+const PRESS_REPORT: &str = "0;";
+const WHEEL_UP_REPORT: &str = "64;";
+
+fn mouse_shell(directory: &std::path::Path) -> String {
+    let path = directory.join("mouse-shell");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\nstty echo echoctl\nprintf '\\033[?1000h\\033[?1006h{MOUSE_READY}\\n'\nexec /bin/cat\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(EXECUTABLE_MODE)).unwrap();
+    path.to_str().unwrap().into()
+}
+
+fn auxiliary_session(
+    application: &NativeApplication,
+    project: &ProjectId,
+    tab: &TabId,
+) -> Option<Arc<crate::terminal_host::Session>> {
+    let layouts = application.services.state.layouts.read();
+    layouts
+        .get(project)?
+        .auxiliary_windows
+        .iter()
+        .flat_map(|window| crate::tabs::tabs_in(&window.root))
+        .find(|candidate| &candidate.id == tab)
+        .and_then(|tab| match &tab.kind {
+            TabKind::Terminal { session_id, .. } => application
+                .terminal_agent_state
+                .terminals
+                .hub()
+                .get(session_id),
+            _ => None,
+        })
+}
+
+fn live_main_step(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    auxiliary: egui::ViewportId,
+) -> egui::FullOutput {
+    eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(AUXILIARY_SCREEN[0], AUXILIARY_SCREEN[1]),
+            )),
+            viewports: [egui::ViewportId::ROOT, auxiliary]
+                .into_iter()
+                .map(|viewport| (viewport, egui::ViewportInfo::default()))
+                .collect(),
+            focused: false,
+            ..Default::default()
+        },
+        |ui| eframe::App::ui(application, ui, &mut eframe::Frame::_new_kittest()),
+    );
+    output.textures_delta.clear();
+    output
+}
+
+fn live_auxiliary_until(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    auxiliary: egui::ViewportId,
+    phase: &str,
+    ready: impl Fn(&NativeApplication) -> bool,
+) {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        live_main_step(application, context, auxiliary);
+        if ready(application) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "phase={phase}; status={:?}",
+            application.status
+        );
+        std::thread::yield_now();
+    }
+}
+
+fn mouse_reports(session: &crate::terminal_host::Session) -> Vec<String> {
+    screen_text(session)
+        .split(MOUSE_REPORT_PREFIX)
+        .skip(1)
+        .filter_map(|report| report.find(['M', 'm']).map(|end| report[..=end].to_owned()))
+        .collect()
+}
+
+#[test]
+fn 실제_app_보조창_터미널의_마우스_누름_놓기와_휠은_그_창_raw_input에서_pty_마우스_보고로_간다() {
+    let mut fixture = workspace_fixture("auxiliary-terminal-mouse");
+    let root = fixture.directory.join("alpha");
+    std::fs::create_dir_all(&root).unwrap();
+    let main_file = root.join("main.rs");
+    std::fs::write(&main_file, SYNTHETIC_SOURCE).unwrap();
+    let project = ProjectId::new();
+    let state = isolated_state(fixture.directory.join("data"));
+    insert_project(&state, &project, &root, "alpha", false);
+    let main_tab = file_tab(&main_file);
+    let main_active = main_tab.id.clone();
+    place_tabs(&state, &project, vec![main_tab], &main_active);
+    let terminal = terminal_tab(AUXILIARY_TERMINAL_TITLE, "");
+    let auxiliary_pane = PaneId::new();
+    state
+        .layouts
+        .write()
+        .get_mut(&project)
+        .unwrap()
+        .auxiliary_windows = vec![AuxWindowLayout {
+        slot: AUXILIARY_SLOT,
+        root: PaneNode::Leaf {
+            id: auxiliary_pane.clone(),
+            tabs: vec![terminal.clone()],
+            active: Some(terminal.id.clone()),
+        },
+        focused_pane: auxiliary_pane,
+    }];
+    focus_single_slot(&state, &project, &root, "alpha");
+    let shell = mouse_shell(&fixture.directory);
+    let context = launch(&mut fixture, state);
+    let viewports = route_viewports(&context);
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some(shell);
+    let window = application
+        .shell_state
+        .auxiliary_windows
+        .find(&project, AUXILIARY_SLOT)
+        .unwrap()
+        .clone();
+    live_auxiliary_until(
+        application,
+        &context,
+        window.viewport,
+        "auxiliary mouse mode",
+        |application| {
+            auxiliary_session(application, &project, &terminal.id)
+                .is_some_and(|session| screen_text(&session).contains(MOUSE_READY))
+        },
+    );
+    for _ in 0..SETTLE_FRAMES {
+        live_main_step(application, &context, window.viewport);
+    }
+    viewports.borrow_mut().events.insert(
+        window.viewport,
+        pointer(TERMINAL_BODY, egui::PointerButton::Primary),
+    );
+    live_auxiliary_until(
+        application,
+        &context,
+        window.viewport,
+        "auxiliary mouse press and release reports",
+        |application| {
+            auxiliary_session(application, &project, &terminal.id).is_some_and(|session| {
+                let reports = mouse_reports(&session);
+                reports
+                    .iter()
+                    .any(|report| report.starts_with(PRESS_REPORT) && report.ends_with('M'))
+                    && reports
+                        .iter()
+                        .any(|report| report.starts_with(PRESS_REPORT) && report.ends_with('m'))
+            })
+        },
+    );
+    viewports.borrow_mut().events.insert(
+        window.viewport,
+        vec![
+            egui::Event::PointerMoved(TERMINAL_BODY),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, 1.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    live_auxiliary_until(
+        application,
+        &context,
+        window.viewport,
+        "auxiliary wheel report",
+        |application| {
+            auxiliary_session(application, &project, &terminal.id).is_some_and(|session| {
+                mouse_reports(&session)
+                    .iter()
+                    .any(|report| report.starts_with(WHEEL_UP_REPORT) && report.ends_with('M'))
+            })
+        },
+    );
+}

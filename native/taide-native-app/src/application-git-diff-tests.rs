@@ -608,6 +608,12 @@ fn 실제_app_json_파일_diff_탭은_구문_강조를_그리고_내장_json_서
         .map(|snapshot| snapshot.id)
         .collect::<Vec<_>>();
     assert_eq!(virtual_ids.len(), 2);
+    until(
+        application,
+        &context,
+        "virtual json symbols",
+        |application, _| has_builtin_symbols(application, &virtual_ids),
+    );
     let deadline = std::time::Instant::now() + JSON_SERVICE_WAIT;
     until(application, &context, "json services idle", |_, _| {
         std::time::Instant::now() >= deadline
@@ -627,14 +633,31 @@ fn 실제_app_json_파일_diff_탭은_구문_강조를_그리고_내장_json_서
     assert!(
         virtual_ids
             .iter()
-            .all(|id| !structure.contains(id) && !validation.contains(id)),
-        "가상 문서는 내장 json 서비스 대상이 아닙니다"
+            .all(|id| structure.contains(id) && !validation.contains(id)),
+        "가상 문서는 내장 json 구조(심볼) 공급만 받고 검증 대상은 아닙니다"
     );
 }
 
+pub(super) fn has_builtin_symbols(
+    application: &NativeApplication,
+    documents: &[taide_native_editor::document::DocumentId],
+) -> bool {
+    documents.iter().all(|document| {
+        application
+            .store
+            .documents()
+            .snapshot(*document)
+            .is_ok_and(|snapshot| {
+                application
+                    .editor_symbols
+                    .builtin_model(&snapshot)
+                    .is_some()
+            })
+    })
+}
+
 #[test]
-fn 실제_app_css와_html_파일_diff_탭의_가상_문서는_내장_구조_서비스_대상이_아니고_오류_toast가_없다()
-{
+fn 실제_app_css와_html_파일_diff_탭의_가상_문서는_내장_심볼을_받고_오류_toast가_없다() {
     let mut workspace = Workspace::new("diff-markup", &["alpha"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
     let committed = MARKUP_DIFFS.map(|(name, committed, ..)| (name, committed));
@@ -664,6 +687,9 @@ fn 실제_app_css와_html_파일_diff_탭의_가상_문서는_내장_구조_서�
             .map(|snapshot| snapshot.id)
             .collect::<Vec<_>>();
         assert_eq!(virtual_ids.len(), 2, "{name}");
+        until(application, &context, name, |application, _| {
+            has_builtin_symbols(application, &virtual_ids)
+        });
         let deadline = std::time::Instant::now() + JSON_SERVICE_WAIT;
         until(application, &context, "structure service idle", |_, _| {
             std::time::Instant::now() >= deadline
@@ -678,8 +704,8 @@ fn 실제_app_css와_html_파일_diff_탭의_가상_문서는_내장_구조_서�
         assert!(errors.is_empty(), "{name} 오류 toast: {errors:?}");
         let structure = application.editor_json.documents();
         assert!(
-            virtual_ids.iter().all(|id| !structure.contains(id)),
-            "{name}: 가상 문서는 내장 구조 서비스 대상이 아닙니다"
+            virtual_ids.iter().all(|id| structure.contains(id)),
+            "{name}: 가상 문서는 내장 구조(심볼) 공급 대상입니다"
         );
     }
 }
@@ -693,7 +719,7 @@ fn numbered(changed: Option<&str>) -> String {
         .collect()
 }
 
-fn hide_unchanged(application: &mut NativeApplication, enabled: bool) {
+pub(super) fn hide_unchanged(application: &mut NativeApplication, enabled: bool) {
     assert!(application.submit(HostCommand::Git(Command::PatchSettings(
         taide_model::settings::SettingsPatch {
             editor_diff_hide_unchanged_regions: Some(enabled),
@@ -1182,5 +1208,244 @@ fn 실제_app_숨김_diff에서_커서가_숨긴_줄로_가면_가까운_쪽부�
         text_shapes(output, "17 hidden lines").count() == 2
             && !has_text(output, "18 hidden lines")
             && text_shapes(output, "15 hidden lines").count() == 2
+    });
+}
+
+const LIGHTBULB: &str = "\u{ea61}";
+const EDITOR_SHADOW_EDGE_OPACITY: f32 = 0.66;
+const COPIED_LINE: &str = "\"name\": \"beta\",\n";
+
+fn editor_shadows(application: &NativeApplication, output: &egui::FullOutput) -> usize {
+    let shade = application
+        .git_state
+        .diff_appearance
+        .expect("diff 외형")
+        .colors
+        .editor_shadow
+        .gamma_multiply(EDITOR_SHADOW_EDGE_OPACITY);
+    output
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Mesh(mesh)
+                if mesh.vertices.iter().any(|vertex| vertex.color == shade))
+        })
+        .count()
+}
+
+fn center(shape: &egui::epaint::TextShape) -> egui::Pos2 {
+    shape.pos + shape.galley.size() / 2.0
+}
+
+#[test]
+fn 실제_app_diff_탭은_좌우일_때_편집기_사이_그림자를_그리고_inline_삭제_줄_전구_메뉴로_바뀐_줄을_복사한다()
+ {
+    let mut workspace = Workspace::new("diff-lightbulb", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("package.json", JSON_COMMITTED)]);
+    std::fs::write(root.join("package.json"), JSON_EDITED).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(real(&root.join("package.json")), false, None),
+    );
+    let output = until(application, &context, "side by side json", |_, output| {
+        text_shapes(output, JSON_UNCHANGED_LINE).count() == 2
+    });
+    assert_eq!(
+        editor_shadows(application, &output),
+        1,
+        "수정 편집기가 원본 쪽 가장자리에 그림자를 드리웁니다"
+    );
+    frame(
+        application,
+        &context,
+        key(egui::Key::Backslash, egui::Modifiers::ALT),
+    );
+    let output = until(application, &context, "inline", |_, output| {
+        text_shapes(output, JSON_UNCHANGED_LINE).count() == 1 && has_text(output, JSON_REMOVED_LINE)
+    });
+    assert_eq!(editor_shadows(application, &output), 0);
+    assert!(!has_text(&output, LIGHTBULB));
+
+    let removed = center(text_shapes(&output, JSON_REMOVED_LINE).next().unwrap());
+    frame(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(removed)],
+    );
+    let output = until(application, &context, "lightbulb", |_, output| {
+        has_text(output, LIGHTBULB)
+    });
+    let glyph = center(text_shapes(&output, LIGHTBULB).next().unwrap());
+    assert!(glyph.x < removed.x, "전구는 삭제 줄 왼쪽 gutter에 있습니다");
+    frame(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(glyph)],
+    );
+    frame(
+        application,
+        &context,
+        pointer(glyph, egui::PointerButton::Primary),
+    );
+    let label = taide_native_ui::diff_view::COPY_CHANGED_LINE_LABEL;
+    let output = until(application, &context, "lightbulb menu", |_, output| {
+        node(output, label).is_some()
+    });
+    assert!(
+        node(&output, taide_native_ui::diff_view::REVERT_CHANGE_LABEL).is_none(),
+        "읽기 전용 diff 탭에는 되돌리기가 없습니다"
+    );
+    let (item, _) = node(&output, label).unwrap();
+    let output = frame(
+        application,
+        &context,
+        pointer(item.center(), egui::PointerButton::Primary),
+    );
+    assert!(
+        output
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText(COPIED_LINE.into())),
+        "바뀐 원본 줄을 clipboard 명령으로 냅니다"
+    );
+}
+
+const OUTLINE_ROWS: usize = 30;
+const OUTLINE_SCROLL_ROWS: f32 = 5.0;
+pub(super) const OUTLINE_BREADCRUMB: &str = "\u{a0}outer";
+const OUTLINE_STICKY_LINE: &str = "\"outer\": {";
+
+pub(super) fn outline_json(rows: usize, changed: u32) -> String {
+    let rows = (1..=rows)
+        .map(|row| format!("\"a{row:02}\": {row},\n"))
+        .collect::<String>();
+    format!("{{\n\"outer\": {{\n{rows}\"last\": 0\n}},\n\"changed\": {changed}\n}}\n")
+}
+
+fn launch_outline_diff(workspace: &mut Workspace) -> egui::Context {
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    let committed = outline_json(OUTLINE_ROWS, 1);
+    fixture::repository(&root, &empty, &[("data.json", committed.as_str())]);
+    std::fs::write(root.join("data.json"), outline_json(OUTLINE_ROWS, 2)).unwrap();
+    launch_diff(workspace)
+}
+
+fn virtual_ids(application: &NativeApplication) -> Vec<taide_native_editor::document::DocumentId> {
+    application
+        .store
+        .documents()
+        .snapshots()
+        .filter(|snapshot| matches!(snapshot.key, DocumentKey::Virtual(_)))
+        .map(|snapshot| snapshot.id)
+        .collect()
+}
+
+#[test]
+fn 실제_app_json_diff_탭의_숨긴_영역_막대는_가상_문서의_내장_json_심볼로_breadcrumb를_그린다() {
+    let mut workspace = Workspace::new("diff-breadcrumb", &["alpha"]);
+    let context = launch_outline_diff(&mut workspace);
+    let root = workspace.roots[0].clone();
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    hide_unchanged(application, true);
+
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(real(&root.join("data.json")), false, None),
+    );
+    let output = until(application, &context, "breadcrumb", |_, output| {
+        text_shapes(output, "30 hidden lines").count() == 2
+            && text_shapes(output, OUTLINE_BREADCRUMB).count() == 2
+    });
+    assert!(
+        !has_text(&output, "\u{a0}a01"),
+        "숨긴 줄 안에서 끝나는 심볼은 잇지 않습니다"
+    );
+}
+
+#[test]
+fn 실제_app_숨김_설정이_꺼진_diff_탭은_양쪽에_sticky_scroll을_그리고_json은_내장_심볼_모델을_쓴다()
+{
+    let mut workspace = Workspace::new("diff-sticky", &["alpha"]);
+    let context = launch_outline_diff(&mut workspace);
+    let root = workspace.roots[0].clone();
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(real(&root.join("data.json")), false, None),
+    );
+    until(
+        application,
+        &context,
+        "virtual symbols",
+        |application, _| {
+            let ids = virtual_ids(application);
+            ids.len() == 2 && has_builtin_symbols(application, &ids)
+        },
+    );
+    let modified = application
+        .store
+        .documents()
+        .snapshots()
+        .find(|snapshot| {
+            matches!(&snapshot.key, DocumentKey::Virtual(key)
+                if key.side == taide_native_editor::document::VirtualSide::Modified)
+        })
+        .map(|snapshot| snapshot.id)
+        .unwrap();
+    let view = application
+        .store
+        .views()
+        .for_document(modified)
+        .next()
+        .unwrap()
+        .clone();
+    let line_height = application.editor.appearance.line_height;
+    application
+        .store
+        .set_view_state(
+            view.id,
+            view.selection,
+            taide_native_editor::view::ScrollPosition {
+                x: 0.0,
+                y: OUTLINE_SCROLL_ROWS * line_height,
+            },
+            view.folds,
+        )
+        .unwrap();
+    let background = application.editor_sticky_colors.background;
+    let stuck = |output: &egui::FullOutput| {
+        let bands = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect) if rect.fill == background => Some(rect.rect),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        text_shapes(output, OUTLINE_STICKY_LINE)
+            .filter(|shape| bands.iter().any(|band| band.contains(center(shape))))
+            .count()
+    };
+    until(application, &context, "sticky outline", |_, output| {
+        stuck(output) == 2
+    });
+
+    hide_unchanged(application, true);
+    until(application, &context, "sticky off", |_, output| {
+        has_text(output, "30 hidden lines") && stuck(output) == 0
     });
 }

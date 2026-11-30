@@ -53,10 +53,12 @@ pub(crate) struct Models {
     pub folds: Arc<SyntaxFolds>,
 }
 
+const INMEMORY_MODEL_URI_PREFIX: &str = "inmemory://model/";
+
 fn provides_symbols(snapshot: &DocumentSnapshot) -> bool {
     snapshot.metadata.language_id == "json"
-        || crate::editor_html::is_html(snapshot)
-        || crate::editor_css::dialect(snapshot).is_some()
+        || crate::editor_html::provides_symbols(snapshot)
+        || crate::editor_css::symbol_dialect(snapshot).is_some()
 }
 
 struct Entry {
@@ -113,12 +115,9 @@ impl State {
             .documents()
             .snapshots()
             .filter(|snapshot| {
-                (provides_symbols(snapshot) || crate::editor_css::dialect(snapshot).is_some())
+                provides_symbols(snapshot)
                     && snapshot.metadata.tier == FileSizeTier::Normal
-                    && !matches!(
-                        snapshot.key,
-                        DocumentKey::AppFile(_) | DocumentKey::Virtual(_)
-                    )
+                    && !matches!(snapshot.key, DocumentKey::AppFile(_))
                     && store.views().for_document(snapshot.id).next().is_some()
             })
             .collect::<Vec<_>>();
@@ -199,10 +198,10 @@ impl State {
 }
 
 fn build(snapshot: &DocumentSnapshot, cancelled: &AtomicBool) -> Result<Models, EditorError> {
-    if let Some(dialect) = crate::editor_css::dialect(snapshot) {
+    if let Some(dialect) = crate::editor_css::symbol_dialect(snapshot) {
         return crate::editor_css::models(snapshot, dialect, cancelled);
     }
-    if crate::editor_html::is_html(snapshot) {
+    if crate::editor_html::provides_symbols(snapshot) {
         return crate::editor_html::models(snapshot, cancelled);
     }
     if snapshot.rope.len_bytes() > SCANNER_LIMITS.max_bytes {
@@ -214,9 +213,8 @@ fn build(snapshot: &DocumentSnapshot, cancelled: &AtomicBool) -> Result<Models, 
             .map_err(|_| EditorError::InvalidIdentity)?
             .to_string(),
         DocumentKey::Untitled(tab) => format!("untitled:{tab}"),
-        DocumentKey::AppFile(_) | DocumentKey::Virtual(_) => {
-            return Err(EditorError::InvalidIdentity);
-        }
+        DocumentKey::Virtual(key) => format!("{INMEMORY_MODEL_URI_PREFIX}{}", key.owner),
+        DocumentKey::AppFile(_) => return Err(EditorError::InvalidIdentity),
     };
     let native = json_symbols::document_symbols(&text, &uri, true, SYMBOL_LIMITS)?;
     if cancelled.load(Ordering::Acquire) {

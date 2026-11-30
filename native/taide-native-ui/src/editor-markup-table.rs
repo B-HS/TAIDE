@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use egui::accesskit::Role;
 use egui::{Id, Rect, Ui};
 use taide_native_editor::documentation::{Alignment, Block, Inline, TableLayout};
 
@@ -303,6 +304,11 @@ pub(super) fn show(
     else {
         return;
     };
+    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        node.set_role(Role::Table);
+        node.set_row_count(layout.row_count);
+        node.set_column_count(layout.column_count);
+    });
     let caption = cell_sizes(
         ui,
         &layout.caption,
@@ -449,7 +455,24 @@ pub(super) fn show(
     let origin = origin + egui::vec2(0.0, geometry.caption_height);
     let mut horizontal_edges = HashMap::<u32, Vec<(f32, f32)>>::new();
     let mut vertical_edges = HashMap::<u32, Vec<(f32, f32)>>::new();
+    let grid_width = geometry.columns.last().copied().unwrap_or_default();
     for (row_index, (row, cells)) in rows.iter().zip(&layout.cells).enumerate() {
+        let row_rect = Rect::from_min_max(
+            origin + egui::vec2(0.0, geometry.rows[row_index]),
+            origin + egui::vec2(grid_width, geometry.rows[row_index + 1]),
+        );
+        let mut row_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id(owner.with(("row", row_index)))
+                .max_rect(row_rect),
+        );
+        row_ui.expand_to_include_rect(row_rect);
+        row_ui
+            .ctx()
+            .accesskit_node_builder(row_ui.unique_id(), |node| {
+                node.set_role(Role::Row);
+                node.set_row_index(row_index);
+            });
         for (index, (values, cell)) in row.iter().zip(cells).enumerate() {
             let column_end = cell.column + cell.column_span;
             let row_end = row_index + cell.row_span;
@@ -460,8 +483,27 @@ pub(super) fn show(
             let offset = (rect.height() - geometry.cell_heights[row_index][index]).max(0.0)
                 * CENTER_FRACTION;
             let content_rect = Rect::from_min_max(rect.min + egui::vec2(0.0, offset), rect.max);
+            let mut cell_ui = row_ui.new_child(
+                egui::UiBuilder::new()
+                    .id(owner.with(("cell", row_index, index)))
+                    .max_rect(rect),
+            );
+            cell_ui.expand_to_include_rect(rect);
+            cell_ui
+                .ctx()
+                .accesskit_node_builder(cell_ui.unique_id(), |node| {
+                    node.set_role(if cell.header {
+                        Role::ColumnHeader
+                    } else {
+                        Role::Cell
+                    });
+                    node.set_row_index(row_index);
+                    node.set_column_index(cell.column);
+                    node.set_row_span(cell.row_span);
+                    node.set_column_span(cell.column_span);
+                });
             contents(
-                ui,
+                &mut cell_ui,
                 owner.with(("contents", row_index, index)),
                 content_rect,
                 values,

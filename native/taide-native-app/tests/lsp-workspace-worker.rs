@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use taide_infra::trash::DirectoryTrash;
 use taide_lsp::native::protocol::lsp_types::{self, WorkspaceEdit};
 use taide_model::app_event::AppEvent;
 use taide_model::ids::{PaneId, ProjectId, TabId};
@@ -393,7 +394,8 @@ fn 실제_workspace_delete는_dirty_mirror_root를_거절하고_모든_프로젝
         let root = std::fs::canonicalize(root).unwrap();
         let nested = std::fs::canonicalize(nested).unwrap();
         let projects = [ProjectId::new(), ProjectId::new()];
-        let state = AppState::new(AppPaths::new(directory.0.join("data")));
+        let trash = Arc::new(DirectoryTrash::new(directory.0.join("trash")));
+        let state = AppState::with_trash(AppPaths::new(directory.0.join("data")), trash.clone());
         for (id, path) in projects.iter().zip([&root, &nested]) {
             state.projects.write().insert(id.clone(), Project {
                 id: id.clone(), root: path.to_str().unwrap().into(), name: "synthetic delete".into(),
@@ -430,7 +432,8 @@ fn 실제_workspace_delete는_dirty_mirror_root를_거절하고_모든_프로젝
         assert!(path.is_file());
         assert_eq!(store.views().len(), projects.len());
         let save = store.save_snapshot(document).unwrap();
-        taide_runtime::file_actions::file_save(&state, &tasks, path.to_str().unwrap().into(), save.rope().to_string()).await.unwrap();
+        let saved = save.rope().to_string();
+        taide_runtime::file_actions::file_save(&state, &tasks, path.to_str().unwrap().into(), saved.clone()).await.unwrap();
         store.mark_saved(save, None).unwrap();
         taide_file::service::mirror_dirty(&state.paths, &projects[1], &path, path.to_str().unwrap(), "mirror").unwrap();
         assert!(apply(&services, &mut store, delete(&path, false), None).await.is_err());
@@ -454,8 +457,13 @@ fn 실제_workspace_delete는_dirty_mirror_root를_거절하고_모든_프로젝
                 "range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"recreated"
             }]}
         ]})).unwrap();
+        assert!(trash.moved().unwrap().is_empty());
         apply_with_documents(&services, &mut store, replace, None, vec![context]).await.unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "recreated");
+        let trashed = trash.moved().unwrap();
+        assert_eq!(trashed.len(), 1);
+        assert_eq!(trashed[0].file_name(), path.file_name());
+        assert_eq!(std::fs::read_to_string(&trashed[0]).unwrap(), saved);
         assert!(store.documents().snapshot(document).is_err());
         assert!(store.views().is_empty());
         assert_eq!(store.documents().snapshot(unrelated).unwrap().rope.to_string(), "unrelated");

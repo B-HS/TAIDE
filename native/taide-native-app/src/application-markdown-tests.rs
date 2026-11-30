@@ -237,6 +237,118 @@ fn 실제_markdown_같은_문서_앵커는_미리보기만_대상_블록으로_s
 }
 
 #[test]
+fn 실제_markdown_표_미리보기는_table_row_머리_셀_데이터_셀_접근성_노드를_노출한다() {
+    use egui::accesskit::Role;
+    const CONTENT: &str = "| head one | head two |\n| --- | --- |\n| cell one | cell two |\n";
+    const ROW_COUNT: usize = 2;
+    const COLUMN_COUNT: usize = 2;
+    let mut fixture = fixture_with_view_state(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        None,
+        "original rust",
+    );
+    let path = PathBuf::from(&fixture.path).with_file_name("table-roles.md");
+    std::fs::write(&path, CONTENT).unwrap();
+    let path = path.to_str().unwrap().to_owned();
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    context.enable_accesskit();
+    assert!(application.submit(HostCommand::Editor(
+        crate::domains::editor::Command::OpenFileTab {
+            project: fixture.project.clone(),
+            pane: None,
+            path: path.clone(),
+            preview: false,
+        }
+    )));
+    wait(
+        application,
+        context,
+        "table roles live view",
+        |application| {
+            application.files.get(&path).is_some_and(|document| {
+                application
+                    .store
+                    .views()
+                    .for_document(document.id)
+                    .next()
+                    .is_some()
+            })
+        },
+    );
+    let document = application.files[&path].id;
+    let key = application
+        .store
+        .views()
+        .for_document(document)
+        .next()
+        .unwrap()
+        .key
+        .clone();
+    paint(application, context, Vec::new());
+    toggle_preview(application, context, &key.pane);
+    paint(application, context, Vec::new());
+    let output = paint(application, context, Vec::new());
+    let tree = output.platform_output.accesskit_update.as_ref().unwrap();
+    let nodes = tree
+        .nodes
+        .iter()
+        .map(|(id, node)| (*id, node))
+        .collect::<HashMap<_, _>>();
+    let roles = tree
+        .nodes
+        .iter()
+        .filter(|(_, node)| {
+            node.role() == Role::Table
+                && node.row_count() == Some(ROW_COUNT)
+                && node.column_count() == Some(COLUMN_COUNT)
+        })
+        .map(|(_, table)| {
+            table
+                .children()
+                .iter()
+                .map(|child| nodes[child])
+                .filter(|row| row.role() == Role::Row)
+                .map(|row| {
+                    row.children()
+                        .iter()
+                        .map(|cell| nodes[cell].role())
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        roles,
+        vec![vec![
+            vec![Role::ColumnHeader, Role::ColumnHeader],
+            vec![Role::Cell, Role::Cell],
+        ]]
+    );
+    assert!(preview_text_contains(
+        application,
+        context,
+        &key.pane,
+        &output,
+        "head one"
+    ));
+    assert_eq!(
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string(),
+        CONTENT
+    );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
 fn 실제_markdown_표_셀은_문단_목록_코드와_중첩_표를_분리해_표시한다() {
     const CONTENT: &str = "<table><caption><p><code>first caption</code><code>second code</code><code><strong>styled</strong> plain</code></p><p>second caption</p><p><a href='https://example.com/caption'><img src='./cell.png' width='80' height='40'></a></p><ol start='9883'><li>caption list item</li></ol><ul><li><input disabled type='checkbox'>caption task words wrap across several lines and use the entire list item width</li></ul><pre><code>caption code\nlonger caption code</code></pre></caption><tr><td><p>first paragraph</p><p>second paragraph</p><ol><li>list item</li></ol><pre><code>let cell = 1;\nnext line</code></pre><blockquote><p>linked paragraph<a href='https://example.com'>safe link</a><img src='./cell.png' width='80' height='40'></p></blockquote><table><tr><td>nested table</td></tr></table></td><td>neighbor</td></tr></table>";
     const CELL_IMAGE_SIZE: egui::Vec2 = egui::vec2(80.0, 40.0);

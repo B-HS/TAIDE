@@ -632,7 +632,7 @@ impl AppSurfaces<'_> {
             );
             let closed = self.show_conflict_compare(
                 ui.ctx(),
-                (frame.pane, &compare.owner, fetched_at),
+                (frame.project, frame.pane, &compare.owner, fetched_at),
                 &snapshot.metadata.language_id,
                 diff,
                 diff_appearance,
@@ -651,7 +651,7 @@ impl AppSurfaces<'_> {
     fn show_conflict_compare(
         &mut self,
         context: &egui::Context,
-        (pane, owner, fetched_at): (&PaneId, &TabId, Option<Instant>),
+        (project, pane, owner, fetched_at): (&ProjectId, &PaneId, &TabId, Option<Instant>),
         language_id: &str,
         diff: &crate::git_cache::Diff,
         appearance: crate::git_diff::Appearance,
@@ -679,7 +679,8 @@ impl AppSurfaces<'_> {
             services: self.services,
             display: self.editor_display_colors,
             brackets: self.editor_bracket_colors,
-            outline: None,
+            sticky: self.editor_sticky_colors,
+            outline: Some((self.editor_symbols, project)),
         };
         let id = egui::Id::new(("taide-git-conflict-compare", pane));
         let response = egui::Modal::new(id).show(context, |ui| -> AppResult<bool> {

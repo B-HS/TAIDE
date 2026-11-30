@@ -4294,7 +4294,8 @@ impl NativeApplication {
         let tab = snapshot
             .layouts
             .values()
-            .flat_map(|layout| crate::tabs::tabs_in(&layout.root))
+            .flat_map(taide_layout::service::all_roots)
+            .flat_map(crate::tabs::tabs_in)
             .find(|candidate| candidate.id == tab);
         let Some(tab) = tab else {
             return;

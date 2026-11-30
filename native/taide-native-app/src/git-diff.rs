@@ -89,6 +89,7 @@ impl Appearance {
                 },
                 viewport: color("scrollbar.thumb")?,
                 viewport_hover: color("scrollbar.thumbHover")?,
+                editor_shadow: color("app.shadow")?,
             },
             background: color("editor.background")?,
             error: color("statusIndicator.error")?,

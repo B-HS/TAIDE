@@ -779,7 +779,9 @@ impl NativeApplication {
             }
             ShellIntent::OpenProjectByPath => self.shell_state.open_path_dialog.open(),
             ShellIntent::OpenFolder => {
-                if let Some(path) = rfd::FileDialog::new().set_parent(frame).pick_folder() {
+                if let Some(path) =
+                    crate::file_dialogs::parented(rfd::FileDialog::new(), frame).pick_folder()
+                {
                     match path.into_os_string().into_string() {
                         Ok(path) => {
                             self.submit(HostCommand::Shell(Command::OpenProject(path)));
@@ -797,8 +799,7 @@ impl NativeApplication {
                     .get(&project)
                     .map(|project| project.root.clone());
                 if let Some(root) = root
-                    && let Some(path) = rfd::FileDialog::new()
-                        .set_parent(frame)
+                    && let Some(path) = crate::file_dialogs::parented(rfd::FileDialog::new(), frame)
                         .set_directory(root)
                         .pick_file()
                 {
@@ -1534,10 +1535,16 @@ impl NativeApplication {
             let mut proceeded = true;
             let mut close_requested = false;
             let appearances = self.begin_window_appearances(context, window.viewport);
+            self.terminal_agent_state
+                .terminal_views
+                .detach_immediate(context, window.viewport);
             context.show_viewport_immediate(
                 window.viewport,
                 crate::auxiliary_windows::builder(title),
                 |ui, _| {
+                    self.terminal_agent_state
+                        .terminal_views
+                        .attach_immediate(ui.ctx());
                     ui.ctx().input_mut(|input| {
                         self.shell_state
                             .app_menu
@@ -1567,6 +1574,9 @@ impl NativeApplication {
                     close_requested = ui.input(|input| input.viewport().close_requested());
                 },
             );
+            self.terminal_agent_state
+                .terminal_views
+                .attach_immediate(context);
             if let Some(appearances) = appearances {
                 self.finish_window_appearances(context, appearances);
             }

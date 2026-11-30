@@ -147,7 +147,8 @@ pub(super) fn parse(node: NodeRef<'_>, base: Option<&Url>, bold: bool) -> AppRes
                         *entry = alignment
                     }
                 }
-                let bold = bold || name(cell) == "th";
+                let header = name(cell) == "th";
+                let bold = bold || header;
                 let body = cell
                     .children_it(false)
                     .any(|child| BLOCK_TAGS.contains(&name(child).as_str()))
@@ -165,6 +166,7 @@ pub(super) fn parse(node: NodeRef<'_>, base: Option<&Url>, bold: bool) -> AppRes
                     row_span,
                     alignment,
                     blocks: body,
+                    header,
                 });
                 column = column_end;
             }
