@@ -43,7 +43,7 @@
 - [ ] W8-A widgets-3 — commands-ui-68·71·77의 남은 소비 화면
 - [x] W8-B status-strings — `49b8e046`(병합 `bc818130`). commands-ui-96 complete. 상태 표시줄 문자열 대입 105곳을 원본 표면(toast·인라인) 또는 실패 기록(`FailureLog`, 같은 문구 한 번만 `log::warn!`)으로 옮기고 status 필드·라벨 제거. 리뷰 차단 1건(탐색기 이동의 rename 경고가 어떤 표면에도 가지 않음) 수정. settings-78은 partial: 원본 표면 차이 2개(Go to 결과 없음 말풍선, 외부 변경 관찰 실패 인라인 오류)가 남음. 게이트(`bc818130`, lane 3개 실행 중): 앱 1684·inspection 18·UI 793·editor 488·syntax 187·terminal 39·공용 crate 480 통과, 실패 0
 - 메인 채택(2026-12-01, 2026-11-30 지시에 따른 원본 기준 결정): settings-78의 남은 차이 2개를 구현하고, `11-remaining-editor-preview.md` 3.16 E표의 원본 Monaco 기본 기능 3개를 기능표에 등록(editor-94 선택 텍스트 끌어 옮기기, editor-95 커서 위치 안내 말풍선, editor-96 비정상 줄 끝 문자 확인). 분모 588 → 591
-- [ ] W8-E editor-defaults — editor-94·95·96과 settings-78의 남은 차이
+- [ ] W8-E editor-defaults — editor-94·95·96과 settings-78의 남은 차이(기준 `5149d6db`, `wf_1f3b191e-4fb`)
 - [ ] W9 boundary-2 — 편집기 밖 탭 내용과 peek·popup·문제 패널을 경계 안으로(shell-12·commands-ui-82). domains 파일을 크게 바꾸므로 W8 병합 뒤
 - 2026-12-01 사용자 결정 8건(`docs/acknowledge/2026-12-01-native-user-decisions.md`): 실기는 사용자가 직접(에이전트는 체크시트만 준비, GUI를 띄우지 않음), P01~P15 실행 전부 허용, shell-15는 Tauri와 같은 경로·Keychain 서비스명으로 구현만, 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계(P24~P26)는 게이트 통과 뒤 위임, 휴지통 R1 종결, PROCESS 옛 절 이동
 - 2026-12-01 추가 실행(기준 `bd25ca68`, W8과 동시): shell-15 `wf_44475bb7-60f`, checksheet `wf_38e5700d-485`
