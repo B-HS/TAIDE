@@ -4,9 +4,19 @@ use super::{Failure, Phase, Session, SessionKey, lsp_types};
 use crate::editor_inlay_hints::{Request, Response};
 use crate::editor_symbols::ProviderIdentity;
 
+/// The hints a built-in service computes on its own thread for one request, merged after the
+/// language server groups.
+pub(crate) type Builtin = (
+    ProviderIdentity,
+    tokio::sync::oneshot::Receiver<
+        Result<Vec<lsp_types::InlayHint>, taide_native_editor::document::EditorError>,
+    >,
+);
+
 pub(super) async fn request(
     sessions: &HashMap<SessionKey, Session>,
     request: &Request,
+    builtin: Option<Builtin>,
 ) -> Result<Response, Failure> {
     if request.is_cancelled() {
         return Err(Failure::Cancelled);
@@ -78,10 +88,18 @@ pub(super) async fn request(
         },
     ))
     .await;
+    let builtin = match builtin {
+        Some((provider, receiver)) => receiver
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .map(|hints| (provider, hints)),
+        None => None,
+    };
     if request.is_cancelled() {
         return Err(Failure::Cancelled);
     }
     Ok(Response {
-        groups: groups.into_iter().flatten().collect(),
+        groups: groups.into_iter().flatten().chain(builtin).collect(),
     })
 }

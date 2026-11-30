@@ -318,11 +318,17 @@ enum Command {
     Completion(crate::editor_completion::Request),
     Documentation(crate::editor_documentation::Request),
     Highlights(crate::editor_highlights::Request),
-    InlayHints(crate::editor_inlay_hints::Request),
+    InlayHints(
+        crate::editor_inlay_hints::Request,
+        Option<editor_inlay_hints::Builtin>,
+    ),
     CodeLensWork(editor_code_lenses::Work),
     SemanticTokens(crate::editor_semantic_tokens::Request),
     SelectionRanges(crate::editor_selection_ranges::Request),
-    SymbolLocations(crate::editor_locations::Request),
+    SymbolLocations(
+        crate::editor_locations::Request,
+        Option<symbol_locations::Builtin>,
+    ),
     SyntaxFolding(crate::editor_folding::Request),
     DocumentSymbols(crate::editor_symbols::Request),
     WorkspaceSymbols(crate::workspace_symbols::Request),
@@ -488,6 +494,8 @@ pub struct LspBridge {
     models: HashMap<DocumentId, (DocumentKey, u64)>,
     projects: Option<HashSet<ProjectId>>,
     states: watch::Receiver<Vec<RegistryState>>,
+    #[cfg(target_os = "macos")]
+    typescript: Option<crate::editor_typescript::Client>,
 }
 
 struct RegistryState {
@@ -544,7 +552,130 @@ impl LspBridge {
             models: HashMap::new(),
             projects: None,
             states: snapshots,
+            #[cfg(target_os = "macos")]
+            typescript: None,
         })
+    }
+
+    /// Follows the built-in TypeScript service once per frame, so the provider sets and the
+    /// definition/reference requests see which documents it answers now.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn set_typescript(&mut self, client: Option<crate::editor_typescript::Client>) {
+        self.typescript = client;
+    }
+
+    /// The built-in TypeScript service when it answers this document.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn typescript(
+        &self,
+        snapshot: &DocumentSnapshot,
+    ) -> Option<&crate::editor_typescript::Client> {
+        self.typescript
+            .as_ref()
+            .filter(|client| client.applies(snapshot))
+    }
+
+    /// The identity of the built-in TypeScript providers when the service answers this document.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn typescript_provider(
+        &self,
+        snapshot: &DocumentSnapshot,
+    ) -> Option<crate::editor_symbols::ProviderIdentity> {
+        self.typescript(snapshot)
+            .map(|_| crate::editor_typescript::provider())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn typescript_provider(
+        &self,
+        _: &DocumentSnapshot,
+    ) -> Option<crate::editor_symbols::ProviderIdentity> {
+        None
+    }
+
+    /// `CodeActionAdaptor` quick fixes of the built-in TypeScript service for a code action
+    /// request, with Monaco's search for fixes at the markers of the caret line when an invoked
+    /// quick fix finds none at the selection.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn typescript_code_actions(
+        &self,
+        request: &crate::editor_code_actions::Request,
+    ) -> Option<
+        oneshot::Receiver<
+            Result<
+                Vec<crate::editor_code_actions::Candidate>,
+                taide_native_editor::document::EditorError,
+            >,
+        >,
+    > {
+        let client = self.typescript(&request.snapshot)?;
+        let primary = request
+            .selection
+            .selections
+            .get(request.selection.primary)?;
+        let caret =
+            taide_native_editor::lsp::byte_to_position(&request.snapshot, primary.head).ok()?;
+        let nearby = !request.invocation.automatic
+            && matches!(
+                request.invocation.command,
+                taide_native_ui::editor_code_actions::Command::QuickFix
+                    | taide_native_ui::editor_code_actions::Command::AutoFix
+            );
+        let watched = request.clone();
+        client.code_actions(
+            &request.snapshot,
+            request.range,
+            nearby.then_some(caret),
+            move || watched.is_cancelled(),
+        )
+    }
+
+    /// `RenameAdapter.provideRenameEdits` of the built-in TypeScript service for an accepted name.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn typescript_rename(
+        &self,
+        request: &crate::editor_rename::Request,
+        name: String,
+    ) -> Option<
+        oneshot::Receiver<
+            Result<crate::editor_rename::Outcome, taide_native_editor::document::EditorError>,
+        >,
+    > {
+        let watched = request.clone();
+        self.typescript(&request.snapshot)?.rename(
+            &request.snapshot,
+            request.position,
+            name,
+            move || watched.is_cancelled(),
+        )
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn typescript_rename(
+        &self,
+        _: &crate::editor_rename::Request,
+        _: String,
+    ) -> Option<
+        oneshot::Receiver<
+            Result<crate::editor_rename::Outcome, taide_native_editor::document::EditorError>,
+        >,
+    > {
+        None
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn typescript_code_actions(
+        &self,
+        _: &crate::editor_code_actions::Request,
+    ) -> Option<
+        oneshot::Receiver<
+            Result<
+                Vec<crate::editor_code_actions::Candidate>,
+                taide_native_editor::document::EditorError,
+            >,
+        >,
+    > {
+        None
     }
 
     pub fn sync(&mut self, project: ProjectId, snapshot: DocumentSnapshot) -> AppResult<()> {
@@ -738,7 +869,31 @@ impl LspBridge {
         &self,
         request: crate::editor_locations::Request,
     ) -> AppResult<()> {
-        self.submit(Command::SymbolLocations(request))
+        #[cfg(target_os = "macos")]
+        let builtin = self.typescript_locations(&request);
+        #[cfg(not(target_os = "macos"))]
+        let builtin = None;
+        self.submit(Command::SymbolLocations(request, builtin))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn typescript_locations(
+        &self,
+        request: &crate::editor_locations::Request,
+    ) -> Option<symbol_locations::Builtin> {
+        use taide_native_editor::symbol_locations::Kind;
+        if !matches!(request.kind, Kind::Definition | Kind::References) {
+            return None;
+        }
+        let byte =
+            taide_native_editor::lsp::position_to_byte(&request.snapshot, request.position).ok()?;
+        let watched = request.clone();
+        self.typescript(&request.snapshot)?.location_group(
+            &request.snapshot,
+            byte,
+            request.kind == Kind::References,
+            move || watched.is_cancelled(),
+        )
     }
 
     pub(crate) fn documentation(
@@ -797,7 +952,22 @@ impl LspBridge {
         Ok(receive)
     }
 
+    /// The code action providers of a document: the language server sessions and the built-in
+    /// TypeScript service, which Monaco registers without code action kinds.
     pub(crate) fn code_action_providers(
+        &self,
+        project: &ProjectId,
+        snapshot: &DocumentSnapshot,
+        command: taide_native_ui::editor_code_actions::Command,
+    ) -> HashSet<crate::editor_symbols::ProviderIdentity> {
+        let mut providers = self.session_code_action_providers(project, snapshot, command);
+        if snapshot.metadata.tier == FileSizeTier::Normal && !snapshot.metadata.read_only {
+            providers.extend(self.typescript_provider(snapshot));
+        }
+        providers
+    }
+
+    fn session_code_action_providers(
         &self,
         project: &ProjectId,
         snapshot: &DocumentSnapshot,
@@ -966,15 +1136,43 @@ impl LspBridge {
     }
 
     pub(crate) fn inlay_hints(&self, request: crate::editor_inlay_hints::Request) -> AppResult<()> {
-        self.submit(Command::InlayHints(request))
+        let builtin = self.typescript_inlay_hints(&request);
+        self.submit(Command::InlayHints(request, builtin))
     }
 
+    #[cfg(target_os = "macos")]
+    fn typescript_inlay_hints(
+        &self,
+        request: &crate::editor_inlay_hints::Request,
+    ) -> Option<editor_inlay_hints::Builtin> {
+        let watched = request.clone();
+        let receiver = self.typescript(&request.snapshot)?.inlay_hints(
+            &request.snapshot,
+            request.range,
+            move || watched.is_cancelled(),
+        )?;
+        Some((crate::editor_typescript::provider(), receiver))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn typescript_inlay_hints(
+        &self,
+        _: &crate::editor_inlay_hints::Request,
+    ) -> Option<editor_inlay_hints::Builtin> {
+        None
+    }
+
+    /// The inlay hint providers of a document: the language server sessions and the built-in
+    /// TypeScript service (`InlayHintsAdapter`).
     pub(crate) fn inlay_hint_providers(
         &self,
         project: &ProjectId,
         snapshot: &DocumentSnapshot,
     ) -> HashSet<crate::editor_symbols::ProviderIdentity> {
-        self.ready_feature_providers(project, snapshot, "textDocument/inlayHint")
+        let mut providers =
+            self.ready_feature_providers(project, snapshot, "textDocument/inlayHint");
+        providers.extend(self.typescript_provider(snapshot));
+        providers
     }
 
     pub(crate) fn code_lens_providers(
@@ -1179,6 +1377,15 @@ impl LspBridge {
         if crate::editor_css::provides_locations(snapshot, kind) {
             providers.insert(crate::editor_css::provider());
         }
+        #[cfg(target_os = "macos")]
+        if matches!(
+            kind,
+            taide_native_editor::symbol_locations::Kind::Definition
+                | taide_native_editor::symbol_locations::Kind::References
+        ) && self.typescript(snapshot).is_some()
+        {
+            providers.insert(crate::editor_typescript::provider());
+        }
         providers
     }
 
@@ -1263,6 +1470,31 @@ impl LspBridge {
                 owner: state.owner,
                 generation: state.snapshot.generation,
                 capability_revision: state.snapshot.capability_revision,
+            })
+            .collect()
+    }
+
+    /// Language ids of the documents open in sessions that finished starting, the languages an
+    /// attached session owns (`ensureLanguageRegistered` after the session is ready).
+    #[cfg(target_os = "macos")]
+    pub(crate) fn session_language_ids(&self) -> HashSet<String> {
+        if self.states.has_changed().is_err() {
+            return HashSet::new();
+        }
+        self.states
+            .borrow()
+            .iter()
+            .filter(|state| {
+                matches!(
+                    state.snapshot.phase,
+                    Phase::Replaying | Phase::Running | Phase::Degraded
+                )
+            })
+            .flat_map(|state| {
+                state
+                    .document_versions
+                    .values()
+                    .map(|(_, _, language, _)| language.clone())
             })
             .collect()
     }
@@ -2612,7 +2844,7 @@ async fn run(
                     None
                 }
             }
-            Command::InlayHints(request) => {
+            Command::InlayHints(request, builtin) => {
                 if request.is_cancelled() {
                     continue;
                 }
@@ -2636,7 +2868,7 @@ async fn run(
                             biased;
                             _ = stopping.changed() => return,
                             _ = cancelled.changed() => return,
-                            result = editor_inlay_hints::request(&selected, &request) => result,
+                            result = editor_inlay_hints::request(&selected, &request, builtin) => result,
                         };
                         if !request.is_cancelled()
                             && sender
@@ -2703,7 +2935,7 @@ async fn run(
                     None
                 }
             }
-            Command::SymbolLocations(request) => {
+            Command::SymbolLocations(request, builtin) => {
                 if request.is_cancelled() {
                     continue;
                 }
@@ -2728,7 +2960,7 @@ async fn run(
                             biased;
                             _ = stopping.changed() => return,
                             _ = cancelled.changed() => return,
-                            result = symbol_locations::request(&selected, &request, &tasks) => result,
+                            result = symbol_locations::request(&selected, &request, &tasks, builtin) => result,
                         };
                         if !request.is_cancelled()
                             && sender

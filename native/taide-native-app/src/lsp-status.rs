@@ -197,6 +197,8 @@ mod tests {
             models: Default::default(),
             projects: None,
             states: receiver,
+            #[cfg(target_os = "macos")]
+            typescript: None,
         };
         assert_eq!(bridge.summary(&project).unwrap().total, 3);
         drop(states);
@@ -256,6 +258,8 @@ mod tests {
             models: Default::default(),
             projects: None,
             states: receiver,
+            #[cfg(target_os = "macos")]
+            typescript: None,
         };
         let error = Diagnostic::default();
         let warning = Diagnostic {

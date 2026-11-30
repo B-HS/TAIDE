@@ -1449,3 +1449,70 @@ fn 실제_app_숨김_설정이_꺼진_diff_탭은_양쪽에_sticky_scroll을_그
         has_text(output, "30 hidden lines") && stuck(output) == 0
     });
 }
+
+#[cfg(target_os = "macos")]
+const TYPESCRIPT_OUTLINE_BREADCRUMB: &str = "\u{a0}Outer";
+
+#[cfg(target_os = "macos")]
+fn outline_typescript(rows: usize, changed: u32) -> String {
+    let rows = (1..=rows)
+        .map(|row| format!("    a{row:02} = {row};\n"))
+        .collect::<String>();
+    format!(
+        "const first = 0;\nclass Outer {{\n{rows}    last = 0;\n}}\nconst changed = {changed};\n"
+    )
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn 실제_app_ts_diff_탭의_숨긴_영역_막대는_가상_문서의_내장_ts_심볼로_breadcrumb를_그린다() {
+    let mut workspace = Workspace::new("diff-typescript-breadcrumb", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    let committed = outline_typescript(OUTLINE_ROWS, 1);
+    fixture::repository(&root, &empty, &[("data.ts", committed.as_str())]);
+    std::fs::write(root.join("data.ts"), outline_typescript(OUTLINE_ROWS, 2)).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    hide_unchanged(application, true);
+
+    open(
+        application,
+        &context,
+        &project,
+        diff_kind(real(&root.join("data.ts")), false, None),
+    );
+    let output = until(
+        application,
+        &context,
+        "typescript breadcrumb",
+        |_, output| {
+            text_shapes(output, "30 hidden lines").count() == 2
+                && text_shapes(output, TYPESCRIPT_OUTLINE_BREADCRUMB).count() == 2
+        },
+    );
+    assert!(
+        !has_text(&output, "\u{a0}a01"),
+        "숨긴 줄 안에서 끝나는 심볼은 잇지 않습니다"
+    );
+    until(
+        application,
+        &context,
+        "typescript virtual symbols",
+        |application, _| {
+            let ids = virtual_ids(application);
+            ids.len() == 2
+                && has_builtin_symbols(application, &ids)
+                && application.editor_state.typescript.symbol_documents()
+                    == ids.iter().copied().collect()
+        },
+    );
+    assert!(
+        application
+            .editor_state
+            .typescript
+            .diagnostic_documents()
+            .is_empty(),
+        "가상 문서는 내장 진단 대상이 아닙니다"
+    );
+}

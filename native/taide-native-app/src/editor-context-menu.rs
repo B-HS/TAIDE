@@ -327,12 +327,16 @@ fn conditions(
     context.rename =
         !crate::editor_rename_controller::providers(lsp, project, &snapshot).is_empty();
     use taide_native_editor::formatting::Command as FormatCommand;
-    context.document_formatting = !lsp
-        .formatting_providers(project, &snapshot, FormatCommand::Document)
-        .is_empty();
-    context.range_formatting = !lsp
-        .formatting_providers(project, &snapshot, FormatCommand::Selection)
-        .is_empty();
+    let builtin_formatting = crate::editor_formatting::is_native_eligible(&snapshot)
+        || lsp.typescript_provider(&snapshot).is_some();
+    context.document_formatting = builtin_formatting
+        || !lsp
+            .formatting_providers(project, &snapshot, FormatCommand::Document)
+            .is_empty();
+    context.range_formatting = builtin_formatting
+        || !lsp
+            .formatting_providers(project, &snapshot, FormatCommand::Selection)
+            .is_empty();
     use taide_native_ui::editor_code_actions::Command;
     context.refactor = !lsp
         .code_action_providers(project, &snapshot, Command::Refactor)

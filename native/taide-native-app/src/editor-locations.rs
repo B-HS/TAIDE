@@ -963,6 +963,11 @@ impl State {
                 .parse()
                 .map_err(|_| Failure::MalformedRequest)?
             }
+            taide_native_editor::document::DocumentKey::Untitled(_) => {
+                crate::diagnostics::resource(&request.snapshot.key)
+                    .and_then(|uri| uri.parse().ok())
+                    .ok_or(Failure::MalformedRequest)?
+            }
             _ => return Err(Failure::DocumentNotOpen),
         };
         session.selected = model.nearest(&uri, request.position);

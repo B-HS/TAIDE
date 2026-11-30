@@ -1195,7 +1195,7 @@ impl NativeApplication {
             if let Some(delay) = self.editor_code_actions.next_refresh(Instant::now()) {
                 context.request_repaint_after(delay);
             }
-            let (error, finished) = self.editor_code_actions.poll(&self.store, lsp);
+            let (error, finished) = self.editor_code_actions.poll(&mut self.store, lsp);
             if let Some(error) = error {
                 self.status = Some(crate::toast::describe_error(&self.locale, &error));
                 self.toasts.ipc_error(&self.locale, &error, Instant::now());
@@ -1623,7 +1623,7 @@ impl NativeApplication {
                                     self.lsp.as_ref().is_some_and(|lsp| {
                                         !lsp.formatting_providers(project, &document, command)
                                             .is_empty()
-                                    }) || crate::editor_formatting::is_native_eligible(&document)
+                                    }) || self.editor_formatting.is_eligible(&document)
                                 });
                         }
                         if let Some(command) =

@@ -8,10 +8,16 @@ use crate::editor_symbols::ProviderIdentity;
 
 const BUILTIN_WORKER_NAME: &str = "native-css-locations";
 
+/// The group a built-in service computes on its own thread for one request, merged after the
+/// language server groups like the CSS group.
+pub(crate) type Builtin =
+    tokio::sync::oneshot::Receiver<Result<Group, taide_native_editor::document::EditorError>>;
+
 pub(super) async fn request(
     sessions: &HashMap<SessionKey, Session>,
     request: &Request,
     tasks: &taide_runtime::TaskSupervisor,
+    builtin: Option<Builtin>,
 ) -> Result<Response, Failure> {
     if request.is_cancelled() {
         return Err(Failure::Cancelled);
@@ -146,7 +152,7 @@ pub(super) async fn request(
         },
     ))
     .await;
-    let builtin = if crate::editor_css::provides_locations(&request.snapshot, request.kind) {
+    let css = if crate::editor_css::provides_locations(&request.snapshot, request.kind) {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let worker = request.clone();
         tasks.spawn_blocking_transient_handle(BUILTIN_WORKER_NAME, move || {
@@ -156,10 +162,24 @@ pub(super) async fn request(
     } else {
         None
     };
+    let builtin = match builtin {
+        Some(receiver) => receiver.await.ok().and_then(Result::ok),
+        None => None,
+    };
     if request.is_cancelled() {
         return Err(Failure::Cancelled);
     }
     Ok(Response {
-        groups: groups.into_iter().flatten().chain(builtin).collect(),
+        groups: groups
+            .into_iter()
+            .flatten()
+            .chain(css)
+            .chain(builtin.map(|mut group| {
+                group.targets.retain(|target| {
+                    target.is_valid() && crate::editor_locations::file_path(&target.uri).is_some()
+                });
+                group
+            }))
+            .collect(),
     })
 }

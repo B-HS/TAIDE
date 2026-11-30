@@ -36,6 +36,9 @@ pub(crate) mod json;
 mod provider;
 #[path = "editor-completion-supply.rs"]
 mod supply;
+#[cfg(target_os = "macos")]
+#[path = "editor-completion-typescript.rs"]
+mod typescript;
 #[path = "editor-completion-variables.rs"]
 mod variables;
 
@@ -150,6 +153,8 @@ struct Entry {
     colors: HashMap<usize, Option<eframe::egui::Color32>>,
     choice: Option<taide_native_editor::snippet_syntax::Index>,
     preview: Option<provider::Preview>,
+    #[cfg(target_os = "macos")]
+    resolution: typescript::Resolution,
 }
 
 impl Entry {
@@ -184,6 +189,8 @@ pub(crate) struct State {
     snippet_sessions: HashMap<ViewId, provider::Snippet>,
     code: crate::editor_documentation_code::Cache,
     images: crate::editor_documentation_images::Cache,
+    #[cfg(target_os = "macos")]
+    pub(crate) typescript: Option<crate::editor_typescript::Client>,
 }
 
 pub(crate) enum EditNotice {
@@ -284,6 +291,8 @@ impl State {
                 colors: HashMap::new(),
                 choice: None,
                 preview: None,
+                #[cfg(target_os = "macos")]
+                resolution: typescript::Resolution::default(),
             },
         );
         Ok(request)
@@ -447,6 +456,10 @@ impl State {
         self.automatic_triggers.clear();
         self.snippet_sessions.clear();
         self.images = crate::editor_documentation_images::Cache::default();
+        #[cfg(target_os = "macos")]
+        {
+            self.typescript = None;
+        }
     }
 
     pub(crate) fn reconcile(

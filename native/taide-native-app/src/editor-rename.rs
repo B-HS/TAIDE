@@ -99,6 +99,13 @@ pub(crate) enum Response {
     Unavailable,
 }
 
+/// What a built-in rename computed on its own thread gives (`RenameAdapter.provideRenameEdits`):
+/// the edits of each document in the text it answered from, or the reason it refused.
+pub(crate) enum Outcome {
+    Edits(Vec<(DocumentSnapshot, Vec<lsp_types::TextEdit>)>),
+    Rejected(String),
+}
+
 struct Entry {
     request: Request,
     providers: HashSet<ProviderIdentity>,

@@ -468,6 +468,7 @@ CSS `[A]` + E6(또는 결정 4가 정한 축소 범위) `[A]`. 결정 4가 TS �
 #### (g) 막는 요소
 editor-57 C1·C2(선행), E6(사용자 허락).
 갱신(2026-11-09): C1·C2 완료로 CSS 부분 완료(CSS 고정 줄 `[A]` 통과). 남은 것은 E6(허락 P16)과 전체 게이트라 partial.
+갱신(2026-11-30): complete. lane ts-service engine-symbols가 E6 문서 심볼(navigation tree, 메인 채택 결정으로 P16 해소)을 `editor_symbols.install_builtin`으로 공급해 TS/JS 고정 줄이 심볼 모델을 씁니다(실제 App `실제_app_ts_파일은_외부서버없이_navigation_tree_심볼로_outline과_고정줄을_공급한다`, `QA/2026-11-30-native-lane-ts-service-engine-symbols.md`).
 
 ### 3.4 editor-32 formatOnType·formatOnPaste
 
@@ -495,6 +496,7 @@ E6 사용자 허락.
 
 갱신(2026-11-09): CSS 부분 완료. formatOnType을 켠 CSS 파일에서 `}` 입력이 포맷되지 않음(원본 `cssMode.js`에 onType 공급자 없음)을 실제 App `actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입력을_포맷하지_않는다`로 확인. 남은 것은 TS(E6, 허락 P16)라 partial(`QA/2026-11-09-native-lane-editor-langsvc-css-complete-format.md`).
 갱신(2026-11-30): 같은 CSS `[A]`의 부정 단언을 고정 4프레임 대기에서 "실제 `}` 입력과 같은 `FormatEditorInput` 제출이 `false`이고 `editor_formatting.is_requested(view)`가 거짓(요청·내장 작업 없음)인 것을 확인한 뒤 텍스트 불변"으로 바꾸고, 같은 문서·revision의 붙여넣기 입력이 요청을 만들어 포맷하는 대조를 더했습니다. 판정은 그대로 partial(E6)(`QA/2026-11-30-native-lane-editor-color-links-evidence.md`).
+갱신(2026-11-30): complete. lane ts-service 3/3(edits)이 (d)대로 `APP/editor-formatting.rs`에 TS/JS 분기(`State.typescript`, `is_eligible`, 작업 스레드 `Client::format`)를 넣고 472줄 거절 조건을 "TS/JS 서비스가 답하는 문서이고 글자가 `;` `}` `\n`일 때만 허용"으로 바꿨습니다. 실제 App `실제_app_ts_파일은_외부서버없이_문서_선택_입력_붙여넣기_저장_포맷을_공급한다`가 `}`·`;`·Enter 입력 포맷(각 undo 1회로 입력만 남음)과 붙여넣기 포맷을 확인했습니다. (e)의 "`.json` `}` 입력은 포맷 없음"은 같은 거절 분기를 CSS `[A]`(`actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입력을_포맷하지_않는다`)가 계속 확인합니다(`QA/2026-11-30-native-lane-ts-service-edits.md`).
 
 ### 3.5 editor-34 Monaco 액션의 팔레트·키바인딩 노출
 
@@ -583,6 +585,8 @@ C8 + TS(또는 결정 4 축소 문구).
 E6 사용자 허락.
 
 갱신(2026-11-09): C8 닫힘(차이 없음). 원본 beautify-css의 `print_string`이 모든 토큰 앞에서 `non_breaking_space`를 켜 `set_wrap_point`가 불리지 않으므로 `wrap_line_length` 120을 받아도 감싸지 않습니다. Monaco HTML 포맷 oracle(`EDT/fixtures/html-style-format-oracle.mjs`, 8사례·120열 초과 줄 포함)과 native 출력 일치(`EDT/html-style-format.rs`). 남은 것은 TS(E6)뿐입니다.
+갱신(2026-11-30): complete. lane ts-service 3/3(edits)이 TS/JS 범위 공급자(`FormatAdapter`, 옵션 `FormatHelper._convertOptions` 그대로, 문서·저장 포맷은 전체 범위)를 내장 포맷 경로에 붙였습니다. crate oracle 11사례 일치, 실제 App으로 `.ts` 문서(팔레트)·선택·저장 포맷과 `.js` 문서 포맷 확인(`QA/2026-11-30-native-lane-ts-service-edits.md`).
+갱신(2026-11-30): 리뷰 반영. 편집기 우클릭 메뉴의 Format Document/Format Selection 조건(`APP/editor-context-menu.rs` `conditions`)이 세션 포맷 공급자만 봐서 내장 포맷 문서(TS/JS, JSON·CSS/SCSS·HTML)에서 숨던 결함을 고쳤습니다(Monaco `codeEditorWidget.js` 1776-1777은 범위 공급자만 있어도 표시). 실제 App으로 `.ts` 메뉴 실행·`.js`·untitled JSON 메뉴 표시를 확인했습니다. complete는 기능 완료 뜻이고 실기·성능·출시 게이트는 배치 31~33 별도입니다(`QA/2026-11-30-native-lane-ts-service-edits.md` 8절).
 
 ### 3.7 editor-57 Monaco 내장 언어 서비스(JSON·CSS·HTML·TS)
 
@@ -697,6 +701,10 @@ editor-57 · Monaco 내장 언어 서비스 · **partial**(`MATRIX` 256줄).
 **native 현재.** 외부 LSP `vtsls`가 설치되어 있으면 TS/JS는 이미 LSP 경로로 동작합니다(`CR/taide-lsp/resources/lsp-servers.json` 3~17줄: `languageIds` typescript·typescriptreact·javascript·javascriptreact, 설치 안내 `npm install -g @vtsls/language-server`). vtsls가 없는 사용자는 TS/JS 완성·hover·진단·포맷이 없습니다. 원본은 vtsls가 없어도 내장으로 동작합니다. 앱 `Cargo.lock`에는 JS 엔진 crate가 없습니다(`javascriptcore-rs` 2946줄은 wry의 Linux(WebKitGTK) 전용 의존으로 macOS에서 컴파일되지 않음, `APP/../vendor/wry-preview/Cargo.toml` 215줄 `[target.'cfg(any(target_os = "linux", …))'.dependencies.javascriptcore-rs]`).
 
 **허락 상태.** `DEC` "보류" 표 첫 행: "editor-57 TS/JS 내장 서비스의 임베디드 JS 엔진 — 새 대형 의존성". 사양 결정 4의 추천은 "TS/JS = 임베디드 JS 엔진(허락 뒤)"입니다(`SPEC` 412~414줄).
+갱신(2026-11-30): 메인 채택 결정(A4 시스템 JavaScriptCore, spike `docs/research/2026-11-30-native-typescript-service-jsc-spike.md`)으로 P16 해소. lane ts-service 1/3(engine-symbols)이 엔진(`APP/javascript-core.rs`), gzip 자원(`resources/typescript/`, 생성기 `docs/utils/2026-11-30-typescript-resources.mjs`), host(`resources/typescript/host.js`), 전용 작업 스레드·문서 동기화·외부 세션 정지(`APP/editor-typescript.rs`), syntax 진단·문서 심볼 공급을 구현했고 나머지 공급자는 2/3·3/3 묶음입니다(`QA/2026-11-30-native-lane-ts-service-engine-symbols.md`).
+갱신(2026-11-30): lane ts-service 2/3(navigation)이 완성(트리거 `.`, 초점 항목 resolve)·signature(`(` `,`)·hover·하이라이트·정의·참조를 `languageFeatures.js` 어댑터 변환 그대로 기존 공급 경로(`APP/editor-completion-typescript.rs`·`editor-documentation-typescript.rs`·`editor-highlights.rs`·`lsp.rs` `location_providers`/`lsp-symbol-locations.rs`)에 붙였습니다. 남은 것은 rename·범위 포맷·onType·code action·inlay hint(3/3)입니다. lib 파일 정의(원본은 `file:///lib.*.d.ts` 모델을 만들어 열기 오류)는 8번의 "열지 않음"으로 정했습니다(`QA/2026-11-30-native-lane-ts-service-navigation.md`).
+갱신(2026-11-30): E6 완료. lane ts-service 3/3(edits)이 범위 포맷·onType(`APP/editor-formatting.rs`), rename(`APP/editor-rename-controller.rs`, 열린 TS 문서마다 적용·Virtual 제외), quick fix(`APP/editor-code-actions-controller.rs`·`lsp.rs` `typescript_code_actions`), inlay hint(`lsp.rs` → `lsp-editor-inlay-hints.rs` `Builtin`, TAIDE 선호값 없음이라 원본도 빈 결과)를 붙였고, 실제 App 검사에서 찾은 untitled 정의·참조 `DocumentNotOpen` 결함을 `APP/editor-locations.rs`에서 고쳤습니다. editor-57·49·32 complete(남은 것은 게이트), `QA/2026-11-30-native-lane-ts-service-edits.md`.
+갱신(2026-11-30): 리뷰 반영. complete는 기능 완료(구현+실제 앱 경로+해당 동작 자동 검사) 뜻이며 배치 31 신뢰성 게이트(regex backtracking·전체 App 준비·OS 감시 RPC 지연)와 실기·성능·출시·전환 게이트(P23·P24)는 배치 31~33으로 분리한 것입니다. crate oracle로만 보던 JS hover·완성·정의·참조, Large 문서의 요청 경로(요청 없음 → Normal 복귀 뒤 재공급), CRLF·LF 혼합 문서의 진단·심볼·포맷·rename 위치를 실제 App 검사로 더했고, 우클릭 메뉴 포맷 항목 결함(editor-49)을 고쳤습니다(`QA/2026-11-30-native-lane-ts-service-edits.md` 8절).
 
 | 방식 | 원본 동등성 | 새 의존·허락 | 구현 방법 요약 | 위험 |
 | --- | --- | --- | --- | --- |

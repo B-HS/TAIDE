@@ -4,9 +4,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use taide_lsp::native::Failure;
+use taide_lsp::native::protocol::lsp_types;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::ids::ProjectId;
 use taide_native_editor::document::EditorError;
+use taide_native_editor::lsp::apply_text_edits;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 use taide_native_ui::editor_code_actions::{Command, Session};
@@ -187,9 +189,34 @@ pub(crate) fn colors(
     })
 }
 
+enum Receive {
+    Sessions(oneshot::Receiver<Result<Vec<Candidate>, Failure>>),
+    Builtin(oneshot::Receiver<Result<Vec<Candidate>, EditorError>>),
+}
+
+impl Receive {
+    fn try_recv(&mut self) -> Option<Result<Vec<Candidate>, Failure>> {
+        match self {
+            Self::Sessions(receive) => match receive.try_recv() {
+                Ok(response) => Some(response),
+                Err(oneshot::error::TryRecvError::Empty) => None,
+                Err(oneshot::error::TryRecvError::Closed) => Some(Err(Failure::TransportClosed)),
+            },
+            Self::Builtin(receive) => match receive.try_recv() {
+                Ok(response) => Some(response.map_err(|error| match error {
+                    EditorError::StaleRevision => Failure::StaleRevision,
+                    _ => Failure::MalformedResponse,
+                })),
+                Err(oneshot::error::TryRecvError::Empty) => None,
+                Err(oneshot::error::TryRecvError::Closed) => Some(Err(Failure::Cancelled)),
+            },
+        }
+    }
+}
+
 struct Pending {
     request: Request,
-    receive: oneshot::Receiver<Result<Vec<Candidate>, Failure>>,
+    receive: Receive,
 }
 
 struct Resolving {
@@ -227,6 +254,7 @@ pub(crate) struct Controller {
     pending: Option<Pending>,
     resolving: Option<Resolving>,
     applying: Option<Applying>,
+    builtin: Option<Chosen>,
     error: Option<AppError>,
     observed: Option<Observed>,
     scheduled: Option<(Request, Instant)>,
@@ -238,6 +266,7 @@ impl Controller {
         self.pending = None;
         self.resolving = None;
         self.applying = None;
+        self.builtin = None;
         self.error = None;
         self.observed = None;
         self.scheduled = None;
@@ -297,8 +326,24 @@ impl Controller {
         if request.is_cancelled() {
             return;
         }
+        self.query(lsp, request);
+    }
+
+    fn query(&mut self, lsp: &LspBridge, request: Request) {
+        if let Some(receive) = lsp.typescript_code_actions(&request) {
+            self.pending = Some(Pending {
+                request,
+                receive: Receive::Builtin(receive),
+            });
+            return;
+        }
         match lsp.code_actions(request.clone()) {
-            Ok(receive) => self.pending = Some(Pending { request, receive }),
+            Ok(receive) => {
+                self.pending = Some(Pending {
+                    request,
+                    receive: Receive::Sessions(receive),
+                })
+            }
             Err(error) => {
                 self.state.finish(&request);
                 self.error = Some(operation_error(error.to_string()));
@@ -408,17 +453,15 @@ impl Controller {
             }
             return Ok(true);
         }
-        match lsp.code_actions(request.clone()) {
-            Ok(receive) => self.pending = Some(Pending { request, receive }),
-            Err(error) => {
-                self.state.finish(&request);
-                self.error = Some(operation_error(error.to_string()));
-            }
-        }
+        self.query(lsp, request);
         Ok(true)
     }
 
     fn choose(&mut self, chosen: Chosen, lsp: &LspBridge) {
+        if lsp.typescript_provider(&chosen.request.snapshot) == Some(chosen.candidate.provider) {
+            self.builtin = Some(chosen);
+            return;
+        }
         match lsp.resolve_code_action(chosen.clone()) {
             Ok(receive) => self.resolving = Some(Resolving { chosen, receive }),
             Err(error) => {
@@ -430,19 +473,12 @@ impl Controller {
 
     pub(crate) fn poll(
         &mut self,
-        store: &EditorStore,
+        store: &mut EditorStore,
         lsp: &LspBridge,
     ) -> (Option<AppError>, Option<Finished>) {
         if let Some(mut pending) = self.pending.take() {
             if !pending.request.is_cancelled() {
-                let response = match pending.receive.try_recv() {
-                    Ok(response) => Some(response),
-                    Err(oneshot::error::TryRecvError::Empty) => None,
-                    Err(oneshot::error::TryRecvError::Closed) => {
-                        Some(Err(Failure::TransportClosed))
-                    }
-                };
-                if let Some(response) = response {
+                if let Some(response) = pending.receive.try_recv() {
                     let providers = lsp.code_action_providers(
                         &pending.request.project,
                         &pending.request.snapshot,
@@ -464,6 +500,9 @@ impl Controller {
                     self.pending = Some(pending);
                 }
             }
+        }
+        if let Some(chosen) = self.builtin.take() {
+            self.apply_builtin(store, lsp, chosen);
         }
         if let Some(mut resolving) = self.resolving.take() {
             if !resolving.chosen.request.is_cancelled() {
@@ -543,6 +582,35 @@ impl Controller {
             }
         }
         (self.error.take(), finished)
+    }
+
+    fn apply_builtin(&mut self, store: &mut EditorStore, lsp: &LspBridge, chosen: Chosen) {
+        let request = &chosen.request;
+        let providers = lsp.code_action_providers(
+            &request.project,
+            &request.snapshot,
+            request.invocation.command,
+        );
+        if !self.state.begin_apply(store, &chosen, providers) {
+            self.state.finish(request);
+            return;
+        }
+        let lsp_types::CodeActionOrCommand::CodeAction(action) = &chosen.candidate.raw else {
+            self.state.finish(request);
+            return;
+        };
+        let edits = action
+            .edit
+            .iter()
+            .flat_map(|edit| edit.changes.iter().flat_map(|changes| changes.values()))
+            .flatten()
+            .cloned()
+            .collect();
+        if let Err(error) = apply_text_edits(store, &request.snapshot, Some(request.source), edits)
+        {
+            self.error = Some(operation_error(format!("native code action: {error:?}")));
+        }
+        self.state.finish(request);
     }
 
     fn session(&self, store: &EditorStore, view: ViewId) -> Option<Session> {

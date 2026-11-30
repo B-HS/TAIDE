@@ -22,10 +22,71 @@ const MAX_BUILTIN_ACTIVE: usize = 1;
 #[path = "editor-formatting-tests.rs"]
 mod tests;
 
+#[cfg(target_os = "macos")]
+type TypeScript = crate::editor_typescript::Client;
+#[cfg(not(target_os = "macos"))]
+type TypeScript = std::convert::Infallible;
+
+type NativeReceiver = oneshot::Receiver<Result<Vec<lsp_types::TextEdit>, EditorError>>;
+
 pub(crate) fn is_native_eligible(snapshot: &DocumentSnapshot) -> bool {
     crate::editor_json_formatting::is_eligible(snapshot)
         || crate::editor_css::is_format_eligible(snapshot)
         || crate::editor_html::is_format_eligible(snapshot)
+}
+
+#[cfg(target_os = "macos")]
+fn answers(typescript: Option<&TypeScript>, snapshot: &DocumentSnapshot) -> bool {
+    typescript.is_some_and(|client| client.applies(snapshot))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn answers(_: Option<&TypeScript>, _: &DocumentSnapshot) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn typescript_format(
+    typescript: Option<&TypeScript>,
+    snapshot: &DocumentSnapshot,
+    kind: &Kind,
+    options: &lsp_types::FormattingOptions,
+    cancelled: impl Fn() -> bool + Send + 'static,
+) -> Option<NativeReceiver> {
+    typescript?.format(
+        snapshot,
+        kind.clone(),
+        IndentOptions {
+            tab_size: options.tab_size,
+            insert_spaces: options.insert_spaces,
+        },
+        cancelled,
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn typescript_format(
+    _: Option<&TypeScript>,
+    _: &DocumentSnapshot,
+    _: &Kind,
+    _: &lsp_types::FormattingOptions,
+    _: impl Fn() -> bool + Send + 'static,
+) -> Option<NativeReceiver> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn formats_on_type(
+    typescript: Option<&TypeScript>,
+    snapshot: &DocumentSnapshot,
+    character: char,
+) -> bool {
+    answers(typescript, snapshot) && crate::editor_typescript::ON_TYPE_TRIGGERS.contains(&character)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn formats_on_type(_: Option<&TypeScript>, _: &DocumentSnapshot, _: char) -> bool {
+    false
 }
 
 fn native_build(
@@ -135,7 +196,7 @@ struct Entry {
     request: Request,
     providers: HashSet<ProviderIdentity>,
     cancel: watch::Sender<bool>,
-    native: Option<oneshot::Receiver<Result<Vec<lsp_types::TextEdit>, EditorError>>>,
+    native: Option<NativeReceiver>,
     complete: bool,
 }
 
@@ -150,7 +211,7 @@ struct NativeSaveEntry {
     request: NativeSave,
     cancel: watch::Sender<bool>,
     cancelled: watch::Receiver<bool>,
-    receiver: Option<oneshot::Receiver<Result<Vec<lsp_types::TextEdit>, EditorError>>>,
+    receiver: Option<NativeReceiver>,
 }
 
 impl Drop for NativeSaveEntry {
@@ -171,6 +232,9 @@ pub(crate) struct State {
     saves: HashMap<DocumentId, NativeSaveEntry>,
     active_builtin: Arc<AtomicUsize>,
     context: eframe::egui::Context,
+    /// The built-in TypeScript/JavaScript service, followed once per frame like the other
+    /// providers of that service.
+    pub(crate) typescript: Option<TypeScript>,
 }
 
 struct BuiltinSlot(Arc<AtomicUsize>, eframe::egui::Context);
@@ -183,6 +247,12 @@ impl Drop for BuiltinSlot {
 }
 
 impl State {
+    /// Whether a built-in formatter answers this document: the JSON, CSS/SCSS or HTML formatter,
+    /// or the TypeScript/JavaScript service while it answers the document.
+    pub(crate) fn is_eligible(&self, snapshot: &DocumentSnapshot) -> bool {
+        is_native_eligible(snapshot) || answers(self.typescript.as_ref(), snapshot)
+    }
+
     pub(crate) fn begin_native_save(
         &mut self,
         snapshot: DocumentSnapshot,
@@ -224,7 +294,7 @@ impl State {
                 current.key == requested.key
                     && current.revision == requested.revision
                     && current.metadata.language_id == requested.metadata.language_id
-                    && is_native_eligible(&current)
+                    && (is_native_eligible(&current) || answers(self.typescript.as_ref(), &current))
                     && current
                         .model_indentation(IndentOptions {
                             tab_size: entry.request.options.tab_size,
@@ -249,6 +319,21 @@ impl State {
                 };
                 results.push((entry.request.clone(), result));
                 complete.push(*document);
+                continue;
+            }
+            if answers(self.typescript.as_ref(), &entry.request.snapshot) {
+                let cancelled = entry.cancelled.clone();
+                entry.receiver = typescript_format(
+                    self.typescript.as_ref(),
+                    &entry.request.snapshot,
+                    &Kind::Document,
+                    &entry.request.options,
+                    move || *cancelled.borrow() || cancelled.has_changed().is_err(),
+                );
+                if entry.receiver.is_none() {
+                    results.push((entry.request.clone(), Err(EditorError::StaleRevision)));
+                    complete.push(*document);
+                }
                 continue;
             }
             if self.active_builtin.load(Ordering::Acquire) >= MAX_BUILTIN_ACTIVE {
@@ -309,6 +394,21 @@ impl State {
                 };
                 entry.complete = true;
                 results.push((entry.request.clone(), result));
+                continue;
+            }
+            if answers(self.typescript.as_ref(), &entry.request.snapshot) {
+                let watched = entry.request.clone();
+                entry.native = typescript_format(
+                    self.typescript.as_ref(),
+                    &entry.request.snapshot,
+                    &entry.request.kind,
+                    &entry.request.options,
+                    move || watched.is_cancelled(),
+                );
+                if entry.native.is_none() {
+                    entry.complete = true;
+                    results.push((entry.request.clone(), Err(EditorError::StaleRevision)));
+                }
                 continue;
             }
             if self.active_builtin.load(Ordering::Acquire) >= MAX_BUILTIN_ACTIVE {
@@ -426,7 +526,7 @@ impl State {
         if snapshot.metadata.read_only {
             return Err(EditorError::ReadOnly);
         }
-        let native = providers.is_empty() && is_native_eligible(&snapshot);
+        let native = providers.is_empty() && self.is_eligible(&snapshot);
         if source.composition.is_some() || providers.is_empty() && !native {
             return Ok(None);
         }
@@ -469,7 +569,10 @@ impl State {
                 Command::Selection => Kind::Ranges(selection_ranges(&snapshot, &source.selection)?),
             },
         };
-        if native && matches!(kind, Kind::OnType { .. }) {
+        if native
+            && let Kind::OnType { character, .. } = &kind
+            && !formats_on_type(self.typescript.as_ref(), &snapshot, *character)
+        {
             return Ok(None);
         }
         let (cancel, cancelled) = watch::channel(false);
