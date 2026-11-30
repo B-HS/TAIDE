@@ -2,13 +2,13 @@
 
 > 작성일: 2026-11-09 · lane `editor-langsvc`(worktree `TAIDE-lanes/editor-langsvc`) · 근거: `docs/handoff/native-completion/11-remaining-editor-preview.md` 3.4절(editor-32), 3.6절(editor-49), 3.7절 C7·C8, 앞 묶음 QA `2026-11-09-native-lane-editor-langsvc-css-services.md`
 
-요약: C7(CSS/SCSS 완성·hover)은 core·oracle 전 위치 일치·앱 공급·실제 App까지 끝났습니다. C8은 원본도 `<style>` 안 CSS를 120열에서 감싸지 않는다는 것을 oracle로 확인해 "차이 없음"으로 닫았습니다(영역 문서와 기능표의 이전 비고가 틀렸음). editor-32의 CSS 부분(onType 공급자 없음)을 실제 App으로 확인했습니다. 세 행 모두 TS(E6, 허락 P16)가 남아 partial입니다.
+요약: C7(CSS/SCSS 완성·hover)은 core·oracle 전 위치 일치·앱 공급·실제 App까지 끝났습니다. C8은 oracle 4입력 범위에서 원본이 `<style>` 안 CSS를 120열에서 감싸지 않음을 확인해(4입력 × 2옵션, 그 밖의 옵션·토큰 조합은 원본 코드 경로 판독만) "차이 없음"으로 닫았습니다(영역 문서와 기능표의 이전 비고가 틀렸음, 정정 2026-11-30). editor-32의 CSS 부분(onType 공급자 없음)을 실제 App으로 확인했습니다. 세 행 모두 TS(E6, 허락 P16)가 남아 partial입니다.
 
 ## 대상 ID와 판정
 
 | ID | 판정 | 이번 묶음 |
 | --- | --- | --- |
-| editor-57 | partial 유지 | C7 완료, C8 차이 없음으로 닫음 |
+| editor-57 | partial 유지 | C7 완료, C8은 oracle 4입력 범위에서 원본이 감싸지 않음으로 닫음 |
 | editor-49 | partial 유지 | "`<style>` CSS 120열" 차이 비고 정정(원본도 감싸지 않음). 남은 것은 TS(E6) |
 | editor-32 | partial 유지 | CSS onType 없음(원본과 같음) 실제 App 확인. 남은 것은 TS(E6) |
 
@@ -42,7 +42,7 @@
     - `actual_app의_css는_외부서버없이_속성_완성을_공급하고_수락뒤_값_완성을_다시연다`: 파일 `.a{colo}`에서 Trigger → CSS 내장 그룹(공급자 `editor_css::provider()`)의 `color`(`color: $0;`, snippet, PROPERTY, 범위 3..7) → Tab 수락 `.a{color: ;}`·커서 `;` 앞 → triggerSuggest 재요청으로 값 후보 `red`(COLOR, plain) → Escape·undo 원문, 디스크 불변, 종료 tasks 0. 처음 `.a{col}`과 `candidates()` 순서로 이동한 시도는 `candidates()`가 표시 순서가 아니라 다른 항목을 수락해 실패 → 입력을 `colo`로 바꿔 Monaco 순위의 첫 후보를 수락.
     - `actual_app의_scss는_외부서버없이_선택자_명시도와_속성_설명_hover를_공급한다`: hover 공급자 집합 = {CSS 내장}, `&:hover` 위 hover 범위=선택자, 화면에 `<element class="a" :hover>`·`Selector Specificity`·`(0, 1, 0)`, `color` 위 hover 범위=선언, 화면에 `Sets the color of an element's text`.
 
-## C8 `<style>` 120열 — 원본에 없는 차이였음
+## C8 `<style>` 120열 — oracle 4입력 범위에서 원본이 감싸지 않음
 
 - 원본 근거: `MEXT/vscode-html-languageservice/lib/esm/beautify/beautify-css.js` 1159~1163줄 `print_string`이 모든 토큰 출력 전에 `non_breaking_space = true`를 켜고, 434~441줄 `__add_space_before_token`은 `non_breaking_space`이면 `set_wrap_point`를 부르지 않으며, 158~162줄 `_should_wrap`은 `__wrap_point_index`가 0이면 거짓입니다. 따라서 HTML 포맷이 `wrap_line_length` 120을 넘겨도 `<style>` 안 CSS는 감싸지지 않습니다.
 - 검증: oracle `native/taide-native-editor/tests/fixtures/html-style-format-oracle.mjs` → `html-style-format-oracle.rs`(Monaco HTML 기본 포맷 옵션 + tab 4/space 2, 4입력 × 2옵션 = 8사례, 모두 120열 초과 줄 포함)와 native `html_format::format` 출력이 일치(`tests/html-style-format.rs`). 구현 변경 없음.

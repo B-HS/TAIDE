@@ -50,6 +50,8 @@ mod editor_code_actions;
 mod editor_code_actions_controller;
 #[path = "editor-code-lenses.rs"]
 mod editor_code_lenses;
+#[path = "editor-colors.rs"]
+mod editor_colors;
 #[path = "editor-command-text.rs"]
 mod editor_command_text;
 #[path = "editor-completion.rs"]

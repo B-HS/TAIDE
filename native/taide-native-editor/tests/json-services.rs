@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use lsp_types::{CompletionItemKind, Documentation, MarkupContent, MarkupKind};
 use taide_native_editor::document::EditorError;
+use taide_native_editor::json_colors;
 use taide_native_editor::json_completion::{self, Environment, Item};
 use taide_native_editor::json_hover::{self, Hover};
 use taide_native_editor::json_parser;
@@ -498,4 +499,89 @@ fn json_완성과_hover는_원본_language_service의_tuple_패턴속성_기본�
         );
         assert_eq!(actual, *expected, "{input} @ {byte}");
     }
+}
+
+include!("fixtures/json-colors-oracle.rs");
+
+const COLORS: json_colors::Limits = json_colors::Limits {
+    document: DOCUMENT,
+    max_colors: SMALL,
+};
+
+fn with_colors_environment<T>(run: impl FnOnce(Environment<'_>) -> T) -> T {
+    let mut contributions = json_schema_document::contributions(VALUES).unwrap();
+    contributions.push(Contribution {
+        uri: COLORS_SCHEMA_URI.encode_utf16().collect(),
+        schema: Arc::new(json_value::parse(COLORS_SCHEMA, VALUES).unwrap()),
+    });
+    run(Environment {
+        resource: "file:///project/colors.json",
+        contributions: &contributions,
+        associations: &NoAssociations,
+        patterns: &PrefixPatterns,
+        cancelled: &|| false,
+    })
+}
+
+#[test]
+fn json_색_목록과_색_표현은_원본_language_service의_format_color_결과와_같다() {
+    for (input, expected) in COLOR_CASES {
+        let colors = with_colors_environment(|environment| {
+            json_colors::document_colors(input, environment, COLORS).unwrap()
+        });
+        let expected = expected
+            .lines()
+            .map(|line| line.split('\t').collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        assert_eq!(colors.len(), expected.len(), "{input}");
+        for (color, fields) in colors.iter().zip(&expected) {
+            let channel = |index: usize| fields[index].parse::<f64>().unwrap();
+            let presentation = json_colors::color_presentation(color.color);
+            assert_eq!(
+                (
+                    format!("{}..{}", color.bytes.start, color.bytes.end),
+                    [
+                        color.color.red,
+                        color.color.green,
+                        color.color.blue,
+                        color.color.alpha
+                    ],
+                    presentation.label.as_str(),
+                    presentation.replacement(),
+                ),
+                (
+                    fields[0].to_owned(),
+                    [channel(1), channel(2), channel(3), channel(4)],
+                    fields[5],
+                    fields[6],
+                ),
+                "{input}"
+            );
+        }
+    }
+}
+
+#[test]
+fn json_색_목록은_색_상한을_넘으면_capacity로_거절하고_schema가_없으면_비어있다() {
+    let input = format!("{{\"$schema\":\"{COLORS_SCHEMA_URI}\",\"fg\":\"#fff\",\"bg\":\"#000\"}}");
+    let limited = json_colors::Limits {
+        max_colors: 1,
+        ..COLORS
+    };
+    assert_eq!(
+        with_colors_environment(|environment| json_colors::document_colors(
+            &input,
+            environment,
+            limited
+        )),
+        Err(EditorError::Capacity)
+    );
+    assert_eq!(
+        with_colors_environment(|environment| json_colors::document_colors(
+            "{\"fg\":\"#fff\"}",
+            environment,
+            COLORS
+        )),
+        Ok(Vec::new())
+    );
 }

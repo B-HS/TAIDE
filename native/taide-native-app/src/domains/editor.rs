@@ -230,6 +230,7 @@ pub(crate) struct State {
     pub(crate) unicode_highlight: crate::editor_unicode_highlight::State,
     pub(crate) links: crate::editor_links::State,
     pub(crate) font_zoom: HashMap<egui::ViewportId, i8>,
+    pub(crate) colors: crate::editor_colors::State,
 }
 
 const MIN_FONT_ZOOM: i8 = -5;
@@ -5659,7 +5660,7 @@ impl AppSurfaces<'_> {
                 let unicode_highlights = self.editor_state.unicode_highlight.display(self.store, document, body_tokens,
                     &self.editor_highlight_colors, ui.ctx(), Instant::now());
                 let detected_links = self.editor_state.links.display(self.store, view, body_tokens,
-                    (self.editor.appearance.foreground, self.editor_highlight_colors.active_link), ui.ctx(), Instant::now());
+                    (self.editor.appearance.foreground, self.editor_highlight_colors.active_link), &self.services.tasks, ui.ctx(), Instant::now());
                 if let Some(command) = self.editor_state.unicode_highlight.show_banner(ui, document, self.locale, self.banner_appearance.warning) {
                     self.editor_state.unicode_highlight.disable(ui.ctx().viewport_id(), command);
                 }
@@ -5701,6 +5702,7 @@ impl AppSurfaces<'_> {
                     self.editor_state.semantic.attach(document, project);
                 }
                 editor_presentation.options.semantic = self.editor_state.semantic.overlay(document);
+                editor_presentation.options.color_decorations = self.editor_state.colors.decorations(self.store, view, &self.services.tasks, ui.ctx(), Instant::now());
                 if editor_presentation.options.minimap {
                     let tokens = self.editor_syntax.tokens(self.store, document);
                     editor_presentation.options.section_headers = self.editor_state.section_headers
@@ -5831,10 +5833,18 @@ impl AppSurfaces<'_> {
                     appearance: &editor.appearance, language: snapshot.metadata.language_id.clone(),
                     builtin: Some((&self.services.tasks, ui.ctx().clone())),
                 };
-                let documentation_commands = if ui.is_enabled() {
+                let mut documentation_commands = if ui.is_enabled() {
                     self.document_edits.extract_if(.., |(owner, edit)| owner == &tab.id && matches!(edit, DocumentEdit::Documentation(_)))
                         .filter_map(|(_, edit)| if let DocumentEdit::Documentation(command) = edit { Some(command) } else { None }).collect::<Vec<_>>()
                 } else { Vec::new() };
+                if documentation_commands.contains(&taide_native_editor::documentation::Command::ShowHover)
+                    && let Err(error) = self.editor_state.colors.show_hover_at_cursor(self.store, view)
+                {
+                    *self.status = Some(editor_error(error).to_string());
+                }
+                if self.editor_state.colors.is_visible(view) {
+                    documentation_commands.push(taide_native_editor::documentation::Command::HideHover);
+                }
                 let completion_commands = if ui.is_enabled() {
                     self.document_edits.extract_if(.., |(owner, edit)| owner == &tab.id && matches!(edit, DocumentEdit::Completion(_)))
                         .filter_map(|(_, edit)| if let DocumentEdit::Completion(command) = edit { Some(command) } else { None }).collect::<Vec<_>>()
@@ -6144,6 +6154,15 @@ impl AppSurfaces<'_> {
                 if let Some(display) = &document_highlights { display.paint(ui, &output.geometry); }
                 if let Some(display) = &unicode_highlights { display.paint(ui, &output.geometry); }
                 if let Some(display) = &detected_links { display.paint(ui, &output.geometry); }
+                let picker_tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
+                let picker_colors = taide_native_ui::editor_color_picker::Colors {
+                    background: self.editor_documentation_colors.background, foreground: self.editor_documentation_colors.foreground,
+                    border: self.editor_documentation_colors.border,
+                    button_background: picker_tokens.primary, button_foreground: picker_tokens.primary_foreground,
+                };
+                if let Err(error) = self.editor_state.colors.show(ui, self.store, view, &output.geometry, output.response.hovered(), picker_colors, Instant::now()) {
+                    *self.status = Some(editor_error(error).to_string());
+                }
                 let link_owner = self.store.views().get(view).map(|state| state.key.clone());
                 let clickable_links = detected_links.as_ref().filter(|_| ui.is_enabled() && output.response.hovered());
                 let mut opened_links = self.editor_state.links.input(ui, &output.geometry, clickable_links, view).into_iter().collect::<Vec<_>>();
@@ -6155,7 +6174,11 @@ impl AppSurfaces<'_> {
                 }
                 if let Some(owner) = &link_owner {
                     for url in opened_links {
-                        crate::editor_links::open(ui, &url, editor_project, owner, ui.ctx().viewport_id(), self.commands);
+                        match crate::editor_links::reveal_own(self.store, view, &url) {
+                            Ok(true) => {}
+                            Ok(false) => { crate::editor_links::open(ui, &url, editor_project, owner, ui.ctx().viewport_id(), self.commands); }
+                            Err(error) => *self.status = Some(editor_error(error).to_string()),
+                        }
                     }
                 }
                 if let Some(byte) = output.response.hover_pos().and_then(|point| output.geometry.content_byte_at(point)) {
@@ -6279,6 +6302,9 @@ where
     supplier
 }
 
+#[cfg(all(test, unix))]
+#[path = "../application-colors-tests.rs"]
+mod colors_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-minimap-tests.rs"]
 mod minimap_tests;

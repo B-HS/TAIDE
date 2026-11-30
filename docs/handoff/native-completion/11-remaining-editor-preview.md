@@ -494,6 +494,7 @@ TS `[A]` 통과(또는 결정 4 축소 시 그 문구로 판정).
 E6 사용자 허락.
 
 갱신(2026-11-09): CSS 부분 완료. formatOnType을 켠 CSS 파일에서 `}` 입력이 포맷되지 않음(원본 `cssMode.js`에 onType 공급자 없음)을 실제 App `actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입력을_포맷하지_않는다`로 확인. 남은 것은 TS(E6, 허락 P16)라 partial(`QA/2026-11-09-native-lane-editor-langsvc-css-complete-format.md`).
+갱신(2026-11-30): 같은 CSS `[A]`의 부정 단언을 고정 4프레임 대기에서 "실제 `}` 입력과 같은 `FormatEditorInput` 제출이 `false`이고 `editor_formatting.is_requested(view)`가 거짓(요청·내장 작업 없음)인 것을 확인한 뒤 텍스트 불변"으로 바꾸고, 같은 문서·revision의 붙여넣기 입력이 요청을 만들어 포맷하는 대조를 더했습니다. 판정은 그대로 partial(E6)(`QA/2026-11-30-native-lane-editor-color-links-evidence.md`).
 
 ### 3.5 editor-34 Monaco 액션의 팔레트·키바인딩 노출
 
@@ -637,9 +638,11 @@ editor-57 · Monaco 내장 언어 서비스 · **partial**(`MATRIX` 256줄).
 6. 갱신(2026-11-09): 완료. `APP/editor-documentation-json.rs`(worker `native-json-hover`)와 `editor_documentation::providers`(LSP∪JSON 내장)로 연결, 실제 App 2건·consumer 1건. JSON 대상 판정·identity는 JSON 완성의 `applies`·`provider()`를 재사용(`editor-completion.rs` `pub(crate) mod json`). LSP 공존은 consumer 검사로 확인했고 JSON을 소유하는 LSP mock의 실제 App 검사는 J3 잔여(`QA/2026-11-09-native-lane-editor-langsvc-json-css-parse.md`).
 
 **J2 JSON 색**: C6과 3.16 D(색 UI)가 생긴 뒤 같은 공급 구조로 연결합니다. JSON 문서는 내장 색 공급자가 있으므로 기본 색 공급자를 쓰지 않습니다(`MON/editor/contrib/colorPicker/browser/color.js` 13~60줄: 다른 공급자가 있으면 기본 공급자 제외).
+갱신(2026-11-30): 완료. `ED/json-colors.rs`(oracle `EDT/fixtures/json-colors-oracle.mjs` 11사례·색17개 일치), 앱은 `APP/editor-colors.rs`의 JSON 공급자. TAIDE JSON 기본값에 schema 연결이 없어 실제 JSON 문서에는 견본이 생기지 않는 것이 원본과 같습니다(`QA/2026-11-30-native-lane-editor-color-color.md` 차이 6).
 
 **J3 JSON 보강**: `[A]` untitled JSON 탭 완성, peek 안 JSON 완성, readonly에서 완성은 되고 포맷은 거절, Large 등급 제외, LSP mock과 공존. oracle은 bun 실행이 허락된 작업자가 `json-completion-oracle.mjs`·`json-hover-oracle.mjs`로 생성합니다(위험: patternProperties 정규식, tuple items, defaultSnippets 배열 깊이, propertyNames enum 설명이 손 계산 밖, `QA/…-json-services.md` 68줄).
 갱신(2026-11-09): oracle은 `EDT/fixtures/json-services-oracle.mjs`(완성·hover 한 파일, 완성11·hover8사례 원본 일치)로 생성했고, untitled 완성·hover와 readonly(원본 `triggerSuggest`는 writable 전제라 완성 거절이 원본과 같음, hover는 허용)·Large 제외는 실제 App으로 확인했습니다. 남은 것: peek 안 JSON 완성, JSON을 소유하는 LSP mock과의 실제 App 공존 검사.
+갱신(2026-11-30): 완료. peek 안 JSON 완성은 mock 모드 `--native-locations-cross-file-json`(정의 → `peek.json`)으로 실제 App 1건(schema `title` 완성 수락·디스크 불변·undo, peek 닫힘이 완성 요청 취소)으로 확인했습니다. JSON(그리고 CSS·HTML)을 소유하는 외부 LSP는 원본 Tauri와 native가 같이 쓰는 고정 서버 목록 `CR/taide-lsp/resources/lsp-servers.json`에 없어 원본에도 생기지 않으므로 실제 App 공존 검사 대상에서 뺐습니다(병합 순서는 J1 consumer 검사가 근거, `QA/2026-11-30-native-lane-editor-color-links-evidence.md`).
 
 **C1 CSS 파서**
 1. `ED/css-parser.rs`·`ED/css-nodes.rs`(새 파일): `cssParser.js`·`scssParser.js`·`cssNodes.js`를 이식합니다. 기존 `ED/css-scanner.rs`(`Scanner::new(source, Dialect)`)를 씁니다. 노드는 arena(`Vec<Node>` + 부모·자식 index)로 두고, 원본의 노드 종류(`NodeType`)·오류 표식(`ParseError`, `Marker`)을 옮깁니다. 재귀는 명시 스택으로 바꾸고 깊이·노드·토큰 상한을 둡니다(HTML 파서 선례 `ED/html-parser.rs`).
@@ -679,6 +682,8 @@ editor-57 · Monaco 내장 언어 서비스 · **partial**(`MATRIX` 256줄).
 
 **H1~H3 HTML 하이라이트·링크·rename**: core는 `ED/html-parser.rs`의 `find_node_at`과 scanner로 이식합니다(`ED/html-highlighting.rs`, `ED/html-links.rs`, `ED/html-rename.rs`). 앱 공급 경로는 C4와 같은 구조를 공유합니다. 링크는 3.16 B의 링크 표시·열기에 공급자로 합칩니다(원본 `getLinks`는 모든 링크 공급자 결과를 합침). `[A]` `<div>` 시작 태그 위 커서 → 끝 태그 이름도 하이라이트, F2로 `div`→`section` 바꾸면 두 태그 모두 변경.
 갱신(2026-11-09): H1·H3 완료(`ED/html-highlighting.rs`·`html-rename.rs`, 앱은 `APP/editor-highlights.rs` 내장 worker `native-html-highlights`와 `APP/editor-rename-controller.rs` 문서별 내장 공급자, 실제 App 2건). H2는 하지 않았습니다: 소비자인 3.16 B 링크 UI(`APP/editor-links.rs`)가 editor lane 소유로 아직 없고, 원본 target은 `findDocumentLinks(document, null)`의 `vscode-uri` 정리 규칙을 따라야 하므로 3.16 B와 함께 합니다(`ED/lib.rs`의 `html_links` 선언 제거, `QA/2026-11-09-native-lane-editor-langsvc-html.md`).
+갱신(2026-11-30): H2 완료. `ED/html-links.rs`·`ED/json-schema-uri.rs` `clean_link_target`(oracle `EDT/fixtures/html-links-oracle.mjs` 34사례 범위·target 일치, prototype 이름 태그의 원본 예외는 비재현), 앱은 `APP/editor-html.rs` `links`와 `APP/editor-links.rs`(worker `native-html-links`, 기본 링크 뒤 HTML 링크를 `LinksList._union` 순서로 합침). 같은 문서를 가리키는 `#줄,열` 링크는 Monaco 같은 모델 열기 규칙대로 그 보기 안에서 커서를 옮깁니다(`reveal_own`, 파일·untitled). 실제 App 1건(밑줄·⌘ 클릭 `OpenUrl`·target 없음 무동작·`#id` 이동·Large 제외·readonly 유지·untitled 링크·닫힘 회수·종료 뒤 작업 0)(`QA/2026-11-30-native-lane-editor-color-links-evidence.md`).
+갱신(2026-11-30, 리뷰 반영): untitled를 `.html`로 저장하는 것처럼 revision 없이 언어가 바뀌면 링크 Entry를 바꿔 곧바로 HTML 링크를 다시 구하고(앱 단위 1건), `#id` 줄·열은 문서를 한 번만 훑어 구합니다(oracle 34사례 그대로 통과). 상대 경로 링크는 밑줄·hover만 있고 ⌘ 클릭은 무동작으로 두었습니다(원본 결함 비재현, 같은 QA "수정" 절).
 
 **H4 HTML 완성·hover**: C7과 같은 자료 생성(`languageFacts/data/webCustomData.js` → `ED/web-data/html-data.rs`). 자료 없이 되는 닫는 태그 완성(`</` → 열린 태그)도 같은 파일입니다. 트리거 `. : < " = /`.
 갱신(2026-11-09): 완료. 생성기 `docs/utils/2026-11-10-html-web-data.mjs`(태그·전역 속성·값 집합·`;` 문자 참조, 생성 뒤 `cargo fmt`), core `ED/html-completion.rs`·`ED/html-hover.rs`, 앱 `APP/editor-completion-html.rs`·`APP/editor-documentation-html.rs`. oracle `EDT/fixtures/html-services-oracle.mjs`(완성·hover·하이라이트·rename 28사례 991위치 원본 일치, `EDT/html-language-services.rs`), 실제 App 2건(닫는 태그 완성 수락·undo, 끝 태그·문자 참조 hover).
@@ -715,6 +720,7 @@ editor-57 · Monaco 내장 언어 서비스 · **partial**(`MATRIX` 256줄).
 
 #### (e) 자동 검사(공통)
 기능마다 `[C]`(가능하면 oracle), 언어마다 `[A]`: 파일·untitled·peek, 외부 공급자 공존, readonly, Large 제외, 닫힘 취소, 종료 뒤 작업 0. 실행: 0.3의 2·3·6번(필터 `json_tests css_tests html_tests editor_json editor_formatting editor_selection_ranges editor_documentation`), 동결 미러(ED 타입 변경 시), fmt.
+갱신(2026-11-30): JSON·HTML의 남은 공통 `[A]`를 닫았습니다. JSON peek 완성·닫힘 취소, HTML peek 안 닫는 태그 완성·끝 태그 hover(`⌘K ⌘I`)·닫힘 취소, HTML 링크의 untitled·readonly·Large 실제 프레임 흐름(`observe_file`)·untitled 닫힘 회수가 실제 App으로 통과했습니다. "외부 공급자 공존"은 JSON·CSS·HTML을 소유하는 서버가 고정 서버 목록에 없어 원본에도 없는 경로이므로 consumer 검사로 갈음합니다(`QA/2026-11-30-native-lane-editor-color-links-evidence.md`). 남은 것은 E6뿐입니다.
 
 #### (f) 완료 판정
 J1~J3, C1~C8, H1~H4, E6(또는 결정 4가 정한 축소 범위)이 모두 닫히면 editor-57 complete. 같은 근거로 editor-16·32·49를 닫습니다.
@@ -946,6 +952,7 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 **(a)** 행 없음(제안: editor-89 텍스트 링크 감지) · missing.
 갱신(2026-11-09): editor-89 complete(`ED/link-computer.rs`·`APP/editor-links.rs`, QA `2026-11-09-native-lane-editor-unicode-links-actions.md`). 밑줄은 `DecorationKind::Inline` 대신 정의 이동 밑줄처럼 geometry 위에 토큰 글자색으로 그리고(Inline은 밑줄 색이 고정이라 원본 currentColor와 다름), 활성 링크 글자색만 Inline 장식입니다. 정의 이동 제스처와는 원본처럼 서로 독립입니다.
 갱신(2026-11-09): 리뷰 보강(2026-11-10). (e)의 file:// `[A]`를 추가했습니다(실제 입력한 `file:///…/peek.rs` ⌘ 클릭 → `OpenDocumentationFile` → 같은 프로젝트 파일 탭 활성). ⌘ 클릭은 `ui.is_enabled()`이고 본문 응답이 `hovered()`일 때만 링크를 엽니다(QA `2026-11-09-native-lane-editor-unicode-links-actions.md` 7절).
+갱신(2026-11-30): HTML 내장 링크(H2)를 합쳤고(worker `native-html-links`, 기본 링크 뒤 `LinksList._union`), 보기 자신의 모델 URI + `#줄,열` 링크는 `APP/editor-links.rs` `reveal_own`이 그 보기 안에서 이동합니다(원본 TAIDE opener의 같은 모델 `false` → Monaco 기본 처리). 다른 파일 링크와 위치가 아닌 fragment는 위 `OpenDocumentationFile` 경로 그대로입니다(`QA/2026-11-30-native-lane-editor-color-links-evidence.md`).
 
 **(b) 원본 동작**
 - 공급: `MON/editor/browser/services/editorWorkerService.js` 69~78줄이 모든 언어(`'*'`)에 기본 링크 공급자를 등록하고 worker에서 `computeLinks`(`MON/editor/common/languages/linkComputer.js`)를 돌립니다. 상태 기계는 `http://`, `https://`, `file://`(대소문자 무시)만 링크 시작으로 인정합니다(`getStateMachine` 59~87줄). 강제 종료 문자 `' \t<>\'"、。｡､，．：；‘〈「『〔（［｛｢｣｝］）〕』」〉’｀～…|'`, 끝에 올 수 없는 문자 `.,;:`(`getClassifier` 89~103줄), 앞 글자가 `(`/`[`/`{`이고 링크 끝이 짝 괄호면 그 괄호 제외(`_createLink` 105~138줄). 모델이 너무 크면(`canSyncModel` 거짓) 빈 결과. HTML은 `htmlLinks.js` 공급자도 있으며 결과가 합쳐집니다.
@@ -1015,6 +1022,8 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 
 **(g) 막는 요소**: CSS 색 공급(C6)은 CSS 파서(C1) 뒤. 기본 공급자 부분은 지금 바로 가능합니다.
 갱신(2026-11-09): 기능표 editor-91로 등록됨, missing. CSS 색 core(C6)는 생겼고 막는 요소는 없습니다. 앱 계산·견본 주입·선택기·J2는 미착수(`QA/2026-11-09-native-lane-editor-langsvc-css-services.md` "3.16 D" 절).
+갱신(2026-11-30): (d) 1~3 완료, partial. 앱 계산은 `APP/editor-colors.rs`(`domains::editor::State.colors`, worker `native-document-colors`), 견본은 UI 새 `editor-color-decorators.rs`와 `ED` `display_map::set_color_swatches`(inlay hint 경로 옆에 견본 주입을 추가), 선택기는 `UI/theme-color-picker.rs`를 재사용하지 않고 새 `UI/editor-color-picker.rs`(설정 선택기는 hex 입력·가로 색상 띠·불투명도 없음·트리거 고정 popup이라 Monaco 머리/세로 띠/flush 구조와 맞지 않음)와 `ED/color-picker.rs` 모델. 4번은 진입 함수 `show_or_focus_standalone`까지(메인 채택 결정, 팔레트 연결은 병합 뒤 메인). 근거 `QA/2026-11-30-native-lane-editor-color-color.md`.
+갱신(2026-11-30, 리뷰 반영): 진입 함수는 `show_or_focus_standalone(context, store, view, tasks)`로 바뀌어 원본 `getColors`처럼 열 때마다 worker로 전체 색을 새로 구하고(견본 500개 상한·첫 계산 전과 무관), 위젯은 원본 `_position`처럼 연 때의 주 커서에 붙습니다. 계산 수명(즉시 계산·편집 추적·첫 편집 1초·journal 지연 즉시 재계산·이전 응답 버림·저장으로 언어가 바뀌면 Entry 교체·닫힌 문서 회수)은 앱 단위 2건, 가려진 편집기의 선택기 정리·종료 뒤 작업 0은 실제 App으로 확인했습니다. 판정 partial 그대로(같은 QA "수정" 절).
 
 #### E. 사양 1.4 목록 밖의 추가 발견(메인 확인 필요)
 

@@ -342,6 +342,15 @@ impl Layers<'_> {
         );
         row.text
             .paint_injections(self.text_painter, row.text_origin(), &row.galley);
+        #[cfg(feature = "native-host")]
+        for (_, color, rect) in row.swatches() {
+            crate::editor_color_decorators::paint_swatch(
+                self.text_painter,
+                rect,
+                color,
+                self.appearance.font.size,
+            );
+        }
     }
 
     pub(crate) fn composition(&self, caret: Rect, preedit: &str) {

@@ -154,6 +154,8 @@ pub struct EditorDisplayOptions {
     #[cfg(feature = "native-host")]
     pub section_headers:
         Option<std::sync::Arc<Vec<taide_native_editor::section_headers::SectionHeader>>>,
+    #[cfg(feature = "native-host")]
+    pub color_decorations: Option<crate::editor_color_decorators::ColorDecorations>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -616,6 +618,8 @@ struct Projection<'a> {
     code_lenses: Option<crate::editor_code_lenses::Presentation>,
     #[cfg(feature = "native-host")]
     rendered_code_lenses: Option<crate::editor_code_lenses::Presentation>,
+    #[cfg(feature = "native-host")]
+    color_swatches: Option<crate::editor_color_decorators::Swatches>,
 }
 
 fn preview_layout(
@@ -748,6 +752,14 @@ impl Projection<'_> {
             .map_or(retained_hints.as_slice(), |hints| hints.items.as_ref());
         #[cfg(not(feature = "native-host"))]
         let hints = &[];
+        #[cfg(feature = "native-host")]
+        let swatches = self
+            .color_swatches
+            .as_ref()
+            .filter(|(revision, _)| *revision == document.revision)
+            .map_or(&[][..], |(_, swatches)| &swatches[..]);
+        #[cfg(not(feature = "native-host"))]
+        let swatches: &[taide_native_editor::display_map::ColorSwatch] = &[];
         let viewport_start = self
             .cached
             .as_ref()
@@ -757,6 +769,7 @@ impl Projection<'_> {
                         || stale.hidden_lines() != hidden
                         || stale.preview_views() != self.preview_views
                         || stale.inlay_hints() != hints
+                        || stale.color_swatches() != swatches
                         || zone_changed)
             })
             .zip(
@@ -810,6 +823,7 @@ impl Projection<'_> {
             hints,
             taide_native_editor::inlay_hints::DEFAULT_MAXIMUM_LENGTH,
         )?;
+        map.set_color_swatches(document, swatches)?;
         if let Some((byte, delta)) = viewport_start
             && map
                 .hidden_lines_at(document.rope.byte_to_line(byte))
@@ -1183,6 +1197,12 @@ impl NativeEditor {
             code_lenses: code_lenses.clone(),
             #[cfg(feature = "native-host")]
             rendered_code_lenses: code_lenses.clone(),
+            #[cfg(feature = "native-host")]
+            color_swatches: crate::editor_color_decorators::swatches(
+                presentation.options.color_decorations.as_ref(),
+                store,
+                &document,
+            ),
             cached,
             rendered_viewport: None,
             stable_scroll_top: None,
@@ -1915,6 +1935,12 @@ impl NativeEditor {
                 code_lenses: code_lenses.clone(),
                 #[cfg(feature = "native-host")]
                 rendered_code_lenses: input_state.code_lens_presentation.clone(),
+                #[cfg(feature = "native-host")]
+                color_swatches: crate::editor_color_decorators::swatches(
+                    presentation.options.color_decorations.as_ref(),
+                    store,
+                    &previous,
+                ),
                 cached,
                 rendered_viewport: input_state
                     .rendered_viewport
@@ -2498,6 +2524,11 @@ impl NativeEditor {
                 inline_edit.as_ref(),
                 &document,
                 appearance.line_height,
+            );
+            projection.color_swatches = crate::editor_color_decorators::swatches(
+                presentation.options.color_decorations.as_ref(),
+                store,
+                &document,
             );
         }
         #[cfg(feature = "native-host")]

@@ -9,6 +9,16 @@ use crate::editing::line_content_range;
 use crate::inlay_hints::{self, Hint};
 use crate::line_breaks::create_line_breaks;
 
+/// The text of the injected text in front of a color decorator (`noBreakWhitespace`).
+pub const COLOR_SWATCH_TEXT: &str = "\u{00a0}";
+
+/// One color decorator: a swatch of `color` (RGBA) injected before the color at `byte`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColorSwatch {
+    pub byte: usize,
+    pub color: [u8; 4],
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceUnit {
     pub text_byte: usize,
@@ -17,6 +27,38 @@ pub struct SourceUnit {
     pub is_preview: bool,
     pub hint: Option<usize>,
     pub hint_padding: bool,
+    pub swatch: Option<[u8; 4]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Hint(usize),
+    Preview,
+    Swatch([u8; 4]),
+}
+
+impl Origin {
+    fn rank(self) -> u8 {
+        match self {
+            Self::Hint(_) => 0,
+            Self::Preview => 1,
+            Self::Swatch(_) => 2,
+        }
+    }
+
+    fn hint(self) -> Option<usize> {
+        match self {
+            Self::Hint(index) => Some(index),
+            _ => None,
+        }
+    }
+
+    fn swatch(self) -> Option<[u8; 4]> {
+        match self {
+            Self::Swatch(color) => Some(color),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +83,7 @@ pub(crate) struct Injections {
     pub(crate) views: Vec<ViewData>,
     pub(crate) hints: Vec<Hint>,
     pub(crate) hint_label_limit: usize,
+    pub(crate) swatches: Vec<ColorSwatch>,
     lines: Vec<InjectedLine>,
 }
 
@@ -51,20 +94,49 @@ impl Injections {
         views: &[ViewData],
         hints: &[Hint],
         hint_label_limit: usize,
+        swatches: &[ColorSwatch],
     ) -> Result<Self, EditorError> {
         let hint_views = inlay_hints::views(document, hints, hint_label_limit)?;
-        let mut grouped = BTreeMap::<usize, Vec<(&ViewData, Option<usize>)>>::new();
+        let swatch_views = swatches
+            .iter()
+            .map(|swatch| {
+                byte_to_char(&document.rope, swatch.byte)?;
+                Ok((
+                    swatch.color,
+                    ViewData {
+                        line: document.rope.byte_to_line(swatch.byte),
+                        inline: vec![Part {
+                            byte: swatch.byte,
+                            text: COLOR_SWATCH_TEXT.into(),
+                            is_preview: false,
+                        }],
+                        additional: Vec::new(),
+                        hidden_source: None,
+                    },
+                ))
+            })
+            .collect::<Result<Vec<_>, EditorError>>()?;
+        let mut grouped = BTreeMap::<usize, Vec<(&ViewData, Origin)>>::new();
         for view in views {
             if view.line >= document.rope.len_lines() {
                 return Err(EditorError::InvalidBoundary);
             }
-            grouped.entry(view.line).or_default().push((view, None));
+            grouped
+                .entry(view.line)
+                .or_default()
+                .push((view, Origin::Preview));
         }
         for (index, view) in &hint_views {
             grouped
                 .entry(view.line)
                 .or_default()
-                .push((view, Some(*index)));
+                .push((view, Origin::Hint(*index)));
+        }
+        for (color, view) in &swatch_views {
+            grouped
+                .entry(view.line)
+                .or_default()
+                .push((view, Origin::Swatch(*color)));
         }
         let mut lines = Vec::with_capacity(grouped.len());
         for (line, views) in grouped {
@@ -75,9 +147,9 @@ impl Injections {
             let source = line_content_range(document, line);
             let mut inline = views
                 .iter()
-                .flat_map(|(view, hint)| view.inline.iter().map(move |part| (part, *hint)))
+                .flat_map(|(view, origin)| view.inline.iter().map(move |part| (part, *origin)))
                 .collect::<Vec<_>>();
-            inline.sort_by_key(|(part, hint)| (part.byte, hint.is_none()));
+            inline.sort_by_key(|(part, origin)| (part.byte, origin.rank()));
             for (part, _) in &inline {
                 if part.byte < source.start
                     || part.byte > source.end
@@ -103,8 +175,8 @@ impl Injections {
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .min();
-            inline.retain(|(part, hint)| {
-                hint.is_none() || hidden.is_none_or(|start| part.byte <= start)
+            inline.retain(|(part, origin)| {
+                *origin == Origin::Preview || hidden.is_none_or(|start| part.byte <= start)
             });
             let mut text = String::new();
             let mut units = Vec::new();
@@ -124,6 +196,7 @@ impl Injections {
                             is_preview: false,
                             hint: None,
                             hint_padding: false,
+                            swatch: None,
                         });
                         text.push(character);
                     }
@@ -134,22 +207,24 @@ impl Injections {
                     text: value,
                     is_preview,
                 },
-                hint,
+                origin,
             ) in &inline
             {
                 append_source(previous, *byte, &mut text, &mut units);
+                let hint = origin.hint();
                 for (offset, character) in value.char_indices() {
                     units.push(SourceUnit {
                         text_byte: text.len(),
                         source_byte: *byte,
                         injected: true,
                         is_preview: *is_preview,
-                        hint: *hint,
+                        hint,
                         hint_padding: hint.is_some_and(|index| {
                             offset == 0 && hints[index].padding_left
                                 || offset + character.len_utf8() == value.len()
                                     && hints[index].padding_right
                         }),
+                        swatch: origin.swatch(),
                     });
                     text.push(character);
                 }
@@ -163,6 +238,7 @@ impl Injections {
                 is_preview: false,
                 hint: None,
                 hint_padding: false,
+                swatch: None,
             });
             let breaks = display
                 .wrap_settings()
@@ -229,6 +305,7 @@ impl Injections {
             views: views.to_vec(),
             hints: hints.to_vec(),
             hint_label_limit,
+            swatches: swatches.to_vec(),
             lines,
         })
     }

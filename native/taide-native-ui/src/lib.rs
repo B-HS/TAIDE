@@ -41,6 +41,12 @@ pub mod editor_code_actions;
 #[path = "editor-code-lenses.rs"]
 pub mod editor_code_lenses;
 #[cfg(feature = "native-host")]
+#[path = "editor-color-decorators.rs"]
+pub mod editor_color_decorators;
+#[cfg(feature = "native-host")]
+#[path = "editor-color-picker.rs"]
+pub mod editor_color_picker;
+#[cfg(feature = "native-host")]
 #[path = "editor-completion.rs"]
 pub mod editor_completion;
 #[cfg(feature = "native-host")]

@@ -9,6 +9,8 @@ pub mod bracket_navigation;
 #[path = "change-journal.rs"]
 pub mod change_journal;
 pub mod color;
+#[path = "color-picker.rs"]
+pub mod color_picker;
 pub mod completion;
 #[path = "completion-filter.rs"]
 pub mod completion_filter;
@@ -83,6 +85,8 @@ pub mod html_format;
 pub mod html_highlighting;
 #[path = "html-hover.rs"]
 pub mod html_hover;
+#[path = "html-links.rs"]
+pub mod html_links;
 #[path = "html-parser.rs"]
 pub mod html_parser;
 #[path = "html-rename.rs"]
@@ -96,6 +100,8 @@ pub mod html_symbols;
 pub mod indent;
 #[path = "inlay-hints.rs"]
 pub mod inlay_hints;
+#[path = "json-colors.rs"]
+pub mod json_colors;
 #[path = "json-completion.rs"]
 pub mod json_completion;
 #[path = "json-folding.rs"]

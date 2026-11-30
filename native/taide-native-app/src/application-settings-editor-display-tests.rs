@@ -221,3 +221,86 @@ fn 실제_편집기_render_whitespace는_settings_경로의_all과_none을_공�
             && dots(application, output) == 0
     });
 }
+
+const MOVE_COMMITTED: &str = "start\nfunction moved() {\n  const total = compute(1, 2);\n  return total * 2;\n}\nmiddle1\nmiddle2\nmiddle3\nmiddle4\nmiddle5\nmiddle6\nend\n";
+const MOVE_EDITED: &str = "start\nmiddle1\nmiddle2\nmiddle3\nmiddle4\nmiddle5\nmiddle6\nfunction moved() {\n  const total = compute(1, 2);\n  return total * 2;\n}\nend\n";
+const MOVED_TO: &str = "Code moved to line 8-11";
+const UNCHANGED_LINE: &str = "middle2";
+const SIDE_BY_SIDE_COPIES: usize = 2;
+
+fn shows(output: &egui::FullOutput, text: &str) -> usize {
+    texts(output)
+        .iter()
+        .filter(|painted| painted.contains(text))
+        .count()
+}
+
+#[test]
+fn 실제_diff_이동_표시는_settings_경로로_켜면_열린_diff_탭에_그리고_끄면_지운다() {
+    let mut scene = launch();
+    let (project, root) = {
+        let state = &scene.application().services.state;
+        let project = state.session.read().active_project.clone().unwrap();
+        let root = state.projects.read()[&project].root.clone();
+        (project, std::path::PathBuf::from(root))
+    };
+    let empty = root.with_file_name("git-template");
+    crate::domains::git::fixture::repository(&root, &empty, &[("moved.js", MOVE_COMMITTED)]);
+    std::fs::write(root.join("moved.js"), MOVE_EDITED).unwrap();
+    let path = root
+        .join("moved.js")
+        .canonicalize()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        scene
+            .application()
+            .submit(HostCommand::Git(crate::domains::git::Command::OpenTab {
+                project,
+                kind: taide_model::layout::TabKind::Diff {
+                    path,
+                    staged: false,
+                    compare_with: None,
+                    rev: None,
+                    parent_rev: None,
+                    before_path: None,
+                },
+                title: "diff".into(),
+                target: None,
+                preview: false,
+            }))
+    );
+    let output = scene.until("moved diff", |_, output| {
+        shows(output, UNCHANGED_LINE) == SIDE_BY_SIDE_COPIES
+    });
+    assert_eq!(shows(&output, MOVED_TO), 0);
+    update(
+        &mut scene,
+        Change::Code(CodeChange::Switch(CodeSwitch::EditorDiffShowMoves, true)),
+    );
+    scene.until("moves shown", |application, output| {
+        application
+            .services
+            .state
+            .settings
+            .read()
+            .editor_diff_show_moves
+            && shows(output, MOVED_TO) == 1
+    });
+    update(
+        &mut scene,
+        Change::Code(CodeChange::Switch(CodeSwitch::EditorDiffShowMoves, false)),
+    );
+    scene.until("moves hidden", |application, output| {
+        !application
+            .services
+            .state
+            .settings
+            .read()
+            .editor_diff_show_moves
+            && shows(output, MOVED_TO) == 0
+            && shows(output, UNCHANGED_LINE) == SIDE_BY_SIDE_COPIES
+    });
+}

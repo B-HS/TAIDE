@@ -69,6 +69,7 @@ pub struct RowText {
     pub hints: Vec<Option<usize>>,
     pub hint_padding: Vec<bool>,
     hint_formats: Vec<Option<HintFormat>>,
+    pub swatches: Vec<Option<[u8; 4]>>,
     pub preview: Vec<bool>,
     pub injection_background: Option<Color32>,
     pub injection_border: Option<Color32>,
@@ -117,6 +118,7 @@ impl RowText {
         let hints = vec![None; model_bytes.len()];
         let hint_padding = vec![false; model_bytes.len()];
         let hint_formats = vec![None; model_bytes.len()];
+        let swatches = vec![None; model_bytes.len()];
         let preview = vec![false; model_bytes.len()];
         let injection_dotted = vec![false; model_bytes.len()];
         Self {
@@ -134,6 +136,7 @@ impl RowText {
             hints,
             hint_padding,
             hint_formats,
+            swatches,
             preview,
             injection_background: None,
             injection_border: None,
@@ -163,6 +166,7 @@ impl RowText {
                 row.injected[index] = unit.injected;
                 row.hints[index] = unit.hint;
                 row.hint_padding[index] = unit.hint_padding;
+                row.swatches[index] = unit.swatch;
                 row.preview[index] = unit.is_preview;
             }
         }
@@ -207,6 +211,10 @@ impl RowText {
         row
     }
 
+    fn is_text_injection(&self, index: usize) -> bool {
+        self.injected[index] && self.hints[index].is_none() && self.swatches[index].is_none()
+    }
+
     pub fn injection_anchor(&self, model_byte: usize) -> bool {
         self.model_bytes
             .iter()
@@ -228,7 +236,7 @@ impl RowText {
         };
         let mut first = self.indent_chars;
         while first + 1 < self.model_bytes.len() {
-            if !self.injected[first] || self.hints[first].is_some() {
+            if !self.is_text_injection(first) {
                 first += 1;
                 continue;
             }
@@ -249,8 +257,7 @@ impl RowText {
             let style = style_at(first);
             let mut end = first + 1;
             while end + 1 < self.model_bytes.len()
-                && self.injected[end]
-                && self.hints[end].is_none()
+                && self.is_text_injection(end)
                 && self.preview[end] == preview
                 && style_at(end) == style
             {
@@ -329,21 +336,51 @@ impl RowText {
         }
     }
 
+    /// Hides the injected text of the color decorators and widens it to the swatch advance.
+    #[cfg(feature = "native-host")]
+    pub(crate) fn style_swatches(&mut self, spacing: f32) {
+        for index in self.indent_chars..self.model_bytes.len().saturating_sub(1) {
+            if self.swatches[index].is_none() {
+                continue;
+            }
+            self.decorate(
+                index..index + 1,
+                RowInlineStyle {
+                    foreground: Some(Color32::TRANSPARENT),
+                    underline: None,
+                },
+            );
+            self.hint_formats[index] = Some(HintFormat {
+                background: Color32::TRANSPARENT,
+                spacing,
+            });
+        }
+    }
+
+    /// The display characters of the color decorators with their colors.
+    #[cfg(feature = "native-host")]
+    pub(crate) fn swatch_chars(&self) -> impl Iterator<Item = (usize, [u8; 4])> + '_ {
+        self.swatches
+            .iter()
+            .enumerate()
+            .skip(self.indent_chars)
+            .filter_map(|(index, swatch)| swatch.map(|color| (index, color)))
+    }
+
     pub(crate) fn paint_injections(&self, painter: &Painter, origin: Pos2, galley: &Galley) {
         if self.injection_border.is_none() && !self.injection_dotted.iter().any(|dotted| *dotted) {
             return;
         }
         let mut first = self.indent_chars;
         while first + 1 < self.model_bytes.len() {
-            if !self.injected[first] || self.hints[first].is_some() {
+            if !self.is_text_injection(first) {
                 first += 1;
                 continue;
             }
             let dotted = self.injection_dotted[first];
             let mut end = first + 1;
             while end + 1 < self.model_bytes.len()
-                && self.injected[end]
-                && self.hints[end].is_none()
+                && self.is_text_injection(end)
                 && self.injection_dotted[end] == dotted
             {
                 end += 1;
