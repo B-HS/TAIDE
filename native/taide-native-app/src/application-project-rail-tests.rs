@@ -232,7 +232,7 @@ pub(super) fn click_label(
 }
 
 /// Paints until the shell snapshot has caught up with the session, so a rail button is looked up
-/// where the next frame draws it.
+/// where the next frame draws it, and until no closing dialog still covers the rail.
 fn settle_snapshot(application: &mut NativeApplication, context: &egui::Context) {
     let deadline = Instant::now() + DEADLINE;
     loop {
@@ -242,6 +242,7 @@ fn settle_snapshot(application: &mut NativeApplication, context: &egui::Context)
         if snapshot.projects == session.projects
             && snapshot.groups == session.groups
             && snapshot.shell.tree == session.shell_slots
+            && context.memory(|memory| memory.top_modal_layer()).is_none()
         {
             return;
         }

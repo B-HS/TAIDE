@@ -98,6 +98,7 @@ pub struct Spec<'a> {
     pub size: Size,
     pub enabled: bool,
     pub width: Option<f32>,
+    pub color: Option<Color32>,
 }
 
 impl<'a> Spec<'a> {
@@ -110,7 +111,15 @@ impl<'a> Spec<'a> {
             size,
             enabled: true,
             width: None,
+            color: None,
         }
+    }
+
+    /// The `currentColor` an outline or ghost button inherits from its parent until hovered,
+    /// like `text-status-error` on the conflict banner; the theme foreground when `None`.
+    pub fn color(mut self, color: Option<Color32>) -> Self {
+        self.color = color;
+        self
     }
 
     pub fn icon(mut self, icon: Option<Image<'a>>, size: Option<f32>) -> Self {
@@ -131,12 +140,12 @@ impl<'a> Spec<'a> {
     }
 }
 
-fn foreground(variant: Variant, hovered: bool, tokens: &Tokens) -> Color32 {
-    match variant {
+fn foreground(spec: &Spec<'_>, hovered: bool, tokens: &Tokens) -> Color32 {
+    match spec.variant {
         Variant::Default => tokens.primary_foreground,
         Variant::Destructive => Color32::WHITE,
         Variant::Outline | Variant::Ghost if hovered => tokens.accent_foreground,
-        Variant::Outline | Variant::Ghost => tokens.foreground,
+        Variant::Outline | Variant::Ghost => spec.color.unwrap_or(tokens.foreground),
     }
 }
 
@@ -166,7 +175,7 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
     let foreground = animate(
         ui.ctx(),
         next.with(("ui-button-color", "foreground")),
-        foreground(spec.variant, hovered, tokens),
+        foreground(&spec, hovered, tokens),
     );
     let fill = animate(
         ui.ctx(),

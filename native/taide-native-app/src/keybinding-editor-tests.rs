@@ -13,6 +13,7 @@ mod tests {
     const SETTLEMENT_DELAY: f64 = 0.5;
     const BACKGROUND_FOCUS_SIDE: f32 = 8.0;
     const SETTLED_FRAME_COUNT: usize = 3;
+    const EXIT_FRAME_LIMIT: usize = 60;
 
     fn assert_focused_control_visible(context: &egui::Context) -> Id {
         let focused = context
@@ -304,6 +305,102 @@ mod tests {
         assert!(editor.unassigned_only);
         let (_, drawing) = frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
         text_position(&drawing, &message(&locale, "settings.keymapNoResults", &[]));
+    }
+
+    #[test]
+    fn keybinding_버튼은_원본_xs_outline_변경과_ghost_icon_xs_해제와_키검색_토글이다() {
+        let context = egui::Context::default();
+        let locale = locale("en");
+        let mut editor = Editor::new(&theme(), "en-US", true).unwrap();
+        editor.open(&context);
+        editor.query = "font-size-up".into();
+        let overrides = r#"[{"actionId":"font-size-up","key":"x","mods":["mod"]}]"#;
+        frame(
+            &mut editor,
+            &context,
+            &locale,
+            raw(Vec::new()),
+            Some(overrides),
+            true,
+        );
+        let mut settled = raw(Vec::new());
+        settled.time = Some(INPUT_FRAME_TIME);
+        let (_, drawing) = frame(
+            &mut editor,
+            &context,
+            &locale,
+            settled,
+            Some(overrides),
+            true,
+        );
+        let tokens = Tokens::resolve(&context);
+        let height = ui_button::Size::Xs.height();
+        let rects = |drawing: &egui::FullOutput, position: egui::Pos2| {
+            drawing
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect) if rect.rect.contains(position) => Some(rect.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let change = rects(
+            &drawing,
+            text_position(&drawing, &message(&locale, "settings.keymapChange", &[])),
+        );
+        assert!(
+            change
+                .iter()
+                .any(|rect| rect.fill == tokens.background && rect.rect.height() == height),
+            "{change:?}"
+        );
+        assert!(change.iter().any(|rect| rect.stroke.color == tokens.border));
+        for icon in [Icon::Reset, Icon::Unbind] {
+            let center = icon_position(&drawing, editor.icons.texture_id(icon).unwrap());
+            let button = rects(&drawing, center);
+            assert!(
+                button.iter().any(|rect| rect.rect.size() == egui::Vec2::splat(height)),
+                "{icon:?} {button:?}"
+            );
+            assert!(
+                !button.iter().any(|rect| rect.rect.size() == egui::Vec2::splat(height)
+                    && rect.fill != Color32::TRANSPARENT),
+                "{icon:?} {button:?}"
+            );
+        }
+        let search_label = message(&locale, "settings.keymapSearchByKey", &[]);
+        let search = text_position(&drawing, &search_label);
+        let outline = rects(&drawing, search);
+        assert!(
+            outline.iter().any(|rect| rect.stroke.color == tokens.border
+                && rect.rect.height() == height),
+            "{outline:?}"
+        );
+        click(&mut editor, &context, &locale, search, Some(overrides));
+        frame(
+            &mut editor,
+            &context,
+            &locale,
+            raw(vec![Event::PointerGone]),
+            Some(overrides),
+            true,
+        );
+        let (_, drawing) = frame(
+            &mut editor,
+            &context,
+            &locale,
+            raw(Vec::new()),
+            Some(overrides),
+            true,
+        );
+        let selected = rects(&drawing, text_position(&drawing, &search_label));
+        assert!(
+            selected
+                .iter()
+                .any(|rect| rect.fill == tokens.primary && rect.rect.height() == height),
+            "{selected:?}"
+        );
     }
 
     #[test]
@@ -897,11 +994,17 @@ mod tests {
             Some(background)
         );
         assert!(!editor.is_open());
+        let mut exit_frames = 0;
+        while context.memory(|memory| memory.top_modal_layer()).is_some() {
+            exit_frames += 1;
+            assert!(exit_frames < EXIT_FRAME_LIMIT, "the closing transition ends");
+            frame_over_background(&mut editor, Vec::new());
+        }
         for _ in 0..SETTLED_FRAME_COUNT {
             assert_eq!(
                 frame_over_background(&mut editor, Vec::new()),
                 Some(background),
-                "닫는 프레임에 되돌린 포커스가 이후 프레임에도 남는다"
+                "닫힘 전환이 끝나 되돌린 포커스가 이후 프레임에도 남는다"
             );
         }
     }

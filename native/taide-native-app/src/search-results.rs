@@ -19,8 +19,6 @@ const MATCH_ROW_VERTICAL_PADDING: f32 = 4.0;
 const OVERSCAN: usize = 12;
 const TEXT_SIZE: f32 = 12.0;
 const PADDING: f32 = 8.0;
-const GAP: f32 = 4.0;
-const CHECKBOX_SIZE: f32 = taide_native_ui::ui_checkbox::SIZE;
 const MATCH_INDENT: f32 = 32.0;
 const LINE_NUMBER_WIDTH: f32 = 24.0;
 const LINE_NUMBER_GAP: f32 = 8.0;
@@ -272,11 +270,14 @@ where
         .collect::<Vec<_>>();
     let total = heights.iter().sum::<f32>();
     let mut actions = Vec::new();
+    let mut inputs = crate::file_group_header::ActivationInputs::new(ui);
     ui.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical()
-        .id_salt(id)
-        .auto_shrink([false, false])
-        .show_viewport(ui, |ui, viewport| -> AppResult<()> {
+    taide_native_ui::ui_scroll::show_viewport(
+        ui,
+        id,
+        taide_native_ui::ui_scroll::Orientation::Vertical,
+        egui::ScrollArea::vertical().auto_shrink([false, false]),
+        |ui, viewport| -> AppResult<()> {
             ui.set_height(total);
             let start = tops
                 .iter()
@@ -301,63 +302,45 @@ where
                     Row::Group { group, collapsed } => {
                         let entry = &list.groups[group];
                         let name = file_name(&entry.path);
-                        if ui.rect_contains_pointer(rect) {
-                            ui.painter().rect_filled(rect, 0.0, colors.hover);
-                        }
-                        let mut left = rect.left() + PADDING;
-                        if let Some(excluded) = list.excluded {
-                            let selected = !excluded.contains(&entry.path);
-                            let bounds = Rect::from_min_size(
-                                pos2(left, rect.center().y - CHECKBOX_SIZE / 2.0),
-                                vec2(CHECKBOX_SIZE, CHECKBOX_SIZE),
-                            );
-                            let checkbox =
-                                ui.interact(bounds, id.with(("select", &key)), Sense::click());
-                            let label = crate::presentation::message(
-                                locale,
-                                "search.selectFile",
-                                &[("path", &entry.path)],
-                            );
-                            taide_native_ui::ui_checkbox::describe(&checkbox, selected, &label);
-                            taide_native_ui::ui_checkbox::paint(
-                                ui,
-                                bounds,
-                                selected,
-                                checkbox.enabled(),
-                                taide_native_ui::ui_focus::is_visible(ui, &checkbox),
-                            );
-                            if activated(ui, &checkbox) {
-                                actions.push(Action::Select(entry.path.clone()));
-                            }
-                            left = bounds.right() + GAP;
-                        }
-                        let button_rect = Rect::from_min_max(pos2(left, rect.top()), rect.max);
-                        let button = ui.interact(button_rect, id.with(&key), Sense::click());
-                        let count = entry.matches.len().to_string();
-                        let label = format!("{name} {} {count}", entry.path);
-                        crate::file_group_header::describe(ui, &button, &label, !collapsed);
+                        let select_label = crate::presentation::message(
+                            locale,
+                            "search.selectFile",
+                            &[("path", &entry.path)],
+                        );
                         let (glyph, color) = crate::problems_icons::file(name);
-                        crate::file_group_header::paint(
+                        let output = crate::file_group_header::show(
                             ui,
-                            Rect::from_min_max(
-                                pos2(left, rect.top()),
-                                pos2(rect.right() - PADDING, rect.bottom()),
-                            ),
-                            &crate::file_group_header::Header {
-                                name,
-                                path: &entry.path,
-                                count: entry.matches.len(),
-                                is_expanded: !collapsed,
-                                file_icon: glyph,
-                                file_color: appearance.file_color(color),
+                            &mut inputs,
+                            &crate::file_group_header::Row {
+                                rect,
+                                id: id.with(&key),
+                                label: &format!("{name} {} {}", entry.path, entry.matches.len()),
+                                header: crate::file_group_header::Header {
+                                    name,
+                                    path: &entry.path,
+                                    count: entry.matches.len(),
+                                    is_expanded: !collapsed,
+                                    file_icon: glyph,
+                                    file_color: appearance.file_color(color),
+                                },
+                                selection: list.excluded.map(|excluded| {
+                                    crate::file_group_header::Selection {
+                                        is_selected: !excluded.contains(&entry.path),
+                                        label: &select_label,
+                                    }
+                                }),
                             },
                             &crate::file_group_header::Colors {
                                 foreground: colors.foreground,
                                 muted: colors.muted,
+                                hover: colors.hover,
                             },
                             icons,
                         )?;
-                        if activated(ui, &button) {
+                        for _ in output.selections {
+                            actions.push(Action::Select(entry.path.clone()));
+                        }
+                        for _ in output.toggles {
                             actions.push(Action::Toggle(entry.path.clone()));
                         }
                     }
@@ -456,8 +439,9 @@ where
                 }
             }
             Ok(())
-        })
-        .inner?;
+        },
+    )
+    .inner?;
     Ok(actions)
 }
 

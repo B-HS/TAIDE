@@ -1,10 +1,12 @@
 use egui::{Align, Color32, Layout, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2};
 use taide_model::locale::ResolvedLocale;
 
+use crate::ui_button::{self, Size, Variant};
+use crate::ui_tokens::Tokens;
+
 const FONT_SIZE: f32 = 12.0;
 const ICON_SIZE: f32 = 14.0;
 const ICON_STROKE: f32 = 1.0;
-const BUTTON_HEIGHT: f32 = 24.0;
 const PADDING_X: i8 = 12;
 const PADDING_Y: i8 = 6;
 const BACKGROUND_ALPHA: f32 = 0.15;
@@ -85,23 +87,28 @@ pub fn show(
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let choices: &[(_, _, _)] = if variant == BannerVariant::MirrorRestored {
-                        &[(BannerAction::Dismiss, "common.close", false)]
+                        &[(BannerAction::Dismiss, "common.close", Variant::Ghost)]
                     } else {
                         &[
-                            (BannerAction::KeepMine, "editor.keepMine", false),
-                            (BannerAction::ViewDisk, "editor.viewDiskContent", true),
+                            (BannerAction::KeepMine, "editor.keepMine", Variant::Ghost),
+                            (
+                                BannerAction::ViewDisk,
+                                "editor.viewDiskContent",
+                                Variant::Outline,
+                            ),
                         ]
                     };
-                    for (choice, label, outline) in choices {
+                    let tokens = Tokens::resolve(ui.ctx());
+                    for (choice, label, button) in choices {
                         let text = locale
                             .messages
                             .get(*label)
                             .cloned()
                             .unwrap_or_else(|| (*label).into());
-                        let response = ui.add(
-                            egui::Button::new(RichText::new(text).size(FONT_SIZE).color(color))
-                                .frame(*outline)
-                                .min_size(egui::vec2(0.0, BUTTON_HEIGHT)),
+                        let response = ui_button::show(
+                            ui,
+                            ui_button::Spec::new(&text, *button, Size::Xs).color(Some(color)),
+                            &tokens,
                         );
                         actions.push((*choice, response.rect));
                         if response.clicked() {

@@ -184,6 +184,14 @@ pub struct Layer {
     pub is_modal: bool,
 }
 
+/// A surface whose consumer overrides the centered position, like a `DialogContent` given
+/// `top-0 right-0 h-full`: its outer rect, its corners, and the center it zooms around.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub rect: egui::Rect,
+    pub corner_radius: egui::CornerRadius,
+}
+
 impl Layer {
     pub fn layer_id(&self) -> egui::LayerId {
         layer_id(self.id)
@@ -194,7 +202,21 @@ impl Layer {
         context: &egui::Context,
         content: impl FnOnce(&mut Ui) -> T,
     ) -> egui::ModalResponse<T> {
+        self.show_placed(context, None, content)
+    }
+
+    /// [`Layer::show`] at `placement` instead of the center of the window.
+    pub fn show_placed<T>(
+        &self,
+        context: &egui::Context,
+        placement: Option<Placement>,
+        content: impl FnOnce(&mut Ui) -> T,
+    ) -> egui::ModalResponse<T> {
         let frame = self.chrome.frame().inner_margin(self.padding);
+        let frame = match placement {
+            Some(placement) => frame.corner_radius(placement.corner_radius),
+            None => frame,
+        };
         let transition = match self.transition {
             Some(transition) => transition,
             None if self.is_modal => {
@@ -206,9 +228,17 @@ impl Layer {
             None => Transition::SETTLED,
         };
         let id = self.id;
+        let screen = context.content_rect();
         let area = egui::Modal::default_area(id).fade_in(false);
+        let (area, center) = match placement {
+            Some(placement) => (
+                area.anchor(egui::Align2::LEFT_TOP, placement.rect.min - screen.min),
+                placement.rect.center(),
+            ),
+            None => (area, screen.center()),
+        };
         let layer = area.layer();
-        let transform = transition.transform(context.content_rect().center());
+        let transform = transition.transform(center);
         context.set_transform_layer(layer, transform);
         context.register_dismissal_layer(id);
         let is_top_modal = self.is_modal

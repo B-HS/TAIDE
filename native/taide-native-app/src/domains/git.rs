@@ -2584,18 +2584,20 @@ impl NativeApplication {
             .settings
             .read()
             .editor_diff_hide_unchanged_regions;
-        let content = context.content_rect();
-        let size = egui::vec2(
-            crate::git_history::PANEL_WIDTH.min(content.width()),
-            content.height(),
-        );
-        let id = egui::Id::new(("taide-file-history", window));
-        let modal = crate::git_history::modal(id, context, appearance);
-        let response = modal.show(
+        let label = crate::presentation::message(&self.locale, "git.fileHistory", &[]);
+        let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);
+        let shown = taide_native_ui::ui_dialog::drawer(
             context,
-            |ui| -> AppResult<Option<crate::git_history::Action>> {
+            egui::Id::new(("taide-file-history", window)),
+            &taide_native_ui::ui_dialog::Drawer {
+                label: &label,
+                width: crate::git_history::PANEL_WIDTH,
+            },
+            &tokens,
+            context.memory(|memory| memory.focused()),
+            |ui, size, order| -> AppResult<Option<crate::git_history::Action>> {
                 let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                let (body, action) = crate::git_history::header(ui, rect, &view, icons)?;
+                let (body, action) = crate::git_history::header(ui, rect, &view, icons, order)?;
                 let Some(key) = &diff_key else {
                     return Ok(crate::git_history::list(ui, body, &view).or(action));
                 };
@@ -2638,9 +2640,8 @@ impl NativeApplication {
                 Ok(action)
             },
         );
-        let is_closing = response.backdrop_response.clicked()
-            || taide_native_ui::modal::takes_escape(context, &response);
-        let action = match response.inner {
+        let is_closing = shown.close;
+        let action = match shown.inner {
             Ok(action) => action,
             Err(error) => {
                 self.status = Some(error.to_string());

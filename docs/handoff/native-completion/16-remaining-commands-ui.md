@@ -631,6 +631,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-11-09): partial 유지. 토큰(`UI/ui-tokens.rs`)과 focus-visible 판정(`UI/ui-focus.rs`, snippet-editor `FocusModality`와 같은 규칙, viewport별 temp data)이 준비됐고 `ui-button.rs`·화면 이전은 미착수.
 - 갱신(2026-11-30): partial. `UI/ui-button.rs` `show(ui, Spec, &Tokens)`(설계 (d) 1과 달리 색은 인자 `Tokens`, `Spec::new(..).icon(..).enabled(..).width(..)`) 작성, snippet-editor(자체 focus 판정 삭제)·`ui_dialog` footer(모든 alert/dialog 소비자)·오류 경계 재시도·Welcome 버튼(아이콘 없음) 이전, close-dirty-tab App 단언 보강. 남은 화면 목록은 QA `2026-11-30-native-lane-commands-widgets-controls-2.md` 5절.
 - 갱신(2026-11-30, 리뷰 수정): partial 유지. Welcome 버튼이 원본 `FolderOpen`·`FileText`·`Terminal` 아이콘과 `has-[>svg]:px-3`으로 그려집니다(처음 적은 "shell에 아이콘 경로 없음"은 틀린 사유). 남은 화면 목록을 현재 코드로 다시 셌습니다(controls-2 QA 5절 갱신 줄).
+- 갱신(2026-11-30, widgets-2 buttons-scroll): partial. `Spec::color`(outline·ghost의 부모 색 상속) 추가, 충돌 배너·테마 편집기 머리·키바인딩 편집기 버튼 이전과 화면별 단언. 남은 것: settings 두 화면 버튼별 대조, 미리보기 pdf·hwp·status(고정 control id용 API 필요), terminal 상태 재시작 버튼, explorer·search-panel·git 대조(QA `2026-11-30-native-lane-widgets-2-buttons-scroll.md` 5절).
 
 #### commands-ui-69 card
 
@@ -691,6 +692,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) 없음.
 - 갱신(2026-11-09): partial 유지. 검색 결과 그룹 머리의 checkbox만 `ui_checkbox`로 이전(`search-panel.rs` checkbox 색 필드 3개와 `search-results.rs` `PaintIcon<Icon>` bound 삭제). 공용 머리 모듈은 미착수: 문제 패널은 `inputs.activate(.., SpaceActivation::Press)`·`paint_tail`/`paint_label`, 검색 결과는 `activated`·`paint_line`을 써 활성화·글자 배치 경로가 달라 한 함수로 합칠 때 두 패널 검사 회귀 위험이 큼.
 - 갱신(2026-11-30): partial. `APP/file-group-header.rs` `paint`·`describe`(설계 (d)의 `show`·`Output` 대신 그림과 accesskit만, 활성화·hover·checkbox는 패널에 남음)를 문제 패널·검색 결과 그룹 행이 씀. 남은 것: 활성화·hover·checkbox를 모듈로 옮기기.
+- 갱신(2026-11-30, widgets-2 buttons-scroll): complete. `show(ui, &mut ActivationInputs, &Row, &Colors, icons) -> Output { toggles, selections }`(이벤트 위치 반환으로 문제 패널 순서 보존), `ActivationInputs`를 `problems.rs`에서 이 모듈로 이동, 두 패널 그룹 행이 사용(QA `2026-11-30-native-lane-widgets-2-buttons-scroll.md`).
 
 #### commands-ui-77 scroll-area / overlay-scrollbar / scroll-container / use-overlay-scrollbar
 
@@ -713,6 +715,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) 없음. 작업량이 커서 묶음 5에서 가장 마지막에 둡니다.
 - 갱신(2026-11-09): partial 유지, 미착수(scrollbar 토큰 3개만 `ui_tokens::Tokens`에 있음).
 - 갱신(2026-11-30): partial. `UI/ui-scroll.rs`(`metrics` 4함수·상수, `show(ui, id_salt, Orientation, ScrollArea, add_contents)`: 설계 (d) 2와 달리 호출자가 설정한 `ScrollArea`를 받고 id는 `id_salt`) 작성, snippet-editor 두 목록과 `APP/system-usage-view.rs` 이전. 남은 것: (d) 3의 나머지 소비 화면.
+- 갱신(2026-11-30, widgets-2 buttons-scroll): partial. `show_viewport` 추가, 문제 패널·검색 결과·테마 편집기 두 목록·키바인딩 행 목록·Settings 본문 이전. 남은 것: track 두께·끝 여백 인자(탭 바 `h-[3px]`, 마크다운 미리보기)와 그 화면, both 미리보기, 탐색기 트리·outline·presentation·검색 패널 본문·검색 편집기·git 화면(QA `2026-11-30-native-lane-widgets-2-buttons-scroll.md` 5절).
 
 ### 3.5 묶음 6: 겹 위젯(묶음 5 뒤)
 
@@ -749,6 +752,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-11-09): partial 유지. `UI/ui-dialog.rs`는 사양의 `show_alert` 대신 `alert(ctx, id, &mut Focus, &Alert, tokens, enabled, observe)`와 상태 없는 호출부용 `alert_retained`(그리지 않은 프레임 뒤 다시 열리면 Cancel 첫 focus)를 둠. 이전 완료: settings Alert, `APP/close_dialog.rs`, `APP/delete_dialog.rs`, `APP/search-panel.rs`(sm), `ProjectGroupDeleteDialog`, 테마 편집기 두 확인. 남은 것: 공용 모듈 열림·닫힘 전환과 `Role::AlertDialog`(snippet 편집기는 이미 `Presence` 전환·AlertDialog 역할을 가져 옮기면 기능이 줄어 보류), snippet 편집기 이전, `alert_retained` 소비자의 focus 복귀, git 소비자 (c). App 검사 `실제_app_탐색기_삭제_확인은_알림으로_cancel_focus_바깥_클릭_무시_escape는_파일을_지킨다`. QA `2026-11-09-native-lane-commands-ui-layered.md`.
 - 갱신(2026-11-09, 리뷰 반영): 메인 병합 조건 있음. `alert_retained` 소비자는 `Tokens::resolve`를 넘기므로 메인 517af518의 보조 창 theme preview가 공용 토큰도 교체해야 합니다(86 절 갱신, QA settings-controls 8.1절, layered 7절).
 - 갱신(2026-11-30): partial. 공용 전환(fade+zoom 200ms, 닫힘은 마지막 모습 재생)·`Role::AlertDialog`·`alert_retained` focus 복귀·sm 미만 배치 완료, git 소비자(hunk discard·충돌·git 패널) 이전. 남은 것은 snippet 편집기 3종 이전뿐(닫힘 중 입력 차단 차이 결정 필요). QA `2026-11-30-native-lane-commands-widgets-dialogs.md` 4·5절.
+- 갱신(2026-11-30, widgets-2 dialog-exit): complete. 메인 채택 결정 (1)대로 닫힘 전환 중 layer 유지(modal·dismissal 자리, 눌림·휠 차단, 전환 끝 focus 복귀, 나중에 연 대화상자 우선), snippet 편집기 확인 3종을 `ui_dialog::alert`로 이전. 닫힘 중 단언을 쓰던 검사는 전환 대기·공용 `is_exiting`으로 옮김. QA `2026-11-30-native-lane-widgets-2-dialog-exit.md`.
+- 갱신(2026-11-30, widgets-2 리뷰 반영): complete 유지. 닫힘 전환 중 hover도 막음(`Presences::input_hook`이 덮인 창 포인터를 숨기고 끝나면 멈춘 위치로 복원, 첫 exit pass는 대화상자 layer의 화면 전체 hover 덮개), 덮임 판정을 그 창의 가장 나중 mount 기록 기준으로 바꿔 대화상자 위 알림의 exit 동안 아래 대화상자 입력도 막음. 남은 차이는 전환 200ms 동안 accesskit 대화상자 노드가 없는 것뿐(QA dialog-exit 8.2절).
 
 #### commands-ui-73 dialog
 
@@ -762,6 +767,8 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) 없음.
 - 갱신(2026-11-09): partial 유지. `ui_dialog::dialog(ctx, id, &mut Focus, &Dialog, tokens, enabled, content, observe)`(바깥 클릭·X·footer 닫기·IME 아닌 Escape)는 settings VSIX 대화상자만 씀. 나머지 소비 화면(프로젝트 표시·그룹 생성/편집·경로로 열기·키바인딩 편집기·시스템 사용량·새 스니펫 파일) 이전은 미착수.
 - 갱신(2026-11-30): partial. 프로젝트 표시·그룹 생성/편집·경로로 열기·키바인딩 편집기·시스템 사용량·git 태그·충돌 비교 이전, 전환·`Role::Dialog`, 모서리 X를 원본대로(Radix `DialogClose`에 `data-state`가 없어 채움 없는 글자색 X). 남은 것: 새 스니펫 파일 대화상자, 파일 이력 drawer(`APP/git-history.rs`, 위치·크기 덮어쓰기 필요). QA `2026-11-30-native-lane-commands-widgets-dialogs.md`.
+- 갱신(2026-11-30, widgets-2 dialog-exit): complete. 새 스니펫 파일 대화상자를 `ui_dialog::dialog`로, 파일 이력 drawer를 새 `ui_dialog::drawer`(`modal::Placement`/`Layer::show_placed`, 오른쪽 전체 높이·왼쪽 둥근 모서리·자기 중심 전환·`Role::Dialog`+sr-only 제목)로 이전. drawer 열림 직후 자동 focus는 없음. QA `2026-11-30-native-lane-widgets-2-dialog-exit.md`.
+- 갱신(2026-11-30, widgets-2 리뷰 반영): drawer도 열린 직후 첫 tabbable(파일 이력 닫기 버튼)에 focus를 줌(`drawer` content가 Tab 순서를 받음). 원본처럼 그 focus가 닫기 tooltip을 열어 첫 Escape는 tooltip, 두 번째 Escape가 panel을 닫음(QA dialog-exit 8.1절).
 
 #### commands-ui-75 popover
 
@@ -788,6 +795,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) 없음.
 - 갱신(2026-11-09): partial. `UI/ui-command-list.rs`는 사양의 `paint_item` 대신 `paint_selected(painter, rect, opacity, tokens)`, 그리고 `navigation`·`take`(입력에서 목록 키만 꺼냄)·`target`(순환 없음). 팔레트·settings Picker·프로젝트 표시 아이콘 grid가 씀(Picker는 이제 `⌃N/⌃J/⌃P/⌃K`·`⌘↑/⌘↓`도 이동). 남은 것: `group_heading`·`empty`·`shortcut`·입력 줄 공용화.
 - 갱신(2026-11-30): partial. branch switcher가 `take`/`target`/`paint_selected`를 씀. 남은 것은 입력 줄·빈 상태·그룹 머리·shortcut 공용화와 네 화면(팔레트·settings Picker·프로젝트 표시·branch switcher) 이전. QA `2026-11-30-native-lane-commands-widgets-dialogs.md` 5절.
+- 갱신(2026-11-30, widgets-2 dialog-exit): partial, 변경 없음. 남은 것 그대로이며 팔레트 그룹 머리는 새로고침 spinner를 같이 그리므로 공용 머리 API는 오른쪽 부가 영역을 받아야 함. QA `2026-11-30-native-lane-widgets-2-dialog-exit.md` 5절.
 
 #### commands-ui-72 context-menu, commands-ui-74 dropdown-menu
 
@@ -855,6 +863,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-11-09): (d) 1~10 구현(partial). 차이: 장애 경계는 id에 epoch를 넣는 대신 `State.epoch`가 창 epoch와 다르면 새 mount(상태 id 고정), toaster 비우기는 `ToastLayers::clear` 대신 기존 `main()`·`auxiliary(viewport)`에 `Toasts::clear`, 탐색기 트리·미리보기 재조회는 `tree_changes.record(FsRescanRequired)`(감시자 rescan과 같은 경로), 제목 branch는 `git_state.cache.invalidate(.., Invalidation::repository())`. 키바인딩 편집기 `dismiss` 추가. 남은 것: git(태그·hunk·충돌)·settings(Alert·VSIX·sync 충돌·테마 편집 초안) 대화상자 닫기, 보조 창 격리·배너 복구 App 검사. QA `2026-11-09-native-lane-commands-ui-global.md`.
 - 갱신(2026-11-09, 리뷰 반영): 경로로 열기 대화상자도 overlay 창 reload에서 닫히고(`reload_window` 313 `open_path_dialog.close()`) App 검사 `실제_app_window_reload는_…` 끝(750~757)이 단언합니다(기능표·QA 목록 누락만 정정, 동작 결함 아님). 보조 창 경로(`WindowScope::Auxiliary` 분기: 그 창 프로젝트만 재조회, 그 창 toaster만 비움, 메인 창 fallback·toast·Welcome 유지)는 App 검사 없음, partial 유지. Welcome `invalidate`가 진행 중 조회를 버리지 않아 reload 뒤 재조회가 한 번 빠지던 경합을 재현 검사로 확인하고 고침. QA global 7절.
 - 갱신(2026-11-30): partial. settings 대화상자·테마 편집 초안은 `Views::reset_viewport`(그 창 settings view 재mount), git 대화상자는 `remount_window_git`(git 패널·파일 편집기 git 상태 재mount, 파일 이력 닫기)로 닫힘. App 검사 추가: 보조 창 reload(그 창 toaster·팔레트·파일 색인, 메인 fallback·toast 유지), 테마 파일 복구 뒤 reload 배너 사라짐, git 태그 대화상자 닫힘. 남은 것: 두 프로젝트로 보조 창 재조회 범위, overlay 아닌 창 reload, 메인 reload의 보조 창 상태 유지 App 검사. QA `2026-11-30-native-lane-commands-widgets-dialogs.md` 5절.
+- 갱신(2026-11-30, widgets-2 dialog-exit): complete. 남았던 App 검사 3건을 두 검사로 추가(보조 창 keymap override reload가 그 창 프로젝트만 다시 읽고 메인 overlay 대화상자를 남김, 메인 reload가 보조 창 settings view·파일 이력을 남김). 구현 변경 없음(기존 동작 확인). QA `2026-11-30-native-lane-widgets-2-dialog-exit.md` 3.5절.
 
 #### commands-ui-82 error-boundary(구역 단위 크래시 격리, 재시도, 포커스 이동)
 

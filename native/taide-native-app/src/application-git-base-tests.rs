@@ -150,6 +150,15 @@ pub(super) fn until(
     }
 }
 
+pub(super) fn until_dialog_exited(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+) -> egui::FullOutput {
+    until(application, context, "dialog exit", |_, _| {
+        context.memory(|memory| memory.top_modal_layer()).is_none()
+    })
+}
+
 pub(super) fn settle(
     application: &mut NativeApplication,
     context: &egui::Context,

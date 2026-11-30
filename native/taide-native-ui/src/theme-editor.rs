@@ -17,7 +17,7 @@ use crate::{
     theme_draft::{ColorDomain, Draft, Mode, SyntaxPatch},
     theme_edit::{Command, DeleteRequest, LoadRequest, Reply, SaveRequest, Session},
     theme_editor_tokens::{COLORS, SYNTAX, TERMINAL},
-    ui_dialog,
+    ui_button, ui_dialog, ui_scroll,
 };
 
 const HEADER_X: i8 = 24;
@@ -35,7 +35,6 @@ const CARD_RADIUS: u8 = 8;
 const ROW_FONT: f32 = 12.0;
 const TITLE_FONT: f32 = 14.0;
 const NAME_WIDTH: f32 = 192.0;
-const BUTTON_HEIGHT: f32 = 32.0;
 const ICON_BUTTON_SIZE: f32 = 24.0;
 const BORDER_WIDTH: f32 = 1.0;
 const MARGIN_SIDES: f32 = 2.0;
@@ -50,8 +49,6 @@ pub struct Appearance {
     input_border: Color32,
     active: Color32,
     hover: Color32,
-    primary: Color32,
-    primary_foreground: Color32,
     picker: theme_color_picker::Appearance,
 }
 
@@ -67,8 +64,6 @@ impl Appearance {
             input_border: color(theme, "panel.inputBorder")?,
             active: color(theme, "appSidebar.itemActive")?,
             hover: color(theme, "appSidebar.itemHover")?,
-            primary: color(theme, "button.primaryBackground")?,
-            primary_foreground: color(theme, "button.primaryForeground")?,
             picker: theme_color_picker::Appearance::new(theme)?,
         })
     }
@@ -297,12 +292,17 @@ impl Editor {
             .inner_margin(egui::Margin::symmetric(HEADER_X, HEADER_Y))
             .show(ui, |ui| {
                 ui.set_min_width((container.width() - f32::from(HEADER_X) * MARGIN_SIDES).max(0.0));
+                let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ROW_GAP;
-                    let response = ui.add_sized(
-                        [0.0, BUTTON_HEIGHT],
-                        egui::Button::new(message(locale, "themeEditor.backToSettings", &[]))
-                            .frame(false),
+                    let response = ui_button::show(
+                        ui,
+                        ui_button::Spec::new(
+                            &message(locale, "themeEditor.backToSettings", &[]),
+                            ui_button::Variant::Ghost,
+                            ui_button::Size::Sm,
+                        ),
+                        &tokens,
                     );
                     back = response.clicked();
                     trace(&mut output, "back", &response);
@@ -336,22 +336,28 @@ impl Editor {
                         .color(palette.muted),
                     );
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        let response = ui.add_enabled(
-                            self.save.is_none() && draft.is_valid(),
-                            egui::Button::new(
-                                RichText::new(message(locale, "themeEditor.save", &[]))
-                                    .color(palette.primary_foreground),
+                        let response = ui_button::show(
+                            ui,
+                            ui_button::Spec::new(
+                                &message(locale, "themeEditor.save", &[]),
+                                ui_button::Variant::Default,
+                                ui_button::Size::Sm,
                             )
-                            .fill(palette.primary)
-                            .min_size(egui::vec2(0.0, BUTTON_HEIGHT)),
+                            .enabled(self.save.is_none() && draft.is_valid()),
+                            &tokens,
                         );
                         save = response.clicked();
                         trace(&mut output, "save", &response);
                         if self.mode == Mode::Edit {
-                            let response = ui.add_enabled(
-                                self.delete.is_none(),
-                                egui::Button::new(message(locale, "themeEditor.deleteTheme", &[]))
-                                    .min_size(egui::vec2(0.0, BUTTON_HEIGHT)),
+                            let response = ui_button::show(
+                                ui,
+                                ui_button::Spec::new(
+                                    &message(locale, "themeEditor.deleteTheme", &[]),
+                                    ui_button::Variant::Outline,
+                                    ui_button::Size::Sm,
+                                )
+                                .enabled(self.delete.is_none()),
+                                &tokens,
                             );
                             delete = response.clicked();
                             trace(&mut output, "delete", &response);
@@ -377,10 +383,12 @@ impl Editor {
                 .max_rect(left)
                 .layout(egui::Layout::top_down(Align::Min)),
             |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("token-scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                ui_scroll::show(
+                    ui,
+                    "token-scroll",
+                    ui_scroll::Orientation::Vertical,
+                    egui::ScrollArea::vertical().auto_shrink([false, false]),
+                    |ui| {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::symmetric(BODY_X, BODY_Y))
                             .show(ui, |ui| {
@@ -490,7 +498,8 @@ impl Editor {
                                     );
                                 }
                             });
-                    });
+                    },
+                );
             },
         );
         ui.painter().vline(
@@ -504,10 +513,12 @@ impl Editor {
                 .max_rect(right)
                 .layout(egui::Layout::top_down(Align::Min)),
             |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("preview-scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                ui_scroll::show(
+                    ui,
+                    "preview-scroll",
+                    ui_scroll::Orientation::Vertical,
+                    egui::ScrollArea::vertical().auto_shrink([false, false]),
+                    |ui| {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::symmetric(PREVIEW_X, BODY_Y))
                             .show(ui, |ui| {
@@ -534,7 +545,8 @@ impl Editor {
                                     Err(error) => output.error = Some(error),
                                 }
                             });
-                    });
+                    },
+                );
             },
         );
         ui.advance_cursor_after_rect(body);

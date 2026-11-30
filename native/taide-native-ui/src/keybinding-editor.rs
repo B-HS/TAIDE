@@ -4,7 +4,7 @@ use super::Instant;
 use super::egui::{self, Color32, Event, Id, Key, RichText, Stroke};
 use taide_model::{error::AppResult, locale::ResolvedLocale, theme::ResolvedTheme};
 
-use super::{ui_dialog, ui_tokens::Tokens};
+use super::{font_families, ui_button, ui_dialog, ui_scroll, ui_tokens::Tokens};
 use crate::keybinding_search::{Search, label};
 use crate::keymap::{
     Context,
@@ -121,8 +121,6 @@ pub struct Appearance {
     button_background: Color32,
     button_hover: Color32,
     button_hover_foreground: Color32,
-    primary: Color32,
-    primary_foreground: Color32,
 }
 
 impl Appearance {
@@ -140,8 +138,6 @@ impl Appearance {
             button_background: color(theme, "app.background")?,
             button_hover: color(theme, "list.hoverBackground")?,
             button_hover_foreground: color(theme, "list.foreground")?,
-            primary: color(theme, "button.primaryBackground")?,
-            primary_foreground: color(theme, "button.primaryForeground")?,
         })
     }
 
@@ -406,23 +402,13 @@ impl Editor {
         ui: &mut egui::Ui,
         row: &Row,
         kind: RowControlKind,
-        text: String,
-        outline: bool,
+        spec: ui_button::Spec<'_>,
     ) -> egui::Response {
         let control = RowControl::new(row, kind);
         let response = ui
             .scope_builder(control.scope(ui.ctx()), |ui| {
-                self.appearance.buttons(ui, outline);
                 self.prepare_row_focus(ui, &control);
-                ui.add(
-                    egui::Button::new(
-                        RichText::new(text)
-                            .size(SMALL_FONT)
-                            .line_height(Some(SMALL_FONT * LINE_HEIGHT_RATIO)),
-                    )
-                    .small()
-                    .min_size(egui::vec2(0.0, ICON_BUTTON_SIZE)),
-                )
+                ui_button::show(ui, spec, &Tokens::resolve(ui.ctx()))
             })
             .inner;
         reveal_focused_control(&response);
@@ -454,15 +440,22 @@ impl Editor {
         let control = RowControl::new(row, kind);
         let response = ui
             .scope_builder(control.scope(ui.ctx()), |ui| {
-                self.appearance.buttons(ui, false);
-                ui.spacing_mut().button_padding = egui::Vec2::ZERO;
                 self.prepare_row_focus(ui, &control);
-                ui.add(
-                    egui::Button::opt_image_and_text(
+                ui_button::show(
+                    ui,
+                    ui_button::Spec {
+                        label: None,
+                        ..ui_button::Spec::new(
+                            "",
+                            ui_button::Variant::Ghost,
+                            ui_button::Size::IconXs,
+                        )
+                    }
+                    .icon(
                         self.icons.image(icon, self.appearance.foreground),
-                        None,
-                    )
-                    .min_size(egui::Vec2::splat(ICON_BUTTON_SIZE)),
+                        Some(icon.size()),
+                    ),
+                    &Tokens::resolve(ui.ctx()),
                 )
             })
             .inner;
@@ -800,7 +793,7 @@ impl Editor {
             context,
             Id::new("native-keybindings-editor"),
             &Tokens::resolve(context),
-            None,
+            self.previous_focus.origin(),
         );
         let response = dialog.show(context, |ui| {
             let available = context.content_rect().size();
@@ -872,11 +865,12 @@ impl Editor {
         });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SEARCH_GAP;
+            let medium = font_families::medium(ui);
             let search_button_width = ui.fonts_mut(|fonts| {
                 fonts
                     .layout_no_wrap(
                         message(locale, "settings.keymapSearchByKey", &[]),
-                        egui::FontId::proportional(SMALL_FONT),
+                        egui::FontId::new(SMALL_FONT, medium),
                         self.appearance.foreground,
                     )
                     .size()
@@ -933,39 +927,23 @@ impl Editor {
                     self.search_focus_next = false;
                 }
             }
-            let search = ui
-                .scope(|ui| {
-                    self.appearance.buttons(ui, true);
-                    ui.spacing_mut().item_spacing.x = CONTROL_GAP;
-                    ui.spacing_mut().button_padding = egui::vec2(BINDING_GAP + BORDER_WIDTH, 0.0);
-                    let selected = matches!(self.capture.target, Some(Target::Search));
-                    let foreground = if selected {
-                        self.appearance.primary_foreground
+            let search = ui_button::show(
+                ui,
+                ui_button::Spec::new(
+                    &message(locale, "settings.keymapSearchByKey", &[]),
+                    if matches!(self.capture.target, Some(Target::Search)) {
+                        ui_button::Variant::Default
                     } else {
-                        self.appearance.foreground
-                    };
-                    let fill = if selected {
-                        self.appearance.primary
-                    } else {
-                        self.appearance.button_background
-                    };
-                    ui.add(
-                        egui::Button::opt_image_and_text(
-                            self.icons.image(Icon::Keyboard, foreground),
-                            Some(
-                                RichText::new(message(locale, "settings.keymapSearchByKey", &[]))
-                                    .size(SMALL_FONT)
-                                    .line_height(Some(SMALL_FONT * LINE_HEIGHT_RATIO))
-                                    .color(foreground)
-                                    .into(),
-                            ),
-                        )
-                        .small()
-                        .min_size(egui::vec2(0.0, ICON_BUTTON_SIZE))
-                        .fill(fill),
-                    )
-                })
-                .inner;
+                        ui_button::Variant::Outline
+                    },
+                    ui_button::Size::Xs,
+                )
+                .icon(
+                    self.icons.image(Icon::Keyboard, self.appearance.foreground),
+                    Some(Icon::Keyboard.size()),
+                ),
+                &Tokens::resolve(ui.ctx()),
+            );
             register_focus_control(&mut self.focus_order, &search);
             if search.clicked() {
                 if self.capture.toggle_search() {
@@ -1117,12 +1095,16 @@ impl Editor {
             }
             egui::scroll_area::State::load(ui.ctx(), *id).map(|state| state.offset)
         });
-        let scroll = egui::ScrollArea::vertical()
-            .id_salt("native-keybinding-rows")
+        let area = egui::ScrollArea::vertical()
             .animated(false)
             .auto_shrink([false, false])
-            .max_height(ui.available_height())
-            .show(ui, |ui| {
+            .max_height(ui.available_height());
+        let scroll = ui_scroll::show(
+            ui,
+            "native-keybinding-rows",
+            ui_scroll::Orientation::Vertical,
+            area,
+            |ui| {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
                 if displayed.is_empty() {
                     ui.label(
@@ -1146,7 +1128,8 @@ impl Editor {
                         self.row(ui, locale, row, conflict.as_ref(), output)
                     });
                 }
-            });
+            },
+        );
         self.rows_scroll = Some((scroll.id, displayed_ids));
         if changed_scroll_offset.is_some_and(|offset| offset != scroll.state.offset) {
             ui.ctx()
@@ -1199,6 +1182,7 @@ impl Editor {
         };
         let can_unbind = can_unbind(row);
         let icon_controls = usize::from(row.is_overridden) + usize::from(can_unbind);
+        let button_font = egui::FontId::new(SMALL_FONT, font_families::medium(ui));
         let width = |text: String, font| {
             ui.fonts_mut(|fonts| {
                 fonts
@@ -1220,7 +1204,7 @@ impl Editor {
                 + CONTROL_GAP * 2.0
                 + width(
                     message(locale, "settings.keymapChordConfirmSingle", &[]),
-                    egui::FontId::proportional(SMALL_FONT),
+                    button_font.clone(),
                 )
                 + BUTTON_PADDING * 2.0;
         } else if conflict.is_some() && pending.is_none() {
@@ -1235,10 +1219,8 @@ impl Editor {
             message(locale, source, &[]),
             egui::FontId::proportional(SMALL_FONT),
         );
-        let controls_width = width(
-            message(locale, "settings.keymapChange", &[]),
-            egui::FontId::proportional(SMALL_FONT),
-        ) + (BUTTON_PADDING + BORDER_WIDTH) * 2.0
+        let controls_width = width(message(locale, "settings.keymapChange", &[]), button_font)
+            + (BUTTON_PADDING + BORDER_WIDTH) * 2.0
             + icon_controls as f32 * (ICON_BUTTON_SIZE + CONTROL_GAP);
         let label_width = (ui.available_width()
             - (f32::from(ROW_PADDING_X) + BORDER_WIDTH) * 2.0
@@ -1285,11 +1267,12 @@ impl Editor {
                                     ui.spacing_mut().item_spacing.x = CONTROL_GAP;
                                     let unbind_label =
                                         message(locale, "settings.keymapUnbind", &[]);
+                                    let medium = font_families::medium(ui);
                                     let button_width = ui.fonts_mut(|fonts| {
                                         fonts
                                             .layout_no_wrap(
                                                 unbind_label.clone(),
-                                                egui::FontId::proportional(SMALL_FONT),
+                                                egui::FontId::new(SMALL_FONT, medium),
                                                 self.appearance.foreground,
                                             )
                                             .size()
@@ -1322,8 +1305,12 @@ impl Editor {
                                         ui,
                                         row,
                                         RowControlKind::ResolveConflict,
-                                        unbind_label,
-                                        false,
+                                        ui_button::Spec::new(
+                                            &unbind_label,
+                                            ui_button::Variant::Ghost,
+                                            ui_button::Size::Xs,
+                                        )
+                                        .color(Some(self.appearance.warning)),
                                     );
                                     self.register_row_control(
                                         row,
@@ -1394,8 +1381,11 @@ impl Editor {
                                     ui,
                                     row,
                                     RowControlKind::Confirm,
-                                    message(locale, "settings.keymapChordConfirmSingle", &[]),
-                                    false,
+                                    ui_button::Spec::new(
+                                        &message(locale, "settings.keymapChordConfirmSingle", &[]),
+                                        ui_button::Variant::Ghost,
+                                        ui_button::Size::Xs,
+                                    ),
                                 );
                                 self.register_row_control(row, RowControlKind::Confirm, &confirm);
                                 if confirm.is_pointer_button_down_on() {
@@ -1442,8 +1432,11 @@ impl Editor {
                             ui,
                             row,
                             RowControlKind::Change,
-                            message(locale, "settings.keymapChange", &[]),
-                            true,
+                            ui_button::Spec::new(
+                                &message(locale, "settings.keymapChange", &[]),
+                                ui_button::Variant::Outline,
+                                ui_button::Size::Xs,
+                            ),
                         );
                         self.register_row_control(row, RowControlKind::Change, &change);
                         if change.clicked() {

@@ -27,6 +27,7 @@ struct Scene {
     variant: Variant,
     size: Size,
     enabled: bool,
+    color: Option<Color32>,
     rect: Rect,
     clicked: bool,
 }
@@ -51,6 +52,7 @@ impl Scene {
             variant,
             size,
             enabled,
+            color: None,
             rect: Rect::NOTHING,
             clicked: false,
         }
@@ -58,7 +60,13 @@ impl Scene {
 
     fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
         self.time += FRAME_SECONDS;
-        let (variant, size, enabled, tokens) = (self.variant, self.size, self.enabled, self.tokens);
+        let (variant, size, enabled, tokens, color) = (
+            self.variant,
+            self.size,
+            self.enabled,
+            self.tokens,
+            self.color,
+        );
         let mut shown = None;
         let mut output = self.context.run_ui(
             RawInput {
@@ -79,7 +87,7 @@ impl Scene {
                     },
                     _ => Spec::new(LABEL, variant, size),
                 };
-                let response = show(ui, spec.enabled(enabled), &tokens);
+                let response = show(ui, spec.enabled(enabled).color(color), &tokens);
                 shown = Some((response.rect, response.clicked()));
             },
         );
@@ -131,6 +139,18 @@ fn font_size(output: &egui::FullOutput) -> Option<f32> {
             .sections
             .first()
             .map(|section| section.format.font_id.size),
+        _ => None,
+    })
+}
+
+fn text_color(output: &egui::FullOutput) -> Option<Color32> {
+    shapes(output).into_iter().find_map(|shape| match shape {
+        egui::Shape::Text(text) if text.galley.text() == LABEL => text
+            .galley
+            .job
+            .sections
+            .first()
+            .map(|section| section.format.color),
         _ => None,
     })
 }
@@ -211,6 +231,32 @@ fn hover는_primary_destructive를_90퍼센트로_outline_ghost를_accent로_바
             Variant::Outline | Variant::Ghost => scene.tokens.accent,
         };
         assert_eq!(fill(&output, scene.rect), Some(expected), "{variant:?}");
+    }
+}
+
+#[test]
+fn outline_ghost_글자는_부모_색을_물려받고_hover에_accent_foreground가_되며_default는_무시한다() {
+    let inherited = Color32::from_rgb(230, 60, 60);
+    for variant in VARIANTS {
+        let mut scene = Scene::new(variant, Size::Xs, true);
+        scene.color = Some(inherited);
+        let output = scene.frame(Vec::new());
+        let expected = match variant {
+            Variant::Default => scene.tokens.primary_foreground,
+            Variant::Destructive => Color32::WHITE,
+            Variant::Outline | Variant::Ghost => inherited,
+        };
+        assert_eq!(text_color(&output), Some(expected), "{variant:?}");
+        let center = scene.rect.center();
+        scene.frame(pointer(center, None));
+        let hovered = scene.frame(pointer(center, None));
+        if matches!(variant, Variant::Outline | Variant::Ghost) {
+            assert_eq!(
+                text_color(&hovered),
+                Some(scene.tokens.accent_foreground),
+                "{variant:?}"
+            );
+        }
     }
 }
 

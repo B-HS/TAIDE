@@ -213,6 +213,32 @@ pub fn show<R>(
     area: ScrollArea,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> ScrollAreaOutput<R> {
+    show_area(ui, id_salt, orientation, area, |area, ui| {
+        area.show(ui, add_contents)
+    })
+}
+
+/// [`show`] for a virtualized list: `add_contents` also receives the visible viewport, like
+/// `ScrollArea::show_viewport`.
+pub fn show_viewport<R>(
+    ui: &mut Ui,
+    id_salt: impl Hash + Debug + Copy,
+    orientation: Orientation,
+    area: ScrollArea,
+    add_contents: impl FnOnce(&mut Ui, Rect) -> R,
+) -> ScrollAreaOutput<R> {
+    show_area(ui, id_salt, orientation, area, |area, ui| {
+        area.show_viewport(ui, add_contents)
+    })
+}
+
+fn show_area<R>(
+    ui: &mut Ui,
+    id_salt: impl Hash + Debug + Copy,
+    orientation: Orientation,
+    area: ScrollArea,
+    show: impl FnOnce(ScrollArea, &mut Ui) -> ScrollAreaOutput<R>,
+) -> ScrollAreaOutput<R> {
     let context = ui.ctx().clone();
     let key = ui.make_persistent_id(id_salt).with(STATE_KEY);
     let now = context.input(|input| input.time);
@@ -239,7 +265,7 @@ pub fn show<R>(
             };
         }
     }
-    let output = area.show(ui, add_contents);
+    let output = show(area, ui);
     let tokens = Tokens::resolve(&context);
     for &axis in orientation.axes() {
         overlay(

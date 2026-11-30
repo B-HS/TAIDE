@@ -239,7 +239,7 @@ fn 실제_plugins_section은_목록_zip_설치_새로고침_제거와_폴더_경
     assert!(!plugins_dir.join("zipped").exists());
 
     std::fs::remove_dir_all(plugins_dir.join("later")).unwrap();
-    let output = scene.step(Vec::new());
+    let output = scene.until_dialog_exited();
     let row = texts_of(&output, "Later Plugin")[0];
     let trash = nodes(&output, &uninstall)
         .into_iter()
@@ -427,6 +427,10 @@ fn 실제_vsix_가져오기는_테마_저장_중복_복사본과_문법_3상태�
         copies.iter().any(|theme| theme.name == copy_name),
         "{copies:?}"
     );
+    let context = scene.context().clone();
+    scene.until("overwrite confirm exit", |_, _| {
+        context.dismissal_layers().len() == 1
+    });
 
     let output = brief(&mut scene, "grammar button again", |_, output| {
         texts_of(output, &import).len() == 3

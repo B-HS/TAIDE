@@ -77,6 +77,10 @@ impl Scene {
         let context = egui::Context::default();
         context.enable_accesskit();
         context.set_os(egui::os::OperatingSystem::Mac);
+        taide_native_ui::presentation::apply_visuals(
+            &context,
+            &taide_native_ui::presentation::visuals(&theme).unwrap(),
+        );
         Self {
             context,
             views: Views::default(),
@@ -227,6 +231,23 @@ fn key(key: Key, modifiers: Modifiers) -> Event {
         repeat: false,
         modifiers,
     }
+}
+
+fn dialog_layer(output: &Output) -> egui::LayerId {
+    let (_, id, _) = output
+        .editor_traces
+        .iter()
+        .find(|(name, _, _)| name == "dialog-content")
+        .expect("an open dialog");
+    egui::LayerId::new(egui::Order::Foreground, *id)
+}
+
+fn is_exiting(context: &egui::Context, layer: egui::LayerId) -> bool {
+    context.dismissal_layers().contains(&layer.id)
+        && context.memory(|memory| memory.top_modal_layer()) == Some(layer)
+        && context
+            .layer_transform_to_global(layer)
+            .is_some_and(|transform| transform.scaling < 1.0)
 }
 
 fn file(name: &str, content: &str) -> SnippetFile {
@@ -494,28 +515,19 @@ fn snippet_outline은_반투명_border를_한_번만_그리고_modal중에도_�
     scene.frame(click(scene.point(&output, "delete-file", 0)), true);
     scene.time += SLOW_FRAME_STEP;
     let (output, _) = scene.frame(Vec::new(), true);
+    let modal = dialog_layer(&output);
     let (mut output, _) = scene.frame(click(scene.point(&output, "dialog-confirm", 0)), true);
     assert_eq!(output.snippets.len(), 1);
     assert!(matches!(
         output.snippets.remove(0).kind(),
         Kind::Delete { .. }
     ));
-    let (output, drawing) = scene.frame(vec![Event::PointerMoved(Pos2::ZERO)], true);
-    assert!(
-        output
-            .editor_traces
-            .iter()
-            .any(|(name, _, _)| name == "dialog-content")
-    );
+    let (_, drawing) = scene.frame(vec![Event::PointerMoved(Pos2::ZERO)], true);
+    assert!(is_exiting(&scene.context, modal));
     assert_eq!(borders(&drawing), vec![border]);
     scene.frame_step = BUTTON_MOTION_HALF;
-    let (output, drawing) = scene.frame(Vec::new(), true);
-    assert!(
-        output
-            .editor_traces
-            .iter()
-            .any(|(name, _, _)| name == "dialog-content")
-    );
+    let (_, drawing) = scene.frame(Vec::new(), true);
+    assert!(is_exiting(&scene.context, modal));
     let opacity = 1.0 - (1.0 - DISABLED_OPACITY) * BUTTON_MOTION_HALF_EASED;
     assert_eq!(borders(&drawing), vec![border.gamma_multiply(opacity)]);
     assert_eq!(
@@ -969,24 +981,25 @@ fn snippet_전역_이름은_원본_줄높이를_쓰고_alert_설명은_ax로_연
     let (output, _) = scene.frame(Vec::new(), true);
     scene.frame(click(scene.point(&output, "delete-file", 0)), true);
     scene.time += SLOW_FRAME_STEP;
-    let (output, drawing) = scene.frame(Vec::new(), true);
+    let (_, drawing) = scene.frame(Vec::new(), true);
     let tree = drawing.platform_output.accesskit_update.as_ref().unwrap();
     let (_, dialog) = tree
         .nodes
         .iter()
         .find(|(_, node)| node.role() == egui::accesskit::Role::AlertDialog)
         .unwrap();
-    let (_, description_id, _) = output
-        .editor_traces
-        .iter()
-        .find(|(name, _, _)| name == "dialog-description")
-        .unwrap();
-    assert_eq!(dialog.described_by(), &[description_id.accesskit_id()]);
-    assert!(
-        tree.nodes
-            .iter()
-            .any(|(id, _)| *id == description_id.accesskit_id())
+    let description = taide_native_ui::presentation::message(
+        &scene.locale,
+        "snippetEditor.deleteFileConfirmDescription",
+        &[("fileName", "rust.json")],
     );
+    let says = |id: &egui::accesskit::NodeId, text: &str| {
+        tree.nodes.iter().any(|(node_id, node)| {
+            node_id == id && (node.label() == Some(text) || node.value() == Some(text))
+        })
+    };
+    assert_eq!(dialog.described_by().len(), 1);
+    assert!(says(&dialog.described_by()[0], &description));
     assert!(!dialog.labelled_by().is_empty());
 }
 
@@ -1076,6 +1089,13 @@ fn snippet_close의_150ms_투명도는_링까지_적용되고_trash_hover는_즉
             .shapes
             .iter()
             .find_map(|shape| match &shape.shape {
+                egui::Shape::LineSegment { points, stroke }
+                    if points
+                        .iter()
+                        .all(|point| rect.expand(GEOMETRY_TOLERANCE).contains(*point)) =>
+                {
+                    Some(stroke.color)
+                }
                 egui::Shape::Mesh(mesh)
                     if rect
                         .expand(GEOMETRY_TOLERANCE)
@@ -1291,14 +1311,19 @@ fn snippet_dialog은_200ms_presence_전체_scrim_tab순환_alert취소_포커스
             .unwrap_or_else(|| panic!("missing {field}"))
     };
     let (output, _) = scene.frame(Vec::new(), true);
-    let (output, _) = scene.frame(click(scene.point(&output, "new-file", 0)), true);
+    let (output, drawing) = scene.frame(click(scene.point(&output, "new-file", 0)), true);
     let (modal_id, _) = geometry(&output, "dialog-content");
     let layer = egui::LayerId::new(egui::Order::Foreground, modal_id);
     let transform = scene.context.layer_transform_to_global(layer).unwrap();
     assert!((transform.scaling - 0.95).abs() < GEOMETRY_TOLERANCE);
-    let (_, backdrop) = geometry(&output, "dialog-backdrop");
-    assert!(backdrop.min.distance(Pos2::ZERO) < GEOMETRY_TOLERANCE);
-    assert!(backdrop.max.distance(egui::pos2(SCREEN[0], SCREEN[1])) < GEOMETRY_TOLERANCE);
+    let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(SCREEN[0], SCREEN[1]));
+    assert!(drawing.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::Rect(shape)
+            if shape.fill.a() > 0
+                && shape.rect.min.distance(screen.min) < GEOMETRY_TOLERANCE
+                && shape.rect.max.distance(screen.max) < GEOMETRY_TOLERANCE
+    )));
     let (output, _) = scene.frame(Vec::new(), true);
     let (picker, _) = geometry(&output, "snippetEditor.newFileLanguagePlaceholder");
     let (cancel, _) = geometry(&output, "dialog-cancel");
@@ -1335,20 +1360,18 @@ fn snippet_dialog은_200ms_presence_전체_scrim_tab순환_alert취소_포커스
             .open
     );
     let (output, _) = scene.frame(Vec::new(), true);
-    assert!(scene.context.layer_transform_to_global(layer).is_some());
-    assert!(
-        output
-            .editor_traces
-            .iter()
-            .any(|(name, _, _)| name == "dialog-content")
-    );
+    assert!(is_exiting(&scene.context, layer));
     assert!(!output.snippet_interactions.contains_key(&cancel));
+    scene.frame(click(scene.point(&output, "new-file", 0)), true);
     assert!(
-        !output
-            .editor_traces
-            .iter()
-            .filter(|(name, _, _)| name == "new-file")
-            .any(|(_, id, _)| output.snippet_interactions.contains_key(id))
+        !scene.views.inspection()[&scene.owner]
+            .snippets
+            .as_ref()
+            .unwrap()
+            .state()
+            .new_file
+            .open,
+        "the exiting dialog still covers the editor"
     );
     scene.time += SLOW_FRAME_STEP;
     let (output, _) = scene.frame(Vec::new(), true);
@@ -1384,6 +1407,15 @@ fn snippet_dialog은_200ms_presence_전체_scrim_tab순환_alert취소_포커스
             .delete_file_open
     );
     scene.views.clear();
+    assert_ne!(
+        scene.context.memory(|memory| memory.focused()),
+        Some(cancel),
+        "dropping the editor lets go of focus in its dialog"
+    );
+    scene.frame(Vec::new(), true);
+    assert!(is_exiting(&scene.context, layer));
+    scene.time += SLOW_FRAME_STEP;
+    scene.frame(Vec::new(), true);
     assert!(scene.context.layer_transform_to_global(layer).is_none());
     assert!(!scene.context.dismissal_layers().contains(&modal_id));
 }
