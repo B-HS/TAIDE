@@ -24,6 +24,8 @@ use crate::{
     snippet_edit::{Kind, Outcome, Reply, Request},
     snippet_editor_state::{Navigation, State},
     tooltip_trigger::Trigger,
+    ui_button::{self, Size, Spec, Variant},
+    ui_tokens::Tokens,
 };
 
 const HEADER_X: i8 = 24;
@@ -52,7 +54,6 @@ const FILE_ROW_Y: f32 = 6.0;
 const CLOSE_SIZE: f32 = 16.0;
 const CLOSE_INSET: f32 = 16.0;
 const BUTTON_X: f32 = 12.0;
-const SMALL_ICON_BUTTON_X: f32 = 6.0;
 const SMALL_ICON_SIZE: f32 = 14.0;
 const INPUT_X: i8 = 8;
 const INPUT_Y: i8 = 4;
@@ -67,167 +68,16 @@ const MODAL_VIEWPORT_MARGIN: f32 = 32.0;
 const MODAL_GAP: f32 = 16.0;
 const MODAL_HEADER_GAP: f32 = 6.0;
 const DIALOG_HEADER_GAP: f32 = 8.0;
-const MODAL_BUTTON_HEIGHT: f32 = 36.0;
-const MODAL_BUTTON_X: f32 = 16.0;
 const TITLE_LINE_HEIGHT: f32 = 20.0;
 const ALERT_TITLE_LINE_HEIGHT: f32 = 28.0;
 const MODAL_TITLE_FONT: f32 = 18.0;
-const BUTTON_HOVER_OPACITY: f32 = 0.9;
 const DISABLED_OPACITY: f32 = 0.5;
 const CLOSE_OPACITY: f32 = 0.7;
 const CLOSE_RING_WIDTH: f32 = 2.0;
 const CLOSE_RADIUS: u8 = 2;
-const OUTLINE_SHADOW_OFFSET: [i8; 2] = [0, 1];
-const OUTLINE_SHADOW_BLUR: u8 = 2;
-const OUTLINE_SHADOW_ALPHA: u8 = 13;
-const BUTTON_RING_WIDTH: f32 = 3.0;
-const BUTTON_RING_OPACITY: f32 = 0.5;
-const DESTRUCTIVE_RING_OPACITY: f32 = 0.2;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ButtonStyle {
-    Primary,
-    Outline,
-    Ghost,
-    Destructive,
-}
-
-#[derive(Clone)]
-struct FocusModality {
-    frame: Option<u64>,
-    keyboard: bool,
-    initial_pointer: bool,
-    focused: Option<egui::Id>,
-    visible: bool,
-}
-
-impl Default for FocusModality {
-    fn default() -> Self {
-        Self {
-            frame: None,
-            keyboard: true,
-            initial_pointer: true,
-            focused: None,
-            visible: false,
-        }
-    }
-}
-
-fn focus_modality_id(context: &egui::Context) -> egui::Id {
-    egui::Id::new(("snippet-button-focus-visible", context.viewport_id()))
-}
-
-fn update_focus_modality(context: &egui::Context) {
-    let id = focus_modality_id(context);
-    let frame = context.cumulative_frame_nr();
-    let events = context.input(|input| input.raw.events.clone());
-    let focused = context.memory(|memory| memory.focused());
-    context.data_mut(|data| {
-        let state = data.get_temp_mut_or_default::<FocusModality>(id);
-        if state.frame == Some(frame) {
-            return;
-        }
-        state.frame = Some(frame);
-        for event in events {
-            match event {
-                egui::Event::Key {
-                    pressed: true,
-                    modifiers,
-                    ..
-                } if !modifiers.alt
-                    && !modifiers.ctrl
-                    && !modifiers.mac_cmd
-                    && !modifiers.command =>
-                {
-                    state.keyboard = true;
-                    state.visible = true;
-                }
-                egui::Event::PointerButton { pressed: true, .. }
-                | egui::Event::Touch {
-                    phase: egui::TouchPhase::Start,
-                    ..
-                } => {
-                    state.keyboard = false;
-                    state.initial_pointer = false;
-                }
-                egui::Event::PointerMoved(_) if state.initial_pointer => {
-                    state.keyboard = false;
-                    state.initial_pointer = false;
-                }
-                egui::Event::WindowFocused(false) => state.initial_pointer = true,
-                egui::Event::AccessKitActionRequest(request)
-                    if request.action == egui::accesskit::Action::Focus =>
-                {
-                    state.keyboard = true;
-                    state.visible = true;
-                }
-                _ => {}
-            }
-        }
-        if state.focused != focused {
-            state.focused = focused;
-            state.visible = state.keyboard;
-        }
-    });
-}
-
-fn paint_button_focus(ui: &Ui, response: &Response, appearance: &Appearance, style: ButtonStyle) {
-    let id = focus_modality_id(ui.ctx());
-    let visible = response.enabled()
-        && response.has_focus()
-        && ui.ctx().data_mut(|data| {
-            let state = data.get_temp_mut_or_default::<FocusModality>(id);
-            if state.focused != Some(response.id) {
-                state.focused = Some(response.id);
-                state.visible = state.keyboard;
-            }
-            state.visible
-        });
-    if style == ButtonStyle::Outline {
-        let color = crate::button_color_motion::animate(
-            ui.ctx(),
-            response.id.with("snippet-focus-border"),
-            if visible {
-                appearance.focus
-            } else {
-                appearance.border
-            },
-        );
-        ui.painter().rect_stroke(
-            response.rect,
-            CARD_RADIUS,
-            Stroke::new(BORDER, color),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let color = if style == ButtonStyle::Destructive {
-        appearance.error.gamma_multiply(DESTRUCTIVE_RING_OPACITY)
-    } else {
-        appearance.focus.gamma_multiply(BUTTON_RING_OPACITY)
-    };
-    let color = crate::button_color_motion::animate(
-        ui.ctx(),
-        response.id.with("snippet-focus-ring-color"),
-        if visible { color } else { Color32::TRANSPARENT },
-    );
-    let width = BUTTON_RING_WIDTH
-        * crate::button_color_motion::animate_amount(
-            ui.ctx(),
-            response.id.with("snippet-focus-ring-width"),
-            if visible { 1.0 } else { 0.0 },
-        );
-    if width <= 0.0 {
-        return;
-    }
-    ui.painter().rect_stroke(
-        response.rect,
-        CARD_RADIUS,
-        Stroke::new(width, color),
-        egui::StrokeKind::Outside,
-    );
-}
 
 pub struct Appearance {
+    tokens: Tokens,
     background: Color32,
     foreground: Color32,
     muted: Color32,
@@ -236,11 +86,7 @@ pub struct Appearance {
     input_border: Color32,
     active: Color32,
     hover: Color32,
-    button_hover: Color32,
-    button_hover_foreground: Color32,
     focus: Color32,
-    primary: Color32,
-    primary_foreground: Color32,
     error: Color32,
     modal: Color32,
     modal_border: Color32,
@@ -250,6 +96,7 @@ pub struct Appearance {
 impl Appearance {
     pub fn new(theme: &ResolvedTheme) -> AppResult<Self> {
         Ok(Self {
+            tokens: Tokens::new(theme)?,
             background: color(theme, "app.background")?,
             foreground: color(theme, "app.foreground")?,
             muted: color(theme, "appSidebar.iconDefault")?,
@@ -258,11 +105,7 @@ impl Appearance {
             input_border: color(theme, "panel.inputBorder")?,
             active: color(theme, "appSidebar.itemActive")?,
             hover: color(theme, "appSidebar.itemHover")?,
-            button_hover: color(theme, "list.hoverBackground")?,
-            button_hover_foreground: color(theme, "list.foreground")?,
             focus: color(theme, "app.focusBorder")?,
-            primary: color(theme, "button.primaryBackground")?,
-            primary_foreground: color(theme, "button.primaryForeground")?,
             error: color(theme, "statusIndicator.error")?,
             modal: color(theme, "modal.background")?,
             modal_border: color(theme, "modal.border")?,
@@ -509,7 +352,7 @@ impl Editor {
         appearance: &Appearance,
         icons: &Icons,
     ) -> Output {
-        update_focus_modality(ui.ctx());
+        crate::ui_focus::update(ui.ctx());
         if self
             .button_motion_owner
             .as_ref()
@@ -549,19 +392,14 @@ impl Editor {
                     ui.spacing_mut().item_spacing.x = HEADER_GAP;
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = CARD_GAP;
-                        let back = add_button(
-                            button(
-                                ui,
-                                message(locale, "snippetEditor.backToSettings", &[]),
-                                appearance,
-                                ButtonStyle::Ghost,
-                                true,
-                                None,
-                            ),
-                            true,
+                        let back = ui_button::show(
                             ui,
-                            appearance,
-                            ButtonStyle::Ghost,
+                            Spec::new(
+                                &message(locale, "snippetEditor.backToSettings", &[]),
+                                Variant::Ghost,
+                                Size::Sm,
+                            ),
+                            &appearance.tokens,
                         );
                         trace(&mut output, "back", &back);
                         if back.clicked() {
@@ -578,37 +416,29 @@ impl Editor {
                                 egui::Layout::right_to_left(Align::Center),
                                 |ui| {
                                     ui.spacing_mut().item_spacing.x = ROW_GAP;
-                                    let save = add_button(
-                                        button(
-                                            ui,
-                                            message(locale, "snippetEditor.save", &[]),
-                                            appearance,
-                                            ButtonStyle::Primary,
-                                            self.save.is_none(),
-                                            None,
-                                        ),
-                                        self.save.is_none(),
+                                    let save = ui_button::show(
                                         ui,
-                                        appearance,
-                                        ButtonStyle::Primary,
+                                        Spec::new(
+                                            &message(locale, "snippetEditor.save", &[]),
+                                            Variant::Default,
+                                            Size::Sm,
+                                        )
+                                        .enabled(self.save.is_none()),
+                                        &appearance.tokens,
                                     );
                                     trace(&mut output, "save", &save);
                                     if save.clicked() {
                                         self.request_save(&mut output);
                                     }
-                                    let delete = add_button(
-                                        button(
-                                            ui,
-                                            message(locale, "snippetEditor.deleteFileButton", &[]),
-                                            appearance,
-                                            ButtonStyle::Outline,
-                                            self.delete.is_none(),
-                                            None,
-                                        ),
-                                        self.delete.is_none(),
+                                    let delete = ui_button::show(
                                         ui,
-                                        appearance,
-                                        ButtonStyle::Outline,
+                                        Spec::new(
+                                            &message(locale, "snippetEditor.deleteFileButton", &[]),
+                                            Variant::Outline,
+                                            Size::Sm,
+                                        )
+                                        .enabled(self.delete.is_none()),
+                                        &appearance.tokens,
                                     );
                                     trace(&mut output, "delete-file", &delete);
                                     if delete.clicked() {
@@ -683,11 +513,14 @@ impl Editor {
                 .layout(egui::Layout::top_down(Align::Min)),
             |ui| {
                 ui.set_width(rect.width());
-                egui::ScrollArea::vertical()
-                    .id_salt("snippet-files-scroll")
-                    .max_height(rect.height().max(0.0))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                crate::ui_scroll::show(
+                    ui,
+                    "snippet-files-scroll",
+                    crate::ui_scroll::Orientation::Vertical,
+                    egui::ScrollArea::vertical()
+                        .max_height(rect.height().max(0.0))
+                        .auto_shrink([false, false]),
+                    |ui| {
                         egui::Frame::NONE
                             .inner_margin(SIDEBAR_PADDING)
                             .show(ui, |ui| {
@@ -809,7 +642,8 @@ impl Editor {
                                     }
                                 });
                             });
-                    });
+                    },
+                );
             },
         );
     }
@@ -830,11 +664,14 @@ impl Editor {
                 .layout(egui::Layout::top_down(Align::Min)),
             |ui| {
                 ui.set_width(rect.width());
-                egui::ScrollArea::vertical()
-                    .id_salt("snippet-entries-scroll")
-                    .max_height(rect.height().max(0.0))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                crate::ui_scroll::show(
+                    ui,
+                    "snippet-entries-scroll",
+                    crate::ui_scroll::Orientation::Vertical,
+                    egui::ScrollArea::vertical()
+                        .max_height(rect.height().max(0.0))
+                        .auto_shrink([false, false]),
+                    |ui| {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::symmetric(BODY_X, BODY_Y))
                             .show(ui, |ui| {
@@ -917,7 +754,8 @@ impl Editor {
                                     }
                                 }
                             });
-                    });
+                    },
+                );
             },
         );
     }
@@ -1308,7 +1146,6 @@ impl Editor {
             ui.with_layout(footer_layout, |ui| {
                 ui.spacing_mut().item_spacing.x = ROW_GAP;
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
-                ui.spacing_mut().button_padding.x = MODAL_BUTTON_X;
                 let button_width = if dialog == Dialog::Discard {
                     (ui.available_width() - ROW_GAP) / SIDES
                 } else if mobile {
@@ -1316,49 +1153,33 @@ impl Editor {
                 } else {
                     0.0
                 };
+                let width = (button_width > 0.0).then_some(button_width);
                 let enabled =
                     dialog != Dialog::New || self.state.new_file.can_create(self.state.files());
-                let confirm_button = button(
+                let variant = if dialog == Dialog::New {
+                    Variant::Default
+                } else {
+                    Variant::Destructive
+                };
+                let response = ui_button::show(
                     ui,
-                    message(locale, action, &[]),
-                    appearance,
-                    if dialog == Dialog::New {
-                        ButtonStyle::Primary
-                    } else {
-                        ButtonStyle::Destructive
-                    },
-                    enabled,
-                    (button_width > 0.0).then_some(button_width),
-                )
-                .min_size(egui::vec2(button_width, MODAL_BUTTON_HEIGHT));
-                let response = add_button(
-                    confirm_button,
-                    enabled,
-                    ui,
-                    appearance,
-                    if dialog == Dialog::New {
-                        ButtonStyle::Primary
-                    } else {
-                        ButtonStyle::Destructive
-                    },
+                    Spec::new(&message(locale, action, &[]), variant, Size::Default)
+                        .enabled(enabled)
+                        .width(width),
+                    &appearance.tokens,
                 );
                 trace(output, "dialog-confirm", &response);
                 let confirm_id = response.enabled().then_some(response.id);
                 confirm = response.clicked();
-                let response = add_button(
-                    button(
-                        ui,
-                        message(locale, "common.cancel", &[]),
-                        appearance,
-                        ButtonStyle::Outline,
-                        true,
-                        (button_width > 0.0).then_some(button_width),
-                    )
-                    .min_size(egui::vec2(button_width, MODAL_BUTTON_HEIGHT)),
-                    true,
+                let response = ui_button::show(
                     ui,
-                    appearance,
-                    ButtonStyle::Outline,
+                    Spec::new(
+                        &message(locale, "common.cancel", &[]),
+                        Variant::Outline,
+                        Size::Default,
+                    )
+                    .width(width),
+                    &appearance.tokens,
                 );
                 if self.focus_pending && !ui.is_sizing_pass() {
                     ui.memory_mut(|memory| {
@@ -1449,93 +1270,6 @@ impl Drop for Editor {
     }
 }
 
-fn button(
-    ui: &Ui,
-    text: String,
-    appearance: &Appearance,
-    style: ButtonStyle,
-    enabled: bool,
-    width: Option<f32>,
-) -> egui::Button<'static> {
-    let hovered = button_hovered(ui, enabled);
-    let foreground = animated_button_color(
-        ui,
-        "foreground",
-        match style {
-            ButtonStyle::Primary => appearance.primary_foreground,
-            ButtonStyle::Destructive => Color32::WHITE,
-            ButtonStyle::Outline | ButtonStyle::Ghost if hovered => {
-                appearance.button_hover_foreground
-            }
-            ButtonStyle::Outline | ButtonStyle::Ghost => appearance.foreground,
-        },
-    );
-    let fill = animated_button_color(
-        ui,
-        "background",
-        match style {
-            ButtonStyle::Primary if hovered => {
-                appearance.primary.gamma_multiply(BUTTON_HOVER_OPACITY)
-            }
-            ButtonStyle::Primary => appearance.primary,
-            ButtonStyle::Destructive if hovered => {
-                appearance.error.gamma_multiply(BUTTON_HOVER_OPACITY)
-            }
-            ButtonStyle::Destructive => appearance.error,
-            ButtonStyle::Outline | ButtonStyle::Ghost if hovered => appearance.button_hover,
-            ButtonStyle::Outline => appearance.background,
-            ButtonStyle::Ghost => Color32::TRANSPARENT,
-        },
-    );
-    egui::Button::new(button_text(ui, text, foreground, width))
-        .wrap_mode(egui::TextWrapMode::Extend)
-        .fill(fill)
-        .stroke(if style == ButtonStyle::Outline {
-            Stroke::new(BORDER, Color32::TRANSPARENT)
-        } else {
-            Stroke::NONE
-        })
-        .corner_radius(CARD_RADIUS)
-        .min_size(egui::vec2(0.0, BUTTON_HEIGHT))
-}
-
-fn button_hovered(ui: &Ui, enabled: bool) -> bool {
-    enabled
-        && ui.is_enabled()
-        && ui
-            .ctx()
-            .read_response(ui.next_auto_id())
-            .is_some_and(|response| response.hovered())
-}
-
-fn animated_button_color(ui: &Ui, property: &str, target: Color32) -> Color32 {
-    crate::button_color_motion::animate(
-        ui.ctx(),
-        ui.next_auto_id().with(("snippet-button-color", property)),
-        target,
-    )
-}
-
-fn button_text(
-    ui: &Ui,
-    text: String,
-    foreground: Color32,
-    width: Option<f32>,
-) -> egui::Atom<'static> {
-    let text = RichText::new(text)
-        .size(TITLE_FONT)
-        .line_height(Some(TITLE_LINE_HEIGHT))
-        .family(crate::font_families::medium(ui))
-        .color(foreground);
-    match width {
-        Some(width) => text.atom_size(egui::vec2(
-            (width - ui.spacing().button_padding.x * SIDES).max(0.0),
-            TITLE_LINE_HEIGHT,
-        )),
-        None => text.into(),
-    }
-}
-
 fn small_button(
     ui: &mut Ui,
     icon: Icon,
@@ -1544,95 +1278,14 @@ fn small_button(
     appearance: &Appearance,
     icons: &Icons,
 ) -> Response {
-    ui.spacing_mut().button_padding = egui::vec2(SMALL_ICON_BUTTON_X, 0.0);
-    let hovered = button_hovered(ui, true);
-    let foreground = animated_button_color(
+    ui_button::show(
         ui,
-        "foreground",
-        if hovered {
-            appearance.button_hover_foreground
-        } else {
-            appearance.foreground
-        },
-    );
-    let fill = animated_button_color(
-        ui,
-        "background",
-        if hovered {
-            appearance.button_hover
-        } else {
-            appearance.background
-        },
-    );
-    let button = egui::Button::opt_image_and_text(
-        icons
-            .image(icon, foreground)
-            .map(|image| image.fit_to_exact_size(egui::Vec2::splat(SMALL_ICON_SIZE))),
-        Some(
-            RichText::new(message(locale, label, &[]))
-                .size(FONT)
-                .line_height(Some(LINE_HEIGHT))
-                .family(crate::font_families::medium(ui))
-                .color(foreground)
-                .into(),
+        Spec::new(&message(locale, label, &[]), Variant::Outline, Size::Xs).icon(
+            icons.image(icon, appearance.foreground),
+            Some(SMALL_ICON_SIZE),
         ),
+        &appearance.tokens,
     )
-    .fill(fill)
-    .gap(FIELD_GAP)
-    .stroke(Stroke::new(BORDER, Color32::TRANSPARENT))
-    .corner_radius(CARD_RADIUS)
-    .min_size(egui::vec2(0.0, SMALL_BUTTON_HEIGHT));
-    add_button(button, true, ui, appearance, ButtonStyle::Outline)
-}
-
-fn add_button(
-    button: egui::Button<'_>,
-    enabled: bool,
-    ui: &mut Ui,
-    appearance: &Appearance,
-    style: ButtonStyle,
-) -> Response {
-    let old_opacity = ui.opacity();
-    let old_disabled_alpha = ui.visuals().disabled_alpha;
-    let parent_opacity = if !ui.is_enabled() && old_disabled_alpha > 0.0 {
-        old_opacity / old_disabled_alpha
-    } else {
-        old_opacity
-    };
-    let target_opacity = if !enabled {
-        DISABLED_OPACITY
-    } else if !ui.is_enabled() {
-        old_disabled_alpha
-    } else {
-        1.0
-    };
-    let opacity = if ui.is_sizing_pass() {
-        target_opacity
-    } else {
-        crate::button_color_motion::animate_amount(
-            ui.ctx(),
-            ui.next_auto_id().with("snippet-button-opacity"),
-            target_opacity,
-        )
-    };
-    ui.visuals_mut().disabled_alpha = 1.0;
-    ui.set_opacity(parent_opacity * opacity);
-    let shadow_index = (style == ButtonStyle::Outline).then(|| ui.painter().add(egui::Shape::Noop));
-    let response = ui.add_enabled(enabled, button);
-    if let Some(shadow_index) = shadow_index {
-        let shadow = egui::epaint::Shadow {
-            offset: OUTLINE_SHADOW_OFFSET,
-            blur: OUTLINE_SHADOW_BLUR,
-            spread: 0,
-            color: Color32::from_black_alpha(OUTLINE_SHADOW_ALPHA),
-        };
-        ui.painter()
-            .set(shadow_index, shadow.as_shape(response.rect, CARD_RADIUS));
-    }
-    paint_button_focus(ui, &response, appearance, style);
-    ui.set_opacity(old_opacity);
-    ui.visuals_mut().disabled_alpha = old_disabled_alpha;
-    response
 }
 
 fn entry(

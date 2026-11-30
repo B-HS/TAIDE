@@ -100,6 +100,7 @@ pub(super) fn dialog<R>(
             close_label: &close_label,
             show_close: true,
             footer_close: true,
+            max_width: ui_dialog::DEFAULT_WIDTH,
         },
         &appearance.tokens,
         ui.is_enabled(),

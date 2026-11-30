@@ -326,6 +326,8 @@ impl NativeApplication {
         self.settings_state.presentation_refresh.retry();
         self.settings_state.settings_views.invalidate_catalog();
         self.settings_state.settings_views.refresh_resources();
+        self.settings_state.settings_views.reset_viewport(viewport);
+        self.remount_window_git(viewport);
         let projects = match &self.shell.scope {
             WindowScope::Main => {
                 self.shell_state.welcome.invalidate();
@@ -351,6 +353,54 @@ impl NativeApplication {
             );
         }
         context.request_repaint();
+    }
+
+    fn remount_window_git(&mut self, viewport: egui::ViewportId) {
+        self.git_state
+            .histories
+            .apply(viewport, crate::git_history::Action::Close);
+        let windows = self.shell_state.auxiliary_windows.windows();
+        let auxiliary = windows.iter().find(|window| window.viewport == viewport);
+        let pane_ids = |root: &taide_model::layout::PaneNode| {
+            taide_layout::service::collect_leaves(root)
+                .into_iter()
+                .map(|leaf| taide_layout::service::pane_id_of(leaf).clone())
+                .collect::<Vec<_>>()
+        };
+        let panes = {
+            let layouts = self.services.state.layouts.read();
+            match auxiliary {
+                Some(window) => layouts
+                    .get(&window.project)
+                    .and_then(|layout| {
+                        layout
+                            .auxiliary_windows
+                            .iter()
+                            .find(|layout_window| layout_window.slot == window.slot)
+                    })
+                    .map_or_else(Vec::new, |layout_window| pane_ids(&layout_window.root)),
+                None => layouts
+                    .values()
+                    .flat_map(|layout| pane_ids(&layout.root))
+                    .collect(),
+            }
+        };
+        self.git_state.editors.remount(|pane| panes.contains(pane));
+        match auxiliary {
+            Some(window) => {
+                let explorer = window.explorer.clone();
+                self.git_state.panels.remount(|slot| *slot == explorer);
+            }
+            None => {
+                let auxiliary_slots = windows
+                    .iter()
+                    .map(|window| window.explorer.clone())
+                    .collect::<Vec<_>>();
+                self.git_state
+                    .panels
+                    .remount(|slot| !auxiliary_slots.contains(slot));
+            }
+        }
     }
 
     pub(crate) fn tick_commands_files(

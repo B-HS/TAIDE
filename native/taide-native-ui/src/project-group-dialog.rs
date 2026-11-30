@@ -1,16 +1,15 @@
-use egui::{Align, FontId, Id, Key, Layout, Modifiers, RichText};
+use egui::{FontId, Id, Key, Modifiers, RichText};
 use taide_model::ids::{ProjectGroupId, ProjectId};
 use taide_model::project::ProjectGroup;
 
 use crate::modal::Composition;
-use crate::project_display_dialog::{
-    ROW_GAP, SECTION_GAP, SMALL_TEXT_SIZE, color_picker, dialog_width,
-};
+use crate::project_display_dialog::{ROW_GAP, SMALL_TEXT_SIZE, color_picker};
 use crate::project_rail::{
     PROJECT_COLOR_TOKENS, PROJECT_GROUP_NAME_MAX_CODEPOINTS, clamp_project_group_name,
     normalize_project_group_name, resolve_project_color_lane,
 };
 use crate::shell::ShellColors;
+use crate::ui_button::{Size, Spec, Variant};
 use crate::ui_dialog;
 
 pub const DIALOG_ID: &str = "native-project-group";
@@ -76,6 +75,7 @@ pub struct ProjectGroupDialog {
     is_pending: bool,
     focus_name: bool,
     composition: Composition,
+    focus: Option<ui_dialog::Focus>,
 }
 
 impl ProjectGroupDialog {
@@ -98,6 +98,7 @@ impl ProjectGroupDialog {
         self.is_pending = false;
         self.focus_name = true;
         self.composition.reset();
+        self.focus = None;
     }
 
     pub fn is_open(&self) -> bool {
@@ -131,60 +132,96 @@ impl ProjectGroupDialog {
         colors: &ShellColors,
         text: &dyn Fn(&str) -> String,
     ) -> Option<Submission> {
-        let target = self.target.clone()?;
+        let Some(target) = self.target.clone() else {
+            self.focus = None;
+            return None;
+        };
         let (title, confirm) = target.keys();
+        let (title, confirm, cancel, close, color) = (
+            text(title),
+            text(confirm),
+            text("common.cancel"),
+            text("common.close"),
+            text("projectGroup.color"),
+        );
+        let tokens = crate::ui_tokens::Tokens::resolve(context);
+        let is_pending = self.is_pending;
         let mut is_confirmed = false;
         let mut is_cancelled = false;
-        let width = dialog_width(context);
-        let response = egui::Modal::new(Id::new(DIALOG_ID)).show(context, |ui| {
-            ui.set_width(width);
-            ui.heading(text(title));
-            ui.add_space(SECTION_GAP);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = ROW_GAP;
-                ui.label(
-                    RichText::new(text("projectGroup.nameField"))
-                        .size(SMALL_TEXT_SIZE)
-                        .color(colors.foreground),
+        let (name, lane, composition, focus_name) = (
+            &mut self.name,
+            &mut self.lane,
+            &mut self.composition,
+            &mut self.focus_name,
+        );
+        let shown = ui_dialog::dialog(
+            context,
+            Id::new(DIALOG_ID),
+            self.focus
+                .get_or_insert_with(|| ui_dialog::Focus::capture(context)),
+            &ui_dialog::Dialog {
+                title: &title,
+                description: None,
+                close_label: &close,
+                show_close: true,
+                footer_close: false,
+                max_width: ui_dialog::DEFAULT_WIDTH,
+            },
+            &tokens,
+            true,
+            |ui, order| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = ROW_GAP;
+                    ui.label(
+                        RichText::new(text("projectGroup.nameField"))
+                            .size(SMALL_TEXT_SIZE)
+                            .color(colors.foreground),
+                    );
+                    let name_id = Id::new(NAME_ID);
+                    let events = ui.input(|input| input.events.clone());
+                    let is_composing = composition.observe(&events);
+                    let has_focus = ui.memory(|memory| memory.has_focus(name_id));
+                    is_confirmed = has_focus
+                        && !is_composing
+                        && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+                    let input = ui.add(
+                        egui::TextEdit::singleline(name)
+                            .id(name_id)
+                            .char_limit(PROJECT_GROUP_NAME_MAX_CODEPOINTS)
+                            .font(FontId::proportional(SMALL_TEXT_SIZE))
+                            .return_key(None)
+                            .desired_width(f32::INFINITY),
+                    );
+                    if input.changed() {
+                        *name = clamp_project_group_name(name);
+                    }
+                    if std::mem::take(focus_name) {
+                        input.request_focus();
+                    }
+                    order.push(input.id);
+                });
+                order.extend(color_picker(ui, colors, &color, lane));
+                let can_confirm = can_confirm(is_pending, name);
+                let buttons = ui_dialog::footer(
+                    ui,
+                    vec![
+                        Spec::new(&cancel, Variant::Outline, Size::Default),
+                        Spec::new(&confirm, Variant::Default, Size::Default).enabled(can_confirm),
+                    ],
+                    &tokens,
                 );
-                let name_id = Id::new(NAME_ID);
-                let events = ui.input(|input| input.events.clone());
-                let is_composing = self.composition.observe(&events);
-                let has_focus = ui.memory(|memory| memory.has_focus(name_id));
-                is_confirmed = has_focus
-                    && !is_composing
-                    && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
-                let input = ui.add(
-                    egui::TextEdit::singleline(&mut self.name)
-                        .id(name_id)
-                        .char_limit(PROJECT_GROUP_NAME_MAX_CODEPOINTS)
-                        .font(FontId::proportional(SMALL_TEXT_SIZE))
-                        .return_key(None)
-                        .desired_width(f32::INFINITY),
+                order.extend(
+                    buttons
+                        .iter()
+                        .filter(|button| button.enabled())
+                        .map(|button| button.id),
                 );
-                if input.changed() {
-                    self.name = clamp_project_group_name(&self.name);
-                }
-                if std::mem::take(&mut self.focus_name) {
-                    input.request_focus();
-                }
-            });
-            ui.add_space(SECTION_GAP);
-            color_picker(ui, colors, &text("projectGroup.color"), &mut self.lane);
-            ui.add_space(SECTION_GAP);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(self.can_confirm(), egui::Button::new(text(confirm)))
-                    .clicked()
-                {
-                    is_confirmed = true;
-                }
-                if ui.button(text("common.cancel")).clicked() {
-                    is_cancelled = true;
-                }
-            });
-        });
-        if is_cancelled || response.should_close() {
+                is_cancelled = buttons[0].clicked();
+                is_confirmed |= buttons[1].clicked();
+            },
+            |_, _| (),
+        );
+        if is_cancelled || shown.close {
             self.close();
             return None;
         }
@@ -200,8 +237,12 @@ impl ProjectGroupDialog {
     }
 
     fn can_confirm(&self) -> bool {
-        !self.is_pending && !normalize_project_group_name(&self.name).is_empty()
+        can_confirm(self.is_pending, &self.name)
     }
+}
+
+fn can_confirm(is_pending: bool, name: &str) -> bool {
+    !is_pending && !normalize_project_group_name(name).is_empty()
 }
 
 /// The group menu's delete confirmation (`sortable-project-group-header.tsx` 129-144): an alert

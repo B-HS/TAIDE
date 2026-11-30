@@ -258,6 +258,12 @@ impl Views {
         }
     }
 
+    /// Unmounts the settings views drawn in `viewport`, like a reloaded window: their dialogs, the
+    /// theme editor draft and the snippet editor go, and each mounts afresh on its next frame.
+    pub fn reset_viewport(&mut self, viewport: egui::ViewportId) {
+        self.entries.retain(|_, view| view.viewport != viewport);
+    }
+
     pub fn clear(&mut self) {
         self.font_previews.clear();
         self.entries.clear();

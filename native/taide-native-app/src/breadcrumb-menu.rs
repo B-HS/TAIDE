@@ -1,5 +1,6 @@
-use eframe::egui::{self, Align2, FontId, Id, Key, Popup, Response, Sense, Ui, vec2};
+use eframe::egui::{self, FontId, Id, Key, Popup, Response, Sense, Ui, vec2};
 use taide_model::locale::ResolvedLocale;
+use taide_native_ui::ui_menu::{self, Item};
 
 use crate::symbol_outline::Appearance;
 
@@ -7,16 +8,7 @@ const TEXT_SIZE: f32 = 12.0;
 const TRIGGER_PADDING: egui::Vec2 = vec2(4.0, 2.0);
 const TRIGGER_LINE_HEIGHT: f32 = 16.0;
 const RADIUS: u8 = 2;
-const MENU_RADIUS: u8 = 6;
-const MENU_PADDING: i8 = 4;
-const MENU_GAP: f32 = 4.0;
-const MENU_MIN_WIDTH: f32 = 128.0;
-const MENU_ROW_HEIGHT: f32 = 32.0;
-const MENU_TEXT_SIZE: f32 = 14.0;
-const MENU_ROW_PADDING: f32 = 8.0;
-const DISABLED_OPACITY: f32 = 0.5;
-const BORDER_WIDTH: f32 = 1.0;
-const TYPEAHEAD_RESET: f64 = 1.0;
+const MENU_ROW_HEIGHT: f32 = ui_menu::HEIGHT;
 
 pub(crate) enum Target {
     File(String),
@@ -173,7 +165,7 @@ impl Menu {
         let time = ui.input(|input| input.time);
         if !owns_focus
             || !Popup::is_id_open(ui.ctx(), id)
-            || time - self.search_time >= TYPEAHEAD_RESET
+            || time - self.search_time >= ui_menu::SEARCH_TIMEOUT.as_secs_f64()
         {
             self.search.clear();
         }
@@ -286,30 +278,16 @@ impl Menu {
         });
         let width = entries
             .iter()
-            .map(|entry| {
-                ui.painter()
-                    .layout_no_wrap(
-                        entry.label.clone(),
-                        FontId::proportional(MENU_TEXT_SIZE),
-                        appearance.foreground,
-                    )
-                    .size()
-                    .x
-                    + MENU_ROW_PADDING * 2.0
-            })
-            .fold(MENU_MIN_WIDTH, f32::max)
+            .map(|entry| Item::new(&entry.label).width(ui))
+            .fold(ui_menu::MIN_WIDTH, f32::max)
             .min(ui.ctx().content_rect().width());
-        let frame = egui::Frame::popup(ui.style())
-            .fill(appearance.menu)
-            .stroke(egui::Stroke::new(BORDER_WIDTH, appearance.menu_border))
-            .corner_radius(MENU_RADIUS)
-            .inner_margin(MENU_PADDING);
+        let tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
         Popup::menu(&trigger)
             .id(id)
             .open_memory(None)
-            .gap(MENU_GAP)
+            .gap(ui_menu::SIDE_OFFSET)
             .width(width)
-            .frame(frame)
+            .frame(ui_menu::frame(&tokens, false))
             .show(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let scroll = egui::ScrollArea::vertical()
@@ -345,21 +323,11 @@ impl Menu {
                                     )
                                 });
                             }
-                            if row.has_focus() || (entry.target.is_some() && row.hovered()) {
-                                ui.painter()
-                                    .rect_filled(rect, RADIUS, appearance.menu_hover);
-                            }
-                            let color = if entry.target.is_some() {
-                                appearance.foreground
-                            } else {
-                                appearance.foreground.gamma_multiply(DISABLED_OPACITY)
-                            };
-                            ui.painter().text(
-                                rect.left_center() + vec2(MENU_ROW_PADDING, 0.0),
-                                Align2::LEFT_CENTER,
-                                entry.label.replace(['\n', '\r'], " "),
-                                FontId::proportional(MENU_TEXT_SIZE),
-                                color,
+                            ui_menu::paint(
+                                ui,
+                                rect,
+                                &row,
+                                &Item::new(&entry.label).enabled(entry.target.is_some()),
                             );
                             row.widget_info(|| {
                                 egui::WidgetInfo::labeled(
@@ -418,32 +386,12 @@ fn next_match(
     search: &str,
     current: Option<usize>,
 ) -> Option<usize> {
-    let first = search.chars().next()?;
-    let repeated = search.chars().all(|character| character == first);
-    let normalized = if repeated {
-        first.to_string()
-    } else {
-        search.to_owned()
-    }
-    .to_lowercase();
-    let exclude_current = normalized.chars().count() == 1;
-    let start = current
-        .and_then(|current| enabled.iter().position(|index| *index == current))
-        .unwrap_or(0);
-    enabled
+    let labels: Vec<_> = enabled
         .iter()
-        .cycle()
-        .skip(start)
-        .take(enabled.len())
-        .copied()
-        .find(|index| {
-            (!exclude_current || Some(*index) != current)
-                && entries[*index]
-                    .label
-                    .to_lowercase()
-                    .starts_with(&normalized)
-        })
-        .filter(|index| Some(*index) != current)
+        .map(|index| entries[*index].label.as_str())
+        .collect();
+    let current = current.and_then(|current| enabled.iter().position(|index| *index == current));
+    ui_menu::next_match(&labels, current, search).map(|index| enabled[index])
 }
 
 #[cfg(test)]

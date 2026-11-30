@@ -13,6 +13,7 @@ use taide_model::project::{ProjectGroup, ProjectRef, ShellSlotEdge, ShellSlotTre
 
 use crate::commands::{ShellIntent, ShellMutation, request_close_tab};
 use crate::error_boundary::{FallbackColors, Outcome, Region};
+use crate::lucide_icons::Lucide;
 use crate::project_drag::{self, DRAGGING_OPACITY, DropRequest, RailItem, RailTier};
 use crate::project_rail::{
     ProjectDisplayResolution, RailColors, RailIcon, agent_status_label_key,
@@ -27,6 +28,7 @@ use crate::split::{
     KEYBOARD_RESIZE_STEP, RESIZE_HIT_SIZE, child_rects, normalized_sizes, resized_pair,
 };
 use crate::tab_drag::{self, TabArea};
+use crate::ui_menu;
 
 pub const TITLE_HEIGHT: f32 = 28.0;
 pub const STATUS_HEIGHT: f32 = 24.0;
@@ -60,8 +62,39 @@ const TAB_BAR_FILLER_MIN_WIDTH: f32 = 32.0;
 const RAIL_ADD_ICON_SIZE: f32 = 20.0;
 const RAIL_ADD_ICON_STROKE: f32 = 1.5;
 const RAIL_RECENT_MAX_WIDTH: f32 = 288.0;
+const RAIL_RECENT_LABEL_FONT_SIZE: f32 = 12.0;
+const WELCOME_RECENT_ICON_SIZE: f32 = 14.0;
+const WELCOME_RECENT_ICON_GAP: f32 = 6.0;
+const WELCOME_BUTTON_ICON_SIZE: f32 = 16.0;
+const WELCOME_ROOT_MISSING_ICON_SIZE: f32 = 12.0;
+const WELCOME_ROOT_MISSING_ICON_GAP: f32 = 4.0;
+const WELCOME_RECENT_CONTENT_ATOM: &str = "welcome-recent-content";
+const RAIL_RECENT_LABEL_LINE_HEIGHT: f32 = 16.0;
 const WELCOME_SHORTCUT_COLUMNS: usize = 2;
 const WELCOME_CARD_PADDING: f32 = 16.0;
+const WELCOME_CARD_GAP: f32 = 16.0;
+const WELCOME_CARD_TITLE_SIZE: f32 = 12.0;
+const WELCOME_CARD_ICON_SIZE: f32 = 14.0;
+const WELCOME_CARD_ICON_GAP: f32 = 6.0;
+const WELCOME_SHORTCUT_COLUMN_GAP: f32 = 16.0;
+const WELCOME_SHORTCUT_ROW_GAP: f32 = 6.0;
+const WELCOME_SHORTCUT_GAP: f32 = 8.0;
+const WELCOME_SHORTCUT_FONT_SIZE: f32 = 12.0;
+const WELCOME_SHORTCUT_LINE_HEIGHT: f32 = 16.0;
+const WELCOME_SHORTCUT_KEY_OPACITY: f32 = 0.7;
+const LUCIDE_VIEWBOX: f32 = 24.0;
+const LUCIDE_STROKE: f32 = 2.0;
+const LUCIDE_KEYBOARD_FRAME: [f32; 5] = [2.0, 4.0, 20.0, 16.0, 2.0];
+const LUCIDE_KEYBOARD_KEYS: [[f32; 2]; 7] = [
+    [10.0, 8.0],
+    [12.0, 12.0],
+    [14.0, 8.0],
+    [16.0, 12.0],
+    [18.0, 8.0],
+    [6.0, 8.0],
+    [8.0, 12.0],
+];
+const LUCIDE_KEYBOARD_SPACE: [[f32; 2]; 2] = [[7.0, 16.0], [17.0, 16.0]];
 const BORDER_WIDTH: f32 = 1.0;
 const DIRTY_RADIUS: f32 = 3.0;
 const TAB_ICON_SIZE: f32 = 14.0;
@@ -1037,7 +1070,9 @@ impl NativeShell {
                 collapsed: !group.collapsed,
             }));
         }
-        response.context_menu(|ui| group_menu(ui, &group.id, surfaces, intents));
+        ui_menu::context_menu(&response, |ui, entries| {
+            group_menu(ui, entries, &group.id, surfaces, intents)
+        });
     }
 
     /// The rail `+` menu (`sidebar-add-project-menu.tsx`).
@@ -1065,32 +1100,43 @@ impl NativeShell {
             align: egui::RectAlign::RIGHT,
             lines: vec![TooltipLine::text(label)],
         });
-        egui::Popup::menu(&response)
+        let menu = egui::Popup::menu(&response)
             .align(egui::RectAlign::RIGHT_START)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                if menu_item(ui, surfaces.text("sidebar.openByPath")) {
-                    intents.push(ShellIntent::OpenProjectByPath);
-                }
-                if menu_item(ui, surfaces.text("sidebar.openViaFinder")) {
-                    intents.push(ShellIntent::OpenFolder);
-                }
-                let recent = surfaces.rail_recent_projects();
-                if !recent.is_empty() {
-                    ui.separator();
-                    ui.label(
-                        RichText::new(surfaces.text("app.recentItems"))
-                            .small()
-                            .color(self.colors.muted),
-                    );
-                    ui.set_max_width(RAIL_RECENT_MAX_WIDTH);
-                    for project in &recent {
-                        if welcome_recent_row(ui, project, surfaces, self.colors, intents) {
-                            ui.close();
-                        }
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        ui_menu::dropdown(menu, |ui, entries| {
+            if menu_item(
+                ui,
+                entries,
+                Some(Lucide::FolderInput),
+                surfaces.text("sidebar.openByPath"),
+            ) {
+                intents.push(ShellIntent::OpenProjectByPath);
+            }
+            if menu_item(
+                ui,
+                entries,
+                Some(Lucide::FolderOpen),
+                surfaces.text("sidebar.openViaFinder"),
+            ) {
+                intents.push(ShellIntent::OpenFolder);
+            }
+            let recent = surfaces.rail_recent_projects();
+            if !recent.is_empty() {
+                ui_menu::separator(ui);
+                ui_menu::label(
+                    ui,
+                    &surfaces.text("app.recentItems"),
+                    egui::FontId::proportional(RAIL_RECENT_LABEL_FONT_SIZE),
+                    RAIL_RECENT_LABEL_LINE_HEIGHT,
+                );
+                ui.set_max_width(RAIL_RECENT_MAX_WIDTH);
+                for project in &recent {
+                    if welcome_recent_row(ui, project, true, surfaces, self.colors, intents) {
+                        ui.close();
                     }
                 }
-            });
+            }
+        });
     }
 
     fn project_button(
@@ -1228,9 +1274,10 @@ impl NativeShell {
                         project.id.clone(),
                     )));
             }
-            response.context_menu(|ui| {
+            ui_menu::context_menu(&response, |ui, entries| {
                 project_menu(
                     ui,
+                    entries,
                     &ProjectMenuContext {
                         project,
                         display: &display,
@@ -1664,8 +1711,9 @@ impl NativeShell {
                                         },
                                     ));
                                 }
-                                filler
-                                    .context_menu(|ui| tab_bar_menu(ui, &menu, surfaces, intents));
+                                ui_menu::context_menu(&filler, |ui, entries| {
+                                    tab_bar_menu(ui, entries, &menu, surfaces, intents)
+                                });
                             });
                         });
                     });
@@ -1706,9 +1754,10 @@ impl NativeShell {
                             egui::RectAlign::BOTTOM,
                             vec![TooltipLine::text(label)],
                         );
-                        response.context_menu(|ui| {
+                        ui_menu::context_menu(&response, |ui, entries| {
                             tab_bar_menu(
                                 ui,
+                                entries,
                                 &TabMenuContext {
                                     project,
                                     slot,
@@ -1725,24 +1774,34 @@ impl NativeShell {
                                 intents,
                             )
                         });
-                        egui::Popup::menu(&response).show(|ui| {
-                            if ui.button(surfaces.text("tab.newUntitledFile")).clicked() {
+                        let add_menu =
+                            egui::Popup::menu(&response).align(egui::RectAlign::BOTTOM_END);
+                        ui_menu::dropdown(add_menu, |ui, entries| {
+                            if menu_item(
+                                ui,
+                                entries,
+                                Some(Lucide::FilePlus),
+                                surfaces.text("tab.newUntitledFile"),
+                            ) {
                                 intents.push(ShellIntent::Editor(
                                     crate::intents::editor::Intent::NewUntitled {
                                         project: project.clone(),
                                         pane: id.clone(),
                                     },
                                 ));
-                                ui.close();
                             }
-                            if ui.button(surfaces.text("tab.newTerminal")).clicked() {
+                            if menu_item(
+                                ui,
+                                entries,
+                                Some(Lucide::Terminal),
+                                surfaces.text("tab.newTerminal"),
+                            ) {
                                 intents.push(ShellIntent::TerminalAgent(
                                     crate::intents::terminal_agent::Intent::NewTerminal {
                                         project: project.clone(),
                                         pane: id.clone(),
                                     },
                                 ));
-                                ui.close();
                             }
                         });
                     });
@@ -1904,7 +1963,9 @@ impl NativeShell {
                                 tab.id.clone(),
                             )));
                         }
-                        response.context_menu(|ui| tab_menu(ui, tab, menu, surfaces, intents));
+                        ui_menu::context_menu(&response, |ui, entries| {
+                            tab_menu(ui, entries, tab, menu, surfaces, intents)
+                        });
                         if response.double_clicked() && tab.preview {
                             intents
                                 .push(ShellIntent::Mutate(ShellMutation::KeepTab(tab.id.clone())));
@@ -1965,15 +2026,46 @@ impl NativeShell {
                 ui.heading("TAIDE");
                 ui.label(surfaces.text("app.openFolderHint"));
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button(surfaces.text("app.openFolder")).clicked() {
+                    let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
+                    let welcome_button = |ui: &mut Ui, key: &str, icon, variant, enabled| {
+                        let image = crate::lucide_icons::image(
+                            ui.ctx(),
+                            icon,
+                            WELCOME_BUTTON_ICON_SIZE,
+                            tokens.foreground,
+                        );
+                        crate::ui_button::show(
+                            ui,
+                            crate::ui_button::Spec::new(
+                                &surfaces.text(key),
+                                variant,
+                                crate::ui_button::Size::Default,
+                            )
+                            .icon(image, None)
+                            .enabled(enabled),
+                            &tokens,
+                        )
+                    };
+                    if welcome_button(
+                        ui,
+                        "app.openFolder",
+                        Lucide::FolderOpen,
+                        crate::ui_button::Variant::Default,
+                        true,
+                    )
+                    .clicked()
+                    {
                         intents.push(ShellIntent::OpenFolder);
                     }
-                    if ui
-                        .add_enabled(
-                            target.is_some(),
-                            egui::Button::new(surfaces.text("app.openFile")),
-                        )
-                        .clicked()
+                    let outline = crate::ui_button::Variant::Outline;
+                    if welcome_button(
+                        ui,
+                        "app.openFile",
+                        Lucide::FileText,
+                        outline,
+                        target.is_some(),
+                    )
+                    .clicked()
                         && let Some((project, pane)) = target
                     {
                         intents.push(ShellIntent::OpenFile {
@@ -1981,12 +2073,14 @@ impl NativeShell {
                             pane: pane.clone(),
                         });
                     }
-                    if ui
-                        .add_enabled(
-                            target.is_some(),
-                            egui::Button::new(surfaces.text("keymap.newTerminal")),
-                        )
-                        .clicked()
+                    if welcome_button(
+                        ui,
+                        "keymap.newTerminal",
+                        Lucide::Terminal,
+                        outline,
+                        target.is_some(),
+                    )
+                    .clicked()
                         && let Some((project, pane)) = target
                     {
                         intents.push(ShellIntent::TerminalAgent(
@@ -2011,13 +2105,32 @@ impl NativeShell {
                         );
                     }
                     Some(recent) if !recent.is_empty() => {
-                        ui.label(
-                            RichText::new(surfaces.text("app.recentItems"))
-                                .small()
-                                .strong(),
-                        );
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = WELCOME_RECENT_ICON_GAP;
+                            let color = ui.visuals().strong_text_color();
+                            if let Some(clock) = crate::lucide_icons::image(
+                                ui.ctx(),
+                                Lucide::Clock,
+                                WELCOME_RECENT_ICON_SIZE,
+                                color,
+                            ) {
+                                ui.add(clock);
+                            }
+                            ui.label(
+                                RichText::new(surfaces.text("app.recentItems"))
+                                    .small()
+                                    .strong(),
+                            );
+                        });
                         for project in recent {
-                            let _ = welcome_recent_row(ui, project, surfaces, self.colors, intents);
+                            let _ = welcome_recent_row(
+                                ui,
+                                project,
+                                false,
+                                surfaces,
+                                self.colors,
+                                intents,
+                            );
                         }
                         ui.add_space(WELCOME_GAP);
                     }
@@ -2029,28 +2142,13 @@ impl NativeShell {
                         horizontal: WELCOME_CARD_PADDING,
                     };
                     crate::ui_card::show(ui, padding, |ui| {
-                        ui.label(
-                            RichText::new(surfaces.text("app.keyboardShortcutsTitle"))
-                                .small()
-                                .strong(),
+                        ui.spacing_mut().item_spacing.y = WELCOME_CARD_GAP;
+                        welcome_card_title(
+                            ui,
+                            &surfaces.text("app.keyboardShortcutsTitle"),
+                            self.colors.foreground,
                         );
-                        egui::Grid::new("welcome-shortcuts")
-                            .num_columns(WELCOME_SHORTCUT_COLUMNS * 2)
-                            .show(ui, |ui| {
-                                for (index, shortcut) in content.shortcuts.iter().enumerate() {
-                                    ui.label(
-                                        RichText::new(&shortcut.description)
-                                            .small()
-                                            .color(self.colors.muted),
-                                    );
-                                    ui.label(RichText::new(&shortcut.label).small().monospace());
-                                    if index % WELCOME_SHORTCUT_COLUMNS
-                                        == WELCOME_SHORTCUT_COLUMNS - 1
-                                    {
-                                        ui.end_row();
-                                    }
-                                }
-                            });
+                        welcome_shortcut_grid(ui, &content.shortcuts, self.colors);
                     });
                 }
             });
@@ -2072,25 +2170,39 @@ struct TabMenuContext<'a> {
     has_closed_tabs: bool,
 }
 
-const SPLIT_EDGES: [(DropEdge, &str); 4] = [
-    (DropEdge::Left, "editorArea.splitLeft"),
-    (DropEdge::Right, "editorArea.splitRight"),
-    (DropEdge::Top, "editorArea.splitTop"),
-    (DropEdge::Bottom, "editorArea.splitBottom"),
+const SPLIT_EDGES: [(DropEdge, &str, Lucide); 4] = [
+    (DropEdge::Left, "editorArea.splitLeft", Lucide::PanelLeft),
+    (DropEdge::Right, "editorArea.splitRight", Lucide::PanelRight),
+    (DropEdge::Top, "editorArea.splitTop", Lucide::PanelTop),
+    (
+        DropEdge::Bottom,
+        "editorArea.splitBottom",
+        Lucide::PanelBottom,
+    ),
 ];
 
-fn menu_item(ui: &mut Ui, label: String) -> bool {
-    enabled_menu_item(ui, true, label)
+fn menu_item(
+    ui: &mut Ui,
+    entries: &mut ui_menu::Menu,
+    icon: Option<Lucide>,
+    label: String,
+) -> bool {
+    enabled_menu_item(ui, entries, icon, true, label)
 }
 
-fn enabled_menu_item(ui: &mut Ui, is_enabled: bool, label: String) -> bool {
-    let clicked = ui
-        .add_enabled(is_enabled, egui::Button::new(label))
-        .clicked();
-    if clicked {
-        ui.close();
-    }
-    clicked
+fn enabled_menu_item(
+    ui: &mut Ui,
+    entries: &mut ui_menu::Menu,
+    icon: Option<Lucide>,
+    is_enabled: bool,
+    label: String,
+) -> bool {
+    entries
+        .item(
+            ui,
+            ui_menu::Item::new(&label).icon_if(icon).enabled(is_enabled),
+        )
+        .clicked()
 }
 
 struct ProjectMenuContext<'a> {
@@ -2112,6 +2224,7 @@ const SHELL_SLOT_OPEN_EDGES: [(ShellSlotEdge, &str); 4] = [
 /// the last group claiming it, as `resolveProjectGroupSections` assigns sections.
 fn project_menu(
     ui: &mut Ui,
+    entries: &mut ui_menu::Menu,
     menu: &ProjectMenuContext<'_>,
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
@@ -2122,13 +2235,18 @@ fn project_menu(
         .iter()
         .rev()
         .find(|group| group.members.contains(project));
-    if menu_item(ui, surfaces.text("project.close")) {
+    if menu_item(ui, entries, None, surfaces.text("project.close")) {
         intents.push(ShellIntent::CloseProject(project.clone()));
     }
-    ui.separator();
+    ui_menu::separator(ui);
     for (edge, key) in SHELL_SLOT_OPEN_EDGES {
-        if enabled_menu_item(ui, menu.focused_slot.is_some(), surfaces.text(key))
-            && let Some(slot) = menu.focused_slot
+        if enabled_menu_item(
+            ui,
+            entries,
+            None,
+            menu.focused_slot.is_some(),
+            surfaces.text(key),
+        ) && let Some(slot) = menu.focused_slot
         {
             intents.push(ShellIntent::OpenProjectInSlot {
                 project: project.clone(),
@@ -2137,11 +2255,12 @@ fn project_menu(
             });
         }
     }
-    ui.separator();
-    ui.menu_button(surfaces.text("projectGroup.addTo"), |ui| {
+    ui_menu::separator(ui);
+    let add_to = surfaces.text("projectGroup.addTo");
+    entries.submenu(ui, ui_menu::Item::new(&add_to), |ui, entries| {
         for group in menu.groups {
             let is_member = current.is_some_and(|current| current.id == group.id);
-            if enabled_menu_item(ui, !is_member, group.name.clone()) {
+            if enabled_menu_item(ui, entries, None, !is_member, group.name.clone()) {
                 let mut members = group.members.clone();
                 if !members.contains(project) {
                     members.push(project.clone());
@@ -2153,14 +2272,16 @@ fn project_menu(
             }
         }
         if !menu.groups.is_empty() {
-            ui.separator();
+            ui_menu::separator(ui);
         }
-        if menu_item(ui, surfaces.text("projectGroup.newGroup")) {
+        if menu_item(ui, entries, None, surfaces.text("projectGroup.newGroup")) {
             intents.push(ShellIntent::NewProjectGroup(project.clone()));
         }
     });
     if enabled_menu_item(
         ui,
+        entries,
+        None,
         current.is_some(),
         surfaces.text("projectGroup.removeFrom"),
     ) && let Some(group) = current
@@ -2175,19 +2296,26 @@ fn project_menu(
                 .collect(),
         });
     }
-    ui.separator();
-    if menu_item(ui, surfaces.text("project.openInFileManager")) {
+    ui_menu::separator(ui);
+    if menu_item(
+        ui,
+        entries,
+        None,
+        surfaces.text("project.openInFileManager"),
+    ) {
         intents.push(ShellIntent::OpenPath(menu.project.root.clone()));
     }
-    if menu_item(ui, surfaces.text("project.copyPath")) {
+    if menu_item(ui, entries, None, surfaces.text("project.copyPath")) {
         intents.push(ShellIntent::CopyText(menu.project.root.clone()));
     }
-    ui.separator();
-    if menu_item(ui, surfaces.text("project.displayMenu")) {
+    ui_menu::separator(ui);
+    if menu_item(ui, entries, None, surfaces.text("project.displayMenu")) {
         intents.push(ShellIntent::EditProjectDisplay(project.clone()));
     }
     if enabled_menu_item(
         ui,
+        entries,
+        None,
         is_project_display_customized(menu.display),
         surfaces.text("project.displayReset"),
     ) {
@@ -2201,18 +2329,19 @@ fn project_menu(
 /// The group header's menu (`sortable-project-group-header.tsx` 111-116).
 fn group_menu(
     ui: &mut Ui,
+    entries: &mut ui_menu::Menu,
     group: &ProjectGroupId,
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
 ) {
-    if menu_item(ui, surfaces.text("projectGroup.open")) {
+    if menu_item(ui, entries, None, surfaces.text("projectGroup.open")) {
         intents.push(ShellIntent::OpenProjectGroup(group.clone()));
     }
-    ui.separator();
-    if menu_item(ui, surfaces.text("projectGroup.edit")) {
+    ui_menu::separator(ui);
+    if menu_item(ui, entries, None, surfaces.text("projectGroup.edit")) {
         intents.push(ShellIntent::EditProjectGroup(group.clone()));
     }
-    if menu_item(ui, surfaces.text("projectGroup.delete")) {
+    if menu_item(ui, entries, None, surfaces.text("projectGroup.delete")) {
         intents.push(ShellIntent::DeleteProjectGroup(group.clone()));
     }
 }
@@ -2223,30 +2352,34 @@ fn close_requests(tabs: impl Iterator<Item = Tab>) -> ShellIntent {
 
 fn close_saved_and_all(
     ui: &mut Ui,
+    entries: &mut ui_menu::Menu,
     menu: &TabMenuContext<'_>,
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
 ) {
-    if menu_item(ui, surfaces.text("tab.closeSaved")) {
+    if menu_item(ui, entries, None, surfaces.text("tab.closeSaved")) {
         intents.push(close_requests(
             menu.tabs.iter().filter(|tab| !tab.dirty).cloned(),
         ));
     }
-    if menu_item(ui, surfaces.text("tab.closeAll")) {
+    if menu_item(ui, entries, None, surfaces.text("tab.closeAll")) {
         intents.push(close_requests(menu.tabs.iter().cloned()));
     }
 }
 
 fn split_menu(
     ui: &mut Ui,
+    entries: &mut ui_menu::Menu,
     pane: &PaneId,
     tab: &TabId,
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
 ) {
-    ui.menu_button(surfaces.text("tab.split"), |ui| {
-        for (edge, key) in SPLIT_EDGES {
-            if menu_item(ui, surfaces.text(key)) {
+    let split = surfaces.text("tab.split");
+    let trigger = ui_menu::Item::new(&split).icon(Lucide::GitCompare);
+    entries.submenu(ui, trigger, |ui, entries| {
+        for (edge, key, icon) in SPLIT_EDGES {
+            if menu_item(ui, entries, Some(icon), surfaces.text(key)) {
                 intents.push(ShellIntent::Mutate(ShellMutation::SplitTab {
                     pane: pane.clone(),
                     edge,
@@ -2261,48 +2394,58 @@ fn split_menu(
 /// exist yet (Git file history) are not shown.
 fn tab_menu(
     ui: &mut Ui,
+    entries: &mut ui_menu::Menu,
     tab: &Tab,
     menu: &TabMenuContext<'_>,
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
 ) {
-    if menu_item(ui, surfaces.text("tab.close")) {
+    if menu_item(ui, entries, Some(Lucide::X), surfaces.text("tab.close")) {
         intents.push(ShellIntent::RequestCloseTab(tab.id.clone()));
     }
-    if menu_item(ui, surfaces.text("tab.closeOthers")) {
+    if menu_item(ui, entries, None, surfaces.text("tab.closeOthers")) {
         intents.push(close_requests(
             menu.tabs.iter().filter(|other| other.id != tab.id).cloned(),
         ));
     }
-    if menu_item(ui, surfaces.text("tab.closeToRight")) {
+    if menu_item(ui, entries, None, surfaces.text("tab.closeToRight")) {
         if let Some(index) = menu.tabs.iter().position(|other| other.id == tab.id) {
             intents.push(close_requests(menu.tabs[index + 1..].iter().cloned()));
         }
     }
-    close_saved_and_all(ui, menu, surfaces, intents);
-    ui.separator();
-    let pin_key = if tab.pinned { "tab.unpin" } else { "tab.pin" };
-    if menu_item(ui, surfaces.text(pin_key)) {
+    close_saved_and_all(ui, entries, menu, surfaces, intents);
+    ui_menu::separator(ui);
+    let (pin_key, pin_icon) = if tab.pinned {
+        ("tab.unpin", Lucide::PinOff)
+    } else {
+        ("tab.pin", Lucide::Pin)
+    };
+    if menu_item(ui, entries, Some(pin_icon), surfaces.text(pin_key)) {
         intents.push(ShellIntent::Mutate(ShellMutation::PinTab {
             tab: tab.id.clone(),
             pinned: !tab.pinned,
         }));
     }
-    if tab.preview && menu_item(ui, surfaces.text("tab.keepOpen")) {
+    if tab.preview && menu_item(ui, entries, None, surfaces.text("tab.keepOpen")) {
         intents.push(ShellIntent::Mutate(ShellMutation::KeepTab(tab.id.clone())));
     }
     if let TabKind::File { path } = &tab.kind {
-        ui.separator();
-        if menu_item(ui, surfaces.text("explorer.copyPath")) {
+        ui_menu::separator(ui);
+        if menu_item(ui, entries, None, surfaces.text("explorer.copyPath")) {
             intents.push(ShellIntent::CopyText(path.clone()));
         }
         if let Some(root) = menu.root
-            && menu_item(ui, surfaces.text("tab.copyRelativePath"))
+            && menu_item(ui, entries, None, surfaces.text("tab.copyRelativePath"))
         {
             intents.push(ShellIntent::CopyText(relative_path(root, path).to_owned()));
         }
-        ui.separator();
-        if menu_item(ui, surfaces.text("explorer.revealInFinder")) {
+        ui_menu::separator(ui);
+        if menu_item(
+            ui,
+            entries,
+            Some(Lucide::FolderOpen),
+            surfaces.text("explorer.revealInFinder"),
+        ) {
             intents.push(ShellIntent::RevealPath(path.clone()));
         }
         let reveal = |rename| match (menu.slot, menu.window) {
@@ -2325,13 +2468,16 @@ fn tab_menu(
             (None, None) => None,
         };
         if menu.slot.is_some() || menu.window.is_some() {
-            for (key, rename) in [("tab.revealInExplorerView", false), ("tab.rename", true)] {
-                if menu_item(ui, surfaces.text(key)) {
+            for (key, rename, icon) in [
+                ("tab.revealInExplorerView", false, Lucide::FolderTree),
+                ("tab.rename", true, Lucide::Pencil),
+            ] {
+                if menu_item(ui, entries, Some(icon), surfaces.text(key)) {
                     intents.extend(reveal(rename));
                 }
             }
         }
-        if menu_item(ui, surfaces.text("tab.openChanges")) {
+        if menu_item(ui, entries, None, surfaces.text("tab.openChanges")) {
             intents.push(ShellIntent::Git(
                 crate::intents::git::Intent::OpenTabChanges {
                     project: menu.project.clone(),
@@ -2341,7 +2487,12 @@ fn tab_menu(
                 },
             ));
         }
-        if menu_item(ui, surfaces.text("git.fileHistory")) {
+        if menu_item(
+            ui,
+            entries,
+            Some(Lucide::History),
+            surfaces.text("git.fileHistory"),
+        ) {
             intents.push(ShellIntent::Git(
                 crate::intents::git::Intent::OpenFileHistory {
                     project: menu.project.clone(),
@@ -2350,12 +2501,13 @@ fn tab_menu(
             ));
         }
         if surfaces.can_reopen_with(path) {
-            ui.menu_button(surfaces.text("tab.reopenEditorWith"), |ui| {
+            let reopen = surfaces.text("tab.reopenEditorWith");
+            entries.submenu(ui, ui_menu::Item::new(&reopen), |ui, entries| {
                 for (key, preview) in [
                     ("explorer.openWithEditor", false),
                     ("explorer.openWithPreview", true),
                 ] {
-                    if menu_item(ui, surfaces.text(key)) {
+                    if menu_item(ui, entries, None, surfaces.text(key)) {
                         intents.push(ShellIntent::Preview(
                             crate::intents::preview::Intent::ReopenWith {
                                 path: path.clone(),
@@ -2367,17 +2519,29 @@ fn tab_menu(
             });
         }
     }
-    ui.separator();
-    split_menu(ui, menu.pane, &tab.id, surfaces, intents);
-    ui.separator();
+    ui_menu::separator(ui);
+    split_menu(ui, entries, menu.pane, &tab.id, surfaces, intents);
+    ui_menu::separator(ui);
     let move_to = |target| ShellIntent::MoveTabToWindow {
         tab: tab.id.clone(),
         target,
     };
-    if menu_item(ui, surfaces.text("tab.moveToNewWindow")) {
+    if menu_item(
+        ui,
+        entries,
+        Some(Lucide::AppWindow),
+        surfaces.text("tab.moveToNewWindow"),
+    ) {
         intents.push(move_to(TabWindowTarget::NewAuxiliary));
     }
-    if menu.window.is_some() && menu_item(ui, surfaces.text("tab.moveToMainWindow")) {
+    if menu.window.is_some()
+        && menu_item(
+            ui,
+            entries,
+            Some(Lucide::ArrowLeftToLine),
+            surfaces.text("tab.moveToMainWindow"),
+        )
+    {
         intents.push(move_to(TabWindowTarget::Main));
     }
     for slot in menu
@@ -2390,7 +2554,7 @@ fn tab_menu(
             "tab.moveToWindowNumbered",
             &[("slot", slot.to_string().as_str())],
         );
-        if menu_item(ui, label) {
+        if menu_item(ui, entries, None, label) {
             intents.push(move_to(TabWindowTarget::Existing { slot }));
         }
     }
@@ -2399,11 +2563,17 @@ fn tab_menu(
 /// The tab bar's empty-space menu (`tab-bar-context-menu.tsx`, `buildTabBarMenuItems`).
 fn tab_bar_menu(
     ui: &mut Ui,
+    entries: &mut ui_menu::Menu,
     menu: &TabMenuContext<'_>,
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
 ) {
-    if menu_item(ui, surfaces.text("tab.newUntitledFile")) {
+    if menu_item(
+        ui,
+        entries,
+        Some(Lucide::FilePlus),
+        surfaces.text("tab.newUntitledFile"),
+    ) {
         intents.push(ShellIntent::Editor(
             crate::intents::editor::Intent::NewUntitled {
                 project: menu.project.clone(),
@@ -2411,7 +2581,12 @@ fn tab_bar_menu(
             },
         ));
     }
-    if menu_item(ui, surfaces.text("tab.newTerminal")) {
+    if menu_item(
+        ui,
+        entries,
+        Some(Lucide::Terminal),
+        surfaces.text("tab.newTerminal"),
+    ) {
         intents.push(ShellIntent::TerminalAgent(
             crate::intents::terminal_agent::Intent::NewTerminal {
                 project: menu.project.clone(),
@@ -2420,23 +2595,33 @@ fn tab_bar_menu(
         ));
     }
     if menu.has_closed_tabs {
-        ui.separator();
-        if menu_item(ui, surfaces.text("keymap.reopenClosedTab")) {
+        ui_menu::separator(ui);
+        if menu_item(
+            ui,
+            entries,
+            Some(Lucide::RotateCcw),
+            surfaces.text("keymap.reopenClosedTab"),
+        ) {
             intents.push(ShellIntent::Mutate(ShellMutation::ReopenClosed(
                 menu.project.clone(),
             )));
         }
     }
     if !menu.tabs.is_empty() {
-        ui.separator();
-        close_saved_and_all(ui, menu, surfaces, intents);
+        ui_menu::separator(ui);
+        close_saved_and_all(ui, entries, menu, surfaces, intents);
     }
     if let Some(active) = menu.active {
-        ui.separator();
-        split_menu(ui, menu.pane, active, surfaces, intents);
+        ui_menu::separator(ui);
+        split_menu(ui, entries, menu.pane, active, surfaces, intents);
     }
-    ui.separator();
-    if menu_item(ui, surfaces.text("tab.openWelcome")) {
+    ui_menu::separator(ui);
+    if menu_item(
+        ui,
+        entries,
+        Some(Lucide::Sparkles),
+        surfaces.text("tab.openWelcome"),
+    ) {
         intents.push(ShellIntent::OpenWelcome {
             project: menu.project.clone(),
             pane: menu.pane.clone(),
@@ -2452,38 +2637,185 @@ fn relative_path<'a>(root: &str, path: &'a str) -> &'a str {
         .unwrap_or(path)
 }
 
+fn paint_lucide_keyboard(painter: &Painter, rect: Rect, color: Color32) {
+    let scale = rect.width() / LUCIDE_VIEWBOX;
+    let point = |[x, y]: [f32; 2]| rect.min + vec2(x, y) * scale;
+    let stroke = Stroke::new(LUCIDE_STROKE * scale, color);
+    let [x, y, width, height, radius] = LUCIDE_KEYBOARD_FRAME;
+    painter.rect_stroke(
+        Rect::from_min_size(point([x, y]), vec2(width, height) * scale),
+        radius * scale,
+        stroke,
+        egui::StrokeKind::Middle,
+    );
+    painter.line_segment(LUCIDE_KEYBOARD_SPACE.map(point), stroke);
+    for cap in LUCIDE_KEYBOARD_KEYS.iter().chain(&LUCIDE_KEYBOARD_SPACE) {
+        painter.circle_filled(point(*cap), stroke.width / 2.0, color);
+    }
+}
+
+fn welcome_card_title(ui: &mut Ui, title: &str, color: Color32) {
+    let (row, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), WELCOME_CARD_ICON_SIZE),
+        Sense::hover(),
+    );
+    let icon = Rect::from_min_size(row.min, Vec2::splat(WELCOME_CARD_ICON_SIZE));
+    paint_lucide_keyboard(ui.painter(), icon, color);
+    let half = WELCOME_CARD_TITLE_SIZE / 2.0;
+    let text = Rect::from_min_max(
+        pos2(icon.right() + WELCOME_CARD_ICON_GAP, row.center().y - half),
+        pos2(row.right(), row.center().y + half),
+    );
+    let mut title_ui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(text)
+            .layout(Layout::left_to_right(Align::Min)),
+    );
+    let family = crate::font_families::semibold(&title_ui);
+    title_ui.add(
+        egui::Label::new(
+            RichText::new(title)
+                .size(WELCOME_CARD_TITLE_SIZE)
+                .line_height(Some(WELCOME_CARD_TITLE_SIZE))
+                .family(family)
+                .color(color),
+        )
+        .truncate(),
+    );
+}
+
+fn welcome_shortcut_grid(ui: &mut Ui, shortcuts: &[WelcomeShortcutRow], colors: ShellColors) {
+    let columns = WELCOME_SHORTCUT_COLUMNS as f32;
+    let cell =
+        ((ui.available_width() - WELCOME_SHORTCUT_COLUMN_GAP * (columns - 1.0)) / columns).max(0.0);
+    let text = |value: &str, color: Color32| {
+        RichText::new(value)
+            .size(WELCOME_SHORTCUT_FONT_SIZE)
+            .line_height(Some(WELCOME_SHORTCUT_LINE_HEIGHT))
+            .color(color)
+    };
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = WELCOME_SHORTCUT_ROW_GAP;
+        for row in shortcuts.chunks(WELCOME_SHORTCUT_COLUMNS) {
+            let height = vec2(ui.available_width(), WELCOME_SHORTCUT_LINE_HEIGHT);
+            ui.allocate_ui_with_layout(height, Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = WELCOME_SHORTCUT_COLUMN_GAP;
+                for shortcut in row {
+                    ui.allocate_ui_with_layout(
+                        vec2(cell, WELCOME_SHORTCUT_LINE_HEIGHT),
+                        Layout::right_to_left(Align::Center),
+                        |ui| {
+                            ui.set_min_size(vec2(cell, WELCOME_SHORTCUT_LINE_HEIGHT));
+                            ui.spacing_mut().item_spacing.x = WELCOME_SHORTCUT_GAP;
+                            ui.label(
+                                text(
+                                    &shortcut.label,
+                                    colors
+                                        .foreground
+                                        .gamma_multiply(WELCOME_SHORTCUT_KEY_OPACITY),
+                                )
+                                .monospace(),
+                            );
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                ui.add(
+                                    egui::Label::new(text(&shortcut.description, colors.muted))
+                                        .truncate(),
+                                );
+                            });
+                        },
+                    );
+                }
+            });
+        }
+    });
+}
+
 fn welcome_recent_row(
     ui: &mut Ui,
     project: &WelcomeRecent,
+    truncate_name: bool,
     surfaces: &impl ShellSurfaces,
     colors: ShellColors,
     intents: &mut Vec<ShellIntent>,
 ) -> bool {
+    let width = ui.available_width();
     let mut detail = String::new();
     if project.root_missing {
         detail.push_str(&surfaces.text("app.recentProjectRootMissing"));
         detail.push(' ');
     }
     detail.push_str(&project.root);
-    let mut job = egui::text::LayoutJob::default();
-    job.append(
+    let warning_space = if project.root_missing {
+        WELCOME_ROOT_MISSING_ICON_SIZE + WELCOME_ROOT_MISSING_ICON_GAP
+    } else {
+        0.0
+    };
+    let layout = |text: &str, style: egui::TextStyle, color, wrap| {
+        let mut job = egui::text::LayoutJob::single_section(
+            text.to_owned(),
+            egui::TextFormat::simple(style.resolve(ui.style()), color),
+        );
+        job.wrap = wrap;
+        ui.painter().layout_job(job)
+    };
+    let name_wrap = if truncate_name {
+        egui::text::TextWrapping::truncate_at_width(width)
+    } else {
+        egui::text::TextWrapping::wrap_at_width(width)
+    };
+    let name = layout(
         &project.name,
-        0.0,
-        egui::TextFormat::simple(egui::TextStyle::Body.resolve(ui.style()), colors.foreground),
+        egui::TextStyle::Body,
+        colors.foreground,
+        name_wrap,
     );
-    job.append(
-        &format!("\n{detail}"),
-        0.0,
-        egui::TextFormat::simple(egui::TextStyle::Small.resolve(ui.style()), colors.muted),
+    let detail_galley = layout(
+        &detail,
+        egui::TextStyle::Small,
+        colors.muted,
+        egui::text::TextWrapping::truncate_at_width((width - warning_space).max(0.0)),
     );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width());
+    let content = Id::new(WELCOME_RECENT_CONTENT_ATOM);
+    let content_size = vec2(width, name.size().y + detail_galley.size().y);
     let response = ui
-        .add_enabled(
-            !project.root_missing,
-            egui::Button::new(job)
+        .add_enabled_ui(!project.root_missing, |ui| {
+            let row = egui::Button::new(egui::Atom::custom(content, content_size))
                 .frame(false)
-                .min_size(vec2(ui.available_width(), 0.0)),
-        )
+                .min_size(vec2(width, 0.0))
+                .atom_ui(ui);
+            if let Some(rect) = row.rect(content) {
+                let painter = ui.painter();
+                let detail_top = rect.top() + name.size().y;
+                painter.galley(rect.min, name.clone(), colors.foreground);
+                if project.root_missing {
+                    crate::lucide_icons::paint(
+                        painter,
+                        Rect::from_min_size(
+                            pos2(
+                                rect.left(),
+                                detail_top
+                                    + (detail_galley.size().y - WELCOME_ROOT_MISSING_ICON_SIZE)
+                                        / 2.0,
+                            ),
+                            Vec2::splat(WELCOME_ROOT_MISSING_ICON_SIZE),
+                        ),
+                        Lucide::TriangleAlert,
+                        colors.muted,
+                    );
+                }
+                painter.galley(
+                    pos2(rect.left() + warning_space, detail_top),
+                    detail_galley.clone(),
+                    colors.muted,
+                );
+            }
+            row.response
+        })
+        .inner;
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(format!("{}\n{detail}", project.name));
+    });
+    let response = response
         .on_hover_text(&project.root)
         .on_disabled_hover_text(&project.root);
     let clicked = response.clicked();

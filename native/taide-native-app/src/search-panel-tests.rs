@@ -7,6 +7,7 @@ use super::*;
 
 const SCREEN: egui::Vec2 = egui::vec2(320.0, 480.0);
 const FRAME_SECONDS: f64 = 1.0 / 60.0;
+const DIALOG_EXIT_SECONDS: f64 = 0.3;
 const DEBOUNCE_MS: u32 = 300;
 const BEFORE_DEBOUNCE_SECONDS: f64 = 0.2;
 const AFTER_DEBOUNCE_SECONDS: f64 = 0.4;
@@ -980,12 +981,12 @@ fn 모두_바꾸기는_표시_결과와_같은_입력에서만_켜지고_확인�
         repeat: false,
         modifiers: Modifiers::NONE,
     }]);
-    harness.frame(Vec::new());
+    harness.wait(DIALOG_EXIT_SECONDS);
     assert!(!harness.texts().contains(&description));
     harness.click("search.replaceAll");
-    harness.frame(Vec::new());
+    harness.wait(DIALOG_EXIT_SECONDS);
     harness.click("common.cancel");
-    harness.frame(Vec::new());
+    harness.wait(DIALOG_EXIT_SECONDS);
     assert!(!harness.texts().contains(&description));
     assert!(harness.replaces.is_empty());
 
@@ -997,7 +998,7 @@ fn 모두_바꾸기는_표시_결과와_같은_입력에서만_켜지고_확인�
     assert_eq!(replace.paths, Some(vec!["/repo/a.txt".to_owned()]));
     assert_eq!(replace.replacement, "pin");
     assert_eq!(replace.query, harness.runs[0].query);
-    harness.frame(Vec::new());
+    harness.wait(DIALOG_EXIT_SECONDS);
     assert!(!harness.texts().contains(&description));
     assert_eq!(harness.node(&replace_all).map(|node| node.2), Some(true));
 

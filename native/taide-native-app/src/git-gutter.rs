@@ -11,42 +11,40 @@ use taide_native_editor::decoration::{
 };
 use taide_native_editor::document::DocumentSnapshot;
 
+use taide_native_ui::ui_dialog;
+
 use crate::git_conflict::Region;
 use crate::presentation;
 
 const DECORATION_Z_ORDER: u8 = 0;
-const DIALOG_MAX_WIDTH: f32 = 512.0;
 
-/// An `AlertDialog`: title, description and buttons in order with focus starting on the first
-/// (Cancel); Escape answers the first and an outside click is ignored. Answers the pressed index.
+/// An `AlertDialog` on the shared [`ui_dialog::alert_retained`]: Cancel first and focused, then
+/// the actions with their `variant`; Escape answers Cancel and an outside click is ignored.
+/// Answers 0 for Cancel and `index + 1` for an action.
 pub(crate) fn alert(
     context: &egui::Context,
     id: egui::Id,
     (title, description): (&str, &str),
-    buttons: &[String],
+    cancel: &str,
+    actions: &[(&str, ui_dialog::Variant)],
 ) -> Option<usize> {
-    let response = egui::Modal::new(id).show(context, |ui| {
-        ui.set_max_width(DIALOG_MAX_WIDTH);
-        ui.heading(title);
-        ui.label(description);
-        ui.horizontal(|ui| {
-            let pressed = buttons
-                .iter()
-                .map(|label| ui.button(label))
-                .collect::<Vec<_>>();
-            if let Some(first) = pressed.first()
-                && !pressed.iter().any(egui::Response::has_focus)
-            {
-                first.request_focus();
-            }
-            pressed.iter().position(egui::Response::clicked)
-        })
-        .inner
-    });
-    let is_escaped = response.is_top_modal
-        && !response.any_popup_open
-        && context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-    response.inner.or(is_escaped.then_some(0))
+    let shown = ui_dialog::alert_retained(
+        context,
+        id,
+        &ui_dialog::Alert {
+            title,
+            description,
+            cancel,
+            actions,
+            size: ui_dialog::Size::Default,
+        },
+        &taide_native_ui::ui_tokens::Tokens::resolve(context),
+        true,
+    );
+    shown.choice.map(|choice| match choice {
+        ui_dialog::AlertChoice::Cancel | ui_dialog::AlertChoice::Escape => 0,
+        ui_dialog::AlertChoice::Action(index) => index + 1,
+    })
 }
 
 /// Theme colors of the file editor's git surfaces (`global.css` gutter, conflict and blame
@@ -246,6 +244,12 @@ impl Editors {
     /// The editor drawing `tab` in `pane`, if that is the pane's current file.
     pub(crate) fn of_tab(&mut self, pane: &PaneId, tab: &TabId) -> Option<&mut Editor> {
         self.panes.get_mut(pane).filter(|editor| editor.tab == *tab)
+    }
+
+    /// Forgets the editors of the reloaded panes, like a reloaded window: blame, the hunk discard
+    /// and conflict dialogs and the compare dialog go, and the next frame starts each one over.
+    pub(crate) fn remount(&mut self, is_reloaded: impl Fn(&PaneId) -> bool) {
+        self.panes.retain(|pane, _| !is_reloaded(pane));
     }
 
     /// Ends a frame: forgets editors that did not draw, like an unmounted pane.

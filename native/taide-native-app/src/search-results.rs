@@ -20,8 +20,6 @@ const OVERSCAN: usize = 12;
 const TEXT_SIZE: f32 = 12.0;
 const PADDING: f32 = 8.0;
 const GAP: f32 = 4.0;
-const CHEVRON_SIZE: f32 = 12.0;
-const FILE_ICON_SIZE: f32 = 14.0;
 const CHECKBOX_SIZE: f32 = taide_native_ui::ui_checkbox::SIZE;
 const MATCH_INDENT: f32 = 32.0;
 const LINE_NUMBER_WIDTH: f32 = 24.0;
@@ -337,80 +335,28 @@ where
                         let button = ui.interact(button_rect, id.with(&key), Sense::click());
                         let count = entry.matches.len().to_string();
                         let label = format!("{name} {} {count}", entry.path);
-                        button.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::WidgetType::Button,
-                                ui.is_enabled(),
-                                &label,
-                            )
-                        });
-                        ui.ctx().accesskit_node_builder(button.id, |node| {
-                            node.set_expanded(!collapsed)
-                        });
-                        let chevron = Rect::from_center_size(
-                            pos2(left + CHEVRON_SIZE / 2.0, rect.center().y),
-                            vec2(CHEVRON_SIZE, CHEVRON_SIZE),
-                        );
-                        PaintIcon::<Glyph>::paint(
-                            icons,
-                            ui,
-                            chevron,
-                            Glyph::ChevronRight,
-                            colors.foreground,
-                            if collapsed {
-                                0.0
-                            } else {
-                                std::f32::consts::FRAC_PI_2
-                            },
-                        )?;
+                        crate::file_group_header::describe(ui, &button, &label, !collapsed);
                         let (glyph, color) = crate::problems_icons::file(name);
-                        let file_icon = Rect::from_center_size(
-                            pos2(
-                                chevron.right() + GAP + FILE_ICON_SIZE / 2.0,
-                                rect.center().y,
-                            ),
-                            vec2(FILE_ICON_SIZE, FILE_ICON_SIZE),
-                        );
-                        PaintIcon::<Glyph>::paint(
-                            icons,
+                        crate::file_group_header::paint(
                             ui,
-                            file_icon,
-                            glyph,
-                            appearance.file_color(color),
-                            0.0,
-                        )?;
-                        let font = FontId::proportional(TEXT_SIZE);
-                        let count_width = ui
-                            .painter()
-                            .layout_no_wrap(count.clone(), font.clone(), colors.muted)
-                            .size()
-                            .x;
-                        let right = rect.right() - PADDING;
-                        ui.painter().text(
-                            pos2(right, rect.center().y),
-                            egui::Align2::RIGHT_CENTER,
-                            &count,
-                            font.clone(),
-                            colors.muted,
-                        );
-                        let mut content = Rect::from_min_max(
-                            pos2(file_icon.right() + GAP, rect.top()),
-                            pos2(
-                                (right - count_width - GAP).max(file_icon.right()),
-                                rect.bottom(),
+                            Rect::from_min_max(
+                                pos2(left, rect.top()),
+                                pos2(rect.right() - PADDING, rect.bottom()),
                             ),
-                        );
-                        let name_width = paint_line(
-                            ui,
-                            content,
-                            text_job(
+                            &crate::file_group_header::Header {
                                 name,
-                                FontId::new(TEXT_SIZE, taide_native_ui::font_families::medium(ui)),
-                                colors.foreground,
-                            ),
-                        );
-                        content.min.x = (content.min.x + name_width + GAP).min(content.max.x);
-                        paint_line(ui, content, text_job(&entry.path, font, colors.muted));
+                                path: &entry.path,
+                                count: entry.matches.len(),
+                                is_expanded: !collapsed,
+                                file_icon: glyph,
+                                file_color: appearance.file_color(color),
+                            },
+                            &crate::file_group_header::Colors {
+                                foreground: colors.foreground,
+                                muted: colors.muted,
+                            },
+                            icons,
+                        )?;
                         if activated(ui, &button) {
                             actions.push(Action::Toggle(entry.path.clone()));
                         }

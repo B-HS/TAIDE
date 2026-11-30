@@ -33,9 +33,6 @@ pub(crate) struct Appearance {
     pub selected: Color32,
     pub focused: Color32,
     pub hover: Color32,
-    pub menu: Color32,
-    pub menu_border: Color32,
-    pub menu_hover: Color32,
 }
 
 impl Appearance {
@@ -53,9 +50,6 @@ impl Appearance {
             selected: color("explorer.itemSelected")?,
             focused: color("explorer.itemFocused")?,
             hover: color("explorer.itemHover")?,
-            menu: color("menu.background")?,
-            menu_border: color("menu.border")?,
-            menu_hover: color("menu.itemHover")?,
         })
     }
 }

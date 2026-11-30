@@ -7,6 +7,8 @@ pub use compatibility::{Appearance, Editor, Output};
 use eframe::egui;
 #[cfg(test)]
 use std::time::Instant;
+#[cfg(test)]
+use taide_native_ui::{ui_dialog, ui_tokens};
 
 #[cfg(test)]
 mod compatibility {

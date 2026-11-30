@@ -1,0 +1,958 @@
+use std::collections::HashSet;
+use std::time::Duration;
+
+use egui::containers::menu::{MenuState, SubMenu, menu_style};
+use egui::{
+    Color32, Event, FontId, Frame, Galley, Id, InnerResponse, Key, Popup, Rect, Response, Sense,
+    Shadow, Stroke, Style, Ui, UiBuilder, Vec2, Widget, WidgetInfo, WidgetType, accesskit, pos2,
+    vec2,
+};
+use std::sync::Arc;
+
+use crate::lucide_icons::{self, Lucide};
+use crate::ui_tokens::{BORDER_WIDTH, DISABLED_OPACITY, RADIUS_MD, RADIUS_SM, Tokens};
+
+pub const MIN_WIDTH: f32 = 128.0;
+pub const SIDE_OFFSET: f32 = 4.0;
+pub const PADDING: i8 = 4;
+pub const ITEM_PADDING: Vec2 = vec2(8.0, 6.0);
+pub const ITEM_GAP: f32 = 8.0;
+pub const FONT_SIZE: f32 = 14.0;
+pub const LINE_HEIGHT: f32 = 20.0;
+/// One item row: `py-1.5` around a `text-sm` line.
+pub const HEIGHT: f32 = ITEM_PADDING.y * 2.0 + LINE_HEIGHT;
+pub const ICON_SIZE: f32 = 16.0;
+pub const INSET: f32 = 32.0;
+pub const SHORTCUT_FONT_SIZE: f32 = 12.0;
+pub const SHORTCUT_LETTER_SPACING: f32 = SHORTCUT_FONT_SIZE * 0.1;
+pub const SEPARATOR_MARGIN: f32 = 4.0;
+pub const SEPARATOR_HEIGHT: f32 = 1.0;
+pub const DESTRUCTIVE_FOCUS_OPACITY: f32 = 0.1;
+pub const SEARCH_TIMEOUT: Duration = Duration::from_secs(1);
+const SHADOW_OFFSET: [i8; 2] = [0, 2];
+const SHADOW_BLUR: u8 = 8;
+const SUB_SHADOW_OFFSET: [i8; 2] = [0, 8];
+const SUB_SHADOW_BLUR: u8 = 24;
+const SIDES: f32 = 2.0;
+const CONTENT_CHROME: f32 = (PADDING as f32 + BORDER_WIDTH) * SIDES;
+const OWNER_SALT: &str = "menu-keyboard-owner";
+const SUBMENU_OWNER_SALT: &str = "submenu-keyboard-owner";
+
+/// The `ContextMenuContent`/`DropdownMenuContent` chrome: `bg-menu-background`, a 1px
+/// `menu-border`, `rounded-md`, `p-1` and `shadow-overlay` (`shadow-overlay-lg` for a submenu).
+pub fn frame(tokens: &Tokens, is_sub: bool) -> Frame {
+    Frame::NONE
+        .fill(tokens.menu_background)
+        .stroke(Stroke::new(BORDER_WIDTH, tokens.menu_border))
+        .shadow(shadow(tokens, is_sub))
+        .corner_radius(RADIUS_MD)
+        .inner_margin(PADDING)
+}
+
+fn shadow(tokens: &Tokens, is_sub: bool) -> Shadow {
+    let (offset, blur) = if is_sub {
+        (SUB_SHADOW_OFFSET, SUB_SHADOW_BLUR)
+    } else {
+        (SHADOW_OFFSET, SHADOW_BLUR)
+    };
+    Shadow {
+        offset,
+        blur,
+        spread: 0,
+        color: tokens.shadow,
+    }
+}
+
+/// The menu style: egui's menu defaults, adjacent items, and the submenu chrome egui derives
+/// from the style (`Frame::menu`).
+pub fn style(tokens: Tokens) -> impl Fn(&mut Style) + Send + Sync + 'static {
+    move |style| {
+        menu_style(style);
+        style.spacing.item_spacing.y = 0.0;
+        style.spacing.menu_margin = egui::Margin::same(PADDING);
+        style.visuals.window_fill = tokens.menu_background;
+        style.visuals.window_stroke = Stroke::new(BORDER_WIDTH, tokens.menu_border);
+        style.visuals.menu_corner_radius = RADIUS_MD.into();
+        style.visuals.popup_shadow = shadow(&tokens, true);
+    }
+}
+
+/// Applies the menu chrome and style to an egui popup.
+pub fn popup<'a>(popup: Popup<'a>, tokens: &Tokens) -> Popup<'a> {
+    popup.style(style(*tokens)).frame(frame(tokens, false))
+}
+
+/// `Response::context_menu` with the shared menu chrome and keyboard behavior.
+pub fn context_menu<R>(
+    response: &Response,
+    add: impl FnOnce(&mut Ui, &mut Menu) -> R,
+) -> Option<InnerResponse<R>> {
+    let tokens = Tokens::resolve(&response.ctx);
+    popup(Popup::context_menu(response), &tokens).show(|ui| content(ui, add))
+}
+
+/// A trigger's dropdown (`Popup::menu`) with the shared menu chrome, the `DropdownMenuContent`
+/// `sideOffset` and keyboard behavior.
+pub fn dropdown<R>(
+    menu: Popup<'_>,
+    add: impl FnOnce(&mut Ui, &mut Menu) -> R,
+) -> Option<InnerResponse<R>> {
+    let tokens = Tokens::resolve(menu.ctx());
+    popup(menu.gap(SIDE_OFFSET), &tokens).show(|ui| content(ui, add))
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Variant {
+    #[default]
+    Default,
+    Destructive,
+}
+
+/// One `ContextMenuItem`/`DropdownMenuItem` (or a `SubTrigger` when drawn by [`submenu`]).
+#[derive(Clone, Copy)]
+pub struct Item<'a> {
+    label: &'a str,
+    icon: Option<Lucide>,
+    shortcut: Option<&'a str>,
+    variant: Variant,
+    inset: bool,
+    enabled: bool,
+    is_open: bool,
+    is_trigger: bool,
+}
+
+impl<'a> Item<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self {
+            label,
+            icon: None,
+            shortcut: None,
+            variant: Variant::Default,
+            inset: false,
+            enabled: true,
+            is_open: false,
+            is_trigger: false,
+        }
+    }
+
+    pub fn icon(self, icon: Lucide) -> Self {
+        Self {
+            icon: Some(icon),
+            ..self
+        }
+    }
+
+    pub fn icon_if(self, icon: Option<Lucide>) -> Self {
+        Self { icon, ..self }
+    }
+
+    pub fn shortcut(self, shortcut: &'a str) -> Self {
+        Self {
+            shortcut: Some(shortcut),
+            ..self
+        }
+    }
+
+    pub fn destructive(self) -> Self {
+        Self {
+            variant: Variant::Destructive,
+            ..self
+        }
+    }
+
+    pub fn inset(self) -> Self {
+        Self {
+            inset: true,
+            ..self
+        }
+    }
+
+    pub fn enabled(self, enabled: bool) -> Self {
+        Self { enabled, ..self }
+    }
+
+    pub fn label(&self) -> &'a str {
+        self.label
+    }
+}
+
+fn shortcut_galley(ui: &Ui, text: &str) -> Arc<Galley> {
+    let job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat {
+            font_id: FontId::proportional(SHORTCUT_FONT_SIZE),
+            color: Color32::PLACEHOLDER,
+            extra_letter_spacing: SHORTCUT_LETTER_SPACING,
+            ..Default::default()
+        },
+    );
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+struct Layout {
+    label: Arc<Galley>,
+    shortcut: Option<Arc<Galley>>,
+    left: f32,
+    desired: Vec2,
+}
+
+impl Item<'_> {
+    fn layout(&self, ui: &Ui) -> Layout {
+        let label = ui.painter().layout_no_wrap(
+            self.label.replace(['\n', '\r'], " "),
+            FontId::proportional(FONT_SIZE),
+            Color32::PLACEHOLDER,
+        );
+        let shortcut = self.shortcut.map(|text| shortcut_galley(ui, text));
+        let left = if self.inset { INSET } else { ITEM_PADDING.x };
+        let icon_width = self.icon.map_or(0.0, |_| ICON_SIZE + ITEM_GAP);
+        let trailing = match (&shortcut, self.is_trigger) {
+            (Some(galley), _) => ITEM_GAP + galley.size().x,
+            (None, true) => ITEM_GAP + ICON_SIZE,
+            (None, false) => 0.0,
+        };
+        let desired = vec2(
+            left + icon_width + label.size().x + trailing + ITEM_PADDING.x,
+            HEIGHT,
+        );
+        Layout {
+            label,
+            shortcut,
+            left,
+            desired,
+        }
+    }
+
+    /// The width this item needs, for consumers that size their own rows.
+    pub fn width(&self, ui: &Ui) -> f32 {
+        self.layout(ui).desired.x
+    }
+}
+
+impl Widget for Item<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let layout = self.layout(ui);
+        let (rect, response) = ui.allocate_at_least(layout.desired, Sense::click());
+        let enabled = ui.is_enabled();
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, self.label));
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(accesskit::Role::MenuItem);
+        });
+        paint_layout(ui, rect, &response, &self, layout);
+        response
+    }
+}
+
+/// Paints `item` into a row the consumer allocated and interacts with itself (a virtualized
+/// list), highlighted while `response` is hovered or focused.
+pub fn paint(ui: &Ui, rect: Rect, response: &Response, item: &Item<'_>) {
+    paint_layout(ui, rect, response, item, item.layout(ui));
+}
+
+fn paint_layout(ui: &Ui, rect: Rect, response: &Response, item: &Item<'_>, layout: Layout) {
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let tokens = Tokens::resolve(ui.ctx());
+    let enabled = ui.is_enabled() && item.enabled;
+    let fade = if ui.is_enabled() && !item.enabled {
+        DISABLED_OPACITY
+    } else {
+        1.0
+    };
+    let is_destructive = item.variant == Variant::Destructive;
+    let is_highlighted = enabled && (response.hovered() || response.has_focus() || item.is_open);
+    if is_highlighted {
+        let fill = if is_destructive {
+            tokens.destructive.gamma_multiply(DESTRUCTIVE_FOCUS_OPACITY)
+        } else {
+            tokens.menu_item_hover
+        };
+        ui.painter().rect_filled(rect, RADIUS_SM, fill);
+    }
+    let (text, icon) = if is_destructive {
+        (tokens.destructive, tokens.destructive)
+    } else {
+        (tokens.foreground, tokens.muted_foreground)
+    };
+    let (text, icon, muted) = (
+        text.gamma_multiply(fade),
+        icon.gamma_multiply(fade),
+        tokens.muted_foreground.gamma_multiply(fade),
+    );
+    let Layout {
+        label,
+        shortcut,
+        left,
+        ..
+    } = layout;
+    {
+        let painter = ui.painter();
+        let mut x = rect.left() + left;
+        if let Some(lucide) = item.icon {
+            lucide_icons::paint(
+                painter,
+                Rect::from_min_size(
+                    pos2(x, rect.center().y - ICON_SIZE / 2.0),
+                    Vec2::splat(ICON_SIZE),
+                ),
+                lucide,
+                icon,
+            );
+            x += ICON_SIZE + ITEM_GAP;
+        }
+        painter.galley(pos2(x, rect.center().y - label.size().y / 2.0), label, text);
+        let right = rect.right() - ITEM_PADDING.x;
+        if let Some(galley) = shortcut {
+            painter.galley(
+                pos2(
+                    right - galley.size().x,
+                    rect.center().y - galley.size().y / 2.0,
+                ),
+                galley,
+                muted,
+            );
+        } else if item.is_trigger {
+            lucide_icons::paint(
+                painter,
+                Rect::from_min_size(
+                    pos2(right - ICON_SIZE, rect.center().y - ICON_SIZE / 2.0),
+                    Vec2::splat(ICON_SIZE),
+                ),
+                Lucide::ChevronRight,
+                muted,
+            );
+        }
+    }
+}
+
+/// Draws a menu item; a disabled item is drawn through the disabled painter (egui
+/// `disabled_alpha`, 50% like `opacity-50`) and does not take pointer or focus.
+pub fn item(ui: &mut Ui, item: Item<'_>) -> Response {
+    ui.add_enabled(item.enabled, item)
+}
+
+/// `ContextMenuSeparator`: 1px `menu-separator`, 4px above and below, bleeding over the 4px
+/// content padding.
+pub fn separator(ui: &mut Ui) -> Response {
+    let tokens = Tokens::resolve(ui.ctx());
+    let (rect, response) = ui.allocate_at_least(
+        vec2(0.0, SEPARATOR_MARGIN * 2.0 + SEPARATOR_HEIGHT),
+        Sense::hover(),
+    );
+    let line = Rect::from_center_size(rect.center(), vec2(rect.width(), SEPARATOR_HEIGHT))
+        .expand2(vec2(SEPARATOR_MARGIN, 0.0));
+    ui.painter().rect_filled(line, 0.0, tokens.menu_separator);
+    response.widget_info(|| WidgetInfo::new(WidgetType::Other));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(accesskit::Role::Splitter);
+        node.set_orientation(accesskit::Orientation::Horizontal);
+    });
+    response
+}
+
+/// `DropdownMenuLabel`: `px-2 py-1.5` text in `font` over `line_height`.
+pub fn label(ui: &mut Ui, text: &str, font: FontId, line_height: f32) -> Response {
+    let tokens = Tokens::resolve(ui.ctx());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, tokens.foreground);
+    let (rect, response) = ui.allocate_at_least(
+        vec2(
+            galley.size().x + ITEM_PADDING.x * 2.0,
+            line_height + ITEM_PADDING.y * 2.0,
+        ),
+        Sense::hover(),
+    );
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    ui.painter().galley(
+        pos2(
+            rect.left() + ITEM_PADDING.x,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        tokens.foreground,
+    );
+    response
+}
+
+/// The default `DropdownMenuLabel` font: `text-sm font-medium`.
+pub fn label_font(ui: &Ui) -> FontId {
+    FontId::new(FONT_SIZE, crate::font_families::medium(ui))
+}
+
+/// A `SubTrigger` with its `SubContent`. `open_override` forces the open state this pass (for
+/// keyboard opening); otherwise egui's hover and click rules decide.
+pub fn submenu<R>(
+    ui: &mut Ui,
+    trigger: Item<'_>,
+    open_override: Option<bool>,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> (Response, Option<InnerResponse<R>>) {
+    let id = ui.next_auto_id();
+    let is_open = open_override.unwrap_or_else(|| {
+        MenuState::from_ui(ui, |state, _| {
+            state.open_item == Some(SubMenu::id_from_widget_id(id))
+        })
+    });
+    let response = item(
+        ui,
+        Item {
+            is_open,
+            is_trigger: true,
+            ..trigger
+        },
+    );
+    let popup = SubMenu::new()
+        .open_override(open_override)
+        .show(ui, &response, content);
+    (response, popup)
+}
+
+/// Typeahead state of one menu level (Radix `useTypeahead`): the query typed within
+/// [`SEARCH_TIMEOUT`] and the Space presses it swallows.
+#[derive(Clone, Default)]
+pub struct Search {
+    query: String,
+    expires_at: f64,
+    frame: Option<u64>,
+    before_events: Option<(String, f64)>,
+    suppressed_space: HashSet<usize>,
+}
+
+/// Consumes the first pressed key among `keys`, with whatever modifiers it was pressed.
+pub fn consume_key(ui: &Ui, keys: &[Key]) -> bool {
+    ui.input_mut(|input| {
+        let key = input.events.iter().find_map(|event| {
+            if let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+                && keys.contains(key)
+            {
+                return Some((*modifiers, *key));
+            }
+            None
+        });
+        key.is_some_and(|(modifiers, key)| input.consume_key(modifiers, key))
+    })
+}
+
+/// Runs before the level's items: restores the query of an earlier pass of this frame, expires
+/// it, and removes the Space presses that continue a query so they do not activate an item.
+pub fn prepare_search(ui: &Ui, owner: Id, items: &[Id], search: &mut Search) {
+    search.suppressed_space.clear();
+    let frame = ui.ctx().cumulative_frame_nr();
+    if search.frame == Some(frame) {
+        if let Some((query, expires_at)) = &search.before_events {
+            search.query.clone_from(query);
+            search.expires_at = *expires_at;
+        }
+    } else {
+        search.frame = Some(frame);
+        search.before_events = Some((search.query.clone(), search.expires_at));
+    }
+    let time = ui.input(|input| input.time);
+    if time >= search.expires_at {
+        search.query.clear();
+    }
+    if !ui.is_enabled() || !ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
+        return;
+    }
+    if !search.query.is_empty() {
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64((search.expires_at - time).max(0.0)));
+    }
+    let (raw, events) = ui.input(|input| (input.raw.events.clone(), input.events.clone()));
+    let mut next = 0;
+    let indices: Vec<_> = events
+        .iter()
+        .map(|event| egui::Context::raw_event_index(&raw, event, &mut next))
+        .collect();
+    let target = |node| {
+        std::iter::once(owner)
+            .chain(items.iter().copied())
+            .find(|id| id.accesskit_id() == node)
+    };
+    let mut focused = ui.ctx().keyboard_focus_before_events();
+    let mut is_searching = !search.query.is_empty();
+    let mut character_key = None;
+    for (index, event) in raw.iter().enumerate() {
+        if let Some(node) = ui.ctx().keyboard_focus_request_at(index) {
+            focused = target(node);
+        }
+        let preceding_key = character_key.take();
+        if indices.contains(&index) {
+            let owns_input = focused.is_some_and(|id| id == owner || items.contains(&id));
+            if let Event::Key {
+                key,
+                pressed,
+                modifiers,
+                ..
+            } = event
+            {
+                if owns_input && is_searching && *key == Key::Space {
+                    search.suppressed_space.insert(index);
+                }
+                if *pressed {
+                    character_key = Some(*modifiers);
+                }
+            }
+            if let Event::Text(text) = event
+                && let Some(modifiers) = preceding_key
+                && !modifiers.ctrl
+                && !modifiers.alt
+                && !modifiers.command
+                && !modifiers.mac_cmd
+                && text.encode_utf16().count() == 1
+                && owns_input
+            {
+                is_searching = true;
+            }
+            if matches!(event, Event::WindowFocused(false)) {
+                focused = None;
+            }
+        }
+        if let Some(node) = ui.ctx().keyboard_focus_after_request_at(index) {
+            focused = target(node);
+        }
+    }
+    ui.input_mut(|input| {
+        let mut next = 0;
+        input.events.retain(|event| {
+            let index = egui::Context::raw_event_index(&input.raw.events, event, &mut next);
+            !search.suppressed_space.contains(&index)
+        });
+    });
+}
+
+/// Runs after the level's items `(id, enabled, label)`: ↑↓ without wrapping, Home/End and
+/// PageUp/PageDown, typeahead over enabled labels, Tab swallowed; returns the item chosen with
+/// Enter or Space.
+pub fn navigate(
+    ui: &Ui,
+    owner: Id,
+    items: &[(Id, bool, String)],
+    search: &mut Search,
+) -> Option<Id> {
+    if !ui.is_enabled() || !ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
+        return None;
+    }
+    let enabled: Vec<_> = items
+        .iter()
+        .filter_map(|(id, enabled, _)| enabled.then_some(*id))
+        .collect();
+    let (raw, events) = ui.input(|input| (input.raw.events.clone(), input.events.clone()));
+    let mut next = 0;
+    let indices: Vec<_> = events
+        .iter()
+        .map(|event| egui::Context::raw_event_index(&raw, event, &mut next))
+        .collect();
+    let mut focused = ui.ctx().keyboard_focus_before_events();
+    let target = |node| {
+        std::iter::once(owner)
+            .chain(enabled.iter().copied())
+            .find(|id| id.accesskit_id() == node)
+    };
+    let mut consumed = HashSet::new();
+    let mut scheduled_focus = None;
+    let mut selected_item = None;
+    let mut is_navigation = false;
+    let time = ui.input(|input| input.time);
+    let mut character_key = None;
+    for (index, event) in raw.iter().enumerate() {
+        if let Some(node) = ui.ctx().keyboard_focus_request_at(index) {
+            focused = target(node);
+        }
+        let preceding_key = character_key.take();
+        if let Event::Key {
+            pressed: true,
+            modifiers,
+            ..
+        } = event
+            && (indices.contains(&index) || search.suppressed_space.contains(&index))
+        {
+            character_key = Some(*modifiers);
+        }
+        if let Some(position) = indices.iter().position(|candidate| *candidate == index) {
+            if let Event::Text(text) = event
+                && let Some(modifiers) = preceding_key
+                && !modifiers.ctrl
+                && !modifiers.alt
+                && !modifiers.command
+                && !modifiers.mac_cmd
+                && text.encode_utf16().count() == 1
+                && focused.is_some_and(|id| id == owner || enabled.contains(&id))
+            {
+                search.query.push_str(text);
+                search.expires_at = time + SEARCH_TIMEOUT.as_secs_f64();
+                ui.ctx().request_repaint_after(SEARCH_TIMEOUT);
+                if let Some(id) = typeahead(items, &enabled, focused, &search.query) {
+                    scheduled_focus = Some(id);
+                    is_navigation = true;
+                }
+                consumed.insert(position);
+            }
+            if let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            {
+                let is_owner = focused == Some(owner);
+                let item =
+                    focused.and_then(|id| enabled.iter().position(|candidate| *candidate == id));
+                if is_owner || item.is_some() {
+                    if item.is_some() && matches!(key, Key::Enter | Key::Space) {
+                        selected_item = focused;
+                        consumed.insert(position);
+                        is_navigation = true;
+                    }
+                    if *key == Key::Tab {
+                        consumed.insert(position);
+                        is_navigation = true;
+                    }
+                    if matches!(key, Key::ArrowLeft | Key::ArrowRight) {
+                        is_navigation = true;
+                    }
+                    if is_owner || !modifiers.any() {
+                        let selected = match key {
+                            Key::Home | Key::PageUp => enabled.first().copied(),
+                            Key::End | Key::PageDown => enabled.last().copied(),
+                            Key::ArrowDown => item.map_or_else(
+                                || enabled.first().copied(),
+                                |index| enabled.get(index + 1).copied(),
+                            ),
+                            Key::ArrowUp => item.map_or_else(
+                                || enabled.last().copied(),
+                                |index| {
+                                    index
+                                        .checked_sub(1)
+                                        .and_then(|index| enabled.get(index).copied())
+                                },
+                            ),
+                            _ => None,
+                        };
+                        if matches!(
+                            key,
+                            Key::Home
+                                | Key::PageUp
+                                | Key::End
+                                | Key::PageDown
+                                | Key::ArrowDown
+                                | Key::ArrowUp
+                        ) {
+                            consumed.insert(position);
+                            is_navigation = true;
+                            if is_owner {
+                                focused = selected.or(Some(owner));
+                            } else if let Some(id) = selected {
+                                scheduled_focus = Some(id);
+                            }
+                        }
+                    }
+                }
+            }
+            if matches!(event, Event::WindowFocused(false)) {
+                focused = None;
+                scheduled_focus = None;
+            }
+        }
+        if let Some(node) = ui.ctx().keyboard_focus_after_request_at(index) {
+            focused = target(node);
+        }
+    }
+    let lock = egui::EventFilter {
+        tab: true,
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    if !is_navigation {
+        ui.memory_mut(|memory| {
+            if let Some(id) = memory
+                .focused()
+                .filter(|id| *id == owner || enabled.contains(id))
+            {
+                memory.set_focus_lock_filter(id, lock);
+            }
+        });
+        return None;
+    }
+    ui.input_mut(|input| {
+        let mut index = 0;
+        input.events.retain(|_| {
+            let keep = !consumed.contains(&index);
+            index += 1;
+            keep
+        });
+    });
+    ui.memory_mut(|memory| {
+        memory.move_focus(egui::FocusDirection::None);
+        if let Some(id) = scheduled_focus
+            .or(focused)
+            .filter(|id| *id == owner || enabled.contains(id))
+        {
+            memory.request_focus(id);
+            memory.set_focus_lock_filter(id, lock);
+        }
+    });
+    selected_item
+}
+
+fn typeahead(
+    items: &[(Id, bool, String)],
+    enabled: &[Id],
+    focused: Option<Id>,
+    query: &str,
+) -> Option<Id> {
+    let labels: Vec<_> = enabled
+        .iter()
+        .map(|id| {
+            items
+                .iter()
+                .find(|(item, _, _)| item == id)
+                .map_or("", |(_, _, label)| label.as_str())
+        })
+        .collect();
+    let current = focused.and_then(|id| enabled.iter().position(|item| *item == id));
+    next_match(&labels, current, query).map(|index| enabled[index])
+}
+
+/// Radix `getNextMatch` over the enabled items' labels: a repeated single character cycles
+/// through matches, a longer query matches the label prefix starting at the `current` item, and
+/// one character skips the current item. Returns `None` when the match is the current item.
+pub fn next_match(labels: &[&str], current: Option<usize>, query: &str) -> Option<usize> {
+    let first = query.chars().next()?;
+    let query = if query.chars().all(|character| character == first) {
+        first.to_string()
+    } else {
+        query.to_owned()
+    };
+    let current = current
+        .and_then(|index| labels.get(index))
+        .map(|label| label.trim());
+    let start = current
+        .filter(|current| !current.is_empty())
+        .and_then(|current| labels.iter().position(|label| label.trim() == current))
+        .unwrap_or_default();
+    let exclude_current = query.encode_utf16().count() == 1;
+    let query = query.to_lowercase();
+    (0..labels.len())
+        .map(|offset| (start + offset) % labels.len())
+        .find(|index| {
+            let text = labels[*index].trim();
+            (!exclude_current || Some(text) != current) && text.to_lowercase().starts_with(&query)
+        })
+        .filter(|index| Some(labels[*index].trim()) != current)
+}
+
+#[derive(Clone, Default)]
+struct Level {
+    search: Search,
+    items: Vec<Id>,
+    shown_pass: Option<u64>,
+    restore: Option<Id>,
+    focus_owner: bool,
+    focus_first: bool,
+    drawn_focus: Option<Id>,
+}
+
+/// The items of one menu level, collected so the level's keyboard handling knows them.
+pub struct Menu {
+    items: Vec<(Id, bool, String)>,
+    restore: Option<Id>,
+    scroll_to: Option<Id>,
+}
+
+impl Menu {
+    /// Draws an item that closes the menu when chosen, with Radix pointer focus (moving over an
+    /// enabled item focuses it).
+    pub fn item(&mut self, ui: &mut Ui, item: Item<'_>) -> Response {
+        let label = item.label.to_owned();
+        let response = self::item(ui, item);
+        self.record(ui, &response, label);
+        if response.clicked() {
+            self.close(ui);
+        }
+        response
+    }
+
+    /// Draws a submenu trigger: Enter, Space and → open it and focus its first item, ← inside it
+    /// closes it and focuses the trigger again.
+    pub fn submenu<R>(
+        &mut self,
+        ui: &mut Ui,
+        trigger: Item<'_>,
+        add: impl FnOnce(&mut Ui, &mut Menu) -> R,
+    ) -> (Response, Option<R>) {
+        let id = ui.next_auto_id();
+        let owner = id.with(SUBMENU_OWNER_SALT);
+        let mut level = ui
+            .data(|data| data.get_temp::<Level>(owner))
+            .unwrap_or_default();
+        let focus = ui.ctx().keyboard_focus_before_events();
+        let is_enabled = ui.is_enabled() && trigger.enabled;
+        let open_from_keyboard = focus == Some(id)
+            && is_enabled
+            && consume_key(ui, &[Key::ArrowRight, Key::Enter, Key::Space]);
+        let close_left = focus.is_some_and(|id| id == owner || level.items.contains(&id))
+            && ui.is_enabled()
+            && consume_key(ui, &[Key::ArrowLeft]);
+        let mut open_override = None;
+        if open_from_keyboard {
+            open_override = Some(true);
+            level.focus_first = true;
+            ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+        }
+        if close_left {
+            open_override = Some(false);
+            level.focus_first = false;
+            ui.memory_mut(|memory| {
+                memory.move_focus(egui::FocusDirection::None);
+                memory.request_focus(id);
+            });
+        }
+        let restore = self.restore;
+        let label = trigger.label.to_owned();
+        let (response, popup) = submenu(ui, trigger, open_override, |ui| {
+            scope(ui, owner, &mut level, restore, false, add)
+        });
+        if popup.is_none() {
+            level = Level::default();
+        }
+        self.record(ui, &response, label.clone());
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_has_popup(accesskit::HasPopup::Menu);
+            node.set_expanded(popup.is_some());
+            if popup.is_some() {
+                node.set_controls([owner.accesskit_id()]);
+            }
+        });
+        ui.data_mut(|data| data.insert_temp(owner, level));
+        (response, popup.map(|popup| popup.inner))
+    }
+
+    pub fn separator(&self, ui: &mut Ui) -> Response {
+        separator(ui)
+    }
+
+    fn record(&mut self, ui: &Ui, response: &Response, label: String) {
+        if response.enabled()
+            && response.hovered()
+            && !response.has_focus()
+            && ui.input(|input| input.pointer.delta() != Vec2::ZERO)
+        {
+            response.request_focus();
+        }
+        if self.scroll_to == Some(response.id) {
+            response.scroll_to_me(None);
+        }
+        self.items.push((response.id, response.enabled(), label));
+    }
+
+    fn close(&self, ui: &Ui) {
+        ui.close();
+        if let Some(id) = self.restore {
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
+    }
+}
+
+fn scope<R>(
+    ui: &mut Ui,
+    owner: Id,
+    level: &mut Level,
+    restore: Option<Id>,
+    scrolls: bool,
+    add: impl FnOnce(&mut Ui, &mut Menu) -> R,
+) -> R {
+    let response = ui.interact(ui.max_rect(), owner, Sense::focusable_noninteractive());
+    response.widget_info(|| WidgetInfo::new(WidgetType::Other));
+    ui.ctx().accesskit_node_builder(owner, |node| {
+        node.set_role(accesskit::Role::Menu);
+        node.add_action(accesskit::Action::Focus);
+    });
+    let is_interactive =
+        !ui.is_sizing_pass() && ui.memory(|memory| memory.allows_interaction(ui.layer_id()));
+    if level.focus_owner && is_interactive {
+        response.request_focus();
+        level.focus_owner = false;
+    }
+    ui.scope_builder(UiBuilder::new().accessibility_parent(owner), |ui| {
+        ui.set_min_width(MIN_WIDTH);
+        prepare_search(ui, owner, &level.items, &mut level.search);
+        let focused = ui.memory(|memory| memory.focused());
+        let mut menu = Menu {
+            items: Vec::new(),
+            restore,
+            scroll_to: focused.filter(|_| scrolls && focused != level.drawn_focus),
+        };
+        level.drawn_focus = focused;
+        let inner = if scrolls {
+            let max_height = (ui.ctx().content_rect().height() - CONTENT_CHROME).max(0.0);
+            egui::ScrollArea::vertical()
+                .max_height(max_height)
+                .min_scrolled_height(max_height)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| add(ui, &mut menu))
+                .inner
+        } else {
+            add(ui, &mut menu)
+        };
+        if level.focus_first && is_interactive {
+            if let Some((id, _, _)) = menu.items.iter().find(|(_, enabled, _)| *enabled) {
+                ui.memory_mut(|memory| memory.request_focus(*id));
+            } else {
+                response.request_focus();
+            }
+            level.focus_first = false;
+        }
+        if navigate(ui, owner, &menu.items, &mut level.search).is_some() {
+            menu.close(ui);
+        }
+        level.items = menu.items.iter().map(|(id, _, _)| *id).collect();
+        inner
+    })
+    .inner
+}
+
+/// The content of an open menu: the keyboard owner that takes focus when the menu opens (Radix
+/// focuses the content), typeahead and arrow navigation over the items `add` draws, and focus
+/// returned to the control focused before opening when an item is chosen or Escape closes it.
+/// Items taller than the window scroll vertically with a hidden scrollbar and the keyboard-focused
+/// item is scrolled into view (`max-h-(--radix-…-available-height) overflow-y-auto scrollbar-hidden`).
+pub fn content<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, &mut Menu) -> R) -> R {
+    let owner = ui.id().with(OWNER_SALT);
+    let pass = ui.ctx().cumulative_pass_nr();
+    let mut level = ui
+        .data(|data| data.get_temp::<Level>(owner))
+        .unwrap_or_default();
+    let is_opening = level
+        .shown_pass
+        .is_none_or(|shown| shown.saturating_add(1) < pass);
+    if is_opening {
+        level = Level {
+            restore: ui.memory(|memory| memory.focused()),
+            focus_owner: true,
+            ..Level::default()
+        };
+    }
+    level.shown_pass = Some(pass);
+    if ui.input(|input| input.key_pressed(Key::Escape))
+        && let Some(id) = level.restore
+    {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    let restore = level.restore;
+    let inner = scope(ui, owner, &mut level, restore, true, add);
+    ui.data_mut(|data| data.insert_temp(owner, level));
+    inner
+}
+
+#[cfg(test)]
+#[path = "ui-menu-tests.rs"]
+mod tests;

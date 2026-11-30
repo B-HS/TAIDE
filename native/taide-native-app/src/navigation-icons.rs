@@ -36,9 +36,6 @@ pub(crate) enum Icon {
     RefreshCw,
     Trash2,
     Sparkles,
-    RotateCcw,
-    Tag,
-    Tags,
     X,
     ArrowLeft,
     CaseSensitive,
@@ -117,12 +114,6 @@ const EXTRA_SOURCES: &[(Icon, &[u8])] = &[
         Icon::Sparkles,
         include_bytes!("../resources/icons/sparkles.svg"),
     ),
-    (
-        Icon::RotateCcw,
-        include_bytes!("../resources/icons/rotate-ccw.svg"),
-    ),
-    (Icon::Tag, include_bytes!("../resources/icons/tag.svg")),
-    (Icon::Tags, include_bytes!("../resources/icons/tags.svg")),
     (
         Icon::ArrowLeft,
         include_bytes!("../resources/icons/arrow-left.svg"),

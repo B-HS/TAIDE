@@ -7,6 +7,9 @@ use taide_model::{
     theme::ResolvedTheme,
 };
 
+use taide_native_ui::ui_dialog;
+use taide_native_ui::ui_tokens::Tokens;
+
 use crate::presentation::{color, message};
 
 const BYTES_PER_MEBIBYTE: f64 = 1024.0 * 1024.0;
@@ -19,29 +22,19 @@ const BUTTON_PADDING: f32 = 4.0;
 const ICON_GAP: f32 = 4.0;
 const MAX_WIDTH: f32 = 672.0;
 const HEIGHT_RATIO: f32 = 0.7;
-const SCREEN_MARGIN: f32 = 16.0;
-const PADDING: i8 = 24;
 const BORDER: f32 = 1.0;
-const CORNER_RADIUS: u8 = 8;
 const SECTION_GAP: f32 = 16.0;
 const GROUP_GAP: f32 = 12.0;
 const GROUP_HEADER_GAP: f32 = 4.0;
 const COLUMN_FONT: f32 = 10.0;
 const PROCESS_FONT: f32 = 12.0;
-const TITLE_FONT: f32 = 18.0;
 const CPU_WIDTH: f32 = 64.0;
 const MEMORY_WIDTH: f32 = 80.0;
 const ROW_PADDING_X: f32 = 12.0;
 const ROW_PADDING_Y: f32 = 4.0;
 const LINE_HEIGHT: f32 = 16.0;
 const SCROLL_PADDING: f32 = 8.0;
-const CLOSE_SIZE: f32 = 16.0;
-const CLOSE_STROKE: f32 = 2.0;
-const CLOSE_INSET_RATIO: f32 = 0.25;
 const SMALL_RADIUS: u8 = 2;
-const SHADOW_OFFSET: [i8; 2] = [0, 8];
-const SHADOW_BLUR: u8 = 24;
-const SCRIM_OPACITY: f32 = 0.5;
 const GROUPS: [(SystemUsageProcessKind, &str); 5] = [
     (SystemUsageProcessKind::App, "window.systemUsageKindApp"),
     (
@@ -54,12 +47,9 @@ const GROUPS: [(SystemUsageProcessKind, &str); 5] = [
 ];
 
 pub(crate) struct Appearance {
-    background: Color32,
-    border: Color32,
     foreground: Color32,
     muted: Color32,
     hover: Color32,
-    shadow: Color32,
     focus: Color32,
     tooltip: crate::tooltips::Appearance,
 }
@@ -67,12 +57,9 @@ pub(crate) struct Appearance {
 impl Appearance {
     pub(crate) fn new(theme: &ResolvedTheme) -> AppResult<Self> {
         Ok(Self {
-            background: color(theme, "modal.background")?,
-            border: color(theme, "modal.border")?,
             foreground: color(theme, "app.foreground")?,
             muted: color(theme, "appSidebar.iconDefault")?,
             hover: color(theme, "explorer.itemHover")?,
-            shadow: color(theme, "app.shadow")?,
             focus: color(theme, "app.focusBorder")?,
             tooltip: crate::tooltips::Appearance::new(theme)?,
         })
@@ -312,155 +299,112 @@ pub(crate) fn show_detail(
     appearance: &Appearance,
     processes: &[SystemUsageProcess],
 ) -> bool {
-    let frame = egui::Frame::popup(&context.global_style())
-        .fill(appearance.background)
-        .stroke(Stroke::new(BORDER, appearance.border))
-        .corner_radius(CORNER_RADIUS)
-        .inner_margin(PADDING)
-        .shadow(egui::epaint::Shadow {
-            offset: SHADOW_OFFSET,
-            blur: SHADOW_BLUR,
-            spread: 0,
-            color: appearance.shadow,
-        });
-    let response = egui::Modal::new(Id::new("native-system-usage-detail"))
-        .frame(frame)
-        .backdrop_color(appearance.shadow.gamma_multiply(SCRIM_OPACITY))
-        .show(context, |ui| {
-            let available = context.content_rect().size();
-            let margin = (f32::from(PADDING) + BORDER) * 2.0;
-            let width = ((available.x - SCREEN_MARGIN * 2.0).min(MAX_WIDTH) - margin).max(0.0);
-            let height = (available.y * HEIGHT_RATIO - margin).max(0.0);
-            ui.set_width(width);
-            ui.set_height(height);
-            ui.spacing_mut().item_spacing.y = SECTION_GAP;
-            ui.visuals_mut().override_text_color = Some(appearance.foreground);
-            let mut close = false;
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    vec2(
-                        (ui.available_width() - CLOSE_SIZE - GROUP_GAP).max(0.0),
-                        TITLE_FONT,
-                    ),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(message(
-                                    locale,
-                                    "window.systemUsageDetailTitle",
-                                    &[],
-                                ))
-                                .size(TITLE_FONT)
-                                .strong(),
-                            )
-                            .truncate()
-                            .selectable(false),
-                        );
-                    },
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let (rect, response) =
-                        ui.allocate_exact_size(vec2(CLOSE_SIZE, CLOSE_SIZE), egui::Sense::click());
-                    let title = message(locale, "common.close", &[]);
-                    response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &title)
-                    });
-                    let stroke = Stroke::new(CLOSE_STROKE, appearance.muted);
-                    let glyph = rect.shrink(CLOSE_SIZE * CLOSE_INSET_RATIO);
-                    ui.painter()
-                        .line_segment([glyph.left_top(), glyph.right_bottom()], stroke);
-                    ui.painter()
-                        .line_segment([glyph.right_top(), glyph.left_bottom()], stroke);
-                    if response.has_focus() {
-                        ui.painter().rect_stroke(
-                            rect,
-                            SMALL_RADIUS,
-                            Stroke::new(BORDER, appearance.focus),
-                            egui::StrokeKind::Outside,
-                        );
-                    }
-                    close = response.clicked();
-                    response.on_hover_text(title);
-                });
+    let title = message(locale, "window.systemUsageDetailTitle", &[]);
+    let close = message(locale, "common.close", &[]);
+    let margin = (f32::from(ui_dialog::PADDING) + BORDER) * 2.0;
+    let height = (context.content_rect().height() * HEIGHT_RATIO - margin).max(0.0);
+    ui_dialog::dialog_retained(
+        context,
+        Id::new("native-system-usage-detail"),
+        &ui_dialog::Dialog {
+            title: &title,
+            description: None,
+            close_label: &close,
+            show_close: true,
+            footer_close: false,
+            max_width: MAX_WIDTH,
+        },
+        &Tokens::resolve(context),
+        true,
+        |ui, _| {
+            let used = ui.cursor().top() - ui.max_rect().top();
+            let size = vec2(ui.available_width(), (height - used).max(0.0));
+            ui.allocate_ui(size, |ui| {
+                ui.set_min_height(size.y);
+                process_list(ui, locale, appearance, processes);
             });
-            let headers = [
-                "window.systemUsageProcessColumn",
-                "window.systemUsageCpuColumn",
-                "window.systemUsageMemoryColumn",
-            ]
-            .map(|key| message(locale, key, &[]).to_uppercase());
-            columns(
-                ui,
-                appearance,
-                [&headers[0], &headers[1], &headers[2]],
-                true,
-            );
-            egui::ScrollArea::vertical()
-                .id_salt("native-system-usage-processes")
-                .max_height(ui.available_height())
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = GROUP_GAP;
-                    ui.set_width((width - SCROLL_PADDING).max(0.0));
-                    if processes.is_empty() {
-                        ui.add_space(SECTION_GAP);
-                        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                            ui.label(
-                                egui::RichText::new(message(
-                                    locale,
-                                    "window.systemUsageEmpty",
-                                    &[],
-                                ))
-                                .size(PROCESS_FONT)
-                                .color(appearance.muted),
-                            );
-                        });
-                        return;
-                    }
-                    for (kind, key) in GROUPS {
-                        let rows = processes
-                            .iter()
-                            .filter(|process| process.kind == kind)
-                            .collect::<Vec<_>>();
-                        if rows.is_empty() {
-                            continue;
-                        }
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = GROUP_HEADER_GAP;
-                            ui.label(
-                                egui::RichText::new(message(locale, key, &[]).to_uppercase())
-                                    .size(COLUMN_FONT)
-                                    .strong()
-                                    .color(appearance.muted),
-                            );
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 0.0;
-                                for process in rows {
-                                    ui.push_id(process.pid, |ui| {
-                                        let cpu = format!(
-                                            "{:.0}%",
-                                            process.cpu_percent.unwrap_or_default().round()
-                                        );
-                                        let memory = format!(
-                                            "{:.0}MB",
-                                            (process.memory_bytes / BYTES_PER_MEBIBYTE).round()
-                                        );
-                                        columns(
-                                            ui,
-                                            appearance,
-                                            [&process.label, &cpu, &memory],
-                                            false,
-                                        );
-                                    });
-                                }
-                            });
-                        });
-                    }
+        },
+    )
+    .close
+}
+
+fn process_list(
+    ui: &mut Ui,
+    locale: &ResolvedLocale,
+    appearance: &Appearance,
+    processes: &[SystemUsageProcess],
+) {
+    let width = ui.available_width();
+    let headers = [
+        "window.systemUsageProcessColumn",
+        "window.systemUsageCpuColumn",
+        "window.systemUsageMemoryColumn",
+    ]
+    .map(|key| message(locale, key, &[]).to_uppercase());
+    columns(
+        ui,
+        appearance,
+        [&headers[0], &headers[1], &headers[2]],
+        true,
+    );
+    let area = egui::ScrollArea::vertical()
+        .max_height(ui.available_height())
+        .auto_shrink([false, false]);
+    taide_native_ui::ui_scroll::show(
+        ui,
+        "native-system-usage-processes",
+        taide_native_ui::ui_scroll::Orientation::Vertical,
+        area,
+        |ui| {
+            ui.spacing_mut().item_spacing.y = GROUP_GAP;
+            ui.set_width((width - SCROLL_PADDING).max(0.0));
+            if processes.is_empty() {
+                ui.add_space(SECTION_GAP);
+                ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                    ui.label(
+                        egui::RichText::new(message(locale, "window.systemUsageEmpty", &[]))
+                            .size(PROCESS_FONT)
+                            .color(appearance.muted),
+                    );
                 });
-            close
-        });
-    response.inner || response.should_close()
+                return;
+            }
+            for (kind, key) in GROUPS {
+                let rows = processes
+                    .iter()
+                    .filter(|process| process.kind == kind)
+                    .collect::<Vec<_>>();
+                if rows.is_empty() {
+                    continue;
+                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = GROUP_HEADER_GAP;
+                    ui.label(
+                        egui::RichText::new(message(locale, key, &[]).to_uppercase())
+                            .size(COLUMN_FONT)
+                            .strong()
+                            .color(appearance.muted),
+                    );
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for process in rows {
+                            ui.push_id(process.pid, |ui| {
+                                let cpu = format!(
+                                    "{:.0}%",
+                                    process.cpu_percent.unwrap_or_default().round()
+                                );
+                                let memory = format!(
+                                    "{:.0}MB",
+                                    (process.memory_bytes / BYTES_PER_MEBIBYTE).round()
+                                );
+                                columns(ui, appearance, [&process.label, &cpu, &memory], false);
+                            });
+                        }
+                    });
+                });
+            }
+        },
+    );
 }
 
 #[cfg(test)]

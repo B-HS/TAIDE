@@ -322,9 +322,12 @@ fn 실제_app_행_버튼과_그룹_버튼은_stage_unstage를_실행하고_disca
         })
     };
     click(application, &context, wide(&output, &cancel).unwrap());
-    settle(application, &context);
-    let output = settle(application, &context);
-    assert!(!has_text(&output, &title));
+    until(
+        application,
+        &context,
+        "the cancelled dialog fades out",
+        |_, output| !has_text(output, &title),
+    );
     assert_eq!(
         std::fs::read_to_string(root.join("c.txt")).unwrap(),
         WORKTREE
@@ -339,8 +342,9 @@ fn 실제_app_행_버튼과_그룹_버튼은_stage_unstage를_실행하고_disca
         &context,
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
-    let output = settle(application, &context);
-    assert!(!has_text(&output, &title), "Escape cancels");
+    until(application, &context, "Escape cancels", |_, output| {
+        !has_text(output, &title)
+    });
     assert_eq!(
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
         WORKTREE

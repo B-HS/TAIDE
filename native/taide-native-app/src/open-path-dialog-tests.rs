@@ -106,3 +106,71 @@ fn 경로_열기는_입력을_비우고_trim과_enter와_대기중_중복과_실
     let _ = frame(&context, &mut dialog, 1.1, vec![key(egui::Key::Escape)]);
     assert!(!dialog.is_open());
 }
+
+fn click(at: egui::Pos2) -> Vec<egui::Event> {
+    let mut events = vec![egui::Event::PointerMoved(at)];
+    events.extend([true, false].map(|pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }));
+    events
+}
+
+fn node_rect(output: &egui::FullOutput, label: &str) -> Option<egui::Rect> {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()?
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some(label))
+        .and_then(|(_, node)| node.bounds())
+        .map(|bounds| {
+            egui::Rect::from_min_max(
+                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+            )
+        })
+}
+
+const SETTLE_SECONDS: f64 = 0.3;
+const OUTSIDE: egui::Pos2 = egui::pos2(4.0, 590.0);
+
+#[test]
+fn 경로_열기는_공용_대화상자로_x와_바깥_클릭과_취소로_닫히고_dialog_역할을_단다() {
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut dialog = OpenPathDialog::default();
+    let mut time = 0.0;
+    let mut settle = |dialog: &mut OpenPathDialog, events| {
+        time += SETTLE_SECONDS;
+        let _ = frame(&context, dialog, time, events);
+        time += SETTLE_SECONDS;
+        frame(&context, dialog, time, Vec::new()).1
+    };
+    for close in ["Close", "Cancel", ""] {
+        dialog.open();
+        let output = settle(&mut dialog, Vec::new());
+        assert!(
+            output
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|(_, node)| node.role() == egui::accesskit::Role::Dialog)
+        );
+        let at = if close.is_empty() {
+            OUTSIDE
+        } else {
+            node_rect(&output, close)
+                .unwrap_or_else(|| panic!("{close}"))
+                .center()
+        };
+        settle(&mut dialog, click(at));
+        assert!(!dialog.is_open(), "{close:?} closes the dialog");
+    }
+}

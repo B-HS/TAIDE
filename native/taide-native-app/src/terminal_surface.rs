@@ -16,6 +16,7 @@ use taide_native_terminal::{
     input::{InputAction, Key, Modifiers, MouseAction, MouseButton, MouseInput, NativeInput},
     session::Phase,
 };
+use taide_native_ui::{lucide_icons::Lucide, ui_menu};
 use taide_runtime::AppServices;
 
 use crate::{
@@ -90,7 +91,6 @@ const MOUSE_BUTTON_COUNT: usize = 3;
 const SPLIT_PANE_COUNT: f32 = 2.0;
 const COMMAND_GUTTER_WIDTH: f32 = 2.0;
 const COMMAND_HEX_LENGTH: usize = 7;
-const MENU_SEARCH_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
 pub struct Appearance {
@@ -1305,17 +1305,8 @@ struct MenuSnapshot {
     split_items: Vec<egui::Id>,
     split_focus_pending: bool,
     root_items: Vec<egui::Id>,
-    root_search: MenuSearch,
-    split_search: MenuSearch,
-}
-
-#[derive(Default)]
-struct MenuSearch {
-    query: String,
-    expires_at: f64,
-    frame: Option<u64>,
-    before_events: Option<(String, f64)>,
-    suppressed_space: HashSet<usize>,
+    root_search: ui_menu::Search,
+    split_search: ui_menu::Search,
 }
 
 #[derive(Clone, Copy)]
@@ -1340,352 +1331,6 @@ struct MenuRequest<'menu> {
     tab: &'menu TabId,
 }
 
-fn menu_item(response: egui::Response) -> egui::Response {
-    response.ctx.accesskit_node_builder(response.id, |node| {
-        node.set_role(egui::accesskit::Role::MenuItem);
-    });
-    response
-}
-
-fn menu_separator(ui: &mut Ui) {
-    let separator = ui.separator();
-    separator.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::Other));
-    ui.ctx().accesskit_node_builder(separator.id, |node| {
-        node.set_role(egui::accesskit::Role::Splitter);
-        node.set_orientation(egui::accesskit::Orientation::Horizontal);
-    });
-}
-
-fn consume_menu_key(ui: &Ui, keys: &[egui::Key]) -> bool {
-    ui.input_mut(|input| {
-        let key = input.events.iter().find_map(|event| {
-            if let Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } = event
-                && keys.contains(key)
-            {
-                return Some((*modifiers, *key));
-            }
-            None
-        });
-        key.is_some_and(|(modifiers, key)| input.consume_key(modifiers, key))
-    })
-}
-
-fn prepare_menu_search(ui: &Ui, owner: egui::Id, items: &[egui::Id], search: &mut MenuSearch) {
-    search.suppressed_space.clear();
-    let frame = ui.ctx().cumulative_frame_nr();
-    if search.frame == Some(frame) {
-        if let Some((query, expires_at)) = &search.before_events {
-            search.query.clone_from(query);
-            search.expires_at = *expires_at;
-        }
-    } else {
-        search.frame = Some(frame);
-        search.before_events = Some((search.query.clone(), search.expires_at));
-    }
-    let time = ui.input(|input| input.time);
-    if time >= search.expires_at {
-        search.query.clear();
-    }
-    if !ui.is_enabled() || !ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
-        return;
-    }
-    if !search.query.is_empty() {
-        ui.ctx()
-            .request_repaint_after(Duration::from_secs_f64((search.expires_at - time).max(0.0)));
-    }
-    let (raw, events) = ui.input(|input| (input.raw.events.clone(), input.events.clone()));
-    let mut next = 0;
-    let indices: Vec<_> = events
-        .iter()
-        .map(|event| egui::Context::raw_event_index(&raw, event, &mut next))
-        .collect();
-    let target = |node| {
-        std::iter::once(owner)
-            .chain(items.iter().copied())
-            .find(|id| id.accesskit_id() == node)
-    };
-    let mut focused = ui.ctx().keyboard_focus_before_events();
-    let mut is_searching = !search.query.is_empty();
-    let mut character_key = None;
-    for (index, event) in raw.iter().enumerate() {
-        if let Some(node) = ui.ctx().keyboard_focus_request_at(index) {
-            focused = target(node);
-        }
-        let preceding_key = character_key.take();
-        if indices.contains(&index) {
-            let owns_input = focused.is_some_and(|id| id == owner || items.contains(&id));
-            if let Event::Key {
-                key,
-                pressed,
-                modifiers,
-                ..
-            } = event
-            {
-                if owns_input && is_searching && *key == egui::Key::Space {
-                    search.suppressed_space.insert(index);
-                }
-                if *pressed {
-                    character_key = Some(*modifiers);
-                }
-            }
-            if let Event::Text(text) = event
-                && let Some(modifiers) = preceding_key
-                && !modifiers.ctrl
-                && !modifiers.alt
-                && !modifiers.command
-                && !modifiers.mac_cmd
-                && text.encode_utf16().count() == 1
-                && owns_input
-            {
-                is_searching = true;
-            }
-            if matches!(event, Event::WindowFocused(false)) {
-                focused = None;
-            }
-        }
-        if let Some(node) = ui.ctx().keyboard_focus_after_request_at(index) {
-            focused = target(node);
-        }
-    }
-    ui.input_mut(|input| {
-        let mut next = 0;
-        input.events.retain(|event| {
-            let index = egui::Context::raw_event_index(&input.raw.events, event, &mut next);
-            !search.suppressed_space.contains(&index)
-        });
-    });
-}
-
-fn navigate_menu(
-    ui: &Ui,
-    owner: egui::Id,
-    items: &[(egui::Id, bool, String)],
-    search: &mut MenuSearch,
-) -> Option<egui::Id> {
-    if !ui.is_enabled() || !ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
-        return None;
-    }
-    let enabled: Vec<_> = items
-        .iter()
-        .filter_map(|(id, enabled, _)| enabled.then_some(*id))
-        .collect();
-    let (raw, events) = ui.input(|input| (input.raw.events.clone(), input.events.clone()));
-    let mut next = 0;
-    let indices: Vec<_> = events
-        .iter()
-        .map(|event| egui::Context::raw_event_index(&raw, event, &mut next))
-        .collect();
-    let mut focused = ui.ctx().keyboard_focus_before_events();
-    let target = |node| {
-        std::iter::once(owner)
-            .chain(enabled.iter().copied())
-            .find(|id| id.accesskit_id() == node)
-    };
-    let mut consumed = HashSet::new();
-    let mut scheduled_focus = None;
-    let mut selected_item = None;
-    let mut is_navigation = false;
-    let time = ui.input(|input| input.time);
-    let mut character_key = None;
-    for (index, event) in raw.iter().enumerate() {
-        if let Some(node) = ui.ctx().keyboard_focus_request_at(index) {
-            focused = target(node);
-        }
-        let preceding_key = character_key.take();
-        if let Event::Key {
-            pressed: true,
-            modifiers,
-            ..
-        } = event
-            && (indices.contains(&index) || search.suppressed_space.contains(&index))
-        {
-            character_key = Some(*modifiers);
-        }
-        if let Some(position) = indices.iter().position(|candidate| *candidate == index) {
-            if let Event::Text(text) = event
-                && let Some(modifiers) = preceding_key
-                && !modifiers.ctrl
-                && !modifiers.alt
-                && !modifiers.command
-                && !modifiers.mac_cmd
-                && text.encode_utf16().count() == 1
-                && focused.is_some_and(|id| id == owner || enabled.contains(&id))
-            {
-                search.query.push_str(text);
-                search.expires_at = time + MENU_SEARCH_TIMEOUT.as_secs_f64();
-                ui.ctx().request_repaint_after(MENU_SEARCH_TIMEOUT);
-                let first = search.query.chars().next().unwrap();
-                let repeated = search.query.chars().all(|character| character == first);
-                let query = if repeated {
-                    first.to_string()
-                } else {
-                    search.query.clone()
-                };
-                let current = focused.and_then(|id| items.iter().find(|(item, _, _)| *item == id));
-                let current_label = current.map(|(_, _, label)| label.trim());
-                let start = current_label
-                    .filter(|label| !label.is_empty())
-                    .and_then(|label| {
-                        enabled.iter().position(|id| {
-                            items
-                                .iter()
-                                .find(|(item, _, _)| item == id)
-                                .is_some_and(|(_, _, text)| text.trim() == label)
-                        })
-                    })
-                    .unwrap_or_default();
-                let exclude_current = query.encode_utf16().count() == 1;
-                let query = query.to_lowercase();
-                let matched = enabled
-                    .iter()
-                    .cycle()
-                    .skip(start)
-                    .take(enabled.len())
-                    .find(|id| {
-                        let label = items
-                            .iter()
-                            .find(|(item, _, _)| item == *id)
-                            .unwrap()
-                            .2
-                            .trim();
-                        (!exclude_current || Some(label) != current_label)
-                            && label.to_lowercase().starts_with(&query)
-                    });
-                if let Some(id) = matched
-                    && items
-                        .iter()
-                        .find(|(item, _, _)| item == id)
-                        .map(|(_, _, label)| label.trim())
-                        != current_label
-                {
-                    scheduled_focus = Some(*id);
-                    is_navigation = true;
-                }
-                consumed.insert(position);
-            }
-            if let Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } = event
-            {
-                let is_owner = focused == Some(owner);
-                let item =
-                    focused.and_then(|id| enabled.iter().position(|candidate| *candidate == id));
-                if is_owner || item.is_some() {
-                    if item.is_some() && matches!(key, egui::Key::Enter | egui::Key::Space) {
-                        selected_item = focused;
-                        consumed.insert(position);
-                        is_navigation = true;
-                    }
-                    if *key == egui::Key::Tab {
-                        consumed.insert(position);
-                        is_navigation = true;
-                    }
-                    if matches!(key, egui::Key::ArrowLeft | egui::Key::ArrowRight) {
-                        is_navigation = true;
-                    }
-                    if is_owner || !modifiers.any() {
-                        let selected = match key {
-                            egui::Key::Home | egui::Key::PageUp => enabled.first().copied(),
-                            egui::Key::End | egui::Key::PageDown => enabled.last().copied(),
-                            egui::Key::ArrowDown => item.map_or_else(
-                                || enabled.first().copied(),
-                                |index| enabled.get(index + 1).copied(),
-                            ),
-                            egui::Key::ArrowUp => item.map_or_else(
-                                || enabled.last().copied(),
-                                |index| {
-                                    index
-                                        .checked_sub(1)
-                                        .and_then(|index| enabled.get(index).copied())
-                                },
-                            ),
-                            _ => None,
-                        };
-                        if matches!(
-                            key,
-                            egui::Key::Home
-                                | egui::Key::PageUp
-                                | egui::Key::End
-                                | egui::Key::PageDown
-                                | egui::Key::ArrowDown
-                                | egui::Key::ArrowUp
-                        ) {
-                            consumed.insert(position);
-                            is_navigation = true;
-                            if is_owner {
-                                focused = selected.or(Some(owner));
-                            } else if let Some(id) = selected {
-                                scheduled_focus = Some(id);
-                            }
-                        }
-                    }
-                }
-            }
-            if matches!(event, Event::WindowFocused(false)) {
-                focused = None;
-                scheduled_focus = None;
-            }
-        }
-        if let Some(node) = ui.ctx().keyboard_focus_after_request_at(index) {
-            focused = target(node);
-        }
-    }
-    if !is_navigation {
-        ui.memory_mut(|memory| {
-            if let Some(id) = memory
-                .focused()
-                .filter(|id| *id == owner || enabled.contains(id))
-            {
-                memory.set_focus_lock_filter(
-                    id,
-                    egui::EventFilter {
-                        tab: true,
-                        horizontal_arrows: true,
-                        vertical_arrows: true,
-                        ..Default::default()
-                    },
-                );
-            }
-        });
-        return None;
-    }
-    ui.input_mut(|input| {
-        let mut index = 0;
-        input.events.retain(|_| {
-            let keep = !consumed.contains(&index);
-            index += 1;
-            keep
-        });
-    });
-    ui.memory_mut(|memory| {
-        memory.move_focus(egui::FocusDirection::None);
-        if let Some(id) = scheduled_focus
-            .or(focused)
-            .filter(|id| *id == owner || enabled.contains(id))
-        {
-            memory.request_focus(id);
-            memory.set_focus_lock_filter(
-                id,
-                egui::EventFilter {
-                    tab: true,
-                    horizontal_arrows: true,
-                    vertical_arrows: true,
-                    ..Default::default()
-                },
-            );
-        }
-    });
-    selected_item
-}
-
 fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> AppResult<()> {
     let MenuRequest {
         response,
@@ -1703,15 +1348,18 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
         egui::Popup::close_id(ui.ctx(), popup.get_id());
         return Ok(());
     }
-    let mut popup = egui::Popup::context_menu(response)
-        .open_memory(if opening.is_some() {
-            Some(egui::SetOpenCommand::Bool(true))
-        } else {
-            response
-                .clicked()
-                .then_some(egui::SetOpenCommand::Bool(false))
-        })
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let mut popup = ui_menu::popup(
+        egui::Popup::context_menu(response),
+        &taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx()),
+    )
+    .open_memory(if opening.is_some() {
+        Some(egui::SetOpenCommand::Bool(true))
+    } else {
+        response
+            .clicked()
+            .then_some(egui::SetOpenCommand::Bool(false))
+    })
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     if let Some(position) = opening.or_else(|| view.menu.as_ref().map(|menu| menu.position)) {
         popup = popup.at_position(position);
     }
@@ -1765,8 +1413,8 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
             split_items: Vec::new(),
             split_focus_pending: false,
             root_items: Vec::new(),
-            root_search: MenuSearch::default(),
-            split_search: MenuSearch::default(),
+            root_search: ui_menu::Search::default(),
+            split_search: ui_menu::Search::default(),
         });
     }
     let Some(menu) = &mut view.menu else {
@@ -1810,17 +1458,40 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
         menu_ui.scope_builder(
             egui::UiBuilder::new().accessibility_parent(menu_owner),
             |menu_ui| {
-                prepare_menu_search(menu_ui, menu_owner, &menu.root_items, &mut menu.root_search);
+                menu_ui.set_min_width(ui_menu::MIN_WIDTH);
+                ui_menu::prepare_search(
+                    menu_ui,
+                    menu_owner,
+                    &menu.root_items,
+                    &mut menu.root_search,
+                );
                 let mut menu_items = Vec::new();
                 let mut choices = Vec::new();
-                for (key, enabled, choice) in [
-                    ("terminal.copy", menu.can_copy, MenuAction::Copy),
-                    ("terminal.paste", true, MenuAction::Paste),
-                    ("terminal.selectAll", true, MenuAction::SelectAll),
+                for (key, enabled, choice, icon) in [
+                    (
+                        "terminal.copy",
+                        menu.can_copy,
+                        MenuAction::Copy,
+                        Lucide::Copy,
+                    ),
+                    (
+                        "terminal.paste",
+                        true,
+                        MenuAction::Paste,
+                        Lucide::ClipboardPaste,
+                    ),
+                    (
+                        "terminal.selectAll",
+                        true,
+                        MenuAction::SelectAll,
+                        Lucide::SquareDashedMousePointer,
+                    ),
                 ] {
                     let text = label(key);
-                    let item =
-                        menu_item(menu_ui.add_enabled(enabled, egui::Button::new(text.clone())));
+                    let item = ui_menu::item(
+                        menu_ui,
+                        ui_menu::Item::new(&text).icon(icon).enabled(enabled),
+                    );
                     menu_items.push((item.id, item.enabled(), text));
                     choices.push((item.id, choice));
                     if item.clicked() {
@@ -1828,28 +1499,31 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
                         menu_ui.close();
                     }
                 }
-                menu_separator(menu_ui);
-                let clear = menu_item(menu_ui.button(label("terminal.clear")));
+                ui_menu::separator(menu_ui);
+                let clear = ui_menu::item(
+                    menu_ui,
+                    ui_menu::Item::new(&label("terminal.clear")).icon(Lucide::Eraser),
+                );
                 menu_items.push((clear.id, clear.enabled(), label("terminal.clear")));
                 choices.push((clear.id, MenuAction::Clear));
                 if clear.clicked() {
                     action = Some(MenuAction::Clear);
                     menu_ui.close();
                 }
-                menu_separator(menu_ui);
+                ui_menu::separator(menu_ui);
                 let split_id = menu_ui.next_auto_id();
                 let split_owner = split_id.with("submenu-keyboard-owner");
                 let focus = menu_ui.ctx().keyboard_focus_before_events();
                 let open_from_keyboard = focus == Some(split_id)
                     && menu_ui.is_enabled()
-                    && consume_menu_key(
+                    && ui_menu::consume_key(
                         menu_ui,
                         &[egui::Key::ArrowRight, egui::Key::Enter, egui::Key::Space],
                     );
                 let close_left = focus
                     .is_some_and(|id| id == split_owner || menu.split_items.contains(&id))
                     && menu_ui.is_enabled()
-                    && consume_menu_key(menu_ui, &[egui::Key::ArrowLeft]);
+                    && ui_menu::consume_key(menu_ui, &[egui::Key::ArrowLeft]);
                 let mut open_override = None;
                 if open_from_keyboard {
                     open_override = Some(true);
@@ -1864,74 +1538,96 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
                         memory.request_focus(split_id);
                     });
                 }
-                let mut split_button =
-                    egui::containers::menu::SubMenuButton::new(label("tab.split"));
-                split_button.sub_menu = split_button.sub_menu.open_override(open_override);
-                let (split, submenu) = split_button.ui(menu_ui, |submenu| {
-                    use taide_model::layout::DropEdge;
-                    prepare_menu_search(
-                        submenu,
-                        split_owner,
-                        &menu.split_items,
-                        &mut menu.split_search,
-                    );
-                    let owner = submenu.interact(
-                        submenu.max_rect(),
-                        split_owner,
-                        Sense::focusable_noninteractive(),
-                    );
-                    owner.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::Other));
-                    submenu.ctx().accesskit_node_builder(split_owner, |node| {
-                        node.set_role(egui::accesskit::Role::Menu);
-                        node.set_labelled_by([split_id.accesskit_id()]);
+                let split_label = label("tab.split");
+                let split_trigger = ui_menu::Item::new(&split_label).icon(Lucide::GitCompare);
+                let (split, submenu) =
+                    ui_menu::submenu(menu_ui, split_trigger, open_override, |submenu| {
+                        use taide_model::layout::DropEdge;
+                        submenu.set_min_width(ui_menu::MIN_WIDTH);
+                        ui_menu::prepare_search(
+                            submenu,
+                            split_owner,
+                            &menu.split_items,
+                            &mut menu.split_search,
+                        );
+                        let owner = submenu.interact(
+                            submenu.max_rect(),
+                            split_owner,
+                            Sense::focusable_noninteractive(),
+                        );
+                        owner.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::Other));
+                        submenu.ctx().accesskit_node_builder(split_owner, |node| {
+                            node.set_role(egui::accesskit::Role::Menu);
+                            node.set_labelled_by([split_id.accesskit_id()]);
+                        });
+                        let mut items = Vec::new();
+                        let mut choices = Vec::new();
+                        submenu.scope_builder(
+                            egui::UiBuilder::new().accessibility_parent(split_owner),
+                            |submenu| {
+                                for (edge, key, enabled, icon) in [
+                                    (
+                                        DropEdge::Left,
+                                        "editorArea.splitLeft",
+                                        menu.horizontal,
+                                        Lucide::PanelLeft,
+                                    ),
+                                    (
+                                        DropEdge::Right,
+                                        "editorArea.splitRight",
+                                        menu.horizontal,
+                                        Lucide::PanelRight,
+                                    ),
+                                    (
+                                        DropEdge::Top,
+                                        "editorArea.splitTop",
+                                        menu.vertical,
+                                        Lucide::PanelTop,
+                                    ),
+                                    (
+                                        DropEdge::Bottom,
+                                        "editorArea.splitBottom",
+                                        menu.vertical,
+                                        Lucide::PanelBottom,
+                                    ),
+                                ] {
+                                    let text = label(key);
+                                    let item = ui_menu::item(
+                                        submenu,
+                                        ui_menu::Item::new(&text).icon(icon).enabled(enabled),
+                                    );
+                                    if menu.split_focus_pending && item.enabled() {
+                                        item.request_focus();
+                                        menu.split_focus_pending = false;
+                                    }
+                                    items.push((item.id, item.enabled(), text));
+                                    choices.push((item.id, MenuAction::Split(edge)));
+                                    if item.clicked() {
+                                        action = Some(MenuAction::Split(edge));
+                                        submenu.close();
+                                    }
+                                }
+                            },
+                        );
+                        if menu.split_focus_pending && owner.enabled() {
+                            owner.request_focus();
+                            menu.split_focus_pending = false;
+                        }
+                        if let Some(selected) =
+                            ui_menu::navigate(submenu, split_owner, &items, &mut menu.split_search)
+                            && let Some((_, choice)) =
+                                choices.iter().find(|(id, _)| *id == selected)
+                        {
+                            action = Some(*choice);
+                            submenu.close();
+                        }
+                        menu.split_items = items.iter().map(|(id, _, _)| *id).collect();
                     });
-                    let mut items = Vec::new();
-                    let mut choices = Vec::new();
-                    submenu.scope_builder(
-                        egui::UiBuilder::new().accessibility_parent(split_owner),
-                        |submenu| {
-                            for (edge, key, enabled) in [
-                                (DropEdge::Left, "editorArea.splitLeft", menu.horizontal),
-                                (DropEdge::Right, "editorArea.splitRight", menu.horizontal),
-                                (DropEdge::Top, "editorArea.splitTop", menu.vertical),
-                                (DropEdge::Bottom, "editorArea.splitBottom", menu.vertical),
-                            ] {
-                                let text = label(key);
-                                let item = menu_item(
-                                    submenu.add_enabled(enabled, egui::Button::new(text.clone())),
-                                );
-                                if menu.split_focus_pending && item.enabled() {
-                                    item.request_focus();
-                                    menu.split_focus_pending = false;
-                                }
-                                items.push((item.id, item.enabled(), text));
-                                choices.push((item.id, MenuAction::Split(edge)));
-                                if item.clicked() {
-                                    action = Some(MenuAction::Split(edge));
-                                    submenu.close();
-                                }
-                            }
-                        },
-                    );
-                    if menu.split_focus_pending && owner.enabled() {
-                        owner.request_focus();
-                        menu.split_focus_pending = false;
-                    }
-                    if let Some(selected) =
-                        navigate_menu(submenu, split_owner, &items, &mut menu.split_search)
-                        && let Some((_, choice)) = choices.iter().find(|(id, _)| *id == selected)
-                    {
-                        action = Some(*choice);
-                        submenu.close();
-                    }
-                    menu.split_items = items.iter().map(|(id, _, _)| *id).collect();
-                });
                 if submenu.is_none() {
                     menu.split_items.clear();
                     menu.split_focus_pending = false;
-                    menu.split_search = MenuSearch::default();
+                    menu.split_search = ui_menu::Search::default();
                 }
-                let split = menu_item(split);
                 menu_items.push((split.id, split.enabled(), label("tab.split")));
                 split.ctx.accesskit_node_builder(split.id, |node| {
                     node.set_label(label("tab.split"));
@@ -1941,15 +1637,21 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
                         node.set_controls([split_owner.accesskit_id()]);
                     }
                 });
-                let new = menu_item(menu_ui.button(label("tab.newTerminal")));
+                let new = ui_menu::item(
+                    menu_ui,
+                    ui_menu::Item::new(&label("tab.newTerminal")).icon(Lucide::SquareTerminal),
+                );
                 menu_items.push((new.id, new.enabled(), label("tab.newTerminal")));
                 choices.push((new.id, MenuAction::New));
                 if new.clicked() {
                     action = Some(MenuAction::New);
                     menu_ui.close();
                 }
-                menu_separator(menu_ui);
-                let kill = menu_item(menu_ui.button(label("terminal.kill")));
+                ui_menu::separator(menu_ui);
+                let kill = ui_menu::item(
+                    menu_ui,
+                    ui_menu::Item::new(&label("terminal.kill")).icon(Lucide::Trash2),
+                );
                 menu_items.push((kill.id, kill.enabled(), label("terminal.kill")));
                 choices.push((kill.id, MenuAction::Kill));
                 if kill.clicked() {
@@ -1957,7 +1659,7 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
                     menu_ui.close();
                 }
                 if let Some(selected) =
-                    navigate_menu(menu_ui, menu_owner, &menu_items, &mut menu.root_search)
+                    ui_menu::navigate(menu_ui, menu_owner, &menu_items, &mut menu.root_search)
                     && let Some((_, choice)) = choices.iter().find(|(id, _)| *id == selected)
                 {
                     action = Some(*choice);

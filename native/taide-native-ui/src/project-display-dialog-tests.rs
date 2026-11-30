@@ -10,7 +10,8 @@ const SIDEBAR: Color32 = Color32::from_rgb(11, 12, 13);
 const MUTED: Color32 = Color32::from_rgb(21, 22, 23);
 const LANE_RED: u8 = 240;
 const LANE_THREE: usize = 2;
-const SETTLE_FRAMES: usize = 10;
+const SETTLE_FRAMES: usize = 30;
+const EXIT_FRAMES: usize = 15;
 
 type Painted = Vec<(String, Rect, Color32)>;
 
@@ -102,7 +103,7 @@ impl Harness {
     }
 
     /// Repaints until the centered modal area keeps the same rect, as a content height change
-    /// re-centers it on the next frame.
+    /// re-centers it on the next frame, and its opening zoom has finished.
     fn settle(&mut self) -> egui::FullOutput {
         let mut previous = None;
         for _ in 0..SETTLE_FRAMES {
@@ -110,7 +111,11 @@ impl Harness {
             let rect = self
                 .context
                 .memory(|memory| memory.area_rect(Id::new(DIALOG_ID)));
-            if rect.is_some() && rect == previous {
+            let is_zooming = self
+                .context
+                .layer_transform_to_global(crate::modal::layer_id(Id::new(DIALOG_ID)))
+                .is_some();
+            if rect.is_some() && rect == previous && !is_zooming {
                 return output;
             }
             previous = rect;
@@ -256,6 +261,12 @@ fn 열기는_저장된_표시로_필드를_다시_채우고_저장은_세_축과
     assert!(!harness.dialog.is_open());
     let (result, output, _) = harness.frame(Vec::new());
     assert!(result.is_none());
+    assert!(
+        has_text(&output, "project.displayDialogTitle"),
+        "the closed dialog fades out"
+    );
+    let (_, output, _) =
+        (0..EXIT_FRAMES).fold(harness.frame(Vec::new()), |_, _| harness.frame(Vec::new()));
     assert!(!has_text(&output, "project.displayDialogTitle"));
 
     harness.open(&project(ProjectDisplay {
@@ -430,4 +441,37 @@ fn 아이콘_검색은_빈_검색어면_카탈로그_전체를_보이고_같은_
                 .all(|id| crate::command_score::score(id, search) > 0.0)
         );
     }
+}
+
+#[test]
+fn 표시_대화상자는_공용_dialog로_x와_바깥_클릭에_닫히고_tab은_라디오부터_버튼까지_돈다() {
+    let mut harness = Harness::new();
+    let alpha = project(ProjectDisplay::default());
+    harness.open(&alpha);
+    let output = harness.settle();
+    assert!(
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .any(|(_, node)| node.role() == egui::accesskit::Role::Dialog)
+    );
+    let focused = |harness: &Harness| harness.context.memory(|memory| memory.focused());
+    let first = focused(&harness);
+    let tabbable = DISPLAY_MODES.len() + colors().rail.lanes.len() + 3;
+    for _ in 0..tabbable {
+        harness.frame(key(Key::Tab));
+    }
+    harness.frame(Vec::new());
+    assert_eq!(focused(&harness), first, "Tab stays inside and wraps");
+    assert!(harness.click("common.close").is_none());
+    assert!(!harness.dialog.is_open(), "the corner X closes");
+
+    harness.open(&alpha);
+    let _ = harness.settle();
+    harness.frame(click(egui::pos2(2.0, 2.0)));
+    assert!(!harness.dialog.is_open(), "a click outside closes");
 }

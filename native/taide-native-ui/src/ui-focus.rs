@@ -27,7 +27,9 @@ fn modality_id(context: &Context) -> Id {
     Id::new(("ui-focus-visible", context.viewport_id()))
 }
 
-fn update(context: &Context) {
+/// Reads this frame's input modality once per viewport; screens call it before their widgets so a
+/// focus change later in the frame keeps the modality the frame started with.
+pub fn update(context: &Context) {
     let id = modality_id(context);
     let frame = context.cumulative_frame_nr();
     let updated = context.data(|data| data.get_temp::<Modality>(id).and_then(|state| state.frame));

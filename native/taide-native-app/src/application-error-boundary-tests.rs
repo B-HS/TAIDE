@@ -361,3 +361,62 @@ fn 실제_app은_사이드바_패널_panic을_그_패널만_fallback으로_바�
         crate::symbol_sidebar::View::Files
     );
 }
+
+#[test]
+fn 실제_app_welcome은_버튼_lucide_아이콘과_root누락_최근항목의_경고_아이콘을_그린다() {
+    use taide_model::project::Project;
+    use taide_native_ui::lucide_icons::{self, Lucide};
+    const BUTTON_ICON: f32 = 16.0;
+    const WARNING_ICON: f32 = 12.0;
+    let mut fixture = fixture("welcome-icons");
+    let state = isolated_state(fixture.directory.join("data"));
+    let missing = Project {
+        id: ProjectId::new(),
+        root: fixture
+            .directory
+            .join("gone")
+            .to_string_lossy()
+            .into_owned(),
+        name: "gone".into(),
+        capabilities: Vec::new(),
+        root_missing: false,
+        last_opened_at: 0.0,
+        display: Default::default(),
+    };
+    let file = state.paths.project_file(&missing.id);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, serde_json::to_vec(&missing).unwrap()).unwrap();
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let detail = format!(
+        "{} {}",
+        label(application, "app.recentProjectRootMissing"),
+        missing.root
+    );
+    let output = step_until(application, &context, "welcome recent", |output| {
+        has_text(output, &detail)
+    });
+    let drawn = |icon: Lucide, size: f32| {
+        let texture = lucide_icons::texture(&context, icon, size).expect("lucide raster");
+        output
+            .shapes
+            .iter()
+            .flat_map(|clipped| match &clipped.shape {
+                egui::Shape::Vec(shapes) => shapes.iter().collect::<Vec<_>>(),
+                shape => vec![shape],
+            })
+            .filter(|shape| match shape {
+                egui::Shape::Rect(rect) => rect
+                    .brush
+                    .as_ref()
+                    .is_some_and(|brush| brush.fill_texture_id == texture),
+                egui::Shape::Mesh(mesh) => mesh.texture_id == texture,
+                _ => false,
+            })
+            .count()
+    };
+    for icon in [Lucide::FolderOpen, Lucide::FileText, Lucide::Terminal] {
+        assert_eq!(drawn(icon, BUTTON_ICON), 1, "{icon:?}");
+    }
+    assert_eq!(drawn(Lucide::TriangleAlert, WARNING_ICON), 1);
+}

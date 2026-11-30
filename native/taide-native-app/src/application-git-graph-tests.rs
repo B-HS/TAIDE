@@ -63,6 +63,16 @@ fn button(output: &egui::FullOutput, label: &str) -> Option<(egui::Rect, egui::a
         .map(|(rect, node)| (rect, node.clone()))
 }
 
+/// A row menu entry: shared menu items carry the Radix `menuitem` role.
+fn menu_item(
+    output: &egui::FullOutput,
+    label: &str,
+) -> Option<(egui::Rect, egui::accesskit::Node)> {
+    nodes(output, label)
+        .find(|(_, node)| node.role() == egui::accesskit::Role::MenuItem)
+        .map(|(rect, node)| (rect, node.clone()))
+}
+
 fn texts_in(output: &egui::FullOutput, row: egui::Rect, wanted: &str) -> usize {
     text_shapes(output, wanted)
         .filter(|shape| {
@@ -420,11 +430,11 @@ fn 실제_app_그래프_메뉴_revert는_성공_충돌_실패를_toast로_알리
 
     right_click(application, &context, SECOND);
     let output = until(application, &context, "menu", |_, output| {
-        button(output, &revert).is_some()
+        menu_item(output, &revert).is_some()
     });
-    assert!(button(&output, &text(application, "git.createTag")).is_some());
+    assert!(menu_item(&output, &text(application, "git.createTag")).is_some());
     assert!(submenu(&output, &text(application, "git.deleteTag")).is_none());
-    let (item, _) = button(&output, &revert).unwrap();
+    let (item, _) = menu_item(&output, &revert).unwrap();
     click(application, &context, item);
     until(application, &context, "reverted", |application, _| {
         shows(application, Kind::Success, "git.revertSuccess")
@@ -441,9 +451,9 @@ fn 실제_app_그래프_메뉴_revert는_성공_충돌_실패를_toast로_알리
     });
     right_click(application, &context, FIRST);
     let output = until(application, &context, "menu again", |_, output| {
-        button(output, &revert).is_some()
+        menu_item(output, &revert).is_some()
     });
-    let (item, _) = button(&output, &revert).unwrap();
+    let (item, _) = menu_item(&output, &revert).unwrap();
     click(application, &context, item);
     until(
         application,
@@ -461,9 +471,9 @@ fn 실제_app_그래프_메뉴_revert는_성공_충돌_실패를_toast로_알리
     });
     right_click(application, &context, THIRD);
     let output = until(application, &context, "menu conflict", |_, output| {
-        button(output, &revert).is_some()
+        menu_item(output, &revert).is_some()
     });
-    let (item, _) = button(&output, &revert).unwrap();
+    let (item, _) = menu_item(&output, &revert).unwrap();
     click(application, &context, item);
     let a = real(&root.join("a.txt"));
     until(application, &context, "conflict file", |application, _| {
@@ -576,12 +586,12 @@ fn open_tag_dialog(
     let revert = text(application, "git.revert");
     right_click(application, context, summary);
     let output = until(application, context, "tag menu", |_, output| {
-        button(output, &create).is_some()
+        menu_item(output, &create).is_some()
     });
-    let (item, _) = button(&output, &create).unwrap();
+    let (item, _) = menu_item(&output, &create).unwrap();
     click(application, context, item);
     let output = until(application, context, "tag dialog", |_, output| {
-        button(output, &create).is_some() && button(output, &revert).is_none()
+        button(output, &create).is_some() && menu_item(output, &revert).is_none()
     });
     button(&output, &create).expect("confirm").1
 }
@@ -594,7 +604,7 @@ fn submenu(output: &egui::FullOutput, label: &str) -> Option<egui::Rect> {
         .iter()
         .flat_map(|update| update.nodes.iter())
         .find(|(_, node)| {
-            node.role() == egui::accesskit::Role::Button
+            node.role() == egui::accesskit::Role::MenuItem
                 && node.label().is_some_and(|text| text.starts_with(label))
         })
         .and_then(|(_, node)| node.bounds())
@@ -629,11 +639,11 @@ fn delete_items(
         vec![egui::Event::PointerMoved(trigger.center())],
     );
     let output = until(application, context, "delete items", |_, output| {
-        names.iter().any(|name| button(output, name).is_some())
+        names.iter().any(|name| menu_item(output, name).is_some())
     });
     names
         .iter()
-        .filter_map(|name| button(&output, name).map(|(rect, _)| ((*name).to_owned(), rect)))
+        .filter_map(|name| menu_item(&output, name).map(|(rect, _)| ((*name).to_owned(), rect)))
         .collect()
 }
 
@@ -747,7 +757,7 @@ fn 실제_app_태그_대화상자는_열때마다_비고_빈이름을_막고_주
     let delete = text(application, "git.deleteTag");
     right_click(application, &context, FIRST);
     let output = until(application, &context, "untagged menu", |_, output| {
-        button(output, &revert).is_some()
+        menu_item(output, &revert).is_some()
     });
     assert!(submenu(&output, &delete).is_none(), "no tags, no submenu");
 }

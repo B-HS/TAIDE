@@ -1,0 +1,320 @@
+use egui::{AtomExt, Color32, Image, Response, RichText, Stroke, StrokeKind, Ui, Vec2};
+
+use crate::button_color_motion::{animate, animate_amount};
+use crate::ui_tokens::{
+    BORDER_WIDTH, DISABLED_OPACITY, FOCUS_RING_OPACITY, FOCUS_RING_WIDTH, RADIUS_MD, Tokens,
+};
+
+const HOVER_OPACITY: f32 = 0.9;
+const DESTRUCTIVE_RING_OPACITY: f32 = 0.2;
+const SHADOW_XS_OFFSET: [i8; 2] = [0, 1];
+const SHADOW_XS_BLUR: u8 = 2;
+const SHADOW_XS_ALPHA: u8 = 13;
+const SIDES: f32 = 2.0;
+const TEXT_SM: f32 = 14.0;
+const TEXT_SM_LINE_HEIGHT: f32 = 20.0;
+const TEXT_XS: f32 = 12.0;
+const TEXT_XS_LINE_HEIGHT: f32 = 16.0;
+const ICON: f32 = 16.0;
+const ICON_SMALL: f32 = 12.0;
+const HEIGHT_DEFAULT: f32 = 36.0;
+const HEIGHT_SM: f32 = 32.0;
+const HEIGHT_XS: f32 = 24.0;
+const PADDING_DEFAULT: [f32; 2] = [16.0, 12.0];
+const PADDING_SM: [f32; 2] = [12.0, 10.0];
+const PADDING_XS: [f32; 2] = [8.0, 6.0];
+const GAP_DEFAULT: f32 = 8.0;
+const GAP_SM: f32 = 6.0;
+const GAP_XS: f32 = 4.0;
+
+/// The `variant` values of `buttonVariants` (`button.tsx` 12-17) that TAIDE screens pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Variant {
+    Default,
+    Destructive,
+    Outline,
+    Ghost,
+}
+
+/// The `size` values of `buttonVariants` (`button.tsx` 20-27) that TAIDE screens pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    Default,
+    Xs,
+    Sm,
+    IconXs,
+}
+
+impl Size {
+    /// The `h-*` of the size: 36, 24, 32 and 24px.
+    pub fn height(self) -> f32 {
+        match self {
+            Self::Default => HEIGHT_DEFAULT,
+            Self::Sm => HEIGHT_SM,
+            Self::Xs | Self::IconXs => HEIGHT_XS,
+        }
+    }
+
+    fn padding(self, has_icon: bool) -> f32 {
+        let [text, icon] = match self {
+            Self::Default => PADDING_DEFAULT,
+            Self::Sm => PADDING_SM,
+            Self::Xs => PADDING_XS,
+            Self::IconXs => return 0.0,
+        };
+        if has_icon { icon } else { text }
+    }
+
+    fn gap(self) -> f32 {
+        match self {
+            Self::Default | Self::IconXs => GAP_DEFAULT,
+            Self::Sm => GAP_SM,
+            Self::Xs => GAP_XS,
+        }
+    }
+
+    fn text(self) -> (f32, f32) {
+        match self {
+            Self::Xs => (TEXT_XS, TEXT_XS_LINE_HEIGHT),
+            Self::Default | Self::Sm | Self::IconXs => (TEXT_SM, TEXT_SM_LINE_HEIGHT),
+        }
+    }
+
+    fn icon(self) -> f32 {
+        match self {
+            Self::Xs | Self::IconXs => ICON_SMALL,
+            Self::Default | Self::Sm => ICON,
+        }
+    }
+}
+
+/// One `<Button>`: its text, its lucide icon (tinted here with the button foreground), and the
+/// `size-*` class an icon overrides the size default with.
+pub struct Spec<'a> {
+    pub label: Option<&'a str>,
+    pub icon: Option<Image<'a>>,
+    pub icon_size: Option<f32>,
+    pub variant: Variant,
+    pub size: Size,
+    pub enabled: bool,
+    pub width: Option<f32>,
+}
+
+impl<'a> Spec<'a> {
+    pub fn new(label: &'a str, variant: Variant, size: Size) -> Self {
+        Self {
+            label: Some(label),
+            icon: None,
+            icon_size: None,
+            variant,
+            size,
+            enabled: true,
+            width: None,
+        }
+    }
+
+    pub fn icon(mut self, icon: Option<Image<'a>>, size: Option<f32>) -> Self {
+        self.icon = icon;
+        self.icon_size = size;
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// A fixed outer width, like a grid column or `w-full`.
+    pub fn width(mut self, width: Option<f32>) -> Self {
+        self.width = width;
+        self
+    }
+}
+
+fn foreground(variant: Variant, hovered: bool, tokens: &Tokens) -> Color32 {
+    match variant {
+        Variant::Default => tokens.primary_foreground,
+        Variant::Destructive => Color32::WHITE,
+        Variant::Outline | Variant::Ghost if hovered => tokens.accent_foreground,
+        Variant::Outline | Variant::Ghost => tokens.foreground,
+    }
+}
+
+fn fill(variant: Variant, hovered: bool, tokens: &Tokens) -> Color32 {
+    match variant {
+        Variant::Default if hovered => tokens.primary.gamma_multiply(HOVER_OPACITY),
+        Variant::Default => tokens.primary,
+        Variant::Destructive if hovered => tokens.destructive.gamma_multiply(HOVER_OPACITY),
+        Variant::Destructive => tokens.destructive,
+        Variant::Outline | Variant::Ghost if hovered => tokens.accent,
+        Variant::Outline => tokens.background,
+        Variant::Ghost => Color32::TRANSPARENT,
+    }
+}
+
+/// Draws a shadcn `Button`: variant colors with `hover:` and the 150ms `transition-all`, the
+/// outline `border shadow-xs`, `disabled:opacity-50` that ignores the pointer, and the
+/// `focus-visible` border and 3px ring only when the focus came from the keyboard.
+pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
+    let next = ui.next_auto_id();
+    let hovered = spec.enabled
+        && ui.is_enabled()
+        && ui
+            .ctx()
+            .read_response(next)
+            .is_some_and(|response| response.hovered());
+    let foreground = animate(
+        ui.ctx(),
+        next.with(("ui-button-color", "foreground")),
+        foreground(spec.variant, hovered, tokens),
+    );
+    let fill = animate(
+        ui.ctx(),
+        next.with(("ui-button-color", "background")),
+        fill(spec.variant, hovered, tokens),
+    );
+    let previous_padding = ui.spacing().button_padding;
+    let padding = spec
+        .size
+        .padding(spec.icon.is_some() && spec.label.is_some());
+    ui.spacing_mut().button_padding = egui::vec2(padding, 0.0);
+    let (font, line_height) = spec.size.text();
+    let text = spec.label.map(|label| {
+        RichText::new(label)
+            .size(font)
+            .line_height(Some(line_height))
+            .family(crate::font_families::medium(ui))
+            .color(foreground)
+    });
+    let button = match (spec.icon, text, spec.width) {
+        (Some(icon), text, _) => egui::Button::opt_image_and_text(
+            Some(
+                icon.tint(foreground)
+                    .fit_to_exact_size(Vec2::splat(spec.icon_size.unwrap_or(spec.size.icon()))),
+            ),
+            text.map(Into::into),
+        ),
+        (None, Some(text), Some(width)) => egui::Button::new(
+            text.atom_size(egui::vec2((width - padding * SIDES).max(0.0), line_height)),
+        ),
+        (None, Some(text), None) => egui::Button::new(text),
+        (None, None, _) => egui::Button::new(()),
+    };
+    let button = button
+        .wrap_mode(egui::TextWrapMode::Extend)
+        .fill(fill)
+        .stroke(if spec.variant == Variant::Outline {
+            Stroke::new(BORDER_WIDTH, Color32::TRANSPARENT)
+        } else {
+            Stroke::NONE
+        })
+        .corner_radius(RADIUS_MD)
+        .gap(spec.size.gap())
+        .min_size(egui::vec2(
+            spec.width.unwrap_or_default(),
+            spec.size.height(),
+        ));
+    let button = match spec.size {
+        Size::IconXs => button.min_size(Vec2::splat(spec.size.height())),
+        Size::Default | Size::Xs | Size::Sm => button,
+    };
+    let response = add(ui, button, spec.enabled, spec.variant, tokens);
+    ui.spacing_mut().button_padding = previous_padding;
+    response
+}
+
+fn add(
+    ui: &mut Ui,
+    button: egui::Button<'_>,
+    enabled: bool,
+    variant: Variant,
+    tokens: &Tokens,
+) -> Response {
+    let old_opacity = ui.opacity();
+    let old_disabled_alpha = ui.visuals().disabled_alpha;
+    let parent_opacity = if !ui.is_enabled() && old_disabled_alpha > 0.0 {
+        old_opacity / old_disabled_alpha
+    } else {
+        old_opacity
+    };
+    let target_opacity = if !enabled {
+        DISABLED_OPACITY
+    } else if !ui.is_enabled() {
+        old_disabled_alpha
+    } else {
+        1.0
+    };
+    let opacity = if ui.is_sizing_pass() {
+        target_opacity
+    } else {
+        animate_amount(
+            ui.ctx(),
+            ui.next_auto_id().with("ui-button-opacity"),
+            target_opacity,
+        )
+    };
+    ui.visuals_mut().disabled_alpha = 1.0;
+    ui.set_opacity(parent_opacity * opacity);
+    let shadow_index = (variant == Variant::Outline).then(|| ui.painter().add(egui::Shape::Noop));
+    let response = ui.add_enabled(enabled, button);
+    if let Some(shadow_index) = shadow_index {
+        let shadow = egui::epaint::Shadow {
+            offset: SHADOW_XS_OFFSET,
+            blur: SHADOW_XS_BLUR,
+            spread: 0,
+            color: Color32::from_black_alpha(SHADOW_XS_ALPHA),
+        };
+        ui.painter()
+            .set(shadow_index, shadow.as_shape(response.rect, RADIUS_MD));
+    }
+    paint_focus(ui, &response, variant, tokens);
+    ui.set_opacity(old_opacity);
+    ui.visuals_mut().disabled_alpha = old_disabled_alpha;
+    response
+}
+
+fn paint_focus(ui: &Ui, response: &Response, variant: Variant, tokens: &Tokens) {
+    let visible = crate::ui_focus::is_visible(ui, response);
+    if variant == Variant::Outline {
+        let color = animate(
+            ui.ctx(),
+            response.id.with("ui-button-focus-border"),
+            if visible { tokens.ring } else { tokens.border },
+        );
+        ui.painter().rect_stroke(
+            response.rect,
+            RADIUS_MD,
+            Stroke::new(BORDER_WIDTH, color),
+            StrokeKind::Inside,
+        );
+    }
+    let halo = if variant == Variant::Destructive {
+        tokens.destructive.gamma_multiply(DESTRUCTIVE_RING_OPACITY)
+    } else {
+        tokens.ring.gamma_multiply(FOCUS_RING_OPACITY)
+    };
+    let color = animate(
+        ui.ctx(),
+        response.id.with("ui-button-focus-ring-color"),
+        if visible { halo } else { Color32::TRANSPARENT },
+    );
+    let width = FOCUS_RING_WIDTH
+        * animate_amount(
+            ui.ctx(),
+            response.id.with("ui-button-focus-ring-width"),
+            if visible { 1.0 } else { 0.0 },
+        );
+    if width <= 0.0 {
+        return;
+    }
+    ui.painter().rect_stroke(
+        response.rect,
+        RADIUS_MD,
+        Stroke::new(width, color),
+        StrokeKind::Outside,
+    );
+}
+
+#[cfg(test)]
+#[path = "ui-button-tests.rs"]
+mod tests;

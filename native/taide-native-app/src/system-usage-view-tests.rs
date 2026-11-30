@@ -24,12 +24,9 @@ fn appearance() -> Appearance {
     let theme =
         taide_runtime::theme_actions::theme_get(&state, "vscode-dark-modern".into()).unwrap();
     Appearance {
-        background: Color32::from_rgb(12, 20, 32),
-        border: Color32::BLUE,
         foreground: Color32::WHITE,
         muted: Color32::GRAY,
         hover: Color32::DARK_GRAY,
-        shadow: Color32::BLACK,
         focus: Color32::RED,
         tooltip: crate::tooltips::Appearance::new(&theme).unwrap(),
     }
@@ -69,6 +66,7 @@ fn texts(output: &egui::FullOutput) -> Vec<(String, egui::Pos2)> {
 #[test]
 fn system_usage_상태버튼과_상세modal은_원본_수치_종류순서_열_표시와_닫기를_그린다() {
     let context = egui::Context::default();
+    context.enable_accesskit();
     let locale = locale();
     let appearance = appearance();
     let mut icon = Icon::new().unwrap();
@@ -181,25 +179,21 @@ fn system_usage_상태버튼과_상세modal은_원본_수치_종류순서_열_�
     for kind in ["APP", "TERMINAL", "LSP", "AGENT", "OTHER"] {
         assert!(drawing.iter().any(|(text, _)| text == kind));
     }
+    let tokens = Tokens::resolve(&context);
     let mut shapes = output
         .shapes
         .iter()
         .map(|shape| &shape.shape)
         .collect::<Vec<_>>();
     let mut modal = None;
-    let mut close_position = None;
     while let Some(shape) = shapes.pop() {
         match shape {
             egui::Shape::Vec(children) => shapes.extend(children),
             egui::Shape::Rect(rect)
-                if rect.fill == appearance.background && rect.stroke.color == appearance.border =>
+                if rect.fill == tokens.modal_background
+                    && rect.stroke.color == tokens.modal_border =>
             {
                 modal = Some(rect.rect)
-            }
-            egui::Shape::LineSegment { points, stroke }
-                if stroke.width == CLOSE_STROKE && stroke.color == appearance.muted =>
-            {
-                close_position = Some(points[0].lerp(points[1], 0.5))
             }
             _ => {}
         }
@@ -207,8 +201,27 @@ fn system_usage_상태버튼과_상세modal은_원본_수치_종류순서_열_�
     let modal = modal.unwrap();
     assert!((modal.width() - MAX_WIDTH).abs() <= BORDER);
     assert!((modal.height() - HEIGHT * HEIGHT_RATIO).abs() <= BORDER);
+    let nodes = &output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes;
+    assert!(
+        nodes
+            .iter()
+            .any(|(_, node)| node.role() == egui::accesskit::Role::Dialog)
+    );
+    let bounds = nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("Close"))
+        .and_then(|(_, node)| node.bounds())
+        .unwrap();
+    let close_position = egui::pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    );
     output.textures_delta.clear();
-    let close_position = close_position.unwrap();
     let mut output = context.run_ui(input(pointer(close_position, true)), |_| {
         assert!(!show_detail(&context, &locale, &appearance, &rows));
     });

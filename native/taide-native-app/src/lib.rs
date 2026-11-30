@@ -145,6 +145,8 @@ pub mod external_open;
 mod file_dialogs;
 #[path = "file-drop.rs"]
 pub mod file_drop;
+#[path = "file-group-header.rs"]
+mod file_group_header;
 #[path = "file-loading.rs"]
 mod file_loading;
 pub mod file_sync;
