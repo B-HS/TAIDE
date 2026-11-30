@@ -113,7 +113,10 @@ fn injected_rect(geometry: &EditorGeometry, byte: usize, extends: bool) -> Optio
     let text = &row.text;
     let mut injected =
         (text.indent_chars..text.model_bytes.len().saturating_sub(1)).filter(|&index| {
-            text.injected[index] && text.hints[index].is_none() && text.model_bytes[index] == local
+            text.injected[index]
+                && text.hints[index].is_none()
+                && text.swatches[index].is_none()
+                && text.model_bytes[index] == local
         });
     let first = injected.next()?;
     let last = injected.last().unwrap_or(first);

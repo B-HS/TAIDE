@@ -275,6 +275,8 @@ pub enum Run {
     #[cfg(feature = "native-host")]
     ToggleTabFocusMode,
     #[cfg(feature = "native-host")]
+    ShowOrFocusStandaloneColorPicker,
+    #[cfg(feature = "native-host")]
     Sync(SyncRun),
     #[cfg(feature = "native-host")]
     ReloadWindow,
@@ -494,6 +496,10 @@ fn execution(id: &str, keymap_id: Option<&str>) -> Execution {
     #[cfg(feature = "native-host")]
     if id == "monaco.editor.action.toggleTabFocusMode" {
         return Execution::Native(Run::ToggleTabFocusMode);
+    }
+    #[cfg(feature = "native-host")]
+    if id == "monaco.editor.action.showOrFocusStandaloneColorPicker" {
+        return Execution::Native(Run::ShowOrFocusStandaloneColorPicker);
     }
     #[cfg(feature = "native-host")]
     if let Some(direction) = id
@@ -959,7 +965,8 @@ impl Registry {
                     Execution::Native(
                         Run::UnicodeHighlight(_)
                         | Run::ToggleInlineSuggestToolbar
-                        | Run::ToggleTabFocusMode,
+                        | Run::ToggleTabFocusMode
+                        | Run::ShowOrFocusStandaloneColorPicker,
                     ) => None,
                     #[cfg(feature = "native-host")]
                     Execution::Native(Run::EditDocument(DocumentEdit::Completion(
@@ -997,7 +1004,6 @@ mod tests {
         "monaco.editor.action.decreaseHoverVerbosityLevel",
         "monaco.editor.action.goToLocation",
         "monaco.editor.action.increaseHoverVerbosityLevel",
-        "monaco.editor.action.showOrFocusStandaloneColorPicker",
         "monaco.editor.action.unicodeHighlight.showExcludeOptions",
     ];
 
@@ -1066,14 +1072,31 @@ mod tests {
             );
             assert_eq!(command.runnable(&CommandContext::default()), None, "{id}");
         }
-        let tab_focus = registry
-            .command("monaco.editor.action.toggleTabFocusMode")
-            .unwrap();
-        assert_eq!(tab_focus.enablement, Enablement::Always);
-        assert_eq!(
-            tab_focus.runnable(&CommandContext::default()),
-            Some(Run::ToggleTabFocusMode)
-        );
+        for (id, run) in [
+            (
+                "monaco.editor.action.toggleTabFocusMode",
+                Run::ToggleTabFocusMode,
+            ),
+            (
+                "monaco.editor.action.showOrFocusStandaloneColorPicker",
+                Run::ShowOrFocusStandaloneColorPicker,
+            ),
+        ] {
+            let command = registry.command(id).unwrap();
+            assert_eq!(command.enablement, Enablement::Always, "{id}");
+            assert_eq!(
+                command.runnable(&CommandContext::default()),
+                Some(run),
+                "{id}"
+            );
+            assert!(
+                !writable
+                    .active_editor_actions
+                    .as_ref()
+                    .unwrap()
+                    .contains(command.editor_action_id().unwrap())
+            );
+        }
     }
 
     #[cfg(feature = "native-host")]
@@ -1751,7 +1774,8 @@ mod tests {
                         | DocumentEdit::CopyWithSyntaxHighlighting,
                     )
                     | Run::OpenPalette(PaletteEntry::Line | PaletteEntry::Symbol)
-                    | Run::ToggleTabFocusMode,
+                    | Run::ToggleTabFocusMode
+                    | Run::ShowOrFocusStandaloneColorPicker,
                 ) => None,
                 Execution::Native(Run::EditDocument(
                     DocumentEdit::Line(_) | DocumentEdit::Cursor(_),

@@ -342,7 +342,8 @@ pub fn rows(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<Row>> {
             is_overridden: false,
             runs_via_command: command.runs_via_command(),
             is_monaco: command.editor_action_id().is_some(),
-            is_unavailable: command.execution == command_registry::Execution::Unavailable,
+            is_unavailable: command.execution == command_registry::Execution::Unavailable
+                || command.enablement == command_registry::Enablement::WebviewDiagnostics,
             default_binding: command
                 .default_binding_label
                 .as_deref()
@@ -748,19 +749,22 @@ mod tests {
     }
 
     #[test]
-    fn 실행_경로가_없는_명령의_행만_unavailable로_표시하고_검색_목록에는_남긴다() {
+    fn 실행_경로가_없는_명령과_어떤_문맥에서도_실행되지_않는_명령의_행만_unavailable로_표시하고_검색_목록에는_남긴다()
+     {
         let registry = command_registry::registry().unwrap();
         for is_mac in [true, false] {
             let rows = rows(&Overrides::default(), is_mac).unwrap();
             for row in &rows {
-                let has_no_execution = row
+                let never_runs = row
                     .command_id
                     .as_deref()
                     .and_then(|id| registry.command(id))
                     .is_some_and(|command| {
                         command.execution == command_registry::Execution::Unavailable
+                            || command.enablement
+                                == command_registry::Enablement::WebviewDiagnostics
                     });
-                assert_eq!(row.is_unavailable, has_no_execution, "{}", row.id);
+                assert_eq!(row.is_unavailable, never_runs, "{}", row.id);
             }
             let is_unavailable = |id: &str| {
                 rows.iter()
@@ -773,6 +777,8 @@ mod tests {
                 "monaco.editor.action.increaseHoverVerbosityLevel",
                 "monaco.editor.action.decreaseHoverVerbosityLevel",
                 "monaco.editor.action.unicodeHighlight.showExcludeOptions",
+                "terminal.copyImeDebug",
+                "app.showPerfSnapshot",
             ] {
                 assert!(is_unavailable(id), "{id}");
             }

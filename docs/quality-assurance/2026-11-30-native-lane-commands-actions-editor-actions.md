@@ -53,7 +53,7 @@
 
 ## 4. 원본과 다르게 둔 점·작은 결정(근거)
 
-1. Paste As(editor-93): 메인 메모는 "평문 공급자만 있으면 항목 하나"였으나, 원본 TS는 웹 환경이라 `clipboardService.triggerPaste`가 undefined이고 `readText()` 뒤 `Handler.Paste`를 직접 부릅니다(2절). DOM paste 이벤트가 없으므로 `CopyPasteController.handlePaste`의 picker·스니펫 편집이 돌지 않고, 결과는 다중 커서 분배·formatOnPaste를 포함한 일반 붙여넣기입니다. 11 문서 3.5 (d) 8의 "바로 적용" 및 16 문서의 "결과는 일반 붙여넣기와 같음"과 같은 결론으로 picker 없이 구현했습니다. 11 문서의 "pasteAsText는 붙여넣기 포맷을 건너뜀"은 원본 웹 경로(`_paste` → `onDidPaste` → formatOnPaste)와 달라 따르지 않았습니다. picker를 원하면 메인 확인이 필요합니다(반환 `needsUserDecision`).
+1. Paste As(editor-93): 메인 메모는 "평문 공급자만 있으면 항목 하나"였으나, 원본 TS는 웹 환경이라 `clipboardService.triggerPaste`가 undefined이고 `readText()` 뒤 `Handler.Paste`를 직접 부릅니다(2절). DOM paste 이벤트가 없으므로 `CopyPasteController.handlePaste`의 picker·스니펫 편집이 돌지 않고, 결과는 다중 커서 분배·formatOnPaste를 포함한 일반 붙여넣기입니다. 11 문서 3.5 (d) 8의 "바로 적용" 및 16 문서의 "결과는 일반 붙여넣기와 같음"과 같은 결론으로 picker 없이 구현했습니다. 11 문서의 "pasteAsText는 붙여넣기 포맷을 건너뜀"은 원본 웹 경로(`_paste` → `onDidPaste` → formatOnPaste)와 달라 따르지 않았습니다. picker를 원하면 메인 확인이 필요합니다(반환 `needsUserDecision`). 갱신(2026-11-30): 메인 채택 결정 (3)으로 picker 없이 유지하기로 닫혔습니다(7.5 4의 갱신 참조).
 2. quickOutline 활성: 원본 precondition `hasDocumentSymbolProvider`는 언어별 공급자 유무입니다. native에는 문서별 공급자 유무 판정이 없어 편집기가 있으면 활성이고, 공급자가 없으면 `@` 모드가 빈 목록·"결과 없음"을 보입니다.
 3. 키 조건: 원본 gotoLine·quickOutline은 `EditorContextKeys.focus`(위젯 포함), tab focus는 조건 없는 Action2 키입니다. 편집기 기본 키 JSON 형식은 `editorTextFocus`로 고정이라 본문 포커스에서만 키가 동작합니다(standalone 키 서비스도 편집기 컨테이너에서만 키를 받음).
 4. inPlaceReplace 강조: 원본 CSS는 `vs`(밝은 기본) 테마에서만 outline을 그립니다. native `ThemeType::Light`에서만 그립니다. 기한 안 편집은 원본 장식 추적 대신 지웁니다. peek 미리보기 편집기(`apply_document_edits` 래퍼)는 값은 바꾸고 강조는 그리지 않습니다.
@@ -133,6 +133,7 @@ App 검사 5개(`APP/application-editor-actions-tests.rs`): `실제_app_go_to_li
 4. 고치지 않은 것(근거):
    - 공용 파일 충돌 (a): `UI/command-registry.rs`는 이 lane 소유 파일이고 새 분기는 한 덩어리로 붙어 있어 순서를 옮기면 요청 밖 재배치만 늘어납니다. (b) `UNAVAILABLE_EDITOR_ACTIONS`의 `showOrFocusStandaloneColorPicker` 줄은 editor-color lane과 겹치므로 병합 때 그쪽 삭제를 택하면 됩니다. (c) `HostIntegrations` 리터럴 생성은 모두 `APP/host.rs` 안 4곳(126·182·206·229행 근처)뿐이고 이 lane이 모두 채웠습니다. 다른 lane이 새 리터럴을 만들면 병합 뒤 `html_clipboard: clipboard_html_writer(),` 한 줄이 필요합니다. (d) `Colors` 끝 필드는 병합 때 두 줄을 모두 남기면 됩니다.
    - Paste As 포커스: 원본 `CopyPasteController.pasteAs`는 편집기 텍스트 포커스가 있어야 'code-editor' 구현이 돕니다. native 팔레트 경로는 팔레트를 닫은 뒤 활성 편집기에 붙여 넣습니다. 4절 1의 picker 확인과 함께 메인 판단으로 남깁니다(반환 `needsUserDecision`).
+     - 갱신(2026-11-30): 메인 채택 결정 (3)으로 닫혔습니다. picker 없이 현재 동작(팔레트 실행 뒤 활성 편집기에 붙여 넣음)을 유지하며, 원본 `pasteAs`도 `clipboardPasteAction` 전에 `this._editor.focus()`를 합니다(MON `copyPasteController.js` 74-80). 4절 1의 picker 확인도 함께 닫혔습니다. 근거 `2026-11-30-native-lane-followups-color-command.md` 7.3.
    - 비활성 행 흐림 가독성·override 있는 Unavailable 행의 아이콘 클릭 검사: decisions 문서 6절 테스트 부채 그대로.
    - inPlaceReplace 강조 수명(revision 변경 시 지움, 닫힌 view 항목 하나가 남을 수 있음): 4절 4 기록대로, 영향 미미.
    - 30 문서 4절 표의 낡은 3행: 메인 정리 대상(decisions 문서 4절 5).

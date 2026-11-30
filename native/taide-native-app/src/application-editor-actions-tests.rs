@@ -23,6 +23,8 @@ const PASTE_AS: &str = "monaco.editor.action.pasteAs";
 const COPY_HIGHLIGHTED: &str = "monaco.editor.action.clipboardCopyWithSyntaxHighlightingAction";
 const OPEN_KEYBINDINGS: &str = "keybindings.open";
 const GO_TO_LOCATION: &str = "monaco.editor.action.goToLocation";
+const COPY_IME_DEBUG: &str = "terminal.copyImeDebug";
+const PERF_SNAPSHOT: &str = "app.showPerfSnapshot";
 const PASTED: &str = "pasted";
 const HTML_PREFIX: &str = "<div style=\"color: ";
 const HTML_WHITE_SPACE: &str = "white-space: pre;";
@@ -476,7 +478,12 @@ fn 실제_app_키바인딩_편집기는_실행_경로_없는_명령행을_보이
     let context = fixture.context.clone();
     let application = fixture.application.as_mut().unwrap();
     let registry = crate::command_registry::registry().unwrap();
-    for (id, is_editable) in [(GO_TO_LOCATION, false), (GOTO_LINE, true)] {
+    for (id, is_editable) in [
+        (GO_TO_LOCATION, false),
+        (COPY_IME_DEBUG, false),
+        (PERF_SNAPSHOT, false),
+        (GOTO_LINE, true),
+    ] {
         run_palette(application, &context, OPEN_KEYBINDINGS);
         paint(application, &context, Vec::new());
         assert!(application.commands_state.keybindings.is_open(), "{id}");

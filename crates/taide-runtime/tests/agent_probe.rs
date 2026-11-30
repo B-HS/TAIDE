@@ -292,9 +292,12 @@ async fn cli_timeout_뒤에도_root는_worker를_기다리고_늦은_답은_캐�
 fn native는_같은_등록_감독자와_lazy_os_port를_모든_probe_호출에_주입한다() {
     let native = include_str!("../../../src-tauri/src/domain/agent/commands.rs");
     let hooks = include_str!("../../../src-tauri/src/domain/agent/hooks.rs");
+    let host = include_str!("../src/agent_host.rs");
     assert!(!native.contains("tauri::async_runtime::spawn_blocking"));
-    assert!(native.contains("agent_probe::probe_process_names(tasks, agents, pids, |unresolved| resolve_agent_names(&unresolved)).await"));
-    assert!(native.contains("agent_probe::probe_process_tree(tasks, pids, detect_agents_for_pids).await"));
+    assert!(!host.contains("spawn_blocking"));
+    assert!(native.contains("pub use taide_runtime::agent_host::detect_agents_for_pids_blocking;"));
+    assert!(host.contains("agent_probe::probe_process_names(tasks, agents, pids, |unresolved| resolve_agent_names(&unresolved)).await"));
+    assert!(host.contains("agent_probe::probe_process_tree(tasks, pids, detect_agents_for_pids).await"));
     assert_eq!(native.matches("detect_agents_for_pids_blocking(&tasks, &agents, pids)").count(), 2);
     assert_eq!(native.matches("let tasks = app.state::<TaskSupervisor>();").count(), 3);
     assert!(native.contains("|| resolve_claude_hook_emitter(&tasks)"));

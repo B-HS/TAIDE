@@ -601,3 +601,84 @@ pub enum EframePumpStatus {
     Exit(i32),
 }
 
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use winit::window::Window;
+
+    use super::*;
+
+    struct Fake;
+
+    impl WinitApp for Fake {
+        fn egui_ctx(&self) -> Option<&egui::Context> {
+            None
+        }
+
+        fn window(&self, _window_id: WindowId) -> Option<Arc<Window>> {
+            None
+        }
+
+        fn window_id_from_viewport_id(&self, _id: egui::ViewportId) -> Option<WindowId> {
+            None
+        }
+
+        fn save(&mut self) {}
+
+        fn save_and_destroy(&mut self) {}
+
+        fn run_ui_and_paint(
+            &mut self,
+            _event_loop: &ActiveEventLoop,
+            _window_id: WindowId,
+        ) -> Result<EventResult> {
+            Ok(EventResult::Wait)
+        }
+
+        fn suspended(&mut self, _event_loop: &ActiveEventLoop) -> Result<EventResult> {
+            Ok(EventResult::Wait)
+        }
+
+        fn resumed(&mut self, _event_loop: &ActiveEventLoop) -> Result<EventResult> {
+            Ok(EventResult::Wait)
+        }
+
+        fn device_event(
+            &mut self,
+            _event_loop: &ActiveEventLoop,
+            _device_id: winit::event::DeviceId,
+            _event: winit::event::DeviceEvent,
+        ) -> Result<EventResult> {
+            Ok(EventResult::Wait)
+        }
+
+        fn window_event(
+            &mut self,
+            _event_loop: &ActiveEventLoop,
+            _window_id: WindowId,
+            _event: winit::event::WindowEvent,
+        ) -> Result<EventResult> {
+            Ok(EventResult::Wait)
+        }
+
+        #[cfg(feature = "accesskit")]
+        fn on_accesskit_event(
+            &mut self,
+            _event: egui_winit::accesskit_winit::Event,
+        ) -> Result<EventResult> {
+            Ok(EventResult::Wait)
+        }
+    }
+
+    #[test]
+    fn 외부_event_loop용_application은_만든_뒤_wrapper_셀에_기록된_오류를_한번만_꺼내고_ok를_남긴다()
+     {
+        let wrapper = WinitAppWrapper::new(Fake, false);
+        let cell = wrapper.return_result.clone();
+        let mut application = EframeWinitApplication::new(wrapper);
+        *cell.borrow_mut() = Err(crate::Error::AppCreation("synthetic".into()));
+        assert!(application.take_result().is_err());
+        assert!(application.take_result().is_ok());
+    }
+}

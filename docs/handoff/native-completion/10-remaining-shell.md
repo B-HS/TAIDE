@@ -314,6 +314,7 @@ assert!(application.take_result().is_ok());
 - 실기는 배치 31(P23, 사용자 GUI 실행).
 - 갱신(2026-11-09): (d) 1번 완료. `window_state::exit_result`·`WINDOW_NOT_CREATED`를 `APP/window-state.rs`로 옮기고 `main.rs`가 호출합니다. 검사는 (e) 1의 이름 그대로 4사례 + 생성 실패와 eframe 오류가 함께일 때 생성 실패 우선을 단언합니다(`window_state::tests` 14 통과). 2번(셀 공유 검사)은 P18 대기라 행은 partial입니다(`docs/quality-assurance/2026-11-09-native-lane-misc-aux-window.md`).
 - 갱신(2026-11-30): 셀 공유 검사를 앱 crate 통합 검사로 옮기는 방법도 불가능함을 확인했습니다(`EframeWinitApplication`·`WinitAppWrapper` 비공개, `create_native`는 winit `EventLoop` 필요, macOS winit는 주 스레드 밖 생성에서 panic하고 libtest는 별도 스레드, `harness = false`는 manifest 변경, 셀은 창 생성 뒤 채워짐). P18 대기 그대로입니다(`docs/quality-assurance/2026-11-30-native-lane-misc-decisions-table-a11y-aux-input.md` 3.4절).
+- 갱신(2026-11-30): (d) 2번 완료, 행 complete. 메인 채택 결정으로 (가)를 실행해 `EFRAME/Cargo.toml` dev-dependency `directories`와 `file_storage.rs` 검사 모듈을 지우고 `run.rs` `native::run::tests`(1 통과)를 추가했으며 lock은 바뀌지 않았습니다. 남은 것은 실기(배치 31)뿐입니다(`docs/quality-assurance/2026-11-30-native-lane-followups-emmet-eframe.md`).
 
 ---
 
@@ -813,6 +814,7 @@ QA 문서의 실패 기록·흔들림·리뷰 차단 항목과 이번 확인에�
 1. LSP mock 예제를 먼저 빌드하지 않으면 앱 lib 검사 10건이 실패합니다.
 2. 앱 lib 병렬 실행에서 host 큐(64) 포화·종료 대기 시간 초과(`phase=..-exit`)가 납니다. `--test-threads=4`(lane은 2)로 줄이고, 시간 초과는 단독 1회 재실행으로 흔들림과 결함을 구분합니다(PROCESS 단계 E2, 병합 게이트 기록).
 3. 기존 실패: `editor_fonts::tests::editor_fonts는_터미널이_적재한_정적_face를_공유하고_가변_face는_공유하지_않는다`, `ROOT/crates/taide-runtime/tests/agent_probe.rs` 소스 문자열 단언 1건(`81e96198`부터). 기존 흔들림: `context_menu_tests::실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_pane을_보존한다`(seams 문서 24~26행). 새 실패와 섞지 마십시오.
+    - 갱신(2026-11-30): `agent_probe.rs` 단언은 고쳐져 10 통과입니다(`81e96198`이 probe 호출을 `crates/taide-runtime/src/agent_host.rs`로 옮긴 뒤 옛 파일을 읽던 낡은 단언, `docs/quality-assurance/2026-11-30-native-lane-followups-emmet-eframe.md` 3.2).
 4. 하네스: `output.textures_delta.clear()`를 빼면 실패합니다. toast는 등장 애니메이션 첫 frame의 불투명도 0이라 그려지지 않으므로 출력이 나올 때까지 frame을 진행합니다(windows-layers QA 97행). 프레임 밖에서 시각을 넘겨 부르면 egui 입력 focus가 기본값이 됩니다. 비활성 탭의 문서는 로드되지 않습니다. 보조 창의 HTML 파일은 미리보기로 열립니다(providers QA 108행).
 5. panic frame은 `request_discard`로 같은 frame에 두 pass가 돌아 검사 Surfaces 기록이 두 번 쌓이고, 입력 event는 첫 pass에만 들어가 마지막 pass intent가 비어 있습니다. 개수 단언 대신 포함 여부와 "discard 대조군"을 쓰십시오(foundation QA 125~127행).
 6. `ROOT/native/taide-native-app/tests/explorer-delete.rs`는 실행 금지입니다(사용자 휴지통에 합성 파일이 들어간 선례, PROCESS 단계 D).

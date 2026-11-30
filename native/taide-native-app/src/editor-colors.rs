@@ -557,7 +557,8 @@ impl State {
         Ok(())
     }
 
-    /// `editor.action.showOrFocusStandaloneColorPicker`: focuses the open standalone picker, or
+    /// `editor.action.showOrFocusStandaloneColorPicker`: focuses the open standalone picker while
+    /// it is drawn (an off-viewport content widget is hidden and cannot take the focus), or
     /// asks the document's colors anew and opens one at the cursor for the last color that
     /// contains the selection, else for black with the default provider
     /// (`standaloneColorPickerWidget.js` 60-153, `standaloneColorPickerParticipant.js` 62-85).
@@ -568,11 +569,14 @@ impl State {
         view: ViewId,
         tasks: &TaskSupervisor,
     ) -> Result<(), EditorError> {
-        if let Some(session) = self.session.as_ref().filter(|session| {
+        if let Some(session) = self.session.as_mut().filter(|session| {
             session.view == view && matches!(session.kind, picker::Kind::Standalone { .. })
         }) {
-            let focus = picker::focus_id(session.id);
-            context.memory_mut(|memory| memory.request_focus(focus));
+            if session.rect.is_some() {
+                let focus = picker::focus_id(session.id);
+                context.memory_mut(|memory| memory.request_focus(focus));
+                session.focus_seen = true;
+            }
             return Ok(());
         }
         if self
@@ -591,7 +595,7 @@ impl State {
         let snapshot = store.documents().snapshot(current.document)?;
         let position = current.selection.selections[current.selection.primary].head;
         let Some(provider) = provider(&snapshot) else {
-            return self.open_standalone(context, store, view, position, None);
+            return self.open_standalone(store, view, position, None);
         };
         self.standalone =
             spawn(tasks, &snapshot, provider, context).map(|pending| StandaloneRequest {
@@ -603,9 +607,27 @@ impl State {
         Ok(())
     }
 
+    /// `editor.action.hideColorPicker`: Escape hides the visible standalone picker while the
+    /// editor text has the keyboard focus, before the editor sees the key
+    /// (`standaloneColorPickerActions.js` 31-52); the focused picker handles its own Escape.
+    pub(crate) fn hide_standalone_on_escape(&mut self, ui: &egui::Ui, view: ViewId) {
+        let is_standalone = self.session.as_ref().is_some_and(|session| {
+            session.view == view && matches!(session.kind, picker::Kind::Standalone { .. })
+        });
+        if !is_standalone || !ui.is_enabled() {
+            return;
+        }
+        let has_body_focus = crate::editor_context_menu::body(ui.ctx(), view)
+            .is_some_and(|body| ui.ctx().memory(|memory| memory.has_focus(body)));
+        if has_body_focus
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.close(ui.ctx());
+        }
+    }
+
     fn resolve_standalone(
         &mut self,
-        context: &egui::Context,
         store: &mut EditorStore,
         view: ViewId,
     ) -> Result<(), EditorError> {
@@ -641,12 +663,11 @@ impl State {
             .rev()
             .find(|color| color.bytes.start <= selection.start && selection.end <= color.bytes.end)
             .map(|color| (color.bytes, color.color, provider));
-        self.open_standalone(context, store, view, position, found)
+        self.open_standalone(store, view, position, found)
     }
 
     fn open_standalone(
         &mut self,
-        context: &egui::Context,
         store: &mut EditorStore,
         view: ViewId,
         position: usize,
@@ -679,7 +700,6 @@ impl State {
         )?;
         if let Some(session) = &mut self.session {
             session.position = position;
-            context.memory_mut(|memory| memory.request_focus(picker::focus_id(session.id)));
         }
         Ok(())
     }
@@ -881,7 +901,7 @@ impl State {
         if !ui.is_enabled() || store.views().get(view).is_none() {
             return Ok(());
         }
-        self.resolve_standalone(ui.ctx(), store, view)?;
+        self.resolve_standalone(store, view)?;
         let Some(current) = store.views().get(view).cloned() else {
             return Ok(());
         };
@@ -936,6 +956,7 @@ impl State {
             geometry.caret_rect(session.position)
         };
         let Some(anchor) = anchor else {
+            session.rect = None;
             if session.kind == picker::Kind::Hover {
                 self.close(ui.ctx());
             }
