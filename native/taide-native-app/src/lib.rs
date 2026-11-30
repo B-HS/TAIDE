@@ -121,6 +121,9 @@ mod editor_semantic_tokens;
 mod editor_symbols;
 #[path = "editor-syntax.rs"]
 pub mod editor_syntax;
+#[cfg(target_os = "macos")]
+#[path = "editor-typescript.rs"]
+mod editor_typescript;
 #[path = "editor-unicode-highlight.rs"]
 mod editor_unicode_highlight;
 #[path = "editor-view-state.rs"]
@@ -189,6 +192,9 @@ pub mod ide_server;
 mod ide_sync;
 #[path = "ide-tools.rs"]
 pub mod ide_tools;
+#[cfg(target_os = "macos")]
+#[path = "javascript-core.rs"]
+mod javascript_core;
 #[path = "keybinding-editor.rs"]
 pub mod keybinding_editor;
 #[path = "keybinding-search.rs"]

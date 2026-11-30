@@ -45,6 +45,8 @@ fn builtin_highlights(request: &Request, byte: usize) -> BuiltinResult {
     }
     crate::editor_css::highlights(&request.snapshot, byte)
 }
+#[cfg(target_os = "macos")]
+const TEXT_KIND: usize = 0;
 const READ_KIND: usize = 1;
 const REQUEST_DEBOUNCE: Duration = Duration::from_millis(50);
 const TRIGGER_DELAY: Duration = Duration::from_millis(250);
@@ -426,6 +428,10 @@ enum Builtin {
     Idle,
     Wanted,
     Pending(oneshot::Receiver<BuiltinResult>),
+    #[cfg(target_os = "macos")]
+    TypeScript(
+        oneshot::Receiver<Result<Option<Vec<crate::editor_typescript::Highlight>>, EditorError>>,
+    ),
 }
 
 struct Entry {
@@ -833,6 +839,37 @@ impl State {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn accept_typescript(
+        &mut self,
+        store: &EditorStore,
+        request: &Request,
+        result: Result<Option<Vec<crate::editor_typescript::Highlight>>, EditorError>,
+    ) {
+        let Ok(Some(highlights)) = result else {
+            self.accept_builtin(store, request, Err(EditorError::Refused));
+            return;
+        };
+        if let Some(entry) = self
+            .entries
+            .get_mut(&request.viewport)
+            .filter(|entry| entry.request.token == request.token && request.describes(store))
+        {
+            entry.highlights = highlights
+                .into_iter()
+                .filter(|highlight| !highlight.bytes.is_empty())
+                .map(|highlight| Highlight {
+                    bytes: highlight.bytes,
+                    kind: if highlight.written {
+                        WRITE_KIND
+                    } else {
+                        TEXT_KIND
+                    },
+                })
+                .collect();
+        }
+    }
+
     pub(crate) fn clear(&mut self) {
         for (_, entry) in self.entries.drain() {
             entry.cancel.send_replace(true);
@@ -954,6 +991,10 @@ impl Consumer<'_, '_> {
         {
             return true;
         }
+        #[cfg(target_os = "macos")]
+        let has_builtin = |snapshot: &DocumentSnapshot| {
+            has_builtin(snapshot) || self.lsp.and_then(|lsp| lsp.typescript(snapshot)).is_some()
+        };
         if self.tasks.is_some() && has_builtin(&request.snapshot) {
             let wanted = self.state.borrow_mut().want_builtin(&request);
             self.poll_builtin(store);
@@ -982,6 +1023,23 @@ impl Consumer<'_, '_> {
                 let Some(tasks) = self.tasks else {
                     return;
                 };
+                #[cfg(target_os = "macos")]
+                if let Some(client) = self
+                    .lsp
+                    .and_then(|lsp| lsp.typescript(&entry.request.snapshot))
+                {
+                    let request = &entry.request;
+                    let selected = request.selection.selections[request.selection.primary];
+                    let watched = request.clone();
+                    if let Some(receiver) =
+                        client.highlights(&request.snapshot, selected.head, move || {
+                            watched.is_cancelled()
+                        })
+                    {
+                        entry.builtin = Builtin::TypeScript(receiver);
+                    }
+                    return;
+                }
                 let request = entry.request.clone();
                 let repaint = self.context.clone();
                 let (sender, receiver) = oneshot::channel();
@@ -1012,6 +1070,18 @@ impl Consumer<'_, '_> {
                 }
                 Err(oneshot::error::TryRecvError::Empty) => {
                     entry.builtin = Builtin::Pending(receiver);
+                }
+                Err(oneshot::error::TryRecvError::Closed) => {}
+            },
+            #[cfg(target_os = "macos")]
+            Builtin::TypeScript(mut receiver) => match receiver.try_recv() {
+                Ok(result) => {
+                    let request = entry.request.clone();
+                    state.accept_typescript(store, &request, result);
+                    self.context.request_repaint();
+                }
+                Err(oneshot::error::TryRecvError::Empty) => {
+                    entry.builtin = Builtin::TypeScript(receiver);
                 }
                 Err(oneshot::error::TryRecvError::Closed) => {}
             },

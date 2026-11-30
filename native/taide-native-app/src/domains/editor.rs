@@ -238,6 +238,8 @@ pub(crate) struct State {
     pub(crate) value_replacements: HashMap<ViewId, ValueReplacement>,
     pub(crate) colors: crate::editor_colors::State,
     pub(crate) editor_area: Option<EditorArea>,
+    #[cfg(target_os = "macos")]
+    pub(crate) typescript: crate::editor_typescript::State,
 }
 
 pub(crate) struct ValueReplacement {
@@ -1746,7 +1748,7 @@ impl NativeApplication {
                     && let Some(current) = current.filter(|current| {
                         current.key == *snapshot.key()
                             && current.revision == snapshot.revision()
-                            && crate::editor_formatting::is_native_eligible(current)
+                            && self.editor_formatting.is_eligible(current)
                     })
                 {
                     let options = match self.save_formatting_options(document) {
@@ -1819,9 +1821,7 @@ impl NativeApplication {
                             .store
                             .documents()
                             .snapshot(document)
-                            .is_ok_and(|current| {
-                                crate::editor_formatting::is_native_eligible(&current)
-                            }))
+                            .is_ok_and(|current| self.editor_formatting.is_eligible(&current)))
             {
                 self.reconcile_lsp();
                 let Some(epoch) = self.persistence.begin_save(document) else {
@@ -1847,7 +1847,7 @@ impl NativeApplication {
                     }
                 };
                 let native = should_format
-                    && crate::editor_formatting::is_native_eligible(&current)
+                    && self.editor_formatting.is_eligible(&current)
                     && self
                         .lsp
                         .as_ref()
@@ -2619,6 +2619,15 @@ impl NativeApplication {
     pub(crate) fn clear_builtin_json(&mut self) {
         self.editor_json.clear();
         self.editor_json_validation.clear();
+        #[cfg(target_os = "macos")]
+        {
+            self.editor_state.typescript.clear();
+            self.editor_completion.typescript = None;
+            self.editor_formatting.typescript = None;
+            if let Some(lsp) = self.lsp.as_mut() {
+                lsp.set_typescript(None);
+            }
+        }
         self.shell_state.welcome.clear();
         self.lsp_diagnostics
             .retain_builtin(&self.store, HashSet::new());
@@ -2715,8 +2724,41 @@ impl NativeApplication {
             context,
             Instant::now(),
         );
+        let diagnostic_documents = self.editor_json_validation.documents();
+        #[cfg(target_os = "macos")]
+        let (diagnostics, diagnostic_documents, typescript_symbols) = {
+            let session_languages = self
+                .lsp
+                .as_ref()
+                .map(crate::lsp::LspBridge::session_language_ids)
+                .unwrap_or_default();
+            let update = self.editor_state.typescript.tick(
+                &self.store,
+                &self.services.tasks,
+                context,
+                &session_languages,
+                Instant::now(),
+            );
+            let client = self.editor_state.typescript.client();
+            self.editor_completion.typescript = client.clone();
+            self.editor_formatting.typescript = client.clone();
+            if let Some(lsp) = self.lsp.as_mut() {
+                lsp.set_typescript(client);
+            }
+            (
+                diagnostics
+                    .into_iter()
+                    .chain(update.diagnostics)
+                    .collect::<Vec<_>>(),
+                diagnostic_documents
+                    .into_iter()
+                    .chain(self.editor_state.typescript.diagnostic_documents())
+                    .collect::<HashSet<_>>(),
+                update.symbols,
+            )
+        };
         self.lsp_diagnostics
-            .retain_builtin(&self.store, self.editor_json_validation.documents());
+            .retain_builtin(&self.store, diagnostic_documents);
         for (snapshot, result) in diagnostics {
             match result {
                 Ok(markers) => {
@@ -2756,9 +2798,23 @@ impl NativeApplication {
             .editor_json
             .tick(&self.store, &self.services.tasks, context);
         let symbol_documents = self.editor_json.symbol_documents();
+        #[cfg(target_os = "macos")]
+        let symbol_documents = symbol_documents
+            .into_iter()
+            .chain(self.editor_state.typescript.symbol_documents())
+            .collect::<HashSet<_>>();
         self.editor_symbols.retain_builtin(&symbol_documents);
         self.editor_folding
             .retain_builtin(&self.editor_json.documents());
+        #[cfg(target_os = "macos")]
+        for (snapshot, result) in typescript_symbols {
+            if let Err(error) =
+                result.and_then(|symbols| self.editor_symbols.install_builtin(&snapshot, symbols))
+            {
+                self.editor_symbols.fail_builtin(&snapshot);
+                self.report(&editor_error(error));
+            }
+        }
         for (snapshot, result) in completed {
             match result {
                 Ok(models) => {
@@ -6496,6 +6552,9 @@ mod selection_highlight_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-semantic-tokens-tests.rs"]
 mod semantic_tokens_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "../application-typescript-tests.rs"]
+mod typescript_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-unicode-links-tests.rs"]
 mod unicode_links_tests;

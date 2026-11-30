@@ -291,6 +291,8 @@ fn 모델_폐기_전송은_포화와_닫힌_큐에서_기록을_보존하고_성
         models: HashMap::new(),
         projects: None,
         states,
+        #[cfg(target_os = "macos")]
+        typescript: None,
     };
     let mut editor = EditorStore::new(EditorLimits {
         max_documents: MODEL_LIMIT,

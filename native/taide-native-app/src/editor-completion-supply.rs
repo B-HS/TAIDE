@@ -255,6 +255,12 @@ impl State {
         entry.json = super::json::spawn(request, tasks, repaint.clone())
             .or_else(|| super::css::spawn(request, tasks, repaint.clone()))
             .or_else(|| super::html::spawn(request, tasks, repaint.clone()));
+        #[cfg(target_os = "macos")]
+        if entry.json.is_none()
+            && let Some(client) = &self.typescript
+        {
+            entry.json = super::typescript::spawn(request, client);
+        }
         entry.update_clipboard_requirement();
         let documents = word_documents(store, request);
         let request = request.clone();
@@ -273,6 +279,10 @@ impl State {
     pub(crate) fn poll_supply(&mut self, store: &EditorStore) -> bool {
         let mut changed = false;
         for entry in self.entries.values_mut() {
+            #[cfg(target_os = "macos")]
+            {
+                changed |= super::typescript::poll(&mut entry.resolution);
+            }
             if let Some(pending) = &mut entry.json {
                 let result = match pending.receiver.try_recv() {
                     Ok(result) => Some(result),

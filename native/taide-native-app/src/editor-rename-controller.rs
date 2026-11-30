@@ -6,36 +6,39 @@ use taide_lsp::native::Failure;
 use taide_lsp::native::protocol::lsp_types;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::ids::ProjectId;
-use taide_native_editor::document::{DocumentSnapshot, EditorError};
+use taide_native_editor::document::{DocumentKey, DocumentSnapshot, EditorError};
 use taide_native_editor::lsp::{LspRange, apply_text_edits, byte_to_position};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 use tokio::sync::oneshot;
 
-use crate::editor_rename::{Prepared, Request, Response, Stage, State};
+use crate::editor_rename::{Outcome, Prepared, Request, Response, Stage, State};
 use crate::editor_symbols::ProviderIdentity;
 use crate::lsp::LspBridge;
 
-fn builtin_provider(snapshot: &DocumentSnapshot) -> Option<ProviderIdentity> {
+fn builtin_provider(lsp: &LspBridge, snapshot: &DocumentSnapshot) -> Option<ProviderIdentity> {
     if crate::editor_css::dialect(snapshot).is_some() {
         return Some(crate::editor_css::provider());
     }
-    crate::editor_html::is_html(snapshot).then(crate::editor_html::provider)
+    if crate::editor_html::is_html(snapshot) {
+        return Some(crate::editor_html::provider());
+    }
+    lsp.typescript_provider(snapshot)
 }
 
-fn is_builtin(request: &Request, provider: &ProviderIdentity) -> bool {
-    builtin_provider(&request.snapshot) == Some(*provider)
+fn is_builtin(lsp: &LspBridge, request: &Request, provider: &ProviderIdentity) -> bool {
+    builtin_provider(lsp, &request.snapshot) == Some(*provider)
 }
 
-/// The rename providers of a document: the language server sessions and, for CSS/SCSS or HTML,
-/// the built-in language service that Monaco registers next to them.
+/// The rename providers of a document: the language server sessions and, for CSS/SCSS, HTML or
+/// TypeScript/JavaScript, the built-in language service that Monaco registers next to them.
 pub(crate) fn providers(
     lsp: &LspBridge,
     project: &ProjectId,
     snapshot: &DocumentSnapshot,
 ) -> HashSet<ProviderIdentity> {
     let mut providers = lsp.rename_providers(project, snapshot);
-    providers.extend(builtin_provider(snapshot));
+    providers.extend(builtin_provider(lsp, snapshot));
     providers
 }
 
@@ -70,6 +73,36 @@ struct Applying {
     receive: oneshot::Receiver<AppResult<()>>,
 }
 
+struct Computing {
+    request: Request,
+    receive: oneshot::Receiver<Result<Outcome, EditorError>>,
+}
+
+fn apply_documents(
+    store: &mut EditorStore,
+    request: &Request,
+    groups: Vec<(DocumentSnapshot, Vec<lsp_types::TextEdit>)>,
+) -> Result<(), EditorError> {
+    let groups = groups
+        .into_iter()
+        .filter(|(snapshot, _)| !matches!(snapshot.key, DocumentKey::Virtual(_)))
+        .collect::<Vec<_>>();
+    for (snapshot, _) in &groups {
+        let current = store.documents().snapshot(snapshot.id)?;
+        if current.key != snapshot.key || current.revision != snapshot.revision {
+            return Err(EditorError::StaleRevision);
+        }
+        if current.metadata.read_only {
+            return Err(EditorError::ReadOnly);
+        }
+    }
+    for (snapshot, edits) in groups {
+        let view = (snapshot.id == request.snapshot.id).then_some(request.source);
+        apply_text_edits(store, &snapshot, view, edits)?;
+    }
+    Ok(())
+}
+
 fn operation_error(stage: &Stage, detail: impl Into<String>) -> AppError {
     let key = match stage {
         Stage::Prepare => "editor.renameUnavailable",
@@ -84,6 +117,7 @@ pub(crate) struct Controller {
     pending: Option<Pending>,
     applying: Option<Applying>,
     builtin: Option<Request>,
+    computing: Option<Computing>,
     error: Option<AppError>,
 }
 
@@ -91,11 +125,16 @@ impl Controller {
     pub(crate) fn is_applying(&self) -> bool {
         self.applying.is_some()
     }
+    #[cfg(test)]
+    pub(crate) fn is_computing_builtin(&self) -> bool {
+        self.builtin.is_some() || self.computing.is_some()
+    }
     pub(crate) fn clear(&mut self) {
         self.state.clear();
         self.pending = None;
         self.applying = None;
         self.builtin = None;
+        self.computing = None;
         self.error = None;
     }
 
@@ -149,7 +188,7 @@ impl Controller {
 
     fn submit(&mut self, lsp: &LspBridge, request: Request) {
         if let (Stage::Prepare, Some(provider)) =
-            (&request.stage, builtin_provider(&request.snapshot))
+            (&request.stage, builtin_provider(lsp, &request.snapshot))
             && lsp
                 .rename_providers(&request.project, &request.snapshot)
                 .is_empty()
@@ -164,7 +203,7 @@ impl Controller {
             return;
         }
         if let Stage::Rename { provider, .. } = &request.stage
-            && is_builtin(&request, provider)
+            && is_builtin(lsp, &request, provider)
         {
             self.builtin = Some(request);
             return;
@@ -239,22 +278,10 @@ impl Controller {
                 }
             }
         }
-        if let Some(request) = self.builtin.take()
-            && let Stage::Rename { name, .. } = &request.stage
-        {
-            if request.describes(store) {
-                let applied = builtin_edits(&request, name).and_then(|edits| {
-                    apply_text_edits(store, &request.snapshot, Some(request.source), edits)
-                });
-                if let Err(error) = applied {
-                    self.error = Some(operation_error(
-                        &request.stage,
-                        format!("native rename: {error:?}"),
-                    ));
-                }
-            }
-            self.state.finish(&request);
+        if let Some(request) = self.builtin.take() {
+            self.apply_builtin(store, lsp, request);
         }
+        self.poll_computing(store);
         if let Some(mut applying) = self.applying.take() {
             match applying.receive.try_recv() {
                 Ok(result) => {
@@ -275,6 +302,65 @@ impl Controller {
             }
         }
         self.error.take()
+    }
+
+    fn apply_builtin(&mut self, store: &mut EditorStore, lsp: &LspBridge, request: Request) {
+        let Stage::Rename { name, provider } = &request.stage else {
+            return;
+        };
+        if request.describes(store) {
+            if lsp.typescript_provider(&request.snapshot) == Some(*provider) {
+                if let Some(receive) = lsp.typescript_rename(&request, name.clone()) {
+                    self.computing = Some(Computing { request, receive });
+                    return;
+                }
+            } else {
+                let applied = builtin_edits(&request, name).and_then(|edits| {
+                    apply_text_edits(store, &request.snapshot, Some(request.source), edits)
+                });
+                if let Err(error) = applied {
+                    self.error = Some(operation_error(
+                        &request.stage,
+                        format!("native rename: {error:?}"),
+                    ));
+                }
+            }
+        }
+        self.state.finish(&request);
+    }
+
+    fn poll_computing(&mut self, store: &mut EditorStore) {
+        let Some(mut computing) = self.computing.take() else {
+            return;
+        };
+        let outcome = match computing.receive.try_recv() {
+            Ok(outcome) => outcome,
+            Err(oneshot::error::TryRecvError::Empty) => {
+                self.computing = Some(computing);
+                return;
+            }
+            Err(oneshot::error::TryRecvError::Closed) => {
+                self.state.finish(&computing.request);
+                return;
+            }
+        };
+        let request = computing.request;
+        if request.describes(store) {
+            let applied = outcome.and_then(|outcome| match outcome {
+                Outcome::Edits(groups) => apply_documents(store, &request, groups),
+                Outcome::Rejected(reason) => {
+                    log::info!("native rename rejected: {reason}");
+                    Ok(())
+                }
+            });
+            if let Err(error) = applied {
+                self.error = Some(operation_error(
+                    &request.stage,
+                    format!("native rename: {error:?}"),
+                ));
+            }
+        }
+        self.state.finish(&request);
     }
 
     fn session(
@@ -370,13 +456,9 @@ impl taide_native_ui::editor_rename::Provider for Provider<'_, '_> {
             return;
         }
         if let Some(request) = controller.state.rename(store, name) {
-            if matches!(&request.stage, Stage::Rename { provider, .. } if is_builtin(&request, provider))
-            {
-                controller.builtin = Some(request);
-            } else if let Some(lsp) = self.lsp {
-                controller.submit(lsp, request);
-            } else {
-                controller.state.finish(&request);
+            match self.lsp {
+                Some(lsp) => controller.submit(lsp, request),
+                None => controller.state.finish(&request),
             }
         }
     }

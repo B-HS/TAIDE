@@ -268,6 +268,23 @@ pub(super) fn fixture_with_language(text: &str, extension: &str) -> Fixture {
     )
 }
 
+pub(super) fn fixture_with_language_and_setup(
+    text: &str,
+    extension: &str,
+    setup: impl FnOnce(&mut NativeApplication, &str, &ProjectId, &TabId),
+) -> Fixture {
+    fixture_with_ports(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        None,
+        text,
+        None,
+        extension,
+        setup,
+    )
+}
+
 pub(super) fn fixture_with_emmet_peek() -> Fixture {
     fixture_with_peek(
         "--native-locations-cross-file-emmet",

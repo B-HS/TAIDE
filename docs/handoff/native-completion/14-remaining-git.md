@@ -558,6 +558,8 @@ pub fn refine(
 
 갱신(2026-11-30, 리뷰 반영): git-42는 partial로 낮췄습니다. 원본 monaco는 내장 TS worker가 inmemory diff model에도 심볼을 주므로 TS/JS diff의 breadcrumb·sticky outline이 원본에는 있고 native에는 없습니다. 남은 것은 TS/JS 가상 diff 문서 심볼 공급(P16 허락 대기)입니다(같은 QA 7절).
 
+갱신(2026-11-30, ts-service): git-42는 complete입니다. 메인 채택 결정(시스템 JavaScriptCore)으로 P16이 해소되어 TS/JS 내장 문서 심볼을 가상 diff 문서 양쪽에도 같은 `editor_symbols.install_builtin` 경로로 공급하고, 실제 App `실제_app_ts_diff_탭의_숨긴_영역_막대는_가상_문서의_내장_ts_심볼로_breadcrumb를_그린다`로 TS diff 숨김 막대 breadcrumb를 확인했습니다(`docs/quality-assurance/2026-11-30-native-lane-ts-service-engine-symbols.md`).
+
 #### (b) 원본 TS 동작
 
 - 설정 소비: `TS/shared/lib/diff-view-settings.ts` 12-15줄 `resolveDiffViewSettingsProps`(두 설정 기본 false)를 DiffPane·CommitFileDiff·충돌 비교가 같은 값으로 씁니다. ClaudeDiff는 적용하지 않습니다(`TS/widgets/claude-diff-pane/claude-diff-pane.tsx` 58줄, 옵션 `{ automaticLayout: true, readOnly: false }`만).

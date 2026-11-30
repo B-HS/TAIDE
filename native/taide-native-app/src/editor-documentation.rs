@@ -22,6 +22,9 @@ mod css;
 mod html;
 #[path = "editor-documentation-json.rs"]
 mod json;
+#[cfg(target_os = "macos")]
+#[path = "editor-documentation-typescript.rs"]
+mod typescript;
 
 /// The hover or signature providers of one document: the running LSP sessions plus the built-in
 /// JSON, CSS or HTML hover, which Monaco registers for its languages alongside any external
@@ -43,6 +46,10 @@ pub(crate) fn providers(
     }
     if kind == Kind::Hover && html::applies(snapshot) {
         providers.insert(html::provider());
+    }
+    #[cfg(target_os = "macos")]
+    if lsp.and_then(|lsp| lsp.typescript(snapshot)).is_some() {
+        providers.insert(crate::editor_typescript::provider());
     }
     providers
 }
@@ -222,6 +229,8 @@ struct Entry {
     payload: Option<Payload>,
     hovers: BTreeMap<usize, Arc<PreparedHover>>,
     builtin: Option<json::Pending>,
+    #[cfg(target_os = "macos")]
+    signature: Option<typescript::SignaturePending>,
 }
 
 impl Entry {
@@ -386,6 +395,8 @@ impl State {
                 payload,
                 hovers: BTreeMap::new(),
                 builtin: None,
+                #[cfg(target_os = "macos")]
+                signature: None,
             },
         );
         Ok(request)
@@ -423,6 +434,10 @@ impl State {
     pub(crate) fn poll_builtin(&mut self, store: &EditorStore) -> bool {
         let mut changed = false;
         for entry in self.entries.values_mut() {
+            #[cfg(target_os = "macos")]
+            {
+                changed |= typescript::poll_signature(entry, store);
+            }
             let Some(pending) = &mut entry.builtin else {
                 continue;
             };
@@ -538,10 +553,13 @@ impl State {
 
     pub(crate) fn pending(&self, store: &EditorStore, view: ViewId, kind: Kind) -> bool {
         self.request(store, view, kind).is_some()
-            && self
-                .entries
-                .get(&(view, kind))
-                .is_some_and(|entry| !entry.complete || entry.builtin.is_some())
+            && self.entries.get(&(view, kind)).is_some_and(|entry| {
+                #[cfg(target_os = "macos")]
+                if entry.signature.is_some() {
+                    return true;
+                }
+                !entry.complete || entry.builtin.is_some()
+            })
     }
 
     pub(crate) fn cycle(
@@ -770,6 +788,10 @@ impl taide_native_ui::editor_documentation::Provider for Provider<'_, '_> {
         store: &EditorStore,
         view: ViewId,
     ) -> taide_native_editor::documentation::SignatureTriggers {
+        #[cfg(target_os = "macos")]
+        if let Some(triggers) = typescript::triggers(self.lsp, store, view) {
+            return triggers;
+        }
         self.project
             .as_ref()
             .zip(self.lsp)
@@ -853,6 +875,10 @@ impl taide_native_ui::editor_documentation::Provider for Provider<'_, '_> {
                 )
             }),
         );
+        #[cfg(target_os = "macos")]
+        if let Some(client) = self.lsp.and_then(|lsp| lsp.typescript(&snapshot)) {
+            self.state.borrow_mut().supply_typescript(&request, client);
+        }
         if let Some(lsp) = lsp
             && lsp.documentation(request).is_err()
         {

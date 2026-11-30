@@ -320,6 +320,25 @@ impl Provider<'_, '_> {
         Ok(true)
     }
 
+    #[cfg(target_os = "macos")]
+    fn resolve_typescript(
+        &self,
+        store: &EditorStore,
+        view: ViewId,
+        token: Uuid,
+        candidate: usize,
+    ) -> Option<crate::editor_typescript::CompletionDetail> {
+        let document = store
+            .documents()
+            .snapshot(store.views().get(view)?.document)
+            .ok()?;
+        let client = self.lsp.and_then(|lsp| lsp.typescript(&document));
+        self.consumer
+            .state
+            .borrow_mut()
+            .resolve_typescript(store, view, token, candidate, client)
+    }
+
     fn supply(&mut self, store: &EditorStore, view: ViewId) {
         self.syntax.follow_edits(store);
         let mut state = self.consumer.state.borrow_mut();
@@ -825,6 +844,14 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
                 .chain(super::html::triggers(&document))
                 .map(|trigger| (*trigger).to_owned()),
         );
+        #[cfg(target_os = "macos")]
+        if self.lsp.and_then(|lsp| lsp.typescript(&document)).is_some() {
+            triggers.extend(
+                crate::editor_typescript::COMPLETION_TRIGGERS
+                    .iter()
+                    .map(|trigger| (*trigger).to_owned()),
+            );
+        }
         if matches!(
             document.metadata.tier,
             taide_model::file::FileSizeTier::Normal | taide_model::file::FileSizeTier::Large
@@ -1123,6 +1150,8 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
         candidate: usize,
     ) -> Option<Arc<RichDocument>> {
         let token = Uuid::parse_str(token).ok()?;
+        #[cfg(target_os = "macos")]
+        let resolved = self.resolve_typescript(store, view, token, candidate);
         let mut state = self.consumer.state.borrow_mut();
         state.request(store, view)?;
         let entry = state.entries.get_mut(&view)?;
@@ -1137,7 +1166,14 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
             .as_ref()?
             .borrow()
             .candidate(candidate)?
-            .documentation()?;
+            .documentation();
+        #[cfg(target_os = "macos")]
+        let content = content.or_else(|| {
+            resolved.map(|resolved| {
+                taide_native_editor::documentation::Content::Markdown(resolved.documentation)
+            })
+        });
+        let content = content?;
         if content.is_empty() {
             return None;
         }
@@ -1156,6 +1192,8 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
         candidate: usize,
     ) -> Option<String> {
         let token = Uuid::parse_str(token).ok()?;
+        #[cfg(target_os = "macos")]
+        let resolved = self.resolve_typescript(store, view, token, candidate);
         let state = self.consumer.state.borrow();
         state.request(store, view)?;
         let entry = state.entries.get(&view)?;
@@ -1170,6 +1208,8 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
             .item
             .detail
             .clone();
+        #[cfg(target_os = "macos")]
+        let detail = detail.or_else(|| resolved.map(|resolved| resolved.detail));
         detail.filter(|detail| !detail.is_empty())
     }
 
