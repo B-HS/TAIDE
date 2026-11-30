@@ -116,6 +116,16 @@ impl EditorGeometry {
         })
     }
 
+    /// The color decorator swatches shown in the content area: the byte where each color
+    /// starts, its RGBA and the swatch box.
+    #[cfg(feature = "native-host")]
+    pub fn color_swatches(&self) -> Vec<(usize, [u8; 4], Rect)> {
+        self.shown_rows()
+            .flat_map(Row::swatches)
+            .filter(|(_, _, rect)| self.content_rect.intersects(*rect))
+            .collect()
+    }
+
     #[cfg(feature = "native-host")]
     pub fn content_byte_at(&self, position: Pos2) -> Option<usize> {
         if !self.content_rect.contains(position) {
@@ -148,6 +158,8 @@ pub(crate) struct Row {
     pub(crate) half_leading: f32,
     pub(crate) galley: Arc<Galley>,
     injection_carets: Vec<(usize, f32)>,
+    #[cfg(feature = "native-host")]
+    swatches: Vec<(usize, [u8; 4], Rect)>,
 }
 
 #[derive(Clone, Copy)]
@@ -324,6 +336,18 @@ impl RowLayout<'_> {
                 - advance_width(self.painter, &self.appearance.font, character);
             text.style_hints(self.display.inlay_hints(), &colors, spacing);
         }
+        #[cfg(feature = "native-host")]
+        if !self.display.color_swatches().is_empty() {
+            let size = self.appearance.font.size;
+            text.style_swatches(
+                size * crate::editor_color_decorators::ADVANCE_EM
+                    - advance_width(
+                        self.painter,
+                        &self.appearance.font,
+                        crate::editor_color_decorators::CHARACTER,
+                    ),
+            );
+        }
         let job = text.styled_layout_job(&self.appearance.font, self.bold_family);
         let mut injection_carets = Vec::new();
         for (index, (byte, injected)) in text.model_bytes.iter().zip(&text.injected).enumerate() {
@@ -364,6 +388,21 @@ impl RowLayout<'_> {
             ));
         }
         let galley = self.painter.layout_job(job);
+        #[cfg(feature = "native-host")]
+        let swatches = text
+            .swatch_chars()
+            .map(|(char_index, color)| {
+                (
+                    segment.bytes.start + text.model_bytes[char_index] as usize,
+                    color,
+                    crate::editor_color_decorators::swatch_box(
+                        galley.pos_from_cursor(CCursor::new(char_index)).left(),
+                        galley.rect.center().y,
+                        self.appearance.font.size,
+                    ),
+                )
+            })
+            .collect();
         Row {
             index,
             wraps: index + 1 < self.display.rows_of_line(segment.line).end,
@@ -374,11 +413,22 @@ impl RowLayout<'_> {
             half_leading: self.half_leading,
             galley,
             injection_carets,
+            #[cfg(feature = "native-host")]
+            swatches,
         }
     }
 }
 
 impl Row {
+    /// The color decorator swatches of the row: source byte of the color, RGBA and screen box.
+    #[cfg(feature = "native-host")]
+    pub(crate) fn swatches(&self) -> impl Iterator<Item = (usize, [u8; 4], Rect)> + '_ {
+        let origin = self.text_origin().to_vec2();
+        self.swatches
+            .iter()
+            .map(move |(byte, color, rect)| (*byte, *color, rect.translate(origin)))
+    }
+
     pub(crate) fn hint_rects(&self, include_padding: bool) -> Vec<(usize, Rect)> {
         let mut result = Vec::new();
         let mut first = self.text.indent_chars;

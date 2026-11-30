@@ -12,7 +12,6 @@ const SCSS: &str = "// #region\n.a {\n  &:hover { b: c; }\n}\n// #endregion\n";
 const PASTED: &str = ".x{y:z}";
 const SAVED: &str = ".s{t:u}";
 const MAX_SAVE_UNDOS: usize = 4;
-const SETTLE_FRAMES: usize = 4;
 const LIMITS: css_format::Limits = css_format::Limits {
     max_bytes: 1 << 20,
     max_output_bytes: 1 << 20,
@@ -990,6 +989,7 @@ fn actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입�
     focus_body(application, &context, view);
     paint(application, &context, vec![egui::Event::Text("}".into())]);
     assert_eq!(text(application, document), typed);
+    assert!(!application.editor_formatting.is_requested(view));
     let formatted = expected(application, document, typed, None);
     assert_ne!(formatted, typed);
     let snapshot = application.store.documents().snapshot(document).unwrap();
@@ -1004,40 +1004,48 @@ fn actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입�
         .map(|lsp| lsp.automatic_formatting_providers(&fixture.project, &snapshot, &typed_input))
         .unwrap_or_default();
     assert!(providers.is_empty());
-    let configuration = crate::presentation_refresh::indent_configuration(
-        &application.services.state.settings.read(),
-    );
-    let fallback = application
-        .store
-        .configure_indentation(document, configuration)
-        .unwrap();
-    assert!(matches!(
-        application.editor_formatting.begin_automatic(
-            &application.store,
-            fixture.project.clone(),
-            view,
-            view,
-            &taide_native_ui::editor_formatting_input::Input {
+    let input = |kind| {
+        HostCommand::Editor(crate::domains::editor::Command::FormatEditorInput {
+            project: fixture.project.clone(),
+            source: view,
+            owner: view,
+            input: taide_native_ui::editor_formatting_input::Input {
                 document,
                 revision: snapshot.revision,
-                kind: typed_input,
+                kind,
             },
-            fallback,
-            providers,
-        ),
-        Ok(None)
-    ));
-    for _ in 0..SETTLE_FRAMES {
-        paint(application, &context, Vec::new());
-    }
+        })
+    };
+    assert!(!application.submit(input(typed_input)));
+    assert!(!application.editor_formatting.is_requested(view));
+    paint(application, &context, Vec::new());
     assert_eq!(text(application, document), typed);
     assert!(application.status.is_none(), "{:?}", application.status);
-    application
-        .services
-        .state
-        .settings
-        .write()
-        .editor_format_on_type = on_type;
+    let paste = {
+        let mut settings = application.services.state.settings.write();
+        let paste = settings.editor_format_on_paste;
+        settings.editor_format_on_paste = true;
+        paste
+    };
+    let pasted = expected(application, document, typed, Some(0..typed.len()));
+    assert_ne!(pasted, typed);
+    let whole = taide_native_editor::lsp::LspRange {
+        start: taide_native_editor::lsp::Position::default(),
+        end: taide_native_editor::lsp::byte_to_position(&snapshot, typed.len()).unwrap(),
+    };
+    assert!(application.submit(input(
+        taide_native_ui::editor_formatting_input::Kind::Paste { range: whole }
+    )));
+    assert!(application.editor_formatting.is_requested(view));
+    wait(application, &context, "CSS paste control", |application| {
+        !application.editor_formatting.is_requested(view)
+    });
+    assert_eq!(text(application, document), pasted);
+    {
+        let mut settings = application.services.state.settings.write();
+        settings.editor_format_on_type = on_type;
+        settings.editor_format_on_paste = paste;
+    }
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }

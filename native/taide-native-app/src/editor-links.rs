@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Event, PointerButton, Pos2, pos2};
@@ -8,11 +10,14 @@ use taide_model::ids::ProjectId;
 use taide_native_editor::decoration::{
     Decoration, DecorationKind, DecorationLayer, InlineStyle, Stickiness,
 };
-use taide_native_editor::document::{DocumentId, DocumentSnapshot};
+use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
+use taide_native_editor::html_links;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_native_ui::editor_surface::EditorTokens;
+use taide_runtime::TaskSupervisor;
+use tokio::sync::oneshot;
 
 const CONTENT_CHANGE_DELAY: Duration = Duration::from_millis(1000);
 const UNDERLINE_WIDTH: f32 = 1.0;
@@ -21,34 +26,105 @@ const HTTP_SCHEMES: [&str; 2] = ["http://", "https://"];
 const FOLLOW_LINK: &str = "Follow link";
 const MAC_TRIGGER: &str = "cmd + click";
 const OTHER_TRIGGER: &str = "ctrl + click";
+const HTML_WORKER: &str = "native-html-links";
+const FRAGMENT: char = '#';
+const LINE_PREFIX: char = 'L';
+const COLUMN_SEPARATOR: char = ',';
+const RANGE_SEPARATOR: char = '-';
+
+type Link = (Range<usize>, Option<String>);
+
+struct Pending {
+    revision: u64,
+    computed: Vec<Link>,
+    cancelled: Arc<AtomicBool>,
+    receiver: oneshot::Receiver<Result<Vec<html_links::Link>, EditorError>>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+}
 
 struct Entry {
+    is_html: bool,
     observed_revision: u64,
     due: Option<Instant>,
     layer: DecorationLayer,
-    urls: Vec<String>,
+    urls: Vec<Option<String>>,
+    pending: Option<Pending>,
 }
 
-fn computed(snapshot: &DocumentSnapshot) -> Entry {
-    let (items, urls) = taide_native_editor::link_computer::compute(&snapshot.rope)
-        .into_iter()
-        .map(|link| {
-            (
-                Decoration {
-                    bytes: link.bytes,
-                    kind: DecorationKind::Inline(InlineStyle::default()),
-                    stickiness: Stickiness::NeverGrowsWhenTypingAtEdges,
-                },
-                link.url,
-            )
-        })
-        .unzip();
-    Entry {
-        observed_revision: snapshot.revision,
-        due: None,
-        layer: DecorationLayer::new(snapshot.revision, 0, items),
-        urls,
+impl Entry {
+    fn set(&mut self, revision: u64, links: Vec<Link>) {
+        let (items, urls) = links
+            .into_iter()
+            .map(|(bytes, url)| {
+                (
+                    Decoration {
+                        bytes,
+                        kind: DecorationKind::Inline(InlineStyle::default()),
+                        stickiness: Stickiness::NeverGrowsWhenTypingAtEdges,
+                    },
+                    url,
+                )
+            })
+            .unzip();
+        self.layer = DecorationLayer::new(revision, 0, items);
+        self.urls = urls;
     }
+}
+
+/// `LinksList._union`: the links of a later provider replace the earlier links they intersect
+/// or touch.
+fn union(old: Vec<Link>, new: Vec<Link>) -> Vec<Link> {
+    let mut result = Vec::with_capacity(old.len() + new.len());
+    let mut old = old.into_iter().peekable();
+    let mut new = new.into_iter().peekable();
+    while let (Some(earlier), Some(later)) = (old.peek(), new.peek()) {
+        if earlier.0.end >= later.0.start && later.0.end >= earlier.0.start {
+            old.next();
+        } else if (earlier.0.start, earlier.0.end) < (later.0.start, later.0.end) {
+            result.extend(old.next());
+        } else {
+            result.extend(new.next());
+        }
+    }
+    result.extend(old);
+    result.extend(new);
+    result
+}
+
+fn spawn_html(
+    tasks: &TaskSupervisor,
+    snapshot: &DocumentSnapshot,
+    computed: Vec<Link>,
+    context: &egui::Context,
+) -> Result<Pending, Vec<Link>> {
+    let (sender, receiver) = oneshot::channel();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let worker_cancelled = cancelled.clone();
+    let worker_snapshot = snapshot.clone();
+    let repaint = context.clone();
+    let spawned = tasks.spawn_blocking_transient_handle(HTML_WORKER, move || {
+        if worker_cancelled.load(Ordering::Acquire) {
+            return;
+        }
+        let result = crate::editor_html::links(&worker_snapshot);
+        if !worker_cancelled.load(Ordering::Acquire) && sender.send(result).is_ok() {
+            repaint.request_repaint();
+        }
+    });
+    if spawned.is_none() {
+        return Err(computed);
+    }
+    Ok(Pending {
+        revision: snapshot.revision,
+        computed,
+        cancelled,
+        receiver,
+    })
 }
 
 #[derive(Default)]
@@ -60,7 +136,7 @@ pub(crate) struct State {
 
 pub(crate) struct Display {
     view: ViewId,
-    links: Vec<(Range<usize>, String, Color32)>,
+    links: Vec<(Range<usize>, Option<String>, Color32)>,
     active: Option<usize>,
     active_color: Color32,
     pub layer: Option<DecorationLayer>,
@@ -113,7 +189,7 @@ impl Display {
             .selections
             .iter()
             .filter_map(|selection| self.link_at(selection.anchor.max(selection.head)))
-            .map(|index| self.links[index].1.clone())
+            .filter_map(|index| self.links[index].1.clone())
             .collect()
     }
 
@@ -130,13 +206,16 @@ impl Display {
 
 impl State {
     /// Keeps the detected links of one document: computed at once on first sight and again one
-    /// second after the last edit, tracked through edits in between (`links.js` 36-130).
+    /// second after the last edit, tracked through edits in between (`links.js` 36-130). An
+    /// HTML document also asks the built-in HTML service in a worker and shows both providers'
+    /// links once it answers (`getLinks.js` 111-132).
     pub(crate) fn display(
         &mut self,
         store: &EditorStore,
         view: ViewId,
         tokens: Option<EditorTokens<'_>>,
         colors: (Color32, Color32),
+        tasks: &TaskSupervisor,
         context: &egui::Context,
         now: Instant,
     ) -> Option<Display> {
@@ -146,13 +225,39 @@ impl State {
             .retain(|candidate, _| store.views().get(*candidate).is_some());
         let document = store.views().get(view)?.document;
         let snapshot = store.documents().snapshot(document).ok()?;
-        let entry = self
-            .entries
-            .entry(document)
-            .or_insert_with(|| computed(&snapshot));
+        let is_html = crate::editor_html::is_html(&snapshot);
+        let fresh = || Entry {
+            is_html,
+            observed_revision: snapshot.revision,
+            due: Some(now),
+            layer: DecorationLayer::new(snapshot.revision, 0, Vec::new()),
+            urls: Vec::new(),
+            pending: None,
+        };
+        let entry = self.entries.entry(document).or_insert_with(fresh);
+        if entry.is_html != is_html {
+            *entry = fresh();
+        }
         if entry.observed_revision != snapshot.revision {
             entry.observed_revision = snapshot.revision;
             entry.due = Some(now + CONTENT_CHANGE_DELAY);
+        }
+        if let Some(pending) = &mut entry.pending {
+            let html = match pending.receiver.try_recv() {
+                Ok(result) => Some(result.unwrap_or_default()),
+                Err(oneshot::error::TryRecvError::Closed) => Some(Vec::new()),
+                Err(oneshot::error::TryRecvError::Empty) => None,
+            };
+            if let Some(html) = html
+                && let Some(mut pending) = entry.pending.take()
+            {
+                let html = html
+                    .into_iter()
+                    .map(|link| (link.bytes, link.target))
+                    .collect();
+                let computed = std::mem::take(&mut pending.computed);
+                entry.set(pending.revision, union(computed, html));
+            }
         }
         if entry.layer.revision() != snapshot.revision {
             match store
@@ -165,7 +270,22 @@ impl State {
             }
         }
         match entry.due {
-            Some(due) if now >= due => *entry = computed(&snapshot),
+            Some(due) if now >= due => {
+                entry.due = None;
+                entry.pending = None;
+                let links = taide_native_editor::link_computer::compute(&snapshot.rope)
+                    .into_iter()
+                    .map(|link| (link.bytes, Some(link.url)))
+                    .collect::<Vec<_>>();
+                if is_html {
+                    match spawn_html(tasks, &snapshot, links, context) {
+                        Ok(pending) => entry.pending = Some(pending),
+                        Err(links) => entry.set(snapshot.revision, links),
+                    }
+                } else {
+                    entry.set(snapshot.revision, links);
+                }
+            }
             Some(due) => context.request_repaint_after(due - now),
             None => {}
         }
@@ -268,7 +388,7 @@ impl State {
                         .ctx()
                         .options(|options| options.input_options.max_click_dist)
             {
-                opened = Some(display.links[index].1.clone());
+                opened.clone_from(&display.links[index].1);
             }
         }
         opened
@@ -278,6 +398,119 @@ impl State {
     pub(crate) fn geometry(&self, view: ViewId) -> Option<&EditorGeometry> {
         self.geometries.get(&view)
     }
+
+    #[cfg(test)]
+    pub(crate) fn links(&self, document: DocumentId) -> Option<Vec<Link>> {
+        let entry = self.entries.get(&document)?;
+        if entry.pending.is_some() {
+            return None;
+        }
+        Some(
+            entry
+                .layer
+                .items()
+                .iter()
+                .map(|item| item.bytes.clone())
+                .zip(entry.urls.iter().cloned())
+                .collect(),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_document(&self, document: DocumentId) -> bool {
+        self.entries.contains_key(&document)
+    }
+}
+
+fn fragment_number(text: &str) -> Option<(u32, &str)> {
+    let end = text.bytes().take_while(u8::is_ascii_digit).count();
+    if end == 0 {
+        return None;
+    }
+    let value = text[..end]
+        .parse::<u64>()
+        .ok()
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or(u32::MAX);
+    Some((value, &text[end..]))
+}
+
+fn fragment_position(text: &str) -> Option<((u32, u32), &str)> {
+    let text = text.strip_prefix(LINE_PREFIX).unwrap_or(text);
+    let (line, rest) = fragment_number(text)?;
+    match rest
+        .strip_prefix(COLUMN_SEPARATOR)
+        .and_then(fragment_number)
+    {
+        Some((column, rest)) => Some(((line, column), rest)),
+        None => Some(((line, 1), rest)),
+    }
+}
+
+fn position_byte(
+    snapshot: &DocumentSnapshot,
+    (line, column): (u32, u32),
+) -> Result<usize, EditorError> {
+    let position = |character| taide_native_editor::lsp::Position {
+        line: line.max(1) - 1,
+        character,
+    };
+    let character = column.max(1) - 1;
+    match taide_native_editor::lsp::position_to_byte(snapshot, position(character)) {
+        Err(EditorError::InvalidBoundary) if character > 0 => {
+            taide_native_editor::lsp::position_to_byte(snapshot, position(character - 1))
+        }
+        result => result,
+    }
+}
+
+/// Follows a link into the view's own document inside that view, like Monaco for a link to the
+/// editor's model (`openerService.js` `extractSelection`, `standaloneCodeEditorService.js`
+/// `doOpenEditor`); `false` when the link names another resource.
+pub(crate) fn reveal_own(
+    store: &mut EditorStore,
+    view: ViewId,
+    url: &str,
+) -> Result<bool, EditorError> {
+    let Some(state) = store.views().get(view).cloned() else {
+        return Ok(false);
+    };
+    let snapshot = store.documents().snapshot(state.document)?;
+    let Ok(resource) = crate::editor_json_validation::resource_uri(&snapshot.key) else {
+        return Ok(false);
+    };
+    let Some(rest) = url.strip_prefix(resource.as_str()) else {
+        return Ok(false);
+    };
+    let Some(fragment) = rest.strip_prefix(FRAGMENT) else {
+        return Ok(rest.is_empty());
+    };
+    let Some((start, rest)) = fragment_position(fragment) else {
+        return Ok(false);
+    };
+    let start = position_byte(&snapshot, start)?;
+    let end = match rest
+        .strip_prefix(RANGE_SEPARATOR)
+        .and_then(fragment_position)
+    {
+        Some((end, _)) => position_byte(&snapshot, end)?,
+        None => start,
+    };
+    store.set_view_state(
+        view,
+        taide_native_editor::view::SelectionSet {
+            primary: 0,
+            selections: vec![taide_native_editor::view::Selection {
+                anchor: start,
+                head: end,
+            }],
+        },
+        state.scroll,
+        state.folds,
+    )?;
+    taide_native_editor::folding::reveal_carets(store, view)?;
+    store.request_selection_reveal(view, start.min(end)..start.max(end), true)?;
+    Ok(true)
 }
 
 /// Opens a detected link: `http(s)` goes through the same external URL check as the original's
@@ -304,3 +537,7 @@ pub(crate) fn open(
     };
     crate::editor_documentation::open_link(ui, &url, project, owner, viewport, commands)
 }
+
+#[cfg(test)]
+#[path = "editor-links-tests.rs"]
+mod tests;

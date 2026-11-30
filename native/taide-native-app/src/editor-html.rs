@@ -11,11 +11,13 @@ use taide_native_editor::html_folding;
 use taide_native_editor::html_format;
 use taide_native_editor::html_highlighting;
 use taide_native_editor::html_hover;
+use taide_native_editor::html_links;
 use taide_native_editor::html_parser;
 use taide_native_editor::html_rename;
 use taide_native_editor::html_selection;
 use taide_native_editor::html_symbols;
 use taide_native_editor::indent::IndentOptions;
+use taide_native_editor::json_schema_uri;
 use taide_native_editor::lsp::TextEdit;
 use taide_native_editor::syntax_folding::SyntaxFolds;
 
@@ -60,6 +62,15 @@ const FORMAT_LIMITS: html_format::Limits = html_format::Limits {
     max_indent_width: MAX_INDENT_WIDTH,
     max_tokens: MAX_TOKENS,
     max_depth: MAX_NESTED_DOCUMENTS,
+};
+const LINK_LIMITS: html_links::Limits = html_links::Limits {
+    max_bytes: LARGE_FILE_BYTES as usize,
+    max_tokens: MAX_TOKENS,
+    uri: json_schema_uri::Limits {
+        max_input_units: LARGE_FILE_BYTES as usize,
+        max_output_units: LARGE_FILE_BYTES as usize,
+        max_work: LARGE_FILE_BYTES as usize * TEXT_MULTIPLIER,
+    },
 };
 
 pub(crate) fn is_html(snapshot: &DocumentSnapshot) -> bool {
@@ -150,6 +161,13 @@ pub(crate) fn hover(
     byte: usize,
 ) -> Result<Option<html_hover::Hover>, EditorError> {
     html_hover::hover(&checked_text(snapshot)?, byte, PARSER_LIMITS)
+}
+
+/// `findDocumentLinks` of the built-in HTML service against the document's model URI.
+pub(crate) fn links(snapshot: &DocumentSnapshot) -> Result<Vec<html_links::Link>, EditorError> {
+    let text = checked_text(snapshot)?;
+    let uri = crate::editor_json_validation::resource_uri(&snapshot.key)?;
+    html_links::document_links(&text, &uri, LINK_LIMITS)
 }
 
 /// `findDocumentHighlights`: the start and end tag names of the element named at the byte offset.

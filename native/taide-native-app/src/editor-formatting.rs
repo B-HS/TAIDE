@@ -560,4 +560,9 @@ impl State {
             self.entries.remove(&request.source);
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn is_requested(&self, view: ViewId) -> bool {
+        self.entries.contains_key(&view) || self.active_builtin.load(Ordering::Acquire) != 0
+    }
 }

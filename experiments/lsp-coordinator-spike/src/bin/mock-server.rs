@@ -1596,6 +1596,12 @@ impl MockServer {
                             .ok_or_else(|| invalid("location URI parent"))?;
                         json!({"uri":format!("{parent}/peek.html"),"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":3}}})
                     }
+                    (Some("cross-file-json"), "textDocument/definition") => {
+                        let (parent, _) = uri
+                            .rsplit_once('/')
+                            .ok_or_else(|| invalid("location URI parent"))?;
+                        json!({"uri":format!("{parent}/peek.json"),"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}})
+                    }
                     (Some("sticky"), "textDocument/definition") => {
                         let line = params["position"]["line"]
                             .as_u64()
@@ -2686,6 +2692,7 @@ fn main() -> io::Result<ExitCode> {
             mode @ ("--native-locations"
             | "--native-locations-cross-file"
             | "--native-locations-cross-file-emmet"
+            | "--native-locations-cross-file-json"
             | "--native-locations-sticky"
             | "--native-locations-empty"
             | "--native-locations-null"
@@ -2699,6 +2706,7 @@ fn main() -> io::Result<ExitCode> {
             server.locations = Some(match mode {
                 "--native-locations-cross-file" => "cross-file",
                 "--native-locations-cross-file-emmet" => "cross-file-emmet",
+                "--native-locations-cross-file-json" => "cross-file-json",
                 "--native-locations-sticky" => "sticky",
                 "--native-locations-empty" => "empty",
                 "--native-locations-null" => "null",

@@ -714,7 +714,7 @@ fn new_json_untitled(
     new_untitled(application, context, project, pane, text, "json")
 }
 
-fn new_untitled(
+pub(super) fn new_untitled(
     application: &mut NativeApplication,
     context: &egui::Context,
     project: &ProjectId,
@@ -2527,6 +2527,54 @@ fn actual_app의_untitled_json_탭은_외부서버없이_내장_완성과_hover�
     );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn actual_app의_json_peek는_내장_schema_완성을_공급하고_닫으면_완성요청을_취소한다() {
+    use super::inlay_hints_tests as harness;
+    let prefix = "{\"$schema\": \"http://json-schema.org/draft-07/schema#\", \"tit";
+    let original = format!("{prefix}\"}}");
+    let mut fixture =
+        harness::fixture_with_peek("--native-locations-cross-file-json", "peek.json", &original);
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let peek_path = fixture.peek_path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let owner = harness::body_view(application, &path, &fixture.tab);
+    let (preview, document) =
+        html_tests::open_peek(application, &context, &fixture.tab, owner, "json");
+    place_cursor(application, preview, prefix.len());
+    html_tests::trigger_builtin_completion(
+        application,
+        &context,
+        preview,
+        crate::editor_completion::json::provider(),
+        "title",
+    );
+    harness::paint(
+        application,
+        &context,
+        harness::key(egui::Key::Tab, egui::Modifiers::NONE),
+    );
+    let string_start = prefix.len() - "\"tit".len();
+    let text = |application: &NativeApplication| {
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string()
+    };
+    assert_eq!(
+        text(application),
+        format!("{}\"title\": \"\"}}", &prefix[..string_start])
+    );
+    assert_eq!(std::fs::read_to_string(&peek_path).unwrap(), original);
+    assert!(application.store.undo(document).unwrap());
+    assert_eq!(text(application), original);
+    place_cursor(application, preview, prefix.len());
+    html_tests::close_peek_cancels_completion(application, &context, &fixture.tab, owner, preview);
 }
 
 #[path = "application-css-tests.rs"]

@@ -269,8 +269,16 @@ pub(super) fn fixture_with_language(text: &str, extension: &str) -> Fixture {
 }
 
 pub(super) fn fixture_with_emmet_peek() -> Fixture {
-    let mut fixture = fixture_with_ports(
+    fixture_with_peek(
         "--native-locations-cross-file-emmet",
+        "peek.html",
+        "div.foo",
+    )
+}
+
+pub(super) fn fixture_with_peek(mode: &str, name: &str, contents: &str) -> Fixture {
+    let mut fixture = fixture_with_ports(
+        mode,
         false,
         |application, project, document| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
@@ -288,15 +296,11 @@ pub(super) fn fixture_with_emmet_peek() -> Fixture {
         None,
         "rs",
         |_, path, _, _| {
-            std::fs::write(
-                std::path::Path::new(path).with_file_name("peek.html"),
-                "div.foo",
-            )
-            .unwrap()
+            std::fs::write(std::path::Path::new(path).with_file_name(name), contents).unwrap()
         },
     );
     fixture.peek_path = std::path::Path::new(&fixture.path)
-        .with_file_name("peek.html")
+        .with_file_name(name)
         .canonicalize()
         .unwrap()
         .to_string_lossy()

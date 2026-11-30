@@ -579,3 +579,43 @@ pub fn display_string(
     }
     Ok(result)
 }
+
+/// `validateAndCleanURI` of the HTML link service: a `file` link loses its query, and its
+/// fragment unless it points into `document` itself; `None` when `URI.parse` throws.
+pub fn clean_link_target(
+    input: &[u16],
+    document: &[u16],
+    limits: Limits,
+) -> Result<Option<Vec<u16>>, EditorError> {
+    let mut budget = Budget { limits, work: 0 };
+    let mut parts = match parse(input, &mut budget) {
+        Ok(parts) => parts,
+        Err(EditorError::InvalidBoundary) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut result = Vec::new();
+    budget.append(&mut result, input)?;
+    if parts.scheme != FILE {
+        return Ok(Some(result));
+    }
+    let reformat = |parts: &Parts<'_>, budget: &mut Budget| {
+        let copy = Parts {
+            scheme: parts.scheme,
+            authority: parts.authority.clone(),
+            path: parts.path.clone(),
+            query: parts.query.clone(),
+            fragment: parts.fragment.clone(),
+        };
+        format(copy, false, false, budget)
+    };
+    if !parts.query.is_empty() {
+        parts.query.clear();
+        result = reformat(&parts, &mut budget)?;
+    }
+    let is_local = result.starts_with(document) && result.get(document.len()) == Some(&HASH);
+    if !parts.fragment.is_empty() && !is_local {
+        parts.fragment.clear();
+        result = reformat(&parts, &mut budget)?;
+    }
+    Ok(Some(result))
+}

@@ -5,7 +5,7 @@ use ropey::{Rope, RopeSlice};
 
 use crate::completion_preview_view::ViewData;
 use crate::display_injections::Injections;
-pub use crate::display_injections::{RowProjection, SourceUnit};
+pub use crate::display_injections::{COLOR_SWATCH_TEXT, ColorSwatch, RowProjection, SourceUnit};
 use crate::document::{DocumentSnapshot, EditorError};
 use crate::editing::line_content_range;
 use crate::line_breaks::{LineBreakData, create_line_breaks};
@@ -461,13 +461,24 @@ impl DisplayMap {
         &self.injections.hints
     }
 
+    pub fn color_swatches(&self) -> &[ColorSwatch] {
+        &self.injections.swatches
+    }
+
     pub fn set_preview_views(
         &mut self,
         document: &DocumentSnapshot,
         views: &[ViewData],
     ) -> Result<bool, EditorError> {
         let hints = self.injections.hints.clone();
-        self.set_injected_content(document, views, &hints, self.injections.hint_label_limit)
+        let swatches = self.injections.swatches.clone();
+        self.set_injected_content(
+            document,
+            views,
+            &hints,
+            self.injections.hint_label_limit,
+            &swatches,
+        )
     }
 
     pub fn set_inlay_hints(
@@ -477,7 +488,25 @@ impl DisplayMap {
         maximum_length: usize,
     ) -> Result<bool, EditorError> {
         let views = self.injections.views.clone();
-        self.set_injected_content(document, &views, hints, maximum_length)
+        let swatches = self.injections.swatches.clone();
+        self.set_injected_content(document, &views, hints, maximum_length, &swatches)
+    }
+
+    /// Injects one color decorator swatch before each color (`colorDetector.js` 168-200).
+    pub fn set_color_swatches(
+        &mut self,
+        document: &DocumentSnapshot,
+        swatches: &[ColorSwatch],
+    ) -> Result<bool, EditorError> {
+        let views = self.injections.views.clone();
+        let hints = self.injections.hints.clone();
+        self.set_injected_content(
+            document,
+            &views,
+            &hints,
+            self.injections.hint_label_limit,
+            swatches,
+        )
     }
 
     fn set_injected_content(
@@ -486,6 +515,7 @@ impl DisplayMap {
         views: &[ViewData],
         hints: &[crate::inlay_hints::Hint],
         maximum_length: usize,
+        swatches: &[ColorSwatch],
     ) -> Result<bool, EditorError> {
         if document.revision != self.revision || document.rope.len_lines() != self.line_count {
             return Err(EditorError::StaleRevision);
@@ -493,10 +523,12 @@ impl DisplayMap {
         if self.injections.views == views
             && self.injections.hints == hints
             && self.injections.hint_label_limit == maximum_length
+            && self.injections.swatches == swatches
         {
             return Ok(false);
         }
-        self.injections = Injections::build(document, self, views, hints, maximum_length)?;
+        self.injections =
+            Injections::build(document, self, views, hints, maximum_length, swatches)?;
         Ok(true)
     }
 

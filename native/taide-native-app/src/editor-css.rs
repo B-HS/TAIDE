@@ -4,6 +4,7 @@ use std::sync::{Arc, OnceLock};
 
 use taide_lsp::native::protocol::lsp_types;
 use taide_model::file::{FileSizeTier, LARGE_FILE_BYTES};
+use taide_native_editor::css_colors;
 use taide_native_editor::css_completion;
 use taide_native_editor::css_folding;
 use taide_native_editor::css_format;
@@ -14,6 +15,7 @@ use taide_native_editor::css_scanner::Dialect;
 use taide_native_editor::css_selection;
 use taide_native_editor::css_symbols;
 use taide_native_editor::css_validation;
+use taide_native_editor::default_colors::ColorInformation;
 use taide_native_editor::diagnostics::Marker;
 use taide_native_editor::document::{DocumentKey, DocumentSnapshot, Edit, EditorError};
 use taide_native_editor::document_symbols::{DocumentSymbols, Symbol};
@@ -196,6 +198,22 @@ pub(crate) fn completion(
 ) -> Result<css_completion::Completion, EditorError> {
     let (dialect, text) = checked_text(snapshot)?;
     css_completion::complete(&text, dialect, byte, COMPLETION_LIMITS)
+}
+
+/// `findDocumentColors` of the built-in CSS service.
+pub(crate) fn document_colors(
+    snapshot: &DocumentSnapshot,
+    max_colors: usize,
+) -> Result<Vec<ColorInformation>, EditorError> {
+    let (dialect, text) = checked_text(snapshot)?;
+    css_colors::document_colors(
+        &text,
+        dialect,
+        css_colors::Limits {
+            parser: PARSER_LIMITS,
+            max_colors,
+        },
+    )
 }
 
 /// `doHover` of the built-in CSS service at the byte offset.

@@ -410,6 +410,7 @@ assert!(successes(scene.application()).contains(&label));              // toast 
 
 **(a)** settings-28 · 위 표시·입력 옵션(settings-27의 옵션들)의 에디터 반영 · partial(settings-code, 기능표 577줄)
 갱신(2026-11-09): (e)의 App 검사 4개를 editor lane이 `APP/application-settings-editor-display-tests.rs`(선언은 `APP/domains/settings.rs` 끝, `settings_sections_tests::{Scene, update}` 재사용)로 추가했고 모두 통과했습니다. semantic 소비자는 editor-7 complete로 생겼습니다. 남은 것은 diff `editorDiffShowMoves` 소비자(git-42)뿐이라 partial 유지입니다.
+갱신(2026-11-30): complete. git-42 showMoves가 병합되어(`domains/git.rs`·`git-editor.rs`가 `editor_diff_show_moves`를 읽음, git 검사 `application-git-diff-tests.rs` `실제_app_이동_표시_설정은_열린_diff_탭에_바로_반영되고_inline이면_보이지_않는다`) editor-color lane이 settings 경로(`HostCommand::Settings(UpdateSettings)` `CodeSwitch::EditorDiffShowMoves`) → 열린 diff 탭의 `Code moved to line 8-11` 표시·회수 App 검사를 `APP/application-settings-editor-display-tests.rs`에 더했습니다(`QA/2026-11-30-native-lane-editor-color-links-evidence.md`).
 
 **(b) 원본**
 - `TS/shared/lib/code-editor-settings.ts` 43~65 `resolveCodeEditorSettingsProps`: minimap(기본 true), wordWrap(false), lineNumbers(true), tabSize, insertSpaces(true), detectIndentation(true), renderWhitespace(기본 `selection`), bracketPairColorization(true), fontLigatures(false), cursorStyle, cursorBlinking, scrollBeyondLastLine(true), stickyScroll(true), bracketPairGuides(false), smoothScrolling(false), cursorSmoothCaretAnimation(false), suggestPreview(false), rulers(빈 배열), aiAutoTabEnabled(false). formatOnType/formatOnPaste는 편집기 pane이 따로 읽습니다(37~42 주석).
