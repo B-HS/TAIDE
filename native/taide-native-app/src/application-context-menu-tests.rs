@@ -142,8 +142,7 @@ fn menu_action(
     let opened = paint(application, context, key(egui::Key::F10, SHIFT));
     assert!(
         text_contains(&opened, "Copy"),
-        "menu did not open: action={label}, view={view:?}, status={:?}, focus={:?}",
-        application.status,
+        "menu did not open: action={label}, view={view:?}, focus={:?}",
         context.memory(|memory| memory.focused())
     );
     let mut events = vec![egui::Event::Text(label.into())];

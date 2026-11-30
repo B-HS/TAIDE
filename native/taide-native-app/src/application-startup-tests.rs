@@ -47,13 +47,12 @@ fn wait_for(
     });
     assert!(
         result.is_ok(),
-        "phase={phase}; remote={}; shutting_down={}; closing={}; host={}; tasks={}; status={:?}",
+        "phase={phase}; remote={}; shutting_down={}; closing={}; host={}; tasks={}",
         application.services.remote.is_running(),
         application.services.state.is_shutting_down(),
         application.closing.is_some(),
         application.bridge.is_some(),
         application.services.tasks.tracked_count(),
-        application.status
     );
 }
 
@@ -704,7 +703,8 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                     .is_empty()
             },
         );
-        application.status = None;
+        let expected = presentation::message(&application.locale, key, &[]);
+        application.toasts.main().clear();
         application.request_editor_rename_from_source(project.clone(), preview, view);
         if needs_name {
             wait_for(
@@ -739,19 +739,11 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
             application,
             &context,
             "rename-error-presented",
-            |application| application.status.is_some(),
-        );
-        let expected = presentation::message(&application.locale, key, &[]);
-        assert_eq!(
-            application.status.as_deref(),
-            Some(expected.as_str()),
-            "{mode}"
-        );
-        assert!(
-            application
-                .toasts
-                .is_showing(taide_native_ui::toast::Kind::Error, &expected),
-            "{mode}"
+            |application| {
+                application
+                    .toasts
+                    .is_showing(taide_native_ui::toast::Kind::Error, &expected)
+            },
         );
         assert!(application.editor_rename.state.prepared().is_none());
         let after = application
@@ -814,7 +806,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                 .is_empty()
         },
     );
-    application.status = None;
+    application.failure_log.logged.clear();
     application.request_editor_rename_from_source(project.clone(), preview, view);
     wait_for(
         application,
@@ -863,7 +855,11 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                 && std::fs::read_to_string(&moved_file).is_ok_and(|text| text == RESOURCE_NAME)
         },
     );
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     assert!(application.editor_rename.state.prepared().is_none());
     assert!(!created_file.exists());
     assert!(
@@ -3519,9 +3515,8 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 crate::editor_documentation::Kind::Hover
             )
             .is_some(),
-        "peek hover request was not created; focus={:?}, preview={preview:?}, status={:?}",
+        "peek hover request was not created; focus={:?}, preview={preview:?}",
         context.memory(|memory| memory.focused()),
-        application.status
     );
     wait_for(
         application,
@@ -4025,7 +4020,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         });
         assert!(
             navigation.is_ok(),
-            "F4 source={source_view:?}; destination={expected_view:?}; focus={:?}; focused_tab={:?}; session={:?}; status={:?}",
+            "F4 source={source_view:?}; destination={expected_view:?}; focus={:?}; focused_tab={:?}; session={:?}",
             context.memory(|memory| memory.focused()),
             application
                 .controller
@@ -4040,7 +4035,6 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                     session.model.as_ref().map(|model| model.targets().len()),
                     &session.request.source_key,
                 )),
-            application.status,
         );
         let session = application.editor_locations.current(expected_view).unwrap();
         assert_eq!(session.model.as_ref().unwrap().targets().len(), 2);
@@ -4515,12 +4509,11 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             .selections[0]
             .head,
         expected_readonly.start,
-        "readonly F7 first={readonly_first_key_caret}; queued={readonly_key_queued}; busy={}; disk_choice={}; tab_close={}; shutting_down={}; status={:?}",
+        "readonly F7 first={readonly_first_key_caret}; queued={readonly_key_queued}; busy={}; disk_choice={}; tab_close={}; shutting_down={}",
         application.workspace_busy(),
         application.pending_disk_choice.is_some(),
         application.pending_tab_close.is_some(),
         application.services.state.is_shutting_down(),
-        application.status
     );
     paint(application, vec![egui::Event::Text("z".into())]);
     let readonly_after = application

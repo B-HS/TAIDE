@@ -77,8 +77,7 @@ fn wait(
     });
     assert!(
         result.is_ok(),
-        "phase={phase}; status={:?}; tasks={}; request={:?}; applying={}; focus={:?}; source={:?}; lsp={:?}; documents={:?}; loading={}",
-        application.status,
+        "phase={phase}; tasks={}; request={:?}; applying={}; focus={:?}; source={:?}; lsp={:?}; documents={:?}; loading={}",
         application.services.tasks.tracked_count(),
         application
             .editor_code_actions

@@ -1213,7 +1213,11 @@ fn 실제_app_ts_파일은_외부서버없이_문서_선택_입력_붙여넣기_
         settings.trim_trailing_whitespace_on_save = flags.1;
         settings.insert_final_newline_on_save = flags.2;
     }
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
@@ -1312,7 +1316,11 @@ fn 실제_app_ts_f2_rename은_열린_ts_문서를_함께_바꾸고_lib_이름은
     );
     assert_eq!(text(application, untitled), RENAMED_UNTITLED);
     assert_eq!(text(application, file), RENAMED_FILE);
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), RENAME_FILE);
     assert!(application.store.undo(untitled).unwrap());
     assert_eq!(text(application, untitled), RENAME_UNTITLED);
@@ -1329,7 +1337,11 @@ fn 실제_app_ts_f2_rename은_열린_ts_문서를_함께_바꾸고_lib_이름은
     );
     assert_eq!(text(application, untitled), RENAME_UNTITLED);
     assert_eq!(text(application, file), RENAME_FILE);
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
@@ -1395,7 +1407,11 @@ fn 실제_app_ts_빠른수정은_syntax_marker의_수정을_적용하고_inlay_h
         "typescript quick fix applied",
         |application| text(application, document) == QUICK_FIXED,
     );
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     assert!(application.store.undo(document).unwrap());
     assert_eq!(text(application, document), QUICK_FIX);
 
@@ -1497,7 +1513,11 @@ fn 실제_app_js_파일은_javascript_서비스로_문서_포맷과_f2_rename을
         "thrice",
     );
     assert_eq!(text(application, document), SCRIPT_RENAMED);
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     assert!(application.store.undo(document).unwrap());
     assert_eq!(text(application, document), SCRIPT);
     eframe::App::on_exit(application);
@@ -1622,7 +1642,11 @@ fn 실제_app_ts_본문_메뉴는_내장_포맷의_문서_선택_포맷을_보�
     );
     assert!(application.store.undo(document).unwrap());
     assert_eq!(text(application, document), FORMAT_SOURCE);
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
 
     let pane = application.controller.snapshot().layouts[&fixture.project]
         .focused_pane
@@ -1759,7 +1783,11 @@ fn 실제_app_js_파일은_javascript_서비스로_hover_완성_정의_참조와
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), SCRIPT_NAVIGATION);
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
@@ -2013,7 +2041,11 @@ fn 실제_app_ts_섞인_줄바꿈_문서의_진단_심볼_포맷_rename_위치�
         "plus",
     );
     assert_eq!(text(application, document), MIXED_RENAMED);
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     assert!(application.store.undo(document).unwrap());
     assert_eq!(text(application, document), MIXED_RENAME);
     eframe::App::on_exit(application);

@@ -724,10 +724,9 @@ impl NativeApplication {
                             current.total = page.total;
                         }
                     }
-                    Err(_) if offset == 0 => {
+                    Err(_) => {
                         self.explorer_search_state.tree_failures.insert(project);
                     }
-                    Err(error) => self.status = Some(error.to_string()),
                 }
             }
             Reply::TreeToggled {
@@ -744,7 +743,9 @@ impl NativeApplication {
                 }
                 match result {
                     Ok(page) => self.accept_explorer_tree(project, page),
-                    Err(error) => self.status = Some(error.to_string()),
+                    Err(error) => self
+                        .failure_log
+                        .warn(format!("native explorer toggle failed: {:?}", error.kind())),
                 }
             }
             Reply::ExplorerPathRevealed {
@@ -765,7 +766,9 @@ impl NativeApplication {
                     context.request_repaint();
                 }
                 Err(_) if quiet => {}
-                Err(error) => self.status = Some(error.to_string()),
+                Err(error) => self
+                    .failure_log
+                    .warn(format!("native explorer reveal failed: {:?}", error.kind())),
             },
             Reply::ProjectReopened { closed, failure } => {
                 self.forget_explorer_search_project(&closed);
@@ -2049,11 +2052,12 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
                     quiet: true,
                 }));
         }
-        if let Some(error) = errors.into_iter().last() {
-            *self.status = Some(error);
+        if !errors.is_empty() {
+            self.failure_log.warn("native explorer view failed".into());
         }
         if let Err(error) = icons.fill(&mut *self.explorer_icons, &mut *self.navigation_icons) {
-            *self.status = Some(error.to_string());
+            self.failure_log
+                .warn(format!("native explorer icons failed: {:?}", error.kind()));
         }
         if is_tree_requested {
             self.explorer_output.load_trees.push(project.clone());
@@ -2072,7 +2076,10 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
                         }
                     }
                     Ok(None) => {}
-                    Err(error) => *self.status = Some(editor_error(error).to_string()),
+                    Err(error) => self.failure_log.warn(format!(
+                        "native outline reveal failed: {:?}",
+                        editor_error(error).kind()
+                    )),
                 }
             }
             Some(OutlineReveal::File {
@@ -2383,12 +2390,16 @@ impl AppSurfaces<'_> {
             &mut icons,
         );
         if let Err(error) = icons.fill(&mut *self.explorer_icons, &mut *self.navigation_icons) {
-            *self.status = Some(error.to_string());
+            self.failure_log.warn(format!(
+                "native search editor icons failed: {:?}",
+                error.kind()
+            ));
         }
         let output = match result {
             Ok(output) => output,
             Err(error) => {
-                *self.status = Some(error.to_string());
+                self.failure_log
+                    .warn(format!("native search editor failed: {:?}", error.kind()));
                 return;
             }
         };

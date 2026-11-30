@@ -105,8 +105,7 @@ pub(super) fn wait(
     };
     assert!(
         result.is_ok(),
-        "phase={phase}; status={:?}; tasks={}; lsp={:?}; documents={:?}; loading={}; token_kinds={token_kinds:?}",
-        application.status,
+        "phase={phase}; tasks={}; lsp={:?}; documents={:?}; loading={}; token_kinds={token_kinds:?}",
         application.services.tasks.tracked_count(),
         application
             .controller

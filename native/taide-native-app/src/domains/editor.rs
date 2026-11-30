@@ -181,7 +181,6 @@ pub enum Reply {
         result: AppResult<bool>,
     },
     ObservedFile {
-        path: String,
         document: taide_native_editor::document::DocumentId,
         result: AppResult<PreparedDocument>,
     },
@@ -252,6 +251,8 @@ const MIN_FONT_ZOOM: i8 = -5;
 const MAX_FONT_ZOOM: i8 = 20;
 const FONT_ZOOM_STEP: f32 = 0.1;
 const VALUE_REPLACEMENT_OUTLINE_WIDTH: f32 = 2.0;
+pub(crate) const DIRTY_SAVE_DESTINATION_REFUSED: &str =
+    "save the destination's unsaved draft before replacing it";
 
 pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Option<HostReply> {
     let services = worker.services;
@@ -419,12 +420,8 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             Some(HostReply::Editor(Reply::Saved { snapshot, result }))
         }
         Command::ObserveFile { path, document } => {
-            let result = crate::file_sync::prepare_document(services, path.clone()).await;
-            Some(HostReply::Editor(Reply::ObservedFile {
-                path,
-                document,
-                result,
-            }))
+            let result = crate::file_sync::prepare_document(services, path).await;
+            Some(HostReply::Editor(Reply::ObservedFile { document, result }))
         }
         Command::ChooseDisk {
             path,
@@ -800,7 +797,9 @@ impl NativeApplication {
                         {
                             Ok(Some(document)) => self.peek_models.associate(document, owner),
                             Ok(None) => {}
-                            Err(error) => self.status = Some(editor_error(error).to_string()),
+                            Err(error) => self
+                                .failure_log
+                                .warn(format!("native peek model failed: {error:?}")),
                         }
                     }
                     context.request_repaint();
@@ -891,7 +890,9 @@ impl NativeApplication {
                                     context.request_repaint();
                                 }
                                 Ok(false) => {}
-                                Err(error) => self.status = Some(editor_error(error).to_string()),
+                                Err(error) => self
+                                    .failure_log
+                                    .warn(format!("native problem marker open failed: {error:?}")),
                             }
                         }
                         Ok(_) => self.editor_problems.failed(&request),
@@ -966,11 +967,7 @@ impl NativeApplication {
                     log::warn!("native draft mirror failed: {error}");
                 }
             }
-            Reply::ObservedFile {
-                path,
-                document,
-                result,
-            } => {
+            Reply::ObservedFile { document, result } => {
                 self.observing_files.remove(&document);
                 if self.store.documents().snapshot(document).is_err() {
                     return;
@@ -1001,7 +998,10 @@ impl NativeApplication {
                         if error.kind() == taide_model::error::AppErrorKind::NotFound {
                             self.persistence.disable_auto_save(document);
                         }
-                        self.status = Some(format!("{path}: {error}"));
+                        self.failure_log.warn(format!(
+                            "native file observation failed: {:?}",
+                            error.kind()
+                        ));
                     }
                 }
             }
@@ -1044,7 +1044,9 @@ impl NativeApplication {
                             }));
                         }
                     }
-                    Err(error) => self.status = Some(error.to_string()),
+                    Err(error) => self
+                        .failure_log
+                        .warn(format!("native disk choice failed: {:?}", error.kind())),
                 }
             }
             Reply::UntitledOpened { tab, result } => {
@@ -1184,7 +1186,8 @@ impl NativeApplication {
                                 saved.opened,
                             )
                         {
-                            self.status = Some(editor_error(error).to_string());
+                            self.failure_log
+                                .warn(format!("native saved draft refresh failed: {error:?}"));
                         }
                         let paths = self
                             .missing_drafts
@@ -1398,8 +1401,8 @@ impl NativeApplication {
                                 pending.phase = TabClosePhase::Ready { discard: false };
                             } else {
                                 pending.phase = TabClosePhase::Confirm;
-                                self.status =
-                                    Some("native document changed during close save".into());
+                                self.failure_log
+                                    .warn("native document changed during close save".into());
                             }
                         }
                     }
@@ -1526,7 +1529,8 @@ impl NativeApplication {
                         self.indentation_request = None;
                         self.commands_state.palette.dismiss(context);
                         if let Some(Err(error)) = result {
-                            self.status = Some(editor_error(error).to_string());
+                            self.failure_log
+                                .warn(format!("native indentation request failed: {error:?}"));
                         }
                     }
                 }
@@ -1617,7 +1621,8 @@ impl NativeApplication {
                     owner,
                     &self.services.tasks,
                 ) {
-                    self.status = Some(editor_error(error).to_string());
+                    self.failure_log
+                        .warn(format!("native standalone color picker failed: {error:?}"));
                 }
                 context.request_repaint();
             }
@@ -2083,7 +2088,9 @@ impl NativeApplication {
             .begin(&self.store, project, source, owner, invocation, lsp)
         {
             Ok(_) | Err(taide_native_editor::document::EditorError::ReadOnly) => (),
-            Err(error) => self.status = Some(editor_error(error).to_string()),
+            Err(error) => self
+                .failure_log
+                .warn(format!("native code action request failed: {error:?}")),
         }
     }
 
@@ -2147,7 +2154,9 @@ impl NativeApplication {
             .begin(&self.store, project, source, owner, lsp)
         {
             Ok(_) | Err(taide_native_editor::document::EditorError::ReadOnly) => (),
-            Err(error) => self.status = Some(editor_error(error).to_string()),
+            Err(error) => self
+                .failure_log
+                .warn(format!("native rename request failed: {error:?}")),
         }
     }
 
@@ -2340,7 +2349,10 @@ impl NativeApplication {
                     && let Err(error) = lsp.format_editor(request.clone())
                 {
                     self.editor_formatting.reject(&request);
-                    self.status = Some(error.to_string());
+                    self.failure_log.warn(format!(
+                        "native formatting request failed: {:?}",
+                        error.kind()
+                    ));
                 }
             }
             Ok(None) | Err(taide_native_editor::document::EditorError::ReadOnly) => (),
@@ -2519,7 +2531,10 @@ impl NativeApplication {
                     || self.editor_locations.preview_owner(request.source) == Some(request.owner))
             });
         if let Err(error) = lsp.reconcile_models(&mut self.store) {
-            self.status = Some(error.to_string());
+            self.failure_log.warn(format!(
+                "native language server model reconcile failed: {:?}",
+                error.kind()
+            ));
             return;
         }
         let shell = self.controller.snapshot();
@@ -2530,7 +2545,10 @@ impl NativeApplication {
                 .map(|project| project.id.clone())
                 .collect(),
         ) {
-            self.status = Some(error.to_string());
+            self.failure_log.warn(format!(
+                "native language server project retain failed: {:?}",
+                error.kind()
+            ));
             return;
         }
         let mut retained = HashSet::new();
@@ -2554,7 +2572,10 @@ impl NativeApplication {
             }
             if let Ok(snapshot) = self.store.documents().snapshot(file.id) {
                 if let Err(error) = lsp.sync(project.clone(), snapshot.clone()) {
-                    self.status = Some(error.to_string());
+                    self.failure_log.warn(format!(
+                        "native language server sync failed: {:?}",
+                        error.kind()
+                    ));
                     continue;
                 }
                 if let Some(request) = self.editor_symbols.observe(
@@ -2565,7 +2586,10 @@ impl NativeApplication {
                 ) && let Err(error) = lsp.document_symbols(request.clone())
                 {
                     self.editor_symbols.failed(&request);
-                    self.status = Some(error.to_string());
+                    self.failure_log.warn(format!(
+                        "native document symbols request failed: {:?}",
+                        error.kind()
+                    ));
                 }
                 if taide_native_ui::presentation::editor_folding(snapshot.metadata.tier) {
                     fold_retained.insert((project.clone(), file.id));
@@ -2577,7 +2601,10 @@ impl NativeApplication {
                     ) && let Err(error) = lsp.syntax_folding(request.clone())
                     {
                         self.editor_folding.failed(&request);
-                        self.status = Some(error.to_string());
+                        self.failure_log.warn(format!(
+                            "native syntax folding request failed: {:?}",
+                            error.kind()
+                        ));
                     }
                 }
             }
@@ -2604,13 +2631,19 @@ impl NativeApplication {
                 continue;
             }
             if let Err(error) = lsp.sync(project.clone(), snapshot) {
-                self.status = Some(error.to_string());
+                self.failure_log.warn(format!(
+                    "native language server sync failed: {:?}",
+                    error.kind()
+                ));
                 continue;
             }
             retained.insert((project, document));
         }
         if let Err(error) = lsp.retain_bindings(&retained) {
-            self.status = Some(error.to_string());
+            self.failure_log.warn(format!(
+                "native language server binding retain failed: {:?}",
+                error.kind()
+            ));
         }
         self.editor_symbols.retain(&retained);
         self.editor_folding.retain(&fold_retained);
@@ -2876,13 +2909,17 @@ impl NativeApplication {
                     providers,
                     Ok(crate::editor_completion::Response { groups: Vec::new() }),
                 ) {
-                    self.status = Some(format!("native editor completion: {error:?}"));
+                    self.failure_log
+                        .warn(format!("native editor completion failed: {error:?}"));
                 }
             } else if let Some(lsp) = &self.lsp
                 && let Err(error) = lsp.completion(request.clone())
             {
                 self.editor_completion.close(request.source);
-                self.status = Some(error.to_string());
+                self.failure_log.warn(format!(
+                    "native completion request failed: {:?}",
+                    error.kind()
+                ));
             }
         }
         for request in self.editor_completion.take_clipboard_requests(&self.store) {
@@ -3034,7 +3071,10 @@ impl NativeApplication {
             .and_then(|index| model.targets().get(index))
             .cloned()
         else {
-            self.status = Some(format!("No {} found", request.kind.title().to_lowercase()));
+            self.failure_log.warn(format!(
+                "native symbol location not found: {:?}",
+                request.kind
+            ));
             self.editor_locations.close(request.source);
             return;
         };
@@ -3064,7 +3104,10 @@ impl NativeApplication {
                     )
                 {
                     if let Err(error) = lsp.symbol_locations(next) {
-                        self.status = Some(error.to_string());
+                        self.failure_log.warn(format!(
+                            "native symbol locations request failed: {:?}",
+                            error.kind()
+                        ));
                     }
                     return;
                 }
@@ -3077,7 +3120,9 @@ impl NativeApplication {
                 &target,
                 Instant::now(),
             ) {
-                self.status = Some(editor_error(error).to_string());
+                self.failure_log.warn(format!(
+                    "native symbol location navigation failed: {error:?}"
+                ));
             }
             self.editor_locations.close(request.source);
             return;
@@ -3231,7 +3276,10 @@ impl NativeApplication {
                                 navigation,
                             ),
                             Ok(None) => {}
-                            Err(error) => self.status = Some(error.to_string()),
+                            Err(error) => self.failure_log.warn(format!(
+                                "native code lens command failed: {:?}",
+                                error.kind()
+                            )),
                         }
                     }
                 }
@@ -3323,7 +3371,8 @@ impl NativeApplication {
                             self.editor_completion
                                 .accept(&self.store, &request, providers, result)
                         {
-                            self.status = Some(format!("native editor completion: {error:?}"));
+                            self.failure_log
+                                .warn(format!("native editor completion failed: {error:?}"));
                         }
                     } else if self.editor_completion.is_current(&request) {
                         self.editor_completion.close(request.source);
@@ -3353,7 +3402,8 @@ impl NativeApplication {
                             providers,
                             result,
                         ) {
-                            self.status = Some(format!("native editor documentation: {error:?}"));
+                            self.failure_log
+                                .warn(format!("native editor documentation failed: {error:?}"));
                         }
                     } else if self.editor_documentation.is_current(&request) {
                         self.editor_documentation
@@ -3381,9 +3431,9 @@ impl NativeApplication {
                         {
                             Ok(Some(model)) => self.consume_location_model(request, model),
                             Ok(None) => {}
-                            Err(error) => {
-                                self.status = Some(format!("native symbol locations: {error:?}"))
-                            }
+                            Err(error) => self
+                                .failure_log
+                                .warn(format!("native symbol locations failed: {error:?}")),
                         }
                     } else {
                         self.editor_locations.close_request(&request);
@@ -3407,7 +3457,8 @@ impl NativeApplication {
                             .editor_symbols
                             .accept(&request, &current, providers, result)
                         {
-                            self.status = Some(format!("native document symbols: {error:?}"));
+                            self.failure_log
+                                .warn(format!("native document symbols failed: {error:?}"));
                         }
                     }
                 }
@@ -3459,6 +3510,12 @@ impl NativeApplication {
                         })
                         .collect::<HashMap<_, _>>();
                     let result = crate::workspace_rename::commit_documents(&mut self.store, &event);
+                    for warning in &event.warnings {
+                        self.failure_log.warn(format!(
+                            "native rename follow-up failed: {:?}",
+                            warning.kind()
+                        ));
+                    }
                     if let Ok(documents) = &result {
                         let files = std::mem::take(&mut self.files);
                         let mut moved_files = Vec::new();
@@ -3505,11 +3562,6 @@ impl NativeApplication {
                         self.controller.apply_layouts(event.layouts);
                         self.move_explorer_search_entries(&event.from, &event.to);
                         self.reconcile_lsp();
-                        if let Some(error) = event.warnings.first() {
-                            self.status = Some(error.to_string());
-                        }
-                    } else if let Err(error) = &result {
-                        self.status = Some(error.to_string());
                     }
                     let _result = event.completion.send(result);
                 }
@@ -3626,8 +3678,6 @@ impl NativeApplication {
                         self.restore_notices.retain(|tab, _| tabs.contains(tab));
                         self.controller.apply_layouts(event.layouts);
                         self.reconcile_lsp();
-                    } else if let Err(error) = &result {
-                        self.status = Some(error.to_string());
                     }
                     let _result = event.completion.send(result);
                 }
@@ -3672,8 +3722,6 @@ impl NativeApplication {
                         self.restore_notices.retain(|tab, _| tabs.contains(tab));
                         self.controller.apply_layouts(event.layouts);
                         self.reconcile_lsp();
-                    } else if let Err(error) = &result {
-                        self.status = Some(error.to_string());
                     }
                     let _result = event.completion.send(result);
                 }
@@ -3710,12 +3758,15 @@ impl NativeApplication {
                     self.reconcile_lsp();
                     let applied = outcome.failure.is_none();
                     if let Some(error) = outcome.failure {
-                        self.status = Some(format!("native workspace edit: {error:?}"));
+                        self.failure_log
+                            .warn(format!("native workspace edit failed: {error:?}"));
                     }
                     let _result = event.completion.send(applied);
                 }
                 crate::lsp::Reply::Synced { .. } => {}
-                crate::lsp::Reply::Failed { error, .. } => self.status = Some(error.to_string()),
+                crate::lsp::Reply::Failed { error, .. } => self
+                    .failure_log
+                    .warn(format!("native language server failed: {:?}", error.kind())),
                 crate::lsp::Reply::Diagnostics {
                     owner,
                     document,
@@ -4718,7 +4769,8 @@ impl NativeApplication {
             return;
         }
         let Some(document) = self.untitled.get(tab) else {
-            self.status = Some("native untitled document is not loaded".into());
+            self.failure_log
+                .warn("native untitled document is not loaded".into());
             return;
         };
         let document_id = document.id;
@@ -4773,13 +4825,14 @@ impl NativeApplication {
                 .snapshot(existing)
                 .is_ok_and(|snapshot| snapshot.dirty)
         {
-            self.status = Some("save the destination's unsaved draft before replacing it".into());
+            self.report(&AppError::Forbidden(DIRTY_SAVE_DESTINATION_REFUSED.into()));
             return;
         }
         let destination = match selected.into_os_string().into_string() {
             Ok(path) => path,
             Err(_) => {
-                self.status = Some("native untitled save destination is not UTF-8".into());
+                self.failure_log
+                    .warn("native untitled save destination is not UTF-8".into());
                 return;
             }
         };
@@ -4876,13 +4929,14 @@ impl NativeApplication {
                 .snapshot(document)
                 .is_ok_and(|snapshot| snapshot.dirty)
         {
-            self.status = Some("save the destination's unsaved draft before replacing it".into());
+            self.report(&AppError::Forbidden(DIRTY_SAVE_DESTINATION_REFUSED.into()));
             return;
         }
         let destination = match selected.into_os_string().into_string() {
             Ok(path) => path,
             Err(_) => {
-                self.status = Some("native save destination is not UTF-8".into());
+                self.failure_log
+                    .warn("native save destination is not UTF-8".into());
                 return;
             }
         };
@@ -5059,7 +5113,8 @@ impl NativeApplication {
         let live = match self.store.documents().snapshot(document) {
             Ok(live) => live,
             Err(error) => {
-                self.status = Some(editor_error(error).to_string());
+                self.failure_log
+                    .warn(format!("native disk choice snapshot failed: {error:?}"));
                 return;
             }
         };
@@ -5517,7 +5572,8 @@ impl NativeApplication {
             &mut self.editor_syntax,
             self.services.plugin.0.read().as_deref().unwrap_or_default(),
         ) {
-            self.status = Some(editor_error(error).to_string());
+            self.failure_log
+                .warn(format!("native documentation code failed: {error:?}"));
         }
         self.editor_documentation
             .prepare_images(&self.store, &context, &self.services);
@@ -5526,7 +5582,8 @@ impl NativeApplication {
             &mut self.editor_syntax,
             self.services.plugin.0.read().as_deref().unwrap_or_default(),
         ) {
-            self.status = Some(editor_error(error).to_string());
+            self.failure_log
+                .warn(format!("native completion code failed: {error:?}"));
         }
         self.editor_completion
             .prepare_images(&self.store, &context, &self.services);
@@ -5556,7 +5613,8 @@ impl EditorSurfaces for AppSurfaces<'_> {
         ) {
             Ok(open) => open,
             Err(error) => {
-                *self.status = Some(error.to_string());
+                self.failure_log
+                    .warn(format!("native problems panel failed: {:?}", error.kind()));
                 return;
             }
         };
@@ -5708,7 +5766,8 @@ impl EditorSurfaces for AppSurfaces<'_> {
             })
         });
         if let Err(error) = self.explorer_icons.paint(ui, rect, glyph, color, 0.0) {
-            *self.status = Some(error.to_string());
+            self.failure_log
+                .warn(format!("native tab icon failed: {:?}", error.kind()));
         }
     }
     fn begin_editor_region(&mut self, _: &ProjectId, _: &PaneId, area: EditorArea) {
@@ -5907,7 +5966,7 @@ impl AppSurfaces<'_> {
                 if ui.is_enabled() {
                     for (_, edit) in self.document_edits.extract_if(.., |(owner, edit)| owner == &tab.id && matches!(edit, DocumentEdit::Problem(_))) {
                         if let DocumentEdit::Problem(command) = edit && let Err(error) = taide_native_ui::editor_problems::Provider::execute(&mut problem_provider, self.store, view, command) {
-                            *self.status = Some(editor_error(error).to_string());
+                            self.failure_log.warn(format!("native problem navigation failed: {error:?}"));
                         }
                     }
                 }
@@ -5939,7 +5998,7 @@ impl AppSurfaces<'_> {
                     for command in highlight_commands {
                         let source = highlight_consumer.state.borrow().source_for_owner(self.store, ui.ctx().viewport_id(), view);
                         if let Err(error) = highlight_consumer.execute(self.store, editor_project, view, source, command) {
-                            *self.status = Some(editor_error(error).to_string());
+                            self.failure_log.warn(format!("native document highlight command failed: {error:?}"));
                         }
                     }
                 }
@@ -5993,7 +6052,7 @@ impl AppSurfaces<'_> {
                 if documentation_commands.contains(&taide_native_editor::documentation::Command::ShowHover)
                     && let Err(error) = self.editor_state.colors.show_hover_at_cursor(self.store, view)
                 {
-                    *self.status = Some(editor_error(error).to_string());
+                    self.failure_log.warn(format!("native color hover failed: {error:?}"));
                 }
                 if self.editor_state.colors.is_visible(view) {
                     documentation_commands.push(taide_native_editor::documentation::Command::HideHover);
@@ -6031,7 +6090,7 @@ impl AppSurfaces<'_> {
                 if ui.is_enabled() {
                     for (_, edit) in self.document_edits.extract_if(.., |(owner, edit)| owner == &tab.id && matches!(edit, DocumentEdit::Location(_))) {
                         if let DocumentEdit::Location(command) = edit && let Err(error) = taide_native_ui::editor_locations::Provider::execute(&mut location_provider, self.store, view, command) {
-                            *self.status = Some(editor_error(error).to_string());
+                            self.failure_log.warn(format!("native symbol location command failed: {error:?}"));
                         }
                     }
                 }
@@ -6142,7 +6201,8 @@ impl AppSurfaces<'_> {
                         if let DocumentEdit::Find(command) = edit {
                             match find.execute(command, self.store, view, &compiler, rules) {
                                 Ok(changed) => find_edited |= changed,
-                                Err(error) => *self.status = Some(error.to_string()),
+                                Err(taide_native_ui::editor_find::FindError::Pattern(_)) => {}
+                                Err(taide_native_ui::editor_find::FindError::Editor(error)) => self.failure_log.warn(format!("native find command failed: {error:?}")),
                             }
                         }
                     }
@@ -6160,7 +6220,7 @@ impl AppSurfaces<'_> {
                         }, self.keymap_actions, self.target.is_some(),
                     ) {
                         Ok(handled) => handled,
-                        Err(error) => { *self.status = Some(error.to_string()); true },
+                        Err(error) => { self.failure_log.warn(format!("native find keymap routing failed: {:?}", error.kind())); true },
                     }
                 })
                     .map_err(|error| AppError::Internal(error.to_string()))?;
@@ -6195,7 +6255,7 @@ impl AppSurfaces<'_> {
                 let terminal_views = &mut *self.terminal_views;
                 let keymap_actions = &mut *self.keymap_actions;
                 let services = self.services;
-                let status = &mut *self.status;
+                let failure_log = &mut *self.failure_log;
                 let has_focused_shell = self.target.is_some();
                 let find_visible = find.visible;
                 let find_read_only = snapshot.metadata.read_only;
@@ -6273,7 +6333,10 @@ impl AppSurfaces<'_> {
                                         false
                                     },
                                     Err(error) => {
-                                        *status = Some(error.to_string());
+                                        failure_log.warn(format!(
+                                            "native editor keymap routing failed: {:?}",
+                                            error.kind()
+                                        ));
                                         true
                                     }
                                 }
@@ -6358,7 +6421,7 @@ impl AppSurfaces<'_> {
                     button_background: picker_tokens.primary, button_foreground: picker_tokens.primary_foreground,
                 };
                 if let Err(error) = self.editor_state.colors.show(ui, self.store, view, &output.geometry, output.response.hovered(), picker_colors, Instant::now()) {
-                    *self.status = Some(editor_error(error).to_string());
+                    self.failure_log.warn(format!("native color picker failed: {error:?}"));
                 }
                 let link_owner = self.store.views().get(view).map(|state| state.key.clone());
                 let clickable_links = detected_links.as_ref().filter(|_| ui.is_enabled() && output.response.hovered());
@@ -6403,7 +6466,7 @@ impl AppSurfaces<'_> {
                         match crate::editor_links::reveal_own(self.store, view, &url) {
                             Ok(true) => {}
                             Ok(false) => { crate::editor_links::open(ui, &url, editor_project, owner, ui.ctx().viewport_id(), self.commands); }
-                            Err(error) => *self.status = Some(editor_error(error).to_string()),
+                            Err(error) => self.failure_log.warn(format!("native link reveal failed: {error:?}")),
                         }
                     }
                 }
@@ -6432,7 +6495,10 @@ impl AppSurfaces<'_> {
                     if let Some(delay) = code_action_provider.consumer.0.borrow().next_refresh(Instant::now()) { ui.ctx().request_repaint_after(delay); }
                 }
                 if let Some(error) = fold_control_error {
-                    *self.status = Some(error.to_string());
+                    self.failure_log.warn(format!(
+                        "native fold control icon failed: {:?}",
+                        error.kind()
+                    ));
                 }
                 self.editor_syntax
                     .show_lines(document, output.rendered_lines.clone());
@@ -6477,7 +6543,7 @@ impl AppSurfaces<'_> {
                     self.report_document_change(tab, document, view)?;
                 }
                 for error in output.errors {
-                    *self.status = Some(format!("native editor: {error:?}"));
+                    self.failure_log.warn(format!("native editor failed: {error:?}"));
                 }
                 let latest = self.store.documents().snapshot(document).map_err(editor_error)?;
                 let owner = &self.store.views().get(view).ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?.key;
@@ -6492,7 +6558,8 @@ impl AppSurfaces<'_> {
                 Ok(())
             });
         if let Err(error) = result {
-            *self.status = Some(error.to_string());
+            self.failure_log
+                .warn(format!("native editor view failed: {:?}", error.kind()));
         }
     }
 

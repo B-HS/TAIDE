@@ -768,7 +768,11 @@ fn actual_app의_scss는_외부서버없이_f2로_같은_스코프_변수만_바
         "scss built-in rename applied",
         |application| text(application, document) == renamed,
     );
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     assert!(application.store.undo(document).unwrap());
     assert_eq!(text(application, document), source);
 }
@@ -1020,7 +1024,11 @@ fn actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입�
     assert!(!application.editor_formatting.is_requested(view));
     paint(application, &context, Vec::new());
     assert_eq!(text(application, document), typed);
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     let paste = {
         let mut settings = application.services.state.settings.write();
         let paste = settings.editor_format_on_paste;

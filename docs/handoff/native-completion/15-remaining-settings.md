@@ -723,6 +723,12 @@ assert!(successes(scene.application()).contains(&label));              // toast 
 
 갱신(2026-11-09, commands-ui lane global 묶음): `domains/commands.rs` 5곳은 0곳(분류는 QA `2026-11-09-native-lane-commands-ui-global.md`), `unreported_failure`는 `pub(crate)`로 열어 commands가 재사용. 재측정 합계 100곳: `application.rs` 21, `domains/editor.rs` 51, `explorer_search.rs` 8, `git.rs` 8, `terminal_agent.rs` 5(`cli_status` 1 포함), `shell.rs` 4, `preview.rs` 2, `git-editor.rs` 1. 나머지는 위 (d) 그대로 메인 통합.
 
+갱신(2026-12-01, status-strings lane 1/2 shell-domains): 재측정 105곳(편집기 밖 49, `domains/editor.rs` 56) 중 편집기 밖 49곳 → 0곳. 같은 문구 한 번 기록은 `unreported_failure` 대신 `application.rs`의 문구 집합 `FailureLog`(`NativeApplication.failure_log`·`AppSurfaces.failure_log`)로 했고 회복 뒤 재기록은 하지 않음. 시끄러운 reveal 실패의 TS 표면은 toast·인라인이 아니라 unhandledrejection 파일 로그(`explorer-container.tsx` 312-313, `error-log-forwarding.ts` 91)라 기록으로 바꿈. 트리 다음 페이지 실패는 `rootUnavailable` 인라인. 남은 것은 `domains/editor.rs` 56곳과 (d) 3·4번(필드·라벨 제거, 출력용 검사 정리). QA `2026-12-01-native-lane-status-strings-shell-domains.md`.
+
+갱신(2026-12-01, status-strings lane 2/2 editor-field): complete. `domains/editor.rs` 56곳 → 0곳(LOG 50, TOAST 2: 다른 이름으로 저장 대상이 열린 dirty 문서, PROPAGATED 4: workspace rename·delete·탐색기 삭제/이동의 문서 반영 실패는 같은 자리 `completion.send(result)`로 호출자 toast·LSP 응답에 이미 감), `status` 필드·`show_window` take/복원·`AppSurfaces.status`·`ui.label(status)` 삭제, 검사 19개 파일의 출력용 `application.status` 삭제와 `status.is_none()` 단언 → `failure_log.logged.is_empty()`. (e) grep 0(`search-panel.rs`·`git-scm.rs`의 `self.status`는 다른 타입 필드), 대표 경로: 호스트 실패 → error toast(새 `failure_log_tests`), 설정 저장 실패 → `settings.saveFailed`(기존 `search_panel_tests`), 터미널 글꼴 실패 → 기록(1/2 묶음). 원본 표면과 남은 차이 2개(Go to 결과 없음의 Monaco `MessageController` 말풍선 위젯 없음, 외부 변경 관찰 실패의 편집기 자리 인라인 오류)는 편집기 영역 동작 변경이라 QA 6절에 남김. 앱 lib 필터 없는 전체 실행은 병합 게이트 몫. QA `2026-12-01-native-lane-status-strings-editor-field.md`.
+
+갱신(2026-12-01, status-strings lane 리뷰 수정): partial. `Reply::Renamed` 처리가 `warnings`를 읽지 않아, `Err` 변환이 없는 탐색기 이동(`APP/explorer_move.rs` 214) 경로의 mirror 정리·이동, 소유 프로젝트 해석, 파일 재열기 실패가 아무 표면에도 가지 않던 분류 누락을 고침. 원본 `useRenameEntry`(`TS/entities/file/file.query.ts` 153)가 후속 실패를 `.catch(() => null)`로 삼키므로 LOG `native rename follow-up failed: <kind>`(workspace rename 경로는 `Err`로도 돌아가 PROPAGATED 유지). 실제 App 검사 `failure_log_tests::실제_app_탐색기_이동의_mirror_정리_실패는_toast없이_종류만_한_번_기록한다` 추가(수정 전 실패 확인). (f)의 "위 검사"에 든 (e) 마지막 줄 앱 lib 필터 없는 실행을 하지 못했고 원본 표면 차이 2개가 메인 결정 대기라 complete에서 partial로 낮춤. 남은 것: 병합 게이트 실행, 두 차이의 메인 결정, (d) 5번 다른 영역 행 비고 기록. QA editor-field 8절.
+
 ---
 
 ### settings-80

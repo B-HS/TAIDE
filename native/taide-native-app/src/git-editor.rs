@@ -386,7 +386,10 @@ impl NativeApplication {
         if let Err(error) =
             self.apply_conflict_resolution(project, path, &tab, pane, (region, resolution))
         {
-            self.status = Some(editor_error(error).to_string());
+            self.failure_log.warn(format!(
+                "native conflict resolution failed: {:?}",
+                editor_error(error).kind()
+            ));
         }
     }
 

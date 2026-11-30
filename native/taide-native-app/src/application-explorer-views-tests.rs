@@ -391,14 +391,6 @@ fn 실제_app은_테마와_로케일_로드_실패를_상단_배너로_쌓고_�
     };
     let buttons = retries(&output);
     assert_eq!(buttons.len(), 2, "{buttons:?}");
-    assert!(
-        application
-            .status
-            .as_deref()
-            .is_none_or(|status| !status.contains(THEME_ID) && !status.contains(LOCALE_ID)),
-        "the failures leave the status label: {:?}",
-        application.status
-    );
 
     std::fs::write(&theme_file, THEME_JSON).unwrap();
     taide_runtime::theme_actions::theme_get(&state, THEME_ID.into()).unwrap();

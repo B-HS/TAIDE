@@ -616,7 +616,11 @@ fn actual_app의_html은_외부서버없이_f2로_시작태그와_끝태그_이�
         "html built-in rename applied",
         |application| text(application, document) == renamed,
     );
-    assert!(application.status.is_none(), "{:?}", application.status);
+    assert!(
+        application.failure_log.logged.is_empty(),
+        "{:?}",
+        application.failure_log.logged
+    );
     assert!(application.store.undo(document).unwrap());
     assert_eq!(text(application, document), source);
 }

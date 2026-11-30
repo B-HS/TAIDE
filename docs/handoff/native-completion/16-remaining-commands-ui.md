@@ -937,6 +937,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (f) 감사 검사 통과 + status 대입 0건 → complete.
 - (g) 다른 영역 status 대입 정리(메인 통합).
 - 갱신(2026-11-09): (d) 1·2 완료(partial 유지). code lens 실행 실패는 원본 Monaco `codelensController`가 `notificationService.error` → standalone `console.error`라 `log::warn!`. 팔레트·키바인딩 편집기 표시 실패는 매 프레임 도달하므로 `domains::settings::unreported_failure`로 한 번만 기록. 감사 검사는 `APP/lib.rs` 대신 `APP/domains/commands.rs` 끝에 선언(공용 파일 충돌 방지)하고, 허용 목록에 Monaco suggest 상세 버튼 `Read More`(`UI/editor-completion.rs`, 원본 Monaco NLS 미설정 영어)를 더했으며 `on_hover_text`·`hint_text`·`Label/Button::new`도 검사합니다. (e)의 호스트 큐 가득 참 App 검사는 하지 않았습니다(남은 것). 남은 status 100곳(2026-11-09 재측정).
+- 갱신(2026-12-01, status-strings lane 2/2 editor-field): complete. settings-78이 status 대입 0건과 `status` 필드·상태 표시줄 라벨 제거를 마쳤습니다. (e)의 App 검사 `failure_log_tests::실제_app_호스트_큐가_가득_차면_팔레트_파일_조회_실패는_화면_문구없이_기록만_남긴다`는 worker를 돌리지 않는 runtime에 붙인 host bridge로 64개를 채운 뒤 Files 모드를 엽니다. 변경 전에는 공용 `submit`의 `report_once`가 원문 "native host command queue is full" toast를 띄워 실패했고, 원본 팔레트 파일 목록은 `useQuery`(`TS/widgets/command-palette/command-palette.tsx` 126-133)에 오류 표시가 없으므로 `show_palette`의 조회 제출만 새 `submit_without_report`로 바꿔 `FailureLog`에 한 번 기록합니다(사용자 명령 제출 실패의 `report_once` toast는 batch3 F3 근거대로 유지). QA `docs/quality-assurance/2026-12-01-native-lane-status-strings-editor-field.md`.
 
 #### commands-ui-98 앱 전반 lucide 아이콘(소스 약 91개 파일, 고유 약 100종)
 

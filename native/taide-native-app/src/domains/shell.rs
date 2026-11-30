@@ -786,7 +786,9 @@ impl NativeApplication {
                         Ok(path) => {
                             self.submit(HostCommand::Shell(Command::OpenProject(path)));
                         }
-                        Err(_) => self.status = Some("native project path is not UTF-8".into()),
+                        Err(_) => self
+                            .failure_log
+                            .warn("native project path is not UTF-8".into()),
                     }
                 }
             }
@@ -814,7 +816,9 @@ impl NativeApplication {
                                 },
                             ));
                         }
-                        Err(_) => self.status = Some("native file path is not UTF-8".into()),
+                        Err(_) => self
+                            .failure_log
+                            .warn("native file path is not UTF-8".into()),
                     }
                 }
             }
@@ -930,12 +934,12 @@ impl NativeApplication {
         }
         let locale = &self.locale;
         let icons = &mut self.explorer_search_state.explorer_icons;
-        let status = &mut self.status;
+        let failure_log = &mut self.failure_log;
         let saved = self.shell_state.project_display_dialog.show(
             context,
             &self.shell.colors,
             &|key| presentation::message(locale, key, &[]),
-            &mut |ui, rect, icon, color| paint_rail_icon(icons, status, ui, rect, icon, color),
+            &mut |ui, rect, icon, color| paint_rail_icon(icons, failure_log, ui, rect, icon, color),
         );
         if let Some((project, patch)) = saved
             && !self.submit(HostCommand::Shell(Command::SetProjectDisplay {
@@ -1408,7 +1412,10 @@ impl NativeApplication {
             return;
         };
         if let Err(error) = layer.show(context, theme, &position, Instant::now(), enabled) {
-            self.status = Some(error.to_string());
+            self.failure_log.warn(format!(
+                "native auxiliary toast layer failed: {:?}",
+                error.kind()
+            ));
         }
     }
 
@@ -1524,7 +1531,10 @@ impl NativeApplication {
                 continue;
             }
             if let Err(error) = self.toasts.mount(window.viewport) {
-                self.status = Some(error.to_string());
+                self.failure_log.warn(format!(
+                    "native auxiliary toast mount failed: {:?}",
+                    error.kind()
+                ));
             }
             let title = crate::auxiliary_windows::title(
                 pass.snapshot

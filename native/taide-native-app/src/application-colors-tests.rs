@@ -113,11 +113,7 @@ fn frame_until(
         if ready(application, &output) {
             return output;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "{phase}; status={:?}",
-            application.status
-        );
+        assert!(std::time::Instant::now() < deadline, "{phase}");
         std::thread::sleep(POLL);
     }
 }
