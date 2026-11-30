@@ -175,6 +175,9 @@ fn 실제_ide_선택은_초기_reveal을_제외하고_utf16과_readonly_본문_�
     assert!(application.shell_state.system_usage.detail_open);
     application.shell_state.system_usage.detail_open = false;
     paint(application, context, Vec::new());
+    wait(application, context, "system usage dialog exit", |_| {
+        context.memory(|memory| memory.top_modal_layer()).is_none()
+    });
     context.memory_mut(|memory| memory.request_focus(id));
     paint(application, context, Vec::new());
     assert_eq!(selected.project_id, fixture.project);
