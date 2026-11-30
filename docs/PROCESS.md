@@ -31,7 +31,7 @@
 - 알려진 회귀(다음 lane에서 수정): `emmet_tests::실제_emmet는_css와_scss파일의_축약식을_공급_수락하고_되돌린다` — CSS 내장 완성 추가(`e7cbfdd1`) 뒤 Emmet 후보는 생기지만 Tab 시점에 완성 위젯이 보이지 않음
 - TS/JS 내장 서비스 엔진: 시스템 JavaScriptCore 채택(`docs/research/2026-11-30-native-typescript-service-jsc-spike.md`, 새 의존성 없음, 첫 요청 약 0.9초·이후 수 ms)
 - 2026-11-30 W7 실행(기준 `2e0a0c71`, lane 4개 동시): followups `wf_5a4de8a8-d85`, widgets-2 `wf_9c08a71c-5b6`, ts-service `wf_5dc4599b-f9c`, boundary `wf_fa2159fe-036`. 게이트(`2e0a0c71` 직전 `dff04da0`): 앱 1638·UI 773·editor 488·syntax 187·terminal 39·공용 crate 480 통과, inspection 단계는 17 통과·Emmet CSS 1건 실패(알려진 회귀)
-- [ ] W7-A followups — 색 선택기 명령 연결(editor-91·34, commands-ui-43, settings-67), inline 제안 toolbar의 색 견본 조건, 키바인딩 편집기 비활성 범위(WebviewDiagnostics 2개), Emmet CSS 회귀, shell-3 P18(vendored eframe dev 의존 제거안)
+- [x] W7-A followups — `17fa15e2`(병합), 리뷰 pass. editor-91·34, commands-ui-43, settings-67, shell-3 complete. 독립 색 선택기는 원본처럼 처음엔 focus 없이 열고 다시 실행하면 focus. Emmet CSS 실패는 검사가 내장 CSS 완성 결과를 기다리지 않고 Tab을 누른 경쟁(제품은 원본의 같은 묶음 공급자 대기와 같음)이라 검사를 상태 기반 대기로 수정, `agent_probe`는 `81e96198` refactor로 옮겨 간 소스를 읽지 못한 낡은 단언. 메인 확인: inspection 18·관련 앱 46·eframe 1·agent_probe 10 통과
 - [ ] W7-B widgets-2 — 67·73(닫힘 전환 입력 차단, snippet·새 파일·파일 이력 대화상자)·71·1 → 68·77·84
 - [ ] W7-C ts-service — JavaScriptCore 기반 TS/JS 내장 언어 서비스(editor-16·32·49·57, git-42)
 - [ ] W7-D boundary — 편집기·루트 장애 경계(shell-12·commands-ui-82, 31-A2 A안)
