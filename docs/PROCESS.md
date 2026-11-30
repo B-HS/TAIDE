@@ -21,13 +21,21 @@
     - 재검사: UI 31 대상 734건·앱 68 대상 1582건 실패 0, remote-web Wasm·UI fmt 통과
 - 2026-11-30 사용자 지시 "내가 정해야하는 내용도 원본 TAIDE를 확인하고 추천하는 방향으로 자동 진행하며 (다만 고도화 여지가있는경우 확장된설계로 구현) 각 단계를 계속 진행한다". 메인 채택: 기능표에 git-66·67·68(diff 원본 기능 3종, 14 문서 3.3.8)과 editor-92·93(구문 강조 복사·Paste As) 등록(`2d705941`, 분모 588·93.2%), 휴지통 이동의 주입 포트 분리, editor-72 표의 행 단위 Ui 재구성, shell-5 raw input용 vendored egui 읽기 전용 조회, 전역 ⌘N 제거, 실행 경로 없는 명령의 키바인딩 편집기 비활성 표시, 번들 테마 7자리 색을 `#083080`(IntelliJ Light Properties key)으로 정정. 실제 환경을 바꾸는 실행(P01~P15의 실제 실행·P23 실기·P24~P26)은 계속 보류
 - 2026-11-30 W6 실행(기준 `2d705941`, lane 4개 동시): editor-color `wf_8729803b-79f`, commands-widgets `wf_b3c21af7-926`, commands-actions `wf_5fbadc7a-2b2`, misc-decisions `wf_14ba2758-038`
-- [ ] W6-A editor-color — editor-91 색 장식·선택기와 J2 → editor-57 H2·남은 App 검사, editor-32 CSS 단언 보강, settings-28 판정
-- [ ] W6-B commands-widgets — 68·69·77·84 → 67·71·73·75·1 → 72·74·98
-- [ ] W6-C commands-actions — commands-ui-43·editor-34·92·93·settings-67 → 전역 ⌘N·키바인딩 편집기 비활성 행·테마 색
-- [ ] W6-D misc-decisions — 휴지통 포트(explorer-search-16·preview-5) → editor-72 표 접근성·shell-5·shell-3 → git-66·67·68·git-42 breadcrumb
-- [ ] W7 편집기·루트 장애 경계(shell-12·commands-ui-82, 31-A2 A안 입력 선처리) — editor_surface.rs를 크게 바꾸므로 W6 병합 뒤
-- [ ] W8 TS/JS 내장 언어 서비스(editor-16·32·49·57) — 추천안(임베디드 JS 엔진) spike 먼저, 기준 미달이면 순수 Rust 축소안
-- [ ] W9 상태 문구 정리(settings-78·commands-ui-96), 색 선택기 액션 연결, shell-15 경로 구조 — 모든 영역 파일을 건드리므로 단독 실행
+- [x] W6-A editor-color — `d0abb399`(병합 `a44a6b86`), 리뷰 pass. settings-28 complete. editor-91은 팔레트 연결만 남음. editor-57은 J2·H2와 내장 서비스 App 검사까지 닫히고 TS/JS만 남음
+- [x] W6-B commands-widgets — `32ca9369`(병합 `27d98d7a`). commands-ui-69·72·74·75·98 complete. 리뷰 차단 1건(Welcome lucide 아이콘 누락) 수정. 남은 것: 68·77·84(소비 화면 이전), 67·73(닫힘 전환 중 입력 차단과 snippet·파일 이력 대화상자), 71, 1(App 검사 3건)
+- [x] W6-C commands-actions — `368d81ff`(병합). editor-92·93 complete, 전역 ⌘N 제거·키바인딩 편집기 비활성 행·테마 색 `#083080` 정정 완료. 리뷰 차단 2건(구문 강조 복사가 실제 앱에서 단색, inPlaceReplace 다중 커서) 수정. commands-ui-43·editor-34·settings-67은 색 선택기 명령 연결 1개만 남음
+- [x] W6-D misc-decisions — `ee16b099`(병합 `7a6f7bc4`), 리뷰 pass. explorer-search-16·preview-5(휴지통 포트 `taide_infra::trash::Trash`, 실제 휴지통 검사 7개를 가짜 포트로 전환)·editor-72·shell-5·git-66·67·68 complete. git-42는 TS/JS 가상 diff 문서 심볼만 남음, shell-3은 vendored eframe 셀 공유 검사(P18)만 남음
+- W6 병합 뒤 집계: complete 563 / 분모 588 (95.7%), 미완료 25(모두 partial)
+- 게이트(`27d98d7a`): UI 772·editor 488·syntax 187·terminal 39 통과, 앱 1633 통과·`tests/explorer.rs` 2건 실패. 원인과 수정 `ab893198`: (1) 공용 메뉴가 포인터 hover focus에도 "보이도록 스크롤"을 실행해 누름과 뗌 사이에 항목이 밀림 → 포인터 focus는 스크롤하지 않게 수정(Radix `focus({ preventScroll: true })`), 재현 검사 `포인터가_올라간_항목은_focus만_받고_메뉴를_스크롤하지_않는다` 추가, (2) 행 메뉴(약 590px)가 검사 화면 480px보다 길어 원본처럼 스크롤되므로 검사 화면 높이를 640으로, 구분선 검사 도우미가 공용 메뉴의 1px 사각형 구분선을 세도록 수정
+- 게이트 script 갱신 `dff04da0`: 휴지통 `--skip` 제거(가짜 포트 전환), 앱 `--features inspection` 전용 검사(`emmet_tests`·`sticky_definition_tests`) 단계와 공용 crate(taide-infra·file·git) 단계 추가. 그동안 게이트가 inspection 전용 검사를 실행하지 않았음
+- 알려진 회귀(다음 lane에서 수정): `emmet_tests::실제_emmet는_css와_scss파일의_축약식을_공급_수락하고_되돌린다` — CSS 내장 완성 추가(`e7cbfdd1`) 뒤 Emmet 후보는 생기지만 Tab 시점에 완성 위젯이 보이지 않음
+- TS/JS 내장 서비스 엔진: 시스템 JavaScriptCore 채택(`docs/research/2026-11-30-native-typescript-service-jsc-spike.md`, 새 의존성 없음, 첫 요청 약 0.9초·이후 수 ms)
+- [ ] W7-A followups — 색 선택기 명령 연결(editor-91·34, commands-ui-43, settings-67), inline 제안 toolbar의 색 견본 조건, 키바인딩 편집기 비활성 범위(WebviewDiagnostics 2개), Emmet CSS 회귀, shell-3 P18(vendored eframe dev 의존 제거안)
+- [ ] W7-B widgets-2 — 67·73(닫힘 전환 입력 차단, snippet·새 파일·파일 이력 대화상자)·71·1 → 68·77·84
+- [ ] W7-C ts-service — JavaScriptCore 기반 TS/JS 내장 언어 서비스(editor-16·32·49·57, git-42)
+- [ ] W7-D boundary — 편집기·루트 장애 경계(shell-12·commands-ui-82, 31-A2 A안)
+- [ ] W8 상태 문구 정리(settings-78·commands-ui-96) — 모든 영역 파일을 건드리므로 단독 실행
+- 보류: shell-15(기본 데이터 경로 분기는 실제 사용자 데이터를 열므로 배치 32와 함께), 실기 행 terminal-agent-19·preview-14·15
 - 실행 보류(실제 환경 변경이라 구현·주입 포트 검사까지만): 실제 OS 알림·시스템 설정·외부 앱·클립보드·Keychain·휴지통(P01·P02·P04·P10·P12·P14), `/usr/local/bin` CLI 설치와 홈 hooks·lockfile(P03·P07·P08), 실제 데이터 경로·CLI 연결·실제 저장소·원격 서버(P05·P06·P09·P15), GUI 실기(P13·P23), 서명·릴리스·기본 앱 전환·TS/Tauri 제거(P24~P26)
 
 ## 진행: 배치 24 — 셸 상호작용 (2026-10-16)
