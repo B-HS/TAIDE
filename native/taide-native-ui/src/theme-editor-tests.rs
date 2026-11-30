@@ -9,6 +9,7 @@ use taide_runtime::{AppState, TaskSupervisor, theme_actions};
 
 const SCREEN: [f32; 2] = [1280.0, 900.0];
 const FRAME_TIME: f64 = 0.1;
+const DIALOG_EXIT_FRAMES: usize = 2;
 const DEADLINE: Duration = Duration::from_secs(5);
 const HEX_INPUT_TRACE: usize = 3;
 
@@ -396,6 +397,89 @@ fn native_theme_editor는_원본_dirty와_요청별_실패재시도_수명을_�
 }
 
 #[test]
+fn native_theme_editor_머리의_돌아가기와_저장은_원본_shadcn_sm_ghost와_default_버튼이다() {
+    let mut fixture = Fixture::new();
+    let mut editor = fixture.editor();
+    fixture.ready(&mut editor);
+    let (output, frame) = fixture.frame(&mut editor, Vec::new());
+    let tokens = crate::ui_tokens::Tokens::resolve(&fixture.context);
+    let shapes = frame
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes.clone(),
+            shape => vec![shape.clone()],
+        })
+        .collect::<Vec<_>>();
+    let fill = |rect: Rect| {
+        shapes.iter().find_map(|shape| match shape {
+            egui::Shape::Rect(shape)
+                if shape.rect == rect && shape.fill != Color32::TRANSPARENT =>
+            {
+                Some(shape.fill)
+            }
+            _ => None,
+        })
+    };
+    let back = target(&output, "back");
+    let save = target(&output, "save");
+    for rect in [back, save] {
+        assert_eq!(rect.height(), ui_button::Size::Sm.height(), "{rect:?}");
+    }
+    assert_eq!(fill(back), None);
+    assert_eq!(fill(save), Some(tokens.primary));
+}
+
+#[test]
+fn native_theme_editor_token_목록은_스크롤하면_오른쪽_끝에_10px_overlay_track을_그린다() {
+    const SCROLL_FRAMES: usize = 3;
+    const WHEEL_DELTA: f32 = -120.0;
+    const TOLERANCE: f32 = 0.5;
+    let mut fixture = Fixture::new();
+    let mut editor = fixture.editor();
+    fixture.ready(&mut editor);
+    let first = fixture.frame(&mut editor, Vec::new()).0;
+    let at = target(&first, "search").center();
+    fixture.frame(
+        &mut editor,
+        vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, WHEEL_DELTA),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let mut frame = None;
+    for _ in 0..SCROLL_FRAMES {
+        frame = Some(fixture.frame(&mut editor, Vec::new()).1);
+    }
+    let tokens = crate::ui_tokens::Tokens::resolve(&fixture.context);
+    let split = SCREEN[0] - PREVIEW_WIDTH;
+    let frame = frame.unwrap();
+    let edge = |color: Color32| {
+        frame
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill == color
+                        && (rect.rect.right() - split).abs() < TOLERANCE
+                        && (rect.rect.width() - crate::ui_scroll::TRACK_SIZE).abs() < TOLERANCE =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+    };
+    let track = edge(tokens.scrollbar_track).expect("overlay track at the token list edge");
+    let thumb = edge(tokens.scrollbar_thumb).expect("overlay thumb inside the track");
+    assert!(track.contains_rect(thumb) && thumb.top() > track.top());
+}
+
+#[test]
 fn native_theme_editor는_실제_입력_filter_reset_dialog와_save를_연결한다() {
     let mut fixture = Fixture::new();
     let mut editor = fixture.editor();
@@ -447,6 +531,9 @@ fn native_theme_editor는_실제_입력_filter_reset_dialog와_save를_연결한
         .frame(&mut editor, click(target(&dialog, "dialog-cancel")))
         .0;
     assert!(!canceled.close && editor.dialog.is_none());
+    for _ in 0..DIALOG_EXIT_FRAMES {
+        fixture.frame(&mut editor, Vec::new());
+    }
     let normal = fixture.frame(&mut editor, Vec::new()).0;
     let saved = fixture.frame(&mut editor, click(target(&normal, "save"))).0;
     assert_eq!(saved.commands.len(), 1);

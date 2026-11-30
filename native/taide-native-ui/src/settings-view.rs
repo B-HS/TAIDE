@@ -16,6 +16,7 @@ use crate::{
     settings_controls::{Change, Numeric, NumericDraft, Position, Section, Switch},
     theme_draft::Mode,
     theme_editor::{Editor, icon_button},
+    ui_scroll::{self, Orientation},
 };
 
 #[path = "settings-code-view.rs"]
@@ -811,14 +812,13 @@ impl View {
                 ui.visuals_mut().widgets.hovered.weak_bg_fill = appearance.hover;
                 ui.visuals_mut().widgets.active.bg_fill = appearance.active;
                 ui.visuals_mut().widgets.active.weak_bg_fill = appearance.active;
-                let mut scroll = egui::ScrollArea::vertical()
-                    .id_salt("settings-scroll")
-                    .auto_shrink([false, false]);
+                let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
                 if self.reset_scroll {
                     scroll = scroll.vertical_scroll_offset(0.0);
                     self.reset_scroll = false;
                 }
-                let _scroll = scroll.show_viewport(ui, |ui, viewport| {
+                let (salt, axis) = ("settings-scroll", Orientation::Vertical);
+                let _scroll = ui_scroll::show_viewport(ui, salt, axis, scroll, |ui, viewport| {
                     egui::Frame::NONE
                         .inner_margin(egui::Margin::symmetric(PAGE_X, PAGE_Y))
                         .show(ui, |ui| {

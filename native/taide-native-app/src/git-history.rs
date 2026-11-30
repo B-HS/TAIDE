@@ -14,7 +14,6 @@ use crate::presentation;
 pub(crate) const PANEL_WIDTH: f32 = 384.0;
 pub(crate) const HEADER_HEIGHT: f32 = 36.0;
 pub(crate) const ENTRY_HEIGHT: f32 = 40.0;
-const PANEL_RADIUS: u8 = 8;
 const PADDING_X: f32 = 8.0;
 const GAP: f32 = 6.0;
 const BUTTON_SIZE: f32 = 20.0;
@@ -112,10 +111,9 @@ pub(crate) enum Action {
     Select(LogEntry),
 }
 
-/// The dialog's colors: `DialogContent` chrome, the header border, list hover and texts.
+/// The dialog's colors: the header border, list hover and texts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Appearance {
-    pub(crate) chrome: taide_native_ui::modal::Chrome,
     pub(crate) border: Color32,
     pub(crate) foreground: Color32,
     pub(crate) muted: Color32,
@@ -127,11 +125,6 @@ impl Appearance {
     pub(crate) fn new(theme: &ResolvedTheme) -> AppResult<Self> {
         let color = |key| presentation::color(theme, key);
         Ok(Self {
-            chrome: taide_native_ui::modal::Chrome {
-                background: color("modal.background")?,
-                border: color("modal.border")?,
-                shadow: color("app.shadow")?,
-            },
             border: color("app.border")?,
             foreground: color("app.foreground")?,
             muted: color("appSidebar.iconDefault")?,
@@ -157,31 +150,14 @@ impl View<'_> {
     }
 }
 
-/// The dialog's frame: the right edge of the window at full height, rounded on its left side.
-pub(crate) fn modal(id: egui::Id, context: &egui::Context, appearance: Appearance) -> egui::Modal {
-    let content = context.content_rect();
-    egui::Modal::new(id)
-        .area(
-            egui::Modal::default_area(id)
-                .anchor(egui::Align2::RIGHT_TOP, egui::Vec2::ZERO)
-                .default_size(vec2(PANEL_WIDTH.min(content.width()), content.height())),
-        )
-        .backdrop_color(appearance.chrome.scrim(1.0))
-        .frame(appearance.chrome.frame().corner_radius(CornerRadius {
-            nw: PANEL_RADIUS,
-            sw: PANEL_RADIUS,
-            ne: 0,
-            se: 0,
-        }))
-}
-
-/// Draws the 36px header (back while a commit is selected, title, close) and returns the body
-/// below it.
+/// Draws the 36px header (back while a commit is selected, title, close), adds its buttons to the
+/// Tab `order`, and returns the body below it.
 pub(crate) fn header(
     ui: &mut Ui,
     rect: Rect,
     view: &View<'_>,
     icons: &mut impl PaintIcon<Icon>,
+    order: &mut Vec<egui::Id>,
 ) -> AppResult<(Rect, Option<Action>)> {
     let appearance = view.appearance;
     let header = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_HEIGHT));
@@ -199,6 +175,7 @@ pub(crate) fn header(
             Sense::click(),
         );
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+        order.push(response.id);
         view.tooltips.show(
             &response,
             &label,

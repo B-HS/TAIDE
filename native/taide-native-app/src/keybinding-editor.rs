@@ -8,7 +8,7 @@ use eframe::egui;
 #[cfg(test)]
 use std::time::Instant;
 #[cfg(test)]
-use taide_native_ui::{ui_dialog, ui_tokens};
+use taide_native_ui::{font_families, ui_button, ui_dialog, ui_scroll, ui_tokens};
 
 #[cfg(test)]
 mod compatibility {

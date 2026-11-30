@@ -16,6 +16,9 @@ const DISCARD: &str = "Drop";
 const SAVE: &str = "Save";
 const CLOSE: &str = "Synthetic close";
 const FIELD: &str = "synthetic-dialog-field";
+const OTHER_DIALOG: &str = "synthetic-other-dialog";
+const DRAWER_WIDTH: f32 = 384.0;
+const DRAWER_CONTROLS: [&str; 2] = ["synthetic-drawer-close", "synthetic-drawer-row"];
 const ACTIONS: [(&str, Variant); 2] = [(DISCARD, Variant::Destructive), (SAVE, Variant::Default)];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -24,6 +27,7 @@ enum Shown {
     Alert(Size),
     Retained,
     Dialog,
+    Drawer,
 }
 
 struct Scene {
@@ -33,8 +37,13 @@ struct Scene {
     focus: Option<Focus>,
     returning: Option<Returning>,
     opener: Id,
+    is_opener_clicked: bool,
+    is_opener_hovered: bool,
+    is_other_shown: bool,
     alert: Option<AlertOutput>,
     dialog: Option<DialogOutput<Id>>,
+    other: Option<DialogOutput<()>>,
+    drawer: Option<DrawerOutput<()>>,
 }
 
 impl Scene {
@@ -58,8 +67,13 @@ impl Scene {
             focus: None,
             returning: None,
             opener: Id::new("synthetic-dialog-opener"),
+            is_opener_clicked: false,
+            is_opener_hovered: false,
+            is_other_shown: false,
             alert: None,
             dialog: None,
+            other: None,
+            drawer: None,
         }
     }
 
@@ -76,6 +90,11 @@ impl Scene {
         let returning = &mut self.returning;
         let mut alert_output = None;
         let mut dialog_output = None;
+        let mut other_output = None;
+        let mut drawer_output = None;
+        let is_other_shown = self.is_other_shown;
+        let mut is_opener_clicked = false;
+        let mut is_opener_hovered = false;
         let mut output = self.context.run_ui(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(
@@ -90,7 +109,9 @@ impl Scene {
             |ui| {
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::splat(OPENER_SIDE), Sense::hover());
-                ui.interact(rect, opener, Sense::click());
+                let opener_response = ui.interact(rect, opener, Sense::click());
+                is_opener_clicked = opener_response.clicked();
+                is_opener_hovered = opener_response.hovered();
                 settle(ui, returning);
                 let id = Id::new("synthetic-dialog");
                 match shown {
@@ -152,12 +173,61 @@ impl Scene {
                             |_, _| (),
                         ));
                     }
+                    Shown::Drawer => {
+                        drawer_output = Some(super::drawer(
+                            ui.ctx(),
+                            id,
+                            &Drawer {
+                                label: TITLE,
+                                width: DRAWER_WIDTH,
+                            },
+                            &tokens,
+                            Some(opener),
+                            |ui, size, order| {
+                                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                                for (index, name) in DRAWER_CONTROLS.into_iter().enumerate() {
+                                    let offset = egui::vec2(OPENER_SIDE * index as f32, 0.0);
+                                    let control = ui.interact(
+                                        Rect::from_min_size(
+                                            rect.min + offset,
+                                            egui::Vec2::splat(OPENER_SIDE),
+                                        ),
+                                        Id::new(name),
+                                        Sense::click(),
+                                    );
+                                    order.push(control.id);
+                                }
+                            },
+                        ));
+                    }
+                }
+                if is_other_shown {
+                    let spec = Dialog {
+                        title: TITLE,
+                        description: None,
+                        close_label: CLOSE,
+                        show_close: true,
+                        footer_close: false,
+                        max_width: DEFAULT_WIDTH,
+                    };
+                    other_output = Some(dialog_retained(
+                        ui.ctx(),
+                        Id::new(OTHER_DIALOG),
+                        &spec,
+                        &tokens,
+                        true,
+                        |_, _| (),
+                    ));
                 }
             },
         );
         output.textures_delta.clear();
+        self.is_opener_clicked = is_opener_clicked;
+        self.is_opener_hovered = is_opener_hovered;
         self.alert = alert_output;
         self.dialog = dialog_output;
+        self.other = other_output;
+        self.drawer = drawer_output;
         output
     }
 
@@ -406,6 +476,12 @@ fn 닫힌_알림은_연_컨트롤로_focus를_돌려준다() {
     scene.close();
     scene.frame(Shown::Nothing, Vec::new());
     scene.frame(Shown::Nothing, Vec::new());
+    assert_ne!(
+        scene.focused(),
+        Some(scene.opener),
+        "focus returns on unmount, after the exit animation"
+    );
+    scene.open(Shown::Nothing);
     assert_eq!(scene.focused(), Some(scene.opener));
 }
 
@@ -577,8 +653,11 @@ fn 알림은_열릴_때_흐린_95퍼센트에서_200ms_동안_원래_크기와_�
 }
 
 #[test]
-fn 닫힌_알림은_마지막_모습을_200ms_동안_흐리며_축소해_그리고_입력과_focus를_막지_않는다() {
+fn 닫힌_알림은_마지막_모습을_200ms_동안_흐리며_축소하고_그동안_아래_입력과_focus와_escape를_막는다()
+{
     let mut scene = Scene::new(SCREEN);
+    let opener = Pos2::new(OPENER_SIDE / 2.0, OPENER_SIDE / 2.0);
+    let layer = modal::layer_id(Id::new("synthetic-dialog"));
     scene.frame(Shown::Nothing, Vec::new());
     scene
         .context
@@ -586,10 +665,14 @@ fn 닫힌_알림은_마지막_모습을_200ms_동안_흐리며_축소해_그리�
     scene.frame(Shown::Nothing, Vec::new());
     scene.open(Shown::Alert(Size::Default));
     let tokens = scene.tokens();
+    let closed = scene.time;
     scene.focus = None;
     scene.frame(Shown::Nothing, Vec::new());
-    let closed = scene.time;
-    let output = scene.frame(Shown::Nothing, Vec::new());
+    let output = scene.frame(Shown::Nothing, click(opener));
+    assert!(
+        !scene.is_opener_clicked,
+        "the exiting overlay still covers the control below"
+    );
     let mut presence = Presence::enter(0.0);
     presence.target(false, closed);
     let sample = presence.sample(scene.time);
@@ -606,9 +689,10 @@ fn 닫힌_알림은_마지막_모습을_200ms_동안_흐리며_축소해_그리�
     );
     assert_eq!(
         scene.context.memory(|memory| memory.top_modal_layer()),
-        None
+        Some(layer)
     );
-    assert_eq!(scene.focused(), Some(scene.opener));
+    assert_eq!(scene.context.dismissal_layers().last(), Some(&layer.id));
+    assert_ne!(scene.focused(), Some(scene.opener));
     assert!(
         output
             .platform_output
@@ -626,12 +710,106 @@ fn 닫힌_알림은_마지막_모습을_200ms_동안_흐리며_축소해_그리�
             .iter()
             .all(|rect| rect.fill.to_opaque() != tokens.modal_background)
     );
+    assert_eq!(scene.context.layer_transform_to_global(layer), None);
     assert_eq!(
-        scene
-            .context
-            .layer_transform_to_global(modal::layer_id(Id::new("synthetic-dialog"))),
+        scene.context.memory(|memory| memory.top_modal_layer()),
         None
     );
+    assert!(!scene.context.dismissal_layers().contains(&layer.id));
+    assert_eq!(scene.focused(), Some(scene.opener));
+    scene.frame(Shown::Nothing, click(opener));
+    assert!(scene.is_opener_clicked);
+}
+
+#[test]
+fn 닫히는_알림은_전환_내내_아래_hover를_막고_끝나면_멈춘_포인터_자리의_hover를_되살린다() {
+    let mut scene = Scene::new(SCREEN);
+    let opener = Pos2::new(OPENER_SIDE / 2.0, OPENER_SIDE / 2.0);
+    let layer = modal::layer_id(Id::new("synthetic-dialog"));
+    scene.frame(Shown::Nothing, vec![Event::PointerMoved(opener)]);
+    scene.frame(Shown::Nothing, Vec::new());
+    assert!(scene.is_opener_hovered);
+    scene.open(Shown::Alert(Size::Default));
+    assert!(
+        !scene.is_opener_hovered,
+        "the open overlay covers the control"
+    );
+    scene.focus = None;
+    let mut exiting_frames = 0;
+    loop {
+        scene.frame(Shown::Nothing, vec![Event::PointerMoved(opener)]);
+        if !scene.context.dismissal_layers().contains(&layer.id) {
+            break;
+        }
+        assert!(
+            !scene.is_opener_hovered,
+            "the exiting overlay still covers the control in exit frame {exiting_frames}"
+        );
+        exiting_frames += 1;
+    }
+    assert!(exiting_frames > 1);
+    scene.frame(Shown::Nothing, Vec::new());
+    assert!(
+        scene.is_opener_hovered,
+        "the resting pointer hovers the control again once the overlay unmounts"
+    );
+}
+
+#[test]
+fn 대화상자_위에서_닫히는_알림은_전환_동안_아래_대화상자의_클릭도_막는다() {
+    let mut scene = Scene::new(SCREEN);
+    scene.is_other_shown = true;
+    scene.open(Shown::Nothing);
+    let corner = scene
+        .other
+        .as_ref()
+        .unwrap()
+        .corner
+        .as_ref()
+        .unwrap()
+        .rect
+        .center();
+    scene.open(Shown::Alert(Size::Default));
+    scene.focus = None;
+    scene.frame(Shown::Nothing, Vec::new());
+    scene.frame(Shown::Nothing, Vec::new());
+    scene.frame(Shown::Nothing, click(corner));
+    assert!(
+        !scene.other.as_ref().unwrap().close,
+        "the exiting alert still covers the dialog it was opened over"
+    );
+    scene.open(Shown::Nothing);
+    scene.frame(Shown::Nothing, click(corner));
+    assert!(scene.other.as_ref().unwrap().close);
+}
+
+#[test]
+fn 닫히는_알림이_연_대화상자는_닫힘_전환_중에도_modal과_escape를_가진다() {
+    let mut scene = Scene::new(SCREEN);
+    scene.open(Shown::Alert(Size::Default));
+    let cancel = scene.alert.as_ref().unwrap().cancel.rect.center();
+    scene.is_other_shown = true;
+    scene.frame(Shown::Alert(Size::Default), click(cancel));
+    assert_eq!(
+        scene.alert.as_ref().unwrap().choice,
+        Some(AlertChoice::Cancel)
+    );
+    scene.focus = None;
+    scene.frame(Shown::Nothing, Vec::new());
+    scene.frame(Shown::Nothing, Vec::new());
+    let other = modal::layer_id(Id::new(OTHER_DIALOG));
+    assert_eq!(
+        scene.context.dismissal_layers().last(),
+        Some(&other.id),
+        "the exiting alert does not climb over the newer dialog"
+    );
+    assert_eq!(
+        scene.context.memory(|memory| memory.top_modal_layer()),
+        Some(other),
+        "the dialog mounted after the exiting alert stays on top"
+    );
+    scene.frame(Shown::Nothing, key(Key::Escape, Modifiers::NONE));
+    assert!(scene.other.as_ref().unwrap().close);
 }
 
 #[test]
@@ -647,6 +825,8 @@ fn 상태_없는_알림은_닫히면_열_때_focus였던_컨트롤로_focus를_�
     assert_eq!(scene.focused(), Some(cancel));
     scene.frame(Shown::Nothing, Vec::new());
     scene.frame(Shown::Nothing, Vec::new());
+    assert_ne!(scene.focused(), Some(scene.opener));
+    scene.open(Shown::Nothing);
     assert_eq!(scene.focused(), Some(scene.opener));
 }
 
@@ -677,4 +857,79 @@ fn 알림은_alertdialog_대화상자는_dialog_역할로_제목을_이름으로
         assert!(dialog.labelled_by().iter().any(|id| says(id, TITLE)));
         assert!(dialog.described_by().iter().any(|id| says(id, DESCRIPTION)));
     }
+}
+
+#[test]
+fn 오른쪽_drawer는_전체_높이에_왼쪽만_둥글고_자기_중심으로_전환하며_이름_있는_dialog로_바깥과_escape에_닫힌다()
+ {
+    let mut scene = Scene::new(SCREEN);
+    let layer = modal::layer_id(Id::new("synthetic-dialog"));
+    let center = Pos2::new(SCREEN[0] - DRAWER_WIDTH / 2.0, SCREEN[1] / 2.0);
+    scene.frame(Shown::Drawer, Vec::new());
+    scene.frame(Shown::Drawer, Vec::new());
+    let opening = scene.context.layer_transform_to_global(layer).unwrap();
+    assert!(opening.scaling < 1.0);
+    assert!((opening * center).distance(center) < TOLERANCE);
+
+    let output = scene.open(Shown::Drawer);
+    let tokens = scene.tokens();
+    let frame = modal_frame(&output, &tokens);
+    assert!(
+        (frame.rect.right() - SCREEN[0]).abs() <= BORDER_WIDTH
+            && frame.rect.top().abs() <= BORDER_WIDTH
+            && (frame.rect.height() - SCREEN[1]).abs() <= BORDER_WIDTH * SIDES
+            && (frame.rect.width() - DRAWER_WIDTH).abs() <= BORDER_WIDTH * SIDES,
+        "{frame:?}"
+    );
+    assert_eq!(
+        frame.corner_radius,
+        egui::CornerRadius {
+            nw: modal::CORNER_RADIUS,
+            sw: modal::CORNER_RADIUS,
+            ne: 0,
+            se: 0,
+        }
+    );
+    assert_eq!(node(&output, TITLE).role(), Role::Dialog);
+
+    scene.frame(Shown::Drawer, key(Key::Escape, Modifiers::NONE));
+    assert!(scene.drawer.as_ref().unwrap().close);
+    let mut outside = Scene::new(SCREEN);
+    outside.open(Shown::Drawer);
+    outside.frame(Shown::Drawer, click(OUTSIDE));
+    assert!(outside.drawer.as_ref().unwrap().close);
+}
+
+#[test]
+fn 오른쪽_drawer는_열리면_첫_tabbable에_focus를_주고_tab은_drawer_안에서_돌며_닫히면_연_컨트롤로_돌려준다()
+ {
+    let mut scene = Scene::new(SCREEN);
+    let [close, row] = DRAWER_CONTROLS.map(Id::new);
+    let tab = |scene: &mut Scene| {
+        scene.frame(Shown::Drawer, key(Key::Tab, Modifiers::NONE));
+        scene.frame(Shown::Drawer, Vec::new());
+        scene.focused()
+    };
+    scene.frame(Shown::Nothing, Vec::new());
+    scene
+        .context
+        .memory_mut(|memory| memory.request_focus(scene.opener));
+    scene.frame(Shown::Nothing, Vec::new());
+    scene.open(Shown::Drawer);
+    assert_eq!(
+        scene.focused(),
+        Some(close),
+        "Radix FocusScope focuses the first tabbable"
+    );
+    assert_eq!(tab(&mut scene), Some(row));
+    assert_eq!(tab(&mut scene), Some(close), "Tab loops inside the drawer");
+
+    scene.open(Shown::Nothing);
+    assert_eq!(scene.focused(), Some(scene.opener));
+    scene.open(Shown::Drawer);
+    assert_eq!(
+        scene.focused(),
+        Some(close),
+        "reopening focuses the first tabbable again"
+    );
 }

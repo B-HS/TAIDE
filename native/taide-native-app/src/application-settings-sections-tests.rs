@@ -232,6 +232,13 @@ impl Scene {
         self.step(Vec::new());
     }
 
+    pub(super) fn until_dialog_exited(&mut self) -> egui::FullOutput {
+        let context = self.context.clone();
+        self.until("dialog exit", |_, _| {
+            context.memory(|memory| memory.top_modal_layer()).is_none()
+        })
+    }
+
     pub(super) fn type_into(&mut self, position: egui::Pos2, text: &str) {
         self.click(position);
         self.step(vec![egui::Event::Text(text.into())]);

@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use egui::accesskit::Role;
-use egui::emath::TSTransform;
 use egui::epaint::ClippedShape;
 use egui::{Align, Color32, Id, Rect, Response, RichText, Shape, Stroke, StrokeKind, Ui};
 
@@ -23,7 +22,9 @@ const VIEWPORT_MARGIN: f32 = 32.0;
 const ALERT_HEADER_GAP: f32 = 6.0;
 const DIALOG_HEADER_GAP: f32 = 8.0;
 const TITLE_SIZE: f32 = 18.0;
+const ALERT_TITLE_LINE_HEIGHT: f32 = 28.0;
 const DESCRIPTION_SIZE: f32 = 14.0;
+const DESCRIPTION_LINE_HEIGHT: f32 = 20.0;
 const SMALL_FOOTER_COLUMNS: usize = 2;
 const SIDES: f32 = 2.0;
 const HOVERED_CLOSE_OPACITY: f32 = 1.0;
@@ -35,6 +36,14 @@ const LUCIDE_X: [[[f32; 2]; 2]; 2] = [[[18.0, 6.0], [6.0, 18.0]], [[6.0, 6.0], [
 const RETAINED_KEY: &str = "ui-dialog-retained";
 const CLOSE_KEY: &str = "ui-dialog-close";
 const PRESENCES_NAME: &str = "ui-dialog-presences";
+const EXIT_COVER_KEY: &str = "ui-dialog-exit-cover";
+const POINTER_BUTTONS: [egui::PointerButton; egui::NUM_POINTER_BUTTONS] = [
+    egui::PointerButton::Primary,
+    egui::PointerButton::Secondary,
+    egui::PointerButton::Middle,
+    egui::PointerButton::Extra1,
+    egui::PointerButton::Extra2,
+];
 
 /// Focus and layer bookkeeping of one open dialog: the control that opened it, the first-focus
 /// request, the IME composition that vetoes Escape, and the layer to unmount when it is dropped.
@@ -78,10 +87,20 @@ impl Focus {
     }
 }
 
+/// Dropping the state lets go of focus inside the dialog at once; the layer itself unmounts when
+/// its exit transition ends, so it keeps its place among the dismissal layers until then.
 impl Drop for Focus {
     fn drop(&mut self) {
-        if let Some((context, layer)) = self.layer.take() {
-            modal::unmount(&context, layer);
+        let Some((context, layer)) = self.layer.take() else {
+            return;
+        };
+        let focused = context.memory(|memory| memory.focused());
+        if let Some(focused) = focused
+            && context
+                .read_response(focused)
+                .is_some_and(|response| response.layer_id == layer)
+        {
+            context.memory_mut(|memory| memory.surrender_focus(focused));
         }
     }
 }
@@ -141,6 +160,8 @@ pub struct AlertOutput {
     pub choice: Option<AlertChoice>,
     pub cancel: Response,
     pub actions: Vec<Response>,
+    /// The content surface in the coordinates of the dialog layer.
+    pub frame: Rect,
 }
 
 pub struct Dialog<'a> {
@@ -158,6 +179,8 @@ pub struct DialogOutput<R> {
     pub close: bool,
     pub corner: Option<Response>,
     pub footer: Option<Response>,
+    /// The content surface in the coordinates of the dialog layer.
+    pub frame: Rect,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -190,24 +213,84 @@ impl Retained {
     }
 }
 
-/// The open and exiting dialogs of a context. A dialog fades and zooms in from 95% for 200ms when
-/// it is first drawn; once a pass ends without drawing it, the last frame it drew is replayed
-/// fading and zooming out (`data-[state=closed]:fade-out-0 zoom-out-95`) without taking input,
-/// and focus goes back to the control that was focused when it opened.
 #[derive(Default)]
 struct Presences {
     records: HashMap<Id, Record>,
+    mounts: u64,
+    hidden: HashMap<egui::ViewportId, Hidden>,
+}
+
+struct Hidden {
+    position: Option<egui::Pos2>,
+    held: Vec<egui::PointerButton>,
+    is_gone: bool,
+}
+
+impl Hidden {
+    fn capture(context: &egui::Context, viewport: egui::ViewportId) -> Self {
+        context.input_for(viewport, |input| Self {
+            position: input.pointer.latest_pos(),
+            held: POINTER_BUTTONS
+                .into_iter()
+                .filter(|button| input.pointer.button_down(*button))
+                .collect(),
+            is_gone: false,
+        })
+    }
+
+    fn filter(&mut self, events: &mut Vec<egui::Event>) {
+        let mut is_released = false;
+        events.retain(|event| match event {
+            egui::Event::PointerMoved(position) => {
+                self.position = Some(*position);
+                false
+            }
+            egui::Event::PointerGone => {
+                self.position = None;
+                false
+            }
+            egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                ..
+            } => {
+                self.position = Some(*pos);
+                let is_held = !pressed && self.held.contains(button);
+                if is_held {
+                    self.held.retain(|held| held != button);
+                    is_released = true;
+                }
+                is_held
+            }
+            egui::Event::MouseWheel { .. } => false,
+            _ => true,
+        });
+        if is_released || !self.is_gone {
+            events.push(egui::Event::PointerGone);
+            self.is_gone = true;
+        }
+    }
+
+    fn restore(self, events: &mut Vec<egui::Event>) {
+        if let Some(position) = self.position {
+            events.insert(0, egui::Event::PointerMoved(position));
+        }
+    }
 }
 
 struct Record {
     presence: Presence,
     is_closing: bool,
+    mount: u64,
     viewport: egui::ViewportId,
     pass: u64,
+    drawn_at: f64,
     layer: egui::LayerId,
     chrome: Chrome,
     origin: Option<Id>,
     opacity: f32,
+    center: egui::Pos2,
     backdrop: Rect,
     scrim: Color32,
     shapes: Vec<ClippedShape>,
@@ -218,12 +301,15 @@ impl Record {
         Self {
             presence: Presence::enter(now),
             is_closing: false,
+            mount: 0,
             viewport: egui::ViewportId::ROOT,
             pass: 0,
+            drawn_at: now,
             layer,
             chrome,
             origin: None,
             opacity: 1.0,
+            center: egui::Pos2::ZERO,
             backdrop: Rect::NOTHING,
             scrim: Color32::TRANSPARENT,
             shapes: Vec::new(),
@@ -249,10 +335,34 @@ impl Record {
         }
     }
 
+    fn is_exiting(&self, now: f64) -> bool {
+        self.presence.is_present(now) && self.presence.sample(now).opacity > 0.0
+    }
+
+    fn cover(&self, ui: &mut Ui, now: f64) {
+        let transform = self.presence.sample(now).transform(self.center);
+        let rect = transform.inverse() * ui.ctx().content_rect();
+        let mut cover = ui.new_child(
+            egui::UiBuilder::new()
+                .layer_id(self.layer)
+                .id_salt((EXIT_COVER_KEY, self.mount))
+                .max_rect(rect),
+        );
+        cover.set_clip_rect(rect);
+        cover.interact(rect, cover.id().with(EXIT_COVER_KEY), egui::Sense::hover());
+    }
+
+    fn hold(&self, context: &egui::Context, is_topmost: bool) {
+        if is_topmost {
+            context.memory_mut(|memory| memory.set_modal_layer(self.layer));
+        }
+        context.register_dismissal_layer(self.layer.id);
+    }
+
     fn paint_exit(&self, context: &egui::Context, now: f64) {
         let screen = context.content_rect();
         let transition = self.presence.sample(now);
-        let transform = transition.transform(screen.center());
+        let transform = transition.transform(self.center);
         context.set_transform_layer(self.layer, transform);
         let backdrop = transform.inverse() * screen;
         let opacity = if self.opacity > 0.0 {
@@ -290,10 +400,11 @@ impl egui::plugin::Plugin for Presences {
         let now = context.input(|input| input.time);
         let pass = context.cumulative_pass_nr();
         let viewport = context.viewport_id();
-        self.records.retain(|_, record| {
-            if record.viewport != viewport {
-                return true;
-            }
+        for record in self
+            .records
+            .values_mut()
+            .filter(|record| record.viewport == viewport)
+        {
             if record.pass == pass {
                 record.shapes = context.graphics(|layers| {
                     layers.get(record.layer).map_or_else(Vec::new, |list| {
@@ -303,21 +414,54 @@ impl egui::plugin::Plugin for Presences {
                             .collect()
                     })
                 });
+            } else if !record.is_closing {
+                record.is_closing = true;
+                record.presence.target(false, record.drawn_at);
+                if record.is_exiting(now) {
+                    record.cover(ui, now);
+                }
+            }
+        }
+        let latest_open = self
+            .records
+            .values()
+            .filter(|record| record.viewport == viewport && !record.is_closing)
+            .map(|record| record.mount)
+            .max();
+        self.records.retain(|_, record| {
+            if record.viewport != viewport || !record.is_closing {
                 return true;
             }
-            if !record.is_closing {
-                record.is_closing = true;
-                record.presence.target(false, now);
+            if !record.is_exiting(now) {
                 modal::unmount(&context, record.layer);
                 record.return_focus(&context);
-            }
-            if !record.presence.is_present(now) || record.presence.sample(now).opacity <= 0.0 {
-                context.set_transform_layer(record.layer, TSTransform::IDENTITY);
                 return false;
             }
             record.paint_exit(&context, now);
+            record.hold(
+                &context,
+                latest_open.is_none_or(|latest| record.mount > latest),
+            );
             true
         });
+    }
+
+    fn input_hook(&mut self, context: &egui::Context, input: &mut egui::RawInput) {
+        let viewport = input.viewport_id;
+        let is_covered_by_exit = self
+            .records
+            .values()
+            .filter(|record| record.viewport == viewport)
+            .max_by_key(|record| record.mount)
+            .is_some_and(|record| record.is_closing);
+        if is_covered_by_exit {
+            self.hidden
+                .entry(viewport)
+                .or_insert_with(|| Hidden::capture(context, viewport))
+                .filter(&mut input.events);
+        } else if let Some(hidden) = self.hidden.remove(&viewport) {
+            hidden.restore(&mut input.events);
+        }
     }
 }
 
@@ -325,6 +469,16 @@ fn present(
     context: &egui::Context,
     id: Id,
     chrome: Chrome,
+    origin: impl FnOnce() -> Option<Id>,
+) -> Transition {
+    present_at(context, id, chrome, context.content_rect().center(), origin)
+}
+
+fn present_at(
+    context: &egui::Context,
+    id: Id,
+    chrome: Chrome,
+    center: egui::Pos2,
     origin: impl FnOnce() -> Option<Id>,
 ) -> Transition {
     if context.with_plugin(|_: &mut Presences| ()).is_none() {
@@ -337,22 +491,30 @@ fn present(
     let transition = context
         .with_plugin(|presences: &mut Presences| {
             let is_new = !presences.records.contains_key(&id);
+            let mount = presences.mounts + 1;
             let record = presences
                 .records
                 .entry(id)
                 .or_insert_with(|| Record::new(now, modal::layer_id(id), chrome));
-            if is_new || record.is_closing {
+            let is_mounting = is_new || record.is_closing;
+            if is_mounting {
                 record.is_closing = false;
                 record.presence.target(true, now);
                 record.origin = origin();
+                record.mount = mount;
             }
             record.viewport = viewport;
             record.pass = pass;
+            record.drawn_at = now;
             record.chrome = chrome;
             let transition = record.presence.sample(now);
             record.opacity = transition.opacity;
-            record.backdrop = transition.transform(screen.center()).inverse() * screen;
+            record.center = center;
+            record.backdrop = transition.transform(center).inverse() * screen;
             record.scrim = chrome.scrim(transition.scrim_opacity);
+            if is_mounting {
+                presences.mounts = mount;
+            }
             transition
         })
         .unwrap_or(Transition::SETTLED);
@@ -426,13 +588,19 @@ fn header(
     gap: f32,
     tokens: &Tokens,
 ) {
+    let title_line_height = if role == Role::AlertDialog {
+        ALERT_TITLE_LINE_HEIGHT
+    } else {
+        TITLE_SIZE
+    };
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = gap;
         let title = ui.add(
             egui::Label::new(
                 RichText::new(title)
                     .size(TITLE_SIZE)
-                    .strong()
+                    .line_height(Some(title_line_height))
+                    .family(crate::font_families::semibold(ui))
                     .color(tokens.foreground),
             )
             .wrap(),
@@ -442,6 +610,7 @@ fn header(
                 egui::Label::new(
                     RichText::new(description)
                         .size(DESCRIPTION_SIZE)
+                        .line_height(Some(DESCRIPTION_LINE_HEIGHT))
                         .color(tokens.muted_foreground),
                 )
                 .wrap(),
@@ -473,6 +642,77 @@ pub fn describe(
 /// focus back once a pass ends without the dialog.
 pub fn surface(context: &egui::Context, id: Id, tokens: &Tokens, origin: Option<Id>) -> Layer {
     layer(id, tokens, present(context, id, chrome(tokens), || origin))
+}
+
+/// A `DialogContent` overridden to the right edge of the window at full height, rounded on its
+/// left side, without padding or a corner X, and named by a screen-reader-only `DialogTitle`, like
+/// the file history panel (`top-0 right-0 left-auto h-full w-96 max-w-full rounded-l-lg p-0`).
+pub struct Drawer<'a> {
+    pub label: &'a str,
+    pub width: f32,
+}
+
+pub struct DrawerOutput<R> {
+    pub inner: R,
+    /// A click outside or Escape asked to close it.
+    pub close: bool,
+}
+
+/// Draws a [`Drawer`] with the shared opening and closing transition around its own center.
+/// `content` gets the drawer size to fill and lists its tabbable controls in order; the first
+/// takes focus on the first frame after a frame in which the drawer was not drawn, and `origin`
+/// gets focus back once a pass ends without it. Tab moves in egui order inside the modal layer.
+pub fn drawer<R>(
+    context: &egui::Context,
+    id: Id,
+    drawer: &Drawer,
+    tokens: &Tokens,
+    origin: Option<Id>,
+    content: impl FnOnce(&mut Ui, egui::Vec2, &mut Vec<Id>) -> R,
+) -> DrawerOutput<R> {
+    let screen = context.content_rect();
+    let size = egui::vec2(drawer.width.min(screen.width()), screen.height());
+    let rect = Rect::from_min_size(egui::pos2(screen.right() - size.x, screen.top()), size);
+    let mut retained = Retained::load(context, id);
+    let transition = present_at(context, id, chrome(tokens), rect.center(), || origin);
+    let layer = Layer {
+        id,
+        chrome: chrome(tokens),
+        padding: 0,
+        transition: Some(transition),
+        is_modal: true,
+    };
+    let placement = modal::Placement {
+        rect,
+        corner_radius: egui::CornerRadius {
+            nw: modal::CORNER_RADIUS,
+            sw: modal::CORNER_RADIUS,
+            ne: 0,
+            se: 0,
+        },
+    };
+    let response = layer.show_placed(context, Some(placement), |ui| {
+        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+            node.set_role(Role::Dialog);
+            node.set_label(drawer.label);
+        });
+        let mut order = Vec::new();
+        let inner = content(ui, size, &mut order);
+        focus_first(
+            ui,
+            &mut retained.is_focus_pending,
+            &order,
+            egui::EventFilter::default(),
+        );
+        inner
+    });
+    retained.store(context, id);
+    let is_outside = response.is_top_modal && response.backdrop_response.clicked();
+    let close = is_outside || modal::takes_escape(context, &response);
+    DrawerOutput {
+        inner: response.inner,
+        close,
+    }
 }
 
 /// The `DialogContent` close X, 16px from the top right of the dialog whose content `Ui` is `ui`.
@@ -543,7 +783,7 @@ pub fn footer(ui: &mut Ui, buttons: Vec<ui_button::Spec<'_>>, tokens: &Tokens) -
     .inner
 }
 
-fn focus_first(ui: &Ui, is_focus_pending: &mut bool, order: &[Id]) {
+fn focus_first(ui: &Ui, is_focus_pending: &mut bool, order: &[Id], filter: egui::EventFilter) {
     if !*is_focus_pending {
         return;
     }
@@ -552,7 +792,7 @@ fn focus_first(ui: &Ui, is_focus_pending: &mut bool, order: &[Id]) {
         focused.is_some_and(|focused| order.iter().skip(1).any(|id| *id == focused));
     if let Some(first) = order.first() {
         if !is_auto_focused {
-            ui.memory_mut(|memory| memory.request_focus_with_filter(*first, modal::FOCUS_FILTER));
+            ui.memory_mut(|memory| memory.request_focus_with_filter(*first, filter));
         }
         *is_focus_pending = ui.is_sizing_pass();
     }
@@ -658,13 +898,14 @@ fn show_alert(
         order = std::iter::once(cancel.id)
             .chain(actions.iter().map(|action| action.id))
             .collect();
-        focus_first(ui, is_focus_pending, &order);
+        focus_first(ui, is_focus_pending, &order, modal::FOCUS_FILTER);
         (cancel, actions)
     });
     if enabled && response.is_top_modal && !response.any_popup_open {
         modal::trap_focus(context, &order);
     }
     let is_escaped = enabled && modal::takes_escape(context, &response);
+    let frame = response.response.rect;
     let (cancel, actions) = response.inner;
     let mut choice = cancel.clicked().then_some(AlertChoice::Cancel);
     if let Some(index) = actions.iter().position(Response::clicked) {
@@ -677,6 +918,7 @@ fn show_alert(
         choice,
         cancel,
         actions,
+        frame,
     }
 }
 
@@ -885,7 +1127,7 @@ fn show_dialog<R>(
             .then(|| corner_close(ui, id, dialog.close_label, tokens));
         observe(footer.as_ref(), corner.as_ref());
         order.extend(footer.iter().chain(corner.iter()).map(|close| close.id));
-        focus_first(ui, is_focus_pending, &order);
+        focus_first(ui, is_focus_pending, &order, modal::FOCUS_FILTER);
         (inner, footer, corner)
     });
     if enabled && response.is_top_modal && !response.any_popup_open {
@@ -893,6 +1135,7 @@ fn show_dialog<R>(
     }
     let is_escaped = enabled && !is_composing && modal::takes_escape(context, &response);
     let is_outside = enabled && response.is_top_modal && response.backdrop_response.clicked();
+    let frame = response.response.rect;
     let (inner, footer, corner) = response.inner;
     let close =
         is_escaped || is_outside || footer.iter().chain(corner.iter()).any(Response::clicked);
@@ -901,6 +1144,7 @@ fn show_dialog<R>(
         close,
         corner,
         footer,
+        frame,
     }
 }
 

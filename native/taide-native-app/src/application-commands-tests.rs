@@ -865,6 +865,214 @@ fn 실제_app_보조_창_window_reload는_그_창_toaster와_팔레트만_비우
     );
 }
 
+const RELOAD_OTHER_PROJECT: &str = "beta";
+const RELOAD_KEYMAP: &str = r#"[{"actionId":"window.reload","key":"j","mods":["mod"]}]"#;
+
+fn command_modifiers() -> egui::Modifiers {
+    if cfg!(target_os = "macos") {
+        egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND
+    } else {
+        egui::Modifiers::CTRL | egui::Modifiers::COMMAND
+    }
+}
+
+fn settings_tab() -> Tab {
+    Tab {
+        id: TabId::new(),
+        kind: TabKind::Settings,
+        title: "Settings".into(),
+        pinned: false,
+        preview: false,
+        dirty: false,
+        view_state: None,
+    }
+}
+
+fn launch_with_auxiliary_window(
+    name: &str,
+    moved: impl FnOnce(&std::path::Path) -> Tab,
+) -> (
+    Fixture,
+    egui::Context,
+    RoutedEvents,
+    [ProjectId; 2],
+    egui::ViewportId,
+) {
+    let mut fixture = fixture(name);
+    let state = isolated_state(fixture.directory.join("data"));
+    let projects = [ProjectId::new(), ProjectId::new()];
+    let names = [GIT_PROJECT, RELOAD_OTHER_PROJECT];
+    let roots = names.map(|name| fixture.directory.join(name));
+    for ((project, root), name) in projects.iter().zip(&roots).zip(names) {
+        std::fs::create_dir_all(root).unwrap();
+        insert_project(&state, project, root, name, false);
+    }
+    let moved = moved(&roots[0]);
+    {
+        let mut layouts = state.layouts.write();
+        let layout = layouts.get_mut(&projects[0]).unwrap();
+        layout.root = PaneNode::Leaf {
+            id: layout.focused_pane.clone(),
+            tabs: vec![moved.clone()],
+            active: Some(moved.id.clone()),
+        };
+    }
+    {
+        let slot = ShellSlotId::new();
+        let mut session = state.session.write();
+        session.projects = projects
+            .iter()
+            .zip(&roots)
+            .zip(names)
+            .map(|((project, root), name)| project_ref(project, root, name))
+            .collect();
+        session.active_project = Some(projects[0].clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: projects[0].clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    let events = route_viewports(&context);
+    let application = fixture.application.as_mut().unwrap();
+    settle(application, &context);
+    run_palette(application, &context, "tab.moveToNewWindow");
+    step_until(application, &context, "auxiliary window", |application| {
+        application
+            .shell_state
+            .auxiliary_windows
+            .find(&projects[0], NEW_WINDOW_SLOT)
+            .is_some()
+    });
+    let viewport = application
+        .shell_state
+        .auxiliary_windows
+        .find(&projects[0], NEW_WINDOW_SLOT)
+        .unwrap()
+        .viewport;
+    settle(application, &context);
+    (fixture, context, events, projects, viewport)
+}
+
+#[test]
+fn 실제_app_overlay가_아닌_보조_창의_window_reload는_그_창_프로젝트만_다시_읽고_메인_창_대화상자를_남긴다()
+ {
+    let (mut fixture, context, events, [alpha, beta], viewport) =
+        launch_with_auxiliary_window("window-reload-projects", |root| file_tab(root, RELOAD_FILE));
+    let application = fixture.application.as_mut().unwrap();
+    assert_eq!(
+        application.shell_state.overlay_viewport,
+        egui::ViewportId::ROOT
+    );
+    let now = Instant::now();
+    for project in [&alpha, &beta] {
+        let files = &mut application.commands_state.palette_files;
+        files.observe(Some(project), true, now);
+        files.accept(project, Ok(Vec::new()), now);
+    }
+    application.shell_state.open_path_dialog.open();
+    application.services.state.settings.write().keymap_overrides = Some(RELOAD_KEYMAP.into());
+    application
+        .toasts
+        .auxiliary(viewport)
+        .expect("the auxiliary window toaster")
+        .error(RELOAD_AUXILIARY_TOAST.into(), Instant::now());
+    settle(application, &context);
+    assert!(application.shell_state.open_path_dialog.is_open());
+
+    events
+        .borrow_mut()
+        .insert(viewport, key(egui::Key::J, command_modifiers()));
+    let deadline = Instant::now() + DEADLINE;
+    while !toast_titles(application.toasts.auxiliary(viewport).unwrap()).is_empty() {
+        assert!(Instant::now() < deadline, "auxiliary key reload");
+        unfocused_main_step(application, &context);
+    }
+    assert_eq!(
+        application.shell_state.overlay_viewport,
+        egui::ViewportId::ROOT
+    );
+    assert!(
+        application.shell_state.open_path_dialog.is_open(),
+        "a dialog of the overlay window is another window's"
+    );
+    let now = Instant::now();
+    let files = &mut application.commands_state.palette_files;
+    assert_eq!(
+        files.observe(Some(&alpha), true, now),
+        Some(alpha.clone()),
+        "the reloaded window's project is read again"
+    );
+    assert_eq!(
+        files.observe(Some(&beta), true, now),
+        None,
+        "a project the reloaded window does not show keeps its index"
+    );
+}
+
+#[test]
+fn 실제_app_메인_창의_window_reload는_보조_창의_settings_view와_파일_이력을_남긴다() {
+    let (mut fixture, context, _events, [alpha, _], viewport) =
+        launch_with_auxiliary_window("window-reload-main", |_| settings_tab());
+    let application = fixture.application.as_mut().unwrap();
+    step_until(
+        application,
+        &context,
+        "auxiliary settings view",
+        |application| {
+            application
+                .settings_state
+                .settings_views
+                .inspection()
+                .values()
+                .any(|view| view.viewport == viewport)
+        },
+    );
+    let (owner, view) = application
+        .settings_state
+        .settings_views
+        .inspection_mut()
+        .iter_mut()
+        .find(|(_, view)| view.viewport == viewport)
+        .unwrap();
+    view.snippets = Some(taide_native_ui::snippet_editor::Editor::new(owner.clone()));
+    for window in [egui::ViewportId::ROOT, viewport] {
+        application
+            .git_state
+            .histories
+            .open(window, alpha.clone(), RELOAD_FILE.into());
+    }
+    settle(application, &context);
+
+    application
+        .commands_state
+        .palette_commands
+        .push("window.reload".into());
+    settle(application, &context);
+    assert!(
+        application
+            .git_state
+            .histories
+            .get(egui::ViewportId::ROOT)
+            .is_none(),
+        "the reloaded window's file history closes"
+    );
+    assert!(
+        application.git_state.histories.get(viewport).is_some(),
+        "the auxiliary window's file history is another window's"
+    );
+    assert!(
+        application
+            .settings_state
+            .settings_views
+            .inspection()
+            .values()
+            .any(|view| view.viewport == viewport && view.snippets.is_some()),
+        "the auxiliary window's settings view keeps its snippet editor"
+    );
+}
+
 const RELOAD_THEME_ID: &str = "synthetic-reload-theme";
 const RELOAD_THEME_JSON: &str = r#"{"version":1,"id":"synthetic-reload-theme","name":"Synthetic","type":"dark","extends":"vscode-dark-modern"}"#;
 const RELOAD_BROKEN_JSON: &str = "{";

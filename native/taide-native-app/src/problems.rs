@@ -11,6 +11,7 @@ use taide_model::{
 };
 
 use crate::diagnostics::{self, Store};
+use crate::file_group_header::{ActivationInputs, SpaceActivation, SpaceInputs};
 use crate::problems_icons::{self, FileColor, Glyph, Icons};
 use taide_native_editor::document::{DocumentId, DocumentKey};
 
@@ -206,11 +207,6 @@ impl Drop for ScrollState {
     }
 }
 
-#[derive(Clone, Default)]
-struct SpaceInputs {
-    armed: HashMap<egui::ViewportId, Id>,
-}
-
 pub(crate) struct Views {
     panels: HashMap<ShellSlotId, Panel>,
     collation: crate::keybinding_search::Search,
@@ -333,7 +329,7 @@ impl Views {
             .data(|data| data.get_temp::<SpaceInputs>(spaces_id))
             .unwrap_or_default();
         let mut inputs = ActivationInputs::new(ui);
-        let activations = inputs.activate(ui, &response, &mut spaces, SpaceActivation::Release);
+        let activations = inputs.activate(ui, &response, SpaceActivation::Release(&mut spaces));
         ui.data_mut(|data| data.insert_temp(spaces_id, spaces));
         Ok((response, activations.len()))
     }
@@ -418,8 +414,7 @@ impl Views {
                             let activations = inputs.activate(
                                 ui,
                                 &response,
-                                &mut panel.spaces,
-                                SpaceActivation::Release,
+                                SpaceActivation::Release(&mut panel.spaces),
                             );
                             for order in activations {
                                 actions.push((order, PanelAction::Filter(severity)));
@@ -465,8 +460,7 @@ impl Views {
                             for order in inputs.activate(
                                 ui,
                                 &response,
-                                &mut panel.spaces,
-                                SpaceActivation::Release,
+                                SpaceActivation::Release(&mut panel.spaces),
                             ) {
                                 actions.push((order, PanelAction::Close));
                             }
@@ -522,10 +516,12 @@ impl Views {
         } else {
             ui.spacing_mut().item_spacing.y = 0.0;
             let viewport_mount = panel.viewport.as_ref().map(|viewport| viewport.mount);
-            let scroll = egui::ScrollArea::vertical()
-                .id_salt(("problems", slot, viewport_mount))
-                .auto_shrink([false, false])
-                .show_viewport(ui, |ui, viewport| -> AppResult<()> {
+            let scroll = taide_native_ui::ui_scroll::show_viewport(
+                ui,
+                &("problems", slot, viewport_mount),
+                taide_native_ui::ui_scroll::Orientation::Vertical,
+                egui::ScrollArea::vertical().auto_shrink([false, false]),
+                |ui, viewport| -> AppResult<()> {
                     let total = panel.rows.len();
                     ui.set_height(ROW_HEIGHT * total as f32);
                     let start = ((viewport.min.y / ROW_HEIGHT).floor().max(0.0) as usize)
@@ -544,136 +540,121 @@ impl Views {
                             Row::Problem { group, index } => (group, Some(index), false),
                         };
                         let entry = &panel.groups[group];
-                        let response = ui.interact(
-                            rect,
-                            match entry.path.as_ref() {
-                                DocumentKey::File(path) => {
-                                    Id::new(("problem-row", slot, path, problem))
-                                }
-                                key => Id::new(("problem-row", slot, key, problem)),
-                            },
-                            Sense::click(),
-                        );
-                        let label = match problem {
-                            Some(index) => {
-                                let diagnostic = &entry.problems[index];
-                                let severity = crate::presentation::message(
-                                    locale,
-                                    &format!(
-                                        "problems.severity.{}",
-                                        SEVERITY_KEYS[diagnostics::severity(diagnostic)]
-                                    ),
-                                    &[],
-                                );
-                                format!(
-                                    "{severity} {} {} {}:{}",
-                                    diagnostic.message,
-                                    diagnostic.source.as_deref().unwrap_or_default(),
-                                    u64::from(diagnostic.range.start.line) + 1,
-                                    u64::from(diagnostic.range.start.character) + 1
-                                )
+                        let id = match entry.path.as_ref() {
+                            DocumentKey::File(path) => {
+                                Id::new(("problem-row", slot, path, problem))
                             }
-                            None => group_label(entry),
+                            key => Id::new(("problem-row", slot, key, problem)),
                         };
-                        if problem.is_none() {
-                            crate::file_group_header::describe(ui, &response, &label, !collapsed);
-                        } else {
-                            response.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::WidgetType::Button,
-                                    ui.is_enabled(),
-                                    &label,
-                                )
-                            });
-                        }
-                        if response.hovered() || response.has_focus() {
-                            ui.painter().rect_filled(rect, 0.0, appearance.hover);
-                        }
-                        let mut content = rect.shrink2(vec2(PADDING, 0.0));
-                        if let Some(index) = problem {
-                            let problem = &entry.problems[index];
-                            let severity = diagnostics::severity(problem);
-                            let icon = Rect::from_center_size(
-                                rect.left_center()
-                                    + vec2(PROBLEM_INDENT + PROBLEM_ICON_SIZE / 2.0, 0.0),
-                                vec2(PROBLEM_ICON_SIZE, PROBLEM_ICON_SIZE),
-                            );
-                            icons.paint(
+                        let Some(index) = problem else {
+                            let output = crate::file_group_header::show(
                                 ui,
-                                icon,
-                                problems_icons::SEVERITIES[severity],
-                                appearance.severities[severity],
-                                0.0,
-                            )?;
-                            content.min.x = icon.right() + PADDING;
-                            paint_tail(
-                                ui,
-                                &mut content,
-                                &format!(
-                                    "{}:{}",
-                                    u64::from(problem.range.start.line) + 1,
-                                    u64::from(problem.range.start.character) + 1
-                                ),
-                                appearance.muted,
-                            );
-                            if let Some(source) =
-                                problem.source.as_ref().filter(|source| !source.is_empty())
-                            {
-                                paint_tail(ui, &mut content, source, appearance.muted);
-                            }
-                            paint_label(
-                                ui,
-                                content,
-                                &problem.message,
-                                appearance.foreground,
-                                FontId::proportional(TEXT_SIZE),
-                            );
-                        } else {
-                            crate::file_group_header::paint(
-                                ui,
-                                content,
-                                &crate::file_group_header::Header {
-                                    name: &entry.title,
-                                    path: &group_path(entry),
-                                    count: entry.problems.len(),
-                                    is_expanded: !collapsed,
-                                    file_icon: entry.icon.0,
-                                    file_color: appearance.files[&entry.icon.1],
+                                &mut inputs,
+                                &crate::file_group_header::Row {
+                                    rect,
+                                    id,
+                                    label: &group_label(entry),
+                                    header: crate::file_group_header::Header {
+                                        name: &entry.title,
+                                        path: &group_path(entry),
+                                        count: entry.problems.len(),
+                                        is_expanded: !collapsed,
+                                        file_icon: entry.icon.0,
+                                        file_color: appearance.files[&entry.icon.1],
+                                    },
+                                    selection: None,
                                 },
                                 &crate::file_group_header::Colors {
                                     foreground: appearance.foreground,
                                     muted: appearance.muted,
+                                    hover: appearance.hover,
                                 },
                                 &mut *icons,
                             )?;
-                        }
-                        let activations = inputs.activate(
-                            ui,
-                            &response,
-                            &mut panel.spaces,
-                            SpaceActivation::Press,
-                        );
-                        if !activations.is_empty() {
-                            if let Some(index) = problem {
-                                for order in activations {
-                                    actions.push((
-                                        order,
-                                        PanelAction::Open {
-                                            path: entry.path.clone(),
-                                            index,
-                                        },
-                                    ));
-                                }
-                            } else {
-                                for order in activations {
-                                    actions
-                                        .push((order, PanelAction::Collapse(entry.path.clone())));
-                                }
+                            for order in output.toggles {
+                                actions.push((order, PanelAction::Collapse(entry.path.clone())));
                             }
+                            continue;
+                        };
+                        let response = ui.interact(rect, id, Sense::click());
+                        let diagnostic = &entry.problems[index];
+                        let severity_label = crate::presentation::message(
+                            locale,
+                            &format!(
+                                "problems.severity.{}",
+                                SEVERITY_KEYS[diagnostics::severity(diagnostic)]
+                            ),
+                            &[],
+                        );
+                        let label = format!(
+                            "{severity_label} {} {} {}:{}",
+                            diagnostic.message,
+                            diagnostic.source.as_deref().unwrap_or_default(),
+                            u64::from(diagnostic.range.start.line) + 1,
+                            u64::from(diagnostic.range.start.character) + 1
+                        );
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Button,
+                                ui.is_enabled(),
+                                &label,
+                            )
+                        });
+                        if response.hovered() || response.has_focus() {
+                            ui.painter().rect_filled(rect, 0.0, appearance.hover);
+                        }
+                        let mut content = rect.shrink2(vec2(PADDING, 0.0));
+                        let severity = diagnostics::severity(diagnostic);
+                        let icon = Rect::from_center_size(
+                            rect.left_center()
+                                + vec2(PROBLEM_INDENT + PROBLEM_ICON_SIZE / 2.0, 0.0),
+                            vec2(PROBLEM_ICON_SIZE, PROBLEM_ICON_SIZE),
+                        );
+                        icons.paint(
+                            ui,
+                            icon,
+                            problems_icons::SEVERITIES[severity],
+                            appearance.severities[severity],
+                            0.0,
+                        )?;
+                        content.min.x = icon.right() + PADDING;
+                        paint_tail(
+                            ui,
+                            &mut content,
+                            &format!(
+                                "{}:{}",
+                                u64::from(diagnostic.range.start.line) + 1,
+                                u64::from(diagnostic.range.start.character) + 1
+                            ),
+                            appearance.muted,
+                        );
+                        if let Some(source) = diagnostic
+                            .source
+                            .as_ref()
+                            .filter(|source| !source.is_empty())
+                        {
+                            paint_tail(ui, &mut content, source, appearance.muted);
+                        }
+                        paint_label(
+                            ui,
+                            content,
+                            &diagnostic.message,
+                            appearance.foreground,
+                            FontId::proportional(TEXT_SIZE),
+                        );
+                        for order in inputs.activate(ui, &response, SpaceActivation::Press) {
+                            actions.push((
+                                order,
+                                PanelAction::Open {
+                                    path: entry.path.clone(),
+                                    index,
+                                },
+                            ));
                         }
                     }
                     Ok(())
-                });
+                },
+            );
             if let Some(viewport) = panel.viewport.as_mut() {
                 let live_viewports =
                     ui.input(|input| input.raw.viewports.keys().copied().collect::<HashSet<_>>());
@@ -861,183 +842,6 @@ fn icon_count_button(
         &appearance.tooltip,
     );
     Ok(response)
-}
-
-#[derive(Clone, Copy)]
-enum SpaceActivation {
-    Press,
-    Release,
-}
-
-struct ActivationInputs {
-    events: Vec<egui::Event>,
-    consumed: HashSet<usize>,
-}
-
-impl ActivationInputs {
-    fn new(ui: &Ui) -> Self {
-        Self {
-            events: ui.input(|input| input.events.clone()),
-            consumed: HashSet::new(),
-        }
-    }
-
-    fn activate(
-        &mut self,
-        ui: &mut Ui,
-        response: &Response,
-        spaces: &mut SpaceInputs,
-        space: SpaceActivation,
-    ) -> Vec<usize> {
-        let viewport = ui.ctx().viewport_id();
-        let has_focus_requests = self.events.iter().any(|event| {
-            matches!(
-                event,
-                egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
-                    action: egui::accesskit::Action::Focus,
-                    target_tree: egui::accesskit::TreeId::ROOT,
-                    data: None,
-                    ..
-                })
-            )
-        });
-        let window_focused = ui.input(|input| input.focused);
-        let mut has_focus = response.enabled()
-            && window_focused
-            && if has_focus_requests {
-                ui.memory(|memory| memory.had_focus_last_frame(response.id))
-            } else {
-                response.has_focus()
-            };
-        let mut activations = ui.input_mut(|input| {
-            spaces
-                .armed
-                .retain(|id, _| input.raw.viewports.contains_key(id));
-            let mut armed = has_focus && spaces.armed.get(&viewport) == Some(&response.id);
-            let mut originals = self
-                .events
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| !self.consumed.contains(index));
-            let positions = input
-                .events
-                .iter()
-                .map(|event| {
-                    originals
-                        .find(|(_, original)| *original == event)
-                        .map(|(index, _)| index)
-                })
-                .collect::<Vec<_>>();
-            let available = positions.iter().flatten().copied().collect::<HashSet<_>>();
-            let mut used = HashSet::new();
-            let mut activations = Vec::new();
-            for (order, event) in self.events.iter().enumerate() {
-                if let egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
-                    action: egui::accesskit::Action::Focus,
-                    target_node,
-                    target_tree: egui::accesskit::TreeId::ROOT,
-                    data: None,
-                }) = event
-                {
-                    has_focus = response.enabled()
-                        && window_focused
-                        && *target_node == response.id.accesskit_id();
-                    if !has_focus {
-                        armed = false;
-                    }
-                    continue;
-                }
-                if !available.contains(&order) {
-                    continue;
-                }
-                if response.enabled()
-                    && matches!(
-                        event,
-                        egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
-                            action: egui::accesskit::Action::Click,
-                            target_node,
-                            target_tree: egui::accesskit::TreeId::ROOT,
-                            ..
-                        }) if *target_node == response.id.accesskit_id()
-                    )
-                {
-                    activations.push(order);
-                    used.insert(order);
-                }
-                if !has_focus {
-                    continue;
-                }
-                match event {
-                    egui::Event::Key {
-                        key: egui::Key::Space,
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    } => match space {
-                        SpaceActivation::Press => activations.push(order),
-                        SpaceActivation::Release => armed = true,
-                    },
-                    egui::Event::Key {
-                        key: egui::Key::Space,
-                        pressed: false,
-                        ..
-                    } => {
-                        if armed {
-                            activations.push(order);
-                        }
-                        armed = false;
-                    }
-                    egui::Event::Key {
-                        key: egui::Key::Enter,
-                        pressed: true,
-                        ..
-                    } => activations.push(order),
-                    _ => {}
-                }
-                if matches!(
-                    event,
-                    egui::Event::Key {
-                        key: egui::Key::Space | egui::Key::Enter,
-                        ..
-                    }
-                ) {
-                    used.insert(order);
-                }
-            }
-            let mut position = 0;
-            input.events.retain(|_| {
-                let keep = !positions[position].is_some_and(|index| used.contains(&index));
-                position += 1;
-                keep
-            });
-            self.consumed.extend(used);
-            if armed {
-                spaces.armed.insert(viewport, response.id);
-            } else if spaces.armed.get(&viewport) == Some(&response.id) {
-                spaces.armed.remove(&viewport);
-            }
-            activations
-        });
-        if response.clicked_by(egui::PointerButton::Primary) {
-            activations.push(
-                self.events
-                    .iter()
-                    .rposition(|event| {
-                        matches!(
-                            event,
-                            egui::Event::PointerButton {
-                                button: egui::PointerButton::Primary,
-                                pressed: false,
-                                ..
-                            }
-                        )
-                    })
-                    .unwrap_or(self.events.len()),
-            );
-            activations.sort_unstable();
-        }
-        activations
-    }
 }
 
 #[cfg(test)]

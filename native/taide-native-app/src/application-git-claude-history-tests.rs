@@ -22,6 +22,7 @@ use crate::application::inlay_hints_tests::key;
 use crate::application::project_rail_tests::{isolated_state, launch, pointer};
 use crate::host::HostCommand;
 
+const HISTORY_EDGE_TOLERANCE: f32 = 2.0;
 const COMMITTED: &str = "alpha\nbeta\n";
 const EDITED: &str = "alpha\nBETA\n";
 const THIRD: &str = "alpha\nBETA\ngamma\n";
@@ -724,6 +725,38 @@ fn 실제_app_파일_이력은_명령_탭_메뉴로_열리고_항목을_inline_d
             && has_text(output, "test(fixture): initial")
     });
     assert!(has_text(&output, &title));
+    assert!(
+        output
+            .platform_output
+            .accesskit_update
+            .iter()
+            .flat_map(|update| update.nodes.iter())
+            .any(|(_, node)| node.role() == egui::accesskit::Role::Dialog
+                && node.label() == Some(title.as_str())),
+        "the panel is a dialog named by its screen-reader title"
+    );
+    let drawer = context
+        .memory(|memory| memory.area_rect(egui::Id::new(("taide-file-history", window))))
+        .expect("the panel area");
+    let screen = context.content_rect();
+    assert!(
+        (drawer.right() - screen.right()).abs() <= HISTORY_EDGE_TOLERANCE
+            && (drawer.top() - screen.top()).abs() <= HISTORY_EDGE_TOLERANCE
+            && (drawer.height() - screen.height()).abs() <= HISTORY_EDGE_TOLERANCE,
+        "top-0 right-0 h-full: {drawer:?}"
+    );
+    let close = text(application, "common.close");
+    let update = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .expect("accesskit update");
+    assert!(
+        update.nodes.iter().any(|(id, node)| *id == update.focus
+            && node.role() == egui::accesskit::Role::Button
+            && node.label() == Some(close.as_str())),
+        "Radix FocusScope focuses the first tabbable, the close button"
+    );
     assert_eq!(
         application
             .git_state
@@ -761,7 +794,9 @@ fn 실제_app_파일_이력은_명령_탭_메뉴로_열리고_항목을_inline_d
         },
     );
     assert!(has_text(&output, "BETA"));
-    let (back, _) = node(&output, &title).expect("뒤로 버튼");
+    let (back, _) = nodes(&output, &title)
+        .find(|(_, node)| node.role() == egui::accesskit::Role::Button)
+        .expect("뒤로 버튼");
     click(application, &context, back.center());
     until(
         application,
@@ -789,6 +824,13 @@ fn 실제_app_파일_이력은_명령_탭_메뉴로_열리고_항목을_inline_d
     );
     until(application, &context, "escape closes", |application, _| {
         application.git_state.histories.get(window).is_none()
+    });
+    assert!(
+        context.memory(|memory| memory.top_modal_layer()).is_some(),
+        "the closing panel still covers the window"
+    );
+    until(application, &context, "panel exit", |_, _| {
+        context.memory(|memory| memory.top_modal_layer()).is_none()
     });
 
     let tab_bar = |output: &egui::FullOutput| {
@@ -826,7 +868,23 @@ fn 실제_app_파일_이력은_명령_탭_메뉴로_열리고_항목을_inline_d
                 .get(window)
                 .is_some_and(|panel| panel.path == a)
                 && has_text(output, "test(fixture): third")
+                && has_text(output, &close)
         },
+    );
+    frame(
+        application,
+        &context,
+        key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    until(
+        application,
+        &context,
+        "focus tooltip dismissed",
+        |_, output| !has_text(output, &close),
+    );
+    assert!(
+        application.git_state.histories.get(window).is_some(),
+        "the first Escape dismisses the tooltip the auto-focused close button opened, the top layer"
     );
     frame(
         application,
@@ -835,6 +893,9 @@ fn 실제_app_파일_이력은_명령_탭_메뉴로_열리고_항목을_inline_d
     );
     until(application, &context, "closed", |application, _| {
         application.git_state.histories.get(window).is_none()
+    });
+    until(application, &context, "menu panel exit", |_, _| {
+        context.memory(|memory| memory.top_modal_layer()).is_none()
     });
 
     let sidebar_row = |output: &egui::FullOutput| {

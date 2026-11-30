@@ -5,6 +5,7 @@ use taide_native_ui::toast::Kind;
 
 use super::base_tests::{
     Workspace, frame, has_text, nodes, settle, show_git, text, text_shapes, until,
+    until_dialog_exited,
 };
 use super::fixture;
 use crate::application::NativeApplication;
@@ -584,6 +585,7 @@ fn open_tag_dialog(
 ) -> egui::accesskit::Node {
     let create = text(application, "git.createTag");
     let revert = text(application, "git.revert");
+    until_dialog_exited(application, context);
     right_click(application, context, summary);
     let output = until(application, context, "tag menu", |_, output| {
         menu_item(output, &create).is_some()

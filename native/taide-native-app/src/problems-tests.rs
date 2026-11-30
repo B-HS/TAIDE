@@ -1221,6 +1221,58 @@ fn problems_필터변경은_같은_행id의_새_진단을_열고_사라진_행�
 }
 
 #[test]
+fn problems_목록은_스크롤하면_오른쪽_끝에_원본_10px_overlay_track과_thumb를_그린다() {
+    const SETTLE_FRAMES: usize = 20;
+    const TOLERANCE: f32 = 0.5;
+    let (appearance, locale) = batch_appearance_locale();
+    let store = batch_store(Path::new("/synthetic/overlay.rs"), DIAGNOSTIC_COUNT);
+    let context = egui::Context::default();
+    let slot = ShellSlotId::new();
+    let mut views = Views::new("en-US").unwrap();
+    views.toggle(&slot);
+    let frame = |views: &mut Views, events| {
+        panel_frame(&context, views, &slot, &store, &locale, &appearance, events).0
+    };
+    frame(&mut views, Vec::new());
+    frame(
+        &mut views,
+        vec![
+            egui::Event::PointerMoved(egui::pos2(WIDTH / 2.0, HEIGHT / 2.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -SCROLL_DISTANCE),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let mut output = frame(&mut views, Vec::new());
+    for _ in 0..SETTLE_FRAMES {
+        output = frame(&mut views, Vec::new());
+    }
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(&context);
+    let edge = |color: Color32| {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill == color
+                        && (rect.rect.right() - WIDTH).abs() < TOLERANCE
+                        && (rect.rect.width() - taide_native_ui::ui_scroll::TRACK_SIZE).abs()
+                            < TOLERANCE =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+    };
+    let track = edge(tokens.scrollbar_track).expect("overlay track");
+    let thumb = edge(tokens.scrollbar_thumb).expect("overlay thumb");
+    assert!(track.contains_rect(thumb) && thumb.top() > track.top());
+}
+
+#[test]
 fn problems_viewport별_scroll은_독립적이며_제거와_slot_회수시_폐기된다() {
     let (appearance, locale) = batch_appearance_locale();
     let store = batch_store(Path::new("/synthetic/viewports.rs"), DIAGNOSTIC_COUNT);

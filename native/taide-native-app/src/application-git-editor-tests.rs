@@ -13,7 +13,9 @@ use taide_native_ui::intents::git::{ConflictAction, Intent};
 use taide_native_ui::toast::Kind;
 
 use super::Key;
-use super::base_tests::{Workspace, frame, node, settle, text, text_shapes, until};
+use super::base_tests::{
+    Workspace, frame, node, settle, text, text_shapes, until, until_dialog_exited,
+};
 use super::fixture;
 use crate::application::NativeApplication;
 use crate::application::inlay_hints_tests::key;
@@ -207,6 +209,7 @@ fn menu_action(
     view: ViewId,
     label: &str,
 ) {
+    until_dialog_exited(application, context);
     let body = crate::editor_context_menu::body(context, view).unwrap();
     context.memory_mut(|memory| memory.request_focus(body));
     frame(application, context, Vec::new());
@@ -646,6 +649,7 @@ fn 실제_app_충돌_파일은_영역_배경과_lane을_그리고_해결_비교_
     until(application, &context, "compare closed", |application, _| {
         virtual_texts(application).is_empty()
     });
+    until_dialog_exited(application, &context);
 
     let output = settle(application, &context);
     frame(
