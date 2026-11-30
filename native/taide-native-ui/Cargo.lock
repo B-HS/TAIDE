@@ -2356,7 +2356,6 @@ dependencies = [
  "taide-infra",
  "taide-model",
  "tokio",
- "trash",
 ]
 
 [[package]]
