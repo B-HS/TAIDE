@@ -44,6 +44,7 @@
 - [ ] W8-B status-strings — settings-78·commands-ui-96(상태 표시줄 문자열 대입을 원본 표면으로 옮기고 status 필드 제거)
 - [ ] W9 boundary-2 — 편집기 밖 탭 내용과 peek·popup·문제 패널을 경계 안으로(shell-12·commands-ui-82). domains 파일을 크게 바꾸므로 W8 병합 뒤
 - 2026-12-01 사용자 결정 8건(`docs/acknowledge/2026-12-01-native-user-decisions.md`): 실기는 사용자가 직접(에이전트는 체크시트만 준비, GUI를 띄우지 않음), P01~P15 실행 전부 허용, shell-15는 Tauri와 같은 경로·Keychain 서비스명으로 구현만, 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계(P24~P26)는 게이트 통과 뒤 위임, 휴지통 R1 종결, PROCESS 옛 절 이동
+- 2026-12-01 추가 실행(기준 `bd25ca68`, W8과 동시): shell-15 `wf_44475bb7-60f`, checksheet `wf_38e5700d-485`
 - [ ] W8-C shell-15 — 기본 데이터 경로·Keychain 서비스명 승계, `--data-dir` 선택 인자화, 파일 로그, Tauri 앱과의 동시 실행 방지(주입한 임시 디렉터리로 검사)
 - [ ] W8-D checksheet — 사용자 실기 체크시트 문서(실기 3행, 배치 31-B3·B4, P01~P15 가운데 GUI가 필요한 항목)와 에이전트가 GUI 없이 실행할 항목 목록
 - [ ] 에이전트 실행분: P01~P15 가운데 GUI 없이 실행할 수 있는 확인을 실행하고 QA 기록
