@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::backtrace::Backtrace;
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, PanicHookInfo};
@@ -42,6 +43,8 @@ pub enum Region {
     ActivityBar,
     StatusBar,
     SidebarPanel,
+    EditorArea,
+    App,
 }
 
 impl Region {
@@ -51,7 +54,15 @@ impl Region {
             Self::ActivityBar => "errorBoundary.sidebar",
             Self::StatusBar => "errorBoundary.statusBar",
             Self::SidebarPanel => "errorBoundary.sidebarPanel",
+            Self::EditorArea => "errorBoundary.editorArea",
+            Self::App => "errorBoundary.app",
         }
+    }
+
+    /// The catalog keys this region's fallback shows, for a host that resolves them before the
+    /// boundary because the contents borrow it.
+    pub(crate) fn fallback_keys(self) -> [&'static str; 3] {
+        [self.label_key(), DESCRIPTION_KEY, RETRY_KEY]
     }
 
     fn is_row(self) -> bool {
@@ -105,6 +116,24 @@ struct Failure {
     is_focus_pending: bool,
 }
 
+struct Uncaught;
+
+/// Runs host work that changes state shared beyond the enclosing boundaries (documents, terminal
+/// input, settings, caches other windows use). A panic in it is not caught by any of them and
+/// ends the app as it would without boundaries, so no boundary keeps a half-applied change. The
+/// panic hook has already reported the original panic when it passes the boundaries.
+pub fn uncaught<T>(run: impl FnOnce() -> T) -> T {
+    match std::panic::catch_unwind(AssertUnwindSafe(run)) {
+        Ok(value) => value,
+        Err(payload) if is_uncaught(&*payload) => std::panic::resume_unwind(payload),
+        Err(_) => std::panic::resume_unwind(Box::new(Uncaught)),
+    }
+}
+
+fn is_uncaught(payload: &(dyn Any + Send)) -> bool {
+    payload.is::<Uncaught>()
+}
+
 pub fn show<T>(
     ui: &mut Ui,
     rect: Rect,
@@ -126,28 +155,8 @@ pub fn show_instance<T>(
     text: &dyn Fn(&str) -> String,
     contents: impl FnOnce(&mut Ui) -> T,
 ) -> Outcome<T> {
-    let viewport = ui.ctx().viewport_id();
-    let id = egui::Id::new((STATE_KEY, region, instance, viewport));
-    let frame = ui.ctx().cumulative_frame_nr();
-    let epoch = ui
-        .data(|data| data.get_temp::<u64>(epoch_id(viewport)))
-        .unwrap_or_default();
-    let mut state = ui
-        .data(|data| data.get_temp::<State>(id))
-        .unwrap_or_default();
-    if state.epoch != epoch
-        || region.is_unmounted_while_hidden()
-            && state
-                .frame
-                .is_some_and(|drawn| drawn.saturating_add(1) < frame)
-    {
-        state = State {
-            generation: state.generation + 1,
-            epoch,
-            ..State::default()
-        };
-    }
-    state.frame = Some(frame);
+    let (id, mut state) = mounted_state(ui, region, instance);
+    state.frame = Some(ui.ctx().cumulative_frame_nr());
     let outcome = if state.failure.is_some() {
         Outcome::Fallback
     } else {
@@ -187,6 +196,40 @@ pub fn show_instance<T>(
     outcome
 }
 
+fn mounted_state(ui: &Ui, region: Region, instance: egui::Id) -> (egui::Id, State) {
+    let viewport = ui.ctx().viewport_id();
+    let id = egui::Id::new((STATE_KEY, region, instance, viewport));
+    let frame = ui.ctx().cumulative_frame_nr();
+    let epoch = ui
+        .data(|data| data.get_temp::<u64>(epoch_id(viewport)))
+        .unwrap_or_default();
+    let state = ui
+        .data(|data| data.get_temp::<State>(id))
+        .unwrap_or_default();
+    if state.epoch != epoch
+        || region.is_unmounted_while_hidden()
+            && state
+                .frame
+                .is_some_and(|drawn| drawn.saturating_add(1) < frame)
+    {
+        return (
+            id,
+            State {
+                generation: state.generation + 1,
+                epoch,
+                ..State::default()
+            },
+        );
+    }
+    (id, state)
+}
+
+/// Whether [`show_instance`] for this region shows its fallback on this pass, so the caller skips
+/// work that must only run while the contents are mounted.
+pub(crate) fn is_failed(ui: &Ui, (region, instance): (Region, egui::Id)) -> bool {
+    mounted_state(ui, region, instance).1.failure.is_some()
+}
+
 fn capture<T>(run: impl FnOnce() -> T) -> Result<T, Failure> {
     if cfg!(debug_assertions) {
         HOOK.call_once(|| {
@@ -203,10 +246,14 @@ fn capture<T>(run: impl FnOnce() -> T) -> Result<T, Failure> {
     let result = std::panic::catch_unwind(AssertUnwindSafe(run));
     DEPTH.with(|depth| depth.set(depth.get() - 1));
     let stack = CAUGHT.with(Cell::take);
-    result.map_err(|_| Failure {
-        stack,
-        is_focus_pending: true,
-    })
+    match result {
+        Ok(value) => Ok(value),
+        Err(payload) if is_uncaught(&*payload) => std::panic::resume_unwind(payload),
+        Err(_) => Err(Failure {
+            stack,
+            is_focus_pending: true,
+        }),
+    }
 }
 
 fn stack(info: &PanicHookInfo<'_>) -> String {

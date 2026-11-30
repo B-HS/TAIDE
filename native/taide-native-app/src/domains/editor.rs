@@ -16,7 +16,7 @@ use taide_native_ui::document_admission::{PreparedDocument, prepare_opened_docum
 use taide_native_ui::editor_surface::{EditorRequest, EditorTokens, FoldControl};
 use taide_native_ui::intents::editor::Intent;
 use taide_native_ui::shell::WindowScope;
-use taide_native_ui::surfaces::editor::EditorSurfaces;
+use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
 use taide_runtime::{AppServices, layout_actions, native_file_actions};
 
 use crate::application::{
@@ -237,6 +237,7 @@ pub(crate) struct State {
     pub(crate) font_zoom: HashMap<egui::ViewportId, i8>,
     pub(crate) value_replacements: HashMap<ViewId, ValueReplacement>,
     pub(crate) colors: crate::editor_colors::State,
+    pub(crate) editor_area: Option<EditorArea>,
 }
 
 pub(crate) struct ValueReplacement {
@@ -5638,6 +5639,36 @@ impl EditorSurfaces for AppSurfaces<'_> {
             *self.status = Some(error.to_string());
         }
     }
+    fn begin_editor_region(&mut self, _: &ProjectId, _: &PaneId, area: EditorArea) {
+        self.editor_state.editor_area = Some(area);
+    }
+    fn finish_editor_region(&mut self, _: &ProjectId, _: &PaneId) {
+        self.editor_state.editor_area = None;
+    }
+    fn discard_editor_region(&mut self, _: &ProjectId, pane: &PaneId) {
+        self.editor_state.editor_area = None;
+        let views = self
+            .store
+            .documents()
+            .versions()
+            .flat_map(|version| self.store.views().for_document(version.id))
+            .filter(|view| &view.key.pane == pane)
+            .map(|view| view.id)
+            .collect::<Vec<_>>();
+        for view in views {
+            self.editor_find.remove(&view);
+            self.editor_completion.close(view);
+            self.editor_completion.inline_edit.close(view);
+            self.editor_problems.close(view);
+            self.editor_locations.close(view);
+            for kind in [
+                crate::editor_documentation::Kind::Hover,
+                crate::editor_documentation::Kind::Signature,
+            ] {
+                self.editor_documentation.close(view, kind);
+            }
+        }
+    }
 }
 
 impl AppSurfaces<'_> {
@@ -6115,8 +6146,15 @@ impl AppSurfaces<'_> {
                 location_provider.find_appearance = Some(self.find_appearance);
                 let inlay_hints = inlay_consumer.display(self.store, view);
                 let code_lenses = code_lens_consumer.before(self.store, editor_project, view, view);
-                let output = editor
-                    .show_request_with_code_lenses(
+                let area = self.editor_state.editor_area.ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?;
+                let locale = self.locale;
+                let boundary_text = |key: &str| presentation::message(locale, key, &[]);
+                let document_revision = |store: &EditorStore| {
+                    store.documents().versions().find(|version| version.id == document).map(|version| version.revision)
+                };
+                let revision_before_editor = document_revision(self.store);
+                let shown = editor
+                    .show_request_bounded(
                         ui,
                         self.store,
                         view,
@@ -6189,8 +6227,20 @@ impl AppSurfaces<'_> {
                         Some((&mut code_action_provider, self.editor_code_action_colors)),
                         inlay_hints,
                         code_lenses,
+                        taide_native_ui::editor_surface::EditorBoundary {
+                            instance: area.instance,
+                            colors: area.colors,
+                            text: &boundary_text,
+                        },
                     )
                     .map_err(editor_error)?;
+                let Some(output) = shown else {
+                    let is_edited = document_revision(self.store) != revision_before_editor;
+                    if is_edited || edited || find_edited || self.changed_documents.contains_key(&document) {
+                        self.report_document_change(tab, document, view)?;
+                    }
+                    return Ok(());
+                };
                 let menu = crate::editor_context_menu::show(
                     ui, self.store,
                     taide_native_ui::editor_context_menu::Request {
@@ -6351,31 +6401,7 @@ impl AppSurfaces<'_> {
                     intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(pane.clone())));
                 }
                 if output.changed || edited || find_edited || self.changed_documents.contains_key(&document) {
-                    if matches!(tab.kind, TabKind::AppFile { .. }) {
-                        self.app_file_views.changed(document);
-                    }
-                    self.changed_documents.insert(document, view);
-                    let snapshot = self
-                        .store
-                        .documents()
-                        .snapshot(document)
-                        .map_err(editor_error)?;
-                    let tabs: Vec<_> = if let TabKind::AppFile { target } = tab.kind {
-                        crate::app_file_views::target_tabs(&self.services.state, target)
-                    } else {
-                        self.store
-                            .views()
-                            .for_document(document)
-                            .map(|view| view.key.tab.clone())
-                            .collect()
-                    };
-                    for tab in tabs {
-                        self.commands
-                            .push(HostCommand::Editor(Command::SetDirty {
-                                tab,
-                                dirty: snapshot.dirty,
-                            }));
-                    }
+                    self.report_document_change(tab, document, view)?;
                 }
                 for error in output.errors {
                     *self.status = Some(format!("native editor: {error:?}"));
@@ -6396,6 +6422,39 @@ impl AppSurfaces<'_> {
             *self.status = Some(error.to_string());
         }
     }
+
+    fn report_document_change(
+        &mut self,
+        tab: &Tab,
+        document: DocumentId,
+        view: ViewId,
+    ) -> AppResult<()> {
+        if matches!(tab.kind, TabKind::AppFile { .. }) {
+            self.app_file_views.changed(document);
+        }
+        self.changed_documents.insert(document, view);
+        let snapshot = self
+            .store
+            .documents()
+            .snapshot(document)
+            .map_err(editor_error)?;
+        let tabs: Vec<_> = if let TabKind::AppFile { target } = tab.kind {
+            crate::app_file_views::target_tabs(&self.services.state, target)
+        } else {
+            self.store
+                .views()
+                .for_document(document)
+                .map(|view| view.key.tab.clone())
+                .collect()
+        };
+        for tab in tabs {
+            self.commands.push(HostCommand::Editor(Command::SetDirty {
+                tab,
+                dirty: snapshot.dirty,
+            }));
+        }
+        Ok(())
+    }
 }
 
 fn tokens_supplier<'tokens, Supplier>(supplier: Supplier) -> Supplier
@@ -6408,6 +6467,9 @@ where
 #[cfg(all(test, unix))]
 #[path = "../application-colors-tests.rs"]
 mod colors_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-editor-boundary-tests.rs"]
+mod editor_boundary_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-minimap-tests.rs"]
 mod minimap_tests;

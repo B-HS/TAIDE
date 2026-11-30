@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,7 +31,7 @@ use taide_native_editor::language_typing::{
 use taide_native_editor::line_tokens::{LineTokens, TokenStyleTable};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{
-    Composition, Selection, SelectionSet, ViewId, ViewState, WrapAffinities,
+    Composition, ScrollPosition, Selection, SelectionSet, ViewId, ViewState, WrapAffinities,
 };
 
 use crate::editor_geometry::{
@@ -915,6 +916,115 @@ struct InputOutput {
     formatting_inputs: Vec<crate::editor_formatting_input::Input>,
 }
 
+enum ViewWrite {
+    State {
+        selection: SelectionSet,
+        scroll: ScrollPosition,
+        folds: Vec<Range<usize>>,
+    },
+    Pointer {
+        document: DocumentId,
+        selection: SelectionSet,
+        scroll: ScrollPosition,
+        folds: Vec<Range<usize>>,
+        wrap_affinities: Option<WrapAffinities>,
+    },
+    Fold {
+        click: FoldClick,
+    },
+}
+
+struct Painted {
+    writes: Vec<ViewWrite>,
+    scrollbar_fills: Vec<(Rect, Color32)>,
+    rendered_lines: Range<usize>,
+    geometry: EditorGeometry,
+    #[cfg(feature = "native-host")]
+    state: ViewState,
+    #[cfg(feature = "native-host")]
+    text_rect: Rect,
+    #[cfg(feature = "native-host")]
+    layout: VerticalLayout,
+    #[cfg(feature = "native-host")]
+    ai_edit_zone_order: usize,
+    #[cfg(feature = "native-host")]
+    inline_edit: Option<crate::editor_ai_edit::Session>,
+    #[cfg(feature = "native-host")]
+    preview: crate::editor_completion::Preview,
+    #[cfg(feature = "native-host")]
+    location_widget: Option<crate::editor_locations::Widget>,
+    #[cfg(feature = "native-host")]
+    location_zone: Option<(Rect, f32, Rect)>,
+    #[cfg(feature = "native-host")]
+    inline_suggest_zones: Vec<Rect>,
+    #[cfg(feature = "native-host")]
+    toggle_sticky_scroll: bool,
+    #[cfg(feature = "native-host")]
+    code_lens_output: crate::editor_code_lenses::Output,
+    #[cfg(feature = "native-host")]
+    extra_zone_rects: Vec<Option<Rect>>,
+    #[cfg(feature = "native-host")]
+    content_height: f32,
+    #[cfg(feature = "native-host")]
+    overview_offsets: Vec<Range<f32>>,
+}
+
+trait PaintStage {
+    type Skipped;
+
+    fn paint<T>(
+        self,
+        ui: &mut Ui,
+        rect: Rect,
+        paint: impl FnOnce(&mut Ui) -> T,
+    ) -> Result<T, Self::Skipped>;
+}
+
+struct Direct;
+
+impl PaintStage for Direct {
+    type Skipped = Infallible;
+
+    fn paint<T>(
+        self,
+        ui: &mut Ui,
+        _: Rect,
+        paint: impl FnOnce(&mut Ui) -> T,
+    ) -> Result<T, Infallible> {
+        Ok(paint(ui))
+    }
+}
+
+/// The editor area error boundary an editor's paint stage runs in, one failure state per
+/// `instance` (a pane), like the editor `ErrorBoundary` of `project-shell.tsx` 155-159.
+#[cfg(feature = "native-host")]
+pub struct EditorBoundary<'a> {
+    pub instance: Id,
+    pub colors: crate::error_boundary::FallbackColors,
+    pub text: &'a dyn Fn(&str) -> String,
+}
+
+#[cfg(feature = "native-host")]
+impl PaintStage for EditorBoundary<'_> {
+    type Skipped = ();
+
+    fn paint<T>(self, ui: &mut Ui, rect: Rect, paint: impl FnOnce(&mut Ui) -> T) -> Result<T, ()> {
+        match crate::error_boundary::show_instance(
+            ui,
+            rect,
+            (crate::error_boundary::Region::EditorArea, self.instance),
+            self.colors,
+            self.text,
+            paint,
+        ) {
+            crate::error_boundary::Outcome::Shown(value) => Ok(value),
+            crate::error_boundary::Outcome::Caught | crate::error_boundary::Outcome::Fallback => {
+                Err(())
+            }
+        }
+    }
+}
+
 enum KeyAction {
     Move(Motion),
     SelectAll,
@@ -1641,7 +1751,117 @@ impl NativeEditor {
         )
     }
 
+    /// Renders like [`Self::show_request_with_code_lenses`] with the paint stage inside the editor
+    /// area error boundary of `boundary.instance`. Keyboard, IME, clipboard and command input edit
+    /// `store` before the boundary; the paint stage only reads `store`; its view state, display
+    /// cache and popups apply after it when it finished. `None` means the boundary shows its
+    /// fallback this pass, and a panic forgets this editor's widget state so a retry mounts anew.
+    #[cfg(feature = "native-host")]
+    pub fn show_request_bounded<'tokens>(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request: EditorRequest<
+            '_,
+            impl FnMut(&Ui, &Event, bool) -> bool,
+            impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
+            impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+        >,
+        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        rename: Option<(
+            &mut dyn crate::editor_rename::Provider,
+            crate::editor_rename::Colors,
+        )>,
+        code_actions: Option<(
+            &mut dyn crate::editor_code_actions::Provider,
+            crate::editor_code_actions::Colors,
+        )>,
+        inlay_hints: Option<crate::editor_inlay_hints::Presentation>,
+        code_lenses: Option<crate::editor_code_lenses::Presentation>,
+        boundary: EditorBoundary<'_>,
+    ) -> Result<Option<EditorOutput>, EditorError> {
+        let key = (crate::error_boundary::Region::EditorArea, boundary.instance);
+        if crate::error_boundary::is_failed(ui, key) {
+            let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+            ui.allocate_rect(rect, Sense::hover());
+            crate::error_boundary::show_instance(
+                ui,
+                rect,
+                key,
+                boundary.colors,
+                boundary.text,
+                |_| (),
+            );
+            return Ok(None);
+        }
+        Ok(self
+            .show_request_staged(
+                ui,
+                store,
+                view,
+                request,
+                editor_keymap,
+                rename,
+                code_actions,
+                inlay_hints,
+                code_lenses,
+                &SurfaceExtras::default(),
+                boundary,
+            )?
+            .ok())
+    }
+
     fn show_request_inner<'tokens>(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request: EditorRequest<
+            '_,
+            impl FnMut(&Ui, &Event, bool) -> bool,
+            impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
+            impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+        >,
+        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        #[cfg(feature = "native-host")] rename: Option<(
+            &mut dyn crate::editor_rename::Provider,
+            crate::editor_rename::Colors,
+        )>,
+        #[cfg(feature = "native-host")] code_actions: Option<(
+            &mut dyn crate::editor_code_actions::Provider,
+            crate::editor_code_actions::Colors,
+        )>,
+        #[cfg(feature = "native-host")] inlay_hints: Option<
+            crate::editor_inlay_hints::Presentation,
+        >,
+        #[cfg(feature = "native-host")] code_lenses: Option<
+            crate::editor_code_lenses::Presentation,
+        >,
+        #[cfg(feature = "native-host")] extras: &SurfaceExtras,
+    ) -> Result<EditorOutput, EditorError> {
+        let Ok(output) = self.show_request_staged(
+            ui,
+            store,
+            view,
+            request,
+            editor_keymap,
+            #[cfg(feature = "native-host")]
+            rename,
+            #[cfg(feature = "native-host")]
+            code_actions,
+            #[cfg(feature = "native-host")]
+            inlay_hints,
+            #[cfg(feature = "native-host")]
+            code_lenses,
+            #[cfg(feature = "native-host")]
+            extras,
+            Direct,
+        )?;
+        Ok(output)
+    }
+
+    fn show_request_staged<'tokens, Stage: PaintStage>(
         &self,
         ui: &mut Ui,
         store: &mut EditorStore,
@@ -1668,7 +1888,8 @@ impl NativeEditor {
             crate::editor_code_lenses::Presentation,
         >,
         #[cfg(feature = "native-host")] extras: &SurfaceExtras,
-    ) -> Result<EditorOutput, EditorError> {
+        stage: Stage,
+    ) -> Result<Result<EditorOutput, Stage::Skipped>, EditorError> {
         let EditorRequest {
             request_focus,
             mut keymap,
@@ -2416,29 +2637,6 @@ impl NativeEditor {
         let document = store.documents().snapshot(current.document)?;
         let tokens = tokens(store).filter(|tokens| tokens.describes(&document));
         #[cfg(feature = "native-host")]
-        let sticky_model = if presentation.options.sticky_scroll
-            && presentation.options.sticky_colors.is_some()
-            && crate::editor_sticky_scroll::is_available(&document)
-        {
-            Some(
-                input_state.sticky.model(
-                    &document,
-                    indent.tab_size,
-                    language.map(|language| language.rules),
-                    input_state
-                        .syntax_folds
-                        .as_ref()
-                        .filter(|syntax| syntax.describes(&document))
-                        .map(|syntax| syntax.regions())
-                        .or_else(|| has_folding.then_some(&fold_regions)),
-                    presentation.options.sticky_model.as_ref(),
-                ),
-            )
-        } else {
-            input_state.sticky.clear();
-            None
-        };
-        #[cfg(feature = "native-host")]
         let bracket_model = presentation
             .options
             .bracket_colors
@@ -2456,631 +2654,482 @@ impl NativeEditor {
                 )
             })
             .transpose()?;
-        let tracked = tracked_layers(store, &document, decorations)?;
         #[cfg(feature = "native-host")]
-        let semantic = presentation
-            .options
-            .semantic
-            .as_ref()
-            .filter(|overlay| overlay.layer.document() == document.id)
-            .and_then(|overlay| {
-                let changes = store
-                    .changes_since(document.id, overlay.layer.revision())
-                    .ok()?;
-                overlay
-                    .layer
-                    .tracking(changes, &document.rope)
-                    .filter(|layer| layer.revision() == document.revision)
-                    .map(|layer| (layer, overlay))
-            });
-        #[cfg(feature = "native-host")]
-        let mut tracked = tracked;
-        #[cfg(feature = "native-host")]
-        let inline_edit = completion
-            .as_deref_mut()
-            .and_then(|provider| provider.inline_edit(store, view));
-        #[cfg(feature = "native-host")]
-        if let Some(session) = inline_edit
-            .as_ref()
-            .filter(|session| session.preview.is_some())
-        {
-            let removed = completion
-                .as_deref()
-                .and_then(|provider| provider.inline_edit_colors())
-                .map(|colors| colors.removed)
-                .unwrap_or(ui.visuals().error_fg_color);
-            let layer = DecorationLayer::new(
-                document.revision,
-                u8::MAX,
-                vec![taide_native_editor::decoration::Decoration {
-                    bytes: session.range.clone(),
-                    kind: taide_native_editor::decoration::DecorationKind::Inline(
-                        taide_native_editor::decoration::InlineStyle {
-                            background: Some(removed.to_array()),
-                            ..Default::default()
-                        },
-                    ),
-                    stickiness: Default::default(),
-                }],
-            );
-            tracked.push(Cow::Owned(layer));
-        }
-        #[cfg(feature = "native-host")]
-        let diagnostic_markers = presentation
-            .options
-            .diagnostics
-            .as_ref()
-            .and_then(|markers| {
-                markers.tracked(
-                    &document,
-                    store.changes_since(document.id, markers.revision()).ok()?,
-                )
-            });
-        let mut state = store
-            .views()
-            .get(view)
-            .ok_or(EditorError::NotFound)?
-            .clone();
-        let mut projection = input_context.projection;
-        #[cfg(feature = "native-host")]
-        {
-            projection.ai_edit_zone = crate::editor_ai_edit::zone(
-                inline_edit.as_ref(),
-                &document,
-                appearance.line_height,
-            );
-            projection.color_swatches = crate::editor_color_decorators::swatches(
-                presentation.options.color_decorations.as_ref(),
-                store,
-                &document,
-            );
-        }
-        #[cfg(feature = "native-host")]
-        let preview = {
-            let preview = completion.as_deref_mut().map_or_else(
-                crate::editor_completion::Preview::default,
-                |provider| {
-                    input_state.completion.preview(
-                        ui,
-                        store,
-                        view,
-                        provider,
-                        presentation.options.suggest_preview,
-                    )
-                },
-            );
-            projection.preview_views = preview.views.clone();
-            preview
-        };
-        #[cfg(feature = "native-host")]
-        let location_widget = locations
-            .as_deref_mut()
-            .and_then(|provider| provider.current(store, view))
-            .filter(|_| presentation.options.location_colors.is_some());
-        #[cfg(feature = "native-host")]
-        let problem_widget = problems
-            .as_deref_mut()
-            .and_then(|provider| provider.current(store, view))
-            .filter(|widget| {
-                widget.coordinate.problem.document == document.id
-                    && presentation.options.problem_colors.is_some()
-                    && location_widget.is_none()
-            });
-        #[cfg(feature = "native-host")]
-        {
-            projection.problem_zone = location_widget
-                .as_ref()
-                .map(|widget| {
-                    (
-                        widget.position,
-                        input_state
-                            .locations
-                            .height(appearance.line_height, rect.height()),
-                    )
-                })
-                .or_else(|| {
-                    problem_widget.as_ref().map(|widget| {
-                        (
-                            widget.position,
-                            widget.height(appearance.line_height, rect.height()),
-                        )
-                    })
-                });
-        }
-        #[cfg(feature = "native-host")]
-        let zone_position = projection.problem_zone;
-        #[cfg(feature = "native-host")]
-        let ai_edit_zone = projection.ai_edit_zone;
-        #[cfg(feature = "native-host")]
-        let extra_zones = projection.extra_zones.clone();
-        let (display, stable_scroll_top) =
-            projection.map_with_stable_scroll_top(&document, &state.folds)?;
-        let wrap_column = display.wrap_settings().map(|settings| settings.wrap_column);
-        let head_row = |state: &ViewState, selection: usize| {
-            display.row_of_head(
-                &document,
-                state.selection.selections[selection].head,
-                state.head_at_row_end(selection, document.revision),
-            )
-        };
-        let painter = ui.painter().with_clip_rect(rect);
-        let gutter = Gutter::measure(
-            &painter,
-            document.rope.len_lines(),
-            appearance,
-            presentation.options.folding,
-        );
-        let text_rect = Rect::from_min_max(
-            pos2(rect.left() + gutter.width(), rect.top()),
-            pos2(
-                editor_right.max(rect.left() + gutter.width()),
-                rect.bottom(),
-            ),
-        );
-        let layout = preview_layout(
-            appearance.line_height,
-            display,
-            #[cfg(feature = "native-host")]
-            ai_edit_zone,
-            #[cfg(feature = "native-host")]
-            &extra_zones,
-        );
-        #[cfg(feature = "native-host")]
-        let ai_edit_zone_order = display.preview_views().len();
-        #[cfg(feature = "native-host")]
-        let layout = crate::editor_code_lenses::layout(
-            layout,
-            &document,
-            display,
-            crate::editor_code_lenses::height(appearance),
-            code_lenses.as_ref(),
-        );
-        #[cfg(feature = "native-host")]
-        let layout = zone_position.map_or_else(
-            || layout.clone(),
-            |(position, height)| {
-                layout
-                    .clone()
-                    .with_zone(display.row_of_byte(&document, position), height)
-            },
-        );
-        let content_height = layout.content_height();
-        #[cfg(feature = "native-host")]
-        let base_content_height = crate::editor_scroll::content_height(
-            content_height,
-            rect.height(),
-            appearance.line_height,
-            presentation.options.scroll_beyond_last_line,
-        );
-        #[cfg(feature = "native-host")]
-        let content_height = {
-            let width = if wrap_column.is_none() {
-                input_state.widest_line
-                    + painter
-                        .layout_no_wrap(
-                            " ".repeat(SCROLL_BEYOND_LAST_COLUMN),
-                            appearance.font.clone(),
-                            appearance.foreground,
-                        )
-                        .size()
-                        .x
-                    + VERTICAL_SCROLLBAR_SIZE
-            } else {
-                input_state.widest_line
-            };
-            base_content_height
-                + if presentation.options.colors.is_some()
-                    && !presentation.options.scroll_beyond_last_line
-                    && width > text_rect.width()
-                {
-                    HORIZONTAL_SCROLLBAR_SIZE
-                } else {
-                    0.0
-                }
-        };
-        let scroll_max = (content_height - rect.height()).max(0.0);
-        #[cfg(feature = "native-host")]
-        let formatting_scroll_top = formatting_scroll
-            .as_ref()
-            .filter(|request| {
-                request.revision == document.revision
-                    && request.head == state.selection.selections[state.selection.primary].head
-                    && request.previous_scroll.y > 0.0
-            })
-            .zip(input_state.rendered_viewport.filter(|rendered| {
-                formatting_scroll.as_ref().is_some_and(|request| {
-                    rendered.revision == request.previous_revision
-                        && rendered.head == request.previous_head
-                        && rendered.scroll_top == request.previous_scroll.y
-                        && (rendered.content_height != content_height
-                            || rendered.scroll_top != state.scroll.y)
-                })
-            }))
-            .map(|(_, rendered)| {
-                (state.scroll.y + layout.row_top(head_row(&state, state.selection.primary))
-                    - rendered.cursor_top)
-                    .clamp(0.0, scroll_max)
-            });
-        #[cfg(not(feature = "native-host"))]
-        let formatting_scroll_top = None;
-        #[cfg(feature = "native-host")]
-        let restored_scroll_top = store
-            .take_scroll_restore(view)?
-            .filter(|anchor| anchor.revision == document.revision)
-            .map(|anchor| {
-                anchor
-                    .byte
-                    .map_or(state.scroll.y, |byte| {
-                        layout.row_top(display.row_of_byte(&document, byte)) - anchor.delta_top
-                    })
-                    .clamp(0.0, scroll_max)
-            });
-        #[cfg(not(feature = "native-host"))]
-        let restored_scroll_top = None;
-        state.scroll.y = restored_scroll_top
-            .or(formatting_scroll_top)
-            .or(stable_scroll_top)
-            .unwrap_or(state.scroll.y)
-            .min(scroll_max);
-        #[cfg(feature = "native-host")]
-        let sticky_reveal = input_state.sticky.take_fold_reveal();
-        #[cfg(feature = "native-host")]
-        let did_fold_reveal = fold_reveal.is_some() || sticky_reveal.is_some();
-        if let Some(reveal) = fold_reveal {
-            let primary = state.selection.selections[state.selection.primary];
-            let row = display.row_of_byte(
-                &document,
-                match reveal {
-                    FoldReveal::Head => primary.head,
-                    FoldReveal::SelectionStart => primary.anchor.min(primary.head),
-                    FoldReveal::LineStart(line) => document
-                        .rope
-                        .line_to_byte(line.min(document.rope.len_lines() - 1)),
-                },
-            );
-            if layout.row_top(row) < state.scroll.y
-                || layout.row_bottom(row) > state.scroll.y + rect.height()
-            {
-                state.scroll.y = (layout.row_center(row) - rect.height() / CENTER_DIVISOR)
-                    .clamp(0.0, scroll_max);
-            }
-        }
+        let scroll_restore = store.take_scroll_restore(view)?;
         let requested_reveal = store.take_selection_reveal(view)?;
-        let moved = document.revision != previous.revision
-            || state.selection != current.selection
-            || requested_reveal.is_some();
-        let head = state.selection.selections[state.selection.primary].head;
-        let caret_row = head_row(&state, state.selection.primary);
-        let reveal_byte = requested_reveal.as_ref().map_or(head, |reveal| {
-            reveal.bytes.end.min(document.rope.len_bytes())
-        });
-        let reveal_row = requested_reveal
-            .as_ref()
-            .map_or(caret_row, |_| display.row_of_byte(&document, reveal_byte));
-        let can_reveal_after_restore = restored_scroll_top.is_none() || requested_reveal.is_some();
-        #[cfg(feature = "native-host")]
-        let can_reveal_after_restore = can_reveal_after_restore || last_editor_event.is_some();
-        if moved && formatting_scroll_top.is_none() && can_reveal_after_restore {
-            let top = layout.row_top(reveal_row);
-            if requested_reveal
-                .as_ref()
-                .is_some_and(|reveal| reveal.near_top_if_outside)
-                && (top < state.scroll.y
-                    || layout.row_bottom(reveal_row) > state.scroll.y + rect.height())
-            {
-                const NEAR_TOP_MARGIN_LINES: f32 = 5.0;
-                const NEAR_TOP_VIEWPORT_RATIO: f32 = 0.2;
-                let gap = (NEAR_TOP_MARGIN_LINES * appearance.line_height)
-                    .max(rect.height() * NEAR_TOP_VIEWPORT_RATIO);
-                state.scroll.y = (top - gap)
-                    .max(layout.row_bottom(reveal_row) - rect.height())
-                    .clamp(0.0, scroll_max);
-            }
-            if requested_reveal
-                .as_ref()
-                .is_some_and(|reveal| reveal.center_if_outside)
-                && (top < state.scroll.y
-                    || layout.row_bottom(reveal_row) > state.scroll.y + rect.height())
-            {
-                state.scroll.y = (layout.row_center(reveal_row) - rect.height() / CENTER_DIVISOR)
-                    .clamp(0.0, scroll_max);
-            }
-            if top < state.scroll.y {
-                state.scroll.y = top;
-            }
-            let bottom = layout.row_bottom(reveal_row);
-            if bottom > state.scroll.y + rect.height() {
-                state.scroll.y = (bottom - rect.height()).max(0.0);
-            }
-        }
-        #[cfg(feature = "native-host")]
-        if let Some((line, index)) = sticky_reveal {
-            let row = display.row_of_byte(
-                &document,
-                document
-                    .rope
-                    .line_to_byte(line.min(document.rope.len_lines() - 1)),
-            );
-            state.scroll.y = (layout.row_top(row) - index as f32 * appearance.line_height + 1.0)
-                .clamp(0.0, scroll_max);
-        }
-        #[cfg(feature = "native-host")]
-        let minimap_input = minimap_dimensions
-            .zip(minimap_rect)
-            .map(|(dimensions, map_rect)| {
-                let map_layout = input_state.minimap.layout(
-                    &document,
-                    dimensions,
-                    crate::editor_minimap_layout::MinimapViewport::new(
-                        display.row_count(),
-                        f64::from(rect.height()),
-                        f64::from(appearance.line_height),
-                        f64::from(state.scroll.y),
-                        f64::from(content_height),
-                        presentation.options.scroll_beyond_last_line,
+        let painted = {
+            let store: &EditorStore = store;
+            stage.paint(ui, rect, |ui: &mut Ui| -> Result<Painted, EditorError> {
+                #[cfg(feature = "native-host")]
+                let sticky_model = if presentation.options.sticky_scroll
+                    && presentation.options.sticky_colors.is_some()
+                    && crate::editor_sticky_scroll::is_available(&document)
+                {
+                    Some(
+                        input_state.sticky.model(
+                            &document,
+                            indent.tab_size,
+                            language.map(|language| language.rules),
+                            input_state
+                                .syntax_folds
+                                .as_ref()
+                                .filter(|syntax| syntax.describes(&document))
+                                .map(|syntax| syntax.regions())
+                                .or_else(|| has_folding.then_some(&fold_regions)),
+                            presentation.options.sticky_model.as_ref(),
+                        ),
+                    )
+                } else {
+                    input_state.sticky.clear();
+                    None
+                };
+                let tracked = tracked_layers(store, &document, decorations)?;
+                #[cfg(feature = "native-host")]
+                let semantic = presentation
+                    .options
+                    .semantic
+                    .as_ref()
+                    .filter(|overlay| overlay.layer.document() == document.id)
+                    .and_then(|overlay| {
+                        let changes = store
+                            .changes_since(document.id, overlay.layer.revision())
+                            .ok()?;
+                        overlay
+                            .layer
+                            .tracking(changes, &document.rope)
+                            .filter(|layer| layer.revision() == document.revision)
+                            .map(|layer| (layer, overlay))
+                    });
+                #[cfg(feature = "native-host")]
+                let mut tracked = tracked;
+                #[cfg(feature = "native-host")]
+                let inline_edit = completion
+                    .as_deref_mut()
+                    .and_then(|provider| provider.inline_edit(store, view));
+                #[cfg(feature = "native-host")]
+                if let Some(session) = inline_edit
+                    .as_ref()
+                    .filter(|session| session.preview.is_some())
+                {
+                    let removed = completion
+                        .as_deref()
+                        .and_then(|provider| provider.inline_edit_colors())
+                        .map(|colors| colors.removed)
+                        .unwrap_or(ui.visuals().error_fg_color);
+                    let layer = DecorationLayer::new(
+                        document.revision,
+                        u8::MAX,
+                        vec![taide_native_editor::decoration::Decoration {
+                            bytes: session.range.clone(),
+                            kind: taide_native_editor::decoration::DecorationKind::Inline(
+                                taide_native_editor::decoration::InlineStyle {
+                                    background: Some(removed.to_array()),
+                                    ..Default::default()
+                                },
+                            ),
+                            stickiness: Default::default(),
+                        }],
+                    );
+                    tracked.push(Cow::Owned(layer));
+                }
+                #[cfg(feature = "native-host")]
+                let diagnostic_markers =
+                    presentation
+                        .options
+                        .diagnostics
+                        .as_ref()
+                        .and_then(|markers| {
+                            markers.tracked(
+                                &document,
+                                store.changes_since(document.id, markers.revision()).ok()?,
+                            )
+                        });
+                let mut state = store
+                    .views()
+                    .get(view)
+                    .ok_or(EditorError::NotFound)?
+                    .clone();
+                let projection = &mut input_context.projection;
+                #[cfg(feature = "native-host")]
+                {
+                    projection.ai_edit_zone = crate::editor_ai_edit::zone(
+                        inline_edit.as_ref(),
+                        &document,
+                        appearance.line_height,
+                    );
+                    projection.color_swatches = crate::editor_color_decorators::swatches(
+                        presentation.options.color_decorations.as_ref(),
+                        store,
+                        &document,
+                    );
+                }
+                #[cfg(feature = "native-host")]
+                let preview = {
+                    let preview = completion.as_deref_mut().map_or_else(
+                        crate::editor_completion::Preview::default,
+                        |provider| {
+                            input_state.completion.preview(
+                                ui,
+                                store,
+                                view,
+                                provider,
+                                presentation.options.suggest_preview,
+                            )
+                        },
+                    );
+                    projection.preview_views = preview.views.clone();
+                    preview
+                };
+                #[cfg(feature = "native-host")]
+                let location_widget = locations
+                    .as_deref_mut()
+                    .and_then(|provider| provider.current(store, view))
+                    .filter(|_| presentation.options.location_colors.is_some());
+                #[cfg(feature = "native-host")]
+                let problem_widget = problems
+                    .as_deref_mut()
+                    .and_then(|provider| provider.current(store, view))
+                    .filter(|widget| {
+                        widget.coordinate.problem.document == document.id
+                            && presentation.options.problem_colors.is_some()
+                            && location_widget.is_none()
+                    });
+                #[cfg(feature = "native-host")]
+                {
+                    projection.problem_zone = location_widget
+                        .as_ref()
+                        .map(|widget| {
+                            (
+                                widget.position,
+                                input_state
+                                    .locations
+                                    .height(appearance.line_height, rect.height()),
+                            )
+                        })
+                        .or_else(|| {
+                            problem_widget.as_ref().map(|widget| {
+                                (
+                                    widget.position,
+                                    widget.height(appearance.line_height, rect.height()),
+                                )
+                            })
+                        });
+                }
+                #[cfg(feature = "native-host")]
+                let zone_position = projection.problem_zone;
+                #[cfg(feature = "native-host")]
+                let ai_edit_zone = projection.ai_edit_zone;
+                #[cfg(feature = "native-host")]
+                let extra_zones = projection.extra_zones.clone();
+                let (display, stable_scroll_top) =
+                    projection.map_with_stable_scroll_top(&document, &state.folds)?;
+                let wrap_column = display.wrap_settings().map(|settings| settings.wrap_column);
+                let head_row = |state: &ViewState, selection: usize| {
+                    display.row_of_head(
+                        &document,
+                        state.selection.selections[selection].head,
+                        state.head_at_row_end(selection, document.revision),
+                    )
+                };
+                let painter = ui.painter().with_clip_rect(rect);
+                let gutter = Gutter::measure(
+                    &painter,
+                    document.rope.len_lines(),
+                    appearance,
+                    presentation.options.folding,
+                );
+                let text_rect = Rect::from_min_max(
+                    pos2(rect.left() + gutter.width(), rect.top()),
+                    pos2(
+                        editor_right.max(rect.left() + gutter.width()),
+                        rect.bottom(),
                     ),
                 );
-                input_state.minimap.interact(
-                    ui,
-                    id,
-                    map_rect,
-                    &map_layout,
-                    dimensions,
+                let layout = preview_layout(
+                    appearance.line_height,
+                    display,
+                    #[cfg(feature = "native-host")]
+                    ai_edit_zone,
+                    #[cfg(feature = "native-host")]
+                    &extra_zones,
+                );
+                #[cfg(feature = "native-host")]
+                let ai_edit_zone_order = display.preview_views().len();
+                #[cfg(feature = "native-host")]
+                let layout = crate::editor_code_lenses::layout(
+                    layout,
+                    &document,
+                    display,
+                    crate::editor_code_lenses::height(appearance),
+                    code_lenses.as_ref(),
+                );
+                #[cfg(feature = "native-host")]
+                let layout = zone_position.map_or_else(
+                    || layout.clone(),
+                    |(position, height)| {
+                        layout
+                            .clone()
+                            .with_zone(display.row_of_byte(&document, position), height)
+                    },
+                );
+                let content_height = layout.content_height();
+                #[cfg(feature = "native-host")]
+                let base_content_height = crate::editor_scroll::content_height(
+                    content_height,
                     rect.height(),
                     appearance.line_height,
-                    display.row_count(),
-                )
-            });
-        #[cfg(feature = "native-host")]
-        let location_hovered = location_widget.is_some()
-            && layout.zone().is_some_and(|zone| {
-                ui.input(|input| input.pointer.hover_pos())
-                    .is_some_and(|point| {
-                        Rect::from_min_max(
-                            pos2(rect.left(), rect.top() + zone.start - state.scroll.y),
-                            pos2(editor_right, rect.top() + zone.end - state.scroll.y),
-                        )
-                        .contains(point)
-                    })
-            });
-        #[cfg(feature = "native-host")]
-        let (wheel, precise_wheel) = if ui.is_enabled()
-            && !location_hovered
-            && !input_state.documentation.contains_pointer(ui)
-            && !input_state.completion.contains_pointer(ui)
-            && (response.hovered()
-                || minimap_input
-                    .as_ref()
-                    .is_some_and(|input| input.response.hovered())
-                || input_state.sticky.focus_ids().iter().any(|id| {
-                    ui.ctx()
-                        .read_response(*id)
-                        .is_some_and(|response| response.hovered())
-                })) {
-            input_state.scroll.wheel(ui)
-        } else {
-            (Vec2::ZERO, false)
-        };
-        #[cfg(not(feature = "native-host"))]
-        let wheel = if response.hovered() && ui.is_enabled() {
-            ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta))
-        } else {
-            Vec2::ZERO
-        };
-        #[cfg(feature = "native-host")]
-        let requested_scroll_y = minimap_input
-            .as_ref()
-            .filter(|input| {
-                !((moved || did_fold_reveal || sticky_reveal.is_some())
-                    && last_editor_event
-                        .zip(input.event_index)
-                        .is_some_and(|(editor, map)| editor > map))
-            })
-            .and_then(|input| input.requested_scroll.map(|(scroll, _)| scroll))
-            .or_else(|| {
-                if wheel.y != 0.0 {
-                    return Some(input_state.scroll.y.future(state.scroll.y) - wheel.y);
-                }
-                (moved || did_fold_reveal || restored_scroll_top.is_some())
-                    .then_some(state.scroll.y)
-            });
-        #[cfg(not(feature = "native-host"))]
-        {
-            state.scroll.y = (state.scroll.y - wheel.y).clamp(0.0, scroll_max);
-        }
-        let press = PointerPress {
-            down: ui.is_enabled()
-                && response.is_pointer_button_down_on()
-                && ui.input(|input| input.pointer.primary_down()),
-            origin: ui.input(|input| input.pointer.press_origin()),
-            position: response.interact_pointer_pos(),
-        };
-        let was_scrolling = input_state.scrollbar_drag.is_some();
-        let vertical = Scrollbar::new(
-            ScrollAxis::Vertical,
-            Rect::from_min_max(
-                pos2(
-                    (rect.right() - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
-                    rect.top(),
-                ),
-                rect.max,
-            ),
-            rect.height(),
-            content_height,
-        );
-        #[cfg(feature = "native-host")]
-        let mut vertical = vertical;
-        if let Some(scrollbar) = &vertical {
-            state.scroll.y = scrollbar.drag(&mut input_state, &press, state.scroll.y);
-        }
-        #[cfg(feature = "native-host")]
-        {
-            let dragging = input_state.scrollbar_drag.is_some();
-            let reveal_from = input_state.scroll.reveal_from;
-            let target = if dragging || reveal_from.is_some() {
-                Some(state.scroll.y)
-            } else {
-                requested_scroll_y.or_else(|| {
-                    (external_scroll
-                        || stable_scroll_top.is_some()
-                        || formatting_scroll_top.is_some()
-                        || restored_scroll_top.is_some())
-                    .then_some(state.scroll.y)
-                })
-            };
-            let from = reveal_from.map_or(current.scroll.y, |scroll| scroll.y);
-            state.scroll.y = input_state.scroll.y.sample(
-                ui,
-                from,
-                target,
-                scroll_max,
-                rect.height(),
-                !presentation.options.smooth_scrolling
-                    || precise_wheel
-                    || dragging
-                    || minimap_input.as_ref().is_some_and(|input| {
-                        input
-                            .requested_scroll
-                            .is_some_and(|(_, immediate)| immediate)
-                    })
-                    || (external_scroll && reveal_from.is_none())
-                    || stable_scroll_top.is_some()
-                    || formatting_scroll_top.is_some()
-                    || restored_scroll_top.is_some(),
-            );
-        }
-        let visible = layout.visible_rows(state.scroll.y, rect.height(), ROW_OVERSCAN);
-        let visible_lines = if visible.is_empty() {
-            0..0
-        } else {
-            display.segment(&document, visible.start).line
-                ..display.segment(&document, visible.end - 1).line + 1
-        };
-        let decorations = frame_decorations(&document, &tracked, visible_lines);
-        let row_layout = RowLayout {
-            painter: &painter,
-            document: &document,
-            display,
-            appearance,
-            half_leading: half_leading(&painter, appearance),
-            tab_size: indent.tab_size,
-            tokens,
-            #[cfg(feature = "native-host")]
-            preview_styles: &preview.styles,
-            #[cfg(feature = "native-host")]
-            preview_colors: presentation.options.completion_colors.map_or_else(
-                || crate::editor_completion::PreviewColors::for_dark_mode(ui.visuals().dark_mode),
-                |colors| colors.preview,
-            ),
-            #[cfg(feature = "native-host")]
-            hint_colors: inlay_hints
-                .as_ref()
-                .filter(|hints| hints.describes(&document))
-                .map(|hints| hints.colors),
-            bold_family: registered_family(ui, presentation.options.bold_family.as_ref()),
-            decorations: &decorations,
-            #[cfg(feature = "native-host")]
-            brackets: bracket_model
-                .as_deref()
-                .zip(presentation.options.bracket_colors.as_ref())
-                .filter(|_| presentation.options.bracket_pair_colorization),
-            #[cfg(feature = "native-host")]
-            semantic: semantic
-                .as_ref()
-                .map(|(layer, overlay)| (&**layer, &*overlay.styles)),
-        };
-        let mut rows: Vec<Row> = visible
-            .clone()
-            .map(|index| {
-                row_layout.row(
-                    index,
-                    pos2(
-                        text_rect.left(),
-                        rect.top() + layout.row_top(index) - state.scroll.y,
-                    ),
-                )
-            })
-            .collect();
-        if input_state.widest_document != Some(document.id)
-            || input_state.widest_wrap_column != wrap_column
-            || (visible.start == 0 && visible.end == display.row_count())
-        {
-            input_state.widest_document = Some(document.id);
-            input_state.widest_wrap_column = wrap_column;
-            input_state.widest_line = 0.0;
-        }
-        input_state.widest_line = rows
-            .iter()
-            .map(|row| row.galley.size().x.ceil())
-            .fold(input_state.widest_line, f32::max);
-        let beyond_last_column = painter
-            .layout_no_wrap(
-                " ".repeat(SCROLL_BEYOND_LAST_COLUMN),
-                appearance.font.clone(),
-                appearance.foreground,
-            )
-            .size()
-            .x;
-        let text_width = text_rect.width().max(0.0);
-        let content_width = if wrap_column.is_some() {
-            input_state.widest_line
-        } else {
-            input_state.widest_line + beyond_last_column + VERTICAL_SCROLLBAR_SIZE
-        };
-        let scroll_x_max = (content_width - text_width).max(0.0);
-        #[cfg(feature = "native-host")]
-        let wheel_target_x =
-            (wheel.x != 0.0).then(|| input_state.scroll.x.future(state.scroll.x) - wheel.x);
-        #[cfg(not(feature = "native-host"))]
-        {
-            state.scroll.x -= wheel.x;
-        }
-        if moved
-            && can_reveal_after_restore
-            && let Some(row) = rows.iter().find(|row| row.index == reveal_row)
-        {
-            state.scroll.x = scroll_x_revealing(
-                state.scroll.x,
-                row.caret(reveal_byte.min(row.segment.bytes.end)),
-                text_width,
-            );
-        }
-        state.scroll.x = state.scroll.x.clamp(0.0, scroll_x_max);
-        let horizontal = Scrollbar::new(
-            ScrollAxis::Horizontal,
-            Rect::from_min_max(
-                pos2(
-                    text_rect.left(),
-                    (rect.bottom() - HORIZONTAL_SCROLLBAR_SIZE).max(rect.top()),
-                ),
-                pos2(
-                    text_rect
-                        .right()
-                        .min(rect.right() - VERTICAL_SCROLLBAR_SIZE)
-                        .max(text_rect.left()),
-                    rect.bottom(),
-                ),
-            ),
-            text_width,
-            content_width,
-        );
-        if let Some(scrollbar) = &horizontal {
-            state.scroll.x = scrollbar.drag(&mut input_state, &press, state.scroll.x);
-        }
-        #[cfg(feature = "native-host")]
-        let content_height = {
-            let adjusted = base_content_height
-                + if presentation.options.colors.is_some()
-                    && !presentation.options.scroll_beyond_last_line
-                    && horizontal.is_some()
-                {
-                    HORIZONTAL_SCROLLBAR_SIZE
-                } else {
-                    0.0
+                    presentation.options.scroll_beyond_last_line,
+                );
+                #[cfg(feature = "native-host")]
+                let content_height = {
+                    let width = if wrap_column.is_none() {
+                        input_state.widest_line
+                            + painter
+                                .layout_no_wrap(
+                                    " ".repeat(SCROLL_BEYOND_LAST_COLUMN),
+                                    appearance.font.clone(),
+                                    appearance.foreground,
+                                )
+                                .size()
+                                .x
+                            + VERTICAL_SCROLLBAR_SIZE
+                    } else {
+                        input_state.widest_line
+                    };
+                    base_content_height
+                        + if presentation.options.colors.is_some()
+                            && !presentation.options.scroll_beyond_last_line
+                            && width > text_rect.width()
+                        {
+                            HORIZONTAL_SCROLLBAR_SIZE
+                        } else {
+                            0.0
+                        }
                 };
-            if adjusted != content_height {
-                let previous_y = state.scroll.y;
-                vertical = Scrollbar::new(
+                let scroll_max = (content_height - rect.height()).max(0.0);
+                #[cfg(feature = "native-host")]
+                let formatting_scroll_top = formatting_scroll
+                    .as_ref()
+                    .filter(|request| {
+                        request.revision == document.revision
+                            && request.head
+                                == state.selection.selections[state.selection.primary].head
+                            && request.previous_scroll.y > 0.0
+                    })
+                    .zip(input_state.rendered_viewport.filter(|rendered| {
+                        formatting_scroll.as_ref().is_some_and(|request| {
+                            rendered.revision == request.previous_revision
+                                && rendered.head == request.previous_head
+                                && rendered.scroll_top == request.previous_scroll.y
+                                && (rendered.content_height != content_height
+                                    || rendered.scroll_top != state.scroll.y)
+                        })
+                    }))
+                    .map(|(_, rendered)| {
+                        (state.scroll.y + layout.row_top(head_row(&state, state.selection.primary))
+                            - rendered.cursor_top)
+                            .clamp(0.0, scroll_max)
+                    });
+                #[cfg(not(feature = "native-host"))]
+                let formatting_scroll_top = None;
+                #[cfg(feature = "native-host")]
+                let restored_scroll_top = scroll_restore
+                    .filter(|anchor| anchor.revision == document.revision)
+                    .map(|anchor| {
+                        anchor
+                            .byte
+                            .map_or(state.scroll.y, |byte| {
+                                layout.row_top(display.row_of_byte(&document, byte))
+                                    - anchor.delta_top
+                            })
+                            .clamp(0.0, scroll_max)
+                    });
+                #[cfg(not(feature = "native-host"))]
+                let restored_scroll_top = None;
+                state.scroll.y = restored_scroll_top
+                    .or(formatting_scroll_top)
+                    .or(stable_scroll_top)
+                    .unwrap_or(state.scroll.y)
+                    .min(scroll_max);
+                #[cfg(feature = "native-host")]
+                let sticky_reveal = input_state.sticky.take_fold_reveal();
+                #[cfg(feature = "native-host")]
+                let did_fold_reveal = fold_reveal.is_some() || sticky_reveal.is_some();
+                if let Some(reveal) = fold_reveal {
+                    let primary = state.selection.selections[state.selection.primary];
+                    let row = display.row_of_byte(
+                        &document,
+                        match reveal {
+                            FoldReveal::Head => primary.head,
+                            FoldReveal::SelectionStart => primary.anchor.min(primary.head),
+                            FoldReveal::LineStart(line) => document
+                                .rope
+                                .line_to_byte(line.min(document.rope.len_lines() - 1)),
+                        },
+                    );
+                    if layout.row_top(row) < state.scroll.y
+                        || layout.row_bottom(row) > state.scroll.y + rect.height()
+                    {
+                        state.scroll.y = (layout.row_center(row) - rect.height() / CENTER_DIVISOR)
+                            .clamp(0.0, scroll_max);
+                    }
+                }
+                let moved = document.revision != previous.revision
+                    || state.selection != current.selection
+                    || requested_reveal.is_some();
+                let head = state.selection.selections[state.selection.primary].head;
+                let caret_row = head_row(&state, state.selection.primary);
+                let reveal_byte = requested_reveal.as_ref().map_or(head, |reveal| {
+                    reveal.bytes.end.min(document.rope.len_bytes())
+                });
+                let reveal_row = requested_reveal
+                    .as_ref()
+                    .map_or(caret_row, |_| display.row_of_byte(&document, reveal_byte));
+                let can_reveal_after_restore =
+                    restored_scroll_top.is_none() || requested_reveal.is_some();
+                #[cfg(feature = "native-host")]
+                let can_reveal_after_restore =
+                    can_reveal_after_restore || last_editor_event.is_some();
+                if moved && formatting_scroll_top.is_none() && can_reveal_after_restore {
+                    let top = layout.row_top(reveal_row);
+                    if requested_reveal
+                        .as_ref()
+                        .is_some_and(|reveal| reveal.near_top_if_outside)
+                        && (top < state.scroll.y
+                            || layout.row_bottom(reveal_row) > state.scroll.y + rect.height())
+                    {
+                        const NEAR_TOP_MARGIN_LINES: f32 = 5.0;
+                        const NEAR_TOP_VIEWPORT_RATIO: f32 = 0.2;
+                        let gap = (NEAR_TOP_MARGIN_LINES * appearance.line_height)
+                            .max(rect.height() * NEAR_TOP_VIEWPORT_RATIO);
+                        state.scroll.y = (top - gap)
+                            .max(layout.row_bottom(reveal_row) - rect.height())
+                            .clamp(0.0, scroll_max);
+                    }
+                    if requested_reveal
+                        .as_ref()
+                        .is_some_and(|reveal| reveal.center_if_outside)
+                        && (top < state.scroll.y
+                            || layout.row_bottom(reveal_row) > state.scroll.y + rect.height())
+                    {
+                        state.scroll.y = (layout.row_center(reveal_row)
+                            - rect.height() / CENTER_DIVISOR)
+                            .clamp(0.0, scroll_max);
+                    }
+                    if top < state.scroll.y {
+                        state.scroll.y = top;
+                    }
+                    let bottom = layout.row_bottom(reveal_row);
+                    if bottom > state.scroll.y + rect.height() {
+                        state.scroll.y = (bottom - rect.height()).max(0.0);
+                    }
+                }
+                #[cfg(feature = "native-host")]
+                if let Some((line, index)) = sticky_reveal {
+                    let row = display.row_of_byte(
+                        &document,
+                        document
+                            .rope
+                            .line_to_byte(line.min(document.rope.len_lines() - 1)),
+                    );
+                    state.scroll.y = (layout.row_top(row) - index as f32 * appearance.line_height
+                        + 1.0)
+                        .clamp(0.0, scroll_max);
+                }
+                #[cfg(feature = "native-host")]
+                let minimap_input =
+                    minimap_dimensions
+                        .zip(minimap_rect)
+                        .map(|(dimensions, map_rect)| {
+                            let map_layout = input_state.minimap.layout(
+                                &document,
+                                dimensions,
+                                crate::editor_minimap_layout::MinimapViewport::new(
+                                    display.row_count(),
+                                    f64::from(rect.height()),
+                                    f64::from(appearance.line_height),
+                                    f64::from(state.scroll.y),
+                                    f64::from(content_height),
+                                    presentation.options.scroll_beyond_last_line,
+                                ),
+                            );
+                            input_state.minimap.interact(
+                                ui,
+                                id,
+                                map_rect,
+                                &map_layout,
+                                dimensions,
+                                rect.height(),
+                                appearance.line_height,
+                                display.row_count(),
+                            )
+                        });
+                #[cfg(feature = "native-host")]
+                let location_hovered = location_widget.is_some()
+                    && layout.zone().is_some_and(|zone| {
+                        ui.input(|input| input.pointer.hover_pos())
+                            .is_some_and(|point| {
+                                Rect::from_min_max(
+                                    pos2(rect.left(), rect.top() + zone.start - state.scroll.y),
+                                    pos2(editor_right, rect.top() + zone.end - state.scroll.y),
+                                )
+                                .contains(point)
+                            })
+                    });
+                #[cfg(feature = "native-host")]
+                let (wheel, precise_wheel) = if ui.is_enabled()
+                    && !location_hovered
+                    && !input_state.documentation.contains_pointer(ui)
+                    && !input_state.completion.contains_pointer(ui)
+                    && (response.hovered()
+                        || minimap_input
+                            .as_ref()
+                            .is_some_and(|input| input.response.hovered())
+                        || input_state.sticky.focus_ids().iter().any(|id| {
+                            ui.ctx()
+                                .read_response(*id)
+                                .is_some_and(|response| response.hovered())
+                        })) {
+                    input_state.scroll.wheel(ui)
+                } else {
+                    (Vec2::ZERO, false)
+                };
+                #[cfg(not(feature = "native-host"))]
+                let wheel = if response.hovered() && ui.is_enabled() {
+                    ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta))
+                } else {
+                    Vec2::ZERO
+                };
+                #[cfg(feature = "native-host")]
+                let requested_scroll_y = minimap_input
+                    .as_ref()
+                    .filter(|input| {
+                        !((moved || did_fold_reveal || sticky_reveal.is_some())
+                            && last_editor_event
+                                .zip(input.event_index)
+                                .is_some_and(|(editor, map)| editor > map))
+                    })
+                    .and_then(|input| input.requested_scroll.map(|(scroll, _)| scroll))
+                    .or_else(|| {
+                        if wheel.y != 0.0 {
+                            return Some(input_state.scroll.y.future(state.scroll.y) - wheel.y);
+                        }
+                        (moved || did_fold_reveal || restored_scroll_top.is_some())
+                            .then_some(state.scroll.y)
+                    });
+                #[cfg(not(feature = "native-host"))]
+                {
+                    state.scroll.y = (state.scroll.y - wheel.y).clamp(0.0, scroll_max);
+                }
+                let press = PointerPress {
+                    down: ui.is_enabled()
+                        && response.is_pointer_button_down_on()
+                        && ui.input(|input| input.pointer.primary_down()),
+                    origin: ui.input(|input| input.pointer.press_origin()),
+                    position: response.interact_pointer_pos(),
+                };
+                let was_scrolling = input_state.scrollbar_drag.is_some();
+                let vertical = Scrollbar::new(
                     ScrollAxis::Vertical,
                     Rect::from_min_max(
                         pos2(
@@ -3090,666 +3139,1336 @@ impl NativeEditor {
                         rect.max,
                     ),
                     rect.height(),
-                    adjusted,
+                    content_height,
                 );
+                #[cfg(feature = "native-host")]
+                let mut vertical = vertical;
                 if let Some(scrollbar) = &vertical {
                     state.scroll.y = scrollbar.drag(&mut input_state, &press, state.scroll.y);
                 }
-                let dragging = input_state.scrollbar_drag.is_some();
-                let reveal_from = input_state.scroll.reveal_from;
-                let target = if dragging || reveal_from.is_some() || restored_scroll_top.is_some() {
-                    Some(state.scroll.y)
-                } else {
-                    requested_scroll_y
-                };
-                state.scroll.y = input_state.scroll.y.sample(
-                    ui,
-                    reveal_from.map_or(current.scroll.y, |scroll| scroll.y),
-                    target,
-                    (adjusted - rect.height()).max(0.0),
-                    rect.height(),
-                    !presentation.options.smooth_scrolling
-                        || precise_wheel
-                        || dragging
-                        || (external_scroll && reveal_from.is_none())
-                        || stable_scroll_top.is_some()
-                        || restored_scroll_top.is_some(),
-                );
-                for row in &mut rows {
-                    row.origin.y += previous_y - state.scroll.y;
+                #[cfg(feature = "native-host")]
+                {
+                    let dragging = input_state.scrollbar_drag.is_some();
+                    let reveal_from = input_state.scroll.reveal_from;
+                    let target = if dragging || reveal_from.is_some() {
+                        Some(state.scroll.y)
+                    } else {
+                        requested_scroll_y.or_else(|| {
+                            (external_scroll
+                                || stable_scroll_top.is_some()
+                                || formatting_scroll_top.is_some()
+                                || restored_scroll_top.is_some())
+                            .then_some(state.scroll.y)
+                        })
+                    };
+                    let from = reveal_from.map_or(current.scroll.y, |scroll| scroll.y);
+                    state.scroll.y = input_state.scroll.y.sample(
+                        ui,
+                        from,
+                        target,
+                        scroll_max,
+                        rect.height(),
+                        !presentation.options.smooth_scrolling
+                            || precise_wheel
+                            || dragging
+                            || minimap_input.as_ref().is_some_and(|input| {
+                                input
+                                    .requested_scroll
+                                    .is_some_and(|(_, immediate)| immediate)
+                            })
+                            || (external_scroll && reveal_from.is_none())
+                            || stable_scroll_top.is_some()
+                            || formatting_scroll_top.is_some()
+                            || restored_scroll_top.is_some(),
+                    );
                 }
-            }
-            adjusted
-        };
-        #[cfg(feature = "native-host")]
-        {
-            let dragging = input_state.scrollbar_drag.is_some();
-            let reveal_from = input_state.scroll.reveal_from.take();
-            let target = if dragging || moved || reveal_from.is_some() {
-                Some(state.scroll.x)
-            } else {
-                wheel_target_x.or_else(|| {
-                    (external_scroll
-                        || stable_scroll_top.is_some()
-                        || restored_scroll_top.is_some())
-                    .then_some(state.scroll.x)
-                })
-            };
-            let from = reveal_from.map_or(current.scroll.x, |scroll| scroll.x);
-            state.scroll.x = input_state.scroll.x.sample(
-                ui,
-                from,
-                target,
-                scroll_x_max,
-                text_width,
-                !presentation.options.smooth_scrolling
-                    || precise_wheel
-                    || dragging
-                    || (external_scroll && reveal_from.is_none())
-                    || stable_scroll_top.is_some()
-                    || restored_scroll_top.is_some(),
-            );
-            input_state
-                .scroll
-                .rendered(vec2(state.scroll.x, state.scroll.y));
-        }
-        let scrolling = was_scrolling || input_state.scrollbar_drag.is_some();
-        if !press.down {
-            input_state.scrollbar_drag = None;
-        }
-        for row in &mut rows {
-            row.origin.x -= state.scroll.x;
-        }
-        store.set_view_state(
-            view,
-            state.selection.clone(),
-            state.scroll.clone(),
-            state.folds.clone(),
-        )?;
-        #[cfg(feature = "native-host")]
-        let sticky_layout = sticky_model
-            .as_ref()
-            .map_or_else(Default::default, |model| {
-                let visible = layout.visible_rows(state.scroll.y, rect.height(), 0);
-                let lines = if visible.is_empty() {
+                let visible = layout.visible_rows(state.scroll.y, rect.height(), ROW_OVERSCAN);
+                let visible_lines = if visible.is_empty() {
                     0..0
                 } else {
                     display.segment(&document, visible.start).line
                         ..display.segment(&document, visible.end - 1).line + 1
                 };
-                model.layout(
-                    &taide_native_editor::sticky_model::StickyViewport {
-                        visible_lines: lines,
-                        scroll_top: state.scroll.y,
-                        height: rect.height(),
-                        line_height: appearance.line_height,
-                    },
-                    &hidden_lines(&document.rope, &state.folds),
-                    |line| {
-                        layout.row_top(
-                            display.row_of_byte(&document, document.rope.line_to_byte(line)),
-                        )
-                    },
-                    |line| layout.row_top(display.rows_of_line(line).end),
-                )
-            });
-        #[cfg(feature = "native-host")]
-        let sticky_rect = Rect::from_min_max(
-            rect.min,
-            pos2(
-                (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
-                rect.top() + sticky_layout.height(appearance.line_height),
-            ),
-        );
-        #[cfg(feature = "native-host")]
-        let is_sticky_press = press
-            .origin
-            .is_some_and(|origin| sticky_rect.contains(origin) && sticky_rect.height() > 0.0);
-        #[cfg(not(feature = "native-host"))]
-        let is_sticky_press = false;
-        #[cfg(feature = "native-host")]
-        let code_lens_output = input_state.code_lenses.show(
-            ui,
-            crate::editor_code_lenses::Frame {
-                id,
-                document: &document,
-                display,
-                layout: &layout,
-                rows: &row_layout,
-                appearance,
-                rect,
-                text_rect: Rect::from_min_max(
-                    pos2(text_rect.left(), sticky_rect.bottom()),
-                    text_rect.max,
-                ),
-                scroll: vec2(state.scroll.x, state.scroll.y),
-            },
-            code_lenses.as_ref(),
-        );
-        #[cfg(feature = "native-host")]
-        let is_code_lens_press = press.origin.is_some_and(|origin| {
-            code_lens_output
-                .geometry
-                .zones
-                .iter()
-                .any(|zone| zone.contains(origin))
-        });
-        #[cfg(not(feature = "native-host"))]
-        let is_code_lens_press = false;
-        let fold_placeholder_width = painter
-            .layout_no_wrap(
-                FOLD_PLACEHOLDER.into(),
-                appearance.font.clone(),
-                appearance.foreground,
-            )
-            .size()
-            .x
-            + FOLD_PLACEHOLDER_MARGIN_EM * appearance.font.size;
-        let fold_target = |position: Pos2| {
-            if !has_folding || !rect.contains(position) {
-                return None;
-            }
-            #[cfg(feature = "native-host")]
-            if sticky_rect.height() > 0.0 && sticky_rect.contains(position) {
-                return None;
-            }
-            let row = rows.iter().find(|row| {
-                (row.origin.y..row.origin.y + appearance.line_height).contains(&position.y)
-            })?;
-            let is_on_control = gutter.fold_click_zone(rect.left()).contains(position.x);
-            let is_on_folded_end = row.segment.ends_folded
-                && text_rect.contains(position)
-                && row.byte_at(position) == row.segment.bytes.end
-                && position.x < row.fold_placeholder_left(appearance) + fold_placeholder_width;
-            (is_on_control || is_on_folded_end).then_some(FoldPress {
-                line: row.segment.line,
-                is_on_control,
-            })
-        };
-        let (is_fold_button_pressed, is_fold_button_released, is_middle_released) =
-            ui.input(|input| {
-                let pointer = &input.pointer;
-                (
-                    pointer.button_pressed(PointerButton::Primary)
-                        || pointer.button_pressed(PointerButton::Middle),
-                    pointer.button_released(PointerButton::Primary)
-                        || pointer.button_released(PointerButton::Middle),
-                    pointer.button_released(PointerButton::Middle),
-                )
-            });
-        #[cfg(feature = "native-host")]
-        let problem_rect = layout.zone().map(|zone| {
-            Rect::from_min_max(
-                pos2(rect.left(), rect.top() + zone.start - state.scroll.y),
-                pos2(editor_right, rect.top() + zone.end - state.scroll.y),
-            )
-        });
-        #[cfg(feature = "native-host")]
-        let is_problem_press = link_pointer
-            || problem_rect
-                .is_some_and(|rect| press.origin.is_some_and(|point| rect.contains(point)));
-        #[cfg(not(feature = "native-host"))]
-        let is_problem_press = false;
-        #[cfg(feature = "native-host")]
-        let is_code_action_press = !rename_active
-            && ui.is_enabled()
-            && ui.input(|input| input.raw.focused)
-            && ui.memory(|memory| memory.has_focus(id))
-            && code_actions.as_ref().is_some_and(|(provider, _)| {
-                let Some(session) = provider.current(store, view) else {
-                    return false;
-                };
-                !session.menu_open
-                    && session
-                        .actions
-                        .iter()
-                        .any(|action| action.disabled.is_none())
-                    && session.bulb.is_some_and(|bulb| {
-                        crate::editor_geometry::caret_rect(
-                            &rows,
-                            rect,
-                            appearance.line_height,
-                            bulb.anchor,
-                        )
-                        .is_some_and(|anchor| {
-                            let bulb_rect = crate::editor_code_actions::bulb_rect(
-                                anchor,
-                                bulb.gutter.then_some(rect.left()),
-                            );
-                            press
-                                .origin
-                                .is_some_and(|origin| bulb_rect.contains(origin))
-                        })
-                    })
-            });
-        #[cfg(not(feature = "native-host"))]
-        let is_code_action_press = false;
-        if is_fold_button_pressed {
-            input_state.fold_press = press
-                .origin
-                .filter(|_| {
-                    !is_code_action_press
-                        && !is_code_lens_press
-                        && ui.is_enabled()
-                        && response.is_pointer_button_down_on()
-                })
-                .and_then(&fold_target);
-        }
-        let fold_press = input_state.fold_press;
-        if is_fold_button_released {
-            input_state.fold_press = None;
-        }
-        if !scrolling
-            && !is_sticky_press
-            && !is_problem_press
-            && !is_code_action_press
-            && !is_code_lens_press
-            && !fold_press.is_some_and(|press| press.is_on_control)
-            && (press.down || response.clicked() || response.drag_started() || response.dragged())
-            && let Some(pointer) = response.interact_pointer_pos()
-            && press.origin.is_none_or(|origin| {
-                origin.x >= text_rect.left() || gutter.is_line_number(rect.left(), origin.x)
-            })
-            && !rows.is_empty()
-        {
-            let target = layout
-                .row_at(pointer.y - rect.top() + state.scroll.y)
-                .min(display.row_count() - 1);
-            let row_at = |index| {
-                row_layout.row(
-                    index,
-                    pos2(
-                        text_rect.left() - state.scroll.x,
-                        rect.top() + layout.row_top(index) - state.scroll.y,
+                let decorations = frame_decorations(&document, &tracked, visible_lines);
+                let row_layout = RowLayout {
+                    painter: &painter,
+                    document: &document,
+                    display,
+                    appearance,
+                    half_leading: half_leading(&painter, appearance),
+                    tab_size: indent.tab_size,
+                    tokens,
+                    #[cfg(feature = "native-host")]
+                    preview_styles: &preview.styles,
+                    #[cfg(feature = "native-host")]
+                    preview_colors: presentation.options.completion_colors.map_or_else(
+                        || {
+                            crate::editor_completion::PreviewColors::for_dark_mode(
+                                ui.visuals().dark_mode,
+                            )
+                        },
+                        |colors| colors.preview,
                     ),
-                )
-            };
-            let row = row_at(target);
-            {
-                let head = row.byte_at(pointer);
-                let (pressed, modifiers, time) = ui.input(|input| {
-                    (
-                        input.pointer.button_pressed(PointerButton::Primary),
-                        input.modifiers,
-                        input.time,
-                    )
-                });
-                let options = ui.ctx().options(|options| options.input_options);
-                let input = PointerInput {
-                    pressed,
-                    down: press.down,
-                    head,
-                    row: target,
-                    position: pointer,
-                    modifiers,
-                    time,
-                    max_click_dist: options.max_click_dist,
-                    max_double_click_delay: options.max_double_click_delay,
-                    gutter: gutter.is_line_number(rect.left(), pointer.x),
+                    #[cfg(feature = "native-host")]
+                    hint_colors: inlay_hints
+                        .as_ref()
+                        .filter(|hints| hints.describes(&document))
+                        .map(|hints| hints.colors),
+                    bold_family: registered_family(ui, presentation.options.bold_family.as_ref()),
+                    decorations: &decorations,
+                    #[cfg(feature = "native-host")]
+                    brackets: bracket_model
+                        .as_deref()
+                        .zip(presentation.options.bracket_colors.as_ref())
+                        .filter(|_| presentation.options.bracket_pair_colorization),
+                    #[cfg(feature = "native-host")]
+                    semantic: semantic
+                        .as_ref()
+                        .map(|(layer, overlay)| (&**layer, &*overlay.styles)),
                 };
-                if let Some(selection) = input_state.pointer_selection.update(
-                    &document,
-                    &state.selection,
-                    input,
-                    row_at,
-                    |byte| display.row_of_byte(&document, byte),
-                    language,
-                ) {
-                    state.selection = selection;
-                    state.wrap_affinities = (display.row_of_byte(&document, head) != row.index)
-                        .then(|| WrapAffinities {
-                            revision: document.revision,
-                            heads_at_row_end: state
-                                .selection
-                                .selections
-                                .iter()
-                                .map(|selection| selection.head == head)
-                                .collect(),
-                        });
-                    state.composition = None;
-                    input_state.ime_revision = None;
-                    store.set_composition(view, None)?;
-                    ui.memory_mut(|memory| memory.interrupt_ime());
-                    store.break_undo_group(document.id)?;
-                    store.set_view_state(
-                        view,
-                        state.selection.clone(),
-                        state.scroll.clone(),
-                        state.folds.clone(),
-                    )?;
-                    store.set_wrap_affinities(view, state.wrap_affinities.clone())?;
-                }
-            }
-        }
-        if is_fold_button_released
-            && let Some(pressed) = fold_press
-            && ui
-                .input(|input| input.pointer.interact_pos())
-                .and_then(&fold_target)
-                == Some(pressed)
-        {
-            let modifiers = ui.input(|input| input.modifiers);
-            let toggle = if modifiers.alt {
-                FoldToggle::Surrounding
-            } else if modifiers.shift || is_middle_released {
-                FoldToggle::Recursive
-            } else {
-                FoldToggle::Region
-            };
-            let click = FoldClick {
-                line: pressed.line,
-                is_on_control: pressed.is_on_control,
-                toggle,
-            };
-            if click_fold(store, view, &fold_regions, click)? {
-                input_state.clicked_fold_line = Some(pressed.line);
-                ui.ctx().request_repaint();
-            }
-        }
-        let text_painter = painter.with_clip_rect(text_rect);
-        let layers = Layers {
-            painter: &painter,
-            text_painter: &text_painter,
-            rect,
-            text_rect,
-            gutter,
-            appearance,
-            decorations: &decorations,
-            #[cfg(feature = "native-host")]
-            gutter_backgrounds: &extras.gutter_backgrounds,
-            #[cfg(not(feature = "native-host"))]
-            gutter_backgrounds: &[],
-            #[cfg(feature = "native-host")]
-            line_end_fills: &extras.line_end_fills,
-            #[cfg(not(feature = "native-host"))]
-            line_end_fills: &[],
-        };
-        let primary = state.selection.selections[state.selection.primary];
-        #[cfg(feature = "native-host")]
-        let bracket_matches = bracket_model.as_deref().map_or_else(Vec::new, |model| {
-            let focused = ui.is_enabled()
-                && (response.has_focus()
-                    || presentation.options.bracket_widget_focus
-                    || ui.memory(|memory| {
-                        input_state
-                            .sticky
-                            .focus_ids()
-                            .iter()
-                            .any(|id| memory.has_focus(*id))
-                    }));
-            crate::editor_brackets::matching_brackets(model, &state.selection, focused)
-        });
-        let head_rows: Vec<usize> = (0..state.selection.selections.len())
-            .map(|selection| head_row(&state, selection))
-            .collect();
-        let primary_row = head_rows[state.selection.primary];
-        let carets = Carets {
-            selections: &state.selection,
-            head_rows: &head_rows,
-            primary_row,
-            primary_line: display.segment(&document, primary_row).line,
-            focused: focused && {
-                #[cfg(feature = "native-host")]
+                let mut rows: Vec<Row> = visible
+                    .clone()
+                    .map(|index| {
+                        row_layout.row(
+                            index,
+                            pos2(
+                                text_rect.left(),
+                                rect.top() + layout.row_top(index) - state.scroll.y,
+                            ),
+                        )
+                    })
+                    .collect();
+                if input_state.widest_document != Some(document.id)
+                    || input_state.widest_wrap_column != wrap_column
+                    || (visible.start == 0 && visible.end == display.row_count())
                 {
-                    presentation.options.cursor_style == CursorStyle::LineThin
-                        && presentation.options.cursor_blinking == CursorBlinking::Solid
-                        && !presentation.options.smooth_caret
-                        && presentation.options.colors.is_none()
+                    input_state.widest_document = Some(document.id);
+                    input_state.widest_wrap_column = wrap_column;
+                    input_state.widest_line = 0.0;
                 }
+                input_state.widest_line = rows
+                    .iter()
+                    .map(|row| row.galley.size().x.ceil())
+                    .fold(input_state.widest_line, f32::max);
+                let beyond_last_column = painter
+                    .layout_no_wrap(
+                        " ".repeat(SCROLL_BEYOND_LAST_COLUMN),
+                        appearance.font.clone(),
+                        appearance.foreground,
+                    )
+                    .size()
+                    .x;
+                let text_width = text_rect.width().max(0.0);
+                let content_width = if wrap_column.is_some() {
+                    input_state.widest_line
+                } else {
+                    input_state.widest_line + beyond_last_column + VERTICAL_SCROLLBAR_SIZE
+                };
+                let scroll_x_max = (content_width - text_width).max(0.0);
+                #[cfg(feature = "native-host")]
+                let wheel_target_x =
+                    (wheel.x != 0.0).then(|| input_state.scroll.x.future(state.scroll.x) - wheel.x);
                 #[cfg(not(feature = "native-host"))]
                 {
-                    true
+                    state.scroll.x -= wheel.x;
                 }
-            },
-        };
-        layers.background();
-        #[cfg(feature = "native-host")]
-        if !presentation.options.rulers.is_empty() || bracket_model.is_some() {
-            for row in &rows {
-                layers.row_background(row, &carets);
-            }
-            crate::editor_display::rulers(
-                &text_painter,
-                text_rect,
-                vec2(state.scroll.x, state.scroll.y),
-                content_height.max(rect.height()),
-                appearance,
-                &presentation.options,
-            );
-            if let Some(model) = bracket_model.as_deref() {
-                crate::editor_brackets::paint_guides(
-                    &text_painter,
-                    crate::editor_brackets::GuideFrame {
-                        document: &document,
-                        display,
-                        rows: &rows,
-                        model,
-                        primary: primary.head,
-                        tab_size: indent.tab_size,
-                        appearance,
-                        options: &presentation.options,
-                    },
-                );
-                if let Some(colors) = presentation.options.bracket_colors.as_ref() {
-                    crate::editor_brackets::paint_matching(
-                        &text_painter,
-                        &rows,
-                        &bracket_matches,
-                        colors,
-                        appearance.line_height,
+                if moved
+                    && can_reveal_after_restore
+                    && let Some(row) = rows.iter().find(|row| row.index == reveal_row)
+                {
+                    state.scroll.x = scroll_x_revealing(
+                        state.scroll.x,
+                        row.caret(reveal_byte.min(row.segment.bytes.end)),
+                        text_width,
                     );
                 }
-            }
-            for row in &rows {
-                crate::editor_display::whitespace(
-                    &text_painter,
-                    row,
-                    &document,
-                    &state.selection,
-                    appearance,
-                    &presentation.options,
+                state.scroll.x = state.scroll.x.clamp(0.0, scroll_x_max);
+                let horizontal = Scrollbar::new(
+                    ScrollAxis::Horizontal,
+                    Rect::from_min_max(
+                        pos2(
+                            text_rect.left(),
+                            (rect.bottom() - HORIZONTAL_SCROLLBAR_SIZE).max(rect.top()),
+                        ),
+                        pos2(
+                            text_rect
+                                .right()
+                                .min(rect.right() - VERTICAL_SCROLLBAR_SIZE)
+                                .max(text_rect.left()),
+                            rect.bottom(),
+                        ),
+                    ),
+                    text_width,
+                    content_width,
                 );
-                layers.row_content(row, &carets);
-            }
-        } else {
-            for row in &rows {
-                layers.row(row, &carets);
-                crate::editor_display::whitespace(
-                    &text_painter,
-                    row,
-                    &document,
-                    &state.selection,
-                    appearance,
-                    &presentation.options,
-                );
-            }
-        }
-        #[cfg(not(feature = "native-host"))]
-        for row in &rows {
-            layers.row(row, &carets);
-        }
-        #[cfg(feature = "native-host")]
-        for (index, view) in display.preview_views().iter().enumerate() {
-            let Some(zone) = layout.additional_zone(index) else {
-                continue;
-            };
-            let source_start = document.rope.line_to_byte(view.line);
-            for (line_index, line) in view.additional.iter().enumerate() {
-                let y = rect.top() + zone.start + line_index as f32 * appearance.line_height
-                    - state.scroll.y;
-                if y + appearance.line_height <= rect.top() || y >= rect.bottom() {
-                    continue;
+                if let Some(scrollbar) = &horizontal {
+                    state.scroll.x = scrollbar.drag(&mut input_state, &press, state.scroll.x);
                 }
-                let mut text = RowText::additional(
-                    line,
-                    source_start,
-                    RowColumns {
-                        tab_size: indent.tab_size,
-                        start_column: 0.0,
-                        indent_columns: 0,
-                    },
-                    appearance.foreground,
-                );
-                if let Some(tokens) = tokens {
-                    text.highlight(RowTokens {
-                        spans: tokens.lines.spans(view.line),
-                        styles: tokens.styles,
-                        row_start_byte: 0,
-                    });
-                }
-                let preview_tokens = preview
-                    .styles
-                    .get(index)
-                    .filter(|style| !style.short)
-                    .and_then(|style| {
-                        style.tokens.as_deref().map(|tokens| RowTokens {
-                            spans: tokens.lines.spans(style.additional_start + line_index),
-                            styles: &tokens.styles,
-                            row_start_byte: 0,
-                        })
-                    });
-                let is_syntax_highlighted =
-                    !preview.styles.get(index).is_some_and(|style| style.short);
-                let foreground = if is_syntax_highlighted {
-                    appearance
-                        .foreground
-                        .gamma_multiply(crate::editor_geometry::PREVIEW_OPACITY)
-                } else {
-                    row_layout.preview_colors.foreground
+                #[cfg(feature = "native-host")]
+                let content_height = {
+                    let adjusted = base_content_height
+                        + if presentation.options.colors.is_some()
+                            && !presentation.options.scroll_beyond_last_line
+                            && horizontal.is_some()
+                        {
+                            HORIZONTAL_SCROLLBAR_SIZE
+                        } else {
+                            0.0
+                        };
+                    if adjusted != content_height {
+                        let previous_y = state.scroll.y;
+                        vertical = Scrollbar::new(
+                            ScrollAxis::Vertical,
+                            Rect::from_min_max(
+                                pos2(
+                                    (rect.right() - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
+                                    rect.top(),
+                                ),
+                                rect.max,
+                            ),
+                            rect.height(),
+                            adjusted,
+                        );
+                        if let Some(scrollbar) = &vertical {
+                            state.scroll.y =
+                                scrollbar.drag(&mut input_state, &press, state.scroll.y);
+                        }
+                        let dragging = input_state.scrollbar_drag.is_some();
+                        let reveal_from = input_state.scroll.reveal_from;
+                        let target =
+                            if dragging || reveal_from.is_some() || restored_scroll_top.is_some() {
+                                Some(state.scroll.y)
+                            } else {
+                                requested_scroll_y
+                            };
+                        state.scroll.y = input_state.scroll.y.sample(
+                            ui,
+                            reveal_from.map_or(current.scroll.y, |scroll| scroll.y),
+                            target,
+                            (adjusted - rect.height()).max(0.0),
+                            rect.height(),
+                            !presentation.options.smooth_scrolling
+                                || precise_wheel
+                                || dragging
+                                || (external_scroll && reveal_from.is_none())
+                                || stable_scroll_top.is_some()
+                                || restored_scroll_top.is_some(),
+                        );
+                        for row in &mut rows {
+                            row.origin.y += previous_y - state.scroll.y;
+                        }
+                    }
+                    adjusted
                 };
-                text.style_injections(foreground, preview_tokens, is_syntax_highlighted);
-                text.injection_background = row_layout.preview_colors.background;
-                text.injection_border = row_layout.preview_colors.border;
-                text.injection_foreground = row_layout.preview_colors.foreground;
-                if preview.styles.get(index).is_some_and(|style| style.short) {
-                    text.injection_dotted.clone_from(&text.injected);
+                #[cfg(feature = "native-host")]
+                {
+                    let dragging = input_state.scrollbar_drag.is_some();
+                    let reveal_from = input_state.scroll.reveal_from.take();
+                    let target = if dragging || moved || reveal_from.is_some() {
+                        Some(state.scroll.x)
+                    } else {
+                        wheel_target_x.or_else(|| {
+                            (external_scroll
+                                || stable_scroll_top.is_some()
+                                || restored_scroll_top.is_some())
+                            .then_some(state.scroll.x)
+                        })
+                    };
+                    let from = reveal_from.map_or(current.scroll.x, |scroll| scroll.x);
+                    state.scroll.x = input_state.scroll.x.sample(
+                        ui,
+                        from,
+                        target,
+                        scroll_x_max,
+                        text_width,
+                        !presentation.options.smooth_scrolling
+                            || precise_wheel
+                            || dragging
+                            || (external_scroll && reveal_from.is_none())
+                            || stable_scroll_top.is_some()
+                            || restored_scroll_top.is_some(),
+                    );
+                    input_state
+                        .scroll
+                        .rendered(vec2(state.scroll.x, state.scroll.y));
                 }
-                let galley = text_painter
-                    .layout_job(text.styled_layout_job(&appearance.font, row_layout.bold_family));
-                input_state.widest_line = input_state.widest_line.max(galley.size().x.ceil());
-                let origin = pos2(
-                    text_rect.left() - state.scroll.x,
-                    y + row_layout.half_leading,
+                let scrolling = was_scrolling || input_state.scrollbar_drag.is_some();
+                if !press.down {
+                    input_state.scrollbar_drag = None;
+                }
+                for row in &mut rows {
+                    row.origin.x -= state.scroll.x;
+                }
+                let mut writes = vec![ViewWrite::State {
+                    selection: state.selection.clone(),
+                    scroll: state.scroll.clone(),
+                    folds: state.folds.clone(),
+                }];
+                #[cfg(feature = "native-host")]
+                let sticky_layout = sticky_model
+                    .as_ref()
+                    .map_or_else(Default::default, |model| {
+                        let visible = layout.visible_rows(state.scroll.y, rect.height(), 0);
+                        let lines = if visible.is_empty() {
+                            0..0
+                        } else {
+                            display.segment(&document, visible.start).line
+                                ..display.segment(&document, visible.end - 1).line + 1
+                        };
+                        model.layout(
+                            &taide_native_editor::sticky_model::StickyViewport {
+                                visible_lines: lines,
+                                scroll_top: state.scroll.y,
+                                height: rect.height(),
+                                line_height: appearance.line_height,
+                            },
+                            &hidden_lines(&document.rope, &state.folds),
+                            |line| {
+                                layout.row_top(
+                                    display
+                                        .row_of_byte(&document, document.rope.line_to_byte(line)),
+                                )
+                            },
+                            |line| layout.row_top(display.rows_of_line(line).end),
+                        )
+                    });
+                #[cfg(feature = "native-host")]
+                let sticky_rect = Rect::from_min_max(
+                    rect.min,
+                    pos2(
+                        (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
+                        rect.top() + sticky_layout.height(appearance.line_height),
+                    ),
                 );
-                text_painter.galley(origin, galley.clone(), appearance.foreground);
-                text.paint_injections(&text_painter, origin, &galley);
-            }
-        }
-        #[cfg(feature = "native-host")]
-        if presentation.options.cursor_style != CursorStyle::LineThin
-            || presentation.options.cursor_blinking != CursorBlinking::Solid
-            || presentation.options.smooth_caret
-            || presentation.options.colors.is_some()
-        {
-            input_state.caret.paint(
-                ui,
-                &text_painter,
-                crate::editor_caret::CaretFrame {
-                    document: &document,
+                #[cfg(feature = "native-host")]
+                let is_sticky_press = press.origin.is_some_and(|origin| {
+                    sticky_rect.contains(origin) && sticky_rect.height() > 0.0
+                });
+                #[cfg(not(feature = "native-host"))]
+                let is_sticky_press = false;
+                #[cfg(feature = "native-host")]
+                let code_lens_output = input_state.code_lenses.show(
+                    ui,
+                    crate::editor_code_lenses::Frame {
+                        id,
+                        document: &document,
+                        display,
+                        layout: &layout,
+                        rows: &row_layout,
+                        appearance,
+                        rect,
+                        text_rect: Rect::from_min_max(
+                            pos2(text_rect.left(), sticky_rect.bottom()),
+                            text_rect.max,
+                        ),
+                        scroll: vec2(state.scroll.x, state.scroll.y),
+                    },
+                    code_lenses.as_ref(),
+                );
+                #[cfg(feature = "native-host")]
+                let is_code_lens_press = press.origin.is_some_and(|origin| {
+                    code_lens_output
+                        .geometry
+                        .zones
+                        .iter()
+                        .any(|zone| zone.contains(origin))
+                });
+                #[cfg(not(feature = "native-host"))]
+                let is_code_lens_press = false;
+                let fold_placeholder_width = painter
+                    .layout_no_wrap(
+                        FOLD_PLACEHOLDER.into(),
+                        appearance.font.clone(),
+                        appearance.foreground,
+                    )
+                    .size()
+                    .x
+                    + FOLD_PLACEHOLDER_MARGIN_EM * appearance.font.size;
+                let fold_target = |position: Pos2| {
+                    if !has_folding || !rect.contains(position) {
+                        return None;
+                    }
+                    #[cfg(feature = "native-host")]
+                    if sticky_rect.height() > 0.0 && sticky_rect.contains(position) {
+                        return None;
+                    }
+                    let row = rows.iter().find(|row| {
+                        (row.origin.y..row.origin.y + appearance.line_height).contains(&position.y)
+                    })?;
+                    let is_on_control = gutter.fold_click_zone(rect.left()).contains(position.x);
+                    let is_on_folded_end = row.segment.ends_folded
+                        && text_rect.contains(position)
+                        && row.byte_at(position) == row.segment.bytes.end
+                        && position.x
+                            < row.fold_placeholder_left(appearance) + fold_placeholder_width;
+                    (is_on_control || is_on_folded_end).then_some(FoldPress {
+                        line: row.segment.line,
+                        is_on_control,
+                    })
+                };
+                let (is_fold_button_pressed, is_fold_button_released, is_middle_released) = ui
+                    .input(|input| {
+                        let pointer = &input.pointer;
+                        (
+                            pointer.button_pressed(PointerButton::Primary)
+                                || pointer.button_pressed(PointerButton::Middle),
+                            pointer.button_released(PointerButton::Primary)
+                                || pointer.button_released(PointerButton::Middle),
+                            pointer.button_released(PointerButton::Middle),
+                        )
+                    });
+                #[cfg(feature = "native-host")]
+                let problem_rect = layout.zone().map(|zone| {
+                    Rect::from_min_max(
+                        pos2(rect.left(), rect.top() + zone.start - state.scroll.y),
+                        pos2(editor_right, rect.top() + zone.end - state.scroll.y),
+                    )
+                });
+                #[cfg(feature = "native-host")]
+                let is_problem_press = link_pointer
+                    || problem_rect
+                        .is_some_and(|rect| press.origin.is_some_and(|point| rect.contains(point)));
+                #[cfg(not(feature = "native-host"))]
+                let is_problem_press = false;
+                #[cfg(feature = "native-host")]
+                let is_code_action_press = !rename_active
+                    && ui.is_enabled()
+                    && ui.input(|input| input.raw.focused)
+                    && ui.memory(|memory| memory.has_focus(id))
+                    && code_actions.as_ref().is_some_and(|(provider, _)| {
+                        let Some(session) = provider.current(store, view) else {
+                            return false;
+                        };
+                        !session.menu_open
+                            && session
+                                .actions
+                                .iter()
+                                .any(|action| action.disabled.is_none())
+                            && session.bulb.is_some_and(|bulb| {
+                                crate::editor_geometry::caret_rect(
+                                    &rows,
+                                    rect,
+                                    appearance.line_height,
+                                    bulb.anchor,
+                                )
+                                .is_some_and(|anchor| {
+                                    let bulb_rect = crate::editor_code_actions::bulb_rect(
+                                        anchor,
+                                        bulb.gutter.then_some(rect.left()),
+                                    );
+                                    press
+                                        .origin
+                                        .is_some_and(|origin| bulb_rect.contains(origin))
+                                })
+                            })
+                    });
+                #[cfg(not(feature = "native-host"))]
+                let is_code_action_press = false;
+                if is_fold_button_pressed {
+                    input_state.fold_press = press
+                        .origin
+                        .filter(|_| {
+                            !is_code_action_press
+                                && !is_code_lens_press
+                                && ui.is_enabled()
+                                && response.is_pointer_button_down_on()
+                        })
+                        .and_then(&fold_target);
+                }
+                let fold_press = input_state.fold_press;
+                if is_fold_button_released {
+                    input_state.fold_press = None;
+                }
+                if !scrolling
+                    && !is_sticky_press
+                    && !is_problem_press
+                    && !is_code_action_press
+                    && !is_code_lens_press
+                    && !fold_press.is_some_and(|press| press.is_on_control)
+                    && (press.down
+                        || response.clicked()
+                        || response.drag_started()
+                        || response.dragged())
+                    && let Some(pointer) = response.interact_pointer_pos()
+                    && press.origin.is_none_or(|origin| {
+                        origin.x >= text_rect.left() || gutter.is_line_number(rect.left(), origin.x)
+                    })
+                    && !rows.is_empty()
+                {
+                    let target = layout
+                        .row_at(pointer.y - rect.top() + state.scroll.y)
+                        .min(display.row_count() - 1);
+                    let row_at = |index| {
+                        row_layout.row(
+                            index,
+                            pos2(
+                                text_rect.left() - state.scroll.x,
+                                rect.top() + layout.row_top(index) - state.scroll.y,
+                            ),
+                        )
+                    };
+                    let row = row_at(target);
+                    {
+                        let head = row.byte_at(pointer);
+                        let (pressed, modifiers, time) = ui.input(|input| {
+                            (
+                                input.pointer.button_pressed(PointerButton::Primary),
+                                input.modifiers,
+                                input.time,
+                            )
+                        });
+                        let options = ui.ctx().options(|options| options.input_options);
+                        let input = PointerInput {
+                            pressed,
+                            down: press.down,
+                            head,
+                            row: target,
+                            position: pointer,
+                            modifiers,
+                            time,
+                            max_click_dist: options.max_click_dist,
+                            max_double_click_delay: options.max_double_click_delay,
+                            gutter: gutter.is_line_number(rect.left(), pointer.x),
+                        };
+                        if let Some(selection) = input_state.pointer_selection.update(
+                            &document,
+                            &state.selection,
+                            input,
+                            row_at,
+                            |byte| display.row_of_byte(&document, byte),
+                            language,
+                        ) {
+                            state.selection = selection;
+                            state.wrap_affinities = (display.row_of_byte(&document, head)
+                                != row.index)
+                                .then(|| WrapAffinities {
+                                    revision: document.revision,
+                                    heads_at_row_end: state
+                                        .selection
+                                        .selections
+                                        .iter()
+                                        .map(|selection| selection.head == head)
+                                        .collect(),
+                                });
+                            state.composition = None;
+                            input_state.ime_revision = None;
+                            ui.memory_mut(|memory| memory.interrupt_ime());
+                            writes.push(ViewWrite::Pointer {
+                                document: document.id,
+                                selection: state.selection.clone(),
+                                scroll: state.scroll.clone(),
+                                folds: state.folds.clone(),
+                                wrap_affinities: state.wrap_affinities.clone(),
+                            });
+                        }
+                    }
+                }
+                if is_fold_button_released
+                    && let Some(pressed) = fold_press
+                    && ui
+                        .input(|input| input.pointer.interact_pos())
+                        .and_then(&fold_target)
+                        == Some(pressed)
+                {
+                    let modifiers = ui.input(|input| input.modifiers);
+                    let toggle = if modifiers.alt {
+                        FoldToggle::Surrounding
+                    } else if modifiers.shift || is_middle_released {
+                        FoldToggle::Recursive
+                    } else {
+                        FoldToggle::Region
+                    };
+                    writes.push(ViewWrite::Fold {
+                        click: FoldClick {
+                            line: pressed.line,
+                            is_on_control: pressed.is_on_control,
+                            toggle,
+                        },
+                    });
+                }
+                let text_painter = painter.with_clip_rect(text_rect);
+                let layers = Layers {
+                    painter: &painter,
+                    text_painter: &text_painter,
+                    rect,
+                    text_rect,
+                    gutter,
+                    appearance,
+                    decorations: &decorations,
+                    #[cfg(feature = "native-host")]
+                    gutter_backgrounds: &extras.gutter_backgrounds,
+                    #[cfg(not(feature = "native-host"))]
+                    gutter_backgrounds: &[],
+                    #[cfg(feature = "native-host")]
+                    line_end_fills: &extras.line_end_fills,
+                    #[cfg(not(feature = "native-host"))]
+                    line_end_fills: &[],
+                };
+                let primary = state.selection.selections[state.selection.primary];
+                #[cfg(feature = "native-host")]
+                let bracket_matches = bracket_model.as_deref().map_or_else(Vec::new, |model| {
+                    let focused = ui.is_enabled()
+                        && (response.has_focus()
+                            || presentation.options.bracket_widget_focus
+                            || ui.memory(|memory| {
+                                input_state
+                                    .sticky
+                                    .focus_ids()
+                                    .iter()
+                                    .any(|id| memory.has_focus(*id))
+                            }));
+                    crate::editor_brackets::matching_brackets(model, &state.selection, focused)
+                });
+                let head_rows: Vec<usize> = (0..state.selection.selections.len())
+                    .map(|selection| head_row(&state, selection))
+                    .collect();
+                let primary_row = head_rows[state.selection.primary];
+                let carets = Carets {
                     selections: &state.selection,
                     head_rows: &head_rows,
-                    rows: &rows,
-                    appearance,
-                    options: &presentation.options,
-                    scroll: vec2(state.scroll.x, state.scroll.y),
-                    origin: text_rect.min,
-                    focused: focused && ui.is_enabled(),
-                    composing: state.composition.is_some(),
-                },
-            )?;
-        }
-        let time = ui.input(|input| input.time);
-        if has_folding && let Some(paint) = fold_controls.as_deref_mut() {
-            let gutter_rect = Rect::from_min_max(rect.min, pos2(text_rect.left(), rect.bottom()));
-            let is_gutter_hovered = ui.is_enabled()
-                && response
-                    .hover_pos()
-                    .is_some_and(|pointer| gutter_rect.contains(pointer));
-            let (opacity, is_fading) = input_state
-                .fold_control_fade
-                .sample(is_gutter_hovered, time);
-            if is_fading {
-                ui.ctx().request_repaint();
-            }
-            let model = FoldingModel::with_manual(
-                &fold_regions,
-                &document,
-                &state.folds,
-                &state.manual_folds,
-            );
-            let color = ui.visuals().weak_text_color();
-            let clip = ui.clip_rect();
-            ui.set_clip_rect(gutter_rect.intersect(clip));
-            for row in rows.iter().filter(|row| !row.segment.is_continuation) {
-                let (chevron_rotation, color) = match model.header(row.segment.line) {
-                    Some(true) => (COLLAPSED_CHEVRON_ROTATION, color),
-                    Some(false) if opacity > 0.0 => {
-                        (EXPANDED_CHEVRON_ROTATION, color.gamma_multiply(opacity))
-                    }
-                    _ => continue,
+                    primary_row,
+                    primary_line: display.segment(&document, primary_row).line,
+                    focused: focused && {
+                        #[cfg(feature = "native-host")]
+                        {
+                            presentation.options.cursor_style == CursorStyle::LineThin
+                                && presentation.options.cursor_blinking == CursorBlinking::Solid
+                                && !presentation.options.smooth_caret
+                                && presentation.options.colors.is_none()
+                        }
+                        #[cfg(not(feature = "native-host"))]
+                        {
+                            true
+                        }
+                    },
                 };
-                paint(
-                    ui,
-                    FoldControl {
-                        rect: gutter.fold_control_rect(rect.left(), row, appearance),
-                        chevron_rotation,
-                        color,
+                layers.background();
+                #[cfg(feature = "native-host")]
+                if !presentation.options.rulers.is_empty() || bracket_model.is_some() {
+                    for row in &rows {
+                        layers.row_background(row, &carets);
+                    }
+                    crate::editor_display::rulers(
+                        &text_painter,
+                        text_rect,
+                        vec2(state.scroll.x, state.scroll.y),
+                        content_height.max(rect.height()),
+                        appearance,
+                        &presentation.options,
+                    );
+                    if let Some(model) = bracket_model.as_deref() {
+                        crate::editor_brackets::paint_guides(
+                            &text_painter,
+                            crate::editor_brackets::GuideFrame {
+                                document: &document,
+                                display,
+                                rows: &rows,
+                                model,
+                                primary: primary.head,
+                                tab_size: indent.tab_size,
+                                appearance,
+                                options: &presentation.options,
+                            },
+                        );
+                        if let Some(colors) = presentation.options.bracket_colors.as_ref() {
+                            crate::editor_brackets::paint_matching(
+                                &text_painter,
+                                &rows,
+                                &bracket_matches,
+                                colors,
+                                appearance.line_height,
+                            );
+                        }
+                    }
+                    for row in &rows {
+                        crate::editor_display::whitespace(
+                            &text_painter,
+                            row,
+                            &document,
+                            &state.selection,
+                            appearance,
+                            &presentation.options,
+                        );
+                        layers.row_content(row, &carets);
+                    }
+                } else {
+                    for row in &rows {
+                        layers.row(row, &carets);
+                        crate::editor_display::whitespace(
+                            &text_painter,
+                            row,
+                            &document,
+                            &state.selection,
+                            appearance,
+                            &presentation.options,
+                        );
+                    }
+                }
+                #[cfg(not(feature = "native-host"))]
+                for row in &rows {
+                    layers.row(row, &carets);
+                }
+                #[cfg(feature = "native-host")]
+                for (index, view) in display.preview_views().iter().enumerate() {
+                    let Some(zone) = layout.additional_zone(index) else {
+                        continue;
+                    };
+                    let source_start = document.rope.line_to_byte(view.line);
+                    for (line_index, line) in view.additional.iter().enumerate() {
+                        let y =
+                            rect.top() + zone.start + line_index as f32 * appearance.line_height
+                                - state.scroll.y;
+                        if y + appearance.line_height <= rect.top() || y >= rect.bottom() {
+                            continue;
+                        }
+                        let mut text = RowText::additional(
+                            line,
+                            source_start,
+                            RowColumns {
+                                tab_size: indent.tab_size,
+                                start_column: 0.0,
+                                indent_columns: 0,
+                            },
+                            appearance.foreground,
+                        );
+                        if let Some(tokens) = tokens {
+                            text.highlight(RowTokens {
+                                spans: tokens.lines.spans(view.line),
+                                styles: tokens.styles,
+                                row_start_byte: 0,
+                            });
+                        }
+                        let preview_tokens = preview
+                            .styles
+                            .get(index)
+                            .filter(|style| !style.short)
+                            .and_then(|style| {
+                                style.tokens.as_deref().map(|tokens| RowTokens {
+                                    spans: tokens.lines.spans(style.additional_start + line_index),
+                                    styles: &tokens.styles,
+                                    row_start_byte: 0,
+                                })
+                            });
+                        let is_syntax_highlighted =
+                            !preview.styles.get(index).is_some_and(|style| style.short);
+                        let foreground = if is_syntax_highlighted {
+                            appearance
+                                .foreground
+                                .gamma_multiply(crate::editor_geometry::PREVIEW_OPACITY)
+                        } else {
+                            row_layout.preview_colors.foreground
+                        };
+                        text.style_injections(foreground, preview_tokens, is_syntax_highlighted);
+                        text.injection_background = row_layout.preview_colors.background;
+                        text.injection_border = row_layout.preview_colors.border;
+                        text.injection_foreground = row_layout.preview_colors.foreground;
+                        if preview.styles.get(index).is_some_and(|style| style.short) {
+                            text.injection_dotted.clone_from(&text.injected);
+                        }
+                        let galley = text_painter.layout_job(
+                            text.styled_layout_job(&appearance.font, row_layout.bold_family),
+                        );
+                        input_state.widest_line =
+                            input_state.widest_line.max(galley.size().x.ceil());
+                        let origin = pos2(
+                            text_rect.left() - state.scroll.x,
+                            y + row_layout.half_leading,
+                        );
+                        text_painter.galley(origin, galley.clone(), appearance.foreground);
+                        text.paint_injections(&text_painter, origin, &galley);
+                    }
+                }
+                #[cfg(feature = "native-host")]
+                if presentation.options.cursor_style != CursorStyle::LineThin
+                    || presentation.options.cursor_blinking != CursorBlinking::Solid
+                    || presentation.options.smooth_caret
+                    || presentation.options.colors.is_some()
+                {
+                    input_state.caret.paint(
+                        ui,
+                        &text_painter,
+                        crate::editor_caret::CaretFrame {
+                            document: &document,
+                            selections: &state.selection,
+                            head_rows: &head_rows,
+                            rows: &rows,
+                            appearance,
+                            options: &presentation.options,
+                            scroll: vec2(state.scroll.x, state.scroll.y),
+                            origin: text_rect.min,
+                            focused: focused && ui.is_enabled(),
+                            composing: state.composition.is_some(),
+                        },
+                    )?;
+                }
+                let time = ui.input(|input| input.time);
+                if has_folding && let Some(paint) = fold_controls.as_deref_mut() {
+                    let gutter_rect =
+                        Rect::from_min_max(rect.min, pos2(text_rect.left(), rect.bottom()));
+                    let is_gutter_hovered = ui.is_enabled()
+                        && response
+                            .hover_pos()
+                            .is_some_and(|pointer| gutter_rect.contains(pointer));
+                    let (opacity, is_fading) = input_state
+                        .fold_control_fade
+                        .sample(is_gutter_hovered, time);
+                    if is_fading {
+                        ui.ctx().request_repaint();
+                    }
+                    let model = FoldingModel::with_manual(
+                        &fold_regions,
+                        &document,
+                        &state.folds,
+                        &state.manual_folds,
+                    );
+                    let color = ui.visuals().weak_text_color();
+                    let clip = ui.clip_rect();
+                    ui.set_clip_rect(gutter_rect.intersect(clip));
+                    for row in rows.iter().filter(|row| !row.segment.is_continuation) {
+                        let (chevron_rotation, color) = match model.header(row.segment.line) {
+                            Some(true) => (COLLAPSED_CHEVRON_ROTATION, color),
+                            Some(false) if opacity > 0.0 => {
+                                (EXPANDED_CHEVRON_ROTATION, color.gamma_multiply(opacity))
+                            }
+                            _ => continue,
+                        };
+                        paint(
+                            ui,
+                            FoldControl {
+                                rect: gutter.fold_control_rect(rect.left(), row, appearance),
+                                chevron_rotation,
+                                color,
+                            },
+                        );
+                    }
+                    ui.set_clip_rect(clip);
+                }
+                #[cfg(feature = "native-host")]
+                if let Some(widget) = problem_widget.as_ref()
+                    && let Some(problem_rect) = problem_rect
+                    && let Some(colors) = presentation.options.problem_colors
+                {
+                    let arrow_x = rows
+                        .iter()
+                        .find(|row| {
+                            row.segment.bytes.start <= widget.position
+                                && widget.position <= row.segment.bytes.end
+                        })
+                        .map_or(text_rect.left(), |row| {
+                            row.caret_rect(widget.position).left()
+                        });
+                    let output = crate::editor_problems::paint(
+                        ui,
+                        crate::editor_problems::Frame {
+                            id,
+                            widget,
+                            rect: problem_rect,
+                            clip: Rect::from_min_max(
+                                pos2(
+                                    rect.left(),
+                                    rect.top() + sticky_layout.height(appearance.line_height),
+                                ),
+                                pos2(editor_right, rect.bottom()),
+                            ),
+                            arrow_x,
+                            line_height: appearance.line_height,
+                            font: &appearance.font,
+                            colors,
+                        },
+                    );
+                    input_state.problems.install(
+                        crate::editor_problems::Scene {
+                            document: document.clone(),
+                            widget: widget.clone(),
+                            rect,
+                            scroll: vec2(state.scroll.x, state.scroll.y),
+                            line_height: appearance.line_height,
+                            word_wrap: presentation.options.word_wrap,
+                            folds: state.folds.clone(),
+                        },
+                        output,
+                    );
+                } else {
+                    input_state.problems.clear();
+                }
+                #[cfg(feature = "native-host")]
+                let location_zone =
+                    location_widget
+                        .as_ref()
+                        .zip(problem_rect)
+                        .map(|(widget, zone_rect)| {
+                            (
+                                zone_rect,
+                                rows.iter()
+                                    .find(|row| {
+                                        row.segment.bytes.start <= widget.position
+                                            && widget.position <= row.segment.bytes.end
+                                    })
+                                    .map_or(text_rect.left(), |row| {
+                                        row.caret_rect(widget.position).left()
+                                    }),
+                                Rect::from_min_max(
+                                    pos2(
+                                        rect.left(),
+                                        rect.top() + sticky_layout.height(appearance.line_height),
+                                    ),
+                                    pos2(editor_right, rect.bottom()),
+                                ),
+                            )
+                        });
+                #[cfg(feature = "native-host")]
+                if let Some(markers) = diagnostic_markers.as_ref()
+                    && let Some(colors) = presentation.options.diagnostic_colors
+                {
+                    crate::editor_diagnostics::paint(
+                        ui,
+                        crate::editor_diagnostics::DiagnosticFrame {
+                            id,
+                            rows: &rows,
+                            markers: markers.markers(),
+                            rect: Rect::from_min_max(
+                                pos2(
+                                    text_rect.left(),
+                                    text_rect.top() + sticky_layout.height(appearance.line_height),
+                                ),
+                                text_rect.max,
+                            ),
+                            height: appearance.line_height,
+                            font: &appearance.font,
+                            colors,
+                            read_only: document.metadata.read_only,
+                        },
+                    );
+                }
+                #[cfg(feature = "native-host")]
+                let toggle_sticky_scroll = if let Some(colors) = presentation.options.sticky_colors
+                {
+                    crate::editor_sticky_scroll::paint(
+                        ui,
+                        &mut input_state.sticky,
+                        crate::editor_sticky_scroll::StickyFrame {
+                            id,
+                            layout: &sticky_layout,
+                            rows: &row_layout,
+                            rect: Rect::from_min_max(
+                                rect.min,
+                                pos2(sticky_rect.right(), rect.bottom()),
+                            ),
+                            text_rect,
+                            scroll: vec2(state.scroll.x, state.scroll.y),
+                            gutter,
+                            colors,
+                            layers: &tracked,
+                            regions: &fold_regions,
+                            folds: &state.folds,
+                            selection: &state.selection,
+                            options: &presentation.options,
+                        },
+                        &mut fold_controls,
+                    )
+                } else {
+                    false
+                };
+                #[cfg(feature = "native-host")]
+                if ui.is_enabled()
+                    && let Some(focused) = ui.memory(|memory| memory.focused())
+                    && sticky_ids.contains(&focused)
+                    && !input_state.sticky.focus_ids().contains(&focused)
+                {
+                    response.request_focus();
+                }
+                #[cfg(feature = "native-host")]
+                let scroll_marks =
+                    presentation
+                        .options
+                        .overview_colors
+                        .map_or_else(Vec::new, |colors| {
+                            crate::editor_overview::marks(
+                                &tracked,
+                                diagnostic_markers
+                                    .as_ref()
+                                    .map_or(&[], |markers| markers.markers()),
+                                &bracket_matches,
+                                colors,
+                                document.metadata.read_only,
+                            )
+                        });
+                #[cfg(feature = "native-host")]
+                let minimap_layout = if let Some(dimensions) = minimap_dimensions {
+                    let minimap_layout = input_state.minimap.layout(
+                        &document,
+                        dimensions,
+                        crate::editor_minimap_layout::MinimapViewport::new(
+                            display.row_count(),
+                            f64::from(rect.height()),
+                            f64::from(appearance.line_height),
+                            f64::from(state.scroll.y),
+                            f64::from(content_height),
+                            presentation.options.scroll_beyond_last_line,
+                        ),
+                    );
+                    crate::editor_minimap::paint(
+                        ui,
+                        &mut input_state.minimap,
+                        crate::editor_minimap::MinimapFrame {
+                            id,
+                            document: &document,
+                            display,
+                            dimensions,
+                            layout: &minimap_layout,
+                            rect: minimap_rect.unwrap(),
+                            appearance,
+                            colors: presentation.options.minimap_colors.unwrap(),
+                            tokens,
+                            semantic: semantic
+                                .as_ref()
+                                .map(|(layer, overlay)| (&**layer, *overlay)),
+                            tab_size: indent.tab_size,
+                            selection: &state.selection,
+                            marks: &scroll_marks,
+                            section_headers: presentation
+                                .options
+                                .section_headers
+                                .as_deref()
+                                .map_or(&[], Vec::as_slice),
+                            hovered: minimap_input
+                                .as_ref()
+                                .is_some_and(|input| input.response.hovered()),
+                            horizontal_overflow: state.scroll.x + text_width < content_width,
+                        },
+                    );
+                    Some(minimap_layout)
+                } else {
+                    input_state.minimap.clear();
+                    None
+                };
+                let caret_rect = rows
+                    .iter()
+                    .find(|row| row.index == carets.primary_row)
+                    .map(|row| row.caret_rect(primary.head.min(row.segment.bytes.end)));
+                if let Some(anchor) = store.selection_anchor(view)
+                    && let Some(row) = rows
+                        .iter()
+                        .find(|row| row.index == display.row_of_byte(&document, anchor))
+                {
+                    layers.selection_anchor(row, anchor);
+                }
+                if focused
+                    && ui.is_enabled()
+                    && !document.metadata.read_only
+                    && let Some(cursor_rect) = caret_rect
+                {
+                    if let Some(composition) = &state.composition {
+                        for (index, selection) in state.selection.selections.iter().enumerate() {
+                            if let Some(row) = rows.iter().find(|row| row.index == head_rows[index])
+                            {
+                                layers.composition(
+                                    row.caret_rect(selection.head.min(row.segment.bytes.end)),
+                                    &composition.preedit,
+                                );
+                            }
+                        }
+                    }
+                    let transform = ui
+                        .ctx()
+                        .layer_transform_to_global(ui.layer_id())
+                        .unwrap_or_default();
+                    ui.output_mut(|output| {
+                        output.mutable_text_under_cursor = response.hovered();
+                        output.ime = Some(egui::output::IMEOutput {
+                            purpose: egui::IMEPurpose::Normal,
+                            rect: transform * rect,
+                            cursor_rect: transform * cursor_rect,
+                            should_interrupt_composition: false,
+                        });
+                    });
+                }
+                #[cfg(feature = "native-host")]
+                if let Some(colors) = presentation.options.overview_colors {
+                    crate::editor_overview::paint(
+                        &painter,
+                        &document,
+                        display,
+                        Rect::from_min_max(
+                            pos2(
+                                (rect.right() - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
+                                rect.top(),
+                            ),
+                            rect.max,
+                        ),
+                        &layout,
+                        content_height,
+                        &scroll_marks,
+                        &state.selection,
+                        appearance.cursor,
+                        colors,
+                    );
+                }
+                #[cfg(feature = "native-host")]
+                let overview_offsets = extras
+                    .overview_lines
+                    .iter()
+                    .map(|lines| {
+                        let last_line = document.rope.len_lines() - 1;
+                        let start = lines.start.min(last_line);
+                        let first = display.rows_of_line(start).start;
+                        let end = display
+                            .rows_of_line(lines.end.clamp(start + 1, last_line + 1) - 1)
+                            .end;
+                        let top = layout.row_top(first);
+                        top..top + end.saturating_sub(first).max(1) as f32 * appearance.line_height
+                    })
+                    .collect::<Vec<_>>();
+                if state.scroll != current.scroll {
+                    input_state.scrolled_at = Some(time);
+                }
+                let dragged_axis = input_state.scrollbar_drag.map(|drag| drag.axis);
+                let hide_after = input_state
+                    .scrolled_at
+                    .map(|scrolled_at| SCROLLBAR_HIDE_DELAY - (time - scrolled_at))
+                    .filter(|remaining| *remaining > 0.0);
+                let revealed = ui.is_enabled()
+                    && (response.hovered() || dragged_axis.is_some() || hide_after.is_some());
+                let opacity = ui.ctx().animate_bool_with_time(
+                    id.with(SCROLLBAR_FADE),
+                    revealed,
+                    if revealed {
+                        SCROLLBAR_FADE_IN
+                    } else {
+                        SCROLLBAR_FADE_OUT
                     },
                 );
-            }
-            ui.set_clip_rect(clip);
-        }
-        #[cfg(feature = "native-host")]
-        if let Some(widget) = problem_widget.as_ref()
-            && let Some(problem_rect) = problem_rect
-            && let Some(colors) = presentation.options.problem_colors
-        {
-            let arrow_x = rows
-                .iter()
-                .find(|row| {
-                    row.segment.bytes.start <= widget.position
-                        && widget.position <= row.segment.bytes.end
-                })
-                .map_or(text_rect.left(), |row| {
-                    row.caret_rect(widget.position).left()
-                });
-            let output = crate::editor_problems::paint(
-                ui,
-                crate::editor_problems::Frame {
-                    id,
-                    widget,
-                    rect: problem_rect,
-                    clip: Rect::from_min_max(
-                        pos2(
-                            rect.left(),
-                            rect.top() + sticky_layout.height(appearance.line_height),
-                        ),
-                        pos2(editor_right, rect.bottom()),
+                if let Some(remaining) = hide_after {
+                    ui.ctx()
+                        .request_repaint_after(Duration::from_secs_f64(remaining));
+                }
+                let mut scrollbar_fills = Vec::new();
+                if opacity > 0.0 {
+                    let pointer = response.hover_pos();
+                    for (scrollbar, scroll) in
+                        [(vertical, state.scroll.y), (horizontal, state.scroll.x)]
+                    {
+                        let Some(scrollbar) = scrollbar else {
+                            continue;
+                        };
+                        let slider = scrollbar.slider_rect(scroll);
+                        let engaged = dragged_axis == Some(scrollbar.axis)
+                            || pointer.is_some_and(|pointer| slider.contains(pointer));
+                        #[cfg(feature = "native-host")]
+                        let fill = presentation.options.colors.map_or_else(
+                            || layers.scrollbar_fill(engaged, opacity),
+                            |colors| {
+                                if engaged {
+                                    colors.scrollbar_hover
+                                } else {
+                                    colors.scrollbar
+                                }
+                                .gamma_multiply(opacity)
+                            },
+                        );
+                        #[cfg(not(feature = "native-host"))]
+                        let fill = layers.scrollbar_fill(engaged, opacity);
+                        scrollbar_fills.push((slider, fill));
+                    }
+                }
+                let rendered_lines = rows
+                    .first()
+                    .zip(rows.last())
+                    .map_or(visible.clone(), |(first, last)| {
+                        first.segment.line..last.segment.line + 1
+                    });
+                #[cfg(feature = "native-host")]
+                let rendered_lines = minimap_layout
+                    .filter(|layout| !layout.rows.is_empty())
+                    .map_or_else(
+                        || rendered_lines.clone(),
+                        |layout| {
+                            let first = display.segment(&document, layout.rows.start).line;
+                            let last = display.segment(&document, layout.rows.end - 1).line;
+                            rendered_lines.start.min(first)..rendered_lines.end.max(last + 1)
+                        },
+                    );
+                #[cfg(feature = "native-host")]
+                let inline_suggest_zones = (0..display.preview_views().len())
+                    .filter_map(|index| layout.additional_zone(index))
+                    .map(|zone| {
+                        Rect::from_min_max(
+                            pos2(text_rect.left(), rect.top() + zone.start - state.scroll.y),
+                            pos2(text_rect.right(), rect.top() + zone.end - state.scroll.y),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                #[cfg(feature = "native-host")]
+                let extra_zone_rects = {
+                    let mut after_order =
+                        ai_edit_zone_order + usize::from(ai_edit_zone.is_some())..;
+                    extra_zones
+                        .iter()
+                        .map(|zone| {
+                            let band = match zone.after_line {
+                                Some(_) => layout.additional_zone(after_order.next()?),
+                                None => layout.before_zone(0),
+                            }?;
+                            Some(Rect::from_min_max(
+                                pos2(text_rect.left(), rect.top() + band.start - state.scroll.y),
+                                pos2(editor_right, rect.top() + band.end - state.scroll.y),
+                            ))
+                        })
+                        .collect::<Vec<_>>()
+                };
+                #[cfg(feature = "native-host")]
+                {
+                    input_state.rendered_extra_zones = extra_zones;
+                    input_state.rendered_hidden_lines = extras.hidden_lines.clone();
+                }
+                input_state.rendered_viewport = Some(RenderedViewport {
+                    scroll_top: state.scroll.y,
+                    line_height: appearance.line_height,
+                    #[cfg(feature = "native-host")]
+                    revision: document.revision,
+                    #[cfg(feature = "native-host")]
+                    head: state.selection.selections[state.selection.primary].head,
+                    #[cfg(feature = "native-host")]
+                    cursor_top: layout.row_top(caret_row),
+                    #[cfg(feature = "native-host")]
+                    content_height,
+                    #[cfg(feature = "native-host")]
+                    problem_zone: zone_position,
+                    #[cfg(feature = "native-host")]
+                    ai_edit_zone,
+                    #[cfg(feature = "native-host")]
+                    code_lens_height: crate::editor_code_lenses::presentation_height(
+                        code_lenses.as_ref(),
+                        &document,
+                        appearance,
                     ),
-                    arrow_x,
-                    line_height: appearance.line_height,
-                    font: &appearance.font,
-                    colors,
-                },
-            );
-            input_state.problems.install(
-                crate::editor_problems::Scene {
-                    document: document.clone(),
-                    widget: widget.clone(),
+                });
+                #[cfg(feature = "native-host")]
+                {
+                    input_state.code_lens_presentation = code_lenses
+                        .clone()
+                        .filter(|value| value.describes(&document));
+                }
+                let geometry = EditorGeometry {
                     rect,
-                    scroll: vec2(state.scroll.x, state.scroll.y),
+                    content_rect: text_rect,
+                    gutter_rect: Rect::from_min_max(
+                        rect.min,
+                        pos2(text_rect.left(), rect.bottom()),
+                    ),
                     line_height: appearance.line_height,
-                    word_wrap: presentation.options.word_wrap,
-                    folds: state.folds.clone(),
-                },
-                output,
-            );
-        } else {
-            input_state.problems.clear();
+                    visible_rows: visible,
+                    scroll: vec2(state.scroll.x, state.scroll.y),
+                    #[cfg(feature = "native-host")]
+                    minimap_rect,
+                    rows: rows.into(),
+                };
+                Ok(Painted {
+                    writes,
+                    scrollbar_fills,
+                    rendered_lines,
+                    geometry,
+                    #[cfg(feature = "native-host")]
+                    state,
+                    #[cfg(feature = "native-host")]
+                    text_rect,
+                    #[cfg(feature = "native-host")]
+                    layout,
+                    #[cfg(feature = "native-host")]
+                    ai_edit_zone_order,
+                    #[cfg(feature = "native-host")]
+                    inline_edit,
+                    #[cfg(feature = "native-host")]
+                    preview,
+                    #[cfg(feature = "native-host")]
+                    location_widget,
+                    #[cfg(feature = "native-host")]
+                    location_zone,
+                    #[cfg(feature = "native-host")]
+                    inline_suggest_zones,
+                    #[cfg(feature = "native-host")]
+                    toggle_sticky_scroll,
+                    #[cfg(feature = "native-host")]
+                    code_lens_output,
+                    #[cfg(feature = "native-host")]
+                    extra_zone_rects,
+                    #[cfg(feature = "native-host")]
+                    content_height,
+                    #[cfg(feature = "native-host")]
+                    overview_offsets,
+                })
+            })
+        };
+        let Painted {
+            writes,
+            scrollbar_fills,
+            rendered_lines,
+            geometry,
+            #[cfg(feature = "native-host")]
+            state,
+            #[cfg(feature = "native-host")]
+            text_rect,
+            #[cfg(feature = "native-host")]
+            layout,
+            #[cfg(feature = "native-host")]
+            ai_edit_zone_order,
+            #[cfg(feature = "native-host")]
+            inline_edit,
+            #[cfg(feature = "native-host")]
+            preview,
+            #[cfg(feature = "native-host")]
+            location_widget,
+            #[cfg(feature = "native-host")]
+            location_zone,
+            #[cfg(feature = "native-host")]
+            inline_suggest_zones,
+            #[cfg(feature = "native-host")]
+            toggle_sticky_scroll,
+            #[cfg(feature = "native-host")]
+            code_lens_output,
+            #[cfg(feature = "native-host")]
+            extra_zone_rects,
+            #[cfg(feature = "native-host")]
+            content_height,
+            #[cfg(feature = "native-host")]
+            overview_offsets,
+        } = match painted {
+            Ok(painted) => painted?,
+            Err(skipped) => {
+                ui.ctx().data_mut(|data| data.remove_temp::<InputState>(id));
+                return Ok(Err(skipped));
+            }
+        };
+        for write in writes {
+            match write {
+                ViewWrite::State {
+                    selection,
+                    scroll,
+                    folds,
+                } => store.set_view_state(view, selection, scroll, folds)?,
+                ViewWrite::Pointer {
+                    document,
+                    selection,
+                    scroll,
+                    folds,
+                    wrap_affinities,
+                } => {
+                    store.set_composition(view, None)?;
+                    store.break_undo_group(document)?;
+                    store.set_view_state(view, selection, scroll, folds)?;
+                    store.set_wrap_affinities(view, wrap_affinities)?;
+                }
+                ViewWrite::Fold { click } => {
+                    if click_fold(store, view, &fold_regions, click)? {
+                        input_state.clicked_fold_line = Some(click.line);
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
         }
         #[cfg(feature = "native-host")]
         if let Some(widget) = location_widget.as_ref()
-            && let Some(zone_rect) = problem_rect
+            && let Some((zone_rect, anchor_x, clip)) = location_zone
             && let Some(colors) = presentation.options.location_colors
             && let Some(provider) = locations.as_deref_mut()
         {
@@ -3763,23 +4482,9 @@ impl NativeEditor {
                     widget,
                     rect: zone_rect,
                     owner_rect: rect,
-                    anchor_x: rows
-                        .iter()
-                        .find(|row| {
-                            row.segment.bytes.start <= widget.position
-                                && widget.position <= row.segment.bytes.end
-                        })
-                        .map_or(text_rect.left(), |row| {
-                            row.caret_rect(widget.position).left()
-                        }),
+                    anchor_x,
                     word_wrap: presentation.options.word_wrap,
-                    clip: Rect::from_min_max(
-                        pos2(
-                            rect.left(),
-                            rect.top() + sticky_layout.height(appearance.line_height),
-                        ),
-                        pos2(editor_right, rect.bottom()),
-                    ),
+                    clip,
                     line_height: appearance.line_height,
                     font: &appearance.font,
                     colors,
@@ -3788,271 +4493,11 @@ impl NativeEditor {
         } else {
             input_state.locations.clear();
         }
-        #[cfg(feature = "native-host")]
-        if let Some(markers) = diagnostic_markers.as_ref()
-            && let Some(colors) = presentation.options.diagnostic_colors
-        {
-            crate::editor_diagnostics::paint(
-                ui,
-                crate::editor_diagnostics::DiagnosticFrame {
-                    id,
-                    rows: &rows,
-                    markers: markers.markers(),
-                    rect: Rect::from_min_max(
-                        pos2(
-                            text_rect.left(),
-                            text_rect.top() + sticky_layout.height(appearance.line_height),
-                        ),
-                        text_rect.max,
-                    ),
-                    height: appearance.line_height,
-                    font: &appearance.font,
-                    colors,
-                    read_only: document.metadata.read_only,
-                },
-            );
+        let painter = ui.painter().with_clip_rect(rect);
+        for (slider, fill) in scrollbar_fills {
+            painter.rect_filled(slider, 0.0, fill);
         }
-        #[cfg(feature = "native-host")]
-        let toggle_sticky_scroll = if let Some(colors) = presentation.options.sticky_colors {
-            crate::editor_sticky_scroll::paint(
-                ui,
-                &mut input_state.sticky,
-                crate::editor_sticky_scroll::StickyFrame {
-                    id,
-                    layout: &sticky_layout,
-                    rows: &row_layout,
-                    rect: Rect::from_min_max(rect.min, pos2(sticky_rect.right(), rect.bottom())),
-                    text_rect,
-                    scroll: vec2(state.scroll.x, state.scroll.y),
-                    gutter,
-                    colors,
-                    layers: &tracked,
-                    regions: &fold_regions,
-                    folds: &state.folds,
-                    selection: &state.selection,
-                    options: &presentation.options,
-                },
-                &mut fold_controls,
-            )
-        } else {
-            false
-        };
-        #[cfg(feature = "native-host")]
-        if ui.is_enabled()
-            && let Some(focused) = ui.memory(|memory| memory.focused())
-            && sticky_ids.contains(&focused)
-            && !input_state.sticky.focus_ids().contains(&focused)
-        {
-            response.request_focus();
-        }
-        #[cfg(feature = "native-host")]
-        let scroll_marks = presentation
-            .options
-            .overview_colors
-            .map_or_else(Vec::new, |colors| {
-                crate::editor_overview::marks(
-                    &tracked,
-                    diagnostic_markers
-                        .as_ref()
-                        .map_or(&[], |markers| markers.markers()),
-                    &bracket_matches,
-                    colors,
-                    document.metadata.read_only,
-                )
-            });
-        #[cfg(feature = "native-host")]
-        let minimap_layout = if let Some(dimensions) = minimap_dimensions {
-            let minimap_layout = input_state.minimap.layout(
-                &document,
-                dimensions,
-                crate::editor_minimap_layout::MinimapViewport::new(
-                    display.row_count(),
-                    f64::from(rect.height()),
-                    f64::from(appearance.line_height),
-                    f64::from(state.scroll.y),
-                    f64::from(content_height),
-                    presentation.options.scroll_beyond_last_line,
-                ),
-            );
-            crate::editor_minimap::paint(
-                ui,
-                &mut input_state.minimap,
-                crate::editor_minimap::MinimapFrame {
-                    id,
-                    document: &document,
-                    display,
-                    dimensions,
-                    layout: &minimap_layout,
-                    rect: minimap_rect.unwrap(),
-                    appearance,
-                    colors: presentation.options.minimap_colors.unwrap(),
-                    tokens,
-                    semantic: semantic
-                        .as_ref()
-                        .map(|(layer, overlay)| (&**layer, *overlay)),
-                    tab_size: indent.tab_size,
-                    selection: &state.selection,
-                    marks: &scroll_marks,
-                    section_headers: presentation
-                        .options
-                        .section_headers
-                        .as_deref()
-                        .map_or(&[], Vec::as_slice),
-                    hovered: minimap_input
-                        .as_ref()
-                        .is_some_and(|input| input.response.hovered()),
-                    horizontal_overflow: state.scroll.x + text_width < content_width,
-                },
-            );
-            Some(minimap_layout)
-        } else {
-            input_state.minimap.clear();
-            None
-        };
-        let caret_rect = rows
-            .iter()
-            .find(|row| row.index == carets.primary_row)
-            .map(|row| row.caret_rect(primary.head.min(row.segment.bytes.end)));
-        if let Some(anchor) = store.selection_anchor(view)
-            && let Some(row) = rows
-                .iter()
-                .find(|row| row.index == display.row_of_byte(&document, anchor))
-        {
-            layers.selection_anchor(row, anchor);
-        }
-        if focused
-            && ui.is_enabled()
-            && !document.metadata.read_only
-            && let Some(cursor_rect) = caret_rect
-        {
-            if let Some(composition) = &state.composition {
-                for (index, selection) in state.selection.selections.iter().enumerate() {
-                    if let Some(row) = rows.iter().find(|row| row.index == head_rows[index]) {
-                        layers.composition(
-                            row.caret_rect(selection.head.min(row.segment.bytes.end)),
-                            &composition.preedit,
-                        );
-                    }
-                }
-            }
-            let transform = ui
-                .ctx()
-                .layer_transform_to_global(ui.layer_id())
-                .unwrap_or_default();
-            ui.output_mut(|output| {
-                output.mutable_text_under_cursor = response.hovered();
-                output.ime = Some(egui::output::IMEOutput {
-                    purpose: egui::IMEPurpose::Normal,
-                    rect: transform * rect,
-                    cursor_rect: transform * cursor_rect,
-                    should_interrupt_composition: false,
-                });
-            });
-        }
-        #[cfg(feature = "native-host")]
-        if let Some(colors) = presentation.options.overview_colors {
-            crate::editor_overview::paint(
-                &painter,
-                &document,
-                display,
-                Rect::from_min_max(
-                    pos2(
-                        (rect.right() - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
-                        rect.top(),
-                    ),
-                    rect.max,
-                ),
-                &layout,
-                content_height,
-                &scroll_marks,
-                &state.selection,
-                appearance.cursor,
-                colors,
-            );
-        }
-        #[cfg(feature = "native-host")]
-        let overview_offsets = extras
-            .overview_lines
-            .iter()
-            .map(|lines| {
-                let last_line = document.rope.len_lines() - 1;
-                let start = lines.start.min(last_line);
-                let first = display.rows_of_line(start).start;
-                let end = display
-                    .rows_of_line(lines.end.clamp(start + 1, last_line + 1) - 1)
-                    .end;
-                let top = layout.row_top(first);
-                top..top + end.saturating_sub(first).max(1) as f32 * appearance.line_height
-            })
-            .collect::<Vec<_>>();
-        if state.scroll != current.scroll {
-            input_state.scrolled_at = Some(time);
-        }
-        let dragged_axis = input_state.scrollbar_drag.map(|drag| drag.axis);
-        let hide_after = input_state
-            .scrolled_at
-            .map(|scrolled_at| SCROLLBAR_HIDE_DELAY - (time - scrolled_at))
-            .filter(|remaining| *remaining > 0.0);
-        let revealed = ui.is_enabled()
-            && (response.hovered() || dragged_axis.is_some() || hide_after.is_some());
-        let opacity = ui.ctx().animate_bool_with_time(
-            id.with(SCROLLBAR_FADE),
-            revealed,
-            if revealed {
-                SCROLLBAR_FADE_IN
-            } else {
-                SCROLLBAR_FADE_OUT
-            },
-        );
-        if let Some(remaining) = hide_after {
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(remaining));
-        }
-        if opacity > 0.0 {
-            let pointer = response.hover_pos();
-            for (scrollbar, scroll) in [(vertical, state.scroll.y), (horizontal, state.scroll.x)] {
-                let Some(scrollbar) = scrollbar else {
-                    continue;
-                };
-                let slider = scrollbar.slider_rect(scroll);
-                let engaged = dragged_axis == Some(scrollbar.axis)
-                    || pointer.is_some_and(|pointer| slider.contains(pointer));
-                #[cfg(feature = "native-host")]
-                if let Some(colors) = presentation.options.colors {
-                    painter.rect_filled(
-                        slider,
-                        0.0,
-                        if engaged {
-                            colors.scrollbar_hover
-                        } else {
-                            colors.scrollbar
-                        }
-                        .gamma_multiply(opacity),
-                    );
-                } else {
-                    layers.scrollbar(slider, engaged, opacity);
-                }
-                #[cfg(not(feature = "native-host"))]
-                layers.scrollbar(slider, engaged, opacity);
-            }
-        }
-        let rendered_lines = rows
-            .first()
-            .zip(rows.last())
-            .map_or(visible.clone(), |(first, last)| {
-                first.segment.line..last.segment.line + 1
-            });
-        #[cfg(feature = "native-host")]
-        let rendered_lines = minimap_layout
-            .filter(|layout| !layout.rows.is_empty())
-            .map_or_else(
-                || rendered_lines.clone(),
-                |layout| {
-                    let first = display.segment(&document, layout.rows.start).line;
-                    let last = display.segment(&document, layout.rows.end - 1).line;
-                    rendered_lines.start.min(first)..rendered_lines.end.max(last + 1)
-                },
-            );
+        store.set_display(view, input_context.projection.cached.take())?;
         #[cfg(feature = "native-host")]
         let mut focus_ids: Vec<Id> = input_state
             .sticky
@@ -4061,78 +4506,6 @@ impl NativeEditor {
             .chain(input_state.problems.focus_ids())
             .chain(input_state.locations.focus_ids())
             .collect();
-        #[cfg(feature = "native-host")]
-        let inline_suggest_zones = (0..display.preview_views().len())
-            .filter_map(|index| layout.additional_zone(index))
-            .map(|zone| {
-                Rect::from_min_max(
-                    pos2(text_rect.left(), rect.top() + zone.start - state.scroll.y),
-                    pos2(text_rect.right(), rect.top() + zone.end - state.scroll.y),
-                )
-            })
-            .collect::<Vec<_>>();
-        store.set_display(view, projection.cached)?;
-        #[cfg(feature = "native-host")]
-        let extra_zone_rects = {
-            let mut after_order = ai_edit_zone_order + usize::from(ai_edit_zone.is_some())..;
-            extra_zones
-                .iter()
-                .map(|zone| {
-                    let band = match zone.after_line {
-                        Some(_) => layout.additional_zone(after_order.next()?),
-                        None => layout.before_zone(0),
-                    }?;
-                    Some(Rect::from_min_max(
-                        pos2(text_rect.left(), rect.top() + band.start - state.scroll.y),
-                        pos2(editor_right, rect.top() + band.end - state.scroll.y),
-                    ))
-                })
-                .collect::<Vec<_>>()
-        };
-        #[cfg(feature = "native-host")]
-        {
-            input_state.rendered_extra_zones = extra_zones;
-            input_state.rendered_hidden_lines = extras.hidden_lines.clone();
-        }
-        input_state.rendered_viewport = Some(RenderedViewport {
-            scroll_top: state.scroll.y,
-            line_height: appearance.line_height,
-            #[cfg(feature = "native-host")]
-            revision: document.revision,
-            #[cfg(feature = "native-host")]
-            head: state.selection.selections[state.selection.primary].head,
-            #[cfg(feature = "native-host")]
-            cursor_top: layout.row_top(caret_row),
-            #[cfg(feature = "native-host")]
-            content_height,
-            #[cfg(feature = "native-host")]
-            problem_zone: zone_position,
-            #[cfg(feature = "native-host")]
-            ai_edit_zone,
-            #[cfg(feature = "native-host")]
-            code_lens_height: crate::editor_code_lenses::presentation_height(
-                code_lenses.as_ref(),
-                &document,
-                appearance,
-            ),
-        });
-        #[cfg(feature = "native-host")]
-        {
-            input_state.code_lens_presentation = code_lenses
-                .clone()
-                .filter(|value| value.describes(&document));
-        }
-        let geometry = EditorGeometry {
-            rect,
-            content_rect: text_rect,
-            gutter_rect: Rect::from_min_max(rect.min, pos2(text_rect.left(), rect.bottom())),
-            line_height: appearance.line_height,
-            visible_rows: visible,
-            scroll: vec2(state.scroll.x, state.scroll.y),
-            #[cfg(feature = "native-host")]
-            minimap_rect,
-            rows: rows.into(),
-        };
         #[cfg(feature = "native-host")]
         if let Some(hints) = &inlay_hints {
             crate::editor_inlay_hints::show_tooltips(ui, id, &document, &geometry, hints);
@@ -4193,8 +4566,7 @@ impl NativeEditor {
         {
             focus_ids.extend(popup_output.focus_ids);
             if !popup_output.released.is_empty() {
-                projection.cached = store.take_display(view)?;
-                input_context.projection = projection;
+                input_context.projection.cached = store.take_display(view)?;
                 let mut remaining = Vec::new();
                 for (raw_index, event) in popup_output.released {
                     match self.body_input(
@@ -4307,7 +4679,7 @@ impl NativeEditor {
         #[cfg(all(feature = "native-host", feature = "inspection"))]
         let completion_geometry = input_state.completion.geometry();
         ui.ctx().data_mut(|data| data.insert_temp(id, input_state));
-        Ok(EditorOutput {
+        Ok(Ok(EditorOutput {
             response,
             save_requested: false,
             changed: store.documents().snapshot(document.id)?.revision != previous.revision,
@@ -4332,7 +4704,7 @@ impl NativeEditor {
             #[cfg(all(feature = "native-host", feature = "inspection"))]
             completion_geometry,
             geometry,
-        })
+        }))
     }
 
     fn body_input(

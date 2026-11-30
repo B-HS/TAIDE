@@ -326,6 +326,10 @@ pub(crate) fn begin_frame(context: &Context) {
     });
 }
 
+pub(crate) fn discard(context: &Context) {
+    with_memory(context, |memory| *memory = Memory::default());
+}
+
 /// Records a leaf's content box, where its five zones appear while a tab is dragged
 /// (`pane-node-view.tsx` 275-280), and the tabs a drop on it counts.
 pub(crate) fn register_pane(
