@@ -1,11 +1,20 @@
 # TAIDE Rust-native 전환 인수인계 문서 (입구)
 
-> 최종 갱신일: 2026-11-04 · 대응 커밋: `7be1ad14` (브랜치 `to_rust_native`)
+> 최종 갱신일: 2026-11-30 · 대응 커밋: `ee67d50f` (브랜치 `to_rust_native`)
 > 이 폴더는 남은 전환 작업을 처음 보는 AI 모델이 끝까지 구현할 수 있도록 만든 인수인계 묶음입니다. 이 파일을 먼저 읽고, 아래 "읽는 순서"를 따르십시오.
 
 ## 1. 이 문서들보다 우선하는 최신 사실
 
 다른 문서는 2026-11-03~04에 영역별로 병렬 작성됐습니다. 작성 중에 아래 일이 끝났으므로, 다른 문서와 이 절이 다르면 **이 절이 맞습니다**.
+
+0. **2026-11-30 갱신(아래 1~3번보다 우선)**: 현재 상태는 `docs/PROCESS.md` 맨 위 절이 정본입니다. 요지는 다음과 같습니다.
+    - 진척: 기능표 행 직접 집계 complete 563 / 분모 588(95.7%), 미완료 25행(모두 partial). 세는 명령은 `bun docs/utils/2026-11-30-native-matrix-count.ts`입니다. 기능표에 editor-88~93, git-66~68이 새로 등록됐습니다.
+    - 툴체인: rustup stable이 cargo 1.100.0입니다. 테스트 실행 파일이 `debug/build/<crate>/<hash>/out`에 생기므로 실행 파일 위치에서 상대 경로로 산출물을 찾지 않습니다. LSP mock은 `crate::lsp_mock::path()`(앱 lib 검사)와 `tests/support/lsp-mock.rs`(통합 검사)로 찾습니다.
+    - 휴지통: 휴지통 이동이 주입 포트 `taide_infra::trash::Trash`로 분리됐고 검사는 `DirectoryTrash`(임시 디렉터리)를 씁니다. 아래 2번의 "실행 금지" 검사 7개는 이제 사용자 휴지통을 쓰지 않으며 게이트 script의 `--skip`도 없어졌습니다. 제품 진입점만 `SystemTrash`를 씁니다.
+    - 게이트: `docs/utils/2026-11-03-native-merge-gate.sh`에 단계별 제한 시간, 앱 `--features inspection` 전용 검사(`emmet_tests`·`sticky_definition_tests`) 단계, 공용 crate(taide-infra·file·git) 단계가 추가됐습니다. 지난 게이트의 정지 2건과 `editor_fonts` 실패는 고쳐졌습니다(`docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md`).
+    - 결정: 2026-11-30 사용자 지시로 설계·범위 결정은 원본을 확인해 추천안으로 진행합니다. 채택 내용은 `docs/PROCESS.md`의 "메인 채택" 줄과 각 lane QA 문서에 있습니다. TS/JS 내장 언어 서비스 엔진은 시스템 JavaScriptCore입니다(`docs/research/2026-11-30-native-typescript-service-jsc-spike.md`). `06-decisions.md` 9절과 `30-pending-permissions.md`의 P16·P18·P20, 4절 표의 해당 행은 이 결정으로 해소됐습니다.
+    - 계속 보류: 실제 환경을 바꾸는 실행(실제 OS 알림·Keychain·휴지통·클립보드, `/usr/local/bin` CLI 설치, 실제 사용자 데이터 경로, 실기, 서명·릴리스, 배치 32·33).
+    - workflow 정책: `docs/acknowledge/2026-11-30-native-workflow-policy.md`. lane worktree는 병합 뒤 회수하므로 `/Users/hyunseokbyun/development/TAIDE-lanes/` 아래에 남아 있는 것은 실행 중인 lane뿐입니다.
 
 1. **git lane 병합 완료**: `lane/git`은 충돌 해결 뒤 커밋 `f3a5b5d0`으로 `to_rust_native`에 병합·푸시됐습니다.
     - 문서 곳곳의 "`/Users/hyunseokbyun/development/TAIDE-lanes/git`을 읽으라", "병합 중", "병합 뒤 연결 필요" 표현은 낡았습니다. 모든 영역의 기준은 저장소 루트 `/Users/hyunseokbyun/development/TAIDE`입니다.
