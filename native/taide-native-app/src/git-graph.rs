@@ -274,10 +274,12 @@ fn show_rows(ui: &mut Ui, rect: Rect, view: &View<'_>, intents: &mut Vec<ShellIn
     let width = (max_lane(&nodes) + 1) as f32 * LANE_WIDTH;
     let mut opened = None;
     let mut list = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    egui::ScrollArea::vertical()
-        .id_salt(("git-graph", view.slot))
-        .auto_shrink([false, false])
-        .show_viewport(&mut list, |ui, viewport| {
+    taide_native_ui::ui_scroll::show_viewport(
+        &mut list,
+        ("git-graph", view.slot),
+        taide_native_ui::ui_scroll::Orientation::Vertical,
+        egui::ScrollArea::vertical().auto_shrink([false, false]),
+        |ui, viewport| {
             ui.set_height(log.len() as f32 * ROW_HEIGHT);
             let x = ui.max_rect().x_range();
             let top = ui.max_rect().top();
@@ -297,7 +299,8 @@ fn show_rows(ui: &mut Ui, rect: Rect, view: &View<'_>, intents: &mut Vec<ShellIn
                     &mut opened,
                 );
             }
-        });
+        },
+    );
     menu(ui, view, opened, intents);
 }
 

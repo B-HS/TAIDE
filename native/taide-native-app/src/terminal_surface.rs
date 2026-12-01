@@ -16,7 +16,7 @@ use taide_native_terminal::{
     input::{InputAction, Key, Modifiers, MouseAction, MouseButton, MouseInput, NativeInput},
     session::Phase,
 };
-use taide_native_ui::{lucide_icons::Lucide, ui_menu};
+use taide_native_ui::{lucide_icons::Lucide, ui_button, ui_menu, ui_tokens::Tokens};
 use taide_runtime::AppServices;
 
 use crate::{
@@ -70,10 +70,6 @@ const PENDING_INPUT_UNITS: usize = 4096;
 const STATUS_HEIGHT: f32 = 64.0;
 const STATUS_TEXT_SIZE: f32 = 14.0;
 const STATUS_GAP: f32 = 8.0;
-const STATUS_BUTTON_HEIGHT: f32 = 32.0;
-const STATUS_BUTTON_PADDING_X: f32 = 12.0;
-const STATUS_BUTTON_RADIUS: u8 = 6;
-const STATUS_BUTTON_BORDER: f32 = 1.0;
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(600);
 const SELECTION_HALF_CELL: f32 = 0.5;
 const DOUBLE_CLICK_COUNT: u8 = 2;
@@ -108,10 +104,6 @@ pub struct Appearance {
 struct StatusColors {
     failed: Color32,
     exited: Color32,
-    button_background: Color32,
-    button_border: Color32,
-    button_hover: Color32,
-    button_hover_text: Color32,
 }
 
 #[derive(Clone, Copy)]
@@ -164,10 +156,6 @@ impl Appearance {
             status: StatusColors {
                 failed: crate::presentation::color(theme, "statusIndicator.error")?,
                 exited: crate::presentation::color(theme, "appSidebar.iconDefault")?,
-                button_background: crate::presentation::color(theme, "app.background")?,
-                button_border: crate::presentation::color(theme, "app.border")?,
-                button_hover: crate::presentation::color(theme, "list.hoverBackground")?,
-                button_hover_text: crate::presentation::color(theme, "list.foreground")?,
             },
         })
     }
@@ -4295,33 +4283,8 @@ fn status(
             .max_rect(rect)
             .id_salt(id.with("status")),
         |ui| {
-            let visuals = ui.visuals_mut();
-            visuals.override_text_color = None;
-            for (visual, fill, foreground) in [
-                (
-                    &mut visuals.widgets.inactive,
-                    colors.button_background,
-                    text,
-                ),
-                (
-                    &mut visuals.widgets.hovered,
-                    colors.button_hover,
-                    colors.button_hover_text,
-                ),
-                (
-                    &mut visuals.widgets.active,
-                    colors.button_hover,
-                    colors.button_hover_text,
-                ),
-            ] {
-                visual.weak_bg_fill = fill;
-                visual.fg_stroke.color = foreground;
-                visual.bg_stroke = Stroke::new(STATUS_BUTTON_BORDER, colors.button_border);
-                visual.corner_radius = egui::CornerRadius::same(STATUS_BUTTON_RADIUS);
-                visual.expansion = 0.0;
-            }
+            ui.visuals_mut().override_text_color = None;
             ui.spacing_mut().item_spacing.y = STATUS_GAP;
-            ui.spacing_mut().button_padding.x = STATUS_BUTTON_PADDING_X;
             ui.vertical_centered(|ui| {
                 ui.add_space((rect.height() - STATUS_HEIGHT).max(0.0) / 2.0);
                 ui.label(
@@ -4329,11 +4292,9 @@ fn status(
                         .size(STATUS_TEXT_SIZE)
                         .color(text),
                 );
-                ui.add(
-                    egui::Button::new(egui::RichText::new(restart).size(STATUS_TEXT_SIZE))
-                        .min_size(vec2(0.0, STATUS_BUTTON_HEIGHT)),
-                )
-                .clicked()
+                let (variant, size) = (ui_button::Variant::Outline, ui_button::Size::Sm);
+                let spec = ui_button::Spec::new(restart, variant, size).color(Some(text));
+                ui_button::show(ui, spec, &Tokens::resolve(ui.ctx())).clicked()
             })
             .inner
         },
@@ -8156,10 +8117,6 @@ mod tests {
             status: StatusColors {
                 failed: Color32::RED,
                 exited: Color32::GRAY,
-                button_background: Color32::BLACK,
-                button_border: Color32::DARK_GRAY,
-                button_hover: Color32::DARK_BLUE,
-                button_hover_text: Color32::WHITE,
             },
         }
     }

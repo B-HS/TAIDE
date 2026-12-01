@@ -1044,6 +1044,155 @@ fn plugins_버튼은_파일선택_새로고침_회전_폴더를_요청하고_진
     );
 }
 
+fn flat_shapes(drawing: &egui::FullOutput) -> Vec<egui::Shape> {
+    let mut pending = drawing
+        .shapes
+        .iter()
+        .map(|shape| shape.shape.clone())
+        .collect::<Vec<_>>();
+    let mut shapes = Vec::new();
+    while let Some(shape) = pending.pop() {
+        match shape {
+            egui::Shape::Vec(nested) => pending.extend(nested),
+            shape => shapes.push(shape),
+        }
+    }
+    shapes
+}
+
+struct Painted {
+    fills: Vec<Color32>,
+    strokes: Vec<Stroke>,
+    icon: Option<Rect>,
+    font: Option<f32>,
+}
+
+fn painted_button(drawing: &egui::FullOutput, rect: Rect, label: &str) -> Painted {
+    let shapes = flat_shapes(drawing);
+    let frames = shapes.iter().filter_map(|shape| match shape {
+        egui::Shape::Rect(shape) if shape.rect == rect && shape.brush.is_none() => Some(shape),
+        _ => None,
+    });
+    Painted {
+        fills: frames
+            .clone()
+            .map(|shape| shape.fill)
+            .filter(|fill| *fill != Color32::TRANSPARENT)
+            .collect(),
+        strokes: frames
+            .map(|shape| shape.stroke)
+            .filter(|stroke| stroke.color != Color32::TRANSPARENT)
+            .collect(),
+        icon: shapes.iter().find_map(|shape| match shape {
+            egui::Shape::Rect(shape) if shape.brush.is_some() && rect.contains_rect(shape.rect) => {
+                Some(shape.rect)
+            }
+            egui::Shape::Mesh(mesh)
+                if mesh.texture_id != egui::TextureId::default()
+                    && rect.contains_rect(mesh.calc_bounds()) =>
+            {
+                Some(mesh.calc_bounds())
+            }
+            _ => None,
+        }),
+        font: shapes.iter().find_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.text() == label && rect.contains(text.pos) => {
+                text.galley
+                    .job
+                    .sections
+                    .first()
+                    .map(|section| section.format.font_id.size)
+            }
+            _ => None,
+        }),
+    }
+}
+
+#[test]
+fn 설정_버튼은_원본_shadcn_outline_xs_sm과_size_3_5_아이콘으로_그린다() {
+    const TEXT_XS: f32 = 12.0;
+    const TEXT_SM: f32 = 14.0;
+    const ICON_3_5: f32 = 14.0;
+    const XS_ICON_PADDING: f32 = 6.0;
+    const PIXEL_SNAP: f32 = 0.5;
+    let mut scene = Scene::new();
+    scene.plugins(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let tokens = scene.appearance.tokens;
+    let outline = Stroke::new(BORDER_WIDTH, tokens.border);
+    for (field, key, size, has_icon) in [
+        (
+            "open-settings-file",
+            "app.openSettingsFile",
+            ui_button::Size::Xs,
+            true,
+        ),
+        (
+            "settings.pluginInstallButton",
+            "settings.pluginInstallButton",
+            ui_button::Size::Xs,
+            true,
+        ),
+        (
+            "settings.pluginsReload",
+            "settings.pluginsReload",
+            ui_button::Size::Xs,
+            true,
+        ),
+        (
+            "settings.pluginsOpenFolder",
+            "settings.pluginsOpenFolder",
+            ui_button::Size::Xs,
+            true,
+        ),
+        (
+            "settings.snippetsManage",
+            "settings.snippetsManage",
+            ui_button::Size::Sm,
+            false,
+        ),
+        (
+            "settings.snippetsOpenFolder",
+            "settings.snippetsOpenFolder",
+            ui_button::Size::Xs,
+            true,
+        ),
+        (
+            "settings.keymapOpenEditor",
+            "settings.keymapOpenEditor",
+            ui_button::Size::Sm,
+            false,
+        ),
+    ] {
+        let rect = traces(&output, field)
+            .first()
+            .unwrap_or_else(|| panic!("button not traced: {field}"))
+            .rect;
+        let painted = painted_button(&drawing, rect, &scene.text(key));
+        assert_eq!(rect.height(), size.height(), "{field}");
+        assert_eq!(painted.fills, vec![tokens.background], "{field}");
+        assert_eq!(painted.strokes, vec![outline], "{field}");
+        let font = if size == ui_button::Size::Sm {
+            TEXT_SM
+        } else {
+            TEXT_XS
+        };
+        assert_eq!(painted.font, Some(font), "{field}");
+        match (painted.icon, has_icon) {
+            (Some(icon), true) => {
+                assert_eq!(icon.width(), ICON_3_5, "{field}");
+                let padding = XS_ICON_PADDING + BORDER_WIDTH;
+                assert!(
+                    (icon.left() - rect.left() - padding).abs() < PIXEL_SNAP,
+                    "{field} {icon:?} {rect:?}"
+                );
+            }
+            (None, false) => {}
+            (icon, _) => panic!("{field} icon {icon:?}"),
+        }
+    }
+}
+
 #[test]
 fn plugin_제거_대화상자는_escape와_바깥클릭을_구분하고_확인즉시_닫혀_제거를_요청한다() {
     let mut scene = Scene::new();

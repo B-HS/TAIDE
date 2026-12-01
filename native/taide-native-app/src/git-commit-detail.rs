@@ -100,10 +100,12 @@ pub(crate) fn show(
     let files = view.graph.commit_files;
     let id = view.mounted_id(DETAIL_ID).with(&commit.id);
     let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    egui::ScrollArea::vertical()
-        .id_salt(id.with("scroll"))
-        .auto_shrink([false, false])
-        .show(&mut panel, |ui| -> AppResult<()> {
+    taide_native_ui::ui_scroll::show(
+        &mut panel,
+        id.with("scroll"),
+        taide_native_ui::ui_scroll::Orientation::Vertical,
+        egui::ScrollArea::vertical().auto_shrink([false, false]),
+        |ui| -> AppResult<()> {
             let (content, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), height(files)), Sense::hover());
             let x = content.x_range();
@@ -279,6 +281,7 @@ pub(crate) fn show(
                 top += ROW_HEIGHT;
             }
             Ok(())
-        })
-        .inner
+        },
+    )
+    .inner
 }

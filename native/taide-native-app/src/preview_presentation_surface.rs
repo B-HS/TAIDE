@@ -149,9 +149,12 @@ pub fn show(
         sidebar.set_clip_rect(sidebar_rect.intersect(ui.clip_rect()));
         sidebar.spacing_mut().item_spacing.y = 0.0;
         let generation = cache.scroll_generation(tab);
-        egui::ScrollArea::vertical()
-            .id_salt(("native-presentation-sidebar-scroll", tab, generation))
-            .show(&mut sidebar, |ui| {
+        taide_native_ui::ui_scroll::show(
+            &mut sidebar,
+            ("native-presentation-sidebar-scroll", tab, generation),
+            taide_native_ui::ui_scroll::Orientation::Vertical,
+            egui::ScrollArea::vertical(),
+            |ui| {
                 ui.add_space(SIDEBAR_PADDING_Y);
                 let selected = cache.selected(tab).unwrap_or_default();
                 for (position, slide) in outline.slides.iter().enumerate() {
@@ -215,7 +218,8 @@ pub fn show(
                     }
                 }
                 ui.add_space(SIDEBAR_PADDING_Y);
-            });
+            },
+        );
         ui.painter().vline(
             sidebar_rect.right() - BORDER / 2.0,
             rect.y_range(),
@@ -233,9 +237,12 @@ pub fn show(
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         content.set_clip_rect(content_rect.intersect(ui.clip_rect()));
-        egui::ScrollArea::vertical()
-            .id_salt(("native-presentation-content-scroll", tab, generation))
-            .show(&mut content, |ui| {
+        taide_native_ui::ui_scroll::show(
+            &mut content,
+            ("native-presentation-content-scroll", tab, generation),
+            taide_native_ui::ui_scroll::Orientation::Vertical,
+            egui::ScrollArea::vertical(),
+            |ui| {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(BODY_PADDING_X, BODY_PADDING_Y))
                     .show(ui, |ui| {
@@ -280,7 +287,8 @@ pub fn show(
                             );
                         }
                     });
-            });
+            },
+        );
         false
     })
     .inner

@@ -448,45 +448,45 @@ impl State {
             block_rects: &entry.block_rects,
             scroll_request: &mut entry.scroll_request,
         };
-        let block_rects = egui::Frame::new()
-            .inner_margin(PREVIEW_PADDING)
-            .show(&mut preview_ui, |ui| {
-                let scroll = egui::ScrollArea::both()
-                    .id_salt(("markdown-scroll", &key))
-                    .auto_shrink([false, false]);
-                let scroll = match (should_reset_scroll, scroll_request) {
-                    (true, _) => scroll.scroll_offset(egui::Vec2::ZERO),
-                    (false, Some(offset)) => scroll.vertical_scroll_offset(offset),
-                    (false, None) => scroll,
-                };
-                let output = scroll.show(ui, |ui| {
-                    if let Some(error) = &source.error {
-                        ui.colored_label(
-                            ui.visuals().error_fg_color,
-                            crate::toast::describe_error(locale, error),
-                        );
-                        return Vec::new();
-                    }
-                    let origin = ui.max_rect().min.to_vec2();
-                    taide_native_ui::editor_markup::show_preview_blocks(
-                        ui,
-                        &source.rendered,
-                        &preview_appearance,
-                        colors,
-                        &mut provider,
-                    )
-                    .into_iter()
-                    .map(|rect| rect.is_finite().then(|| rect.translate(-origin)))
-                    .collect()
-                });
-                #[cfg(test)]
-                {
-                    entry.scroll = Some((output.state.offset, output.inner_rect));
-                }
-                output.inner
-            })
-            .inner;
-        entry.block_rects = block_rects;
+        let scroll = egui::ScrollArea::both().auto_shrink([false, false]);
+        let scroll = match (should_reset_scroll, scroll_request) {
+            (true, _) => scroll.scroll_offset(egui::Vec2::ZERO),
+            (false, Some(offset)) => scroll.vertical_scroll_offset(offset),
+            (false, None) => scroll,
+        };
+        let salt = ("markdown-scroll", &key);
+        let tracks = taide_native_ui::ui_scroll::Orientation::Both;
+        let output =
+            taide_native_ui::ui_scroll::show(&mut preview_ui, salt, tracks, scroll, |ui| {
+                let origin = ui.max_rect().min.to_vec2();
+                egui::Frame::new()
+                    .inner_margin(PREVIEW_PADDING)
+                    .show(ui, |ui| {
+                        if let Some(error) = &source.error {
+                            ui.colored_label(
+                                ui.visuals().error_fg_color,
+                                crate::toast::describe_error(locale, error),
+                            );
+                            return Vec::new();
+                        }
+                        taide_native_ui::editor_markup::show_preview_blocks(
+                            ui,
+                            &source.rendered,
+                            &preview_appearance,
+                            colors,
+                            &mut provider,
+                        )
+                        .into_iter()
+                        .map(|rect| rect.is_finite().then(|| rect.translate(-origin)))
+                        .collect()
+                    })
+                    .inner
+            });
+        #[cfg(test)]
+        {
+            entry.scroll = Some((output.state.offset, output.inner_rect));
+        }
+        entry.block_rects = output.inner;
     }
 }
 

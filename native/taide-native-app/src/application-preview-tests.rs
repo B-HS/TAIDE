@@ -190,6 +190,62 @@ pub(super) fn record_change(
         });
 }
 
+fn assert_unsupported_action_is_outline_sm(
+    application: &NativeApplication,
+    context: &egui::Context,
+    output: &egui::FullOutput,
+    button: egui::Rect,
+    label: &str,
+) {
+    const SAME_RECT: f32 = 0.5;
+    const EXTERNAL_ICON: f32 = 16.0;
+    const SM_ICON_PADDING: f32 = 10.0;
+    const TEXT_SM: f32 = 14.0;
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);
+    let inherited = application.preview_state.pdf_appearance.muted;
+    let near = |rect: egui::Rect| {
+        (rect.min - button.min).length() + (rect.max - button.max).length() < SAME_RECT
+    };
+    let shapes = || output.shapes.iter().map(|clipped| &clipped.shape);
+    assert_eq!(
+        button.height(),
+        taide_native_ui::ui_button::Size::Sm.height()
+    );
+    assert!(shapes().any(|shape| matches!(shape,
+        egui::Shape::Rect(rect) if near(rect.rect) && rect.fill == tokens.background)));
+    assert!(shapes().any(|shape| matches!(shape,
+        egui::Shape::Rect(rect) if near(rect.rect)
+            && rect.stroke == egui::Stroke::new(taide_native_ui::ui_tokens::BORDER_WIDTH, tokens.border))));
+    let (icon, tint) = shapes()
+        .find_map(|shape| match shape {
+            egui::Shape::Rect(rect) if rect.brush.is_some() && button.contains_rect(rect.rect) => {
+                Some((rect.rect, rect.fill))
+            }
+            _ => None,
+        })
+        .expect("unsupported preview action paints the lucide ExternalLink icon");
+    assert_eq!(icon.size(), egui::Vec2::splat(EXTERNAL_ICON));
+    let padding = SM_ICON_PADDING + taide_native_ui::ui_tokens::BORDER_WIDTH;
+    assert!(
+        (icon.left() - button.left() - padding).abs() < SAME_RECT,
+        "{icon:?} {button:?}"
+    );
+    assert_eq!(tint, inherited);
+    let text = shapes()
+        .find_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.text() == label => text
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(text.color, inherited);
+    assert_eq!(text.font_id.size, TEXT_SM);
+}
+
 #[test]
 fn 실제_app_이미지_미리보기는_읽기_실패와_해석_실패를_원본_화면으로_나누고_외부_열기_실패를_알린다()
 {
@@ -255,6 +311,13 @@ fn 실제_app_이미지_미리보기는_읽기_실패와_해석_실패를_원본
     .unwrap_err();
     let expected = crate::toast::describe_error(&application.locale, &expected);
     let button = node_rect(&output, &open_externally, body()).unwrap();
+    assert_unsupported_action_is_outline_sm(
+        application,
+        &context,
+        &output,
+        button,
+        &open_externally,
+    );
     step(
         application,
         &context,
@@ -335,7 +398,7 @@ fn 실제_app_미리보기는_외부_수정과_삭제와_프로젝트_닫힘을_
     };
     let pixel_size = |size: [u32; 2]| size.map(|side| side as usize);
 
-    wait(
+    let output = wait(
         application,
         &context,
         "first contents",
@@ -345,6 +408,28 @@ fn 실제_app_미리보기는_외부_수정과_삭제와_프로젝트_닫힘을_
             }) && shows_text(output, FIRST_CELL)
         },
     );
+    let (image_texture, _) = texture(application).unwrap();
+    let painted = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            shape if shape.texture_id() == image_texture => {
+                Some(shape.visual_bounding_rect().center())
+            }
+            egui::Shape::Text(text) if text.galley.text() == FIRST_CELL => {
+                Some(text.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(painted.len(), 3, "two image views and one sheet cell");
+    for center in painted {
+        let (viewport, orientation) =
+            taide_native_ui::ui_scroll::inspection_area_at(&context, center)
+                .expect("image-preview.tsx and spreadsheet-preview.tsx ScrollContainer");
+        assert_eq!(orientation, taide_native_ui::ui_scroll::Orientation::Both);
+        assert!(body().contains_rect(viewport), "{viewport:?}");
+    }
 
     std::fs::write(root.join(IMAGE_FILE), png(NEXT_SIZE)).unwrap();
     std::fs::write(root.join(SHEET_FILE), format!("name\n{NEXT_CELL}\n")).unwrap();
@@ -497,7 +582,7 @@ fn 실제_app_pdf_미리보기는_외부_수정_뒤_새_쪽수로_다시_읽고_
         tabs[0].id.clone()
     };
     let application = fixture.application.as_mut().unwrap();
-    wait(
+    let output = wait(
         application,
         &context,
         "first pages",
@@ -510,6 +595,25 @@ fn 실제_app_pdf_미리보기는_외부_수정_뒤_새_쪽수로_다시_읽고_
                     .is_some_and(|texture| texture_meshes(output, texture.id()) > 0)
         },
     );
+    let page = application
+        .preview_state
+        .pdf_previews
+        .texture(&tab)
+        .map(|texture| texture.id())
+        .and_then(|texture| {
+            output
+                .shapes
+                .iter()
+                .find(|clipped| clipped.shape.texture_id() == texture)
+        })
+        .unwrap()
+        .shape
+        .visual_bounding_rect();
+    let (viewport, orientation) =
+        taide_native_ui::ui_scroll::inspection_area_at(&context, page.center())
+            .expect("pdf-preview.tsx ScrollContainer");
+    assert_eq!(orientation, taide_native_ui::ui_scroll::Orientation::Both);
+    assert!(body().contains_rect(viewport), "{viewport:?}");
     std::fs::write(root.join(PDF_FILE), &three).unwrap();
     record_change(application, &project, FsChangeKind::Modified, &path);
     wait(application, &context, "external pages", |application, _| {

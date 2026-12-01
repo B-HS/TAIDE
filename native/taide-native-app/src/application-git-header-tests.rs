@@ -4,6 +4,7 @@ use eframe::egui;
 use taide_model::app_event::AppEvent;
 use taide_model::ids::ProjectId;
 use taide_native_ui::toast::Kind;
+use taide_native_ui::ui_command_list;
 
 use super::base_tests::{
     Workspace, frame, has_text, node, nodes, settle, show_git, text, text_shapes, until,
@@ -326,6 +327,58 @@ fn 실제_app_브랜치_스위처는_필터와_그룹과_키보드로_체크아�
         &context,
         "the shared PopoverContent frame sideOffset 4 below the trigger, aligned to its start",
         |_, output| is_popover_frame(output),
+    );
+    let output = settle(application, &context);
+    let update = output.platform_output.accesskit_update.as_ref().unwrap();
+    let field = update
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == update.focus)
+        .and_then(|(_, node)| node.bounds())
+        .map(|bounds| {
+            egui::Rect::from_min_max(
+                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+            )
+        })
+        .expect("the filter field has focus");
+    let border = taide_native_ui::ui_tokens::BORDER_WIDTH;
+    assert_eq!(field.height(), ui_command_list::INPUT_HEIGHT - border);
+    assert!(output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::LineSegment { points, stroke }
+            if points[0].y == field.bottom() + border / 2.0
+                && *stroke == egui::Stroke::new(border, tokens.popover_separator)
+    )));
+    let search = taide_native_ui::lucide_icons::texture(
+        &context,
+        taide_native_ui::lucide_icons::Lucide::Search,
+        ui_command_list::INPUT_ICON_SIZE,
+    );
+    assert!(output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::Mesh(mesh) if Some(mesh.texture_id) == search
+            && mesh.calc_bounds().right() <= field.left()
+    )));
+    let first_local = ["main", "feature"]
+        .into_iter()
+        .filter_map(|label| item(&output, label).map(|(rect, _)| rect))
+        .min_by(|left, right| left.top().total_cmp(&right.top()))
+        .unwrap();
+    let heading = text_shapes(&output, &local).next().unwrap();
+    let line_height = ui_command_list::TextSize::Xs.line_height();
+    assert_eq!(
+        heading.pos,
+        egui::pos2(
+            first_local.left() + ui_command_list::HEADING_PADDING_X,
+            first_local.top() - ui_command_list::HEADING_HEIGHT
+                + (ui_command_list::HEADING_HEIGHT - line_height) / 2.0
+        ),
+        "the shared cmdk group heading sits px-2 py-1.5 above its first item"
+    );
+    assert_eq!(
+        heading.galley.job.sections[0].format.font_id.size,
+        ui_command_list::TextSize::Xs.font_size()
     );
 
     typed(application, &context, "FEAT");

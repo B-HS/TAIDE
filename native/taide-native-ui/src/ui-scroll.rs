@@ -1,5 +1,6 @@
 use std::fmt::Debug;
 use std::hash::Hash;
+use std::ops::Range;
 
 use egui::scroll_area::{ScrollAreaOutput, ScrollBarVisibility};
 use egui::{Rect, ScrollArea, Sense, Ui, pos2};
@@ -124,6 +125,49 @@ impl Orientation {
     }
 }
 
+/// The overlay tracks of a `ScrollContainer`, with the `trackClassName` overrides an
+/// `OverlayScrollbar` takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tracks {
+    orientation: Orientation,
+    thickness: f32,
+    end_inset: f32,
+}
+
+impl Tracks {
+    /// 10px tracks along the viewport edges; with `both` each track stops 10px short of the
+    /// other (`bottom-2.5` / `right-2.5`).
+    pub fn new(orientation: Orientation) -> Self {
+        let end_inset = if orientation == Orientation::Both {
+            TRACK_SIZE
+        } else {
+            0.0
+        };
+        Self {
+            orientation,
+            thickness: TRACK_SIZE,
+            end_inset,
+        }
+    }
+
+    /// The cross-axis size of the tracks and their thumbs (`h-[3px]` on the tab bar).
+    pub fn thickness(self, thickness: f32) -> Self {
+        Self { thickness, ..self }
+    }
+
+    /// The gap between each track's far end and the viewport edge (`bottom-*` / `right-*`). A
+    /// negative inset reaches past the viewport, as the tab bar track also spans the add menu.
+    pub fn end_inset(self, end_inset: f32) -> Self {
+        Self { end_inset, ..self }
+    }
+}
+
+impl From<Orientation> for Tracks {
+    fn from(orientation: Orientation) -> Self {
+        Self::new(orientation)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Drag {
     pointer: f32,
@@ -168,21 +212,16 @@ impl Track {
     }
 }
 
-fn track_rect(inner: Rect, orientation: Orientation, axis: usize) -> Rect {
-    let corner = if orientation == Orientation::Both {
-        TRACK_SIZE
-    } else {
-        0.0
-    };
+fn track_rect(inner: Rect, tracks: Tracks, axis: usize) -> Rect {
     if axis == VERTICAL {
         Rect::from_min_max(
-            pos2(inner.right() - TRACK_SIZE, inner.top()),
-            pos2(inner.right(), inner.bottom() - corner),
+            pos2(inner.right() - tracks.thickness, inner.top()),
+            pos2(inner.right(), inner.bottom() - tracks.end_inset),
         )
     } else {
         Rect::from_min_max(
-            pos2(inner.left(), inner.bottom() - TRACK_SIZE),
-            pos2(inner.right() - corner, inner.bottom()),
+            pos2(inner.left(), inner.bottom() - tracks.thickness),
+            pos2(inner.right() - tracks.end_inset, inner.bottom()),
         )
     }
 }
@@ -209,11 +248,11 @@ fn thumb_rect(track: Rect, axis: usize, offset: f32, size: f32) -> Rect {
 pub fn show<R>(
     ui: &mut Ui,
     id_salt: impl Hash + Debug + Copy,
-    orientation: Orientation,
+    tracks: impl Into<Tracks>,
     area: ScrollArea,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> ScrollAreaOutput<R> {
-    show_area(ui, id_salt, orientation, area, |area, ui| {
+    show_area(ui, id_salt, tracks.into(), area, |area, ui| {
         area.show(ui, add_contents)
     })
 }
@@ -223,33 +262,50 @@ pub fn show<R>(
 pub fn show_viewport<R>(
     ui: &mut Ui,
     id_salt: impl Hash + Debug + Copy,
-    orientation: Orientation,
+    tracks: impl Into<Tracks>,
     area: ScrollArea,
     add_contents: impl FnOnce(&mut Ui, Rect) -> R,
 ) -> ScrollAreaOutput<R> {
-    show_area(ui, id_salt, orientation, area, |area, ui| {
+    show_area(ui, id_salt, tracks.into(), area, |area, ui| {
         area.show_viewport(ui, add_contents)
+    })
+}
+
+/// [`show`] for rows of one height: `add_contents` receives the visible row range, like
+/// `ScrollArea::show_rows`.
+pub fn show_rows<R>(
+    ui: &mut Ui,
+    id_salt: impl Hash + Debug + Copy,
+    tracks: impl Into<Tracks>,
+    area: ScrollArea,
+    row_height: f32,
+    total_rows: usize,
+    add_contents: impl FnOnce(&mut Ui, Range<usize>) -> R,
+) -> ScrollAreaOutput<R> {
+    show_area(ui, id_salt, tracks.into(), area, |area, ui| {
+        area.show_rows(ui, row_height, total_rows, add_contents)
     })
 }
 
 fn show_area<R>(
     ui: &mut Ui,
     id_salt: impl Hash + Debug + Copy,
-    orientation: Orientation,
+    tracks: Tracks,
     area: ScrollArea,
     show: impl FnOnce(ScrollArea, &mut Ui) -> ScrollAreaOutput<R>,
 ) -> ScrollAreaOutput<R> {
+    let orientation = tracks.orientation;
     let context = ui.ctx().clone();
     let key = ui.make_persistent_id(id_salt).with(STATE_KEY);
     let now = context.input(|input| input.time);
-    let mut tracks = context
+    let mut states = context
         .data(|data| data.get_temp::<[Track; 2]>(key))
         .unwrap_or_default();
     let mut area = area
         .id_salt(id_salt)
         .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
     for &axis in orientation.axes() {
-        let track = &mut tracks[axis];
+        let track = &mut states[axis];
         let smooth = track.smooth.map(|smooth| smooth.sample(now));
         if track
             .smooth
@@ -266,32 +322,26 @@ fn show_area<R>(
         }
     }
     let output = show(area, ui);
+    #[cfg(any(test, feature = "inspection"))]
+    record_area(&context, output.inner_rect, orientation);
     let tokens = Tokens::resolve(&context);
     for &axis in orientation.axes() {
-        overlay(
-            ui,
-            &output,
-            orientation,
-            axis,
-            &mut tracks[axis],
-            now,
-            &tokens,
-        );
+        overlay(ui, &output, tracks, axis, &mut states[axis], now, &tokens);
     }
-    context.data_mut(|data| data.insert_temp(key, tracks));
+    context.data_mut(|data| data.insert_temp(key, states));
     output
 }
 
 fn overlay<R>(
     ui: &Ui,
     output: &ScrollAreaOutput<R>,
-    orientation: Orientation,
+    tracks: Tracks,
     axis: usize,
     track: &mut Track,
     now: f64,
     tokens: &Tokens,
 ) {
-    let rect = track_rect(output.inner_rect, orientation, axis);
+    let rect = track_rect(output.inner_rect, tracks, axis);
     let offset = output.state.offset[axis];
     let geometry = Geometry {
         scroll_offset: offset,
@@ -407,6 +457,73 @@ fn overlay<R>(
             color.gamma_multiply(opacity),
         );
     }
+}
+
+#[cfg(any(test, feature = "inspection"))]
+const INSPECTION_AREAS_KEY: &str = "ui-overlay-scrollbar-areas";
+
+#[cfg(any(test, feature = "inspection"))]
+type InspectionAreas = (u64, Vec<(Rect, Orientation)>);
+
+#[cfg(any(test, feature = "inspection"))]
+fn record_area(context: &egui::Context, viewport: Rect, orientation: Orientation) {
+    let pass = context.cumulative_pass_nr();
+    context.data_mut(|data| {
+        let areas =
+            data.get_temp_mut_or_default::<InspectionAreas>(egui::Id::new(INSPECTION_AREAS_KEY));
+        if areas.0 != pass {
+            *areas = (pass, Vec::new());
+        }
+        areas.1.push((viewport, orientation));
+    });
+}
+
+/// The innermost viewport that [`show`], [`show_viewport`] or [`show_rows`] drew around
+/// `position` in the last completed pass, with the orientation of its overlay tracks.
+#[cfg(any(test, feature = "inspection"))]
+pub fn inspection_area_at(
+    context: &egui::Context,
+    position: egui::Pos2,
+) -> Option<(Rect, Orientation)> {
+    let last = context.cumulative_pass_nr().checked_sub(1)?;
+    let (pass, areas) = context
+        .data(|data| data.get_temp::<InspectionAreas>(egui::Id::new(INSPECTION_AREAS_KEY)))?;
+    if pass != last {
+        return None;
+    }
+    areas
+        .into_iter()
+        .filter(|(viewport, _)| viewport.contains(position))
+        .min_by(|left, right| left.0.area().total_cmp(&right.0.area()))
+}
+
+/// The overlay tracks fully shown in `shapes` with the thumb that spans each track's thickness.
+#[cfg(any(test, feature = "inspection"))]
+pub fn inspection_tracks(
+    context: &egui::Context,
+    shapes: &[egui::epaint::ClippedShape],
+) -> Vec<(Rect, Rect)> {
+    let tokens = Tokens::resolve(context);
+    let filled = |colors: &[egui::Color32]| -> Vec<Rect> {
+        shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect) if colors.contains(&rect.fill) => Some(rect.rect),
+                _ => None,
+            })
+            .collect()
+    };
+    let thumbs = filled(&[tokens.scrollbar_thumb, tokens.scrollbar_thumb_hover]);
+    filled(&[tokens.scrollbar_track])
+        .into_iter()
+        .filter_map(|track| {
+            let thumb = thumbs.iter().copied().find(|thumb| {
+                track.contains_rect(*thumb)
+                    && (thumb.x_range() == track.x_range() || thumb.y_range() == track.y_range())
+            })?;
+            Some((track, thumb))
+        })
+        .collect()
 }
 
 #[cfg(test)]

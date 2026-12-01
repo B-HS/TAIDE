@@ -37,6 +37,8 @@ const MONO_A: &str = "Fixture Mono A";
 const MONO_B: &str = "Fixture Mono B";
 const SANS: &str = "Fixture Sans";
 const SEARCH: &str = "sans";
+const UNMATCHED: &str = "zzz";
+const COMPACT_EMPTY_PADDING_Y: f32 = 16.0;
 const CAT: &str = "/bin/cat";
 const OTHER_CAT: &str = "/bin/../bin/cat";
 const TERMINAL_FONT_SIZE: u32 = 19;
@@ -185,6 +187,26 @@ fn 실제_글꼴_picker는_모노스페이스_필터_검색_시스템기본과_�
         texts_of(output, &system).len() == 2 && nodes(output, &filter).len() >= 2
     });
     let trigger = texts_of(&output, &system)[0];
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(scene.context());
+    let border = egui::Stroke::new(taide_native_ui::ui_tokens::BORDER_WIDTH, tokens.border);
+    let frame = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect)
+                if rect.rect.contains(trigger.center())
+                    && rect.fill == tokens.background
+                    && rect.rect.height() == taide_native_ui::ui_button::Size::Sm.height() =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("font picker trigger is an outline sm button");
+    assert!(output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::Rect(rect) if rect.rect == frame && rect.stroke == border
+    )));
     scene.click(trigger.center());
     let output = wait_texts(&mut scene, "monospace list", &watched, |_, output| {
         nodes(output, MONO_A).len() == 1
@@ -262,6 +284,69 @@ fn 실제_글꼴_picker는_모노스페이스_필터_검색_시스템기본과_�
         crate::editor_fonts::Families::new(&scene.application().services.state.settings.read())
             .editor,
         crate::terminal_fonts::Requested::Default
+    );
+
+    scene.click(trigger.center());
+    let placeholder = scene.text("settings.fontFamilySearchPlaceholder");
+    let field_height =
+        taide_native_ui::ui_command_list::INPUT_HEIGHT - taide_native_ui::ui_tokens::BORDER_WIDTH;
+    let output = wait_texts(
+        &mut scene,
+        "search row after the opening zoom",
+        &watched,
+        |_, output| {
+            nodes(output, &placeholder)
+                .first()
+                .is_some_and(|field| field.height() == field_height)
+        },
+    );
+    let field = nodes(&output, &placeholder)[0];
+    assert!(output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::LineSegment { points, stroke }
+            if (points[0].y - field.bottom() - taide_native_ui::ui_tokens::BORDER_WIDTH / 2.0)
+                .abs()
+                <= ANCHOR_TOLERANCE
+                && *stroke == egui::Stroke::new(
+                    taide_native_ui::ui_tokens::BORDER_WIDTH,
+                    tokens.popover_separator,
+                )
+    )));
+    let search = taide_native_ui::lucide_icons::texture(
+        scene.context(),
+        taide_native_ui::lucide_icons::Lucide::Search,
+        taide_native_ui::ui_command_list::INPUT_ICON_SIZE,
+    );
+    assert!(
+        output.shapes.iter().any(|clipped| matches!(
+            &clipped.shape,
+            egui::Shape::Mesh(mesh) if Some(mesh.texture_id) == search
+                && mesh.calc_bounds().right() <= field.left()
+        )),
+        "the search row draws the shared lucide search icon"
+    );
+    let no_results = scene.text("settings.fontFamilyNoResults");
+    scene.step(vec![egui::Event::Text(UNMATCHED.into())]);
+    let output = wait_texts(&mut scene, "no results", &watched, |_, output| {
+        texts_of(output, &no_results).len() == 1
+    });
+    let empty = texts_of(&output, &no_results)[0];
+    let row_center = (field.left()
+        - taide_native_ui::ui_command_list::INPUT_GAP
+        - taide_native_ui::ui_command_list::INPUT_ICON_SIZE
+        - taide_native_ui::ui_command_list::INPUT_PADDING_X
+        + field.right()
+        + taide_native_ui::ui_command_list::INPUT_PADDING_X)
+        / 2.0;
+    assert!(
+        (empty.center().x - row_center).abs() <= ANCHOR_TOLERANCE,
+        "the empty state is centered: {empty:?} {row_center}"
+    );
+    let empty_top =
+        field.bottom() + taide_native_ui::ui_tokens::BORDER_WIDTH + COMPACT_EMPTY_PADDING_Y;
+    assert!(
+        (empty.top() - empty_top).abs() <= ANCHOR_TOLERANCE,
+        "py-4 under the input row, outside the hidden group's padding: {empty:?} {empty_top}"
     );
 }
 

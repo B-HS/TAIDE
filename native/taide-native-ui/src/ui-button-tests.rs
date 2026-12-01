@@ -1,11 +1,15 @@
 use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect};
 
 use super::*;
+use crate::lucide_icons::Lucide;
 use crate::ui_tokens::{DISABLED_OPACITY, FOCUS_RING_WIDTH};
 
 const SCREEN: [f32; 2] = [400.0, 200.0];
 const FRAME_SECONDS: f64 = 1.0 / 60.0;
 const LABEL: &str = "Go";
+const NAME: &str = "Go to page";
+const FIXED_ID: &str = "ui-button-tests-fixed";
+const ICON_SIZE_3_5: f32 = 14.0;
 const TOLERANCE: f32 = 0.01;
 const VARIANTS: [Variant; 4] = [
     Variant::Default,
@@ -28,11 +32,21 @@ struct Scene {
     size: Size,
     enabled: bool,
     color: Option<Color32>,
+    fixed: Option<Id>,
+    icon: Option<(Lucide, f32)>,
     rect: Rect,
+    id: Id,
     clicked: bool,
 }
 
 impl Scene {
+    fn fixed(variant: Variant, size: Size, enabled: bool) -> Self {
+        Self {
+            fixed: Some(Id::new(FIXED_ID)),
+            ..Self::new(variant, size, enabled)
+        }
+    }
+
     fn new(variant: Variant, size: Size, enabled: bool) -> Self {
         Self {
             context: egui::Context::default(),
@@ -53,19 +67,24 @@ impl Scene {
             size,
             enabled,
             color: None,
+            fixed: None,
+            icon: None,
             rect: Rect::NOTHING,
+            id: Id::NULL,
             clicked: false,
         }
     }
 
     fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
         self.time += FRAME_SECONDS;
-        let (variant, size, enabled, tokens, color) = (
+        let (variant, size, enabled, tokens, color, fixed, icon) = (
             self.variant,
             self.size,
             self.enabled,
             self.tokens,
             self.color,
+            self.fixed,
+            self.icon,
         );
         let mut shown = None;
         let mut output = self.context.run_ui(
@@ -87,14 +106,52 @@ impl Scene {
                     },
                     _ => Spec::new(LABEL, variant, size),
                 };
-                let response = show(ui, spec.enabled(enabled).color(color), &tokens);
-                shown = Some((response.rect, response.clicked()));
+                let image = icon.and_then(|(icon, side)| {
+                    crate::lucide_icons::image(ui.ctx(), icon, side, Color32::WHITE)
+                        .map(|image| (image, side))
+                });
+                let spec = match image {
+                    Some((image, side)) => spec.icon(Some(image), Some(side)),
+                    None => spec,
+                }
+                .enabled(enabled)
+                .color(color);
+                let response = match fixed {
+                    Some(id) => show_with_id(ui, id, NAME, spec, &tokens),
+                    None => show(ui, spec, &tokens),
+                };
+                shown = Some((response.rect, response.id, response.clicked()));
             },
         );
         output.textures_delta.clear();
-        (self.rect, self.clicked) = shown.unwrap();
+        (self.rect, self.id, self.clicked) = shown.unwrap();
         output
     }
+}
+
+fn icon(output: &egui::FullOutput) -> Option<(Rect, Color32)> {
+    shapes(output).into_iter().find_map(|shape| match shape {
+        egui::Shape::Rect(shape)
+            if shape
+                .brush
+                .as_ref()
+                .is_some_and(|brush| brush.fill_texture_id != egui::TextureId::default()) =>
+        {
+            Some((shape.rect, shape.fill))
+        }
+        _ => None,
+    })
+}
+
+fn accessible_label(output: &egui::FullOutput, id: Id) -> Option<String> {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()?
+        .nodes
+        .iter()
+        .find(|(node, _)| *node == id.accesskit_id())
+        .and_then(|(_, node)| node.label().map(str::to_owned))
 }
 
 fn shapes(output: &egui::FullOutput) -> Vec<egui::Shape> {
@@ -320,5 +377,174 @@ fn 포커스_링은_키보드_포커스에만_3px로_그리고_destructive는_20
         pointer_focus.frame(pointer(center, Some(false)));
         let output = pointer_focus.frame(Vec::new());
         assert!(ring(&output, pointer_focus.rect).is_none(), "{variant:?}");
+    }
+}
+
+#[test]
+fn 고정_id_버튼은_show와_같은_높이_채움_테두리_글자로_그리고_그_id로_응답한다() {
+    for variant in VARIANTS {
+        for (size, height, text) in SIZES {
+            let mut shown = Scene::new(variant, size, true);
+            let expected = shown.frame(Vec::new());
+            let mut fixed = Scene::fixed(variant, size, true);
+            let output = fixed.frame(Vec::new());
+            assert_eq!(fixed.id, Id::new(FIXED_ID));
+            assert!(
+                (fixed.rect.height() - height).abs() < TOLERANCE,
+                "{variant:?} {size:?}"
+            );
+            assert!(
+                (fixed.rect.width() - shown.rect.width()).abs() < TOLERANCE,
+                "{variant:?} {size:?} {:?} {:?}",
+                fixed.rect,
+                shown.rect
+            );
+            assert_eq!(font_size(&output), text, "{variant:?} {size:?}");
+            assert_eq!(text_color(&output), text_color(&expected));
+            assert_eq!(
+                fill(&output, fixed.rect),
+                fill(&expected, shown.rect),
+                "{variant:?} {size:?}"
+            );
+            assert_eq!(
+                strokes(&output, fixed.rect),
+                strokes(&expected, shown.rect),
+                "{variant:?} {size:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn 고정_id_버튼은_hover_비활성_클릭과_키보드_포커스_링을_show와_같이_처리한다() {
+    let mut ghost = Scene::fixed(Variant::Ghost, Size::IconXs, true);
+    ghost.frame(Vec::new());
+    let center = ghost.rect.center();
+    ghost.frame(pointer(center, None));
+    let hovered = ghost.frame(pointer(center, None));
+    assert_eq!(fill(&hovered, ghost.rect), Some(ghost.tokens.accent));
+    ghost.frame(pointer(center, Some(true)));
+    ghost.frame(pointer(center, Some(false)));
+    assert!(ghost.clicked);
+
+    let mut disabled = Scene::fixed(Variant::Default, Size::Sm, false);
+    let output = disabled.frame(Vec::new());
+    assert_eq!(
+        fill(&output, disabled.rect),
+        Some(disabled.tokens.primary.gamma_multiply(DISABLED_OPACITY))
+    );
+    let center = disabled.rect.center();
+    disabled.frame(pointer(center, Some(true)));
+    disabled.frame(pointer(center, Some(false)));
+    assert!(!disabled.clicked);
+
+    let mut keyboard = Scene::fixed(Variant::Outline, Size::Sm, true);
+    keyboard.frame(Vec::new());
+    keyboard.frame(key(Key::Tab));
+    let output = keyboard.frame(Vec::new());
+    let strokes = strokes(&output, keyboard.rect);
+    assert!(strokes.contains(&egui::Stroke::new(BORDER_WIDTH, keyboard.tokens.ring)));
+    assert!(strokes.contains(&egui::Stroke::new(
+        FOCUS_RING_WIDTH,
+        keyboard.tokens.focus_halo()
+    )));
+}
+
+#[test]
+fn 고정_id_icon_xs는_size_3_5_아이콘을_가운데에_부모_색으로_그리고_이름을_접근성_label로_쓴다() {
+    let inherited = Color32::from_rgb(200, 210, 220);
+    let mut scene = Scene::fixed(Variant::Ghost, Size::IconXs, true);
+    scene.icon = Some((Lucide::ChevronLeft, ICON_SIZE_3_5));
+    scene.color = Some(inherited);
+    scene.context.enable_accesskit();
+    scene.frame(Vec::new());
+    let output = scene.frame(Vec::new());
+    let (rect, tint) = icon(&output).unwrap();
+    assert_eq!(rect.size(), Vec2::splat(ICON_SIZE_3_5));
+    assert!((rect.center() - scene.rect.center()).length() < TOLERANCE);
+    assert_eq!(tint, inherited);
+    assert_eq!(accessible_label(&output, scene.id).as_deref(), Some(NAME));
+}
+
+#[test]
+fn paint_frame은_트리거_rect에_outline_채움_테두리와_hover_accent와_키보드_링을_그리고_글자색을_돌려준다()
+ {
+    let context = egui::Context::default();
+    let tokens = Scene::new(Variant::Outline, Size::Sm, true).tokens;
+    let inherited = Color32::from_rgb(1, 2, 3);
+    let mut time = 0.0;
+    let mut frame = |events: Vec<Event>| {
+        time += FRAME_SECONDS;
+        let mut shown = None;
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(SCREEN[0], SCREEN[1]),
+                )),
+                time: Some(time),
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(SCREEN[0], Size::Sm.height()),
+                    egui::Sense::hover(),
+                );
+                let response = ui.interact(rect, Id::new(FIXED_ID), egui::Sense::click());
+                let color = paint_frame(ui, &response, Variant::Outline, Some(inherited), &tokens);
+                shown = Some((rect, color));
+            },
+        );
+        output.textures_delta.clear();
+        let (rect, color) = shown.unwrap();
+        (output, rect, color)
+    };
+    let (output, rect, color) = frame(Vec::new());
+    assert_eq!(color, inherited);
+    assert_eq!(fill(&output, rect), Some(tokens.background));
+    assert_eq!(
+        strokes(&output, rect),
+        vec![egui::Stroke::new(BORDER_WIDTH, tokens.border)]
+    );
+    frame(pointer(rect.center(), None));
+    let (output, _, color) = frame(pointer(rect.center(), None));
+    assert_eq!(color, tokens.accent_foreground);
+    assert_eq!(fill(&output, rect), Some(tokens.accent));
+    frame(key(Key::Tab));
+    let (output, ..) = frame(Vec::new());
+    assert!(
+        strokes(&output, rect).contains(&egui::Stroke::new(FOCUS_RING_WIDTH, tokens.focus_halo()))
+    );
+}
+
+#[test]
+fn 아이콘과_글자_버튼은_show와_고정_id_모두_has_svg_padding과_gap에_아이콘_크기를_그대로_둔다() {
+    for mut labeled in [
+        Scene::new(Variant::Outline, Size::Sm, true),
+        Scene::fixed(Variant::Outline, Size::Sm, true),
+    ] {
+        labeled.icon = Some((Lucide::ChevronLeft, ICON));
+        let output = labeled.frame(Vec::new());
+        let (icon_rect, _) = icon(&output).unwrap();
+        assert_eq!(icon_rect.size(), Vec2::splat(ICON));
+        let padding = PADDING_SM[1] + BORDER_WIDTH;
+        assert!(
+            (icon_rect.left() - labeled.rect.left() - padding).abs() < TOLERANCE,
+            "{icon_rect:?} {:?}",
+            labeled.rect
+        );
+        let text = shapes(&output)
+            .into_iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(text) if text.galley.text() == LABEL => {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert!((text.left() - icon_rect.right() - GAP_SM).abs() < TOLERANCE);
+        assert!((labeled.rect.right() - text.right() - padding).abs() < TOLERANCE);
     }
 }

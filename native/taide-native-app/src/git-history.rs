@@ -254,10 +254,12 @@ pub(crate) fn list(ui: &mut Ui, rect: Rect, view: &View<'_>) -> Option<Action> {
     };
     let mut body = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     body.set_clip_rect(rect.intersect(ui.clip_rect()));
-    egui::ScrollArea::vertical()
-        .id_salt(("taide-file-history-list", &view.panel.owner))
-        .auto_shrink([false, false])
-        .show(&mut body, |ui| {
+    taide_native_ui::ui_scroll::show(
+        &mut body,
+        ("taide-file-history-list", &view.panel.owner),
+        taide_native_ui::ui_scroll::Orientation::Vertical,
+        egui::ScrollArea::vertical().auto_shrink([false, false]),
+        |ui| {
             let mut action = None;
             if let Some((key, color)) = notice {
                 let (row, _) = ui
@@ -335,8 +337,9 @@ pub(crate) fn list(ui: &mut Ui, rect: Rect, view: &View<'_>) -> Option<Action> {
                 }
             }
             action
-        })
-        .inner
+        },
+    )
+    .inner
 }
 
 fn truncated(

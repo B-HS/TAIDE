@@ -1277,6 +1277,22 @@ fn 실제_markdown_lossy_readonly는_미리보기_scroll과_선택을_허용하�
         application.store.views().get(view.id).unwrap().scroll,
         editor_before
     );
+    let output = paint(application, context, Vec::new());
+    let tracks = taide_native_ui::ui_scroll::inspection_tracks(context, &output.shapes);
+    const TOLERANCE: f32 = 0.5;
+    let close = |left: f32, right: f32| (left - right).abs() < TOLERANCE;
+    assert!(
+        tracks.iter().any(|(track, _)| {
+            close(track.width(), taide_native_ui::ui_scroll::TRACK_SIZE)
+                && close(track.right(), preview.right())
+                && close(track.top(), preview.top())
+                && close(
+                    track.bottom(),
+                    preview.bottom() - taide_native_ui::ui_scroll::TRACK_SIZE,
+                )
+        }),
+        "vertical overlay track stops 10px above the bottom: {tracks:?} {preview:?}"
+    );
     let after = application.store.documents().snapshot(document).unwrap();
     assert_eq!(after.revision, before.revision);
     assert_eq!(after.rope.to_string(), before.rope.to_string());

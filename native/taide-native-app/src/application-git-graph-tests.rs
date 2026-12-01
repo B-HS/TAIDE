@@ -216,6 +216,12 @@ fn 실제_app_그래프는_로그를_레인_refs_배지_해시로_그리고_선�
     assert_eq!(texts_in(&output, header, "3"), 1, "graph count badge");
     let (first, _) = commit_row(&output, FIRST).unwrap();
     assert!(first.top() > third.top(), "newest first");
+    let vertical = taide_native_ui::ui_scroll::Orientation::Vertical;
+    let (graph_area, orientation) =
+        taide_native_ui::ui_scroll::inspection_area_at(&context, third.center())
+            .expect("commit-graph.tsx ScrollContainer");
+    assert_eq!(orientation, vertical);
+    assert!(graph_area.top() >= header.bottom() && graph_area.contains(first.center()));
 
     click(application, &context, third);
     let loading = frame(application, &context, Vec::new());
@@ -229,6 +235,11 @@ fn 실제_app_그래프는_로그를_레인_refs_배지_해시로_그리고_선�
     assert!(!has_text(&output, &text(application, "common.loading")));
 
     let (file, _) = button(&output, "b.txt").unwrap();
+    let (detail_area, orientation) =
+        taide_native_ui::ui_scroll::inspection_area_at(&context, file.center())
+            .expect("git-panel.tsx commit detail ScrollContainer");
+    assert_eq!(orientation, vertical);
+    assert!(!detail_area.contains(third.center()), "{detail_area:?}");
     click(application, &context, file);
     let b = real(&root.join("b.txt"));
     until(

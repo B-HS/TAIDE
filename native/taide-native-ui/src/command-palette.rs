@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat, TextWrapping};
-use egui::{Color32, FontFamily, FontId, Galley, Id, Sense, Stroke, Ui};
+use egui::{Color32, FontFamily, FontId, Galley, Id, Sense, Ui};
 use taide_model::error::AppResult;
 use taide_model::locale::ResolvedLocale;
 #[cfg(feature = "native-host")]
@@ -20,7 +20,9 @@ use crate::icons::{Icon, Icons};
 use crate::keymap::catalog::{Overrides, rows};
 use crate::modal::{self, BORDER_WIDTH, Chrome, Composition, FocusReturn, Layer, Presence};
 use crate::presentation::{color, message};
-use crate::ui_command_list::Navigation;
+use crate::ui_command_list::{
+    self, GROUP_PADDING, INPUT_HEIGHT, LIST_MAX_HEIGHT, Navigation, TextSize,
+};
 use crate::ui_tokens::Tokens;
 
 const MODAL_ID: &str = "native-command-palette";
@@ -34,17 +36,8 @@ const SCREEN_MARGIN: f32 = 16.0;
 const SURFACE_RADIUS: u8 = 6;
 const DIALOG_PADDING: i8 = 0;
 const EXITING_CONTENT_ALPHA: f32 = 1.0;
-const INPUT_ROW_HEIGHT: f32 = 36.0;
-const INPUT_PADDING_X: f32 = 12.0;
-const INPUT_ICON_GAP: f32 = 8.0;
-const INPUT_ICON_OPACITY: f32 = 0.5;
-const LIST_MAX_HEIGHT: f32 = 300.0;
 const LIST_SCROLL_PADDING: f32 = 4.0;
 const LIST_TOP: f32 = 0.0;
-const EMPTY_PADDING_Y: f32 = 24.0;
-const GROUP_PADDING: f32 = 4.0;
-const HEADING_PADDING_X: f32 = 8.0;
-const HEADING_PADDING_Y: f32 = 6.0;
 const HEADING_GAP: f32 = 6.0;
 const REFRESHING_GAP: f32 = 4.0;
 const SPIN_SECONDS: f64 = 1.0;
@@ -56,7 +49,6 @@ const BODY_FONT: f32 = 14.0;
 const BODY_LINE_HEIGHT: f32 = 20.0;
 const DETAIL_FONT: f32 = 12.0;
 const DETAIL_LINE_HEIGHT: f32 = 16.0;
-const SHORTCUT_LETTER_SPACING: f32 = 1.2;
 const DISABLED_OPACITY: f32 = 0.5;
 const ELLIPSIS: char = '…';
 #[cfg(feature = "native-host")]
@@ -681,7 +673,7 @@ impl Palette {
         let width = dialog_width(ui.ctx().content_rect().width()) - BORDER_WIDTH * 2.0;
         ui.set_width(width.max(0.0));
         #[cfg(feature = "native-host")]
-        ui.set_max_height(INPUT_ROW_HEIGHT + LIST_MAX_HEIGHT);
+        ui.set_max_height(INPUT_HEIGHT + LIST_MAX_HEIGHT);
         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
         egui::Frame::NONE
             .fill(self.appearance.surface)
@@ -713,34 +705,16 @@ impl Palette {
 
     fn input(&mut self, ui: &mut Ui, scope: &Scope<'_>) {
         let (row, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), INPUT_ROW_HEIGHT),
+            egui::vec2(ui.available_width(), INPUT_HEIGHT),
             Sense::hover(),
         );
-        ui.painter().hline(
-            row.x_range(),
-            row.bottom() - BORDER_WIDTH / 2.0,
-            Stroke::new(BORDER_WIDTH, self.appearance.separator),
+        let layout = ui_command_list::paint_input(
+            ui.painter(),
+            row,
+            self.appearance.separator,
+            self.appearance.foreground,
         );
-        let icon = egui::Rect::from_center_size(
-            egui::pos2(
-                row.left() + INPUT_PADDING_X + Icon::Search.size() / 2.0,
-                row.center().y,
-            ),
-            egui::Vec2::splat(Icon::Search.size()),
-        );
-        if let Some(image) = self.icons.image(
-            Icon::Search,
-            self.appearance
-                .foreground
-                .gamma_multiply(INPUT_ICON_OPACITY),
-        ) {
-            image.paint_at(ui, icon);
-        }
-        let field = egui::Rect::from_min_max(
-            egui::pos2(icon.right() + INPUT_ICON_GAP, row.top()),
-            egui::pos2(row.right() - INPUT_PADDING_X, row.bottom() - BORDER_WIDTH),
-        );
-        self.trace_input_layout(icon, field);
+        self.trace_input_layout(layout.icon, layout.field);
         let id = input_id(ui.ctx());
         if std::mem::take(&mut self.should_place_caret_at_end) {
             let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
@@ -774,23 +748,19 @@ impl Palette {
         let placeholder = message(scope.locale, placeholder_key, &[]);
         self.trace_input(&placeholder, row);
         let is_enabled = ui.is_enabled();
-        let mut field_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(field)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        let response = ui_command_list::show_field(
+            ui,
+            layout.field,
+            ui_command_list::field(
+                &mut self.query,
+                id,
+                TextSize::Sm,
+                self.appearance.foreground,
+                &placeholder,
+            )
+            .event_filter(modal::FOCUS_FILTER),
+            self.appearance.muted,
         );
-        let response = egui::TextEdit::singleline(&mut self.query)
-            .id(id)
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .desired_width(field.width())
-            .font(FontId::proportional(BODY_FONT))
-            .text_color(self.appearance.foreground)
-            .hint_text(placeholder)
-            .return_key(None)
-            .event_filter(modal::FOCUS_FILTER)
-            .show(&mut field_ui)
-            .response;
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::WidgetType::TextEdit,
@@ -1275,7 +1245,12 @@ impl Palette {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                 if listing.items().is_empty() {
-                    self.empty(ui, &listing.empty_message);
+                    ui_command_list::empty(
+                        ui,
+                        &listing.empty_message,
+                        ui_command_list::Empty::Default,
+                        self.appearance.foreground,
+                    );
                 }
                 let Some(group) = &listing.group else {
                     return;
@@ -1322,68 +1297,19 @@ impl Palette {
         activated
     }
 
-    fn empty(&self, ui: &mut Ui, text: &str) {
-        let mut job = LayoutJob::single_section(
-            text.to_owned(),
-            TextFormat {
-                font_id: FontId::proportional(BODY_FONT),
-                line_height: Some(BODY_LINE_HEIGHT),
-                color: self.appearance.foreground,
-                ..Default::default()
-            },
-        );
-        job.wrap.max_width = ui.available_width();
-        job.halign = egui::Align::Center;
-        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(
-                ui.available_width(),
-                galley.size().y.max(BODY_LINE_HEIGHT) + EMPTY_PADDING_Y * 2.0,
-            ),
-            Sense::hover(),
-        );
-        ui.painter().galley(
-            egui::pos2(rect.center().x, rect.top() + EMPTY_PADDING_Y),
-            galley,
-            self.appearance.foreground,
-        );
-    }
-
     fn heading(&mut self, ui: &mut Ui, text: &str, refreshing: Option<&str>) -> egui::Rect {
         let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(
-                ui.available_width(),
-                DETAIL_LINE_HEIGHT + HEADING_PADDING_Y * 2.0,
-            ),
+            egui::vec2(ui.available_width(), ui_command_list::HEADING_HEIGHT),
             Sense::hover(),
         );
         let muted = self.appearance.muted;
-        let family = crate::font_families::medium(ui);
-        let caption = |ui: &Ui, text: &str, max_width: f32| {
-            let mut job = LayoutJob::single_section(
-                text.to_owned(),
-                TextFormat {
-                    font_id: FontId::new(DETAIL_FONT, family.clone()),
-                    line_height: Some(DETAIL_LINE_HEIGHT),
-                    color: muted,
-                    ..Default::default()
-                },
-            );
-            job.wrap = truncation(max_width.max(0.0));
-            ui.fonts_mut(|fonts| fonts.layout_job(job))
-        };
-        let left = rect.left() + HEADING_PADDING_X;
-        let right = rect.right() - HEADING_PADDING_X;
-        let top = rect.top() + HEADING_PADDING_Y;
-        let title = caption(ui, text, right - left);
-        let title_right = left + title.size().x;
-        ui.painter().galley(egui::pos2(left, top), title, muted);
+        let trailing = ui_command_list::paint_heading(ui, rect, text, muted);
         let Some(refreshing) = refreshing else {
             return rect;
         };
         let spinner = egui::Rect::from_center_size(
             egui::pos2(
-                title_right + HEADING_GAP + Icon::Loader.size() / 2.0,
+                trailing.left() + HEADING_GAP + Icon::Loader.size() / 2.0,
                 rect.center().y,
             ),
             egui::Vec2::splat(Icon::Loader.size()),
@@ -1397,9 +1323,10 @@ impl Palette {
         }
         ui.ctx().request_repaint();
         let label_left = spinner.right() + REFRESHING_GAP;
-        let label = caption(ui, refreshing, right - label_left);
+        let label =
+            ui_command_list::heading_text(ui, refreshing, trailing.right() - label_left, muted);
         ui.painter()
-            .galley(egui::pos2(label_left, top), label, muted);
+            .galley(egui::pos2(label_left, trailing.top()), label, muted);
         self.trace_refreshing(spinner, angle);
         rect
     }
@@ -1434,20 +1361,10 @@ impl Palette {
         let icon_side = if has_icon { item.icon.size() } else { 0.0 };
         let icon_gap = if has_icon { ITEM_GAP } else { 0.0 };
         let text_width = (width - ITEM_PADDING_X * 2.0 - icon_side - icon_gap).max(0.0);
-        let shortcut = item.shortcut.as_deref().map(|shortcut| {
-            let mut job = LayoutJob::single_section(
-                shortcut.to_owned(),
-                TextFormat {
-                    font_id: FontId::proportional(DETAIL_FONT),
-                    extra_letter_spacing: SHORTCUT_LETTER_SPACING,
-                    line_height: Some(DETAIL_LINE_HEIGHT),
-                    color: muted,
-                    ..Default::default()
-                },
-            );
-            job.wrap = truncation(text_width);
-            ui.fonts_mut(|fonts| fonts.layout_job(job))
-        });
+        let shortcut = item
+            .shortcut
+            .as_deref()
+            .map(|shortcut| ui_command_list::shortcut(ui, shortcut, text_width, muted));
         let label_width = shortcut.as_ref().map_or(text_width, |shortcut| {
             (text_width - shortcut.size().x - ITEM_GAP).max(0.0)
         });
@@ -1618,14 +1535,7 @@ impl Palette {
                 .galley(egui::pos2(detail_left, detail_top), detail, muted);
         }
         if let Some(shortcut) = shortcut {
-            ui.painter().galley(
-                egui::pos2(
-                    content.right() - shortcut.size().x,
-                    content.center().y - shortcut.size().y / 2.0,
-                ),
-                shortcut,
-                muted,
-            );
+            ui_command_list::paint_shortcut(ui.painter(), content, shortcut, muted);
         }
         layout
     }

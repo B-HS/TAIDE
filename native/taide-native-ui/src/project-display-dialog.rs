@@ -27,7 +27,6 @@ const ICON_GAP: f32 = 4.0;
 const ICON_LIST_PADDING: f32 = 4.0;
 const ICON_LIST_MAX_HEIGHT: f32 = 176.0;
 const ICON_GLYPH_SIZE: f32 = 16.0;
-const ICON_EMPTY_PADDING: f32 = 16.0;
 const LABEL_INPUT_WIDTH: f32 = 96.0;
 const SWATCH_SIZE: f32 = 24.0;
 const SWATCH_GAP: f32 = 6.0;
@@ -282,13 +281,27 @@ impl ProjectDisplayDialog {
                 } else {
                     Vec::new()
                 };
-                let search = ui.add(
-                    egui::TextEdit::singleline(&mut self.search)
-                        .id(search_id)
-                        .hint_text(text("project.displayIconSearch"))
-                        .font(FontId::proportional(SMALL_TEXT_SIZE))
-                        .return_key(None)
-                        .desired_width(f32::INFINITY),
+                let (row, _) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), crate::ui_command_list::INPUT_HEIGHT),
+                    Sense::hover(),
+                );
+                let layout = crate::ui_command_list::paint_input(
+                    ui.painter(),
+                    row,
+                    colors.border,
+                    colors.foreground,
+                );
+                let search = crate::ui_command_list::show_field(
+                    ui,
+                    layout.field,
+                    crate::ui_command_list::field(
+                        &mut self.search,
+                        search_id,
+                        crate::ui_command_list::TextSize::Xs,
+                        colors.foreground,
+                        &text("project.displayIconSearch"),
+                    ),
+                    colors.muted,
                 );
                 if search.changed() {
                     self.cursor = 0;
@@ -310,22 +323,19 @@ impl ProjectDisplayDialog {
                 {
                     self.icon = name;
                 }
-                ui.separator();
                 if matches.is_empty() {
-                    ui.add_space(ICON_EMPTY_PADDING);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new(text("palette.noResults"))
-                                .size(SMALL_TEXT_SIZE)
-                                .color(colors.muted),
-                        );
-                    });
-                    ui.add_space(ICON_EMPTY_PADDING);
+                    crate::ui_command_list::empty(
+                        ui,
+                        &text("palette.noResults"),
+                        crate::ui_command_list::Empty::Compact,
+                        colors.muted,
+                    );
                     return;
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(ICON_LIST_ID)
                     .max_height(ICON_LIST_MAX_HEIGHT)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| self.icon_grid(ui, &matches, colors, icon));
             });
     }

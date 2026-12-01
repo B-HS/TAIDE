@@ -1,4 +1,7 @@
-use egui::{AtomExt, Color32, Image, Response, RichText, Stroke, StrokeKind, Ui, Vec2};
+use egui::{
+    AtomExt, Color32, Id, Image, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, WidgetText, WidgetType,
+};
 
 use crate::button_color_motion::{animate, animate_amount};
 use crate::ui_tokens::{
@@ -34,6 +37,15 @@ pub enum Variant {
     Destructive,
     Outline,
     Ghost,
+}
+
+impl Variant {
+    fn border(self) -> f32 {
+        match self {
+            Self::Outline => BORDER_WIDTH,
+            Self::Default | Self::Destructive | Self::Ghost => 0.0,
+        }
+    }
 }
 
 /// The `size` values of `buttonVariants` (`button.tsx` 20-27) that TAIDE screens pass.
@@ -149,6 +161,52 @@ fn foreground(spec: &Spec<'_>, hovered: bool, tokens: &Tokens) -> Color32 {
     }
 }
 
+/// Paints the box of a `<Button>` whose content the caller lays out itself, like the combobox
+/// `PopoverTrigger asChild` of the settings pickers (`font-picker.tsx` 48-61, `option-picker.tsx`
+/// 46-49, `language-picker.tsx` 39-42): the variant fill with `hover:` and its transition, the
+/// outline `shadow-xs` and border, and the keyboard-only focus ring, all on `response.rect`.
+/// Returns the text color of the content (`hover:text-accent-foreground`, otherwise `color` or
+/// the theme foreground).
+pub fn paint_frame(
+    ui: &Ui,
+    response: &Response,
+    variant: Variant,
+    color: Option<Color32>,
+    tokens: &Tokens,
+) -> Color32 {
+    let hovered = response.enabled() && response.hovered();
+    let spec = Spec {
+        color,
+        ..Spec::new("", variant, Size::Default)
+    };
+    let foreground = animate(
+        ui.ctx(),
+        response.id.with(("ui-button-color", "foreground")),
+        foreground(&spec, hovered, tokens),
+    );
+    let fill = animate(
+        ui.ctx(),
+        response.id.with(("ui-button-color", "background")),
+        fill(variant, hovered, tokens),
+    );
+    if variant == Variant::Outline {
+        ui.painter()
+            .add(shadow_xs().as_shape(response.rect, RADIUS_MD));
+    }
+    ui.painter().rect_filled(response.rect, RADIUS_MD, fill);
+    paint_focus(ui, response, variant, tokens);
+    foreground
+}
+
+fn shadow_xs() -> egui::epaint::Shadow {
+    egui::epaint::Shadow {
+        offset: SHADOW_XS_OFFSET,
+        blur: SHADOW_XS_BLUR,
+        spread: 0,
+        color: Color32::from_black_alpha(SHADOW_XS_ALPHA),
+    }
+}
+
 fn fill(variant: Variant, hovered: bool, tokens: &Tokens) -> Color32 {
     match variant {
         Variant::Default if hovered => tokens.primary.gamma_multiply(HOVER_OPACITY),
@@ -163,7 +221,9 @@ fn fill(variant: Variant, hovered: bool, tokens: &Tokens) -> Color32 {
 
 /// Draws a shadcn `Button`: variant colors with `hover:` and the 150ms `transition-all`, the
 /// outline `border shadow-xs`, `disabled:opacity-50` that ignores the pointer, and the
-/// `focus-visible` border and 3px ring only when the focus came from the keyboard.
+/// `focus-visible` border and 3px ring only when the focus came from the keyboard. The box is
+/// `border-box` sized (content, size padding and the outline border) whatever widget expansion
+/// and stroke the surrounding visuals carry.
 pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
     let next = ui.next_auto_id();
     let hovered = spec.enabled
@@ -195,17 +255,19 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
             .family(crate::font_families::medium(ui))
             .color(foreground)
     });
-    let button = match (spec.icon, text, spec.width) {
-        (Some(icon), text, _) => egui::Button::opt_image_and_text(
-            Some(
-                icon.tint(foreground)
-                    .fit_to_exact_size(Vec2::splat(spec.icon_size.unwrap_or(spec.size.icon()))),
-            ),
-            text.map(Into::into),
-        ),
-        (None, Some(text), Some(width)) => egui::Button::new(
-            text.atom_size(egui::vec2((width - padding * SIDES).max(0.0), line_height)),
-        ),
+    let icon = spec.icon.map(|icon| {
+        icon.tint(foreground)
+            .fit_to_exact_size(Vec2::splat(spec.icon_size.unwrap_or(spec.size.icon())))
+    });
+    let button = match (icon, text, spec.width) {
+        (Some(icon), Some(text), _) => egui::Button::new((icon, text)),
+        (Some(icon), None, _) => egui::Button::new(icon),
+        (None, Some(text), Some(width)) => {
+            let frame = padding + spec.variant.border();
+            egui::Button::new(
+                text.atom_size(egui::vec2((width - frame * SIDES).max(0.0), line_height)),
+            )
+        }
         (None, Some(text), None) => egui::Button::new(text),
         (None, None, _) => egui::Button::new(()),
     };
@@ -227,17 +289,128 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
         Size::IconXs => button.min_size(Vec2::splat(spec.size.height())),
         Size::Default | Size::Xs | Size::Sm => button,
     };
-    let response = add(ui, button, spec.enabled, spec.variant, tokens);
+    let enabled = spec.enabled;
+    let previous_widgets = ui.visuals().widgets.clone();
+    let widgets = &mut ui.visuals_mut().widgets;
+    for visuals in [
+        &mut widgets.noninteractive,
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+        &mut widgets.open,
+    ] {
+        visuals.expansion = 0.0;
+        visuals.bg_stroke = Stroke::NONE;
+    }
+    let response = add(ui, next, enabled, spec.variant, tokens, |ui| {
+        ui.add_enabled(enabled, button)
+    });
+    ui.visuals_mut().widgets = previous_widgets;
     ui.spacing_mut().button_padding = previous_padding;
     response
 }
 
+/// Draws the same button as [`show`] under the caller's fixed `id`, for controls that focus
+/// return, tooltips and tests address by id (preview toolbars and status actions). `name` is the
+/// accessible label: the text, or the `aria-label` of an icon-only button. The content is
+/// centered like `justify-center`.
+pub fn show_with_id(ui: &mut Ui, id: Id, name: &str, spec: Spec<'_>, tokens: &Tokens) -> Response {
+    let hovered = spec.enabled
+        && ui.is_enabled()
+        && ui
+            .ctx()
+            .read_response(id)
+            .is_some_and(|response| response.hovered());
+    let foreground = animate(
+        ui.ctx(),
+        id.with(("ui-button-color", "foreground")),
+        foreground(&spec, hovered, tokens),
+    );
+    let fill = animate(
+        ui.ctx(),
+        id.with(("ui-button-color", "background")),
+        fill(spec.variant, hovered, tokens),
+    );
+    let (font, line_height) = spec.size.text();
+    let galley = spec.label.map(|label| {
+        WidgetText::from(
+            RichText::new(label)
+                .size(font)
+                .line_height(Some(line_height))
+                .family(crate::font_families::medium(ui))
+                .color(foreground),
+        )
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        )
+    });
+    let icon_side = spec
+        .icon
+        .as_ref()
+        .map(|_| spec.icon_size.unwrap_or(spec.size.icon()));
+    let gap = if icon_side.is_some() && galley.is_some() {
+        spec.size.gap()
+    } else {
+        0.0
+    };
+    let content =
+        icon_side.unwrap_or_default() + gap + galley.as_ref().map_or(0.0, |galley| galley.size().x);
+    let padding = spec
+        .size
+        .padding(spec.icon.is_some() && spec.label.is_some())
+        + spec.variant.border();
+    let minimum = match spec.size {
+        Size::IconXs => spec.size.height(),
+        Size::Default | Size::Xs | Size::Sm => spec.width.unwrap_or_default(),
+    };
+    let size = egui::vec2((content + padding * SIDES).max(minimum), spec.size.height());
+    let (enabled, icon) = (spec.enabled, spec.icon);
+    add(ui, id, enabled, spec.variant, tokens, |ui| {
+        ui.scope(|ui| {
+            if !enabled {
+                ui.disable();
+            }
+            let (_, rect) = ui.allocate_space(size);
+            let response = ui.interact(rect, id, Sense::click());
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), name));
+            if let Some(cursor) = ui.visuals().interact_cursor
+                && response.hovered()
+            {
+                ui.ctx().set_cursor_icon(cursor);
+            }
+            ui.painter().rect_filled(rect, RADIUS_MD, fill);
+            let mut left = rect.center().x - content / 2.0;
+            if let (Some(icon), Some(side)) = (icon, icon_side) {
+                icon.tint(foreground).paint_at(
+                    ui,
+                    Rect::from_min_size(
+                        egui::pos2(left, rect.center().y - side / 2.0),
+                        Vec2::splat(side),
+                    ),
+                );
+                left += side + gap;
+            }
+            if let Some(galley) = galley {
+                let top = rect.center().y - galley.size().y / 2.0;
+                ui.painter()
+                    .galley(egui::pos2(left, top), galley, foreground);
+            }
+            response
+        })
+        .inner
+    })
+}
+
 fn add(
     ui: &mut Ui,
-    button: egui::Button<'_>,
+    id: Id,
     enabled: bool,
     variant: Variant,
     tokens: &Tokens,
+    widget: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
     let old_opacity = ui.opacity();
     let old_disabled_alpha = ui.visuals().disabled_alpha;
@@ -256,25 +429,15 @@ fn add(
     let opacity = if ui.is_sizing_pass() {
         target_opacity
     } else {
-        animate_amount(
-            ui.ctx(),
-            ui.next_auto_id().with("ui-button-opacity"),
-            target_opacity,
-        )
+        animate_amount(ui.ctx(), id.with("ui-button-opacity"), target_opacity)
     };
     ui.visuals_mut().disabled_alpha = 1.0;
     ui.set_opacity(parent_opacity * opacity);
     let shadow_index = (variant == Variant::Outline).then(|| ui.painter().add(egui::Shape::Noop));
-    let response = ui.add_enabled(enabled, button);
+    let response = widget(ui);
     if let Some(shadow_index) = shadow_index {
-        let shadow = egui::epaint::Shadow {
-            offset: SHADOW_XS_OFFSET,
-            blur: SHADOW_XS_BLUR,
-            spread: 0,
-            color: Color32::from_black_alpha(SHADOW_XS_ALPHA),
-        };
         ui.painter()
-            .set(shadow_index, shadow.as_shape(response.rect, RADIUS_MD));
+            .set(shadow_index, shadow_xs().as_shape(response.rect, RADIUS_MD));
     }
     paint_focus(ui, &response, variant, tokens);
     ui.set_opacity(old_opacity);

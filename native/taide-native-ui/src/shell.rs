@@ -29,7 +29,7 @@ use crate::split::{
 };
 use crate::surfaces::editor::EditorArea;
 use crate::tab_drag::{self, TabArea};
-use crate::ui_menu;
+use crate::{ui_menu, ui_scroll};
 
 pub const TITLE_HEIGHT: f32 = 28.0;
 pub const STATUS_HEIGHT: f32 = 24.0;
@@ -102,6 +102,8 @@ const TAB_ICON_SIZE: f32 = 14.0;
 const TAB_ICON_GAP: f32 = 6.0;
 const ADD_MENU_SIZE: f32 = 24.0;
 const ADD_MENU_ICON_SIZE: f32 = 14.0;
+const TAB_BAR_TRACK_THICKNESS: f32 = 3.0;
+const TAB_BAR_SCROLL: &str = "tab-bar-scroll";
 const PROBLEMS_DEFAULT_HEIGHT: f32 = 220.0;
 const PROBLEMS_MIN_HEIGHT: f32 = 120.0;
 const PROBLEMS_MAX_FRACTION: f32 = 0.7;
@@ -1726,9 +1728,13 @@ impl NativeShell {
                         pos2((add_rect.left() - PADDING).max(bar.left()), bar.bottom()),
                     );
                     let agents = surfaces.project_agents(project);
-                    child(ui, tabs_rect, ("tab-bar", project, id), |ui| {
+                    child(ui, bar, ("tab-bar", project, id), |ui| {
                         ui.style_mut().always_scroll_the_only_direction = true;
-                        egui::ScrollArea::horizontal().show(ui, |ui| {
+                        let tracks = ui_scroll::Tracks::new(ui_scroll::Orientation::Horizontal)
+                            .thickness(TAB_BAR_TRACK_THICKNESS)
+                            .end_inset(tabs_rect.right() - bar.right());
+                        let scroll = egui::ScrollArea::horizontal().max_width(tabs_rect.width());
+                        ui_scroll::show(ui, TAB_BAR_SCROLL, tracks, scroll, |ui| {
                             let scroll = tab_drag::auto_scroll(ui.ctx(), &area, id, ui.clip_rect());
                             if scroll != 0.0 {
                                 ui.scroll_with_delta_animation(

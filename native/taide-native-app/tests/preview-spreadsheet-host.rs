@@ -723,6 +723,12 @@ fn spreadsheet_surface의_키보드_표_empty_locale_선택유지_clamp_실패�
             .find(|text| text.galley.text() == "A B <tag>\u{a0}C")
             .unwrap();
         assert_eq!(body.galley.job.sections[0].format.font_id.size, 12.0);
+        let (_, orientation) = taide_native_ui::ui_scroll::inspection_area_at(
+            &context,
+            body.visual_bounding_rect().center(),
+        )
+        .expect("spreadsheet-preview.tsx ScrollContainer");
+        assert_eq!(orientation, taide_native_ui::ui_scroll::Orientation::Both);
         assert!(ready.iter().any(|text| text.galley.text() == "1e+21"));
         assert!(ready.iter().any(|text| text.galley.text() == "true"));
         assert!(ready.iter().any(|text| text.galley.text() == "First"));

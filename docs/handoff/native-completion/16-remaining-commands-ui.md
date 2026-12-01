@@ -632,6 +632,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-11-30): partial. `UI/ui-button.rs` `show(ui, Spec, &Tokens)`(설계 (d) 1과 달리 색은 인자 `Tokens`, `Spec::new(..).icon(..).enabled(..).width(..)`) 작성, snippet-editor(자체 focus 판정 삭제)·`ui_dialog` footer(모든 alert/dialog 소비자)·오류 경계 재시도·Welcome 버튼(아이콘 없음) 이전, close-dirty-tab App 단언 보강. 남은 화면 목록은 QA `2026-11-30-native-lane-commands-widgets-controls-2.md` 5절.
 - 갱신(2026-11-30, 리뷰 수정): partial 유지. Welcome 버튼이 원본 `FolderOpen`·`FileText`·`Terminal` 아이콘과 `has-[>svg]:px-3`으로 그려집니다(처음 적은 "shell에 아이콘 경로 없음"은 틀린 사유). 남은 화면 목록을 현재 코드로 다시 셌습니다(controls-2 QA 5절 갱신 줄).
 - 갱신(2026-11-30, widgets-2 buttons-scroll): partial. `Spec::color`(outline·ghost의 부모 색 상속) 추가, 충돌 배너·테마 편집기 머리·키바인딩 편집기 버튼 이전과 화면별 단언. 남은 것: settings 두 화면 버튼별 대조, 미리보기 pdf·hwp·status(고정 control id용 API 필요), terminal 상태 재시작 버튼, explorer·search-panel·git 대조(QA `2026-11-30-native-lane-widgets-2-buttons-scroll.md` 5절).
+- 갱신(2026-12-01, widgets-3 buttons): complete. `ui_button::show_with_id`(고정 id)·`paint_frame`(asChild 트리거) 추가와 settings 두 화면·Picker 트리거·미리보기·터미널 재시작·git 커밋/저장소 만들기/Claude diff·누락 초안·열 수 없는 파일 버튼 이전. 앞 갱신의 "status-editor"는 잘못된 대응(상태 표시줄 글꼴 stepper는 일반 `<button>`)이고 실제 대상은 `APP/preview_status.rs`. explorer·search-panel은 원본이 shadcn Button이 아님(QA `2026-12-01-native-lane-widgets-3-buttons.md` 3.4절). 리뷰 수정: rect 안 버튼(`git-scm.rs` `button_at`)은 가로 레이아웃이 `main_align`으로 가운데 정렬하지 않아 `Layout::top_down(Align::Center)`로 배치(저장소 만들기 가운데 회귀 수정), git 커밋·저장소 만들기·Claude diff 대표 단언 추가(QA 8절).
 
 #### commands-ui-69 card
 
@@ -716,6 +717,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-11-09): partial 유지, 미착수(scrollbar 토큰 3개만 `ui_tokens::Tokens`에 있음).
 - 갱신(2026-11-30): partial. `UI/ui-scroll.rs`(`metrics` 4함수·상수, `show(ui, id_salt, Orientation, ScrollArea, add_contents)`: 설계 (d) 2와 달리 호출자가 설정한 `ScrollArea`를 받고 id는 `id_salt`) 작성, snippet-editor 두 목록과 `APP/system-usage-view.rs` 이전. 남은 것: (d) 3의 나머지 소비 화면.
 - 갱신(2026-11-30, widgets-2 buttons-scroll): partial. `show_viewport` 추가, 문제 패널·검색 결과·테마 편집기 두 목록·키바인딩 행 목록·Settings 본문 이전. 남은 것: track 두께·끝 여백 인자(탭 바 `h-[3px]`, 마크다운 미리보기)와 그 화면, both 미리보기, 탐색기 트리·outline·presentation·검색 패널 본문·검색 편집기·git 화면(QA `2026-11-30-native-lane-widgets-2-buttons-scroll.md` 5절).
+- 갱신(2026-12-01, widgets-3 scroll): complete. `ui_scroll::Tracks`(track 두께·끝 여백, `From<Orientation>`)·`show_rows`·검사용 `inspection_area_at`/`inspection_tracks` 추가, 탭 바(3px, 추가 메뉴 아래까지)·마크다운 미리보기·미리보기 pdf·hwp·spreadsheet·image(both)·presentation 두 목록·탐색기 트리·outline·검색 패널/검색 편집기 hint·빈·실패 보기·git 변경 목록·commit 상세·commit graph·파일 이력 이전과 화면별 단언. 앞 묶음 QA 5절의 "settings-view 내부 목록"은 원본 `CommandList`(`scrollbar-hidden`)라 overlay 대상이 아니고, 이번 lane이 settings 세 Picker·branch switcher·프로젝트 표시 아이콘 grid 목록에 `ScrollBarVisibility::AlwaysHidden`을 새로 적용함(리뷰 수정 때 정정, UI `아이콘_목록은_카탈로그가_넘쳐도_…` 검사 추가). 원본 소비자 21개 파일 전부 이전(QA `2026-12-01-native-lane-widgets-3-scroll.md` 8절).
 
 ### 3.5 묶음 6: 겹 위젯(묶음 5 뒤)
 
@@ -796,6 +798,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-11-09): partial. `UI/ui-command-list.rs`는 사양의 `paint_item` 대신 `paint_selected(painter, rect, opacity, tokens)`, 그리고 `navigation`·`take`(입력에서 목록 키만 꺼냄)·`target`(순환 없음). 팔레트·settings Picker·프로젝트 표시 아이콘 grid가 씀(Picker는 이제 `⌃N/⌃J/⌃P/⌃K`·`⌘↑/⌘↓`도 이동). 남은 것: `group_heading`·`empty`·`shortcut`·입력 줄 공용화.
 - 갱신(2026-11-30): partial. branch switcher가 `take`/`target`/`paint_selected`를 씀. 남은 것은 입력 줄·빈 상태·그룹 머리·shortcut 공용화와 네 화면(팔레트·settings Picker·프로젝트 표시·branch switcher) 이전. QA `2026-11-30-native-lane-commands-widgets-dialogs.md` 5절.
 - 갱신(2026-11-30, widgets-2 dialog-exit): partial, 변경 없음. 남은 것 그대로이며 팔레트 그룹 머리는 새로고침 spinner를 같이 그리므로 공용 머리 API는 오른쪽 부가 영역을 받아야 함. QA `2026-11-30-native-lane-widgets-2-dialog-exit.md` 5절.
+- 갱신(2026-12-01): complete. 사양의 `group_heading`·`empty`·`shortcut` 대신 rect 기반 `paint_input`/`field`/`show_field`, `empty(ui, text, Empty::{Default, Compact}, color)`, `paint_heading(ui, rect, text, color) -> 오른쪽 남은 칸`·`heading_text`, `shortcut`/`paint_shortcut`. 팔레트·task runner, settings 글꼴 Picker, 프로젝트 표시 아이콘 검색, branch switcher가 씀. QA `2026-12-01-native-lane-widgets-3-command-list.md`.
 
 #### commands-ui-72 context-menu, commands-ui-74 dropdown-menu
 

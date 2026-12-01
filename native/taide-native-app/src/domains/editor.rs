@@ -5646,14 +5646,12 @@ impl EditorSurfaces for AppSurfaces<'_> {
                     ui.visuals().error_fg_color,
                     presentation::message(self.locale, "editor.sourceDeleted", &[]),
                 );
-                if ui
-                    .button(presentation::message(
-                        self.locale,
-                        "editor.saveDraftAs",
-                        &[],
-                    ))
-                    .clicked()
-                {
+                let label = presentation::message(self.locale, "editor.saveDraftAs", &[]);
+                use taide_native_ui::ui_button::{Size, Spec, Variant, show};
+                let spec = Spec::new(&label, Variant::Outline, Size::Xs)
+                    .color(Some(ui.visuals().error_fg_color));
+                let tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
+                if show(ui, spec, &tokens).clicked() {
                     self.save_missing_drafts.push(tab.id.clone());
                 }
             });

@@ -1,4 +1,4 @@
-use egui::{Color32, Pos2, RawInput};
+use egui::{Pos2, RawInput};
 
 use super::*;
 use crate::ui_tokens::DISABLED_OPACITY;
@@ -8,6 +8,52 @@ const ROW: Rect = Rect {
     min: Pos2::new(10.0, 10.0),
     max: Pos2::new(110.0, 42.0),
 };
+const INPUT_ROW: Rect = Rect {
+    min: Pos2::new(10.0, 10.0),
+    max: Pos2::new(250.0, 46.0),
+};
+const LIST: Rect = Rect {
+    min: Pos2::new(20.0, 30.0),
+    max: Pos2::new(260.0, 400.0),
+};
+const SEPARATOR: Color32 = Color32::from_rgb(1, 2, 3);
+const FOREGROUND: Color32 = Color32::from_rgb(200, 210, 220);
+const MUTED: Color32 = Color32::from_rgb(90, 91, 92);
+const PLACEHOLDER: &str = "Search fonts...";
+const EMPTY_TEXT: &str = "No results";
+const HEADING: &str = "Files";
+const SHORTCUT: &str = "⌘K ⌘S";
+const ICON_TOLERANCE: f32 = 0.5;
+
+fn frame(paint: impl FnOnce(&mut Ui)) -> egui::FullOutput {
+    let context = egui::Context::default();
+    let mut paint = Some(paint);
+    let mut output = context.run_ui(RawInput::default(), |ui| {
+        if let Some(paint) = paint.take() {
+            paint(ui);
+        }
+    });
+    output.textures_delta.clear();
+    output
+}
+
+fn texts(output: &egui::FullOutput) -> Vec<(Pos2, Arc<Galley>)> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some((text.pos, text.galley.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn text<'a>(texts: &'a [(Pos2, Arc<Galley>)], value: &str) -> &'a (Pos2, Arc<Galley>) {
+    texts
+        .iter()
+        .find(|(_, galley)| galley.text() == value)
+        .unwrap_or_else(|| panic!("{value} is painted"))
+}
 
 #[test]
 fn 이동은_끝에서_순환하지_않고_처음과_끝으로_뛴다() {
@@ -150,4 +196,166 @@ fn 선택_행은_list_active_배경과_1px_안쪽_accent_링_두_단서를_4px_�
             egui::CornerRadius::same(RADIUS_SM as u8)
         );
     }
+}
+
+#[test]
+fn 입력_줄은_아래_1px_테두리와_50퍼센트_16px_lucide_검색_아이콘을_12px_안쪽에_두고_8px_뒤에_글자칸을_둔다()
+ {
+    let mut layout = None;
+    let mut texture = None;
+    let output = frame(|ui| {
+        layout = Some(paint_input(ui.painter(), INPUT_ROW, SEPARATOR, FOREGROUND));
+        texture = lucide_icons::texture(ui.ctx(), Lucide::Search, INPUT_ICON_SIZE);
+    });
+    let layout = layout.unwrap();
+    assert_eq!(INPUT_HEIGHT, INPUT_ROW.height());
+    assert_eq!(layout.icon.size(), Vec2::splat(INPUT_ICON_SIZE));
+    assert_eq!(layout.icon.left(), INPUT_ROW.left() + INPUT_PADDING_X);
+    assert_eq!(layout.field.left(), layout.icon.right() + INPUT_GAP);
+    assert_eq!(layout.field.right(), INPUT_ROW.right() - INPUT_PADDING_X);
+    assert_eq!(layout.field.top(), INPUT_ROW.top());
+    assert_eq!(layout.field.bottom(), INPUT_ROW.bottom() - BORDER_WIDTH);
+    assert_eq!(layout.icon.center().y, layout.field.center().y);
+    assert!(output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::LineSegment { points, stroke }
+            if points[0].y == INPUT_ROW.bottom() - BORDER_WIDTH / 2.0
+                && points[0].x == INPUT_ROW.left()
+                && points[1].x == INPUT_ROW.right()
+                && *stroke == Stroke::new(BORDER_WIDTH, SEPARATOR)
+    )));
+    let icon = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Mesh(mesh) if Some(mesh.texture_id) == texture => Some(mesh.clone()),
+            _ => None,
+        })
+        .expect("the lucide search icon is painted");
+    let bounds = icon.calc_bounds();
+    assert!((bounds.center() - layout.icon.center()).length() <= ICON_TOLERANCE);
+    assert!((bounds.width() - INPUT_ICON_SIZE).abs() <= ICON_TOLERANCE * 2.0);
+    assert!(
+        icon.vertices
+            .iter()
+            .all(|vertex| vertex.color == FOREGROUND.gamma_multiply(INPUT_ICON_OPACITY))
+    );
+}
+
+#[test]
+fn 입력_글자칸은_테두리_없이_글자칸을_채우고_placeholder를_muted_색과_주어진_크기로_그린다() {
+    let field_rect = Rect::from_min_max(Pos2::new(46.0, 10.0), Pos2::new(238.0, 45.0));
+    let mut response = None;
+    let output = frame(|ui| {
+        let mut search = String::new();
+        response = Some(show_field(
+            ui,
+            field_rect,
+            field(
+                &mut search,
+                Id::new("command-list-field"),
+                TextSize::Xs,
+                FOREGROUND,
+                PLACEHOLDER,
+            ),
+            MUTED,
+        ));
+    });
+    assert_eq!(response.unwrap().rect, field_rect);
+    let texts = texts(&output);
+    let (position, placeholder) = text(&texts, PLACEHOLDER);
+    let format = &placeholder.job.sections[0].format;
+    assert_eq!(format.color, MUTED);
+    assert_eq!(format.font_id.size, TextSize::Xs.font_size());
+    assert_eq!(position.x, field_rect.left());
+    assert!(
+        (position.y + placeholder.size().y / 2.0 - field_rect.center().y).abs() <= ICON_TOLERANCE
+    );
+    assert!(!output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::Rect(rect) if rect.rect.intersects(field_rect)
+            && (rect.fill.a() > 0 || (rect.stroke.width > 0.0 && rect.stroke.color.a() > 0))
+    )));
+}
+
+#[test]
+fn 빈_상태는_기본이_위아래_24px_14px이고_좁은_변형이_16px_12px이며_가운데에_그린다() {
+    for (style, size, padding_y) in [
+        (Empty::Default, TextSize::Sm, EMPTY_PADDING_Y),
+        (Empty::Compact, TextSize::Xs, COMPACT_EMPTY_PADDING_Y),
+    ] {
+        let mut rect = None;
+        let output = frame(|ui| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(LIST), |ui| {
+                rect = Some(empty(ui, EMPTY_TEXT, style, MUTED));
+            });
+        });
+        let rect = rect.unwrap();
+        assert_eq!(rect.width(), LIST.width());
+        assert_eq!(rect.top(), LIST.top());
+        assert_eq!(rect.height(), size.line_height() + padding_y * 2.0);
+        let texts = texts(&output);
+        let (position, galley) = text(&texts, EMPTY_TEXT);
+        assert_eq!(
+            *position,
+            Pos2::new(rect.center().x, rect.top() + padding_y)
+        );
+        assert_eq!(galley.job.halign, egui::Align::Center);
+        let format = &galley.job.sections[0].format;
+        assert_eq!(format.font_id.size, size.font_size());
+        assert_eq!(format.color, MUTED);
+    }
+}
+
+#[test]
+fn 그룹_머리는_좌우_8px_위아래_6px에_12px_medium으로_그리고_제목_오른쪽_남은_칸을_돌려준다() {
+    let rect = Rect::from_min_size(LIST.min, Vec2::new(LIST.width(), HEADING_HEIGHT));
+    let mut trailing = None;
+    let mut family = None;
+    let output = frame(|ui| {
+        trailing = Some(paint_heading(ui, rect, HEADING, MUTED));
+        family = Some(crate::font_families::medium(ui));
+    });
+    assert_eq!(
+        HEADING_HEIGHT,
+        TextSize::Xs.line_height() + HEADING_PADDING_Y * 2.0
+    );
+    let texts = texts(&output);
+    let (position, title) = text(&texts, HEADING);
+    assert_eq!(
+        *position,
+        Pos2::new(
+            rect.left() + HEADING_PADDING_X,
+            rect.top() + HEADING_PADDING_Y
+        )
+    );
+    let format = &title.job.sections[0].format;
+    assert_eq!(format.font_id.size, TextSize::Xs.font_size());
+    assert_eq!(Some(&format.font_id.family), family.as_ref());
+    assert_eq!(format.color, MUTED);
+    let trailing = trailing.unwrap();
+    assert_eq!(trailing.left(), position.x + title.size().x);
+    assert_eq!(trailing.right(), rect.right() - HEADING_PADDING_X);
+    assert_eq!(trailing.top(), rect.top() + HEADING_PADDING_Y);
+    assert_eq!(trailing.bottom(), rect.bottom() - HEADING_PADDING_Y);
+}
+
+#[test]
+fn 단축키는_12px_tracking_widest로_내용칸_오른쪽_끝_세로_가운데에_그린다() {
+    let content = Rect::from_min_max(Pos2::new(18.0, 36.0), Pos2::new(252.0, 56.0));
+    let mut painted = None;
+    let output = frame(|ui| {
+        let galley = shortcut(ui, SHORTCUT, content.width(), MUTED);
+        painted = Some(paint_shortcut(ui.painter(), content, galley, MUTED));
+    });
+    let painted = painted.unwrap();
+    let texts = texts(&output);
+    let (position, galley) = text(&texts, SHORTCUT);
+    assert_eq!(*position, painted.min);
+    assert_eq!(painted.right(), content.right());
+    assert_eq!(painted.center().y, content.center().y);
+    let format = &galley.job.sections[0].format;
+    assert_eq!(format.font_id.size, TextSize::Xs.font_size());
+    assert_eq!(format.extra_letter_spacing, SHORTCUT_LETTER_SPACING);
+    assert_eq!(format.color, MUTED);
 }

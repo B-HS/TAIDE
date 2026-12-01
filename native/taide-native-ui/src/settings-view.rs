@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use egui::scroll_area::ScrollBarVisibility;
 use egui::{self, Align, Color32, FontId, Id, Rect, RichText, Sense, Stroke, Ui};
 use taide_model::{
     error::{AppError, AppResult},
@@ -16,6 +17,7 @@ use crate::{
     settings_controls::{Change, Numeric, NumericDraft, Position, Section, Switch},
     theme_draft::Mode,
     theme_editor::{Editor, icon_button},
+    ui_button::{self, Size, Spec, Variant},
     ui_scroll::{self, Orientation},
 };
 
@@ -52,14 +54,7 @@ const THEME_COLUMNS_LARGE: usize = 3;
 const THEME_HEIGHT: f32 = 50.0;
 const ICON_BUTTON_SIZE: f32 = 24.0;
 pub const SETTINGS_FILE_HEIGHT: f32 = 24.0;
-const SETTINGS_FILE_PADDING: f32 = 6.0;
-const SETTINGS_FILE_GAP: f32 = 4.0;
 const CARD_DESCRIPTION_GAP: f32 = 6.0;
-const ACTION_BUTTON_HEIGHT: f32 = 32.0;
-const ACTION_BUTTON_PADDING_X: f32 = 12.0;
-const ACTION_BUTTON_FONT: f32 = 14.0;
-const SNIPPETS_FOLDER_HEIGHT: f32 = 24.0;
-const SNIPPETS_FOLDER_PADDING_X: f32 = 6.0;
 const CUSTOM_ROW_X: i8 = 8;
 const CUSTOM_ROW_Y: i8 = 6;
 const ROW_RADIUS: u8 = 6;
@@ -132,7 +127,6 @@ pub struct Appearance {
     focus: Color32,
     accent: Color32,
     input_background: Color32,
-    primary: Color32,
     editor: crate::theme_editor::Appearance,
     code: code_view::Appearance,
     snippets: crate::snippet_editor::Appearance,
@@ -157,7 +151,6 @@ impl Appearance {
             focus: color(theme, "app.focusBorder")?,
             accent: color(theme, "app.accent")?,
             input_background: color(theme, "input.background")?,
-            primary: color(theme, "button.primaryBackground")?,
             editor: crate::theme_editor::Appearance::new(theme)?,
             code: code_view::Appearance::new(theme)?,
             snippets: crate::snippet_editor::Appearance::new(theme)?,
@@ -834,27 +827,14 @@ impl View {
                                     egui::vec2(ui.available_width(), SETTINGS_FILE_HEIGHT),
                                     egui::Layout::right_to_left(Align::Center),
                                     |ui| {
-                                        ui.spacing_mut().button_padding =
-                                            egui::vec2(SETTINGS_FILE_PADDING, 0.0);
-                                        ui.spacing_mut().icon_spacing = SETTINGS_FILE_GAP;
-                                        let text = RichText::new(message(
-                                            locale,
-                                            "app.openSettingsFile",
-                                            &[],
-                                        ))
-                                        .size(TEXT_SIZE)
-                                        .color(appearance.foreground);
-                                        let button = if let Some(image) =
-                                            icons.image(Icon::FileJson, appearance.foreground)
-                                        {
-                                            egui::Button::image_and_text(image, text)
-                                        } else {
-                                            egui::Button::new(text)
-                                        }
-                                        .stroke(Stroke::new(BORDER_WIDTH, appearance.border))
-                                        .corner_radius(ROW_RADIUS)
-                                        .min_size(egui::vec2(0.0, SETTINGS_FILE_HEIGHT));
-                                        let response = ui.add(button);
+                                        let label = message(locale, "app.openSettingsFile", &[]);
+                                        let response = outline_xs(
+                                            ui,
+                                            &label,
+                                            Some(Icon::FileJson),
+                                            appearance,
+                                            icons,
+                                        );
                                         output.open_settings_file = response.clicked();
                                         #[cfg(any(test, feature = "inspection"))]
                                         output
@@ -969,7 +949,7 @@ impl View {
                                                         ),
                                                         Section::Language => self.language(
                                                             ui, settings, locale, appearance,
-                                                            output,
+                                                            icons, output,
                                                         ),
                                                         Section::Interface => self.interface(
                                                             ui,
@@ -1358,13 +1338,9 @@ impl View {
                     self.catalog.as_ref().map(|catalog| &catalog.themes),
                     Some(Ok(_))
                 );
-                let response = ui.add_enabled(
-                    is_loaded,
-                    egui::Button::new(
-                        RichText::new(message(locale, "themeEditor.createNew", &[]))
-                            .size(TEXT_SIZE),
-                    ),
-                );
+                let label = message(locale, "themeEditor.createNew", &[]);
+                let spec = Spec::new(&label, Variant::Outline, Size::Xs).enabled(is_loaded);
+                let response = ui_button::show(ui, spec, &appearance.tokens);
                 #[cfg(any(test, feature = "inspection"))]
                 output
                     .traces
@@ -1386,10 +1362,8 @@ impl View {
                         ),
                     ));
                 }
-                let response = ui.button(
-                    RichText::new(message(locale, "settings.themesOpenFolder", &[]))
-                        .size(TEXT_SIZE),
-                );
+                let label = message(locale, "settings.themesOpenFolder", &[]);
+                let response = outline_xs(ui, &label, Some(Icon::FolderOpen), appearance, icons);
                 #[cfg(any(test, feature = "inspection"))]
                 output
                     .traces
@@ -1485,6 +1459,7 @@ impl View {
         settings: &Settings,
         locale: &ResolvedLocale,
         appearance: &Appearance,
+        icons: &Icons,
         output: &mut Output,
     ) {
         match self.catalog.as_ref().map(|catalog| &catalog.locales) {
@@ -1532,23 +1507,12 @@ impl View {
                     info.selected = Some(self.language_open);
                     info
                 });
-                ui.painter().rect(
-                    rect,
-                    ROW_RADIUS,
-                    if trigger.hovered() {
-                        appearance.hover
-                    } else {
-                        appearance.background
-                    },
-                    Stroke::new(
-                        BORDER_WIDTH,
-                        if trigger.has_focus() {
-                            appearance.focus
-                        } else {
-                            appearance.border
-                        },
-                    ),
-                    egui::StrokeKind::Inside,
+                let foreground = ui_button::paint_frame(
+                    ui,
+                    &trigger,
+                    Variant::Outline,
+                    None,
+                    &appearance.tokens,
                 );
                 text(
                     ui,
@@ -1558,7 +1522,7 @@ impl View {
                         rect.center().y - LINE_HEIGHT * HALF,
                     ),
                     (rect.width() - CONTROL_GAP / HALF - CHECK_SIZE).max(0.0),
-                    appearance.foreground,
+                    foreground,
                 );
                 let icon = Rect::from_center_size(
                     egui::pos2(
@@ -1620,6 +1584,7 @@ impl View {
                     .show(|ui| {
                         egui::ScrollArea::vertical()
                             .max_height(COMBO_HEIGHT)
+                            .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
                             .show(ui, |ui| {
                                 for (index, (id, name)) in options.iter().enumerate() {
                                     let response = ui.add_sized(
@@ -1668,12 +1633,13 @@ impl View {
                 });
             }
         }
-        if ui
-            .button(
-                RichText::new(message(locale, "settings.localesOpenFolder", &[])).size(TEXT_SIZE),
-            )
-            .clicked()
-        {
+        let label = message(locale, "settings.localesOpenFolder", &[]);
+        let response = outline_xs(ui, &label, Some(Icon::FolderOpen), appearance, icons);
+        #[cfg(any(test, feature = "inspection"))]
+        output
+            .traces
+            .push(Trace::capture("settings.localesOpenFolder", &response));
+        if response.clicked() {
             output
                 .folders
                 .push(taide_model::system::AppDataPathKind::Locales);
@@ -1819,23 +1785,21 @@ impl View {
     }
 }
 
-fn outline_buttons(ui: &mut Ui, appearance: &Appearance) {
-    let visuals = ui.visuals_mut();
-    visuals.override_text_color = None;
-    visuals.widgets.inactive.weak_bg_fill = appearance.background;
-    visuals.widgets.inactive.fg_stroke.color = appearance.foreground;
-    for visual in [&mut visuals.widgets.hovered, &mut visuals.widgets.active] {
-        visual.weak_bg_fill = appearance.code.trigger_hover;
-        visual.fg_stroke.color = appearance.code.list_foreground;
-    }
-    for visual in [
-        &mut visuals.widgets.inactive,
-        &mut visuals.widgets.hovered,
-        &mut visuals.widgets.active,
-    ] {
-        visual.bg_stroke = Stroke::new(BORDER_WIDTH, appearance.border);
-        visual.expansion = 0.0;
-    }
+fn outline_xs(
+    ui: &mut Ui,
+    label: &str,
+    icon: Option<Icon>,
+    appearance: &Appearance,
+    icons: &Icons,
+) -> egui::Response {
+    let image = icon.and_then(|icon| icons.image(icon, appearance.foreground));
+    let spec = Spec::new(label, Variant::Outline, Size::Xs).icon(image, icon.map(Icon::size));
+    ui_button::show(ui, spec, &appearance.tokens)
+}
+
+fn outline_sm(ui: &mut Ui, label: &str, appearance: &Appearance) -> egui::Response {
+    let spec = Spec::new(label, Variant::Outline, Size::Sm);
+    ui_button::show(ui, spec, &appearance.tokens)
 }
 
 fn snippets(
@@ -1845,39 +1809,17 @@ fn snippets(
     icons: &Icons,
     output: &mut Output,
 ) {
-    outline_buttons(ui, appearance);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = PICKER_GAP;
-        ui.spacing_mut().button_padding = egui::vec2(ACTION_BUTTON_PADDING_X, 0.0);
-        let response = ui.add(
-            egui::Button::new(
-                RichText::new(message(locale, "settings.snippetsManage", &[])).font(FontId::new(
-                    ACTION_BUTTON_FONT,
-                    crate::font_families::medium(ui),
-                )),
-            )
-            .corner_radius(ROW_RADIUS)
-            .min_size(egui::vec2(0.0, ACTION_BUTTON_HEIGHT)),
-        );
+        let label = message(locale, "settings.snippetsManage", &[]);
+        let response = outline_sm(ui, &label, appearance);
         output.open_snippets = response.clicked();
         #[cfg(any(test, feature = "inspection"))]
         output
             .traces
             .push(Trace::capture("settings.snippetsManage", &response));
-        ui.spacing_mut().button_padding = egui::vec2(SNIPPETS_FOLDER_PADDING_X, 0.0);
-        ui.spacing_mut().icon_spacing = SETTINGS_FILE_GAP;
-        let response = ui.add(
-            egui::Button::opt_image_and_text(
-                icons.image(Icon::FolderOpen, appearance.foreground),
-                Some(
-                    RichText::new(message(locale, "settings.snippetsOpenFolder", &[]))
-                        .font(FontId::new(TEXT_SIZE, crate::font_families::medium(ui)))
-                        .into(),
-                ),
-            )
-            .corner_radius(ROW_RADIUS)
-            .min_size(egui::vec2(0.0, SNIPPETS_FOLDER_HEIGHT)),
-        );
+        let label = message(locale, "settings.snippetsOpenFolder", &[]);
+        let response = outline_xs(ui, &label, Some(Icon::FolderOpen), appearance, icons);
         if response.clicked() {
             output
                 .folders
@@ -1891,18 +1833,8 @@ fn snippets(
 }
 
 fn keymap(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance, output: &mut Output) {
-    ui.spacing_mut().button_padding = egui::vec2(ACTION_BUTTON_PADDING_X, 0.0);
-    outline_buttons(ui, appearance);
-    let response = ui.add(
-        egui::Button::new(
-            RichText::new(message(locale, "settings.keymapOpenEditor", &[])).font(FontId::new(
-                ACTION_BUTTON_FONT,
-                crate::font_families::medium(ui),
-            )),
-        )
-        .corner_radius(ROW_RADIUS)
-        .min_size(egui::vec2(0.0, ACTION_BUTTON_HEIGHT)),
-    );
+    let label = message(locale, "settings.keymapOpenEditor", &[]);
+    let response = outline_sm(ui, &label, appearance);
     output.open_keybindings = response.clicked();
     #[cfg(any(test, feature = "inspection"))]
     output

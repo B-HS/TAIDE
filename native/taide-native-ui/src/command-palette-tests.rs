@@ -63,6 +63,7 @@ struct Scene {
     workspace_symbols: Vec<WorkspaceSymbol>,
     workspace_query: Option<String>,
     workspace_pending: bool,
+    shapes: Vec<egui::epaint::ClippedShape>,
 }
 
 impl Scene {
@@ -106,6 +107,7 @@ impl Scene {
             workspace_symbols: Vec::new(),
             workspace_query: None,
             workspace_pending: false,
+            shapes: Vec::new(),
         }
     }
 
@@ -206,7 +208,20 @@ impl Scene {
             },
         );
         drawing.textures_delta.clear();
+        self.shapes = drawing.shapes;
         output.unwrap()
+    }
+
+    fn painted_text(&self, value: &str) -> (Pos2, Arc<Galley>) {
+        self.shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == value => {
+                    Some((text.pos, text.galley.clone()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{value} is painted"))
     }
 
     fn open(&mut self, entry: PaletteEntry) {
@@ -687,7 +702,7 @@ fn 팔레트는_진입_질의로_열려_입력에_포커스하고_캐럿을_끝�
     assert_eq!(dialog.center().x, SCREEN[0] / 2.0);
     assert!((dialog.center().y - SCREEN[1] / 2.0).abs() <= 1.0);
     let input = opened.input.unwrap();
-    assert_eq!(input.height(), INPUT_ROW_HEIGHT);
+    assert_eq!(input.height(), INPUT_HEIGHT);
     assert_eq!(input.width(), MAX_WIDTH - BORDER_WIDTH * 2.0);
 
     scene.type_text("set");
@@ -1786,13 +1801,23 @@ fn 입력과_항목은_모드별_고정_아이콘을_왼쪽에_두고_글자를_
     let files = scene.inspection();
     let input = files.input.unwrap();
     let search = files.input_icon.unwrap();
-    assert_eq!(search.size(), egui::Vec2::splat(Icon::Search.size()));
-    assert_eq!(Icon::Search.size(), LIST_ITEM_ICON_SIDE);
-    assert!(is_near(search.left(), input.left() + INPUT_PADDING_X));
-    assert!(is_near(search.center().y, input.center().y));
+    assert_eq!(search.size(), egui::Vec2::splat(LIST_ITEM_ICON_SIDE));
+    assert!(is_near(
+        search.left(),
+        input.left() + ui_command_list::INPUT_PADDING_X
+    ));
     let field = files.input_field.unwrap();
-    assert!(is_near(field.left(), search.right() + INPUT_ICON_GAP));
-    assert!(is_near(field.right(), input.right() - INPUT_PADDING_X));
+    assert!(is_near(search.center().y, field.center().y));
+    assert!(is_near(field.top(), input.top()));
+    assert!(is_near(field.bottom(), input.bottom() - BORDER_WIDTH));
+    assert!(is_near(
+        field.left(),
+        search.right() + ui_command_list::INPUT_GAP
+    ));
+    assert!(is_near(
+        field.right(),
+        input.right() - ui_command_list::INPUT_PADDING_X
+    ));
 
     let assert_rows = |inspection: &Inspection, icon: Icon| {
         assert!(!inspection.rows.is_empty());
@@ -1813,7 +1838,7 @@ fn 입력과_항목은_모드별_고정_아이콘을_왼쪽에_두고_글자를_
 
     let (spinner, angle) = files.refreshing_icon.unwrap();
     assert_eq!(spinner.size(), egui::Vec2::splat(SPINNER_SIDE));
-    assert!(spinner.left() > files.rows[0].rect.left() + HEADING_PADDING_X);
+    assert!(spinner.left() > files.rows[0].rect.left() + ui_command_list::HEADING_PADDING_X);
     assert!(spinner.bottom() <= files.rows[0].rect.top());
     scene.frame(Vec::new());
     let (_, next_angle) = scene.inspection().refreshing_icon.unwrap();
@@ -1874,4 +1899,72 @@ fn ime_디버그_복사_명령은_원본처럼_켜는_경로가_없어_항상_�
             .iter()
             .any(|row| row.key == "terminal.copyImeDebug" && (row.is_enabled || row.is_selected))
     );
+}
+
+#[test]
+fn 입력줄_그룹머리_단축키_빈상태는_공용_cmdk_목록_그리기로_원본_크기와_색을_쓴다() {
+    let theme = theme();
+    let border = color(&theme, "app.border").unwrap();
+    let foreground = color(&theme, "app.foreground").unwrap();
+    let muted = color(&theme, "appSidebar.iconDefault").unwrap();
+    let mut scene = Scene::new();
+    scene.open(PaletteEntry::Commands);
+    scene.type_text("quick open");
+    let listed = scene.inspection();
+    let input = listed.input.unwrap();
+    assert!(scene.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::LineSegment { points, stroke }
+            if points[0].y == input.bottom() - BORDER_WIDTH / 2.0
+                && *stroke == egui::Stroke::new(BORDER_WIDTH, border)
+    )));
+    let search = crate::lucide_icons::texture(
+        &scene.context,
+        crate::lucide_icons::Lucide::Search,
+        LIST_ITEM_ICON_SIDE,
+    );
+    assert!(scene.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::Mesh(mesh) if Some(mesh.texture_id) == search
+            && mesh.vertices.iter().all(|vertex| {
+                vertex.color == foreground.gamma_multiply(ui_command_list::INPUT_ICON_OPACITY)
+            })
+    )));
+
+    let list = listed.list.unwrap();
+    let (position, heading) = scene.painted_text("Commands");
+    assert!(is_near(
+        position.x,
+        list.left() + GROUP_PADDING + ui_command_list::HEADING_PADDING_X
+    ));
+    let heading_format = &heading.job.sections[0].format;
+    assert_eq!(heading_format.font_id.size, TextSize::Xs.font_size());
+    assert_eq!(heading_format.color, muted);
+
+    let row = listed
+        .rows
+        .iter()
+        .find(|row| row.key == "file.quickOpen")
+        .unwrap();
+    let (position, shortcut) = scene.painted_text("⌘P");
+    assert!(is_near(
+        position.x + shortcut.size().x,
+        row.rect.right() - ITEM_PADDING_X
+    ));
+    assert!(is_near(
+        position.y + shortcut.size().y / 2.0,
+        row.rect.center().y
+    ));
+    let shortcut_format = &shortcut.job.sections[0].format;
+    assert_eq!(shortcut_format.font_id.size, TextSize::Xs.font_size());
+    assert!(shortcut_format.extra_letter_spacing > 0.0);
+
+    scene.type_text(" zzzz");
+    let unmatched = scene.inspection().list.unwrap();
+    let (position, empty) = scene.painted_text("No results");
+    assert!(is_near(position.x, unmatched.center().x));
+    assert_eq!(empty.job.halign, egui::Align::Center);
+    let empty_format = &empty.job.sections[0].format;
+    assert_eq!(empty_format.font_id.size, TextSize::Sm.font_size());
+    assert_eq!(empty_format.color, foreground);
 }
