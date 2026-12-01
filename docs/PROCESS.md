@@ -18,6 +18,8 @@
 - [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 각 진입 조건이 채워진 뒤
 - 그때 물을 것: beta 기간과 대상, GPU 장치 손실 대응 범위, 성능 게이트의 측정 횟수·통계 기준, 번들 identifier와 번들 생성 방식
 
+2026-12-01 `/prepare-new`: `docs/HANDOFF.md`를 9절 구조(목표, 완료·진행·미착수, 결정과 기각된 대안, 작업 규칙, 미해결 질문, 환경, TODO, 문서 지도)로 다시 쓰고, 결정 기록 5건을 `docs/acknowledge/`에 추가했습니다(장애 경계 단계, TS 서비스 엔진, 휴지통 포트, shell-15 데이터 경로, 편집기 원본 기본 기능).
+
 남은 테스트 부채는 각 lane QA 문서의 "테스트 부채" 절과 `docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md` 5·6절에 있습니다. 눈에 띄는 것: 완성 목록에 focus된 항목이 없을 때 Tab이 AI 제안 수락으로 가는 차이(followups-2 ai-completion-race QA 5절), SIGHUP을 무시하는 child의 PTY 부분 시작 정리(startup-outline-flake QA 6.6), 루트 fallback 동안 대화상자별 숨김의 App 검사(boundary-2 root-overlays-verdict QA 8절).
 
 ## 기록: 남은 전환 행 진행 (2026-11-09 ~ 2026-12-01)
