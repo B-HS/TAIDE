@@ -59,7 +59,6 @@ const BADGE_PADDING_X: i8 = 4;
 const BADGE_RADIUS: u8 = 4;
 const BADGE_BORDER_OPACITY: f32 = 0.4;
 const XS_BUTTON_HEIGHT: f32 = 24.0;
-const XS_BUTTON_PADDING_X: f32 = 8.0;
 const COPY_ICON_SIZE: f32 = 12.0;
 const PROGRESS_HEIGHT: f32 = 4.0;
 const PROGRESS_GAP: f32 = 4.0;
@@ -88,8 +87,6 @@ const PROMPTS: [(PromptTemplateId, &str); 3] = [
 ];
 const PROMPT_LIST_TOP: i8 = 12;
 const ACTION_ICON_SIZE: f32 = 14.0;
-const XS_ICON_PADDING_X: f32 = 6.0;
-const XS_ICON_GAP: f32 = 4.0;
 const PLUGIN_ROW_GAP: f32 = 2.0;
 const PLUGIN_INLINE_GAP: f32 = 8.0;
 const PLUGIN_SECTION_GAP: f32 = 12.0;
@@ -127,7 +124,6 @@ pub(super) struct Appearance {
     warning: Color32,
     pub(super) error: Color32,
     success: Color32,
-    pub(super) primary_foreground: Color32,
     separator: Color32,
 }
 
@@ -139,7 +135,6 @@ impl Appearance {
             warning: color(theme, "statusIndicator.warning")?,
             error: color(theme, "statusIndicator.error")?,
             success: color(theme, "statusIndicator.success")?,
-            primary_foreground: color(theme, "button.primaryForeground")?,
             separator: color(theme, "modal.separator")?,
         })
     }
@@ -388,6 +383,15 @@ fn small(ui: &mut Ui, text: impl Into<String>, color: Color32) -> egui::Response
     ui.add(egui::Label::new(RichText::new(text).size(TEXT_SIZE).color(color)).wrap())
 }
 
+impl Variant {
+    fn button(self) -> ui_button::Variant {
+        match self {
+            Self::Outline => ui_button::Variant::Outline,
+            Self::Ghost => ui_button::Variant::Ghost,
+        }
+    }
+}
+
 fn xs_button(
     ui: &mut Ui,
     label: &str,
@@ -395,22 +399,8 @@ fn xs_button(
     enabled: bool,
     appearance: &super::Appearance,
 ) -> egui::Response {
-    let button = egui::Button::new(
-        RichText::new(label)
-            .size(TEXT_SIZE)
-            .color(appearance.foreground),
-    )
-    .corner_radius(ROW_RADIUS)
-    .min_size(egui::vec2(0.0, XS_BUTTON_HEIGHT));
-    let button = match variant {
-        Variant::Outline => button.stroke(Stroke::new(BORDER_WIDTH, appearance.border)),
-        Variant::Ghost => button.frame_when_inactive(false),
-    };
-    ui.scope(|ui| {
-        ui.spacing_mut().button_padding = egui::vec2(XS_BUTTON_PADDING_X, 0.0);
-        ui.add_enabled(enabled, button)
-    })
-    .inner
+    let spec = ui_button::Spec::new(label, variant.button(), ui_button::Size::Xs).enabled(enabled);
+    ui_button::show(ui, spec, &appearance.tokens)
 }
 
 fn header(
@@ -1200,21 +1190,19 @@ fn lsp_row(
                         let label = message(locale, "settings.lspCopyCommand", &[]);
                         let (response, trigger) =
                             crate::tooltip_trigger::wrap_button(ui, &label, false, |ui| {
-                                ui.add(
-                                    egui::Button::opt_image_and_text(
-                                        icons.image(Icon::Copy, appearance.foreground).map(
-                                            |image| {
-                                                image.fit_to_exact_size(egui::Vec2::splat(
-                                                    COPY_ICON_SIZE,
-                                                ))
-                                            },
-                                        ),
-                                        None,
+                                let spec = ui_button::Spec {
+                                    label: None,
+                                    ..ui_button::Spec::new(
+                                        "",
+                                        ui_button::Variant::Ghost,
+                                        ui_button::Size::IconXs,
                                     )
-                                    .frame_when_inactive(false)
-                                    .corner_radius(ROW_RADIUS)
-                                    .min_size(egui::Vec2::splat(XS_BUTTON_HEIGHT)),
-                                )
+                                }
+                                .icon(
+                                    icons.image(Icon::Copy, appearance.foreground),
+                                    Some(COPY_ICON_SIZE),
+                                );
+                                ui_button::show(ui, spec, &appearance.tokens)
                             });
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
@@ -1640,32 +1628,13 @@ fn xs_icon_button(
     appearance: &super::Appearance,
     icons: &Icons,
 ) -> egui::Response {
-    let image = icons.image(icon, appearance.foreground).map(|image| {
-        image
-            .fit_to_exact_size(egui::Vec2::splat(ACTION_ICON_SIZE))
-            .rotate(rotation, egui::Vec2::splat(ROTATION_ORIGIN))
-    });
-    let button = egui::Button::opt_image_and_text(
-        image,
-        Some(
-            RichText::new(label)
-                .size(TEXT_SIZE)
-                .color(appearance.foreground)
-                .into(),
-        ),
-    )
-    .gap(XS_ICON_GAP)
-    .corner_radius(ROW_RADIUS)
-    .min_size(egui::vec2(0.0, XS_BUTTON_HEIGHT));
-    let button = match variant {
-        Variant::Outline => button.stroke(Stroke::new(BORDER_WIDTH, appearance.border)),
-        Variant::Ghost => button.frame_when_inactive(false),
-    };
-    ui.scope(|ui| {
-        ui.spacing_mut().button_padding = egui::vec2(XS_ICON_PADDING_X, 0.0);
-        ui.add_enabled(enabled, button)
-    })
-    .inner
+    let image = icons
+        .image(icon, appearance.foreground)
+        .map(|image| image.rotate(rotation, egui::Vec2::splat(ROTATION_ORIGIN)));
+    let spec = ui_button::Spec::new(label, variant.button(), ui_button::Size::Xs)
+        .icon(image, Some(ACTION_ICON_SIZE))
+        .enabled(enabled);
+    ui_button::show(ui, spec, &appearance.tokens)
 }
 
 fn plugin_error_key(code: PluginErrorCode) -> &'static str {
@@ -2101,23 +2070,14 @@ fn vsix_dialog(
                     egui::vec2(ui.available_width(), XS_BUTTON_HEIGHT),
                     egui::Layout::right_to_left(Align::Center),
                     |ui| {
-                        let response = ui
-                            .scope(|ui| {
-                                ui.spacing_mut().button_padding =
-                                    egui::vec2(XS_BUTTON_PADDING_X, 0.0);
-                                ui.add_enabled(
-                                    selected_count > 0 && !is_saving,
-                                    egui::Button::new(
-                                        RichText::new(message(locale, "common.save", &[]))
-                                            .size(TEXT_SIZE)
-                                            .color(appearance.sections.primary_foreground),
-                                    )
-                                    .fill(appearance.primary)
-                                    .corner_radius(ROW_RADIUS)
-                                    .min_size(egui::vec2(0.0, XS_BUTTON_HEIGHT)),
-                                )
-                            })
-                            .inner;
+                        let label = message(locale, "common.save", &[]);
+                        let spec = ui_button::Spec::new(
+                            &label,
+                            ui_button::Variant::Default,
+                            ui_button::Size::Xs,
+                        )
+                        .enabled(selected_count > 0 && !is_saving);
+                        let response = ui_button::show(ui, spec, &appearance.tokens);
                         #[cfg(any(test, feature = "inspection"))]
                         _output
                             .traces

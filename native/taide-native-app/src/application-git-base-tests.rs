@@ -28,6 +28,7 @@ const DEADLINE: Duration = Duration::from_secs(20);
 const SCREEN: egui::Vec2 = egui::vec2(1280.0, 800.0);
 const SETTLE_FRAMES: usize = 6;
 const HALF: f32 = 50.0;
+const CENTERED: f32 = 1.0;
 const AUXILIARY_SLOT: u32 = 1;
 const ORIGINAL: &str = "one\n";
 const STAGED: &str = "staged\n";
@@ -421,6 +422,28 @@ fn 실제_app_비저장소_git_보기는_안내와_초기화_버튼을_보이고
     });
     let (target, init) = node(&output, &button).unwrap();
     assert!(!init.is_disabled());
+    let notice_shape = text_shapes(&output, &notice).next().unwrap();
+    let panel_center = notice_shape.visual_bounding_rect().center().x;
+    assert!(
+        (target.center().x - panel_center).abs() < CENTERED,
+        "git-panel-container.tsx flex-col items-center: {target:?} {panel_center}"
+    );
+    assert_eq!(
+        target.height(),
+        taide_native_ui::ui_button::Size::Sm.height()
+    );
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(&context);
+    let near = |rect: egui::Rect| {
+        (rect.min - target.min).length() + (rect.max - target.max).length() < CENTERED
+    };
+    let shapes = || output.shapes.iter().map(|clipped| &clipped.shape);
+    assert!(shapes().any(|shape| matches!(shape,
+        egui::Shape::Rect(rect) if near(rect.rect) && rect.fill == tokens.background)));
+    assert!(shapes().any(|shape| matches!(shape,
+        egui::Shape::Rect(rect) if near(rect.rect)
+            && rect.stroke == egui::Stroke::new(taide_native_ui::ui_tokens::BORDER_WIDTH, tokens.border))));
+    let label = text_shapes(&output, &button).next().unwrap();
+    assert_eq!(label.fallback_color, notice_shape.fallback_color);
     let output = settle(application, &context);
     assert_eq!(application.git_state.title_branch(&alpha), None);
     assert!(!title_shows(&output, MAIN_BRANCH));

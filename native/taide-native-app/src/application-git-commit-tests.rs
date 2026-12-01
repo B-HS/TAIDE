@@ -11,7 +11,9 @@ use taide_native_ui::commands::ShellMutation;
 use taide_native_ui::toast::Kind;
 use tokio::sync::oneshot;
 
-use super::base_tests::{Workspace, frame, has_text, nodes, settle, show_git, text, until};
+use super::base_tests::{
+    Workspace, frame, has_text, nodes, settle, show_git, text, text_shapes, until,
+};
 use super::fixture;
 use crate::application::NativeApplication;
 use crate::application::inlay_hints_tests::key;
@@ -298,6 +300,29 @@ fn 실제_app_커밋_박스는_빈_메시지와_진행_중을_막고_전체_스�
     let output = settle(application, &context);
     assert_eq!(draft(application, &project), entered);
     assert!(is_enabled(&output, &commit));
+    let (target, _) = button(&output, &commit).unwrap();
+    let message = input(application, &output).unwrap();
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(&context);
+    let shapes = || output.shapes.iter().map(|clipped| &clipped.shape);
+    assert_eq!(
+        target.height(),
+        taide_native_ui::ui_button::Size::Sm.height()
+    );
+    assert!(
+        shapes().any(|shape| matches!(shape,
+            egui::Shape::Rect(frame) if frame.rect.contains_rect(message)
+                && (frame.rect.left() - target.left()).abs() < SAME_SPOT
+                && (frame.rect.right() - target.right()).abs() < SAME_SPOT)),
+        "commit-box.tsx flex-col: the button spans the textarea frame {target:?}"
+    );
+    assert!(shapes().any(|shape| matches!(shape,
+        egui::Shape::Rect(rect) if (rect.rect.min - target.min).length() < SAME_SPOT
+            && (rect.rect.max - target.max).length() < SAME_SPOT
+            && rect.fill == tokens.primary)));
+    let label = text_shapes(&output, &commit)
+        .find(|shape| target.contains(shape.visual_bounding_rect().center()))
+        .unwrap();
+    assert_eq!(label.fallback_color, tokens.primary_foreground);
     assert!(has_text(&output, &entered));
     assert!(!has_text(&output, &placeholder));
 

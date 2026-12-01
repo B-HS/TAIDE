@@ -292,11 +292,17 @@ impl Panel {
         let symbols = scope.symbols.entries.unwrap_or_default();
         let mut toggled = None;
         ui.spacing_mut().item_spacing.y = 0.0;
-        let scroll = egui::ScrollArea::vertical()
-            .id_salt(id.with("scroll"))
+        let area = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .vertical_scroll_offset(self.scroll_offset)
-            .show_viewport(ui, |ui, viewport| -> AppResult<()> {
+            .vertical_scroll_offset(self.scroll_offset);
+        let tracks = taide_native_ui::ui_scroll::Orientation::Vertical;
+        let salt = id.with("scroll");
+        let scroll = taide_native_ui::ui_scroll::show_viewport(
+            ui,
+            salt,
+            tracks,
+            area,
+            |ui, viewport| -> AppResult<()> {
                 ui.set_height(self.rows.len() as f32 * ROW_HEIGHT);
                 let start = (viewport.min.y.max(0.0) / ROW_HEIGHT).floor() as usize;
                 let end = (viewport.max.y.max(0.0) / ROW_HEIGHT).ceil() as usize;
@@ -385,7 +391,8 @@ impl Panel {
                     output.rows.push((row.symbol, response));
                 }
                 Ok(())
-            });
+            },
+        );
         scroll.inner?;
         self.scroll_offset = scroll.state.offset.y;
         if let Some(index) = toggled {

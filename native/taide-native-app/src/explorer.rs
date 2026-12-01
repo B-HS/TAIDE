@@ -1333,19 +1333,65 @@ impl Explorer {
         let mut context_create = None;
         let mut commit = false;
         let mut cancel = false;
-        let area =
-            area.auto_shrink([false, false])
-                .show_rows(ui, ROW_HEIGHT, row_count, |ui, range| {
-                    for index in range {
-                        if create_index == Some(index) {
-                            let draft = self.create.as_mut().expect("create row exists");
-                            ui.horizontal(|ui| {
-                                ui.set_min_height(ROW_HEIGHT);
-                                let row_rect = egui::Rect::from_min_size(
-                                    ui.max_rect().left_top(),
-                                    egui::vec2(ui.available_width(), ROW_HEIGHT),
-                                );
-                                let icon = RowIcon::of_draft(row_rect, &draft.input);
+        let area = taide_native_ui::ui_scroll::show_rows(
+            ui,
+            tree_scroll,
+            taide_native_ui::ui_scroll::Orientation::Vertical,
+            area.auto_shrink([false, false]),
+            ROW_HEIGHT,
+            row_count,
+            |ui, range| {
+                for index in range {
+                    if create_index == Some(index) {
+                        let draft = self.create.as_mut().expect("create row exists");
+                        ui.horizontal(|ui| {
+                            ui.set_min_height(ROW_HEIGHT);
+                            let row_rect = egui::Rect::from_min_size(
+                                ui.max_rect().left_top(),
+                                egui::vec2(ui.available_width(), ROW_HEIGHT),
+                            );
+                            let icon = RowIcon::of_draft(row_rect, &draft.input);
+                            paint_row_icon(
+                                ui,
+                                &icon,
+                                ui.visuals().text_color(),
+                                &mut icons,
+                                &mut output.icon_error,
+                            );
+                            output.draft_icon = Some(icon);
+                            ui.add_space(icon.label_left - row_rect.left());
+                            let result = draft.input.show(
+                                ui,
+                                locale,
+                                create_input,
+                                self.pending_create.is_some(),
+                            );
+                            commit |= result.commit;
+                            cancel |= result.cancel;
+                            output.input = Some(result.response);
+                        });
+                        continue;
+                    }
+                    let index = index
+                        - usize::from(create_index.is_some_and(|draft_index| index > draft_index));
+                    let Some(row) = page.rows.get(index).or(draft_row.as_ref()) else {
+                        continue;
+                    };
+                    ui.push_id(&row.path, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.set_min_height(ROW_HEIGHT);
+                            let row_rect = egui::Rect::from_min_size(
+                                ui.max_rect().left_top(),
+                                egui::vec2(ui.available_width(), ROW_HEIGHT),
+                            );
+                            ui.set_min_width(row_rect.width());
+                            if self
+                                .rename
+                                .as_ref()
+                                .is_some_and(|draft| draft.row.path == row.path)
+                            {
+                                let draft = self.rename.as_mut().expect("rename row is present");
+                                let icon = RowIcon::of_draft(row_rect, draft);
                                 paint_row_icon(
                                     ui,
                                     &icon,
@@ -1355,424 +1401,361 @@ impl Explorer {
                                 );
                                 output.draft_icon = Some(icon);
                                 ui.add_space(icon.label_left - row_rect.left());
-                                let result = draft.input.show(
+                                let result = draft.show(
                                     ui,
                                     locale,
-                                    create_input,
-                                    self.pending_create.is_some(),
+                                    Id::new(("native-rename-input", project, &mount, &row.path)),
+                                    self.pending.is_some(),
                                 );
                                 commit |= result.commit;
                                 cancel |= result.cancel;
                                 output.input = Some(result.response);
-                            });
-                            continue;
-                        }
-                        let index = index
-                            - usize::from(
-                                create_index.is_some_and(|draft_index| index > draft_index),
+                                return;
+                            }
+                            let icon = RowIcon::of_row(row_rect, row);
+                            ui.add_space(icon.label_left - row_rect.left());
+                            let selected = self.selected_paths.contains(&row.path);
+                            let response = ui.interact(
+                                row_rect,
+                                ui.id().with("full-row"),
+                                egui::Sense::click(),
                             );
-                        let Some(row) = page.rows.get(index).or(draft_row.as_ref()) else {
-                            continue;
-                        };
-                        ui.push_id(&row.path, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.set_min_height(ROW_HEIGHT);
-                                let row_rect = egui::Rect::from_min_size(
-                                    ui.max_rect().left_top(),
-                                    egui::vec2(ui.available_width(), ROW_HEIGHT),
-                                );
-                                ui.set_min_width(row_rect.width());
-                                if self
-                                    .rename
-                                    .as_ref()
-                                    .is_some_and(|draft| draft.row.path == row.path)
-                                {
-                                    let draft =
-                                        self.rename.as_mut().expect("rename row is present");
-                                    let icon = RowIcon::of_draft(row_rect, draft);
-                                    paint_row_icon(
-                                        ui,
-                                        &icon,
-                                        ui.visuals().text_color(),
-                                        &mut icons,
-                                        &mut output.icon_error,
+                            let appearance = icons.as_ref().map(|icons| icons.appearance);
+                            let fill = if response.hovered() {
+                                Some(appearance.map_or(
+                                    ui.visuals().widgets.hovered.weak_bg_fill,
+                                    |appearance| appearance.item_hover,
+                                ))
+                            } else if selected {
+                                let is_primary_focused =
+                                    is_tree_focused && self.selected.as_ref() == Some(&row.path);
+                                Some(appearance.map_or(
+                                    ui.visuals().selection.bg_fill,
+                                    |appearance| {
+                                        if is_primary_focused {
+                                            appearance.item_selected
+                                        } else {
+                                            appearance.item_focused
+                                        }
+                                    },
+                                ))
+                            } else {
+                                None
+                            };
+                            if let Some(fill) = fill {
+                                ui.painter().rect_filled(row_rect, 0.0, fill);
+                            }
+                            let decoration = icons
+                                .as_ref()
+                                .and_then(|icons| icons.decorations?.get(&row.path).copied())
+                                .zip(appearance)
+                                .map(|(decoration, appearance)| {
+                                    (decoration, appearance.git_color(decoration))
+                                });
+                            paint_row_icon(
+                                ui,
+                                &icon,
+                                decoration.map_or(ui.visuals().text_color(), |(_, color)| color),
+                                &mut icons,
+                                &mut output.icon_error,
+                            );
+                            output.icons.insert(row.path.clone(), icon);
+                            let name = egui::RichText::new(&row.name).size(ROW_FONT_SIZE);
+                            match decoration {
+                                Some((decoration, color)) => {
+                                    let right = row_rect.right() - ROW_RIGHT_PADDING;
+                                    let badge_left = if row.kind == TreeEntryKind::Directory {
+                                        let center = egui::pos2(
+                                            right - GIT_DIRECTORY_DOT_RADIUS,
+                                            row_rect.center().y,
+                                        );
+                                        ui.painter().circle_filled(
+                                            center,
+                                            GIT_DIRECTORY_DOT_RADIUS,
+                                            color,
+                                        );
+                                        center.x - GIT_DIRECTORY_DOT_RADIUS
+                                    } else {
+                                        ui.painter()
+                                            .text(
+                                                egui::pos2(right, row_rect.center().y),
+                                                egui::Align2::RIGHT_CENTER,
+                                                decoration.badge(),
+                                                egui::FontId::proportional(ROW_FONT_SIZE),
+                                                color,
+                                            )
+                                            .left()
+                                    };
+                                    let width =
+                                        (badge_left - GIT_BADGE_GAP - ui.cursor().left()).max(0.0);
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(width, ROW_HEIGHT),
+                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        |ui| ui.add(egui::Label::new(name.color(color)).truncate()),
                                     );
-                                    output.draft_icon = Some(icon);
-                                    ui.add_space(icon.label_left - row_rect.left());
-                                    let result = draft.show(
-                                        ui,
-                                        locale,
-                                        Id::new((
-                                            "native-rename-input",
-                                            project,
-                                            &mount,
-                                            &row.path,
-                                        )),
-                                        self.pending.is_some(),
-                                    );
-                                    commit |= result.commit;
-                                    cancel |= result.cancel;
-                                    output.input = Some(result.response);
-                                    return;
                                 }
-                                let icon = RowIcon::of_row(row_rect, row);
-                                ui.add_space(icon.label_left - row_rect.left());
-                                let selected = self.selected_paths.contains(&row.path);
-                                let response = ui.interact(
-                                    row_rect,
-                                    ui.id().with("full-row"),
-                                    egui::Sense::click(),
-                                );
-                                let appearance = icons.as_ref().map(|icons| icons.appearance);
-                                let fill = if response.hovered() {
-                                    Some(appearance.map_or(
-                                        ui.visuals().widgets.hovered.weak_bg_fill,
-                                        |appearance| appearance.item_hover,
-                                    ))
-                                } else if selected {
-                                    let is_primary_focused = is_tree_focused
-                                        && self.selected.as_ref() == Some(&row.path);
-                                    Some(appearance.map_or(
-                                        ui.visuals().selection.bg_fill,
-                                        |appearance| {
-                                            if is_primary_focused {
-                                                appearance.item_selected
-                                            } else {
-                                                appearance.item_focused
+                                None => {
+                                    ui.add(egui::Label::new(name).truncate());
+                                }
+                            }
+                            response.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::WidgetType::Button,
+                                    ui.is_enabled(),
+                                    selected,
+                                    &row.name,
+                                )
+                            });
+                            if let Some((decoration, _)) = decoration {
+                                ui.ctx().accesskit_node_builder(response.id, |node| {
+                                    node.set_description(decoration.name());
+                                });
+                            }
+                            if response.clicked() {
+                                let modifiers = ui.input(|input| input.modifiers);
+                                self.select_row(row, &page.rows, modifiers);
+                                ui.memory_mut(|memory| memory.request_focus(tree_id));
+                                if !ui.input(|input| {
+                                    let modifiers = input.modifiers;
+                                    modifiers.shift
+                                        || modifiers.ctrl
+                                        || modifiers.command
+                                        || modifiers.mac_cmd
+                                }) {
+                                    if row.kind == TreeEntryKind::Directory {
+                                        output.actions.push(Action::Toggle(row.path.clone()));
+                                    } else {
+                                        output.actions.push(Action::Open {
+                                            path: row.path.clone(),
+                                            preview: false,
+                                        });
+                                    }
+                                }
+                            }
+                            if response.secondary_clicked() {
+                                self.select_only(Some(row.path.clone()));
+                                ui.memory_mut(|memory| memory.request_focus(tree_id));
+                            }
+                            let can_compare = self.compare_source.is_some();
+                            ui_menu::context_menu(&response, |ui, entries| {
+                                let label = |key| crate::presentation::message(locale, key, &[]);
+                                for (key, kind, icon, shortcut) in [
+                                    (
+                                        "explorer.newFile",
+                                        TreeEntryKind::File,
+                                        Lucide::FilePlus,
+                                        SHORTCUT_NEW_FILE,
+                                    ),
+                                    (
+                                        "explorer.newFolder",
+                                        TreeEntryKind::Directory,
+                                        Lucide::FolderPlus,
+                                        SHORTCUT_NEW_FOLDER,
+                                    ),
+                                ] {
+                                    let text = label(key);
+                                    let item =
+                                        ui_menu::Item::new(&text).icon(icon).shortcut(shortcut);
+                                    let response = entries.item(ui, item);
+                                    if response.clicked() {
+                                        context_create = Some((row.path.clone(), kind));
+                                    }
+                                    output.menu.insert(key, response);
+                                }
+                                let is_file = row.kind == TreeEntryKind::File;
+                                if is_file {
+                                    ui_menu::separator(ui);
+                                    let text = label("explorer.openToTheSide");
+                                    let item = ui_menu::Item::new(&text).icon(Lucide::Columns2);
+                                    let response = entries.item(ui, item);
+                                    if response.clicked() {
+                                        output.actions.push(Action::OpenToSide(row.clone()));
+                                    }
+                                    output.menu.insert("explorer.openToTheSide", response);
+                                }
+                                if is_file && crate::open_with::preview_kind(&row.name).is_some() {
+                                    let text = label("explorer.openWith");
+                                    let (response, _) = entries.submenu(
+                                        ui,
+                                        ui_menu::Item::new(&text),
+                                        |ui, entries| {
+                                            for (key, mode) in [
+                                                (
+                                                    "explorer.openWithEditor",
+                                                    crate::open_with::Mode::Editor,
+                                                ),
+                                                (
+                                                    "explorer.openWithPreview",
+                                                    crate::open_with::Mode::Preview,
+                                                ),
+                                            ] {
+                                                let text = label(key);
+                                                let response =
+                                                    entries.item(ui, ui_menu::Item::new(&text));
+                                                if response.clicked() {
+                                                    output.actions.push(Action::OpenWith {
+                                                        row: row.clone(),
+                                                        mode,
+                                                    });
+                                                }
+                                                output.menu.insert(key, response);
                                             }
                                         },
-                                    ))
-                                } else {
-                                    None
-                                };
-                                if let Some(fill) = fill {
-                                    ui.painter().rect_filled(row_rect, 0.0, fill);
-                                }
-                                let decoration = icons
-                                    .as_ref()
-                                    .and_then(|icons| icons.decorations?.get(&row.path).copied())
-                                    .zip(appearance)
-                                    .map(|(decoration, appearance)| {
-                                        (decoration, appearance.git_color(decoration))
-                                    });
-                                paint_row_icon(
-                                    ui,
-                                    &icon,
-                                    decoration
-                                        .map_or(ui.visuals().text_color(), |(_, color)| color),
-                                    &mut icons,
-                                    &mut output.icon_error,
-                                );
-                                output.icons.insert(row.path.clone(), icon);
-                                let name = egui::RichText::new(&row.name).size(ROW_FONT_SIZE);
-                                match decoration {
-                                    Some((decoration, color)) => {
-                                        let right = row_rect.right() - ROW_RIGHT_PADDING;
-                                        let badge_left = if row.kind == TreeEntryKind::Directory {
-                                            let center = egui::pos2(
-                                                right - GIT_DIRECTORY_DOT_RADIUS,
-                                                row_rect.center().y,
-                                            );
-                                            ui.painter().circle_filled(
-                                                center,
-                                                GIT_DIRECTORY_DOT_RADIUS,
-                                                color,
-                                            );
-                                            center.x - GIT_DIRECTORY_DOT_RADIUS
-                                        } else {
-                                            ui.painter()
-                                                .text(
-                                                    egui::pos2(right, row_rect.center().y),
-                                                    egui::Align2::RIGHT_CENTER,
-                                                    decoration.badge(),
-                                                    egui::FontId::proportional(ROW_FONT_SIZE),
-                                                    color,
-                                                )
-                                                .left()
-                                        };
-                                        let width =
-                                            (badge_left - GIT_BADGE_GAP - ui.cursor().left())
-                                                .max(0.0);
-                                        ui.allocate_ui_with_layout(
-                                            egui::vec2(width, ROW_HEIGHT),
-                                            egui::Layout::left_to_right(egui::Align::Center),
-                                            |ui| {
-                                                ui.add(
-                                                    egui::Label::new(name.color(color)).truncate(),
-                                                )
-                                            },
-                                        );
-                                    }
-                                    None => {
-                                        ui.add(egui::Label::new(name).truncate());
-                                    }
-                                }
-                                response.widget_info(|| {
-                                    egui::WidgetInfo::selected(
-                                        egui::WidgetType::Button,
-                                        ui.is_enabled(),
-                                        selected,
-                                        &row.name,
-                                    )
-                                });
-                                if let Some((decoration, _)) = decoration {
-                                    ui.ctx().accesskit_node_builder(response.id, |node| {
-                                        node.set_description(decoration.name());
-                                    });
-                                }
-                                if response.clicked() {
-                                    let modifiers = ui.input(|input| input.modifiers);
-                                    self.select_row(row, &page.rows, modifiers);
-                                    ui.memory_mut(|memory| memory.request_focus(tree_id));
-                                    if !ui.input(|input| {
-                                        let modifiers = input.modifiers;
-                                        modifiers.shift
-                                            || modifiers.ctrl
-                                            || modifiers.command
-                                            || modifiers.mac_cmd
-                                    }) {
-                                        if row.kind == TreeEntryKind::Directory {
-                                            output.actions.push(Action::Toggle(row.path.clone()));
-                                        } else {
-                                            output.actions.push(Action::Open {
-                                                path: row.path.clone(),
-                                                preview: false,
-                                            });
-                                        }
-                                    }
-                                }
-                                if response.secondary_clicked() {
-                                    self.select_only(Some(row.path.clone()));
-                                    ui.memory_mut(|memory| memory.request_focus(tree_id));
-                                }
-                                let can_compare = self.compare_source.is_some();
-                                ui_menu::context_menu(&response, |ui, entries| {
-                                    let label =
-                                        |key| crate::presentation::message(locale, key, &[]);
-                                    for (key, kind, icon, shortcut) in [
-                                        (
-                                            "explorer.newFile",
-                                            TreeEntryKind::File,
-                                            Lucide::FilePlus,
-                                            SHORTCUT_NEW_FILE,
-                                        ),
-                                        (
-                                            "explorer.newFolder",
-                                            TreeEntryKind::Directory,
-                                            Lucide::FolderPlus,
-                                            SHORTCUT_NEW_FOLDER,
-                                        ),
-                                    ] {
-                                        let text = label(key);
-                                        let item =
-                                            ui_menu::Item::new(&text).icon(icon).shortcut(shortcut);
-                                        let response = entries.item(ui, item);
-                                        if response.clicked() {
-                                            context_create = Some((row.path.clone(), kind));
-                                        }
-                                        output.menu.insert(key, response);
-                                    }
-                                    let is_file = row.kind == TreeEntryKind::File;
-                                    if is_file {
-                                        ui_menu::separator(ui);
-                                        let text = label("explorer.openToTheSide");
-                                        let item = ui_menu::Item::new(&text).icon(Lucide::Columns2);
-                                        let response = entries.item(ui, item);
-                                        if response.clicked() {
-                                            output.actions.push(Action::OpenToSide(row.clone()));
-                                        }
-                                        output.menu.insert("explorer.openToTheSide", response);
-                                    }
-                                    if is_file
-                                        && crate::open_with::preview_kind(&row.name).is_some()
-                                    {
-                                        let text = label("explorer.openWith");
-                                        let (response, _) = entries.submenu(
-                                            ui,
-                                            ui_menu::Item::new(&text),
-                                            |ui, entries| {
-                                                for (key, mode) in [
-                                                    (
-                                                        "explorer.openWithEditor",
-                                                        crate::open_with::Mode::Editor,
-                                                    ),
-                                                    (
-                                                        "explorer.openWithPreview",
-                                                        crate::open_with::Mode::Preview,
-                                                    ),
-                                                ] {
-                                                    let text = label(key);
-                                                    let response =
-                                                        entries.item(ui, ui_menu::Item::new(&text));
-                                                    if response.clicked() {
-                                                        output.actions.push(Action::OpenWith {
-                                                            row: row.clone(),
-                                                            mode,
-                                                        });
-                                                    }
-                                                    output.menu.insert(key, response);
-                                                }
-                                            },
-                                        );
-                                        output.menu.insert("explorer.openWith", response);
-                                    }
-                                    if is_file
-                                        && row.name.rsplit_once('.').is_some_and(
-                                            |(stem, extension)| {
-                                                !stem.is_empty()
-                                                    && matches!(
-                                                        extension.to_lowercase().as_str(),
-                                                        "html" | "htm"
-                                                    )
-                                            },
-                                        )
-                                    {
-                                        let text = label("explorer.openInBrowser");
-                                        let item = ui_menu::Item::new(&text).icon(Lucide::Globe);
-                                        let browser = entries.item(ui, item);
-                                        if browser.clicked() {
-                                            output
-                                                .actions
-                                                .push(Action::OpenInBrowser(row.path.clone()));
-                                        }
-                                        output.menu.insert("explorer.openInBrowser", browser);
-                                    }
-                                    if is_file {
-                                        let text = label("explorer.selectForCompare");
-                                        let item = ui_menu::Item::new(&text).icon(Lucide::FileDiff);
-                                        let select = entries.item(ui, item);
-                                        if select.clicked() {
-                                            output
-                                                .actions
-                                                .push(Action::SelectForCompare(row.path.clone()));
-                                        }
-                                        output.menu.insert("explorer.selectForCompare", select);
-                                        let text = label("explorer.compareWithSelected");
-                                        let item = ui_menu::Item::new(&text)
-                                            .icon(Lucide::GitCompare)
-                                            .enabled(can_compare);
-                                        let compare = entries.item(ui, item);
-                                        if compare.clicked() {
-                                            output.actions.push(Action::CompareWithSelected(
-                                                row.path.clone(),
-                                            ));
-                                        }
-                                        output.menu.insert("explorer.compareWithSelected", compare);
-                                        let text = label("git.fileHistory");
-                                        let item = ui_menu::Item::new(&text).icon(Lucide::History);
-                                        let history = entries.item(ui, item);
-                                        if history.clicked() {
-                                            output
-                                                .actions
-                                                .push(Action::FileHistory(row.path.clone()));
-                                        }
-                                        output.menu.insert("git.fileHistory", history);
-                                    }
-                                    ui_menu::separator(ui);
-                                    let text = label("explorer.revealInFinder");
-                                    let item = ui_menu::Item::new(&text)
-                                        .icon(Lucide::FolderOpen)
-                                        .shortcut(SHORTCUT_REVEAL_IN_FINDER);
-                                    let reveal = entries.item(ui, item);
-                                    if reveal.clicked() {
-                                        output.actions.push(Action::RevealPath(row.path.clone()));
-                                    }
-                                    output.menu.insert("explorer.revealInFinder", reveal);
-                                    let text = label("explorer.openInTerminal");
-                                    let item =
-                                        ui_menu::Item::new(&text).icon(Lucide::SquareTerminal);
-                                    let terminal = entries.item(ui, item);
-                                    if terminal.clicked() {
-                                        output.actions.push(Action::OpenInTerminal(row.clone()));
-                                    }
-                                    output.menu.insert("explorer.openInTerminal", terminal);
-                                    if row.kind == TreeEntryKind::Directory {
-                                        let text = label("explorer.findInFolder");
-                                        let item = ui_menu::Item::new(&text).icon(Lucide::Search);
-                                        let find = entries.item(ui, item);
-                                        if find.clicked()
-                                            && let Some(path) = self.relative_path(&row.path)
-                                        {
-                                            output.actions.push(Action::FindInFolder(path));
-                                        }
-                                        output.menu.insert("explorer.findInFolder", find);
-                                    }
-                                    ui_menu::separator(ui);
-                                    for (key, mode, icon, shortcut) in [
-                                        (
-                                            "explorer.cut",
-                                            crate::explorer_clipboard::Mode::Cut,
-                                            Lucide::Scissors,
-                                            SHORTCUT_CUT,
-                                        ),
-                                        (
-                                            "explorer.copy",
-                                            crate::explorer_clipboard::Mode::Copy,
-                                            Lucide::Copy,
-                                            SHORTCUT_COPY,
-                                        ),
-                                    ] {
-                                        let text = label(key);
-                                        let item =
-                                            ui_menu::Item::new(&text).icon(icon).shortcut(shortcut);
-                                        let response = entries.item(ui, item);
-                                        if response.clicked() {
-                                            self.capture_clipboard(row, mode);
-                                        }
-                                        output.menu.insert(key, response);
-                                    }
-                                    self.paste_button(
-                                        ui,
-                                        entries,
-                                        Some(row),
-                                        page,
-                                        locale,
-                                        &mut output,
                                     );
-                                    let text = label("explorer.copyPath");
-                                    let item =
-                                        ui_menu::Item::new(&text).shortcut(SHORTCUT_COPY_PATH);
-                                    let copy_path = entries.item(ui, item);
-                                    if copy_path.clicked() {
-                                        output.actions.push(Action::CopyText(row.path.clone()));
+                                    output.menu.insert("explorer.openWith", response);
+                                }
+                                if is_file
+                                    && row.name.rsplit_once('.').is_some_and(|(stem, extension)| {
+                                        !stem.is_empty()
+                                            && matches!(
+                                                extension.to_lowercase().as_str(),
+                                                "html" | "htm"
+                                            )
+                                    })
+                                {
+                                    let text = label("explorer.openInBrowser");
+                                    let item = ui_menu::Item::new(&text).icon(Lucide::Globe);
+                                    let browser = entries.item(ui, item);
+                                    if browser.clicked() {
+                                        output
+                                            .actions
+                                            .push(Action::OpenInBrowser(row.path.clone()));
                                     }
-                                    output.menu.insert("explorer.copyPath", copy_path);
-                                    let text = label("explorer.copyRelativePath");
+                                    output.menu.insert("explorer.openInBrowser", browser);
+                                }
+                                if is_file {
+                                    let text = label("explorer.selectForCompare");
+                                    let item = ui_menu::Item::new(&text).icon(Lucide::FileDiff);
+                                    let select = entries.item(ui, item);
+                                    if select.clicked() {
+                                        output
+                                            .actions
+                                            .push(Action::SelectForCompare(row.path.clone()));
+                                    }
+                                    output.menu.insert("explorer.selectForCompare", select);
+                                    let text = label("explorer.compareWithSelected");
                                     let item = ui_menu::Item::new(&text)
-                                        .shortcut(SHORTCUT_COPY_RELATIVE_PATH);
-                                    let copy_relative = entries.item(ui, item);
-                                    if copy_relative.clicked()
+                                        .icon(Lucide::GitCompare)
+                                        .enabled(can_compare);
+                                    let compare = entries.item(ui, item);
+                                    if compare.clicked() {
+                                        output
+                                            .actions
+                                            .push(Action::CompareWithSelected(row.path.clone()));
+                                    }
+                                    output.menu.insert("explorer.compareWithSelected", compare);
+                                    let text = label("git.fileHistory");
+                                    let item = ui_menu::Item::new(&text).icon(Lucide::History);
+                                    let history = entries.item(ui, item);
+                                    if history.clicked() {
+                                        output.actions.push(Action::FileHistory(row.path.clone()));
+                                    }
+                                    output.menu.insert("git.fileHistory", history);
+                                }
+                                ui_menu::separator(ui);
+                                let text = label("explorer.revealInFinder");
+                                let item = ui_menu::Item::new(&text)
+                                    .icon(Lucide::FolderOpen)
+                                    .shortcut(SHORTCUT_REVEAL_IN_FINDER);
+                                let reveal = entries.item(ui, item);
+                                if reveal.clicked() {
+                                    output.actions.push(Action::RevealPath(row.path.clone()));
+                                }
+                                output.menu.insert("explorer.revealInFinder", reveal);
+                                let text = label("explorer.openInTerminal");
+                                let item = ui_menu::Item::new(&text).icon(Lucide::SquareTerminal);
+                                let terminal = entries.item(ui, item);
+                                if terminal.clicked() {
+                                    output.actions.push(Action::OpenInTerminal(row.clone()));
+                                }
+                                output.menu.insert("explorer.openInTerminal", terminal);
+                                if row.kind == TreeEntryKind::Directory {
+                                    let text = label("explorer.findInFolder");
+                                    let item = ui_menu::Item::new(&text).icon(Lucide::Search);
+                                    let find = entries.item(ui, item);
+                                    if find.clicked()
                                         && let Some(path) = self.relative_path(&row.path)
                                     {
-                                        output.actions.push(Action::CopyText(path));
+                                        output.actions.push(Action::FindInFolder(path));
                                     }
-                                    output
-                                        .menu
-                                        .insert("explorer.copyRelativePath", copy_relative);
-                                    ui_menu::separator(ui);
-                                    let text = label("explorer.rename");
-                                    let item = ui_menu::Item::new(&text)
-                                        .icon(Lucide::Pencil)
-                                        .shortcut(SHORTCUT_RENAME);
-                                    if entries.item(ui, item).clicked() {
-                                        start_rename = Some(row.clone());
+                                    output.menu.insert("explorer.findInFolder", find);
+                                }
+                                ui_menu::separator(ui);
+                                for (key, mode, icon, shortcut) in [
+                                    (
+                                        "explorer.cut",
+                                        crate::explorer_clipboard::Mode::Cut,
+                                        Lucide::Scissors,
+                                        SHORTCUT_CUT,
+                                    ),
+                                    (
+                                        "explorer.copy",
+                                        crate::explorer_clipboard::Mode::Copy,
+                                        Lucide::Copy,
+                                        SHORTCUT_COPY,
+                                    ),
+                                ] {
+                                    let text = label(key);
+                                    let item =
+                                        ui_menu::Item::new(&text).icon(icon).shortcut(shortcut);
+                                    let response = entries.item(ui, item);
+                                    if response.clicked() {
+                                        self.capture_clipboard(row, mode);
                                     }
-                                    let text = label("explorer.delete");
-                                    let item = ui_menu::Item::new(&text)
-                                        .icon(Lucide::Trash2)
-                                        .shortcut(SHORTCUT_DELETE)
-                                        .destructive();
-                                    let delete = entries.item(ui, item);
-                                    if delete.clicked() {
-                                        output.actions.push(Action::RequestDelete(row.clone()));
-                                    }
-                                    output.menu.insert("explorer.delete", delete);
-                                });
-                                output.rows.insert(row.path.clone(), response);
+                                    output.menu.insert(key, response);
+                                }
+                                self.paste_button(
+                                    ui,
+                                    entries,
+                                    Some(row),
+                                    page,
+                                    locale,
+                                    &mut output,
+                                );
+                                let text = label("explorer.copyPath");
+                                let item = ui_menu::Item::new(&text).shortcut(SHORTCUT_COPY_PATH);
+                                let copy_path = entries.item(ui, item);
+                                if copy_path.clicked() {
+                                    output.actions.push(Action::CopyText(row.path.clone()));
+                                }
+                                output.menu.insert("explorer.copyPath", copy_path);
+                                let text = label("explorer.copyRelativePath");
+                                let item =
+                                    ui_menu::Item::new(&text).shortcut(SHORTCUT_COPY_RELATIVE_PATH);
+                                let copy_relative = entries.item(ui, item);
+                                if copy_relative.clicked()
+                                    && let Some(path) = self.relative_path(&row.path)
+                                {
+                                    output.actions.push(Action::CopyText(path));
+                                }
+                                output
+                                    .menu
+                                    .insert("explorer.copyRelativePath", copy_relative);
+                                ui_menu::separator(ui);
+                                let text = label("explorer.rename");
+                                let item = ui_menu::Item::new(&text)
+                                    .icon(Lucide::Pencil)
+                                    .shortcut(SHORTCUT_RENAME);
+                                if entries.item(ui, item).clicked() {
+                                    start_rename = Some(row.clone());
+                                }
+                                let text = label("explorer.delete");
+                                let item = ui_menu::Item::new(&text)
+                                    .icon(Lucide::Trash2)
+                                    .shortcut(SHORTCUT_DELETE)
+                                    .destructive();
+                                let delete = entries.item(ui, item);
+                                if delete.clicked() {
+                                    output.actions.push(Action::RequestDelete(row.clone()));
+                                }
+                                output.menu.insert("explorer.delete", delete);
                             });
+                            output.rows.insert(row.path.clone(), response);
                         });
-                    }
-                });
+                    });
+                }
+            },
+        );
         if self.rename.is_none() && self.create.is_none() {
             let content_bottom = area.inner_rect.top() + area.content_size.y - area.state.offset.y;
             let blank_top = content_bottom.clamp(area.inner_rect.top(), area.inner_rect.bottom());

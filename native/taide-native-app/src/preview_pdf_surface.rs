@@ -1,17 +1,16 @@
 use eframe::egui::{self, Color32, FontId, Id, Response, Stroke, TextureHandle, Ui, vec2};
 use taide_model::ids::TabId;
 use taide_model::locale::ResolvedLocale;
+use taide_native_ui::lucide_icons::{self, Lucide};
+use taide_native_ui::ui_button::{self, Size, Spec, Variant};
+use taide_native_ui::ui_tokens::Tokens;
 
 use crate::presentation::message;
 use crate::preview_pdf::{Cache, MAX_ZOOM, MIN_ZOOM, Selection, ZOOM_DIVISOR};
 
-const BUTTON_SIZE: f32 = 24.0;
 const ICON_SIZE: f32 = 14.0;
-const ICON_VIEWBOX: f32 = 24.0;
-const ICON_STROKE: f32 = 2.0;
 const TEXT_SIZE: f32 = 12.0;
 const GAP: f32 = 8.0;
-const BUTTON_CORNER: u8 = 6;
 const HEADER_PADDING_X: i8 = 12;
 const HEADER_PADDING_Y: i8 = 6;
 const DIVIDER_HEIGHT: f32 = 16.0;
@@ -42,68 +41,47 @@ pub fn control_id(viewport: egui::ViewportId, tab: &TabId, key: &str) -> Id {
     Id::new(("native-pdf-control", viewport, tab, key))
 }
 
-fn button(
-    ui: &mut Ui,
-    tab: &TabId,
-    key: &str,
-    enabled: bool,
-    locale: &ResolvedLocale,
-    tooltips: &mut Vec<crate::tooltips::Trigger>,
-) -> Response {
-    let label = message(locale, key, &[]);
-    let response = ui
-        .add_enabled_ui(enabled, |ui| {
-            let (_, rect) = ui.allocate_space(vec2(BUTTON_SIZE, BUTTON_SIZE));
-            let response = ui.interact(
-                rect,
-                control_id(ui.ctx().viewport_id(), tab, key),
-                egui::Sense::click(),
-            );
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
-            });
-            let visuals = ui.style().interact(&response);
-            if response.hovered() || response.has_focus() {
-                ui.painter().rect_filled(
-                    rect,
-                    egui::CornerRadius::same(BUTTON_CORNER),
-                    visuals.weak_bg_fill,
-                );
-            }
-            let scale = ICON_SIZE / ICON_VIEWBOX;
-            let origin = rect.center() - vec2(ICON_SIZE, ICON_SIZE) / 2.0;
-            let point = |[x, y]: [f32; 2]| origin + vec2(x, y) * scale;
-            let stroke = Stroke::new(ICON_STROKE * scale, visuals.fg_stroke.color);
-            let lines = |values: &[[f32; 2]]| {
-                ui.painter().add(egui::Shape::line(
-                    values.iter().copied().map(point).collect(),
-                    stroke,
-                ));
-            };
-            match key {
-                "preview.pdf.previousPage" => lines(&[[15.0, 18.0], [9.0, 12.0], [15.0, 6.0]]),
-                "preview.pdf.nextPage" => lines(&[[9.0, 18.0], [15.0, 12.0], [9.0, 6.0]]),
-                "preview.pdf.zoomOut" | "preview.pdf.zoomIn" => {
-                    ui.painter()
-                        .circle_stroke(point([11.0, 11.0]), 8.0 * scale, stroke);
-                    lines(&[[21.0, 21.0], [16.65, 16.65]]);
-                    lines(&[[8.0, 11.0], [14.0, 11.0]]);
-                    if key == "preview.pdf.zoomIn" {
-                        lines(&[[11.0, 8.0], [11.0, 14.0]]);
-                    }
-                }
-                _ => {}
-            }
-            response
-        })
-        .inner;
-    tooltips.push(crate::tooltips::Trigger {
-        response: response.clone(),
-        label,
-        align: egui::RectAlign::BOTTOM,
-        focus_target: None,
-    });
-    response
+/// The page and zoom toolbar of the pdf and hwp previews: its text color, the
+/// `text-editor-foreground` the ghost buttons inherit, and the tooltips its buttons own.
+pub(crate) struct Toolbar<'a> {
+    pub(crate) locale: &'a ResolvedLocale,
+    pub(crate) foreground: Color32,
+    pub(crate) tooltips: &'a mut Vec<crate::tooltips::Trigger>,
+}
+
+impl Toolbar<'_> {
+    /// One `<Button variant='ghost' size='icon-xs'>` (`pdf-preview.tsx` 144-197,
+    /// `hwp-preview.tsx` 133-156): a `size-3.5` lucide icon named by its `aria-label`, under the
+    /// fixed control id that tooltips, focus return and tests address.
+    pub(crate) fn button(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        key: &str,
+        icon: Lucide,
+        enabled: bool,
+    ) -> Response {
+        let label = message(self.locale, key, &[]);
+        let spec = Spec {
+            label: None,
+            ..Spec::new("", Variant::Ghost, Size::IconXs)
+        }
+        .icon(
+            lucide_icons::image(ui.ctx(), icon, ICON_SIZE, self.foreground),
+            Some(ICON_SIZE),
+        )
+        .enabled(enabled)
+        .color(Some(self.foreground));
+        let tokens = Tokens::resolve(ui.ctx());
+        let response = ui_button::show_with_id(ui, id, &label, spec, &tokens);
+        self.tooltips.push(crate::tooltips::Trigger {
+            response: response.clone(),
+            label,
+            align: egui::RectAlign::BOTTOM,
+            focus_target: None,
+        });
+        response
+    }
 }
 
 fn controls(
@@ -138,11 +116,20 @@ fn controls(
                 .x
         })
         .sum::<f32>();
-    let width = BUTTON_SIZE * BUTTONS as f32
+    let width = Size::IconXs.height() * BUTTONS as f32
         + text_width
         + DIVIDER_WIDTH
         + DIVIDER_MARGIN * 2.0
         + GAP * (CONTROLS - 1) as f32;
+    let mut toolbar = Toolbar {
+        locale,
+        foreground: appearance.foreground,
+        tooltips,
+    };
+    let viewport = ui.ctx().viewport_id();
+    let mut button = |ui: &mut Ui, key: &str, icon: Lucide, enabled: bool| {
+        toolbar.button(ui, control_id(viewport, tab, key), key, icon, enabled)
+    };
     let frame = egui::Frame::NONE
         .fill(appearance.header)
         .inner_margin(egui::Margin::symmetric(HEADER_PADDING_X, HEADER_PADDING_Y))
@@ -153,11 +140,9 @@ fn controls(
                 ui.add_space(((ui.available_width() - width) / 2.0 - GAP).max(0.0));
                 if button(
                     ui,
-                    tab,
                     "preview.pdf.previousPage",
+                    Lucide::ChevronLeft,
                     selection.page > 1,
-                    locale,
-                    tooltips,
                 )
                 .clicked()
                 {
@@ -166,11 +151,9 @@ fn controls(
                 ui.label(egui::RichText::new(page_label).size(TEXT_SIZE));
                 if button(
                     ui,
-                    tab,
                     "preview.pdf.nextPage",
+                    Lucide::ChevronRight,
                     selection.page < pages,
-                    locale,
-                    tooltips,
                 )
                 .clicked()
                 {
@@ -187,11 +170,9 @@ fn controls(
                 );
                 if button(
                     ui,
-                    tab,
                     "preview.pdf.zoomOut",
+                    Lucide::ZoomOut,
                     selection.zoom > MIN_ZOOM,
-                    locale,
-                    tooltips,
                 )
                 .clicked()
                 {
@@ -200,11 +181,9 @@ fn controls(
                 ui.label(egui::RichText::new(percent_label).size(TEXT_SIZE));
                 if button(
                     ui,
-                    tab,
                     "preview.pdf.zoomIn",
+                    Lucide::ZoomIn,
                     selection.zoom < MAX_ZOOM,
-                    locale,
-                    tooltips,
                 )
                 .clicked()
                 {
@@ -221,9 +200,12 @@ fn controls(
 }
 
 fn canvas(ui: &mut Ui, tab: &TabId, generation: u64, texture: &TextureHandle, file_name: &str) {
-    egui::ScrollArea::both()
-        .id_salt(("native-pdf-scroll", tab, generation))
-        .show(ui, |ui| {
+    taide_native_ui::ui_scroll::show(
+        ui,
+        ("native-pdf-scroll", tab, generation),
+        taide_native_ui::ui_scroll::Orientation::Both,
+        egui::ScrollArea::both(),
+        |ui| {
             let size = texture.size_vec2();
             let width = ui.available_width().max(size.x);
             ui.add_space(CANVAS_MARGIN);
@@ -249,7 +231,8 @@ fn canvas(ui: &mut Ui, tab: &TabId, generation: u64, texture: &TextureHandle, fi
                 },
             );
             ui.add_space(CANVAS_MARGIN);
-        });
+        },
+    );
 }
 
 pub fn show(

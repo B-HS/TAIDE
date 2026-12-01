@@ -14,6 +14,8 @@ const HOVER: f64 = 4.0;
 const HOVER_SETTLED: f64 = 5.0;
 const UNMOUNTED: f64 = 6.0;
 const BUTTON_SIZE: f32 = 24.0;
+const ICON_SIZE_3_5: f32 = 14.0;
+const CENTER_TOLERANCE: f32 = 0.5;
 const PAGES: usize = 2;
 
 #[test]
@@ -158,6 +160,33 @@ fn preview_tooltip은_pdf4_hwp2의_actual_button_owner와_disabled_unmount를_�
                 let button = button.unwrap();
                 assert_eq!(button.enabled(), !disabled);
                 assert_eq!(button.rect.size(), egui::Vec2::splat(BUTTON_SIZE));
+                let icon = opened
+                    .shapes
+                    .iter()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Rect(shape)
+                            if shape.brush.is_some() && button.rect.contains_rect(shape.rect) =>
+                        {
+                            Some((shape.rect, shape.fill))
+                        }
+                        _ => None,
+                    })
+                    .expect("ghost icon-xs button paints its lucide icon");
+                assert_eq!(icon.0.size(), egui::Vec2::splat(ICON_SIZE_3_5));
+                assert!((icon.0.center() - button.rect.center()).length() < CENTER_TOLERANCE);
+                let tint = if disabled {
+                    preview_appearance
+                        .foreground
+                        .gamma_multiply(taide_native_ui::ui_tokens::DISABLED_OPACITY)
+                } else {
+                    preview_appearance.foreground
+                };
+                assert_eq!(icon.1, tint, "{key} disabled={disabled}");
+                assert!(!opened.shapes.iter().any(|clipped| matches!(
+                    &clipped.shape,
+                    egui::Shape::Rect(shape) if shape.rect == button.rect
+                        && shape.fill != Color32::TRANSPARENT
+                )));
                 let nodes = &opened
                     .platform_output
                     .accesskit_update

@@ -321,6 +321,7 @@ fn 실제_터미널_실행실패_화면은_원본_오류색과_재시작_종료�
         color,
         presentation::color(theme, "statusIndicator.error").unwrap()
     );
+    assert_restart_is_outline_sm(&context, &output, &restart, color);
     assert!(session(application, &project, &tabs[0]).is_none());
 
     application.services.state.settings.write().shell_override = Some("/bin/cat".into());
@@ -370,6 +371,43 @@ fn 실제_터미널_실행실패_화면은_원본_오류색과_재시작_종료�
         )
         .unwrap()
     );
+    assert_restart_is_outline_sm(&context, &output, &restart, color);
+}
+
+fn assert_restart_is_outline_sm(
+    context: &egui::Context,
+    output: &egui::FullOutput,
+    restart: &str,
+    inherited: egui::Color32,
+) {
+    const TEXT_SM: f32 = 14.0;
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);
+    let text = *text_shapes(output)
+        .iter()
+        .find(|text| text.galley.text() == restart)
+        .unwrap();
+    assert_eq!(text_color(text), inherited);
+    assert_eq!(text.galley.job.sections[0].format.font_id.size, TEXT_SM);
+    let center = text_rect(text).center();
+    let frame = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect)
+                if rect.rect.contains(center)
+                    && rect.fill == tokens.background
+                    && rect.rect.height() == taide_native_ui::ui_button::Size::Sm.height() =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("restart is an outline sm button on the app background");
+    let border = egui::Stroke::new(taide_native_ui::ui_tokens::BORDER_WIDTH, tokens.border);
+    assert!(output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::Rect(rect) if rect.rect == frame && rect.stroke == border
+    )));
 }
 
 #[test]

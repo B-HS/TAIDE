@@ -527,7 +527,9 @@ fn 실제_알림_버튼은_가짜_설정열기와_시험알림_억제_사유를_
 
 #[test]
 fn 실제_performance는_주입_레지스트리가_켜지면_마지막_section으로_읽기_초기화를_반영한다() {
+    const WHOLE_PAGE_WITH_SNAPSHOT: egui::Vec2 = egui::vec2(1400.0, 9600.0);
     let mut scene = Scene::launch(None, |_| {});
+    scene.resize(WHOLE_PAGE_WITH_SNAPSHOT);
     scene.ports(Ports {
         agents: missing_cli_agents(),
         ..Default::default()

@@ -16,6 +16,7 @@ pub const MAX_RGBA_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_TEXTURE_BYTES: usize = 128 * 1024 * 1024;
 const CHANNELS: usize = 4;
 const PADDING: f32 = 16.0;
+const IMAGE_SCROLL: &str = "native-image-scroll";
 
 #[derive(Debug)]
 pub enum Failure {
@@ -415,8 +416,12 @@ pub fn show_image(ui: &mut Ui, texture: &TextureHandle, file_name: &str) -> egui
     let natural = texture.size_vec2();
     let room = (viewport - egui::Vec2::splat(PADDING * 2.0)).max(egui::Vec2::ZERO);
     let scale = (room.x / natural.x).min(room.y / natural.y).min(1.0);
-    egui::ScrollArea::both()
-        .show(ui, |ui| {
+    taide_native_ui::ui_scroll::show(
+        ui,
+        IMAGE_SCROLL,
+        taide_native_ui::ui_scroll::Orientation::Both,
+        egui::ScrollArea::both(),
+        |ui| {
             ui.allocate_ui_with_layout(
                 viewport,
                 egui::Layout::centered_and_justified(egui::Direction::TopDown),
@@ -430,6 +435,7 @@ pub fn show_image(ui: &mut Ui, texture: &TextureHandle, file_name: &str) -> egui
                 },
             )
             .inner
-        })
-        .inner
+        },
+    )
+    .inner
 }

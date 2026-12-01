@@ -467,7 +467,31 @@ fn 실제_app_rail_메뉴는_슬롯열기_그룹제거_표시초기화_표시dia
     }
     assert!(application.shell_state.project_display_dialog.is_open());
     let text = |key: &str| presentation::message(&application.locale, key, &[]);
+    let (icon_mode, icon_search) = (
+        text("project.displayModeIcon"),
+        text("project.displayIconSearch"),
+    );
     let (mode, save) = (text("project.displayModeLabel"), text("common.save"));
+    click_label(application, &context, &icon_mode, dialog_area);
+    let mut output = step(application, &context, Vec::new());
+    for _ in 0..DIALOG_SETTLE_FRAMES {
+        output = step(application, &context, Vec::new());
+    }
+    let search_icon = taide_native_ui::lucide_icons::texture(
+        &context,
+        taide_native_ui::lucide_icons::Lucide::Search,
+        taide_native_ui::ui_command_list::INPUT_ICON_SIZE,
+    );
+    assert!(
+        output.shapes.iter().any(|clipped| matches!(
+            &clipped.shape,
+            egui::Shape::Text(shape) if shape.galley.text() == icon_search
+        )) && output.shapes.iter().any(|clipped| matches!(
+            &clipped.shape,
+            egui::Shape::Mesh(mesh) if Some(mesh.texture_id) == search_icon
+        )),
+        "icon mode shows the shared cmdk search row"
+    );
     click_label(application, &context, &mode, dialog_area);
     for _ in 0..DIALOG_SETTLE_FRAMES {
         step(application, &context, Vec::new());

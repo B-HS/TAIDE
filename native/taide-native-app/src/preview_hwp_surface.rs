@@ -1,17 +1,15 @@
-use eframe::egui::{self, FontId, Id, Response, Stroke, Ui, vec2};
+use eframe::egui::{self, FontId, Id, Stroke, Ui, vec2};
 use taide_model::{ids::TabId, locale::ResolvedLocale};
+use taide_native_ui::lucide_icons::Lucide;
+use taide_native_ui::ui_button::Size;
 
 use crate::presentation::message;
 use crate::preview_hwp::Cache;
 pub use crate::preview_pdf_surface::Appearance;
+use crate::preview_pdf_surface::Toolbar;
 
-const BUTTON_SIZE: f32 = 24.0;
-const ICON_SIZE: f32 = 14.0;
-const ICON_VIEWBOX: f32 = 24.0;
-const ICON_STROKE: f32 = 2.0;
 const TEXT_SIZE: f32 = 12.0;
 const GAP: f32 = 8.0;
-const BUTTON_CORNER: u8 = 6;
 const HEADER_PADDING_X: i8 = 12;
 const HEADER_PADDING_Y: i8 = 6;
 const DIVIDER_WIDTH: f32 = 1.0;
@@ -22,57 +20,6 @@ pub fn control_id(viewport: egui::ViewportId, tab: &TabId, key: &str) -> Id {
         return crate::preview_status::control_id(viewport, tab, key);
     }
     Id::new(("native-hwp-control", viewport, tab, key))
-}
-
-fn button(
-    ui: &mut Ui,
-    tab: &TabId,
-    key: &str,
-    enabled: bool,
-    locale: &ResolvedLocale,
-    tooltips: &mut Vec<crate::tooltips::Trigger>,
-) -> Response {
-    let label = message(locale, key, &[]);
-    let response = ui
-        .add_enabled_ui(enabled, |ui| {
-            let (_, rect) = ui.allocate_space(vec2(BUTTON_SIZE, BUTTON_SIZE));
-            let response = ui.interact(
-                rect,
-                control_id(ui.ctx().viewport_id(), tab, key),
-                egui::Sense::click(),
-            );
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
-            });
-            let visuals = ui.style().interact(&response);
-            if response.hovered() || response.has_focus() {
-                ui.painter().rect_filled(
-                    rect,
-                    egui::CornerRadius::same(BUTTON_CORNER),
-                    visuals.weak_bg_fill,
-                );
-            }
-            let scale = ICON_SIZE / ICON_VIEWBOX;
-            let origin = rect.center() - vec2(ICON_SIZE, ICON_SIZE) / 2.0;
-            let points = if key == "preview.hwp.previousPage" {
-                [[15.0, 18.0], [9.0, 12.0], [15.0, 6.0]]
-            } else {
-                [[9.0, 18.0], [15.0, 12.0], [9.0, 6.0]]
-            };
-            ui.painter().add(egui::Shape::line(
-                points.map(|[x, y]| origin + vec2(x, y) * scale).to_vec(),
-                Stroke::new(ICON_STROKE * scale, visuals.fg_stroke.color),
-            ));
-            response
-        })
-        .inner;
-    tooltips.push(crate::tooltips::Trigger {
-        response: response.clone(),
-        label,
-        align: egui::RectAlign::BOTTOM,
-        focus_target: None,
-    });
-    response
 }
 
 pub fn show(
@@ -158,7 +105,16 @@ pub(crate) fn show_with_tooltips(
                 )
                 .size()
                 .x;
-            let width = BUTTON_SIZE * 2.0 + GAP * 2.0 + text_width;
+            let width = Size::IconXs.height() * 2.0 + GAP * 2.0 + text_width;
+            let mut toolbar = Toolbar {
+                locale,
+                foreground: appearance.foreground,
+                tooltips: &mut tooltips,
+            };
+            let viewport = ui.ctx().viewport_id();
+            let mut button = |ui: &mut Ui, key: &str, icon: Lucide, enabled: bool| {
+                toolbar.button(ui, control_id(viewport, tab, key), key, icon, enabled)
+            };
             let frame = egui::Frame::NONE
                 .fill(appearance.header)
                 .inner_margin(egui::Margin::symmetric(HEADER_PADDING_X, HEADER_PADDING_Y))
@@ -169,11 +125,9 @@ pub(crate) fn show_with_tooltips(
                         ui.add_space(((ui.available_width() - width) / 2.0 - GAP).max(0.0));
                         if button(
                             ui,
-                            tab,
                             "preview.hwp.previousPage",
+                            Lucide::ChevronLeft,
                             page > 0,
-                            locale,
-                            &mut tooltips,
                         )
                         .clicked()
                         {
@@ -182,11 +136,9 @@ pub(crate) fn show_with_tooltips(
                         ui.label(egui::RichText::new(&label).size(TEXT_SIZE));
                         if button(
                             ui,
-                            tab,
                             "preview.hwp.nextPage",
+                            Lucide::ChevronRight,
                             page + 1 < pages,
-                            locale,
-                            &mut tooltips,
                         )
                         .clicked()
                         {
@@ -200,9 +152,12 @@ pub(crate) fn show_with_tooltips(
                 Stroke::new(DIVIDER_WIDTH, appearance.border),
             );
             if let Some(texture) = cache.texture(tab) {
-                egui::ScrollArea::both()
-                    .id_salt(("native-hwp-scroll", tab, cache.scroll_generation(tab)))
-                    .show(ui, |ui| {
+                taide_native_ui::ui_scroll::show(
+                    ui,
+                    ("native-hwp-scroll", tab, cache.scroll_generation(tab)),
+                    taide_native_ui::ui_scroll::Orientation::Both,
+                    egui::ScrollArea::both(),
+                    |ui| {
                         let available = ui.available_width();
                         let natural = texture.size_vec2();
                         let size = natural * (available / natural.x).min(1.0);
@@ -219,7 +174,8 @@ pub(crate) fn show_with_tooltips(
                             },
                         );
                         ui.add_space(CANVAS_MARGIN);
-                    });
+                    },
+                );
             }
             false
         })

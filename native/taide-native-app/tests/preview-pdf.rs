@@ -198,6 +198,10 @@ fn surface(context: &Context, cache: &mut Cache, tab: &TabId, events: Vec<egui::
         let rect = rect.expect("the current PDF texture must be painted");
         assert_eq!(rect.size(), size);
         assert_eq!(rect.center().x, WIDTH / 2.0);
+        let (_, orientation) =
+            taide_native_ui::ui_scroll::inspection_area_at(context, rect.center())
+                .expect("pdf-preview.tsx ScrollContainer");
+        assert_eq!(orientation, taide_native_ui::ui_scroll::Orientation::Both);
     }
     opened
 }

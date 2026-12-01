@@ -740,6 +740,14 @@ fn 실제_app_긴_목록은_보이는_행만_그리고_sticky_머리말과_화�
         "header={header:?} first={first}"
     );
     assert!(many_rows(&output).len() < VISIBLE_ROW_LIMIT);
+    let (list, orientation) =
+        taide_native_ui::ui_scroll::inspection_area_at(&context, rows[0].center())
+            .expect("git-panel.tsx changes ScrollContainer");
+    assert_eq!(
+        orientation,
+        taide_native_ui::ui_scroll::Orientation::Vertical
+    );
+    assert!(list.contains(header.center()), "{list:?} {header:?}");
 
     frame(
         application,

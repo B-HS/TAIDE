@@ -316,11 +316,8 @@ fn outline의_외부_입력_ime와_tab은_문자와_포커스를_탈취하지_�
     );
 }
 
-#[test]
-fn outline은_대량_심볼을_가상화하고_마지막_키_선택과_빈_상태를_구별한다() {
-    const COUNT: usize = 5000;
-    const MAX_PAINTED: usize = 50;
-    let symbols = (0..COUNT)
+fn flat_symbols(count: usize) -> Vec<Symbol> {
+    (0..count)
         .map(|index| Symbol {
             name: format!("item {index}"),
             detail: String::new(),
@@ -331,7 +328,14 @@ fn outline은_대량_심볼을_가상화하고_마지막_키_선택과_빈_상�
             bytes: 0..1,
             selection: 0..1,
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+#[test]
+fn outline은_대량_심볼을_가상화하고_마지막_키_선택과_빈_상태를_구별한다() {
+    const COUNT: usize = 5000;
+    const MAX_PAINTED: usize = 50;
+    let symbols = flat_symbols(COUNT);
     let mut h = Harness::new();
     let mut panel = Panel::default();
     let (initial, _) = h.frame(&mut panel, scope(&symbols), Vec::new());
@@ -371,4 +375,52 @@ fn outline은_대량_심볼을_가상화하고_마지막_키_선택과_빈_상�
         Vec::new(),
     );
     assert!(texts(&no_file).iter().any(|text| text == "No file is open"));
+}
+
+#[test]
+fn outline_목록은_스크롤하면_오른쪽_끝에_원본_10px_overlay_track과_thumb를_그린다() {
+    const COUNT: usize = 200;
+    const SETTLE_FRAMES: usize = 6;
+    const TOLERANCE: f32 = 0.5;
+    let symbols = flat_symbols(COUNT);
+    let mut h = Harness::new();
+    taide_native_ui::ui_tokens::Tokens {
+        scrollbar_thumb: Color32::from_rgb(1, 2, 3),
+        scrollbar_thumb_hover: Color32::from_rgb(4, 5, 6),
+        scrollbar_track: Color32::from_rgb(7, 8, 9),
+        ..taide_native_ui::ui_tokens::Tokens::from_visuals(&egui::Visuals::dark())
+    }
+    .store(&h.context);
+    let mut panel = Panel::default();
+    h.frame(&mut panel, scope(&symbols), Vec::new());
+    h.context
+        .memory_mut(|memory| memory.request_focus(Id::new(TREE_ID)));
+    h.frame(&mut panel, scope(&symbols), Vec::new());
+    let mut last = h.frame(&mut panel, scope(&symbols), vec![key(Key::ArrowUp)]);
+    for _ in 0..SETTLE_FRAMES {
+        last = h.frame(&mut panel, scope(&symbols), Vec::new());
+    }
+    let (shown, output) = last;
+    let (_, row) = shown
+        .rows
+        .iter()
+        .find(|(index, _)| *index == COUNT - 1)
+        .expect("the last row is revealed");
+    let (viewport, orientation) =
+        taide_native_ui::ui_scroll::inspection_area_at(&h.context, row.rect.center())
+            .expect("outline-panel.tsx OverlayScrollbar");
+    assert_eq!(
+        orientation,
+        taide_native_ui::ui_scroll::Orientation::Vertical
+    );
+    let tracks = taide_native_ui::ui_scroll::inspection_tracks(&h.context, &output.shapes);
+    let [(track, thumb)] = tracks.as_slice() else {
+        panic!("one vertical overlay track: {tracks:?}");
+    };
+    let close = |left: f32, right: f32| (left - right).abs() < TOLERANCE;
+    assert!(close(track.width(), taide_native_ui::ui_scroll::TRACK_SIZE));
+    assert!(close(track.right(), viewport.right()));
+    assert!(close(track.top(), viewport.top()) && close(track.bottom(), viewport.bottom()));
+    assert!(close(thumb.width(), track.width()));
+    assert!(thumb.top() > track.top(), "{thumb:?} {track:?}");
 }

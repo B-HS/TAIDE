@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use eframe::egui::{self, FontId, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
+use eframe::egui::{self, FontId, Id, Key, Rect, Sense, Ui, pos2, vec2};
 use taide_model::error::AppResult;
 use taide_model::git::GitBranch;
 use taide_native_ui::commands::ShellIntent;
 use taide_native_ui::intents::git::Intent;
 use taide_native_ui::modal::Composition;
-use taide_native_ui::ui_command_list::{self, Navigation};
+use taide_native_ui::ui_command_list::{self, GROUP_PADDING, Navigation};
 use taide_native_ui::ui_popover;
 use taide_native_ui::ui_tokens::Tokens;
 
@@ -22,24 +22,12 @@ const TRIGGER_RADIUS: u8 = 2;
 const DISABLED_OPACITY: f32 = 0.5;
 const POPUP_WIDTH: f32 = 256.0;
 const BORDER_WIDTH: f32 = 1.0;
-const INPUT_HEIGHT: f32 = 36.0;
-const INPUT_PADDING_X: f32 = 12.0;
-const INPUT_ICON_SIZE: f32 = 16.0;
-const INPUT_GAP: f32 = 8.0;
-const INPUT_TEXT_SIZE: f32 = 14.0;
-const SEARCH_ICON_OPACITY: f32 = 0.5;
-const LIST_MAX_HEIGHT: f32 = 300.0;
-const GROUP_PADDING: f32 = 4.0;
-const HEADING_HEIGHT: f32 = 28.0;
-const HEADING_PADDING_X: f32 = 8.0;
-const HEADING_TEXT_SIZE: f32 = 12.0;
 const ITEM_HEIGHT: f32 = 32.0;
 const ITEM_PADDING_X: f32 = 8.0;
 const ITEM_GAP: f32 = 8.0;
 const ITEM_ICON_SIZE: f32 = 16.0;
 const ITEM_TEXT_SIZE: f32 = 14.0;
 const CHECKOUT_TEXT_SIZE: f32 = 10.0;
-const EMPTY_HEIGHT: f32 = 68.0;
 const ELLIPSIS: char = '…';
 const INPUT_EVENTS: egui::EventFilter = egui::EventFilter {
     tab: false,
@@ -287,40 +275,27 @@ fn popup(
                 let width = POPUP_WIDTH - 2.0 * BORDER_WIDTH;
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-                let (row, _) = ui.allocate_exact_size(vec2(width, INPUT_HEIGHT), Sense::hover());
-                let search = Rect::from_min_size(
-                    pos2(
-                        row.left() + INPUT_PADDING_X,
-                        row.center().y - INPUT_ICON_SIZE / 2.0,
-                    ),
-                    vec2(INPUT_ICON_SIZE, INPUT_ICON_SIZE),
+                let (row, _) = ui.allocate_exact_size(
+                    vec2(width, ui_command_list::INPUT_HEIGHT),
+                    Sense::hover(),
                 );
-                icons.paint(
+                let layout = ui_command_list::paint_input(
+                    ui.painter(),
+                    row,
+                    tokens.popover_separator,
+                    appearance.foreground,
+                );
+                let input = ui_command_list::show_field(
                     ui,
-                    search,
-                    Icon::Search,
-                    appearance.foreground.gamma_multiply(SEARCH_ICON_OPACITY),
-                    0.0,
-                )?;
-                let input = ui.put(
-                    Rect::from_min_max(
-                        pos2(search.right() + INPUT_GAP, row.top()),
-                        pos2(row.right() - INPUT_PADDING_X, row.bottom()),
+                    layout.field,
+                    ui_command_list::field(
+                        &mut picker.filter,
+                        input_id,
+                        ui_command_list::TextSize::Sm,
+                        appearance.foreground,
+                        &view.text("git.branchFilterPlaceholder"),
                     ),
-                    egui::TextEdit::singleline(&mut picker.filter)
-                        .id(input_id)
-                        .return_key(None)
-                        .frame(egui::Frame::NONE)
-                        .margin(egui::Margin::ZERO)
-                        .min_size(vec2(0.0, INPUT_HEIGHT))
-                        .desired_width(f32::INFINITY)
-                        .vertical_align(egui::Align::Center)
-                        .text_color(appearance.foreground)
-                        .font(FontId::proportional(INPUT_TEXT_SIZE))
-                        .hint_text(
-                            egui::RichText::new(view.text("git.branchFilterPlaceholder"))
-                                .color(appearance.muted),
-                        ),
+                    appearance.muted,
                 );
                 if input.changed() {
                     picker.active = 0;
@@ -332,14 +307,10 @@ fn popup(
                 if input.has_focus() {
                     ui.memory_mut(|memory| memory.set_focus_lock_filter(input_id, INPUT_EVENTS));
                 }
-                let separator = row.bottom() - BORDER_WIDTH / 2.0;
-                ui.painter().line_segment(
-                    [pos2(row.left(), separator), pos2(row.right(), separator)],
-                    Stroke::new(BORDER_WIDTH, tokens.popover_separator),
-                );
                 egui::ScrollArea::vertical()
                     .id_salt(id.with("list"))
-                    .max_height(LIST_MAX_HEIGHT)
+                    .max_height(ui_command_list::LIST_MAX_HEIGHT)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         Items {
                             view,
@@ -410,12 +381,10 @@ impl Items<'_, '_> {
     ) -> AppResult<Option<(usize, Option<Choice>)>> {
         let appearance = self.view.appearance;
         if choices.is_empty() {
-            let (rect, _) = ui.allocate_exact_size(vec2(self.width, EMPTY_HEIGHT), Sense::hover());
-            ui.painter().text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                self.view.text("git.branchNotFound"),
-                FontId::proportional(ITEM_TEXT_SIZE),
+            ui_command_list::empty(
+                ui,
+                &self.view.text("git.branchNotFound"),
+                ui_command_list::Empty::Default,
                 appearance.foreground,
             );
             return Ok(None);
@@ -441,19 +410,14 @@ impl Items<'_, '_> {
                 continue;
             }
             ui.add_space(GROUP_PADDING);
-            let (rect, _) =
-                ui.allocate_exact_size(vec2(self.width, HEADING_HEIGHT), Sense::hover());
-            ui.painter().text(
-                pos2(
-                    rect.left() + GROUP_PADDING + HEADING_PADDING_X,
-                    rect.center().y,
-                ),
-                egui::Align2::LEFT_CENTER,
-                self.view.text(heading),
-                FontId::new(
-                    HEADING_TEXT_SIZE,
-                    taide_native_ui::font_families::medium(ui),
-                ),
+            let (slot, _) = ui.allocate_exact_size(
+                vec2(self.width, ui_command_list::HEADING_HEIGHT),
+                Sense::hover(),
+            );
+            ui_command_list::paint_heading(
+                ui,
+                slot.shrink2(vec2(GROUP_PADDING, 0.0)),
+                &self.view.text(heading),
                 appearance.muted,
             );
             for branch in branches {

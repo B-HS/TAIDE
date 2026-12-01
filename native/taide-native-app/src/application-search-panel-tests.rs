@@ -1031,6 +1031,33 @@ fn 실제_app_검색_편집기_탭은_패널_입력으로_열려_한_번_실행�
         step(application, &context, Vec::new());
     }
     assert_eq!(editor_generation(application, &empty_tab), Some(0));
+    let output = step(application, &context, Vec::new());
+    let mut hints = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == hint => {
+                Some(shape.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    hints.sort_by(|left, right| left.x.total_cmp(&right.x));
+    let areas = hints
+        .iter()
+        .map(|hint| taide_native_ui::ui_scroll::inspection_area_at(&context, *hint))
+        .collect::<Vec<_>>();
+    let vertical = Some(taide_native_ui::ui_scroll::Orientation::Vertical);
+    let [sidebar, editor] = areas.as_slice() else {
+        panic!("the sidebar and the search editor both show the hint: {areas:?}");
+    };
+    assert_eq!(sidebar.map(|area| area.1), vertical);
+    assert_eq!(
+        editor.map(|area| area.1),
+        vertical,
+        "search-editor-pane.tsx ScrollContainer"
+    );
+    assert!(sidebar.unwrap().0.right() <= editor.unwrap().0.left());
 }
 
 #[test]

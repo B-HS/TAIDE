@@ -235,6 +235,18 @@ fn 실제_app_사이드바는_네_보기를_slot별로_전환하고_검색은_�
     let output = clock.until(application, &context, "trees", |_, output| {
         has_text(output, ALPHA_FILE) && has_text(output, BETA_FILE)
     });
+    let overlay_area = |text: &str| {
+        let (_, shape) = text_shapes(&output, text).next().unwrap();
+        taide_native_ui::ui_scroll::inspection_area_at(&context, text_rect(shape).center())
+    };
+    for file in [ALPHA_FILE, BETA_FILE] {
+        let (_, orientation) = overlay_area(file).expect("file-tree.tsx OverlayScrollbar");
+        assert_eq!(
+            orientation,
+            taide_native_ui::ui_scroll::Orientation::Vertical,
+            "{file}"
+        );
+    }
     let switcher = label(application, "explorer.sidebarSwitchLabel");
     let (_, header, _) = node(
         &output,
@@ -293,10 +305,18 @@ fn 실제_app_사이드바는_네_보기를_slot별로_전환하고_검색은_�
             .collect::<Vec<_>>();
         if expected == crate::symbol_sidebar::View::Search {
             let hint = label(application, "search.liveSearchHint");
-            assert!(
-                stray.iter().any(|(text, ..)| *text == hint),
-                "{key}: the search panel body {stray:?}"
+            let (_, hint_rect, _) = stray
+                .iter()
+                .find(|(text, ..)| *text == hint)
+                .unwrap_or_else(|| panic!("{key}: the search panel body {stray:?}"));
+            let (viewport, orientation) =
+                taide_native_ui::ui_scroll::inspection_area_at(&context, hint_rect.center())
+                    .expect("search-panel.tsx ScrollContainer around the hint");
+            assert_eq!(
+                orientation,
+                taide_native_ui::ui_scroll::Orientation::Vertical
             );
+            assert!(body.contains_rect(viewport), "{viewport:?} {body:?}");
         }
         assert_eq!(view(application, 1), crate::symbol_sidebar::View::Files);
     }

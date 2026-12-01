@@ -178,16 +178,19 @@ fn main_fixture() -> (Fixture, TabId) {
 fn click_save(application: &mut NativeApplication, context: &egui::Context) {
     let output = paint(application, context, Vec::new());
     let label = presentation::message(&application.locale, "editor.saveDraftAs", &[]);
-    let position = output
+    const TEXT_XS: f32 = 12.0;
+    let (position, size) = output
         .shapes
         .iter()
         .find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.job.text == label => {
-                Some(text.pos + text.galley.rect.center().to_vec2())
-            }
+            egui::Shape::Text(text) if text.galley.job.text == label => Some((
+                text.pos + text.galley.rect.center().to_vec2(),
+                text.galley.job.sections[0].format.font_id.size,
+            )),
             _ => None,
         })
         .expect("missing source Save As button");
+    assert_eq!(size, TEXT_XS, "Save As is the original outline xs button");
     paint(
         application,
         context,

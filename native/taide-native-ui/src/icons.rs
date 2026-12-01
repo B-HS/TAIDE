@@ -29,7 +29,6 @@ pub enum Icon {
     Trash,
     Plus,
     FolderOpen,
-    Search,
     Terminal,
     File,
     CornerDownLeft,
@@ -59,7 +58,6 @@ const ICONS: &[Icon] = &[
     Icon::Trash,
     Icon::Plus,
     Icon::FolderOpen,
-    Icon::Search,
     Icon::Terminal,
     Icon::File,
     Icon::CornerDownLeft,
@@ -91,21 +89,20 @@ impl Icon {
             Self::Trash => 9,
             Self::Plus => 10,
             Self::FolderOpen => 11,
-            Self::Search => 12,
-            Self::Terminal => 13,
-            Self::File => 14,
-            Self::CornerDownLeft => 15,
-            Self::Loader => 16,
-            Self::CircleCheck => 17,
-            Self::CircleX => 18,
-            Self::Import => 19,
-            Self::RefreshCw => 20,
-            Self::ExternalLink => 21,
-            Self::Bell => 22,
+            Self::Terminal => 12,
+            Self::File => 13,
+            Self::CornerDownLeft => 14,
+            Self::Loader => 15,
+            Self::CircleCheck => 16,
+            Self::CircleX => 17,
+            Self::Import => 18,
+            Self::RefreshCw => 19,
+            Self::ExternalLink => 20,
+            Self::Bell => 21,
             #[cfg(feature = "native-host")]
-            Self::Braces => 23,
+            Self::Braces => 22,
             #[cfg(feature = "native-host")]
-            Self::Hash => 24,
+            Self::Hash => 23,
         }
     }
 
@@ -114,7 +111,7 @@ impl Icon {
             #[cfg(feature = "native-host")]
             Self::Braces | Self::Hash => LIST_ITEM_ICON,
             Self::Reset | Self::Unbind | Self::Warning | Self::Loader => SMALL_ICON,
-            Self::Search | Self::Terminal | Self::File | Self::CornerDownLeft => LIST_ITEM_ICON,
+            Self::Terminal | Self::File | Self::CornerDownLeft => LIST_ITEM_ICON,
             Self::Keyboard
             | Self::ThemeReset
             | Self::Copy
@@ -158,7 +155,6 @@ impl Icon {
             Self::FolderOpen => {
                 include_bytes!("../../taide-native-app/resources/snippets/folder-open.svg")
             }
-            Self::Search => include_bytes!("../../taide-native-app/resources/icons/search.svg"),
             Self::Terminal => {
                 include_bytes!("../../taide-native-app/resources/problems/terminal.svg")
             }

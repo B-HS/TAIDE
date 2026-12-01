@@ -17,6 +17,8 @@ use taide_model::theme::ResolvedTheme;
 use taide_native_ui::commands::ShellIntent;
 use taide_native_ui::intents::git::{Intent, RowKey, Section};
 use taide_native_ui::modal::Composition;
+use taide_native_ui::ui_button::{self, Size, Spec, Variant};
+use taide_native_ui::ui_tokens::Tokens;
 use taide_native_ui::{ui_dialog, ui_menu};
 
 use crate::git_scm_model::{self as model, ChangeRow, Collapsed, ListRow, RowAction};
@@ -46,9 +48,6 @@ const NOTICE_TEXT_SIZE: f32 = 14.0;
 const NOTICE_GAP: f32 = 12.0;
 const NOTICE_PADDING: f32 = 16.0;
 const BUTTON_HEIGHT: f32 = 32.0;
-const BUTTON_PADDING_X: f32 = 12.0;
-const BUTTON_TEXT_SIZE: f32 = 14.0;
-const BUTTON_RADIUS: u8 = 6;
 const DISABLED_OPACITY: f32 = 0.5;
 const ELLIPSIS: char = '…';
 const LIST_ID: &str = "git-change-list";
@@ -78,7 +77,6 @@ const COMMIT_INPUT_PADDING_Y: f32 = 6.0;
 const INPUT_RADIUS: u8 = 4;
 const AI_BUTTON_INSET: f32 = 6.0;
 const REASON_TEXT_SIZE: f32 = 11.0;
-const PRIMARY_HOVER_OPACITY: f32 = 0.9;
 const STAGE_ALL_ID: &str = "git-stage-all-confirmation";
 const GRAPH_MIN_HEIGHT: f32 = 120.0;
 const GRAPH_RESIZE_COMMIT_DELAY: Duration = Duration::from_millis(120);
@@ -109,7 +107,6 @@ pub(crate) struct Appearance {
     focused: Color32,
     pub(crate) selected: Color32,
     pub(crate) badge: Color32,
-    button: Color32,
     button_hover: Color32,
     pub(crate) button_hover_foreground: Color32,
     status: [(&'static str, Color32); STATUS_KINDS.len()],
@@ -118,8 +115,6 @@ pub(crate) struct Appearance {
     input: Color32,
     input_border: Color32,
     focus_border: Color32,
-    primary: Color32,
-    primary_foreground: Color32,
     pub(crate) lanes: [Color32; crate::git_graph::LANE_COLOR_COUNT],
     pub(crate) ref_branch: Color32,
 }
@@ -147,7 +142,6 @@ impl Appearance {
             focused: color("explorer.itemFocused")?,
             selected: color("explorer.itemSelected")?,
             badge: color("appSidebar.itemActive")?,
-            button: color("app.background")?,
             button_hover: color("list.hoverBackground")?,
             button_hover_foreground: color("list.foreground")?,
             status,
@@ -156,8 +150,6 @@ impl Appearance {
             input: color("panel.inputBackground")?,
             input_border: color("panel.inputBorder")?,
             focus_border: color("app.focusBorder")?,
-            primary: color("button.primaryBackground")?,
-            primary_foreground: color("button.primaryForeground")?,
             lanes,
             ref_branch: color("graph.refBranch")?,
         })
@@ -837,33 +829,10 @@ fn commit_box(
     } else {
         "git.commit"
     });
-    let response = ui.interact(
-        button,
-        view.mounted_id("git-commit"),
-        if can_commit {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, can_commit, &label));
-    let opacity = if can_commit { 1.0 } else { DISABLED_OPACITY };
-    let background = if can_commit && response.hovered() {
-        appearance.primary.gamma_multiply(PRIMARY_HOVER_OPACITY)
-    } else {
-        appearance.primary
-    };
-    ui.painter()
-        .rect_filled(button, BUTTON_RADIUS, background.gamma_multiply(opacity));
-    ui.painter().text(
-        button.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        FontId::new(BUTTON_TEXT_SIZE, taide_native_ui::font_families::medium(ui)),
-        appearance.primary_foreground.gamma_multiply(opacity),
-    );
-    if response.clicked() {
+    let spec = Spec::new(&label, Variant::Default, Size::Sm)
+        .width(Some(width))
+        .enabled(can_commit);
+    if button_at(ui, button, view.mounted_id("git-commit"), &label, spec).clicked() {
         intents.push(request());
     }
 
@@ -909,64 +878,30 @@ fn not_a_repository(ui: &mut Ui, view: &View<'_>, intents: &mut Vec<ShellIntent>
     );
     job.halign = egui::Align::Center;
     let message = ui.painter().layout_job(job);
-    let label = view.text("git.initRepository");
-    let font = FontId::new(BUTTON_TEXT_SIZE, taide_native_ui::font_families::medium(ui));
-    let width = ui
-        .painter()
-        .layout_no_wrap(label.clone(), font.clone(), appearance.muted)
-        .size()
-        .x;
     let message_height = message.size().y;
     let top = rect.center().y - (message_height + NOTICE_GAP + BUTTON_HEIGHT) / 2.0;
     ui.painter()
         .galley(pos2(rect.center().x, top), message, appearance.muted);
-    let button = Rect::from_center_size(
-        pos2(
-            rect.center().x,
-            top + message_height + NOTICE_GAP + BUTTON_HEIGHT / 2.0,
-        ),
-        vec2(
-            width + 2.0 * (BUTTON_PADDING_X + BORDER_WIDTH),
-            BUTTON_HEIGHT,
-        ),
+    let row = Rect::from_min_size(
+        pos2(rect.left(), top + message_height + NOTICE_GAP),
+        vec2(rect.width(), BUTTON_HEIGHT),
     );
-    let is_enabled = !view.is_initializing;
-    let response = ui.interact(
-        button,
-        ui.id().with(("git-init", view.slot)),
-        if is_enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, is_enabled, &label));
-    let is_hovered = is_enabled && response.hovered();
-    let opacity = if is_enabled { 1.0 } else { DISABLED_OPACITY };
-    let (background, foreground) = if is_hovered {
-        (appearance.button_hover, appearance.button_hover_foreground)
-    } else {
-        (appearance.button, appearance.muted)
-    };
-    ui.painter().rect(
-        button,
-        BUTTON_RADIUS,
-        background.gamma_multiply(opacity),
-        Stroke::new(BORDER_WIDTH, appearance.border.gamma_multiply(opacity)),
-        egui::StrokeKind::Inside,
-    );
-    ui.painter().text(
-        button.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        font,
-        foreground.gamma_multiply(opacity),
-    );
-    if response.clicked() {
+    let label = view.text("git.initRepository");
+    let spec = Spec::new(&label, Variant::Outline, Size::Sm)
+        .enabled(!view.is_initializing)
+        .color(Some(appearance.muted));
+    let id = ui.id().with(("git-init", view.slot));
+    if button_at(ui, row, id, &label, spec).clicked() {
         intents.push(ShellIntent::Git(Intent::Init(view.project.clone())));
     }
     ui.advance_cursor_after_rect(rect);
+}
+
+fn button_at(ui: &mut Ui, row: Rect, id: Id, label: &str, spec: Spec<'_>) -> egui::Response {
+    let tokens = Tokens::resolve(ui.ctx());
+    let layout = egui::Layout::top_down(egui::Align::Center);
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(layout));
+    ui_button::show_with_id(&mut row, id, label, spec, &tokens)
 }
 
 /// The panel's top bar (`git-panel.tsx` header): branch switcher, ahead/behind counts, then the
@@ -1192,10 +1127,12 @@ fn change_list(
     } else {
         0.0
     };
-    egui::ScrollArea::vertical()
-        .id_salt(("git-changes", view.slot))
-        .auto_shrink([false, false])
-        .show_viewport(&mut changes, |ui, viewport| -> AppResult<()> {
+    taide_native_ui::ui_scroll::show_viewport(
+        &mut changes,
+        ("git-changes", view.slot),
+        taide_native_ui::ui_scroll::Orientation::Vertical,
+        egui::ScrollArea::vertical().auto_shrink([false, false]),
+        |ui, viewport| -> AppResult<()> {
             ui.set_height(list_height + notice_height + stash_height);
             let x = ui.max_rect().x_range();
             let top = ui.max_rect().top();
@@ -1280,8 +1217,9 @@ fn change_list(
                 }
             }
             Ok(())
-        })
-        .inner?;
+        },
+    )
+    .inner?;
     list.menu(ui, opened_menu, intents);
     if let (Some(layout), Some(header)) = (graph_layout, list.graph_header) {
         list.take_pending_focus(ui, header);

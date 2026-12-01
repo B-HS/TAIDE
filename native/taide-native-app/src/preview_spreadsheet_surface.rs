@@ -3,6 +3,7 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32, FontId, Id, Stroke, Ui, vec2};
 use taide_model::ids::TabId;
 use taide_model::locale::ResolvedLocale;
+use taide_native_ui::lucide_icons::{self, Lucide};
 
 use crate::presentation::message;
 use crate::preview_spreadsheet::{Cell, Workbook};
@@ -19,8 +20,6 @@ const GAP: f32 = 4.0;
 const BORDER: f32 = 1.0;
 const CORNER: u8 = 2;
 const ICON_SIZE: f32 = 20.0;
-const ICON_VIEWBOX: f32 = 24.0;
-const ICON_STROKE: f32 = 2.0;
 const STATUS_TEXT_SIZE: f32 = 14.0;
 const STATUS_GAP: f32 = 12.0;
 
@@ -68,26 +67,12 @@ fn empty(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance, key: &st
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = STATUS_GAP;
         let (_, rect) = ui.allocate_space(vec2(ICON_SIZE, ICON_SIZE));
-        let point = |[x, y]: [f32; 2]| rect.min + vec2(x, y) * (ICON_SIZE / ICON_VIEWBOX);
-        let stroke = Stroke::new(
-            ICON_STROKE * ICON_SIZE / ICON_VIEWBOX,
+        lucide_icons::paint(
+            ui.painter(),
+            rect,
+            Lucide::TableProperties,
             appearance.status.foreground,
         );
-        let line = |values: &[[f32; 2]]| {
-            ui.painter().add(egui::Shape::line(
-                values.iter().copied().map(point).collect(),
-                stroke,
-            ));
-        };
-        ui.painter().rect_stroke(
-            egui::Rect::from_min_max(point([3.0, 3.0]), point([21.0, 21.0])),
-            egui::CornerRadius::same(CORNER),
-            stroke,
-            egui::StrokeKind::Middle,
-        );
-        line(&[[3.0, 9.0], [21.0, 9.0]]);
-        line(&[[3.0, 15.0], [21.0, 15.0]]);
-        line(&[[15.0, 3.0], [15.0, 21.0]]);
         ui.add(egui::Label::new(text));
     });
 }
@@ -290,13 +275,18 @@ pub fn show(
             (width - natural_width) / widths.len() as f32
         };
         let row_height = LINE_HEIGHT + PADDING_Y * 2.0 + BORDER;
-        egui::ScrollArea::both()
-            .id_salt((
+        taide_native_ui::ui_scroll::show_rows(
+            ui,
+            (
                 "native-spreadsheet-table-scroll",
                 tab,
                 cache.scroll_generation(tab),
-            ))
-            .show_rows(ui, row_height, sheet.rows.len(), |ui, range| {
+            ),
+            taide_native_ui::ui_scroll::Orientation::Both,
+            egui::ScrollArea::both(),
+            row_height,
+            sheet.rows.len(),
+            |ui, range| {
                 ui.set_min_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for row_index in range {
@@ -366,7 +356,8 @@ pub fn show(
                     node.set_row_count(sheet.rows.len());
                     node.set_column_count(widths.len());
                 });
-            });
+            },
+        );
         false
     })
     .inner

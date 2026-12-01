@@ -47,6 +47,7 @@ const HINT_ICON_SIZE: f32 = 20.0;
 const HINT_ICON_OPACITY: f32 = 0.6;
 const HINT_GAP: f32 = 8.0;
 const HINT_PADDING_X: f32 = 16.0;
+const MESSAGE_SCROLL: &str = "message-scroll";
 const EDITOR_PADDING_X: f32 = 12.0;
 const EDITOR_PADDING_Y: f32 = 8.0;
 const EDITOR_ROW_GAP: f32 = 12.0;
@@ -665,6 +666,30 @@ impl Panel {
         ui.painter().galley(pos2(center_x, top), galley, color);
     }
 
+    fn show_message(
+        ui: &mut Ui,
+        id: Id,
+        body: Rect,
+        height: f32,
+        paint: impl FnOnce(&mut Ui, Rect) -> AppResult<()>,
+    ) -> AppResult<()> {
+        let mut body_ui = ui.new_child(egui::UiBuilder::new().max_rect(body));
+        let area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        let tracks = taide_native_ui::ui_scroll::Orientation::Vertical;
+        taide_native_ui::ui_scroll::show(
+            &mut body_ui,
+            id.with(MESSAGE_SCROLL),
+            tracks,
+            area,
+            |ui| {
+                let size = vec2(ui.available_width(), height.max(ui.available_height()));
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                paint(ui, rect)
+            },
+        )
+        .inner
+    }
+
     pub(crate) fn show<I>(
         &mut self,
         ui: &mut Ui,
@@ -1276,26 +1301,29 @@ impl Panel {
                     job
                 });
                 let height = HINT_ICON_SIZE + HINT_GAP + galley.size().y;
-                let icon_top = body.center().y - height / 2.0;
-                PaintIcon::<Icon>::paint(
-                    icons,
-                    ui,
-                    Rect::from_min_size(
-                        pos2(body.center().x - HINT_ICON_SIZE / 2.0, icon_top),
-                        vec2(HINT_ICON_SIZE, HINT_ICON_SIZE),
-                    ),
-                    Icon::Search,
-                    colors.muted.gamma_multiply(HINT_ICON_OPACITY),
-                    0.0,
-                )?;
-                Self::paint_centered(
-                    ui,
-                    body.center().x,
-                    icon_top + HINT_ICON_SIZE + HINT_GAP,
-                    width,
-                    text,
-                    colors.muted,
-                );
+                Self::show_message(ui, id, body, height, |ui, area| {
+                    let icon_top = area.center().y - height / 2.0;
+                    PaintIcon::<Icon>::paint(
+                        icons,
+                        ui,
+                        Rect::from_min_size(
+                            pos2(area.center().x - HINT_ICON_SIZE / 2.0, icon_top),
+                            vec2(HINT_ICON_SIZE, HINT_ICON_SIZE),
+                        ),
+                        Icon::Search,
+                        colors.muted.gamma_multiply(HINT_ICON_OPACITY),
+                        0.0,
+                    )?;
+                    Self::paint_centered(
+                        ui,
+                        area.center().x,
+                        icon_top + HINT_ICON_SIZE + HINT_GAP,
+                        width,
+                        text,
+                        colors.muted,
+                    );
+                    Ok(())
+                })?;
             }
             ResultsView::Empty | ResultsView::Failed => {
                 let text = message(match (view, is_sidebar) {
@@ -1304,14 +1332,17 @@ impl Panel {
                     (_, false) => "searchEditor.noResults",
                 });
                 let width = (body.width() - HINT_PADDING_X * 2.0).max(0.0);
-                Self::paint_centered(
-                    ui,
-                    body.center().x,
-                    body.center().y - LINE_HEIGHT / 2.0,
-                    width,
-                    text,
-                    colors.muted,
-                );
+                Self::show_message(ui, id, body, LINE_HEIGHT, |ui, area| {
+                    Self::paint_centered(
+                        ui,
+                        area.center().x,
+                        area.center().y - LINE_HEIGHT / 2.0,
+                        width,
+                        text,
+                        colors.muted,
+                    );
+                    Ok(())
+                })?;
             }
             ResultsView::Searching => {}
         }

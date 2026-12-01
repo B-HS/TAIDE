@@ -27,6 +27,7 @@ const WIDTH: f32 = 640.0;
 const HEIGHT: f32 = 360.0;
 const PATH: &str = "synthetic.pptx";
 const BODY: &str = "A  \tB\n<tag>\u{a0}C";
+const SIDEBAR_WIDTH: f32 = 192.0;
 
 struct Fixture(std::path::PathBuf);
 impl Drop for Fixture {
@@ -368,6 +369,29 @@ fn presentation_surface의_키보드_문단_empty_locale_실패_재해석_admiss
         assert!(body.pos.x >= 192.0 + 16.0);
         assert_eq!(body.galley.job.sections[0].format.font_id.size, 14.0);
         assert_eq!(body.galley.job.sections[0].format.line_height, Some(20.0));
+        let slide = message(
+            &locale,
+            "preview.presentation.slideLabel",
+            &[("index", "1")],
+        );
+        let slide = ready
+            .iter()
+            .find(|text| text.galley.text() == slide)
+            .unwrap();
+        let [sidebar, content] = [slide, body].map(|text| {
+            let (viewport, orientation) = taide_native_ui::ui_scroll::inspection_area_at(
+                &context,
+                text.visual_bounding_rect().center(),
+            )
+            .expect("presentation-preview.tsx ScrollContainer");
+            assert_eq!(
+                orientation,
+                taide_native_ui::ui_scroll::Orientation::Vertical
+            );
+            viewport
+        });
+        assert!(sidebar.right() <= SIDEBAR_WIDTH, "{sidebar:?}");
+        assert!(content.left() >= SIDEBAR_WIDTH, "{content:?}");
         let slide_key = preview_presentation_surface::slide_id(egui::ViewportId::ROOT, &tab, 2);
         let (_, selected) = surface(&context, &mut cache, &tab, &locale, Some(slide_key));
         assert_eq!(cache.selected(&tab), Some(1));

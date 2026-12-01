@@ -16,15 +16,6 @@ const SHELL_INSET_X: f32 = 13.0;
 const SHELL_INSET_Y: f32 = 7.0;
 const SHELL_CHECK_GAP: f32 = 8.0;
 const SHELL_GAP: f32 = 4.0;
-const FONT_SEARCH_HEIGHT: f32 = 36.0;
-const SEARCH_PADDING: i8 = 12;
-const SEARCH_ICON_SIZE: f32 = 16.0;
-const SEARCH_ICON_VIEWBOX: f32 = 24.0;
-const SEARCH_ICON_CENTER: f32 = 11.0;
-const SEARCH_ICON_RADIUS: f32 = 8.0;
-const SEARCH_ICON_STROKE: f32 = 2.0;
-const SEARCH_ICON_LINE: [[f32; 2]; 2] = [[16.66, 16.66], [21.0, 21.0]];
-const EMPTY_PADDING: f32 = 16.0;
 const HINT_GAP: f32 = 4.0;
 const SYSTEM_FONT_VALUE: &str = "system-default";
 const PICKER_EVENTS: egui::EventFilter = egui::EventFilter {
@@ -41,7 +32,6 @@ const POPUP_EVENTS: egui::EventFilter = egui::EventFilter {
 pub(super) struct Appearance {
     pub(super) input_background: Color32,
     pub(super) input_border: Color32,
-    pub(super) trigger_hover: Color32,
     pub(super) list_foreground: Color32,
 }
 
@@ -50,7 +40,6 @@ impl Appearance {
         Ok(Self {
             input_background: color(theme, "panel.inputBackground")?,
             input_border: color(theme, "panel.inputBorder")?,
-            trigger_hover: color(theme, "list.hoverBackground")?,
             list_foreground: color(theme, "list.foreground")?,
         })
     }
@@ -678,23 +667,12 @@ impl Picker {
         });
         #[cfg(any(test, feature = "inspection"))]
         _output.traces.push(Trace::capture(label_key, &trigger));
-        ui.painter().rect(
-            rect,
-            ROW_RADIUS,
-            if trigger.hovered() {
-                appearance.code.trigger_hover
-            } else {
-                appearance.background
-            },
-            Stroke::new(
-                BORDER_WIDTH,
-                if trigger.has_focus() {
-                    appearance.focus
-                } else {
-                    appearance.border
-                },
-            ),
-            egui::StrokeKind::Inside,
+        let foreground = crate::ui_button::paint_frame(
+            ui,
+            &trigger,
+            crate::ui_button::Variant::Outline,
+            None,
+            &appearance.tokens,
         );
         let label_rect = Rect::from_min_size(
             rect.min + egui::vec2(COMBO_INSET_X, (COMBO_TRIGGER_HEIGHT - LINE_HEIGHT) * HALF),
@@ -710,10 +688,8 @@ impl Picker {
             label_rect,
             if self.is_placeholder {
                 appearance.muted
-            } else if trigger.hovered() {
-                appearance.code.list_foreground
             } else {
-                appearance.foreground
+                foreground
             },
             font_previews.as_deref_mut(),
             _output,
@@ -813,69 +789,33 @@ impl Picker {
                             ui.spacing_mut().item_spacing.y = 0.0;
                             let mut input_id = None;
                             if searchable {
-                                let row = egui::Frame::NONE
-                                    .inner_margin(egui::Margin::symmetric(SEARCH_PADDING, 0))
-                                    .show(ui, |ui| {
-                                        ui.allocate_ui_with_layout(
-                                            egui::vec2(ui.available_width(), FONT_SEARCH_HEIGHT),
-                                            egui::Layout::left_to_right(Align::Center),
-                                            |ui| {
-                                                ui.spacing_mut().item_spacing.x = CONTROL_GAP;
-                                                let (icon, _) = ui.allocate_exact_size(
-                                                    egui::Vec2::splat(SEARCH_ICON_SIZE),
-                                                    Sense::hover(),
-                                                );
-                                                let scale = SEARCH_ICON_SIZE / SEARCH_ICON_VIEWBOX;
-                                                let stroke = Stroke::new(
-                                                    SEARCH_ICON_STROKE * scale,
-                                                    appearance.foreground.gamma_multiply(HALF),
-                                                );
-                                                ui.painter().circle_stroke(
-                                                    icon.min
-                                                        + egui::Vec2::splat(
-                                                            SEARCH_ICON_CENTER * scale,
-                                                        ),
-                                                    SEARCH_ICON_RADIUS * scale,
-                                                    stroke,
-                                                );
-                                                ui.painter().line_segment(
-                                                    SEARCH_ICON_LINE.map(|[x, y]| {
-                                                        icon.min + egui::vec2(x * scale, y * scale)
-                                                    }),
-                                                    stroke,
-                                                );
-                                                ui.add(
-                                        egui::TextEdit::singleline(&mut self.search)
-                                            .id(id.with("search"))
-                                            .return_key(None)
-                                            .frame(egui::Frame::NONE)
-                                            .margin(egui::Margin::ZERO)
-                                            .min_size(egui::vec2(0.0, FONT_SEARCH_HEIGHT))
-                                            .vertical_align(Align::Center)
-                                            .desired_width(ui.available_width())
-                                            .text_color(appearance.foreground)
-                                            .hint_text(
-                                                RichText::new(message(
-                                                    locale,
-                                                    "settings.fontFamilySearchPlaceholder",
-                                                    &[],
-                                                ))
-                                                .color(appearance.muted),
-                                            )
-                                            .font(FontId::proportional(TEXT_SIZE)),
-                                    )
-                                            },
-                                        )
-                                        .inner
-                                    });
-                                ui.painter().line_segment(
-                                    [
-                                        row.response.rect.left_bottom(),
-                                        row.response.rect.right_bottom(),
-                                    ],
-                                    Stroke::new(BORDER_WIDTH, appearance.tokens.popover_separator),
+                                let (row, _) = ui.allocate_exact_size(
+                                    egui::vec2(
+                                        ui.available_width(),
+                                        crate::ui_command_list::INPUT_HEIGHT,
+                                    ),
+                                    Sense::hover(),
                                 );
-                                let response = row.inner;
+                                let layout = crate::ui_command_list::paint_input(
+                                    ui.painter(),
+                                    row,
+                                    appearance.tokens.popover_separator,
+                                    appearance.foreground,
+                                );
+                                let placeholder =
+                                    message(locale, "settings.fontFamilySearchPlaceholder", &[]);
+                                let response = crate::ui_command_list::show_field(
+                                    ui,
+                                    layout.field,
+                                    crate::ui_command_list::field(
+                                        &mut self.search,
+                                        id.with("search"),
+                                        crate::ui_command_list::TextSize::Xs,
+                                        appearance.foreground,
+                                        &placeholder,
+                                    ),
+                                    appearance.muted,
+                                );
                                 input_id = Some(response.id);
                                 bounds.push((response.id, response.rect));
                                 #[cfg(any(test, feature = "inspection"))]
@@ -937,124 +877,139 @@ impl Picker {
                             egui::ScrollArea::vertical()
                                 .id_salt((label_key, "options"))
                                 .max_height(COMBO_HEIGHT)
+                                .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
                                 .show(ui, |ui| {
-                                    egui::Frame::NONE.inner_margin(LIST_PADDING).show(ui, |ui| {
-                                        list_id = Some(ui.unique_id());
-                                        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
-                                            node.set_role(egui::accesskit::Role::ListBox);
-                                            node.set_label("Suggestions");
-                                        });
-                                        ui.spacing_mut().item_spacing.y = 0.0;
-                                        if rows.is_empty() && searchable {
-                                            ui.add_space(EMPTY_PADDING);
-                                            hint(
-                                                ui,
-                                                "settings.fontFamilyNoResults",
-                                                locale,
-                                                appearance,
+                                    let group_padding =
+                                        if rows.is_empty() { 0 } else { LIST_PADDING };
+                                    egui::Frame::NONE
+                                        .inner_margin(group_padding)
+                                        .show(ui, |ui| {
+                                            list_id = Some(ui.unique_id());
+                                            ui.ctx().accesskit_node_builder(
+                                                ui.unique_id(),
+                                                |node| {
+                                                    node.set_role(egui::accesskit::Role::ListBox);
+                                                    node.set_label("Suggestions");
+                                                },
                                             );
-                                            ui.add_space(EMPTY_PADDING);
-                                        }
-                                        for (row, (index, _)) in rows.iter().enumerate() {
-                                            let choice = &choices[*index];
-                                            ui.push_id((label_key, &choice.identity), |ui| {
-                                                let (rect, _) = ui.allocate_exact_size(
-                                                    egui::vec2(
-                                                        ui.available_width(),
-                                                        LIST_ROW_HEIGHT,
-                                                    ),
-                                                    Sense::hover(),
-                                                );
-                                                let response = ui.interact(
-                                                    rect,
-                                                    id.with(("option", &choice.identity)),
-                                                    Sense::CLICK,
-                                                );
-                                                bounds.push((response.id, response.rect));
-                                                option_ids.push(response.id);
-                                                response.widget_info(|| {
-                                                    egui::WidgetInfo::labeled(
-                                                        egui::WidgetType::SelectableLabel,
-                                                        ui.is_enabled(),
-                                                        &choice.label,
-                                                    )
-                                                });
-                                                if row == self.cursor {
-                                                    crate::ui_command_list::paint_selected(
-                                                        ui.painter(),
-                                                        rect,
-                                                        1.0,
-                                                        &appearance.tokens,
-                                                    );
-                                                }
-                                                let check_width = if &choice.value == active {
-                                                    CHECK_SIZE + f32::from(INPUT_PADDING_X)
-                                                } else {
-                                                    0.0
-                                                };
-                                                let label_rect = Rect::from_min_size(
-                                                    rect.min
-                                                        + egui::vec2(
-                                                            f32::from(INPUT_PADDING_X),
-                                                            (LIST_ROW_HEIGHT - LINE_HEIGHT) * HALF,
-                                                        ),
-                                                    egui::vec2(
-                                                        (rect.width()
-                                                            - f32::from(INPUT_PADDING_X) / HALF
-                                                            - check_width)
-                                                            .max(0.0),
-                                                        LINE_HEIGHT,
-                                                    ),
-                                                );
-                                                font_text(
+                                            ui.spacing_mut().item_spacing.y = 0.0;
+                                            if rows.is_empty() && searchable {
+                                                crate::ui_command_list::empty(
                                                     ui,
-                                                    &choice.label,
-                                                    choice.font.as_deref(),
-                                                    label_rect,
-                                                    if row == self.cursor {
-                                                        appearance.code.list_foreground
-                                                    } else {
-                                                        appearance.foreground
-                                                    },
-                                                    font_previews.as_deref_mut(),
-                                                    _output,
+                                                    &message(
+                                                        locale,
+                                                        "settings.fontFamilyNoResults",
+                                                        &[],
+                                                    ),
+                                                    crate::ui_command_list::Empty::Compact,
+                                                    appearance.muted,
                                                 );
-                                                if &choice.value == active {
-                                                    check(
-                                                        ui,
-                                                        Rect::from_center_size(
-                                                            egui::pos2(
-                                                                response.rect.right()
-                                                                    - f32::from(INPUT_PADDING_X)
-                                                                    - CHECK_SIZE * HALF,
-                                                                response.rect.center().y,
-                                                            ),
-                                                            egui::Vec2::splat(CHECK_SIZE),
+                                            }
+                                            for (row, (index, _)) in rows.iter().enumerate() {
+                                                let choice = &choices[*index];
+                                                ui.push_id((label_key, &choice.identity), |ui| {
+                                                    let (rect, _) = ui.allocate_exact_size(
+                                                        egui::vec2(
+                                                            ui.available_width(),
+                                                            LIST_ROW_HEIGHT,
                                                         ),
-                                                        appearance.accent,
+                                                        Sense::hover(),
                                                     );
-                                                }
-                                                #[cfg(any(test, feature = "inspection"))]
-                                                _output.traces.push(Trace::capture(
-                                                    "picker-option",
-                                                    &response,
-                                                ));
-                                                if response.hovered()
-                                                    && ui.input(|input| {
-                                                        input.pointer.delta() != egui::Vec2::ZERO
-                                                    })
-                                                {
-                                                    self.cursor = row;
-                                                }
-                                                if response.clicked() {
-                                                    selected = Some(choice.value.clone());
-                                                }
-                                                if row == self.cursor && !moves.is_empty() {
-                                                    response.scroll_to_me(None);
-                                                }
-                                            });
-                                        }
-                                    });
+                                                    let response = ui.interact(
+                                                        rect,
+                                                        id.with(("option", &choice.identity)),
+                                                        Sense::CLICK,
+                                                    );
+                                                    bounds.push((response.id, response.rect));
+                                                    option_ids.push(response.id);
+                                                    response.widget_info(|| {
+                                                        egui::WidgetInfo::labeled(
+                                                            egui::WidgetType::SelectableLabel,
+                                                            ui.is_enabled(),
+                                                            &choice.label,
+                                                        )
+                                                    });
+                                                    if row == self.cursor {
+                                                        crate::ui_command_list::paint_selected(
+                                                            ui.painter(),
+                                                            rect,
+                                                            1.0,
+                                                            &appearance.tokens,
+                                                        );
+                                                    }
+                                                    let check_width = if &choice.value == active {
+                                                        CHECK_SIZE + f32::from(INPUT_PADDING_X)
+                                                    } else {
+                                                        0.0
+                                                    };
+                                                    let label_rect = Rect::from_min_size(
+                                                        rect.min
+                                                            + egui::vec2(
+                                                                f32::from(INPUT_PADDING_X),
+                                                                (LIST_ROW_HEIGHT - LINE_HEIGHT)
+                                                                    * HALF,
+                                                            ),
+                                                        egui::vec2(
+                                                            (rect.width()
+                                                                - f32::from(INPUT_PADDING_X)
+                                                                    / HALF
+                                                                - check_width)
+                                                                .max(0.0),
+                                                            LINE_HEIGHT,
+                                                        ),
+                                                    );
+                                                    font_text(
+                                                        ui,
+                                                        &choice.label,
+                                                        choice.font.as_deref(),
+                                                        label_rect,
+                                                        if row == self.cursor {
+                                                            appearance.code.list_foreground
+                                                        } else {
+                                                            appearance.foreground
+                                                        },
+                                                        font_previews.as_deref_mut(),
+                                                        _output,
+                                                    );
+                                                    if &choice.value == active {
+                                                        check(
+                                                            ui,
+                                                            Rect::from_center_size(
+                                                                egui::pos2(
+                                                                    response.rect.right()
+                                                                        - f32::from(
+                                                                            INPUT_PADDING_X,
+                                                                        )
+                                                                        - CHECK_SIZE * HALF,
+                                                                    response.rect.center().y,
+                                                                ),
+                                                                egui::Vec2::splat(CHECK_SIZE),
+                                                            ),
+                                                            appearance.accent,
+                                                        );
+                                                    }
+                                                    #[cfg(any(test, feature = "inspection"))]
+                                                    _output.traces.push(Trace::capture(
+                                                        "picker-option",
+                                                        &response,
+                                                    ));
+                                                    if response.hovered()
+                                                        && ui.input(|input| {
+                                                            input.pointer.delta()
+                                                                != egui::Vec2::ZERO
+                                                        })
+                                                    {
+                                                        self.cursor = row;
+                                                    }
+                                                    if response.clicked() {
+                                                        selected = Some(choice.value.clone());
+                                                    }
+                                                    if row == self.cursor && !moves.is_empty() {
+                                                        response.scroll_to_me(None);
+                                                    }
+                                                });
+                                            }
+                                        });
                                 });
                             for (row, option) in option_ids.iter().enumerate() {
                                 ui.ctx().accesskit_node_builder(*option, |node| {

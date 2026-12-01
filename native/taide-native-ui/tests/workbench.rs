@@ -1415,6 +1415,20 @@ fn 탭바는_세로_휠을_가로_스크롤로_바꾼다() {
         .1;
     }
     assert!(tab_left(&output) < before);
+    const TRACK_THICKNESS: f32 = 3.0;
+    const TOLERANCE: f32 = 0.5;
+    let tracks = taide_native_ui::ui_scroll::inspection_tracks(&context, &output.shapes);
+    let [(track, thumb)] = tracks.as_slice() else {
+        panic!("one overlay track with its thumb: {tracks:?}");
+    };
+    assert!((track.height() - TRACK_THICKNESS).abs() < TOLERANCE);
+    assert!((track.bottom() - content.top()).abs() < TOLERANCE);
+    assert!((track.left() - content.left()).abs() < TOLERANCE);
+    assert!(
+        (track.right() - content.right()).abs() < TOLERANCE,
+        "the track also spans the add menu: {track:?} {content:?}"
+    );
+    assert!((thumb.height() - TRACK_THICKNESS).abs() < TOLERANCE && thumb.left() > track.left());
 }
 
 #[test]

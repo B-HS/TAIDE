@@ -1,6 +1,8 @@
 use eframe::egui::{Align, Layout, Response, Ui};
 use taide_model::locale::ResolvedLocale;
 use taide_native_ui::presentation;
+use taide_native_ui::ui_button::{self, Size, Spec, Variant};
+use taide_native_ui::ui_tokens::Tokens;
 
 use crate::host::HostCommand;
 
@@ -19,7 +21,11 @@ pub(crate) fn show_refused(
                 "editor.binaryOrTooLarge",
                 &[],
             ));
-            let button = ui.button(presentation::message(locale, "editor.openExternally", &[]));
+            let label = presentation::message(locale, "editor.openExternally", &[]);
+            let tokens = Tokens::resolve(ui.ctx());
+            let spec =
+                Spec::new(&label, Variant::Outline, Size::Xs).color(Some(tokens.muted_foreground));
+            let button = ui_button::show(ui, spec, &tokens);
             let command = button
                 .clicked()
                 .then(|| HostCommand::Shell(crate::domains::shell::Command::OpenPath(path.into())));
@@ -73,6 +79,7 @@ mod tests {
         };
         let (button, command) = render(&context, &locale, Vec::new());
         assert!(command.is_none());
+        assert_eq!(button.rect.height(), Size::Xs.height());
         let position = button.rect.center();
         let (_, command) = render(
             &context,

@@ -444,6 +444,33 @@ fn 아이콘_검색은_빈_검색어면_카탈로그_전체를_보이고_같은_
 }
 
 #[test]
+fn 아이콘_목록은_카탈로그가_넘쳐도_원본_command_list처럼_scrollbar를_숨긴다() {
+    let mut harness = Harness::new();
+    harness.open(&project(ProjectDisplay {
+        icon: Some("rocket".into()),
+        ..Default::default()
+    }));
+    let output = harness.settle();
+    let (first, _, _) = node(&output, PROJECT_ICONS[0].0).unwrap();
+    let (last, _, _) = node(&output, PROJECT_ICONS[PROJECT_ICONS.len() - 1].0).unwrap();
+    assert!(
+        last.bottom() - first.top() > ICON_LIST_MAX_HEIGHT,
+        "the catalog overflows the list: {first:?} {last:?}"
+    );
+    assert!(
+        !output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .any(|(_, node)| node.role() == egui::accesskit::Role::ScrollBar),
+        "command.tsx CommandList scrollbar-hidden"
+    );
+}
+
+#[test]
 fn 표시_대화상자는_공용_dialog로_x와_바깥_클릭에_닫히고_tab은_라디오부터_버튼까지_돈다() {
     let mut harness = Harness::new();
     let alpha = project(ProjectDisplay::default());
@@ -474,4 +501,77 @@ fn 표시_대화상자는_공용_dialog로_x와_바깥_클릭에_닫히고_tab�
     let _ = harness.settle();
     harness.frame(click(egui::pos2(2.0, 2.0)));
     assert!(!harness.dialog.is_open(), "a click outside closes");
+}
+
+fn painted_text(
+    output: &egui::FullOutput,
+    value: &str,
+) -> (egui::Pos2, std::sync::Arc<egui::Galley>) {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == value => {
+                Some((text.pos, text.galley.clone()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{value} is painted"))
+}
+
+#[test]
+fn 아이콘_검색은_공용_cmdk_입력줄과_좁은_빈_상태로_원본_text_xs와_muted_색을_쓴다() {
+    let mut harness = Harness::new();
+    harness.open(&project(ProjectDisplay {
+        icon: Some("rocket".into()),
+        ..Default::default()
+    }));
+    let output = harness.settle();
+    let field = harness
+        .context
+        .read_response(Id::new(SEARCH_ID))
+        .expect("icon search is rendered")
+        .rect;
+    assert_eq!(
+        field.height(),
+        crate::ui_command_list::INPUT_HEIGHT - BORDER_WIDTH
+    );
+    assert!(output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::LineSegment { points, stroke }
+            if points[0].y == field.bottom() + BORDER_WIDTH / 2.0
+                && *stroke == Stroke::new(BORDER_WIDTH, COLOR)
+    )));
+    let search = crate::lucide_icons::texture(
+        &harness.context,
+        crate::lucide_icons::Lucide::Search,
+        ICON_GLYPH_SIZE,
+    );
+    assert!(output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::Mesh(mesh) if Some(mesh.texture_id) == search
+            && mesh.calc_bounds().right() <= field.left()
+            && mesh.vertices.iter().all(|vertex| {
+                vertex.color == COLOR.gamma_multiply(crate::ui_command_list::INPUT_ICON_OPACITY)
+            })
+    )));
+    let (_, placeholder) = painted_text(&output, "project.displayIconSearch");
+    let format = &placeholder.job.sections[0].format;
+    assert_eq!(format.font_id.size, SMALL_TEXT_SIZE);
+    assert_eq!(format.color, MUTED);
+
+    let _ = harness.frame(click(field.center()));
+    let _ = harness.frame(vec![egui::Event::Text("zzz".into())]);
+    let (_, output, _) = harness.frame(Vec::new());
+    let (position, empty) = painted_text(&output, "palette.noResults");
+    let row_left = field.left()
+        - crate::ui_command_list::INPUT_GAP
+        - crate::ui_command_list::INPUT_ICON_SIZE
+        - crate::ui_command_list::INPUT_PADDING_X;
+    let row_right = field.right() + crate::ui_command_list::INPUT_PADDING_X;
+    assert!((position.x - (row_left + row_right) / 2.0).abs() <= f32::EPSILON * row_right);
+    assert_eq!(empty.job.halign, egui::Align::Center);
+    let format = &empty.job.sections[0].format;
+    assert_eq!(format.font_id.size, SMALL_TEXT_SIZE);
+    assert_eq!(format.color, MUTED);
 }

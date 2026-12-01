@@ -287,6 +287,10 @@ fn surface(
         assert_eq!(rect.center().x, WIDTH / 2.0);
         let natural = texture.size_vec2();
         assert!((rect.width() / rect.height() - natural.x / natural.y).abs() < f32::EPSILON);
+        let (_, orientation) =
+            taide_native_ui::ui_scroll::inspection_area_at(context, rect.center())
+                .expect("hwp-preview.tsx ScrollContainer");
+        assert_eq!(orientation, taide_native_ui::ui_scroll::Orientation::Both);
     }
     output.textures_delta.clear();
     opened

@@ -33,6 +33,8 @@ const PROPOSED: &str = "alpha  \nbeta\nGAMMA\n";
 const TITLE: &str = "synthetic claude diff";
 const MISSING_REV: &str = "0123456789abcdef0123456789abcdef01234567";
 const CARET_INSET: f32 = 1.0;
+const SAME_RECT: f32 = 1.0;
+const TEXT_XS: f32 = 12.0;
 
 fn real(path: &std::path::Path) -> String {
     path.parent()
@@ -354,6 +356,31 @@ fn 실제_app_ide_open_diff는_claude_diff_탭을_열고_수정_쪽_편집_뒤_a
 
     let accept = text(application, "ide.acceptChanges");
     let (button, _) = node(&output, &accept).expect("accept 버튼");
+    let reject = text(application, "ide.rejectChanges");
+    let (rejecting, _) = node(&output, &reject).expect("reject 버튼");
+    let xs = taide_native_ui::ui_button::Size::Xs.height();
+    assert_eq!((button.height(), rejecting.height()), (xs, xs));
+    assert!(
+        rejecting.right() < button.left()
+            && (rejecting.center().y - button.center().y).abs() < SAME_RECT,
+        "claude-diff-pane.tsx 144-149: Reject then Accept on one row {rejecting:?} {button:?}"
+    );
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(&context);
+    let near = |rect: egui::Rect, target: egui::Rect| {
+        (rect.min - target.min).length() + (rect.max - target.max).length() < SAME_RECT
+    };
+    let shapes = || output.shapes.iter().map(|clipped| &clipped.shape);
+    assert!(shapes().any(|shape| matches!(shape,
+        egui::Shape::Rect(rect) if near(rect.rect, button) && rect.fill == tokens.primary)));
+    assert!(shapes().any(|shape| matches!(shape,
+        egui::Shape::Rect(rect) if near(rect.rect, rejecting) && rect.fill == tokens.background)));
+    assert!(shapes().any(|shape| matches!(shape,
+        egui::Shape::Rect(rect) if near(rect.rect, rejecting)
+            && rect.stroke == egui::Stroke::new(taide_native_ui::ui_tokens::BORDER_WIDTH, tokens.border))));
+    for label in [&accept, &reject] {
+        let shape = text_shapes(&output, label).next().unwrap();
+        assert_eq!(shape.galley.job.sections[0].format.font_id.size, TEXT_XS);
+    }
     click(application, &context, button.center());
     assert_eq!(
         answered(application, &context, pending),
@@ -770,6 +797,16 @@ fn 실제_app_파일_이력은_명령_탭_메뉴로_열리고_항목을_inline_d
         .next()
         .unwrap()
         .pos;
+    let (list, orientation) = taide_native_ui::ui_scroll::inspection_area_at(
+        &context,
+        entry + egui::vec2(CARET_INSET, CARET_INSET),
+    )
+    .expect("file-history-panel.tsx ScrollContainer");
+    assert_eq!(
+        orientation,
+        taide_native_ui::ui_scroll::Orientation::Vertical
+    );
+    assert!(drawer.contains_rect(list), "{list:?} {drawer:?}");
     click(
         application,
         &context,

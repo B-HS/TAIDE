@@ -149,8 +149,177 @@ impl Scene {
     }
 
     fn track(&self) -> Rect {
-        track_rect(self.area, Orientation::Vertical, VERTICAL)
+        track_rect(self.area, Tracks::new(Orientation::Vertical), VERTICAL)
     }
+}
+
+fn scrolled_tracks(
+    tracks: Tracks,
+    area: impl Fn() -> egui::ScrollArea,
+    content: Vec2,
+) -> (Rect, Vec<(Rect, Rect)>) {
+    const SETTLE_FRAMES: usize = 36;
+    let context = egui::Context::default();
+    Tokens {
+        scrollbar_thumb: THUMB,
+        scrollbar_thumb_hover: THUMB_HOVER,
+        scrollbar_track: TRACK,
+        ..Tokens::from_visuals(&egui::Visuals::dark())
+    }
+    .store(&context);
+    let center = Pos2::new(AREA[0] / 4.0, AREA[1] / 2.0);
+    let mut inner = Rect::NOTHING;
+    let mut shapes = Vec::new();
+    for frame in 0..SETTLE_FRAMES {
+        let events = if frame == 1 {
+            vec![
+                Event::PointerMoved(center),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::splat(WHEEL_DELTA),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                },
+            ]
+        } else {
+            Vec::new()
+        };
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(SCREEN[0], SCREEN[1]),
+                )),
+                time: Some(frame as f64 * FRAME_SECONDS),
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ui.allocate_ui(egui::vec2(AREA[0], AREA[1]), |ui| {
+                    inner = show(ui, "overlay-tracks-test", tracks, area(), |ui| {
+                        ui.allocate_space(content);
+                    })
+                    .inner_rect;
+                });
+            },
+        );
+        output.textures_delta.clear();
+        shapes = output.shapes;
+    }
+    (inner, inspection_tracks(&context, &shapes))
+}
+
+#[test]
+fn both는_세로_track이_아래_10px_가로_track이_오른쪽_10px_앞에서_끝나_서로_비켜_간다() {
+    let (inner, tracks) = scrolled_tracks(
+        Tracks::new(Orientation::Both),
+        || egui::ScrollArea::both().auto_shrink([false, false]),
+        Vec2::splat(CONTENT),
+    );
+    let close = |left: f32, right: f32| (left - right).abs() < TOLERANCE;
+    let vertical = tracks
+        .iter()
+        .find(|(track, _)| close(track.width(), TRACK_SIZE) && close(track.top(), inner.top()))
+        .expect("vertical track");
+    assert!(close(vertical.0.right(), inner.right()));
+    assert!(close(vertical.0.bottom(), inner.bottom() - TRACK_SIZE));
+    let horizontal = tracks
+        .iter()
+        .find(|(track, _)| close(track.height(), TRACK_SIZE) && close(track.left(), inner.left()))
+        .expect("horizontal track");
+    assert!(close(horizontal.0.bottom(), inner.bottom()));
+    assert!(close(horizontal.0.right(), inner.right() - TRACK_SIZE));
+    assert_eq!(tracks.len(), 2);
+}
+
+#[test]
+fn track_두께와_끝_여백은_가로_track을_3px로_그리고_음수_여백이면_viewport_밖까지_늘린다() {
+    const THICKNESS: f32 = 3.0;
+    const VIEWPORT_WIDTH: f32 = 150.0;
+    const REACH: f32 = AREA[0] - VIEWPORT_WIDTH;
+    let (inner, tracks) = scrolled_tracks(
+        Tracks::new(Orientation::Horizontal)
+            .thickness(THICKNESS)
+            .end_inset(-REACH),
+        || {
+            egui::ScrollArea::horizontal()
+                .max_width(VIEWPORT_WIDTH)
+                .auto_shrink([false, false])
+        },
+        egui::vec2(CONTENT, SHORT_CONTENT),
+    );
+    let close = |left: f32, right: f32| (left - right).abs() < TOLERANCE;
+    assert!(close(inner.width(), VIEWPORT_WIDTH));
+    let [(track, thumb)] = tracks.as_slice() else {
+        panic!("one horizontal track: {tracks:?}");
+    };
+    assert!(close(track.height(), THICKNESS));
+    assert!(close(track.bottom(), inner.bottom()));
+    assert!(close(track.left(), inner.left()));
+    assert!(close(track.right(), inner.right() + REACH));
+    assert!(close(thumb.height(), THICKNESS));
+    let expected = thumb_metrics(geometry(0.0, CONTENT, VIEWPORT_WIDTH, track.width()));
+    assert!(
+        close(thumb.width(), expected.size),
+        "{thumb:?} {expected:?}"
+    );
+}
+
+#[test]
+fn inspection_area_at은_마지막_pass에_그린_가장_안쪽_viewport와_방향을_돌려준다() {
+    const INNER: [f32; 2] = [120.0, 40.0];
+    let context = egui::Context::default();
+    let run = |is_drawn: bool| {
+        let mut rects = (Rect::NOTHING, Rect::NOTHING);
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(SCREEN[0], SCREEN[1]),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                if !is_drawn {
+                    return;
+                }
+                ui.allocate_ui(egui::vec2(AREA[0], AREA[1]), |ui| {
+                    let outer = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                    rects.0 = show(ui, "outer", Orientation::Vertical, outer, |ui| {
+                        let inner = egui::ScrollArea::horizontal()
+                            .max_width(INNER[0])
+                            .max_height(INNER[1])
+                            .auto_shrink([false, false]);
+                        rects.1 = show(ui, "inner", Orientation::Horizontal, inner, |ui| {
+                            ui.allocate_space(egui::vec2(CONTENT, INNER[1]));
+                        })
+                        .inner_rect;
+                        ui.allocate_space(egui::vec2(AREA[0], CONTENT));
+                    })
+                    .inner_rect;
+                });
+            },
+        );
+        output.textures_delta.clear();
+        rects
+    };
+    let (outer, inner) = run(true);
+    assert_eq!(
+        inspection_area_at(&context, inner.center()),
+        Some((inner, Orientation::Horizontal))
+    );
+    let below_inner = egui::pos2(outer.center().x, inner.bottom() + 1.0);
+    assert_eq!(
+        inspection_area_at(&context, below_inner),
+        Some((outer, Orientation::Vertical))
+    );
+    assert_eq!(
+        inspection_area_at(&context, Pos2::new(SCREEN[0], SCREEN[1]) - Vec2::splat(1.0)),
+        None
+    );
+    run(false);
+    assert_eq!(inspection_area_at(&context, inner.center()), None);
 }
 
 fn faded(fill: Color32, base: Color32) -> bool {

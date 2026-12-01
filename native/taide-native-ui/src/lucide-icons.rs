@@ -22,6 +22,7 @@ pub enum Lucide {
     Columns2,
     Copy,
     Eraser,
+    ExternalLink,
     FileDiff,
     FilePlus,
     FileQuestion,
@@ -61,7 +62,7 @@ pub enum Lucide {
 }
 
 impl Lucide {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::AppWindow,
         Self::ArrowLeftToLine,
         Self::ChevronLeft,
@@ -71,6 +72,7 @@ impl Lucide {
         Self::Columns2,
         Self::Copy,
         Self::Eraser,
+        Self::ExternalLink,
         Self::FileDiff,
         Self::FilePlus,
         Self::FileQuestion,
@@ -132,6 +134,9 @@ impl Lucide {
             }
             Self::Copy => include_bytes!("../../taide-native-app/resources/themes/copy.svg"),
             Self::Eraser => include_bytes!("../../taide-native-app/resources/icons/eraser.svg"),
+            Self::ExternalLink => {
+                include_bytes!("../../taide-native-app/resources/icons/external-link.svg")
+            }
             Self::FileDiff => {
                 include_bytes!("../../taide-native-app/resources/icons/file-diff.svg")
             }
