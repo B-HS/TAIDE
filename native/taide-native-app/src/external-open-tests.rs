@@ -11,6 +11,12 @@ fn arguments(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
 }
 
+fn no_product() -> taide_model::error::AppResult<std::path::PathBuf> {
+    Err(AppError::Forbidden(
+        "a --data-dir launch must not ask for the product data directory".into(),
+    ))
+}
+
 #[test]
 fn 외부_열기_대상은_가장_긴_root를_고르고_같으면_먼저_나온_것이다() {
     let listed = projects(&["/work", "/work/app", "/work/app", "/work/app-other"]);
@@ -70,10 +76,13 @@ fn wait_marker는_경로마다_여러개를_모으고_꺼내면_비운다() {
 #[test]
 fn 실행_인자는_data_dir_뒤의_경로와_wait_marker를_외부_열기_요청으로_읽는다() {
     let base = ["--data-dir", "/tmp/native-test-data"];
-    let launch = crate::bootstrap::Launch::parse(arguments(&base)).unwrap();
+    let launch = crate::bootstrap::Launch::parse(arguments(&base), no_product).unwrap();
     assert!(launch.external_open.is_none() && launch.relay_arguments.is_empty());
-    let launch =
-        crate::bootstrap::Launch::parse(arguments(&[base[0], base[1], "/work/notes.md"])).unwrap();
+    let launch = crate::bootstrap::Launch::parse(
+        arguments(&[base[0], base[1], "/work/notes.md"]),
+        no_product,
+    )
+    .unwrap();
     assert_eq!(
         launch.external_open,
         Some(ExternalOpenRequest {
@@ -81,13 +90,16 @@ fn 실행_인자는_data_dir_뒤의_경로와_wait_marker를_외부_열기_요�
             wait_marker: None,
         })
     );
-    let launch = crate::bootstrap::Launch::parse(arguments(&[
-        base[0],
-        base[1],
-        "/work/notes.md",
-        "--wait-marker",
-        "/tmp/taide-wait-1",
-    ]))
+    let launch = crate::bootstrap::Launch::parse(
+        arguments(&[
+            base[0],
+            base[1],
+            "/work/notes.md",
+            "--wait-marker",
+            "/tmp/taide-wait-1",
+        ]),
+        no_product,
+    )
     .unwrap();
     assert_eq!(
         launch.external_open,
@@ -101,10 +113,11 @@ fn 실행_인자는_data_dir_뒤의_경로와_wait_marker를_외부_열기_요�
         launch.config.data_dir,
         std::path::PathBuf::from("/tmp/native-test-data")
     );
-    for invalid in [
-        vec!["/work/notes.md", "--data-dir", "/tmp/data"],
-        vec!["--data-dir", "relative", "/work/notes.md"],
-    ] {
-        assert!(crate::bootstrap::Launch::parse(arguments(&invalid)).is_err());
-    }
+    assert!(
+        crate::bootstrap::Launch::parse(
+            arguments(&["--data-dir", "relative", "/work/notes.md"]),
+            no_product
+        )
+        .is_err()
+    );
 }

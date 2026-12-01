@@ -1094,16 +1094,15 @@ impl NativeApplication {
         self
     }
 
-    /// Serves later launches of the same data directory through the claimed relay socket.
+    /// Serves later native and Tauri launches of the same data directory through the claimed
+    /// relay sockets.
     #[cfg(unix)]
-    pub fn with_relay(self, listener: Option<std::os::unix::net::UnixListener>) -> Self {
-        if let Some(listener) = listener {
-            crate::single_instance::serve(
-                self.services.clone(),
-                self.shell_state.provider_events.clone(),
-                listener,
-            );
-        }
+    pub fn with_relay(self, relays: crate::single_instance::Relays) -> Self {
+        crate::single_instance::serve_relays(
+            &self.services,
+            &self.shell_state.provider_events,
+            relays,
+        );
         self
     }
 
@@ -1663,6 +1662,34 @@ impl NativeApplication {
     }
 }
 
+impl NativeApplication {
+    /// The product entry point: [`NativeApplication::new`] with the keychain service the launch's
+    /// data scope selects, so a product launch shares the Tauri app's credentials and an isolated
+    /// `--data-dir` launch does not.
+    pub fn for_launch(
+        context: &eframe::CreationContext<'_>,
+        runtime: tokio::runtime::Runtime,
+        state: taide_runtime::AppState,
+        tasks: taide_runtime::TaskSupervisor,
+        helper_executable: std::path::PathBuf,
+        warnings: Vec<String>,
+        scope: crate::bootstrap::DataScope,
+    ) -> AppResult<Self> {
+        Self::new_with_secret_store(
+            context,
+            runtime,
+            state,
+            tasks,
+            helper_executable,
+            warnings,
+            Some(scope.secret_store()),
+        )
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "../application-data-path-tests.rs"]
+mod data_path_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-external-open-tests.rs"]
 mod external_open_tests;

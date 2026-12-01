@@ -156,6 +156,8 @@ pub mod file_drop;
 mod file_group_header;
 #[path = "file-loading.rs"]
 mod file_loading;
+#[path = "file-log.rs"]
+pub mod file_log;
 pub mod file_sync;
 #[path = "font-preview.rs"]
 mod font_preview;

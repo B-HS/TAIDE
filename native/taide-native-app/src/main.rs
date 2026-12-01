@@ -3,7 +3,8 @@ use std::rc::Rc;
 
 use eframe::egui;
 use taide_native_app::application::NativeApplication;
-use taide_native_app::bootstrap::{Launch, restore};
+use taide_native_app::bootstrap::{Launch, product_data_dir, product_log_dir, restore};
+use taide_native_app::file_log;
 #[cfg(unix)]
 use taide_native_app::single_instance;
 use taide_native_app::window_state;
@@ -31,20 +32,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     taide_infra::perf::init(std::iter::empty());
+    let home = std::env::home_dir();
     let Launch {
         config,
+        scope,
         relay_arguments,
         external_open,
-    } = Launch::parse(arguments)?;
+    } = Launch::parse(arguments, || product_data_dir(home.clone()))?;
     #[cfg(unix)]
-    let (relay, _relay_socket) = match single_instance::acquire(
+    let tauri_socket = single_instance::tauri_relay_socket(scope);
+    #[cfg(unix)]
+    let cwd = std::env::current_dir().unwrap_or_default();
+    #[cfg(unix)]
+    let program = std::env::args().next().unwrap_or_default();
+    #[cfg(unix)]
+    let Some((relays, _relay_sockets)) = single_instance::start(
         &single_instance::socket_path(&config.data_dir),
+        tauri_socket
+            .as_deref()
+            .map(|socket| single_instance::TauriRelay {
+                socket,
+                cwd: cwd.to_str().unwrap_or_default(),
+                program: &program,
+            }),
         &relay_arguments,
-    ) {
-        single_instance::Claim::Relayed => return Ok(()),
-        single_instance::Claim::Primary(listener, socket) => (Some(listener), Some(socket)),
-        single_instance::Claim::Unavailable => (None, None),
+    ) else {
+        return Ok(());
     };
+    file_log::attach(&scope.log_dir(&config.data_dir, || product_log_dir(home))?)?;
     let monitors = window_state::Monitors::default();
     let window_builder = window_state::main_window_hook(config.data_dir.clone(), monitors.clone());
     let helper_executable = std::env::current_exe()?;
@@ -71,14 +86,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         WINDOW_TITLE,
         options,
         Box::new(move |context| {
-            let application =
-                NativeApplication::new(context, runtime, state, tasks, helper_executable, warnings)
-                    .inspect_err(|error| *creation.borrow_mut() = Some(Err(error.to_string())))?;
+            let application = NativeApplication::for_launch(
+                context,
+                runtime,
+                state,
+                tasks,
+                helper_executable,
+                warnings,
+                scope,
+            )
+            .inspect_err(|error| *creation.borrow_mut() = Some(Err(error.to_string())))?;
             *creation.borrow_mut() = Some(Ok(()));
             #[cfg(target_os = "macos")]
             let application = application.with_app_menu(&context.egui_ctx);
             #[cfg(unix)]
-            let application = application.with_relay(relay);
+            let application = application.with_relay(relays);
             Ok(Box::new(application.with_external_open(external_open)))
         }),
         &event_loop,
