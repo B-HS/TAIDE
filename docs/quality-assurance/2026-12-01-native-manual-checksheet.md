@@ -2,7 +2,7 @@
 
 > 대상: Rust-native TAIDE(`native/taide-native-app`)를 사용자가 직접 켜서 확인하는 실기(P23)와, 실제 환경에 닿는 확인(P01~P15) 가운데 GUI 조작이 필요한 것.
 > 근거 결정: `docs/acknowledge/2026-12-01-native-user-decisions.md` 1·2번("실기는 테스트 체크시트만 만들어서 나한테 알려줘", "전부 허용").
-> 작성 기준: 브랜치 `to_rust_native` 커밋 `bd25ca68`. 갱신(2026-12-01): shell-15(기본 데이터 경로)는 병합돼 "뒤 단계" (가)가 O절로 바뀌었습니다. 장애 경계 확대(shell-12·commands-ui-82)는 아직 병합 전이고 그 뒤에 할 실기는 "뒤 단계" (나)에 있습니다.
+> 작성 기준: 브랜치 `to_rust_native` 커밋 `bd25ca68`. 갱신(2026-12-01): shell-15(기본 데이터 경로)는 병합돼 "뒤 단계" (가)가 O절로 바뀌었습니다. 장애 경계 확대(boundary-2)도 병합돼 "뒤 단계" (나)가 R절로 바뀌었습니다. 같은 날 병합된 기능은 Q절에 있습니다.
 > 명령의 경로는 메인 작업 트리 `/Users/hyunseokbyun/development/TAIDE` 기준입니다. 근거 파일 경로는 저장소 루트 기준 상대 경로입니다.
 
 ## 이 문서 쓰는 법
@@ -385,13 +385,19 @@
 
 Tauri로 되돌리는 절차는 위 QA 문서 7절에 있습니다.
 
-### (나) 장애 경계 범위 확대(shell-12·commands-ui-82) 병합 뒤: fallback 화면 대조
+### (나) R. 장애 경계 fallback 화면 (boundary-2 병합됨, 실행 5회)
 
-조건: 사용자 결정 4번("원본 범위 전체")의 구현 병합 뒤.
+갱신(2026-12-01): 장애 경계 범위 확대 lane(boundary-2)이 병합돼 이 절은 지금 실행할 수 있습니다. fallback은 검사 기능이 들어간 개발 빌드(`inspection`)에서 환경 변수 `TAIDE_NATIVE_PAINT_PANIC`으로 한 번 일으킵니다. 제품 빌드에는 이 코드가 없습니다. 저장소 루트의 `./start.sh --fallback <영역>`이 그 빌드와 환경 변수를 대신 처리하고 격리 데이터로 실행합니다. 근거: `docs/quality-assurance/2026-12-01-native-lane-boundary-2-root-overlays-verdict.md` 9절.
 
-- (나)-1 탭 내용·문제 패널·탐색기·상태 표시줄·탭 바의 fallback 화면(영역 이름, `errorBoundary.description` "문제가 발생했습니다.", 개발 빌드 stack, "다시 시도")을 TS 앱 fallback 캡처와 나란히 비교(20 문서 31-A2 완료 기준, 31-B3 표 "픽셀 ErrorBoundary fallback").
-- (나)-2 창 전체 fallback 중 팔레트·대화상자가 숨는지.
-- 확인 필요: 사용자가 fallback을 일으킬 수단이 지금 코드에 없습니다(패닉을 일으키는 명령·환경변수 없음, `TAIDE_` 환경변수 검색 결과는 `TAIDE_PERF`와 검사 fixture용뿐). 병합 때 실기용 유발 방법을 정해야 합니다.
+fallback 화면의 구성은 영역 이름, "문제가 발생했습니다."(`errorBoundary.description`), 개발 빌드의 stack, "다시 시도" 버튼입니다(`crates/taide-locale/resources/locales/ko.json` 227~233행). 한 번 실행에 한 번만 일어나므로 다시 보려면 앱을 다시 실행합니다. 설치된 TAIDE(Tauri) 앱에는 fallback을 일으킬 수단이 없어 비교 캡처는 없어도 됩니다(31-B3 표 "픽셀 ErrorBoundary fallback").
+
+- [ ] R-1 `./start.sh --fallback editorArea --log R /private/tmp/taide-checksheet/project` → 터미널 탭이나 설정 탭을 열면 그 pane 자리에만 "에디터" fallback이 보이고 탐색기·상태 표시줄·다른 pane은 그대로임. "다시 시도"를 누르면 탭 내용이 돌아옴. 터미널이었다면 세션이 살아 있어 이전 출력이 그대로 보임. (텍스트 편집기 본문과 Diff 탭은 이 값으로 일어나지 않습니다.)
+- [ ] R-2 `./start.sh --fallback editorArea.project --log R /private/tmp/taide-checksheet/project` → 상태 표시줄의 문제 토글로 문제 패널을 열면 그 프로젝트의 편집기 영역 전체(탭 바, pane, 문제 패널)가 "에디터" fallback으로 바뀌고 사이드바와 상태 표시줄은 그대로임. "다시 시도"로 돌아옴.
+- [ ] R-3 `./start.sh --fallback sidebarPanel --log R /private/tmp/taide-checksheet/project` → 실행 직후 탐색기 자리에 "사이드바 패널" fallback, 편집기와 상태 표시줄은 그대로임. "다시 시도"로 탐색기가 돌아옴.
+- [ ] R-4 `./start.sh --fallback statusBar --log R /private/tmp/taide-checksheet/project` → 실행 직후 상태 표시줄 자리에 "상태 표시줄" fallback, 나머지 화면은 그대로임.
+- [ ] R-5 `./start.sh --fallback app --log R /private/tmp/taide-checksheet/project` → ⌘⇧P로 명령 팔레트를 처음 열 때 창 전체가 "애플리케이션" fallback으로 바뀌고 팔레트가 보이지 않음. fallback 동안 ⌘⇧P 같은 창 단축키와 파일 끌어 놓기가 동작하지 않음. "다시 시도"로 창이 돌아옴. toast가 떠 있는 상태에서 팔레트를 열었다면 toast도 함께 숨음.
+- 아직 경계 밖인 것(shell-12·commands-ui-82가 partial인 이유): Diff·ClaudeDiff 탭 내용과 파일 이력의 diff 본문, 텍스트 편집기의 peek·popup(완성·hover·이름 바꾸기 등), 텍스트 편집기 주변 chrome(브레드크럼·배너·찾기 위젯 등). 이 부분의 그리기 오류는 지금도 앱 종료 뒤 복구입니다.
+- `--fallback`으로 실행한 뒤에는 실행 파일이 검사 기능이 든 빌드로 바뀌어 있습니다. 옵션 없이 `./start.sh`를 실행하면 일반 개발 빌드로 다시 빌드됩니다.
 
 ### (다) 서명된 번들 준비 뒤 (31-B6, 32-2, 32-4, P03·P06·P24·P25)
 
@@ -444,6 +450,6 @@ Tauri로 되돌리는 절차는 위 QA 문서 7절에 있습니다.
 기록: I-3 — 발신자 이름 Ghostty
 ```
 
-- 항목 번호: P-1~P-11, A-1~A-14, B-1~B-11, C-1~C-10, D-1~D-15, E-1~E-12, F-1~F-7, G-1~G-13, H-1~H-7, I-1~I-20, J-1~J-13, K-1~K-18, L-1~L-11, M-1~M-9, N-1~N-17, Q-1~Q-10, O-1~O-12("뒤 단계" (가)).
+- 항목 번호: P-1~P-11, A-1~A-14, B-1~B-11, C-1~C-10, D-1~D-15, E-1~E-12, F-1~F-7, G-1~G-13, H-1~H-7, I-1~I-20, J-1~J-13, K-1~K-18, L-1~L-11, M-1~M-9, N-1~N-17, Q-1~Q-10, O-1~O-12("뒤 단계" (가)), R-1~R-5("뒤 단계" (나)).
 - 결과를 받으면 메인이 기능표의 실기 대기 행(terminal-agent-19, preview-14, preview-15)과 31-B3·31-B4 실기 판정을 갱신합니다(사용자 결정 1번). terminal-agent-19는 C-2(Option+E → `^[e`, Option+B → `^[b`)가 통과해야 complete입니다(13 문서 454행). C-2에서 Option+E가 `é`로 조합되면 13 문서 461행의 A안(winit vendor, P22)/B안(차이 기록) 결정이 필요합니다.
 - preview-14·15는 D-2~D-9·G-12 결과와 11 문서 3.14 (d) 1번(`evaluate_checked`, 아직 구현 전)을 함께 봐서 판정합니다.

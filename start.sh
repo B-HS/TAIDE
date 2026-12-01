@@ -11,6 +11,7 @@ PROFILE="debug"
 LOG_NAME="start"
 SHOULD_BUILD=true
 USES_REAL_DATA=false
+FALLBACK_REGION=""
 OPEN_PATHS=()
 
 usage() {
@@ -21,6 +22,9 @@ usage() {
     echo "  --no-build     빌드를 건너뛰고 이미 있는 실행 파일을 쓴다"
     echo "  --log <이름>   stderr 를 <작업 폴더>/logs/<이름>.log 에 덧붙인다 (기본 start)"
     echo "  --real-data    --data-dir 없이 실행한다. 실제 사용자 데이터와 실제 Keychain 을 쓴다"
+    echo "  --fallback <영역>  장애 경계 fallback 화면을 보기 위해 inspection 빌드로 실행하고 그 영역의"
+    echo "                 첫 그리기에서 한 번 panic 을 일으킨다. 영역: editorArea, editorArea.project,"
+    echo "                 sidebarPanel, statusBar, app"
     echo "  -h, --help     이 도움말"
     echo ""
     echo "  작업 폴더: $WORK_DIR (TAIDE_START_DIR 로 바꿀 수 있고 절대 경로여야 한다)"
@@ -48,6 +52,22 @@ while [ $# -gt 0 ]; do
             LOG_NAME="$2"
             shift
             ;;
+        --fallback)
+            if [ $# -lt 2 ]; then
+                echo "--fallback 뒤에 영역 이름이 필요하다" >&2
+                exit 2
+            fi
+            case "$2" in
+                editorArea | editorArea.project | sidebarPanel | statusBar | app)
+                    FALLBACK_REGION="errorBoundary.$2"
+                    ;;
+                *)
+                    echo "알 수 없는 영역: $2 (editorArea, editorArea.project, sidebarPanel, statusBar, app)" >&2
+                    exit 2
+                    ;;
+            esac
+            shift
+            ;;
         -h | --help)
             usage
             exit 0
@@ -67,6 +87,15 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+if [ -n "$FALLBACK_REGION" ] && [ "$SHOULD_BUILD" = false ]; then
+    echo "--fallback 은 inspection 빌드가 필요하므로 --no-build 와 함께 쓸 수 없다" >&2
+    exit 2
+fi
+if [ -n "$FALLBACK_REGION" ] && [ "$USES_REAL_DATA" = true ]; then
+    echo "--fallback 은 격리 데이터로만 실행한다 (--real-data 와 함께 쓸 수 없다)" >&2
+    exit 2
+fi
+
 case "$WORK_DIR" in
     /*) ;;
     *)
@@ -81,6 +110,9 @@ if [ "$SHOULD_BUILD" = true ]; then
     BUILD_ARGS=(build --manifest-path "$MANIFEST" --bin "$BINARY_NAME" --locked --offline --target-dir "$TARGET_DIR")
     if [ "$PROFILE" = "release" ]; then
         BUILD_ARGS+=(--release)
+    fi
+    if [ -n "$FALLBACK_REGION" ]; then
+        BUILD_ARGS+=(--features inspection)
     fi
     echo "빌드: $PROFILE"
     cargo "${BUILD_ARGS[@]}"
@@ -104,6 +136,11 @@ else
 fi
 if [ ${#OPEN_PATHS[@]} -gt 0 ]; then
     RUN_ARGS+=("${OPEN_PATHS[@]}")
+fi
+
+if [ -n "$FALLBACK_REGION" ]; then
+    export TAIDE_NATIVE_PAINT_PANIC="$FALLBACK_REGION"
+    echo "fallback 유발: $FALLBACK_REGION (inspection 빌드, 다음 일반 실행 때 다시 빌드된다)"
 fi
 
 echo "로그: $LOG_FILE"

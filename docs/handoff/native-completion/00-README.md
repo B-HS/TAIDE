@@ -1,19 +1,22 @@
 # TAIDE Rust-native 전환 인수인계 문서 (입구)
 
-> 최종 갱신일: 2026-11-30 · 대응 커밋: `ee67d50f` (브랜치 `to_rust_native`)
+> 최종 갱신일: 2026-12-01 (브랜치 `to_rust_native`, 1절 0번만 갱신)
 > 이 폴더는 남은 전환 작업을 처음 보는 AI 모델이 끝까지 구현할 수 있도록 만든 인수인계 묶음입니다. 이 파일을 먼저 읽고, 아래 "읽는 순서"를 따르십시오.
 
 ## 1. 이 문서들보다 우선하는 최신 사실
 
 다른 문서는 2026-11-03~04에 영역별로 병렬 작성됐습니다. 작성 중에 아래 일이 끝났으므로, 다른 문서와 이 절이 다르면 **이 절이 맞습니다**.
 
-0. **2026-11-30 갱신(아래 1~3번보다 우선)**: 현재 상태는 `docs/PROCESS.md` 맨 위 절이 정본입니다. 요지는 다음과 같습니다.
-    - 진척: 기능표 행 직접 집계 complete 563 / 분모 588(95.7%), 미완료 25행(모두 partial). 세는 명령은 `bun docs/utils/2026-11-30-native-matrix-count.ts`입니다. 기능표에 editor-88~93, git-66~68이 새로 등록됐습니다.
+0. **2026-12-01 갱신(아래 1~3번보다 우선)**: 현재 상태는 `docs/HANDOFF.md`와 `docs/PROCESS.md` 맨 위 절이 정본입니다. 요지는 다음과 같습니다.
+    - 진척: 기능표 행 직접 집계 complete 584 / 분모 590(99.0%), 미완료 6행(shell-12·commands-ui-82 장애 경계의 남은 그리기 지점, editor-95 안내 말풍선의 남은 연결, 실기 3행 terminal-agent-19·preview-14·15). 세는 명령은 `bun docs/utils/2026-11-30-native-matrix-count.ts`(영역별 표는 `--areas`)입니다. 기능표에 editor-88~96, git-66~68이 새로 등록됐습니다(editor-96은 not-applicable).
+    - 실행 파일 주의: 2026-12-01 shell-15 병합 뒤 `--data-dir` 없이 native 실행 파일을 켜면 실제 사용자 데이터와 실제 Keychain을 씁니다. 검사·개발 실행은 `--data-dir <절대 격리 경로>`를 첫 인자로 주거나 저장소 루트의 `./start.sh`를 씁니다. 아래 문서들의 "`--data-dir`가 없으면 거부" 설명은 낡았습니다.
+    - 사용자 실기: 사용자가 직접 앱을 켜서 합니다. 체크시트는 `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`이고 에이전트는 GUI를 띄우지 않습니다.
     - 툴체인: rustup stable이 cargo 1.100.0입니다. 테스트 실행 파일이 `debug/build/<crate>/<hash>/out`에 생기므로 실행 파일 위치에서 상대 경로로 산출물을 찾지 않습니다. LSP mock은 `crate::lsp_mock::path()`(앱 lib 검사)와 `tests/support/lsp-mock.rs`(통합 검사)로 찾습니다.
     - 휴지통: 휴지통 이동이 주입 포트 `taide_infra::trash::Trash`로 분리됐고 검사는 `DirectoryTrash`(임시 디렉터리)를 씁니다. 아래 2번의 "실행 금지" 검사 7개는 이제 사용자 휴지통을 쓰지 않으며 게이트 script의 `--skip`도 없어졌습니다. 제품 진입점만 `SystemTrash`를 씁니다.
-    - 게이트: `docs/utils/2026-11-03-native-merge-gate.sh`에 단계별 제한 시간, 앱 `--features inspection` 전용 검사(`emmet_tests`·`sticky_definition_tests`) 단계, 공용 crate(taide-infra·file·git) 단계가 추가됐습니다. 지난 게이트의 정지 2건과 `editor_fonts` 실패는 고쳐졌습니다(`docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md`).
+    - 게이트: `docs/utils/2026-11-03-native-merge-gate.sh`에 단계별 제한 시간, 앱 `--features inspection` 전용 검사(`emmet_tests`·`sticky_definition_tests`) 단계, 공용 crate(taide-infra·file·git) 단계가 추가됐습니다. 지난 게이트의 정지 2건과 `editor_fonts` 실패는 고쳐졌습니다(`docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md`). 2026-12-01에 게이트를 흔들던 검사 3건(AI 인라인 수락, 아웃라인, `taide-infra` PTY)의 원인도 고쳤습니다(같은 문서 6절, `2026-12-01-native-lane-followups-2-*.md`).
     - 결정: 2026-11-30 사용자 지시로 설계·범위 결정은 원본을 확인해 추천안으로 진행합니다. 채택 내용은 `docs/PROCESS.md`의 "메인 채택" 줄과 각 lane QA 문서에 있습니다. TS/JS 내장 언어 서비스 엔진은 시스템 JavaScriptCore입니다(`docs/research/2026-11-30-native-typescript-service-jsc-spike.md`). `06-decisions.md` 9절과 `30-pending-permissions.md`의 P16·P18·P20, 4절 표의 해당 행은 이 결정으로 해소됐습니다.
-    - 계속 보류: 실제 환경을 바꾸는 실행(실제 OS 알림·Keychain·휴지통·클립보드, `/usr/local/bin` CLI 설치, 실제 사용자 데이터 경로, 실기, 서명·릴리스, 배치 32·33).
+    - 2026-12-01 사용자 결정 8건(`docs/acknowledge/2026-12-01-native-user-decisions.md`): 실기는 사용자가 직접, P01~P15 실행 전부 허용(GUI가 필요한 것은 체크시트, 나머지는 에이전트), shell-15는 Tauri와 같은 데이터 경로·Keychain 서비스명으로 구현(완료), 장애 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계(서명·기본 앱 전환·TS/Tauri 제거)는 게이트 통과 뒤 위임, 휴지통 R1 종결. `30-pending-permissions.md` 머리의 2026-12-01 갱신이 그 문서의 표보다 우선합니다.
+    - 시작하지 않은 것: 배치 31(구조 정리와 출시 전 게이트), 배치 32, 배치 33. 사용자가 2026-12-01에 "이후 작업은 나중에"로 정했습니다.
     - workflow 정책: `docs/acknowledge/2026-11-30-native-workflow-policy.md`. lane worktree는 병합 뒤 회수하므로 `/Users/hyunseokbyun/development/TAIDE-lanes/` 아래에 남아 있는 것은 실행 중인 lane뿐입니다.
 
 1. **git lane 병합 완료**: `lane/git`은 충돌 해결 뒤 커밋 `f3a5b5d0`으로 `to_rust_native`에 병합·푸시됐습니다.
