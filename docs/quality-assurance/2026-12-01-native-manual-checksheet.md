@@ -46,6 +46,7 @@
     - `--data-dir` 뒤의 인자는 열 경로입니다. 폴더면 프로젝트로 열고, 파일이면 열린 프로젝트 안에서 탭으로 엽니다(`native/taide-native-app/src/external-open.rs` 189~240행).
     - `CLAUDE_CONFIG_DIR`를 임시 폴더로 두면 IDE lockfile이 `~/.claude/ide`가 아니라 `/private/tmp/taide-checksheet/claude/ide`에 생깁니다(`crates/taide-ide/src/lockfile.rs` 32~44행). 데이터는 격리되지만 홈은 실제 `HOME`을 씁니다(20 문서 0.3절 "실기 격리 조건").
     - 새 데이터 폴더는 설정 `agentHooksEnabled` 기본값 false라 실제 홈의 hook 파일을 건드리지 않습니다(`crates/taide-model/src/settings.rs` 544행). K절에서만 이 값을 켭니다.
+    - 같은 일을 하는 스크립트: 저장소 루트의 `./start.sh --log <절> [열 경로]`가 개발 빌드(P-1), 작업 폴더의 `data`·`claude`·`logs` 만들기, 위 실행 명령을 한 번에 합니다. `--release`는 release 빌드(N절), `--no-build`는 빌드 생략, `--real-data`는 `--data-dir` 없는 실제 데이터 실행(O절 전용)입니다. `./start.sh --help`로 옵션을 볼 수 있습니다.
 - [ ] P-10 종료: ⌘Q(TAIDE 메뉴 Quit, hot-exit 종료 절차를 거침, `docs/quality-assurance/2026-10-27-native-app-menu.md`). 응답이 없으면 다른 터미널에서 `pgrep -f 'taide-native-app --data-dir /private/tmp/taide-checksheet/data'`로 pid를 찾고 `kill -TERM <pid>`(31-B3 절차 6). 정상 종료면 `exit=0`입니다(`native/taide-native-app/src/main.rs` 마지막 줄 `window_state::exit_result`).
 - [ ] P-11 정리(모든 실기가 끝난 뒤): 각 절 끝의 되돌리기(알림 권한, 휴지통, Keychain, hook 파일, gist·토큰)를 마친 뒤 `rm -rf /private/tmp/taide-checksheet`. 이 명령은 `backup/`도 지웁니다. 그 안에는 홈 hook 파일 백업("에이전트 명령 표" 4번)과 (가)의 데이터 백업(6번)이 있으므로, 4번의 diff에 차이가 없음(또는 차이를 처리함)을 확인하고 (가)의 백업 정리를 메인과 정한 뒤에 지웁니다. 빌드 폴더 `experiments/native-shell-spike/target`은 지우지 않습니다. 그 안의 `TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`은 보호 대상이고, 빌드 정리가 필요하면 `cargo clean --profile dev`(debug만)를 씁니다(20 문서 0.3절 "보호 번들").
 
