@@ -341,6 +341,22 @@
 - [ ] N-16 프로젝트 열기가 5초를 넘거나, 파일 변경 감시가 늦거나, 검색이 멈춘 적이 있으면 재현 조건을 적어 주십시오. (근거: 31-B4 절차 7 신뢰성 부채)
 - [ ] N-17 절 끝: ⌘Q → `exit=0`, RSS 기록 ⌃C.
 
+## Q. 2026-12-01에 병합된 기능 (실행 16)
+
+이 문서를 쓴 뒤 같은 날 병합된 기능입니다(editor-defaults·followups-2·widgets-3 lane). 실행: P-9 명령의 `<절>`을 `Q`로 하고 `--data-dir /private/tmp/taide-checksheet/data` 뒤에 `/private/tmp/taide-checksheet/project`를 붙입니다.
+준비(사용자 터미널): `printf 'lossy\xff\n' > /private/tmp/taide-checksheet/project/lossy.txt`(잘못된 UTF-8이라 읽기 전용으로 열림), `printf 'a\xe2\x80\xa8b\n' > /private/tmp/taide-checksheet/project/ls.txt`(U+2028 포함).
+
+- [ ] Q-1 `sample.ts`에서 `console`을 선택하고 선택된 글자 위를 눌러 다른 줄로 끎 → 끄는 동안 놓일 자리에 2px 점선 세로 표식이 보이고, 놓으면 그 자리로 옮겨지며 옮겨진 글자가 선택됨. ⌘Z 한 번에 원래대로. (근거: editor-94, `docs/quality-assurance/2026-12-01-native-lane-editor-defaults-selection-dnd.md` 2.1절 D4·X1b·C1)
+- [ ] Q-2 같은 조작을 Option을 누른 채 놓음 → 원래 자리에도 남는 복사. 끄는 동안 포인터가 복사 모양. (같은 문서 D3·X1b)
+- [ ] Q-3 끄는 도중 글자 키나 Escape를 누름 → 끌기가 취소돼 표식이 사라지고, 놓아도 옮겨지지 않음. (같은 문서 K2)
+- [ ] Q-4 선택 안에 놓음 → 아무 변화 없음. 끌지 않고 선택 안을 클릭만 함 → 선택이 그 위치의 커서로 바뀜. (같은 문서 X1c·X1a)
+- [ ] Q-5 `lossy.txt`를 열고 글자 입력·Backspace·붙여넣기를 시도 → 문서는 바뀌지 않고 커서 위에 "Cannot edit in read-only editor" 말풍선. 커서를 옮기거나 Escape를 누르면 사라짐. Tab은 말풍선을 띄우지 않음. (근거: editor-95, `docs/quality-assurance/2026-12-01-native-lane-editor-defaults-message-bubble.md` 2.2절)
+- [ ] Q-6 `sample.ts`에서 `const` 같은 예약어에 커서를 두고 정의로 이동(F12) → 이동하지 않고 커서 위에 "No definition found for 'const'" 말풍선. 확인 필요: 예약어에서 내장 TypeScript 서비스가 빈 결과를 주는지는 실행해 봐야 하므로, 다른 문구나 동작이 보이면 본 그대로 적어 주십시오. (같은 문서 2.2절)
+- [ ] Q-7 `replace-a.txt`를 연 채 사용자 터미널에서 `chmod 000 /private/tmp/taide-checksheet/project/replace-a.txt` → 편집기 자리에 인라인 오류가 보임. `chmod 644`로 되돌리면 본문이 다시 보임. 확인 필요: 권한 변경만으로 파일 감시가 다시 읽기를 일으키는지는 실행해 봐야 합니다. 변화가 없으면 그 사실을 적어 주십시오. (근거: settings-78, `docs/quality-assurance/2026-12-01-native-lane-editor-defaults-observe-inline.md`)
+- [ ] Q-8 `ls.txt`를 native에서 열기 → 확인 대화상자 없이 열리고 탭이 변경됨 표시가 되지 않음(문자를 그대로 보존).
+- [ ] Q-9 같은 `ls.txt`를 설치된 TAIDE(Tauri) 앱에서 열기 → 소스 판정의 기대: 확인 대화상자가 뜨지 않고 그 문자가 편집기에서 사라짐. 대화상자가 뜨거나 탭이 변경됨 표시가 되는지 본 그대로 적어 주십시오(editor-96 판정의 실기 확인, `docs/quality-assurance/2026-12-01-native-lane-editor-defaults-line-terminators.md` "사용자 실기 확인").
+- [ ] Q-10 git 저장소가 아닌 `project`에서 Git 보기(⌃⇧G)를 엶 → "저장소 초기화" 버튼이 패널 가운데에 있음(L절 전에 확인, 누르지 않음). 설정 화면의 작은 버튼, 미리보기 툴바 아이콘, 목록의 스크롤 막대가 Tauri 앱과 같은 모양인지 눈에 띄는 차이만 적어 주십시오. (근거: commands-ui-68·71·77, `docs/quality-assurance/2026-12-01-native-lane-widgets-3-buttons.md` 리뷰 수정 절)
+
 ## 뒤 단계 (지금 하지 않음)
 
 조건이 채워지면 메인이 이 절을 체크시트 절로 바꿔 알려 드립니다.
@@ -427,6 +443,6 @@ Tauri로 되돌리는 절차는 위 QA 문서 7절에 있습니다.
 기록: I-3 — 발신자 이름 Ghostty
 ```
 
-- 항목 번호: P-1~P-11, A-1~A-14, B-1~B-11, C-1~C-10, D-1~D-15, E-1~E-12, F-1~F-7, G-1~G-13, H-1~H-7, I-1~I-20, J-1~J-13, K-1~K-18, L-1~L-11, M-1~M-9, N-1~N-17, O-1~O-12("뒤 단계" (가)).
+- 항목 번호: P-1~P-11, A-1~A-14, B-1~B-11, C-1~C-10, D-1~D-15, E-1~E-12, F-1~F-7, G-1~G-13, H-1~H-7, I-1~I-20, J-1~J-13, K-1~K-18, L-1~L-11, M-1~M-9, N-1~N-17, Q-1~Q-10, O-1~O-12("뒤 단계" (가)).
 - 결과를 받으면 메인이 기능표의 실기 대기 행(terminal-agent-19, preview-14, preview-15)과 31-B3·31-B4 실기 판정을 갱신합니다(사용자 결정 1번). terminal-agent-19는 C-2(Option+E → `^[e`, Option+B → `^[b`)가 통과해야 complete입니다(13 문서 454행). C-2에서 Option+E가 `é`로 조합되면 13 문서 461행의 A안(winit vendor, P22)/B안(차이 기록) 결정이 필요합니다.
 - preview-14·15는 D-2~D-9·G-12 결과와 11 문서 3.14 (d) 1번(`evaluate_checked`, 아직 구현 전)을 함께 봐서 판정합니다.
