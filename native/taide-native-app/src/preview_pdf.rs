@@ -257,6 +257,13 @@ impl Cache {
         self.views.get(tab).map_or(0, |view| view.scroll_generation)
     }
 
+    /// Starts `tab`'s page and zoom over, as a remounted preview does; the loaded source stays.
+    pub(crate) fn remount(&mut self, tab: &TabId) {
+        if let Some(view) = self.views.get_mut(tab) {
+            view.selection = Selection::default();
+        }
+    }
+
     pub fn change(&mut self, tab: &TabId, selection: Selection) -> bool {
         let Some(view) = self.views.get_mut(tab) else {
             return false;

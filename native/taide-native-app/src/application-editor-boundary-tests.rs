@@ -5,12 +5,15 @@ use super::*;
 use crate::application::auxiliary_window_tests::{
     Viewports, auxiliary_window, install_viewports, viewport_of,
 };
+use crate::application::inlay_hints_tests::key;
 use crate::application::project_rail_tests::{
     Fixture, insert_project, isolated_state, launch, node_rect, pointer, project_ref, step,
 };
 use taide_model::layout::{PaneNode, SplitDir};
 use taide_model::project::ShellSlotTree;
-use taide_native_ui::error_boundary::{Region, inject_instance_panic, inject_panic};
+use taide_native_ui::error_boundary::{
+    Region, inject_instance_panic, inject_paint_panic, inject_panic,
+};
 use taide_native_ui::shell::{
     EXPLORER_DEFAULT_WIDTH, PROJECT_RAIL_WIDTH, TAB_HEIGHT, TITLE_HEIGHT,
 };
@@ -29,6 +32,8 @@ const ROOT_TOAST: &str = "synthetic failure before the root fallback";
 const LEFT_JSON: &str = "left.json";
 const RIGHT_JSON: &str = "right.json";
 const TRAILING_COMMA_JSON: &str = "{\"value\":1,}";
+const SIDEBAR_COMMAND: &str = "view.toggleSidebar";
+const FALLBACK_FRAMES: usize = 4;
 
 struct Split {
     fixture: Fixture,
@@ -600,6 +605,65 @@ fn 실제_app은_보조_창_편집기_그리기_panic을_그_창_pane만_fallbac
 }
 
 #[test]
+fn 실제_app은_보조_창_탭바_그리기_panic을_그_창_편집기_영역만_fallback으로_바꾸고_탐색기와_메인_창을_유지하며_재시도로_새로_mount한다()
+ {
+    let mut shell = auxiliary_shell("auxiliary-area");
+    let context = shell.context.clone();
+    let viewports = shell.viewports.clone();
+    let (auxiliary, project) = (shell.viewport, shell.project.clone());
+    let application = shell.fixture.application.as_mut().unwrap();
+    let shows = |text: &str| shows(&viewports, auxiliary, text);
+    let editor_area = label(application, "errorBoundary.editorArea");
+    let retry_label = label(application, "common.retry");
+    step_until(application, &context, "auxiliary editor", |_, _| {
+        shows(AUXILIARY_LINE) && shows(RIGHT_FILE)
+    });
+    let tab_bar = egui::Rect::from_min_max(
+        egui::pos2(EXPLORER_DEFAULT_WIDTH, TITLE_HEIGHT),
+        egui::pos2(f32::INFINITY, TITLE_HEIGHT + TAB_HEIGHT),
+    );
+    let tab = node_rect(&viewports.borrow().outputs[&auxiliary], LEFT_FILE, tab_bar)
+        .expect("auxiliary tab");
+    taide_native_ui::error_boundary::inject_paint_panic(
+        &context,
+        Region::EditorArea,
+        egui::Id::new((&project, AUXILIARY_SLOT)),
+    );
+    let root_output = step(application, &context, Vec::new());
+    assert!(alert(&root_output).is_none());
+    for _ in 0..2 {
+        assert!(shows(&editor_area));
+        assert!(!shows(AUXILIARY_LINE));
+        assert!(shows(RIGHT_FILE));
+        {
+            let outputs = viewports.borrow();
+            let output = &outputs.outputs[&auxiliary];
+            let fallback = alert(output).expect("auxiliary editor area fallback");
+            assert!(fallback.contains(tab.center()), "{fallback:?} {tab:?}");
+            assert!(node_rect(output, LEFT_FILE, tab_bar).is_none());
+        }
+        step(application, &context, Vec::new());
+    }
+    let retry = node_rect(
+        &viewports.borrow().outputs[&auxiliary],
+        &retry_label,
+        egui::Rect::EVERYTHING,
+    )
+    .expect("auxiliary fallback retry button");
+    viewports.borrow_mut().events.insert(
+        auxiliary,
+        pointer(retry.center(), egui::PointerButton::Primary),
+    );
+    step(application, &context, Vec::new());
+    step_until(application, &context, "auxiliary remount", |_, _| {
+        shows(AUXILIARY_LINE) && !shows(&editor_area)
+    });
+    let outputs = viewports.borrow();
+    assert!(alert(&outputs.outputs[&auxiliary]).is_none());
+    assert!(node_rect(&outputs.outputs[&auxiliary], LEFT_FILE, tab_bar).is_some());
+}
+
+#[test]
 fn 실제_app은_루트_panic을_창_전체_fallback으로_바꾸고_그_frame_입력_편집을_hot_exit_mirror로_저장하며_재시도로_창을_다시_적재한다()
  {
     let mut split = split("root");
@@ -734,4 +798,292 @@ fn 실제_app은_보조_창_루트_panic을_그_창_전체_fallback으로_바꾸
     });
     assert!(alert(&viewports.borrow().outputs[&auxiliary]).is_none());
     assert!(!application.toasts.inspection().is_empty());
+}
+
+fn command_shift() -> egui::Modifiers {
+    let command = if cfg!(target_os = "macos") {
+        egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND
+    } else {
+        egui::Modifiers::CTRL | egui::Modifiers::COMMAND
+    };
+    command | egui::Modifiers::SHIFT
+}
+
+fn open_palette_command(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    command: &str,
+) -> String {
+    step(application, context, key(egui::Key::P, command_shift()));
+    step_until(application, context, "command palette", |application, _| {
+        application.commands_state.palette.is_open()
+            && application
+                .commands_state
+                .palette
+                .inspection()
+                .has_input_focus
+    });
+    let title = crate::command_registry::registry()
+        .unwrap()
+        .command(command)
+        .unwrap()
+        .label(&application.locale);
+    step(application, context, vec![egui::Event::Text(title.clone())]);
+    step_until(
+        application,
+        context,
+        "palette command",
+        |application, output| {
+            has_text(output, &title)
+                && application
+                    .commands_state
+                    .palette
+                    .inspection()
+                    .rows
+                    .iter()
+                    .any(|row| row.is_selected && row.key == command)
+        },
+    );
+    title
+}
+
+fn assert_root_fallback(
+    application: &NativeApplication,
+    output: &egui::FullOutput,
+    window: egui::Rect,
+) {
+    for key in [
+        Region::App.label_key(),
+        "errorBoundary.description",
+        "common.retry",
+    ] {
+        assert!(has_text(output, &label(application, key)), "{key}");
+    }
+    let fallback = alert(output).expect("root fallback is an alert");
+    assert!(fallback.contains_rect(window), "{fallback:?} {window:?}");
+}
+
+fn retry_root(application: &mut NativeApplication, context: &egui::Context) {
+    let output = step(application, context, Vec::new());
+    let retry = node_rect(
+        &output,
+        &label(application, "common.retry"),
+        egui::Rect::EVERYTHING,
+    )
+    .expect("root fallback retry button");
+    step(
+        application,
+        context,
+        pointer(retry.center(), egui::PointerButton::Primary),
+    );
+    step_until(application, context, "window reload", |_, output| {
+        alert(output).is_none()
+    });
+}
+
+#[test]
+fn 실제_app은_팔레트_그리기_panic을_창_전체_fallback으로_바꾸고_그_pass_명령을_버리며_fallback_동안_toast와_단축키를_멈추고_재시도로_복귀한다()
+ {
+    let mut split = split("root-palette");
+    let context = split.context.clone();
+    let project = split.project.clone();
+    let application = split.fixture.application.as_mut().unwrap();
+    let [left_path, right_path] = &split.paths;
+    let [left_tab, right_tab] = &split.tabs;
+    step_until(application, &context, "editors", |application, _| {
+        body_rect(&context, view(application, left_path, left_tab)).is_some()
+            && body_rect(&context, view(application, right_path, right_tab)).is_some()
+    });
+    let right_body = body_rect(&context, view(application, right_path, right_tab)).unwrap();
+    let window = egui::Rect::from_min_max(egui::Pos2::ZERO, right_body.max);
+    let services = application.services.clone();
+    let collapsed = || {
+        services.state.layouts.read()[&project]
+            .shell_view
+            .sidebar_collapsed
+    };
+    let was_collapsed = collapsed();
+    application.toasts.error(ROOT_TOAST.into(), Instant::now());
+    step_until(application, &context, "toast", |_, output| {
+        has_text(output, ROOT_TOAST)
+    });
+    let title = open_palette_command(application, &context, SIDEBAR_COMMAND);
+
+    inject_paint_panic(&context, Region::App, egui::Id::NULL);
+    let output = step(
+        application,
+        &context,
+        key(egui::Key::Enter, egui::Modifiers::NONE),
+    );
+    assert_root_fallback(application, &output, window);
+    assert!(!has_text(&output, &title));
+    assert!(!has_text(&output, ROOT_TOAST));
+    assert!(application.commands_state.palette_commands.is_empty());
+    let was_open = application.commands_state.palette.is_open();
+    for _ in 0..FALLBACK_FRAMES {
+        let output = step(application, &context, key(egui::Key::P, command_shift()));
+        assert_root_fallback(application, &output, window);
+        assert!(!has_text(&output, ROOT_TOAST));
+        assert_eq!(application.commands_state.palette.is_open(), was_open);
+        assert_eq!(collapsed(), was_collapsed);
+    }
+    assert!(!application.toasts.inspection().is_empty());
+
+    retry_root(application, &context);
+    assert!(application.toasts.inspection().is_empty());
+    assert!(!application.commands_state.palette.is_open());
+    assert_eq!(collapsed(), was_collapsed);
+    open_palette_command(application, &context, SIDEBAR_COMMAND);
+    step(
+        application,
+        &context,
+        key(egui::Key::Enter, egui::Modifiers::NONE),
+    );
+    step_until(
+        application,
+        &context,
+        "palette command after retry",
+        |_, _| collapsed() != was_collapsed,
+    );
+}
+
+#[test]
+fn 실제_app은_셸_panic의_루트_fallback_동안_열린_팔레트를_그리지_않고_그_입력을_처리하지_않으며_재시도로_닫는다()
+ {
+    let mut split = split("root-overlays");
+    let context = split.context.clone();
+    let project = split.project.clone();
+    let application = split.fixture.application.as_mut().unwrap();
+    let [left_path, right_path] = &split.paths;
+    let [left_tab, right_tab] = &split.tabs;
+    step_until(application, &context, "editors", |application, _| {
+        body_rect(&context, view(application, left_path, left_tab)).is_some()
+            && body_rect(&context, view(application, right_path, right_tab)).is_some()
+    });
+    let right_body = body_rect(&context, view(application, right_path, right_tab)).unwrap();
+    let window = egui::Rect::from_min_max(egui::Pos2::ZERO, right_body.max);
+    let services = application.services.clone();
+    let collapsed = || {
+        services.state.layouts.read()[&project]
+            .shell_view
+            .sidebar_collapsed
+    };
+    let was_collapsed = collapsed();
+    let title = open_palette_command(application, &context, SIDEBAR_COMMAND);
+
+    inject_panic(&context, Region::App);
+    let output = step(application, &context, Vec::new());
+    assert_root_fallback(application, &output, window);
+    assert!(!has_text(&output, &title));
+    assert!(application.commands_state.palette.is_open());
+    for _ in 0..FALLBACK_FRAMES {
+        let output = step(
+            application,
+            &context,
+            key(egui::Key::Enter, egui::Modifiers::NONE),
+        );
+        assert_root_fallback(application, &output, window);
+        assert!(!has_text(&output, &title));
+        assert!(application.commands_state.palette.is_open());
+        assert!(application.commands_state.palette_commands.is_empty());
+        assert_eq!(collapsed(), was_collapsed);
+    }
+
+    retry_root(application, &context);
+    assert!(!application.commands_state.palette.is_open());
+    assert_eq!(collapsed(), was_collapsed);
+    step_until(
+        application,
+        &context,
+        "remounted editor",
+        |application, _| body_rect(&context, view(application, left_path, left_tab)).is_some(),
+    );
+}
+
+#[test]
+fn 실제_app은_루트_fallback_동안_열린_대화상자를_그리지_않고_재시도의_창_다시_적재로_닫는다() {
+    let mut split = split("root-dialog");
+    let context = split.context.clone();
+    let application = split.fixture.application.as_mut().unwrap();
+    let [left_path, right_path] = &split.paths;
+    let [left_tab, right_tab] = &split.tabs;
+    step_until(application, &context, "editors", |application, _| {
+        body_rect(&context, view(application, left_path, left_tab)).is_some()
+            && body_rect(&context, view(application, right_path, right_tab)).is_some()
+    });
+    let right_body = body_rect(&context, view(application, right_path, right_tab)).unwrap();
+    let window = egui::Rect::from_min_max(egui::Pos2::ZERO, right_body.max);
+    let title = label(application, "sidebar.openByPathTitle");
+    application.shell_state.open_path_dialog.open();
+    step_until(application, &context, "open path dialog", |_, output| {
+        has_text(output, &title)
+    });
+
+    inject_panic(&context, Region::App);
+    for _ in 0..FALLBACK_FRAMES {
+        let output = step(
+            application,
+            &context,
+            key(egui::Key::Enter, egui::Modifiers::NONE),
+        );
+        assert_root_fallback(application, &output, window);
+        assert!(!has_text(&output, &title));
+        assert!(application.shell_state.open_path_dialog.is_open());
+    }
+
+    retry_root(application, &context);
+    assert!(!application.shell_state.open_path_dialog.is_open());
+    let output = step(application, &context, Vec::new());
+    assert!(!has_text(&output, &title));
+}
+
+#[test]
+fn 실제_app은_루트_fallback_동안_사용량_상세와_키바인딩_편집기를_그리지_않고_재시도_뒤에_상세는_다시_그리고_편집기는_창_다시_적재로_닫는다()
+ {
+    let mut split = split("root-overlay-kinds");
+    let context = split.context.clone();
+    let application = split.fixture.application.as_mut().unwrap();
+    let [left_path, right_path] = &split.paths;
+    let [left_tab, right_tab] = &split.tabs;
+    step_until(application, &context, "editors", |application, _| {
+        body_rect(&context, view(application, left_path, left_tab)).is_some()
+            && body_rect(&context, view(application, right_path, right_tab)).is_some()
+    });
+    let right_body = body_rect(&context, view(application, right_path, right_tab)).unwrap();
+    let window = egui::Rect::from_min_max(egui::Pos2::ZERO, right_body.max);
+
+    let usage = label(application, "window.systemUsageDetailTitle");
+    application.shell_state.system_usage.detail_open = true;
+    step_until(application, &context, "usage detail", |_, output| {
+        has_text(output, &usage)
+    });
+    inject_panic(&context, Region::App);
+    for _ in 0..FALLBACK_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert_root_fallback(application, &output, window);
+        assert!(!has_text(&output, &usage));
+        assert!(application.shell_state.system_usage.detail_open);
+    }
+    retry_root(application, &context);
+    step_until(application, &context, "usage detail after retry", |_, output| {
+        has_text(output, &usage)
+    });
+    application.shell_state.system_usage.detail_open = false;
+
+    let keymap = label(application, "settings.keymapEditorTitle");
+    application.commands_state.keybindings.open(&context);
+    step_until(application, &context, "keybinding editor", |_, output| {
+        has_text(output, &keymap)
+    });
+    inject_panic(&context, Region::App);
+    for _ in 0..FALLBACK_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert_root_fallback(application, &output, window);
+        assert!(!has_text(&output, &keymap));
+        assert!(application.commands_state.keybindings.is_open());
+    }
+    retry_root(application, &context);
+    assert!(!application.commands_state.keybindings.is_open());
+    let output = step(application, &context, Vec::new());
+    assert!(!has_text(&output, &keymap));
 }

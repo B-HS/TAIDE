@@ -98,6 +98,20 @@ impl Editors {
         cancelled
     }
 
+    /// Unmounts `tab`'s body after its paint failed, as its error boundary unmounts the pane: its
+    /// running search stops and comes back to be cancelled, a body this pass created is forgotten
+    /// so a retry starts it from the tab's query again, and any other is remembered with its
+    /// inputs and results for the retry to mount.
+    pub(crate) fn discard(&mut self, tab: &TabId, is_created: bool) -> Option<Session> {
+        let index = self.entries.iter().position(|entry| entry.tab == *tab)?;
+        if is_created {
+            return self.entries.remove(index).panel.stop();
+        }
+        let entry = &mut self.entries[index];
+        entry.is_mounted = false;
+        entry.panel.stop()
+    }
+
     pub(crate) fn get_mut(&mut self, tab: &TabId) -> Option<&mut Panel> {
         self.entries
             .iter_mut()

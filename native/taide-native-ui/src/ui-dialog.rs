@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use egui::accesskit::Role;
 use egui::epaint::ClippedShape;
@@ -218,6 +218,7 @@ struct Presences {
     records: HashMap<Id, Record>,
     mounts: u64,
     hidden: HashMap<egui::ViewportId, Hidden>,
+    unmounting: HashSet<egui::ViewportId>,
 }
 
 struct Hidden {
@@ -400,6 +401,7 @@ impl egui::plugin::Plugin for Presences {
         let now = context.input(|input| input.time);
         let pass = context.cumulative_pass_nr();
         let viewport = context.viewport_id();
+        let is_unmounting = self.unmounting.remove(&viewport);
         for record in self
             .records
             .values_mut()
@@ -417,7 +419,7 @@ impl egui::plugin::Plugin for Presences {
             } else if !record.is_closing {
                 record.is_closing = true;
                 record.presence.target(false, record.drawn_at);
-                if record.is_exiting(now) {
+                if !is_unmounting && record.is_exiting(now) {
                     record.cover(ui, now);
                 }
             }
@@ -431,6 +433,10 @@ impl egui::plugin::Plugin for Presences {
         self.records.retain(|_, record| {
             if record.viewport != viewport || !record.is_closing {
                 return true;
+            }
+            if is_unmounting {
+                modal::unmount(&context, record.layer);
+                return false;
             }
             if !record.is_exiting(now) {
                 modal::unmount(&context, record.layer);
@@ -463,6 +469,15 @@ impl egui::plugin::Plugin for Presences {
             hidden.restore(&mut input.events);
         }
     }
+}
+
+/// Drops, at the end of this pass, the dialogs and drawers of the current viewport that the pass
+/// did not draw, without their exit transition, as a subtree that unmounts takes its open dialogs
+/// with it. A host calls it in a pass where an error boundary's fallback replaced the subtree that
+/// draws them.
+pub fn unmount_undrawn(context: &egui::Context) {
+    let viewport = context.viewport_id();
+    context.with_plugin(|presences: &mut Presences| presences.unmounting.insert(viewport));
 }
 
 fn present(

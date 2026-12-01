@@ -55,6 +55,18 @@ fn texts(output: &egui::FullOutput) -> Vec<(String, egui::Pos2)> {
     result
 }
 
+fn show_panel(
+    views: &mut Views,
+    ui: &mut Ui,
+    slot: &ShellSlotId,
+    store: &Store,
+    locale: &ResolvedLocale,
+    appearance: &Appearance,
+) -> AppResult<Vec<Open>> {
+    let output = views.paint_panel(ui, slot, store, locale, appearance)?;
+    Ok(views.apply_panel(slot, output))
+}
+
 fn panel_frame(
     context: &egui::Context,
     views: &mut Views,
@@ -67,9 +79,7 @@ fn panel_frame(
     let mut scroll_id = None;
     let mut open = Vec::new();
     let mut output = context.run_ui(input(events), |ui| {
-        open = views
-            .show_panel(ui, slot, store, locale, appearance)
-            .unwrap();
+        open = show_panel(views, ui, slot, store, locale, appearance).unwrap();
         scroll_id = views.panels.get(slot).and_then(|panel| {
             panel.viewport.as_ref().map(|viewport| {
                 ui.make_persistent_id(egui::IdSalt::new(("problems", slot, Some(viewport.mount))))
@@ -285,9 +295,7 @@ fn problems_tooltip은_키보드_focus에_즉시_열리고_escape와_blur에_닫
             |ui| {
                 views.tooltips.begin_frame(ui.ctx());
                 ui.add_space(HEIGHT / 2.0);
-                views
-                    .show_panel(ui, &slot, &store, &locale, &appearance)
-                    .unwrap();
+                show_panel(views, ui, &slot, &store, &locale, &appearance).unwrap();
                 views.tooltips.finish_frame(ui.ctx());
             },
         );
@@ -748,9 +756,7 @@ fn problems_버튼은_원본_모서리와_높이_툴팁방향을_렌더한다() 
                             .show_status(ui, Some(&slot), &store, &locale, &appearance)
                             .unwrap();
                     } else {
-                        views
-                            .show_panel(ui, &slot, &store, &locale, &appearance)
-                            .unwrap();
+                        show_panel(views, ui, &slot, &store, &locale, &appearance).unwrap();
                     }
                     views.tooltips.finish_frame(ui.ctx());
                 },
@@ -1303,8 +1309,7 @@ fn problems_viewport별_scroll은_독립적이며_제거와_slot_회수시_폐�
             },
             |ui| {
                 assert!(
-                    views
-                        .show_panel(ui, &slot, &store, &locale, &appearance)
+                    show_panel(views, ui, &slot, &store, &locale, &appearance)
                         .unwrap()
                         .is_empty()
                 );
@@ -2350,9 +2355,7 @@ fn problems_입력은_필터_가상행_접기_파일위치와_슬롯수명을_�
     assert!(views.is_open(&slot));
     assert!(!views.is_open(&other));
     let mut output = context.run_ui(input(Vec::new()), |ui| {
-        views
-            .show_panel(ui, &slot, &store, &locale, &appearance)
-            .unwrap();
+        show_panel(&mut views, ui, &slot, &store, &locale, &appearance).unwrap();
     });
     assert_eq!(views.panels[&slot].rows.len(), DIAGNOSTIC_COUNT + 3);
     let access = output.platform_output.accesskit_update.as_ref().unwrap();
@@ -2399,9 +2402,7 @@ fn problems_입력은_필터_가상행_접기_파일위치와_슬롯수명을_�
     output.textures_delta.clear();
     for pressed in [true, false] {
         output = context.run_ui(input(pointer(filter, pressed)), |ui| {
-            views
-                .show_panel(ui, &slot, &store, &locale, &appearance)
-                .unwrap();
+            show_panel(&mut views, ui, &slot, &store, &locale, &appearance).unwrap();
         });
         output.textures_delta.clear();
     }
@@ -2409,9 +2410,7 @@ fn problems_입력은_필터_가상행_접기_파일위치와_슬롯수명을_�
     assert_eq!(store.counts(), &[DIAGNOSTIC_COUNT, 1, 0, 0]);
     assert_eq!(views.panels[&slot].rows.len(), 2);
     output = context.run_ui(input(Vec::new()), |ui| {
-        views
-            .show_panel(ui, &slot, &store, &locale, &appearance)
-            .unwrap();
+        show_panel(&mut views, ui, &slot, &store, &locale, &appearance).unwrap();
     });
     let access = output.platform_output.accesskit_update.as_ref().unwrap();
     assert!(
@@ -2437,9 +2436,7 @@ fn problems_입력은_필터_가상행_접기_파일위치와_슬롯수명을_�
     let mut opened = Vec::new();
     for pressed in [true, false] {
         output = context.run_ui(input(pointer(warning, pressed)), |ui| {
-            opened = views
-                .show_panel(ui, &slot, &store, &locale, &appearance)
-                .unwrap();
+            opened = show_panel(&mut views, ui, &slot, &store, &locale, &appearance).unwrap();
         });
         output.textures_delta.clear();
     }
@@ -2467,9 +2464,7 @@ fn problems_입력은_필터_가상행_접기_파일위치와_슬롯수명을_�
         .1;
     for pressed in [true, false] {
         let mut output = context.run_ui(input(pointer(group, pressed)), |ui| {
-            views
-                .show_panel(ui, &slot, &store, &locale, &appearance)
-                .unwrap();
+            show_panel(&mut views, ui, &slot, &store, &locale, &appearance).unwrap();
         });
         output.textures_delta.clear();
     }

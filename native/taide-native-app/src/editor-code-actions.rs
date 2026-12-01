@@ -408,6 +408,19 @@ impl State {
         true
     }
 
+    /// Closes the menu `view` shows as [`Self::close`] does, without its token: a remounted editor
+    /// starts without the menu.
+    pub(crate) fn dismiss(&mut self, view: ViewId) {
+        if let Some((source, token)) = self
+            .entry
+            .as_ref()
+            .filter(|entry| entry.request.source == view || entry.request.owner == view)
+            .map(|entry| (entry.request.source, entry.request.token.as_u128()))
+        {
+            self.close(source, token);
+        }
+    }
+
     pub(crate) fn close(&mut self, view: ViewId, token: u128) {
         let Some(entry) = self.entry.as_mut().filter(|entry| {
             entry.request.source == view

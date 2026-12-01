@@ -18,6 +18,9 @@ pub trait ExplorerSearchSurfaces {
         explorer: &mut Self::Explorer,
         intents: &mut Vec<ShellIntent>,
     );
+    /// Paints what the render left for the host's shared caches (deferred icons), still inside the
+    /// boundary; those caches only take finished entries, so a panic here leaves them usable.
+    fn paint_deferred_explorer(&mut self, _explorer: &mut Self::Explorer) {}
     /// Puts the state back and applies the requests of a render that finished (or did not run).
     fn finish_explorer(
         &mut self,

@@ -244,14 +244,25 @@ impl SharedTerminal {
         self.2.set_paused(paused);
     }
 
+    /// Reads the session under its lock. The reader only borrows the state, so a panic in it (a
+    /// view painting the grid inside an error boundary) leaves the state whole: the lock is
+    /// released before the panic continues and stays unpoisoned for the output reader and the
+    /// remounted view.
     pub fn snapshot<R>(&self, read: impl FnOnce(Snapshot<'_>) -> R) -> AppResult<R> {
         let state = lock(&self.0)?;
-        Ok(read(Snapshot {
-            revision: state.revision,
-            phase: state.phase,
-            exit_code: state.exit_code,
-            core: &state.core,
-        }))
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            read(Snapshot {
+                revision: state.revision,
+                phase: state.phase,
+                exit_code: state.exit_code,
+                core: &state.core,
+            })
+        }));
+        drop(state);
+        match result {
+            Ok(value) => Ok(value),
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
 
     pub fn configure_cursor(&self, style: crate::CursorStyle) -> AppResult<bool> {
@@ -627,6 +638,28 @@ mod tests {
                 let _ = sender.try_send(());
             }
         }
+    }
+
+    #[test]
+    fn snapshot_reader의_panic은_잠금을_poison하지_않고_출력과_다음_snapshot을_유지한다() {
+        let terminal = SharedTerminal::new(
+            Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            Limits::default(),
+        )
+        .unwrap();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            terminal
+                .snapshot(|_| panic!("synthetic panic while painting the terminal grid"))
+                .unwrap()
+        }));
+        assert!(panicked.is_err());
+        assert!(!terminal.0.is_poisoned());
+        terminal.advance_with_delivery(b"after", &|_| true).unwrap();
+        assert_eq!(terminal.snapshot(|state| state.revision).unwrap(), 1);
     }
 
     #[test]

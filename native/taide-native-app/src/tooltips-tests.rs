@@ -164,6 +164,40 @@ fn tooltip_provider는_400ms와_300ms_skip을_공유하고_이동마다_deadline
 }
 
 #[test]
+fn tooltip_provider는_잠금을_쥔_panic_뒤에도_poison을_풀고_다음_frame과_다른_창에서_동작한다() {
+    let context = Context::default();
+    let provider = Provider::default();
+    frame(&context, &provider, 0.0, Vec::new(), [true; 2]);
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _locked = provider.0.lock().unwrap();
+        panic!("synthetic panic while the tooltip owner is locked");
+    }));
+    assert!(panicked.is_err());
+    assert!(provider.0.is_poisoned());
+    frame(&context, &provider, 0.0, moved(FIRST_RECT), [true; 2]);
+    assert!(!provider.0.is_poisoned());
+    assert_eq!(
+        frame(&context, &provider, AT_DELAY, Vec::new(), [true; 2]).open,
+        [true, false]
+    );
+    let other = Context::default();
+    let other_viewport = ViewportId::from_hash_of("native-tooltip-poison-other");
+    let other_frame = frame_input(
+        &other,
+        &provider,
+        egui::RawInput {
+            viewport_id: other_viewport,
+            viewports: std::iter::once((other_viewport, egui::ViewportInfo::default())).collect(),
+            time: Some(0.0),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN_SIZE)),
+            ..Default::default()
+        },
+        [true; 2],
+    );
+    assert_eq!(other_frame.open, [false; 2]);
+}
+
+#[test]
 fn tooltip_provider는_내용으로의_포인터_이동을_유지하고_외부_이동과_unmount에_회수한다() {
     const IN_GAP: f32 = 2.0;
     const OUTSIDE: f32 = 40.0;

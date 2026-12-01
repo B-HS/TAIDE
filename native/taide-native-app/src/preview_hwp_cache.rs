@@ -117,6 +117,13 @@ impl Cache {
         }
     }
 
+    /// Starts `tab` over on its first page, as a remounted preview does; the loaded source stays.
+    pub(crate) fn remount(&mut self, tab: &TabId) {
+        if let Some(view) = self.views.get_mut(tab) {
+            view.page = 0;
+        }
+    }
+
     pub fn change(&mut self, tab: &TabId, page: usize) -> bool {
         let Some(view) = self.views.get_mut(tab) else {
             return false;

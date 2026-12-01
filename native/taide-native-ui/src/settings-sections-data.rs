@@ -542,6 +542,56 @@ impl<T> Slot<T> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct SlotFetch {
+    generation: u64,
+    fetching: bool,
+    invalidated: bool,
+    observed_at: Option<Instant>,
+}
+
+trait FetchState {
+    fn fetch_state(&self) -> SlotFetch;
+    fn restore_fetch_state(&mut self, state: SlotFetch);
+}
+
+impl<T> FetchState for Slot<T> {
+    fn fetch_state(&self) -> SlotFetch {
+        SlotFetch {
+            generation: self.generation,
+            fetching: self.fetching,
+            invalidated: self.invalidated,
+            observed_at: self.observed_at,
+        }
+    }
+
+    fn restore_fetch_state(&mut self, state: SlotFetch) {
+        self.generation = state.generation;
+        self.fetching = state.fetching;
+        self.invalidated = state.invalidated;
+        self.observed_at = state.observed_at;
+    }
+}
+
+/// What [`Data::checkpoint`] noted for [`Data::restore`].
+pub struct Checkpoint {
+    requests: usize,
+    busy: BTreeMap<Busy, usize>,
+    hooks_busy: BTreeMap<(HookTarget, HookChange), usize>,
+    ai_token_saving: Option<(AiProviderId, u64)>,
+    ai_token_sequence: u64,
+    omlx_base_url: Option<Option<String>>,
+    is_reloading_plugins: bool,
+    is_installing_plugin: bool,
+    is_extracting_vsix: bool,
+    pick: Option<PickPurpose>,
+    vsix_ticket: u64,
+    owner_ticket: u64,
+    remote_access: Option<bool>,
+    slots: Vec<SlotFetch>,
+    hooks: BTreeMap<HookTarget, SlotFetch>,
+}
+
 /// Host-backed Settings data shared by every Settings owner of the application.
 #[derive(Default)]
 pub struct Data {
@@ -854,6 +904,91 @@ impl Data {
 
     pub fn take_requests(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.requests)
+    }
+
+    /// Notes what a Settings paint may change: the queued requests, busy marks, tickets and the
+    /// fetch state of every query, without the fetched values.
+    pub fn checkpoint(&self) -> Checkpoint {
+        Checkpoint {
+            requests: self.requests.len(),
+            busy: self.busy.clone(),
+            hooks_busy: self.hooks_busy.clone(),
+            ai_token_saving: self.ai_token_saving,
+            ai_token_sequence: self.ai_token_sequence,
+            omlx_base_url: self.omlx_base_url.clone(),
+            is_reloading_plugins: self.is_reloading_plugins,
+            is_installing_plugin: self.is_installing_plugin,
+            is_extracting_vsix: self.is_extracting_vsix,
+            pick: self.pick,
+            vsix_ticket: self.vsix_ticket,
+            owner_ticket: self.owner_ticket,
+            remote_access: self.remote_access,
+            slots: self.slots().map(|slot| slot.fetch_state()).collect(),
+            hooks: self
+                .hooks
+                .iter()
+                .map(|(target, slot)| (target.clone(), slot.fetch_state()))
+                .collect(),
+        }
+    }
+
+    /// Takes back what a panicked Settings paint changed since `checkpoint`: its requests are
+    /// never sent, so the actions it started and the fetches it began are not left busy. Values
+    /// already fetched stay, and one the paint let expire is fetched again by the next observer.
+    pub fn restore(&mut self, checkpoint: Checkpoint) {
+        self.requests.truncate(checkpoint.requests);
+        self.busy = checkpoint.busy;
+        self.hooks_busy = checkpoint.hooks_busy;
+        self.ai_token_saving = checkpoint.ai_token_saving;
+        self.ai_token_sequence = checkpoint.ai_token_sequence;
+        self.omlx_base_url = checkpoint.omlx_base_url;
+        self.is_reloading_plugins = checkpoint.is_reloading_plugins;
+        self.is_installing_plugin = checkpoint.is_installing_plugin;
+        self.is_extracting_vsix = checkpoint.is_extracting_vsix;
+        self.pick = checkpoint.pick;
+        self.vsix_ticket = checkpoint.vsix_ticket;
+        self.owner_ticket = checkpoint.owner_ticket;
+        self.remote_access = checkpoint.remote_access;
+        for (state, slot) in checkpoint.slots.into_iter().zip(self.slots_mut()) {
+            slot.restore_fetch_state(state);
+        }
+        self.hooks
+            .retain(|target, _| checkpoint.hooks.contains_key(target));
+        for (target, state) in checkpoint.hooks {
+            if let Some(slot) = self.hooks.get_mut(&target) {
+                slot.restore_fetch_state(state);
+            }
+        }
+    }
+
+    fn slots(&self) -> impl Iterator<Item = &dyn FetchState> {
+        [
+            &self.lsp_servers as &dyn FetchState,
+            &self.ai_tokens,
+            &self.plugins,
+            &self.sync,
+            &self.remote,
+            &self.cli,
+        ]
+        .into_iter()
+        .chain(self.ai_models.iter().map(|slot| slot as &dyn FetchState))
+    }
+
+    fn slots_mut(&mut self) -> impl Iterator<Item = &mut dyn FetchState> {
+        [
+            &mut self.lsp_servers as &mut dyn FetchState,
+            &mut self.ai_tokens,
+            &mut self.plugins,
+            &mut self.sync,
+            &mut self.remote,
+            &mut self.cli,
+        ]
+        .into_iter()
+        .chain(
+            self.ai_models
+                .iter_mut()
+                .map(|slot| slot as &mut dyn FetchState),
+        )
     }
 
     pub fn record_progress(&mut self, server: LspServerId, progress: Progress) {

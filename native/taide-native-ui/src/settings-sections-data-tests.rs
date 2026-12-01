@@ -81,6 +81,40 @@ fn 조회는_mount와_신선도와_무효화에서만_다시_요청한다() {
 }
 
 #[test]
+fn restore는_panic난_그리기가_시작한_조회와_동작을_보내지_않고_진행표시를_되돌린다() {
+    let mut data = Data::default();
+    let start = Instant::now();
+    data.observe(Query::Plugins, true, start);
+    let queued = data.take_requests();
+    assert_eq!(queued.len(), 1);
+    data.observe(Query::CliStatus, true, start);
+    let checkpoint = data.checkpoint();
+    data.observe(Query::AiTokens, true, start);
+    data.observe(Query::HooksStatus(user_target()), true, start);
+    data.reload_plugins();
+    data.change_hooks(user_target(), HookChange::Install);
+    data.request_pick(PickPurpose::PluginArchive);
+    let ticket = data.next_owner();
+    assert!(data.is_reloading_plugins());
+    assert!(data.is_changing_hooks(&user_target(), HookChange::Install));
+
+    data.restore(checkpoint);
+    assert_eq!(fetches(&mut data), vec![(Query::CliStatus, 1)]);
+    assert!(!data.is_reloading_plugins());
+    assert!(!data.is_changing_hooks(&user_target(), HookChange::Install));
+    assert!(data.take_pick().is_none());
+    assert_eq!(data.next_owner(), ticket);
+    assert!(matches!(data.hooks_status(&user_target()), Status::Pending));
+    data.observe(Query::AiTokens, true, start);
+    data.observe(Query::HooksStatus(user_target()), true, start);
+    data.observe(Query::Plugins, true, start);
+    assert_eq!(
+        fetches(&mut data),
+        vec![(Query::AiTokens, 1), (Query::HooksStatus(user_target()), 1)]
+    );
+}
+
+#[test]
 fn 실패와_늦은_세대와_gc는_원본_query_수명을_따른다() {
     let mut data = Data::default();
     let start = Instant::now();

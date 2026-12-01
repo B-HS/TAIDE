@@ -1722,24 +1722,56 @@ impl AppSurfaces<'_> {
         }
         let settings = self.services.state.settings.read().clone();
         let is_perf_enabled = self.settings_views.sections_data().is_perf_enabled();
-        let output = self.settings_views.show_with_host(
-            ui,
-            crate::settings_view::Owner {
-                project: project.clone(),
-                pane: pane.clone(),
-                tab: tab.id.clone(),
-            },
-            &settings,
-            self.locale,
-            self.settings_appearance,
-            crate::settings_view::sections_view::Host {
-                format_time: crate::settings_sync_time::format_system_time,
-                projects: self.open_projects,
-                is_macos: cfg!(target_os = "macos"),
-                is_dev_build: cfg!(debug_assertions),
-                is_perf_enabled,
-            },
-        );
+        let owner = crate::settings_view::Owner {
+            project: project.clone(),
+            pane: pane.clone(),
+            tab: tab.id.clone(),
+        };
+        let prepared = match self.settings_views.prepare(ui, &owner, &settings) {
+            Ok(prepared) => prepared,
+            Err(output) => {
+                self.apply_settings_tab(output, project, intents);
+                return;
+            }
+        };
+        let checkpoint = self.settings_views.sections_data().checkpoint();
+        let rect = ui.available_rect_before_wrap();
+        let mut stage = self.area_stage();
+        let views = &mut *self.settings_views;
+        let (locale, appearance, projects) =
+            (self.locale, self.settings_appearance, self.open_projects);
+        let painted = crate::domains::editor::PaintStage::paint(&mut stage, ui, rect, |ui| {
+            views.paint_with_host(
+                ui,
+                owner.clone(),
+                &settings,
+                locale,
+                appearance,
+                crate::settings_view::sections_view::Host {
+                    format_time: crate::settings_sync_time::format_system_time,
+                    projects,
+                    is_macos: cfg!(target_os = "macos"),
+                    is_dev_build: cfg!(debug_assertions),
+                    is_perf_enabled,
+                },
+            )
+        });
+        let Some(mut output) = painted else {
+            self.settings_views.discard(&owner, checkpoint);
+            self.apply_settings_tab(prepared, project, intents);
+            return;
+        };
+        output.load = prepared.load;
+        output.resources = prepared.resources;
+        self.apply_settings_tab(output, project, intents);
+    }
+
+    fn apply_settings_tab(
+        &mut self,
+        output: crate::settings_view::Output,
+        project: &ProjectId,
+        intents: &mut Vec<ShellIntent>,
+    ) {
         self.tooltips
             .show_triggers(&output.tooltips, self.tooltip_appearance);
         if let Some(request) = output.load {
@@ -1829,25 +1861,30 @@ impl AppSurfaces<'_> {
         }
         if let Some(document) = self.app_file_views.document(&owner) {
             self.show_document(ui, pane, tab, document, None, intents);
-        } else {
-            let rect = ui.available_rect_before_wrap();
-            ui.painter()
-                .rect_filled(rect, 0.0, self.editor.appearance.background);
-            if self.app_file_views.failed(&owner) {
+            return;
+        }
+        let rect = ui.available_rect_before_wrap();
+        let failed = self.app_file_views.failed(&owner);
+        let background = self.editor.appearance.background;
+        let error = self.banner_appearance.error;
+        let locale = self.locale;
+        crate::domains::editor::PaintStage::paint(&mut self.area_stage(), ui, rect, |ui| {
+            ui.painter().rect_filled(rect, 0.0, background);
+            if failed {
                 ui.allocate_ui_with_layout(
                     rect.size(),
                     egui::Layout::centered_and_justified(egui::Direction::TopDown),
                     |ui| {
                         ui.colored_label(
-                            self.banner_appearance.error,
-                            presentation::message(self.locale, "editor.openFailed", &[]),
+                            error,
+                            presentation::message(locale, "editor.openFailed", &[]),
                         );
                     },
                 );
             } else {
                 ui.allocate_rect(rect, egui::Sense::hover());
             }
-        }
+        });
     }
 }
 

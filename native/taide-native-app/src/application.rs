@@ -1778,6 +1778,9 @@ impl NativeApplication {
             && self.saving_missing_draft.is_none()
             && self.saving_untitled.is_none()
             && self.pending_disk_choice.is_none();
+        let root_boundary = self.shell.root_boundary();
+        let is_root_failed =
+            taide_native_ui::error_boundary::is_fallback_shown(&context, root_boundary);
         let viewport = context.viewport_id();
         let pass = context.cumulative_frame_nr();
         let palette_focus = self
@@ -1804,6 +1807,7 @@ impl NativeApplication {
                         }))
             });
         if is_enabled
+            && !is_root_failed
             && !self.commands_state.keybindings.is_capturing()
             && context.input(|input| input.raw.focused)
             && let Err(error) = self
@@ -2026,50 +2030,59 @@ impl NativeApplication {
         };
         let mut intents = ui
             .add_enabled_ui(
-                is_enabled
-                    && !self.commands_state.keybindings.is_open()
-                    && !self.commands_state.palette.is_open(),
+                is_root_failed
+                    || is_enabled
+                        && !self.commands_state.keybindings.is_open()
+                        && !self.commands_state.palette.is_open(),
                 |ui| self.shell.show(ui, &snapshot, &mut surfaces),
             )
             .inner;
+        let is_root_shown = !is_root_failed
+            && !taide_native_ui::error_boundary::is_fallback_shown(&context, root_boundary);
+        if !is_root_shown {
+            taide_native_ui::ui_dialog::unmount_undrawn(&context);
+        }
         self.close_explorer_search_discarded_delete(&explorer_output.discarded_explorers);
         if matches!(self.shell.scope, WindowScope::Main) {
-            self.shell_state.zen_hint.show(
-                ui,
-                ui.max_rect(),
-                snapshot.shell.window_chrome.zen,
-                Instant::now(),
-                &self.shell_state.zen_hint_colors,
-                (
-                    &presentation::message(&self.locale, "zen.hint", &[]),
-                    &presentation::message(&self.locale, "zen.hintExit", &[]),
-                ),
-            );
-            let window = ui.max_rect();
-            if crate::file_drop::is_hovering(&context)
-                || self.preview_state.web_views.drags().is_hovering()
-            {
-                if let Err(error) = crate::file_drop::paint_overlay(
+            taide_native_ui::error_boundary::catch_outside(&context, root_boundary, || {
+                self.shell_state.zen_hint.show(
                     ui,
-                    window,
-                    &self.shell_state.file_drop_colors,
-                    &presentation::message(&self.locale, "app.dropToOpen", &[]),
-                    &mut self.explorer_search_state.navigation_icons,
-                ) {
-                    self.failure_log.warn(format!(
-                        "native file drop overlay failed: {:?}",
-                        error.kind()
-                    ));
-                }
-                for banner in
-                    crate::status_error_banner::layer_ids(self.settings_state.presentation_failures)
+                    ui.max_rect(),
+                    snapshot.shell.window_chrome.zen,
+                    Instant::now(),
+                    &self.shell_state.zen_hint_colors,
+                    (
+                        &presentation::message(&self.locale, "zen.hint", &[]),
+                        &presentation::message(&self.locale, "zen.hintExit", &[]),
+                    ),
+                );
+                let window = ui.max_rect();
+                if crate::file_drop::is_hovering(&context)
+                    || self.preview_state.web_views.drags().is_hovering()
                 {
-                    context.set_sublayer(crate::file_drop::overlay_layer(), banner);
+                    if let Err(error) = crate::file_drop::paint_overlay(
+                        ui,
+                        window,
+                        &self.shell_state.file_drop_colors,
+                        &presentation::message(&self.locale, "app.dropToOpen", &[]),
+                        &mut self.explorer_search_state.navigation_icons,
+                    ) {
+                        self.failure_log.warn(format!(
+                            "native file drop overlay failed: {:?}",
+                            error.kind()
+                        ));
+                    }
+                    for banner in crate::status_error_banner::layer_ids(
+                        self.settings_state.presentation_failures,
+                    ) {
+                        context.set_sublayer(crate::file_drop::overlay_layer(), banner);
+                    }
                 }
-            }
+            });
             let mut paths = crate::file_drop::dropped_paths(&context);
             paths.extend(self.preview_state.web_views.drags().take_dropped());
-            if !paths.is_empty()
+            if is_root_shown
+                && !paths.is_empty()
                 && self.closing.is_none()
                 && !self.is_exit_ready
                 && !self.services.state.is_shutting_down()
@@ -2082,25 +2095,29 @@ impl NativeApplication {
                 ));
             }
         }
-        match crate::status_error_banner::show(
-            &context,
-            self.settings_state.presentation_failures,
-            self.settings_state
-                .preview_theme
-                .as_ref()
-                .unwrap_or(&self.settings_state.resolved_theme),
-            &self.locale,
-            &mut self.explorer_search_state.explorer_icons,
-            is_enabled
-                && !self.commands_state.keybindings.is_open()
-                && !self.commands_state.palette.is_open(),
-        ) {
-            Ok(true) => {
+        let banner =
+            taide_native_ui::error_boundary::catch_outside(&context, root_boundary, || {
+                crate::status_error_banner::show(
+                    &context,
+                    self.settings_state.presentation_failures,
+                    self.settings_state
+                        .preview_theme
+                        .as_ref()
+                        .unwrap_or(&self.settings_state.resolved_theme),
+                    &self.locale,
+                    &mut self.explorer_search_state.explorer_icons,
+                    is_enabled
+                        && !self.commands_state.keybindings.is_open()
+                        && !self.commands_state.palette.is_open(),
+                )
+            });
+        match banner {
+            Some(Ok(true)) => {
                 self.settings_state.presentation_refresh.retry();
                 context.request_repaint();
             }
-            Ok(false) => {}
-            Err(error) => self.failure_log.warn(format!(
+            Some(Ok(false)) | None => {}
+            Some(Err(error)) => self.failure_log.warn(format!(
                 "native status error banner failed: {:?}",
                 error.kind()
             )),
@@ -2139,7 +2156,8 @@ impl NativeApplication {
         );
         self.finish_terminal_agent_frame(&context);
         if is_enabled && !self.shell_state.system_usage.detail_open {
-            if !self.commands_state.keybindings.is_capturing()
+            if is_root_shown
+                && !self.commands_state.keybindings.is_capturing()
                 && context.input(|input| input.raw.focused)
             {
                 let scope = crate::keymap::Context {
@@ -2289,9 +2307,10 @@ impl NativeApplication {
         if context.viewport_id() == frame_pass.overlay {
             self.show_overlays(&context, frame, &snapshot, &command_context, is_enabled);
         } else {
-            self.tooltips.finish_frame(&context);
+            self.finish_tooltips(&context);
         }
         if matches!(self.shell.scope, WindowScope::Main)
+            && is_root_shown
             && crate::zen::escape(
                 &context,
                 snapshot.shell.window_chrome.zen,
@@ -2331,10 +2350,21 @@ impl NativeApplication {
     ) {
         self.show_shell_usage_detail(context);
         self.show_commands_overlays(context, snapshot, command_context, is_enabled);
-        self.tooltips.finish_frame(context);
+        self.finish_tooltips(context);
         self.show_explorer_search_delete_dialog(context);
         self.tab_close_dialog(context, frame);
         self.show_shell_dialogs(context, snapshot);
+    }
+
+    fn finish_tooltips(&self, context: &egui::Context) {
+        let root = self.shell.root_boundary();
+        if taide_native_ui::error_boundary::is_fallback_shown(context, root) {
+            self.tooltips.finish_frame(context);
+            return;
+        }
+        taide_native_ui::error_boundary::catch_outside(context, root, || {
+            self.tooltips.finish_frame(context)
+        });
     }
 
     fn finish_frame(
@@ -2359,15 +2389,26 @@ impl NativeApplication {
         );
         let toast_position = self.services.state.settings.read().toast_position.clone();
         let toast_enabled = self.toast_interaction_enabled();
-        if let Err(error) = self.toasts.main().show(
+        let theme = self.toast_theme;
+        let shown = taide_native_ui::error_boundary::catch_outside(
             context,
-            self.toast_theme,
-            &toast_position,
-            Instant::now(),
-            toast_enabled,
-        ) {
-            self.failure_log
-                .warn(format!("native toast layer failed: {:?}", error.kind()));
+            self.shell.root_boundary(),
+            || {
+                self.toasts.main().show(
+                    context,
+                    theme,
+                    &toast_position,
+                    Instant::now(),
+                    toast_enabled,
+                )
+            },
+        );
+        match shown {
+            Some(Ok(_)) => {}
+            Some(Err(error)) => self
+                .failure_log
+                .warn(format!("native toast layer failed: {:?}", error.kind())),
+            None => drop(self.toasts.main().take_actions()),
         }
         self.run_toast_actions();
         self.fulfill_view_states();
@@ -2863,6 +2904,11 @@ impl ShellSurfaces for AppSurfaces<'_> {
         self.system_usage.detail_open = false;
     }
     fn status_bar(&self, ui: &mut Ui, _: Option<&ProjectId>, output: &mut StatusBarOutput) {
+        #[cfg(feature = "inspection")]
+        crate::domains::editor::arm_manual_paint_panic(
+            ui.ctx(),
+            taide_native_ui::error_boundary::Region::StatusBar.label_key(),
+        );
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = crate::lsp::status::ITEM_GAP;
             if self.status_ready.problems {
@@ -2946,37 +2992,41 @@ impl ShellSurfaces for AppSurfaces<'_> {
                 );
             });
         });
+        #[cfg(any(test, feature = "inspection"))]
+        taide_native_ui::error_boundary::paint_point(ui.ctx());
     }
 }
 
 impl AppSurfaces<'_> {
     fn show_unavailable_tab(&mut self, ui: &mut Ui, tab: &Tab) {
         let rect = ui.available_rect_before_wrap();
-        ui.painter()
-            .rect_filled(rect, 0.0, self.editor.appearance.background);
-        ui.allocate_ui_with_layout(
-            rect.size(),
-            egui::Layout::centered_and_justified(egui::Direction::TopDown),
-            |ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(format!(
-                            "{}\n{}",
-                            tab.title,
-                            presentation::message(self.locale, "tab.contentUnavailable", &[])
-                        ))
-                        .size(UNAVAILABLE_TAB_FONT_SIZE)
-                        .color(
-                            self.editor
-                                .appearance
-                                .foreground
-                                .gamma_multiply(UNAVAILABLE_TAB_TEXT_OPACITY),
-                        ),
-                    )
-                    .halign(egui::Align::Center),
-                );
-            },
-        );
+        let appearance = &self.editor.appearance;
+        let locale = self.locale;
+        crate::domains::editor::PaintStage::paint(&mut self.area_stage(), ui, rect, |ui| {
+            ui.painter().rect_filled(rect, 0.0, appearance.background);
+            ui.allocate_ui_with_layout(
+                rect.size(),
+                egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!(
+                                "{}\n{}",
+                                tab.title,
+                                presentation::message(locale, "tab.contentUnavailable", &[])
+                            ))
+                            .size(UNAVAILABLE_TAB_FONT_SIZE)
+                            .color(
+                                appearance
+                                    .foreground
+                                    .gamma_multiply(UNAVAILABLE_TAB_TEXT_OPACITY),
+                            ),
+                        )
+                        .halign(egui::Align::Center),
+                    );
+                },
+            );
+        });
     }
 }
 

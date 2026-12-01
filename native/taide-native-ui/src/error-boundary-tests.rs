@@ -3,6 +3,7 @@ use egui::{RawInput, ViewportId, ViewportInfo, pos2, vec2};
 
 const SCREEN: [f32; 2] = [400.0, 300.0];
 const AUXILIARY: &str = "synthetic-auxiliary-window";
+const OVERLAY_OUTPUT: u8 = 7;
 const COLORS: FallbackColors = FallbackColors {
     background: Color32::BLACK,
     foreground: Color32::WHITE,
@@ -68,4 +69,101 @@ fn reset_viewport는_그_창의_fallback만_지우고_다른_창은_유지한다
 
     reset_viewport(&context, auxiliary);
     assert_eq!(render(&context, auxiliary), Seen::Shown);
+}
+
+#[test]
+fn paint_point는_가장_안쪽_경계의_주입만_그_자리에서_터뜨리고_뒤의_출력과_바깥_경계를_남긴다() {
+    let context = egui::Context::default();
+    let inner = egui::Id::new("synthetic-inner-instance");
+    let mut outer_seen = Vec::new();
+    let mut inner_seen = Vec::new();
+    let mut after_point = Vec::new();
+    for armed in [false, true, false] {
+        if armed {
+            inject_paint_panic(&context, Region::SidebarPanel, inner);
+            inject_paint_panic(&context, Region::App, egui::Id::NULL);
+        }
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            let rect = ui.max_rect();
+            let outer = show(ui, rect, Region::App, COLORS, &|key| key.to_owned(), |ui| {
+                let inner = show_instance(
+                    ui,
+                    rect,
+                    (Region::SidebarPanel, inner),
+                    COLORS,
+                    &|key| key.to_owned(),
+                    |ui| {
+                        paint_point(ui.ctx());
+                        after_point.push(armed);
+                    },
+                );
+                inner_seen.push(match inner {
+                    Outcome::Shown(()) => Seen::Shown,
+                    Outcome::Caught => Seen::Caught,
+                    Outcome::Fallback => Seen::Fallback,
+                });
+            });
+            outer_seen.push(matches!(outer, Outcome::Shown(())));
+        });
+        output.textures_delta.clear();
+    }
+    assert!(!after_point.contains(&true));
+    assert_eq!(inner_seen.first(), Some(&Seen::Shown));
+    assert!(inner_seen.contains(&Seen::Caught));
+    assert_eq!(inner_seen.last(), Some(&Seen::Fallback));
+    assert!(outer_seen.iter().all(|shown| *shown));
+    assert_eq!(
+        context.data_mut(|data| {
+            data.remove_temp::<bool>(egui::Id::new((
+                PAINT_INJECTION_KEY,
+                Region::App,
+                egui::Id::NULL,
+            )))
+        }),
+        Some(true)
+    );
+}
+
+#[test]
+fn catch_outside는_panic을_그_경계의_실패로_기록해_같은_frame_다음_pass부터_fallback을_그리고_fallback_동안_건너뛰며_uncaught는_전파한다()
+ {
+    let context = egui::Context::default();
+    let root = (Region::App, egui::Id::NULL);
+    let mut passes = Vec::new();
+    for should_panic in [false, true, false] {
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            let rect = ui.max_rect();
+            let shown = match show_instance(ui, rect, root, COLORS, &|key| key.to_owned(), |_| ()) {
+                Outcome::Shown(()) => Seen::Shown,
+                Outcome::Caught => Seen::Caught,
+                Outcome::Fallback => Seen::Fallback,
+            };
+            let mut is_painted = false;
+            let painted = catch_outside(ui.ctx(), root, || {
+                is_painted = true;
+                assert!(!should_panic, "synthetic overlay panic");
+                OVERLAY_OUTPUT
+            });
+            passes.push((should_panic, shown, is_painted, painted));
+        });
+        output.textures_delta.clear();
+    }
+    assert_eq!(
+        passes,
+        [
+            (false, Seen::Shown, true, Some(OVERLAY_OUTPUT)),
+            (true, Seen::Shown, true, None),
+            (true, Seen::Fallback, false, None),
+            (false, Seen::Fallback, false, None),
+        ]
+    );
+    assert!(is_fallback_shown(&context, root));
+    let other = (Region::App, egui::Id::new("synthetic-uncaught-window"));
+    let escaped = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        catch_outside(&context, other, || {
+            uncaught(|| panic!("synthetic host panic"))
+        })
+    }));
+    assert!(escaped.is_err_and(|payload| is_uncaught(&*payload)));
+    assert!(!is_fallback_shown(&context, other));
 }

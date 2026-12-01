@@ -247,6 +247,13 @@ impl Cache {
         Some(selected.min(outline.slides.len().checked_sub(1)?))
     }
 
+    /// Starts `tab` over on its first slide, as a remounted preview does; the outline stays.
+    pub(crate) fn remount(&mut self, tab: &TabId) {
+        if let Some(view) = self.views.get_mut(tab) {
+            view.selected = 0;
+        }
+    }
+
     pub fn select(&mut self, tab: &TabId, index: usize) -> bool {
         if self
             .outline(tab)

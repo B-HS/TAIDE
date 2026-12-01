@@ -1,6 +1,6 @@
 use egui::{Color32, Rect, Ui};
 use taide_model::ids::{PaneId, ProjectId, ShellSlotId};
-use taide_model::layout::Tab;
+use taide_model::layout::{PaneNode, Tab};
 
 use crate::commands::ShellIntent;
 use crate::error_boundary::FallbackColors;
@@ -16,7 +16,24 @@ pub struct EditorArea {
 
 pub trait EditorSurfaces {
     fn problems_open(&self, slot: &ShellSlotId) -> bool;
+    /// Paints the slot's problems panel inside the project's editor area boundary; what it asks
+    /// for waits for [`Self::finish_editor_area`].
     fn problems_panel(&mut self, ui: &mut Ui, project: &ProjectId, slot: &ShellSlotId);
+    /// The project's editor area (`project-shell.tsx` 156, `auxiliary-window-shell.tsx` 138: tab
+    /// bars, pane tree, tab contents and problems panel) of a shell slot, or of an auxiliary window
+    /// when `slot` is `None`, painted without a panic: applies what its problems panel asked for.
+    fn finish_editor_area(&mut self, _project: &ProjectId, _slot: Option<&ShellSlotId>) {}
+    /// The editor area's paint panicked: what its problems panel asked for is dropped, and the
+    /// widgets under `root` (the problems panel's filters, every pane's editor widgets and tab
+    /// content view state) start over like the remount after the original boundary's retry.
+    fn discard_editor_area(
+        &mut self,
+        _context: &egui::Context,
+        _project: &ProjectId,
+        _slot: Option<&ShellSlotId>,
+        _root: &PaneNode,
+    ) {
+    }
     /// Starts the pane's [`Self::tab_content`] for `area`. A text editor there applies its
     /// keyboard, IME and command edits before the boundary and only paints inside it.
     fn begin_editor_region(&mut self, project: &ProjectId, pane: &PaneId, area: EditorArea);

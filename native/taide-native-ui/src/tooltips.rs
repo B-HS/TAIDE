@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::egui::{
     self, Color32, Context, Event, FontId, Id, Pos2, Rect, Response, Stroke, ViewportId,
@@ -538,9 +538,20 @@ impl Viewport {
 }
 
 impl Provider {
+    /// Every window shares this owner, and a panic while it is locked would poison it for all of
+    /// them. Each trigger record is refreshed or dropped by the next pass of its window, so what a
+    /// panicked pass left half done costs at most one tooltip's open state, and the poison is
+    /// cleared instead.
+    fn viewports(&self) -> MutexGuard<'_, HashMap<ViewportId, Viewport>> {
+        self.0.lock().unwrap_or_else(|poisoned| {
+            self.0.clear_poison();
+            poisoned.into_inner()
+        })
+    }
+
     #[cfg(feature = "inspection")]
     pub fn inspection_open(&self, context: &Context) -> Vec<(Id, Rect)> {
-        let viewports = self.0.lock().expect("native tooltip owner is available");
+        let viewports = self.viewports();
         let Some(viewport) = viewports.get(&context.viewport_id()) else {
             return Vec::new();
         };
@@ -585,7 +596,7 @@ impl Provider {
         appearance: &Appearance,
         is_controlled: bool,
     ) {
-        let mut viewports = self.0.lock().expect("native tooltip owner is available");
+        let mut viewports = self.viewports();
         let viewport = viewports.get_mut(&response.ctx.viewport_id()).unwrap();
         viewport.pending.push(Pending {
             response: response.clone(),
@@ -609,7 +620,7 @@ impl Provider {
             return;
         }
         let motion = {
-            let mut viewports = self.0.lock().expect("native tooltip owner is available");
+            let mut viewports = self.viewports();
             let viewport = viewports.get_mut(&response.ctx.viewport_id()).unwrap();
             let is_open = viewport.open == Some(response.id);
             let widget = viewport.widgets.get_mut(&response.id).unwrap();
@@ -641,7 +652,7 @@ impl Provider {
         let layer =
             egui::LayerId::new(egui::Order::Tooltip, tooltip_id(&response.ctx, response.id));
         response.ctx.register_dismissal_layer(layer.id);
-        let mut viewports = self.0.lock().expect("native tooltip owner is available");
+        let mut viewports = self.viewports();
         let viewport = viewports.get_mut(&response.ctx.viewport_id()).unwrap();
         viewport.layers.insert(layer, viewport.pass);
     }
@@ -895,15 +906,9 @@ impl Provider {
     pub fn begin_frame(&self, context: &Context) {
         let id = context.viewport_id();
         let pass = context.cumulative_pass_nr();
-        if self
-            .0
-            .lock()
-            .expect("native tooltip owner is available")
-            .get(&id)
-            .is_some_and(|viewport| {
-                viewport.context == *context && viewport.pass == pass && viewport.prepared
-            })
-        {
+        if self.viewports().get(&id).is_some_and(|viewport| {
+            viewport.context == *context && viewport.pass == pass && viewport.prepared
+        }) {
             return;
         }
         let (now, events, pointer, live, window_focused, available) = context.input(|input| {
@@ -924,7 +929,7 @@ impl Provider {
         });
         let dismissal_layers = context.dismissal_layers();
         let clicked = context.interaction_snapshot(|interaction| interaction.clicked);
-        let mut viewports = self.0.lock().expect("native tooltip owner is available");
+        let mut viewports = self.viewports();
         let mut released = Vec::new();
         viewports.retain(|id, viewport| {
             if live.contains(id) {
@@ -1029,7 +1034,7 @@ impl Provider {
     /// tooltips: open tooltips close at once and the next one waits the full open delay.
     pub fn reset_viewport(&self, context: &Context) {
         let (layers, widgets) = {
-            let mut viewports = self.0.lock().expect("native tooltip owner is available");
+            let mut viewports = self.viewports();
             let Some(viewport) = viewports.get_mut(&context.viewport_id()) else {
                 return;
             };
@@ -1064,7 +1069,7 @@ impl Provider {
 
     pub fn finish_frame(&self, context: &Context) {
         let pending = {
-            let mut viewports = self.0.lock().expect("native tooltip owner is available");
+            let mut viewports = self.viewports();
             let Some(viewport) = viewports.get_mut(&context.viewport_id()) else {
                 return;
             };
@@ -1082,7 +1087,7 @@ impl Provider {
             })
             .collect::<Vec<_>>();
         {
-            let mut viewports = self.0.lock().expect("native tooltip owner is available");
+            let mut viewports = self.viewports();
             let viewport = viewports.get_mut(&context.viewport_id()).unwrap();
             for id in scrolled {
                 let Some(widget) = viewport.widgets.get(&id) else {
@@ -1102,7 +1107,7 @@ impl Provider {
         for pending in pending {
             self.render_pending(pending);
         }
-        let mut viewports = self.0.lock().expect("native tooltip owner is available");
+        let mut viewports = self.viewports();
         let Some(viewport) = viewports.get_mut(&context.viewport_id()) else {
             return;
         };
@@ -1172,7 +1177,7 @@ impl Provider {
                 .collect::<Vec<_>>()
         });
         let dismissal_id = tooltip_id(&response.ctx, response.id);
-        let mut viewports = self.0.lock().expect("native tooltip owner is available");
+        let mut viewports = self.viewports();
         let viewport = viewports.get_mut(&response.ctx.viewport_id()).unwrap();
         if !response.enabled() {
             viewport.close(response.id);
@@ -1452,7 +1457,7 @@ impl Provider {
 
     fn content_with_arrow(&self, response: &Response, content: Option<Painted>) {
         let removed = {
-            let mut viewports = self.0.lock().expect("native tooltip owner is available");
+            let mut viewports = self.viewports();
             let Some(widget) = viewports
                 .get_mut(&response.ctx.viewport_id())
                 .and_then(|viewport| viewport.widgets.get_mut(&response.id))

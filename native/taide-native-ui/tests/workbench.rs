@@ -148,6 +148,14 @@ struct Surfaces {
     editor_regions: Vec<(&'static str, PaneId, egui::Id)>,
     panicking_text: Option<&'static str>,
     is_tab_content_panicking: bool,
+    editor_areas: Vec<(&'static str, Option<ShellSlotId>)>,
+    is_problems_panicking: bool,
+    is_status_prepare_panicking: bool,
+    is_deferred_explorer_panicking: bool,
+    deferred_explorers: usize,
+    is_rail_icon_panicking: bool,
+    is_rail_tooltip_panicking: bool,
+    rail_icon_passes: Vec<usize>,
 }
 
 enum ExplorerRecord {
@@ -171,6 +179,11 @@ impl ShellSurfaces for Surfaces {
         icon: RailIcon<'_>,
         color: Color32,
     ) {
+        if self.is_rail_icon_panicking {
+            panic!("synthetic rail icon panic");
+        }
+        self.rail_icon_passes
+            .push(painter.ctx().current_pass_index());
         self.rail_icons
             .push((format!("{icon:?}"), rect, color, painter.opacity()));
     }
@@ -185,6 +198,11 @@ impl ShellSurfaces for Surfaces {
     }
     fn text_with_args(&self, key: &str, arguments: &[(&str, &str)]) -> String {
         format!("{key}: {arguments:?}")
+    }
+    fn prepare_status_bar(&mut self, _: &egui::Context) {
+        if self.is_status_prepare_panicking {
+            panic!("synthetic status bar prepare panic");
+        }
     }
     fn status_bar(
         &self,
@@ -213,6 +231,12 @@ impl ShellSurfaces for Surfaces {
         align: egui::RectAlign,
         lines: Vec<TooltipLine>,
     ) {
+        if self.is_rail_tooltip_panicking
+            && window_body().contains_rect(response.rect)
+            && response.rect.right() <= PROJECT_RAIL_WIDTH
+        {
+            panic!("synthetic rail tooltip panic");
+        }
         self.tooltips.push((response.rect, align, lines.clone()));
         egui_tooltip(self, response, align, &lines);
     }
@@ -256,6 +280,12 @@ impl ExplorerSearchSurfaces for Surfaces {
                 ui.label("test-only auxiliary explorer");
                 ui.allocate_space(ui.available_size());
             }
+        }
+    }
+    fn paint_deferred_explorer(&mut self, _: &mut Option<ExplorerRecord>) {
+        self.deferred_explorers += 1;
+        if self.is_deferred_explorer_panicking {
+            panic!("synthetic deferred explorer paint panic");
         }
     }
     fn finish_explorer(
@@ -303,6 +333,21 @@ impl EditorSurfaces for Surfaces {
         self.problems
             .push((slot.clone(), ui.available_rect_before_wrap()));
         ui.label("test-only problems");
+        if self.is_problems_panicking {
+            panic!("synthetic problems panel panic");
+        }
+    }
+    fn finish_editor_area(&mut self, _: &ProjectId, slot: Option<&ShellSlotId>) {
+        self.editor_areas.push(("finish", slot.cloned()));
+    }
+    fn discard_editor_area(
+        &mut self,
+        _: &egui::Context,
+        _: &ProjectId,
+        slot: Option<&ShellSlotId>,
+        _: &PaneNode,
+    ) {
+        self.editor_areas.push(("discard", slot.cloned()));
     }
     fn begin_editor_region(&mut self, _: &ProjectId, pane: &PaneId, area: EditorArea) {
         self.editor_regions
@@ -5673,7 +5718,11 @@ fn 액티비티바_panic은_rail만_fallback으로_바꾸고_그_pass_출력을_
         DISCARDED_FRAME_PASSES
     );
     assert!(!intents.iter().any(is_activation), "{intents:?}");
-    assert!(surfaces.rail_icons.is_empty());
+    assert!(
+        surfaces.rail_icon_passes.iter().all(|pass| *pass == 0),
+        "{:?}",
+        surfaces.rail_icon_passes
+    );
     assert_fallback(&output, "errorBoundary.sidebar", rail);
     assert!(!surfaces.panes.is_empty());
     assert!(!surfaces.status_projects.is_empty());
@@ -6298,6 +6347,254 @@ fn 보조창_편집기_영역_panic은_편집기만_fallback으로_바꾸고_탐
     assert!(is_painted_within(&output, &tab.title, content));
 }
 
+fn node_within(output: &egui::FullOutput, label: &str, region: Rect) -> Option<Rect> {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()?
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.label() == Some(label))
+        .filter_map(|(_, node)| node.bounds())
+        .map(|bounds| {
+            Rect::from_min_max(
+                pos2(bounds.x0 as f32, bounds.y0 as f32),
+                pos2(bounds.x1 as f32, bounds.y1 as f32),
+            )
+        })
+        .find(|rect| region.contains(rect.center()))
+}
+
+fn area_calls(surfaces: &Surfaces, slot: Option<&ShellSlotId>) -> Vec<&'static str> {
+    surfaces
+        .editor_areas
+        .iter()
+        .filter(|(_, candidate)| candidate.as_ref() == slot)
+        .map(|(call, _)| *call)
+        .collect()
+}
+
+#[test]
+fn 프로젝트_편집기_영역_panic은_탭바와_pane과_문제패널을_그_slot만_fallback으로_바꾸고_사이드바와_상태표시줄과_다른_slot을_유지하며_재시도로_새로_그린다()
+ {
+    let snapshot = fixture();
+    let slot = match snapshot.shell.tree.as_ref() {
+        Some(ShellSlotTree::Split { children, .. }) => match &children[0] {
+            ShellSlotTree::Leaf { slot_id, .. } => slot_id.clone(),
+            ShellSlotTree::Split { .. } => panic!("first slot is a leaf"),
+        },
+        _ => panic!("two slots"),
+    };
+    let surfaces = || Surfaces {
+        problems_open: std::collections::HashSet::from([slot.clone()]),
+        ..Default::default()
+    };
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let mut step = |events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        rail_frame(&context, &snapshot, surfaces(), time, events)
+    };
+    for _ in 0..PANEL_SETTLE_FRAMES {
+        step(Vec::new());
+    }
+    let (settled, _, output) = step(Vec::new());
+    let [(_, _, tab, first), (_, _, _, second)] = settled.panes.as_slice() else {
+        panic!("{:?}", settled.panes)
+    };
+    let (tab, first, second) = (tab.clone(), *first, *second);
+    let title = tab_title(&snapshot, &tab);
+    let area = Rect::from_min_max(
+        pos2(first.left(), first.top() - TAB_HEIGHT),
+        pos2(first.right(), WINDOW_SIZE[1] - STATUS_HEIGHT),
+    );
+    assert_eq!(area_calls(&settled, Some(&slot)), ["finish"]);
+    assert!(has_text(&output, "test-only problems"));
+    let tab_rect = node_within(&output, &title, tab_bar_above(first)).expect("first slot tab");
+    let clicked = discarded_frame_click(&snapshot, tab_rect.center());
+    assert!(is_tab_activated(&clicked, &tab), "{clicked:?}");
+    taide_native_ui::error_boundary::inject_paint_panic(
+        &context,
+        Region::EditorArea,
+        egui::Id::new(&slot),
+    );
+    let passes = context.cumulative_pass_nr();
+    let (surfaces, intents, output) =
+        step(pointer(tab_rect.center(), egui::PointerButton::Primary));
+    assert_eq!(
+        context.cumulative_pass_nr() - passes,
+        DISCARDED_FRAME_PASSES
+    );
+    assert!(!is_tab_activated(&intents, &tab), "{intents:?}");
+    assert_eq!(area_calls(&surfaces, Some(&slot)), ["discard"]);
+    assert_fallback(&output, "errorBoundary.editorArea", area);
+    assert_eq!(alert_count(&output), 1);
+    assert!(!is_painted_within(&output, &title, tab_bar_above(first)));
+    assert!(!has_text(&output, "test-only problems"));
+    assert!(is_painted_within(&output, &title, tab_bar_above(second)));
+    assert!(is_painted_within(&output, &title, second));
+    assert!(has_text(&output, "test-only status"));
+    let explorers = explorer_slots(&surfaces);
+    assert!(explorers.contains(&slot), "{explorers:?}");
+    assert_eq!(
+        explorers
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        snapshot.projects.len()
+    );
+    if cfg!(debug_assertions) {
+        assert!(
+            texts_of(&output)
+                .iter()
+                .any(|text| text.contains("synthetic native error boundary paint panic")),
+            "{:?}",
+            texts_of(&output)
+        );
+    }
+    let (surfaces, _, output) = step(Vec::new());
+    assert_eq!(surfaces.panes.len(), 1);
+    assert!(surfaces.problems.is_empty());
+    assert!(area_calls(&surfaces, Some(&slot)).is_empty());
+    assert_fallback(&output, "errorBoundary.editorArea", area);
+    let (retry, _) = access_node(&output, "common.retry").expect("retry is a button");
+    assert!(area.contains(retry.center()));
+    step(pointer(retry.center(), egui::PointerButton::Primary));
+    let (surfaces, _, output) = step(Vec::new());
+    assert!(alert_node(&output).is_none());
+    assert_eq!(surfaces.panes.len(), snapshot.projects.len());
+    assert_eq!(area_calls(&surfaces, Some(&slot)), ["finish"]);
+    assert!(has_text(&output, "test-only problems"));
+    assert!(is_painted_within(&output, &title, first));
+}
+
+#[test]
+fn 보조창_프로젝트_편집기_영역_panic은_탭바와_pane을_fallback으로_바꾸고_탐색기를_유지하며_재시도로_새로_그린다()
+ {
+    let (snapshot, project, tab, _) = auxiliary_snapshot();
+    let shell = shell(WindowScope::Auxiliary {
+        project: project.id.clone(),
+        slot: AUX_SLOT,
+    });
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let mut frame = |events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        editor_area_frame(&context, &shell, &snapshot, time, events)
+    };
+    for _ in 0..PANEL_SETTLE_FRAMES {
+        frame(Vec::new());
+    }
+    let (settled, _) = frame(Vec::new());
+    let [(_, _, _, content)] = settled.panes.as_slice() else {
+        panic!("{:?}", settled.panes)
+    };
+    let content = *content;
+    let area = content.union(tab_bar_above(content));
+    assert_eq!(area_calls(&settled, None), ["finish"]);
+    taide_native_ui::error_boundary::inject_paint_panic(
+        &context,
+        Region::EditorArea,
+        egui::Id::new((&project.id, AUX_SLOT)),
+    );
+    let (surfaces, output) = frame(Vec::new());
+    assert_eq!(area_calls(&surfaces, None), ["discard"]);
+    assert_fallback(&output, "errorBoundary.editorArea", area);
+    assert!(!is_painted_within(&output, &tab.title, area));
+    assert!(!surfaces.auxiliary_explorers.is_empty());
+    assert!(has_text(&output, "test-only auxiliary explorer"));
+    let (surfaces, output) = frame(Vec::new());
+    assert!(surfaces.panes.is_empty());
+    assert_fallback(&output, "errorBoundary.editorArea", area);
+    let (retry, _) = access_node(&output, "common.retry").expect("retry is a button");
+    frame(pointer(retry.center(), egui::PointerButton::Primary));
+    let (surfaces, output) = frame(Vec::new());
+    assert!(alert_node(&output).is_none());
+    assert_eq!(area_calls(&surfaces, None), ["finish"]);
+    assert!(is_painted_within(&output, &tab.title, content));
+}
+
+#[test]
+fn 상태표시줄_준비와_문제패널과_탐색기_지연_그림의_panic은_각_영역이_잡고_전파하지_않는다() {
+    let snapshot = fixture();
+    let focused = snapshot.shell.focused.clone().unwrap();
+    let run = |surfaces: Surfaces| {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rail_frame(&context, &snapshot, surfaces, 0.0, Vec::new())
+        }));
+        let (surfaces, _, output) = caught.expect("a region boundary catches the paint panic");
+        assert!(!has_text(&output, "errorBoundary.app"));
+        (surfaces, output)
+    };
+    let (surfaces, output) = run(Surfaces {
+        is_status_prepare_panicking: true,
+        ..Default::default()
+    });
+    assert_eq!(surfaces.status_discards, 1);
+    assert!(surfaces.status_projects.is_empty());
+    assert!(has_text(&output, "errorBoundary.statusBar"));
+    assert_eq!(alert_count(&output), 1);
+    let (surfaces, output) = run(Surfaces {
+        is_problems_panicking: true,
+        problems_open: std::collections::HashSet::from([focused.clone()]),
+        ..Default::default()
+    });
+    assert_eq!(area_calls(&surfaces, Some(&focused)), ["discard"]);
+    assert!(has_text(&output, "errorBoundary.editorArea"));
+    assert!(has_text(&output, "test-only status"));
+    assert_eq!(alert_count(&output), 1);
+    let (surfaces, output) = run(Surfaces {
+        is_deferred_explorer_panicking: true,
+        ..Default::default()
+    });
+    assert!(surfaces.deferred_explorers > 0);
+    assert_eq!(surfaces.explorer_discards.len(), snapshot.projects.len());
+    assert!(surfaces.explorers.is_empty());
+    assert!(has_text(&output, "errorBoundary.sidebarPanel"));
+    assert!(has_text(&output, "test-only status"));
+    assert_eq!(alert_count(&output), snapshot.projects.len());
+}
+
+#[test]
+fn 액티비티바의_지연_아이콘과_tooltip_panic은_rail_경계가_잡고_창_전체로_번지지_않는다() {
+    let snapshot = fixture();
+    let body = window_body();
+    let rail = Rect::from_min_max(body.min, pos2(PROJECT_RAIL_WIDTH, body.bottom()));
+    let run = |surfaces: Surfaces| {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rail_frame(&context, &snapshot, surfaces, 0.0, Vec::new())
+        }));
+        let (surfaces, _, output) = caught.expect("the activity bar boundary catches the panic");
+        assert!(!has_text(&output, "errorBoundary.app"));
+        assert_fallback(&output, "errorBoundary.sidebar", rail);
+        assert_eq!(alert_count(&output), 1);
+        assert!(!surfaces.panes.is_empty());
+        assert!(has_text(&output, "test-only status"));
+        surfaces
+    };
+    let surfaces = run(Surfaces {
+        is_rail_icon_panicking: true,
+        ..Default::default()
+    });
+    assert!(surfaces.rail_icons.is_empty());
+    let surfaces = run(Surfaces {
+        is_rail_tooltip_panicking: true,
+        ..Default::default()
+    });
+    assert!(
+        !surfaces
+            .tooltips
+            .iter()
+            .any(|(rect, _, _)| rect.right() <= PROJECT_RAIL_WIDTH)
+    );
+}
+
 fn whole_window() -> Rect {
     Rect::from_min_size(pos2(0.0, 0.0), vec2(WINDOW_SIZE[0], WINDOW_SIZE[1]))
 }
@@ -6403,12 +6700,38 @@ fn 루트_panic은_창_전체를_fallback으로_바꾸고_그_pass_intent를_버
 }
 
 #[test]
-fn 루트는_탭바_렌더의_panic을_창_fallback으로_잡고_경계_밖_호스트_작업의_panic은_그대로_전파한다() {
+fn 루트는_슬롯_헤더_렌더의_panic을_창_fallback으로_잡고_탭바_panic은_편집기_영역이_잡으며_경계_밖_호스트_작업의_panic은_그대로_전파한다()
+ {
     let snapshot = fixture();
     let context = egui::Context::default();
     context.enable_accesskit();
     let (surfaces, intents, output) = rail_frame(
         &context,
+        &snapshot,
+        Surfaces {
+            panicking_text: Some("shellSlot.close"),
+            ..Default::default()
+        },
+        0.0,
+        Vec::new(),
+    );
+    assert!(intents.is_empty(), "{intents:?}");
+    assert!(surfaces.explorers.is_empty());
+    assert_fallback(&output, "errorBoundary.app", whole_window());
+    assert_eq!(alert_count(&output), 1);
+    if cfg!(debug_assertions) {
+        assert!(
+            texts_of(&output)
+                .iter()
+                .any(|text| text.contains("synthetic shell text panic for shellSlot.close")),
+            "{:?}",
+            texts_of(&output)
+        );
+    }
+    let tab_bars = egui::Context::default();
+    tab_bars.enable_accesskit();
+    let (surfaces, _, output) = rail_frame(
+        &tab_bars,
         &snapshot,
         Surfaces {
             panicking_text: Some("tab.newTabMenu"),
@@ -6417,19 +6740,19 @@ fn 루트는_탭바_렌더의_panic을_창_fallback으로_잡고_경계_밖_호�
         0.0,
         Vec::new(),
     );
-    assert!(intents.is_empty(), "{intents:?}");
-    assert!(!surfaces.explorers.is_empty());
-    assert_fallback(&output, "errorBoundary.app", whole_window());
-    assert_eq!(alert_count(&output), 1);
-    if cfg!(debug_assertions) {
-        assert!(
-            texts_of(&output)
-                .iter()
-                .any(|text| text.contains("synthetic shell text panic for tab.newTabMenu")),
-            "{:?}",
-            texts_of(&output)
-        );
-    }
+    assert!(!has_text(&output, "errorBoundary.app"));
+    assert_eq!(alert_count(&output), snapshot.projects.len());
+    assert!(has_text(&output, "errorBoundary.editorArea"));
+    assert!(has_text(&output, "test-only status"));
+    assert!(has_text(&output, "test-only explorer"));
+    assert!(
+        surfaces
+            .editor_areas
+            .iter()
+            .all(|(call, _)| *call == "discard"),
+        "{:?}",
+        surfaces.editor_areas
+    );
     let isolated = egui::Context::default();
     let escaped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         rail_frame(

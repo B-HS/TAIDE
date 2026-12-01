@@ -1340,19 +1340,34 @@ struct MenuRequest<'menu> {
     session: &'menu Session,
     services: &'menu AppServices,
     locale: &'menu ResolvedLocale,
-    commands: &'menu mut Vec<HostCommand>,
     pane: &'menu PaneId,
     tab: &'menu TabId,
 }
 
-fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> AppResult<()> {
+struct MenuEffect {
+    action: MenuAction,
+    target: crate::terminal_tabs::MenuTarget,
+    paste: PasteTarget,
+    title: String,
+}
+
+#[derive(Default)]
+struct Painted {
+    commands: Vec<HostCommand>,
+    menu: Option<MenuEffect>,
+}
+
+fn terminal_context_menu(
+    ui: &Ui,
+    view: &mut View,
+    request: MenuRequest<'_>,
+) -> AppResult<Option<MenuEffect>> {
     let MenuRequest {
         response,
         opening,
         session,
         services,
         locale,
-        commands,
         pane,
         tab,
     } = request;
@@ -1360,7 +1375,7 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
         let popup = egui::Popup::context_menu(response);
         view.menu = None;
         egui::Popup::close_id(ui.ctx(), popup.get_id());
-        return Ok(());
+        return Ok(None);
     }
     let mut popup = ui_menu::popup(
         egui::Popup::context_menu(response),
@@ -1380,7 +1395,7 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
     if view.menu.is_none() && (opening.is_some() || popup.is_open()) && ui.is_enabled() {
         let Some(position) = opening.or_else(|| popup.get_anchor_rect().map(|rect| rect.min))
         else {
-            return Ok(());
+            return Ok(None);
         };
         let target = crate::terminal_tabs::MenuTarget {
             project: session.metadata().project_id().clone(),
@@ -1396,7 +1411,7 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
             .is_some_and(|layout| crate::terminal_tabs::menu_tab(layout, &target).is_some());
         if !valid {
             egui::Popup::close_id(ui.ctx(), popup.get_id());
-            return Ok(());
+            return Ok(None);
         }
         let can_copy = session.snapshot(|state| {
             reconcile_view(state.core, view)?;
@@ -1432,7 +1447,7 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
         });
     }
     let Some(menu) = &mut view.menu else {
-        return Ok(());
+        return Ok(None);
     };
     let valid = services
         .state
@@ -1443,7 +1458,7 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
     if !valid {
         egui::Popup::close_id(ui.ctx(), popup.get_id());
         view.menu = None;
-        return Ok(());
+        return Ok(None);
     }
     let label = |key| crate::presentation::message(locale, key, &[]);
     let target = menu.target.clone();
@@ -1683,61 +1698,80 @@ fn terminal_context_menu(ui: &Ui, view: &mut View, request: MenuRequest<'_>) -> 
             },
         );
     });
-    if let Some(action) = action {
-        match action {
-            MenuAction::Copy => {
-                if let Some(text) = session.snapshot(|state| {
-                    reconcile_view(state.core, view)?;
-                    view.selection
-                        .as_ref()
-                        .map(|selection| state.core.selection_text(selection, INPUT_BYTES))
-                        .transpose()
-                        .map(Option::flatten)
-                })?? {
-                    commands.push(HostCommand::TerminalAgent(
-                        crate::domains::terminal_agent::Command::CopyTerminalSelection(text),
-                    ));
-                }
-            }
-            MenuAction::Paste => commands.push(HostCommand::TerminalAgent(
-                crate::domains::terminal_agent::Command::ReadTerminalClipboard(paste),
-            )),
-            MenuAction::SelectAll => {
-                view.selection = Some(session.snapshot(|state| full_selection(state.core))??);
-                view.is_all_selected = true;
-                view.gesture = Gesture::default();
-            }
-            MenuAction::Clear => {
-                session.clear_current_row()?;
-                session.snapshot(|state| reconcile_view(state.core, view))??;
-                view.offset = 0;
-            }
-            MenuAction::Split(edge) => commands.push(HostCommand::TerminalAgent(
-                crate::domains::terminal_agent::Command::TerminalMenu {
-                    target,
-                    operation: crate::terminal_tabs::MenuOperation::Split(edge),
-                    title: label("terminal.title"),
-                },
-            )),
-            MenuAction::New => commands.push(HostCommand::TerminalAgent(
-                crate::domains::terminal_agent::Command::TerminalMenu {
-                    target,
-                    operation: crate::terminal_tabs::MenuOperation::New,
-                    title: label("terminal.title"),
-                },
-            )),
-            MenuAction::Kill => commands.push(HostCommand::TerminalAgent(
-                crate::domains::terminal_agent::Command::TerminalMenu {
-                    target,
-                    operation: crate::terminal_tabs::MenuOperation::Kill,
-                    title: String::new(),
-                },
-            )),
-        }
-    }
+    let effect = action.map(|action| MenuEffect {
+        action,
+        target,
+        paste,
+        title: label("terminal.title"),
+    });
     if view.menu.is_some() && !response.context_menu_opened() {
         view.menu = None;
         response.request_focus();
+    }
+    Ok(effect)
+}
+
+fn apply_menu_effect(
+    view: &mut View,
+    session: &Session,
+    commands: &mut Vec<HostCommand>,
+    effect: MenuEffect,
+) -> AppResult<()> {
+    let MenuEffect {
+        action,
+        target,
+        paste,
+        title,
+    } = effect;
+    match action {
+        MenuAction::Copy => {
+            if let Some(text) = session.snapshot(|state| {
+                reconcile_view(state.core, view)?;
+                view.selection
+                    .as_ref()
+                    .map(|selection| state.core.selection_text(selection, INPUT_BYTES))
+                    .transpose()
+                    .map(Option::flatten)
+            })?? {
+                commands.push(HostCommand::TerminalAgent(
+                    crate::domains::terminal_agent::Command::CopyTerminalSelection(text),
+                ));
+            }
+        }
+        MenuAction::Paste => commands.push(HostCommand::TerminalAgent(
+            crate::domains::terminal_agent::Command::ReadTerminalClipboard(paste),
+        )),
+        MenuAction::SelectAll => {
+            view.selection = Some(session.snapshot(|state| full_selection(state.core))??);
+            view.is_all_selected = true;
+            view.gesture = Gesture::default();
+        }
+        MenuAction::Clear => {
+            session.clear_current_row()?;
+            session.snapshot(|state| reconcile_view(state.core, view))??;
+            view.offset = 0;
+        }
+        MenuAction::Split(edge) => commands.push(HostCommand::TerminalAgent(
+            crate::domains::terminal_agent::Command::TerminalMenu {
+                target,
+                operation: crate::terminal_tabs::MenuOperation::Split(edge),
+                title,
+            },
+        )),
+        MenuAction::New => commands.push(HostCommand::TerminalAgent(
+            crate::domains::terminal_agent::Command::TerminalMenu {
+                target,
+                operation: crate::terminal_tabs::MenuOperation::New,
+                title,
+            },
+        )),
+        MenuAction::Kill => commands.push(HostCommand::TerminalAgent(
+            crate::domains::terminal_agent::Command::TerminalMenu {
+                target,
+                operation: crate::terminal_tabs::MenuOperation::Kill,
+                title: String::new(),
+            },
+        )),
     }
     Ok(())
 }
@@ -2015,6 +2049,30 @@ impl Views {
             .or_default();
         view.is_wheel_routed = self.raw_frames.get(&viewport) == Some(&frame);
         view
+    }
+
+    /// Starts over what the paint stage of the tab's view in this window keeps, as the terminal
+    /// view mounts afresh after its error boundary: the menu closes and the selection, link press,
+    /// click count, drag, scroll position, cursor blink and link cache reset. The session, the
+    /// input waiting for it and the focus and pointer state reported to it stay.
+    pub(crate) fn remount_painted(&mut self, context: &egui::Context, pane: &PaneId, tab: &TabId) {
+        let Some(view) = self
+            .views
+            .get_mut(&(context.viewport_id(), pane.clone(), tab.clone()))
+        else {
+            return;
+        };
+        if let Some(menu) = view.menu.take() {
+            egui::Popup::close_id(context, menu.popup);
+        }
+        view.link_press = None;
+        view.file_links = Default::default();
+        view.offset = 0;
+        view.clear_selection();
+        view.selection_stamp = None;
+        view.clicks = Clicks::default();
+        view.blink = Blink::default();
+        view.error = None;
     }
 
     fn is_shown_elsewhere(
@@ -3077,7 +3135,23 @@ impl Views {
         &mut self,
         ui: &mut Ui,
         request: Request<'_>,
+        handler: impl FnMut(&str) -> bool,
+    ) -> AppResult<egui::Response> {
+        self.show_staged(ui, request, handler, &mut crate::domains::editor::Direct)
+    }
+
+    /// [`Views::show_with_keymap`] with its paint run by `stage`. What reaches the session (keys,
+    /// IME, focus, pointer and wheel reports, resizes, attaching) is written before the paint, so
+    /// typing reaches the shell in the same frame. The paint reads the session and writes only
+    /// this view's selection, menu, link and cursor state and what it returns: link and menu
+    /// commands, the menu action and a restart, applied only when it finished. A dropped paint
+    /// remounts the view's painted state and keeps the session and the input sent to it.
+    pub(crate) fn show_staged(
+        &mut self,
+        ui: &mut Ui,
+        request: Request<'_>,
         mut handler: impl FnMut(&str) -> bool,
+        stage: &mut impl crate::domains::editor::PaintStage,
     ) -> AppResult<egui::Response> {
         let Request {
             pane,
@@ -3141,16 +3215,27 @@ impl Views {
             }
             if let Some(error) = self.failed.get(tab) {
                 let message = crate::toast::describe_error(locale, error);
-                if !status(
-                    ui,
-                    rect,
-                    id,
-                    appearance,
-                    &message,
-                    &restart_label,
-                    StatusKind::Failed,
-                ) {
-                    return Ok(response);
+                let restart = stage.paint(ui, rect, |ui| {
+                    let restart = status(
+                        ui,
+                        rect,
+                        id,
+                        appearance,
+                        &message,
+                        &restart_label,
+                        StatusKind::Failed,
+                    );
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point(ui.ctx());
+                    restart
+                });
+                match restart {
+                    Some(true) => {}
+                    Some(false) => return Ok(response),
+                    None => {
+                        self.remount_painted(ui.ctx(), pane, tab);
+                        return Ok(response);
+                    }
                 }
                 self.failed.remove(tab);
             }
@@ -3252,9 +3337,16 @@ impl Views {
             } else {
                 StatusKind::Exited
             };
-            if status(ui, rect, id, appearance, &message, &restart_label, kind)
-                && self.attaching.insert(tab.clone())
-            {
+            let restart = stage.paint(ui, rect, |ui| {
+                let restart = status(ui, rect, id, appearance, &message, &restart_label, kind);
+                #[cfg(any(test, feature = "inspection"))]
+                taide_native_ui::error_boundary::paint_point(ui.ctx());
+                restart
+            });
+            if restart.is_none() {
+                self.remount_painted(ui.ctx(), pane, tab);
+            }
+            if restart == Some(true) && self.attaching.insert(tab.clone()) {
                 self.failed.remove(tab);
                 for ((_, _, owner), view) in &mut self.views {
                     if owner == tab {
@@ -3476,20 +3568,6 @@ impl Views {
             ui.input_mut(|input| input.events = remaining);
             self.view_mut(ui, pane, tab).meta_text_pending = false;
         }
-        terminal_context_menu(
-            ui,
-            self.view_mut(ui, pane, tab),
-            MenuRequest {
-                response: &response,
-                opening: menu_open.map(|(_, position)| position),
-                session: &session,
-                services,
-                locale,
-                commands,
-                pane,
-                tab,
-            },
-        )?;
         if lost_after_events {
             self.view_mut(ui, pane, tab).preedit.clear();
         }
@@ -3530,35 +3608,70 @@ impl Views {
         {
             ui.ctx().request_repaint_after(RECEIPT_POLL);
         }
-        match session
-            .snapshot(|snapshot| select_pointer(ui, &response, snapshot.core, rect, cell, view))
-        {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) | Err(error) => view.error = Some(error.to_string()),
-        }
-        session.snapshot(|snapshot| {
-            paint(ui, rect, cell, snapshot.core, view, appearance, focused)?;
-            let result = show_external_link(
-                ui,
-                &response,
-                snapshot.core,
-                view,
-                ExternalLinkRequest {
-                    cell,
-                    appearance,
-                    session: &session,
-                    services,
-                    pane,
-                    tab,
-                    commands,
-                    menu_active,
-                },
-            );
-            if let Err(error) = result {
-                view.error = Some(error.to_string());
+        let painted = stage.paint(ui, rect, |ui| -> AppResult<Painted> {
+            let view = self.view_mut(ui, pane, tab);
+            let mut painted = Painted {
+                menu: terminal_context_menu(
+                    ui,
+                    view,
+                    MenuRequest {
+                        response: &response,
+                        opening: menu_open.map(|(_, position)| position),
+                        session: &session,
+                        services,
+                        locale,
+                        pane,
+                        tab,
+                    },
+                )?,
+                ..Default::default()
+            };
+            match session
+                .snapshot(|snapshot| select_pointer(ui, &response, snapshot.core, rect, cell, view))
+            {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) | Err(error) => view.error = Some(error.to_string()),
             }
-            Ok::<_, AppError>(())
-        })??;
+            session.snapshot(|snapshot| {
+                paint(ui, rect, cell, snapshot.core, view, appearance, focused)?;
+                let result = show_external_link(
+                    ui,
+                    &response,
+                    snapshot.core,
+                    view,
+                    ExternalLinkRequest {
+                        cell,
+                        appearance,
+                        session: &session,
+                        services,
+                        pane,
+                        tab,
+                        commands: &mut painted.commands,
+                        menu_active,
+                    },
+                );
+                if let Err(error) = result {
+                    view.error = Some(error.to_string());
+                }
+                Ok::<_, AppError>(())
+            })??;
+            #[cfg(any(test, feature = "inspection"))]
+            taide_native_ui::error_boundary::paint_point(ui.ctx());
+            Ok(painted)
+        });
+        let Some(painted) = painted else {
+            self.remount_painted(ui.ctx(), pane, tab);
+            return Ok(response);
+        };
+        let Painted {
+            commands: link_commands,
+            menu,
+        } = painted?;
+        let view = self.view_mut(ui, pane, tab);
+        if let Some(effect) = menu {
+            apply_menu_effect(view, &session, commands, effect)?;
+        }
+        commands.extend(link_commands);
         let queue_error = view
             .outbox
             .lock()
