@@ -334,14 +334,37 @@ impl Views {
         Ok((response, activations.len()))
     }
 
-    pub(crate) fn show_panel(
+    pub(crate) fn apply_panel(&mut self, slot: &ShellSlotId, output: PanelOutput) -> Vec<Open> {
+        if output.is_closed {
+            self.panels.remove(slot);
+        }
+        output.opens
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_severities(&self, slot: &ShellSlotId) -> Option<[bool; 4]> {
+        self.panels.get(slot).map(|panel| panel.active)
+    }
+
+    /// The panel's mount starts over (`problems-panel-container.tsx` severities and
+    /// `problems-panel.tsx` collapsed groups are component state), while it stays open.
+    pub(crate) fn remount(&mut self, slot: &ShellSlotId) {
+        if let Some(panel) = self.panels.get_mut(slot) {
+            *panel = Panel::default();
+        }
+    }
+
+    /// Paints the slot's panel, changing only the panel's own view state (filters, collapsed
+    /// groups, keyboard activation); opening a problem and closing the panel are returned for the
+    /// host to apply once the editor area finished painting.
+    pub(crate) fn paint_panel(
         &mut self,
         ui: &mut Ui,
         slot: &ShellSlotId,
         store: &Store,
         locale: &ResolvedLocale,
         appearance: &Appearance,
-    ) -> AppResult<Vec<Open>> {
+    ) -> AppResult<PanelOutput> {
         let Self {
             panels,
             collation,
@@ -350,7 +373,7 @@ impl Views {
             ..
         } = self;
         let Some(panel) = panels.get_mut(slot) else {
-            return Ok(Vec::new());
+            return Ok(PanelOutput::default());
         };
         let mut inputs = ActivationInputs::new(ui);
         ui.painter()
@@ -726,11 +749,17 @@ impl Views {
         if close || should_repaint {
             ui.ctx().request_repaint();
         }
-        if close {
-            panels.remove(slot);
-        }
-        Ok(open)
+        Ok(PanelOutput {
+            opens: open,
+            is_closed: close,
+        })
     }
+}
+
+#[derive(Default)]
+pub(crate) struct PanelOutput {
+    pub(crate) opens: Vec<Open>,
+    pub(crate) is_closed: bool,
 }
 
 pub(crate) struct Open {

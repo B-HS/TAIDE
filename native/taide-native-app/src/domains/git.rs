@@ -2532,6 +2532,10 @@ impl NativeApplication {
     /// commit's inline file diff in their place.
     pub(crate) fn show_git_file_history(&mut self, context: &egui::Context) {
         let window = context.viewport_id();
+        let root = self.shell.root_boundary();
+        if taide_native_ui::error_boundary::is_fallback_shown(context, root) {
+            return;
+        }
         let (Some(panel), Some(appearance), Some(diff_appearance)) = (
             self.git_state.histories.get(window),
             self.git_state.history_appearance,
@@ -2589,60 +2593,67 @@ impl NativeApplication {
             .editor_diff_hide_unchanged_regions;
         let label = crate::presentation::message(&self.locale, "git.fileHistory", &[]);
         let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);
-        let shown = taide_native_ui::ui_dialog::drawer(
-            context,
-            egui::Id::new(("taide-file-history", window)),
-            &taide_native_ui::ui_dialog::Drawer {
-                label: &label,
-                width: crate::git_history::PANEL_WIDTH,
-            },
-            &tokens,
-            context.memory(|memory| memory.focused()),
-            |ui, size, order| -> AppResult<Option<crate::git_history::Action>> {
-                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                let (body, action) = crate::git_history::header(ui, rect, &view, icons, order)?;
-                let Some(key) = &diff_key else {
-                    return Ok(crate::git_history::list(ui, body, &view).or(action));
-                };
-                let Some(diff) =
-                    loaded_diff(ui, git, &self.locale, &project, key, body, diff_appearance)
-                else {
-                    return Ok(action);
-                };
-                let fresh = take_fresh(ui, &owner, git.cache.fetched_at(&project, key));
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
-                child.set_clip_rect(body.intersect(ui.clip_rect()));
-                show_surface(
-                    &mut child,
-                    parts,
-                    Surface {
-                        owner: &owner,
-                        pane: &pane,
-                        language_id: &diff.sides.language_id,
-                        sides: [
-                            SideText::Read {
-                                text: &diff.sides.original,
-                                fresh,
+        let shown = taide_native_ui::error_boundary::catch_outside(context, root, || {
+            taide_native_ui::ui_dialog::drawer(
+                context,
+                egui::Id::new(("taide-file-history", window)),
+                &taide_native_ui::ui_dialog::Drawer {
+                    label: &label,
+                    width: crate::git_history::PANEL_WIDTH,
+                },
+                &tokens,
+                context.memory(|memory| memory.focused()),
+                |ui, size, order| -> AppResult<Option<crate::git_history::Action>> {
+                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    let (body, action) = crate::git_history::header(ui, rect, &view, icons, order)?;
+                    let Some(key) = &diff_key else {
+                        return Ok(crate::git_history::list(ui, body, &view).or(action));
+                    };
+                    let Some(diff) =
+                        loaded_diff(ui, git, &self.locale, &project, key, body, diff_appearance)
+                    else {
+                        return Ok(action);
+                    };
+                    let fresh = take_fresh(ui, &owner, git.cache.fetched_at(&project, key));
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
+                    child.set_clip_rect(body.intersect(ui.clip_rect()));
+                    taide_native_ui::error_boundary::uncaught(|| {
+                        show_surface(
+                            &mut child,
+                            parts,
+                            Surface {
+                                owner: &owner,
+                                pane: &pane,
+                                language_id: &diff.sides.language_id,
+                                sides: [
+                                    SideText::Read {
+                                        text: &diff.sides.original,
+                                        fresh,
+                                    },
+                                    SideText::Read {
+                                        text: &diff.sides.modified,
+                                        fresh,
+                                    },
+                                ],
+                                hunks: &diff.hunks,
+                                inner: &diff.inner,
+                                moves: &diff.moves,
+                                side_by_side: false,
+                                stage_lanes: false,
+                                hide_unchanged,
+                                show_moves: false,
+                                ignore_trim_whitespace: false,
                             },
-                            SideText::Read {
-                                text: &diff.sides.modified,
-                                fresh,
-                            },
-                        ],
-                        hunks: &diff.hunks,
-                        inner: &diff.inner,
-                        moves: &diff.moves,
-                        side_by_side: false,
-                        stage_lanes: false,
-                        hide_unchanged,
-                        show_moves: false,
-                        ignore_trim_whitespace: false,
-                    },
-                    diff_appearance.colors,
-                )?;
-                Ok(action)
-            },
-        );
+                            diff_appearance.colors,
+                        )
+                    })?;
+                    Ok(action)
+                },
+            )
+        });
+        let Some(shown) = shown else {
+            return;
+        };
         let is_closing = shown.close;
         let action = match shown.inner {
             Ok(action) => action,

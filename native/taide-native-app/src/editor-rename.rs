@@ -130,6 +130,16 @@ impl State {
         self.entry = None;
     }
 
+    /// Drops the rename `view` started or shows, as a remounted editor starts without one; a
+    /// rename whose edits are being applied finishes.
+    pub(crate) fn close(&mut self, view: ViewId) {
+        if self.entry.as_ref().is_some_and(|entry| {
+            !entry.applying && (entry.request.source == view || entry.request.owner == view)
+        }) {
+            self.entry = None;
+        }
+    }
+
     pub(crate) fn begin(
         &mut self,
         store: &EditorStore,

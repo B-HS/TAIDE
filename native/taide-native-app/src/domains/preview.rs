@@ -14,7 +14,9 @@ use taide_native_ui::surfaces::preview::PreviewSurfaces;
 use taide_runtime::AppServices;
 
 use crate::application::{AppSurfaces, MAX_DOCUMENTS, NativeApplication};
+use crate::domains::editor::PaintStage;
 use crate::host::{HostCommand, HostReply, HostWorker};
+use crate::open_with::PreviewKind;
 
 pub(crate) const AUXILIARY_WEB_PARENT_UNAVAILABLE: &str =
     "auxiliary preview window has no native parent";
@@ -841,166 +843,194 @@ impl AppSurfaces<'_> {
         if self.target == Some(pane) {
             *self.focused = None;
         }
-        let response = ui
-            .allocate_ui(ui.available_size(), |ui| {
-                if kind == crate::open_with::PreviewKind::Hwp {
-                    let output = crate::preview_hwp_surface::show_with_tooltips(
-                        ui,
-                        self.hwp_previews,
-                        &tab.id,
-                        path,
-                        &tab.title,
-                        self.locale,
-                        self.pdf_appearance,
-                    );
-                    self.tooltips
-                        .show_triggers(&output.tooltips, self.tooltip_appearance);
-                    if output.external {
-                        self.commands.push(HostCommand::Shell(
-                            crate::domains::shell::Command::OpenPath(path.clone()),
-                        ));
-                    }
-                    self.preview_output.load_hwp_previews.push((
-                        tab.id.clone(),
-                        path.clone(),
-                        ui.input(|input| input.max_texture_side),
-                    ));
-                    return;
+        let max_side = ui.input(|input| input.max_texture_side);
+        let image = (kind == PreviewKind::Image && self.previews.error(path).is_none())
+            .then(|| self.previews.advance(path, ui.ctx()).cloned())
+            .flatten();
+        let load = &mut *self.preview_output;
+        match kind {
+            PreviewKind::Hwp => {
+                load.load_hwp_previews
+                    .push((tab.id.clone(), path.clone(), max_side))
+            }
+            PreviewKind::Pdf => {
+                load.load_pdf_previews
+                    .push((tab.id.clone(), path.clone(), max_side))
+            }
+            PreviewKind::Presentation => load
+                .load_presentation_previews
+                .push((tab.id.clone(), path.clone())),
+            PreviewKind::Spreadsheet => load
+                .load_spreadsheet_previews
+                .push((tab.id.clone(), path.clone())),
+            PreviewKind::Image => {
+                if image.is_none() && self.previews.error(path).is_none() {
+                    load.load_previews.push((path.clone(), max_side));
                 }
-                if kind == crate::open_with::PreviewKind::Pdf {
-                    let output = crate::preview_pdf_surface::show_with_tooltips(
-                        ui,
-                        self.pdf_previews,
-                        &tab.id,
-                        path,
-                        &tab.title,
-                        self.locale,
-                        self.pdf_appearance,
-                    );
-                    self.tooltips
-                        .show_triggers(&output.tooltips, self.tooltip_appearance);
-                    if output.external {
-                        self.commands.push(HostCommand::Shell(
-                            crate::domains::shell::Command::OpenPath(path.clone()),
-                        ));
-                    }
-                    self.preview_output.load_pdf_previews.push((
-                        tab.id.clone(),
-                        path.clone(),
-                        ui.input(|input| input.max_texture_side),
-                    ));
-                    return;
+            }
+            PreviewKind::Video | PreviewKind::Audio | PreviewKind::Html => {
+                if self.web_previews.source(path).is_none() {
+                    load.load_web_previews.push(path.clone());
                 }
-                if kind == crate::open_with::PreviewKind::Presentation {
-                    if crate::preview_presentation_surface::show(
-                        ui,
-                        self.presentation_previews,
-                        &tab.id,
-                        path,
-                        &tab.title,
-                        self.locale,
-                        self.presentation_appearance,
-                    ) {
-                        self.commands.push(HostCommand::Shell(
-                            crate::domains::shell::Command::OpenPath(path.clone()),
-                        ));
+            }
+        }
+        let rect = ui.available_rect_before_wrap();
+        let mut stage = self.area_stage();
+        let hwp = &mut *self.hwp_previews;
+        let pdf = &mut *self.pdf_previews;
+        let presentation = &mut *self.presentation_previews;
+        let spreadsheet = &mut *self.spreadsheet_previews;
+        let (web, previews) = (&*self.web_previews, &*self.previews);
+        let (locale, pdf_appearance) = (self.locale, self.pdf_appearance);
+        let presentation_appearance = self.presentation_appearance;
+        let spreadsheet_appearance = self.spreadsheet_appearance;
+        let is_focused = self.target == Some(pane);
+        let painted = stage.paint(ui, rect, |ui| {
+            let mut painted = PreviewPaint::default();
+            let response = ui
+                .allocate_ui(ui.available_size(), |ui| {
+                    if kind == PreviewKind::Hwp {
+                        let output = crate::preview_hwp_surface::show_with_tooltips(
+                            ui,
+                            hwp,
+                            &tab.id,
+                            path,
+                            &tab.title,
+                            locale,
+                            pdf_appearance,
+                        );
+                        painted.tooltips = output.tooltips;
+                        painted.external = output.external;
+                        return;
                     }
-                    self.preview_output
-                        .load_presentation_previews
-                        .push((tab.id.clone(), path.clone()));
-                    return;
-                }
-                if kind == crate::open_with::PreviewKind::Spreadsheet {
-                    if crate::preview_spreadsheet_surface::show(
-                        ui,
-                        self.spreadsheet_previews,
-                        &tab.id,
-                        path,
-                        &tab.title,
-                        self.locale,
-                        self.spreadsheet_appearance,
-                    ) {
-                        self.commands.push(HostCommand::Shell(
-                            crate::domains::shell::Command::OpenPath(path.clone()),
-                        ));
+                    if kind == PreviewKind::Pdf {
+                        let output = crate::preview_pdf_surface::show_with_tooltips(
+                            ui,
+                            pdf,
+                            &tab.id,
+                            path,
+                            &tab.title,
+                            locale,
+                            pdf_appearance,
+                        );
+                        painted.tooltips = output.tooltips;
+                        painted.external = output.external;
+                        return;
                     }
-                    self.preview_output
-                        .load_spreadsheet_previews
-                        .push((tab.id.clone(), path.clone()));
-                    return;
-                }
-                let status_appearance = crate::preview_status::Appearance {
-                    background: self.pdf_appearance.background,
-                    border: self.pdf_appearance.border,
-                    foreground: self.pdf_appearance.foreground,
-                    muted: self.pdf_appearance.muted,
-                };
-                if kind != crate::open_with::PreviewKind::Image {
-                    if let Some(source) = self.web_previews.source(path) {
-                        let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
-                        self.web_placements
-                            .push(crate::preview_web_view::Placement {
+                    if kind == PreviewKind::Presentation {
+                        painted.external = crate::preview_presentation_surface::show(
+                            ui,
+                            presentation,
+                            &tab.id,
+                            path,
+                            &tab.title,
+                            locale,
+                            presentation_appearance,
+                        );
+                        return;
+                    }
+                    if kind == PreviewKind::Spreadsheet {
+                        painted.external = crate::preview_spreadsheet_surface::show(
+                            ui,
+                            spreadsheet,
+                            &tab.id,
+                            path,
+                            &tab.title,
+                            locale,
+                            spreadsheet_appearance,
+                        );
+                        return;
+                    }
+                    let status_appearance = crate::preview_status::Appearance {
+                        background: pdf_appearance.background,
+                        border: pdf_appearance.border,
+                        foreground: pdf_appearance.foreground,
+                        muted: pdf_appearance.muted,
+                    };
+                    if kind != PreviewKind::Image {
+                        if let Some(source) = web.source(path) {
+                            let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+                            painted.placement = Some(crate::preview_web_view::Placement {
                                 tab: tab.id.clone(),
                                 source: source.clone(),
                                 bounds,
-                                background: self.pdf_appearance.background.to_srgba_unmultiplied(),
-                                focused: self.target == Some(pane),
+                                background: pdf_appearance.background.to_srgba_unmultiplied(),
+                                focused: is_focused,
                             });
-                        ui.allocate_rect(bounds, egui::Sense::hover());
-                    } else {
-                        if let Some(failure) = self.web_previews.error(path)
-                            && crate::preview_status::show(
+                            ui.allocate_rect(bounds, egui::Sense::hover());
+                        } else if let Some(failure) = web.error(path) {
+                            painted.external = crate::preview_status::show(
                                 ui,
                                 &tab.id,
                                 Some(failure),
                                 &tab.title,
-                                self.locale,
+                                locale,
                                 &status_appearance,
                                 "preview.notSupported",
-                            )
-                        {
-                            self.commands.push(HostCommand::Shell(
-                                crate::domains::shell::Command::OpenPath(path.clone()),
-                            ));
-                        }
-                        self.preview_output.load_web_previews.push(path.clone());
-                    }
-                    return;
-                }
-                match self.previews.error(path) {
-                    Some(crate::preview::Failure::Decode(_)) => {
-                        ui.centered_and_justified(|ui| ui.label(file_name(path)));
-                        return;
-                    }
-                    Some(failure) => {
-                        if crate::preview_status::show(
-                            ui,
-                            &tab.id,
-                            Some(failure),
-                            &tab.title,
-                            self.locale,
-                            &status_appearance,
-                            "preview.notSupported",
-                        ) {
-                            self.commands.push(HostCommand::Shell(
-                                crate::domains::shell::Command::OpenPath(path.clone()),
-                            ));
+                            );
                         }
                         return;
                     }
-                    None => {}
-                }
-                if let Some(texture) = self.previews.advance(path, ui.ctx()) {
-                    crate::preview::show_image(ui, texture, file_name(path));
-                    return;
-                }
-                self.preview_output
-                    .load_previews
-                    .push((path.clone(), ui.input(|input| input.max_texture_side)));
-            })
-            .response;
-        if response.contains_pointer() && ui.input(|input| input.pointer.any_pressed()) {
+                    match previews.error(path) {
+                        Some(crate::preview::Failure::Decode(_)) => {
+                            ui.centered_and_justified(|ui| ui.label(file_name(path)));
+                            return;
+                        }
+                        Some(failure) => {
+                            painted.external = crate::preview_status::show(
+                                ui,
+                                &tab.id,
+                                Some(failure),
+                                &tab.title,
+                                locale,
+                                &status_appearance,
+                                "preview.notSupported",
+                            );
+                            return;
+                        }
+                        None => {}
+                    }
+                    if let Some(texture) = &image {
+                        crate::preview::show_image(ui, texture, file_name(path));
+                    }
+                })
+                .response;
+            painted.is_pressed =
+                response.contains_pointer() && ui.input(|input| input.pointer.any_pressed());
+            painted
+        });
+        let Some(painted) = painted else {
+            match kind {
+                PreviewKind::Hwp => self.hwp_previews.remount(&tab.id),
+                PreviewKind::Pdf => self.pdf_previews.remount(&tab.id),
+                PreviewKind::Presentation => self.presentation_previews.remount(&tab.id),
+                PreviewKind::Spreadsheet => self.spreadsheet_previews.remount(&tab.id),
+                PreviewKind::Image
+                | PreviewKind::Video
+                | PreviewKind::Audio
+                | PreviewKind::Html => {}
+            }
+            return;
+        };
+        self.tooltips
+            .show_triggers(&painted.tooltips, self.tooltip_appearance);
+        if painted.external {
+            self.commands.push(HostCommand::Shell(
+                crate::domains::shell::Command::OpenPath(path.clone()),
+            ));
+        }
+        self.web_placements.extend(painted.placement);
+        if painted.is_pressed {
             intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(pane.clone())));
         }
     }
+}
+
+/// What a preview tab's paint stage leaves for the host to apply once it finished.
+#[derive(Default)]
+struct PreviewPaint {
+    tooltips: Vec<crate::tooltips::Trigger>,
+    external: bool,
+    placement: Option<crate::preview_web_view::Placement>,
+    is_pressed: bool,
 }

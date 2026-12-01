@@ -240,8 +240,16 @@ pub(crate) struct State {
     pub(crate) colors: crate::editor_colors::State,
     pub(crate) editor_area: Option<EditorArea>,
     pub(crate) message: taide_native_ui::editor_message::Messages,
+    pub(crate) problems_paint: Option<ProblemsPaint>,
     #[cfg(target_os = "macos")]
     pub(crate) typescript: crate::editor_typescript::State,
+}
+
+/// What a slot's problems panel paint asked for, applied once its editor area finished painting.
+pub(crate) struct ProblemsPaint {
+    slot: ShellSlotId,
+    viewport: egui::ViewportId,
+    painted: AppResult<crate::problems::PanelOutput>,
 }
 
 pub(crate) struct ValueReplacement {
@@ -4662,7 +4670,14 @@ impl NativeApplication {
                 .as_ref()
                 .map(|batch| batch.titles().to_vec())
                 .unwrap_or_else(|| vec![tab.title.clone()]);
-            crate::close_dialog::show_titles(context, &self.locale, &titles, busy)
+            let Some(choice) = taide_native_ui::error_boundary::catch_outside(
+                context,
+                self.shell.root_boundary(),
+                || crate::close_dialog::show_titles(context, &self.locale, &titles, busy),
+            ) else {
+                return;
+            };
+            choice
         } else {
             None
         };
@@ -5658,28 +5673,57 @@ impl EditorSurfaces for AppSurfaces<'_> {
     fn problems_open(&self, slot: &ShellSlotId) -> bool {
         self.problems.is_open(slot)
     }
-    fn problems_panel(&mut self, ui: &mut Ui, project: &ProjectId, slot: &ShellSlotId) {
-        let opens = match self.problems.show_panel(
+    fn problems_panel(&mut self, ui: &mut Ui, _: &ProjectId, slot: &ShellSlotId) {
+        #[cfg(feature = "inspection")]
+        arm_manual_paint_panic(ui.ctx(), MANUAL_PROJECT_AREA_PANIC);
+        let painted = self.problems.paint_panel(
             ui,
             slot,
             self.diagnostics,
             self.locale,
             self.problems_appearance,
-        ) {
-            Ok(open) => open,
+        );
+        if painted.as_ref().is_ok_and(|output| {
+            output.opens.iter().any(|open| {
+                matches!(
+                    open.key,
+                    taide_native_editor::document::DocumentKey::Untitled(_)
+                )
+            })
+        }) {
+            ui.ctx().request_repaint();
+        }
+        self.editor_state.problems_paint = Some(ProblemsPaint {
+            slot: slot.clone(),
+            viewport: ui.ctx().viewport_id(),
+            painted,
+        });
+        #[cfg(any(test, feature = "inspection"))]
+        taide_native_ui::error_boundary::paint_point(ui.ctx());
+    }
+    fn finish_editor_area(&mut self, project: &ProjectId, _: Option<&ShellSlotId>) {
+        let Some(ProblemsPaint {
+            slot,
+            viewport,
+            painted,
+        }) = self.editor_state.problems_paint.take()
+        else {
+            return;
+        };
+        let output = match painted {
+            Ok(output) => output,
             Err(error) => {
                 self.failure_log
                     .warn(format!("native problems panel failed: {:?}", error.kind()));
                 return;
             }
         };
-        for open in opens {
+        for open in self.problems.apply_panel(&slot, output) {
             if matches!(
                 open.key,
                 taide_native_editor::document::DocumentKey::Untitled(_)
             ) {
                 self.problem_opens.push(open);
-                ui.ctx().request_repaint();
                 continue;
             }
             let taide_native_editor::document::DocumentKey::File(path) = open.key else {
@@ -5691,8 +5735,30 @@ impl EditorSurfaces for AppSurfaces<'_> {
                     path: path.to_string_lossy().into_owned(),
                     line: open.line,
                     column: open.column,
-                    viewport: ui.ctx().viewport_id(),
+                    viewport,
                 }));
+        }
+    }
+    fn discard_editor_area(
+        &mut self,
+        context: &egui::Context,
+        _: &ProjectId,
+        slot: Option<&ShellSlotId>,
+        root: &taide_model::layout::PaneNode,
+    ) {
+        self.editor_state.editor_area = None;
+        self.editor_state.problems_paint = None;
+        if let Some(slot) = slot {
+            self.problems.remount(slot);
+        }
+        for leaf in taide_layout::service::collect_leaves(root) {
+            let taide_model::layout::PaneNode::Leaf { id, tabs, active } = leaf else {
+                continue;
+            };
+            self.close_pane_widgets(id);
+            if let Some(tab) = tabs.iter().find(|tab| Some(&tab.id) == active.as_ref()) {
+                self.remount_tab_content(context, id, tab);
+            }
         }
     }
     fn tab_content(
@@ -5716,18 +5782,25 @@ impl EditorSurfaces for AppSurfaces<'_> {
             return;
         }
         if matches!(tab.kind, TabKind::Untitled { .. }) {
-            if let Some(error) = self.untitled_failed.get(&tab.id) {
-                ui.label(error.to_string());
-                return;
-            }
-            let Some(document) = self.untitled.get(&tab.id) else {
+            let failure = self.untitled_failed.get(&tab.id);
+            if failure.is_none() {
+                if let Some(document) = self.untitled.get(&tab.id) {
+                    self.show_document(ui, pane, tab, document.id, None, intents);
+                    return;
+                }
                 if !self.untitled_loading.contains(&tab.id) {
                     self.load_untitled.push(tab.id.clone());
                 }
-                ui.spinner();
-                return;
-            };
-            self.show_document(ui, pane, tab, document.id, None, intents);
+            }
+            let rect = ui.available_rect_before_wrap();
+            self.area_stage().paint(ui, rect, |ui| match failure {
+                Some(error) => {
+                    ui.label(error.to_string());
+                }
+                None => {
+                    ui.spinner();
+                }
+            });
             return;
         }
         match &tab.kind {
@@ -5753,52 +5826,67 @@ impl EditorSurfaces for AppSurfaces<'_> {
             self.show_preview_tab(ui, pane, tab, path, kind, intents);
             return;
         }
+        let locale = self.locale;
+        let rect = ui.available_rect_before_wrap();
         if let Some(draft) = self.missing_drafts.get(path) {
-            ui.horizontal(|ui| {
-                ui.colored_label(
-                    ui.visuals().error_fg_color,
-                    presentation::message(self.locale, "editor.sourceDeleted", &[]),
-                );
-                let label = presentation::message(self.locale, "editor.saveDraftAs", &[]);
-                let spec = Spec::new(&label, Variant::Outline, Size::Xs)
-                    .color(Some(ui.visuals().error_fg_color));
-                let tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
-                if ui_button::show(ui, spec, &tokens).clicked() {
-                    self.save_missing_drafts.push(tab.id.clone());
-                }
+            let saved = self.area_stage().paint(ui, rect, |ui| {
+                let saved = ui
+                    .horizontal(|ui| {
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            presentation::message(locale, "editor.sourceDeleted", &[]),
+                        );
+                        let label = presentation::message(locale, "editor.saveDraftAs", &[]);
+                        let spec = Spec::new(&label, Variant::Outline, Size::Xs)
+                            .color(Some(ui.visuals().error_fg_color));
+                        let tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
+                        ui_button::show(ui, spec, &tokens).clicked()
+                    })
+                    .inner;
+                egui::ScrollArea::vertical()
+                    .id_salt(("native-missing-draft", &tab.id))
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new(&draft.mirror.content).monospace());
+                    });
+                saved
             });
-            egui::ScrollArea::vertical()
-                .id_salt(("native-missing-draft", &tab.id))
-                .show(ui, |ui| {
-                    ui.label(egui::RichText::new(&draft.mirror.content).monospace());
-                });
+            if saved == Some(true) {
+                self.save_missing_drafts.push(tab.id.clone());
+            }
             return;
         }
         if self.refused.contains(path) {
-            let (_, command) = crate::file_loading::show_refused(ui, self.locale, path);
-            if let Some(command) = command {
+            let command = self.area_stage().paint(ui, rect, |ui| {
+                crate::file_loading::show_refused(ui, locale, path).1
+            });
+            if let Some(command) = command.flatten() {
                 self.commands.push(command);
             }
             return;
         }
         if let Some(error) = self.failed.get(path) {
-            ui.allocate_ui_with_layout(
-                ui.available_size(),
-                egui::Layout::top_down(egui::Align::Center).with_main_align(egui::Align::Center),
-                |ui| {
-                    ui.colored_label(
-                        ui.visuals().error_fg_color,
-                        crate::toast::describe_error(self.locale, error),
-                    );
-                },
-            );
+            self.area_stage().paint(ui, rect, |ui| {
+                ui.allocate_ui_with_layout(
+                    ui.available_size(),
+                    egui::Layout::top_down(egui::Align::Center)
+                        .with_main_align(egui::Align::Center),
+                    |ui| {
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            crate::toast::describe_error(locale, error),
+                        );
+                    },
+                );
+            });
             return;
         }
         let Some(document) = self.files.get(path) else {
             if !self.loading.contains(path) {
                 self.load_files.push((path.clone(), tab.id.clone()));
             }
-            ui.spinner();
+            self.area_stage().paint(ui, rect, |ui| {
+                ui.spinner();
+            });
             return;
         };
         self.show_document(ui, pane, tab, document.id, Some(path), intents);
@@ -5830,6 +5918,15 @@ impl EditorSurfaces for AppSurfaces<'_> {
     }
     fn discard_editor_region(&mut self, _: &ProjectId, pane: &PaneId) {
         self.editor_state.editor_area = None;
+        self.close_pane_widgets(pane);
+    }
+}
+
+impl AppSurfaces<'_> {
+    /// Closes the editor widget sessions of the pane's views (find, completion, AI edit and inline
+    /// suggestion, rename, code action menu, problem widget, peek, hover and signature), as a
+    /// remounted Monaco instance starts without them.
+    fn close_pane_widgets(&mut self, pane: &PaneId) {
         let views = self
             .store
             .documents()
@@ -5843,6 +5940,9 @@ impl EditorSurfaces for AppSurfaces<'_> {
             self.editor_state.message.remove(view);
             self.editor_completion.close(view);
             self.editor_completion.inline_edit.close(view);
+            self.editor_completion.inline.close(view);
+            self.editor_rename.state.close(view);
+            self.editor_code_actions.state.dismiss(view);
             self.editor_problems.close(view);
             self.editor_locations.close(view);
             for kind in [
@@ -5851,6 +5951,142 @@ impl EditorSurfaces for AppSurfaces<'_> {
             ] {
                 self.editor_documentation.close(view, kind);
             }
+        }
+    }
+
+    /// Starts over the view state a tab content host keeps for the tab `pane` shows, like its
+    /// component's remount after the editor area boundary's retry; the session, document, search
+    /// results and preview source stay. Settings views unmount by themselves once not drawn.
+    fn remount_tab_content(&mut self, context: &egui::Context, pane: &PaneId, tab: &Tab) {
+        match &tab.kind {
+            TabKind::Terminal { .. } => self.terminal_views.remount_painted(context, pane, &tab.id),
+            TabKind::SearchEditor { .. } => {
+                if let Some(session) = self.explorer_inputs.search_editors.discard(&tab.id, false) {
+                    self.explorer_inputs.search_streams.forget(&session);
+                    self.commands.push(HostCommand::ExplorerSearch(
+                        crate::domains::explorer_search::Command::CancelSearch(session),
+                    ));
+                }
+            }
+            TabKind::File { .. } => {
+                self.hwp_previews.remount(&tab.id);
+                self.pdf_previews.remount(&tab.id);
+                self.presentation_previews.remount(&tab.id);
+                self.spreadsheet_previews.remount(&tab.id);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// How a tab content host runs its paint stage. The host applies the pass's input before it, the
+/// paint only reads shared state and writes the view state the host keeps for it and what it
+/// returns, and the host applies what it returns afterwards. [`None`] means the paint panicked or
+/// the pane shows its fallback: the host drops the pass's output and remounts that view state.
+pub(crate) trait PaintStage {
+    fn paint<T>(
+        &mut self,
+        ui: &mut Ui,
+        rect: egui::Rect,
+        paint: impl FnOnce(&mut Ui) -> T,
+    ) -> Option<T>;
+}
+
+/// Paints without a boundary.
+pub(crate) struct Direct;
+
+impl PaintStage for Direct {
+    fn paint<T>(
+        &mut self,
+        ui: &mut Ui,
+        _: egui::Rect,
+        paint: impl FnOnce(&mut Ui) -> T,
+    ) -> Option<T> {
+        Some(paint(ui))
+    }
+}
+
+/// Paints inside the editor area boundary of the pane whose tab content is shown.
+pub(crate) struct AreaStage<'a> {
+    area: Option<EditorArea>,
+    locale: &'a taide_model::locale::ResolvedLocale,
+}
+
+impl PaintStage for AreaStage<'_> {
+    fn paint<T>(
+        &mut self,
+        ui: &mut Ui,
+        rect: egui::Rect,
+        paint: impl FnOnce(&mut Ui) -> T,
+    ) -> Option<T> {
+        let Some(area) = self.area else {
+            return Some(paint(ui));
+        };
+        let locale = self.locale;
+        match taide_native_ui::error_boundary::show_instance(
+            ui,
+            rect,
+            (
+                taide_native_ui::error_boundary::Region::EditorArea,
+                area.instance,
+            ),
+            area.colors,
+            &|key| presentation::message(locale, key, &[]),
+            |ui| {
+                #[cfg(feature = "inspection")]
+                arm_manual_paint_panic(
+                    ui.ctx(),
+                    taide_native_ui::error_boundary::Region::EditorArea.label_key(),
+                );
+                let value = paint(ui);
+                #[cfg(any(test, feature = "inspection"))]
+                taide_native_ui::error_boundary::paint_point(ui.ctx());
+                value
+            },
+        ) {
+            taide_native_ui::error_boundary::Outcome::Shown(value) => Some(value),
+            taide_native_ui::error_boundary::Outcome::Caught
+            | taide_native_ui::error_boundary::Outcome::Fallback => None,
+        }
+    }
+}
+
+/// An inspection build started with this variable set to a target below panics once in the
+/// middle of the first paint of that target, so its fallback and retry can be seen on a real
+/// window: `errorBoundary.editorArea` (a tab content inside a pane's editor area boundary, any
+/// kind but a text editor or a diff), [`MANUAL_PROJECT_AREA_PANIC`], `errorBoundary.sidebarPanel`
+/// (the explorer), `errorBoundary.statusBar` or `errorBoundary.app` (the open command palette,
+/// which takes the whole window to its root fallback).
+#[cfg(feature = "inspection")]
+const MANUAL_PAINT_PANIC_VARIABLE: &str = "TAIDE_NATIVE_PAINT_PANIC";
+
+/// The target of the whole project editor area (tab bars, panes and problems panel), armed by the
+/// problems panel's paint.
+#[cfg(feature = "inspection")]
+pub(crate) const MANUAL_PROJECT_AREA_PANIC: &str = "errorBoundary.editorArea.project";
+
+/// Arms the panic for the boundary painting now when the variable names `target`.
+#[cfg(feature = "inspection")]
+pub(crate) fn arm_manual_paint_panic(context: &egui::Context, target: &str) {
+    static REQUESTED: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    static ARMED: std::sync::Once = std::sync::Once::new();
+    if REQUESTED
+        .get_or_init(|| std::env::var(MANUAL_PAINT_PANIC_VARIABLE).ok())
+        .as_deref()
+        == Some(target)
+        && let Some((region, instance)) = taide_native_ui::error_boundary::active_boundary()
+    {
+        ARMED.call_once(|| {
+            taide_native_ui::error_boundary::inject_paint_panic(context, region, instance)
+        });
+    }
+}
+
+impl<'a> AppSurfaces<'a> {
+    pub(crate) fn area_stage(&self) -> AreaStage<'a> {
+        AreaStage {
+            area: self.editor_state.editor_area,
+            locale: self.locale,
         }
     }
 }
@@ -6690,6 +6926,9 @@ mod selection_highlight_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-semantic-tokens-tests.rs"]
 mod semantic_tokens_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-tab-boundary-tests.rs"]
+mod tab_boundary_tests;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "../application-typescript-tests.rs"]
 mod typescript_tests;

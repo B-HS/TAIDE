@@ -252,7 +252,25 @@ pub fn egui_tooltip<S: ShellSurfaces + ?Sized>(
     });
 }
 
-/// A tooltip a read-only region asked for, shown once the region's render is kept.
+/// A region's fallback texts resolved before its boundary, for contents that borrow the host
+/// mutably while the fallback could need them.
+struct FallbackTexts([(&'static str, String); 3]);
+
+impl FallbackTexts {
+    fn new(region: Region, surfaces: &impl ShellSurfaces) -> Self {
+        Self(region.fallback_keys().map(|key| (key, surfaces.text(key))))
+    }
+
+    fn text(&self, key: &str) -> String {
+        self.0
+            .iter()
+            .find(|(candidate, _)| *candidate == key)
+            .map(|(_, text)| text.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// A tooltip a read-only region asked for, registered after its render inside the same boundary.
 struct DeferredTooltip {
     response: egui::Response,
     align: egui::RectAlign,
@@ -395,9 +413,7 @@ impl DeferredIcon {
             RailGlyph::Project(name) => RailIcon::Project(name.as_deref()),
             RailGlyph::RootMissing => RailIcon::RootMissing,
         };
-        crate::error_boundary::uncaught(|| {
-            surfaces.rail_icon(&self.painter, self.slot, self.rect, icon, self.color)
-        });
+        surfaces.rail_icon(&self.painter, self.slot, self.rect, icon, self.color);
     }
 }
 
@@ -415,23 +431,14 @@ impl NativeShell {
         let rect = ui.available_rect_before_wrap();
         ui.painter().rect_filled(rect, 0.0, self.colors.background);
         ui.visuals_mut().override_text_color = Some(self.colors.foreground);
-        let texts = Region::App
-            .fallback_keys()
-            .map(|key| (key, surfaces.text(key)));
-        let text = |key: &str| {
-            texts
-                .iter()
-                .find(|(candidate, _)| *candidate == key)
-                .map(|(_, text)| text.clone())
-                .unwrap_or_default()
-        };
-        let root = (Region::App, self.root_instance());
+        let texts = FallbackTexts::new(Region::App, surfaces);
+        let root = self.root_boundary();
         let shown = crate::error_boundary::show_instance(
             ui,
             rect,
             root,
             self.fallback_colors(),
-            &text,
+            &|key| texts.text(key),
             |ui| self.window(ui, rect, snapshot, surfaces),
         );
         let intents = match shown {
@@ -452,6 +459,12 @@ impl NativeShell {
         };
         ui.allocate_rect(rect, Sense::hover());
         intents
+    }
+
+    /// The window's root boundary, for the host UI drawn outside the shell that the original root
+    /// boundary also wraps ([`crate::error_boundary::catch_outside`]).
+    pub fn root_boundary(&self) -> (Region, Id) {
+        (Region::App, self.root_instance())
     }
 
     fn root_instance(&self) -> Id {
@@ -513,26 +526,35 @@ impl NativeShell {
                             body = ui.available_rect_before_wrap();
                         });
                     }
-                    self.pane_tree(
+                    self.editor_area(
                         ui,
                         body,
-                        &window.root,
-                        PaneViewContext {
-                            project,
-                            slot: None,
-                            window: Some(*slot),
-                            auxiliary_windows: &layout.auxiliary_windows,
-                            root: snapshot
-                                .project(project)
-                                .map(|project| project.root.as_str()),
-                            has_closed_tabs: !layout.closed_tabs.is_empty(),
-                            focused_pane: &window.focused_pane,
-                            zen: false,
-                            resizer_thickness: snapshot.resizer_thickness,
-                            welcome_on_empty: false,
-                        },
+                        (project, None, &window.root),
                         surfaces,
                         &mut intents,
+                        |ui, surfaces, intents| {
+                            self.pane_tree(
+                                ui,
+                                body,
+                                &window.root,
+                                PaneViewContext {
+                                    project,
+                                    slot: None,
+                                    window: Some(*slot),
+                                    auxiliary_windows: &layout.auxiliary_windows,
+                                    root: snapshot
+                                        .project(project)
+                                        .map(|project| project.root.as_str()),
+                                    has_closed_tabs: !layout.closed_tabs.is_empty(),
+                                    focused_pane: &window.focused_pane,
+                                    zen: false,
+                                    resizer_thickness: snapshot.resizer_thickness,
+                                    welcome_on_empty: false,
+                                },
+                                surfaces,
+                                intents,
+                            )
+                        },
                     );
                 }
             }
@@ -569,15 +591,15 @@ impl NativeShell {
                 pos2(body.left(), (body.bottom() - STATUS_HEIGHT).max(body.top())),
                 body.max,
             );
-            crate::error_boundary::uncaught(|| surfaces.prepare_status_bar(ui.ctx()));
-            let reader = &*surfaces;
+            let texts = FallbackTexts::new(Region::StatusBar, surfaces);
             let shown = crate::error_boundary::show(
                 ui,
                 status,
                 Region::StatusBar,
                 fallback,
-                &|key| reader.text(key),
+                &|key| texts.text(key),
                 |ui| {
+                    surfaces.prepare_status_bar(ui.ctx());
                     ui.painter().rect_filled(status, 0.0, self.colors.sidebar);
                     ui.painter().hline(
                         status.x_range(),
@@ -586,7 +608,7 @@ impl NativeShell {
                     );
                     let mut output = Default::default();
                     child(ui, status.shrink2(vec2(PADDING, 0.0)), "status", |ui| {
-                        reader.status_bar(ui, focused, &mut output)
+                        surfaces.status_bar(ui, focused, &mut output)
                     });
                     output
                 },
@@ -625,28 +647,26 @@ impl NativeShell {
                 ),
             );
             project_drag::register_rail(ui.ctx(), rail);
-            let reader = &*surfaces;
-            if let Outcome::Shown(output) = crate::error_boundary::show(
+            let texts = FallbackTexts::new(Region::ActivityBar, surfaces);
+            if let Outcome::Shown(rail_intents) = crate::error_boundary::show(
                 ui,
                 rail,
                 Region::ActivityBar,
                 fallback,
-                &|key| reader.text(key),
+                &|key| texts.text(key),
                 |ui| {
                     let mut output = RailOutput::default();
-                    self.project_rail(ui, rail, snapshot, reader, &mut output);
-                    output
+                    self.project_rail(ui, rail, snapshot, &*surfaces, &mut output);
+                    for icon in output.icons {
+                        icon.paint(&mut *surfaces);
+                    }
+                    for tooltip in output.tooltips {
+                        surfaces.tooltip(&tooltip.response, tooltip.align, tooltip.lines);
+                    }
+                    output.intents
                 },
             ) {
-                intents.extend(output.intents);
-                for icon in output.icons {
-                    icon.paint(&mut *surfaces);
-                }
-                for tooltip in output.tooltips {
-                    crate::error_boundary::uncaught(|| {
-                        surfaces.tooltip(&tooltip.response, tooltip.align, tooltip.lines)
-                    });
-                }
+                intents.extend(rail_intents);
             }
             body.min.x = rail.right();
         }
@@ -686,16 +706,19 @@ impl NativeShell {
             ExplorerMount::Auxiliary(slot) => Id::new((project, slot)),
         };
         let rect = ui.max_rect();
-        let reader = &*surfaces;
+        let texts = FallbackTexts::new(Region::SidebarPanel, surfaces);
         let shown = crate::error_boundary::show_instance(
             ui,
             rect,
             (Region::SidebarPanel, instance),
             self.fallback_colors(),
-            &|key| reader.text(key),
+            &|key| texts.text(key),
             |ui| {
                 let mut panel = Vec::new();
-                reader.explorer(ui, project, mount, &mut explorer, &mut panel);
+                surfaces.explorer(ui, project, mount, &mut explorer, &mut panel);
+                #[cfg(any(test, feature = "inspection"))]
+                crate::error_boundary::paint_point(ui.ctx());
+                surfaces.paint_deferred_explorer(&mut explorer);
                 panel
             },
         );
@@ -707,6 +730,58 @@ impl NativeShell {
             Outcome::Caught => surfaces.discard_explorer(project, mount, explorer),
             Outcome::Fallback => surfaces.finish_explorer(ui.ctx(), project, mount, explorer),
         });
+    }
+
+    /// The project's editor area boundary (`project-shell.tsx` 156-158,
+    /// `auxiliary-window-shell.tsx` 138-140) around its tab bars, pane tree, splits and problems
+    /// panel: their paint panicking replaces this area alone with the fallback, and the pass's
+    /// intents and the problems panel's requests are dropped. Each pane keeps its own narrower
+    /// boundary around its tab content inside. The instance is the slot in the main window and the
+    /// window's own (like its root and sidebar panel boundaries) in an auxiliary window.
+    fn editor_area<S: ShellSurfaces>(
+        &self,
+        ui: &mut Ui,
+        rect: Rect,
+        (project, slot, root): (&ProjectId, Option<&ShellSlotId>, &PaneNode),
+        surfaces: &mut S,
+        intents: &mut Vec<ShellIntent>,
+        contents: impl FnOnce(&mut Ui, &mut S, &mut Vec<ShellIntent>),
+    ) {
+        let texts = FallbackTexts::new(Region::EditorArea, surfaces);
+        let mut area_intents = Vec::new();
+        let shown = child(ui, rect, ("editor-area", project, slot), |ui| {
+            crate::error_boundary::show_instance(
+                ui,
+                rect,
+                (
+                    Region::EditorArea,
+                    slot.map_or_else(|| self.root_instance(), Id::new),
+                ),
+                self.fallback_colors(),
+                &|key| texts.text(key),
+                |ui| contents(ui, surfaces, &mut area_intents),
+            )
+        });
+        let area = TabArea {
+            project: project.clone(),
+            slot: slot.cloned(),
+        };
+        match shown {
+            Outcome::Shown(()) => {
+                intents.extend(area_intents);
+                crate::error_boundary::uncaught(|| surfaces.finish_editor_area(project, slot));
+            }
+            Outcome::Caught => {
+                tab_drag::discard_area(ui.ctx(), &area);
+                if let Some(slot) = slot {
+                    ui.data_mut(|data| data.remove::<ProblemsSplit>(problems_divider_id(slot)));
+                }
+                crate::error_boundary::uncaught(|| {
+                    surfaces.discard_editor_area(ui.ctx(), project, slot, root)
+                });
+            }
+            Outcome::Fallback => tab_drag::discard_area(ui.ctx(), &area),
+        }
     }
 
     /// The window's single project drag (`use-project-drag.ts` 79-142, `app-shell.tsx` 192-224):
@@ -826,9 +901,7 @@ impl NativeShell {
                     .round_to_pixels(overlay.pixels_per_point()),
                 Vec2::splat(TAB_ICON_SIZE),
             );
-            crate::error_boundary::uncaught(|| {
-                surfaces.tab_icon(&overlay, icon, &tab, None, title_color)
-            });
+            surfaces.tab_icon(&overlay, icon, &tab, None, title_color);
             let title_left = icon.right() + TAB_ICON_GAP;
             let gap = overlay.spacing().item_spacing.x;
             let mut title = RichText::new(&tab.title);
@@ -968,9 +1041,7 @@ impl NativeShell {
                     ),
                     Vec2::splat(TITLE_BRANCH_ICON_SIZE),
                 );
-                crate::error_boundary::uncaught(|| {
-                    surfaces.title_branch_icon(ui, icon, self.colors.muted)
-                });
+                surfaces.title_branch_icon(ui, icon, self.colors.muted);
                 let branch_left = icon.right() + TITLE_BRANCH_ICON_GAP;
                 ui.put(
                     Rect::from_x_y_ranges(
@@ -1494,20 +1565,18 @@ impl NativeShell {
                             });
                             let painter = ui.painter();
                             let icon = painter.add(egui::Shape::Noop);
-                            crate::error_boundary::uncaught(|| {
-                                surfaces.rail_icon(
-                                    painter,
-                                    icon,
-                                    rect,
-                                    RailIcon::RootMissing,
-                                    self.colors.muted,
-                                );
-                                surfaces.tooltip(
-                                    &response,
-                                    egui::RectAlign::BOTTOM,
-                                    vec![TooltipLine::text(warning)],
-                                );
-                            });
+                            surfaces.rail_icon(
+                                painter,
+                                icon,
+                                rect,
+                                RailIcon::RootMissing,
+                                self.colors.muted,
+                            );
+                            surfaces.tooltip(
+                                &response,
+                                egui::RectAlign::BOTTOM,
+                                vec![TooltipLine::text(warning)],
+                            );
                         }
                         ui.add(
                             egui::Label::new(
@@ -1528,13 +1597,11 @@ impl NativeShell {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let label = surfaces.text("shellSlot.close");
                             let close = close_button(ui, &label, self.colors.foreground);
-                            crate::error_boundary::uncaught(|| {
-                                surfaces.tooltip(
-                                    &close,
-                                    egui::RectAlign::BOTTOM,
-                                    vec![TooltipLine::text(label)],
-                                )
-                            });
+                            surfaces.tooltip(
+                                &close,
+                                egui::RectAlign::BOTTOM,
+                                vec![TooltipLine::text(label)],
+                            );
                             focus_ignored = Some(close.rect);
                             if close.clicked() {
                                 intents.push(ShellIntent::Mutate(ShellMutation::CloseSlot(
@@ -1571,72 +1638,84 @@ impl NativeShell {
                 rect = ui.available_rect_before_wrap();
             });
         }
-        let problems_id = Id::new(("problems-divider", slot));
-        let problems = if surfaces.problems_open(slot) {
-            let regions = problems_regions(ui, rect, problems_id, snapshot.resizer_thickness);
-            child(ui, regions.panel, ("project-problems", slot), |ui| {
-                crate::error_boundary::uncaught(|| surfaces.problems_panel(ui, project, slot));
-            });
-            rect = regions.editor;
-            Some(regions)
-        } else {
-            ui.data_mut(|data| data.remove::<ProblemsSplit>(problems_id));
-            None
-        };
-        let mut editor_ui = problems.as_ref().map(|_| {
-            let mut editor_ui = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(("problems-editor", slot))
-                    .max_rect(rect)
-                    .layout(Layout::top_down(Align::Min)),
-            );
-            editor_ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-            editor_ui.set_min_size(rect.size());
-            editor_ui
-                .ctx()
-                .accesskit_node_builder(editor_ui.unique_id(), |node| {
-                    node.set_role(egui::accesskit::Role::Group);
-                    node.set_bounds(egui::accesskit::Rect {
-                        x0: f64::from(rect.left()),
-                        y0: f64::from(rect.top()),
-                        x1: f64::from(rect.right()),
-                        y1: f64::from(rect.bottom()),
-                    });
-                });
-            editor_ui
-        });
-        let editor_control = editor_ui.as_ref().map(Ui::unique_id);
-        self.pane_tree(
-            editor_ui.as_mut().unwrap_or(ui),
-            rect,
-            &layout.root,
-            PaneViewContext {
-                project,
-                slot: Some(slot),
-                window: None,
-                auxiliary_windows: &layout.auxiliary_windows,
-                root: snapshot
-                    .project(project)
-                    .map(|project| project.root.as_str()),
-                has_closed_tabs: !layout.closed_tabs.is_empty(),
-                focused_pane: &layout.focused_pane,
-                zen,
-                resizer_thickness: snapshot.resizer_thickness,
-                welcome_on_empty: snapshot.welcome_on_empty_editor,
-            },
+        let area = rect;
+        self.editor_area(
+            ui,
+            area,
+            (project, Some(slot), &layout.root),
             surfaces,
             intents,
+            |ui, surfaces, intents| {
+                let mut rect = area;
+                let problems_id = problems_divider_id(slot);
+                let problems = if surfaces.problems_open(slot) {
+                    let regions =
+                        problems_regions(ui, rect, problems_id, snapshot.resizer_thickness);
+                    child(ui, regions.panel, ("project-problems", slot), |ui| {
+                        surfaces.problems_panel(ui, project, slot);
+                    });
+                    rect = regions.editor;
+                    Some(regions)
+                } else {
+                    ui.data_mut(|data| data.remove::<ProblemsSplit>(problems_id));
+                    None
+                };
+                let mut editor_ui = problems.as_ref().map(|_| {
+                    let mut editor_ui = ui.new_child(
+                        UiBuilder::new()
+                            .id_salt(("problems-editor", slot))
+                            .max_rect(rect)
+                            .layout(Layout::top_down(Align::Min)),
+                    );
+                    editor_ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                    editor_ui.set_min_size(rect.size());
+                    editor_ui
+                        .ctx()
+                        .accesskit_node_builder(editor_ui.unique_id(), |node| {
+                            node.set_role(egui::accesskit::Role::Group);
+                            node.set_bounds(egui::accesskit::Rect {
+                                x0: f64::from(rect.left()),
+                                y0: f64::from(rect.top()),
+                                x1: f64::from(rect.right()),
+                                y1: f64::from(rect.bottom()),
+                            });
+                        });
+                    editor_ui
+                });
+                let editor_control = editor_ui.as_ref().map(Ui::unique_id);
+                self.pane_tree(
+                    editor_ui.as_mut().unwrap_or(ui),
+                    rect,
+                    &layout.root,
+                    PaneViewContext {
+                        project,
+                        slot: Some(slot),
+                        window: None,
+                        auxiliary_windows: &layout.auxiliary_windows,
+                        root: snapshot
+                            .project(project)
+                            .map(|project| project.root.as_str()),
+                        has_closed_tabs: !layout.closed_tabs.is_empty(),
+                        focused_pane: &layout.focused_pane,
+                        zen,
+                        resizer_thickness: snapshot.resizer_thickness,
+                        welcome_on_empty: snapshot.welcome_on_empty_editor,
+                    },
+                    surfaces,
+                    intents,
+                );
+                drop(editor_ui);
+                if let (Some(regions), Some(editor_control)) = (problems, editor_control) {
+                    problems_resize(
+                        ui,
+                        problems_id,
+                        regions,
+                        (self.colors.border, self.colors.focus_border),
+                        editor_control,
+                    );
+                }
+            },
         );
-        drop(editor_ui);
-        if let (Some(regions), Some(editor_control)) = (problems, editor_control) {
-            problems_resize(
-                ui,
-                problems_id,
-                regions,
-                (self.colors.border, self.colors.focus_border),
-                editor_control,
-            );
-        }
         let pointer_in_body = ui.input(|input| {
             input.pointer.any_pressed()
                 && input.pointer.interact_pos().is_some_and(|position| {
@@ -1766,6 +1845,8 @@ impl NativeShell {
                                         intents,
                                     );
                                 }
+                                #[cfg(any(test, feature = "inspection"))]
+                                crate::error_boundary::paint_point(ui.ctx());
                                 let filler = ui.allocate_response(
                                     vec2(
                                         ui.available_width().max(TAB_BAR_FILLER_MIN_WIDTH),
@@ -1825,13 +1906,11 @@ impl NativeShell {
                             ],
                             stroke,
                         );
-                        crate::error_boundary::uncaught(|| {
-                            surfaces.tooltip(
-                                &response,
-                                egui::RectAlign::BOTTOM,
-                                vec![TooltipLine::text(label)],
-                            )
-                        });
+                        surfaces.tooltip(
+                            &response,
+                            egui::RectAlign::BOTTOM,
+                            vec![TooltipLine::text(label)],
+                        );
                         ui_menu::context_menu(&response, |ui, entries| {
                             tab_bar_menu(
                                 ui,
@@ -2045,9 +2124,7 @@ impl NativeShell {
                             AgentActivity::Idle => self.colors.rail.agent_idle,
                             AgentActivity::Unknown => self.colors.rail.agent_unknown,
                         });
-                        crate::error_boundary::uncaught(|| {
-                            surfaces.tab_icon(ui, icon, tab, agent_color, title_color)
-                        });
+                        surfaces.tab_icon(ui, icon, tab, agent_color, title_color);
                         if let Some(agent) = agent {
                             let hover =
                                 ui.interact(icon, ui.id().with("agent-icon"), Sense::hover());
@@ -2057,13 +2134,11 @@ impl NativeShell {
                                 "agent.sessionTooltip",
                                 &[("name", &agent.name), ("status", &status)],
                             );
-                            crate::error_boundary::uncaught(|| {
-                                surfaces.tooltip(
-                                    &hover,
-                                    egui::RectAlign::BOTTOM,
-                                    vec![TooltipLine::text(label)],
-                                )
-                            });
+                            surfaces.tooltip(
+                                &hover,
+                                egui::RectAlign::BOTTOM,
+                                vec![TooltipLine::text(label)],
+                            );
                         }
                         if response.clicked() && !drag.suppresses_click {
                             intents.push(ShellIntent::Mutate(ShellMutation::ActivateTab(
@@ -2089,13 +2164,11 @@ impl NativeShell {
                         };
                         let label = surfaces.text_with_args(label_key, &[("title", &tab.title)]);
                         let trailing = tab_action_button(ui, &label, tab, self.colors.foreground);
-                        crate::error_boundary::uncaught(|| {
-                            surfaces.tooltip(
-                                &trailing,
-                                egui::RectAlign::BOTTOM,
-                                vec![TooltipLine::text(label)],
-                            )
-                        });
+                        surfaces.tooltip(
+                            &trailing,
+                            egui::RectAlign::BOTTOM,
+                            vec![TooltipLine::text(label)],
+                        );
                         if trailing.clicked() && !drag.suppresses_click {
                             if tab.pinned {
                                 intents.push(ShellIntent::Mutate(ShellMutation::PinTab {
@@ -3021,6 +3094,10 @@ fn paint_tab_action(
         painter.line_segment([rect.left_top(), rect.right_bottom()], stroke);
         painter.line_segment([rect.right_top(), rect.left_bottom()], stroke);
     }
+}
+
+fn problems_divider_id(slot: &ShellSlotId) -> Id {
+    Id::new(("problems-divider", slot))
 }
 
 fn problems_regions(ui: &mut Ui, rect: Rect, id: Id, thickness: f32) -> ProblemsRegions {

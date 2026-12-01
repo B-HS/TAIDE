@@ -523,6 +523,36 @@ fn 공급자가_없어도_수동_수정의_빈_응답을_표시할_수_있다() 
 }
 
 #[test]
+fn dismiss는_토큰_없이_owner나_source의_열린_메뉴를_닫고_요청을_취소하지_않는다() {
+    let mut fixture = Fixture::new(false, FileSizeTier::Normal);
+    let request = fixture.begin(Command::QuickFix, true);
+    let candidate = fixture.candidate(json!({"title": "fix", "kind": "quickfix"}));
+    fixture.accept(&request, vec![candidate]);
+    let is_open = |fixture: &Fixture| {
+        fixture
+            .state
+            .listed(&fixture.store, fixture.source)
+            .unwrap()
+            .2
+    };
+    assert!(
+        fixture
+            .state
+            .open(&fixture.store, fixture.source, request.token.as_u128())
+    );
+    fixture.state.dismiss(fixture.owner);
+    assert!(!is_open(&fixture));
+    assert!(!request.is_cancelled());
+    assert!(
+        fixture
+            .state
+            .open(&fixture.store, fixture.source, request.token.as_u128())
+    );
+    fixture.state.dismiss(fixture.source);
+    assert!(!is_open(&fixture));
+}
+
+#[test]
 fn 자동_전구_목록을_닫아도_같은_수정_후보를_다시_열_수_있다() {
     let mut fixture = Fixture::new(false, FileSizeTier::Normal);
     let request = fixture.begin(Command::QuickFix, true);

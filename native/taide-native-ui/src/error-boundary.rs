@@ -29,12 +29,38 @@ const RETRY_HEIGHT: f32 = 24.0;
 const RETRY_PADDING_X: f32 = 8.0;
 #[cfg(any(test, feature = "inspection"))]
 const INJECTION_KEY: &str = "native-error-boundary-injection";
+#[cfg(any(test, feature = "inspection"))]
+const PAINT_INJECTION_KEY: &str = "native-error-boundary-paint-injection";
 
 static HOOK: Once = Once::new();
 
 thread_local! {
     static DEPTH: Cell<usize> = const { Cell::new(0) };
     static CAUGHT: Cell<Option<String>> = const { Cell::new(None) };
+}
+
+#[cfg(any(test, feature = "inspection"))]
+thread_local! {
+    static ACTIVE: std::cell::RefCell<Vec<(Region, egui::Id)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(any(test, feature = "inspection"))]
+struct Active;
+
+#[cfg(any(test, feature = "inspection"))]
+impl Active {
+    fn enter(region: Region, instance: egui::Id) -> Self {
+        ACTIVE.with(|active| active.borrow_mut().push((region, instance)));
+        Self
+    }
+}
+
+#[cfg(any(test, feature = "inspection"))]
+impl Drop for Active {
+    fn drop(&mut self) {
+        ACTIVE.with(|active| active.borrow_mut().pop());
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -155,7 +181,7 @@ pub fn show_instance<T>(
     text: &dyn Fn(&str) -> String,
     contents: impl FnOnce(&mut Ui) -> T,
 ) -> Outcome<T> {
-    let (id, mut state) = mounted_state(ui, region, instance);
+    let (id, mut state) = mounted_state(ui.ctx(), region, instance);
     state.frame = Some(ui.ctx().cumulative_frame_nr());
     let outcome = if state.failure.is_some() {
         Outcome::Fallback
@@ -168,6 +194,8 @@ pub fn show_instance<T>(
                     .layout(Layout::top_down(Align::Min)),
                 |ui| {
                     capture(|| {
+                        #[cfg(any(test, feature = "inspection"))]
+                        let _active = Active::enter(region, instance);
                         let value = contents(ui);
                         #[cfg(any(test, feature = "inspection"))]
                         injected_panic_point(ui.ctx(), region, instance);
@@ -196,14 +224,14 @@ pub fn show_instance<T>(
     outcome
 }
 
-fn mounted_state(ui: &Ui, region: Region, instance: egui::Id) -> (egui::Id, State) {
-    let viewport = ui.ctx().viewport_id();
+fn mounted_state(context: &egui::Context, region: Region, instance: egui::Id) -> (egui::Id, State) {
+    let viewport = context.viewport_id();
     let id = egui::Id::new((STATE_KEY, region, instance, viewport));
-    let frame = ui.ctx().cumulative_frame_nr();
-    let epoch = ui
+    let frame = context.cumulative_frame_nr();
+    let epoch = context
         .data(|data| data.get_temp::<u64>(epoch_id(viewport)))
         .unwrap_or_default();
-    let state = ui
+    let state = context
         .data(|data| data.get_temp::<State>(id))
         .unwrap_or_default();
     if state.epoch != epoch
@@ -226,8 +254,46 @@ fn mounted_state(ui: &Ui, region: Region, instance: egui::Id) -> (egui::Id, Stat
 
 /// Whether [`show_instance`] for this region shows its fallback on this pass, so the caller skips
 /// work that must only run while the contents are mounted.
-pub(crate) fn is_failed(ui: &Ui, (region, instance): (Region, egui::Id)) -> bool {
-    mounted_state(ui, region, instance).1.failure.is_some()
+pub(crate) fn is_failed(ui: &Ui, boundary: (Region, egui::Id)) -> bool {
+    is_fallback_shown(ui.ctx(), boundary)
+}
+
+/// Whether the region instance of the current viewport shows its fallback, so a host stops the
+/// input its original subtree handled (window shortcuts, file drops) while that subtree is
+/// unmounted.
+pub fn is_fallback_shown(context: &egui::Context, (region, instance): (Region, egui::Id)) -> bool {
+    mounted_state(context, region, instance).1.failure.is_some()
+}
+
+/// Paints host UI that belongs inside the region instance in the original tree but that the
+/// host draws outside its contents, as the window overlays (palette, dialogs, toasts) the
+/// original root boundary wraps with the shell. `paint` does not run while the instance shows its
+/// fallback, and a panic in it becomes the instance's failure: this pass is discarded and the
+/// instance shows its fallback from the next pass. `None` means `paint` did not finish, so the
+/// host drops its output.
+pub fn catch_outside<T>(
+    context: &egui::Context,
+    (region, instance): (Region, egui::Id),
+    paint: impl FnOnce() -> T,
+) -> Option<T> {
+    if is_fallback_shown(context, (region, instance)) {
+        return None;
+    }
+    let caught = capture(|| {
+        #[cfg(any(test, feature = "inspection"))]
+        let _active = Active::enter(region, instance);
+        paint()
+    });
+    match caught {
+        Ok(value) => Some(value),
+        Err(failure) => {
+            let (id, mut state) = mounted_state(context, region, instance);
+            state.failure = Some(failure);
+            context.data_mut(|data| data.insert_temp(id, state));
+            context.request_discard(DISCARD_REASON);
+            None
+        }
+    }
 }
 
 fn capture<T>(run: impl FnOnce() -> T) -> Result<T, Failure> {
@@ -431,6 +497,40 @@ pub fn inject_panic(context: &egui::Context, region: Region) {
 pub fn inject_instance_panic(context: &egui::Context, region: Region, instance: egui::Id) {
     context
         .data_mut(|data| data.insert_temp(egui::Id::new((INJECTION_KEY, region, instance)), true));
+}
+
+/// Arms a panic at the next [`paint_point`] of the region instance: in the middle of its host's
+/// paint stage, after the paint wrote region-owned state and output, where
+/// [`inject_instance_panic`] fires only after the contents returned.
+#[cfg(any(test, feature = "inspection"))]
+pub fn inject_paint_panic(context: &egui::Context, region: Region, instance: egui::Id) {
+    context.data_mut(|data| {
+        data.insert_temp(egui::Id::new((PAINT_INJECTION_KEY, region, instance)), true)
+    });
+}
+
+/// The innermost boundary running its contents on this thread, the one [`paint_point`] fires
+/// for, so a host can arm a panic in the region it paints without knowing its instance.
+#[cfg(any(test, feature = "inspection"))]
+pub fn active_boundary() -> Option<(Region, egui::Id)> {
+    ACTIVE.with(|active| active.borrow().last().copied())
+}
+
+/// A point inside a region's paint stage where a panic armed by [`inject_paint_panic`] for the
+/// innermost boundary running its contents fires.
+#[cfg(any(test, feature = "inspection"))]
+pub fn paint_point(context: &egui::Context) {
+    let Some((region, instance)) = active_boundary() else {
+        return;
+    };
+    if context
+        .data_mut(|data| {
+            data.remove_temp::<bool>(egui::Id::new((PAINT_INJECTION_KEY, region, instance)))
+        })
+        .unwrap_or(false)
+    {
+        panic!("synthetic native error boundary paint panic in {region:?}");
+    }
 }
 
 #[cfg(any(test, feature = "inspection"))]

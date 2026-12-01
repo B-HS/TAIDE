@@ -491,7 +491,7 @@ mod tests {
             );
             assert!(
                 problems
-                    .show_panel(
+                    .paint_panel(
                         ui,
                         &slot,
                         &crate::diagnostics::Store::default(),
@@ -499,6 +499,7 @@ mod tests {
                         &appearance
                     )
                     .unwrap()
+                    .opens
                     .is_empty()
             );
         });

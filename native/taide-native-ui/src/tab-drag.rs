@@ -330,6 +330,20 @@ pub(crate) fn discard(context: &Context) {
     with_memory(context, |memory| *memory = Memory::default());
 }
 
+/// Drops a press that started in `area`, as unmounting that editor area ends its `DndContext`'s
+/// drag; a drag of another area of the window goes on.
+pub(crate) fn discard_area(context: &Context, area: &TabArea) {
+    with_memory(context, |memory| {
+        if memory
+            .press
+            .as_ref()
+            .is_some_and(|press| &press.area == area)
+        {
+            memory.press = None;
+        }
+    });
+}
+
 /// Records a leaf's content box, where its five zones appear while a tab is dragged
 /// (`pane-node-view.tsx` 275-280), and the tabs a drop on it counts.
 pub(crate) fn register_pane(

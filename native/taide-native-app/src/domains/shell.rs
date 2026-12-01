@@ -899,12 +899,18 @@ impl NativeApplication {
 
     pub(crate) fn show_shell_usage_detail(&mut self, context: &egui::Context) {
         if self.shell_state.system_usage.detail_open
-            && crate::system_usage_view::show_detail(
+            && taide_native_ui::error_boundary::catch_outside(
                 context,
-                &self.locale,
-                &self.shell_state.system_usage_appearance,
-                self.shell_state.system_usage.processes(),
-            )
+                self.shell.root_boundary(),
+                || {
+                    crate::system_usage_view::show_detail(
+                        context,
+                        &self.locale,
+                        &self.shell_state.system_usage_appearance,
+                        self.shell_state.system_usage.processes(),
+                    )
+                },
+            ) == Some(true)
         {
             self.shell_state.system_usage.detail_open = false;
             context.request_repaint();
@@ -916,10 +922,15 @@ impl NativeApplication {
         context: &egui::Context,
         snapshot: &taide_native_ui::snapshot::ShellSnapshot,
     ) {
-        if let Some(path) = self
-            .shell_state
-            .open_path_dialog
-            .show(context, &self.locale)
+        let root = self.shell.root_boundary();
+        let Some(path) = taide_native_ui::error_boundary::catch_outside(context, root, || {
+            self.shell_state
+                .open_path_dialog
+                .show(context, &self.locale)
+        }) else {
+            return;
+        };
+        if let Some(path) = path
             && !self.submit(HostCommand::Shell(Command::OpenProjectByPath(path)))
         {
             self.shell_state.open_path_dialog.finish(false);
@@ -935,12 +946,20 @@ impl NativeApplication {
         let locale = &self.locale;
         let icons = &mut self.explorer_search_state.explorer_icons;
         let failure_log = &mut self.failure_log;
-        let saved = self.shell_state.project_display_dialog.show(
-            context,
-            &self.shell.colors,
-            &|key| presentation::message(locale, key, &[]),
-            &mut |ui, rect, icon, color| paint_rail_icon(icons, failure_log, ui, rect, icon, color),
-        );
+        let dialog = &mut self.shell_state.project_display_dialog;
+        let colors = &self.shell.colors;
+        let Some(saved) = taide_native_ui::error_boundary::catch_outside(context, root, || {
+            dialog.show(
+                context,
+                colors,
+                &|key| presentation::message(locale, key, &[]),
+                &mut |ui, rect, icon, color| {
+                    paint_rail_icon(icons, failure_log, ui, rect, icon, color)
+                },
+            )
+        }) else {
+            return;
+        };
         if let Some((project, patch)) = saved
             && !self.submit(HostCommand::Shell(Command::SetProjectDisplay {
                 project,
@@ -977,12 +996,18 @@ impl NativeApplication {
         {
             self.shell_state.project_group_delete.close();
         }
-        let submission =
-            self.shell_state
-                .project_group_dialog
-                .show(context, &self.shell.colors, &|key| {
-                    presentation::message(&self.locale, key, &[])
-                });
+        let root = self.shell.root_boundary();
+        let Some(submission) =
+            taide_native_ui::error_boundary::catch_outside(context, root, || {
+                self.shell_state
+                    .project_group_dialog
+                    .show(context, &self.shell.colors, &|key| {
+                        presentation::message(&self.locale, key, &[])
+                    })
+            })
+        else {
+            return;
+        };
         if let Some(submission) = submission {
             let color = submission.color.map(str::to_owned);
             let command = match submission.target {
@@ -1011,12 +1036,14 @@ impl NativeApplication {
                 None => self.shell_state.project_group_dialog.finish(true),
             }
         }
-        let deleted = self
-            .shell_state
-            .project_group_delete
-            .show(context, &|key, arguments| {
-                presentation::message(&self.locale, key, arguments)
-            });
+        let deleted = taide_native_ui::error_boundary::catch_outside(context, root, || {
+            self.shell_state
+                .project_group_delete
+                .show(context, &|key, arguments| {
+                    presentation::message(&self.locale, key, arguments)
+                })
+        })
+        .flatten();
         if let Some(group) = deleted {
             self.submit(HostCommand::Shell(Command::DeleteProjectGroup(group)));
         }
@@ -1403,18 +1430,27 @@ impl NativeApplication {
         }
     }
 
-    fn show_auxiliary_toasts(&mut self, context: &egui::Context, viewport: egui::ViewportId) {
+    fn show_auxiliary_toasts(
+        &mut self,
+        context: &egui::Context,
+        viewport: egui::ViewportId,
+        root: (taide_native_ui::error_boundary::Region, egui::Id),
+    ) {
         let enabled = self.is_auxiliary_toast_enabled(viewport);
         let position = self.services.state.settings.read().toast_position.clone();
         let theme = self.toast_theme;
         let Some(layer) = self.toasts.auxiliary(viewport) else {
             return;
         };
-        if let Err(error) = layer.show(context, theme, &position, Instant::now(), enabled) {
-            self.failure_log.warn(format!(
+        match taide_native_ui::error_boundary::catch_outside(context, root, || {
+            layer.show(context, theme, &position, Instant::now(), enabled)
+        }) {
+            Some(Ok(_)) => {}
+            Some(Err(error)) => self.failure_log.warn(format!(
                 "native auxiliary toast layer failed: {:?}",
                 error.kind()
-            ));
+            )),
+            None => drop(layer.take_actions()),
         }
     }
 
@@ -1561,11 +1597,12 @@ impl NativeApplication {
                     });
                     self.tick_auxiliary_toasts(ui.ctx(), window.viewport);
                     let root = std::mem::replace(&mut self.shell.scope, window.scope());
+                    let root_boundary = self.shell.root_boundary();
                     self.shell_state.auxiliary_pass_root = Some(root.clone());
                     proceeded = self.show_window(ui, frame, pass);
                     self.shell_state.auxiliary_pass_root = None;
                     self.shell.scope = root;
-                    self.show_auxiliary_toasts(ui.ctx(), window.viewport);
+                    self.show_auxiliary_toasts(ui.ctx(), window.viewport, root_boundary);
                     let native_window = eframe::immediate_viewport_window();
                     self.apply_terminal_option_as_alt(ui.ctx(), native_window.as_deref());
                     if let Some((placements, is_enabled)) =

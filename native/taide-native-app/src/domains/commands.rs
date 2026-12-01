@@ -186,6 +186,16 @@ fn spawn_sync(
     }
 }
 
+#[cfg(any(test, feature = "inspection"))]
+fn root_paint_point(context: &egui::Context) {
+    #[cfg(feature = "inspection")]
+    crate::domains::editor::arm_manual_paint_panic(
+        context,
+        taide_native_ui::error_boundary::Region::App.label_key(),
+    );
+    taide_native_ui::error_boundary::paint_point(context);
+}
+
 impl NativeApplication {
     pub(crate) fn apply_commands_reply(&mut self, reply: Reply) {
         match reply {
@@ -435,12 +445,25 @@ impl NativeApplication {
             && self.saving_missing_draft.is_none()
             && self.pending_disk_choice.is_none();
         let raw_overrides = self.services.state.settings.read().keymap_overrides.clone();
-        let shown = self.commands_state.keybindings.show(
+        let is_palette_open = self.commands_state.palette.is_open();
+        let Some(shown) = taide_native_ui::error_boundary::catch_outside(
             context,
-            &self.locale,
-            raw_overrides.as_deref(),
-            keybindings_enabled && !self.commands_state.palette.is_open(),
-        );
+            self.shell.root_boundary(),
+            || {
+                let shown = self.commands_state.keybindings.show(
+                    context,
+                    &self.locale,
+                    raw_overrides.as_deref(),
+                    keybindings_enabled && !is_palette_open,
+                );
+                if let Ok(output) = &shown {
+                    output.show_tooltips(&self.locale, &self.tooltips, &self.tooltip_appearance);
+                }
+                shown
+            },
+        ) else {
+            return;
+        };
         if let Some(message) = crate::domains::settings::unreported_failure(
             &mut self.commands_state.reported_failures.keybindings,
             shown
@@ -452,7 +475,6 @@ impl NativeApplication {
         }
         match shown {
             Ok(output) => {
-                output.show_tooltips(&self.locale, &self.tooltips, &self.tooltip_appearance);
                 if output.started_capture {
                     self.terminal_agent_state
                         .terminal_views
@@ -556,19 +578,37 @@ impl NativeApplication {
                 active_document.as_ref().map(|document| document.id),
             )
         });
-        let output = self.commands_state.palette.show(
+        #[cfg(any(test, feature = "inspection"))]
+        let is_open = self.commands_state.palette.is_open();
+        let Some(output) = taide_native_ui::error_boundary::catch_outside(
             context,
-            crate::command_palette::Scope {
-                locale: &self.locale,
-                commands: command_context,
-                keymap_overrides,
-                files: self.commands_state.palette_files.view(project, root),
-                active_file: active_file.map(|(_, path)| path),
-                symbols,
-                workspace_symbols: self.explorer_search_state.workspace_symbols.index(project),
+            self.shell.root_boundary(),
+            || {
+                let output = self.commands_state.palette.show(
+                    context,
+                    crate::command_palette::Scope {
+                        locale: &self.locale,
+                        commands: command_context,
+                        keymap_overrides,
+                        files: self.commands_state.palette_files.view(project, root),
+                        active_file: active_file.map(|(_, path)| path),
+                        symbols,
+                        workspace_symbols: self
+                            .explorer_search_state
+                            .workspace_symbols
+                            .index(project),
+                    },
+                    enabled,
+                );
+                #[cfg(any(test, feature = "inspection"))]
+                if is_open {
+                    root_paint_point(context);
+                }
+                output
             },
-            enabled,
-        );
+        ) else {
+            return;
+        };
         if let Some(message) = crate::domains::settings::unreported_failure(
             &mut self.commands_state.reported_failures.palette,
             output

@@ -4561,6 +4561,8 @@ impl NativeEditor {
                     minimap_rect,
                     rows: rows.into(),
                 };
+                #[cfg(any(test, feature = "inspection"))]
+                crate::error_boundary::paint_point(ui.ctx());
                 Ok(Painted {
                     writes,
                     scrollbar_fills,

@@ -1,8 +1,10 @@
-use super::project_rail_tests::{Fixture, isolated_state, launch};
+use super::project_rail_tests::{Fixture, isolated_state, launch, node_rect, pointer};
 use super::*;
+use taide_native_ui::error_boundary::{Region, inject_panic};
 use taide_native_ui::toast::Kind;
 
 const DEADLINE: Duration = Duration::from_secs(10);
+const FALLBACK_FRAMES: usize = 4;
 const SCREEN: [f32; 2] = [1000.0, 700.0];
 const OVERLAY_OPACITY: f32 = 0.85;
 const OVERLAY_BORDER: f32 = 4.0;
@@ -291,5 +293,85 @@ fn 실제_app의_drop_안내는_셸_본문_위_로드_오류_배너_아래에_�
     assert!(
         shell.iter().all(|body| *body < overlay),
         "{shell:?} {overlay}"
+    );
+}
+
+#[test]
+fn 실제_app은_루트_fallback_동안_drop_안내와_로드_오류_배너를_그리지_않고_놓은_파일을_처리하지_않으며_재시도_뒤에_복귀한다()
+ {
+    let (mut fixture, root) = fixture("root-fallback");
+    let loose = root.join("loose.txt");
+    std::fs::write(&loose, "loose").unwrap();
+    let state = super::explorer_views_tests::broken_presentation_state(
+        fixture.directory.join("data"),
+        BROKEN_JSON,
+    );
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let message = |key: &str| presentation::message(&application.locale, key, &[]);
+    let [drop_label, notice, app_label, retry_label] = [
+        "app.dropToOpen",
+        "app.openProjectFirst",
+        Region::App.label_key(),
+        "common.retry",
+    ]
+    .map(message);
+    let error = presentation::color(
+        &application.settings_state.resolved_theme,
+        "statusIndicator.error",
+    )
+    .unwrap()
+    .gamma_multiply(BANNER_BACKGROUND_OPACITY);
+    let has_banner = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .any(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.fill == error))
+    };
+    run(application, &context, input(&[], &[]));
+    assert!(has_banner(&run(application, &context, input(&[], &[]))));
+
+    inject_panic(&context, Region::App);
+    let output = run(application, &context, input(&[], &[]));
+    assert!(has_text(&output, &app_label));
+    assert!(!has_banner(&output));
+    let output = run(application, &context, input(&[&loose], &[]));
+    assert!(has_text(&output, &app_label));
+    assert!(!has_text(&output, &drop_label));
+    assert!(!has_banner(&output));
+    run(application, &context, input(&[], &[&loose]));
+    for _ in 0..FALLBACK_FRAMES {
+        let output = run(application, &context, input(&[], &[]));
+        assert!(has_text(&output, &app_label));
+    }
+    assert!(!application.toasts.is_showing(Kind::Info, &notice));
+    assert!(application.toasts.inspection().is_empty());
+
+    let output = run(application, &context, input(&[], &[]));
+    let retry = node_rect(&output, &retry_label, egui::Rect::EVERYTHING)
+        .expect("root fallback retry button");
+    run(
+        application,
+        &context,
+        egui::RawInput {
+            events: pointer(retry.center(), egui::PointerButton::Primary),
+            ..input(&[], &[])
+        },
+    );
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let output = run(application, &context, input(&[&loose], &[]));
+        if !has_text(&output, &app_label) && has_text(&output, &drop_label) && has_banner(&output) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "phase=retried overlays");
+        std::thread::yield_now();
+    }
+    run(application, &context, input(&[], &[&loose]));
+    frame_until(
+        application,
+        &context,
+        "dropped file after retry",
+        |application| application.toasts.is_showing(Kind::Info, &notice),
     );
 }

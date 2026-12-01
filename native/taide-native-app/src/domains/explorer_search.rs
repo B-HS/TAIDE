@@ -1375,8 +1375,12 @@ impl NativeApplication {
     }
 
     pub(crate) fn show_explorer_search_delete_dialog(&mut self, context: &egui::Context) {
+        let root = self.shell.root_boundary();
         if let Some(pending) = self.explorer_search_state.pending_entry_delete.as_mut() {
-            let choice = pending.show(context, &self.locale).choice;
+            let choice = taide_native_ui::error_boundary::catch_outside(context, root, || {
+                pending.show(context, &self.locale).choice
+            })
+            .flatten();
             if let Some(confirmed) = choice {
                 let request = self
                     .explorer_search_state
@@ -1655,6 +1659,11 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
         region: &mut ExplorerRegion,
         intents: &mut Vec<ShellIntent>,
     ) {
+        #[cfg(feature = "inspection")]
+        crate::domains::editor::arm_manual_paint_panic(
+            ui.ctx(),
+            taide_native_ui::error_boundary::Region::SidebarPanel.label_key(),
+        );
         let ExplorerRegion {
             mount: Some(slot),
             owner: Some(owner),
@@ -1966,6 +1975,14 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
         });
         *is_files_shown = true;
     }
+    fn paint_deferred_explorer(&mut self, region: &mut ExplorerRegion) {
+        if let Err(error) = std::mem::take(&mut region.icons)
+            .fill(&mut *self.explorer_icons, &mut *self.navigation_icons)
+        {
+            self.failure_log
+                .warn(format!("native explorer icons failed: {:?}", error.kind()));
+        }
+    }
     fn finish_explorer(
         &mut self,
         context: &egui::Context,
@@ -1978,7 +1995,7 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
             owner,
             sidebar,
             explorer,
-            icons,
+            icons: _,
             outline_reveal,
             is_tree_requested,
             is_reveal_taken,
@@ -2055,10 +2072,6 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
         for kind in errors {
             self.failure_log
                 .warn(format!("native explorer view failed: {kind:?}"));
-        }
-        if let Err(error) = icons.fill(&mut *self.explorer_icons, &mut *self.navigation_icons) {
-            self.failure_log
-                .warn(format!("native explorer icons failed: {:?}", error.kind()));
         }
         if is_tree_requested {
             self.explorer_output.load_trees.push(project.clone());
@@ -2359,6 +2372,9 @@ impl AppSurfaces<'_> {
                 .to_vec()
         };
         let streams = self.explorer_inputs.search_streams.clone();
+        let rect = ui.available_rect_before_wrap();
+        let mut stage = self.area_stage();
+        let (appearance, locale) = (self.explorer_appearance, self.locale);
         let mounted = self.explorer_inputs.search_editors.mount(
             &tab.id,
             &project,
@@ -2368,34 +2384,49 @@ impl AppSurfaces<'_> {
             },
             query,
         );
-        let auto_run = mounted
-            .is_created
+        let is_created = mounted.is_created;
+        let auto_run = is_created
             .then(|| mounted.panel.auto_run(&streams, Some(&request)))
             .flatten();
-        let mut icons = crate::navigation_icons::Deferred::default();
-        let result = mounted.panel.show(
-            ui,
-            egui::Id::new(("search-editor", &tab.id)),
-            crate::search_panel::Inputs {
-                request: Some(&request),
-                nonce: mounted.nonce,
-                settings: crate::search_panel::Settings {
-                    is_live: false,
-                    debounce_ms: 0,
+        let painted = crate::domains::editor::PaintStage::paint(&mut stage, ui, rect, |ui| {
+            let mut icons = crate::navigation_icons::Deferred::default();
+            let result = mounted.panel.show(
+                ui,
+                egui::Id::new(("search-editor", &tab.id)),
+                crate::search_panel::Inputs {
+                    request: Some(&request),
+                    nonce: mounted.nonce,
+                    settings: crate::search_panel::Settings {
+                        is_live: false,
+                        debounce_ms: 0,
+                    },
+                    history: &history,
+                    streams: &streams,
+                    appearance,
+                    locale,
                 },
-                history: &history,
-                streams: &streams,
-                appearance: self.explorer_appearance,
-                locale: self.locale,
-            },
-            &mut icons,
-        );
-        if let Err(error) = icons.fill(&mut *self.explorer_icons, &mut *self.navigation_icons) {
-            self.failure_log.warn(format!(
-                "native search editor icons failed: {:?}",
-                error.kind()
-            ));
-        }
+                &mut icons,
+            );
+            if let Err(error) = icons.fill(&mut *self.explorer_icons, &mut *self.navigation_icons) {
+                self.failure_log.warn(format!(
+                    "native search editor icons failed: {:?}",
+                    error.kind()
+                ));
+            }
+            result
+        });
+        let Some(result) = painted else {
+            if let Some(session) = self
+                .explorer_inputs
+                .search_editors
+                .discard(&tab.id, is_created)
+            {
+                self.explorer_inputs.search_streams.forget(&session);
+                self.commands
+                    .push(HostCommand::ExplorerSearch(Command::CancelSearch(session)));
+            }
+            return;
+        };
         let output = match result {
             Ok(output) => output,
             Err(error) => {

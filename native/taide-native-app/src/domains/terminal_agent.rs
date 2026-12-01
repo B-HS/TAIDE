@@ -707,10 +707,11 @@ impl AppSurfaces<'_> {
                 .focused
                 .as_ref()
                 .is_none_or(|(old_pane, old_tab)| old_pane != pane || old_tab != &tab.id);
+        let mut stage = self.area_stage();
         let keymap_actions = &mut *self.keymap_actions;
         let has_focused_shell = self.target.is_some();
         let command_context = self.command_context;
-        match self.terminal_views.show_with_keymap(
+        match self.terminal_views.show_staged(
             ui,
             crate::terminal_surface::Request {
                 pane,
@@ -730,6 +731,7 @@ impl AppSurfaces<'_> {
                 keymap_actions.push(action.into());
                 true
             },
+            &mut stage,
         ) {
             Ok(response) => {
                 if response.has_focus() {

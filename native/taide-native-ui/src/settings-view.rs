@@ -475,15 +475,34 @@ impl Views {
         appearance: &Appearance,
         host: Option<sections_view::Host<'_>>,
     ) -> Output {
+        let prepared = match self.prepare(ui, &owner, settings) {
+            Ok(prepared) => prepared,
+            Err(output) => return output,
+        };
+        let mut output = self.paint(ui, owner, settings, locale, appearance, host);
+        output.load = prepared.load;
+        output.resources = prepared.resources;
+        output
+    }
+
+    /// The part of [`Views::show_with_host`] that runs before a host paints Settings inside an
+    /// error boundary: it mounts `owner`'s view and takes the catalog and resource requests, which
+    /// reach the host even when the paint then panics. `Err` ends the pass without painting.
+    pub fn prepare(
+        &mut self,
+        ui: &Ui,
+        owner: &Owner,
+        settings: &Settings,
+    ) -> Result<Output, Output> {
         self.seen.insert(owner.clone());
         if self.icons.is_none() {
             match Icons::new() {
                 Ok(icons) => self.icons = Some(icons),
                 Err(error) => {
-                    return Output {
+                    return Err(Output {
                         error: Some(error),
                         ..Default::default()
-                    };
+                    });
                 }
             }
         }
@@ -492,18 +511,18 @@ impl Views {
             .as_mut()
             .expect("native Settings icons are initialized");
         if let Err(error) = icons.prepare(ui.ctx()) {
-            return Output {
+            return Err(Output {
                 error: Some(error),
                 ..Default::default()
-            };
+            });
         }
-        let new_mount = !self.entries.contains_key(&owner);
+        let new_mount = !self.entries.contains_key(owner);
         if new_mount {
             let Some(mount) = self.mount.checked_add(1) else {
-                return Output {
+                return Err(Output {
                     error: Some(AppError::Internal("native Settings mount exhausted".into())),
                     ..Default::default()
-                };
+                });
             };
             self.mount = mount;
             self.entries.insert(
@@ -532,7 +551,7 @@ impl Views {
                 },
             );
         }
-        let view = self.entries.get_mut(&owner).expect("mounted Settings view");
+        let view = self.entries.get_mut(owner).expect("mounted Settings view");
         view.viewport = ui.ctx().viewport_id();
         let mut output = Output::default();
         if view.editor.is_none() && view.snippets.is_none() {
@@ -541,7 +560,7 @@ impl Views {
                 .observe(web_time::Instant::now(), !view.resources_mounted);
             view.resources_mounted = true;
             if ui.is_enabled() {
-                output.resources = self.resource_cache.requests(&owner);
+                output.resources = self.resource_cache.requests(owner);
             }
         } else {
             view.resources_mounted = false;
@@ -549,12 +568,12 @@ impl Views {
         view.resources = self.resource_cache.snapshot();
         if !view.attempted && ui.is_enabled() {
             let Some(generation) = view.generation.checked_add(1) else {
-                return Output {
+                return Err(Output {
                     error: Some(AppError::Internal(
                         "native Settings catalog generation exhausted".into(),
                     )),
                     ..Default::default()
-                };
+                });
             };
             view.generation = generation;
             let request = Request {
@@ -566,6 +585,53 @@ impl Views {
             view.pending = Some(request.clone());
             output.load = Some(request);
         }
+        Ok(output)
+    }
+
+    /// Paints `owner`'s view after [`Views::prepare`], with the sections that need the native
+    /// application host. Besides that view and its returned output it changes the font preview
+    /// cache, the theme preview sequence and the shared section data, which [`Views::discard`]
+    /// takes back to a checkpoint taken before the paint.
+    pub fn paint_with_host(
+        &mut self,
+        ui: &mut Ui,
+        owner: Owner,
+        settings: &Settings,
+        locale: &ResolvedLocale,
+        appearance: &Appearance,
+        host: sections_view::Host<'_>,
+    ) -> Output {
+        self.paint(ui, owner, settings, locale, appearance, Some(host))
+    }
+
+    /// After `owner`'s paint panicked: its view mounts afresh on the next pass like the original
+    /// boundary's retry (dialogs, drafts and the theme and snippet editors go), and the shared
+    /// section data goes back to `checkpoint`, so the actions and fetches the paint started are
+    /// not sent.
+    pub fn discard(
+        &mut self,
+        owner: &Owner,
+        checkpoint: crate::settings_sections_data::Checkpoint,
+    ) {
+        self.entries.remove(owner);
+        self.sections_data.restore(checkpoint);
+    }
+
+    fn paint(
+        &mut self,
+        ui: &mut Ui,
+        owner: Owner,
+        settings: &Settings,
+        locale: &ResolvedLocale,
+        appearance: &Appearance,
+        host: Option<sections_view::Host<'_>>,
+    ) -> Output {
+        let icons = self
+            .icons
+            .as_mut()
+            .expect("native Settings icons are prepared");
+        let view = self.entries.get_mut(&owner).expect("mounted Settings view");
+        let mut output = Output::default();
         ui.push_id((&owner, view.mount), |ui| {
             if let Some(editor) = view.editor.as_mut() {
                 let result = ui
