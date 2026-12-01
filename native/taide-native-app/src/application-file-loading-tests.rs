@@ -402,3 +402,166 @@ fn 실제_읽기_실패_탭을_마지막으로_닫고_다시_열면_오류_캐�
     assert!(!document.dirty);
     assert_eq!(std::fs::read_to_string(&failed_path).unwrap(), TEXT);
 }
+
+const MOVED_FROM: &str = "moved-from.rs";
+const RESTORED_TEXT: &str = "fresh\n  restored\nend";
+const STALE_LINE: &str = "body";
+const RESTORED_LINE: &str = "restored";
+const OBSERVATION_FAILURE: &str = "file observation";
+
+fn publish_file_change(
+    application: &NativeApplication,
+    project: &ProjectId,
+    path: &str,
+    kind: taide_model::file::FsChangeKind,
+) {
+    application
+        .services
+        .events
+        .publish(taide_model::app_event::AppEvent::FsChanged {
+            project_id: project.clone(),
+            change: taide_model::file::FsChange {
+                kind,
+                paths: vec![path.into()],
+                from_app: false,
+            },
+        });
+}
+
+fn is_synced(application: &NativeApplication, project: &ProjectId, document: DocumentId) -> bool {
+    application
+        .lsp
+        .as_ref()
+        .is_some_and(|lsp| lsp.is_synced(project, document))
+}
+
+#[test]
+fn 실제_외부_삭제로_관찰이_실패하면_편집기_자리_인라인_오류와_lsp_제외를_유지하고_다음_관찰_성공에_회복한다()
+ {
+    use super::inlay_hints_tests::text_contains;
+    use taide_model::file::FsChangeKind;
+    let mut fixture =
+        fixture_with_view_state("--native-inlay-hints", false, |_, _, _| true, None, TEXT);
+    let path = fixture.path.clone();
+    let project = fixture.project.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let document = application.files[&path].id;
+    wait(
+        application,
+        context,
+        "visible document synced",
+        |application| is_synced(application, &project, document),
+    );
+    assert!(text_contains(
+        &paint(application, context, Vec::new()),
+        STALE_LINE
+    ));
+    let toasts = application.toasts.inspection().len();
+
+    std::fs::remove_file(&path).unwrap();
+    publish_file_change(application, &project, &path, FsChangeKind::Removed);
+    wait(application, context, "observation failure", |application| {
+        application.failed.contains_key(&path)
+            && application.observing_files.is_empty()
+            && !is_synced(application, &project, document)
+    });
+    let message = crate::toast::describe_error(&application.locale, &application.failed[&path]);
+    let output = paint(application, context, Vec::new());
+    assert!(text_contains(&output, &message));
+    assert!(!text_contains(&output, STALE_LINE));
+    assert!(application.store.documents().snapshot(document).is_ok());
+
+    publish_file_change(application, &project, &path, FsChangeKind::Modified);
+    eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+    let output = paint(application, context, Vec::new());
+    assert!(application.failed.contains_key(&path));
+    assert!(text_contains(&output, &message));
+    assert!(!text_contains(&output, STALE_LINE));
+    assert!(!is_synced(application, &project, document));
+    wait(
+        application,
+        context,
+        "repeated observation failure",
+        |application| {
+            application.observing_files.is_empty()
+                && application.pending_file_observations.is_empty()
+                && application.failed.contains_key(&path)
+        },
+    );
+    assert!(!is_synced(application, &project, document));
+
+    std::fs::write(&path, RESTORED_TEXT).unwrap();
+    publish_file_change(application, &project, &path, FsChangeKind::Created);
+    wait(
+        application,
+        context,
+        "observation recovered",
+        |application| {
+            !application.failed.contains_key(&path) && is_synced(application, &project, document)
+        },
+    );
+    let restored = application.store.documents().snapshot(document).unwrap();
+    assert_eq!(restored.rope.to_string(), RESTORED_TEXT);
+    assert!(!restored.dirty);
+    let output = paint(application, context, Vec::new());
+    assert!(text_contains(&output, RESTORED_LINE));
+    assert!(!text_contains(&output, &message));
+    assert_eq!(application.toasts.inspection().len(), toasts);
+    assert!(
+        !application
+            .failure_log
+            .logged
+            .iter()
+            .any(|logged| logged.contains(OBSERVATION_FAILURE))
+    );
+}
+
+#[test]
+fn 실제_옮기기_전_경로로_제출된_관찰이_늦게_실패해도_지금_경로를_인라인_오류로_바꾸지_않는다() {
+    use super::inlay_hints_tests::text_contains;
+    use taide_native_editor::document::DocumentKey;
+    let mut fixture =
+        fixture_with_view_state("--native-inlay-hints", false, |_, _, _| true, None, TEXT);
+    let path = fixture.path.clone();
+    let context = fixture.context.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let document = application.files[&path].id;
+    let DocumentKey::File(current) = application
+        .store
+        .documents()
+        .snapshot(document)
+        .unwrap()
+        .key
+    else {
+        panic!("file document");
+    };
+    let not_found = || taide_model::error::AppError::NotFound(MOVED_FROM.into());
+
+    application.apply_editor_reply(
+        &context,
+        crate::domains::editor::Reply::ObservedFile {
+            document,
+            path: current
+                .with_file_name(MOVED_FROM)
+                .to_string_lossy()
+                .into_owned(),
+            result: Err(not_found()),
+        },
+    );
+    assert!(!application.failed.contains_key(&path));
+    assert!(text_contains(
+        &paint(application, &context, Vec::new()),
+        STALE_LINE
+    ));
+
+    application.apply_editor_reply(
+        &context,
+        crate::domains::editor::Reply::ObservedFile {
+            document,
+            path: current.to_string_lossy().into_owned(),
+            result: Err(not_found()),
+        },
+    );
+    assert!(application.failed.contains_key(&path));
+}

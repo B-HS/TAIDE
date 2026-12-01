@@ -439,7 +439,7 @@ impl NativeApplication {
     pub(crate) fn reconcile_previews(&mut self) {
         let invalidation = self.explorer_search_state.tree_changes.take_previews();
         if invalidation.all {
-            self.failed.clear();
+            self.failed.retain(|path, _| self.files.contains_key(path));
             self.refused.clear();
             self.cancel_web(None);
             self.preview_state.previews.invalidate_all();
@@ -450,7 +450,9 @@ impl NativeApplication {
             self.preview_state.web_previews.invalidate_all();
         } else {
             for path in invalidation.paths {
-                self.failed.remove(&path);
+                if !self.files.contains_key(&path) {
+                    self.failed.remove(&path);
+                }
                 self.refused.remove(&path);
                 self.cancel_web(Some(std::path::Path::new(&path)));
                 self.preview_state.previews.invalidate(&path);
@@ -463,8 +465,10 @@ impl NativeApplication {
             let projects = self.services.state.projects.read();
             for project in invalidation.projects {
                 if let Some(project) = projects.get(&project) {
-                    self.failed
-                        .retain(|path, _| !std::path::Path::new(path).starts_with(&project.root));
+                    self.failed.retain(|path, _| {
+                        self.files.contains_key(path)
+                            || !std::path::Path::new(path).starts_with(&project.root)
+                    });
                     self.refused
                         .retain(|path| !std::path::Path::new(path).starts_with(&project.root));
                     self.cancel_web(Some(std::path::Path::new(&project.root)));

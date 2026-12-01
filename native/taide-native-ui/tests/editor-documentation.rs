@@ -390,12 +390,8 @@ fn 읽기전용_문서의_도움말은_편집을_허용하지않고_같은_모�
     fixture.frame(0.2, Vec::new(), &[]);
     fixture.frame(0.3, Vec::new(), &[]);
     assert!(fixture.popup(Kind::Hover).is_some());
-    fixture.frame_expect_errors(
-        0.4,
-        vec![Event::Text("blocked".into())],
-        &[],
-        &[EditorError::ReadOnly],
-    );
+    let blocked = fixture.frame(0.4, vec![Event::Text("blocked".into())], &[]);
+    assert!(blocked.read_only_attempt);
     assert_eq!(fixture.text(), TEXT);
     assert_eq!(
         fixture

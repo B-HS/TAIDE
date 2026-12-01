@@ -41,7 +41,7 @@ pub(super) fn language(id: &str) -> Option<&'static taide_native_syntax::MonacoL
         })
 }
 
-pub(super) fn word_at(
+pub(crate) fn word_at(
     document: &DocumentSnapshot,
     byte: usize,
 ) -> Result<std::ops::Range<usize>, EditorError> {

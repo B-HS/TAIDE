@@ -35,7 +35,7 @@ pub(crate) mod json;
 #[path = "editor-completion-provider.rs"]
 mod provider;
 #[path = "editor-completion-supply.rs"]
-mod supply;
+pub(crate) mod supply;
 #[cfg(target_os = "macos")]
 #[path = "editor-completion-typescript.rs"]
 mod typescript;

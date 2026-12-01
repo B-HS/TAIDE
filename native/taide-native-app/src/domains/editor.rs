@@ -182,6 +182,7 @@ pub enum Reply {
     },
     ObservedFile {
         document: taide_native_editor::document::DocumentId,
+        path: String,
         result: AppResult<PreparedDocument>,
     },
     DiskChosen {
@@ -237,6 +238,7 @@ pub(crate) struct State {
     pub(crate) value_replacements: HashMap<ViewId, ValueReplacement>,
     pub(crate) colors: crate::editor_colors::State,
     pub(crate) editor_area: Option<EditorArea>,
+    pub(crate) message: taide_native_ui::editor_message::Messages,
     #[cfg(target_os = "macos")]
     pub(crate) typescript: crate::editor_typescript::State,
 }
@@ -420,8 +422,12 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             Some(HostReply::Editor(Reply::Saved { snapshot, result }))
         }
         Command::ObserveFile { path, document } => {
-            let result = crate::file_sync::prepare_document(services, path).await;
-            Some(HostReply::Editor(Reply::ObservedFile { document, result }))
+            let result = crate::file_sync::prepare_document(services, path.clone()).await;
+            Some(HostReply::Editor(Reply::ObservedFile {
+                document,
+                path,
+                result,
+            }))
         }
         Command::ChooseDisk {
             path,
@@ -967,15 +973,46 @@ impl NativeApplication {
                     log::warn!("native draft mirror failed: {error}");
                 }
             }
-            Reply::ObservedFile { document, result } => {
+            Reply::ObservedFile {
+                document,
+                path,
+                result,
+            } => {
                 self.observing_files.remove(&document);
-                if self.store.documents().snapshot(document).is_err() {
+                if self
+                    .store
+                    .documents()
+                    .snapshot(document)
+                    .map(|snapshot| snapshot.key)
+                    != Ok(taide_native_editor::document::DocumentKey::File(
+                        path.into(),
+                    ))
+                {
                     return;
                 }
-                match result
-                    .and_then(|prepared| prepared.commit_observation(&mut self.store, document))
-                {
+                let paths = self
+                    .files
+                    .iter()
+                    .filter(|(_, file)| file.id == document)
+                    .map(|(path, _)| path.clone())
+                    .collect::<Vec<_>>();
+                let prepared = match result {
+                    Ok(prepared) => prepared,
+                    Err(error) => {
+                        if error.kind() == taide_model::error::AppErrorKind::NotFound {
+                            self.persistence.disable_auto_save(document);
+                        }
+                        for path in paths {
+                            self.failed.insert(path, error.clone());
+                        }
+                        return;
+                    }
+                };
+                match prepared.commit_observation(&mut self.store, document) {
                     Ok(_) => {
+                        for path in &paths {
+                            self.failed.remove(path);
+                        }
                         let dirty = self
                             .store
                             .documents()
@@ -995,9 +1032,6 @@ impl NativeApplication {
                         }
                     }
                     Err(error) => {
-                        if error.kind() == taide_model::error::AppErrorKind::NotFound {
-                            self.persistence.disable_auto_save(document);
-                        }
                         self.failure_log.warn(format!(
                             "native file observation failed: {:?}",
                             error.kind()
@@ -3058,6 +3092,27 @@ impl NativeApplication {
     ) {
         use taide_native_editor::symbol_locations::{Kind, Mode};
         if request.mode == Mode::Hover {
+            return;
+        }
+        if model.targets().is_empty() && request.source == request.owner {
+            self.editor_locations.close(request.source);
+            let word =
+                taide_native_editor::lsp::position_to_byte(&request.snapshot, request.position)
+                    .and_then(|byte| {
+                        crate::editor_completion::supply::word_at(&request.snapshot, byte)
+                    })
+                    .ok()
+                    .and_then(|word| request.snapshot.rope.get_byte_slice(word))
+                    .map(|word| word.to_string());
+            let message = request.kind.no_result_message(word.as_deref());
+            if let Err(error) =
+                self.editor_state
+                    .message
+                    .open(&mut self.store, request.source, message)
+            {
+                self.failure_log
+                    .warn(format!("native symbol location message failed: {error:?}"));
+            }
             return;
         }
         if request.source == request.owner
@@ -5788,6 +5843,7 @@ impl EditorSurfaces for AppSurfaces<'_> {
             .collect::<Vec<_>>();
         for view in views {
             self.editor_find.remove(&view);
+            self.editor_state.message.remove(view);
             self.editor_completion.close(view);
             self.editor_completion.inline_edit.close(view);
             self.editor_problems.close(view);
@@ -6228,6 +6284,7 @@ impl AppSurfaces<'_> {
                 focus |= find_output.request_editor_focus;
                 if find_output.focused { *self.focused = Some((pane.clone(), tab.id.clone())); }
                 editor_presentation.options.bracket_widget_focus = find_output.focused;
+                editor_presentation.options.overlay_widgets = find_output.rect.into_iter().chain(self.editor_state.message.painted(view).map(|painted| painted.node)).collect();
                 if find_output.reserved_height > 0.0 { ui.allocate_space(egui::vec2(ui.available_width(), find_output.reserved_height)); }
                 let find_decorations = find.decorations(&self.store.views().get(view).ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?.selection,
                     self.find_appearance.highlight, self.find_appearance.current_match, self.find_appearance.scope);
@@ -6279,6 +6336,7 @@ impl AppSurfaces<'_> {
                 let inlay_hints = inlay_consumer.display(self.store, view);
                 let code_lenses = code_lens_consumer.before(self.store, editor_project, view, view);
                 self.editor_state.colors.hide_standalone_on_escape(ui, view);
+                self.editor_state.message.close_on_escape(ui, view, crate::editor_context_menu::body(ui.ctx(), view));
                 let area = self.editor_state.editor_area.ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?;
                 let locale = self.locale;
                 let boundary_text = |key: &str| presentation::message(locale, key, &[]);
@@ -6423,6 +6481,16 @@ impl AppSurfaces<'_> {
                 if let Err(error) = self.editor_state.colors.show(ui, self.store, view, &output.geometry, output.response.hovered(), picker_colors, Instant::now()) {
                     self.failure_log.warn(format!("native color picker failed: {error:?}"));
                 }
+                if output.read_only_attempt
+                    && let Err(error) = self.editor_state.message.open(self.store, view, taide_native_ui::editor_message::READ_ONLY_EDITOR.to_owned())
+                {
+                    self.failure_log.warn(format!("native read-only message failed: {error:?}"));
+                }
+                self.editor_state.message.show(ui, self.store, view, &output.geometry, output.response.has_focus(), taide_native_ui::editor_message::Colors {
+                    background: self.editor_code_action_colors.message_background,
+                    foreground: self.editor_code_action_colors.message_foreground,
+                    border: self.editor_code_action_colors.message_border,
+                });
                 let link_owner = self.store.views().get(view).map(|state| state.key.clone());
                 let clickable_links = detected_links.as_ref().filter(|_| ui.is_enabled() && output.response.hovered());
                 let mut opened_links = self.editor_state.links.input(ui, &output.geometry, clickable_links, view).into_iter().collect::<Vec<_>>();
@@ -6610,6 +6678,12 @@ mod colors_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-editor-boundary-tests.rs"]
 mod editor_boundary_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-editor-drag-drop-tests.rs"]
+mod editor_drag_drop_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-editor-message-tests.rs"]
+mod editor_message_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-minimap-tests.rs"]
 mod minimap_tests;

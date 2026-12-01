@@ -37,6 +37,22 @@ impl Kind {
             Self::References => "References",
         }
     }
+
+    /// The message shown at the cursor when the request finds nothing, naming `word` when the
+    /// cursor is on one (monaco `goToCommands.js` `_getNoResultFoundMessage`).
+    pub fn no_result_message(self, word: Option<&str>) -> String {
+        let (named, unnamed) = match self {
+            Self::Definition => ("No definition found for", "No definition found"),
+            Self::Declaration => ("No declaration found for", "No declaration found"),
+            Self::TypeDefinition => ("No type definition found for", "No type definition found"),
+            Self::Implementation => ("No implementation found for", "No implementation found"),
+            Self::References => ("No references found for", "No references found"),
+        };
+        match word.filter(|word| !word.is_empty()) {
+            Some(word) => format!("{named} '{word}'"),
+            None => unnamed.to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
