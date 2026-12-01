@@ -2,7 +2,7 @@
 
 > 대상: Rust-native TAIDE(`native/taide-native-app`)를 사용자가 직접 켜서 확인하는 실기(P23)와, 실제 환경에 닿는 확인(P01~P15) 가운데 GUI 조작이 필요한 것.
 > 근거 결정: `docs/acknowledge/2026-12-01-native-user-decisions.md` 1·2번("실기는 테스트 체크시트만 만들어서 나한테 알려줘", "전부 허용").
-> 작성 기준: 브랜치 `to_rust_native` 커밋 `bd25ca68`. shell-15(기본 데이터 경로)와 장애 경계 확대(shell-12·commands-ui-82)는 아직 병합 전입니다. 그 뒤에 할 실기는 "뒤 단계" 절에 있습니다.
+> 작성 기준: 브랜치 `to_rust_native` 커밋 `bd25ca68`. 갱신(2026-12-01): shell-15(기본 데이터 경로)는 병합돼 "뒤 단계" (가)가 O절로 바뀌었습니다. 장애 경계 확대(shell-12·commands-ui-82)는 아직 병합 전이고 그 뒤에 할 실기는 "뒤 단계" (나)에 있습니다.
 > 명령의 경로는 메인 작업 트리 `/Users/hyunseokbyun/development/TAIDE` 기준입니다. 근거 파일 경로는 저장소 루트 기준 상대 경로입니다.
 
 ## 이 문서 쓰는 법
@@ -42,7 +42,7 @@
 - [ ] P-7 합자 글꼴: Fira Code·JetBrains Mono처럼 합자가 있는 글꼴이 설치돼 있음(B-8·C-7용). 없으면 두 항목은 건너뜁니다.
 - [ ] P-8 모니터: 배율이 다른 외장 모니터(예: Retina 내장 + 비Retina 외장)를 연결·분리할 수 있음(F절·G-1·I-1용). 없으면 그 항목은 건너뜁니다.
 - [ ] P-9 실행 명령(모든 개발 빌드 절 공통, `<절>`만 바꿈): `CLAUDE_CONFIG_DIR=/private/tmp/taide-checksheet/claude /Users/hyunseokbyun/development/TAIDE/experiments/native-shell-spike/target/debug/taide-native-app --data-dir /private/tmp/taide-checksheet/data 2>>/private/tmp/taide-checksheet/logs/<절>.log; echo "exit=$?"`
-    - `--data-dir <절대 경로>`는 반드시 첫 인자입니다. 없거나 상대 경로·`..`가 있으면 `native app requires --data-dir <absolute isolated directory>` 등으로 거부됩니다(`native/taide-native-app/src/bootstrap.rs` 51~72행).
+    - `--data-dir <절대 경로>`는 반드시 첫 인자입니다. 갱신(2026-12-01, shell-15 병합 `86331e61`): `--data-dir`를 빼고 실행하면 거부되지 않고 실제 사용자 데이터(`~/Library/Application Support/net.gumyo.taide`)와 실제 Keychain으로 실행됩니다. A~N절은 반드시 `--data-dir`를 붙인 이 명령으로 실행하고, 실제 데이터 실행은 "뒤 단계" (가)의 O절에서만 합니다. 상대 경로·`..`·`--data-dir=값` 형태는 거부됩니다(`native/taide-native-app/src/bootstrap.rs` `Launch::parse`).
     - `--data-dir` 뒤의 인자는 열 경로입니다. 폴더면 프로젝트로 열고, 파일이면 열린 프로젝트 안에서 탭으로 엽니다(`native/taide-native-app/src/external-open.rs` 189~240행).
     - `CLAUDE_CONFIG_DIR`를 임시 폴더로 두면 IDE lockfile이 `~/.claude/ide`가 아니라 `/private/tmp/taide-checksheet/claude/ide`에 생깁니다(`crates/taide-ide/src/lockfile.rs` 32~44행). 데이터는 격리되지만 홈은 실제 `HOME`을 씁니다(20 문서 0.3절 "실기 격리 조건").
     - 새 데이터 폴더는 설정 `agentHooksEnabled` 기본값 false라 실제 홈의 hook 파일을 건드리지 않습니다(`crates/taide-model/src/settings.rs` 544행). K절에서만 이 값을 켭니다.
@@ -345,17 +345,28 @@
 
 조건이 채워지면 메인이 이 절을 체크시트 절로 바꿔 알려 드립니다.
 
-### (가) shell-15 구현 병합 뒤: 실제 데이터 경로 (20 문서 32-1 절차 3, P05·P07·P08)
+### (가) O. 실제 데이터 경로 (실행 15, shell-15 병합됨, 20 문서 32-1 절차 3, P05·P07·P08)
 
-조건: shell-15 lane(Tauri와 같은 데이터 경로·Keychain 서비스명, Tauri 앱과 동시 실행 방지)이 병합되고, 그 결과 `bootstrap.rs`의 실행 인자를 다시 확인한 뒤. 지금 문서의 `--data-dir` 명령이 그대로 유효한지는 그때 확인 필요입니다(32-1 결정 3).
+갱신(2026-12-01): shell-15가 병합돼(`86331e61`) 이 절은 지금 실행할 수 있습니다. `--data-dir`를 첫 인자로 준 실행은 지금까지와 같이 격리 데이터와 격리 Keychain 서비스명을 쓰므로 A~N절 명령은 그대로 유효합니다. `--data-dir` 없이 실행하면 실제 데이터(`~/Library/Application Support/net.gumyo.taide`), 실제 Keychain 서비스(`net.gumyo.taide`), 실제 로그(`~/Library/Logs/net.gumyo.taide/TAIDE.log`)를 씁니다. 근거와 절차 원문: `docs/quality-assurance/2026-12-01-native-lane-shell-15-log-coexistence.md` 6·7·10절.
 
-- (가)-1 Tauri 앱(설치된 TAIDE)을 종료.
-- (가)-2 `~/Library/Application Support/net.gumyo.taide`를 백업 위치로 복사(사용자 확인 뒤, "에이전트 명령 표" 6번).
-- (가)-3 그 데이터의 `settings.json`에서 `agentHooksEnabled` 값을 확인("에이전트 명령 표" 6번). true면 native가 프로젝트를 열 때 TAIDE 표식이 있는 실제 홈 hook 파일과 열린 프로젝트의 `.claude/settings.local.json`을 다시 맞춥니다. 주소·토큰이 native 값으로 바뀌는 것은 `~/.gemini/settings.json`이고, 나머지는 in-band 명령 내용이 다를 때만 다시 씁니다(K절 머리 "hooks"). Tauri로 돌아가면 Tauri가 되돌립니다. 이 왕복을 할지 정합니다.
-- (가)-4 `CLAUDE_CONFIG_DIR`를 실제 값으로 둘지(실제 IDE 연동) 임시 값으로 둘지 정함.
-- (가)-5 native를 실제 데이터로 실행 → 프로젝트·탭·설정·hot-exit 초안·테마·언어팩·snippet·plugin·LSP 경로가 그대로인지. Keychain은 같은 서비스명 `net.gumyo.taide`이므로 기존 토큰이 보이는지, 다른 서명의 실행 파일이라 macOS가 접근 허용을 묻는지 기록(32-1 결정 2).
-- (가)-6 Tauri 앱이 켜진 상태에서 native를 켜면 막히는지(동시 실행 방지).
-- (가)-7 native 종료 → Tauri `v0.3.0` 실행 → 같은 데이터가 그대로인지(native 전용 파일 `native-window-state.json`은 무시되는지, 31-B7 3번).
+이 절이 바꾸는 것: 실제 사용자 데이터 디렉터리(탭·layout·session 저장), 실제 로그 파일. `agentHooksEnabled`가 true면 TAIDE 표식이 있는 홈 hook 파일과 열린 프로젝트의 `.claude/settings.local.json`을 다시 맞춥니다(주소·토큰이 native 값으로 바뀌는 것은 `~/.gemini/settings.json`, 나머지는 in-band 명령 내용이 다를 때만, K절 머리 "hooks"). `ideIntegrationEnabled`가 true이고 `CLAUDE_CONFIG_DIR`를 주지 않으면 `~/.claude/ide`에 lockfile을 씁니다. 되돌리기: O-2의 백업. hook 주소는 Tauri를 다시 실행하면 Tauri가 다시 씁니다.
+
+실행 명령(O-4부터, `--data-dir` 없음): `/Users/hyunseokbyun/development/TAIDE/experiments/native-shell-spike/target/debug/taide-native-app 2>>/private/tmp/taide-checksheet/logs/O.log; echo "exit=$?"`
+
+- [ ] O-1 설치된 TAIDE(Tauri) 앱을 종료.
+- [ ] O-2 데이터 백업(재부팅에 지워지지 않는 위치): `cp -Rp "$HOME/Library/Application Support/net.gumyo.taide" "$HOME/Documents/taide-data-backup-20261201"` → 복사본이 생김.
+- [ ] O-3 `rg -n "agentHooksEnabled|ideIntegrationEnabled" "$HOME/Library/Application Support/net.gumyo.taide/settings.json"` → 두 값을 확인. true인 채로 진행하면 위 "바꾸는 것"이 일어납니다. lockfile을 실제 홈에 쓰지 않으려면 실행 명령 앞에 `CLAUDE_CONFIG_DIR=/private/tmp/taide-checksheet/claude`를 붙입니다.
+- [ ] O-4 native 실행 → 프로젝트 목록·활성 프로젝트·탭·설정(테마·언어)·hot-exit 초안·사용자 테마·언어팩·snippet·plugin·LSP 서버 경로가 Tauri에서 보던 것과 같음.
+- [ ] O-5 설정에서 AI·GitHub 동기화·원격 접속의 토큰 상태를 엶 → 기존 토큰이 재입력 없이 저장된 상태로 보임. macOS가 Keychain 접근 허용을 물으면 그 사실을 기록하고 허용 뒤 다시 확인(32-1 결정 2).
+- [ ] O-6 native가 켜진 상태에서 Dock·Finder로 TAIDE(Tauri)를 실행 → Tauri 창이 뜨지 않고 native 창이 앞으로 옴.
+- [ ] O-7 native 종료(⌘Q) 뒤 `ls /tmp/net_gumyo_taide_si.sock` → "No such file or directory".
+- [ ] O-8 Tauri를 켠 상태에서 위 실행 명령 끝에 `/private/tmp/taide-checksheet/project/README.md`를 붙여 실행 → native 창이 뜨지 않고 바로 끝나며 Tauri 창이 앞으로 오고 그 파일이 Tauri에 열림. 이때 찍힌 `exit=` 값을 기록(확인 필요).
+- [ ] O-9 Tauri 종료 → native 실행 → O-4와 같은 상태. 이어서 native 종료 → Tauri 실행 → 같은 데이터가 그대로이고 native 전용 파일 `native-window-state.json` 때문에 문제가 없음(31-B7 3번).
+- [ ] O-10 로그 형식: native를 쓴 뒤 `tail -5 "$HOME/Library/Logs/net.gumyo.taide/TAIDE.log"` → `[YYYY-MM-DD][HH:MM:SS][대상][수준] 문구` 형식. native에서 창을 움직이고 입력하는 동안 `ls -l`로 본 파일 크기가 1초마다 0 근처로 되돌아가지 않음(프레임 기록이 넘쳐 계속 회전하지 않음).
+- [ ] O-11 로그의 비밀 값: AI·GitHub 동기화·원격 접속·에이전트 연동을 쓴 뒤 `rg -c "Bearer|token=" "$HOME/Library/Logs/net.gumyo.taide/TAIDE.log"` → 일치 없음. 설정의 토큰 입력란에 친 문자열 앞부분으로도 검색해 없음을 확인.
+- [ ] O-12 CLI: `TAIDE_APP_PATH=/Users/hyunseokbyun/development/TAIDE/experiments/native-shell-spike/target/debug/taide-native-app taide /private/tmp/taide-checksheet/project/README.md` → native에 탭으로 열림. `taide --wait`로 같은 파일을 열면 native에서 그 탭을 닫을 때 CLI가 돌아옴.
+
+Tauri로 되돌리는 절차는 위 QA 문서 7절에 있습니다.
 
 ### (나) 장애 경계 범위 확대(shell-12·commands-ui-82) 병합 뒤: fallback 화면 대조
 
@@ -416,6 +427,6 @@
 기록: I-3 — 발신자 이름 Ghostty
 ```
 
-- 항목 번호: P-1~P-11, A-1~A-14, B-1~B-11, C-1~C-10, D-1~D-15, E-1~E-12, F-1~F-7, G-1~G-13, H-1~H-7, I-1~I-20, J-1~J-13, K-1~K-18, L-1~L-11, M-1~M-9, N-1~N-17.
+- 항목 번호: P-1~P-11, A-1~A-14, B-1~B-11, C-1~C-10, D-1~D-15, E-1~E-12, F-1~F-7, G-1~G-13, H-1~H-7, I-1~I-20, J-1~J-13, K-1~K-18, L-1~L-11, M-1~M-9, N-1~N-17, O-1~O-12("뒤 단계" (가)).
 - 결과를 받으면 메인이 기능표의 실기 대기 행(terminal-agent-19, preview-14, preview-15)과 31-B3·31-B4 실기 판정을 갱신합니다(사용자 결정 1번). terminal-agent-19는 C-2(Option+E → `^[e`, Option+B → `^[b`)가 통과해야 complete입니다(13 문서 454행). C-2에서 Option+E가 `é`로 조합되면 13 문서 461행의 A안(winit vendor, P22)/B안(차이 기록) 결정이 필요합니다.
 - preview-14·15는 D-2~D-9·G-12 결과와 11 문서 3.14 (d) 1번(`evaluate_checked`, 아직 구현 전)을 함께 봐서 판정합니다.

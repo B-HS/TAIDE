@@ -47,7 +47,8 @@
 - [ ] W9 boundary-2 — 편집기 밖 탭 내용과 peek·popup·문제 패널을 경계 안으로(shell-12·commands-ui-82). domains 파일을 크게 바꾸므로 W8 병합 뒤
 - 2026-12-01 사용자 결정 8건(`docs/acknowledge/2026-12-01-native-user-decisions.md`): 실기는 사용자가 직접(에이전트는 체크시트만 준비, GUI를 띄우지 않음), P01~P15 실행 전부 허용, shell-15는 Tauri와 같은 경로·Keychain 서비스명으로 구현만, 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계(P24~P26)는 게이트 통과 뒤 위임, 휴지통 R1 종결, PROCESS 옛 절 이동
 - 2026-12-01 추가 실행(기준 `bd25ca68`, W8과 동시): shell-15 `wf_44475bb7-60f`, checksheet `wf_38e5700d-485`
-- [ ] W8-C shell-15 — 기본 데이터 경로·Keychain 서비스명 승계, `--data-dir` 선택 인자화, 파일 로그, Tauri 앱과의 동시 실행 방지(주입한 임시 디렉터리로 검사)
+- [x] W8-C shell-15 — `86331e61`(병합), 리뷰 pass. shell-15 complete. `--data-dir` 없는 실행은 Tauri와 같은 데이터 폴더·Keychain 서비스명·로그 파일(`~/Library/Logs/net.gumyo.taide/TAIDE.log`, 원본 tauri-plugin-log와 같은 형식·40,000바이트 회전)을 쓰고, 원본 단일 인스턴스 소켓(`/tmp/net_gumyo_taide_si.sock`)을 같은 프로토콜로 써서 Tauri 앱과 서로 인자를 넘깁니다. `--data-dir` 실행은 격리 그대로. 리뷰 중 결함 1건 수정(파일 로그가 `egui_winit`의 키 입력 trace를 남김 → Warn으로 제외). 실제 데이터 왕복·Tauri 공존·로그 확인은 체크시트 O절. 게이트(병합본, lane 2개 부하): 앱 lib 2건 실패 — `startup_tests::actual_app의_아웃라인…`은 단독 3회 통과(부하 흔들림), `ai_completion_tests::실제_ai_inline의_후보확장은…`은 shell-15가 없는 빌드에서도 단독으로 통과·실패가 섞이는 기존 경쟁(`docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md` 6절). 나머지 단계 통과
+- [ ] flake-fix — 위 두 검사의 원인 조사와 수정
 - [x] W8-D checksheet — `e923a69b`(병합 `08d3b031`). `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`(421줄, 실행 14회 분량의 A~N절과 준비 P절, "뒤 단계" 4개, 에이전트 명령 표 12행). 리뷰 차단 3건(편집기 합자 기대 결과가 근거와 반대, Clear Recent가 열린 프로젝트를 지우지 않음, hook 전달 방식 설명 오류) 수정. 코드로 확정하지 못한 기대 결과는 "확인 필요"로 표시
 - [x] 에이전트 실행분 1차: 알림 전송·`/usr/local/bin/taide` 조회·taplo 내려받기 해시 대조·GitHub 연결 4건 통과(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md`). 나머지 6건은 사용자의 해당 절 실기 전후에 실행
 - 한도 기록: 2026-12-01 08시 무렵 주간 한도(10시 해제), 10시 19분 무렵 5시간 한도(11시 30분 해제)로 lane이 두 번 중단돼 12시 06분에 `resumeFromRunId`로 재개

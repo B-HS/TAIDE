@@ -71,7 +71,7 @@
 | shell-3 | 창 위치·크기 복원(96행) | partial | 창 생성 뒤 eframe 치명 오류 종료 코드 경로의 자동 검사 + 실기 | P18(vendored Cargo 변경) + 실기 |
 | shell-5 | 보조 창 셸(98행) | partial | 보조 창 WKWebView 배치, 보조 창 터미널 raw input(마우스 보고), 보조 창 theme preview, 파일 선택 dialog 부모 창 | 4번째만 P20 |
 | shell-12 | 전역 ErrorBoundary(105행) | partial | 편집기 영역(메인·보조 창) 경계, 루트 `errorBoundary.app`, 픽셀 | 배치 31 설계 항목(31-A2 결정) |
-| shell-15 | 기존 사용자 데이터 디렉터리(108행) | partial | 기본 데이터 경로·keychain 승계·Tauri와 공존·롤백 | 사용자 허락 항목(P05) |
+| shell-15 | 기존 사용자 데이터 디렉터리(108행) | complete(2026-12-01) | 구현 완료. 실제 데이터 왕복·Tauri 공존·로그 확인은 사용자 실기 | `docs/quality-assurance/2026-12-01-native-lane-shell-15-log-coexistence.md` 10절 |
 | shell-59 | explorer 4보기(152행) | partial | Git 본문·⌃⇧G가 구현됨(병합 완료). 검증·행 갱신 | 없음 |
 | shell-78 | 탭 context menu(171행) | partial | 변경 열기(git-48)·파일 이력(git-55)이 구현됨(병합 완료). 낡은 문서 주석 1건 정정 + 보조 창 App 검사 1건 | 없음 |
 | shell-89 | 탭 콘텐츠 diff/commit diff/claudeDiff/searchEditor(182행) | partial | 네 본문 연결됨(병합 완료). ClaudeDiff 수정 쪽 hunk 되돌리기(git-50)만 남음 | git-50 구현 |

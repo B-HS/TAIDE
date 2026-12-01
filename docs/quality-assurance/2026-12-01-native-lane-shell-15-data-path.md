@@ -91,7 +91,7 @@
 ## 7. 운영 주의
 
 - 이제 `--data-dir` 없이 native 실행 파일을 실행하면 실제 사용자 데이터(`~/Library/Application Support/net.gumyo.taide`)와 실제 Keychain(`net.gumyo.taide`)을 씁니다. 검사·개발·캡처 실행은 반드시 `--data-dir <절대 격리 경로>`를 첫 인자로 줍니다. 이 사실을 `docs/handoff/native-completion/02-stack-and-environment.md` 302행 아래에 한 줄로 덧붙였습니다(범위 밖 문서지만 그 행의 "`--data-dir` 없으면 오류" 설명이 더는 맞지 않아 실제 데이터를 여는 실수를 막으려고 고쳤습니다).
-- Tauri 앱이 같은 경로를 연 채 native를 제품 경로로 실행하면 지금은 막지 않습니다(결정 5, 다음 묶음).
+- Tauri 앱이 같은 경로를 연 채 native를 제품 경로로 실행하는 경우는 다음 묶음에서 막았습니다(결정 5, `2026-12-01-native-lane-shell-15-log-coexistence.md`).
 
 ## 8. 남은 범위
 
