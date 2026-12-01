@@ -1952,6 +1952,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     const DISPLAY_TAB_SIZE: u32 = 8;
     const END_HIGHLIGHT: usize = 19;
     const EXECUTABLE_MODE: u32 = 0o700;
+    const INVALID_UTF8_SUFFIX: &[u8] = b"\xff";
     let mut fixture = Fixture {
         directory: std::env::temp_dir()
             .join(format!("taide-native-navigation-app-{}", ProjectId::new())),
@@ -4123,20 +4124,44 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     assert!(closed_peek_highlights.is_cancelled());
     let readonly_path = std::path::Path::new(&peek_path);
     let readonly_save = application.store.save_snapshot(peek_document).unwrap();
-    std::fs::write(readonly_path, readonly_save.rope().to_string()).unwrap();
+    let mut readonly_disk = readonly_save.rope().to_string().into_bytes();
+    readonly_disk.extend_from_slice(INVALID_UTF8_SUFFIX);
+    std::fs::write(readonly_path, &readonly_disk).unwrap();
     assert!(application.store.mark_saved(readonly_save, None).unwrap());
-    let mut readonly_file = taide_file::service::open_file(readonly_path, &[], false).unwrap();
-    readonly_file.read_only = true;
+    let readonly_file = taide_file::service::open_file(readonly_path, &[], false).unwrap();
+    assert!(readonly_file.read_only && readonly_file.encoding_lossy);
     application
         .store
         .refresh_clean_file(peek_document, readonly_path, readonly_file)
         .unwrap();
+    let readonly_refreshed = application
+        .store
+        .documents()
+        .snapshot(peek_document)
+        .unwrap();
+    application.queue_project_observations(&project);
+    wait_for(
+        application,
+        &context,
+        "readonly-disk-observation",
+        |application| {
+            application.pending_file_observations.is_empty()
+                && application.observing_files.is_empty()
+        },
+    );
     let readonly_before = application
         .store
         .documents()
         .snapshot(peek_document)
         .unwrap();
-    assert!(readonly_before.metadata.read_only);
+    assert!(
+        readonly_before.metadata.read_only,
+        "a disk observation keeps the readonly document"
+    );
+    assert_eq!(
+        (readonly_before.revision, readonly_before.dirty),
+        (readonly_refreshed.revision, false)
+    );
     assert_eq!(
         readonly_before.metadata.tier,
         taide_model::file::FileSizeTier::Normal

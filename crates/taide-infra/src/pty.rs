@@ -144,8 +144,6 @@ impl Drop for PtySpawnOwner {
         }
         self.pause.stop();
         self.flush_signal.stop();
-        self.writer.take();
-        self.master.take();
         let child = self.child.lock().take();
         if child.is_none() {
             if let Some(killer) = self.killer.lock().as_mut() {
@@ -153,6 +151,8 @@ impl Drop for PtySpawnOwner {
             }
         }
         drop(child);
+        self.writer.take();
+        self.master.take();
         for worker in self.workers.drain(..) {
             worker.join().ok();
         }
@@ -769,6 +769,25 @@ mod tests {
     }
 
     #[cfg(unix)]
+    struct HeldDrainReader {
+        reader: Box<dyn Read + Send>,
+        has_read: bool,
+        held: std::sync::mpsc::Receiver<()>,
+    }
+
+    #[cfg(unix)]
+    impl Read for HeldDrainReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.has_read {
+                self.held.recv().ok();
+            }
+            let read = self.reader.read(buf)?;
+            self.has_read |= read > 0;
+            Ok(read)
+        }
+    }
+
+    #[cfg(unix)]
     #[test]
     fn 부분_시작_child_owner_drop은_자기_child를_실제로_wait한다() {
         let pair = native_pty_system().openpty(PtySize::default()).unwrap();
@@ -950,8 +969,9 @@ mod tests {
     #[tokio::test]
     async fn 부분_시작_오류는_child_회수_뒤에도_held_output_callback의_실제_join을_기다린다() {
         const FLUSHER_WORKER_POSITION: usize = 1;
+        const LIVE_CHILD_COMMAND: &str = "printf startup; exec sleep 30";
         let (waited_signal, waited_rx) = tokio::sync::oneshot::channel();
-        let (owner, child, waited) = partial_spawn_fixture("printf startup; exit 0", Some(waited_signal));
+        let (owner, child, waited) = partial_spawn_fixture(LIVE_CHILD_COMMAND, Some(waited_signal));
         let (started, started_rx) = tokio::sync::oneshot::channel();
         let started = Mutex::new(Some(started));
         let (returned, mut returned_rx) = tokio::sync::oneshot::channel();
@@ -959,6 +979,7 @@ mod tests {
         let (finished_workers, mut finished_rx) = tokio::sync::mpsc::channel(READER_WORKER_POSITION);
         let (callback, callback_rx) = std::sync::mpsc::channel();
         let (release, held) = std::sync::mpsc::channel::<()>();
+        let (release_drain, drain_held) = std::sync::mpsc::channel::<()>();
         let mut position = 0;
         let worker = tokio::task::spawn_blocking(move || {
             start_pty_workers(
@@ -975,7 +996,15 @@ mod tests {
                 },
                 |_| {},
                 PtySpawnFactories {
-                    clone_reader: clone_pty_reader,
+                    clone_reader: move |master: &dyn MasterPty| {
+                        clone_pty_reader(master).map(|reader| {
+                            Box::new(HeldDrainReader {
+                                reader,
+                                has_read: false,
+                                held: drain_held,
+                            }) as Box<dyn Read + Send>
+                        })
+                    },
                     take_writer: take_pty_writer,
                     spawn_worker: move |work: PtyWork| {
                         position += 1;
@@ -1011,6 +1040,7 @@ mod tests {
             "partial-start cleanup must still own the held callback worker"
         );
         drop(release);
+        drop(release_drain);
         let deadline = tokio::time::Instant::now() + Duration::from_millis(SIGNAL_WAKE_TIMEOUT_MS);
         tokio::time::timeout_at(deadline, returned_rx)
             .await

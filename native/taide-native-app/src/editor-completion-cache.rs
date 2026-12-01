@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use taide_native_editor::completion::Candidate;
@@ -15,6 +16,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::{Entry, Request, State, supply};
+use crate::editor_symbols::ProviderIdentity;
 
 pub(super) fn leading(document: &DocumentSnapshot, byte: usize) -> String {
     let line = line_content_range(document, document.rope.byte_to_line(byte));
@@ -211,7 +213,64 @@ pub(super) fn refresh(entry: &mut Entry, store: &EditorStore) -> Result<bool, Ed
     Ok(entry.request.describes(store))
 }
 
+pub(super) fn retarget(entry: &mut Entry, providers: &HashSet<ProviderIdentity>) -> bool {
+    if entry.choice.is_some() || entry.request.providers == *providers {
+        return false;
+    }
+    let removed = entry
+        .request
+        .providers
+        .difference(providers)
+        .copied()
+        .collect::<HashSet<_>>();
+    let count = entry.groups.len();
+    entry
+        .groups
+        .retain(|_, group| !removed.contains(&group.provider));
+    if entry.groups.len() != count {
+        entry.model = None;
+        entry.documents.clear();
+        entry.colors.clear();
+        entry.update_clipboard_requirement();
+    }
+    if entry.json.take().is_some() {
+        entry.supplied = false;
+    }
+    if entry.word_result.take().is_some() {
+        entry.supplied = false;
+    }
+    let mut next = entry.request.clone();
+    next.token = Uuid::new_v4();
+    let (cancel, cancelled) = watch::channel(false);
+    next.cancelled = cancelled;
+    next.query_providers = providers.clone();
+    next.providers = providers.clone();
+    entry.cancel.send_replace(true);
+    entry.cancel = cancel;
+    entry.request = next;
+    entry.complete = false;
+    entry.queued = true;
+    entry.clipboard_pending = false;
+    true
+}
+
 impl State {
+    pub(crate) fn retarget(
+        &mut self,
+        request: &Request,
+        providers: &HashSet<ProviderIdentity>,
+    ) -> bool {
+        self.is_current(request)
+            && self
+                .entries
+                .get_mut(&request.source)
+                .is_some_and(|entry| retarget(entry, providers))
+    }
+
+    pub(crate) fn has_queued(&self) -> bool {
+        self.entries.values().any(|entry| entry.queued)
+    }
+
     pub(crate) fn refresh_view(
         &mut self,
         store: &EditorStore,

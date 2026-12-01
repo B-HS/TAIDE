@@ -316,11 +316,10 @@ impl State {
         if !self.is_current(request) || !request.describes(store) {
             return Ok(false);
         }
-        if request.providers != providers {
-            self.close(request.source);
+        let entry = self.entries.get_mut(&request.source).unwrap();
+        if cache::retarget(entry, &providers) {
             return Ok(false);
         }
-        let entry = self.entries.get_mut(&request.source).unwrap();
         entry.complete = true;
         entry
             .groups
@@ -475,12 +474,14 @@ impl State {
             .retain(|view| store.views().get(*view).is_some());
         self.automatic_triggers.clear();
         self.entries.retain(|_, entry| {
-            projects.contains(&entry.request.project)
-                && active(&entry.request)
-                && (entry.choice.is_some()
-                    || providers(&entry.request.project, &entry.request.snapshot)
-                        == entry.request.providers)
-                && (entry.request.describes(store) || cache::refresh(entry, store).unwrap_or(false))
+            if !projects.contains(&entry.request.project) || !active(&entry.request) {
+                return false;
+            }
+            if entry.choice.is_none() {
+                let current = providers(&entry.request.project, &entry.request.snapshot);
+                cache::retarget(entry, &current);
+            }
+            entry.request.describes(store) || cache::refresh(entry, store).unwrap_or(false)
         });
         self.snippet_sessions.retain(|view, snippet| {
             projects.contains(&snippet.origin.project)

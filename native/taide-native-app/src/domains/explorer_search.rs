@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::egui::{self, Ui};
-use taide_model::error::{AppError, AppResult};
+use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::ids::{PaneId, ProjectId, ShellSlotId, TabId};
 use taide_model::layout::{Tab, TabKind};
 use taide_model::tree::TreeRowPage;
@@ -1600,7 +1600,7 @@ pub(crate) struct ExplorerRegion {
     is_files_shown: bool,
     window_pane: Option<PaneId>,
     actions: Vec<crate::explorer::Action>,
-    errors: Vec<String>,
+    errors: Vec<AppErrorKind>,
     auto_reveal: Option<String>,
     window_label: String,
     search_run: Option<crate::search_panel::Run>,
@@ -1642,7 +1642,7 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
         };
         match self.explorer_clipboards.mount(&slot) {
             Ok(owner) => region.owner = Some(owner),
-            Err(error) => region.errors.push(error.to_string()),
+            Err(error) => region.errors.push(error.kind()),
         }
         region.mount = Some(slot);
         region
@@ -1697,7 +1697,7 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
                     );
                 }
             }
-            Err(error) => errors.push(error.to_string()),
+            Err(error) => errors.push(error.kind()),
         }
         let this_window_pane = || match self.scope {
             WindowScope::Main => None,
@@ -1767,7 +1767,7 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
                     *search_editor = output.open_editor;
                     *window_pane = this_window_pane();
                 }
-                Err(error) => errors.push(error.to_string()),
+                Err(error) => errors.push(error.kind()),
             }
             return;
         }
@@ -1847,7 +1847,7 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
                         ui.ctx().request_repaint();
                     }
                 }
-                Err(error) => errors.push(error.to_string()),
+                Err(error) => errors.push(error.kind()),
             }
             return;
         }
@@ -1881,7 +1881,7 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
                 row_icons,
             );
             if let Some(error) = &output.icon_error {
-                errors.push(error.to_string());
+                errors.push(error.kind());
             }
             crate::explorer_toolbar::show_tooltips(
                 &output,
@@ -1942,7 +1942,7 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
         }
         let output = explorer.show_with_icons(ui, project, slot, page, self.locale, row_icons);
         if let Some(error) = &output.icon_error {
-            errors.push(error.to_string());
+            errors.push(error.kind());
         }
         crate::explorer_toolbar::show_tooltips(
             &output,
@@ -2052,8 +2052,9 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
                     quiet: true,
                 }));
         }
-        if !errors.is_empty() {
-            self.failure_log.warn("native explorer view failed".into());
+        for kind in errors {
+            self.failure_log
+                .warn(format!("native explorer view failed: {kind:?}"));
         }
         if let Err(error) = icons.fill(&mut *self.explorer_icons, &mut *self.navigation_icons) {
             self.failure_log

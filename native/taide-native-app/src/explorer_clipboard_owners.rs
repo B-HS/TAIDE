@@ -34,6 +34,14 @@ impl ClipboardOwners {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn exhausted(window: ViewportId) -> Self {
+        Self {
+            serial: u64::MAX,
+            ..Self::new(window)
+        }
+    }
+
     pub fn reconcile(&mut self, tree: Option<&ShellSlotTree>) {
         self.reconcile_windows(tree, &HashSet::new());
     }
