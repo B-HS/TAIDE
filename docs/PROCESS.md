@@ -48,8 +48,9 @@
 - 2026-12-01 사용자 결정 8건(`docs/acknowledge/2026-12-01-native-user-decisions.md`): 실기는 사용자가 직접(에이전트는 체크시트만 준비, GUI를 띄우지 않음), P01~P15 실행 전부 허용, shell-15는 Tauri와 같은 경로·Keychain 서비스명으로 구현만, 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계(P24~P26)는 게이트 통과 뒤 위임, 휴지통 R1 종결, PROCESS 옛 절 이동
 - 2026-12-01 추가 실행(기준 `bd25ca68`, W8과 동시): shell-15 `wf_44475bb7-60f`, checksheet `wf_38e5700d-485`
 - [ ] W8-C shell-15 — 기본 데이터 경로·Keychain 서비스명 승계, `--data-dir` 선택 인자화, 파일 로그, Tauri 앱과의 동시 실행 방지(주입한 임시 디렉터리로 검사)
-- [ ] W8-D checksheet — 사용자 실기 체크시트 문서(실기 3행, 배치 31-B3·B4, P01~P15 가운데 GUI가 필요한 항목)와 에이전트가 GUI 없이 실행할 항목 목록
-- [ ] 에이전트 실행분: P01~P15 가운데 GUI 없이 실행할 수 있는 확인을 실행하고 QA 기록
+- [x] W8-D checksheet — `e923a69b`(병합 `08d3b031`). `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`(421줄, 실행 14회 분량의 A~N절과 준비 P절, "뒤 단계" 4개, 에이전트 명령 표 12행). 리뷰 차단 3건(편집기 합자 기대 결과가 근거와 반대, Clear Recent가 열린 프로젝트를 지우지 않음, hook 전달 방식 설명 오류) 수정. 코드로 확정하지 못한 기대 결과는 "확인 필요"로 표시
+- [x] 에이전트 실행분 1차: 알림 전송·`/usr/local/bin/taide` 조회·taplo 내려받기 해시 대조·GitHub 연결 4건 통과(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md`). 나머지 6건은 사용자의 해당 절 실기 전후에 실행
+- 한도 기록: 2026-12-01 08시 무렵 주간 한도(10시 해제), 10시 19분 무렵 5시간 한도(11시 30분 해제)로 lane이 두 번 중단돼 12시 06분에 `resumeFromRunId`로 재개
 - [ ] 배치 31 구조 정리(31-A1·A3·A4·A5)와 자동 게이트(31-B1·B2·B5), 그 뒤 사용자 실기 결과를 받아 31-B3·B4 판정
 - [ ] 배치 31-B6(서명·공증)·B7, 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri 제거) — 각 진입 조건이 채워진 뒤
 - 실기 행: terminal-agent-19·preview-14·15는 사용자 실기 결과로 판정
