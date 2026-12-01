@@ -1,6 +1,26 @@
 # PROCESS — TAIDE 작업 상태
 
-## 진행: 남은 전환 행 자율 진행 wave 5 (2026-11-09)
+## 현재 상태 (2026-12-01 세션 종료 시점)
+
+새 세션은 `docs/HANDOFF.md`를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록" 절이 근거입니다.
+
+- 브랜치 `to_rust_native`, 작업 트리 깨끗, 실행 중인 workflow와 lane worktree 없음.
+- 기능표 행 직접 집계: complete 584 / 분모 590 (99.0%). 미완료 6행: shell-12·commands-ui-82(장애 경계의 남은 그리기 지점 3곳), editor-95(안내 말풍선의 남은 연결), terminal-agent-19·preview-14·15(사용자 실기).
+- 최종 병합 게이트(`8edd2039`): 앱 1733·inspection 18·UI 838·editor 491·syntax 187·terminal 40·공용 crate 480 통과, 실패 0.
+- 2026-12-01에 병합한 lane 7개: status-strings, checksheet(문서만), shell-15, widgets-3, editor-defaults, followups-2, boundary-2. 게이트를 흔들던 검사 3건은 원인을 고쳤습니다.
+
+다음 작업(시작하지 않음, 사용자가 "이후 작업은 나중에"로 정함):
+
+- [ ] 사용자 실기: `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`(A~N·Q·O·R절). 결과를 받으면 실기 3행과 31-B3·B4 판정 갱신, 에이전트 명령 표의 남은 6건 실행
+- [ ] 장애 경계의 남은 그리기 지점 3곳(shell-12·commands-ui-82): Diff·ClaudeDiff와 파일 이력 diff 본문, 텍스트 편집기 peek·popup, 텍스트 편집기 주변 chrome
+- [ ] editor-95의 남은 연결: git diff 보기·peek 미리보기 편집기, 기존 코드 동작 말풍선을 `editor_message::Messages`로 통합, aria alert
+- [ ] 배치 31 구조 정리(31-A1·A3·A4·A5)와 자동 게이트(31-B1·B2·B5), 실기 결과를 받아 31-B3·B4 판정, 31-B6(패키징·서명·공증)·B7
+- [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 각 진입 조건이 채워진 뒤
+- 그때 물을 것: beta 기간과 대상, GPU 장치 손실 대응 범위, 성능 게이트의 측정 횟수·통계 기준, 번들 identifier와 번들 생성 방식
+
+남은 테스트 부채는 각 lane QA 문서의 "테스트 부채" 절과 `docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md` 5·6절에 있습니다. 눈에 띄는 것: 완성 목록에 focus된 항목이 없을 때 Tab이 AI 제안 수락으로 가는 차이(followups-2 ai-completion-race QA 5절), SIGHUP을 무시하는 child의 PTY 부분 시작 정리(startup-outline-flake QA 6.6), 루트 fallback 동안 대화상자별 숨김의 App 검사(boundary-2 root-overlays-verdict QA 8절).
+
+## 기록: 남은 전환 행 진행 (2026-11-09 ~ 2026-12-01)
 
 사용자 지시 "모든 마이그레이션을 정확하게, 사용자 지시가 필요한 건 뒤로 미루고 최대한 자율주행". workflow 사용 선택. 기준 문서: `docs/handoff/native-completion/00-README.md`(1절 최신 사실 우선)·04 규칙·06 결정·10~16 영역 문서, lane 운영 `docs/memory/2026-10-28-native-lane-operations.md`. 모델은 TAIDE 합의대로 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh. script `docs/utils/2026-11-09-native-lane-workflow.js`, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`, 기준 `to_rust_native` HEAD).
 
@@ -44,21 +64,21 @@
 - [x] W8-B status-strings — `49b8e046`(병합 `bc818130`). commands-ui-96 complete. 상태 표시줄 문자열 대입 105곳을 원본 표면(toast·인라인) 또는 실패 기록(`FailureLog`, 같은 문구 한 번만 `log::warn!`)으로 옮기고 status 필드·라벨 제거. 리뷰 차단 1건(탐색기 이동의 rename 경고가 어떤 표면에도 가지 않음) 수정. settings-78은 partial: 원본 표면 차이 2개(Go to 결과 없음 말풍선, 외부 변경 관찰 실패 인라인 오류)가 남음. 게이트(`bc818130`, lane 3개 실행 중): 앱 1684·inspection 18·UI 793·editor 488·syntax 187·terminal 39·공용 crate 480 통과, 실패 0
 - 메인 채택(2026-12-01, 2026-11-30 지시에 따른 원본 기준 결정): settings-78의 남은 차이 2개를 구현하고, `11-remaining-editor-preview.md` 3.16 E표의 원본 Monaco 기본 기능 3개를 기능표에 등록(editor-94 선택 텍스트 끌어 옮기기, editor-95 커서 위치 안내 말풍선, editor-96 비정상 줄 끝 문자 확인). 분모 588 → 591
 - [x] W8-E editor-defaults — `25923a99`(병합 `8e9e819e`, 충돌 없음), 리뷰 pass. editor-94 complete(선택 텍스트 끌어 옮기기), settings-78 complete(외부 변경 관찰 실패의 인라인 오류와 회복, 다른 영역 행 비고 기록), editor-96 not-applicable(원본에 확인 대화상자가 뜨지 않고, 원본이 LS·PS를 묻지 않고 지우는 것은 결함이라 재현하지 않는 메인 결정), editor-95 partial(Monaco `MessageController` 말풍선 위젯 `editor_message::Messages`를 읽기 전용 편집 시도와 Go to 결과 없음에 연결. 남은 것: git diff 보기·peek 미리보기 편집기 연결, 기존 코드 동작 말풍선을 새 위젯으로 통합, aria alert)
-- [ ] W9 boundary-2 — 편집기 밖 탭 내용과 peek·popup·문제 패널을 경계 안으로(shell-12·commands-ui-82). domains 파일을 크게 바꾸므로 W8 병합 뒤
+- [x] W9 boundary-2 — `4f0f113a`(병합 `f23ee67d`), 리뷰 pass. shell-12·commands-ui-82는 partial 유지. 끝난 범위: 공용 단계 형태(`PaintStage`: 입력 → 경계 안 그리기 → 끝났을 때만 출력 적용, panic이면 출력 폐기와 view 새 mount), pane 편집기 영역 경계 안의 Terminal·Settings·AppFile·미리보기 전 종류·SearchEditor·로딩/거절/실패/삭제된 원본 화면, 프로젝트 편집기 영역 경계(탭 바·pane tree·문제 패널이 창 전체가 아니라 그 영역만 fallback), 탐색기와 상태 표시줄의 경계 안 전환, tooltip Provider poison 회복과 아이콘 캐시·터미널 snapshot 잠금 안전화, 루트 fallback 동안 셸 밖 UI 숨김·창 단축키와 파일 drop 차단·셸 밖 UI 그리기 panic의 루트 처리. 남은 것(그리기 단계가 섞인 3곳): Diff·ClaudeDiff 탭 내용과 파일 이력 diff 본문, 텍스트 편집기 peek·popup 그리기, 텍스트 편집기 주변 chrome. editor-defaults lane이 같은 편집기 코드를 동시에 고치고 있어 작업자가 보류했습니다(QA `2026-12-01-native-lane-boundary-2-root-overlays-verdict.md` 7.1절). 실기용 fallback 유발 수단: `inspection` 빌드 + `TAIDE_NATIVE_PAINT_PANIC`(`./start.sh --fallback <영역>`). 병합 충돌 2곳(`domains/editor.rs`의 State 필드, 누락 원본 초안 화면)은 양쪽 변경을 모두 유지해 해결, 검사 파일 1곳을 rustfmt 결과대로 정리(`8edd2039`)
+- 최종 게이트(boundary-2 병합본 `8edd2039`, 실행 중인 lane 없음): 앱 1733·inspection 18·UI 838·editor 491·syntax 187·terminal 40·공용 crate 480 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과
 - 2026-12-01 사용자 결정 8건(`docs/acknowledge/2026-12-01-native-user-decisions.md`): 실기는 사용자가 직접(에이전트는 체크시트만 준비, GUI를 띄우지 않음), P01~P15 실행 전부 허용, shell-15는 Tauri와 같은 경로·Keychain 서비스명으로 구현만, 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계(P24~P26)는 게이트 통과 뒤 위임, 휴지통 R1 종결, PROCESS 옛 절 이동
 - 2026-12-01 추가 실행(기준 `bd25ca68`, W8과 동시): shell-15 `wf_44475bb7-60f`, checksheet `wf_38e5700d-485`
 - [x] W8-C shell-15 — `86331e61`(병합), 리뷰 pass. shell-15 complete. `--data-dir` 없는 실행은 Tauri와 같은 데이터 폴더·Keychain 서비스명·로그 파일(`~/Library/Logs/net.gumyo.taide/TAIDE.log`, 원본 tauri-plugin-log와 같은 형식·40,000바이트 회전)을 쓰고, 원본 단일 인스턴스 소켓(`/tmp/net_gumyo_taide_si.sock`)을 같은 프로토콜로 써서 Tauri 앱과 서로 인자를 넘깁니다. `--data-dir` 실행은 격리 그대로. 리뷰 중 결함 1건 수정(파일 로그가 `egui_winit`의 키 입력 trace를 남김 → Warn으로 제외). 실제 데이터 왕복·Tauri 공존·로그 확인은 체크시트 O절. 게이트(병합본, lane 2개 부하): 앱 lib 2건 실패 — `startup_tests::actual_app의_아웃라인…`은 단독 3회 통과(부하 흔들림), `ai_completion_tests::실제_ai_inline의_후보확장은…`은 shell-15가 없는 빌드에서도 단독으로 통과·실패가 섞이는 기존 경쟁(`docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md` 6절). 나머지 단계 통과
 - 2026-12-01 W9 실행(기준 `4f0f41e8`, editor-defaults와 동시): boundary-2 `wf_7d521e28-e34`, followups-2 `wf_7acc00d9-aa1`
 - [x] followups-2 — `849414d6`(병합 `ea394bae`, 충돌 없음), 리뷰 pass. 원인 3건 확정·수정: (1) AI 인라인 검사는 제품 결함(완성 목록이 열린 뒤 LSP 공급자 집합이 바뀌면 세션을 닫음 → 원본 `suggestModel`처럼 목록을 유지한 채 재요청하는 `cache::retarget`), 수정 뒤 단독 30회 통과, (2) 아웃라인 검사는 검사 결함(손으로 넣은 read_only를 디스크 관찰이 되돌림 → 실제 손실 디코딩 파일로), (3) `taide-infra` PTY 검사는 제품 결함(`PtySpawnOwner::drop`이 child 회수 전에 writer를 놓아 회수가 끝나지 않음 → 해제 순서 수정). 리뷰 반영으로 재요청 때 단어 후보가 사라지는 결함과 snippet 선택지 세션이 닫히는 결함도 수정. 작은 정리 4건 완료. 메인 판단: Lucide `Music`은 원본이 쓰는 아이콘이라 유지, SIGHUP을 무시하는 child의 강제 종료 승격은 공용 crate의 새 종료 정책이라 하지 않음(남은 위험, QA `2026-12-01-native-lane-followups-2-startup-outline-flake.md` 6.6)
 - 게이트(editor-defaults·followups-2 병합본 `ea394bae`, lane 1개 부하): 앱 1715·inspection 18·UI 830·editor 491·syntax 187·terminal 39·공용 crate 480 통과, 실패 0. 직전 게이트(editor-defaults만 병합한 `8e9e819e`)는 AI 인라인 검사 1건만 실패했고 followups-2 병합으로 해소
-- 집계(2026-12-01 저녁): complete 584 / 분모 590 (99.0%), 미완료 6(shell-12·commands-ui-82는 boundary-2 진행 중, editor-95 partial, 실기 3행)
+- 집계(2026-12-01 종료 시점): complete 584 / 분모 590 (99.0%), 미완료 6(shell-12·commands-ui-82는 남은 그리기 지점 3곳, editor-95는 남은 연결, 실기 3행)
 - lane 회수 절차 보정: target은 `cargo clean --target-dir <절대 경로>`만으로 디렉터리째 지워지므로 따로 삭제 명령을 붙이지 않음(변수 경로 삭제는 안전 검사가 막음). shell-15 lane의 실패 실행이 시스템 임시 폴더에 남긴 `taide-native-file-log-<uuid>` 디렉터리 1개는 지우지 않고 둠
 - [x] W8-D checksheet — `e923a69b`(병합 `08d3b031`). `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`(421줄, 실행 14회 분량의 A~N절과 준비 P절, "뒤 단계" 4개, 에이전트 명령 표 12행). 리뷰 차단 3건(편집기 합자 기대 결과가 근거와 반대, Clear Recent가 열린 프로젝트를 지우지 않음, hook 전달 방식 설명 오류) 수정. 코드로 확정하지 못한 기대 결과는 "확인 필요"로 표시
 - [x] 에이전트 실행분 1차: 알림 전송·`/usr/local/bin/taide` 조회·taplo 내려받기 해시 대조·GitHub 연결 4건 통과(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md`). 나머지 6건은 사용자의 해당 절 실기 전후에 실행
-- 한도 기록: 2026-12-01 08시 무렵 주간 한도(10시 해제), 10시 19분 무렵 5시간 한도(11시 30분 해제)로 lane이 두 번 중단돼 12시 06분에 `resumeFromRunId`로 재개
-- [ ] 배치 31 구조 정리(31-A1·A3·A4·A5)와 자동 게이트(31-B1·B2·B5), 그 뒤 사용자 실기 결과를 받아 31-B3·B4 판정
-- [ ] 배치 31-B6(서명·공증)·B7, 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri 제거) — 각 진입 조건이 채워진 뒤
-- 실기 행: terminal-agent-19·preview-14·15는 사용자 실기 결과로 판정
+- 한도 기록: 2026-12-01 08시 무렵 주간 한도(10시 해제), 10시 19분 무렵 5시간 한도(11시 30분 해제), 13시 30분 무렵 5시간 한도(17시 해제)로 lane이 세 번 중단됐고 그때마다 `resumeFromRunId`로 재개(12시 06분, 18시 06분)
+- 2026-12-01 사용자 지시 "지금 도는 workflow 3개까지만 하고 docs를 최신으로 맞춘 뒤 끝낸다, 이후 작업은 나중에": boundary-2·editor-defaults·followups-2를 끝으로 새 lane을 시작하지 않음. 저장소 루트에 `start.sh` 추가(격리 데이터로 native 앱 빌드·실행, `--release`·`--no-build`·`--log`·`--real-data`·`--fallback`)
+- 배치 31~33과 실기 행은 시작하지 않았고 맨 위 "현재 상태" 절의 다음 작업 목록으로 옮겼습니다
 
 > 2026-10-16 이전 절(배치 24 이하 4155줄)은 `docs/history/2026-12-01-process-archive-to-native-batch-24.md`로 옮겼습니다(2026-12-01).
 
