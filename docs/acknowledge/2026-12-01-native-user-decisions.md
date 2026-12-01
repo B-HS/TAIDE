@@ -20,3 +20,8 @@
 - 보호 대상 `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`은 지우거나 덮어쓰지 않습니다.
 - force push와 AI 트레일러 금지, 서브에이전트(Agent 도구) 금지는 그대로입니다.
 - 설계·범위 결정을 원본 확인 뒤 추천안으로 진행하는 2026-11-30 지시는 그대로입니다.
+
+## 같은 날 추가 지시
+
+- 사용자: "지금도는 워크플로우 3개까지만하고 docs/ 완벽하게 최신으로 업데이트하고 끝내놔 이후 작업은 나중에 할거야". 적용: 그때 실행 중이던 lane 3개(boundary-2, editor-defaults, followups-2)만 끝까지 진행해 병합하고, 배치 31 이후 작업은 시작하지 않습니다. 문서는 `docs/PROCESS.md`, `docs/HANDOFF.md`, `docs/handoff/native-completion/00-README.md`, 기능표 머리말을 현재 상태로 맞춥니다.
+- 사용자: 소요 시간 질문("전체 몇퍼센트 남았고 … 몇시간정도 더필요해")에는 단계별 예상 표로 답했습니다. 그 표의 4단계 이후(서명·전환·제거)는 사용자 실기 결과가 있어야 진행합니다.
