@@ -2,20 +2,22 @@ use log::{Level, LevelFilter, Log, Metadata, Record};
 
 const LEVEL: Level = Level::Warn;
 
-/// Writes warnings and errors to standard error so a failed launch shows its cause.
+/// Writes warnings and errors to standard error so a failed launch shows its cause, and hands
+/// every record to the file log once [`crate::file_log::attach`] has opened it.
 pub struct Logger;
 
 static LOGGER: Logger = Logger;
 
 impl Log for Logger {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.level() <= LEVEL
+        metadata.level() <= LEVEL || crate::file_log::enabled(metadata)
     }
 
     fn log(&self, record: &Record<'_>) {
-        if self.enabled(record.metadata()) {
+        if record.level() <= LEVEL {
             eprintln!("{}", line(record));
         }
+        crate::file_log::log(record);
     }
 
     fn flush(&self) {}

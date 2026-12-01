@@ -9,6 +9,8 @@
 > - P01~P15: 실행 허락됨("전부 허용"). GUI 조작이 필요한 항목은 사용자가 실기 체크시트로 직접 실행하고, GUI 없이 가능한 항목은 에이전트가 실행합니다.
 > - P23: 사용자가 직접 실기합니다. 에이전트는 체크시트만 만들고 GUI를 띄우지 않습니다.
 > - P05·shell-15: Tauri와 같은 데이터 경로·Keychain 서비스명으로 구현만 합니다. 실제 데이터로 앱을 띄우는 일은 사용자 실기입니다.
+>     - 갱신(2026-12-01, shell-15 data-path 묶음): 경로·Keychain 서비스명 분기, `--data-dir` 선택 인자, CLI 인자 수용(P06의 native 쪽), Tauri 형식 데이터 읽기·미래 schema 거부 검사, rollback 절차를 마쳤습니다. 파일 로그·동시 실행 방지는 다음 묶음이고 shell-15는 partial입니다(`docs/quality-assurance/2026-12-01-native-lane-shell-15-data-path.md`).
+>     - 갱신(2026-12-01, shell-15 log-coexistence 묶음): 파일 로그(원본 플러그인 위치·형식)와 Tauri 앱과의 동시 실행 방지(원본 single-instance 소켓 프로토콜)를 마쳐 shell-15는 complete입니다. 실제 데이터·실제 로그 폴더·실제 Tauri 공존 확인은 사용자 실기입니다(`docs/quality-assurance/2026-12-01-native-lane-shell-15-log-coexistence.md` 10절).
 > - P21·P22: 배치 31 구조 정리(fork 경로 이동, workspace 통합)에 한해 허락됨. remote-web 소스는 그대로 둡니다.
 > - P24~P26: 위임됨. 각 단계는 `20-gates-31-33.md`의 진입 조건이 채워진 뒤 진행합니다.
 > - R1: 종결(사용자가 휴지통을 이미 비웠다고 답함).

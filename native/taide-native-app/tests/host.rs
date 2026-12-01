@@ -20,6 +20,7 @@ const VIEW_LIMIT: usize = 2;
 const HISTORY_LIMIT: usize = 8;
 const BYTE_LIMIT: usize = 1024;
 const EXTERNAL_DISK_SECONDS: u64 = 2;
+const SYNTHETIC_PRODUCT: &str = "/synthetic-home/Library/Application Support/net.gumyo.taide";
 
 struct Sink;
 impl EventSink for Sink {
@@ -539,23 +540,33 @@ fn native_save는_retarget된_symlink에_이전_문서의_초안을_쓰지_않�
 }
 
 #[test]
-fn 실행_설정은_명시적_절대_data_dir만_허용한다() {
+fn 실행_설정의_data_dir_인자는_절대_경로만_허용하고_없으면_주입한_제품_경로를_쓴다() {
+    let product = || Ok(std::path::PathBuf::from(SYNTHETIC_PRODUCT));
     for arguments in [
-        vec![],
         vec!["--data-dir"],
         vec!["--data-dir", "/"],
         vec!["--data-dir", "relative"],
         vec!["--data-dir", "/tmp/../data"],
-        vec!["/tmp/data", "--data-dir", "/tmp/data"],
     ] {
-        assert!(LaunchConfig::parse(arguments.into_iter().map(String::from)).is_err());
+        assert!(LaunchConfig::parse(arguments.into_iter().map(String::from), product).is_err());
     }
     assert_eq!(
-        LaunchConfig::parse(["--data-dir".into(), "/tmp/native-test-data".into()])
-            .unwrap()
-            .data_dir,
+        LaunchConfig::parse(
+            ["--data-dir".into(), "/tmp/native-test-data".into()],
+            product
+        )
+        .unwrap()
+        .data_dir,
         std::path::PathBuf::from("/tmp/native-test-data")
     );
+    for arguments in [vec![], vec!["/tmp/data", "--data-dir", "/tmp/data"]] {
+        assert_eq!(
+            LaunchConfig::parse(arguments.into_iter().map(String::from), product)
+                .unwrap()
+                .data_dir,
+            std::path::PathBuf::from(SYNTHETIC_PRODUCT)
+        );
+    }
 }
 
 #[test]

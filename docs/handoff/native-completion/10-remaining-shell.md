@@ -522,6 +522,8 @@ fn discard_editor_region(&mut self, region: Self::EditorRegion);
 #### (a) ID·기능·상태
 
 - shell-15 "기존 사용자 데이터 디렉터리 사용", 기능표 108행, partial. 사용자 허락 보류 항목입니다(`ROOT/docs/acknowledge/2026-10-26-native-autonomous-continuation.md` 12행 "실제 사용자 데이터 경로·keychain 승계(shell-15, 컷오버 정책)", `ROOT/docs/PROCESS.md` 보류 줄, 형제 문서 30 P05·P06·P25).
+- 갱신(2026-12-01): 사용자 결정(`docs/acknowledge/2026-12-01-native-user-decisions.md` 3번)으로 허락 대기가 풀렸고, data-path 묶음에서 (d) 1·2·5와 CLI 인자 형식 수용을 구현했습니다(`bootstrap::DataScope`·`product_data_dir`·`Launch::parse(arguments, 공급자)`, `NativeApplication::for_launch`). 기준은 `--data-dir`가 없으면 `~/Library/Application Support/net.gumyo.taide`와 Keychain `net.gumyo.taide`이고 dev identifier 분기는 두지 않았습니다. (d) 3(동시 실행 방지)은 Tauri single-instance 소켓 연결 방식, (d) 4(파일 로그)는 원본 플러그인과 같은 위치·형식으로 정해졌고 다음 묶음입니다. 판정은 partial입니다(`docs/quality-assurance/2026-12-01-native-lane-shell-15-data-path.md`).
+- 갱신(2026-12-01, log-coexistence 묶음): (d) 3은 A안(잠금 파일) 대신 메인 채택 결정 5대로 원본 `tauri-plugin-single-instance` 2.4.3 macOS 소켓(`/tmp/net_gumyo_taide_si.sock`)과 프로토콜을 native가 직접 다뤄 양방향으로 막습니다(`single_instance::start`·`acquire_tauri`·`Protocol::Tauri`). (d) 4는 원본 `tauri-plugin-log` 2.9.0 기본값(`~/Library/Logs/net.gumyo.taide/TAIDE.log`, 40,000바이트 KeepOne, UTC 형식)대로 `file_log`를 추가했고 `--data-dir` 실행은 `<data-dir>/logs`에 씁니다. shell-15는 complete이고 실제 데이터 왕복·공존 확인은 사용자 실기입니다(`docs/quality-assurance/2026-12-01-native-lane-shell-15-log-coexistence.md`).
 
 #### (b) 원본 TS 동작
 
