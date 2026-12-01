@@ -729,6 +729,12 @@ assert!(successes(scene.application()).contains(&label));              // toast 
 
 갱신(2026-12-01, status-strings lane 리뷰 수정): partial. `Reply::Renamed` 처리가 `warnings`를 읽지 않아, `Err` 변환이 없는 탐색기 이동(`APP/explorer_move.rs` 214) 경로의 mirror 정리·이동, 소유 프로젝트 해석, 파일 재열기 실패가 아무 표면에도 가지 않던 분류 누락을 고침. 원본 `useRenameEntry`(`TS/entities/file/file.query.ts` 153)가 후속 실패를 `.catch(() => null)`로 삼키므로 LOG `native rename follow-up failed: <kind>`(workspace rename 경로는 `Err`로도 돌아가 PROPAGATED 유지). 실제 App 검사 `failure_log_tests::실제_app_탐색기_이동의_mirror_정리_실패는_toast없이_종류만_한_번_기록한다` 추가(수정 전 실패 확인). (f)의 "위 검사"에 든 (e) 마지막 줄 앱 lib 필터 없는 실행을 하지 못했고 원본 표면 차이 2개가 메인 결정 대기라 complete에서 partial로 낮춤. 남은 것: 병합 게이트 실행, 두 차이의 메인 결정, (d) 5번 다른 영역 행 비고 기록. QA editor-field 8절.
 
+갱신(2026-12-01, editor-defaults lane 1/4 message-bubble): partial. 두 차이는 메인 채택 결정(2026-12-01)으로 구현하기로 정해졌고, 그중 Go to 결과 없음은 editor-95 말풍선(`consume_location_model`, `FailureLog` 줄 대체)으로 원본 표면이 됐습니다. 읽기 전용 입력 거절(Text·Paste·Cut·IME·Backspace·Delete·Enter)도 "native editor failed: ReadOnly" 기록 대신 원본 말풍선입니다(Tab·Shift+Tab은 원본처럼 시도가 아니라 기존 기록 유지, 리뷰 수정에서 범위 정정). 남은 것: 외부 변경 관찰 실패의 편집기 자리 인라인 오류(`failed` 맵 진입·다음 관찰 성공 회복·LSP 동기화 제외), (d) 5번, 병합 게이트 실행. QA `2026-12-01-native-lane-editor-defaults-message-bubble.md`.
+
+갱신(2026-12-01, editor-defaults lane 2/4 observe-inline): partial. 외부 변경 관찰의 host 준비 실패는 그 문서의 탭 경로를 `failed`에 넣어 편집기 자리 인라인 오류(원본 `editor-pane.tsx` 365-371)로 그리고 기존 `reconcile_lsp` 제외로 LSP 바인딩을 닫으며, 다음 관찰 성공에서만 회복합니다(`APP/domains/editor.rs` `Reply::ObservedFile`). `APP/domains/preview.rs` `reconcile_previews`는 적재 문서의 `failed`를 `fs:changed`에 지우지 않습니다(원본은 재조회 동안 `isError` 유지). 관찰 실패의 원본 삭제 초안 화면은 원본도 mirror 캐시가 지운 뒤 갱신된 경우에만 나와 만들지 않았습니다. (d) 5번은 기능표 11개 행 비고에 한 줄씩(판정 불변). 남은 것: (e) 마지막 줄 병합 게이트의 앱 lib 필터 없는 실행. QA `2026-12-01-native-lane-editor-defaults-observe-inline.md`.
+
+갱신(2026-12-01, editor-defaults 리뷰 반영): partial. 이름 바꾸기·이동 중 옛 경로로 제출된 관찰이 늦게 실패하면 새 경로가 인라인 오류로 남던 경쟁을 `Reply::ObservedFile`의 제출 경로 비교로 막았습니다(실제 App 검사 1개 추가). 원본 `refetchOnMount`로 탭 재mount 때도 회복하는 차이는 테스트 부채로 기록했습니다. 남은 것은 그대로 (e) 마지막 줄 병합 게이트 실행입니다. QA observe-inline 8절.
+
 ---
 
 ### settings-80

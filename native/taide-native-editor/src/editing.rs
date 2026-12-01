@@ -1766,6 +1766,75 @@ pub fn cut(store: &mut EditorStore, view: ViewId) -> Result<bool, EditorError> {
     apply_step(store, view, transaction, SEPARATE_STEP)
 }
 
+/// Moves (or, with `copy`, duplicates) the text of `selection` to `target` between two undo
+/// stops and selects the dropped text, like monaco `DragAndDropCommand` run through
+/// `executeCommand`, which first keeps only the primary selection.
+pub fn drag_and_drop(
+    store: &mut EditorStore,
+    view: ViewId,
+    selection: Range<usize>,
+    target: usize,
+    copy: bool,
+) -> Result<bool, EditorError> {
+    let (current, document) = view_document(store, view)?;
+    if document.metadata.read_only {
+        return Err(EditorError::ReadOnly);
+    }
+    byte_to_char(&document.rope, target)?;
+    if !copy && selection.start < target && target < selection.end {
+        return Err(EditorError::InvalidBoundary);
+    }
+    let text = document
+        .rope
+        .get_byte_slice(selection.clone())
+        .ok_or(EditorError::InvalidBoundary)?
+        .to_string();
+    let start = if copy || target <= selection.start {
+        target
+    } else {
+        target - text.len()
+    };
+    let end = start + text.len();
+    let mut edits = Vec::new();
+    if !copy {
+        edits.push(Edit {
+            bytes: selection,
+            text: String::new(),
+        });
+    }
+    edits.push(Edit {
+        bytes: target..target,
+        text,
+    });
+    store.set_view_state(
+        view,
+        SelectionSet {
+            primary: 0,
+            selections: vec![current.selection.selections[current.selection.primary]],
+        },
+        current.scroll,
+        current.folds,
+    )?;
+    apply_step(
+        store,
+        view,
+        Some(Transaction {
+            revision: document.revision,
+            edits,
+            group: UndoGroup(document.revision),
+            origin: Some(view),
+            selection_after: Some(SelectionSet {
+                primary: 0,
+                selections: vec![Selection {
+                    anchor: start,
+                    head: end,
+                }],
+            }),
+        }),
+        SEPARATE_STEP,
+    )
+}
+
 pub fn paste(
     store: &mut EditorStore,
     view: ViewId,

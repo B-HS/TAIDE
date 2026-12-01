@@ -2106,7 +2106,7 @@ fn 큰_document의_화면은_보이는_줄만_렌더하고_readonly_입력을_�
     );
     assert_eq!(lines.start, SCROLL_LINE);
     assert!(lines.len() <= (SCREEN[1] / LINE_HEIGHT).ceil() as usize + 1);
-    assert_eq!(errors, vec![EditorError::ReadOnly]);
+    assert!(errors.is_empty());
     assert_eq!(
         store
             .documents()

@@ -122,6 +122,7 @@ pub(crate) struct ScrollState {
     document: Option<DocumentId>,
     rendered: Option<Vec2>,
     pub(crate) reveal_from: Option<Vec2>,
+    pub(crate) immediate_reveal: Option<usize>,
     touchpad: bool,
 }
 

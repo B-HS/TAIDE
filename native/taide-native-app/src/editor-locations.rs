@@ -1768,6 +1768,7 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 .memory(|memory| memory.focused())
                 .filter(|_| output.focused);
             presentation.options.bracket_widget_focus = output.focused;
+            presentation.options.overlay_widgets = output.rect.into_iter().collect();
             if output.reserved_height > 0.0 {
                 ui.allocate_space(eframe::egui::vec2(
                     ui.available_width(),

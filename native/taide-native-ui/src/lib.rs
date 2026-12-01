@@ -90,6 +90,9 @@ pub mod editor_locations;
 #[path = "editor-markup.rs"]
 pub mod editor_markup;
 #[cfg(feature = "native-host")]
+#[path = "editor-message.rs"]
+pub mod editor_message;
+#[cfg(feature = "native-host")]
 #[path = "editor-minimap.rs"]
 pub mod editor_minimap;
 #[cfg(feature = "native-host")]

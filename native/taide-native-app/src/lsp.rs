@@ -693,6 +693,11 @@ impl LspBridge {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_synced(&self, project: &ProjectId, document: DocumentId) -> bool {
+        self.synced.contains_key(&(project.clone(), document))
+    }
+
     pub fn summary(&self, project: &ProjectId) -> Option<status::Summary> {
         if self.states.has_changed().is_err() {
             return None;

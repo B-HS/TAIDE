@@ -1,7 +1,8 @@
 use crate::editor_geometry::Row;
-use egui::{Modifiers, Pos2};
+use egui::{Color32, Modifiers, Painter, Pos2, Rect, pos2};
 use std::ops::Range;
 use taide_native_editor::bracket_navigation::bracket_pairs;
+use taide_native_editor::display_layout::VerticalLayout;
 use taide_native_editor::document::DocumentSnapshot;
 use taide_native_editor::editing::{line_content_range, mouse_word_range};
 use taide_native_editor::language_configuration::Language;
@@ -11,6 +12,10 @@ use taide_native_editor::view::{Selection, SelectionSet};
 const WORD_CLICK: usize = 2;
 const LINE_CLICK: usize = 3;
 const ALL_CLICK: usize = 4;
+const TEXT_MARKER_WIDTH: f32 = 2.0;
+const TEXT_MARKER_DOT_PERIOD: f32 = 4.0;
+const TEXT_MARKER_LIGHT: Color32 = Color32::BLACK;
+const TEXT_MARKER_DARK: Color32 = Color32::from_rgb(0xAE, 0xAF, 0xAD);
 const RTL_RANGES: [(u32, u32); 46] = [
     (0x5BE, 0x5BE),
     (0x5C0, 0x5C0),
@@ -79,10 +84,22 @@ struct Drag {
     x: f32,
 }
 
+#[derive(Clone)]
+struct TextDrag {
+    revision: u64,
+    grabbed: Option<Range<usize>>,
+    marker: Option<usize>,
+    reveal: Option<usize>,
+    target: Option<usize>,
+    position: Pos2,
+    focused: bool,
+}
+
 #[derive(Default, Clone)]
 pub(crate) struct PointerSelection {
     previous: Option<(f64, Pos2, usize)>,
     drag: Option<Drag>,
+    text_drag: Option<TextDrag>,
 }
 
 pub(crate) struct PointerInput {
@@ -96,6 +113,151 @@ pub(crate) struct PointerInput {
     pub max_click_dist: f32,
     pub max_double_click_delay: f64,
     pub gutter: bool,
+    pub on_text: bool,
+    pub drag_target: Option<usize>,
+    pub drop_target: Option<usize>,
+    pub focused: bool,
+}
+
+pub(crate) enum TextDrop {
+    Move {
+        selection: Range<usize>,
+        target: usize,
+        copy: bool,
+    },
+    Select(SelectionSet),
+}
+
+pub(crate) fn paint_text_marker(
+    painter: &Painter,
+    rows: &[Row],
+    byte: usize,
+    line_height: f32,
+    dark_mode: bool,
+) {
+    let Some(row) = rows
+        .iter()
+        .find(|row| row.segment.bytes.contains(&byte) || row.segment.bytes.end == byte)
+    else {
+        return;
+    };
+    let left = row.caret_rect(byte).left();
+    let bottom = row.origin.y + line_height;
+    let color = if dark_mode {
+        TEXT_MARKER_DARK
+    } else {
+        TEXT_MARKER_LIGHT
+    };
+    let mut top = row.origin.y;
+    while top < bottom {
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(left, top),
+                pos2(
+                    left + TEXT_MARKER_WIDTH,
+                    (top + TEXT_MARKER_WIDTH).min(bottom),
+                ),
+            ),
+            0.0,
+            color,
+        );
+        top += TEXT_MARKER_DOT_PERIOD;
+    }
+}
+
+pub(crate) fn is_text_copy(modifiers: Modifiers, is_mac: bool) -> bool {
+    if is_mac {
+        modifiers.alt
+    } else {
+        modifiers.ctrl
+    }
+}
+
+pub(crate) struct ZonePositions {
+    pub before: Option<usize>,
+    pub after: Option<usize>,
+    pub is_overlay: bool,
+}
+
+impl ZonePositions {
+    pub(crate) fn jump(&self, anchor: usize) -> Option<usize> {
+        let (Some(before), Some(after)) = (self.before, self.after) else {
+            return None;
+        };
+        Some(if before < anchor { before } else { after })
+    }
+}
+
+pub(crate) fn zone_positions(
+    layout: &VerticalLayout,
+    row_count: usize,
+    offset: f32,
+    segment: impl Fn(usize) -> Range<usize>,
+) -> Option<ZonePositions> {
+    let row = layout.row_at(offset);
+    if row_count == 0
+        || offset >= layout.content_height()
+        || (layout.row_top(row)..layout.row_bottom(row)).contains(&offset)
+    {
+        return None;
+    }
+    let previous = if offset < layout.row_top(row) {
+        row.checked_sub(1)
+    } else {
+        Some(row)
+    };
+    let next = previous.map_or(Some(0), |previous| {
+        Some(previous + 1).filter(|next| *next < row_count)
+    });
+    Some(ZonePositions {
+        before: previous.map(|row| segment(row).end),
+        after: next.map(|row| segment(row).start),
+        is_overlay: layout.zone().is_some_and(|zone| zone.contains(&offset)),
+    })
+}
+
+fn contains(range: &Range<usize>, byte: usize) -> bool {
+    range.start <= byte && byte <= range.end
+}
+
+fn ordered(selection: &Selection) -> Range<usize> {
+    selection.anchor.min(selection.head)..selection.anchor.max(selection.head)
+}
+
+fn released(
+    text_drag: TextDrag,
+    selection: &SelectionSet,
+    shift: bool,
+    copy: bool,
+) -> Option<TextDrop> {
+    let target = text_drag.target?;
+    let Some(grabbed) = text_drag.grabbed else {
+        if shift {
+            return Some(TextDrop::Select(SelectionSet {
+                primary: 0,
+                selections: vec![Selection {
+                    anchor: selection.selections[selection.primary].anchor,
+                    head: target,
+                }],
+            }));
+        }
+        let mut collapsed = selection.clone();
+        for selection in &mut collapsed.selections {
+            if contains(&ordered(selection), target) {
+                *selection = Selection {
+                    anchor: target,
+                    head: target,
+                };
+            }
+        }
+        return Some(TextDrop::Select(collapsed.normalized()));
+    };
+    let is_beside = copy && (target == grabbed.start || target == grabbed.end);
+    (!contains(&grabbed, target) || is_beside).then_some(TextDrop::Move {
+        selection: grabbed,
+        target,
+        copy,
+    })
 }
 
 fn line_range(document: &DocumentSnapshot, byte: usize) -> Range<usize> {
@@ -166,6 +328,42 @@ fn block_range(
 }
 
 impl PointerSelection {
+    pub(crate) fn text_marker(&self) -> Option<usize> {
+        self.text_drag.as_ref()?.marker
+    }
+
+    pub(crate) fn is_moving_text(&self) -> bool {
+        self.text_drag
+            .as_ref()
+            .is_some_and(|text_drag| text_drag.grabbed.is_some())
+    }
+
+    pub(crate) fn take_text_reveal(&mut self) -> Option<usize> {
+        self.text_drag.as_mut()?.reveal.take()
+    }
+
+    pub(crate) fn has_text_drag(&self) -> bool {
+        self.text_drag.is_some()
+    }
+
+    pub(crate) fn cancel_text_drag(&mut self) {
+        self.text_drag = None;
+    }
+
+    pub(crate) fn finish_text_drag(
+        &mut self,
+        document: &DocumentSnapshot,
+        selection: &SelectionSet,
+        shift: bool,
+        copy: bool,
+    ) -> Option<TextDrop> {
+        let text_drag = self
+            .text_drag
+            .take()
+            .filter(|text_drag| text_drag.revision == document.revision)?;
+        released(text_drag, selection, shift, copy)
+    }
+
     pub(crate) fn update(
         &mut self,
         document: &DocumentSnapshot,
@@ -176,6 +374,7 @@ impl PointerSelection {
         language: Option<Language<'_>>,
     ) -> Option<SelectionSet> {
         if input.pressed {
+            self.text_drag = None;
             if input.modifiers.alt && (input.modifiers.ctrl || input.modifiers.mac_cmd) {
                 self.drag = None;
                 return None;
@@ -188,6 +387,33 @@ impl PointerSelection {
                 })
                 .map_or(1, |(_, _, count)| count + 1);
             self.previous = Some((input.time, input.position, count));
+            let primary = ordered(&selection.selections[selection.primary]);
+            if count == 1
+                && !input.modifiers.alt
+                && !document.metadata.read_only
+                && input.on_text
+                && !primary.is_empty()
+                && contains(&primary, input.head)
+            {
+                self.drag = None;
+                let text_drag = TextDrag {
+                    revision: document.revision,
+                    grabbed: None,
+                    marker: None,
+                    reveal: None,
+                    target: input.drop_target,
+                    position: input.position,
+                    focused: input.focused,
+                };
+                if input.down {
+                    self.text_drag = Some(text_drag);
+                    return None;
+                }
+                return match released(text_drag, selection, input.modifiers.shift, false)? {
+                    TextDrop::Select(selection) => Some(selection),
+                    TextDrop::Move { .. } => None,
+                };
+            }
             if count >= ALL_CLICK {
                 self.drag = None;
                 return Some(SelectionSet {
@@ -260,6 +486,41 @@ impl PointerSelection {
                 row: origin_row,
                 x: origin_x,
             });
+        }
+        if let Some(text_drag) = self.text_drag.as_mut() {
+            if text_drag.revision != document.revision {
+                self.text_drag = None;
+                return None;
+            }
+            if text_drag.focused && !input.focused {
+                text_drag.grabbed = None;
+                text_drag.marker = None;
+            }
+            text_drag.focused = input.focused;
+            text_drag.target = input.drop_target;
+            if !input.down || input.position == text_drag.position {
+                return None;
+            }
+            text_drag.position = input.position;
+            let position = input.drag_target?;
+            if text_drag.grabbed.is_none() {
+                let mut containing = selection
+                    .selections
+                    .iter()
+                    .map(ordered)
+                    .filter(|range| contains(range, position));
+                let (Some(grabbed), None) = (containing.next(), containing.next()) else {
+                    return None;
+                };
+                text_drag.grabbed = Some(grabbed);
+            }
+            let is_inside = text_drag
+                .grabbed
+                .as_ref()
+                .is_some_and(|grabbed| contains(grabbed, position));
+            text_drag.marker = (!is_inside).then_some(position);
+            text_drag.reveal = text_drag.marker;
+            return None;
         }
         let drag = self.drag.as_ref()?;
         if drag.revision != document.revision {
@@ -336,5 +597,65 @@ impl PointerSelection {
             self.drag = None;
         }
         Some(result.normalized())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LINE_HEIGHT: f32 = 20.0;
+    const ROWS: [Range<usize>; 3] = [0..7, 8..15, 16..23];
+
+    fn positions(
+        layout: &VerticalLayout,
+        offset: f32,
+    ) -> Option<(Option<usize>, Option<usize>, bool)> {
+        zone_positions(layout, ROWS.len(), offset, |row| ROWS[row].clone())
+            .map(|zone| (zone.before, zone.after, zone.is_overlay))
+    }
+
+    #[test]
+    fn 끌기_위치가_view_zone이면_앞뒤_줄_위치를_내고_선택_시작_앞이면_앞으로_건너뛴다() {
+        let after_first = VerticalLayout::new(LINE_HEIGHT, ROWS.len())
+            .with_additional_zones([(0, 2.0 * LINE_HEIGHT)]);
+        assert_eq!(positions(&after_first, 0.5 * LINE_HEIGHT), None);
+        assert_eq!(
+            positions(&after_first, 1.5 * LINE_HEIGHT),
+            Some((Some(7), Some(8), false))
+        );
+        assert_eq!(positions(&after_first, 3.5 * LINE_HEIGHT), None);
+        assert_eq!(positions(&after_first, 5.0 * LINE_HEIGHT), None);
+        let zone = zone_positions(&after_first, ROWS.len(), 1.5 * LINE_HEIGHT, |row| {
+            ROWS[row].clone()
+        })
+        .unwrap();
+        assert_eq!(zone.jump(12), Some(7));
+        assert_eq!(zone.jump(7), Some(8));
+        assert_eq!(zone.jump(4), Some(8));
+
+        let before_first =
+            VerticalLayout::new(LINE_HEIGHT, ROWS.len()).with_before_zones([(0, LINE_HEIGHT)]);
+        assert_eq!(
+            positions(&before_first, 0.5 * LINE_HEIGHT),
+            Some((None, Some(0), false))
+        );
+        let after_last =
+            VerticalLayout::new(LINE_HEIGHT, ROWS.len()).with_additional_zones([(2, LINE_HEIGHT)]);
+        assert_eq!(
+            positions(&after_last, 3.5 * LINE_HEIGHT),
+            Some((Some(23), None, false))
+        );
+        let lone = zone_positions(&after_last, ROWS.len(), 3.5 * LINE_HEIGHT, |row| {
+            ROWS[row].clone()
+        })
+        .unwrap();
+        assert_eq!(lone.jump(0), None);
+
+        let widget = VerticalLayout::new(LINE_HEIGHT, ROWS.len()).with_zone(1, 2.0 * LINE_HEIGHT);
+        assert_eq!(
+            positions(&widget, 2.5 * LINE_HEIGHT),
+            Some((Some(15), Some(16), true))
+        );
     }
 }

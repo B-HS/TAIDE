@@ -16,7 +16,8 @@ use taide_native_editor::display_map::DisplayMap;
 use taide_native_editor::document::{DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::editing::{
     ClipboardText, Motion, clipboard_text, compose_text, cut, delete_forward, delete_to_line_start,
-    delete_word, move_selection_displayed, paste, reveal_position, select_all, tab_with_language,
+    delete_word, drag_and_drop, move_selection_displayed, paste, reveal_position, select_all,
+    tab_with_language,
 };
 use taide_native_editor::folding::{
     FoldClick, FoldCommand, FoldRegion, FoldToggle, FoldingModel, MAX_FOLDING_REGIONS, click_fold,
@@ -40,7 +41,9 @@ use crate::editor_geometry::{
 };
 use crate::editor_gutter::{FoldControlFade, Gutter};
 use crate::editor_paint::{Carets, Layers, frame_decorations};
-use crate::editor_pointer::{PointerInput, PointerSelection};
+use crate::editor_pointer::{
+    PointerInput, PointerSelection, TextDrop, is_text_copy, paint_text_marker, zone_positions,
+};
 #[cfg(feature = "native-host")]
 use crate::editor_row_text::{RowColumns, RowText, RowTokens};
 
@@ -129,6 +132,11 @@ pub struct EditorDisplayOptions {
     pub bracket_colors: Option<crate::editor_brackets::EditorBracketColors>,
     #[cfg(feature = "native-host")]
     pub bracket_widget_focus: bool,
+    /// Rects of widgets the caller draws over or beside this editor in the editor's own layer,
+    /// such as the find widget or an inline message (monaco overlay and content widgets): a text
+    /// drag over them keeps its drop marker and dropping on them changes nothing.
+    #[cfg(feature = "native-host")]
+    pub overlay_widgets: Vec<Rect>,
     #[cfg(feature = "native-host")]
     pub sticky_colors: Option<crate::editor_sticky_scroll::EditorStickyColors>,
     #[cfg(feature = "native-host")]
@@ -880,6 +888,9 @@ pub struct EditorOutput {
     pub changed: bool,
     pub rendered_lines: std::ops::Range<usize>,
     pub errors: Vec<EditorError>,
+    /// A typed, pasted, cut, composed, deleting or line-breaking input reached a read-only
+    /// document and was refused (monaco `onDidAttemptReadOnlyEdit`).
+    pub read_only_attempt: bool,
     pub geometry: EditorGeometry,
     #[cfg(feature = "native-host")]
     pub focus_ids: Vec<Id>,
@@ -912,6 +923,7 @@ pub struct EditorOutput {
 struct InputOutput {
     copied: Option<ClipboardText>,
     errors: Vec<EditorError>,
+    read_only_attempt: bool,
     #[cfg(feature = "native-host")]
     formatting_inputs: Vec<crate::editor_formatting_input::Input>,
 }
@@ -931,6 +943,9 @@ enum ViewWrite {
     },
     Fold {
         click: FoldClick,
+    },
+    Reveal {
+        byte: usize,
     },
 }
 
@@ -2277,6 +2292,57 @@ impl NativeEditor {
         let documentation_owned = false;
         #[cfg(not(feature = "native-host"))]
         let location_owned = false;
+        if input_state.pointer_selection.has_text_drag() {
+            let (released, down, modifiers, cancels) = ui.input(|input| {
+                (
+                    input.pointer.primary_released(),
+                    input.pointer.primary_down(),
+                    input.modifiers,
+                    input.events.iter().any(|event| {
+                        matches!(
+                            event,
+                            Event::Key { pressed: true, .. }
+                                | Event::Copy
+                                | Event::Cut
+                                | Event::Paste(_)
+                        )
+                    }),
+                )
+            });
+            if cancels || !(released || down) {
+                input_state.pointer_selection.cancel_text_drag();
+            } else if released {
+                let current = store
+                    .views()
+                    .get(view)
+                    .ok_or(EditorError::NotFound)?
+                    .clone();
+                let document = store.documents().snapshot(current.document)?;
+                match input_state.pointer_selection.finish_text_drag(
+                    &document,
+                    &current.selection,
+                    modifiers.shift,
+                    is_text_copy(modifiers, os.is_mac()),
+                ) {
+                    Some(TextDrop::Move {
+                        selection,
+                        target,
+                        copy,
+                    }) => {
+                        if let Err(error) = drag_and_drop(store, view, selection, target, copy) {
+                            output.errors.push(error);
+                        }
+                    }
+                    Some(TextDrop::Select(selection)) => {
+                        store.set_composition(view, None)?;
+                        input_state.ime_revision = None;
+                        store.break_undo_group(document.id)?;
+                        store.set_view_state(view, selection, current.scroll, current.folds)?;
+                    }
+                    None => {}
+                }
+            }
+        }
         if (response.has_focus()
             || has_owned_input
             || sticky_owned
@@ -2657,6 +2723,16 @@ impl NativeEditor {
         #[cfg(feature = "native-host")]
         let scroll_restore = store.take_scroll_restore(view)?;
         let requested_reveal = store.take_selection_reveal(view)?;
+        #[cfg(feature = "native-host")]
+        let is_immediate_reveal = input_state
+            .scroll
+            .immediate_reveal
+            .take()
+            .is_some_and(|byte| {
+                requested_reveal
+                    .as_ref()
+                    .is_some_and(|reveal| reveal.bytes == (byte..byte))
+            });
         let painted = {
             let store: &EditorStore = store;
             stage.paint(ui, rect, |ui: &mut Ui| -> Result<Painted, EditorError> {
@@ -3169,6 +3245,7 @@ impl NativeEditor {
                         scroll_max,
                         rect.height(),
                         !presentation.options.smooth_scrolling
+                            || is_immediate_reveal
                             || precise_wheel
                             || dragging
                             || minimap_input.as_ref().is_some_and(|input| {
@@ -3348,6 +3425,7 @@ impl NativeEditor {
                             (adjusted - rect.height()).max(0.0),
                             rect.height(),
                             !presentation.options.smooth_scrolling
+                                || is_immediate_reveal
                                 || precise_wheel
                                 || dragging
                                 || (external_scroll && reveal_from.is_none())
@@ -3382,6 +3460,7 @@ impl NativeEditor {
                         scroll_x_max,
                         text_width,
                         !presentation.options.smooth_scrolling
+                            || is_immediate_reveal
                             || precise_wheel
                             || dragging
                             || (external_scroll && reveal_from.is_none())
@@ -3610,6 +3689,101 @@ impl NativeEditor {
                     let row = row_at(target);
                     {
                         let head = row.byte_at(pointer);
+                        let offset = pointer.y - rect.top() + state.scroll.y;
+                        let content_right =
+                            (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE)
+                                .max(text_rect.left());
+                        let is_after_lines = offset >= layout.content_height();
+                        let is_in_row =
+                            (layout.row_top(target)..layout.row_bottom(target)).contains(&offset);
+                        let selection_start =
+                            state.selection.selections[state.selection.primary].anchor;
+                        let zone_at = |offset: f32| {
+                            zone_positions(&layout, display.row_count(), offset, |row| {
+                                display.segment(&document, row).bytes
+                            })
+                        };
+                        let is_over_horizontal_scrollbar =
+                            horizontal.is_some_and(|scrollbar| scrollbar.track.contains(pointer));
+                        let document_end = document.rope.len_bytes();
+                        let is_over_layer = ui
+                            .ctx()
+                            .layer_id_at(pointer)
+                            .is_some_and(|layer| layer != ui.layer_id());
+                        #[cfg(feature = "native-host")]
+                        let is_over_widget = is_over_layer
+                            || sticky_rect.height() > 0.0 && sticky_rect.contains(pointer)
+                            || presentation
+                                .options
+                                .overlay_widgets
+                                .iter()
+                                .any(|widget| widget.contains(pointer));
+                        #[cfg(not(feature = "native-host"))]
+                        let is_over_widget = is_over_layer;
+                        let drag_target = (!is_over_widget)
+                            .then(|| {
+                                if pointer.y < rect.top() {
+                                    let above =
+                                        (state.scroll.y - (rect.top() - pointer.y)).max(0.0);
+                                    return zone_at(above)
+                                        .and_then(|zone| zone.jump(selection_start))
+                                        .or(Some(
+                                            display
+                                                .segment(&document, layout.row_at(above))
+                                                .bytes
+                                                .start,
+                                        ));
+                                }
+                                if pointer.y > rect.bottom() {
+                                    return zone_at(offset)
+                                        .and_then(|zone| zone.jump(selection_start))
+                                        .or(Some(
+                                            display
+                                                .segment(&document, layout.row_at(offset))
+                                                .bytes
+                                                .end,
+                                        ));
+                                }
+                                if pointer.x <= text_rect.left() {
+                                    return Some(row.segment.bytes.start);
+                                }
+                                if pointer.x >= content_right || is_over_horizontal_scrollbar {
+                                    return Some(row.segment.bytes.end);
+                                }
+                                if let Some(zone) = zone_at(offset) {
+                                    if zone.is_overlay {
+                                        return None;
+                                    }
+                                    return zone
+                                        .jump(selection_start)
+                                        .or(zone.before)
+                                        .or(zone.after);
+                                }
+                                Some(if is_after_lines { document_end } else { head })
+                            })
+                            .flatten();
+                        let drop_target = (rect.contains(pointer)
+                            && !is_over_widget
+                            && !is_over_horizontal_scrollbar
+                            && pointer.x < content_right)
+                            .then(|| {
+                                if is_after_lines {
+                                    return Some(document_end);
+                                }
+                                if !is_in_row {
+                                    return None;
+                                }
+                                if pointer.x < text_rect.left() {
+                                    return Some(row.segment.bytes.start);
+                                }
+                                Some(head)
+                            })
+                            .flatten();
+                        let on_text = pointer.x >= text_rect.left()
+                            && pointer.x < content_right
+                            && is_in_row
+                            && !is_after_lines
+                            && pointer.x < row.caret_rect(row.segment.bytes.end).left();
                         let (pressed, modifiers, time) = ui.input(|input| {
                             (
                                 input.pointer.button_pressed(PointerButton::Primary),
@@ -3629,6 +3803,10 @@ impl NativeEditor {
                             max_click_dist: options.max_click_dist,
                             max_double_click_delay: options.max_double_click_delay,
                             gutter: gutter.is_line_number(rect.left(), pointer.x),
+                            on_text,
+                            drag_target,
+                            drop_target,
+                            focused,
                         };
                         if let Some(selection) = input_state.pointer_selection.update(
                             &document,
@@ -3660,6 +3838,17 @@ impl NativeEditor {
                                 folds: state.folds.clone(),
                                 wrap_affinities: state.wrap_affinities.clone(),
                             });
+                        }
+                        if let Some(byte) = input_state.pointer_selection.take_text_reveal() {
+                            writes.push(ViewWrite::Reveal { byte });
+                        }
+                        if input_state.pointer_selection.is_moving_text() {
+                            ui.ctx()
+                                .set_cursor_icon(if is_text_copy(modifiers, os.is_mac()) {
+                                    egui::CursorIcon::Copy
+                                } else {
+                                    egui::CursorIcon::Default
+                                });
                         }
                     }
                 }
@@ -3807,6 +3996,15 @@ impl NativeEditor {
                 #[cfg(not(feature = "native-host"))]
                 for row in &rows {
                     layers.row(row, &carets);
+                }
+                if let Some(byte) = input_state.pointer_selection.text_marker() {
+                    paint_text_marker(
+                        &text_painter,
+                        &rows,
+                        byte,
+                        appearance.line_height,
+                        ui.visuals().dark_mode,
+                    );
                 }
                 #[cfg(feature = "native-host")]
                 for (index, view) in display.preview_views().iter().enumerate() {
@@ -4464,6 +4662,14 @@ impl NativeEditor {
                         ui.ctx().request_repaint();
                     }
                 }
+                ViewWrite::Reveal { byte } => {
+                    store.request_selection_reveal(view, byte..byte, false)?;
+                    #[cfg(feature = "native-host")]
+                    {
+                        input_state.scroll.immediate_reveal = Some(byte);
+                    }
+                    ui.ctx().request_repaint();
+                }
             }
         }
         #[cfg(feature = "native-host")]
@@ -4685,6 +4891,7 @@ impl NativeEditor {
             changed: store.documents().snapshot(document.id)?.revision != previous.revision,
             rendered_lines,
             errors: output.errors,
+            read_only_attempt: output.read_only_attempt,
             #[cfg(feature = "native-host")]
             focus_ids,
             #[cfg(feature = "native-host")]
@@ -4873,6 +5080,16 @@ impl NativeEditor {
             .ok_or(EditorError::NotFound)?
             .clone();
         let document = store.documents().snapshot(current.document)?;
+        let is_edit_attempt = match event {
+            Event::Paste(_) | Event::Ime(ImeEvent::DeleteSurrounding { .. }) => true,
+            Event::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text)) => !text.is_empty(),
+            Event::Text(_) => current.composition.is_none(),
+            _ => false,
+        };
+        if document.metadata.read_only && is_edit_attempt {
+            output.read_only_attempt = true;
+            return Ok(true);
+        }
         let mut typing = Typing {
             language: context.language,
             indent: context.indent,
@@ -4888,7 +5105,9 @@ impl NativeEditor {
                 if let Some(copied) = clipboard_text(store, view, context.force_crlf)? {
                     output.copied = Some(copied);
                 }
-                if !document.metadata.read_only {
+                if document.metadata.read_only {
+                    output.read_only_attempt = true;
+                } else {
                     cut(store, view)?;
                 }
             }
@@ -5000,6 +5219,15 @@ impl NativeEditor {
                         None => return Ok(false),
                     },
                 };
+                if document.metadata.read_only
+                    && matches!(
+                        action,
+                        KeyAction::DeleteBackward | KeyAction::DeleteForward | KeyAction::LineBreak
+                    )
+                {
+                    output.read_only_attempt = true;
+                    return Ok(true);
+                }
                 match action {
                     KeyAction::Move(motion) => move_selection_displayed(
                         store,

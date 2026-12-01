@@ -149,6 +149,8 @@ pub struct FindWidgetOutput {
     pub reserved_height: f32,
     pub request_editor_focus: bool,
     pub focused: bool,
+    /// Where the widget, or its option toggles shown while it is hidden, was drawn this frame.
+    pub rect: Option<Rect>,
 }
 
 pub fn editor_shortcut(event: &Event, is_mac: bool, visible: bool) -> Option<FindCommand> {
@@ -214,6 +216,7 @@ pub fn show(
     }
     if !find.visible {
         find.input_focused = false;
+        let mut options_rect = None;
         if let Some(due) = find.options_until {
             if due > Instant::now() {
                 let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
@@ -290,6 +293,7 @@ pub fn show(
                 }
                 ui.ctx()
                     .request_repaint_after(due.saturating_duration_since(Instant::now()));
+                options_rect = Some(rect);
             } else {
                 find.options_until = None;
             }
@@ -298,6 +302,7 @@ pub fn show(
             reserved_height: 0.0,
             request_editor_focus,
             focused: false,
+            rect: options_rect,
         });
     }
     find.refresh(store, view, compiler)?;
@@ -987,6 +992,7 @@ pub fn show(
         },
         request_editor_focus,
         focused,
+        rect: Some(rect),
     })
 }
 
