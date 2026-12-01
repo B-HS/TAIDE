@@ -17,6 +17,7 @@ use taide_native_ui::editor_surface::{EditorRequest, EditorTokens, FoldControl};
 use taide_native_ui::intents::editor::Intent;
 use taide_native_ui::shell::WindowScope;
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
+use taide_native_ui::ui_button::{self, Size, Spec, Variant};
 use taide_runtime::{AppServices, layout_actions, native_file_actions};
 
 use crate::application::{
@@ -2890,8 +2891,7 @@ impl NativeApplication {
             let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
                 lsp.completion_providers(&request.project, &request.snapshot)
             });
-            if providers != request.providers {
-                self.editor_completion.close(request.source);
+            if self.editor_completion.retarget(&request, &providers) {
                 continue;
             }
             let repaint = context.clone();
@@ -5498,7 +5498,7 @@ impl NativeApplication {
                 })
             },
         );
-        if self.editor_completion.poll_supply(&self.store) {
+        if self.editor_completion.poll_supply(&self.store) || self.editor_completion.has_queued() {
             context.request_repaint();
         }
         self.editor_completion
@@ -5705,11 +5705,10 @@ impl EditorSurfaces for AppSurfaces<'_> {
                     presentation::message(self.locale, "editor.sourceDeleted", &[]),
                 );
                 let label = presentation::message(self.locale, "editor.saveDraftAs", &[]);
-                use taide_native_ui::ui_button::{Size, Spec, Variant, show};
                 let spec = Spec::new(&label, Variant::Outline, Size::Xs)
                     .color(Some(ui.visuals().error_fg_color));
                 let tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
-                if show(ui, spec, &tokens).clicked() {
+                if ui_button::show(ui, spec, &tokens).clicked() {
                     self.save_missing_drafts.push(tab.id.clone());
                 }
             });

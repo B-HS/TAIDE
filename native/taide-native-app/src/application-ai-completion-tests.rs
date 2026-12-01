@@ -1,5 +1,5 @@
 use super::inlay_hints_tests::{
-    body_view, fixture_with_view_state, fixture_with_view_state_and_secrets,
+    body_view, connect_lsp_mock, fixture_with_view_state, fixture_with_view_state_and_secrets,
     fixture_with_view_state_and_setup, key, paint, text_contains, wait,
 };
 use super::*;
@@ -7,13 +7,29 @@ use super::*;
 const ORIGINAL: &str = "let value = ";
 const GENERATED: &str = "native_generated\nnext_line";
 const PAINT_DEADLINE: Duration = Duration::from_secs(10);
+const LSP_MODE: &str = "--native-inlay-hints";
 
 #[test]
 fn 실제_ai_inline의_후보확장은_미리보기_설정과_독립적으로_표시하고_두번에_수락한다() {
+    ai_inline_candidate_extension(false);
+}
+
+#[test]
+fn 실제_ai_inline의_후보확장은_늦은_lsp준비에도_완성을_다시요청해_두번에_수락한다() {
+    ai_inline_candidate_extension(true);
+}
+
+fn ai_inline_candidate_extension(is_provider_late: bool) {
     let mut fixture = fixture_with_view_state_and_setup(
-        "--native-inlay-hints",
+        LSP_MODE,
         false,
-        |_, _, _| true,
+        |application, project, document| {
+            let snapshot = application.store.documents().snapshot(document).unwrap();
+            application
+                .lsp
+                .as_ref()
+                .is_some_and(|lsp| !lsp.completion_providers(project, &snapshot).is_empty())
+        },
         None,
         "con",
         |application, _, _, _| {
@@ -84,16 +100,49 @@ fn 실제_ai_inline의_후보확장은_미리보기_설정과_독립적으로_�
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
+    if is_provider_late {
+        connect_lsp_mock(
+            application,
+            context,
+            &fixture.directory.join("bin"),
+            LSP_MODE,
+        );
+    }
     paint(
         application,
         context,
         key(egui::Key::Space, egui::Modifiers::CTRL),
     );
-    wait(application, context, "AI candidate list", |application| {
+    assert_eq!(
         application
             .editor_completion
             .request(&application.store, view)
-            .is_some()
+            .map(|request| request.providers.is_empty()),
+        Some(is_provider_late)
+    );
+    wait(application, context, "AI candidate list", |application| {
+        let snapshot = application.store.documents().snapshot(document).unwrap();
+        let providers = application
+            .lsp
+            .as_ref()
+            .map(|lsp| lsp.completion_providers(&fixture.project, &snapshot))
+            .unwrap_or_default();
+        !providers.is_empty()
+            && application
+                .editor_completion
+                .request(&application.store, view)
+                .is_some_and(|request| request.providers == providers)
+            && !application
+                .editor_completion
+                .pending(&application.store, view)
+            && application
+                .editor_completion
+                .candidates(&application.store, view)
+                .is_some_and(|candidates| {
+                    candidates
+                        .iter()
+                        .any(|candidate| candidate.item.label == "con")
+                })
     });
     let output = paint(application, context, Vec::new());
     assert!(text_contains(&output, ".extra"));

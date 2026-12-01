@@ -7,8 +7,29 @@ fn metadata(target: &str, level: Level) -> Metadata<'_> {
     Metadata::builder().target(target).level(level).build()
 }
 
-fn scratch() -> PathBuf {
-    std::env::temp_dir().join(format!("taide-native-file-log-{}", uuid::Uuid::new_v4()))
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn scratch() -> Scratch {
+    Scratch(std::env::temp_dir().join(format!("taide-native-file-log-{}", uuid::Uuid::new_v4())))
+}
+
+#[test]
+fn 검사_임시_디렉터리는_검사가_실패해도_남지_않는다() {
+    let root = scratch();
+    let path = root.0.clone();
+    std::fs::create_dir_all(path.join("logs")).unwrap();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _root = root;
+        panic!("synthetic test failure");
+    }));
+    assert!(failed.is_err());
+    assert!(!path.exists());
 }
 
 #[test]
@@ -58,7 +79,7 @@ fn 원본_level_for의_웹소켓과_native_프레임_루프는_warn부터이고_
 fn 열린_파일_로그는_받는_기록만_원본_형식으로_쓰고_native_키_입력과_터미널_에뮬레이터의_낮은_수준_기록은_남기지_않는다()
  {
     let root = scratch();
-    let directory = root.join("logs");
+    let directory = root.0.join("logs");
     let file_log = FileLog::open(&directory, MAX_FILE_SIZE).unwrap();
     let now = Utc.with_ymd_and_hms(2026, 12, 1, 3, 4, 5).unwrap();
     for (target, level, message) in [
@@ -90,7 +111,6 @@ fn 열린_파일_로그는_받는_기록만_원본_형식으로_쓰고_native_�
         "[2026-12-01][03:04:05][taide_runtime::project_actions][INFO] restored projects\n\
          [2026-12-01][03:04:05][egui_winit][WARN] clipboard unavailable\n"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -98,7 +118,7 @@ fn 로그_파일은_append로_이어_쓰고_한도를_넘을_기록_전에_지�
  {
     const LIMIT: u64 = 16;
     let root = scratch();
-    let directory = root.join("Logs").join("net.gumyo.taide");
+    let directory = root.0.join("Logs").join("net.gumyo.taide");
     let path = directory.join("TAIDE.log");
 
     let mut file = RotatingFile::open(&directory, LIMIT).unwrap();
@@ -122,5 +142,4 @@ fn 로그_파일은_append로_이어_쓰고_한도를_넘을_기록_전에_지�
     );
     file.write_line("next").unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "next\n");
-    std::fs::remove_dir_all(root).unwrap();
 }

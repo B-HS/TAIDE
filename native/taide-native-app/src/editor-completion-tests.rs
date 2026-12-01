@@ -918,6 +918,140 @@ fn completion_프로젝트_provider_세대_실패와_빈결과는_오래된후�
 }
 
 #[test]
+fn completion_provider집합이_바뀌면_세션을_유지한채_새집합으로_다시요청한다() {
+    let (store, _, view) = fixture();
+    let project = ProjectId::new();
+    let projects = HashSet::from([project.clone()]);
+    let first = provider();
+    let second = provider();
+    let mut state = State::default();
+    let request = state
+        .begin(
+            &store,
+            context(&project, view, view),
+            HashSet::from([first]),
+        )
+        .unwrap();
+    state
+        .accept(
+            &store,
+            &request,
+            HashSet::from([first]),
+            Ok(Response {
+                groups: vec![group(&request, first, 0, "console", false)],
+            }),
+        )
+        .unwrap();
+    let shown = state.model(&store, view).unwrap().unwrap();
+    let both = HashSet::from([first, second]);
+    state.reconcile(&store, &projects, |_| true, |_, _| both.clone());
+    assert!(request.is_cancelled());
+    assert!(state.pending(&store, view));
+    assert!(Rc::ptr_eq(
+        &shown,
+        &state.model(&store, view).unwrap().unwrap()
+    ));
+    assert_eq!(state.display(&store, view), Some((request.token, "con", 0)));
+    let queued = state.take_queued();
+    assert_eq!(queued.len(), 1);
+    let widened = &queued[0];
+    assert_eq!(widened.providers, both);
+    assert_eq!(widened.query_providers, both);
+    assert_ne!(widened.token, request.token);
+    assert!(
+        state
+            .accept(
+                &store,
+                widened,
+                both.clone(),
+                Ok(Response {
+                    groups: vec![
+                        group(widened, first, 0, "console", false),
+                        group(widened, second, 1, "constant", false),
+                    ],
+                }),
+            )
+            .unwrap()
+    );
+    assert!(!state.pending(&store, view));
+    assert_eq!(state.groups(&store, view).unwrap().len(), 2);
+    let remaining = HashSet::from([second]);
+    state.reconcile(&store, &projects, |_| true, |_, _| remaining.clone());
+    assert!(widened.is_cancelled());
+    let labels = state
+        .groups(&store, view)
+        .unwrap()
+        .values()
+        .flat_map(|group| &group.candidates.items)
+        .map(|item| item.item.label.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(labels, ["constant"]);
+    assert!(state.model(&store, view).unwrap().is_none());
+    let narrowed = state.take_queued().remove(0);
+    assert_eq!(narrowed.query_providers, remaining);
+    let replaced = HashSet::from([provider()]);
+    assert!(
+        !state
+            .accept(
+                &store,
+                &narrowed,
+                replaced.clone(),
+                Ok(Response { groups: Vec::new() })
+            )
+            .unwrap()
+    );
+    assert!(narrowed.is_cancelled());
+    assert!(state.groups(&store, view).unwrap().is_empty());
+    let retried = state.take_queued().remove(0);
+    assert_eq!(retried.providers, replaced);
+    assert_eq!(retried.query_providers, replaced);
+    assert!(state.is_current(&retried));
+}
+
+#[test]
+fn completion_snippet_choice_재요청은_lsp_공급자집합과_달라도_choice후보만_다시_보인다() {
+    let (store, _, view) = fixture();
+    let project = ProjectId::new();
+    let mut state = State::default();
+    let request = state
+        .begin(&store, context(&project, view, view), HashSet::new())
+        .unwrap();
+    let entry = state.entries.get_mut(&view).unwrap();
+    entry.snippets = taide_native_editor::completion::Candidates::new(
+        &request.snapshot,
+        request.position,
+        request.word,
+        Some(CompletionResponse::Array(vec![CompletionItem {
+            label: "const".into(),
+            ..Default::default()
+        }])),
+    )
+    .items;
+    entry.supplied = true;
+    entry.choice = Some(taide_native_editor::snippet_syntax::Index::FINAL);
+    entry.complete = false;
+    state.queue(view);
+    let requeried = state.take_queued().remove(0);
+    let lsp = HashSet::from([provider()]);
+    assert!(!state.retarget(&requeried, &lsp));
+    assert!(
+        state
+            .accept(&store, &requeried, lsp, Ok(Response { groups: Vec::new() }))
+            .unwrap()
+    );
+    assert!(state.is_current(&requeried));
+    assert!(state.take_queued().is_empty());
+    assert!(!state.pending(&store, view));
+    let labels = state
+        .candidates(&store, view)
+        .unwrap()
+        .into_iter()
+        .map(|candidate| candidate.item.label.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(labels, ["const"]);
+}
+
+#[test]
 fn completion_요청범위는_현재커서의_같은줄과_utf16_경계를_요구한다() {
     let (mut store, _, view) = fixture();
     let project = ProjectId::new();

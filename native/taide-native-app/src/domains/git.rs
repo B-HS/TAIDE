@@ -3151,7 +3151,7 @@ impl AppSurfaces<'_> {
         project: &ProjectId,
         slot: &ShellSlotId,
         icons: &mut crate::navigation_icons::Deferred,
-        errors: &mut Vec<String>,
+        errors: &mut Vec<taide_model::error::AppErrorKind>,
         intents: &mut Vec<ShellIntent>,
     ) {
         intents.push(ShellIntent::Git(Intent::Shown {
@@ -3207,7 +3207,7 @@ impl AppSurfaces<'_> {
             tooltip_appearance: self.tooltip_appearance,
         };
         if let Err(error) = crate::git_scm::show(ui, &view, icons, intents) {
-            errors.push(error.to_string());
+            errors.push(error.kind());
         }
     }
 }

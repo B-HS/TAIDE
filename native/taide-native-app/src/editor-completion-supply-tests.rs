@@ -453,3 +453,72 @@ fn completion_종료는_대기중인_단어worker와_늦은결과를_회수한�
     assert_eq!(tasks.tracked_count(), 0);
     assert!(state.candidates(&store, request.source).is_none());
 }
+
+#[test]
+fn completion_공급자변경_재요청은_취소된_단어worker의_빈결과대신_단어후보를_다시_공급한다() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let tasks = TaskSupervisor::new(runtime.handle().clone());
+    let (started, running) = std::sync::mpsc::channel();
+    let (finish, blocked) = std::sync::mpsc::channel();
+    let blocker = tasks
+        .spawn_blocking_transient_handle("synthetic-completion-blocker", move || {
+            started.send(()).unwrap();
+            blocked.recv().unwrap();
+        })
+        .unwrap();
+    running.recv_timeout(TIMEOUT).unwrap();
+    let mut store = store();
+    let (_, view) = open(&mut store, "con console", "rust", Some(3));
+    let view = view.unwrap();
+    let mut state = State::default();
+    let first = ProviderIdentity {
+        owner: crate::diagnostics::Owner::new(),
+        generation: 1,
+        capability_revision: 0,
+    };
+    let second = ProviderIdentity {
+        owner: crate::diagnostics::Owner::new(),
+        generation: 1,
+        capability_revision: 0,
+    };
+    let request = begin(&mut state, &store, view, 0..3, HashSet::from([first]));
+    assert!(state.supply(&store, &request, &[], &tasks, Arc::new(|| {})));
+    let projects = HashSet::from([request.project.clone()]);
+    let widened = HashSet::from([first, second]);
+    state.reconcile(&store, &projects, |_| true, |_, _| widened.clone());
+    assert!(request.is_cancelled());
+    finish.send(()).unwrap();
+    runtime.block_on(async {
+        blocker.await.unwrap();
+        tokio::time::timeout(TIMEOUT, async {
+            while tasks.tracked_count() > 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    });
+    state.poll_supply(&store);
+    let retargeted = state.take_queued().remove(0);
+    assert_eq!(retargeted.providers, widened);
+    state.supply(&store, &retargeted, &[], &tasks, Arc::new(|| {}));
+    runtime.block_on(supplied(&mut state, &store, &retargeted));
+    assert!(
+        state
+            .accept(
+                &store,
+                &retargeted,
+                widened,
+                Ok(Response { groups: Vec::new() })
+            )
+            .unwrap()
+    );
+    assert!(!state.pending(&store, view));
+    assert_eq!(visible(&state, &store, view), vec!["console"]);
+    runtime.block_on(tasks.shutdown());
+    assert_eq!(tasks.tracked_count(), 0);
+}

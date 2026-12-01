@@ -36,6 +36,7 @@ const MOVE_SOURCE_DIRECTORY: &str = "src";
 const MOVE_DESTINATION_DIRECTORY: &str = "dest";
 const MOVE_REQUEST_TOKEN: u64 = 1;
 const RENAME_FOLLOW_UP_FAILURE: &str = "native rename follow-up failed:";
+const EXPLORER_VIEW_FAILURE: &str = "native explorer view failed";
 
 fn launched(name: &str) -> (Fixture, egui::Context) {
     let mut fixture = Fixture {
@@ -414,4 +415,50 @@ fn 실제_app_탐색기_이동의_mirror_정리_실패는_toast없이_종류만_
         application.failure_log.logged
     );
     assert_eq!(error_toasts(application), errors);
+}
+
+#[test]
+fn 실제_app_탐색기_영역_그리기_실패는_오류_종류만_한_번_기록한다() {
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir().join(format!(
+            "taide-native-failure-log-explorer-view-{}",
+            ProjectId::new()
+        )),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join(PROJECT_NAME);
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    let project = ProjectId::new();
+    let state = isolated_state(data);
+    insert_project(&state, &project, &root, PROJECT_NAME, false);
+    focus_project(&state, &project, &root);
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let toasts = application.toasts.inspection().len();
+    application.explorer_search_state.explorer_clipboards =
+        crate::explorer_clipboard_owners::ClipboardOwners::exhausted(context.viewport_id());
+    step_until(
+        application,
+        &context,
+        "explorer view failure logged",
+        |application, _| logged_with(application, EXPLORER_VIEW_FAILURE) > 0,
+    );
+    (0..SETTLE_FRAMES).for_each(|_| {
+        step(application, &context, Vec::new());
+    });
+    assert_eq!(
+        application
+            .failure_log
+            .logged
+            .iter()
+            .filter(|message| message.starts_with(EXPLORER_VIEW_FAILURE))
+            .collect::<Vec<_>>(),
+        [&format!(
+            "{EXPLORER_VIEW_FAILURE}: {:?}",
+            AppErrorKind::Internal
+        )]
+    );
+    assert_eq!(application.toasts.inspection().len(), toasts);
 }

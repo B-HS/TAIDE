@@ -6,6 +6,7 @@ use taide_model::{
     theme::ResolvedTheme,
 };
 use taide_native_editor::{store::EditorStore, view::ViewKey};
+use taide_native_ui::lucide_icons::{self, Lucide};
 
 use crate::{
     host::HostCommand,
@@ -22,8 +23,6 @@ const VALUE_WIDTH: f32 = 24.0;
 const CONTROL_GAP: f32 = 2.0;
 const STEPPER_WIDTH: f32 = ICON_SLOT + CONTROL_SIDE * 2.0 + VALUE_WIDTH + CONTROL_GAP * 3.0;
 const CORNER_RADIUS: u8 = 2;
-const TERMINAL_CORNER_RADIUS: u8 = 1;
-const TYPE_CURVE_CONTROL: f32 = 0.552_284_8;
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -149,61 +148,16 @@ fn icon_id(context: &egui::Context, target: Target) -> Id {
 }
 
 fn paint_icon(ui: &Ui, rect: Rect, target: Target, color: Color32) {
-    let scale = ICON_SIZE / ICON_VIEWBOX;
-    let origin = rect.center() - vec2(ICON_SIZE, ICON_SIZE) / 2.0;
-    let point = |[x, y]: [f32; 2]| origin + vec2(x, y) * scale;
-    let stroke = Stroke::new(ICON_STROKE * scale, color);
-    let line = |points: &[[f32; 2]]| {
-        ui.painter().add(egui::Shape::line(
-            points.iter().copied().map(point).collect(),
-            stroke,
-        ));
+    let icon = match target {
+        Target::Editor => Lucide::Type,
+        Target::Terminal => Lucide::SquareTerminal,
     };
-    match target {
-        Target::Editor => {
-            line(&[[12.0, 4.0], [12.0, 20.0]]);
-            line(&[[4.0, 7.0], [4.0, 5.0]]);
-            ui.painter()
-                .add(egui::epaint::CubicBezierShape::from_points_stroke(
-                    [
-                        [4.0, 5.0],
-                        [4.0, 5.0 - TYPE_CURVE_CONTROL],
-                        [5.0 - TYPE_CURVE_CONTROL, 4.0],
-                        [5.0, 4.0],
-                    ]
-                    .map(point),
-                    false,
-                    Color32::TRANSPARENT,
-                    stroke,
-                ));
-            line(&[[5.0, 4.0], [19.0, 4.0]]);
-            ui.painter()
-                .add(egui::epaint::CubicBezierShape::from_points_stroke(
-                    [
-                        [19.0, 4.0],
-                        [19.0 + TYPE_CURVE_CONTROL, 4.0],
-                        [20.0, 5.0 - TYPE_CURVE_CONTROL],
-                        [20.0, 5.0],
-                    ]
-                    .map(point),
-                    false,
-                    Color32::TRANSPARENT,
-                    stroke,
-                ));
-            line(&[[20.0, 5.0], [20.0, 7.0]]);
-            line(&[[9.0, 20.0], [15.0, 20.0]]);
-        }
-        Target::Terminal => {
-            line(&[[7.0, 11.0], [9.0, 9.0], [7.0, 7.0]]);
-            line(&[[11.0, 13.0], [15.0, 13.0]]);
-            ui.painter().rect_stroke(
-                Rect::from_min_max(point([3.0, 3.0]), point([21.0, 21.0])),
-                egui::CornerRadius::same(TERMINAL_CORNER_RADIUS),
-                stroke,
-                egui::StrokeKind::Middle,
-            );
-        }
-    }
+    lucide_icons::paint(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), vec2(ICON_SIZE, ICON_SIZE)),
+        icon,
+        color,
+    );
 }
 
 fn button(
@@ -683,6 +637,73 @@ mod tests {
                 }
                 render(paint_time, Vec::new(), true);
             }
+        }
+    }
+
+    #[test]
+    fn 글꼴_아이콘은_원본_lucide_type과_square_terminal을_size_3_icon_default로_그린다() {
+        let directory = Directory(
+            std::env::temp_dir().join(format!("taide-status-font-icon-{}", ProjectId::new())),
+        );
+        let state = AppState::new(AppPaths::new(directory.0.join("data")));
+        let theme =
+            taide_runtime::theme_actions::theme_get(&state, "vscode-dark-modern".into()).unwrap();
+        let appearance = Appearance::new(&theme).unwrap();
+        let locale = ResolvedLocale {
+            id: "en".into(),
+            name: "English".into(),
+            warnings: Vec::new(),
+            messages: Default::default(),
+        };
+        let context = egui::Context::default();
+        let tooltips = crate::tooltips::Provider::default();
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(SCREEN_WIDTH, SCREEN_HEIGHT),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                ui.horizontal(|ui| {
+                    for target in [Target::Editor, Target::Terminal] {
+                        show_font(
+                            ui,
+                            &locale,
+                            &appearance,
+                            target,
+                            INITIAL_SIZE,
+                            &mut Vec::new(),
+                            &tooltips,
+                        );
+                    }
+                });
+            },
+        );
+        output.textures_delta.clear();
+        for (target, icon) in [
+            (Target::Editor, Lucide::Type),
+            (Target::Terminal, Lucide::SquareTerminal),
+        ] {
+            let slot = context
+                .read_response(icon_id(&context, target))
+                .unwrap()
+                .rect;
+            let texture = lucide_icons::texture(&context, icon, ICON_SIZE).unwrap();
+            let expected = egui::emath::GuiRounding::round_to_pixels(
+                Rect::from_center_size(slot.center(), egui::Vec2::splat(ICON_SIZE)),
+                context.pixels_per_point(),
+            );
+            assert!(
+                output.shapes.iter().any(|clipped| matches!(
+                    &clipped.shape,
+                    egui::Shape::Mesh(mesh) if mesh.texture_id == texture
+                        && mesh.calc_bounds() == expected
+                        && mesh.vertices.iter().all(|vertex| vertex.color == appearance.muted)
+                )),
+                "{target:?}"
+            );
         }
     }
 
