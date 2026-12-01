@@ -1065,9 +1065,12 @@ fn 실제_app은_루트_fallback_동안_사용량_상세와_키바인딩_편집�
         assert!(application.shell_state.system_usage.detail_open);
     }
     retry_root(application, &context);
-    step_until(application, &context, "usage detail after retry", |_, output| {
-        has_text(output, &usage)
-    });
+    step_until(
+        application,
+        &context,
+        "usage detail after retry",
+        |_, output| has_text(output, &usage),
+    );
     application.shell_state.system_usage.detail_open = false;
 
     let keymap = label(application, "settings.keymapEditorTitle");
