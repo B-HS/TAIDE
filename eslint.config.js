@@ -16,6 +16,8 @@ export default tseslint.config(
             'dist/**',
             'dist-*/**',
             'target/**',
+            'native/**',
+            'experiments/**',
             'src-tauri/target/**',
             'src-tauri/gen/**',
             'src/shared/ui/alert-dialog.tsx',

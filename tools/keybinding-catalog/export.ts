@@ -1,7 +1,8 @@
 import { resolve } from 'node:path'
 import ts from 'typescript'
 import type { AppCommand } from '@shared/lib/command-registry'
-import { APP_KEYMAP, parseKeymapOverrides, keymapEntryToEvent } from '@shared/lib/keymap/keymap'
+import type { keymapEntryToEvent } from '@shared/lib/keymap/keymap'
+import { APP_KEYMAP, parseKeymapOverrides } from '@shared/lib/keymap/keymap'
 import {
     buildKeybindingRows,
     buildKeybindingConflictIndex,
