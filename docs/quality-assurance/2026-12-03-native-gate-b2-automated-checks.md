@@ -81,8 +81,46 @@
 
 1. 계약 고정물 `ipc-contract-manifest.json`의 `sources`에는 거부 정책 표의 새 위치(`crates/taide-remote/src/command-policy.rs`) 항목이 없습니다. 검사는 그 파일을 직접 읽으므로 동작에는 영향이 없습니다. 고정물 schema를 바꾸는 일이라 두었습니다. 시점: 배치 33에서 이 검사들을 native 쪽으로 옮길 때(20 문서 33-2 1번).
 
-## 6. 아직 실행하지 않은 단계
+## 6. 게이트 script에 없는 native 검사 (절차 3번)
 
-1. 절차 3번: `taide-native-retained` 테스트, remote-web `--features inspection` 테스트, 앱 `cargo check --all-targets` 경고의 기존 목록 대조. remote-web Wasm `--features canvas` check는 2026-12-03 fork 이동 검증에서 통과했습니다(`2026-12-03-native-structure-a4-fork-layout.md` 2절).
-2. native clippy 첫 실행.
-3. 최종 구조(wave 1~3 병합 뒤)에서의 native 병합 게이트와 루트 workspace 테스트 재실행.
+메인 작업 트리(`493ce084`), `--locked --offline --target-dir experiments/native-shell-spike/target`, `nice -n 15`, `-j 4`. 로그는 2절과 같은 디렉터리.
+
+| 명령 | 결과 |
+| --- | --- |
+| `cargo test --manifest-path native/taide-native-retained/Cargo.toml --no-fail-fast` | 통과: 10개, 실패 0 |
+| `cargo test --manifest-path native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast` | 실패: 52 통과, 1 실패(6.1절) |
+| remote-web Wasm `--lib --features canvas` check | 통과(2026-12-03 fork 이동 검증, `2026-12-03-native-structure-a4-fork-layout.md` 2절) |
+
+### 6.1 remote-web 검사 실패 1건 (미해결)
+
+- 검사: `native/taide-remote-web/tests/presentation.rs` `원격_presentation은_필수_시스템_인자와_같은_색상_편집기_번역을_사용한다`.
+- 실패: 79행 `unwrap`에서 `Internal("native theme color is unavailable: tabBar.tabBorder")`.
+- 판단: 병합 게이트는 remote-web을 Wasm `cargo check --lib`로만 확인하므로 이 검사는 게이트 밖이었고, 언제부터 실패했는지 기록이 없습니다. 오늘 바꾼 것(fork 위치, 루트 workspace 수정)은 테마 색 키를 건드리지 않았습니다. remote-web은 동결이라 검사와 소스를 고칠 수 없으므로, 동결 뒤에 공용 쪽(UI crate 또는 `taide-theme`)에서 `tabBar.tabBorder`를 요구하게 된 변경을 찾아 그쪽에서 고쳐야 합니다.
+- 조치: 원인 조사와 수정을 다음 wave의 followups lane에 넣습니다.
+
+## 7. native clippy 첫 실행 (기록)
+
+native crate는 지금까지 clippy를 돌린 적이 없습니다(20 문서 31-A5 절차 5번). 명령은 `cargo clippy --manifest-path native/taide-native-<crate>/Cargo.toml --all-targets`(UI는 `--features native-host,inspection`)이고 `-D warnings`는 붙이지 않았습니다.
+
+| crate | 종료 | 자기 crate 경고 | 오류 등급(기본 deny) |
+| --- | --- | --- | --- |
+| retained | 0 | 0 | 0 |
+| terminal | 0 | 0 | 0 |
+| syntax | 0 | 7(모두 `tests/`) | 0 |
+| editor | 101 | 약 60 | 7: `src/web-data/html-data.rs`의 `invisible_characters`(생성된 HTML entity 표의 보이지 않는 문자 리터럴 7곳) |
+| ui | 101 | 약 102(`src` 93, `tests` 9) | 2: `tests/snippet-session.rs` 620·624행의 `reversed_empty_ranges`(`1..0`) |
+| app | 101 | 약 127(`src` 125, `tests` 1, `examples` 1) | 2: `src/editor-documentation-images-tests.rs` 318·333행의 `unused_io_amount` |
+
+- 경고 수는 로그의 `-->` 위치를 crate별로 센 값입니다. vendored fork(`wry-preview` 17, `egui-input` 1, `eframe` 1)의 경고는 뺐습니다.
+- 앱 경고의 큰 종류: `too_many_arguments` 17, 불필요한 소유 값 생성 16, 큰 배열 관련 14, deprecated `objc2_app_kit` 상수 11, `collapsible_if` 10, 슬라이스용 복제 9.
+- 루트 workspace는 `clippy.toml`과 `[lints]` 설정 없이 기본값으로 `-D warnings`를 통과합니다(4절).
+
+메인 채택(2026-12-03):
+
+1. 오류 등급 11건과 6.1절의 실패는 다음 wave의 followups lane에서 고칩니다. 세 파일 모두 wave 1 lane이 고치는 파일이 아닙니다.
+2. 경고 약 300건은 31-A1(편집기 상태 이동) 병합 뒤 전용 lane에서 정리하고, 그 뒤 게이트 script와 CI `native` job에 `cargo clippy --no-deps -- -D warnings` 단계를 더합니다. 지금 고치면 wave 1 lane과 31-A1이 고치는 파일과 겹칩니다. 기준은 루트 workspace와 같게 기본값이며 `#[allow]`와 임계값 완화 설정은 쓰지 않습니다.
+
+## 8. 아직 실행하지 않은 단계
+
+1. 앱 `cargo check --all-targets` 경고의 기존 목록 대조(seams 문서 5.8절 8번). 7절의 clippy 정리 lane에서 함께 봅니다.
+2. 최종 구조(wave 1~3 병합 뒤)에서의 native 병합 게이트와 루트 workspace 테스트 재실행.

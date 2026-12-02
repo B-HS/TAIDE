@@ -22,9 +22,12 @@
 - [ ] wave 1 병합(lane마다 `--no-ff` 병합 → 병합 게이트 → 푸시), shell-12·commands-ui-82 판정 갱신
 - [x] 31-A4 fork 위치 정리(2026-12-03, 메인 작업 트리. 디렉터리 이동은 Git 작업이라 메인이 직접 함): fork 8개를 `native/vendor/`로, LSP mock 소스를 앱 `examples/`로, 문서 자산 폴더 1개 삭제. lockfile 변경 없음(`cargo metadata --locked` 10개 통과), 앱·UI·터미널 `cargo check --all-targets`와 remote-web Wasm check 2종 통과. rhwp manifest의 없는 예제 선언 1건 삭제(새 위치에서 Cargo가 오류로 처리). 병합 게이트 `gate-1203a` 통과(앱 1733·inspection 18·UI 838·editor 491·syntax 187·terminal 40·공용 crate 480, 실패 0, 이동 전과 같은 수) 뒤 `a14819f0` 푸시. 결정 `docs/acknowledge/2026-12-03-native-vendored-fork-layout.md`, 검증 `docs/quality-assurance/2026-12-03-native-structure-a4-fork-layout.md`
 - [ ] wave 2: editor-95 남은 연결(git diff 보기·peek 미리보기 편집기, 코드 동작 말풍선 통합, aria alert)
+- [ ] wave 2: followups-3 — remote-web `--features inspection` 검사 1건 실패(`tabBar.tabBorder` 색 없음)의 원인 수정, native clippy 오류 등급 11건(`html-data.rs` 보이지 않는 문자 7, `snippet-session.rs` 역방향 범위 2, `editor-documentation-images-tests.rs` 읽은 양 미처리 2)
 - [x] 31-A5 CI job 추가(2026-12-03, 메인): `.github/workflows/ci.yml`의 job `native`가 로컬 게이트 script를 그대로 실행. 게이트 script는 루트를 script 위치에서 구하고 `TAIDE_NATIVE_TARGET_DIR`·`TAIDE_NATIVE_GATE_ONLINE`을 받으며 실패 단계가 있으면 종료 코드 1. 검증: `bash -n`, YAML 파싱(job 3개, native 단계 7개), prettier 검사. 실제 CI 첫 실행은 `dev`로 가는 pull request 때라 미확인. workspace는 crate별 유지
 - [ ] wave 3: 31-A1(편집기 상태 이동)
-- [ ] 31-B1(기능표 재감사)·31-B2(자동 검사 전체)·31-B5(보안)
+- [ ] wave 4(31-A1 병합 뒤): native clippy 경고 약 300건 정리와 게이트·CI에 `cargo clippy --no-deps -- -D warnings` 단계 추가(기준은 루트 workspace와 같은 기본값, `#[allow]`·임계값 완화 없음)
+- [ ] 31-B1(기능표 재감사)·31-B5(보안)
+- [ ] 31-B2(자동 검사 전체) — 2026-12-03 진행분: TS 검사 5종 통과(lint·prettier 대상에서 `native`·`experiments` 제외), 루트 workspace fmt·clippy·테스트 통과(clippy 5건과 옛 위치를 읽던 검사 3건 수정, `493ce084`), `taide-native-retained` 테스트 통과, remote-web `--features inspection` 1건 실패(followups-3), native clippy 첫 실행 기록. 남은 것: 최종 구조에서 게이트와 루트 workspace 테스트 재실행. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`
 - [ ] 31-B6(패키징·서명·공증)·31-B7(데이터·rollback 호환) — 결정 필요 항목은 그때 원본 확인 뒤 메인 채택
 - [ ] 사용자 실기 결과가 오면: 실기 3행(terminal-agent-19, preview-14·15)과 31-B3·B4 판정 갱신, 에이전트 명령 표의 남은 6건 실행
 - [ ] 배치 32·33 — 진입 조건이 채워진 뒤
