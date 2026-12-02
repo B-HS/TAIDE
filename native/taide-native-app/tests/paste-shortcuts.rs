@@ -12,7 +12,7 @@ use winit::event::{ElementState, WindowEvent};
 use winit::keyboard::{Key as WinitKey, KeyCode, PhysicalKey};
 use winit::window::WindowId;
 
-#[path = "../../../experiments/native-shell-spike/vendor/eframe/src/native/paste_shortcuts.rs"]
+#[path = "../../vendor/eframe/src/native/paste_shortcuts.rs"]
 mod paste_shortcuts;
 
 const SCREEN: [f32; 2] = [400.0, 300.0];

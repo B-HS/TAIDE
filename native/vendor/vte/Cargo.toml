@@ -53,7 +53,7 @@ std = ["memchr/std"]
 native-retained = ["std", "dep:taide-native-retained"]
 
 [dependencies.taide-native-retained]
-path = "../../../../native/taide-native-retained"
+path = "../../taide-native-retained"
 optional = true
 
 [lib]

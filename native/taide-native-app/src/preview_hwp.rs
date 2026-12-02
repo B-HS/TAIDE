@@ -272,7 +272,7 @@ mod tests {
 
     use super::*;
 
-    const BLANK: &[u8] = include_bytes!("../vendor/rhwp/saved/blank2010.hwp");
+    const BLANK: &[u8] = include_bytes!("../../vendor/rhwp/saved/blank2010.hwp");
     const MAX_SIDE: usize = 4096;
 
     #[test]

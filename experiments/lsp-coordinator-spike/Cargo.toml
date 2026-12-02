@@ -16,3 +16,7 @@ taide-lsp = { path = "../../crates/taide-lsp" }
 taide-infra = { path = "../../crates/taide-infra" }
 taide-runtime = { path = "../../crates/taide-runtime" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[[bin]]
+name = "mock-server"
+path = "../../native/taide-native-app/examples/native-lsp-mock.rs"

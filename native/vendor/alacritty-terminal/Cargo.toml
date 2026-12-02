@@ -45,7 +45,7 @@ name = "alacritty_terminal"
 path = "src/lib.rs"
 
 [dependencies.taide-native-retained]
-path = "../../../taide-native-retained"
+path = "../../taide-native-retained"
 optional = true
 
 [dependencies.base64]

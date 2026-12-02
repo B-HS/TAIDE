@@ -7,10 +7,9 @@ license = "MIT"
 publish = false
 
 [workspace]
-exclude = ["vendor/alacritty-terminal"]
 
 [dependencies]
-alacritty_terminal = { version = "=0.26.0", path = "vendor/alacritty-terminal", default-features = false, features = ["native-retained"] }
+alacritty_terminal = { version = "=0.26.0", path = "../vendor/alacritty-terminal", default-features = false, features = ["native-retained"] }
 taide-native-retained = { path = "../taide-native-retained" }
 taide-infra = { path = "../../crates/taide-infra" }
 taide-model = { path = "../../crates/taide-model" }
@@ -24,7 +23,7 @@ name = "native-session-fixture"
 path = "tests/fixtures/session.rs"
 
 [patch.crates-io]
-vte = { path = "../../experiments/terminal-core-spike/vendor/vte" }
+vte = { path = "../vendor/vte" }
 
 [profile.dev]
 debug = "line-tables-only"

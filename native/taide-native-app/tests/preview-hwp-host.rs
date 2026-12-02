@@ -20,7 +20,7 @@ use taide_native_app::{
 use taide_runtime::{AppState, EventSink, TaskSupervisor};
 use tokio::sync::Notify;
 
-const BLANK: &[u8] = include_bytes!("../vendor/rhwp/saved/blank2010.hwp");
+const BLANK: &[u8] = include_bytes!("../../vendor/rhwp/saved/blank2010.hwp");
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_SIDE: usize = 4096;
 const WIDTH: f32 = 300.0;

@@ -14,8 +14,8 @@ serde = ["alacritty_terminal/serde", "dep:serde_json"]
 native-retained = ["alacritty_terminal/native-retained"]
 
 [dependencies]
-alacritty_terminal = { version = "=0.26.0", path = "../../native/taide-native-terminal/vendor/alacritty-terminal", default-features = false }
+alacritty_terminal = { version = "=0.26.0", path = "../../native/vendor/alacritty-terminal", default-features = false }
 serde_json = { version = "1", optional = true }
 
 [patch.crates-io]
-vte = { path = "../terminal-core-spike/vendor/vte" }
+vte = { path = "../../native/vendor/vte" }

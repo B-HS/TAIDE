@@ -1,0 +1,24 @@
+# native vendored fork 목록
+
+> 최종 갱신일: 2026-12-03 · 배치 31-A4에서 fork 위치를 이 디렉터리로 모았습니다.
+
+native crate가 path 의존이나 `[patch.crates-io]`로 쓰는 fork는 모두 이 디렉터리에 있습니다. 각 fork의 변경 내용과 근거는 그 폴더의 출처 문서가 정본입니다.
+
+| 폴더 | 상류 | 출처 문서 | 쓰는 곳 | 이전 위치 |
+| --- | --- | --- | --- | --- |
+| `eframe` | eframe 0.36.2 (crates.io) | `TAIDE-CHANGES.md` | 앱 의존, remote-web 선택 의존, 앱 `tests/paste-shortcuts.rs`, `experiments/native-shell-spike` | `experiments/native-shell-spike/vendor/eframe` |
+| `egui-input` | egui 0.36.2, commit `49682f8b` | `UPSTREAM.md` | 앱·UI·remote-web·remote-web `tests/browser-probe`의 `[patch.crates-io]` | `native/taide-native-app/vendor/egui-input` |
+| `vte` | vte 0.15.0 (crates.io) | `TAIDE-CHANGES.md` | 앱·터미널의 `[patch.crates-io]`, `experiments/terminal-core-spike`, `experiments/terminal-feature-gate` | `experiments/terminal-core-spike/vendor/vte` |
+| `alacritty-terminal` | alacritty_terminal 0.26.0 (crates.io) | `UPSTREAM.md` | 터미널 의존, `experiments/terminal-feature-gate` | `native/taide-native-terminal/vendor/alacritty-terminal` |
+| `wry-preview` | wry 0.55.1 (crates.io) | `UPSTREAM.md` | 앱 의존 | `native/taide-native-app/vendor/wry-preview` |
+| `rhwp` | rhwp v0.8.2, commit `9b16aa9e` | `UPSTREAM.md` | 앱 의존, 앱 검사의 `saved/blank2010.hwp` 고정물 | `native/taide-native-app/vendor/rhwp` |
+| `cfb-retained` | cfb 0.14.0 (crates.io) | `UPSTREAM.md` | `rhwp`의 path 의존 | `native/taide-native-app/vendor/cfb-retained` |
+| `zip-retained` | zip 8.6.0 (crates.io) | `UPSTREAM.md` | `rhwp`의 path 의존 | `native/taide-native-app/vendor/zip-retained` |
+
+## 규칙
+
+- fork 폴더는 어느 Cargo workspace의 member도 아닙니다. 쓰는 crate가 `../vendor/<폴더>`로 가리킵니다.
+- fork끼리는 형제 경로(`../cfb-retained`)로, 공용 helper는 `../../taide-native-retained`로 가리킵니다.
+- `egui-input`의 문서 예제는 `../eframe/data/icon.png`를 상대 경로로 읽으므로 `eframe`과 `egui-input`은 같은 디렉터리에 있어야 합니다.
+- fork를 고치면 그 폴더의 출처 문서에 날짜, 대상 파일, 이유, 검증 문서를 덧붙입니다.
+- 결정 기록: `docs/acknowledge/2026-12-03-native-vendored-fork-layout.md`.

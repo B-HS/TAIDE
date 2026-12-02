@@ -28,4 +28,4 @@ web-sys = { version = "=0.3.106", features = ["HtmlCanvasElement"] }
 wasm-bindgen-futures = { version = "=0.4.79", optional = true }
 
 [patch.crates-io]
-egui = { path = "../../../taide-native-app/vendor/egui-input" }
+egui = { path = "../../../vendor/egui-input" }

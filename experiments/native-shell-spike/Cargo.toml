@@ -40,4 +40,4 @@ path = "src/gpu-adapter-probe.rs"
 required-features = ["egui-shell"]
 
 [patch.crates-io]
-eframe = { path = "vendor/eframe" }
+eframe = { path = "../../native/vendor/eframe" }

@@ -11,7 +11,7 @@
 
 ## 국소 변경
 
-1. vendor manifest에서 가져오지 않은 `tools/rhwp-subsecond` workspace member만 제거했습니다. consuming app은 이 nested workspace를 exclude하고 정확한 version/path dependency와 default features off를 사용합니다.
+1. vendor manifest에서 가져오지 않은 `tools/rhwp-subsecond` workspace member만 제거했습니다. consuming app은 이 nested workspace를 exclude하고 정확한 version/path dependency와 default features off를 사용합니다. 2026-12-03(배치 31-A4)에 이 fork를 `native/taide-native-app/vendor/rhwp`에서 `native/vendor/rhwp`로 옮기면서, 가져오지 않은 예제 `pr599_png_gateway`의 `[[example]]` 선언도 manifest에서 지웠습니다. 새 위치는 앱 workspace 디렉터리 밖이라 Cargo가 이 manifest를 workspace 적재 때 읽고, 파일이 없는 target 선언을 오류로 처리합니다(`can't find `pr599_png_gateway` example`). 옛 위치에서는 앱 `[workspace] exclude`가 적재를 막았습니다. 소스는 바꾸지 않았습니다.
 2. `src/document_core/commands/document.rs`의 from_bytes에서 `RHWP_EXP_BODY_FRESH` 환경 실험 블록을 제거했습니다. 원본 browser는 native parent environment를 상속하지 않으므로 부모 변수 때문에 저장된 line segment를 조용히 삭제하면 안 됩니다.
 3. `src/model/table.rs::Table::rebuild_grid`의 row/column span을 더하기 전에 넓히고 실제 declared grid까지 반복을 자릅니다. 비정상 u16 span은 기존 debug 경로에서 overflow했고 grid 밖 반복이 가능했습니다. 정상 범위 merged cell 동작은 유지합니다.
 4. `src/parser/crypto.rs::decrypt_viewtext_section`의 AES body 시작은 첫 record의 원래 encoded size marker로 결정합니다. extended header에서 parsed payload size 256을 비교하던 원본은 8바이트 대신 4바이트 header로 계산해 AES ciphertext 시작을 잘못 잡았습니다. 정상/extended synthetic ViewText의 plain/deflate/zlib 결과 일치를 확인했습니다.

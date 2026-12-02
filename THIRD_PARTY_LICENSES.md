@@ -585,13 +585,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### Restored egui/eframe documentation assets
 
-- `native/taide-native-app/vendor/egui-input/assets/ferris.png` and
-  `native/taide-native-app/vendor/eframe/data/icon.png` are unchanged
+- `native/vendor/egui-input/assets/ferris.png` and
+  `native/vendor/eframe/data/icon.png` are unchanged
   documentation fixtures from egui/eframe 0.36.2, upstream commit
   `49682f8baa058bf49e011035cfbd6e825f88a5ef` in
   [emilk/egui](https://github.com/emilk/egui). The selected MIT license is
-  retained in each vendor directory. The adjacent README files record the
-  exact source paths, byte sizes and verified Git blob hashes.
+  retained in each vendor directory. `native/vendor/egui-input/assets/README.md` and
+  `native/vendor/eframe/TAIDE-CHANGES.md` record the exact source paths, byte
+  sizes and verified Git blob hashes.
 
 ### Ported source in `native/taide-native-syntax`
 

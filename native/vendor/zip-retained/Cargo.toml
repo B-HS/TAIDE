@@ -184,7 +184,7 @@ optional = true
 version = "2"
 
 [dependencies.taide-native-retained]
-path = "../../../taide-native-retained"
+path = "../../taide-native-retained"
 optional = true
 
 [workspace]

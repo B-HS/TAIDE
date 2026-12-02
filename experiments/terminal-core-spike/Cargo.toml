@@ -7,7 +7,6 @@ license = "MIT"
 publish = false
 
 [workspace]
-members = ["vendor/vte"]
 default-members = ["."]
 
 [dependencies]
@@ -19,4 +18,4 @@ taide-native-retained = { path = "../../native/taide-native-retained" }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 [patch.crates-io]
-vte = { path = "vendor/vte" }
+vte = { path = "../../native/vendor/vte" }

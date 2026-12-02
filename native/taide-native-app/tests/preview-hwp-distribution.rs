@@ -5,7 +5,7 @@ use flate2::read::DeflateDecoder;
 use serde_json::Value;
 use taide_native_app::{preview_hwp::Document, preview_hwp_preflight::admit};
 
-const BLANK: &[u8] = include_bytes!("../vendor/rhwp/saved/blank2010.hwp");
+const BLANK: &[u8] = include_bytes!("../../vendor/rhwp/saved/blank2010.hwp");
 const FLAGS_OFFSET: usize = 36;
 const RECORD_SIZE_SHIFT: u32 = 20;
 const EXTENDED_SIZE: u32 = 0xfff;

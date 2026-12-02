@@ -1,7 +1,7 @@
 use rhwp::DocumentCore;
 use taide_native_app::preview_hwp::Document;
 
-const BLANK: &[u8] = include_bytes!("../vendor/rhwp/saved/blank2010.hwp");
+const BLANK: &[u8] = include_bytes!("../../vendor/rhwp/saved/blank2010.hwp");
 const MAX_SIDE: usize = 4096;
 const CHANNELS: usize = 4;
 const BLACK_THRESHOLD: u8 = 96;

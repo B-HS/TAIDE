@@ -37,3 +37,9 @@ logic-only 호출은 egui UI pass 없이 필터링된 RawInput을 다음 호출�
 대상은 `Cargo.toml`, `src/native/file_storage.rs`, `src/native/run.rs`입니다. 상위 eframe의 dev-dependency `directories`는 앱 lock에 없어, 비멤버 path 의존인 이 crate의 단위 검사를 `--locked --offline`으로 실행할 수 없었습니다(`cargo test -p eframe`이 dev-dependency 때문에 거부됨). 이 의존을 쓰는 곳은 `file_storage.rs`의 검사 전용 `directories_storage_dir`과 상위 검사 `storage_path_matches_directories`뿐이므로 dev-dependency와 그 검사 모듈을 함께 지웠습니다. 배포 코드와 lock은 바뀌지 않습니다.
 
 `run.rs` 끝에 검사 모듈을 두었습니다. 모든 메서드가 `None`·`Ok(EventResult::Wait)`인 가짜 `WinitApp`으로 `WinitAppWrapper`를 만들고 `EframeWinitApplication::new`로 감싼 뒤, wrapper가 가진 셀에 오류를 넣으면 `take_result`가 그 오류를 한 번 꺼내고 다음에는 `Ok(())`를 돌려주는지 확인합니다. 오류를 `new` 뒤에 넣으므로 2026-11-02 수정의 "같은 셀 공유"가 값 복사로 바뀌면 실패합니다. 실행 명령과 결과는 `docs/quality-assurance/2026-11-30-native-lane-followups-emmet-eframe.md`에 있습니다.
+
+## 2026-12-03 위치 이동과 문서 자산 출처
+
+배치 31-A4에서 이 fork를 `experiments/native-shell-spike/vendor/eframe`에서 `native/vendor/eframe`으로 옮겼습니다. 소스는 바꾸지 않았습니다. 지금은 native 앱(`native/taide-native-app`)의 제품 의존이며, 맨 위 문단의 "제품 workspace가 아니라 격리 기술 실험에만 연결"은 2026-09-30 당시의 설명입니다.
+
+같은 날 `native/taide-native-app/vendor/eframe`(문서 자산만 둔 폴더)을 지웠습니다. 그 폴더는 vendored egui 문서 예제의 상대 경로 `../eframe/data/icon.png`를 맞추려고 `data/icon.png`를 따로 두던 곳이고, 이제 같은 상대 경로가 이 fork의 `data/icon.png`를 가리킵니다. 두 파일은 바이트가 같습니다(`cmp`로 확인). 지운 폴더의 README가 적어 둔 출처는 다음과 같습니다: `data/icon.png`는 eframe 0.36.2, 상류 commit `49682f8baa058bf49e011035cfbd6e825f88a5ef`의 `crates/eframe/data/icon.png`이고 Git blob SHA-1은 `4ce7cc588ecd1b3a0bf81a79dc04677c21e9bf98`(12,052 bytes)입니다. 실행 코드는 이 파일을 읽지 않습니다.

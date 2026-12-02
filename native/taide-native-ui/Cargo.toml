@@ -51,7 +51,7 @@ name = "snippet-editor"
 required-features = ["native-host", "inspection"]
 
 [patch.crates-io]
-egui = { path = "../taide-native-app/vendor/egui-input" }
+egui = { path = "../vendor/egui-input" }
 
 [profile.dev]
 debug = "line-tables-only"

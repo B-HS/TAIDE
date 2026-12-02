@@ -8,14 +8,13 @@ publish = false
 
 [[example]]
 name = "native-lsp-mock"
-path = "../../experiments/lsp-coordinator-spike/src/bin/mock-server.rs"
+path = "examples/native-lsp-mock.rs"
 
 [[bin]]
 name = "native-terminal-queue-fixture"
 path = "../taide-native-terminal/tests/fixtures/session.rs"
 
 [workspace]
-exclude = ["vendor/rhwp", "vendor/cfb-retained", "vendor/zip-retained", "vendor/wry-preview", "vendor/egui-input"]
 
 [features]
 inspection = ["taide-native-ui/inspection"]
@@ -26,7 +25,7 @@ arboard = { version = "=3.6.1", default-features = false }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 gif = "=0.14.2"
 flate2 = "=1.1.9"
-rhwp = { version = "=0.8.2", path = "vendor/rhwp", default-features = false, features = ["native-retained"] }
+rhwp = { version = "=0.8.2", path = "../vendor/rhwp", default-features = false, features = ["native-retained"] }
 taide-native-retained = { path = "../taide-native-retained" }
 taide-native-terminal = { path = "../taide-native-terminal" }
 zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
@@ -53,7 +52,7 @@ num-traits = "=0.2.19"
 regex = "=1.13.1"
 resvg = { version = "=0.48.1", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 skrifa = "=0.44.0"
-eframe = { version = "=0.36.2", path = "../../experiments/native-shell-spike/vendor/eframe", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "preserve_empty_paste_shortcuts"] }
+eframe = { version = "=0.36.2", path = "../vendor/eframe", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "preserve_empty_paste_shortcuts"] }
 winit = { version = "=0.30.13", default-features = false }
 sys-locale = "=0.3.2"
 icu_normalizer = "=2.3.0"
@@ -94,7 +93,7 @@ objc2 = "=0.6.4"
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility", "NSFont", "NSFontDescriptor", "objc2-core-text"] }
 objc2-core-text = { version = "=0.3.2", default-features = false, features = ["std", "CTFont", "CTFontDescriptor"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSNotification", "NSOperation", "NSObject", "NSString"] }
-wry = { version = "=0.55.1", path = "vendor/wry-preview", default-features = false, features = ["os-webview", "native-preview-deny-permissions"] }
+wry = { version = "=0.55.1", path = "../vendor/wry-preview", default-features = false, features = ["os-webview", "native-preview-deny-permissions"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFData", "CFDictionary", "CFNumber", "CFString", "CFURL", "CFCGTypes"] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGAffineTransform", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDataProvider", "CGGeometry", "CGImage", "CGPDFDictionary", "CGPDFDocument", "CGPDFObject", "CGPDFPage"] }
 objc2-image-io = { version = "=0.3.2", default-features = false, features = ["std", "CGImageSource", "CGImageProperties", "objc2-core-graphics"] }
@@ -109,8 +108,8 @@ png = "=0.18.1"
 ravif = { version = "=0.13.0", default-features = false }
 
 [patch.crates-io]
-egui = { path = "vendor/egui-input" }
-vte = { path = "../../experiments/terminal-core-spike/vendor/vte" }
+egui = { path = "../vendor/egui-input" }
+vte = { path = "../vendor/vte" }
 
 [profile.dev]
 debug = "line-tables-only"
