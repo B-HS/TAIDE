@@ -313,12 +313,35 @@ fn navigate(
     navigation
 }
 
+/// What the context menu's input stage found before the menu paints: whether the editor takes
+/// menus at all, and how the menu opened this frame.
+pub struct Opening {
+    enabled: bool,
+    pointer_open: bool,
+    opened: bool,
+    was_open: bool,
+    selection_changed: bool,
+}
+
 pub fn show(
     ui: &mut Ui,
     store: &mut EditorStore,
     request: Request<'_>,
     mut groups: impl FnMut(&EditorStore, ViewId) -> Vec<Group>,
 ) -> Result<Output, EditorError> {
+    let opening = open(ui, store, &request, &mut groups)?;
+    paint(ui, store, request, opening, groups)
+}
+
+/// The context menu's input stage: a right click on the editor text moves the caret there
+/// unless it is inside a selection, and a right click or a keyboard request starts the menu
+/// session over the editor's state after that.
+pub fn open(
+    ui: &Ui,
+    store: &mut EditorStore,
+    request: &Request<'_>,
+    mut groups: impl FnMut(&EditorStore, ViewId) -> Vec<Group>,
+) -> Result<Opening, EditorError> {
     let Request {
         source,
         owner,
@@ -326,16 +349,13 @@ pub fn show(
         geometry,
         keyboard_open,
         excluded,
-    } = request;
+    } = *request;
     let state_id = response.id.with("editor-context-menu-state");
     let menu_owner_id = response.id.with("editor-context-menu-owner");
     let viewport = ui.ctx().viewport_id();
     let mut state = ui
         .ctx()
         .data_mut(|data| data.get_temp::<State>(state_id).unwrap_or_default());
-    let popup = Popup::context_menu(response);
-    let popup_id = popup.get_id();
-    let mut output = Output::default();
     ui.ctx().register_pointer_keyboard_focus(response.id);
     ui.ctx()
         .register_context_menu_keyboard_focus(response.id, menu_owner_id);
@@ -374,6 +394,7 @@ pub fn show(
         None
     };
     let was_open = state.session.is_some();
+    let mut selection_changed = false;
     if let Some((anchor, head)) = opening {
         ui.ctx().data_mut(|data| {
             data.remove::<KeyboardRequest>(
@@ -389,7 +410,7 @@ pub fn show(
         if let Some(head) = head {
             right_click(store, source, head)?;
         }
-        output.selection_changed = store
+        selection_changed = store
             .views()
             .get(source)
             .ok_or(EditorError::NotFound)?
@@ -407,10 +428,55 @@ pub fn show(
             opened_frame: Some(ui.ctx().cumulative_frame_nr()),
             ..State::default()
         };
+        ui.ctx().data_mut(|data| data.insert_temp(state_id, state));
     }
+    Ok(Opening {
+        enabled,
+        pointer_open,
+        opened: opening.is_some(),
+        was_open,
+        selection_changed,
+    })
+}
+
+/// The context menu's paint stage: draws the open menu over the editor it only reads, keeps its
+/// keyboard navigation and focus, and returns the item chosen, for the caller to run once the
+/// pass finished painting.
+pub fn paint(
+    ui: &mut Ui,
+    store: &EditorStore,
+    request: Request<'_>,
+    opening: Opening,
+    mut groups: impl FnMut(&EditorStore, ViewId) -> Vec<Group>,
+) -> Result<Output, EditorError> {
+    let Request {
+        source,
+        owner,
+        response,
+        ..
+    } = request;
+    let Opening {
+        enabled,
+        pointer_open,
+        opened,
+        was_open,
+        selection_changed,
+    } = opening;
+    let state_id = response.id.with("editor-context-menu-state");
+    let menu_owner_id = response.id.with("editor-context-menu-owner");
+    let viewport = ui.ctx().viewport_id();
+    let mut state = ui
+        .ctx()
+        .data_mut(|data| data.get_temp::<State>(state_id).unwrap_or_default());
+    let popup = Popup::context_menu(response);
+    let popup_id = popup.get_id();
+    let mut output = Output {
+        selection_changed,
+        ..Output::default()
+    };
     output.opened = state.opened_frame == Some(ui.ctx().cumulative_frame_nr());
     let invalid = !enabled
-        || pointer_open && opening.is_none()
+        || pointer_open && !opened
         || state.session.as_ref().is_some_and(|session| {
             !session.matches(store, source, owner, viewport)
                 || session.groups != groups(store, source)
@@ -431,7 +497,7 @@ pub fn show(
     if invalid || body_pointer_click || state.session.is_none() {
         Popup::close_id(ui.ctx(), popup_id);
         state = State::default();
-        if enabled && (was_open && !pointer_open || pointer_open && opening.is_none()) {
+        if enabled && (was_open && !pointer_open || pointer_open && !opened) {
             response.request_focus();
         }
         ui.ctx().data_mut(|data| data.insert_temp(state_id, state));
@@ -439,7 +505,7 @@ pub fn show(
     }
     let session = state.session.clone().ok_or(EditorError::NotFound)?;
     let popup = popup
-        .open_memory(opening.is_some().then_some(SetOpenCommand::Bool(true)))
+        .open_memory(opened.then_some(SetOpenCommand::Bool(true)))
         .at_position(session.anchor)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     let mut action = None;
@@ -487,7 +553,7 @@ pub fn show(
     let shown = popup.show(|menu_ui| {
         sizing = menu_ui.is_sizing_pass();
         let owner_response = menu_owner(menu_ui, menu_owner_id, &mut output);
-        if opening.is_some() {
+        if opened {
             owner_response.request_focus();
         }
         let mut root_items = Vec::new();

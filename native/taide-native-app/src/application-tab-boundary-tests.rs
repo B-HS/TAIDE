@@ -2154,3 +2154,816 @@ fn 실제_app은_편집기_영역_재시도에서_diff_탭의_가상_view를_새
         texts
     );
 }
+
+const NESTED_DIRECTORY: &str = "sub";
+const NESTED_FILE: &str = "left.txt";
+const NESTED_TEXT: &str = "left body\n";
+const MARKDOWN_FILE: &str = "left.md";
+const MARKDOWN_TEXT: &str = "# Markdown heading\n\n[open site](https://example.com/)\n";
+const MARKDOWN_HEADING: &str = "Markdown heading";
+const MARKDOWN_LINK: &str = "open site";
+
+/// A left tab over `sub/left.txt`, so its breadcrumbs show a directory segment.
+fn nested_file(root: &std::path::Path) -> TabKind {
+    let directory = root.join(NESTED_DIRECTORY);
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join(NESTED_FILE);
+    std::fs::write(&path, NESTED_TEXT).unwrap();
+    TabKind::File {
+        path: path.to_str().unwrap().to_owned(),
+    }
+}
+
+/// The left tab's editor view over the open file named `name`.
+fn named_view(application: &NativeApplication, name: &str, tab: &TabId) -> Option<ViewId> {
+    let suffix = format!("/{name}");
+    let (_, document) = application
+        .files
+        .iter()
+        .find(|(path, _)| path.ends_with(&suffix))?;
+    application
+        .store
+        .views()
+        .for_document(document.id)
+        .find(|view| &view.key.tab == tab)
+        .map(|view| view.id)
+}
+
+/// The left pane's tab content: right of the explorer, below the tab bar and left of the right
+/// editor's body.
+fn left_pane_area(
+    context: &egui::Context,
+    application: &NativeApplication,
+    panes: &Ids,
+) -> egui::Rect {
+    let right = file_view(application, &panes.right_path, &panes.right).expect("right view");
+    let right_body = body_rect(context, right).expect("right editor body");
+    egui::Rect::from_min_max(
+        egui::pos2(explorer_panel().right(), TITLE_HEIGHT + TAB_HEIGHT),
+        egui::pos2(right_body.left(), f32::INFINITY),
+    )
+}
+
+/// The Markdown preview drew its heading inside `preview`, apart from the editor's own line.
+fn preview_has_heading(output: &egui::FullOutput, preview: egui::Rect) -> bool {
+    output.shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Text(text) if text.pos.x >= preview.left()
+            && clipped.clip_rect.intersects(preview)
+            && text.galley.text() == MARKDOWN_HEADING)
+    })
+}
+
+/// The accessible text label whose value is `value` inside `within`: egui gives a `Label` its text
+/// as the node value, not its label.
+fn text_rect(output: &egui::FullOutput, value: &str, within: egui::Rect) -> Option<egui::Rect> {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()?
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.value() == Some(value))
+        .filter_map(|(_, node)| node.bounds())
+        .map(|bounds| {
+            egui::Rect::from_min_max(
+                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+            )
+        })
+        .find(|rect| within.contains_rect(*rect))
+}
+
+fn opens_url(output: &egui::FullOutput) -> bool {
+    output
+        .platform_output
+        .commands
+        .iter()
+        .any(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
+}
+
+fn document_text(application: &NativeApplication, view: ViewId) -> String {
+    let document = application.store.views().get(view).unwrap().document;
+    application
+        .store
+        .documents()
+        .snapshot(document)
+        .unwrap()
+        .rope
+        .to_string()
+}
+
+#[test]
+fn 실제_app은_브레드크럼_그리기_panic을_그_pane_탭_내용_전체_fallback으로_바꾸고_그_pass_경로_클릭을_버리며_재시도로_새로_mount한다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at("breadcrumbs", nested_file, |state| {
+        state.settings.write().explorer_auto_reveal = false
+    });
+    let application = fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.panes[0]);
+    let title = label(application, "breadcrumbs.title");
+    let directory = format!(
+        "{}: {NESTED_DIRECTORY}",
+        label(application, "breadcrumbs.dropdownAriaLabel")
+    );
+    let output = step_until(
+        application,
+        &context,
+        "breadcrumbs",
+        |application, output| {
+            named_view(application, NESTED_FILE, &panes.left)
+                .is_some_and(|view| body_rect(&context, view).is_some())
+                && right_ready(&context, application, &panes)
+                && node_rect(
+                    output,
+                    &title,
+                    left_pane_area(&context, application, &panes),
+                )
+                .is_some()
+                && node_rect(output, NESTED_DIRECTORY, explorer_panel()).is_some()
+        },
+    );
+    let area = left_pane_area(&context, application, &panes);
+    let bar = node_rect(&output, &title, area).unwrap();
+    let segment = node_rect(&output, &directory, area).expect("directory segment");
+    let view = named_view(application, NESTED_FILE, &panes.left).unwrap();
+    let left_body = body_rect(&context, view).unwrap();
+    assert!(node_rect(&output, NESTED_FILE, explorer_panel()).is_none());
+
+    taide_native_ui::error_boundary::inject_paint_panic_at(
+        &context,
+        Region::EditorArea,
+        left_pane,
+        BREADCRUMBS_PAINT_POINT,
+    );
+    let output = step(
+        application,
+        &context,
+        pointer(segment.center(), egui::PointerButton::Primary),
+    );
+    assert_left_fallback(application, &context, &output, &panes, left_body.center());
+    let fallback = alert(&output).unwrap();
+    assert!(fallback.contains(bar.center()), "{fallback:?} {bar:?}");
+    assert!(node_rect(&output, &title, area).is_none());
+    assert!(body_rect(&context, view).is_none());
+    assert!(node_rect(&output, LEFT_TITLE, tab_row()).is_some());
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(node_rect(&output, NESTED_FILE, explorer_panel()).is_none());
+        assert!(!egui::Popup::is_any_open(&context));
+    }
+    assert_eq!(document_text(application, view), NESTED_TEXT);
+
+    retry(application, &context);
+    let output = step_until(application, &context, "remount", |application, output| {
+        alert(output).is_none()
+            && body_rect(&context, view).is_some()
+            && node_rect(
+                output,
+                &title,
+                left_pane_area(&context, application, &panes),
+            )
+            .is_some()
+    });
+    assert!(!egui::Popup::is_any_open(&context));
+    assert_eq!(document_text(application, view), NESTED_TEXT);
+    let segment = node_rect(
+        &output,
+        &directory,
+        left_pane_area(&context, application, &panes),
+    )
+    .expect("directory segment after retry");
+    step(
+        application,
+        &context,
+        pointer(segment.center(), egui::PointerButton::Primary),
+    );
+    step_until(application, &context, "breadcrumb reveal", |_, output| {
+        node_rect(output, NESTED_FILE, explorer_panel()).is_some()
+    });
+}
+
+#[test]
+fn 실제_app은_배너_그리기_panic을_그_pane_탭_내용_전체_fallback으로_바꾸고_그_pass_닫기를_버리며_재시도로_배너와_본문을_새로_mount한다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at("banners", nested_file, |_| {});
+    let application = fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.panes[0]);
+    application
+        .restore_notices
+        .insert(panes.left.clone(), BannerVariant::MirrorRestored);
+    let notice = label(application, "editor.mirrorRestored");
+    let close = label(application, "common.close");
+    let output = step_until(application, &context, "banner", |application, output| {
+        named_view(application, NESTED_FILE, &panes.left)
+            .is_some_and(|view| body_rect(&context, view).is_some())
+            && right_ready(&context, application, &panes)
+            && has_text(output, &notice)
+            && node_rect(
+                output,
+                &close,
+                left_pane_area(&context, application, &panes),
+            )
+            .is_some()
+    });
+    let button = node_rect(
+        &output,
+        &close,
+        left_pane_area(&context, application, &panes),
+    )
+    .unwrap();
+    let view = named_view(application, NESTED_FILE, &panes.left).unwrap();
+    let left_body = body_rect(&context, view).unwrap();
+
+    taide_native_ui::error_boundary::inject_paint_panic_at(
+        &context,
+        Region::EditorArea,
+        left_pane,
+        BANNERS_PAINT_POINT,
+    );
+    let output = step(
+        application,
+        &context,
+        pointer(button.center(), egui::PointerButton::Primary),
+    );
+    assert_left_fallback(application, &context, &output, &panes, left_body.center());
+    let fallback = alert(&output).unwrap();
+    assert!(
+        fallback.contains(button.center()),
+        "{fallback:?} {button:?}"
+    );
+    assert!(!has_text(&output, &notice));
+    assert!(body_rect(&context, view).is_none());
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(!has_text(&output, &notice));
+    }
+    assert!(application.restore_notices.contains_key(&panes.left));
+    assert_eq!(document_text(application, view), NESTED_TEXT);
+
+    retry(application, &context);
+    let output = step_until(application, &context, "remount", |application, output| {
+        alert(output).is_none()
+            && body_rect(&context, view).is_some()
+            && has_text(output, &notice)
+            && node_rect(
+                output,
+                &close,
+                left_pane_area(&context, application, &panes),
+            )
+            .is_some()
+    });
+    let button = node_rect(
+        &output,
+        &close,
+        left_pane_area(&context, application, &panes),
+    )
+    .unwrap();
+    step(
+        application,
+        &context,
+        pointer(button.center(), egui::PointerButton::Primary),
+    );
+    step_until(application, &context, "dismissed", |application, output| {
+        !application.restore_notices.contains_key(&panes.left) && !has_text(output, &notice)
+    });
+}
+
+#[test]
+fn 실제_app은_markdown_미리보기_그리기_panic을_분할_전체_fallback으로_바꾸고_입력_편집과_undo를_유지하며_재시도로_분할과_본문을_새로_mount한다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at(
+        "markdown",
+        |root| {
+            let path = root.join(MARKDOWN_FILE);
+            std::fs::write(&path, MARKDOWN_TEXT).unwrap();
+            TabKind::File {
+                path: path.to_str().unwrap().to_owned(),
+            }
+        },
+        |_| {},
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.panes[0]);
+    let viewport = context.viewport_id();
+    step_until(
+        application,
+        &context,
+        "markdown editor",
+        |application, _| {
+            named_view(application, MARKDOWN_FILE, &panes.left)
+                .is_some_and(|view| body_rect(&context, view).is_some())
+                && right_ready(&context, application, &panes)
+        },
+    );
+    let toggle = application
+        .editor_markdown
+        .geometry(viewport, &panes.panes[0])
+        .0;
+    step(
+        application,
+        &context,
+        pointer(toggle.center(), egui::PointerButton::Primary),
+    );
+    let output = step_until(
+        application,
+        &context,
+        "markdown preview",
+        |application, output| {
+            application
+                .editor_markdown
+                .is_enabled(viewport, &panes.panes[0])
+                && application
+                    .editor_markdown
+                    .geometry(viewport, &panes.panes[0])
+                    .2
+                    .is_some_and(|preview| preview_has_heading(output, preview))
+        },
+    );
+    let preview = application
+        .editor_markdown
+        .geometry(viewport, &panes.panes[0])
+        .2
+        .expect("preview rect");
+    assert!(preview_has_heading(&output, preview));
+    let link = text_rect(&output, MARKDOWN_LINK, preview).expect("preview link");
+    let view = named_view(application, MARKDOWN_FILE, &panes.left).unwrap();
+    let left_body = body_rect(&context, view).unwrap();
+    let body = crate::editor_context_menu::body(&context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    step(application, &context, Vec::new());
+
+    taide_native_ui::error_boundary::inject_paint_panic_at(
+        &context,
+        Region::EditorArea,
+        left_pane,
+        MARKDOWN_PREVIEW_PAINT_POINT,
+    );
+    let output = step(
+        application,
+        &context,
+        [egui::Event::Text(PANIC_FRAME_TEXT.into())]
+            .into_iter()
+            .chain(pointer(link.center(), egui::PointerButton::Primary))
+            .collect(),
+    );
+    assert_left_fallback(application, &context, &output, &panes, left_body.center());
+    assert!(!opens_url(&output));
+    let fallback = alert(&output).unwrap();
+    assert!(
+        fallback.contains(preview.center()),
+        "{fallback:?} {preview:?}"
+    );
+    assert!(!has_text(&output, MARKDOWN_HEADING));
+    let edited = format!("{PANIC_FRAME_TEXT}{MARKDOWN_TEXT}");
+    assert_eq!(document_text(application, view), edited);
+    assert!(
+        !application
+            .editor_markdown
+            .is_enabled(viewport, &panes.panes[0])
+    );
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(!has_text(&output, MARKDOWN_HEADING));
+        assert!(body_rect(&context, view).is_none());
+    }
+
+    retry(application, &context);
+    let output = step_until(application, &context, "remount", |_, output| {
+        alert(output).is_none() && body_rect(&context, view).is_some()
+    });
+    assert!(!preview_has_heading(&output, preview));
+    assert!(
+        !application
+            .editor_markdown
+            .is_enabled(viewport, &panes.panes[0])
+    );
+    assert_eq!(document_text(application, view), edited);
+    let body = crate::editor_context_menu::body(&context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    step(application, &context, Vec::new());
+    step(
+        application,
+        &context,
+        crate::application::inlay_hints_tests::key(
+            egui::Key::Z,
+            egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND,
+        ),
+    );
+    assert_eq!(document_text(application, view), MARKDOWN_TEXT);
+
+    let toggle = application
+        .editor_markdown
+        .geometry(viewport, &panes.panes[0])
+        .0;
+    step(
+        application,
+        &context,
+        pointer(toggle.center(), egui::PointerButton::Primary),
+    );
+    let output = step_until(
+        application,
+        &context,
+        "markdown preview after retry",
+        |application, output| {
+            application
+                .editor_markdown
+                .geometry(viewport, &panes.panes[0])
+                .2
+                .is_some_and(|preview| text_rect(output, MARKDOWN_LINK, preview).is_some())
+        },
+    );
+    let preview = application
+        .editor_markdown
+        .geometry(viewport, &panes.panes[0])
+        .2
+        .unwrap();
+    let link = text_rect(&output, MARKDOWN_LINK, preview).unwrap();
+    let output = step(
+        application,
+        &context,
+        pointer(link.center(), egui::PointerButton::Primary),
+    );
+    assert!(opens_url(&output));
+}
+
+#[test]
+fn 실제_app은_텍스트_편집기_본문_그리기_panic에서도_브레드크럼과_배너까지_탭_내용_전체를_fallback으로_덮고_재시도로_함께_새로_그린다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at("body-chrome", nested_file, |_| {});
+    let application = fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.panes[0]);
+    application
+        .restore_notices
+        .insert(panes.left.clone(), BannerVariant::MirrorRestored);
+    let title = label(application, "breadcrumbs.title");
+    let notice = label(application, "editor.mirrorRestored");
+    let close = label(application, "common.close");
+    let output = step_until(application, &context, "chrome", |application, output| {
+        named_view(application, NESTED_FILE, &panes.left)
+            .is_some_and(|view| body_rect(&context, view).is_some())
+            && right_ready(&context, application, &panes)
+            && node_rect(
+                output,
+                &title,
+                left_pane_area(&context, application, &panes),
+            )
+            .is_some()
+            && node_rect(
+                output,
+                &close,
+                left_pane_area(&context, application, &panes),
+            )
+            .is_some()
+    });
+    let area = left_pane_area(&context, application, &panes);
+    let bar = node_rect(&output, &title, area).unwrap();
+    let button = node_rect(&output, &close, area).unwrap();
+    let view = named_view(application, NESTED_FILE, &panes.left).unwrap();
+    let left_body = body_rect(&context, view).unwrap();
+
+    inject_paint_panic(&context, Region::EditorArea, left_pane);
+    let output = step(application, &context, Vec::new());
+    assert_left_fallback(application, &context, &output, &panes, left_body.center());
+    let fallback = alert(&output).unwrap();
+    for chrome in [bar, button] {
+        assert!(
+            fallback.contains(chrome.center()),
+            "{fallback:?} {chrome:?}"
+        );
+    }
+    assert!(node_rect(&output, &title, area).is_none());
+    assert!(!has_text(&output, &notice));
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(node_rect(&output, &title, area).is_none());
+    }
+
+    retry(application, &context);
+    step_until(application, &context, "remount", |application, output| {
+        alert(output).is_none()
+            && body_rect(&context, view).is_some()
+            && has_text(output, &notice)
+            && node_rect(
+                output,
+                &title,
+                left_pane_area(&context, application, &panes),
+            )
+            .is_some()
+    });
+}
+
+const OCCURRENCES_FILE: &str = "left-occurrences.txt";
+const OCCURRENCES_TEXT: &str = "alpha beta alpha\n";
+const OCCURRENCE: &str = "alpha";
+const REPLACEMENT: &str = "omega";
+const REPLACED_TEXT: &str = "omega beta omega\n";
+const REPLACE_ALL_LABEL: &str = "Replace All";
+const CHANGE_ALL_LABEL: &str = "Change All Occurrences";
+
+/// A left tab over `left-occurrences.txt`, whose word at the start occurs twice.
+fn occurrences_file(root: &std::path::Path) -> TabKind {
+    let path = root.join(OCCURRENCES_FILE);
+    std::fs::write(&path, OCCURRENCES_TEXT).unwrap();
+    TabKind::File {
+        path: path.to_str().unwrap().to_owned(),
+    }
+}
+
+/// Where a menu drew `text`: its accessible label also carries the item's shortcut.
+fn text_shape_rect(output: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                Some(shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+}
+
+fn selected_ranges(application: &NativeApplication, view: ViewId) -> Vec<std::ops::Range<usize>> {
+    application
+        .store
+        .views()
+        .get(view)
+        .unwrap()
+        .selection
+        .selections
+        .iter()
+        .map(|selection| selection.anchor.min(selection.head)..selection.anchor.max(selection.head))
+        .collect()
+}
+
+/// Opens the left editor's find widget with its replace input showing [`REPLACEMENT`] and waits
+/// until its Replace All button is drawn while its find input has the keyboard focus.
+fn open_find_replace(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    panes: &Ids,
+    view: ViewId,
+) -> egui::Rect {
+    application.document_edits.push((
+        panes.left.clone(),
+        DocumentEdit::Find(taide_native_ui::editor_find::FindCommand::Open),
+    ));
+    step_until(application, context, "find open", |application, _| {
+        application
+            .editor_find
+            .get(&view)
+            .is_some_and(|find| find.visible && find.search == OCCURRENCE)
+    });
+    let find = application.editor_find.get_mut(&view).unwrap();
+    find.replace_visible = true;
+    find.replacement = REPLACEMENT.into();
+    let output = step_until(
+        application,
+        context,
+        "find replace",
+        |application, output| {
+            let body = crate::editor_context_menu::body(context, view);
+            node_rect(
+                output,
+                REPLACE_ALL_LABEL,
+                left_pane_area(context, application, panes),
+            )
+            .is_some()
+                && context
+                    .memory(|memory| memory.focused())
+                    .is_some_and(|focused| Some(focused) != body)
+        },
+    );
+    node_rect(
+        &output,
+        REPLACE_ALL_LABEL,
+        left_pane_area(context, application, panes),
+    )
+    .unwrap()
+}
+
+fn occurrences_ready(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    panes: &Ids,
+) -> ViewId {
+    step_until(application, context, "editor", |application, _| {
+        named_view(application, OCCURRENCES_FILE, &panes.left)
+            .is_some_and(|view| body_rect(context, view).is_some())
+            && right_ready(context, application, panes)
+    });
+    named_view(application, OCCURRENCES_FILE, &panes.left).unwrap()
+}
+
+#[test]
+fn 실제_app은_찾기_위젯_그리기_panic에서_그_frame_키는_입력_단계로_적용하고_버튼_클릭은_버리며_찾기_세션을_닫고_문서를_유지한다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at("find-widget", occurrences_file, |_| {});
+    let application = fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.panes[0]);
+    let view = occurrences_ready(application, &context, &panes);
+    let left_body = body_rect(&context, view).unwrap();
+    let replace_all = open_find_replace(application, &context, &panes, view);
+    assert_eq!(selected_ranges(application, view), vec![0..0]);
+
+    taide_native_ui::error_boundary::inject_paint_panic_at(
+        &context,
+        Region::EditorArea,
+        left_pane,
+        FIND_WIDGET_PAINT_POINT,
+    );
+    let mut events =
+        crate::application::inlay_hints_tests::key(egui::Key::Enter, egui::Modifiers::NONE);
+    events.extend(pointer(replace_all.center(), egui::PointerButton::Primary));
+    let output = step(application, &context, events);
+    assert_left_fallback(application, &context, &output, &panes, left_body.center());
+    let fallback = alert(&output).unwrap();
+    assert!(
+        fallback.contains(replace_all.center()),
+        "{fallback:?} {replace_all:?}"
+    );
+    assert!(!application.editor_find.contains_key(&view));
+    assert_eq!(
+        selected_ranges(application, view),
+        vec![0..OCCURRENCE.len()]
+    );
+    assert_eq!(document_text(application, view), OCCURRENCES_TEXT);
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(!application.editor_find.contains_key(&view));
+    }
+    assert_eq!(document_text(application, view), OCCURRENCES_TEXT);
+    assert_eq!(
+        selected_ranges(application, view),
+        vec![0..OCCURRENCE.len()]
+    );
+
+    retry(application, &context);
+    let output = step_until(application, &context, "remount", |_, output| {
+        alert(output).is_none() && body_rect(&context, view).is_some()
+    });
+    assert!(
+        node_rect(
+            &output,
+            REPLACE_ALL_LABEL,
+            left_pane_area(&context, application, &panes)
+        )
+        .is_none()
+    );
+    assert!(
+        !application
+            .editor_find
+            .get(&view)
+            .is_some_and(|find| find.visible)
+    );
+    assert_eq!(document_text(application, view), OCCURRENCES_TEXT);
+
+    let replace_all = open_find_replace(application, &context, &panes, view);
+    step(
+        application,
+        &context,
+        pointer(replace_all.center(), egui::PointerButton::Primary),
+    );
+    step_until(application, &context, "replace all", |application, _| {
+        document_text(application, view) == REPLACED_TEXT
+    });
+}
+
+#[test]
+fn 실제_app은_context_menu_그리기_panic에서_그_pass_메뉴_항목을_버리고_메뉴를_닫으며_재시도_뒤_같은_항목은_적용한다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at("context-menu", occurrences_file, |_| {});
+    let application = fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.panes[0]);
+    let view = occurrences_ready(application, &context, &panes);
+    let left_body = body_rect(&context, view).unwrap();
+    let open_menu = |application: &mut NativeApplication| {
+        let body = crate::editor_context_menu::body(&context, view).unwrap();
+        context.memory_mut(|memory| memory.request_focus(body));
+        step(application, &context, Vec::new());
+        step(
+            application,
+            &context,
+            crate::application::inlay_hints_tests::key(egui::Key::F10, egui::Modifiers::SHIFT),
+        );
+        let output = step_until(application, &context, "menu", |_, output| {
+            text_shape_rect(output, CHANGE_ALL_LABEL).is_some()
+        });
+        text_shape_rect(&output, CHANGE_ALL_LABEL).unwrap()
+    };
+    let item = open_menu(application);
+    assert_eq!(selected_ranges(application, view), vec![0..0]);
+
+    taide_native_ui::error_boundary::inject_paint_panic_at(
+        &context,
+        Region::EditorArea,
+        left_pane,
+        CONTEXT_MENU_PAINT_POINT,
+    );
+    let output = step(
+        application,
+        &context,
+        pointer(item.center(), egui::PointerButton::Primary),
+    );
+    assert_left_fallback(application, &context, &output, &panes, left_body.center());
+    assert!(!has_text(&output, CHANGE_ALL_LABEL));
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(!egui::Popup::is_any_open(&context));
+        assert_eq!(selected_ranges(application, view), vec![0..0]);
+    }
+    assert_eq!(document_text(application, view), OCCURRENCES_TEXT);
+
+    retry(application, &context);
+    step_until(application, &context, "remount", |_, output| {
+        alert(output).is_none() && body_rect(&context, view).is_some()
+    });
+    assert!(!egui::Popup::is_any_open(&context));
+    assert_eq!(selected_ranges(application, view), vec![0..0]);
+    let item = open_menu(application);
+    step(
+        application,
+        &context,
+        pointer(item.center(), egui::PointerButton::Primary),
+    );
+    step_until(application, &context, "change all", |application, _| {
+        selected_ranges(application, view).len() == 2
+    });
+}
+
+#[test]
+fn 실제_app은_안내_말풍선_그리기_panic을_탭_내용_전체_fallback으로_바꾸고_말풍선을_닫으며_재시도_뒤에도_다시_보이지_않는다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at("editor-message", occurrences_file, |_| {});
+    let application = fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.panes[0]);
+    let view = occurrences_ready(application, &context, &panes);
+    let left_body = body_rect(&context, view).unwrap();
+    let message = taide_native_ui::editor_message::READ_ONLY_EDITOR;
+    application
+        .editor_state
+        .message
+        .open(&mut application.store, view, message.to_owned())
+        .unwrap();
+    step_until(application, &context, "message", |application, output| {
+        application.editor_state.message.painted(view).is_some() && has_text(output, message)
+    });
+
+    taide_native_ui::error_boundary::inject_paint_panic_at(
+        &context,
+        Region::EditorArea,
+        left_pane,
+        EDITOR_MESSAGE_PAINT_POINT,
+    );
+    let output = step(application, &context, Vec::new());
+    assert_left_fallback(application, &context, &output, &panes, left_body.center());
+    assert!(!has_text(&output, message));
+    assert_eq!(application.editor_state.message.visible_text(view), None);
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(!has_text(&output, message));
+    }
+    assert_eq!(document_text(application, view), OCCURRENCES_TEXT);
+
+    retry(application, &context);
+    let output = step_until(application, &context, "remount", |_, output| {
+        alert(output).is_none() && body_rect(&context, view).is_some()
+    });
+    assert!(!has_text(&output, message));
+    assert_eq!(application.editor_state.message.painted(view), None);
+    assert_eq!(document_text(application, view), OCCURRENCES_TEXT);
+}

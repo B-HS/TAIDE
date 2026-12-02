@@ -389,46 +389,79 @@ pub(crate) fn show(
     environment: Environment<'_>,
     commands: &mut Vec<crate::host::HostCommand>,
 ) -> Result<menu::Output, EditorError> {
-    ui.ctx().data_mut(|data| {
+    remember_body(ui.ctx(), &request);
+    let mut groups = groups(ui.ctx(), &environment)?;
+    let opening = menu::open(ui, store, &request, &mut groups)?;
+    let (output, command) = paint(ui, store, request, opening, groups, &environment)?;
+    commands.extend(command);
+    Ok(output)
+}
+
+/// Remembers the editor body `request` shows its menu for, for the keyboard paths that find the
+/// body of a view ([`body`]).
+pub(crate) fn remember_body(context: &EguiContext, request: &menu::Request<'_>) {
+    context.data_mut(|data| {
         data.insert_temp(
             eframe::egui::Id::new(("native-editor-context-menu-body", request.source)),
             request.response.id,
         );
     });
-    let owner = request.owner;
-    let is_mac = ui.ctx().os().is_mac();
+}
+
+/// The menu groups of an editor view in `environment`, with the original labels and the
+/// effective shortcuts.
+pub(crate) fn groups<'a>(
+    context: &EguiContext,
+    environment: &'a Environment<'a>,
+) -> Result<impl FnMut(&EditorStore, ViewId) -> Vec<menu::Group> + 'a, EditorError> {
+    let is_mac = context.os().is_mac();
     let rows =
         taide_native_ui::keymap::catalog::rows(&Overrides::parse(environment.overrides), is_mac)
             .map_err(|_| EditorError::InvalidBoundary)?;
-    let output = menu::show(ui, store, request, |store, source| {
-        let Ok(context) = conditions(store, source, &environment) else {
+    Ok(move |store: &EditorStore, source| {
+        let Ok(context) = conditions(store, source, environment) else {
             return Vec::new();
         };
         menu::groups(context, "Peek".into(), |action, fallback| {
             (
-                label(&environment, action, fallback),
+                label(environment, action, fallback),
                 shortcut(&rows, action, is_mac),
             )
         })
-    })?;
-    if let Some(invocation) = &output.invocation {
-        let owner_key = store
-            .views()
-            .get(owner)
-            .ok_or(EditorError::NotFound)?
-            .key
-            .clone();
-        commands.push(crate::host::HostCommand::Editor(
-            crate::domains::editor::Command::EditorContextMenu(Request {
-                invocation: invocation.clone(),
-                context: ui.ctx().clone(),
-                project: environment.project.cloned(),
-                scope: environment.scope.clone(),
-                owner_key,
-            }),
-        ));
-    }
-    Ok(output)
+    })
+}
+
+/// The menu's paint stage over an editor it only reads; returns the menu output and the host
+/// command of the item chosen, which the caller sends once the pass finished painting.
+pub(crate) fn paint(
+    ui: &mut Ui,
+    store: &EditorStore,
+    request: menu::Request<'_>,
+    opening: menu::Opening,
+    groups: impl FnMut(&EditorStore, ViewId) -> Vec<menu::Group>,
+    environment: &Environment<'_>,
+) -> Result<(menu::Output, Option<crate::host::HostCommand>), EditorError> {
+    let owner = request.owner;
+    let output = menu::paint(ui, store, request, opening, groups)?;
+    let Some(invocation) = &output.invocation else {
+        return Ok((output, None));
+    };
+    let owner_key = store
+        .views()
+        .get(owner)
+        .ok_or(EditorError::NotFound)?
+        .key
+        .clone();
+    let command = crate::host::HostCommand::Editor(
+        crate::domains::editor::Command::EditorContextMenu(Request {
+            invocation: invocation.clone(),
+            context: ui.ctx().clone(),
+            project: environment.project.cloned(),
+            scope: environment.scope.clone(),
+            owner_key,
+        }),
+    );
+    Ok((output, Some(command)))
 }
 
 pub(crate) fn body(context: &EguiContext, source: ViewId) -> Option<eframe::egui::Id> {
