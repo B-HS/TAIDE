@@ -21,8 +21,8 @@ use taide_native_editor::view::{ScrollPosition, SelectionSet, ViewId};
 use crate::editor_geometry::EditorGeometry;
 use crate::editor_row_text::{RowColumns, RowText, RowTokens};
 use crate::editor_surface::{
-    EditorOutput, EditorPresentation, EditorRequest, EditorTokens, ExtraZone, PartBoundary,
-    NativeEditor, SurfaceExtras,
+    EditorOutput, EditorPresentation, EditorRequest, EditorTokens, ExtraZone, NativeEditor,
+    PartBoundary, SurfaceExtras,
 };
 use crate::error_boundary::Region;
 
