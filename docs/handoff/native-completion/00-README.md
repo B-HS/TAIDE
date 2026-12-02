@@ -17,6 +17,7 @@
     - 결정: 2026-11-30 사용자 지시로 설계·범위 결정은 원본을 확인해 추천안으로 진행합니다. 채택 내용은 `docs/PROCESS.md`의 "메인 채택" 줄과 각 lane QA 문서에 있습니다. TS/JS 내장 언어 서비스 엔진은 시스템 JavaScriptCore입니다(`docs/research/2026-11-30-native-typescript-service-jsc-spike.md`). `06-decisions.md` 9절과 `30-pending-permissions.md`의 P16·P18·P20, 4절 표의 해당 행은 이 결정으로 해소됐습니다.
     - 2026-12-01 사용자 결정 8건(`docs/acknowledge/2026-12-01-native-user-decisions.md`): 실기는 사용자가 직접, P01~P15 실행 전부 허용(GUI가 필요한 것은 체크시트, 나머지는 에이전트), shell-15는 Tauri와 같은 데이터 경로·Keychain 서비스명으로 구현(완료), 장애 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계(서명·기본 앱 전환·TS/Tauri 제거)는 게이트 통과 뒤 위임, 휴지통 R1 종결. `30-pending-permissions.md` 머리의 2026-12-01 갱신이 그 문서의 표보다 우선합니다.
     - 시작하지 않은 것: 배치 31(구조 정리와 출시 전 게이트), 배치 32, 배치 33. 사용자가 2026-12-01에 "이후 작업은 나중에"로 정했습니다.
+    - 보호 번들(2026-12-03 확인): `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`은 지금 디스크에 없습니다(그 `target` 디렉터리 생성 시각 2026-11-30 08:02, 지운 기록 없음). 아래 문서들의 "같은 디렉터리에 있음" 설명은 낡았고, `package-spike.sh`를 실행하지 않는 규칙은 그대로입니다.
     - workflow 정책: `docs/acknowledge/2026-11-30-native-workflow-policy.md`. lane worktree는 병합 뒤 회수하므로 `/Users/hyunseokbyun/development/TAIDE-lanes/` 아래에 남아 있는 것은 실행 중인 lane뿐입니다.
 
 1. **git lane 병합 완료**: `lane/git`은 충돌 해결 뒤 커밋 `f3a5b5d0`으로 `to_rust_native`에 병합·푸시됐습니다.

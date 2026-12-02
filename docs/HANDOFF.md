@@ -95,7 +95,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - 검사: 실제 휴지통·Keychain·홈 디렉터리·네트워크에 닿지 않게 임시 디렉터리와 주입 포트를 씁니다. 실행하지 않은 검사를 통과했다고 쓰지 않습니다.
 - Git: Conventional Commits(type 영어, 설명 한국어), AI 트레일러 금지, force push 금지, 메인 트리에서는 파일을 지정해 스테이징, 게이트 통과 뒤 푸시. 이 저장소는 `git config llm-rules.auto-commit`·`auto-push`가 true입니다.
 - 문서: 작업 상태는 `docs/PROCESS.md`, 결정은 `docs/acknowledge/`(결정 1건 = 파일 1개), 검증과 테스트 부채는 `docs/quality-assurance/`. 외부 오픈소스를 참고해도 문서·코드에 이름과 경로를 남기지 않습니다.
-- 보호: `.env`·`secrets/`·키 파일은 읽지도 쓰지도 출력하지도 않습니다. `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`을 지우거나 덮어쓰지 않습니다. 동결 `native/taide-remote-web`의 소스는 바꾸지 않습니다.
+- 보호: `.env`·`secrets/`·키 파일은 읽지도 쓰지도 출력하지도 않습니다. `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`을 지우거나 덮어쓰지 않습니다(2026-12-03 확인: 두 번들은 지금 디스크에 없습니다. 그 `target` 디렉터리의 생성 시각은 2026-11-30 08:02이고 지운 기록은 없습니다. `package-spike.sh`를 실행하지 않는 규칙은 그대로입니다). 동결 `native/taide-remote-web`의 소스는 바꾸지 않습니다.
 
 ## 6. 미해결 질문 / 사용자 확인 필요 항목
 

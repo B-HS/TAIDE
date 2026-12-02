@@ -1,6 +1,33 @@
 # PROCESS — TAIDE 작업 상태
 
-## 현재 상태 (2026-12-01 세션 종료 시점)
+## 진행 중: 2026-12-03 세션
+
+사용자 지시(2026-12-03 `/goal`): "나의결정은 거의 필요없을거야 필요하다해도 이전 TS 버전의 TAIDE를 보고 확장할 미래의 여지가있다면 확장하는방향으로, 아니면 기능그대로의 결정을 하는편으로 너가 자동으로 진행해 사용자 테스트(실기)는 사용자가하고 피드백을줄것이며 나머지 기능은 전체 완성". 적용: 설계·범위 결정은 원본 TS를 확인해 메인이 정하고(확장 여지가 있으면 확장 설계, 없으면 원본 그대로), 실기는 사용자 결과를 기다리며, 실기가 필요 없는 남은 작업을 끝까지 진행합니다. 배치 32·33은 진입 조건(배치 31 게이트, 사용자 실기 결과, beta 안정화)이 채워진 뒤에만 시작합니다.
+
+세션 시작 확인(2026-12-03): `git status` 깨끗, HEAD `18a94dcf`, 집계 complete 584 / 분모 590, 미완료 6행으로 `docs/HANDOFF.md`와 같음. 미착수 항목이 가리키는 코드(`diff_view::show`, `editor_surface.rs` 적용 단계 위젯, `show_document` chrome, `editor_message::Messages` 사용처, `NativeApplication` 필드 110개)도 문서와 같음. 다른 점 1건: 보호 대상 `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`이 디스크에 없음(그 `target` 디렉터리의 생성 시각이 2026-11-30 08:02, 지운 기록 없음). `package-spike.sh` 실행 금지는 그대로 두고 문서에 현재 없음을 적음.
+
+메인 채택(2026-12-03):
+
+- 장애 경계의 남은 3곳은 고치는 파일이 서로 달라 lane 3개로 나눠 동시에 돌리고, 기능표의 shell-12·commands-ui-82 행과 영역 문서는 세 lane을 병합한 뒤 메인이 갱신합니다(같은 행을 세 lane이 고치면 병합 충돌).
+- Diff 본문: 두 side 편집기의 입력은 경계 밖에서 먼저 끝내고, 두 side의 그리기와 diff chrome을 그 pane의 편집기 영역 경계(파일 이력 drawer는 루트 경계) 안에서 그립니다. side 편집기만 경계에 넣는 안은 diff chrome의 panic이 경계 밖에 남아 완료 조건을 못 채우므로 쓰지 않습니다.
+- 텍스트 편집기 탭 내용의 fallback 범위: 본문만이 아니라 탭 내용 전체(브레드크럼·배너·찾기 위젯·Markdown 미리보기·Git footer 포함)입니다. 원본의 편집기 영역 경계가 탭 내용 전체를 감쌉니다.
+- 코드 동작 말풍선은 `editor_message::Messages`로 통합합니다(HANDOFF 6절 7번의 추천안). editor-95의 남은 연결은 세 경계 lane을 병합한 뒤 별도 lane으로 합니다(peek·diff·코드 동작 코드를 세 lane이 고치는 중).
+- 배치 31-A3(`include!` 테스트 복제 제거)은 경계 lane과 파일이 겹치지 않아 같은 wave에 넣습니다. 31-A1(편집기 상태 이동)은 `domains/editor.rs`·`application.rs` 전체를 고치므로 경계 lane과 editor-95를 병합한 뒤에 합니다.
+
+- [ ] wave 1 (기준 `to_rust_native` HEAD, lane 4개 동시)
+    - [ ] boundary-popups: 텍스트 편집기 peek·popup 그리기를 그리기 단계로(`taide-native-ui/src/editor_surface.rs` 적용 단계 위젯)
+    - [ ] boundary-chrome: 텍스트 편집기 주변 chrome과 탭 내용 전체 fallback(`taide-native-app/src/domains/editor.rs` `show_document`)
+    - [ ] boundary-diff: Diff·ClaudeDiff 탭과 파일 이력 diff 본문(`taide-native-ui/src/diff-view.rs`, `taide-native-app/src/domains/git.rs`)
+    - [ ] structure-a3: 31-A3 `include!` 테스트 복제 제거
+- [ ] wave 1 병합(lane마다 `--no-ff` 병합 → 병합 게이트 → 푸시), shell-12·commands-ui-82 판정 갱신
+- [ ] wave 2: editor-95 남은 연결(git diff 보기·peek 미리보기 편집기, 코드 동작 말풍선 통합, aria alert), 31-A4(vendored fork 정리)
+- [ ] wave 3: 31-A1(편집기 상태 이동), 31-A5(native workspace 통합·CI 편입)
+- [ ] 31-B1(기능표 재감사)·31-B2(자동 검사 전체)·31-B5(보안)
+- [ ] 31-B6(패키징·서명·공증)·31-B7(데이터·rollback 호환) — 결정 필요 항목은 그때 원본 확인 뒤 메인 채택
+- [ ] 사용자 실기 결과가 오면: 실기 3행(terminal-agent-19, preview-14·15)과 31-B3·B4 판정 갱신, 에이전트 명령 표의 남은 6건 실행
+- [ ] 배치 32·33 — 진입 조건이 채워진 뒤
+
+## 이전 상태 (2026-12-01 세션 종료 시점)
 
 새 세션은 `docs/HANDOFF.md`를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록" 절이 근거입니다.
 
