@@ -5,7 +5,9 @@ use taide_native_editor::view::{ScrollPosition, Selection, SelectionSet, ViewId,
 
 #[path = "editor-context-menu-widget.rs"]
 mod widget;
-pub use widget::{Geometry, Invocation, Output, Request, owns_event, request_keyboard, show};
+pub use widget::{
+    Geometry, Invocation, Opening, Output, Request, open, owns_event, paint, request_keyboard, show,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {

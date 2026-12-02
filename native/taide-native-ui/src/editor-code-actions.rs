@@ -32,6 +32,9 @@ const MENU_FILTER: EventFilter = EventFilter {
     vertical_arrows: true,
     escape: true,
 };
+/// The [`crate::error_boundary::paint_point_at`] name inside the code action menu's paint.
+#[cfg(any(test, feature = "inspection"))]
+pub const PAINT_POINT: &str = "editor.codeActions";
 
 pub(crate) fn bulb_rect(anchor: Rect, gutter_left: Option<f32>) -> Rect {
     Rect::from_min_size(
@@ -294,6 +297,46 @@ pub(crate) struct State {
 pub(crate) struct Output {
     pub focus_ids: Vec<Id>,
     pub released: Vec<(usize, Event)>,
+    pub effects: Vec<Effect>,
+}
+
+/// What the lightbulb, menu or message asks of its provider, run in order after the paint stage
+/// finished.
+pub(crate) enum Effect {
+    Open {
+        token: u128,
+    },
+    Select {
+        token: u128,
+        index: usize,
+        preview: bool,
+    },
+    Close {
+        token: u128,
+    },
+}
+
+impl Effect {
+    pub(crate) fn apply(self, store: &EditorStore, view: ViewId, provider: &mut dyn Provider) {
+        match self {
+            Self::Open { token } => provider.open(store, view, token),
+            Self::Select {
+                token,
+                index,
+                preview,
+            } => provider.select(store, view, token, index, preview),
+            Self::Close { token } => provider.close(view, token),
+        }
+    }
+}
+
+impl Output {
+    fn close(token: u128) -> Self {
+        Self {
+            effects: vec![Effect::Close { token }],
+            ..Self::default()
+        }
+    }
 }
 
 pub fn focus_id(editor: Id, token: u128) -> Id {
@@ -347,11 +390,10 @@ impl State {
         geometry: &EditorGeometry,
         font: &FontId,
         colors: Colors,
-        provider: &mut dyn Provider,
         message: Message,
-    ) {
+    ) -> Output {
         let Some(anchor) = geometry.caret_rect(message.anchor) else {
-            return;
+            return Output::default();
         };
         let id = message_id(editor, message.token);
         let pointer = ui.input(|input| input.pointer.hover_pos());
@@ -363,8 +405,7 @@ impl State {
             || (!ui.memory(|memory| memory.has_focus(editor)) && !hovered)
             || ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
-            provider.close(view, message.token);
-            return;
+            return Output::close(message.token);
         }
         let screen = ui.ctx().content_rect();
         let width_limit = screen.width() * MAX_WIDTH_RATIO;
@@ -454,8 +495,9 @@ impl State {
                 .abs_diff(snapshot.rope.byte_to_line(message.anchor))
                 > MESSAGE_MOUSE_LINES
         {
-            provider.close(view, message.token);
+            return Output::close(message.token);
         }
+        Output::default()
     }
 
     fn reset_menu(&mut self, ui: &Ui, editor: Id) {
@@ -514,23 +556,19 @@ impl State {
         geometry: &EditorGeometry,
         font: &FontId,
         colors: Colors,
-        provider: &mut dyn Provider,
+        provider: &dyn Provider,
     ) -> Output {
         if let Some(message) = provider.message(store, view) {
             self.reset_menu(ui, editor);
-            self.show_message(
-                ui, store, view, editor, geometry, font, colors, provider, message,
-            );
-            return Output::default();
+            return self.show_message(ui, store, view, editor, geometry, font, colors, message);
         }
         let Some(session) = provider.current(store, view) else {
             self.reset_menu(ui, editor);
             return Output::default();
         };
         if !ui.is_enabled() || !ui.input(|input| input.raw.focused) {
-            provider.close(view, session.token);
             self.reset_menu(ui, editor);
-            return Output::default();
+            return Output::close(session.token);
         }
         if !session.menu_open {
             self.reset_menu(ui, editor);
@@ -565,8 +603,13 @@ impl State {
                 ui.ctx()
                     .register_pointer_preserves_keyboard_focus(response.id);
                 if response.clicked() {
-                    provider.open(store, view, session.token);
                     ui.ctx().request_repaint();
+                    return Output {
+                        effects: vec![Effect::Open {
+                            token: session.token,
+                        }],
+                        ..Output::default()
+                    };
                 }
             }
             return Output::default();
@@ -574,9 +617,8 @@ impl State {
         let fresh = self.token != Some(session.token);
         let id = focus_id(editor, session.token);
         if !fresh && !ui.memory(|memory| memory.has_focus(id)) {
-            provider.close(view, session.token);
             self.reset_menu(ui, editor);
-            return Output::default();
+            return Output::close(session.token);
         }
         let rows = self.rows(&session);
         let enabled = rows
@@ -594,9 +636,8 @@ impl State {
             ui.memory_mut(|memory| memory.request_focus_with_filter(id, MENU_FILTER));
         }
         if rows.is_empty() {
-            provider.close(view, session.token);
             self.reset_menu(ui, editor);
-            return Output::default();
+            return Output::close(session.token);
         }
         let mut selection = None;
         let mut close = false;
@@ -680,11 +721,10 @@ impl State {
         }
         ui.input_mut(|input| input.events.retain(|event| !is_keyboard(event)));
         let Some(anchor) = geometry.caret_rect(session.anchor) else {
-            provider.close(view, session.token);
             self.reset_menu(ui, editor);
             return Output {
-                focus_ids: Vec::new(),
                 released,
+                ..Output::close(session.token)
             };
         };
         let screen = ui.ctx().content_rect();
@@ -906,23 +946,30 @@ impl State {
         {
             close = true;
         }
-        if let Some((index, preview)) = selection {
-            provider.select(store, view, session.token, index, preview);
-        }
-        if close {
-            provider.close(view, session.token);
-        }
-        if selection.is_some() || close {
+        let effects = selection
+            .map(|(index, preview)| Effect::Select {
+                token: session.token,
+                index,
+                preview,
+            })
+            .into_iter()
+            .chain(close.then_some(Effect::Close {
+                token: session.token,
+            }))
+            .collect::<Vec<_>>();
+        let focus_ids = if effects.is_empty() {
+            vec![id]
+        } else {
             self.reset_menu(ui, editor);
             ui.memory_mut(|memory| memory.request_focus_with_filter(editor, MENU_FILTER));
-            return Output {
-                focus_ids: Vec::new(),
-                released,
-            };
-        }
+            Vec::new()
+        };
+        #[cfg(any(test, feature = "inspection"))]
+        crate::error_boundary::paint_point_at(ui.ctx(), PAINT_POINT);
         Output {
-            focus_ids: vec![id],
+            focus_ids,
             released,
+            effects,
         }
     }
 }

@@ -41,6 +41,9 @@ const HOVER_FILTER: egui::EventFilter = egui::EventFilter {
     vertical_arrows: true,
     escape: true,
 };
+/// The [`crate::error_boundary::paint_point_at`] name inside the hover and signature popups' paint.
+#[cfg(any(test, feature = "inspection"))]
+pub const PAINT_POINT: &str = "editor.documentation";
 
 #[derive(Clone)]
 pub struct Part {
@@ -144,6 +147,49 @@ pub(crate) struct Input {
     pub consumed: HashSet<usize>,
     pub release_at: Option<usize>,
     pub release_from_start: bool,
+}
+
+/// The popups' focus ids and the link targets clicked in them, opened after the paint stage
+/// finished.
+pub(crate) struct Output {
+    pub focus_ids: Vec<Id>,
+    pub links: Vec<String>,
+}
+
+/// A markup provider that records the links clicked in its content instead of opening them, so
+/// the pass that painted them opens them only when it finished.
+pub(crate) struct DeferredLinks<'a, P: ?Sized> {
+    pub provider: &'a mut P,
+    pub links: &'a mut Vec<String>,
+}
+
+impl<P: markup::Provider + ?Sized> markup::Provider for DeferredLinks<'_, P> {
+    fn open_link(&mut self, _: &Ui, target: &str) -> bool {
+        self.links.push(target.to_owned());
+        true
+    }
+
+    fn image_size(
+        &self,
+        source: &str,
+        dimensions: taide_native_editor::documentation::ImageDimensions,
+    ) -> Option<Vec2> {
+        self.provider.image_size(source, dimensions)
+    }
+
+    fn code(&mut self, ui: &Ui, language: &str, text: &str) -> Option<egui::text::LayoutJob> {
+        self.provider.code(ui, language, text)
+    }
+
+    fn image(
+        &mut self,
+        ui: &mut Ui,
+        source: &str,
+        alt: &str,
+        dimensions: taide_native_editor::documentation::ImageDimensions,
+    ) -> Option<egui::Response> {
+        self.provider.image(ui, source, alt, dimensions)
+    }
 }
 
 impl State {
@@ -455,7 +501,7 @@ impl State {
         colors: Colors,
         provider: &mut dyn Provider,
         definition_active: bool,
-    ) -> Result<Vec<Id>, EditorError> {
+    ) -> Result<Output, EditorError> {
         let current = store.views().get(view).ok_or(EditorError::NotFound)?;
         let document = store.documents().snapshot(current.document)?;
         let time = ui.input(|input| input.time);
@@ -558,6 +604,7 @@ impl State {
             }
         }
         let mut focus_ids = Vec::new();
+        let mut links = Vec::new();
         if let Some(hover) = &self.hover {
             let visible = hover.started
                 + if hover.immediate {
@@ -592,6 +639,7 @@ impl State {
                         loading,
                         true,
                         provider,
+                        &mut links,
                     );
                     self.hover_rect = rect;
                     self.hover_scroll = offset;
@@ -637,6 +685,7 @@ impl State {
                 false,
                 false,
                 provider,
+                &mut links,
             );
             self.signature_rect = rect;
             self.signature_scroll = offset;
@@ -651,7 +700,11 @@ impl State {
             providers: provider.version(store, view),
             geometry: geometry.clone(),
         });
-        Ok(focus_ids)
+        #[cfg(any(test, feature = "inspection"))]
+        if self.hover_rect.is_some() || self.signature_rect.is_some() {
+            crate::error_boundary::paint_point_at(ui.ctx(), PAINT_POINT);
+        }
+        Ok(Output { focus_ids, links })
     }
 }
 
@@ -706,6 +759,7 @@ fn popup(
     loading: bool,
     resizable: bool,
     provider: &mut dyn Provider,
+    links: &mut Vec<String>,
 ) -> (Option<Rect>, Vec2) {
     let Some(anchor) = geometry.caret_rect(byte) else {
         return (None, scroll);
@@ -787,7 +841,14 @@ fn popup(
                                                     ui, document, appearance, provider,
                                                 ));
                                             markup::show(
-                                                ui, document, appearance, colors, provider,
+                                                ui,
+                                                document,
+                                                appearance,
+                                                colors,
+                                                &mut DeferredLinks {
+                                                    provider: &mut *provider,
+                                                    links: &mut *links,
+                                                },
                                             );
                                         }
                                     }
@@ -859,7 +920,14 @@ fn popup(
                                             }
                                             if let Some(parameter) = parameter {
                                                 markup::show(
-                                                    ui, parameter, appearance, colors, provider,
+                                                    ui,
+                                                    parameter,
+                                                    appearance,
+                                                    colors,
+                                                    &mut DeferredLinks {
+                                                        provider: &mut *provider,
+                                                        links: &mut *links,
+                                                    },
                                                 );
                                             }
                                             if let Some(documentation) = documentation {
@@ -868,7 +936,10 @@ fn popup(
                                                     documentation,
                                                     appearance,
                                                     colors,
-                                                    provider,
+                                                    &mut DeferredLinks {
+                                                        provider: &mut *provider,
+                                                        links: &mut *links,
+                                                    },
                                                 );
                                             }
                                         });

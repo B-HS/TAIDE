@@ -21,6 +21,9 @@ const INPUT_FILTER: EventFilter = EventFilter {
     vertical_arrows: true,
     escape: true,
 };
+/// The [`crate::error_boundary::paint_point_at`] name inside the rename input's paint.
+#[cfg(any(test, feature = "inspection"))]
+pub const PAINT_POINT: &str = "editor.rename";
 
 #[derive(Clone)]
 pub struct Session {
@@ -67,6 +70,29 @@ pub(crate) struct State {
 pub(crate) struct Output {
     pub focus_ids: Vec<Id>,
     pub released: Vec<(usize, Event)>,
+    pub effect: Option<Effect>,
+}
+
+/// What the rename input asks of its provider, run after the paint stage finished.
+pub(crate) enum Effect {
+    Accept { token: u128, name: String },
+    Cancel { token: u128 },
+}
+
+impl Effect {
+    fn cancel(token: u128) -> Output {
+        Output {
+            effect: Some(Self::Cancel { token }),
+            ..Output::default()
+        }
+    }
+
+    pub(crate) fn apply(self, store: &EditorStore, view: ViewId, provider: &mut dyn Provider) {
+        match self {
+            Self::Accept { token, name } => provider.accept(store, view, token, name),
+            Self::Cancel { token } => provider.cancel(view, token),
+        }
+    }
 }
 
 pub fn focus_id(editor: Id, token: u128) -> Id {
@@ -83,17 +109,16 @@ impl State {
         geometry: &EditorGeometry,
         appearance: &EditorAppearance,
         colors: Colors,
-        provider: &mut dyn Provider,
+        provider: &dyn Provider,
     ) -> Output {
         let Some(session) = provider.current(store, view) else {
             *self = Self::default();
             return Output::default();
         };
         if !ui.is_enabled() {
-            provider.cancel(view, session.token);
             ui.memory_mut(|memory| memory.surrender_focus(focus_id(editor, session.token)));
             *self = Self::default();
-            return Output::default();
+            return Effect::cancel(session.token);
         }
         let fresh = self.token != Some(session.token);
         if fresh {
@@ -102,17 +127,15 @@ impl State {
             self.composing = false;
         }
         let Some(anchor) = geometry.caret_rect(session.range.start) else {
-            provider.cancel(view, session.token);
             *self = Self::default();
-            return Output::default();
+            return Effect::cancel(session.token);
         };
         let id = focus_id(editor, session.token);
         if !fresh
             && (!ui.input(|input| input.raw.focused) || !ui.memory(|memory| memory.has_focus(id)))
         {
-            provider.cancel(view, session.token);
             *self = Self::default();
-            return Output::default();
+            return Effect::cancel(session.token);
         }
         if fresh {
             ui.memory_mut(|memory| memory.request_focus_with_filter(id, INPUT_FILTER));
@@ -226,23 +249,35 @@ impl State {
                     });
             });
         ui.input_mut(|input| input.events.retain(|event| !is_keyboard(event)));
-        if let Some(accept) = action {
-            if accept {
-                provider.accept(store, view, session.token, self.text.clone());
-            } else {
-                provider.cancel(view, session.token);
+        let output = match action {
+            Some(accept) => {
+                let effect = if accept {
+                    Effect::Accept {
+                        token: session.token,
+                        name: self.text.clone(),
+                    }
+                } else {
+                    Effect::Cancel {
+                        token: session.token,
+                    }
+                };
+                ui.memory_mut(|memory| memory.request_focus_with_filter(editor, INPUT_FILTER));
+                *self = Self::default();
+                Output {
+                    focus_ids: Vec::new(),
+                    released,
+                    effect: Some(effect),
+                }
             }
-            ui.memory_mut(|memory| memory.request_focus_with_filter(editor, INPUT_FILTER));
-            *self = Self::default();
-            return Output {
-                focus_ids: Vec::new(),
+            None => Output {
+                focus_ids: vec![id],
                 released,
-            };
-        }
-        Output {
-            focus_ids: vec![id],
-            released,
-        }
+                effect: None,
+            },
+        };
+        #[cfg(any(test, feature = "inspection"))]
+        crate::error_boundary::paint_point_at(ui.ctx(), PAINT_POINT);
+        output
     }
 }
 

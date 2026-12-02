@@ -704,7 +704,7 @@ impl State {
         Ok(())
     }
 
-    fn apply(
+    fn apply_color(
         store: &mut EditorStore,
         session: &mut Session,
         color: PickerColor,
@@ -885,25 +885,91 @@ impl State {
         Ok(())
     }
 
-    /// Handles the color picker of one editor after it was shown: opens the hover picker on a
-    /// swatch click or after hovering a color, applies flushed colors as one undo step each
-    /// (`colorPickerParticipantUtils.js` 26-38) and hides it like the content hover.
-    pub(crate) fn show(
+    /// The color picker's input stage for one editor before it paints: a standalone picker
+    /// whose requested colors arrived opens, selecting the color it found.
+    pub(crate) fn prepare(
         &mut self,
         ui: &egui::Ui,
         store: &mut EditorStore,
+        view: ViewId,
+    ) -> Result<(), EditorError> {
+        if !ui.is_enabled() || store.views().get(view).is_none() {
+            return Ok(());
+        }
+        self.resolve_standalone(store, view)
+    }
+
+    /// Forgets the picker, the hover candidate and the standalone request of `view`, as its
+    /// remounted editor starts without them.
+    pub(crate) fn discard(&mut self, view: ViewId) {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.view == view)
+        {
+            self.session = None;
+        }
+        if self
+            .candidate
+            .as_ref()
+            .is_some_and(|candidate| candidate.view == view)
+        {
+            self.candidate = None;
+        }
+        if self
+            .standalone
+            .as_ref()
+            .is_some_and(|request| request.view == view)
+        {
+            self.standalone = None;
+        }
+    }
+
+    /// Writes the color the picker of `edit`'s editor chose while it painted, as one undo step
+    /// (`colorPickerParticipantUtils.js` 26-38), and hides a standalone picker that inserted
+    /// it.
+    pub(crate) fn apply(
+        &mut self,
+        context: &egui::Context,
+        store: &mut EditorStore,
+        edit: ColorEdit,
+    ) -> Result<(), EditorError> {
+        let read_only = store
+            .views()
+            .get(edit.view)
+            .and_then(|current| store.documents().snapshot(current.document).ok())
+            .is_none_or(|snapshot| snapshot.metadata.read_only);
+        if let Some(session) = self
+            .session
+            .as_mut()
+            .filter(|session| session.view == edit.view)
+        {
+            Self::apply_color(store, session, edit.color, read_only)?;
+        }
+        if edit.close {
+            self.close(context);
+        }
+        Ok(())
+    }
+
+    /// The color picker's paint stage for one editor after the editor painted, reading the
+    /// editor without changing it: opens the hover picker on a swatch click or after hovering a
+    /// color, draws it and hides it like the content hover. Returns the color to write.
+    pub(crate) fn paint(
+        &mut self,
+        ui: &egui::Ui,
+        store: &EditorStore,
         view: ViewId,
         geometry: &EditorGeometry,
         hovered: bool,
         colors: picker::Colors,
         now: Instant,
-    ) -> Result<(), EditorError> {
-        if !ui.is_enabled() || store.views().get(view).is_none() {
-            return Ok(());
+    ) -> Result<Option<ColorEdit>, EditorError> {
+        if !ui.is_enabled() {
+            return Ok(None);
         }
-        self.resolve_standalone(store, view)?;
         let Some(current) = store.views().get(view).cloned() else {
-            return Ok(());
+            return Ok(None);
         };
         let snapshot = store.documents().snapshot(current.document)?;
         if let Some(session) = &self.session
@@ -913,7 +979,7 @@ impl State {
                 ui.ctx().cumulative_pass_nr_for(viewport) <= pass + 1
             });
             if is_drawn {
-                return Ok(());
+                return Ok(None);
             }
             self.session = None;
         }
@@ -936,7 +1002,7 @@ impl State {
         self.pointer_events(ui, store, view, &snapshot, geometry)?;
         self.mouse_hover(ui, store, view, &snapshot, geometry, hovered, now)?;
         let Some(session) = &mut self.session else {
-            return Ok(());
+            return Ok(None);
         };
         session.shown = Some((ui.ctx().viewport_id(), ui.ctx().cumulative_pass_nr()));
         let anchor = if session.kind == picker::Kind::Hover {
@@ -960,7 +1026,7 @@ impl State {
             if session.kind == picker::Kind::Hover {
                 self.close(ui.ctx());
             }
-            return Ok(());
+            return Ok(None);
         };
         let size = picker::size();
         let bounds = geometry.rect;
@@ -991,29 +1057,38 @@ impl State {
         session.scroll.get_or_insert(geometry.scroll);
         session.keyboard_opened = false;
         session.focus_seen |= picker::has_focus(ui.ctx(), session.id);
-        let read_only = snapshot.metadata.read_only;
         match session.kind {
-            picker::Kind::Hover => {
-                if output.flushed {
-                    let color = session.model.color();
-                    Self::apply(store, session, color, read_only)?;
-                }
-            }
+            picker::Kind::Hover => Ok(output.flushed.then(|| ColorEdit {
+                view,
+                color: session.model.color(),
+                close: false,
+            })),
             picker::Kind::Standalone { .. } => {
                 if output.flushed {
                     session.flushed = session.model.color();
                 }
                 if output.inserted {
-                    let color = session.flushed;
-                    Self::apply(store, session, color, read_only)?;
+                    return Ok(Some(ColorEdit {
+                        view,
+                        color: session.flushed,
+                        close: true,
+                    }));
                 }
-                if output.inserted || output.closed {
+                if output.closed {
                     self.close(ui.ctx());
                 }
+                Ok(None)
             }
         }
-        Ok(())
     }
+}
+
+/// The color a picker chose while it painted, written into its editor's document by
+/// [`State::apply`] once the pass finished painting.
+pub(crate) struct ColorEdit {
+    view: ViewId,
+    color: PickerColor,
+    close: bool,
 }
 
 #[cfg(test)]

@@ -993,6 +993,38 @@ trait PaintStage {
         rect: Rect,
         paint: impl FnOnce(&mut Ui) -> T,
     ) -> Result<T, Self::Skipped>;
+
+    #[cfg(feature = "native-host")]
+    fn rejoin(&self) -> Option<(JoinedBoundary, Self::Skipped)> {
+        None
+    }
+}
+
+#[cfg(feature = "native-host")]
+struct Rejoin<Skipped>(Option<(JoinedBoundary, Skipped)>);
+
+#[cfg(feature = "native-host")]
+impl<Skipped> Rejoin<Skipped> {
+    fn boundary(&self) -> Option<JoinedBoundary> {
+        self.0.as_ref().map(|(boundary, _)| *boundary)
+    }
+
+    fn paint<T>(&mut self, ui: &mut Ui, paint: impl FnOnce(&mut Ui) -> T) -> Result<T, Skipped> {
+        match self.0.take() {
+            None => Ok(paint(ui)),
+            Some((boundary, skipped)) => match JoinedBoundary::join(Some(boundary), ui, paint) {
+                Some(value) => {
+                    self.0 = Some((boundary, skipped));
+                    Ok(value)
+                }
+                None => Err(skipped),
+            },
+        }
+    }
+
+    fn end(&mut self) -> Option<Skipped> {
+        self.0.take().map(|(_, skipped)| skipped)
+    }
 }
 
 struct Direct;
@@ -1037,6 +1069,106 @@ impl PaintStage for EditorBoundary<'_> {
                 Err(())
             }
         }
+    }
+
+    fn rejoin(&self) -> Option<(JoinedBoundary, ())> {
+        Some((
+            JoinedBoundary {
+                instance: self.instance,
+            },
+            (),
+        ))
+    }
+}
+
+/// The editor area boundary instance of the pass that is running, for parts painted outside its
+/// paint stage: the widgets painted after its view writes, and a nested editor such as the peek
+/// preview. They paint in the same boundary, and a panic in one fails the instance and discards
+/// the pass, like [`crate::error_boundary::catch_outside`].
+#[cfg(feature = "native-host")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoinedBoundary {
+    pub instance: Id,
+}
+
+/// The [`crate::error_boundary::paint_point_at`] name at the end of a nested editor's paint
+/// stage in a [`JoinedBoundary`].
+#[cfg(all(feature = "native-host", any(test, feature = "inspection")))]
+pub const NESTED_PAINT_POINT: &str = "editor.nestedEditor";
+
+#[cfg(feature = "native-host")]
+impl JoinedBoundary {
+    fn key(self) -> (crate::error_boundary::Region, Id) {
+        (crate::error_boundary::Region::EditorArea, self.instance)
+    }
+
+    /// Runs `paint` in `boundary`, or directly without one. `None` means it did not run because
+    /// the boundary shows its fallback, or it panicked, so the caller drops its output and ends
+    /// the pass.
+    pub fn join<T>(
+        boundary: Option<Self>,
+        ui: &mut Ui,
+        paint: impl FnOnce(&mut Ui) -> T,
+    ) -> Option<T> {
+        let Some(boundary) = boundary else {
+            return Some(paint(ui));
+        };
+        let context = ui.ctx().clone();
+        crate::error_boundary::catch_outside(&context, boundary.key(), || paint(ui))
+    }
+
+    /// Whether a part of this pass failed the boundary, as a nested editor that ended its own
+    /// pass reports.
+    pub fn is_failed(self, context: &egui::Context) -> bool {
+        crate::error_boundary::is_fallback_shown(context, self.key())
+    }
+}
+
+#[cfg(feature = "native-host")]
+impl PaintStage for JoinedBoundary {
+    type Skipped = ();
+
+    fn paint<T>(self, ui: &mut Ui, _: Rect, paint: impl FnOnce(&mut Ui) -> T) -> Result<T, ()> {
+        Self::join(Some(self), ui, |ui| {
+            let value = paint(ui);
+            #[cfg(any(test, feature = "inspection"))]
+            crate::error_boundary::paint_point_at(ui.ctx(), NESTED_PAINT_POINT);
+            value
+        })
+        .ok_or(())
+    }
+
+    fn rejoin(&self) -> Option<(JoinedBoundary, ())> {
+        Some((*self, ()))
+    }
+}
+
+/// The error boundary of a host's region instance that one part of a surface paints in when the
+/// surface has several parts, such as both sides of a diff and the chrome over them: the paint
+/// joins the boundary as [`crate::error_boundary::catch_outside`] runs it, so it does not run
+/// while the boundary shows its fallback, and a panic fails the boundary for the whole pass. The
+/// host draws the fallback.
+#[cfg(feature = "native-host")]
+pub(crate) struct PartBoundary {
+    pub(crate) boundary: (crate::error_boundary::Region, Id),
+    /// The part's name for [`crate::error_boundary::inject_paint_panic_at`].
+    #[cfg(any(test, feature = "inspection"))]
+    pub(crate) point: &'static str,
+}
+
+#[cfg(feature = "native-host")]
+impl PaintStage for PartBoundary {
+    type Skipped = ();
+
+    fn paint<T>(self, ui: &mut Ui, _: Rect, paint: impl FnOnce(&mut Ui) -> T) -> Result<T, ()> {
+        let context = ui.ctx().clone();
+        crate::error_boundary::catch_outside(&context, self.boundary, || {
+            let value = paint(ui);
+            #[cfg(any(test, feature = "inspection"))]
+            crate::error_boundary::paint_point_at(&context, self.point);
+            value
+        })
+        .ok_or(())
     }
 }
 
@@ -1825,6 +1957,119 @@ impl NativeEditor {
                 boundary,
             )?
             .ok())
+    }
+
+    /// Renders like [`Self::show_request_with_code_lenses`] for an editor nested in the pass of
+    /// another (the peek preview). With `boundary` its input stage runs first, outside, and its
+    /// paint stage and widgets paint in the hosting editor's boundary; `None` means a part
+    /// panicked there or the boundary shows its fallback, so the host ends its own pass.
+    #[cfg(feature = "native-host")]
+    pub fn show_request_joined<'tokens>(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request: EditorRequest<
+            '_,
+            impl FnMut(&Ui, &Event, bool) -> bool,
+            impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
+            impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+        >,
+        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        rename: Option<(
+            &mut dyn crate::editor_rename::Provider,
+            crate::editor_rename::Colors,
+        )>,
+        code_actions: Option<(
+            &mut dyn crate::editor_code_actions::Provider,
+            crate::editor_code_actions::Colors,
+        )>,
+        inlay_hints: Option<crate::editor_inlay_hints::Presentation>,
+        code_lenses: Option<crate::editor_code_lenses::Presentation>,
+        boundary: Option<JoinedBoundary>,
+    ) -> Result<Option<EditorOutput>, EditorError> {
+        let Some(boundary) = boundary else {
+            return self
+                .show_request_with_code_lenses(
+                    ui,
+                    store,
+                    view,
+                    request,
+                    editor_keymap,
+                    rename,
+                    code_actions,
+                    inlay_hints,
+                    code_lenses,
+                )
+                .map(Some);
+        };
+        if boundary.is_failed(ui.ctx()) {
+            return Ok(None);
+        }
+        Ok(self
+            .show_request_staged(
+                ui,
+                store,
+                view,
+                request,
+                editor_keymap,
+                rename,
+                code_actions,
+                inlay_hints,
+                code_lenses,
+                &SurfaceExtras::default(),
+                boundary,
+            )?
+            .ok())
+    }
+
+    /// Renders like [`Self::show_request_with_extras`] with the paint stage joined to the error
+    /// boundary of `stage` ([`PartBoundary`]): keyboard, IME, clipboard and command input edit
+    /// `store` before it, and its view state and display cache apply after it only when it
+    /// finished. `None` means the boundary shows its fallback, so the input stage did not run, or
+    /// the paint did not finish, which forgot this editor's widget state.
+    #[cfg(feature = "native-host")]
+    pub(crate) fn show_request_part<'tokens>(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request: EditorRequest<
+            '_,
+            impl FnMut(&Ui, &Event, bool) -> bool,
+            impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
+            impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+        >,
+        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        extras: &SurfaceExtras,
+        stage: PartBoundary,
+    ) -> Result<Option<EditorOutput>, EditorError> {
+        if crate::error_boundary::is_fallback_shown(ui.ctx(), stage.boundary) {
+            return Ok(None);
+        }
+        Ok(self
+            .show_request_staged(
+                ui,
+                store,
+                view,
+                request,
+                editor_keymap,
+                None,
+                None,
+                None,
+                None,
+                extras,
+                stage,
+            )?
+            .ok())
+    }
+
+    /// Forgets the widget state the editor of `view` keeps in `ui` between passes, so its next
+    /// pass mounts it anew.
+    #[cfg(feature = "native-host")]
+    pub(crate) fn forget_widget_state(ui: &Ui, view: ViewId) {
+        let id = ui.make_persistent_id(("native-code-editor", view));
+        ui.ctx().data_mut(|data| data.remove_temp::<InputState>(id));
     }
 
     fn show_request_inner<'tokens>(
@@ -2733,6 +2978,8 @@ impl NativeEditor {
                     .as_ref()
                     .is_some_and(|reveal| reveal.bytes == (byte..byte))
             });
+        #[cfg(feature = "native-host")]
+        let mut rejoin = Rejoin(stage.rejoin());
         let painted = {
             let store: &EditorStore = store;
             stage.paint(ui, rect, |ui: &mut Ui| -> Result<Painted, EditorError> {
@@ -4680,7 +4927,7 @@ impl NativeEditor {
             && let Some(colors) = presentation.options.location_colors
             && let Some(provider) = locations.as_deref_mut()
         {
-            input_state.locations.paint(
+            let is_finished = input_state.locations.paint(
                 ui,
                 store,
                 view,
@@ -4697,14 +4944,23 @@ impl NativeEditor {
                     font: &appearance.font,
                     colors,
                 },
+                rejoin.boundary(),
             )?;
+            if !is_finished && let Some(skipped) = rejoin.end() {
+                ui.ctx().data_mut(|data| data.remove_temp::<InputState>(id));
+                return Ok(Err(skipped));
+            }
         } else {
             input_state.locations.clear();
         }
-        let painter = ui.painter().with_clip_rect(rect);
-        for (slider, fill) in scrollbar_fills {
-            painter.rect_filled(slider, 0.0, fill);
-        }
+        let paint_scrollbars = |ui: &Ui| {
+            let painter = ui.painter().with_clip_rect(rect);
+            for (slider, fill) in scrollbar_fills {
+                painter.rect_filled(slider, 0.0, fill);
+            }
+        };
+        #[cfg(not(feature = "native-host"))]
+        paint_scrollbars(ui);
         store.set_display(view, input_context.projection.cached.take())?;
         #[cfg(feature = "native-host")]
         let mut focus_ids: Vec<Id> = input_state
@@ -4715,68 +4971,249 @@ impl NativeEditor {
             .chain(input_state.locations.focus_ids())
             .collect();
         #[cfg(feature = "native-host")]
-        if let Some(hints) = &inlay_hints {
-            crate::editor_inlay_hints::show_tooltips(ui, id, &document, &geometry, hints);
-        }
+        let link = input_state.definition_link.hover(
+            ui,
+            store,
+            view,
+            &geometry,
+            &input_state.sticky,
+            &response,
+            &mut locations,
+        )?;
         #[cfg(feature = "native-host")]
-        if let Some(provider) = completion.as_deref_mut() {
-            if let Some(session) = inline_edit.as_ref()
-                && session.preview.is_some()
-                && let Some(zone) = layout.additional_zone(ai_edit_zone_order)
-            {
+        let read: &EditorStore = store;
+        #[cfg(feature = "native-host")]
+        let ai_edit_preview = inline_edit
+            .as_ref()
+            .filter(|session| session.preview.is_some())
+            .and_then(|session| {
+                let zone = layout.additional_zone(ai_edit_zone_order)?;
                 let preview_rect = Rect::from_min_max(
                     pos2(text_rect.left(), rect.top() + zone.start - state.scroll.y),
                     pos2(text_rect.right(), rect.top() + zone.end - state.scroll.y),
                 );
-                crate::editor_ai_edit::paint_preview(
-                    ui,
-                    session,
-                    preview_rect,
-                    state.scroll.x,
-                    appearance,
-                    provider,
-                );
+                Some((session, preview_rect))
+            });
+        #[cfg(feature = "native-host")]
+        let widgets = rejoin.paint(ui, |ui| {
+            paint_scrollbars(ui);
+            if let Some(hints) = &inlay_hints {
+                crate::editor_inlay_hints::show_tooltips(ui, id, &document, &geometry, hints);
             }
-            let edit_output = input_state
-                .ai_edit
-                .show(ui, store, view, id, &geometry, provider);
+            let ai_edit = completion.as_deref_mut().map(|provider| {
+                if let Some((session, preview_rect)) = ai_edit_preview {
+                    crate::editor_ai_edit::paint_preview(
+                        ui,
+                        session,
+                        preview_rect,
+                        state.scroll.x,
+                        appearance,
+                        provider,
+                    );
+                }
+                input_state
+                    .ai_edit
+                    .show(ui, read, view, id, &geometry, provider)
+            });
+            let rename_output = rename.as_ref().map(|(provider, colors)| {
+                input_state.rename.show(
+                    ui,
+                    read,
+                    view,
+                    id,
+                    &geometry,
+                    appearance,
+                    *colors,
+                    &**provider,
+                )
+            });
+            let code_action_output = if rename_active {
+                None
+            } else {
+                code_actions.as_ref().map(|(provider, colors)| {
+                    input_state.code_actions.show(
+                        ui,
+                        read,
+                        view,
+                        id,
+                        &geometry,
+                        &appearance.font,
+                        *colors,
+                        &**provider,
+                    )
+                })
+            };
+            let completion_output = completion
+                .as_deref_mut()
+                .zip(presentation.options.completion_colors)
+                .map(|(provider, colors)| -> Result<_, EditorError> {
+                    let list = input_state
+                        .completion
+                        .paint(ui, read, view, id, &geometry, appearance, colors, provider)?;
+                    let ghosts = if provider.current(read, view).is_none() || list.accepts() {
+                        preview.views.as_slice()
+                    } else {
+                        &[]
+                    };
+                    let toolbar = crate::editor_inline_suggest_toolbar::show(
+                        ui,
+                        id,
+                        crate::editor_inline_suggest_toolbar::Request {
+                            geometry: &geometry,
+                            document: &document,
+                            ghosts,
+                            zones: &inline_suggest_zones,
+                            colors: colors.documentation,
+                            count: provider.inline_suggestion_count(view),
+                        },
+                    );
+                    Ok((list, toolbar))
+                });
+            let documentation_output = documentation
+                .as_deref_mut()
+                .zip(presentation.options.documentation_colors)
+                .map(|(provider, colors)| {
+                    let definition_active = locations
+                        .as_deref()
+                        .and_then(|provider| provider.keyboard_link(read, view))
+                        .is_some();
+                    input_state.documentation.paint(
+                        ui,
+                        read,
+                        view,
+                        id,
+                        &geometry,
+                        appearance,
+                        colors,
+                        provider,
+                        definition_active,
+                    )
+                });
+            let link_output = input_state.definition_link.paint(
+                ui,
+                read,
+                view,
+                &geometry,
+                &input_state.sticky,
+                &response,
+                presentation.options.word_wrap,
+                location_widget.as_ref().map(|widget| widget.token.clone()),
+                &mut locations,
+                presentation
+                    .options
+                    .location_colors
+                    .map_or(appearance.foreground, |colors| colors.link),
+                link,
+            );
+            (
+                ai_edit,
+                rename_output,
+                code_action_output,
+                completion_output,
+                documentation_output,
+                link_output,
+            )
+        });
+        #[cfg(feature = "native-host")]
+        let (
+            ai_edit_output,
+            rename_output,
+            code_action_output,
+            completion_output,
+            documentation_output,
+            link_output,
+        ) = match widgets {
+            Ok(widgets) => widgets,
+            Err(skipped) => {
+                ui.ctx().data_mut(|data| data.remove_temp::<InputState>(id));
+                return Ok(Err(skipped));
+            }
+        };
+        #[cfg(feature = "native-host")]
+        if let Some(edit_output) = ai_edit_output
+            && let Some(provider) = completion.as_deref_mut()
+        {
             focus_ids.extend(edit_output.focus_ids);
-            output.errors.extend(edit_output.errors);
-            if edit_output.changed {
+            let applied =
+                input_state
+                    .ai_edit
+                    .apply(ui, store, view, id, provider, edit_output.effects);
+            output.errors.extend(applied.errors);
+            if applied.changed {
                 input_state.rendered_viewport = None;
                 ui.ctx().request_repaint();
             }
         }
         #[cfg(feature = "native-host")]
-        let mut popup_output = crate::editor_rename::Output::default();
+        let mut released = Vec::new();
         #[cfg(feature = "native-host")]
-        if let Some((provider, colors)) = rename.as_mut() {
-            popup_output = input_state.rename.show(
-                ui, store, view, id, &geometry, appearance, *colors, *provider,
-            );
+        if let Some(rename_output) = rename_output
+            && let Some((provider, _)) = rename.as_mut()
+        {
+            focus_ids.extend(rename_output.focus_ids);
+            released.extend(rename_output.released);
+            if let Some(effect) = rename_output.effect {
+                effect.apply(store, view, *provider);
+            }
         }
         #[cfg(feature = "native-host")]
-        if !rename_active && let Some((provider, colors)) = code_actions.as_mut() {
-            let code_action_output = input_state.code_actions.show(
-                ui,
-                store,
-                view,
-                id,
-                &geometry,
-                &appearance.font,
-                *colors,
-                *provider,
-            );
-            popup_output.focus_ids.extend(code_action_output.focus_ids);
-            popup_output.released.extend(code_action_output.released);
+        if let Some(code_action_output) = code_action_output
+            && let Some((provider, _)) = code_actions.as_mut()
+        {
+            focus_ids.extend(code_action_output.focus_ids);
+            released.extend(code_action_output.released);
+            for effect in code_action_output.effects {
+                effect.apply(store, view, *provider);
+            }
         }
+        #[cfg(feature = "native-host")]
+        if let Some(painted) = completion_output
+            && let Some(provider) = completion.as_deref_mut()
+        {
+            let (list, toolbar) = painted?;
+            let crate::editor_completion::Output {
+                focus_ids: list_focus_ids,
+                effects,
+            } = list;
+            if !input_state
+                .completion
+                .apply(ui, store, view, id, provider, effects)?
+            {
+                focus_ids.extend(list_focus_ids);
+            }
+            if toolbar.toggle_always {
+                crate::editor_inline_suggest_toolbar::toggle_always_shown(ui.ctx());
+            }
+            if let Some(command) = toolbar.command {
+                if let Err(error) = input_state
+                    .completion
+                    .command(ui, store, view, id, provider, command)
+                {
+                    output.errors.push(error);
+                }
+                ui.memory_mut(|memory| memory.request_focus(id));
+                input_state.rendered_viewport = None;
+                ui.ctx().request_repaint();
+            }
+        }
+        #[cfg(feature = "native-host")]
+        if let Some(painted) = documentation_output
+            && let Some(provider) = documentation.as_deref_mut()
+        {
+            let painted = painted?;
+            focus_ids.extend(painted.focus_ids);
+            for target in painted.links {
+                crate::editor_documentation::Provider::open_link(provider, ui, &target);
+            }
+        }
+        #[cfg(feature = "native-host")]
+        link_output?;
         #[cfg(feature = "native-host")]
         {
-            focus_ids.extend(popup_output.focus_ids);
-            if !popup_output.released.is_empty() {
+            if !released.is_empty() {
                 input_context.projection.cached = store.take_display(view)?;
                 let mut remaining = Vec::new();
-                for (raw_index, event) in popup_output.released {
+                for (raw_index, event) in released {
                     match self.body_input(
                         ui,
                         store,
@@ -4809,79 +5246,6 @@ impl NativeEditor {
                 ui.ctx().request_repaint();
             }
         }
-        #[cfg(feature = "native-host")]
-        if let Some(provider) = completion.as_deref_mut()
-            && let Some(colors) = presentation.options.completion_colors
-        {
-            focus_ids.extend(
-                input_state
-                    .completion
-                    .paint(ui, store, view, id, &geometry, appearance, colors, provider)?,
-            );
-            let ghosts = if provider.current(store, view).is_none() {
-                preview.views.as_slice()
-            } else {
-                &[]
-            };
-            if let Some(command) = crate::editor_inline_suggest_toolbar::show(
-                ui,
-                id,
-                crate::editor_inline_suggest_toolbar::Request {
-                    geometry: &geometry,
-                    document: &document,
-                    ghosts,
-                    zones: &inline_suggest_zones,
-                    colors: colors.documentation,
-                    count: provider.inline_suggestion_count(view),
-                },
-            ) {
-                if let Err(error) = input_state
-                    .completion
-                    .command(ui, store, view, id, provider, command)
-                {
-                    output.errors.push(error);
-                }
-                ui.memory_mut(|memory| memory.request_focus(id));
-                input_state.rendered_viewport = None;
-                ui.ctx().request_repaint();
-            }
-        }
-        #[cfg(feature = "native-host")]
-        if let Some(provider) = documentation.as_deref_mut()
-            && let Some(colors) = presentation.options.documentation_colors
-        {
-            let definition_active = locations
-                .as_deref()
-                .and_then(|provider| provider.keyboard_link(store, view))
-                .is_some();
-            focus_ids.extend(input_state.documentation.paint(
-                ui,
-                store,
-                view,
-                id,
-                &geometry,
-                appearance,
-                colors,
-                provider,
-                definition_active,
-            )?);
-        }
-        #[cfg(feature = "native-host")]
-        input_state.definition_link.paint(
-            ui,
-            store,
-            view,
-            &geometry,
-            &input_state.sticky,
-            &response,
-            presentation.options.word_wrap,
-            location_widget.as_ref().map(|widget| widget.token.clone()),
-            &mut locations,
-            presentation
-                .options
-                .location_colors
-                .map_or(appearance.foreground, |colors| colors.link),
-        )?;
         #[cfg(all(feature = "native-host", feature = "inspection"))]
         let documentation_geometry = input_state.documentation.geometry();
         #[cfg(all(feature = "native-host", feature = "inspection"))]

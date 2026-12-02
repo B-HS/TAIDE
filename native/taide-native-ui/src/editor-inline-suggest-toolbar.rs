@@ -43,6 +43,17 @@ pub const MORE_ACTIONS: &str = "More Actions...";
 const ACCEPT_KEY: &str = "Tab";
 const ACCEPT_WORD_MAC_KEY: &str = "\u{2318}\u{2192}";
 const ACCEPT_WORD_KEY: &str = "Ctrl+RightArrow";
+/// The [`crate::error_boundary::paint_point_at`] name inside the shown toolbar's paint.
+#[cfg(any(test, feature = "inspection"))]
+pub const PAINT_POINT: &str = "editor.inlineSuggestToolbar";
+
+/// What a click in the toolbar asks for, run after the paint stage finished: an inline
+/// suggestion command and whether to flip the window's "Always Show Toolbar" value.
+#[derive(Default)]
+pub(crate) struct Output {
+    pub command: Option<Command>,
+    pub toggle_always: bool,
+}
 
 #[derive(Clone, Copy, Default)]
 struct State {
@@ -263,7 +274,7 @@ fn frame(colors: Colors) -> Frame {
         .inner_margin(PADDING)
 }
 
-pub(crate) fn show(ui: &Ui, body: Id, request: Request<'_>) -> Option<Command> {
+pub(crate) fn show(ui: &Ui, body: Id, request: Request<'_>) -> Output {
     let mut state = load(ui, body);
     let now = ui.input(|input| input.time);
     let always = is_always_shown(ui.ctx());
@@ -279,7 +290,7 @@ pub(crate) fn show(ui: &Ui, body: Id, request: Request<'_>) -> Option<Command> {
     });
     let Some((line, caret)) = anchor else {
         store(ui, body, State::default());
-        return None;
+        return Output::default();
     };
     let pointer = ui.input(|input| input.pointer.hover_pos());
     let over_ghost = pointer.is_some_and(|position| {
@@ -332,7 +343,7 @@ pub(crate) fn show(ui: &Ui, body: Id, request: Request<'_>) -> Option<Command> {
         state.menu = None;
         state.session = None;
         store(ui, body, state);
-        return None;
+        return Output::default();
     }
     let left = match state.session {
         Some((session_line, left)) if always && session_line == line => left.min(caret.left()),
@@ -443,14 +454,16 @@ pub(crate) fn show(ui: &Ui, body: Id, request: Request<'_>) -> Option<Command> {
     } else {
         state.menu = None;
     }
-    if toggle_always {
-        toggle_always_shown(ui.ctx());
-    }
     if command.is_some() || toggle_always {
         state.menu_open = false;
     }
     store(ui, body, state);
-    command
+    #[cfg(any(test, feature = "inspection"))]
+    crate::error_boundary::paint_point_at(ui.ctx(), PAINT_POINT);
+    Output {
+        command,
+        toggle_always,
+    }
 }
 
 #[cfg(feature = "inspection")]

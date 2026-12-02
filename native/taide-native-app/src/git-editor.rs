@@ -3,9 +3,10 @@ use std::time::Instant;
 use eframe::egui::{self, Ui};
 use taide_model::error::AppResult;
 use taide_model::ids::{PaneId, ProjectId, TabId};
+use taide_model::locale::ResolvedLocale;
 use taide_native_editor::decoration::DecorationLayer;
 use taide_native_editor::document::{DocumentSnapshot, Edit, UndoGroup};
-use taide_native_editor::store::Transaction;
+use taide_native_editor::store::{EditorStore, Transaction};
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::command_registry::GitRun;
 use taide_native_ui::commands::ShellIntent;
@@ -478,30 +479,37 @@ impl NativeApplication {
     }
 }
 
+/// What a file editor's Git paint leaves for its host to apply: a gutter lane press and the
+/// hunk discard or conflict dialog answers.
+pub(crate) struct GitEditorPaint {
+    pressed: Option<u32>,
+    hunk_discard: Option<bool>,
+    conflict: Option<ConflictAction>,
+}
+
 impl AppSurfaces<'_> {
-    /// Draws a file editor's Git surfaces after the editor: the blame footer and overlay, gutter
-    /// lane presses and the hunk, conflict and compare dialogs.
-    pub(crate) fn show_git_editor(
-        &mut self,
+    /// Paints a file editor's Git surfaces after the editor: the blame footer and overlay, gutter
+    /// lane presses and the hunk and conflict dialogs. It only reads the editor store and Git
+    /// state; [`Self::apply_git_editor`] runs what it returns once the editor's paint stage
+    /// finished. [`None`] means Git has no appearance yet and draws nothing.
+    pub(crate) fn paint_git_editor(
         ui: &mut Ui,
-        frame: EditorFrame<'_>,
-        intents: &mut Vec<ShellIntent>,
-    ) -> AppResult<()> {
-        let git = self.git;
+        frame: &EditorFrame<'_>,
+        store: &EditorStore,
+        git: &State,
+        locale: &ResolvedLocale,
+    ) -> AppResult<Option<GitEditorPaint>> {
         let Some(appearance) = git.editors.appearance else {
-            return Ok(());
+            return Ok(None);
         };
-        let view =
-            self.store.views().get(frame.view).ok_or_else(|| {
-                editor_error(taide_native_editor::document::EditorError::NotFound)
-            })?;
-        let snapshot = self
-            .store
+        let view = store
+            .views()
+            .get(frame.view)
+            .ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?;
+        let snapshot = store
             .documents()
             .snapshot(view.document)
             .map_err(editor_error)?;
-        let head = view.selection.selections[view.selection.primary].head;
-        let cursor_line = snapshot.rope.byte_to_line(head) as u32 + 1;
         let line_count = snapshot.rope.len_lines() as u32;
         let editor = git
             .editors
@@ -552,26 +560,18 @@ impl AppSurfaces<'_> {
                 hunk_at(hunks, line).is_some()
             })
         };
-        if let Some(line) = pressed {
-            intents.push(ShellIntent::Git(Intent::EditorLanePress {
-                pane: frame.pane.clone(),
-                line,
-            }));
-        }
-        self.git_editors.push(ShownEditor {
-            project: frame.project.clone(),
-            pane: frame.pane.clone(),
-            tab: frame.tab.clone(),
-            path: frame.path.to_owned(),
-            cursor_line,
-        });
-        let Some(editor) = editor else {
-            return Ok(());
+        let mut painted = GitEditorPaint {
+            pressed,
+            hunk_discard: None,
+            conflict: None,
         };
-        let text = |key| presentation::message(self.locale, key, &[]);
+        let Some(editor) = editor else {
+            return Ok(Some(painted));
+        };
+        let text = |key| presentation::message(locale, key, &[]);
         let range = |key, start: u32, end: u32| {
             let (start, end) = (start.to_string(), end.to_string());
-            presentation::message(self.locale, key, &[("start", &start), ("end", &end)])
+            presentation::message(locale, key, &[("start", &start), ("end", &end)])
         };
         if let Some((start, end)) = editor.pending_hunk {
             let description = range("git.discardHunkDescription", start, end);
@@ -583,10 +583,7 @@ impl AppSurfaces<'_> {
                 &text("common.cancel"),
                 &[(&confirm, Variant::Default)],
             ) {
-                intents.push(ShellIntent::Git(Intent::ResolveHunkDiscard {
-                    pane: frame.pane.clone(),
-                    confirmed: index == 1,
-                }));
+                painted.hunk_discard = Some(index == 1);
             }
         }
         if let Some(region) = editor.conflicts.pending {
@@ -616,12 +613,65 @@ impl AppSurfaces<'_> {
                     (&current, Variant::Default),
                 ],
             ) {
-                intents.push(ShellIntent::Git(Intent::ResolveConflict {
-                    pane: frame.pane.clone(),
-                    action: actions[index],
-                }));
+                painted.conflict = Some(actions[index]);
             }
         }
+        Ok(Some(painted))
+    }
+
+    /// Runs what [`Self::paint_git_editor`] returned, keeps the editor's Git reads observed for
+    /// this frame and shows the conflict compare dialog, whose side editors write the editor store
+    /// and so draw outside the editor area boundary.
+    pub(crate) fn apply_git_editor(
+        &mut self,
+        context: &egui::Context,
+        frame: &EditorFrame<'_>,
+        painted: GitEditorPaint,
+        intents: &mut Vec<ShellIntent>,
+    ) -> AppResult<()> {
+        if let Some(line) = painted.pressed {
+            intents.push(ShellIntent::Git(Intent::EditorLanePress {
+                pane: frame.pane.clone(),
+                line,
+            }));
+        }
+        let view =
+            self.store.views().get(frame.view).ok_or_else(|| {
+                editor_error(taide_native_editor::document::EditorError::NotFound)
+            })?;
+        let snapshot = self
+            .store
+            .documents()
+            .snapshot(view.document)
+            .map_err(editor_error)?;
+        let head = view.selection.selections[view.selection.primary].head;
+        self.git_editors.push(ShownEditor {
+            project: frame.project.clone(),
+            pane: frame.pane.clone(),
+            tab: frame.tab.clone(),
+            path: frame.path.to_owned(),
+            cursor_line: snapshot.rope.byte_to_line(head) as u32 + 1,
+        });
+        if let Some(confirmed) = painted.hunk_discard {
+            intents.push(ShellIntent::Git(Intent::ResolveHunkDiscard {
+                pane: frame.pane.clone(),
+                confirmed,
+            }));
+        }
+        if let Some(action) = painted.conflict {
+            intents.push(ShellIntent::Git(Intent::ResolveConflict {
+                pane: frame.pane.clone(),
+                action,
+            }));
+        }
+        let git = self.git;
+        let Some(editor) = git
+            .editors
+            .get(frame.pane)
+            .filter(|editor| editor.path == frame.path && editor.tab == *frame.tab)
+        else {
+            return Ok(());
+        };
         if let Some(compare) = &editor.conflicts.compare
             && let Some(Ok(diff)) = git.cache.diff(
                 frame.project,
@@ -638,7 +688,7 @@ impl AppSurfaces<'_> {
                 },
             );
             let closed = self.show_conflict_compare(
-                ui.ctx(),
+                context,
                 (frame.project, frame.pane, &compare.owner, fetched_at),
                 &snapshot.metadata.language_id,
                 diff,

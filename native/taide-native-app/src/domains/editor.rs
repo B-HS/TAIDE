@@ -239,6 +239,9 @@ pub(crate) struct State {
     pub(crate) value_replacements: HashMap<ViewId, ValueReplacement>,
     pub(crate) colors: crate::editor_colors::State,
     pub(crate) editor_area: Option<EditorArea>,
+    /// How many times each pane's text editor tab content was remounted after its editor area
+    /// boundary caught a panic; it salts the ids the tab content's widgets keep egui state under.
+    pub(crate) document_mounts: HashMap<PaneId, u64>,
     pub(crate) message: taide_native_ui::editor_message::Messages,
     pub(crate) problems_paint: Option<ProblemsPaint>,
     #[cfg(target_os = "macos")]
@@ -5923,10 +5926,19 @@ impl EditorSurfaces for AppSurfaces<'_> {
 }
 
 impl AppSurfaces<'_> {
-    /// Closes the editor widget sessions of the pane's views (find, completion, AI edit and inline
-    /// suggestion, rename, code action menu, problem widget, peek, hover and signature), as a
-    /// remounted Monaco instance starts without them.
+    /// Closes the editor widget sessions of the pane's views (find, message, color picker,
+    /// replaced value outline, completion, AI edit and inline suggestion, rename, code action
+    /// menu, problem widget, peek, hover and signature), as a
+    /// remounted Monaco instance starts without them, and starts the pane's text editor tab content
+    /// over like a remounted `EditorPane`: its breadcrumb bar, Markdown split and widget egui state.
     fn close_pane_widgets(&mut self, pane: &PaneId) {
+        *self
+            .editor_state
+            .document_mounts
+            .entry(pane.clone())
+            .or_default() += 1;
+        self.editor_markdown.remount(pane);
+        self.breadcrumbs.remount(pane);
         let views = self
             .store
             .documents()
@@ -5938,6 +5950,8 @@ impl AppSurfaces<'_> {
         for view in views {
             self.editor_find.remove(&view);
             self.editor_state.message.remove(view);
+            self.editor_state.colors.discard(view);
+            self.editor_state.value_replacements.remove(&view);
             self.editor_completion.close(view);
             self.editor_completion.inline_edit.close(view);
             self.editor_completion.inline.close(view);
@@ -6091,8 +6105,87 @@ impl<'a> AppSurfaces<'a> {
     }
 }
 
+const DOCUMENT_MOUNT_SALT: &str = "native-document-mount";
+
+/// The breadcrumb bar's part of a text editor tab's paint stage, for
+/// [`taide_native_ui::error_boundary::inject_paint_panic_at`].
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const BREADCRUMBS_PAINT_POINT: &str = "breadcrumbs";
+/// The read-only, conflict and unicode banners' part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const BANNERS_PAINT_POINT: &str = "banners";
+/// The Markdown preview toggle and split's part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const MARKDOWN_TOOLBAR_PAINT_POINT: &str = "markdownToolbar";
+/// The Markdown preview's part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const MARKDOWN_PREVIEW_PAINT_POINT: &str = "markdownPreview";
+/// The Git footer, blame overlay, gutter lanes and hunk and conflict dialogs' part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const GIT_FOOTER_PAINT_POINT: &str = "gitFooter";
+/// The find widget's part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const FIND_WIDGET_PAINT_POINT: &str = "findWidget";
+/// The context menu's part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const CONTEXT_MENU_PAINT_POINT: &str = "contextMenu";
+/// The document highlight, unicode, link and replaced value decorations' part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const DECORATIONS_PAINT_POINT: &str = "decorations";
+/// The color picker's part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const COLOR_PICKER_PAINT_POINT: &str = "colorPicker";
+/// The editor message's part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const EDITOR_MESSAGE_PAINT_POINT: &str = "editorMessage";
+/// The link click and the unicode and link hover's part.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const LINK_HOVER_PAINT_POINT: &str = "linkHover";
+
 impl AppSurfaces<'_> {
+    /// A text editor tab content (File, Untitled, AppFile) in its pane's editor area boundary.
+    /// While the boundary shows its fallback, the fallback covers the whole tab content and no
+    /// input, chrome or body runs. Otherwise the content draws under ids salted with the pane's
+    /// mount count, so a retry after a caught panic mounts its widgets' egui state anew.
     pub(crate) fn show_document(
+        &mut self,
+        ui: &mut Ui,
+        pane: &PaneId,
+        tab: &Tab,
+        document: DocumentId,
+        path: Option<&str>,
+        intents: &mut Vec<ShellIntent>,
+    ) {
+        if let Some(area) = self.editor_state.editor_area
+            && taide_native_ui::error_boundary::is_fallback_shown(
+                ui.ctx(),
+                (
+                    taide_native_ui::error_boundary::Region::EditorArea,
+                    area.instance,
+                ),
+            )
+        {
+            let rect = ui.available_rect_before_wrap();
+            self.area_stage().paint(ui, rect, |_| ());
+            return;
+        }
+        let mount = self
+            .editor_state
+            .document_mounts
+            .get(pane)
+            .copied()
+            .unwrap_or_default();
+        let mut mounted =
+            ui.new_child(egui::UiBuilder::new().id_salt((DOCUMENT_MOUNT_SALT, mount)));
+        self.show_mounted_document(&mut mounted, pane, tab, document, path, intents);
+        ui.advance_cursor_after_rect(mounted.min_rect());
+    }
+
+    /// Runs a text editor tab content's pass: input (view attach, document edits, the body's
+    /// input stage) outside the boundary, the paint of the chrome parts and the body inside the
+    /// pane's editor area boundary, and their outputs only once every part finished. A part that
+    /// panics drops the pass's outputs; the shell then discards the pane's widget state.
+    fn show_mounted_document(
         &mut self,
         ui: &mut Ui,
         pane: &PaneId,
@@ -6122,55 +6215,81 @@ impl AppSurfaces<'_> {
                     .documents()
                     .snapshot(document)
                     .map_err(editor_error)?;
-                self.show_breadcrumbs(ui, pane, tab, view, &snapshot, intents)?;
+                let context = ui.ctx().clone();
+                let boundary = self
+                    .editor_state
+                    .editor_area
+                    .map(|area| (taide_native_ui::error_boundary::Region::EditorArea, area.instance))
+                    .ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?;
+                let Some(breadcrumbs) = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
+                    let painted = self.paint_breadcrumbs(ui, pane, tab, view, &snapshot);
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, BREADCRUMBS_PAINT_POINT);
+                    painted
+                }) else {
+                    return Ok(());
+                };
+                let breadcrumbs = breadcrumbs?;
                 let mut focus = Some(pane) == self.target
                     && self
                         .focused
                         .as_ref()
                         .is_none_or(|(old_pane, old_tab)| old_pane != pane || old_tab != &tab.id);
-                if path.is_some() {
-                    if snapshot.metadata.read_only {
-                        let key = if snapshot.metadata.lossy {
-                            "editor.readOnlyLossyEncoding"
-                        } else {
-                            "editor.readOnlyLargeFile"
-                        };
-                        ui.colored_label(
-                            self.banner_appearance.warning,
-                            presentation::message(self.locale, key, &[]),
-                        );
-                    }
-                    let variant = if self.store.has_disk_conflict(document).unwrap_or(false) {
-                        Some(BannerVariant::ChangedOnDisk)
-                    } else {
-                        self.restore_notices.get(&tab.id).copied()
-                    };
-                    if let Some(variant) = variant {
-                        let output = taide_native_ui::conflict_banner::show(
-                            ui,
-                            self.locale,
-                            self.banner_appearance,
-                            variant,
-                        );
-                        if let Some(action) = output.action {
-                            self.banner_actions.push((tab.id.clone(), action));
-                        }
-                    }
-                }
                 let body_tokens = self.editor_syntax.tokens(self.store, document);
                 let unicode_highlights = self.editor_state.unicode_highlight.display(self.store, document, body_tokens,
                     &self.editor_highlight_colors, ui.ctx(), Instant::now());
                 let detected_links = self.editor_state.links.display(self.store, view, body_tokens,
                     (self.editor.appearance.foreground, self.editor_highlight_colors.active_link), &self.services.tasks, ui.ctx(), Instant::now());
-                if let Some(command) = self.editor_state.unicode_highlight.show_banner(ui, document, self.locale, self.banner_appearance.warning) {
-                    self.editor_state.unicode_highlight.disable(ui.ctx().viewport_id(), command);
-                }
-                self.editor_markdown.toolbar(ui, pane, &snapshot.metadata.language_id,
-                    &presentation::message(self.locale, "editor.toggleMarkdownPreview", &[]));
-                let (editor_rect, _) = self.editor_markdown.regions(ui, pane,
-                    &snapshot.metadata.language_id,
-                    self.services.state.settings.read().resizer_thickness as f32,
-                    self.editor_markdown_colors.border);
+                let Some((banner_action, unicode_choice)) = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
+                    let mut banner_action = None;
+                    if path.is_some() {
+                        if snapshot.metadata.read_only {
+                            let key = if snapshot.metadata.lossy {
+                                "editor.readOnlyLossyEncoding"
+                            } else {
+                                "editor.readOnlyLargeFile"
+                            };
+                            ui.colored_label(
+                                self.banner_appearance.warning,
+                                presentation::message(self.locale, key, &[]),
+                            );
+                        }
+                        let variant = if self.store.has_disk_conflict(document).unwrap_or(false) {
+                            Some(BannerVariant::ChangedOnDisk)
+                        } else {
+                            self.restore_notices.get(&tab.id).copied()
+                        };
+                        if let Some(variant) = variant {
+                            banner_action = taide_native_ui::conflict_banner::show(
+                                ui,
+                                self.locale,
+                                self.banner_appearance,
+                                variant,
+                            )
+                            .action;
+                        }
+                    }
+                    let unicode_choice = self.editor_state.unicode_highlight.show_banner(ui, document, self.locale, self.banner_appearance.warning);
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, BANNERS_PAINT_POINT);
+                    (banner_action, unicode_choice)
+                }) else {
+                    return Ok(());
+                };
+                let resizer_thickness = self.services.state.settings.read().resizer_thickness as f32;
+                let Some(editor_rect) = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
+                    self.editor_markdown.toolbar(ui, pane, &snapshot.metadata.language_id,
+                        &presentation::message(self.locale, "editor.toggleMarkdownPreview", &[]));
+                    let (editor_rect, _) = self.editor_markdown.regions(ui, pane,
+                        &snapshot.metadata.language_id,
+                        resizer_thickness,
+                        self.editor_markdown_colors.border);
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, MARKDOWN_TOOLBAR_PAINT_POINT);
+                    editor_rect
+                }) else {
+                    return Ok(());
+                };
                 let (editor_rect, blame_footer) = crate::git_blame::split_footer(editor_rect, matches!(tab.kind, TabKind::File { .. }) && path.is_some());
                 let parent_ui = ui;
                 let mut editor_ui = parent_ui.new_child(egui::UiBuilder::new().id(parent_ui.id()).max_rect(editor_rect));
@@ -6498,7 +6617,7 @@ impl AppSurfaces<'_> {
                 }
                 let before_find = self.store.documents().snapshot(document).map_err(editor_error)?.revision;
                 let mut find_keymap_index = 0;
-                let find_output = taide_native_ui::editor_find_widget::show(ui, find, self.find_history, self.store, view, &compiler, rules, self.find_appearance, |ui, event, composing| {
+                let find_editor_focus = taide_native_ui::editor_find_widget::input(ui, find, self.find_history, self.store, view, &compiler, rules, |ui, event, composing| {
                     let index = crate::keymap::event_index(ui.ctx(), event, &mut find_keymap_index);
                     match self.terminal_views.route_find_keymap(
                         crate::keymap::Route {
@@ -6514,11 +6633,27 @@ impl AppSurfaces<'_> {
                 })
                     .map_err(|error| AppError::Internal(error.to_string()))?;
                 find_edited |= before_find != self.store.documents().snapshot(document).map_err(editor_error)?.revision;
+                let Some(find_output) = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
+                    let painted = taide_native_ui::editor_find_widget::paint(ui, find, self.store, view, &compiler, self.find_appearance, find_editor_focus);
+                    if let Ok(painted) = &painted && painted.reserved_height > 0.0 {
+                        ui.allocate_space(egui::vec2(ui.available_width(), painted.reserved_height));
+                    }
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, FIND_WIDGET_PAINT_POINT);
+                    painted
+                }) else {
+                    if edited || find_edited || self.changed_documents.contains_key(&document) {
+                        self.report_document_change(tab, document, view)?;
+                    }
+                    return Ok(());
+                };
+                let mut find_output = find_output.map_err(|error| AppError::Internal(error.to_string()))?;
+                taide_native_ui::editor_find_widget::apply_typing(find, self.find_history, self.store, view, &find_output.typing)
+                    .map_err(|error| AppError::Internal(error.to_string()))?;
+                let find_clicks = std::mem::take(&mut find_output.clicks);
                 focus |= find_output.request_editor_focus;
-                if find_output.focused { *self.focused = Some((pane.clone(), tab.id.clone())); }
                 editor_presentation.options.bracket_widget_focus = find_output.focused;
                 editor_presentation.options.overlay_widgets = find_output.rect.into_iter().chain(self.editor_state.message.painted(view).map(|painted| painted.node)).collect();
-                if find_output.reserved_height > 0.0 { ui.allocate_space(egui::vec2(ui.available_width(), find_output.reserved_height)); }
                 let find_decorations = find.decorations(&self.store.views().get(view).ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?.selection,
                     self.find_appearance.highlight, self.find_appearance.current_match, self.find_appearance.scope);
                 let scroll_decorations = find.scroll_decorations(self.editor_overview_colors);
@@ -6668,69 +6803,82 @@ impl AppSurfaces<'_> {
                     }
                     return Ok(());
                 };
-                let menu = crate::editor_context_menu::show(
-                    ui, self.store,
-                    taide_native_ui::editor_context_menu::Request {
-                        source: view, owner: view, response: &output.response, geometry: &output.geometry,
-                        keyboard_open: menu_keyboard_open, excluded: &[],
-                    },
-                    crate::editor_context_menu::Environment {
-                        project: editor_project, lsp: self.lsp, locale: Some(self.locale),
-                        overrides: preview_overrides.as_deref(), scope: self.scope, embedded: false,
-                    }, self.commands,
-                ).map_err(editor_error)?;
-                if menu.opened {
-                    *self.focused = Some((pane.clone(), tab.id.clone()));
-                    intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(pane.clone())));
+                let latest = self.store.documents().snapshot(document).map_err(editor_error)?;
+                let owner = self.store.views().get(view).ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?.key.clone();
+                self.editor_markdown.prepare(&context, pane, editor_project, &latest, self.services);
+                let markdown_preview = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
+                    let preview = self.editor_markdown.paint(parent_ui, pane, &owner, editor_project,
+                        &editor.appearance, self.editor_markdown_colors, self.locale);
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, MARKDOWN_PREVIEW_PAINT_POINT);
+                    preview
+                });
+                let git_frame = match (editor_project, path, blame_footer) {
+                    (Some(project), Some(path), Some(footer)) => Some(super::git::EditorFrame {
+                        project, pane, tab: &tab.id, path, view, footer: Some(footer), geometry: &output.geometry, response: &output.response,
+                        has_folding: editor_presentation.options.folding, font: editor.appearance.font.clone(),
+                    }),
+                    _ => None,
+                };
+                let git_painted = match (&markdown_preview, &git_frame) {
+                    (None, _) => None,
+                    (Some(_), None) => Some(Ok(None)),
+                    (Some(_), Some(frame)) => taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
+                        let painted = Self::paint_git_editor(parent_ui, frame, self.store, self.git, self.locale);
+                        #[cfg(any(test, feature = "inspection"))]
+                        taide_native_ui::error_boundary::paint_point_at(&context, GIT_FOOTER_PAINT_POINT);
+                        painted
+                    }),
+                };
+                let (Some(markdown_preview), Some(git_painted)) = (markdown_preview, git_painted) else {
+                    let is_edited = document_revision(self.store) != revision_before_editor;
+                    if is_edited || edited || find_edited || self.changed_documents.contains_key(&document) {
+                        self.report_document_change(tab, document, view)?;
+                    }
+                    return Ok(());
+                };
+                let git_painted = git_painted?;
+                if output.read_only_attempt
+                    && let Err(error) = self.editor_state.message.open(self.store, view, taide_native_ui::editor_message::READ_ONLY_EDITOR.to_owned())
+                {
+                    self.failure_log.warn(format!("native read-only message failed: {error:?}"));
                 }
-                self.commands.append(&mut location_commands);
-                self.commands.append(&mut documentation_host_commands);
-                self.commands.append(&mut completion_host_commands);
-                if matches!(tab.kind, TabKind::File { .. } | TabKind::Untitled { .. }) && let Some(project) = editor_project {
-                    self.commands.extend(output.formatting_inputs.into_iter().map(|input| HostCommand::Editor(Command::FormatEditorInput { project: project.clone(), source: view, owner: view, input })));
+                let menu_environment = crate::editor_context_menu::Environment {
+                    project: editor_project, lsp: self.lsp, locale: Some(self.locale),
+                    overrides: preview_overrides.as_deref(), scope: self.scope, embedded: false,
+                };
+                let menu_request = taide_native_ui::editor_context_menu::Request {
+                    source: view, owner: view, response: &output.response, geometry: &output.geometry,
+                    keyboard_open: menu_keyboard_open, excluded: &[],
+                };
+                crate::editor_context_menu::remember_body(ui.ctx(), &menu_request);
+                let mut menu_groups = crate::editor_context_menu::groups(ui.ctx(), &menu_environment).map_err(editor_error)?;
+                let menu_opening = taide_native_ui::editor_context_menu::open(ui, self.store, &menu_request, &mut menu_groups).map_err(editor_error)?;
+                if let Err(error) = self.editor_state.colors.prepare(ui, self.store, view) {
+                    self.failure_log.warn(format!("native color picker failed: {error:?}"));
                 }
-                if let Some(display) = &document_highlights { display.paint(ui, &output.geometry); }
-                if let Some(display) = &unicode_highlights { display.paint(ui, &output.geometry); }
-                if let Some(display) = &detected_links { display.paint(ui, &output.geometry); }
                 let now = Instant::now();
                 let revision = self.store.documents().snapshot(document).ok().map(|snapshot| snapshot.revision);
                 self.editor_state.value_replacements.retain(|owner, replacement| {
                     *owner != view || (now < replacement.until && Some(replacement.revision) == revision)
                 });
-                if let Some(replacement) = self.editor_state.value_replacements.get(&view) {
-                    if let Some(color) = self.editor_highlight_colors.value_replacement {
-                        for rect in output.geometry.range_rects(replacement.bytes.clone()) {
-                            ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(VALUE_REPLACEMENT_OUTLINE_WIDTH, color), egui::StrokeKind::Outside);
-                        }
-                    }
-                    ui.ctx().request_repaint_after(replacement.until.saturating_duration_since(now));
-                }
                 let picker_tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
                 let picker_colors = taide_native_ui::editor_color_picker::Colors {
                     background: self.editor_documentation_colors.background, foreground: self.editor_documentation_colors.foreground,
                     border: self.editor_documentation_colors.border,
                     button_background: picker_tokens.primary, button_foreground: picker_tokens.primary_foreground,
                 };
-                if let Err(error) = self.editor_state.colors.show(ui, self.store, view, &output.geometry, output.response.hovered(), picker_colors, Instant::now()) {
-                    self.failure_log.warn(format!("native color picker failed: {error:?}"));
-                }
-                if output.read_only_attempt
-                    && let Err(error) = self.editor_state.message.open(self.store, view, taide_native_ui::editor_message::READ_ONLY_EDITOR.to_owned())
-                {
-                    self.failure_log.warn(format!("native read-only message failed: {error:?}"));
-                }
-                self.editor_state.message.show(ui, self.store, view, &output.geometry, output.response.has_focus(), taide_native_ui::editor_message::Colors {
+                let message_colors = taide_native_ui::editor_message::Colors {
                     background: self.editor_code_action_colors.message_background,
                     foreground: self.editor_code_action_colors.message_foreground,
                     border: self.editor_code_action_colors.message_border,
-                });
+                };
                 let link_owner = self.store.views().get(view).map(|state| state.key.clone());
-                let clickable_links = detected_links.as_ref().filter(|_| ui.is_enabled() && output.response.hovered());
-                let mut opened_links = self.editor_state.links.input(ui, &output.geometry, clickable_links, view).into_iter().collect::<Vec<_>>();
+                let mut requested_links = Vec::new();
                 if ui.is_enabled() {
                     let requests = self.document_edits.extract_if(.., |(owner, edit)| owner == &tab.id && *edit == DocumentEdit::OpenLink).count();
                     if requests > 0 && let Some(display) = &detected_links {
-                        opened_links.extend(display.at_selection_ends(self.store));
+                        requested_links.extend(display.at_selection_ends(self.store));
                     }
                     let clipboard_edits = self.document_edits.extract_if(.., |(owner, edit)| {
                         owner == &tab.id && matches!(edit, DocumentEdit::PasteAsText | DocumentEdit::CopyWithSyntaxHighlighting)
@@ -6762,8 +6910,71 @@ impl AppSurfaces<'_> {
                         }));
                     }
                 }
+                let Some((menu, color_edit, clicked_link)) = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
+                    let menu = crate::editor_context_menu::paint(ui, self.store, menu_request, menu_opening, &mut menu_groups, &menu_environment);
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, CONTEXT_MENU_PAINT_POINT);
+                    if let Some(display) = &document_highlights { display.paint(ui, &output.geometry); }
+                    if let Some(display) = &unicode_highlights { display.paint(ui, &output.geometry); }
+                    if let Some(display) = &detected_links { display.paint(ui, &output.geometry); }
+                    if let Some(replacement) = self.editor_state.value_replacements.get(&view) {
+                        if let Some(color) = self.editor_highlight_colors.value_replacement {
+                            for rect in output.geometry.range_rects(replacement.bytes.clone()) {
+                                ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(VALUE_REPLACEMENT_OUTLINE_WIDTH, color), egui::StrokeKind::Outside);
+                            }
+                        }
+                        ui.ctx().request_repaint_after(replacement.until.saturating_duration_since(now));
+                    }
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, DECORATIONS_PAINT_POINT);
+                    let color_edit = self.editor_state.colors.paint(ui, self.store, view, &output.geometry, output.response.hovered(), picker_colors, now);
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, COLOR_PICKER_PAINT_POINT);
+                    self.editor_state.message.show(ui, self.store, view, &output.geometry, output.response.has_focus(), message_colors);
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, EDITOR_MESSAGE_PAINT_POINT);
+                    let clickable_links = detected_links.as_ref().filter(|_| ui.is_enabled() && output.response.hovered());
+                    let clicked_link = self.editor_state.links.input(ui, &output.geometry, clickable_links, view);
+                    if let Some(byte) = output.response.hover_pos().and_then(|point| output.geometry.content_byte_at(point)) {
+                        let unicode_hover = unicode_highlights.as_ref().and_then(|display| display.range_at(byte))
+                            .and_then(|range| self.store.documents().snapshot(document).ok()?.rope.get_byte_slice(range)?.chars().next())
+                            .and_then(|character| self.editor_state.unicode_highlight.hover(document, ui.ctx().viewport_id(), character));
+                        let link_hover = detected_links.as_ref().and_then(|display| display.hover_text(ui.ctx(), byte));
+                        let hovers = unicode_hover.into_iter().chain(link_hover).collect::<Vec<_>>();
+                        if !hovers.is_empty() {
+                            output.response.clone().on_hover_ui(|ui| { for text in hovers { ui.label(text); } });
+                        }
+                    }
+                    #[cfg(any(test, feature = "inspection"))]
+                    taide_native_ui::error_boundary::paint_point_at(&context, LINK_HOVER_PAINT_POINT);
+                    (menu, color_edit, clicked_link)
+                }) else {
+                    let is_edited = document_revision(self.store) != revision_before_editor;
+                    if is_edited || edited || find_edited || self.changed_documents.contains_key(&document) {
+                        self.report_document_change(tab, document, view)?;
+                    }
+                    return Ok(());
+                };
+                let (menu, menu_command) = menu.map_err(editor_error)?;
+                self.commands.extend(menu_command);
+                if menu.opened {
+                    *self.focused = Some((pane.clone(), tab.id.clone()));
+                    intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(pane.clone())));
+                }
+                self.commands.append(&mut location_commands);
+                self.commands.append(&mut documentation_host_commands);
+                self.commands.append(&mut completion_host_commands);
+                if matches!(tab.kind, TabKind::File { .. } | TabKind::Untitled { .. }) && let Some(project) = editor_project {
+                    self.commands.extend(output.formatting_inputs.into_iter().map(|input| HostCommand::Editor(Command::FormatEditorInput { project: project.clone(), source: view, owner: view, input })));
+                }
+                if let Err(error) = color_edit.and_then(|edit| match edit {
+                    Some(edit) => self.editor_state.colors.apply(&context, self.store, edit),
+                    None => Ok(()),
+                }) {
+                    self.failure_log.warn(format!("native color picker failed: {error:?}"));
+                }
                 if let Some(owner) = &link_owner {
-                    for url in opened_links {
+                    for url in clicked_link.into_iter().chain(requested_links) {
                         match crate::editor_links::reveal_own(self.store, view, &url) {
                             Ok(true) => {}
                             Ok(false) => { crate::editor_links::open(ui, &url, editor_project, owner, ui.ctx().viewport_id(), self.commands); }
@@ -6771,16 +6982,12 @@ impl AppSurfaces<'_> {
                         }
                     }
                 }
-                if let Some(byte) = output.response.hover_pos().and_then(|point| output.geometry.content_byte_at(point)) {
-                    let unicode_hover = unicode_highlights.as_ref().and_then(|display| display.range_at(byte))
-                        .and_then(|range| self.store.documents().snapshot(document).ok()?.rope.get_byte_slice(range)?.chars().next())
-                        .and_then(|character| self.editor_state.unicode_highlight.hover(document, ui.ctx().viewport_id(), character));
-                    let link_hover = detected_links.as_ref().and_then(|display| display.hover_text(ui.ctx(), byte));
-                    let hovers = unicode_hover.into_iter().chain(link_hover).collect::<Vec<_>>();
-                    if !hovers.is_empty() {
-                        output.response.clone().on_hover_ui(|ui| { for text in hovers { ui.label(text); } });
-                    }
-                }
+                if find_output.focused { *self.focused = Some((pane.clone(), tab.id.clone())); }
+                let before_find_clicks = document_revision(self.store);
+                let find = self.editor_find.entry(view).or_default();
+                taide_native_ui::editor_find_widget::apply(find, self.find_history, self.store, view, &compiler, rules, find_clicks)
+                    .map_err(|error| AppError::Internal(error.to_string()))?;
+                find_edited |= document_revision(self.store) != before_find_clicks;
                 inlay_consumer.observe(self.store, editor_project, view, view, output.rendered_lines.clone());
                 self.editor_view_state.observe(self.store, view, &tab.kind, &output.geometry);
                 code_lens_consumer.after(self.store, view, &output.code_lenses);
@@ -6846,15 +7053,19 @@ impl AppSurfaces<'_> {
                 for error in output.errors {
                     self.failure_log.warn(format!("native editor failed: {error:?}"));
                 }
-                let latest = self.store.documents().snapshot(document).map_err(editor_error)?;
-                let owner = &self.store.views().get(view).ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?.key;
-                self.editor_markdown.show(parent_ui, pane, owner, editor_project, &latest,
-                    &editor.appearance, self.editor_markdown_colors, self.locale, self.services, self.commands);
-                if let (Some(project), Some(path), Some(footer)) = (editor_project, path, blame_footer) {
-                    self.show_git_editor(parent_ui, super::git::EditorFrame {
-                        project, pane, tab: &tab.id, path, view, footer: Some(footer), geometry: &output.geometry, response: &output.response,
-                        has_folding: editor_presentation.options.folding, font: editor.appearance.font.clone(),
-                    }, intents)?;
+                self.apply_breadcrumbs(&context, pane, tab, &snapshot, breadcrumbs, intents);
+                if let Some(action) = banner_action {
+                    self.banner_actions.push((tab.id.clone(), action));
+                }
+                if let Some(choice) = unicode_choice {
+                    self.editor_state.unicode_highlight.apply_banner(context.viewport_id(), document, choice);
+                }
+                self.commands.extend(markdown_preview.commands);
+                for url in markdown_preview.urls {
+                    context.open_url(egui::OpenUrl::new_tab(url));
+                }
+                if let (Some(frame), Some(painted)) = (&git_frame, git_painted) {
+                    self.apply_git_editor(&context, frame, painted, intents)?;
                 }
                 Ok(())
             });
