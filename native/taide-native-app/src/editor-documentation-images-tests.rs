@@ -13,6 +13,7 @@ const HEIGHT: f32 = 20.0;
 const PIXELS: [u8; 8] = [255, 0, 0, 255, 0, 255, 0, 128];
 const NATURAL_SIZE: egui::Vec2 = egui::vec2(2.0, 1.0);
 const BYTE_LIMIT: usize = 4096;
+const HEADER_END: &[u8] = b"\r\n\r\n";
 
 struct Sink;
 impl EventSink for Sink {
@@ -305,6 +306,16 @@ async fn 실제_도움말_이미지는_root_격리와_중복_표시_닫힘_및_p
     drained(&fixture.services.tasks).await;
 }
 
+async fn read_request_head(stream: &mut tokio::net::TcpStream) {
+    let mut head = Vec::new();
+    let mut byte = [0];
+    while !head.ends_with(HEADER_END) {
+        stream.read_exact(&mut byte).await.unwrap();
+        head.push(byte[0]);
+        assert!(head.len() < BYTE_LIMIT);
+    }
+}
+
 #[tokio::test]
 async fn 실제_http_도움말_이미지는_픽셀을_표시하고_닫힌_응답대기를_취소한다() {
     let fixture = Fixture::new();
@@ -314,8 +325,7 @@ async fn 실제_http_도움말_이미지는_픽셀을_표시하고_닫힌_응답
     let signal = pending.clone();
     let server = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
-        let mut request = [0; BYTE_LIMIT];
-        stream.read(&mut request).await.unwrap();
+        read_request_head(&mut stream).await;
         let bytes = png();
         stream
             .write_all(
@@ -330,8 +340,9 @@ async fn 실제_http_도움말_이미지는_픽셀을_표시하고_닫힌_응답
         stream.write_all(&bytes).await.unwrap();
         drop(stream);
         let (mut stream, _) = listener.accept().await.unwrap();
-        stream.read(&mut request).await.unwrap();
+        read_request_head(&mut stream).await;
         signal.notify_one();
+        let mut request = [0; BYTE_LIMIT];
         assert_eq!(
             tokio::time::timeout(DEADLINE, stream.read(&mut request))
                 .await

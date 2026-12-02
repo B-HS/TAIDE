@@ -8,8 +8,10 @@ const GENERATOR = '`docs/utils/2026-11-10-html-web-data.mjs` (then `cargo fmt`)'
 const SOURCE = '`vscode-html-languageservice` bundled in `monaco-editor` 0.56.0'
 const LICENSE = '(MIT, Copyright (c) Microsoft Corporation)'
 const ASCII = /^[\x00-\x7f]*$/
+const INVISIBLE_CHARACTERS = /[\u{ad}\u{200b}\u{2060}]/gu
 
-const literal = (value) => rustLiteral(value)
+const escapeInvisible = (character) => `\\u{${character.codePointAt(0).toString(16)}}`
+const literal = (value) => rustLiteral(value).replace(INVISIBLE_CHARACTERS, escapeInvisible)
 const optional = (value) => (value === undefined || value === null ? 'None' : `Some(${literal(value)})`)
 const markdown = (item) => generateDocumentation(item, undefined, true)?.value
 

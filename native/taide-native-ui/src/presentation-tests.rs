@@ -2,6 +2,113 @@ use super::*;
 
 const PREVIOUS_EGUI_BODY_SIZE: f32 = 12.5;
 const CSS_BODY_SIZE: f32 = 13.0;
+const THEME_COLOR: &str = "#102030";
+const MALFORMED_COLOR: &str = "red";
+const ROOT_TAB_BORDER: Color32 = Color32::from_rgb(0x31, 0x32, 0x44);
+const ROOT_FIRST_LANE: Color32 = Color32::from_rgb(0xf5, 0xe0, 0xdc);
+const REMOTE_REQUIRED_SHELL_TOKENS: [&str; 11] = [
+    "app.background",
+    "app.foreground",
+    "appSidebar.background",
+    "appSidebar.iconDefault",
+    "app.border",
+    "app.focusBorder",
+    "tabBar.tabActiveBackground",
+    "tabBar.tabInactiveBackground",
+    "tabBar.tabActiveIndicator",
+    "editor.background",
+    "editor.foreground",
+];
+
+fn synthetic_theme<'a>(colors: impl IntoIterator<Item = (&'a str, &'a str)>) -> ResolvedTheme {
+    let colors: serde_json::Map<String, serde_json::Value> = colors
+        .into_iter()
+        .map(|(key, value)| (key.into(), value.into()))
+        .collect();
+    serde_json::from_value(serde_json::json!({
+        "id": "synthetic",
+        "name": "synthetic",
+        "type": "dark",
+        "colors": colors,
+        "syntax": {},
+        "terminal": {}
+    }))
+    .unwrap()
+}
+
+fn root_default_fields(colors: &ShellColors) -> Vec<Color32> {
+    let rail = colors.rail;
+    [
+        rail.accent,
+        rail.item_hover,
+        rail.item_active,
+        rail.agent_working,
+        rail.agent_awaiting,
+        rail.agent_idle,
+        rail.agent_unknown,
+        colors.tab_border,
+        colors.drop_target,
+    ]
+    .into_iter()
+    .chain(rail.lanes)
+    .collect()
+}
+
+#[test]
+fn shell_colors는_동결뒤_추가된_색이_없을때만_root_기본색을_쓴다() {
+    let theme_color = parse_color(THEME_COLOR, "synthetic").unwrap();
+    let partial = synthetic_theme(REMOTE_REQUIRED_SHELL_TOKENS.map(|key| (key, THEME_COLOR)));
+    let colors = shell_colors(&partial).unwrap();
+    let root_defaults: Vec<_> = ROOT_DEFAULT_COLORS
+        .iter()
+        .map(|(key, value)| parse_color(value, key).unwrap())
+        .collect();
+    assert_eq!(root_default_fields(&colors), root_defaults);
+    assert_eq!(colors.tab_border, ROOT_TAB_BORDER);
+    assert_eq!(colors.rail.lanes[0], ROOT_FIRST_LANE);
+    for required in [
+        colors.background,
+        colors.foreground,
+        colors.sidebar,
+        colors.muted,
+        colors.border,
+        colors.focus_border,
+        colors.active_tab,
+        colors.inactive_tab,
+        colors.active_indicator,
+        colors.editor_background,
+        colors.editor_foreground,
+    ] {
+        assert_eq!(required, theme_color);
+    }
+
+    let complete = synthetic_theme(
+        REMOTE_REQUIRED_SHELL_TOKENS
+            .into_iter()
+            .chain(ROOT_DEFAULT_COLORS.iter().map(|(key, _)| *key))
+            .map(|key| (key, THEME_COLOR)),
+    );
+    let colors = shell_colors(&complete).unwrap();
+    assert!(
+        root_default_fields(&colors)
+            .into_iter()
+            .all(|color| color == theme_color)
+    );
+
+    let malformed = synthetic_theme(
+        REMOTE_REQUIRED_SHELL_TOKENS
+            .map(|key| (key, THEME_COLOR))
+            .into_iter()
+            .chain([("tabBar.tabBorder", MALFORMED_COLOR)]),
+    );
+    assert!(shell_colors(&malformed).is_err());
+    let missing_required = synthetic_theme(
+        REMOTE_REQUIRED_SHELL_TOKENS[1..]
+            .iter()
+            .map(|key| (*key, THEME_COLOR)),
+    );
+    assert!(shell_colors(&missing_required).is_err());
+}
 
 #[test]
 fn apply_text_styles는_모든_테마_style의_body를_원본_본문_13px_비례_글꼴로_둔다() {
