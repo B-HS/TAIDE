@@ -33,7 +33,7 @@
 | remote-web `cargo check --target wasm32-unknown-unknown --lib` | 통과 |
 | 같은 명령 `--features canvas` | 통과 |
 
-실행하지 않은 것: 테스트 실행(병합 게이트). wave 1 lane의 첫 병합 게이트가 이 변경을 함께 검증하고, 그 통과 뒤에 푸시합니다.
+병합 게이트(커밋 `a14819f0`, `nice -n 10 bash docs/utils/2026-11-03-native-merge-gate.sh /Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203a`, lane 4개가 빌드하는 중에 실행): 모든 단계 종료 코드 0. 앱 1733·inspection 18·UI 838·editor 491(무시 1)·syntax 187(무시 3)·terminal 40·공용 crate 480 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과. 통과 수는 이동 전 마지막 게이트(`8edd2039`, `gate-1201g`)와 같습니다. 통과 뒤 푸시했습니다.
 
 ## 3. rhwp manifest의 예제 선언
 
