@@ -160,6 +160,7 @@ impl Provider for Preview {
         _: ViewId,
         rect: Rect,
         focus: bool,
+        _: Option<taide_native_ui::editor_surface::JoinedBoundary>,
     ) -> Result<Vec<Id>, EditorError> {
         let mut ui = ui.new_child(
             egui::UiBuilder::new()

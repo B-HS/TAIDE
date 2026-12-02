@@ -1241,3 +1241,345 @@ fn 실제_app은_탐색기_그리기_중간_panic을_사이드바_패널만_fall
         alert(output).is_none() && node_rect(output, RIGHT_FILE, explorer_panel()).is_some()
     });
 }
+
+const SCSS_NEW_NAME: &str = "$space";
+const SCSS_SPACED: &str = "$space: 1; .a { margin: $space; }\n";
+const SCSS_REFERENCES: usize = 2;
+
+fn scss_view(application: &NativeApplication, panes: &Ids) -> Option<ViewId> {
+    let document = application
+        .files
+        .iter()
+        .find(|(path, _)| path.ends_with(SCSS_FILE))?
+        .1
+        .id;
+    application
+        .store
+        .views()
+        .for_document(document)
+        .find(|view| view.key.tab == panes.left)
+        .map(|view| view.id)
+}
+
+fn scss_text(application: &NativeApplication, view: ViewId) -> String {
+    let document = application.store.views().get(view).unwrap().document;
+    application
+        .store
+        .documents()
+        .snapshot(document)
+        .unwrap()
+        .rope
+        .to_string()
+}
+
+fn scss_editor_ready(name: &str) -> (Panes, ViewId, egui::Rect) {
+    let mut panes = panes_at(
+        name,
+        |root| {
+            let path = root.join(SCSS_FILE);
+            std::fs::write(&path, SCSS_SOURCE).unwrap();
+            TabKind::File {
+                path: path.to_str().unwrap().to_owned(),
+            }
+        },
+        |_| {},
+    );
+    let context = panes.context.clone();
+    let application = panes.fixture.application.as_mut().unwrap();
+    step_until(application, &context, "editors", |application, _| {
+        scss_view(application, &panes.ids).is_some_and(|view| body_rect(&context, view).is_some())
+            && right_ready(&context, application, &panes.ids)
+    });
+    let view = scss_view(application, &panes.ids).unwrap();
+    let body = body_rect(&context, view).unwrap();
+    let usage = SCSS_SOURCE.rfind(SCSS_RENAMED).unwrap() + 1;
+    focus_scss_usage(application, &context, view, usage);
+    (panes, view, body)
+}
+
+fn focus_scss_usage(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    view: ViewId,
+    usage: usize,
+) {
+    let state = application.store.views().get(view).unwrap().clone();
+    application
+        .store
+        .set_view_state(
+            view,
+            taide_native_editor::view::SelectionSet {
+                primary: 0,
+                selections: vec![taide_native_editor::view::Selection {
+                    anchor: usage,
+                    head: usage,
+                }],
+            },
+            state.scroll,
+            state.folds,
+        )
+        .unwrap();
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    step(application, context, Vec::new());
+}
+
+fn open_scss_rename(application: &mut NativeApplication, context: &egui::Context) {
+    step(
+        application,
+        context,
+        crate::application::inlay_hints_tests::key(egui::Key::F2, egui::Modifiers::NONE),
+    );
+    step_until(application, context, "rename prepared", |application, _| {
+        application
+            .editor_rename
+            .state
+            .prepared()
+            .is_some_and(|(_, prepared)| prepared.name == SCSS_RENAMED)
+    });
+    step(application, context, Vec::new());
+}
+
+fn scss_rename_accept() -> Vec<egui::Event> {
+    std::iter::once(egui::Event::Text(SCSS_NEW_NAME.into()))
+        .chain(crate::application::inlay_hints_tests::key(
+            egui::Key::Enter,
+            egui::Modifiers::NONE,
+        ))
+        .collect()
+}
+
+#[test]
+fn 실제_app은_이름_바꾸기_입력_그리기_panic에서_그_pass의_수락을_버리고_그_pane만_fallback으로_바꾸며_재시도_뒤_다시_연_입력의_수락은_적용한다()
+ {
+    let (mut panes, view, left_body) = scss_editor_ready("rename-effect");
+    let context = panes.context.clone();
+    let application = panes.fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.ids.panes[0]);
+    open_scss_rename(application, &context);
+
+    taide_native_ui::error_boundary::inject_paint_panic_at(
+        &context,
+        Region::EditorArea,
+        left_pane,
+        taide_native_ui::editor_rename::PAINT_POINT,
+    );
+    let output = step(application, &context, scss_rename_accept());
+    assert_left_fallback(
+        application,
+        &context,
+        &output,
+        &panes.ids,
+        left_body.center(),
+    );
+    assert!(application.editor_rename.state.prepared().is_none());
+    for _ in 0..SETTLE_FRAMES {
+        step(application, &context, Vec::new());
+        assert_eq!(scss_text(application, view), SCSS_SOURCE);
+    }
+
+    retry(application, &context);
+    step_until(application, &context, "remount", |_, output| {
+        alert(output).is_none() && body_rect(&context, view).is_some()
+    });
+    for _ in 0..SETTLE_FRAMES {
+        step(application, &context, Vec::new());
+        assert!(application.editor_rename.state.prepared().is_none());
+    }
+    assert_eq!(scss_text(application, view), SCSS_SOURCE);
+
+    let usage = SCSS_SOURCE.rfind(SCSS_RENAMED).unwrap() + 1;
+    focus_scss_usage(application, &context, view, usage);
+    open_scss_rename(application, &context);
+    step(application, &context, scss_rename_accept());
+    step_until(application, &context, "rename applied", |application, _| {
+        scss_text(application, view) == SCSS_SPACED
+    });
+}
+
+#[test]
+fn 실제_app은_peek_내장_편집기_그리기_panic을_그_pane만_fallback으로_바꾸고_peek를_닫으며_재시도로_본문을_새로_mount한다()
+ {
+    use taide_native_editor::symbol_locations::{Command, Kind, Mode};
+    let (mut panes, view, left_body) = scss_editor_ready("peek");
+    let context = panes.context.clone();
+    let application = panes.fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.ids.panes[0]);
+    application.document_edits.push((
+        panes.ids.left.clone(),
+        DocumentEdit::Location(Command::Request {
+            kind: Kind::References,
+            mode: Mode::Peek,
+        }),
+    ));
+    let preview_of = |application: &NativeApplication| {
+        application
+            .editor_locations
+            .current(view)
+            .filter(|session| {
+                session
+                    .model
+                    .as_ref()
+                    .is_some_and(|model| model.targets().len() == SCSS_REFERENCES)
+            })
+            .and_then(|session| session.preview)
+    };
+    step_until(application, &context, "peek preview", |application, _| {
+        preview_of(application).is_some_and(|preview| body_rect(&context, preview).is_some())
+    });
+    let preview = preview_of(application).unwrap();
+    let preview_body = body_rect(&context, preview).unwrap();
+    assert!(left_body.contains(preview_body.center()));
+
+    taide_native_ui::error_boundary::inject_paint_panic_at(
+        &context,
+        Region::EditorArea,
+        left_pane,
+        taide_native_ui::editor_surface::NESTED_PAINT_POINT,
+    );
+    let output = step(application, &context, Vec::new());
+    assert_left_fallback(
+        application,
+        &context,
+        &output,
+        &panes.ids,
+        preview_body.center(),
+    );
+    assert!(application.editor_locations.current(view).is_none());
+    assert_eq!(scss_text(application, view), SCSS_SOURCE);
+
+    retry(application, &context);
+    step_until(application, &context, "remount", |_, output| {
+        alert(output).is_none() && body_rect(&context, view).is_some()
+    });
+    for _ in 0..SETTLE_FRAMES {
+        step(application, &context, Vec::new());
+        assert!(application.editor_locations.current(view).is_none());
+    }
+    assert_eq!(scss_text(application, view), SCSS_SOURCE);
+}
+
+const SCSS_PROPERTY: &str = "margin";
+const SCSS_PROPERTY_PREFIX: &str = "mar";
+
+fn scss_completion_open(application: &NativeApplication, view: ViewId) -> bool {
+    application
+        .editor_completion
+        .request(&application.store, view)
+        .is_some()
+}
+
+fn scss_hover_open(application: &NativeApplication, view: ViewId) -> bool {
+    application
+        .editor_documentation
+        .request(
+            &application.store,
+            view,
+            crate::editor_documentation::Kind::Hover,
+        )
+        .is_some()
+}
+
+fn assert_scss_widget_panic(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    panes: &Ids,
+    view: ViewId,
+    inside: egui::Pos2,
+    point: &'static str,
+    is_open: fn(&NativeApplication, ViewId) -> bool,
+) {
+    taide_native_ui::error_boundary::inject_paint_panic_at(
+        context,
+        Region::EditorArea,
+        egui::Id::new(&panes.panes[0]),
+        point,
+    );
+    let output = step(application, context, Vec::new());
+    assert_left_fallback(application, context, &output, panes, inside);
+    assert!(!is_open(application, view));
+    assert_eq!(scss_text(application, view), SCSS_SOURCE);
+
+    retry(application, context);
+    step_until(application, context, "remount", |_, output| {
+        alert(output).is_none() && body_rect(context, view).is_some()
+    });
+    for _ in 0..SETTLE_FRAMES {
+        step(application, context, Vec::new());
+        assert!(!is_open(application, view));
+    }
+    assert_eq!(scss_text(application, view), SCSS_SOURCE);
+}
+
+#[test]
+fn 실제_app은_완성_목록_그리기_panic을_그_pane만_fallback으로_바꾸고_문서를_유지하며_재시도_뒤_목록을_다시_열지_않는다()
+ {
+    let (mut panes, view, left_body) = scss_editor_ready("completion-list");
+    let context = panes.context.clone();
+    let application = panes.fixture.application.as_mut().unwrap();
+    let property = SCSS_SOURCE.find(SCSS_PROPERTY).unwrap() + SCSS_PROPERTY_PREFIX.len();
+    focus_scss_usage(application, &context, view, property);
+    application.document_edits.push((
+        panes.ids.left.clone(),
+        DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
+    ));
+    step_until(
+        application,
+        &context,
+        "completion list",
+        |application, _| {
+            scss_completion_open(application, view)
+                && !application
+                    .editor_completion
+                    .pending(&application.store, view)
+        },
+    );
+    step(application, &context, Vec::new());
+    assert!(scss_completion_open(application, view));
+
+    assert_scss_widget_panic(
+        application,
+        &context,
+        &panes.ids,
+        view,
+        left_body.center(),
+        taide_native_ui::editor_completion::PAINT_POINT,
+        scss_completion_open,
+    );
+}
+
+#[test]
+fn 실제_app은_hover_그리기_panic을_그_pane만_fallback으로_바꾸고_문서를_유지하며_재시도_뒤_hover를_다시_열지_않는다()
+ {
+    let (mut panes, view, left_body) = scss_editor_ready("hover");
+    let context = panes.context.clone();
+    let application = panes.fixture.application.as_mut().unwrap();
+    let property = SCSS_SOURCE.find(SCSS_PROPERTY).unwrap() + 1;
+    focus_scss_usage(application, &context, view, property);
+    application.document_edits.push((
+        panes.ids.left.clone(),
+        DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
+    ));
+    step_until(application, &context, "hover contents", |application, _| {
+        application
+            .editor_documentation
+            .payload(
+                &application.store,
+                view,
+                crate::editor_documentation::Kind::Hover,
+            )
+            .is_some()
+    });
+    step(application, &context, Vec::new());
+    assert!(scss_hover_open(application, view));
+
+    assert_scss_widget_panic(
+        application,
+        &context,
+        &panes.ids,
+        view,
+        left_body.center(),
+        taide_native_ui::editor_documentation::PAINT_POINT,
+        scss_hover_open,
+    );
+}

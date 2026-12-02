@@ -698,7 +698,7 @@ fn 실제_preview의_직렬_본문_명령과_저장은_대상_문서와_포커�
                     code_action_colors: None,
                 };
                 provider
-                    .render_preview(&mut ui, store, view, rect, false)
+                    .render_preview(&mut ui, store, view, rect, false, None)
                     .unwrap();
             },
         );
@@ -1232,5 +1232,207 @@ fn peek_인계는_대상_뷰와_미리보기를_보존하고_프로젝트_종료
         assert!(state.pending_peeks.is_empty(), "{case}");
         assert!(store.views().get(preview).is_none(), "{case}");
         assert!(store.views().get(destination).is_some());
+    }
+}
+
+#[test]
+fn 실제_preview_그리기_panic은_그_pass의_그리기_출력을_버리고_입력한_대상_문서_변경은_보고한다() {
+    use eframe::egui::{Color32, Context, Event, FontId, Id, Pos2, RawInput, Rect, vec2};
+    use taide_native_ui::editor_locations::Provider as _;
+    use taide_native_ui::editor_surface::{
+        EditorAppearance, EditorPresentation, JoinedBoundary, NESTED_PAINT_POINT, NativeEditor,
+    };
+    use taide_native_ui::error_boundary::{Region, inject_paint_panic_at, is_fallback_shown};
+    const FONT_SIZE: f32 = 14.0;
+    const LINE_HEIGHT: f32 = 20.0;
+    const HORIZONTAL_PADDING: f32 = 8.0;
+    const SCREEN: eframe::egui::Vec2 = vec2(640.0, 480.0);
+    const TYPED: &str = "x";
+    let (mut store, _, view) = fixture();
+    let path = "/synthetic/target.rs";
+    let target_document = store.open_file(path.into(), file(path)).unwrap();
+    let identity = provider(1);
+    let providers = HashSet::from([identity]);
+    let mut state = State::default();
+    let request = state
+        .begin(
+            ProjectId::new(),
+            &store,
+            view,
+            Kind::References,
+            Mode::Peek,
+            providers.clone(),
+            None,
+        )
+        .unwrap();
+    state
+        .accept(
+            &request,
+            &store,
+            providers,
+            Ok(Response {
+                groups: vec![Group {
+                    provider: identity,
+                    targets: vec![Target::from_location(lsp_types::Location::new(
+                        taide_lsp::service::workspace_folder_uri(path)
+                            .parse()
+                            .unwrap(),
+                        lsp_types::Range::new(Position::new(1, 4), Position::new(1, 10)),
+                    ))],
+                }],
+            }),
+        )
+        .unwrap();
+    state.show(view);
+    let editor = NativeEditor {
+        appearance: EditorAppearance {
+            font: FontId::monospace(FONT_SIZE),
+            line_height: LINE_HEIGHT,
+            horizontal_padding: HORIZONTAL_PADDING,
+            background: Color32::BLACK,
+            foreground: Color32::WHITE,
+            muted: Color32::GRAY,
+            selection: Color32::BLUE,
+            cursor: Color32::WHITE,
+            current_line: Color32::DARK_GRAY,
+            line_numbers: true,
+            indent: "    ".into(),
+        },
+    };
+    let color = Color32::GRAY;
+    let mut presentation = EditorPresentation::default();
+    presentation.options.location_colors = Some(taide_native_ui::editor_locations::Colors {
+        border: color,
+        background: color,
+        heading_background: color,
+        heading: color,
+        detail: color,
+        tree_background: color,
+        selection_background: color,
+        selection_foreground: color,
+        highlight: color,
+        highlight_border: color,
+        link: color,
+    });
+    let models = crate::peek_models::Models::default();
+    let scope = taide_native_ui::shell::WindowScope::Main;
+    let context = Context::default();
+    let frame = |events: Vec<Event>,
+                 boundary: Option<JoinedBoundary>,
+                 state: &mut State,
+                 store: &mut EditorStore| {
+        let mut commands = Vec::new();
+        let mut changed = HashMap::new();
+        let mut focus_targets = Vec::new();
+        let mut shown_lines = Vec::new();
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let rect = ui.available_rect_before_wrap();
+                let mut provider = Provider {
+                    state: &mut *state,
+                    models: &models,
+                    project: None,
+                    lsp: None,
+                    symbols: None,
+                    folding: None,
+                    diagnostics: None,
+                    layout: None,
+                    scope: &scope,
+                    commands: &mut commands,
+                    viewport: context.viewport_id(),
+                    editor: &editor,
+                    indentation: crate::presentation_refresh::indent_configuration(
+                        &taide_model::settings::Settings::default(),
+                    ),
+                    presentation: &presentation,
+                    tokens: None,
+                    hover_tokens: None,
+                    shown_lines: &mut shown_lines,
+                    changed: &mut changed,
+                    overrides: None,
+                    focus_targets: &mut focus_targets,
+                    find_history: None,
+                    find_appearance: None,
+                    documentation: None,
+                    completion: None,
+                    highlights: None,
+                    inlay_hints: None,
+                    code_lenses: None,
+                    selection_ranges: None,
+                    rename: None,
+                    code_actions: None,
+                    code_action_colors: None,
+                };
+                provider
+                    .render_preview(ui, store, view, rect, false, boundary)
+                    .unwrap();
+            },
+        );
+        output.textures_delta.clear();
+        (commands, changed, focus_targets, shown_lines)
+    };
+    let (_, _, focus_targets, shown_lines) = frame(Vec::new(), None, &mut state, &mut store);
+    let preview = state.current(view).unwrap().preview.unwrap();
+    assert!(!shown_lines.is_empty());
+    let body = focus_targets
+        .iter()
+        .find(|(_, owner)| *owner == preview)
+        .unwrap()
+        .0;
+    for point in [NESTED_PAINT_POINT, PREVIEW_MATCH_PAINT_POINT] {
+        let current = store.views().get(preview).unwrap().clone();
+        store
+            .set_view_state(
+                preview,
+                SelectionSet {
+                    primary: 0,
+                    selections: vec![Selection { anchor: 0, head: 0 }],
+                },
+                current.scroll,
+                current.folds,
+            )
+            .unwrap();
+        context.memory_mut(|memory| memory.request_focus(body));
+        let before = store
+            .documents()
+            .snapshot(target_document)
+            .unwrap()
+            .rope
+            .to_string();
+        let instance = Id::new(point);
+        inject_paint_panic_at(&context, Region::EditorArea, instance, point);
+        let (commands, changed, focus_targets, shown_lines) = frame(
+            vec![Event::Text(TYPED.into())],
+            Some(JoinedBoundary { instance }),
+            &mut state,
+            &mut store,
+        );
+        assert!(
+            is_fallback_shown(&context, (Region::EditorArea, instance)),
+            "{point}"
+        );
+        assert_eq!(
+            store
+                .documents()
+                .snapshot(target_document)
+                .unwrap()
+                .rope
+                .to_string(),
+            format!("{TYPED}{before}"),
+            "{point}"
+        );
+        assert_eq!(
+            changed,
+            HashMap::from([(target_document, preview)]),
+            "{point}"
+        );
+        assert!(commands.is_empty(), "{point}");
+        assert!(focus_targets.is_empty(), "{point}");
+        assert!(shown_lines.is_empty(), "{point}");
     }
 }
