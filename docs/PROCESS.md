@@ -18,11 +18,11 @@
     - [ ] boundary-popups: 텍스트 편집기 peek·popup 그리기를 그리기 단계로(`taide-native-ui/src/editor_surface.rs` 적용 단계 위젯)
     - [ ] boundary-chrome: 텍스트 편집기 주변 chrome과 탭 내용 전체 fallback(`taide-native-app/src/domains/editor.rs` `show_document`)
     - [ ] boundary-diff: Diff·ClaudeDiff 탭과 파일 이력 diff 본문(`taide-native-ui/src/diff-view.rs`, `taide-native-app/src/domains/git.rs`)
-    - [ ] structure-a3: 31-A3 `include!` 테스트 복제 제거
+    - [x] structure-a3: 31-A3 `include!` 테스트 복제 제거 — lane `1a5894f3`, 병합 `036139e1`, 리뷰 pass, 충돌 없음. 앱·UI가 서로의 소스를 끌어오던 8곳이 0곳, 대상 검사 87건 중 중복 19건은 UI 한 곳만 남기고 62건은 UI로 이동, 앱 전용 의존 6건은 앱에 유지. 고아 파일 18개는 메인이 lane 브랜치에서 `git rm`. 게이트 `gate-1203d`: 앱 1652(−81)·inspection 18·UI 900(+62)·editor 491·syntax 187·terminal 40·공용 crate 480 통과, 실패 0. worktree·브랜치·target(10.6GiB) 회수. QA `docs/quality-assurance/2026-12-03-native-lane-structure-a3-include-tests.md`
 - [ ] wave 1 병합(lane마다 `--no-ff` 병합 → 병합 게이트 → 푸시), shell-12·commands-ui-82 판정 갱신
 - [x] 31-A4 fork 위치 정리(2026-12-03, 메인 작업 트리. 디렉터리 이동은 Git 작업이라 메인이 직접 함): fork 8개를 `native/vendor/`로, LSP mock 소스를 앱 `examples/`로, 문서 자산 폴더 1개 삭제. lockfile 변경 없음(`cargo metadata --locked` 10개 통과), 앱·UI·터미널 `cargo check --all-targets`와 remote-web Wasm check 2종 통과. rhwp manifest의 없는 예제 선언 1건 삭제(새 위치에서 Cargo가 오류로 처리). 병합 게이트 `gate-1203a` 통과(앱 1733·inspection 18·UI 838·editor 491·syntax 187·terminal 40·공용 crate 480, 실패 0, 이동 전과 같은 수) 뒤 `a14819f0` 푸시. 결정 `docs/acknowledge/2026-12-03-native-vendored-fork-layout.md`, 검증 `docs/quality-assurance/2026-12-03-native-structure-a4-fork-layout.md`
 - [ ] wave 2: editor-95 남은 연결(git diff 보기·peek 미리보기 편집기, 코드 동작 말풍선 통합, aria alert)
-- [ ] wave 2: followups-3 — remote-web `--features inspection` 검사 1건 실패(`tabBar.tabBorder` 색 없음)의 원인 수정, native clippy 오류 등급 11건(`html-data.rs` 보이지 않는 문자 7, `snippet-session.rs` 역방향 범위 2, `editor-documentation-images-tests.rs` 읽은 양 미처리 2)
+- [ ] wave 2: followups-3(기준 `036139e1`, 2026-12-03 실행 `wf_b966a936-e36`, 경계 lane 3개와 동시) — remote-web `--features inspection` 검사 1건 실패(`tabBar.tabBorder` 색 없음)의 원인 수정, native clippy 오류 등급 11건(`html-data.rs` 보이지 않는 문자 7, `snippet-session.rs` 역방향 범위 2, `editor-documentation-images-tests.rs` 읽은 양 미처리 2)
 - [x] 31-A5 CI job 추가(2026-12-03, 메인): `.github/workflows/ci.yml`의 job `native`가 로컬 게이트 script를 그대로 실행. 게이트 script는 루트를 script 위치에서 구하고 `TAIDE_NATIVE_TARGET_DIR`·`TAIDE_NATIVE_GATE_ONLINE`을 받으며 실패 단계가 있으면 종료 코드 1. 검증: `bash -n`, YAML 파싱(job 3개, native 단계 7개), prettier 검사. 실제 CI 첫 실행은 `dev`로 가는 pull request 때라 미확인. workspace는 crate별 유지
 - [ ] wave 3: 31-A1(편집기 상태 이동)
 - [ ] wave 4(31-A1 병합 뒤): native clippy 경고 약 300건 정리와 게이트·CI에 `cargo clippy --no-deps -- -D warnings` 단계 추가(기준은 루트 workspace와 같은 기본값, `#[allow]`·임계값 완화 없음)
