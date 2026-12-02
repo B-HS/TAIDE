@@ -365,5 +365,5 @@ pub(crate) fn unique_theme_id(name: &str, used: &std::collections::HashSet<Strin
 }
 
 #[cfg(all(test, feature = "native-host"))]
-#[path = "../../taide-native-app/src/theme-draft-tests.rs"]
+#[path = "theme-draft-tests.rs"]
 mod tests;

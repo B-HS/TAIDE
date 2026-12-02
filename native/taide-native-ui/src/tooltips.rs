@@ -46,7 +46,21 @@ impl Appearance {
     pub fn foreground(&self) -> Color32 {
         self.foreground
     }
+
+    /// An appearance with the given colors instead of a theme's.
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn inspection_new(background: Color32, border: Color32, foreground: Color32) -> Self {
+        Self {
+            background,
+            border,
+            foreground,
+        }
+    }
 }
+
+/// The tooltip text size.
+#[cfg(any(test, feature = "inspection"))]
+pub const INSPECTION_FONT_SIZE: f32 = FONT_SIZE;
 
 /// A glyph already shaped at the origin, drawn before a [`Line`]'s text.
 #[derive(Clone)]
@@ -570,6 +584,14 @@ impl Provider {
                     .map(|content| (*id, content))
             })
             .collect()
+    }
+
+    /// The trigger whose tooltip `viewport` holds open, or `None` when that viewport has no record.
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn inspection_open_trigger(&self, viewport: ViewportId) -> Option<Option<Id>> {
+        self.viewports()
+            .get(&viewport)
+            .map(|viewport| viewport.open)
     }
 
     pub fn show_controlled(
@@ -1494,6 +1516,41 @@ fn tooltip_id(context: &Context, trigger: Id) -> Id {
 }
 
 #[cfg(test)]
-mod tests {
-    include!("../../taide-native-app/src/tooltips-tests.rs");
-}
+#[path = "tooltips-tests.rs"]
+mod tests;
+
+#[cfg(all(test, feature = "native-host"))]
+#[path = "theme-tooltip-tests.rs"]
+mod theme_tests;
+
+#[cfg(all(test, feature = "native-host"))]
+#[path = "icon-tooltip-tests.rs"]
+mod icon_tests;
+
+#[cfg(all(test, feature = "native-host"))]
+#[path = "tooltip-placement-tests.rs"]
+mod placement_tests;
+
+#[cfg(test)]
+#[path = "tooltip-motion-tests.rs"]
+mod motion_tests;
+
+#[cfg(test)]
+#[path = "tooltip-hit-tests.rs"]
+mod hit_tests;
+
+#[cfg(test)]
+#[path = "tooltip-controlled-tests.rs"]
+mod controlled_tests;
+
+#[cfg(test)]
+#[path = "tooltip-key-tests.rs"]
+mod key_tests;
+
+#[cfg(test)]
+#[path = "tooltip-scroll-tests.rs"]
+mod scroll_tests;
+
+#[cfg(test)]
+#[path = "tooltip-modal-tests.rs"]
+mod modal_tests;

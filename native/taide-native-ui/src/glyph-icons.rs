@@ -758,3 +758,7 @@ fn raster_side(context: &egui::Context, width: f32) -> AppResult<(f32, u32)> {
     }
     Ok((scale, pixels as u32))
 }
+
+#[cfg(test)]
+#[path = "problems-icons-tests.rs"]
+mod tests;

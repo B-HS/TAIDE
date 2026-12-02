@@ -637,7 +637,14 @@ fn reset_viewport는_열린_tooltip을_닫고_다음_tooltip은_skip없이_지�
         [false; 2]
     );
     assert_eq!(
-        frame(&context, &provider, reloaded + AT_DELAY, Vec::new(), [true; 2]).open,
+        frame(
+            &context,
+            &provider,
+            reloaded + AT_DELAY,
+            Vec::new(),
+            [true; 2]
+        )
+        .open,
         [false, true]
     );
 }

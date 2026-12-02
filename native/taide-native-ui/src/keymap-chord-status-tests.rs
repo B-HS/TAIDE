@@ -1,4 +1,4 @@
-use eframe::egui::{self, Event, Key};
+use egui::{self, Event, Key};
 
 use super::*;
 
