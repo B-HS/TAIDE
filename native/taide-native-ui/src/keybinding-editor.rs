@@ -19,6 +19,9 @@ use crate::presentation::{color, message};
 use crate::ui_icons::{Icon, Icons};
 
 const CONTEXT_POLL: Duration = Duration::from_millis(500);
+/// The minimum interval between two `when` context samples taken while the editor is closed.
+#[cfg(any(test, feature = "inspection"))]
+pub const INSPECTION_CONTEXT_POLL: Duration = CONTEXT_POLL;
 const MAX_WIDTH: f32 = 768.0;
 const SCREEN_MARGIN: f32 = 16.0;
 const HEIGHT_RATIO: f32 = 0.7;
@@ -291,6 +294,39 @@ impl Editor {
             inspection.targets.insert(label, response.interact_rect);
         }
         inspection
+    }
+
+    /// The `when` context keys last sampled while the editor was closed.
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn inspection_context_keys(&self) -> &[&'static str] {
+        &self.context_keys
+    }
+
+    /// The control that receives keys while a binding is being captured.
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn inspection_capture_focus(&self) -> Option<Id> {
+        self.capture_focus
+    }
+
+    /// Whether a key captured for search by key is held.
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn inspection_has_searched_key(&self) -> bool {
+        self.capture.searched_key.is_some()
+    }
+
+    /// The texture the editor painted `icon` with.
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn inspection_icon_texture(&self, icon: Icon) -> Option<egui::TextureId> {
+        self.icons.texture_id(icon)
+    }
+
+    /// The ids of the rows the current filters show, in display order.
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn inspection_visible_row_ids(&self, locale: &ResolvedLocale) -> Vec<&str> {
+        self.visible_rows(locale, &ConflictIndex::new(&self.rows, self.is_mac))
+            .into_iter()
+            .map(|index| self.rows[index].id.as_str())
+            .collect()
     }
 
     fn prepare_row_focus(&self, ui: &egui::Ui, control: &RowControl) {
@@ -1485,3 +1521,11 @@ impl Editor {
             });
     }
 }
+
+#[cfg(all(test, feature = "native-host"))]
+#[path = "keybinding-editor-tests.rs"]
+mod tests;
+
+#[cfg(all(test, feature = "native-host"))]
+#[path = "keybinding-tooltip-tests.rs"]
+mod tooltip_tests;

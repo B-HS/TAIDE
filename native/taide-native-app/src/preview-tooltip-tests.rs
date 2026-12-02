@@ -1,4 +1,5 @@
 use super::*;
+use eframe::egui::{self, Color32, Context, Event, Pos2, Rect};
 use taide_model::{
     ids::{ProjectId, TabId},
     paths::AppPaths,
@@ -223,11 +224,11 @@ fn preview_tooltip은_pdf4_hwp2의_actual_button_owner와_disabled_unmount를_�
                         .unwrap();
                     assert_eq!(
                         text.galley.job.sections[0].format.font_id,
-                        egui::FontId::proportional(FONT_SIZE)
+                        egui::FontId::proportional(taide_native_ui::tooltips::INSPECTION_FONT_SIZE)
                     );
                     assert_eq!(
                         text.galley.job.sections[0].format.color,
-                        appearance.foreground
+                        appearance.foreground()
                     );
                 }
                 let (closed, _) = render(

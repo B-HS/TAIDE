@@ -420,6 +420,24 @@ impl Windows {
             window.claimed_text = None;
         }
     }
+
+    /// How many viewports still hold keymap state.
+    #[cfg(any(test, feature = "inspection"))]
+    pub fn inspection_window_count(&self) -> usize {
+        self.windows.len()
+    }
+}
+
+/// The editor-group actions whose chords the editor keymap resolves.
+#[cfg(any(test, feature = "inspection"))]
+pub fn inspection_editor_groups() -> &'static [&'static str] {
+    &EDITOR_GROUPS
+}
+
+/// Whether the editor keymap accepts `key` as either stroke of an editor-group chord.
+#[cfg(any(test, feature = "inspection"))]
+pub fn inspection_editor_key(key: &str) -> bool {
+    editor_key(key)
 }
 
 pub fn event_index(context: &egui::Context, event: &egui::Event, next: &mut usize) -> usize {
@@ -1140,3 +1158,11 @@ fn capture_key(event: &KeyEvent<'_>) -> String {
 #[cfg(test)]
 #[path = "keymap-settings-tests.rs"]
 mod settings_tests;
+
+#[cfg(test)]
+#[path = "keymap-tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "keymap-chord-status-tests.rs"]
+mod chord_status_tests;

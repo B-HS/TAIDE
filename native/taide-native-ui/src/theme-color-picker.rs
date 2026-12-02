@@ -593,5 +593,5 @@ fn gradient(ui: &Ui, rect: Rect, colors: [Color32; 4]) {
 }
 
 #[cfg(all(test, feature = "native-host"))]
-#[path = "../../taide-native-app/src/theme-color-picker-tests.rs"]
+#[path = "theme-color-picker-tests.rs"]
 mod tests;

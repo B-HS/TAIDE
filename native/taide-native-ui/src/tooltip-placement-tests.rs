@@ -290,7 +290,10 @@ fn tooltip_arrow는_실제_잉크의_hover_click만_본문과_공유한다() {
 #[test]
 fn tooltip_원본_dom은_16px_line과_10px_gap_arrow를_실제_renderer에_보존한다() {
     let state = taide_runtime::AppState::new(taide_model::paths::AppPaths::new(
-        std::env::temp_dir().join(format!("taide-tooltip-placement-{}", uuid::Uuid::new_v4())),
+        std::env::temp_dir().join(format!(
+            "taide-tooltip-placement-{}",
+            taide_model::ids::ProjectId::new()
+        )),
     ));
     let theme = taide_runtime::theme_actions::theme_get(&state, "taide-dark".into()).unwrap();
     let appearance = Appearance::new(&theme).unwrap();

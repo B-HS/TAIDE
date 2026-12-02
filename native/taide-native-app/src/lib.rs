@@ -35,9 +35,6 @@ mod command_dispatch;
 mod command_palette;
 #[path = "command-registry.rs"]
 pub mod command_registry;
-#[path = "css-motion.rs"]
-#[cfg(test)]
-mod css_motion;
 pub mod delete_dialog;
 pub mod diagnostics;
 #[path = "editor-ai-completion.rs"]
@@ -213,8 +210,6 @@ pub mod lsp_workspace_worker;
 #[path = "mirror-sweep.rs"]
 mod mirror_sweep;
 pub mod missing_draft;
-#[cfg(test)]
-mod modal;
 #[path = "motion-preference.rs"]
 mod motion_preference;
 #[path = "native-notifications.rs"]
@@ -391,21 +386,12 @@ pub mod theme_edit;
 #[path = "theme-editor.rs"]
 #[cfg(test)]
 pub(crate) mod theme_editor;
-#[path = "theme-editor-tokens.rs"]
-#[cfg(test)]
-mod theme_editor_tokens;
-#[path = "theme-live-preview.rs"]
-#[cfg(test)]
-mod theme_live_preview;
 mod toast;
 #[path = "toast-layers.rs"]
 mod toast_layers;
 mod tooltips;
 #[path = "ui-fonts.rs"]
 mod ui_fonts;
-#[path = "keybinding-icons.rs"]
-#[cfg(test)]
-pub(crate) mod ui_icons;
 pub mod untitled;
 mod welcome;
 #[path = "window-state.rs"]
