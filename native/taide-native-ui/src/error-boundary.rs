@@ -533,6 +533,37 @@ pub fn paint_point(context: &egui::Context) {
     }
 }
 
+/// Arms a panic at the next [`paint_point_at`] of the region instance named `point`, so a check
+/// can fail one part of a paint stage that has several.
+#[cfg(any(test, feature = "inspection"))]
+pub fn inject_paint_panic_at(
+    context: &egui::Context,
+    region: Region,
+    instance: egui::Id,
+    point: &'static str,
+) {
+    context.data_mut(|data| {
+        data.insert_temp(egui::Id::new((PAINT_INJECTION_KEY, region, instance, point)), true)
+    });
+}
+
+/// A named point inside a region's paint stage where a panic armed by [`inject_paint_panic_at`]
+/// with the same name fires for the innermost boundary running its contents.
+#[cfg(any(test, feature = "inspection"))]
+pub fn paint_point_at(context: &egui::Context, point: &'static str) {
+    let Some((region, instance)) = active_boundary() else {
+        return;
+    };
+    if context
+        .data_mut(|data| {
+            data.remove_temp::<bool>(egui::Id::new((PAINT_INJECTION_KEY, region, instance, point)))
+        })
+        .unwrap_or(false)
+    {
+        panic!("synthetic native error boundary paint panic in {region:?} at {point}");
+    }
+}
+
 #[cfg(any(test, feature = "inspection"))]
 fn injected_panic_point(context: &egui::Context, region: Region, instance: egui::Id) {
     if context

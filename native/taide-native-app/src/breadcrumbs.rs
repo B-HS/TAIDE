@@ -104,6 +104,13 @@ impl Views {
             .or_default()
     }
 
+    /// Forgets the pane's bars in every window, so its breadcrumbs start over like a remounted
+    /// `BreadcrumbsBar`. Their menus close once no bar keeps them open.
+    pub(crate) fn remount(&mut self, pane: &PaneId) {
+        self.entries
+            .retain(|(_, _, candidate, _), _| candidate != pane);
+    }
+
     pub(crate) fn reconcile(
         &mut self,
         ctx: &egui::Context,

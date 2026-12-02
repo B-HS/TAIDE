@@ -313,17 +313,17 @@ impl State {
         Some(reason_message(character, reason))
     }
 
-    /// Shows the "many characters" banner above the editor and returns the clicked disable
-    /// command; closing it keeps it hidden for this document in this window.
+    /// Shows the "many characters" banner above the editor and returns what was clicked, for
+    /// [`Self::apply_banner`] once the editor's paint stage finished.
     pub(crate) fn show_banner(
-        &mut self,
+        &self,
         ui: &mut egui::Ui,
         document: DocumentId,
         locale: &taide_model::locale::ResolvedLocale,
         warning: Color32,
-    ) -> Option<UnicodeHighlightCommand> {
+    ) -> Option<BannerChoice> {
         let viewport = ui.ctx().viewport_id();
-        let entry = self.entries.get_mut(&(document, viewport))?;
+        let entry = self.entries.get(&(document, viewport))?;
         let command = entry.banner?;
         let (message, action) = banner_text(command);
         let mut clicked = None;
@@ -340,7 +340,7 @@ impl State {
                         .link(RichText::new(action).size(BANNER_FONT_SIZE))
                         .clicked()
                     {
-                        clicked = Some(command);
+                        clicked = Some(BannerChoice::Disable(command));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let close =
@@ -354,14 +354,39 @@ impl State {
                             )
                             .clicked()
                         {
-                            entry.is_banner_closed = true;
-                            entry.banner = None;
+                            clicked = Some(BannerChoice::Close);
                         }
                     });
                 });
             });
         clicked
     }
+
+    /// Runs a banner click: a disable command turns that kind off for the window, and closing
+    /// keeps the banner hidden for this document in this window.
+    pub(crate) fn apply_banner(
+        &mut self,
+        viewport: egui::ViewportId,
+        document: DocumentId,
+        choice: BannerChoice,
+    ) {
+        match choice {
+            BannerChoice::Disable(command) => self.disable(viewport, command),
+            BannerChoice::Close => {
+                if let Some(entry) = self.entries.get_mut(&(document, viewport)) {
+                    entry.is_banner_closed = true;
+                    entry.banner = None;
+                }
+            }
+        }
+    }
+}
+
+/// A click on the "many characters" banner.
+#[derive(Clone, Copy)]
+pub(crate) enum BannerChoice {
+    Disable(UnicodeHighlightCommand),
+    Close,
 }
 
 #[cfg(test)]

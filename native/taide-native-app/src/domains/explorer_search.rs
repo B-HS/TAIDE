@@ -2458,15 +2458,17 @@ impl AppSurfaces<'_> {
         }
     }
 
-    pub(crate) fn show_breadcrumbs(
+    /// Paints a text editor's breadcrumb bar. It reads the editor store and changes only the bar's
+    /// view state and the icon cache; [`Self::apply_breadcrumbs`] runs what it returns once the
+    /// editor's paint stage finished.
+    pub(crate) fn paint_breadcrumbs(
         &mut self,
         ui: &mut Ui,
         pane: &PaneId,
         tab: &Tab,
         view: ViewId,
         snapshot: &taide_native_editor::document::DocumentSnapshot,
-        intents: &mut Vec<ShellIntent>,
-    ) -> AppResult<()> {
+    ) -> AppResult<BreadcrumbsPaint> {
         let owner = self
             .layouts
             .iter()
@@ -2507,7 +2509,7 @@ impl AppSurfaces<'_> {
         };
         let output = bar.show(
             ui,
-            egui::Id::new(("breadcrumbs", ui.ctx().viewport_id(), pane, &tab.id)),
+            ui.make_persistent_id(("breadcrumbs", ui.ctx().viewport_id(), pane, &tab.id)),
             crate::breadcrumbs::Scope {
                 source,
                 root: project.map_or("", |project| project.root.as_str()),
@@ -2519,18 +2521,32 @@ impl AppSurfaces<'_> {
             self.navigation_appearance,
             self.navigation_icons,
         )?;
-        if output
-            .segments
-            .iter()
-            .chain(&output.entries)
-            .any(|response| response.has_focus())
-        {
+        Ok(BreadcrumbsPaint {
+            is_focused: output
+                .segments
+                .iter()
+                .chain(&output.entries)
+                .any(|response| response.has_focus()),
+            actions: output.actions,
+        })
+    }
+
+    pub(crate) fn apply_breadcrumbs(
+        &mut self,
+        context: &egui::Context,
+        pane: &PaneId,
+        tab: &Tab,
+        snapshot: &taide_native_editor::document::DocumentSnapshot,
+        painted: BreadcrumbsPaint,
+        intents: &mut Vec<ShellIntent>,
+    ) {
+        if painted.is_focused {
             *self.focused = Some((pane.clone(), tab.id.clone()));
             if Some(pane) != self.target {
                 intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(pane.clone())));
             }
         }
-        for action in output.actions {
+        for action in painted.actions {
             match action {
                 crate::breadcrumbs::Action::RevealTree(source) => {
                     self.commands
@@ -2542,7 +2558,7 @@ impl AppSurfaces<'_> {
                     HostCommand::Editor(crate::domains::editor::Command::OpenBreadcrumbFile {
                         source,
                         path,
-                        viewport: ui.ctx().viewport_id(),
+                        viewport: context.viewport_id(),
                     }),
                 ),
                 crate::breadcrumbs::Action::RevealSymbol { source, index } => {
@@ -2557,17 +2573,22 @@ impl AppSurfaces<'_> {
                                 project: &source.project,
                                 tab: &source.tab,
                                 path: &source.path,
-                                viewport: ui.ctx().viewport_id(),
+                                viewport: context.viewport_id(),
                             },
                             position,
                             self.layouts,
                             Instant::now(),
                         );
-                        ui.ctx().request_repaint();
+                        context.request_repaint();
                     }
                 }
             }
         }
-        Ok(())
     }
+}
+
+/// What a breadcrumb bar's paint leaves for its host to apply.
+pub(crate) struct BreadcrumbsPaint {
+    is_focused: bool,
+    actions: Vec<crate::breadcrumbs::Action>,
 }

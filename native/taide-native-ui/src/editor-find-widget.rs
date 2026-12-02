@@ -151,6 +151,86 @@ pub struct FindWidgetOutput {
     pub focused: bool,
     /// Where the widget, or its option toggles shown while it is hidden, was drawn this frame.
     pub rect: Option<Rect>,
+    /// What typing into the widget's inputs asks of the editor, for [`apply_typing`].
+    pub typing: FindTyping,
+    /// The commands of the buttons clicked while the widget painted, for [`apply`].
+    pub clicks: FindClicks,
+}
+
+/// The editor changes that typing into the find widget's inputs asks for while it paints: the
+/// edited query goes into the find history and selects its first match from the cursor, and a
+/// typed match number previews that match.
+#[derive(Default)]
+pub struct FindTyping {
+    edited: bool,
+    navigate: bool,
+    preview_match: Option<usize>,
+}
+
+/// The commands of the find widget's buttons, and of its option toggles shown while it is
+/// hidden, clicked while it painted.
+#[derive(Default)]
+pub struct FindClicks {
+    commands: Vec<FindCommand>,
+    options: Vec<FindCommand>,
+}
+
+struct FocusOrder {
+    find: Id,
+    replace: Id,
+    ids: Vec<Id>,
+}
+
+fn is_collapsed(bounds: Rect) -> bool {
+    bounds.width() + COLLAPSED_THRESHOLD < INITIAL_WIDTH + EDITOR_MARGIN - COUNT_WIDTH
+}
+
+fn focus_order(ui: &Ui, find: &EditorFind, view: ViewId) -> FocusOrder {
+    let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+    let collapsed = is_collapsed(bounds);
+    let id = ui.make_persistent_id(("native-find-widget", view));
+    let button_id = |name: &str| id.with(name);
+    let find_id = id.with("find");
+    let replace_id = id.with("replace");
+    let mut ids = vec![find_id];
+    if find.replace_visible {
+        ids.push(replace_id);
+    }
+    if !collapsed {
+        ids.extend([button_id("case"), button_id("word"), button_id("regex")]);
+    }
+    if find.replace_visible {
+        ids.push(button_id("preserve"));
+    }
+    if !collapsed && !find.results().matches.is_empty() {
+        ids.extend([button_id("previous"), button_id("next")]);
+    }
+    ids.extend([button_id("scope"), button_id("close")]);
+    if find.replace_visible && !collapsed && !find.results().matches.is_empty() {
+        ids.extend([button_id("replace-one"), button_id("replace-all")]);
+    }
+    ids.extend([button_id("toggle"), button_id("resize")]);
+    FocusOrder {
+        find: find_id,
+        replace: replace_id,
+        ids,
+    }
+}
+
+fn match_index(number: &str, count: usize) -> Option<usize> {
+    number.parse::<isize>().ok().and_then(|number| {
+        if number > 0 {
+            usize::try_from(number)
+                .ok()
+                .filter(|number| *number <= count)
+        } else if number < 0 {
+            count
+                .checked_sub(number.unsigned_abs())
+                .map(|index| index + 1)
+        } else {
+            None
+        }
+    })
 }
 
 pub fn editor_shortcut(event: &Event, is_mac: bool, visible: bool) -> Option<FindCommand> {
@@ -207,8 +287,42 @@ pub fn show(
     compiler: &dyn FindPatternCompiler,
     rules: Option<&dyn LanguageRules>,
     appearance: &FindAppearance,
-    mut keymap: impl FnMut(&Ui, &Event, bool) -> bool,
+    keymap: impl FnMut(&Ui, &Event, bool) -> bool,
 ) -> Result<FindWidgetOutput, FindError> {
+    let request_editor_focus = input(ui, find, history, store, view, compiler, rules, keymap)?;
+    let mut output = paint(
+        ui,
+        find,
+        store,
+        view,
+        compiler,
+        appearance,
+        request_editor_focus,
+    )?;
+    apply_typing(find, history, store, view, &output.typing)?;
+    let clicks = std::mem::take(&mut output.clicks);
+    apply(find, history, store, view, compiler, rules, clicks)?;
+    if ui.is_enabled() && find.focus == Some(FindFocus::Editor) {
+        find.focus = None;
+        output.request_editor_focus = true;
+    }
+    Ok(output)
+}
+
+/// The find widget's input stage, before it paints: keeps the find history and runs the keys
+/// pressed while the widget has the keyboard focus (close, next and previous match, replace,
+/// option toggles, history and go to match), so their result is painted in the same frame.
+/// Returns whether the editor takes the keyboard focus back.
+pub fn input(
+    ui: &mut Ui,
+    find: &mut EditorFind,
+    history: &mut FindHistory,
+    store: &mut EditorStore,
+    view: ViewId,
+    compiler: &dyn FindPatternCompiler,
+    rules: Option<&dyn LanguageRules>,
+    mut keymap: impl FnMut(&Ui, &Event, bool) -> bool,
+) -> Result<bool, FindError> {
     history.flush(ui);
     let mut request_editor_focus = ui.is_enabled() && find.focus == Some(FindFocus::Editor);
     if request_editor_focus {
@@ -216,219 +330,16 @@ pub fn show(
     }
     if !find.visible {
         find.input_focused = false;
-        let mut options_rect = None;
-        if let Some(due) = find.options_until {
-            if due > Instant::now() {
-                let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
-                let size = Vec2::new(
-                    BUTTON_SIZE * SEARCH_CONTROL_COUNT + ROW_MARGIN * 2.0,
-                    BUTTON_SIZE + ROW_MARGIN * 2.0,
-                );
-                let rect = Rect::from_min_size(
-                    egui::pos2(
-                        bounds.right() - EDITOR_MARGIN - size.x,
-                        bounds.top() + OPTIONS_TOP,
-                    ),
-                    size,
-                );
-                ui.painter().add(
-                    egui::epaint::Shadow {
-                        offset: SHADOW_OFFSET,
-                        blur: SHADOW_BLUR,
-                        spread: 0,
-                        color: appearance.shadow,
-                    }
-                    .as_shape(rect, ui.visuals().window_corner_radius),
-                );
-                ui.painter().rect_filled(
-                    rect,
-                    ui.visuals().window_corner_radius,
-                    appearance.background,
-                );
-                let mut hovered = false;
-                for (index, (glyph, label, active, command)) in [
-                    (
-                        CASE_ICON,
-                        "Match Case",
-                        find.options.match_case,
-                        FindCommand::ToggleCase,
-                    ),
-                    (
-                        WORD_ICON,
-                        "Match Whole Word",
-                        find.options.whole_word,
-                        FindCommand::ToggleWholeWord,
-                    ),
-                    (
-                        REGEX_ICON,
-                        "Use Regular Expression",
-                        find.options.is_regex,
-                        FindCommand::ToggleRegex,
-                    ),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let button_rect = Rect::from_min_size(
-                        rect.min + Vec2::new(ROW_MARGIN + index as f32 * BUTTON_SIZE, ROW_MARGIN),
-                        Vec2::splat(BUTTON_SIZE),
-                    );
-                    let response = icon_button(
-                        ui,
-                        button_rect,
-                        ui.make_persistent_id(("find-options", view, index)),
-                        glyph,
-                        label,
-                        active,
-                        true,
-                        appearance,
-                    );
-                    hovered |= response.hovered();
-                    if response.clicked() {
-                        find.execute(command, store, view, compiler, rules)?;
-                    }
-                }
-                if hovered {
-                    find.options_until = Some(Instant::now() + OPTIONS_REVEAL_DELAY);
-                }
-                ui.ctx()
-                    .request_repaint_after(due.saturating_duration_since(Instant::now()));
-                options_rect = Some(rect);
-            } else {
-                find.options_until = None;
-            }
-        }
-        return Ok(FindWidgetOutput {
-            reserved_height: 0.0,
-            request_editor_focus,
-            focused: false,
-            rect: options_rect,
-        });
+        return Ok(request_editor_focus);
     }
     find.refresh(store, view, compiler)?;
-    let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
-    let id = ui.make_persistent_id(("native-find-widget", view));
-    let find_id = id.with("find");
-    let replace_id = id.with("replace");
-    let button_id = |name: &str| id.with(name);
-    let read_only = store
-        .documents()
-        .snapshot(
-            store
-                .views()
-                .get(view)
-                .ok_or(taide_native_editor::document::EditorError::NotFound)?
-                .document,
-        )?
-        .metadata
-        .read_only;
-    let max_width = (bounds.width() - EDITOR_MARGIN - LEFT_MARGIN).max(0.0);
-    let collapsed =
-        bounds.width() + COLLAPSED_THRESHOLD < INITIAL_WIDTH + EDITOR_MARGIN - COUNT_WIDTH;
-    let narrow = bounds.width() < INITIAL_WIDTH + EDITOR_MARGIN - COUNT_WIDTH;
-    let reduced = bounds.width() < INITIAL_WIDTH + EDITOR_MARGIN;
-    let width = find
-        .width
-        .unwrap_or(INITIAL_WIDTH)
-        .min(max_width)
-        .min(if collapsed {
-            MIN_WIDTH
-        } else if narrow {
-            NARROW_WIDTH
-        } else {
-            f32::INFINITY
-        });
-    let find_height = input_height(&find.search);
-    let replace_height = input_height(&find.replacement);
-    let height = ROW_MARGIN
-        + find_height
-        + ROW_MARGIN
-        + if find.replace_visible {
-            replace_height + ROW_MARGIN
-        } else {
-            0.0
-        };
-    let rect = Rect::from_min_size(
-        egui::pos2(
-            bounds.right() - EDITOR_MARGIN - width,
-            bounds.top() + ROW_MARGIN,
-        ),
-        Vec2::new(width, height),
-    );
-    let mut widget = ui.new_child(
-        UiBuilder::new()
-            .id_salt(id)
-            .max_rect(rect)
-            .layout(Layout::top_down(egui::Align::Min)),
-    );
-    ui.painter().add(
-        egui::epaint::Shadow {
-            offset: SHADOW_OFFSET,
-            blur: SHADOW_BLUR,
-            spread: 0,
-            color: appearance.shadow,
-        }
-        .as_shape(rect, ui.visuals().window_corner_radius),
-    );
-    widget.set_clip_rect(rect.intersect(bounds));
-    widget.painter().rect(
-        rect,
-        widget.visuals().window_corner_radius,
-        appearance.background,
-        Stroke::new(BORDER_WIDTH, appearance.border),
-        StrokeKind::Inside,
-    );
-    let resize_rect = Rect::from_min_size(rect.min, Vec2::new(RESIZE_WIDTH, rect.height()));
-    let resize = widget.interact(resize_rect, button_id("resize"), Sense::drag());
-    if resize.dragged() {
-        find.width =
-            Some((width - resize.drag_delta().x).clamp(MIN_WIDTH.min(max_width), max_width));
-    }
-    if resize.double_clicked() {
-        find.width = Some(if width > INITIAL_WIDTH {
-            INITIAL_WIDTH.min(max_width)
-        } else {
-            max_width
-        });
-    }
-    let input_left = rect.left() + TOGGLE_WIDTH + ROW_MARGIN;
-    let close_left = rect.right() - ROW_MARGIN - BUTTON_SIZE;
-    let action_width = if collapsed {
-        BUTTON_SIZE
-    } else {
-        (BUTTON_SIZE + BUTTON_GAP) * SEARCH_CONTROL_COUNT + if reduced { 0.0 } else { COUNT_WIDTH }
-    };
-    let input_right = (close_left - BUTTON_GAP - action_width).max(input_left);
-    let controls_width = if collapsed {
-        0.0
-    } else {
-        (BUTTON_SIZE + BORDER_WIDTH) * SEARCH_CONTROL_COUNT
-    };
-    let input_rect = Rect::from_min_max(
-        egui::pos2(input_left, rect.top() + ROW_MARGIN),
-        egui::pos2(input_right, rect.top() + ROW_MARGIN + find_height),
-    );
-    let replace_rect = input_rect.translate(Vec2::new(0.0, find_height + ROW_MARGIN));
-    let mut ids = vec![find_id];
-    if find.replace_visible {
-        ids.push(replace_id);
-    }
-    if !collapsed {
-        ids.extend([button_id("case"), button_id("word"), button_id("regex")]);
-    }
-    if find.replace_visible {
-        ids.push(button_id("preserve"));
-    }
-    if !collapsed && !find.results().matches.is_empty() {
-        ids.extend([button_id("previous"), button_id("next")]);
-    }
-    ids.extend([button_id("scope"), button_id("close")]);
-    if find.replace_visible && !collapsed && !find.results().matches.is_empty() {
-        ids.extend([button_id("replace-one"), button_id("replace-all")]);
-    }
+    let FocusOrder {
+        find: find_id,
+        replace: replace_id,
+        ids,
+    } = focus_order(ui, find, view);
     let focused = ui.memory(|memory| memory.focused());
-    ids.extend([button_id("toggle"), button_id("resize")]);
-    let owns_focus = widget.is_enabled() && focused.is_some_and(|focus| ids.contains(&focus));
+    let owns_focus = ui.is_enabled() && focused.is_some_and(|focus| ids.contains(&focus));
     if owns_focus {
         for event in ui.input(|input| input.events.clone()) {
             match event {
@@ -451,14 +362,14 @@ pub fn show(
         .and_then(|state| state.cursor.char_range())
         .map(|range| usize::from(range.primary.index));
     if owns_focus && !composing {
-        let events = widget.input_mut(|input| std::mem::take(&mut input.events));
+        let events = ui.input_mut(|input| std::mem::take(&mut input.events));
         let remaining = events
             .into_iter()
-            .filter(|event| !keymap(&widget, event, composing))
+            .filter(|event| !keymap(ui, event, composing))
             .collect();
-        widget.input_mut(|input| input.events = remaining);
+        ui.input_mut(|input| input.events = remaining);
         let focus = focused.unwrap();
-        widget.input_mut(|input| {
+        ui.input_mut(|input| {
             input.events.retain(|event| {
                 let Event::Key {
                     key,
@@ -578,8 +489,301 @@ pub fn show(
         });
     }
     if let Some(focus) = tab_focus {
-        widget.memory_mut(|memory| memory.request_focus_with_filter(focus, INPUT_EVENT_FILTER));
+        ui.memory_mut(|memory| memory.request_focus_with_filter(focus, INPUT_EVENT_FILTER));
     }
+    let query_changed = find.refresh(store, view, compiler)?;
+    if query_changed && find.error.is_none() {
+        find.navigate(store, view, true, true)?;
+    }
+    for command in commands {
+        history.record(&find.search, &find.replacement, true);
+        if let Err(error) = find.execute(command, store, view, compiler, rules) {
+            find.error = Some(error.to_string());
+        }
+    }
+    if ui.is_enabled() && find.match_number.is_some() {
+        let index = find
+            .match_number
+            .as_deref()
+            .and_then(|number| match_index(number, find.results().matches.len()));
+        let escape = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        let accepted = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        if escape {
+            find.match_number = None;
+            find.focus = Some(FindFocus::Find);
+        } else if accepted && let Some(index) = index {
+            find.match_number = None;
+            find.go_to_match(store, view, index)?;
+        }
+    }
+    request_editor_focus |= ui.is_enabled() && find.focus == Some(FindFocus::Editor);
+    if request_editor_focus {
+        find.focus = None;
+    }
+    Ok(request_editor_focus)
+}
+
+/// Selects what typing into the find widget's inputs asked for while it painted: records the
+/// edited query in the find history, selects its first match from the cursor and previews a
+/// typed match number. Runs right after the widget painted, before the editor below it reads
+/// its input, so the typed query's match is painted in the same frame.
+pub fn apply_typing(
+    find: &mut EditorFind,
+    history: &mut FindHistory,
+    store: &mut EditorStore,
+    view: ViewId,
+    typing: &FindTyping,
+) -> Result<(), FindError> {
+    if typing.edited {
+        history.record(&find.search, &find.replacement, false);
+    }
+    if typing.navigate {
+        find.navigate(store, view, true, true)?;
+    }
+    if let Some(index) = typing.preview_match {
+        find.preview_match(store, view, index)?;
+    }
+    Ok(())
+}
+
+/// Runs the commands of the find widget's buttons clicked while it painted, once the editor's
+/// whole pass finished painting.
+pub fn apply(
+    find: &mut EditorFind,
+    history: &mut FindHistory,
+    store: &mut EditorStore,
+    view: ViewId,
+    compiler: &dyn FindPatternCompiler,
+    rules: Option<&dyn LanguageRules>,
+    clicks: FindClicks,
+) -> Result<(), FindError> {
+    for command in clicks.options {
+        find.execute(command, store, view, compiler, rules)?;
+    }
+    for command in clicks.commands {
+        history.record(&find.search, &find.replacement, true);
+        if let Err(error) = find.execute(command, store, view, compiler, rules) {
+            find.error = Some(error.to_string());
+        }
+    }
+    Ok(())
+}
+
+/// The find widget's paint stage: draws the widget, or its option toggles for a moment after one
+/// was used while it is hidden, reading the editor without changing it. The inputs' text, the
+/// widget's width and the replace input's visibility are the widget's own state; the commands
+/// of the buttons clicked and what typing asks of the editor come back in the output.
+pub fn paint(
+    ui: &mut Ui,
+    find: &mut EditorFind,
+    store: &EditorStore,
+    view: ViewId,
+    compiler: &dyn FindPatternCompiler,
+    appearance: &FindAppearance,
+    request_editor_focus: bool,
+) -> Result<FindWidgetOutput, FindError> {
+    if !find.visible {
+        find.input_focused = false;
+        let mut options = Vec::new();
+        let mut options_rect = None;
+        if let Some(due) = find.options_until {
+            if due > Instant::now() {
+                let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+                let size = Vec2::new(
+                    BUTTON_SIZE * SEARCH_CONTROL_COUNT + ROW_MARGIN * 2.0,
+                    BUTTON_SIZE + ROW_MARGIN * 2.0,
+                );
+                let rect = Rect::from_min_size(
+                    egui::pos2(
+                        bounds.right() - EDITOR_MARGIN - size.x,
+                        bounds.top() + OPTIONS_TOP,
+                    ),
+                    size,
+                );
+                ui.painter().add(
+                    egui::epaint::Shadow {
+                        offset: SHADOW_OFFSET,
+                        blur: SHADOW_BLUR,
+                        spread: 0,
+                        color: appearance.shadow,
+                    }
+                    .as_shape(rect, ui.visuals().window_corner_radius),
+                );
+                ui.painter().rect_filled(
+                    rect,
+                    ui.visuals().window_corner_radius,
+                    appearance.background,
+                );
+                let mut hovered = false;
+                for (index, (glyph, label, active, command)) in [
+                    (
+                        CASE_ICON,
+                        "Match Case",
+                        find.options.match_case,
+                        FindCommand::ToggleCase,
+                    ),
+                    (
+                        WORD_ICON,
+                        "Match Whole Word",
+                        find.options.whole_word,
+                        FindCommand::ToggleWholeWord,
+                    ),
+                    (
+                        REGEX_ICON,
+                        "Use Regular Expression",
+                        find.options.is_regex,
+                        FindCommand::ToggleRegex,
+                    ),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let button_rect = Rect::from_min_size(
+                        rect.min + Vec2::new(ROW_MARGIN + index as f32 * BUTTON_SIZE, ROW_MARGIN),
+                        Vec2::splat(BUTTON_SIZE),
+                    );
+                    let response = icon_button(
+                        ui,
+                        button_rect,
+                        ui.make_persistent_id(("find-options", view, index)),
+                        glyph,
+                        label,
+                        active,
+                        true,
+                        appearance,
+                    );
+                    hovered |= response.hovered();
+                    if response.clicked() {
+                        options.push(command);
+                    }
+                }
+                if hovered {
+                    find.options_until = Some(Instant::now() + OPTIONS_REVEAL_DELAY);
+                }
+                ui.ctx()
+                    .request_repaint_after(due.saturating_duration_since(Instant::now()));
+                options_rect = Some(rect);
+            } else {
+                find.options_until = None;
+            }
+        }
+        return Ok(FindWidgetOutput {
+            reserved_height: 0.0,
+            request_editor_focus,
+            focused: false,
+            rect: options_rect,
+            typing: FindTyping::default(),
+            clicks: FindClicks {
+                commands: Vec::new(),
+                options,
+            },
+        });
+    }
+    find.refresh(store, view, compiler)?;
+    let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+    let id = ui.make_persistent_id(("native-find-widget", view));
+    let find_id = id.with("find");
+    let replace_id = id.with("replace");
+    let button_id = |name: &str| id.with(name);
+    let read_only = store
+        .documents()
+        .snapshot(
+            store
+                .views()
+                .get(view)
+                .ok_or(taide_native_editor::document::EditorError::NotFound)?
+                .document,
+        )?
+        .metadata
+        .read_only;
+    let max_width = (bounds.width() - EDITOR_MARGIN - LEFT_MARGIN).max(0.0);
+    let collapsed = is_collapsed(bounds);
+    let narrow = bounds.width() < INITIAL_WIDTH + EDITOR_MARGIN - COUNT_WIDTH;
+    let reduced = bounds.width() < INITIAL_WIDTH + EDITOR_MARGIN;
+    let width = find
+        .width
+        .unwrap_or(INITIAL_WIDTH)
+        .min(max_width)
+        .min(if collapsed {
+            MIN_WIDTH
+        } else if narrow {
+            NARROW_WIDTH
+        } else {
+            f32::INFINITY
+        });
+    let find_height = input_height(&find.search);
+    let replace_height = input_height(&find.replacement);
+    let height = ROW_MARGIN
+        + find_height
+        + ROW_MARGIN
+        + if find.replace_visible {
+            replace_height + ROW_MARGIN
+        } else {
+            0.0
+        };
+    let rect = Rect::from_min_size(
+        egui::pos2(
+            bounds.right() - EDITOR_MARGIN - width,
+            bounds.top() + ROW_MARGIN,
+        ),
+        Vec2::new(width, height),
+    );
+    let mut widget = ui.new_child(
+        UiBuilder::new()
+            .id_salt(id)
+            .max_rect(rect)
+            .layout(Layout::top_down(egui::Align::Min)),
+    );
+    ui.painter().add(
+        egui::epaint::Shadow {
+            offset: SHADOW_OFFSET,
+            blur: SHADOW_BLUR,
+            spread: 0,
+            color: appearance.shadow,
+        }
+        .as_shape(rect, ui.visuals().window_corner_radius),
+    );
+    widget.set_clip_rect(rect.intersect(bounds));
+    widget.painter().rect(
+        rect,
+        widget.visuals().window_corner_radius,
+        appearance.background,
+        Stroke::new(BORDER_WIDTH, appearance.border),
+        StrokeKind::Inside,
+    );
+    let resize_rect = Rect::from_min_size(rect.min, Vec2::new(RESIZE_WIDTH, rect.height()));
+    let resize = widget.interact(resize_rect, button_id("resize"), Sense::drag());
+    if resize.dragged() {
+        find.width =
+            Some((width - resize.drag_delta().x).clamp(MIN_WIDTH.min(max_width), max_width));
+    }
+    if resize.double_clicked() {
+        find.width = Some(if width > INITIAL_WIDTH {
+            INITIAL_WIDTH.min(max_width)
+        } else {
+            max_width
+        });
+    }
+    let input_left = rect.left() + TOGGLE_WIDTH + ROW_MARGIN;
+    let close_left = rect.right() - ROW_MARGIN - BUTTON_SIZE;
+    let action_width = if collapsed {
+        BUTTON_SIZE
+    } else {
+        (BUTTON_SIZE + BUTTON_GAP) * SEARCH_CONTROL_COUNT + if reduced { 0.0 } else { COUNT_WIDTH }
+    };
+    let input_right = (close_left - BUTTON_GAP - action_width).max(input_left);
+    let controls_width = if collapsed {
+        0.0
+    } else {
+        (BUTTON_SIZE + BORDER_WIDTH) * SEARCH_CONTROL_COUNT
+    };
+    let input_rect = Rect::from_min_max(
+        egui::pos2(input_left, rect.top() + ROW_MARGIN),
+        egui::pos2(input_right, rect.top() + ROW_MARGIN + find_height),
+    );
+    let replace_rect = input_rect.translate(Vec2::new(0.0, find_height + ROW_MARGIN));
+    let ids = focus_order(ui, find, view).ids;
+    let mut commands = Vec::new();
     if !read_only {
         let toggle_rect = Rect::from_min_size(rect.min, Vec2::new(TOGGLE_WIDTH, height));
         if icon_button(
@@ -852,19 +1056,12 @@ pub fn show(
             }
         }
     }
-    if search_changed || replacement_changed {
-        history.record(&find.search, &find.replacement, false);
-    }
     let query_changed = find.refresh(store, view, compiler)?;
-    if (search_changed || query_changed) && find.error.is_none() {
-        find.navigate(store, view, true, true)?;
-    }
-    for command in commands {
-        history.record(&find.search, &find.replacement, true);
-        if let Err(error) = find.execute(command, store, view, compiler, rules) {
-            find.error = Some(error.to_string());
-        }
-    }
+    let mut typing = FindTyping {
+        edited: search_changed || replacement_changed,
+        navigate: (search_changed || query_changed) && find.error.is_none(),
+        preview_match: None,
+    };
     if let Some(message) = &find.error {
         widget.painter().rect_stroke(
             input_rect,
@@ -894,7 +1091,6 @@ pub fn show(
     if ui.is_enabled()
         && let Some(mut number) = find.match_number.take()
     {
-        let escape = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         let width = (bounds.width() * QUICK_INPUT_WIDTH_FACTOR).min(QUICK_INPUT_MAX_WIDTH);
         let popup = egui::Area::new(button_id("match-number"))
             .order(egui::Order::Foreground)
@@ -933,34 +1129,20 @@ pub fn show(
                             });
                             find.match_focus = false;
                         }
-                        let index = number.parse::<isize>().ok().and_then(|number| {
-                            if number > 0 {
-                                usize::try_from(number)
-                                    .ok()
-                                    .filter(|number| *number <= count)
-                            } else if number < 0 {
-                                count
-                                    .checked_sub(number.unsigned_abs())
-                                    .map(|index| index + 1)
-                            } else {
-                                None
-                            }
-                        });
+                        let index = match_index(&number, count);
                         if !number.is_empty() && index.is_none() {
                             ui.colored_label(
                                 appearance.error,
                                 format!("Please type a number between 1 and {count}"),
                             );
                         }
-                        let accepted =
-                            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
-                        (response.changed(), accepted, index)
+                        (response.changed(), index)
                     })
                     .inner
             });
-        let (changed, accepted, index) = popup.inner;
+        let (changed, index) = popup.inner;
         if changed && let Some(index) = index {
-            find.preview_match(store, view, index)?;
+            typing.preview_match = Some(index);
         }
         let clicked_outside = ui.input(|input| {
             input.pointer.any_pressed()
@@ -969,17 +1151,11 @@ pub fn show(
                     .interact_pos()
                     .is_some_and(|position| !popup.response.rect.contains(position))
         });
-        if escape || clicked_outside {
+        if clicked_outside {
             find.focus = Some(FindFocus::Find);
-        } else if accepted && let Some(index) = index {
-            find.go_to_match(store, view, index)?;
         } else {
             find.match_number = Some(number);
         }
-    }
-    request_editor_focus |= ui.is_enabled() && find.focus == Some(FindFocus::Editor);
-    if request_editor_focus {
-        find.focus = None;
     }
     let focused = widget.is_enabled()
         && widget.memory(|memory| memory.focused().is_some_and(|focus| ids.contains(&focus)));
@@ -993,6 +1169,11 @@ pub fn show(
         request_editor_focus,
         focused,
         rect: Some(rect),
+        typing,
+        clicks: FindClicks {
+            commands,
+            options: Vec::new(),
+        },
     })
 }
 

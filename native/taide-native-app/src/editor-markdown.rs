@@ -231,6 +231,19 @@ impl State {
         );
     }
 
+    /// Forgets the pane's preview toggle, split and rendered source in every window, like the
+    /// `EditorPane` state a remount starts over (`use-editor-markdown-preview.ts` 12-13).
+    pub(crate) fn remount(&mut self, pane: &PaneId) {
+        self.entries.retain(|(_, candidate), _| candidate != pane);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_enabled(&self, viewport: egui::ViewportId, pane: &PaneId) -> bool {
+        self.entries
+            .get(&(viewport, pane.clone()))
+            .is_some_and(|entry| entry.enabled)
+    }
+
     pub(crate) fn toolbar(&mut self, ui: &mut Ui, pane: &PaneId, language: &str, label: &str) {
         let key = (ui.ctx().viewport_id(), pane.clone());
         if language != "markdown" {
@@ -342,24 +355,23 @@ impl State {
         (entry.editor, entry.preview)
     }
 
-    pub(crate) fn show(
+    /// The preview's input before it paints: the source follows `snapshot` after the update delay
+    /// and its images start loading or adopt finished loads.
+    pub(crate) fn prepare(
         &mut self,
-        ui: &mut Ui,
+        context: &egui::Context,
         pane: &PaneId,
-        owner: &ViewKey,
         project: Option<&ProjectId>,
         snapshot: &DocumentSnapshot,
-        appearance: &EditorAppearance,
-        colors: Colors,
-        locale: &ResolvedLocale,
         services: &AppServices,
-        commands: &mut Vec<crate::host::HostCommand>,
     ) {
-        let key = (ui.ctx().viewport_id(), pane.clone());
+        let key = (context.viewport_id(), pane.clone());
         let Some(entry) = self.entries.get_mut(&key) else {
             return;
         };
-        let Some(rect) = entry.preview else { return };
+        if entry.preview.is_none() {
+            return;
+        }
         let now = Instant::now();
         entry.project = project.cloned();
         if entry
@@ -396,26 +408,44 @@ impl State {
                 source.render(&pending);
             } else {
                 source.pending = Some(pending);
-                ui.ctx().request_repaint_after(UPDATE_DELAY - elapsed);
+                context.request_repaint_after(UPDATE_DELAY - elapsed);
             }
         }
         self.images.prepare(
-            ui.ctx(),
+            context,
             services,
             self.entries.values().filter_map(|entry| {
                 Some((entry.project.as_ref()?, &entry.source.as_ref()?.rendered))
             }),
         );
-        let entry = self
-            .entries
-            .get_mut(&key)
-            .expect("preview pane remains present");
+    }
+
+    /// Paints the pane's prepared preview into the rect [`Self::regions`] gave it. It changes only
+    /// the pane's preview view state and the image display cache, and returns what its links
+    /// asked for so the host runs it once the editor's paint stage finished.
+    pub(crate) fn paint(
+        &mut self,
+        ui: &mut Ui,
+        pane: &PaneId,
+        owner: &ViewKey,
+        project: Option<&ProjectId>,
+        appearance: &EditorAppearance,
+        colors: Colors,
+        locale: &ResolvedLocale,
+    ) -> PreviewOutput {
+        let mut painted = PreviewOutput::default();
+        let key = (ui.ctx().viewport_id(), pane.clone());
+        let Some(entry) = self.entries.get_mut(&key) else {
+            return painted;
+        };
+        let Some(rect) = entry.preview else {
+            return painted;
+        };
         #[cfg(test)]
         entry.images.clear();
-        let source = entry
-            .source
-            .as_mut()
-            .expect("preview source remains initialized");
+        let Some(source) = entry.source.as_mut() else {
+            return painted;
+        };
         let should_reset_scroll = std::mem::take(&mut source.should_reset_scroll);
         let scroll_request = entry.scroll_request.take();
         let mut preview_ui = ui.new_child(
@@ -442,7 +472,7 @@ impl State {
             project,
             owner,
             viewport: key.0,
-            commands,
+            output: &mut painted,
             anchors: &source.anchors,
             base: source.base.as_ref(),
             block_rects: &entry.block_rects,
@@ -487,6 +517,7 @@ impl State {
             entry.scroll = Some((output.state.offset, output.inner_rect));
         }
         entry.block_rects = output.inner;
+        painted
     }
 }
 
@@ -497,11 +528,19 @@ struct PreviewProvider<'a> {
     project: Option<&'a ProjectId>,
     owner: &'a ViewKey,
     viewport: egui::ViewportId,
-    commands: &'a mut Vec<crate::host::HostCommand>,
+    output: &'a mut PreviewOutput,
     anchors: &'a crate::editor_markdown_parse::Anchors,
     base: Option<&'a url::Url>,
     block_rects: &'a [Option<Rect>],
     scroll_request: &'a mut Option<f32>,
+}
+
+/// What a preview's links asked for while it painted: file opens for the host and web or mail
+/// links for the platform, both run once the editor's paint stage finished.
+#[derive(Default)]
+pub(crate) struct PreviewOutput {
+    pub(crate) commands: Vec<crate::host::HostCommand>,
+    pub(crate) urls: Vec<String>,
 }
 
 impl Provider for PreviewProvider<'_> {
@@ -520,13 +559,19 @@ impl Provider for PreviewProvider<'_> {
             }
             return true;
         }
+        if let Ok(uri) = url::Url::parse(target)
+            && matches!(uri.scheme(), "http" | "https" | "mailto")
+        {
+            self.output.urls.push(uri.into());
+            return true;
+        }
         crate::editor_documentation::open_link(
             ui,
             target,
             self.project,
             self.owner,
             self.viewport,
-            self.commands,
+            &mut self.output.commands,
         )
     }
 
