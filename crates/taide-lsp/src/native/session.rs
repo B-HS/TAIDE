@@ -1978,7 +1978,7 @@ mod tests {
                 Some(provider @ Value::Object(_)) => {
                     let expected: lsp_types::CodeActionOptions =
                         serde_json::from_value(provider).unwrap();
-                    assert_eq!(options.unwrap(), &[expected.clone()]);
+                    assert_eq!(options.unwrap(), std::slice::from_ref(&expected));
                     assert_eq!(
                         snapshot.supports_document(uri, "codeAction/resolve"),
                         expected.resolve_provider == Some(true)

@@ -791,8 +791,12 @@ fn sync_commands는_같은_공유_secret_lazy_http_apply와_events를_주입한�
         source.find("sync_actions::prepare_sync_download(").unwrap()
             < source.find(".run_nonabortable_result(\"sync-download-apply\"").unwrap()
     );
-    let github = include_str!("../src/domain/sync/github.rs");
-    assert!(github.contains("impl SyncGistPort for SyncGistHttpPort"));
+    let port = include_str!("../../crates/taide-runtime/src/sync_gist_http.rs");
+    assert!(port.contains("pub use taide_sync::github::GistHttpClient as SyncGistHttpPort;"));
+    assert!(port.contains("impl SyncGistPort for SyncGistHttpPort"));
+    let reexport = include_str!("../src/domain/sync/github.rs");
+    assert!(reexport.contains("pub use taide_runtime::sync_gist_http::SyncGistHttpPort;"));
+    let github = include_str!("../../crates/taide-sync/src/github.rs");
     assert!(github.contains("Self(outbound_http_client(HttpClientProfile::Api))"));
 }
 

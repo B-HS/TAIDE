@@ -66,7 +66,7 @@ fn shadow_alpha(shadow: Option<&str>) -> Option<f64> {
 }
 
 fn is_faint(alpha: f64) -> bool {
-    !(alpha >= APP_SHADOW_MIN_ALPHA)
+    alpha.is_nan() || alpha < APP_SHADOW_MIN_ALPHA
 }
 
 fn derive_distinct_state(container: &str, foreground: &str, min_delta_e: f64) -> Option<String> {

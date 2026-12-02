@@ -475,7 +475,7 @@ fn 상태_구별성_검증은_ts_사례와_같은_쌍을_잡는다() {
         ["editorCurrentLine"]
     );
     assert!(validate_state_distinctness(&state(&[("editor.lineHighlight", "#222232")])).is_empty());
-    assert!(SUBTLE_STATE_MIN_DISTINCT_DELTA_E < STATE_MIN_DISTINCT_DELTA_E);
+    const { assert!(SUBTLE_STATE_MIN_DISTINCT_DELTA_E < STATE_MIN_DISTINCT_DELTA_E) };
     assert!(first_words(&validate_state_distinctness(&state(AYU_SIBLING_OVERRIDES))).contains(&"explorerSelectedVsHover"));
     let everforest = [
         ("list.background", "#fdf6e3"),
@@ -495,7 +495,7 @@ fn 상태_구별성_검증은_ts_사례와_같은_쌍을_잡는다() {
         ["appShadow"]
     );
     assert!(validate_state_distinctness(&state(&[("app.shadow", "#00000026")])).is_empty());
-    assert!(APP_SHADOW_MIN_ALPHA < 1.0);
+    const { assert!(APP_SHADOW_MIN_ALPHA < 1.0) };
     let flat_tabs = [
         ("tabBar.tabActiveBackground", "#181825"),
         ("tabBar.tabInactiveBackground", "#181825"),

@@ -17,6 +17,7 @@ const IPC_REGISTRATION_SOURCE: &str = include_str!("../src/lib.rs");
 const EVENTS_SOURCE: &str = include_str!("../src/events.rs");
 const ERROR_SOURCE: &str = include_str!("../../crates/taide-model/src/error.rs");
 const REMOTE_DISPATCH_SOURCE: &str = include_str!("../src/remote_gateway.rs");
+const REMOTE_POLICY_SOURCE: &str = include_str!("../../crates/taide-remote/src/command-policy.rs");
 const BINDINGS_SOURCE: &str = include_str!("../../src/shared/api/bindings.ts");
 
 #[derive(Deserialize)]
@@ -184,7 +185,7 @@ fn allowed_remote_commands(source: &str) -> Vec<String> {
 fn denied_remote_commands(source: &str) -> Vec<(String, String)> {
     let stripped = strip_line_comments(source);
     let block = between(&stripped, "REMOTE_DENIED_COMMANDS: &[RemoteDeniedCommandEntry] = &[", "];");
-    let pattern = Regex::new(r#"\("([^"]+)",\s*RemoteDenialPolicy::([A-Za-z0-9_]+)\)"#).expect("유효한 정규식");
+    let pattern = Regex::new(r#"\(\s*"([^"]+)",\s*RemoteDenialPolicy::([A-Za-z0-9_]+),?\s*\)"#).expect("유효한 정규식");
     pattern
         .captures_iter(block)
         .map(|capture| (capture[1].to_string(), capture[2].to_string()))
@@ -389,7 +390,7 @@ fn remote_허용_거부_테이블이_전체_커맨드를_교집합_없이_정확
     let manifest = manifest();
     let remote = &manifest.remote_policy;
 
-    assert_list_matches("remote policies", &remote.policies, &denial_policy_names(REMOTE_DISPATCH_SOURCE));
+    assert_list_matches("remote policies", &remote.policies, &denial_policy_names(REMOTE_POLICY_SOURCE));
     assert_list_matches(
         "implementedJsonCommands",
         &remote.implemented_json_commands,
@@ -398,14 +399,14 @@ fn remote_허용_거부_테이블이_전체_커맨드를_교집합_없이_정확
     assert_list_matches(
         "allowedCommands",
         &remote.allowed_commands,
-        &allowed_remote_commands(REMOTE_DISPATCH_SOURCE),
+        &allowed_remote_commands(REMOTE_POLICY_SOURCE),
     );
     assert_list_matches(
         "rawDispatchCommands",
         &remote.raw_dispatch_commands,
         &raw_dispatch_arms(REMOTE_DISPATCH_SOURCE),
     );
-    assert_denied_matches(&remote.denied_commands, &denied_remote_commands(REMOTE_DISPATCH_SOURCE));
+    assert_denied_matches(&remote.denied_commands, &denied_remote_commands(REMOTE_POLICY_SOURCE));
 
     assert_contains_exactly(
         "implementedJsonCommands vs spectaCommands",

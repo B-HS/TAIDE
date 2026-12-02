@@ -1043,7 +1043,7 @@ mod request_id_tests {
     const DOCUMENT_URI: &str = "file:///synthetic/request-id.rs";
 
     #[test]
-    fn 정적_실행_명령은_등록한_ID만_허용하고_동적_등록과_해제를_함께_평가한다() {
+    fn 정적_실행_명령은_등록한_id만_허용하고_동적_등록과_해제를_함께_평가한다() {
         let mut coordinator = LspCoordinator::new(REQUEST_TIMEOUT_MS);
         let initialize = coordinator.begin(0, json!({"capabilities":{"workspace":{"executeCommand":{"dynamicRegistration":true}}}})).unwrap();
         coordinator.receive(0, 1, json!({"jsonrpc":"2.0","id":initialize["id"],"result":{"capabilities":{"executeCommandProvider":{"commands":["synthetic.static"]}}}})).unwrap();

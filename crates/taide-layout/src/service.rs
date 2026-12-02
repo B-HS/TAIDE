@@ -4,12 +4,12 @@ use std::path::Path;
 use taide_infra::persist;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::ids::{PaneId, ProjectId, TabId};
+pub use taide_model::layout::find_leaf;
 use taide_model::layout::{
     AuxWindowLayout, ClosedTab, DropEdge, PaneNode, ProjectLayout, ShellViewPatch, ShellViewState, SplitDir, Tab, TabKind, TabPathChange,
     TabPathMove, CLOSED_TAB_STACK_LIMIT, FIRST_UNTITLED_INDEX, LAYOUT_SCHEMA_VERSION,
 };
 use taide_model::paths::AppPaths;
-pub use taide_model::layout::find_leaf;
 
 const SPLIT_TOTAL_PERCENT: f32 = 100.0;
 const FIRST_WINDOW_SLOT: u32 = 1;

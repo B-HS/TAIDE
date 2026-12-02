@@ -14,7 +14,7 @@ const MODEL_IDS_SOURCE: &str = include_str!("../../crates/taide-model/src/ids.rs
 const FACADE_ERROR_SOURCE: &str = include_str!("../src/error.rs");
 const FACADE_IDS_SOURCE: &str = include_str!("../src/ids.rs");
 
-const MODEL_ALLOWED_DEPENDENCIES: &[&str] = &["serde", "serde_json", "specta", "thiserror", "uuid"];
+const MODEL_ALLOWED_DEPENDENCIES: &[&str] = &["serde", "serde_json", "specta", "taide-remote-wire", "thiserror", "uuid"];
 
 fn cargo_metadata() -> &'static Value {
     static METADATA: OnceLock<Value> = OnceLock::new();
