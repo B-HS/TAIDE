@@ -385,6 +385,10 @@ pub fn has_mirror(paths: &AppPaths, project_id: &ProjectId, path: &Path) -> AppR
 /// such workaround. Surfacing the mirror with a flag lets the editor offer
 /// "원본이 삭제됨 — 다른 이름으로 저장" instead of a plain open error, and
 /// `prune_mirrors` still reaps it once its tab is really gone.
+fn is_mirror_entry(entry: &std::fs::DirEntry) -> AppResult<bool> {
+    Ok(entry.file_type()?.is_file() && !persist::is_temp_sibling(&entry.path()))
+}
+
 pub fn list_mirrors(paths: &AppPaths, project_id: &ProjectId) -> AppResult<Vec<MirrorEntry>> {
     let dir = paths.buffers_dir(project_id);
     let entries = match std::fs::read_dir(&dir) {
@@ -396,7 +400,7 @@ pub fn list_mirrors(paths: &AppPaths, project_id: &ProjectId) -> AppResult<Vec<M
     let mut mirrors = Vec::new();
     for entry in entries {
         let entry = entry?;
-        if !entry.file_type()?.is_file() {
+        if !is_mirror_entry(&entry)? {
             continue;
         }
         let Some(mirror) = persist::read_json::<MirrorFile>(&entry.path())? else {
@@ -443,7 +447,7 @@ pub fn prune_mirrors(paths: &AppPaths, project_id: &ProjectId, keep_paths: &[Str
     let keep: std::collections::HashSet<&str> = keep_paths.iter().map(String::as_str).collect();
     for entry in entries {
         let entry = entry?;
-        if !entry.file_type()?.is_file() {
+        if !is_mirror_entry(&entry)? {
             continue;
         }
         let should_remove = match persist::read_json::<MirrorFile>(&entry.path())? {
@@ -495,7 +499,7 @@ pub fn prune_untitled_mirrors(paths: &AppPaths, project_id: &ProjectId, keep_tab
     let keep: std::collections::HashSet<&str> = keep_tab_ids.iter().map(TabId::as_str).collect();
     for entry in entries {
         let entry = entry?;
-        if !entry.file_type()?.is_file() {
+        if !is_mirror_entry(&entry)? {
             continue;
         }
         let should_remove = match persist::read_json::<UntitledMirrorFile>(&entry.path())? {
@@ -520,7 +524,7 @@ pub fn list_untitled_mirrors(paths: &AppPaths, project_id: &ProjectId) -> AppRes
     let mut mirrors = Vec::new();
     for entry in entries {
         let entry = entry?;
-        if !entry.file_type()?.is_file() {
+        if !is_mirror_entry(&entry)? {
             continue;
         }
         if let Some(mirror) = persist::read_json::<UntitledMirrorFile>(&entry.path())? {
@@ -1221,6 +1225,41 @@ mod tests {
         let mirrors_after_clear = list_mirrors(&paths, &project_id).expect("list after clear");
 
         assert!(mirrors_after_clear.is_empty());
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn 쓰는_중인_임시_파일이_있어도_미러_목록과_정리는_실패하지_않고_그_파일을_건드리지_않는다() {
+        let dir = temp_dir("mirror-temp-sibling");
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = AppPaths::new(dir.clone());
+        let project_id = ProjectId::new();
+        let target = dir.join("main.rs");
+        std::fs::write(&target, "on disk").unwrap();
+        let tab_id = TabId::from("untitled-1".to_string());
+
+        mirror_dirty(&paths, &project_id, &target, &target.to_string_lossy(), "dirty content").expect("mirror");
+        mirror_untitled(&paths, &project_id, &tab_id, "untitled content").expect("untitled mirror");
+        let in_flight = [
+            persist::temp_sibling(&mirror_file_path(&paths, &project_id, &target)),
+            persist::temp_sibling(&untitled_mirror_file_path(&paths, &project_id, &tab_id)),
+        ];
+        for path in &in_flight {
+            std::fs::write(path, "").unwrap();
+        }
+
+        assert_eq!(list_mirrors(&paths, &project_id).expect("list").len(), 1);
+        assert_eq!(list_untitled_mirrors(&paths, &project_id).expect("list untitled").len(), 1);
+        prune_mirrors(&paths, &project_id, &[target.to_string_lossy().to_string()]).expect("prune");
+        prune_untitled_mirrors(&paths, &project_id, std::slice::from_ref(&tab_id)).expect("prune untitled");
+
+        assert!(in_flight.iter().all(|path| path.exists()));
+        assert_eq!(list_mirrors(&paths, &project_id).expect("list after prune").len(), 1);
+        assert_eq!(
+            list_untitled_mirrors(&paths, &project_id).expect("list untitled after prune").len(),
+            1
+        );
 
         cleanup(&dir);
     }
