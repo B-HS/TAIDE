@@ -10,7 +10,17 @@ use taide_native_editor::store::EditorStore;
 use taide_native_editor::symbol_locations::{Command, Locations, Target};
 use taide_native_editor::view::ViewId;
 
+use crate::editor_surface::JoinedBoundary;
+
 pub const DEFAULT_LINES: f32 = 18.0;
+/// The [`crate::error_boundary::paint_point_at`] name inside the peek widget's paint, before its
+/// preview editor.
+#[cfg(any(test, feature = "inspection"))]
+pub const PAINT_POINT: &str = "editor.peek";
+/// The [`crate::error_boundary::paint_point_at`] name inside the definition link's paint, after
+/// its underline.
+#[cfg(any(test, feature = "inspection"))]
+pub const LINK_PAINT_POINT: &str = "editor.definitionLink";
 const DEFAULT_RATIO: f32 = 0.7;
 const MINIMUM_RATIO: f32 = 0.2;
 const MAXIMUM_RATIO: f32 = 0.8;
@@ -113,6 +123,10 @@ pub trait Provider {
         view: ViewId,
         command: Command,
     ) -> Result<bool, EditorError>;
+    /// Shows the preview editor of `view`'s widget in `rect`. With `boundary` (the editor area
+    /// boundary of the pass hosting the widget) the preview paints in it, as
+    /// [`crate::editor_surface::NativeEditor::show_request_joined`] does, so a panic there fails
+    /// the hosting editor's area.
     fn render_preview(
         &mut self,
         ui: &mut Ui,
@@ -120,6 +134,7 @@ pub trait Provider {
         view: ViewId,
         rect: Rect,
         focus: bool,
+        boundary: Option<JoinedBoundary>,
     ) -> Result<Vec<Id>, EditorError>;
     fn preview_document(&self, store: &EditorStore, target: &Target) -> Option<DocumentId>;
     fn file_label(&self, target: &Target) -> String;
@@ -664,6 +679,8 @@ impl State {
         Ok(input)
     }
 
+    /// Paints the widget and its preview editor, each part in `boundary` when there is one;
+    /// `false` means a part did not finish there, so the caller ends its pass.
     pub(crate) fn paint(
         &mut self,
         ui: &mut Ui,
@@ -671,7 +688,54 @@ impl State {
         view: ViewId,
         provider: &mut dyn Provider,
         frame: Frame<'_>,
-    ) -> Result<(), EditorError> {
+        boundary: Option<JoinedBoundary>,
+    ) -> Result<bool, EditorError> {
+        let mut ui = ui.new_child(
+            UiBuilder::new()
+                .id_salt(frame.id.with("location-widget"))
+                .max_rect(frame.rect),
+        );
+        ui.set_clip_rect(frame.rect.intersect(frame.clip));
+        let chrome = {
+            let store: &EditorStore = store;
+            let provider: &dyn Provider = provider;
+            JoinedBoundary::join(boundary, &mut ui, |ui| {
+                self.paint_chrome(ui, store, view, provider, &frame)
+            })
+        };
+        let Some(chrome) = chrome else {
+            return Ok(false);
+        };
+        let Some(area) = chrome? else {
+            return Ok(true);
+        };
+        let preview = provider.render_preview(
+            &mut ui,
+            store,
+            view,
+            area.rect,
+            std::mem::take(&mut self.focus_preview),
+            boundary,
+        )?;
+        if boundary.is_some_and(|boundary| boundary.is_failed(ui.ctx())) {
+            return Ok(false);
+        }
+        let store: &EditorStore = store;
+        JoinedBoundary::join(boundary, &mut ui, |ui| {
+            self.paint_tail(ui, store, view, &frame, area, preview)
+        })
+        .transpose()
+        .map(|finished| finished.is_some())
+    }
+
+    fn paint_chrome(
+        &mut self,
+        ui: &mut Ui,
+        store: &EditorStore,
+        view: ViewId,
+        provider: &dyn Provider,
+        frame: &Frame<'_>,
+    ) -> Result<Option<PreviewArea>, EditorError> {
         let fresh = self
             .scene
             .as_ref()
@@ -682,12 +746,6 @@ impl State {
             self.focus_preview = false;
             self.tree_focus = None;
         }
-        let mut ui = ui.new_child(
-            UiBuilder::new()
-                .id_salt(frame.id.with("location-widget"))
-                .max_rect(frame.rect),
-        );
-        ui.set_clip_rect(frame.rect.intersect(frame.clip));
         let colors = frame.colors;
         ui.painter().rect_filled(frame.rect, 0.0, colors.background);
         ui.painter().rect_stroke(
@@ -832,7 +890,7 @@ impl State {
                 preview: Vec::new(),
                 hits,
             });
-            return Ok(());
+            return Ok(None);
         }
         let sash_x = body.left() + body.width() * self.ratio;
         let sash = Rect::from_min_max(
@@ -1061,13 +1119,24 @@ impl State {
                 )
             });
         }
-        let preview = provider.render_preview(
-            &mut ui,
-            store,
-            view,
-            preview_rect,
-            std::mem::take(&mut self.focus_preview),
-        )?;
+        #[cfg(any(test, feature = "inspection"))]
+        crate::error_boundary::paint_point_at(ui.ctx(), PAINT_POINT);
+        Ok(Some(PreviewArea {
+            rect: preview_rect,
+            tree,
+            hits,
+        }))
+    }
+
+    fn paint_tail(
+        &mut self,
+        ui: &mut Ui,
+        store: &EditorStore,
+        view: ViewId,
+        frame: &Frame<'_>,
+        area: PreviewArea,
+        preview: Vec<Id>,
+    ) -> Result<(), EditorError> {
         let resize = ui.interact(
             Rect::from_min_max(
                 pos2(frame.rect.left(), frame.rect.bottom() - SASH_WIDTH),
@@ -1091,12 +1160,18 @@ impl State {
             scroll: vec2(current.scroll.x, current.scroll.y),
             word_wrap: frame.word_wrap,
             folds: current.folds.clone(),
-            tree,
+            tree: area.tree,
             preview,
-            hits,
+            hits: area.hits,
         });
         Ok(())
     }
+}
+
+struct PreviewArea {
+    rect: Rect,
+    tree: Id,
+    hits: Vec<Hit>,
 }
 
 pub(crate) struct Frame<'a> {

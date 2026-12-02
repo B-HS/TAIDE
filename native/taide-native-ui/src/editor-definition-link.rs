@@ -31,6 +31,14 @@ pub(crate) struct State {
     keyboard: Option<String>,
 }
 
+/// The link [`State::hover`] settled for this frame's [`State::paint`]: the keyboard link's byte
+/// and whether the pointer is over the sticky scroll rows.
+#[derive(Clone, Copy)]
+pub(crate) struct Hovered {
+    keyboard: Option<usize>,
+    sticky: bool,
+}
+
 fn triggered(context: &Context, modifiers: Modifiers) -> bool {
     if context.os().is_mac() {
         modifiers.mac_cmd
@@ -164,7 +172,10 @@ impl State {
         Ok(consumed_pointer || self.pressed.is_some())
     }
 
-    pub(crate) fn paint(
+    /// Settles the link the keyboard or the pointer with the definition modifier points at, and
+    /// asks the provider for a newly hovered one (`request_at` with [`Mode::Hover`]) before the
+    /// widgets paint, as input.
+    pub(crate) fn hover(
         &mut self,
         ui: &Ui,
         store: &mut EditorStore,
@@ -172,13 +183,9 @@ impl State {
         geometry: &EditorGeometry,
         sticky: &StickyState,
         response: &egui::Response,
-        word_wrap: bool,
-        peek: Option<String>,
         provider: &mut Option<&mut dyn Provider>,
-        color: egui::Color32,
-    ) -> Result<(), EditorError> {
+    ) -> Result<Hovered, EditorError> {
         let current = store.views().get(view).ok_or(EditorError::NotFound)?;
-        let document = store.documents().snapshot(current.document)?;
         let modifiers = ui.input(|input| input.modifiers);
         let available = ui.is_enabled()
             && current.composition.is_none()
@@ -217,7 +224,31 @@ impl State {
                 }
             }
         }
-        if let Some(byte) = keyboard.as_ref().map(|(_, byte)| *byte).or(self.hovered)
+        Ok(Hovered {
+            keyboard: keyboard.map(|(_, byte)| byte),
+            sticky: sticky_hover,
+        })
+    }
+
+    /// Paints the link [`Self::hover`] settled this frame.
+    pub(crate) fn paint(
+        &mut self,
+        ui: &Ui,
+        store: &EditorStore,
+        view: ViewId,
+        geometry: &EditorGeometry,
+        sticky: &StickyState,
+        response: &egui::Response,
+        word_wrap: bool,
+        peek: Option<String>,
+        provider: &mut Option<&mut dyn Provider>,
+        color: egui::Color32,
+        hovered: Hovered,
+    ) -> Result<(), EditorError> {
+        let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+        let document = store.documents().snapshot(current.document)?;
+        let sticky_hover = hovered.sticky;
+        if let Some(byte) = hovered.keyboard.or(self.hovered)
             && let Some(provider) = provider.as_deref_mut()
             && let Some(preview) = provider.link_preview(store, view, byte)
         {
@@ -243,7 +274,7 @@ impl State {
                     ui.label(preview.text);
                 }
             };
-            if keyboard.is_some() {
+            if hovered.keyboard.is_some() {
                 if let Some(anchor) = ranges.first() {
                     egui::Tooltip::always_open(
                         ui.ctx().clone(),
@@ -259,8 +290,12 @@ impl State {
                     response.clone().on_hover_ui(show);
                 }
             }
+            #[cfg(any(test, feature = "inspection"))]
+            crate::error_boundary::paint_point_at(
+                ui.ctx(),
+                crate::editor_locations::LINK_PAINT_POINT,
+            );
         }
-        let current = store.views().get(view).ok_or(EditorError::NotFound)?;
         self.scene = Some(Scene {
             document: document.id,
             revision: document.revision,

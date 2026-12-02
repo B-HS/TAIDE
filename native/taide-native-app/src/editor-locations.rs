@@ -13,6 +13,7 @@ use taide_native_editor::lsp::{Position, byte_to_position};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::symbol_locations::{Kind, Locations, Mode, Target};
 use taide_native_editor::view::{SelectionSet, ViewId, ViewKey};
+use taide_native_ui::editor_surface::JoinedBoundary;
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -23,6 +24,8 @@ const NAVIGATION_TTL: Duration = Duration::from_secs(5);
 const HOVER_LINES: usize = 8;
 const HOVER_SPAN_FIELDS: usize = 2;
 const TOKEN_DECORATION_WIDTH: f32 = 1.0;
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const PREVIEW_MATCH_PAINT_POINT: &str = "editor.peekMatchBorders";
 
 pub(crate) fn supports_embedded_request(kind: Kind, mode: Mode) -> bool {
     !matches!(mode, Mode::Peek | Mode::Aside)
@@ -1605,16 +1608,19 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
         view: ViewId,
         rect: eframe::egui::Rect,
         focus: bool,
+        boundary: Option<JoinedBoundary>,
     ) -> Result<Vec<eframe::egui::Id>, EditorError> {
         let document = self.state.prepare_preview(store, view)?;
         let Some(document) = document else {
-            ui.painter().with_clip_rect(rect).text(
-                rect.center(),
-                eframe::egui::Align2::CENTER_CENTER,
-                "no preview available",
-                self.editor.appearance.font.clone(),
-                self.editor.appearance.foreground,
-            );
+            JoinedBoundary::join(boundary, ui, |ui| {
+                ui.painter().with_clip_rect(rect).text(
+                    rect.center(),
+                    eframe::egui::Align2::CENTER_CENTER,
+                    "no preview available",
+                    self.editor.appearance.font.clone(),
+                    self.editor.appearance.foreground,
+                );
+            });
             return Ok(Vec::new());
         };
         let session = self
@@ -1932,7 +1938,7 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 selection_range_rules,
             )?;
         }
-        let output = self.editor.show_request_with_code_lenses(
+        let output = self.editor.show_request_joined(
             &mut ui,
             store,
             preview,
@@ -2176,7 +2182,21 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 }),
             inlay_hints,
             code_lenses,
+            boundary,
         )?;
+        let report_change = |changed: &mut HashMap<DocumentId, ViewId>,
+                             store: &EditorStore,
+                             is_changed: bool|
+         -> Result<(), EditorError> {
+            if is_changed || store.documents().snapshot(document)?.revision != before_find {
+                changed.insert(document, preview);
+            }
+            Ok(())
+        };
+        let Some(output) = output else {
+            report_change(self.changed, store, false)?;
+            return Ok(Vec::new());
+        };
         crate::editor_context_menu::show(
             &mut ui,
             store,
@@ -2198,6 +2218,41 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
             },
             self.commands,
         )?;
+        let highlighted = document_highlights.as_ref().map_or(Some(()), |display| {
+            JoinedBoundary::join(boundary, &mut ui, |ui| display.paint(ui, &output.geometry))
+        });
+        let is_painted = if highlighted.is_some()
+            && let Some(colors) = colors
+            && let Some(matches) =
+                matches.tracking(store.changes_since(document, matches.revision())?)
+        {
+            JoinedBoundary::join(boundary, &mut ui, |ui| {
+                let painter = ui.painter().with_clip_rect(output.geometry.content_rect);
+                const MATCH_BORDER_WIDTH: f32 = 2.0;
+                for decoration in matches.items() {
+                    for rect in output.geometry.range_rects(decoration.bytes.clone()) {
+                        painter.rect_stroke(
+                            rect,
+                            0.0,
+                            eframe::egui::Stroke::new(MATCH_BORDER_WIDTH, colors.highlight_border),
+                            eframe::egui::StrokeKind::Inside,
+                        );
+                    }
+                }
+                #[cfg(any(test, feature = "inspection"))]
+                taide_native_ui::error_boundary::paint_point_at(
+                    ui.ctx(),
+                    PREVIEW_MATCH_PAINT_POINT,
+                );
+            })
+            .is_some()
+        } else {
+            highlighted.is_some()
+        };
+        if !is_painted {
+            report_change(self.changed, store, output.changed)?;
+            return Ok(Vec::new());
+        }
         self.commands.append(&mut documentation_host_commands);
         if let Some(consumer) = &self.selection_ranges {
             consumer.after(store, preview);
@@ -2225,9 +2280,6 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 .chain(output.focus_ids.iter().copied())
                 .map(|id| (id, preview)),
         );
-        if let Some(display) = &document_highlights {
-            display.paint(&ui, &output.geometry);
-        }
         if output.response.has_focus()
             || ui.memory(|memory| output.focus_ids.iter().any(|id| memory.has_focus(*id)))
         {
@@ -2248,9 +2300,7 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 }
             }
         }
-        if output.changed || store.documents().snapshot(document)?.revision != before_find {
-            self.changed.insert(document, preview);
-        }
+        report_change(self.changed, store, output.changed)?;
         if let Some(project) = &self.project {
             self.commands
                 .extend(output.formatting_inputs.into_iter().map(|input| {
@@ -2263,23 +2313,6 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                         },
                     )
                 }));
-        }
-        if let Some(colors) = colors
-            && let Some(matches) =
-                matches.tracking(store.changes_since(document, matches.revision())?)
-        {
-            let painter = ui.painter().with_clip_rect(output.geometry.content_rect);
-            const MATCH_BORDER_WIDTH: f32 = 2.0;
-            for decoration in matches.items() {
-                for rect in output.geometry.range_rects(decoration.bytes.clone()) {
-                    painter.rect_stroke(
-                        rect,
-                        0.0,
-                        eframe::egui::Stroke::new(MATCH_BORDER_WIDTH, colors.highlight_border),
-                        eframe::egui::StrokeKind::Inside,
-                    );
-                }
-            }
         }
         if output.response.double_clicked() {
             let head = store

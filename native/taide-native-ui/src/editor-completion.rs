@@ -52,6 +52,9 @@ const FILTER: egui::EventFilter = egui::EventFilter {
     vertical_arrows: true,
     escape: true,
 };
+/// The [`crate::error_boundary::paint_point_at`] name inside the suggest widget's paint.
+#[cfg(any(test, feature = "inspection"))]
+pub const PAINT_POINT: &str = "editor.completion";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Colors {
@@ -274,6 +277,25 @@ pub struct Geometry {
     pub resize_handles: Vec<Rect>,
     pub item_height: f32,
     pub viewport_height: f32,
+}
+
+/// What a click in the suggest widget asks of its provider, run after the paint stage finished.
+pub(crate) enum Effect {
+    Accept { token: String, candidate: usize },
+    OpenLink(String),
+}
+
+pub(crate) struct Output {
+    pub focus_ids: Vec<Id>,
+    pub effects: Vec<Effect>,
+}
+
+impl Output {
+    pub(crate) fn accepts(&self) -> bool {
+        self.effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Accept { .. }))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1267,20 +1289,53 @@ impl State {
         Ok(())
     }
 
-    pub(crate) fn paint(
+    /// Runs what the suggest widget's paint asked for and returns whether it closed the widget,
+    /// as accepting a clicked candidate does.
+    pub(crate) fn apply(
         &mut self,
         ui: &Ui,
         store: &mut EditorStore,
+        view: ViewId,
+        body: Id,
+        provider: &mut dyn Provider,
+        effects: Vec<Effect>,
+    ) -> Result<bool, EditorError> {
+        let mut is_closed = false;
+        for effect in effects {
+            match effect {
+                Effect::Accept { token, candidate } => {
+                    if provider.accept(store, view, &token, candidate, false)? {
+                        self.close(ui, body, provider, view);
+                        ui.memory_mut(|memory| memory.request_focus_with_filter(body, FILTER));
+                        is_closed = true;
+                    }
+                }
+                Effect::OpenLink(target) => {
+                    editor_markup::Provider::open_link(provider, ui, &target);
+                }
+            }
+        }
+        Ok(is_closed)
+    }
+
+    pub(crate) fn paint(
+        &mut self,
+        ui: &Ui,
+        store: &EditorStore,
         view: ViewId,
         body: Id,
         geometry: &EditorGeometry,
         appearance: &EditorAppearance,
         colors: Colors,
         provider: &mut dyn Provider,
-    ) -> Result<Vec<Id>, EditorError> {
+    ) -> Result<Output, EditorError> {
+        let hidden = Output {
+            focus_ids: Vec::new(),
+            effects: Vec::new(),
+        };
         self.geometry = Geometry::default();
         let Some(widget) = provider.current(store, view) else {
-            return Ok(Vec::new());
+            return Ok(hidden);
         };
         let current = store.views().get(view).ok_or(EditorError::NotFound)?;
         if current.composition.is_some()
@@ -1291,33 +1346,33 @@ impl State {
                 .read_only
         {
             self.close(ui, body, provider, view);
-            return Ok(Vec::new());
+            return Ok(hidden);
         }
         let ranked = self.ranked(&widget);
         let time = ui.input(|input| input.time);
         if widget.pending {
             let started = *self.loading_since.get_or_insert(time);
             if widget.automatic {
-                return Ok(Vec::new());
+                return Ok(hidden);
             }
             if time < started + LOADING_DELAY {
                 ui.ctx().request_repaint_after(Duration::from_secs_f64(
                     (started + LOADING_DELAY - time).max(0.0),
                 ));
-                return Ok(Vec::new());
+                return Ok(hidden);
             }
         } else {
             self.loading_since = None;
             if ranked.is_empty() && widget.automatic {
                 self.close(ui, body, provider, view);
-                return Ok(Vec::new());
+                return Ok(hidden);
             }
         }
         let Some(anchor) = geometry.caret_rect(widget.byte) else {
-            return Ok(Vec::new());
+            return Ok(hidden);
         };
         if !geometry.rect.intersects(anchor) {
-            return Ok(Vec::new());
+            return Ok(hidden);
         }
         let bounds = ui.ctx().content_rect();
         let row_height = appearance.line_height.clamp(MIN_ROW_HEIGHT, MAX_ROW_HEIGHT);
@@ -1661,17 +1716,16 @@ impl State {
         self.geometry.item_height = row_height;
         self.geometry.viewport_height = (height - BORDER * 2.0).max(row_height);
         let mut ids = vec![list_id];
+        let mut effects = Vec::new();
         if open_details {
             self.set_details_open(ui, true);
         }
         if let Some(candidate) = clicked {
-            if provider.accept(store, view, &widget.token, candidate, false)? {
-                self.close(ui, body, provider, view);
-                ui.memory_mut(|memory| memory.request_focus_with_filter(body, FILTER));
-                return Ok(Vec::new());
-            }
-        }
-        if self.details_open
+            effects.push(Effect::Accept {
+                token: widget.token.clone(),
+                candidate,
+            });
+        } else if self.details_open
             && let Some(candidate) = self.selected
             && let Some((detail, document)) =
                 Self::details_content(store, view, provider, &widget, candidate)
@@ -1705,6 +1759,7 @@ impl State {
                 })
                 .unwrap_or_else(|| details_layout(bounds, list, wanted, row_height, !above));
             let mut close_details = false;
+            let mut links = Vec::new();
             let output = egui::Area::new(id.with("area"))
                 .fixed_pos(layout.rect.min)
                 .order(egui::Order::Tooltip)
@@ -1749,7 +1804,10 @@ impl State {
                                             document,
                                             appearance,
                                             colors.documentation,
-                                            provider,
+                                            &mut crate::editor_documentation::DeferredLinks {
+                                                provider: &mut *provider,
+                                                links: &mut links,
+                                            },
                                         );
                                     }
                                 });
@@ -1783,6 +1841,7 @@ impl State {
                     ui.memory_mut(|memory| memory.set_focus_lock_filter(id, FILTER));
                 });
             self.geometry.details = Some(output.response.rect);
+            effects.extend(links.into_iter().map(Effect::OpenLink));
             if close_details {
                 self.set_details_open(ui, false);
                 self.details_focused = false;
@@ -1800,7 +1859,12 @@ impl State {
             self.details_focused = false;
             ui.memory_mut(|memory| memory.request_focus_with_filter(body, FILTER));
         }
-        Ok(ids)
+        #[cfg(any(test, feature = "inspection"))]
+        crate::error_boundary::paint_point_at(ui.ctx(), PAINT_POINT);
+        Ok(Output {
+            focus_ids: ids,
+            effects,
+        })
     }
 }
 

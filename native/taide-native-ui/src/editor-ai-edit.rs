@@ -27,6 +27,9 @@ const INPUT_FILTER: EventFilter = EventFilter {
     vertical_arrows: true,
     escape: true,
 };
+/// The [`crate::error_boundary::paint_point_at`] name inside the AI edit widget's paint.
+#[cfg(any(test, feature = "inspection"))]
+pub const PAINT_POINT: &str = "editor.aiEdit";
 
 #[derive(Clone)]
 pub struct Session {
@@ -76,6 +79,19 @@ pub(crate) struct State {
 #[derive(Default)]
 pub(crate) struct Output {
     pub focus_ids: Vec<Id>,
+    pub effects: Vec<Effect>,
+}
+
+/// What the AI edit widget asks of its provider, run in order after the paint stage finished.
+pub(crate) enum Effect {
+    Instruction(String),
+    Close,
+    Submit,
+    Accept,
+}
+
+#[derive(Default)]
+pub(crate) struct Applied {
     pub errors: Vec<EditorError>,
     pub changed: bool,
 }
@@ -128,7 +144,7 @@ impl State {
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
-        store: &mut EditorStore,
+        store: &EditorStore,
         view: ViewId,
         editor: Id,
         geometry: &EditorGeometry,
@@ -141,9 +157,11 @@ impl State {
             return Output::default();
         };
         if !ui.is_enabled() {
-            provider.close_inline_edit(view);
             *self = Self::default();
-            return Output::default();
+            return Output {
+                effects: vec![Effect::Close],
+                ..Output::default()
+            };
         }
         let fresh = self.token != Some(session.token);
         let phase = (session.preview.is_some(), session.is_loading, session.focus);
@@ -326,34 +344,58 @@ impl State {
                         });
                     });
             });
-        provider.set_inline_edit_instruction(view, self.text.clone());
         ui.ctx().data_mut(|data| {
             data.insert_temp(editor.with("ai-edit-controls"), self.controls.clone())
         });
         let mut output = Output {
             focus_ids: self.controls.clone(),
-            ..Default::default()
+            effects: vec![Effect::Instruction(self.text.clone())],
         };
         if close {
-            provider.close_inline_edit(view);
+            output.effects.push(Effect::Close);
             ui.memory_mut(|memory| memory.request_focus(editor));
             *self = Self::default();
         }
         if submit && !close {
-            provider.submit_inline_edit(store, view);
+            output.effects.push(Effect::Submit);
             ui.ctx().request_repaint();
         }
         if accept && !close {
-            match provider.accept_inline_edit(store, view) {
-                Ok(changed) => {
-                    output.changed = changed;
-                    ui.memory_mut(|memory| memory.request_focus(editor));
-                    *self = Self::default();
+            output.effects.push(Effect::Accept);
+        }
+        #[cfg(any(test, feature = "inspection"))]
+        crate::error_boundary::paint_point_at(ui.ctx(), PAINT_POINT);
+        output
+    }
+
+    pub(crate) fn apply(
+        &mut self,
+        ui: &Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        editor: Id,
+        provider: &mut dyn Provider,
+        effects: Vec<Effect>,
+    ) -> Applied {
+        let mut applied = Applied::default();
+        for effect in effects {
+            match effect {
+                Effect::Instruction(instruction) => {
+                    provider.set_inline_edit_instruction(view, instruction)
                 }
-                Err(error) => output.errors.push(error),
+                Effect::Close => provider.close_inline_edit(view),
+                Effect::Submit => provider.submit_inline_edit(store, view),
+                Effect::Accept => match provider.accept_inline_edit(store, view) {
+                    Ok(changed) => {
+                        applied.changed = changed;
+                        ui.memory_mut(|memory| memory.request_focus(editor));
+                        *self = Self::default();
+                    }
+                    Err(error) => applied.errors.push(error),
+                },
             }
         }
-        output
+        applied
     }
 }
 
