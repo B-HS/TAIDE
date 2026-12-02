@@ -1,32 +1,52 @@
 #!/bin/bash
 set -u
-ROOT=/Users/hyunseokbyun/development/TAIDE
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 OUT=${1:?log directory}
-TARGET=(--locked --offline --target-dir "$ROOT/experiments/native-shell-spike/target")
+TARGET=(--locked --target-dir "${TAIDE_NATIVE_TARGET_DIR:-$ROOT/experiments/native-shell-spike/target}")
+if [ "${TAIDE_NATIVE_GATE_ONLINE:-0}" != 1 ]; then
+    TARGET+=(--offline)
+fi
 APP_TIMEOUT_SECONDS=7200
 CRATE_TIMEOUT_SECONDS=3600
+STATUS=0
+limit() {
+    local seconds=$1
+    shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$seconds" "$@"
+    else
+        "$@"
+    fi
+}
+report() {
+    echo "$1 $2"
+    if [ "$2" != 0 ]; then
+        STATUS=1
+    fi
+}
 mkdir -p "$OUT"
 cargo build --quiet --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" --example native-lsp-mock "${TARGET[@]}"
-echo "lsp-mock $?"
-timeout "$APP_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" "${TARGET[@]}" --no-fail-fast -- --test-threads=4 >"$OUT/app.log" 2>&1
-echo "app $?"
-timeout "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" --features inspection "${TARGET[@]}" --lib --no-fail-fast -- --test-threads=4 emmet_tests sticky_definition_tests >"$OUT/app-inspection.log" 2>&1
-echo "app-inspection $?"
-timeout "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-ui/Cargo.toml" --features native-host,inspection "${TARGET[@]}" --no-fail-fast >"$OUT/ui.log" 2>&1
-echo "ui $?"
+report lsp-mock $?
+limit "$APP_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" "${TARGET[@]}" --no-fail-fast -- --test-threads=4 >"$OUT/app.log" 2>&1
+report app $?
+limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" --features inspection "${TARGET[@]}" --lib --no-fail-fast -- --test-threads=4 emmet_tests sticky_definition_tests >"$OUT/app-inspection.log" 2>&1
+report app-inspection $?
+limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-ui/Cargo.toml" --features native-host,inspection "${TARGET[@]}" --no-fail-fast >"$OUT/ui.log" 2>&1
+report ui $?
 for crate in editor syntax terminal; do
-    timeout "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-$crate/Cargo.toml" "${TARGET[@]}" --no-fail-fast >"$OUT/$crate.log" 2>&1
-    echo "$crate $?"
+    limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-$crate/Cargo.toml" "${TARGET[@]}" --no-fail-fast >"$OUT/$crate.log" 2>&1
+    report "$crate" $?
 done
-timeout "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/Cargo.toml" -p taide-infra -p taide-file -p taide-git "${TARGET[@]}" --no-fail-fast >"$OUT/shared.log" 2>&1
-echo "shared $?"
+limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/Cargo.toml" -p taide-infra -p taide-file -p taide-git "${TARGET[@]}" --no-fail-fast >"$OUT/shared.log" 2>&1
+report shared $?
 cargo check --quiet --manifest-path "$ROOT/native/taide-remote-web/Cargo.toml" --target wasm32-unknown-unknown --lib "${TARGET[@]}" >"$OUT/remote-web.log" 2>&1
-echo "remote-web $?"
+report remote-web $?
 for crate in app ui editor syntax terminal; do
     cargo fmt --manifest-path "$ROOT/native/taide-native-$crate/Cargo.toml" -- --check >/dev/null 2>&1
-    echo "fmt-$crate $?"
+    report "fmt-$crate" $?
 done
 for log in "$OUT"/*.log; do
     echo "== $(basename "$log") ok=$(grep -c '^test result: ok' "$log")"
     grep -E ' \.\.\. FAILED$|^error(\[|:)| has been running for over ' "$log" | sort -u
 done
+exit "$STATUS"

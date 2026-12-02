@@ -36,3 +36,12 @@
 - 같은 이유로 fork manifest의 Cargo lint 경고(예: eframe의 `package.homepage is redundant`)가 빌드 로그에 나옵니다. eframe은 옮기기 전에도 앱 디렉터리 밖이라 같은 경고가 있었습니다(2026-12-01 게이트 로그 `gate-1201g/app.log`).
 - `experiments/terminal-core-spike`, `lsp-coordinator-spike`, `editor-core-spike`, `wezterm-core-spike`는 옮기기 전 기준 커밋에서도 `cargo metadata --locked --offline`이 실패합니다(lockfile이 낡음). 이번 이동과 무관하며 고치지 않았습니다.
 - `native-terminal-queue-fixture`를 제품 `[[bin]]`에서 검사 전용으로 바꾸는 일과 fork별 상류 대조·unsafe 재확인은 하지 않았습니다. 31-B5·B6에서 다룹니다.
+
+## 31-A5의 CI job (같은 날 추가)
+
+- `.github/workflows/ci.yml`에 job `native`를 더했습니다. 로컬 병합 게이트 script(`docs/utils/2026-11-03-native-merge-gate.sh`)를 그대로 실행합니다. 검사 목록의 출처를 하나로 두기 위해서입니다.
+- 그래서 게이트 script를 옮겨 쓸 수 있게 바꿨습니다: 저장소 루트를 script 위치에서 구하고, `TAIDE_NATIVE_TARGET_DIR`(target 위치)과 `TAIDE_NATIVE_GATE_ONLINE=1`(`--offline` 생략)을 받으며, `timeout` 명령이 없으면 제한 없이 실행하고, 한 단계라도 실패하면 종료 코드 1로 끝납니다. 인자 없이 쓰는 로컬 사용법과 출력 형식은 그대로입니다.
+- 트리거는 기존 job과 같습니다(`dev`·`main` push와 pull request). `to_rust_native` push에는 걸지 않았습니다. macOS 러너 시간이 push마다 들고, 이 브랜치의 검증은 로컬 게이트가 이미 하기 때문입니다.
+- target은 캐시하지 않습니다(`cache-targets: false`). native 테스트 대상 한 벌이 로컬에서 약 25GB라 저장소 캐시 한도(10GB)를 넘습니다. 러너 디스크를 아끼려고 `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`을 줍니다.
+- 확인하지 못한 것: 실제 CI 실행. 러너의 디스크와 시간, GUI 없는 러너에서의 검사 결과는 `dev`로 가는 첫 pull request에서 처음 나옵니다. 그때 결과를 기록하고 필요하면 단계를 나눕니다(20 문서 31-A5 절차 4번).
+- native clippy는 이번에 넣지 않았습니다. 지금까지 어떤 게이트에도 없었으므로 31-B2에서 처음 실행해 결과를 본 뒤 정합니다.

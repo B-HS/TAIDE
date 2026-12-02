@@ -74,3 +74,48 @@ jobs:
 
             - name: Rust tests
               run: cargo test --workspace
+
+    # The native (Rust UI) crates are one workspace per crate outside the root workspace, so the
+    # `rust` job does not build them. This runs the local merge gate script as is. Targets are not
+    # cached: one set of native test targets is larger than the repository cache budget.
+    native:
+        runs-on: macos-latest
+        timeout-minutes: 120
+        env:
+            CARGO_INCREMENTAL: 0
+            CARGO_PROFILE_DEV_DEBUG: 0
+            TAIDE_NATIVE_GATE_ONLINE: 1
+            TAIDE_NATIVE_TARGET_DIR: ${{ github.workspace }}/target-native
+        steps:
+            - uses: actions/checkout@v4
+
+            # UI snippet tests read the original Monaco sources from node_modules through bun.
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.3.14
+
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: rustfmt
+                  targets: wasm32-unknown-unknown
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: |
+                      native/taide-native-app -> ../../target-native
+                  shared-key: native
+                  cache-targets: false
+                  save-if: ${{ github.event_name == 'push' }}
+
+            - name: Native merge gate
+              run: bash docs/utils/2026-11-03-native-merge-gate.sh "$RUNNER_TEMP/native-gate"
+
+            - name: Upload gate logs
+              if: failure()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: native-gate-logs
+                  path: ${{ runner.temp }}/native-gate
