@@ -2363,3 +2363,283 @@ fn diff_sticky_scroll은_그_쪽_문서를_설명하는_심볼_모델을_들여�
     assert!(backgrounds[0].left() > split);
     assert_eq!(count(&painted_texts(&painted), "head"), 1);
 }
+
+use taide_native_ui::error_boundary::{self, FallbackColors, Region};
+
+const FALLBACK_COLORS: FallbackColors = FallbackColors {
+    background: Color32::from_rgb(32, 33, 34),
+    foreground: Color32::from_rgb(35, 36, 37),
+    muted: Color32::from_rgb(38, 39, 40),
+};
+const BOUNDARY_PANE: &str = "diff-boundary-pane";
+const CHANGED_TEXT: &str = "TWO";
+const SCROLLABLE_HEIGHT: f32 = 3.0 * LINE_HEIGHT;
+
+fn boundary() -> (Region, egui::Id) {
+    (Region::EditorArea, egui::Id::new(BOUNDARY_PANE))
+}
+
+impl Fixture {
+    /// A frame whose host draws the diff joined to one pane's editor area boundary and the
+    /// fallback over it when the diff did not finish, as the app's diff tab does.
+    fn bounded(&mut self, events: Vec<Event>) -> (Option<Output>, FullOutput) {
+        self.time += FRAME_STEP;
+        let mut shown = None;
+        let mut output = self.context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.screen)),
+                time: Some(self.time),
+                events,
+                focused: true,
+                ..Default::default()
+            },
+            |ui| {
+                let rect = ui.available_rect_before_wrap();
+                let output = diff_view::show_bounded(
+                    ui,
+                    &mut self.store,
+                    &self.editor,
+                    Request {
+                        original: self.original,
+                        modified: self.modified,
+                        hunks: &self.hunks,
+                        inner: &self.inner,
+                        side_by_side: self.side_by_side,
+                        stage_lanes: true,
+                        hide_unchanged: self.hide_unchanged,
+                        modified_writable: self.modified_writable,
+                        ignore_trim_whitespace: false,
+                        moves: &self.moves,
+                        show_moves: self.show_moves,
+                        outline: self.outline.as_ref(),
+                        sticky_models: self.sticky_models.clone(),
+                        presentation: &self.presentation,
+                        colors: COLORS,
+                    },
+                    &mut NoTokens,
+                    boundary(),
+                )
+                .unwrap();
+                if output.is_none() {
+                    error_boundary::show_instance(
+                        ui,
+                        rect,
+                        boundary(),
+                        FALLBACK_COLORS,
+                        &|key| key.to_owned(),
+                        |_| (),
+                    );
+                }
+                shown = Some(output);
+            },
+        );
+        output.textures_delta.clear();
+        (shown.unwrap(), output)
+    }
+
+    fn settle_bounded(&mut self) -> (Option<Output>, FullOutput) {
+        for _ in 1..SETTLE_FRAMES {
+            self.bounded(Vec::new());
+        }
+        self.bounded(Vec::new())
+    }
+
+    fn arm(&self, point: &'static str) {
+        let (region, instance) = boundary();
+        error_boundary::inject_paint_panic_at(&self.context, region, instance, point);
+    }
+
+    fn retry(&self) {
+        error_boundary::reset_viewport(&self.context, egui::ViewportId::ROOT);
+    }
+
+    fn scroll_of(&self, view: ViewId) -> f32 {
+        self.store.views().get(view).unwrap().scroll.y
+    }
+
+    fn texts(&self) -> [String; 2] {
+        [self.original, self.modified].map(|view| {
+            let document = self.store.views().get(view).unwrap().document;
+            self.store
+                .documents()
+                .snapshot(document)
+                .unwrap()
+                .rope
+                .to_string()
+        })
+    }
+}
+
+#[test]
+fn 경계_diff는_panic이_없으면_경계_없는_diff와_같은_그림과_스크롤_동기화를_낸다() {
+    for screen in [WIDE, NARROW] {
+        let screen = egui::vec2(screen.x, SCROLLABLE_HEIGHT);
+        let [mut direct, mut bounded] = [Fixture::new(screen), Fixture::new(screen)];
+        direct.frame(Vec::new());
+        bounded.bounded(Vec::new());
+        direct.scroll_modified(SCROLL_TOP);
+        bounded.scroll_modified(SCROLL_TOP);
+        for _ in 0..SETTLE_FRAMES {
+            let (expected, expected_painted) = direct.frame(Vec::new());
+            let (shown, painted) = bounded.bounded(Vec::new());
+            let shown = shown.expect("panic이 없으면 그립니다");
+            assert_eq!(
+                format!("{:?}", painted.shapes),
+                format!("{:?}", expected_painted.shapes),
+                "{screen:?}"
+            );
+            assert_eq!(shown.is_side_by_side, expected.is_side_by_side);
+            assert_eq!(
+                shown.original.map(|output| output.geometry.scroll),
+                expected.original.map(|output| output.geometry.scroll)
+            );
+            assert_eq!(
+                shown.modified.geometry.scroll,
+                expected.modified.geometry.scroll
+            );
+        }
+        for (direct_view, bounded_view) in [
+            (direct.original, bounded.original),
+            (direct.modified, bounded.modified),
+        ] {
+            assert_eq!(
+                bounded.scroll_of(bounded_view),
+                direct.scroll_of(direct_view)
+            );
+        }
+    }
+}
+
+#[test]
+fn 경계_diff는_배치_양쪽_편집기_chrome_조각의_그리기_panic에서_그_pass_그림을_버리고_fallback을_보이며_재시도로_다시_그린다()
+ {
+    for (screen, points) in [
+        (
+            WIDE,
+            &[
+                diff_view::LAYOUT_PAINT_POINT,
+                diff_view::ORIGINAL_PAINT_POINT,
+                diff_view::MODIFIED_PAINT_POINT,
+                diff_view::CHROME_PAINT_POINT,
+            ][..],
+        ),
+        (
+            NARROW,
+            &[
+                diff_view::LAYOUT_PAINT_POINT,
+                diff_view::MODIFIED_PAINT_POINT,
+                diff_view::CHROME_PAINT_POINT,
+            ][..],
+        ),
+    ] {
+        for point in points {
+            let mut fixture = Fixture::new(screen);
+            let texts = fixture.texts();
+            let (shown, painted) = fixture.bounded(Vec::new());
+            assert!(shown.is_some());
+            assert!(count(&painted_texts(&painted), CHANGED_TEXT) > 0);
+            fixture.arm(point);
+            let (shown, painted) = fixture.bounded(Vec::new());
+            assert!(shown.is_none(), "{point}");
+            assert!(error_boundary::is_fallback_shown(
+                &fixture.context,
+                boundary()
+            ));
+            let painted = painted_texts(&painted);
+            assert_eq!(
+                count(&painted, Region::EditorArea.label_key()),
+                1,
+                "{point}"
+            );
+            assert_eq!(
+                count(&painted, CHANGED_TEXT),
+                0,
+                "{point}: 그 pass의 diff 그림은 버립니다"
+            );
+            let (shown, painted) = fixture.bounded(Vec::new());
+            assert!(shown.is_none(), "{point}: fallback 동안 그리지 않습니다");
+            assert_eq!(count(&painted_texts(&painted), CHANGED_TEXT), 0);
+            fixture.retry();
+            let (shown, painted) = fixture.bounded(Vec::new());
+            assert!(shown.is_some(), "{point}");
+            assert!(count(&painted_texts(&painted), CHANGED_TEXT) > 0);
+            assert_eq!(fixture.texts(), texts, "{point}: 문서는 그대로입니다");
+        }
+    }
+}
+
+#[test]
+fn 경계_diff의_편집기_그리기_panic은_펼친_영역을_잊어_재시도_뒤_처음_접힘으로_새로_mount하고_문서는_그대로_둔다()
+ {
+    let mut fixture = hidden_fixture();
+    let texts = fixture.texts();
+    let (shown, _) = fixture.settle();
+    let bar = shown.modified.extra_zones[1].unwrap();
+    let edge = pos2(bar.center().x, bar.top() - 1.0);
+    fixture.drag(edge, edge + egui::vec2(0.0, DRAG_LINES * LINE_HEIGHT));
+    let (_, painted) = fixture.settle_bounded();
+    let painted = painted_texts(&painted);
+    assert_eq!(count(&painted, "18 hidden lines"), 0);
+    assert_eq!(count(&painted, "15 hidden lines"), 4);
+
+    fixture.arm(diff_view::MODIFIED_PAINT_POINT);
+    let (shown, _) = fixture.bounded(Vec::new());
+    assert!(shown.is_none());
+    fixture.retry();
+    let (_, painted) = fixture.settle_bounded();
+    let painted = painted_texts(&painted);
+    assert_eq!(
+        count(&painted, "18 hidden lines"),
+        2,
+        "재시도는 펼침을 잊은 새 mount입니다"
+    );
+    assert_eq!(count(&painted, "15 hidden lines"), 2);
+    assert_eq!(fixture.texts(), texts);
+}
+
+#[test]
+fn 경계_diff의_chrome_그리기_panic은_그_pass의_스크롤_동기화와_복사를_적용하지_않고_전구_메뉴를_잊는다()
+ {
+    let mut fixture = Fixture::new(egui::vec2(WIDE.x, SCROLLABLE_HEIGHT));
+    fixture.bounded(Vec::new());
+    fixture.scroll_modified(SCROLL_TOP);
+    fixture.arm(diff_view::CHROME_PAINT_POINT);
+    let (shown, _) = fixture.bounded(Vec::new());
+    assert!(shown.is_none());
+    assert_eq!(
+        fixture.scroll_of(fixture.original),
+        0.0,
+        "panic pass의 스크롤 동기화는 버립니다"
+    );
+    assert_eq!(fixture.scroll_of(fixture.modified), SCROLL_TOP);
+    fixture.retry();
+    fixture.bounded(Vec::new());
+    let (shown, _) = fixture.bounded(Vec::new());
+    assert_eq!(
+        shown.unwrap().original.unwrap().geometry.scroll.y,
+        SCROLL_TOP
+    );
+    assert_eq!(fixture.scroll_of(fixture.original), SCROLL_TOP);
+
+    let mut fixture = band_fixture();
+    let (_, menu) = fixture.open_lightbulb(0, FIRST_BAND_ROW);
+    let lines = revert_buttons(&menu, diff_view::COPY_CHANGED_LINES_LABEL);
+    assert_eq!(lines.len(), 1);
+    let button = |pressed| Event::PointerButton {
+        pos: lines[0].center(),
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    fixture.bounded(vec![Event::PointerMoved(lines[0].center()), button(true)]);
+    fixture.arm(diff_view::CHROME_PAINT_POINT);
+    let (shown, released) = fixture.bounded(vec![button(false)]);
+    assert!(shown.is_none());
+    assert!(copied(&released).is_empty(), "panic pass의 복사는 버립니다");
+    fixture.retry();
+    let (_, settled) = fixture.settle_bounded();
+    assert!(
+        revert_buttons(&settled, diff_view::COPY_CHANGED_LINES_LABEL).is_empty(),
+        "재시도 뒤 전구 메뉴는 닫혀 있습니다"
+    );
+}

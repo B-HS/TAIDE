@@ -19,8 +19,9 @@ use taide_native_editor::document::{
     DocumentId, DocumentKey, Edit, UndoGroup, VirtualKey, VirtualSide,
 };
 use taide_native_editor::store::Transaction;
-use taide_native_editor::view::ViewKey;
+use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::commands::ShellIntent;
+use taide_native_ui::error_boundary::Region;
 use taide_native_ui::intents::git::{Intent, Section};
 use taide_native_ui::surfaces::git::GitSurfaces;
 use taide_runtime::{AppServices, git_actions};
@@ -62,12 +63,42 @@ struct DiffTab<'t> {
 /// Whether a surface's read answered since its documents last took its texts, remembering this
 /// answer as taken.
 fn take_fresh(ui: &Ui, owner: &TabId, fetched_at: Option<Instant>) -> bool {
+    take_fresh_in(ui.ctx(), owner, fetched_at)
+}
+
+/// Like [`take_fresh`] for a host that opens a surface's documents before its `Ui` exists,
+/// outside the boundary the surface's paint joins.
+fn take_fresh_in(context: &egui::Context, owner: &TabId, fetched_at: Option<Instant>) -> bool {
     let applied = egui::Id::new(("taide-diff-applied", owner));
-    let fresh = ui.data(|data| data.get_temp::<Instant>(applied)) != fetched_at;
+    let fresh = context.data(|data| data.get_temp::<Instant>(applied)) != fetched_at;
     if let Some(fetched_at) = fetched_at {
-        ui.data_mut(|data| data.insert_temp(applied, fetched_at));
+        context.data_mut(|data| data.insert_temp(applied, fetched_at));
     }
     fresh
+}
+
+/// The named paint point of a diff tab's own part (background, loading or failure text, the
+/// Claude diff bar), for `inject_paint_panic_at`.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const DIFF_TAB_PAINT_POINT: &str = "taide-diff-tab";
+
+/// Runs one part of a diff tab's paint joined to the pane's editor area boundary, as the diff's
+/// own parts join it ([`taide_native_ui::diff_view::show_bounded`]); `None` means it did not
+/// finish, so the tab drops what the pass would apply. Without a boundary it paints directly.
+fn paint_joined<T>(
+    context: &egui::Context,
+    boundary: Option<(Region, egui::Id)>,
+    paint: impl FnOnce() -> T,
+) -> Option<T> {
+    let Some(boundary) = boundary else {
+        return Some(paint());
+    };
+    taide_native_ui::error_boundary::catch_outside(context, boundary, || {
+        let value = paint();
+        #[cfg(any(test, feature = "inspection"))]
+        taide_native_ui::error_boundary::paint_point_at(context, DIFF_TAB_PAINT_POINT);
+        value
+    })
 }
 
 /// A diff read's answer, or the empty editor background while loading and the centered failure
@@ -1161,24 +1192,15 @@ struct Parts<'a> {
     outline: Option<(&'a crate::editor_symbols::State, &'a ProjectId)>,
 }
 
-/// Opens or refreshes the surface's two virtual documents, attaches its views and draws the diff
-/// widget (`DiffView`).
-fn show_surface(
-    ui: &mut Ui,
-    parts: Parts<'_>,
-    surface: Surface<'_>,
-    colors: taide_native_ui::diff_view::Colors,
-) -> AppResult<(taide_native_ui::diff_view::Output, [DocumentId; 2])> {
-    let Parts {
-        store,
-        editor,
-        syntax,
-        services,
-        display,
-        brackets,
-        sticky,
-        outline,
-    } = parts;
+/// A diff surface's opened virtual documents and attached views, original then modified.
+type Opened = ([ViewId; 2], [DocumentId; 2]);
+
+/// Opens or refreshes the surface's two virtual documents and attaches its views: the input stage
+/// of a diff surface, run outside its boundary.
+fn open_surface(
+    store: &mut taide_native_editor::store::EditorStore,
+    surface: &Surface<'_>,
+) -> AppResult<Opened> {
     let editor_error = crate::application::editor_error;
     let mut views = Vec::with_capacity(VIRTUAL_SIDES.len());
     let mut documents = Vec::with_capacity(VIRTUAL_SIDES.len());
@@ -1225,6 +1247,43 @@ fn show_surface(
         documents.push(document);
         views.push(view);
     }
+    Ok(([views[0], views[1]], [documents[0], documents[1]]))
+}
+
+/// Opens or refreshes the surface's two virtual documents, attaches its views and draws the diff
+/// widget (`DiffView`) without a boundary.
+fn show_surface(
+    ui: &mut Ui,
+    parts: Parts<'_>,
+    surface: Surface<'_>,
+    colors: taide_native_ui::diff_view::Colors,
+) -> AppResult<Option<taide_native_ui::diff_view::Output>> {
+    let opened = open_surface(parts.store, &surface)?;
+    paint_surface(ui, parts, &surface, opened, colors, None)
+}
+
+/// Draws the diff widget (`DiffView`) over the surface's opened views, its paint joined to
+/// `boundary` when there is one; the syntax highlighter follows the lines it drew only when the
+/// paint finished. `None` means it did not finish this pass, so the host drops its output.
+fn paint_surface(
+    ui: &mut Ui,
+    parts: Parts<'_>,
+    surface: &Surface<'_>,
+    (views, documents): Opened,
+    colors: taide_native_ui::diff_view::Colors,
+    boundary: Option<(Region, egui::Id)>,
+) -> AppResult<Option<taide_native_ui::diff_view::Output>> {
+    let Parts {
+        store,
+        editor,
+        syntax,
+        services,
+        display,
+        brackets,
+        sticky,
+        outline,
+    } = parts;
+    let editor_error = crate::application::editor_error;
     let settings = services.state.settings.read();
     let mut editor_presentation = crate::presentation_refresh::editor_presentation(&settings);
     drop(settings);
@@ -1243,30 +1302,33 @@ fn show_surface(
         outline.and_then(|(symbols, project)| symbols.model(project, &modified_snapshot).cloned());
     let sticky_models = [&original_snapshot, &modified_snapshot]
         .map(|snapshot| outline.and_then(|(symbols, project)| symbols.sticky(project, snapshot)));
-    let output = taide_native_ui::diff_view::show(
-        ui,
-        store,
-        editor,
-        taide_native_ui::diff_view::Request {
-            original: views[0],
-            modified: views[1],
-            hunks: surface.hunks,
-            inner: surface.inner,
-            side_by_side: surface.side_by_side,
-            stage_lanes: surface.stage_lanes,
-            hide_unchanged: surface.hide_unchanged,
-            modified_writable: matches!(surface.sides[1], SideText::Editable(_)),
-            ignore_trim_whitespace: surface.ignore_trim_whitespace,
-            moves: surface.moves,
-            show_moves: surface.show_moves,
-            outline: symbols.as_deref(),
-            sticky_models,
-            presentation: &editor_presentation,
-            colors,
-        },
-        &mut crate::git_diff::SyntaxTokens(syntax),
-    )
-    .map_err(editor_error)?;
+    let request = taide_native_ui::diff_view::Request {
+        original: views[0],
+        modified: views[1],
+        hunks: surface.hunks,
+        inner: surface.inner,
+        side_by_side: surface.side_by_side,
+        stage_lanes: surface.stage_lanes,
+        hide_unchanged: surface.hide_unchanged,
+        modified_writable: matches!(surface.sides[1], SideText::Editable(_)),
+        ignore_trim_whitespace: surface.ignore_trim_whitespace,
+        moves: surface.moves,
+        show_moves: surface.show_moves,
+        outline: symbols.as_deref(),
+        sticky_models,
+        presentation: &editor_presentation,
+        colors,
+    };
+    let tokens = &mut crate::git_diff::SyntaxTokens(syntax);
+    let shown = match boundary {
+        Some(boundary) => {
+            taide_native_ui::diff_view::show_bounded(ui, store, editor, request, tokens, boundary)
+        }
+        None => taide_native_ui::diff_view::show(ui, store, editor, request, tokens).map(Some),
+    };
+    let Some(output) = shown.map_err(editor_error)? else {
+        return Ok(None);
+    };
     match &output.original {
         Some(original) => syntax.show_lines(documents[0], original.rendered_lines.clone()),
         None => {
@@ -1285,7 +1347,7 @@ fn show_surface(
         }
     }
     syntax.show_lines(documents[1], output.modified.rendered_lines.clone());
-    Ok((output, [documents[0], documents[1]]))
+    Ok(Some(output))
 }
 
 fn view_hunk(hunk: taide_git::service::DiffHunk) -> taide_native_ui::diff_view::Hunk {
@@ -2574,9 +2636,44 @@ impl NativeApplication {
                 .map_or(0.0, |elapsed| elapsed.as_secs_f64()),
         };
         let icons = &mut self.explorer_search_state.navigation_icons;
-        let store = &mut self.store;
+        let hide_unchanged = self
+            .services
+            .state
+            .settings
+            .read()
+            .editor_diff_hide_unchanged_regions;
+        let surface = diff_key.as_ref().and_then(|key| {
+            let diff = git.cache.diff(&project, key)?.ok()?;
+            let fresh = take_fresh_in(context, &owner, git.cache.fetched_at(&project, key));
+            Some(Surface {
+                owner: &owner,
+                pane: &pane,
+                language_id: &diff.sides.language_id,
+                sides: [
+                    SideText::Read {
+                        text: &diff.sides.original,
+                        fresh,
+                    },
+                    SideText::Read {
+                        text: &diff.sides.modified,
+                        fresh,
+                    },
+                ],
+                hunks: &diff.hunks,
+                inner: &diff.inner,
+                moves: &diff.moves,
+                side_by_side: false,
+                stage_lanes: false,
+                hide_unchanged,
+                show_moves: false,
+                ignore_trim_whitespace: false,
+            })
+        });
+        let opened = surface
+            .as_ref()
+            .map(|surface| open_surface(&mut self.store, surface));
         let parts = Parts {
-            store,
+            store: &mut self.store,
             editor: &self.editor,
             syntax: &mut self.editor_syntax,
             services: &self.services,
@@ -2585,12 +2682,6 @@ impl NativeApplication {
             sticky: self.editor_sticky_colors,
             outline: Some((&self.editor_symbols, &project)),
         };
-        let hide_unchanged = self
-            .services
-            .state
-            .settings
-            .read()
-            .editor_diff_hide_unchanged_regions;
         let label = crate::presentation::message(&self.locale, "git.fileHistory", &[]);
         let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);
         let shown = taide_native_ui::error_boundary::catch_outside(context, root, || {
@@ -2609,42 +2700,25 @@ impl NativeApplication {
                     let Some(key) = &diff_key else {
                         return Ok(crate::git_history::list(ui, body, &view).or(action));
                     };
-                    let Some(diff) =
-                        loaded_diff(ui, git, &self.locale, &project, key, body, diff_appearance)
-                    else {
+                    if loaded_diff(ui, git, &self.locale, &project, key, body, diff_appearance)
+                        .is_none()
+                    {
+                        return Ok(action);
+                    }
+                    let (Some(surface), Some(opened)) = (surface, opened) else {
                         return Ok(action);
                     };
-                    let fresh = take_fresh(ui, &owner, git.cache.fetched_at(&project, key));
+                    let opened = opened?;
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
                     child.set_clip_rect(body.intersect(ui.clip_rect()));
                     taide_native_ui::error_boundary::uncaught(|| {
-                        show_surface(
+                        paint_surface(
                             &mut child,
                             parts,
-                            Surface {
-                                owner: &owner,
-                                pane: &pane,
-                                language_id: &diff.sides.language_id,
-                                sides: [
-                                    SideText::Read {
-                                        text: &diff.sides.original,
-                                        fresh,
-                                    },
-                                    SideText::Read {
-                                        text: &diff.sides.modified,
-                                        fresh,
-                                    },
-                                ],
-                                hunks: &diff.hunks,
-                                inner: &diff.inner,
-                                moves: &diff.moves,
-                                side_by_side: false,
-                                stage_lanes: false,
-                                hide_unchanged,
-                                show_moves: false,
-                                ignore_trim_whitespace: false,
-                            },
+                            &surface,
+                            opened,
                             diff_appearance.colors,
+                            Some(root),
                         )
                     })?;
                     Ok(action)
@@ -2654,6 +2728,9 @@ impl NativeApplication {
         let Some(shown) = shown else {
             return;
         };
+        if taide_native_ui::error_boundary::is_fallback_shown(context, root) {
+            return;
+        }
         let is_closing = shown.close;
         let action = match shown.inner {
             Ok(action) => action,
@@ -2916,7 +2993,6 @@ impl AppSurfaces<'_> {
             return;
         };
         let rect = ui.available_rect_before_wrap();
-        ui.painter().rect_filled(rect, 0.0, appearance.background);
         let key = match (rev, compare_with) {
             (Some(rev), _) => Key::CommitDiff {
                 rev: rev.clone(),
@@ -2934,8 +3010,18 @@ impl AppSurfaces<'_> {
                 before_path: before_path.clone(),
             },
         };
-        let Some(diff) = loaded_diff(ui, self.git, self.locale, project, &key, rect, appearance)
-        else {
+        let boundary = self.diff_boundary();
+        let (git, locale) = (self.git, self.locale);
+        let loaded = paint_joined(&ui.ctx().clone(), boundary, || {
+            ui.painter().rect_filled(rect, 0.0, appearance.background);
+            loaded_diff(ui, git, locale, project, &key, rect, appearance)
+        });
+        let Some(loaded) = loaded else {
+            self.forget_diff(ui, &tab.id, pane);
+            self.show_diff_fallback(ui, rect);
+            return;
+        };
+        let Some(diff) = loaded else {
             return;
         };
         if rev.is_none()
@@ -2956,10 +3042,55 @@ impl AppSurfaces<'_> {
             is_commit: rev.is_some(),
             fetched_at: self.git.cache.fetched_at(project, &key),
         };
-        if let Err(error) = self.show_diff(ui, shown, diff, appearance, intents) {
+        if let Err(error) = self.show_diff(ui, shown, diff, appearance, boundary, intents) {
             self.failure_log
                 .warn(format!("native git diff view failed: {:?}", error.kind()));
         }
+        self.show_diff_fallback(ui, rect);
+    }
+
+    /// The pane's editor area boundary a diff tab's paint joins, while the shell shows that pane.
+    fn diff_boundary(&self) -> Option<(Region, egui::Id)> {
+        self.editor_state
+            .editor_area
+            .map(|area| (Region::EditorArea, area.instance))
+    }
+
+    /// Forgets the diff widget state of the surface `owner` shows in `pane` under `ui` when the
+    /// tab's own part failed before the diff drew in this pass, so a retry mounts the whole tab
+    /// content anew.
+    fn forget_diff(&self, ui: &mut Ui, owner: &TabId, pane: &PaneId) {
+        let [original, modified] = VIRTUAL_SIDES.map(|side| {
+            self.store.views().find(&ViewKey {
+                window: crate::git_diff::window(side).into(),
+                pane: pane.clone(),
+                tab: owner.clone(),
+            })
+        });
+        if let (Some(original), Some(modified)) = (original, modified) {
+            taide_native_ui::diff_view::forget(ui, [original, modified]);
+        }
+    }
+
+    /// Draws the pane's editor area fallback over the diff tab's contents when a part of their
+    /// paint failed in this pass, as the boundary of every other tab kind covers its contents.
+    fn show_diff_fallback(&self, ui: &mut Ui, rect: egui::Rect) {
+        let Some(area) = self.editor_state.editor_area else {
+            return;
+        };
+        let boundary = (Region::EditorArea, area.instance);
+        if !taide_native_ui::error_boundary::is_fallback_shown(ui.ctx(), boundary) {
+            return;
+        }
+        let locale = self.locale;
+        taide_native_ui::error_boundary::show_instance(
+            ui,
+            rect,
+            boundary,
+            area.colors,
+            &|key| presentation::message(locale, key, &[]),
+            |_| (),
+        );
     }
 
     fn show_diff(
@@ -2968,6 +3099,7 @@ impl AppSurfaces<'_> {
         shown: DiffTab<'_>,
         diff: &crate::git_cache::Diff,
         appearance: crate::git_diff::Appearance,
+        boundary: Option<(Region, egui::Id)>,
         intents: &mut Vec<ShellIntent>,
     ) -> AppResult<()> {
         let git = self.git;
@@ -2984,7 +3116,32 @@ impl AppSurfaces<'_> {
                 settings.editor_diff_show_moves,
             )
         };
-        let (output, _) = show_surface(
+        let surface = Surface {
+            owner: &shown.tab.id,
+            pane: shown.pane,
+            language_id: &diff.sides.language_id,
+            sides: [
+                SideText::Read {
+                    text: &diff.sides.original,
+                    fresh,
+                },
+                SideText::Read {
+                    text: &diff.sides.modified,
+                    fresh,
+                },
+            ],
+            hunks: &diff.hunks,
+            inner: &diff.inner,
+            moves: &diff.moves,
+            side_by_side: shown.is_commit || git.diffs.is_side_by_side(&shown.tab.id),
+            stage_lanes: !shown.is_commit
+                && crate::git_diff::is_stageable(shown.compare_with, shown.path, rows),
+            hide_unchanged,
+            show_moves,
+            ignore_trim_whitespace: false,
+        };
+        let opened = open_surface(self.store, &surface)?;
+        let shown_output = paint_surface(
             ui,
             Parts {
                 store: self.store,
@@ -2996,32 +3153,14 @@ impl AppSurfaces<'_> {
                 sticky: self.editor_sticky_colors,
                 outline: Some((self.editor_symbols, shown.project)),
             },
-            Surface {
-                owner: &shown.tab.id,
-                pane: shown.pane,
-                language_id: &diff.sides.language_id,
-                sides: [
-                    SideText::Read {
-                        text: &diff.sides.original,
-                        fresh,
-                    },
-                    SideText::Read {
-                        text: &diff.sides.modified,
-                        fresh,
-                    },
-                ],
-                hunks: &diff.hunks,
-                inner: &diff.inner,
-                moves: &diff.moves,
-                side_by_side: shown.is_commit || git.diffs.is_side_by_side(&shown.tab.id),
-                stage_lanes: !shown.is_commit
-                    && crate::git_diff::is_stageable(shown.compare_with, shown.path, rows),
-                hide_unchanged,
-                show_moves,
-                ignore_trim_whitespace: false,
-            },
+            &surface,
+            opened,
             appearance.colors,
+            boundary,
         )?;
+        let Some(output) = shown_output else {
+            return Ok(());
+        };
         if let Some(range) = output.lane_press {
             intents.push(ShellIntent::Git(Intent::StageHunk {
                 project: shown.project.clone(),
@@ -3053,75 +3192,80 @@ impl AppSurfaces<'_> {
             return;
         };
         let rect = ui.available_rect_before_wrap();
-        ui.painter().rect_filled(rect, 0.0, appearance.background);
         let bar_rect = egui::Rect::from_min_size(
             rect.min,
             egui::vec2(rect.width(), crate::git_claude_diff::BAR_HEIGHT),
         );
         let labels = ["ide.rejectChanges", "ide.acceptChanges"]
             .map(|key| presentation::message(self.locale, key, &[]));
-        let choice = crate::git_claude_diff::bar(
-            ui,
-            bar_rect,
-            bar,
-            [&labels[0], &labels[1]],
-            git.claude.is_resolving(request_id),
-        );
+        let boundary = self.diff_boundary();
+        let choice = paint_joined(&ui.ctx().clone(), boundary, || {
+            ui.painter().rect_filled(rect, 0.0, appearance.background);
+            crate::git_claude_diff::bar(
+                ui,
+                bar_rect,
+                bar,
+                [&labels[0], &labels[1]],
+                git.claude.is_resolving(request_id),
+            )
+        });
+        let body = egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
+            egui::pos2(rect.left(), bar_rect.bottom()),
+            rect.max,
+        ));
+        let Some(choice) = choice else {
+            self.forget_diff(&mut ui.new_child(body), &tab.id, pane);
+            self.show_diff_fallback(ui, rect);
+            return;
+        };
         let file_key = Key::File { path: path.clone() };
         let file = git.cache.file(project, path);
         let fresh = take_fresh(ui, &tab.id, git.cache.fetched_at(project, &file_key));
-        let mut body = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
-            egui::pos2(rect.left(), bar_rect.bottom()),
-            rect.max,
-        )));
-        let shown = show_surface(
-            &mut body,
-            Parts {
-                store: self.store,
-                editor: self.editor,
-                syntax: self.editor_syntax,
-                services: self.services,
-                display: self.editor_display_colors,
-                brackets: self.editor_bracket_colors,
-                sticky: self.editor_sticky_colors,
-                outline: Some((self.editor_symbols, project)),
-            },
-            Surface {
-                owner: &tab.id,
-                pane,
-                language_id: file.map_or(crate::git_claude_diff::FALLBACK_LANGUAGE_ID, |file| {
-                    file.language_id.as_str()
-                }),
-                sides: [
-                    SideText::Read {
-                        text: file.map_or("", |file| file.content.as_str()),
-                        fresh,
-                    },
-                    SideText::Editable(git.claude.contents(request_id)),
-                ],
-                hunks: git.claude.hunks(&tab.id),
-                inner: git.claude.inner(&tab.id),
-                moves: &[],
-                side_by_side: true,
-                stage_lanes: false,
-                hide_unchanged: false,
-                show_moves: false,
-                ignore_trim_whitespace: true,
-            },
-            appearance.colors,
-        );
-        let modified = match shown {
-            Ok((output, [_, modified])) => {
-                if let Some(revert) = output.revert {
-                    intents.push(ShellIntent::Git(Intent::RevertClaudeDiff {
-                        tab: tab.id.clone(),
-                        pane: pane.clone(),
-                        revisions: revert.revisions,
-                        edits: revert.edits,
-                    }));
-                }
-                modified
-            }
+        let mut body = ui.new_child(body);
+        let surface = Surface {
+            owner: &tab.id,
+            pane,
+            language_id: file.map_or(crate::git_claude_diff::FALLBACK_LANGUAGE_ID, |file| {
+                file.language_id.as_str()
+            }),
+            sides: [
+                SideText::Read {
+                    text: file.map_or("", |file| file.content.as_str()),
+                    fresh,
+                },
+                SideText::Editable(git.claude.contents(request_id)),
+            ],
+            hunks: git.claude.hunks(&tab.id),
+            inner: git.claude.inner(&tab.id),
+            moves: &[],
+            side_by_side: true,
+            stage_lanes: false,
+            hide_unchanged: false,
+            show_moves: false,
+            ignore_trim_whitespace: true,
+        };
+        let shown = open_surface(self.store, &surface).and_then(|opened| {
+            paint_surface(
+                &mut body,
+                Parts {
+                    store: self.store,
+                    editor: self.editor,
+                    syntax: self.editor_syntax,
+                    services: self.services,
+                    display: self.editor_display_colors,
+                    brackets: self.editor_bracket_colors,
+                    sticky: self.editor_sticky_colors,
+                    outline: Some((self.editor_symbols, project)),
+                },
+                &surface,
+                opened,
+                appearance.colors,
+                boundary,
+            )
+            .map(|output| (output, opened.1[1]))
+        });
+        let (output, modified) = match shown {
+            Ok(shown) => shown,
             Err(error) => {
                 self.failure_log.warn(format!(
                     "native Claude diff view failed: {:?}",
@@ -3130,6 +3274,15 @@ impl AppSurfaces<'_> {
                 return;
             }
         };
+        let is_shown = output.is_some();
+        if let Some(revert) = output.and_then(|output| output.revert) {
+            intents.push(ShellIntent::Git(Intent::RevertClaudeDiff {
+                tab: tab.id.clone(),
+                pane: pane.clone(),
+                revisions: revert.revisions,
+                edits: revert.edits,
+            }));
+        }
         if let Some(revisions) = claude_revisions(self.store, &tab.id) {
             intents.push(ShellIntent::Git(Intent::ClaudeDiffShown {
                 project: project.clone(),
@@ -3138,6 +3291,10 @@ impl AppSurfaces<'_> {
                 path: path.clone(),
                 revisions,
             }));
+        }
+        if !is_shown {
+            self.show_diff_fallback(ui, rect);
+            return;
         }
         if let Some(choice) = choice {
             intents.push(ShellIntent::Git(Intent::ResolveClaudeDiff {

@@ -1583,3 +1583,574 @@ fn 실제_app은_hover_그리기_panic을_그_pane만_fallback으로_바꾸고_�
         scss_hover_open,
     );
 }
+
+type DiffChangeKind = taide_model::git::GitChangeKind;
+type DiffSide = taide_native_editor::document::VirtualSide;
+
+const DIFF_FILE: &str = "a.txt";
+const DIFF_COMMITTED: &str = "alpha\nbeta\ngamma\n";
+const DIFF_EDITED: &str = "alpha\nBETA\ngamma\n";
+const DIFF_CHANGED: &str = "BETA";
+const DIFF_REMOVED: &str = "beta";
+const DIFF_LANE_INSET: f32 = 2.0;
+const DIFF_SAME_ROW: f32 = 4.0;
+const DIFF_CARET_INSET: f32 = 1.0;
+const STAGE_WAIT: Duration = Duration::from_secs(1);
+const CLAUDE_FILE: &str = "claude.txt";
+const CLAUDE_REQUEST: &str = "boundary-claude-request";
+const CLAUDE_DISK: &str = "first\nsecond\nthird\n";
+const CLAUDE_PROPOSED: &str = "first\nsecond\nTHIRD\n";
+const CLAUDE_CHANGED: &str = "THIRD";
+const CLAUDE_REMOVED: &str = "third";
+const CLAUDE_TYPED: &str = "Q";
+const CLAUDE_EDITED: &str = "first\nsecond\nQTHIRD\n";
+const CLAUDE_UNCHANGED: &str = "first";
+
+/// A repository at `root` whose `a.txt` was committed with each text of `commits` in turn and
+/// left as `working`; answers the file's path.
+fn diff_repository(root: &std::path::Path, commits: &[&str], working: &str) -> String {
+    let empty = diff_hooks_directory(root);
+    let path = root.join(DIFF_FILE);
+    crate::application::domains::git::fixture::repository(root, &empty, &[(DIFF_FILE, commits[0])]);
+    for (index, text) in commits.iter().enumerate().skip(1) {
+        std::fs::write(&path, text).unwrap();
+        crate::application::domains::git::fixture::git(
+            root,
+            &empty,
+            &["commit", "-q", "-am", &diff_commit_message(index)],
+        );
+    }
+    std::fs::write(&path, working).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+/// The message [`diff_repository`] commits the text of `commits[index]` with.
+fn diff_commit_message(index: usize) -> String {
+    format!("test(fixture): commit {index}")
+}
+
+/// The empty hooks and template directory the repository fixture runs git with.
+fn diff_hooks_directory(root: &std::path::Path) -> std::path::PathBuf {
+    root.parent().unwrap().join("empty")
+}
+
+fn diff_project_root(panes: &Ids) -> std::path::PathBuf {
+    std::path::Path::new(&panes.right_path)
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+fn diff_staged_names(panes: &Ids) -> String {
+    let root = diff_project_root(panes);
+    crate::application::domains::git::fixture::git(
+        &root,
+        &diff_hooks_directory(&root),
+        &["diff", "--cached", "--name-only"],
+    )
+}
+
+/// Arms a panic at the named paint point `point` of a diff's part inside `boundary`.
+fn inject_diff_panic(
+    context: &egui::Context,
+    (region, instance): (Region, egui::Id),
+    point: &'static str,
+) {
+    taide_native_ui::error_boundary::inject_paint_panic_at(context, region, instance, point);
+}
+
+fn diff_status(
+    application: &NativeApplication,
+    project: &ProjectId,
+) -> Option<(Option<DiffChangeKind>, Option<DiffChangeKind>)> {
+    let status = application.git_state.cache.status_result(project)?.ok()?;
+    status
+        .rows
+        .iter()
+        .find(|row| row.path == DIFF_FILE)
+        .map(|row| (row.staged, row.unstaged))
+}
+
+fn diff_text(application: &NativeApplication, owner: &TabId, side: DiffSide) -> Option<String> {
+    let documents = application.store.documents();
+    let document = documents.find(&DocumentKey::Virtual(
+        taide_native_editor::document::VirtualKey {
+            owner: owner.clone(),
+            side,
+        },
+    ))?;
+    Some(documents.snapshot(document).ok()?.rope.to_string())
+}
+
+fn diff_text_positions(output: &egui::FullOutput, text: &str) -> Vec<(egui::Pos2, egui::Vec2)> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                Some((shape.pos, shape.galley.size()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The gutter lane of the right-most editor at the row drawing `word`, right of the line number
+/// `line` drawn right-aligned against the lane column.
+fn diff_lane(output: &egui::FullOutput, word: &str, line: usize) -> egui::Pos2 {
+    let (row, size) = diff_text_positions(output, word)
+        .into_iter()
+        .max_by(|left, right| left.0.x.total_cmp(&right.0.x))
+        .unwrap_or_else(|| panic!("{word}"));
+    let (number, number_size) = diff_text_positions(output, &line.to_string())
+        .into_iter()
+        .filter(|(position, _)| (position.y - row.y).abs() < DIFF_SAME_ROW && position.x < row.x)
+        .max_by(|left, right| left.0.x.total_cmp(&right.0.x))
+        .expect("modified line number");
+    egui::pos2(
+        number.x + number_size.x + DIFF_LANE_INSET,
+        row.y + size.y / 2.0,
+    )
+}
+
+fn diff_text_start(output: &egui::FullOutput, text: &str) -> egui::Pos2 {
+    let (position, size) = diff_text_positions(output, text)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("{text}"));
+    egui::pos2(position.x + DIFF_CARET_INSET, position.y + size.y / 2.0)
+}
+
+fn diff_stage_bars(application: &NativeApplication, output: &egui::FullOutput) -> usize {
+    let stage = application
+        .git_state
+        .diff_appearance
+        .expect("diff appearance")
+        .colors
+        .stage;
+    output
+        .shapes
+        .iter()
+        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.fill == stage))
+        .count()
+}
+
+#[test]
+fn 실제_app은_diff_탭_그리기_panic을_그_pane만_fallback으로_바꾸고_그_pass_stage를_버리며_재시도로_같은_diff를_새로_mount한다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at(
+        "diff-tab",
+        |root| TabKind::Diff {
+            path: diff_repository(root, &[DIFF_COMMITTED], DIFF_EDITED),
+            staged: false,
+            compare_with: None,
+            rev: None,
+            parent_rev: None,
+            before_path: None,
+        },
+        |_| {},
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let left_pane = egui::Id::new(&panes.panes[0]);
+    let unstaged = Some((None, Some(DiffChangeKind::Modified)));
+    let output = step_until(application, &context, "diff", |application, output| {
+        has_text(output, DIFF_CHANGED)
+            && has_text(output, DIFF_REMOVED)
+            && diff_stage_bars(application, output) > 0
+            && diff_status(application, &panes.project) == unstaged
+            && right_ready(&context, application, &panes)
+    });
+    let texts = VIRTUAL_SIDES_FOR_TEST.map(|side| diff_text(application, &panes.left, side));
+    assert_eq!(texts[1].as_deref(), Some(DIFF_EDITED));
+    let lane = diff_lane(&output, DIFF_CHANGED, 2);
+    let inside = left_inside(&context, application, &panes);
+
+    inject_diff_panic(
+        &context,
+        (Region::EditorArea, left_pane),
+        taide_native_ui::diff_view::CHROME_PAINT_POINT,
+    );
+    let output = step(
+        application,
+        &context,
+        pointer(lane, egui::PointerButton::Primary),
+    );
+    assert_left_fallback(application, &context, &output, &panes, inside);
+    assert!(!has_text(&output, DIFF_CHANGED));
+    assert_eq!(
+        VIRTUAL_SIDES_FOR_TEST.map(|side| diff_text(application, &panes.left, side)),
+        texts,
+        "panic pass는 가상 문서를 바꾸지 않습니다"
+    );
+    let deadline = Instant::now() + STAGE_WAIT;
+    while Instant::now() < deadline {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(!has_text(&output, DIFF_CHANGED));
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        diff_staged_names(&panes),
+        "",
+        "그 pass의 lane 누름은 stage하지 않습니다"
+    );
+    assert_eq!(diff_status(application, &panes.project), unstaged);
+
+    retry(application, &context);
+    let output = step_until(application, &context, "remount", |application, output| {
+        alert(output).is_none()
+            && has_text(output, DIFF_CHANGED)
+            && diff_stage_bars(application, output) > 0
+    });
+    assert_eq!(
+        VIRTUAL_SIDES_FOR_TEST.map(|side| diff_text(application, &panes.left, side)),
+        texts
+    );
+    step(
+        application,
+        &context,
+        pointer(
+            diff_lane(&output, DIFF_CHANGED, 2),
+            egui::PointerButton::Primary,
+        ),
+    );
+    step_until(
+        application,
+        &context,
+        "staged after retry",
+        |application, _| {
+            diff_status(application, &panes.project) == Some((Some(DiffChangeKind::Modified), None))
+        },
+    );
+    assert_eq!(diff_staged_names(&panes), DIFF_FILE);
+
+    inject_diff_panic(
+        &context,
+        (Region::EditorArea, left_pane),
+        crate::application::domains::git::DIFF_TAB_PAINT_POINT,
+    );
+    let output = step(application, &context, Vec::new());
+    assert_left_fallback(application, &context, &output, &panes, inside);
+    retry(application, &context);
+    step_until(
+        application,
+        &context,
+        "remount after tab part",
+        |_, output| alert(output).is_none() && has_text(output, DIFF_CHANGED),
+    );
+}
+
+const VIRTUAL_SIDES_FOR_TEST: [DiffSide; 2] = [DiffSide::Original, DiffSide::Modified];
+
+#[test]
+fn 실제_app은_claude_diff_그리기_panic에서_그_pane만_fallback으로_바꾸고_입력한_수정_쪽_편집을_남기며_그_pass_수락을_버린다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at(
+        "claude-diff",
+        |root| {
+            let path = root.join(CLAUDE_FILE);
+            std::fs::write(&path, CLAUDE_DISK).unwrap();
+            TabKind::ClaudeDiff {
+                request_id: CLAUDE_REQUEST.into(),
+                path: path.to_str().unwrap().to_owned(),
+            }
+        },
+        |_| {},
+    );
+    let application = fixture.application.as_mut().unwrap();
+    application
+        .git_state
+        .claude
+        .insert(CLAUDE_REQUEST.into(), CLAUDE_PROPOSED.into());
+    let left_pane = egui::Id::new(&panes.panes[0]);
+    let disk = diff_project_root(&panes).join(CLAUDE_FILE);
+    let output = step_until(
+        application,
+        &context,
+        "claude diff",
+        |application, output| {
+            has_text(output, CLAUDE_CHANGED)
+                && has_text(output, CLAUDE_REMOVED)
+                && right_ready(&context, application, &panes)
+        },
+    );
+    let inside = left_inside(&context, application, &panes);
+
+    step(
+        application,
+        &context,
+        pointer(
+            diff_text_start(&output, CLAUDE_CHANGED),
+            egui::PointerButton::Primary,
+        ),
+    );
+    inject_diff_panic(
+        &context,
+        (Region::EditorArea, left_pane),
+        taide_native_ui::diff_view::CHROME_PAINT_POINT,
+    );
+    let output = step(
+        application,
+        &context,
+        vec![egui::Event::Text(CLAUDE_TYPED.into())],
+    );
+    assert_left_fallback(application, &context, &output, &panes, inside);
+    assert_eq!(
+        diff_text(application, &panes.left, DiffSide::Modified).as_deref(),
+        Some(CLAUDE_EDITED),
+        "panic 전에 입력 단계가 적용한 수정 쪽 편집은 남습니다"
+    );
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(!has_text(&output, CLAUDE_UNCHANGED));
+    }
+
+    retry(application, &context);
+    let output = step_until(application, &context, "remount", |_, output| {
+        alert(output).is_none() && has_text(output, CLAUDE_UNCHANGED)
+    });
+    assert_eq!(
+        diff_text(application, &panes.left, DiffSide::Modified).as_deref(),
+        Some(CLAUDE_EDITED),
+        "재시도 뒤에도 같은 문서입니다"
+    );
+    assert_eq!(
+        diff_text(application, &panes.left, DiffSide::Original).as_deref(),
+        Some(CLAUDE_DISK)
+    );
+    let accept = node_rect(
+        &output,
+        &label(application, "ide.acceptChanges"),
+        egui::Rect::EVERYTHING,
+    )
+    .expect("accept button");
+
+    inject_diff_panic(
+        &context,
+        (Region::EditorArea, left_pane),
+        taide_native_ui::diff_view::MODIFIED_PAINT_POINT,
+    );
+    let output = step(
+        application,
+        &context,
+        pointer(accept.center(), egui::PointerButton::Primary),
+    );
+    assert_left_fallback(application, &context, &output, &panes, inside);
+    assert!(
+        !application.git_state.claude.is_resolving(CLAUDE_REQUEST),
+        "그 pass의 수락은 적용하지 않습니다"
+    );
+    assert_eq!(std::fs::read_to_string(&disk).unwrap(), CLAUDE_DISK);
+
+    retry(application, &context);
+    let output = step_until(application, &context, "remount again", |_, output| {
+        alert(output).is_none() && has_text(output, CLAUDE_UNCHANGED)
+    });
+    let accept = node_rect(
+        &output,
+        &label(application, "ide.acceptChanges"),
+        egui::Rect::EVERYTHING,
+    )
+    .expect("accept button");
+    step(
+        application,
+        &context,
+        pointer(accept.center(), egui::PointerButton::Primary),
+    );
+    assert!(application.git_state.claude.is_resolving(CLAUDE_REQUEST));
+}
+
+#[test]
+fn 실제_app은_파일_이력_diff_본문_그리기_panic을_창_전체_루트_fallback으로_바꾸고_종료하지_않으며_재시도로_돌아온다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at(
+        "file-history",
+        |root| TabKind::File {
+            path: diff_repository(root, &[DIFF_COMMITTED, DIFF_EDITED], DIFF_EDITED),
+        },
+        |_| {},
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let window = egui::ViewportId::ROOT;
+    let path = diff_project_root(&panes)
+        .join(DIFF_FILE)
+        .to_str()
+        .unwrap()
+        .to_owned();
+    application
+        .git_state
+        .histories
+        .open(window, panes.project.clone(), path.clone());
+    let message = diff_commit_message(1);
+    let output = step_until(
+        application,
+        &context,
+        "history list",
+        |application, output| {
+            has_text(output, &message) && right_ready(&context, application, &panes)
+        },
+    );
+    step(
+        application,
+        &context,
+        pointer(
+            diff_text_start(&output, &message),
+            egui::PointerButton::Primary,
+        ),
+    );
+    let owner = application
+        .git_state
+        .histories
+        .get(window)
+        .unwrap()
+        .owner
+        .clone();
+    step_until(
+        application,
+        &context,
+        "history diff",
+        |application, output| {
+            diff_text(application, &owner, DiffSide::Modified).as_deref() == Some(DIFF_EDITED)
+                && has_text(output, DIFF_CHANGED)
+        },
+    );
+    let root = application.shell.root_boundary();
+
+    inject_diff_panic(
+        &context,
+        root,
+        taide_native_ui::diff_view::MODIFIED_PAINT_POINT,
+    );
+    let output = step(application, &context, Vec::new());
+    assert!(has_text(
+        &output,
+        &label(application, Region::App.label_key())
+    ));
+    assert!(alert(&output).is_some());
+    assert!(taide_native_ui::error_boundary::is_fallback_shown(
+        &context, root
+    ));
+    assert!(!has_text(&output, DIFF_CHANGED));
+    assert!(!has_text(&output, RIGHT_FILE));
+    assert_eq!(
+        diff_text(application, &owner, DiffSide::Modified).as_deref(),
+        Some(DIFF_EDITED),
+        "panic pass는 가상 문서를 바꾸지 않습니다"
+    );
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+        assert!(!has_text(&output, &message));
+    }
+
+    retry(application, &context);
+    step_until(
+        application,
+        &context,
+        "window reload",
+        |application, output| {
+            alert(output).is_none()
+                && application.git_state.histories.get(window).is_none()
+                && right_ready(&context, application, &panes)
+        },
+    );
+    assert!(
+        application.files.get(&path).is_some(),
+        "편집기 문서는 그대로입니다"
+    );
+}
+
+/// The views of the diff surface `owner` shows, original then modified.
+fn diff_views(application: &NativeApplication, owner: &TabId) -> [Option<ViewId>; 2] {
+    VIRTUAL_SIDES_FOR_TEST.map(|side| {
+        let document = application.store.documents().find(&DocumentKey::Virtual(
+            taide_native_editor::document::VirtualKey {
+                owner: owner.clone(),
+                side,
+            },
+        ))?;
+        application
+            .store
+            .views()
+            .for_document(document)
+            .map(|view| view.id)
+            .next()
+    })
+}
+
+#[test]
+fn 실제_app은_편집기_영역_재시도에서_diff_탭의_가상_view를_새로_붙여_diff_기억과_보기_방식을_처음으로_되돌린다()
+ {
+    let Panes {
+        mut fixture,
+        context,
+        ids: panes,
+    } = panes_at(
+        "diff-area",
+        |root| TabKind::Diff {
+            path: diff_repository(root, &[DIFF_COMMITTED], DIFF_EDITED),
+            staged: false,
+            compare_with: None,
+            rev: None,
+            parent_rev: None,
+            before_path: None,
+        },
+        |_| {},
+    );
+    let application = fixture.application.as_mut().unwrap();
+    step_until(application, &context, "diff", |application, output| {
+        has_text(output, DIFF_CHANGED) && right_ready(&context, application, &panes)
+    });
+    let texts = VIRTUAL_SIDES_FOR_TEST.map(|side| diff_text(application, &panes.left, side));
+    let views = diff_views(application, &panes.left);
+    assert!(views.iter().all(Option::is_some), "{views:?}");
+    application.git_state.diffs.toggle(&panes.left);
+    step(application, &context, Vec::new());
+    assert!(!application.git_state.diffs.is_side_by_side(&panes.left));
+    let slot = focused_slot(application);
+
+    inject_paint_panic(&context, Region::EditorArea, egui::Id::new(&slot));
+    let output = step(application, &context, Vec::new());
+    let fallback = alert(&output).expect("editor area fallback is an alert");
+    assert!(!has_text(&output, DIFF_CHANGED));
+    assert_panels_kept(application, &output, fallback);
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        assert!(alert(&output).is_some());
+    }
+    assert_eq!(
+        diff_views(application, &panes.left),
+        [None, None],
+        "그리지 않은 diff 탭의 view는 떼어집니다"
+    );
+
+    retry(application, &context);
+    step_until(application, &context, "remount", |_, output| {
+        alert(output).is_none() && has_text(output, DIFF_CHANGED)
+    });
+    let remounted = diff_views(application, &panes.left);
+    for (before, after) in views.iter().zip(&remounted) {
+        assert!(
+            after.is_some() && after != before,
+            "{views:?} {remounted:?}"
+        );
+    }
+    assert!(application.git_state.diffs.is_side_by_side(&panes.left));
+    assert_eq!(
+        VIRTUAL_SIDES_FOR_TEST.map(|side| diff_text(application, &panes.left, side)),
+        texts
+    );
+}

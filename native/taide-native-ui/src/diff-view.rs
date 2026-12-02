@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::convert::Infallible;
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
@@ -20,9 +21,10 @@ use taide_native_editor::view::{ScrollPosition, SelectionSet, ViewId};
 use crate::editor_geometry::EditorGeometry;
 use crate::editor_row_text::{RowColumns, RowText, RowTokens};
 use crate::editor_surface::{
-    EditorOutput, EditorPresentation, EditorRequest, EditorTokens, ExtraZone, NativeEditor,
-    SurfaceExtras,
+    EditorOutput, EditorPresentation, EditorRequest, EditorTokens, ExtraZone, PartBoundary,
+    NativeEditor, SurfaceExtras,
 };
+use crate::error_boundary::Region;
 
 /// Widths at or below this render inline (monaco `renderSideBySideInlineBreakpoint`).
 pub const INLINE_BREAKPOINT: f32 = 900.0;
@@ -37,6 +39,18 @@ const DIAGONAL_FILL_STROKE: f32 = std::f32::consts::SQRT_2;
 const CENTER_DIVISOR: f32 = 2.0;
 const DECORATION_Z_ORDER: u8 = 0;
 const SIDE_SALT: [&str; 2] = ["taide-diff-original", "taide-diff-modified"];
+const MEMORY_KEY: &str = "taide-diff-view";
+/// The named paint points of [`show_bounded`]'s parts, for
+/// [`crate::error_boundary::inject_paint_panic_at`]: the layout and overview column, each side
+/// editor's paint stage and the chrome over the sides.
+#[cfg(any(test, feature = "inspection"))]
+pub const LAYOUT_PAINT_POINT: &str = "taide-diff-layout";
+#[cfg(any(test, feature = "inspection"))]
+pub const ORIGINAL_PAINT_POINT: &str = SIDE_SALT[0];
+#[cfg(any(test, feature = "inspection"))]
+pub const MODIFIED_PAINT_POINT: &str = SIDE_SALT[1];
+#[cfg(any(test, feature = "inspection"))]
+pub const CHROME_PAINT_POINT: &str = "taide-diff-chrome";
 /// Unchanged lines kept next to every change (monaco `hideUnchangedRegions.contextLineCount`).
 pub const UNCHANGED_CONTEXT_LINES: u32 = 3;
 /// The fewest lines a collapsed region hides (monaco `hideUnchangedRegions.minimumLineCount`).
@@ -1098,7 +1112,7 @@ fn paint_diagonal_fill(ui: &Ui, clip: Rect, zone: Rect, color: Color32) {
     }
 }
 
-struct Side<'a> {
+struct Side {
     view: ViewId,
     rect: Rect,
     zones: Vec<ExtraZone>,
@@ -1108,17 +1122,46 @@ struct Side<'a> {
     gutter_backgrounds: Vec<(Range<usize>, Color32)>,
     line_end_fills: Vec<(usize, Color32)>,
     overview_lines: Vec<Range<usize>>,
-    presentation: &'a EditorPresentation,
+    presentation: EditorPresentation,
     salt: &'static str,
 }
 
-fn show_side(
+/// The error boundary every part of a diff's paint stage joins, with what a part that did not
+/// finish gives back; `None` paints without a boundary.
+type Joined<Skipped> = Option<((Region, Id), Skipped)>;
+
+/// Runs one part of a diff's paint stage, inside the joined boundary when there is one.
+fn part<Skipped, T>(
+    ui: &Ui,
+    joined: Joined<Skipped>,
+    #[cfg(any(test, feature = "inspection"))] point: &'static str,
+    paint: impl FnOnce() -> T,
+) -> Result<T, Skipped> {
+    let Some((boundary, skipped)) = joined else {
+        return Ok(paint());
+    };
+    crate::error_boundary::catch_outside(ui.ctx(), boundary, || {
+        let value = paint();
+        #[cfg(any(test, feature = "inspection"))]
+        crate::error_boundary::paint_point_at(ui.ctx(), point);
+        value
+    })
+    .ok_or(skipped)
+}
+
+/// The child `Ui` a side editor draws in; its id holds the editor's widget state.
+fn side_ui(ui: &mut Ui, salt: &'static str, rect: Rect) -> Ui {
+    ui.new_child(UiBuilder::new().id_salt(salt).max_rect(rect))
+}
+
+fn show_side<Skipped>(
     ui: &mut Ui,
     store: &mut EditorStore,
     editor: &NativeEditor,
-    side: Side<'_>,
+    side: Side,
     tokens: &mut dyn Tokens,
-) -> Result<EditorOutput, EditorError> {
+    joined: Joined<Skipped>,
+) -> Result<Result<EditorOutput, Skipped>, EditorError> {
     let document = store
         .views()
         .get(side.view)
@@ -1131,39 +1174,124 @@ fn show_side(
         side.text_decorations,
     );
     let side_tokens = tokens.tokens(store, document);
-    let mut child = ui.new_child(UiBuilder::new().id_salt(side.salt).max_rect(side.rect));
+    let mut child = side_ui(ui, side.salt, side.rect);
     child.set_clip_rect(side.rect.intersect(ui.clip_rect()));
-    editor.show_request_with_extras(
-        &mut child,
-        store,
-        side.view,
-        EditorRequest {
-            request_focus: false,
-            keymap: |_: &Ui, _: &egui::Event, _: bool| false,
-            route: |_: &egui::Response| None,
-            presentation: side.presentation,
-            tokens: move |_: &EditorStore| side_tokens,
-            language: None,
-            decorations: &[&decorations, &text_decorations],
-            fold_commands: &[],
-            fold_controls: None,
-            problems: None,
-            locations: None,
-            documentation: None,
-            documentation_commands: &[],
-            completion: None,
-            completion_commands: &[],
-            syntax_folds: None,
-        },
-        |_, _, _, _, _| false,
-        &SurfaceExtras {
-            zones: side.zones,
-            hidden_lines: side.hidden_lines,
-            gutter_backgrounds: side.gutter_backgrounds,
-            line_end_fills: side.line_end_fills,
-            overview_lines: side.overview_lines,
-        },
-    )
+    let layers = [&decorations, &text_decorations];
+    let request = EditorRequest {
+        request_focus: false,
+        keymap: |_: &Ui, _: &egui::Event, _: bool| false,
+        route: |_: &egui::Response| None,
+        presentation: &side.presentation,
+        tokens: move |_: &EditorStore| side_tokens,
+        language: None,
+        decorations: &layers,
+        fold_commands: &[],
+        fold_controls: None,
+        problems: None,
+        locations: None,
+        documentation: None,
+        documentation_commands: &[],
+        completion: None,
+        completion_commands: &[],
+        syntax_folds: None,
+    };
+    let extras = SurfaceExtras {
+        zones: side.zones,
+        hidden_lines: side.hidden_lines,
+        gutter_backgrounds: side.gutter_backgrounds,
+        line_end_fills: side.line_end_fills,
+        overview_lines: side.overview_lines,
+    };
+    let Some((boundary, skipped)) = joined else {
+        return Ok(Ok(editor.show_request_with_extras(
+            &mut child,
+            store,
+            side.view,
+            request,
+            |_, _, _, _, _| false,
+            &extras,
+        )?));
+    };
+    Ok(editor
+        .show_request_part(
+            &mut child,
+            store,
+            side.view,
+            request,
+            |_, _, _, _, _| false,
+            &extras,
+            PartBoundary {
+                boundary,
+                #[cfg(any(test, feature = "inspection"))]
+                point: side.salt,
+            },
+        )?
+        .ok_or(skipped))
+}
+
+/// What a diff's chrome changes outside its paint, applied in order once every part finished.
+#[derive(Default)]
+struct Effects {
+    store: Vec<Effect>,
+    copied: Option<String>,
+}
+
+enum Effect {
+    Reveal {
+        view: ViewId,
+        byte: usize,
+    },
+    ScrollBy {
+        view: ViewId,
+        delta: f32,
+    },
+    ScrollTo {
+        view: ViewId,
+        scroll: ScrollPosition,
+    },
+}
+
+impl Effects {
+    fn apply(self, ui: &Ui, store: &mut EditorStore) -> Result<(), EditorError> {
+        for effect in self.store {
+            match effect {
+                Effect::Reveal { view, byte } => {
+                    store.request_selection_reveal(view, byte..byte, false)?
+                }
+                Effect::ScrollBy { view, delta } => scroll_by(store, view, delta)?,
+                Effect::ScrollTo { view, scroll } => {
+                    let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+                    let (selection, folds) = (current.selection.clone(), current.folds.clone());
+                    store.set_view_state(view, selection, scroll, folds)?;
+                }
+            }
+        }
+        if let Some(text) = self.copied {
+            ui.ctx().copy_text(text);
+        }
+        Ok(())
+    }
+}
+
+/// Forgets what a diff over `ui` and its (original, modified) views keeps between passes, its
+/// collapsed regions, compare, lightbulb menu and drags and both side editors' widget state, as a
+/// remounted `DiffEditor` starts without them. [`show_bounded`] does this when it does not finish;
+/// a host calls it when its own part of the same boundary failed before the diff drew.
+pub fn forget(ui: &mut Ui, [original, modified]: [ViewId; 2]) {
+    let memory = memory_id(modified);
+    ui.ctx().data_mut(|data| data.remove_temp::<State>(memory));
+    egui::Popup::close_id(
+        ui.ctx(),
+        memory.with(SIDE_SALT[1]).with(LIGHTBULB_MENU_SALT),
+    );
+    let rect = ui.max_rect();
+    for (view, salt) in [(original, SIDE_SALT[0]), (modified, SIDE_SALT[1])] {
+        NativeEditor::forget_widget_state(&side_ui(ui, salt, rect), view);
+    }
+}
+
+fn memory_id(modified: ViewId) -> Id {
+    Id::new((MEMORY_KEY, modified))
 }
 
 /// Paints a collapsed region bar over `zone` (monaco `CollapsedCodeOverlayWidget`): the unfold
@@ -1707,11 +1835,10 @@ fn paint_removed_lines(
     output: &EditorOutput,
     removed: RemovedLines<'_>,
     colors: Colors,
-    tokens: &mut dyn Tokens,
+    source_tokens: Option<&EditorTokens<'_>>,
 ) -> Result<(), EditorError> {
     let snapshot = store.documents().snapshot(removed.original)?;
     let tab_size = editor.indent_options(&snapshot).tab_size;
-    let source_tokens = tokens.tokens(store, removed.original);
     let geometry = &output.geometry;
     let painter = ui
         .painter()
@@ -1751,7 +1878,7 @@ fn paint_removed_lines(
                 },
                 colors.foreground,
             );
-            if let Some(tokens) = source_tokens.as_ref() {
+            if let Some(tokens) = source_tokens {
                 text.highlight(RowTokens {
                     spans: tokens.lines.spans(line),
                     styles: tokens.styles,
@@ -1830,6 +1957,7 @@ fn removed_band_menu(
     open: &mut Option<Lightbulb>,
     request: &Request<'_>,
     documents: [DocumentId; 2],
+    effects: &mut Effects,
 ) -> Result<Option<Revert>, EditorError> {
     let removed = request
         .hunks
@@ -1969,9 +2097,7 @@ fn removed_band_menu(
             })
         }
     };
-    if let Some(text) = text {
-        ui.ctx().copy_text(text);
-    }
+    effects.copied = text;
     Ok(None)
 }
 
@@ -2445,10 +2571,11 @@ struct RevertGutter<'a> {
 /// it, and a button press returns that item's edits.
 fn revert_gutter(
     ui: &Ui,
-    store: &mut EditorStore,
+    store: &EditorStore,
     gutter: RevertGutter<'_>,
     request: &Request<'_>,
     documents: [DocumentId; 2],
+    effects: &mut Effects,
 ) -> Result<Option<Revert>, EditorError> {
     let painter = ui
         .painter()
@@ -2459,7 +2586,10 @@ fn revert_gutter(
     if hovered {
         let wheel = ui.input_mut(|input| input.take_scroll_delta_immediate());
         if wheel.y != 0.0 {
-            scroll_by(store, request.modified, -wheel.y)?;
+            effects.store.push(Effect::ScrollBy {
+                view: request.modified,
+                delta: -wheel.y,
+            });
             ui.ctx().request_repaint();
         }
     }
@@ -2605,223 +2735,392 @@ pub fn show(
     request: Request<'_>,
     tokens: &mut dyn Tokens,
 ) -> Result<Output, EditorError> {
+    let Ok(output) = show_staged::<Infallible>(ui, store, editor, request, tokens, None)?;
+    Ok(output)
+}
+
+/// Draws like [`show`] with each part of its paint stage, the layout and overview column, each
+/// side editor's paint stage and the chrome over the sides, joined to the error boundary
+/// `boundary` of the host's region instance as [`crate::error_boundary::catch_outside`] runs it.
+/// Each side editor's input edits `store` before its paint, and the chrome's reveals, scrolls and
+/// clipboard apply only once every part finished. `None` means the boundary shows its fallback or
+/// failed in this pass: the host draws the fallback and drops the pass's output, and the diff
+/// forgets its collapsed regions, compare, lightbulb, drags and both side editors' widget state,
+/// so a retry mounts it anew over documents that keep their texts and edits.
+pub fn show_bounded(
+    ui: &mut Ui,
+    store: &mut EditorStore,
+    editor: &NativeEditor,
+    request: Request<'_>,
+    tokens: &mut dyn Tokens,
+    boundary: (Region, Id),
+) -> Result<Option<Output>, EditorError> {
+    let views = [request.original, request.modified];
+    if !crate::error_boundary::is_fallback_shown(ui.ctx(), boundary)
+        && let Ok(output) = show_staged(ui, store, editor, request, tokens, Some((boundary, ())))?
+    {
+        return Ok(Some(output));
+    }
+    forget(ui, views);
+    Ok(None)
+}
+
+/// What a diff's layout part computes for its side editors and its chrome.
+struct Prepared<'r> {
+    is_side_by_side: bool,
+    overview: Rect,
+    rect: Rect,
+    line_height: f32,
+    presentation: EditorPresentation,
+    original_presentation: EditorPresentation,
+    modified_presentation: EditorPresentation,
+    state: State,
+    overview_response: egui::Response,
+    removed_ranges: Vec<Range<usize>>,
+    inserted_ranges: Vec<Range<usize>>,
+    moves: &'r [MovedText],
+    ranges: Vec<RangeInclusive<u32>>,
+    original_document: DocumentId,
+    modified_document: DocumentId,
+    regions: Vec<UnchangedRegion>,
+    is_flushed: bool,
+    reveals: Vec<Reveal>,
+    collapsed: Vec<Collapsed>,
+    folded_back: Vec<(usize, UnchangedRegion)>,
+    original_collapse: Collapse,
+    modified_collapse: Collapse,
+    original_snapshot: DocumentSnapshot,
+    breadcrumbs: Vec<Vec<Breadcrumb>>,
+    original_changes: TextChanges,
+    modified_changes: TextChanges,
+    removed_lines: Vec<Range<usize>>,
+    inserted_lines: Vec<Range<usize>>,
+    modified_items: Vec<(Range<usize>, DecorationKind)>,
+    modified_gutter: Vec<(Range<usize>, Color32)>,
+    revert_width: f32,
+    modified_hidden: Vec<Range<usize>>,
+}
+
+fn show_staged<'r, Skipped: Copy>(
+    ui: &mut Ui,
+    store: &mut EditorStore,
+    editor: &NativeEditor,
+    request: Request<'r>,
+    tokens: &mut dyn Tokens,
+    joined: Joined<Skipped>,
+) -> Result<Result<Output, Skipped>, EditorError> {
     let rect = ui.available_rect_before_wrap();
     ui.allocate_rect(rect, Sense::hover());
-    let is_side_by_side = is_side_by_side(request.side_by_side, rect.width());
-    let overview = Rect::from_min_max(
-        pos2(
-            (rect.right() - OVERVIEW_TOTAL_WIDTH).max(rect.left()),
-            rect.top(),
-        ),
-        rect.max,
-    );
-    let rect = Rect::from_min_max(rect.min, pos2(overview.left(), rect.bottom()));
-    let line_height = editor.appearance.line_height;
-    let mut presentation = request.presentation.clone();
-    presentation.options.folding = false;
-    presentation.options.minimap = false;
-    presentation.options.sticky_scroll = !request.hide_unchanged;
-    let [original_presentation, modified_presentation] =
-        request.sticky_models.clone().map(|model| {
-            let mut side = presentation.clone();
-            side.options.sticky_model = model;
-            side
-        });
-    let memory = Id::new(("taide-diff-view", request.modified));
-    let mut state = ui
-        .ctx()
-        .data(|data| data.get_temp::<State>(memory))
-        .unwrap_or_default();
-    ui.painter()
-        .rect_filled(overview, 0.0, request.colors.overview_background);
-    let overview_response = ui.interact(overview, memory.with("overview"), Sense::click_and_drag());
-    let [removed_ranges, inserted_ranges] =
-        [true, false].map(|is_original| changed_ranges(request.hunks, is_original));
-    let moves = if request.show_moves && is_side_by_side {
-        request.moves
-    } else {
-        &[]
-    };
-    let ranges = if request.stage_lanes {
-        stage_ranges(request.hunks)
-    } else {
-        Vec::new()
-    };
-    let stage_items = ranges.iter().map(|range| {
-        (
-            *range.start() as usize - 1..*range.end() as usize,
-            DecorationKind::Lane {
-                mark: LaneMark::Bar,
-                color: rgba(request.colors.stage),
-            },
-        )
-    });
-    let original_document = store
-        .views()
-        .get(request.original)
-        .ok_or(EditorError::NotFound)?
-        .document;
-    let modified_document = store
-        .views()
-        .get(request.modified)
-        .ok_or(EditorError::NotFound)?
-        .document;
-    let regions = if request.hide_unchanged {
-        let original_lines = store
-            .documents()
-            .snapshot(original_document)?
-            .rope
-            .len_lines() as u32;
-        let modified_lines = store
-            .documents()
-            .snapshot(modified_document)?
-            .rope
-            .len_lines() as u32;
-        visible_regions(
-            unchanged_regions(request.hunks, original_lines, modified_lines),
-            modified_lines,
-        )
-    } else {
-        Vec::new()
-    };
-    let revisions = (
-        store.documents().snapshot(original_document)?.revision,
-        store.documents().snapshot(modified_document)?.revision,
-    );
-    let is_flushed = state.revisions != Some(revisions);
-    if is_flushed {
-        state.reveals.clear();
-        state.revisions = Some(revisions);
-        state.compare = None;
-        state.lightbulb = None;
-    }
-    state.compare = state.compare.filter(|index| *index < moves.len());
-    let mut reveals = regions
-        .iter()
-        .map(|region| {
-            state
-                .reveals
+    let memory = memory_id(request.modified);
+    let prepared = part(
+        ui,
+        joined,
+        #[cfg(any(test, feature = "inspection"))]
+        LAYOUT_PAINT_POINT,
+        || -> Result<Prepared<'r>, EditorError> {
+            let is_side_by_side = is_side_by_side(request.side_by_side, rect.width());
+            let overview = Rect::from_min_max(
+                pos2(
+                    (rect.right() - OVERVIEW_TOTAL_WIDTH).max(rect.left()),
+                    rect.top(),
+                ),
+                rect.max,
+            );
+            let rect = Rect::from_min_max(rect.min, pos2(overview.left(), rect.bottom()));
+            let line_height = editor.appearance.line_height;
+            let mut presentation = request.presentation.clone();
+            presentation.options.folding = false;
+            presentation.options.minimap = false;
+            presentation.options.sticky_scroll = !request.hide_unchanged;
+            let [original_presentation, modified_presentation] =
+                request.sticky_models.clone().map(|model| {
+                    let mut side = presentation.clone();
+                    side.options.sticky_model = model;
+                    side
+                });
+            let mut state = ui
+                .ctx()
+                .data(|data| data.get_temp::<State>(memory))
+                .unwrap_or_default();
+            ui.painter()
+                .rect_filled(overview, 0.0, request.colors.overview_background);
+            let overview_response =
+                ui.interact(overview, memory.with("overview"), Sense::click_and_drag());
+            let [removed_ranges, inserted_ranges] =
+                [true, false].map(|is_original| changed_ranges(request.hunks, is_original));
+            let moves = if request.show_moves && is_side_by_side {
+                request.moves
+            } else {
+                &[]
+            };
+            let ranges = if request.stage_lanes {
+                stage_ranges(request.hunks)
+            } else {
+                Vec::new()
+            };
+            let stage_items = ranges.iter().map(|range| {
+                (
+                    *range.start() as usize - 1..*range.end() as usize,
+                    DecorationKind::Lane {
+                        mark: LaneMark::Bar,
+                        color: rgba(request.colors.stage),
+                    },
+                )
+            });
+            let original_document = store
+                .views()
+                .get(request.original)
+                .ok_or(EditorError::NotFound)?
+                .document;
+            let modified_document = store
+                .views()
+                .get(request.modified)
+                .ok_or(EditorError::NotFound)?
+                .document;
+            let regions = if request.hide_unchanged {
+                let original_lines = store
+                    .documents()
+                    .snapshot(original_document)?
+                    .rope
+                    .len_lines() as u32;
+                let modified_lines = store
+                    .documents()
+                    .snapshot(modified_document)?
+                    .rope
+                    .len_lines() as u32;
+                visible_regions(
+                    unchanged_regions(request.hunks, original_lines, modified_lines),
+                    modified_lines,
+                )
+            } else {
+                Vec::new()
+            };
+            let revisions = (
+                store.documents().snapshot(original_document)?.revision,
+                store.documents().snapshot(modified_document)?.revision,
+            );
+            let is_flushed = state.revisions != Some(revisions);
+            if is_flushed {
+                state.reveals.clear();
+                state.revisions = Some(revisions);
+                state.compare = None;
+                state.lightbulb = None;
+            }
+            state.compare = state.compare.filter(|index| *index < moves.len());
+            let reveals = regions
                 .iter()
-                .find(|(known, _)| known == region)
-                .map_or_else(Reveal::default, |(_, reveal)| *reveal)
-        })
-        .collect::<Vec<_>>();
-    let dragged = state.dragging.map(|drag| drag.region);
-    let collapsed = regions
-        .iter()
-        .zip(&reveals)
-        .enumerate()
-        .filter_map(|(index, (region, reveal))| {
-            let hidden = region.hidden(*reveal);
-            (hidden.count > 0 || dragged == Some(*region)).then_some(Collapsed { index, hidden })
-        })
-        .collect::<Vec<_>>();
-    let folded_back = regions
-        .iter()
-        .zip(&reveals)
-        .enumerate()
-        .filter(|(_, (region, reveal))| {
-            reveal.top + reveal.bottom == region.line_count && dragged != Some(**region)
-        })
-        .map(|(index, (region, _))| (index, *region))
-        .collect::<Vec<_>>();
-    let [original_collapse, modified_collapse] = [true, false]
-        .map(|is_original| collapse(&regions, &collapsed, is_original, request.colors));
-    let original_snapshot = store.documents().snapshot(original_document)?;
-    let modified_snapshot = store.documents().snapshot(modified_document)?;
-    let breadcrumbs = regions
-        .iter()
-        .zip(&reveals)
-        .map(|(region, reveal)| {
-            breadcrumbs(request.outline, &modified_snapshot, region.hidden(*reveal))
-        })
-        .collect::<Vec<_>>();
-    let compared = state.compare.and_then(|index| moves.get(index));
-    let (original_changes, modified_changes, removed_lines, inserted_lines) = match compared {
-        Some(moved) => (
-            compare_changes(
-                &original_snapshot,
-                &moved.changes,
-                true,
-                request.colors.removed_text,
-            ),
-            compare_changes(
-                &modified_snapshot,
-                &moved.changes,
-                false,
-                request.colors.inserted_text,
-            ),
-            compare_lines(&moved.changes, true),
-            compare_lines(&moved.changes, false),
-        ),
-        None => (
-            text_changes(
-                &original_snapshot,
-                request.hunks,
-                request.inner,
-                true,
-                request.colors.removed_text,
-            ),
-            text_changes(
-                &modified_snapshot,
-                request.hunks,
-                request.inner,
-                false,
-                request.colors.inserted_text,
-            ),
-            removed_ranges.clone(),
-            inserted_ranges.clone(),
-        ),
+                .map(|region| {
+                    state
+                        .reveals
+                        .iter()
+                        .find(|(known, _)| known == region)
+                        .map_or_else(Reveal::default, |(_, reveal)| *reveal)
+                })
+                .collect::<Vec<_>>();
+            let dragged = state.dragging.map(|drag| drag.region);
+            let collapsed = regions
+                .iter()
+                .zip(&reveals)
+                .enumerate()
+                .filter_map(|(index, (region, reveal))| {
+                    let hidden = region.hidden(*reveal);
+                    (hidden.count > 0 || dragged == Some(*region))
+                        .then_some(Collapsed { index, hidden })
+                })
+                .collect::<Vec<_>>();
+            let folded_back = regions
+                .iter()
+                .zip(&reveals)
+                .enumerate()
+                .filter(|(_, (region, reveal))| {
+                    reveal.top + reveal.bottom == region.line_count && dragged != Some(**region)
+                })
+                .map(|(index, (region, _))| (index, *region))
+                .collect::<Vec<_>>();
+            let [original_collapse, mut modified_collapse] = [true, false]
+                .map(|is_original| collapse(&regions, &collapsed, is_original, request.colors));
+            let original_snapshot = store.documents().snapshot(original_document)?;
+            let modified_snapshot = store.documents().snapshot(modified_document)?;
+            let breadcrumbs = regions
+                .iter()
+                .zip(&reveals)
+                .map(|(region, reveal)| {
+                    breadcrumbs(request.outline, &modified_snapshot, region.hidden(*reveal))
+                })
+                .collect::<Vec<_>>();
+            let compared = state.compare.and_then(|index| moves.get(index));
+            let (original_changes, mut modified_changes, removed_lines, inserted_lines) =
+                match compared {
+                    Some(moved) => (
+                        compare_changes(
+                            &original_snapshot,
+                            &moved.changes,
+                            true,
+                            request.colors.removed_text,
+                        ),
+                        compare_changes(
+                            &modified_snapshot,
+                            &moved.changes,
+                            false,
+                            request.colors.inserted_text,
+                        ),
+                        compare_lines(&moved.changes, true),
+                        compare_lines(&moved.changes, false),
+                    ),
+                    None => (
+                        text_changes(
+                            &original_snapshot,
+                            request.hunks,
+                            request.inner,
+                            true,
+                            request.colors.removed_text,
+                        ),
+                        text_changes(
+                            &modified_snapshot,
+                            request.hunks,
+                            request.inner,
+                            false,
+                            request.colors.inserted_text,
+                        ),
+                        removed_ranges.clone(),
+                        inserted_ranges.clone(),
+                    ),
+                };
+            let inserted_items = inserted_lines.iter().map(|lines| {
+                (
+                    lines.clone(),
+                    DecorationKind::LineBackground(rgba(request.colors.inserted_line)),
+                )
+            });
+            let modified_items = inserted_items
+                .chain(std::mem::take(&mut modified_changes.whole_lines))
+                .chain(stage_items)
+                .chain(std::mem::take(&mut modified_collapse.backgrounds))
+                .collect::<Vec<_>>();
+            let modified_gutter = inserted_lines
+                .iter()
+                .map(|lines| (lines.clone(), request.colors.inserted_line))
+                .collect::<Vec<_>>();
+            let revert_width = if request.modified_writable {
+                REVERT_GUTTER_WIDTH
+            } else {
+                0.0
+            };
+            let modified_hidden = modified_collapse.hidden_lines.clone();
+            Ok(Prepared {
+                is_side_by_side,
+                overview,
+                rect,
+                line_height,
+                presentation,
+                original_presentation,
+                modified_presentation,
+                state,
+                overview_response,
+                removed_ranges,
+                inserted_ranges,
+                moves,
+                ranges,
+                original_document,
+                modified_document,
+                regions,
+                is_flushed,
+                reveals,
+                collapsed,
+                folded_back,
+                original_collapse,
+                modified_collapse,
+                original_snapshot,
+                breadcrumbs,
+                original_changes,
+                modified_changes,
+                removed_lines,
+                inserted_lines,
+                modified_items,
+                modified_gutter,
+                revert_width,
+                modified_hidden,
+            })
+        },
+    );
+    let Prepared {
+        is_side_by_side,
+        overview,
+        rect,
+        line_height,
+        presentation,
+        original_presentation,
+        modified_presentation,
+        mut state,
+        overview_response,
+        removed_ranges,
+        inserted_ranges,
+        moves,
+        ranges,
+        original_document,
+        modified_document,
+        regions,
+        is_flushed,
+        mut reveals,
+        collapsed,
+        folded_back,
+        original_collapse,
+        modified_collapse,
+        original_snapshot,
+        breadcrumbs,
+        original_changes,
+        modified_changes,
+        removed_lines,
+        inserted_lines,
+        modified_items,
+        modified_gutter,
+        revert_width,
+        modified_hidden,
+    } = match prepared {
+        Ok(prepared) => prepared?,
+        Err(skipped) => return Ok(Err(skipped)),
     };
-    let inserted_items = inserted_lines.iter().map(|lines| {
-        (
-            lines.clone(),
-            DecorationKind::LineBackground(rgba(request.colors.inserted_line)),
-        )
-    });
-    let modified_items = inserted_items
-        .chain(modified_changes.whole_lines)
-        .chain(stage_items)
-        .chain(modified_collapse.backgrounds)
-        .collect::<Vec<_>>();
-    let modified_gutter = inserted_lines
-        .iter()
-        .map(|lines| (lines.clone(), request.colors.inserted_line))
-        .collect::<Vec<_>>();
     let mut pressed = None;
-    let revert_width = if request.modified_writable {
-        REVERT_GUTTER_WIDTH
-    } else {
-        0.0
-    };
-    let modified_hidden = modified_collapse.hidden_lines.clone();
     if !is_side_by_side {
-        let zones = inline_zones(request.hunks, line_height);
-        let modified_zones = zones
-            .iter()
-            .map(|(zone, _)| *zone)
-            .chain(modified_collapse.bars)
-            .collect::<Vec<_>>();
-        let original_lines = store
-            .documents()
-            .snapshot(original_document)?
-            .rope
-            .len_lines();
-        let numbers_width = crate::editor_gutter::Gutter::measure(
-            ui.painter(),
-            original_lines,
-            &editor.appearance,
-            false,
-        )
-        .line_numbers_width()
-        .max(ORIGINAL_GUTTER_MIN);
-        let revert_gutter_rect =
-            Rect::from_min_max(rect.min, pos2(rect.left() + revert_width, rect.bottom()));
-        let column = Rect::from_min_max(
-            pos2(revert_gutter_rect.right(), rect.top()),
-            pos2(revert_gutter_rect.right() + numbers_width, rect.bottom()),
+        let layout = part(
+            ui,
+            joined,
+            #[cfg(any(test, feature = "inspection"))]
+            LAYOUT_PAINT_POINT,
+            || -> Result<_, EditorError> {
+                let zones = inline_zones(request.hunks, line_height);
+                let modified_zones = zones
+                    .iter()
+                    .map(|(zone, _)| *zone)
+                    .chain(modified_collapse.bars)
+                    .collect::<Vec<_>>();
+                let original_lines = store
+                    .documents()
+                    .snapshot(original_document)?
+                    .rope
+                    .len_lines();
+                let numbers_width = crate::editor_gutter::Gutter::measure(
+                    ui.painter(),
+                    original_lines,
+                    &editor.appearance,
+                    false,
+                )
+                .line_numbers_width()
+                .max(ORIGINAL_GUTTER_MIN);
+                let revert_gutter_rect =
+                    Rect::from_min_max(rect.min, pos2(rect.left() + revert_width, rect.bottom()));
+                let column = Rect::from_min_max(
+                    pos2(revert_gutter_rect.right(), rect.top()),
+                    pos2(revert_gutter_rect.right() + numbers_width, rect.bottom()),
+                );
+                Ok((zones, modified_zones, revert_gutter_rect, column))
+            },
         );
-        let modified = show_side(
+        let (zones, modified_zones, revert_gutter_rect, column) = match layout {
+            Ok(layout) => layout?,
+            Err(skipped) => return Ok(Err(skipped)),
+        };
+        let shown = show_side(
             ui,
             store,
             editor,
@@ -2835,158 +3134,186 @@ pub fn show(
                 gutter_backgrounds: modified_gutter,
                 line_end_fills: modified_changes.fills,
                 overview_lines: inserted_ranges,
-                presentation: &modified_presentation,
+                presentation: modified_presentation,
                 salt: SIDE_SALT[1],
             },
             tokens,
+            joined,
         )?;
-        paint_empty_changes(
+        let modified = match shown {
+            Ok(modified) => modified,
+            Err(skipped) => return Ok(Err(skipped)),
+        };
+        let original_tokens = tokens.tokens(store, original_document);
+        let chrome = part(
             ui,
-            &modified,
-            &modified_changes.empty,
-            request.colors.inserted_text,
-            0.0,
-        );
-        paint_indicators(
-            ui,
-            &modified,
-            &inserted_lines,
-            INSERT_CODICON,
-            request.colors,
-            presentation.options.folding,
-        );
-        paint_removed_lines(
-            ui,
-            store,
-            editor,
-            &modified,
-            RemovedLines {
-                original: original_document,
-                zones: &zones,
-                changes: &original_changes,
-                has_folding: presentation.options.folding,
+            joined,
+            #[cfg(any(test, feature = "inspection"))]
+            CHROME_PAINT_POINT,
+            || -> Result<_, EditorError> {
+                let mut effects = Effects::default();
+                paint_empty_changes(
+                    ui,
+                    &modified,
+                    &modified_changes.empty,
+                    request.colors.inserted_text,
+                    0.0,
+                );
+                paint_indicators(
+                    ui,
+                    &modified,
+                    &inserted_lines,
+                    INSERT_CODICON,
+                    request.colors,
+                    presentation.options.folding,
+                );
+                paint_removed_lines(
+                    ui,
+                    store,
+                    editor,
+                    &modified,
+                    RemovedLines {
+                        original: original_document,
+                        zones: &zones,
+                        changes: &original_changes,
+                        has_folding: presentation.options.folding,
+                    },
+                    request.colors,
+                    original_tokens.as_ref(),
+                )?;
+                paint_original_numbers(
+                    ui,
+                    editor,
+                    column,
+                    &modified,
+                    &zones,
+                    request.hunks,
+                    request.colors,
+                );
+                let band_revert = removed_band_menu(
+                    ui,
+                    store,
+                    RemovedBands {
+                        id: memory.with(SIDE_SALT[1]),
+                        output: &modified,
+                        count: zones.len(),
+                    },
+                    &mut state.lightbulb,
+                    &request,
+                    [original_document, modified_document],
+                    &mut effects,
+                )?;
+                pressed = pressed.or(press_bars(
+                    ui,
+                    memory.with(SIDE_SALT[1]),
+                    &modified,
+                    zones.len(),
+                    &Bars {
+                        regions: &regions,
+                        collapsed: &collapsed,
+                        reveals: &reveals,
+                        breadcrumbs: &breadcrumbs,
+                        dragging: state.dragging,
+                        colors: request.colors,
+                    },
+                ));
+                if let Some(index) = fold_glyphs(
+                    ui,
+                    memory.with(SIDE_SALT[1]),
+                    &modified,
+                    folded_back
+                        .iter()
+                        .map(|(index, region)| (*index, region.modified_start)),
+                    presentation.options.folding,
+                    request.colors.foreground,
+                ) {
+                    pressed = Some((index, BarPress::Collapse));
+                }
+                let scroll_delta = settle_bars(
+                    ui,
+                    &regions,
+                    &mut reveals,
+                    pressed,
+                    &mut state.dragging,
+                    line_height,
+                );
+                state.known_selections[0] = None;
+                reveal_selections(
+                    store,
+                    Selections {
+                        view: request.modified,
+                        is_original: false,
+                        is_flushed,
+                        regions: &regions,
+                    },
+                    &mut state.known_selections[1],
+                    &mut reveals,
+                    &mut effects,
+                )?;
+                let removed_offsets = modified
+                    .extra_zones
+                    .iter()
+                    .take(zones.len())
+                    .flatten()
+                    .map(|zone| {
+                        let top =
+                            zone.top() - modified.geometry.rect.top() + modified.geometry.scroll.y;
+                        top..top + zone.height()
+                    })
+                    .collect::<Vec<_>>();
+                let overview_scroll = overview_ruler(
+                    ui,
+                    Ruler {
+                        column: overview,
+                        response: &overview_response,
+                        original: &removed_offsets,
+                        original_height: modified.content_height,
+                        modified: &modified,
+                    },
+                    &mut state.overview_drag,
+                    request.colors,
+                );
+                let scroll_delta = scroll_delta
+                    + overview_scroll.map_or(0.0, |scroll| scroll - modified.geometry.scroll.y);
+                if scroll_delta != 0.0 {
+                    effects.store.push(Effect::ScrollBy {
+                        view: request.modified,
+                        delta: scroll_delta,
+                    });
+                }
+                let revert = if request.modified_writable {
+                    revert_gutter(
+                        ui,
+                        store,
+                        RevertGutter {
+                            id: memory.with("revert"),
+                            rect: revert_gutter_rect,
+                            output: &modified,
+                            zones: &modified_zones,
+                            hidden: &modified_hidden,
+                            icon: REVERT_INLINE_CODICON,
+                            background: editor.appearance.background,
+                        },
+                        &request,
+                        [original_document, modified_document],
+                        &mut effects,
+                    )?
+                } else {
+                    None
+                }
+                .or(band_revert);
+                state.reveals = regions.into_iter().zip(reveals).collect();
+                let lane_press = lane_press(ui, &modified, &ranges, presentation.options.folding);
+                Ok((effects, revert, lane_press))
             },
-            request.colors,
-            tokens,
-        )?;
-        paint_original_numbers(
-            ui,
-            editor,
-            column,
-            &modified,
-            &zones,
-            request.hunks,
-            request.colors,
         );
-        let band_revert = removed_band_menu(
-            ui,
-            store,
-            RemovedBands {
-                id: memory.with(SIDE_SALT[1]),
-                output: &modified,
-                count: zones.len(),
-            },
-            &mut state.lightbulb,
-            &request,
-            [original_document, modified_document],
-        )?;
-        pressed = pressed.or(press_bars(
-            ui,
-            memory.with(SIDE_SALT[1]),
-            &modified,
-            zones.len(),
-            &Bars {
-                regions: &regions,
-                collapsed: &collapsed,
-                reveals: &reveals,
-                breadcrumbs: &breadcrumbs,
-                dragging: state.dragging,
-                colors: request.colors,
-            },
-        ));
-        if let Some(index) = fold_glyphs(
-            ui,
-            memory.with(SIDE_SALT[1]),
-            &modified,
-            folded_back
-                .iter()
-                .map(|(index, region)| (*index, region.modified_start)),
-            presentation.options.folding,
-            request.colors.foreground,
-        ) {
-            pressed = Some((index, BarPress::Collapse));
-        }
-        let scroll_delta = settle_bars(
-            ui,
-            &regions,
-            &mut reveals,
-            pressed,
-            &mut state.dragging,
-            line_height,
-        );
-        state.known_selections[0] = None;
-        reveal_selections(
-            store,
-            Selections {
-                view: request.modified,
-                is_original: false,
-                is_flushed,
-                regions: &regions,
-            },
-            &mut state.known_selections[1],
-            &mut reveals,
-        )?;
-        let removed_offsets = modified
-            .extra_zones
-            .iter()
-            .take(zones.len())
-            .flatten()
-            .map(|zone| {
-                let top = zone.top() - modified.geometry.rect.top() + modified.geometry.scroll.y;
-                top..top + zone.height()
-            })
-            .collect::<Vec<_>>();
-        let overview_scroll = overview_ruler(
-            ui,
-            Ruler {
-                column: overview,
-                response: &overview_response,
-                original: &removed_offsets,
-                original_height: modified.content_height,
-                modified: &modified,
-            },
-            &mut state.overview_drag,
-            request.colors,
-        );
-        let scroll_delta = scroll_delta
-            + overview_scroll.map_or(0.0, |scroll| scroll - modified.geometry.scroll.y);
-        if scroll_delta != 0.0 {
-            scroll_by(store, request.modified, scroll_delta)?;
-        }
-        let revert = if request.modified_writable {
-            revert_gutter(
-                ui,
-                store,
-                RevertGutter {
-                    id: memory.with("revert"),
-                    rect: revert_gutter_rect,
-                    output: &modified,
-                    zones: &modified_zones,
-                    hidden: &modified_hidden,
-                    icon: REVERT_INLINE_CODICON,
-                    background: editor.appearance.background,
-                },
-                &request,
-                [original_document, modified_document],
-            )?
-        } else {
-            None
-        }
-        .or(band_revert);
-        state.reveals = regions.into_iter().zip(reveals).collect();
+        let (effects, revert, lane_press) = match chrome {
+            Ok(chrome) => chrome?,
+            Err(skipped) => return Ok(Err(skipped)),
+        };
+        effects.apply(ui, store)?;
         ui.ctx().data_mut(|data| data.insert_temp(memory, state));
-        let lane_press = lane_press(ui, &modified, &ranges, presentation.options.folding);
-        return Ok(Output {
+        return Ok(Ok(Output {
             is_side_by_side,
             lane_press,
             original: None,
@@ -2994,55 +3321,87 @@ pub fn show(
             sash: None,
             revert_gutter: request.modified_writable.then_some(revert_gutter_rect),
             revert,
-        });
+        }));
     }
-    let split_x = rect.left() + (rect.width() * state.split).round();
-    let revert_gutter_rect = Rect::from_min_max(
-        pos2(split_x - revert_width, rect.top()),
-        pos2(split_x, rect.bottom()),
-    );
-    let move_lines_width = if moves.is_empty() {
-        0.0
-    } else {
-        state.move_lines_width
-    };
-    let original_rect = Rect::from_min_max(
-        rect.min,
-        pos2(revert_gutter_rect.left() - move_lines_width, rect.bottom()),
-    );
-    let modified_rect = Rect::from_min_max(pos2(split_x + BORDER_WIDTH, rect.top()), rect.max);
-    let (original_fillers, modified_fillers) = aligned_fillers(
-        request.hunks,
-        request.inner,
-        &|line| max_column(&original_snapshot, line),
-        line_height,
-        [&move_bands(moves, true), &move_bands(moves, false)],
-    );
-    let removed_items = removed_lines
-        .iter()
-        .map(|lines| {
+    let layout = part(
+        ui,
+        joined,
+        #[cfg(any(test, feature = "inspection"))]
+        LAYOUT_PAINT_POINT,
+        || {
+            let split_x = rect.left() + (rect.width() * state.split).round();
+            let revert_gutter_rect = Rect::from_min_max(
+                pos2(split_x - revert_width, rect.top()),
+                pos2(split_x, rect.bottom()),
+            );
+            let move_lines_width = if moves.is_empty() {
+                0.0
+            } else {
+                state.move_lines_width
+            };
+            let original_rect = Rect::from_min_max(
+                rect.min,
+                pos2(revert_gutter_rect.left() - move_lines_width, rect.bottom()),
+            );
+            let modified_rect =
+                Rect::from_min_max(pos2(split_x + BORDER_WIDTH, rect.top()), rect.max);
+            let (original_fillers, modified_fillers) = aligned_fillers(
+                request.hunks,
+                request.inner,
+                &|line| max_column(&original_snapshot, line),
+                line_height,
+                [&move_bands(moves, true), &move_bands(moves, false)],
+            );
+            let removed_items = removed_lines
+                .iter()
+                .map(|lines| {
+                    (
+                        lines.clone(),
+                        DecorationKind::LineBackground(rgba(request.colors.removed_line)),
+                    )
+                })
+                .chain(original_changes.whole_lines)
+                .chain(original_collapse.backgrounds)
+                .collect::<Vec<_>>();
+            let filler_counts = [original_fillers.len(), modified_fillers.len()];
+            let first_move_zones = filler_counts.map(|fillers| fillers + collapsed.len());
+            let modified_zones = modified_fillers
+                .into_iter()
+                .chain(modified_collapse.bars)
+                .chain(move_zones(moves, false))
+                .collect::<Vec<_>>();
+            let original_zones = original_fillers
+                .into_iter()
+                .chain(original_collapse.bars)
+                .chain(move_zones(moves, true))
+                .collect::<Vec<_>>();
+            let original_hidden = original_collapse.hidden_lines.clone();
             (
-                lines.clone(),
-                DecorationKind::LineBackground(rgba(request.colors.removed_line)),
+                revert_gutter_rect,
+                split_x,
+                [original_rect, modified_rect],
+                filler_counts,
+                first_move_zones,
+                [original_zones, modified_zones],
+                original_hidden,
+                removed_items,
             )
-        })
-        .chain(original_changes.whole_lines)
-        .chain(original_collapse.backgrounds)
-        .collect();
-    let filler_counts = [original_fillers.len(), modified_fillers.len()];
-    let first_move_zones = filler_counts.map(|fillers| fillers + collapsed.len());
-    let modified_zones = modified_fillers
-        .into_iter()
-        .chain(modified_collapse.bars)
-        .chain(move_zones(moves, false))
-        .collect::<Vec<_>>();
-    let original_zones = original_fillers
-        .into_iter()
-        .chain(original_collapse.bars)
-        .chain(move_zones(moves, true))
-        .collect::<Vec<_>>();
-    let original_hidden = original_collapse.hidden_lines.clone();
-    let original = show_side(
+        },
+    );
+    let (
+        revert_gutter_rect,
+        split_x,
+        [original_rect, modified_rect],
+        filler_counts,
+        first_move_zones,
+        [original_zones, modified_zones],
+        original_hidden,
+        removed_items,
+    ) = match layout {
+        Ok(layout) => layout,
+        Err(skipped) => return Ok(Err(skipped)),
+    };
+    let shown = show_side(
         ui,
         store,
         editor,
@@ -3059,12 +3418,17 @@ pub fn show(
                 .collect(),
             line_end_fills: original_changes.fills,
             overview_lines: removed_ranges,
-            presentation: &original_presentation,
+            presentation: original_presentation,
             salt: SIDE_SALT[0],
         },
         tokens,
+        joined,
     )?;
-    let modified = show_side(
+    let original = match shown {
+        Ok(original) => original,
+        Err(skipped) => return Ok(Err(skipped)),
+    };
+    let shown = show_side(
         ui,
         store,
         editor,
@@ -3078,293 +3442,313 @@ pub fn show(
             gutter_backgrounds: modified_gutter,
             line_end_fills: modified_changes.fills,
             overview_lines: inserted_ranges,
-            presentation: &modified_presentation,
+            presentation: modified_presentation,
             salt: SIDE_SALT[1],
         },
         tokens,
+        joined,
     )?;
-    for (output, empty, color, shift, lines, icon) in [
-        (
-            &original,
-            &original_changes.empty,
-            request.colors.removed_text,
-            EMPTY_DELETE_SHIFT,
-            &removed_lines,
-            REMOVE_CODICON,
-        ),
-        (
-            &modified,
-            &modified_changes.empty,
-            request.colors.inserted_text,
-            0.0,
-            &inserted_lines,
-            INSERT_CODICON,
-        ),
-    ] {
-        paint_empty_changes(ui, output, empty, color, shift);
-        paint_indicators(
-            ui,
-            output,
-            lines,
-            icon,
-            request.colors,
-            presentation.options.folding,
-        );
-    }
-    for ((output, side_rect), fillers) in [(&original, original_rect), (&modified, modified_rect)]
-        .into_iter()
-        .zip(filler_counts)
-    {
-        for zone in output.extra_zones.iter().take(fillers).flatten() {
-            paint_diagonal_fill(ui, side_rect, *zone, request.colors.diagonal_fill);
-        }
-    }
-    for ((output, salt), fillers) in [(&original, SIDE_SALT[0]), (&modified, SIDE_SALT[1])]
-        .into_iter()
-        .zip(filler_counts)
-    {
-        pressed = pressed.or(press_bars(
-            ui,
-            memory.with(salt),
-            output,
-            fillers,
-            &Bars {
-                regions: &regions,
-                collapsed: &collapsed,
-                reveals: &reveals,
-                breadcrumbs: &breadcrumbs,
-                dragging: state.dragging,
-                colors: request.colors,
-            },
-        ));
-    }
-    for (output, salt, is_original) in [
-        (&original, SIDE_SALT[0], true),
-        (&modified, SIDE_SALT[1], false),
-    ] {
-        if let Some(index) = fold_glyphs(
-            ui,
-            memory.with(salt),
-            output,
-            folded_back.iter().map(|(index, region)| {
+    let modified = match shown {
+        Ok(modified) => modified,
+        Err(skipped) => return Ok(Err(skipped)),
+    };
+    let chrome = part(
+        ui,
+        joined,
+        #[cfg(any(test, feature = "inspection"))]
+        CHROME_PAINT_POINT,
+        || -> Result<_, EditorError> {
+            let mut effects = Effects::default();
+            for (output, empty, color, shift, lines, icon) in [
                 (
-                    *index,
-                    if is_original {
-                        region.original_start
-                    } else {
-                        region.modified_start
+                    &original,
+                    &original_changes.empty,
+                    request.colors.removed_text,
+                    EMPTY_DELETE_SHIFT,
+                    &removed_lines,
+                    REMOVE_CODICON,
+                ),
+                (
+                    &modified,
+                    &modified_changes.empty,
+                    request.colors.inserted_text,
+                    0.0,
+                    &inserted_lines,
+                    INSERT_CODICON,
+                ),
+            ] {
+                paint_empty_changes(ui, output, empty, color, shift);
+                paint_indicators(
+                    ui,
+                    output,
+                    lines,
+                    icon,
+                    request.colors,
+                    presentation.options.folding,
+                );
+            }
+            for ((output, side_rect), fillers) in
+                [(&original, original_rect), (&modified, modified_rect)]
+                    .into_iter()
+                    .zip(filler_counts)
+            {
+                for zone in output.extra_zones.iter().take(fillers).flatten() {
+                    paint_diagonal_fill(ui, side_rect, *zone, request.colors.diagonal_fill);
+                }
+            }
+            for ((output, salt), fillers) in [(&original, SIDE_SALT[0]), (&modified, SIDE_SALT[1])]
+                .into_iter()
+                .zip(filler_counts)
+            {
+                pressed = pressed.or(press_bars(
+                    ui,
+                    memory.with(salt),
+                    output,
+                    fillers,
+                    &Bars {
+                        regions: &regions,
+                        collapsed: &collapsed,
+                        reveals: &reveals,
+                        breadcrumbs: &breadcrumbs,
+                        dragging: state.dragging,
+                        colors: request.colors,
                     },
-                )
-            }),
-            presentation.options.folding,
-            request.colors.foreground,
-        ) {
-            pressed = Some((index, BarPress::Collapse));
-        }
-    }
-    let scroll_delta = settle_bars(
-        ui,
-        &regions,
-        &mut reveals,
-        pressed,
-        &mut state.dragging,
-        line_height,
-    );
-    for (index, (view, is_original)) in [(request.original, true), (request.modified, false)]
-        .into_iter()
-        .enumerate()
-    {
-        reveal_selections(
-            store,
-            Selections {
-                view,
-                is_original,
-                is_flushed,
-                regions: &regions,
-            },
-            &mut state.known_selections[index],
-            &mut reveals,
-        )?;
-    }
-    state.reveals = regions.into_iter().zip(reveals).collect();
-    let overview_scroll = overview_ruler(
-        ui,
-        Ruler {
-            column: overview,
-            response: &overview_response,
-            original: &original.overview_offsets,
-            original_height: original.content_height,
-            modified: &modified,
-        },
-        &mut state.overview_drag,
-        request.colors,
-    );
-    if original.response.has_focus() {
-        state.focus_original = true;
-    } else if modified.response.has_focus() {
-        state.focus_original = false;
-    }
-    let focused_view = |focus_original: bool| {
-        if focus_original {
-            request.original
-        } else {
-            request.modified
-        }
-    };
-    let cursor = (
-        state.focus_original,
-        cursor_line(store, focused_view(state.focus_original))?,
-    );
-    let active = active_move(moves, cursor);
-    if state.cursor != Some(cursor) {
-        if state.compare != active {
-            state.compare = None;
-            ui.ctx().request_repaint();
-        }
-        state.cursor = Some(cursor);
-    }
-    let move_sides = [
-        MoveSide {
-            output: &original,
-            zones: &original_zones,
-            hidden: &original_hidden,
-            first_zone: first_move_zones[0],
-            is_original: true,
-        },
-        MoveSide {
-            output: &modified,
-            zones: &modified_zones,
-            hidden: &modified_hidden,
-            first_zone: first_move_zones[1],
-            is_original: false,
-        },
-    ];
-    for side in &move_sides {
-        let salt = SIDE_SALT[usize::from(!side.is_original)];
-        if let Some(index) = paint_move_side(
-            ui,
-            memory.with(salt),
-            side,
-            moves,
-            [active, state.compare],
-            request.colors,
-        ) {
-            state.compare = (state.compare != Some(index)).then_some(index);
-            side.output.response.request_focus();
-            state.focus_original = side.is_original;
-            state.cursor = Some((
-                side.is_original,
-                cursor_line(store, focused_view(side.is_original))?,
-            ));
-            ui.ctx().request_repaint();
-        }
-    }
-    let lines_width = paint_move_lines(
-        ui,
-        [&move_sides[0], &move_sides[1]],
-        moves,
-        active,
-        editor.appearance.background,
-    );
-    if lines_width != state.move_lines_width {
-        state.move_lines_width = lines_width;
-        ui.ctx().request_repaint();
-    }
-    let revert = if request.modified_writable {
-        revert_gutter(
-            ui,
-            store,
-            RevertGutter {
-                id: memory.with("revert"),
-                rect: revert_gutter_rect,
-                output: &modified,
-                zones: &modified_zones,
-                hidden: &modified_hidden,
-                icon: REVERT_SIDE_BY_SIDE_CODICON,
-                background: editor.appearance.background,
-            },
-            &request,
-            [original_document, modified_document],
-        )?
-    } else {
-        None
-    };
-    let shadow_painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    paint_editor_shadow(
-        &shadow_painter,
-        [split_x, split_x - EDITOR_SHADOW_WIDTH],
-        rect.y_range(),
-        request.colors.editor_shadow,
-    );
-    if original_rect.right() < split_x {
-        paint_editor_shadow(
-            &shadow_painter,
-            [
-                original_rect.right(),
-                (original_rect.right() + EDITOR_SHADOW_WIDTH).min(split_x),
-            ],
-            rect.y_range(),
-            request.colors.editor_shadow,
-        );
-    }
-    ui.painter().rect_filled(
-        Rect::from_min_max(
-            pos2(split_x, rect.top()),
-            pos2(split_x + BORDER_WIDTH, rect.bottom()),
-        ),
-        0.0,
-        request.colors.border,
-    );
-    let sash = Rect::from_center_size(
-        pos2(split_x + BORDER_WIDTH / CENTER_DIVISOR, rect.center().y),
-        vec2(SASH_WIDTH, rect.height()),
-    );
-    drag_split(ui, memory.with("sash"), sash, rect, 0.0, &mut state.split);
-    if request.modified_writable {
-        let revert_sash = Rect::from_center_size(
-            pos2(revert_gutter_rect.left(), rect.center().y),
-            vec2(SASH_WIDTH, rect.height()),
-        );
-        drag_split(
-            ui,
-            memory.with("revert-sash"),
-            revert_sash,
-            rect,
-            revert_width,
-            &mut state.split,
-        );
-    }
-    let [original_scroll, modified_scroll] =
-        [&original, &modified].map(|output| output.geometry.scroll);
-    let synced = match state.scroll {
-        Some(last) if modified_scroll != last => modified_scroll,
-        Some(last) if original_scroll != last => original_scroll,
-        _ => modified_scroll,
-    };
-    let target = vec2(synced.x, overview_scroll.unwrap_or(synced.y) + scroll_delta);
-    for (view, scroll) in [
-        (request.original, original_scroll),
-        (request.modified, modified_scroll),
-    ] {
-        if scroll != target {
-            let current = store.views().get(view).ok_or(EditorError::NotFound)?;
-            let (selection, folds) = (current.selection.clone(), current.folds.clone());
-            store.set_view_state(
-                view,
-                selection,
-                ScrollPosition {
-                    x: target.x,
-                    y: target.y,
+                ));
+            }
+            for (output, salt, is_original) in [
+                (&original, SIDE_SALT[0], true),
+                (&modified, SIDE_SALT[1], false),
+            ] {
+                if let Some(index) = fold_glyphs(
+                    ui,
+                    memory.with(salt),
+                    output,
+                    folded_back.iter().map(|(index, region)| {
+                        (
+                            *index,
+                            if is_original {
+                                region.original_start
+                            } else {
+                                region.modified_start
+                            },
+                        )
+                    }),
+                    presentation.options.folding,
+                    request.colors.foreground,
+                ) {
+                    pressed = Some((index, BarPress::Collapse));
+                }
+            }
+            let scroll_delta = settle_bars(
+                ui,
+                &regions,
+                &mut reveals,
+                pressed,
+                &mut state.dragging,
+                line_height,
+            );
+            for (index, (view, is_original)) in
+                [(request.original, true), (request.modified, false)]
+                    .into_iter()
+                    .enumerate()
+            {
+                reveal_selections(
+                    store,
+                    Selections {
+                        view,
+                        is_original,
+                        is_flushed,
+                        regions: &regions,
+                    },
+                    &mut state.known_selections[index],
+                    &mut reveals,
+                    &mut effects,
+                )?;
+            }
+            state.reveals = regions.into_iter().zip(reveals).collect();
+            let overview_scroll = overview_ruler(
+                ui,
+                Ruler {
+                    column: overview,
+                    response: &overview_response,
+                    original: &original.overview_offsets,
+                    original_height: original.content_height,
+                    modified: &modified,
                 },
-                folds,
-            )?;
-            ui.ctx().request_repaint();
-        }
-    }
-    state.scroll = Some(target);
+                &mut state.overview_drag,
+                request.colors,
+            );
+            if original.response.has_focus() {
+                state.focus_original = true;
+            } else if modified.response.has_focus() {
+                state.focus_original = false;
+            }
+            let focused_view = |focus_original: bool| {
+                if focus_original {
+                    request.original
+                } else {
+                    request.modified
+                }
+            };
+            let cursor = (
+                state.focus_original,
+                cursor_line(store, focused_view(state.focus_original))?,
+            );
+            let active = active_move(moves, cursor);
+            if state.cursor != Some(cursor) {
+                if state.compare != active {
+                    state.compare = None;
+                    ui.ctx().request_repaint();
+                }
+                state.cursor = Some(cursor);
+            }
+            let move_sides = [
+                MoveSide {
+                    output: &original,
+                    zones: &original_zones,
+                    hidden: &original_hidden,
+                    first_zone: first_move_zones[0],
+                    is_original: true,
+                },
+                MoveSide {
+                    output: &modified,
+                    zones: &modified_zones,
+                    hidden: &modified_hidden,
+                    first_zone: first_move_zones[1],
+                    is_original: false,
+                },
+            ];
+            for side in &move_sides {
+                let salt = SIDE_SALT[usize::from(!side.is_original)];
+                if let Some(index) = paint_move_side(
+                    ui,
+                    memory.with(salt),
+                    side,
+                    moves,
+                    [active, state.compare],
+                    request.colors,
+                ) {
+                    state.compare = (state.compare != Some(index)).then_some(index);
+                    side.output.response.request_focus();
+                    state.focus_original = side.is_original;
+                    state.cursor = Some((
+                        side.is_original,
+                        cursor_line(store, focused_view(side.is_original))?,
+                    ));
+                    ui.ctx().request_repaint();
+                }
+            }
+            let lines_width = paint_move_lines(
+                ui,
+                [&move_sides[0], &move_sides[1]],
+                moves,
+                active,
+                editor.appearance.background,
+            );
+            if lines_width != state.move_lines_width {
+                state.move_lines_width = lines_width;
+                ui.ctx().request_repaint();
+            }
+            let revert = if request.modified_writable {
+                revert_gutter(
+                    ui,
+                    store,
+                    RevertGutter {
+                        id: memory.with("revert"),
+                        rect: revert_gutter_rect,
+                        output: &modified,
+                        zones: &modified_zones,
+                        hidden: &modified_hidden,
+                        icon: REVERT_SIDE_BY_SIDE_CODICON,
+                        background: editor.appearance.background,
+                    },
+                    &request,
+                    [original_document, modified_document],
+                    &mut effects,
+                )?
+            } else {
+                None
+            };
+            let shadow_painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+            paint_editor_shadow(
+                &shadow_painter,
+                [split_x, split_x - EDITOR_SHADOW_WIDTH],
+                rect.y_range(),
+                request.colors.editor_shadow,
+            );
+            if original_rect.right() < split_x {
+                paint_editor_shadow(
+                    &shadow_painter,
+                    [
+                        original_rect.right(),
+                        (original_rect.right() + EDITOR_SHADOW_WIDTH).min(split_x),
+                    ],
+                    rect.y_range(),
+                    request.colors.editor_shadow,
+                );
+            }
+            ui.painter().rect_filled(
+                Rect::from_min_max(
+                    pos2(split_x, rect.top()),
+                    pos2(split_x + BORDER_WIDTH, rect.bottom()),
+                ),
+                0.0,
+                request.colors.border,
+            );
+            let sash = Rect::from_center_size(
+                pos2(split_x + BORDER_WIDTH / CENTER_DIVISOR, rect.center().y),
+                vec2(SASH_WIDTH, rect.height()),
+            );
+            drag_split(ui, memory.with("sash"), sash, rect, 0.0, &mut state.split);
+            if request.modified_writable {
+                let revert_sash = Rect::from_center_size(
+                    pos2(revert_gutter_rect.left(), rect.center().y),
+                    vec2(SASH_WIDTH, rect.height()),
+                );
+                drag_split(
+                    ui,
+                    memory.with("revert-sash"),
+                    revert_sash,
+                    rect,
+                    revert_width,
+                    &mut state.split,
+                );
+            }
+            let [original_scroll, modified_scroll] =
+                [&original, &modified].map(|output| output.geometry.scroll);
+            let synced = match state.scroll {
+                Some(last) if modified_scroll != last => modified_scroll,
+                Some(last) if original_scroll != last => original_scroll,
+                _ => modified_scroll,
+            };
+            let target = vec2(synced.x, overview_scroll.unwrap_or(synced.y) + scroll_delta);
+            for (view, scroll) in [
+                (request.original, original_scroll),
+                (request.modified, modified_scroll),
+            ] {
+                if scroll != target {
+                    effects.store.push(Effect::ScrollTo {
+                        view,
+                        scroll: ScrollPosition {
+                            x: target.x,
+                            y: target.y,
+                        },
+                    });
+                    ui.ctx().request_repaint();
+                }
+            }
+            state.scroll = Some(target);
+            let lane_press = lane_press(ui, &modified, &ranges, presentation.options.folding);
+            Ok((effects, revert, lane_press, sash))
+        },
+    );
+    let (effects, revert, lane_press, sash) = match chrome {
+        Ok(chrome) => chrome?,
+        Err(skipped) => return Ok(Err(skipped)),
+    };
+    effects.apply(ui, store)?;
     ui.ctx().data_mut(|data| data.insert_temp(memory, state));
-    let lane_press = lane_press(ui, &modified, &ranges, presentation.options.folding);
-    Ok(Output {
+    Ok(Ok(Output {
         is_side_by_side,
         lane_press,
         original: Some(original),
@@ -3372,7 +3756,7 @@ pub fn show(
         sash: Some(sash),
         revert_gutter: request.modified_writable.then_some(revert_gutter_rect),
         revert,
-    })
+    }))
 }
 
 /// A split sash (monaco `DiffEditorSash`); dragging it puts the split at the pointer plus
@@ -3527,10 +3911,11 @@ struct Selections<'a> {
 /// `CursorChangeReason.ContentFlush`), each selection's first and last lines that sit in a
 /// collapsed region open it from the closer side, and the caret is revealed again.
 fn reveal_selections(
-    store: &mut EditorStore,
+    store: &EditorStore,
     selections: Selections<'_>,
     last: &mut Option<SelectionSet>,
     reveals: &mut [Reveal],
+    effects: &mut Effects,
 ) -> Result<(), EditorError> {
     let current = store
         .views()
@@ -3578,7 +3963,10 @@ fn reveal_selections(
         }
     }
     if is_revealed && let Some(head) = head {
-        store.request_selection_reveal(selections.view, head..head, false)?;
+        effects.store.push(Effect::Reveal {
+            view: selections.view,
+            byte: head,
+        });
     }
     Ok(())
 }
