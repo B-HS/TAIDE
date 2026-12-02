@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use taide_model::file::{EditorConfigOptions, FileSizeTier, OpenedFile};
 use taide_model::ids::{PaneId, TabId};
 use taide_native_editor::cursor_commands::{
@@ -428,7 +430,7 @@ fn 겹친_선택은_마지막_방향과_주커서를_보존하고_접한_비어�
 #[test]
 fn 다중_조합의_잘못된_utf8_범위는_상태를_바꾸지_않고_거절한다() {
     let (mut store, view) = fixture("한글", &[(0, 0), (3, 3)], false);
-    for bytes in [1..2, 4..3, 0..7] {
+    for bytes in [1..2, Range { start: 4, end: 3 }, 0..7] {
         assert_eq!(
             compose_text(&mut store, view, bytes, "X"),
             Err(EditorError::InvalidBoundary)

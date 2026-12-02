@@ -30,6 +30,29 @@ const OVERLAY_SHADOW_OFFSET: [i8; 2] = [0, 2];
 const OVERLAY_SHADOW_BLUR: u8 = 8;
 const DIALOG_SHADOW_OFFSET: [i8; 2] = [0, 8];
 const DIALOG_SHADOW_BLUR: u8 = 24;
+const ROOT_DEFAULT_COLORS: &[(&str, &str)] = &[
+    ("app.accent", "#89b4fa"),
+    ("appSidebar.itemHover", "#313244"),
+    ("appSidebar.itemActive", "#45475a"),
+    ("appSidebar.iconAgentWorking", "#89b4fa"),
+    ("appSidebar.iconAgentAwaiting", "#f9e2af"),
+    ("appSidebar.iconAgentIdle", "#a6e3a1"),
+    ("appSidebar.iconAgentUnknown", "#6c7086"),
+    ("tabBar.tabBorder", "#313244"),
+    ("tabBar.dropTarget", "#89b4fa"),
+    ("graph.lane1", "#f5e0dc"),
+    ("graph.lane2", "#f2cdcd"),
+    ("graph.lane3", "#f5c2e7"),
+    ("graph.lane4", "#cba6f7"),
+    ("graph.lane5", "#f38ba8"),
+    ("graph.lane6", "#eba0ac"),
+    ("graph.lane7", "#fab387"),
+    ("graph.lane8", "#f9e2af"),
+    ("graph.lane9", "#a6e3a1"),
+    ("graph.lane10", "#94e2d5"),
+    ("graph.lane11", "#89dceb"),
+    ("graph.lane12", "#74c7ec"),
+];
 
 pub fn next_editor_font_size(current: u32, increase: bool) -> u32 {
     let next = if increase {
@@ -63,6 +86,15 @@ pub fn color(theme: &ResolvedTheme, key: &str) -> AppResult<Color32> {
         .get(key)
         .ok_or_else(|| AppError::Internal(format!("native theme color is unavailable: {key}")))?;
     parse_color(value, key)
+}
+
+fn color_or_root_default(theme: &ResolvedTheme, key: &str) -> AppResult<Color32> {
+    if !theme.colors.contains_key(key)
+        && let Some((_, value)) = ROOT_DEFAULT_COLORS.iter().find(|(token, _)| *token == key)
+    {
+        return parse_color(value, key);
+    }
+    color(theme, key)
 }
 
 pub fn parse_color(value: &str, key: &str) -> AppResult<Color32> {
@@ -114,24 +146,24 @@ pub fn shell_colors(theme: &ResolvedTheme) -> AppResult<ShellColors> {
         muted: color(theme, "appSidebar.iconDefault")?,
         border: color(theme, "app.border")?,
         focus_border: color(theme, "app.focusBorder")?,
-        tab_border: color(theme, "tabBar.tabBorder")?,
+        tab_border: color_or_root_default(theme, "tabBar.tabBorder")?,
         active_tab: color(theme, "tabBar.tabActiveBackground")?,
         inactive_tab: color(theme, "tabBar.tabInactiveBackground")?,
         active_indicator: color(theme, "tabBar.tabActiveIndicator")?,
         editor_background: color(theme, "editor.background")?,
         editor_foreground: color(theme, "editor.foreground")?,
-        drop_target: color(theme, "tabBar.dropTarget")?,
+        drop_target: color_or_root_default(theme, "tabBar.dropTarget")?,
         rail: crate::project_rail::RailColors {
-            item_hover: color(theme, "appSidebar.itemHover")?,
-            item_active: color(theme, "appSidebar.itemActive")?,
-            accent: color(theme, "app.accent")?,
-            agent_working: color(theme, "appSidebar.iconAgentWorking")?,
-            agent_awaiting: color(theme, "appSidebar.iconAgentAwaiting")?,
-            agent_idle: color(theme, "appSidebar.iconAgentIdle")?,
-            agent_unknown: color(theme, "appSidebar.iconAgentUnknown")?,
+            item_hover: color_or_root_default(theme, "appSidebar.itemHover")?,
+            item_active: color_or_root_default(theme, "appSidebar.itemActive")?,
+            accent: color_or_root_default(theme, "app.accent")?,
+            agent_working: color_or_root_default(theme, "appSidebar.iconAgentWorking")?,
+            agent_awaiting: color_or_root_default(theme, "appSidebar.iconAgentAwaiting")?,
+            agent_idle: color_or_root_default(theme, "appSidebar.iconAgentIdle")?,
+            agent_unknown: color_or_root_default(theme, "appSidebar.iconAgentUnknown")?,
             lanes: crate::project_rail::PROJECT_COLOR_TOKENS
                 .iter()
-                .map(|token| color(theme, &format!("graph.{token}")))
+                .map(|token| color_or_root_default(theme, &format!("graph.{token}")))
                 .collect::<AppResult<Vec<_>>>()?
                 .try_into()
                 .map_err(|_| {

@@ -617,11 +617,11 @@ fn snippet_session은_실패_예산_선택이탈_undo와_owner회수에서_초�
     assert!(!session.synchronize(&store));
     assert!(session.decorations(&store).unwrap().is_empty());
     assert!(matches!(
-        map_utf16_range(1..0, 0..0, 0, true, false),
+        map_utf16_range(Range { start: 1, end: 0 }, 0..0, 0, true, false),
         Err(EditorError::InvalidBoundary)
     ));
     assert!(matches!(
-        map_utf16_range(0..0, 1..0, 0, true, false),
+        map_utf16_range(0..0, Range { start: 1, end: 0 }, 0, true, false),
         Err(EditorError::InvalidBoundary)
     ));
     assert!(matches!(
