@@ -1040,6 +1040,35 @@ impl PaintStage for EditorBoundary<'_> {
     }
 }
 
+/// The error boundary of a host's region instance that one part of a surface paints in when the
+/// surface has several parts, such as both sides of a diff and the chrome over them: the paint
+/// joins the boundary as [`crate::error_boundary::catch_outside`] runs it, so it does not run
+/// while the boundary shows its fallback, and a panic fails the boundary for the whole pass. The
+/// host draws the fallback.
+#[cfg(feature = "native-host")]
+pub(crate) struct JoinedBoundary {
+    pub(crate) boundary: (crate::error_boundary::Region, Id),
+    /// The part's name for [`crate::error_boundary::inject_paint_panic_at`].
+    #[cfg(any(test, feature = "inspection"))]
+    pub(crate) point: &'static str,
+}
+
+#[cfg(feature = "native-host")]
+impl PaintStage for JoinedBoundary {
+    type Skipped = ();
+
+    fn paint<T>(self, ui: &mut Ui, _: Rect, paint: impl FnOnce(&mut Ui) -> T) -> Result<T, ()> {
+        let context = ui.ctx().clone();
+        crate::error_boundary::catch_outside(&context, self.boundary, || {
+            let value = paint(ui);
+            #[cfg(any(test, feature = "inspection"))]
+            crate::error_boundary::paint_point_at(&context, self.point);
+            value
+        })
+        .ok_or(())
+    }
+}
+
 enum KeyAction {
     Move(Motion),
     SelectAll,
@@ -1825,6 +1854,55 @@ impl NativeEditor {
                 boundary,
             )?
             .ok())
+    }
+
+    /// Renders like [`Self::show_request_with_extras`] with the paint stage joined to the error
+    /// boundary of `stage` ([`JoinedBoundary`]): keyboard, IME, clipboard and command input edit
+    /// `store` before it, and its view state and display cache apply after it only when it
+    /// finished. `None` means the boundary shows its fallback, so the input stage did not run, or
+    /// the paint did not finish, which forgot this editor's widget state.
+    #[cfg(feature = "native-host")]
+    pub(crate) fn show_request_joined<'tokens>(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request: EditorRequest<
+            '_,
+            impl FnMut(&Ui, &Event, bool) -> bool,
+            impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
+            impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+        >,
+        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        extras: &SurfaceExtras,
+        stage: JoinedBoundary,
+    ) -> Result<Option<EditorOutput>, EditorError> {
+        if crate::error_boundary::is_fallback_shown(ui.ctx(), stage.boundary) {
+            return Ok(None);
+        }
+        Ok(self
+            .show_request_staged(
+                ui,
+                store,
+                view,
+                request,
+                editor_keymap,
+                None,
+                None,
+                None,
+                None,
+                extras,
+                stage,
+            )?
+            .ok())
+    }
+
+    /// Forgets the widget state the editor of `view` keeps in `ui` between passes, so its next
+    /// pass mounts it anew.
+    #[cfg(feature = "native-host")]
+    pub(crate) fn forget_widget_state(ui: &Ui, view: ViewId) {
+        let id = ui.make_persistent_id(("native-code-editor", view));
+        ui.ctx().data_mut(|data| data.remove_temp::<InputState>(id));
     }
 
     fn show_request_inner<'tokens>(
