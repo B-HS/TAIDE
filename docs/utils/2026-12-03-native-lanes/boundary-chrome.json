@@ -1,0 +1,26 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/boundary-common-note.md",
+  "base": "d80bf720",
+  "date": "2026-12-03",
+  "lanes": ["boundary-popups", "boundary-chrome", "boundary-diff", "structure-a3"],
+  "lane": {
+    "key": "boundary-chrome",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/boundary-chrome",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/boundary-chrome",
+    "docs": ["10-remaining-shell.md"],
+    "specs": ["shell", "editor-preview"],
+    "note": "# 이 lane(boundary-chrome)의 소유 범위\nnative/taide-native-app/src/domains/editor.rs 의 AppSurfaces::show_document(2026-12-03 기준 6095행~약 6880행)에서 show_request_bounded 호출 밖에 그려지는 것 전부와 그 위젯 모듈입니다(메인이 grep 으로 뽑은 목록): 브레드크럼(show_breadcrumbs), 읽기 전용·충돌·유니코드 배너, Markdown toolbar·영역 나누기·미리보기(editor_markdown.toolbar/regions/show), 찾기 위젯(taide_native_ui::editor_find_widget::show, &mut EditorStore), context menu(crate::editor_context_menu::show), 색 선택기(editor_state.colors.show), 링크 hover, 안내 말풍선(editor_state.message.show), Git footer(show_git_editor). 작업 전에 show_document 전체를 읽어 빠진 그리기 호출을 QA 조사 표에 더합니다.\n이 lane 이 정하는 것(메인 채택): 텍스트 편집기 탭의 fallback 범위를 탭 내용 전체로 만듭니다. 지금은 본문 그리기 panic 이면 본문 rect 에만 fallback 이 그려지고 chrome 은 계속 그려집니다. show_document 는 처음에 그 pane 경계가 fallback 중인지 보고(error_boundary::is_fallback_shown) fallback 중이면 입력·chrome·본문을 건너뛰고 탭 내용 rect 전체에 fallback 만 그립니다. 본문이든 chrome 조각이든 panic 하면 그 pass 는 폐기되고 다음 pass 부터 전체 fallback 입니다.\n다른 lane 이 고치는 지점: boundary-popups 는 UI native/taide-native-ui/src/editor_surface.rs 의 show_request_staged 적용 단계(peek·이름 바꾸기·코드 동작·완성·hover 등)를 고치고 show_document 에서는 show_request_bounded 호출 인자·반환 처리만 건드릴 수 있습니다. 그래서 이 lane 은 show_request_bounded 호출식(6581행 부근)과 그 인자 구성은 되도록 그대로 두고 그 앞뒤의 chrome 을 옮깁니다. boundary-diff 는 domains/git.rs 의 show_surface·show_diff_tab·show_diff·show_claude_diff_tab·show_git_file_history 와 UI diff-view.rs 를 고칩니다. Git footer(show_git_editor)는 이 lane 소유이고 git.rs 에서는 그 함수와 그 보조만 고칩니다. UI editor_surface.rs 는 이 lane 에서 고치지 않습니다(필요하면 QA '병합 주의'에 적고 최소로).",
+    "bundles": [
+      {
+        "key": "chrome-static",
+        "ids": ["shell-12", "commands-ui-82"],
+        "brief": "목표: (1) 텍스트 편집기 탭의 전체 fallback 형태를 만들고 (2) 문서를 바꾸지 않는 chrome 의 그리기를 경계 안으로 옮깁니다: 브레드크럼, 읽기 전용·충돌·유니코드 배너, Markdown toolbar·영역 나누기·미리보기, Git footer.\n완료 조건:\n1. show_document 가 fallback 중이면 탭 내용 rect 전체에 fallback 만 그립니다(File·Untitled·AppFile 공통, Markdown 분할 미리보기 포함). 재시도 뒤 본문과 chrome 이 새 mount 됩니다.\n2. 위 chrome 의 그리기는 그 pane 의 (Region::EditorArea, pane instance) 경계 안에서 &EditorStore 읽기만으로 실행되고, 배너 버튼(다시 읽기·덮어쓰기·비교 등)·브레드크럼 선택·Markdown toolbar 명령·Git footer 동작 같은 결과는 지역 출력으로 돌려 그리기가 끝났을 때만 적용합니다(intents push 도 적용 단계).\n3. chrome 조각이 panic 하면 그 pass 의 본문 출력과 다른 조각 출력도 적용하지 않고, 기존 discard(discard_editor_region)로 그 view 의 세션을 닫습니다.\n4. 배치: chrome 을 경계 조각으로 나눠도 영역 배치(브레드크럼 높이, 배너 높이, Markdown 분할 비율)가 이전과 같습니다. 기존 시각·배치 검사가 기대값 변경 없이 통과합니다.\n검사(실패 검사 먼저): 실제 App 검사 3개 이상(paint_point_at 조각 이름으로 겨냥): 브레드크럼 그리기 panic, 배너(읽기 전용 또는 충돌)가 보이는 편집기의 배너 그리기 panic, Markdown 미리보기 그리기 panic. 각각 '그 pane 탭 내용 전체가 fallback(본문·chrome 모두 안 보임), 다른 pane·탐색기·상태 표시줄 유지, 문서·undo 유지, 그 pass 의 chrome 동작 미적용, 재시도 뒤 새 mount'. 그리고 본문 그리기 panic(기존 주입)에서도 chrome 이 사라지고 전체 fallback 이 됨을 단언합니다.\nQA 에 이 lane 공용 형태(조각을 경계에 합류시키는 방법, 지역 출력 구조, 주입 지점 이름 목록)를 다음 묶음 작업자가 따라 할 수 있게 적습니다."
+      },
+      {
+        "key": "chrome-interactive",
+        "ids": ["shell-12", "commands-ui-82"],
+        "brief": "목표: 문서·선택을 바꾸는 chrome 의 그리기를 경계 안으로 옮겨 show_document 에 경계 밖 그리기가 하나도 남지 않게 합니다: 찾기 위젯(editor_find_widget::show 가 그리는 중에 &mut EditorStore 로 바꾸기·선택 이동을 실행), context menu(editor_context_menu::show), 색 선택기(editor_state.colors.show), 링크 hover, 안내 말풍선(editor_state.message.show, 읽기 전용 시도의 open 은 입력·적용 단계), 그리고 앞 묶음이 남긴 것. 앞 묶음 QA(docs/quality-assurance/2026-12-03-native-lane-boundary-chrome-chrome-static.md)의 공용 형태를 씁니다.\n완료 조건: 앞 묶음 조건 2~4 와 같고, 추가로 (1) 찾기 위젯의 키 입력(입력란 편집, Enter 로 다음 찾기, 바꾸기)은 같은 frame 에 반영되어야 하므로 키 처리는 그리기 앞 입력 단계에서, 버튼 클릭 결과는 효과 값으로 적용 단계에서 실행합니다. 찾기 입력란의 텍스트 편집 상태는 view 소유 상태입니다. (2) context menu 항목 실행, 색 선택기의 색 적용(문서 편집), 링크 열기는 효과 값으로 적용 단계에서 실행합니다. (3) show_document 전체를 다시 읽어 경계 밖에 ui.painter()·위젯·Area 호출이 남지 않았음을 QA 조사 표로 보입니다(남는 것이 있으면 이유와 함께 unresolved).\n검사: 실제 App 검사 3개 이상: 찾기 위젯이 열린 편집기에서 찾기 위젯 그리기 panic(찾기 세션은 discard 로 닫히고 문서 유지), context menu 가 열린 편집기에서 메뉴 그리기 panic(메뉴 동작 미적용), 색 선택기 또는 안내 말풍선 그리기 panic. 마지막에 lane 전체 필터 검사(tab_boundary_tests editor_boundary_tests error_boundary editor_message 와 find·markdown·breadcrumb·context_menu·color 관련 기존 필터, string_audit)를 실행합니다."
+      }
+    ]
+  }
+}

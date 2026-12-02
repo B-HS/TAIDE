@@ -1,0 +1,21 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/boundary-common-note.md",
+  "base": "d80bf720",
+  "date": "2026-12-03",
+  "lanes": ["boundary-popups", "boundary-chrome", "boundary-diff", "structure-a3"],
+  "lane": {
+    "key": "boundary-diff",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/boundary-diff",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/boundary-diff",
+    "docs": ["10-remaining-shell.md", "14-remaining-git.md"],
+    "specs": ["shell", "git"],
+    "note": "# 이 lane(boundary-diff)의 소유 범위\nnative/taide-native-ui/src/diff-view.rs(diff_view::show 와 show_side, diff chrome), native/taide-native-app/src/domains/git.rs 의 show_surface·show_diff_tab·show_diff·show_claude_diff_tab·show_git_file_history 와 그 보조입니다. native/taide-native-ui/src/editor_surface.rs 에서는 PaintStage 정의부(987~1041행 부근)와 show_request_bounded 옆(1775~1830행 부근)에 새 구현·새 진입 함수를 추가하는 것만 합니다.\n현재 구조(메인 확인, 2026-12-03 줄 번호): show_surface(git.rs 1166행~)가 가상 문서 open/replace 와 attach_view 를 한 뒤 diff_view::show(diff-view.rs 2601행~)를 부르고, show 는 side 마다 show_side(1115행~) → NativeEditor::show_request_with_extras(입력·그리기·적용이 한 호출, 경계 없음)를 부르며 그 사이사이에 diff chrome(overview ruler, 접힌 구역 막대 unchanged_bar, 이동 표시, lightbulb, 빈 zone 사선, 스크롤 동기화 set_view_state)을 섞어 그립니다. 호출자는 Diff 탭(show_diff_tab → show_diff, 2885행~), ClaudeDiff 탭(show_claude_diff_tab, 3039행~, 수정 쪽 편집 가능), 파일 이력 drawer(show_git_file_history, 2533행~: 루트 경계 catch_outside 안에서 error_boundary::uncaught 로 show_surface 호출)입니다.\n메인 채택 결정(diff):\na. side 편집기의 입력 단계는 지금처럼 경계 밖(&mut EditorStore), 그리기 단계는 호스트가 준 경계 key 안, 적용 단계는 경계 밖입니다. editor_surface.rs 의 show_request_staged 와 PaintStage 를 crate 안에서 쓸 수 있게 열고 SurfaceExtras 와 경계를 함께 받는 진입 함수를 추가합니다. show_request_staged 본문은 boundary-popups lane 이 고치는 중이므로 본문은 건드리지 않고 지금 인자 그대로 부릅니다.\nb. diff chrome 은 같은 경계 key 안에서 &EditorStore 읽기만으로 그리고, 스크롤 동기화·접힘 펼치기·lightbulb 되돌리기·stage lane 누름·이동 비교 같은 결과는 지역 출력으로 모아 그리기가 모두 끝났을 때만 적용합니다. side 편집기만 경계에 넣고 chrome 을 밖에 두는 안은 쓰지 않습니다(완료 조건 미달).\nc. fallback 은 호스트가 그립니다. Diff·ClaudeDiff 탭은 그 pane 의 (Region::EditorArea, pane instance) 경계이고 탭 내용 전체(배경, 로딩·오류 화면 loaded_diff, ClaudeDiff 의 수락·거절 막대, diff 본문)가 경계 안입니다(앱 쪽 공용 형태 AreaStage, domains/editor.rs 5986행~. 이 파일은 boundary-chrome lane 이 show_document 를 고치는 중이므로 AreaStage 정의는 읽기만 하고 고치지 않습니다). 파일 이력 drawer 의 diff 본문은 원본처럼 루트 경계(self.shell.root_boundary())에 속합니다: uncaught 를 없애고 입력 단계(가상 문서 open/replace, attach_view, cache observe)를 catch_outside 앞으로 옮긴 뒤 그리기만 경계 안에 둡니다.\nd. panic pass: diff 의 view 소유 상태(egui temp 의 diff State: 접힘 reveal, compare, lightbulb, dragging 과 side 편집기 위젯 상태)를 잊고 출력(lane_press, revert, intents)을 버립니다. 가상 문서, git cache, side-by-side 설정, ClaudeDiff 의 편집된 수정 쪽 문서는 유지합니다.\ne. 경계 없이 부르는 diff_view::show(UI 하네스, 기존 검사)는 서명과 동작을 유지합니다. 경계용 진입점은 따로 추가하거나 Request 에 선택 필드로 넣습니다.\n다른 lane 이 고치는 지점: boundary-popups 는 editor_surface.rs 의 show_request_staged 적용 단계(스크롤바 fill 포함)를, boundary-chrome 은 domains/editor.rs 의 show_document 와 git.rs 의 Git footer(show_git_editor)를 고칩니다. side 편집기의 적용 단계에 남은 그리기(스크롤바 fill)는 popups lane 이 옮기므로 이 lane 은 건드리지 않고 QA 에 'popups lane 병합 뒤 닫힘'으로 적습니다.",
+    "bundles": [
+      {
+        "key": "diff-paint",
+        "ids": ["shell-12", "commands-ui-82"],
+        "brief": "목표: Diff 탭, ClaudeDiff 탭, 파일 이력 drawer 의 diff 본문 그리기를 경계 안으로 옮깁니다(lane 지시의 결정 a~e).\n완료 조건:\n1. 세 호출자 모두에서 side 편집기 그리기와 diff chrome 그리기가 경계 안에서 실행되고, 경계 밖에 남는 것은 입력 단계와 적용 단계뿐입니다. QA 에 diff_view 와 세 호출자의 조사 표(입력/그리기/적용, 경계 안/밖)를 적습니다.\n2. Diff·ClaudeDiff 탭: side 그리기나 chrome 그리기 panic → 그 pane 탭 내용 전체가 fallback, 다른 pane·탐색기·상태 표시줄 유지, 그 pass 의 stage·되돌리기·수락/거절 intent 미적용, 재시도 뒤 diff 가 새 mount(접힘 초기 상태)되고 내용은 같습니다. ClaudeDiff 에서 panic 전에 입력한 수정 쪽 편집은 남습니다.\n3. 파일 이력 drawer: diff 본문 그리기 panic → 창 전체 루트 fallback(기존 루트 경계 동작), 앱이 종료되지 않고 재시도로 돌아옵니다.\n4. 키 입력(ClaudeDiff 수정 쪽 타이핑, 스크롤)은 같은 frame 에 그려지고 두 side 스크롤 동기화가 이전과 같습니다. 기존 diff 검사(git_diff, diff_view, claude_diff, git_history 필터)가 기대값 변경 없이 통과합니다.\n검사(실패 검사 먼저): UI 하네스에서 경계 진입점으로 diff 를 그리고 side 조각과 chrome 조각을 각각 paint_point_at 으로 겨냥. 실제 App 검사 3개: Diff 탭, ClaudeDiff 탭, 파일 이력 drawer(루트 fallback 과 재시도). 기존 git App 검사 고정물(application-git-diff-tests.rs, application-git-claude-history-tests.rs)의 준비 코드를 참고하되 그 파일은 고치지 않습니다."
+      }
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/boundary-common-note.md",
+  "base": "d80bf720",
+  "date": "2026-12-03",
+  "lanes": ["boundary-popups", "boundary-chrome", "boundary-diff", "structure-a3"],
+  "lane": {
+    "key": "boundary-popups",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/boundary-popups",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/boundary-popups",
+    "docs": ["10-remaining-shell.md"],
+    "specs": ["shell", "editor-preview"],
+    "note": "# 이 lane(boundary-popups)의 소유 범위\nnative/taide-native-ui/src/editor_surface.rs 의 fn show_request_staged 안에서 그리기 closure(stage.paint)가 끝난 뒤의 적용 단계에 그려지는 것 전부(2026-12-03 기준 4677~4900행 부근)와 그 위젯 모듈, 앱 쪽 provider 의 서명 맞춤입니다. 적용 단계에서 그려지는 것(메인이 grep 으로 뽑은 목록): peek 내장 편집기(input_state.locations.paint), 스크롤바 fill(scrollbar_fills 의 painter.rect_filled), inlay hint tooltip(editor_inlay_hints::show_tooltips), AI 편집(editor_ai_edit::paint_preview, input_state.ai_edit.show), 이름 바꾸기(input_state.rename.show), 코드 동작(input_state.code_actions.show), 돌려준 이벤트 재처리(body_input), 완성 목록과 inline suggest toolbar(input_state.completion 의 그리기, editor_inline_suggest_toolbar::show), hover·signature(input_state.documentation.paint), 정의 링크(input_state.definition_link.paint). 작업 전에 적용 단계 전체를 읽어 빠진 그리기 호출이 없는지 확인하고 QA 조사 표에 적습니다.\n다른 lane 이 고치는 지점: boundary-chrome 은 native/taide-native-app/src/domains/editor.rs 의 show_document(브레드크럼, 배너, Markdown, 찾기 위젯, context menu, 색 선택기, 링크 hover, 안내 말풍선, Git footer)를 고칩니다. 이 lane 은 show_document 에서 show_request_bounded 호출 인자와 반환 처리만 필요한 최소로 맞춥니다. boundary-diff 는 editor_surface.rs 의 PaintStage 정의부(987~1041행 부근)에 구현을 더하거나 show_request_bounded 옆에 SurfaceExtras 를 받는 경계 진입 함수를 더하고 show_request_staged 를 지금 인자 그대로 부릅니다. 그래서 이 lane 은 PaintStage trait 의 기존 메서드 서명과 show_request_staged 의 인자 목록을 되도록 유지하고(메서드 추가는 가능), 바꾼 서명은 QA '병합 주의'에 적습니다(메인이 병합 때 diff lane 쪽을 맞춤).",
+    "bundles": [
+      {
+        "key": "peek-edit-popups",
+        "ids": ["shell-12", "commands-ui-82"],
+        "brief": "목표: 적용 단계에서 그려지는 위젯 가운데 peek 내장 편집기, AI 편집, 이름 바꾸기, 코드 동작의 그리기를 그 pane 의 편집기 영역 경계 안으로 옮기고, 이 lane 의 공용 형태를 정합니다(다음 묶음이 같은 형태로 나머지를 옮김).\n완료 조건:\n1. EditorBoundary 로 호출될 때(show_request_bounded) 네 위젯의 그리기 코드가 (Region::EditorArea, instance) 경계 안에서 실행되고 &EditorStore(읽기)만 받습니다. 문서 편집·선택 변경·세션 시작과 종료·provider 요청 같은 변경은 입력 단계(키 입력) 또는 적용 단계(그리기가 돌려준 효과 값)에서 실행합니다.\n2. peek 내장 편집기는 편집 가능한 편집기입니다. 내장 편집기의 입력은 경계 밖에서 끝나고 그리기는 바깥 편집기와 같은 경계 안에 있어야 합니다.\n3. panic pass 에서는 효과를 적용하지 않고 기존 discard 경로(앱 discard_editor_region, UI 의 InputState 제거)가 그 view 의 세션을 닫습니다. 재시도 뒤 위젯은 새 mount 입니다(원본 재시도는 새 Monaco 인스턴스).\n4. 본문 그리기 뒤 view 쓰기(ViewWrite)를 적용하고 나서 위젯을 그리던 순서에 의존하는 동작(예: 클릭으로 바뀐 커서 위치에 popup 배치)이 한 frame 늦어지지 않게 합니다. 경계에 두 번 합류하는 형태(본문 그리기 → view 쓰기 적용 → 위젯 그리기 → 효과 적용)가 필요하면 PaintStage 에 메서드를 추가하는 식으로 엽니다.\n5. Direct 호출자의 동작과 기존 검사 결과가 그대로입니다.\n검사(실패 검사 먼저): UI 하네스(--features native-host,inspection)에서 위젯이 열린 상태로 그 위젯의 paint_point_at 을 겨냥해 주입 → 경계가 fallback, 문서 revision·undo 그대로, 효과 미적용, 재시도 뒤 위젯 없음. 실제 App 검사는 peek(정의 여러 개 → peek 열림, 기존 LSP mock 사용)와 코드 동작 메뉴 또는 이름 바꾸기 가운데 가능한 것 2개 이상: '위젯이 열린 채 그 위젯 그리기 panic → 그 pane 만 fallback, 다른 pane·탐색기·상태 표시줄 유지, 문서 유지, 재시도 뒤 본문 새 mount 와 위젯 닫힘'.\nQA 에는 이 lane 공용 형태(위젯 하나를 옮기는 절차, 효과 값의 형태, 주입 지점 이름 목록)를 다음 묶음 작업자가 그대로 따라 할 수 있게 적습니다."
+      },
+      {
+        "key": "completion-hover-popups",
+        "ids": ["shell-12", "commands-ui-82"],
+        "brief": "목표: 적용 단계에 남은 그리기를 모두 경계 안으로 옮겨 show_request_staged 의 적용 단계에 그리기 호출이 하나도 남지 않게 합니다. 대상: 돌려준 이벤트 재처리(body_input 이 그리는 부분이 있으면), 완성 목록(input_state.completion 의 그리기), inline suggest toolbar, hover·signature(documentation.paint), 정의 링크(definition_link.paint), inlay hint tooltip(show_tooltips), 스크롤바 fill, 그리고 앞 묶음이 남긴 것. 앞 묶음 QA(docs/quality-assurance/2026-12-03-native-lane-boundary-popups-peek-edit-popups.md)의 공용 형태를 그대로 씁니다.\n완료 조건: 앞 묶음의 조건 1·3·4·5 와 같고, 추가로 적용 단계 전체를 다시 읽어 ui.painter()·Area·위젯 호출이 남지 않았음을 QA 조사 표로 보입니다(남는 것이 있으면 이유와 함께 unresolved). 완성 목록의 키 처리(owns_event 등 입력 단계)는 그대로 경계 밖입니다.\n검사: UI 하네스로 위젯별 주입(완성 목록, hover, 정의 링크, inline suggest toolbar). 실제 App 검사 2개 이상: 완성 목록이 열린 편집기와 hover(또는 signature)가 보이는 편집기에서 그 위젯 그리기 panic → 그 pane 만 fallback, 문서 유지, 재시도 뒤 위젯 닫힘. 마지막에 이 lane 전체의 필터 검사(tab_boundary_tests editor_boundary_tests error_boundary 와 completion·hover·rename·code_action·peek·ai 관련 기존 필터)를 실행해 회귀가 없음을 확인합니다."
+      }
+    ]
+  }
+}

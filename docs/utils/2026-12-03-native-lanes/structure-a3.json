@@ -1,0 +1,20 @@
+{
+  "base": "d80bf720",
+  "date": "2026-12-03",
+  "lanes": ["boundary-popups", "boundary-chrome", "boundary-diff", "structure-a3"],
+  "lane": {
+    "key": "structure-a3",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/structure-a3",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/structure-a3",
+    "docs": ["20-gates-31-33.md"],
+    "specs": [],
+    "note": "# 이 lane(structure-a3)의 배경과 메인 채택 결정 (2026-12-03, 아래 경로는 이 lane worktree 기준 상대 경로)\n배치 31-A3(include! 테스트 복제 제거)입니다. 근거와 절차는 docs/handoff/native-completion/20-gates-31-33.md 의 '31-A3' 절 전체입니다(사실 표, 절차 1~6, 완료 기준). 그 절의 줄 번호와 검사 수는 2026-11-04 기준이라 달라졌을 수 있으므로 실제 코드로 다시 확인합니다. 기능 변화가 없는 구조 정리이므로 기능표 행은 바꾸지 않습니다(대응표 갱신 없음, 반환의 idStatus 에는 id 를 '31-A3' 으로 적음).\n메인 채택 결정:\n1. 검사 이름과 수를 보존합니다. 옮기기 전에 앱 lib·UI lib 의 '-- --list' 로 대상 검사 이름 목록을 기록하고, 옮긴 뒤 같은 이름이 한 crate 에서 한 번씩만 실행됨을 QA 에 표로 적습니다. 두 crate 에서 중복 실행되던 검사는 UI crate 한 곳만 남깁니다.\n2. 앱 전용 의존(앱 crate:: 경로)이 있어 UI crate 로 옮길 수 없는 검사는 앱에 남기고 include! 복제 대신 UI 의 공개 API 를 쓰게 고칩니다. 검사 때문에 UI 공개 API 를 넓혀야 하면 cfg(any(test, feature = \"inspection\")) 안에서만 열고 QA 에 적습니다. 제품 빌드의 공개 범위는 넓히지 않습니다.\n3. tests/paste-shortcuts.rs 의 vendored eframe #[path] 는 31-A4 범위라 건드리지 않습니다. UI 가 앱 resources 의 SVG 를 include_bytes! 로 읽는 것도 31-A4 와 함께 정하므로 건드리지 않습니다.\n4. Cargo.toml·Cargo.lock·동결 remote-web 은 바꾸지 않습니다. dev-dependency 가 필요해지면 구현하지 말고 needsUserDecision 에 적습니다.\n다른 lane(boundary-popups, boundary-chrome, boundary-diff)은 UI 의 editor_surface.rs·diff-view.rs·error-boundary.rs 와 앱의 domains/editor.rs·domains/git.rs·application-tab-boundary-tests.rs 를 고칩니다. 이 lane 은 그 파일들을 건드리지 않습니다. lib.rs 의 모듈 목록을 바꿔야 하면 해당 줄만 최소로 고칩니다.",
+    "bundles": [
+      {
+        "key": "include-tests",
+        "ids": ["31-A3"],
+        "brief": "목표: 20 문서 31-A3 절의 완료 기준을 채웁니다: 그 절 '완료 기준'의 rg 명령(앱과 UI 가 서로의 src 를 include! 나 #[path] 로 끌어오는 곳 찾기, vendor 제외) 결과 0건, 검사 이름·수 보존.\n대상: 앱 src/keymap.rs·keybinding-editor.rs·keybinding-search.rs·tooltips.rs·problems-icons.rs 의 cfg(test) include! 복제와, UI src/tooltips.rs·theme-color-picker.rs·theme-draft.rs 가 앱 위치의 검사 파일을 끌어오는 #[path]/include!. 2026-11-04 뒤에 생긴 같은 형태가 있으면 함께 처리합니다(전체 목록은 31-A3 절의 rg 명령으로 다시 뽑음).\n검증: 옮기기 전·후의 검사 이름 목록 비교(앱 lib, UI lib --features native-host,inspection), 옮긴 검사 전부 실행, 앱·UI cargo check --all-targets, remote-web wasm check, 두 crate cargo fmt --check. QA 문서: docs/quality-assurance/2026-12-03-native-lane-structure-a3-include-tests.md. docs/handoff/native-completion/20-gates-31-33.md 의 31-A3 절 끝에 '갱신(2026-12-03)' 한 줄로 결과를 덧붙입니다."
+      }
+    ]
+  }
+}

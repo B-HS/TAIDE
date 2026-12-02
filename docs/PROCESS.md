@@ -14,7 +14,7 @@
 - 코드 동작 말풍선은 `editor_message::Messages`로 통합합니다(HANDOFF 6절 7번의 추천안). editor-95의 남은 연결은 세 경계 lane을 병합한 뒤 별도 lane으로 합니다(peek·diff·코드 동작 코드를 세 lane이 고치는 중).
 - 배치 31-A3(`include!` 테스트 복제 제거)은 경계 lane과 파일이 겹치지 않아 같은 wave에 넣습니다. 31-A1(편집기 상태 이동)은 `domains/editor.rs`·`application.rs` 전체를 고치므로 경계 lane과 editor-95를 병합한 뒤에 합니다.
 
-- [ ] wave 1 (기준 `to_rust_native` HEAD, lane 4개 동시)
+- [ ] wave 1 (기준 `d80bf720`, lane 4개 동시, 2026-12-03 실행). 지시문은 `docs/utils/2026-12-03-native-lanes/<lane>.json`(경계 lane 공통 지시는 `boundary-common-note.md`)이고, `bun docs/utils/2026-12-03-native-lane-script.ts <지시문> <출력>`이 lane script(`2026-11-09-native-lane-workflow.js`)에 지시문을 넣은 실행 script를 `docs/utils/2026-12-03-native-lanes/target/<lane>.js`(git 무시)에 만듭니다. Workflow 도구의 `scriptPath`는 작업 디렉터리 안 파일만 받습니다. 재개는 같은 `scriptPath`와 `resumeFromRunId`입니다. 실행 ID: boundary-popups `wf_6520a726-98f`, boundary-chrome `wf_0a13a762-5b0`, boundary-diff `wf_495cf096-c40`, structure-a3 `wf_49de7356-755`
     - [ ] boundary-popups: 텍스트 편집기 peek·popup 그리기를 그리기 단계로(`taide-native-ui/src/editor_surface.rs` 적용 단계 위젯)
     - [ ] boundary-chrome: 텍스트 편집기 주변 chrome과 탭 내용 전체 fallback(`taide-native-app/src/domains/editor.rs` `show_document`)
     - [ ] boundary-diff: Diff·ClaudeDiff 탭과 파일 이력 diff 본문(`taide-native-ui/src/diff-view.rs`, `taide-native-app/src/domains/git.rs`)
