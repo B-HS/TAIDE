@@ -56,7 +56,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | lane | 내용 | 지시문 / 작업자 지시문 전문 | 실행 |
 | --- | --- | --- | --- |
-| followups-5 | 보조 창 탐색기 끌어 접기, 설정 언어 첫 적재 실패, 테마 복제 이름 이중 치환, terminal-agent-79 글꼴 합성·로더 검사, 완성 목록 Tab, 31-A1 절차 7. 묶음 4개(shell-settings, terminal-fonts, completion-tab, editor-extract) | `docs/utils/2026-12-03-native-lanes/followups-5.json` / `prompts/followups-5.md` | 구현 opus·xhigh, 리뷰 sonnet·xhigh. shell-settings: task `followups-5-shell-settings`, session `ses_dc25e28d1ffecHnu1Kre6MmW9u` 실행 중 |
+| followups-5 | 보조 창 탐색기 끌어 접기, 설정 언어 첫 적재 실패, 테마 복제 이름 이중 치환, terminal-agent-79 글꼴 합성·로더 검사, 완성 목록 Tab, 31-A1 절차 7. 묶음 4개(shell-settings, terminal-fonts, completion-tab, editor-extract) | `docs/utils/2026-12-03-native-lanes/followups-5.json` / `prompts/followups-5.md` | 구현 opus·xhigh, 리뷰 sonnet·xhigh. shell-settings 완료(메인 settings-8 행 보완, UI 11·앱 55 통과), terminal-fonts: task `followups-5-terminal-fonts`, session `ses_dc24c60feffe8s95Xug0ozKIZZ` 실행 중 |
 
 - worktree `/Users/hyunseokbyun/development/TAIDE-lanes/followups-5`(브랜치 `lane/followups-5`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/followups-5`. 기준 `326d9e91`, worktree 깨끗.
 - 실행 순서: shell-settings → terminal-fonts → completion-tab → editor-extract → 리뷰(다른 모델) → 필요 시 수정. 각 단계 지시문 전문은 `prompts/followups-5.md`.
