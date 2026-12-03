@@ -1,8 +1,8 @@
 {
   "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/gate-common-note.md",
-  "base": "BASE_COMMIT",
+  "base": "37dd29ba",
   "date": "2026-12-03",
-  "lanes": ["gate-b6"],
+  "lanes": ["audit-shell", "audit-terminal", "audit-misc", "gate-b6"],
   "lane": {
     "key": "gate-b6",
     "root": "/Users/hyunseokbyun/development/TAIDE-lanes/gate-b6",
