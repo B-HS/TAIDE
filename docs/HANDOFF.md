@@ -57,7 +57,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | lane | 내용 | 지시문 / 작업자 지시문 전문 | 실행 |
 | --- | --- | --- | --- |
-| gate-b4 | 31-B4 자동 부분: 프레임 지연 기록기, 로컬 span·counter, fixture·판정 script, 측정 절차 문서. 묶음 3개(latency-recorder, local-spans, fixtures-verdict) | `docs/utils/2026-12-03-native-lanes/gate-b4.json` / `prompts/gate-b4.md` | 구현 opus·xhigh, 리뷰 sonnet·xhigh. 첫 묶음 실행 |
+| gate-b4 | 31-B4 자동 부분: 프레임 지연 기록기, 로컬 span·counter, fixture·판정 script, 측정 절차 문서. 묶음 3개(latency-recorder, local-spans, fixtures-verdict) | `docs/utils/2026-12-03-native-lanes/gate-b4.json` / `prompts/gate-b4.md` | 구현 opus·xhigh, 리뷰 sonnet·xhigh. latency-recorder: task `gate-b4-latency-recorder`, session `ses_dc2126614ffeeRjTWhYTUH3lf1` 실행 중 |
 
 - worktree `/Users/hyunseokbyun/development/TAIDE-lanes/gate-b4`(브랜치 `lane/gate-b4`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`. 기준 `b70895cc`, worktree 깨끗.
 - 실행 순서: latency-recorder → local-spans → fixtures-verdict → 리뷰(다른 모델) → 필요 시 수정. 각 단계 지시문 전문은 `prompts/gate-b4.md`.
