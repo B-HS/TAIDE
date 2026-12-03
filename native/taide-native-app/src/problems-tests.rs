@@ -2486,6 +2486,129 @@ fn problems_입력은_필터_가상행_접기_파일위치와_슬롯수명을_�
 }
 
 #[test]
+fn problems_목록은_파일을_경로_collation으로_진단을_줄_열_순으로_정렬하고_진단이_없으면_empty_문구를_그린다()
+ {
+    let (appearance, locale) = batch_appearance_locale();
+    let context = egui::Context::default();
+    let slot = ShellSlotId::new();
+    let mut views = Views::new("en-US").unwrap();
+    views.toggle(&slot);
+    let shown = |output: &egui::FullOutput, key: &str| {
+        let text = crate::presentation::message(&locale, key, &[]);
+        texts(output).iter().any(|(shown, _)| shown == &text)
+    };
+    let (output, _, _) = panel_frame(
+        &context,
+        &mut views,
+        &slot,
+        &Store::default(),
+        &locale,
+        &appearance,
+        Vec::new(),
+    );
+    assert!(views.panels[&slot].rows.is_empty());
+    assert!(shown(&output, "problems.empty"));
+    assert!(!shown(&output, "problems.emptyFiltered"));
+
+    let diagnostic = |line: u32, column: u32, message: &str| Diagnostic {
+        message: message.into(),
+        range: Range::new(Position::new(line, column), Position::new(line, column + 1)),
+        ..Default::default()
+    };
+    let published = [
+        ("/synthetic/c.rs", vec![diagnostic(0, 0, "c-only")]),
+        (
+            "/synthetic/B.rs",
+            vec![
+                diagnostic(5, 2, "line6-col3"),
+                diagnostic(1, 9, "line2-col10"),
+                diagnostic(5, 0, "line6-col1"),
+                diagnostic(1, 3, "line2-col4-first"),
+                diagnostic(1, 3, "line2-col4-second"),
+            ],
+        ),
+        ("/synthetic/a.rs", vec![diagnostic(0, 0, "a-only")]),
+    ];
+    let mut editor = EditorStore::new(EditorLimits {
+        max_documents: published.len(),
+        max_views: published.len(),
+        max_undo_groups: 1,
+        max_document_bytes: BYTE_LIMIT,
+    })
+    .unwrap();
+    let snapshots = published
+        .iter()
+        .map(|(path, _)| {
+            let id = editor
+                .open_untitled(TabId::new(), "synthetic", "rust".into())
+                .unwrap();
+            let mut snapshot = editor.documents().snapshot(id).unwrap();
+            snapshot.key = DocumentKey::File(PathBuf::from(path));
+            snapshot
+        })
+        .collect::<Vec<_>>();
+    let owner = diagnostics::Owner::new();
+    let ids = snapshots
+        .iter()
+        .map(|snapshot| snapshot.id)
+        .collect::<HashSet<_>>();
+    let mut store = Store::default();
+    store.retain_documents(ids.clone());
+    store.reconcile(HashMap::from([(owner, ids)]));
+    for ((_, items), snapshot) in published.iter().zip(&snapshots) {
+        store.publish(owner, snapshot, items.clone());
+    }
+    let (output, _, _) = panel_frame(
+        &context,
+        &mut views,
+        &slot,
+        &store,
+        &locale,
+        &appearance,
+        Vec::new(),
+    );
+    let panel = &views.panels[&slot];
+    assert_eq!(
+        panel
+            .groups
+            .iter()
+            .map(|group| group.path.as_ref().clone())
+            .collect::<Vec<_>>(),
+        ["/synthetic/a.rs", "/synthetic/B.rs", "/synthetic/c.rs"]
+            .map(|path| DocumentKey::File(PathBuf::from(path)))
+    );
+    let sorted = [
+        "line2-col4-first",
+        "line2-col4-second",
+        "line2-col10",
+        "line6-col1",
+        "line6-col3",
+    ];
+    assert_eq!(
+        panel.groups[1]
+            .problems
+            .iter()
+            .map(|problem| problem.message.as_str())
+            .collect::<Vec<_>>(),
+        sorted
+    );
+    let painted = sorted.map(|message| {
+        texts(&output)
+            .into_iter()
+            .find(|(text, _)| text == message)
+            .unwrap_or_else(|| panic!("{message} is painted"))
+            .1
+            .y
+    });
+    assert!(
+        painted.windows(2).all(|pair| pair[0] < pair[1]),
+        "{painted:?}"
+    );
+    assert!(!shown(&output, "problems.empty"));
+    assert!(!shown(&output, "problems.emptyFiltered"));
+}
+
+#[test]
 fn native_untitled_문제_행은_실제_문서_키와_제목으로_표시하고_선택을_반환한다() {
     let mut editor = EditorStore::new(EditorLimits {
         max_documents: 1,

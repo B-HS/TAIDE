@@ -99,6 +99,9 @@ grep -n -E '^\| (editor|preview)-' /Users/hyunseokbyun/development/TAIDE/docs/qu
 
 - 미완료 12행 = missing 1(editor-7) + partial 11(editor-15·16·32·34·49·57·72·76, preview-5·14·15)
 
+갱신(2026-12-03): 재감사 31-B1이 preview-2·12·20·37을 검사 근거 부족으로 partial로 내렸고 audit-misc lane이 검사를 추가해 complete로 되돌렸습니다. preview-23·24는 비고만 정정했고, 둘 다 원본 앱 실기 확인(외부 https 자원 차단 여부, iframe 안 상대 링크 이동 여부)이 남았습니다. 근거 `QA/2026-12-03-native-lane-audit-misc-explorer-preview.md`.
+갱신(2026-12-03, 리뷰 반영): preview-20·37의 외부 수정 재로딩 차이(무효화가 이전 쪽을 버려 빈 배경)를 고쳤습니다. PDF·HWP 캐시 무효화는 이전 쪽을 두고 다시 읽으며, PDF는 새 소스에서 spinner, HWP는 새 문서로 바로 바꿉니다(읽기 실패 뒤만 spinner). 같은 QA 6절.
+
 이 영역에는 기능표에 행이 없지만 원본 Monaco 기본값으로 켜져 있는 기능이 있습니다. `DEC` "채택" 7줄(4.1절 결정은 추천안)과 `SPEC` 4.1 결정 2 A에 따라 "새 행(editor-88~)으로 추가하고 구현"합니다. 3.16절에서 같은 형식으로 다룹니다: A. Unicode 강조, B. 텍스트 링크 감지, C. 선택 텍스트 발생 강조, D. 색 장식·색 선택기. 이번 확인에서 사양 1.4 목록 밖의 기본 기능 3개(E. 선택 텍스트 끌어 옮기기, 읽기 전용 편집 시도 안내, 비정상 줄 끝 문자 확인 대화상자)를 더 찾았습니다. 이 셋은 결정 2의 범위가 아니므로 메인 확인 대상입니다(3.16 E).
 
 ### 1.2 현재 구현 위치
@@ -804,6 +807,9 @@ editor-72 · Markdown 미리보기 분할 · **partial**(`MATRIX` 271줄: "결�
 ### 3.9~3.11 editor-73·74·75
 
 editor-73·74·75 complete(`2026-11-03-native-git-lane-merge.md` 5절). 작업 없음.
+
+갱신(2026-12-03): 재감사 31-B1 note-mismatch로 editor-73 비고의 없어진 이름 `show_git_editor`를 지금 이름(`State::editor_layers`·`AppSurfaces::paint_git_editor`·`apply_git_editor`)과 근거 App 검사 이름으로 고쳤습니다(판정 complete 유지). 같은 묶음에서 이 문서에 절이 없는 editor-6(활성 줄 번호·비활성 선택 색 수정과 검사), editor-25(mac Cmd+Y redo 제거와 검사), editor-61(자동 저장 실제 App 검사)을 complete로 되돌렸습니다(`docs/quality-assurance/2026-12-03-native-lane-audit-misc-git-editor.md`).
+갱신(2026-12-03, 리뷰 반영): editor-6 적용 범위를 정정했습니다. 제품 앱의 편집기 표시 설정은 파일·diff 편집기 두 곳에서만 만들고 둘 다 표시 색을 넘기며, sticky scroll 줄 번호는 원본 Monaco도 `editorLineNumber.foreground`라 원본과 같습니다. 실제 창 색은 사용자 실기 확인 항목입니다(같은 QA 5절).
 
 ### 3.12 editor-76 diff 편집기
 

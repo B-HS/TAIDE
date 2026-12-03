@@ -396,6 +396,8 @@ git-38 complete(`tick_git_cache`의 `git_decorations.set`, 검사 `실제_app_�
 
 갱신(2026-11-09, 2차): 3.3.7 완료로 git-40·editor-76 complete. 설계와 달라진 점: ruler 칸은 편집기 안에서 칠하지 않고 편집기가 `EditorOutput.overview_offsets`(요청 줄 범위의 content 위치)·`content_height`를 돌려주면 diff 위젯이 `editor_overview::paint_zones`(기존 투영 재사용)로 칠합니다. inline의 원본 칸은 삭제 줄 띠 위치, 휠은 revert 열 선례대로 수정 편집기 scroll top을 바로 바꿉니다. 3.3.8은 범위 결정을 기다리는 중이라 구현하지 않았습니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-overview-reveal.md`).
 
+갱신(2026-12-03): git-40은 complete이고, 3.3.8 세 항목은 git-66·67·68 행으로 complete입니다(아래 3.3.8 갱신 줄). 재감사 31-B1이 지적한 git-40 비고의 낡은 "범위 결정 대기·넣으면 partial" 문장을 지웠고, 같은 묶음에서 git-39(rename `before_path` 실제 App 검사)·git-55(편집기 우클릭·`monaco.taide.openFileHistory` 실제 App 검사)를 complete로 되돌리고 git-63 비고(`.json` 충돌 비교 App 검사 있음)를 고쳤습니다(`docs/quality-assurance/2026-12-03-native-lane-audit-misc-git-editor.md`).
+
 #### (b) 원본 TS 동작
 
 - `TS/features/git/diff-view.tsx` 46-50줄: `monaco.editor.createDiffEditor(container, { automaticLayout: true, readOnly: true, ignoreTrimWhitespace: false })`, 이후 76줄 `updateOptions({ renderSideBySide })`, 80줄 `updateOptions({ hideUnchangedRegions: { enabled }, experimental: { showMoves } })`. 그 밖은 monaco 기본값입니다.

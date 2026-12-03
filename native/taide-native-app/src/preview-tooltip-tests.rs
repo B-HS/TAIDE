@@ -273,8 +273,22 @@ fn preview_tooltip은_pdf4_hwp2의_actual_button_owner와_disabled_unmount를_�
                         .any(|(_, node)| node.role() == egui::accesskit::Role::Tooltip),
                     !disabled
                 );
-                pdf.invalidate(path);
-                hwp.invalidate(path);
+                if is_pdf {
+                    pdf.invalidate(path);
+                    let reload = pdf.begin(&tab, path, MAX_SIDE).unwrap();
+                    pdf.source_ready(&reload);
+                } else {
+                    hwp.invalidate(path);
+                    let reload = hwp.begin(&tab, path, MAX_SIDE).unwrap();
+                    hwp.accept(
+                        &context,
+                        reload,
+                        Err(crate::preview::Failure::Decode(crate::preview::invalid(
+                            "synthetic reload failure",
+                        ))),
+                        0,
+                    );
+                }
                 let (unmounted, _) = render(&mut pdf, &mut hwp, UNMOUNTED, Vec::new());
                 assert!(
                     !unmounted

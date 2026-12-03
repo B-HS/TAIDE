@@ -1087,3 +1087,220 @@ fn 실제_app_창보다_긴_탐색기_메뉴는_창_안에서_세로로_스크�
         "the last item is scrolled into view: {last:?} {menu:?}"
     );
 }
+
+fn text_rect(output: &egui::FullOutput, wanted: &str) -> Option<egui::Rect> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == wanted => {
+                Some(text.visual_bounding_rect())
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn 실제_app_탐색기는_트리_로딩중에도_대문자_프로젝트명_header와_툴바를_그리고_폴더_행_클릭은_펼치고_접는다()
+ {
+    use super::search_panel_tests::{Launched, launch_project, message};
+    const FOLDER: &str = "src";
+    const NESTED: &str = "inner.rs";
+    const TOP_FILE: &str = "top.txt";
+    const UPPERCASE_PROJECT: &str = "ALPHA";
+    const HEADER_HEIGHT: f32 = 32.0;
+    let Launched {
+        mut fixture,
+        context,
+        project,
+        root,
+        ..
+    } = launch_project(
+        "explorer-loading",
+        &[
+            ("src/inner.rs", "fn synthetic() {}\n"),
+            (TOP_FILE, "synthetic\n"),
+        ],
+        false,
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let folder_path = root.join(FOLDER).to_str().unwrap().to_owned();
+    application
+        .explorer_search_state
+        .tree_loading
+        .insert(project.clone());
+    let mut loading = None;
+    for _ in 0..SETTLE_FRAMES {
+        let output = step(application, &context, Vec::new());
+        if application
+            .explorer_search_state
+            .trees
+            .contains_key(&project)
+        {
+            break;
+        }
+        loading = Some(output);
+    }
+    let output = loading.expect("a frame drawn before any tree page arrived");
+    let caption = text_rect(&output, UPPERCASE_PROJECT)
+        .unwrap_or_else(|| panic!("loading header: {:?}", texts(&output)));
+    for key in crate::explorer_toolbar::KEYS {
+        let label = message(application, key, &[]);
+        let button = sidebar_node(&output, &label).unwrap_or_else(|| panic!("{key}"));
+        assert!(button.left() > caption.left(), "{key}");
+        assert!(
+            (button.center().y - caption.center().y).abs() < HEADER_HEIGHT / 2.0,
+            "{key}"
+        );
+    }
+    assert!(sidebar_node(&output, TOP_FILE).is_none());
+    assert!(sidebar_node(&output, FOLDER).is_none());
+
+    application
+        .explorer_search_state
+        .tree_loading
+        .remove(&project);
+    let output = step_until(application, &context, "tree", |_, output| {
+        sidebar_node(output, FOLDER).is_some() && sidebar_node(output, TOP_FILE).is_some()
+    });
+    assert!(text_rect(&output, UPPERCASE_PROJECT).is_some());
+    assert!(sidebar_node(&output, NESTED).is_none());
+    let is_expanded = |application: &NativeApplication| {
+        application
+            .explorer_search_state
+            .trees
+            .get(&project)
+            .and_then(|page| page.rows.iter().find(|row| row.path == folder_path))
+            .is_some_and(|row| row.expanded)
+    };
+    for expanded in [true, false] {
+        let output = step(application, &context, Vec::new());
+        let row = sidebar_node(&output, FOLDER).unwrap();
+        step(
+            application,
+            &context,
+            pointer(
+                egui::pos2(row.left() + ROW_CLICK_INSET, row.center().y),
+                egui::PointerButton::Primary,
+            ),
+        );
+        step_until(
+            application,
+            &context,
+            if expanded { "expanded" } else { "collapsed" },
+            |application, output| {
+                is_expanded(application) == expanded
+                    && sidebar_node(output, NESTED).is_some() == expanded
+            },
+        );
+    }
+}
+
+#[test]
+fn 실제_app_탐색기_연결_프로그램은_고른_화면으로_고정_탭을_열고_다시_고르면_같은_탭의_화면을_바꾼다()
+ {
+    use super::search_panel_tests::{Launched, launch_project, message};
+    const IMAGE: &str = "pic.png";
+    const IMAGE_TEXT: &str = "synthetic image bytes";
+    let Launched {
+        mut fixture,
+        context,
+        project,
+        root,
+        ..
+    } = launch_project("explorer-open-with", &[(IMAGE, IMAGE_TEXT)], false);
+    let application = fixture.application.as_mut().unwrap();
+    let path = root.join(IMAGE).to_str().unwrap().to_owned();
+    assert_eq!(
+        application.preview_state.open_with.surface(&path),
+        crate::open_with::Surface::Preview(crate::open_with::PreviewKind::Image)
+    );
+    let open_with = message(application, "explorer.openWith", &[]);
+    let submenu = |output: &egui::FullOutput| {
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()?
+            .nodes
+            .iter()
+            .filter(|(_, node)| {
+                node.label()
+                    .is_some_and(|text| text.starts_with(&open_with))
+            })
+            .find_map(|(_, node)| node.bounds())
+            .map(|bounds| {
+                egui::Rect::from_min_max(
+                    egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                    egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                )
+            })
+    };
+    let tabs_of_path = |application: &NativeApplication| {
+        let layouts = application.services.state.layouts.read();
+        crate::tabs::tabs_in(&layouts[&project].root)
+            .into_iter()
+            .filter(|tab| matches!(&tab.kind, TabKind::File { path: open } if open == &path))
+            .map(|tab| (tab.id.clone(), tab.preview))
+            .collect::<Vec<_>>()
+    };
+    let mut opened = None;
+    for (key, expected) in [
+        ("explorer.openWithEditor", crate::open_with::Surface::Editor),
+        (
+            "explorer.openWithPreview",
+            crate::open_with::Surface::Preview(crate::open_with::PreviewKind::Image),
+        ),
+    ] {
+        let output = step_until(application, &context, IMAGE, |_, output| {
+            sidebar_node(output, IMAGE).is_some()
+        });
+        let row = sidebar_node(&output, IMAGE).unwrap();
+        step(
+            application,
+            &context,
+            pointer(
+                egui::pos2(row.left() + ROW_CLICK_INSET, row.center().y),
+                egui::PointerButton::Secondary,
+            ),
+        );
+        let output = step_until(application, &context, "open with", |_, output| {
+            submenu(output).is_some()
+        });
+        let parent = submenu(&output).unwrap();
+        step(
+            application,
+            &context,
+            vec![egui::Event::PointerMoved(parent.center())],
+        );
+        let label = message(application, key, &[]);
+        let beside = egui::Rect::from_min_max(
+            egui::pos2(parent.right(), 0.0),
+            egui::pos2(f32::INFINITY, f32::INFINITY),
+        );
+        let output = step_until(application, &context, key, |_, output| {
+            node_rect(output, &label, beside).is_some()
+        });
+        let item = node_rect(&output, &label, beside).unwrap();
+        step(
+            application,
+            &context,
+            pointer(item.center(), egui::PointerButton::Primary),
+        );
+        assert_eq!(
+            application.preview_state.open_with.surface(&path),
+            expected,
+            "{key}"
+        );
+        let is_editor = expected == crate::open_with::Surface::Editor;
+        step_until(application, &context, key, |application, output| {
+            let tabs = tabs_of_path(application);
+            tabs.len() == 1
+                && !tabs[0].1
+                && opened.as_ref().is_none_or(|tab| tab == &tabs[0].0)
+                && texts(output).contains(&IMAGE_TEXT.to_owned()) == is_editor
+        });
+        opened = tabs_of_path(application)
+            .first()
+            .map(|(tab, _)| tab.clone());
+    }
+}

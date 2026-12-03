@@ -695,6 +695,51 @@ fn 연속_입력은_한_번의_undo로_되돌리고_커서_이동은_undo_단위
 }
 
 #[test]
+fn redo_단축키는_host_os의_monaco_keybinding으로_되돌린_입력을_되살린다() {
+    for (os, command, is_y_redo) in [
+        (
+            OperatingSystem::Mac,
+            Modifiers::MAC_CMD | Modifiers::COMMAND,
+            false,
+        ),
+        (
+            OperatingSystem::Windows,
+            Modifiers::CTRL | Modifiers::COMMAND,
+            true,
+        ),
+    ] {
+        let (mut store, view) = fixture("", false);
+        let context = Context::default();
+        context.set_os(os);
+        draw(&context, &mut store, view, Vec::new());
+        draw(&context, &mut store, view, vec![Event::Text("abc".into())]);
+        draw(&context, &mut store, view, vec![chord(Key::Z, command)]);
+        assert_eq!(text(&store, view), "", "{os:?}");
+        draw(
+            &context,
+            &mut store,
+            view,
+            vec![chord(Key::Z, command | Modifiers::SHIFT)],
+        );
+        assert_eq!(text(&store, view), "abc", "{os:?}");
+        draw(&context, &mut store, view, vec![chord(Key::Z, command)]);
+        draw(&context, &mut store, view, vec![chord(Key::Y, command)]);
+        assert_eq!(
+            text(&store, view),
+            if is_y_redo { "abc" } else { "" },
+            "{os:?}"
+        );
+        draw(
+            &context,
+            &mut store,
+            view,
+            vec![chord(Key::Z, command | Modifiers::SHIFT)],
+        );
+        assert_eq!(text(&store, view), "abc", "{os:?}");
+    }
+}
+
+#[test]
 fn 단어_줄_문서_이동과_삭제_단축키는_host_os의_monaco_keybinding을_따른다() {
     let content = "foo bar\n  baz qux";
     let command = Modifiers::MAC_CMD | Modifiers::COMMAND;

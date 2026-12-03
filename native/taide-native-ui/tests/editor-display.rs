@@ -35,6 +35,8 @@ const HISTORY_LIMIT: usize = 8;
 const WHITESPACE: Color32 = Color32::from_rgb(23, 44, 66);
 const RULER: Color32 = Color32::from_rgb(67, 88, 99);
 const CURSOR: Color32 = Color32::from_rgb(99, 11, 55);
+const INACTIVE_SELECTION: Color32 = Color32::from_rgb(17, 61, 103);
+const ACTIVE_LINE_NUMBER: Color32 = Color32::from_rgb(214, 181, 37);
 const WHEEL: Vec2 = vec2(0.0, -80.0);
 const EPSILON: f32 = 0.001;
 
@@ -109,6 +111,8 @@ fn options() -> EditorPresentation {
                 ruler: RULER,
                 scrollbar: Color32::GRAY,
                 scrollbar_hover: Color32::LIGHT_GRAY,
+                inactive_selection: INACTIVE_SELECTION,
+                active_line_number: ACTIVE_LINE_NUMBER,
             }),
             ..Default::default()
         },
@@ -3518,4 +3522,87 @@ fn semantic_강조는_글자색과_글꼴을_덮고_괄호색은_그_위에_오�
             .iter()
             .all(|(_, color, ..)| *color != SEMANTIC_FUNCTION)
     );
+}
+
+fn line_number_colors(shown: &Shown) -> Vec<(String, Color32)> {
+    let mut numbers: Vec<_> = shown
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.job.text.parse::<usize>().is_ok() => Some((
+                text.galley.job.text.clone(),
+                text.galley.job.sections.first()?.format.color,
+            )),
+            _ => None,
+        })
+        .collect();
+    numbers.sort_by(|left, right| left.0.cmp(&right.0));
+    numbers
+}
+
+fn fill_count(shown: &Shown, color: Color32) -> usize {
+    shown
+        .shapes
+        .iter()
+        .filter(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.fill == color))
+        .count()
+}
+
+#[test]
+fn 커서가_놓인_문서_줄의_번호는_활성_색이고_선택은_포커스를_잃으면_비활성_선택_색으로_그린다() {
+    let (context, mut editor, mut store, view) = fixture("one\ntwo\nthree", false);
+    editor.appearance.line_numbers = true;
+    let presentation = options();
+    let numbers = |active: &str| -> Vec<(String, Color32)> {
+        ["1", "2", "3"]
+            .map(|number| {
+                (
+                    number.to_string(),
+                    if number == active {
+                        ACTIVE_LINE_NUMBER
+                    } else {
+                        Color32::GRAY
+                    },
+                )
+            })
+            .to_vec()
+    };
+    select(&mut store, view, vec![Selection { anchor: 4, head: 6 }]);
+    show(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.0),
+    );
+    let focused = show(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.1),
+    );
+    assert_eq!(line_number_colors(&focused), numbers("2"));
+    assert_eq!(fill_count(&focused, Color32::BLUE), 1);
+    assert_eq!(fill_count(&focused, INACTIVE_SELECTION), 0);
+
+    let mut blurred = Frame::at(0.2);
+    blurred.focus = false;
+    let blurred = show(&context, &editor, &mut store, view, &presentation, blurred);
+    assert_eq!(line_number_colors(&blurred), numbers("2"));
+    assert_eq!(fill_count(&blurred, Color32::BLUE), 0);
+    assert_eq!(fill_count(&blurred, INACTIVE_SELECTION), 1);
+
+    select(&mut store, view, vec![Selection { anchor: 9, head: 9 }]);
+    let moved = show(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.3),
+    );
+    assert_eq!(line_number_colors(&moved), numbers("3"));
 }

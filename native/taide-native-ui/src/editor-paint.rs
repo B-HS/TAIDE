@@ -91,6 +91,8 @@ pub(crate) struct Layers<'a> {
     pub(crate) decorations: &'a [FrameDecoration],
     pub(crate) gutter_backgrounds: &'a [(Range<usize>, Color32)],
     pub(crate) line_end_fills: &'a [(usize, Color32)],
+    pub(crate) selection: Color32,
+    pub(crate) active_line_number: Color32,
 }
 
 impl Layers<'_> {
@@ -136,6 +138,11 @@ impl Layers<'_> {
             row,
             self.appearance,
             self.decorations,
+            if row.segment.line == carets.primary_line {
+                self.active_line_number
+            } else {
+                self.appearance.muted
+            },
         );
     }
 
@@ -177,7 +184,7 @@ impl Layers<'_> {
                     pos2(right_x, row.origin.y + self.appearance.line_height),
                 ),
                 0.0,
-                self.appearance.selection,
+                self.selection,
             );
         }
     }

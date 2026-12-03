@@ -7127,6 +7127,9 @@ where
 #[path = "../application-colors-tests.rs"]
 mod colors_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-editor-auto-save-tests.rs"]
+mod editor_auto_save_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-editor-boundary-tests.rs"]
 mod editor_boundary_tests;
 #[cfg(all(test, unix))]

@@ -169,19 +169,34 @@ fn hwp의_실제_host_승인_snapshot_page_교체와_stale_close를_검사한다
         assert!(cache.change(&tab, 0));
         let stale = cache.begin(&tab, &path, MAX_SIDE).unwrap();
         let page = reply(&mut host, &ready, stale.clone()).await.unwrap();
+        let shown = cache.texture(&tab).unwrap().id();
+        let texture_bytes = |cache: &Cache, tab: &TabId| {
+            cache.texture(tab).map_or(0, |texture| {
+                texture.size().iter().product::<usize>() * CHANNELS
+            })
+        };
         cache.invalidate(&path);
-        assert_eq!(cache.retained_bytes(), 0);
+        assert_eq!(
+            cache.retained_bytes(),
+            texture_bytes(&cache, &tab) + texture_bytes(&cache, &second)
+        );
         assert_eq!(cache.selection(&tab), Some(0));
-        assert_eq!(cache.total_pages(&tab), None);
+        assert_eq!(cache.total_pages(&tab), Some(2));
         cache.source_ready(&stale);
-        assert!(!cache.has_source(&tab));
+        assert_eq!(cache.texture(&tab).unwrap().id(), shown);
         cache.accept(&context, stale, Ok(page), 0);
-        assert!(cache.texture(&tab).is_none());
+        assert_eq!(cache.texture(&tab).unwrap().id(), shown);
         let fresh = cache.begin(&tab, &path, MAX_SIDE).unwrap();
         assert!(fresh.snapshot.is_none());
+        assert_eq!(fresh.page, 0);
         let page = reply(&mut host, &ready, fresh.clone()).await.unwrap();
+        cache.source_ready(&fresh);
+        assert_eq!(cache.texture(&tab).unwrap().id(), shown);
+        assert_eq!(cache.total_pages(&tab), Some(2));
         assert_eq!(page.total_pages, 1);
         cache.accept(&context, fresh, Ok(page), 0);
+        assert_eq!(cache.total_pages(&tab), Some(1));
+        assert_ne!(cache.texture(&tab).map(|texture| texture.id()), Some(shown));
         assert!(!cache.change(&tab, 1));
         for (path, is_read) in [
             (outside, true),
@@ -325,6 +340,226 @@ fn page(total: usize) -> Page {
             animation: None,
         }),
     )
+}
+
+fn status_frame(
+    context: &Context,
+    cache: &mut Cache,
+    tab: &TabId,
+    locale: &ResolvedLocale,
+) -> (Vec<String>, bool) {
+    const SPINNER_STROKE: f32 = 3.0;
+    fn collect(shape: &egui::Shape, texts: &mut Vec<String>, spinners: &mut usize) {
+        match shape {
+            egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+            egui::Shape::Path(path) if !path.closed && path.stroke.width == SPINNER_STROKE => {
+                *spinners += 1;
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, texts, spinners);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(WIDTH, HEIGHT),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            preview_hwp_surface::show(
+                ui,
+                cache,
+                tab,
+                "synthetic.hwp",
+                "synthetic.hwp",
+                locale,
+                &Appearance {
+                    background: Color32::BLACK,
+                    header: Color32::DARK_GRAY,
+                    border: Color32::GRAY,
+                    foreground: Color32::WHITE,
+                    muted: Color32::LIGHT_GRAY,
+                },
+            );
+        },
+    );
+    output.textures_delta.clear();
+    let (mut texts, mut spinners) = (Vec::new(), 0);
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut texts, &mut spinners);
+    }
+    (texts, spinners > 0)
+}
+
+#[test]
+fn hwp_surface는_소스_전_빈화면_로딩_스피너와_loadfailed_외부열기와_nopages를_원본_단계로_그린다() {
+    let context = Context::default();
+    let mut cache = Cache::default();
+    for id in ["en", "ko", "ja"] {
+        let tab = TabId::new();
+        let locale = locale(id);
+        let message = |key: &str| taide_native_app::presentation::message(&locale, key, &[]);
+        let [loading, failed, external, no_pages] = [
+            "common.loading",
+            "preview.hwp.loadFailed",
+            "preview.openExternally",
+            "preview.hwp.noPages",
+        ]
+        .map(message);
+        let statuses = [&loading, &failed, &external, &no_pages];
+
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+        assert!(!spinner);
+        assert!(
+            statuses.iter().all(|status| !texts.contains(status)),
+            "{id} {texts:?}"
+        );
+
+        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        cache.source_ready(&request);
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+        assert!(spinner, "{id}");
+        assert!(texts.contains(&loading), "{id} {texts:?}");
+        assert!(!texts.contains(&failed) && !texts.contains(&external));
+
+        cache.accept(&context, request, Ok(page(2)), 0);
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+        assert!(!spinner);
+        assert!(
+            statuses.iter().all(|status| !texts.contains(status)),
+            "{id} {texts:?}"
+        );
+
+        cache.invalidate_all();
+        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        cache.accept(&context, request, Ok(Page::new(0, None)), 0);
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+        assert!(!spinner);
+        assert!(texts.contains(&no_pages), "{id} {texts:?}");
+        assert!(!texts.contains(&external) && !texts.contains(&loading));
+
+        cache.invalidate_all();
+        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        cache.accept(
+            &context,
+            request,
+            Err(Failure::Decode(AppError::InvalidArgument(
+                "malformed".into(),
+            ))),
+            0,
+        );
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+        assert!(!spinner);
+        assert!(
+            texts.contains(&failed) && texts.contains(&external),
+            "{id} {texts:?}"
+        );
+        assert!(!texts.contains(&loading) && !texts.contains(&no_pages));
+    }
+}
+
+#[test]
+fn hwp_surface는_외부수정_재읽기중_이전쪽을_두고_새문서로_바꾸며_읽기실패_뒤만_로딩을_거친다() {
+    let context = Context::default();
+    let mut cache = Cache::default();
+    let tab = TabId::new();
+    let locale = locale("en");
+    let message = |key: &str, arguments: &[(&str, &str)]| {
+        taide_native_app::presentation::message(&locale, key, arguments)
+    };
+    let [loading, failed, external, unsupported] = [
+        "common.loading",
+        "preview.hwp.loadFailed",
+        "preview.openExternally",
+        "preview.notSupported",
+    ]
+    .map(|key| message(key, &[]));
+    let old_page = message(
+        "preview.hwp.pageIndicator",
+        &[("current", "2"), ("total", "3")],
+    );
+    let new_page = message(
+        "preview.hwp.pageIndicator",
+        &[("current", "1"), ("total", "2")],
+    );
+    let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    cache.source_ready(&request);
+    cache.accept(&context, request, Ok(page(3)), 0);
+    assert!(cache.change(&tab, 1));
+    let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    cache.accept(&context, request, Ok(page(3)), 0);
+    let shown = cache.texture(&tab).unwrap().id();
+
+    cache.invalidate("synthetic.hwp");
+    let reload = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    assert_eq!(reload.page, 0);
+    assert!(reload.snapshot.is_none());
+    for has_progress in [false, true] {
+        if has_progress {
+            cache.source_ready(&reload);
+        }
+        surface(&context, &mut cache, &tab, &locale, Vec::new());
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+        assert!(!spinner && !texts.contains(&loading), "{texts:?}");
+        assert!(texts.contains(&old_page), "{texts:?}");
+        assert_eq!(cache.texture(&tab).unwrap().id(), shown);
+        assert_eq!(cache.selection(&tab), Some(1));
+    }
+    cache.accept(&context, reload, Ok(page(2)), 0);
+    surface(&context, &mut cache, &tab, &locale, Vec::new());
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+    assert!(!spinner && texts.contains(&new_page), "{texts:?}");
+    assert_ne!(cache.texture(&tab).unwrap().id(), shown);
+    assert_eq!(cache.selection(&tab), Some(0));
+
+    cache.invalidate("synthetic.hwp");
+    let reload = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    cache.source_ready(&reload);
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+    assert!(!spinner && texts.contains(&new_page), "{texts:?}");
+    cache.accept(
+        &context,
+        reload,
+        Err(Failure::Decode(AppError::InvalidArgument(
+            "malformed".into(),
+        ))),
+        0,
+    );
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+    assert!(!spinner && texts.contains(&failed) && texts.contains(&external));
+
+    cache.invalidate("synthetic.hwp");
+    let reload = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    cache.accept(
+        &context,
+        reload,
+        Err(Failure::Read(AppError::Forbidden("denied".into()))),
+        0,
+    );
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+    assert!(
+        !spinner && texts.contains(&unsupported) && texts.contains(&external),
+        "{texts:?}"
+    );
+    assert!(cache.texture(&tab).is_none());
+
+    cache.invalidate("synthetic.hwp");
+    let reload = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+    assert!(!spinner && texts.contains(&unsupported), "{texts:?}");
+    cache.source_ready(&reload);
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+    assert!(spinner && texts.contains(&loading), "{texts:?}");
+    assert!(!texts.contains(&unsupported));
+    cache.accept(&context, reload, Ok(page(2)), 0);
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
+    assert!(!spinner && texts.contains(&new_page), "{texts:?}");
 }
 
 #[test]

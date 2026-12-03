@@ -1,4 +1,4 @@
-use egui::{Align2, Painter, Rangef, Rect, Shape, Stroke, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Painter, Rangef, Rect, Shape, Stroke, Vec2, pos2, vec2};
 use taide_native_editor::decoration::{DecorationKind, LaneMark};
 
 use crate::css_motion::ease;
@@ -139,6 +139,7 @@ impl Gutter {
         row: &Row,
         appearance: &EditorAppearance,
         decorations: &[FrameDecoration],
+        line_number_color: Color32,
     ) {
         let lane_left = left + self.line_numbers_width;
         let top = row.origin.y;
@@ -178,7 +179,7 @@ impl Gutter {
                 Align2::RIGHT_TOP,
                 (row.segment.line + 1).to_string(),
                 appearance.font.clone(),
-                appearance.muted,
+                line_number_color,
             );
         }
     }

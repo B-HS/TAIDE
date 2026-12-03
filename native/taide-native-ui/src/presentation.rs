@@ -363,6 +363,8 @@ pub fn editor_display_colors(
         },
         scrollbar: color(theme, "scrollbar.thumb")?,
         scrollbar_hover: color(theme, "scrollbar.thumbHover")?,
+        inactive_selection: color(theme, "editor.inactiveSelection")?,
+        active_line_number: color(theme, "editor.lineNumberActive")?,
     })
 }
 

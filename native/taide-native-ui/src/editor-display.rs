@@ -30,6 +30,8 @@ pub struct EditorDisplayColors {
     pub ruler: Color32,
     pub scrollbar: Color32,
     pub scrollbar_hover: Color32,
+    pub inactive_selection: Color32,
+    pub active_line_number: Color32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

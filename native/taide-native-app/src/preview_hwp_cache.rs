@@ -21,6 +21,7 @@ struct View {
     ready: Option<Ready>,
     loading: Option<u64>,
     has_source: bool,
+    is_outdated: bool,
     failed: Option<Failure>,
     scroll_generation: u64,
 }
@@ -35,9 +36,16 @@ impl View {
             ready: None,
             loading: None,
             has_source: false,
+            is_outdated: false,
             failed: None,
             scroll_generation: 0,
         }
+    }
+
+    fn invalidate(&mut self) {
+        self.snapshot = None;
+        self.loading = None;
+        self.is_outdated = true;
     }
 }
 
@@ -69,7 +77,7 @@ impl Cache {
 
     pub fn invalidate(&mut self, path: &str) {
         for view in self.views.values_mut().filter(|view| view.path == path) {
-            *view = View::new(view.path.clone());
+            view.invalidate();
         }
     }
 
@@ -79,13 +87,13 @@ impl Cache {
             .values_mut()
             .filter(|view| Path::new(&view.path).starts_with(root))
         {
-            *view = View::new(view.path.clone());
+            view.invalidate();
         }
     }
 
     pub fn invalidate_all(&mut self) {
         for view in self.views.values_mut() {
-            *view = View::new(view.path.clone());
+            view.invalidate();
         }
     }
 
@@ -114,6 +122,13 @@ impl Cache {
             && view.loading == Some(request.token)
         {
             view.has_source = true;
+            if view.is_outdated && matches!(view.failed, Some(Failure::Read(_))) {
+                view.page = 0;
+                view.total_pages = None;
+                view.ready = None;
+                view.failed = None;
+                view.is_outdated = false;
+            }
         }
     }
 
@@ -148,11 +163,12 @@ impl Cache {
             .and_then(|view| view.snapshot.clone());
         let view = self.views.get_mut(tab)?;
         if view.loading.is_some()
-            || view.failed.is_some()
-            || view
-                .ready
-                .as_ref()
-                .is_some_and(|ready| ready.page == view.page)
+            || (!view.is_outdated
+                && (view.failed.is_some()
+                    || view
+                        .ready
+                        .as_ref()
+                        .is_some_and(|ready| ready.page == view.page)))
         {
             return None;
         }
@@ -162,7 +178,7 @@ impl Cache {
             tab: tab.clone(),
             path: path.into(),
             token: self.token,
-            page: view.page,
+            page: if view.is_outdated { 0 } else { view.page },
             max_side,
             snapshot,
         };
@@ -224,6 +240,10 @@ impl Cache {
             return;
         }
         view.loading = None;
+        if view.is_outdated {
+            view.page = request.page;
+            view.is_outdated = false;
+        }
         if view.page != request.page {
             return;
         }
