@@ -83,7 +83,7 @@
 | 자동 커밋·푸시 | `llm-rules.auto-commit`·`auto-push` true. 대화 안 명시 지시가 우선 | `ACK/2026-08-06-git-workflow.md`, `docs/agent-operations.md` 4절 | 2026-08-06 |
 | 커밋 형식 | Conventional Commits, type 영어 + 한국어 설명, `git add -A` 금지, force push 금지 | `ACK/2026-08-06-git-workflow.md` | 2026-08-06 |
 | 라이선스 | 앱 MIT. 서드파티 고지 정본은 `THIRD_PARTY_LICENSES.md` | `ACK/2026-09-05-license-mit-decision.md` | 2026-09-05 |
-| 번들 identifier | `net.gumyo.taide`. Keychain은 이관하지 않음(시크릿 비접촉). native는 격리 서비스명 `net.gumyo.taide.native-isolated` 사용 | `ACK/2026-08-29-bundle-identifier-rename.md`, `docs/architecture.md` 9.3절 | 2026-08-29 |
+| 번들 identifier | `net.gumyo.taide`. Keychain은 이관하지 않음(시크릿 비접촉). native는 제품 실행에서 `net.gumyo.taide`를, `--data-dir` 격리 실행에서 `net.gumyo.taide.native-isolated`를 사용(2026-12-01 shell-15 결정으로 갱신) | `ACK/2026-08-29-bundle-identifier-rename.md`, `ACK/2026-12-01-native-shell-15-data-path.md`, `docs/architecture.md` 9.3절 | 2026-12-01 |
 | 언어 pack 경로 | A안: 경로 검증 추가와 별도 보안 회귀 | `ACK/2026-09-28-locale-path-validation-choice.md` | 2026-09-28 |
 | 직접 앱 종료 대기 | A안: 직접 `RunEvent::Exit`도 시간 제한 없이 등록 자원 완료까지 대기(Tauri 쪽 결정) | `ACK/2026-09-28-direct-exit-drain-decision.md` | 2026-09-28 |
 | 원격 WS 큐 | 연결별 256프레임 상한, 포화 시 연결 종료. 바이트 상한은 두지 않고 위험 기록 | `ACK/2026-09-29-m7-remote-ws-queue-scope.md` | 2026-09-29 |
