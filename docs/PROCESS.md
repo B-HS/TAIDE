@@ -45,7 +45,7 @@
 ## 진행 중: followups-5 (2026-12-04 시작, 기준 `326d9e91`)
 
 - [x] 지시문 `followups-5.json`의 `base`를 `326d9e91`로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/followups-5`(브랜치 `lane/followups-5`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/followups-5`, script/prompts 생성.
-- [ ] 구현 묶음 4개(shell-settings, terminal-fonts, completion-tab, editor-extract)를 작업자 opus·xhigh로 순서대로 실행. shell-settings 완료(메인 settings-8 행 보완, UI 11·앱 55 통과), terminal-fonts 완료(78 tests, terminal-agent-79 partial), completion-tab 완료(UI 37·앱 12, No suggestions 실제 App 검사 포함), editor-extract는 task `followups-5-editor-extract`, session `ses_dc22f16f7ffeR98323MYZOhxhZ`로 시작(2026-12-04).
+- [ ] 구현 묶음 4개(shell-settings, terminal-fonts, completion-tab, editor-extract)를 작업자 opus·xhigh로 순서대로 실행. shell-settings 완료(메인 settings-8 행 보완, UI 11·앱 55 통과), terminal-fonts 완료(78 tests, terminal-agent-79 partial), completion-tab 완료(UI 37·앱 12, No suggestions 실제 App 검사 포함), editor-extract 완료(658·134 동일, 단어 diff), lane 리뷰는 task `followups-5-review`, session `ses_dc2259302ffe2DZhtdWkO8EeZk`로 시작(2026-12-04).
 - [ ] 리뷰(sonnet·xhigh)와 필요 시 수정.
 - [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트(`gate-1204c`부터) → 푸시 → 회수 → 문서 갱신.
 
