@@ -94,6 +94,8 @@
 - lane이 만든 보조 script가 lane worktree의 절대 경로를 박아 두는 일이 두 lane에서 나왔습니다. 지시문에 "저장소 루트는 script 위치(`import.meta.dirname`) 기준으로 계산"을 적어 둡니다.
 - 리뷰는 허락 범위도 봅니다. followups-4의 UI `Cargo.toml` 변경(검사 대상의 `required-features`)은 지시문에 있었지만 사용자 결정 5번의 범위(fork 경로 이동, workspace 통합) 밖이라 차단으로 판정됐고 되돌렸습니다. Cargo 파일을 고치는 일은 지시문에 넣기 전에 허락 근거를 확인합니다.
 - 사용 한도로 멈춘 workflow는 세 번째에도 한도가 풀린 뒤 스스로 다시 돌았습니다(19:07경 멈춤, 21:15경 재개). 멈춘 동안 메인이 할 수 있는 병합·게이트가 있으면 그 전에 문서에 중단 시점 상태를 먼저 적습니다.
+- 주간 한도는 5시간 한도와 다르게 끝납니다(2026-12-04). 작업자 호출이 "weekly limit … too far out to wait for"로 거절되면 workflow가 남은 단계를 모두 실패로 표시하고 완료됩니다. 끊긴 묶음의 변경은 worktree에 미커밋으로 남으므로, 메인이 그 worktree에서 clippy·검사·컴파일을 직접 돌려 "어디까지 됐는지"를 문서에 적어 둡니다. 재설정 뒤에는 `resumeFromRunId`로 다시 실행합니다.
+- 같은 저장소의 lockfile을 메인이 갱신해도 실행 중인 lane에는 영향이 없습니다. lane worktree는 기준 커밋의 lockfile로 `--locked --offline` 빌드를 하고 옛 버전 소스는 registry 캐시에 남아 있습니다. 갱신 뒤에는 `cargo fetch --locked`로 새 소스를 받아 두어야 메인의 `--offline` 게이트가 돕니다.
 
 ## 8. 실행 환경(하네스)과 무관한 lane 절차
 

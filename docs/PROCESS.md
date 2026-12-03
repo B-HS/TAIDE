@@ -23,11 +23,11 @@
 
 진행 중(2026-12-03 23:10경 사용자 승인 뒤 시작, 기준 `62694902`. 앞서 22:50경의 "계속진행해봐"만으로는 실행 환경의 자동 승인 검사가 새 lane 실행을 거절해, 선택형 질문으로 명시적인 답을 받음. 이어가는 방법은 `docs/HANDOFF.md` 3.2절):
 
-- [ ] clippy-native `wf_5c268a7f-2d2`: native clippy 경고 정리와 게이트·CI 편입(묶음 3개)
-- [ ] remote-web-survey `wf_f0e6c614-f87`: 원격 브라우저 클라이언트 사양 문서(코드 변경 없음)
+- [ ] clippy-native `wf_5c268a7f-2d2`: native clippy 경고 정리와 게이트·CI 편입(묶음 3개). 2026-12-04 00:30경 주간 사용 한도(재설정 12-08 10:00 KST)로 멈춤. 묶음 1 끝남(editor는 dev-dependency 허락이 필요한 2건만 남음), 묶음 2는 도중에 끊겼지만 UI clippy `-D warnings` 통과·UI 검사 913 통과·remote-web 확인 통과(메인이 worktree에서 확인), 묶음 3과 리뷰는 시작 전. worktree에 미커밋 변경 124파일. 이어가는 방법은 `docs/HANDOFF.md` 3.2절
+- [x] remote-web-survey `wf_f0e6c614-f87` — lane `4fc93bcc`, 병합 `df516fff`, 리뷰 차단 1건(lockfile 변화 범위에 browser-probe lock 누락) 수정됨. 사양 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`: 허용 명령 177개 중 remote-web이 부르는 것 43개, 남은 일 lane 9개·묶음 30개, 결정 D1~D11. 설계 결정 7건은 메인 채택, 5건은 사용자 결정 대기(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`). worktree·브랜치·target 회수
 - [x] 메인: `cargo-audit` 0.23.0 설치와 lockfile 8개 취약점 DB 대조(고유 advisory 31건, crate 11개. native 앱에 닿는 것은 TLS 쪽 4건: rustls 2, rustls-webpki 1, webpki-roots 1. 나머지는 기능이 꺼져 있거나 해당 API를 쓰지 않음), rhwp 상류 대조(같은 파일 478, 바뀐 파일 47, fork가 더한 `unsafe` 0). Cargo 파일은 바꾸지 않음. 기록 `docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 13·14절, script `docs/utils/2026-12-03-native-cargo-audit.sh`·`…-cargo-audit-summary.ts`·`…-vendor-rhwp-upstream-diff.ts`
 - [x] lockfile patch 갱신(사용자 승인 "patch로 닫히는 것 모두"): 루트·app·ui·terminal의 `Cargo.lock`에서 rustls 0.23.47, rustls-webpki 0.103.17, webpki-roots 1.0.12, url 2.5.9, libz-sys 1.1.33, quinn-proto 0.11.19, quinn-udp 0.5.16, cookie 0.18.3. `Cargo.toml` 변경 없음. 재대조에서 고유 advisory 31건 → 13건(남은 것은 모두 해당 없음 분류). 검증 `gate-1203o`: 병합 게이트 통과(앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481), 루트 workspace clippy 통과, 전체 테스트 2561 통과
-- [ ] 두 lane 병합, 게이트 `gate-1204a`, 푸시, 회수
+- [ ] clippy-native를 이어서 끝낸 뒤 병합, 게이트 `gate-1204a`, 푸시, 회수(한도 재설정 뒤 또는 다른 실행 환경에서)
 
 그 뒤(순서대로):
 
@@ -35,7 +35,7 @@
 - [ ] 31-B2 마무리: clippy lane 병합 뒤 병합 게이트 한 번, CI `native` job 첫 실행 확인
 - [ ] gate-b4 lane(followups-5 병합 뒤): 31-B4의 계측(keypress → paint 등 지연 기록기, 로컬 경로 span), fixture 생성과 판정 script, 측정 절차 문서. 지시문 `docs/utils/2026-12-03-native-lanes/gate-b4.json`을 2026-12-03에 써 둠(실행하지 않음). 판정 기준 결정 `docs/acknowledge/2026-12-03-native-perf-gate-criteria.md`
 - [ ] followups-5 lane(clippy lane 병합 뒤): 보조 창 탐색기의 끌어 접기, 설정 언어 구역의 첫 적재 실패 문구, 테마 복제 이름의 이중 치환, terminal-agent-79의 굵기·기울임 합성과 글꼴 로더 검사, 완성 목록에 focus된 항목이 없을 때의 Tab(결정 `docs/acknowledge/2026-12-03-native-completion-tab-original.md`), 31-A1 절차 7(편집기 tick·show 구간 추출). 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`과 `prompts/followups-5.md`를 2026-12-03에 써 둠(실행하지 않음)
-- [ ] remote-web-survey 사양이 나오면 규모를 사용자에게 보고 → 사양에 따라 원격 브라우저 클라이언트 구현 lane. 결정 `docs/acknowledge/2026-12-03-native-remote-web-plan.md`
+- [ ] 원격 브라우저 클라이언트 구현 lane 9개(A → B → C~I). 동결 해제 등 사용자 결정 5건이 정해진 뒤 사양의 묶음 표를 지시문으로 옮겨 실행. 결정 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md`
 - [ ] 사용자 실기 결과가 오면: 실패 항목 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건, 체크시트 S-1·S-2 결과로 preview-23·24 판정, T절 결과 반영
 - [ ] 서명·공증(31-B6의 남은 부분): Developer ID 서명, 공증, `release.yml`의 native job. 결정 `docs/acknowledge/2026-12-03-native-release-bundle.md`
 - [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 진입 조건이 채워진 뒤
