@@ -75,3 +75,16 @@
 - 회수: `git worktree remove <절대 경로>`, `git branch -d lane/<이름>`, `cargo clean --target-dir <절대 경로>`. `cargo clean`이 디렉터리째 지우므로 삭제 명령을 따로 붙이지 않습니다. 셸 변수로 만든 경로를 지우는 명령은 실행 환경의 안전 검사가 막습니다.
 - 문서 lane: 코드 없이 문서 하나를 만드는 일(실기 체크시트)도 같은 script로 돌리고 리뷰 단계가 명령·경로·기대 결과를 코드와 대조하게 했습니다. 리뷰가 기대 결과 오류 3건을 찾았습니다.
 - 실행 파일 주의: 2026-12-01 shell-15 병합 뒤 `--data-dir` 없이 native 실행 파일을 켜면 실제 사용자 데이터와 실제 Keychain을 씁니다. 검사·캡처·개발 실행은 `--data-dir <절대 격리 경로>`를 첫 인자로 줍니다.
+
+## 7. 2026-12-03 운영에서 확인한 것
+
+- Workflow 도구의 `scriptPath`는 작업 디렉터리 안의 파일만 받습니다. lane 지시문은 `docs/utils/<날짜>-native-lanes/<lane>.json`에 두고, `bun docs/utils/2026-12-03-native-lane-script.ts <지시문> <출력>`으로 lane script에 지시문을 넣은 실행 script를 같은 폴더의 `target/`(git 무시)에 만들어 `scriptPath`로 넘깁니다. args를 따로 넘기지 않으므로 재개는 같은 `scriptPath`와 `resumeFromRunId`만으로 됩니다. 여러 lane에 같은 지시가 필요하면 지시문의 `commonNote`에 공통 문서 경로를 적습니다.
+- 사용 한도: lane 4개를 약 4시간 돌려 5시간 한도에 닿았습니다(02:30경). 한도가 풀린 06:10에 workflow 4개가 스스로 중단된 단계부터 다시 실행됐고, 끝난 단계는 그대로였습니다. 재개 호출은 필요 없었습니다. 중단된 작업자의 미커밋 변경은 worktree에 남아 다시 시작한 작업자가 이어 씁니다.
+- 같은 파일을 고치는 lane을 동시에 돌릴 때: 소유 지점을 지시문에 적어도 두 lane이 같은 이름의 타입·함수를 각각 만들 수 있습니다(`JoinedBoundary`, `show_request_joined`). 텍스트 충돌 없이 중복 정의로 합쳐지므로 병합 뒤 반드시 컴파일로 확인합니다. 공용으로 필요한 형태가 예상되면 지시문에 이름과 서명을 미리 정해 줍니다.
+- "세 lane이 같은 코드를 글자 그대로 넣게" 한 지시는 rustfmt 줄바꿈 때문에 한 lane만 다른 형태가 됐습니다. 지시문에 넣는 코드는 그 crate의 rustfmt를 통과한 형태여야 합니다.
+- 여러 lane이 같은 시각에 끝나면 통합용 worktree(`git worktree add <경로> -b integration/<이름> <HEAD>`)에서 차례로 병합·충돌 해결·`cargo check`를 한 뒤 메인에 `--no-ff`로 가져옵니다. 메인 작업 트리는 그동안 게이트를 돌릴 수 있습니다. 통합용 컴파일은 회수할 lane의 target을 씁니다.
+- "끝에 추가만" 규칙을 지킨 검사 파일의 충돌은 `git show <ref>:<파일>`로 각 판을 꺼내 기준 파일이 접두사인지 확인한 뒤, 추가분을 이어 붙이고 최상위 이름 중복만 검사하면 됩니다.
+- 작업자는 `rm`·`git rm`을 쓸 수 없으므로, 파일을 옮기는 lane은 고아 파일 목록을 QA에 남기고 메인이 참조 없음을 확인한 뒤 lane 브랜치에서 `git rm`합니다. 디렉터리 이동(`git mv`)이 중심인 작업은 lane으로 넘기지 않고 메인이 합니다.
+- 게이트 script는 한 단계라도 실패하면 종료 코드 1로 끝납니다(2026-12-03 변경). 배경 실행의 완료 알림만 보지 말고 단계별 줄과 통과 수를 읽습니다.
+- 병합 게이트 밖에 있던 검사에서 실패가 여럿 나왔습니다: 루트 workspace의 `cargo fmt`·`clippy`·`test`, remote-web `--features inspection` 테스트, TS `lint`·`format:check`. 공용 crate를 고친 lane 뒤에는 루트 workspace 검사도 함께 돌립니다(`docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`).
+- 읽기 전용 감사처럼 lane script와 형태가 다른 일은 전용 workflow script를 씁니다(`docs/utils/2026-12-03-native-matrix-audit-workflow.js`: 묶음 큐와 동시 실행 수 제한, 결과는 schema로 반환해 메인이 문서로 정리).
