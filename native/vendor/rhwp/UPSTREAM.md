@@ -26,6 +26,8 @@
 
 다른 imported Rust source의 변경은 의도하지 않았습니다. engine 갱신 시 이 차이를 국소 유지하고 vendor tree 전체를 재포맷하지 않습니다.
 
+상류 재대조(2026-12-03, 배치 31-B5): 이 fork는 crates.io가 아니라 Git commit을 고정한 것이고, 그 소스가 로컬 cargo registry·git 캐시에 없어 네트워크 없이 상류와 diff하지 못했습니다. 대신 fork 전체의 `unsafe`를 찾았습니다: `src/main.rs`의 주석 1건(라이브러리 대상 아님), feature `subsecond-dev`(앱이 켜지 않음) 뒤의 `src/subsecond_dev.rs` 1건, `src/wmf/parser/constants/enums/character_set.rs`의 `static mut` 표 지연 초기화 4건입니다. 위 "국소 변경" 목록의 파일에는 `unsafe`가 없습니다. `character_set.rs`의 지연 초기화는 표를 채우기 전에 완료 표식을 먼저 세우므로 두 스레드가 처음 호출을 동시에 하면 빈 표를 읽거나 쓰기와 읽기가 겹칠 수 있는 상류 코드입니다. 앱의 HWP 렌더는 `preview::read_approved`가 상태 변경 guard를 쥔 채 한 번에 하나만 실행하므로(`native/taide-native-app/src/preview.rs` 167~173행) 지금 경로에서는 겹치지 않습니다. 다음 engine 갱신 때 상류 수정 여부를 확인합니다. 결과는 `docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 3절입니다.
+
 ## Consumer 경계
 
 TAIDE는 bounded HWP5/HWPX·배포용 ViewText·HML byte admission과 HWP3의 단일 bounded parse→shared Core initializer를 연결하고 `render_page_svg_legacy_native`를 명시적으로 호출합니다. HWP3 exact OLE CFB는 engine constructor 전에 consuming app의 physical/stream/중첩 예산으로 확인합니다. file-external-image 보충 API를 호출하지 않으며 기존 제한된 native SVG decoder로 rasterize합니다.
