@@ -72,6 +72,9 @@ const META_ENV: &str = "TAIDE_NATIVE_FIXTURE_META";
 const META_INPUT: &[u8] = b"\x1bb\x1bB\x1b!\x1b \x1bex\x1b[1;3D\x1b\x01";
 const META_FINISHED: &[u8] = b"\x1b]2;native-meta-finished\x07";
 const LINES_ENV: &str = "TAIDE_NATIVE_FIXTURE_LINES";
+const REPLAY_FILL_ENV: &str = "TAIDE_NATIVE_FIXTURE_REPLAY_FILL";
+const REPLAY_FILL_BYTES: usize = 3 * 1024 * 1024;
+const REPLAY_FILL_LINE: &str = "replay-fill-0123456789-abcdefghijklmnopqrstuvwxyz-0123456789ab\r\n";
 
 fn main() -> io::Result<()> {
     if std::env::args_os().count() != 1 {
@@ -197,6 +200,13 @@ fn main() -> io::Result<()> {
                 index % 2
             )?;
         }
+    }
+    if std::env::var_os(REPLAY_FILL_ENV).as_deref() == Some(std::ffi::OsStr::new("1")) {
+        output.write_all(
+            REPLAY_FILL_LINE
+                .repeat(REPLAY_FILL_BYTES / REPLAY_FILL_LINE.len())
+                .as_bytes(),
+        )?;
     }
     output.write_all(INITIAL_OUTPUT.as_bytes())?;
     output.flush()?;

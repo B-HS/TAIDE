@@ -18,6 +18,8 @@ const AGENT_POLL_INTERVAL: Duration = Duration::from_millis(if cfg!(windows) {
 } else {
     AGENT_POLL_UNIX_MS
 });
+const IDE_RECONCILE_TASK: &str = "ide-reconcile";
+pub(crate) const IDE_RECONCILE_INTERVAL: Duration = Duration::from_millis(1_000);
 
 struct AgentPollEvents(Arc<dyn EventSink>);
 
@@ -50,6 +52,17 @@ pub(crate) fn start_agent_poll(services: Arc<AppServices>) {
                 },
             )
             .await;
+        }
+    });
+}
+
+pub(crate) fn start_ide_reconcile(services: Arc<AppServices>) {
+    let tasks = services.tasks.clone();
+    tasks.spawn(IDE_RECONCILE_TASK, async move {
+        let mut ticker = tokio::time::interval(IDE_RECONCILE_INTERVAL);
+        loop {
+            ticker.tick().await;
+            crate::ide_server::reconcile_stale_pending(&services);
         }
     });
 }

@@ -91,6 +91,10 @@ awk -F'|' '/^\| terminal-agent-/ {s=$5; gsub(/ /,"",s); if (s!="complete" && s!=
 | 64 | 설정 화면 테스트 알림·시스템 설정 열기 | missing | settings-21 complete, settings-22 partial(전달 성공·플랫폼 오류의 실제 App 검사 없음). 메인에는 플랫폼 주입(`Overrides.platform`)이 있어 검사를 쓸 수 있음 | settings | settings-22 검사(15번 문서) | complete |
 | 68 | openDiff → Claude diff 탭 | partial | git-49~52가 구현해 `Event::IdeDiff` 수신함 → ClaudeDiff 탭까지 연결됨. 남은 것은 git-50(수정 쪽 revert 화살표)·git-52(보조 창 App 검사) | git | git-50·git-52 | git-50·52 complete 뒤 complete |
 
+갱신(2026-12-03): 재감사 31-B1이 내린 10(스크롤바 thumb, missing)과 74(닫힌 프로젝트 대기 요청 정리 루프, unwired)는 audit-terminal lane이 닫았습니다. 10은 `APP/src/terminal_scrollbar.rs`(xterm `ScrollbarState`·끌기·트랙 클릭·표시/fade)와 `terminal_surface.rs` 그리기 단계·`Wheel::scroll_to`, 74는 `APP/src/application-ports.rs` `start_ide_reconcile`(1000ms, `NativeApplication::new`에서 시작)입니다. slider 와 overview ruler 의 겹침 순서는 리뷰 반영으로 원본(`xterm.css` `.visible` z-index 11 > ruler 8)대로 보이는 동안 ruler 위, 사라지는 fade 동안 ruler 아래로 고쳤습니다(QA 7절). 근거·검사는 QA `2026-12-03-native-lane-audit-terminal-terminal-wiring.md`.
+
+갱신(2026-12-03): 재감사 31-B1이 weak 로 내린 3·9·17·20·25·42·49 도 audit-terminal lane이 검사를 추가해 닫았습니다. 검사 중 찾은 원본(xterm 6 WebGL·keyboard·composition view) 차이는 `APP/src/terminal_surface.rs`(`Appearance::resolve`·`paint`·`paint_underline`·`key_input`·`handle_input`·`input_event`)에서 고쳤습니다. 25·42·49 는 코드 변경 없이 검사만 추가했습니다. 근거·검사는 QA `2026-12-03-native-lane-audit-terminal-terminal-tests.md`.
+
 ### 1.3 현재 구현 위치
 
 | 묶음 | 파일 | 핵심 심볼(줄) |
