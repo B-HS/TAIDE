@@ -3,6 +3,7 @@
 > 최종 갱신일: 2026-12-04 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `e34df1ba`(lockfile patch 갱신, 게이트 로그 `gate-1203o`). 그 뒤 커밋은 문서뿐입니다.
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"(역할, 모델 선택 기준, lane 절차, 결과를 받아들이는 기준, 지시문 쓰는 법)는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
 > 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". 실행 중인 clippy-native lane만 끝내 병합하고 멈춥니다. followups-5, gate-b4, 원격 클라이언트 lane은 지시문만 준비돼 있고 시작하지 않았습니다. clippy-native는 2026-12-04 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했습니다(3.2절). 병합됐는지는 `docs/PROCESS.md` 맨 위 절과 `git worktree list`로 확인합니다.
+> 중단 시점(2026-12-04 04:25경, 사용 한도 도달): clippy-native lane은 리뷰 pass 뒤 메인에 로컬 병합까지 끝났습니다(lane 커밋 `9a10c051`, 병합 `b22c58fc`, 충돌 없음, 앱·UI `cargo check --all-targets` 통과). **병합 게이트 `gate-1204a`가 실행 중이었고 결과를 확인하지 못했습니다. 푸시하지 않았고 worktree·브랜치·target도 회수하지 않았습니다.** 로컬 브랜치가 원격보다 앞서 있습니다. 다음 한 걸음: `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204a.out`의 단계별 줄(clippy 단계 7개 포함)이 모두 0인지 확인하고, 끝나지 않았거나 없으면 `bash docs/utils/2026-11-03-native-merge-gate.sh /Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204a`를 다시 실행 → 통과하면 `bun run lint`·`bun run format:check` → 푸시 → `git worktree remove /Users/hyunseokbyun/development/TAIDE-lanes/clippy-native`, `git branch -d lane/clippy-native`, `cargo clean --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/clippy-native` → 이 문서 3.2절을 "진행 중인 lane 없음"으로, 8절 1번을 followups-5로 고칩니다. 그 뒤에는 멈춥니다(사용자 지시 "이번 lane까지만", `/goal`도 해제됨). 새 lane은 사용자 확인 뒤 시작합니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
