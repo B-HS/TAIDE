@@ -88,6 +88,12 @@
 - 게이트 script는 한 단계라도 실패하면 종료 코드 1로 끝납니다(2026-12-03 변경). 배경 실행의 완료 알림만 보지 말고 단계별 줄과 통과 수를 읽습니다.
 - 병합 게이트 밖에 있던 검사에서 실패가 여럿 나왔습니다: 루트 workspace의 `cargo fmt`·`clippy`·`test`, remote-web `--features inspection` 테스트, TS `lint`·`format:check`. 공용 crate를 고친 lane 뒤에는 루트 workspace 검사도 함께 돌립니다(`docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`).
 - 읽기 전용 감사처럼 lane script와 형태가 다른 일은 전용 workflow script를 씁니다(`docs/utils/2026-12-03-native-matrix-audit-workflow.js`: 묶음 큐와 동시 실행 수 제한, 결과는 schema로 반환해 메인이 문서로 정리).
+- 넓게 바꾸는 구조 lane(31-A1, 54파일)을 다른 lane보다 먼저 병합해도 됩니다. 뒤에 병합한 lane(followups-4)에서 텍스트 충돌은 없었고, 옮겨진 필드를 옛 경로로 쓴 새 검사 코드 1곳이 컴파일 오류로 드러나 경로만 고쳤습니다. 병합 뒤 `cargo check --all-targets`를 게이트보다 먼저 돌리면 이런 곳이 1분 안에 보입니다.
+- 부하 중 게이트에서 한 건만 실패하면 그 검사만 반복 실행해 재현합니다. 2026-12-03에는 실패 지점 앞에 값을 찍는 임시 출력을 넣고 30회 돌려 1회 재현했고(구분선 굵기 0.99999595), 원인을 고친 뒤 60회 통과를 확인했습니다. 임시 출력은 커밋하지 않습니다(`docs/bug/2026-12-03-font-picker-test-zoom-wait.md`).
+- 애니메이션이 끝났는지를 변형된 사각형의 크기로 판단하는 검사는 f32 반올림 때문에 끝나기 직전 프레임을 "끝남"으로 볼 수 있습니다. 대기 조건에는 그 뒤에 단언할 값 자체(굵기, 색)를 넣습니다.
+- lane이 만든 보조 script가 lane worktree의 절대 경로를 박아 두는 일이 두 lane에서 나왔습니다. 지시문에 "저장소 루트는 script 위치(`import.meta.dirname`) 기준으로 계산"을 적어 둡니다.
+- 리뷰는 허락 범위도 봅니다. followups-4의 UI `Cargo.toml` 변경(검사 대상의 `required-features`)은 지시문에 있었지만 사용자 결정 5번의 범위(fork 경로 이동, workspace 통합) 밖이라 차단으로 판정됐고 되돌렸습니다. Cargo 파일을 고치는 일은 지시문에 넣기 전에 허락 근거를 확인합니다.
+- 사용 한도로 멈춘 workflow는 세 번째에도 한도가 풀린 뒤 스스로 다시 돌았습니다(19:07경 멈춤, 21:15경 재개). 멈춘 동안 메인이 할 수 있는 병합·게이트가 있으면 그 전에 문서에 중단 시점 상태를 먼저 적습니다.
 
 ## 8. 실행 환경(하네스)과 무관한 lane 절차
 
