@@ -286,7 +286,7 @@ fn 실제_일괄_닫힘은_주_보조_영역의_독립_위치와_접기를_보�
         context,
         "main auxiliary batch closed",
         |application| {
-            application.pending_tab_close.is_none()
+            application.editor_state.pending_tab_close.is_none()
                 && application.controller.snapshot().layouts[&fixture.project]
                     .closed_tabs
                     .len()
@@ -442,10 +442,10 @@ fn 실제_새_app은_디스크에서_선택_scroll과_접힌_펼친_수동_영�
         .runtime
         .handle()
         .clone()
-        .block_on(application.lsp.take().unwrap().disconnect())
+        .block_on(application.editor_state.lsp.take().unwrap().disconnect())
         .unwrap();
     let repaint = context.clone();
-    application.lsp = Some(
+    application.editor_state.lsp = Some(
         crate::lsp::LspBridge::connect(
             application.services.clone(),
             fixture.directory.join("bin").into_os_string(),
@@ -521,6 +521,7 @@ fn 실제_본문은_저장된_접기를_복원하고_열린_수동_접기를_종
     let output = paint(application, context, Vec::new());
     assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains("  body"))));
     application
+        .editor_state
         .fold_commands
         .push((fixture.tab.clone(), FoldCommand::UnfoldAll));
     paint(application, context, Vec::new());
@@ -549,6 +550,7 @@ fn 실제_본문은_저장된_접기를_복원하고_열린_수동_접기를_종
         )
         .unwrap();
     application
+        .editor_state
         .fold_commands
         .push((fixture.tab.clone(), FoldCommand::CreateFromSelection));
     paint(application, context, Vec::new());
@@ -557,6 +559,7 @@ fn 실제_본문은_저장된_접기를_복원하고_열린_수동_접기를_종
         vec![folded.clone()]
     );
     application
+        .editor_state
         .fold_commands
         .push((fixture.tab.clone(), FoldCommand::UnfoldAll));
     paint(application, context, Vec::new());

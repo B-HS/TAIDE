@@ -2005,7 +2005,7 @@ fn 실제_app_dirty_탭_닫기는_공용_알림으로_그려_바깥_클릭에_�
     }
     settle(application, &context);
     assert!(
-        application.pending_tab_close.is_some(),
+        application.editor_state.pending_tab_close.is_some(),
         "a click outside an alert dialog keeps it open"
     );
 
@@ -2015,7 +2015,7 @@ fn 실제_app_dirty_탭_닫기는_공용_알림으로_그려_바깥_클릭에_�
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
     step_until(application, &context, "close cancelled", |application| {
-        application.pending_tab_close.is_none()
+        application.editor_state.pending_tab_close.is_none()
     });
     settle(application, &context);
     assert!(has_tab(application));

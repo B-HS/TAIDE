@@ -253,6 +253,7 @@ fn 실제_app_태스크_실행은_팔레트_명령에서_포커스_프로젝트_
     assert!(!application.commands_state.palette.is_open());
     let deadline = Instant::now() + DEADLINE;
     while !application
+        .editor_state
         .editor_terminal_writes
         .iter()
         .any(|delivery| delivery.payload == LINT_PAYLOAD)
@@ -262,6 +263,7 @@ fn 실제_app_태스크_실행은_팔레트_명령에서_포커스_프로젝트_
         std::thread::yield_now();
     }
     let delivery = application
+        .editor_state
         .editor_terminal_writes
         .iter()
         .find(|delivery| delivery.payload == LINT_PAYLOAD)

@@ -23,7 +23,7 @@ fn ai_edit_peek(from_palette: bool) {
         false,
         |application, project, document| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
-            application.lsp.as_ref().is_some_and(|lsp| {
+            application.editor_state.lsp.as_ref().is_some_and(|lsp| {
                 !lsp.location_providers(
                     project,
                     &snapshot,
@@ -39,7 +39,7 @@ fn ai_edit_peek(from_palette: bool) {
     let context = &fixture.context;
     let owner = body_view(application, &fixture.path, &fixture.tab);
     let owner_document = application.files[&fixture.path].id;
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Request {
             kind: taide_native_editor::symbol_locations::Kind::Definition,
@@ -48,11 +48,13 @@ fn ai_edit_peek(from_palette: bool) {
     ));
     wait(application, context, "AI edit source peek", |application| {
         application
+            .editor_state
             .editor_locations
             .current(owner)
             .is_some_and(|session| session.preview.is_some())
     });
     let source = application
+        .editor_state
         .editor_locations
         .current(owner)
         .unwrap()
@@ -68,7 +70,7 @@ fn ai_edit_peek(from_palette: bool) {
     let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
     let requests = captured.clone();
     let (pending_send, pending_receive) = std::sync::mpsc::channel();
-    application.editor_completion.inline_edit =
+    application.editor_state.editor_completion.inline_edit =
         crate::editor_ai_edit::State::with_complete(Arc::new(move |_, request| {
             let requests = requests.clone();
             let pending_send = pending_send.clone();
@@ -114,11 +116,11 @@ fn ai_edit_peek(from_palette: bool) {
         );
     }
     wait(application, context, "AI edit peek input", |application| {
-        application.editor_completion.inline_edit.is_open(
-            &application.store,
-            &application.services,
-            source,
-        )
+        application
+            .editor_state
+            .editor_completion
+            .inline_edit
+            .is_open(&application.store, &application.services, source)
     });
     paint(
         application,
@@ -222,12 +224,16 @@ fn ai_edit_peek(from_palette: bool) {
         key(egui::Key::Enter, egui::Modifiers::NONE),
     );
     let pending = pending_receive.recv_timeout(DEADLINE).unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Close),
     ));
     wait(application, context, "AI edit peek close", |application| {
-        application.editor_locations.current(owner).is_none()
+        application
+            .editor_state
+            .editor_locations
+            .current(owner)
+            .is_none()
     });
     let deadline = Instant::now() + DEADLINE;
     while !pending.is_closed() {
@@ -239,11 +245,13 @@ fn ai_edit_peek(from_palette: bool) {
         );
         std::thread::yield_now();
     }
-    assert!(!application.editor_completion.inline_edit.is_open(
-        &application.store,
-        &application.services,
-        source
-    ));
+    assert!(
+        !application
+            .editor_state
+            .editor_completion
+            .inline_edit
+            .is_open(&application.store, &application.services, source)
+    );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
@@ -346,7 +354,7 @@ fn ai_edit_body(with_ime_and_mouse: bool, with_split: bool) {
     application.services.state.settings.write().ai_model = Some("fixture".into());
     let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
     let requests = captured.clone();
-    application.editor_completion.inline_edit =
+    application.editor_state.editor_completion.inline_edit =
         crate::editor_ai_edit::State::with_complete(Arc::new(move |_, request| {
             let requests = requests.clone();
             Box::pin(async move {
@@ -374,11 +382,11 @@ fn ai_edit_body(with_ime_and_mouse: bool, with_split: bool) {
         ),
     );
     wait(application, context, "AI edit input", |application| {
-        application.editor_completion.inline_edit.is_open(
-            &application.store,
-            &application.services,
-            view,
-        )
+        application
+            .editor_state
+            .editor_completion
+            .inline_edit
+            .is_open(&application.store, &application.services, view)
     });
     let instruction = if with_ime_and_mouse {
         "한글 수정"
@@ -409,11 +417,13 @@ fn ai_edit_body(with_ime_and_mouse: bool, with_split: bool) {
         events.extend(key(egui::Key::Escape, egui::Modifiers::NONE));
         paint(application, context, events);
         assert!(captured.lock().unwrap().is_empty());
-        assert!(application.editor_completion.inline_edit.is_open(
-            &application.store,
-            &application.services,
-            view,
-        ));
+        assert!(
+            application
+                .editor_state
+                .editor_completion
+                .inline_edit
+                .is_open(&application.store, &application.services, view,)
+        );
         paint(
             application,
             context,
@@ -421,6 +431,7 @@ fn ai_edit_body(with_ime_and_mouse: bool, with_split: bool) {
         );
         assert_eq!(
             application
+                .editor_state
                 .editor_completion
                 .inline_edit
                 .session(&application.store, &application.services, view,)
@@ -458,11 +469,13 @@ fn ai_edit_body(with_ime_and_mouse: bool, with_split: bool) {
     drop(requests);
     if with_split {
         assert_ne!(first, view);
-        assert!(!application.editor_completion.inline_edit.is_open(
-            &application.store,
-            &application.services,
-            first,
-        ));
+        assert!(
+            !application
+                .editor_state
+                .editor_completion
+                .inline_edit
+                .is_open(&application.store, &application.services, first,)
+        );
         assert_eq!(
             application.store.views().get(first).unwrap().document,
             document
@@ -565,7 +578,7 @@ fn 실제_ai_edit의_재정의_명령은_입력에_도달하고_loading_escape�
             Some(r#"[{"actionId":"monaco.taide.aiInlineEdit","key":"q","mods":["mod"]}]"#.into());
     }
     let (send, receive) = std::sync::mpsc::channel();
-    application.editor_completion.inline_edit =
+    application.editor_state.editor_completion.inline_edit =
         crate::editor_ai_edit::State::with_complete(Arc::new(move |_, request| {
             let send = send.clone();
             Box::pin(async move {
@@ -596,11 +609,11 @@ fn 실제_ai_edit의_재정의_명령은_입력에_도달하고_loading_escape�
         context,
         "AI edit override input",
         |application| {
-            application.editor_completion.inline_edit.is_open(
-                &application.store,
-                &application.services,
-                view,
-            )
+            application
+                .editor_state
+                .editor_completion
+                .inline_edit
+                .is_open(&application.store, &application.services, view)
         },
     );
     paint(
@@ -633,6 +646,7 @@ fn 실제_ai_edit의_재정의_명령은_입력에_도달하고_loading_escape�
     ));
     assert!(
         application
+            .editor_state
             .editor_completion
             .inline_edit
             .session(&application.store, &application.services, view)
@@ -683,7 +697,7 @@ fn 실제_ai_edit의_설정_credential_문서변경은_loading과_preview를_수
     let view = body_view(application, &fixture.path, &fixture.tab);
     let document = application.files[&fixture.path].id;
     let (send, receive) = std::sync::mpsc::channel();
-    application.editor_completion.inline_edit =
+    application.editor_state.editor_completion.inline_edit =
         crate::editor_ai_edit::State::with_complete(Arc::new(move |_, request| {
             let send = send.clone();
             Box::pin(async move {
@@ -722,11 +736,11 @@ fn 실제_ai_edit의_설정_credential_문서변경은_loading과_preview를_수
                 context,
                 "AI edit lifetime input",
                 |application| {
-                    application.editor_completion.inline_edit.is_open(
-                        &application.store,
-                        &application.services,
-                        view,
-                    )
+                    application
+                        .editor_state
+                        .editor_completion
+                        .inline_edit
+                        .is_open(&application.store, &application.services, view)
                 },
             );
             paint(
@@ -792,11 +806,11 @@ fn 실제_ai_edit의_설정_credential_문서변경은_loading과_preview를_수
             loop {
                 eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
                 let output = paint(application, context, Vec::new());
-                let closed = !application.editor_completion.inline_edit.is_open(
-                    &application.store,
-                    &application.services,
-                    view,
-                );
+                let closed = !application
+                    .editor_state
+                    .editor_completion
+                    .inline_edit
+                    .is_open(&application.store, &application.services, view);
                 if closed && pending.as_ref().is_none_or(|reply| reply.is_closed()) {
                     assert!(!text_contains(&output, "generated"));
                     break;

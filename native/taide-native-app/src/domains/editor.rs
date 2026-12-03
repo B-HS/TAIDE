@@ -11,7 +11,7 @@ use taide_native_editor::document::{DiskChoice, DocumentId};
 use taide_native_editor::store::{EditorStore, SaveSnapshot};
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
-use taide_native_ui::conflict_banner::{BannerAction, BannerVariant};
+use taide_native_ui::conflict_banner::{BannerAction, BannerAppearance, BannerVariant};
 use taide_native_ui::document_admission::{PreparedDocument, prepare_opened_document};
 use taide_native_ui::editor_surface::{EditorRequest, EditorTokens, FoldControl};
 use taide_native_ui::intents::editor::Intent;
@@ -228,8 +228,86 @@ pub enum Reply {
     },
 }
 
-#[derive(Default)]
 pub(crate) struct State {
+    pub(crate) surface: Surface,
+    #[cfg(target_os = "macos")]
+    pub(crate) typescript: crate::editor_typescript::State,
+    pub(crate) save_picker: crate::file_dialogs::SavePicker,
+    pub(crate) lsp: Option<crate::lsp::LspBridge>,
+    pub(crate) pending_format_saves: HashMap<DocumentId, PendingFormatSave>,
+    pub(crate) workspace_activity: Option<crate::workspace_activity::Activity>,
+    pub(crate) workspace_suspended: HashSet<DocumentId>,
+    pub(crate) deleted_documents: HashSet<DocumentId>,
+    pub(crate) resumed_save_epochs: HashMap<DocumentId, crate::persistence::DraftEpoch>,
+    pub(crate) lsp_diagnostics: crate::diagnostics::Store,
+    pub(crate) editor_symbols: crate::editor_symbols::State,
+    pub(crate) editor_folding: crate::editor_folding::State,
+    pub(crate) editor_json: crate::editor_json::State,
+    pub(crate) editor_json_validation: crate::editor_json_validation::State,
+    pub(crate) problem_opens: Vec<crate::problems::Open>,
+    pub(crate) editor_locations: crate::editor_locations::State,
+    pub(crate) editor_documentation: crate::editor_documentation::State,
+    pub(crate) editor_completion: crate::editor_completion::State,
+    pub(crate) editor_highlights: crate::editor_highlights::State,
+    pub(crate) editor_inlay_hints: crate::editor_inlay_hints::State,
+    pub(crate) editor_code_lenses: crate::editor_code_lenses::State,
+    pub(crate) editor_selection_ranges: crate::editor_selection_ranges::State,
+    pub(crate) editor_view_state: crate::editor_view_state::State,
+    pub(crate) editor_markdown: crate::editor_markdown::State,
+    pub(crate) view_state_flush: Arc<crate::editor_view_state_sync::Shared>,
+    pub(crate) editor_clipboard: crate::editor_context_menu::Clipboard,
+    pub(crate) editor_menu_changes: HashMap<DocumentId, ViewId>,
+    pub(crate) editor_terminal_writes: Vec<crate::editor_context_menu::TerminalDelivery>,
+    pub(crate) peek_models: crate::peek_models::Models,
+    pub(crate) problems: crate::problems::Views,
+    pub(crate) editor_formatting: crate::editor_formatting::State,
+    pub(crate) editor_rename: crate::editor_rename_controller::Controller,
+    pub(crate) editor_code_actions: crate::editor_code_actions_controller::Controller,
+    pub(crate) editor_find: HashMap<ViewId, taide_native_ui::editor_find::EditorFind>,
+    pub(crate) editor_problems: crate::editor_problems::State,
+    pub(crate) find_history: taide_native_ui::editor_find_widget::FindHistory,
+    pub(crate) find_appearance: taide_native_ui::editor_find_widget::FindAppearance,
+    pub(crate) editor_minimap_colors: taide_native_ui::editor_minimap::EditorMinimapColors,
+    pub(crate) editor_diagnostic_colors: taide_native_ui::editor_diagnostics::DiagnosticColors,
+    pub(crate) editor_overview_colors: taide_native_ui::editor_overview::OverviewColors,
+    pub(crate) editor_problem_colors: taide_native_ui::editor_problems::Colors,
+    pub(crate) editor_location_colors: taide_native_ui::editor_locations::Colors,
+    pub(crate) editor_documentation_colors: taide_native_ui::editor_documentation::Colors,
+    pub(crate) editor_markdown_colors: taide_native_ui::editor_markup::Colors,
+    pub(crate) editor_completion_colors: taide_native_ui::editor_completion::Colors,
+    pub(crate) editor_ai_edit_colors: taide_native_ui::editor_ai_edit::Colors,
+    pub(crate) editor_highlight_colors: crate::editor_highlights::Colors,
+    pub(crate) editor_code_action_colors: taide_native_ui::editor_code_actions::Colors,
+    pub(crate) editor_inlay_hint_colors: taide_native_ui::editor_inlay_hints::Colors,
+    pub(crate) editor_code_lens_colors: taide_native_ui::editor_code_lenses::Colors,
+    pub(crate) editor_sticky_scroll: taide_native_ui::editor_sticky_scroll::StickySetting,
+    pub(crate) editor_syntax: crate::editor_syntax::EditorSyntax,
+    pub(crate) editor_keymap_targets: HashMap<(egui::ViewportId, egui::Id), (ViewId, u64)>,
+    pub(crate) banner_appearance: BannerAppearance,
+    pub(crate) restore_notices: HashMap<TabId, BannerVariant>,
+    pub(crate) loading_file_tabs: HashMap<String, TabId>,
+    pub(crate) pending_disk_choice: Option<DocumentId>,
+    pub(crate) pending_file_observations: HashMap<DocumentId, String>,
+    pub(crate) observing_files: HashSet<DocumentId>,
+    pub(crate) untitled_loading: HashSet<TabId>,
+    pub(crate) untitled_failed: HashMap<TabId, AppError>,
+    pub(crate) saving_untitled: Option<TabId>,
+    pub(crate) missing_drafts: HashMap<String, crate::missing_draft::MissingDraft>,
+    pub(crate) saving_missing_draft: Option<TabId>,
+    pub(crate) loading: HashSet<String>,
+    pub(crate) failed: HashMap<String, AppError>,
+    pub(crate) refused: HashSet<String>,
+    pub(crate) pending_dirty: HashMap<TabId, bool>,
+    pub(crate) persistence: crate::persistence::Persistence,
+    pub(crate) last_edited_views: HashMap<DocumentId, ViewId>,
+    pub(crate) pending_tab_close: Option<PendingTabClose>,
+    pub(crate) focused: Option<(PaneId, TabId)>,
+    pub(crate) document_edits: Vec<(TabId, DocumentEdit)>,
+    pub(crate) fold_commands: Vec<(TabId, FoldCommand)>,
+}
+
+#[derive(Default)]
+pub(crate) struct Surface {
     pub(crate) semantic: crate::editor_semantic_tokens::State,
     pub(crate) selection_highlight: crate::editor_selection_highlight::State,
     pub(crate) section_headers: crate::editor_section_headers::State,
@@ -244,8 +322,6 @@ pub(crate) struct State {
     pub(crate) document_mounts: HashMap<PaneId, u64>,
     pub(crate) message: taide_native_ui::editor_message::Messages,
     pub(crate) problems_paint: Option<ProblemsPaint>,
-    #[cfg(target_os = "macos")]
-    pub(crate) typescript: crate::editor_typescript::State,
 }
 
 /// What a slot's problems panel paint asked for, applied once its editor area finished painting.
@@ -793,7 +869,8 @@ impl NativeApplication {
     pub(crate) fn apply_editor_reply(&mut self, context: &egui::Context, reply: Reply) {
         match reply {
             Reply::PeekModels { request, files } => {
-                if self.closing.is_none() && self.editor_locations.is_current(&request) {
+                if self.closing.is_none() && self.editor_state.editor_locations.is_current(&request)
+                {
                     for file in files.into_iter().flatten() {
                         let Ok((owner, _)) =
                             taide_infra::root_guard::resolve_owning_project_or_cli_opened(
@@ -809,11 +886,14 @@ impl NativeApplication {
                         {
                             continue;
                         }
-                        match self
-                            .peek_models
-                            .admit(&mut self.store, file, Instant::now())
-                        {
-                            Ok(Some(document)) => self.peek_models.associate(document, owner),
+                        match self.editor_state.peek_models.admit(
+                            &mut self.store,
+                            file,
+                            Instant::now(),
+                        ) {
+                            Ok(Some(document)) => {
+                                self.editor_state.peek_models.associate(document, owner)
+                            }
                             Ok(None) => {}
                             Err(error) => self
                                 .failure_log
@@ -825,10 +905,12 @@ impl NativeApplication {
             }
             Reply::SymbolLocationOpened { request, result } => {
                 if self.closing.is_none()
-                    && self.editor_locations.is_current_open(&request)
+                    && self.editor_state.editor_locations.is_current_open(&request)
                     && request.source.describes(&self.store, true)
                 {
-                    self.editor_locations.cancel_open(request.source.source);
+                    self.editor_state
+                        .editor_locations
+                        .cancel_open(request.source.source);
                     match result {
                         Ok(opened)
                             if crate::editor_problems::reply_is_current(
@@ -845,19 +927,21 @@ impl NativeApplication {
                                 &self.services.state.layouts.read(),
                                 Instant::now(),
                             );
-                            self.editor_locations.queue_navigation(
+                            self.editor_state.editor_locations.queue_navigation(
                                 &opened,
                                 request.target.clone(),
                                 Instant::now(),
                             );
                             if request.keep_peek {
-                                self.editor_locations.rehome(
+                                self.editor_state.editor_locations.rehome(
                                     request.source.source,
                                     &opened,
                                     Instant::now(),
                                 );
                             } else if !request.side {
-                                self.editor_locations.close(request.source.source);
+                                self.editor_state
+                                    .editor_locations
+                                    .close(request.source.source);
                             }
                             context.request_repaint_after(crate::editor_reveal::REVEAL_TTL);
                         }
@@ -882,10 +966,13 @@ impl NativeApplication {
                     .get(&request.project)
                     .is_some_and(|layout| request.source_is_owned(layout));
                 if !owns_source {
-                    self.editor_problems.failed(&request);
+                    self.editor_state.editor_problems.failed(&request);
                 } else if self.closing.is_none()
                     && !self.services.state.is_shutting_down()
-                    && self.editor_problems.accepts(&request, &self.store)
+                    && self
+                        .editor_state
+                        .editor_problems
+                        .accepts(&request, &self.store)
                 {
                     match result {
                         Ok(opened)
@@ -894,11 +981,11 @@ impl NativeApplication {
                                 &self.services.state.layouts.read(),
                             ) =>
                         {
-                            match self.editor_problems.opened(
+                            match self.editor_state.editor_problems.opened(
                                 &request,
                                 &opened,
                                 &mut self.store,
-                                &self.lsp_diagnostics,
+                                &self.editor_state.lsp_diagnostics,
                             ) {
                                 Ok(true) => {
                                     self.controller.apply_layouts(HashMap::from([(
@@ -913,9 +1000,9 @@ impl NativeApplication {
                                     .warn(format!("native problem marker open failed: {error:?}")),
                             }
                         }
-                        Ok(_) => self.editor_problems.failed(&request),
+                        Ok(_) => self.editor_state.editor_problems.failed(&request),
                         Err(error) => {
-                            self.editor_problems.failed(&request);
+                            self.editor_state.editor_problems.failed(&request);
                             self.report(&error);
                         }
                     }
@@ -925,7 +1012,10 @@ impl NativeApplication {
                 if self.closing.is_none()
                     && !self.services.state.is_shutting_down()
                     && request.target.is_active(&self.services.state)
-                    && self.editor_clipboard.finish(&request, &self.store)
+                    && self
+                        .editor_state
+                        .editor_clipboard
+                        .finish(&request, &self.store)
                 {
                     match result {
                         Ok(text) => {
@@ -951,16 +1041,19 @@ impl NativeApplication {
                 if self.closing.is_none()
                     && active
                     && !self.services.state.is_shutting_down()
-                    && self.editor_completion.is_current(&request)
+                    && self.editor_state.editor_completion.is_current(&request)
                     && request.describes(&self.store)
                 {
                     match result {
                         Ok(text) => {
-                            self.editor_completion
-                                .accept_clipboard(&self.store, &request, text);
+                            self.editor_state.editor_completion.accept_clipboard(
+                                &self.store,
+                                &request,
+                                text,
+                            );
                         }
                         Err(error) => {
-                            self.editor_completion.close(request.source);
+                            self.editor_state.editor_completion.close(request.source);
                             self.report(&error);
                         }
                     }
@@ -970,13 +1063,13 @@ impl NativeApplication {
                 Ok(delivery)
                     if self.closing.is_none() && delivery.session(&self.services).is_some() =>
                 {
-                    self.editor_terminal_writes.push(delivery)
+                    self.editor_state.editor_terminal_writes.push(delivery)
                 }
                 Ok(_) => {}
                 Err(error) => self.report(&error),
             },
             Reply::DraftMirrored { job, result } => {
-                self.persistence.mirror_finished(
+                self.editor_state.persistence.mirror_finished(
                     &job,
                     result.as_ref().is_ok_and(|applied| *applied),
                     Instant::now(),
@@ -990,7 +1083,7 @@ impl NativeApplication {
                 path,
                 result,
             } => {
-                self.observing_files.remove(&document);
+                self.editor_state.observing_files.remove(&document);
                 if self
                     .store
                     .documents()
@@ -1012,10 +1105,10 @@ impl NativeApplication {
                     Ok(prepared) => prepared,
                     Err(error) => {
                         if error.kind() == taide_model::error::AppErrorKind::NotFound {
-                            self.persistence.disable_auto_save(document);
+                            self.editor_state.persistence.disable_auto_save(document);
                         }
                         for path in paths {
-                            self.failed.insert(path, error.clone());
+                            self.editor_state.failed.insert(path, error.clone());
                         }
                         return;
                     }
@@ -1023,7 +1116,7 @@ impl NativeApplication {
                 match prepared.commit_observation(&mut self.store, document) {
                     Ok(_) => {
                         for path in &paths {
-                            self.failed.remove(path);
+                            self.editor_state.failed.remove(path);
                         }
                         let dirty = self
                             .store
@@ -1031,7 +1124,7 @@ impl NativeApplication {
                             .snapshot(document)
                             .is_ok_and(|snapshot| snapshot.dirty);
                         if !dirty {
-                            self.persistence.settled(document);
+                            self.editor_state.persistence.settled(document);
                         }
                         let tabs = self
                             .store
@@ -1057,7 +1150,7 @@ impl NativeApplication {
                 choice,
                 result,
             } => {
-                self.pending_disk_choice = None;
+                self.editor_state.pending_disk_choice = None;
                 match result.and_then(|prepared| {
                     prepared.commit_disk_choice(
                         &mut self.store,
@@ -1069,7 +1162,7 @@ impl NativeApplication {
                 }) {
                     Ok(committed) => {
                         if choice == DiskChoice::ViewDisk {
-                            self.persistence.settled(document);
+                            self.editor_state.persistence.settled(document);
                         }
                         let tabs = self
                             .store
@@ -1078,7 +1171,7 @@ impl NativeApplication {
                             .map(|view| view.key.tab.clone())
                             .collect::<Vec<_>>();
                         for tab in tabs {
-                            self.restore_notices.remove(&tab);
+                            self.editor_state.restore_notices.remove(&tab);
                         }
                         if choice == DiskChoice::ViewDisk
                             && let Some(project) = committed.project
@@ -1096,7 +1189,7 @@ impl NativeApplication {
                 }
             }
             Reply::UntitledOpened { tab, result } => {
-                self.untitled_loading.remove(&tab);
+                self.editor_state.untitled_loading.remove(&tab);
                 match result.and_then(|prepared| {
                     let project = prepared.project.clone();
                     prepared
@@ -1109,29 +1202,36 @@ impl NativeApplication {
                             .documents()
                             .snapshot(document.id)
                             .is_ok_and(|snapshot| snapshot.dirty);
-                        self.untitled_failed.remove(&tab);
+                        self.editor_state.untitled_failed.remove(&tab);
                         self.untitled.insert(tab.clone(), document);
                         self.submit(HostCommand::Editor(Command::SetDirty { tab, dirty }));
                     }
                     Err(error) => {
-                        self.untitled_failed.insert(tab, error);
+                        self.editor_state.untitled_failed.insert(tab, error);
                     }
                 }
             }
             Reply::UntitledSaved { tab, result } => {
-                self.saving_untitled = None;
+                self.editor_state.saving_untitled = None;
                 match result.and_then(|prepared| prepared.commit(&mut self.store)) {
                     Ok(converted) => {
-                        self.persistence.settled(converted.document);
-                        self.pending_dirty.remove(&converted.source_tab);
-                        self.pending_dirty
+                        self.editor_state.persistence.settled(converted.document);
+                        self.editor_state
+                            .pending_dirty
+                            .remove(&converted.source_tab);
+                        self.editor_state
+                            .pending_dirty
                             .insert(converted.file_tab.clone(), !converted.clean);
                         self.untitled.remove(&converted.source_tab);
-                        self.untitled_failed.remove(&converted.source_tab);
-                        self.untitled_loading.remove(&converted.source_tab);
+                        self.editor_state
+                            .untitled_failed
+                            .remove(&converted.source_tab);
+                        self.editor_state
+                            .untitled_loading
+                            .remove(&converted.source_tab);
                         if let Some(previous) = converted.merged_document {
-                            self.persistence.settled(previous);
-                            self.last_edited_views.remove(&previous);
+                            self.editor_state.persistence.settled(previous);
+                            self.editor_state.last_edited_views.remove(&previous);
                             for file in self.files.values_mut().filter(|file| file.id == previous) {
                                 file.id = converted.document;
                             }
@@ -1150,10 +1250,10 @@ impl NativeApplication {
                                     project,
                                 },
                             );
-                            self.failed.remove(path);
-                            self.loading.remove(path);
+                            self.editor_state.failed.remove(path);
+                            self.editor_state.loading.remove(path);
                         }
-                        self.focused = None;
+                        self.editor_state.focused = None;
                         let file_tab = self
                             .services
                             .state
@@ -1165,6 +1265,7 @@ impl NativeApplication {
                             .find(|candidate| candidate.id == converted.file_tab)
                             .cloned();
                         if let Some(pending) = self
+                            .editor_state
                             .pending_tab_close
                             .as_mut()
                             .filter(|pending| pending.tab.id == tab)
@@ -1186,6 +1287,7 @@ impl NativeApplication {
                     Err(error) => {
                         self.report(&error);
                         if let Some(pending) = self
+                            .editor_state
                             .pending_tab_close
                             .as_mut()
                             .filter(|pending| pending.tab.id == tab)
@@ -1196,12 +1298,12 @@ impl NativeApplication {
                 }
             }
             Reply::MissingDraft { path, prepared } => {
-                self.loading.remove(&path);
-                self.loading_file_tabs.remove(&path);
+                self.editor_state.loading.remove(&path);
+                self.editor_state.loading_file_tabs.remove(&path);
                 match prepared.commit() {
                     Ok(draft) => {
-                        self.failed.remove(&path);
-                        self.missing_drafts.insert(path.clone(), draft);
+                        self.editor_state.failed.remove(&path);
+                        self.editor_state.missing_drafts.insert(path.clone(), draft);
                         let tabs = self.controller.snapshot().layouts.values()
                             .flat_map(taide_layout::service::all_roots).flat_map(crate::tabs::tabs_in)
                             .filter(|tab| matches!(&tab.kind, TabKind::File { path: tab_path } if tab_path == &path))
@@ -1214,12 +1316,12 @@ impl NativeApplication {
                         }
                     }
                     Err(error) => {
-                        self.failed.insert(path, error);
+                        self.editor_state.failed.insert(path, error);
                     }
                 }
             }
             Reply::MissingDraftSaved { tab, path, result } => {
-                self.saving_missing_draft = None;
+                self.editor_state.saving_missing_draft = None;
                 match result {
                     Ok(saved) => {
                         let key = taide_native_editor::document::DocumentKey::File(
@@ -1236,18 +1338,20 @@ impl NativeApplication {
                                 .warn(format!("native saved draft refresh failed: {error:?}"));
                         }
                         let paths = self
+                            .editor_state
                             .missing_drafts
                             .iter()
                             .filter(|(_, draft)| draft.canonical == saved.source)
                             .map(|(path, _)| path.clone())
                             .collect::<Vec<_>>();
                         for path in paths {
-                            self.missing_drafts.remove(&path);
-                            self.failed.remove(&path);
-                            self.loading.remove(&path);
+                            self.editor_state.missing_drafts.remove(&path);
+                            self.editor_state.failed.remove(&path);
+                            self.editor_state.loading.remove(&path);
                         }
-                        self.failed.remove(&path);
+                        self.editor_state.failed.remove(&path);
                         if let Some(pending) = self
+                            .editor_state
                             .pending_tab_close
                             .as_mut()
                             .filter(|pending| pending.tab.id == tab)
@@ -1258,6 +1362,7 @@ impl NativeApplication {
                     Err(error) => {
                         self.report(&error);
                         if let Some(pending) = self
+                            .editor_state
                             .pending_tab_close
                             .as_mut()
                             .filter(|pending| pending.tab.id == tab)
@@ -1266,15 +1371,17 @@ impl NativeApplication {
                         }
                         if self.closing.is_none()
                             && !self.services.state.is_shutting_down()
-                            && self.missing_drafts.contains_key(&path)
-                            && self.loading.insert(path.clone())
+                            && self.editor_state.missing_drafts.contains_key(&path)
+                            && self.editor_state.loading.insert(path.clone())
                         {
-                            self.loading_file_tabs.insert(path.clone(), tab.clone());
+                            self.editor_state
+                                .loading_file_tabs
+                                .insert(path.clone(), tab.clone());
                             if !self
                                 .submit(HostCommand::Editor(Command::OpenDocument(path.clone())))
                             {
-                                self.loading.remove(&path);
-                                self.loading_file_tabs.remove(&path);
+                                self.editor_state.loading.remove(&path);
+                                self.editor_state.loading_file_tabs.remove(&path);
                             }
                         }
                     }
@@ -1282,16 +1389,19 @@ impl NativeApplication {
             }
             Reply::Closed { tab, result } => {
                 let approved = self
+                    .editor_state
                     .pending_tab_close
                     .as_ref()
                     .filter(|pending| pending.tab.id == tab)
                     .and_then(|pending| pending.approved_discard);
                 let mut batch = if self
+                    .editor_state
                     .pending_tab_close
                     .as_ref()
                     .is_some_and(|pending| pending.tab.id == tab)
                 {
-                    self.pending_tab_close
+                    self.editor_state
+                        .pending_tab_close
                         .take()
                         .and_then(|pending| pending.batch)
                 } else {
@@ -1299,8 +1409,8 @@ impl NativeApplication {
                 };
                 match result {
                     Ok(closed) => {
-                        self.restore_notices.remove(&tab);
-                        self.pending_dirty.remove(&tab);
+                        self.editor_state.restore_notices.remove(&tab);
+                        self.editor_state.pending_dirty.remove(&tab);
                         if let Err(error) = self.release_tab(closed, approved) {
                             self.report_close_failure(batch.as_mut(), &error);
                         }
@@ -1319,6 +1429,7 @@ impl NativeApplication {
                         dirty: false,
                     }));
                     if let Some(pending) = self
+                        .editor_state
                         .pending_tab_close
                         .as_mut()
                         .filter(|pending| pending.tab.id == tab)
@@ -1329,6 +1440,7 @@ impl NativeApplication {
                 Err(error) => {
                     self.report(&error);
                     if let Some(pending) = self
+                        .editor_state
                         .pending_tab_close
                         .as_mut()
                         .filter(|pending| pending.tab.id == tab)
@@ -1342,18 +1454,18 @@ impl NativeApplication {
                 project,
                 result,
             } => {
-                self.loading.remove(&path);
-                let source_tab = self.loading_file_tabs.remove(&path);
+                self.editor_state.loading.remove(&path);
+                let source_tab = self.editor_state.loading_file_tabs.remove(&path);
                 match result.and_then(|prepared| prepared.commit_file(&mut self.store)) {
                     Ok(taide_native_ui::document_admission::CommittedFile::Document(committed)) => {
-                        self.failed.remove(&path);
-                        self.refused.remove(&path);
-                        self.peek_models.adopt(committed.document);
-                        self.missing_drafts.remove(&path);
+                        self.editor_state.failed.remove(&path);
+                        self.editor_state.refused.remove(&path);
+                        self.editor_state.peek_models.adopt(committed.document);
+                        self.editor_state.missing_drafts.remove(&path);
                         if let Some(conflict) = committed.restored_conflict
                             && let Some(tab) = source_tab
                         {
-                            self.restore_notices.insert(
+                            self.editor_state.restore_notices.insert(
                                 tab,
                                 if conflict {
                                     BannerVariant::MirrorRestoredConflict
@@ -1383,13 +1495,13 @@ impl NativeApplication {
                         }
                     }
                     Ok(taide_native_ui::document_admission::CommittedFile::Refused) => {
-                        self.failed.remove(&path);
-                        self.missing_drafts.remove(&path);
-                        self.refused.insert(path);
+                        self.editor_state.failed.remove(&path);
+                        self.editor_state.missing_drafts.remove(&path);
+                        self.editor_state.refused.insert(path);
                     }
                     Err(error) => {
-                        self.refused.remove(&path);
-                        self.failed.insert(path, error);
+                        self.editor_state.refused.remove(&path);
+                        self.editor_state.failed.insert(path, error);
                     }
                 }
             }
@@ -1398,7 +1510,7 @@ impl NativeApplication {
                 let was_saved = result.is_ok();
                 if was_saved {
                     self.reconcile_lsp();
-                    if let Some(lsp) = &self.lsp
+                    if let Some(lsp) = &self.editor_state.lsp
                         && let Err(error) = lsp.saved(document)
                     {
                         log::warn!("native save notification failed: {error}");
@@ -1424,7 +1536,7 @@ impl NativeApplication {
                         .map_err(editor_error)
                 }) {
                     Ok(clean) => {
-                        self.deleted_documents.remove(&document);
+                        self.editor_state.deleted_documents.remove(&document);
                         let tabs: Vec<_> = self
                             .store
                             .views()
@@ -1437,10 +1549,10 @@ impl NativeApplication {
                             .snapshot(document)
                             .is_ok_and(|snapshot| snapshot.dirty);
                         for tab in tabs {
-                            self.restore_notices.remove(&tab);
+                            self.editor_state.restore_notices.remove(&tab);
                             self.submit(HostCommand::Editor(Command::SetDirty { tab, dirty }));
                         }
-                        if let Some(pending) = self.pending_tab_close.as_mut()
+                        if let Some(pending) = self.editor_state.pending_tab_close.as_mut()
                             && matches!(pending.phase, TabClosePhase::Saving(Some(id)) if id == document)
                         {
                             if clean {
@@ -1454,7 +1566,7 @@ impl NativeApplication {
                     }
                     Err(error) => {
                         self.report(&error);
-                        if let Some(pending) = self.pending_tab_close.as_mut()
+                        if let Some(pending) = self.editor_state.pending_tab_close.as_mut()
                             && matches!(pending.phase, TabClosePhase::Saving(Some(id)) if id == document)
                         {
                             pending.phase = TabClosePhase::Confirm;
@@ -1468,7 +1580,7 @@ impl NativeApplication {
                     } else {
                         Duration::ZERO
                     };
-                    self.persistence.save_finished(
+                    self.editor_state.persistence.save_finished(
                         document,
                         Instant::now(),
                         snapshot.dirty,
@@ -1476,7 +1588,7 @@ impl NativeApplication {
                         auto_save,
                     );
                 } else {
-                    self.persistence.settled(document);
+                    self.editor_state.persistence.settled(document);
                 }
                 self.finish_ide_saves(document, was_saved);
             }
@@ -1529,7 +1641,7 @@ impl NativeApplication {
                     }
                     return;
                 }
-                self.document_edits.push((tab, edit));
+                self.editor_state.document_edits.push((tab, edit));
                 context.request_repaint();
             }
             Intent::ChooseIndentation { tab, command } => {
@@ -1540,9 +1652,14 @@ impl NativeApplication {
                     .filter(|_| self.commands_state.palette.is_open())
                     .or_else(|| context.memory(|memory| memory.focused()));
                 let source = focused
-                    .and_then(|id| self.editor_keymap_targets.get(&(context.viewport_id(), id)))
+                    .and_then(|id| {
+                        self.editor_state
+                            .editor_keymap_targets
+                            .get(&(context.viewport_id(), id))
+                    })
                     .and_then(|(source, _)| {
                         let owner = self
+                            .editor_state
                             .editor_locations
                             .preview_owner(*source)
                             .unwrap_or(*source);
@@ -1582,7 +1699,7 @@ impl NativeApplication {
                 }
             }
             Intent::FoldDocument { tab, command } => {
-                self.fold_commands.push((tab, command));
+                self.editor_state.fold_commands.push((tab, command));
                 context.request_repaint();
             }
             Intent::NewUntitled { project, pane } => {
@@ -1618,7 +1735,7 @@ impl NativeApplication {
                 context.request_repaint();
             }
             Intent::ToggleEditorStickyScroll => {
-                self.editor_sticky_scroll.toggle(
+                self.editor_state.editor_sticky_scroll.toggle(
                     self.services
                         .state
                         .settings
@@ -1629,6 +1746,7 @@ impl NativeApplication {
             }
             Intent::UnicodeHighlight(command) => {
                 self.editor_state
+                    .surface
                     .unicode_highlight
                     .disable(context.viewport_id(), command);
                 context.request_repaint();
@@ -1636,6 +1754,7 @@ impl NativeApplication {
             Intent::FontZoom(command) => {
                 let level = self
                     .editor_state
+                    .surface
                     .font_zoom
                     .entry(context.viewport_id())
                     .or_default();
@@ -1661,7 +1780,7 @@ impl NativeApplication {
                 else {
                     return;
                 };
-                if let Err(error) = self.editor_state.colors.show_or_focus_standalone(
+                if let Err(error) = self.editor_state.surface.colors.show_or_focus_standalone(
                     context,
                     &mut self.store,
                     owner,
@@ -1715,7 +1834,7 @@ impl NativeApplication {
             {
                 return ControlFlow::Break(false);
             }
-            let clipboard = self.editor_clipboard.begin(
+            let clipboard = self.editor_state.editor_clipboard.begin(
                 request,
                 crate::editor_context_menu::ClipboardOperation::CopyHtml { text, html },
             );
@@ -1723,7 +1842,9 @@ impl NativeApplication {
                 clipboard.clone(),
             )));
             if !submitted {
-                self.editor_clipboard.finish(&clipboard, &self.store);
+                self.editor_state
+                    .editor_clipboard
+                    .finish(&clipboard, &self.store);
             }
             return ControlFlow::Break(submitted);
         }
@@ -1774,7 +1895,7 @@ impl NativeApplication {
     ) -> ControlFlow<bool, (HostCommand, Option<DocumentId>)> {
         if let HostCommand::Editor(Command::SetDirty { tab, dirty }) = command {
             if self.has_layout_tab(&tab) {
-                self.pending_dirty.insert(tab, dirty);
+                self.editor_state.pending_dirty.insert(tab, dirty);
             }
             return ControlFlow::Break(true);
         }
@@ -1785,10 +1906,14 @@ impl NativeApplication {
                 snapshot,
             }) => {
                 let document = snapshot.document();
-                if self.pending_format_saves.contains_key(&document) {
+                if self
+                    .editor_state
+                    .pending_format_saves
+                    .contains_key(&document)
+                {
                     return ControlFlow::Break(false);
                 }
-                let resumed = self.resumed_save_epochs.remove(&document);
+                let resumed = self.editor_state.resumed_save_epochs.remove(&document);
                 if resumed.as_ref().is_some_and(|epoch| !epoch.is_current()) {
                     return ControlFlow::Break(false);
                 }
@@ -1799,7 +1924,7 @@ impl NativeApplication {
                     && let Some(current) = current.filter(|current| {
                         current.key == *snapshot.key()
                             && current.revision == snapshot.revision()
-                            && self.editor_formatting.is_eligible(current)
+                            && self.editor_state.editor_formatting.is_eligible(current)
                     })
                 {
                     let options = match self.save_formatting_options(document) {
@@ -1809,7 +1934,7 @@ impl NativeApplication {
                             return ControlFlow::Break(false);
                         }
                     };
-                    let Some(epoch) = self.persistence.begin_save(document) else {
+                    let Some(epoch) = self.editor_state.persistence.begin_save(document) else {
                         return ControlFlow::Break(false);
                     };
                     self.queue_native_save(
@@ -1846,7 +1971,11 @@ impl NativeApplication {
         };
         let command = if let Some((path, snapshot, auto_save)) = save {
             let document = snapshot.document();
-            if self.pending_format_saves.contains_key(&document) {
+            if self
+                .editor_state
+                .pending_format_saves
+                .contains_key(&document)
+            {
                 return ControlFlow::Break(false);
             }
             let (should_format, actions) = {
@@ -1859,29 +1988,34 @@ impl NativeApplication {
                     },
                 )
             };
-            if !self.resumed_save_epochs.contains_key(&document)
+            if !self
+                .editor_state
+                .resumed_save_epochs
+                .contains_key(&document)
                 && (should_format || actions.fix_all || actions.organize_imports)
                 && self
                     .store
                     .documents()
                     .snapshot(document)
                     .is_ok_and(|current| current.dirty && !current.metadata.read_only)
-                && (self.lsp.is_some()
+                && (self.editor_state.lsp.is_some()
                     || should_format
                         && self
                             .store
                             .documents()
                             .snapshot(document)
-                            .is_ok_and(|current| self.editor_formatting.is_eligible(&current)))
+                            .is_ok_and(|current| {
+                                self.editor_state.editor_formatting.is_eligible(&current)
+                            }))
             {
                 self.reconcile_lsp();
-                let Some(epoch) = self.persistence.begin_save(document) else {
+                let Some(epoch) = self.editor_state.persistence.begin_save(document) else {
                     return ControlFlow::Break(false);
                 };
                 let options = match self.save_formatting_options(document) {
                     Ok(options) => options,
                     Err(_) => {
-                        self.persistence.submission_failed(document);
+                        self.editor_state.persistence.submission_failed(document);
                         return ControlFlow::Break(false);
                     }
                 };
@@ -1893,23 +2027,25 @@ impl NativeApplication {
                         current
                     }
                     _ => {
-                        self.persistence.submission_failed(document);
+                        self.editor_state.persistence.submission_failed(document);
                         return ControlFlow::Break(false);
                     }
                 };
                 let native = should_format
-                    && self.editor_formatting.is_eligible(&current)
+                    && self.editor_state.editor_formatting.is_eligible(&current)
                     && self
+                        .editor_state
                         .lsp
                         .as_ref()
                         .is_none_or(|lsp| !lsp.has_save_formatter(&current));
                 let mut pending =
                     PendingFormatSave::new(path.clone(), auto_save, epoch.clone(), None);
-                if native && self.lsp.is_none() {
+                if native && self.editor_state.lsp.is_none() {
                     self.queue_native_save(current, pending, options);
                     return ControlFlow::Break(true);
                 }
                 let result = self
+                    .editor_state
                     .lsp
                     .as_ref()
                     .expect("save participation has a bridge")
@@ -1921,7 +2057,9 @@ impl NativeApplication {
                 match result {
                     Ok(()) => {
                         pending.native_options = native.then_some(options);
-                        self.pending_format_saves.insert(document, pending);
+                        self.editor_state
+                            .pending_format_saves
+                            .insert(document, pending);
                         return ControlFlow::Break(true);
                     }
                     Err(error) => {
@@ -1930,14 +2068,17 @@ impl NativeApplication {
                             self.queue_native_save(current, pending, options);
                             return ControlFlow::Break(true);
                         }
-                        self.resumed_save_epochs.insert(document, epoch);
+                        self.editor_state
+                            .resumed_save_epochs
+                            .insert(document, epoch);
                     }
                 }
             }
             let Some(epoch) = self
+                .editor_state
                 .resumed_save_epochs
                 .remove(&document)
-                .or_else(|| self.persistence.begin_save(document))
+                .or_else(|| self.editor_state.persistence.begin_save(document))
             else {
                 return ControlFlow::Break(false);
             };
@@ -1949,27 +2090,30 @@ impl NativeApplication {
                     insert_final_newline: settings.insert_final_newline_on_save,
                 }
             };
-            self.editor_syntax
+            self.editor_state
+                .editor_syntax
                 .supply_save_cleanup(&mut self.store, document, flags);
             let prepared =
                 match crate::save::prepare(&mut self.store, snapshot, view, flags, auto_save) {
                     Ok(Some(prepared)) => prepared,
                     Ok(None) => {
-                        self.persistence.settled(document);
+                        self.editor_state.persistence.settled(document);
                         for view in self.store.views().for_document(document) {
-                            self.pending_dirty.insert(view.key.tab.clone(), false);
+                            self.editor_state
+                                .pending_dirty
+                                .insert(view.key.tab.clone(), false);
                         }
                         return ControlFlow::Break(true);
                     }
                     Err(error) => {
-                        self.persistence.submission_failed(document);
+                        self.editor_state.persistence.submission_failed(document);
                         self.report_save_failure(error, auto_save);
                         return ControlFlow::Break(false);
                     }
                 };
             if prepared.changed {
                 let mirror = self.draft_project(document).is_some();
-                self.persistence.changed(
+                self.editor_state.persistence.changed(
                     document,
                     prepared.snapshot.revision(),
                     Instant::now(),
@@ -1982,7 +2126,9 @@ impl NativeApplication {
                     .snapshot(document)
                     .is_ok_and(|snapshot| snapshot.dirty);
                 for view in self.store.views().for_document(document) {
-                    self.pending_dirty.insert(view.key.tab.clone(), dirty);
+                    self.editor_state
+                        .pending_dirty
+                        .insert(view.key.tab.clone(), dirty);
                 }
             }
             tracked_save = Some(document);
@@ -2002,7 +2148,8 @@ impl NativeApplication {
 
 impl NativeApplication {
     fn save_view(&self, document: DocumentId) -> Option<ViewId> {
-        self.last_edited_views
+        self.editor_state
+            .last_edited_views
             .get(&document)
             .copied()
             .filter(|view| {
@@ -2016,9 +2163,12 @@ impl NativeApplication {
                     .views()
                     .for_document(document)
                     .find(|view| {
-                        self.focused.as_ref().is_some_and(|(pane, tab)| {
-                            &view.key.pane == pane && &view.key.tab == tab
-                        })
+                        self.editor_state
+                            .focused
+                            .as_ref()
+                            .is_some_and(|(pane, tab)| {
+                                &view.key.pane == pane && &view.key.tab == tab
+                            })
                     })
                     .map(|view| view.id)
             })
@@ -2044,9 +2194,14 @@ impl NativeApplication {
             .filter(|_| self.commands_state.palette.is_open())
             .or_else(|| context.memory(|memory| memory.focused()));
         focused
-            .and_then(|id| self.editor_keymap_targets.get(&(context.viewport_id(), id)))
+            .and_then(|id| {
+                self.editor_state
+                    .editor_keymap_targets
+                    .get(&(context.viewport_id(), id))
+            })
             .and_then(|(source, _)| {
                 let owner = self
+                    .editor_state
                     .editor_locations
                     .preview_owner(*source)
                     .unwrap_or(*source);
@@ -2111,7 +2266,9 @@ impl NativeApplication {
         if self.closing.is_some() || self.is_exit_ready || self.services.state.is_shutting_down() {
             return;
         }
-        if source != owner && self.editor_locations.preview_owner(source) != Some(owner) {
+        if source != owner
+            && self.editor_state.editor_locations.preview_owner(source) != Some(owner)
+        {
             return;
         }
         let shell = self.controller.snapshot();
@@ -2126,15 +2283,19 @@ impl NativeApplication {
             return;
         }
         self.reconcile_lsp();
-        let Some(lsp) = &self.lsp else {
+        let Some(lsp) = &self.editor_state.lsp else {
             return;
         };
-        match self
-            .editor_code_actions
-            .begin(&self.store, project, source, owner, invocation, lsp)
-        {
-            Ok(true) if source == owner => self.editor_state.message.close(source),
-            Ok(true) => self.editor_locations.messages.close(source),
+        match self.editor_state.editor_code_actions.begin(
+            &self.store,
+            project,
+            source,
+            owner,
+            invocation,
+            lsp,
+        ) {
+            Ok(true) if source == owner => self.editor_state.surface.message.close(source),
+            Ok(true) => self.editor_state.editor_locations.messages.close(source),
             Ok(false) | Err(taide_native_editor::document::EditorError::ReadOnly) => (),
             Err(error) => self
                 .failure_log
@@ -2178,7 +2339,9 @@ impl NativeApplication {
         if self.closing.is_some() || self.is_exit_ready || self.services.state.is_shutting_down() {
             return;
         }
-        if source != owner && self.editor_locations.preview_owner(source) != Some(owner) {
+        if source != owner
+            && self.editor_state.editor_locations.preview_owner(source) != Some(owner)
+        {
             return;
         }
         let snapshot = self.controller.snapshot();
@@ -2194,10 +2357,11 @@ impl NativeApplication {
             return;
         }
         self.reconcile_lsp();
-        let Some(lsp) = &self.lsp else {
+        let Some(lsp) = &self.editor_state.lsp else {
             return;
         };
         match self
+            .editor_state
             .editor_rename
             .begin(&self.store, project, source, owner, lsp)
         {
@@ -2211,7 +2375,7 @@ impl NativeApplication {
     fn formatted_document(&mut self, document: DocumentId) {
         if let Ok(current) = self.store.documents().snapshot(document) {
             let mirror = self.draft_project(current.id).is_some();
-            self.persistence.changed(
+            self.editor_state.persistence.changed(
                 current.id,
                 current.revision,
                 Instant::now(),
@@ -2219,7 +2383,9 @@ impl NativeApplication {
                 Duration::ZERO,
             );
             for view in self.store.views().for_document(current.id) {
-                self.pending_dirty.insert(view.key.tab.clone(), true);
+                self.editor_state
+                    .pending_dirty
+                    .insert(view.key.tab.clone(), true);
             }
         }
         self.reconcile_lsp();
@@ -2261,7 +2427,8 @@ impl NativeApplication {
         };
         drop(settings);
         let view = self.save_view(document);
-        self.editor_syntax
+        self.editor_state
+            .editor_syntax
             .supply_save_cleanup(&mut self.store, document, flags);
         let result =
             taide_native_editor::save_cleanup::run(&mut self.store, document, view, flags, false)?;
@@ -2279,16 +2446,24 @@ impl NativeApplication {
     ) {
         let document = snapshot.id;
         pending.native_options = None;
-        pending.native_token = Some(self.editor_formatting.begin_native_save(snapshot, options));
-        self.pending_format_saves.insert(document, pending);
+        pending.native_token = Some(
+            self.editor_state
+                .editor_formatting
+                .begin_native_save(snapshot, options),
+        );
+        self.editor_state
+            .pending_format_saves
+            .insert(document, pending);
     }
 
     pub(crate) fn poll_native_formatting(&mut self) {
         for (request, result) in self
+            .editor_state
             .editor_formatting
             .tick_native_saves(&self.store, &self.services.tasks)
         {
             if self
+                .editor_state
                 .pending_format_saves
                 .get(&request.snapshot.id)
                 .is_none_or(|pending| pending.native_token != Some(request.token))
@@ -2307,23 +2482,30 @@ impl NativeApplication {
             };
             self.finish_formatted_save(request.snapshot, result);
         }
-        for (request, result) in self.editor_formatting.tick_native(&self.services.tasks) {
+        for (request, result) in self
+            .editor_state
+            .editor_formatting
+            .tick_native(&self.services.tasks)
+        {
             if self.closing.is_some()
                 || self.services.state.is_shutting_down()
                 || !request.enabled(&self.services.state.settings.read())
             {
-                self.editor_formatting.reject(&request);
+                self.editor_state.editor_formatting.reject(&request);
                 continue;
             }
             let providers = self
+                .editor_state
                 .lsp
                 .as_ref()
                 .map(|lsp| lsp.formatting_request_providers(&request))
                 .unwrap_or_default();
-            match self
-                .editor_formatting
-                .accept_native(&mut self.store, &request, providers, result)
-            {
+            match self.editor_state.editor_formatting.accept_native(
+                &mut self.store,
+                &request,
+                providers,
+                result,
+            ) {
                 Ok(true) => self.formatted_document(request.snapshot.id),
                 Ok(false) => (),
                 Err(error) => log::warn!("native JSON formatter edit failed: {error:?}"),
@@ -2377,12 +2559,13 @@ impl NativeApplication {
             .snapshot(document)
             .ok()
             .and_then(|snapshot| {
-                self.lsp
+                self.editor_state
+                    .lsp
                     .as_ref()
                     .map(|lsp| lsp.formatting_providers(&project, &snapshot, command))
             })
             .unwrap_or_default();
-        match self.editor_formatting.begin(
+        match self.editor_state.editor_formatting.begin(
             &self.store,
             project,
             source,
@@ -2393,10 +2576,10 @@ impl NativeApplication {
         ) {
             Ok(Some(request)) if request.native => context.request_repaint(),
             Ok(Some(request)) => {
-                if let Some(lsp) = &self.lsp
+                if let Some(lsp) = &self.editor_state.lsp
                     && let Err(error) = lsp.format_editor(request.clone())
                 {
-                    self.editor_formatting.reject(&request);
+                    self.editor_state.editor_formatting.reject(&request);
                     self.failure_log.warn(format!(
                         "native formatting request failed: {:?}",
                         error.kind()
@@ -2417,7 +2600,8 @@ impl NativeApplication {
     ) -> bool {
         if self.closing.is_some()
             || self.services.state.is_shutting_down()
-            || (source != owner && self.editor_locations.preview_owner(source) != Some(owner))
+            || (source != owner
+                && self.editor_state.editor_locations.preview_owner(source) != Some(owner))
         {
             return false;
         }
@@ -2475,18 +2659,18 @@ impl NativeApplication {
             return false;
         };
         self.reconcile_lsp();
-        let providers = self
-            .store
-            .documents()
-            .snapshot(input.document)
-            .ok()
-            .and_then(|snapshot| {
-                self.lsp
-                    .as_ref()
-                    .map(|lsp| lsp.automatic_formatting_providers(&project, &snapshot, &input.kind))
-            })
-            .unwrap_or_default();
-        match self.editor_formatting.begin_automatic(
+        let providers =
+            self.store
+                .documents()
+                .snapshot(input.document)
+                .ok()
+                .and_then(|snapshot| {
+                    self.editor_state.lsp.as_ref().map(|lsp| {
+                        lsp.automatic_formatting_providers(&project, &snapshot, &input.kind)
+                    })
+                })
+                .unwrap_or_default();
+        match self.editor_state.editor_formatting.begin_automatic(
             &self.store,
             project,
             source,
@@ -2497,11 +2681,11 @@ impl NativeApplication {
         ) {
             Ok(Some(request)) if request.native => true,
             Ok(Some(request)) => {
-                if let Some(lsp) = &self.lsp {
+                if let Some(lsp) = &self.editor_state.lsp {
                     if lsp.format_editor(request.clone()).is_ok() {
                         return true;
                     }
-                    self.editor_formatting.reject(&request);
+                    self.editor_state.editor_formatting.reject(&request);
                 }
                 false
             }
@@ -2514,16 +2698,17 @@ impl NativeApplication {
     }
 
     pub(crate) fn reconcile_lsp(&mut self) {
-        self.editor_clipboard
+        self.editor_state
+            .editor_clipboard
             .reconcile(&self.store, &self.services.state);
         if self.closing.is_some() || self.services.state.is_shutting_down() {
-            self.editor_clipboard.clear();
-            self.editor_formatting.clear();
-            self.editor_rename.clear();
-            self.editor_code_actions.clear();
+            self.editor_state.editor_clipboard.clear();
+            self.editor_state.editor_formatting.clear();
+            self.editor_state.editor_rename.clear();
+            self.editor_state.editor_code_actions.clear();
             return;
         }
-        self.lsp_diagnostics.retain_documents(
+        self.editor_state.lsp_diagnostics.retain_documents(
             self.store
                 .documents()
                 .snapshots()
@@ -2531,36 +2716,42 @@ impl NativeApplication {
                 .collect(),
         );
         let scopes = self.window_scopes();
-        let Some(lsp) = self.lsp.as_mut() else {
-            self.editor_formatting
+        let Some(lsp) = self.editor_state.lsp.as_mut() else {
+            self.editor_state
+                .editor_formatting
                 .reconcile(&self.store, |_| HashSet::new());
-            self.editor_rename.clear();
-            self.editor_code_actions.clear();
-            self.editor_symbols.retain(&HashSet::new());
-            self.editor_folding.retain(&HashSet::new());
+            self.editor_state.editor_rename.clear();
+            self.editor_state.editor_code_actions.clear();
+            self.editor_state.editor_symbols.retain(&HashSet::new());
+            self.editor_state.editor_folding.retain(&HashSet::new());
             return;
         };
-        self.editor_formatting.reconcile(&self.store, |request| {
-            if !request.enabled(&self.services.state.settings.read()) {
-                return HashSet::new();
-            }
-            lsp.formatting_request_providers(request)
-        });
+        self.editor_state
+            .editor_formatting
+            .reconcile(&self.store, |request| {
+                if !request.enabled(&self.services.state.settings.read()) {
+                    return HashSet::new();
+                }
+                lsp.formatting_request_providers(request)
+            });
         let rename_shell = self.controller.snapshot();
-        self.editor_rename.reconcile(&self.store, lsp, |request| {
-            self.store.views().get(request.owner).is_some_and(|owner| {
-                rename_shell
-                    .layouts
-                    .get(&request.project)
-                    .is_some_and(|layout| {
-                        taide_layout::service::all_roots(layout).any(|root| {
-                            taide_native_ui::snapshot::active_tab(root, &owner.key.pane)
-                                .is_some_and(|tab| tab.id == owner.key.tab)
+        self.editor_state
+            .editor_rename
+            .reconcile(&self.store, lsp, |request| {
+                self.store.views().get(request.owner).is_some_and(|owner| {
+                    rename_shell
+                        .layouts
+                        .get(&request.project)
+                        .is_some_and(|layout| {
+                            taide_layout::service::all_roots(layout).any(|root| {
+                                taide_native_ui::snapshot::active_tab(root, &owner.key.pane)
+                                    .is_some_and(|tab| tab.id == owner.key.tab)
+                            })
                         })
-                    })
-            })
-        });
-        self.editor_code_actions
+                })
+            });
+        self.editor_state
+            .editor_code_actions
             .reconcile(&self.store, lsp, |request| {
                 self.store.views().get(request.owner).is_some_and(|owner| {
                     rename_shell
@@ -2576,7 +2767,11 @@ impl NativeApplication {
                             })
                         })
                 }) && (request.source == request.owner
-                    || self.editor_locations.preview_owner(request.source) == Some(request.owner))
+                    || self
+                        .editor_state
+                        .editor_locations
+                        .preview_owner(request.source)
+                        == Some(request.owner))
             });
         if let Err(error) = lsp.reconcile_models(&mut self.store) {
             self.failure_log.warn(format!(
@@ -2606,9 +2801,9 @@ impl NativeApplication {
             .flat_map(|scope| crate::lsp::visible_files(&shell, scope))
             .collect();
         for (project, path) in visible {
-            if self.loading.contains(path)
-                || self.failed.contains_key(path)
-                || self.missing_drafts.contains_key(path)
+            if self.editor_state.loading.contains(path)
+                || self.editor_state.failed.contains_key(path)
+                || self.editor_state.missing_drafts.contains_key(path)
             {
                 continue;
             }
@@ -2626,14 +2821,14 @@ impl NativeApplication {
                     ));
                     continue;
                 }
-                if let Some(request) = self.editor_symbols.observe(
+                if let Some(request) = self.editor_state.editor_symbols.observe(
                     project,
                     snapshot.clone(),
                     lsp.symbol_providers(project, file.id),
                     Instant::now(),
                 ) && let Err(error) = lsp.document_symbols(request.clone())
                 {
-                    self.editor_symbols.failed(&request);
+                    self.editor_state.editor_symbols.failed(&request);
                     self.failure_log.warn(format!(
                         "native document symbols request failed: {:?}",
                         error.kind()
@@ -2641,14 +2836,14 @@ impl NativeApplication {
                 }
                 if taide_native_ui::presentation::editor_folding(snapshot.metadata.tier) {
                     fold_retained.insert((project.clone(), file.id));
-                    if let Some(request) = self.editor_folding.observe(
+                    if let Some(request) = self.editor_state.editor_folding.observe(
                         project,
                         snapshot,
                         lsp.symbol_providers(project, file.id),
                         Instant::now(),
                     ) && let Err(error) = lsp.syntax_folding(request.clone())
                     {
-                        self.editor_folding.failed(&request);
+                        self.editor_state.editor_folding.failed(&request);
                         self.failure_log.warn(format!(
                             "native syntax folding request failed: {:?}",
                             error.kind()
@@ -2657,7 +2852,11 @@ impl NativeApplication {
                 }
             }
         }
-        for (project, document) in self.editor_locations.preview_bindings(&self.store) {
+        for (project, document) in self
+            .editor_state
+            .editor_locations
+            .preview_bindings(&self.store)
+        {
             if retained.contains(&(project.clone(), document))
                 || !shell.projects.iter().any(|entry| entry.id == project)
             {
@@ -2693,28 +2892,33 @@ impl NativeApplication {
                 error.kind()
             ));
         }
-        self.editor_symbols.retain(&retained);
-        self.editor_folding.retain(&fold_retained);
+        self.editor_state.editor_symbols.retain(&retained);
+        self.editor_state.editor_folding.retain(&fold_retained);
     }
 
     pub(crate) fn clear_builtin_json(&mut self) {
-        self.editor_json.clear();
-        self.editor_json_validation.clear();
+        self.editor_state.editor_json.clear();
+        self.editor_state.editor_json_validation.clear();
         #[cfg(target_os = "macos")]
         {
             self.editor_state.typescript.clear();
-            self.editor_completion.typescript = None;
-            self.editor_formatting.typescript = None;
-            if let Some(lsp) = self.lsp.as_mut() {
+            self.editor_state.editor_completion.typescript = None;
+            self.editor_state.editor_formatting.typescript = None;
+            if let Some(lsp) = self.editor_state.lsp.as_mut() {
                 lsp.set_typescript(None);
             }
         }
         self.shell_state.welcome.clear();
-        self.lsp_diagnostics
+        self.editor_state
+            .lsp_diagnostics
             .retain_builtin(&self.store, HashSet::new());
-        self.problem_opens.clear();
-        self.editor_symbols.retain_builtin(&HashSet::new());
-        self.editor_folding.retain_builtin(&HashSet::new());
+        self.editor_state.problem_opens.clear();
+        self.editor_state
+            .editor_symbols
+            .retain_builtin(&HashSet::new());
+        self.editor_state
+            .editor_folding
+            .retain_builtin(&HashSet::new());
     }
 
     pub(crate) fn reconcile_builtin_json(&mut self, context: &egui::Context) {
@@ -2722,7 +2926,7 @@ impl NativeApplication {
             self.clear_builtin_json();
             return;
         }
-        for open in std::mem::take(&mut self.problem_opens) {
+        for open in std::mem::take(&mut self.editor_state.problem_opens) {
             let Ok(snapshot) = self.store.documents().snapshot(open.document) else {
                 continue;
             };
@@ -2799,16 +3003,17 @@ impl NativeApplication {
                 Err(error) => self.report(&editor_error(error)),
             }
         }
-        let diagnostics = self.editor_json_validation.tick(
+        let diagnostics = self.editor_state.editor_json_validation.tick(
             &self.store,
             &self.services.tasks,
             context,
             Instant::now(),
         );
-        let diagnostic_documents = self.editor_json_validation.documents();
+        let diagnostic_documents = self.editor_state.editor_json_validation.documents();
         #[cfg(target_os = "macos")]
         let (diagnostics, diagnostic_documents, typescript_symbols) = {
             let session_languages = self
+                .editor_state
                 .lsp
                 .as_ref()
                 .map(crate::lsp::LspBridge::session_language_ids)
@@ -2821,9 +3026,9 @@ impl NativeApplication {
                 Instant::now(),
             );
             let client = self.editor_state.typescript.client();
-            self.editor_completion.typescript = client.clone();
-            self.editor_formatting.typescript = client.clone();
-            if let Some(lsp) = self.lsp.as_mut() {
+            self.editor_state.editor_completion.typescript = client.clone();
+            self.editor_state.editor_formatting.typescript = client.clone();
+            if let Some(lsp) = self.editor_state.lsp.as_mut() {
                 lsp.set_typescript(client);
             }
             (
@@ -2838,7 +3043,8 @@ impl NativeApplication {
                 update.symbols,
             )
         };
-        self.lsp_diagnostics
+        self.editor_state
+            .lsp_diagnostics
             .retain_builtin(&self.store, diagnostic_documents);
         for (snapshot, result) in diagnostics {
             match result {
@@ -2862,37 +3068,48 @@ impl NativeApplication {
                         _ => String::new(),
                     };
                     if let Err(error) = self
+                        .editor_state
                         .lsp_diagnostics
                         .publish_builtin(&snapshot, markers, title)
                     {
-                        self.lsp_diagnostics.remove_builtin(snapshot.id);
+                        self.editor_state
+                            .lsp_diagnostics
+                            .remove_builtin(snapshot.id);
                         self.report(&editor_error(error));
                     }
                 }
                 Err(error) => {
-                    self.lsp_diagnostics.remove_builtin(snapshot.id);
+                    self.editor_state
+                        .lsp_diagnostics
+                        .remove_builtin(snapshot.id);
                     self.report(&editor_error(error));
                 }
             }
         }
-        let completed = self
-            .editor_json
-            .tick(&self.store, &self.services.tasks, context);
-        let symbol_documents = self.editor_json.symbol_documents();
+        let completed =
+            self.editor_state
+                .editor_json
+                .tick(&self.store, &self.services.tasks, context);
+        let symbol_documents = self.editor_state.editor_json.symbol_documents();
         #[cfg(target_os = "macos")]
         let symbol_documents = symbol_documents
             .into_iter()
             .chain(self.editor_state.typescript.symbol_documents())
             .collect::<HashSet<_>>();
-        self.editor_symbols.retain_builtin(&symbol_documents);
-        self.editor_folding
-            .retain_builtin(&self.editor_json.documents());
+        self.editor_state
+            .editor_symbols
+            .retain_builtin(&symbol_documents);
+        self.editor_state
+            .editor_folding
+            .retain_builtin(&self.editor_state.editor_json.documents());
         #[cfg(target_os = "macos")]
         for (snapshot, result) in typescript_symbols {
-            if let Err(error) =
-                result.and_then(|symbols| self.editor_symbols.install_builtin(&snapshot, symbols))
-            {
-                self.editor_symbols.fail_builtin(&snapshot);
+            if let Err(error) = result.and_then(|symbols| {
+                self.editor_state
+                    .editor_symbols
+                    .install_builtin(&snapshot, symbols)
+            }) {
+                self.editor_state.editor_symbols.fail_builtin(&snapshot);
                 self.report(&editor_error(error));
             }
         }
@@ -2900,16 +3117,21 @@ impl NativeApplication {
             match result {
                 Ok(models) => {
                     if let Some(symbols) = models.symbols
-                        && let Err(error) = self.editor_symbols.install_builtin(&snapshot, symbols)
+                        && let Err(error) = self
+                            .editor_state
+                            .editor_symbols
+                            .install_builtin(&snapshot, symbols)
                     {
-                        self.editor_symbols.fail_builtin(&snapshot);
+                        self.editor_state.editor_symbols.fail_builtin(&snapshot);
                         self.report(&editor_error(error));
                     }
-                    self.editor_folding.install_builtin(&snapshot, models.folds);
+                    self.editor_state
+                        .editor_folding
+                        .install_builtin(&snapshot, models.folds);
                 }
                 Err(error) => {
                     if symbol_documents.contains(&snapshot.id) {
-                        self.editor_symbols.fail_builtin(&snapshot);
+                        self.editor_state.editor_symbols.fail_builtin(&snapshot);
                     }
                     self.report(&editor_error(error));
                 }
@@ -2918,7 +3140,7 @@ impl NativeApplication {
     }
 
     pub(crate) fn dispatch_completion(&mut self, context: &egui::Context) {
-        for request in self.editor_completion.take_queued() {
+        for request in self.editor_state.editor_completion.take_queued() {
             let active = self
                 .services
                 .state
@@ -2930,19 +3152,27 @@ impl NativeApplication {
                         .is_some()
                 });
             if self.closing.is_some() || !active || !request.describes(&self.store) {
-                if self.editor_completion.is_current(&request) {
-                    self.editor_completion.close(request.source);
+                if self.editor_state.editor_completion.is_current(&request) {
+                    self.editor_state.editor_completion.close(request.source);
                 }
                 continue;
             }
-            let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                lsp.completion_providers(&request.project, &request.snapshot)
-            });
-            if self.editor_completion.retarget(&request, &providers) {
+            let providers = self
+                .editor_state
+                .lsp
+                .as_ref()
+                .map_or_else(HashSet::new, |lsp| {
+                    lsp.completion_providers(&request.project, &request.snapshot)
+                });
+            if self
+                .editor_state
+                .editor_completion
+                .retarget(&request, &providers)
+            {
                 continue;
             }
             let repaint = context.clone();
-            self.editor_completion.supply(
+            self.editor_state.editor_completion.supply(
                 &self.store,
                 &request,
                 self.settings_state.settings_views.snippet_catalog().files(),
@@ -2950,7 +3180,7 @@ impl NativeApplication {
                 Arc::new(move || repaint.request_repaint()),
             );
             if request.query_providers.is_empty() {
-                if let Err(error) = self.editor_completion.accept(
+                if let Err(error) = self.editor_state.editor_completion.accept(
                     &self.store,
                     &request,
                     providers,
@@ -2959,17 +3189,21 @@ impl NativeApplication {
                     self.failure_log
                         .warn(format!("native editor completion failed: {error:?}"));
                 }
-            } else if let Some(lsp) = &self.lsp
+            } else if let Some(lsp) = &self.editor_state.lsp
                 && let Err(error) = lsp.completion(request.clone())
             {
-                self.editor_completion.close(request.source);
+                self.editor_state.editor_completion.close(request.source);
                 self.failure_log.warn(format!(
                     "native completion request failed: {:?}",
                     error.kind()
                 ));
             }
         }
-        for request in self.editor_completion.take_clipboard_requests(&self.store) {
+        for request in self
+            .editor_state
+            .editor_completion
+            .take_clipboard_requests(&self.store)
+        {
             let active = self
                 .services
                 .state
@@ -2986,7 +3220,7 @@ impl NativeApplication {
                     request.clone(),
                 )))
             {
-                self.editor_completion.close(request.source);
+                self.editor_state.editor_completion.close(request.source);
             }
         }
     }
@@ -3027,7 +3261,7 @@ impl NativeApplication {
             None
         };
         let providers = HashSet::from([provider]);
-        let Ok(request) = self.editor_locations.begin(
+        let Ok(request) = self.editor_state.editor_locations.begin(
             project,
             &self.store,
             source,
@@ -3044,10 +3278,12 @@ impl NativeApplication {
                 targets: navigation.targets,
             }],
         };
-        let Ok(Some(model)) =
-            self.editor_locations
-                .accept(&request, &self.store, providers, Ok(response))
-        else {
+        let Ok(Some(model)) = self.editor_state.editor_locations.accept(
+            &request,
+            &self.store,
+            providers,
+            Ok(response),
+        ) else {
             return;
         };
         if request.mode == Mode::GoTo {
@@ -3055,13 +3291,16 @@ impl NativeApplication {
             return;
         }
         if same {
-            self.editor_locations.show(source);
+            self.editor_state.editor_locations.show(source);
             return;
         }
         let Some((revision, scope)) = self.request_window(&request) else {
             return;
         };
-        let Ok((source, token, cancelled)) = self.editor_locations.begin_open(&self.store, source)
+        let Ok((source, token, cancelled)) = self
+            .editor_state
+            .editor_locations
+            .begin_open(&self.store, source)
         else {
             return;
         };
@@ -3108,7 +3347,7 @@ impl NativeApplication {
             return;
         }
         if model.targets().is_empty() {
-            self.editor_locations.close(request.source);
+            self.editor_state.editor_locations.close(request.source);
             let word =
                 taide_native_editor::lsp::position_to_byte(&request.snapshot, request.position)
                     .and_then(|byte| {
@@ -3119,9 +3358,9 @@ impl NativeApplication {
                     .map(|word| word.to_string());
             let message = request.kind.no_result_message(word.as_deref());
             let messages = if request.source == request.owner {
-                &mut self.editor_state.message
+                &mut self.editor_state.surface.message
             } else {
-                &mut self.editor_locations.messages
+                &mut self.editor_state.editor_locations.messages
             };
             if let Err(error) = messages.open(&mut self.store, request.source, message) {
                 self.failure_log
@@ -3132,7 +3371,7 @@ impl NativeApplication {
         if request.source == request.owner
             && (request.mode == Mode::Peek || model.targets().len() > 1)
         {
-            self.editor_locations.show(request.source);
+            self.editor_state.editor_locations.show(request.source);
             return;
         }
         let Some(target) = model
@@ -3144,7 +3383,7 @@ impl NativeApplication {
                 "native symbol location not found: {:?}",
                 request.kind
             ));
-            self.editor_locations.close(request.source);
+            self.editor_state.editor_locations.close(request.source);
             return;
         };
         let same = crate::editor_locations::file_path(&target.uri).is_some_and(|path| {
@@ -3158,11 +3397,11 @@ impl NativeApplication {
                 Kind::Definition | Kind::Declaration | Kind::TypeDefinition
             )
         {
-            if let Some(lsp) = self.lsp.as_ref() {
+            if let Some(lsp) = self.editor_state.lsp.as_ref() {
                 let providers =
                     lsp.location_providers(&request.project, &request.snapshot, Kind::References);
                 if !providers.is_empty()
-                    && let Ok(next) = self.editor_locations.begin(
+                    && let Ok(next) = self.editor_state.editor_locations.begin(
                         request.project.clone(),
                         &self.store,
                         request.source,
@@ -3183,7 +3422,7 @@ impl NativeApplication {
             }
         }
         if same && request.mode != Mode::Aside {
-            if let Err(error) = self.editor_locations.navigate(
+            if let Err(error) = self.editor_state.editor_locations.navigate(
                 &mut self.store,
                 request.source,
                 &target,
@@ -3193,13 +3432,14 @@ impl NativeApplication {
                     "native symbol location navigation failed: {error:?}"
                 ));
             }
-            self.editor_locations.close(request.source);
+            self.editor_state.editor_locations.close(request.source);
             return;
         }
         if let Some((revision, scope)) = self.request_window(&request) {
             let viewport = request.viewport;
             let side = request.mode == Mode::Aside;
             if let Ok((source, token, cancelled)) = self
+                .editor_state
                 .editor_locations
                 .begin_open(&self.store, request.source)
             {
@@ -3226,6 +3466,7 @@ impl NativeApplication {
             && request.describes(&self.store)
             && (request.source == request.owner
                 || self
+                    .editor_state
                     .editor_locations
                     .preview_views()
                     .contains(&request.source))
@@ -3249,6 +3490,7 @@ impl NativeApplication {
             && request.describes(&self.store)
             && (request.source == request.owner
                 || self
+                    .editor_state
                     .editor_locations
                     .preview_views()
                     .contains(&request.source))
@@ -3266,13 +3508,19 @@ impl NativeApplication {
 
     pub(crate) fn poll_lsp(&mut self) {
         if let Some(bindings) = self
+            .editor_state
             .lsp
             .as_mut()
             .and_then(crate::lsp::LspBridge::diagnostic_bindings)
         {
-            self.lsp_diagnostics.reconcile(bindings);
+            self.editor_state.lsp_diagnostics.reconcile(bindings);
         }
-        while let Some(reply) = self.lsp.as_mut().and_then(crate::lsp::LspBridge::poll) {
+        while let Some(reply) = self
+            .editor_state
+            .lsp
+            .as_mut()
+            .and_then(crate::lsp::LspBridge::poll)
+        {
             match reply {
                 reply @ (crate::lsp::Reply::WorkspaceSymbols { .. }
                 | crate::lsp::Reply::ExplorerPasted(_)
@@ -3285,12 +3533,12 @@ impl NativeApplication {
                     let providers = request
                         .project
                         .as_ref()
-                        .zip(self.lsp.as_ref())
+                        .zip(self.editor_state.lsp.as_ref())
                         .map_or_else(HashSet::new, |(project, lsp)| {
                             lsp.selection_range_providers(project, &request.snapshot)
                         });
                     if self.is_current_selection_range_request(&request) {
-                        self.editor_selection_ranges.accept(
+                        self.editor_state.editor_selection_ranges.accept(
                             &self.store,
                             &request,
                             providers,
@@ -3299,11 +3547,15 @@ impl NativeApplication {
                     }
                 }
                 crate::lsp::Reply::CodeLenses { request, result } => {
-                    let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                        lsp.code_lens_providers(&request.project, &request.snapshot)
-                    });
+                    let providers = self
+                        .editor_state
+                        .lsp
+                        .as_ref()
+                        .map_or_else(HashSet::new, |lsp| {
+                            lsp.code_lens_providers(&request.project, &request.snapshot)
+                        });
                     if self.is_current_code_lens_request(&request) {
-                        self.editor_code_lenses.accept(
+                        self.editor_state.editor_code_lenses.accept(
                             &self.store,
                             &request,
                             providers,
@@ -3314,7 +3566,7 @@ impl NativeApplication {
                 }
                 crate::lsp::Reply::CodeLensResolved { request, result } => {
                     if self.is_current_code_lens_request(&request.request)
-                        && self.lsp.as_ref().is_some_and(|lsp| {
+                        && self.editor_state.lsp.as_ref().is_some_and(|lsp| {
                             lsp.code_lens_providers(
                                 &request.request.project,
                                 &request.request.snapshot,
@@ -3322,20 +3574,26 @@ impl NativeApplication {
                             .contains(&request.provider)
                         })
                     {
-                        self.editor_code_lenses
-                            .resolved(&self.store, &request, result);
+                        self.editor_state.editor_code_lenses.resolved(
+                            &self.store,
+                            &request,
+                            result,
+                        );
                     }
                 }
                 crate::lsp::Reply::CodeLensExecuted { request, result } => {
                     if self.is_current_code_lens_request(&request.request)
-                        && self.lsp.as_ref().is_some_and(|lsp| {
+                        && self.editor_state.lsp.as_ref().is_some_and(|lsp| {
                             lsp.code_lens_providers(
                                 &request.request.project,
                                 &request.request.snapshot,
                             )
                             .contains(&request.provider)
                         })
-                        && self.editor_code_lenses.executed(&self.store, &request)
+                        && self
+                            .editor_state
+                            .editor_code_lenses
+                            .executed(&self.store, &request)
                     {
                         match result {
                             Ok(Some(navigation)) => self.consume_editor_command_navigation(
@@ -3353,11 +3611,14 @@ impl NativeApplication {
                     }
                 }
                 crate::lsp::Reply::CodeLensRefresh { project, provider } => {
-                    self.editor_code_lenses
-                        .refresh(&project, provider, Instant::now());
+                    self.editor_state.editor_code_lenses.refresh(
+                        &project,
+                        provider,
+                        Instant::now(),
+                    );
                 }
                 crate::lsp::Reply::SemanticTokens { request, result } => {
-                    self.editor_state.semantic.accept(
+                    self.editor_state.surface.semantic.accept(
                         &self.store,
                         &request,
                         result,
@@ -3366,15 +3627,21 @@ impl NativeApplication {
                 }
                 crate::lsp::Reply::SemanticTokensRefresh { project, provider } => {
                     self.editor_state
+                        .surface
                         .semantic
                         .refresh(&project, provider, Instant::now());
                 }
                 crate::lsp::Reply::InlayHints { request, result } => {
-                    let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                        lsp.inlay_hint_providers(&request.project, &request.snapshot)
-                    });
+                    let providers = self
+                        .editor_state
+                        .lsp
+                        .as_ref()
+                        .map_or_else(HashSet::new, |lsp| {
+                            lsp.inlay_hint_providers(&request.project, &request.snapshot)
+                        });
                     let active = (request.source == request.owner
                         || self
+                            .editor_state
                             .editor_locations
                             .preview_views()
                             .contains(&request.source))
@@ -3389,17 +3656,21 @@ impl NativeApplication {
                                     .is_some()
                             });
                     if active && self.closing.is_none() {
-                        self.editor_inlay_hints
-                            .accept(&self.store, &request, providers, result);
+                        self.editor_state.editor_inlay_hints.accept(
+                            &self.store,
+                            &request,
+                            providers,
+                            result,
+                        );
                     } else {
-                        self.editor_inlay_hints.reject(&request);
+                        self.editor_state.editor_inlay_hints.reject(&request);
                     }
                 }
                 crate::lsp::Reply::Highlights { request, result } => {
                     let providers = request
                         .project
                         .as_ref()
-                        .zip(self.lsp.as_ref())
+                        .zip(self.editor_state.lsp.as_ref())
                         .map_or_else(HashSet::new, |(project, lsp)| {
                             lsp.highlight_providers(project, &request.snapshot)
                         });
@@ -3415,16 +3686,24 @@ impl NativeApplication {
                             })
                     });
                     if active && self.closing.is_none() {
-                        self.editor_highlights
-                            .accept(&self.store, &request, providers, result);
+                        self.editor_state.editor_highlights.accept(
+                            &self.store,
+                            &request,
+                            providers,
+                            result,
+                        );
                     } else {
-                        self.editor_highlights.reject(&request);
+                        self.editor_state.editor_highlights.reject(&request);
                     }
                 }
                 crate::lsp::Reply::Completion { request, result } => {
-                    let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                        lsp.completion_providers(&request.project, &request.snapshot)
-                    });
+                    let providers = self
+                        .editor_state
+                        .lsp
+                        .as_ref()
+                        .map_or_else(HashSet::new, |lsp| {
+                            lsp.completion_providers(&request.project, &request.snapshot)
+                        });
                     let active = self
                         .services
                         .state
@@ -3436,20 +3715,22 @@ impl NativeApplication {
                                 .is_some()
                         });
                     if active && self.closing.is_none() {
-                        if let Err(error) =
-                            self.editor_completion
-                                .accept(&self.store, &request, providers, result)
-                        {
+                        if let Err(error) = self.editor_state.editor_completion.accept(
+                            &self.store,
+                            &request,
+                            providers,
+                            result,
+                        ) {
                             self.failure_log
                                 .warn(format!("native editor completion failed: {error:?}"));
                         }
-                    } else if self.editor_completion.is_current(&request) {
-                        self.editor_completion.close(request.source);
+                    } else if self.editor_state.editor_completion.is_current(&request) {
+                        self.editor_state.editor_completion.close(request.source);
                     }
                 }
                 crate::lsp::Reply::Documentation { request, result } => {
                     let providers = crate::editor_documentation::providers(
-                        self.lsp.as_ref(),
+                        self.editor_state.lsp.as_ref(),
                         &request.project,
                         &request.snapshot,
                         request.kind,
@@ -3465,7 +3746,7 @@ impl NativeApplication {
                                 .is_some()
                         });
                     if active && self.closing.is_none() {
-                        if let Err(error) = self.editor_documentation.accept(
+                        if let Err(error) = self.editor_state.editor_documentation.accept(
                             &self.store,
                             &request,
                             providers,
@@ -3474,15 +3755,24 @@ impl NativeApplication {
                             self.failure_log
                                 .warn(format!("native editor documentation failed: {error:?}"));
                         }
-                    } else if self.editor_documentation.is_current(&request) {
-                        self.editor_documentation
+                    } else if self.editor_state.editor_documentation.is_current(&request) {
+                        self.editor_state
+                            .editor_documentation
                             .close(request.source, request.kind);
                     }
                 }
                 crate::lsp::Reply::SymbolLocations { request, result } => {
-                    let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                        lsp.location_providers(&request.project, &request.snapshot, request.kind)
-                    });
+                    let providers =
+                        self.editor_state
+                            .lsp
+                            .as_ref()
+                            .map_or_else(HashSet::new, |lsp| {
+                                lsp.location_providers(
+                                    &request.project,
+                                    &request.snapshot,
+                                    request.kind,
+                                )
+                            });
                     let active = self
                         .services
                         .state
@@ -3494,10 +3784,12 @@ impl NativeApplication {
                                 .is_some()
                         });
                     if active && self.closing.is_none() {
-                        match self
-                            .editor_locations
-                            .accept(&request, &self.store, providers, result)
-                        {
+                        match self.editor_state.editor_locations.accept(
+                            &request,
+                            &self.store,
+                            providers,
+                            result,
+                        ) {
                             Ok(Some(model)) => self.consume_location_model(request, model),
                             Ok(None) => {}
                             Err(error) => self
@@ -3505,24 +3797,34 @@ impl NativeApplication {
                                 .warn(format!("native symbol locations failed: {error:?}")),
                         }
                     } else {
-                        self.editor_locations.close_request(&request);
+                        self.editor_state.editor_locations.close_request(&request);
                     }
                 }
                 crate::lsp::Reply::SyntaxFolding { request, result } => {
                     if let Ok(current) = self.store.documents().snapshot(request.snapshot.id) {
-                        let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                            lsp.symbol_providers(&request.project, current.id)
-                        });
-                        self.editor_folding
+                        let providers = self
+                            .editor_state
+                            .lsp
+                            .as_ref()
+                            .map_or_else(HashSet::new, |lsp| {
+                                lsp.symbol_providers(&request.project, current.id)
+                            });
+                        self.editor_state
+                            .editor_folding
                             .accept(&request, &current, providers, result);
                     }
                 }
                 crate::lsp::Reply::DocumentSymbols { request, result } => {
                     if let Ok(current) = self.store.documents().snapshot(request.snapshot.id) {
-                        let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                            lsp.symbol_providers(&request.project, current.id)
-                        });
+                        let providers = self
+                            .editor_state
+                            .lsp
+                            .as_ref()
+                            .map_or_else(HashSet::new, |lsp| {
+                                lsp.symbol_providers(&request.project, current.id)
+                            });
                         if let Err(error) = self
+                            .editor_state
                             .editor_symbols
                             .accept(&request, &current, providers, result)
                         {
@@ -3534,10 +3836,10 @@ impl NativeApplication {
                 crate::lsp::Reply::RenamePrepare(event) => {
                     let result = if self.closing.is_some()
                         || self.workspace_busy()
-                        || self.pending_tab_close.is_some()
-                        || self.pending_disk_choice.is_some()
-                        || self.saving_missing_draft.is_some()
-                        || self.saving_untitled.is_some()
+                        || self.editor_state.pending_tab_close.is_some()
+                        || self.editor_state.pending_disk_choice.is_some()
+                        || self.editor_state.saving_missing_draft.is_some()
+                        || self.editor_state.saving_untitled.is_some()
                         || !event.activity.is_active()
                     {
                         Err(AppError::Forbidden(
@@ -3552,7 +3854,7 @@ impl NativeApplication {
                         crate::workspace_rename::prepare_documents(&self.store, &event.from, &paths)
                     };
                     if let Ok(documents) = &result {
-                        self.workspace_activity = Some(event.activity);
+                        self.editor_state.workspace_activity = Some(event.activity);
                         let mut suspended = documents
                             .iter()
                             .map(|document| document.snapshot.id)
@@ -3603,28 +3905,39 @@ impl NativeApplication {
                             }
                         }
                         self.files.extend(moved_files);
-                        self.loading
+                        self.editor_state
+                            .loading
                             .retain(|path| !std::path::Path::new(path).starts_with(&event.from));
-                        self.failed
+                        self.editor_state
+                            .failed
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.from));
-                        self.loading_file_tabs
+                        self.editor_state
+                            .loading_file_tabs
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.from));
-                        self.missing_drafts
+                        self.editor_state
+                            .missing_drafts
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.from));
-                        self.missing_drafts.extend(event.survivor_drafts);
+                        self.editor_state
+                            .missing_drafts
+                            .extend(event.survivor_drafts);
                         for document in displaced.keys() {
-                            self.persistence.settled(*document);
-                            self.last_edited_views.remove(document);
-                            self.lsp_diagnostics.remove_document(*document);
-                            self.observing_files.remove(document);
-                            self.pending_file_observations.remove(document);
+                            self.editor_state.persistence.settled(*document);
+                            self.editor_state.last_edited_views.remove(document);
+                            self.editor_state.lsp_diagnostics.remove_document(*document);
+                            self.editor_state.observing_files.remove(document);
+                            self.editor_state.pending_file_observations.remove(document);
                         }
                         for document in documents {
-                            self.observing_files.remove(&document.id);
-                            self.pending_file_observations.remove(&document.id);
-                            self.lsp_diagnostics.remove_document(document.id);
+                            self.editor_state.observing_files.remove(&document.id);
+                            self.editor_state
+                                .pending_file_observations
+                                .remove(&document.id);
+                            self.editor_state
+                                .lsp_diagnostics
+                                .remove_document(document.id);
                             for view in self.store.views().for_document(document.id) {
-                                self.pending_dirty
+                                self.editor_state
+                                    .pending_dirty
                                     .insert(view.key.tab.clone(), document.dirty);
                             }
                         }
@@ -3637,10 +3950,10 @@ impl NativeApplication {
                 crate::lsp::Reply::DeletePrepare(event) => {
                     let result = if self.closing.is_some()
                         || self.workspace_busy()
-                        || self.pending_tab_close.is_some()
-                        || self.pending_disk_choice.is_some()
-                        || self.saving_missing_draft.is_some()
-                        || self.saving_untitled.is_some()
+                        || self.editor_state.pending_tab_close.is_some()
+                        || self.editor_state.pending_disk_choice.is_some()
+                        || self.editor_state.saving_missing_draft.is_some()
+                        || self.editor_state.saving_untitled.is_some()
                         || !event.activity.is_active()
                     {
                         Err(AppError::Forbidden(
@@ -3660,7 +3973,7 @@ impl NativeApplication {
                         )
                     };
                     if let Ok(documents) = &result {
-                        self.workspace_activity = Some(event.activity);
+                        self.editor_state.workspace_activity = Some(event.activity);
                         self.suspend_workspace_documents(
                             documents.iter().map(|document| document.id).collect(),
                         );
@@ -3671,10 +3984,10 @@ impl NativeApplication {
                 | crate::lsp::Reply::ExplorerMovePrepare(event) => {
                     let result = if self.closing.is_some()
                         || self.workspace_busy()
-                        || self.pending_tab_close.is_some()
-                        || self.pending_disk_choice.is_some()
-                        || self.saving_missing_draft.is_some()
-                        || self.saving_untitled.is_some()
+                        || self.editor_state.pending_tab_close.is_some()
+                        || self.editor_state.pending_disk_choice.is_some()
+                        || self.editor_state.saving_missing_draft.is_some()
+                        || self.editor_state.saving_untitled.is_some()
                         || !event.activity.is_active()
                     {
                         Err(AppError::Forbidden(
@@ -3694,7 +4007,7 @@ impl NativeApplication {
                         ))
                     };
                     if let Ok(documents) = &result {
-                        self.workspace_activity = Some(event.activity);
+                        self.editor_state.workspace_activity = Some(event.activity);
                         self.suspend_workspace_documents(
                             documents.iter().map(|document| document.id).collect(),
                         );
@@ -3703,7 +4016,8 @@ impl NativeApplication {
                 }
                 crate::lsp::Reply::ExplorerDeleted(event)
                 | crate::lsp::Reply::ExplorerMoved(event) => {
-                    self.deleted_documents
+                    self.editor_state
+                        .deleted_documents
                         .extend(event.documents.iter().map(|document| document.id));
                     let retained = self
                         .files
@@ -3720,22 +4034,26 @@ impl NativeApplication {
                         self.files
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.path));
                         for document in released {
-                            self.deleted_documents.remove(document);
-                            self.persistence.settled(*document);
-                            self.last_edited_views.remove(document);
-                            self.lsp_diagnostics.remove_document(*document);
-                            self.observing_files.remove(document);
-                            self.pending_file_observations.remove(document);
+                            self.editor_state.deleted_documents.remove(document);
+                            self.editor_state.persistence.settled(*document);
+                            self.editor_state.last_edited_views.remove(document);
+                            self.editor_state.lsp_diagnostics.remove_document(*document);
+                            self.editor_state.observing_files.remove(document);
+                            self.editor_state.pending_file_observations.remove(document);
                         }
-                        self.loading
+                        self.editor_state
+                            .loading
                             .retain(|path| !std::path::Path::new(path).starts_with(&event.path));
-                        self.failed
+                        self.editor_state
+                            .failed
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.path));
-                        self.loading_file_tabs
+                        self.editor_state
+                            .loading_file_tabs
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.path));
-                        self.missing_drafts
+                        self.editor_state
+                            .missing_drafts
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.path));
-                        self.missing_drafts.extend(event.drafts);
+                        self.editor_state.missing_drafts.extend(event.drafts);
                         let tabs = event
                             .layouts
                             .values()
@@ -3743,8 +4061,12 @@ impl NativeApplication {
                             .flat_map(crate::tabs::tabs_in)
                             .map(|tab| tab.id.clone())
                             .collect::<HashSet<_>>();
-                        self.pending_dirty.retain(|tab, _| tabs.contains(tab));
-                        self.restore_notices.retain(|tab, _| tabs.contains(tab));
+                        self.editor_state
+                            .pending_dirty
+                            .retain(|tab, _| tabs.contains(tab));
+                        self.editor_state
+                            .restore_notices
+                            .retain(|tab, _| tabs.contains(tab));
                         self.controller.apply_layouts(event.layouts);
                         self.reconcile_lsp();
                     }
@@ -3766,19 +4088,23 @@ impl NativeApplication {
                         self.files
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.path));
                         for document in released {
-                            self.persistence.settled(*document);
-                            self.last_edited_views.remove(document);
-                            self.lsp_diagnostics.remove_document(*document);
-                            self.observing_files.remove(document);
-                            self.pending_file_observations.remove(document);
+                            self.editor_state.persistence.settled(*document);
+                            self.editor_state.last_edited_views.remove(document);
+                            self.editor_state.lsp_diagnostics.remove_document(*document);
+                            self.editor_state.observing_files.remove(document);
+                            self.editor_state.pending_file_observations.remove(document);
                         }
-                        self.loading
+                        self.editor_state
+                            .loading
                             .retain(|path| !std::path::Path::new(path).starts_with(&event.path));
-                        self.failed
+                        self.editor_state
+                            .failed
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.path));
-                        self.loading_file_tabs
+                        self.editor_state
+                            .loading_file_tabs
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.path));
-                        self.missing_drafts
+                        self.editor_state
+                            .missing_drafts
                             .retain(|path, _| !std::path::Path::new(path).starts_with(&event.path));
                         let tabs = event
                             .layouts
@@ -3787,8 +4113,12 @@ impl NativeApplication {
                             .flat_map(crate::tabs::tabs_in)
                             .map(|tab| tab.id.clone())
                             .collect::<HashSet<_>>();
-                        self.pending_dirty.retain(|tab, _| tabs.contains(tab));
-                        self.restore_notices.retain(|tab, _| tabs.contains(tab));
+                        self.editor_state
+                            .pending_dirty
+                            .retain(|tab, _| tabs.contains(tab));
+                        self.editor_state
+                            .restore_notices
+                            .retain(|tab, _| tabs.contains(tab));
                         self.controller.apply_layouts(event.layouts);
                         self.reconcile_lsp();
                     }
@@ -3811,7 +4141,7 @@ impl NativeApplication {
                     for document in outcome.changed {
                         if let Ok(snapshot) = self.store.documents().snapshot(document) {
                             let mirror = self.draft_project(document).is_some();
-                            self.persistence.changed(
+                            self.editor_state.persistence.changed(
                                 document,
                                 snapshot.revision,
                                 Instant::now(),
@@ -3819,7 +4149,8 @@ impl NativeApplication {
                                 Duration::ZERO,
                             );
                             for view in self.store.views().for_document(document) {
-                                self.pending_dirty
+                                self.editor_state
+                                    .pending_dirty
                                     .insert(view.key.tab.clone(), snapshot.dirty);
                             }
                         }
@@ -3843,27 +4174,32 @@ impl NativeApplication {
                     diagnostics,
                 } => {
                     if let Some(bindings) = self
+                        .editor_state
                         .lsp
                         .as_mut()
                         .and_then(crate::lsp::LspBridge::diagnostic_bindings)
                     {
-                        self.lsp_diagnostics.reconcile(bindings);
+                        self.editor_state.lsp_diagnostics.reconcile(bindings);
                     }
                     if let Ok(snapshot) = self.store.documents().snapshot(document)
                         && snapshot.revision == revision
                     {
-                        self.lsp_diagnostics
-                            .publish(owner, &snapshot, diagnostics.diagnostics);
+                        self.editor_state.lsp_diagnostics.publish(
+                            owner,
+                            &snapshot,
+                            diagnostics.diagnostics,
+                        );
                     }
                 }
                 crate::lsp::Reply::EditorFormatted { request, result } => {
                     let providers = self
+                        .editor_state
                         .lsp
                         .as_ref()
                         .filter(|_| request.enabled(&self.services.state.settings.read()))
                         .map(|lsp| lsp.formatting_request_providers(&request))
                         .unwrap_or_default();
-                    match self.editor_formatting.accept(
+                    match self.editor_state.editor_formatting.accept(
                         &mut self.store,
                         &request,
                         providers,
@@ -3890,14 +4226,14 @@ impl NativeApplication {
         >,
     ) {
         let document = snapshot.id;
-        let Some(mut pending) = self.pending_format_saves.remove(&document) else {
+        let Some(mut pending) = self.editor_state.pending_format_saves.remove(&document) else {
             return;
         };
         if !pending.epoch.is_current() {
             if pending.untitled.is_some() {
-                self.saving_untitled = None;
+                self.editor_state.saving_untitled = None;
             }
-            self.persistence.submission_failed(document);
+            self.editor_state.persistence.submission_failed(document);
             return;
         }
         let should_format = self.services.state.settings.read().format_on_save;
@@ -3919,7 +4255,7 @@ impl NativeApplication {
                     Ok(true) => {
                         if let Ok(current) = self.store.documents().snapshot(document) {
                             let mirror = self.draft_project(document).is_some();
-                            self.persistence.changed(
+                            self.editor_state.persistence.changed(
                                 document,
                                 current.revision,
                                 Instant::now(),
@@ -3927,7 +4263,9 @@ impl NativeApplication {
                                 Duration::ZERO,
                             );
                             for view in self.store.views().for_document(document) {
-                                self.pending_dirty.insert(view.key.tab.clone(), true);
+                                self.editor_state
+                                    .pending_dirty
+                                    .insert(view.key.tab.clone(), true);
                             }
                         }
                     }
@@ -3941,7 +4279,9 @@ impl NativeApplication {
             Ok(None) | Err(taide_lsp::native::Failure::StaleRevision) => {}
             Err(error) => log::warn!("native save formatter failed: {error:?}"),
         }
-        self.resumed_save_epochs.insert(document, pending.epoch);
+        self.editor_state
+            .resumed_save_epochs
+            .insert(document, pending.epoch);
         match self.store.save_snapshot(document) {
             Ok(snapshot) => {
                 let command = if let Some(tab) = pending.untitled.clone() {
@@ -3963,10 +4303,10 @@ impl NativeApplication {
                 };
                 if !self.submit(command) {
                     if pending.untitled.is_some() {
-                        self.saving_untitled = None;
+                        self.editor_state.saving_untitled = None;
                     }
-                    self.persistence.submission_failed(document);
-                    if let Some(close) = self.pending_tab_close.as_mut()
+                    self.editor_state.persistence.submission_failed(document);
+                    if let Some(close) = self.editor_state.pending_tab_close.as_mut()
                         && matches!(close.phase, TabClosePhase::Saving(Some(id)) if id == document)
                     {
                         close.phase = TabClosePhase::Confirm;
@@ -3974,13 +4314,13 @@ impl NativeApplication {
                 }
             }
             Err(error) => {
-                self.resumed_save_epochs.remove(&document);
+                self.editor_state.resumed_save_epochs.remove(&document);
                 if pending.untitled.is_some() {
-                    self.saving_untitled = None;
+                    self.editor_state.saving_untitled = None;
                 }
-                self.persistence.submission_failed(document);
+                self.editor_state.persistence.submission_failed(document);
                 self.report_save_failure(error, pending.auto_save);
-                if let Some(close) = self.pending_tab_close.as_mut()
+                if let Some(close) = self.editor_state.pending_tab_close.as_mut()
                     && matches!(close.phase, TabClosePhase::Saving(Some(id)) if id == document)
                 {
                     close.phase = TabClosePhase::Confirm;
@@ -3990,19 +4330,20 @@ impl NativeApplication {
     }
 
     pub(crate) fn workspace_busy(&self) -> bool {
-        self.workspace_activity
+        self.editor_state
+            .workspace_activity
             .as_ref()
             .is_some_and(crate::workspace_activity::Activity::is_active)
     }
 
     fn suspend_workspace_documents(&mut self, documents: HashSet<DocumentId>) {
         for document in documents {
-            self.workspace_suspended.insert(document);
-            self.persistence.settled(document);
-            if let Some(pending) = self.pending_format_saves.remove(&document) {
+            self.editor_state.workspace_suspended.insert(document);
+            self.editor_state.persistence.settled(document);
+            if let Some(pending) = self.editor_state.pending_format_saves.remove(&document) {
                 pending.epoch.invalidate();
             }
-            if let Some(epoch) = self.resumed_save_epochs.remove(&document) {
+            if let Some(epoch) = self.editor_state.resumed_save_epochs.remove(&document) {
                 epoch.invalidate();
             }
         }
@@ -4066,12 +4407,14 @@ impl NativeApplication {
                         ClipboardOperation::Copy(text)
                     }
                 };
-                let clipboard = self.editor_clipboard.begin(request, operation);
+                let clipboard = self.editor_state.editor_clipboard.begin(request, operation);
                 let submitted = self.submit(HostCommand::Editor(Command::EditorClipboard(
                     clipboard.clone(),
                 )));
                 if !submitted {
-                    self.editor_clipboard.finish(&clipboard, &self.store);
+                    self.editor_state
+                        .editor_clipboard
+                        .finish(&clipboard, &self.store);
                 }
                 Ok(submitted)
             }
@@ -4174,7 +4517,9 @@ impl NativeApplication {
                     Some(Execution::Native(Run::EditDocument(DocumentEdit::Location(
                         taide_native_editor::symbol_locations::Command::Request { kind, mode },
                     )))) => {
-                        let Some((project, lsp)) = request.project.zip(self.lsp.as_ref()) else {
+                        let Some((project, lsp)) =
+                            request.project.zip(self.editor_state.lsp.as_ref())
+                        else {
                             return Ok(false);
                         };
                         let providers = lsp.location_providers(&project, &snapshot, kind);
@@ -4183,6 +4528,7 @@ impl NativeApplication {
                         }
                         if mode == taide_native_editor::symbol_locations::Mode::Peek
                             && self
+                                .editor_state
                                 .editor_locations
                                 .current(source)
                                 .is_some_and(|session| {
@@ -4191,17 +4537,19 @@ impl NativeApplication {
                                         && session.request.selection == view.selection
                                 })
                         {
-                            self.editor_locations.close(source);
+                            self.editor_state.editor_locations.close(source);
                             return Ok(true);
                         }
                         let mut location = self
+                            .editor_state
                             .editor_locations
                             .begin(project, &self.store, source, kind, mode, providers, None)
                             .map_err(editor_error)?;
-                        self.editor_locations
+                        self.editor_state
+                            .editor_locations
                             .set_viewport(&mut location, request.invocation.session.viewport);
                         if lsp.symbol_locations(location.clone()).is_err() {
-                            self.editor_locations.close_request(&location);
+                            self.editor_state.editor_locations.close_request(&location);
                             return Ok(false);
                         }
                         return Ok(true);
@@ -4291,7 +4639,9 @@ impl NativeApplication {
             }
         };
         if changed {
-            self.editor_menu_changes.insert(snapshot.id, source);
+            self.editor_state
+                .editor_menu_changes
+                .insert(snapshot.id, source);
             let current = self
                 .store
                 .documents()
@@ -4309,7 +4659,7 @@ impl NativeApplication {
                         .collect()
                 };
             for tab in tabs {
-                self.pending_dirty.insert(tab, current.dirty);
+                self.editor_state.pending_dirty.insert(tab, current.dirty);
             }
             if let Some(project) = &request.target.project {
                 if let Some(input) = formatting {
@@ -4327,7 +4677,7 @@ impl NativeApplication {
     }
 
     pub(crate) fn flush_dirty(&mut self) -> bool {
-        let queued = std::mem::take(&mut self.editor_terminal_writes);
+        let queued = std::mem::take(&mut self.editor_state.editor_terminal_writes);
         for delivery in queued {
             if self.closing.is_some() {
                 continue;
@@ -4338,17 +4688,18 @@ impl NativeApplication {
             if self.has_terminal_agent_session(&id) {
                 self.submit(HostCommand::Editor(Command::WriteEditorText(delivery)));
             } else {
-                self.editor_terminal_writes.push(delivery);
+                self.editor_state.editor_terminal_writes.push(delivery);
             }
         }
         let pending: Vec<_> = self
+            .editor_state
             .pending_dirty
             .iter()
             .map(|(tab, dirty)| (tab.clone(), *dirty))
             .collect();
         for (tab, dirty) in pending {
             if !self.has_layout_tab(&tab) {
-                self.pending_dirty.remove(&tab);
+                self.editor_state.pending_dirty.remove(&tab);
                 continue;
             }
             let result = self
@@ -4365,7 +4716,7 @@ impl NativeApplication {
                 self.report_once(&error);
                 return false;
             }
-            self.pending_dirty.remove(&tab);
+            self.editor_state.pending_dirty.remove(&tab);
         }
         true
     }
@@ -4378,7 +4729,8 @@ impl NativeApplication {
     }
 
     pub(crate) fn capture_view_states(&mut self) -> crate::editor_view_state_sync::Captures {
-        self.editor_view_state
+        self.editor_state
+            .editor_view_state
             .capture(
                 &self.store,
                 &self.services.state.layouts.read(),
@@ -4389,14 +4741,14 @@ impl NativeApplication {
     }
 
     pub(crate) fn fulfill_view_states(&mut self) {
-        if self.view_state_flush.has_pending() {
+        if self.editor_state.view_state_flush.has_pending() {
             let captured = self.capture_view_states();
-            self.view_state_flush.publish(captured);
+            self.editor_state.view_state_flush.publish(captured);
         }
     }
 
     pub(crate) fn request_tab_close(&mut self, tab: TabId) {
-        if self.pending_tab_close.is_some() {
+        if self.editor_state.pending_tab_close.is_some() {
             return;
         }
         let snapshot = self.controller.snapshot();
@@ -4426,7 +4778,7 @@ impl NativeApplication {
             return;
         }
         let dirty = self.is_dirty_close_tab(&tab);
-        self.pending_tab_close = Some(PendingTabClose {
+        self.editor_state.pending_tab_close = Some(PendingTabClose {
             tab,
             approved_discard: None,
             batch: None,
@@ -4441,7 +4793,7 @@ impl NativeApplication {
 
     fn is_dirty_close_tab(&self, tab: &Tab) -> bool {
         if let TabKind::File { path } = &tab.kind {
-            self.missing_drafts.contains_key(path)
+            self.editor_state.missing_drafts.contains_key(path)
                 || self
                     .files
                     .get(path)
@@ -4460,7 +4812,7 @@ impl NativeApplication {
     }
 
     pub(crate) fn request_close_tabs(&mut self, ids: Vec<TabId>) {
-        if self.pending_tab_close.is_some() {
+        if self.editor_state.pending_tab_close.is_some() {
             return;
         }
         let snapshot = self.controller.snapshot();
@@ -4505,7 +4857,7 @@ impl NativeApplication {
                 None,
             ),
         };
-        self.pending_tab_close = Some(PendingTabClose {
+        self.editor_state.pending_tab_close = Some(PendingTabClose {
             tab,
             phase,
             approved_discard,
@@ -4516,11 +4868,12 @@ impl NativeApplication {
 
     fn cancel_failed_batch_prepare(&mut self) {
         if self
+            .editor_state
             .pending_tab_close
             .as_ref()
             .is_some_and(PendingTabClose::failed_batch_prepare)
         {
-            self.pending_tab_close = None;
+            self.editor_state.pending_tab_close = None;
         }
     }
 
@@ -4590,11 +4943,11 @@ impl NativeApplication {
                     self.store.release_document(id).map_err(editor_error)?;
                 }
                 self.untitled.remove(&closed.tab.id);
-                self.persistence.settled(id);
-                self.last_edited_views.remove(&id);
+                self.editor_state.persistence.settled(id);
+                self.editor_state.last_edited_views.remove(&id);
             }
-            self.untitled_failed.remove(&closed.tab.id);
-            self.untitled_loading.remove(&closed.tab.id);
+            self.editor_state.untitled_failed.remove(&closed.tab.id);
+            self.editor_state.untitled_loading.remove(&closed.tab.id);
             return Ok(());
         }
         let TabKind::File { path } = &closed.tab.kind else {
@@ -4603,18 +4956,20 @@ impl NativeApplication {
         self.release_preview_tab(&closed, path);
         if !closed.has_remaining_file {
             let source = self
+                .editor_state
                 .missing_drafts
                 .get(path)
                 .map(|draft| draft.canonical.clone());
             if let Some(source) = source {
-                self.missing_drafts
+                self.editor_state
+                    .missing_drafts
                     .retain(|_, draft| draft.canonical != source);
             }
         }
         let Some(file) = self.files.get(path) else {
             if !closed.has_remaining_file {
-                self.failed.remove(path);
-                self.refused.remove(path);
+                self.editor_state.failed.remove(path);
+                self.editor_state.refused.remove(path);
             }
             return Ok(());
         };
@@ -4651,15 +5006,15 @@ impl NativeApplication {
                 .map_err(editor_error)?;
         }
         self.files.retain(|_, file| file.id != document);
-        self.persistence.settled(document);
-        self.last_edited_views.remove(&document);
-        self.failed.remove(path);
+        self.editor_state.persistence.settled(document);
+        self.editor_state.last_edited_views.remove(&document);
+        self.editor_state.failed.remove(path);
         Ok(())
     }
 
     pub(crate) fn tab_close_dialog(&mut self, context: &egui::Context, frame: &eframe::Frame) {
         self.cancel_failed_batch_prepare();
-        let Some(pending) = self.pending_tab_close.as_ref() else {
+        let Some(pending) = self.editor_state.pending_tab_close.as_ref() else {
             return;
         };
         let tab = pending.tab.clone();
@@ -4687,7 +5042,7 @@ impl NativeApplication {
         } else {
             None
         };
-        if let Some(pending) = self.pending_tab_close.as_mut() {
+        if let Some(pending) = self.editor_state.pending_tab_close.as_mut() {
             pending.automatic_choice = None;
         }
         if matches!(
@@ -4696,12 +5051,14 @@ impl NativeApplication {
                 crate::close_dialog::CloseChoice::Save | crate::close_dialog::CloseChoice::Discard
             )
         ) && self
+            .editor_state
             .pending_tab_close
             .as_ref()
             .and_then(|pending| pending.batch.as_ref())
             .is_some_and(|batch| !batch.is_preparing())
         {
             if let Some(mut batch) = self
+                .editor_state
                 .pending_tab_close
                 .take()
                 .and_then(|pending| pending.batch)
@@ -4714,15 +5071,18 @@ impl NativeApplication {
         }
         match choice {
             Some(crate::close_dialog::CloseChoice::Cancel) => {
-                self.pending_tab_close = None;
+                self.editor_state.pending_tab_close = None;
             }
             Some(crate::close_dialog::CloseChoice::Discard) => {
                 if self
+                    .editor_state
                     .pending_tab_close
                     .as_ref()
                     .is_some_and(|pending| pending.batch.is_some())
                 {
-                    self.pending_dirty.insert(tab.id.clone(), false);
+                    self.editor_state
+                        .pending_dirty
+                        .insert(tab.id.clone(), false);
                 }
                 let approved = if let TabKind::File { path } = &tab.kind {
                     self.files
@@ -4735,7 +5095,7 @@ impl NativeApplication {
                         .and_then(|document| self.store.documents().snapshot(document.id).ok())
                         .map(|snapshot| (snapshot.id, snapshot.revision))
                 };
-                if let Some(pending) = self.pending_tab_close.as_mut() {
+                if let Some(pending) = self.editor_state.pending_tab_close.as_mut() {
                     pending.phase = TabClosePhase::Ready { discard: true };
                     pending.approved_discard = approved;
                 }
@@ -4747,7 +5107,7 @@ impl NativeApplication {
                     return;
                 }
                 if let TabKind::File { path } = &tab.kind
-                    && self.missing_drafts.contains_key(path)
+                    && self.editor_state.missing_drafts.contains_key(path)
                 {
                     self.save_missing_draft(&tab.id, frame);
                     self.cancel_failed_batch_prepare();
@@ -4783,7 +5143,7 @@ impl NativeApplication {
                 match result {
                     Ok((document, command)) => {
                         if self.submit(command)
-                            && let Some(pending) = self.pending_tab_close.as_mut()
+                            && let Some(pending) = self.editor_state.pending_tab_close.as_mut()
                         {
                             pending.phase = if document.is_some_and(|id| {
                                 self.store
@@ -4802,20 +5162,25 @@ impl NativeApplication {
             }
             None => {}
         }
-        let ready = self.pending_tab_close.as_ref().and_then(|pending| {
-            if let TabClosePhase::Ready { discard } = pending.phase {
-                return Some((pending.tab.id.clone(), discard));
-            }
-            None
-        });
+        let ready = self
+            .editor_state
+            .pending_tab_close
+            .as_ref()
+            .and_then(|pending| {
+                if let TabClosePhase::Ready { discard } = pending.phase {
+                    return Some((pending.tab.id.clone(), discard));
+                }
+                None
+            });
         if let Some((tab, discard)) = ready {
             if self
+                .editor_state
                 .pending_tab_close
                 .as_ref()
                 .and_then(|pending| pending.batch.as_ref())
                 .is_some_and(|batch| batch.is_preparing())
             {
-                if let Some(pending) = self.pending_tab_close.take()
+                if let Some(pending) = self.editor_state.pending_tab_close.take()
                     && let Some(mut batch) = pending.batch
                 {
                     batch.prepared(crate::tab_close_batch::Prepared {
@@ -4831,7 +5196,7 @@ impl NativeApplication {
             if self.flush_dirty()
                 && self.submit(HostCommand::Editor(Command::CloseTab { tab, discard }))
             {
-                if let Some(pending) = self.pending_tab_close.as_mut() {
+                if let Some(pending) = self.editor_state.pending_tab_close.as_mut() {
                     pending.phase = TabClosePhase::Closing;
                 }
             } else {
@@ -4841,7 +5206,9 @@ impl NativeApplication {
     }
 
     pub(crate) fn save_untitled(&mut self, tab: &TabId, frame: &eframe::Frame) {
-        if self.saving_untitled.is_some() || self.saving_missing_draft.is_some() {
+        if self.editor_state.saving_untitled.is_some()
+            || self.editor_state.saving_missing_draft.is_some()
+        {
             return;
         }
         let Some(document) = self.untitled.get(tab) else {
@@ -4870,7 +5237,7 @@ impl NativeApplication {
         let (Some(root), Some(title)) = (root, title) else {
             return;
         };
-        let selected = (self.save_picker)(
+        let selected = (self.editor_state.save_picker)(
             frame,
             crate::file_dialogs::SaveRequest {
                 directory: root.into(),
@@ -4927,8 +5294,9 @@ impl NativeApplication {
             destination,
             snapshot,
         })) {
-            self.saving_untitled = Some(tab.clone());
+            self.editor_state.saving_untitled = Some(tab.clone());
             if let Some(pending) = self
+                .editor_state
                 .pending_tab_close
                 .as_mut()
                 .filter(|pending| &pending.tab.id == tab)
@@ -4939,7 +5307,7 @@ impl NativeApplication {
     }
 
     pub(crate) fn save_missing_draft(&mut self, tab: &TabId, frame: &eframe::Frame) {
-        if self.saving_missing_draft.is_some() {
+        if self.editor_state.saving_missing_draft.is_some() {
             return;
         }
         let path = self
@@ -4961,10 +5329,10 @@ impl NativeApplication {
         let Some(path) = path else {
             return;
         };
-        if self.loading.contains(&path) {
+        if self.editor_state.loading.contains(&path) {
             return;
         }
-        let Some(draft) = self.missing_drafts.get(&path).cloned() else {
+        let Some(draft) = self.editor_state.missing_drafts.get(&path).cloned() else {
             return;
         };
         let original = std::path::Path::new(&path);
@@ -4974,7 +5342,7 @@ impl NativeApplication {
         let Some(name) = original.file_name().and_then(|name| name.to_str()) else {
             return;
         };
-        let selected = (self.save_picker)(
+        let selected = (self.editor_state.save_picker)(
             frame,
             crate::file_dialogs::SaveRequest {
                 directory: parent.into(),
@@ -5024,8 +5392,9 @@ impl NativeApplication {
             draft,
             destination,
         })) {
-            self.saving_missing_draft = Some(tab.clone());
+            self.editor_state.saving_missing_draft = Some(tab.clone());
             if let Some(pending) = self
+                .editor_state
                 .pending_tab_close
                 .as_mut()
                 .filter(|pending| &pending.tab.id == tab)
@@ -5106,11 +5475,13 @@ impl NativeApplication {
             }
             self.files.retain(|_, file| file.id != document);
             self.untitled.retain(|_, draft| draft.id != document);
-            self.persistence.settled(document);
-            self.last_edited_views.remove(&document);
-            self.lsp_diagnostics.remove_document(document);
-            self.observing_files.remove(&document);
-            self.pending_file_observations.remove(&document);
+            self.editor_state.persistence.settled(document);
+            self.editor_state.last_edited_views.remove(&document);
+            self.editor_state.lsp_diagnostics.remove_document(document);
+            self.editor_state.observing_files.remove(&document);
+            self.editor_state
+                .pending_file_observations
+                .remove(&document);
         }
     }
 
@@ -5157,10 +5528,12 @@ impl NativeApplication {
 
     pub(crate) fn choose_disk(&mut self, tab: &TabId, action: BannerAction) {
         if action == BannerAction::Dismiss {
-            self.restore_notices.remove(tab);
+            self.editor_state.restore_notices.remove(tab);
             return;
         }
-        if self.pending_disk_choice.is_some() || self.pending_tab_close.is_some() {
+        if self.editor_state.pending_disk_choice.is_some()
+            || self.editor_state.pending_tab_close.is_some()
+        {
             return;
         }
         let selected = self
@@ -5208,7 +5581,7 @@ impl NativeApplication {
             revision: live.revision,
             choice,
         })) {
-            self.pending_disk_choice = Some(document);
+            self.editor_state.pending_disk_choice = Some(document);
         }
     }
 
@@ -5222,7 +5595,9 @@ impl NativeApplication {
                 && let taide_native_editor::document::DocumentKey::File(canonical) = snapshot.key
                 && let Some(path) = canonical.to_str()
             {
-                self.pending_file_observations.insert(file.id, path.into());
+                self.editor_state
+                    .pending_file_observations
+                    .insert(file.id, path.into());
             }
         }
     }
@@ -5231,29 +5606,34 @@ impl NativeApplication {
         if self.closing.is_some()
             || self.is_exit_ready
             || self.services.state.is_shutting_down()
-            || self.pending_disk_choice.is_some()
-            || self.pending_tab_close.is_some()
-            || self.saving_untitled.is_some()
-            || self.saving_missing_draft.is_some()
+            || self.editor_state.pending_disk_choice.is_some()
+            || self.editor_state.pending_tab_close.is_some()
+            || self.editor_state.saving_untitled.is_some()
+            || self.editor_state.saving_missing_draft.is_some()
         {
             return;
         }
         let pending = self
+            .editor_state
             .pending_file_observations
             .iter()
             .map(|(document, path)| (*document, path.clone()))
             .collect::<Vec<_>>();
         for (document, path) in pending {
-            if self.observing_files.contains(&document) {
+            if self.editor_state.observing_files.contains(&document) {
                 continue;
             }
             if self.store.documents().snapshot(document).is_err() {
-                self.pending_file_observations.remove(&document);
+                self.editor_state
+                    .pending_file_observations
+                    .remove(&document);
                 continue;
             }
             if self.submit(HostCommand::Editor(Command::ObserveFile { path, document })) {
-                self.pending_file_observations.remove(&document);
-                self.observing_files.insert(document);
+                self.editor_state
+                    .pending_file_observations
+                    .remove(&document);
+                self.editor_state.observing_files.insert(document);
             } else {
                 break;
             }
@@ -5271,14 +5651,14 @@ impl NativeApplication {
                     .find(|draft| draft.id == document)
                     .map(|draft| draft.project.clone())
             })
-            .or_else(|| self.peek_models.project(document))
+            .or_else(|| self.editor_state.peek_models.project(document))
     }
 
     pub(crate) fn auto_save_delay(&self, document: DocumentId) -> Duration {
-        if self.peek_models.owns(document) {
+        if self.editor_state.peek_models.owns(document) {
             return Duration::ZERO;
         }
-        if self.deleted_documents.contains(&document) {
+        if self.editor_state.deleted_documents.contains(&document) {
             return Duration::ZERO;
         }
         if self
@@ -5286,7 +5666,7 @@ impl NativeApplication {
             .documents()
             .snapshot(document)
             .is_ok_and(|snapshot| {
-                self.missing_drafts.values().any(|draft| {
+                self.editor_state.missing_drafts.values().any(|draft| {
                     snapshot.key
                         == taide_native_editor::document::DocumentKey::File(draft.canonical.clone())
                 })
@@ -5316,20 +5696,20 @@ impl NativeApplication {
         if self.closing.is_some()
             || self.is_exit_ready
             || self.services.state.is_shutting_down()
-            || self.pending_tab_close.is_some()
-            || self.pending_disk_choice.is_some()
-            || self.saving_untitled.is_some()
-            || self.saving_missing_draft.is_some()
+            || self.editor_state.pending_tab_close.is_some()
+            || self.editor_state.pending_disk_choice.is_some()
+            || self.editor_state.saving_untitled.is_some()
+            || self.editor_state.saving_missing_draft.is_some()
         {
             return;
         }
         let now = Instant::now();
-        for due in self.persistence.due(now) {
-            if self.observing_files.contains(&due.document) {
+        for due in self.editor_state.persistence.due(now) {
+            if self.editor_state.observing_files.contains(&due.document) {
                 continue;
             }
             let Ok(snapshot) = self.store.documents().snapshot(due.document) else {
-                self.persistence.settled(due.document);
+                self.editor_state.persistence.settled(due.document);
                 continue;
             };
             if due.save {
@@ -5360,27 +5740,31 @@ impl NativeApplication {
                     }
                     continue;
                 }
-                self.persistence.disable_auto_save(due.document);
+                self.editor_state
+                    .persistence
+                    .disable_auto_save(due.document);
             }
             if due.mirror
                 && let Some(project) = self.draft_project(due.document)
             {
                 match self.store.documents().snapshot(due.document) {
                     Ok(snapshot) => {
-                        if let Some(job) = self.persistence.mirror_job(snapshot, project) {
+                        if let Some(job) =
+                            self.editor_state.persistence.mirror_job(snapshot, project)
+                        {
                             if !self.submit(HostCommand::Editor(Command::MirrorDraft(job.clone())))
                             {
                                 context.request_repaint_after(crate::persistence::MIRROR_DEBOUNCE);
                                 return;
                             }
-                            self.persistence.mirror_started(&job);
+                            self.editor_state.persistence.mirror_started(&job);
                         }
                     }
                     Err(error) => log::warn!("native draft mirror snapshot failed: {error:?}"),
                 }
             }
         }
-        if let Some(deadline) = self.persistence.next_wake() {
+        if let Some(deadline) = self.editor_state.persistence.next_wake() {
             let wait = deadline.saturating_duration_since(now);
             context.request_repaint_after(if wait.is_zero() {
                 crate::persistence::MIRROR_DEBOUNCE
@@ -5401,17 +5785,25 @@ impl NativeApplication {
                 .settings
                 .read()
                 .editor_semantic_highlighting;
-        let (requests, wake) = self.editor_state.semantic.tick(
+        let (requests, wake) = self.editor_state.surface.semantic.tick(
             &self.store,
             enabled,
-            self.editor_syntax.semantic_styles(),
+            self.editor_state.editor_syntax.semantic_styles(),
             |project, document| crate::editor_semantic_tokens::Providers {
-                all: self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.semantic_token_providers(project, document)
-                }),
-                ready: self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.ready_semantic_token_providers(project, document)
-                }),
+                all: self
+                    .editor_state
+                    .lsp
+                    .as_ref()
+                    .map_or_else(HashSet::new, |lsp| {
+                        lsp.semantic_token_providers(project, document)
+                    }),
+                ready: self
+                    .editor_state
+                    .lsp
+                    .as_ref()
+                    .map_or_else(HashSet::new, |lsp| {
+                        lsp.ready_semantic_token_providers(project, document)
+                    }),
             },
             now,
         );
@@ -5421,11 +5813,12 @@ impl NativeApplication {
         for request in requests {
             let rejected = request.clone();
             if self
+                .editor_state
                 .lsp
                 .as_ref()
                 .is_none_or(|lsp| lsp.semantic_tokens(request).is_err())
             {
-                self.editor_state.semantic.accept(
+                self.editor_state.surface.semantic.accept(
                     &self.store,
                     &rejected,
                     Err(taide_lsp::native::Failure::TransportClosed),
@@ -5441,26 +5834,36 @@ impl NativeApplication {
         snapshot: &taide_native_ui::snapshot::ShellSnapshot,
         scopes: &[WindowScope],
     ) -> (Vec<(TabId, DocumentEdit)>, Vec<(TabId, FoldCommand)>) {
-        let document_edits = std::mem::take(&mut self.document_edits);
-        self.editor_find
+        let document_edits = std::mem::take(&mut self.editor_state.document_edits);
+        self.editor_state
+            .editor_find
             .retain(|view, _| self.store.views().get(*view).is_some());
-        self.editor_problems.retain(&self.store);
+        self.editor_state.editor_problems.retain(&self.store);
         let projects = snapshot
             .projects
             .iter()
             .map(|project| project.id.clone())
             .collect();
-        self.editor_locations
-            .reconcile(&self.store, &projects, |project, document, kind| {
-                self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.location_providers(project, document, kind)
-                })
-            });
-        self.editor_locations
+        self.editor_state.editor_locations.reconcile(
+            &self.store,
+            &projects,
+            |project, document, kind| {
+                self.editor_state
+                    .lsp
+                    .as_ref()
+                    .map_or_else(HashSet::new, |lsp| {
+                        lsp.location_providers(project, document, kind)
+                    })
+            },
+        );
+        self.editor_state
+            .editor_locations
             .retain_active(&snapshot.layouts, scopes);
-        self.editor_locations.detach_retired(&mut self.store);
-        let inlay_hint_previews = self.editor_locations.preview_views();
-        self.editor_selection_ranges.reconcile(
+        self.editor_state
+            .editor_locations
+            .detach_retired(&mut self.store);
+        let inlay_hint_previews = self.editor_state.editor_locations.preview_views();
+        self.editor_state.editor_selection_ranges.reconcile(
             &mut self.store,
             |request| {
                 self.closing.is_none()
@@ -5474,13 +5877,16 @@ impl NativeApplication {
                     })
             },
             |project, document| {
-                self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.selection_range_providers(project, document)
-                })
+                self.editor_state
+                    .lsp
+                    .as_ref()
+                    .map_or_else(HashSet::new, |lsp| {
+                        lsp.selection_range_providers(project, document)
+                    })
             },
         );
         let code_lens_enabled = self.services.state.settings.read().editor_code_lens_enabled;
-        self.editor_code_lenses.reconcile(
+        self.editor_state.editor_code_lenses.reconcile(
             &self.store,
             |request| {
                 code_lens_enabled
@@ -5496,13 +5902,16 @@ impl NativeApplication {
                         })
             },
             |project, document| {
-                self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.code_lens_providers(project, document)
-                })
+                self.editor_state
+                    .lsp
+                    .as_ref()
+                    .map_or_else(HashSet::new, |lsp| {
+                        lsp.code_lens_providers(project, document)
+                    })
             },
         );
         self.tick_editor_semantic_tokens(context);
-        self.editor_inlay_hints.reconcile(
+        self.editor_state.editor_inlay_hints.reconcile(
             &self.store,
             |request| {
                 self.closing.is_none()
@@ -5517,12 +5926,15 @@ impl NativeApplication {
                         })
             },
             |project, document| {
-                self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.inlay_hint_providers(project, document)
-                })
+                self.editor_state
+                    .lsp
+                    .as_ref()
+                    .map_or_else(HashSet::new, |lsp| {
+                        lsp.inlay_hint_providers(project, document)
+                    })
             },
         );
-        self.editor_highlights.reconcile(
+        self.editor_state.editor_highlights.reconcile(
             &self.store,
             |request| {
                 self.closing.is_none()
@@ -5534,12 +5946,15 @@ impl NativeApplication {
                     })
             },
             |project, document| {
-                self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.highlight_providers(project, document)
-                })
+                self.editor_state
+                    .lsp
+                    .as_ref()
+                    .map_or_else(HashSet::new, |lsp| {
+                        lsp.highlight_providers(project, document)
+                    })
             },
         );
-        self.editor_documentation.reconcile(
+        self.editor_state.editor_documentation.reconcile(
             &self.store,
             &projects,
             |request| {
@@ -5551,13 +5966,22 @@ impl NativeApplication {
                     })
             },
             |project, document, kind| {
-                crate::editor_documentation::providers(self.lsp.as_ref(), project, document, kind)
+                crate::editor_documentation::providers(
+                    self.editor_state.lsp.as_ref(),
+                    project,
+                    document,
+                    kind,
+                )
             },
         );
-        if self.editor_documentation.poll_builtin(&self.store) {
+        if self
+            .editor_state
+            .editor_documentation
+            .poll_builtin(&self.store)
+        {
             context.request_repaint();
         }
-        self.editor_completion.reconcile(
+        self.editor_state.editor_completion.reconcile(
             &self.store,
             &projects,
             |request| {
@@ -5569,18 +5993,24 @@ impl NativeApplication {
                     })
             },
             |project, document| {
-                self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.completion_providers(project, document)
-                })
+                self.editor_state
+                    .lsp
+                    .as_ref()
+                    .map_or_else(HashSet::new, |lsp| {
+                        lsp.completion_providers(project, document)
+                    })
             },
         );
-        if self.editor_completion.poll_supply(&self.store) || self.editor_completion.has_queued() {
+        if self.editor_state.editor_completion.poll_supply(&self.store)
+            || self.editor_state.editor_completion.has_queued()
+        {
             context.request_repaint();
         }
-        self.editor_completion
+        self.editor_state
+            .editor_completion
             .inline
             .reconcile_credentials(&self.services);
-        self.editor_completion.inline.reconcile(
+        self.editor_state.editor_completion.inline.reconcile(
             &self.store,
             &self.services.state.settings.read(),
             |origin| {
@@ -5599,30 +6029,32 @@ impl NativeApplication {
                     })
             },
         );
-        let cancelled_edits =
-            self.editor_completion
-                .inline_edit
-                .reconcile(&self.store, &self.services, |origin| {
-                    projects.contains(&origin.project)
-                        && snapshot.layouts.get(&origin.project).is_some_and(|layout| {
-                            scopes.iter().any(|scope| {
-                                crate::symbol_sidebar::window_tree(&origin.project, layout, scope)
-                                    .is_some_and(|(root, _)| {
-                                        taide_native_ui::snapshot::active_tab(
-                                            root,
-                                            &origin.owner_key.pane,
-                                        )
-                                        .is_some_and(|tab| tab.id == origin.owner_key.tab)
-                                    })
-                            })
+        let cancelled_edits = self.editor_state.editor_completion.inline_edit.reconcile(
+            &self.store,
+            &self.services,
+            |origin| {
+                projects.contains(&origin.project)
+                    && snapshot.layouts.get(&origin.project).is_some_and(|layout| {
+                        scopes.iter().any(|scope| {
+                            crate::symbol_sidebar::window_tree(&origin.project, layout, scope)
+                                .is_some_and(|(root, _)| {
+                                    taide_native_ui::snapshot::active_tab(
+                                        root,
+                                        &origin.owner_key.pane,
+                                    )
+                                    .is_some_and(|tab| tab.id == origin.owner_key.tab)
+                                })
                         })
-                });
+                    })
+            },
+        );
         if cancelled_edits > 0 {
-            self.editor_completion
+            self.editor_state
+                .editor_completion
                 .edit_notices
                 .push(crate::editor_completion::EditNotice::Cancelled);
         }
-        for notice in std::mem::take(&mut self.editor_completion.edit_notices) {
+        for notice in std::mem::take(&mut self.editor_state.editor_completion.edit_notices) {
             match notice {
                 crate::editor_completion::EditNotice::Cancelled => self.toasts.info(
                     presentation::message(&self.locale, "ai.inlineEditCancelled", &[]),
@@ -5643,35 +6075,42 @@ impl NativeApplication {
                 ),
             }
         }
-        if let Err(error) = self.editor_documentation.prepare_code(
+        if let Err(error) = self.editor_state.editor_documentation.prepare_code(
             &mut self.store,
-            &mut self.editor_syntax,
+            &mut self.editor_state.editor_syntax,
             self.services.plugin.0.read().as_deref().unwrap_or_default(),
         ) {
             self.failure_log
                 .warn(format!("native documentation code failed: {error:?}"));
         }
-        self.editor_documentation
-            .prepare_images(&self.store, &context, &self.services);
-        if let Err(error) = self.editor_completion.prepare_code(
+        self.editor_state.editor_documentation.prepare_images(
+            &self.store,
+            &context,
+            &self.services,
+        );
+        if let Err(error) = self.editor_state.editor_completion.prepare_code(
             &mut self.store,
-            &mut self.editor_syntax,
+            &mut self.editor_state.editor_syntax,
             self.services.plugin.0.read().as_deref().unwrap_or_default(),
         ) {
             self.failure_log
                 .warn(format!("native completion code failed: {error:?}"));
         }
-        self.editor_completion
+        self.editor_state
+            .editor_completion
             .prepare_images(&self.store, &context, &self.services);
-        self.peek_models.sweep(
+        self.editor_state.peek_models.sweep(
             &mut self.store,
-            &self.editor_locations.preview_views(),
+            &self.editor_state.editor_locations.preview_views(),
             Instant::now(),
         );
-        if let Some(delay) = self.peek_models.next_expiry(Instant::now()) {
+        if let Some(delay) = self.editor_state.peek_models.next_expiry(Instant::now()) {
             context.request_repaint_after(delay);
         }
-        (document_edits, std::mem::take(&mut self.fold_commands))
+        (
+            document_edits,
+            std::mem::take(&mut self.editor_state.fold_commands),
+        )
     }
 }
 

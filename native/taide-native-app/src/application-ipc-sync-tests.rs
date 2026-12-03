@@ -361,19 +361,31 @@ fn 실제_app은_전송중_mirror보다_새_본문을_닫기_전에_mirror한다
     let application = fixture.application.as_mut().unwrap();
     let document = application.files[&paths[0]].id;
     let first = edit(application, &paths[0], "first ");
-    application
-        .persistence
-        .changed(document, first, Instant::now(), true, Duration::ZERO);
+    application.editor_state.persistence.changed(
+        document,
+        first,
+        Instant::now(),
+        true,
+        Duration::ZERO,
+    );
     let snapshot = application.store.documents().snapshot(document).unwrap();
     let inflight = application
+        .editor_state
         .persistence
         .closing_mirror_job(snapshot, project.clone())
         .unwrap();
-    application.persistence.mirror_started(&inflight);
-    let latest = edit(application, &paths[0], "second ");
     application
+        .editor_state
         .persistence
-        .changed(document, latest, Instant::now(), true, Duration::ZERO);
+        .mirror_started(&inflight);
+    let latest = edit(application, &paths[0], "second ");
+    application.editor_state.persistence.changed(
+        document,
+        latest,
+        Instant::now(),
+        true,
+        Duration::ZERO,
+    );
     let expected = application
         .store
         .documents()

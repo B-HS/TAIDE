@@ -25,6 +25,7 @@ fn fixture_with_mode(mode: &str) -> Fixture {
         false,
         |application, project, document| {
             !application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -40,8 +41,13 @@ fn fixture_with_mode(mode: &str) -> Fixture {
 }
 
 fn color(application: &NativeApplication, target: Target) -> egui::Color32 {
-    let [red, green, blue, alpha] =
-        application.editor_syntax.semantic_styles().unwrap().1[target.index()].foreground;
+    let [red, green, blue, alpha] = application
+        .editor_state
+        .editor_syntax
+        .semantic_styles()
+        .unwrap()
+        .1[target.index()]
+    .foreground;
     egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
@@ -65,6 +71,7 @@ fn sections(output: &egui::FullOutput, label: &str, color: egui::Color32) -> usi
 fn has_layer(application: &NativeApplication, document: DocumentId) -> bool {
     application
         .editor_state
+        .surface
         .semantic
         .layer(document)
         .is_some_and(|layer| layer.tokens().len() == TOKEN_COUNT)
@@ -118,8 +125,21 @@ fn 실제_app_semantic_응답은_본문_글자색을_바꾸고_입력을_따라�
         .write()
         .editor_semantic_highlighting = false;
     let disabled = paint(application, &context, Vec::new());
-    assert!(application.editor_state.semantic.layer(document).is_none());
-    assert!(!application.editor_state.semantic.is_requesting(document));
+    assert!(
+        application
+            .editor_state
+            .surface
+            .semantic
+            .layer(document)
+            .is_none()
+    );
+    assert!(
+        !application
+            .editor_state
+            .surface
+            .semantic
+            .is_requesting(document)
+    );
     assert!(sections(&disabled, VALUE, variable) < 2);
     application
         .services
@@ -170,11 +190,13 @@ fn 실제_app_peek_미리보기는_같은_문서의_semantic_색을_본문과_�
     run_palette(application, &context, "monaco.editor.action.peekDefinition");
     wait(application, &context, "peek preview", |application| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .is_some_and(|session| session.preview.is_some())
     });
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -226,6 +248,7 @@ fn 실제_app_다른_파일_peek_미리보기도_그_파일의_semantic_색을_�
         "cross-file peek layer",
         |application| {
             application
+                .editor_state
                 .editor_locations
                 .current(view)
                 .and_then(|session| session.preview)
@@ -234,6 +257,7 @@ fn 실제_app_다른_파일_peek_미리보기도_그_파일의_semantic_색을_�
                     preview.document != document
                         && application
                             .editor_state
+                            .surface
                             .semantic
                             .layer(preview.document)
                             .is_some_and(|layer| layer.tokens().len() == CROSS_FILE_TOKEN_COUNT)
@@ -246,7 +270,13 @@ fn 실제_app_다른_파일_peek_미리보기도_그_파일의_semantic_색을_�
         BODY_AND_CROSS_FILE_PEEK_VALUES
     );
     eframe::App::on_exit(application);
-    assert!(!application.editor_state.semantic.is_requesting(document));
+    assert!(
+        !application
+            .editor_state
+            .surface
+            .semantic
+            .is_requesting(document)
+    );
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
 
@@ -260,7 +290,12 @@ fn 실제_app_테마가_바뀌면_semantic_색을_지운_뒤_새_테마_색으�
     wait(application, &context, "semantic layer", |application| {
         has_layer(application, document)
     });
-    let generation = application.editor_syntax.semantic_styles().unwrap().0;
+    let generation = application
+        .editor_state
+        .editor_syntax
+        .semantic_styles()
+        .unwrap()
+        .0;
     let mut theme = application.settings_state.resolved_theme.clone();
     theme
         .syntax
@@ -270,11 +305,19 @@ fn 실제_app_테마가_바뀌면_semantic_색을_지운_뒤_새_테마_색으�
     application.settings_state.resolved_theme = theme;
     wait(application, &context, "theme styles", |application| {
         application
+            .editor_state
             .editor_syntax
             .semantic_styles()
             .is_some_and(|(changed, _)| changed != generation)
     });
-    assert!(application.editor_state.semantic.layer(document).is_none());
+    assert!(
+        application
+            .editor_state
+            .surface
+            .semantic
+            .layer(document)
+            .is_none()
+    );
     wait(
         application,
         &context,

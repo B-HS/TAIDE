@@ -54,6 +54,7 @@ fn body_focused(context: &egui::Context, view: ViewId) -> bool {
 fn standalone(application: &mut NativeApplication, context: &egui::Context, view: ViewId) {
     application
         .editor_state
+        .surface
         .colors
         .show_or_focus_standalone(
             context,
@@ -121,6 +122,7 @@ fn frame_until(
 fn swatches(application: &NativeApplication, view: ViewId) -> Vec<(usize, [u8; 4], egui::Rect)> {
     application
         .editor_state
+        .surface
         .links
         .geometry(view)
         .map(|geometry| geometry.color_swatches())
@@ -180,6 +182,7 @@ fn text(application: &NativeApplication, document: DocumentId) -> String {
 fn picker_rect(application: &NativeApplication, view: ViewId) -> egui::Rect {
     application
         .editor_state
+        .surface
         .colors
         .model(view)
         .and_then(|(_, rect, _)| rect)
@@ -189,6 +192,7 @@ fn picker_rect(application: &NativeApplication, view: ViewId) -> egui::Rect {
 fn label(application: &NativeApplication, view: ViewId) -> String {
     application
         .editor_state
+        .surface
         .colors
         .model(view)
         .and_then(|(model, _, _)| {
@@ -212,6 +216,7 @@ fn open_from_swatch(
     frame_until(application, context, "선택기", |application, _| {
         application
             .editor_state
+            .surface
             .colors
             .model(view)
             .is_some_and(|(_, rect, _)| rect.is_some())
@@ -242,7 +247,7 @@ fn 실제_app_css_색_앞에_견본을_그리고_견본_클릭_선택기의_표�
     };
     assert!(filled(&output, rect, egui::Color32::from_rgb(255, 0, 0)));
     let picker = open_from_swatch(application, &context, view);
-    let (_, _, kind) = application.editor_state.colors.model(view).unwrap();
+    let (_, _, kind) = application.editor_state.surface.colors.model(view).unwrap();
     assert_eq!(kind, Kind::Hover);
     assert_eq!(label(application, view), "#ff0000");
     for expected in ["hsl(0, 100%, 50%)", "hwb(0 0% 0%)", "rgb(255, 0, 0)"] {
@@ -259,7 +264,7 @@ fn 실제_app_css_색_앞에_견본을_그리고_견본_클릭_선택기의_표�
         CSS.replace("#ff0000", "hwb(0 0% 0%)")
     );
     frame(application, &context, Vec::new());
-    assert!(!application.editor_state.colors.is_visible(view));
+    assert!(!application.editor_state.surface.colors.is_visible(view));
 }
 
 #[test]
@@ -320,11 +325,11 @@ fn 실제_app_색_위에_머물면_선택기가_열리고_벗어나면_닫히며
         application,
         &context,
         "hover 선택기",
-        |application, _| application.editor_state.colors.is_visible(view),
+        |application, _| application.editor_state.surface.colors.is_visible(view),
     );
     frame(application, &context, vec![egui::Event::PointerMoved(AWAY)]);
     frame_until(application, &context, "hover 닫힘", |application, _| {
-        !application.editor_state.colors.is_visible(view)
+        !application.editor_state.surface.colors.is_visible(view)
     });
     open_from_swatch(application, &context, view);
     let snapshot = application.store.documents().snapshot(document).unwrap();
@@ -345,7 +350,7 @@ fn 실제_app_색_위에_머물면_선택기가_열리고_벗어나면_닫히며
         )
         .unwrap();
     frame(application, &context, Vec::new());
-    assert!(!application.editor_state.colors.is_visible(view));
+    assert!(!application.editor_state.surface.colors.is_visible(view));
 }
 
 #[test]
@@ -388,8 +393,17 @@ fn 실제_app_ts는_기본_공급자로_문자열_안_색에도_견본을_그리
         &context,
         "json 색 계산",
         |application, _| {
-            application.editor_state.links.geometry(view).is_some()
-                && !application.editor_state.colors.is_computing(document)
+            application
+                .editor_state
+                .surface
+                .links
+                .geometry(view)
+                .is_some()
+                && !application
+                    .editor_state
+                    .surface
+                    .colors
+                    .is_computing(document)
         },
     );
     for _ in 0..SETTLE_FRAMES {
@@ -455,6 +469,7 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
         |application, _| {
             application
                 .editor_state
+                .surface
                 .colors
                 .model(view)
                 .is_some_and(|(_, rect, _)| rect.is_some())
@@ -466,7 +481,7 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
         (selection.selections[0].anchor, selection.selections[0].head),
         (start, start + "#ff0000".len())
     );
-    let (_, _, kind) = application.editor_state.colors.model(view).unwrap();
+    let (_, _, kind) = application.editor_state.surface.colors.model(view).unwrap();
     assert_eq!(
         kind,
         Kind::Standalone {
@@ -482,14 +497,14 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
         CSS.replace("#ff0000", "hsl(0, 100%, 50%)")
     );
     frame(application, &context, Vec::new());
-    assert!(!application.editor_state.colors.is_visible(view));
+    assert!(!application.editor_state.surface.colors.is_visible(view));
 
     standalone(application, &context, view);
     frame_until(
         application,
         &context,
         "본문 초점의 독립 선택기",
-        |application, _| application.editor_state.colors.is_visible(view),
+        |application, _| application.editor_state.surface.colors.is_visible(view),
     );
     frame(application, &context, Vec::new());
     assert!(!picker_focused(&context, view));
@@ -507,7 +522,7 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
     frame(application, &context, Vec::new());
-    assert!(!application.editor_state.colors.is_visible(view));
+    assert!(!application.editor_state.surface.colors.is_visible(view));
     assert_eq!(
         application.store.views().get(view).unwrap().selection,
         selection
@@ -518,7 +533,7 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
         application,
         &context,
         "독립 선택기 다시 열림",
-        |application, _| application.editor_state.colors.is_visible(view),
+        |application, _| application.editor_state.surface.colors.is_visible(view),
     );
     standalone(application, &context, view);
     frame_until(
@@ -526,7 +541,8 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
         &context,
         "독립 선택기 초점",
         |application, _| {
-            application.editor_state.colors.is_visible(view) && picker_focused(&context, view)
+            application.editor_state.surface.colors.is_visible(view)
+                && picker_focused(&context, view)
         },
     );
     frame(
@@ -535,7 +551,7 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
     frame(application, &context, Vec::new());
-    assert!(!application.editor_state.colors.is_visible(view));
+    assert!(!application.editor_state.surface.colors.is_visible(view));
     assert_eq!(
         text(application, document),
         CSS.replace("#ff0000", "hsl(0, 100%, 50%)")
@@ -549,6 +565,7 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
         |application, _| {
             application
                 .editor_state
+                .surface
                 .colors
                 .model(view)
                 .is_some_and(|(_, rect, _)| rect.is_some())
@@ -561,7 +578,7 @@ fn 실제_app_독립_색_선택기는_선택을_색으로_맞추고_교체_버�
         vec![egui::Event::PointerMoved(swatch.center())],
     );
     frame(application, &context, Vec::new());
-    assert!(!application.editor_state.colors.is_visible(view));
+    assert!(!application.editor_state.surface.colors.is_visible(view));
 }
 
 #[test]
@@ -599,15 +616,15 @@ fn 실제_app_커서가_색_위일때_show_hover는_선택기를_열고_마우�
         application,
         &context,
         "키보드 hover 선택기",
-        |application, _| application.editor_state.colors.is_visible(view),
+        |application, _| application.editor_state.surface.colors.is_visible(view),
     );
-    let (_, _, kind) = application.editor_state.colors.model(view).unwrap();
+    let (_, _, kind) = application.editor_state.surface.colors.model(view).unwrap();
     assert_eq!(kind, Kind::Hover);
     assert_eq!(label(application, view), "#ff0000");
     let deadline = std::time::Instant::now() + KEYBOARD_HOVER_HOLD;
     while std::time::Instant::now() < deadline {
         frame(application, &context, Vec::new());
-        assert!(application.editor_state.colors.is_visible(view));
+        assert!(application.editor_state.surface.colors.is_visible(view));
         std::thread::sleep(POLL);
     }
 }
@@ -635,6 +652,7 @@ fn 실제_app_독립_색_선택기는_열때마다_색을_새로_구해_견본_�
     frame_until(application, &context, "마지막 색", |application, _| {
         application
             .editor_state
+            .surface
             .links
             .geometry(view)
             .and_then(|geometry| geometry.caret_rect(inside))
@@ -642,6 +660,7 @@ fn 실제_app_독립_색_선택기는_열때마다_색을_새로_구해_견본_�
     });
     let caret = application
         .editor_state
+        .surface
         .links
         .geometry(view)
         .and_then(|geometry| geometry.caret_rect(inside))
@@ -654,12 +673,13 @@ fn 실제_app_독립_색_선택기는_열때마다_색을_새로_구해_견본_�
         |application, _| {
             application
                 .editor_state
+                .surface
                 .colors
                 .model(view)
                 .is_some_and(|(_, rect, _)| rect.is_some())
         },
     );
-    let (_, _, kind) = application.editor_state.colors.model(view).unwrap();
+    let (_, _, kind) = application.editor_state.surface.colors.model(view).unwrap();
     assert_eq!(
         kind,
         Kind::Standalone {
@@ -711,12 +731,13 @@ fn 실제_app_팔레트의_독립_색_선택기는_처음에_focus없이_열고_
         |application, _| {
             application
                 .editor_state
+                .surface
                 .colors
                 .model(view)
                 .is_some_and(|(_, rect, _)| rect.is_some())
         },
     );
-    let (_, _, kind) = application.editor_state.colors.model(view).unwrap();
+    let (_, _, kind) = application.editor_state.surface.colors.model(view).unwrap();
     assert_eq!(
         kind,
         Kind::Standalone {
@@ -730,7 +751,7 @@ fn 실제_app_팔레트의_독립_색_선택기는_처음에_focus없이_열고_
     );
     for _ in 0..SETTLE_FRAMES {
         frame(application, &context, Vec::new());
-        assert!(application.editor_state.colors.is_visible(view));
+        assert!(application.editor_state.surface.colors.is_visible(view));
         assert!(!picker_focused(&context, view));
     }
     assert!(picker_drawn(&context, view));
@@ -741,7 +762,7 @@ fn 실제_app_팔레트의_독립_색_선택기는_처음에_focus없이_열고_
     );
     for _ in 0..SETTLE_FRAMES {
         frame(application, &context, Vec::new());
-        assert!(application.editor_state.colors.is_visible(view));
+        assert!(application.editor_state.surface.colors.is_visible(view));
         assert!(!picker_drawn(&context, view));
     }
     assert!(
@@ -758,7 +779,7 @@ fn 실제_app_팔레트의_독립_색_선택기는_처음에_focus없이_열고_
     );
     assert!(!application.commands_state.palette.is_open());
     frame(application, &context, Vec::new());
-    assert!(application.editor_state.colors.is_visible(view));
+    assert!(application.editor_state.surface.colors.is_visible(view));
     assert!(picker_drawn(&context, view));
     assert!(!picker_focused(&context, view));
     assert_eq!(
@@ -767,13 +788,14 @@ fn 실제_app_팔레트의_독립_색_선택기는_처음에_focus없이_열고_
     );
 
     run_palette(application, &context, STANDALONE_PICKER);
-    assert!(application.editor_state.colors.is_visible(view));
+    assert!(application.editor_state.surface.colors.is_visible(view));
     frame_until(
         application,
         &context,
         "팔레트 독립 선택기 초점",
         |application, _| {
-            application.editor_state.colors.is_visible(view) && picker_focused(&context, view)
+            application.editor_state.surface.colors.is_visible(view)
+                && picker_focused(&context, view)
         },
     );
     assert_eq!(label(application, view), RED_HEX);
@@ -787,7 +809,7 @@ fn 실제_app_팔레트의_독립_색_선택기는_처음에_focus없이_열고_
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
     frame(application, &context, Vec::new());
-    assert!(!application.editor_state.colors.is_visible(view));
+    assert!(!application.editor_state.surface.colors.is_visible(view));
     assert!(body_focused(&context, view));
     assert_eq!(
         color_selection(application),
@@ -835,7 +857,7 @@ fn 실제_app_화면_밖의_독립_색_선택기는_다시_실행해도_focus없
         &context,
         "독립 선택기",
         |application, _| {
-            application.editor_state.colors.is_visible(view) && picker_drawn(&context, view)
+            application.editor_state.surface.colors.is_visible(view) && picker_drawn(&context, view)
         },
     );
     let line_height = application.editor.appearance.line_height;
@@ -843,13 +865,13 @@ fn 실제_app_화면_밖의_독립_색_선택기는_다시_실행해도_focus없
     for _ in 0..SETTLE_FRAMES {
         frame(application, &context, Vec::new());
     }
-    assert!(application.editor_state.colors.is_visible(view));
+    assert!(application.editor_state.surface.colors.is_visible(view));
     assert!(!picker_drawn(&context, view));
 
     standalone(application, &context, view);
     for _ in 0..SETTLE_FRAMES {
         frame(application, &context, Vec::new());
-        assert!(application.editor_state.colors.is_visible(view));
+        assert!(application.editor_state.surface.colors.is_visible(view));
         assert!(!picker_focused(&context, view));
     }
 
@@ -860,7 +882,7 @@ fn 실제_app_화면_밖의_독립_색_선택기는_다시_실행해도_focus없
         "화면에 돌아온 독립 선택기",
         |_, _| picker_drawn(&context, view),
     );
-    assert!(application.editor_state.colors.is_visible(view));
+    assert!(application.editor_state.surface.colors.is_visible(view));
     assert!(!picker_focused(&context, view));
     standalone(application, &context, view);
     frame_until(
@@ -868,7 +890,8 @@ fn 실제_app_화면_밖의_독립_색_선택기는_다시_실행해도_focus없
         &context,
         "독립 선택기 초점",
         |application, _| {
-            application.editor_state.colors.is_visible(view) && picker_focused(&context, view)
+            application.editor_state.surface.colors.is_visible(view)
+                && picker_focused(&context, view)
         },
     );
     eframe::App::on_exit(application);
@@ -885,7 +908,7 @@ fn 실제_app_다른_탭으로_가려진_편집기의_선택기는_닫고_새_�
     let application = fixture.application.as_mut().unwrap();
     let view = body_view(application, &path, &fixture.tab);
     open_from_swatch(application, &context, view);
-    assert!(application.editor_state.colors.is_visible(view));
+    assert!(application.editor_state.surface.colors.is_visible(view));
     let pane = application.controller.snapshot().layouts[&project]
         .focused_pane
         .clone();
@@ -898,8 +921,14 @@ fn 실제_app_다른_탭으로_가려진_편집기의_선택기는_닫고_새_�
         "css",
     );
     open_from_swatch(application, &context, untitled_view);
-    assert!(!application.editor_state.colors.is_visible(view));
-    assert!(application.editor_state.colors.is_visible(untitled_view));
+    assert!(!application.editor_state.surface.colors.is_visible(view));
+    assert!(
+        application
+            .editor_state
+            .surface
+            .colors
+            .is_visible(untitled_view)
+    );
     assert!(application.submit(crate::host::HostCommand::Editor(
         crate::domains::editor::Command::CloseTab {
             tab: tab.clone(),
@@ -914,11 +943,18 @@ fn 실제_app_다른_탭으로_가려진_편집기의_선택기는_닫고_새_�
             !application.untitled.contains_key(&tab)
                 && !application
                     .editor_state
+                    .surface
                     .colors
                     .has_document(untitled_document)
         },
     );
-    assert!(!application.editor_state.colors.is_visible(untitled_view));
+    assert!(
+        !application
+            .editor_state
+            .surface
+            .colors
+            .is_visible(untitled_view)
+    );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }

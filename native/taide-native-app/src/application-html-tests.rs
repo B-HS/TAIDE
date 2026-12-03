@@ -172,6 +172,7 @@ fn actual_app의_html은_요소_심볼로_고정줄과_접기를_공급한다() 
         |application| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
             application
+                .editor_state
                 .editor_folding
                 .builtin_model(&snapshot)
                 .is_some_and(|model| {
@@ -182,13 +183,18 @@ fn actual_app의_html은_요소_심볼로_고정줄과_접기를_공급한다() 
                         }]
                 })
                 && application
+                    .editor_state
                     .editor_symbols
                     .builtin_model(&snapshot)
                     .is_some()
         },
     );
     let snapshot = application.store.documents().snapshot(document).unwrap();
-    let model = application.editor_symbols.builtin_model(&snapshot).unwrap();
+    let model = application
+        .editor_state
+        .editor_symbols
+        .builtin_model(&snapshot)
+        .unwrap();
     let symbols = model.symbols();
     assert_eq!(symbols.len(), ROWS + 1);
     assert_eq!(symbols[0].name, "div#main.box.wide");
@@ -380,6 +386,7 @@ fn focus_body(application: &mut NativeApplication, context: &egui::Context, view
 
 fn candidate_labels(application: &NativeApplication, view: ViewId) -> Vec<String> {
     application
+        .editor_state
         .editor_completion
         .candidates(&application.store, view)
         .map(|items| items.iter().map(|item| item.item.label.clone()).collect())
@@ -404,7 +411,7 @@ fn actual_app의_html은_외부서버없이_열린_요소의_닫는태그_완성
     );
     select(application, view, source.len()..source.len());
     focus_body(application, &context, view);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -417,6 +424,7 @@ fn actual_app의_html은_외부서버없이_열린_요소의_닫는태그_완성
     );
     assert!(
         application
+            .editor_state
             .editor_completion
             .groups(&application.store, view)
             .unwrap()
@@ -424,6 +432,7 @@ fn actual_app의_html은_외부서버없이_열린_요소의_닫는태그_완성
             .any(|group| group.provider == crate::editor_html::provider())
     );
     let candidates = application
+        .editor_state
         .editor_completion
         .candidates(&application.store, view)
         .unwrap();
@@ -477,7 +486,7 @@ fn actual_app의_html은_외부서버없이_태그_설명과_문자참조_hover�
     let snapshot = application.store.documents().snapshot(document).unwrap();
     assert_eq!(
         crate::editor_documentation::providers(
-            application.lsp.as_ref(),
+            application.editor_state.lsp.as_ref(),
             &fixture.project,
             &snapshot,
             crate::editor_documentation::Kind::Hover
@@ -535,11 +544,11 @@ fn actual_app의_html은_외부서버없이_시작태그_이름에서_끝태그_
     select(application, view, 2..2);
     focus_body(application, &context, view);
     let display = |application: &NativeApplication| {
-        application.editor_highlights.display(
+        application.editor_state.editor_highlights.display(
             &application.store,
             egui::ViewportId::ROOT,
             view,
-            application.editor_highlight_colors,
+            application.editor_state.editor_highlight_colors,
         )
     };
     wait(
@@ -595,6 +604,7 @@ fn actual_app의_html은_외부서버없이_f2로_시작태그와_끝태그_이�
         "html built-in rename prepared",
         |application| {
             application
+                .editor_state
                 .editor_rename
                 .state
                 .prepared()
@@ -663,6 +673,7 @@ fn command_click(
 ) -> egui::FullOutput {
     let center = application
         .editor_state
+        .surface
         .links
         .geometry(view)
         .and_then(|geometry| geometry.range_rects(bytes).first().copied())
@@ -746,7 +757,13 @@ fn actual_app의_html은_경로_속성_링크를_기본_링크와_합쳐_보이�
         "기본 링크 공급자는 http(s) 두 개만 찾습니다"
     );
     wait(application, &context, "html links", |application| {
-        application.editor_state.links.links(document).as_ref() == Some(&expected)
+        application
+            .editor_state
+            .surface
+            .links
+            .links(document)
+            .as_ref()
+            == Some(&expected)
     });
     let page = command_click(
         application,
@@ -805,7 +822,13 @@ fn actual_app의_html은_경로_속성_링크를_기본_링크와_합쳐_보이�
     );
     let default_links = expected[..2].to_vec();
     wait(application, &context, "large html links", |application| {
-        application.editor_state.links.links(document).as_ref() == Some(&default_links)
+        application
+            .editor_state
+            .surface
+            .links
+            .links(document)
+            .as_ref()
+            == Some(&default_links)
     });
     observe(
         application,
@@ -817,7 +840,15 @@ fn actual_app의_html은_경로_속성_링크를_기본_링크와_합쳐_보이�
         application,
         &context,
         "readonly html links",
-        |application| application.editor_state.links.links(document).as_ref() == Some(&expected),
+        |application| {
+            application
+                .editor_state
+                .surface
+                .links
+                .links(document)
+                .as_ref()
+                == Some(&expected)
+        },
     );
     let readonly = command_click(
         application,
@@ -849,6 +880,7 @@ fn actual_app의_html은_경로_속성_링크를_기본_링크와_합쳐_보이�
         |application| {
             application
                 .editor_state
+                .surface
                 .links
                 .links(untitled_document)
                 .as_ref()
@@ -878,6 +910,7 @@ fn actual_app의_html은_경로_속성_링크를_기본_링크와_합쳐_보이�
         !application.untitled.contains_key(&tab)
             && !application
                 .editor_state
+                .surface
                 .links
                 .has_document(untitled_document)
     });
@@ -892,7 +925,7 @@ pub(super) fn open_peek(
     owner: ViewId,
     language: &str,
 ) -> (ViewId, DocumentId) {
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Request {
             kind: taide_native_editor::symbol_locations::Kind::Definition,
@@ -901,11 +934,13 @@ pub(super) fn open_peek(
     ));
     wait(application, context, "peek open", |application| {
         application
+            .editor_state
             .editor_locations
             .current(owner)
             .is_some_and(|session| session.preview.is_some())
     });
     let preview = application
+        .editor_state
         .editor_locations
         .current(owner)
         .unwrap()
@@ -935,6 +970,7 @@ pub(super) fn trigger_builtin_completion(
     let body = crate::editor_context_menu::body(context, view).unwrap();
     context.memory_mut(|memory| memory.request_focus(body));
     application
+        .editor_state
         .editor_completion
         .queue_command(view, taide_native_editor::completion::Command::Trigger);
     wait(
@@ -943,10 +979,12 @@ pub(super) fn trigger_builtin_completion(
         "built-in peek completion",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .groups(&application.store, view)
                 .is_some_and(|groups| groups.values().any(|group| group.provider == provider))
                 && application
+                    .editor_state
                     .editor_completion
                     .candidates(&application.store, view)
                     .is_some_and(|items| {
@@ -966,6 +1004,7 @@ pub(super) fn close_peek_cancels_completion(
     let body = crate::editor_context_menu::body(context, preview).unwrap();
     context.memory_mut(|memory| memory.request_focus(body));
     application
+        .editor_state
         .editor_completion
         .queue_command(preview, taide_native_editor::completion::Command::Trigger);
     wait(
@@ -974,25 +1013,33 @@ pub(super) fn close_peek_cancels_completion(
         "peek completion again",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .request(&application.store, preview)
                 .is_some()
         },
     );
     let pending = application
+        .editor_state
         .editor_completion
         .request(&application.store, preview)
         .unwrap()
         .clone();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Close),
     ));
     wait(application, context, "peek closed", |application| {
-        application.editor_locations.current(owner).is_none() && pending.is_cancelled()
+        application
+            .editor_state
+            .editor_locations
+            .current(owner)
+            .is_none()
+            && pending.is_cancelled()
     });
     assert!(
         application
+            .editor_state
             .editor_completion
             .request(&application.store, preview)
             .is_none()
@@ -1029,6 +1076,7 @@ fn actual_app의_html_peek는_내장_완성과_hover를_공급하고_닫으면_�
     );
     assert_eq!(
         application
+            .editor_state
             .editor_completion
             .request(&application.store, preview)
             .unwrap()

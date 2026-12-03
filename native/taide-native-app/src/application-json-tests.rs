@@ -72,9 +72,9 @@ fn wait(
             panic!(
                 "{caller}: {error}; project={:?}; snapshot layouts={:?}; runtime layouts={runtime_layouts:?}; runtime projects={runtime_projects:?}; native={:?}; validation={:?}; previews={:?}; views={:?}; focus={:?}; tasks={}",
                 shell.focused_project(), shell.layouts.keys().collect::<Vec<_>>(),
-                application.editor_json.documents(),
-                application.editor_json_validation.documents(),
-                application.editor_locations.preview_views(),
+                application.editor_state.editor_json.documents(),
+                application.editor_state.editor_json_validation.documents(),
+                application.editor_state.editor_locations.preview_views(),
                 application.store.documents().snapshots().flat_map(|snapshot| application.store.views().for_document(snapshot.id).map(|view| (snapshot.id, view.id, view.key.clone())).collect::<Vec<_>>()).collect::<Vec<_>>(),
                 context.memory(|memory| memory.focused()),
                 application.services.tasks.tracked_count(),
@@ -406,7 +406,11 @@ fn assert_json_formatting(
         .unwrap();
     wait(application, context, |application| {
         let current = application.store.documents().snapshot(before.id).unwrap();
-        application.editor_symbols.builtin_model(&current).is_some()
+        application
+            .editor_state
+            .editor_symbols
+            .builtin_model(&current)
+            .is_some()
     });
 }
 
@@ -514,7 +518,7 @@ fn assert_json_file_save(
             .to_string(),
         RAW
     );
-    if application.lsp.is_none() && !auto_save {
+    if application.editor_state.lsp.is_none() && !auto_save {
         let snapshot = application.store.save_snapshot(document).unwrap();
         assert!(
             application.submit(HostCommand::Editor(crate::domains::editor::Command::Save {
@@ -522,11 +526,14 @@ fn assert_json_file_save(
                 snapshot
             }))
         );
-        application.pending_format_saves[&document]
+        application.editor_state.pending_format_saves[&document]
             .epoch
             .invalidate();
         wait(application, context, |application| {
-            !application.pending_format_saves.contains_key(&document)
+            !application
+                .editor_state
+                .pending_format_saves
+                .contains_key(&document)
         });
         assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
         assert_eq!(
@@ -539,7 +546,7 @@ fn assert_json_file_save(
                 .to_string(),
             RAW
         );
-        application.persistence.settled(document);
+        application.editor_state.persistence.settled(document);
     }
     {
         let mut settings = application.services.state.settings.write();
@@ -572,7 +579,11 @@ fn assert_json_file_save(
     }
     wait(application, context, |application| {
         let current = application.store.documents().snapshot(document).unwrap();
-        application.editor_symbols.builtin_model(&current).is_some()
+        application
+            .editor_state
+            .editor_symbols
+            .builtin_model(&current)
+            .is_some()
     });
 }
 
@@ -595,9 +606,9 @@ fn assert_json_untitled_save(
     let destination = path.parent().unwrap().join("native-saved.json");
     const RAW: &str = "{\"draft\":1}  ";
     let (tab, document, _) = new_json_untitled(application, context, project, &original.pane, RAW);
-    let previous_picker = application.save_picker.clone();
+    let previous_picker = application.editor_state.save_picker.clone();
     let selected = destination.clone();
-    application.save_picker = Arc::new(move |_, _| Some(selected.clone()));
+    application.editor_state.save_picker = Arc::new(move |_, _| Some(selected.clone()));
     let flags = {
         let mut settings = application.services.state.settings.write();
         let flags = (
@@ -617,13 +628,16 @@ fn assert_json_untitled_save(
     );
     if cancel_first {
         application.save_untitled(&tab, &eframe::Frame::_new_kittest());
-        assert_eq!(application.saving_untitled, Some(tab.clone()));
-        application.pending_format_saves[&document]
+        assert_eq!(application.editor_state.saving_untitled, Some(tab.clone()));
+        application.editor_state.pending_format_saves[&document]
             .epoch
             .invalidate();
         wait(application, context, |application| {
-            application.saving_untitled.is_none()
-                && !application.pending_format_saves.contains_key(&document)
+            application.editor_state.saving_untitled.is_none()
+                && !application
+                    .editor_state
+                    .pending_format_saves
+                    .contains_key(&document)
         });
         assert!(!destination.exists());
         let current = application.store.documents().snapshot(document).unwrap();
@@ -632,10 +646,10 @@ fn assert_json_untitled_save(
             taide_native_editor::document::DocumentKey::Untitled(tab.clone())
         );
         assert_eq!(current.rope.to_string(), RAW);
-        application.persistence.settled(document);
+        application.editor_state.persistence.settled(document);
     }
     application.save_untitled(&tab, &eframe::Frame::_new_kittest());
-    assert_eq!(application.saving_untitled, Some(tab.clone()));
+    assert_eq!(application.editor_state.saving_untitled, Some(tab.clone()));
     wait(application, context, |application| {
         !application.untitled.contains_key(&tab)
             && application
@@ -659,7 +673,10 @@ fn assert_json_untitled_save(
         .key
         .tab
         .clone();
-    assert_ne!(application.pending_dirty.get(&file_tab), Some(&true));
+    assert_ne!(
+        application.editor_state.pending_dirty.get(&file_tab),
+        Some(&true)
+    );
     let saved_tab = application
         .services
         .state
@@ -680,9 +697,13 @@ fn assert_json_untitled_save(
     )));
     wait(application, context, |application| {
         !application.has_layout_tab(&file_tab)
-            && !application.editor_json.documents().contains(&document)
+            && !application
+                .editor_state
+                .editor_json
+                .documents()
+                .contains(&document)
     });
-    application.save_picker = previous_picker;
+    application.editor_state.save_picker = previous_picker;
     {
         let mut settings = application.services.state.settings.write();
         settings.format_on_save = flags.0;
@@ -776,6 +797,7 @@ pub(super) fn new_untitled(
                 .snapshot(document)
                 .is_ok_and(|snapshot| {
                     application
+                        .editor_state
                         .editor_symbols
                         .builtin_model(&snapshot)
                         .is_some()
@@ -929,6 +951,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
             .and_then(|file| application.store.documents().snapshot(file.id).ok())
             .is_some_and(|snapshot| {
                 application
+                    .editor_state
                     .editor_symbols
                     .palette(Some(&project), Some(&snapshot))
                     .entries
@@ -943,20 +966,21 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         .next()
         .unwrap()
         .id;
-    assert!(application.lsp.as_ref().is_some_and(|lsp| {
+    assert!(application.editor_state.lsp.as_ref().is_some_and(|lsp| {
         !lsp.has_save_formatter(&application.store.documents().snapshot(document).unwrap())
     }));
     assert_json_file_save(application, &context, initial_view, false);
-    let lsp = application.lsp.take().unwrap();
+    let lsp = application.editor_state.lsp.take().unwrap();
     application.runtime.block_on(lsp.disconnect()).unwrap();
     assert_json_file_save(application, &context, initial_view, false);
     assert_json_file_save(application, &context, initial_view, true);
     assert_json_untitled_save(application, &context, initial_view, &project, false);
-    assert!(application.lsp.is_none());
+    assert!(application.editor_state.lsp.is_none());
     assert_json_formatting(application, &context, initial_view, "\"value\": 1");
     let snapshot = application.store.documents().snapshot(document).unwrap();
     assert_eq!(snapshot.metadata.language_id, "json");
     let palette = application
+        .editor_state
         .editor_symbols
         .palette(Some(&project), Some(&snapshot));
     let generation = palette.generation;
@@ -967,17 +991,20 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         .position(|symbol| symbol.name == "value")
         .unwrap();
     let position = application
+        .editor_state
         .editor_symbols
         .position(&project, &snapshot, generation, value)
         .unwrap();
     assert_eq!((position.line, position.column), (3.0, 5.0));
     assert!(
         application
+            .editor_state
             .editor_symbols
             .sticky(&project, &snapshot)
             .is_some()
     );
     let folds = application
+        .editor_state
         .editor_folding
         .model(&project, &snapshot)
         .unwrap();
@@ -993,6 +1020,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         .unwrap();
     assert_json_selection(application, &context, view, "\"value\": 1");
     application
+        .editor_state
         .fold_commands
         .push((tab.clone(), FoldCommand::FoldAll));
     let folded = paint(application, &context);
@@ -1007,6 +1035,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     );
     assert!(!folded.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains("value"))));
     application
+        .editor_state
         .fold_commands
         .push((tab, FoldCommand::UnfoldAll));
     paint(application, &context);
@@ -1030,12 +1059,14 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     let current = application.store.documents().snapshot(document).unwrap();
     assert!(
         application
+            .editor_state
             .editor_symbols
             .position(&project, &current, generation, value)
             .is_none()
     );
     wait(application, &context, |application| {
         application
+            .editor_state
             .editor_symbols
             .palette(Some(&project), Some(&current))
             .entries
@@ -1043,6 +1074,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     });
     assert_ne!(
         application
+            .editor_state
             .editor_symbols
             .palette(Some(&project), Some(&current))
             .generation,
@@ -1074,11 +1106,18 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     let failed = application.store.documents().snapshot(document).unwrap();
     wait(application, &context, |application| {
         !application
+            .editor_state
             .editor_symbols
             .palette(Some(&project), Some(&failed))
             .is_pending
     });
-    assert!(application.editor_symbols.builtin_model(&failed).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_symbols
+            .builtin_model(&failed)
+            .is_none()
+    );
     assert!(application.toasts.is_showing(
         taide_native_ui::toast::Kind::Error,
         &crate::toast::describe_error(
@@ -1089,7 +1128,11 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     assert!(application.store.undo(document).unwrap());
     let current = application.store.documents().snapshot(document).unwrap();
     wait(application, &context, |application| {
-        application.editor_symbols.builtin_model(&current).is_some()
+        application
+            .editor_state
+            .editor_symbols
+            .builtin_model(&current)
+            .is_some()
     });
     assert_eq!(current.rope.to_string(), TEXT.replace("value", "updated"));
     let mut metadata = current.metadata.clone();
@@ -1099,16 +1142,27 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         .retarget_file(&current, PathBuf::from(&path), metadata)
         .unwrap();
     wait(application, &context, |application| {
-        !application.editor_json.documents().contains(&document)
+        !application
+            .editor_state
+            .editor_json
+            .documents()
+            .contains(&document)
     });
     let plain = application.store.documents().snapshot(document).unwrap();
     assert!(
         !application
+            .editor_state
             .editor_json_validation
             .documents()
             .contains(&document)
     );
-    assert!(application.editor_symbols.builtin_model(&plain).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_symbols
+            .builtin_model(&plain)
+            .is_none()
+    );
     let mut metadata = plain.metadata.clone();
     metadata.language_id = "json".into();
     metadata.read_only = true;
@@ -1119,10 +1173,12 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     wait(application, &context, |application| {
         let snapshot = application.store.documents().snapshot(document).unwrap();
         application
+            .editor_state
             .editor_symbols
             .builtin_model(&snapshot)
             .is_some()
             && application
+                .editor_state
                 .editor_folding
                 .builtin_model(&snapshot)
                 .is_some()
@@ -1131,6 +1187,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     assert!(readonly.metadata.read_only);
     assert!(
         application
+            .editor_state
             .editor_json_validation
             .documents()
             .contains(&document)
@@ -1142,19 +1199,37 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         .retarget_file(&readonly, PathBuf::from(&path), metadata)
         .unwrap();
     wait(application, &context, |application| {
-        !application.editor_json.documents().contains(&document)
+        !application
+            .editor_state
+            .editor_json
+            .documents()
+            .contains(&document)
     });
     let large = application.store.documents().snapshot(document).unwrap();
     assert!(
         !application
+            .editor_state
             .editor_symbols
             .palette(Some(&project), Some(&large))
             .is_pending
     );
-    assert!(application.editor_symbols.builtin_model(&large).is_none());
-    assert!(application.editor_folding.builtin_model(&large).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_symbols
+            .builtin_model(&large)
+            .is_none()
+    );
+    assert!(
+        application
+            .editor_state
+            .editor_folding
+            .builtin_model(&large)
+            .is_none()
+    );
     assert!(
         !application
+            .editor_state
             .editor_json_validation
             .documents()
             .contains(&document)
@@ -1209,6 +1284,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         "palette={:?}; model={:?}",
         application.commands_state.palette.inspection(),
         application
+            .editor_state
             .editor_symbols
             .palette(Some(&project), Some(&before))
             .document,
@@ -1298,7 +1374,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         )
         .unwrap();
     wait(application, &context, |application| {
-        application.lsp_diagnostics.counts()[crate::diagnostics::ERROR] == 2
+        application.editor_state.lsp_diagnostics.counts()[crate::diagnostics::ERROR] == 2
     });
     let invalid = application
         .store
@@ -1306,6 +1382,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         .snapshot(untitled_document)
         .unwrap();
     let markers = application
+        .editor_state
         .lsp_diagnostics
         .display(&application.store, &invalid)
         .unwrap();
@@ -1329,7 +1406,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     let taide_native_editor::document::DocumentKey::Untitled(tab) = &invalid.key else {
         panic!("expected actual untitled model")
     };
-    application.problems.toggle(&slot);
+    application.editor_state.problems.toggle(&slot);
     paint(application, &context);
     let row = egui::Id::new(("problem-row", &slot, &invalid.key, Some(1usize)));
     let point = context
@@ -1352,7 +1429,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
             ],
         );
     }
-    assert!(!application.problem_opens.is_empty());
+    assert!(!application.editor_state.problem_opens.is_empty());
     wait(application, &context, |application| {
         application
             .store
@@ -1364,7 +1441,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
             .head
             == INVALID.find(',').unwrap()
     });
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Problem(taide_native_editor::problem_navigation::Command::Next),
     ));
@@ -1372,8 +1449,8 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     {
         let mut provider = crate::editor_problems::Provider {
             scope: &application.shell.scope,
-            state: &mut application.editor_problems,
-            diagnostics: &application.lsp_diagnostics,
+            state: &mut application.editor_state.editor_problems,
+            diagnostics: &application.editor_state.lsp_diagnostics,
             project: Some(project.clone()),
             commands: &mut Vec::new(),
             viewport: context.viewport_id(),
@@ -1405,6 +1482,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     );
     wait(application, &context, |application| {
         application
+            .editor_state
             .lsp_diagnostics
             .problems(&application.store)
             .iter()
@@ -1477,8 +1555,8 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     {
         let mut provider = crate::editor_problems::Provider {
             scope: &application.shell.scope,
-            state: &mut application.editor_problems,
-            diagnostics: &application.lsp_diagnostics,
+            state: &mut application.editor_state.editor_problems,
+            diagnostics: &application.editor_state.lsp_diagnostics,
             project: Some(other_project.clone()),
             commands: &mut Vec::new(),
             viewport: context.viewport_id(),
@@ -1521,8 +1599,8 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
         .focused_shell_slot
         .clone()
         .unwrap();
-    if !application.problems.is_open(&slot) {
-        application.problems.toggle(&slot);
+    if !application.editor_state.problems.is_open(&slot) {
+        application.editor_state.problems.toggle(&slot);
     }
     paint(application, &context);
     let row = egui::Id::new(("problem-row", &slot, &other_before.key, Some(0usize)));
@@ -1546,7 +1624,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
             ],
         );
     }
-    assert!(!application.problem_opens.is_empty());
+    assert!(!application.editor_state.problem_opens.is_empty());
     wait(application, &context, |application| {
         application.controller.snapshot().focused_project() == Some(&other_project)
             && application
@@ -1581,6 +1659,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     wait(application, &context, |application| {
         !application.untitled.contains_key(&other_tab)
             && !application
+                .editor_state
                 .editor_json_validation
                 .documents()
                 .contains(&other_document)
@@ -1608,7 +1687,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     );
     assert!(application.store.undo(untitled_document).unwrap());
     wait(application, &context, |application| {
-        application.lsp_diagnostics.counts()[crate::diagnostics::ERROR] == 0
+        application.editor_state.lsp_diagnostics.counts()[crate::diagnostics::ERROR] == 0
     });
     assert_eq!(
         application
@@ -1622,8 +1701,14 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
-    assert!(application.editor_json.documents().is_empty());
-    assert!(application.editor_json_validation.documents().is_empty());
+    assert!(application.editor_state.editor_json.documents().is_empty());
+    assert!(
+        application
+            .editor_state
+            .editor_json_validation
+            .documents()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -1637,7 +1722,7 @@ fn actual_app의_json_미저장_저장취소는_파일을_쓰지않고_재시도
     let mut fixture = super::inlay_hints_tests::fixture_with_language(TEXT, "json");
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
-    let lsp = application.lsp.take().unwrap();
+    let lsp = application.editor_state.lsp.take().unwrap();
     application.runtime.block_on(lsp.disconnect()).unwrap();
     let view = super::inlay_hints_tests::body_view(application, &fixture.path, &fixture.tab);
     assert_json_untitled_save(application, context, view, &fixture.project, true);
@@ -1661,7 +1746,7 @@ fn assert_json_peek(read_only: bool) {
         "--native-locations-cross-file",
         false,
         |application, project, document| {
-            application.lsp.as_ref().is_some_and(|lsp| {
+            application.editor_state.lsp.as_ref().is_some_and(|lsp| {
                 let snapshot = application.store.documents().snapshot(document).unwrap();
                 !lsp.location_providers(project, &snapshot, Kind::Definition)
                     .is_empty()
@@ -1702,7 +1787,7 @@ fn assert_json_peek(read_only: bool) {
         .documents()
         .snapshot(owner_document)
         .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(Command::Request {
             kind: Kind::Definition,
@@ -1711,11 +1796,13 @@ fn assert_json_peek(read_only: bool) {
     ));
     wait(application, context, |application| {
         application
+            .editor_state
             .editor_locations
             .current(owner)
             .is_some_and(|session| session.preview.is_some())
     });
     let preview = application
+        .editor_state
         .editor_locations
         .current(owner)
         .unwrap()
@@ -1729,10 +1816,12 @@ fn assert_json_peek(read_only: bool) {
     wait(application, context, |application| {
         let snapshot = application.store.documents().snapshot(document).unwrap();
         application
+            .editor_state
             .editor_symbols
             .builtin_model(&snapshot)
             .is_some()
             && application
+                .editor_state
                 .editor_folding
                 .builtin_model(&snapshot)
                 .is_some()
@@ -1746,6 +1835,7 @@ fn assert_json_peek(read_only: bool) {
         .unwrap();
     wait(application, context, |application| {
         application
+            .editor_state
             .lsp_diagnostics
             .display(&application.store, &current)
             .is_some_and(|markers| {
@@ -1823,6 +1913,7 @@ fn assert_json_peek(read_only: bool) {
         .unwrap();
     assert!(
         application
+            .editor_state
             .lsp_diagnostics
             .display(&application.store, &owner_snapshot)
             .unwrap()
@@ -1832,6 +1923,7 @@ fn assert_json_peek(read_only: bool) {
     );
     assert_eq!(
         application
+            .editor_state
             .editor_symbols
             .palette(Some(&fixture.project), Some(&current))
             .entries
@@ -1841,6 +1933,7 @@ fn assert_json_peek(read_only: bool) {
     );
     assert!(
         application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -1889,6 +1982,7 @@ fn assert_json_peek(read_only: bool) {
     assert!(context.read_response(focus).is_some());
     assert_eq!(
         application
+            .editor_state
             .editor_keymap_targets
             .get(&(context.viewport_id(), focus))
             .map(|(view, _)| *view),
@@ -1930,6 +2024,7 @@ fn assert_json_peek(read_only: bool) {
     );
     let focused = context.memory(|memory| memory.focused()).and_then(|id| {
         application
+            .editor_state
             .editor_keymap_targets
             .get(&(context.viewport_id(), id))
             .map(|(view, _)| *view)
@@ -1947,16 +2042,36 @@ fn assert_json_peek(read_only: bool) {
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
     assert!(
-        application.editor_locations.current(owner).is_none(),
+        application
+            .editor_state
+            .editor_locations
+            .current(owner)
+            .is_none(),
         "Escape did not close its owned peek; focus={:?}; preview still exists={}",
         context.memory(|memory| memory.focused()),
         application.store.views().get(preview).is_some()
     );
     wait(application, context, |application| {
-        !application.editor_json.documents().contains(&document)
+        !application
+            .editor_state
+            .editor_json
+            .documents()
+            .contains(&document)
     });
-    assert!(application.editor_symbols.builtin_model(&current).is_none());
-    assert!(application.editor_folding.builtin_model(&current).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_symbols
+            .builtin_model(&current)
+            .is_none()
+    );
+    assert!(
+        application
+            .editor_state
+            .editor_folding
+            .builtin_model(&current)
+            .is_none()
+    );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
@@ -1987,7 +2102,7 @@ fn actual_app의_json_완성은_내장_meta_schema_속성을_공급하고_수락
             state.folds,
         )
         .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -2000,6 +2115,7 @@ fn actual_app의_json_완성은_내장_meta_schema_속성을_공급하고_수락
         "JSON schema candidate",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .candidates(&application.store, view)
                 .is_some_and(|items| {
@@ -2010,6 +2126,7 @@ fn actual_app의_json_완성은_내장_meta_schema_속성을_공급하고_수락
         },
     );
     let candidates = application
+        .editor_state
         .editor_completion
         .candidates(&application.store, view)
         .unwrap()
@@ -2089,13 +2206,13 @@ fn json_hover_ranges(
     application: &NativeApplication,
     view: ViewId,
 ) -> Option<Vec<std::ops::Range<usize>>> {
-    let request = application.editor_documentation.request(
+    let request = application.editor_state.editor_documentation.request(
         &application.store,
         view,
         crate::editor_documentation::Kind::Hover,
     )?;
     let Some(crate::editor_documentation::Payload::Hover(parts)) =
-        application.editor_documentation.payload(
+        application.editor_state.editor_documentation.payload(
             &application.store,
             view,
             crate::editor_documentation::Kind::Hover,
@@ -2134,7 +2251,7 @@ fn show_json_hover(
             state.folds,
         )
         .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
     ));
@@ -2143,6 +2260,7 @@ fn show_json_hover(
     harness::paint(application, context, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_documentation
             .request(
                 &application.store,
@@ -2153,7 +2271,7 @@ fn show_json_hover(
         "{phase}: no hover request",
     );
     harness::wait(application, context, phase, |application| {
-        !application.editor_documentation.pending(
+        !application.editor_state.editor_documentation.pending(
             &application.store,
             view,
             crate::editor_documentation::Kind::Hover,
@@ -2202,7 +2320,7 @@ fn assert_builtin_readonly_large_and_untitled(case: BuiltinCase) {
         |application: &NativeApplication,
          snapshot: &taide_native_editor::document::DocumentSnapshot| {
             crate::editor_documentation::providers(
-                application.lsp.as_ref(),
+                application.editor_state.lsp.as_ref(),
                 &fixture.project,
                 snapshot,
                 crate::editor_documentation::Kind::Hover,
@@ -2261,7 +2379,7 @@ fn assert_builtin_readonly_large_and_untitled(case: BuiltinCase) {
         HashSet::from([case.provider])
     );
     place_cursor(application, untitled_view, case.completion);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -2274,10 +2392,12 @@ fn assert_builtin_readonly_large_and_untitled(case: BuiltinCase) {
         "untitled built-in completion",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .groups(&application.store, untitled_view)
                 .is_some_and(|groups| groups.values().any(|group| group.provider == case.provider))
                 && application
+                    .editor_state
                     .editor_completion
                     .candidates(&application.store, untitled_view)
                     .is_some_and(|items| {
@@ -2325,7 +2445,7 @@ fn actual_app의_json_hover는_내장_schema_설명을_표시하고_readonly_허
                      snapshot: &taide_native_editor::document::DocumentSnapshot,
                      kind| {
         crate::editor_documentation::providers(
-            application.lsp.as_ref(),
+            application.editor_state.lsp.as_ref(),
             &fixture.project,
             snapshot,
             kind,
@@ -2389,7 +2509,7 @@ fn actual_app의_json_hover는_내장_schema_설명을_표시하고_readonly_허
         "JSON readonly hover",
     );
     assert_eq!(json_hover_ranges(application, view), Some(vec![key_range]));
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -2397,6 +2517,7 @@ fn actual_app의_json_hover는_내장_schema_설명을_표시하고_readonly_허
     harness::paint(application, context, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_completion
             .request(&application.store, view)
             .is_none()
@@ -2421,7 +2542,7 @@ fn actual_app의_json_hover는_내장_schema_설명을_표시하고_readonly_허
         )
         .is_empty()
     );
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
     ));
@@ -2429,6 +2550,7 @@ fn actual_app의_json_hover는_내장_schema_설명을_표시하고_readonly_허
     harness::paint(application, context, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_documentation
             .request(
                 &application.store,
@@ -2482,7 +2604,7 @@ fn actual_app의_untitled_json_탭은_외부서버없이_내장_완성과_hover�
             state.folds,
         )
         .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -2495,6 +2617,7 @@ fn actual_app의_untitled_json_탭은_외부서버없이_내장_완성과_hover�
         "untitled JSON completion",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .candidates(&application.store, view)
                 .is_some_and(|items| {

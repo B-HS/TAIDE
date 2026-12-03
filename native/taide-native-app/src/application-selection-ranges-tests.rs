@@ -18,6 +18,7 @@ const SMART_KEYS: egui::Modifiers = egui::Modifiers {
 fn fixture(mode: &str) -> Fixture {
     fixture_with_provider(mode, false, |application, project, document| {
         !application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -61,6 +62,7 @@ fn selection(application: &NativeApplication, view: ViewId) -> Selection {
 fn focus(application: &mut NativeApplication, context: &egui::Context, view: ViewId) {
     paint(application, context, Vec::new());
     let id = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (source, _))| {
@@ -115,6 +117,7 @@ pub(super) fn run_palette(
 
 fn diagnostic(application: &NativeApplication, label: &str) -> bool {
     application
+        .editor_state
         .lsp_diagnostics
         .batches()
         .any(|batch| batch.diagnostics.iter().any(|item| item.message == label))
@@ -134,7 +137,7 @@ fn 실제_app의_같은프레임_줄선택과_스마트확장은_명령_순서�
     let view = body_view(application, &fixture.path, &fixture.tab);
     point(application, view, TEXT.find("method").unwrap() + 2);
     focus(application, context, view);
-    application.document_edits.extend([
+    application.editor_state.document_edits.extend([
         (
             fixture.tab.clone(),
             DocumentEdit::Cursor(CursorCommand::ExpandLine),
@@ -253,11 +256,13 @@ fn 실제_app의_peek_팔레트와_기본_키는_원래_입력_대상을_보존�
     run_palette(application, context, "monaco.editor.action.peekDefinition");
     wait(application, context, "selection preview", |application| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .is_some_and(|session| session.preview.is_some())
     });
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -323,7 +328,13 @@ fn 실제_app의_peek_팔레트와_기본_키는_원래_입력_대상을_보존�
     );
     paint(application, context, Vec::new());
     paint(application, context, Vec::new());
-    assert!(application.editor_locations.current(view).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .is_none()
+    );
     assert!(application.store.views().get(preview).is_none());
     let snapshot = application.store.documents().snapshot(document).unwrap();
     assert_eq!(snapshot.revision, 0);

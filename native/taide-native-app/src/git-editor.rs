@@ -436,7 +436,7 @@ impl NativeApplication {
                 selection_after: None,
             },
         )?;
-        self.editor_menu_changes.insert(document, view);
+        self.editor_state.editor_menu_changes.insert(document, view);
         if !crate::git_conflict::parse(&content).is_empty() {
             return Ok(());
         }

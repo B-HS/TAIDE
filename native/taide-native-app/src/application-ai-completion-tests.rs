@@ -26,6 +26,7 @@ fn ai_inline_candidate_extension(is_provider_late: bool) {
         |application, project, document| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
             application
+                .editor_state
                 .lsp
                 .as_ref()
                 .is_some_and(|lsp| !lsp.completion_providers(project, &snapshot).is_empty())
@@ -66,7 +67,7 @@ fn ai_inline_candidate_extension(is_provider_late: bool) {
         settings.ai_model = Some("fixture".into());
         settings.keymap_overrides = Some(r#"[{"actionId":"monaco.editor.action.inlineSuggest.trigger","key":"q","mods":["mod"]}]"#.into());
     }
-    application.editor_completion.inline =
+    application.editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(|_, request, _| {
             Box::pin(async move {
                 Ok(taide_model::ai::AiTextResponse {
@@ -115,6 +116,7 @@ fn ai_inline_candidate_extension(is_provider_late: bool) {
     );
     assert_eq!(
         application
+            .editor_state
             .editor_completion
             .request(&application.store, view)
             .map(|request| request.providers.is_empty()),
@@ -123,19 +125,23 @@ fn ai_inline_candidate_extension(is_provider_late: bool) {
     wait(application, context, "AI candidate list", |application| {
         let snapshot = application.store.documents().snapshot(document).unwrap();
         let providers = application
+            .editor_state
             .lsp
             .as_ref()
             .map(|lsp| lsp.completion_providers(&fixture.project, &snapshot))
             .unwrap_or_default();
         !providers.is_empty()
             && application
+                .editor_state
                 .editor_completion
                 .request(&application.store, view)
                 .is_some_and(|request| request.providers == providers)
             && !application
+                .editor_state
                 .editor_completion
                 .pending(&application.store, view)
             && application
+                .editor_state
                 .editor_completion
                 .candidates(&application.store, view)
                 .is_some_and(|candidates| {
@@ -172,6 +178,7 @@ fn ai_inline_candidate_extension(is_provider_late: bool) {
         "console"
     );
     let ghosts = application
+        .editor_state
         .editor_completion
         .inline
         .poll(&application.store, view);
@@ -259,7 +266,7 @@ fn 실제_ai_inline의_split은_활성뷰만_표시하고_mirror_수락과_undo�
         settings.ai_model = Some("fixture".into());
         settings.keymap_overrides = Some(r#"[{"actionId":"monaco.editor.action.inlineSuggest.trigger","key":"q","mods":["mod"]}]"#.into());
     }
-    application.editor_completion.inline =
+    application.editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(|_, request, _| {
             Box::pin(async move {
                 Ok(taide_model::ai::AiTextResponse {
@@ -318,6 +325,7 @@ fn 실제_ai_inline의_split은_활성뷰만_표시하고_mirror_수락과_undo�
         let other = if source == first { second } else { first };
         assert!(
             application
+                .editor_state
                 .editor_completion
                 .inline
                 .poll(&application.store, other)
@@ -325,6 +333,7 @@ fn 실제_ai_inline의_split은_활성뷰만_표시하고_mirror_수락과_undo�
         );
         assert!(
             !application
+                .editor_state
                 .editor_completion
                 .inline
                 .poll(&application.store, source)
@@ -382,7 +391,7 @@ fn ai_inline_peek(from_palette: bool) {
         false,
         |application, project, document| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
-            application.lsp.as_ref().is_some_and(|lsp| {
+            application.editor_state.lsp.as_ref().is_some_and(|lsp| {
                 !lsp.location_providers(
                     project,
                     &snapshot,
@@ -398,7 +407,7 @@ fn ai_inline_peek(from_palette: bool) {
     let context = &fixture.context;
     let owner = body_view(application, &fixture.path, &fixture.tab);
     let owner_document = application.files[&fixture.path].id;
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Request {
             kind: taide_native_editor::symbol_locations::Kind::Definition,
@@ -407,11 +416,13 @@ fn ai_inline_peek(from_palette: bool) {
     ));
     wait(application, context, "AI cross-file peek", |application| {
         application
+            .editor_state
             .editor_locations
             .current(owner)
             .is_some_and(|session| session.preview.is_some())
     });
     let source = application
+        .editor_state
         .editor_locations
         .current(owner)
         .unwrap()
@@ -434,7 +445,7 @@ fn ai_inline_peek(from_palette: bool) {
     }
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorded = requests.clone();
-    application.editor_completion.inline =
+    application.editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(move |_, request, _| {
             recorded.lock().unwrap().push(request.clone());
             Box::pin(async move {
@@ -523,15 +534,20 @@ fn ai_inline_peek(from_palette: bool) {
             .to_string(),
         original
     );
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Close),
     ));
     wait(application, context, "AI peek closed", |application| {
-        application.editor_locations.current(owner).is_none()
+        application
+            .editor_state
+            .editor_locations
+            .current(owner)
+            .is_none()
     });
     assert!(
         application
+            .editor_state
             .editor_completion
             .inline
             .poll(&application.store, source)
@@ -563,7 +579,7 @@ fn 실제_ai_inline의_명시_키_재정의는_입력없이_요청하고_수락�
     }
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorded = requests.clone();
-    application.editor_completion.inline =
+    application.editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(move |_, request, _| {
             recorded.lock().unwrap().push(request.clone());
             Box::pin(async move {
@@ -670,7 +686,7 @@ fn 실제_ai_inline의_자격증명_삭제는_표시를_회수하고_원문과_�
         settings.ai_provider = Some(taide_model::ai::AiProviderId::Omlx);
         settings.ai_model = Some("fixture".into());
     }
-    application.editor_completion.inline =
+    application.editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(|_, request, _| {
             Box::pin(async move {
                 Ok(taide_model::ai::AiTextResponse {
@@ -709,6 +725,7 @@ fn 실제_ai_inline의_자격증명_삭제는_표시를_회수하고_원문과_�
     assert!(!text_contains(&output, "native_generated"));
     assert!(
         application
+            .editor_state
             .editor_completion
             .inline
             .poll(&application.store, view)
@@ -750,7 +767,7 @@ fn 실제_ai_inline은_주입된_응답을_표시하고_수락전_디스크와_�
     }
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorded = requests.clone();
-    application.editor_completion.inline =
+    application.editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(move |_, request, _| {
             recorded.lock().unwrap().push(request.clone());
             Box::pin(async move {
@@ -849,7 +866,7 @@ fn 실제_ai_inline의_cmd_오른쪽과_toolbar는_부분수락과_남은_ghost�
         settings.ai_model = Some("fixture".into());
         settings.keymap_overrides = Some(r#"[{"actionId":"monaco.editor.action.inlineSuggest.trigger","key":"q","mods":["mod"]}]"#.into());
     }
-    application.editor_completion.inline =
+    application.editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(|_, request, _| {
             Box::pin(async move {
                 Ok(taide_model::ai::AiTextResponse {
@@ -882,6 +899,7 @@ fn 실제_ai_inline의_cmd_오른쪽과_toolbar는_부분수락과_남은_ghost�
         "explicit partial ghost",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .inline
                 .suggestion_count(view)
@@ -891,7 +909,11 @@ fn 실제_ai_inline의_cmd_오른쪽과_toolbar는_부분수락과_남은_ghost�
     paint(application, context, key(egui::Key::ArrowRight, command));
     assert_eq!(text(application), format!("{ORIGINAL}first"));
     assert_eq!(
-        application.editor_completion.inline.suggestion_count(view),
+        application
+            .editor_state
+            .editor_completion
+            .inline
+            .suggestion_count(view),
         Some(1)
     );
     paint(application, context, key(egui::Key::ArrowRight, command));
@@ -929,6 +951,7 @@ fn 실제_ai_inline의_cmd_오른쪽과_toolbar는_부분수락과_남은_ghost�
     assert_eq!(text(application), format!("{ORIGINAL}{PARTIAL}"));
     assert!(
         application
+            .editor_state
             .editor_completion
             .inline
             .suggestion_count(view)
@@ -971,7 +994,7 @@ fn 실제_ai_inline의_option_대괄호는_ghost가_보일_때만_키와_조합_
         settings.ai_model = Some("fixture".into());
         settings.keymap_overrides = Some(r#"[{"actionId":"monaco.editor.action.inlineSuggest.trigger","key":"q","mods":["mod"]}]"#.into());
     }
-    application.editor_completion.inline =
+    application.editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(|_, request, _| {
             Box::pin(async move {
                 Ok(taide_model::ai::AiTextResponse {
@@ -1010,6 +1033,7 @@ fn 실제_ai_inline의_option_대괄호는_ghost가_보일_때만_키와_조합_
     paint(application, context, key(egui::Key::Q, command));
     wait(application, context, "explicit ghost", |application| {
         application
+            .editor_state
             .editor_completion
             .inline
             .suggestion_count(view)
@@ -1022,7 +1046,11 @@ fn 실제_ai_inline의_option_대괄호는_ghost가_보일_때만_키와_조합_
         paint(application, context, option_bracket(bracket, glyph));
         assert_eq!(text(application), ORIGINAL);
         assert_eq!(
-            application.editor_completion.inline.suggestion_count(view),
+            application
+                .editor_state
+                .editor_completion
+                .inline
+                .suggestion_count(view),
             Some(1)
         );
     }
@@ -1035,6 +1063,7 @@ fn 실제_ai_inline의_option_대괄호는_ghost가_보일_때만_키와_조합_
     );
     assert!(
         application
+            .editor_state
             .editor_completion
             .inline
             .suggestion_count(view)

@@ -323,8 +323,11 @@ fn 실제_app_상태바_problems_버튼은_포커스_slot의_문제_패널만_�
             pointer(button.center(), egui::PointerButton::Primary),
         );
         step(application, &context, Vec::new());
-        assert_eq!(application.problems.is_open(&slots[0]), is_open);
-        assert!(!application.problems.is_open(&slots[1]));
+        assert_eq!(
+            application.editor_state.problems.is_open(&slots[0]),
+            is_open
+        );
+        assert!(!application.editor_state.problems.is_open(&slots[1]));
     }
 }
 

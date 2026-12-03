@@ -95,7 +95,7 @@ enum TabClosePhase {
     Closing,
 }
 
-struct PendingTabClose {
+pub(crate) struct PendingTabClose {
     tab: Tab,
     phase: TabClosePhase,
     approved_discard: Option<(DocumentId, u64)>,
@@ -114,7 +114,7 @@ impl PendingTabClose {
     }
 }
 
-struct PendingFormatSave {
+pub(crate) struct PendingFormatSave {
     path: String,
     auto_save: bool,
     epoch: crate::persistence::DraftEpoch,
@@ -150,39 +150,11 @@ pub struct NativeApplication {
     terminal_agent_state: domains::terminal_agent::State,
     preview_state: domains::preview::State,
     editor_state: domains::editor::State,
-    save_picker: crate::file_dialogs::SavePicker,
-    lsp: Option<crate::lsp::LspBridge>,
-    pending_format_saves: HashMap<DocumentId, PendingFormatSave>,
-    workspace_activity: Option<crate::workspace_activity::Activity>,
-    workspace_suspended: HashSet<DocumentId>,
-    deleted_documents: HashSet<DocumentId>,
-    resumed_save_epochs: HashMap<DocumentId, crate::persistence::DraftEpoch>,
-    lsp_diagnostics: crate::diagnostics::Store,
-    editor_symbols: crate::editor_symbols::State,
-    editor_folding: crate::editor_folding::State,
-    editor_json: crate::editor_json::State,
-    editor_json_validation: crate::editor_json_validation::State,
     shell_state: domains::shell::State,
-    problem_opens: Vec<crate::problems::Open>,
-    editor_locations: crate::editor_locations::State,
-    editor_documentation: crate::editor_documentation::State,
-    editor_completion: crate::editor_completion::State,
-    editor_highlights: crate::editor_highlights::State,
-    editor_inlay_hints: crate::editor_inlay_hints::State,
-    editor_code_lenses: crate::editor_code_lenses::State,
-    editor_selection_ranges: crate::editor_selection_ranges::State,
-    editor_view_state: crate::editor_view_state::State,
-    editor_markdown: crate::editor_markdown::State,
-    view_state_flush: Arc<crate::editor_view_state_sync::Shared>,
-    editor_clipboard: crate::editor_context_menu::Clipboard,
-    editor_menu_changes: HashMap<DocumentId, ViewId>,
-    editor_terminal_writes: Vec<crate::editor_context_menu::TerminalDelivery>,
-    peek_models: crate::peek_models::Models,
     explorer_search_state: domains::explorer_search::State,
     lsp_status_appearance: crate::lsp::status::Appearance,
     status_editor_appearance: crate::status_editor::Appearance,
     status_chord_appearance: crate::status_chord::Appearance,
-    problems: crate::problems::Views,
     tooltips: crate::tooltips::Provider,
     tooltip_appearance: crate::tooltips::Appearance,
     problems_appearance: crate::problems::Appearance,
@@ -190,64 +162,20 @@ pub struct NativeApplication {
     mirror_sweeps: crate::mirror_sweep::MirrorSweeps,
     commands_state: domains::commands::State,
     indentation_request: Option<crate::editor_indentation::Request>,
-    editor_formatting: crate::editor_formatting::State,
-    editor_rename: crate::editor_rename_controller::Controller,
-    editor_code_actions: crate::editor_code_actions_controller::Controller,
     settings_state: domains::settings::State,
     toasts: crate::toast_layers::ToastLayers,
     toast_theme: taide_model::theme::ThemeType,
     motion_preference: crate::motion_preference::Preference,
     editor: NativeEditor,
-    editor_find: HashMap<ViewId, taide_native_ui::editor_find::EditorFind>,
-    editor_problems: crate::editor_problems::State,
-    find_history: taide_native_ui::editor_find_widget::FindHistory,
-    find_appearance: taide_native_ui::editor_find_widget::FindAppearance,
     editor_display_colors: taide_native_ui::editor_display::EditorDisplayColors,
     editor_bracket_colors: taide_native_ui::editor_brackets::EditorBracketColors,
     editor_sticky_colors: taide_native_ui::editor_sticky_scroll::EditorStickyColors,
-    editor_minimap_colors: taide_native_ui::editor_minimap::EditorMinimapColors,
-    editor_diagnostic_colors: taide_native_ui::editor_diagnostics::DiagnosticColors,
-    editor_overview_colors: taide_native_ui::editor_overview::OverviewColors,
-    editor_problem_colors: taide_native_ui::editor_problems::Colors,
-    editor_location_colors: taide_native_ui::editor_locations::Colors,
-    editor_documentation_colors: taide_native_ui::editor_documentation::Colors,
-    editor_markdown_colors: taide_native_ui::editor_markup::Colors,
-    editor_completion_colors: taide_native_ui::editor_completion::Colors,
-    editor_ai_edit_colors: taide_native_ui::editor_ai_edit::Colors,
-    editor_highlight_colors: crate::editor_highlights::Colors,
-    editor_code_action_colors: taide_native_ui::editor_code_actions::Colors,
-    editor_inlay_hint_colors: taide_native_ui::editor_inlay_hints::Colors,
-    editor_code_lens_colors: taide_native_ui::editor_code_lenses::Colors,
-    editor_sticky_scroll: taide_native_ui::editor_sticky_scroll::StickySetting,
-    editor_syntax: crate::editor_syntax::EditorSyntax,
-    editor_keymap_targets: HashMap<(egui::ViewportId, egui::Id), (ViewId, u64)>,
-    banner_appearance: BannerAppearance,
-    restore_notices: HashMap<TabId, BannerVariant>,
-    loading_file_tabs: HashMap<String, TabId>,
-    pending_disk_choice: Option<DocumentId>,
-    pending_file_observations: HashMap<DocumentId, String>,
-    observing_files: HashSet<DocumentId>,
     locale: ResolvedLocale,
     store: EditorStore,
     files: HashMap<String, FileDocument>,
     untitled: HashMap<TabId, UntitledDocument>,
-    untitled_loading: HashSet<TabId>,
-    untitled_failed: HashMap<TabId, AppError>,
-    saving_untitled: Option<TabId>,
-    missing_drafts: HashMap<String, crate::missing_draft::MissingDraft>,
-    saving_missing_draft: Option<TabId>,
-    loading: HashSet<String>,
-    failed: HashMap<String, AppError>,
-    refused: HashSet<String>,
     git_state: domains::git::State,
-    pending_dirty: HashMap<TabId, bool>,
-    persistence: crate::persistence::Persistence,
-    last_edited_views: HashMap<DocumentId, ViewId>,
-    pending_tab_close: Option<PendingTabClose>,
-    focused: Option<(PaneId, TabId)>,
     reveals: crate::editor_reveal::Reveals,
-    document_edits: Vec<(TabId, DocumentEdit)>,
-    fold_commands: Vec<(TabId, FoldCommand)>,
     failure_log: FailureLog,
     closing: Option<oneshot::Receiver<AppResult<()>>>,
     close_request_active: bool,
@@ -571,38 +499,89 @@ impl NativeApplication {
                 spreadsheet_previews: crate::preview_spreadsheet_cache::Cache::default(),
                 spreadsheet_appearance,
             },
-            editor_state: domains::editor::State::default(),
-            save_picker: Arc::new(crate::file_dialogs::save),
-            lsp: Some(lsp),
-            pending_format_saves: HashMap::new(),
-            workspace_activity: None,
-            workspace_suspended: HashSet::new(),
-            deleted_documents: HashSet::new(),
-            resumed_save_epochs: HashMap::new(),
-            lsp_diagnostics: crate::diagnostics::Store::default(),
-            editor_symbols: crate::editor_symbols::State::default(),
-            editor_folding: crate::editor_folding::State::default(),
-            editor_json: crate::editor_json::State::default(),
-            editor_json_validation: crate::editor_json_validation::State::default(),
-            problem_opens: Vec::new(),
-            editor_locations: crate::editor_locations::State::default(),
-            editor_documentation: crate::editor_documentation::State::default(),
-            editor_completion: crate::editor_completion::State::default(),
-            editor_highlights: crate::editor_highlights::State::default(),
-            editor_inlay_hints: crate::editor_inlay_hints::State::default(),
-            editor_code_lenses: crate::editor_code_lenses::State::default(),
-            editor_selection_ranges: crate::editor_selection_ranges::State::default(),
-            editor_view_state: crate::editor_view_state::State::default(),
-            editor_markdown: crate::editor_markdown::State::default(),
-            view_state_flush,
-            editor_clipboard: crate::editor_context_menu::Clipboard::default(),
-            editor_menu_changes: HashMap::new(),
-            editor_terminal_writes: Vec::new(),
-            peek_models: crate::peek_models::Models::default(),
+            editor_state: domains::editor::State {
+                surface: domains::editor::Surface::default(),
+                #[cfg(target_os = "macos")]
+                typescript: Default::default(),
+                save_picker: Arc::new(crate::file_dialogs::save),
+                lsp: Some(lsp),
+                pending_format_saves: HashMap::new(),
+                workspace_activity: None,
+                workspace_suspended: HashSet::new(),
+                deleted_documents: HashSet::new(),
+                resumed_save_epochs: HashMap::new(),
+                lsp_diagnostics: crate::diagnostics::Store::default(),
+                editor_symbols: crate::editor_symbols::State::default(),
+                editor_folding: crate::editor_folding::State::default(),
+                editor_json: crate::editor_json::State::default(),
+                editor_json_validation: crate::editor_json_validation::State::default(),
+                problem_opens: Vec::new(),
+                editor_locations: crate::editor_locations::State::default(),
+                editor_documentation: crate::editor_documentation::State::default(),
+                editor_completion: crate::editor_completion::State::default(),
+                editor_highlights: crate::editor_highlights::State::default(),
+                editor_inlay_hints: crate::editor_inlay_hints::State::default(),
+                editor_code_lenses: crate::editor_code_lenses::State::default(),
+                editor_selection_ranges: crate::editor_selection_ranges::State::default(),
+                editor_view_state: crate::editor_view_state::State::default(),
+                editor_markdown: crate::editor_markdown::State::default(),
+                view_state_flush,
+                editor_clipboard: crate::editor_context_menu::Clipboard::default(),
+                editor_menu_changes: HashMap::new(),
+                editor_terminal_writes: Vec::new(),
+                peek_models: crate::peek_models::Models::default(),
+                problems: crate::problems::Views::with_tooltips(
+                    &collation_locale,
+                    tooltips.clone(),
+                )?,
+                editor_formatting: crate::editor_formatting::State::new(egui.clone()),
+                editor_rename: Default::default(),
+                editor_code_actions: Default::default(),
+                editor_find: HashMap::new(),
+                editor_problems: crate::editor_problems::State::default(),
+                find_history: Default::default(),
+                find_appearance: appearances.find,
+                editor_minimap_colors: appearances.editor_minimap,
+                editor_diagnostic_colors: appearances.editor_diagnostics,
+                editor_overview_colors: appearances.editor_overview,
+                editor_problem_colors: appearances.editor_problems,
+                editor_location_colors: appearances.editor_locations,
+                editor_documentation_colors: appearances.editor_documentation,
+                editor_markdown_colors: appearances.editor_markdown,
+                editor_completion_colors: appearances.editor_completion,
+                editor_ai_edit_colors: appearances.editor_ai_edit,
+                editor_highlight_colors: appearances.editor_highlights,
+                editor_code_action_colors: appearances.editor_code_actions,
+                editor_inlay_hint_colors: appearances.editor_inlay_hints,
+                editor_code_lens_colors: appearances.editor_code_lenses,
+                editor_sticky_scroll,
+                editor_syntax,
+                editor_keymap_targets: HashMap::new(),
+                banner_appearance,
+                restore_notices: HashMap::new(),
+                loading_file_tabs: HashMap::new(),
+                pending_disk_choice: None,
+                pending_file_observations: HashMap::new(),
+                observing_files: HashSet::new(),
+                untitled_loading: HashSet::new(),
+                untitled_failed: HashMap::new(),
+                saving_untitled: None,
+                missing_drafts: HashMap::new(),
+                saving_missing_draft: None,
+                loading: HashSet::new(),
+                failed: HashMap::new(),
+                refused: HashSet::new(),
+                pending_dirty: HashMap::new(),
+                persistence: crate::persistence::Persistence::default(),
+                last_edited_views: HashMap::new(),
+                pending_tab_close: None,
+                focused: None,
+                document_edits: Vec::new(),
+                fold_commands: Vec::new(),
+            },
             lsp_status_appearance: appearances.lsp_status,
             status_editor_appearance: appearances.status_editor,
             status_chord_appearance: appearances.status_chord,
-            problems: crate::problems::Views::with_tooltips(&collation_locale, tooltips.clone())?,
             tooltips,
             tooltip_appearance: appearances.tooltip,
             problems_appearance: appearances.problems,
@@ -665,9 +644,6 @@ impl NativeApplication {
                 reported_failures: Default::default(),
             },
             indentation_request: None,
-            editor_formatting: crate::editor_formatting::State::new(egui.clone()),
-            editor_rename: Default::default(),
-            editor_code_actions: Default::default(),
             settings_state: domains::settings::State {
                 settings_views,
                 app_file_views: crate::app_file_views::Views::default(),
@@ -690,47 +666,13 @@ impl NativeApplication {
             toast_theme,
             motion_preference: crate::motion_preference::Preference::new(egui.clone()),
             editor,
-            editor_find: HashMap::new(),
-            editor_problems: crate::editor_problems::State::default(),
-            find_history: Default::default(),
-            find_appearance: appearances.find,
             editor_display_colors: appearances.editor_display,
             editor_bracket_colors: appearances.editor_brackets,
             editor_sticky_colors: appearances.editor_sticky,
-            editor_minimap_colors: appearances.editor_minimap,
-            editor_diagnostic_colors: appearances.editor_diagnostics,
-            editor_overview_colors: appearances.editor_overview,
-            editor_problem_colors: appearances.editor_problems,
-            editor_location_colors: appearances.editor_locations,
-            editor_documentation_colors: appearances.editor_documentation,
-            editor_markdown_colors: appearances.editor_markdown,
-            editor_completion_colors: appearances.editor_completion,
-            editor_ai_edit_colors: appearances.editor_ai_edit,
-            editor_highlight_colors: appearances.editor_highlights,
-            editor_code_action_colors: appearances.editor_code_actions,
-            editor_inlay_hint_colors: appearances.editor_inlay_hints,
-            editor_code_lens_colors: appearances.editor_code_lenses,
-            editor_sticky_scroll,
-            editor_syntax,
-            editor_keymap_targets: HashMap::new(),
-            banner_appearance,
-            restore_notices: HashMap::new(),
-            loading_file_tabs: HashMap::new(),
-            pending_disk_choice: None,
-            pending_file_observations: HashMap::new(),
-            observing_files: HashSet::new(),
             locale,
             store,
             files: HashMap::new(),
             untitled: HashMap::new(),
-            untitled_loading: HashSet::new(),
-            untitled_failed: HashMap::new(),
-            saving_untitled: None,
-            missing_drafts: HashMap::new(),
-            saving_missing_draft: None,
-            loading: HashSet::new(),
-            failed: HashMap::new(),
-            refused: HashSet::new(),
             git_state: domains::git::State {
                 cache_changes: git_cache_changes,
                 cache: Default::default(),
@@ -749,14 +691,7 @@ impl NativeApplication {
                 history_appearance: None,
                 editors: Default::default(),
             },
-            pending_dirty: HashMap::new(),
-            persistence: crate::persistence::Persistence::default(),
-            last_edited_views: HashMap::new(),
-            pending_tab_close: None,
-            focused: None,
             reveals: Default::default(),
-            document_edits: Vec::new(),
-            fold_commands: Vec::new(),
             failure_log: FailureLog::default(),
             closing: None,
             close_request_active: false,
@@ -1009,7 +944,7 @@ impl NativeApplication {
                     .cancel_file_links(&owner, &request);
             }
             if let Some(document) = tracked_save {
-                self.persistence.submission_failed(document);
+                self.editor_state.persistence.submission_failed(document);
             }
             if is_settings {
                 self.toasts
@@ -1033,11 +968,11 @@ impl NativeApplication {
         if self.closing.is_some()
             || self.workspace_busy()
             || self.is_exit_ready
-            || self.pending_tab_close.is_some()
-            || self.saving_missing_draft.is_some()
-            || self.saving_untitled.is_some()
-            || self.pending_disk_choice.is_some()
-            || !self.pending_format_saves.is_empty()
+            || self.editor_state.pending_tab_close.is_some()
+            || self.editor_state.saving_missing_draft.is_some()
+            || self.editor_state.saving_untitled.is_some()
+            || self.editor_state.pending_disk_choice.is_some()
+            || !self.editor_state.pending_format_saves.is_empty()
         {
             return;
         }
@@ -1046,30 +981,39 @@ impl NativeApplication {
             return;
         }
         let view_states = self.capture_view_states();
-        self.view_state_flush.finish(view_states.clone());
+        self.editor_state
+            .view_state_flush
+            .finish(view_states.clone());
         self.settings_state.app_file_views.clear();
-        self.editor_completion.clear();
-        self.editor_highlights.clear();
-        self.editor_inlay_hints.clear();
-        self.editor_code_lenses.clear();
-        self.editor_selection_ranges.clear(&mut self.store);
-        self.editor_rename.clear();
-        self.editor_code_actions.clear();
+        self.editor_state.editor_completion.clear();
+        self.editor_state.editor_highlights.clear();
+        self.editor_state.editor_inlay_hints.clear();
+        self.editor_state.editor_code_lenses.clear();
+        self.editor_state
+            .editor_selection_ranges
+            .clear(&mut self.store);
+        self.editor_state.editor_rename.clear();
+        self.editor_state.editor_code_actions.clear();
         if let Err(error) = self
+            .editor_state
             .editor_documentation
-            .clear(&mut self.store, &mut self.editor_syntax)
+            .clear(&mut self.store, &mut self.editor_state.editor_syntax)
         {
             self.report(&editor_error(error));
         }
         let bridge = self.bridge.take().map(HostBridge::disconnect);
-        let lsp = self.lsp.take().map(crate::lsp::LspBridge::disconnect);
+        let lsp = self
+            .editor_state
+            .lsp
+            .take()
+            .map(crate::lsp::LspBridge::disconnect);
         let web = self
             .preview_state
             .web_bridge
             .take()
             .map(crate::preview_web_host::Bridge::disconnect);
         self.clear_builtin_json();
-        let syntax = self.editor_syntax.disconnect();
+        let syntax = self.editor_state.editor_syntax.disconnect();
         self.preview_state.web_previews.invalidate_all();
         self.clear_preview_web_views();
         let drafts = self.drafts();
@@ -1094,7 +1038,7 @@ impl NativeApplication {
             && !self.shell_state.system_usage.detail_open
             && !self.commands_state.keybindings.is_open()
             && !self.commands_state.palette.is_open()
-            && self.pending_tab_close.is_none()
+            && self.editor_state.pending_tab_close.is_none()
             && self.explorer_search_state.pending_entry_delete.is_none()
     }
 
@@ -1138,7 +1082,7 @@ impl NativeApplication {
             self.settings_state.settings_views.clear();
             self.settings_state.app_file_views.clear();
         } else {
-            self.editor_syntax.follow_plugins(
+            self.editor_state.editor_syntax.follow_plugins(
                 &self.services.state,
                 &self.services.plugin,
                 &self.services.tasks,
@@ -1148,9 +1092,10 @@ impl NativeApplication {
                 .preview_theme
                 .as_ref()
                 .unwrap_or(&self.settings_state.resolved_theme);
-            if let Some(delay) = self
-                .editor_syntax
-                .tick(&self.store, syntax_theme, Instant::now())
+            if let Some(delay) =
+                self.editor_state
+                    .editor_syntax
+                    .tick(&self.store, syntax_theme, Instant::now())
             {
                 context.request_repaint_after(delay);
             }
@@ -1165,7 +1110,8 @@ impl NativeApplication {
                 self.controller.snapshot().shell.tree.as_ref(),
                 &auxiliary_explorers.keys().cloned().collect(),
             );
-        self.problems
+        self.editor_state
+            .problems
             .reconcile(self.controller.snapshot().shell.tree.as_ref());
         self.explorer_search_state.symbol_sidebars.reconcile(
             self.controller.snapshot().shell.tree.as_ref(),
@@ -1179,30 +1125,50 @@ impl NativeApplication {
         );
         self.reconcile_builtin_json(context);
         if self.closing.is_none() && !self.services.state.is_shutting_down() {
-            self.editor_selection_ranges
-                .tick_native(&self.store, &self.services.tasks, context);
+            self.editor_state.editor_selection_ranges.tick_native(
+                &self.store,
+                &self.services.tasks,
+                context,
+            );
         }
         self.reconcile_lsp();
         self.poll_native_formatting();
         self.dispatch_completion(context);
-        if let Some(delay) = self.editor_symbols.next_refresh(Instant::now()) {
+        if let Some(delay) = self
+            .editor_state
+            .editor_symbols
+            .next_refresh(Instant::now())
+        {
             context.request_repaint_after(delay);
         }
-        if let Some(delay) = self.editor_folding.next_refresh(Instant::now()) {
+        if let Some(delay) = self
+            .editor_state
+            .editor_folding
+            .next_refresh(Instant::now())
+        {
             context.request_repaint_after(delay);
         }
         self.poll_lsp();
-        if let Some(lsp) = &self.lsp
-            && let Some(error) = self.editor_rename.poll(&mut self.store, lsp)
+        if let Some(lsp) = &self.editor_state.lsp
+            && let Some(error) = self.editor_state.editor_rename.poll(&mut self.store, lsp)
         {
             self.toasts.ipc_error(&self.locale, &error, Instant::now());
         }
-        if let Some(lsp) = &self.lsp {
-            self.editor_code_actions.dispatch(lsp, Instant::now());
-            if let Some(delay) = self.editor_code_actions.next_refresh(Instant::now()) {
+        if let Some(lsp) = &self.editor_state.lsp {
+            self.editor_state
+                .editor_code_actions
+                .dispatch(lsp, Instant::now());
+            if let Some(delay) = self
+                .editor_state
+                .editor_code_actions
+                .next_refresh(Instant::now())
+            {
                 context.request_repaint_after(delay);
             }
-            let (error, finished) = self.editor_code_actions.poll(&mut self.store, lsp);
+            let (error, finished) = self
+                .editor_state
+                .editor_code_actions
+                .poll(&mut self.store, lsp);
             if let Some(error) = error {
                 self.toasts.ipc_error(&self.locale, &error, Instant::now());
             }
@@ -1215,14 +1181,14 @@ impl NativeApplication {
             .chord_status(context, Instant::now());
         self.tick_shell_system_usage(context);
         if !self.workspace_busy() {
-            self.workspace_activity = None;
-            for document in std::mem::take(&mut self.workspace_suspended) {
+            self.editor_state.workspace_activity = None;
+            for document in std::mem::take(&mut self.editor_state.workspace_suspended) {
                 if let Ok(snapshot) = self.store.documents().snapshot(document)
                     && snapshot.dirty
                 {
                     let mirror = self.draft_project(document).is_some();
                     let auto_save = self.auto_save_delay(document);
-                    self.persistence.changed(
+                    self.editor_state.persistence.changed(
                         document,
                         snapshot.revision,
                         Instant::now(),
@@ -1244,9 +1210,9 @@ impl NativeApplication {
                     self.failure_log
                         .warn(format!("native exit failed: {:?}", error.kind()));
                     self.closing = None;
-                    self.view_state_flush.resume();
+                    self.editor_state.view_state_flush.resume();
                     if !self.services.state.is_shutting_down() {
-                        self.loading.clear();
+                        self.editor_state.loading.clear();
                         self.reconnect_explorer_search();
                         self.reconnect_git();
                         self.reconnect_shell();
@@ -1270,7 +1236,7 @@ impl NativeApplication {
                                     std::env::var_os("PATH").unwrap_or_default(),
                                     Arc::new(move || repaint_context.request_repaint()),
                                 ) {
-                                    Ok(lsp) => self.lsp = Some(lsp),
+                                    Ok(lsp) => self.editor_state.lsp = Some(lsp),
                                     Err(error) => self.failure_log.warn(format!(
                                         "native language server reconnect failed: {:?}",
                                         error.kind()
@@ -1281,16 +1247,16 @@ impl NativeApplication {
                                     &self.services.tasks,
                                     Arc::new(move || repaint_context.request_repaint()),
                                 ) {
-                                    Ok(syntax) => self.editor_syntax = syntax,
+                                    Ok(syntax) => self.editor_state.editor_syntax = syntax,
                                     Err(error) => self.failure_log.warn(format!(
                                         "native syntax reconnect failed: {:?}",
                                         error.kind()
                                     )),
                                 }
-                                self.observing_files.clear();
-                                self.loading_file_tabs.clear();
-                                self.untitled_loading.clear();
-                                self.persistence.cancel_inflight();
+                                self.editor_state.observing_files.clear();
+                                self.editor_state.loading_file_tabs.clear();
+                                self.editor_state.untitled_loading.clear();
+                                self.editor_state.persistence.cancel_inflight();
                                 let documents = self
                                     .files
                                     .values()
@@ -1302,7 +1268,7 @@ impl NativeApplication {
                                         && snapshot.dirty
                                     {
                                         let mirror = self.draft_project(document).is_some();
-                                        self.persistence.changed(
+                                        self.editor_state.persistence.changed(
                                             document,
                                             snapshot.revision,
                                             Instant::now(),
@@ -1440,8 +1406,9 @@ impl NativeApplication {
         self.terminal_agent_state
             .editor_ide_selection
             .begin_frame(self.services.ide.is_running());
-        self.editor_view_state.begin_frame(&self.store);
-        self.editor_markdown
+        self.editor_state.editor_view_state.begin_frame(&self.store);
+        self.editor_state
+            .editor_markdown
             .reconcile(&context, &snapshot.layouts, &self.store);
         self.tick_explorer_search_clipboards(&snapshot);
         if self.closing.is_none() && !self.services.state.is_shutting_down() {
@@ -1560,7 +1527,7 @@ impl NativeApplication {
                                     })
                                     .zip(editor_project)
                                     .is_some_and(|(document, project)| {
-                                        self.lsp.as_ref().is_some_and(|lsp| {
+                                        self.editor_state.lsp.as_ref().is_some_and(|lsp| {
                                             !lsp.code_lens_providers(project, &document).is_empty()
                                         })
                                     });
@@ -1586,7 +1553,7 @@ impl NativeApplication {
                                     })
                                     .zip(editor_project)
                                     .is_some_and(|(document, project)| {
-                                        self.lsp.as_ref().is_some_and(|lsp| {
+                                        self.editor_state.lsp.as_ref().is_some_and(|lsp| {
                                             !lsp.code_action_providers(project, &document, command)
                                                 .is_empty()
                                         })
@@ -1611,7 +1578,7 @@ impl NativeApplication {
                                     })
                                     .zip(editor_project)
                                     .is_some_and(|(document, project)| {
-                                        self.lsp.as_ref().is_some_and(|lsp| {
+                                        self.editor_state.lsp.as_ref().is_some_and(|lsp| {
                                             !crate::editor_rename_controller::providers(
                                                 lsp, project, &document,
                                             )
@@ -1640,10 +1607,10 @@ impl NativeApplication {
                                 .filter(|document| !document.metadata.read_only)
                                 .zip(editor_project)
                                 .is_some_and(|(document, project)| {
-                                    self.lsp.as_ref().is_some_and(|lsp| {
+                                    self.editor_state.lsp.as_ref().is_some_and(|lsp| {
                                         !lsp.formatting_providers(project, &document, command)
                                             .is_empty()
-                                    }) || self.editor_formatting.is_eligible(&document)
+                                    }) || self.editor_state.editor_formatting.is_eligible(&document)
                                 });
                         }
                         if let Some(command) =
@@ -1656,12 +1623,13 @@ impl NativeApplication {
                                 .as_ref()
                                 .and_then(|key| self.store.views().find(key))
                                 .is_some_and(|owner| {
-                                    let source = self.editor_highlights.source_for_owner(
-                                        &self.store,
-                                        context.viewport_id(),
-                                        owner,
-                                    );
-                                    self.editor_highlights.has_highlights(
+                                    let source =
+                                        self.editor_state.editor_highlights.source_for_owner(
+                                            &self.store,
+                                            context.viewport_id(),
+                                            owner,
+                                        );
+                                    self.editor_state.editor_highlights.has_highlights(
                                         &self.store,
                                         context.viewport_id(),
                                         source,
@@ -1682,7 +1650,7 @@ impl NativeApplication {
                                 })
                                 .zip(editor_project)
                                 .is_some_and(|(document, project)| {
-                                    self.lsp.as_ref().is_some_and(|lsp| {
+                                    self.editor_state.lsp.as_ref().is_some_and(|lsp| {
                                         !lsp.documentation_providers(
                                             project,
                                             &document,
@@ -1720,7 +1688,7 @@ impl NativeApplication {
                             .and_then(|view| self.store.documents().snapshot(view.document).ok())
                             .zip(editor_project)
                             .is_some_and(|(document, project)| {
-                                self.lsp.as_ref().is_some_and(|lsp| {
+                                self.editor_state.lsp.as_ref().is_some_and(|lsp| {
                                     !lsp.location_providers(project, &document, kind).is_empty()
                                 })
                             })
@@ -1765,9 +1733,9 @@ impl NativeApplication {
         let mut save_missing_drafts = Vec::new();
         let mut load_untitled = Vec::new();
         let mut banner_actions = Vec::new();
-        let mut changed_documents = std::mem::take(&mut self.editor_menu_changes);
+        let mut changed_documents = std::mem::take(&mut self.editor_state.editor_menu_changes);
         let mut new_focus = if context.viewport_id() == egui::ViewportId::ROOT {
-            self.focused.clone()
+            self.editor_state.focused.clone()
         } else {
             self.shell_state
                 .auxiliary_windows
@@ -1780,10 +1748,10 @@ impl NativeApplication {
             && !self.explorer_search_state.deleting_entry
             && !is_workspace_busy
             && !self.services.state.is_shutting_down()
-            && self.pending_tab_close.is_none()
-            && self.saving_missing_draft.is_none()
-            && self.saving_untitled.is_none()
-            && self.pending_disk_choice.is_none();
+            && self.editor_state.pending_tab_close.is_none()
+            && self.editor_state.saving_missing_draft.is_none()
+            && self.editor_state.saving_untitled.is_none()
+            && self.editor_state.pending_disk_choice.is_none();
         let root_boundary = self.shell.root_boundary();
         let is_root_failed =
             taide_native_ui::error_boundary::is_fallback_shown(&context, root_boundary);
@@ -1794,13 +1762,18 @@ impl NativeApplication {
             .palette
             .source_focus()
             .filter(|_| self.commands_state.palette.is_open());
-        self.editor_keymap_targets
+        self.editor_state
+            .editor_keymap_targets
             .retain(|(owner_viewport, id), (view, previous)| {
                 (*owner_viewport != viewport
                     || *previous == pass
                     || previous.checked_add(1) == Some(pass)
                     || palette_focus == Some(*id))
-                    && (self.editor_locations.preview_owner(*view).is_some()
+                    && (self
+                        .editor_state
+                        .editor_locations
+                        .preview_owner(*view)
+                        .is_some()
                         || self.store.views().get(*view).is_some_and(|view| {
                             snapshot
                                 .layouts
@@ -1830,7 +1803,10 @@ impl NativeApplication {
                     &mut keymap_actions,
                     editor_project.is_some(),
                     |id| {
-                        let (view, _) = self.editor_keymap_targets.get(&(viewport, id))?;
+                        let (view, _) = self
+                            .editor_state
+                            .editor_keymap_targets
+                            .get(&(viewport, id))?;
                         if crate::editor_context_menu::body(&context, *view).is_some_and(|editor| {
                             taide_native_ui::editor_ai_edit::is_control(&context, editor, id)
                         }) {
@@ -1839,7 +1815,8 @@ impl NativeApplication {
                         Some(self.store.views().get(*view)?.composition.is_some())
                     },
                     |id, event| {
-                        self.editor_keymap_targets
+                        self.editor_state
+                            .editor_keymap_targets
                             .get(&(viewport, id))
                             .is_some_and(|(view, _)| {
                                 crate::editor_context_menu::body(&context, *view).is_some_and(
@@ -1848,11 +1825,12 @@ impl NativeApplication {
                                             &context, editor, id, event,
                                         )
                                     },
-                                ) || self
-                                    .editor_code_actions
-                                    .local_key(&self.store, *view, event)
-                                    || self.editor_rename.local_key(*view, event)
-                                    || self.editor_locations.local_key(*view, event)
+                                ) || self.editor_state.editor_code_actions.local_key(
+                                    &self.store,
+                                    *view,
+                                    event,
+                                ) || self.editor_state.editor_rename.local_key(*view, event)
+                                    || self.editor_state.editor_locations.local_key(*view, event)
                             })
                     },
                 )
@@ -1863,9 +1841,12 @@ impl NativeApplication {
             ));
         }
         self.tooltips.begin_frame(&context);
-        let lsp_summary = snapshot
-            .focused_project()
-            .and_then(|project| self.lsp.as_ref().and_then(|lsp| lsp.summary(project)));
+        let lsp_summary = snapshot.focused_project().and_then(|project| {
+            self.editor_state
+                .lsp
+                .as_ref()
+                .and_then(|lsp| lsp.summary(project))
+        });
         let welcome_shortcuts = match self.shell_state.welcome.shortcuts(
             self.services
                 .state
@@ -1889,10 +1870,10 @@ impl NativeApplication {
             welcome: &self.shell_state.welcome,
             open_projects: &snapshot.projects,
             welcome_shortcuts: &welcome_shortcuts,
-            problem_opens: &mut self.problem_opens,
+            problem_opens: &mut self.editor_state.problem_opens,
             tooltips: &self.tooltips,
             tooltip_appearance: &self.tooltip_appearance,
-            problems: &mut self.problems,
+            problems: &mut self.editor_state.problems,
             problems_appearance: &self.problems_appearance,
             explorer_appearance: &self.explorer_search_state.explorer_appearance,
             explorer_icons: &mut self.explorer_search_state.explorer_icons,
@@ -1900,9 +1881,9 @@ impl NativeApplication {
             navigation_icons: &mut self.explorer_search_state.navigation_icons,
             symbol_sidebars: &mut self.explorer_search_state.symbol_sidebars,
             breadcrumbs: &mut self.explorer_search_state.breadcrumbs,
-            diagnostics: &self.lsp_diagnostics,
-            editor_symbols: &self.editor_symbols,
-            editor_folding: &self.editor_folding,
+            diagnostics: &self.editor_state.lsp_diagnostics,
+            editor_symbols: &self.editor_state.editor_symbols,
+            editor_folding: &self.editor_state.editor_folding,
             focused_slot: snapshot.shell.focused.as_ref(),
             chord_status: self
                 .terminal_agent_state
@@ -1930,58 +1911,58 @@ impl NativeApplication {
             terminal_views: &mut self.terminal_agent_state.terminal_views,
             keymap_actions: &mut keymap_actions,
             keymap_editor_scope: &mut keymap_editor_scope,
-            editor_keymap_targets: &mut self.editor_keymap_targets,
+            editor_keymap_targets: &mut self.editor_state.editor_keymap_targets,
             keymap_documents: &mut keymap_documents,
             terminal_appearance: &self.terminal_agent_state.terminal_appearance,
             services: &self.services,
             locale: &self.locale,
             store: &mut self.store,
             editor: &self.editor,
-            editor_find: &mut self.editor_find,
-            editor_problems: &mut self.editor_problems,
-            editor_locations: &mut self.editor_locations,
-            editor_rename: &mut self.editor_rename,
-            editor_code_actions: &mut self.editor_code_actions,
-            editor_documentation: &mut self.editor_documentation,
-            editor_completion: &mut self.editor_completion,
-            editor_highlights: &mut self.editor_highlights,
-            editor_inlay_hints: &mut self.editor_inlay_hints,
-            editor_code_lenses: &mut self.editor_code_lenses,
-            editor_selection_ranges: &mut self.editor_selection_ranges,
-            editor_state: &mut self.editor_state,
+            editor_find: &mut self.editor_state.editor_find,
+            editor_problems: &mut self.editor_state.editor_problems,
+            editor_locations: &mut self.editor_state.editor_locations,
+            editor_rename: &mut self.editor_state.editor_rename,
+            editor_code_actions: &mut self.editor_state.editor_code_actions,
+            editor_documentation: &mut self.editor_state.editor_documentation,
+            editor_completion: &mut self.editor_state.editor_completion,
+            editor_highlights: &mut self.editor_state.editor_highlights,
+            editor_inlay_hints: &mut self.editor_state.editor_inlay_hints,
+            editor_code_lenses: &mut self.editor_state.editor_code_lenses,
+            editor_selection_ranges: &mut self.editor_state.editor_selection_ranges,
+            editor_state: &mut self.editor_state.surface,
             editor_ide_selection: &mut self.terminal_agent_state.editor_ide_selection,
-            editor_view_state: &mut self.editor_view_state,
-            editor_markdown: &mut self.editor_markdown,
-            peek_models: &self.peek_models,
-            lsp: self.lsp.as_ref(),
-            find_history: &mut self.find_history,
-            find_appearance: &self.find_appearance,
+            editor_view_state: &mut self.editor_state.editor_view_state,
+            editor_markdown: &mut self.editor_state.editor_markdown,
+            peek_models: &self.editor_state.peek_models,
+            lsp: self.editor_state.lsp.as_ref(),
+            find_history: &mut self.editor_state.find_history,
+            find_appearance: &self.editor_state.find_appearance,
             editor_display_colors: self.editor_display_colors,
             editor_bracket_colors: self.editor_bracket_colors,
             editor_sticky_colors: self.editor_sticky_colors,
-            editor_minimap_colors: self.editor_minimap_colors,
-            editor_diagnostic_colors: self.editor_diagnostic_colors,
-            editor_overview_colors: self.editor_overview_colors,
-            editor_problem_colors: self.editor_problem_colors,
-            editor_location_colors: self.editor_location_colors,
-            editor_documentation_colors: self.editor_documentation_colors,
-            editor_markdown_colors: self.editor_markdown_colors,
-            editor_completion_colors: self.editor_completion_colors,
-            editor_ai_edit_colors: self.editor_ai_edit_colors,
-            editor_highlight_colors: self.editor_highlight_colors,
-            editor_code_action_colors: self.editor_code_action_colors,
-            editor_inlay_hint_colors: self.editor_inlay_hint_colors,
-            editor_code_lens_colors: self.editor_code_lens_colors,
-            editor_sticky_scroll: self.editor_sticky_scroll.synchronize(
+            editor_minimap_colors: self.editor_state.editor_minimap_colors,
+            editor_diagnostic_colors: self.editor_state.editor_diagnostic_colors,
+            editor_overview_colors: self.editor_state.editor_overview_colors,
+            editor_problem_colors: self.editor_state.editor_problem_colors,
+            editor_location_colors: self.editor_state.editor_location_colors,
+            editor_documentation_colors: self.editor_state.editor_documentation_colors,
+            editor_markdown_colors: self.editor_state.editor_markdown_colors,
+            editor_completion_colors: self.editor_state.editor_completion_colors,
+            editor_ai_edit_colors: self.editor_state.editor_ai_edit_colors,
+            editor_highlight_colors: self.editor_state.editor_highlight_colors,
+            editor_code_action_colors: self.editor_state.editor_code_action_colors,
+            editor_inlay_hint_colors: self.editor_state.editor_inlay_hint_colors,
+            editor_code_lens_colors: self.editor_state.editor_code_lens_colors,
+            editor_sticky_scroll: self.editor_state.editor_sticky_scroll.synchronize(
                 self.services
                     .state
                     .settings
                     .read()
                     .editor_sticky_scroll_enabled,
             ),
-            editor_syntax: &mut self.editor_syntax,
-            banner_appearance: &self.banner_appearance,
-            restore_notices: &self.restore_notices,
+            editor_syntax: &mut self.editor_state.editor_syntax,
+            banner_appearance: &self.editor_state.banner_appearance,
+            restore_notices: &self.editor_state.restore_notices,
             banner_actions: &mut banner_actions,
             changed_documents: &mut changed_documents,
             files: &self.files,
@@ -1998,14 +1979,14 @@ impl NativeApplication {
             web_previews: &self.preview_state.web_previews,
             web_placements: &mut web_placements,
             untitled: &self.untitled,
-            untitled_loading: &self.untitled_loading,
-            untitled_failed: &self.untitled_failed,
+            untitled_loading: &self.editor_state.untitled_loading,
+            untitled_failed: &self.editor_state.untitled_failed,
             load_untitled: &mut load_untitled,
-            missing_drafts: &self.missing_drafts,
+            missing_drafts: &self.editor_state.missing_drafts,
             save_missing_drafts: &mut save_missing_drafts,
-            loading: &self.loading,
-            failed: &self.failed,
-            refused: &self.refused,
+            loading: &self.editor_state.loading,
+            failed: &self.editor_state.failed,
+            refused: &self.editor_state.refused,
             trees: &self.explorer_search_state.trees,
             tree_loading: &self.explorer_search_state.tree_loading,
             explorers: &mut self.explorer_search_state.explorers,
@@ -2132,7 +2113,7 @@ impl NativeApplication {
             )),
         }
         if context.viewport_id() == egui::ViewportId::ROOT {
-            self.focused = new_focus;
+            self.editor_state.focused = new_focus;
             frame_pass.web_placements = web_placements;
             frame_pass.root_enabled = is_enabled;
         } else {
@@ -2213,21 +2194,26 @@ impl NativeApplication {
             }));
             let now = Instant::now();
             for (document, view) in changed_documents {
-                self.last_edited_views.insert(document, view);
+                self.editor_state.last_edited_views.insert(document, view);
                 if let Ok(snapshot) = self.store.documents().snapshot(document) {
                     let mirror = self.draft_project(document).is_some();
                     let auto_save = self.auto_save_delay(document);
-                    self.persistence
-                        .changed(document, snapshot.revision, now, mirror, auto_save);
+                    self.editor_state.persistence.changed(
+                        document,
+                        snapshot.revision,
+                        now,
+                        mirror,
+                        auto_save,
+                    );
                 }
             }
             for tab in load_untitled {
-                if self.untitled_loading.insert(tab.clone())
+                if self.editor_state.untitled_loading.insert(tab.clone())
                     && !self.submit(HostCommand::Editor(domains::editor::Command::OpenUntitled(
                         tab.clone(),
                     )))
                 {
-                    self.untitled_loading.remove(&tab);
+                    self.editor_state.untitled_loading.remove(&tab);
                     context.request_repaint();
                 }
             }
@@ -2235,13 +2221,15 @@ impl NativeApplication {
                 self.save_missing_draft(&tab, frame);
             }
             for (path, tab) in load_files {
-                if self.loading.insert(path.clone()) {
-                    self.loading_file_tabs.insert(path.clone(), tab);
+                if self.editor_state.loading.insert(path.clone()) {
+                    self.editor_state
+                        .loading_file_tabs
+                        .insert(path.clone(), tab);
                     if !self.submit(HostCommand::Editor(domains::editor::Command::OpenDocument(
                         path.clone(),
                     ))) {
-                        self.loading.remove(&path);
-                        self.loading_file_tabs.remove(&path);
+                        self.editor_state.loading.remove(&path);
+                        self.editor_state.loading_file_tabs.remove(&path);
                         context.request_repaint();
                     }
                 }
@@ -2328,12 +2316,12 @@ impl NativeApplication {
                     && !self.commands_state.palette.is_open()
                     && !is_project_display_open
                     && !is_project_group_open
-                    && self.pending_tab_close.is_none()
+                    && self.editor_state.pending_tab_close.is_none()
                     && self.explorer_search_state.pending_entry_delete.is_none()
                     && !self.explorer_search_state.deleting_entry
-                    && self.saving_missing_draft.is_none()
-                    && self.saving_untitled.is_none()
-                    && self.pending_disk_choice.is_none(),
+                    && self.editor_state.saving_missing_draft.is_none()
+                    && self.editor_state.saving_untitled.is_none()
+                    && self.editor_state.pending_disk_choice.is_none(),
                 keymap_editor_scope == Some(true),
             )
             && let Err(error) = self.controller.submit(ShellMutation::SetWindowChrome(
@@ -2429,28 +2417,37 @@ impl NativeApplication {
         }
         let pending_close = self.closing.take();
         let view_states = self.capture_view_states();
-        self.view_state_flush.finish(view_states.clone());
-        self.editor_completion.clear();
-        self.editor_inlay_hints.clear();
-        self.editor_code_lenses.clear();
-        self.editor_selection_ranges.clear(&mut self.store);
-        self.editor_formatting.clear();
-        self.editor_formatting.clear_native_saves();
+        self.editor_state
+            .view_state_flush
+            .finish(view_states.clone());
+        self.editor_state.editor_completion.clear();
+        self.editor_state.editor_inlay_hints.clear();
+        self.editor_state.editor_code_lenses.clear();
+        self.editor_state
+            .editor_selection_ranges
+            .clear(&mut self.store);
+        self.editor_state.editor_formatting.clear();
+        self.editor_state.editor_formatting.clear_native_saves();
         if let Err(error) = self
+            .editor_state
             .editor_documentation
-            .clear(&mut self.store, &mut self.editor_syntax)
+            .clear(&mut self.store, &mut self.editor_state.editor_syntax)
         {
             self.report(&editor_error(error));
         }
         let bridge = self.bridge.take().map(HostBridge::disconnect);
-        let lsp = self.lsp.take().map(crate::lsp::LspBridge::disconnect);
+        let lsp = self
+            .editor_state
+            .lsp
+            .take()
+            .map(crate::lsp::LspBridge::disconnect);
         let web = self
             .preview_state
             .web_bridge
             .take()
             .map(crate::preview_web_host::Bridge::disconnect);
         self.clear_builtin_json();
-        let syntax = self.editor_syntax.disconnect();
+        let syntax = self.editor_state.editor_syntax.disconnect();
         self.preview_state.web_previews.invalidate_all();
         self.clear_preview_web_views();
         let drafts = self.drafts();
@@ -2710,7 +2707,7 @@ struct AppSurfaces<'a> {
     editor_inlay_hints: &'a mut crate::editor_inlay_hints::State,
     editor_code_lenses: &'a mut crate::editor_code_lenses::State,
     editor_selection_ranges: &'a mut crate::editor_selection_ranges::State,
-    editor_state: &'a mut domains::editor::State,
+    editor_state: &'a mut domains::editor::Surface,
     editor_ide_selection: &'a mut crate::editor_ide_selection::State,
     editor_view_state: &'a mut crate::editor_view_state::State,
     editor_markdown: &'a mut crate::editor_markdown::State,

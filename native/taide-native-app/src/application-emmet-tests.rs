@@ -15,7 +15,7 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
         .documents()
         .snapshot(owner_document)
         .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Request {
             kind: taide_native_editor::symbol_locations::Kind::Definition,
@@ -28,12 +28,14 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
         "Emmet HTML peek open",
         |application| {
             application
+                .editor_state
                 .editor_locations
                 .current(owner)
                 .is_some_and(|session| session.preview.is_some())
         },
     );
     let source = application
+        .editor_state
         .editor_locations
         .current(owner)
         .unwrap()
@@ -69,6 +71,7 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
     let body = crate::editor_context_menu::body(context, source).unwrap();
     context.memory_mut(|memory| memory.request_focus(body));
     application
+        .editor_state
         .editor_completion
         .queue_command(source, taide_native_editor::completion::Command::Trigger);
     wait(
@@ -77,6 +80,7 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
         "Emmet HTML peek candidate",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .candidates(&application.store, source)
                 .is_some_and(|items| {
@@ -87,6 +91,7 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
         },
     );
     let request = application
+        .editor_state
         .editor_completion
         .request(&application.store, source)
         .unwrap()
@@ -151,6 +156,7 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
         .unwrap();
     context.memory_mut(|memory| memory.request_focus(body));
     application
+        .editor_state
         .editor_completion
         .queue_command(source, taide_native_editor::completion::Command::Trigger);
     wait(
@@ -159,17 +165,19 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
         "Emmet peek reopened candidate",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .request(&application.store, source)
                 .is_some()
         },
     );
     let pending = application
+        .editor_state
         .editor_completion
         .request(&application.store, source)
         .unwrap()
         .clone();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Close),
     ));
@@ -178,11 +186,17 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
         context,
         "Emmet peek cancelled",
         |application| {
-            application.editor_locations.current(owner).is_none() && pending.is_cancelled()
+            application
+                .editor_state
+                .editor_locations
+                .current(owner)
+                .is_none()
+                && pending.is_cancelled()
         },
     );
     assert!(
         application
+            .editor_state
             .editor_completion
             .request(&application.store, source)
             .is_none()
@@ -277,7 +291,7 @@ fn actual_emmet(original: &str, expected: &str, extension: &str, language: &str)
             state.folds,
         )
         .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -286,17 +300,19 @@ fn actual_emmet(original: &str, expected: &str, extension: &str, language: &str)
     paint(application, context, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_completion
             .request(&application.store, view)
             .is_some(),
         "request absent; selection={:?}; pending={:?}; settings={}; surface={:?}",
         application.store.views().get(view).unwrap().selection,
-        application.document_edits,
+        application.editor_state.document_edits,
         application.services.state.settings.read().emmet_enabled,
         application.preview_state.open_with.surface(&fixture.path)
     );
     wait(application, context, "Emmet candidate", |application| {
         application
+            .editor_state
             .editor_completion
             .candidates(&application.store, view)
             .is_some_and(|items| {
@@ -307,7 +323,10 @@ fn actual_emmet(original: &str, expected: &str, extension: &str, language: &str)
     });
     let snapshot = application.store.documents().snapshot(document).unwrap();
     let tokens = taide_native_editor::language_configuration::LineSyntax::accurate_tokens(
-        &crate::editor_syntax::SyntaxLease::new(&mut application.editor_syntax, document),
+        &crate::editor_syntax::SyntaxLease::new(
+            &mut application.editor_state.editor_syntax,
+            document,
+        ),
         &snapshot,
         snapshot.rope.byte_to_line(original.len()),
     );
@@ -317,6 +336,7 @@ fn actual_emmet(original: &str, expected: &str, extension: &str, language: &str)
             .any(|token| token.kind == taide_native_editor::syntax::TokenKind::Other)),
         "tokens={tokens:?}; candidates={:?}",
         application
+            .editor_state
             .editor_completion
             .candidates(&application.store, view)
     );
@@ -326,6 +346,7 @@ fn actual_emmet(original: &str, expected: &str, extension: &str, language: &str)
         "built-in completion settled",
         |application| {
             !application
+                .editor_state
                 .editor_completion
                 .pending(&application.store, view)
         },
@@ -377,13 +398,14 @@ fn actual_emmet(original: &str, expected: &str, extension: &str, language: &str)
             state.folds,
         )
         .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
     context.memory_mut(|memory| memory.request_focus(body));
     wait(application, context, "Emmet enabled again", |application| {
         application
+            .editor_state
             .editor_completion
             .candidates(&application.store, view)
             .is_some_and(|items| {
@@ -396,6 +418,7 @@ fn actual_emmet(original: &str, expected: &str, extension: &str, language: &str)
     paint(application, context, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_completion
             .candidates(&application.store, view)
             .is_none_or(|items| items

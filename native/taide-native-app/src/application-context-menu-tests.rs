@@ -29,6 +29,7 @@ fn fixture() -> Fixture {
 fn location_fixture(mode: &str) -> Fixture {
     fixture_with_provider(mode, false, |application, project, document| {
         !application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -258,7 +259,7 @@ fn 실제_메뉴의_잘라내기_실패와_늦은_붙여넣기는_내용을_바�
     menu_action(application, context, view, "Cut");
     wait(application, context, "failed clipboard", |application| {
         clipboard.attempts.load(Ordering::SeqCst) == 1
-            && !application.editor_clipboard.has_pending(view)
+            && !application.editor_state.editor_clipboard.has_pending(view)
     });
     assert_eq!(
         application
@@ -286,7 +287,7 @@ fn 실제_메뉴의_잘라내기_실패와_늦은_붙여넣기는_내용을_바�
         application,
         context,
         "stale paste discarded",
-        |application| !application.editor_clipboard.has_pending(view),
+        |application| !application.editor_state.editor_clipboard.has_pending(view),
     );
     assert_eq!(
         application
@@ -328,7 +329,7 @@ fn 실제_본문과_peek_메뉴는_원본_레이블과_공급자_범위를_유�
     assert!(text_contains(&output, "미니맵 전환"));
     assert!(text_contains(&output, "⌘D"));
     paint(application, context, key(egui::Key::Escape, EMPTY));
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Request {
             kind: taide_native_editor::symbol_locations::Kind::Definition,
@@ -337,11 +338,13 @@ fn 실제_본문과_peek_메뉴는_원본_레이블과_공급자_범위를_유�
     ));
     wait(application, context, "menu peek", |application| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .is_some_and(|session| session.preview.is_some())
     });
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -379,7 +382,7 @@ fn 실제_본문과_peek_메뉴는_원본_레이블과_공급자_범위를_유�
             .revision,
         before.revision
     );
-    application.editor_locations.close(view);
+    application.editor_state.editor_locations.close(view);
     select(application, view, 0, 0);
     menu_action(application, context, view, "Go to Definition");
     let trace: Option<(String, bool, bool)> =
@@ -404,6 +407,7 @@ fn 실제_본문과_peek_메뉴는_원본_레이블과_공급자_범위를_유�
                         head: 12,
                     }]
             }) || application
+                .editor_state
                 .editor_locations
                 .current(view)
                 .is_none_or(|session| session.model.is_some())
@@ -422,11 +426,15 @@ fn 실제_본문과_peek_메뉴는_원본_레이블과_공급자_범위를_유�
             head: 12
         }],
         "location={:?}",
-        application.editor_locations.current(view).map(|session| (
-            &session.request.kind,
-            &session.request.position,
-            session.model.as_ref().map(|model| model.targets())
-        ))
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .map(|session| (
+                &session.request.kind,
+                &session.request.position,
+                session.model.as_ref().map(|model| model.targets())
+            ))
     );
 }
 
@@ -499,10 +507,10 @@ fn 실제_터미널_대상은_같은_pane의_기존_탭을_우선하고_새_탭�
     );
     assert_eq!(active.as_ref(), Some(&terminal));
     drop(layouts);
-    application.editor_terminal_writes.push(first);
-    application.editor_terminal_writes.push(second);
+    application.editor_state.editor_terminal_writes.push(first);
+    application.editor_state.editor_terminal_writes.push(second);
     assert!(application.flush_dirty());
-    assert_eq!(application.editor_terminal_writes.len(), 2);
+    assert_eq!(application.editor_state.editor_terminal_writes.len(), 2);
     application
         .services
         .state
@@ -510,7 +518,7 @@ fn 실제_터미널_대상은_같은_pane의_기존_탭을_우선하고_새_탭�
         .write()
         .remove(&fixture.project);
     assert!(application.flush_dirty());
-    assert!(application.editor_terminal_writes.is_empty());
+    assert!(application.editor_state.editor_terminal_writes.is_empty());
 }
 
 fn terminal_text(application: &NativeApplication, project: &ProjectId) -> Option<String> {
@@ -578,7 +586,7 @@ fn 실제_메뉴의_현재줄과_선택은_준비된_동일_터미널에_raw로_
         .sessions_for_project(&fixture.project);
     assert_eq!(sessions.len(), 1);
     let session = sessions[0].id.clone();
-    assert!(application.editor_terminal_writes.is_empty());
+    assert!(application.editor_state.editor_terminal_writes.is_empty());
     let runtime = application.runtime.handle().clone();
     runtime
         .block_on(taide_runtime::layout_actions::layout_activate_tab(
@@ -601,7 +609,7 @@ fn 실제_메뉴의_현재줄과_선택은_준비된_동일_터미널에_raw로_
         .sessions_for_project(&fixture.project);
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].id, session);
-    assert!(application.editor_terminal_writes.is_empty());
+    assert!(application.editor_state.editor_terminal_writes.is_empty());
     assert!(terminal_text(application, &fixture.project).is_some_and(|text| !text.contains("end")));
 }
 
@@ -748,7 +756,7 @@ fn 실제_터미널_실행의_팔레트와_재지정_키는_현재줄과_선택�
                 .selections,
             vec![Selection { anchor, head }]
         );
-        assert!(application.editor_terminal_writes.is_empty());
+        assert!(application.editor_state.editor_terminal_writes.is_empty());
         assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), TEXT);
     }
 }
@@ -962,7 +970,7 @@ fn 실제_터미널_실행의_추가_문서종류와_readonly는_내용을_보�
                         .selections,
                     selection.selections
                 );
-                assert!(application.editor_terminal_writes.is_empty());
+                assert!(application.editor_state.editor_terminal_writes.is_empty());
             }
         }
     }
@@ -992,6 +1000,7 @@ fn 실제_터미널_실행의_추가_peek와_보조창은_원래_본문과_pane�
                 &format!("terminal source provider {command}/{palette}"),
                 |application| {
                     !application
+                        .editor_state
                         .lsp
                         .as_ref()
                         .unwrap()
@@ -1014,12 +1023,14 @@ fn 실제_터미널_실행의_추가_peek와_보조창은_원래_본문과_pane�
                 "terminal body selection with peek",
                 |application| {
                     application
+                        .editor_state
                         .editor_locations
                         .current(owner)
                         .is_some_and(|session| session.preview.is_some())
                 },
             );
             let preview = application
+                .editor_state
                 .editor_locations
                 .current(owner)
                 .unwrap()
@@ -1049,7 +1060,13 @@ fn 실제_터미널_실행의_추가_peek와_보조창은_원래_본문과_pane�
                     .selections,
                 vec![Selection { anchor: 0, head: 5 }]
             );
-            assert!(application.editor_locations.current(owner).is_none());
+            assert!(
+                application
+                    .editor_state
+                    .editor_locations
+                    .current(owner)
+                    .is_none()
+            );
             assert!(application.store.views().get(preview).is_none());
         }
     }
@@ -1157,7 +1174,7 @@ fn 실제_터미널_실행의_추가_peek와_보조창은_원래_본문과_pane�
                     .selections,
                 vec![Selection { anchor: 0, head: 5 }]
             );
-            assert!(application.editor_terminal_writes.is_empty());
+            assert!(application.editor_state.editor_terminal_writes.is_empty());
         }
     }
     assert_eq!(
@@ -1255,7 +1272,7 @@ fn 실제_추가_팔레트_메뉴는_본문과_peek의_원래_입력_대상을_�
         application,
         context,
         "body palette menu command",
-        |application| application.document_edits.is_empty(),
+        |application| application.editor_state.document_edits.is_empty(),
     );
     let output = paint(application, context, Vec::new());
     assert!(
@@ -1263,7 +1280,7 @@ fn 실제_추가_팔레트_메뉴는_본문과_peek의_원래_입력_대상을_�
         "body palette menu missing; palette={:?}; commands={:?}; edits={:?}; menu={:?}; selection={:?}; focus={:?}",
         application.commands_state.palette.inspection(),
         application.commands_state.palette_commands,
-        application.document_edits,
+        application.editor_state.document_edits,
         context.data(
             |data| data.get_temp::<String>(egui::Id::new("native-editor-context-menu-result"))
         ),
@@ -1292,11 +1309,13 @@ fn 실제_추가_팔레트_메뉴는_본문과_peek의_원래_입력_대상을_�
     run_palette(application, context, "monaco.editor.action.peekDefinition");
     wait(application, context, "palette menu peek", |application| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .is_some_and(|session| session.preview.is_some())
     });
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -1309,7 +1328,7 @@ fn 실제_추가_팔레트_메뉴는_본문과_peek의_원래_입력_대상을_�
         application,
         context,
         "peek palette menu command",
-        |application| application.document_edits.is_empty(),
+        |application| application.editor_state.document_edits.is_empty(),
     );
     let output = paint(application, context, Vec::new());
     assert!(text_contains(&output, "Copy"), "peek palette menu missing");
@@ -1332,12 +1351,12 @@ fn 실제_추가_팔레트_메뉴는_본문과_peek의_원래_입력_대상을_�
     );
     focus(application, context, preview);
     run_palette(application, context, "monaco.editor.action.showContextMenu");
-    application.editor_locations.close(view);
+    application.editor_state.editor_locations.close(view);
     wait(
         application,
         context,
         "closed peek menu command",
-        |application| application.document_edits.is_empty(),
+        |application| application.editor_state.document_edits.is_empty(),
     );
     let output = paint(application, context, Vec::new());
     assert!(!text_contains(&output, "Copy"));
@@ -1369,11 +1388,13 @@ fn 실제_찾기_입력은_본문_메뉴_키를_차단하고_팔레트의_본문
             run_palette(application, context, "monaco.editor.action.peekDefinition");
             wait(application, context, "find menu peek", |application| {
                 application
+                    .editor_state
                     .editor_locations
                     .current(owner)
                     .is_some_and(|session| session.preview.is_some())
             });
             application
+                .editor_state
                 .editor_locations
                 .current(owner)
                 .unwrap()
@@ -1387,9 +1408,13 @@ fn 실제_찾기_입력은_본문_메뉴_키를_차단하고_팔레트의_본문
         paint(application, context, key(egui::Key::F, COMMAND));
         wait(application, context, "find menu input", |application| {
             if preview {
-                application.editor_locations.preview_find_visible(owner)
+                application
+                    .editor_state
+                    .editor_locations
+                    .preview_find_visible(owner)
             } else {
                 application
+                    .editor_state
                     .editor_find
                     .get(&source)
                     .is_some_and(|find| find.visible)
@@ -1402,7 +1427,7 @@ fn 실제_찾기_입력은_본문_메뉴_키를_차단하고_팔레트의_본문
         );
         if preview {
             assert_eq!(
-                application.editor_keymap_targets[&(context.viewport_id(), input)].0,
+                application.editor_state.editor_keymap_targets[&(context.viewport_id(), input)].0,
                 source
             );
         }
@@ -1428,7 +1453,7 @@ fn 실제_찾기_입력은_본문_메뉴_키를_차단하고_팔레트의_본문
             application,
             context,
             "find palette menu command",
-            |application| application.document_edits.is_empty(),
+            |application| application.editor_state.document_edits.is_empty(),
         );
         let output = paint(application, context, Vec::new());
         assert!(
@@ -1509,7 +1534,7 @@ fn 실제_추가_경계_터미널_연결_실패는_전달을_회수하고_다음
     for _ in 0..STABLE_FRAMES {
         eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
         paint(application, context, Vec::new());
-        assert!(application.editor_terminal_writes.is_empty());
+        assert!(application.editor_state.editor_terminal_writes.is_empty());
     }
     let failed = {
         let layouts = application.services.state.layouts.read();
@@ -1527,7 +1552,7 @@ fn 실제_추가_경계_터미널_연결_실패는_전달을_회수하고_다음
         "failed terminal tab close",
         |application| {
             !application.has_layout_tab(&failed)
-                && application.pending_tab_close.is_none()
+                && application.editor_state.pending_tab_close.is_none()
                 && application
                     .controller
                     .snapshot()
@@ -1547,7 +1572,7 @@ fn 실제_추가_경계_터미널_연결_실패는_전달을_회수하고_다음
             terminal_text(application, &fixture.project).is_some_and(|text| text.contains("method"))
         },
     );
-    assert!(application.editor_terminal_writes.is_empty());
+    assert!(application.editor_state.editor_terminal_writes.is_empty());
     let text = terminal_text(application, &fixture.project).unwrap();
     assert!(text.contains('\u{1f600}'));
     assert!(!text.contains("class"));
@@ -1660,7 +1685,7 @@ fn 실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_
         application,
         context,
         "auxiliary palette menu command",
-        |application| application.document_edits.is_empty(),
+        |application| application.editor_state.document_edits.is_empty(),
     );
     let output = paint(application, context, Vec::new());
     assert!(text_contains(&output, "Go to Definition"));
@@ -1697,7 +1722,7 @@ fn 실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_
                 .is_some_and(|text| text.contains("method") && text.contains('\u{1f600}'))
         },
     );
-    assert!(application.editor_terminal_writes.is_empty());
+    assert!(application.editor_state.editor_terminal_writes.is_empty());
     let layouts = application.services.state.layouts.read();
     let layout = &layouts[&fixture.project];
     assert!(
@@ -1760,7 +1785,7 @@ fn 실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_
             },
         ))
         .unwrap();
-    application.editor_terminal_writes.push(queued);
+    application.editor_state.editor_terminal_writes.push(queued);
     let mut layout = application.services.state.layouts.read()[&fixture.project].clone();
     layout.auxiliary_windows.clear();
     layout.revision += 1;
@@ -1777,7 +1802,7 @@ fn 실제_추가_경계_보조창_메뉴는_클립보드와_터미널의_소유_
         .write()
         .insert(fixture.project.clone(), layout);
     assert!(application.flush_dirty());
-    assert!(application.editor_terminal_writes.is_empty());
+    assert!(application.editor_state.editor_terminal_writes.is_empty());
 }
 
 #[test]
@@ -1830,7 +1855,7 @@ fn 실제_추가_경계_종료한_터미널과_앱은_대기_전달을_회수한
                 },
             ))
             .unwrap();
-        application.editor_terminal_writes.push(queued);
+        application.editor_state.editor_terminal_writes.push(queued);
         if stopping {
             application.services.state.begin_shutdown();
         } else {
@@ -1855,7 +1880,7 @@ fn 실제_추가_경계_종료한_터미널과_앱은_대기_전달을_회수한
         }
         assert!(application.flush_dirty());
         assert!(
-            application.editor_terminal_writes.is_empty(),
+            application.editor_state.editor_terminal_writes.is_empty(),
             "stale terminal delivery survived: stopping={stopping}"
         );
     }
@@ -1877,12 +1902,14 @@ fn 실제_peek_메뉴의_같은_파일_정의_이동은_preview와_본문의_선
         "definition menu preview",
         |application| {
             application
+                .editor_state
                 .editor_locations
                 .current(owner)
                 .is_some_and(|session| session.preview.is_some())
         },
     );
     let preview = application
+        .editor_state
         .editor_locations
         .current(owner)
         .unwrap()
@@ -1913,10 +1940,21 @@ fn 실제_peek_메뉴의_같은_파일_정의_이동은_preview와_본문의_선
         vec![Selection { anchor: 0, head: 0 }]
     );
     assert_eq!(
-        application.editor_locations.current(owner).unwrap().preview,
+        application
+            .editor_state
+            .editor_locations
+            .current(owner)
+            .unwrap()
+            .preview,
         Some(preview)
     );
-    assert!(application.editor_locations.current(preview).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(preview)
+            .is_none()
+    );
     let after = application.store.documents().snapshot(document).unwrap();
     assert_eq!(
         (
@@ -1950,12 +1988,14 @@ fn 실제_peek_팔레트는_원본의_위치_명령_활성_조건과_선택을_�
         "definition palette preview",
         |application| {
             application
+                .editor_state
                 .editor_locations
                 .current(owner)
                 .is_some_and(|session| session.preview.is_some())
         },
     );
     let preview = application
+        .editor_state
         .editor_locations
         .current(owner)
         .unwrap()
@@ -2021,7 +2061,12 @@ fn 실제_peek_팔레트는_원본의_위치_명령_활성_조건과_선택을_�
         );
     }
     assert_eq!(
-        application.editor_locations.current(owner).unwrap().preview,
+        application
+            .editor_state
+            .editor_locations
+            .current(owner)
+            .unwrap()
+            .preview,
         Some(preview)
     );
     let after = application.store.documents().snapshot(document).unwrap();
@@ -2068,11 +2113,13 @@ fn 실제_peek_메뉴의_다른_파일_정의_이동은_소유_pane의_목적_�
     run_palette(application, context, "monaco.editor.action.peekDefinition");
     wait(application, context, "cross-file preview", |application| {
         application
+            .editor_state
             .editor_locations
             .current(owner)
             .is_some_and(|session| session.preview.is_some())
     });
     let preview = application
+        .editor_state
         .editor_locations
         .current(owner)
         .unwrap()
@@ -2095,6 +2142,7 @@ fn 실제_peek_메뉴의_다른_파일_정의_이동은_소유_pane의_목적_�
         "cross-file preview definition provider",
         |application| {
             !application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -2142,8 +2190,20 @@ fn 실제_peek_메뉴의_다른_파일_정의_이동은_소유_pane의_목적_�
                 })
         },
     );
-    assert!(application.editor_locations.current(preview).is_none());
-    assert!(application.editor_locations.current(owner).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(preview)
+            .is_none()
+    );
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(owner)
+            .is_none()
+    );
     assert!(application.store.views().get(preview).is_none());
     let layout = application.services.state.layouts.read()[&fixture.project].clone();
     assert_eq!(taide_layout::service::collect_leaves(&layout.root).len(), 1);

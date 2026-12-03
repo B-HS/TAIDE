@@ -418,7 +418,8 @@ impl NativeApplication {
             }
             Reply::TerminalAttached { tab, result } => {
                 if result.is_err() {
-                    self.editor_terminal_writes
+                    self.editor_state
+                        .editor_terminal_writes
                         .retain(|delivery| delivery.tab != tab);
                 }
                 self.terminal_agent_state.terminal_views.attached(

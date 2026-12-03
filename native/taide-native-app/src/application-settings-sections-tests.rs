@@ -813,7 +813,7 @@ fn 실제_auto_tab_토글은_편집기_자동완성_요청_경로를_켠다() {
     });
     let requests = Arc::new(Mutex::new(Vec::new()));
     let recorded = requests.clone();
-    scene.application().editor_completion.inline =
+    scene.application().editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(move |_, request, _| {
             recorded.lock().unwrap().push(request.clone());
             Box::pin(async move {

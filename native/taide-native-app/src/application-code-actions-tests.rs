@@ -80,6 +80,7 @@ fn wait(
         "phase={phase}; tasks={}; request={:?}; applying={}; focus={:?}; source={:?}; lsp={:?}; documents={:?}; loading={}",
         application.services.tasks.tracked_count(),
         application
+            .editor_state
             .editor_code_actions
             .state
             .request()
@@ -88,9 +89,14 @@ fn wait(
                 request.invocation.automatic,
                 request.is_cancelled()
             )),
-        application.editor_code_actions.state.is_applying(),
+        application
+            .editor_state
+            .editor_code_actions
+            .state
+            .is_applying(),
         context.memory(|memory| memory.focused()),
         application
+            .editor_state
             .editor_code_actions
             .state
             .request()
@@ -106,6 +112,7 @@ fn wait(
             .projects
             .iter()
             .map(|project| application
+                .editor_state
                 .lsp
                 .as_ref()
                 .and_then(|lsp| lsp.summary(&project.id)))
@@ -120,7 +127,7 @@ fn wait(
                 snapshot.revision
             ))
             .collect::<Vec<_>>(),
-        application.loading.len()
+        application.editor_state.loading.len()
     );
 }
 
@@ -242,10 +249,10 @@ fn fixture(mode: &str) -> Fixture {
         .runtime
         .handle()
         .clone()
-        .block_on(application.lsp.take().unwrap().disconnect())
+        .block_on(application.editor_state.lsp.take().unwrap().disconnect())
         .unwrap();
     let repaint = fixture.context.clone();
-    application.lsp = Some(
+    application.editor_state.lsp = Some(
         crate::lsp::LspBridge::connect(
             application.services.clone(),
             bin.into_os_string(),
@@ -257,6 +264,7 @@ fn fixture(mode: &str) -> Fixture {
     wait(application, &fixture.context, "provider", |application| {
         if mode == "--native-code-actions-unsupported" {
             return application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -265,6 +273,7 @@ fn fixture(mode: &str) -> Fixture {
                 .any(|revision| *revision != 0);
         }
         !application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -282,6 +291,7 @@ fn fixture(mode: &str) -> Fixture {
 fn focus(application: &mut NativeApplication, context: &egui::Context, source: ViewId) {
     paint(application, context, Vec::new());
     let id = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (view, _))| {
@@ -303,6 +313,7 @@ fn select_with_modifiers(
 ) {
     wait(application, context, "list", |application| {
         application
+            .editor_state
             .editor_code_actions
             .state
             .listed(&application.store, source)
@@ -394,7 +405,11 @@ fn 실제_app의_다른_uri_참조_명령은_원본_파일과_utf16_위치에_pe
         );
         select_first(application, context, view);
         let origin = opened_navigation(application, context, &fixture.project, &fixture.peek_path);
-        let session = application.editor_locations.current(origin).unwrap();
+        let session = application
+            .editor_state
+            .editor_locations
+            .current(origin)
+            .unwrap();
         assert!(session.shown);
         assert_eq!(
             session.request.position,
@@ -414,7 +429,13 @@ fn 실제_app의_다른_uri_참조_명령은_원본_파일과_utf16_위치에_pe
             application.store.views().get(view).unwrap().selection,
             selection
         );
-        assert!(application.editor_locations.current(view).is_none());
+        assert!(
+            application
+                .editor_state
+                .editor_locations
+                .current(view)
+                .is_none()
+        );
         assert_eq!(
             application
                 .store
@@ -469,8 +490,20 @@ fn 실제_app의_client_goto는_location_link의_선택_범위_시작으로_이�
     let start = TEXT.find("method").unwrap();
     assert_eq!(selection.anchor, start);
     assert_eq!(selection.head, start);
-    assert!(application.editor_locations.current(target).is_none());
-    assert!(application.editor_locations.current(view).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(target)
+            .is_none()
+    );
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .is_none()
+    );
     assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), TEXT);
     assert_eq!(std::fs::read_to_string(&fixture.peek_path).unwrap(), TEXT);
     eframe::App::on_exit(application);
@@ -492,7 +525,11 @@ fn wait_prefix(
             .rope
             .to_string()
             .starts_with(prefix)
-            && !application.editor_code_actions.state.is_applying()
+            && !application
+                .editor_state
+                .editor_code_actions
+                .state
+                .is_applying()
     });
 }
 
@@ -533,6 +570,7 @@ fn 실제_app의_여섯_수정_명령은_키와_팔레트에서_편집_후_명�
     );
     assert!(
         application
+            .editor_state
             .editor_code_actions
             .state
             .request()
@@ -545,9 +583,17 @@ fn 실제_app의_여섯_수정_명령은_키와_팔레트에서_편집_후_명�
         view,
         egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND,
     );
-    assert!(application.editor_code_actions.state.request().is_some());
     assert!(
         application
+            .editor_state
+            .editor_code_actions
+            .state
+            .request()
+            .is_some()
+    );
+    assert!(
+        application
+            .editor_state
             .editor_code_actions
             .state
             .listed(&application.store, view)
@@ -647,6 +693,7 @@ fn 실제_app의_여섯_수정_명령은_키와_팔레트에서_편집_후_명�
     );
     wait(application, context, "client-list", |application| {
         application
+            .editor_state
             .editor_code_actions
             .state
             .listed(&application.store, view)
@@ -668,6 +715,7 @@ fn 실제_app의_여섯_수정_명령은_키와_팔레트에서_편집_후_명�
     );
     wait(application, context, "client-peek", |application| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .is_some_and(|session| session.shown)
@@ -684,6 +732,7 @@ fn 실제_app의_여섯_수정_명령은_키와_팔레트에서_편집_후_명�
     });
     paint(application, context, Vec::new());
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -692,6 +741,7 @@ fn 실제_app의_여섯_수정_명령은_키와_팔레트에서_편집_후_명�
     let peek_document = application.store.views().get(preview).unwrap().document;
     wait(application, context, "peek-provider", |application| {
         !application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -743,11 +793,25 @@ fn 실제_app의_여섯_수정_명령은_키와_팔레트에서_편집_후_명�
             .rope,
         owner_before.rope
     );
-    assert!(application.editor_locations.current(view).unwrap().shown);
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .unwrap()
+            .shown
+    );
     assert_eq!(std::fs::read_to_string(&fixture.peek_path).unwrap(), TEXT);
     assert!(application.store.undo(peek_document).unwrap());
     eframe::App::on_exit(application);
-    assert!(application.editor_code_actions.state.request().is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_code_actions
+            .state
+            .request()
+            .is_none()
+    );
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
 
@@ -779,6 +843,7 @@ fn 실제_app의_빈_미지원_수정은_커서_안내와_escape_후_본문_입�
         );
         wait(application, context, "unavailable-message", |application| {
             application
+                .editor_state
                 .editor_code_actions
                 .state
                 .message(&application.store, view)
@@ -787,12 +852,20 @@ fn 실제_app의_빈_미지원_수정은_커서_안내와_escape_후_본문_입�
         paint(application, context, Vec::new());
         paint(application, context, Vec::new());
         assert_eq!(
-            application.editor_state.message.visible_text(view),
+            application.editor_state.surface.message.visible_text(view),
             Some("No code actions available")
         );
-        assert!(application.editor_state.message.painted(view).is_some());
+        assert!(
+            application
+                .editor_state
+                .surface
+                .message
+                .painted(view)
+                .is_some()
+        );
         assert_eq!(
             application
+                .editor_state
                 .editor_code_actions
                 .state
                 .message(&application.store, view),
@@ -814,7 +887,10 @@ fn 실제_app의_빈_미지원_수정은_커서_안내와_escape_후_본문_입�
             context,
             key(egui::Key::Escape, egui::Modifiers::NONE),
         );
-        assert_eq!(application.editor_state.message.visible_text(view), None);
+        assert_eq!(
+            application.editor_state.surface.message.visible_text(view),
+            None
+        );
         paint(application, context, vec![egui::Event::Text("x".into())]);
         assert_eq!(
             application
@@ -854,6 +930,7 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
         "disabled-root-message",
         |application| {
             application
+                .editor_state
                 .editor_code_actions
                 .state
                 .message(&application.store, view)
@@ -862,7 +939,7 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
     );
     paint(application, context, Vec::new());
     assert_eq!(
-        application.editor_state.message.visible_text(view),
+        application.editor_state.surface.message.visible_text(view),
         Some("Unavailable here")
     );
     paint(
@@ -870,7 +947,10 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
         context,
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
-    assert_eq!(application.editor_state.message.visible_text(view), None);
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        None
+    );
     paint(
         application,
         context,
@@ -882,6 +962,7 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
     select_first(application, context, view);
     wait(application, context, "disabled-peek", |application| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .is_some_and(|session| session.shown)
@@ -898,6 +979,7 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
     });
     paint(application, context, Vec::new());
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -910,6 +992,7 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
         "disabled-peek-provider",
         |application| {
             !application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -941,6 +1024,7 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
         "disabled-peek-message",
         |application| {
             application
+                .editor_state
                 .editor_code_actions
                 .state
                 .message(&application.store, preview)
@@ -950,12 +1034,20 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
     paint(application, context, Vec::new());
     paint(application, context, Vec::new());
     assert_eq!(
-        application.editor_locations.messages.visible_text(preview),
+        application
+            .editor_state
+            .editor_locations
+            .messages
+            .visible_text(preview),
         Some("Unavailable here")
     );
-    assert_eq!(application.editor_state.message.visible_text(view), None);
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        None
+    );
     assert!(
         application
+            .editor_state
             .editor_locations
             .messages
             .painted(preview)
@@ -967,10 +1059,21 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
     assert_eq!(
-        application.editor_locations.messages.visible_text(preview),
+        application
+            .editor_state
+            .editor_locations
+            .messages
+            .visible_text(preview),
         None
     );
-    assert!(application.editor_locations.current(view).unwrap().shown);
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .unwrap()
+            .shown
+    );
     let selections = &application.store.views().get(preview).unwrap().selection;
     let selection = &selections.selections[selections.primary];
     let mut expected = application
@@ -1041,6 +1144,7 @@ fn 실제_app의_명시_수정은_공백_위치에서도_근접_진단을_조회
     );
     wait(application, context, "nearby-list", |application| {
         application
+            .editor_state
             .editor_code_actions
             .state
             .listed(&application.store, view)
@@ -1131,6 +1235,7 @@ fn 실제_app의_자동_전구는_공백_왕복과_목록_취소_후에도_다�
     move_to(application, head);
     wait(application, context, "automatic-actions", |application| {
         application
+            .editor_state
             .editor_code_actions
             .state
             .listed(&application.store, view)
@@ -1139,13 +1244,21 @@ fn 실제_app의_자동_전구는_공백_왕복과_목록_취소_후에도_다�
             })
     });
     let previous = application
+        .editor_state
         .editor_code_actions
         .state
         .request()
         .unwrap()
         .clone();
     move_to(application, TEXT.find('\n').unwrap() + 1);
-    assert!(application.editor_code_actions.state.request().is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_code_actions
+            .state
+            .request()
+            .is_none()
+    );
     assert!(previous.is_cancelled());
     move_to(application, head);
     wait(
@@ -1154,6 +1267,7 @@ fn 실제_app의_자동_전구는_공백_왕복과_목록_취소_후에도_다�
         "automatic-return-from-whitespace",
         |application| {
             application
+                .editor_state
                 .editor_code_actions
                 .state
                 .listed(&application.store, view)
@@ -1163,6 +1277,7 @@ fn 실제_app의_자동_전구는_공백_왕복과_목록_취소_후에도_다�
         },
     );
     let request = application
+        .editor_state
         .editor_code_actions
         .state
         .request()
@@ -1205,6 +1320,7 @@ fn 실제_app의_자동_전구는_공백_왕복과_목록_취소_후에도_다�
     );
     assert!(
         application
+            .editor_state
             .editor_code_actions
             .state
             .listed(&application.store, view)
@@ -1220,6 +1336,7 @@ fn 실제_app의_자동_전구는_공백_왕복과_목록_취소_후에도_다�
     assert!(!request.is_cancelled());
     assert!(
         application
+            .editor_state
             .editor_code_actions
             .state
             .listed(&application.store, view)
@@ -1233,6 +1350,7 @@ fn 실제_app의_자동_전구는_공백_왕복과_목록_취소_후에도_다�
     }
     assert_eq!(
         application
+            .editor_state
             .editor_code_actions
             .state
             .request()
@@ -1242,11 +1360,12 @@ fn 실제_app의_자동_전구는_공백_왕복과_목록_취소_후에도_다�
     );
     assert!(
         application
+            .editor_state
             .editor_code_actions
             .next_refresh(Instant::now())
             .is_none()
     );
-    assert!(application.editor_code_actions.state.open(
+    assert!(application.editor_state.editor_code_actions.state.open(
         &application.store,
         view,
         request.token.as_u128()
@@ -1294,6 +1413,7 @@ fn 실제_app의_빈_자동_응답은_반복하지_않고_문서_변경_후에�
     paint(application, context, Vec::new());
     wait(application, context, "automatic-empty", |application| {
         application
+            .editor_state
             .editor_code_actions
             .state
             .listed(&application.store, view)
@@ -1302,6 +1422,7 @@ fn 실제_app의_빈_자동_응답은_반복하지_않고_문서_변경_후에�
             })
     });
     let token = application
+        .editor_state
         .editor_code_actions
         .state
         .request()
@@ -1313,6 +1434,7 @@ fn 실제_app의_빈_자동_응답은_반복하지_않고_문서_변경_후에�
     }
     assert_eq!(
         application
+            .editor_state
             .editor_code_actions
             .state
             .request()
@@ -1322,6 +1444,7 @@ fn 실제_app의_빈_자동_응답은_반복하지_않고_문서_변경_후에�
     );
     assert!(
         application
+            .editor_state
             .editor_code_actions
             .next_refresh(Instant::now())
             .is_none()
@@ -1334,6 +1457,7 @@ fn 실제_app의_빈_자동_응답은_반복하지_않고_문서_변경_후에�
         "changed-automatic-empty",
         |application| {
             application
+                .editor_state
                 .editor_code_actions
                 .state
                 .listed(&application.store, view)
@@ -1366,6 +1490,7 @@ fn 실제_app의_수동_수정을_다시_요청하면_이전_안내_말풍선을
     paint(application, context, quick_fix.clone());
     wait(application, context, "first-message", |application| {
         application
+            .editor_state
             .editor_code_actions
             .state
             .message(&application.store, view)
@@ -1373,10 +1498,11 @@ fn 실제_app의_수동_수정을_다시_요청하면_이전_안내_말풍선을
     });
     paint(application, context, Vec::new());
     assert_eq!(
-        application.editor_state.message.visible_text(view),
+        application.editor_state.surface.message.visible_text(view),
         Some(unavailable)
     );
     let first = application
+        .editor_state
         .editor_code_actions
         .state
         .request()
@@ -1391,22 +1517,30 @@ fn 실제_app의_수동_수정을_다시_요청하면_이전_안내_말풍선을
         |application| {
             application
                 .editor_state
+                .surface
                 .message
                 .visible_text(view)
                 .is_none()
         },
     );
     assert!(
-        application.editor_state.message.painted(view).is_some(),
+        application
+            .editor_state
+            .surface
+            .message
+            .painted(view)
+            .is_some(),
         "닫힌 말풍선은 사라지는 전환을 그립니다"
     );
     wait(application, context, "second-message", |application| {
         application
+            .editor_state
             .editor_code_actions
             .state
             .request()
             .is_some_and(|request| request.token != first)
             && application
+                .editor_state
                 .editor_code_actions
                 .state
                 .message(&application.store, view)
@@ -1414,7 +1548,7 @@ fn 실제_app의_수동_수정을_다시_요청하면_이전_안내_말풍선을
     });
     paint(application, context, Vec::new());
     assert_eq!(
-        application.editor_state.message.visible_text(view),
+        application.editor_state.surface.message.visible_text(view),
         Some(unavailable)
     );
     assert_eq!(

@@ -48,6 +48,7 @@ fn point(
     for _ in 0..GEOMETRY_FRAMES {
         if let Some(caret) = application
             .editor_state
+            .surface
             .links
             .geometry(view)
             .and_then(|geometry| geometry.caret_rect(byte))
@@ -242,18 +243,31 @@ fn 실제_app의_찾기_위젯_위로_끌면_표식을_옮기지_않고_편집�
     let body = crate::editor_context_menu::body(&context, view).unwrap();
     context.memory_mut(|memory| memory.request_focus(body));
     point(application, &context, view, start);
-    let closed = application.editor_state.links.geometry(view).unwrap().rect;
+    let closed = application
+        .editor_state
+        .surface
+        .links
+        .geometry(view)
+        .unwrap()
+        .rect;
     paint(application, &context, key(egui::Key::F, command));
     for _ in 0..GEOMETRY_FRAMES {
         paint(application, &context, Vec::new());
     }
     assert!(
         application
+            .editor_state
             .editor_find
             .get(&view)
             .is_some_and(|find| find.visible)
     );
-    let open = application.editor_state.links.geometry(view).unwrap().rect;
+    let open = application
+        .editor_state
+        .surface
+        .links
+        .geometry(view)
+        .unwrap()
+        .rect;
     assert!(open.top() > closed.top());
     let over_find = egui::pos2(
         open.right() - FIND_POINTER_INSET,
@@ -297,13 +311,19 @@ fn 실제_app의_말풍선_위로_끌면_표식을_옮기지_않고_놓아도_�
     point(application, &context, view, start);
     application
         .editor_state
+        .surface
         .message
         .open(&mut application.store, view, MESSAGE.into())
         .unwrap();
     for _ in 0..GEOMETRY_FRAMES {
         paint(application, &context, Vec::new());
     }
-    let painted = application.editor_state.message.painted(view).unwrap();
+    let painted = application
+        .editor_state
+        .surface
+        .message
+        .painted(view)
+        .unwrap();
     assert!(painted.above);
     let over_message = painted.node.center();
     let dragging = drag_from(
@@ -315,7 +335,7 @@ fn 실제_app의_말풍선_위로_끌면_표식을_옮기지_않고_놓아도_�
         egui::Modifiers::NONE,
     );
     assert_eq!(
-        application.editor_state.message.visible_text(view),
+        application.editor_state.surface.message.visible_text(view),
         Some(MESSAGE)
     );
     assert!(!has_drop_marker(&dragging));

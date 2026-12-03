@@ -10,6 +10,7 @@ const STABLE_FRAMES: usize = 16;
 fn fixture(mode: &str) -> Fixture {
     fixture_with_provider(mode, false, |application, project, document| {
         !application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -26,16 +27,17 @@ fn lenses(
     context: &egui::Context,
     view: ViewId,
 ) -> Option<taide_native_ui::editor_code_lenses::Presentation> {
-    application.editor_code_lenses.display(
+    application.editor_state.editor_code_lenses.display(
         &application.store,
         context.viewport_id(),
         view,
-        application.editor_code_lens_colors,
+        application.editor_state.editor_code_lens_colors,
     )
 }
 
 fn diagnostic(application: &NativeApplication, message: &str) -> bool {
     application
+        .editor_state
         .lsp_diagnostics
         .batches()
         .any(|batch| batch.diagnostics.iter().any(|item| item.message == message))
@@ -93,6 +95,7 @@ fn 실제_app의_클릭_서버명령_갱신과_client_참조명령은_본문과_
     );
     let before = application.store.documents().snapshot(document).unwrap();
     let original = application
+        .editor_state
         .editor_code_lenses
         .request(context.viewport_id(), view)
         .unwrap()
@@ -108,6 +111,7 @@ fn 실제_app의_클릭_서버명령_갱신과_client_참조명령은_본문과_
     }
     assert_eq!(
         application
+            .editor_state
             .editor_code_lenses
             .request(context.viewport_id(), view)
             .unwrap()
@@ -122,6 +126,7 @@ fn 실제_app의_클릭_서버명령_갱신과_client_참조명령은_본문과_
         "scoped refresh and fresh lens",
         |application| {
             application
+                .editor_state
                 .editor_code_lenses
                 .request(context.viewport_id(), view)
                 .is_some_and(|request| request.token != original.token)
@@ -139,12 +144,14 @@ fn 실제_app의_클릭_서버명령_갱신과_client_참조명령은_본문과_
         "client references peek",
         |application| {
             application
+                .editor_state
                 .editor_locations
                 .current(view)
                 .is_some_and(|session| session.preview.is_some())
         },
     );
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -186,6 +193,7 @@ fn 실제_app의_클릭_서버명령_갱신과_client_참조명령은_본문과_
         )
         .unwrap();
     let peek_id = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -250,11 +258,12 @@ fn 실제_app의_클릭_서버명령_갱신과_client_참조명령은_본문과_
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
     let peek = application
+        .editor_state
         .editor_code_lenses
         .request(context.viewport_id(), preview)
         .unwrap()
         .clone();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Close),
     ));
@@ -263,8 +272,13 @@ fn 실제_app의_클릭_서버명령_갱신과_client_참조명령은_본문과_
         context,
         "peek close and lens cancellation",
         |application| {
-            application.editor_locations.current(view).is_none()
+            application
+                .editor_state
+                .editor_locations
+                .current(view)
+                .is_none()
                 && application
+                    .editor_state
                     .editor_code_lenses
                     .request(context.viewport_id(), preview)
                     .is_none()
@@ -277,6 +291,7 @@ fn 실제_app의_클릭_서버명령_갱신과_client_참조명령은_본문과_
         (before.rope, before.revision, before.dirty)
     );
     let current = application
+        .editor_state
         .editor_code_lenses
         .request(context.viewport_id(), view)
         .unwrap()
@@ -315,6 +330,7 @@ fn 실제_app의_현재줄_선택_설정_편집_readonly_tier와_종료는_렌�
         )
         .unwrap();
     application
+        .editor_state
         .document_edits
         .push((fixture.tab.clone(), DocumentEdit::CodeLens));
     wait(application, context, "current line picker", |application| {
@@ -348,6 +364,7 @@ fn 실제_app의_현재줄_선택_설정_편집_readonly_tier와_종료는_렌�
         },
     );
     let initial = application
+        .editor_state
         .editor_code_lenses
         .request(context.viewport_id(), view)
         .unwrap()
@@ -371,11 +388,13 @@ fn 실제_app의_현재줄_선택_설정_편집_readonly_tier와_종료는_렌�
         lenses(application, context, view).is_some_and(|value| value.items.len() == 3)
     });
     let initial = application
+        .editor_state
         .editor_code_lenses
         .request(context.viewport_id(), view)
         .unwrap()
         .clone();
     let editor_id = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -452,6 +471,7 @@ fn 실제_app의_현재줄_선택_설정_편집_readonly_tier와_종료는_렌�
                 },
             );
             application
+                .editor_state
                 .document_edits
                 .push((fixture.tab.clone(), DocumentEdit::CodeLens));
             wait(
@@ -484,6 +504,7 @@ fn 실제_app의_현재줄_선택_설정_편집_readonly_tier와_종료는_렌�
         }
     }
     let current = application
+        .editor_state
         .editor_code_lenses
         .request(context.viewport_id(), view)
         .unwrap()

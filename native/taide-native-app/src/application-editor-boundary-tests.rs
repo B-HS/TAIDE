@@ -260,8 +260,8 @@ fn 실제_app은_편집기_그리기_panic을_그_pane만_fallback으로_바꾸�
     let body = crate::editor_context_menu::body(&context, left).unwrap();
     context.memory_mut(|memory| memory.request_focus(body));
     step(application, &context, Vec::new());
-    assert!(application.editor_find.contains_key(&left));
-    assert!(application.editor_find.contains_key(&right));
+    assert!(application.editor_state.editor_find.contains_key(&left));
+    assert!(application.editor_state.editor_find.contains_key(&right));
     inject_instance_panic(&context, Region::EditorArea, egui::Id::new(&split.panes[0]));
     let output = step(
         application,
@@ -287,8 +287,8 @@ fn 실제_app은_편집기_그리기_panic을_그_pane만_fallback으로_바꾸�
     let edited = format!("{PANIC_FRAME_TEXT}{LEFT_TEXT}");
     assert_eq!(text(application, left_path), edited);
     assert_eq!(text(application, right_path), RIGHT_TEXT);
-    assert!(!application.editor_find.contains_key(&left));
-    assert!(application.editor_find.contains_key(&right));
+    assert!(!application.editor_state.editor_find.contains_key(&left));
+    assert!(application.editor_state.editor_find.contains_key(&right));
     assert!(body_rect(&context, right).is_some());
     for title in [LEFT_FILE, RIGHT_FILE] {
         assert!(
@@ -397,8 +397,8 @@ fn has_problem_widget(
 ) -> bool {
     let mut provider = crate::editor_problems::Provider {
         scope: &application.shell.scope,
-        state: &mut application.editor_problems,
-        diagnostics: &application.lsp_diagnostics,
+        state: &mut application.editor_state.editor_problems,
+        diagnostics: &application.editor_state.lsp_diagnostics,
         project: Some(project.clone()),
         commands: &mut Vec::new(),
         viewport: context.viewport_id(),
@@ -429,7 +429,10 @@ fn 실제_app은_편집기_그리기_panic에서_그_pane_view의_문제_위젯�
     });
     let views = [0, 1].map(|index| view(application, &split.paths[index], &split.tabs[index]));
     step_until(application, &context, "diagnostics", |application, _| {
-        let problems = application.lsp_diagnostics.problems(&application.store);
+        let problems = application
+            .editor_state
+            .lsp_diagnostics
+            .problems(&application.store);
         split.paths.iter().all(|path| {
             problems
                 .iter()
@@ -437,7 +440,7 @@ fn 실제_app은_편집기_그리기_panic에서_그_pane_view의_문제_위젯�
         })
     });
     for tab in &split.tabs {
-        application.document_edits.push((
+        application.editor_state.document_edits.push((
             tab.clone(),
             DocumentEdit::Problem(taide_native_editor::problem_navigation::Command::Next),
         ));
@@ -452,6 +455,7 @@ fn 실제_app은_편집기_그리기_panic에서_그_pane_view의_문제_위젯�
     }
     for (view, path) in views.iter().zip(&split.paths) {
         application
+            .editor_state
             .editor_completion
             .inline_edit
             .open(
@@ -464,11 +468,11 @@ fn 실제_app은_편집기_그리기_panic에서_그_pane_view의_문제_위젯�
             .unwrap();
     }
     let is_ai_edit_open = |application: &NativeApplication, view: ViewId| {
-        application.editor_completion.inline_edit.is_open(
-            &application.store,
-            &application.services,
-            view,
-        )
+        application
+            .editor_state
+            .editor_completion
+            .inline_edit
+            .is_open(&application.store, &application.services, view)
     };
     assert!(views.iter().all(|view| is_ai_edit_open(application, *view)));
     inject_instance_panic(&context, Region::EditorArea, egui::Id::new(&split.panes[0]));

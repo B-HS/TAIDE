@@ -629,8 +629,8 @@ fn 실제_app_json_파일_diff_탭은_구문_강조를_그리고_내장_json_서
         .collect::<Vec<_>>();
     assert!(errors.is_empty(), "오류 toast: {errors:?}");
     let (structure, validation) = (
-        application.editor_json.documents(),
-        application.editor_json_validation.documents(),
+        application.editor_state.editor_json.documents(),
+        application.editor_state.editor_json_validation.documents(),
     );
     assert!(
         virtual_ids
@@ -651,6 +651,7 @@ pub(super) fn has_builtin_symbols(
             .snapshot(*document)
             .is_ok_and(|snapshot| {
                 application
+                    .editor_state
                     .editor_symbols
                     .builtin_model(&snapshot)
                     .is_some()
@@ -704,7 +705,7 @@ fn 실제_app_css와_html_파일_diff_탭의_가상_문서는_내장_심볼을_�
             .map(|toast| toast.title)
             .collect::<Vec<_>>();
         assert!(errors.is_empty(), "{name} 오류 toast: {errors:?}");
-        let structure = application.editor_json.documents();
+        let structure = application.editor_state.editor_json.documents();
         assert!(
             virtual_ids.iter().all(|id| structure.contains(id)),
             "{name}: 가상 문서는 내장 구조(심볼) 공급 대상입니다"

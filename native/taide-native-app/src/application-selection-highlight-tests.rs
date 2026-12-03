@@ -33,7 +33,7 @@ fn filled_rects(output: &egui::FullOutput, color: egui::Color32) -> usize {
 }
 
 fn colors(application: &NativeApplication) -> (egui::Color32, egui::Color32) {
-    let colors = application.editor_highlight_colors;
+    let colors = application.editor_state.editor_highlight_colors;
     let [red, green, blue, alpha] = colors.selection.to_srgba_unmultiplied();
     let background = egui::Color32::from_rgba_unmultiplied(
         red,
@@ -60,7 +60,11 @@ fn 실제_app_선택_텍스트의_다른_발생은_본문_배경과_공급자가
     select(application, view, 0, 5);
     let shown = paint(application, &context, Vec::new());
     assert_eq!(
-        application.editor_state.selection_highlight.ranges(view),
+        application
+            .editor_state
+            .surface
+            .selection_highlight
+            .ranges(view),
         Some(&[8..13, 16..21][..])
     );
     assert_eq!(filled_rects(&shown, background), 2);
@@ -68,12 +72,26 @@ fn 실제_app_선택_텍스트의_다른_발생은_본문_배경과_공급자가
     select(application, view, 0, 18);
     let multiline = paint(application, &context, Vec::new());
     assert_eq!(filled_rects(&multiline, background), 0);
-    application.editor_find.entry(view).or_default().search = "FOO B".into();
-    application.editor_find.entry(view).or_default().visible = true;
+    application
+        .editor_state
+        .editor_find
+        .entry(view)
+        .or_default()
+        .search = "FOO B".into();
+    application
+        .editor_state
+        .editor_find
+        .entry(view)
+        .or_default()
+        .visible = true;
     select(application, view, 0, 5);
     let same_find = paint(application, &context, Vec::new());
     assert_eq!(
-        application.editor_state.selection_highlight.ranges(view),
+        application
+            .editor_state
+            .surface
+            .selection_highlight
+            .ranges(view),
         Some(&[][..])
     );
     assert_eq!(filled_rects(&same_find, minimap), 0);
@@ -114,7 +132,11 @@ fn 실제_app_빈_커서에서_시작한_다음_일치_추가는_세션_단어�
     });
     let first = paint(application, &context, Vec::new());
     assert_eq!(
-        application.editor_state.selection_highlight.ranges(view),
+        application
+            .editor_state
+            .surface
+            .selection_highlight
+            .ranges(view),
         Some(&[8..11, 27..30][..])
     );
     assert_eq!(filled_rects(&first, background), 2);
@@ -137,14 +159,22 @@ fn 실제_app_빈_커서에서_시작한_다음_일치_추가는_세션_단어�
     );
     let second = paint(application, &context, Vec::new());
     assert_eq!(
-        application.editor_state.selection_highlight.ranges(view),
+        application
+            .editor_state
+            .surface
+            .selection_highlight
+            .ranges(view),
         Some(&[27..30][..])
     );
     assert_eq!(filled_rects(&second, background), 1);
     select(application, view, 8, 11);
     paint(application, &context, Vec::new());
     assert_eq!(
-        application.editor_state.selection_highlight.ranges(view),
+        application
+            .editor_state
+            .surface
+            .selection_highlight
+            .ranges(view),
         Some(&[0..3, 16..19, 20..23, 27..30][..])
     );
 }
@@ -156,6 +186,7 @@ fn 실제_app_문서_하이라이트_공급자가_있으면_선택_발생은_본
         false,
         |application, project, document| {
             !application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -176,7 +207,11 @@ fn 실제_app_문서_하이라이트_공급자가_있으면_선택_발생은_본
     select(application, view, 0, 5);
     let shown = paint(application, &context, Vec::new());
     assert_eq!(
-        application.editor_state.selection_highlight.ranges(view),
+        application
+            .editor_state
+            .surface
+            .selection_highlight
+            .ranges(view),
         Some(&[8..13, 16..21][..])
     );
     assert_eq!(filled_rects(&shown, background), 2);

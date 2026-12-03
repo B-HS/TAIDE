@@ -59,12 +59,12 @@ fn 실제_untitled_저장도_같은_picker의_취소와_요청_설정_저장을_
     let options = Arc::new(Mutex::new(VecDeque::from([None, Some(target.clone())])));
     let calls = Arc::new(Mutex::new(Vec::new()));
     let captured = calls.clone();
-    application.save_picker = Arc::new(move |_, request| {
+    application.editor_state.save_picker = Arc::new(move |_, request| {
         captured.lock().unwrap().push(request);
         options.lock().unwrap().pop_front().unwrap()
     });
     application.save_untitled(&tab, &eframe::Frame::_new_kittest());
-    assert!(application.saving_untitled.is_none());
+    assert!(application.editor_state.saving_untitled.is_none());
     assert_eq!(
         application
             .store
@@ -82,7 +82,7 @@ fn 실제_untitled_저장도_같은_picker의_취소와_요청_설정_저장을_
         context,
         "untitled saved by picker",
         |application| {
-            application.saving_untitled.is_none()
+            application.editor_state.saving_untitled.is_none()
                 && application.files.contains_key(target.to_str().unwrap())
         },
     );
@@ -170,7 +170,12 @@ fn main_fixture() -> (Fixture, TabId) {
         application,
         &fixture.context,
         "main missing draft",
-        |application| application.missing_drafts.contains_key(&fixture.peek_path),
+        |application| {
+            application
+                .editor_state
+                .missing_drafts
+                .contains_key(&fixture.peek_path)
+        },
     );
     (fixture, tab)
 }
@@ -232,16 +237,16 @@ fn 실제_초안_저장_버튼은_취소와_다른_동일_경로_저장_재열�
         let calls = Arc::new(Mutex::new(Vec::new()));
         let picker_calls = calls.clone();
         let application = fixture.application.as_mut().unwrap();
-        application.save_picker = Arc::new(move |_, request| {
+        application.editor_state.save_picker = Arc::new(move |_, request| {
             picker_calls.lock().unwrap().push(request);
             selected.lock().unwrap().pop_front().unwrap()
         });
         let context = &fixture.context;
         click_save(application, context);
-        assert!(application.saving_missing_draft.is_none());
+        assert!(application.editor_state.saving_missing_draft.is_none());
         assert_eq!(calls.lock().unwrap().len(), 1);
         assert_eq!(
-            application.missing_drafts[&fixture.peek_path]
+            application.editor_state.missing_drafts[&fixture.peek_path]
                 .mirror
                 .content,
             DRAFT
@@ -249,7 +254,7 @@ fn 실제_초안_저장_버튼은_취소와_다른_동일_경로_저장_재열�
         assert!(!destination.exists());
         click_save(application, context);
         wait(application, context, "Save As body loaded", |application| {
-            application.saving_missing_draft.is_none()
+            application.editor_state.saving_missing_draft.is_none()
                 && application
                     .files
                     .contains_key(destination.to_str().unwrap())
@@ -294,7 +299,7 @@ fn 실제_초안_저장_버튼은_취소와_다른_동일_경로_저장_재열�
             context,
             "saved draft tab closed",
             |application| {
-                application.pending_tab_close.is_none()
+                application.editor_state.pending_tab_close.is_none()
                     && !crate::tabs::tabs_in(
                         &application.controller.snapshot().layouts[&fixture.project].root,
                     )
@@ -358,7 +363,8 @@ fn 실제_초안_저장_오류는_목적지와_최신_mirror를_보호하고_새
         Some(destination.clone()),
         Some(destination.clone()),
     ])));
-    application.save_picker = Arc::new(move |_, _| options.lock().unwrap().pop_front().unwrap());
+    application.editor_state.save_picker =
+        Arc::new(move |_, _| options.lock().unwrap().pop_front().unwrap());
     for case in ["dirty", "outside"] {
         click_save(application, context);
         if case == "dirty" {
@@ -367,9 +373,9 @@ fn 실제_초안_저장_오류는_목적지와_최신_mirror를_보호하고_새
                 super::domains::editor::DIRTY_SAVE_DESTINATION_REFUSED
             ));
         }
-        assert!(application.saving_missing_draft.is_none());
+        assert!(application.editor_state.saving_missing_draft.is_none());
         assert_eq!(
-            application.missing_drafts[&fixture.peek_path]
+            application.editor_state.missing_drafts[&fixture.peek_path]
                 .mirror
                 .content,
             DRAFT
@@ -393,12 +399,15 @@ fn 실제_초안_저장_오류는_목적지와_최신_mirror를_보호하고_새
         context,
         "save destination failure",
         |application| {
-            application.saving_missing_draft.is_none()
-                && !application.loading.contains(&fixture.peek_path)
+            application.editor_state.saving_missing_draft.is_none()
+                && !application
+                    .editor_state
+                    .loading
+                    .contains(&fixture.peek_path)
         },
     );
     assert_eq!(
-        application.missing_drafts[&fixture.peek_path]
+        application.editor_state.missing_drafts[&fixture.peek_path]
             .mirror
             .content,
         DRAFT
@@ -422,7 +431,7 @@ fn 실제_초안_저장_오류는_목적지와_최신_mirror를_보호하고_새
         application,
         context,
         "changed mirror save rejected",
-        |application| application.saving_missing_draft.is_none(),
+        |application| application.editor_state.saving_missing_draft.is_none(),
     );
     assert!(!destination.exists());
     wait(
@@ -431,6 +440,7 @@ fn 실제_초안_저장_오류는_목적지와_최신_mirror를_보호하고_새
         "latest draft refreshed",
         |application| {
             application
+                .editor_state
                 .missing_drafts
                 .get(&fixture.peek_path)
                 .is_some_and(|draft| draft.mirror.content == UPDATED_DRAFT)
@@ -438,7 +448,7 @@ fn 실제_초안_저장_오류는_목적지와_최신_mirror를_보호하고_새
     );
     click_save(application, context);
     wait(application, context, "latest draft saved", |application| {
-        application.saving_missing_draft.is_none()
+        application.editor_state.saving_missing_draft.is_none()
             && application
                 .files
                 .contains_key(destination.to_str().unwrap())
@@ -533,7 +543,12 @@ fn 실제_보조_영역의_삭제_초안은_현재_창에_새_파일을_열고_�
         application,
         context,
         "missing source draft",
-        |application| application.missing_drafts.contains_key(&fixture.peek_path),
+        |application| {
+            application
+                .editor_state
+                .missing_drafts
+                .contains_key(&fixture.peek_path)
+        },
     );
     let output = paint(application, context, Vec::new());
     for key in ["editor.sourceDeleted", "editor.saveDraftAs"] {
@@ -544,7 +559,7 @@ fn 실제_보조_영역의_삭제_초안은_현재_창에_새_파일을_열고_�
     assert!(!application.files.contains_key(&fixture.peek_path));
     paint(application, context, vec![egui::Event::Text("Z".into())]);
     assert_eq!(
-        application.missing_drafts[&fixture.peek_path]
+        application.editor_state.missing_drafts[&fixture.peek_path]
             .mirror
             .content,
         DRAFT
@@ -553,12 +568,15 @@ fn 실제_보조_영역의_삭제_초안은_현재_창에_새_파일을_열고_�
     assert!(application.submit(HostCommand::Editor(
         crate::domains::editor::Command::SaveMissingDraft {
             tab: tab.clone(),
-            draft: application.missing_drafts[&fixture.peek_path].clone(),
+            draft: application.editor_state.missing_drafts[&fixture.peek_path].clone(),
             destination: destination.to_str().unwrap().into(),
         }
     )));
     wait(application, context, "missing draft saved", |application| {
-        !application.missing_drafts.contains_key(&fixture.peek_path)
+        !application
+            .editor_state
+            .missing_drafts
+            .contains_key(&fixture.peek_path)
     });
     let layout = application.services.state.layouts.read()[&fixture.project].clone();
     let auxiliary = &layout
