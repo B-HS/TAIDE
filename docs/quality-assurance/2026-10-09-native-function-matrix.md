@@ -752,3 +752,58 @@ TS 경로의 상세 지도와 원본 행 위치는 [스냅샷](2026-10-09-native
 | commands-ui-100 | 폴더 아이콘(`resolveFolderIcon`: folder/folder-open/folder-code/box/flask-conical/git-fork 및 특수 폴더명 11종)                                                | file-icon.ts:96-128                                                               | complete       | commands-base     | 해당 native 등록/키맵·팔레트/공용 표면·locale/아이콘 공급과 앱 소비가 있으며 배치 13 UI/app 전체 대상의 관련 회귀가 통과했습니다. 등록·prefix/키맵 자체 완료는 미구현 명령 실행 완료를 뜻하지 않습니다.                                                                        |
 | commands-ui-101 | 프로젝트 아이콘 카탈로그(56종 + 선택 그리드)                                                                                                                   | project-icon-registry.ts:74-                                                      | complete       | commands-ui       | 원본 `PROJECT_ICON_NAMES` 56종(기존 "67종"은 오기), 기본·모르는 id는 `folder`. native `glyph-icons.rs` `PROJECT_ICONS` 56종·`project()` 대체 규칙, 선택 grid는 `project-display-dialog.rs`(8열·cmdk 검색·선택 링). 코드 변경 없음. UI 검사 `프로젝트_아이콘_id는_원본_카탈로그와_…`(TS 파일 `include_str!` 전체 순서 drift 대조), 기존 `프로젝트_아이콘_카탈로그는_…`·`아이콘_모드는_cmdk처럼_…`을 이 worktree에서 실행해 통과. QA `2026-11-02-native-lane-terminal-agent-commands-ui-evidence.md`. |
 | commands-ui-102 | 테마 색 연동(`colorClass` → status/git 토큰)                                                                                                                   | file-icon.ts:34-44                                                                | complete       | commands-base     | 해당 native 등록/키맵·팔레트/공용 표면·locale/아이콘 공급과 앱 소비가 있으며 배치 13 UI/app 전체 대상의 관련 회귀가 통과했습니다. 등록·prefix/키맵 자체 완료는 미구현 명령 실행 완료를 뜻하지 않습니다.                                                                        |
+
+## 원격 브라우저 클라이언트 (remote-web)
+
+2026-12-04에 `native/taide-remote-web`의 동결을 풀면서 만든 절입니다(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`). 요구사항의 기준은 사양 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`의 1.3·1.6절(원본의 원격 범위)과 4절(빠진 것 목록)입니다.
+
+- 이 절의 행은 위 데스크톱 집계(상단 표, 분모, 완료율)에 넣지 않습니다. `bun docs/utils/2026-11-30-native-matrix-count.ts --remote`로 따로 셉니다.
+- ID는 `remote-<영역>-<번호>`이고 영역 표마다 1번부터 붙입니다. "현재 판정" 값과 뜻은 데스크톱 행과 같습니다.
+- 원격 클라이언트 lane(`rw-*`)이 묶음을 끝낼 때마다 자기 영역 표에만 행을 더합니다. "묶음" 열에는 사양 6.1절의 묶음 번호(A1, B2 등)를 적습니다.
+- 브라우저 실기가 남은 행은 partial로 두고 남은 실기 항목을 비고에 적습니다.
+- preview-39(frozen)는 lane rw-preview가 끝날 때 이 절의 행으로 대체하고 not-applicable로 바꿉니다.
+
+### remote-entry (진입점·자산, lane rw-entry)
+
+| ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
+| --- | --- | --- | --- | --- | --- |
+
+### remote-base (공용 기반, lane rw-base)
+
+| ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
+| --- | --- | --- | --- | --- | --- |
+
+### remote-shell (lane rw-shell)
+
+| ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
+| --- | --- | --- | --- | --- | --- |
+
+### remote-editor (lane rw-editor)
+
+| ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
+| --- | --- | --- | --- | --- | --- |
+
+### remote-explorer-search (lane rw-explorer-search)
+
+| ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
+| --- | --- | --- | --- | --- | --- |
+
+### remote-git (lane rw-git)
+
+| ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
+| --- | --- | --- | --- | --- | --- |
+
+### remote-terminal-agent (lane rw-terminal-agent)
+
+| ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
+| --- | --- | --- | --- | --- | --- |
+
+### remote-settings (lane rw-settings)
+
+| ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
+| --- | --- | --- | --- | --- | --- |
+
+### remote-preview (lane rw-preview)
+
+| ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
+| --- | --- | --- | --- | --- | --- |

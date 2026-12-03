@@ -12,6 +12,7 @@
 >     - 갱신(2026-12-01, shell-15 data-path 묶음): 경로·Keychain 서비스명 분기, `--data-dir` 선택 인자, CLI 인자 수용(P06의 native 쪽), Tauri 형식 데이터 읽기·미래 schema 거부 검사, rollback 절차를 마쳤습니다. 파일 로그·동시 실행 방지는 다음 묶음이고 shell-15는 partial입니다(`docs/quality-assurance/2026-12-01-native-lane-shell-15-data-path.md`).
 >     - 갱신(2026-12-01, shell-15 log-coexistence 묶음): 파일 로그(원본 플러그인 위치·형식)와 Tauri 앱과의 동시 실행 방지(원본 single-instance 소켓 프로토콜)를 마쳐 shell-15는 complete입니다. 실제 데이터·실제 로그 폴더·실제 Tauri 공존 확인은 사용자 실기입니다(`docs/quality-assurance/2026-12-01-native-lane-shell-15-log-coexistence.md` 10절).
 > - P21·P22: 배치 31 구조 정리(fork 경로 이동, workspace 통합)에 한해 허락됨. remote-web 소스는 그대로 둡니다.
+>     - 갱신(2026-12-04): 사용자가 remote-web 동결을 풀었습니다. P21은 원격 클라이언트 lane(`rw-*`)에 한해 해제됐고, P22는 사양 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md` 7.2절 표의 변경, lockfile patch 갱신(2026-12-03), editor의 `serde_json` 검사용 의존과 UI 검사 대상의 `required-features`까지 허용됐습니다. P11 가운데 취약점 DB 대조, rhwp 상류 받기, wasm-bindgen CLI 설치, 글꼴 파일 받기도 허용됐습니다(`docs/acknowledge/2026-12-03-native-session-instructions.md` 4~7번).
 > - P24~P26: 위임됨. 각 단계는 `20-gates-31-33.md`의 진입 조건이 채워진 뒤 진행합니다.
 > - R1: 종결(사용자가 휴지통을 이미 비웠다고 답함).
 > - P10·R2·4절 "휴지통 검사의 장기 처리": 해소. 휴지통 이동을 주입 포트 `taide_infra::trash::Trash`로 분리했고 표의 검사 7개는 `DirectoryTrash`(임시 디렉터리)를 씁니다. 사용자 휴지통을 쓰는 검사는 없으며 게이트 script와 공용 crate 검사에 `--skip`을 붙이지 않습니다. 제품 진입점만 `SystemTrash`를 씁니다. explorer-search-16·preview-5는 complete입니다. 실제 휴지통 이동은 실기(P23)에서만 봅니다.

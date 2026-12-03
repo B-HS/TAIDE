@@ -189,7 +189,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - 코드 위치: native crate는 `native/taide-native-{app,ui,editor,syntax,terminal,retained}`와 동결 `native/taide-remote-web`, fork는 `native/vendor/`(목록 `native/vendor/README.md`), 공용 crate는 `crates/`, 원본은 `src/`(TS)와 `src-tauri/`.
 - 명령:
     - 병합 게이트: `bash docs/utils/2026-11-03-native-merge-gate.sh <로그 디렉터리>` (실패 단계가 있으면 종료 코드 1)
-    - 기능표 집계: `bun docs/utils/2026-11-30-native-matrix-count.ts [--areas]`
+    - 기능표 집계: `bun docs/utils/2026-11-30-native-matrix-count.ts [--areas] [--remote]`(`--remote`는 원격 클라이언트 절의 행을 따로 셈)
     - lane 실행 script와 지시문 전문: `bun docs/utils/2026-12-03-native-lane-script.ts <지시문.json> <out.js> [--prompts <out.md>]`
     - 기능표 병합 충돌 해결: `bun docs/utils/2026-12-03-native-matrix-merge.ts lane/<lane> <lane 기준 커밋>`
     - lane 결과 요약(Workflow 출력 파일): `bun docs/utils/2026-11-30-native-lane-summary.ts <task output>`
@@ -208,7 +208,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 1. clippy-native lane을 3.2절의 방법으로 이어서 끝냅니다(묶음 2의 QA 완성, 묶음 3, 리뷰, 수정). 완료 조건: native crate 6개가 `cargo clippy --all-targets --no-deps -- -D warnings` 통과, 게이트 script와 CI `native` job에 clippy 단계, 게이트 통과. editor의 남은 2건은 6절 15번의 답에 따라 닫습니다.
 2. 31-B2 마무리: clippy lane 병합 뒤 병합 게이트를 한 번 돌리고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과를 더합니다. 루트 workspace 전체 테스트, remote-web inspection, retained, release 경계 검사는 2026-12-03 밤에 다시 실행해 통과했고(같은 문서 10절), clippy lane이 `crates/`를 바꾸지 않으면 다시 돌리지 않아도 됩니다.
-3. 원격 브라우저 클라이언트 구현(동결 해제됨): followups-5와 gate-b4 병합 뒤, 먼저 메인이 기능표의 원격 절과 동결 관련 문서의 갱신 줄을 만들고(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md` "실행 순서"), `rw-entry.json`의 A1 → (A2~A4)와 `rw-base.json`을 나란히 → B1 뒤 영역 lane 7개를 4개까지 나란히 실행합니다. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다. 지시문의 `base`는 시작할 때의 HEAD로 채웁니다.
+3. 원격 브라우저 클라이언트 구현(동결 해제됨, 기능표의 원격 절과 동결 관련 문서의 갱신은 2026-12-04에 해 둠): followups-5와 gate-b4 병합 뒤 `rw-entry.json`의 A1 → (A2~A4)와 `rw-base.json`을 나란히 → B1 뒤 영역 lane 7개를 4개까지 나란히 실행합니다. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다. 지시문의 `base`는 시작할 때의 HEAD로 채웁니다.
 4. 사용자 실기 결과가 오면: 실패 항목마다 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절), 6절 3번의 결과 반영, 체크시트 S·T절 결과 반영.
 5. 6절 13번의 답이 오면: UI `Cargo.toml`의 `required-features`.
 6. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).

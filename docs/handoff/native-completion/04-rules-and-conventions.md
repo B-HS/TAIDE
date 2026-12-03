@@ -254,7 +254,7 @@ cargo check --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE/native
 
 1. cargo는 항상 `--locked --offline`으로 실행합니다. `--offline`은 이미 내려받은 registry 캐시(`~/.cargo/registry`)만 씁니다.
 2. 새 외부 crate는 네트워크 내려받기와 lockfile 변경을 부르므로 사용자 허락이 필요합니다(`docs/acknowledge/2026-10-26-native-autonomous-continuation.md` 보류 목록 "허용되지 않은 새 외부 의존성"). 작업자는 필요하면 구현하지 말고 보고합니다(lane workflow `RULES`).
-3. 허락을 받은 crate는 정확한 버전으로 고정합니다(`regress = { version = "=0.12.0", features = ["utf16"] }`, `native/taide-native-syntax/Cargo.toml` 14줄). lockfile 변경은 허락받은 crate의 범위로 한정하고, remote-web lockfile은 바뀌면 안 됩니다.
+3. 허락을 받은 crate는 정확한 버전으로 고정합니다(`regress = { version = "=0.12.0", features = ["utf16"] }`, `native/taide-native-syntax/Cargo.toml` 14줄). lockfile 변경은 허락받은 crate의 범위로 한정하고, remote-web lockfile은 바뀌면 안 됩니다. 갱신(2026-12-04): remote-web 동결이 풀려, 원격 클라이언트 lane(`rw-*`)은 사양 7.2절의 절차로 remote-web lock과 `tests/browser-probe` lock을 바꿀 수 있습니다. 그 밖의 lane에서는 이 규칙이 그대로입니다.
 4. 이미 lock에 있는 crate를 앱의 직접 의존으로 올리는 것은 사용자 결정으로 처리한 선례가 있습니다(`winit =0.30.13`, 단계 E 결정 2026-10-27).
 5. 새 path 의존성으로 lockfile을 갱신해야 할 때만 `--locked`를 빼고 `--offline`으로 한 번 실행합니다(`docs/HANDOFF.md` 7절).
 6. 의존성을 늘리기 전에 표준 라이브러리·기존 의존으로 되는지 확인합니다. 원본 자료(CSS/HTML data 등)는 bun 스크립트로 Rust 소스를 생성해 넣고 MIT 출처를 붙이는 방식이 기본입니다(`docs/research/2026-10-28-lane-editor-preview-spec.md` 3절).

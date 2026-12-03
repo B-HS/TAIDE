@@ -72,7 +72,7 @@
 
 | 결정 | 채택안 | 근거 문서 | 날짜 |
 | --- | --- | --- | --- |
-| remote-web 동결 | `native/taide-remote-web`은 데스크톱 native 대응 완료 전까지 동결, 컴파일만 유지 | `ACK/2026-10-06-native-transition-decisions.md` | 2026-10-06 |
+| remote-web 동결 | `native/taide-remote-web`은 데스크톱 native 대응 완료 전까지 동결, 컴파일만 유지 . 2026-12-04 사용자 결정으로 동결 해제(`ACK/2026-12-04-native-remote-web-decisions.md`): 원격 클라이언트 lane(`rw-*`)에서 소스·Cargo·lockfile 변경 허용 | `ACK/2026-10-06-native-transition-decisions.md`, `ACK/2026-12-04-native-remote-web-decisions.md` | 2026-12-04 |
 | 합성 입력 | 합성 키·마우스 입력으로 화면 조작 안 함(세션 데이터를 미리 만들고 창만 캡처) | 같은 문서 기각 표 | 2026-10-06 |
 | 보호 대상 | 실제 앱 데이터·OS 설정·클립보드·Keychain·Trash, 실기용 M8 번들 보호 | `ACK/2026-10-09-native-full-resume.md`, `docs/HANDOFF.md` 5절 8번 | 2026-10-09 |
 | 단일 인스턴스 소켓 | `std::env::temp_dir()` 아래(`taide-native-<hash>.sock`)에 만들고 종료 때 지움 | `LANE-DEC`, `SPEC-shell` 4.2절 3번 | 2026-10-28 |
@@ -184,7 +184,7 @@
 
 | # | 결정 | 채택안 |
 | --- | --- | --- |
-| 1 | 원격 미러(동결)의 새 section 표시 | A: native 앱에만 표시, 미러는 8 section 유지 |
+| 1 | 원격 미러(동결)의 새 section 표시 | A: native 앱에만 표시, 미러는 8 section 유지. 2026-12-04 동결 해제와 함께 "원본처럼 Performance만 숨김"으로 바뀜(`ACK/2026-12-04-native-remote-web-decisions.md` D9) |
 | 2 | DEV 안내 문구(82)와 알림 발신자 | A: 문구 원문 유지, native dev 빌드는 osascript라 발신자가 "Script Editor"로 보이는 차이를 QA에 기록 |
 | 3 | status 라벨 잔여 지점(78, 2026-10-06부터 미결) | A: TS 대응이 있는 지점은 원본 표면(toast·배너·인라인), 대응이 없는 native 내부 오류는 `log::warn!`만 남기고 상태바 라벨 제거 |
 | 4 | CLI 설치 대상(16, 17) | A: `/usr/local/bin/taide`, 소유 판정 동일. cutover 전 native 바이너리는 `.app` 밖이라 원본 오류 문구로 실패하는 것이 정상 |

@@ -42,5 +42,6 @@
 
 - lane 지시문 9개를 사양 6.1절 표에서 생성해 두었습니다: `docs/utils/2026-12-03-native-lanes/rw-{entry,base,shell,editor,explorer-search,git,terminal-agent,settings,preview}.json`, 공통 지시 `remote-web-common-note.md`, 작업자 지시문 전문 `prompts/rw-*.md`. 생성 script는 `bun docs/utils/2026-12-04-native-remote-web-lanes.ts`(사양 표가 바뀌면 다시 실행하고 `prettier --write`).
 - 순서(사양 6.3절): rw-entry의 A1 → (A2 → A3 → A4)와 rw-base(B1 → B2·B3·B4)를 나란히 → B1이 끝나면 영역 lane(rw-shell, rw-editor, rw-explorer-search, rw-git, rw-terminal-agent, rw-settings, rw-preview)을 4개까지 나란히. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다.
-- 시작 전에 메인이 할 일: 기능표 끝에 "원격 브라우저 클라이언트" 절과 영역별 빈 표를 만들고, 집계 script가 그 표를 데스크톱 분모와 따로 세게 고칩니다(D10). `06-decisions.md`의 동결 행과 6.6절 1번, `30-pending-permissions.md`의 P21 행, `04-rules-and-conventions.md` 4절 3번에 "2026-12-04 해제" 갱신 줄을 답니다.
+- 메인의 준비(2026-12-04에 끝냄): 기능표 끝에 "원격 브라우저 클라이언트 (remote-web)" 절과 영역별 빈 표 9개를 만들었고, 집계 script에 `--remote`(원격 행만 따로 셈)를 더했습니다. 원격 행 ID는 `remote-<영역>-<번호>`라 데스크톱 집계에 들어가지 않습니다. `06-decisions.md`의 동결 행과 6.6절 1번, `30-pending-permissions.md` 머리, `04-rules-and-conventions.md` 4절 3번에 해제 갱신을 적었습니다.
+- lane 병합 때 주의: `docs/utils/2026-12-03-native-matrix-merge.ts`는 lane이 새 행을 더하면 멈춥니다. 원격 lane은 행을 더하는 것이 정상이므로 기능표 충돌은 원격 절의 해당 영역 표만 손으로 합칩니다(lane마다 자기 영역 표만 고치므로 겹치지 않습니다).
 - 그 전에 clippy-native, followups-5, gate-b4를 끝냅니다(UI crate와 앱을 넓게 고치는 lane이라 먼저 병합).
