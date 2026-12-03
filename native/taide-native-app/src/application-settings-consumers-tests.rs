@@ -290,28 +290,33 @@ fn 실제_글꼴_picker는_모노스페이스_필터_검색_시스템기본과_�
     let placeholder = scene.text("settings.fontFamilySearchPlaceholder");
     let field_height =
         taide_native_ui::ui_command_list::INPUT_HEIGHT - taide_native_ui::ui_tokens::BORDER_WIDTH;
+    let separator = egui::Stroke::new(
+        taide_native_ui::ui_tokens::BORDER_WIDTH,
+        tokens.popover_separator,
+    );
     let output = wait_texts(
         &mut scene,
-        "search row after the opening zoom",
+        "search row and its separator after the opening zoom",
         &watched,
         |_, output| {
-            nodes(output, &placeholder)
-                .first()
-                .is_some_and(|field| field.height() == field_height)
+            nodes(output, &placeholder).first().is_some_and(|field| {
+                field.height() == field_height
+                    && output.shapes.iter().any(|clipped| {
+                        matches!(
+                            &clipped.shape,
+                            egui::Shape::LineSegment { points, stroke }
+                                if (points[0].y
+                                    - field.bottom()
+                                    - taide_native_ui::ui_tokens::BORDER_WIDTH / 2.0)
+                                    .abs()
+                                    <= ANCHOR_TOLERANCE
+                                    && *stroke == separator
+                        )
+                    })
+            })
         },
     );
     let field = nodes(&output, &placeholder)[0];
-    assert!(output.shapes.iter().any(|clipped| matches!(
-        &clipped.shape,
-        egui::Shape::LineSegment { points, stroke }
-            if (points[0].y - field.bottom() - taide_native_ui::ui_tokens::BORDER_WIDTH / 2.0)
-                .abs()
-                <= ANCHOR_TOLERANCE
-                && *stroke == egui::Stroke::new(
-                    taide_native_ui::ui_tokens::BORDER_WIDTH,
-                    tokens.popover_separator,
-                )
-    )));
     let search = taide_native_ui::lucide_icons::texture(
         scene.context(),
         taide_native_ui::lucide_icons::Lucide::Search,
