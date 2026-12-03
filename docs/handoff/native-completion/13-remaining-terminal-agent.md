@@ -99,6 +99,8 @@ awk -F'|' '/^\| terminal-agent-/ {s=$5; gsub(/ /,"",s); if (s!="complete" && s!=
 
 갱신(2026-12-03): followups-4 lane 리뷰 반영으로 terminal-agent-79는 complete가 아니라 partial입니다(같은 QA 6.3절). 남은 것: 굵은 face 없는 글꼴의 굵기 합성, fallback 글자별 기울임 합성, 실제 글꼴 로더 → `set_fonts` → 터미널 그리기 연쇄 자동 검사.
 
+갱신(2026-12-03): followups-5 lane이 글자별 기울임 합성과 글꼴 원천 주입 포트(`terminal_fonts::FontSource`·`Loader::with_source`) 연쇄 검사를 닫았습니다. 굵은 face 없는 글꼴의 합성 굵기는 WebKit 합성 거리를 확인하지 못해(미확인) 구현하지 않아 terminal-agent-79는 partial입니다. QA `docs/quality-assurance/2026-12-03-native-lane-followups-5-terminal-fonts.md`.
+
 ### 1.3 현재 구현 위치
 
 | 묶음 | 파일 | 핵심 심볼(줄) |

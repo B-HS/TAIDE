@@ -821,6 +821,115 @@ fn 실제_app_탭_메뉴는_탭을_새창_기존창_메인창으로_옮기고_�
     );
 }
 
+const AUXILIARY_COLLAPSE_X: f32 = 20.0;
+
+#[test]
+fn 실제_app_보조_창_탐색기_분리선을_끌어_접으면_그_창_상태에_기록되고_남은_분리선을_끌어_다시_펼친다()
+ {
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir().join(format!(
+            "taide-native-auxiliary-explorer-drag-{}",
+            ProjectId::new()
+        )),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join("alpha");
+    for directory in [&data, &root] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    std::fs::write(root.join("notes.txt"), "synthetic\n").unwrap();
+    std::fs::write(root.join("other.txt"), "synthetic\n").unwrap();
+    let notes = file_tab(&root.join("notes.txt"));
+    let alpha = ProjectId::new();
+    let slot = ShellSlotId::new();
+    let state = isolated_state(data);
+    insert_project(&state, &alpha, &root, "alpha", false);
+    state
+        .layouts
+        .write()
+        .get_mut(&alpha)
+        .unwrap()
+        .auxiliary_windows = vec![auxiliary_window(FIRST_SLOT, &notes)];
+    {
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&alpha, &root, "alpha")];
+        session.active_project = Some(alpha.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: alpha.clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    let viewports = install_viewports(&context);
+    let application = fixture.application.as_mut().unwrap();
+    let viewport = viewport_of(application, &alpha, FIRST_SLOT);
+    step_until(
+        application,
+        &context,
+        "auxiliary explorer rows",
+        |application, _| {
+            is_explorer_open(application, &alpha, FIRST_SLOT)
+                && viewports.borrow().shows(viewport, "other.txt")
+        },
+    );
+    let drag = |application: &mut NativeApplication, from: egui::Pos2, to: egui::Pos2| {
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(from)],
+            vec![button(from, true)],
+            vec![egui::Event::PointerMoved(to)],
+            vec![button(to, false)],
+        ] {
+            viewports.borrow_mut().events.insert(viewport, events);
+            step(application, &context, Vec::new());
+        }
+    };
+    let y = (TAB_BAR_BOTTOM + AUXILIARY_SCREEN[1]) / 2.0;
+
+    drag(
+        application,
+        egui::pos2(auxiliary_explorer_column().right(), y),
+        egui::pos2(AUXILIARY_COLLAPSE_X, y),
+    );
+    step_until(
+        application,
+        &context,
+        "dragged collapse is recorded in that window",
+        |application, _| {
+            !is_explorer_open(application, &alpha, FIRST_SLOT)
+                && !viewports.borrow().shows(viewport, "other.txt")
+        },
+    );
+    assert!(
+        !application.services.state.layouts.read()[&alpha]
+            .shell_view
+            .sidebar_collapsed,
+        "the auxiliary collapse stays view-local like the original"
+    );
+
+    drag(
+        application,
+        egui::pos2(0.0, y),
+        egui::pos2(auxiliary_explorer_column().right(), y),
+    );
+    step_until(
+        application,
+        &context,
+        "the separator left by the collapse reopens it",
+        |application, _| {
+            is_explorer_open(application, &alpha, FIRST_SLOT)
+                && viewports.borrow().shows(viewport, "other.txt")
+        },
+    );
+}
+
 fn auxiliary_explorer_column() -> egui::Rect {
     egui::Rect::from_min_max(
         egui::pos2(0.0, TAB_BAR_BOTTOM),

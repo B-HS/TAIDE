@@ -549,7 +549,7 @@ impl NativeShell {
                         .find(|window| &window.slot == slot)
                 {
                     let branch = surfaces.branch(project).map(str::to_owned);
-                    let mut body = self.title_bar(
+                    let body = self.title_bar(
                         ui,
                         rect,
                         snapshot.project(project),
@@ -557,27 +557,42 @@ impl NativeShell {
                         branch.as_deref(),
                         surfaces,
                     );
-                    if surfaces.is_auxiliary_explorer_open(project, *slot) {
-                        child(ui, body, ("auxiliary-explorer", project, *slot), |ui| {
-                            egui::Panel::left(Id::new(("auxiliary-explorer", project, *slot)))
-                                .default_size(EXPLORER_DEFAULT_WIDTH)
-                                .min_size(
-                                    EXPLORER_MIN_WIDTH.min(body.width() * EXPLORER_MAX_FRACTION),
-                                )
-                                .max_size(body.width() * EXPLORER_MAX_FRACTION)
-                                .frame(egui::Frame::NONE.fill(self.colors.sidebar))
-                                .show(ui, |ui| {
-                                    self.sidebar_panel(
-                                        ui,
-                                        project,
-                                        ExplorerMount::Auxiliary(*slot),
-                                        surfaces,
-                                        &mut intents,
-                                    )
-                                });
-                            body = ui.available_rect_before_wrap();
-                        });
+                    let record_open = |is_open: bool| {
+                        ShellIntent::ExplorerSearch(
+                            crate::intents::explorer_search::Intent::SetAuxiliaryExplorerOpen {
+                                project: project.clone(),
+                                slot: *slot,
+                                is_open,
+                            },
+                        )
+                    };
+                    let separator = Id::new(("auxiliary-explorer-separator", project, *slot));
+                    let is_preference_collapsed =
+                        !surfaces.is_auxiliary_explorer_open(project, *slot);
+                    let (regions, collapsed) = explorer_regions(
+                        ui,
+                        body,
+                        separator,
+                        is_preference_collapsed,
+                        snapshot.resizer_thickness,
+                    );
+                    let panel_control = regions.panel.map(|panel| {
+                        self.explorer_panel(
+                            ui,
+                            panel,
+                            (
+                                ("auxiliary-explorer", project, *slot),
+                                Id::new(("auxiliary-explorer", project, *slot)),
+                            ),
+                            (project, ExplorerMount::Auxiliary(*slot)),
+                            surfaces,
+                            &mut intents,
+                        )
+                    });
+                    if let Some(collapsed) = collapsed {
+                        intents.push(record_open(!collapsed));
                     }
+                    let body = regions.editor;
                     self.editor_area(
                         ui,
                         body,
@@ -608,11 +623,53 @@ impl NativeShell {
                             )
                         },
                     );
+                    if let Some(collapsed) = explorer_resize(
+                        ui,
+                        separator,
+                        &regions,
+                        is_preference_collapsed,
+                        panel_control,
+                        (self.colors.border, self.colors.focus_border),
+                    ) {
+                        intents.push(record_open(!collapsed));
+                    }
                 }
             }
         }
         self.tab_drag_feedback(ui, surfaces, &mut intents);
         intents
+    }
+
+    fn explorer_panel(
+        &self,
+        ui: &mut Ui,
+        panel: Rect,
+        (salt, id): (impl std::hash::Hash + std::fmt::Debug, Id),
+        (project, mount): (&ProjectId, ExplorerMount<'_>),
+        surfaces: &mut impl ShellSurfaces,
+        intents: &mut Vec<ShellIntent>,
+    ) -> Id {
+        child(ui, panel, salt, |ui| {
+            let control = ui.unique_id();
+            ui.ctx().accesskit_node_builder(control, |node| {
+                node.set_role(egui::accesskit::Role::Group);
+                node.set_bounds(egui::accesskit::Rect {
+                    x0: f64::from(panel.left()),
+                    y0: f64::from(panel.top()),
+                    x1: f64::from(panel.right()),
+                    y1: f64::from(panel.bottom()),
+                });
+            });
+            egui::Panel::left(id)
+                .exact_size(panel.width())
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE.fill(self.colors.sidebar))
+                .show(ui, |ui| {
+                    self.sidebar_panel(ui, project, mount, surfaces, intents)
+                });
+            control
+        })
     }
 
     fn main_window(
@@ -1748,33 +1805,14 @@ impl NativeShell {
                 snapshot.resizer_thickness,
             );
             let panel_control = regions.panel.map(|panel| {
-                child(ui, panel, ("project-explorer", slot), |ui| {
-                    let control = ui.unique_id();
-                    ui.ctx().accesskit_node_builder(control, |node| {
-                        node.set_role(egui::accesskit::Role::Group);
-                        node.set_bounds(egui::accesskit::Rect {
-                            x0: f64::from(panel.left()),
-                            y0: f64::from(panel.top()),
-                            x1: f64::from(panel.right()),
-                            y1: f64::from(panel.bottom()),
-                        });
-                    });
-                    egui::Panel::left(Id::new(("explorer", slot)))
-                        .exact_size(panel.width())
-                        .resizable(false)
-                        .show_separator_line(false)
-                        .frame(egui::Frame::NONE.fill(self.colors.sidebar))
-                        .show(ui, |ui| {
-                            self.sidebar_panel(
-                                ui,
-                                project,
-                                ExplorerMount::Slot(slot),
-                                surfaces,
-                                intents,
-                            )
-                        });
-                    control
-                })
+                self.explorer_panel(
+                    ui,
+                    panel,
+                    (("project-explorer", slot), Id::new(("explorer", slot))),
+                    (project, ExplorerMount::Slot(slot)),
+                    surfaces,
+                    intents,
+                )
             });
             if let Some(collapsed) = collapsed {
                 intents.push(ShellIntent::Mutate(ShellMutation::SetSidebarCollapsed {

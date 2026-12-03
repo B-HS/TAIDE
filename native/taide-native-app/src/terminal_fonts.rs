@@ -52,16 +52,24 @@ struct Pending {
     reply: oneshot::Receiver<AppResult<Prepared>>,
 }
 
+pub(crate) type FontSource = Arc<dyn Fn() -> Arc<Database> + Send + Sync>;
+
 pub(crate) struct Loader {
     attempted: Option<Families>,
     pending: Option<Pending>,
+    source: FontSource,
 }
 
 impl Loader {
     pub fn new(families: Families) -> Self {
+        Self::with_source(families, Arc::new(crate::system_fonts::database))
+    }
+
+    pub fn with_source(families: Families, source: FontSource) -> Self {
         Self {
             attempted: Some(families),
             pending: None,
+            source,
         }
     }
 
@@ -99,9 +107,12 @@ impl Loader {
         let requested = families.clone();
         let repaint = context.clone();
         let supervisor = tasks.clone();
+        let source = self.source.clone();
         if !tasks.spawn_transient("native-terminal-font-request", async move {
             let result = supervisor
-                .run_blocking_result("native-terminal-font-load", move || load(&requested))
+                .run_blocking_result("native-terminal-font-load", move || {
+                    prepare_requested(&source(), &requested)
+                })
                 .await;
             drop(sender.send(result));
             repaint.request_repaint();
@@ -242,15 +253,26 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
         .get(&FontFamily::Monospace)
         .cloned()
         .unwrap_or_default();
+    let regular: Vec<String> = faces.iter().map(|(_, name)| name.clone()).collect();
+    let mut bold = regular.clone();
+    let mut shared = faces.clone();
     for (is_bold, is_italic) in STYLES {
+        let substitutes = if is_bold && is_italic {
+            &bold
+        } else {
+            &regular
+        };
         match styled_chain(
             database,
             &mut definitions,
             &mut remaining,
-            &faces,
+            (&faces, substitutes, &mut shared),
             (is_bold, is_italic),
         ) {
             Ok(Some(mut styled)) => {
+                if is_bold && !is_italic {
+                    bold.clone_from(&styled);
+                }
                 styled.extend(fallback.clone());
                 definitions
                     .families
@@ -273,7 +295,7 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
         &mut definitions,
         &mut remaining,
         &requested.editor,
-        &faces,
+        &shared,
     ));
     Ok(Prepared {
         definitions,
@@ -294,34 +316,33 @@ pub(crate) fn styled_family(is_bold: bool, is_italic: bool) -> FontFamily {
     }
 }
 
-fn styled_data(
+fn styled_face(
     database: &Database,
     regular: ID,
     (is_bold, is_italic): (bool, bool),
-    remaining: usize,
-) -> AppResult<Option<FontData>> {
-    let Some(face) = database.face(regular) else {
-        return Ok(None);
-    };
-    let Some(name) = face.families.first() else {
-        return Ok(None);
-    };
-    let Some(id) = database.query(&Query {
+) -> Option<(ID, bool)> {
+    let face = database.face(regular)?;
+    let name = face.families.first()?;
+    let id = database.query(&Query {
         families: &[Family::Name(&name.0)],
         weight: if is_bold { Weight::BOLD } else { face.weight },
         stretch: face.stretch,
         style: if is_italic { Style::Italic } else { face.style },
-    }) else {
-        return Ok(None);
-    };
-    let Some(found) = database.face(id) else {
-        return Ok(None);
-    };
+    })?;
+    let found = database.face(id)?;
     if is_italic && found.style == Style::Normal {
-        return Ok(None);
+        return None;
     }
+    Some((id, is_bold && found.weight.0 < Weight::SEMIBOLD.0))
+}
+
+fn styled_data(
+    database: &Database,
+    (id, is_instance): (ID, bool),
+    remaining: usize,
+) -> AppResult<Option<FontData>> {
     let mut data = face_data(database, id, remaining)?;
-    if !is_bold || found.weight.0 >= Weight::SEMIBOLD.0 {
+    if !is_instance {
         return Ok(Some(data));
     }
     if !crate::editor_fonts::has_weight_axis(&data) {
@@ -333,23 +354,39 @@ fn styled_data(
     Ok(Some(data))
 }
 
+type StyledFaces<'a> = (&'a [(ID, String)], &'a [String], &'a mut Vec<(ID, String)>);
+
 fn styled_chain(
     database: &Database,
     definitions: &mut FontDefinitions,
     remaining: &mut usize,
-    faces: &[(ID, String)],
+    (faces, substitutes, shared): StyledFaces<'_>,
     style: (bool, bool),
 ) -> AppResult<Option<Vec<String>>> {
     let FontFamily::Name(prefix) = styled_family(style.0, style.1) else {
         return Ok(None);
     };
     let mut chain: Vec<String> = Vec::new();
-    for (regular, name) in faces {
-        let loaded = match styled_data(database, *regular, style, *remaining) {
-            Ok(loaded) => loaded,
-            Err(error) if chain.is_empty() => return Err(error),
-            Err(_) => None,
+    let mut refused = None;
+    for ((regular, _), substitute) in faces.iter().zip(substitutes) {
+        let styled = format!("{prefix}/{}", chain.len());
+        let Some((id, is_instance)) = styled_face(database, *regular, style) else {
+            chain.push(substitute.clone());
+            continue;
         };
+        let reused = shared
+            .iter()
+            .find(|(loaded, _)| *loaded == id && !is_instance)
+            .and_then(|(_, name)| definitions.font_data.get(name).cloned());
+        if let Some(data) = reused {
+            definitions.font_data.insert(styled.clone(), data);
+            chain.push(styled);
+            continue;
+        }
+        let loaded = styled_data(database, (id, is_instance), *remaining).unwrap_or_else(|error| {
+            refused.get_or_insert(error);
+            None
+        });
         let budgeted = loaded.and_then(|data| {
             let bytes = match &data.font {
                 std::borrow::Cow::Owned(bytes) => bytes.capacity(),
@@ -358,18 +395,51 @@ fn styled_chain(
             remaining.checked_sub(bytes).map(|left| (data, left))
         });
         let Some((data, left)) = budgeted else {
-            if chain.is_empty() {
-                return Ok(None);
-            }
-            chain.push(name.clone());
+            chain.push(substitute.clone());
             continue;
         };
         *remaining = left;
-        let styled = format!("{prefix}/{}", chain.len());
         definitions.font_data.insert(styled.clone(), Arc::new(data));
+        if !is_instance {
+            shared.push((id, styled.clone()));
+        }
         chain.push(styled);
     }
-    Ok((!chain.is_empty()).then_some(chain))
+    if !chain.iter().any(|name| is_styled_name(&prefix, name)) {
+        return refused.map_or(Ok(None), Err);
+    }
+    Ok(Some(chain))
+}
+
+fn is_styled_name(prefix: &str, name: &str) -> bool {
+    name.strip_prefix(prefix)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+pub(crate) fn is_styled_glyph(
+    definitions: &FontDefinitions,
+    family: &FontFamily,
+    glyph: char,
+) -> bool {
+    use skrifa::MetadataProvider;
+    let FontFamily::Name(prefix) = family else {
+        return false;
+    };
+    definitions
+        .families
+        .get(family)
+        .into_iter()
+        .flatten()
+        .find(|name| {
+            definitions.font_data.get(*name).is_some_and(|data| {
+                skrifa::FontRef::from_index(&data.font, data.index).is_ok_and(|face| {
+                    face.charmap()
+                        .map(glyph)
+                        .is_some_and(|id| id != skrifa::GlyphId::NOTDEF)
+                })
+            })
+        })
+        .is_some_and(|name| is_styled_name(prefix, name))
 }
 
 pub(crate) fn face_data(database: &Database, id: ID, remaining: usize) -> AppResult<FontData> {
@@ -732,5 +802,62 @@ mod tests {
                 "bold={is_bold} italic={is_italic}"
             );
         }
+    }
+
+    #[test]
+    fn terminal_fonts는_이미_적재한_정적_face를_스타일_패밀리와_편집기_bold에서_다시_읽지_않고_공유한다()
+     {
+        const FAMILY: &str = "Synthetic Terminal";
+        const BOLD_ONLY: &str = "Synthetic Bold Only";
+        let defaults = FontDefinitions::default();
+        let font = defaults.font_data[&defaults.families[&FontFamily::Monospace][0]]
+            .font
+            .to_vec();
+        let mut database = Database::new();
+        styled_face(
+            &mut database,
+            &font,
+            0,
+            (FAMILY, Weight::NORMAL, Style::Normal),
+        );
+        styled_face(
+            &mut database,
+            &font,
+            1,
+            (FAMILY, Weight::BOLD, Style::Normal),
+        );
+        styled_face(
+            &mut database,
+            &font,
+            2,
+            (BOLD_ONLY, Weight::BOLD, Style::Normal),
+        );
+        let first = |definitions: &FontDefinitions, shown: &FontFamily| {
+            definitions.font_data[&definitions.families[shown][0]].clone()
+        };
+        let editor_bold =
+            FontFamily::Name(taide_native_ui::font_families::EDITOR_BOLD_FAMILY.into());
+        let definitions = prepare_requested(
+            &database,
+            &Families {
+                terminal: requested(Some(FAMILY)),
+                editor: requested(Some(FAMILY)),
+            },
+        )
+        .unwrap()
+        .definitions;
+        let terminal_bold = first(&definitions, &styled_family(true, false));
+        assert_eq!(terminal_bold.font.len() - font.len(), 1);
+        assert!(Arc::ptr_eq(
+            &terminal_bold,
+            &first(&definitions, &editor_bold)
+        ));
+        let definitions = prepare(&database, Some(BOLD_ONLY)).unwrap().definitions;
+        let regular = first(&definitions, &family());
+        assert_eq!(regular.font.len() - font.len(), 2);
+        assert!(Arc::ptr_eq(
+            &regular,
+            &first(&definitions, &styled_family(true, false))
+        ));
     }
 }

@@ -183,6 +183,16 @@ impl Windows {
         }
     }
 
+    pub(crate) fn set_explorer_open(&mut self, project: &ProjectId, slot: u32, is_open: bool) {
+        if let Some(window) = self
+            .open
+            .iter_mut()
+            .find(|window| &window.project == project && window.slot == slot)
+        {
+            window.is_explorer_open = is_open;
+        }
+    }
+
     pub(crate) fn focused_editor(&self, viewport: egui::ViewportId) -> Option<(PaneId, TabId)> {
         self.open
             .iter()

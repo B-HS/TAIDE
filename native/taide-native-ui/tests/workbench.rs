@@ -5965,7 +5965,8 @@ fn auxiliary_snapshot() -> (ShellSnapshot, ProjectRef, Tab, PaneId) {
 }
 
 #[test]
-fn 보조창_셸은_제목줄과_보기전용_탐색기와_편집기만_그리고_접으면_편집기가_왼쪽부터_시작한다() {
+fn 보조창_셸은_제목줄과_보기전용_탐색기와_편집기만_그리고_접으면_분리선만_남고_편집기가_그_오른쪽에서_시작한다()
+ {
     let (snapshot, project, tab, pane) = auxiliary_snapshot();
     let shell = shell(WindowScope::Auxiliary {
         project: project.id.clone(),
@@ -6043,7 +6044,10 @@ fn 보조창_셸은_제목줄과_보기전용_탐색기와_편집기만_그리�
     let [(_, _, _, content)] = collapsed.panes.as_slice() else {
         panic!("{:?}", collapsed.panes)
     };
-    assert_eq!(content.left(), 0.0);
+    assert!(
+        (content.left() - SPLIT_THICKNESS).abs() <= GEOMETRY_EPSILON,
+        "the collapsed explorer keeps its separator like the original collapsedSize 0 panel: {content:?}"
+    );
 }
 
 #[test]
@@ -8937,4 +8941,182 @@ fn 탭바_더하기_버튼은_원본_순서의_새_파일과_새_터미널_두_�
         )),
         "{created:?}"
     );
+}
+
+const EXPLORER_GRIP_OFFSET: f32 = 3.0;
+const EXPLORER_PULL: f32 = 40.0;
+
+fn auxiliary_explorer_opens(intents: &[ShellIntent], project: &ProjectId) -> Vec<bool> {
+    intents
+        .iter()
+        .filter_map(|intent| match intent {
+            ShellIntent::ExplorerSearch(explorer_search::Intent::SetAuxiliaryExplorerOpen {
+                project: owner,
+                slot: AUX_SLOT,
+                is_open,
+            }) if owner == project => Some(*is_open),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 보조창_탐색기_분리선을_최소폭_절반_아래로_끌면_접혀_놓을때_그_창에_기록하고_접혀도_남은_분리선을_끌어_최소폭으로_펼친다()
+ {
+    let (snapshot, project, _, _) = auxiliary_snapshot();
+    let shell = shell(WindowScope::Auxiliary {
+        project: project.id.clone(),
+        slot: AUX_SLOT,
+    });
+    let context = egui::Context::default();
+    let mut time = 0.0;
+    let mut step = |is_open: bool, events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        let mut surfaces = Surfaces {
+            is_auxiliary_explorer_open: is_open,
+            ..Default::default()
+        };
+        let mut intents = Vec::new();
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(WINDOW_SIZE[0], WINDOW_SIZE[1]),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| intents.extend(shell.show(ui, &snapshot, &mut surfaces)),
+        );
+        output.textures_delta.clear();
+        let content = surfaces.panes.first().expect("the auxiliary pane").3;
+        (
+            surfaces
+                .auxiliary_explorers
+                .first()
+                .map(|explorer| explorer.2),
+            content,
+            auxiliary_explorer_opens(&intents, &project.id),
+        )
+    };
+    let is_min_width = |explorer: Option<Rect>| {
+        explorer
+            .is_some_and(|rect| (rect.width() - ORIGINAL_EXPLORER_MIN_PX).abs() <= GEOMETRY_EPSILON)
+    };
+    let half = ORIGINAL_EXPLORER_MIN_PX / 2.0;
+
+    let (explorer, ..) = (0..PANEL_SETTLE_FRAMES)
+        .map(|_| step(true, Vec::new()))
+        .last()
+        .unwrap();
+    let explorer = explorer.expect("an open auxiliary explorer");
+    assert!(
+        (explorer.width() - ORIGINAL_EXPLORER_DEFAULT_PX).abs() <= GEOMETRY_EPSILON,
+        "{explorer:?}"
+    );
+    let edge = pos2(explorer.right(), explorer.center().y);
+    let below_half = edge - vec2(explorer.width() - (half - EXPLORER_SNAP_PROBE), 0.0);
+
+    step(true, vec![egui::Event::PointerMoved(edge)]);
+    step(true, primary_button(edge, true));
+    let (dragging, content, recorded) = step(true, vec![egui::Event::PointerMoved(below_half)]);
+    assert_eq!(
+        dragging, None,
+        "below half the minimum it collapses while dragging"
+    );
+    assert!(
+        (content.left() - SPLIT_THICKNESS).abs() <= GEOMETRY_EPSILON,
+        "{content:?}"
+    );
+    assert!(recorded.is_empty(), "{recorded:?}");
+    let (released, _, recorded) = step(true, primary_button(below_half, false));
+    assert_eq!(released, None);
+    assert_eq!(
+        recorded,
+        vec![false],
+        "the release records the collapse in that window once"
+    );
+
+    let (collapsed, content, recorded) = step(false, Vec::new());
+    assert_eq!(collapsed, None);
+    assert!(recorded.is_empty(), "{recorded:?}");
+    assert!(
+        (content.left() - SPLIT_THICKNESS).abs() <= GEOMETRY_EPSILON,
+        "the collapsed explorer keeps its separator: {content:?}"
+    );
+    let separator = pos2(content.left() - SPLIT_THICKNESS / 2.0, content.center().y);
+    let long_pull = separator + vec2(half + EXPLORER_SNAP_PROBE, 0.0);
+    step(false, vec![egui::Event::PointerMoved(separator)]);
+    step(false, primary_button(separator, true));
+    let (dragging, ..) = step(false, vec![egui::Event::PointerMoved(long_pull)]);
+    assert!(
+        is_min_width(dragging),
+        "past half the minimum it opens at the minimum: {dragging:?}"
+    );
+    let (released, _, recorded) = step(false, primary_button(long_pull, false));
+    assert!(is_min_width(released), "{released:?}");
+    assert_eq!(recorded, vec![true]);
+    let (reopened, _, recorded) = step(true, Vec::new());
+    assert!(is_min_width(reopened), "{reopened:?}");
+    assert!(recorded.is_empty(), "{recorded:?}");
+}
+
+#[test]
+fn 탐색기_분리선_끌기가_놓임을_보지_못하고_끝나면_다음_끌기는_새로_누른_자리를_시작점으로_쓴다() {
+    let (mut snapshot, _, _) =
+        single_slot_snapshot(vec![synthetic_tab("only.rs", TabKind::Settings)]);
+    let context = egui::Context::default();
+    let mut time = 0.0;
+    let mut step = |snapshot: &ShellSnapshot, events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        let filling = Surfaces {
+            is_explorer_filling: true,
+            ..Default::default()
+        };
+        let (surfaces, ..) = rail_frame(&context, snapshot, filling, time, events);
+        surfaces.explorer_rects.first().copied()
+    };
+    const { assert!(EXPLORER_GRIP_OFFSET < taide_native_ui::split::RESIZE_HIT_SIZE / 2.0) };
+    let explorer = (0..PANEL_SETTLE_FRAMES)
+        .map(|_| step(&snapshot, Vec::new()))
+        .last()
+        .unwrap()
+        .expect("an open explorer");
+    let right_grip = pos2(explorer.right() + EXPLORER_GRIP_OFFSET, explorer.center().y);
+    let pulled = right_grip + vec2(EXPLORER_PULL, 0.0);
+    step(&snapshot, vec![egui::Event::PointerMoved(right_grip)]);
+    step(&snapshot, primary_button(right_grip, true));
+    let dragged = step(&snapshot, vec![egui::Event::PointerMoved(pulled)])
+        .expect("the explorer widens while dragging");
+    assert!(
+        (dragged.width() - (explorer.width() + EXPLORER_PULL)).abs() <= GEOMETRY_EPSILON,
+        "{dragged:?}"
+    );
+
+    snapshot.shell.window_chrome.zen = true;
+    step(&snapshot, Vec::new());
+    assert_eq!(
+        step(&snapshot, primary_button(pulled, false)),
+        None,
+        "the separator is gone while the drag ends"
+    );
+    snapshot.shell.window_chrome.zen = false;
+    let restored = step(&snapshot, Vec::new()).expect("the explorer returns after zen");
+    assert!(
+        (restored.width() - dragged.width()).abs() <= GEOMETRY_EPSILON,
+        "{restored:?}"
+    );
+
+    let left_grip = pos2(restored.right() - EXPLORER_GRIP_OFFSET, restored.center().y);
+    let target = left_grip + vec2(EXPLORER_PULL, 0.0);
+    step(&snapshot, vec![egui::Event::PointerMoved(left_grip)]);
+    step(&snapshot, primary_button(left_grip, true));
+    let next = step(&snapshot, vec![egui::Event::PointerMoved(target)])
+        .expect("the explorer widens again");
+    assert!(
+        (next.width() - (restored.width() + EXPLORER_PULL)).abs() <= GEOMETRY_EPSILON,
+        "the second drag measures from its own press, not the unfinished one: {next:?} {restored:?}"
+    );
+    step(&snapshot, primary_button(target, false));
 }

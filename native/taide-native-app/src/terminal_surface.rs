@@ -5066,9 +5066,10 @@ fn paint_underline(
 }
 
 fn cell_font(
+    ui: &Ui,
     base: &FontId,
     [has_bold, has_italic, has_bold_italic]: [bool; crate::terminal_fonts::STYLES.len()],
-    flags: CellFlags,
+    (flags, glyph): (CellFlags, char),
 ) -> (FontId, bool) {
     let is_bold = flags.contains(CellFlags::BOLD);
     let is_italic = flags.contains(CellFlags::ITALIC);
@@ -5083,7 +5084,11 @@ fn cell_font(
     } else {
         base.family.clone()
     };
-    (FontId::new(base.size, family), is_italic && !italic)
+    let is_italic_face = italic
+        && ui.fonts(|fonts| {
+            crate::terminal_fonts::is_styled_glyph(fonts.definitions(), &family, glyph)
+        });
+    (FontId::new(base.size, family), is_italic && !is_italic_face)
 }
 
 fn paint_cell_text(
@@ -5210,7 +5215,7 @@ fn paint(
                     &painter,
                     origin,
                     text,
-                    cell_font(&appearance.font, styled_families, cell.flags),
+                    cell_font(ui, &appearance.font, styled_families, (cell.flags, cell.c)),
                     foreground,
                 );
                 if cell.flags.intersects(CellFlags::ALL_UNDERLINES) {
@@ -5315,7 +5320,7 @@ fn paint(
                             &painter,
                             origin,
                             text,
-                            cell_font(&appearance.font, styled_families, cell.flags),
+                            cell_font(ui, &appearance.font, styled_families, (cell.flags, cell.c)),
                             foreground,
                         );
                     }
@@ -9612,9 +9617,14 @@ mod tests {
                 .families
                 .insert(regular.clone(), builtin.clone());
             for (is_bold, is_italic) in registered {
+                let face = format!("{}/0", styled(*is_bold, *is_italic));
+                let data = definitions.font_data[&builtin[0]].clone();
+                definitions.font_data.insert(face.clone(), data);
+                let mut chain = vec![face];
+                chain.extend(builtin.clone());
                 definitions
                     .families
-                    .insert(styled(*is_bold, *is_italic), builtin.clone());
+                    .insert(styled(*is_bold, *is_italic), chain);
             }
             let context = egui::Context::default();
             context.set_fonts(definitions);
@@ -9704,6 +9714,160 @@ mod tests {
             ],
             "a surface not drawn in the terminal family never borrows its styled faces"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn 글꼴_로더가_주입한_face로_만든_정의를_set_fonts하면_셀_그리기가_글자를_그리는_face별로_굵은_기울임_face와_기울임_합성을_고른다()
+     {
+        use resvg::usvg::fontdb::{Database, Source, Style, Weight};
+        use std::sync::Arc;
+        const FAMILY: &str = "Synthetic Terminal";
+        const FALLBACK: &str = "Menlo";
+        const LOAD_ATTEMPTS: usize = 1000;
+        const LOAD_POLL: std::time::Duration = std::time::Duration::from_millis(10);
+        const TEXT: &str = "a\x1b[1mb\x1b[0m\x1b[3mc\x1b[0m\x1b[1;3md\x1b[0m\x1b[3m\u{1F600}\x1b[0m\x1b[1m\u{1F603}\x1b[0m";
+        const CHARACTERS: [&str; 6] = ["a", "b", "c", "d", "\u{1F600}", "\u{1F603}"];
+        let defaults = egui::FontDefinitions::default();
+        let latin = defaults.font_data["Hack"].font.to_vec();
+        let emoji = defaults.font_data["NotoEmoji-Regular"].font.to_vec();
+        let database = |faces: &[(&str, &[u8], Weight, Style)]| {
+            let mut database = Database::new();
+            for (family, font, weight, style) in faces {
+                let loaded = database.load_font_source(Source::Binary(Arc::new(font.to_vec())));
+                let mut info = database.face(loaded[0]).unwrap().clone();
+                database.remove_face(loaded[0]);
+                info.families[0].0 = (*family).into();
+                info.post_script_name = format!("{family}-{}-{style:?}", weight.0);
+                info.weight = *weight;
+                info.style = *style;
+                database.push_face_info(info);
+            }
+            Arc::new(database)
+        };
+        let mut core = TerminalCore::new(
+            Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            Default::default(),
+        )
+        .unwrap();
+        core.advance(TEXT.as_bytes()).unwrap();
+        let mut appearance = appearance();
+        appearance.font.family = crate::terminal_fonts::family();
+        let tasks = taide_runtime::TaskSupervisor::new(tokio::runtime::Handle::current());
+        let painted = async |fonts: Arc<Database>| {
+            let context = egui::Context::default();
+            let initial = crate::editor_fonts::Families {
+                terminal: crate::terminal_fonts::Requested::Default,
+                editor: crate::terminal_fonts::Requested::Default,
+            };
+            let requested = crate::editor_fonts::Families {
+                terminal: crate::terminal_fonts::requested(Some(FAMILY)),
+                editor: crate::terminal_fonts::Requested::Default,
+            };
+            let mut loader = crate::terminal_fonts::Loader::with_source(
+                initial,
+                Arc::new(move || fonts.clone()),
+            );
+            let mut loaded = None;
+            for _ in 0..LOAD_ATTEMPTS {
+                loaded = loader.update(requested.clone(), &context, &tasks);
+                if loaded.is_some() {
+                    break;
+                }
+                tokio::time::sleep(LOAD_POLL).await;
+            }
+            loaded.unwrap().unwrap();
+            let mut view = View::default();
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        pos2(0.0, 0.0),
+                        vec2(SCREEN[0], SCREEN[1]),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let rect = ui.available_rect_before_wrap();
+                    paint(
+                        ui,
+                        rect,
+                        vec2(CELL[0], CELL[1]),
+                        &core,
+                        &mut view,
+                        &appearance,
+                        false,
+                    )
+                    .unwrap();
+                },
+            );
+            output.textures_delta.clear();
+            CHARACTERS.map(|character| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) if text.galley.job.text == character => {
+                            let format = &text.galley.job.sections[0].format;
+                            Some((format.font_id.family.clone(), format.italics))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{character}"))
+            })
+        };
+        let regular = crate::terminal_fonts::family();
+        let styled = crate::terminal_fonts::styled_family;
+        assert_eq!(
+            painted(database(&[
+                (FAMILY, &latin, Weight::NORMAL, Style::Normal),
+                (FAMILY, &latin, Weight::BOLD, Style::Normal),
+                (FAMILY, &latin, Weight::NORMAL, Style::Italic),
+                (FALLBACK, &emoji, Weight::NORMAL, Style::Normal),
+            ]))
+            .await,
+            [
+                (regular.clone(), false),
+                (styled(true, false), false),
+                (styled(false, true), false),
+                (styled(true, false), true),
+                (styled(false, true), true),
+                (styled(true, false), false),
+            ],
+            "the first face has bold and italic faces: a fallback glyph without an italic face is tilted"
+        );
+        assert_eq!(
+            painted(database(&[
+                (FAMILY, &latin, Weight::NORMAL, Style::Normal),
+                (FALLBACK, &emoji, Weight::NORMAL, Style::Normal),
+                (FALLBACK, &emoji, Weight::NORMAL, Style::Italic),
+            ]))
+            .await,
+            [
+                (regular.clone(), false),
+                (regular.clone(), false),
+                (styled(false, true), true),
+                (styled(false, true), true),
+                (styled(false, true), false),
+                (regular.clone(), false),
+            ],
+            "only the fallback face has an italic face: its glyph uses it and the first face is tilted"
+        );
+        assert_eq!(
+            painted(database(&[(FAMILY, &latin, Weight::NORMAL, Style::Normal)])).await,
+            [
+                (regular.clone(), false),
+                (regular.clone(), false),
+                (regular.clone(), true),
+                (regular.clone(), true),
+                (regular.clone(), true),
+                (regular.clone(), false),
+            ],
+            "no styled face: bold stays regular and italic is tilted"
+        );
+        tasks.shutdown().await;
     }
 
     #[test]

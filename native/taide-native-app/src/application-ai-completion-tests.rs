@@ -5,6 +5,7 @@ use super::inlay_hints_tests::{
 use super::*;
 
 const ORIGINAL: &str = "let value = ";
+const WORDLESS: &str = "";
 const GENERATED: &str = "native_generated\nnext_line";
 const PAINT_DEADLINE: Duration = Duration::from_secs(10);
 const LSP_MODE: &str = "--native-inlay-hints";
@@ -210,6 +211,125 @@ fn ai_inline_candidate_extension(is_provider_late: bool) {
             .to_string(),
         "console"
     );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_ai_inline은_수동완성의_loading_위젯이_보이면_tab을_편집기_기본_tab으로_보낸다() {
+    ai_inline_tab_under_suggest_message("--native-completion-wait", ORIGINAL, "Loading...");
+}
+
+#[test]
+fn 실제_ai_inline은_수동완성의_no_suggestions_위젯이_보이면_tab을_편집기_기본_tab으로_보낸다() {
+    ai_inline_tab_under_suggest_message("--native-completion-empty", WORDLESS, "No suggestions.");
+}
+
+fn ai_inline_tab_under_suggest_message(mode: &str, original: &str, message: &str) {
+    let mut fixture = fixture_with_view_state(
+        mode,
+        false,
+        |application, project, document| {
+            let snapshot = application.store.documents().snapshot(document).unwrap();
+            application
+                .editor_state
+                .lsp
+                .as_ref()
+                .is_some_and(|lsp| !lsp.completion_providers(project, &snapshot).is_empty())
+        },
+        None,
+        original,
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = body_view(application, &fixture.path, &fixture.tab);
+    let document = application.files[&fixture.path].id;
+    {
+        let mut settings = application.services.state.settings.write();
+        settings.ai_auto_tab_enabled = true;
+        settings.ai_provider = Some(taide_model::ai::AiProviderId::Omlx);
+        settings.ai_model = Some("fixture".into());
+    }
+    application.editor_state.editor_completion.inline =
+        crate::editor_ai_completion::State::with_complete(Arc::new(|_, request, _| {
+            Box::pin(async move {
+                Ok(taide_model::ai::AiTextResponse {
+                    request_id: request.request_id,
+                    text: Some(GENERATED.into()),
+                })
+            })
+        }));
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    paint(
+        application,
+        context,
+        key(egui::Key::End, egui::Modifiers::COMMAND),
+    );
+    paint(application, context, vec![egui::Event::Text(";".into())]);
+    let deadline = Instant::now() + PAINT_DEADLINE;
+    loop {
+        eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+        let output = paint(application, context, Vec::new());
+        if text_contains(&output, "native_generated") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "AI ghost was not painted");
+        std::thread::yield_now();
+    }
+    paint(
+        application,
+        context,
+        key(egui::Key::Space, egui::Modifiers::CTRL),
+    );
+    let deadline = Instant::now() + PAINT_DEADLINE;
+    loop {
+        eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+        let output = paint(application, context, Vec::new());
+        if text_contains(&output, message) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{message} was not painted");
+        std::thread::yield_now();
+    }
+    assert!(
+        application
+            .editor_state
+            .editor_completion
+            .candidates(&application.store, view)
+            .is_none_or(|candidates| candidates.is_empty())
+    );
+    assert!(
+        !application
+            .editor_state
+            .editor_completion
+            .inline
+            .poll(&application.store, view)
+            .is_empty()
+    );
+    paint(
+        application,
+        context,
+        key(egui::Key::Tab, egui::Modifiers::NONE),
+    );
+    let text = application
+        .store
+        .documents()
+        .snapshot(document)
+        .unwrap()
+        .rope
+        .to_string();
+    let inserted = text
+        .strip_prefix(&format!("{original};"))
+        .unwrap_or_else(|| panic!("{text:?}"));
+    assert!(
+        !inserted.is_empty()
+            && inserted
+                .chars()
+                .all(|character| character == ' ' || character == '\t'),
+        "{text:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), original);
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }

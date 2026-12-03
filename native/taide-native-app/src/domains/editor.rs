@@ -5795,6 +5795,150 @@ impl NativeApplication {
         }
     }
 
+    pub(crate) fn tick_editor_language_features(&mut self, context: &egui::Context) {
+        self.reconcile_builtin_json(context);
+        if self.closing.is_none() && !self.services.state.is_shutting_down() {
+            self.editor_state.editor_selection_ranges.tick_native(
+                &self.store,
+                &self.services.tasks,
+                context,
+            );
+        }
+        self.reconcile_lsp();
+        self.poll_native_formatting();
+        self.dispatch_completion(context);
+        if let Some(delay) = self
+            .editor_state
+            .editor_symbols
+            .next_refresh(Instant::now())
+        {
+            context.request_repaint_after(delay);
+        }
+        if let Some(delay) = self
+            .editor_state
+            .editor_folding
+            .next_refresh(Instant::now())
+        {
+            context.request_repaint_after(delay);
+        }
+        self.poll_lsp();
+        if let Some(lsp) = &self.editor_state.lsp
+            && let Some(error) = self.editor_state.editor_rename.poll(&mut self.store, lsp)
+        {
+            self.toasts.ipc_error(&self.locale, &error, Instant::now());
+        }
+        if let Some(lsp) = &self.editor_state.lsp {
+            self.editor_state
+                .editor_code_actions
+                .dispatch(lsp, Instant::now());
+            if let Some(delay) = self
+                .editor_state
+                .editor_code_actions
+                .next_refresh(Instant::now())
+            {
+                context.request_repaint_after(delay);
+            }
+            let (error, finished) = self
+                .editor_state
+                .editor_code_actions
+                .poll(&mut self.store, lsp);
+            if let Some(error) = error {
+                self.toasts.ipc_error(&self.locale, &error, Instant::now());
+            }
+            if let Some(finished) = finished {
+                self.consume_code_action_navigation(finished);
+            }
+        }
+    }
+
+    pub(crate) fn tick_editor_suspended_documents(&mut self) {
+        if !self.workspace_busy() {
+            self.editor_state.workspace_activity = None;
+            for document in std::mem::take(&mut self.editor_state.workspace_suspended) {
+                if let Ok(snapshot) = self.store.documents().snapshot(document)
+                    && snapshot.dirty
+                {
+                    let mirror = self.draft_project(document).is_some();
+                    let auto_save = self.auto_save_delay(document);
+                    self.editor_state.persistence.changed(
+                        document,
+                        snapshot.revision,
+                        Instant::now(),
+                        mirror,
+                        auto_save,
+                    );
+                }
+            }
+        }
+    }
+
+    pub(crate) fn tick_editor_persistence(&mut self, context: &egui::Context) {
+        if !self.workspace_busy() {
+            self.flush_observations();
+            self.flush_persistence(context);
+        }
+    }
+
+    pub(crate) fn tick_editor_frame(
+        &mut self,
+        context: &egui::Context,
+        snapshot: &taide_native_ui::snapshot::ShellSnapshot,
+    ) {
+        self.editor_state.editor_view_state.begin_frame(&self.store);
+        self.editor_state
+            .editor_markdown
+            .reconcile(context, &snapshot.layouts, &self.store);
+    }
+
+    pub(crate) fn show_editor_requests(
+        &mut self,
+        context: &egui::Context,
+        frame: &eframe::Frame,
+        changed_documents: HashMap<DocumentId, ViewId>,
+        load_untitled: Vec<TabId>,
+        save_missing_drafts: Vec<TabId>,
+        load_files: Vec<(String, TabId)>,
+    ) {
+        let now = Instant::now();
+        for (document, view) in changed_documents {
+            self.editor_state.last_edited_views.insert(document, view);
+            if let Ok(snapshot) = self.store.documents().snapshot(document) {
+                let mirror = self.draft_project(document).is_some();
+                let auto_save = self.auto_save_delay(document);
+                self.editor_state.persistence.changed(
+                    document,
+                    snapshot.revision,
+                    now,
+                    mirror,
+                    auto_save,
+                );
+            }
+        }
+        for tab in load_untitled {
+            if self.editor_state.untitled_loading.insert(tab.clone())
+                && !self.submit(HostCommand::Editor(Command::OpenUntitled(tab.clone())))
+            {
+                self.editor_state.untitled_loading.remove(&tab);
+                context.request_repaint();
+            }
+        }
+        for tab in save_missing_drafts {
+            self.save_missing_draft(&tab, frame);
+        }
+        for (path, tab) in load_files {
+            if self.editor_state.loading.insert(path.clone()) {
+                self.editor_state
+                    .loading_file_tabs
+                    .insert(path.clone(), tab);
+                if !self.submit(HostCommand::Editor(Command::OpenDocument(path.clone()))) {
+                    self.editor_state.loading.remove(&path);
+                    self.editor_state.loading_file_tabs.remove(&path);
+                    context.request_repaint();
+                }
+            }
+        }
+    }
+
     fn tick_editor_semantic_tokens(&mut self, context: &egui::Context) {
         let now = Instant::now();
         let enabled = self.closing.is_none()

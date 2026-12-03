@@ -1229,6 +1229,20 @@ impl State {
                 self.release_at = Some(index);
             }
             if !handled && matches!(command, Command::Accept { .. }) && self.selected.is_none() {
+                if provider.snippet_event(store, view, event)? {
+                    return Ok(true);
+                }
+                let time = ui.input(|input| input.time);
+                let is_message_visible = provider.current(store, view).is_some_and(|widget| {
+                    !widget.automatic
+                        && (!widget.pending
+                            || self
+                                .loading_since
+                                .is_some_and(|started| time >= started + LOADING_DELAY))
+                });
+                if is_message_visible {
+                    return Ok(false);
+                }
                 return provider.inline_event(store, view, event);
             }
             return Ok(handled);
