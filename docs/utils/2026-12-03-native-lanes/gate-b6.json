@@ -1,0 +1,21 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/gate-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-03",
+  "lanes": ["gate-b6"],
+  "lane": {
+    "key": "gate-b6",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/gate-b6",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b6",
+    "docs": ["20-gates-31-33.md"],
+    "specs": [],
+    "note": "# 이 lane(gate-b6)의 범위와 메인 채택 결정\n배치 31-B6(패키징) 가운데 로컬 조립과 로컬 검증까지입니다. 근거와 사실 목록은 20 문서 '31-B6' 절 전체입니다. Developer ID 서명, 공증, release.yml 변경, /Applications 설치는 이 lane 범위가 아닙니다(게이트 통과 뒤 메인이 진행).\n메인 채택 결정(그대로 구현):\n1. 번들 identifier 는 net.gumyo.taide, 번들 이름은 TAIDE.app, 실행 파일은 Contents/MacOS/TAIDE, CLI sidecar 는 Contents/MacOS/taide-cli 입니다. crates/taide-cli/src/main.rs 의 MACOS_APP_BUNDLE_PATH 와 crates/taide-agent/src/service.rs 의 CLI_SIDECAR_BIN_NAME·resolve_cli_install_target 이 기대하는 이름을 그대로 맞춥니다.\n2. 번들 조립은 새 도구 없이 저장소의 기존 방식대로 bun TS script 로 합니다(scripts/build-cli-sidecar.ts 와 같은 폴더·형식, 이름 scripts/package-native.ts). 출력 위치는 experiments/native-shell-spike/target/native-bundle/TAIDE.app 입니다(git 무시).\n3. native release 프로필: native/taide-native-app/Cargo.toml 에 [profile.release] 를 더합니다. 원본 루트 Cargo.toml 의 release 프로필(lto thin, codegen-units 1, opt-level 3, strip true)을 따르되 panic 은 unwind 로 둡니다. native 의 장애 경계(error_boundary 의 catch_unwind)가 unwinding 에 의존하므로 원본의 panic abort 를 쓰면 경계가 동작하지 않습니다. release 빌드에서 경계가 동작함을 검사나 실행으로 확인하고 QA 에 적습니다. 이 Cargo.toml 변경은 2026-12-01 사용자 결정 5번(구조 정리에 한해 허용) 범위이며 Cargo.lock 이 바뀌면 안 됩니다(--locked 로 확인).\n4. 번들 버전은 native/taide-native-app/Cargo.toml 의 version 에서 읽습니다. 버전 올리기는 배치 32 에서 합니다.\n5. hardened runtime 과 entitlements: Apple 공식 문서를 근거로 최소 권한으로 정합니다. 확인할 것: WKWebView 미리보기, PTY, osascript 알림과 관리자 권한 실행(Apple Events), 앱 안에서 직접 쓰는 시스템 JavaScriptCore 의 JIT(TS/JS 내장 서비스, docs/research/2026-11-30-native-typescript-service-jsc-spike.md). entitlements 가 필요하면 plist 파일을 native/taide-native-app 아래에 두고 근거 문서 URL 과 함께 QA 에 적습니다. 네트워크는 공식 문서 조회에만 씁니다.\n6. 서명은 ad-hoc(codesign --force --sign -)까지만 하고 codesign --verify --deep --strict 와 번들 안 모든 실행 파일의 otool -L(비시스템 dylib 링크 없음, .github/workflows/release.yml 160~177행과 같은 기준)로 확인합니다.\n7. 원격 브라우저 자산: 동결 native/taide-remote-web 은 소스를 바꾸지 않고 빌드만 해서 Contents/Resources/remote-public/ 와 bundle-manifest.json(형식 taide-rust-remote-v1, native/taide-native-app/src/remote-assets.rs)을 만듭니다. 빌드에 저장소에 없는 도구가 필요하면 설치하지 말고 needsUserDecision 에 적은 뒤 그 부분만 남깁니다.\n8. native-terminal-queue-fixture 는 번들에 넣지 않습니다. 제품 [[bin]] 에서 검사 전용 대상으로 바꿀 수 있으면 바꾸고(검사가 실행 파일을 찾는 방식 확인), 아니면 조립 script 가 제외합니다.\n9. 아이콘은 src-tauri/icons 의 icon.icns 를 native/taide-native-app/resources 아래로 복사해 씁니다(배치 33 에서 src-tauri 가 지워지기 전에 옮겨 두는 것).",
+    "bundles": [
+      {
+        "key": "local-bundle",
+        "ids": ["31-B6"],
+        "brief": "목표: scripts/package-native.ts 한 번 실행으로 release 빌드 → TAIDE.app 조립(실행 파일, CLI sidecar, Info.plist, 아이콘, 원격 자산) → ad-hoc 서명 → 검증까지 끝나게 합니다.\n완료 조건: (1) script 가 메인 저장소 구조에서 인자 없이 동작하고 실패한 단계를 종료 코드로 알립니다. (2) 번들 안에 실행 파일 TAIDE, taide-cli, Info.plist(CFBundleIdentifier net.gumyo.taide, 버전, 아이콘, 최소 macOS 버전은 원본 Tauri 번들과 같은 값), icon.icns, remote-public(가능한 범위)가 있고 검사 fixture 실행 파일은 없습니다. (3) codesign --verify --deep --strict 통과, otool -L 에 /opt/homebrew·/usr/local 링크 없음. (4) 번들 실행 파일을 GUI 없이 확인할 수 있는 경로가 있으면 그렇게 확인하고, 없으면 구조 검증만 했다고 QA 에 명시합니다. GUI 는 띄우지 않습니다. (5) release 프로필에서 장애 경계가 동작한다는 근거. (6) 결정 5의 entitlements 판단과 근거.\nQA 문서: docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md. 사용자 실기 체크시트(docs/quality-assurance/2026-12-01-native-manual-checksheet.md)의 '뒤 단계' (다) 절이 서명 번들 준비를 전제로 하므로, 번들 만드는 명령 한 줄을 그 절에 덧붙이고 수정 기록에 적습니다."
+      }
+    ]
+  }
+}

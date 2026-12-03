@@ -1,0 +1,21 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/gate-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-03",
+  "lanes": ["gate-b5"],
+  "lane": {
+    "key": "gate-b5",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/gate-b5",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b5",
+    "docs": ["20-gates-31-33.md"],
+    "specs": [],
+    "note": "# 이 lane(gate-b5)의 범위와 메인 채택 결정\n배치 31-B5(보안)입니다. 근거와 절차는 20 문서 '31-B5' 절 전체(절차 1~5)와 그 절이 가리키는 QA 문서들입니다.\n메인 채택 결정:\n1. parity plan 10절 항목마다 지금 있는 검사를 찾아 표로 만들고(항목, 검사 이름과 파일, 병합 게이트나 루트 workspace 검사에 포함되는지), 검사가 없는 항목은 검사를 추가합니다. 검사는 임시 디렉터리·주입 포트·loopback 만 씁니다.\n2. 로그 비노출: log:: 호출과 파일 로그(native/taide-native-app/src/file-log.rs, stderr-log.rs)에 토큰·비밀번호·경로 외 개인정보가 들어가지 않는지 검토하고, 들어가는 곳이 있으면 crates/taide-infra/src/redact.rs 의 기존 방식으로 고칩니다.\n3. vendored fork 의 unsafe: native/vendor 의 각 fork 를 설치된 상류 소스(cargo registry 의 같은 버전, 읽기만)와 diff 해 TAIDE 가 바꾼 파일 목록을 다시 뽑고, 그 변경에 새 unsafe 가 없는지 확인합니다. 결과를 native/vendor/README.md 의 표에 '상류 대조일' 열로 덧붙이고, 각 폴더의 출처 문서가 결과와 다르면 출처 문서를 고칩니다.\n4. Keychain 서비스명은 공통 배경의 결정대로 구현돼 있습니다. 현재 구현이 결정과 같은지만 확인합니다.\n5. 의존성 취약점 도구(cargo audit·cargo deny)는 새 도구 설치가 필요하므로 도입하지 않습니다. 각 lockfile 의 직접 의존 버전 목록을 QA 에 기록하는 것까지 합니다.\n6. 실제 결함을 찾으면 원인을 고치고 재현 검사를 더합니다.",
+    "bundles": [
+      {
+        "key": "security-review",
+        "ids": ["31-B5"],
+        "brief": "목표: 31-B5 의 완료 기준(10절 모든 항목에 현재 검사 근거가 있고 통과, unsafe·parser 검토 결과가 QA 에 있음)을 채웁니다. QA 문서: docs/quality-assurance/2026-12-03-native-gate-b5-security.md."
+      }
+    ]
+  }
+}

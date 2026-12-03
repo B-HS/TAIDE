@@ -1,0 +1,21 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/gate-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-03",
+  "lanes": ["gate-b7"],
+  "lane": {
+    "key": "gate-b7",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/gate-b7",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b7",
+    "docs": ["20-gates-31-33.md"],
+    "specs": [],
+    "note": "# 이 lane(gate-b7)의 범위와 메인 채택 결정\n배치 31-B7(데이터·rollback 호환) 가운데 자동 검사로 할 수 있는 부분입니다. 근거와 사실은 20 문서 '31-B7' 절 전체입니다. 실제 사용자 데이터나 사용자 홈 경로를 쓰는 왕복(절차 2번의 Tauri 앱 실행)은 하지 않습니다.\n메인 채택 결정:\n1. 절차 1: Phase 0 fixture 검사 6개(src-tauri/tests/rust_native_phase0_*.rs, taide_model_extraction.rs)가 루트 workspace 검사에서 통과함은 메인이 2026-12-03 에 확인했습니다. 이 lane 은 native 가 쓴 layout·session·settings(뷰 상태 contribution, editor-67 의 future 필드 보존 포함)를 공용 crate 의 로더가 그대로 읽는 검사를 crates/ 쪽에 추가합니다.\n2. 절차 3: native 만 쓰는 파일과 필드 목록(native-window-state.json 등)을 코드에서 뽑아 QA 에 표로 적고, 공용 로더가 모르는 파일·필드를 오류 없이 무시한다는 것을 검사로 보입니다(Tauri v0.3.0 과 같은 schema 상수를 쓰는 공용 crate 기준).\n3. 절차 4: 미래 schema 값(LAYOUT·SETTINGS·SESSION·PROJECT_SCHEMA_VERSION 보다 큰 값)을 가진 fixture 를 native 가 조용히 낮춰 쓰지 않고 거부하거나 fallback 하는지 검사합니다. 조용히 덮어쓰는 경로가 있으면 결함이므로 원본 Tauri 동작(같은 공용 crate)을 확인해 같은 정책으로 고칩니다.\n4. 원본과 native 가 같은 공용 crate 를 쓰는 부분은 그 사실을 근거로 적고 중복 검사를 만들지 않습니다.",
+    "bundles": [
+      {
+        "key": "data-compat",
+        "ids": ["31-B7"],
+        "brief": "목표: 31-B7 의 자동 검사 부분을 채웁니다. QA 문서: docs/quality-assurance/2026-12-03-native-gate-b7-data-compat.md(native 전용 파일·필드 표, 추가한 검사, 사용자 실기로 남는 왕복 절차)."
+      }
+    ]
+  }
+}
