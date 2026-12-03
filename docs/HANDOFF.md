@@ -58,6 +58,11 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
     2. 같은 Claude Code 세션이면 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-03-native-lanes/target/<lane>.js", resumeFromRunId: "<실행 ID>"})`로 재개합니다. `target/`은 git 무시라 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-03-native-lanes/<lane>.json docs/utils/2026-12-03-native-lanes/target/<lane>.js`로 다시 만듭니다(같은 내용이 나옵니다).
     3. 다른 실행 환경이면 `prompts/<lane>.md`의 단계를 순서대로 실행합니다. QA 문서가 이미 있는 묶음은 끝난 것이므로 그다음 단계부터 합니다. 리뷰를 건너뛰지 않습니다.
     4. 끝나면 `docs/memory/2026-10-28-native-lane-operations.md` 8.3절대로 lane 브랜치 커밋 → `--no-ff` 병합 → 게이트 → 푸시 → 회수를 합니다.
+- 갱신(2026-12-03 19:30경, 사용 한도 도달로 중단): gate-b5만 끝났습니다. 나머지 세 lane(structure-a1, followups-4, gate-b7)은 실행 중이었고 한도가 풀리면 중단된 단계부터 다시 돕니다.
+    - gate-b5: 리뷰 차단 1건(새 script 2개가 lane worktree 절대 경로를 씀) 수정됨, 31-B5 판정은 partial. lane 커밋 `f1837948`, 메인 로컬 병합 `a2133ef5`. **병합 게이트를 아직 돌리지 않았고 푸시하지 않았습니다.** 로컬 브랜치가 원격보다 앞서 있습니다.
+    - 다음 행동: `bash docs/utils/2026-11-03-native-merge-gate.sh /Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203k` 통과 → 푸시 → gate-b5 worktree·브랜치·target 회수. 나머지 lane을 먼저 병합한 뒤 한 번에 돌려도 됩니다.
+    - gate-b5가 메인 몫으로 남긴 것: `docs/handoff/native-completion/06-decisions.md` 86행의 낡은 Keychain 서비스명 설명 정리(제품 실행은 `net.gumyo.taide`), `native/vendor/wry-preview/.cargo-ok`(빌드에 쓰이지 않는 registry 표식) 삭제 여부.
+    - gate-b5가 사용자 결정으로 올린 것: `cargo audit`·`cargo deny` 도입(도구 설치와 네트워크 필요), rhwp 상류 대조(네트워크로 상류 소스 필요)와 그때 `character_set.rs`의 `static mut` 지연 초기화를 `OnceLock`으로 바꿀지. 기록 `docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 10절.
 - 네 lane이 서로 겹칠 수 있는 곳: structure-a1은 `application.rs`와 `domains/*.rs`의 `self.editor_*` 접근 경로와 편집기 검사 파일의 `application.<필드>`를 일괄로 바꿉니다. 다른 lane이 같은 줄 근처를 고쳤으면 병합 때 접근 경로만 새 형태(`editor_state.<필드>`)로 맞춥니다. 권장 병합 순서는 gate-b7 → gate-b5 → followups-4 → structure-a1입니다(넓게 바꾸는 것을 마지막에).
 
 ### 3.3 미착수

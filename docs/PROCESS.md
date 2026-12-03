@@ -12,7 +12,7 @@
 
 - [ ] structure-a1 `wf_144e2a7b-814`: 31-A1 편집기 상태 필드를 `domains/editor.rs`의 `State`로 이동(동작 변화 없음)
 - [ ] followups-4 `wf_1ce18134-b2b`: shell-57 접기·펼치기, 탭 배치 수치, 미리보기 탭 더블클릭 동작 확인, 터미널 굵은·기울임 글꼴(새 행 등록), 설정 Appearance 재조회, 새 테마 버튼, release에서만 실패하는 검사 1건, UI 검사의 `required-features`
-- [ ] gate-b5 `wf_8adabd32-eeb`: 31-B5 보안(항목별 검사 근거, 로그 비노출, fork의 unsafe 재확인)
+- [ ] gate-b5 `wf_8adabd32-eeb`: 31-B5 보안(항목별 검사 근거, 로그 비노출, fork의 unsafe 재확인) — lane 완료(리뷰 차단 1건 수정됨, 31-B5 partial), lane 커밋 `f1837948`, 메인 로컬 병합 `a2133ef5`. 병합 게이트와 푸시가 남음(2026-12-03 19:30경 사용 한도 도달로 중단, 자세한 것은 `docs/HANDOFF.md` 3.2절 갱신 줄)
 - [ ] gate-b7 `wf_3440d856-ef1`: 31-B7 데이터·rollback 호환의 자동 검사
 - [ ] 네 lane 병합(권장 순서 gate-b7 → gate-b5 → followups-4 → structure-a1), 게이트, 푸시, worktree 회수, 기능표 집계와 이 절 갱신
 
