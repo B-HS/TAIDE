@@ -275,6 +275,7 @@ fn 실제_app은_사이드바_패널_panic을_그_패널만_fallback으로_바�
             .memory(|memory| memory.focused())
             .is_some_and(|focused| {
                 application
+                    .editor_state
                     .editor_keymap_targets
                     .contains_key(&(context.viewport_id(), focused))
             });
