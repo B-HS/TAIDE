@@ -96,6 +96,7 @@
 - 사용 한도로 멈춘 workflow는 세 번째에도 한도가 풀린 뒤 스스로 다시 돌았습니다(19:07경 멈춤, 21:15경 재개). 멈춘 동안 메인이 할 수 있는 병합·게이트가 있으면 그 전에 문서에 중단 시점 상태를 먼저 적습니다.
 - 주간 한도는 5시간 한도와 다르게 끝납니다(2026-12-04). 작업자 호출이 "weekly limit … too far out to wait for"로 거절되면 workflow가 남은 단계를 모두 실패로 표시하고 완료됩니다. 끊긴 묶음의 변경은 worktree에 미커밋으로 남으므로, 메인이 그 worktree에서 clippy·검사·컴파일을 직접 돌려 "어디까지 됐는지"를 문서에 적어 둡니다. 재설정 뒤에는 `resumeFromRunId`로 다시 실행합니다.
 - 같은 저장소의 lockfile을 메인이 갱신해도 실행 중인 lane에는 영향이 없습니다. lane worktree는 기준 커밋의 lockfile로 `--locked --offline` 빌드를 하고 옛 버전 소스는 registry 캐시에 남아 있습니다. 갱신 뒤에는 `cargo fetch --locked`로 새 소스를 받아 두어야 메인의 `--offline` 게이트가 돕니다.
+- OpenCode에서 `anthropic/claude-opus-5-5#xhigh` subagent를 `pen_subagent`가 만든 준비 프롬프트로 처음 시작하면 "This model does not support assistant message prefill" 오류로 INVALID가 됩니다(2026-12-04 shell-settings·terminal-fonts 두 번). 같은 sessionID에 "이전 계약을 이어서 수행하고 assistant prefill을 쓰지 말라"는 사용자 메시지를 보내면 정상 실행됩니다. 오류 뒤에는 새 세션을 만들지 말고 같은 세션에 재시도 지시를 보냅니다.
 
 ## 8. 실행 환경(하네스)과 무관한 lane 절차
 
