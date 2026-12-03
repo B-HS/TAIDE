@@ -1,0 +1,31 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/gate-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-03",
+  "lanes": ["clippy-native"],
+  "lane": {
+    "key": "clippy-native",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/clippy-native",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/clippy-native",
+    "docs": ["20-gates-31-33.md"],
+    "specs": [],
+    "note": "# 이 lane(clippy-native)의 범위와 메인 채택 결정\nnative crate 의 clippy 경고를 0으로 만들고 병합 게이트와 CI 에 clippy 단계를 넣습니다. 근거: docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md 7절(2026-12-03 첫 실행: syntax 7, editor 약 60, ui 약 102, app 약 127건, retained·terminal 0건, 오류 등급은 followups-3 에서 이미 고침)과 docs/acknowledge/2026-12-03-native-clippy-policy.md.\n메인 채택 결정:\n1. 기준은 루트 workspace 와 같습니다: cargo clippy --all-targets -- -D warnings 가 설정 파일 없이 통과해야 합니다. #[allow], #![allow], clippy.toml·[lints] 의 임계값 완화나 lint 끄기는 쓰지 않습니다. vendored fork(native/vendor)는 대상이 아니므로 --no-deps 로 뺍니다.\n2. 동작을 바꾸지 않습니다. 검사 기대값을 바꾸지 않고, 고친 뒤 그 crate 의 검사가 고치기 전과 같은 수로 통과해야 합니다(고치기 전 통과 수를 먼저 기록).\n3. 구조 lint(too_many_arguments, type_complexity, large_enum_variant 등)는 인자 묶음 struct, type alias, Box 같은 구조 변경으로 고칩니다. 호출부가 많은 함수는 한 번에 하나씩 바꾸고 매번 컴파일을 확인합니다.\n4. deprecated 경고(std fetch_update → try_update, objc2_app_kit 의 옛 상수 등)는 대체 API 의 공식 문서를 확인한 뒤 바꿉니다. vendored fork 안의 것은 건드리지 않습니다.\n5. 묶음이 끝날 때마다 컴파일·검사가 통과하는 상태여야 합니다. 한 묶음에서 다 못 하면 남은 lint 종류와 건수를 unresolved 에 적습니다.\n6. 마지막 묶음에서 docs/utils/2026-11-03-native-merge-gate.sh 에 crate 별 clippy 단계(report 이름 clippy-<crate>)를 fmt 단계 앞에 더하고, .github/workflows/ci.yml 의 native job 의 toolchain components 에 clippy 를 더합니다. 게이트 script 의 다른 단계와 출력 형식은 바꾸지 않습니다.",
+    "bundles": [
+      {
+        "key": "syntax-editor",
+        "ids": ["31-B2"],
+        "brief": "대상: native/taide-native-syntax(검사 코드 7건), native/taide-native-editor(약 60건). 명령: cargo clippy --manifest-path <crate>/Cargo.toml --all-targets --no-deps --locked --offline --target-dir <lane target> -- -D warnings 가 두 crate 에서 종료 코드 0. taide-native-retained·taide-native-terminal 도 같은 명령으로 0건인지 확인만 합니다. 고치기 전후로 두 crate 의 cargo test 통과 수를 비교합니다. QA 문서: docs/quality-assurance/2026-12-03-native-lane-clippy-native-syntax-editor.md(lint 종류별 건수와 고친 방식 표)."
+      },
+      {
+        "key": "ui",
+        "ids": ["31-B2"],
+        "brief": "대상: native/taide-native-ui(약 102건: src 93, tests 9). 명령: cargo clippy --manifest-path native/taide-native-ui/Cargo.toml --all-targets --features native-host,inspection --no-deps --locked --offline --target-dir <lane target> -- -D warnings 가 종료 코드 0. UI 를 바꿨으므로 remote-web 의 Wasm check(--lib, --lib --features canvas)와 --features inspection 테스트가 통과해야 합니다(동결 remote-web 소스는 바꾸지 않음. UI 의 공개 서명을 바꾸면 remote-web 이 깨질 수 있으니 remote-web 이 쓰는 공개 API 의 서명은 유지). 고치기 전후로 UI 검사 통과 수를 비교합니다. QA 문서: ...-clippy-native-ui.md."
+      },
+      {
+        "key": "app-gate",
+        "ids": ["31-B2"],
+        "brief": "대상: native/taide-native-app(약 127건: src 125, tests 1, examples 1). 명령: cargo clippy --manifest-path native/taide-native-app/Cargo.toml --all-targets --no-deps --locked --offline --target-dir <lane target> -- -D warnings 와 --features inspection 을 붙인 같은 명령이 종료 코드 0. 앱 cargo check --all-targets 의 경고도 0건이 되어야 합니다(B2 문서 8절 1번의 기존 경고 목록 대조가 이것으로 닫힘). 그 뒤 메인 채택 결정 6번(게이트 script 와 CI 에 clippy 단계)을 적용하고, 게이트 script 를 bash -n 으로 확인합니다. 고치기 전후로 앱 lib 의 넓은 필터 검사 통과 수를 비교합니다(필터 없는 전체 실행은 메인 병합 게이트). QA 문서: ...-clippy-native-app-gate.md."
+      }
+    ]
+  }
+}

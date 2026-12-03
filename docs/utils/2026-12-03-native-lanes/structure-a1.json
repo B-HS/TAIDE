@@ -1,0 +1,21 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/gate-common-note.md",
+  "base": "ab4cb524",
+  "date": "2026-12-03",
+  "lanes": ["structure-a1", "followups-4", "gate-b5", "gate-b7"],
+  "lane": {
+    "key": "structure-a1",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/structure-a1",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/structure-a1",
+    "docs": ["20-gates-31-33.md"],
+    "specs": [],
+    "note": "# 이 lane(structure-a1)의 범위와 메인 채택 결정\n배치 31-A1(편집기 상태를 domains/editor.rs 로 이동)입니다. 근거와 절차는 20 문서 '31-A1' 절 전체(절차 1~9, 완료 기준)와 그 절이 가리키는 docs/research/2026-10-28-native-lane-seams.md 입니다. 그 절의 줄 번호와 사실은 2026-11-04 기준이므로 실제 코드로 다시 확인합니다. 지금 사실(메인 확인): native/taide-native-app/src/domains/editor.rs 에 pub(crate) struct State 가 이미 있고 일부 필드(editor_area, message 등)가 들어 있으며 루트 NativeApplication(application.rs)에 editor_state 필드가 있습니다. 루트에는 아직 편집기 소유 필드가 많이 남아 있습니다(2026-12-03 기준 루트 필드 110개 안팎). 이 lane 은 남은 편집기 소유 필드를 State 로 옮깁니다.\n메인 채택 결정:\n1. 동작 변화가 없는 순수 구조 이동입니다. 검사 기대값을 바꾸지 않고, 이동 전에 기록한 필터 검사의 통과 수가 이동 뒤와 같아야 합니다(이동 전 실행 수를 먼저 기록).\n2. 공용으로 루트에 남길 필드는 20 문서 31-A1 의 목록을 기준으로 하되, 후보 필드마다 사용처를 rg 로 세어 편집기 밖에서 더 많이 쓰면 루트에 남기고 QA 에 표로 적습니다.\n3. 생성자 리터럴의 평가 순서(물음표 연산자, I/O, 지역 변수 이동)를 유지합니다. 순서가 어긋나는 식은 리터럴 앞 let 으로 원래 순서대로 올립니다.\n4. 파일 전체 일괄 치환을 쓰지 않습니다. impl NativeApplication 구간에서만 self.<필드> 를 self.editor_state.<필드> 로 바꾸고, AppSurfaces 계열 impl 의 같은 이름 필드는 그대로 둡니다(20 문서 절차 6번의 주의).\n5. 한 번에 다 옮기기 어렵다고 판단되면 컴파일·검사가 통과하는 묶음 단위로 나눠 옮기고, 남은 필드와 이유를 unresolved 에 정확히 적습니다. 동작하지 않는 중간 상태로 끝내지 않습니다.\n다른 lane 과의 경계: followups-4 lane 이 UI crate 의 shell.rs·settings-view.rs, 앱의 terminal_surface.rs·domains/shell.rs·domains/settings.rs 와 그 영역 검사 파일을 고칩니다. gate-b5·gate-b7 은 crates/ 와 보안·호환 검사를 고칩니다. 이 lane 은 application.rs, domains/*.rs 의 impl NativeApplication 구간, 편집기 검사 파일의 application.<필드> 참조만 고치고, 다른 lane 영역의 동작 코드는 접근 경로 치환 말고는 건드리지 않습니다.",
+    "bundles": [
+      {
+        "key": "editor-state-move",
+        "ids": ["31-A1"],
+        "brief": "목표: 20 문서 31-A1 의 완료 기준을 채웁니다: 루트 struct 에 편집기 소유 필드가 없고(공용 목록만 남음), 이동 전후 같은 필터의 통과 수가 같으며, 새 경고가 없습니다.\n검증: 앱 cargo check --all-targets, UI cargo check --all-targets --features native-host,inspection, remote-web Wasm check, 편집기·미리보기 앱 lib 필터 검사(--test-threads=2, 이동 전후 수 비교), 앱 통합 테스트 대상 컴파일, 두 crate cargo fmt --check, git diff --stat 에 native/taide-remote-web 과 Cargo.toml·Cargo.lock 이 없음. QA 문서: docs/quality-assurance/2026-12-03-native-lane-structure-a1-editor-state-move.md(옮긴 필드 표, 루트에 남긴 필드와 이유, 이동 전후 검사 수)."
+      }
+    ]
+  }
+}

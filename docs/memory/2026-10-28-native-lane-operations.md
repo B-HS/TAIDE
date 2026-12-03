@@ -88,3 +88,35 @@
 - 게이트 script는 한 단계라도 실패하면 종료 코드 1로 끝납니다(2026-12-03 변경). 배경 실행의 완료 알림만 보지 말고 단계별 줄과 통과 수를 읽습니다.
 - 병합 게이트 밖에 있던 검사에서 실패가 여럿 나왔습니다: 루트 workspace의 `cargo fmt`·`clippy`·`test`, remote-web `--features inspection` 테스트, TS `lint`·`format:check`. 공용 crate를 고친 lane 뒤에는 루트 workspace 검사도 함께 돌립니다(`docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`).
 - 읽기 전용 감사처럼 lane script와 형태가 다른 일은 전용 workflow script를 씁니다(`docs/utils/2026-12-03-native-matrix-audit-workflow.js`: 묶음 큐와 동시 실행 수 제한, 결과는 schema로 반환해 메인이 문서로 정리).
+
+## 8. 실행 환경(하네스)과 무관한 lane 절차
+
+이 절은 Workflow 도구가 없는 실행 환경에서도 같은 결과가 나오도록 lane 하나의 전 과정을 적은 것입니다. Workflow 도구가 있으면 3번을 `scriptPath` 한 번으로 대신합니다. 역할은 둘입니다: 메인(분해, 병합, 게이트, Git, 문서)과 작업자(lane worktree 안에서 구현·리뷰·수정). 작업자는 git 상태를 바꾸지 않습니다.
+
+### 8.1 준비 (메인)
+
+1. 지시문 원본을 씁니다: `docs/utils/<날짜>-native-lanes/<lane>.json`. 필드는 `base`(기준 커밋), `date`, `lanes`(동시에 도는 lane 이름), `lane.key`, `lane.root`(worktree 절대 경로), `lane.target`(cargo target 절대 경로), `lane.docs`(읽을 `docs/handoff/native-completion/` 문서), `lane.specs`, `lane.note`(배경, 메인 채택 결정, 소유 범위, 다른 lane이 고치는 지점), `lane.bundles[]`(`key`, `ids`, `brief`: 목표, 완료 조건, 검사)입니다. 여러 lane의 공통 지시는 `commonNote`에 문서 경로를 적습니다. 예시는 `docs/utils/2026-12-03-native-lanes/`의 파일들입니다.
+2. 실행 script와 작업자 지시문 전문을 만듭니다: `bun docs/utils/2026-12-03-native-lane-script.ts <지시문.json> docs/utils/2026-12-03-native-lanes/target/<lane>.js --prompts docs/utils/2026-12-03-native-lanes/prompts/<lane>.md`. 앞 파일은 Workflow 도구용, 뒤 파일은 사람이 읽거나 다른 도구의 작업자에게 그대로 줄 지시문입니다(단계 순서, 모델, 전문).
+3. worktree를 만듭니다: `git worktree add /Users/hyunseokbyun/development/TAIDE-lanes/<lane> -b lane/<lane> <기준 커밋>`. 지시문의 `base`는 이 커밋과 같아야 합니다.
+
+### 8.2 실행 (작업자)
+
+1. 구현: `prompts/<lane>.md`의 구현 단계를 묶음 순서대로 하나씩 실행합니다. 단계마다 새 작업자 세션에 그 단계의 지시문 전체를 줍니다. 작업 위치는 lane worktree이고 cargo target은 lane 전용입니다. 뒤 묶음의 작업자는 앞 묶음의 미커밋 변경을 그대로 이어받습니다.
+2. 리뷰: 구현과 다른 모델의 읽기 전용 작업자 하나가 기준 커밋 대비 전체 변경을 봅니다. 지시문의 "작업자 요약" 자리에 구현 단계가 돌려준 `bundle`·`idStatus`·`unresolved`를 넣습니다.
+3. 수정: 리뷰가 `needs-fix`이거나 과대 판정을 지적했을 때만 구현 모델의 작업자 하나가 차단 항목을 고칩니다. 리뷰가 틀렸으면 근거와 함께 반박합니다.
+4. 작업자가 중간에 끊기면(사용 한도, 오류) 같은 단계의 지시문을 새 작업자에게 다시 줍니다. 지시문 첫 단계가 "git status로 미커밋 변경을 확인하고 이어서 작업"입니다.
+
+### 8.3 통합 (메인)
+
+1. 결과 확인: 구현·리뷰·수정이 돌려준 JSON에서 판정, `unresolved`, `needsUserDecision`을 읽습니다. 메인이 정해야 하는 것은 원본 TS를 확인해 정하고 `docs/acknowledge/`에 적습니다.
+2. lane 브랜치 커밋: worktree에서 `git status --short`로 목록을 보고 파일을 지정해 스테이징한 뒤 커밋합니다. 작업자가 지우지 못한 고아 파일이 QA에 적혀 있으면 참조가 없음을 확인하고 `git rm`합니다.
+3. 병합: 메인 작업 트리에서 `git merge --no-ff lane/<lane>`. 기능표가 충돌하면 `bun docs/utils/2026-12-03-native-matrix-merge.ts lane/<lane> <lane 기준 커밋>`으로 lane이 바꾼 행만 가져옵니다. 끝에 추가만 한 검사 파일은 6·7절의 방법으로 이어 붙입니다. 병합 뒤 `cargo check --all-targets`(앱, UI는 `--features native-host,inspection`)로 중복 정의와 서명 불일치를 확인합니다.
+4. 게이트: `bash docs/utils/2026-11-03-native-merge-gate.sh /Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-<날짜><순번>`. 모든 단계가 `0`이고 종료 코드 0이어야 합니다. 실패한 검사는 단독으로 세 번 다시 실행해 부하 탓인지 가르고, 단독에서도 흔들리면 원인을 찾습니다(건너뛰기·제한 시간 늘리기 금지). `scripts/`나 TS 설정을 바꿨으면 `bun run lint`와 `bun run format:check`도 실행합니다. 공용 crate(`crates/`)를 바꿨으면 루트 workspace의 `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`도 실행합니다.
+5. 푸시와 회수: 게이트 통과 뒤 `git push origin to_rust_native`. 그 뒤 `git worktree remove <절대 경로>`, `git branch -d lane/<lane>`, `cargo clean --target-dir <target 절대 경로>`.
+6. 문서: `docs/PROCESS.md` 체크리스트, 기능표 머리말의 집계(`bun docs/utils/2026-11-30-native-matrix-count.ts --areas`), `docs/HANDOFF.md`의 현재 상태를 맞춥니다.
+
+### 8.4 동시 실행과 모델
+
+- 동시에 도는 작업자는 4개까지입니다. 같은 파일을 넓게 고치는 lane(예: 편집기 상태 이동, clippy 정리)은 단독으로 돌립니다.
+- 구현·수정은 가장 강한 코딩 모델을 최고 추론 강도로, 리뷰는 구현과 다른 모델로 합니다. 이 저장소의 합의는 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다(`docs/acknowledge/2026-11-30-native-workflow-policy.md`). 다른 환경에서는 그 역할 구분을 지킵니다.
+- 메인은 구현을 직접 하지 않습니다. 예외는 디렉터리 이동 같은 Git 작업, 게이트가 찾은 한두 줄 수정, 문서입니다.

@@ -1,0 +1,192 @@
+# lane remote-web-survey 작업자 지시문 전문
+
+> 이 파일은 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-03-native-lanes/remote-web-survey.json <out.js> --prompts <이 파일>`이 만든 것입니다. 고치려면 지시문 원본(`docs/utils/2026-12-03-native-lanes/remote-web-survey.json`)을 고치고 다시 만듭니다.
+
+Workflow 도구가 없는 실행 환경에서도 같은 lane을 그대로 돌릴 수 있게, 작업자에게 주는 지시문을 단계 순서대로 적었습니다. 절차는 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다.
+
+- 기준 커밋: `BASE_COMMIT`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey`(브랜치 `lane/remote-web-survey`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey`.
+- 단계마다 새 작업자 세션 하나를 worktree 에서 실행하고, 아래 지시문 전체를 그대로 줍니다. 구현 묶음은 적힌 순서대로 하나씩 합니다(동시에 돌리지 않음).
+- 리뷰 단계 지시문의 "작업자 요약" JSON 과 수정 단계 지시문의 "차단"·"과대 판정"·"비차단" JSON 은 자리표시자입니다. 앞 단계가 실제로 돌려준 값으로 바꿔 넣습니다.
+- 수정 단계는 리뷰의 verdict 가 "needs-fix"이거나 statusOverclaims 가 비어 있지 않을 때만 실행합니다.
+- 모델: 구현·수정은 가장 강한 코딩 모델을 최고 추론 강도로(이 저장소의 합의는 opus·xhigh), 리뷰는 구현과 다른 모델로(sonnet·xhigh) 실행합니다. 해당 모델이 없는 환경에서는 같은 역할 구분만 지킵니다.
+- 반환 형식: 구현·수정 단계는 마지막에 다음 필드를 가진 JSON 하나로 답합니다: bundle, summary, idStatus(각 항목 id·status·remaining), changedFiles, verification(각 항목 command·exitCode·result), unresolved, needsUserDecision, qaDocPath. 리뷰 단계는 다음 필드를 가진 JSON 하나로 답합니다: verdict("pass" 또는 "needs-fix"), blocking(각 항목 file·line·ids·problem·failureScenario·fix), nonBlocking, statusOverclaims.
+
+## 1단계: impl:remote-web-survey:spec (모델 opus, effort xhigh)
+
+````text
+당신은 TAIDE(IDE) Rust-native 전환의 "remote-web-survey" lane 작업자입니다. 한국어 존댓말, 이모지 금지.
+
+# 작업 위치 (가장 중요)
+- 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey (브랜치 lane/remote-web-survey) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
+- cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey 만 씁니다.
+- 다른 lane(없음)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+
+# 기준 문서 (이 순서로, 필요한 절만)
+1. /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
+2. /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/04-rules-and-conventions.md (구현 전 반드시), /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/06-decisions.md (이미 정해진 결정, 다시 묻지 않음), /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/30-pending-permissions.md (허락 항목, 하지 않음).
+3. 이 lane 의 영역 문서: /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/03-architecture.md. 행별 원본 근거·구현 단계·검사·완료 기준이 있습니다. 문서가 실제 코드와 다르면 실제 코드를 따르고 QA 문서에 차이를 적습니다.
+4. 필요하면 옛 lane 사양: .
+- 원본 TS 화면·상태·상호작용을 재현합니다(TS: /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/src, Tauri: /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/src-tauri, 코어: /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/crates). 새 기능·디자인 추가 금지, 원본 결함은 억지로 재현하지 않습니다. 원본 전체 재조사 금지, 문서가 가리킨 파일 구간만 확인합니다.
+- /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/PROCESS.md 와 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/HANDOFF.md 는 읽지 않습니다.
+# 이 lane 의 공통 배경 (2026-12-03, 아래 경로는 이 lane worktree 기준 상대 경로)
+배치 31 의 출시 전 게이트 작업입니다. 기능 변화가 없으므로 기능표 행은 바꾸지 않습니다(대응표·영역 문서 갱신 없음, 반환의 idStatus 에는 id 를 배치 항목 이름으로 적음). 결과는 QA 문서 하나에 쓰고 docs/handoff/native-completion/20-gates-31-33.md 의 해당 절 끝에 "갱신(2026-12-03)" 한 줄을 덧붙입니다.
+
+지금 사실(옛 문서보다 우선):
+- vendored fork 는 모두 native/vendor/<폴더> 에 있습니다(목록 native/vendor/README.md). LSP mock 소스는 native/taide-native-app/examples/native-lsp-mock.rs 입니다.
+- 기본 데이터 경로와 Keychain 서비스명은 Tauri 앱과 같습니다(2026-12-01 shell-15 결정, docs/acknowledge/2026-12-01-native-shell-15-data-path.md). `--data-dir <절대 경로>`를 첫 인자로 주면 격리 실행입니다. 20 문서의 "배치 32 전에는 바꾸지 않습니다" 류 설명은 낡았습니다.
+- 휴지통 이동은 주입 포트(taide_infra::trash::Trash)이고 검사는 DirectoryTrash 를 씁니다.
+- 루트 workspace 의 fmt·clippy·test 와 TS 검사 5종은 2026-12-03 에 통과 상태로 맞췄습니다(docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md).
+
+금지: GUI 실행, 실제 사용자 데이터·Keychain·휴지통, /Applications·/usr/local/bin 쓰기, Apple 서버 인증(공증), 보호 번들 이름(TAIDE M8 Egui Spike.app, TAIDE M8 Iced Spike.app) 경로 쓰기, experiments/native-shell-spike/package-spike.sh 실행, 동결 native/taide-remote-web 소스 변경.
+
+# 이 lane(remote-web-survey)의 범위와 메인 채택 결정
+원격 접속의 브라우저 클라이언트(native/taide-remote-web)를 완성하는 작업의 사양을 만드는 조사 lane 입니다. 코드는 바꾸지 않고 문서 하나를 만듭니다. 공통 배경의 '동결 native/taide-remote-web 소스 변경 금지'는 이 lane 에서도 그대로입니다(읽기만).
+배경: 원본 TS 앱은 원격 접속을 켜면 같은 화면을 브라우저에 내려 주고, 허용된 명령만 받습니다(crates/taide-remote/src/command-policy.rs 의 REMOTE_ALLOWED_COMMANDS·REMOTE_DENIED_COMMANDS, src-tauri/src/remote_gateway.rs 의 dispatch·dispatch_raw, 원본 클라이언트 쪽은 src/shared/lib/remote 와 src 의 원격 분기). native 에서는 그 화면을 native/taide-remote-web(egui, Wasm)이 대신해야 하는데, 2026-10-06 사용자 결정으로 '데스크톱 native 대응 완료 전까지 동결, 컴파일만 유지' 상태입니다(docs/acknowledge/2026-10-06-native-transition-decisions.md). 지금 crate 에는 24개 파일 약 7,200줄이 있고, 제품용 웹 진입점(cdylib, wasm_bindgen start, index.html)과 자산 생성 절차가 없어 native 번들에 remote-public 을 넣지 못합니다(docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md 6절, docs/quality-assurance/2026-10-04-m8-native-remote-assets.md 의 '미완료' 절). 배치 33 에서 TS 를 지우면 원격 화면은 이 crate 뿐이므로 건너뛸 수 없습니다(docs/acknowledge/2026-12-03-native-remote-web-plan.md).
+메인 채택 결정:
+1. 산출물은 docs/research/2026-12-03-native-remote-web-unfreeze-spec.md 하나입니다. 기능표와 다른 문서는 고치지 않습니다(반환의 idStatus 에는 id 를 'remote-web-survey' 로 적음).
+2. 추측으로 채우지 않습니다. 표의 모든 칸은 파일 경로와 함수·타입 이름을 근거로 답니다. 확인하지 못한 것은 '미확인'으로 적습니다.
+3. 사양은 뒤따르는 구현 lane 의 작업자가 이 문서와 지시된 파일 구간만 읽고 일할 수 있는 수준이어야 합니다.
+
+
+# 절대 규칙
+- 파일 수정은 Edit·Write 로만. 셸은 절대 경로 한 줄 단순 명령만(grep, rg, ls, wc, sed -n, cat, diff, git -C /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey status/diff/log/show, cargo check/test/build/fmt). cd·파이프·&&·;·루프·변수 대입·heredoc·python·sed -i·rm·npm 금지. 저장소 밖 탐색 금지(예외: cargo registry 의 crate 소스 읽기).
+- bun 은 원본 대조 oracle·자료 표 생성에만 "bun /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey 아래 .mjs 절대경로" 한 줄로 허용합니다. 스크립트는 /Users/hyunseokbyun/development/TAIDE/node_modules 를 절대경로 import 로 읽기만 하고, 출력은 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey 아래 fixture·생성 파일에만 씁니다. 네트워크·패키지 설치(bun add/install) 금지. 생성 스크립트는 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/utils 또는 문서가 지정한 fixtures 위치에 둡니다.
+- git 상태 변경(add, commit, stash, checkout, reset, restore, push, worktree) 금지. 다른 에이전트를 띄우지 않습니다.
+- cargo 는 "--manifest-path </Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey 아래 절대경로> ... --locked --offline --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey" 형태, 한 번에 하나, --quiet. Cargo.toml·Cargo.lock 은 바꾸지 않습니다(새 외부 의존성·버전 변경은 허락 항목). 필요하면 구현하지 말고 needsUserDecision 에 적습니다.
+- 다른 lane 이 동시에 빌드해 CPU 부하가 큽니다. 앱 lib 실제 App 검사는 반드시 이름 필터를 주고 -- --test-threads=2 로 실행하며, 시간 초과로 실패한 검사는 단독으로 1회 재실행해 흔들림과 결함을 구분합니다. 필터 없는 앱 전체 테스트는 메인이 병합 때 실행합니다.
+- 앱 테스트를 넓게 돌릴 때는 휴지통 검사를 반드시 제외합니다: --skip remote_files::tests::실제_파일14명령과_raw는_plugin_overlay_저장_복사_이동_삭제_mirror를_보존한다 --skip 실제_탐색기_삭제는_확정한_dirty를_회수하고_선택프로젝트만_닫으며_공유초안을_보존한다 --skip 실제_workspace_delete는_dirty_mirror_root를_거절하고_모든_프로젝트_tab과_document를_회수한다. /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/native/taide-native-app/tests/explorer-delete.rs 는 실행하지 않습니다. 공용 crate taide-git 검사에는 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/00-README.md 1절 2번의 휴지통 검사 4개 이름을 --skip 으로 붙입니다.
+- 앱 lib 의 LSP 검사는 /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey/debug/examples/native-lsp-mock 이 필요합니다. 없으면 cargo build --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/native/taide-native-app/Cargo.toml --example native-lsp-mock --locked --offline --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey 를 먼저 실행합니다. 첫 빌드는 캐시가 비어 오래 걸립니다.
+- 툴체인은 cargo 1.100 입니다. 테스트 실행 파일이 debug/deps 가 아니라 debug/build/<crate>/<hash>/out 에 생기므로 실행 파일 위치에서 상대 경로로 산출물을 찾지 않습니다. LSP mock 경로는 앱 lib 검사에서 crate::lsp_mock::path(), 통합 검사에서 tests/support/lsp-mock.rs 의 lsp_mock::path() 만 씁니다.
+- UI crate 의 tests/snippet-parser.rs·snippet-session.rs 는 bun 으로 node_modules 의 원본을 읽는데 worktree 에는 node_modules 가 없어 실패합니다. 이 lane 변경과 무관하면 그 검사는 필터에서 빼고(-- --skip snippet_) 보고에 적습니다. 메인이 병합 게이트에서 실행합니다.
+- 앱 lib 의 string_audit 검사는 UI·앱 src 의 하드코딩된 위젯 문구를 거절합니다. 사용자에게 보이는 문구를 추가했으면 cargo test ... --lib -- string_audit 를 실행해 확인합니다.
+- 금지: GUI 실행, 사용자 실제 데이터·OS 설정·클립보드·Keychain·휴지통, 실제 OS 알림·시스템 설정 앱 열기·외부 앱 실행, /usr/local/bin 쓰기, 사용자 홈 hooks·lockfile 쓰기, 실제 저장소·원격 변경, 네트워크, 합성 OS 입력, .env·키 파일. 테스트는 임시 디렉터리·주입 포트·가짜 platform 만.
+- 동결 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/native/taide-remote-web 소스·Cargo 파일 변경 금지. UI crate 나 taide-model 을 바꾸면 cargo check --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey 로 확인합니다.
+- 코드 주석 새로 쓰지 않음(공개 API 영어 /// 만 예외). 매직넘버는 의미 있는 const. #[allow]·테스트 기대값 조작 같은 우회 금지, 근본 원인 수정. 사용자 문자열은 taide-locale 카탈로그 키(원본과 같은 키) 사용.
+- 요청 밖 리팩터링·리네임·재포맷 금지. 범위 밖 수정은 최소로 하고 QA 에 사유를 적습니다.
+- 컨텍스트 절약: 큰 파일은 Grep 으로 위치를 찾아 구간만 읽습니다. 같은 파일 반복 읽기 금지. QA 초안을 절반 지점에 씁니다. 너무 크면 완성된 부분을 컴파일·테스트 통과 상태로 마무리하고 남은 것을 unresolved 에 정확히 적습니다.
+- 같은 가정의 수정이 세 번 연속 실패하면 멈추고 unresolved 에 원인 가설과 함께 적습니다. 실행하지 않은 검사를 통과했다고 쓰지 않습니다.
+- 허락 항목(30 문서 P01~P26)과 미결 결정(06 문서 9절)에 해당하는 일은 하지 않고 needsUserDecision 에 적은 뒤 그 행은 partial 로 둡니다. 단, 이 lane 지시의 "메인 채택 결정"에 적힌 항목은 메인이 원본을 확인해 이미 정한 것이므로 그대로 구현하고 QA 에 근거를 적습니다. 그 밖의 작은 결정은 원본에 가장 가까운 안으로 정하고 QA 에 근거를 적습니다.
+
+# 이번 묶음 (remote-web-survey 1/1: spec)
+대상 ID: remote-web-survey
+목표: 원격 브라우저 클라이언트를 완성하는 데 남은 일을 사양 문서로 만듭니다.
+문서에 들어갈 것:
+1. 원본의 원격 범위: 브라우저 클라이언트가 할 수 있는 일을 영역별(shell, editor, explorer-search, git, terminal-agent, settings, commands-ui, preview)로 정리합니다. 근거는 허용·거부 명령 표와 원본 TS 의 원격 분기입니다(원격에서 숨기거나 막는 UI 포함). 허용 명령 수와 영역별 분포를 표로 적습니다.
+2. native 서버 쪽 현황: native 앱의 원격 접속 서버(로그인, 세션, WebSocket, 명령 dispatch, 정적 자산 catalog)가 어디까지 구현·검사돼 있는지(파일과 검사 이름), 자산이 없을 때의 동작.
+3. remote-web crate 현황: 24개 파일 각각이 무엇을 하는지, 원본 범위의 어느 영역을 덮는지, 무엇이 비어 있는지. 데스크톱과 공유하는 UI crate(native/taide-native-ui)의 어떤 surface trait·위젯을 이미 쓰고 있고 어떤 것을 더 연결해야 하는지.
+4. 빠진 것 목록: 영역별로 '연결만 하면 되는 것', '원격 전송 구현이 필요한 것', '브라우저 제약으로 원본도 막는 것(구현 대상 아님)'을 나눕니다.
+5. 제품 진입점과 자산 생성: cdylib·wasm_bindgen start·index.html 을 어디에 둘지(동결 crate 안 또는 바깥 wrapper crate), wasm-bindgen CLI 를 lock 의 wasm-bindgen 버전과 맞춰 들여오는 방법(저장소 도구로 고정하는 방식, 네트워크 필요 여부), Contents/Resources/remote-public 과 bundle-manifest.json(형식 taide-rust-remote-v1) 생성 절차, scripts/package-native.ts 의 REMOTE_PUBLIC_PENDING 을 실패 단계로 바꾸는 지점. 안이 여럿이면 원본에 가장 가깝고 유지가 쉬운 안을 추천안으로 먼저 적고 나머지를 기각 이유와 함께 적습니다.
+6. 작업 분해: 구현 lane 과 묶음 목록(묶음마다 대상 파일, 완료 조건, 검사 방법, 선행 묶음), 같은 파일을 고쳐 동시에 못 도는 묶음 표시, 묶음 크기(작음·중간·큼)와 근거.
+7. 동결 해제 조건과 위험: Cargo.lock 변화 여부, UI crate 공개 API 변경이 데스크톱에 주는 영향, 브라우저 실기가 필요한 항목.
+8. 결정이 필요한 것: 질문과 선택지, 추천안.
+검증: 문서의 파일·함수·검사 이름이 실제로 있는지 rg 로 다시 확인합니다. cargo 는 remote-web 의 기존 check·test 를 한 번씩만 실행해 현재 상태(통과 수)를 문서에 적습니다.
+실행 순서: 1) git -C /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey status 로 미커밋 변경 확인(앞 묶음 작업자의 변경이면 유지하고 이어서 작업) 2) 기능표에서 대상 행의 현재 판정·잔여를 읽고, 영역 문서의 대상 행 절을 읽음 3) 실패 테스트 → 구현 → 검증 4) QA·대응표·영역 문서 갱신 후 반환.
+
+# 검증과 문서
+- 각 ID: 실패 테스트 → 구현 → 실제 앱 경로(main.rs → NativeApplication → 해당 경로) 도달 확인 → 해당 동작 자동 검사(UI egui 하네스 --features native-host,inspection, 앱 lib 실제 App, crate 단위).
+- 변경 crate 의 cargo check --quiet --all-targets(UI 는 --features native-host,inspection), 관련 테스트, cargo fmt --manifest-path <Cargo.toml> -- --check.
+- QA 문서 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/quality-assurance/2026-12-03-native-lane-remote-web-survey-<묶음키>.md: 대상 ID, 원본 동작 근거(문서 참조 가능), 구현, 검증(실제 명령·결과 수), 남은 범위.
+- 기능 대응표 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/quality-assurance/2026-10-09-native-function-matrix.md 에서 이번 묶음 ID 행만 갱신합니다(완료 = 구현 + 실제 앱 경로 + 해당 동작 자동 검사, 일부면 partial 과 "남은 것: …"). 새 행 추가가 결정된 경우(문서에 근거) 해당 영역 표 끝에 추가합니다. 상단 합계 표는 건드리지 않습니다.
+- 영역 문서(/Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/03-architecture.md)의 해당 행 절이 실제와 달라졌으면 그 절에 "갱신(2026-12-03)" 한 줄로 현재 상태를 덧붙입니다.
+
+QA 묶음키는 "spec" 입니다.
+````
+
+## 2단계: review:remote-web-survey (모델 sonnet, effort xhigh)
+
+````text
+당신은 TAIDE Rust-native 전환 "remote-web-survey" lane 의 읽기 전용 리뷰어입니다. 한국어. 파일 수정·git 상태 변경·cargo 실행 금지(Read·Grep·Glob 과 git -C /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey diff/show/log/status 한 줄 명령만).
+대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey 의 기준 커밋 BASE_COMMIT 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey diff BASE_COMMIT --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/03-architecture.md, /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/30-pending-permissions.md.
+lane 지시(메인 채택 결정 포함): # 이 lane 의 공통 배경 (2026-12-03, 아래 경로는 이 lane worktree 기준 상대 경로)
+배치 31 의 출시 전 게이트 작업입니다. 기능 변화가 없으므로 기능표 행은 바꾸지 않습니다(대응표·영역 문서 갱신 없음, 반환의 idStatus 에는 id 를 배치 항목 이름으로 적음). 결과는 QA 문서 하나에 쓰고 docs/handoff/native-completion/20-gates-31-33.md 의 해당 절 끝에 "갱신(2026-12-03)" 한 줄을 덧붙입니다.
+
+지금 사실(옛 문서보다 우선):
+- vendored fork 는 모두 native/vendor/<폴더> 에 있습니다(목록 native/vendor/README.md). LSP mock 소스는 native/taide-native-app/examples/native-lsp-mock.rs 입니다.
+- 기본 데이터 경로와 Keychain 서비스명은 Tauri 앱과 같습니다(2026-12-01 shell-15 결정, docs/acknowledge/2026-12-01-native-shell-15-data-path.md). `--data-dir <절대 경로>`를 첫 인자로 주면 격리 실행입니다. 20 문서의 "배치 32 전에는 바꾸지 않습니다" 류 설명은 낡았습니다.
+- 휴지통 이동은 주입 포트(taide_infra::trash::Trash)이고 검사는 DirectoryTrash 를 씁니다.
+- 루트 workspace 의 fmt·clippy·test 와 TS 검사 5종은 2026-12-03 에 통과 상태로 맞췄습니다(docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md).
+
+금지: GUI 실행, 실제 사용자 데이터·Keychain·휴지통, /Applications·/usr/local/bin 쓰기, Apple 서버 인증(공증), 보호 번들 이름(TAIDE M8 Egui Spike.app, TAIDE M8 Iced Spike.app) 경로 쓰기, experiments/native-shell-spike/package-spike.sh 실행, 동결 native/taide-remote-web 소스 변경.
+
+# 이 lane(remote-web-survey)의 범위와 메인 채택 결정
+원격 접속의 브라우저 클라이언트(native/taide-remote-web)를 완성하는 작업의 사양을 만드는 조사 lane 입니다. 코드는 바꾸지 않고 문서 하나를 만듭니다. 공통 배경의 '동결 native/taide-remote-web 소스 변경 금지'는 이 lane 에서도 그대로입니다(읽기만).
+배경: 원본 TS 앱은 원격 접속을 켜면 같은 화면을 브라우저에 내려 주고, 허용된 명령만 받습니다(crates/taide-remote/src/command-policy.rs 의 REMOTE_ALLOWED_COMMANDS·REMOTE_DENIED_COMMANDS, src-tauri/src/remote_gateway.rs 의 dispatch·dispatch_raw, 원본 클라이언트 쪽은 src/shared/lib/remote 와 src 의 원격 분기). native 에서는 그 화면을 native/taide-remote-web(egui, Wasm)이 대신해야 하는데, 2026-10-06 사용자 결정으로 '데스크톱 native 대응 완료 전까지 동결, 컴파일만 유지' 상태입니다(docs/acknowledge/2026-10-06-native-transition-decisions.md). 지금 crate 에는 24개 파일 약 7,200줄이 있고, 제품용 웹 진입점(cdylib, wasm_bindgen start, index.html)과 자산 생성 절차가 없어 native 번들에 remote-public 을 넣지 못합니다(docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md 6절, docs/quality-assurance/2026-10-04-m8-native-remote-assets.md 의 '미완료' 절). 배치 33 에서 TS 를 지우면 원격 화면은 이 crate 뿐이므로 건너뛸 수 없습니다(docs/acknowledge/2026-12-03-native-remote-web-plan.md).
+메인 채택 결정:
+1. 산출물은 docs/research/2026-12-03-native-remote-web-unfreeze-spec.md 하나입니다. 기능표와 다른 문서는 고치지 않습니다(반환의 idStatus 에는 id 를 'remote-web-survey' 로 적음).
+2. 추측으로 채우지 않습니다. 표의 모든 칸은 파일 경로와 함수·타입 이름을 근거로 답니다. 확인하지 못한 것은 '미확인'으로 적습니다.
+3. 사양은 뒤따르는 구현 lane 의 작업자가 이 문서와 지시된 파일 구간만 읽고 일할 수 있는 수준이어야 합니다.
+작업자 요약: [{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]}]
+확인: (1) 원본 TS 동작과 화면·상태·상호작용 일치(빠진 분기: 오류·빈 상태·비활성·취소·수명), 새로 만든 동작, (2) 실제 앱 경로 도달(unwired 아님), (3) 정확성 버그(상태 수명·동시성·오래된 응답·패닉·성능 급락), (4) 테스트가 실제로 동작을 단언하는지, 동결 remote-web·Cargo 변경, 주석·매직넘버·#[allow]·하드코딩 문자열, (5) 대응표 complete 근거 충분성, (6) 공용 파일 영역 블록 규칙 위반(다른 lane 과 병합 충돌을 키우는 변경), (7) 허락 항목 침범(실제 휴지통·OS·사용자 데이터·네트워크). blocking 은 실제 결함만(재현 시나리오 포함).
+````
+
+## 3단계: fix:remote-web-survey (모델 opus, effort xhigh)
+
+````text
+당신은 TAIDE(IDE) Rust-native 전환의 "remote-web-survey" lane 작업자입니다. 한국어 존댓말, 이모지 금지.
+
+# 작업 위치 (가장 중요)
+- 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey (브랜치 lane/remote-web-survey) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
+- cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey 만 씁니다.
+- 다른 lane(없음)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+
+# 기준 문서 (이 순서로, 필요한 절만)
+1. /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
+2. /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/04-rules-and-conventions.md (구현 전 반드시), /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/06-decisions.md (이미 정해진 결정, 다시 묻지 않음), /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/30-pending-permissions.md (허락 항목, 하지 않음).
+3. 이 lane 의 영역 문서: /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/03-architecture.md. 행별 원본 근거·구현 단계·검사·완료 기준이 있습니다. 문서가 실제 코드와 다르면 실제 코드를 따르고 QA 문서에 차이를 적습니다.
+4. 필요하면 옛 lane 사양: .
+- 원본 TS 화면·상태·상호작용을 재현합니다(TS: /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/src, Tauri: /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/src-tauri, 코어: /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/crates). 새 기능·디자인 추가 금지, 원본 결함은 억지로 재현하지 않습니다. 원본 전체 재조사 금지, 문서가 가리킨 파일 구간만 확인합니다.
+- /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/PROCESS.md 와 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/HANDOFF.md 는 읽지 않습니다.
+# 이 lane 의 공통 배경 (2026-12-03, 아래 경로는 이 lane worktree 기준 상대 경로)
+배치 31 의 출시 전 게이트 작업입니다. 기능 변화가 없으므로 기능표 행은 바꾸지 않습니다(대응표·영역 문서 갱신 없음, 반환의 idStatus 에는 id 를 배치 항목 이름으로 적음). 결과는 QA 문서 하나에 쓰고 docs/handoff/native-completion/20-gates-31-33.md 의 해당 절 끝에 "갱신(2026-12-03)" 한 줄을 덧붙입니다.
+
+지금 사실(옛 문서보다 우선):
+- vendored fork 는 모두 native/vendor/<폴더> 에 있습니다(목록 native/vendor/README.md). LSP mock 소스는 native/taide-native-app/examples/native-lsp-mock.rs 입니다.
+- 기본 데이터 경로와 Keychain 서비스명은 Tauri 앱과 같습니다(2026-12-01 shell-15 결정, docs/acknowledge/2026-12-01-native-shell-15-data-path.md). `--data-dir <절대 경로>`를 첫 인자로 주면 격리 실행입니다. 20 문서의 "배치 32 전에는 바꾸지 않습니다" 류 설명은 낡았습니다.
+- 휴지통 이동은 주입 포트(taide_infra::trash::Trash)이고 검사는 DirectoryTrash 를 씁니다.
+- 루트 workspace 의 fmt·clippy·test 와 TS 검사 5종은 2026-12-03 에 통과 상태로 맞췄습니다(docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md).
+
+금지: GUI 실행, 실제 사용자 데이터·Keychain·휴지통, /Applications·/usr/local/bin 쓰기, Apple 서버 인증(공증), 보호 번들 이름(TAIDE M8 Egui Spike.app, TAIDE M8 Iced Spike.app) 경로 쓰기, experiments/native-shell-spike/package-spike.sh 실행, 동결 native/taide-remote-web 소스 변경.
+
+# 이 lane(remote-web-survey)의 범위와 메인 채택 결정
+원격 접속의 브라우저 클라이언트(native/taide-remote-web)를 완성하는 작업의 사양을 만드는 조사 lane 입니다. 코드는 바꾸지 않고 문서 하나를 만듭니다. 공통 배경의 '동결 native/taide-remote-web 소스 변경 금지'는 이 lane 에서도 그대로입니다(읽기만).
+배경: 원본 TS 앱은 원격 접속을 켜면 같은 화면을 브라우저에 내려 주고, 허용된 명령만 받습니다(crates/taide-remote/src/command-policy.rs 의 REMOTE_ALLOWED_COMMANDS·REMOTE_DENIED_COMMANDS, src-tauri/src/remote_gateway.rs 의 dispatch·dispatch_raw, 원본 클라이언트 쪽은 src/shared/lib/remote 와 src 의 원격 분기). native 에서는 그 화면을 native/taide-remote-web(egui, Wasm)이 대신해야 하는데, 2026-10-06 사용자 결정으로 '데스크톱 native 대응 완료 전까지 동결, 컴파일만 유지' 상태입니다(docs/acknowledge/2026-10-06-native-transition-decisions.md). 지금 crate 에는 24개 파일 약 7,200줄이 있고, 제품용 웹 진입점(cdylib, wasm_bindgen start, index.html)과 자산 생성 절차가 없어 native 번들에 remote-public 을 넣지 못합니다(docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md 6절, docs/quality-assurance/2026-10-04-m8-native-remote-assets.md 의 '미완료' 절). 배치 33 에서 TS 를 지우면 원격 화면은 이 crate 뿐이므로 건너뛸 수 없습니다(docs/acknowledge/2026-12-03-native-remote-web-plan.md).
+메인 채택 결정:
+1. 산출물은 docs/research/2026-12-03-native-remote-web-unfreeze-spec.md 하나입니다. 기능표와 다른 문서는 고치지 않습니다(반환의 idStatus 에는 id 를 'remote-web-survey' 로 적음).
+2. 추측으로 채우지 않습니다. 표의 모든 칸은 파일 경로와 함수·타입 이름을 근거로 답니다. 확인하지 못한 것은 '미확인'으로 적습니다.
+3. 사양은 뒤따르는 구현 lane 의 작업자가 이 문서와 지시된 파일 구간만 읽고 일할 수 있는 수준이어야 합니다.
+
+
+# 절대 규칙
+- 파일 수정은 Edit·Write 로만. 셸은 절대 경로 한 줄 단순 명령만(grep, rg, ls, wc, sed -n, cat, diff, git -C /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey status/diff/log/show, cargo check/test/build/fmt). cd·파이프·&&·;·루프·변수 대입·heredoc·python·sed -i·rm·npm 금지. 저장소 밖 탐색 금지(예외: cargo registry 의 crate 소스 읽기).
+- bun 은 원본 대조 oracle·자료 표 생성에만 "bun /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey 아래 .mjs 절대경로" 한 줄로 허용합니다. 스크립트는 /Users/hyunseokbyun/development/TAIDE/node_modules 를 절대경로 import 로 읽기만 하고, 출력은 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey 아래 fixture·생성 파일에만 씁니다. 네트워크·패키지 설치(bun add/install) 금지. 생성 스크립트는 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/utils 또는 문서가 지정한 fixtures 위치에 둡니다.
+- git 상태 변경(add, commit, stash, checkout, reset, restore, push, worktree) 금지. 다른 에이전트를 띄우지 않습니다.
+- cargo 는 "--manifest-path </Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey 아래 절대경로> ... --locked --offline --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey" 형태, 한 번에 하나, --quiet. Cargo.toml·Cargo.lock 은 바꾸지 않습니다(새 외부 의존성·버전 변경은 허락 항목). 필요하면 구현하지 말고 needsUserDecision 에 적습니다.
+- 다른 lane 이 동시에 빌드해 CPU 부하가 큽니다. 앱 lib 실제 App 검사는 반드시 이름 필터를 주고 -- --test-threads=2 로 실행하며, 시간 초과로 실패한 검사는 단독으로 1회 재실행해 흔들림과 결함을 구분합니다. 필터 없는 앱 전체 테스트는 메인이 병합 때 실행합니다.
+- 앱 테스트를 넓게 돌릴 때는 휴지통 검사를 반드시 제외합니다: --skip remote_files::tests::실제_파일14명령과_raw는_plugin_overlay_저장_복사_이동_삭제_mirror를_보존한다 --skip 실제_탐색기_삭제는_확정한_dirty를_회수하고_선택프로젝트만_닫으며_공유초안을_보존한다 --skip 실제_workspace_delete는_dirty_mirror_root를_거절하고_모든_프로젝트_tab과_document를_회수한다. /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/native/taide-native-app/tests/explorer-delete.rs 는 실행하지 않습니다. 공용 crate taide-git 검사에는 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/00-README.md 1절 2번의 휴지통 검사 4개 이름을 --skip 으로 붙입니다.
+- 앱 lib 의 LSP 검사는 /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey/debug/examples/native-lsp-mock 이 필요합니다. 없으면 cargo build --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/native/taide-native-app/Cargo.toml --example native-lsp-mock --locked --offline --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey 를 먼저 실행합니다. 첫 빌드는 캐시가 비어 오래 걸립니다.
+- 툴체인은 cargo 1.100 입니다. 테스트 실행 파일이 debug/deps 가 아니라 debug/build/<crate>/<hash>/out 에 생기므로 실행 파일 위치에서 상대 경로로 산출물을 찾지 않습니다. LSP mock 경로는 앱 lib 검사에서 crate::lsp_mock::path(), 통합 검사에서 tests/support/lsp-mock.rs 의 lsp_mock::path() 만 씁니다.
+- UI crate 의 tests/snippet-parser.rs·snippet-session.rs 는 bun 으로 node_modules 의 원본을 읽는데 worktree 에는 node_modules 가 없어 실패합니다. 이 lane 변경과 무관하면 그 검사는 필터에서 빼고(-- --skip snippet_) 보고에 적습니다. 메인이 병합 게이트에서 실행합니다.
+- 앱 lib 의 string_audit 검사는 UI·앱 src 의 하드코딩된 위젯 문구를 거절합니다. 사용자에게 보이는 문구를 추가했으면 cargo test ... --lib -- string_audit 를 실행해 확인합니다.
+- 금지: GUI 실행, 사용자 실제 데이터·OS 설정·클립보드·Keychain·휴지통, 실제 OS 알림·시스템 설정 앱 열기·외부 앱 실행, /usr/local/bin 쓰기, 사용자 홈 hooks·lockfile 쓰기, 실제 저장소·원격 변경, 네트워크, 합성 OS 입력, .env·키 파일. 테스트는 임시 디렉터리·주입 포트·가짜 platform 만.
+- 동결 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/native/taide-remote-web 소스·Cargo 파일 변경 금지. UI crate 나 taide-model 을 바꾸면 cargo check --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey 로 확인합니다.
+- 코드 주석 새로 쓰지 않음(공개 API 영어 /// 만 예외). 매직넘버는 의미 있는 const. #[allow]·테스트 기대값 조작 같은 우회 금지, 근본 원인 수정. 사용자 문자열은 taide-locale 카탈로그 키(원본과 같은 키) 사용.
+- 요청 밖 리팩터링·리네임·재포맷 금지. 범위 밖 수정은 최소로 하고 QA 에 사유를 적습니다.
+- 컨텍스트 절약: 큰 파일은 Grep 으로 위치를 찾아 구간만 읽습니다. 같은 파일 반복 읽기 금지. QA 초안을 절반 지점에 씁니다. 너무 크면 완성된 부분을 컴파일·테스트 통과 상태로 마무리하고 남은 것을 unresolved 에 정확히 적습니다.
+- 같은 가정의 수정이 세 번 연속 실패하면 멈추고 unresolved 에 원인 가설과 함께 적습니다. 실행하지 않은 검사를 통과했다고 쓰지 않습니다.
+- 허락 항목(30 문서 P01~P26)과 미결 결정(06 문서 9절)에 해당하는 일은 하지 않고 needsUserDecision 에 적은 뒤 그 행은 partial 로 둡니다. 단, 이 lane 지시의 "메인 채택 결정"에 적힌 항목은 메인이 원본을 확인해 이미 정한 것이므로 그대로 구현하고 QA 에 근거를 적습니다. 그 밖의 작은 결정은 원본에 가장 가까운 안으로 정하고 QA 에 근거를 적습니다.
+
+# 수정 (remote-web-survey lane 리뷰 반영)
+각 차단 항목을 실제 코드로 확인해 실제 결함이면 재현 테스트 → 근본 수정, 리뷰가 틀렸으면 unresolved 에 "리뷰 반박: 근거" 로 적습니다. 과대 판정은 근거 보강 또는 partial 로 낮춥니다.
+차단: [{"file":"<파일>","problem":"<리뷰가 찾은 결함>","failureScenario":"<재현 시나리오>","fix":"<수정 방향>"}]
+과대 판정: ["<리뷰가 과대 판정이라고 본 항목>"]
+비차단(여유 있으면): ["<리뷰의 비차단 항목>"]
+
+# 검증과 문서
+- 각 ID: 실패 테스트 → 구현 → 실제 앱 경로(main.rs → NativeApplication → 해당 경로) 도달 확인 → 해당 동작 자동 검사(UI egui 하네스 --features native-host,inspection, 앱 lib 실제 App, crate 단위).
+- 변경 crate 의 cargo check --quiet --all-targets(UI 는 --features native-host,inspection), 관련 테스트, cargo fmt --manifest-path <Cargo.toml> -- --check.
+- QA 문서 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/quality-assurance/2026-12-03-native-lane-remote-web-survey-<묶음키>.md: 대상 ID, 원본 동작 근거(문서 참조 가능), 구현, 검증(실제 명령·결과 수), 남은 범위.
+- 기능 대응표 /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/quality-assurance/2026-10-09-native-function-matrix.md 에서 이번 묶음 ID 행만 갱신합니다(완료 = 구현 + 실제 앱 경로 + 해당 동작 자동 검사, 일부면 partial 과 "남은 것: …"). 새 행 추가가 결정된 경우(문서에 근거) 해당 영역 표 끝에 추가합니다. 상단 합계 표는 건드리지 않습니다.
+- 영역 문서(/Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey/docs/handoff/native-completion/03-architecture.md)의 해당 행 절이 실제와 달라졌으면 그 절에 "갱신(2026-12-03)" 한 줄로 현재 상태를 덧붙입니다.
+
+QA 는 해당 묶음 문서에 수정 절을 추가합니다.
+````

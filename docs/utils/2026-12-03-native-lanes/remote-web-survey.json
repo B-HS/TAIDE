@@ -1,0 +1,21 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/gate-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-03",
+  "lanes": ["remote-web-survey"],
+  "lane": {
+    "key": "remote-web-survey",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/remote-web-survey",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/remote-web-survey",
+    "docs": ["20-gates-31-33.md", "03-architecture.md"],
+    "specs": [],
+    "note": "# 이 lane(remote-web-survey)의 범위와 메인 채택 결정\n원격 접속의 브라우저 클라이언트(native/taide-remote-web)를 완성하는 작업의 사양을 만드는 조사 lane 입니다. 코드는 바꾸지 않고 문서 하나를 만듭니다. 공통 배경의 '동결 native/taide-remote-web 소스 변경 금지'는 이 lane 에서도 그대로입니다(읽기만).\n배경: 원본 TS 앱은 원격 접속을 켜면 같은 화면을 브라우저에 내려 주고, 허용된 명령만 받습니다(crates/taide-remote/src/command-policy.rs 의 REMOTE_ALLOWED_COMMANDS·REMOTE_DENIED_COMMANDS, src-tauri/src/remote_gateway.rs 의 dispatch·dispatch_raw, 원본 클라이언트 쪽은 src/shared/lib/remote 와 src 의 원격 분기). native 에서는 그 화면을 native/taide-remote-web(egui, Wasm)이 대신해야 하는데, 2026-10-06 사용자 결정으로 '데스크톱 native 대응 완료 전까지 동결, 컴파일만 유지' 상태입니다(docs/acknowledge/2026-10-06-native-transition-decisions.md). 지금 crate 에는 24개 파일 약 7,200줄이 있고, 제품용 웹 진입점(cdylib, wasm_bindgen start, index.html)과 자산 생성 절차가 없어 native 번들에 remote-public 을 넣지 못합니다(docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md 6절, docs/quality-assurance/2026-10-04-m8-native-remote-assets.md 의 '미완료' 절). 배치 33 에서 TS 를 지우면 원격 화면은 이 crate 뿐이므로 건너뛸 수 없습니다(docs/acknowledge/2026-12-03-native-remote-web-plan.md).\n메인 채택 결정:\n1. 산출물은 docs/research/2026-12-03-native-remote-web-unfreeze-spec.md 하나입니다. 기능표와 다른 문서는 고치지 않습니다(반환의 idStatus 에는 id 를 'remote-web-survey' 로 적음).\n2. 추측으로 채우지 않습니다. 표의 모든 칸은 파일 경로와 함수·타입 이름을 근거로 답니다. 확인하지 못한 것은 '미확인'으로 적습니다.\n3. 사양은 뒤따르는 구현 lane 의 작업자가 이 문서와 지시된 파일 구간만 읽고 일할 수 있는 수준이어야 합니다.",
+    "bundles": [
+      {
+        "key": "spec",
+        "ids": ["remote-web-survey"],
+        "brief": "목표: 원격 브라우저 클라이언트를 완성하는 데 남은 일을 사양 문서로 만듭니다.\n문서에 들어갈 것:\n1. 원본의 원격 범위: 브라우저 클라이언트가 할 수 있는 일을 영역별(shell, editor, explorer-search, git, terminal-agent, settings, commands-ui, preview)로 정리합니다. 근거는 허용·거부 명령 표와 원본 TS 의 원격 분기입니다(원격에서 숨기거나 막는 UI 포함). 허용 명령 수와 영역별 분포를 표로 적습니다.\n2. native 서버 쪽 현황: native 앱의 원격 접속 서버(로그인, 세션, WebSocket, 명령 dispatch, 정적 자산 catalog)가 어디까지 구현·검사돼 있는지(파일과 검사 이름), 자산이 없을 때의 동작.\n3. remote-web crate 현황: 24개 파일 각각이 무엇을 하는지, 원본 범위의 어느 영역을 덮는지, 무엇이 비어 있는지. 데스크톱과 공유하는 UI crate(native/taide-native-ui)의 어떤 surface trait·위젯을 이미 쓰고 있고 어떤 것을 더 연결해야 하는지.\n4. 빠진 것 목록: 영역별로 '연결만 하면 되는 것', '원격 전송 구현이 필요한 것', '브라우저 제약으로 원본도 막는 것(구현 대상 아님)'을 나눕니다.\n5. 제품 진입점과 자산 생성: cdylib·wasm_bindgen start·index.html 을 어디에 둘지(동결 crate 안 또는 바깥 wrapper crate), wasm-bindgen CLI 를 lock 의 wasm-bindgen 버전과 맞춰 들여오는 방법(저장소 도구로 고정하는 방식, 네트워크 필요 여부), Contents/Resources/remote-public 과 bundle-manifest.json(형식 taide-rust-remote-v1) 생성 절차, scripts/package-native.ts 의 REMOTE_PUBLIC_PENDING 을 실패 단계로 바꾸는 지점. 안이 여럿이면 원본에 가장 가깝고 유지가 쉬운 안을 추천안으로 먼저 적고 나머지를 기각 이유와 함께 적습니다.\n6. 작업 분해: 구현 lane 과 묶음 목록(묶음마다 대상 파일, 완료 조건, 검사 방법, 선행 묶음), 같은 파일을 고쳐 동시에 못 도는 묶음 표시, 묶음 크기(작음·중간·큼)와 근거.\n7. 동결 해제 조건과 위험: Cargo.lock 변화 여부, UI crate 공개 API 변경이 데스크톱에 주는 영향, 브라우저 실기가 필요한 항목.\n8. 결정이 필요한 것: 질문과 선택지, 추천안.\n검증: 문서의 파일·함수·검사 이름이 실제로 있는지 rg 로 다시 확인합니다. cargo 는 remote-web 의 기존 check·test 를 한 번씩만 실행해 현재 상태(통과 수)를 문서에 적습니다."
+      }
+    ]
+  }
+}
