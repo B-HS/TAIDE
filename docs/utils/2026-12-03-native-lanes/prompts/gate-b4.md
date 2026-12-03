@@ -4,7 +4,7 @@
 
 Workflow 도구가 없는 실행 환경에서도 같은 lane을 그대로 돌릴 수 있게, 작업자에게 주는 지시문을 단계 순서대로 적었습니다. 절차는 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다.
 
-- 기준 커밋: `BASE_COMMIT`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/gate-b4`(브랜치 `lane/gate-b4`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`.
+- 기준 커밋: `b70895cc`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/gate-b4`(브랜치 `lane/gate-b4`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`.
 - 단계마다 새 작업자 세션 하나를 worktree 에서 실행하고, 아래 지시문 전체를 그대로 줍니다. 구현 묶음은 적힌 순서대로 하나씩 합니다(동시에 돌리지 않음).
 - 리뷰 단계 지시문의 "작업자 요약" JSON 과 수정 단계 지시문의 "차단"·"과대 판정"·"비차단" JSON 은 자리표시자입니다. 앞 단계가 실제로 돌려준 값으로 바꿔 넣습니다.
 - 수정 단계는 리뷰의 verdict 가 "needs-fix"이거나 statusOverclaims 가 비어 있지 않을 때만 실행합니다.
@@ -254,7 +254,7 @@ QA 묶음키는 "fixtures-verdict" 입니다.
 
 ````text
 당신은 TAIDE Rust-native 전환 "gate-b4" lane 의 읽기 전용 리뷰어입니다. 한국어. 파일 수정·git 상태 변경·cargo 실행 금지(Read·Grep·Glob 과 git -C /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4 diff/show/log/status 한 줄 명령만).
-대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4 의 기준 커밋 BASE_COMMIT 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4 diff BASE_COMMIT --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4 status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4/docs/handoff/native-completion/30-pending-permissions.md.
+대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4 의 기준 커밋 b70895cc 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4 diff b70895cc --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4 status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/gate-b4/docs/handoff/native-completion/30-pending-permissions.md.
 lane 지시(메인 채택 결정 포함): # 이 lane 의 공통 배경 (2026-12-03, 아래 경로는 이 lane worktree 기준 상대 경로)
 배치 31 의 출시 전 게이트 작업입니다. 기능 변화가 없으므로 기능표 행은 바꾸지 않습니다(대응표·영역 문서 갱신 없음, 반환의 idStatus 에는 id 를 배치 항목 이름으로 적음). 결과는 QA 문서 하나에 쓰고 docs/handoff/native-completion/20-gates-31-33.md 의 해당 절 끝에 "갱신(2026-12-03)" 한 줄을 덧붙입니다.
 

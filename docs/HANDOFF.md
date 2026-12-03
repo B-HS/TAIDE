@@ -2,8 +2,8 @@
 
 > 최종 갱신일: 2026-12-04 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `bf881429`(병합 `46301320`, 게이트 로그 `gate-1204c`). 그 뒤 커밋은 문서뿐입니다.
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"(역할, 모델 선택 기준, lane 절차, 결과를 받아들이는 기준, 지시문 쓰는 법)는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
-> 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". clippy-native를 마감한 뒤 같은 날 followups-5 lane까지 진행해 마감했습니다(3.2절). gate-b4와 원격 클라이언트 lane은 지시문만 준비돼 있고, 이어서 gate-b4를 시작합니다. clippy-native는 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했고, 이번 세션에서 게이트·푸시·회수까지 마쳤습니다.
-> 마감 시점(2026-12-04): followups-5는 리뷰 pass(차단 0) 뒤 병합(`bf881429`, 병합 `46301320`)했고, 게이트 `gate-1204c`가 21단계 모두 0으로 통과했습니다(앱 1746·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481, clippy 7·fmt 5 포함). 푸시(`2a259846..46301320`)와 회수(worktree·브랜치·target 23.7GiB)를 마쳤고 진행 중인 lane은 없습니다. terminal-agent-79는 굵기 합성 미확인으로 partial 유지, 나머지 대상 행은 complete입니다. 다음은 gate-b4입니다.
+> 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". clippy-native를 마감한 뒤 같은 날 followups-5 lane까지 진행해 마감했습니다(3.2절). gate-b4를 2026-12-04에 시작했고, 원격 클라이언트 lane은 지시문만 준비돼 있습니다. clippy-native는 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했고, 이번 세션에서 게이트·푸시·회수까지 마쳤습니다.
+> 마감 시점(2026-12-04): followups-5는 리뷰 pass(차단 0) 뒤 병합(`bf881429`, 병합 `46301320`)했고, 게이트 `gate-1204c`가 21단계 모두 0으로 통과했습니다(앱 1746·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481, clippy 7·fmt 5 포함). 푸시(`2a259846..46301320`)와 회수(worktree·브랜치·target 23.7GiB)를 마쳤습니다. terminal-agent-79는 굵기 합성 미확인으로 partial 유지, 나머지 대상 행은 complete입니다. 이어진 gate-b4 lane을 2026-12-04에 시작했습니다(3.2절).
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -53,9 +53,15 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 마지막 게이트(`bf881429`, 병합 `46301320`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204c`): 앱 1746·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, clippy 7단계와 fmt 5단계, remote-web Wasm check 통과. 기능표는 complete 587/591(partial 4: terminal-agent-19·terminal-agent-79·preview-14·preview-15)로 변동 없음. 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings`는 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경은 없습니다. `bun run lint`(오류 0)·`format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
 
-### 3.2 진행 중
+### 3.2 진행 중 (gate-b4 lane 1개, 기준 커밋 `b70895cc`)
 
-없음. followups-5는 2026-12-04에 마감했습니다. lane 커밋 `bf881429`, 병합 `46301320`, 게이트 `gate-1204c` 21단계 모두 0(앱 1746·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481, clippy 7·fmt 5 포함), 리뷰 pass(차단 0), 푸시, worktree·브랜치·target(23.7GiB) 회수 완료. terminal-agent-79는 굵기 합성 미확인으로 partial 유지, 나머지 대상 행은 complete. 비차단 리뷰 항목은 `docs/quality-assurance/2026-12-04-native-lane-followups-5-review.md`에 테스트 부채로 남겼습니다.
+| lane | 내용 | 지시문 / 작업자 지시문 전문 | 실행 |
+| --- | --- | --- | --- |
+| gate-b4 | 31-B4 자동 부분: 프레임 지연 기록기, 로컬 span·counter, fixture·판정 script, 측정 절차 문서. 묶음 3개(latency-recorder, local-spans, fixtures-verdict) | `docs/utils/2026-12-03-native-lanes/gate-b4.json` / `prompts/gate-b4.md` | 구현 opus·xhigh, 리뷰 sonnet·xhigh. 첫 묶음 실행 |
+
+- worktree `/Users/hyunseokbyun/development/TAIDE-lanes/gate-b4`(브랜치 `lane/gate-b4`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`. 기준 `b70895cc`, worktree 깨끗.
+- 실행 순서: latency-recorder → local-spans → fixtures-verdict → 리뷰(다른 모델) → 필요 시 수정. 각 단계 지시문 전문은 `prompts/gate-b4.md`.
+- 완료 뒤 메인이 lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트(`gate-1204d`부터) → 푸시 → 회수. 이 lane이 끝나도 31-B4는 측정·판정(사용자 실기)이 남습니다.
 
 새 lane을 시작하는 방법은 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다. 요약:
 

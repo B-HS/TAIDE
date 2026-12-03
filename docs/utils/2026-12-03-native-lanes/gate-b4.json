@@ -1,6 +1,6 @@
 {
   "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/gate-common-note.md",
-  "base": "BASE_COMMIT",
+  "base": "b70895cc",
   "date": "2026-12-03",
   "lanes": ["gate-b4"],
   "lane": {
