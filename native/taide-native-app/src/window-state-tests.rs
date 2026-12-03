@@ -1,6 +1,9 @@
 use super::*;
 
-const INITIAL_SIZE: [f32; 2] = [1400.0, 900.0];
+const TAURI_SIZE: [f32; 2] = [1400.0, 900.0];
+const TAURI_MIN_SIZE: [f32; 2] = [720.0, 480.0];
+const TAURI_TITLE: &str = "TAIDE";
+const TAURI_BACKGROUND: &str = "#1e1e2e";
 const MOVED_SIZE: [f32; 2] = [1100.0, 760.0];
 const MAXIMIZED_SIZE: [f32; 2] = [1728.0, 1080.0];
 const ZOOM: f32 = 1.25;
@@ -65,6 +68,38 @@ fn placed_info(size: [f32; 2], origin: [f32; 2]) -> egui::ViewportInfo {
 
 fn default_builder() -> egui::ViewportBuilder {
     egui::ViewportBuilder::default().with_inner_size(INITIAL_SIZE)
+}
+
+#[test]
+fn 주_창_기본값은_원본_tauri_창의_크기_최소크기_제목_배경색과_overlay_제목줄을_쓴다() {
+    let builder = main_viewport_defaults();
+    assert_eq!(
+        builder.inner_size,
+        Some(egui::vec2(TAURI_SIZE[0], TAURI_SIZE[1]))
+    );
+    assert_eq!(
+        builder.min_inner_size,
+        Some(egui::vec2(TAURI_MIN_SIZE[0], TAURI_MIN_SIZE[1]))
+    );
+    assert_eq!(builder.title.as_deref(), Some(TAURI_TITLE));
+    assert_eq!(WINDOW_TITLE, TAURI_TITLE);
+    assert_eq!(builder.fullsize_content_view, Some(true));
+    assert_eq!(builder.title_shown, Some(false));
+    assert_eq!(builder.titlebar_shown, Some(false));
+    assert_eq!(
+        Some(BACKGROUND_COLOR),
+        egui::Color32::from_hex(TAURI_BACKGROUND).ok()
+    );
+    let restored = saved_at(MOVED_ORIGIN).apply(builder, &[PRIMARY]);
+    assert_eq!(
+        restored.inner_size,
+        Some(egui::vec2(MOVED_SIZE[0], MOVED_SIZE[1]))
+    );
+    assert_eq!(
+        restored.min_inner_size,
+        Some(egui::vec2(TAURI_MIN_SIZE[0], TAURI_MIN_SIZE[1]))
+    );
+    assert_eq!(restored.title.as_deref(), Some(TAURI_TITLE));
 }
 
 fn saved_at(origin: [f32; 2]) -> WindowState {

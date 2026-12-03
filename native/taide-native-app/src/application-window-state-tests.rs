@@ -564,3 +564,25 @@ fn 실제_app은_editor_영역이_프로젝트를_보일_때_열린_탭_밖의_�
     assert_eq!(mirrored(&alpha).len(), kept.len());
     assert_eq!(untitled_mirrored(&alpha).len(), 2);
 }
+
+#[test]
+fn 실제_app은_셸이_그리지_않은_창_배경을_원본_backgroundcolor로_지운다() {
+    const TAURI_BACKGROUND: &str = "#1e1e2e";
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir().join(format!(
+            "taide-native-window-background-{}",
+            ProjectId::new()
+        )),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    launch(&mut fixture, isolated_state(data));
+    let application = fixture.application.as_ref().unwrap();
+    let expected = egui::Color32::from_hex(TAURI_BACKGROUND)
+        .unwrap()
+        .to_normalized_gamma_f32();
+    for visuals in [egui::Visuals::dark(), egui::Visuals::light()] {
+        assert_eq!(eframe::App::clear_color(application, &visuals), expected);
+    }
+}

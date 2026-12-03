@@ -46,6 +46,7 @@ pub enum Lucide {
     RotateCcw,
     Scissors,
     Search,
+    Settings,
     Sparkles,
     SquareDashedMousePointer,
     SquareTerminal,
@@ -62,7 +63,7 @@ pub enum Lucide {
 }
 
 impl Lucide {
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 47] = [
         Self::AppWindow,
         Self::ArrowLeftToLine,
         Self::ChevronLeft,
@@ -96,6 +97,7 @@ impl Lucide {
         Self::RotateCcw,
         Self::Scissors,
         Self::Search,
+        Self::Settings,
         Self::Sparkles,
         Self::SquareDashedMousePointer,
         Self::SquareTerminal,
@@ -190,6 +192,9 @@ impl Lucide {
             }
             Self::Scissors => include_bytes!("../../taide-native-app/resources/icons/scissors.svg"),
             Self::Search => include_bytes!("../../taide-native-app/resources/icons/search.svg"),
+            Self::Settings => {
+                include_bytes!("../../taide-native-app/resources/icons/settings.svg")
+            }
             Self::Sparkles => include_bytes!("../../taide-native-app/resources/icons/sparkles.svg"),
             Self::SquareDashedMousePointer => include_bytes!(
                 "../../taide-native-app/resources/icons/square-dashed-mouse-pointer.svg"

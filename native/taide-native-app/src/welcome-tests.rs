@@ -114,6 +114,57 @@ async fn welcome_최근목록은_자기를_제외하고_상한과_root누락과_
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+#[test]
+fn rail_추가메뉴_최근목록은_열린_프로젝트를_빼고_원본_순서로_10개까지_4코드포인트_표시라벨을_쓴다()
+{
+    const LONG_LABEL: &str = "  가나다라마  ";
+    const CLAMPED_LABEL: &str = "가나다라";
+    const BLANK_LABEL: &str = "   ";
+    const EXTRA_PROJECTS: usize = 4;
+    let root = std::env::temp_dir().join("taide-welcome-rail-synthetic");
+    let mut projects = (0..RECENT_MENU_LIMIT + EXTRA_PROJECTS)
+        .map(|index| project(index, &root, false))
+        .collect::<Vec<_>>();
+    projects[1].display.label = Some(LONG_LABEL.into());
+    projects[2].display.label = Some(BLANK_LABEL.into());
+    projects[3].root_missing = true;
+    let open = [&projects[0], &projects[4]].map(|project| taide_model::project::ProjectRef {
+        id: project.id.clone(),
+        root: project.root.clone(),
+        name: project.name.clone(),
+        display: Default::default(),
+        root_missing: false,
+    });
+    let mut state = State::default();
+    assert!(
+        state.rail(&open).is_empty(),
+        "nothing before the first load"
+    );
+    state.recent = Some(Ok(Arc::new(projects.clone())));
+
+    let rows = state.rail(&open);
+    let expected = projects
+        .iter()
+        .filter(|candidate| open.iter().all(|project| project.id != candidate.id))
+        .take(RECENT_MENU_LIMIT)
+        .map(|candidate| candidate.id.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), RECENT_MENU_LIMIT);
+    assert_eq!(
+        rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(rows[0].name, CLAMPED_LABEL);
+    assert_eq!(rows[1].name, projects[2].name);
+    assert_eq!(rows[2].name, projects[3].name);
+    assert!(rows[2].root_missing);
+    assert!(rows.iter().all(|row| row.root == root.to_string_lossy()));
+    assert!(rows[3..].iter().all(|row| !row.root_missing));
+
+    state.recent = Some(Err(()));
+    assert!(state.rail(&open).is_empty(), "a failed load offers no rows");
+}
+
 #[tokio::test]
 async fn welcome_invalidate는_진행중_조회_결과를_버리고_같은_snapshot에서도_다시_조회한다() {
     let directory = std::env::temp_dir().join(format!("taide-welcome-{}", ProjectId::new()));

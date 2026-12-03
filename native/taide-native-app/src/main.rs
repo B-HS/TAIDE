@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use eframe::egui;
 use taide_native_app::application::NativeApplication;
 use taide_native_app::bootstrap::{Launch, product_data_dir, product_log_dir, restore};
 use taide_native_app::file_log;
@@ -9,10 +8,6 @@ use taide_native_app::file_log;
 use taide_native_app::single_instance;
 use taide_native_app::window_state;
 use taide_runtime::TaskSupervisor;
-
-const INITIAL_SIZE: [f32; 2] = [1400.0, 900.0];
-const MINIMUM_SIZE: [f32; 2] = [720.0, 480.0];
-const WINDOW_TITLE: &str = "TAIDE";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     taide_native_app::stderr_log::install();
@@ -69,12 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tasks = TaskSupervisor::new(runtime.handle().clone());
     let (state, warnings) = runtime.block_on(restore(config, &tasks))?;
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size(INITIAL_SIZE)
-            .with_min_inner_size(MINIMUM_SIZE)
-            .with_fullsize_content_view(true)
-            .with_title_shown(false)
-            .with_titlebar_shown(false),
+        viewport: window_state::main_viewport_defaults(),
         window_builder: Some(window_builder),
         ..Default::default()
     };
@@ -83,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let event_loop =
         winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
     let application = eframe::create_native(
-        WINDOW_TITLE,
+        window_state::WINDOW_TITLE,
         options,
         Box::new(move |context| {
             let application = NativeApplication::for_launch(

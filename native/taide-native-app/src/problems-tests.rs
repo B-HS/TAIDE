@@ -2559,3 +2559,92 @@ fn native_untitled_문제_행은_실제_문서_키와_제목으로_표시하고_
     assert_eq!(selected.revision, snapshot.revision);
     assert_eq!((selected.line, selected.column), (1, 1));
 }
+
+#[test]
+fn problems_상태_버튼은_오류만_센_숫자를_오류가_있을때만_오류색으로_그리고_누르면_그_slot을_눌림으로_토글한다()
+ {
+    const ERROR_COUNT: usize = 3;
+    const WARNING_COUNT: usize = 2;
+    let (appearance, locale) = batch_appearance_locale();
+    let label = crate::presentation::message(&locale, "problems.toggleAriaLabel", &[]);
+    let mut published = vec![Diagnostic::default(); ERROR_COUNT];
+    published.extend(vec![
+        Diagnostic {
+            severity: Some(DiagnosticSeverity::WARNING),
+            ..Default::default()
+        };
+        WARNING_COUNT
+    ]);
+    let cases = [
+        (
+            batch_store_diagnostics(Path::new("/synthetic/status-count.rs"), published),
+            ERROR_COUNT,
+            appearance.severities[diagnostics::ERROR],
+        ),
+        (Store::default(), 0, appearance.muted),
+    ];
+    for (store, count, color) in cases {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let slot = ShellSlotId::new();
+        let mut views = Views::new("en-US").unwrap();
+        let frame = |views: &mut Views, events| {
+            let mut output = context.run_ui(input(events), |ui| {
+                views
+                    .show_status(ui, Some(&slot), &store, &locale, &appearance)
+                    .unwrap();
+            });
+            output.textures_delta.clear();
+            output
+        };
+        let button = |output: &egui::FullOutput| {
+            output
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .find_map(|(_, node)| {
+                    (node.label() == Some(label.as_str())).then(|| {
+                        let bounds = node.bounds().unwrap();
+                        (
+                            Rect::from_min_max(
+                                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                            ),
+                            node.toggled(),
+                        )
+                    })
+                })
+                .unwrap()
+        };
+        let output = frame(&mut views, Vec::new());
+        let painted = output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == count.to_string() => Some(text),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{count}: {:?}", texts(&output)));
+        assert_eq!(painted.fallback_color, color, "{count}");
+        let pressed = |is_open: bool| {
+            Some(if is_open {
+                egui::accesskit::Toggled::True
+            } else {
+                egui::accesskit::Toggled::False
+            })
+        };
+        let (rect, toggled) = button(&output);
+        assert_eq!(toggled, pressed(false));
+        assert!(rect.contains(painted.visual_bounding_rect().center()));
+        for is_open in [true, false] {
+            frame(&mut views, pointer(rect.center(), true));
+            frame(&mut views, pointer(rect.center(), false));
+            assert_eq!(views.is_open(&slot), is_open, "{count}");
+            let output = frame(&mut views, Vec::new());
+            assert_eq!(button(&output).1, pressed(is_open), "{count}");
+        }
+    }
+}

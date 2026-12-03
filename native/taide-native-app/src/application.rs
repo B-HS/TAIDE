@@ -652,6 +652,7 @@ impl NativeApplication {
                 notifications: Default::default(),
                 ide_sync: Default::default(),
                 main_window_zoomed: None,
+                project_path_picker: Arc::new(crate::file_dialogs::pick_project_path),
             },
             mirror_sweeps: crate::mirror_sweep::MirrorSweeps::default(),
             commands_state: domains::commands::State {
@@ -1400,6 +1401,10 @@ impl eframe::App for NativeApplication {
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.frame_ui(ui, frame);
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        crate::window_state::BACKGROUND_COLOR.to_normalized_gamma_f32()
     }
 
     fn on_exit(&mut self) {

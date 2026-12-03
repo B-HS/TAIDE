@@ -80,6 +80,10 @@
 
 상태별 수: partial 9.
 
+- 갱신(2026-12-03): 배치 31-B1 재감사가 이 표에 없던 shell 행을 partial로 내렸습니다(`docs/quality-assurance/2026-12-03-native-gate-b1-matrix-audit.md`). audit-shell lane 묶음 shell-a가 shell-2·11·17·29·40·42·43을 검사·구현 보강으로 complete로 되돌리고 shell-37·38·39·46·49 비고를 정정했습니다(`docs/quality-assurance/2026-12-03-native-lane-audit-shell-shell-a.md`). 이 묶음에서 바뀐 공용 지점: OS 폴더·파일 대화상자는 `shell_state.project_path_picker`(`file_dialogs::ProjectPathPicker`) 주입 포트를 거치고, 창 기본값은 `window_state::main_viewport_defaults()`입니다.
+- 갱신(2026-12-03): audit-shell 묶음 shell-b가 shell-50·51·62·63·71·72·74·76·77·80·99를 검사 보강으로 complete로 되돌렸습니다(`docs/quality-assurance/2026-12-03-native-lane-audit-shell-shell-b.md`). 그 과정에서 원본과 달라 고친 것: 제목줄 글자 영역의 가운데 8px 여백(`px-2`), 이미 포커스된 pane을 누를 때의 `FocusPane` 재요청 제거, 탭 208px 최대폭·탭 hover로 dirty 점 → ✕·점 8px·lucide Pin/X 12px. shell-57은 partial로 남습니다(남은 것: 원본 탐색기 분리선 끌어 접기·펼치기와 그 기록, `project-shell.tsx` 84-90·142-149). 새 실제 App 검사 파일은 `APP/application-shell-layout-tests.rs`(선언은 `APP/domains/shell.rs` 끝, `shell_layout_tests`)이고 두 slot·분할 pane fixture `two_slots`와 snapshot 대기 `settle`이 있습니다.
+- 갱신(2026-12-03): lane 리뷰 반영(shell-b QA 6절). 탭은 원본 `tab-item.tsx`처럼 탭 전체가 왼쪽·가운데·오른쪽 클릭에 반응합니다(`tab_face`의 클릭 면 `tab-surface`). 탭 글자·점·글리프는 원본 토큰 `tabBar.tabActiveForeground`·`tabInactiveForeground`·`previewForeground`·`dirtyDot`(`ShellColors`의 새 4필드, 테마에 없으면 `ROOT_DEFAULT_COLORS`의 원본 :root 값)과 IconButton 색을 씁니다. 남은 탭 배치 차이(`px-3`, 닫기 `ml-auto`, `gap-1.5`, 탭 사이 `border-r`)와 shell-57 탐색기 접기 분리선은 후속 범위입니다.
+
 ### 1.2 현재 구현 위치(crate·모듈·심볼)
 
 - 앱 crate `native/taide-native-app`(edition 2024, `ROOT/native/taide-native-app/Cargo.toml` 1~5행)
