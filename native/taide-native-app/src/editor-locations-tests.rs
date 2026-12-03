@@ -1408,7 +1408,7 @@ fn 실제_preview_그리기_panic은_그_pass의_그리기_출력을_버리고_�
         inject_paint_panic_at(&context, Region::EditorArea, instance, point);
         let (commands, changed, focus_targets, shown_lines) = frame(
             vec![Event::Text(TYPED.into())],
-            Some(JoinedBoundary { instance }),
+            Some(JoinedBoundary::editor_area(instance)),
             &mut state,
             &mut store,
         );

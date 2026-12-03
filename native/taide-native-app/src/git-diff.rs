@@ -90,6 +90,7 @@ impl Appearance {
                 viewport: color("scrollbar.thumb")?,
                 viewport_hover: color("scrollbar.thumbHover")?,
                 editor_shadow: color("app.shadow")?,
+                message: crate::editor_code_actions_controller::colors(theme)?.into(),
             },
             background: color("editor.background")?,
             error: color("statusIndicator.error")?,

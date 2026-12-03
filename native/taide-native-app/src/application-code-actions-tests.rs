@@ -782,30 +782,22 @@ fn 실제_app의_빈_미지원_수정은_커서_안내와_escape_후_본문_입�
                 .editor_code_actions
                 .state
                 .message(&application.store, view)
-                .is_some_and(|message| message.text == "No code actions available")
+                == Some("No code actions available")
         });
         paint(application, context, Vec::new());
         paint(application, context, Vec::new());
-        let token = application
-            .editor_code_actions
-            .state
-            .request()
-            .unwrap()
-            .token;
-        let id = application
-            .editor_keymap_targets
-            .iter()
-            .find_map(|((viewport, id), (source, _))| {
-                (*viewport == context.viewport_id() && *source == view).then_some(*id)
-            })
-            .unwrap();
-        assert!(
-            context
-                .read_response(taide_native_ui::editor_code_actions::message_id(
-                    id,
-                    token.as_u128()
-                ))
-                .is_some()
+        assert_eq!(
+            application.editor_state.message.visible_text(view),
+            Some("No code actions available")
+        );
+        assert!(application.editor_state.message.painted(view).is_some());
+        assert_eq!(
+            application
+                .editor_code_actions
+                .state
+                .message(&application.store, view),
+            None,
+            "안내는 편집기 말풍선 하나로 넘어갑니다"
         );
         assert_eq!(
             application
@@ -822,13 +814,7 @@ fn 실제_app의_빈_미지원_수정은_커서_안내와_escape_후_본문_입�
             context,
             key(egui::Key::Escape, egui::Modifiers::NONE),
         );
-        assert!(
-            application
-                .editor_code_actions
-                .state
-                .message(&application.store, view)
-                .is_none()
-        );
+        assert_eq!(application.editor_state.message.visible_text(view), None);
         paint(application, context, vec![egui::Event::Text("x".into())]);
         assert_eq!(
             application
@@ -871,22 +857,20 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
                 .editor_code_actions
                 .state
                 .message(&application.store, view)
-                .is_some_and(|message| message.text == "Unavailable here")
+                == Some("Unavailable here")
         },
     );
     paint(application, context, Vec::new());
+    assert_eq!(
+        application.editor_state.message.visible_text(view),
+        Some("Unavailable here")
+    );
     paint(
         application,
         context,
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
-    assert!(
-        application
-            .editor_code_actions
-            .state
-            .message(&application.store, view)
-            .is_none()
-    );
+    assert_eq!(application.editor_state.message.visible_text(view), None);
     paint(
         application,
         context,
@@ -960,22 +944,31 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
                 .editor_code_actions
                 .state
                 .message(&application.store, preview)
-                .is_some_and(|message| message.text == "Unavailable here")
+                == Some("Unavailable here")
         },
     );
     paint(application, context, Vec::new());
     paint(application, context, Vec::new());
+    assert_eq!(
+        application.editor_locations.messages.visible_text(preview),
+        Some("Unavailable here")
+    );
+    assert_eq!(application.editor_state.message.visible_text(view), None);
+    assert!(
+        application
+            .editor_locations
+            .messages
+            .painted(preview)
+            .is_some()
+    );
     paint(
         application,
         context,
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
-    assert!(
-        application
-            .editor_code_actions
-            .state
-            .message(&application.store, preview)
-            .is_none()
+    assert_eq!(
+        application.editor_locations.messages.visible_text(preview),
+        None
     );
     assert!(application.editor_locations.current(view).unwrap().shown);
     let selections = &application.store.views().get(preview).unwrap().selection;
@@ -1346,6 +1339,93 @@ fn 실제_app의_빈_자동_응답은_반복하지_않고_문서_변경_후에�
                 .listed(&application.store, view)
                 .is_some_and(|(request, actions, _)| request.token != token && actions.is_empty())
         },
+    );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_app의_수동_수정을_다시_요청하면_이전_안내_말풍선을_바로_닫고_응답의_안내로_다시_연다() {
+    let unavailable = "No code actions available";
+    let mut fixture = fixture("--native-code-actions-null");
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let document = application.files[&fixture.path].id;
+    let view = application
+        .store
+        .views()
+        .for_document(document)
+        .find(|view| view.key.tab == fixture.tab)
+        .unwrap()
+        .id;
+    focus(application, context, view);
+    let quick_fix = key(
+        egui::Key::Period,
+        egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND,
+    );
+    paint(application, context, quick_fix.clone());
+    wait(application, context, "first-message", |application| {
+        application
+            .editor_code_actions
+            .state
+            .message(&application.store, view)
+            == Some(unavailable)
+    });
+    paint(application, context, Vec::new());
+    assert_eq!(
+        application.editor_state.message.visible_text(view),
+        Some(unavailable)
+    );
+    let first = application
+        .editor_code_actions
+        .state
+        .request()
+        .unwrap()
+        .token;
+
+    paint(application, context, quick_fix);
+    wait(
+        application,
+        context,
+        "closed-before-response",
+        |application| {
+            application
+                .editor_state
+                .message
+                .visible_text(view)
+                .is_none()
+        },
+    );
+    assert!(
+        application.editor_state.message.painted(view).is_some(),
+        "닫힌 말풍선은 사라지는 전환을 그립니다"
+    );
+    wait(application, context, "second-message", |application| {
+        application
+            .editor_code_actions
+            .state
+            .request()
+            .is_some_and(|request| request.token != first)
+            && application
+                .editor_code_actions
+                .state
+                .message(&application.store, view)
+                == Some(unavailable)
+    });
+    paint(application, context, Vec::new());
+    assert_eq!(
+        application.editor_state.message.visible_text(view),
+        Some(unavailable)
+    );
+    assert_eq!(
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string(),
+        TEXT
     );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);

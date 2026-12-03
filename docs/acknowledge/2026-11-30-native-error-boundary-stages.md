@@ -33,3 +33,4 @@ native(egui)는 그리는 중에 공유 상태(`EditorStore`의 문서·undo, PT
 
 - 끝난 범위와 남은 3곳(Diff·ClaudeDiff와 파일 이력 diff 본문, 텍스트 편집기 peek·popup 그리기, 텍스트 편집기 주변 chrome)은 `docs/quality-assurance/2026-12-01-native-lane-boundary-2-root-overlays-verdict.md` 7절에 있습니다.
 - 실기에서 fallback을 보는 수단: `inspection` 빌드 + `TAIDE_NATIVE_PAINT_PANIC`(`./start.sh --fallback <영역>`).
+- 갱신(2026-12-03): 위 남은 3곳은 2026-12-03 wave(boundary-popups·boundary-chrome·boundary-diff lane과 boundary-4 1/2)에서 모두 경계 안으로 옮겨졌고 shell-12·commands-ui-82는 complete입니다. 여러 편집기가 한 표면의 조각인 diff는 side 편집기의 view 쓰기도 모든 조각이 끝난 뒤 적용합니다(결정 1의 적용 단계). 최종 조사 표는 `docs/quality-assurance/2026-12-03-native-lane-boundary-4-leftovers-verdict.md` 3절입니다.

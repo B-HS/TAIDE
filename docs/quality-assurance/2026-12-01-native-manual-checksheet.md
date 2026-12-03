@@ -391,7 +391,7 @@ Tauri로 되돌리는 절차는 위 QA 문서 7절에 있습니다.
 
 fallback 화면의 구성은 영역 이름, "문제가 발생했습니다."(`errorBoundary.description`), 개발 빌드의 stack, "다시 시도" 버튼입니다(`crates/taide-locale/resources/locales/ko.json` 227~233행). 한 번 실행에 한 번만 일어나므로 다시 보려면 앱을 다시 실행합니다. 설치된 TAIDE(Tauri) 앱에는 fallback을 일으킬 수단이 없어 비교 캡처는 없어도 됩니다(31-B3 표 "픽셀 ErrorBoundary fallback").
 
-- [ ] R-1 `./start.sh --fallback editorArea --log R /private/tmp/taide-checksheet/project` → 터미널 탭이나 설정 탭을 열면 그 pane 자리에만 "에디터" fallback이 보이고 탐색기·상태 표시줄·다른 pane은 그대로임. "다시 시도"를 누르면 탭 내용이 돌아옴. 터미널이었다면 세션이 살아 있어 이전 출력이 그대로 보임. (텍스트 편집기 본문과 Diff 탭은 이 값으로 일어나지 않습니다.)
+- [ ] R-1 `./start.sh --fallback editorArea --log R /private/tmp/taide-checksheet/project` → 처음 그려지는 탭 내용(복원된 탭이 있으면 실행 직후, 없으면 처음 연 탭: 텍스트 편집기·터미널·설정·미리보기·Diff·ClaudeDiff 등 모든 종류)의 그 pane 자리에만 "에디터" fallback이 보이고 탐색기·상태 표시줄·다른 pane은 그대로임. "다시 시도"를 누르면 탭 내용이 돌아옴. 텍스트 편집기였다면 브레드크럼·본문이 함께 다시 그려지고 문서 내용은 그대로임. Diff 탭이었다면 같은 diff가 다시 그려짐. 터미널이었다면 세션이 살아 있어 이전 출력이 그대로 보임.
 - [ ] R-2 `./start.sh --fallback editorArea.project --log R /private/tmp/taide-checksheet/project` → 상태 표시줄의 문제 토글로 문제 패널을 열면 그 프로젝트의 편집기 영역 전체(탭 바, pane, 문제 패널)가 "에디터" fallback으로 바뀌고 사이드바와 상태 표시줄은 그대로임. "다시 시도"로 돌아옴.
 - [ ] R-3 `./start.sh --fallback sidebarPanel --log R /private/tmp/taide-checksheet/project` → 실행 직후 탐색기 자리에 "사이드바 패널" fallback, 편집기와 상태 표시줄은 그대로임. "다시 시도"로 탐색기가 돌아옴.
 - [ ] R-4 `./start.sh --fallback statusBar --log R /private/tmp/taide-checksheet/project` → 실행 직후 상태 표시줄 자리에 "상태 표시줄" fallback, 나머지 화면은 그대로임.
@@ -438,6 +438,7 @@ fallback 화면의 구성은 영역 이름, "문제가 발생했습니다."(`err
 - A-5·A-6(shell-9): Clear Recent는 열린 프로젝트를 지우지 않으므로(`crates/taide-project/src/service.rs` 1059~1061행), 열린 상태와 닫은 뒤를 나눠 확인하도록 바꿨습니다. toast 수명 확인은 프로젝트가 없을 때 확실히 뜨는 "먼저 프로젝트를 여세요"(A-7)로 옮기고, A-8에서 `project`를 다시 엽니다. 그래서 A절 번호가 A-1~A-14로 바뀌었습니다(옛 A-6~A-8 → A-9~A-11, 옛 A-10~A-12 → A-12~A-14, 옛 A-9 삭제).
 - K절: Claude Code 프로젝트 hook과 Codex·opencode·pi는 CLI 없는 in-band 명령이고, `/usr/local/bin/taide hook --url …`과 CLI 경고는 Gemini에만 해당함을 코드로 확정해 K절 머리·K-11·K-13·K-15·K-16과 (가)-3을 고쳤습니다. K-13의 "확인 필요"를 지웠습니다.
 - 그 밖: 메뉴 이름 한국어 병기, D-11~D-14의 drop 대상 지정(`drop` 폴더, `project` 안 파일), C-4 비 US 배열, M-3·M-8의 로그아웃 toast, K-1·J-10 실제 문구, D-15 테마 복귀, P-11 백업 선행 조건, P-4 파일 수, P-1 `--bin` 설명.
+- (2026-12-03 boundary-4 lane) R-1: `errorBoundary.editorArea`가 이제 텍스트 편집기 탭과 Diff·ClaudeDiff 탭에서도 처음 그리기에 한 번 panic하므로 "텍스트 편집기 본문과 Diff 탭은 일어나지 않음" 단서를 지우고 처음 그려지는 탭 내용 기준으로 기대 결과를 고쳤습니다(`docs/quality-assurance/2026-12-03-native-lane-boundary-4-leftovers-verdict.md` 4.5절).
 
 ## 결과 회신
 

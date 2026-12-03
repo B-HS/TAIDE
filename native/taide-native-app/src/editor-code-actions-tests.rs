@@ -429,8 +429,7 @@ fn 빈_수동_수정과_단일_비활성_자동적용은_빈_메뉴를_열지_�
             fixture
                 .state
                 .message(&fixture.store, fixture.source)
-                .unwrap()
-                .text,
+                .unwrap(),
             command.unavailable_message()
         );
         assert!(
@@ -455,8 +454,7 @@ fn 빈_수동_수정과_단일_비활성_자동적용은_빈_메뉴를_열지_�
             fixture
                 .state
                 .message(&fixture.store, fixture.source)
-                .unwrap()
-                .text,
+                .unwrap(),
             "Unavailable here"
         );
         assert!(
@@ -505,8 +503,7 @@ fn 공급자가_없어도_수동_수정의_빈_응답을_표시할_수_있다() 
             fixture
                 .state
                 .message(&fixture.store, fixture.source)
-                .unwrap()
-                .text,
+                .unwrap(),
             Command::QuickFix.unavailable_message()
         );
         fixture.state.close(fixture.source, request.token.as_u128());

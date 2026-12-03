@@ -14,7 +14,9 @@ use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_native_ui::intents::git::{ConflictAction, Intent};
 use taide_native_ui::ui_dialog::{self, Variant};
 
-use super::{Command, Key, Parts, SideText, State, Surface, show_surface, take_fresh};
+use super::{
+    Command, Key, Parts, SideText, State, Surface, open_surface, paint_surface, take_fresh_in,
+};
 use crate::application::{AppSurfaces, NativeApplication, WINDOW_LABEL, editor_error};
 use crate::git_cache::Invalidation;
 use crate::git_conflict::{Compare, Resolution};
@@ -27,6 +29,10 @@ const COMPARE_HEIGHT_SHARE: f32 = 0.7;
 /// The compare dialog's widest size (`sm:max-w-4xl`).
 const COMPARE_MAX_WIDTH: f32 = 896.0;
 const SIDES: f32 = 2.0;
+/// The conflict compare dialog's part of a text editor tab's paint, for
+/// `inject_paint_panic_at`.
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const CONFLICT_COMPARE_PAINT_POINT: &str = "gitConflictCompare";
 
 /// One drawn file editor's parts the Git surfaces read (`EditorPane`).
 pub(crate) struct EditorFrame<'f> {
@@ -725,6 +731,37 @@ impl AppSurfaces<'_> {
         };
         let title = presentation::message(self.locale, "git.compareChanges", &[]);
         let close_label = presentation::message(self.locale, "common.close", &[]);
+        let fresh = take_fresh_in(context, owner, fetched_at);
+        let surface = Surface {
+            owner,
+            pane,
+            language_id,
+            sides: [
+                SideText::Read {
+                    text: &diff.sides.original,
+                    fresh,
+                },
+                SideText::Read {
+                    text: &diff.sides.modified,
+                    fresh,
+                },
+            ],
+            hunks: &diff.hunks,
+            inner: &diff.inner,
+            moves: &diff.moves,
+            side_by_side: true,
+            stage_lanes: false,
+            hide_unchanged,
+            show_moves,
+            ignore_trim_whitespace: false,
+        };
+        let opened = open_surface(self.store, &surface)?;
+        let boundary = self.editor_state.editor_area.map(|area| {
+            (
+                taide_native_ui::error_boundary::Region::EditorArea,
+                area.instance,
+            )
+        });
         let parts = Parts {
             store: self.store,
             editor: self.editor,
@@ -745,44 +782,44 @@ impl AppSurfaces<'_> {
             max_width: COMPARE_MAX_WIDTH,
         };
         let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);
-        let shown = ui_dialog::dialog_retained(context, id, &dialog, &tokens, true, |ui, _| {
-            let used = ui.cursor().top() - ui.max_rect().top();
-            let (body, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), (height - used).max(0.0)),
-                egui::Sense::hover(),
-            );
-            let fresh = take_fresh(ui, owner, fetched_at);
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
-            child.set_clip_rect(body.intersect(ui.clip_rect()));
-            show_surface(
-                &mut child,
-                parts,
-                Surface {
-                    owner,
-                    pane,
-                    language_id,
-                    sides: [
-                        SideText::Read {
-                            text: &diff.sides.original,
-                            fresh,
-                        },
-                        SideText::Read {
-                            text: &diff.sides.modified,
-                            fresh,
-                        },
-                    ],
-                    hunks: &diff.hunks,
-                    inner: &diff.inner,
-                    moves: &diff.moves,
-                    side_by_side: true,
-                    stage_lanes: false,
-                    hide_unchanged,
-                    show_moves,
-                    ignore_trim_whitespace: false,
-                },
-                appearance.colors,
-            )
+        let paint = || {
+            ui_dialog::dialog_retained(context, id, &dialog, &tokens, true, |ui, _| {
+                let used = ui.cursor().top() - ui.max_rect().top();
+                let (body, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), (height - used).max(0.0)),
+                    egui::Sense::hover(),
+                );
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
+                child.set_clip_rect(body.intersect(ui.clip_rect()));
+                taide_native_ui::error_boundary::uncaught(|| {
+                    paint_surface(
+                        &mut child,
+                        parts,
+                        &surface,
+                        opened,
+                        appearance.colors,
+                        boundary,
+                    )
+                })
+            })
+        };
+        let Some(boundary) = boundary else {
+            let shown = paint();
+            shown.inner?;
+            return Ok(shown.close);
+        };
+        let shown = taide_native_ui::error_boundary::catch_outside(context, boundary, || {
+            let shown = paint();
+            #[cfg(any(test, feature = "inspection"))]
+            taide_native_ui::error_boundary::paint_point_at(context, CONFLICT_COMPARE_PAINT_POINT);
+            shown
         });
+        let Some(shown) = shown else {
+            return Ok(false);
+        };
+        if taide_native_ui::error_boundary::is_fallback_shown(context, boundary) {
+            return Ok(false);
+        }
         shown.inner?;
         Ok(shown.close)
     }

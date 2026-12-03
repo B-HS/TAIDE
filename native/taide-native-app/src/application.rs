@@ -2042,6 +2042,9 @@ impl NativeApplication {
         if !is_root_shown {
             taide_native_ui::ui_dialog::unmount_undrawn(&context);
         }
+        if self.git_state.editors.is_dialog_unmounted(&context) {
+            taide_native_ui::ui_dialog::unmount_undrawn(&context);
+        }
         self.close_explorer_search_discarded_delete(&explorer_output.discarded_explorers);
         if matches!(self.shell.scope, WindowScope::Main) {
             taide_native_ui::error_boundary::catch_outside(&context, root_boundary, || {
