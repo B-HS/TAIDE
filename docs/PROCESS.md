@@ -21,7 +21,7 @@
 - [x] 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다).
 - [x] 문서 마감: `docs/HANDOFF.md`(진행 중 lane 없음, 미해결 질문 11~14번, 다음 TODO), 체크시트 T절(T-1~T-7), lane 운영 문서 7절, B2 QA의 게이트 표, 인수인계 입구
 
-그 뒤(시작하지 않음. 사용자가 "4개 끝나면 멈춘다"고 정함):
+그 뒤(시작하지 않음. 사용자가 "4개 끝나면 멈춘다"고 정함. 2026-12-03 22:50경의 "계속진행해봐"를 다음 lane 시작으로 해석해 clippy-native·remote-web-survey를 실행하려 했으나 실행 환경의 자동 승인 검사가 거절했고, 만든 빈 worktree는 지웠습니다. 새 lane은 사용자의 명시적인 답을 받은 뒤 시작):
 
 - [ ] clippy-native lane(단독): native clippy 경고 약 300건 정리, 게이트·CI에 clippy 단계. 지시문 `clippy-native.json`의 `base`를 그때의 HEAD로 채워 실행. 결정 `docs/acknowledge/2026-12-03-native-clippy-policy.md`
 - [ ] 31-B2 마무리: clippy lane 뒤에 병합 게이트, 루트 workspace `cargo test --workspace` 전체, 앱 release profile의 경계 검사를 다시 실행하고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과 추가(31-A1 이동 뒤의 게이트와 루트 fmt·clippy는 통과함)
