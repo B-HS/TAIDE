@@ -54,7 +54,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 새 lane을 시작하는 방법은 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다. 요약:
 
-1. 지시문 JSON을 `docs/utils/2026-12-03-native-lanes/<lane>.json`에 쓰고 `base`를 그때의 HEAD로 채웁니다(대기 중인 지시문 `clippy-native.json`, `remote-web-survey.json`, `followups-5.json`이 이미 있고 작업자 지시문 전문도 `prompts/`에 있습니다).
+1. 지시문 JSON을 `docs/utils/2026-12-03-native-lanes/<lane>.json`에 쓰고 `base`를 그때의 HEAD로 채웁니다(대기 중인 지시문 `clippy-native.json`, `remote-web-survey.json`, `followups-5.json`, `gate-b4.json`이 이미 있고 작업자 지시문 전문도 `prompts/`에 있습니다).
 2. `git worktree add /Users/hyunseokbyun/development/TAIDE-lanes/<lane> -b lane/<lane> <base>`로 worktree를 만듭니다. cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`입니다.
 3. `bun docs/utils/2026-12-03-native-lane-script.ts <지시문.json> docs/utils/2026-12-03-native-lanes/target/<lane>.js --prompts docs/utils/2026-12-03-native-lanes/prompts/<lane>.md`로 실행 script와 작업자 지시문 전문을 만듭니다.
 4. Claude Code에서는 `Workflow({scriptPath})`로, 다른 실행 환경에서는 `prompts/<lane>.md`의 단계를 순서대로(구현 → 리뷰 → 수정) 실행합니다.
@@ -67,9 +67,10 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | native clippy 경고 약 300건 | 다음 작업. 단독 lane으로 실행(파일을 넓게 고쳐 다른 lane과 겹침). 지시문 `clippy-native.json`의 `base`만 채우면 됨, 결정 `docs/acknowledge/2026-12-03-native-clippy-policy.md` |
 | 31-B2 마무리 | native clippy 정리와 게이트·CI 편입(clippy lane), 그 병합 뒤의 병합 게이트 한 번, CI `native` job 첫 실행 확인만 남음. 최종 구조에서의 재실행은 끝남(`gate-1203m`·`gate-1203n`: 루트 workspace 전체 2561 통과, remote-web inspection 53, retained 10, release 경계 검사 부하 중 10회 통과. B2 QA 10절) |
 | 31-A1 절차 7 (선택) | `background_tick`·`frame_ui`·`show_window`의 편집기 전용 구간을 `tick_editor_*`·`show_editor_*`로 추출. 완료 기준 밖이라 하지 않았고 대상 5곳이 `docs/research/2026-10-28-native-lane-seams.md` 2.7절에 있음. 지시문 `followups-5.json`의 세 번째 묶음 |
+| 31-B4 계측 | keypress → paint·프레임 시간·LSP 응답 → paint·터미널 입력 지연·숨김 pane 다시 그리기 횟수의 계측, 로컬 경로의 기존 span 기록, fixture 생성과 판정 script, 측정 절차 문서. 지시문 `gate-b4.json`(묶음 3개). clippy-native와 followups-5 병합 뒤 실행. 판정 기준은 `docs/acknowledge/2026-12-03-native-perf-gate-criteria.md` |
 | 31-B5 남은 부분 | 의존성 취약점 DB 대조(`cargo audit`·`cargo deny`, 6절 11번), rhwp 상류 대조(6절 12번), wry 권한 거절 실기 |
 | 31-B7 남은 부분 | native → Tauri → native 실제 앱 왕복(체크시트 T-7) |
-| 작은 후속 후보 | 보조 창 탐색기의 끌어 접기(원본은 접힘, native는 최소 폭에서 멈춤), 설정 언어 구역이 첫 적재 실패에 오류 원문을 그림(원본은 빈 목록), 사용자 테마 이름에 `{{name}}`이 있을 때 복제 이름이 두 번 치환됨, terminal-agent-79의 굵기·기울임 합성. 근거는 followups-4 QA 두 문서의 5·6절. 지시문 `followups-5.json`(묶음 3개: shell-settings, terminal-fonts, editor-extract)을 써 두었고 clippy lane 병합 뒤 `base`를 채워 실행 |
+| 작은 후속 후보 | 보조 창 탐색기의 끌어 접기(원본은 접힘, native는 최소 폭에서 멈춤), 설정 언어 구역이 첫 적재 실패에 오류 원문을 그림(원본은 빈 목록), 사용자 테마 이름에 `{{name}}`이 있을 때 복제 이름이 두 번 치환됨, terminal-agent-79의 굵기·기울임 합성. 근거는 followups-4 QA 두 문서의 5·6절. 완성 목록에 focus된 항목이 없을 때의 Tab(원본은 편집기 기본 Tab, native는 AI 제안 수락)도 여기에 넣음. 지시문 `followups-5.json`(묶음 4개: shell-settings, terminal-fonts, completion-tab, editor-extract)을 써 두었고 clippy lane 병합 뒤 `base`를 채워 실행 |
 | 원격 브라우저 클라이언트 | 조사 lane 먼저(`remote-web-survey.json`), 그 사양대로 구현 lane. 결정 `docs/acknowledge/2026-12-03-native-remote-web-plan.md` |
 | 사용자 실기 | 체크시트 `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`(A~N·Q·O·R절, 2026-12-03에 S절·T절과 (다)-0 추가). 결과가 오면 실기 3행과 31-B3·B4 판정, 에이전트 명령 표의 남은 6건 |
 | 서명·공증 | Developer ID 서명, 공증, `release.yml`의 native job. 배치 31 게이트와 실기 결과 뒤 |
@@ -102,6 +103,8 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 미래 version 데이터 파일의 읽기·저장 정책은 원본 v0.3.0과 같게 유지(공용 crate를 바꾸지 않음). 검사 5개가 정책을 고정 | 읽기 전용으로 열고 저장 거부(새 상태와 문구가 필요), native에서만 모르는 필드 보존 | `docs/acknowledge/2026-12-03-native-future-schema-policy.md` |
 | 편집기 상태 이동(31-A1)에서 편집기 밖에서 더 많이 쓰는 필드 11개(`failure_log`, 상태 표시줄 모양, 편집기 색 등)는 루트에 남김 | 편집기 이름이 붙은 필드를 모두 이동(다른 영역이 편집기 상태에 의존하게 됨) | `…-native-lane-structure-a1-editor-state-move.md` 3.2·3.4절 |
 | 터미널 굵은·기울임 글꼴은 새 행(terminal-agent-79)으로 추적하고 남은 합성 차이 때문에 partial. 탐색기 분리선은 원본 라이브러리 규칙대로 구현하되, 접힌 상태에서 더블클릭으로 펼쳐도 접힘 기록이 남는 원본 결함은 재현하지 않음 | 새 행 없이 기존 행 비고에만 적기 | `…-native-lane-followups-4-shell-terminal.md` 6절 |
+| 성능 게이트(31-B4): 통과 기준은 그대로, 지연 지표는 실행당 표본 1,000개 이상으로 3회, 중앙값 비교는 두 앱 7회씩, Tauri 기준선은 다시 잼. 프레임을 넘는 지연은 native 앱 안의 기록기로 재고 공용 span 이름 계약은 늘리지 않음 | 2026-09-04 기준선(지표당 1건)을 그대로 쓰기, 공용 `SpanSlot`에 지표 추가, 설정 화면에 새 지표 표시 | `docs/acknowledge/2026-12-03-native-perf-gate-criteria.md` |
+| 완성 목록에 focus된 항목이 없을 때의 Tab은 원본처럼 편집기 기본 Tab으로 | 차이로 기록만 하기 | `docs/acknowledge/2026-12-03-native-completion-tab-original.md` |
 | 부하 중 실패한 글꼴 picker 검사는 대기 조건을 "단언할 상태 자체"로 바꿔 고침(제한 시간 그대로) | 다시 돌려 통과시키기, 제한 시간 늘리기 | `docs/bug/2026-12-03-font-picker-test-zoom-wait.md` |
 
 2026-12-01 이전의 메인 채택 결정은 `docs/acknowledge/2026-11-30-native-*.md`, `2026-12-01-native-*.md`에 그대로 있습니다.
@@ -149,9 +152,9 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 2. beta 기간 길이와 대상.
 3. HTML 미리보기 두 행(preview-23·24)의 원본 동작: 원본 TS 앱에서 외부 https 이미지·CSS가 막히는지, 같은 폴더의 다른 HTML로 가는 상대 링크가 미리보기 안에서 이동하는지. 체크시트 S절에 넣었습니다. "원본은 허용·이동"이면 두 행을 partial로 내리고 native의 이동 허용 범위를 넓혀야 합니다.
 4. GPU 장치 손실 대응 범위. 추천은 실기(체크시트 F절)로 현재 동작을 먼저 기록한 뒤 설계.
-5. 성능 게이트(31-B4)의 측정 횟수와 통계 기준, Tauri 기준선 재측정 여부.
+5. (메인 채택으로 정함, 2026-12-03) 성능 게이트(31-B4)의 측정 횟수와 통계 기준, Tauri 기준선 재측정: 지연 지표는 실행당 표본 1,000개 이상으로 3회, 중앙값 비교 지표는 두 앱에서 7회씩, Tauri 기준선은 같은 날 다시 잼(`docs/acknowledge/2026-12-03-native-perf-gate-criteria.md`). 측정에 드는 실기 시간이 부담되면 횟수를 줄일지 알려 주십시오.
 6. terminal-agent-19: 실기 C-2에서 Option+E가 `é`로 조합되면 winit을 vendor해 고칠지(추천) 차이로 기록할지.
-7. 완성 목록이 보이는데 focus된 항목이 없을 때 Tab이 AI 제안 수락으로 가는 차이를 고칠지.
+7. (메인 채택으로 정함, 2026-12-03) 완성 목록이 보이는데 focus된 항목이 없을 때 Tab이 AI 제안 수락으로 가는 차이: 원본과 같게 고칩니다(`docs/acknowledge/2026-12-03-native-completion-tab-original.md`, followups-5 lane의 `completion-tab` 묶음).
 8. 2026-12-01에 에이전트가 보낸 시험 알림("TAIDE checksheet")이 실제로 보였는지와 발신자 이름(체크시트 I-3).
 9. 시스템 임시 폴더의 `taide-native-file-log-<uuid>` 디렉터리 1개를 지울지.
 10. 실험 crate 4개(`terminal-core-spike`, `lsp-coordinator-spike`, `editor-core-spike`, `wezterm-core-spike`)의 낡은 lockfile. 제품과 게이트가 쓰지 않아 두었습니다. 배치 33에서 `experiments/`를 어떻게 할지와 함께 정합니다.
@@ -193,7 +196,9 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 작은 후속(3.3절 "작은 후속 후보", "31-A1 절차 7")은 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`으로 써 두었습니다. clippy lane과 파일이 겹치므로 clippy lane 병합 뒤 `base`를 채워 실행합니다. 완료 조건: 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, terminal-agent-79 판정 갱신. remote-web-survey lane과는 함께 돌릴 수 있습니다.
 
-남은 lane 수 추정(2026-12-03, 오차 큼): clippy 1, 작은 후속 1, 서명 1, 원격 클라이언트 6~10(조사 포함), 실기 수정 1~3, 배치 32 1, 배치 33 1~2.
+31-B4의 계측은 지시문 `docs/utils/2026-12-03-native-lanes/gate-b4.json`으로 써 두었습니다. 앱의 프레임 흐름을 고치므로 followups-5 병합 뒤에 실행합니다. 완료 조건: 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, 그 뒤 메인이 체크시트 N절을 판정 기준의 횟수대로 고침. 이 lane이 끝나도 31-B4는 측정과 판정(사용자 실기)이 남습니다.
+
+남은 lane 수 추정(2026-12-03, 오차 큼): clippy 1, 작은 후속 1, 성능 계측 1, 서명 1, 원격 클라이언트 6~10(조사 포함), 실기 수정 1~3, 배치 32 1, 배치 33 1~2.
 
 남은 테스트 부채는 각 lane QA 문서의 "테스트 부채" 절에 있습니다. 눈에 띄는 것: `organizeImportsOnSave`·`fixAllOnSave` 설정값이 저장 동작으로 가는 App 검사, 보조 창 card 토큰 App 검사, 충돌 비교 대화상자 틀 조각의 panic App 검사, 말풍선의 ClaudeDiff·파일 이력·충돌 비교 호스트별 App 검사, 프로젝트 편집기 영역 전체 실패 때 pane 안 git 대화상자의 닫힘 전환(약 100ms).
 
@@ -204,7 +209,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | `docs/PROCESS.md` | 현재 상태 요약, 체크리스트, 2026-11-09 이후 진행 기록 |
 | `docs/memory/2026-10-28-native-lane-operations.md` | lane 운영 정본. 8절이 실행 환경과 무관한 lane 절차, 6·7절이 운영에서 확인한 것 |
 | `docs/utils/2026-12-03-native-lanes/` | lane 지시문 원본(`<lane>.json`, 공통 지시 `*-common-note.md`)과 작업자 지시문 전문(`prompts/<lane>.md`) |
-| `docs/acknowledge/2026-12-03-native-*.md` | 2026-12-03의 사용자 지시와 메인 채택 결정(세션 지시, fork 위치, 재감사, clippy, 번들, 원격 클라이언트, 미래 version 파일 정책) |
+| `docs/acknowledge/2026-12-03-native-*.md` | 2026-12-03의 사용자 지시와 메인 채택 결정(세션 지시, fork 위치, 재감사, clippy, 번들, 원격 클라이언트, 미래 version 파일 정책, 성능 게이트 판정 기준, 완성 목록의 Tab) |
 | `docs/acknowledge/2026-11-30-native-*.md`, `2026-12-01-native-*.md` | 그 전의 결정(workflow 정책, 사용자 결정 8건, 장애 경계 단계, TS 서비스 엔진, 휴지통 포트, shell-15, 편집기 기본 기능) |
 | `docs/handoff/native-completion/00-README.md` | 전환 인수인계 묶음의 입구. 1절 0번이 최신 사실이고 다른 문서보다 우선 |
 | `docs/handoff/native-completion/03-architecture.md`, `04-rules-and-conventions.md` | native 코드 구조, 코드·검사 규칙 |

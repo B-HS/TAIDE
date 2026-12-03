@@ -1,28 +1,55 @@
 {
   "base": "BASE_COMMIT",
   "date": "2026-12-03",
-  "lanes": ["followups-5"],
+  "lanes": [
+    "followups-5"
+  ],
   "lane": {
     "key": "followups-5",
     "root": "/Users/hyunseokbyun/development/TAIDE-lanes/followups-5",
     "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/followups-5",
-    "docs": ["10-remaining-shell.md", "13-remaining-terminal-agent.md", "15-remaining-settings.md", "20-gates-31-33.md"],
-    "specs": ["shell", "terminal-agent", "settings"],
+    "docs": [
+      "10-remaining-shell.md",
+      "13-remaining-terminal-agent.md",
+      "15-remaining-settings.md",
+      "20-gates-31-33.md"
+    ],
+    "specs": [
+      "shell",
+      "terminal-agent",
+      "settings"
+    ],
     "note": "# 이 lane(followups-5)의 배경과 메인 채택 결정 (2026-12-03 작성, 아래 경로는 이 lane worktree 기준 상대 경로)\nfollowups-4 lane 과 structure-a1 lane 이 범위 밖이라 남긴 원본 차이와 구조 정리를 닫는 lane 입니다. 근거 문서: docs/quality-assurance/2026-12-03-native-lane-followups-4-shell-terminal.md 5·6절, docs/quality-assurance/2026-12-03-native-lane-followups-4-settings-release.md 5·6절, docs/research/2026-10-28-native-lane-seams.md 2.7절의 editor(31-A1) 항목, docs/quality-assurance/2026-12-03-native-lane-structure-a1-editor-state-move.md. 원본 TS 화면·상태·상호작용을 재현합니다. 새 기능·새 디자인 금지, 사용자 문구는 원본 카탈로그 키만, vendored fork 는 native/vendor/<폴더>.\n실행 순서 전제: 이 lane 은 clippy-native lane 이 병합된 뒤에 시작합니다(같은 파일을 넓게 고치므로). 그때는 병합 게이트에 crate 별 clippy 단계가 있으므로, 새 코드가 cargo clippy --all-targets --no-deps -- -D warnings 를 깨지 않게 합니다(#[allow] 금지).\n메인 채택 결정:\n1. 항목마다 먼저 원본 TS 코드(필요하면 node_modules 의 라이브러리 소스)로 원본 동작을 확인하고, 실패 검사 → 구현 → 실제 앱 경로 확인 순서로 합니다. 새 검사는 구현을 넣기 전에 실패하는 것을 실제로 실행해 확인하고 그 출력을 QA 에 적습니다. 원본이 그렇게 동작하지 않는다고 확인되면 구현하지 말고 근거를 QA 에 적습니다.\n2. 검사 기대값을 구현에 맞춰 조작하지 않습니다. 기존 검사의 단언이 원본과 다르다고 확인된 경우에만 원본 근거(파일과 줄)를 QA 에 적고 고칩니다.\n3. Cargo.toml·Cargo.lock 은 바꾸지 않습니다(허락 항목 P22). 동결 native/taide-remote-web 소스도 바꾸지 않습니다. UI crate 를 바꾼 묶음은 remote-web 의 Wasm check(--lib, --lib --features canvas)와 --features inspection 테스트 53개가 통과해야 합니다.\n4. 원본 결함은 재현하지 않습니다. 원본과 다르게 둔 점은 QA 의 '원본과 다르게 둔 점' 절에 근거와 함께 적습니다.\n5. 보조 script 를 만들면 저장소 루트를 script 위치(import.meta.dirname) 기준으로 계산합니다. lane worktree 절대 경로를 넣지 않습니다.\n6. 기능표는 대상 행만 고칩니다. terminal-agent-79 는 남은 것 (1)~(3)을 모두 닫고 실기만 남으면 complete 로 올리고, 하나라도 남으면 partial 로 두고 남은 것을 비고에 적습니다. 상단 합계 표는 건드리지 않습니다(메인이 병합 때 갱신).\n7. 상태를 과장하지 않습니다. 실행하지 않은 검사를 통과했다고 쓰지 않고, 재현하지 못한 것은 '미재현'으로 적습니다.",
     "bundles": [
       {
         "key": "shell-settings",
-        "ids": ["shell-5", "explorer-search-30", "settings-8", "settings-10"],
+        "ids": [
+          "shell-5",
+          "explorer-search-30",
+          "settings-8",
+          "settings-10"
+        ],
         "brief": "1. 보조 창 탐색기의 끌어 접기: 원본 src/widgets/auxiliary-window-shell/auxiliary-window-shell.tsx 131행 근처의 탐색기 Panel 은 collapsible collapsedSize={0} 이고, 접혀도 분리선이 남으며 분리선을 끌어 접고 펼칩니다(react-resizable-panels 4.12.2 규칙. 주 창과 같은 규칙인지, 최소 폭·기본 폭·접힘 기록 위치가 주 창과 어떻게 다른지 원본에서 먼저 확인). native 보조 창은 egui Panel 이라 최소 폭에서 멈추고, 접힌 상태(is_auxiliary_explorer_open)에서는 분리선이 없습니다. followups-4 가 주 창에 넣은 native/taide-native-ui/src/shell.rs 의 explorer_regions·explorer_resize(끌어 접기, 키보드 조작, 더블클릭 기본 폭, 접근성 값)를 보조 창에서도 쓰게 합니다(두 번째 사용이므로 공용 함수로 정리). 기존 검사 '보조창_셸은_…_접으면_편집기가_왼쪽부터_시작한다' 의 편집기 x=0 단언은 원본에서 접힘 때 분리선 두께만큼 남는지 확인해, 남으면 원본 근거를 적고 고칩니다(결정 2). 접힘이 어디에 기록되는지(보조 창 layout 의 필드)는 원본의 저장 경로를 따라 실제 App 검사로 저장·복원을 확인합니다. 기능표: shell-5 와 explorer-search-30 중 이 동작을 다루는 행의 비고에 결과를 적습니다(행 판정은 원본 확인 결과에 따름).\n2. 주 창 탐색기 분리선의 끌기 시작점 회귀 검사: followups-4 가 끌기 시작점을 drag_started 마다 새로 잡게 고쳤지만 회귀 검사는 없습니다. 끌기가 drag_stopped 없이 끝난 뒤(예: 포인터가 창 밖에서 놓임) 다음 끌기가 옛 시작점을 쓰지 않는지 UI 하네스로 확인하는 검사를 더합니다. 하네스로 그 입력 순서를 만들 수 없으면 만들 수 없는 이유를 QA 에 적고 넘어갑니다.\n3. 설정 언어 구역의 첫 적재 실패: native 는 언어 목록의 첫 조회가 실패하면 오류 원문을 그립니다. 원본은 빈 LanguagePicker 를 그리는지(TanStack Query 의 retry·기본 data, src 의 설정 Appearance·언어 구역 컴포넌트) 확인해 원본과 같게 맞춥니다. followups-4 가 테마 목록에 한 처리(native/taide-native-ui/src/settings-view.rs 의 Views::accept, 첫 적재 실패 때 빈 목록)와 같은 방식이 맞는지 원본으로 판단합니다. 대상 행은 settings-10(언어 picker)이고, 카탈로그 비동기 로딩을 다루는 settings-79 의 비고와 어긋나지 않게 합니다.\n4. settings-8 복제 이름의 이중 치환: 테마 카드와 사용자 테마 목록의 복제 버튼(native/taide-native-ui/src/settings-view.rs 의 복제 요청 2곳, settings-sections-view.rs 1곳)이 이미 치환한 이름을 넘기고 Draft::from_resolved 가 {{name}} 을 다시 치환합니다. 사용자 테마 이름에 {{name}} 글자가 그대로 있을 때 원본 i18next 는 값 안의 자리표시를 다시 치환하지 않습니다. 복제 버튼들이 치환하지 않은 템플릿을 넘기고 치환은 한 곳(Draft::from_resolved)에서만 하게 바꿉니다. 요청 이름을 단언하던 기존 검사 4개 파일(settings-view-tests.rs, settings-sections-view-tests.rs, application-settings-plugins-tests.rs, application-settings-panel-tests.rs)은 관찰 지점을 편집기에 채워진 최종 이름으로 옮깁니다(같은 최종 이름을 단언하므로 기대값 조작이 아님을 QA 에 표로 적음). 이름에 {{name}} 이 들어간 테마의 복제 검사를 더합니다.\n검사: 항목마다 UI 하네스나 실제 App·Views 검사. shell·settings 관련 기존 필터 검사가 기대값 변경 없이(결정 2의 예외 제외) 통과해야 합니다. QA 문서: docs/quality-assurance/2026-12-03-native-lane-followups-5-shell-settings.md(원본 근거, 구현, 실패 검사 → 통과 기록, 원본과 다르게 둔 점, 테스트 부채)."
       },
       {
         "key": "terminal-fonts",
-        "ids": ["terminal-agent-79"],
+        "ids": [
+          "terminal-agent-79"
+        ],
         "brief": "terminal-agent-79(partial)의 남은 것 세 가지를 닫습니다. 근거: docs/quality-assurance/2026-12-03-native-lane-followups-4-shell-terminal.md 2.4·3.3·5·6.3절, 구현 위치 native/taide-native-app/src/terminal_fonts.rs(prepare_requested, styled_family)와 terminal_surface.rs(paint).\n1. 굵은 face 가 없는 글꼴의 굵기 합성: 원본 xterm WebGL 렌더러는 글자 atlas 를 canvas 2D 의 font 문자열(italic·weight·size·family)로 그리므로, 그 family 에 굵은 face 가 없으면 브라우저(Tauri 의 WKWebView)가 굵기를 합성합니다. 먼저 node_modules 의 @xterm/addon-webgl 과 xterm 소스에서 atlas 글자를 그리는 코드를 확인하고, WebKit 이 합성 굵기를 그리는 방식(같은 글자를 정해진 거리만큼 옮겨 한 번 더 그리는 방식인지와 그 거리)을 공개 문서나 공개 소스로 확인해 근거를 QA 에 적습니다. native 는 굵은 face 가 없는 묶음의 BOLD 셀을 같은 방식으로 합성해 그립니다(셀 폭은 그대로, 칸을 넘는 부분은 원본 atlas 의 잘림 규칙을 따름). 확인하지 못한 수치는 추측으로 정하지 말고 '미확인'으로 남기고 그 부분은 구현하지 않습니다.\n2. 글자별 기울임 합성: 지금은 묶음의 첫 face 에 기울임 face 가 있으면 fallback 글자(예: 한글)를 똑바로 그립니다. 브라우저는 글자마다 그 글자를 그리는 face 에 기울임 face 가 없으면 기울여 합성합니다. ITALIC 셀을 그릴 때 글자가 어느 face 로 그려지는지에 따라 기울임 face 를 쓰거나 합성 기울임을 쓰게 합니다(같은 셀 줄 안에서 run 을 나눔). egui 의 기울임 합성 기울기와 브라우저 합성 oblique 의 기울기 차이는 수치를 확인해 QA 에 적고, 맞출 수 있으면 맞춥니다.\n3. 글꼴 로더 → set_fonts → 터미널 그리기 연쇄의 자동 검사: 로더(terminal_fonts::Loader·load)가 시스템 글꼴 DB 를 직접 읽어 검사에서 글꼴을 주입할 수 없습니다. 글꼴 원천을 주입 포트로 분리해(제품은 시스템 DB, 검사는 합성 face 묶음. editor-fonts.rs 가 같은 문제를 어떻게 다루는지 먼저 보고 같은 방식이 있으면 그것을 씀) 실제 로더가 만든 정의가 presentation 갱신을 거쳐 Context 에 들어가고 터미널 paint 가 그 패밀리로 그리는 것을 한 검사로 확인합니다. 굵은 face 있음·없음, 기울임 face 있음·없음, fallback 글자 조합을 덮습니다.\n4. 스타일 face 바이트의 중복 적재(같은 TTC·가변 파일을 스타일마다 다시 읽고 편집기 bold 와도 따로 읽음)는 3번의 포트를 만들 때 한 번 읽은 바이트를 공유할 수 있으면 공유합니다. 동작 변화 없이 할 수 없으면 QA 에 기록만 합니다.\n기능표: 결정 6. 13-remaining-terminal-agent.md 의 해당 절 끝에 '갱신(날짜)' 줄을 덧붙입니다. 실제 macOS 글꼴 픽셀 확인은 사용자 실기로 남깁니다(체크시트 T-4). QA 문서: docs/quality-assurance/2026-12-03-native-lane-followups-5-terminal-fonts.md."
       },
       {
+        "key": "completion-tab",
+        "ids": [
+          "editor-41"
+        ],
+        "brief": "완성 목록이 보이지만 focus 된 항목이 없을 때의 Tab 을 원본과 같게 맞춥니다(메인 채택 2026-12-03: 원본 재현이 기준이므로 고침, docs/acknowledge/2026-12-03-native-completion-tab-original.md).\n근거: docs/quality-assurance/2026-12-01-native-lane-followups-2-ai-completion-race.md 5절. 원본(Monaco 0.56.0)에서 suggest 위젯이 보이는데 focus 항목이 없는 상태(수동 요청의 Loading… 이 지연 뒤 그려진 상태, 수동 요청의 No suggestions 상태)의 Tab 은 suggest 수락도 인라인 제안 수락도 아닌 편집기 기본 Tab 으로 갑니다. native 는 그 상태에서 native/taide-native-ui/src/editor-completion.rs 의 키 처리(위젯이 보이지 않을 때와 같은 분기)가 AI 인라인 수락으로 넘깁니다. 위젯이 그려지기 전(원본 Hidden)에는 두 쪽 모두 인라인 수락이라 같습니다.\n할 일: 먼저 원본의 키 우선순위를 node_modules 의 monaco-editor 소스(suggest 컨트롤러의 acceptSelectedSuggestion precondition 과 context key, inline completions 의 commit keybinding precondition, Tab 의 기본 명령)에서 확인해 상태별 표(위젯 상태 × focus 항목 유무 × 인라인 제안 유무 → Tab 의 결과)를 QA 에 적습니다. 그 표대로 native 의 Tab 분기를 고칩니다. 원본 표의 다른 칸이 native 와 다르면 같은 묶음에서 함께 맞춥니다.\n검사: 표의 칸마다 UI 하네스 검사(기존 editor-completion 검사 방식)와, AI 인라인 제안이 있는 상태에서 Loading…·No suggestions 위젯이 보일 때 Tab 이 인라인 제안을 수락하지 않고 들여쓰기(또는 원본 기본 Tab 동작)를 하는 실제 App 검사 1개. 새 검사는 구현 전에 실패를 실행으로 확인합니다. 2026-12-01 에 고친 AI 인라인 수락 검사(흔들림 수정분)와 기존 completion 필터 검사가 기대값 변경 없이 통과해야 합니다.\n기능표: editor-41(자동완성 UI)과 AI 인라인 제안을 다루는 행의 비고에 결과를 적습니다. QA 문서: docs/quality-assurance/2026-12-03-native-lane-followups-5-completion-tab.md."
+      },
+      {
         "key": "editor-extract",
-        "ids": ["31-A1"],
+        "ids": [
+          "31-A1"
+        ],
         "brief": "31-A1 절차 7(docs/handoff/native-completion/20-gates-31-33.md 의 31-A1 절): 루트 NativeApplication 의 background_tick·frame_ui·show_window·finish_frame 에 남은 편집기 전용 문장을 domains/editor.rs 의 tick_editor_*·show_editor_* 메서드로 꺼냅니다. 대상 구간과 남길 구간은 docs/research/2026-10-28-native-lane-seams.md 2.7절의 editor(31-A1) 항목에 줄 번호와 이유가 있습니다(줄 번호는 clippy-native 병합 뒤 달라졌을 수 있으니 문장으로 다시 찾음). 다른 영역이 같은 방식으로 꺼낸 선례(2.7절의 다른 영역 항목)와 이름·서명 형식을 맞춥니다.\n규칙: 동작을 바꾸지 않습니다. 문장의 실행 순서, 조건, 빌림 범위를 그대로 옮기고, 다른 영역 문장과 섞여 순서가 뜻을 가지는 구간은 꺼내지 않고 2.7절 형식으로 '남긴 이유'를 적습니다. 꺼내기 전후로 같은 필터(structure-a1 QA 6절의 editor·preview 앱 lib 필터와 통합 테스트 19개 대상)의 통과 수가 같아야 하고 새 경고가 없어야 합니다. git diff 에서 옮긴 문장 외의 변경(문자열, 기대값, 로직)이 없음을 단어 단위 diff 로 확인해 QA 에 적습니다. 검사 파일의 application.<필드> 접근은 바꾸지 않습니다.\n문서: seams 문서 2.7절 editor(31-A1) 항목과 20 문서 31-A1 절 끝에 '갱신(날짜)' 줄을 덧붙입니다(공용 문서는 끝에 덧붙이기만). 기능표는 바꾸지 않습니다. QA 문서: docs/quality-assurance/2026-12-03-native-lane-followups-5-editor-extract.md."
       }
     ]
