@@ -155,7 +155,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 8. 2026-12-01에 에이전트가 보낸 시험 알림("TAIDE checksheet")이 실제로 보였는지와 발신자 이름(체크시트 I-3).
 9. 시스템 임시 폴더의 `taide-native-file-log-<uuid>` 디렉터리 1개를 지울지.
 10. 실험 crate 4개(`terminal-core-spike`, `lsp-coordinator-spike`, `editor-core-spike`, `wezterm-core-spike`)의 낡은 lockfile. 제품과 게이트가 쓰지 않아 두었습니다. 배치 33에서 `experiments/`를 어떻게 할지와 함께 정합니다.
-11. 의존성 취약점 DB 대조 도구(`cargo audit` 또는 `cargo deny`)를 도입할지. 새 도구 설치와 advisory DB 네트워크 조회가 필요합니다. 추천은 도입(31-B5의 남은 항목). lockfile별 직접 의존 목록은 이미 있습니다(`docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 7절).
+11. 의존성 취약점 DB 대조 도구(`cargo audit` 또는 `cargo deny`)를 도입할지. 새 도구 설치와 advisory DB 네트워크 조회가 필요합니다. 추천은 도입(31-B5의 남은 항목). 2026-12-01 사용자 결정 2번("P01~P15 전부 허용")의 P11에 "보안 게이트의 취약점 DB 조회(네트워크와 새 도구 도입)"가 들어 있어 허락 범위 안으로 읽히지만, 2026-12-03에는 메인이 질문으로 올린 뒤 답 없이 `cargo install cargo-audit`를 실행하려다 실행 환경의 자동 승인 검사에 거절됐습니다. 사용자의 답을 받은 뒤 실행합니다. lockfile별 직접 의존 목록은 이미 있습니다(`docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 7절).
 12. rhwp fork의 상류 대조: 로컬에 상류 소스가 없어 네트워크로 받아야 합니다. 그때 상류 코드의 `static mut` 지연 초기화(`character_set.rs`)를 `OnceLock`으로 바꿀지도 함께 정합니다. 지금은 HWP 렌더가 하나씩 실행돼 경쟁이 일어나지 않습니다(같은 문서 10절).
 13. UI crate의 검사 대상 2개(`workbench`, `settings-shell-profiles`)에 `required-features = ["native-host", "inspection"]`을 넣을지. 넣으면 기본 feature의 `cargo check --all-targets`가 통과합니다. `native/taide-native-ui/Cargo.toml`만 바뀌고 의존성과 lockfile은 그대로입니다. 병합 게이트는 feature를 명시해 실행하므로 지금도 영향이 없습니다. 추천은 허용.
 14. 미래 version 데이터 파일 정책은 원본과 같게 두기로 메인이 채택했습니다(4.2절). 전환 계약 3.1절의 "미래 버전을 조용히 downgrade하지 않음"을 엄격히 적용하길 원하면 알려 주십시오. 공용 crate를 바꾸게 되어 Tauri 앱 동작도 함께 바뀝니다.
