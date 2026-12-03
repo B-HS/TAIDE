@@ -57,7 +57,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | lane | 내용 | 지시문 / 작업자 지시문 전문 | 실행 |
 | --- | --- | --- | --- |
-| gate-b4 | 31-B4 자동 부분: 프레임 지연 기록기, 로컬 span·counter, fixture·판정 script, 측정 절차 문서. 묶음 3개(latency-recorder, local-spans, fixtures-verdict) | `docs/utils/2026-12-03-native-lanes/gate-b4.json` / `prompts/gate-b4.md` | 구현 opus·xhigh, 리뷰 sonnet·xhigh. latency-recorder 완료(10 perf·editor 494·terminal 82, clippy 2·fmt, B7·20 gates·QA 7), local-spans: task `gate-b4-local-spans`, session `ses_dc1fb155dffeuPwF99d6H4hFup` 실행 중 |
+| gate-b4 | 31-B4 자동 부분: 프레임 지연 기록기, 로컬 span·counter, fixture·판정 script, 측정 절차 문서. 묶음 3개(latency-recorder, local-spans, fixtures-verdict) | `docs/utils/2026-12-03-native-lanes/gate-b4.json` / `prompts/gate-b4.md` | 구현 opus·xhigh, 리뷰 sonnet·xhigh. latency-recorder 완료(10 perf·editor 494·terminal 82, clippy 2·fmt, B7·20 gates·QA 7), local-spans: Anthropic 크레딧 소진으로 이전 시도 실패, task `gate-b4-local-spans-glm`, session `ses_dc1d2b1d9ffecByap4x4fBX0tF`(GLM-5.4 max) 실행 중 |
 
 - worktree `/Users/hyunseokbyun/development/TAIDE-lanes/gate-b4`(브랜치 `lane/gate-b4`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`. 기준 `b70895cc`, worktree 깨끗.
 - 실행 순서: latency-recorder → local-spans → fixtures-verdict → 리뷰(다른 모델) → 필요 시 수정. 각 단계 지시문 전문은 `prompts/gate-b4.md`.
@@ -196,6 +196,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - 주간 한도(관측, 2026-12-04 00:30경): 작업자 실행이 "weekly limit, resets Dec 8 at 10am (Asia/Seoul)"로 거절됐습니다. 5시간 한도와 달리 workflow가 기다렸다 다시 돌지 않고 남은 단계를 실패로 끝냅니다. 재설정 뒤 `resumeFromRunId`로 다시 실행해야 합니다.
 - 사용 한도(관측): lane 4개를 동시에 약 4시간 돌리면 5시간 한도에 닿았고, 풀릴 때까지 3~4시간 멈췄습니다. Workflow 도구로 실행한 lane은 한도가 풀리면 중단된 단계부터 스스로 다시 실행됐습니다(2026-12-03에 세 번).
 - CI: `.github/workflows/ci.yml`은 `dev`·`main` push와 pull request에서만 돕니다. `to_rust_native` push에는 걸리지 않습니다. job `native`의 첫 실행 결과는 아직 없습니다.
+- 모델 가용성(2026-12-04): Anthropic API 크레딧이 소진되어 Opus/Sonnet 작업자 실행이 "credit balance is too low"로 실패했습니다. gate-b4 local-spans부터 구현은 `ollama-cloud/glm-5.4#max`, 리뷰는 `ollama-cloud/kimi-k3.1-pro#max`로 전환합니다. 크레딧이 회복되면 이 절의 합의(opus·xhigh/sonnet·xhigh)로 돌아갑니다.
 
 ## 8. 다음 세션 TODO (우선순위 순)
 
