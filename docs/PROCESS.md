@@ -27,7 +27,7 @@
 - [x] 31-B2의 최종 구조 재실행(2026-12-03 밤, `b71d11ef`, 로그 `gate-1203n`): 루트 workspace 전체 테스트 197개 실행 파일 2561 통과·실패 0, remote-web inspection 53 통과, `taide-native-retained` 10 통과, 앱 release profile의 경계 검사 16개는 부하 없이 23회와 루트 workspace 테스트 부하 중 10회 모두 통과. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md` 10절
 - [ ] 31-B2 마무리: clippy lane 병합 뒤 병합 게이트 한 번, CI `native` job 첫 실행 확인
 - [ ] 31-B5 남은 부분: 취약점 DB 대조 도구 도입, rhwp 상류 대조(둘 다 사용자 답이 필요, `docs/HANDOFF.md` 6절 11·12번)
-- [ ] 작은 후속(clippy lane 뒤): 보조 창 탐색기의 끌어 접기, 설정 언어 구역의 첫 적재 실패 문구, 테마 복제 이름의 이중 치환, terminal-agent-79의 굵기·기울임 합성, 31-A1 절차 7(편집기 tick·show 구간 추출, 선택)
+- [ ] followups-5 lane(clippy lane 병합 뒤): 보조 창 탐색기의 끌어 접기, 설정 언어 구역의 첫 적재 실패 문구, 테마 복제 이름의 이중 치환, terminal-agent-79의 굵기·기울임 합성과 글꼴 로더 검사, 31-A1 절차 7(편집기 tick·show 구간 추출). 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`과 `prompts/followups-5.md`를 2026-12-03에 써 둠(실행하지 않음)
 - [ ] remote-web-survey lane(조사, 코드 변경 없음) → 사양에 따라 원격 브라우저 클라이언트 구현 lane. 결정 `docs/acknowledge/2026-12-03-native-remote-web-plan.md`
 - [ ] 사용자 실기 결과가 오면: 실패 항목 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건, 체크시트 S-1·S-2 결과로 preview-23·24 판정, T절 결과 반영
 - [ ] 서명·공증(31-B6의 남은 부분): Developer ID 서명, 공증, `release.yml`의 native job. 결정 `docs/acknowledge/2026-12-03-native-release-bundle.md`
