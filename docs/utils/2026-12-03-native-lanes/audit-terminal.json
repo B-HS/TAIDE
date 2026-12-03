@@ -1,0 +1,46 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/audit-common-note.md",
+  "base": "58bebd1f",
+  "date": "2026-12-03",
+  "lanes": [
+    "boundary-4",
+    "audit-shell",
+    "audit-terminal",
+    "audit-settings"
+  ],
+  "lane": {
+    "key": "audit-terminal",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/audit-terminal",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/audit-terminal",
+    "docs": [
+      "13-remaining-terminal-agent.md"
+    ],
+    "specs": [
+      "terminal-agent"
+    ],
+    "note": "# 이 lane(audit-terminal)의 범위\nterminal-agent 영역의 재감사 하향 행입니다. missing: terminal-agent-10(터미널 스크롤바의 끌 수 있는 thumb). unwired: terminal-agent-74(닫힌 프로젝트의 대기 요청 정리 루프). weak: terminal-agent-3, 9, 17, 20, 25, 42, 49.\n메인이 확인한 사실: terminal-agent-74 의 reconcile_stale_pending(native/taide-native-app/src/ide-server.rs 223행)은 검사에서만 불립니다. 원본은 src-tauri/src/lib.rs 1070~1075행의 주기 루프(IDE_RECONCILE_INTERVAL_MS = 1000, src-tauri/src/domain/ide/types.rs)가 부릅니다. terminal-agent-10 은 native/taide-native-app/src/terminal_surface.rs 에 스크롤바 폭 14 를 예약하는 한 줄만 있고 thumb 그리기·끌기·트랙 클릭이 없습니다. 원본은 xterm 6.0.0 의 viewport 스크롤바입니다(메인 저장소 node_modules/@xterm/xterm 의 소스에서 thumb 크기·위치 계산, 끌기, 트랙 클릭, 표시 조건을 확인). overview ruler(terminal_ruler.rs, 폭 14 띠의 OSC 133 표시)와 같은 자리를 쓰므로 원본에서 둘이 어떻게 겹쳐 그려지는지도 확인합니다.",
+    "bundles": [
+      {
+        "key": "terminal-wiring",
+        "ids": [
+          "terminal-agent-10",
+          "terminal-agent-74"
+        ],
+        "brief": "대상 행마다 lane 지시의 판정별 할 일을 적용합니다. 묶음을 시작할 때 대상 행의 기능표 원문과 재감사 원자료 항목을 모두 읽고, 같은 모듈의 행은 함께 처리합니다. 끝에 대상 행 전체의 결과 표(행, 감사 판정, 조치: 기존 검사 확인/검사 추가/구현·연결/비고 수정, 근거 검사 이름)를 QA 에 적습니다.\nterminal-agent-74: 제품 실행 경로에 원본과 같은 주기의 정리 루프를 두고(앱 포트나 tick 가운데 기존 agent polling 과 같은 형태), 닫힌 프로젝트의 대기 diff 요청이 그 주기 안에 풀리는 것을 실제 App 또는 host 수준 검사로 단언합니다. terminal-agent-10: 원본 xterm 의 스크롤바 동작을 재현하고(표시 조건, thumb 크기와 위치, 끌어서 스크롤, 트랙 클릭, scrollback 이 없을 때) UI·실제 Views 검사를 추가합니다. 터미널 그리기는 장애 경계의 그리기 단계 안에 있어야 하고(terminal_surface.rs 의 기존 단계 구조), 끌기 결과는 기존 스크롤 입력 경로로 적용합니다."
+      },
+      {
+        "key": "terminal-tests",
+        "ids": [
+          "terminal-agent-3",
+          "terminal-agent-9",
+          "terminal-agent-17",
+          "terminal-agent-20",
+          "terminal-agent-25",
+          "terminal-agent-42",
+          "terminal-agent-49"
+        ],
+        "brief": "대상 행마다 lane 지시의 판정별 할 일을 적용합니다. 묶음을 시작할 때 대상 행의 기능표 원문과 재감사 원자료 항목을 모두 읽고, 같은 모듈의 행은 함께 처리합니다. 끝에 대상 행 전체의 결과 표(행, 감사 판정, 조치: 기존 검사 확인/검사 추가/구현·연결/비고 수정, 근거 검사 이름)를 QA 에 적습니다."
+      }
+    ]
+  }
+}

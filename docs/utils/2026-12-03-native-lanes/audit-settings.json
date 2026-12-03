@@ -1,0 +1,58 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/audit-common-note.md",
+  "base": "58bebd1f",
+  "date": "2026-12-03",
+  "lanes": [
+    "boundary-4",
+    "audit-shell",
+    "audit-terminal",
+    "audit-settings"
+  ],
+  "lane": {
+    "key": "audit-settings",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/audit-settings",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/audit-settings",
+    "docs": [
+      "15-remaining-settings.md",
+      "16-remaining-commands-ui.md"
+    ],
+    "specs": [
+      "settings",
+      "commands-ui"
+    ],
+    "note": "# 이 lane(audit-settings)의 범위\nsettings 와 commands-ui 영역의 재감사 하향 행입니다. settings weak: 6, 8, 9, 11, 15, 25, 26, 27, 29, 31, 43, 64, 65. settings note-mismatch: 22. commands-ui weak: 3, 53, 78. commands-ui note-mismatch: 84, 86. shell-12·commands-ui-82(장애 경계)는 boundary-4 lane 의 행이므로 이 lane 대상이 아닙니다.",
+    "bundles": [
+      {
+        "key": "settings-a",
+        "ids": [
+          "settings-6",
+          "settings-8",
+          "settings-9",
+          "settings-11",
+          "settings-15",
+          "settings-22",
+          "settings-25",
+          "settings-26",
+          "settings-27"
+        ],
+        "brief": "대상 행마다 lane 지시의 판정별 할 일을 적용합니다. 묶음을 시작할 때 대상 행의 기능표 원문과 재감사 원자료 항목을 모두 읽고, 같은 모듈의 행은 함께 처리합니다. 끝에 대상 행 전체의 결과 표(행, 감사 판정, 조치: 기존 검사 확인/검사 추가/구현·연결/비고 수정, 근거 검사 이름)를 QA 에 적습니다."
+      },
+      {
+        "key": "settings-b",
+        "ids": [
+          "settings-29",
+          "settings-31",
+          "settings-43",
+          "settings-64",
+          "settings-65",
+          "commands-ui-3",
+          "commands-ui-53",
+          "commands-ui-78",
+          "commands-ui-84",
+          "commands-ui-86"
+        ],
+        "brief": "대상 행마다 lane 지시의 판정별 할 일을 적용합니다. 묶음을 시작할 때 대상 행의 기능표 원문과 재감사 원자료 항목을 모두 읽고, 같은 모듈의 행은 함께 처리합니다. 끝에 대상 행 전체의 결과 표(행, 감사 판정, 조치: 기존 검사 확인/검사 추가/구현·연결/비고 수정, 근거 검사 이름)를 QA 에 적습니다."
+      }
+    ]
+  }
+}

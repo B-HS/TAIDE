@@ -1,0 +1,61 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/audit-common-note.md",
+  "base": "58bebd1f",
+  "date": "2026-12-03",
+  "lanes": [
+    "boundary-4",
+    "audit-shell",
+    "audit-terminal",
+    "audit-settings"
+  ],
+  "lane": {
+    "key": "audit-shell",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/audit-shell",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/audit-shell",
+    "docs": [
+      "10-remaining-shell.md"
+    ],
+    "specs": [
+      "shell"
+    ],
+    "note": "# 이 lane(audit-shell)의 범위\nshell 영역의 재감사 하향 행입니다. weak: shell-2, 11, 17, 29, 40, 42, 50, 51, 57, 62, 63, 71, 72, 74, 76, 77, 80, 99. 일부 미구현(partial): shell-43(프로젝트 rail 의 미분류 구분선과 그룹별 접근성 묶음, 원본 src/widgets/app-sidebar/app-sidebar.tsx 155~177행). note-mismatch: shell-37, 38, 39, 46, 49.",
+    "bundles": [
+      {
+        "key": "shell-a",
+        "ids": [
+          "shell-2",
+          "shell-11",
+          "shell-17",
+          "shell-29",
+          "shell-37",
+          "shell-38",
+          "shell-39",
+          "shell-40",
+          "shell-42",
+          "shell-43",
+          "shell-46",
+          "shell-49"
+        ],
+        "brief": "대상 행마다 lane 지시의 판정별 할 일을 적용합니다. 묶음을 시작할 때 대상 행의 기능표 원문과 재감사 원자료 항목을 모두 읽고, 같은 모듈의 행은 함께 처리합니다. 끝에 대상 행 전체의 결과 표(행, 감사 판정, 조치: 기존 검사 확인/검사 추가/구현·연결/비고 수정, 근거 검사 이름)를 QA 에 적습니다.\nshell-43 은 원본처럼 그룹과 미분류가 함께 있을 때 미분류 묶음 위에 구분선을 그리고, 그룹마다 접근성 group 역할과 이름(그룹 이름, 미분류는 projectGroup.ungrouped)을 노출합니다."
+      },
+      {
+        "key": "shell-b",
+        "ids": [
+          "shell-50",
+          "shell-51",
+          "shell-57",
+          "shell-62",
+          "shell-63",
+          "shell-71",
+          "shell-72",
+          "shell-74",
+          "shell-76",
+          "shell-77",
+          "shell-80",
+          "shell-99"
+        ],
+        "brief": "대상 행마다 lane 지시의 판정별 할 일을 적용합니다. 묶음을 시작할 때 대상 행의 기능표 원문과 재감사 원자료 항목을 모두 읽고, 같은 모듈의 행은 함께 처리합니다. 끝에 대상 행 전체의 결과 표(행, 감사 판정, 조치: 기존 검사 확인/검사 추가/구현·연결/비고 수정, 근거 검사 이름)를 QA 에 적습니다."
+      }
+    ]
+  }
+}
