@@ -1,8 +1,18 @@
-# HANDOFF — 2026-12-01 세션 스냅샷
+# HANDOFF — 2026-12-03 세션 스냅샷
 
-> 최종 갱신일: 2026-12-01 · 대응 코드: 브랜치 `to_rust_native`, 마지막 코드 커밋 `8edd2039`(boundary-2 병합본, 최종 게이트 통과). 그 뒤 커밋은 문서와 `start.sh`뿐입니다.
-> 이 문서는 새 세션의 단일 진입점입니다. 이전 HANDOFF(2026-10-09)는 Git 이력에 있습니다.
-> 복기 신뢰도: 이 세션은 2026-11-09에 시작해 2026-11-30~12-01에 이어졌고 중간에 대화가 한 번 압축됐습니다. 2026-11-30 저녁 이전 구간(W5~W7)은 압축 요약과 `docs/PROCESS.md` 기록으로만 복기했습니다. 그 구간의 세부는 `docs/PROCESS.md` "기록" 절과 각 lane QA 문서가 정본입니다.
+> 최종 갱신일: 2026-12-03 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `ab4cb524`(게이트 로그 `gate-1203j`). 그 뒤 커밋은 문서와 lane 지시문뿐입니다.
+> 이 문서는 새 세션의 단일 진입점입니다. 어떤 실행 환경(하네스)에서 이어가든 이 문서와 9절의 문서만 읽으면 됩니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
+> 3.2절의 lane 4개는 이 문서를 쓰는 시점에 실행 중이었습니다. 병합됐는지는 `docs/PROCESS.md` 맨 위 절과 `git worktree list`로 확인합니다(0절).
+
+## 0. 새 세션이 가장 먼저 할 일
+
+1. 이 문서를 끝까지 읽고, `docs/PROCESS.md` 맨 위 절, `docs/memory/2026-10-28-native-lane-operations.md` 8절(lane 절차), `docs/acknowledge/2026-12-03-native-session-instructions.md`를 읽습니다.
+2. 실제 상태를 확인합니다. 문서와 다르면 실제 파일을 믿고 문서를 고칩니다.
+    - `git status`, `git log --oneline -8`, `git worktree list`, `git branch --list 'lane/*'`
+    - `bun docs/utils/2026-11-30-native-matrix-count.ts` (이 문서 기준: complete 586 / 분모 590, 미완료 4행)
+3. `git worktree list`에 lane worktree가 남아 있으면 3.2절의 표대로 그 lane부터 끝냅니다(미커밋 변경이 worktree에 있습니다).
+4. 남아 있지 않으면 8절의 TODO를 위에서부터 진행합니다.
+5. 코드를 고치기 전에 5절의 규칙을 지킵니다. 사용자가 "멈춰"·"중단"이라고 하면 실행 중인 작업을 멈추고 검증된 것만 커밋합니다.
 
 ## 1. 프로젝트 한 줄 정의
 
@@ -11,44 +21,55 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 ## 2. 현재 목표
 
 - 최종 목표: 원본 TS 화면·상태·상호작용을 그대로 재현한 native 앱으로 전환하고, 게이트(구조·실기·성능·보안·서명)와 beta를 거친 뒤 TS·Tauri·Monaco·xterm 코드를 제거합니다(`docs/handoff/native-completion/01-product-and-goal.md`, `20-gates-31-33.md`).
-- 현재 마일스톤: 기능표(`docs/quality-assurance/2026-10-09-native-function-matrix.md`)의 미완료 행을 모두 닫는 것. 행 직접 집계 complete 584 / 분모 590 (99.0%).
-- 직전 작업: 2026-12-01에 lane 7개(status-strings, checksheet, shell-15, widgets-3, editor-defaults, followups-2, boundary-2)를 병합했고, 사용자가 "지금 도는 workflow 3개까지만 하고 docs를 최신으로 맞춘 뒤 끝낸다, 이후 작업은 나중에"라고 지시해 멈췄습니다. 이어서 `/prepare-new`로 이 문서를 만들었습니다.
+- 현재 마일스톤: 배치 31(구조 정리와 출시 전 게이트)의 자동 부분을 끝내는 것. 기능표(`docs/quality-assurance/2026-10-09-native-function-matrix.md`) 집계는 complete 586 / 분모 590(99.3%)입니다.
+- 미완료 4행: shell-57(탐색기 분리선으로 접기·펼치기, followups-4 lane이 구현 중), terminal-agent-19·preview-14·preview-15(사용자 실기).
+- 사용자 지시(2026-12-03): 결정은 원본 TS를 보고 메인이 정해 자동 진행, 실기는 사용자가 직접, 실행 중이던 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 이어갈 수 있게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`).
 
 ## 3. 완료 / 진행 중 / 미착수
 
-### 3.1 완료 (2026-11-30~12-01, 상세는 `docs/PROCESS.md` "기록" 절)
+### 3.1 완료 (2026-12-03, 상세는 `docs/PROCESS.md`와 각 QA 문서)
 
-| 묶음 | 내용 | 커밋 | 근거 문서 |
+| 묶음 | 내용 | 병합 커밋 | 근거 문서 |
 | --- | --- | --- | --- |
-| W5 병합과 게이트 수정 | git-diff·editor·editor-langsvc·misc·commands-ui lane 병합, 정지 검사 2건과 `editor_fonts` 실패 수정, cargo 1.100 레이아웃 대응(`native/taide-native-app/tests/support/lsp-mock.rs`) | `2d705941`까지 | `docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md` |
-| W6 (lane 4개) | 색 장식·색 선택기, 공용 버튼·스크롤·메뉴, 편집기 액션·구문 강조 복사·Paste As, 휴지통 주입 포트·Markdown 표 접근성·diff 원본 기능 3종 | `27d98d7a`까지 | `docs/quality-assurance/2026-11-30-native-lane-*.md` |
-| W7 (lane 4개) | 색 선택기 명령 연결, 대화상자 닫힘 전환 입력 차단, TS/JS 내장 서비스(JavaScriptCore), 편집기 그리기의 세 단계 분리와 편집기 영역·루트 경계 | `cd3effa5`까지 | 같은 날짜의 lane QA, `docs/research/2026-11-30-native-typescript-service-jsc-spike.md` |
-| status-strings | 상태 표시줄 내부 오류 문자열 105곳을 원본 표면·실패 기록(`FailureLog`)으로 이전, status 필드 제거. commands-ui-96 complete | `49b8e046` | `2026-12-01-native-lane-status-strings-*.md` |
-| checksheet | 사용자 실기 체크시트 | `e923a69b` | `docs/quality-assurance/2026-12-01-native-manual-checksheet.md` |
-| shell-15 | 기본 데이터 경로·Keychain 서비스명 승계, 파일 로그, Tauri 앱과의 동시 실행 방지. shell-15 complete | `86331e61` | `2026-12-01-native-lane-shell-15-*.md` |
-| widgets-3 | 남은 버튼·명령 목록·스크롤 화면의 공용 위젯 이전. commands-ui-68·71·77 complete | `48b037d5` | `2026-12-01-native-lane-widgets-3-*.md` |
-| editor-defaults | 선택 텍스트 끌어 옮기기(editor-94 complete), 안내 말풍선(editor-95 partial), 관찰 실패 인라인 오류(settings-78 complete), editor-96 not-applicable | `25923a99` | `2026-12-01-native-lane-editor-defaults-*.md` |
-| followups-2 | 게이트를 흔들던 검사 3건의 원인 수정(완성 세션 재요청 `cache::retarget`, 아웃라인 검사, `taide-infra` PTY 해제 순서), 작은 정리 4건 | `849414d6` | `2026-12-01-native-lane-followups-2-*.md` |
-| boundary-2 | 장애 경계를 탭 내용·프로젝트 편집기 영역·탐색기·상태 표시줄·루트 밖 UI로 확대. shell-12·commands-ui-82는 partial 유지 | `4f0f113a`, `8edd2039` | `2026-12-01-native-lane-boundary-2-*.md` |
-| 문서·도구 | PROCESS 옛 절 보관, 사용자 결정 기록, 에이전트 실행 확인 4건, `start.sh`, 집계 스크립트의 `--areas` | `c24062ea`까지 | `docs/history/2026-12-01-process-archive-to-native-batch-24.md`, `docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` |
+| 장애 경계의 남은 지점 (shell-12, commands-ui-82) | lane 4개(boundary-popups·chrome·diff, boundary-4): 텍스트 편집기 peek·popup, 주변 chrome, Diff·ClaudeDiff·파일 이력 diff 본문, 충돌 비교 대화상자의 그리기를 경계 안으로. fallback은 탭 내용 전체. 두 행 complete | `3df25b1a`, `70048a0a` | `docs/quality-assurance/2026-12-03-native-lane-boundary-*.md`, `docs/acknowledge/2026-11-30-native-error-boundary-stages.md` |
+| editor-95 (안내 말풍선) | diff side·peek 내장 편집기 연결, 코드 동작 말풍선 통합, 접근성 alert. complete | `70048a0a` | `…-boundary-4-message-bubble.md` |
+| 31-A3 | 앱·UI가 서로의 소스를 `include!`·`#[path]`로 끌어오던 8곳 제거, 검사 이름·수 보존 | `036139e1` | `…-structure-a3-include-tests.md` |
+| 31-A4 | vendored fork 8개를 `native/vendor/`로, LSP mock 소스를 앱 `examples/`로. lockfile 변경 없음 | `a14819f0` | `docs/acknowledge/2026-12-03-native-vendored-fork-layout.md`, `…-structure-a4-fork-layout.md` |
+| 31-A5 | CI에 job `native` 추가(로컬 게이트 script 실행), 게이트 script를 러너에서도 돌게 변경. workspace는 crate별 유지 | `082e0827` | 같은 결정 문서의 "31-A5의 CI job" 절 |
+| 31-B1 | 기능표 complete 584행 재감사: ok 513, weak 54, note-mismatch 14, unwired 1, missing 2. 내린 57행 중 56행을 수정 lane 4개가 닫음 | `58bebd1f`(반영), `37dd29ba`·`8dd4cbd9`·`abb4daa9`·`8dac0b85`(수정 lane) | `…-native-gate-b1-matrix-audit.md`(+`.json`), `docs/acknowledge/2026-12-03-native-matrix-reaudit.md`, `…-native-lane-audit-*.md` |
+| 31-B2 (대부분) | TS 검사 5종 통과, 루트 workspace fmt·clippy·test 통과(clippy 5건과 옛 위치를 읽던 검사 3건 수정), remote-web 검사 실패 1건과 native clippy 오류 등급 12건 수정 | `78348b3d`, `493ce084`, `660dbed4` | `…-native-gate-b2-automated-checks.md`, `…-native-lane-followups-3-b2-failures.md` |
+| 31-B6 (로컬 조립) | `bun scripts/package-native.ts`: release 빌드 → `TAIDE.app` 조립 → ad-hoc 서명 → 검증. release 프로필(panic unwind), entitlement allow-jit | `ab4cb524` | `…-native-gate-b6-local-bundle.md`, `docs/acknowledge/2026-12-03-native-release-bundle.md` |
+| 제품 결함 수정 | hot-exit mirror 목록·정리가 쓰는 중인 임시 파일을 읽어 실패하던 문제(공용 crate) | `554d7e26` | `docs/bug/2026-12-03-hot-exit-mirror-temp-sibling.md` |
 
-최종 병합 게이트(`8edd2039`, 실행 중인 lane 없음): 앱 1733·inspection 18·UI 838·editor 491·syntax 187·terminal 40·공용 crate 480 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1201g`.
+마지막 게이트(`ab4cb524`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203j`): 앱 1728·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과, `bun run lint`·`format:check` 통과.
 
-### 3.2 진행 중
+### 3.2 진행 중 (이 문서를 쓰는 시점에 실행 중이던 lane 4개, 기준 커밋 `ab4cb524`)
 
-없습니다. 실행 중인 workflow, lane worktree, lane 브랜치, 미커밋 변경이 없습니다.
+| lane | 내용 | 지시문 / 작업자 지시문 전문 | Workflow 실행 ID |
+| --- | --- | --- | --- |
+| structure-a1 | 31-A1: 루트 `NativeApplication`의 편집기 소유 필드를 `domains/editor.rs`의 `State`로 이동(동작 변화 없음) | `docs/utils/2026-12-03-native-lanes/structure-a1.json` / `prompts/structure-a1.md` | `wf_144e2a7b-814` |
+| followups-4 | shell-57 접기·펼치기, 탭 배치 수치, 미리보기 탭 더블클릭 동작 확인, 터미널 굵은·기울임 글꼴(새 행 등록), 설정 Appearance 재조회 깜빡임, 새 테마 버튼, release에서만 실패하는 검사 1건, UI 검사의 `required-features` | `followups-4.json` / `prompts/followups-4.md` | `wf_1ce18134-b2b` |
+| gate-b5 | 31-B5 보안: 항목별 검사 근거, 로그 비노출, fork의 unsafe 재확인 | `gate-b5.json` / `prompts/gate-b5.md` | `wf_8adabd32-eeb` |
+| gate-b7 | 31-B7 데이터·rollback 호환의 자동 검사 | `gate-b7.json` / `prompts/gate-b7.md` | `wf_3440d856-ef1` |
 
-### 3.3 미착수 (기능표 미완료 6행 포함)
+- worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`입니다.
+- 이어가는 방법:
+    1. worktree가 남아 있으면 `git -C <worktree> status --short`로 미커밋 변경과 `docs/quality-assurance/2026-12-03-native-lane-<lane>-*.md`(작업자가 쓴 QA)를 봅니다.
+    2. 같은 Claude Code 세션이면 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-03-native-lanes/target/<lane>.js", resumeFromRunId: "<실행 ID>"})`로 재개합니다. `target/`은 git 무시라 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-03-native-lanes/<lane>.json docs/utils/2026-12-03-native-lanes/target/<lane>.js`로 다시 만듭니다(같은 내용이 나옵니다).
+    3. 다른 실행 환경이면 `prompts/<lane>.md`의 단계를 순서대로 실행합니다. QA 문서가 이미 있는 묶음은 끝난 것이므로 그다음 단계부터 합니다. 리뷰를 건너뛰지 않습니다.
+    4. 끝나면 `docs/memory/2026-10-28-native-lane-operations.md` 8.3절대로 lane 브랜치 커밋 → `--no-ff` 병합 → 게이트 → 푸시 → 회수를 합니다.
+- 네 lane이 서로 겹칠 수 있는 곳: structure-a1은 `application.rs`와 `domains/*.rs`의 `self.editor_*` 접근 경로와 편집기 검사 파일의 `application.<필드>`를 일괄로 바꿉니다. 다른 lane이 같은 줄 근처를 고쳤으면 병합 때 접근 경로만 새 형태(`editor_state.<필드>`)로 맞춥니다. 권장 병합 순서는 gate-b7 → gate-b5 → followups-4 → structure-a1입니다(넓게 바꾸는 것을 마지막에).
 
-| 항목 | 상태 | 다음 한 줄 |
-| --- | --- | --- |
-| shell-12, commands-ui-82 (장애 경계) | partial | Diff·ClaudeDiff 탭 내용과 파일 이력 diff 본문, 텍스트 편집기 peek·popup 그리기, 텍스트 편집기 주변 chrome을 `PaintStage` 형태로 나눠 pane 경계 안에 넣는 lane을 만듭니다. 근거 `docs/quality-assurance/2026-12-01-native-lane-boundary-2-root-overlays-verdict.md` 7.1절, `…-tab-contents-b.md` 7절 |
-| editor-95 (안내 말풍선) | partial | `native/taide-native-ui/src/editor-message.rs`의 `Messages`를 git diff 보기(`native/taide-native-app/src/domains/git.rs`, `native/taide-native-ui/src/diff-view.rs`)와 peek 미리보기 편집기(`native/taide-native-app/src/editor-locations.rs`)에 연결하고, 기존 코드 동작 말풍선(`native/taide-native-ui/src/editor-code-actions.rs`)을 이 위젯으로 통합합니다 |
-| terminal-agent-19, preview-14, preview-15 | partial | 사용자 실기 결과(체크시트 C·D절)를 받아 판정합니다 |
-| 사용자 실기 전체 | 미착수 | 사용자가 체크시트 A~N·Q·O·R절을 실행하고 실패·건너뜀 항목을 알려 줍니다 |
-| 에이전트 실행 확인 6건 | 미착수 | 사용자의 해당 절 실기 전후에 실행합니다(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절) |
-| 배치 31 | 미착수 | 31-A1 편집기 상태 이동부터(`native/taide-native-app/src/application.rs`의 루트 구조체 필드 110개 중 편집기 소유 필드를 `domains/editor.rs`의 `State`로). 절차는 `docs/handoff/native-completion/20-gates-31-33.md` 1절 |
-| 배치 32, 33 | 미착수 | 각 진입 조건이 채워진 뒤(같은 문서 2·3절) |
+### 3.3 미착수
+
+| 항목 | 다음 한 줄 |
+| --- | --- |
+| native clippy 경고 약 300건 | 3.2의 네 lane 병합 뒤 단독 lane. 지시문 `clippy-native.json`, 결정 `docs/acknowledge/2026-12-03-native-clippy-policy.md` |
+| 31-B2 마무리 | 최종 구조에서 병합 게이트와 루트 workspace(fmt·clippy·test) 재실행, 결과를 B2 QA 1·4절 표에 추가 |
+| 원격 브라우저 클라이언트 | 조사 lane 먼저(`remote-web-survey.json`), 그 사양대로 구현 lane. 결정 `docs/acknowledge/2026-12-03-native-remote-web-plan.md` |
+| 사용자 실기 | 체크시트 `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`(A~N·Q·O·R절, 2026-12-03에 S절과 (다)-0 추가). 결과가 오면 실기 3행과 31-B3·B4 판정, 에이전트 명령 표의 남은 6건 |
+| 서명·공증 | Developer ID 서명, 공증, `release.yml`의 native job. 배치 31 게이트와 실기 결과 뒤 |
+| 배치 32, 33 | 진입 조건(배치 31 게이트, 실기 결과, beta 안정화)이 채워진 뒤. `docs/handoff/native-completion/20-gates-31-33.md` 2·3절 |
 
 ## 4. 의사결정 요약
 
@@ -56,101 +77,128 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | 결정 | 내용 | 기록 |
 | --- | --- | --- |
-| 2026-11-30 자동 진행 | 사용자가 정해야 하는 내용도 원본 TAIDE를 확인해 추천안으로 자동 진행하고, 고도화 여지가 있으면 확장 설계로 구현 | `docs/PROCESS.md` "기록" 절 |
-| 2026-11-30 workflow 정책 | 메인은 분해·병합·게이트·Git만, 작업자는 Workflow 도구로만(구현·수정 opus·xhigh, 리뷰 sonnet·xhigh), Agent 도구 금지, 동시 lane 4개까지 | `docs/acknowledge/2026-11-30-native-workflow-policy.md` |
-| 2026-12-01 결정 8건 | 실기는 사용자가 직접, P01~P15 실행 전부 허용, shell-15는 Tauri와 같은 경로로 구현, 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계는 게이트 통과 뒤 위임, 휴지통 R1 종결, PROCESS 옛 절 이동 | `docs/acknowledge/2026-12-01-native-user-decisions.md` |
-| 2026-12-01 중단 | workflow 3개까지만 하고 문서를 최신으로 맞춘 뒤 종료, 이후 작업은 나중에 | 같은 문서 "같은 날 추가 지시" |
+| 2026-11-30 workflow 정책 | 메인은 분해·병합·게이트·Git만, 작업자는 구현·수정 opus·xhigh와 리뷰 sonnet·xhigh, 서브에이전트(Agent 도구) 금지, 동시 lane 4개까지 | `docs/acknowledge/2026-11-30-native-workflow-policy.md` |
+| 2026-12-01 결정 8건 | 실기는 사용자가 직접, P01~P15 실행 허용, shell-15는 Tauri와 같은 경로, 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계는 게이트 통과 뒤 위임, 휴지통 R1 종결 | `docs/acknowledge/2026-12-01-native-user-decisions.md` |
+| 2026-12-03 자동 진행 | 결정은 원본 TS를 보고 메인이 정함(확장 여지가 있으면 확장, 없으면 원본 그대로), 실기는 사용자, 나머지는 전체 완성 | `docs/acknowledge/2026-12-03-native-session-instructions.md` |
+| 2026-12-03 중단과 문서 | 실행 중이던 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지 | 같은 문서 |
+| 2026-10-06 remote-web 동결 | `native/taide-remote-web`은 데스크톱 native 대응 완료 전까지 동결, 컴파일만 유지 | `docs/acknowledge/2026-10-06-native-transition-decisions.md` |
 
-### 4.2 메인 채택 결정 (기각된 대안 포함)
+### 4.2 메인 채택 결정 (2026-12-03, 기각된 대안 포함)
 
 | 결정 | 기각된 대안 | 기록 |
 | --- | --- | --- |
-| 장애 경계는 입력·그리기·적용 세 단계, 편집기 영역 경계는 프로젝트 단위와 pane 단위 두 겹, 판정은 다른 행과 같은 기준 | 모든 경계를 `AssertUnwindSafe`로 감싸기, 체크포인트 복원, 픽셀 실기 전까지 partial | `docs/acknowledge/2026-11-30-native-error-boundary-stages.md` |
-| TS/JS 내장 서비스 엔진은 시스템 JavaScriptCore | 임베디드 JS 엔진 crate 추가, 순수 Rust 축소안 | `docs/acknowledge/2026-11-30-native-typescript-service-engine.md` |
-| 휴지통 이동을 주입 포트로 분리 | 실제 휴지통에서 검사 실행, `--skip` 유지 | `docs/acknowledge/2026-11-30-native-trash-injection-port.md` |
-| shell-15의 경로·Keychain·로그·Tauri 소켓 공유 | 새 경로 복사 이관, 잠금 파일, debug 빌드 전용 identifier | `docs/acknowledge/2026-12-01-native-shell-15-data-path.md` |
-| editor-94~96 등록, editor-96은 원본 결함 비재현으로 not-applicable, 관찰 실패는 인라인 오류만 | 범위 밖으로 두기, 무확인 LS·PS 제거 재현, 삭제 초안 화면까지 구현 | `docs/acknowledge/2026-12-01-native-editor-original-defaults.md` |
-| 기능표에 git-66~68, editor-92·93 등록, 전역 ⌘N 제거, 실행 경로 없는 명령은 키바인딩 편집기에서 비활성 행, 번들 테마 색 `#083080`, editor-72 표의 행 단위 Ui, shell-5 vendored egui 읽기 전용 조회, shell-3 vendored eframe dev 의존 제거, Paste As는 picker 없이 유지 | 각 항목의 대안은 lane QA 문서에 있음 | `docs/PROCESS.md` "기록" 절의 "메인 채택" 줄, `docs/quality-assurance/2026-11-30-native-lane-*.md` |
-| 완성 목록은 공급자 집합이 바뀌어도 닫지 않고 재요청, 포인터 hover focus는 메뉴를 스크롤하지 않음, 대화상자 닫힘 전환 200ms 동안 아래 화면 입력 차단 | 세션 닫기, hover에도 보이도록 스크롤 | `2026-12-01-native-lane-followups-2-ai-completion-race.md`, `docs/PROCESS.md` 게이트 수정 줄 |
-| Lucide `Music` 유지, SIGHUP을 무시하는 child의 강제 종료 승격은 하지 않음 | 삭제, SIGKILL 승격(공용 crate의 새 종료 정책) | `docs/PROCESS.md` followups-2 줄 |
-| 게이트 판정: 부하 중 실패는 단독 재실행으로 가르고, 흔들리는 검사는 건너뛰지 않고 원인 조사 lane을 둠 | 검사 건너뛰기, 제한 시간 늘리기 | `docs/memory/2026-10-28-native-lane-operations.md` 6절 |
+| 경계의 남은 지점은 그리기를 조각으로 나눠 같은 경계 key에 합류시키고(`catch_outside`, `JoinedBoundary`), 효과는 모든 조각이 끝난 뒤 적용. 텍스트 편집기·diff의 fallback은 탭 내용 전체 | side 편집기만 경계에 넣기(diff chrome이 밖에 남음), 모든 경계를 `AssertUnwindSafe`로 감싸기, 체크포인트 복원 | `docs/acknowledge/2026-11-30-native-error-boundary-stages.md`, boundary lane QA |
+| fork는 모두 `native/vendor/`, workspace는 crate별 유지, CI는 로컬 게이트 script를 실행 | 실험 폴더의 fork만 옮기기, 지금 `native/Cargo.toml`로 통합 | `docs/acknowledge/2026-12-03-native-vendored-fork-layout.md` |
+| 기능표가 정본, 자동 검사 근거가 없는 complete 행은 partial로 내리고 수정 lane이 닫음, 원본에 있는데 행이 없는 기능은 새 행으로 등록 | weak를 complete로 두고 부채로만 기록, JSON 스냅샷 되살리기 | `docs/acknowledge/2026-12-03-native-matrix-reaudit.md` |
+| native clippy는 루트 workspace와 같은 기준(`-D warnings`, 설정 완화 없음), 전용 lane 뒤 게이트·CI에 편입 | 경고 수만 기록, `clippy.toml`로 임계값 완화 | `docs/acknowledge/2026-12-03-native-clippy-policy.md` |
+| 번들: identifier `net.gumyo.taide`, 실행 파일 `TAIDE`, bun script 조립, release는 panic unwind, entitlement는 allow-jit 하나, 지금은 ad-hoc 서명까지 | 원본과 같은 panic abort(경계가 동작하지 않음), 번들 도구 도입 | `docs/acknowledge/2026-12-03-native-release-bundle.md` |
+| 원격 브라우저 클라이언트는 배치 31 자동 부분 뒤 조사 → 구현, 배치 33의 선행 조건 | 지금 병행, native 범위에서 제외 | `docs/acknowledge/2026-12-03-native-remote-web-plan.md` |
+| 테마에 없는 색은 원본처럼 `global.css` `:root` 기본값을 씀(동결 뒤 UI가 필수로 더한 21개 색) | 동결 remote-web의 검사 수정 | `…-native-lane-followups-3-b2-failures.md` |
+| mirror 폴더의 임시 파일은 건너뛰고 지우지 않음 | 임시 파일 삭제(진행 중인 쓰기와 구별 불가) | `docs/bug/2026-12-03-hot-exit-mirror-temp-sibling.md` |
+
+2026-12-01 이전의 메인 채택 결정은 `docs/acknowledge/2026-11-30-native-*.md`, `2026-12-01-native-*.md`에 그대로 있습니다.
 
 ### 4.3 시도했다가 버린 것 (같은 시도를 반복하지 않습니다)
 
-- AI 인라인 검사의 대기 조건만 "후보 목록에 `con` 있음"으로 바꾸는 수정: 12회 중 5회 실패했습니다. 원인은 검사 대기가 아니라 완성 세션이 닫히는 제품 결함이었습니다.
-- 공용 대화상자의 첫 focus에서 sizing pass 조건만 지우는 수정: 설정 대화상자 검사 2건이 깨졌습니다. sizing pass에서도 요청하되 대기 표시는 그리기 단계까지 유지하는 것이 최종 수정입니다.
-- 자동 진행 방침을 별도 정책 문서(acknowledge 폴더의 auto-decisions 파일)로 쓰는 일: 실행 환경의 권한 분류기가 쓰기를 거절했고 우회하지 않았습니다. 그 파일은 없습니다. 사용자가 2026-12-01에 "만들지 않음"을 골랐습니다.
-- 셸 변수로 만든 경로를 지우는 삭제 명령: 안전 검사가 막습니다. lane target 회수는 `cargo clean --target-dir <절대 경로>`만 씁니다.
+- 여러 lane에 "같은 코드를 글자 그대로 넣으라"고 지시해 병합 충돌을 피하려던 것: rustfmt 줄바꿈 때문에 한 lane만 다른 형태가 됐습니다. 지시문에 넣는 코드는 그 crate의 rustfmt를 통과한 형태여야 합니다.
+- Workflow 도구에 작업 디렉터리 밖의 `scriptPath` 주기: 거절됩니다. 실행 script는 저장소 안 `docs/utils/2026-12-03-native-lanes/target/`에 만듭니다.
+- 셸 한 줄 안에 긴 한국어 JSON을 넣어 지시문 만들기: 인용이 깨졌습니다. 지시문 JSON은 파일 쓰기 도구로 직접 씁니다.
+- 병합 게이트가 도는 메인 작업 트리에서 다른 병합 하기: 게이트가 보는 파일이 바뀝니다. 여러 lane이 함께 끝나면 통합용 worktree에서 병합하고 메인에 가져옵니다.
+- 부하 중 실패한 검사를 "흔들림"으로 넘기기: `gate-1203e`의 한 건은 단독으로는 통과했지만 원인이 제품 결함(mirror 임시 파일)이었습니다. 실패 메시지를 읽고 원인을 찾습니다.
+- (2026-12-01 이전) AI 인라인 검사의 대기 조건만 바꾸기, 대화상자 첫 focus의 sizing pass 조건만 지우기, 자동 진행 방침을 별도 정책 문서로 쓰기(사용자가 "만들지 않음" 선택), 셸 변수 경로 삭제: 이전 HANDOFF 4.3과 같습니다.
 
 ## 5. 사용자 방향성 & 작업 규칙
 
-- 응답: 한국어 존댓말, 첫 줄에 답이나 다음 행동, 현재 상태 한 줄, 절차는 번호 목록, 그룹당 5개 이하, 이모지·아스키아트 금지, 마무리 인사 없음, 작업 중 만든 약어를 설명 없이 쓰지 않음(output style `llm-rules`).
-- 소요 시간 질문에는 관측 근거가 있는 단계별 표로 답합니다. 시간 질문은 중단 지시가 아닙니다.
-- 실행 중인 workflow는 사용자가 "멈춰"·"중단"이라고 명시할 때만 정지합니다.
-- 서브에이전트(Agent 도구)를 쓰지 않습니다. 작업자는 Workflow 도구로만 실행하고 script에 모델을 명시합니다.
-- 결정을 물어야 할 때는 질문과 선택지 형태로 한 번에 모으고 추천안을 먼저 둡니다. 설계·범위 결정은 원본을 확인해 추천안으로 자동 진행합니다.
+- 응답: 한국어 존댓말, 첫 줄에 답이나 다음 행동, 현재 상태 한 줄, 절차는 번호 목록, 그룹당 5개 이하, 이모지·아스키아트 금지, 마무리 인사 없음, 작업 중 만든 약어를 설명 없이 쓰지 않음.
+- 소요 시간·남은 양 질문에는 관측 근거가 있는 단계별 표로 답합니다. 그런 질문은 중단 지시가 아닙니다.
+- 실행 중인 작업은 사용자가 "멈춰"·"중단"이라고 명시할 때만 정지합니다.
+- 역할: 메인 세션은 분해·병합·충돌 해결·게이트·Git·문서만 합니다. 구현·리뷰·수정은 작업자가 lane worktree에서 합니다(`docs/memory/2026-10-28-native-lane-operations.md` 8절). Claude Code에서는 Workflow 도구로 실행하고 Agent 도구(서브에이전트)는 쓰지 않습니다. 모델은 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh이며, 다른 실행 환경에서는 "구현은 가장 강한 코딩 모델을 최고 추론 강도로, 리뷰는 다른 모델로"를 지킵니다. 동시 작업자는 4개까지입니다.
+- 결정: 설계·범위 결정은 원본 TAIDE(TS·Monaco·xterm) 코드를 확인해 추천안으로 자동 진행하고 `docs/acknowledge/`에 결정 1건당 파일 1개로 적습니다. 원본 기능을 없애거나 범위를 넓히는 결정, 되돌리기 어려운 작업은 질문과 선택지로 한 번에 모아 추천안을 먼저 두고 묻습니다.
 - 실기는 사용자가 직접 합니다. 에이전트는 GUI를 띄우지 않고 합성 OS 입력을 보내지 않습니다.
 - 전환의 기준은 원본 재현입니다. 새 기능·새 디자인을 만들지 않고, 원본 결함은 억지로 재현하지 않습니다.
-- 코드: 주석을 새로 쓰지 않음(공개 API의 영어 doc 주석만 예외), 의미 있는 리터럴은 상수, `#[allow]`·`#[ignore]`·검사 기대값 조작 같은 우회 금지, 근본 원인 수정, 사용자 문구는 `taide-locale` 카탈로그 키.
+- 코드: 주석을 새로 쓰지 않음(공개 API의 영어 doc 주석만 예외), 의미 있는 리터럴은 상수, `#[allow]`·`#[ignore]`·검사 기대값 조작·제한 시간 늘리기 같은 우회 금지, 근본 원인 수정, 사용자 문구는 `taide-locale` 카탈로그 키(원본과 같은 키).
 - 검사: 실제 휴지통·Keychain·홈 디렉터리·네트워크에 닿지 않게 임시 디렉터리와 주입 포트를 씁니다. 실행하지 않은 검사를 통과했다고 쓰지 않습니다.
-- Git: Conventional Commits(type 영어, 설명 한국어), AI 트레일러 금지, force push 금지, 메인 트리에서는 파일을 지정해 스테이징, 게이트 통과 뒤 푸시. 이 저장소는 `git config llm-rules.auto-commit`·`auto-push`가 true입니다.
-- 문서: 작업 상태는 `docs/PROCESS.md`, 결정은 `docs/acknowledge/`(결정 1건 = 파일 1개), 검증과 테스트 부채는 `docs/quality-assurance/`. 외부 오픈소스를 참고해도 문서·코드에 이름과 경로를 남기지 않습니다.
-- 보호: `.env`·`secrets/`·키 파일은 읽지도 쓰지도 출력하지도 않습니다. `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`을 지우거나 덮어쓰지 않습니다(2026-12-03 확인: 두 번들은 지금 디스크에 없습니다. 그 `target` 디렉터리의 생성 시각은 2026-11-30 08:02이고 지운 기록은 없습니다. `package-spike.sh`를 실행하지 않는 규칙은 그대로입니다). 동결 `native/taide-remote-web`의 소스는 바꾸지 않습니다.
+- Git: Conventional Commits(type 영어, 설명 한국어), AI 트레일러 금지, force push 금지, 메인 작업 트리에서는 파일을 지정해 스테이징, 병합 게이트 통과 뒤 푸시. 문서만 바꾼 커밋은 게이트 없이 푸시합니다.
+- 문서: 상태는 `docs/PROCESS.md`, 결정은 `docs/acknowledge/`, 검증과 테스트 부채는 `docs/quality-assurance/`, 버그는 `docs/bug/`. 외부 오픈소스를 참고해도 문서·코드에 이름과 경로를 남기지 않습니다.
+
+절대 하지 말 것:
+
+- `--data-dir` 없이 native 실행 파일을 켜지 않습니다. 실제 사용자 데이터와 실제 Keychain을 씁니다.
+- `.env`·`secrets/`·키 파일을 읽거나 쓰거나 출력하지 않습니다.
+- `experiments/native-shell-spike/package-spike.sh`를 실행하지 않습니다. 보호 대상이던 `TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`은 2026-12-03 확인 때 디스크에 없었지만 규칙은 그대로입니다.
+- 동결된 `native/taide-remote-web`의 소스를 바꾸지 않습니다(동결 해제는 `docs/acknowledge/2026-12-03-native-remote-web-plan.md`의 순서대로).
+- 흔들리는 검사를 건너뛰거나 제한 시간을 늘려서 덮지 않습니다.
+- 모든 경계를 `AssertUnwindSafe`로 감싸는 방식, 체크포인트 복원 방식으로 장애 경계를 넓히지 않습니다.
+- 원본이 U+2028·U+2029를 묻지 않고 지우는 동작을 재현하지 않습니다(editor-96은 대상 아님).
+- 셸 변수로 만든 경로를 지우는 삭제 명령을 쓰지 않습니다. lane target 회수는 `cargo clean --target-dir <절대 경로>`만 씁니다.
+- 배치 32(기본 앱 전환)와 배치 33(TS·Tauri 제거)은 진입 조건이 채워지기 전에 시작하지 않습니다.
 
 ## 6. 미해결 질문 / 사용자 확인 필요 항목
 
-1. 세션 목표 hook: "원본 확인 뒤 추천안으로 자동 진행하며 각 단계를 계속 진행한다"는 목표가 Stop hook으로 걸려 있습니다. 2026-12-01의 중단 지시가 우선이라 멈췄습니다. 새 세션에서 계속할지는 사용자가 정합니다.
-2. beta 기간 길이와 대상(배치 32-4).
-3. GPU 장치 손실 대응 범위. 추천은 실기(체크시트 F절)로 현재 동작을 먼저 기록한 뒤 설계하는 것입니다.
-4. 성능 게이트(31-B4)의 측정 횟수와 통계 기준, Tauri 기준선 재측정 여부, native release 프로필 추가 여부.
-5. 번들 identifier와 번들 생성 방식, hardened runtime·entitlements(31-B6).
+1. beta(배치 32-4)를 원격 접속 없이 시작할지. 조사 lane의 사양이 나온 뒤 규모와 함께 묻습니다(`docs/acknowledge/2026-12-03-native-remote-web-plan.md`).
+2. beta 기간 길이와 대상.
+3. HTML 미리보기 두 행(preview-23·24)의 원본 동작: 원본 TS 앱에서 외부 https 이미지·CSS가 막히는지, 같은 폴더의 다른 HTML로 가는 상대 링크가 미리보기 안에서 이동하는지. 체크시트 S절에 넣었습니다. "원본은 허용·이동"이면 두 행을 partial로 내리고 native의 이동 허용 범위를 넓혀야 합니다.
+4. GPU 장치 손실 대응 범위. 추천은 실기(체크시트 F절)로 현재 동작을 먼저 기록한 뒤 설계.
+5. 성능 게이트(31-B4)의 측정 횟수와 통계 기준, Tauri 기준선 재측정 여부.
 6. terminal-agent-19: 실기 C-2에서 Option+E가 `é`로 조합되면 winit을 vendor해 고칠지(추천) 차이로 기록할지.
-7. 기존 코드 동작 말풍선을 `editor_message::Messages`로 통합할지. 추천은 통합이며 아직 실행하지 않았습니다.
-8. 완성 목록이 보이는데 focus된 항목이 없을 때 Tab이 AI 제안 수락으로 가는 차이를 고칠지(`2026-12-01-native-lane-followups-2-ai-completion-race.md` 5절).
-9. 2026-12-01 12시대에 에이전트가 보낸 시험 알림("TAIDE checksheet")이 실제로 보였는지와 발신자 이름(체크시트 I-3).
-10. 시스템 임시 폴더의 `taide-native-file-log-<uuid>` 디렉터리 1개(검사 실패 실행의 잔여물)를 지울지.
+7. 완성 목록이 보이는데 focus된 항목이 없을 때 Tab이 AI 제안 수락으로 가는 차이를 고칠지.
+8. 2026-12-01에 에이전트가 보낸 시험 알림("TAIDE checksheet")이 실제로 보였는지와 발신자 이름(체크시트 I-3).
+9. 시스템 임시 폴더의 `taide-native-file-log-<uuid>` 디렉터리 1개를 지울지.
+10. 실험 crate 4개(`terminal-core-spike`, `lsp-coordinator-spike`, `editor-core-spike`, `wezterm-core-spike`)의 낡은 lockfile. 제품과 게이트가 쓰지 않아 두었습니다. 배치 33에서 `experiments/`를 어떻게 할지와 함께 정합니다.
 
 ## 7. 환경 & 전제
 
 - macOS(Apple Silicon), 저장소 `/Users/hyunseokbyun/development/TAIDE`, 브랜치 `to_rust_native`.
-- 툴체인: rustup stable(cargo 1.100.0, 2026-11-22 갱신), bun. 테스트 실행 파일이 `debug/build/<crate>/<hash>/out`에 생기므로 실행 파일 위치에서 상대 경로로 산출물을 찾지 않습니다.
-- 빌드 디렉터리: `experiments/native-shell-spike/target`. lane 작업 공간: `/Users/hyunseokbyun/development/TAIDE-lanes/`(지금은 `logs/`와 빈 `targets/`만 있음).
-- 명령: 병합 게이트 `bash docs/utils/2026-11-03-native-merge-gate.sh <로그 디렉터리>`, 집계 `bun docs/utils/2026-11-30-native-matrix-count.ts [--areas]`, lane 결과 요약 `bun docs/utils/2026-11-30-native-lane-summary.ts <task output>`, lane script `docs/utils/2026-11-09-native-lane-workflow.js`.
+- 툴체인: rustup stable(cargo 1.100.0), bun. 테스트 실행 파일이 `debug/build/<crate>/<hash>/out`에 생기므로 실행 파일 위치에서 상대 경로로 산출물을 찾지 않습니다.
+- 빌드 디렉터리: `experiments/native-shell-spike/target`(게이트와 `start.sh`). lane 작업 공간: `/Users/hyunseokbyun/development/TAIDE-lanes/`(lane worktree, `targets/`, `logs/`).
+- 코드 위치: native crate는 `native/taide-native-{app,ui,editor,syntax,terminal,retained}`와 동결 `native/taide-remote-web`, fork는 `native/vendor/`(목록 `native/vendor/README.md`), 공용 crate는 `crates/`, 원본은 `src/`(TS)와 `src-tauri/`.
+- 명령:
+    - 병합 게이트: `bash docs/utils/2026-11-03-native-merge-gate.sh <로그 디렉터리>` (실패 단계가 있으면 종료 코드 1)
+    - 기능표 집계: `bun docs/utils/2026-11-30-native-matrix-count.ts [--areas]`
+    - lane 실행 script와 지시문 전문: `bun docs/utils/2026-12-03-native-lane-script.ts <지시문.json> <out.js> [--prompts <out.md>]`
+    - 기능표 병합 충돌 해결: `bun docs/utils/2026-12-03-native-matrix-merge.ts lane/<lane> <lane 기준 커밋>`
+    - lane 결과 요약(Workflow 출력 파일): `bun docs/utils/2026-11-30-native-lane-summary.ts <task output>`
+    - 번들 조립: `bun scripts/package-native.ts`
+    - 루트 workspace: `cargo fmt --manifest-path Cargo.toml --all -- --check`, `cargo clippy --manifest-path Cargo.toml --workspace --all-targets --locked --offline -- -D warnings`, `cargo test --manifest-path Cargo.toml --workspace --no-fail-fast --locked --offline`
+    - TS: `bun run typecheck`, `bun run lint`, `bun run format:check`, `bun run test`, `bun run typecheck:e2e`
 - 앱 실행(사용자): `./start.sh`(격리 데이터 `/private/tmp/taide-checksheet/data`), `--release`, `--no-build`, `--log <이름>`, `--real-data`, `--fallback <영역>`.
-- `--data-dir` 없이 native 실행 파일을 켜면 실제 사용자 데이터(`~/Library/Application Support/net.gumyo.taide`), 실제 Keychain(`net.gumyo.taide`), 실제 로그(`~/Library/Logs/net.gumyo.taide/TAIDE.log`)를 씁니다.
 - `/usr/local/bin/taide`는 지금 설치된 Tauri 앱(`/Applications/TAIDE.app`)의 CLI를 가리키는 symlink입니다.
-- 사용 한도: 2026-12-01에 주간 한도 1회와 5시간 한도 3회에 걸렸습니다. lane 3~4개를 약 1시간 반 돌리면 5시간 한도에 닿았습니다. 한도로 끝난 workflow는 같은 `scriptPath`, 같은 `args`, `resumeFromRunId`로 재개합니다.
-- TS/JS 내장 서비스는 macOS 시스템 JavaScriptCore를 씁니다. 비 macOS는 릴리스 대상 밖입니다.
+- 사용 한도(관측): lane 4개를 동시에 약 4시간 돌리면 5시간 한도에 닿았고, 풀릴 때까지 3~4시간 멈췄습니다. Workflow 도구로 실행한 lane은 한도가 풀리면 중단된 단계부터 스스로 다시 실행됐습니다.
+- CI: `.github/workflows/ci.yml`은 `dev`·`main` push와 pull request에서만 돕니다. `to_rust_native` push에는 걸리지 않습니다. job `native`의 첫 실행 결과는 아직 없습니다.
 
 ## 8. 다음 세션 TODO (우선순위 순)
 
-1. 사용자 실기 결과 받기: `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`. 결과가 오면 기능표의 terminal-agent-19·preview-14·15와 31-B3·B4 판정을 갱신하고 에이전트 명령 표의 남은 6건을 실행합니다. 완료 조건: 실패 항목마다 수정 또는 차이 기록.
-2. 장애 경계의 남은 3곳(shell-12, commands-ui-82): `native/taide-native-ui/src/diff-view.rs`와 `native/taide-native-app/src/domains/git.rs`, `native/taide-native-ui/src/editor_surface.rs`의 적용 단계 위젯, `native/taide-native-app/src/domains/editor.rs`의 `show_document` chrome. 완료 조건: 세 곳의 그리기가 pane 경계 안에 있고 탭 종류별 실제 App 검사가 통과하며 두 행이 complete.
-3. editor-95의 남은 연결과 코드 동작 말풍선 통합. 2번과 같은 편집기 코드를 고치므로 같은 lane에서 직렬로 하거나 차례로 병합합니다.
-4. 배치 31: 31-A1 → 31-A3 → 31-A4 → 31-A5, 그다음 31-B1·B2·B5, 실기 결과로 31-B3·B4, 31-B6·B7(`docs/handoff/native-completion/20-gates-31-33.md`).
-5. 배치 32(기본 앱 전환과 beta), 배치 33(TS·Tauri·Monaco·xterm 제거).
+1. 3.2절의 lane 4개가 병합되지 않았으면 끝냅니다. 완료 조건: 네 lane 병합, 게이트 통과, 푸시, worktree 회수, 기능표 집계와 `docs/PROCESS.md` 갱신. 새 행(터미널 굵은·기울임 글꼴)이 등록되면 분모가 591이 됩니다.
+2. clippy-native lane(단독): 지시문의 `base`를 그때의 HEAD로 채우고 실행합니다. 완료 조건: native crate 6개가 `cargo clippy --all-targets --no-deps -- -D warnings` 통과, 게이트 script와 CI `native` job에 clippy 단계, 게이트 통과.
+3. 31-B2 마무리: 최종 구조에서 병합 게이트와 루트 workspace 검사를 다시 실행하고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과를 더합니다.
+4. remote-web-survey lane: 사양 문서 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`. 나오면 규모를 사용자에게 보고하고 6절 1번을 묻습니다. 그 뒤 사양의 작업 분해대로 구현 lane.
+5. 사용자 실기 결과가 오면: 실패 항목마다 수정 또는 차이 기록, 실기 3행과 31-B3·B4 판정, 에이전트 명령 표의 남은 6건(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절), 6절 3번의 결과 반영.
+6. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
+7. 배치 32(기본 앱 전환과 beta), 배치 33(TS·Tauri·Monaco·xterm 제거와 `src-tauri/tests`의 계약 검사 이전).
 
-남은 테스트 부채는 각 lane QA 문서의 "테스트 부채" 절과 `docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md` 5·6절에 있습니다.
+남은 lane 수 추정(2026-12-03, 오차 큼): clippy 1, 서명 1, 원격 클라이언트 6~10(조사 포함), 실기 수정 1~3, 배치 32 1, 배치 33 1~2.
+
+남은 테스트 부채는 각 lane QA 문서의 "테스트 부채" 절에 있습니다. 눈에 띄는 것: `organizeImportsOnSave`·`fixAllOnSave` 설정값이 저장 동작으로 가는 App 검사, 보조 창 card 토큰 App 검사, 충돌 비교 대화상자 틀 조각의 panic App 검사, 말풍선의 ClaudeDiff·파일 이력·충돌 비교 호스트별 App 검사, 프로젝트 편집기 영역 전체 실패 때 pane 안 git 대화상자의 닫힘 전환(약 100ms).
 
 ## 9. 문서 지도
 
 | 문서 | 내용 |
 | --- | --- |
-| `docs/PROCESS.md` | 현재 상태 요약, 다음 작업 목록, 2026-11-09 이후 진행 기록 |
-| `docs/history/2026-12-01-process-archive-to-native-batch-24.md` | 2026-10-16 이전의 PROCESS 기록 |
-| `docs/handoff/native-completion/00-README.md` | 전환 인수인계 묶음의 입구(1절 0번이 최신 사실), 01~06은 목표·환경·구조·규칙·절차·결정, 10~16은 영역별 남은 행 |
-| `docs/handoff/native-completion/03-architecture.md` | native 코드 구조와 기능을 끝까지 연결하는 예시 |
-| `docs/handoff/native-completion/20-gates-31-33.md` | 배치 31~33 절차와 진입 조건 |
-| `docs/handoff/native-completion/30-pending-permissions.md` | 허락 항목. 머리의 2026-12-01 갱신이 표보다 우선 |
-| `docs/architecture.md` | Tauri 앱 기준의 전체 구조(원본 쪽 정본) |
-| `docs/acknowledge/2026-11-30-native-workflow-policy.md` | workflow 운영 정책 |
-| `docs/acknowledge/2026-12-01-native-user-decisions.md` | 2026-12-01 사용자 결정 8건과 추가 지시 |
-| `docs/acknowledge/2026-11-30-native-*.md`, `2026-12-01-native-*.md` | 결정별 기록(배경, 결정, 이유, 기각된 대안) |
-| `docs/memory/2026-10-28-native-lane-operations.md` | lane 운영 정본(6절이 2026-11-30~12-01 보강) |
+| `docs/PROCESS.md` | 현재 상태 요약, 체크리스트, 2026-11-09 이후 진행 기록 |
+| `docs/memory/2026-10-28-native-lane-operations.md` | lane 운영 정본. 8절이 실행 환경과 무관한 lane 절차, 6·7절이 운영에서 확인한 것 |
+| `docs/utils/2026-12-03-native-lanes/` | lane 지시문 원본(`<lane>.json`, 공통 지시 `*-common-note.md`)과 작업자 지시문 전문(`prompts/<lane>.md`) |
+| `docs/acknowledge/2026-12-03-native-*.md` | 2026-12-03의 사용자 지시와 메인 채택 결정(세션 지시, fork 위치, 재감사, clippy, 번들, 원격 클라이언트) |
+| `docs/acknowledge/2026-11-30-native-*.md`, `2026-12-01-native-*.md` | 그 전의 결정(workflow 정책, 사용자 결정 8건, 장애 경계 단계, TS 서비스 엔진, 휴지통 포트, shell-15, 편집기 기본 기능) |
+| `docs/handoff/native-completion/00-README.md` | 전환 인수인계 묶음의 입구. 1절 0번이 최신 사실이고 다른 문서보다 우선 |
+| `docs/handoff/native-completion/03-architecture.md`, `04-rules-and-conventions.md` | native 코드 구조, 코드·검사 규칙 |
+| `docs/handoff/native-completion/20-gates-31-33.md` | 배치 31~33 절차와 진입 조건. 각 절 끝의 "갱신(2026-12-03)" 줄이 현재 상태 |
 | `docs/quality-assurance/2026-10-09-native-function-matrix.md` | 기능표(행 판정의 정본) |
+| `docs/quality-assurance/2026-12-03-native-gate-b1-matrix-audit.md`(+`.json`) | 재감사 결과와 행별 근거 |
+| `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md` | 자동 검사 전체의 실행 결과와 남은 단계 |
+| `docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md` | 번들 조립과 검증, entitlements 근거 |
+| `docs/quality-assurance/2026-12-03-native-lane-*.md` | 2026-12-03 lane별 QA(원본 근거, 구현, 검증, 테스트 부채) |
 | `docs/quality-assurance/2026-12-01-native-manual-checksheet.md` | 사용자 실기 체크시트 |
 | `docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` | 에이전트가 GUI 없이 실행한 확인과 남은 확인 |
-| `docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md` | 게이트 정지·흔들림의 원인과 수정, 테스트 부채 |
-| `docs/quality-assurance/2026-11-30-native-lane-*.md`, `2026-12-01-native-lane-*.md` | lane별 QA(원본 근거, 구현, 검증, 테스트 부채) |
-| `docs/research/2026-11-30-native-typescript-service-jsc-spike.md` | TS 서비스 엔진 측정 |
-| `docs/utils/` | 게이트 script, lane script, 집계·요약 스크립트 |
+| `docs/bug/2026-12-03-hot-exit-mirror-temp-sibling.md` | mirror 임시 파일 결함의 증상·원인·해결 |
+| `docs/architecture.md` | Tauri 앱 기준의 전체 구조(원본 쪽 정본) |
+| `native/vendor/README.md` | vendored fork 목록과 규칙 |

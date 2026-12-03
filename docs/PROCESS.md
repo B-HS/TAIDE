@@ -1,18 +1,49 @@
 # PROCESS — TAIDE 작업 상태
 
-## 진행 중: 2026-12-03 세션
+## 현재 상태 (2026-12-03)
 
-사용자 지시(2026-12-03 `/goal`): "나의결정은 거의 필요없을거야 필요하다해도 이전 TS 버전의 TAIDE를 보고 확장할 미래의 여지가있다면 확장하는방향으로, 아니면 기능그대로의 결정을 하는편으로 너가 자동으로 진행해 사용자 테스트(실기)는 사용자가하고 피드백을줄것이며 나머지 기능은 전체 완성". 적용: 설계·범위 결정은 원본 TS를 확인해 메인이 정하고(확장 여지가 있으면 확장 설계, 없으면 원본 그대로), 실기는 사용자 결과를 기다리며, 실기가 필요 없는 남은 작업을 끝까지 진행합니다. 배치 32·33은 진입 조건(배치 31 게이트, 사용자 실기 결과, beta 안정화)이 채워진 뒤에만 시작합니다.
+새 세션은 `docs/HANDOFF.md`를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록: 2026-12-03 세션" 절이 근거입니다.
 
-세션 시작 확인(2026-12-03): `git status` 깨끗, HEAD `18a94dcf`, 집계 complete 584 / 분모 590, 미완료 6행으로 `docs/HANDOFF.md`와 같음. 미착수 항목이 가리키는 코드(`diff_view::show`, `editor_surface.rs` 적용 단계 위젯, `show_document` chrome, `editor_message::Messages` 사용처, `NativeApplication` 필드 110개)도 문서와 같음. 다른 점 1건: 보호 대상 `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`이 디스크에 없음(그 `target` 디렉터리의 생성 시각이 2026-11-30 08:02, 지운 기록 없음). `package-spike.sh` 실행 금지는 그대로 두고 문서에 현재 없음을 적음.
+- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `ab4cb524`(게이트 `gate-1203j`: 앱 1728·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과, `bun run lint`·`format:check` 통과).
+- 기능표 행 직접 집계: complete 586 / 분모 590(99.3%). 미완료 4행: shell-57(followups-4가 구현 중), terminal-agent-19·preview-14·15(사용자 실기).
+- 사용자 지시(2026-12-03): 실행 중인 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`).
 
-메인 채택(2026-12-03):
+진행 중(기준 `ab4cb524`, 2026-12-03 실행, lane 4개 동시. 지시문 `docs/utils/2026-12-03-native-lanes/<lane>.json`, 작업자 지시문 전문 `prompts/<lane>.md`, 이어가는 방법은 `docs/HANDOFF.md` 3.2절):
 
-- 장애 경계의 남은 3곳은 고치는 파일이 서로 달라 lane 3개로 나눠 동시에 돌리고, 기능표의 shell-12·commands-ui-82 행과 영역 문서는 세 lane을 병합한 뒤 메인이 갱신합니다(같은 행을 세 lane이 고치면 병합 충돌).
-- Diff 본문: 두 side 편집기의 입력은 경계 밖에서 먼저 끝내고, 두 side의 그리기와 diff chrome을 그 pane의 편집기 영역 경계(파일 이력 drawer는 루트 경계) 안에서 그립니다. side 편집기만 경계에 넣는 안은 diff chrome의 panic이 경계 밖에 남아 완료 조건을 못 채우므로 쓰지 않습니다.
-- 텍스트 편집기 탭 내용의 fallback 범위: 본문만이 아니라 탭 내용 전체(브레드크럼·배너·찾기 위젯·Markdown 미리보기·Git footer 포함)입니다. 원본의 편집기 영역 경계가 탭 내용 전체를 감쌉니다.
-- 코드 동작 말풍선은 `editor_message::Messages`로 통합합니다(HANDOFF 6절 7번의 추천안). editor-95의 남은 연결은 세 경계 lane을 병합한 뒤 별도 lane으로 합니다(peek·diff·코드 동작 코드를 세 lane이 고치는 중).
-- 배치 31-A3(`include!` 테스트 복제 제거)은 경계 lane과 파일이 겹치지 않아 같은 wave에 넣습니다. 31-A1(편집기 상태 이동)은 `domains/editor.rs`·`application.rs` 전체를 고치므로 경계 lane과 editor-95를 병합한 뒤에 합니다.
+- [ ] structure-a1 `wf_144e2a7b-814`: 31-A1 편집기 상태 필드를 `domains/editor.rs`의 `State`로 이동(동작 변화 없음)
+- [ ] followups-4 `wf_1ce18134-b2b`: shell-57 접기·펼치기, 탭 배치 수치, 미리보기 탭 더블클릭 동작 확인, 터미널 굵은·기울임 글꼴(새 행 등록), 설정 Appearance 재조회, 새 테마 버튼, release에서만 실패하는 검사 1건, UI 검사의 `required-features`
+- [ ] gate-b5 `wf_8adabd32-eeb`: 31-B5 보안(항목별 검사 근거, 로그 비노출, fork의 unsafe 재확인)
+- [ ] gate-b7 `wf_3440d856-ef1`: 31-B7 데이터·rollback 호환의 자동 검사
+- [ ] 네 lane 병합(권장 순서 gate-b7 → gate-b5 → followups-4 → structure-a1), 게이트, 푸시, worktree 회수, 기능표 집계와 이 절 갱신
+
+그 뒤(시작하지 않음. 사용자가 "4개 끝나면 멈춘다"고 정함):
+
+- [ ] clippy-native lane(단독): native clippy 경고 약 300건 정리, 게이트·CI에 clippy 단계. 지시문 `clippy-native.json`의 `base`를 그때의 HEAD로 채워 실행. 결정 `docs/acknowledge/2026-12-03-native-clippy-policy.md`
+- [ ] 31-B2 마무리: 최종 구조에서 병합 게이트와 루트 workspace(fmt·clippy·test) 재실행, `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과 추가
+- [ ] remote-web-survey lane(조사, 코드 변경 없음) → 사양에 따라 원격 브라우저 클라이언트 구현 lane. 결정 `docs/acknowledge/2026-12-03-native-remote-web-plan.md`
+- [ ] 사용자 실기 결과가 오면: 실패 항목 수정 또는 차이 기록, 실기 3행과 31-B3·B4 판정, 에이전트 명령 표의 남은 6건, 체크시트 S-1·S-2 결과로 preview-23·24 판정
+- [ ] 서명·공증(31-B6의 남은 부분): Developer ID 서명, 공증, `release.yml`의 native job. 결정 `docs/acknowledge/2026-12-03-native-release-bundle.md`
+- [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 진입 조건이 채워진 뒤
+- 그때 물을 것: beta를 원격 접속 없이 시작할지(조사 결과와 함께), beta 기간과 대상, GPU 장치 손실 대응 범위, 성능 게이트의 측정 횟수·통계 기준
+
+## 기록: 2026-12-03 세션
+
+사용자 지시(2026-12-03 `/goal`): "나의결정은 거의 필요없을거야 필요하다해도 이전 TS 버전의 TAIDE를 보고 확장할 미래의 여지가있다면 확장하는방향으로, 아니면 기능그대로의 결정을 하는편으로 너가 자동으로 진행해 사용자 테스트(실기)는 사용자가하고 피드백을줄것이며 나머지 기능은 전체 완성". 적용: 설계·범위 결정은 원본 TS를 확인해 메인이 정하고(확장 여지가 있으면 확장 설계, 없으면 원본 그대로), 실기는 사용자 결과를 기다리며, 실기가 필요 없는 남은 작업을 끝까지 진행합니다. 같은 날 뒤에 "지금 도는 4개까지 포함해 docs를 완벽하게 갱신, 4개 끝나면 멈춤, 다른 하네스에서도 이어갈 수 있게"라고 지시했습니다.
+
+세션 시작 확인(2026-12-03): `git status` 깨끗, HEAD `18a94dcf`, 집계 complete 584 / 분모 590, 미완료 6행으로 이전 HANDOFF와 같음. 다른 점 1건: 보호 대상 `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`이 디스크에 없음(그 `target` 디렉터리의 생성 시각이 2026-11-30 08:02, 지운 기록 없음). `package-spike.sh` 실행 금지는 그대로 둠.
+
+메인 채택(2026-12-03, 결정 문서는 `docs/acknowledge/2026-12-03-native-*.md`):
+
+- 장애 경계의 남은 3곳은 고치는 파일이 서로 달라 lane 3개로 나눠 동시에 돌리고, 남은 지점은 후속 lane(boundary-4)으로 닫음.
+- Diff 본문: side 편집기의 입력은 경계 밖, 두 side의 그리기와 diff chrome은 그 pane의 편집기 영역 경계(파일 이력 drawer는 루트 경계) 안. 텍스트 편집기 탭의 fallback은 탭 내용 전체.
+- 코드 동작 말풍선은 `editor_message::Messages`로 통합.
+- fork는 `native/vendor/`, workspace는 crate별 유지, CI는 로컬 게이트 script 실행.
+- 기능표 재감사에서 자동 검사 근거가 없는 complete 행은 partial로 내리고 수정 lane이 닫음.
+- native clippy는 루트 workspace와 같은 기준, 전용 lane 뒤 게이트 편입.
+- 번들: identifier `net.gumyo.taide`, release는 panic unwind, entitlement allow-jit, 지금은 ad-hoc 서명까지.
+- 원격 브라우저 클라이언트는 배치 31 자동 부분 뒤 조사 → 구현.
+
+사용 한도(2026-12-03): lane 4개를 약 4시간 돌려 02:30경과 14:00경 두 번 5시간 한도에 닿았고, 풀린 뒤 workflow가 중단된 단계부터 스스로 다시 실행됨.
 
 - [x] wave 1 (기준 `d80bf720`, lane 4개 동시, 2026-12-03 실행). 지시문은 `docs/utils/2026-12-03-native-lanes/<lane>.json`(경계 lane 공통 지시는 `boundary-common-note.md`)이고, `bun docs/utils/2026-12-03-native-lane-script.ts <지시문> <출력>`이 lane script(`2026-11-09-native-lane-workflow.js`)에 지시문을 넣은 실행 script를 `docs/utils/2026-12-03-native-lanes/target/<lane>.js`(git 무시)에 만듭니다. Workflow 도구의 `scriptPath`는 작업 디렉터리 안 파일만 받습니다. 재개는 같은 `scriptPath`와 `resumeFromRunId`입니다. 실행 ID: boundary-popups `wf_6520a726-98f`, boundary-chrome `wf_0a13a762-5b0`, boundary-diff `wf_495cf096-c40`, structure-a3 `wf_49de7356-755`
     - [x] boundary-popups: 텍스트 편집기 peek·popup 그리기를 경계 안으로 — lane `cb9a8567`, 리뷰 pass. peek 바깥 틀과 내장 편집기, AI 편집, 이름 바꾸기, 코드 동작, 완성, inline suggest toolbar, hover·signature, 정의 링크, inlay hint tooltip, 스크롤바 fill이 그리기 뒤 조각(`PaintStage::rejoin`)으로 같은 경계에 합류하고 효과는 모든 조각이 끝난 뒤 적용. QA `2026-12-03-native-lane-boundary-popups-*.md`
@@ -24,19 +55,20 @@
 - [x] wave 2: boundary-4 — lane `f9025d99`, 병합 `70048a0a`, 리뷰 pass. 묶음 1: 경계 합류 타입을 `JoinedBoundary` 하나로 통합(diff side의 스크롤바 fill까지 합류), diff side view 쓰기를 모든 조각 뒤로(`DeferredWrites`), peek 안 찾기 위젯·context menu 단계 분리, 충돌 비교 대화상자 diff 본문을 pane 경계 안으로, 실기용 fallback 유발 수단을 텍스트 편집기·Diff 탭에도. 최종 조사에서 경계 밖 그리기 0곳 → shell-12·commands-ui-82 complete. 묶음 2: 안내 말풍선을 diff side·peek 내장 편집기에 연결, 코드 동작 말풍선 통합, alert 노드 → editor-95 complete. 기능표 충돌 1건은 lane이 바꾼 세 행만 가져와 해결. 게이트 `gate-1203h`: 앱 1678·inspection 18·UI 922·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0. QA `2026-12-03-native-lane-boundary-4-*.md`
 - [x] wave 2: followups-3 — lane `f51ef13d`, 병합 `660dbed4`, 리뷰 pass. remote-web 검사 실패는 UI `shell_colors`가 동결 뒤 필수로 더한 색 21개 때문이었고, 원본 TS처럼 테마에 없는 키는 `global.css` `:root` 기본값을 쓰게 함(`color_or_root_default`, 표 값은 메인이 `src/shared/styles/global.css`와 대조). clippy 오류 등급 12건 수정(생성기 수정 뒤 재생성 7, 역방향 범위 3, 읽은 양 미처리 2). 첫 게이트 `gate-1203e`에서 앱 검사 1건 실패 → 원인은 hot-exit mirror 목록이 쓰는 중인 임시 파일을 읽는 제품 결함, `554d7e26`에서 수정(`docs/bug/2026-12-03-hot-exit-mirror-temp-sibling.md`). 게이트 `gate-1203f`: 앱 1652·UI 901·공용 crate 481 등 통과, 실패 0. QA `2026-12-03-native-lane-followups-3-b2-failures.md`
 - [x] 31-A5 CI job 추가(2026-12-03, 메인): `.github/workflows/ci.yml`의 job `native`가 로컬 게이트 script를 그대로 실행. 게이트 script는 루트를 script 위치에서 구하고 `TAIDE_NATIVE_TARGET_DIR`·`TAIDE_NATIVE_GATE_ONLINE`을 받으며 실패 단계가 있으면 종료 코드 1. 검증: `bash -n`, YAML 파싱(job 3개, native 단계 7개), prettier 검사. 실제 CI 첫 실행은 `dev`로 가는 pull request 때라 미확인. workspace는 crate별 유지
-- [ ] wave 3: 31-A1(편집기 상태 이동)
-- [ ] wave 4(31-A1 병합 뒤): native clippy 경고 약 300건 정리와 게이트·CI에 `cargo clippy --no-deps -- -D warnings` 단계 추가(기준은 루트 workspace와 같은 기본값, `#[allow]`·임계값 완화 없음)
 - [x] 31-B1(기능표 재감사, 2026-12-03 `wf_9bb4dcde-bd4`, 작업자 20개 오류 0): complete 584행 전부 확인. ok 513, weak 54(자동 검사 근거 없음), note-mismatch 14, unwired 1(terminal-agent-74), missing 2(terminal-agent-10, shell-43의 일부). missing·unwired 3행은 메인이 코드로 재확인. 기능표 반영 `58bebd1f`: weak → partial, unwired·missing 하향, 집계 complete 527 / 분모 590(89.3%), 미완료 63행. 보고 `docs/quality-assurance/2026-12-03-native-gate-b1-matrix-audit.md`, 원자료 같은 이름 `.json`, 반영 스크립트 `docs/utils/2026-12-03-native-matrix-audit-apply.ts`
-- 중단 시점 기록(2026-12-03, 사용 한도 도달): (1) audit-settings는 lane `cad75e44`, 병합 `37dd29ba`(로컬, 미푸시). 게이트 `gate-1203i` 실행 중이었고 결과 미확인 → 재개 시 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203i`의 통과 수를 확인하고 통과면 푸시, worktree·브랜치·target 회수. 집계 complete 546 / 590. (2) audit-terminal `wf_36974eac-0dc`는 끝남(9행 complete 보고, 스크롤바 thumb·IDE 정리 루프 구현 포함). worktree `/Users/hyunseokbyun/development/TAIDE-lanes/audit-terminal`에 미커밋 → 리뷰·수정 결과 확인 뒤 lane 브랜치 커밋, 병합, 게이트. (3) 실행 중이던 workflow: audit-shell `wf_c9903cfc-92e`, audit-misc `wf_a6966f77-e8e`, gate-b6 `wf_3216de0a-04a`(기준 `37dd29ba`). 한도가 풀리면 스스로 이어서 실행됨. (4) 대기: gate-b5·gate-b7(지시문 작성됨, `BASE_COMMIT` 자리 채워 실행), 31-A1, native clippy 정리. (5) 후속으로 고칠 원본 차이: 설정 Appearance가 테마 재조회 동안 로딩으로 접힘(`Views::invalidate`, 원본은 이전 내용 유지), 사용자 테마 새로 만들기 버튼의 적재 전 비활성
-- [ ] 재감사 수정 lane(기준 `58bebd1f`, 2026-12-03 실행, boundary-4와 동시 4개): audit-shell `wf_c9903cfc-92e`(shell 24행: weak 18, shell-43 구분선·접근성 묶음, 비고 5), audit-terminal `wf_36974eac-0dc`(terminal-agent 9행: 스크롤바 thumb 구현, IDE 대기 요청 정리 루프 연결, weak 7), audit-settings `wf_8c9da975-2b4`(settings 14행, commands-ui 5행). 지시문 `docs/utils/2026-12-03-native-lanes/audit-*.json`, 공통 지시 `audit-common-note.md`
-- [ ] 재감사 수정 lane audit-misc(기준 `70048a0a`, 2026-12-03 실행 `wf_a6966f77-e8e`): explorer-search 2·3·9·42와 비고 35, preview 2·12·20·37과 비고 23·24, git 39·55와 비고 40·63, editor 6·25·61과 비고 73
-- [ ] 31-B5(보안)
-- [ ] 31-B2(자동 검사 전체) — 2026-12-03 진행분: TS 검사 5종 통과(lint·prettier 대상에서 `native`·`experiments` 제외), 루트 workspace fmt·clippy·테스트 통과(clippy 5건과 옛 위치를 읽던 검사 3건 수정, `493ce084`), `taide-native-retained` 테스트 통과, remote-web `--features inspection` 1건 실패(followups-3), native clippy 첫 실행 기록. 남은 것: 최종 구조에서 게이트와 루트 workspace 테스트 재실행. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`
-- [ ] 31-B6(패키징·서명·공증)·31-B7(데이터·rollback 호환) — 결정 필요 항목은 그때 원본 확인 뒤 메인 채택
-- [ ] 사용자 실기 결과가 오면: 실기 3행(terminal-agent-19, preview-14·15)과 31-B3·B4 판정 갱신, 에이전트 명령 표의 남은 6건 실행
-- [ ] 배치 32·33 — 진입 조건이 채워진 뒤
+- [x] 재감사 수정 lane 4개(2026-12-03, 지시문 `docs/utils/2026-12-03-native-lanes/audit-*.json`, 공통 지시 `audit-common-note.md`). 내린 57행 중 56행을 닫음, shell-57만 partial
+    - [x] audit-settings `wf_8c9da975-2b4` — lane `cad75e44`, 병합 `37dd29ba`, 리뷰 pass. settings 14행·commands-ui 5행 complete. 원본 차이 3건 수정(폴더 열기 실패 toast, 사용자 테마 목록의 로딩·빈 상태 문구, 언어팩 폴더 버튼 정렬). 게이트 `gate-1203i`: 앱 1691·inspection 18·UI 925·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0. QA `2026-12-03-native-lane-audit-settings-*.md`
+    - [x] audit-terminal `wf_36974eac-0dc` — lane `d8f1eb57`, 병합 `8dd4cbd9`, 리뷰 차단 1건(스크롤바와 overview ruler의 그리기 순서) 수정됨. terminal-agent 9행 complete. 스크롤바 thumb 구현(`terminal_scrollbar.rs`, 원본 xterm 6.0.0 대조 fixture 32건), IDE 대기 요청 정리 루프 연결(`start_ide_reconcile`, 1000ms), xterm 차이 수정(bold bright 색, Shift+PageUp/Down 이동량, 키 조합 20건을 원본 656건과 대조, IME 조합 글자 배경). QA `2026-12-03-native-lane-audit-terminal-*.md`
+    - [x] audit-shell `wf_c9903cfc-92e` — lane `7619c686`, 병합 `abb4daa9`, 리뷰 pass. shell 23행 complete, shell-57 partial(탐색기 분리선으로 접기·펼치기 없음). 원본 차이 수정(창 배경색, Welcome의 root 밖 파일 거부, rail 설정 아이콘 버튼, 그룹 구분선과 접근성 묶음, 제목줄 여백, 포커스된 pane 클릭, 탭 전체 클릭 영역과 색). QA `2026-12-03-native-lane-audit-shell-*.md`
+    - [x] audit-misc `wf_a6966f77-e8e` — lane `404871f6`, 병합 `8dac0b85`, 리뷰 차단 1건(PDF·HWP 재로딩의 원본 차이를 남긴 채 complete) 수정됨. explorer-search·preview·git·editor 19행 complete. 원본 차이 수정(탐색기 로딩 중 header·툴바, 활성 줄 번호 색과 비활성 선택 색, mac의 Cmd+Y redo 제거, PDF·HWP 외부 수정 재로딩). preview-23·24는 원본 앱 실기 확인이 남음(체크시트 S-1·S-2). QA `2026-12-03-native-lane-audit-misc-*.md`
+- [x] 31-B6 로컬 조립: gate-b6 `wf_3216de0a-04a` — lane `e09c5ec5`, 병합 `ab4cb524`, 리뷰 pass. `bun scripts/package-native.ts`(release 빌드 → `TAIDE.app` 조립 → ad-hoc 서명 → 검증), release 프로필(panic unwind와 `main.rs`의 guard), entitlement allow-jit, 아이콘 사본. 원격 자산(`remote-public/`)은 동결 crate에 제품 진입점이 없어 만들지 못함. 병합 충돌은 `main.rs` 한 곳(창 기본값 상수 이동과 guard 추가). QA `docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md`
+- [x] 위 네 lane(audit-terminal·shell·misc, gate-b6)을 차례로 병합한 뒤의 게이트 `gate-1203j`(`ab4cb524`): 앱 1728·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, `bun run lint`·`format:check` 통과. 기능표 충돌은 `bun docs/utils/2026-12-03-native-matrix-merge.ts`로 lane이 바꾼 행만 가져와 해결. worktree·브랜치·target 회수
+- [x] 31-B2 진행분(2026-12-03): TS 검사 5종 통과(lint·prettier 대상에서 `native`·`experiments` 제외), 루트 workspace fmt·clippy·test 통과(clippy 5건과 옛 위치를 읽던 검사 3건 수정, `493ce084`), `taide-native-retained` 테스트 통과, remote-web `--features inspection` 53개 통과(followups-3), native clippy 첫 실행 기록과 오류 등급 수정. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`
+- [x] 문서(2026-12-03): `docs/HANDOFF.md` 재작성, 결정 기록 6건(`docs/acknowledge/2026-12-03-native-*.md`), lane 운영 문서 7·8절, lane 지시문 전문(`docs/utils/2026-12-03-native-lanes/prompts/`), 체크시트 S절과 (다)-0, 기능표 머리말
 
 ## 이전 상태 (2026-12-01 세션 종료 시점)
+
+이 절은 2026-12-01 종료 시점의 기록입니다. 체크 표시와 "다음 작업"은 그때의 것이고, 지금 할 일은 맨 위 "현재 상태" 절입니다.
 
 새 세션은 `docs/HANDOFF.md`를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록" 절이 근거입니다.
 

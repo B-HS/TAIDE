@@ -1,6 +1,6 @@
 # 배치 31-B2: 자동 검사 전체
 
-> 작성일: 2026-12-03 · 절차 근거: `docs/handoff/native-completion/20-gates-31-33.md` 31-B2 · 이 문서는 B2 단계를 실행하는 대로 절을 채웁니다. 아직 실행하지 않은 단계는 5절에 있습니다.
+> 작성일: 2026-12-03 · 절차 근거: `docs/handoff/native-completion/20-gates-31-33.md` 31-B2 · 이 문서는 B2 단계를 실행하는 대로 절을 채웁니다. 아직 실행하지 않은 단계는 8절, 그 뒤의 진행은 9절에 있습니다.
 
 ## 1. native 병합 게이트 (절차 2번)
 
@@ -9,8 +9,15 @@
 | 2026-12-03 | `a14819f0`(fork 위치 정리) | 앱 1733·inspection 18·UI 838·editor 491(무시 1)·syntax 187(무시 3)·terminal 40·공용 crate 480 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과 | `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203a` |
 | 2026-12-03 | `082e0827`(게이트 script 변경 뒤 확인) | 같은 수, 종료 코드 0 | `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203b` |
 | 2026-12-03 | 4절의 공용 crate 수정을 적용한 작업 트리(커밋 전) | 같은 수, 종료 코드 0 | `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203c` |
+| 2026-12-03 | `036139e1`(structure-a3 병합) | 앱 1652·inspection 18·UI 900·editor 491·syntax 187·terminal 40·공용 crate 480, 실패 0. 앱 −81·UI +62는 검사 이동과 중복 19건 제거 | `…/logs/gate-1203d` |
+| 2026-12-03 | `660dbed4`(followups-3 병합) | 앱 1651 통과·1 실패, 나머지 통과. 실패는 hot-exit mirror 임시 파일 결함(`docs/bug/2026-12-03-hot-exit-mirror-temp-sibling.md`), 단독 재실행은 3회 통과 | `…/logs/gate-1203e` |
+| 2026-12-03 | `554d7e26`(mirror 수정) | 앱 1652·inspection 18·UI 901·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0 | `…/logs/gate-1203f` |
+| 2026-12-03 | `3df25b1a`(경계 lane 3개 통합 병합) | 앱 1668·inspection 18·UI 914·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0 | `…/logs/gate-1203g` |
+| 2026-12-03 | `70048a0a`(boundary-4 병합) | 앱 1678·inspection 18·UI 922·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0 | `…/logs/gate-1203h` |
+| 2026-12-03 | `37dd29ba`(audit-settings 병합) | 앱 1691·inspection 18·UI 925·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0 | `…/logs/gate-1203i` |
+| 2026-12-03 | `ab4cb524`(audit-terminal·shell·misc, gate-b6 병합) | 앱 1728·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0. 같은 실행에서 `bun run lint`(오류 0)와 `bun run format:check` 통과 | `…/logs/gate-1203j` |
 
-세 실행 모두 lane 4개가 빌드하는 중에 `nice -n 10`으로 돌렸습니다. wave 1~3 병합 뒤의 최종 구조에서 다시 실행한 결과를 이 표에 더합니다.
+처음 세 실행은 lane 4개가 빌드하는 중에 `nice -n 10`으로 돌렸습니다. 병합마다의 게이트 결과를 이 표에 이어서 적습니다.
 
 ## 2. TS 앱 검사 (절차 5번)
 
@@ -124,3 +131,10 @@ native crate는 지금까지 clippy를 돌린 적이 없습니다(20 문서 31-A
 
 1. 앱 `cargo check --all-targets` 경고의 기존 목록 대조(seams 문서 5.8절 8번). 7절의 clippy 정리 lane에서 함께 봅니다.
 2. 최종 구조(wave 1~3 병합 뒤)에서의 native 병합 게이트와 루트 workspace 테스트 재실행.
+
+## 9. 2026-12-03 뒤의 진행
+
+- 6.1절의 remote-web 검사 실패는 followups-3 lane이 닫았습니다. 원인은 UI `shell_colors`가 동결 뒤 필수로 더한 색 21개였고, 원본처럼 테마에 없는 키는 `global.css` `:root` 기본값을 쓰게 했습니다. remote-web `--features inspection` 53개가 통과합니다(`docs/quality-assurance/2026-12-03-native-lane-followups-3-b2-failures.md`).
+- 7절의 clippy 오류 등급은 같은 lane이 닫았습니다(수정 뒤 드러난 1건을 포함해 12건). editor·ui·app의 `cargo clippy --all-targets`가 오류 0으로 끝납니다. 경고 약 300건은 clippy-native lane 대기 중입니다(`docs/acknowledge/2026-12-03-native-clippy-policy.md`).
+- 1절 표에 병합마다의 게이트 결과를 더했습니다. `…/logs`는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs`입니다.
+- 남은 것(8절): 실행 중이던 lane 4개(structure-a1, followups-4, gate-b5, gate-b7)와 clippy-native가 병합된 최종 구조에서 병합 게이트, 루트 workspace의 fmt·clippy·test, TS 검사 5종을 다시 실행하고 이 문서에 결과를 더합니다. 루트 workspace 전체 테스트는 2026-12-03에 한 번(2552 통과, 3 실패 → 세 대상 수정 뒤 재실행 통과) 돌렸고, 그 뒤 공용 crate 변경(`crates/taide-file`의 mirror 수정)은 병합 게이트의 공용 crate 단계로만 확인했습니다.

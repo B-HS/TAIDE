@@ -1,14 +1,18 @@
 # TAIDE Rust-native 전환 인수인계 문서 (입구)
 
-> 최종 갱신일: 2026-12-01 (브랜치 `to_rust_native`, 1절 0번만 갱신)
+> 최종 갱신일: 2026-12-03 (브랜치 `to_rust_native`, 1절 0번만 갱신)
 > 이 폴더는 남은 전환 작업을 처음 보는 AI 모델이 끝까지 구현할 수 있도록 만든 인수인계 묶음입니다. 이 파일을 먼저 읽고, 아래 "읽는 순서"를 따르십시오.
 
 ## 1. 이 문서들보다 우선하는 최신 사실
 
 다른 문서는 2026-11-03~04에 영역별로 병렬 작성됐습니다. 작성 중에 아래 일이 끝났으므로, 다른 문서와 이 절이 다르면 **이 절이 맞습니다**.
 
-0. **2026-12-01 갱신(아래 1~3번보다 우선)**: 현재 상태는 `docs/HANDOFF.md`와 `docs/PROCESS.md` 맨 위 절이 정본입니다. 요지는 다음과 같습니다.
-    - 진척: 기능표 행 직접 집계 complete 584 / 분모 590(99.0%), 미완료 6행(shell-12·commands-ui-82 장애 경계의 남은 그리기 지점, editor-95 안내 말풍선의 남은 연결, 실기 3행 terminal-agent-19·preview-14·15). 세는 명령은 `bun docs/utils/2026-11-30-native-matrix-count.ts`(영역별 표는 `--areas`)입니다. 기능표에 editor-88~96, git-66~68이 새로 등록됐습니다(editor-96은 not-applicable).
+0. **2026-12-03 갱신(아래 1~3번보다 우선)**: 현재 상태는 `docs/HANDOFF.md`와 `docs/PROCESS.md` 맨 위 절이 정본입니다. 요지는 다음과 같습니다.
+    - 진척(2026-12-03): 기능표 행 직접 집계 complete 586 / 분모 590(99.3%), 미완료 4행(shell-57 탐색기 분리선으로 접기·펼치기, 실기 3행 terminal-agent-19·preview-14·15). 2026-12-03에 complete 584행 전부를 재감사해 근거가 부족한 57행을 내렸다가 56행을 검사 보강과 구현으로 닫았습니다(`docs/quality-assurance/2026-12-03-native-gate-b1-matrix-audit.md`). 세는 명령은 `bun docs/utils/2026-11-30-native-matrix-count.ts`(영역별 표는 `--areas`)입니다. 장애 경계(shell-12·commands-ui-82)와 안내 말풍선(editor-95)은 complete입니다.
+    - 배치 31 상태(2026-12-03): 31-A2(장애 경계)·A3·A4·A5 완료, 31-A1은 lane 실행 중, 31-B1 완료, 31-B2는 최종 구조에서의 재실행만 남음, 31-B5·B7은 lane 실행 중, 31-B6은 로컬 조립까지 완료(원격 자산과 Developer ID 서명·공증이 남음), 31-B3·B4는 사용자 실기 대기. `20-gates-31-33.md` 각 절 끝의 "갱신(2026-12-03)" 줄이 그 절의 현재 상태입니다.
+    - lane 실행 방법(2026-12-03): 실행 환경과 무관한 절차는 `docs/memory/2026-10-28-native-lane-operations.md` 8절, 지시문 원본과 작업자 지시문 전문은 `docs/utils/2026-12-03-native-lanes/`에 있습니다. `05-process-and-gates.md`의 lane 절차 설명과 다르면 위 운영 문서 8절이 맞습니다.
+    - 원격 브라우저 클라이언트(2026-12-03): 동결 `native/taide-remote-web`에 제품용 웹 진입점이 없어 native 번들에 원격 자산이 들어가지 않습니다. 배치 31 자동 부분 뒤 조사 lane → 구현 lane으로 동결을 풀고, 배치 33의 선행 조건입니다(`docs/acknowledge/2026-12-03-native-remote-web-plan.md`).
+    - 자동 검사 범위(2026-12-03): 병합 게이트 밖의 검사도 통과 상태로 맞췄습니다(루트 workspace `cargo fmt`·`clippy`·`test`, TS `typecheck`·`lint`·`format:check`·`test`·`typecheck:e2e`, remote-web `--features inspection`). ESLint와 prettier는 `native/`·`experiments/`를 대상에서 뺐습니다. native clippy 경고 약 300건은 전용 lane 대기 중입니다(`docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`).
     - 실행 파일 주의: 2026-12-01 shell-15 병합 뒤 `--data-dir` 없이 native 실행 파일을 켜면 실제 사용자 데이터와 실제 Keychain을 씁니다. 검사·개발 실행은 `--data-dir <절대 격리 경로>`를 첫 인자로 주거나 저장소 루트의 `./start.sh`를 씁니다. 아래 문서들의 "`--data-dir`가 없으면 거부" 설명은 낡았습니다.
     - 사용자 실기: 사용자가 직접 앱을 켜서 합니다. 체크시트는 `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`이고 에이전트는 GUI를 띄우지 않습니다.
     - 툴체인: rustup stable이 cargo 1.100.0입니다. 테스트 실행 파일이 `debug/build/<crate>/<hash>/out`에 생기므로 실행 파일 위치에서 상대 경로로 산출물을 찾지 않습니다. LSP mock은 `crate::lsp_mock::path()`(앱 lib 검사)와 `tests/support/lsp-mock.rs`(통합 검사)로 찾습니다.
@@ -16,7 +20,6 @@
     - 게이트: `docs/utils/2026-11-03-native-merge-gate.sh`에 단계별 제한 시간, 앱 `--features inspection` 전용 검사(`emmet_tests`·`sticky_definition_tests`) 단계, 공용 crate(taide-infra·file·git) 단계가 추가됐습니다. 지난 게이트의 정지 2건과 `editor_fonts` 실패는 고쳐졌습니다(`docs/quality-assurance/2026-11-30-native-gate-fix-and-cargo-layout.md`). 2026-12-01에 게이트를 흔들던 검사 3건(AI 인라인 수락, 아웃라인, `taide-infra` PTY)의 원인도 고쳤습니다(같은 문서 6절, `2026-12-01-native-lane-followups-2-*.md`).
     - 결정: 2026-11-30 사용자 지시로 설계·범위 결정은 원본을 확인해 추천안으로 진행합니다. 채택 내용은 `docs/PROCESS.md`의 "메인 채택" 줄과 각 lane QA 문서에 있습니다. TS/JS 내장 언어 서비스 엔진은 시스템 JavaScriptCore입니다(`docs/research/2026-11-30-native-typescript-service-jsc-spike.md`). `06-decisions.md` 9절과 `30-pending-permissions.md`의 P16·P18·P20, 4절 표의 해당 행은 이 결정으로 해소됐습니다.
     - 2026-12-01 사용자 결정 8건(`docs/acknowledge/2026-12-01-native-user-decisions.md`): 실기는 사용자가 직접, P01~P15 실행 전부 허용(GUI가 필요한 것은 체크시트, 나머지는 에이전트), shell-15는 Tauri와 같은 데이터 경로·Keychain 서비스명으로 구현(완료), 장애 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계(서명·기본 앱 전환·TS/Tauri 제거)는 게이트 통과 뒤 위임, 휴지통 R1 종결. `30-pending-permissions.md` 머리의 2026-12-01 갱신이 그 문서의 표보다 우선합니다.
-    - 시작하지 않은 것: 배치 31(구조 정리와 출시 전 게이트), 배치 32, 배치 33. 사용자가 2026-12-01에 "이후 작업은 나중에"로 정했습니다.
     - 보호 번들(2026-12-03 확인): `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`은 지금 디스크에 없습니다(그 `target` 디렉터리 생성 시각 2026-11-30 08:02, 지운 기록 없음). 아래 문서들의 "같은 디렉터리에 있음" 설명은 낡았고, `package-spike.sh`를 실행하지 않는 규칙은 그대로입니다.
     - fork 위치(2026-12-03, 배치 31-A4): vendored fork 8개는 모두 `native/vendor/<폴더>`에 있고 목록은 `native/vendor/README.md`입니다. LSP mock 소스는 `native/taide-native-app/examples/native-lsp-mock.rs`입니다. 아래 문서들의 `experiments/*/vendor`, `native/taide-native-app/vendor`, `native/taide-native-terminal/vendor` 경로는 낡았습니다.
     - workflow 정책: `docs/acknowledge/2026-11-30-native-workflow-policy.md`. lane worktree는 병합 뒤 회수하므로 `/Users/hyunseokbyun/development/TAIDE-lanes/` 아래에 남아 있는 것은 실행 중인 lane뿐입니다.

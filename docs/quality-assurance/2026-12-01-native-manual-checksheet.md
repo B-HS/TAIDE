@@ -358,6 +358,22 @@
 - [ ] Q-9 같은 `ls.txt`를 설치된 TAIDE(Tauri) 앱에서 열기 → 소스 판정의 기대: 확인 대화상자가 뜨지 않고 그 문자가 편집기에서 사라짐. 대화상자가 뜨거나 탭이 변경됨 표시가 되는지 본 그대로 적어 주십시오(editor-96 판정의 실기 확인, `docs/quality-assurance/2026-12-01-native-lane-editor-defaults-line-terminators.md` "사용자 실기 확인").
 - [ ] Q-10 git 저장소가 아닌 `project`에서 Git 보기(⌃⇧G)를 엶 → "저장소 초기화" 버튼이 패널 가운데에 있음(L절 전에 확인, 누르지 않음). 설정 화면의 작은 버튼, 미리보기 툴바 아이콘, 목록의 스크롤 막대가 Tauri 앱과 같은 모양인지 눈에 띄는 차이만 적어 주십시오. (근거: commands-ui-68·71·77, `docs/quality-assurance/2026-12-01-native-lane-widgets-3-buttons.md` 리뷰 수정 절)
 
+## S. 2026-12-03에 병합된 기능과 원본 동작 확인 (실행 17)
+
+2026-12-03에 병합된 수정입니다(경계 lane, 재감사 수정 lane). 실행: P-9 명령의 `<절>`을 `S`로 하고 `--data-dir /private/tmp/taide-checksheet/data` 뒤에 `/private/tmp/taide-checksheet/project`를 붙입니다. S-1·S-2는 설치된 TAIDE(Tauri) 앱에서도 같은 조작을 해서 두 앱의 결과를 함께 적어 주십시오. 그 결과로 preview-23·24의 판정이 정해집니다.
+준비(사용자 터미널): `printf '<html><body><img src="https://www.example.com/favicon.ico" alt="external"><p><a href="other.html">other</a></p></body></html>\n' > /private/tmp/taide-checksheet/project/links.html`, `printf '<html><body>other page</body></html>\n' > /private/tmp/taide-checksheet/project/other.html`.
+
+- [ ] S-1 (두 앱 모두) `links.html`을 미리보기로 엶 → 외부 https 이미지가 보이는지, 깨진 그림으로 남는지 본 그대로. 소스 판정의 기대: 두 앱 모두 외부 자원을 막아 그림이 보이지 않음. (근거: preview-23, `docs/quality-assurance/2026-12-03-native-lane-audit-misc-explorer-preview.md` 5절)
+- [ ] S-2 (두 앱 모두) 같은 미리보기에서 `other` 링크를 누름 → 미리보기 안에서 `other page`로 이동하는지, 아무 일도 없는지, 다른 창이나 탭이 열리는지 본 그대로. native의 현재 동작: 같은 문서 안 이동만 허용하고 다른 문서로는 이동하지 않음. (근거: preview-24, 같은 문서)
+- [ ] S-3 터미널에서 `seq 1 500`으로 scrollback을 만든 뒤 오른쪽 끝에 포인터를 올림 → 스크롤바 thumb이 나타나고, 끌면 화면이 따라 움직이며, thumb 위아래의 빈 트랙을 누르면 그 위치로 이동함. 포인터를 떼고 잠시 두면 thumb이 사라짐. scrollback이 없는 새 터미널이나 `vim` 같은 전체 화면 프로그램에서는 thumb이 없음. Tauri 앱과 비교해 thumb을 누른 뒤 키 입력이 터미널로 가는지(포커스) 차이가 있으면 적어 주십시오. (근거: terminal-agent-10, `docs/quality-assurance/2026-12-03-native-lane-audit-terminal-terminal-wiring.md`)
+- [ ] S-4 터미널에서 `printf '\033[1;38;5;1mBOLD\033[0m \033[2mdim\033[0m \033[4:3mcurly\033[0m\n'` → BOLD가 밝은 빨강, dim이 흐리게, curly에 물결 밑줄. Shift+PageUp·PageDown이 한 화면보다 한 줄 적게 움직임. 한글을 조합하는 동안 조합 중 글자가 커서 칸에 검은 바탕 흰 글자로 보임. (근거: terminal-agent-3·9·20, `docs/quality-assurance/2026-12-03-native-lane-audit-terminal-terminal-tests.md`)
+- [ ] S-5 프로젝트 rail: 그룹과 그룹에 속하지 않은 프로젝트가 함께 있을 때 그 사이에 가는 구분선이 보임. rail 맨 아래 설정 버튼이 글자가 아니라 톱니 아이콘이고 포인터를 올리면 오른쪽에 tooltip. (근거: shell-42·43, `docs/quality-assurance/2026-12-03-native-lane-audit-shell-shell-a.md`)
+- [ ] S-6 앱을 처음 켤 때 창이 그려지기 전의 바탕이 어두운 남색(#1e1e2e)임. Welcome의 파일 열기로 프로젝트 폴더 밖의 파일을 고름 → 열리지 않고 오류 toast. (근거: shell-2·29, 같은 문서)
+- [ ] S-7 편집기: 커서가 있는 줄의 줄 번호가 다른 줄보다 밝음. 텍스트를 선택한 채 다른 pane을 눌러 포커스를 옮기면 선택 색이 옅어짐. ⌘Y는 아무 일도 하지 않고 다시 실행은 ⌘⇧Z임. (근거: editor-6·25, `docs/quality-assurance/2026-12-03-native-lane-audit-misc-git-editor.md`)
+- [ ] S-8 Diff 탭(변경된 파일을 Git 보기에서 엶)의 왼쪽 읽기 전용 쪽을 누르고 글자를 입력 → 문서는 바뀌지 않고 커서 위에 "Cannot edit in read-only editor" 말풍선. (근거: editor-95, `docs/quality-assurance/2026-12-03-native-lane-boundary-4-message-bubble.md`)
+- [ ] S-9 설정의 테마 구역: 사용자 테마가 없을 때 빈 상태 문구가 보이고, 언어팩 폴더 버튼이 오른쪽에 있음. 폴더 열기 버튼은 Finder에 그 폴더를 보임. (근거: settings-8·9·11, `docs/quality-assurance/2026-12-03-native-lane-audit-settings-settings-a.md`)
+- [ ] S-10 PDF 미리보기를 연 채 사용자 터미널에서 그 파일을 다른 PDF로 덮어씀 → 미리보기가 빈 화면이 되지 않고 이전 쪽을 보이다가 새 내용으로 바뀜. (근거: preview-20·37, `docs/quality-assurance/2026-12-03-native-lane-audit-misc-explorer-preview.md` 6절)
+
 ## 뒤 단계 (지금 하지 않음)
 
 조건이 채워지면 메인이 이 절을 체크시트 절로 바꿔 알려 드립니다.
@@ -403,6 +419,7 @@ fallback 화면의 구성은 영역 이름, "문제가 발생했습니다."(`err
 
 조건: native 번들 조립과 Developer ID 서명·공증(31-B6)이 끝난 뒤. 번들 identifier·실행 파일 이름·CLI sidecar·원격 자산 결정(31-B6 절차 1)이 먼저입니다.
 
+- (다)-0 번들 조립(GUI 없음, 저장소 루트): `bun scripts/package-native.ts` → 마지막 줄 `package-native: <저장소>/experiments/native-shell-spike/target/native-bundle/TAIDE.app (version …, ad-hoc signed, verified)`. 이 번들은 ad-hoc 서명이라 (다)-1의 `spctl`은 Developer ID 서명·공증 뒤에만 통과하고, `remote-public/`은 아직 들어 있지 않습니다. Finder로 열면 `--data-dir` 없이 실제 데이터·Keychain을 씁니다. 실제 데이터 없이 시험하려면 `<앱>/Contents/MacOS/TAIDE --data-dir <절대 경로>`로 실행합니다(첫 인자일 때만 받음, 격리 Keychain 서비스명, `docs/acknowledge/2026-12-01-native-shell-15-data-path.md` 2·3번). 근거 `docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md`.
 - (다)-1 `spctl --assess --type execute -vv <앱>` 통과, `codesign --verify --deep --strict --verbose=2 <앱>`, 번들 안 `Contents/MacOS/taide-cli`·`Contents/Resources/remote-public/`·아이콘 존재(31-B6 완료 기준).
 - (다)-2 fresh install(빈 데이터)과 upgrade(기존 Tauri 데이터 위) 설치 뒤 첫 실행(32-4 절차 2). `/Applications/TAIDE.app` 설치는 기존 Tauri 앱을 대체합니다(P25).
 - (다)-3 `/usr/local/bin/taide` 설치: 관리자 암호 창 → 설치 뒤 `ls -l /usr/local/bin/taide`가 번들의 `Contents/MacOS/taide-cli`를 가리킴. 기존 Tauri symlink는 `ln -sf`로 바뀌므로 설치 전 대상 경로를 기록해 두고 되돌릴 때 같은 대상으로 다시 만듦(`crates/taide-agent/src/service.rs` 212~224행). 관리자 창 취소 때 성공 문구가 없음(30 문서 3절). 제거도 같은 순서로 확인.
@@ -439,6 +456,8 @@ fallback 화면의 구성은 영역 이름, "문제가 발생했습니다."(`err
 - K절: Claude Code 프로젝트 hook과 Codex·opencode·pi는 CLI 없는 in-band 명령이고, `/usr/local/bin/taide hook --url …`과 CLI 경고는 Gemini에만 해당함을 코드로 확정해 K절 머리·K-11·K-13·K-15·K-16과 (가)-3을 고쳤습니다. K-13의 "확인 필요"를 지웠습니다.
 - 그 밖: 메뉴 이름 한국어 병기, D-11~D-14의 drop 대상 지정(`drop` 폴더, `project` 안 파일), C-4 비 US 배열, M-3·M-8의 로그아웃 toast, K-1·J-10 실제 문구, D-15 테마 복귀, P-11 백업 선행 조건, P-4 파일 수, P-1 `--bin` 설명.
 - (2026-12-03 boundary-4 lane) R-1: `errorBoundary.editorArea`가 이제 텍스트 편집기 탭과 Diff·ClaudeDiff 탭에서도 처음 그리기에 한 번 panic하므로 "텍스트 편집기 본문과 Diff 탭은 일어나지 않음" 단서를 지우고 처음 그려지는 탭 내용 기준으로 기대 결과를 고쳤습니다(`docs/quality-assurance/2026-12-03-native-lane-boundary-4-leftovers-verdict.md` 4.5절).
+- (2026-12-03 gate-b6 lane) (다)-0: 서명 번들 준비의 첫 단계로 조립 명령과 그 번들의 한계(ad-hoc 서명, `remote-public/` 없음, Finder 실행은 실제 데이터, 격리 실행 방법)를 덧붙였습니다(`docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md`).
+- (2026-12-03 메인) S절 추가: 같은 날 병합된 수정의 실기 항목 10개. S-1·S-2는 원본 Tauri 앱의 동작을 함께 확인해 preview-23·24의 판정을 정합니다. 기대 결과는 lane QA 문서의 구현 설명에서 옮긴 것이고 에이전트가 화면으로 확인한 것이 아니므로, 다르게 보이면 본 그대로 적어 주십시오.
 
 ## 결과 회신
 

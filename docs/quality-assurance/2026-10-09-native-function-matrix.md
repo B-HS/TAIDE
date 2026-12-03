@@ -6,19 +6,19 @@ complete는 구현·실제 앱 경로·해당 동작 묶음의 자동 검사 근
 
 같은 구현을 참조해도 화면/명령 진입·소비자가 다른 요구사항은 유지합니다. 이 표는 중복 참조를 포함하고 규모가 다른 요구사항의 분류입니다. 행 수로 전체 전환율을 계산하지 않습니다.
 
-현재(2026-12-03, 행 직접 집계) 611행 중 not-applicable 20행과 동결 1행을 제외한 590행이 기능 분모입니다. 완료 530행(89.8%)·미완료 60행(partial 58, unwired 1, missing 1)입니다(재감사 직후 527행에서 boundary-4 병합으로 shell-12·commands-ui-82·editor-95가 complete). 2026-12-03의 재감사(31-B1, `2026-12-03-native-gate-b1-matrix-audit.md`)가 complete 584행 전부를 코드로 다시 확인해, 자동 검사 근거를 찾지 못한 54행을 partial로, 제품 경로에서 불리지 않는 1행을 unwired로, 구현을 찾지 못한 2행을 missing·partial로 내렸습니다(그 전 집계는 완료 584행·99.0%). 내린 행은 비고 끝의 "재감사(2026-12-03, 31-B1)" 문장으로 찾을 수 있고 영역별 수정 lane이 닫습니다. 아래 표는 `bun docs/utils/2026-11-30-native-matrix-count.ts --areas`의 출력이고, 행을 바꾸면 이 명령으로 다시 만듭니다. 2026-10-14 뒤로 editor-88~96과 git-66~68이 등록됐습니다.
+현재(2026-12-03, 행 직접 집계) 611행 중 not-applicable 20행과 동결 1행을 제외한 590행이 기능 분모입니다. 완료 586행(99.3%)·미완료 4행(모두 partial: shell-57, terminal-agent-19, preview-14, preview-15)입니다. 재감사 직후 527행이었고, boundary-4 병합으로 shell-12·commands-ui-82·editor-95가, 재감사 수정 lane 4개(audit-shell·terminal·settings·misc) 병합으로 내린 57행 중 56행이 complete로 돌아왔습니다. 2026-12-03의 재감사(31-B1, `2026-12-03-native-gate-b1-matrix-audit.md`)가 complete 584행 전부를 코드로 다시 확인해, 자동 검사 근거를 찾지 못한 54행을 partial로, 제품 경로에서 불리지 않는 1행을 unwired로, 구현을 찾지 못한 2행을 missing·partial로 내렸습니다(그 전 집계는 완료 584행·99.0%). 내린 행은 비고 끝의 "재감사(2026-12-03, 31-B1)" 문장으로 찾을 수 있고 영역별 수정 lane이 닫습니다. 아래 표는 `bun docs/utils/2026-11-30-native-matrix-count.ts --areas`의 출력이고, 행을 바꾸면 이 명령으로 다시 만듭니다. 2026-10-14 뒤로 editor-88~96과 git-66~68이 등록됐습니다.
 
 | 영역 | 행 | complete | partial | unwired | missing | not-applicable | frozen |
 | --- | --: | --: | --: | --: | --: | --: | --: |
-| shell | 99 | 77 | 19 | 0 | 0 | 3 | 0 |
-| editor | 96 | 89 | 3 | 0 | 0 | 4 | 0 |
-| terminal-agent | 78 | 64 | 8 | 1 | 1 | 4 | 0 |
-| explorer-search | 45 | 40 | 4 | 0 | 0 | 1 | 0 |
-| preview | 40 | 31 | 6 | 0 | 0 | 2 | 1 |
-| git | 68 | 65 | 2 | 0 | 0 | 1 | 0 |
-| settings | 83 | 69 | 13 | 0 | 0 | 1 | 0 |
-| commands-ui | 102 | 95 | 3 | 0 | 0 | 4 | 0 |
-| 합계 | 611 | 530 | 58 | 1 | 1 | 20 | 1 |
+| shell | 99 | 95 | 1 | 0 | 0 | 3 | 0 |
+| editor | 96 | 92 | 0 | 0 | 0 | 4 | 0 |
+| terminal-agent | 78 | 73 | 1 | 0 | 0 | 4 | 0 |
+| explorer-search | 45 | 44 | 0 | 0 | 0 | 1 | 0 |
+| preview | 40 | 35 | 2 | 0 | 0 | 2 | 1 |
+| git | 68 | 67 | 0 | 0 | 0 | 1 | 0 |
+| settings | 83 | 82 | 0 | 0 | 0 | 1 | 0 |
+| commands-ui | 102 | 98 | 0 | 0 | 0 | 4 | 0 |
+| 합계 | 611 | 586 | 4 | 0 | 0 | 20 | 1 |
 
 ## 현재 근거 지도
 
