@@ -1968,3 +1968,52 @@ fn 입력줄_그룹머리_단축키_빈상태는_공용_cmdk_목록_그리기로
     assert_eq!(empty_format.font_id.size, TextSize::Sm.font_size());
     assert_eq!(empty_format.color, foreground);
 }
+
+#[test]
+fn 일치_글자는_원본_mark처럼_semibold와_match_highlight_색으로_그리고_나머지는_선택과_비선택_행_글자색이다()
+ {
+    const QUERY: &str = "openset";
+    let mut scene = Scene::new();
+    let semibold = egui::FontFamily::Name(crate::font_families::SEMIBOLD_FAMILY.into());
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.families.insert(
+        semibold.clone(),
+        fonts.families[&egui::FontFamily::Proportional].clone(),
+    );
+    scene.context.set_fonts(fonts);
+    let highlight = scene.palette.appearance.match_highlight;
+    let foreground = scene.palette.appearance.foreground;
+    let selected = scene.palette.appearance.selected_foreground;
+    assert!(highlight != foreground && highlight != selected);
+    scene.open(PaletteEntry::Commands);
+    scene.type_text(QUERY);
+    let rows = scene.inspection().rows;
+    assert!(rows.iter().any(|row| row.is_selected) && rows.iter().any(|row| !row.is_selected));
+    for row in rows.iter().filter(|row| row.is_enabled) {
+        let (_, galley) = scene.painted_text(&row.label);
+        let plain = if row.is_selected {
+            selected
+        } else {
+            foreground
+        };
+        let mut matched = String::new();
+        let mut has_plain = false;
+        for section in &galley.job.sections {
+            let text = &galley.job.text[section.byte_range.start.0..section.byte_range.end.0];
+            if section.format.color == highlight {
+                assert_eq!(section.format.font_id.family, semibold, "{text}");
+                matched.push_str(text);
+                continue;
+            }
+            assert_eq!(section.format.color, plain, "{} {text}", row.key);
+            assert_eq!(
+                section.format.font_id.family,
+                egui::FontFamily::Proportional,
+                "{text}"
+            );
+            has_plain = true;
+        }
+        assert_eq!(matched.to_lowercase(), QUERY, "{}", row.key);
+        assert!(has_plain, "{}", row.key);
+    }
+}

@@ -1035,7 +1035,7 @@ impl Editor {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = SEARCH_GAP;
             ui.label(
-                RichText::new(message(locale, "settings.keymapInspectorTitle", &[]))
+                RichText::new(message(locale, "settings.keymapInspectorTitle", &[]).to_uppercase())
                     .size(DETAIL_FONT)
                     .color(self.appearance.muted),
             );

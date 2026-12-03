@@ -184,11 +184,11 @@ fn text_position(output: &egui::FullOutput, value: &str) -> egui::Pos2 {
         .unwrap_or_else(|| panic!("missing rendered text: {value}"))
 }
 
-fn icon_position(output: &egui::FullOutput, texture: egui::TextureId) -> egui::Pos2 {
+fn icon_positions(output: &egui::FullOutput, texture: egui::TextureId) -> Vec<egui::Pos2> {
     output
         .shapes
         .iter()
-        .find_map(|shape| match &shape.shape {
+        .filter_map(|shape| match &shape.shape {
             egui::Shape::Mesh(mesh) if mesh.texture_id == texture => {
                 Some(mesh.calc_bounds().center())
             }
@@ -202,6 +202,13 @@ fn icon_position(output: &egui::FullOutput, texture: egui::TextureId) -> egui::P
             }
             _ => None,
         })
+        .collect()
+}
+
+fn icon_position(output: &egui::FullOutput, texture: egui::TextureId) -> egui::Pos2 {
+    icon_positions(output, texture)
+        .into_iter()
+        .next()
         .expect("expected rendered keybinding icon")
 }
 
@@ -1018,6 +1025,19 @@ fn keybinding_escape로_닫힌_뒤_이어지는_프레임에도_이전_포커스
     }
 }
 
+fn painted_color(text: &egui::epaint::TextShape) -> Color32 {
+    let painted = text
+        .galley
+        .rows
+        .iter()
+        .flat_map(|row| row.visuals.mesh.vertices.first())
+        .map(|vertex| vertex.color)
+        .find(|color| *color != Color32::PLACEHOLDER);
+    text.override_text_color
+        .or(painted)
+        .unwrap_or(text.fallback_color)
+}
+
 fn painted_alpha(output: &egui::FullOutput, value: &str) -> f32 {
     output
         .shapes
@@ -1029,18 +1049,7 @@ fn painted_alpha(output: &egui::FullOutput, value: &str) -> f32 {
             if text.galley.text() != value {
                 return None;
             }
-            let painted = text
-                .galley
-                .rows
-                .iter()
-                .flat_map(|row| row.visuals.mesh.vertices.first())
-                .map(|vertex| vertex.color)
-                .find(|color| *color != Color32::PLACEHOLDER);
-            let color = text
-                .override_text_color
-                .or(painted)
-                .unwrap_or(text.fallback_color);
-            Some(f32::from(color.a()) * text.opacity_factor)
+            Some(f32::from(painted_color(text).a()) * text.opacity_factor)
         })
         .unwrap_or_else(|| panic!("missing rendered text: {value}"))
 }
@@ -1132,4 +1141,320 @@ fn 실행_경로가_없는_명령행은_검색에_남고_흐리게_그려지며_
     let change = change_position_in_row(&drawing, &locale, text_position(&drawing, &title));
     let output = click(&mut remote, &remote_context, &locale, change, None);
     assert!(output.started_capture && remote.is_capturing());
+}
+
+const CONFLICT_ROW: &str = "font-size-up";
+const CONFLICT_OWNER: &str = "save";
+const CHORD_OWNER: &str = "toggle-zen-mode";
+const CONFLICTING_OVERRIDE: &str = r#"[{"actionId":"font-size-up","key":"s","mods":["mod"]}]"#;
+const NEW_CONFLICT_ROW_COUNT: usize = 2;
+
+fn filter_pill(
+    output: &egui::FullOutput,
+    locale: &ResolvedLocale,
+    key: &str,
+) -> (egui::Pos2, usize, Color32) {
+    let prefix = format!("{} (", message(locale, key, &[]));
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            let egui::Shape::Text(text) = &shape.shape else {
+                return None;
+            };
+            let count = text
+                .galley
+                .text()
+                .strip_prefix(&prefix)?
+                .strip_suffix(')')?
+                .parse()
+                .ok()?;
+            Some((
+                text.pos + text.galley.size() * 0.5,
+                count,
+                painted_color(text),
+            ))
+        })
+        .unwrap_or_else(|| panic!("missing filter pill: {key}"))
+}
+
+fn visible_ids(editor: &Editor, locale: &ResolvedLocale) -> std::collections::BTreeSet<String> {
+    editor
+        .inspection_visible_row_ids(locale)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn row_label(editor: &Editor, locale: &ResolvedLocale, id: &str) -> String {
+    label(editor.rows.iter().find(|row| row.id == id).unwrap(), locale)
+}
+
+fn saved(output: &Output) -> String {
+    assert_eq!(output.saves.len(), 1);
+    output.saves[0].json().unwrap()
+}
+
+fn parsed(overrides: &str) -> serde_json::Value {
+    serde_json::from_str(overrides).unwrap()
+}
+
+#[test]
+fn keybinding_충돌_pill은_원본처럼_충돌_행을_세고_누르면_충돌_행만_남기며_inspector는_닫힌_동안_본_context_키를_칩으로_그린다()
+ {
+    let context = egui::Context::default();
+    let locale = locale("en");
+    let mut editor = Editor::new(&theme(), "en-US", true).unwrap();
+    let mut settled_at = 0.0;
+    let mut settled = || {
+        settled_at += INPUT_FRAME_TIME;
+        let mut settled = raw(Vec::new());
+        settled.time = Some(settled_at);
+        settled
+    };
+    editor.open(&context);
+    frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    let (_, drawing) = frame(&mut editor, &context, &locale, settled(), None, true);
+    let inspector = message(&locale, "settings.keymapInspectorTitle", &[]).to_uppercase();
+    let title = text_position(&drawing, &inspector);
+    let empty = text_position(
+        &drawing,
+        &message(&locale, "settings.keymapInspectorEmpty", &[]),
+    );
+    assert!(title.x < empty.x, "{title:?} {empty:?}");
+    assert_eq!(title.y, empty.y);
+
+    let (pill, before, color) = filter_pill(&drawing, &locale, "settings.keymapConflictFilter");
+    assert_eq!(color, editor.appearance.muted);
+    click(&mut editor, &context, &locale, pill, None);
+    let (_, drawing) = frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    let (_, count, color) = filter_pill(&drawing, &locale, "settings.keymapConflictFilter");
+    assert_eq!(count, before);
+    assert_eq!(color, editor.appearance.warning);
+    let existing = visible_ids(&editor, &locale);
+    assert_eq!(existing.len(), before);
+    assert!(!existing.contains(CONFLICT_ROW) && !existing.contains(CONFLICT_OWNER));
+
+    let overrides = Some(CONFLICTING_OVERRIDE);
+    frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(Vec::new()),
+        overrides,
+        true,
+    );
+    let (_, drawing) = frame(&mut editor, &context, &locale, settled(), overrides, true);
+    let (pill, after, _) = filter_pill(&drawing, &locale, "settings.keymapConflictFilter");
+    assert_eq!(after, before + NEW_CONFLICT_ROW_COUNT);
+    let expected = existing
+        .iter()
+        .cloned()
+        .chain([CONFLICT_ROW.to_owned(), CONFLICT_OWNER.to_owned()])
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(visible_ids(&editor, &locale), expected);
+    click(&mut editor, &context, &locale, pill, overrides);
+    let (_, drawing) = frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(Vec::new()),
+        overrides,
+        true,
+    );
+    let (_, count, color) = filter_pill(&drawing, &locale, "settings.keymapConflictFilter");
+    assert_eq!(count, after);
+    assert_eq!(color, editor.appearance.muted);
+    assert_eq!(
+        editor.inspection_visible_row_ids(&locale).len(),
+        editor.rows.len()
+    );
+
+    editor.dismiss(&context);
+    frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    editor.observe_closed(
+        Context {
+            editor: true,
+            terminal: true,
+        },
+        Instant::now(),
+    );
+    editor.open(&context);
+    frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    let (_, drawing) = frame(&mut editor, &context, &locale, settled(), None, true);
+    let title = text_position(&drawing, &inspector);
+    let chips = ["editorTextFocus", "terminalFocus"].map(|key| text_position(&drawing, key));
+    assert!(title.x < chips[0].x && chips[0].x < chips[1].x, "{chips:?}");
+    for chip in chips {
+        assert!((chip.y - title.y).abs() < DETAIL_FONT, "{chip:?} {title:?}");
+        assert!(
+            drawing.shapes.iter().any(|shape| matches!(
+                &shape.shape,
+                egui::Shape::Rect(rect)
+                    if rect.fill == editor.appearance.active && rect.rect.contains(chip)
+            )),
+            "chip fill at {chip:?}"
+        );
+    }
+    let empty = message(&locale, "settings.keymapInspectorEmpty", &[]);
+    assert!(!drawing.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        egui::Shape::Text(text) if text.galley.text() == empty
+    )));
+}
+
+#[test]
+fn keybinding_충돌_배정은_상대_명령_경고와_함께_저장되고_충돌_해제는_상대를_해제_아이콘은_자기를_해제하며_chord는_두_단계로_저장된다()
+ {
+    let context = egui::Context::default();
+    let locale = locale("en");
+    let mut editor = Editor::new(&theme(), "en-US", true).unwrap();
+    editor.open(&context);
+    editor.query = CONFLICT_ROW.into();
+    frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    let mut settled = raw(Vec::new());
+    settled.time = Some(INPUT_FRAME_TIME);
+    let (_, drawing) = frame(&mut editor, &context, &locale, settled, None, true);
+    let title = row_label(&editor, &locale, CONFLICT_ROW);
+    let conflict = |owner: &str| {
+        message(
+            &locale,
+            "settings.keymapConflictWarning",
+            &[("action", &row_label(&editor, &locale, owner))],
+        )
+    };
+    let save_conflict = conflict(CONFLICT_OWNER);
+    let chord_conflict = conflict(CHORD_OWNER);
+    let change = change_position_in_row(&drawing, &locale, text_position(&drawing, &title));
+    assert!(click(&mut editor, &context, &locale, change, None).started_capture);
+    frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    let (output, _) = frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(vec![key(Key::S, true)]),
+        None,
+        true,
+    );
+    assert!(output.saves.is_empty() && output.warnings.is_empty());
+    let (output, _) = frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(vec![key(Key::Enter, false)]),
+        None,
+        true,
+    );
+    assert_eq!(output.warnings, [save_conflict.clone()]);
+    let assigned = saved(&output);
+    assert_eq!(parsed(&assigned), parsed(CONFLICTING_OVERRIDE));
+
+    let overrides = Some(assigned.as_str());
+    frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(Vec::new()),
+        overrides,
+        true,
+    );
+    let (_, drawing) = frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(Vec::new()),
+        overrides,
+        true,
+    );
+    let row = text_position(&drawing, &title);
+    let warning = text_position(&drawing, &save_conflict);
+    assert!(warning.y > row.y, "{warning:?} {row:?}");
+    let badge = text_position(
+        &drawing,
+        &message(&locale, "settings.keymapConflictBadge", &[]),
+    );
+    assert!(badge.x > warning.x, "{badge:?} {warning:?}");
+    let resolve = text_position(&drawing, &message(&locale, "settings.keymapUnbind", &[]));
+    assert!(resolve.x > warning.x && (resolve.y - warning.y).abs() < SMALL_FONT);
+    let output = click(&mut editor, &context, &locale, resolve, overrides);
+    assert!(output.warnings.is_empty());
+    let resolved = saved(&output);
+    assert_eq!(
+        parsed(&resolved),
+        serde_json::json!([
+            {"actionId": CONFLICT_ROW, "key": "s", "mods": ["mod"]},
+            {"actionId": CONFLICT_OWNER, "key": "", "mods": []},
+        ])
+    );
+
+    let overrides = Some(resolved.as_str());
+    frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(Vec::new()),
+        overrides,
+        true,
+    );
+    let (_, drawing) = frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(Vec::new()),
+        overrides,
+        true,
+    );
+    assert!(!drawing.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        egui::Shape::Text(text) if text.galley.text() == save_conflict
+    )));
+    let row = text_position(&drawing, &title);
+    let unbind = icon_positions(&drawing, editor.icons.texture_id(Icon::Unbind).unwrap())
+        .into_iter()
+        .min_by(|left, right| (left.y - row.y).abs().total_cmp(&(right.y - row.y).abs()))
+        .unwrap();
+    let output = click(&mut editor, &context, &locale, unbind, overrides);
+    assert_eq!(
+        parsed(&saved(&output)),
+        serde_json::json!([
+            {"actionId": CONFLICT_OWNER, "key": "", "mods": []},
+            {"actionId": CONFLICT_ROW, "key": "", "mods": []},
+        ])
+    );
+
+    frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    let (_, drawing) = frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    let change = change_position_in_row(&drawing, &locale, text_position(&drawing, &title));
+    assert!(click(&mut editor, &context, &locale, change, None).started_capture);
+    frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    let (output, _) = frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(vec![key(Key::K, true)]),
+        None,
+        true,
+    );
+    assert!(output.saves.is_empty() && output.warnings.is_empty());
+    let (_, drawing) = frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    text_position(
+        &drawing,
+        &message(&locale, "settings.keymapChordWaitingBadge", &[]),
+    );
+    let (output, _) = frame(
+        &mut editor,
+        &context,
+        &locale,
+        raw(vec![key(Key::Z, false)]),
+        None,
+        true,
+    );
+    assert_eq!(output.warnings, [chord_conflict]);
+    assert_eq!(
+        parsed(&saved(&output)),
+        serde_json::json!([
+            {"actionId": CONFLICT_ROW, "key": "k", "mods": ["mod"], "chord": {"key": "z", "mods": []}},
+        ])
+    );
+    assert!(!editor.is_capturing());
 }
