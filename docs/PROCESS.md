@@ -25,7 +25,8 @@
 
 - [ ] clippy-native `wf_5c268a7f-2d2`: native clippy 경고 정리와 게이트·CI 편입(묶음 3개)
 - [ ] remote-web-survey `wf_f0e6c614-f87`: 원격 브라우저 클라이언트 사양 문서(코드 변경 없음)
-- [ ] 메인: `cargo-audit` 설치와 lockfile 8개 취약점 DB 대조, rhwp 상류 소스 대조(31-B5의 남은 두 항목)
+- [x] 메인: `cargo-audit` 0.23.0 설치와 lockfile 8개 취약점 DB 대조(고유 advisory 31건, crate 11개. native 앱에 닿는 것은 TLS 쪽 4건: rustls 2, rustls-webpki 1, webpki-roots 1. 나머지는 기능이 꺼져 있거나 해당 API를 쓰지 않음), rhwp 상류 대조(같은 파일 478, 바뀐 파일 47, fork가 더한 `unsafe` 0). Cargo 파일은 바꾸지 않음. 기록 `docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 13·14절, script `docs/utils/2026-12-03-native-cargo-audit.sh`·`…-cargo-audit-summary.ts`·`…-vendor-rhwp-upstream-diff.ts`
+- [ ] TLS 쪽 advisory를 닫는 lockfile patch 갱신(Cargo.lock 변경이라 사용자 답 필요, `docs/HANDOFF.md` 6절 11번)
 - [ ] 두 lane 병합, 게이트 `gate-1204a`, 푸시, 회수
 
 그 뒤(순서대로):

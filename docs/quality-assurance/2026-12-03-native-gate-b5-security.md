@@ -182,3 +182,73 @@ vendored 소스(`.rs`·`Cargo.toml`)와 Cargo.lock은 바꾸지 않았습니다.
 | `cargo test --quiet --manifest-path native/taide-native-app/Cargo.toml --test save -- --test-threads=2` | 2 통과, 실패 0 |
 | `cargo check --quiet --manifest-path native/taide-native-app/Cargo.toml --all-targets` | 통과. `tests/save.rs` 경고 없음(출력의 경고는 vendor·`zen.rs`·`editor-code-actions.rs` 등 기존 코드) |
 | `cargo test --quiet --manifest-path Cargo.toml -p taide-git -p taide-runtime --lib -- 마스킹된다` | 3 통과(1·2), 실패 0 |
+
+## 13. 취약점 DB 대조 (2026-12-03 밤, 메인 실행)
+
+사용자가 도구 설치와 네트워크 사용을 승인한 뒤(`docs/acknowledge/2026-12-03-native-session-instructions.md` 4번) 실행했습니다.
+
+- 도구: `cargo-audit` 0.23.0(`cargo install cargo-audit --locked`), RustSec advisory DB 1,597건(마지막 갱신 2026-12-03).
+- 실행: `bash docs/utils/2026-12-03-native-cargo-audit.sh <출력 폴더>`(lockfile 8개, 취약점이 있으면 종료 코드 1) → `bun docs/utils/2026-12-03-native-cargo-audit-summary.ts <출력 폴더>`. 이번 출력은 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/audit-1203`입니다.
+- 코드와 Cargo 파일은 바꾸지 않았습니다.
+
+### 13.1 lockfile별 결과
+
+| lockfile | 의존 수 | 취약점 | 경고 |
+| --- | --: | --: | --- |
+| 루트(Tauri 앱과 공용 crate) | 649 | 24 | unmaintained 11, unsound 3, yanked 4 |
+| `native/taide-native-app` | 830 | 36 | unmaintained 8, unsound 3, yanked 4 |
+| `native/taide-native-ui` | 371 | 23 | unmaintained 1, unsound 2, yanked 3 |
+| `native/taide-native-terminal` | 274 | 19 | unsound 2, yanked 1 |
+| `native/taide-native-editor` | 48 | 0 | yanked 1 |
+| `native/taide-native-syntax` | 54 | 0 | yanked 1 |
+| `native/taide-native-retained` | 6 | 0 | 없음 |
+| `native/taide-remote-web` | 370 | 0 | unsound 2, yanked 1 |
+
+같은 advisory가 여러 lockfile에 겹칩니다. 고유 취약점 advisory는 31건, crate 11개입니다.
+
+### 13.2 crate별 1차 분류
+
+"해당"은 앱이 실제로 쓰는 경로에 그 결함이 닿는다는 뜻입니다. 분류는 advisory 본문의 영향 조건과 코드·의존 그래프를 대조한 1차 판단이며, 근거 명령을 함께 적었습니다.
+
+| crate (lock의 버전) | advisory 수 | native 앱 | 근거 | 고쳐진 버전 |
+| --- | --: | --- | --- | --- |
+| rustls 0.23.43 | 4 | 2건 해당(RUSTSEC-2026-0285 handshake 메시지 경계, 0349 키 교환 downgrade), 2건 해당 없음 | reqwest 0.12.28의 TLS 클라이언트(`taide-ai`·`taide-infra`·`taide-sync`). 0346은 사용자 정의 `ClientSessionStore`가 없음(`rg ClientSessionStore` 0건), 0348은 `brotli` 기능이 꺼져 있음(켜진 기능 ring·std·tls12) | 0.23.46 이상 |
+| rustls-webpki 0.103.13·0.103.15 | 1 | 해당(RUSTSEC-2026-0382: 신뢰가 철회된 emSign 중간 인증서 경로를 받아들일 수 있음) | 같은 TLS 클라이언트의 인증서 검증 | 0.103.16 이상 |
+| webpki-roots 1.0.9 | 1 | 해당(RUSTSEC-2026-0381: 내장 루트 목록에 그 경로를 허용하는 루트가 있음) | reqwest의 `rustls-tls` 기능이 내장 루트를 씀 | 1.0.10 이상 |
+| url 2.5.8 | 1 | 해당 없음. 원본 Tauri 앱은 해당 | RUSTSEC-2026-0592는 `Url::origin()`을 신뢰할 수 없는 URL에 부를 때 stack overflow. native 앱 소스, reqwest 0.12.28, git2 0.21.0, wry fork에 `Url::origin()` 호출이 없음. 원본은 `src-tauri/src/platform/navigation_guard.rs` 47행이 탐색 URL에 부름 | 2.5.9 이상 |
+| libz-sys 1.1.29 | 2 | 해당 없음 | 0544는 gz 파일 API(`gzwrite`·`gzprintf`)의 결함인데 libgit2·libssh2 소스에 그 호출이 없음. 0418은 `cc` 1.6.0 이상으로 빌드할 때 빌드 환경 변수가 `target/`에 남는 문제인데 lock의 `cc`는 1.4.0 | 1.1.33 이상 |
+| quinn-proto 0.11.16·0.11.17, quinn-udp 0.5.15 | 9 | 해당 없음 | 빌드 그래프에 없음(`cargo tree -i quinn-proto`가 비어 있음. lockfile에만 있음) | 0.11.19, 0.5.16 이상 |
+| zip 2.4.2, fork 8.6.0 | 8 | 해당 없음 | 6건은 `ZipArchive::extract`·`ZipStreamReader`의 결함인데 호출이 없음. 0545는 `aes-crypto`, 0547은 `legacy-zip` 기능이 필요한데 두 버전 모두 `deflate`만 켬(`cargo tree -e features`) | 9.0.5 이상(major 변경) |
+| calamine 0.36.1 | 2 | 해당 없음 | `.xls`·`.xlsb`·`.ods` reader와 VBA 추출의 결함. 앱은 `Xlsx::new`만 씀(`native/taide-native-app/src/preview_spreadsheet.rs`) | 0.39.0 이상 |
+| pulldown-cmark 0.13.4 | 2 | 해당 없음 | `ENABLE_WIKILINKS` 옵션을 켤 때만. 저장소에 그 옵션 사용이 없음 | 0.13.6 이상 |
+| cookie 0.18.1 | 1 | 해당 없음 | `PrivateJar`의 결함. `private` 기능이 꺼져 있고 wry fork가 쿠키 타입으로만 씀 | 0.18.3 이상 |
+
+요약: native 앱에 닿는 것은 TLS 클라이언트 쪽 4건(rustls 2, rustls-webpki 1, webpki-roots 1)입니다. 앱이 HTTPS로 나가는 기능(AI provider 호출, 설정 동기화, LSP 서버 내려받기)을 쓸 때의 인증서 검증과 handshake에 관한 것입니다. 원본 Tauri 앱은 같은 4건에 url 1건이 더해집니다.
+
+### 13.3 경고 등급
+
+- unsound 3: tokio 1.53.1(`AsyncFd::new`), rustix 1.1.4·1.1.5(xattr 함수), glib 0.18.5(Linux 전용 의존). 앱 코드가 그 API를 직접 부르는지는 확인하지 않았습니다.
+- unmaintained 13: chrono 0.4.45, rustybuzz 0.20.1, ttf-parser 0.25.1, paste, proc-macro-error, unic-* 5개, zbus_names, zvariant, zvariant_derive. 당장의 결함이 아니라 유지보수 중단 표시입니다.
+- yanked 4: async-executor 1.14.0, chacha20 0.10.1, libssh2-sys 0.3.2, pin-project-lite 0.2.17. 다음 lockfile 갱신 때 새 버전으로 올라갑니다.
+
+### 13.4 조치 계획(아직 하지 않음)
+
+Cargo 파일 변경은 허락 범위(P22) 밖이라 이번에는 기록만 했습니다.
+
+1. TLS 4건: `cargo update -p rustls -p rustls-webpki -p webpki-roots`로 lockfile만 바꾸면 닫힙니다(같은 semver 범위의 patch 갱신). 대상 lockfile은 루트, app, ui, terminal입니다. 새 버전을 받으려면 네트워크가 필요합니다.
+2. 원본 Tauri 앱의 url 1건: 루트 lockfile은 `cargo update -p url`로 닫힙니다. native 앱은 `Cargo.toml`에 `url = "=2.5.8"`로 고정돼 있어 해당 없음 상태로 두거나 고정 버전을 함께 올립니다.
+3. 해당 없음으로 분류한 것 가운데 patch 갱신으로 닫히는 것(libz-sys, quinn-proto, quinn-udp, cookie, pulldown-cmark)은 1번과 함께 올릴 수 있습니다. pulldown-cmark는 native `Cargo.toml`의 고정 버전을 바꿔야 합니다.
+4. zip과 calamine은 major·minor 변경이라 코드 수정이 따를 수 있습니다. 지금 쓰는 API에는 결함이 닿지 않으므로 다음 의존성 정리 때 다룹니다. zip 8.6.0은 vendored fork(`native/vendor/zip-retained`)라 올리려면 fork를 다시 만들어야 합니다.
+5. 갱신 뒤에는 이 절의 script를 다시 돌리고, 병합 게이트와 루트 workspace 검사를 실행합니다.
+6. 출시 전(31-B6 서명 단계, 배치 32)에 이 대조를 한 번 더 합니다. 네트워크가 필요해 병합 게이트에는 넣지 않았습니다.
+
+## 14. rhwp 상류 대조 (2026-12-03 밤, 메인 실행)
+
+- 상류: `https://github.com/edwardkim/rhwp` commit `9b16aa9e23f476e2b335d7c029fc9f24a199d63c`(v0.8.2)의 압축 파일을 임시 폴더에 받아 fork가 가져온 경로(`src`, `Cargo.toml`, `LICENSE`, `THIRD_PARTY_LICENSES.md`, `saved/blank2010.hwp`)만 풀었습니다. 받은 것은 실행하지 않았습니다.
+- 실행: `bun docs/utils/2026-12-03-native-vendor-rhwp-upstream-diff.ts <푼 폴더>`.
+- 결과: 공통 525파일 가운데 478파일이 바이트까지 같고 47파일이 다릅니다(`Cargo.toml` 1, `.rs` 46). fork에만 있는 파일은 `src/parser/hwp3/limits.rs` 하나, 상류에만 있는 파일은 없습니다. 바뀌거나 더해진 `.rs` 47개의 `unsafe` 줄은 상류와 fork 모두 0이라 fork가 더한 `unsafe`는 0건입니다.
+- `LICENSE`와 `saved/blank2010.hwp`의 SHA-256이 `native/vendor/rhwp/UPSTREAM.md`에 적힌 값과 같습니다.
+- 바뀐 46개 `.rs`는 `UPSTREAM.md` "국소 변경" 1~10번이 가리키는 영역(문서 core의 환경 실험 블록 제거, 표 grid, ViewText 복호화, HWP3 parser와 limits, 검증 hook과 mini CFB, retained 크기 계산용 derive가 붙은 model·renderer·HML 파일, HWP5·HWPX lazy resolver)에 듭니다. 줄 단위로 각 변경의 의도를 다시 검토하지는 않았습니다.
+- `src/wmf/parser/constants/enums/character_set.rs`의 `static mut` 지연 초기화는 상류와 같은 파일입니다(상류 코드). 지금 앱 경로에서는 HWP 렌더가 하나씩 실행돼 경쟁이 일어나지 않으므로 고치지 않았습니다(원본 그대로 유지). 렌더를 병렬로 바꾸거나 engine을 갱신할 때 `OnceLock`으로 바꿉니다.
+
+이로써 3.3절과 10절 2번의 "rhwp 상류 대조 못 함"은 닫혔습니다. 31-B5에서 남은 것은 13.4절의 lockfile 갱신(허락 필요)과 wry 권한 거절 실기입니다.
