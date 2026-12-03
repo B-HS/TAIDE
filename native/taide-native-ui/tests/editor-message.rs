@@ -35,6 +35,7 @@ const ANCHOR_TIP: f32 = 10.0;
 const PAGE_LEFT_PADDING: f32 = 15.0;
 const POINTER_INSET: f32 = 1.0;
 const TOLERANCE: f32 = 0.001;
+const ALERT_REPEATS: usize = 3;
 const COLORS: Colors = Colors {
     background: Color32::DARK_GRAY,
     foreground: Color32::WHITE,
@@ -59,6 +60,8 @@ struct Fixture {
     body: Option<Id>,
     time: f64,
     shapes: Vec<ClippedShape>,
+    accesskit: Option<egui::accesskit::TreeUpdate>,
+    is_enabled: bool,
 }
 
 fn assert_near(actual: f32, expected: f32) {
@@ -134,6 +137,8 @@ impl Fixture {
             body: None,
             time: 0.0,
             shapes: Vec::new(),
+            accesskit: None,
+            is_enabled: true,
         }
     }
 
@@ -169,6 +174,9 @@ impl Fixture {
                 ..Default::default()
             },
             |ui| {
+                if !self.is_enabled {
+                    ui.disable();
+                }
                 if is_shown {
                     self.messages.close_on_escape(ui, self.view, self.body);
                 }
@@ -190,6 +198,7 @@ impl Fixture {
             },
         );
         output.textures_delta.clear();
+        self.accesskit = output.platform_output.accesskit_update.take();
         self.shapes = output.shapes;
         let rendered = rendered.unwrap();
         self.body = Some(rendered.response.id);
@@ -211,6 +220,15 @@ impl Fixture {
 
     fn visible(&self) -> Option<&str> {
         self.messages.visible_text(self.view)
+    }
+
+    fn alert(&self) -> Option<&egui::accesskit::Node> {
+        let id = self.messages.alert_id(self.view)?.accesskit_id();
+        self.accesskit
+            .as_ref()?
+            .nodes
+            .iter()
+            .find_map(|(node_id, node)| (*node_id == id).then_some(node))
     }
 }
 
@@ -502,4 +520,107 @@ fn 이동_결과없음_문구는_monaco처럼_단어가_있으면_이름을_넣�
         assert_eq!(kind.no_result_message(Some("")), unnamed);
         assert_eq!(kind.no_result_message(None), unnamed);
     }
+}
+
+#[test]
+fn 말풍선은_보이는_동안_문구를_담은_assertive_alert_노드로_알리고_닫히면_내린다() {
+    let mut fixture = Fixture::new(true);
+    fixture.context.enable_accesskit();
+    let anchor = byte(ANCHOR_LINE, ANCHOR_COLUMN);
+    fixture.select(anchor, anchor);
+    fixture.frame(Vec::new());
+    assert!(fixture.alert().is_none());
+
+    fixture.open(READ_ONLY_EDITOR);
+    fixture.frame(Vec::new());
+    let painted = fixture.messages.painted(fixture.view).unwrap();
+    let alert = fixture.alert().expect("message alert");
+    assert_eq!(alert.role(), egui::accesskit::Role::Alert);
+    assert_eq!(alert.live(), Some(egui::accesskit::Live::Assertive));
+    assert_eq!(alert.label(), Some(READ_ONLY_EDITOR));
+    let bounds = alert.bounds().unwrap();
+    assert_point(
+        pos2(bounds.x0 as f32, bounds.y0 as f32),
+        painted.message.min,
+    );
+    assert_point(
+        pos2(bounds.x1 as f32, bounds.y1 as f32),
+        painted.message.max,
+    );
+
+    fixture.frame(vec![key(Key::ArrowRight, Modifiers::NONE)]);
+    assert_eq!(fixture.visible(), None);
+    assert!(fixture.messages.painted(fixture.view).is_some());
+    assert!(fixture.alert().is_none(), "닫히는 동안에는 알리지 않습니다");
+}
+
+#[test]
+fn 같은_문구로_바뀐_말풍선은_다른_alert_노드로_옮겨_다시_알린다() {
+    let mut fixture = Fixture::new(true);
+    fixture.context.enable_accesskit();
+    let anchor = byte(ANCHOR_LINE, ANCHOR_COLUMN);
+    fixture.select(anchor, anchor);
+    fixture.frame(Vec::new());
+    let mut announced = Vec::new();
+    for _ in 0..ALERT_REPEATS {
+        fixture.open(READ_ONLY_EDITOR);
+        fixture.frame(Vec::new());
+        let id = fixture.messages.alert_id(fixture.view).unwrap();
+        assert_eq!(fixture.alert().unwrap().label(), Some(READ_ONLY_EDITOR));
+        let nodes = &fixture.accesskit.as_ref().unwrap().nodes;
+        let alerts = nodes
+            .iter()
+            .filter(|(_, node)| node.role() == egui::accesskit::Role::Alert)
+            .count();
+        assert_eq!(alerts, 1, "알림 노드는 하나만 남습니다");
+        announced.push(id);
+    }
+    assert_ne!(announced[0], announced[1]);
+    assert_eq!(announced[0], announced[2]);
+}
+
+#[test]
+fn 말풍선은_편집기_ui가_비활성화되면_본문_blur처럼_닫힌다() {
+    let mut fixture = Fixture::new(true);
+    fixture.frame(Vec::new());
+    fixture.open(READ_ONLY_EDITOR);
+    fixture.frame(Vec::new());
+    assert_eq!(fixture.visible(), Some(READ_ONLY_EDITOR));
+    fixture.is_enabled = false;
+    fixture.frame(Vec::new());
+    assert_eq!(fixture.visible(), None);
+}
+
+#[test]
+fn 소비처가_닫은_말풍선은_바로_보이지_않고_다음_그리기부터_100ms에_사라지며_새_말풍선이_바로_바꾼다()
+ {
+    let mut fixture = Fixture::new(true);
+    let anchor = byte(ANCHOR_LINE, ANCHOR_COLUMN);
+    fixture.select(anchor, anchor);
+    fixture.frame(Vec::new());
+    fixture.open(READ_ONLY_EDITOR);
+    fixture.frame(Vec::new());
+    fixture.frame_at(fixture.time + FADE_IN, Vec::new(), true);
+    assert_eq!(fixture.visible(), Some(READ_ONLY_EDITOR));
+
+    fixture.messages.close(fixture.view);
+    assert_eq!(fixture.visible(), None);
+    let closed = fixture.time + FRAME_STEP;
+    fixture.frame_at(closed, Vec::new(), true);
+    assert_eq!(fixture.messages.painted(fixture.view).unwrap().opacity, 1.0);
+    assert!(fixture.alert().is_none());
+    fixture.frame_at(closed + FADE_OUT / 2.0, Vec::new(), true);
+    let fading = fixture.messages.painted(fixture.view).unwrap().opacity;
+    assert!(0.0 < fading && fading < 1.0, "{fading}");
+    fixture.frame_at(closed + FADE_OUT, Vec::new(), true);
+    assert_eq!(fixture.messages.painted(fixture.view), None);
+
+    let unavailable = "No code actions available";
+    fixture.open(READ_ONLY_EDITOR);
+    fixture.frame(Vec::new());
+    fixture.messages.close(fixture.view);
+    fixture.open(unavailable);
+    assert_eq!(fixture.visible(), Some(unavailable));
+    fixture.frame(Vec::new());
+    assert_eq!(fixture.visible(), Some(unavailable));
 }

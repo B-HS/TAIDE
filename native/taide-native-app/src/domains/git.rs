@@ -94,6 +94,8 @@ fn paint_joined<T>(
         return Some(paint());
     };
     taide_native_ui::error_boundary::catch_outside(context, boundary, || {
+        #[cfg(feature = "inspection")]
+        crate::domains::editor::arm_manual_paint_panic(context, boundary.0.label_key());
         let value = paint();
         #[cfg(any(test, feature = "inspection"))]
         taide_native_ui::error_boundary::paint_point_at(context, DIFF_TAB_PAINT_POINT);
@@ -1248,18 +1250,6 @@ fn open_surface(
         views.push(view);
     }
     Ok(([views[0], views[1]], [documents[0], documents[1]]))
-}
-
-/// Opens or refreshes the surface's two virtual documents, attaches its views and draws the diff
-/// widget (`DiffView`) without a boundary.
-fn show_surface(
-    ui: &mut Ui,
-    parts: Parts<'_>,
-    surface: Surface<'_>,
-    colors: taide_native_ui::diff_view::Colors,
-) -> AppResult<Option<taide_native_ui::diff_view::Output>> {
-    let opened = open_surface(parts.store, &surface)?;
-    paint_surface(ui, parts, &surface, opened, colors, None)
 }
 
 /// Draws the diff widget (`DiffView`) over the surface's opened views, its paint joined to
@@ -3414,6 +3404,8 @@ mod claude_history_tests;
 
 #[path = "../git-editor.rs"]
 mod editor;
+#[cfg(test)]
+pub(crate) use editor::CONFLICT_COMPARE_PAINT_POINT;
 pub(crate) use editor::{EditorFrame, ShownEditor};
 
 #[cfg(test)]

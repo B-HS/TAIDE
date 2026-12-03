@@ -26,6 +26,12 @@ const HOVER_SPAN_FIELDS: usize = 2;
 const TOKEN_DECORATION_WIDTH: f32 = 1.0;
 #[cfg(any(test, feature = "inspection"))]
 pub(crate) const PREVIEW_MATCH_PAINT_POINT: &str = "editor.peekMatchBorders";
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const PREVIEW_FIND_PAINT_POINT: &str = "editor.peekFindWidget";
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const PREVIEW_CONTEXT_MENU_PAINT_POINT: &str = "editor.peekContextMenu";
+#[cfg(any(test, feature = "inspection"))]
+pub(crate) const PREVIEW_MESSAGE_PAINT_POINT: &str = "editor.peekMessage";
 
 pub(crate) fn supports_embedded_request(kind: Kind, mode: Mode) -> bool {
     !matches!(mode, Mode::Peek | Mode::Aside)
@@ -176,6 +182,8 @@ pub(crate) struct State {
     highlights: HashMap<ViewId, Highlight>,
     navigations: HashMap<(eframe::egui::ViewportId, taide_model::ids::TabId), PendingNavigation>,
     pending_peeks: Vec<PendingPeek>,
+    /// The inline message of each peek's embedded editor (its own monaco `MessageController`).
+    pub(crate) messages: taide_native_ui::editor_message::Messages,
 }
 
 impl State {
@@ -615,6 +623,9 @@ impl State {
     pub(crate) fn close(&mut self, view: ViewId) {
         self.hovers.remove(&view);
         if let Some(session) = self.sessions.remove(&view) {
+            if let Some(preview) = session.preview {
+                self.messages.remove(preview);
+            }
             self.retired_previews.extend(session.preview);
         }
         for sessions in [&mut self.sessions, &mut self.hovers] {
@@ -1231,17 +1242,19 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
             .current(view)
             .and_then(|session| session.preview)
             .is_some_and(|preview| {
-                self.code_actions.as_ref().is_some_and(|consumer| {
-                    let controller = consumer.0.borrow();
-                    controller.state.menu_open(preview) || controller.state.message_visible(preview)
-                }) || self.rename.as_ref().is_some_and(|consumer| {
-                    consumer
-                        .0
-                        .borrow()
-                        .state
-                        .prepared()
-                        .is_some_and(|(request, _)| request.source == preview)
-                })
+                self.state.messages.visible_text(preview).is_some()
+                    || self
+                        .code_actions
+                        .as_ref()
+                        .is_some_and(|consumer| consumer.0.borrow().state.menu_open(preview))
+                    || self.rename.as_ref().is_some_and(|consumer| {
+                        consumer
+                            .0
+                            .borrow()
+                            .state
+                            .prepared()
+                            .is_some_and(|(request, _)| request.source == preview)
+                    })
             })
     }
     fn keyboard_link(&self, store: &EditorStore, view: ViewId) -> Option<(String, usize)> {
@@ -1675,14 +1688,24 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
             .or_else(|| crate::editor_syntax::language_rules("plaintext"));
         let compiler = taide_native_syntax::MonacoFindPatternCompiler;
         let before_find = snapshot.revision;
+        let report_change = |changed: &mut HashMap<DocumentId, ViewId>,
+                             store: &EditorStore,
+                             is_changed: bool|
+         -> Result<(), EditorError> {
+            if is_changed || store.documents().snapshot(document)?.revision != before_find {
+                changed.insert(document, preview);
+            }
+            Ok(())
+        };
         let mut find_focus = None;
+        let mut find_clicks = None;
         if let Some(history) = self.find_history.as_deref_mut()
             && let Some(appearance) = self.find_appearance
         {
             let mut queued = Vec::new();
             let mut next = 0;
             let keymap = &mut session.keymap;
-            let output = taide_native_ui::editor_find_widget::show(
+            let request_editor_focus = taide_native_ui::editor_find_widget::input(
                 &mut ui,
                 &mut session.find,
                 history,
@@ -1690,7 +1713,6 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 preview,
                 &compiler,
                 rules,
-                appearance,
                 |ui, event, composing| {
                     let index = crate::keymap::event_index(ui.ctx(), event, &mut next);
                     keymap
@@ -1769,19 +1791,56 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                     _ => {}
                 }
             }
+            let find = &mut session.find;
+            let painted = JoinedBoundary::join(boundary, &mut ui, |ui| {
+                let painted = taide_native_ui::editor_find_widget::paint(
+                    ui,
+                    find,
+                    store,
+                    preview,
+                    &compiler,
+                    appearance,
+                    request_editor_focus,
+                );
+                if let Ok(output) = &painted
+                    && output.reserved_height > 0.0
+                {
+                    ui.allocate_space(eframe::egui::vec2(
+                        ui.available_width(),
+                        output.reserved_height,
+                    ));
+                }
+                #[cfg(any(test, feature = "inspection"))]
+                taide_native_ui::error_boundary::paint_point_at(ui.ctx(), PREVIEW_FIND_PAINT_POINT);
+                painted
+            });
+            let Some(painted) = painted else {
+                report_change(self.changed, store, false)?;
+                return Ok(Vec::new());
+            };
+            let mut output = painted.map_err(|_| EditorError::InvalidBoundary)?;
+            taide_native_ui::editor_find_widget::apply_typing(
+                &mut session.find,
+                history,
+                store,
+                preview,
+                &output.typing,
+            )
+            .map_err(|_| EditorError::InvalidBoundary)?;
+            find_clicks = Some(std::mem::take(&mut output.clicks));
             focus |= output.request_editor_focus;
             find_focus = ui
                 .memory(|memory| memory.focused())
                 .filter(|_| output.focused);
             presentation.options.bracket_widget_focus = output.focused;
             presentation.options.overlay_widgets = output.rect.into_iter().collect();
-            if output.reserved_height > 0.0 {
-                ui.allocate_space(eframe::egui::vec2(
-                    ui.available_width(),
-                    output.reserved_height,
-                ));
-            }
         }
+        presentation.options.overlay_widgets.extend(
+            self.state
+                .messages
+                .painted(preview)
+                .map(|painted| painted.node),
+        );
         let colors = self.presentation.options.location_colors;
         let matches = session
             .model
@@ -1938,6 +1997,10 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 selection_range_rules,
             )?;
         }
+        let preview_body = ui.make_persistent_id(("native-code-editor", preview));
+        self.state
+            .messages
+            .close_on_escape(&ui, preview, Some(preview_body));
         let output = self.editor.show_request_joined(
             &mut ui,
             store,
@@ -2184,40 +2247,92 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
             code_lenses,
             boundary,
         )?;
-        let report_change = |changed: &mut HashMap<DocumentId, ViewId>,
-                             store: &EditorStore,
-                             is_changed: bool|
-         -> Result<(), EditorError> {
-            if is_changed || store.documents().snapshot(document)?.revision != before_find {
-                changed.insert(document, preview);
-            }
-            Ok(())
-        };
         let Some(output) = output else {
             report_change(self.changed, store, false)?;
             return Ok(Vec::new());
         };
-        crate::editor_context_menu::show(
+        if output.read_only_attempt {
+            self.state.messages.open(
+                store,
+                preview,
+                taide_native_ui::editor_message::READ_ONLY_EDITOR.to_owned(),
+            )?;
+        }
+        let code_action_message = self
+            .code_actions
+            .as_ref()
+            .and_then(|consumer| consumer.0.borrow_mut().state.take_message(store, preview));
+        if let Some(text) = code_action_message {
+            self.state.messages.open(store, preview, text)?;
+        }
+        let menu_request = taide_native_ui::editor_context_menu::Request {
+            source: preview,
+            owner: view,
+            response: &output.response,
+            geometry: &output.geometry,
+            keyboard_open: false,
+            excluded: &[],
+        };
+        let menu_environment = crate::editor_context_menu::Environment {
+            project: self.project.as_ref(),
+            lsp: self.lsp,
+            locale: None,
+            overrides: self.overrides,
+            scope: self.scope,
+            embedded: true,
+        };
+        crate::editor_context_menu::remember_body(ui.ctx(), &menu_request);
+        let mut menu_groups = crate::editor_context_menu::groups(ui.ctx(), &menu_environment)?;
+        let menu_opening = taide_native_ui::editor_context_menu::open(
             &mut ui,
             store,
-            taide_native_ui::editor_context_menu::Request {
-                source: preview,
-                owner: view,
-                response: &output.response,
-                geometry: &output.geometry,
-                keyboard_open: false,
-                excluded: &[],
-            },
-            crate::editor_context_menu::Environment {
-                project: self.project.as_ref(),
-                lsp: self.lsp,
-                locale: None,
-                overrides: self.overrides,
-                scope: self.scope,
-                embedded: true,
-            },
-            self.commands,
+            &menu_request,
+            &mut menu_groups,
         )?;
+        let Some(menu) = JoinedBoundary::join(boundary, &mut ui, |ui| {
+            let menu = crate::editor_context_menu::paint(
+                ui,
+                store,
+                menu_request,
+                menu_opening,
+                menu_groups,
+                &menu_environment,
+            );
+            #[cfg(any(test, feature = "inspection"))]
+            taide_native_ui::error_boundary::paint_point_at(
+                ui.ctx(),
+                PREVIEW_CONTEXT_MENU_PAINT_POINT,
+            );
+            menu
+        }) else {
+            report_change(self.changed, store, output.changed)?;
+            return Ok(Vec::new());
+        };
+        let (_, menu_command) = menu?;
+        let messages = &mut self.state.messages;
+        if let Some(message_colors) = self
+            .code_action_colors
+            .map(taide_native_ui::editor_message::Colors::from)
+            && JoinedBoundary::join(boundary, &mut ui, |ui| {
+                messages.show(
+                    ui,
+                    store,
+                    preview,
+                    &output.geometry,
+                    output.response.has_focus(),
+                    message_colors,
+                );
+                #[cfg(any(test, feature = "inspection"))]
+                taide_native_ui::error_boundary::paint_point_at(
+                    ui.ctx(),
+                    PREVIEW_MESSAGE_PAINT_POINT,
+                );
+            })
+            .is_none()
+        {
+            report_change(self.changed, store, output.changed)?;
+            return Ok(Vec::new());
+        }
         let highlighted = document_highlights.as_ref().map_or(Some(()), |display| {
             JoinedBoundary::join(boundary, &mut ui, |ui| display.paint(ui, &output.geometry))
         });
@@ -2252,6 +2367,21 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
         if !is_painted {
             report_change(self.changed, store, output.changed)?;
             return Ok(Vec::new());
+        }
+        self.commands.extend(menu_command);
+        if let Some(clicks) = find_clicks
+            && let Some(history) = self.find_history.as_deref_mut()
+        {
+            taide_native_ui::editor_find_widget::apply(
+                &mut session.find,
+                history,
+                store,
+                preview,
+                &compiler,
+                rules,
+                clicks,
+            )
+            .map_err(|_| EditorError::InvalidBoundary)?;
         }
         self.commands.append(&mut documentation_host_commands);
         if let Some(consumer) = &self.selection_ranges {

@@ -2133,7 +2133,9 @@ impl NativeApplication {
             .editor_code_actions
             .begin(&self.store, project, source, owner, invocation, lsp)
         {
-            Ok(_) | Err(taide_native_editor::document::EditorError::ReadOnly) => (),
+            Ok(true) if source == owner => self.editor_state.message.close(source),
+            Ok(true) => self.editor_locations.messages.close(source),
+            Ok(false) | Err(taide_native_editor::document::EditorError::ReadOnly) => (),
             Err(error) => self
                 .failure_log
                 .warn(format!("native code action request failed: {error:?}")),
@@ -3105,7 +3107,7 @@ impl NativeApplication {
         if request.mode == Mode::Hover {
             return;
         }
-        if model.targets().is_empty() && request.source == request.owner {
+        if model.targets().is_empty() {
             self.editor_locations.close(request.source);
             let word =
                 taide_native_editor::lsp::position_to_byte(&request.snapshot, request.position)
@@ -3116,11 +3118,12 @@ impl NativeApplication {
                     .and_then(|word| request.snapshot.rope.get_byte_slice(word))
                     .map(|word| word.to_string());
             let message = request.kind.no_result_message(word.as_deref());
-            if let Err(error) =
-                self.editor_state
-                    .message
-                    .open(&mut self.store, request.source, message)
-            {
+            let messages = if request.source == request.owner {
+                &mut self.editor_state.message
+            } else {
+                &mut self.editor_locations.messages
+            };
+            if let Err(error) = messages.open(&mut self.store, request.source, message) {
                 self.failure_log
                     .warn(format!("native symbol location message failed: {error:?}"));
             }
@@ -6067,8 +6070,8 @@ impl PaintStage for AreaStage<'_> {
 
 /// An inspection build started with this variable set to a target below panics once in the
 /// middle of the first paint of that target, so its fallback and retry can be seen on a real
-/// window: `errorBoundary.editorArea` (a tab content inside a pane's editor area boundary, any
-/// kind but a text editor or a diff), [`MANUAL_PROJECT_AREA_PANIC`], `errorBoundary.sidebarPanel`
+/// window: `errorBoundary.editorArea` (the first tab content of any kind painted inside a pane's
+/// editor area boundary), [`MANUAL_PROJECT_AREA_PANIC`], `errorBoundary.sidebarPanel`
 /// (the explorer), `errorBoundary.statusBar` or `errorBoundary.app` (the open command palette,
 /// which takes the whole window to its root fallback).
 #[cfg(feature = "inspection")]
@@ -6222,6 +6225,8 @@ impl AppSurfaces<'_> {
                     .map(|area| (taide_native_ui::error_boundary::Region::EditorArea, area.instance))
                     .ok_or_else(|| editor_error(taide_native_editor::document::EditorError::NotFound))?;
                 let Some(breadcrumbs) = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
+                    #[cfg(feature = "inspection")]
+                    arm_manual_paint_panic(&context, taide_native_ui::error_boundary::Region::EditorArea.label_key());
                     let painted = self.paint_breadcrumbs(ui, pane, tab, view, &snapshot);
                     #[cfg(any(test, feature = "inspection"))]
                     taide_native_ui::error_boundary::paint_point_at(&context, BREADCRUMBS_PAINT_POINT);
@@ -6843,6 +6848,12 @@ impl AppSurfaces<'_> {
                 {
                     self.failure_log.warn(format!("native read-only message failed: {error:?}"));
                 }
+                let code_action_message = code_action_provider.consumer.0.borrow_mut().state.take_message(self.store, view);
+                if let Some(text) = code_action_message
+                    && let Err(error) = self.editor_state.message.open(self.store, view, text)
+                {
+                    self.failure_log.warn(format!("native code action message failed: {error:?}"));
+                }
                 let menu_environment = crate::editor_context_menu::Environment {
                     project: editor_project, lsp: self.lsp, locale: Some(self.locale),
                     overrides: preview_overrides.as_deref(), scope: self.scope, embedded: false,
@@ -6868,11 +6879,7 @@ impl AppSurfaces<'_> {
                     border: self.editor_documentation_colors.border,
                     button_background: picker_tokens.primary, button_foreground: picker_tokens.primary_foreground,
                 };
-                let message_colors = taide_native_ui::editor_message::Colors {
-                    background: self.editor_code_action_colors.message_background,
-                    foreground: self.editor_code_action_colors.message_foreground,
-                    border: self.editor_code_action_colors.message_border,
-                };
+                let message_colors = taide_native_ui::editor_message::Colors::from(self.editor_code_action_colors);
                 let link_owner = self.store.views().get(view).map(|state| state.key.clone());
                 let mut requested_links = Vec::new();
                 if ui.is_enabled() {

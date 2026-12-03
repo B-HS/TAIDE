@@ -1420,13 +1420,7 @@ fn 실제_app_ts_빠른수정은_syntax_marker의_수정을_적용하고_inlay_h
         application,
         &context,
         "no typescript quick fix away from the marker",
-        |application| {
-            application
-                .editor_code_actions
-                .state
-                .message(&application.store, view)
-                .is_some_and(|message| message.text == NO_CODE_ACTIONS)
-        },
+        |application| application.editor_state.message.visible_text(view) == Some(NO_CODE_ACTIONS),
     );
     paint(
         application,

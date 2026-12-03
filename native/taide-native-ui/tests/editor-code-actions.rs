@@ -10,6 +10,7 @@ use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::editor_code_actions::{
     self, Action, Bulb, Colors, Command, Group, Labels, Provider, Session,
 };
+use taide_native_ui::editor_message::Messages;
 use taide_native_ui::editor_surface::{
     EditorAppearance, EditorOutput, EditorPresentation, EditorRequest, NativeEditor,
 };
@@ -21,20 +22,31 @@ const LINE_HEIGHT: f32 = 20.0;
 const BYTE_LIMIT: usize = 4096;
 const TOKEN: u128 = 23;
 const FRAME_STEP: f64 = 0.1;
+const COLORS: Colors = Colors {
+    background: Color32::DARK_GRAY,
+    foreground: Color32::WHITE,
+    disabled: Color32::GRAY,
+    selected_background: Color32::BLUE,
+    selected_foreground: Color32::WHITE,
+    hover_background: Color32::LIGHT_BLUE,
+    border: Color32::GRAY,
+    shadow: Color32::BLACK,
+    lightbulb: Color32::YELLOW,
+    lightbulb_auto_fix: Color32::LIGHT_YELLOW,
+    message_background: Color32::DARK_GRAY,
+    message_foreground: Color32::WHITE,
+    message_border: Color32::BLUE,
+};
 
 #[derive(Default)]
 struct Actions {
     session: Option<Session>,
-    message: Option<editor_code_actions::Message>,
     selected: Vec<(usize, bool)>,
     opened: usize,
     closed: usize,
 }
 
 impl Provider for Actions {
-    fn message(&self, _: &EditorStore, _: ViewId) -> Option<editor_code_actions::Message> {
-        self.message.clone()
-    }
     fn current(&self, _: &EditorStore, _: ViewId) -> Option<Session> {
         self.session.clone()
     }
@@ -57,7 +69,6 @@ impl Provider for Actions {
         assert_eq!(token, TOKEN);
         self.closed += 1;
         self.session = None;
-        self.message = None;
     }
 }
 
@@ -98,6 +109,9 @@ struct Fixture {
     view: ViewId,
     editor: NativeEditor,
     actions: Actions,
+    messages: Messages,
+    body: Option<Id>,
+    output: Option<egui::FullOutput>,
     time: f64,
     is_enabled: bool,
     window_focused: bool,
@@ -149,6 +163,9 @@ impl Fixture {
             view,
             editor,
             actions: Actions::default(),
+            messages: Messages::default(),
+            body: None,
+            output: None,
             time: 0.0,
             is_enabled: true,
             window_focused: true,
@@ -189,6 +206,7 @@ impl Fixture {
                 if !self.is_enabled {
                     ui.disable();
                 }
+                self.messages.close_on_escape(ui, self.view, self.body);
                 rendered = Some(
                     self.editor
                         .show_request_with_code_actions(
@@ -217,31 +235,25 @@ impl Fixture {
                             },
                             |_, _, _, _, _| false,
                             None,
-                            Some((
-                                &mut self.actions,
-                                Colors {
-                                    background: Color32::DARK_GRAY,
-                                    foreground: Color32::WHITE,
-                                    disabled: Color32::GRAY,
-                                    selected_background: Color32::BLUE,
-                                    selected_foreground: Color32::WHITE,
-                                    hover_background: Color32::LIGHT_BLUE,
-                                    border: Color32::GRAY,
-                                    shadow: Color32::BLACK,
-                                    lightbulb: Color32::YELLOW,
-                                    lightbulb_auto_fix: Color32::LIGHT_YELLOW,
-                                    message_background: Color32::DARK_GRAY,
-                                    message_foreground: Color32::WHITE,
-                                    message_border: Color32::BLUE,
-                                },
-                            )),
+                            Some((&mut self.actions, COLORS)),
                         )
                         .unwrap(),
+                );
+                let shown = rendered.as_ref().unwrap();
+                self.messages.show(
+                    ui,
+                    &self.store,
+                    self.view,
+                    &shown.geometry,
+                    shown.response.has_focus(),
+                    COLORS.into(),
                 );
             },
         );
         output.textures_delta.clear();
         let rendered = rendered.unwrap();
+        self.body = Some(rendered.response.id);
+        self.output = Some(output);
         assert!(rendered.errors.is_empty());
         let snapshot = self.store.documents().snapshot(self.document).unwrap();
         assert_eq!(snapshot.rope.to_string(), expected);
@@ -314,26 +326,44 @@ fn key_with(key: Key, modifiers: Modifiers) -> Event {
     }
 }
 
+impl Fixture {
+    fn open_message(&mut self, text: &str) {
+        self.messages
+            .open(&mut self.store, self.view, text.to_owned())
+            .unwrap();
+    }
+
+    fn drawn(&self, text: &str) -> usize {
+        self.output.as_ref().map_or(0, |output| {
+            output
+                .shapes
+                .iter()
+                .filter(|clipped| {
+                    matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
+                })
+                .count()
+        })
+    }
+}
+
 #[test]
 fn 커서_안내는_메뉴_포커스를_빼앗지_않고_escape와_본문_입력을_보존한다() {
+    let unavailable = Command::QuickFix.unavailable_message();
     let mut fixture = Fixture::new();
     let first = fixture.frame(Vec::new(), TEXT);
     fixture
         .context
         .memory_mut(|memory| memory.request_focus(first.response.id));
-    fixture.actions.message = Some(editor_code_actions::Message {
-        token: TOKEN,
-        anchor: 6,
-        text: "No code actions available".into(),
-    });
+    fixture.frame(Vec::new(), TEXT);
+    fixture.open_message(unavailable);
+    fixture.frame(Vec::new(), TEXT);
     fixture.frame(Vec::new(), TEXT);
     let rendered = fixture.frame(Vec::new(), TEXT);
-    let response = fixture
-        .context
-        .read_response(editor_code_actions::message_id(rendered.response.id, TOKEN))
-        .unwrap();
-    assert!(SCREEN.x >= response.rect.right());
-    assert!(SCREEN.y >= response.rect.bottom());
+    let painted = fixture.messages.painted(fixture.view).unwrap();
+    assert!(SCREEN.x >= painted.node.right());
+    assert!(SCREEN.y >= painted.node.bottom());
+    assert_eq!(painted.opacity, 1.0);
+    assert_eq!(fixture.drawn(unavailable), 1, "말풍선은 하나만 그립니다");
     assert!(
         fixture
             .context
@@ -346,8 +376,8 @@ fn 커서_안내는_메뉴_포커스를_빼앗지_않고_escape와_본문_입력
             .is_none()
     );
     fixture.frame(vec![key_with(Key::Escape, Modifiers::NONE)], TEXT);
-    assert!(fixture.actions.message.is_none());
-    assert_eq!(fixture.actions.closed, 1);
+    assert_eq!(fixture.messages.visible_text(fixture.view), None);
+    assert_eq!(fixture.actions.closed, 0);
     assert!(fixture.actions.selected.is_empty());
     fixture.frame(vec![Event::Text("x".into())], &format!("x{TEXT}"));
     assert_eq!(
@@ -370,12 +400,13 @@ fn 커서_안내는_비활성화와_창_본문_포커스_상실로_회수한다(
         fixture
             .context
             .memory_mut(|memory| memory.request_focus(first.response.id));
-        fixture.actions.message = Some(editor_code_actions::Message {
-            token: TOKEN,
-            anchor: 6,
-            text: "Unavailable here".into(),
-        });
         fixture.frame(Vec::new(), TEXT);
+        fixture.open_message("Unavailable here");
+        fixture.frame(Vec::new(), TEXT);
+        assert_eq!(
+            fixture.messages.visible_text(fixture.view),
+            Some("Unavailable here")
+        );
         match state {
             0 => fixture.is_enabled = false,
             1 => fixture.window_focused = false,
@@ -384,8 +415,7 @@ fn 커서_안내는_비활성화와_창_본문_포커스_상실로_회수한다(
                 .memory_mut(|memory| memory.surrender_focus(first.response.id)),
         }
         fixture.frame(Vec::new(), TEXT);
-        assert!(fixture.actions.message.is_none());
-        assert_eq!(fixture.actions.closed, 1);
+        assert_eq!(fixture.messages.visible_text(fixture.view), None, "{state}");
         assert!(fixture.actions.selected.is_empty());
     }
 }

@@ -14,6 +14,8 @@ const WORD_OFFSET: usize = 2;
 const FADE_FRAMES: usize = 12;
 const RUST: &str = "fn main() {\n    helper();\n}\n";
 const HELPER: &str = "helper";
+const SCSS: &str = "$gap: 1; .a { margin: $gap; }\n";
+const SCSS_VARIABLE: &str = "$gap";
 
 fn place_cursor(application: &mut NativeApplication, view: ViewId, byte: usize) {
     let current = application.store.views().get(view).unwrap().clone();
@@ -220,4 +222,110 @@ fn 실제_app의_lsp_정의_요청이_서버_오류로_끝나도_원본처럼_�
     );
     assert!(application.editor_locations.current(view).is_none());
     assert!(!logged(application, "symbol locations failed"));
+}
+
+/// Opens a references peek on the SCSS variable and begins Go to Definition from its preview
+/// editor; answers the preview view and that request.
+fn preview_definition_request(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    view: ViewId,
+    tab: &TabId,
+) -> (ViewId, crate::editor_locations::Request) {
+    place_cursor(application, view, SCSS.rfind(SCSS_VARIABLE).unwrap() + 1);
+    focus_body(application, context, view);
+    request(application, tab, Kind::References, Mode::Peek);
+    wait(application, context, "peek preview", |application| {
+        application
+            .editor_locations
+            .current(view)
+            .and_then(|session| session.preview)
+            .is_some_and(|preview| crate::editor_context_menu::body(context, preview).is_some())
+    });
+    let session = application.editor_locations.current(view).unwrap();
+    let (preview, project) = (session.preview.unwrap(), session.request.project.clone());
+    let located = application
+        .editor_locations
+        .begin(
+            project,
+            &application.store,
+            preview,
+            Kind::Definition,
+            Mode::GoTo,
+            std::collections::HashSet::new(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(located.owner, view);
+    (preview, located)
+}
+
+#[test]
+fn 실제_app의_peek_내장_편집기_요청이_결과없이_끝나면_그_내장_편집기에_말풍선을_띄우고_peek를_남기며_기록하지_않는다()
+ {
+    let mut fixture = fixture_with_language(SCSS, "scss");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let tab = fixture.tab.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &tab);
+    let (preview, located) = preview_definition_request(application, &context, view, &tab);
+
+    application.consume_location_model(
+        located,
+        Arc::new(taide_native_editor::symbol_locations::Locations::new(
+            Vec::new(),
+        )),
+    );
+    let unnamed = Kind::Definition.no_result_message(None);
+    let shown = application
+        .editor_locations
+        .messages
+        .visible_text(preview)
+        .expect("preview message")
+        .to_owned();
+    assert!(shown.starts_with(&unnamed), "{shown}");
+    assert_eq!(application.editor_state.message.visible_text(view), None);
+    let output = settle(application, &context);
+    assert!(text_contains(&output, &shown));
+    assert!(
+        application
+            .editor_locations
+            .current(view)
+            .is_some_and(|session| session.shown && session.preview == Some(preview)),
+        "바깥 peek는 그대로 남습니다"
+    );
+    assert!(!logged(application, "symbol location not found"));
+}
+
+#[test]
+fn 실제_app의_peek가_닫힌_뒤_도착한_내장_편집기_요청의_응답은_받지_않아_말풍선도_기록도_남기지_않는다()
+ {
+    let mut fixture = fixture_with_language(SCSS, "scss");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let tab = fixture.tab.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &tab);
+    let (preview, located) = preview_definition_request(application, &context, view, &tab);
+
+    application.editor_locations.close(view);
+    wait(application, &context, "preview detached", |application| {
+        application.store.views().get(preview).is_none()
+    });
+    let accepted = application.editor_locations.accept(
+        &located,
+        &application.store,
+        std::collections::HashSet::new(),
+        Ok(crate::editor_locations::Response { groups: Vec::new() }),
+    );
+    assert!(
+        matches!(accepted, Ok(None)),
+        "닫힌 peek의 미리보기 요청은 현재 요청이 아닙니다"
+    );
+    assert_eq!(
+        application.editor_locations.messages.visible_text(preview),
+        None
+    );
+    assert!(!logged(application, "symbol location message failed"));
 }

@@ -77,6 +77,11 @@ const COLORS: Colors = Colors {
     viewport: Color32::from_rgb(25, 26, 180),
     viewport_hover: Color32::from_rgb(27, 28, 190),
     editor_shadow: Color32::from_rgb(29, 30, 31),
+    message: taide_native_ui::editor_message::Colors {
+        background: Color32::from_rgb(32, 33, 34),
+        foreground: Color32::from_rgb(235, 236, 237),
+        border: Color32::from_rgb(38, 39, 240),
+    },
 };
 const INSERT_CODICON: &str = "\u{ea60}";
 const REMOVE_CODICON: &str = "\u{eb3b}";
@@ -2642,4 +2647,191 @@ fn 경계_diff의_chrome_그리기_panic은_그_pass의_스크롤_동기화와_�
         revert_buttons(&settled, diff_view::COPY_CHANGED_LINES_LABEL).is_empty(),
         "재시도 뒤 전구 메뉴는 닫혀 있습니다"
     );
+}
+
+const CLICKED_ORIGINAL_TEXT: &str = "three";
+const CLICK_INSET: f32 = 2.0;
+
+#[test]
+fn 경계_diff의_side_편집기_스크롤바_조각_panic은_그_pass_그림을_버리고_fallback을_보이며_재시도로_다시_그린다()
+ {
+    for screen in [WIDE, NARROW] {
+        let mut fixture = Fixture::new(screen);
+        let texts = fixture.texts();
+        let (shown, _) = fixture.bounded(Vec::new());
+        assert!(shown.is_some());
+        fixture.arm(taide_native_ui::editor_surface::SCROLLBAR_PAINT_POINT);
+        let (shown, painted) = fixture.bounded(Vec::new());
+        assert!(shown.is_none(), "{screen:?}");
+        assert!(error_boundary::is_fallback_shown(
+            &fixture.context,
+            boundary()
+        ));
+        let painted = painted_texts(&painted);
+        assert_eq!(count(&painted, Region::EditorArea.label_key()), 1);
+        assert_eq!(count(&painted, CHANGED_TEXT), 0, "{screen:?}");
+        fixture.retry();
+        let (shown, painted) = fixture.bounded(Vec::new());
+        assert!(shown.is_some(), "{screen:?}");
+        assert!(count(&painted_texts(&painted), CHANGED_TEXT) > 0);
+        assert_eq!(fixture.texts(), texts);
+    }
+}
+
+#[test]
+fn 경계_diff의_뒤_조각_panic은_먼저_그린_원본_쪽_편집기의_그_pass_포인터_선택을_적용하지_않는다() {
+    let click_original = |fixture: &mut Fixture| {
+        let (_, painted) = fixture.bounded(Vec::new());
+        let start = text_positions(&painted, CLICKED_ORIGINAL_TEXT)
+            .into_iter()
+            .min_by(|left, right| left.x.total_cmp(&right.x))
+            .unwrap();
+        let position = start + egui::vec2(CLICK_INSET, LINE_HEIGHT * HALF);
+        let button = |pressed| Event::PointerButton {
+            pos: position,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        vec![Event::PointerMoved(position), button(true), button(false)]
+    };
+    let selection = |fixture: &Fixture| {
+        fixture
+            .store
+            .views()
+            .get(fixture.original)
+            .unwrap()
+            .selection
+            .clone()
+    };
+
+    let mut control = Fixture::new(WIDE);
+    let before = selection(&control);
+    let events = click_original(&mut control);
+    let (shown, _) = control.bounded(events);
+    assert!(shown.is_some());
+    assert_ne!(
+        selection(&control),
+        before,
+        "대조군: 원본 쪽 클릭은 그 pass에 선택을 옮깁니다"
+    );
+
+    for point in [
+        diff_view::MODIFIED_PAINT_POINT,
+        diff_view::CHROME_PAINT_POINT,
+    ] {
+        let mut fixture = Fixture::new(WIDE);
+        let before = selection(&fixture);
+        let events = click_original(&mut fixture);
+        fixture.arm(point);
+        let (shown, _) = fixture.bounded(events);
+        assert!(shown.is_none(), "{point}");
+        assert_eq!(
+            selection(&fixture),
+            before,
+            "{point}: 그 pass의 원본 쪽 포인터 선택은 모든 조각이 끝났을 때만 적용합니다"
+        );
+    }
+}
+
+const READ_ONLY_TYPED: &str = "x";
+
+fn message_alert(output: &FullOutput) -> Option<(String, Rect)> {
+    let update = output.platform_output.accesskit_update.as_ref()?;
+    update.nodes.iter().find_map(|(_, node)| {
+        let label = node.label()?;
+        if node.role() != egui::accesskit::Role::Alert
+            || label != taide_native_ui::editor_message::READ_ONLY_EDITOR
+        {
+            return None;
+        }
+        let bounds = node.bounds()?;
+        Some((
+            label.to_owned(),
+            Rect::from_min_max(
+                pos2(bounds.x0 as f32, bounds.y0 as f32),
+                pos2(bounds.x1 as f32, bounds.y1 as f32),
+            ),
+        ))
+    })
+}
+
+fn escape() -> Event {
+    Event::Key {
+        key: egui::Key::Escape,
+        physical_key: Some(egui::Key::Escape),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn 읽기전용_side에_입력하면_그_side_커서에_원본_문구_말풍선과_alert를_띄우고_escape와_새_mount에_닫는다()
+ {
+    let read_only = taide_native_ui::editor_message::READ_ONLY_EDITOR;
+    for (screen, clicked) in [(WIDE, CLICKED_ORIGINAL_TEXT), (NARROW, CHANGED_TEXT)] {
+        let mut fixture = Fixture::new(screen);
+        fixture.context.enable_accesskit();
+        let texts = fixture.texts();
+        let (_, painted) = fixture.bounded(Vec::new());
+        let start = text_positions(&painted, clicked)
+            .into_iter()
+            .min_by(|left, right| left.x.total_cmp(&right.x))
+            .unwrap();
+        let position = start + egui::vec2(CLICK_INSET, LINE_HEIGHT * HALF);
+        let button = |pressed| Event::PointerButton {
+            pos: position,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        fixture.bounded(vec![
+            Event::PointerMoved(position),
+            button(true),
+            button(false),
+        ]);
+        let (_, painted) = fixture.bounded(Vec::new());
+        assert_eq!(count(&painted_texts(&painted), read_only), 0, "{screen:?}");
+        assert!(message_alert(&painted).is_none());
+
+        let (shown, _) = fixture.bounded(vec![Event::Text(READ_ONLY_TYPED.into())]);
+        assert!(shown.is_some(), "{screen:?}");
+        assert_eq!(
+            fixture.texts(),
+            texts,
+            "읽기 전용 side는 문서를 바꾸지 않습니다"
+        );
+        let (_, painted) = fixture.settle_bounded();
+        assert_eq!(count(&painted_texts(&painted), read_only), 1, "{screen:?}");
+        let (label, bounds) = message_alert(&painted).expect("message alert");
+        assert_eq!(label, read_only);
+        assert!(
+            bounds.left() < position.x && position.x < bounds.right(),
+            "{bounds:?} {position:?}"
+        );
+
+        fixture.bounded(vec![escape()]);
+        assert!(message_alert(&fixture.bounded(Vec::new()).1).is_none());
+        let (_, painted) = fixture.settle_bounded();
+        assert_eq!(count(&painted_texts(&painted), read_only), 0, "{screen:?}");
+
+        fixture.bounded(vec![Event::Text(READ_ONLY_TYPED.into())]);
+        let (_, painted) = fixture.settle_bounded();
+        assert_eq!(count(&painted_texts(&painted), read_only), 1, "{screen:?}");
+        fixture.arm(diff_view::CHROME_PAINT_POINT);
+        let (shown, painted) = fixture.bounded(Vec::new());
+        assert!(shown.is_none());
+        assert_eq!(count(&painted_texts(&painted), read_only), 0);
+        assert!(message_alert(&painted).is_none());
+        fixture.retry();
+        let (shown, painted) = fixture.settle_bounded();
+        assert!(shown.is_some());
+        assert_eq!(
+            count(&painted_texts(&painted), read_only),
+            0,
+            "새 mount는 말풍선 없이 시작합니다"
+        );
+        assert_eq!(fixture.texts(), texts);
+    }
 }

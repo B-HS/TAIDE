@@ -382,21 +382,6 @@ fn label(environment: &Environment<'_>, action: Action, fallback: &str) -> Strin
         .map_or_else(|| fallback.into(), Clone::clone)
 }
 
-pub(crate) fn show(
-    ui: &mut Ui,
-    store: &mut EditorStore,
-    request: menu::Request<'_>,
-    environment: Environment<'_>,
-    commands: &mut Vec<crate::host::HostCommand>,
-) -> Result<menu::Output, EditorError> {
-    remember_body(ui.ctx(), &request);
-    let mut groups = groups(ui.ctx(), &environment)?;
-    let opening = menu::open(ui, store, &request, &mut groups)?;
-    let (output, command) = paint(ui, store, request, opening, groups, &environment)?;
-    commands.extend(command);
-    Ok(output)
-}
-
 /// Remembers the editor body `request` shows its menu for, for the keyboard paths that find the
 /// body of a view ([`body`]).
 pub(crate) fn remember_body(context: &EguiContext, request: &menu::Request<'_>) {

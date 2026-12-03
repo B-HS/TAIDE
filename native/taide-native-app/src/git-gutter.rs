@@ -252,6 +252,24 @@ impl Editors {
         self.panes.retain(|pane, _| !is_reloaded(pane));
     }
 
+    /// Whether a pane whose hunk discard, conflict or compare dialog is open shows its editor area
+    /// boundary's fallback, so the dialog goes without its exit transition like the unmounted
+    /// subtree that renders it.
+    pub(crate) fn is_dialog_unmounted(&self, context: &egui::Context) -> bool {
+        self.panes.iter().any(|(pane, editor)| {
+            (editor.pending_hunk.is_some()
+                || editor.conflicts.pending.is_some()
+                || editor.conflicts.compare.is_some())
+                && taide_native_ui::error_boundary::is_fallback_shown(
+                    context,
+                    (
+                        taide_native_ui::error_boundary::Region::EditorArea,
+                        egui::Id::new(pane),
+                    ),
+                )
+        })
+    }
+
     /// Ends a frame: forgets editors that did not draw, like an unmounted pane.
     pub(crate) fn finish_frame(&mut self) {
         let shown = std::mem::take(&mut self.shown);

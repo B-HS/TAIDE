@@ -917,6 +917,10 @@ pub struct EditorOutput {
     pub documentation_geometry: crate::editor_documentation::Geometry,
     #[cfg(all(feature = "native-host", feature = "inspection"))]
     pub completion_geometry: crate::editor_completion::Geometry,
+    /// The view writes of a pass joined to one part of a surface, which the surface applies once
+    /// every part finished.
+    #[cfg(feature = "native-host")]
+    pub(crate) pending_writes: Option<PendingViewWrites>,
 }
 
 #[derive(Default)]
@@ -998,6 +1002,11 @@ trait PaintStage {
     fn rejoin(&self) -> Option<(JoinedBoundary, Self::Skipped)> {
         None
     }
+
+    #[cfg(feature = "native-host")]
+    fn defers_view_writes(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(feature = "native-host")]
@@ -1072,34 +1081,57 @@ impl PaintStage for EditorBoundary<'_> {
     }
 
     fn rejoin(&self) -> Option<(JoinedBoundary, ())> {
-        Some((
-            JoinedBoundary {
-                instance: self.instance,
-            },
-            (),
-        ))
+        Some((JoinedBoundary::editor_area(self.instance), ()))
     }
 }
 
-/// The editor area boundary instance of the pass that is running, for parts painted outside its
-/// paint stage: the widgets painted after its view writes, and a nested editor such as the peek
-/// preview. They paint in the same boundary, and a panic in one fails the instance and discards
-/// the pass, like [`crate::error_boundary::catch_outside`].
+/// The error boundary of a host's region instance that a part of a pass paints in outside the
+/// boundary's own contents: the widgets an editor paints after its view writes, an editor nested
+/// in another's pass such as the peek preview, and each part of a surface that has several, such
+/// as both sides of a diff and the chrome over them. A part joins the boundary as
+/// [`crate::error_boundary::catch_outside`] runs it, so it does not run while the boundary shows
+/// its fallback, and a panic fails the boundary for the whole pass. The host draws the fallback.
 #[cfg(feature = "native-host")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinedBoundary {
-    pub instance: Id,
+    key: (crate::error_boundary::Region, Id),
+    #[cfg(any(test, feature = "inspection"))]
+    point: &'static str,
 }
 
 /// The [`crate::error_boundary::paint_point_at`] name at the end of a nested editor's paint
-/// stage in a [`JoinedBoundary`].
+/// stage in a [`JoinedBoundary::editor_area`].
 #[cfg(all(feature = "native-host", any(test, feature = "inspection")))]
 pub const NESTED_PAINT_POINT: &str = "editor.nestedEditor";
 
+/// The [`crate::error_boundary::paint_point_at`] name right after an editor painted its
+/// scrollbar sliders, the first of the widgets it paints after its view writes.
+#[cfg(all(feature = "native-host", any(test, feature = "inspection")))]
+pub const SCROLLBAR_PAINT_POINT: &str = "editor.scrollbars";
+
 #[cfg(feature = "native-host")]
 impl JoinedBoundary {
-    fn key(self) -> (crate::error_boundary::Region, Id) {
-        (crate::error_boundary::Region::EditorArea, self.instance)
+    /// The editor area boundary of the pane `instance`, which an editor nested in a pass there
+    /// joins; its paint stage ends at [`NESTED_PAINT_POINT`].
+    pub fn editor_area(instance: Id) -> Self {
+        Self::new(
+            (crate::error_boundary::Region::EditorArea, instance),
+            #[cfg(any(test, feature = "inspection"))]
+            NESTED_PAINT_POINT,
+        )
+    }
+
+    /// The boundary `key` of a host's region instance for one part of a surface; an editor
+    /// joined to it ends its paint stage at the paint point `point`.
+    pub(crate) fn new(
+        key: (crate::error_boundary::Region, Id),
+        #[cfg(any(test, feature = "inspection"))] point: &'static str,
+    ) -> Self {
+        Self {
+            key,
+            #[cfg(any(test, feature = "inspection"))]
+            point,
+        }
     }
 
     /// Runs `paint` in `boundary`, or directly without one. `None` means it did not run because
@@ -1114,13 +1146,13 @@ impl JoinedBoundary {
             return Some(paint(ui));
         };
         let context = ui.ctx().clone();
-        crate::error_boundary::catch_outside(&context, boundary.key(), || paint(ui))
+        crate::error_boundary::catch_outside(&context, boundary.key, || paint(ui))
     }
 
     /// Whether a part of this pass failed the boundary, as a nested editor that ended its own
     /// pass reports.
     pub fn is_failed(self, context: &egui::Context) -> bool {
-        crate::error_boundary::is_fallback_shown(context, self.key())
+        crate::error_boundary::is_fallback_shown(context, self.key)
     }
 }
 
@@ -1132,7 +1164,7 @@ impl PaintStage for JoinedBoundary {
         Self::join(Some(self), ui, |ui| {
             let value = paint(ui);
             #[cfg(any(test, feature = "inspection"))]
-            crate::error_boundary::paint_point_at(ui.ctx(), NESTED_PAINT_POINT);
+            crate::error_boundary::paint_point_at(ui.ctx(), self.point);
             value
         })
         .ok_or(())
@@ -1143,33 +1175,118 @@ impl PaintStage for JoinedBoundary {
     }
 }
 
-/// The error boundary of a host's region instance that one part of a surface paints in when the
-/// surface has several parts, such as both sides of a diff and the chrome over them: the paint
-/// joins the boundary as [`crate::error_boundary::catch_outside`] runs it, so it does not run
-/// while the boundary shows its fallback, and a panic fails the boundary for the whole pass. The
-/// host draws the fallback.
 #[cfg(feature = "native-host")]
-pub(crate) struct PartBoundary {
-    pub(crate) boundary: (crate::error_boundary::Region, Id),
-    /// The part's name for [`crate::error_boundary::inject_paint_panic_at`].
-    #[cfg(any(test, feature = "inspection"))]
-    pub(crate) point: &'static str,
+struct DeferredWrites(JoinedBoundary);
+
+#[cfg(feature = "native-host")]
+impl PaintStage for DeferredWrites {
+    type Skipped = ();
+
+    fn paint<T>(self, ui: &mut Ui, rect: Rect, paint: impl FnOnce(&mut Ui) -> T) -> Result<T, ()> {
+        self.0.paint(ui, rect, paint)
+    }
+
+    fn rejoin(&self) -> Option<(JoinedBoundary, ())> {
+        self.0.rejoin()
+    }
+
+    fn defers_view_writes(&self) -> bool {
+        true
+    }
+}
+
+/// The view writes of an editor pass joined to one part of a surface, which the surface applies
+/// only once every part finished, in the order the passes ran.
+#[cfg(feature = "native-host")]
+pub(crate) struct PendingViewWrites {
+    view: ViewId,
+    id: Id,
+    fold_regions: Arc<[FoldRegion]>,
+    writes: Vec<ViewWrite>,
 }
 
 #[cfg(feature = "native-host")]
-impl PaintStage for PartBoundary {
-    type Skipped = ();
-
-    fn paint<T>(self, ui: &mut Ui, _: Rect, paint: impl FnOnce(&mut Ui) -> T) -> Result<T, ()> {
-        let context = ui.ctx().clone();
-        crate::error_boundary::catch_outside(&context, self.boundary, || {
-            let value = paint(ui);
-            #[cfg(any(test, feature = "inspection"))]
-            crate::error_boundary::paint_point_at(&context, self.point);
-            value
+impl PendingViewWrites {
+    /// The selection the pass painted and these writes set, which the store holds only after
+    /// [`Self::apply`].
+    pub(crate) fn selection(&self) -> Option<&SelectionSet> {
+        self.writes.iter().rev().find_map(|write| match write {
+            ViewWrite::State { selection, .. } | ViewWrite::Pointer { selection, .. } => {
+                Some(selection)
+            }
+            ViewWrite::Fold { .. } | ViewWrite::Reveal { .. } => None,
         })
-        .ok_or(())
     }
+
+    pub(crate) fn apply(self, ui: &Ui, store: &mut EditorStore) -> Result<(), EditorError> {
+        let written = write_view(ui, store, self.view, &self.fold_regions, self.writes)?;
+        if written.fold_line.is_none() && written.reveal.is_none() {
+            return Ok(());
+        }
+        ui.ctx().data_mut(|data| {
+            let mut state = data.get_temp::<InputState>(self.id).unwrap_or_default();
+            state.clicked_fold_line = written.fold_line.or(state.clicked_fold_line);
+            state.scroll.immediate_reveal = written.reveal.or(state.scroll.immediate_reveal);
+            data.insert_temp(self.id, state);
+        });
+        Ok(())
+    }
+}
+
+struct Written {
+    fold_line: Option<usize>,
+    #[cfg(feature = "native-host")]
+    reveal: Option<usize>,
+}
+
+fn write_view(
+    ui: &Ui,
+    store: &mut EditorStore,
+    view: ViewId,
+    fold_regions: &[FoldRegion],
+    writes: Vec<ViewWrite>,
+) -> Result<Written, EditorError> {
+    let mut written = Written {
+        fold_line: None,
+        #[cfg(feature = "native-host")]
+        reveal: None,
+    };
+    for write in writes {
+        match write {
+            ViewWrite::State {
+                selection,
+                scroll,
+                folds,
+            } => store.set_view_state(view, selection, scroll, folds)?,
+            ViewWrite::Pointer {
+                document,
+                selection,
+                scroll,
+                folds,
+                wrap_affinities,
+            } => {
+                store.set_composition(view, None)?;
+                store.break_undo_group(document)?;
+                store.set_view_state(view, selection, scroll, folds)?;
+                store.set_wrap_affinities(view, wrap_affinities)?;
+            }
+            ViewWrite::Fold { click } => {
+                if click_fold(store, view, fold_regions, click)? {
+                    written.fold_line = Some(click.line);
+                    ui.ctx().request_repaint();
+                }
+            }
+            ViewWrite::Reveal { byte } => {
+                store.request_selection_reveal(view, byte..byte, false)?;
+                #[cfg(feature = "native-host")]
+                {
+                    written.reveal = Some(byte);
+                }
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+    Ok(written)
 }
 
 enum KeyAction {
@@ -2023,11 +2140,12 @@ impl NativeEditor {
             .ok())
     }
 
-    /// Renders like [`Self::show_request_with_extras`] with the paint stage joined to the error
-    /// boundary of `stage` ([`PartBoundary`]): keyboard, IME, clipboard and command input edit
-    /// `store` before it, and its view state and display cache apply after it only when it
-    /// finished. `None` means the boundary shows its fallback, so the input stage did not run, or
-    /// the paint did not finish, which forgot this editor's widget state.
+    /// Renders like [`Self::show_request_with_extras`] as one part of a surface, with the paint
+    /// stage and the widgets after it joined to the error boundary of `stage`: keyboard, IME,
+    /// clipboard and command input edit `store` before it, and its view writes come back in
+    /// [`EditorOutput::pending_writes`] for the surface to apply once every part finished. `None`
+    /// means the boundary shows its fallback, so the input stage did not run, or the paint did not
+    /// finish, which forgot this editor's widget state.
     #[cfg(feature = "native-host")]
     pub(crate) fn show_request_part<'tokens>(
         &self,
@@ -2042,9 +2160,9 @@ impl NativeEditor {
         >,
         editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
         extras: &SurfaceExtras,
-        stage: PartBoundary,
+        stage: JoinedBoundary,
     ) -> Result<Option<EditorOutput>, EditorError> {
-        if crate::error_boundary::is_fallback_shown(ui.ctx(), stage.boundary) {
+        if stage.is_failed(ui.ctx()) {
             return Ok(None);
         }
         Ok(self
@@ -2059,7 +2177,7 @@ impl NativeEditor {
                 None,
                 None,
                 extras,
-                stage,
+                DeferredWrites(stage),
             )?
             .ok())
     }
@@ -2203,16 +2321,6 @@ impl NativeEditor {
                     .is_some_and(|session| session.menu_open)
             });
         #[cfg(feature = "native-host")]
-        let code_action_message = (!rename_active)
-            .then(|| {
-                code_actions
-                    .as_ref()
-                    .and_then(|(provider, _)| provider.message(store, view))
-            })
-            .flatten();
-        #[cfg(feature = "native-host")]
-        let code_action_message_active = code_action_message.is_some();
-        #[cfg(feature = "native-host")]
         let minimap_dimensions = crate::editor_minimap::measure(
             ui,
             &previous,
@@ -2268,10 +2376,6 @@ impl NativeEditor {
         let mut input_state = ui
             .ctx()
             .data_mut(|data| data.get_temp::<InputState>(id).unwrap_or_default());
-        #[cfg(feature = "native-host")]
-        input_state
-            .code_actions
-            .reveal_message(store, view, code_action_message.as_ref())?;
         #[cfg(feature = "native-host")]
         let formatting_scroll = store
             .take_formatting_scroll(view)?
@@ -2616,17 +2720,7 @@ impl NativeEditor {
             let mut remaining = Vec::new();
             for (_index, event) in events.into_iter().enumerate() {
                 #[cfg(feature = "native-host")]
-                if (rename_active
-                    || ai_edit_owned
-                    || code_actions_active
-                    || code_action_message_active
-                        && matches!(
-                            event,
-                            Event::Key {
-                                key: Key::Escape,
-                                ..
-                            }
-                        ))
+                if (rename_active || ai_edit_owned || code_actions_active)
                     && matches!(
                         event,
                         Event::Key { .. }
@@ -2980,6 +3074,8 @@ impl NativeEditor {
             });
         #[cfg(feature = "native-host")]
         let mut rejoin = Rejoin(stage.rejoin());
+        #[cfg(feature = "native-host")]
+        let defers_view_writes = stage.defers_view_writes();
         let painted = {
             let store: &EditorStore = store;
             stage.paint(ui, rect, |ui: &mut Ui| -> Result<Painted, EditorError> {
@@ -4886,40 +4982,25 @@ impl NativeEditor {
                 return Ok(Err(skipped));
             }
         };
-        for write in writes {
-            match write {
-                ViewWrite::State {
-                    selection,
-                    scroll,
-                    folds,
-                } => store.set_view_state(view, selection, scroll, folds)?,
-                ViewWrite::Pointer {
-                    document,
-                    selection,
-                    scroll,
-                    folds,
-                    wrap_affinities,
-                } => {
-                    store.set_composition(view, None)?;
-                    store.break_undo_group(document)?;
-                    store.set_view_state(view, selection, scroll, folds)?;
-                    store.set_wrap_affinities(view, wrap_affinities)?;
-                }
-                ViewWrite::Fold { click } => {
-                    if click_fold(store, view, &fold_regions, click)? {
-                        input_state.clicked_fold_line = Some(click.line);
-                        ui.ctx().request_repaint();
-                    }
-                }
-                ViewWrite::Reveal { byte } => {
-                    store.request_selection_reveal(view, byte..byte, false)?;
-                    #[cfg(feature = "native-host")]
-                    {
-                        input_state.scroll.immediate_reveal = Some(byte);
-                    }
-                    ui.ctx().request_repaint();
-                }
-            }
+        #[cfg(feature = "native-host")]
+        let (writes, pending_writes) = if defers_view_writes {
+            let pending = PendingViewWrites {
+                view,
+                id,
+                fold_regions: Arc::clone(&fold_regions),
+                writes,
+            };
+            (Vec::new(), Some(pending))
+        } else {
+            (writes, None)
+        };
+        let written = write_view(ui, store, view, &fold_regions, writes)?;
+        if let Some(line) = written.fold_line {
+            input_state.clicked_fold_line = Some(line);
+        }
+        #[cfg(feature = "native-host")]
+        if let Some(byte) = written.reveal {
+            input_state.scroll.immediate_reveal = Some(byte);
         }
         #[cfg(feature = "native-host")]
         if let Some(widget) = location_widget.as_ref()
@@ -4997,6 +5078,8 @@ impl NativeEditor {
         #[cfg(feature = "native-host")]
         let widgets = rejoin.paint(ui, |ui| {
             paint_scrollbars(ui);
+            #[cfg(any(test, feature = "inspection"))]
+            crate::error_boundary::paint_point_at(ui.ctx(), SCROLLBAR_PAINT_POINT);
             if let Some(hints) = &inlay_hints {
                 crate::editor_inlay_hints::show_tooltips(ui, id, &document, &geometry, hints);
             }
@@ -5037,7 +5120,6 @@ impl NativeEditor {
                         view,
                         id,
                         &geometry,
-                        &appearance.font,
                         *colors,
                         &**provider,
                     )
@@ -5276,6 +5358,8 @@ impl NativeEditor {
             documentation_geometry,
             #[cfg(all(feature = "native-host", feature = "inspection"))]
             completion_geometry,
+            #[cfg(feature = "native-host")]
+            pending_writes,
             geometry,
         }))
     }

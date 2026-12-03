@@ -26,7 +26,7 @@ use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_native_ui::editor_surface::{
     EditorAppearance, EditorBoundary, EditorPresentation, EditorRequest, JoinedBoundary,
-    NESTED_PAINT_POINT, NativeEditor,
+    NESTED_PAINT_POINT, NativeEditor, SCROLLBAR_PAINT_POINT,
 };
 use taide_native_ui::error_boundary::{
     FallbackColors, Region, inject_paint_panic_at, is_fallback_shown,
@@ -1124,4 +1124,13 @@ fn inline_suggest_toolbar_그리기_panic은_경계를_fallback으로_바꾸고_
         [CompletionCommand::CommitInline],
         "the same click without a panic runs the command"
     );
+}
+
+#[test]
+fn 편집기_본문의_스크롤바_조각_panic은_경계를_fallback으로_바꾸고_재시도로_본문을_다시_그린다() {
+    let mut fixture = Fixture::new();
+    assert!(fixture.settle().passes.iter().all(Option::is_some));
+
+    let drawn = fixture.panic_and_retry(SCROLLBAR_PAINT_POINT, Vec::new());
+    assert!(texts(&drawn.output).iter().all(|text| text != LABEL_KEY));
 }

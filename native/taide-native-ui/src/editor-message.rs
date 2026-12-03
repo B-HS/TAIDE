@@ -30,12 +30,23 @@ const FADE_OUT_SECONDS: f64 = 0.1;
 const EASE_OUT_X: [f64; 2] = [0.0, 0.58];
 const EASE_OUT_Y: [f64; 2] = [0.0, 1.0];
 const PREFERENCES: [OverlayPreference; 2] = [OverlayPreference::Above, OverlayPreference::Below];
+const ALERT_SALTS: [&str; 2] = ["alert", "alert-repeat"];
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
     pub background: Color32,
     pub foreground: Color32,
     pub border: Color32,
+}
+
+impl From<crate::editor_code_actions::Colors> for Colors {
+    fn from(colors: crate::editor_code_actions::Colors) -> Self {
+        Self {
+            background: colors.message_background,
+            foreground: colors.message_foreground,
+            border: colors.message_border,
+        }
+    }
 }
 
 /// Where a message was painted in its last frame.
@@ -52,13 +63,16 @@ pub struct Painted {
 
 type Cursors = (DocumentId, usize, Vec<[usize; 4]>);
 
+#[derive(Clone)]
 struct Message {
     text: String,
+    alert: Id,
     anchor: usize,
     anchor_line: isize,
     cursors: Cursors,
     opened_at: Option<f64>,
     closing_at: Option<f64>,
+    is_close_requested: bool,
     was_focused: bool,
     shown_frame: Option<u64>,
     mouse_lines: Option<(isize, isize)>,
@@ -67,7 +81,7 @@ struct Message {
 
 /// The inline message of each editor view (monaco `MessageController`), owned by the caller so
 /// the paint stage only reads the editor store.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Messages {
     messages: HashMap<ViewId, Message>,
 }
@@ -179,7 +193,7 @@ impl Message {
             .painted
             .zip(pointer)
             .is_some_and(|(painted, pointer)| painted.node.contains(pointer));
-        let is_focused = has_focus && ui.input(|input| input.raw.focused);
+        let is_focused = has_focus && ui.is_enabled() && ui.input(|input| input.raw.focused);
         let is_blurred = self.was_focused && !is_focused && !is_hovered;
         self.was_focused = is_focused;
         was_hidden
@@ -282,15 +296,22 @@ impl Messages {
             .byte_to_line(anchor) as isize;
         let cursors = cursors(store, view)?;
         store.request_selection_reveal(view, anchor..anchor, true)?;
+        let [first, repeat] = ALERT_SALTS.map(|salt| layer(view).id.with(salt));
+        let alert = match self.messages.get(&view) {
+            Some(replaced) if replaced.alert == first => repeat,
+            _ => first,
+        };
         self.messages.insert(
             view,
             Message {
                 text,
+                alert,
                 anchor,
                 anchor_line,
                 cursors,
                 opened_at: None,
                 closing_at: None,
+                is_close_requested: false,
                 was_focused: false,
                 shown_frame: None,
                 mouse_lines: None,
@@ -305,17 +326,33 @@ impl Messages {
         self.messages.remove(&view);
     }
 
+    /// Closes `view`'s message, which fades out from its next paint, as a consumer does before it
+    /// asks again (monaco `MessageController.closeMessage`).
+    pub fn close(&mut self, view: ViewId) {
+        if let Some(message) = self.messages.get_mut(&view) {
+            message.is_close_requested = true;
+        }
+    }
+
     /// The text of `view`'s message while it is shown and not closing (monaco `messageVisible`).
     pub fn visible_text(&self, view: ViewId) -> Option<&str> {
         self.messages
             .get(&view)
-            .filter(|message| message.closing_at.is_none())
+            .filter(|message| message.closing_at.is_none() && !message.is_close_requested)
             .map(|message| message.text.as_str())
     }
 
     /// Where `view`'s message was painted last, including while it fades out.
     pub fn painted(&self, view: ViewId) -> Option<Painted> {
         self.messages.get(&view).and_then(|message| message.painted)
+    }
+
+    /// The accessibility node that announces `view`'s message while it shows (monaco
+    /// `aria.alert`, a `role="alert"` region). A message that replaces another one takes the
+    /// other of two nodes, so a repeated text is announced again like monaco's second alert
+    /// container.
+    pub fn alert_id(&self, view: ViewId) -> Option<Id> {
+        self.messages.get(&view).map(|message| message.alert)
     }
 
     /// Closes `view`'s message on Escape while the editor `body` has focus, taking the key before
@@ -334,8 +371,9 @@ impl Messages {
         }
     }
 
-    /// Paints `view`'s message over or under its cursor line and starts its fade-out when the
-    /// cursors move, the editor text loses focus while the pointer is off the message, the
+    /// Paints `view`'s message over or under its cursor line, announcing it through the alert node
+    /// [`Self::alert_id`] until it closes, and starts its fade-out when the cursors move, the editor
+    /// text loses focus (or its `Ui` is disabled) while the pointer is off the message, the
     /// pointer leaves the lines around it, or the editor was not shown in the previous frame.
     pub fn show(
         &mut self,
@@ -351,7 +389,8 @@ impl Messages {
         };
         let now = ui.input(|input| input.time);
         if message.closing_at.is_none()
-            && message.should_close(ui, store, view, geometry, has_focus)
+            && (message.is_close_requested
+                || message.should_close(ui, store, view, geometry, has_focus))
         {
             message.closing_at = Some(now);
         }
@@ -374,5 +413,22 @@ impl Messages {
             ui.ctx().request_repaint();
         }
         message.painted = message.paint(ui, view, geometry, colors, opacity);
+        if message.closing_at.is_some() {
+            return;
+        }
+        let Some(painted) = message.painted else {
+            return;
+        };
+        ui.ctx().accesskit_node_builder(message.alert, |node| {
+            node.set_role(egui::accesskit::Role::Alert);
+            node.set_live(egui::accesskit::Live::Assertive);
+            node.set_label(message.text.clone());
+            node.set_bounds(egui::accesskit::Rect {
+                x0: painted.message.min.x.into(),
+                y0: painted.message.min.y.into(),
+                x1: painted.message.max.x.into(),
+                y1: painted.message.max.y.into(),
+            });
+        });
     }
 }

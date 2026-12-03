@@ -19,10 +19,11 @@ use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{ScrollPosition, SelectionSet, ViewId};
 
 use crate::editor_geometry::EditorGeometry;
+use crate::editor_message::{Messages, READ_ONLY_EDITOR};
 use crate::editor_row_text::{RowColumns, RowText, RowTokens};
 use crate::editor_surface::{
-    EditorOutput, EditorPresentation, EditorRequest, EditorTokens, ExtraZone, NativeEditor,
-    PartBoundary, SurfaceExtras,
+    EditorOutput, EditorPresentation, EditorRequest, EditorTokens, ExtraZone, JoinedBoundary,
+    NativeEditor, SurfaceExtras,
 };
 use crate::error_boundary::Region;
 
@@ -228,6 +229,9 @@ pub struct Colors {
     /// The shadow a side-by-side editor casts over its neighbor's edge (monaco
     /// `scrollbar.shadow`).
     pub editor_shadow: Color32,
+    /// The inline message a read-only side shows at its cursor when it refuses an edit (monaco
+    /// `MessageController` of each side's code editor).
+    pub message: crate::editor_message::Colors,
 }
 
 pub struct Request<'a> {
@@ -465,6 +469,7 @@ struct State {
     overview_drag: Option<OverviewDrag>,
     known_selections: [Option<SelectionSet>; 2],
     lightbulb: Option<Lightbulb>,
+    messages: Messages,
 }
 
 #[derive(Clone, Copy)]
@@ -496,6 +501,7 @@ impl Default for State {
             overview_drag: None,
             known_selections: [None, None],
             lightbulb: None,
+            messages: Messages::default(),
         }
     }
 }
@@ -1161,6 +1167,7 @@ fn show_side<Skipped>(
     side: Side,
     tokens: &mut dyn Tokens,
     joined: Joined<Skipped>,
+    messages: &mut Messages,
 ) -> Result<Result<EditorOutput, Skipped>, EditorError> {
     let document = store
         .views()
@@ -1202,31 +1209,81 @@ fn show_side<Skipped>(
         line_end_fills: side.line_end_fills,
         overview_lines: side.overview_lines,
     };
-    let Some((boundary, skipped)) = joined else {
-        return Ok(Ok(editor.show_request_with_extras(
+    let body = child.make_persistent_id(("native-code-editor", side.view));
+    messages.close_on_escape(&child, side.view, Some(body));
+    let shown = match joined {
+        None => Ok(editor.show_request_with_extras(
             &mut child,
             store,
             side.view,
             request,
             |_, _, _, _, _| false,
             &extras,
-        )?));
+        )?),
+        Some((boundary, skipped)) => editor
+            .show_request_part(
+                &mut child,
+                store,
+                side.view,
+                request,
+                |_, _, _, _, _| false,
+                &extras,
+                JoinedBoundary::new(
+                    boundary,
+                    #[cfg(any(test, feature = "inspection"))]
+                    side.salt,
+                ),
+            )?
+            .ok_or(skipped),
     };
-    Ok(editor
-        .show_request_part(
-            &mut child,
+    if shown.as_ref().is_ok_and(|output| output.read_only_attempt) {
+        messages.open(store, side.view, READ_ONLY_EDITOR.to_owned())?;
+    }
+    Ok(shown)
+}
+
+fn show_messages(
+    ui: &Ui,
+    store: &EditorStore,
+    messages: &mut Messages,
+    sides: [Option<(ViewId, &EditorOutput)>; 2],
+    colors: crate::editor_message::Colors,
+) {
+    for (view, output) in sides.into_iter().flatten() {
+        messages.show(
+            ui,
             store,
-            side.view,
-            request,
-            |_, _, _, _, _| false,
-            &extras,
-            PartBoundary {
-                boundary,
-                #[cfg(any(test, feature = "inspection"))]
-                point: side.salt,
-            },
-        )?
-        .ok_or(skipped))
+            view,
+            &output.geometry,
+            output.response.has_focus(),
+            colors,
+        );
+    }
+}
+
+fn side_selection<'a>(
+    store: &'a EditorStore,
+    output: Option<&'a EditorOutput>,
+    view: ViewId,
+) -> Result<(&'a SelectionSet, DocumentId), EditorError> {
+    let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+    let painted = output
+        .and_then(|output| output.pending_writes.as_ref())
+        .and_then(|pending| pending.selection());
+    Ok((painted.unwrap_or(&current.selection), current.document))
+}
+
+fn apply_side_writes(
+    ui: &Ui,
+    store: &mut EditorStore,
+    outputs: [Option<&mut EditorOutput>; 2],
+) -> Result<(), EditorError> {
+    for output in outputs.into_iter().flatten() {
+        if let Some(pending) = output.pending_writes.take() {
+            pending.apply(ui, store)?;
+        }
+    }
+    Ok(())
 }
 
 /// What a diff's chrome changes outside its paint, applied in order once every part finished.
@@ -2236,15 +2293,12 @@ fn ranges_intersect(left: TextRange, right: TextRange) -> bool {
 /// has no computed changes, so it is refined here like the diff computer refines every mapping.
 fn selected_changes(
     store: &EditorStore,
+    output: &EditorOutput,
     request: &Request<'_>,
     [original, modified]: [DocumentId; 2],
 ) -> Result<Vec<RangeMapping>, EditorError> {
-    let view = store
-        .views()
-        .get(request.modified)
-        .ok_or(EditorError::NotFound)?;
-    if view
-        .selection
+    let (selection, _) = side_selection(store, Some(output), request.modified)?;
+    if selection
         .selections
         .iter()
         .all(|selection| selection.anchor == selection.head)
@@ -2252,8 +2306,7 @@ fn selected_changes(
         return Ok(Vec::new());
     }
     let modified = store.documents().snapshot(modified)?;
-    let selections = view
-        .selection
+    let selections = selection
         .selections
         .iter()
         .map(|selection| TextRange {
@@ -2299,10 +2352,11 @@ fn selected_changes(
 /// Revert Block per hunk, kept visible while the modified cursor is inside it.
 fn revert_items(
     store: &EditorStore,
+    output: &EditorOutput,
     request: &Request<'_>,
     documents: [DocumentId; 2],
 ) -> Result<Vec<RevertItem>, EditorError> {
-    let selected = selected_changes(store, request, documents)?;
+    let selected = selected_changes(store, output, request, documents)?;
     let first = selected
         .iter()
         .map(|change| change.modified.start.line)
@@ -2319,14 +2373,10 @@ fn revert_items(
         }]);
     }
     let modified = store.documents().snapshot(documents[1])?;
-    let view = store
-        .views()
-        .get(request.modified)
-        .ok_or(EditorError::NotFound)?;
-    let cursor = view
-        .selection
+    let (selection, _) = side_selection(store, Some(output), request.modified)?;
+    let cursor = selection
         .selections
-        .get(view.selection.primary)
+        .get(selection.primary)
         .map(|selection| text_position(&modified, selection.head).line);
     Ok(request
         .hunks
@@ -2602,7 +2652,7 @@ fn revert_gutter(
             REVERT_FADE_OUT
         },
     );
-    let items = revert_items(store, request, documents)?;
+    let items = revert_items(store, gutter.output, request, documents)?;
     let boundaries = Boundaries::new(gutter.output, gutter.zones, gutter.hidden);
     let font = FontId::new(CODICON_SIZE, crate::font_families::codicons(ui));
     let center = gutter.rect.left() + REVERT_ITEM_WIDTH / CENTER_DIVISOR;
@@ -3139,8 +3189,9 @@ fn show_staged<'r, Skipped: Copy>(
             },
             tokens,
             joined,
+            &mut state.messages,
         )?;
-        let modified = match shown {
+        let mut modified = match shown {
             Ok(modified) => modified,
             Err(skipped) => return Ok(Err(skipped)),
         };
@@ -3242,6 +3293,7 @@ fn show_staged<'r, Skipped: Copy>(
                     store,
                     Selections {
                         view: request.modified,
+                        output: Some(&modified),
                         is_original: false,
                         is_flushed,
                         regions: &regions,
@@ -3304,6 +3356,13 @@ fn show_staged<'r, Skipped: Copy>(
                 .or(band_revert);
                 state.reveals = regions.into_iter().zip(reveals).collect();
                 let lane_press = lane_press(ui, &modified, &ranges, presentation.options.folding);
+                show_messages(
+                    ui,
+                    store,
+                    &mut state.messages,
+                    [None, Some((request.modified, &modified))],
+                    request.colors.message,
+                );
                 Ok((effects, revert, lane_press))
             },
         );
@@ -3311,6 +3370,7 @@ fn show_staged<'r, Skipped: Copy>(
             Ok(chrome) => chrome?,
             Err(skipped) => return Ok(Err(skipped)),
         };
+        apply_side_writes(ui, store, [None, Some(&mut modified)])?;
         effects.apply(ui, store)?;
         ui.ctx().data_mut(|data| data.insert_temp(memory, state));
         return Ok(Ok(Output {
@@ -3423,8 +3483,9 @@ fn show_staged<'r, Skipped: Copy>(
         },
         tokens,
         joined,
+        &mut state.messages,
     )?;
-    let original = match shown {
+    let mut original = match shown {
         Ok(original) => original,
         Err(skipped) => return Ok(Err(skipped)),
     };
@@ -3447,8 +3508,9 @@ fn show_staged<'r, Skipped: Copy>(
         },
         tokens,
         joined,
+        &mut state.messages,
     )?;
-    let modified = match shown {
+    let mut modified = match shown {
         Ok(modified) => modified,
         Err(skipped) => return Ok(Err(skipped)),
     };
@@ -3547,15 +3609,18 @@ fn show_staged<'r, Skipped: Copy>(
                 &mut state.dragging,
                 line_height,
             );
-            for (index, (view, is_original)) in
-                [(request.original, true), (request.modified, false)]
-                    .into_iter()
-                    .enumerate()
+            for (index, (view, output, is_original)) in [
+                (request.original, &original, true),
+                (request.modified, &modified, false),
+            ]
+            .into_iter()
+            .enumerate()
             {
                 reveal_selections(
                     store,
                     Selections {
                         view,
+                        output: Some(output),
                         is_original,
                         is_flushed,
                         regions: &regions,
@@ -3585,15 +3650,16 @@ fn show_staged<'r, Skipped: Copy>(
             }
             let focused_view = |focus_original: bool| {
                 if focus_original {
-                    request.original
+                    (&original, request.original)
                 } else {
-                    request.modified
+                    (&modified, request.modified)
                 }
             };
-            let cursor = (
-                state.focus_original,
-                cursor_line(store, focused_view(state.focus_original))?,
-            );
+            let focused_line = |focus_original: bool| {
+                let (output, view) = focused_view(focus_original);
+                cursor_line(store, output, view)
+            };
+            let cursor = (state.focus_original, focused_line(state.focus_original)?);
             let active = active_move(moves, cursor);
             if state.cursor != Some(cursor) {
                 if state.compare != active {
@@ -3631,10 +3697,7 @@ fn show_staged<'r, Skipped: Copy>(
                     state.compare = (state.compare != Some(index)).then_some(index);
                     side.output.response.request_focus();
                     state.focus_original = side.is_original;
-                    state.cursor = Some((
-                        side.is_original,
-                        cursor_line(store, focused_view(side.is_original))?,
-                    ));
+                    state.cursor = Some((side.is_original, focused_line(side.is_original)?));
                     ui.ctx().request_repaint();
                 }
             }
@@ -3739,6 +3802,16 @@ fn show_staged<'r, Skipped: Copy>(
             }
             state.scroll = Some(target);
             let lane_press = lane_press(ui, &modified, &ranges, presentation.options.folding);
+            show_messages(
+                ui,
+                store,
+                &mut state.messages,
+                [
+                    Some((request.original, &original)),
+                    Some((request.modified, &modified)),
+                ],
+                request.colors.message,
+            );
             Ok((effects, revert, lane_press, sash))
         },
     );
@@ -3746,6 +3819,7 @@ fn show_staged<'r, Skipped: Copy>(
         Ok(chrome) => chrome?,
         Err(skipped) => return Ok(Err(skipped)),
     };
+    apply_side_writes(ui, store, [Some(&mut original), Some(&mut modified)])?;
     effects.apply(ui, store)?;
     ui.ctx().data_mut(|data| data.insert_temp(memory, state));
     Ok(Ok(Output {
@@ -3900,6 +3974,7 @@ fn drag_overview(
 /// The view whose selections reveal collapsed lines, and the regions they may open.
 struct Selections<'a> {
     view: ViewId,
+    output: Option<&'a EditorOutput>,
     is_original: bool,
     is_flushed: bool,
     regions: &'a [UnchangedRegion],
@@ -3917,20 +3992,14 @@ fn reveal_selections(
     reveals: &mut [Reveal],
     effects: &mut Effects,
 ) -> Result<(), EditorError> {
-    let current = store
-        .views()
-        .get(selections.view)
-        .ok_or(EditorError::NotFound)?;
-    let is_changed = last
-        .as_ref()
-        .is_some_and(|known| *known != current.selection);
-    *last = Some(current.selection.clone());
+    let (selection, document) = side_selection(store, selections.output, selections.view)?;
+    let is_changed = last.as_ref().is_some_and(|known| known != selection);
+    *last = Some(selection.clone());
     if !is_changed || selections.is_flushed {
         return Ok(());
     }
-    let snapshot = store.documents().snapshot(current.document)?;
-    let lines = current
-        .selection
+    let snapshot = store.documents().snapshot(document)?;
+    let lines = selection
         .selections
         .iter()
         .flat_map(|selection| {
@@ -3940,10 +4009,9 @@ fn reveal_selections(
             ]
         })
         .collect::<Vec<_>>();
-    let head = current
-        .selection
+    let head = selection
         .selections
-        .get(current.selection.primary)
+        .get(selection.primary)
         .map(|selection| selection.head);
     let mut is_revealed = false;
     for line in lines {
@@ -4314,12 +4382,15 @@ fn active_move(
     })
 }
 
-fn cursor_line(store: &EditorStore, view: ViewId) -> Result<Option<u32>, EditorError> {
-    let view = store.views().get(view).ok_or(EditorError::NotFound)?;
-    let snapshot = store.documents().snapshot(view.document)?;
-    Ok(view
-        .selection
+fn cursor_line(
+    store: &EditorStore,
+    output: &EditorOutput,
+    view: ViewId,
+) -> Result<Option<u32>, EditorError> {
+    let (selection, document) = side_selection(store, Some(output), view)?;
+    let snapshot = store.documents().snapshot(document)?;
+    Ok(selection
         .selections
-        .get(view.selection.primary)
+        .get(selection.primary)
         .map(|selection| text_position(&snapshot, selection.head).line))
 }

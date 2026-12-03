@@ -305,11 +305,9 @@ impl State {
         Ok(None)
     }
 
-    pub(crate) fn message(
-        &self,
-        store: &EditorStore,
-        view: ViewId,
-    ) -> Option<taide_native_ui::editor_code_actions::Message> {
+    /// The unavailable notice the response to `view`'s request left for its inline message,
+    /// while the request still describes `view`.
+    pub(crate) fn message(&self, store: &EditorStore, view: ViewId) -> Option<&str> {
         let entry = self.entry.as_ref().filter(|entry| {
             entry.received
                 && !entry.choosing
@@ -317,22 +315,14 @@ impl State {
                 && entry.request.source == view
                 && entry.request.describes(store)
         })?;
-        Some(taide_native_ui::editor_code_actions::Message {
-            token: entry.request.token.as_u128(),
-            anchor: entry
-                .request
-                .selection
-                .selections
-                .get(entry.request.selection.primary)?
-                .head,
-            text: entry.message.clone()?,
-        })
+        entry.message.as_deref()
     }
 
-    pub(crate) fn message_visible(&self, view: ViewId) -> bool {
-        self.entry.as_ref().is_some_and(|entry| {
-            entry.request.source == view && !entry.request.is_cancelled() && entry.message.is_some()
-        })
+    /// Hands [`Self::message`] over to the editor's inline message (monaco `MessageController`),
+    /// leaving the request as closing the message used to.
+    pub(crate) fn take_message(&mut self, store: &EditorStore, view: ViewId) -> Option<String> {
+        self.message(store, view)?;
+        self.entry.as_mut()?.message.take()
     }
 
     pub(crate) fn listed(
