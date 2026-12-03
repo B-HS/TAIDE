@@ -46,7 +46,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 검사 결함 수정 | 설정 글꼴 picker 검사가 열림 확대가 끝나기 직전 프레임에서 드물게 실패하던 대기 조건 | `9e10a314` | `docs/bug/2026-12-03-font-picker-test-zoom-wait.md` |
 | followups-4 | shell-57(탐색기 분리선: 끌어 접기·펼치기, 키보드 조작, 더블클릭 기본 폭)·shell-74(탭 배치 수치, 활성 표시선 2px) complete. 미리보기 탭 더블클릭 고정은 원본에 없어 제거. 터미널 굵은·기울임 글꼴 구현과 새 행 terminal-agent-79(partial). 설정 테마 재조회 중 이전 목록 유지, 새 테마 버튼. release에서만 실패하던 경계 검사의 대기 조건 수정 | `ade217d2`, 뒤따른 경로 수정 `b71d11ef` | `…-native-lane-followups-4-shell-terminal.md`, `…-native-lane-followups-4-settings-release.md` |
 
-마지막 게이트(`b71d11ef`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203m`): 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, remote-web Wasm check와 fmt 5종 통과. 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings`는 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경은 없습니다. `bun run lint`(오류 0)·`format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다).
+마지막 게이트(`b71d11ef`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203m`): 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, remote-web Wasm check와 fmt 5종 통과. 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings`는 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경은 없습니다. `bun run lint`(오류 0)·`format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
 
 ### 3.2 진행 중
 
@@ -65,7 +65,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 항목 | 다음 한 줄 |
 | --- | --- |
 | native clippy 경고 약 300건 | 다음 작업. 단독 lane으로 실행(파일을 넓게 고쳐 다른 lane과 겹침). 지시문 `clippy-native.json`의 `base`만 채우면 됨, 결정 `docs/acknowledge/2026-12-03-native-clippy-policy.md` |
-| 31-B2 마무리 | clippy lane 뒤에 병합 게이트, 루트 workspace `cargo test --workspace` 전체, 앱 release profile의 경계 검사를 다시 실행하고 B2 QA 표에 추가. 31-A1 이동 뒤의 게이트(`gate-1203l`·`m`)와 루트 fmt·clippy는 이미 통과 |
+| 31-B2 마무리 | native clippy 정리와 게이트·CI 편입(clippy lane), 그 병합 뒤의 병합 게이트 한 번, CI `native` job 첫 실행 확인만 남음. 최종 구조에서의 재실행은 끝남(`gate-1203m`·`gate-1203n`: 루트 workspace 전체 2561 통과, remote-web inspection 53, retained 10, release 경계 검사 부하 중 10회 통과. B2 QA 10절) |
 | 31-A1 절차 7 (선택) | `background_tick`·`frame_ui`·`show_window`의 편집기 전용 구간을 `tick_editor_*`·`show_editor_*`로 추출. 완료 기준 밖이라 하지 않았고 대상 5곳이 `docs/research/2026-10-28-native-lane-seams.md` 2.7절에 있음 |
 | 31-B5 남은 부분 | 의존성 취약점 DB 대조(`cargo audit`·`cargo deny`, 6절 11번), rhwp 상류 대조(6절 12번), wry 권한 거절 실기 |
 | 31-B7 남은 부분 | native → Tauri → native 실제 앱 왕복(체크시트 T-7) |
@@ -184,7 +184,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 ## 8. 다음 세션 TODO (우선순위 순)
 
 1. clippy-native lane(단독): 지시문 `docs/utils/2026-12-03-native-lanes/clippy-native.json`의 `base`를 그때의 HEAD로 채우고 실행합니다. 완료 조건: native crate 6개가 `cargo clippy --all-targets --no-deps -- -D warnings` 통과, 게이트 script와 CI `native` job에 clippy 단계, 게이트 통과.
-2. 31-B2 마무리: clippy lane 뒤에 병합 게이트, 루트 workspace `cargo test --workspace --no-fail-fast`, 앱 release profile의 경계 검사(`cargo test --release … --lib -- error_boundary_tests:: editor_boundary_tests:: --test-threads=2`)를 다시 실행하고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과를 더합니다.
+2. 31-B2 마무리: clippy lane 병합 뒤 병합 게이트를 한 번 돌리고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과를 더합니다. 루트 workspace 전체 테스트, remote-web inspection, retained, release 경계 검사는 2026-12-03 밤에 다시 실행해 통과했고(같은 문서 10절), clippy lane이 `crates/`를 바꾸지 않으면 다시 돌리지 않아도 됩니다.
 3. remote-web-survey lane: 사양 문서 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`. 나오면 규모를 사용자에게 보고하고 6절 1번을 묻습니다. 그 뒤 사양의 작업 분해대로 구현 lane.
 4. 사용자 실기 결과가 오면: 실패 항목마다 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절), 6절 3번의 결과 반영, 체크시트 S·T절 결과 반영.
 5. 6절 11~13번의 답이 오면: 취약점 DB 대조와 rhwp 상류 대조(31-B5 마무리), UI `Cargo.toml`의 `required-features`.

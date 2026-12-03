@@ -18,13 +18,14 @@
     - 앞선 게이트 `gate-1203k`(gate-b5만 병합한 상태)는 앱 검사 1건 실패(1466 통과, 1 실패). 원인은 설정 글꼴 picker 검사의 대기 조건(열림 확대가 끝나기 직전 프레임에서 높이가 반올림으로 최종 값과 같아짐). 30회 중 1회 재현, 수정 뒤 60회 통과. `9e10a314`, `docs/bug/2026-12-03-font-picker-test-zoom-wait.md`
     - 메인 정리: wry fork의 `.cargo-ok` 삭제(`a6a78997`), `06-decisions.md`의 낡은 Keychain 서비스명 설명 갱신과 미래 version 파일 정책 결정 기록(`e95a70a9`, `docs/acknowledge/2026-12-03-native-future-schema-policy.md`)
 - [x] followups-4 병합 게이트 `gate-1203m`(`b71d11ef`) 통과, 푸시, worktree·브랜치·target 회수. 텍스트 충돌 없음. structure-a1이 옮긴 필드를 옛 경로로 쓴 검사 코드 1곳(`application-error-boundary-tests.rs`)이 컴파일 오류로 드러나 `editor_state.editor_keymap_targets`로 고침(`b71d11ef`). 기능표는 자동 병합됐고 머리말·영역 표를 587 / 591로 갱신
-- [x] 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다).
+- [x] 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
 - [x] 문서 마감: `docs/HANDOFF.md`(진행 중 lane 없음, 미해결 질문 11~14번, 다음 TODO), 체크시트 T절(T-1~T-7), lane 운영 문서 7절, B2 QA의 게이트 표, 인수인계 입구
 
 그 뒤(시작하지 않음. 사용자가 "4개 끝나면 멈춘다"고 정함. 2026-12-03 22:50경의 "계속진행해봐"를 다음 lane 시작으로 해석해 clippy-native·remote-web-survey를 실행하려 했으나 실행 환경의 자동 승인 검사가 거절했고, 만든 빈 worktree는 지웠습니다. 새 lane은 사용자의 명시적인 답을 받은 뒤 시작):
 
 - [ ] clippy-native lane(단독): native clippy 경고 약 300건 정리, 게이트·CI에 clippy 단계. 지시문 `clippy-native.json`의 `base`를 그때의 HEAD로 채워 실행. 결정 `docs/acknowledge/2026-12-03-native-clippy-policy.md`
-- [ ] 31-B2 마무리: clippy lane 뒤에 병합 게이트, 루트 workspace `cargo test --workspace` 전체, 앱 release profile의 경계 검사를 다시 실행하고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과 추가(31-A1 이동 뒤의 게이트와 루트 fmt·clippy는 통과함)
+- [x] 31-B2의 최종 구조 재실행(2026-12-03 밤, `b71d11ef`, 로그 `gate-1203n`): 루트 workspace 전체 테스트 197개 실행 파일 2561 통과·실패 0, remote-web inspection 53 통과, `taide-native-retained` 10 통과, 앱 release profile의 경계 검사 16개는 부하 없이 23회와 루트 workspace 테스트 부하 중 10회 모두 통과. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md` 10절
+- [ ] 31-B2 마무리: clippy lane 병합 뒤 병합 게이트 한 번, CI `native` job 첫 실행 확인
 - [ ] 31-B5 남은 부분: 취약점 DB 대조 도구 도입, rhwp 상류 대조(둘 다 사용자 답이 필요, `docs/HANDOFF.md` 6절 11·12번)
 - [ ] 작은 후속(clippy lane 뒤): 보조 창 탐색기의 끌어 접기, 설정 언어 구역의 첫 적재 실패 문구, 테마 복제 이름의 이중 치환, terminal-agent-79의 굵기·기울임 합성, 31-A1 절차 7(편집기 tick·show 구간 추출, 선택)
 - [ ] remote-web-survey lane(조사, 코드 변경 없음) → 사양에 따라 원격 브라우저 클라이언트 구현 lane. 결정 `docs/acknowledge/2026-12-03-native-remote-web-plan.md`

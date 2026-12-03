@@ -141,3 +141,21 @@ native crate는 지금까지 clippy를 돌린 적이 없습니다(20 문서 31-A
 - 7절의 clippy 오류 등급은 같은 lane이 닫았습니다(수정 뒤 드러난 1건을 포함해 12건). editor·ui·app의 `cargo clippy --all-targets`가 오류 0으로 끝납니다. 경고 약 300건은 clippy-native lane 대기 중입니다(`docs/acknowledge/2026-12-03-native-clippy-policy.md`).
 - 1절 표에 병합마다의 게이트 결과를 더했습니다. `…/logs`는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs`입니다.
 - 남은 것(8절): 실행 중이던 lane 4개(structure-a1, followups-4, gate-b5, gate-b7)와 clippy-native가 병합된 최종 구조에서 병합 게이트, 루트 workspace의 fmt·clippy·test, TS 검사 5종을 다시 실행하고 이 문서에 결과를 더합니다. 루트 workspace 전체 테스트는 2026-12-03에 한 번(2552 통과, 3 실패 → 세 대상 수정 뒤 재실행 통과) 돌렸고, 그 뒤 공용 crate 변경(`crates/taide-file`의 mirror 수정)은 병합 게이트의 공용 crate 단계로만 확인했습니다.
+
+## 10. lane 4개 병합 뒤의 재실행 (2026-12-03 밤, 커밋 `b71d11ef`)
+
+structure-a1(31-A1), followups-4, gate-b5, gate-b7이 모두 병합된 구조에서 다시 실행했습니다. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203m`(병합 게이트)과 `gate-1203n`(그 밖의 검사)입니다.
+
+| 검사 | 명령 | 결과 |
+| --- | --- | --- |
+| native 병합 게이트 | `bash docs/utils/2026-11-03-native-merge-gate.sh …/logs/gate-1203m` | 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과 |
+| 루트 workspace 전체 테스트 | `cargo test --manifest-path Cargo.toml --workspace --no-fail-fast --locked --offline` | 실행 파일 197개, 2561 통과, 실패 0 |
+| 루트 workspace fmt·clippy | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | `42abab1b`에서 통과. 그 뒤 `crates/`·`src-tauri/` 변경 없음 |
+| remote-web inspection 테스트 | `cargo test --manifest-path native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast --locked --offline` | 53 통과, 실패 0 |
+| `taide-native-retained` 테스트 | `cargo test --manifest-path native/taide-native-retained/Cargo.toml --no-fail-fast --locked --offline` | 10 통과, 실패 0 |
+| 앱 release profile의 경계 검사 16개 | `cargo test --quiet --release --manifest-path native/taide-native-app/Cargo.toml --lib --locked --offline -- error_boundary_tests:: editor_boundary_tests:: --test-threads=2` | 부하 없이 23회 모두 통과. 루트 workspace 전체 테스트가 도는 부하 중에 10회 모두 통과 |
+| TS `format:check` | `bun run format:check` | 통과. `lint`는 `42abab1b`에서 오류 0(그 뒤 TS·script 변경 없음) |
+
+- gate-b6 lane에서 release 2 스레드 실행이 2회 중 2회 실패했던 검사는 followups-4가 대기 조건을 고친 뒤 부하가 있는 조건에서도 실패하지 않았습니다(33회). 원인을 직접 재현한 것은 아니므로 "수정 뒤 재발 없음"까지가 확인된 범위입니다.
+- 이 실행으로 8절 2번(최종 구조에서의 재실행) 가운데 clippy-native lane과 무관한 부분이 닫혔습니다. clippy-native lane은 native crate, 게이트 script, CI 설정만 바꾸므로 루트 workspace 결과는 그 lane 뒤에도 유효합니다.
+- 31-B2에서 남은 것: native crate의 clippy 경고 정리와 게이트·CI 편입(clippy-native lane), 그 lane 병합 뒤의 병합 게이트 한 번, 8절 1번(앱 `cargo check --all-targets` 경고 목록 대조, 같은 lane에서 닫힘), CI `native` job의 첫 실행 확인(`dev`·`main` push 때만 돎).

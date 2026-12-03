@@ -188,7 +188,7 @@ package-native: /Users/hyunseokbyun/development/TAIDE-lanes/gate-b6/experiments/
 - 범위: 이 검사는 탐색기·경계 영역의 기존 검사입니다. 이 lane의 앱 코드 변경은 `cfg(panic = "abort")` 항목 하나뿐이라 실패와 관계가 없고, 병합 게이트(debug)에서는 통과합니다. 원인을 확정하고 고치는 일은 탐색기 영역 작업이라 범위 밖으로 남깁니다.
 - 결론: 앱 release profile에서도 경계 동작(panic, 그 영역 fallback, 그 pass 출력 폐기, 재시도 재mount)은 16개 검사 모두에서 성립합니다. 실제 release 실행 파일 안에서 panic을 일으키는 확인은 GUI가 필요해 남습니다(4절 끝).
 - 갱신(2026-12-03): 위 흔들림은 followups-4 lane이 검사 결함(첫 클릭이 연 편집기의 비동기 초점 이동을 기다리지 않는 준비 순서)으로 추정해 검사 준비 순서를 고쳤습니다. 그 lane에서 이 실패를 재현하지 못해 상태는 "완화(미재현)"입니다(`2026-12-03-native-lane-followups-4-settings-release.md` 3.4·4.3·6.3절).
-- 갱신(2026-12-03 밤, 병합 뒤 메인): followups-4 병합 커밋 `b71d11ef`에서 같은 명령(`--release`, `--test-threads=2`)을 23회 실행해 모두 16 통과였습니다. 이 절의 2회 실패는 다른 lane이 빌드하는 부하 중이었고 이번 실행은 부하가 없었으므로, 부하 조건에서의 재확인은 다음 병합 게이트 때 한 번 더 합니다(31-B2 마무리 항목).
+- 갱신(2026-12-03 밤, 병합 뒤 메인): followups-4 병합 커밋 `b71d11ef`에서 같은 명령(`--release`, `--test-threads=2`)을 23회 실행해 모두 16 통과였습니다. 이 절의 2회 실패는 다른 lane이 빌드하는 부하 중이었으므로, 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 16 통과였습니다(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203n/release-boundary-*.log`). 실패를 직접 재현한 것은 아니므로 확인된 범위는 "수정 뒤 재발 없음"입니다.
 
 ### 9.3 체크시트 줄 되돌림(병합 때 메인 반영)
 
