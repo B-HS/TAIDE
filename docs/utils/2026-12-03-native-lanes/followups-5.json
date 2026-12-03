@@ -1,5 +1,5 @@
 {
-  "base": "BASE_COMMIT",
+  "base": "326d9e91",
   "date": "2026-12-03",
   "lanes": [
     "followups-5"

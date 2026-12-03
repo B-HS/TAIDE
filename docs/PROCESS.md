@@ -4,9 +4,9 @@
 
 새 세션은 `docs/GUIDE.md`(일하는 방법)와 `docs/HANDOFF.md`(현재 상태)를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록: 2026-12-04 clippy-native 마감" 절이 근거입니다.
 
-- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `9a10c051`(병합 `b22c58fc`, 게이트 `gate-1204b`: 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, clippy 7단계와 fmt 5단계 포함, remote-web Wasm check 통과). `bun run lint` 오류 0, `format:check` 통과. 실행 중인 lane 없음, lane worktree·브랜치·target 모두 회수. 첫 게이트 `gate-1204a`는 앱 검사 2건이 시간 초과로 실패했고, 그 실패가 재현되지 않아 `gate-1204b`로 통과했습니다(아래 2026-12-04 기록).
+- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `9a10c051`(병합 `b22c58fc`, 게이트 `gate-1204b`: 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, clippy 7단계와 fmt 5단계 포함, remote-web Wasm check 통과). `bun run lint` 오류 0, `format:check` 통과. clippy-native의 worktree·브랜치·target은 회수했습니다. 진행 중: followups-5 lane(기준 `326d9e91`, 3.2절). 첫 게이트 `gate-1204a`는 앱 검사 2건이 시간 초과로 실패했고, 그 실패가 재현되지 않아 `gate-1204b`로 통과했습니다(아래 2026-12-04 기록).
 - 기능표 행 직접 집계: complete 587 / 분모 591(99.3%). 미완료 4행: terminal-agent-19·preview-14·15(사용자 실기), terminal-agent-79(터미널 굵은·기울임 글꼴, 2026-12-03 새 행, 합성 차이와 실기가 남음).
-- 사용자 지시(2026-12-03): 실행 중인 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`). 이어서 2026-12-04 "이번 lane까지만"에 따라 clippy-native lane까지 마감했고 진행 중인 lane은 없습니다. 다음은 followups-5이며 시작 전에 사용자 확인을 받습니다("그 뒤" 목록과 `docs/HANDOFF.md` 8절).
+- 사용자 지시(2026-12-03): 실행 중인 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`). 이어서 2026-12-04 "이번 lane까지만"에 따라 clippy-native lane까지 마감한 뒤, 같은 날 followups-5 lane을 시작했습니다("그 뒤" 목록과 `docs/HANDOFF.md` 8절).
 
 2026-12-03에 실행한 lane 4개(기준 `ab4cb524`. 지시문 `docs/utils/2026-12-03-native-lanes/<lane>.json`, 작업자 지시문 전문 `prompts/<lane>.md`, 이어가는 방법은 `docs/HANDOFF.md` 3.2절). 19:30경 사용 한도에 닿아 멈췄다가 21:10경 풀린 뒤 이어서 진행:
 
@@ -35,12 +35,19 @@
 - [x] 31-B2의 최종 구조 재실행(2026-12-03 밤, `b71d11ef`, 로그 `gate-1203n`): 루트 workspace 전체 테스트 197개 실행 파일 2561 통과·실패 0, remote-web inspection 53 통과, `taide-native-retained` 10 통과, 앱 release profile의 경계 검사 16개는 부하 없이 23회와 루트 workspace 테스트 부하 중 10회 모두 통과. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md` 10절
 - [ ] 31-B2 마무리: 병합 게이트 `gate-1204b` 통과. CI `native` job 첫 실행 확인만 남음(`dev`·`main` push/PR 때)
 - [ ] gate-b4 lane(followups-5 병합 뒤): 31-B4의 계측(keypress → paint 등 지연 기록기, 로컬 경로 span), fixture 생성과 판정 script, 측정 절차 문서. 지시문 `docs/utils/2026-12-03-native-lanes/gate-b4.json`을 2026-12-03에 써 둠(실행하지 않음). 판정 기준 결정 `docs/acknowledge/2026-12-03-native-perf-gate-criteria.md`
-- [ ] followups-5 lane(사용자 확인 뒤 시작): 보조 창 탐색기의 끌어 접기, 설정 언어 구역의 첫 적재 실패 문구, 테마 복제 이름의 이중 치환, terminal-agent-79의 굵기·기울임 합성과 글꼴 로더 검사, 완성 목록에 focus된 항목이 없을 때의 Tab(결정 `docs/acknowledge/2026-12-03-native-completion-tab-original.md`), 31-A1 절차 7(편집기 tick·show 구간 추출). 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`과 `prompts/followups-5.md`를 2026-12-03에 써 둠(실행하지 않음)
+- [ ] followups-5 lane(2026-12-04 시작, 진행 중): 보조 창 탐색기의 끌어 접기, 설정 언어 구역의 첫 적재 실패 문구, 테마 복제 이름의 이중 치환, terminal-agent-79의 굵기·기울임 합성과 글꼴 로더 검사, 완성 목록에 focus된 항목이 없을 때의 Tab(결정 `docs/acknowledge/2026-12-03-native-completion-tab-original.md`), 31-A1 절차 7(편집기 tick·show 구간 추출). 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`과 `prompts/followups-5.md`를 2026-12-03에 써 두고, 2026-12-04에 worktree·target·script/prompts를 준비함
 - [ ] 원격 브라우저 클라이언트 구현 lane 9개(A → B → C~I). 2026-12-04에 사용자가 동결 해제, beta는 원격 없이 먼저, 글꼴 Noto Sans KR + JP를 정함. lane 지시문 `docs/utils/2026-12-03-native-lanes/rw-*.json` 9개와 작업자 지시문 전문을 써 둠(실행하지 않음). 시작 전 메인 준비 일은 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md` "실행 순서"
 - [ ] 사용자 실기 결과가 오면: 실패 항목 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건, 체크시트 S-1·S-2 결과로 preview-23·24 판정, T절 결과 반영
 - [ ] 서명·공증(31-B6의 남은 부분): Developer ID 서명, 공증, `release.yml`의 native job. 결정 `docs/acknowledge/2026-12-03-native-release-bundle.md`
 - [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 진입 조건이 채워진 뒤
 - 그때 물을 것: beta 기간과 대상, GPU 장치 손실 대응 범위, 성능 게이트의 측정 횟수·통계 기준, 출시 전 의존성 정리(zip·calamine 갱신과 취약점 재대조), PDF 미리보기(브라우저 내장 보기 실기 뒤)(`docs/HANDOFF.md` 6절)
+
+## 진행 중: followups-5 (2026-12-04 시작, 기준 `326d9e91`)
+
+- [x] 지시문 `followups-5.json`의 `base`를 `326d9e91`로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/followups-5`(브랜치 `lane/followups-5`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/followups-5`, script/prompts 생성.
+- [ ] 구현 묶음 4개(shell-settings, terminal-fonts, completion-tab, editor-extract)를 작업자 opus·xhigh로 순서대로 실행.
+- [ ] 리뷰(sonnet·xhigh)와 필요 시 수정.
+- [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트(`gate-1204c`부터) → 푸시 → 회수 → 문서 갱신.
 
 ## 기록: 2026-12-04 clippy-native 마감
 

@@ -2,8 +2,8 @@
 
 > 최종 갱신일: 2026-12-04 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `9a10c051`(병합 `b22c58fc`, 게이트 로그 `gate-1204b`). 그 뒤 커밋은 문서뿐입니다.
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"(역할, 모델 선택 기준, lane 절차, 결과를 받아들이는 기준, 지시문 쓰는 법)는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
-> 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". clippy-native lane만 끝내 병합하고 멈췄습니다. followups-5, gate-b4, 원격 클라이언트 lane은 지시문만 준비돼 있고 시작하지 않았습니다. clippy-native는 2026-12-04 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했고, 이번 세션에서 게이트·푸시·회수까지 마쳤습니다(3.2절).
-> 마감 시점(2026-12-04): clippy-native lane은 리뷰 pass 뒤 병합(`9a10c051`, 병합 `b22c58fc`)했고, 첫 게이트 `gate-1204a`는 앱 검사 2건이 부하로 시간 초과해 `app 101`이었습니다(나머지 20단계 0). 같은 앱 전체 검사 재실행 1477 통과, 두 검사 단독 30회씩 통과로 재현되지 않아 `gate-1204b`를 새로 실행해 21단계 모두 0으로 통과했습니다. 푸시(`b85dc3c3..ea2dc612`)와 회수(worktree·브랜치·target 26.4GiB)를 마쳤고 진행 중인 lane은 없습니다. 다음은 followups-5이며 사용자 확인 뒤 시작합니다.
+> 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". clippy-native lane만 끝내 병합하고 멈춘 뒤, 같은 날 followups-5 lane을 시작했습니다(3.2절). gate-b4와 원격 클라이언트 lane은 지시문만 준비돼 있고 시작하지 않았습니다. clippy-native는 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했고, 이번 세션에서 게이트·푸시·회수까지 마쳤습니다.
+> 마감 시점(2026-12-04): clippy-native lane은 리뷰 pass 뒤 병합(`9a10c051`, 병합 `b22c58fc`)했고, 첫 게이트 `gate-1204a`는 앱 검사 2건이 부하로 시간 초과해 `app 101`이었습니다(나머지 20단계 0). 같은 앱 전체 검사 재실행 1477 통과, 두 검사 단독 30회씩 통과로 재현되지 않아 `gate-1204b`를 새로 실행해 21단계 모두 0으로 통과했습니다. 푸시(`b85dc3c3..ea2dc612`)와 회수(worktree·브랜치·target 26.4GiB)를 마쳤고, 이어진 followups-5 lane을 2026-12-04에 시작했습니다(3.2절).
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -52,9 +52,15 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 마지막 게이트(`9a10c051`, 병합 `b22c58fc`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204b`): 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, clippy 7단계와 fmt 5단계, remote-web Wasm check 통과. 같은 앱 전체 검사 1477 통과. 첫 실행 `gate-1204a`는 앱 검사 2건이 시간 초과로 실패했고 재현되지 않았습니다(3.2절). 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings`는 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경은 없습니다. `bun run lint`(오류 0)·`format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
 
-### 3.2 진행 중
+### 3.2 진행 중 (followups-5 lane 1개, 기준 커밋 `326d9e91`)
 
-없음. 마지막 clippy-native lane은 2026-12-04에 마감했습니다. lane 커밋 `9a10c051`, 병합 `b22c58fc`, 게이트 `gate-1204b` 21단계 모두 0(앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, clippy 7단계와 fmt 5단계 포함), 푸시, worktree·브랜치·target(26.4GiB) 회수 완료. 첫 게이트 `gate-1204a`는 앱 검사 2건이 부하로 시간 초과해 실패했고(나머지 20단계 0), 같은 앱 전체 검사 재실행 1477 통과와 두 검사 단독 30회씩 통과로 재현되지 않아 새 게이트로 확인했습니다. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204a`, `gate-1204b`입니다.
+| lane | 내용 | 지시문 / 작업자 지시문 전문 | 실행 |
+| --- | --- | --- | --- |
+| followups-5 | 보조 창 탐색기 끌어 접기, 설정 언어 첫 적재 실패, 테마 복제 이름 이중 치환, terminal-agent-79 글꼴 합성·로더 검사, 완성 목록 Tab, 31-A1 절차 7. 묶음 4개(shell-settings, terminal-fonts, completion-tab, editor-extract) | `docs/utils/2026-12-03-native-lanes/followups-5.json` / `prompts/followups-5.md` | 구현 opus·xhigh, 리뷰 sonnet·xhigh. 첫 묶음 실행 |
+
+- worktree `/Users/hyunseokbyun/development/TAIDE-lanes/followups-5`(브랜치 `lane/followups-5`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/followups-5`. 기준 `326d9e91`, worktree 깨끗.
+- 실행 순서: shell-settings → terminal-fonts → completion-tab → editor-extract → 리뷰(다른 모델) → 필요 시 수정. 각 단계 지시문 전문은 `prompts/followups-5.md`.
+- 완료 뒤 메인이 lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트(`gate-1204c`부터) → 푸시 → 회수.
 
 새 lane을 시작하는 방법은 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다. 요약:
 
@@ -193,14 +199,14 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ## 8. 다음 세션 TODO (우선순위 순)
 
-1. followups-5 lane을 사용자 확인 뒤 시작합니다. 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`의 `base`를 그때의 HEAD로 채우고, worktree·target·script/prompts를 만든 뒤 구현 → 리뷰 → 수정 순서로 실행합니다. 완료 조건은 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, terminal-agent-79 판정 갱신입니다. 파일이 겹치는 다른 lane과 동시에 돌리지 않습니다.
+1. followups-5 lane을 3.2절의 방법으로 이어서 끝냅니다. 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`의 `base`는 `326d9e91`이고, worktree·target·script/prompts는 준비됐습니다. 구현 4묶음 → 리뷰 → 수정 순서로 실행합니다. 완료 조건은 묶음별 QA 문서, 리뷰 통과, 병합 게이트 통과, terminal-agent-79 판정 갱신입니다. 파일이 겹치는 다른 lane과 동시에 돌리지 않습니다.
 2. 31-B2 마무리: 병합 게이트는 `gate-1204b`로 통과했습니다. 남은 것은 CI `native` job 첫 실행 확인(`dev`·`main` push 또는 PR 때)뿐입니다. B2 QA 11절에 이번 게이트 기록을 더했습니다.
 3. 원격 브라우저 클라이언트 구현(동결 해제됨, 기능표의 원격 절과 동결 관련 문서의 갱신은 2026-12-04에 해 둠): followups-5와 gate-b4 병합 뒤 `rw-entry.json`의 A1 → (A2~A4)와 `rw-base.json`을 나란히 → B1 뒤 영역 lane 7개를 4개까지 나란히 실행합니다. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다. 지시문의 `base`는 시작할 때의 HEAD로 채웁니다.
 4. 사용자 실기 결과가 오면: 실패 항목마다 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절), 6절 3번의 결과 반영, 체크시트 S·T절 결과 반영.
 5. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
 6. 배치 32(기본 앱 전환과 beta. beta는 원격 접속 없이 시작, 2026-12-04 결정), 배치 33(TS·Tauri·Monaco·xterm 제거와 `src-tauri/tests`의 계약 검사 이전. 원격 클라이언트 lane 9개가 선행 조건).
 
-작은 후속(3.3절 "작은 후속 후보", "31-A1 절차 7")은 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`으로 써 두었습니다. clippy lane 병합이 끝났으므로 이제 `base`를 채워 실행할 수 있지만, 새 lane이므로 사용자 확인 뒤 시작합니다. 완료 조건: 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, terminal-agent-79 판정 갱신. remote-web-survey lane과는 함께 돌릴 수 있습니다.
+작은 후속(3.3절 "작은 후속 후보", "31-A1 절차 7")은 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`으로 써 두었습니다. clippy lane 병합이 끝난 뒤 followups-5 lane으로 2026-12-04에 시작했습니다(3.2절). 완료 조건: 묶음별 QA 문서, 리뷰 통과, 병합 게이트 통과, terminal-agent-79 판정 갱신. remote-web-survey lane과는 함께 돌릴 수 있습니다.
 
 31-B4의 계측은 지시문 `docs/utils/2026-12-03-native-lanes/gate-b4.json`으로 써 두었습니다. 앱의 프레임 흐름을 고치므로 followups-5 병합 뒤에 실행합니다. 완료 조건: 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, 그 뒤 메인이 체크시트 N절을 판정 기준의 횟수대로 고침. 이 lane이 끝나도 31-B4는 측정과 판정(사용자 실기)이 남습니다.
 
