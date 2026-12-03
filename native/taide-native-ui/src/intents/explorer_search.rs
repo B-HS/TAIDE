@@ -18,6 +18,11 @@ pub enum Intent {
         project: ProjectId,
         slot: u32,
     },
+    SetAuxiliaryExplorerOpen {
+        project: ProjectId,
+        slot: u32,
+        is_open: bool,
+    },
     ShowExplorer {
         project: ProjectId,
         slot: ShellSlotId,

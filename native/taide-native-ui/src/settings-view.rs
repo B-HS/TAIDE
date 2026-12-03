@@ -1398,7 +1398,7 @@ impl View {
                                                             message(
                                                                 locale,
                                                                 "themeEditor.duplicateNameTemplate",
-                                                                &[("name", &theme.name)],
+                                                                &[],
                                                             ),
                                                         ));
                                                     }
@@ -1512,11 +1512,7 @@ impl View {
                                 output.open = Some((
                                     theme.id.clone(),
                                     Mode::Create,
-                                    message(
-                                        locale,
-                                        "themeEditor.duplicateNameTemplate",
-                                        &[("name", &theme.name)],
-                                    ),
+                                    message(locale, "themeEditor.duplicateNameTemplate", &[]),
                                 ));
                             }
                             let response = icon_button(
@@ -1550,7 +1546,11 @@ impl View {
         icons: &Icons,
         output: &mut Output,
     ) {
-        match self.catalog.as_ref().map(|catalog| &catalog.locales) {
+        match self
+            .catalog
+            .as_ref()
+            .map(|catalog| catalog.locales.as_deref().unwrap_or_default())
+        {
             None => {
                 ui.label(
                     RichText::new(message(locale, "settings.loading", &[]))
@@ -1558,14 +1558,7 @@ impl View {
                         .color(appearance.muted),
                 );
             }
-            Some(Err(error)) => {
-                ui.label(
-                    RichText::new(error.to_string())
-                        .size(TEXT_SIZE)
-                        .color(appearance.muted),
-                );
-            }
-            Some(Ok(locales)) => {
+            Some(locales) => {
                 let system = message(locale, "settings.systemLanguage", &[]);
                 let active = locales
                     .iter()

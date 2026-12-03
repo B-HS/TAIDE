@@ -903,6 +903,16 @@ impl NativeApplication {
                     .toggle_explorer(&project, slot);
                 context.request_repaint();
             }
+            Intent::SetAuxiliaryExplorerOpen {
+                project,
+                slot,
+                is_open,
+            } => {
+                self.shell_state
+                    .auxiliary_windows
+                    .set_explorer_open(&project, slot, is_open);
+                context.request_repaint();
+            }
             Intent::ShowExplorer { project, slot } => {
                 self.show_explorer_files(snapshot, &project, &slot);
                 context.request_repaint();

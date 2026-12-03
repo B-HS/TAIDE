@@ -326,6 +326,8 @@ assert!(application.take_result().is_ok());
 
 ### 3.2 shell-5 보조 창 셸
 
+갱신(2026-12-03): followups-5에서 보조 창 탐색기 끌어 접기·접힌 분리선(원본 `collapsible collapsedSize={0}`)을 주 창과 같은 함수로 연결하고 접힘은 그 창 `is_explorer_open`(view-local)에만 기록합니다. 주 창 분리선 끌기 시작점 회귀 검사도 더했습니다(`docs/quality-assurance/2026-12-03-native-lane-followups-5-shell-settings.md`).
+
 #### (a) ID·기능·상태
 
 - shell-5 "보조 창 셸 (고정 project/windowSlot, explorer+editor만, 마지막 탭 이동/닫기 시 창 닫기, layout 오류 시 닫기)", 기능표 98행, partial.

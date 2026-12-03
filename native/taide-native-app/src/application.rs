@@ -1123,81 +1123,12 @@ impl NativeApplication {
             self.controller.snapshot().shell.tree.as_ref(),
             &self.shell.scope,
         );
-        self.reconcile_builtin_json(context);
-        if self.closing.is_none() && !self.services.state.is_shutting_down() {
-            self.editor_state.editor_selection_ranges.tick_native(
-                &self.store,
-                &self.services.tasks,
-                context,
-            );
-        }
-        self.reconcile_lsp();
-        self.poll_native_formatting();
-        self.dispatch_completion(context);
-        if let Some(delay) = self
-            .editor_state
-            .editor_symbols
-            .next_refresh(Instant::now())
-        {
-            context.request_repaint_after(delay);
-        }
-        if let Some(delay) = self
-            .editor_state
-            .editor_folding
-            .next_refresh(Instant::now())
-        {
-            context.request_repaint_after(delay);
-        }
-        self.poll_lsp();
-        if let Some(lsp) = &self.editor_state.lsp
-            && let Some(error) = self.editor_state.editor_rename.poll(&mut self.store, lsp)
-        {
-            self.toasts.ipc_error(&self.locale, &error, Instant::now());
-        }
-        if let Some(lsp) = &self.editor_state.lsp {
-            self.editor_state
-                .editor_code_actions
-                .dispatch(lsp, Instant::now());
-            if let Some(delay) = self
-                .editor_state
-                .editor_code_actions
-                .next_refresh(Instant::now())
-            {
-                context.request_repaint_after(delay);
-            }
-            let (error, finished) = self
-                .editor_state
-                .editor_code_actions
-                .poll(&mut self.store, lsp);
-            if let Some(error) = error {
-                self.toasts.ipc_error(&self.locale, &error, Instant::now());
-            }
-            if let Some(finished) = finished {
-                self.consume_code_action_navigation(finished);
-            }
-        }
+        self.tick_editor_language_features(context);
         self.terminal_agent_state
             .terminal_views
             .chord_status(context, Instant::now());
         self.tick_shell_system_usage(context);
-        if !self.workspace_busy() {
-            self.editor_state.workspace_activity = None;
-            for document in std::mem::take(&mut self.editor_state.workspace_suspended) {
-                if let Ok(snapshot) = self.store.documents().snapshot(document)
-                    && snapshot.dirty
-                {
-                    let mirror = self.draft_project(document).is_some();
-                    let auto_save = self.auto_save_delay(document);
-                    self.editor_state.persistence.changed(
-                        document,
-                        snapshot.revision,
-                        Instant::now(),
-                        mirror,
-                        auto_save,
-                    );
-                }
-            }
-        }
+        self.tick_editor_suspended_documents();
         self.fulfill_view_states();
         if let Some(receiver) = &mut self.closing {
             match receiver.try_recv() {
@@ -1329,10 +1260,7 @@ impl NativeApplication {
             }
             self.tick_git_title_branches(context, &snapshot, &open_projects);
         }
-        if !self.workspace_busy() {
-            self.flush_observations();
-            self.flush_persistence(context);
-        }
+        self.tick_editor_persistence(context);
     }
 }
 
@@ -1406,10 +1334,7 @@ impl NativeApplication {
         self.terminal_agent_state
             .editor_ide_selection
             .begin_frame(self.services.ide.is_running());
-        self.editor_state.editor_view_state.begin_frame(&self.store);
-        self.editor_state
-            .editor_markdown
-            .reconcile(&context, &snapshot.layouts, &self.store);
+        self.tick_editor_frame(&context, &snapshot);
         self.tick_explorer_search_clipboards(&snapshot);
         if self.closing.is_none() && !self.services.state.is_shutting_down() {
             self.shell_state.zen_fullscreen_state.reconcile(
@@ -2192,48 +2117,14 @@ impl NativeApplication {
                     &self.shell.scope,
                 )
             }));
-            let now = Instant::now();
-            for (document, view) in changed_documents {
-                self.editor_state.last_edited_views.insert(document, view);
-                if let Ok(snapshot) = self.store.documents().snapshot(document) {
-                    let mirror = self.draft_project(document).is_some();
-                    let auto_save = self.auto_save_delay(document);
-                    self.editor_state.persistence.changed(
-                        document,
-                        snapshot.revision,
-                        now,
-                        mirror,
-                        auto_save,
-                    );
-                }
-            }
-            for tab in load_untitled {
-                if self.editor_state.untitled_loading.insert(tab.clone())
-                    && !self.submit(HostCommand::Editor(domains::editor::Command::OpenUntitled(
-                        tab.clone(),
-                    )))
-                {
-                    self.editor_state.untitled_loading.remove(&tab);
-                    context.request_repaint();
-                }
-            }
-            for tab in save_missing_drafts {
-                self.save_missing_draft(&tab, frame);
-            }
-            for (path, tab) in load_files {
-                if self.editor_state.loading.insert(path.clone()) {
-                    self.editor_state
-                        .loading_file_tabs
-                        .insert(path.clone(), tab);
-                    if !self.submit(HostCommand::Editor(domains::editor::Command::OpenDocument(
-                        path.clone(),
-                    ))) {
-                        self.editor_state.loading.remove(&path);
-                        self.editor_state.loading_file_tabs.remove(&path);
-                        context.request_repaint();
-                    }
-                }
-            }
+            self.show_editor_requests(
+                &context,
+                frame,
+                changed_documents,
+                load_untitled,
+                save_missing_drafts,
+                load_files,
+            );
             self.load_preview_requests(&context, preview_output);
             self.load_explorer_search_trees(&context, explorer_output.load_trees);
             let mut actions = Vec::new();

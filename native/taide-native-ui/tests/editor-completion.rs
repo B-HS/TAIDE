@@ -192,6 +192,37 @@ impl Provider for Completions {
     fn inline_suggestion_count(&self, _: ViewId) -> Option<usize> {
         self.inline.as_ref().map(|_| INLINE_SUGGESTION_COUNT)
     }
+    fn inline_event(
+        &mut self,
+        store: &mut EditorStore,
+        view: ViewId,
+        event: &Event,
+    ) -> Result<bool, EditorError> {
+        if !matches!(event, Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if modifiers.is_none())
+        {
+            return Ok(false);
+        }
+        let Some(text) = self.inline.take() else {
+            return Ok(false);
+        };
+        let source = store.views().get(view).unwrap().clone();
+        let revision = store.documents().snapshot(source.document)?.revision;
+        let head = source.selection.selections[source.selection.primary].head;
+        store.apply_separate(
+            source.document,
+            Transaction {
+                revision,
+                edits: vec![Edit {
+                    bytes: head..head,
+                    text,
+                }],
+                group: UndoGroup(revision),
+                origin: Some(view),
+                selection_after: None,
+            },
+        )?;
+        Ok(true)
+    }
     fn inline_edit(
         &mut self,
         _: &EditorStore,
@@ -1376,6 +1407,109 @@ fn manual_loading_and_empty_state_follow_original_delay() {
         &[],
     );
     assert_eq!(fixture.text(), "fo!");
+}
+
+const TAB_INLINE_TEXT: &str = "_inline";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SuggestState {
+    Hidden,
+    HiddenBeforeLoadingDelay,
+    Loading,
+    Empty,
+    Open,
+}
+
+#[derive(Debug, PartialEq)]
+enum TabResult {
+    AcceptInline,
+    AcceptSuggestion,
+    DefaultTab,
+}
+
+fn tab_result(state: SuggestState, has_inline: bool) -> TabResult {
+    let mut fixture = Fixture::new();
+    fixture.completion.inline = has_inline.then(|| TAB_INLINE_TEXT.to_string());
+    fixture.completion.pending = matches!(
+        state,
+        SuggestState::HiddenBeforeLoadingDelay | SuggestState::Loading
+    );
+    if state == SuggestState::Empty {
+        fixture.completion.labels.clear();
+    }
+    fixture.frame(0.0, Vec::new(), &[]);
+    if state != SuggestState::Hidden {
+        fixture.frame(0.1, vec![key(Key::Space, Modifiers::CTRL)], &[]);
+    }
+    if state == SuggestState::HiddenBeforeLoadingDelay {
+        fixture.frame(0.12, Vec::new(), &[]);
+        assert!(fixture.geometry.list.is_none());
+    } else if state != SuggestState::Hidden {
+        fixture.frame(0.151, Vec::new(), &[]);
+        fixture.frame(0.16, Vec::new(), &[]);
+        let message = match state {
+            SuggestState::Loading => Some("Loading..."),
+            SuggestState::Empty => Some("No suggestions."),
+            _ => None,
+        };
+        assert!(message.is_none_or(|message| fixture.painted.iter().any(|text| text == message)));
+        assert!(fixture.geometry.list.is_some(), "{state:?}");
+    }
+    let tab_time = if state == SuggestState::HiddenBeforeLoadingDelay {
+        0.13
+    } else {
+        0.2
+    };
+    fixture.frame(tab_time, vec![key(Key::Tab, Modifiers::NONE)], &[]);
+    let text = fixture.text();
+    if text == format!("fo{TAB_INLINE_TEXT}") {
+        return TabResult::AcceptInline;
+    }
+    if !fixture.completion.accepted.is_empty() && !text.contains(TAB_INLINE_TEXT) {
+        return TabResult::AcceptSuggestion;
+    }
+    let inserted = text.strip_prefix("fo").unwrap_or_default();
+    assert!(
+        !inserted.is_empty()
+            && inserted
+                .chars()
+                .all(|character| character == ' ' || character == '\t'),
+        "{state:?} {has_inline} {text:?}"
+    );
+    assert_eq!(fixture.completion.inline.is_some(), has_inline);
+    TabResult::DefaultTab
+}
+
+#[test]
+fn tab은_원본_suggest_위젯상태_focus항목_인라인제안_우선순위표를_따른다() {
+    let table = [
+        (SuggestState::Hidden, true, TabResult::AcceptInline),
+        (SuggestState::Hidden, false, TabResult::DefaultTab),
+        (
+            SuggestState::HiddenBeforeLoadingDelay,
+            true,
+            TabResult::AcceptInline,
+        ),
+        (
+            SuggestState::HiddenBeforeLoadingDelay,
+            false,
+            TabResult::DefaultTab,
+        ),
+        (SuggestState::Loading, true, TabResult::DefaultTab),
+        (SuggestState::Loading, false, TabResult::DefaultTab),
+        (SuggestState::Empty, true, TabResult::DefaultTab),
+        (SuggestState::Empty, false, TabResult::DefaultTab),
+        (SuggestState::Open, true, TabResult::AcceptSuggestion),
+        (SuggestState::Open, false, TabResult::AcceptSuggestion),
+    ];
+    let mismatches = table
+        .into_iter()
+        .filter_map(|(state, has_inline, expected)| {
+            let actual = tab_result(state, has_inline);
+            (actual != expected).then_some((state, has_inline, expected, actual))
+        })
+        .collect::<Vec<_>>();
+    assert!(mismatches.is_empty(), "{mismatches:?}");
 }
 
 #[test]

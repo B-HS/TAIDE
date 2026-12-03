@@ -1519,12 +1519,15 @@ impl Panel {
         }
     }
 
-    fn opened_draft(&mut self, settings: &Settings) -> (String, Mode, String) {
+    fn opened_draft(
+        &mut self,
+        settings: &Settings,
+        themes: &[ThemeSummary],
+    ) -> (String, Mode, String) {
         assert!(self.views.inspection()[&self.owner].editor.is_some());
         let Some(Command::Load(request)) = self.step(settings, Vec::new()).0.themes.pop() else {
             panic!("the opened theme editor requests its source theme");
         };
-        let themes = appearance_themes();
         let resolved = |id: &str| {
             let summary = themes
                 .iter()
@@ -1546,7 +1549,7 @@ impl Panel {
         } else {
             resolved(crate::theme_draft::builtin_id(source.theme_type))
         };
-        let draft = request.resolve(&themes, source, base).unwrap();
+        let draft = request.resolve(themes, source, base).unwrap();
         (
             request.source_id().to_owned(),
             request.mode(),
@@ -1641,7 +1644,7 @@ fn native_settings_appearance는_테마를_원본_3그룹으로_나누고_taide_
         "duplicating a card does not select it"
     );
     assert_eq!(
-        panel.opened_editor(&settings),
+        panel.opened_draft(&settings, &appearance_themes()),
         (
             BUNDLED_THEME.to_owned(),
             Mode::Create,
@@ -1653,7 +1656,7 @@ fn native_settings_appearance는_테마를_원본_3그룹으로_나누고_taide_
     let (clicked, _) = panel.step(&settings, click(duplicates[1].center()));
     assert!(clicked.changes.is_empty());
     assert_eq!(
-        panel.opened_editor(&settings),
+        panel.opened_draft(&settings, &appearance_themes()),
         (
             CUSTOM_THEME.to_owned(),
             Mode::Create,
@@ -1707,7 +1710,7 @@ fn native_settings_theme_header는_사용자_테마_폴더_열기와_현재_테�
     let (clicked, _) = panel.step(&settings, click(create.center()));
     assert!(clicked.folders.is_empty() && clicked.changes.is_empty());
     assert_eq!(
-        panel.opened_draft(&settings),
+        panel.opened_draft(&settings, &appearance_themes()),
         (
             BUNDLED_THEME.to_owned(),
             Mode::Create,
@@ -1744,7 +1747,7 @@ fn native_settings_theme_header의_새로만들기는_목록_대기와_실패에
         let (clicked, _) = panel.step(&settings, click(create.rect.center()));
         assert!(clicked.changes.is_empty());
         assert_eq!(
-            panel.opened_draft(&settings),
+            panel.opened_draft(&settings, &appearance_themes()),
             (
                 BUNDLED_THEME.to_owned(),
                 Mode::Create,
@@ -1930,7 +1933,7 @@ fn native_settings_custom_themes는_목록의_복제_편집과_로딩_빈상태�
     let (clicked, _) = panel.step(&settings, click(duplicate.center()));
     assert!(clicked.changes.is_empty());
     assert_eq!(
-        panel.opened_editor(&settings),
+        panel.opened_draft(&settings, &appearance_themes()),
         (
             CUSTOM_THEME.to_owned(),
             Mode::Create,
@@ -1945,6 +1948,87 @@ fn native_settings_custom_themes는_목록의_복제_편집과_로딩_빈상태�
         panel.opened_editor(&settings),
         (CUSTOM_THEME.to_owned(), Mode::Edit, String::new())
     );
+}
+
+const PLACEHOLDER_THEME_NAME: &str = "Custom {{name}} synthetic";
+const LOCALE_LIST_FAILURE: &str = "synthetic locale list failure";
+
+#[test]
+fn native_settings_테마_카드와_사용자_목록_복제는_이름에_자리표시가_있어도_원본_이름을_한번만_넣는다()
+ {
+    let settings = Settings::default();
+    let themes = appearance_themes()
+        .into_iter()
+        .map(|theme| {
+            if theme.id == CUSTOM_THEME {
+                theme_summary(
+                    CUSTOM_THEME,
+                    PLACEHOLDER_THEME_NAME,
+                    theme.theme_type,
+                    false,
+                )
+            } else {
+                theme
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut panel = Panel::open(Some(Ok(themes.clone())), &settings);
+    let expected = panel.duplicate_name(PLACEHOLDER_THEME_NAME);
+    assert_eq!(
+        expected.matches(PLACEHOLDER_THEME_NAME).count(),
+        1,
+        "{expected}"
+    );
+    let (output, _) = panel.step(&settings, Vec::new());
+    let duplicate = panel.text("themeEditor.duplicateTheme");
+    let mut duplicates = output
+        .tooltips
+        .iter()
+        .filter(|trigger| trigger.label == duplicate)
+        .map(|trigger| trigger.response.rect)
+        .collect::<Vec<_>>();
+    duplicates.sort_by(|left, right| left.top().total_cmp(&right.top()));
+    assert_eq!(duplicates.len(), 3, "{duplicates:?}");
+    for target in [duplicates[1], trace_rect(&output, "duplicate-custom-theme")] {
+        let mut panel = Panel::open(Some(Ok(themes.clone())), &settings);
+        panel.step(&settings, Vec::new());
+        panel.step(&settings, click(target.center()));
+        assert_eq!(
+            panel.opened_draft(&settings, &themes),
+            (CUSTOM_THEME.to_owned(), Mode::Create, expected.clone())
+        );
+    }
+}
+
+#[test]
+fn native_settings_language는_첫_목록_적재가_실패하면_오류_원문_없이_빈_언어_picker를_그린다() {
+    let settings = Settings::default();
+    let mut panel = Panel::open(None, &settings);
+    let request = panel.views.inspection()[&panel.owner]
+        .pending
+        .clone()
+        .expect("the first catalog load is pending");
+    assert!(panel.views.accept(
+        &request,
+        Ok(Catalog {
+            themes: Ok(appearance_themes()),
+            locales: Err(AppError::Internal(LOCALE_LIST_FAILURE.into())),
+        })
+    ));
+    let (output, drawing) = panel.step(&settings, Vec::new());
+    assert!(
+        text_rects(
+            &drawing,
+            &AppError::Internal(LOCALE_LIST_FAILURE.into()).to_string()
+        )
+        .is_empty(),
+        "the original section draws no error text"
+    );
+    let picker = trace_rect(&output, "language");
+    let system = text_rects(&drawing, &panel.text("settings.systemLanguage"));
+    assert_eq!(system.len(), 1, "{system:?}");
+    assert!(picker.contains_rect(system[0]) || picker.intersects(system[0]));
+    assert!(trace_rect(&output, "settings.localesOpenFolder").top() > picker.bottom());
 }
 
 #[test]
