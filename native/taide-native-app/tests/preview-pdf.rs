@@ -381,23 +381,42 @@ fn 실제_host_pdf의_page_zoom_crop_rotation_snapshot과_승인_stale_close를_
         ));
         let stale = cache.begin(&tab, &path, MAX_SIDE).unwrap();
         let stale_page = reply(&mut host, &ready, stale.clone()).await.unwrap();
+        let shown = cache.texture(&tab).unwrap().id();
+        let side_shown = cache.texture(&second_tab).unwrap().id();
         cache.invalidate(&path);
-        assert_eq!(cache.selection(&tab), Some(Selection::default()));
+        assert_eq!(
+            cache.selection(&tab),
+            Some(Selection {
+                page: 2,
+                zoom: INITIAL_ZOOM
+            })
+        );
         assert_eq!(cache.selection(&second_tab), Some(Selection::default()));
-        assert_eq!(cache.total_pages(&tab), None);
-        assert_eq!(cache.retained_bytes(), 0);
+        assert_eq!(cache.total_pages(&tab), Some(3));
+        assert_eq!(cache.texture(&tab).unwrap().id(), shown);
+        assert_eq!(cache.texture(&second_tab).unwrap().id(), side_shown);
+        assert_eq!(cache.retained_bytes(), 2 * 4 * 2 * 4);
         assert!(cache.begin(&tab, &path, MAX_SIDE).is_none());
         cache.accept(&context, stale.clone(), Ok(stale_page), 0);
-        assert!(cache.texture(&tab).is_none());
+        assert_eq!(cache.texture(&tab).unwrap().id(), shown);
         let fresh = cache.begin(&tab, &path, MAX_SIDE).unwrap();
         assert!(fresh.token > stale.token);
         assert!(fresh.snapshot.is_none());
+        assert_eq!((fresh.page, fresh.zoom), (1, INITIAL_ZOOM));
         let page = reply(&mut host, &ready, fresh.clone()).await.unwrap();
+        assert_eq!(cache.texture(&tab).unwrap().id(), shown);
+        cache.source_ready(&fresh);
+        assert!(cache.texture(&tab).is_none());
+        assert_eq!(cache.total_pages(&tab), None);
+        assert_eq!(cache.selection(&tab), Some(Selection::default()));
+        assert!(cache.has_source(&tab));
         assert_eq!(page.total_pages, 1);
         assert_eq!(page.raster.size, [1, 1]);
         assert_eq!(page.raster.rgba, GREEN);
         cache.accept(&context, fresh, Ok(page), 0);
-        assert_eq!(cache.retained_bytes(), replacement.len() + 4);
+        assert_eq!(cache.total_pages(&tab), Some(1));
+        assert_eq!(cache.texture(&second_tab).unwrap().id(), side_shown);
+        assert_eq!(cache.retained_bytes(), replacement.len() + 4 + 4 * 2 * 4);
         assert!(!cache.change(
             &tab,
             Selection {
@@ -469,6 +488,182 @@ fn 실제_host_pdf의_page_zoom_crop_rotation_snapshot과_승인_stale_close를_
         )
         .is_err()
     );
+}
+
+fn status_frame(context: &Context, cache: &mut Cache, tab: &TabId) -> (Vec<String>, bool) {
+    const SPINNER_STROKE: f32 = 3.0;
+    fn collect(shape: &egui::Shape, texts: &mut Vec<String>, spinners: &mut usize) {
+        match shape {
+            egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+            egui::Shape::Path(path) if !path.closed && path.stroke.width == SPINNER_STROKE => {
+                *spinners += 1;
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, texts, spinners);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(WIDTH, HEIGHT),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            preview_pdf_surface::show(
+                ui,
+                cache,
+                tab,
+                "synthetic.pdf",
+                "synthetic.pdf",
+                &locale(),
+                &Appearance {
+                    background: Color32::BLACK,
+                    header: Color32::DARK_GRAY,
+                    border: Color32::GRAY,
+                    foreground: Color32::WHITE,
+                    muted: Color32::LIGHT_GRAY,
+                },
+            );
+        },
+    );
+    output.textures_delta.clear();
+    let (mut texts, mut spinners) = (Vec::new(), 0);
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut texts, &mut spinners);
+    }
+    (texts, spinners > 0)
+}
+
+#[test]
+fn pdf_surface는_소스_전_빈화면_로딩_스피너와_loadfailed_외부열기를_원본_단계로_그린다() {
+    let context = Context::default();
+    let mut cache = Cache::default();
+    let tab = TabId::new();
+    let locale = locale();
+    let message = |key: &str| taide_native_app::presentation::message(&locale, key, &[]);
+    let [loading, failed, external, unsupported] = [
+        "common.loading",
+        "preview.pdf.loadFailed",
+        "preview.openExternally",
+        "preview.notSupported",
+    ]
+    .map(message);
+    let statuses = [&loading, &failed, &external, &unsupported];
+
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab);
+    assert!(!spinner);
+    assert!(
+        statuses.iter().all(|status| !texts.contains(status)),
+        "{texts:?}"
+    );
+
+    let request = cache.begin(&tab, "synthetic.pdf", MAX_SIDE).unwrap();
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab);
+    assert!(!spinner && !texts.contains(&loading), "{texts:?}");
+    cache.source_ready(&request);
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab);
+    assert!(spinner);
+    assert!(texts.contains(&loading), "{texts:?}");
+    assert!(!texts.contains(&failed) && !texts.contains(&external));
+
+    cache.accept(&context, request, Ok(page(2)), 0);
+    let (texts, spinner) = status_frame(&context, &mut cache, &tab);
+    assert!(!spinner);
+    assert!(
+        statuses.iter().all(|status| !texts.contains(status)),
+        "{texts:?}"
+    );
+
+    for (result, shown) in [
+        (
+            Failure::Decode(AppError::InvalidArgument("malformed".into())),
+            &failed,
+        ),
+        (
+            Failure::Read(AppError::Forbidden("denied".into())),
+            &unsupported,
+        ),
+    ] {
+        cache.invalidate("synthetic.pdf");
+        let request = cache.begin(&tab, "synthetic.pdf", MAX_SIDE).unwrap();
+        cache.accept(&context, request, Err(result), 0);
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab);
+        assert!(!spinner);
+        assert!(
+            texts.contains(shown) && texts.contains(&external),
+            "{texts:?}"
+        );
+        assert!(!texts.contains(&loading));
+    }
+}
+
+#[test]
+fn pdf_surface는_외부수정_재읽기중_이전쪽을_두고_새소스부터_로딩을_거쳐_첫쪽_초기배율로_간다() {
+    let context = Context::default();
+    let mut cache = Cache::default();
+    let locale = locale();
+    let message = |key: &str, arguments: &[(&str, &str)]| {
+        taide_native_app::presentation::message(&locale, key, arguments)
+    };
+    let loading = message("common.loading", &[]);
+    let old_page = message(
+        "preview.pdf.pageIndicator",
+        &[("current", "2"), ("total", "3")],
+    );
+    let new_page = message(
+        "preview.pdf.pageIndicator",
+        &[("current", "1"), ("total", "1")],
+    );
+    let moved = Selection {
+        page: 2,
+        zoom: INITIAL_ZOOM + 1,
+    };
+    let invalidations: [fn(&mut Cache); 2] = [
+        |cache| cache.invalidate("synthetic.pdf"),
+        Cache::invalidate_all,
+    ];
+    for invalidate in invalidations {
+        let tab = TabId::new();
+        let request = cache.begin(&tab, "synthetic.pdf", MAX_SIDE).unwrap();
+        cache.source_ready(&request);
+        cache.accept(&context, request, Ok(page(3)), 0);
+        assert!(cache.change(&tab, moved));
+        let request = cache.begin(&tab, "synthetic.pdf", MAX_SIDE).unwrap();
+        cache.source_ready(&request);
+        cache.accept(&context, request, Ok(page(3)), 0);
+        let shown = cache.texture(&tab).unwrap().id();
+
+        invalidate(&mut cache);
+        let reload = cache.begin(&tab, "synthetic.pdf", MAX_SIDE).unwrap();
+        assert_eq!((reload.page, reload.zoom), (1, INITIAL_ZOOM));
+        assert!(reload.snapshot.is_none());
+        surface(&context, &mut cache, &tab, Vec::new());
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab);
+        assert!(!spinner && !texts.contains(&loading), "{texts:?}");
+        assert!(texts.contains(&old_page), "{texts:?}");
+        assert_eq!(cache.texture(&tab).unwrap().id(), shown);
+        assert_eq!(cache.selection(&tab), Some(moved));
+
+        cache.source_ready(&reload);
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab);
+        assert!(spinner && texts.contains(&loading), "{texts:?}");
+        assert!(!texts.contains(&old_page));
+        assert!(cache.texture(&tab).is_none());
+
+        cache.accept(&context, reload, Ok(page(1)), 0);
+        surface(&context, &mut cache, &tab, Vec::new());
+        let (texts, spinner) = status_frame(&context, &mut cache, &tab);
+        assert!(!spinner && !texts.contains(&loading), "{texts:?}");
+        assert!(texts.contains(&new_page), "{texts:?}");
+        assert_ne!(cache.texture(&tab).unwrap().id(), shown);
+        assert_eq!(cache.selection(&tab), Some(Selection::default()));
+    }
 }
 
 #[test]
@@ -581,7 +776,8 @@ fn pdf_control의_키보드_페이지_zoom_상한과_실패단계_및_cache_admi
     cache.cancelled(&next);
     cache.invalidate("synthetic.pdf");
     cache.source_ready(&next);
-    assert!(!cache.has_source(&tab));
+    assert!(matches!(cache.error(&tab), Some(Failure::Decode(_))));
+    assert!(cache.begin(&tab, "synthetic.pdf", MAX_SIDE).is_some());
     cache.reconcile(&HashMap::new());
     assert!(cache.selection(&tab).is_none());
 }

@@ -1863,14 +1863,20 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
         let entry = self.projects.iter().find(|entry| &entry.id == project);
         let is_unavailable = entry.is_some_and(|entry| entry.root_missing)
             || self.explorer_inputs.tree_failures.contains(project);
-        let page = self.trees.get(project).filter(|_| !is_unavailable);
-        if page.is_none() && !is_unavailable {
-            if !self.tree_loading.contains(project) {
-                *is_tree_requested = true;
+        let loading_page = TreeRowPage {
+            rows: Vec::new(),
+            total: 0,
+        };
+        let page = match self.trees.get(project) {
+            _ if is_unavailable => None,
+            Some(page) => Some(page),
+            None => {
+                if !self.tree_loading.contains(project) {
+                    *is_tree_requested = true;
+                }
+                Some(&loading_page)
             }
-            ui.spinner();
-            return;
-        }
+        };
         let explorer = explorer.get_or_insert_with(Default::default);
         if let Some(entry) = entry {
             explorer.root = Some(entry.root.clone());

@@ -254,3 +254,49 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
     });
     assert!(decode(b"not an image", MAX_SIDE).is_err());
 }
+
+#[test]
+fn 이미지_미리보기는_뷰포트보다_큰_이미지를_패딩_16_안에_비율대로_줄여_가운데에_두고_작은_이미지는_키우지_않는다()
+ {
+    const PADDING: f32 = 16.0;
+    const WIDE: [usize; 2] = [136, 34];
+    const TALL: [usize; 2] = [24, 96];
+    const SMALL: [usize; 2] = [20, 10];
+    const WIDE_FIT: egui::Vec2 = egui::vec2(68.0, 17.0);
+    const TALL_FIT: egui::Vec2 = egui::vec2(12.0, 48.0);
+    const SMALL_FIT: egui::Vec2 = egui::vec2(20.0, 10.0);
+    let context = Context::default();
+    let viewport = egui::vec2(WIDTH, HEIGHT);
+    for (size, expected) in [(WIDE, WIDE_FIT), (TALL, TALL_FIT), (SMALL, SMALL_FIT)] {
+        let texture = context.load_texture(
+            format!("synthetic-{}x{}", size[0], size[1]),
+            egui::ColorImage::filled(size, egui::Color32::RED),
+            egui::TextureOptions::default(),
+        );
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, viewport)),
+                ..Default::default()
+            },
+            |ui| {
+                show_image(ui, &texture, "synthetic.png");
+            },
+        );
+        output.textures_delta.clear();
+        let painted = output
+            .shapes
+            .iter()
+            .find(|shape| shape.shape.texture_id() == texture.id())
+            .map(|shape| shape.shape.visual_bounding_rect())
+            .expect("preview texture must be painted");
+        assert_eq!(painted.size(), expected, "{size:?}");
+        assert_eq!(painted.center(), egui::pos2(WIDTH / 2.0, HEIGHT / 2.0));
+        assert!(
+            painted.left() >= PADDING
+                && painted.top() >= PADDING
+                && painted.right() <= WIDTH - PADDING
+                && painted.bottom() <= HEIGHT - PADDING,
+            "{size:?} {painted:?}"
+        );
+    }
+}

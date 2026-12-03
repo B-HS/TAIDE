@@ -3110,3 +3110,218 @@ fn 행_메뉴는_원본_구분선_구조로_터미널에서_열기와_폴더에�
         vec![Action::OpenInTerminal(page.rows[0].clone())]
     );
 }
+
+fn painted_frame(
+    context: &Context,
+    explorer: &mut Explorer,
+    project: &ProjectId,
+    page: &TreeRowPage,
+    events: Vec<Event>,
+) -> (Output, Vec<egui::epaint::ClippedShape>) {
+    let mut result = None;
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(WIDTH, HEIGHT))),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            result = Some(explorer.show(ui, project, page, &locale()));
+        },
+    );
+    output.textures_delta.clear();
+    (result.unwrap(), output.shapes)
+}
+
+#[test]
+fn 탐색기_header는_프로젝트명을_대문자로_그리고_toolbar는_hover나_focus일_때만_보인다() {
+    const TOOLBAR_SETTLE_FRAMES: usize = 12;
+    const PROJECT_NAME: &str = "alpha Straße";
+    const UPPERCASE_PROJECT_NAME: &str = "ALPHA STRASSE";
+    const UPPERCASE_FALLBACK: &str = "EXPLORER";
+    let context = Context::default();
+    let project = ProjectId::new();
+    let page = page();
+    let mut explorer = Explorer::default();
+    let has_text = |shapes: &[egui::epaint::ClippedShape], wanted: &str| {
+        shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == wanted)
+        })
+    };
+    let painted_toolbar = |output: &Output, shapes: &[egui::epaint::ClippedShape]| {
+        shapes
+            .iter()
+            .filter(|clipped| {
+                !matches!(clipped.shape, egui::Shape::Noop)
+                    && output.toolbar.values().any(|button| {
+                        button
+                            .rect
+                            .contains_rect(clipped.shape.visual_bounding_rect())
+                    })
+            })
+            .count()
+    };
+    let settle = |explorer: &mut Explorer, events: Vec<Event>| {
+        let mut result = painted_frame(&context, explorer, &project, &page, events);
+        for _ in 0..TOOLBAR_SETTLE_FRAMES {
+            result = painted_frame(&context, explorer, &project, &page, Vec::new());
+        }
+        result
+    };
+
+    let (output, shapes) = settle(&mut explorer, Vec::new());
+    assert!(has_text(&shapes, UPPERCASE_FALLBACK));
+    assert_eq!(output.toolbar.len(), 4);
+    assert_eq!(painted_toolbar(&output, &shapes), 0);
+
+    explorer.title = Some(PROJECT_NAME.into());
+    let row = output.rows[&page.rows[0].path].rect.center();
+    let (output, shapes) = settle(&mut explorer, vec![Event::PointerMoved(row)]);
+    assert!(has_text(&shapes, UPPERCASE_PROJECT_NAME));
+    assert!(!has_text(&shapes, PROJECT_NAME));
+    assert!(painted_toolbar(&output, &shapes) > 0);
+
+    let (output, shapes) = settle(&mut explorer, vec![Event::PointerGone]);
+    assert_eq!(painted_toolbar(&output, &shapes), 0);
+
+    context.memory_mut(|memory| {
+        memory.request_focus(egui::Id::new(("native-tree-focus", &project)));
+    });
+    let (output, shapes) = settle(&mut explorer, Vec::new());
+    assert!(painted_toolbar(&output, &shapes) > 0);
+}
+
+#[test]
+fn 탐색기_가상_스크롤은_보이는_행만_그리고_스크롤한_위치의_행으로_바꿔_그린다() {
+    const MANY_ROWS: usize = 200;
+    const SCROLLED_ROWS: f32 = 100.0;
+    const SCROLL_SETTLE_FRAMES: usize = 30;
+    let context = Context::default();
+    let project = ProjectId::new();
+    let page = TreeRowPage {
+        total: u32::try_from(MANY_ROWS).unwrap(),
+        rows: (0..MANY_ROWS)
+            .map(|index| TreeRow {
+                path: format!("/synthetic/file-{index}.txt"),
+                name: format!("file-{index}.txt"),
+                kind: TreeEntryKind::File,
+                depth: 0,
+                expanded: false,
+                has_children: false,
+            })
+            .collect(),
+    };
+    let window = ((HEIGHT - SOURCE_HEADER_HEIGHT) / SOURCE_ROW_HEIGHT).ceil() as usize + 2;
+    let rendered = |output: &Output| {
+        let mut indices = page
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| output.rows.contains_key(&row.path))
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        indices.sort_unstable();
+        indices
+    };
+    let assert_window = |output: &Output| {
+        let indices = rendered(output);
+        assert!(
+            !indices.is_empty() && indices.len() <= window,
+            "{indices:?}"
+        );
+        assert!(indices.windows(2).all(|pair| pair[1] == pair[0] + 1));
+        let rects = indices
+            .iter()
+            .map(|index| output.rows[&page.rows[*index].path].rect)
+            .collect::<Vec<_>>();
+        for (index, rect) in indices.iter().zip(&rects) {
+            assert!(
+                rect.bottom() > SOURCE_HEADER_HEIGHT - SOURCE_ROW_HEIGHT
+                    && rect.top() < HEIGHT + SOURCE_ROW_HEIGHT,
+                "row {index} at {rect:?} is beyond the one overscan row of the list viewport"
+            );
+        }
+        for edge in [
+            SOURCE_HEADER_HEIGHT + ROW_EDGE_OFFSET,
+            HEIGHT - ROW_EDGE_OFFSET,
+        ] {
+            assert!(
+                rects
+                    .iter()
+                    .any(|rect| rect.top() <= edge && edge < rect.bottom()),
+                "no rendered row covers y={edge}: {rects:?}"
+            );
+        }
+        indices
+    };
+    let mut explorer = Explorer::default();
+    let first = frame(&context, &mut explorer, &project, &page, Vec::new());
+    assert_eq!(assert_window(&first)[0], 0);
+
+    frame(
+        &context,
+        &mut explorer,
+        &project,
+        &page,
+        vec![
+            Event::PointerMoved(pos2(WIDTH / 2.0, HEIGHT / 2.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -SCROLLED_ROWS * SOURCE_ROW_HEIGHT),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            },
+        ],
+    );
+    let mut scrolled = frame(&context, &mut explorer, &project, &page, Vec::new());
+    for _ in 0..SCROLL_SETTLE_FRAMES {
+        scrolled = frame(&context, &mut explorer, &project, &page, Vec::new());
+    }
+    let indices = assert_window(&scrolled);
+    assert!(
+        (SCROLLED_ROWS as usize - 1..=SCROLLED_ROWS as usize).contains(&indices[0]),
+        "{indices:?}"
+    );
+    assert!(!scrolled.rows.contains_key(&page.rows[0].path));
+    assert!(!scrolled.rows.contains_key(&page.rows[MANY_ROWS - 1].path));
+}
+
+#[test]
+fn 탐색기_폴더_행_클릭은_접힌_폴더를_펼치고_펼친_폴더를_접으며_수정키_클릭은_선택만_바꾼다() {
+    let project = ProjectId::new();
+    let row = |name: &str, kind, depth, expanded| TreeRow {
+        path: format!("/synthetic/{name}"),
+        name: name.rsplit('/').next().unwrap().into(),
+        kind,
+        depth,
+        expanded,
+        has_children: kind == TreeEntryKind::Directory,
+    };
+    let page = TreeRowPage {
+        total: 4,
+        rows: vec![
+            row("src", TreeEntryKind::Directory, 0, false),
+            row("lib", TreeEntryKind::Directory, 0, true),
+            row("lib/a.rs", TreeEntryKind::File, 1, false),
+            row("top.txt", TreeEntryKind::File, 0, false),
+        ],
+    };
+    for (index, modifiers, toggles) in [
+        (0, Modifiers::NONE, true),
+        (1, Modifiers::NONE, true),
+        (0, Modifiers::SHIFT, false),
+        (1, Modifiers::COMMAND, false),
+        (0, Modifiers::CTRL, false),
+    ] {
+        let context = Context::default();
+        let mut explorer = Explorer::default();
+        let output = selection_click(&context, &mut explorer, &project, &page, index, modifiers);
+        let expected = if toggles {
+            vec![Action::Toggle(page.rows[index].path.clone())]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(output.actions, expected, "{index} {modifiers:?}");
+        assert_selected(&explorer, &page, &[index]);
+    }
+}

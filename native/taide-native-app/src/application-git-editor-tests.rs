@@ -982,3 +982,59 @@ fn 실제_app_충돌_비교_대화상자의_숨긴_영역_막대는_가상_문�
         "충돌 비교의 숨김 막대가 outer 심볼을 잇습니다: {labels:?}"
     );
 }
+
+#[test]
+fn 실제_app_파일_편집기의_monaco_file_history_명령과_우클릭_file_history는_그_창에_그_파일의_이력을_연다()
+ {
+    let mut workspace = Workspace::new("editor-history", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("a.txt", COMMITTED)]);
+    std::fs::write(root.join("a.txt"), BLAME_SECOND).unwrap();
+    workspace.git(0, &["commit", "-q", "-am", SECOND_SUMMARY]);
+    let context = launch_editor(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let path = real(&root.join("a.txt"));
+    let window = egui::ViewportId::ROOT;
+    let is_history_of = |application: &NativeApplication, output: &egui::FullOutput| {
+        application
+            .git_state
+            .histories
+            .get(window)
+            .is_some_and(|panel| panel.path == path)
+            && has(output, |text| text == SECOND_SUMMARY)
+            && has(output, |text| text == SUMMARY)
+    };
+
+    open_file(application, &context, &project, &path, "b3");
+    let (pane, _) = active(application, &project);
+    until(application, &context, "git editor", |application, _| {
+        application.git_state.editors.get(&pane).is_some()
+    });
+    assert!(application.git_state.histories.get(window).is_none());
+    run(application, &context, "monaco.taide.openFileHistory");
+    until(application, &context, "command history", is_history_of);
+
+    let close = text(application, "common.close");
+    for phase in ["focus tooltip dismissed", "escape closes"] {
+        if application.git_state.histories.get(window).is_none() {
+            break;
+        }
+        frame(
+            application,
+            &context,
+            key(egui::Key::Escape, egui::Modifiers::NONE),
+        );
+        until(application, &context, phase, |application, output| {
+            application.git_state.histories.get(window).is_none()
+                || !has(output, |text| text == close)
+        });
+    }
+    until(application, &context, "history closed", |application, _| {
+        application.git_state.histories.get(window).is_none()
+    });
+    let view = view(application, &project);
+    let label = text(application, "git.fileHistory");
+    menu_action(application, &context, view, &label);
+    until(application, &context, "menu history", is_history_of);
+}

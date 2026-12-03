@@ -614,8 +614,54 @@ fn 실제_app_pdf_미리보기는_외부_수정_뒤_새_쪽수로_다시_읽고_
             .expect("pdf-preview.tsx ScrollContainer");
     assert_eq!(orientation, taide_native_ui::ui_scroll::Orientation::Both);
     assert!(body().contains_rect(viewport), "{viewport:?}");
+    let first = application
+        .preview_state
+        .pdf_previews
+        .texture(&tab)
+        .unwrap()
+        .id();
+    let moved = crate::preview_pdf::Selection {
+        page: 2,
+        zoom: crate::preview_pdf::INITIAL_ZOOM + 1,
+    };
+    assert!(application.preview_state.pdf_previews.change(&tab, moved));
+    wait(
+        application,
+        &context,
+        "second page",
+        |application, output| {
+            application
+                .preview_state
+                .pdf_previews
+                .texture(&tab)
+                .is_some_and(|texture| {
+                    texture.id() != first && texture_meshes(output, texture.id()) > 0
+                })
+        },
+    );
+    let shown = application
+        .preview_state
+        .pdf_previews
+        .texture(&tab)
+        .unwrap()
+        .id();
+    let retained = application.preview_state.pdf_previews.retained_bytes();
     std::fs::write(root.join(PDF_FILE), &three).unwrap();
     record_change(application, &project, FsChangeKind::Modified, &path);
+    let output = step(application, &context, Vec::new());
+    assert_eq!(
+        application.preview_state.pdf_previews.retained_bytes(),
+        retained - one.len()
+    );
+    assert!(texture_meshes(&output, shown) > 0);
+    assert_eq!(
+        application.preview_state.pdf_previews.total_pages(&tab),
+        Some(2)
+    );
+    assert_eq!(
+        application.preview_state.pdf_previews.selection(&tab),
+        Some(moved)
+    );
     wait(application, &context, "external pages", |application, _| {
         application.preview_state.pdf_previews.total_pages(&tab) == Some(3)
             && application

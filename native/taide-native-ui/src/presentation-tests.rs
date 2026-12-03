@@ -143,3 +143,58 @@ fn apply_text_styles는_모든_테마_style의_body를_원본_본문_13px_비례
         FontId::proportional(CSS_BODY_SIZE)
     );
 }
+
+const EDITOR_BASE_TOKENS: [(&str, &str); 11] = [
+    ("editor.background", "#010203"),
+    ("editor.foreground", "#111213"),
+    ("editor.selection", "#212223"),
+    ("editor.inactiveSelection", "#313233"),
+    ("editor.cursor", "#414243"),
+    ("editor.lineHighlight", "#515253"),
+    ("editor.lineNumber", "#616263"),
+    ("editor.lineNumberActive", "#717273"),
+    ("editor.whitespace", "#818283"),
+    ("scrollbar.thumb", "#919293"),
+    ("scrollbar.thumbHover", "#a1a2a3"),
+];
+
+fn editor_base_color(token: &str) -> Color32 {
+    let (_, value) = EDITOR_BASE_TOKENS
+        .iter()
+        .find(|(key, _)| *key == token)
+        .unwrap();
+    parse_color(value, token).unwrap()
+}
+
+#[test]
+fn 편집기_기본_색은_원본_monaco_theme_매핑의_토큰에서_읽는다() {
+    let theme = synthetic_theme(EDITOR_BASE_TOKENS);
+    let appearance = editor_appearance(&theme, &Settings::default()).unwrap();
+    assert_eq!(
+        [
+            appearance.background,
+            appearance.foreground,
+            appearance.selection,
+            appearance.cursor,
+            appearance.current_line,
+            appearance.muted,
+        ],
+        [
+            "editor.background",
+            "editor.foreground",
+            "editor.selection",
+            "editor.cursor",
+            "editor.lineHighlight",
+            "editor.lineNumber",
+        ]
+        .map(editor_base_color)
+    );
+    #[cfg(feature = "native-host")]
+    {
+        let display = editor_display_colors(&theme).unwrap();
+        assert_eq!(
+            [display.inactive_selection, display.active_line_number],
+            ["editor.inactiveSelection", "editor.lineNumberActive"].map(editor_base_color)
+        );
+    }
+}

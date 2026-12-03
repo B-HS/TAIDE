@@ -30,6 +30,8 @@ const JSON_EDITED: &str = "{\n\"name\": \"BETA\",\n\"version\": 1\n}\n";
 const JSON_UNCHANGED_LINE: &str = "\"version\": 1";
 const JSON_EDITED_LINE: &str = "\"name\": \"BETA\",";
 const JSON_SERVICE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+const RENAME_COMMITTED: &str = "kappa\nlambda\nmu\n";
+const RENAME_EDITED: &str = "kappa\nLAMBDA\nmu\n";
 const MARKUP_DIFFS: [(&str, &str, &str, &str); 2] = [
     (
         "style.css",
@@ -1514,5 +1516,103 @@ fn 실제_app_ts_diff_탭의_숨긴_영역_막대는_가상_문서의_내장_ts_
             .diagnostic_documents()
             .is_empty(),
         "가상 문서는 내장 진단 대상이 아닙니다"
+    );
+}
+
+#[test]
+fn 실제_app_개명_diff_탭은_before_path의_원래_경로_blob을_원본으로_읽고_그_경로의_파일_변경에_다시_읽는다()
+ {
+    let mut workspace = Workspace::new("diff-rename", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("old.txt", RENAME_COMMITTED)]);
+    std::fs::rename(root.join("old.txt"), root.join("new.txt")).unwrap();
+    std::fs::write(root.join("new.txt"), RENAME_EDITED).unwrap();
+    let context = launch_diff(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let (path, before) = (real(&root.join("new.txt")), real(&root.join("old.txt")));
+    let renamed = |staged: bool| TabKind::Diff {
+        path: path.clone(),
+        staged,
+        compare_with: None,
+        rev: None,
+        parent_rev: None,
+        before_path: Some(before.clone()),
+    };
+    let key = |staged: bool| Key::Diff {
+        path: path.clone(),
+        staged,
+        before_path: Some(before.clone()),
+    };
+    let read = |application: &NativeApplication, staged: bool| {
+        application
+            .git_state
+            .cache
+            .diff(&project, &key(staged))
+            .and_then(Result::ok)
+            .map(|diff| {
+                (
+                    diff.sides.original.clone(),
+                    diff.sides.modified.clone(),
+                    diff.hunks.len(),
+                )
+            })
+    };
+    let expected = Some((RENAME_COMMITTED.to_owned(), RENAME_EDITED.to_owned(), 1));
+
+    open(application, &context, &project, renamed(false));
+    let output = until(application, &context, "workdir rename diff", |_, output| {
+        has_text(output, "lambda") && has_text(output, "LAMBDA")
+    });
+    assert_eq!(
+        read(application, false),
+        expected,
+        "작업 트리 쪽 원본은 원래 경로의 index blob입니다"
+    );
+    assert_eq!(text_shapes(&output, "kappa").count(), 2, "좌우 두 편집기");
+    assert_eq!(virtual_documents(application), 2);
+
+    let fetched = application
+        .git_state
+        .cache
+        .fetched_at(&project, &key(false));
+    application.services.events.publish(AppEvent::FsChanged {
+        project_id: project.clone(),
+        change: FsChange {
+            kind: FsChangeKind::Removed,
+            paths: vec![before.clone()],
+            from_app: false,
+        },
+    });
+    until(
+        application,
+        &context,
+        "before path re-read",
+        |application, _| {
+            application
+                .git_state
+                .cache
+                .fetched_at(&project, &key(false))
+                .is_some_and(|at| Some(at) != fetched)
+        },
+    );
+
+    workspace.git(0, &["add", "-A"]);
+    let application = workspace.fixture.application.as_mut().unwrap();
+    open(application, &context, &project, renamed(true));
+    until(
+        application,
+        &context,
+        "staged rename diff",
+        |application, output| {
+            read(application, true).is_some()
+                && has_text(output, "lambda")
+                && has_text(output, "LAMBDA")
+        },
+    );
+    assert_eq!(
+        read(application, true),
+        expected,
+        "staged 쪽 원본은 원래 경로의 HEAD blob입니다"
     );
 }

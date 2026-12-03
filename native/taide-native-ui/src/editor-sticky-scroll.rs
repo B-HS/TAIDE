@@ -564,6 +564,8 @@ pub(crate) fn paint(
             decorations: &decorations,
             gutter_backgrounds: &[],
             line_end_fills: &[],
+            selection: appearance.selection,
+            active_line_number: appearance.muted,
         };
         layers.row_content(
             &row,

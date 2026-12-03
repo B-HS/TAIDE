@@ -4219,6 +4219,23 @@ impl NativeEditor {
                     });
                 }
                 let text_painter = painter.with_clip_rect(text_rect);
+                #[cfg(feature = "native-host")]
+                let (selection_color, active_line_number) = presentation.options.colors.map_or(
+                    (appearance.selection, appearance.muted),
+                    |colors| {
+                        (
+                            if focused && ui.is_enabled() {
+                                appearance.selection
+                            } else {
+                                colors.inactive_selection
+                            },
+                            colors.active_line_number,
+                        )
+                    },
+                );
+                #[cfg(not(feature = "native-host"))]
+                let (selection_color, active_line_number) =
+                    (appearance.selection, appearance.muted);
                 let layers = Layers {
                     painter: &painter,
                     text_painter: &text_painter,
@@ -4235,6 +4252,8 @@ impl NativeEditor {
                     line_end_fills: &extras.line_end_fills,
                     #[cfg(not(feature = "native-host"))]
                     line_end_fills: &[],
+                    selection: selection_color,
+                    active_line_number,
                 };
                 let primary = state.selection.selections[state.selection.primary];
                 #[cfg(feature = "native-host")]
@@ -5661,7 +5680,7 @@ impl NativeEditor {
                 modifiers,
                 ..
             } => {
-                let action = match command_action(*key, *modifiers) {
+                let action = match command_action(*key, *modifiers, context.is_mac) {
                     Some(action) => action,
                     None if current.composition.is_some() => return Ok(false),
                     None => match key_action(*key, *modifiers, context) {
@@ -5773,7 +5792,7 @@ impl NativeEditor {
     }
 }
 
-fn command_action(key: Key, modifiers: Modifiers) -> Option<KeyAction> {
+fn command_action(key: Key, modifiers: Modifiers, is_mac: bool) -> Option<KeyAction> {
     if !modifiers.command {
         return None;
     }
@@ -5781,7 +5800,7 @@ fn command_action(key: Key, modifiers: Modifiers) -> Option<KeyAction> {
         Key::A => KeyAction::SelectAll,
         Key::Z if modifiers.shift => KeyAction::Redo,
         Key::Z => KeyAction::Undo,
-        Key::Y => KeyAction::Redo,
+        Key::Y if !is_mac => KeyAction::Redo,
         Key::Home => KeyAction::Move(Motion::DocumentStart),
         Key::End => KeyAction::Move(Motion::DocumentEnd),
         _ => return None,
