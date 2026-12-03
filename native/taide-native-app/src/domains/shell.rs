@@ -131,6 +131,7 @@ pub(crate) struct State {
     pub(crate) notifications: crate::native_notifications::Tracker,
     pub(crate) ide_sync: crate::ide_sync::State,
     pub(crate) main_window_zoomed: Option<bool>,
+    pub(crate) project_path_picker: crate::file_dialogs::ProjectPathPicker,
 }
 
 pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Option<HostReply> {
@@ -779,9 +780,10 @@ impl NativeApplication {
             }
             ShellIntent::OpenProjectByPath => self.shell_state.open_path_dialog.open(),
             ShellIntent::OpenFolder => {
-                if let Some(path) =
-                    crate::file_dialogs::parented(rfd::FileDialog::new(), frame).pick_folder()
-                {
+                if let Some(path) = (self.shell_state.project_path_picker)(
+                    frame,
+                    crate::file_dialogs::ProjectPathRequest::Folder,
+                ) {
                     match path.into_os_string().into_string() {
                         Ok(path) => {
                             self.submit(HostCommand::Shell(Command::OpenProject(path)));
@@ -801,11 +803,20 @@ impl NativeApplication {
                     .get(&project)
                     .map(|project| project.root.clone());
                 if let Some(root) = root
-                    && let Some(path) = crate::file_dialogs::parented(rfd::FileDialog::new(), frame)
-                        .set_directory(root)
-                        .pick_file()
+                    && let Some(path) = (self.shell_state.project_path_picker)(
+                        frame,
+                        crate::file_dialogs::ProjectPathRequest::File {
+                            directory: root.clone(),
+                        },
+                    )
                 {
                     match path.into_os_string().into_string() {
+                        Ok(path) if !crate::external_open::is_within_root(&path, &root) => {
+                            self.toasts.error(
+                                presentation::message(&self.locale, "app.openFileOutsideRoot", &[]),
+                                Instant::now(),
+                            );
+                        }
                         Ok(path) => {
                             self.submit(HostCommand::Editor(
                                 crate::domains::editor::Command::OpenFileTab {
@@ -1749,3 +1760,6 @@ mod ipc_sync_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-notifications-tests.rs"]
 pub(in crate::application) mod notifications_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-shell-layout-tests.rs"]
+mod shell_layout_tests;

@@ -2554,3 +2554,115 @@ fn 실제_app_보조_창_저장_단축키는_그_창_탭을_저장하고_untitle
     });
     assert_eq!(*asked.lock().unwrap(), vec![viewport]);
 }
+
+#[test]
+fn 실제_app_보조_창_닫힘은_debounce_전에_그_창_문서만_mirror하고_메인_창_문서는_기다린다() {
+    const MIRROR_DEBOUNCE_HOLD: Duration = Duration::from_secs(60);
+    const WINDOW_DRAFT: &str = "window draft ";
+    const QUIET_FRAMES: usize = 8;
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir().join(format!(
+            "taide-native-auxiliary-window-flush-{}",
+            ProjectId::new()
+        )),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join("alpha");
+    for directory in [&data, &root] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let root = root.canonicalize().unwrap();
+    for name in ["main.txt", "notes.txt"] {
+        std::fs::write(root.join(name), "synthetic\n").unwrap();
+    }
+    let main_tab = file_tab(&root.join("main.txt"));
+    let notes_tab = file_tab(&root.join("notes.txt"));
+    let project = ProjectId::new();
+    let slot = ShellSlotId::new();
+    let state = isolated_state(data);
+    insert_project(&state, &project, &root, "alpha", false);
+    {
+        let mut layouts = state.layouts.write();
+        let layout = layouts.get_mut(&project).unwrap();
+        let pane = PaneId::new();
+        layout.root = PaneNode::Leaf {
+            id: pane.clone(),
+            tabs: vec![main_tab.clone()],
+            active: Some(main_tab.id.clone()),
+        };
+        layout.focused_pane = pane;
+        layout.auxiliary_windows = vec![auxiliary_window(FIRST_SLOT, &notes_tab)];
+    }
+    {
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&project, &root, "alpha")];
+        session.active_project = Some(project.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: project.clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    let viewports = install_viewports(&context);
+    let application = fixture.application.as_mut().unwrap();
+    let viewport = viewport_of(application, &project, FIRST_SLOT);
+    let held = Instant::now() + MIRROR_DEBOUNCE_HOLD;
+    let mut drafts = Vec::new();
+    for tab in [&main_tab, &notes_tab] {
+        let TabKind::File { path } = &tab.kind else {
+            panic!("both windows show file tabs");
+        };
+        step_until(application, &context, "editor view", |application, _| {
+            application.files.contains_key(path)
+                && application
+                    .store
+                    .views()
+                    .for_document(application.files[path].id)
+                    .any(|view| view.key.tab == tab.id)
+        });
+        let view = super::inlay_hints_tests::body_view(application, path, &tab.id);
+        taide_native_editor::editing::replace_selections(
+            &mut application.store,
+            view,
+            WINDOW_DRAFT,
+            None,
+        )
+        .unwrap();
+        let document = application.files[path].id;
+        let snapshot = application.store.documents().snapshot(document).unwrap();
+        application
+            .persistence
+            .changed(document, snapshot.revision, held, true, Duration::ZERO);
+        drafts.push((path.clone(), snapshot.rope.to_string()));
+    }
+    let [(main, _), (notes, notes_draft)] = drafts.as_slice() else {
+        panic!("two drafts");
+    };
+    let mirrors = |application: &NativeApplication| {
+        taide_file::service::list_mirrors(&application.services.state.paths, &project).unwrap()
+    };
+
+    viewports.borrow_mut().close.insert(viewport);
+    step_until(
+        application,
+        &context,
+        "closing window mirror",
+        |application, _| {
+            mirrors(application)
+                .iter()
+                .any(|mirror| &mirror.path == notes && &mirror.content == notes_draft)
+        },
+    );
+    for _ in 0..QUIET_FRAMES {
+        step(application, &context, Vec::new());
+    }
+    assert!(!is_window_open(application, &project, FIRST_SLOT));
+    assert!(
+        mirrors(application)
+            .iter()
+            .all(|mirror| &mirror.path != main),
+        "the main window is not the one closing"
+    );
+}

@@ -72,6 +72,10 @@ const AGENT_WORKING: Color32 = Color32::from_rgb(10, 200, 10);
 const AGENT_AWAITING: Color32 = Color32::from_rgb(200, 200, 10);
 const AGENT_IDLE: Color32 = Color32::from_rgb(10, 10, 200);
 const AGENT_UNKNOWN: Color32 = Color32::from_rgb(90, 90, 90);
+const TAB_ACTIVE_TEXT: Color32 = Color32::from_rgb(201, 202, 203);
+const TAB_INACTIVE_TEXT: Color32 = Color32::from_rgb(101, 102, 103);
+const TAB_PREVIEW_TEXT: Color32 = Color32::from_rgb(151, 152, 153);
+const TAB_DIRTY_DOT: Color32 = Color32::from_rgb(249, 226, 175);
 const LANE_RED: u8 = 240;
 const RAIL_GLYPH_ICON_SIDE: f32 = 20.0;
 const RAIL_BUTTON_SIDE: f32 = 40.0;
@@ -156,6 +160,7 @@ struct Surfaces {
     is_rail_icon_panicking: bool,
     is_rail_tooltip_panicking: bool,
     rail_icon_passes: Vec<usize>,
+    is_explorer_filling: bool,
 }
 
 enum ExplorerRecord {
@@ -267,6 +272,9 @@ impl ExplorerSearchSurfaces for Surfaces {
                     ui.max_rect(),
                 ));
                 ui.label("test-only explorer");
+                if self.is_explorer_filling {
+                    ui.allocate_space(ui.available_size());
+                }
                 if self.panicking_explorer.as_ref() == Some(slot) {
                     panic!("synthetic sidebar panel panic");
                 }
@@ -437,6 +445,10 @@ fn shell(scope: WindowScope) -> NativeShell {
             active_tab: COLOR,
             inactive_tab: COLOR,
             active_indicator: COLOR,
+            active_tab_foreground: TAB_ACTIVE_TEXT,
+            inactive_tab_foreground: TAB_INACTIVE_TEXT,
+            preview_tab_foreground: TAB_PREVIEW_TEXT,
+            dirty_dot: TAB_DIRTY_DOT,
             editor_background: COLOR,
             editor_foreground: COLOR,
             drop_target: DROP_TARGET,
@@ -600,6 +612,61 @@ fn 실제_레이아웃_렌더는_두_프로젝트와_zen_보조창_범위를_분
     assert_eq!(auxiliary.panes[0].2, expected_tab);
     assert!(auxiliary.explorers.is_empty());
     assert!(auxiliary.status_projects.is_empty());
+}
+
+#[test]
+fn zen은_rail과_슬롯헤더와_탭바와_탐색기와_다른_슬롯을_숨겨_포커스_편집기가_본문을_채우고_상태바는_설정을_따른다()
+ {
+    let mut snapshot = fixture();
+    let shell = shell(WindowScope::Main);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let rail_labels = ["sidebar.addProjectMenu", "sidebar.settingsAriaLabel"];
+
+    let (normal, output) = frame(&context, &shell, &snapshot, 0.0, Vec::new());
+    for label in rail_labels {
+        assert_eq!(labeled_nodes(&output, label), 1, "{label}");
+    }
+    assert_eq!(labeled_nodes(&output, "shellSlot.close"), 2);
+    assert_eq!(normal.panes.len(), 2);
+    assert_eq!(normal.explorers.len(), 2);
+    for (_, _, _, content) in &normal.panes {
+        assert!(content.left() > PROJECT_RAIL_WIDTH);
+        assert!(content.top() >= TITLE_HEIGHT + SLOT_HEADER_HEIGHT + TAB_HEIGHT);
+    }
+
+    snapshot.shell.window_chrome.zen = true;
+    let body = Rect::from_min_max(
+        pos2(0.0, TITLE_HEIGHT),
+        pos2(WINDOW_SIZE[0], WINDOW_SIZE[1]),
+    );
+    let (zen, output) = frame(&context, &shell, &snapshot, FRAME_SECONDS, Vec::new());
+    for label in rail_labels {
+        assert_eq!(labeled_nodes(&output, label), 0, "{label}");
+    }
+    assert_eq!(labeled_nodes(&output, "shellSlot.close"), 0);
+    assert!(zen.explorers.is_empty());
+    assert!(zen.status_projects.is_empty());
+    let [(project, _, _, content)] = zen.panes.as_slice() else {
+        panic!("only the focused slot is shown: {:?}", zen.panes);
+    };
+    assert_eq!(Some(project), snapshot.focused_project());
+    assert!(
+        (content.min - body.min).length() <= PIXEL_SNAP_TOLERANCE
+            && (content.max - body.max).length() <= PIXEL_SNAP_TOLERANCE,
+        "{content:?} fills {body:?}"
+    );
+
+    snapshot.hide_status_in_zen = false;
+    let (zen, _) = frame(&context, &shell, &snapshot, FRAME_SECONDS * 2.0, Vec::new());
+    assert_eq!(
+        zen.status_projects,
+        vec![snapshot.focused_project().cloned()]
+    );
+    let [(_, _, _, content)] = zen.panes.as_slice() else {
+        panic!("only the focused slot is shown");
+    };
+    assert!((content.bottom() - (body.bottom() - STATUS_HEIGHT)).abs() <= PIXEL_SNAP_TOLERANCE);
 }
 
 #[test]
@@ -1941,6 +2008,85 @@ fn welcome는_최근_프로젝트_root누락_비활성과_조회실패와_단축
 }
 
 #[test]
+fn welcome_탭의_폴더_파일_터미널_버튼은_그_프로젝트와_pane으로_열기를_요청하고_프로젝트없는_welcome은_폴더만_연다()
+ {
+    let (snapshot, project, _) =
+        single_slot_snapshot(vec![synthetic_tab("welcome", TabKind::Welcome)]);
+    let PaneNode::Leaf { id: pane, .. } = &snapshot.layouts[&project].root else {
+        panic!("expected leaf")
+    };
+    let content = WelcomeContent::default();
+    let click = |snapshot: &ShellSnapshot, key: &str| {
+        let context = egui::Context::default();
+        let (_, output) = welcome_frame(&context, snapshot, &content, 0.0, Vec::new());
+        let (position, galley) = text_galley(&output, key).unwrap_or_else(|| panic!("{key}"));
+        welcome_frame(
+            &context,
+            snapshot,
+            &content,
+            FRAME_SECONDS,
+            pointer(
+                galley.rect.translate(position.to_vec2()).center(),
+                egui::PointerButton::Primary,
+            ),
+        )
+        .0
+    };
+
+    let is_open_folder = |intent: &ShellIntent| matches!(intent, ShellIntent::OpenFolder);
+    let is_open_file = |intent: &ShellIntent| {
+        matches!(
+            intent,
+            ShellIntent::OpenFile { project: target, pane: in_pane }
+                if *target == project && in_pane == pane
+        )
+    };
+    let is_new_terminal = |intent: &ShellIntent| {
+        matches!(
+            intent,
+            ShellIntent::TerminalAgent(
+                taide_native_ui::intents::terminal_agent::Intent::NewTerminal {
+                    project: target,
+                    pane: in_pane,
+                }
+            ) if *target == project && in_pane == pane
+        )
+    };
+    for (key, expected) in [
+        (
+            "app.openFolder",
+            &is_open_folder as &dyn Fn(&ShellIntent) -> bool,
+        ),
+        ("app.openFile", &is_open_file),
+        ("keymap.newTerminal", &is_new_terminal),
+    ] {
+        let intents = click(&snapshot, key);
+        assert_eq!(
+            intents.iter().filter(|intent| expected(intent)).count(),
+            1,
+            "{key}: {intents:?}"
+        );
+    }
+
+    let mut empty = fixture();
+    empty.projects.clear();
+    empty.shell.tree = None;
+    empty.shell.focused = None;
+    empty.layouts.clear();
+    assert!(click(&empty, "app.openFolder").iter().any(is_open_folder));
+    for key in ["app.openFile", "keymap.newTerminal"] {
+        let intents = click(&empty, key);
+        assert!(
+            !intents.iter().any(|intent| matches!(
+                intent,
+                ShellIntent::OpenFile { .. } | ShellIntent::TerminalAgent(_)
+            )),
+            "{key}: {intents:?}"
+        );
+    }
+}
+
+#[test]
 fn welcome_단축키_카드는_원본_여백과_제목_아이콘_간격과_2열_grid_간격으로_그린다() {
     const CARD_INSET: f32 = 17.0;
     const TITLE_ROW: f32 = 14.0;
@@ -3145,6 +3291,236 @@ fn rail_추가메뉴는_경로_finder_최근프로젝트와_root누락_비활성
         intents
             .iter()
             .any(|intent| matches!(intent, ShellIntent::OpenProjectByPath))
+    );
+}
+
+#[test]
+fn rail_추가메뉴의_finder와_최근_프로젝트_항목은_폴더_선택과_그_root_열기를_요청한다() {
+    let snapshot = fixture();
+    let gamma = WelcomeRecent {
+        id: ProjectId::new(),
+        name: "gamma".into(),
+        root: "/work/gamma".into(),
+        root_missing: false,
+    };
+    let surfaces = || Surfaces {
+        rail: vec![gamma.clone()],
+        ..Default::default()
+    };
+    let choose = |text: &str| {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let (_, _, output) = rail_frame(&context, &snapshot, surfaces(), 0.0, Vec::new());
+        let (add, _) = access_node(&output, "sidebar.addProjectMenu").expect("add menu button");
+        rail_frame(
+            &context,
+            &snapshot,
+            surfaces(),
+            FRAME_SECONDS,
+            pointer(add.center(), egui::PointerButton::Primary),
+        );
+        let (_, _, output) = rail_frame(
+            &context,
+            &snapshot,
+            surfaces(),
+            FRAME_SECONDS * 2.0,
+            Vec::new(),
+        );
+        let item = welcome_text_rect(&output, text).unwrap_or_else(|| panic!("{text}"));
+        rail_frame(
+            &context,
+            &snapshot,
+            surfaces(),
+            FRAME_SECONDS * 3.0,
+            pointer(item.center(), egui::PointerButton::Primary),
+        )
+        .1
+    };
+
+    let intents = choose("sidebar.openViaFinder");
+    assert!(
+        intents
+            .iter()
+            .any(|intent| matches!(intent, ShellIntent::OpenFolder)),
+        "{intents:?}"
+    );
+    let intents = choose("gamma");
+    assert!(
+        intents.iter().any(|intent| matches!(
+            intent,
+            ShellIntent::SelectRecentProject { project, root }
+                if *project == gamma.id && root == "/work/gamma"
+        )),
+        "{intents:?}"
+    );
+}
+
+#[test]
+fn rail_설정_버튼은_추가메뉴_아래_40px_톱니_아이콘에_오른쪽_tooltip을_달고_클릭하면_설정을_연다() {
+    const SETTINGS_ICON_SIDE: f32 = 20.0;
+    const SETTINGS_LABEL: &str = "sidebar.settingsAriaLabel";
+    let snapshot = fixture();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let (surfaces, _, output) =
+        rail_frame(&context, &snapshot, Surfaces::default(), 0.0, Vec::new());
+    let (button, _) = access_node(&output, SETTINGS_LABEL).expect("a named settings button");
+    assert_eq!(button.size(), vec2(RAIL_BUTTON_SIDE, RAIL_BUTTON_SIDE));
+    assert!(button.right() <= PROJECT_RAIL_WIDTH);
+    let (add, _) = access_node(&output, "sidebar.addProjectMenu").unwrap();
+    assert!(button.top() > add.bottom(), "{button:?} sits below {add:?}");
+    let icons = lucide_rects(&context, &output, Lucide::Settings, SETTINGS_ICON_SIDE);
+    let [icon] = icons.as_slice() else {
+        panic!("one lucide Settings icon: {icons:?}")
+    };
+    assert_eq!(icon.size(), vec2(SETTINGS_ICON_SIDE, SETTINGS_ICON_SIDE));
+    assert!((icon.center() - button.center()).length() <= PIXEL_SNAP_TOLERANCE);
+    assert!(
+        !texts_of(&output).iter().any(|text| text == SETTINGS_LABEL),
+        "the label is the tooltip and the accessible name, not painted text"
+    );
+    let (_, side, lines) = surfaces
+        .tooltips
+        .iter()
+        .find(|(rect, ..)| *rect == button)
+        .expect("the settings button carries a tooltip");
+    assert_eq!(*side, egui::RectAlign::RIGHT);
+    assert_eq!(*lines, vec![TooltipLine::text(SETTINGS_LABEL)]);
+
+    let (_, intents, _) = rail_frame(
+        &context,
+        &snapshot,
+        Surfaces::default(),
+        FRAME_SECONDS,
+        pointer(button.center(), egui::PointerButton::Primary),
+    );
+    assert!(
+        intents.iter().any(|intent| matches!(
+            intent,
+            ShellIntent::Settings(taide_native_ui::intents::settings::Intent::OpenSettings)
+        )),
+        "{intents:?}"
+    );
+}
+
+fn group_descendant_labels(output: &egui::FullOutput, label: &str) -> Option<Vec<String>> {
+    let update = output.platform_output.accesskit_update.as_ref()?;
+    let nodes: std::collections::HashMap<_, _> =
+        update.nodes.iter().map(|(id, node)| (*id, node)).collect();
+    let (_, group) = update.nodes.iter().find(|(_, node)| {
+        node.role() == egui::accesskit::Role::Group && node.label() == Some(label)
+    })?;
+    let mut pending = group.children().to_vec();
+    let mut labels = Vec::new();
+    while let Some(id) = pending.pop() {
+        if let Some(node) = nodes.get(&id) {
+            labels.extend(node.label().map(str::to_owned));
+            pending.extend_from_slice(node.children());
+        }
+    }
+    labels.sort();
+    Some(labels)
+}
+
+fn rail_divider_rows(output: &egui::FullOutput) -> Vec<f32> {
+    flat_shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.color == COLOR
+                    && points[0].y == points[1].y
+                    && points[0].x.abs() <= PIXEL_SNAP_TOLERANCE
+                    && (points[1].x - PROJECT_RAIL_WIDTH).abs() <= PIXEL_SNAP_TOLERANCE =>
+            {
+                Some(points[0].y)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn rail은_그룹마다_이름있는_group으로_묶고_그룹과_미분류가_함께일_때만_미분류_위에_구분선을_긋는다()
+{
+    const UNGROUPED_LABEL: &str = "projectGroup.ungrouped";
+    const UNGROUPED_PADDING_TOP: f32 = 4.0;
+    let mut snapshot = fixture();
+    let template = snapshot.projects[0].clone();
+    snapshot.projects.push(ProjectRef {
+        id: ProjectId::new(),
+        name: "third".into(),
+        ..template
+    });
+    let names: Vec<String> = snapshot
+        .projects
+        .iter()
+        .map(|project| project.name.clone())
+        .collect();
+    let sorted = |mut labels: Vec<String>| {
+        labels.sort();
+        labels
+    };
+    snapshot.groups = vec![ProjectGroup {
+        id: ProjectGroupId::new(),
+        name: "synthetic-group".into(),
+        color: None,
+        members: vec![snapshot.projects[0].id.clone()],
+        collapsed: false,
+    }];
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let (_, _, output) = rail_frame(&context, &snapshot, Surfaces::default(), 0.0, Vec::new());
+    assert_eq!(
+        group_descendant_labels(&output, "synthetic-group"),
+        Some(sorted(vec!["synthetic-group".into(), names[0].clone()]))
+    );
+    assert_eq!(
+        group_descendant_labels(&output, UNGROUPED_LABEL),
+        Some(sorted(vec![names[1].clone(), names[2].clone()]))
+    );
+    let member = rail_node(&output, &names[0]);
+    let first_ungrouped = rail_node(&output, &names[1]);
+    let rows = rail_divider_rows(&output);
+    let [divider] = rows.as_slice() else {
+        panic!("one divider above the ungrouped projects: {rows:?}")
+    };
+    assert!(*divider > member.bottom(), "{divider} {member:?}");
+    assert!(
+        (first_ungrouped.top() - divider - CSS_BORDER_WIDTH - UNGROUPED_PADDING_TOP).abs()
+            <= PIXEL_SNAP_TOLERANCE,
+        "border-t then pt-1: {divider} {first_ungrouped:?}"
+    );
+
+    snapshot.groups[0].members = snapshot
+        .projects
+        .iter()
+        .map(|project| project.id.clone())
+        .collect();
+    let (_, _, output) = rail_frame(
+        &context,
+        &snapshot,
+        Surfaces::default(),
+        FRAME_SECONDS,
+        Vec::new(),
+    );
+    assert!(rail_divider_rows(&output).is_empty());
+    assert_eq!(
+        group_descendant_labels(&output, UNGROUPED_LABEL),
+        Some(Vec::new())
+    );
+
+    snapshot.groups.clear();
+    let (_, _, output) = rail_frame(
+        &context,
+        &snapshot,
+        Surfaces::default(),
+        FRAME_SECONDS * 2.0,
+        Vec::new(),
+    );
+    assert!(rail_divider_rows(&output).is_empty());
+    assert_eq!(
+        group_descendant_labels(&output, UNGROUPED_LABEL),
+        Some(sorted(names.clone()))
     );
 }
 
@@ -7002,4 +7378,1010 @@ fn 셸_tooltip은_모두_공통_채널에_원본_방향과_줄을_매_프레임_
     let agent = only(&session, egui::RectAlign::BOTTOM);
     assert_eq!(agent.len(), 1);
     assert_eq!(agent[0].size(), vec2(TAB_ICON_SIDE, TAB_ICON_SIDE));
+}
+
+const ORIGINAL_EXPLORER_DEFAULT_PX: f32 = 240.0;
+const ORIGINAL_EXPLORER_MIN_PX: f32 = 180.0;
+const ORIGINAL_EXPLORER_MAX_FRACTION: f32 = 0.4;
+const ORIGINAL_TRAFFIC_LIGHT_INSET_PX: f32 = 78.0;
+const ORIGINAL_TITLE_CENTER_PADDING_PX: f32 = 8.0;
+const ORIGINAL_TAB_ACTION_ICON_PX: f32 = 12.0;
+const ORIGINAL_DIRTY_DOT_RADIUS_PX: f32 = 4.0;
+const ORIGINAL_MENU_ICON_PX: f32 = 16.0;
+const PERCENT_TOTAL: f32 = 100.0;
+const EQUAL_HALF_PERCENT: f32 = 50.0;
+const PERCENT_TOLERANCE: f32 = 0.001;
+const EXPLORER_DRAG_DISTANCE: f32 = 800.0;
+const LONG_TITLE_REPEAT: usize = 120;
+const CONTENT_PROBE: f32 = 40.0;
+
+fn rail_entries(output: &egui::FullOutput, label: &str) -> usize {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map_or(0, |update| {
+            update
+                .nodes
+                .iter()
+                .filter(|(_, node)| {
+                    node.label() == Some(label)
+                        && node
+                            .bounds()
+                            .is_some_and(|bounds| bounds.x1 as f32 <= PROJECT_RAIL_WIDTH)
+                })
+                .count()
+        })
+}
+
+fn click_at(
+    context: &egui::Context,
+    snapshot: &ShellSnapshot,
+    time: &mut f64,
+    position: egui::Pos2,
+    button: egui::PointerButton,
+) -> Vec<ShellIntent> {
+    *time += 1.0;
+    let mut intents = Vec::new();
+    rail_step(
+        context,
+        snapshot,
+        time,
+        pointer(position, button),
+        &mut intents,
+    );
+    intents
+}
+
+fn key_press(key: egui::Key) -> Vec<egui::Event> {
+    vec![egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]
+}
+
+fn slot_resizes(intents: &[ShellIntent]) -> Vec<(&Vec<u32>, &Vec<f32>)> {
+    intents
+        .iter()
+        .filter_map(|intent| match intent {
+            ShellIntent::Mutate(ShellMutation::ResizeSlots { path, sizes }) => Some((path, sizes)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pane_resizes(intents: &[ShellIntent]) -> Vec<(&PaneId, &Vec<f32>)> {
+    intents
+        .iter()
+        .filter_map(|intent| match intent {
+            ShellIntent::Mutate(ShellMutation::ResizePane { pane, sizes }) => Some((pane, sizes)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pane_focuses(intents: &[ShellIntent]) -> Vec<&PaneId> {
+    intents
+        .iter()
+        .filter_map(|intent| match intent {
+            ShellIntent::Mutate(ShellMutation::FocusPane(pane)) => Some(pane),
+            _ => None,
+        })
+        .collect()
+}
+
+fn is_split_of(sizes: &[f32], first: f32) -> bool {
+    matches!(sizes, [left, right]
+        if (left - first).abs() < PERCENT_TOLERANCE
+            && (right - (PERCENT_TOTAL - first)).abs() < PERCENT_TOLERANCE)
+}
+
+fn closes(intents: &[ShellIntent]) -> Vec<&TabId> {
+    intents
+        .iter()
+        .flat_map(|intent| match intent {
+            ShellIntent::RequestCloseTab(tab) => vec![tab],
+            ShellIntent::RequestCloseTabs(tabs) => tabs.iter().collect(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+fn unpins(intents: &[ShellIntent]) -> Vec<&TabId> {
+    intents
+        .iter()
+        .filter_map(|intent| match intent {
+            ShellIntent::Mutate(ShellMutation::PinTab { tab, pinned: false }) => Some(tab),
+            _ => None,
+        })
+        .collect()
+}
+
+fn trailing_label(key: &str, title: &str) -> String {
+    format!("{key}: {:?}", [("title", title)])
+}
+
+#[test]
+fn rail_접힘은_zen이_아니어도_rail만_숨겨_슬롯이_창_왼쪽부터_시작하고_슬롯헤더와_상태바는_남긴다() {
+    let mut snapshot = fixture();
+    let shell = shell(WindowScope::Main);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let rail_labels = ["sidebar.addProjectMenu", "sidebar.settingsAriaLabel"];
+    let names: Vec<String> = snapshot
+        .projects
+        .iter()
+        .map(|project| project.name.clone())
+        .collect();
+    let leftmost = |surfaces: &Surfaces| {
+        surfaces
+            .explorer_rects
+            .iter()
+            .map(|rect| rect.left())
+            .fold(f32::INFINITY, f32::min)
+    };
+
+    let (shown, output) = frame(&context, &shell, &snapshot, 0.0, Vec::new());
+    for label in rail_labels {
+        assert_eq!(labeled_nodes(&output, label), 1, "{label}");
+    }
+    for name in &names {
+        assert_eq!(rail_entries(&output, name), 1, "{name}");
+    }
+    assert!(
+        (leftmost(&shown) - PROJECT_RAIL_WIDTH).abs() <= PIXEL_SNAP_TOLERANCE,
+        "{:?}",
+        shown.explorer_rects
+    );
+
+    snapshot.shell.window_chrome.sidebar_rail_collapsed = true;
+    let (collapsed, output) = frame(&context, &shell, &snapshot, FRAME_SECONDS, Vec::new());
+    for label in rail_labels {
+        assert_eq!(labeled_nodes(&output, label), 0, "{label}");
+    }
+    for name in &names {
+        assert_eq!(rail_entries(&output, name), 0, "{name}");
+    }
+    assert!(
+        collapsed.rail_icons.is_empty(),
+        "{:?}",
+        collapsed.rail_icons
+    );
+    assert!(
+        leftmost(&collapsed).abs() <= PIXEL_SNAP_TOLERANCE,
+        "{:?}",
+        collapsed.explorer_rects
+    );
+    assert_eq!(labeled_nodes(&output, "shellSlot.close"), 2);
+    assert_eq!(collapsed.panes.len(), 2);
+    assert_eq!(collapsed.explorers.len(), 2);
+    assert_eq!(
+        collapsed.status_projects,
+        vec![snapshot.focused_project().cloned()]
+    );
+}
+
+#[test]
+fn 슬롯_분할선은_끄는_동안_크기만_바꾸고_놓을때와_화살표키에_그_경로의_퍼센트를_저장_요청한다() {
+    let snapshot = fixture();
+    let context = egui::Context::default();
+    let root: &[u32] = &[];
+    let divider = egui::Id::new(("shell-split", root)).with(0usize);
+    let extent = WINDOW_SIZE[0] - PROJECT_RAIL_WIDTH - SPLIT_THICKNESS;
+    let right_slot_left = |surfaces: &Surfaces| {
+        surfaces
+            .explorers
+            .iter()
+            .zip(&surfaces.explorer_rects)
+            .find(|((project, _), _)| project == &snapshot.projects[1].id)
+            .map(|(_, rect)| rect.left())
+            .expect("the right slot's explorer")
+    };
+    let mut time = 0.0;
+    let mut intents = Vec::new();
+    let (resting, _) = rail_step(&context, &snapshot, &mut time, Vec::new(), &mut intents);
+    let start = context
+        .read_response(divider)
+        .expect("the slot divider")
+        .rect
+        .center();
+    let moved = start + vec2(RESIZE_DELTA, 0.0);
+    rail_step(
+        &context,
+        &snapshot,
+        &mut time,
+        primary_button(start, true),
+        &mut intents,
+    );
+    let (held, _) = rail_step(
+        &context,
+        &snapshot,
+        &mut time,
+        vec![egui::Event::PointerMoved(moved)],
+        &mut intents,
+    );
+    assert!(
+        (right_slot_left(&held) - right_slot_left(&resting) - RESIZE_DELTA).abs()
+            <= PIXEL_SNAP_TOLERANCE
+    );
+    assert!(slot_resizes(&intents).is_empty(), "{intents:?}");
+    rail_step(
+        &context,
+        &snapshot,
+        &mut time,
+        primary_button(moved, false),
+        &mut intents,
+    );
+    let resized = slot_resizes(&intents);
+    let [(path, sizes)] = resized.as_slice() else {
+        panic!("{intents:?}")
+    };
+    assert!(path.is_empty());
+    assert!(
+        is_split_of(
+            sizes,
+            EQUAL_HALF_PERCENT + RESIZE_DELTA / extent * PERCENT_TOTAL
+        ),
+        "{sizes:?}"
+    );
+    assert!(pane_focuses(&intents).is_empty(), "{intents:?}");
+
+    context.memory_mut(|memory| memory.request_focus(divider));
+    rail_step(&context, &snapshot, &mut time, Vec::new(), &mut intents);
+    intents.clear();
+    rail_step(
+        &context,
+        &snapshot,
+        &mut time,
+        key_press(egui::Key::ArrowLeft),
+        &mut intents,
+    );
+    let resized = slot_resizes(&intents);
+    let [(path, sizes)] = resized.as_slice() else {
+        panic!("{intents:?}")
+    };
+    assert!(path.is_empty());
+    assert!(
+        is_split_of(
+            sizes,
+            EQUAL_HALF_PERCENT
+                - taide_native_ui::split::KEYBOARD_RESIZE_STEP / extent * PERCENT_TOTAL
+        ),
+        "{sizes:?}"
+    );
+}
+
+fn split_pane_snapshot() -> (ShellSnapshot, ProjectId, PaneId, [PaneId; 2]) {
+    let left = synthetic_tab("left.rs", TabKind::Settings);
+    let right = synthetic_tab("right.rs", TabKind::Settings);
+    let (mut snapshot, project, _) = single_slot_snapshot(Vec::new());
+    let layout = snapshot.layouts.get_mut(&project).unwrap();
+    let children = vec![leaf_of(vec![left]), leaf_of(vec![right])];
+    let panes = [leaf_id(&children[0]), leaf_id(&children[1])];
+    let split = PaneId::new();
+    layout.root = PaneNode::Split {
+        id: split.clone(),
+        dir: SplitDir::Horizontal,
+        children,
+        sizes: vec![EQUAL_HALF_PERCENT, EQUAL_HALF_PERCENT],
+    };
+    layout.focused_pane = panes[0].clone();
+    (snapshot, project, split, panes)
+}
+
+#[test]
+fn pane_분할선은_놓을때_그_분할의_퍼센트를_요청하고_포인터는_포커스가_아닌_pane에서만_포커스를_옮긴다()
+ {
+    let (snapshot, project, split, panes) = split_pane_snapshot();
+    let context = egui::Context::default();
+    let divider = egui::Id::new(("pane-split", &project, &split)).with(0usize);
+    let body = |surfaces: &Surfaces, pane: &PaneId| {
+        surfaces
+            .panes
+            .iter()
+            .find(|(_, owner, ..)| owner == pane)
+            .map(|(.., rect)| *rect)
+            .expect("both panes show their active tab")
+    };
+    let mut time = 0.0;
+    let mut intents = Vec::new();
+    let (resting, _) = rail_step(&context, &snapshot, &mut time, Vec::new(), &mut intents);
+    let extent =
+        body(&resting, &panes[1]).right() - body(&resting, &panes[0]).left() - SPLIT_THICKNESS;
+    let start = context
+        .read_response(divider)
+        .expect("the pane divider")
+        .rect
+        .center();
+    let moved = start + vec2(RESIZE_DELTA, 0.0);
+    rail_step(
+        &context,
+        &snapshot,
+        &mut time,
+        primary_button(start, true),
+        &mut intents,
+    );
+    let (held, _) = rail_step(
+        &context,
+        &snapshot,
+        &mut time,
+        vec![egui::Event::PointerMoved(moved)],
+        &mut intents,
+    );
+    assert!(
+        (body(&held, &panes[1]).left() - body(&resting, &panes[1]).left() - RESIZE_DELTA).abs()
+            <= PIXEL_SNAP_TOLERANCE
+    );
+    assert!(pane_resizes(&intents).is_empty(), "{intents:?}");
+    rail_step(
+        &context,
+        &snapshot,
+        &mut time,
+        primary_button(moved, false),
+        &mut intents,
+    );
+    let resized = pane_resizes(&intents);
+    let [(resized_split, sizes)] = resized.as_slice() else {
+        panic!("{intents:?}")
+    };
+    assert_eq!(*resized_split, &split);
+    assert!(
+        is_split_of(
+            sizes,
+            EQUAL_HALF_PERCENT + RESIZE_DELTA / extent * PERCENT_TOTAL
+        ),
+        "{sizes:?}"
+    );
+    assert!(pane_focuses(&intents).is_empty(), "{intents:?}");
+
+    let (settled, _) = rail_step(&context, &snapshot, &mut time, Vec::new(), &mut intents);
+    let focused = click_at(
+        &context,
+        &snapshot,
+        &mut time,
+        body(&settled, &panes[0]).center(),
+        egui::PointerButton::Primary,
+    );
+    assert!(pane_focuses(&focused).is_empty(), "{focused:?}");
+    let other = click_at(
+        &context,
+        &snapshot,
+        &mut time,
+        body(&settled, &panes[1]).left_top() + vec2(CONTENT_PROBE, CONTENT_PROBE),
+        egui::PointerButton::Primary,
+    );
+    assert_eq!(pane_focuses(&other), vec![&panes[1]], "{other:?}");
+    assert!(
+        !other
+            .iter()
+            .any(|intent| matches!(intent, ShellIntent::Mutate(ShellMutation::ActivateTab(_)))),
+        "{other:?}"
+    );
+}
+
+#[test]
+fn 슬롯_탐색기는_기본_240px이고_끌면_180px과_슬롯의_40퍼센트_사이에서_멈춘다() {
+    assert_eq!(EXPLORER_DEFAULT_WIDTH, ORIGINAL_EXPLORER_DEFAULT_PX);
+    assert_eq!(EXPLORER_MIN_WIDTH, ORIGINAL_EXPLORER_MIN_PX);
+    assert_eq!(EXPLORER_MAX_FRACTION, ORIGINAL_EXPLORER_MAX_FRACTION);
+    let (snapshot, ..) = single_slot_snapshot(vec![synthetic_tab("only.rs", TabKind::Settings)]);
+    let context = egui::Context::default();
+    let mut time = 0.0;
+    let mut explorer = |events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        let filling = Surfaces {
+            is_explorer_filling: true,
+            ..Default::default()
+        };
+        let (surfaces, _, _) = rail_frame(&context, &snapshot, filling, time, events);
+        let [rect] = surfaces.explorer_rects.as_slice() else {
+            panic!("{:?}", surfaces.explorer_rects)
+        };
+        *rect
+    };
+    let settle = |explorer: &mut dyn FnMut(Vec<egui::Event>) -> Rect| {
+        (0..PANEL_SETTLE_FRAMES)
+            .map(|_| explorer(Vec::new()))
+            .last()
+            .unwrap()
+    };
+    let is_width = |rect: Rect, width: f32| {
+        rect.width() <= width + GEOMETRY_EPSILON
+            && width - rect.width() <= PANEL_SEPARATOR_WIDTH + GEOMETRY_EPSILON
+    };
+    let resting = settle(&mut explorer);
+    assert!(
+        is_width(resting, ORIGINAL_EXPLORER_DEFAULT_PX),
+        "{resting:?}"
+    );
+    assert!((resting.left() - PROJECT_RAIL_WIDTH).abs() <= PIXEL_SNAP_TOLERANCE);
+    let drag_edge = |explorer: &mut dyn FnMut(Vec<egui::Event>) -> Rect, from: Rect, by: f32| {
+        let edge = pos2(from.right(), from.center().y);
+        let target = edge + vec2(by, 0.0);
+        explorer(primary_button(edge, true));
+        explorer(vec![egui::Event::PointerMoved(target)]);
+        explorer(primary_button(target, false));
+        settle(explorer)
+    };
+    let narrowest = drag_edge(&mut explorer, resting, -EXPLORER_DRAG_DISTANCE);
+    assert!(
+        is_width(narrowest, ORIGINAL_EXPLORER_MIN_PX),
+        "{narrowest:?}"
+    );
+    let widest = drag_edge(&mut explorer, narrowest, EXPLORER_DRAG_DISTANCE);
+    let slot_width = WINDOW_SIZE[0] - PROJECT_RAIL_WIDTH;
+    assert!(
+        is_width(widest, slot_width * ORIGINAL_EXPLORER_MAX_FRACTION),
+        "{widest:?}"
+    );
+}
+
+#[test]
+fn 제목줄_글자는_양쪽_신호등_자리_78px과_가운데_여백_8px_안에서만_그리고_넘치면_자른다() {
+    const WIDE: f32 = 1100.0;
+    const LONG_TITLE_PREFIX: &str = "synthetic-title";
+    const TRUNCATION_SLACK: f32 = 16.0;
+    let title = format!("{LONG_TITLE_PREFIX}-{}", "w".repeat(LONG_TITLE_REPEAT));
+    let (snapshot, ..) = single_slot_snapshot(vec![synthetic_tab(
+        &title,
+        TabKind::File {
+            path: "/synthetic/root/src/long.rs".into(),
+        },
+    )]);
+    let context = egui::Context::default();
+    let (surfaces, output) = title_frame(&context, WindowScope::Main, &snapshot, WIDE);
+    let title_texts: Vec<Rect> = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text)
+                if text.visual_bounding_rect().bottom() <= TITLE_HEIGHT
+                    && (text.galley.text().starts_with(LONG_TITLE_PREFIX)
+                        || text.galley.text() == SYNTHETIC_BRANCH) =>
+            {
+                Some(text.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(title_texts.len(), 2, "{:?}", texts_of(&output));
+    let [(icon, _)] = surfaces.title_branch_icons.as_slice() else {
+        panic!("{:?}", surfaces.title_branch_icons)
+    };
+    let inset = ORIGINAL_TRAFFIC_LIGHT_INSET_PX + ORIGINAL_TITLE_CENTER_PADDING_PX;
+    for rect in title_texts.iter().chain([icon]) {
+        assert!(
+            rect.left() >= inset - PIXEL_SNAP_TOLERANCE
+                && rect.right() <= WIDE - inset + PIXEL_SNAP_TOLERANCE,
+            "{rect:?}"
+        );
+    }
+    let spanned = title_texts
+        .iter()
+        .chain([icon])
+        .fold(Rect::NOTHING, |spanned, rect| spanned.union(*rect));
+    assert!(
+        spanned.width() >= WIDE - 2.0 * inset - TRUNCATION_SLACK,
+        "{spanned:?}"
+    );
+
+    let snapshot = fixture();
+    let starts_drag_at = |position: egui::Pos2| {
+        let context = egui::Context::default();
+        let shell = shell(WindowScope::Main);
+        frame(&context, &shell, &snapshot, 0.0, Vec::new());
+        frame(
+            &context,
+            &shell,
+            &snapshot,
+            CLICK_INTERVAL_SECONDS,
+            vec![
+                egui::Event::PointerMoved(position),
+                egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        let (_, dragged) = frame(
+            &context,
+            &shell,
+            &snapshot,
+            CLICK_INTERVAL_SECONDS * 2.0,
+            vec![egui::Event::PointerMoved(
+                position + vec2(0.0, DRAG_DISTANCE),
+            )],
+        );
+        dragged
+            .viewport_output
+            .values()
+            .flat_map(|viewport| &viewport.commands)
+            .any(|command| matches!(command, egui::ViewportCommand::StartDrag))
+    };
+    let middle = TITLE_HEIGHT / 2.0;
+    for x in [
+        ORIGINAL_TRAFFIC_LIGHT_INSET_PX / 2.0,
+        WINDOW_SIZE[0] - ORIGINAL_TRAFFIC_LIGHT_INSET_PX / 2.0,
+    ] {
+        assert!(starts_drag_at(pos2(x, middle)), "{x}");
+    }
+}
+
+#[test]
+fn 탭은_미리보기를_기울이고_긴_제목을_최대폭에서_자르며_dirty_점은_탭_hover에_닫기로_바뀌고_고정탭은_pin을_그린다()
+ {
+    const LONG_TITLE_PREFIX: &str = "synthetic-long-tab";
+    let mut pinned = synthetic_tab("pinned.rs", TabKind::Settings);
+    pinned.pinned = true;
+    let mut dirty = synthetic_tab("dirty.rs", TabKind::Settings);
+    dirty.dirty = true;
+    let mut preview = synthetic_tab("preview.rs", TabKind::Settings);
+    preview.preview = true;
+    let long = synthetic_tab(
+        &format!("{LONG_TITLE_PREFIX}-{}", "x".repeat(LONG_TITLE_REPEAT)),
+        TabKind::Settings,
+    );
+    let (snapshot, ..) = single_slot_snapshot(vec![
+        pinned.clone(),
+        dirty.clone(),
+        preview.clone(),
+        long.clone(),
+    ]);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let mut intents = Vec::new();
+    let (surfaces, output) = rail_step(&context, &snapshot, &mut time, Vec::new(), &mut intents);
+    let button = |output: &egui::FullOutput, key: &str, tab: &Tab| {
+        access_node(output, &trailing_label(key, &tab.title))
+            .unwrap_or_else(|| panic!("{key} {}", tab.title))
+            .0
+    };
+    let centered_in = |rects: &[Rect], button: Rect| {
+        rects.iter().any(|rect| {
+            (rect.center() - button.center()).length() <= PIXEL_SNAP_TOLERANCE
+                && (rect.width() - ORIGINAL_TAB_ACTION_ICON_PX).abs() <= PIXEL_SNAP_TOLERANCE
+        })
+    };
+    let dots = |output: &egui::FullOutput| {
+        flat_shapes(output)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Circle(circle) if circle.radius == ORIGINAL_DIRTY_DOT_RADIUS_PX => {
+                    Some(circle.center)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let italic = |output: &egui::FullOutput, title: &str| {
+        text_shape(output, title)
+            .unwrap_or_else(|| panic!("{title}"))
+            .0
+            .galley
+            .job
+            .sections
+            .iter()
+            .all(|section| section.format.italics)
+    };
+    assert!(italic(&output, &preview.title));
+    assert!(!italic(&output, &dirty.title));
+
+    let pins = lucide_rects(&context, &output, Lucide::Pin, ORIGINAL_TAB_ACTION_ICON_PX);
+    let crosses = lucide_rects(&context, &output, Lucide::X, ORIGINAL_TAB_ACTION_ICON_PX);
+    assert_eq!(pins.len(), 1, "{pins:?}");
+    assert!(centered_in(
+        &pins,
+        button(&output, "tab.unpinAriaLabel", &pinned)
+    ));
+    assert_eq!(crosses.len(), 2, "{crosses:?}");
+    for tab in [&preview, &long] {
+        assert!(
+            centered_in(&crosses, button(&output, "tab.closeAriaLabel", tab)),
+            "{}",
+            tab.title
+        );
+    }
+    let dirty_button = button(&output, "tab.closeAriaLabel", &dirty);
+    assert_eq!(dots(&output), vec![dirty_button.center()]);
+
+    let long_button = button(&output, "tab.closeAriaLabel", &long);
+    let long_title = welcome_text_rect(&output, LONG_TITLE_PREFIX).expect("the long tab title");
+    let long_icon = surfaces
+        .tab_icons
+        .iter()
+        .find(|(id, ..)| id == &long.id)
+        .map(|(_, rect, _)| *rect)
+        .unwrap();
+    assert!(
+        long_title.right() <= long_button.left(),
+        "{long_title:?} {long_button:?}"
+    );
+    assert!(
+        long_button.right() - long_icon.left()
+            <= taide_native_ui::shell::TAB_MAX_WIDTH + PIXEL_SNAP_TOLERANCE,
+        "{long_icon:?} {long_button:?}"
+    );
+
+    let hover = tab_node(&output, &dirty.title).center();
+    rail_step(
+        &context,
+        &snapshot,
+        &mut time,
+        vec![egui::Event::PointerMoved(hover)],
+        &mut intents,
+    );
+    let (_, hovered) = rail_step(&context, &snapshot, &mut time, Vec::new(), &mut intents);
+    assert!(dots(&hovered).is_empty());
+    let crosses = lucide_rects(&context, &hovered, Lucide::X, ORIGINAL_TAB_ACTION_ICON_PX);
+    assert_eq!(crosses.len(), 3, "{crosses:?}");
+    assert!(centered_in(
+        &crosses,
+        button(&hovered, "tab.closeAriaLabel", &dirty)
+    ));
+}
+
+#[test]
+fn 탭_제목과_dirty_점과_닫기_글리프는_원본_탭바_색을_쓰고_탭과_버튼_hover에_바뀐다() {
+    const GLYPH_MUTED: Color32 = Color32::from_rgb(31, 32, 33);
+    let active = synthetic_tab("active.rs", TabKind::Settings);
+    let mut pinned = synthetic_tab("pinned.rs", TabKind::Settings);
+    pinned.pinned = true;
+    let mut dirty = synthetic_tab("dirty.rs", TabKind::Settings);
+    dirty.dirty = true;
+    let mut preview = synthetic_tab("preview.rs", TabKind::Settings);
+    preview.preview = true;
+    let (snapshot, ..) = single_slot_snapshot(vec![
+        active.clone(),
+        pinned.clone(),
+        dirty.clone(),
+        preview.clone(),
+    ]);
+    let fixture_shell = shell(WindowScope::Main);
+    let tinted = NativeShell {
+        colors: ShellColors {
+            muted: GLYPH_MUTED,
+            ..fixture_shell.colors
+        },
+        ..fixture_shell
+    };
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let mut step = |events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        frame(&context, &tinted, &snapshot, time, events).1
+    };
+    let title_color = |output: &egui::FullOutput, title: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text)
+                    if text.galley.text() == title && text.pos.y >= TITLE_HEIGHT =>
+                {
+                    Some(text.fallback_color)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{title}"))
+    };
+    let glyph_tints = |output: &egui::FullOutput, icon: Lucide| {
+        let texture = lucide_icons::texture(&context, icon, ORIGINAL_TAB_ACTION_ICON_PX)
+            .expect("lucide raster");
+        flat_shapes(output)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect)
+                    if rect
+                        .brush
+                        .as_ref()
+                        .is_some_and(|brush| brush.fill_texture_id == texture) =>
+                {
+                    Some(rect.fill)
+                }
+                egui::Shape::Mesh(mesh) if mesh.texture_id == texture => {
+                    mesh.vertices.first().map(|vertex| vertex.color)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let dot_fills = |output: &egui::FullOutput| {
+        flat_shapes(output)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Circle(circle) if circle.radius == ORIGINAL_DIRTY_DOT_RADIUS_PX => {
+                    Some(circle.fill)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let resting = step(Vec::new());
+    assert_eq!(title_color(&resting, &active.title), TAB_ACTIVE_TEXT);
+    for tab in [&pinned, &dirty] {
+        assert_eq!(
+            title_color(&resting, &tab.title),
+            TAB_INACTIVE_TEXT,
+            "{}",
+            tab.title
+        );
+    }
+    assert_eq!(title_color(&resting, &preview.title), TAB_PREVIEW_TEXT);
+    assert_eq!(dot_fills(&resting), vec![TAB_DIRTY_DOT]);
+    assert_eq!(glyph_tints(&resting, Lucide::Pin), vec![GLYPH_MUTED]);
+    assert_eq!(glyph_tints(&resting, Lucide::X), vec![GLYPH_MUTED; 2]);
+
+    step(vec![egui::Event::PointerMoved(
+        tab_node(&resting, &dirty.title).center(),
+    )]);
+    let tab_hovered = step(Vec::new());
+    assert_eq!(title_color(&tab_hovered, &dirty.title), TAB_ACTIVE_TEXT);
+    assert_eq!(title_color(&tab_hovered, &pinned.title), TAB_INACTIVE_TEXT);
+    assert!(dot_fills(&tab_hovered).is_empty());
+    assert_eq!(glyph_tints(&tab_hovered, Lucide::X), vec![GLYPH_MUTED; 3]);
+
+    let preview_close = access_node(
+        &tab_hovered,
+        &trailing_label("tab.closeAriaLabel", &preview.title),
+    )
+    .expect("the preview tab's close button")
+    .0
+    .center();
+    step(vec![egui::Event::PointerMoved(preview_close)]);
+    let button_hovered = step(Vec::new());
+    assert_eq!(
+        title_color(&button_hovered, &preview.title),
+        TAB_PREVIEW_TEXT
+    );
+    assert_eq!(dot_fills(&button_hovered), vec![TAB_DIRTY_DOT]);
+    assert_eq!(
+        glyph_tints(&button_hovered, Lucide::X),
+        vec![GLYPH_MUTED, COLOR]
+    );
+}
+
+#[test]
+fn 탭_클릭은_활성화하고_가운데_클릭과_닫기_버튼은_고정되지_않은_탭만_닫으며_고정탭의_버튼과_메뉴는_고정을_푼다()
+ {
+    let mut pinned = synthetic_tab("pinned.rs", TabKind::Settings);
+    pinned.pinned = true;
+    let plain = synthetic_tab("plain.rs", TabKind::Settings);
+    let short = synthetic_tab("q", TabKind::Settings);
+    let other = synthetic_tab("other.rs", TabKind::Settings);
+    let (snapshot, ..) = single_slot_snapshot(vec![
+        pinned.clone(),
+        plain.clone(),
+        short.clone(),
+        other.clone(),
+    ]);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let mut intents = Vec::new();
+    let (surfaces, output) = rail_step(&context, &snapshot, &mut time, Vec::new(), &mut intents);
+    let title = |tab: &Tab| tab_node(&output, &tab.title).center();
+    let icon = |tab: &Tab| {
+        surfaces
+            .tab_icons
+            .iter()
+            .find(|(id, ..)| id == &tab.id)
+            .map(|(_, rect, _)| *rect)
+            .unwrap_or_else(|| panic!("{}", tab.title))
+    };
+    let button = |key: &str, tab: &Tab| {
+        access_node(&output, &trailing_label(key, &tab.title))
+            .unwrap_or_else(|| panic!("{key} {}", tab.title))
+            .0
+            .center()
+    };
+
+    let activated = click_at(
+        &context,
+        &snapshot,
+        &mut time,
+        title(&other),
+        egui::PointerButton::Primary,
+    );
+    assert!(is_tab_activated(&activated, &other.id), "{activated:?}");
+    assert!(closes(&activated).is_empty(), "{activated:?}");
+
+    let middle = click_at(
+        &context,
+        &snapshot,
+        &mut time,
+        title(&plain),
+        egui::PointerButton::Middle,
+    );
+    assert_eq!(closes(&middle), vec![&plain.id], "{middle:?}");
+    assert!(!is_tab_activated(&middle, &plain.id), "{middle:?}");
+
+    let pinned_middle = click_at(
+        &context,
+        &snapshot,
+        &mut time,
+        title(&pinned),
+        egui::PointerButton::Middle,
+    );
+    assert!(closes(&pinned_middle).is_empty(), "{pinned_middle:?}");
+    assert!(unpins(&pinned_middle).is_empty(), "{pinned_middle:?}");
+
+    let closed = click_at(
+        &context,
+        &snapshot,
+        &mut time,
+        button("tab.closeAriaLabel", &plain),
+        egui::PointerButton::Primary,
+    );
+    assert_eq!(closes(&closed), vec![&plain.id], "{closed:?}");
+
+    let unpinned = click_at(
+        &context,
+        &snapshot,
+        &mut time,
+        button("tab.unpinAriaLabel", &pinned),
+        egui::PointerButton::Primary,
+    );
+    assert_eq!(unpins(&unpinned), vec![&pinned.id], "{unpinned:?}");
+    assert!(closes(&unpinned).is_empty(), "{unpinned:?}");
+
+    let short_button = access_node(&output, &trailing_label("tab.closeAriaLabel", &short.title))
+        .expect("the short tab's close button")
+        .0;
+    let blank = pos2(
+        (short_button.right() + icon(&other).left()) / 2.0,
+        short_button.center().y,
+    );
+    for (position, tab) in [(icon(&other).center(), &other), (blank, &short)] {
+        let activated = click_at(
+            &context,
+            &snapshot,
+            &mut time,
+            position,
+            egui::PointerButton::Primary,
+        );
+        assert!(
+            is_tab_activated(&activated, &tab.id),
+            "{position:?} {activated:?}"
+        );
+        assert!(closes(&activated).is_empty(), "{activated:?}");
+    }
+    for position in [icon(&plain).center(), button("tab.closeAriaLabel", &plain)] {
+        let middle = click_at(
+            &context,
+            &snapshot,
+            &mut time,
+            position,
+            egui::PointerButton::Middle,
+        );
+        assert_eq!(closes(&middle), vec![&plain.id], "{position:?} {middle:?}");
+        assert!(!is_tab_activated(&middle, &plain.id), "{middle:?}");
+    }
+    let pinned_icon_middle = click_at(
+        &context,
+        &snapshot,
+        &mut time,
+        icon(&pinned).center(),
+        egui::PointerButton::Middle,
+    );
+    assert!(
+        closes(&pinned_icon_middle).is_empty() && unpins(&pinned_icon_middle).is_empty(),
+        "{pinned_icon_middle:?}"
+    );
+    click_at(
+        &context,
+        &snapshot,
+        &mut time,
+        icon(&pinned).center(),
+        egui::PointerButton::Secondary,
+    );
+    let (_, icon_menu) = rail_step(&context, &snapshot, &mut time, Vec::new(), &mut intents);
+    let texts = texts_of(&icon_menu);
+    assert!(texts.iter().any(|text| text == "tab.unpin"), "{texts:?}");
+
+    let scope = WindowScope::Main;
+    let mut driver = MenuDriver {
+        context: egui::Context::default(),
+        time: 0.0,
+        surfaces: Surfaces::default,
+    };
+    let menu = driver.open_menu(&scope, &snapshot, &pinned.title);
+    let texts = texts_of(&menu);
+    assert!(texts.iter().any(|text| text == "tab.unpin"), "{texts:?}");
+    assert!(!texts.iter().any(|text| text == "tab.pin"), "{texts:?}");
+    let chosen = driver.choose(&scope, &snapshot, &menu, "tab.unpin");
+    assert_eq!(unpins(&chosen), vec![&pinned.id], "{chosen:?}");
+}
+
+#[test]
+fn 탭바_더하기_버튼은_원본_순서의_새_파일과_새_터미널_두_항목만_열고_그_pane에_만들기를_요청한다() {
+    let (snapshot, project, _) =
+        single_slot_snapshot(vec![synthetic_tab("only.rs", TabKind::Settings)]);
+    let pane = snapshot.layouts[&project].focused_pane.clone();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let open_menu = |time: &mut f64| {
+        let mut intents = Vec::new();
+        let (_, output) = rail_step(&context, &snapshot, time, Vec::new(), &mut intents);
+        let add = access_node(&output, "tab.newTabMenu")
+            .expect("the tab bar's add menu")
+            .0;
+        click_at(
+            &context,
+            &snapshot,
+            time,
+            add.center(),
+            egui::PointerButton::Primary,
+        );
+        rail_step(&context, &snapshot, time, Vec::new(), &mut intents).1
+    };
+    let choose = |time: &mut f64, menu: &egui::FullOutput, key: &str| {
+        let item = welcome_text_rect(menu, key).unwrap_or_else(|| panic!("{key}"));
+        click_at(
+            &context,
+            &snapshot,
+            time,
+            item.center(),
+            egui::PointerButton::Primary,
+        )
+    };
+
+    let menu = open_menu(&mut time);
+    let file = welcome_text_rect(&menu, "tab.newUntitledFile").expect("new file entry");
+    let terminal = welcome_text_rect(&menu, "tab.newTerminal").expect("new terminal entry");
+    assert!(file.top() < terminal.top(), "{file:?} {terminal:?}");
+    for absent in [
+        "keymap.reopenClosedTab",
+        "tab.closeSaved",
+        "tab.closeAll",
+        "tab.split",
+        "tab.openWelcome",
+    ] {
+        assert!(welcome_text_rect(&menu, absent).is_none(), "{absent}");
+    }
+    for (icon, entry) in [(Lucide::FilePlus, file), (Lucide::Terminal, terminal)] {
+        let icons = lucide_rects(&context, &menu, icon, ORIGINAL_MENU_ICON_PX);
+        assert!(
+            icons
+                .iter()
+                .any(|rect| rect.y_range().contains(entry.center().y)
+                    && rect.right() <= entry.left()),
+            "{icon:?}: {icons:?} {entry:?}"
+        );
+    }
+    let created = choose(&mut time, &menu, "tab.newUntitledFile");
+    assert!(
+        created.iter().any(|intent| matches!(
+            intent,
+            ShellIntent::Editor(taide_native_ui::intents::editor::Intent::NewUntitled {
+                project: owner,
+                pane: target,
+            }) if owner == &project && target == &pane
+        )),
+        "{created:?}"
+    );
+
+    let menu = open_menu(&mut time);
+    let created = choose(&mut time, &menu, "tab.newTerminal");
+    assert!(
+        created.iter().any(|intent| matches!(
+            intent,
+            ShellIntent::TerminalAgent(
+                taide_native_ui::intents::terminal_agent::Intent::NewTerminal {
+                    project: owner,
+                    pane: target,
+                }
+            ) if owner == &project && target == &pane
+        )),
+        "{created:?}"
+    );
 }

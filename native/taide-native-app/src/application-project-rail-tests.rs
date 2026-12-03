@@ -1027,3 +1027,250 @@ fn 실제_app_rail_drag는_프로젝트_순서_그룹_순서와_슬롯_분할을
     );
     assert!(!taide_native_ui::project_drag::is_dragging(&context));
 }
+
+fn step_until_state(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    phase: &str,
+    ready: impl Fn(&NativeApplication) -> bool,
+) {
+    let deadline = Instant::now() + DEADLINE;
+    while !ready(application) {
+        assert!(Instant::now() < deadline, "phase={phase}");
+        step(application, context, Vec::new());
+        std::thread::yield_now();
+    }
+}
+
+fn text_rect(output: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                Some(shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+}
+
+type PickerRequests = Arc<std::sync::Mutex<Vec<crate::file_dialogs::ProjectPathRequest>>>;
+
+/// Replaces the OS folder/file dialog with `answers`, one per request, recording each request.
+fn scripted_picker(application: &mut NativeApplication, answers: Vec<PathBuf>) -> PickerRequests {
+    let requests = PickerRequests::default();
+    let recorded = requests.clone();
+    let answers = std::sync::Mutex::new(std::collections::VecDeque::from(answers));
+    application.shell_state.project_path_picker = Arc::new(move |_, request| {
+        recorded.lock().unwrap().push(request);
+        answers.lock().unwrap().pop_front()
+    });
+    requests
+}
+
+fn is_open_at(application: &NativeApplication, root: &std::path::Path) -> bool {
+    application
+        .services
+        .state
+        .projects
+        .read()
+        .values()
+        .any(|project| std::path::Path::new(&project.root) == root)
+}
+
+fn write_recent(state: &AppState, id: &ProjectId, root: &std::path::Path, name: &str, at: f64) {
+    let file = state.paths.project_file(id);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let project = Project {
+        id: id.clone(),
+        root: root.to_str().unwrap().into(),
+        name: name.into(),
+        capabilities: Vec::new(),
+        root_missing: false,
+        last_opened_at: at,
+        display: Default::default(),
+    };
+    std::fs::write(file, serde_json::to_vec(&project).unwrap()).unwrap();
+}
+
+#[test]
+fn 실제_app_rail_추가메뉴는_최근_프로젝트를_root로_열고_finder_폴더를_열며_설정_버튼은_설정_탭을_연다()
+ {
+    const OPENED_AT: [f64; 2] = [2.0, 1.0];
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir()
+            .join(format!("taide-native-rail-open-{}", ProjectId::new())),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let [alpha_root, gamma_root, delta_root] = ["alpha", "gamma", "delta"].map(|name| {
+        let root = fixture.directory.join(name);
+        std::fs::create_dir_all(&root).unwrap();
+        root.canonicalize().unwrap()
+    });
+    let alpha = ProjectId::new();
+    let gamma = ProjectId::new();
+    let state = isolated_state(data);
+    insert_project(&state, &alpha, &alpha_root, "alpha", false);
+    write_recent(&state, &alpha, &alpha_root, "alpha", OPENED_AT[0]);
+    write_recent(&state, &gamma, &gamma_root, "gamma", OPENED_AT[1]);
+    {
+        let slot = ShellSlotId::new();
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&alpha, &alpha_root, "alpha")];
+        session.active_project = Some(alpha.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: alpha.clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let requests = scripted_picker(application, vec![delta_root.clone()]);
+    let add = label(application, "sidebar.addProjectMenu");
+
+    settle_snapshot(application, &context);
+    click_label(application, &context, &add, |_| rail_area());
+    let output = paint_until(
+        application,
+        &context,
+        "recent rows",
+        |_| {},
+        |output| has_text(output, "gamma"),
+    );
+    let row = text_rect(&output, "gamma").unwrap();
+    step(
+        application,
+        &context,
+        pointer(row.center(), egui::PointerButton::Primary),
+    );
+    step_until_state(application, &context, "recent opened", |application| {
+        is_open_at(application, &gamma_root)
+    });
+    assert!(requests.lock().unwrap().is_empty());
+
+    settle_snapshot(application, &context);
+    click_label(application, &context, &add, |_| rail_area());
+    let finder = label(application, "sidebar.openViaFinder");
+    let output = paint_until(
+        application,
+        &context,
+        "add menu",
+        |_| {},
+        |output| menu_entry(output, &finder).is_some(),
+    );
+    let entry = menu_entry(&output, &finder).unwrap();
+    step(
+        application,
+        &context,
+        pointer(entry.center(), egui::PointerButton::Primary),
+    );
+    step_until_state(
+        application,
+        &context,
+        "finder folder opened",
+        |application| is_open_at(application, &delta_root),
+    );
+    assert_eq!(
+        *requests.lock().unwrap(),
+        vec![crate::file_dialogs::ProjectPathRequest::Folder]
+    );
+
+    settle_snapshot(application, &context);
+    let settings = label(application, "sidebar.settingsAriaLabel");
+    click_label(application, &context, &settings, |_| rail_area());
+    step_until_state(application, &context, "settings tab", |application| {
+        let snapshot = application.controller.snapshot();
+        snapshot
+            .focused_project()
+            .and_then(|project| snapshot.layouts.get(project))
+            .is_some_and(|layout| {
+                crate::tabs::tabs_in(&layout.root)
+                    .iter()
+                    .any(|tab| matches!(tab.kind, TabKind::Settings))
+            })
+    });
+}
+
+#[test]
+fn 실제_app_welcome_파일_열기는_root_밖_선택을_원본_오류_toast로_거절하고_root_안_파일은_그_pane에_연다()
+ {
+    const INSIDE_FILE: &str = "notes.txt";
+    const OUTSIDE_FILE: &str = "outside.txt";
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir()
+            .join(format!("taide-native-welcome-open-{}", ProjectId::new())),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join("alpha");
+    for directory in [&data, &root] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let root = root.canonicalize().unwrap();
+    let inside = root.join(INSIDE_FILE);
+    let outside = root.parent().unwrap().join(OUTSIDE_FILE);
+    for file in [&inside, &outside] {
+        std::fs::write(file, "synthetic\n").unwrap();
+    }
+    let alpha = ProjectId::new();
+    let state = isolated_state(data);
+    insert_project(&state, &alpha, &root, "alpha", false);
+    {
+        let slot = ShellSlotId::new();
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&alpha, &root, "alpha")];
+        session.active_project = Some(alpha.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: alpha.clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let requests = scripted_picker(application, vec![outside.clone(), inside.clone()]);
+    let open_file = label(application, "app.openFile");
+    let rejected = label(application, "app.openFileOutsideRoot");
+    let file_tab = |application: &NativeApplication, path: &std::path::Path| {
+        let layouts = application.services.state.layouts.read();
+        crate::tabs::tabs_in(&layouts[&alpha].root)
+            .into_iter()
+            .find(|tab| {
+                matches!(&tab.kind, TabKind::File { path: open } if std::path::Path::new(open) == path)
+            })
+            .cloned()
+    };
+
+    settle_snapshot(application, &context);
+    click_label(application, &context, &open_file, |_| {
+        egui::Rect::EVERYTHING
+    });
+    step_until_state(application, &context, "outside rejected", |application| {
+        application
+            .toasts
+            .is_showing(taide_native_ui::toast::Kind::Error, &rejected)
+    });
+    assert!(file_tab(application, &outside).is_none());
+
+    click_label(application, &context, &open_file, |_| {
+        egui::Rect::EVERYTHING
+    });
+    step_until_state(application, &context, "inside opened", |application| {
+        file_tab(application, &inside).is_some()
+    });
+    assert!(!file_tab(application, &inside).unwrap().preview);
+    assert!(file_tab(application, &outside).is_none());
+    let directory = root.to_str().unwrap().to_owned();
+    assert_eq!(
+        *requests.lock().unwrap(),
+        vec![
+            crate::file_dialogs::ProjectPathRequest::File {
+                directory: directory.clone()
+            },
+            crate::file_dialogs::ProjectPathRequest::File { directory },
+        ]
+    );
+}

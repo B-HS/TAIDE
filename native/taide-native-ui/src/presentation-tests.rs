@@ -48,6 +48,10 @@ fn root_default_fields(colors: &ShellColors) -> Vec<Color32> {
         rail.agent_unknown,
         colors.tab_border,
         colors.drop_target,
+        colors.active_tab_foreground,
+        colors.inactive_tab_foreground,
+        colors.preview_tab_foreground,
+        colors.dirty_dot,
     ]
     .into_iter()
     .chain(rail.lanes)

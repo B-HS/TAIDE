@@ -41,3 +41,25 @@ pub(crate) fn open(frame: &eframe::Frame, request: OpenRequest) -> Option<PathBu
         .set_title(request.title)
         .pick_file()
 }
+
+/// What the Welcome and rail open buttons ask the OS dialog for: a project folder, or a file
+/// starting in the scoped project's root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ProjectPathRequest {
+    Folder,
+    File { directory: String },
+}
+
+pub(crate) type ProjectPathPicker =
+    Arc<dyn Fn(&eframe::Frame, ProjectPathRequest) -> Option<PathBuf> + Send + Sync>;
+
+pub(crate) fn pick_project_path(
+    frame: &eframe::Frame,
+    request: ProjectPathRequest,
+) -> Option<PathBuf> {
+    let dialog = parented(rfd::FileDialog::new(), frame);
+    match request {
+        ProjectPathRequest::Folder => dialog.pick_folder(),
+        ProjectPathRequest::File { directory } => dialog.set_directory(directory).pick_file(),
+    }
+}

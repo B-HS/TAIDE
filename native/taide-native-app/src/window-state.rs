@@ -13,6 +13,14 @@ use winit::event_loop::ActiveEventLoop;
 pub const FILE_NAME: &str = "native-window-state.json";
 pub const MAIN_LABEL: &str = "main";
 pub const WINDOW_NOT_CREATED: &str = "native main window was not created";
+/// The original main window `width`/`height` (`tauri.conf.json`).
+pub const INITIAL_SIZE: [f32; 2] = [1400.0, 900.0];
+/// The original main window `minWidth`/`minHeight`.
+pub const MINIMUM_SIZE: [f32; 2] = [720.0, 480.0];
+/// The original main window `title`.
+pub const WINDOW_TITLE: &str = "TAIDE";
+/// The original main window `backgroundColor`, shown wherever the shell paints nothing.
+pub const BACKGROUND_COLOR: egui::Color32 = egui::Color32::from_rgb(0x1e, 0x1e, 0x2e);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WindowState {
@@ -102,6 +110,19 @@ pub fn load(data_dir: &Path) -> Option<WindowState> {
             None
         }
     }
+}
+
+/// The main window before a saved state applies: the original size, minimum size and title, with
+/// the title drawn by the shell over a full-size content view (`titleBarStyle: Overlay`,
+/// `hiddenTitle`).
+pub fn main_viewport_defaults() -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_title(WINDOW_TITLE)
+        .with_inner_size(INITIAL_SIZE)
+        .with_min_inner_size(MINIMUM_SIZE)
+        .with_fullsize_content_view(true)
+        .with_title_shown(false)
+        .with_titlebar_shown(false)
 }
 
 pub fn main_viewport(

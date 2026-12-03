@@ -62,6 +62,8 @@ const WELCOME_GAP: f32 = 24.0;
 const TAB_BAR_FILLER_MIN_WIDTH: f32 = 32.0;
 const RAIL_ADD_ICON_SIZE: f32 = 20.0;
 const RAIL_ADD_ICON_STROKE: f32 = 1.5;
+const RAIL_SETTINGS_ICON_SIZE: f32 = 20.0;
+const RAIL_UNGROUPED_PADDING_TOP: f32 = 4.0;
 const RAIL_RECENT_MAX_WIDTH: f32 = 288.0;
 const RAIL_RECENT_LABEL_FONT_SIZE: f32 = 12.0;
 const WELCOME_RECENT_ICON_SIZE: f32 = 14.0;
@@ -97,7 +99,8 @@ const LUCIDE_KEYBOARD_KEYS: [[f32; 2]; 7] = [
 ];
 const LUCIDE_KEYBOARD_SPACE: [[f32; 2]; 2] = [[7.0, 16.0], [17.0, 16.0]];
 const BORDER_WIDTH: f32 = 1.0;
-const DIRTY_RADIUS: f32 = 3.0;
+const DIRTY_RADIUS: f32 = 4.0;
+const TAB_ACTION_ICON_SIZE: f32 = 12.0;
 const TAB_ICON_SIZE: f32 = 14.0;
 const TAB_ICON_GAP: f32 = 6.0;
 const ADD_MENU_SIZE: f32 = 24.0;
@@ -147,6 +150,10 @@ pub struct ShellColors {
     pub active_tab: Color32,
     pub inactive_tab: Color32,
     pub active_indicator: Color32,
+    pub active_tab_foreground: Color32,
+    pub inactive_tab_foreground: Color32,
+    pub preview_tab_foreground: Color32,
+    pub dirty_dot: Color32,
     pub editor_background: Color32,
     pub editor_foreground: Color32,
     pub drop_target: Color32,
@@ -895,13 +902,18 @@ impl NativeShell {
                 rect.top(),
                 Stroke::new(BORDER_WIDTH, self.colors.active_indicator),
             );
-            let title_color = overlay.visuals().selection.stroke.color;
+            let text_color = self.colors.active_tab_foreground;
+            let title_color = if tab.preview {
+                self.colors.preview_tab_foreground
+            } else {
+                text_color
+            };
             let icon = Rect::from_min_size(
                 pos2(rect.left(), rect.center().y - TAB_ICON_SIZE / 2.0)
                     .round_to_pixels(overlay.pixels_per_point()),
                 Vec2::splat(TAB_ICON_SIZE),
             );
-            surfaces.tab_icon(&overlay, icon, &tab, None, title_color);
+            surfaces.tab_icon(&overlay, icon, &tab, None, text_color);
             let title_left = icon.right() + TAB_ICON_GAP;
             let gap = overlay.spacing().item_spacing.x;
             let mut title = RichText::new(&tab.title);
@@ -927,7 +939,13 @@ impl NativeShell {
                 ),
                 Vec2::splat(ICON_SIZE),
             );
-            paint_tab_action(&painter, trailing, &tab, self.colors.foreground, false);
+            paint_tab_action(
+                &painter,
+                trailing,
+                &tab,
+                (self.colors.muted, self.colors.dirty_dot),
+                false,
+            );
         }
         intents.extend(feedback.request.map(ShellIntent::Mutate));
     }
@@ -965,7 +983,10 @@ impl NativeShell {
         } else if drag_region.drag_started_by(egui::PointerButton::Primary) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
-        let text_rect = title.shrink2(vec2(TRAFFIC_LIGHT_INSET.min(title.width() / 2.0), 0.0));
+        let text_rect = title.shrink2(vec2(
+            (TRAFFIC_LIGHT_INSET + PADDING).min(title.width() / 2.0),
+            0.0,
+        ));
         let primary = tab
             .map(|tab| tab.title.as_str())
             .or(project.map(|project| project.name.as_str()))
@@ -1078,17 +1099,35 @@ impl NativeShell {
         );
         child(ui, footer, "rail-settings", |ui| {
             ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                if ui
-                    .add_sized(
-                        vec2(RAIL_BUTTON_SIZE, RAIL_BUTTON_SIZE),
-                        egui::Button::new(surfaces.text("sidebar.settingsAriaLabel")),
-                    )
-                    .clicked()
-                {
+                let label = surfaces.text("sidebar.settingsAriaLabel");
+                let (button, response) =
+                    ui.allocate_exact_size(Vec2::splat(RAIL_BUTTON_SIZE), Sense::click());
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
+                });
+                if response.hovered() {
+                    ui.painter().rect_filled(
+                        button,
+                        RAIL_BUTTON_RADIUS,
+                        self.colors.rail.item_hover,
+                    );
+                }
+                crate::lucide_icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(button.center(), Vec2::splat(RAIL_SETTINGS_ICON_SIZE)),
+                    Lucide::Settings,
+                    self.colors.muted,
+                );
+                if response.clicked() {
                     output.intents.push(ShellIntent::Settings(
                         crate::intents::settings::Intent::OpenSettings,
                     ));
                 }
+                output.tooltips.push(DeferredTooltip {
+                    response,
+                    align: egui::RectAlign::RIGHT,
+                    lines: vec![TooltipLine::text(label)],
+                });
             });
         });
         child(
@@ -1098,31 +1137,58 @@ impl NativeShell {
             |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let rail = project_group_sections(&snapshot.projects, &snapshot.groups);
+                    let has_ungrouped_divider =
+                        !rail.sections.is_empty() && !rail.ungrouped.is_empty();
                     for (group, members) in rail.sections {
-                        self.group_header(ui, group, rect.x_range(), surfaces, &mut output.intents);
-                        if !group.collapsed {
-                            for project in members {
-                                self.project_button(
-                                    ui,
-                                    project,
-                                    snapshot,
-                                    (rect.x_range(), RailTier::Members(group.id.clone())),
-                                    surfaces,
-                                    output,
-                                );
+                        rail_group(ui, ("rail-section", &group.id), &group.name, |ui| {
+                            self.group_header(
+                                ui,
+                                group,
+                                rect.x_range(),
+                                surfaces,
+                                &mut output.intents,
+                            );
+                            if !group.collapsed {
+                                for project in members {
+                                    self.project_button(
+                                        ui,
+                                        project,
+                                        snapshot,
+                                        (rect.x_range(), RailTier::Members(group.id.clone())),
+                                        surfaces,
+                                        output,
+                                    );
+                                }
                             }
+                        });
+                    }
+                    let ungrouped = surfaces.text("projectGroup.ungrouped");
+                    rail_group(ui, "rail-ungrouped", &ungrouped, |ui| {
+                        if has_ungrouped_divider {
+                            let top = ui.cursor().top();
+                            let mut painter = ui.painter().clone();
+                            painter.set_clip_rect(Rect::from_x_y_ranges(
+                                rect.x_range(),
+                                ui.clip_rect().y_range(),
+                            ));
+                            painter.hline(
+                                rect.x_range(),
+                                top,
+                                Stroke::new(BORDER_WIDTH, self.colors.border),
+                            );
+                            ui.add_space(BORDER_WIDTH + RAIL_UNGROUPED_PADDING_TOP);
                         }
-                    }
-                    for project in rail.ungrouped {
-                        self.project_button(
-                            ui,
-                            project,
-                            snapshot,
-                            (rect.x_range(), RailTier::Ungrouped),
-                            surfaces,
-                            output,
-                        );
-                    }
+                        for project in rail.ungrouped {
+                            self.project_button(
+                                ui,
+                                project,
+                                snapshot,
+                                (rect.x_range(), RailTier::Ungrouped),
+                                surfaces,
+                                output,
+                            );
+                        }
+                    });
                     self.add_project_menu(ui, surfaces, output);
                 });
             },
@@ -2033,7 +2099,7 @@ impl NativeShell {
                             .interact_pos()
                             .is_some_and(|position| rect.contains(position))
                 });
-                if focus_requested {
+                if focus_requested && id != focused_pane {
                     intents.push(ShellIntent::Mutate(ShellMutation::FocusPane(id.clone())));
                 }
             }
@@ -2073,6 +2139,19 @@ impl NativeShell {
         intents: &mut Vec<ShellIntent>,
     ) {
         let drag = tab_drag::tab_view(ui.ctx(), &tab.id);
+        let laid_out = ui.response().rect;
+        let is_tab_hovered = ui.rect_contains_pointer(laid_out);
+        let surface = ui.interact(laid_out, ui.id().with("tab-surface"), Sense::CLICK);
+        let text_color = if active || is_tab_hovered {
+            self.colors.active_tab_foreground
+        } else {
+            self.colors.inactive_tab_foreground
+        };
+        let title_color = if tab.preview {
+            self.colors.preview_tab_foreground
+        } else {
+            text_color
+        };
         if drag.is_dragging {
             ui.multiply_opacity(DRAGGING_OPACITY);
         }
@@ -2096,16 +2175,21 @@ impl NativeShell {
                         if tab.preview {
                             text = text.italics();
                         }
-                        let response = ui.add(
-                            egui::Button::selectable(active, text)
-                                .frame(false)
-                                .wrap_mode(egui::TextWrapMode::Truncate),
-                        );
-                        let title_color = if active {
-                            ui.visuals().selection.stroke.color
-                        } else {
-                            ui.visuals().text_color()
-                        };
+                        let title_width =
+                            (ui.available_width() - ICON_SIZE - ui.spacing().item_spacing.x)
+                                .max(0.0);
+                        let response = ui
+                            .scope(|ui| {
+                                ui.set_max_width(title_width);
+                                ui.visuals_mut().override_text_color = Some(title_color);
+                                ui.visuals_mut().selection.stroke.color = title_color;
+                                ui.add(
+                                    egui::Button::selectable(active, text)
+                                        .frame(false)
+                                        .wrap_mode(egui::TextWrapMode::Truncate),
+                                )
+                            })
+                            .inner;
                         let icon_top = response.rect.center().y - TAB_ICON_SIZE / 2.0;
                         let icon = Rect::from_min_size(
                             pos2(icon_left, icon_top).round_to_pixels(ui.pixels_per_point()),
@@ -2124,7 +2208,7 @@ impl NativeShell {
                             AgentActivity::Idle => self.colors.rail.agent_idle,
                             AgentActivity::Unknown => self.colors.rail.agent_unknown,
                         });
-                        surfaces.tab_icon(ui, icon, tab, agent_color, title_color);
+                        surfaces.tab_icon(ui, icon, tab, agent_color, text_color);
                         if let Some(agent) = agent {
                             let hover =
                                 ui.interact(icon, ui.id().with("agent-icon"), Sense::hover());
@@ -2140,22 +2224,15 @@ impl NativeShell {
                                 vec![TooltipLine::text(label)],
                             );
                         }
-                        if response.clicked() && !drag.suppresses_click {
+                        let activation = response.union(surface.clone());
+                        if activation.clicked() && !drag.suppresses_click {
                             intents.push(ShellIntent::Mutate(ShellMutation::ActivateTab(
                                 tab.id.clone(),
                             )));
                         }
-                        ui_menu::context_menu(&response, |ui, entries| {
-                            tab_menu(ui, entries, tab, menu, surfaces, intents)
-                        });
                         if response.double_clicked() && tab.preview {
                             intents
                                 .push(ShellIntent::Mutate(ShellMutation::KeepTab(tab.id.clone())));
-                        }
-                        if response.clicked_by(egui::PointerButton::Middle)
-                            && let Ok(intent) = request_close_tab(tab)
-                        {
-                            intents.push(intent);
                         }
                         let label_key = if tab.pinned {
                             "tab.unpinAriaLabel"
@@ -2163,12 +2240,22 @@ impl NativeShell {
                             "tab.closeAriaLabel"
                         };
                         let label = surfaces.text_with_args(label_key, &[("title", &tab.title)]);
-                        let trailing = tab_action_button(ui, &label, tab, self.colors.foreground);
+                        let trailing =
+                            tab_action_button(ui, &label, tab, &self.colors, is_tab_hovered);
                         surfaces.tooltip(
                             &trailing,
                             egui::RectAlign::BOTTOM,
                             vec![TooltipLine::text(label)],
                         );
+                        let anywhere = activation.union(trailing.clone());
+                        ui_menu::context_menu(&anywhere, |ui, entries| {
+                            tab_menu(ui, entries, tab, menu, surfaces, intents)
+                        });
+                        if anywhere.clicked_by(egui::PointerButton::Middle)
+                            && let Ok(intent) = request_close_tab(tab)
+                        {
+                            intents.push(intent);
+                        }
                         if trailing.clicked() && !drag.suppresses_click {
                             if tab.pinned {
                                 intents.push(ShellIntent::Mutate(ShellMutation::PinTab {
@@ -3053,6 +3140,21 @@ fn child<R>(
     .inner
 }
 
+fn rail_group(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    label: &str,
+    contents: impl FnOnce(&mut Ui),
+) {
+    ui.scope_builder(UiBuilder::new().id_salt(id), |ui| {
+        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+            node.set_role(egui::accesskit::Role::Group);
+            node.set_label(label);
+        });
+        contents(ui);
+    });
+}
+
 fn close_button(ui: &mut Ui, label: &str, color: Color32) -> egui::Response {
     let response = ui.add_sized(Vec2::splat(ICON_SIZE), egui::Button::new(""));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
@@ -3068,10 +3170,27 @@ fn close_button(ui: &mut Ui, label: &str, color: Color32) -> egui::Response {
     response
 }
 
-fn tab_action_button(ui: &mut Ui, label: &str, tab: &Tab, color: Color32) -> egui::Response {
+fn tab_action_button(
+    ui: &mut Ui,
+    label: &str,
+    tab: &Tab,
+    colors: &ShellColors,
+    is_tab_hovered: bool,
+) -> egui::Response {
     let response = ui.add_sized(Vec2::splat(ICON_SIZE), egui::Button::new(""));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    paint_tab_action(ui.painter(), response.rect, tab, color, response.hovered());
+    let glyph = if response.hovered() {
+        colors.foreground
+    } else {
+        colors.muted
+    };
+    paint_tab_action(
+        ui.painter(),
+        response.rect,
+        tab,
+        (glyph, colors.dirty_dot),
+        is_tab_hovered || response.hovered(),
+    );
     response
 }
 
@@ -3079,21 +3198,20 @@ fn paint_tab_action(
     painter: &egui::Painter,
     button: Rect,
     tab: &Tab,
-    color: Color32,
+    (glyph, dot): (Color32, Color32),
     is_hovered: bool,
 ) {
-    let stroke = Stroke::new(BORDER_WIDTH, color);
-    let rect = button.shrink(ICON_INSET);
     if tab.dirty && !is_hovered {
-        painter.circle_filled(button.center(), DIRTY_RADIUS, color);
-    } else if tab.pinned {
-        painter.hline(rect.x_range(), rect.top(), stroke);
-        painter.vline(rect.center().x, rect.y_range(), stroke);
-        painter.hline(rect.x_range(), rect.center().y, stroke);
-    } else {
-        painter.line_segment([rect.left_top(), rect.right_bottom()], stroke);
-        painter.line_segment([rect.right_top(), rect.left_bottom()], stroke);
+        painter.circle_filled(button.center(), DIRTY_RADIUS, dot);
+        return;
     }
+    let icon = if tab.pinned { Lucide::Pin } else { Lucide::X };
+    crate::lucide_icons::paint(
+        painter,
+        Rect::from_center_size(button.center(), Vec2::splat(TAB_ACTION_ICON_SIZE)),
+        icon,
+        glyph,
+    );
 }
 
 fn problems_divider_id(slot: &ShellSlotId) -> Id {
