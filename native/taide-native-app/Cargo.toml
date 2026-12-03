@@ -116,3 +116,10 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+strip = true
+opt-level = 3

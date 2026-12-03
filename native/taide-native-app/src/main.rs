@@ -9,6 +9,11 @@ use taide_native_app::single_instance;
 use taide_native_app::window_state;
 use taide_runtime::TaskSupervisor;
 
+#[cfg(panic = "abort")]
+compile_error!(
+    "taide_native_ui::error_boundary recovers panicked regions with catch_unwind, so the native app must build with panic = \"unwind\""
+);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     taide_native_app::stderr_log::install();
     let mut arguments = std::env::args().skip(1).peekable();
