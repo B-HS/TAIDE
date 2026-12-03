@@ -24,6 +24,13 @@ const PREVIOUS_Y: f32 = 12.0;
 const MONACO_EMOJI_CHECKSUM: i32 = -646_167;
 const FOLD_BODY_TEXT: &str = "header\r\n  alpha\r\n  middle\r\n  omega\r\nend";
 const FOLD_BODY_END_LINE: usize = 3;
+const HEADER_END: usize = 6;
+const NATIVE_WRITTEN: &str =
+    include_str!("../../../crates/taide-runtime/tests/fixtures/native-written-v1.json");
+const NATIVE_WRITTEN_PROJECT: &str = "prj-native-written";
+const NATIVE_WRITTEN_PANE: &str = "pane-native-written";
+const NATIVE_WRITTEN_TAB: &str = "tab-native-written";
+const NATIVE_WRITTEN_WINDOW: &str = "main";
 
 #[test]
 fn 접기_checksum은_설치_monaco의_utf16_signed_값과_호환되고_수동_열림을_복원한다() {
@@ -445,6 +452,81 @@ fn 캡처는_readonly의_최신_선택_primary와_raw_scroll을_보존하고_교
 }
 
 #[test]
+fn 캡처_scroll은_기준_위치_유무에_따라_monaco가_읽는_scroll_키만_쓴다() {
+    let (mut store, view) = fixture();
+    let key = store.views().get(view).unwrap().key.clone();
+    let document = store.views().get(view).unwrap().document;
+    let kind = TabKind::File {
+        path: "/synthetic/view-state.txt".into(),
+    };
+    let mut layout = taide_layout::service::default_layout();
+    layout.root = PaneNode::Leaf {
+        id: key.pane.clone(),
+        tabs: vec![Tab {
+            id: key.tab.clone(),
+            kind: kind.clone(),
+            title: "synthetic".into(),
+            pinned: false,
+            preview: false,
+            dirty: false,
+            view_state: None,
+        }],
+        active: Some(key.tab.clone()),
+    };
+    layout.focused_pane = key.pane.clone();
+    let layouts = HashMap::from([(ProjectId::new(), layout)]);
+    let scroll = ScrollPosition {
+        x: PREVIOUS_X,
+        y: PREVIOUS_Y,
+    };
+    store
+        .set_view_state(view, SelectionSet::default(), scroll.clone(), Vec::new())
+        .unwrap();
+    let revision = store.documents().snapshot(document).unwrap().revision;
+    let mut state = State::default();
+    for anchor in [
+        None,
+        Some(ScrollAnchor {
+            revision,
+            scroll,
+            byte: EMOJI_START,
+            delta_top: PREVIOUS_Y,
+        }),
+    ] {
+        let has_anchor = anchor.is_some();
+        state.observed.insert(
+            view,
+            Observed {
+                document,
+                kind: kind.clone(),
+                anchor,
+            },
+        );
+        let captured = state.capture(&store, &layouts, &key.window).unwrap();
+        let saved = captured[0].fields["viewState"].as_object().unwrap();
+        assert_eq!(saved["scrollLeft"], serde_json::json!(PREVIOUS_X));
+        if has_anchor {
+            assert!(saved["firstPosition"].is_object(), "{saved:?}");
+            assert_eq!(
+                saved["firstPositionDeltaTop"],
+                serde_json::json!(PREVIOUS_Y)
+            );
+            assert!(
+                !saved.contains_key("scrollTopWithoutViewZones"),
+                "{saved:?}"
+            );
+        } else {
+            assert!(!saved.contains_key("firstPosition"), "{saved:?}");
+            assert!(!saved.contains_key("firstPositionDeltaTop"), "{saved:?}");
+            assert_eq!(
+                saved["scrollTopWithoutViewZones"],
+                serde_json::json!(PREVIOUS_Y)
+            );
+        }
+    }
+}
+
+#[test]
 fn preview_메모리는_분리된_뷰를_복원하고_저장값_우선순위와_소유_수명을_보존한다() {
     for case in [
         "cached",
@@ -678,4 +760,134 @@ async fn 캡처_저장은_미지의_필드와_contribution을_보존하고_중�
     apply(&fixture.services, &[captured()]).await.unwrap();
     assert_eq!(state.layouts.read()[&project], closed);
     assert_eq!(fixture.services.tasks.tracked_count(), 0);
+}
+
+#[tokio::test]
+async fn 공용_로더_fixture의_layout은_native_캡처_병합_종료_flush가_실제로_쓴_파일과_같다() {
+    let native_written: serde_json::Value = serde_json::from_str(NATIVE_WRITTEN).unwrap();
+    let (mut store, view) = fixture_with_text(FOLD_BODY_TEXT);
+    let document = store.views().get(view).unwrap().document;
+    let pane = PaneId(NATIVE_WRITTEN_PANE.into());
+    let tab = TabId(NATIVE_WRITTEN_TAB.into());
+    let written_view = store
+        .attach_view(
+            ViewKey {
+                window: NATIVE_WRITTEN_WINDOW.into(),
+                pane: pane.clone(),
+                tab: tab.clone(),
+            },
+            document,
+        )
+        .unwrap();
+    let snapshot = store.documents().snapshot(document).unwrap();
+    let fold = snapshot.rope.line_to_byte(1)..line_content_range(&snapshot, FOLD_BODY_END_LINE).end;
+    store
+        .set_view_state(
+            written_view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection {
+                    anchor: 0,
+                    head: HEADER_END,
+                }],
+            },
+            ScrollPosition {
+                x: PREVIOUS_X,
+                y: PREVIOUS_Y,
+            },
+            vec![fold],
+        )
+        .unwrap();
+    let kind = TabKind::File {
+        path: "/synthetic/view-state.txt".into(),
+    };
+    let mut view_state = State::default();
+    view_state.observed.insert(
+        written_view,
+        Observed {
+            document,
+            kind: kind.clone(),
+            anchor: None,
+        },
+    );
+    let directory =
+        std::env::temp_dir().join(format!("taide-native-written-layout-{}", ProjectId::new()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let fixture = ApplyFixture {
+        services: crate::bootstrap::services(
+            AppState::new(AppPaths::new(directory.clone())),
+            TaskSupervisor::new(tokio::runtime::Handle::current()),
+            Arc::new(ApplyEvents::default()),
+        ),
+        directory,
+    };
+    let state = &fixture.services.state;
+    let project = ProjectId(NATIVE_WRITTEN_PROJECT.into());
+    state.projects.write().insert(
+        project.clone(),
+        Project {
+            id: project.clone(),
+            root: fixture.directory.to_str().unwrap().to_owned(),
+            name: "synthetic".into(),
+            capabilities: Vec::new(),
+            root_missing: false,
+            last_opened_at: 0.0,
+            display: Default::default(),
+        },
+    );
+    let layout = ProjectLayout {
+        version: taide_model::layout::LAYOUT_SCHEMA_VERSION,
+        root: PaneNode::Leaf {
+            id: pane.clone(),
+            tabs: vec![Tab {
+                id: tab.clone(),
+                kind,
+                title: "view-state.txt".into(),
+                pinned: false,
+                preview: false,
+                dirty: false,
+                view_state: Some(native_written["monacoViewState"].to_string()),
+            }],
+            active: Some(tab),
+        },
+        focused_pane: pane,
+        revision: 0,
+        closed_tabs: Vec::new(),
+        auxiliary_windows: Vec::new(),
+        shell_view: Default::default(),
+    };
+    state
+        .layouts
+        .write()
+        .insert(project.clone(), layout.clone());
+
+    let captured = view_state
+        .capture(
+            &store,
+            &HashMap::from([(project.clone(), layout)]),
+            NATIVE_WRITTEN_WINDOW,
+        )
+        .unwrap();
+    apply(&fixture.services, &captured).await.unwrap();
+    crate::host::flush_layouts(&fixture.services).await.unwrap();
+
+    let raw = std::fs::read_to_string(state.paths.layout_file(&project)).unwrap();
+    let mut written: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let mut expected = native_written["layout"].clone();
+    for layout in [&mut written, &mut expected] {
+        let saved = &mut layout["root"]["tabs"][0]["viewState"];
+        *saved = serde_json::from_str(saved.as_str().unwrap()).unwrap();
+    }
+    assert_eq!(written, expected, "native wrote {raw}");
+    let saved = &written["root"]["tabs"][0]["viewState"];
+    let monaco = &native_written["monacoViewState"];
+    assert_eq!(saved["futureField"], monaco["futureField"]);
+    assert_eq!(
+        saved["contributionsState"]["editor.contrib.futureContribution"],
+        monaco["contributionsState"]["editor.contrib.futureContribution"]
+    );
+    assert_eq!(
+        saved["contributionsState"]["editor.contrib.folding"]["foldedImports"],
+        monaco["contributionsState"]["editor.contrib.folding"]["foldedImports"]
+    );
 }

@@ -1,10 +1,13 @@
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use taide_infra::secret::{SecretAccount, SecretStore, SecretStoreState};
 use taide_model::layout::{LAYOUT_SCHEMA_VERSION, PaneNode, Tab};
 use taide_model::paths::AppPaths;
 use taide_model::plugin::{PLUGIN_MANIFEST_FILE, PLUGIN_MANIFEST_VERSION, PluginErrorCode};
+use taide_model::project::{PROJECT_SCHEMA_VERSION, SESSION_SCHEMA_VERSION};
+use taide_model::settings::SETTINGS_SCHEMA_VERSION;
 use taide_runtime::{
     AppState, TaskSupervisor, locale_actions, plugin_actions, snippet_actions, theme_actions,
 };
@@ -32,6 +35,9 @@ const DRAFT_SAVED_AT_MS: f64 = 1000.0;
 const RESTORED_PANE: &str = "pane-fixture";
 const RESTORED_TAB: &str = "tab-fixture";
 const NATIVE_WINDOW: [f32; 2] = [1200.0, 800.0];
+const DATA_DIR_FLAG: &str = "--data-dir";
+const FUTURE_FIELD: &str = "futureField";
+const BOOT_SETTLE: Duration = Duration::from_secs(2);
 
 struct NoKeychain;
 
@@ -422,4 +428,110 @@ fn 제품_경로_복원은_지원하지_않는_미래_layout과_plugin_manifest�
         .unwrap();
     assert!(!future.enabled);
     assert_eq!(future.error, Some(PluginErrorCode::VersionMismatch));
+}
+
+#[test]
+fn 실제_app_필드만_더한_미래_schema_파일_4종은_시작과_종료에서_다시_쓰지_않는다() {
+    let (mut fixture, base) = fixture("future-boot-exit");
+    let data = base.join("data");
+    let workspace = base.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let source = workspace.join("main.rs");
+    std::fs::write(&source, "fn main() {}\n").unwrap();
+    let paths = AppPaths::new(data.clone());
+    let project = ProjectId(FUTURE_PROJECT.into());
+    let future = json!({ "preserve": true });
+    write_json(
+        &paths.settings_file(),
+        &json!({
+            "version": SETTINGS_SCHEMA_VERSION + 1,
+            "ideIntegrationEnabled": false,
+            "agentHooksEnabled": false,
+            FUTURE_FIELD: future,
+        }),
+    );
+    write_json(
+        &paths.session_file(),
+        &json!({
+            "version": SESSION_SCHEMA_VERSION + 1,
+            "projects": [{ "id": FUTURE_PROJECT, "root": workspace, "name": "Future" }],
+            "activeProject": FUTURE_PROJECT,
+            FUTURE_FIELD: future,
+        }),
+    );
+    write_json(
+        &paths.project_file(&project),
+        &json!({
+            "version": PROJECT_SCHEMA_VERSION + 1,
+            "id": FUTURE_PROJECT,
+            "root": workspace,
+            "name": "Future",
+            FUTURE_FIELD: future,
+        }),
+    );
+    let mut layout = file_layout(LAYOUT_SCHEMA_VERSION + 1, &source);
+    layout[FUTURE_FIELD] = future;
+    write_json(&paths.layout_file(&project), &layout);
+    let files = [
+        paths.settings_file(),
+        paths.session_file(),
+        paths.project_file(&project),
+        paths.layout_file(&project),
+    ];
+    let before: Vec<Vec<u8>> = files
+        .iter()
+        .map(|path| std::fs::read(path).unwrap())
+        .collect();
+
+    let launch = Launch::parse(
+        [DATA_DIR_FLAG, data.to_str().unwrap()].map(String::from),
+        || {
+            Err(AppError::Forbidden(
+                "synthetic launch has no product data".into(),
+            ))
+        },
+    )
+    .unwrap();
+    assert_eq!(launch.scope, DataScope::Isolated);
+    let (runtime, tasks) = runtime();
+    let (state, warnings) = runtime.block_on(restore(launch.config, &tasks)).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(state.settings.read().version, SETTINGS_SCHEMA_VERSION + 1);
+    assert_eq!(state.session.read().version, SESSION_SCHEMA_VERSION + 1);
+    assert_eq!(
+        state.layouts.read()[&project].version,
+        LAYOUT_SCHEMA_VERSION
+    );
+    let context = egui::Context::default();
+    fixture.application = Some(
+        NativeApplication::new_with_secret_store(
+            &eframe::CreationContext::_new_kittest(context.clone()),
+            runtime,
+            state,
+            tasks,
+            fixture.directory.join("bin/taide"),
+            warnings,
+            Some(SecretStoreState::with_store(Arc::new(NoKeychain))),
+        )
+        .unwrap(),
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let settled = Instant::now() + BOOT_SETTLE;
+    frame_until(application, &context, true, "future data boot", |_| {
+        Instant::now() >= settled
+    });
+    assert_eq!(
+        application.services.state.session.read().active_project,
+        Some(project.clone())
+    );
+
+    let services = application.services.clone();
+    let mut application = fixture.application.take().unwrap();
+    eframe::App::on_exit(&mut application);
+    assert_eq!(services.tasks.tracked_count(), 0);
+    drop(services);
+    drop(application);
+    for (path, before) in files.iter().zip(&before) {
+        assert_eq!(&std::fs::read(path).unwrap(), before, "{}", path.display());
+    }
 }
