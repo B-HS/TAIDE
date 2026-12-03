@@ -21,7 +21,7 @@ use crate::application::project_rail_tests::{
 use crate::host::HostBridge;
 
 const SCREEN: egui::Vec2 = egui::vec2(1400.0, 9000.0);
-const BLANK: egui::Pos2 = egui::pos2(1390.0, 8990.0);
+pub(super) const BLANK: egui::Pos2 = egui::pos2(1390.0, 8990.0);
 const DEADLINE: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(5);
 const MODELS: &str = r#"{"data":[{"id":"alpha"},{"id":"beta"}]}"#;
@@ -784,7 +784,7 @@ const AUTO_TAB_MODEL: &str = "fixture";
 const REFUSED_OMLX_URL: &str = "http://127.0.0.1:9";
 const SETTLE_FRAMES: usize = 4;
 
-fn focus_editor_end(scene: &mut Scene, view: taide_native_editor::view::ViewId) {
+pub(super) fn focus_editor_end(scene: &mut Scene, view: taide_native_editor::view::ViewId) {
     let deadline = Instant::now() + DEADLINE;
     let body = loop {
         scene.step(Vec::new());

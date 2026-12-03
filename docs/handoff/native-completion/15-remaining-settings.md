@@ -356,6 +356,8 @@ assert!(successes(scene.application()).contains(&label));              // toast 
 
 **(g) 막는 요소**: 없음(git 병합 완료, `notifications_tests`는 이미 공개됨). 클릭이 안 먹으면 `phase=` 메시지로 드러나니 그때 (e) 3·4단계의 프레임 수를 확인합니다.
 
+갱신(2026-12-03): 실제 구현은 shell의 `FakePlatform`을 고치지 않고 `APP/application-settings-interface-tests.rs`에 거절 필드를 가진 `SettingsPlatform`을 따로 두었습니다(행 complete 유지, 기능표 비고 정정, QA `2026-12-03-native-lane-audit-settings-settings-a.md`).
+
 ---
 
 ### settings-23

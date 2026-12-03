@@ -1441,81 +1441,89 @@ impl View {
                 }
             });
         });
-        if let Some(Ok(themes)) = self.catalog.as_ref().map(|catalog| &catalog.themes) {
-            let custom = themes
-                .iter()
-                .filter(|theme| !theme.builtin)
-                .collect::<Vec<_>>();
-            if custom.is_empty() {
+        let custom = match self.catalog.as_ref().map(|catalog| &catalog.themes) {
+            None => {
                 ui.label(
-                    RichText::new(message(locale, "themeEditor.noCustomThemes", &[]))
+                    RichText::new(message(locale, "settings.loading", &[]))
                         .size(TEXT_SIZE)
                         .color(appearance.muted),
                 );
+                return;
             }
-            for theme in custom {
-                ui.push_id(("custom-theme", &theme.id), |ui| {
-                    egui::Frame::NONE
-                        .stroke(Stroke::new(BORDER_WIDTH, appearance.border))
-                        .corner_radius(ROW_RADIUS)
-                        .inner_margin(egui::Margin::symmetric(CUSTOM_ROW_X, CUSTOM_ROW_Y))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = PICKER_GAP;
-                                let name_width = (ui.available_width()
-                                    - ICON_BUTTON_SIZE / HALF
-                                    - PICKER_GAP / HALF)
-                                    .max(0.0);
-                                ui.add_sized(
-                                    [name_width, ICON_BUTTON_SIZE],
-                                    egui::Label::new(RichText::new(&theme.name).size(TEXT_SIZE))
-                                        .truncate(),
-                                );
-                                let response = icon_button(
-                                    ui,
-                                    icons,
-                                    Icon::Copy,
-                                    appearance.muted,
-                                    &message(locale, "themeEditor.duplicateTheme", &[]),
-                                    false,
-                                    &mut output.tooltips,
-                                );
-                                #[cfg(any(test, feature = "inspection"))]
-                                output
-                                    .traces
-                                    .push(Trace::capture("duplicate-custom-theme", &response));
-                                if response.clicked() {
-                                    output.open = Some((
-                                        theme.id.clone(),
-                                        Mode::Create,
-                                        message(
-                                            locale,
-                                            "themeEditor.duplicateNameTemplate",
-                                            &[("name", &theme.name)],
-                                        ),
-                                    ));
-                                }
-                                let response = icon_button(
-                                    ui,
-                                    icons,
-                                    Icon::Pencil,
-                                    appearance.muted,
-                                    &message(locale, "themeEditor.editTheme", &[]),
-                                    false,
-                                    &mut output.tooltips,
-                                );
-                                #[cfg(any(test, feature = "inspection"))]
-                                output
-                                    .traces
-                                    .push(Trace::capture("edit-custom-theme", &response));
-                                if response.clicked() {
-                                    output.open =
-                                        Some((theme.id.clone(), Mode::Edit, String::new()));
-                                }
-                            });
+            Some(Ok(themes)) => themes
+                .iter()
+                .filter(|theme| !theme.builtin)
+                .collect::<Vec<_>>(),
+            Some(Err(_)) => Vec::new(),
+        };
+        if custom.is_empty() {
+            ui.label(
+                RichText::new(message(locale, "themeEditor.noCustomThemes", &[]))
+                    .size(TEXT_SIZE)
+                    .color(appearance.muted),
+            );
+        }
+        for theme in custom {
+            ui.push_id(("custom-theme", &theme.id), |ui| {
+                egui::Frame::NONE
+                    .stroke(Stroke::new(BORDER_WIDTH, appearance.border))
+                    .corner_radius(ROW_RADIUS)
+                    .inner_margin(egui::Margin::symmetric(CUSTOM_ROW_X, CUSTOM_ROW_Y))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = PICKER_GAP;
+                            let name_width = (ui.available_width()
+                                - ICON_BUTTON_SIZE / HALF
+                                - PICKER_GAP / HALF)
+                                .max(0.0);
+                            ui.add_sized(
+                                [name_width, ICON_BUTTON_SIZE],
+                                egui::Label::new(RichText::new(&theme.name).size(TEXT_SIZE))
+                                    .truncate(),
+                            );
+                            let response = icon_button(
+                                ui,
+                                icons,
+                                Icon::Copy,
+                                appearance.muted,
+                                &message(locale, "themeEditor.duplicateTheme", &[]),
+                                false,
+                                &mut output.tooltips,
+                            );
+                            #[cfg(any(test, feature = "inspection"))]
+                            output
+                                .traces
+                                .push(Trace::capture("duplicate-custom-theme", &response));
+                            if response.clicked() {
+                                output.open = Some((
+                                    theme.id.clone(),
+                                    Mode::Create,
+                                    message(
+                                        locale,
+                                        "themeEditor.duplicateNameTemplate",
+                                        &[("name", &theme.name)],
+                                    ),
+                                ));
+                            }
+                            let response = icon_button(
+                                ui,
+                                icons,
+                                Icon::Pencil,
+                                appearance.muted,
+                                &message(locale, "themeEditor.editTheme", &[]),
+                                false,
+                                &mut output.tooltips,
+                            );
+                            #[cfg(any(test, feature = "inspection"))]
+                            output
+                                .traces
+                                .push(Trace::capture("edit-custom-theme", &response));
+                            if response.clicked() {
+                                output.open = Some((theme.id.clone(), Mode::Edit, String::new()));
+                            }
                         });
-                });
-            }
+                    });
+            });
         }
     }
 
@@ -1700,16 +1708,18 @@ impl View {
             }
         }
         let label = message(locale, "settings.localesOpenFolder", &[]);
-        let response = outline_xs(ui, &label, Some(Icon::FolderOpen), appearance, icons);
-        #[cfg(any(test, feature = "inspection"))]
-        output
-            .traces
-            .push(Trace::capture("settings.localesOpenFolder", &response));
-        if response.clicked() {
+        ui.with_layout(egui::Layout::top_down(Align::Max), |ui| {
+            let response = outline_xs(ui, &label, Some(Icon::FolderOpen), appearance, icons);
+            #[cfg(any(test, feature = "inspection"))]
             output
-                .folders
-                .push(taide_model::system::AppDataPathKind::Locales);
-        }
+                .traces
+                .push(Trace::capture("settings.localesOpenFolder", &response));
+            if response.clicked() {
+                output
+                    .folders
+                    .push(taide_model::system::AppDataPathKind::Locales);
+            }
+        });
     }
 
     fn interface(

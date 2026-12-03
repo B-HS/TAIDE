@@ -1340,3 +1340,428 @@ fn text_rect(drawing: &egui::FullOutput, value: &str, is_nav: bool) -> Rect {
     }
     panic!("text not rendered: {value}, nav: {is_nav}");
 }
+
+const BUNDLED_THEME: &str = "bundled-synthetic";
+const BUNDLED_NAME: &str = "Bundled synthetic";
+const CUSTOM_THEME: &str = "custom-synthetic";
+const CUSTOM_NAME: &str = "Custom synthetic";
+const TAIDE_NAMES: [&str; 2] = ["Dark synthetic", "Light synthetic"];
+const PANEL_FRAME_SECONDS: f64 = 0.1;
+const CHECK_POINT_COUNT: usize = 3;
+const ALIGN_TOLERANCE: f32 = 1.0;
+
+fn theme_summary(id: &str, name: &str, theme_type: ThemeType, builtin: bool) -> ThemeSummary {
+    ThemeSummary {
+        id: id.into(),
+        name: name.into(),
+        theme_type,
+        builtin,
+    }
+}
+
+fn appearance_themes() -> Vec<ThemeSummary> {
+    vec![
+        theme_summary("taide-dark", TAIDE_NAMES[0], ThemeType::Dark, true),
+        theme_summary("taide-light", TAIDE_NAMES[1], ThemeType::Light, true),
+        theme_summary(BUNDLED_THEME, BUNDLED_NAME, ThemeType::Dark, true),
+        theme_summary(CUSTOM_THEME, CUSTOM_NAME, ThemeType::Light, false),
+    ]
+}
+
+fn text_rects(drawing: &egui::FullOutput, value: &str) -> Vec<Rect> {
+    let mut pending = drawing
+        .shapes
+        .iter()
+        .map(|shape| &shape.shape)
+        .collect::<Vec<_>>();
+    let mut rects = Vec::new();
+    while let Some(shape) = pending.pop() {
+        match shape {
+            egui::Shape::Vec(shapes) => pending.extend(shapes),
+            egui::Shape::Text(text) if text.galley.job.text == value => {
+                rects.push(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => (),
+        }
+    }
+    rects.sort_by(|left, right| left.top().total_cmp(&right.top()));
+    rects
+}
+
+fn check_marks(drawing: &egui::FullOutput, accent: Color32) -> Vec<Rect> {
+    let mut pending = drawing
+        .shapes
+        .iter()
+        .map(|shape| &shape.shape)
+        .collect::<Vec<_>>();
+    let mut marks = Vec::new();
+    while let Some(shape) = pending.pop() {
+        match shape {
+            egui::Shape::Vec(shapes) => pending.extend(shapes),
+            egui::Shape::Path(path)
+                if path.points.len() == CHECK_POINT_COUNT
+                    && matches!(path.stroke.color, egui::epaint::ColorMode::Solid(color) if color == accent) =>
+            {
+                marks.push(Rect::from_points(&path.points))
+            }
+            _ => (),
+        }
+    }
+    marks
+}
+
+fn is_between(rect: Rect, above: Rect, below: Rect) -> bool {
+    rect.center().y > above.bottom() && rect.center().y < below.top()
+}
+
+struct Panel {
+    context: egui::Context,
+    owner: Owner,
+    locale: ResolvedLocale,
+    appearance: Appearance,
+    accent: Color32,
+    views: Views,
+    time: f64,
+}
+
+impl Panel {
+    fn open(themes: Option<Result<Vec<ThemeSummary>, AppError>>, settings: &Settings) -> Self {
+        let state = AppState::new(AppPaths::new(
+            std::env::temp_dir().join(format!("taide-settings-appearance-{}", ProjectId::new())),
+        ));
+        let theme = theme_actions::theme_get(&state, "taide-dark".into()).unwrap();
+        let mut panel = Self {
+            context: egui::Context::default(),
+            owner: Owner {
+                project: ProjectId::new(),
+                pane: PaneId::new(),
+                tab: TabId::new(),
+            },
+            locale: locale(&state, "en"),
+            appearance: Appearance::new(&theme).unwrap(),
+            accent: color(&theme, "app.accent").unwrap(),
+            views: Views::default(),
+            time: 0.0,
+        };
+        let request = panel.step(settings, Vec::new()).0.load.unwrap();
+        if let Some(themes) = themes {
+            assert!(panel.views.accept(
+                &request,
+                Ok(Catalog {
+                    themes,
+                    locales: Ok(Vec::new()),
+                })
+            ));
+        }
+        panel
+    }
+
+    fn step(
+        &mut self,
+        settings: &Settings,
+        events: Vec<egui::Event>,
+    ) -> (Output, egui::FullOutput) {
+        self.time += PANEL_FRAME_SECONDS;
+        frame(
+            &mut self.views,
+            &self.context,
+            &self.owner,
+            settings,
+            &self.locale,
+            &self.appearance,
+            (events, self.time),
+        )
+    }
+
+    fn text(&self, key: &str) -> String {
+        message(&self.locale, key, &[])
+    }
+
+    fn duplicate_name(&self, name: &str) -> String {
+        message(
+            &self.locale,
+            "themeEditor.duplicateNameTemplate",
+            &[("name", name)],
+        )
+    }
+
+    fn opened_editor(&mut self, settings: &Settings) -> (String, Mode, String) {
+        assert!(self.views.inspection()[&self.owner].editor.is_some());
+        match self.step(settings, Vec::new()).0.themes.pop() {
+            Some(Command::Load(request)) => (
+                request.source_id().to_owned(),
+                request.mode(),
+                request.create_name().to_owned(),
+            ),
+            _ => panic!("the opened theme editor requests its source theme"),
+        }
+    }
+}
+
+fn trace_rect(output: &Output, field: &str) -> Rect {
+    output
+        .traces
+        .iter()
+        .find(|trace| trace.field == field)
+        .unwrap_or_else(|| panic!("trace exists: {field}"))
+        .rect
+}
+
+#[test]
+fn native_settings_appearance는_테마를_원본_3그룹으로_나누고_taide_외_카드에만_복제와_선택_체크를_그린다()
+ {
+    let mut settings = Settings {
+        theme_id: BUNDLED_THEME.into(),
+        ..Settings::default()
+    };
+    let mut panel = Panel::open(Some(Ok(appearance_themes())), &settings);
+    let (output, drawing) = panel.step(&settings, Vec::new());
+    let builtin_title = text_rects(&drawing, &panel.text("settings.builtinThemesSection"));
+    let bundled_title = text_rects(&drawing, &panel.text("settings.bundledThemesSection"));
+    let custom_titles = text_rects(&drawing, &panel.text("themeEditor.customThemes"));
+    assert_eq!(
+        (
+            builtin_title.len(),
+            bundled_title.len(),
+            custom_titles.len()
+        ),
+        (1, 1, 2),
+        "three picker groups plus the custom list header"
+    );
+    let (builtin_title, bundled_title, custom_title, custom_header) = (
+        builtin_title[0],
+        bundled_title[0],
+        custom_titles[0],
+        custom_titles[1],
+    );
+    for name in TAIDE_NAMES {
+        let cards = text_rects(&drawing, name);
+        assert_eq!(cards.len(), 1);
+        assert!(is_between(cards[0], builtin_title, bundled_title));
+    }
+    let bundled = text_rects(&drawing, BUNDLED_NAME);
+    assert_eq!(bundled.len(), 1);
+    assert!(is_between(bundled[0], bundled_title, custom_title));
+    let custom = text_rects(&drawing, CUSTOM_NAME);
+    assert_eq!(custom.len(), 2, "custom card and custom list row");
+    assert!(is_between(custom[0], custom_title, custom_header));
+    assert!(custom[1].top() > custom_header.bottom());
+    let duplicate = panel.text("themeEditor.duplicateTheme");
+    let mut duplicates = output
+        .tooltips
+        .iter()
+        .filter(|trigger| trigger.label == duplicate)
+        .map(|trigger| trigger.response.rect)
+        .collect::<Vec<_>>();
+    duplicates.sort_by(|left, right| left.top().total_cmp(&right.top()));
+    assert_eq!(
+        duplicates.len(),
+        3,
+        "bundled card, custom card and custom row duplicate; TAIDE cards have none"
+    );
+    assert!(is_between(duplicates[0], bundled_title, custom_title));
+    assert!(duplicates[0].left() > bundled[0].right());
+    assert!(is_between(duplicates[1], custom_title, custom_header));
+    assert!(duplicates[2].top() > custom_header.bottom());
+    let checks = check_marks(&drawing, panel.accent);
+    assert_eq!(checks.len(), 1, "only the active theme card is checked");
+    assert!(is_between(checks[0], bundled_title, custom_title));
+    assert!(checks[0].left() >= duplicates[0].right());
+
+    settings.theme_id = "taide-light".into();
+    let (_, drawing) = panel.step(&settings, Vec::new());
+    let checks = check_marks(&drawing, panel.accent);
+    assert_eq!(checks.len(), 1);
+    assert!(is_between(checks[0], builtin_title, bundled_title));
+    let light = text_rects(&drawing, TAIDE_NAMES[1])[0];
+    assert!(checks[0].left() > light.right());
+
+    settings.theme_id = BUNDLED_THEME.into();
+    panel.step(&settings, Vec::new());
+    let (clicked, _) = panel.step(&settings, click(duplicates[0].center()));
+    assert!(
+        clicked.changes.is_empty(),
+        "duplicating a card does not select it"
+    );
+    assert_eq!(
+        panel.opened_editor(&settings),
+        (
+            BUNDLED_THEME.to_owned(),
+            Mode::Create,
+            panel.duplicate_name(BUNDLED_NAME)
+        )
+    );
+    let mut panel = Panel::open(Some(Ok(appearance_themes())), &settings);
+    panel.step(&settings, Vec::new());
+    let (clicked, _) = panel.step(&settings, click(duplicates[1].center()));
+    assert!(clicked.changes.is_empty());
+    assert_eq!(
+        panel.opened_editor(&settings),
+        (
+            CUSTOM_THEME.to_owned(),
+            Mode::Create,
+            panel.duplicate_name(CUSTOM_NAME)
+        )
+    );
+}
+
+#[test]
+fn native_settings_theme_header는_사용자_테마_폴더_열기와_현재_테마로_새로만들기를_원본_순서로_요청한다()
+ {
+    let settings = Settings {
+        theme_id: BUNDLED_THEME.into(),
+        ..Settings::default()
+    };
+    let mut panel = Panel::open(Some(Ok(appearance_themes())), &settings);
+    let (output, drawing) = panel.step(&settings, Vec::new());
+    let header = text_rects(&drawing, &panel.text("themeEditor.customThemes"))[1];
+    let folder = trace_rect(&output, "themes-folder");
+    let create = trace_rect(&output, "create-theme");
+    assert!(
+        output
+            .traces
+            .iter()
+            .filter(|trace| matches!(trace.field, "themes-folder" | "create-theme"))
+            .all(|trace| trace.enabled)
+    );
+    for button in [folder, create] {
+        assert!(button.left() > header.right());
+        assert!(button.top() <= header.center().y && button.bottom() >= header.center().y);
+    }
+    assert!(
+        folder.right() <= create.left(),
+        "the folder button precedes create like the original header"
+    );
+    assert_eq!(
+        text_rects(&drawing, &panel.text("settings.themesOpenFolder")).len(),
+        1
+    );
+    assert_eq!(
+        text_rects(&drawing, &panel.text("themeEditor.createNew")).len(),
+        1
+    );
+    let (clicked, _) = panel.step(&settings, click(folder.center()));
+    assert_eq!(
+        clicked.folders,
+        vec![taide_model::system::AppDataPathKind::Themes]
+    );
+    assert!(clicked.changes.is_empty());
+    assert!(panel.views.inspection()[&panel.owner].editor.is_none());
+    let (clicked, _) = panel.step(&settings, click(create.center()));
+    assert!(clicked.folders.is_empty() && clicked.changes.is_empty());
+    assert_eq!(
+        panel.opened_editor(&settings),
+        (
+            BUNDLED_THEME.to_owned(),
+            Mode::Create,
+            panel.duplicate_name(BUNDLED_NAME)
+        )
+    );
+}
+
+#[test]
+fn native_settings_custom_themes는_목록의_복제_편집과_로딩_빈상태를_원본대로_보인다() {
+    let settings = Settings::default();
+    let mut panel = Panel::open(None, &settings);
+    let (_, drawing) = panel.step(&settings, Vec::new());
+    let loading = text_rects(&drawing, &panel.text("settings.loading"));
+    let header = text_rects(&drawing, &panel.text("themeEditor.customThemes"));
+    let language = text_rect(&drawing, &panel.text("settings.language"), false);
+    assert_eq!(
+        (loading.len(), header.len()),
+        (3, 1),
+        "picker, custom list and language picker wait for the catalog"
+    );
+    assert!(
+        loading[0].bottom() < header[0].top(),
+        "the picker waits above the custom header"
+    );
+    assert!(
+        is_between(loading[1], header[0], language),
+        "the custom list waits under its header like the original"
+    );
+    assert!(text_rects(&drawing, &panel.text("themeEditor.noCustomThemes")).is_empty());
+
+    let builtin_only = appearance_themes()
+        .into_iter()
+        .filter(|theme| theme.builtin)
+        .collect();
+    let mut panel = Panel::open(Some(Ok(builtin_only)), &settings);
+    let (output, drawing) = panel.step(&settings, Vec::new());
+    let header = text_rects(&drawing, &panel.text("themeEditor.customThemes"));
+    assert_eq!(header.len(), 1, "an empty custom group has no picker title");
+    let empty = text_rects(&drawing, &panel.text("themeEditor.noCustomThemes"));
+    assert_eq!(empty.len(), 1);
+    assert!(empty[0].top() > header[0].bottom());
+    assert!(
+        !output
+            .traces
+            .iter()
+            .any(|trace| matches!(trace.field, "duplicate-custom-theme" | "edit-custom-theme"))
+    );
+
+    let mut panel = Panel::open(
+        Some(Err(AppError::Internal(
+            "synthetic theme list failure".into(),
+        ))),
+        &settings,
+    );
+    let (_, drawing) = panel.step(&settings, Vec::new());
+    assert_eq!(
+        text_rects(&drawing, &panel.text("themeEditor.noCustomThemes")).len(),
+        1,
+        "a failed theme list leaves the original empty custom list"
+    );
+
+    let mut panel = Panel::open(Some(Ok(appearance_themes())), &settings);
+    let (output, drawing) = panel.step(&settings, Vec::new());
+    assert!(text_rects(&drawing, &panel.text("themeEditor.noCustomThemes")).is_empty());
+    let duplicate = trace_rect(&output, "duplicate-custom-theme");
+    let edit = trace_rect(&output, "edit-custom-theme");
+    assert!(duplicate.right() <= edit.left());
+    assert!((duplicate.center().y - edit.center().y).abs() < ALIGN_TOLERANCE);
+    let (clicked, _) = panel.step(&settings, click(duplicate.center()));
+    assert!(clicked.changes.is_empty());
+    assert_eq!(
+        panel.opened_editor(&settings),
+        (
+            CUSTOM_THEME.to_owned(),
+            Mode::Create,
+            panel.duplicate_name(CUSTOM_NAME)
+        )
+    );
+    let mut panel = Panel::open(Some(Ok(appearance_themes())), &settings);
+    panel.step(&settings, Vec::new());
+    let (clicked, _) = panel.step(&settings, click(edit.center()));
+    assert!(clicked.changes.is_empty());
+    assert_eq!(
+        panel.opened_editor(&settings),
+        (CUSTOM_THEME.to_owned(), Mode::Edit, String::new())
+    );
+}
+
+#[test]
+fn native_settings_language_folder는_오른쪽_끝_버튼으로_locales_폴더를_요청한다() {
+    let settings = Settings::default();
+    let mut panel = Panel::open(Some(Ok(appearance_themes())), &settings);
+    let (output, drawing) = panel.step(&settings, Vec::new());
+    let picker = trace_rect(&output, "language");
+    let folder = trace_rect(&output, "settings.localesOpenFolder");
+    assert!(folder.bottom() < SCREEN[1]);
+    assert!(folder.top() > picker.bottom());
+    assert!(folder.width() < picker.width());
+    assert!(
+        (folder.right() - picker.right()).abs() < ALIGN_TOLERANCE,
+        "the locales button is right-aligned like the original justify-end row: {folder:?} {picker:?}"
+    );
+    assert_eq!(
+        text_rects(&drawing, &panel.text("settings.localesOpenFolder")).len(),
+        1
+    );
+    let (clicked, _) = panel.step(&settings, click(folder.center()));
+    assert_eq!(
+        clicked.folders,
+        vec![taide_model::system::AppDataPathKind::Locales]
+    );
+    assert!(clicked.changes.is_empty());
+}

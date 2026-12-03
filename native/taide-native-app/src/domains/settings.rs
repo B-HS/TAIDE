@@ -223,7 +223,6 @@ pub(crate) fn is_settings_command(command: &HostCommand) -> bool {
             | HostCommand::Settings(Command::SetEditorFontSize(_))
             | HostCommand::Settings(Command::ToggleEditorMinimap)
             | HostCommand::Settings(Command::UpdateSettings(_))
-            | HostCommand::Settings(Command::OpenSettingsFolder(_))
     )
 }
 
@@ -375,7 +374,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
                     )
                 })
                 .await;
-            result.err().map(HostReply::SettingsFailed)
+            result.err().map(HostReply::Failed)
         }
         Command::RefreshPresentation(request) => {
             let state = services.state.clone();
@@ -1915,3 +1914,7 @@ mod settings_editor_display_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-failure-log-tests.rs"]
 mod failure_log_tests;
+
+#[cfg(all(test, unix))]
+#[path = "../application-settings-panel-tests.rs"]
+mod settings_panel_tests;
