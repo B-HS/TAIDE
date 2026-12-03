@@ -154,7 +154,7 @@ vendored 소스(`.rs`·`Cargo.toml`)와 Cargo.lock은 바꾸지 않았습니다.
 3. 의존성 취약점 DB 대조: P11(네트워크)과 도구 도입 결정 뒤.
 4. 파일 로그 `Trace`에서 의존 crate의 debug·trace 문구 전체를 열거해 보지는 않았습니다(hyper·tower_http만 확인). 원본 Tauri 파일 로그와 같은 수준이라 원본보다 노출이 늘지는 않습니다.
 5. 31-B5 완료 기준의 "10절 모든 항목"에서 1~3번째 항목은 31-B7(gate-b7 lane) 결과로 채워집니다.
-6. `native/vendor/wry-preview/.cargo-ok`(registry 압축 해제 표식 7바이트)는 빌드에 쓰이지 않지만 상류에 없는 파일입니다. 작업자 규칙상 지우지 않았고, 병합 뒤 메인이 지울지 정합니다.
+6. `native/vendor/wry-preview/.cargo-ok`(registry 압축 해제 표식 7바이트)는 빌드에 쓰이지 않지만 상류에 없는 파일입니다. 작업자 규칙상 지우지 않았고, 병합 뒤 메인이 지울지 정합니다. → 2026-12-03 병합 뒤 메인이 지웠습니다(`git rm`). 대조 script의 wry "추가" 파일 수는 1 줄어듭니다.
 7. `docs/handoff/native-completion/06-decisions.md` 86행은 아직 "native는 격리 서비스명 `net.gumyo.taide.native-isolated` 사용"이라고 적혀 있어 2026-12-01 shell-15 결정(제품 실행은 `net.gumyo.taide`, 5절)보다 낡았습니다. 공용 문서라 이 lane은 고치지 않았고 메인이 정리합니다.
 
 ## 11. 원본과 다르게 둔 점
