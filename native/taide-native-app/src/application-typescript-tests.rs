@@ -33,14 +33,14 @@ fn fixture_directory(path: &str) -> PathBuf {
 }
 
 fn reconnect(application: &mut NativeApplication, path_var: &Path) {
-    let lsp = application.lsp.take().unwrap();
+    let lsp = application.editor_state.lsp.take().unwrap();
     application
         .runtime
         .handle()
         .clone()
         .block_on(lsp.disconnect())
         .unwrap();
-    application.lsp = Some(
+    application.editor_state.lsp = Some(
         crate::lsp::LspBridge::connect(
             application.services.clone(),
             path_var.as_os_str().to_owned(),
@@ -56,6 +56,7 @@ fn isolate(application: &mut NativeApplication, path: &str, _: &ProjectId, _: &T
 
 fn problems(application: &NativeApplication) -> Vec<Problem> {
     application
+        .editor_state
         .lsp_diagnostics
         .problems(&application.store)
         .into_iter()
@@ -75,6 +76,7 @@ fn problems(application: &NativeApplication) -> Vec<Problem> {
 fn has_builtin_symbols(application: &NativeApplication, document: DocumentId) -> bool {
     let snapshot = application.store.documents().snapshot(document).unwrap();
     application
+        .editor_state
         .editor_symbols
         .builtin_model(&snapshot)
         .is_some()
@@ -118,6 +120,7 @@ fn 실제_app_ts_파일은_외부서버없이_syntax_진단을_문제와_밑줄�
     let snapshot = application.store.documents().snapshot(document).unwrap();
     assert_eq!(
         application
+            .editor_state
             .lsp_diagnostics
             .display(&application.store, &snapshot)
             .unwrap()
@@ -186,6 +189,7 @@ fn 실제_app_ts_파일은_외부서버없이_navigation_tree_심볼로_outline�
     );
     let snapshot = application.store.documents().snapshot(document).unwrap();
     let model = application
+        .editor_state
         .editor_symbols
         .builtin_model(&snapshot)
         .unwrap()
@@ -223,12 +227,14 @@ fn 실제_app_ts_파일은_외부서버없이_navigation_tree_심볼로_outline�
     );
     assert!(
         application
+            .editor_state
             .editor_symbols
             .model(&project, &snapshot)
             .is_some_and(|outline| Arc::ptr_eq(outline, &model))
     );
     assert_eq!(
         application
+            .editor_state
             .editor_symbols
             .palette(Some(&project), Some(&snapshot))
             .entries
@@ -237,6 +243,7 @@ fn 실제_app_ts_파일은_외부서버없이_navigation_tree_심볼로_outline�
     );
     assert!(
         application
+            .editor_state
             .editor_symbols
             .sticky(&project, &snapshot)
             .is_some_and(|sticky| Arc::ptr_eq(&sticky, model.sticky_model().unwrap()))
@@ -379,6 +386,7 @@ fn serves(
     snapshot: &taide_native_editor::document::DocumentSnapshot,
 ) -> bool {
     application
+        .editor_state
         .lsp
         .as_ref()
         .is_some_and(|lsp| lsp.typescript(snapshot).is_some())
@@ -390,7 +398,7 @@ fn hover_providers(
     snapshot: &taide_native_editor::document::DocumentSnapshot,
 ) -> HashSet<crate::editor_symbols::ProviderIdentity> {
     crate::editor_documentation::providers(
-        application.lsp.as_ref(),
+        application.editor_state.lsp.as_ref(),
         project,
         snapshot,
         crate::editor_documentation::Kind::Hover,
@@ -399,6 +407,7 @@ fn hover_providers(
 
 fn labels(application: &NativeApplication, view: ViewId) -> Vec<String> {
     application
+        .editor_state
         .editor_completion
         .candidates(&application.store, view)
         .map(|items| items.iter().map(|item| item.item.label.clone()).collect())
@@ -407,6 +416,7 @@ fn labels(application: &NativeApplication, view: ViewId) -> Vec<String> {
 
 fn has_typescript_group(application: &NativeApplication, view: ViewId) -> bool {
     application
+        .editor_state
         .editor_completion
         .groups(&application.store, view)
         .is_some_and(|groups| {
@@ -425,6 +435,7 @@ fn trigger_completion(
 ) {
     focus(application, context, view);
     application
+        .editor_state
         .editor_completion
         .queue_command(view, taide_native_editor::completion::Command::Trigger);
     wait(application, context, phase, |application| {
@@ -442,19 +453,19 @@ fn hover(
     phase: &str,
 ) -> Vec<std::ops::Range<usize>> {
     place_cursor(application, view, byte);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
     ));
     focus(application, context, view);
     let ranges = |application: &NativeApplication| {
-        let request = application.editor_documentation.request(
+        let request = application.editor_state.editor_documentation.request(
             &application.store,
             view,
             crate::editor_documentation::Kind::Hover,
         )?;
         let Some(crate::editor_documentation::Payload::Hover(parts)) =
-            application.editor_documentation.payload(
+            application.editor_state.editor_documentation.payload(
                 &application.store,
                 view,
                 crate::editor_documentation::Kind::Hover,
@@ -470,7 +481,7 @@ fn hover(
             .collect::<Option<Vec<_>>>()
     };
     wait(application, context, phase, |application| {
-        !application.editor_documentation.pending(
+        !application.editor_state.editor_documentation.pending(
             &application.store,
             view,
             crate::editor_documentation::Kind::Hover,
@@ -504,12 +515,13 @@ fn 실제_app_ts_파일은_외부서버없이_완성_세부_hover_signature_하�
     focus(application, &context, view);
     let highlights = |application: &NativeApplication| {
         application
+            .editor_state
             .editor_highlights
             .display(
                 &application.store,
                 egui::ViewportId::ROOT,
                 view,
-                application.editor_highlight_colors,
+                application.editor_state.editor_highlight_colors,
             )
             .map(|display| {
                 display
@@ -578,6 +590,7 @@ fn 실제_app_ts_파일은_외부서버없이_완성_세부_hover_signature_하�
         },
     );
     let mut candidates = application
+        .editor_state
         .editor_completion
         .candidates(&application.store, view)
         .unwrap()
@@ -608,12 +621,14 @@ fn 실제_app_ts_파일은_외부서버없이_완성_세부_hover_signature_하�
         "focused candidate resolves",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .typescript_detail(view, "scale")
                 .is_some()
         },
     );
     let detail = application
+        .editor_state
         .editor_completion
         .typescript_detail(view, "scale")
         .unwrap();
@@ -621,7 +636,7 @@ fn 실제_app_ts_파일은_외부서버없이_완성_세부_hover_signature_하�
         (detail.detail.as_str(), detail.documentation.as_str()),
         (SCALE_DETAIL, SCALE_DOCUMENTATION)
     );
-    application.editor_completion.queue_command(
+    application.editor_state.editor_completion.queue_command(
         view,
         taide_native_editor::completion::Command::ToggleDetails,
     );
@@ -637,23 +652,25 @@ fn 실제_app_ts_파일은_외부서버없이_완성_세부_hover_signature_하�
     assert_eq!(text(application, document), format!("{NAVIGATION}.scale"));
 
     paint(application, &context, vec![egui::Event::Text("(".into())]);
-    let signature =
-        |application: &NativeApplication| match application.editor_documentation.payload(
+    let signature = |application: &NativeApplication| match application
+        .editor_state
+        .editor_documentation
+        .payload(
             &application.store,
             view,
             crate::editor_documentation::Kind::Signature,
         ) {
-            Some(crate::editor_documentation::Payload::Signature(signature)) => Some(
-                signature
-                    .model
-                    .value()
-                    .signatures
-                    .iter()
-                    .map(|signature| signature.label.clone())
-                    .collect::<Vec<_>>(),
-            ),
-            _ => None,
-        };
+        Some(crate::editor_documentation::Payload::Signature(signature)) => Some(
+            signature
+                .model
+                .value()
+                .signatures
+                .iter()
+                .map(|signature| signature.label.clone())
+                .collect::<Vec<_>>(),
+        ),
+        _ => None,
+    };
     wait(
         application,
         &context,
@@ -693,6 +710,7 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
     let starts = |application: &NativeApplication| {
         let snapshot = snapshot(application, owner);
         application
+            .editor_state
             .editor_locations
             .current(owner)
             .and_then(|session| session.model.as_ref())
@@ -709,7 +727,7 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
     };
     place_cursor(application, owner, second + 1);
     focus(application, &context, owner);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Location(Command::Request {
             kind: Kind::References,
@@ -724,18 +742,25 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
     );
     assert_eq!(starts(application).unwrap(), [declaration, first, second]);
     application
+        .editor_state
         .document_edits
         .push((tab.clone(), DocumentEdit::Location(Command::Close)));
     wait(
         application,
         &context,
         "references peek closed",
-        |application| application.editor_locations.current(owner).is_none(),
+        |application| {
+            application
+                .editor_state
+                .editor_locations
+                .current(owner)
+                .is_none()
+        },
     );
 
     place_cursor(application, owner, first + 1);
     focus(application, &context, owner);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Location(Command::Request {
             kind: Kind::Definition,
@@ -748,6 +773,7 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
         "typescript definition peek",
         |application| {
             application
+                .editor_state
                 .editor_locations
                 .current(owner)
                 .is_some_and(|session| session.preview.is_some())
@@ -755,6 +781,7 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
     );
     assert_eq!(starts(application).unwrap(), [declaration]);
     let preview = application
+        .editor_state
         .editor_locations
         .current(owner)
         .unwrap()
@@ -763,11 +790,13 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
     place_cursor(application, preview, PEEK.len());
     trigger_completion(application, &context, preview, "toFixed", "peek completion");
     let pending = application
+        .editor_state
         .editor_completion
         .request(&application.store, preview)
         .unwrap()
         .clone();
     application
+        .editor_state
         .document_edits
         .push((tab.clone(), DocumentEdit::Location(Command::Close)));
     wait(
@@ -775,7 +804,12 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
         &context,
         "definition peek closed",
         |application| {
-            application.editor_locations.current(owner).is_none() && pending.is_cancelled()
+            application
+                .editor_state
+                .editor_locations
+                .current(owner)
+                .is_none()
+                && pending.is_cancelled()
         },
     );
 
@@ -792,6 +826,7 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
     assert!(hover_providers(application, &fixture.project, &large).is_empty());
     assert!(
         application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -884,6 +919,7 @@ fn 실제_app_vtsls_세션이_typescript를_소유하는_동안_내장_서비스
         "session owns typescript",
         |application| {
             application
+                .editor_state
                 .lsp
                 .as_ref()
                 .is_some_and(|lsp| lsp.session_language_ids().contains("typescript"))
@@ -961,10 +997,13 @@ fn edit_providers(
     project: &ProjectId,
     snapshot: &taide_native_editor::document::DocumentSnapshot,
 ) -> [bool; 4] {
-    let lsp = application.lsp.as_ref().unwrap();
+    let lsp = application.editor_state.lsp.as_ref().unwrap();
     let provider = crate::editor_typescript::provider();
     [
-        application.editor_formatting.is_eligible(snapshot),
+        application
+            .editor_state
+            .editor_formatting
+            .is_eligible(snapshot),
         crate::editor_rename_controller::providers(lsp, project, snapshot).contains(&provider),
         lsp.code_action_providers(
             project,
@@ -1038,6 +1077,7 @@ fn rename_with_f2(
         "built-in rename prepared",
         |application| {
             application
+                .editor_state
                 .editor_rename
                 .state
                 .prepared()
@@ -1052,7 +1092,12 @@ fn rename_with_f2(
         application,
         context,
         "built-in rename computed",
-        |application| !application.editor_rename.is_computing_builtin(),
+        |application| {
+            !application
+                .editor_state
+                .editor_rename
+                .is_computing_builtin()
+        },
     );
 }
 
@@ -1072,6 +1117,7 @@ fn 실제_app_ts_파일은_외부서버없이_문서_선택_입력_붙여넣기_
     );
     assert!(
         application
+            .editor_state
             .editor_formatting
             .is_eligible(&snapshot(application, view))
     );
@@ -1257,7 +1303,7 @@ fn 실제_app_ts_f2_rename은_열린_ts_문서를_함께_바꾸고_lib_이름은
         use taide_native_editor::symbol_locations::{Command, Kind, Mode};
         place_cursor(application, view, RENAME_UNTITLED.find("add").unwrap() + 1);
         focus(application, &context, view);
-        application.document_edits.push((
+        application.editor_state.document_edits.push((
             untitled_tab.clone(),
             DocumentEdit::Location(Command::Request {
                 kind: Kind::Definition,
@@ -1266,6 +1312,7 @@ fn 실제_app_ts_f2_rename은_열린_ts_문서를_함께_바꾸고_lib_이름은
         ));
         let targets = |application: &NativeApplication| {
             application
+                .editor_state
                 .editor_locations
                 .current(view)
                 .and_then(|session| session.model.as_ref())
@@ -1297,13 +1344,20 @@ fn 실제_app_ts_f2_rename은_열린_ts_문서를_함께_바꾸고_lib_이름은
             )]
         );
         application
+            .editor_state
             .document_edits
             .push((untitled_tab.clone(), DocumentEdit::Location(Command::Close)));
         wait(
             application,
             &context,
             "definition peek closed",
-            |application| application.editor_locations.current(view).is_none(),
+            |application| {
+                application
+                    .editor_state
+                    .editor_locations
+                    .current(view)
+                    .is_none()
+            },
         );
     }
     rename_with_f2(
@@ -1375,6 +1429,7 @@ fn 실제_app_ts_빠른수정은_syntax_marker의_수정을_적용하고_inlay_h
     };
     let listed = |application: &NativeApplication| {
         application
+            .editor_state
             .editor_code_actions
             .state
             .listed(&application.store, view)
@@ -1420,7 +1475,9 @@ fn 실제_app_ts_빠른수정은_syntax_marker의_수정을_적용하고_inlay_h
         application,
         &context,
         "no typescript quick fix away from the marker",
-        |application| application.editor_state.message.visible_text(view) == Some(NO_CODE_ACTIONS),
+        |application| {
+            application.editor_state.surface.message.visible_text(view) == Some(NO_CODE_ACTIONS)
+        },
     );
     paint(
         application,
@@ -1432,6 +1489,7 @@ fn 실제_app_ts_빠른수정은_syntax_marker의_수정을_적용하고_inlay_h
     let file = snapshot(application, view);
     assert_eq!(
         application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -1444,6 +1502,7 @@ fn 실제_app_ts_빠른수정은_syntax_marker의_수정을_적용하고_inlay_h
         "typescript inlay hint request",
         |application| {
             application
+                .editor_state
                 .editor_inlay_hints
                 .request(context.viewport_id(), view)
                 .is_some()
@@ -1562,6 +1621,7 @@ fn run_menu(
 fn peek_starts(application: &NativeApplication, owner: ViewId) -> Option<Vec<usize>> {
     let snapshot = snapshot(application, owner);
     application
+        .editor_state
         .editor_locations
         .current(owner)
         .and_then(|session| session.model.as_ref())
@@ -1716,7 +1776,7 @@ fn 실제_app_js_파일은_javascript_서비스로_hover_완성_정의_참조와
     ] {
         place_cursor(application, view, byte);
         focus(application, &context, view);
-        application.document_edits.push((
+        application.editor_state.document_edits.push((
             tab.clone(),
             DocumentEdit::Location(Command::Request {
                 kind,
@@ -1735,13 +1795,20 @@ fn 실제_app_js_파일은_javascript_서비스로_hover_완성_정의_참조와
             "{kind:?}"
         );
         application
+            .editor_state
             .document_edits
             .push((tab.clone(), DocumentEdit::Location(Command::Close)));
         wait(
             application,
             &context,
             "javascript location peek closed",
-            |application| application.editor_locations.current(view).is_none(),
+            |application| {
+                application
+                    .editor_state
+                    .editor_locations
+                    .current(view)
+                    .is_none()
+            },
         );
     }
 
@@ -1826,7 +1893,7 @@ fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않
 
     let kept = BROKEN.find("Kept").unwrap();
     place_cursor(application, view, kept + 1);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
     ));
@@ -1836,7 +1903,7 @@ fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않
         &context,
         "large document hover settles",
         |application| {
-            !application.editor_documentation.pending(
+            !application.editor_state.editor_documentation.pending(
                 &application.store,
                 view,
                 crate::editor_documentation::Kind::Hover,
@@ -1845,6 +1912,7 @@ fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않
     );
     assert!(
         application
+            .editor_state
             .editor_documentation
             .request(
                 &application.store,
@@ -1857,6 +1925,7 @@ fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않
     place_cursor(application, view, BROKEN.len());
     focus(application, &context, view);
     application
+        .editor_state
         .editor_completion
         .queue_command(view, taide_native_editor::completion::Command::Trigger);
     paint(application, &context, Vec::new());
@@ -1866,6 +1935,7 @@ fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않
         "large document completion settles",
         |application| {
             !application
+                .editor_state
                 .editor_completion
                 .pending(&application.store, view)
         },
@@ -1888,10 +1958,27 @@ fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않
         application,
         &context,
         "large document rename settles",
-        |application| !application.editor_rename.is_computing_builtin(),
+        |application| {
+            !application
+                .editor_state
+                .editor_rename
+                .is_computing_builtin()
+        },
     );
-    assert!(application.editor_rename.state.prepared().is_none());
-    assert!(!application.editor_rename.is_computing_builtin());
+    assert!(
+        application
+            .editor_state
+            .editor_rename
+            .state
+            .prepared()
+            .is_none()
+    );
+    assert!(
+        !application
+            .editor_state
+            .editor_rename
+            .is_computing_builtin()
+    );
 
     application.commands_state.palette.open(
         &context,
@@ -1995,6 +2082,7 @@ fn 실제_app_ts_섞인_줄바꿈_문서의_진단_심볼_포맷_rename_위치�
     let symbols = |application: &NativeApplication| {
         let snapshot = application.store.documents().snapshot(document).unwrap();
         application
+            .editor_state
             .editor_symbols
             .builtin_model(&snapshot)
             .map(|model| {

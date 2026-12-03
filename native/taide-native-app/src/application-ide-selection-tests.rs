@@ -536,6 +536,7 @@ fn 추가_ide_보조창과_untitled_appfile은_본문_공급_범위를_보존한
     );
     wait(application, context, "IDE peek provider", |application| {
         !application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -554,11 +555,13 @@ fn 추가_ide_보조창과_untitled_appfile은_본문_공급_범위를_보존한
     run_palette(application, context, "monaco.editor.action.peekDefinition");
     wait(application, context, "IDE peek mounted", |application| {
         application
+            .editor_state
             .editor_locations
             .current(auxiliary)
             .is_some_and(|session| session.preview.is_some())
     });
     let preview = application
+        .editor_state
         .editor_locations
         .current(auxiliary)
         .unwrap()
@@ -585,7 +588,7 @@ fn 추가_ide_보조창과_untitled_appfile은_본문_공급_범위를_보존한
             .next_deadline()
             .is_none()
     );
-    application.editor_locations.close(auxiliary);
+    application.editor_state.editor_locations.close(auxiliary);
     paint(application, context, Vec::new());
     assert!(application.submit(HostCommand::Editor(
         crate::domains::editor::Command::NewUntitled {

@@ -655,6 +655,7 @@ impl NativeApplication {
             Reply::BreadcrumbTree { source, result } => {
                 let current = self.store.documents().snapshot(source.document).ok();
                 let generation = self
+                    .editor_state
                     .editor_symbols
                     .palette(Some(&source.project), current.as_ref())
                     .generation;
@@ -1029,9 +1030,13 @@ impl NativeApplication {
     pub(crate) fn apply_explorer_search_lsp_reply(&mut self, reply: crate::lsp::Reply) {
         match reply {
             crate::lsp::Reply::WorkspaceSymbols { request, result } => {
-                let providers = self.lsp.as_ref().map_or_else(HashSet::new, |lsp| {
-                    lsp.workspace_providers(&request.project)
-                });
+                let providers = self
+                    .editor_state
+                    .lsp
+                    .as_ref()
+                    .map_or_else(HashSet::new, |lsp| {
+                        lsp.workspace_providers(&request.project)
+                    });
                 if self
                     .services
                     .state
@@ -1340,6 +1345,7 @@ impl NativeApplication {
         }
         for (project, request) in paste_entries {
             let result = self
+                .editor_state
                 .lsp
                 .as_ref()
                 .ok_or_else(|| AppError::Internal("native workspace host is unavailable".into()))
@@ -1393,6 +1399,7 @@ impl NativeApplication {
                 });
                 if confirmed && self.flush_dirty() {
                     let result = self
+                        .editor_state
                         .lsp
                         .as_ref()
                         .ok_or_else(|| {
@@ -1498,6 +1505,7 @@ impl NativeApplication {
         request: crate::explorer::CreateRequest,
     ) {
         let result = self
+            .editor_state
             .lsp
             .as_ref()
             .ok_or_else(|| AppError::Internal("native workspace host is unavailable".into()))
@@ -1513,6 +1521,7 @@ impl NativeApplication {
         request: crate::explorer::RenameRequest,
     ) {
         let result = self
+            .editor_state
             .lsp
             .as_ref()
             .ok_or_else(|| AppError::Internal("native workspace host is unavailable".into()))
@@ -1529,7 +1538,7 @@ impl NativeApplication {
         enabled: bool,
     ) {
         let providers = project
-            .zip(self.lsp.as_ref())
+            .zip(self.editor_state.lsp.as_ref())
             .map_or_else(HashSet::new, |(project, lsp)| {
                 lsp.workspace_providers(project)
             });
@@ -1546,6 +1555,7 @@ impl NativeApplication {
             now,
         ) {
             let sent = self
+                .editor_state
                 .lsp
                 .as_ref()
                 .is_some_and(|lsp| lsp.workspace_symbols(request.clone()).is_ok());

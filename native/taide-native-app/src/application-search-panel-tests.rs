@@ -1250,6 +1250,7 @@ fn 실제_app_명령_shift_f는_편집기의_한_줄_선택을_검색어로_넣�
     let body = crate::editor_context_menu::body(&context, view).unwrap();
     let is_find_input_focused = |application: &NativeApplication, output: &egui::FullOutput| {
         application
+            .editor_state
             .editor_find
             .get(&view)
             .is_some_and(|find| find.visible)
@@ -1307,6 +1308,7 @@ fn 실제_app_ai_편집_입력에_focus가_있을_때_명령_f는_편집기_찾�
     super::inlay_hints_tests::paint(application, context, key(egui::Key::F, COMMAND));
     super::inlay_hints_tests::wait(application, context, "editor find", |application| {
         application
+            .editor_state
             .editor_find
             .get(&view)
             .is_some_and(|find| find.visible)

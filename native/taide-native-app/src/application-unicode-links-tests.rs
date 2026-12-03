@@ -131,7 +131,10 @@ fn 실제_app_보이지_않는_문자는_테두리로_강조하고_주석_안은
     let path = fixture.path.clone();
     let application = fixture.application.as_mut().unwrap();
     let view = body_view(application, &path, &fixture.tab);
-    let border = application.editor_highlight_colors.unicode_border;
+    let border = application
+        .editor_state
+        .editor_highlight_colors
+        .unicode_border;
     frame_until(application, &context, "강조 두 개", |output| {
         borders(output, border) == 2
     });
@@ -142,6 +145,7 @@ fn 실제_app_보이지_않는_문자는_테두리로_강조하고_주석_안은
     let nbsp = UNICODE_TEXT.find('\u{a0}').unwrap();
     let rect = application
         .editor_state
+        .surface
         .links
         .geometry(view)
         .and_then(|geometry| {
@@ -183,7 +187,10 @@ fn 실제_app_강조가_천개를_넘으면_배너를_띄우고_배너_버튼으
     let mut fixture = fixture_with_language(&text, "txt");
     let context = fixture.context.clone();
     let application = fixture.application.as_mut().unwrap();
-    let border = application.editor_highlight_colors.unicode_border;
+    let border = application
+        .editor_state
+        .editor_highlight_colors
+        .unicode_border;
     let shown = frame_until(application, &context, "배너", |output| {
         text_rect(output, INVISIBLE_BANNER).is_some()
     });
@@ -224,12 +231,13 @@ fn 실제_app_링크는_밑줄을_긋고_cmd_hover는_활성색이며_cmd_클릭
     let path = fixture.path.clone();
     let application = fixture.application.as_mut().unwrap();
     let view = body_view(application, &path, &fixture.tab);
-    let active = application.editor_highlight_colors.active_link;
+    let active = application.editor_state.editor_highlight_colors.active_link;
     let start = LINK_TEXT.find(LINK).unwrap();
     let link = start..start + LINK.len();
     paint(application, &context, Vec::new());
     let center = application
         .editor_state
+        .surface
         .links
         .geometry(view)
         .and_then(|geometry| geometry.range_rects(link.clone()).first().copied())
@@ -308,7 +316,7 @@ fn 실제_app_file_링크의_cmd_클릭은_같은_프로젝트_파일을_탭으�
     let project = fixture.project.clone();
     let application = fixture.application.as_mut().unwrap();
     let view = body_view(application, &path, &fixture.tab);
-    let active = application.editor_highlight_colors.active_link;
+    let active = application.editor_state.editor_highlight_colors.active_link;
     let url = url::Url::from_file_path(&peek_path).unwrap().to_string();
     let scheme = FILE_LINK_PREFIX.len()..FILE_LINK_PREFIX.len() + url.find(':').unwrap();
     application
@@ -371,6 +379,7 @@ fn 실제_app_file_링크의_cmd_클릭은_같은_프로젝트_파일을_탭으�
     let center = loop {
         let center = application
             .editor_state
+            .surface
             .links
             .geometry(view)
             .and_then(|geometry| geometry.range_rects(scheme.clone()).first().copied())

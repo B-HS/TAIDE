@@ -90,7 +90,7 @@ fn sticky_definition(side: bool, header: &str, read_only: bool) {
         false,
         |application, project, document| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
-            application.lsp.as_ref().is_some_and(|lsp| {
+            application.editor_state.lsp.as_ref().is_some_and(|lsp| {
                 !lsp.location_providers(
                     project,
                     &snapshot,
@@ -187,11 +187,16 @@ fn sticky_definition(side: bool, header: &str, read_only: bool) {
     );
     wait_modifiers(application, context, modifiers, |application| {
         application
+            .editor_state
             .editor_locations
             .hover(source)
             .is_some_and(|session| session.model.is_some())
     });
-    let hover = application.editor_locations.hover(source).unwrap();
+    let hover = application
+        .editor_state
+        .editor_locations
+        .hover(source)
+        .unwrap();
     assert_eq!(
         hover.request.position,
         taide_native_editor::lsp::Position {

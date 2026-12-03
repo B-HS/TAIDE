@@ -839,6 +839,7 @@ fn 실제_app은_파일_적재_실패_화면_그리기_panic을_그_pane만_fall
     let left_pane = egui::Id::new(&panes.panes[0]);
     let failure = |application: &NativeApplication| {
         application
+            .editor_state
             .failed
             .iter()
             .find(|(path, _)| path.ends_with(MISSING_FILE))
@@ -945,6 +946,7 @@ fn 실제_app은_이름_바꾸기_입력을_연_편집기_그리기_panic에서_
         "rename prepared",
         |application, _| {
             application
+                .editor_state
                 .editor_rename
                 .state
                 .prepared()
@@ -956,7 +958,14 @@ fn 실제_app은_이름_바꾸기_입력을_연_편집기_그리기_panic에서_
     inject_paint_panic(&context, Region::EditorArea, left_pane);
     let output = step(application, &context, Vec::new());
     assert_left_fallback(application, &context, &output, &panes, left_body.center());
-    assert!(application.editor_rename.state.prepared().is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_rename
+            .state
+            .prepared()
+            .is_none()
+    );
 
     retry(application, &context);
     step_until(application, &context, "remount", |_, output| {
@@ -964,7 +973,14 @@ fn 실제_app은_이름_바꾸기_입력을_연_편집기_그리기_panic에서_
     });
     for _ in 0..SETTLE_FRAMES {
         step(application, &context, Vec::new());
-        assert!(application.editor_rename.state.prepared().is_none());
+        assert!(
+            application
+                .editor_state
+                .editor_rename
+                .state
+                .prepared()
+                .is_none()
+        );
     }
 }
 
@@ -1066,7 +1082,7 @@ fn 실제_app은_탭바와_문제패널_그리기_panic을_프로젝트_편집�
         |application, _| focused_pane(application, &panes.project) == panes.panes[1],
     );
 
-    application.problems.toggle(&slot);
+    application.editor_state.problems.toggle(&slot);
     let title = label(application, "problems.title");
     let output = step_until(application, &context, "problems panel", |_, output| {
         has_text(output, &title)
@@ -1083,7 +1099,7 @@ fn 실제_app은_탭바와_문제패널_그리기_panic을_프로젝트_편집�
         pointer(filter.center(), egui::PointerButton::Primary),
     );
     assert_eq!(
-        application.problems.active_severities(&slot),
+        application.editor_state.problems.active_severities(&slot),
         Some([false, true, true, true])
     );
     let header = egui::Rect::from_min_max(
@@ -1105,15 +1121,15 @@ fn 실제_app은_탭바와_문제패널_그리기_panic을_프로젝트_편집�
     assert!(fallback.contains(right_tab.center()), "{fallback:?}");
     assert!(!has_text(&output, &title));
     assert_panels_kept(application, &output, fallback);
-    assert!(application.problems.is_open(&slot));
+    assert!(application.editor_state.problems.is_open(&slot));
     assert_eq!(
-        application.problems.active_severities(&slot),
+        application.editor_state.problems.active_severities(&slot),
         Some([true; 4])
     );
     for _ in 0..SETTLE_FRAMES {
         let output = step(application, &context, Vec::new());
         assert!(alert(&output).is_some());
-        assert!(application.problems.is_open(&slot));
+        assert!(application.editor_state.problems.is_open(&slot));
     }
 
     retry(application, &context);
@@ -1121,7 +1137,7 @@ fn 실제_app은_탭바와_문제패널_그리기_panic을_프로젝트_편집�
         alert(output).is_none() && has_text(output, &title)
     });
     assert_eq!(
-        application.problems.active_severities(&slot),
+        application.editor_state.problems.active_severities(&slot),
         Some([true; 4])
     );
     let close = node_rect(&output, &close_label, header).expect("problems close after retry");
@@ -1130,7 +1146,7 @@ fn 실제_app은_탭바와_문제패널_그리기_panic을_프로젝트_편집�
         &context,
         pointer(close.center(), egui::PointerButton::Primary),
     );
-    assert!(!application.problems.is_open(&slot));
+    assert!(!application.editor_state.problems.is_open(&slot));
 }
 
 #[test]
@@ -1171,7 +1187,7 @@ fn 실제_app은_상태_표시줄_그리기_panic을_그_줄만_fallback으로_�
     for _ in 0..SETTLE_FRAMES {
         let output = step(application, &context, Vec::new());
         assert!(alert(&output).is_some());
-        assert!(!application.problems.is_open(&slot));
+        assert!(!application.editor_state.problems.is_open(&slot));
     }
 
     retry(application, &context);
@@ -1185,7 +1201,7 @@ fn 실제_app은_상태_표시줄_그리기_panic을_그_줄만_fallback으로_�
         &context,
         pointer(toggle.center(), egui::PointerButton::Primary),
     );
-    assert!(application.problems.is_open(&slot));
+    assert!(application.editor_state.problems.is_open(&slot));
 }
 
 #[test]
@@ -1332,6 +1348,7 @@ fn open_scss_rename(application: &mut NativeApplication, context: &egui::Context
     );
     step_until(application, context, "rename prepared", |application, _| {
         application
+            .editor_state
             .editor_rename
             .state
             .prepared()
@@ -1372,7 +1389,14 @@ fn 실제_app은_이름_바꾸기_입력_그리기_panic에서_그_pass의_수�
         &panes.ids,
         left_body.center(),
     );
-    assert!(application.editor_rename.state.prepared().is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_rename
+            .state
+            .prepared()
+            .is_none()
+    );
     for _ in 0..SETTLE_FRAMES {
         step(application, &context, Vec::new());
         assert_eq!(scss_text(application, view), SCSS_SOURCE);
@@ -1384,7 +1408,14 @@ fn 실제_app은_이름_바꾸기_입력_그리기_panic에서_그_pass의_수�
     });
     for _ in 0..SETTLE_FRAMES {
         step(application, &context, Vec::new());
-        assert!(application.editor_rename.state.prepared().is_none());
+        assert!(
+            application
+                .editor_state
+                .editor_rename
+                .state
+                .prepared()
+                .is_none()
+        );
     }
     assert_eq!(scss_text(application, view), SCSS_SOURCE);
 
@@ -1405,7 +1436,7 @@ fn 실제_app은_peek_내장_편집기_그리기_panic을_그_pane만_fallback�
     let context = panes.context.clone();
     let application = panes.fixture.application.as_mut().unwrap();
     let left_pane = egui::Id::new(&panes.ids.panes[0]);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         panes.ids.left.clone(),
         DocumentEdit::Location(Command::Request {
             kind: Kind::References,
@@ -1414,6 +1445,7 @@ fn 실제_app은_peek_내장_편집기_그리기_panic을_그_pane만_fallback�
     ));
     let preview_of = |application: &NativeApplication| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .filter(|session| {
@@ -1445,7 +1477,13 @@ fn 실제_app은_peek_내장_편집기_그리기_panic을_그_pane만_fallback�
         &panes.ids,
         preview_body.center(),
     );
-    assert!(application.editor_locations.current(view).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .is_none()
+    );
     assert_eq!(scss_text(application, view), SCSS_SOURCE);
 
     retry(application, &context);
@@ -1454,7 +1492,13 @@ fn 실제_app은_peek_내장_편집기_그리기_panic을_그_pane만_fallback�
     });
     for _ in 0..SETTLE_FRAMES {
         step(application, &context, Vec::new());
-        assert!(application.editor_locations.current(view).is_none());
+        assert!(
+            application
+                .editor_state
+                .editor_locations
+                .current(view)
+                .is_none()
+        );
     }
     assert_eq!(scss_text(application, view), SCSS_SOURCE);
 }
@@ -1464,6 +1508,7 @@ const SCSS_PROPERTY_PREFIX: &str = "mar";
 
 fn scss_completion_open(application: &NativeApplication, view: ViewId) -> bool {
     application
+        .editor_state
         .editor_completion
         .request(&application.store, view)
         .is_some()
@@ -1471,6 +1516,7 @@ fn scss_completion_open(application: &NativeApplication, view: ViewId) -> bool {
 
 fn scss_hover_open(application: &NativeApplication, view: ViewId) -> bool {
     application
+        .editor_state
         .editor_documentation
         .request(
             &application.store,
@@ -1519,7 +1565,7 @@ fn 실제_app은_완성_목록_그리기_panic을_그_pane만_fallback으로_바
     let application = panes.fixture.application.as_mut().unwrap();
     let property = SCSS_SOURCE.find(SCSS_PROPERTY).unwrap() + SCSS_PROPERTY_PREFIX.len();
     focus_scss_usage(application, &context, view, property);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         panes.ids.left.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -1530,6 +1576,7 @@ fn 실제_app은_완성_목록_그리기_panic을_그_pane만_fallback으로_바
         |application, _| {
             scss_completion_open(application, view)
                 && !application
+                    .editor_state
                     .editor_completion
                     .pending(&application.store, view)
         },
@@ -1556,12 +1603,13 @@ fn 실제_app은_hover_그리기_panic을_그_pane만_fallback으로_바꾸고_�
     let application = panes.fixture.application.as_mut().unwrap();
     let property = SCSS_SOURCE.find(SCSS_PROPERTY).unwrap() + 1;
     focus_scss_usage(application, &context, view, property);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         panes.ids.left.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
     ));
     step_until(application, &context, "hover contents", |application, _| {
         application
+            .editor_state
             .editor_documentation
             .payload(
                 &application.store,
@@ -2358,6 +2406,7 @@ fn 실제_app은_배너_그리기_panic을_그_pane_탭_내용_전체_fallback�
     let application = fixture.application.as_mut().unwrap();
     let left_pane = egui::Id::new(&panes.panes[0]);
     application
+        .editor_state
         .restore_notices
         .insert(panes.left.clone(), BannerVariant::MirrorRestored);
     let notice = label(application, "editor.mirrorRestored");
@@ -2407,7 +2456,12 @@ fn 실제_app은_배너_그리기_panic을_그_pane_탭_내용_전체_fallback�
         assert!(alert(&output).is_some());
         assert!(!has_text(&output, &notice));
     }
-    assert!(application.restore_notices.contains_key(&panes.left));
+    assert!(
+        application
+            .editor_state
+            .restore_notices
+            .contains_key(&panes.left)
+    );
     assert_eq!(document_text(application, view), NESTED_TEXT);
 
     retry(application, &context);
@@ -2434,7 +2488,11 @@ fn 실제_app은_배너_그리기_panic을_그_pane_탭_내용_전체_fallback�
         pointer(button.center(), egui::PointerButton::Primary),
     );
     step_until(application, &context, "dismissed", |application, output| {
-        !application.restore_notices.contains_key(&panes.left) && !has_text(output, &notice)
+        !application
+            .editor_state
+            .restore_notices
+            .contains_key(&panes.left)
+            && !has_text(output, &notice)
     });
 }
 
@@ -2470,6 +2528,7 @@ fn 실제_app은_markdown_미리보기_그리기_panic을_분할_전체_fallback
         },
     );
     let toggle = application
+        .editor_state
         .editor_markdown
         .geometry(viewport, &panes.panes[0])
         .0;
@@ -2484,9 +2543,11 @@ fn 실제_app은_markdown_미리보기_그리기_panic을_분할_전체_fallback
         "markdown preview",
         |application, output| {
             application
+                .editor_state
                 .editor_markdown
                 .is_enabled(viewport, &panes.panes[0])
                 && application
+                    .editor_state
                     .editor_markdown
                     .geometry(viewport, &panes.panes[0])
                     .2
@@ -2494,6 +2555,7 @@ fn 실제_app은_markdown_미리보기_그리기_panic을_분할_전체_fallback
         },
     );
     let preview = application
+        .editor_state
         .editor_markdown
         .geometry(viewport, &panes.panes[0])
         .2
@@ -2532,6 +2594,7 @@ fn 실제_app은_markdown_미리보기_그리기_panic을_분할_전체_fallback
     assert_eq!(document_text(application, view), edited);
     assert!(
         !application
+            .editor_state
             .editor_markdown
             .is_enabled(viewport, &panes.panes[0])
     );
@@ -2549,6 +2612,7 @@ fn 실제_app은_markdown_미리보기_그리기_panic을_분할_전체_fallback
     assert!(!preview_has_heading(&output, preview));
     assert!(
         !application
+            .editor_state
             .editor_markdown
             .is_enabled(viewport, &panes.panes[0])
     );
@@ -2567,6 +2631,7 @@ fn 실제_app은_markdown_미리보기_그리기_panic을_분할_전체_fallback
     assert_eq!(document_text(application, view), MARKDOWN_TEXT);
 
     let toggle = application
+        .editor_state
         .editor_markdown
         .geometry(viewport, &panes.panes[0])
         .0;
@@ -2581,6 +2646,7 @@ fn 실제_app은_markdown_미리보기_그리기_panic을_분할_전체_fallback
         "markdown preview after retry",
         |application, output| {
             application
+                .editor_state
                 .editor_markdown
                 .geometry(viewport, &panes.panes[0])
                 .2
@@ -2588,6 +2654,7 @@ fn 실제_app은_markdown_미리보기_그리기_panic을_분할_전체_fallback
         },
     );
     let preview = application
+        .editor_state
         .editor_markdown
         .geometry(viewport, &panes.panes[0])
         .2
@@ -2612,6 +2679,7 @@ fn 실제_app은_텍스트_편집기_본문_그리기_panic에서도_브레드�
     let application = fixture.application.as_mut().unwrap();
     let left_pane = egui::Id::new(&panes.panes[0]);
     application
+        .editor_state
         .restore_notices
         .insert(panes.left.clone(), BannerVariant::MirrorRestored);
     let title = label(application, "breadcrumbs.title");
@@ -2723,17 +2791,18 @@ fn open_find_replace(
     panes: &Ids,
     view: ViewId,
 ) -> egui::Rect {
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         panes.left.clone(),
         DocumentEdit::Find(taide_native_ui::editor_find::FindCommand::Open),
     ));
     step_until(application, context, "find open", |application, _| {
         application
+            .editor_state
             .editor_find
             .get(&view)
             .is_some_and(|find| find.visible && find.search == OCCURRENCE)
     });
-    let find = application.editor_find.get_mut(&view).unwrap();
+    let find = application.editor_state.editor_find.get_mut(&view).unwrap();
     find.replace_visible = true;
     find.replacement = REPLACEMENT.into();
     let output = step_until(
@@ -2805,7 +2874,7 @@ fn 실제_app은_찾기_위젯_그리기_panic에서_그_frame_키는_입력_단
         fallback.contains(replace_all.center()),
         "{fallback:?} {replace_all:?}"
     );
-    assert!(!application.editor_find.contains_key(&view));
+    assert!(!application.editor_state.editor_find.contains_key(&view));
     assert_eq!(
         selected_ranges(application, view),
         vec![0..OCCURRENCE.len()]
@@ -2814,7 +2883,7 @@ fn 실제_app은_찾기_위젯_그리기_panic에서_그_frame_키는_입력_단
     for _ in 0..SETTLE_FRAMES {
         let output = step(application, &context, Vec::new());
         assert!(alert(&output).is_some());
-        assert!(!application.editor_find.contains_key(&view));
+        assert!(!application.editor_state.editor_find.contains_key(&view));
     }
     assert_eq!(document_text(application, view), OCCURRENCES_TEXT);
     assert_eq!(
@@ -2836,6 +2905,7 @@ fn 실제_app은_찾기_위젯_그리기_panic에서_그_frame_키는_입력_단
     );
     assert!(
         !application
+            .editor_state
             .editor_find
             .get(&view)
             .is_some_and(|find| find.visible)
@@ -2935,11 +3005,18 @@ fn 실제_app은_안내_말풍선_그리기_panic을_탭_내용_전체_fallback�
     let message = taide_native_ui::editor_message::READ_ONLY_EDITOR;
     application
         .editor_state
+        .surface
         .message
         .open(&mut application.store, view, message.to_owned())
         .unwrap();
     step_until(application, &context, "message", |application, output| {
-        application.editor_state.message.painted(view).is_some() && has_text(output, message)
+        application
+            .editor_state
+            .surface
+            .message
+            .painted(view)
+            .is_some()
+            && has_text(output, message)
     });
 
     taide_native_ui::error_boundary::inject_paint_panic_at(
@@ -2951,7 +3028,10 @@ fn 실제_app은_안내_말풍선_그리기_panic을_탭_내용_전체_fallback�
     let output = step(application, &context, Vec::new());
     assert_left_fallback(application, &context, &output, &panes, left_body.center());
     assert!(!has_text(&output, message));
-    assert_eq!(application.editor_state.message.visible_text(view), None);
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        None
+    );
     for _ in 0..SETTLE_FRAMES {
         let output = step(application, &context, Vec::new());
         assert!(alert(&output).is_some());
@@ -2964,7 +3044,7 @@ fn 실제_app은_안내_말풍선_그리기_panic을_탭_내용_전체_fallback�
         alert(output).is_none() && body_rect(&context, view).is_some()
     });
     assert!(!has_text(&output, message));
-    assert_eq!(application.editor_state.message.painted(view), None);
+    assert_eq!(application.editor_state.surface.message.painted(view), None);
     assert_eq!(document_text(application, view), OCCURRENCES_TEXT);
 }
 
@@ -2985,7 +3065,7 @@ fn peek_focused_preview(
     view: ViewId,
 ) -> ViewId {
     use taide_native_editor::symbol_locations::{Command, Kind, Mode};
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         panes.left.clone(),
         DocumentEdit::Location(Command::Request {
             kind: Kind::References,
@@ -2994,6 +3074,7 @@ fn peek_focused_preview(
     ));
     let preview_of = |application: &NativeApplication| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .filter(|session| {
@@ -3038,7 +3119,10 @@ fn 실제_app은_peek_안_찾기_위젯과_context_menu_그리기_panic을_그_p
             ));
             step(application, &context, open_find);
             step_until(application, &context, "peek find", |application, _| {
-                application.editor_locations.preview_find_visible(view)
+                application
+                    .editor_state
+                    .editor_locations
+                    .preview_find_visible(view)
             });
         } else {
             step(
@@ -3066,7 +3150,11 @@ fn 실제_app은_peek_안_찾기_위젯과_context_menu_그리기_panic을_그_p
             preview_body.center(),
         );
         assert!(
-            application.editor_locations.current(view).is_none(),
+            application
+                .editor_state
+                .editor_locations
+                .current(view)
+                .is_none(),
             "{point}"
         );
         for _ in 0..SETTLE_FRAMES {
@@ -3083,10 +3171,19 @@ fn 실제_app은_peek_안_찾기_위젯과_context_menu_그리기_panic을_그_p
         for _ in 0..SETTLE_FRAMES {
             step(application, &context, Vec::new());
             assert!(
-                application.editor_locations.current(view).is_none(),
+                application
+                    .editor_state
+                    .editor_locations
+                    .current(view)
+                    .is_none(),
                 "{point}"
             );
-            assert!(!application.editor_locations.preview_find_visible(view));
+            assert!(
+                !application
+                    .editor_state
+                    .editor_locations
+                    .preview_find_visible(view)
+            );
             assert!(!egui::Popup::is_any_open(&context), "{point}");
         }
         assert_eq!(scss_text(application, view), SCSS_SOURCE);
@@ -3425,13 +3522,22 @@ fn 실제_app의_peek_내장_편집기에서_읽기전용_편집을_시도하면
             vec![egui::Event::Text(READ_ONLY_TYPED.into())],
         );
         let output = step_until(application, &context, phase, |application, output| {
-            application.editor_locations.messages.visible_text(preview) == Some(message)
+            application
+                .editor_state
+                .editor_locations
+                .messages
+                .visible_text(preview)
+                == Some(message)
                 && has_text(output, message)
                 && message_alert(output, message).is_some()
         });
-        assert_eq!(application.editor_state.message.visible_text(view), None);
+        assert_eq!(
+            application.editor_state.surface.message.visible_text(view),
+            None
+        );
         let preview_body = body_rect(&context, preview).unwrap();
         let painted = application
+            .editor_state
             .editor_locations
             .messages
             .painted(preview)
@@ -3445,11 +3551,16 @@ fn 실제_app의_peek_내장_편집기에서_읽기전용_편집을_시도하면
         if phase == "escape" {
             step(application, &context, escape());
             assert_eq!(
-                application.editor_locations.messages.visible_text(preview),
+                application
+                    .editor_state
+                    .editor_locations
+                    .messages
+                    .visible_text(preview),
                 None
             );
             assert!(
                 application
+                    .editor_state
                     .editor_locations
                     .current(view)
                     .is_some_and(|session| session.shown),
@@ -3476,8 +3587,21 @@ fn 실제_app의_peek_내장_편집기에서_읽기전용_편집을_시도하면
         );
         assert!(!has_text(&output, message));
         assert!(message_alert(&output, message).is_none());
-        assert!(application.editor_locations.current(view).is_none());
-        assert_eq!(application.editor_locations.messages.painted(preview), None);
+        assert!(
+            application
+                .editor_state
+                .editor_locations
+                .current(view)
+                .is_none()
+        );
+        assert_eq!(
+            application
+                .editor_state
+                .editor_locations
+                .messages
+                .painted(preview),
+            None
+        );
         retry(application, &context);
         let output = step_until(application, &context, "remount", |_, output| {
             alert(output).is_none() && body_rect(&context, view).is_some()

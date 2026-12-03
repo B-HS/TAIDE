@@ -441,8 +441,10 @@ impl NativeApplication {
     pub(crate) fn reconcile_previews(&mut self) {
         let invalidation = self.explorer_search_state.tree_changes.take_previews();
         if invalidation.all {
-            self.failed.retain(|path, _| self.files.contains_key(path));
-            self.refused.clear();
+            self.editor_state
+                .failed
+                .retain(|path, _| self.files.contains_key(path));
+            self.editor_state.refused.clear();
             self.cancel_web(None);
             self.preview_state.previews.invalidate_all();
             self.preview_state.hwp_previews.invalidate_all();
@@ -453,9 +455,9 @@ impl NativeApplication {
         } else {
             for path in invalidation.paths {
                 if !self.files.contains_key(&path) {
-                    self.failed.remove(&path);
+                    self.editor_state.failed.remove(&path);
                 }
-                self.refused.remove(&path);
+                self.editor_state.refused.remove(&path);
                 self.cancel_web(Some(std::path::Path::new(&path)));
                 self.preview_state.previews.invalidate(&path);
                 self.preview_state.hwp_previews.invalidate(&path);
@@ -467,11 +469,12 @@ impl NativeApplication {
             let projects = self.services.state.projects.read();
             for project in invalidation.projects {
                 if let Some(project) = projects.get(&project) {
-                    self.failed.retain(|path, _| {
+                    self.editor_state.failed.retain(|path, _| {
                         self.files.contains_key(path)
                             || !std::path::Path::new(path).starts_with(&project.root)
                     });
-                    self.refused
+                    self.editor_state
+                        .refused
                         .retain(|path| !std::path::Path::new(path).starts_with(&project.root));
                     self.cancel_web(Some(std::path::Path::new(&project.root)));
                     self.preview_state.previews.invalidate_root(&project.root);
@@ -494,7 +497,7 @@ impl NativeApplication {
             }
         }
         let layouts = self.services.state.layouts.read().clone();
-        if !self.failed.is_empty() || !self.refused.is_empty() {
+        if !self.editor_state.failed.is_empty() || !self.editor_state.refused.is_empty() {
             let live = layouts
                 .values()
                 .flat_map(taide_layout::service::all_roots)
@@ -504,8 +507,10 @@ impl NativeApplication {
                     _ => None,
                 })
                 .collect::<HashSet<_>>();
-            self.failed.retain(|path, _| live.contains(path));
-            self.refused.retain(|path| live.contains(path));
+            self.editor_state
+                .failed
+                .retain(|path, _| live.contains(path));
+            self.editor_state.refused.retain(|path| live.contains(path));
         }
         self.preview_state.open_with.reconcile(&layouts);
         let projects = self.services.state.projects.read();
@@ -648,7 +653,7 @@ impl NativeApplication {
     fn is_web_view_unobstructed(&self, context: &egui::Context) -> bool {
         !self.commands_state.keybindings.is_open()
             && !self.commands_state.palette.is_open()
-            && self.pending_tab_close.is_none()
+            && self.editor_state.pending_tab_close.is_none()
             && self.explorer_search_state.pending_entry_delete.is_none()
             && !egui::Popup::is_any_open(context)
             && !egui::DragAndDrop::has_any_payload(context)

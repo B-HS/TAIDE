@@ -1343,7 +1343,7 @@ fn 실제_app_ide_close_tab은_dirty_확인없이_닫고_터미널_세션과_대
                 && node_rect(output, KEPT_TITLE, tab_bar()).is_none()
         },
     );
-    assert!(application.pending_tab_close.is_none());
+    assert!(application.editor_state.pending_tab_close.is_none());
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), SYNTHETIC_SOURCE);
     assert_eq!(
         close_tab_requests(&mut frames),
@@ -2048,6 +2048,7 @@ fn 실제_app_보조창_task_runner는_그_창에_세_출처를_보이고_그_�
     let payload = format!("{CARGO_CHECK}\n");
     let deadline = Instant::now() + DEADLINE;
     while !application
+        .editor_state
         .editor_terminal_writes
         .iter()
         .any(|delivery| delivery.payload == payload)
@@ -2060,6 +2061,7 @@ fn 실제_app_보조창_task_runner는_그_창에_세_출처를_보이고_그_�
         std::thread::yield_now();
     }
     let delivery = application
+        .editor_state
         .editor_terminal_writes
         .iter()
         .find(|delivery| delivery.payload == payload)
@@ -2180,6 +2182,7 @@ fn 실제_app_메인창_터미널_키보드_포커스만_option_as_alt를_원하
     );
     step_until(application, &context, "editor focus", |application, _| {
         application
+            .editor_state
             .focused
             .as_ref()
             .is_some_and(|(_, tab)| tab == &file.id)

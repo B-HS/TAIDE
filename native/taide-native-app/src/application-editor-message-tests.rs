@@ -71,7 +71,7 @@ fn logged(application: &NativeApplication, fragment: &str) -> bool {
 }
 
 fn request(application: &mut NativeApplication, tab: &TabId, kind: Kind, mode: Mode) {
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Location(Command::Request { kind, mode }),
     ));
@@ -94,17 +94,25 @@ fn 실제_app의_읽기전용_문서에_입력하면_커서에_원본_문구_말
     let caret = CSS.find(MARGIN).unwrap();
     place_cursor(application, view, caret);
     focus_body(application, &context, view);
-    assert_eq!(application.editor_state.message.visible_text(view), None);
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        None
+    );
 
     paint(application, &context, vec![egui::Event::Text("x".into())]);
     assert_eq!(text(application, view), CSS);
     assert_eq!(
-        application.editor_state.message.visible_text(view),
+        application.editor_state.surface.message.visible_text(view),
         Some(READ_ONLY_EDITOR)
     );
     let output = settle(application, &context);
     assert!(text_contains(&output, READ_ONLY_EDITOR));
-    let painted = application.editor_state.message.painted(view).unwrap();
+    let painted = application
+        .editor_state
+        .surface
+        .message
+        .painted(view)
+        .unwrap();
     assert_eq!(painted.opacity, 1.0);
     assert!(!logged(application, "ReadOnly"));
 
@@ -113,10 +121,13 @@ fn 실제_app의_읽기전용_문서에_입력하면_커서에_원본_문구_말
         &context,
         key(egui::Key::ArrowRight, egui::Modifiers::NONE),
     );
-    assert_eq!(application.editor_state.message.visible_text(view), None);
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        None
+    );
     let output = settle(application, &context);
     assert!(!text_contains(&output, READ_ONLY_EDITOR));
-    assert_eq!(application.editor_state.message.painted(view), None);
+    assert_eq!(application.editor_state.surface.message.painted(view), None);
 
     let current = application.store.views().get(view).unwrap().clone();
     let selected = SelectionSet {
@@ -136,7 +147,7 @@ fn 실제_app의_읽기전용_문서에_입력하면_커서에_원본_문구_말
         key(egui::Key::Backspace, egui::Modifiers::NONE),
     );
     assert_eq!(
-        application.editor_state.message.visible_text(view),
+        application.editor_state.surface.message.visible_text(view),
         Some(READ_ONLY_EDITOR)
     );
     paint(
@@ -144,7 +155,10 @@ fn 실제_app의_읽기전용_문서에_입력하면_커서에_원본_문구_말
         &context,
         key(egui::Key::Escape, egui::Modifiers::NONE),
     );
-    assert_eq!(application.editor_state.message.visible_text(view), None);
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        None
+    );
     assert_eq!(
         application.store.views().get(view).unwrap().selection,
         selected
@@ -167,25 +181,42 @@ fn 실제_app의_결과없는_정의_이동과_peek는_단어를_넣은_말풍�
 
     request(application, &tab, Kind::Definition, Mode::GoTo);
     wait(application, &context, "definition message", |application| {
-        application.editor_state.message.visible_text(view) == Some(named.as_str())
+        application.editor_state.surface.message.visible_text(view) == Some(named.as_str())
     });
     let output = settle(application, &context);
     assert!(text_contains(&output, &named));
-    assert!(application.editor_locations.current(view).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .is_none()
+    );
     assert!(!logged(application, "symbol location not found"));
 
     let unnamed = Kind::Definition.no_result_message(None);
     place_cursor(application, view, CSS.find('{').unwrap() + 1);
     paint(application, &context, Vec::new());
-    assert_eq!(application.editor_state.message.visible_text(view), None);
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        None
+    );
     request(application, &tab, Kind::Definition, Mode::Peek);
     wait(
         application,
         &context,
         "peek definition message",
-        |application| application.editor_state.message.visible_text(view) == Some(unnamed.as_str()),
+        |application| {
+            application.editor_state.surface.message.visible_text(view) == Some(unnamed.as_str())
+        },
     );
-    assert!(application.editor_locations.current(view).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .is_none()
+    );
     assert!(!logged(application, "symbol location not found"));
 }
 
@@ -196,7 +227,7 @@ fn 실제_app의_lsp_정의_요청이_서버_오류로_끝나도_원본처럼_�
         false,
         |application, project, document| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
-            application.lsp.as_ref().is_some_and(|lsp| {
+            application.editor_state.lsp.as_ref().is_some_and(|lsp| {
                 !lsp.location_providers(project, &snapshot, Kind::Definition)
                     .is_empty()
             })
@@ -218,9 +249,17 @@ fn 실제_app의_lsp_정의_요청이_서버_오류로_끝나도_원본처럼_�
         application,
         &context,
         "server error definition message",
-        |application| application.editor_state.message.visible_text(view) == Some(named.as_str()),
+        |application| {
+            application.editor_state.surface.message.visible_text(view) == Some(named.as_str())
+        },
     );
-    assert!(application.editor_locations.current(view).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .is_none()
+    );
     assert!(!logged(application, "symbol locations failed"));
 }
 
@@ -237,14 +276,20 @@ fn preview_definition_request(
     request(application, tab, Kind::References, Mode::Peek);
     wait(application, context, "peek preview", |application| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .and_then(|session| session.preview)
             .is_some_and(|preview| crate::editor_context_menu::body(context, preview).is_some())
     });
-    let session = application.editor_locations.current(view).unwrap();
+    let session = application
+        .editor_state
+        .editor_locations
+        .current(view)
+        .unwrap();
     let (preview, project) = (session.preview.unwrap(), session.request.project.clone());
     let located = application
+        .editor_state
         .editor_locations
         .begin(
             project,
@@ -279,17 +324,22 @@ fn 실제_app의_peek_내장_편집기_요청이_결과없이_끝나면_그_내�
     );
     let unnamed = Kind::Definition.no_result_message(None);
     let shown = application
+        .editor_state
         .editor_locations
         .messages
         .visible_text(preview)
         .expect("preview message")
         .to_owned();
     assert!(shown.starts_with(&unnamed), "{shown}");
-    assert_eq!(application.editor_state.message.visible_text(view), None);
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        None
+    );
     let output = settle(application, &context);
     assert!(text_contains(&output, &shown));
     assert!(
         application
+            .editor_state
             .editor_locations
             .current(view)
             .is_some_and(|session| session.shown && session.preview == Some(preview)),
@@ -309,11 +359,11 @@ fn 실제_app의_peek가_닫힌_뒤_도착한_내장_편집기_요청의_응답�
     let view = body_view(application, &path, &tab);
     let (preview, located) = preview_definition_request(application, &context, view, &tab);
 
-    application.editor_locations.close(view);
+    application.editor_state.editor_locations.close(view);
     wait(application, &context, "preview detached", |application| {
         application.store.views().get(preview).is_none()
     });
-    let accepted = application.editor_locations.accept(
+    let accepted = application.editor_state.editor_locations.accept(
         &located,
         &application.store,
         std::collections::HashSet::new(),
@@ -324,7 +374,11 @@ fn 실제_app의_peek가_닫힌_뒤_도착한_내장_편집기_요청의_응답�
         "닫힌 peek의 미리보기 요청은 현재 요청이 아닙니다"
     );
     assert_eq!(
-        application.editor_locations.messages.visible_text(preview),
+        application
+            .editor_state
+            .editor_locations
+            .messages
+            .visible_text(preview),
         None
     );
     assert!(!logged(application, "symbol location message failed"));

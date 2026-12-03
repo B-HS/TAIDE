@@ -101,7 +101,10 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
         }
     )));
     wait(application, context, "refused cache", |application| {
-        application.refused.contains(&fixture.peek_path)
+        application
+            .editor_state
+            .refused
+            .contains(&fixture.peek_path)
     });
     let mut layout = application.services.state.layouts.read()[&fixture.project].clone();
     let first = crate::tabs::tabs_in(&layout.root)
@@ -162,7 +165,7 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
         context,
         "refused first tab closed",
         |application| {
-            application.pending_tab_close.is_none()
+            application.editor_state.pending_tab_close.is_none()
                 && !crate::tabs::tabs_in(
                     &application.controller.snapshot().layouts[&fixture.project].root,
                 )
@@ -170,7 +173,12 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
                 .any(|tab| tab.id == first)
         },
     );
-    assert!(application.refused.contains(&fixture.peek_path));
+    assert!(
+        application
+            .editor_state
+            .refused
+            .contains(&fixture.peek_path)
+    );
     std::fs::write(&fixture.peek_path, TEXT).unwrap();
     application
         .services
@@ -189,7 +197,12 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
         "refused changed to text",
         |application| application.files.contains_key(&fixture.peek_path),
     );
-    assert!(!application.refused.contains(&fixture.peek_path));
+    assert!(
+        !application
+            .editor_state
+            .refused
+            .contains(&fixture.peek_path)
+    );
     let view = body_view(application, &fixture.peek_path, &mirror);
     let document = application
         .store
@@ -218,7 +231,7 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
         application,
         context,
         "refused before project close",
-        |application| application.refused.contains(&rejected),
+        |application| application.editor_state.refused.contains(&rejected),
     );
     let services = application.services.clone();
     let dispatch = application.application_ports.dispatch.clone();
@@ -232,7 +245,7 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
         application,
         context,
         "refused project removed",
-        |application| closed.is_finished() && application.refused.is_empty(),
+        |application| closed.is_finished() && application.editor_state.refused.is_empty(),
     );
     assert!(application.runtime.block_on(closed).unwrap().is_ok());
     assert_eq!(std::fs::read(&rejected).unwrap(), BINARY);
@@ -276,7 +289,11 @@ fn 실제_거절_파일은_전용_안내와_외부_열기를_표시하고_문서
         )));
         let had_loading = AtomicBool::new(false);
         wait(application, context, "refused file loaded", |application| {
-            if application.loading.contains(&fixture.peek_path) {
+            if application
+                .editor_state
+                .loading
+                .contains(&fixture.peek_path)
+            {
                 had_loading.store(true, Ordering::Release);
                 return false;
             }
@@ -363,11 +380,11 @@ fn 실제_읽기_실패_탭을_마지막으로_닫고_다시_열면_오류_캐�
         application,
         context,
         "missing file failure",
-        |application| application.failed.contains_key(&failed_path),
+        |application| application.editor_state.failed.contains_key(&failed_path),
     );
     application.request_tab_close(failed.clone());
     wait(application, context, "failed tab closed", |application| {
-        application.pending_tab_close.is_none()
+        application.editor_state.pending_tab_close.is_none()
             && !crate::tabs::tabs_in(
                 &application.controller.snapshot().layouts[&fixture.project].root,
             )
@@ -375,7 +392,7 @@ fn 실제_읽기_실패_탭을_마지막으로_닫고_다시_열면_오류_캐�
             .any(|tab| tab.id == failed)
     });
     assert!(
-        !application.failed.contains_key(&failed_path),
+        !application.editor_state.failed.contains_key(&failed_path),
         "last failed tab retained a stale error"
     );
     std::fs::write(&failed_path, TEXT).unwrap();
@@ -430,6 +447,7 @@ fn publish_file_change(
 
 fn is_synced(application: &NativeApplication, project: &ProjectId, document: DocumentId) -> bool {
     application
+        .editor_state
         .lsp
         .as_ref()
         .is_some_and(|lsp| lsp.is_synced(project, document))
@@ -462,11 +480,12 @@ fn 실제_외부_삭제로_관찰이_실패하면_편집기_자리_인라인_오
     std::fs::remove_file(&path).unwrap();
     publish_file_change(application, &project, &path, FsChangeKind::Removed);
     wait(application, context, "observation failure", |application| {
-        application.failed.contains_key(&path)
-            && application.observing_files.is_empty()
+        application.editor_state.failed.contains_key(&path)
+            && application.editor_state.observing_files.is_empty()
             && !is_synced(application, &project, document)
     });
-    let message = crate::toast::describe_error(&application.locale, &application.failed[&path]);
+    let message =
+        crate::toast::describe_error(&application.locale, &application.editor_state.failed[&path]);
     let output = paint(application, context, Vec::new());
     assert!(text_contains(&output, &message));
     assert!(!text_contains(&output, STALE_LINE));
@@ -475,7 +494,7 @@ fn 실제_외부_삭제로_관찰이_실패하면_편집기_자리_인라인_오
     publish_file_change(application, &project, &path, FsChangeKind::Modified);
     eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
     let output = paint(application, context, Vec::new());
-    assert!(application.failed.contains_key(&path));
+    assert!(application.editor_state.failed.contains_key(&path));
     assert!(text_contains(&output, &message));
     assert!(!text_contains(&output, STALE_LINE));
     assert!(!is_synced(application, &project, document));
@@ -484,9 +503,12 @@ fn 실제_외부_삭제로_관찰이_실패하면_편집기_자리_인라인_오
         context,
         "repeated observation failure",
         |application| {
-            application.observing_files.is_empty()
-                && application.pending_file_observations.is_empty()
-                && application.failed.contains_key(&path)
+            application.editor_state.observing_files.is_empty()
+                && application
+                    .editor_state
+                    .pending_file_observations
+                    .is_empty()
+                && application.editor_state.failed.contains_key(&path)
         },
     );
     assert!(!is_synced(application, &project, document));
@@ -498,7 +520,8 @@ fn 실제_외부_삭제로_관찰이_실패하면_편집기_자리_인라인_오
         context,
         "observation recovered",
         |application| {
-            !application.failed.contains_key(&path) && is_synced(application, &project, document)
+            !application.editor_state.failed.contains_key(&path)
+                && is_synced(application, &project, document)
         },
     );
     let restored = application.store.documents().snapshot(document).unwrap();
@@ -549,7 +572,7 @@ fn 실제_옮기기_전_경로로_제출된_관찰이_늦게_실패해도_지금
             result: Err(not_found()),
         },
     );
-    assert!(!application.failed.contains_key(&path));
+    assert!(!application.editor_state.failed.contains_key(&path));
     assert!(text_contains(
         &paint(application, &context, Vec::new()),
         STALE_LINE
@@ -563,5 +586,5 @@ fn 실제_옮기기_전_경로로_제출된_관찰이_늦게_실패해도_지금
             result: Err(not_found()),
         },
     );
-    assert!(application.failed.contains_key(&path));
+    assert!(application.editor_state.failed.contains_key(&path));
 }

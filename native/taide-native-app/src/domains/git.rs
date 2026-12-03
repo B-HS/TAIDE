@@ -2665,12 +2665,12 @@ impl NativeApplication {
         let parts = Parts {
             store: &mut self.store,
             editor: &self.editor,
-            syntax: &mut self.editor_syntax,
+            syntax: &mut self.editor_state.editor_syntax,
             services: &self.services,
             display: self.editor_display_colors,
             brackets: self.editor_bracket_colors,
             sticky: self.editor_sticky_colors,
-            outline: Some((&self.editor_symbols, &project)),
+            outline: Some((&self.editor_state.editor_symbols, &project)),
         };
         let label = crate::presentation::message(&self.locale, "git.fileHistory", &[]);
         let tokens = taide_native_ui::ui_tokens::Tokens::resolve(context);

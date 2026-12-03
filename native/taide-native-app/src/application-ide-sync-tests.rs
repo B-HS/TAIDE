@@ -200,7 +200,9 @@ fn 실제_app은_ide가_실행중일_때만_진단을_300ms_뒤_push한다() {
         &context,
         true,
         "json diagnostics",
-        |application| !crate::ide_sync::diagnostics(&application.lsp_diagnostics).is_empty(),
+        |application| {
+            !crate::ide_sync::diagnostics(&application.editor_state.lsp_diagnostics).is_empty()
+        },
     );
     for _ in 0..QUIET_FRAMES {
         frame(application, &context, true);
@@ -231,9 +233,10 @@ fn 실제_app은_ide가_실행중일_때만_진단을_300ms_뒤_push한다() {
     });
     assert!(started.elapsed() >= crate::ide_sync::IDE_DIAGNOSTICS_PUSH_DEBOUNCE);
     let pushed = application.services.ide.diagnostics(Some(&path)).unwrap();
-    let expected = crate::ide_sync::diagnostics(&application.lsp_diagnostics);
+    let expected = crate::ide_sync::diagnostics(&application.editor_state.lsp_diagnostics);
     assert_eq!(pushed, expected);
     let stored: Vec<_> = application
+        .editor_state
         .lsp_diagnostics
         .batches()
         .flat_map(|batch| batch.diagnostics.iter())

@@ -102,7 +102,10 @@ fn 실제_app_ts_파일의_mark와_region은_미니맵_section_header로_그리�
             .count()
     };
     assert_eq!(fold_rects(&paint(application, &context, Vec::new())), 0);
-    application.fold_commands.push((tab, FoldCommand::FoldAll));
+    application
+        .editor_state
+        .fold_commands
+        .push((tab, FoldCommand::FoldAll));
     paint(application, &context, Vec::new());
     assert!(fold_rects(&paint(application, &context, Vec::new())) >= 1);
 }

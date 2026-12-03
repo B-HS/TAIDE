@@ -89,7 +89,7 @@ pub(super) fn wait(
             .iter()
             .map(|snapshot| {
                 let lease = crate::editor_syntax::SyntaxLease::new(
-                    &mut application.editor_syntax,
+                    &mut application.editor_state.editor_syntax,
                     snapshot.id,
                 );
                 (
@@ -113,6 +113,7 @@ pub(super) fn wait(
             .projects
             .iter()
             .map(|project| application
+                .editor_state
                 .lsp
                 .as_ref()
                 .and_then(|lsp| lsp.summary(&project.id)))
@@ -127,7 +128,7 @@ pub(super) fn wait(
                 snapshot.revision
             ))
             .collect::<Vec<_>>(),
-        application.loading.len()
+        application.editor_state.loading.len()
     );
 }
 
@@ -161,8 +162,11 @@ pub(super) fn settle_startup_observations(
         context,
         "startup rescan observations",
         |application| {
-            application.pending_file_observations.is_empty()
-                && application.observing_files.is_empty()
+            application
+                .editor_state
+                .pending_file_observations
+                .is_empty()
+                && application.editor_state.observing_files.is_empty()
         },
     );
 }
@@ -173,6 +177,7 @@ fn fixture(mode: &str, is_suggest_preview_enabled: bool) -> Fixture {
         is_suggest_preview_enabled,
         |application, project, document| {
             !application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -298,7 +303,7 @@ pub(super) fn fixture_with_peek(mode: &str, name: &str, contents: &str) -> Fixtu
         false,
         |application, project, document| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
-            application.lsp.as_ref().is_some_and(|lsp| {
+            application.editor_state.lsp.as_ref().is_some_and(|lsp| {
                 !lsp.location_providers(
                     project,
                     &snapshot,
@@ -468,10 +473,10 @@ pub(super) fn connect_lsp_mock(
         .runtime
         .handle()
         .clone()
-        .block_on(application.lsp.take().unwrap().disconnect())
+        .block_on(application.editor_state.lsp.take().unwrap().disconnect())
         .unwrap();
     let repaint = context.clone();
-    application.lsp = Some(
+    application.editor_state.lsp = Some(
         crate::lsp::LspBridge::connect(
             application.services.clone(),
             bin.as_os_str().to_owned(),
@@ -496,11 +501,11 @@ fn hints(
     context: &egui::Context,
     view: ViewId,
 ) -> Option<taide_native_ui::editor_inlay_hints::Presentation> {
-    application.editor_inlay_hints.display(
+    application.editor_state.editor_inlay_hints.display(
         &application.store,
         context.viewport_id(),
         view,
-        application.editor_inlay_hint_colors,
+        application.editor_state.editor_inlay_hint_colors,
     )
 }
 
@@ -536,6 +541,7 @@ fn 실제_app의_ghost_미리보기와_힌트는_공존하고_수락과_undo는_
         )
         .unwrap();
     let editor_id = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -543,16 +549,18 @@ fn 실제_app의_ghost_미리보기와_힌트는_공존하고_수락과_undo는_
         })
         .unwrap();
     context.memory_mut(|memory| memory.request_focus(editor_id));
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
     wait(application, context, "completion", |application| {
         application
+            .editor_state
             .editor_completion
             .request(&application.store, view)
             .is_some()
             && !application
+                .editor_state
                 .editor_completion
                 .pending(&application.store, view)
     });
@@ -595,7 +603,7 @@ fn 실제_app의_ghost_미리보기와_힌트는_공존하고_수락과_undo는_
             .to_string(),
         TEXT
     );
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Accept {
             alternate: false,
@@ -650,6 +658,7 @@ fn 실제_app의_본문과_peek에_서버_힌트를_표시하고_편집_readonly
         hints(application, context, view).is_some_and(|hints| hints.items.len() == 3)
     });
     let initial = application
+        .editor_state
         .editor_inlay_hints
         .request(context.viewport_id(), view)
         .unwrap()
@@ -664,6 +673,7 @@ fn 실제_app의_본문과_peek에_서버_힌트를_표시하고_편집_readonly
     }
     assert_eq!(
         application
+            .editor_state
             .editor_inlay_hints
             .request(context.viewport_id(), view)
             .unwrap()
@@ -671,7 +681,7 @@ fn 실제_app의_본문과_peek에_서버_힌트를_표시하고_편집_readonly
         initial.token
     );
 
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Request {
             kind: taide_native_editor::symbol_locations::Kind::Definition,
@@ -680,11 +690,13 @@ fn 실제_app의_본문과_peek에_서버_힌트를_표시하고_편집_readonly
     ));
     wait(application, context, "peek shown", |application| {
         application
+            .editor_state
             .editor_locations
             .current(view)
             .is_some_and(|session| session.preview.is_some())
     });
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -698,19 +710,25 @@ fn 실제_app의_본문과_peek에_서버_힌트를_표시하고_편집_readonly
         document
     );
     assert!(hints(application, context, view).unwrap().items.len() == 3);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Close),
     ));
     wait(application, context, "peek close", |application| {
-        application.editor_locations.current(view).is_none()
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .is_none()
             && application
+                .editor_state
                 .editor_inlay_hints
                 .request(context.viewport_id(), preview)
                 .is_none()
     });
     assert!(
         application
+            .editor_state
             .editor_inlay_hints
             .request(context.viewport_id(), preview)
             .is_none()
@@ -732,6 +750,7 @@ fn 실제_app의_본문과_peek에_서버_힌트를_표시하고_편집_readonly
         )
         .unwrap();
     let editor_id = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -807,6 +826,7 @@ fn 실제_app의_본문과_peek에_서버_힌트를_표시하고_편집_readonly
         }
     }
     let final_request = application
+        .editor_state
         .editor_inlay_hints
         .request(context.viewport_id(), view)
         .unwrap()

@@ -142,6 +142,7 @@ fn first_token_color(
             .unwrap()
             .revision;
         if let Some(tokens) = application
+            .editor_state
             .editor_syntax
             .tokens(&application.store, document)
             && tokens.revision == revision
@@ -262,6 +263,7 @@ fn 실제_app_in_place_replace는_팔레트와_원본_기본_키로_값을_바�
     });
     let replaced = application
         .editor_state
+        .surface
         .value_replacements
         .get(&view)
         .unwrap();
@@ -334,7 +336,7 @@ fn 실제_app_tab_focus_모드의_tab은_원본처럼_ai_inline_제안을_수락
     }
     let requests = Arc::new(Mutex::new(Vec::new()));
     let recorded = requests.clone();
-    application.editor_completion.inline =
+    application.editor_state.editor_completion.inline =
         crate::editor_ai_completion::State::with_complete(Arc::new(move |_, request, _| {
             recorded.lock().unwrap().push(request.clone());
             Box::pin(async move {
@@ -466,7 +468,12 @@ fn 실제_app_편집기_본문의_cmd_n은_원본처럼_새_untitled_탭을_만�
         application,
         &context,
         "serial worker barrier",
-        |application| application.untitled_failed.contains_key(&barrier),
+        |application| {
+            application
+                .editor_state
+                .untitled_failed
+                .contains_key(&barrier)
+        },
     );
     assert_eq!(untitled_tabs(application, &project), existing);
     assert_eq!(text(application, view), TEXT);

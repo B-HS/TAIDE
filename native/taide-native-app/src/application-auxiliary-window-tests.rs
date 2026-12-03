@@ -1264,7 +1264,7 @@ fn 실제_app_보조_창에서만_열린_파일도_lsp_동기화와_응답_수�
         "auxiliary-only document binding",
         |application| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
-            application.lsp.as_ref().is_some_and(|lsp| {
+            application.editor_state.lsp.as_ref().is_some_and(|lsp| {
                 !lsp.completion_providers(&project, &snapshot).is_empty()
                     && !lsp.inlay_hint_providers(&project, &snapshot).is_empty()
             })
@@ -1277,12 +1277,13 @@ fn 실제_app_보조_창에서만_열린_파일도_lsp_동기화와_응답_수�
         "auxiliary inlay hints accepted",
         |application| {
             application
+                .editor_state
                 .editor_inlay_hints
                 .display(
                     &application.store,
                     viewport,
                     view,
-                    application.editor_inlay_hint_colors,
+                    application.editor_state.editor_inlay_hint_colors,
                 )
                 .is_some_and(|hints| !hints.items.is_empty())
         },
@@ -1305,6 +1306,7 @@ fn 실제_app_보조_창에서만_열린_파일도_lsp_동기화와_응답_수�
         )
         .unwrap();
     let editor = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((target_viewport, id), (target, _))| {
@@ -1312,7 +1314,7 @@ fn 실제_app_보조_창에서만_열린_파일도_lsp_동기화와_응답_수�
         })
         .expect("the auxiliary editor registers its keymap target");
     viewports.borrow_mut().focus.insert(viewport, editor);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.id.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -1322,6 +1324,7 @@ fn 실제_app_보조_창에서만_열린_파일도_lsp_동기화와_응답_수�
         "auxiliary completion accepted",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .candidates(&application.store, view)
                 .is_some_and(|items| {
@@ -1333,6 +1336,7 @@ fn 실제_app_보조_창에서만_열린_파일도_lsp_동기화와_응답_수�
     );
     assert_eq!(
         application
+            .editor_state
             .editor_completion
             .request(&application.store, view)
             .map(|request| request.viewport),
@@ -1417,11 +1421,15 @@ fn 실제_app_메인_패스가_dirty_반영에_실패해도_보조_창_viewport�
     let viewport = viewport_of(application, &window.project, FIRST_SLOT);
     let bridge = application.bridge.take();
     application
+        .editor_state
         .pending_dirty
         .insert(window.main.id.clone(), false);
     window.viewports.borrow_mut().outputs.clear();
     let failed = step(application, &window.context, Vec::new());
-    let is_flush_refused = application.pending_dirty.contains_key(&window.main.id);
+    let is_flush_refused = application
+        .editor_state
+        .pending_dirty
+        .contains_key(&window.main.id);
     application.bridge = bridge;
 
     assert!(is_flush_refused);
@@ -1433,7 +1441,10 @@ fn 실제_app_메인_패스가_dirty_반영에_실패해도_보조_창_viewport�
         &window.context,
         "dirty flush resumes",
         |application, output| {
-            !application.pending_dirty.contains_key(&window.main.id)
+            !application
+                .editor_state
+                .pending_dirty
+                .contains_key(&window.main.id)
                 && output.viewport_output.contains_key(&viewport)
         },
     );
@@ -1567,6 +1578,7 @@ fn 실제_app_메뉴_편집은_포커스된_보조_창_편집기로만_간다() 
             application.files.contains_key(notes)
                 && application.files.contains_key(main)
                 && application
+                    .editor_state
                     .editor_keymap_targets
                     .keys()
                     .any(|(target, _)| *target == viewport)
@@ -1574,6 +1586,7 @@ fn 실제_app_메뉴_편집은_포커스된_보조_창_편집기로만_간다() 
     );
     let view = super::inlay_hints_tests::body_view(application, notes, &window.notes.id);
     let editor = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((target_viewport, id), (target, _))| {
@@ -1901,6 +1914,7 @@ fn 실제_app_보조_창_html_편집기도_emmet_축약식을_공급_수락하�
         )
         .unwrap();
     let editor = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((target_viewport, id), (target, _))| {
@@ -1908,7 +1922,7 @@ fn 실제_app_보조_창_html_편집기도_emmet_축약식을_공급_수락하�
         })
         .expect("the auxiliary editor registers its keymap target");
     viewports.borrow_mut().focus.insert(viewport, editor);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.id.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -1918,6 +1932,7 @@ fn 실제_app_보조_창_html_편집기도_emmet_축약식을_공급_수락하�
         "auxiliary Emmet candidate",
         |application, _| {
             application
+                .editor_state
                 .editor_completion
                 .candidates(&application.store, view)
                 .is_some_and(|items| {
@@ -1929,6 +1944,7 @@ fn 실제_app_보조_창_html_편집기도_emmet_축약식을_공급_수락하�
     );
     assert_eq!(
         application
+            .editor_state
             .editor_completion
             .request(&application.store, view)
             .map(|request| request.viewport),
@@ -2464,7 +2480,7 @@ fn 실제_app_보조_창_저장_단축키는_그_창_탭을_저장하고_untitle
     let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorded = asked.clone();
     let picker_context = context.clone();
-    application.save_picker = Arc::new(move |_, _| {
+    application.editor_state.save_picker = Arc::new(move |_, _| {
         recorded.lock().unwrap().push(picker_context.viewport_id());
         None
     });
@@ -2476,6 +2492,7 @@ fn 실제_app_보조_창_저장_단축키는_그_창_탭을_저장하고_untitle
             application.files.contains_key(notes)
                 && application.files.contains_key(main)
                 && application
+                    .editor_state
                     .editor_keymap_targets
                     .keys()
                     .any(|(target, _)| *target == viewport)
@@ -2483,6 +2500,7 @@ fn 실제_app_보조_창_저장_단축키는_그_창_탭을_저장하고_untitle
     );
     let view = super::inlay_hints_tests::body_view(application, notes, &window.notes.id);
     let editor = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((target_viewport, id), (target, _))| {
@@ -2632,9 +2650,13 @@ fn 실제_app_보조_창_닫힘은_debounce_전에_그_창_문서만_mirror하�
         .unwrap();
         let document = application.files[path].id;
         let snapshot = application.store.documents().snapshot(document).unwrap();
-        application
-            .persistence
-            .changed(document, snapshot.revision, held, true, Duration::ZERO);
+        application.editor_state.persistence.changed(
+            document,
+            snapshot.revision,
+            held,
+            true,
+            Duration::ZERO,
+        );
         drafts.push((path.clone(), snapshot.rope.to_string()));
     }
     let [(main, _), (notes, notes_draft)] = drafts.as_slice() else {

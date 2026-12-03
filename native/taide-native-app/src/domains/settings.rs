@@ -1007,7 +1007,7 @@ impl NativeApplication {
                                     &self.services.state,
                                     request.owner().target,
                                 ) {
-                                    self.pending_dirty.insert(tab, snapshot.dirty);
+                                    self.editor_state.pending_dirty.insert(tab, snapshot.dirty);
                                 }
                             }
                         }
@@ -1303,54 +1303,63 @@ impl NativeApplication {
             tokens,
             shell: replace(&mut self.shell.colors, appearances.shell),
             editor: replace(&mut self.editor.appearance, appearances.editor),
-            find: replace(&mut self.find_appearance, appearances.find),
+            find: replace(&mut self.editor_state.find_appearance, appearances.find),
             editor_display: replace(&mut self.editor_display_colors, appearances.editor_display),
             editor_brackets: replace(&mut self.editor_bracket_colors, appearances.editor_brackets),
             editor_sticky: replace(&mut self.editor_sticky_colors, appearances.editor_sticky),
-            editor_minimap: replace(&mut self.editor_minimap_colors, appearances.editor_minimap),
+            editor_minimap: replace(
+                &mut self.editor_state.editor_minimap_colors,
+                appearances.editor_minimap,
+            ),
             editor_diagnostics: replace(
-                &mut self.editor_diagnostic_colors,
+                &mut self.editor_state.editor_diagnostic_colors,
                 appearances.editor_diagnostics,
             ),
             editor_overview: replace(
-                &mut self.editor_overview_colors,
+                &mut self.editor_state.editor_overview_colors,
                 appearances.editor_overview,
             ),
-            editor_problems: replace(&mut self.editor_problem_colors, appearances.editor_problems),
+            editor_problems: replace(
+                &mut self.editor_state.editor_problem_colors,
+                appearances.editor_problems,
+            ),
             editor_locations: replace(
-                &mut self.editor_location_colors,
+                &mut self.editor_state.editor_location_colors,
                 appearances.editor_locations,
             ),
             editor_documentation: replace(
-                &mut self.editor_documentation_colors,
+                &mut self.editor_state.editor_documentation_colors,
                 appearances.editor_documentation,
             ),
             editor_markdown: replace(
-                &mut self.editor_markdown_colors,
+                &mut self.editor_state.editor_markdown_colors,
                 appearances.editor_markdown,
             ),
             editor_completion: replace(
-                &mut self.editor_completion_colors,
+                &mut self.editor_state.editor_completion_colors,
                 appearances.editor_completion,
             ),
-            editor_ai_edit: replace(&mut self.editor_ai_edit_colors, appearances.editor_ai_edit),
+            editor_ai_edit: replace(
+                &mut self.editor_state.editor_ai_edit_colors,
+                appearances.editor_ai_edit,
+            ),
             editor_highlights: replace(
-                &mut self.editor_highlight_colors,
+                &mut self.editor_state.editor_highlight_colors,
                 appearances.editor_highlights,
             ),
             editor_code_actions: replace(
-                &mut self.editor_code_action_colors,
+                &mut self.editor_state.editor_code_action_colors,
                 appearances.editor_code_actions,
             ),
             editor_inlay_hints: replace(
-                &mut self.editor_inlay_hint_colors,
+                &mut self.editor_state.editor_inlay_hint_colors,
                 appearances.editor_inlay_hints,
             ),
             editor_code_lenses: replace(
-                &mut self.editor_code_lens_colors,
+                &mut self.editor_state.editor_code_lens_colors,
                 appearances.editor_code_lenses,
             ),
-            banner: replace(&mut self.banner_appearance, appearances.banner),
+            banner: replace(&mut self.editor_state.banner_appearance, appearances.banner),
             lsp_status: replace(&mut self.lsp_status_appearance, appearances.lsp_status),
             status_editor: replace(
                 &mut self.status_editor_appearance,

@@ -205,10 +205,10 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         .runtime
         .handle()
         .clone()
-        .block_on(application.lsp.take().unwrap().disconnect())
+        .block_on(application.editor_state.lsp.take().unwrap().disconnect())
         .unwrap();
     let repaint = context.clone();
-    application.lsp = Some(
+    application.editor_state.lsp = Some(
         crate::lsp::LspBridge::connect(
             application.services.clone(),
             bin.into_os_string(),
@@ -218,6 +218,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
     );
     wait_for(application, &context, "rename-provider", |application| {
         !application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -250,6 +251,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         .unwrap();
     paint(application, Vec::new());
     let focus = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -262,7 +264,14 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         application,
         &context,
         "rename-body-prepared",
-        |application| application.editor_rename.state.prepared().is_some(),
+        |application| {
+            application
+                .editor_state
+                .editor_rename
+                .state
+                .prepared()
+                .is_some()
+        },
     );
     paint(application, Vec::new());
     paint(
@@ -297,7 +306,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         application,
         &context,
         "rename-body-worker-finished",
-        |application| !application.editor_rename.is_applying(),
+        |application| !application.editor_state.editor_rename.is_applying(),
     );
     assert!(application.store.undo(document).unwrap());
     assert_eq!(
@@ -315,14 +324,27 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         application,
         &context,
         "rename-body-finished",
-        |application| application.editor_rename.state.prepared().is_none(),
+        |application| {
+            application
+                .editor_state
+                .editor_rename
+                .state
+                .prepared()
+                .is_none()
+        },
     );
-    let available = application.lsp.as_ref().unwrap().rename_providers(
-        &project,
-        &application.store.documents().snapshot(document).unwrap(),
-    );
+    let available = application
+        .editor_state
+        .lsp
+        .as_ref()
+        .unwrap()
+        .rename_providers(
+            &project,
+            &application.store.documents().snapshot(document).unwrap(),
+        );
     let identity = *available.iter().next().unwrap();
     let request = application
+        .editor_state
         .editor_locations
         .begin(
             project.clone(),
@@ -339,6 +361,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         taide_native_editor::lsp::Position::new(1, 10),
     );
     application
+        .editor_state
         .editor_locations
         .accept(
             &request,
@@ -360,7 +383,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         )
         .unwrap()
         .unwrap();
-    application.editor_locations.show(view);
+    application.editor_state.editor_locations.show(view);
     paint(application, Vec::new());
     let peek_key = taide_native_editor::document::DocumentKey::File(peek_path.into());
     wait_for(application, &context, "rename-peek-read", |application| {
@@ -369,6 +392,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
     paint(application, Vec::new());
     let peek_document = application.store.documents().find(&peek_key).unwrap();
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -380,6 +404,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         "rename-peek-provider",
         |application| {
             !application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -408,6 +433,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         .unwrap();
     paint(application, Vec::new());
     let focus = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -422,6 +448,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         "rename-peek-prepared",
         |application| {
             application
+                .editor_state
                 .editor_rename
                 .state
                 .prepared()
@@ -463,7 +490,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         application,
         &context,
         "rename-peek-worker-finished",
-        |application| !application.editor_rename.is_applying(),
+        |application| !application.editor_state.editor_rename.is_applying(),
     );
     assert!(application.store.undo(peek_document).unwrap());
     paint(application, Vec::new());
@@ -485,15 +512,36 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         application,
         &context,
         "rename-peek-cancel-prepared",
-        |application| application.editor_rename.state.prepared().is_some(),
+        |application| {
+            application
+                .editor_state
+                .editor_rename
+                .state
+                .prepared()
+                .is_some()
+        },
     );
     paint(application, Vec::new());
     paint(
         application,
         vec![egui::Event::Text("unused".into()), key(egui::Key::Escape)],
     );
-    assert!(application.editor_rename.state.prepared().is_none());
-    assert!(application.editor_locations.current(view).unwrap().shown);
+    assert!(
+        application
+            .editor_state
+            .editor_rename
+            .state
+            .prepared()
+            .is_none()
+    );
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .unwrap()
+            .shown
+    );
     assert_eq!(
         application
             .store
@@ -545,6 +593,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         "rename-readonly-owner-peek-palette",
         |application| {
             application
+                .editor_state
                 .editor_rename
                 .state
                 .prepared()
@@ -578,7 +627,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         application,
         &context,
         "rename-peek-palette-worker-finished",
-        |application| !application.editor_rename.is_applying(),
+        |application| !application.editor_state.editor_rename.is_applying(),
     );
     let owner_after = application.store.documents().snapshot(document).unwrap();
     assert_eq!(
@@ -617,7 +666,14 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         application,
         &context,
         "rename-peek-cancel-release-prepared",
-        |application| application.editor_rename.state.prepared().is_some(),
+        |application| {
+            application
+                .editor_state
+                .editor_rename
+                .state
+                .prepared()
+                .is_some()
+        },
     );
     paint(application, Vec::new());
     paint(
@@ -628,8 +684,22 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
             egui::Event::Text("post".into()),
         ],
     );
-    assert!(application.editor_rename.state.prepared().is_none());
-    assert!(application.editor_locations.current(view).unwrap().shown);
+    assert!(
+        application
+            .editor_state
+            .editor_rename
+            .state
+            .prepared()
+            .is_none()
+    );
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .unwrap()
+            .shown
+    );
     assert_eq!(
         application
             .store
@@ -671,11 +741,11 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
             .runtime
             .handle()
             .clone()
-            .block_on(application.lsp.take().unwrap().disconnect())
+            .block_on(application.editor_state.lsp.take().unwrap().disconnect())
             .unwrap();
         std::fs::write(&executable, format!("#!/bin/sh\nexec '{mock}' {mode}\n")).unwrap();
         let repaint = context.clone();
-        application.lsp = Some(
+        application.editor_state.lsp = Some(
             crate::lsp::LspBridge::connect(
                 application.services.clone(),
                 executable.parent().unwrap().to_path_buf().into_os_string(),
@@ -689,6 +759,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
             "rename-error-provider",
             |application| {
                 !application
+                    .editor_state
                     .lsp
                     .as_ref()
                     .unwrap()
@@ -711,9 +782,17 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                 application,
                 &context,
                 "rename-error-prepared",
-                |application| application.editor_rename.state.prepared().is_some(),
+                |application| {
+                    application
+                        .editor_state
+                        .editor_rename
+                        .state
+                        .prepared()
+                        .is_some()
+                },
             );
             let token = application
+                .editor_state
                 .editor_rename
                 .state
                 .prepared()
@@ -723,9 +802,9 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                 .as_u128();
             let mut provider = crate::editor_rename_controller::Provider {
                 consumer: crate::editor_rename_controller::Consumer(std::rc::Rc::new(
-                    std::cell::RefCell::new(&mut application.editor_rename),
+                    std::cell::RefCell::new(&mut application.editor_state.editor_rename),
                 )),
-                lsp: application.lsp.as_ref(),
+                lsp: application.editor_state.lsp.as_ref(),
             };
             taide_native_ui::editor_rename::Provider::accept(
                 &mut provider,
@@ -745,7 +824,14 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                     .is_showing(taide_native_ui::toast::Kind::Error, &expected)
             },
         );
-        assert!(application.editor_rename.state.prepared().is_none());
+        assert!(
+            application
+                .editor_state
+                .editor_rename
+                .state
+                .prepared()
+                .is_none()
+        );
         let after = application
             .store
             .documents()
@@ -770,7 +856,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         .runtime
         .handle()
         .clone()
-        .block_on(application.lsp.take().unwrap().disconnect())
+        .block_on(application.editor_state.lsp.take().unwrap().disconnect())
         .unwrap();
     std::fs::write(
         &executable,
@@ -778,7 +864,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
     )
     .unwrap();
     let repaint = context.clone();
-    application.lsp = Some(
+    application.editor_state.lsp = Some(
         crate::lsp::LspBridge::connect(
             application.services.clone(),
             executable.parent().unwrap().to_path_buf().into_os_string(),
@@ -792,6 +878,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         "rename-resource-provider",
         |application| {
             !application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -812,9 +899,17 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         application,
         &context,
         "rename-resource-prepared",
-        |application| application.editor_rename.state.prepared().is_some(),
+        |application| {
+            application
+                .editor_state
+                .editor_rename
+                .state
+                .prepared()
+                .is_some()
+        },
     );
     let token = application
+        .editor_state
         .editor_rename
         .state
         .prepared()
@@ -825,9 +920,9 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
     {
         let mut provider = crate::editor_rename_controller::Provider {
             consumer: crate::editor_rename_controller::Consumer(std::rc::Rc::new(
-                std::cell::RefCell::new(&mut application.editor_rename),
+                std::cell::RefCell::new(&mut application.editor_state.editor_rename),
             )),
-            lsp: application.lsp.as_ref(),
+            lsp: application.editor_state.lsp.as_ref(),
         };
         taide_native_ui::editor_rename::Provider::accept(
             &mut provider,
@@ -842,7 +937,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         &context,
         "rename-resource-applied",
         |application| {
-            !application.editor_rename.is_applying()
+            !application.editor_state.editor_rename.is_applying()
                 && application
                     .store
                     .documents()
@@ -860,7 +955,14 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         "{:?}",
         application.failure_log.logged
     );
-    assert!(application.editor_rename.state.prepared().is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_rename
+            .state
+            .prepared()
+            .is_none()
+    );
     assert!(!created_file.exists());
     assert!(
         application
@@ -1040,10 +1142,10 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
     .unwrap();
     let runtime = application.runtime.handle().clone();
     runtime
-        .block_on(application.lsp.take().unwrap().disconnect())
+        .block_on(application.editor_state.lsp.take().unwrap().disconnect())
         .unwrap();
     let repaint = context.clone();
-    application.lsp = Some(
+    application.editor_state.lsp = Some(
         crate::lsp::LspBridge::connect(
             application.services.clone(),
             bin.into_os_string(),
@@ -1152,6 +1254,7 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
         .unwrap()
         .id;
     let focus = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -1352,13 +1455,19 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
     let peek_text = "한\u{1f600}name";
     std::fs::write(&peek_file, peek_text).unwrap();
     let peek_path = peek_file.to_str().unwrap().to_owned();
-    let providers = application.lsp.as_ref().unwrap().formatting_providers(
-        &project,
-        &application.store.documents().snapshot(document).unwrap(),
-        taide_native_editor::formatting::Command::Document,
-    );
+    let providers = application
+        .editor_state
+        .lsp
+        .as_ref()
+        .unwrap()
+        .formatting_providers(
+            &project,
+            &application.store.documents().snapshot(document).unwrap(),
+            taide_native_editor::formatting::Command::Document,
+        );
     let identity = *providers.iter().next().unwrap();
     let request = application
+        .editor_state
         .editor_locations
         .begin(
             project.clone(),
@@ -1375,6 +1484,7 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
         taide_native_editor::lsp::Position::new(0, 7),
     );
     application
+        .editor_state
         .editor_locations
         .accept(
             &request,
@@ -1396,7 +1506,7 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
         )
         .unwrap()
         .unwrap();
-    application.editor_locations.show(view);
+    application.editor_state.editor_locations.show(view);
     paint(application, Vec::new());
     let peek_key = taide_native_editor::document::DocumentKey::File(peek_path.clone().into());
     wait_for(
@@ -1408,6 +1518,7 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
     paint(application, Vec::new());
     let peek_document = application.store.documents().find(&peek_key).unwrap();
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -1435,6 +1546,7 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
         "actual-format-peek-provider",
         |application| {
             !application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -1452,6 +1564,7 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
     );
     paint(application, Vec::new());
     let peek_focus = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -1574,7 +1687,12 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
     );
     paint(application, Vec::new());
     assert_eq!(
-        application.editor_locations.current(view).unwrap().preview,
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .unwrap()
+            .preview,
         Some(preview)
     );
     assert_eq!(std::fs::read(&file).unwrap(), readonly_disk);
@@ -1747,7 +1865,10 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
         serde_json::from_slice(&std::fs::read(services.state.paths.settings_file()).unwrap())
             .unwrap();
     assert_eq!(saved, *services.state.settings.read());
-    assert_eq!(application.pending_dirty.get(&owner.tab), Some(&false));
+    assert_eq!(
+        application.editor_state.pending_dirty.get(&owner.tab),
+        Some(&false)
+    );
     let before_clipboard = application
         .store
         .documents()
@@ -1793,6 +1914,7 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
         )
         .unwrap();
     let request = application
+        .editor_state
         .editor_completion
         .begin(
             &application.store,
@@ -1821,7 +1943,7 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
             },
         )]),
     }];
-    assert!(application.editor_completion.supply(
+    assert!(application.editor_state.editor_completion.supply(
         &application.store,
         &request,
         &snippets,
@@ -1830,6 +1952,7 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
     ));
     assert!(
         application
+            .editor_state
             .editor_completion
             .pending(&application.store, view)
     );
@@ -1840,6 +1963,7 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
         "completion-clipboard",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .clipboard(&application.store, view)
                 .is_some()
@@ -1847,6 +1971,7 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
     );
     assert_eq!(
         application
+            .editor_state
             .editor_completion
             .clipboard(&application.store, view)
             .unwrap()
@@ -1855,6 +1980,7 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
     );
     assert!(
         !application
+            .editor_state
             .editor_completion
             .pending(&application.store, view)
     );
@@ -1869,14 +1995,16 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
             .to_string(),
         before_clipboard
     );
-    application.editor_completion.close(view);
+    application.editor_state.editor_completion.close(view);
     assert!(
         application
+            .editor_state
             .editor_completion
             .clipboard(&application.store, view)
             .is_none()
     );
     let failed = application
+        .editor_state
         .editor_completion
         .begin(
             &application.store,
@@ -1891,7 +2019,7 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
             HashSet::new(),
         )
         .unwrap();
-    assert!(application.editor_completion.supply(
+    assert!(application.editor_state.editor_completion.supply(
         &application.store,
         &failed,
         &snippets,
@@ -1905,6 +2033,7 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
         "completion-clipboard-failed",
         |application| {
             application
+                .editor_state
                 .editor_completion
                 .request(&application.store, view)
                 .is_none()
@@ -2142,7 +2271,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             taide_native_editor::indent::IndentationChange::DisplaySize(PICKED_INDENTATION_SIZE),
         )
         .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Indentation(taide_native_editor::indent::Command::ToTabs),
     ));
@@ -2151,7 +2280,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     assert_eq!(converted.rope.to_string(), "class\n\t\u{1f600}method\nend");
     assert!(!converted.indent_options.unwrap().insert_spaces);
     assert!(application.store.undo(document).unwrap());
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Indentation(taide_native_editor::indent::Command::Detect),
     ));
@@ -2176,13 +2305,15 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         )
         .unwrap(),
     );
-    application.editor_symbols = crate::editor_symbols::State::default();
+    application.editor_state.editor_symbols = crate::editor_symbols::State::default();
     let request = application
+        .editor_state
         .editor_symbols
         .observe(&project, snapshot.clone(), HashSet::new(), Instant::now())
         .unwrap();
     assert!(
         application
+            .editor_state
             .editor_symbols
             .accept(
                 &request,
@@ -2272,10 +2403,10 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     .unwrap();
     let runtime = application.runtime.handle().clone();
     runtime
-        .block_on(application.lsp.take().unwrap().disconnect())
+        .block_on(application.editor_state.lsp.take().unwrap().disconnect())
         .unwrap();
     let repaint = context.clone();
-    application.lsp = Some(
+    application.editor_state.lsp = Some(
         crate::lsp::LspBridge::connect(
             application.services.clone(),
             bin.into_os_string(),
@@ -2367,6 +2498,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
                 paint(application, Vec::new());
                 if application
+                    .editor_state
                     .editor_folding
                     .model(&project, &snapshot)
                     .is_some()
@@ -2390,6 +2522,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         )
         .unwrap();
     let focus = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -2404,12 +2537,13 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
                 paint(application, Vec::new());
                 if application
+                    .editor_state
                     .editor_highlights
                     .display(
                         &application.store,
                         egui::ViewportId::ROOT,
                         view,
-                        application.editor_highlight_colors,
+                        application.editor_state.editor_highlight_colors,
                     )
                     .is_some_and(|display| !display.layer.items().is_empty())
                 {
@@ -2422,12 +2556,13 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .unwrap();
     });
     let display = application
+        .editor_state
         .editor_highlights
         .display(
             &application.store,
             egui::ViewportId::ROOT,
             view,
-            application.editor_highlight_colors,
+            application.editor_state.editor_highlight_colors,
         )
         .unwrap();
     assert!(
@@ -2510,7 +2645,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             expected,
             "actual F7 shift={shift}"
         );
-        assert!(application.editor_highlights.has_highlights(
+        assert!(application.editor_state.editor_highlights.has_highlights(
             &application.store,
             egui::ViewportId::ROOT,
             view
@@ -2527,7 +2662,10 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         r#"[{"actionId":"monaco.editor.action.wordHighlight.trigger","key":"F8","mods":[]}]"#
             .into(),
     );
-    application.editor_highlights.close(egui::ViewportId::ROOT);
+    application
+        .editor_state
+        .editor_highlights
+        .close(egui::ViewportId::ROOT);
     paint(
         application,
         vec![
@@ -2549,12 +2687,13 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         ],
     );
     paint(application, Vec::new());
-    assert!(!application.editor_highlights.has_highlights(
+    assert!(!application.editor_state.editor_highlights.has_highlights(
         &application.store,
         egui::ViewportId::ROOT,
         view
     ));
     let trigger_deadline = application
+        .editor_state
         .editor_highlights
         .rendering_deadline(egui::ViewportId::ROOT)
         .unwrap();
@@ -2567,7 +2706,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             loop {
                 eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
                 paint(application, Vec::new());
-                if application.editor_highlights.has_highlights(
+                if application.editor_state.editor_highlights.has_highlights(
                     &application.store,
                     egui::ViewportId::ROOT,
                     view,
@@ -2601,12 +2740,14 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         )
         .unwrap();
     let syntax = application
+        .editor_state
         .editor_folding
         .model(&project, &snapshot)
         .unwrap();
     assert_eq!(syntax.regions()[0].end_line, 2);
     assert_eq!(syntax.kind(0), Some("imports"));
     application
+        .editor_state
         .fold_commands
         .push((tab.clone(), FoldCommand::ToggleImports));
     let folded = paint(application, Vec::new());
@@ -2660,10 +2801,10 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     )
     .unwrap();
     runtime
-        .block_on(application.lsp.take().unwrap().disconnect())
+        .block_on(application.editor_state.lsp.take().unwrap().disconnect())
         .unwrap();
     let repaint = context.clone();
-    application.lsp = Some(
+    application.editor_state.lsp = Some(
         crate::lsp::LspBridge::connect(
             application.services.clone(),
             fixture.directory.join("bin").into_os_string(),
@@ -2675,6 +2816,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     paint(application, Vec::new());
     wait_for(application, &context, "locations-ready", |application| {
         !application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -2685,7 +2827,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             )
             .is_empty()
     });
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
     ));
@@ -2696,6 +2838,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "main-body-hover-response",
         |application| {
             application
+                .editor_state
                 .editor_documentation
                 .payload(
                     &application.store,
@@ -2706,6 +2849,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         },
     );
     let body_hover = application
+        .editor_state
         .editor_documentation
         .request(
             &application.store,
@@ -2729,13 +2873,14 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             }
         }).await.expect("actual main-body documentation code did not receive TextMate colors");
     });
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
     ));
     paint(application, Vec::new());
     assert_eq!(
         application
+            .editor_state
             .editor_documentation
             .request(
                 &application.store,
@@ -2750,6 +2895,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         context
             .memory(|memory| memory.focused())
             .is_some_and(|focus| application
+                .editor_state
                 .editor_keymap_targets
                 .get(&(egui::ViewportId::ROOT, focus))
                 .is_some_and(|(owner, _)| *owner == view))
@@ -2765,7 +2911,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         }],
     );
     assert!(body_hover.is_cancelled());
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::Signature(
             taide_native_editor::documentation::SignatureCommand::Trigger,
@@ -2778,6 +2924,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "main-body-signature-response",
         |application| {
             application
+                .editor_state
                 .editor_documentation
                 .payload(
                     &application.store,
@@ -2787,7 +2934,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 .is_some()
         },
     );
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::Signature(
             taide_native_editor::documentation::SignatureCommand::Next,
@@ -2795,9 +2942,9 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     ));
     paint(application, Vec::new());
     assert!(
-        matches!(application.editor_documentation.payload(&application.store, view, crate::editor_documentation::Kind::Signature), Some(crate::editor_documentation::Payload::Signature(signature)) if signature.model.index() == 1)
+        matches!(application.editor_state.editor_documentation.payload(&application.store, view, crate::editor_documentation::Kind::Signature), Some(crate::editor_documentation::Payload::Signature(signature)) if signature.model.index() == 1)
     );
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::Signature(
             taide_native_editor::documentation::SignatureCommand::Close,
@@ -2806,6 +2953,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     paint(application, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_documentation
             .payload(
                 &application.store,
@@ -2823,7 +2971,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             .revision,
         snapshot.revision
     );
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Request {
             kind: taide_native_editor::symbol_locations::Kind::Definition,
@@ -2837,6 +2985,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "actual-peek-response",
         |application| {
             application
+                .editor_state
                 .editor_locations
                 .current(view)
                 .is_some_and(|session| {
@@ -2850,6 +2999,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     );
     paint(application, Vec::new());
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
@@ -2873,10 +3023,23 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             dirty: true,
         },
     ));
-    assert!(!application.pending_dirty.contains_key(&preview_tab));
-    application.pending_dirty.insert(preview_tab.clone(), true);
+    assert!(
+        !application
+            .editor_state
+            .pending_dirty
+            .contains_key(&preview_tab)
+    );
+    application
+        .editor_state
+        .pending_dirty
+        .insert(preview_tab.clone(), true);
     assert!(application.flush_dirty());
-    assert!(!application.pending_dirty.contains_key(&preview_tab));
+    assert!(
+        !application
+            .editor_state
+            .pending_dirty
+            .contains_key(&preview_tab)
+    );
     let current = application.store.views().get(view).unwrap().clone();
     application
         .store
@@ -2911,7 +3074,14 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             .head,
         WORKSPACE_CARET
     );
-    assert!(application.editor_locations.current(view).unwrap().shown);
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .unwrap()
+            .shown
+    );
     assert_eq!(
         application
             .store
@@ -2922,7 +3092,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         snapshot.revision
     );
 
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Request {
             kind: taide_native_editor::symbol_locations::Kind::Definition,
@@ -2936,6 +3106,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "actual-keyboard-definition-hover",
         |application| {
             application
+                .editor_state
                 .editor_locations
                 .hover(view)
                 .is_some_and(|session| session.request.keyboard && session.model.is_some())
@@ -2944,7 +3115,14 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     paint(application, Vec::new());
     let hovered = paint(application, Vec::new());
     assert!(hovered.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains("method\n"))));
-    assert!(application.editor_locations.current(view).unwrap().shown);
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .unwrap()
+            .shown
+    );
     paint(
         application,
         vec![egui::Event::Key {
@@ -2955,7 +3133,13 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             modifiers: egui::Modifiers::NONE,
         }],
     );
-    assert!(application.editor_locations.hover(view).is_none());
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .hover(view)
+            .is_none()
+    );
 
     let peek_path = std::path::Path::new(&path)
         .parent()
@@ -2963,13 +3147,19 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .join("peek.rs");
     std::fs::write(&peek_path, "class\n  \u{1f600}method\nend").unwrap();
     let peek_path = peek_path.to_str().unwrap().to_owned();
-    let providers = application.lsp.as_ref().unwrap().location_providers(
-        &project,
-        &application.store.documents().snapshot(document).unwrap(),
-        taide_native_editor::symbol_locations::Kind::Definition,
-    );
+    let providers = application
+        .editor_state
+        .lsp
+        .as_ref()
+        .unwrap()
+        .location_providers(
+            &project,
+            &application.store.documents().snapshot(document).unwrap(),
+            taide_native_editor::symbol_locations::Kind::Definition,
+        );
     let identity = *providers.iter().next().unwrap();
     let request = application
+        .editor_state
         .editor_locations
         .begin(
             project.clone(),
@@ -3002,6 +3192,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         origin: None,
     };
     application
+        .editor_state
         .editor_locations
         .accept(
             &request,
@@ -3016,8 +3207,8 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         )
         .unwrap()
         .unwrap();
-    application.editor_locations.show(view);
-    application.document_edits.push((
+    application.editor_state.editor_locations.show(view);
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::Select {
             index: 1,
@@ -3034,15 +3225,17 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     );
     paint(application, Vec::new());
     let peek_document = application.store.documents().find(&key).unwrap();
-    assert!(application.peek_models.owns(peek_document));
+    assert!(application.editor_state.peek_models.owns(peek_document));
     assert!(!application.files.contains_key(&peek_path));
     let preview = application
+        .editor_state
         .editor_locations
         .current(view)
         .unwrap()
         .preview
         .unwrap();
     let focus = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (owner, _))| {
@@ -3164,6 +3357,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "pure-peek-documentation-provider",
         |application| {
             !application
+                .editor_state
                 .lsp
                 .as_ref()
                 .unwrap()
@@ -3181,6 +3375,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     );
     assert!(
         !application
+            .editor_state
             .lsp
             .as_ref()
             .unwrap()
@@ -3202,6 +3397,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     );
     paint(application, Vec::new());
     let observed_peek = application
+        .editor_state
         .editor_highlights
         .current_request(egui::ViewportId::ROOT)
         .unwrap_or_else(|| {
@@ -3226,7 +3422,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "pure-peek-highlights",
         |application| {
             paint(application, Vec::new());
-            application.editor_highlights.has_highlights(
+            application.editor_state.editor_highlights.has_highlights(
                 &application.store,
                 egui::ViewportId::ROOT,
                 preview,
@@ -3236,13 +3432,14 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     let peek_highlight_before = application.store.views().get(preview).unwrap().clone();
     let main_highlight_before = application.store.views().get(view).unwrap().clone();
     let peek_highlight_request = application
+        .editor_state
         .editor_highlights
         .current_request(egui::ViewportId::ROOT)
         .unwrap();
     assert_eq!(peek_highlight_request.source, preview);
     assert_eq!(peek_highlight_request.owner, view);
     assert_eq!(peek_highlight_request.snapshot.id, peek_document);
-    assert!(!application.editor_highlights.has_highlights(
+    assert!(!application.editor_state.editor_highlights.has_highlights(
         &application.store,
         egui::ViewportId::ROOT,
         view
@@ -3311,7 +3508,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         );
         assert!(!peek_highlight_request.is_cancelled());
     }
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Highlight(crate::command_registry::HighlightCommand::Previous),
     ));
@@ -3351,7 +3548,10 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         r#"[{"actionId":"monaco.editor.action.wordHighlight.trigger","key":"F8","mods":[]}]"#
             .into(),
     );
-    application.editor_highlights.close(egui::ViewportId::ROOT);
+    application
+        .editor_state
+        .editor_highlights
+        .close(egui::ViewportId::ROOT);
     paint(
         application,
         vec![
@@ -3373,6 +3573,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         ],
     );
     let peek_trigger_deadline = application
+        .editor_state
         .editor_highlights
         .rendering_deadline(egui::ViewportId::ROOT)
         .unwrap();
@@ -3383,7 +3584,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "pure-peek-explicit-highlights",
         |application| {
             paint(application, Vec::new());
-            application.editor_highlights.has_highlights(
+            application.editor_state.editor_highlights.has_highlights(
                 &application.store,
                 egui::ViewportId::ROOT,
                 preview,
@@ -3401,7 +3602,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             peek_highlight_before.folds,
         )
         .unwrap();
-    let suspended_peek_lsp = application.lsp.take().unwrap();
+    let suspended_peek_lsp = application.editor_state.lsp.take().unwrap();
     wait_for(
         application,
         &context,
@@ -3409,27 +3610,30 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         |application| {
             paint(application, Vec::new());
             application
+                .editor_state
                 .editor_highlights
                 .current_request(egui::ViewportId::ROOT)
                 .is_some_and(|request| request.source == preview)
                 && application
+                    .editor_state
                     .editor_highlights
                     .display(
                         &application.store,
                         egui::ViewportId::ROOT,
                         preview,
-                        application.editor_highlight_colors,
+                        application.editor_state.editor_highlight_colors,
                     )
                     .is_some_and(|display| display.layer.items().len() == 2)
         },
     );
     let textual_peek_request = application
+        .editor_state
         .editor_highlights
         .current_request(egui::ViewportId::ROOT)
         .unwrap();
     assert_eq!(textual_peek_request.owner, view);
     assert_eq!(textual_peek_request.snapshot.id, peek_document);
-    assert!(!application.editor_highlights.has_highlights(
+    assert!(!application.editor_state.editor_highlights.has_highlights(
         &application.store,
         egui::ViewportId::ROOT,
         view
@@ -3451,7 +3655,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             }),
         "actual peek paints textual highlights without LSP"
     );
-    application.lsp = Some(suspended_peek_lsp);
+    application.editor_state.lsp = Some(suspended_peek_lsp);
     wait_for(
         application,
         &context,
@@ -3459,24 +3663,27 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         |application| {
             paint(application, Vec::new());
             application
+                .editor_state
                 .editor_highlights
                 .current_request(egui::ViewportId::ROOT)
                 .is_some_and(|request| {
                     request.source == preview && request.token != textual_peek_request.token
                 })
                 && application
+                    .editor_state
                     .editor_highlights
                     .display(
                         &application.store,
                         egui::ViewportId::ROOT,
                         preview,
-                        application.editor_highlight_colors,
+                        application.editor_state.editor_highlight_colors,
                     )
                     .is_some_and(|display| display.layer.items().len() == 6)
         },
     );
     assert!(textual_peek_request.is_cancelled());
     let peek_edit_highlight_request = application
+        .editor_state
         .editor_highlights
         .current_request(egui::ViewportId::ROOT)
         .unwrap();
@@ -3509,6 +3716,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     paint(application, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_documentation
             .request(
                 &application.store,
@@ -3525,6 +3733,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "pure-peek-hover-response",
         |application| {
             application
+                .editor_state
                 .editor_documentation
                 .payload(
                     &application.store,
@@ -3535,6 +3744,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         },
     );
     let request = application
+        .editor_state
         .editor_documentation
         .request(
             &application.store,
@@ -3573,6 +3783,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "pure-peek-signature-response",
         |application| {
             application
+                .editor_state
                 .editor_documentation
                 .payload(
                     &application.store,
@@ -3583,7 +3794,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         },
     );
     let Some(crate::editor_documentation::Payload::Signature(signature)) =
-        application.editor_documentation.payload(
+        application.editor_state.editor_documentation.payload(
             &application.store,
             preview,
             crate::editor_documentation::Kind::Signature,
@@ -3610,6 +3821,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     );
     assert!(
         application
+            .editor_state
             .editor_documentation
             .payload(
                 &application.store,
@@ -3684,8 +3896,13 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         ],
     );
     paint(application, Vec::new());
-    assert!(application.editor_locations.preview_find_visible(view));
-    assert!(!application.editor_find[&view].visible);
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .preview_find_visible(view)
+    );
+    assert!(!application.editor_state.editor_find[&view].visible);
     let replace = command | egui::Modifiers::ALT;
     paint(
         application,
@@ -3763,8 +3980,20 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             },
         ],
     );
-    assert!(!application.editor_locations.preview_find_visible(view));
-    assert!(application.editor_locations.current(view).unwrap().shown);
+    assert!(
+        !application
+            .editor_state
+            .editor_locations
+            .preview_find_visible(view)
+    );
+    assert!(
+        application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .unwrap()
+            .shown
+    );
     assert!(
         application
             .terminal_agent_state
@@ -3828,6 +4057,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             .dirty
     );
     let target = application
+        .editor_state
         .editor_locations
         .widget(&application.store, view)
         .unwrap()
@@ -3844,7 +4074,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     )
     .unwrap()
     .start;
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         tab.clone(),
         DocumentEdit::Location(taide_native_editor::symbol_locations::Command::GotoSelected),
     ));
@@ -3858,6 +4088,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                     application.store.views().for_document(file.id).any(|view| {
                         view.selection.selections[view.selection.primary].head == expected_caret
                             && application
+                                .editor_state
                                 .editor_locations
                                 .current(view.id)
                                 .is_some_and(|session| session.shown)
@@ -3887,9 +4118,16 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .unwrap();
     assert_eq!(destination.selection.selections[0].head, expected_caret);
     let destination_view = destination.id;
-    assert!(application.editor_locations.current(view).is_none());
     assert!(
         application
+            .editor_state
+            .editor_locations
+            .current(view)
+            .is_none()
+    );
+    assert!(
+        application
+            .editor_state
             .editor_locations
             .current(destination_view)
             .unwrap()
@@ -3897,6 +4135,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     );
     assert_eq!(
         application
+            .editor_state
             .editor_locations
             .current(destination_view)
             .unwrap()
@@ -3907,7 +4146,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             .len(),
         2
     );
-    assert!(!application.peek_models.owns(peek_document));
+    assert!(!application.editor_state.peek_models.owns(peek_document));
     assert_eq!(
         application
             .store
@@ -3968,6 +4207,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         );
         paint(application, Vec::new());
         let navigation_focus = application
+            .editor_state
             .editor_keymap_targets
             .iter()
             .filter(|((viewport, id), (target, _))| {
@@ -4008,6 +4248,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                     eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
                     paint(application, Vec::new());
                     if application
+                        .editor_state
                         .editor_locations
                         .current(expected_view)
                         .is_some_and(|session| session.shown)
@@ -4029,6 +4270,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 .focused_tab()
                 .map(|tab| &tab.id),
             application
+                .editor_state
                 .editor_locations
                 .current(expected_view)
                 .map(|session| (
@@ -4037,7 +4279,11 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                     &session.request.source_key,
                 )),
         );
-        let session = application.editor_locations.current(expected_view).unwrap();
+        let session = application
+            .editor_state
+            .editor_locations
+            .current(expected_view)
+            .unwrap();
         assert_eq!(session.model.as_ref().unwrap().targets().len(), 2);
         assert_eq!(
             session.request.source_key,
@@ -4068,12 +4314,14 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         snapshot.revision
     );
     let closing_preview = application
+        .editor_state
         .editor_locations
         .current(destination_view)
         .unwrap()
         .preview
         .unwrap();
     let closing_preview_focus = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .find_map(|((viewport, id), (target, _))| {
@@ -4088,10 +4336,11 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         |application| {
             paint(application, Vec::new());
             application
+                .editor_state
                 .editor_highlights
                 .current_request(egui::ViewportId::ROOT)
                 .is_some_and(|request| request.source == closing_preview)
-                && application.editor_highlights.has_highlights(
+                && application.editor_state.editor_highlights.has_highlights(
                     &application.store,
                     egui::ViewportId::ROOT,
                     closing_preview,
@@ -4099,10 +4348,11 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         },
     );
     let closed_peek_highlights = application
+        .editor_state
         .editor_highlights
         .current_request(egui::ViewportId::ROOT)
         .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         application
             .store
             .views()
@@ -4117,6 +4367,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     paint(application, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_locations
             .current(destination_view)
             .is_none()
@@ -4145,8 +4396,11 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         &context,
         "readonly-disk-observation",
         |application| {
-            application.pending_file_observations.is_empty()
-                && application.observing_files.is_empty()
+            application
+                .editor_state
+                .pending_file_observations
+                .is_empty()
+                && application.editor_state.observing_files.is_empty()
         },
     );
     let readonly_before = application
@@ -4183,6 +4437,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .unwrap();
     paint(application, Vec::new());
     let root_closing_focus = application
+        .editor_state
         .editor_keymap_targets
         .iter()
         .filter(|((viewport, id), (target, _))| {
@@ -4286,14 +4541,14 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             },
         )
         .unwrap();
-    let suspended_lsp = application.lsp.take().unwrap();
+    let suspended_lsp = application.editor_state.lsp.take().unwrap();
     wait_for(
         application,
         &context,
         "readonly-textual-without-lsp",
         |application| {
             paint(application, Vec::new());
-            application.editor_highlights.has_highlights(
+            application.editor_state.editor_highlights.has_highlights(
                 &application.store,
                 egui::ViewportId::ROOT,
                 destination_view,
@@ -4301,6 +4556,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         },
     );
     let textual_request = application
+        .editor_state
         .editor_highlights
         .current_request(egui::ViewportId::ROOT)
         .unwrap();
@@ -4311,12 +4567,13 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     );
     assert!(textual_request.snapshot.metadata.read_only);
     let textual_display = application
+        .editor_state
         .editor_highlights
         .display(
             &application.store,
             egui::ViewportId::ROOT,
             destination_view,
-            application.editor_highlight_colors,
+            application.editor_state.editor_highlight_colors,
         )
         .unwrap();
     assert_eq!(textual_display.layer.items().len(), 2);
@@ -4342,7 +4599,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "actual readonly editor paints textual highlights without LSP"
     );
     assert!(!textual_request.is_cancelled());
-    application.lsp = Some(suspended_lsp);
+    application.editor_state.lsp = Some(suspended_lsp);
     wait_for(
         application,
         &context,
@@ -4355,10 +4612,11 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 .focused_tab()
                 .is_some_and(|tab| tab.id == readonly_tab)
                 && application
+                    .editor_state
                     .editor_highlights
                     .current_request(egui::ViewportId::ROOT)
                     .is_some_and(|request| request.source == destination_view)
-                && application.editor_highlights.has_highlights(
+                && application.editor_state.editor_highlights.has_highlights(
                     &application.store,
                     egui::ViewportId::ROOT,
                     destination_view,
@@ -4367,6 +4625,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     );
     assert!(textual_request.is_cancelled());
     let closing_highlights = application
+        .editor_state
         .editor_highlights
         .current_request(egui::ViewportId::ROOT)
         .unwrap();
@@ -4382,7 +4641,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             .key
             .tab
     );
-    assert!(application.pending_disk_choice.is_none());
+    assert!(application.editor_state.pending_disk_choice.is_none());
     let expected_readonly = taide_native_editor::lsp::range_to_bytes(
         &readonly_before,
         taide_native_editor::lsp::LspRange::new(
@@ -4391,7 +4650,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         ),
     )
     .unwrap();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         readonly_tab.clone(),
         DocumentEdit::Highlight(crate::command_registry::HighlightCommand::Previous),
     ));
@@ -4408,7 +4667,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         expected_readonly.start,
         "readonly queued highlight command"
     );
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         readonly_tab.clone(),
         DocumentEdit::Highlight(crate::command_registry::HighlightCommand::Next),
     ));
@@ -4430,7 +4689,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         Some(root_closing_focus)
     );
     assert!(
-        application.editor_highlights.has_highlights(
+        application.editor_state.editor_highlights.has_highlights(
             &application.store,
             egui::ViewportId::ROOT,
             destination_view
@@ -4438,7 +4697,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "readonly cached marks after queued movement"
     );
     assert_eq!(
-        application.editor_highlights.source_for_owner(
+        application.editor_state.editor_highlights.source_for_owner(
             &application.store,
             egui::ViewportId::ROOT,
             destination_view
@@ -4508,13 +4767,20 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             },
         ],
     );
-    let readonly_key_queued = application.document_edits.iter().any(|(owner, edit)| {
-        *owner == readonly_tab
-            && matches!(
-                edit,
-                DocumentEdit::Highlight(crate::command_registry::HighlightCommand::Previous)
-            )
-    });
+    let readonly_key_queued =
+        application
+            .editor_state
+            .document_edits
+            .iter()
+            .any(|(owner, edit)| {
+                *owner == readonly_tab
+                    && matches!(
+                        edit,
+                        DocumentEdit::Highlight(
+                            crate::command_registry::HighlightCommand::Previous
+                        )
+                    )
+            });
     let readonly_first_key_caret = application
         .store
         .views()
@@ -4536,8 +4802,8 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         expected_readonly.start,
         "readonly F7 first={readonly_first_key_caret}; queued={readonly_key_queued}; busy={}; disk_choice={}; tab_close={}; shutting_down={}",
         application.workspace_busy(),
-        application.pending_disk_choice.is_some(),
-        application.pending_tab_close.is_some(),
+        application.editor_state.pending_disk_choice.is_some(),
+        application.editor_state.pending_tab_close.is_some(),
         application.services.state.is_shutting_down(),
     );
     paint(application, vec![egui::Event::Text("z".into())]);
@@ -4563,7 +4829,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .unwrap()
         .id
         .clone();
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         closing_tab,
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
     ));
@@ -4574,6 +4840,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         "active-documentation-before-exit",
         |application| {
             application
+                .editor_state
                 .editor_documentation
                 .payload(
                     &application.store,
@@ -4585,6 +4852,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     );
     paint(application, Vec::new());
     let closing_hover = application
+        .editor_state
         .editor_documentation
         .request(
             &application.store,

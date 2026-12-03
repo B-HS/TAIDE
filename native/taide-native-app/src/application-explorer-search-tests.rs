@@ -107,7 +107,7 @@ fn 실제_app_보조_창은_problems를_그리지_않고_탐색기_선택과_새
                 })
     });
 
-    application.problems.toggle(&slot);
+    application.editor_state.problems.toggle(&slot);
     let title = presentation::message(&application.locale, "problems.title", &[]);
     let toggle = presentation::message(&application.locale, "problems.toggleAriaLabel", &[]);
     let main_output = step_until(application, &context, "main problems", |_, output| {

@@ -1084,6 +1084,7 @@ impl NativeApplication {
                 continue;
             };
             if let Some(job) = self
+                .editor_state
                 .persistence
                 .closing_mirror_job(snapshot, project.clone())
             {
@@ -1092,7 +1093,7 @@ impl NativeApplication {
                 )) {
                     return;
                 }
-                self.persistence.mirror_started(&job);
+                self.editor_state.persistence.mirror_started(&job);
             }
         }
         self.submit(HostCommand::Shell(Command::CloseProject(project)));
@@ -1116,11 +1117,13 @@ impl NativeApplication {
             explorer.pending_entry_delete = None;
         }
         let projects = self.services.state.projects.read().clone();
-        self.peek_models.reassign_project(project, |path| {
-            taide_infra::root_guard::resolve_owning_project(&projects, path)
-                .ok()
-                .map(|(owner, _)| owner)
-        });
+        self.editor_state
+            .peek_models
+            .reassign_project(project, |path| {
+                taide_infra::root_guard::resolve_owning_project(&projects, path)
+                    .ok()
+                    .map(|(owner, _)| owner)
+            });
     }
 
     /// Queues the launch's own external-open request for the first tick, as the original drains the
@@ -1364,7 +1367,7 @@ impl NativeApplication {
         let project = self.controller.snapshot().focused_project().cloned();
         let running = self.services.ide.is_running();
         match self.shell_state.ide_sync.diagnostics_push(
-            self.lsp_diagnostics.revision(),
+            self.editor_state.lsp_diagnostics.revision(),
             project.as_ref(),
             running,
             now,
@@ -1372,7 +1375,7 @@ impl NativeApplication {
             crate::ide_sync::Push::Idle => {}
             crate::ide_sync::Push::Wait(delay) => context.request_repaint_after(delay),
             crate::ide_sync::Push::Due(project) => {
-                let items = crate::ide_sync::diagnostics(&self.lsp_diagnostics);
+                let items = crate::ide_sync::diagnostics(&self.editor_state.lsp_diagnostics);
                 self.submit(HostCommand::Shell(Command::PublishIdeDiagnostics {
                     project,
                     items,
@@ -1535,7 +1538,7 @@ impl NativeApplication {
         }
         let has_overlay = self.commands_state.keybindings.is_open()
             || self.commands_state.palette.is_open()
-            || self.pending_tab_close.is_some()
+            || self.editor_state.pending_tab_close.is_some()
             || self.explorer_search_state.pending_entry_delete.is_some()
             || self.shell_state.system_usage.detail_open
             || self.shell_state.open_path_dialog.is_open()
@@ -1692,12 +1695,12 @@ impl NativeApplication {
                 continue;
             };
             if let Ok(snapshot) = self.store.documents().snapshot(document)
-                && let Some(job) = self.persistence.mirror_job(snapshot, project)
+                && let Some(job) = self.editor_state.persistence.mirror_job(snapshot, project)
                 && self.submit(HostCommand::Editor(
                     crate::domains::editor::Command::MirrorDraft(job.clone()),
                 ))
             {
-                self.persistence.mirror_started(&job);
+                self.editor_state.persistence.mirror_started(&job);
             }
         }
         self.submit_auxiliary_window_returns();

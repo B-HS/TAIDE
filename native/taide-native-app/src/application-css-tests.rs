@@ -82,6 +82,7 @@ fn wait_folds(
     wait(application, context, "built-in css folds", |application| {
         let snapshot = application.store.documents().snapshot(document).unwrap();
         application
+            .editor_state
             .editor_folding
             .builtin_model(&snapshot)
             .is_some_and(|model| {
@@ -97,6 +98,7 @@ fn wait_folds(
     let snapshot = application.store.documents().snapshot(document).unwrap();
     assert!(
         application
+            .editor_state
             .editor_symbols
             .builtin_model(&snapshot)
             .is_some()
@@ -294,6 +296,7 @@ fn builtin_symbols(
         |application| {
             let snapshot = application.store.documents().snapshot(document).unwrap();
             application
+                .editor_state
                 .editor_symbols
                 .builtin_model(&snapshot)
                 .is_some()
@@ -301,6 +304,7 @@ fn builtin_symbols(
     );
     let snapshot = application.store.documents().snapshot(document).unwrap();
     application
+        .editor_state
         .editor_symbols
         .builtin_model(&snapshot)
         .unwrap()
@@ -351,6 +355,7 @@ fn actual_app의_css는_외부서버없이_규칙과_media_심볼로_고정줄�
     let snapshot = application.store.documents().snapshot(document).unwrap();
     assert!(
         application
+            .editor_state
             .editor_symbols
             .builtin_model(&snapshot)
             .unwrap()
@@ -535,11 +540,11 @@ fn actual_app의_scss는_외부서버없이_스코프를_구분한_변수_하이
     select(application, view, usage + 1..usage + 1);
     focus_body(application, &context, view);
     let display = |application: &NativeApplication| {
-        application.editor_highlights.display(
+        application.editor_state.editor_highlights.display(
             &application.store,
             egui::ViewportId::ROOT,
             view,
-            application.editor_highlight_colors,
+            application.editor_state.editor_highlight_colors,
         )
     };
     wait(
@@ -574,6 +579,7 @@ fn problem_codes(
     application: &NativeApplication,
 ) -> Vec<(String, Severity, std::ops::Range<usize>)> {
     application
+        .editor_state
         .lsp_diagnostics
         .problems(&application.store)
         .into_iter()
@@ -630,6 +636,7 @@ fn actual_app의_css는_파서오류와_기본_lint를_문제와_밑줄로_게�
     let snapshot = application.store.documents().snapshot(document).unwrap();
     assert_eq!(
         application
+            .editor_state
             .lsp_diagnostics
             .display(&application.store, &snapshot)
             .unwrap()
@@ -670,7 +677,7 @@ fn actual_app의_scss는_외부서버없이_정의로_이동하고_참조를_pee
     select(application, view, usage + 1..usage + 1);
     focus_body(application, &context, view);
     let request = |application: &mut NativeApplication, kind, mode| {
-        application.document_edits.push((
+        application.editor_state.document_edits.push((
             fixture.tab.clone(),
             DocumentEdit::Location(Command::Request { kind, mode }),
         ));
@@ -699,6 +706,7 @@ fn actual_app의_scss는_외부서버없이_정의로_이동하고_참조를_pee
         "scss built-in references",
         |application| {
             application
+                .editor_state
                 .editor_locations
                 .current(view)
                 .and_then(|session| session.model.as_ref())
@@ -706,6 +714,7 @@ fn actual_app의_scss는_외부서버없이_정의로_이동하고_참조를_pee
         },
     );
     let model = application
+        .editor_state
         .editor_locations
         .current(view)
         .and_then(|session| session.model.clone())
@@ -749,6 +758,7 @@ fn actual_app의_scss는_외부서버없이_f2로_같은_스코프_변수만_바
         "scss built-in rename prepared",
         |application| {
             application
+                .editor_state
                 .editor_rename
                 .state
                 .prepared()
@@ -779,6 +789,7 @@ fn actual_app의_scss는_외부서버없이_f2로_같은_스코프_변수만_바
 
 fn candidate_labels(application: &NativeApplication, view: ViewId) -> Vec<String> {
     application
+        .editor_state
         .editor_completion
         .candidates(&application.store, view)
         .map(|items| items.iter().map(|item| item.item.label.clone()).collect())
@@ -804,7 +815,7 @@ fn actual_app의_css는_외부서버없이_속성_완성을_공급하고_수락�
     let word_end = source.len() - 1;
     select(application, view, word_end..word_end);
     focus_body(application, &context, view);
-    application.document_edits.push((
+    application.editor_state.document_edits.push((
         fixture.tab.clone(),
         DocumentEdit::Completion(taide_native_editor::completion::Command::Trigger),
     ));
@@ -816,6 +827,7 @@ fn actual_app의_css는_외부서버없이_속성_완성을_공급하고_수락�
         |application| candidate_labels(application, view).contains(&"color".to_owned()),
     );
     let groups = application
+        .editor_state
         .editor_completion
         .groups(&application.store, view)
         .unwrap();
@@ -825,6 +837,7 @@ fn actual_app의_css는_외부서버없이_속성_완성을_공급하고_수락�
             .any(|group| group.provider == crate::editor_css::provider())
     );
     let color = application
+        .editor_state
         .editor_completion
         .candidates(&application.store, view)
         .unwrap()
@@ -867,6 +880,7 @@ fn actual_app의_css는_외부서버없이_속성_완성을_공급하고_수락�
         |application| candidate_labels(application, view).contains(&"red".to_owned()),
     );
     let red = application
+        .editor_state
         .editor_completion
         .candidates(&application.store, view)
         .unwrap()
@@ -903,7 +917,7 @@ fn actual_app의_scss는_외부서버없이_선택자_명시도와_속성_설명
     let snapshot = application.store.documents().snapshot(document).unwrap();
     assert_eq!(
         crate::editor_documentation::providers(
-            application.lsp.as_ref(),
+            application.editor_state.lsp.as_ref(),
             &fixture.project,
             &snapshot,
             crate::editor_documentation::Kind::Hover
@@ -993,7 +1007,12 @@ fn actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입�
     focus_body(application, &context, view);
     paint(application, &context, vec![egui::Event::Text("}".into())]);
     assert_eq!(text(application, document), typed);
-    assert!(!application.editor_formatting.is_requested(view));
+    assert!(
+        !application
+            .editor_state
+            .editor_formatting
+            .is_requested(view)
+    );
     let formatted = expected(application, document, typed, None);
     assert_ne!(formatted, typed);
     let snapshot = application.store.documents().snapshot(document).unwrap();
@@ -1003,6 +1022,7 @@ fn actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입�
         position: taide_native_editor::lsp::byte_to_position(&snapshot, typed.len()).unwrap(),
     };
     let providers = application
+        .editor_state
         .lsp
         .as_ref()
         .map(|lsp| lsp.automatic_formatting_providers(&fixture.project, &snapshot, &typed_input))
@@ -1021,7 +1041,12 @@ fn actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입�
         })
     };
     assert!(!application.submit(input(typed_input)));
-    assert!(!application.editor_formatting.is_requested(view));
+    assert!(
+        !application
+            .editor_state
+            .editor_formatting
+            .is_requested(view)
+    );
     paint(application, &context, Vec::new());
     assert_eq!(text(application, document), typed);
     assert!(
@@ -1044,9 +1069,17 @@ fn actual_app의_css는_입력_포맷_공급자가_없어_닫는_중괄호_입�
     assert!(application.submit(input(
         taide_native_ui::editor_formatting_input::Kind::Paste { range: whole }
     )));
-    assert!(application.editor_formatting.is_requested(view));
+    assert!(
+        application
+            .editor_state
+            .editor_formatting
+            .is_requested(view)
+    );
     wait(application, &context, "CSS paste control", |application| {
-        !application.editor_formatting.is_requested(view)
+        !application
+            .editor_state
+            .editor_formatting
+            .is_requested(view)
     });
     assert_eq!(text(application, document), pasted);
     {

@@ -18,6 +18,7 @@ const INVALID_UTF8: u8 = 0xff;
 
 fn toggle_preview(application: &mut NativeApplication, context: &egui::Context, pane: &PaneId) {
     let position = application
+        .editor_state
         .editor_markdown
         .geometry(context.viewport_id(), pane)
         .0
@@ -69,6 +70,7 @@ fn preview_text_contains(
     label: &str,
 ) -> bool {
     let Some(rect) = application
+        .editor_state
         .editor_markdown
         .geometry(context.viewport_id(), pane)
         .2
@@ -131,6 +133,7 @@ fn 실제_markdown_같은_문서_앵커는_미리보기만_대상_블록으로_s
     toggle_preview(application, context, &key.pane);
     let output = paint(application, context, Vec::new());
     let preview = application
+        .editor_state
         .editor_markdown
         .geometry(context.viewport_id(), &key.pane)
         .2
@@ -201,6 +204,7 @@ fn 실제_markdown_같은_문서_앵커는_미리보기만_대상_블록으로_s
     };
     let output = click(application, text(&output, JUMP).unwrap().0.center());
     let (offset, inner) = application
+        .editor_state
         .editor_markdown
         .scroll(context.viewport_id(), &key.pane);
     assert!(offset.y > 0.0);
@@ -213,6 +217,7 @@ fn 실제_markdown_같은_문서_앵커는_미리보기만_대상_블록으로_s
     let output = click(application, text(&output, BACK).unwrap().0.center());
     assert_eq!(
         application
+            .editor_state
             .editor_markdown
             .scroll(context.viewport_id(), &key.pane)
             .0
@@ -417,6 +422,7 @@ fn 실제_markdown_표_셀은_문단_목록_코드와_중첩_표를_분리해_�
         "table block image visible",
         |application| {
             application
+                .editor_state
                 .editor_markdown
                 .image_rects(context.viewport_id(), &key.pane)
                 .len()
@@ -447,12 +453,14 @@ fn 실제_markdown_표_셀은_문단_목록_코드와_중첩_표를_분리해_�
         );
     }
     let images = application
+        .editor_state
         .editor_markdown
         .image_rects(context.viewport_id(), &key.pane);
     assert_eq!(images.len(), 2);
     assert_eq!(images[1].size(), CELL_IMAGE_SIZE);
     assert_eq!(images[0].size(), CELL_IMAGE_SIZE);
     let position = application
+        .editor_state
         .editor_markdown
         .geometry(context.viewport_id(), &key.pane)
         .2
@@ -575,7 +583,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
         },
     );
     assert_eq!(
-        application.editor_markdown_colors,
+        application.editor_state.editor_markdown_colors,
         taide_native_ui::presentation::editor_markdown_colors(
             &application.settings_state.resolved_theme
         )
@@ -584,12 +592,14 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
     paint(application, context, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_markdown
             .geometry(context.viewport_id(), &pane)
             .0
             .is_positive()
     );
     let position = application
+        .editor_state
         .editor_markdown
         .geometry(context.viewport_id(), &pane)
         .0
@@ -612,6 +622,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
     let output = paint(application, context, Vec::new());
     assert!(
         application
+            .editor_state
             .editor_markdown
             .geometry(context.viewport_id(), &pane)
             .2
@@ -619,11 +630,12 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
     );
     assert!(text_contains(&output, "Markdown heading"));
     let preview_rect = application
+        .editor_state
         .editor_markdown
         .geometry(context.viewport_id(), &pane)
         .2
         .unwrap();
-    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.pos.x >= preview_rect.left() && shape.clip_rect.intersects(preview_rect) && text.galley.job.text == "Markdown heading" && text.galley.job.sections.iter().all(|section| section.format.font_id.size == PREVIEW_HEADING_SIZE && section.format.color == application.editor_markdown_colors.foreground))));
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.pos.x >= preview_rect.left() && shape.clip_rect.intersects(preview_rect) && text.galley.job.text == "Markdown heading" && text.galley.job.sections.iter().all(|section| section.format.font_id.size == PREVIEW_HEADING_SIZE && section.format.color == application.editor_state.editor_markdown_colors.foreground))));
     assert!(preview_text_contains(
         application,
         context,
@@ -646,21 +658,25 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
         "relative image loaded",
         |application| {
             !application
+                .editor_state
                 .editor_markdown
                 .image_rects(context.viewport_id(), &pane)
                 .is_empty()
         },
     );
     let preview = application
+        .editor_state
         .editor_markdown
         .geometry(context.viewport_id(), &pane)
         .2
         .unwrap();
     let image = application
+        .editor_state
         .editor_markdown
         .image_rects(context.viewport_id(), &pane)[0];
     assert!(
         application
+            .editor_state
             .editor_markdown
             .image_rects(context.viewport_id(), &pane)
             .len()
@@ -674,6 +690,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
     );
     assert_eq!(body_view(application, &path, &tab), view);
     let preview_scroll = application
+        .editor_state
         .editor_markdown
         .scroll(context.viewport_id(), &pane)
         .1;
@@ -722,6 +739,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
         vec![egui::Event::Paste(excessive.clone())],
     );
     application
+        .editor_state
         .editor_markdown
         .expire_update(context.viewport_id(), &pane);
     let output = paint(application, context, Vec::new());
@@ -752,6 +770,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
         ),
     );
     application
+        .editor_state
         .editor_markdown
         .expire_update(context.viewport_id(), &pane);
     let output = paint(application, context, Vec::new());
@@ -786,6 +805,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
         UPDATED
     );
     application
+        .editor_state
         .editor_markdown
         .expire_update(context.viewport_id(), &pane);
     let output = paint(application, context, Vec::new());
@@ -811,6 +831,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
         ORIGINAL
     );
     application
+        .editor_state
         .editor_markdown
         .expire_update(context.viewport_id(), &pane);
     let output = paint(application, context, Vec::new());
@@ -856,6 +877,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
     assert!(!text_contains(&output, "Markdown heading"));
     assert!(
         application
+            .editor_state
             .editor_markdown
             .geometry(context.viewport_id(), &pane)
             .2
@@ -877,6 +899,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
     assert!(text_contains(&output, "Markdown heading"));
     application.request_tab_close(tab.clone());
     application
+        .editor_state
         .pending_tab_close
         .as_mut()
         .unwrap()
@@ -889,6 +912,7 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
     );
     assert!(
         application
+            .editor_state
             .editor_markdown
             .geometry(context.viewport_id(), &pane)
             .2
@@ -971,6 +995,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
     toggle_preview(application, context, &main.key.pane);
     assert!(
         application
+            .editor_state
             .editor_markdown
             .geometry(context.viewport_id(), &mirror.key.pane)
             .2
@@ -1012,17 +1037,20 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
     let main_before = application.store.views().get(main.id).unwrap().clone();
     let mirror_before = application.store.views().get(mirror.id).unwrap().clone();
     let preview = application
+        .editor_state
         .editor_markdown
         .scroll(context.viewport_id(), &main.key.pane)
         .1;
     scroll_at(application, context, preview.center());
     let preview_offset = application
+        .editor_state
         .editor_markdown
         .scroll(context.viewport_id(), &main.key.pane)
         .0;
     assert!(preview_offset.y > 0.0);
     assert_eq!(
         application
+            .editor_state
             .editor_markdown
             .scroll(context.viewport_id(), &mirror.key.pane)
             .0,
@@ -1037,6 +1065,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
         mirror_before.scroll
     );
     let editor = application
+        .editor_state
         .editor_markdown
         .geometry(context.viewport_id(), &main.key.pane)
         .1;
@@ -1044,6 +1073,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
     assert!(application.store.views().get(main.id).unwrap().scroll.y > main_before.scroll.y);
     assert_eq!(
         application
+            .editor_state
             .editor_markdown
             .scroll(context.viewport_id(), &main.key.pane)
             .0,
@@ -1063,6 +1093,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
     paint(application, context, Vec::new());
     for pane in [&main.key.pane, &mirror.key.pane] {
         application
+            .editor_state
             .editor_markdown
             .expire_update(context.viewport_id(), pane);
     }
@@ -1107,6 +1138,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
     paint(application, context, Vec::new());
     for pane in [&main.key.pane, &mirror.key.pane] {
         application
+            .editor_state
             .editor_markdown
             .expire_update(context.viewport_id(), pane);
     }
@@ -1124,6 +1156,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
     toggle_preview(application, context, &main.key.pane);
     assert!(
         application
+            .editor_state
             .editor_markdown
             .geometry(context.viewport_id(), &main.key.pane)
             .2
@@ -1131,6 +1164,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
     );
     assert!(
         application
+            .editor_state
             .editor_markdown
             .geometry(context.viewport_id(), &mirror.key.pane)
             .2
@@ -1138,7 +1172,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     application.request_tab_close(mirror.key.tab.clone());
-    if let Some(pending) = &mut application.pending_tab_close {
+    if let Some(pending) = &mut application.editor_state.pending_tab_close {
         pending.automatic_choice = Some(crate::close_dialog::CloseChoice::Discard);
     }
     wait(
@@ -1153,7 +1187,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
     );
     assert_eq!(application.files[&path].id, document);
     application.request_tab_close(main.key.tab.clone());
-    if let Some(pending) = &mut application.pending_tab_close {
+    if let Some(pending) = &mut application.editor_state.pending_tab_close {
         pending.automatic_choice = Some(crate::close_dialog::CloseChoice::Discard);
     }
     wait(
@@ -1254,6 +1288,7 @@ fn 실제_markdown_lossy_readonly는_미리보기_scroll과_선택을_허용하�
         ],
     );
     let preview = application
+        .editor_state
         .editor_markdown
         .scroll(context.viewport_id(), &view.key.pane)
         .1;
@@ -1267,6 +1302,7 @@ fn 실제_markdown_lossy_readonly는_미리보기_scroll과_선택을_허용하�
     scroll_at(application, context, preview.center());
     assert!(
         application
+            .editor_state
             .editor_markdown
             .scroll(context.viewport_id(), &view.key.pane)
             .0
@@ -1363,6 +1399,7 @@ fn 실제_markdown_중첩_code_raw_input_details는_원본_상자와_접힘을_�
     toggle_preview(application, context, &pane);
     let output = paint(application, context, Vec::new());
     let preview = application
+        .editor_state
         .editor_markdown
         .geometry(context.viewport_id(), &pane)
         .2
@@ -1470,6 +1507,7 @@ fn 실제_markdown_중첩_code_raw_input_details는_원본_상자와_접힘을_�
         format!("{TYPED}{CONTENT}")
     );
     application
+        .editor_state
         .editor_markdown
         .expire_update(context.viewport_id(), &pane);
     let output = paint(application, context, Vec::new());
@@ -1508,6 +1546,7 @@ fn 실제_markdown_중첩_code_raw_input_details는_원본_상자와_접힘을_�
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), CONTENT);
     application
+        .editor_state
         .editor_markdown
         .expire_update(context.viewport_id(), &pane);
     let output = paint(application, context, Vec::new());
@@ -1571,6 +1610,7 @@ fn 실제_markdown_중첩_code_raw_input_details는_원본_상자와_접힘을_�
     );
     application.request_tab_close(view.key.tab.clone());
     application
+        .editor_state
         .pending_tab_close
         .as_mut()
         .unwrap()

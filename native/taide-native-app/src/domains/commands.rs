@@ -310,7 +310,7 @@ impl NativeApplication {
                 self.commands_state.palette.dismiss(context);
             }
             self.commands_state.keybindings.dismiss(context);
-            self.pending_tab_close = None;
+            self.editor_state.pending_tab_close = None;
             if let Some(project) = self
                 .explorer_search_state
                 .pending_entry_delete
@@ -438,12 +438,12 @@ impl NativeApplication {
     ) {
         let keybindings_enabled = is_enabled
             && !self.shell_state.system_usage.detail_open
-            && self.pending_tab_close.is_none()
+            && self.editor_state.pending_tab_close.is_none()
             && self.explorer_search_state.pending_entry_delete.is_none()
             && !self.explorer_search_state.deleting_entry
-            && self.saving_untitled.is_none()
-            && self.saving_missing_draft.is_none()
-            && self.pending_disk_choice.is_none();
+            && self.editor_state.saving_untitled.is_none()
+            && self.editor_state.saving_missing_draft.is_none()
+            && self.editor_state.pending_disk_choice.is_none();
         let raw_overrides = self.services.state.settings.read().keymap_overrides.clone();
         let is_palette_open = self.commands_state.palette.is_open();
         let Some(shown) = taide_native_ui::error_boundary::catch_outside(
@@ -509,12 +509,15 @@ impl NativeApplication {
         enabled: bool,
     ) {
         if self.commands_state.palette.is_picking_code_lenses()
-            && !self.editor_code_lenses.picker_is_current(&self.store)
+            && !self
+                .editor_state
+                .editor_code_lenses
+                .picker_is_current(&self.store)
         {
             self.commands_state.palette.dismiss(context);
-            self.editor_code_lenses.cancel_picker();
+            self.editor_state.editor_code_lenses.cancel_picker();
         }
-        if let Some(picker) = self.editor_code_lenses.picker(&self.store) {
+        if let Some(picker) = self.editor_state.editor_code_lenses.picker(&self.store) {
             self.commands_state
                 .palette
                 .open_code_lenses(context, picker.generation, picker.titles);
@@ -561,12 +564,13 @@ impl NativeApplication {
             self.store.documents().snapshot(document).ok()
         });
         let mut symbols = self
+            .editor_state
             .editor_symbols
             .palette(project, active_document.as_ref());
         if let Some((_, path)) = active_file
             && active_document.is_none()
         {
-            symbols.is_pending = !self.failed.contains_key(path);
+            symbols.is_pending = !self.editor_state.failed.contains_key(path);
         }
         self.commands_state
             .palette
@@ -625,15 +629,19 @@ impl NativeApplication {
         match action {
             Some(crate::command_palette::Action::CodeLensCommand { generation, index }) => {
                 if let Some(request) =
-                    self.editor_code_lenses
+                    self.editor_state
+                        .editor_code_lenses
                         .choose(&self.store, generation, index)
                 {
                     if self
+                        .editor_state
                         .lsp
                         .as_ref()
                         .is_none_or(|lsp| lsp.execute_code_lens(request.clone()).is_err())
                     {
-                        self.editor_code_lenses.executed(&self.store, &request);
+                        self.editor_state
+                            .editor_code_lenses
+                            .executed(&self.store, &request);
                         log::warn!("native code lens command could not reach the language server");
                     }
                     context.request_repaint();
@@ -694,7 +702,9 @@ impl NativeApplication {
                 if let Some(command) = inline_command
                     && let Some((source, _)) = formatting_source
                 {
-                    self.editor_completion.queue_command(source, command);
+                    self.editor_state
+                        .editor_completion
+                        .queue_command(source, command);
                     context.request_repaint();
                     return;
                 }
@@ -710,7 +720,8 @@ impl NativeApplication {
                             return;
                         }
                         if let Some(owner) = self.store.views().get(owner) {
-                            self.document_edits
+                            self.editor_state
+                                .document_edits
                                 .push((owner.key.tab.clone(), DocumentEdit::ContextMenu));
                         }
                     }
@@ -723,7 +734,7 @@ impl NativeApplication {
                         | "monaco.editor.action.smartSelect.shrink"
                 ) {
                     if let Some((source, owner)) = formatting_source {
-                        if let Err(error) = self.editor_selection_ranges.queue(
+                        if let Err(error) = self.editor_state.editor_selection_ranges.queue(
                             &self.store,
                             crate::editor_selection_ranges::Context {
                                 project: project.cloned(),
@@ -744,7 +755,7 @@ impl NativeApplication {
                 }
                 if id == "monaco.codelens.showLensesInCurrentLine" {
                     if let Some((source, _)) = formatting_source {
-                        self.editor_code_lenses.begin_picker(
+                        self.editor_state.editor_code_lenses.begin_picker(
                             &self.store,
                             context.viewport_id(),
                             source,
@@ -882,6 +893,7 @@ impl NativeApplication {
                     (project, active_editor, active_document.as_ref())
                     && matches!(tab.kind, TabKind::Untitled { .. })
                     && let Some(selection) = self
+                        .editor_state
                         .editor_symbols
                         .selection(project, document, generation, index)
                 {
@@ -909,6 +921,7 @@ impl NativeApplication {
                 if let (Some(project), Some((tab, path)), Some(document)) =
                     (project, active_file, active_document.as_ref())
                     && let Some(position) = self
+                        .editor_state
                         .editor_symbols
                         .position(project, document, generation, index)
                 {

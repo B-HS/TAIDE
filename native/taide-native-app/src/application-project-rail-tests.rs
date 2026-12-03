@@ -551,7 +551,7 @@ fn 실제_app_rail_메뉴는_슬롯열기_그룹제거_표시초기화_표시dia
         .snapshot(document)
         .unwrap()
         .revision;
-    application.persistence.changed(
+    application.editor_state.persistence.changed(
         document,
         revision,
         Instant::now() + MIRROR_DEBOUNCE_HOLD,

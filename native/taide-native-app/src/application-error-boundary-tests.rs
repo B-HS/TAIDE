@@ -199,13 +199,13 @@ fn 실제_app은_재시도로_다시_그린_상태표시줄의_문제_토글_클
     retry(application, &context, &output);
     let output = step(application, &context, Vec::new());
     let toggle = node_rect(&output, &problems, egui::Rect::EVERYTHING).expect("problems toggle");
-    assert!(!application.problems.is_open(&slot));
+    assert!(!application.editor_state.problems.is_open(&slot));
     step(
         application,
         &context,
         pointer(toggle.center(), egui::PointerButton::Primary),
     );
-    assert!(application.problems.is_open(&slot));
+    assert!(application.editor_state.problems.is_open(&slot));
 }
 
 pub(super) fn texture_ids(context: &egui::Context, prefix: &str) -> Vec<egui::TextureId> {
