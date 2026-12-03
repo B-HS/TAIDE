@@ -6641,3 +6641,308 @@ async fn 숨은_세션의_새_명령은_hub로_전파된_현재_명령_색을_�
     }
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn scrollbar는_실제_views에서_hover로_보이고_thumb_끌기와_트랙_클릭으로_보이는_행을_옮긴다() {
+    use eframe::egui::{self, Event, Rect, pos2, vec2};
+    use taide_native_app::terminal_surface::{Request, Views};
+    use taide_native_terminal::{Column, GridDimensions, Line, Point};
+    const LINES: usize = 200;
+    const SCREEN: [f32; 2] = [720.0, 480.0];
+    const SCROLLBAR_WIDTH: f32 = 14.0;
+    const FRAME_STEP: f64 = 0.2;
+    const BEYOND_TOP: f32 = 8.0;
+    const TRACK_INSET: f32 = 2.0;
+    const POLL: Duration = Duration::from_millis(10);
+    let fixture = Fixture::new();
+    let hub = Hub::new(fixture.services.clone(), limits()).unwrap();
+    let output = Output::default();
+    let id = hub
+        .spawn(
+            fixture.opts(),
+            HISTORY,
+            async { vec![("TAIDE_NATIVE_FIXTURE_LINES".into(), "1".into())] },
+            output.ports(),
+        )
+        .await
+        .unwrap();
+    output.wait_ready().await;
+    let session = hub.get(&id).unwrap();
+    let lines = (0..LINES)
+        .map(|line| format!("scroll-{line}\n"))
+        .chain(["\x1b]2;scroll-done\x07\n".into()])
+        .collect::<String>();
+    let InputResult::Write(receipt) = session
+        .input(&fixture.services, NativeInput::CommittedText(&lines), BYTES)
+        .unwrap()
+    else {
+        panic!("expected fixture input")
+    };
+    receipt.wait().await.unwrap();
+    output.wait_title("scroll-done").await;
+    let last_line = format!("scroll-{}", LINES - 1);
+    let row_text = |line: i32| {
+        session
+            .snapshot(|snapshot| {
+                let grid = snapshot.core.grid().unwrap();
+                (0..grid.columns())
+                    .map(|column| grid[Point::new(Line(line), Column(column))].c)
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .unwrap()
+    };
+    timeout(TIMEOUT, async {
+        while !(0..i32::from(ROWS)).any(|line| row_text(line) == last_line) {
+            tokio::time::sleep(POLL).await;
+        }
+    })
+    .await
+    .unwrap();
+    let history = session
+        .snapshot(|snapshot| snapshot.core.grid().unwrap().history_size())
+        .unwrap();
+    assert_eq!(history, HISTORY);
+    let oldest = row_text(-(HISTORY as i32));
+    let newest = row_text(0);
+    assert!(oldest.starts_with("scroll-") && newest.starts_with("scroll-"));
+    assert_ne!(oldest, newest);
+
+    let layout = taide_layout::service::default_layout();
+    let pane = layout.focused_pane.clone();
+    let tab = taide_native_app::tabs::tabs_in(&layout.root)
+        .into_iter()
+        .find(|tab| matches!(tab.kind, taide_model::layout::TabKind::Terminal { .. }))
+        .unwrap()
+        .id
+        .clone();
+    let appearance = terminal_appearance();
+    let locale = taide_model::locale::ResolvedLocale {
+        id: "en".into(),
+        name: "English".into(),
+        messages: Default::default(),
+        warnings: Vec::new(),
+    };
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(SCREEN[0], SCREEN[1]));
+    let context = egui::Context::default();
+    let mut views = Views::default();
+    let mut commands = Vec::new();
+    let mut time = 0.0;
+    let mut frame = |events| {
+        time += FRAME_STEP;
+        let mut input = egui::RawInput {
+            time: Some(time),
+            screen_rect: Some(screen),
+            events,
+            focused: true,
+            ..Default::default()
+        };
+        views.raw_input(&context, &mut input);
+        let mut output = context.run_ui(input, |ui| {
+            views
+                .show(
+                    ui,
+                    Request {
+                        pane: &pane,
+                        tab: &tab,
+                        session_id: &id,
+                        hub: &hub,
+                        services: &fixture.services,
+                        appearance: &appearance,
+                        locale: &locale,
+                        request_focus: true,
+                        commands: &mut commands,
+                    },
+                )
+                .unwrap();
+        });
+        output.textures_delta.clear();
+        let sliders = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(painted)
+                    if painted.rect.left() == screen.right() - SCROLLBAR_WIDTH
+                        && painted.rect.width() == SCROLLBAR_WIDTH =>
+                {
+                    Some(painted.rect)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut cells = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some((text.pos, text.galley.text().to_owned())),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let top = cells
+            .iter()
+            .map(|(position, _)| position.y)
+            .fold(f32::INFINITY, f32::min);
+        cells.retain(|(position, _)| position.y == top);
+        cells.sort_by(|left, right| left.0.x.total_cmp(&right.0.x));
+        let first_row = cells
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect::<String>()
+            .trim_end()
+            .to_owned();
+        (sliders, first_row)
+    };
+    let button = |position, pressed| Event::PointerButton {
+        pos: position,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+
+    frame(Vec::new());
+    frame(vec![Event::PointerMoved(screen.center())]);
+    let (sliders, first_row) = frame(Vec::new());
+    let [bottom_slider] = sliders.as_slice() else {
+        panic!("hovered terminal paints one slider: {sliders:?}")
+    };
+    assert_eq!(first_row, newest);
+    let track_bottom = bottom_slider.bottom();
+    let thumb = bottom_slider.center();
+    frame(vec![Event::PointerMoved(thumb)]);
+    frame(vec![button(thumb, true)]);
+    let beyond = pos2(
+        thumb.x,
+        thumb.y - (bottom_slider.top() - screen.top()) - BEYOND_TOP,
+    );
+    let (sliders, first_row) = frame(vec![Event::PointerMoved(beyond)]);
+    let [top_slider] = sliders.as_slice() else {
+        panic!("dragged slider is painted once: {sliders:?}")
+    };
+    assert_eq!(top_slider.top(), screen.top());
+    assert_eq!(top_slider.size(), bottom_slider.size());
+    assert_eq!(first_row, oldest);
+    frame(vec![button(beyond, false)]);
+    assert_eq!(frame(Vec::new()).1, oldest);
+
+    let track = pos2(thumb.x, track_bottom - TRACK_INSET);
+    frame(vec![Event::PointerMoved(track)]);
+    let (sliders, first_row) = frame(vec![button(track, true)]);
+    assert_eq!(sliders, [*bottom_slider]);
+    assert_eq!(first_row, newest);
+    frame(vec![button(track, false)]);
+    timeout(TIMEOUT, hub.close(&id)).await.unwrap().unwrap();
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn native_attach는_설정_scrollback_줄수를_줄당_512바이트_ring_예산으로_넘기고_원본_하한을_따른다()
+ {
+    use taide_model::{
+        ids::TabId,
+        layout::{PaneNode, Tab, TabKind},
+        terminal::DEFAULT_SCROLLBACK_BYTES,
+    };
+    use taide_native_app::terminal_tabs::Tabs;
+    use taide_terminal::session::TERMINAL_REPLAY_PREAMBLE;
+    const REPLAY_FILL_ENV: &str = "TAIDE_NATIVE_FIXTURE_REPLAY_FILL";
+    const SCROLLBACK_BYTES_PER_LINE_ESTIMATE: usize = 512;
+    const RAISED_LINES: u32 = 5_000;
+    const FLOOR_LINES: u32 = 1_000;
+    const FILL_LINE_BYTES: usize = 64;
+    const FILL_TIMEOUT: Duration = Duration::from_secs(30);
+    const POLL: Duration = Duration::from_millis(20);
+    let fixture = Fixture::new();
+    fixture.services.state.settings.write().shell_override = fixture.opts().shell;
+    let mut layout = taide_layout::service::default_layout();
+    let tabs = [TabId::new(), TabId::new()];
+    layout.root = PaneNode::Leaf {
+        id: layout.focused_pane.clone(),
+        tabs: tabs
+            .iter()
+            .map(|id| Tab {
+                id: id.clone(),
+                kind: TabKind::Terminal {
+                    session_id: String::new(),
+                    cwd: None,
+                },
+                title: "scrollback".into(),
+                pinned: false,
+                preview: false,
+                dirty: false,
+                view_state: None,
+            })
+            .collect(),
+        active: Some(tabs[0].clone()),
+    };
+    fixture
+        .services
+        .state
+        .layouts
+        .write()
+        .insert(fixture.project.clone(), layout);
+    let native = Tabs::new(
+        fixture.services.clone(),
+        Limits {
+            sessions: tabs.len(),
+            ..limits()
+        },
+    )
+    .unwrap();
+    let replay = |id: &str| {
+        fixture
+            .services
+            .terminal
+            .attach(id, |_| false)
+            .unwrap()
+            .replay_bytes as usize
+            - TERMINAL_REPLAY_PREAMBLE.len()
+    };
+    let raised = RAISED_LINES as usize * SCROLLBACK_BYTES_PER_LINE_ESTIMATE;
+    assert!(raised > DEFAULT_SCROLLBACK_BYTES);
+    assert!(FLOOR_LINES as usize * SCROLLBACK_BYTES_PER_LINE_ESTIMATE < DEFAULT_SCROLLBACK_BYTES);
+    let mut ids = Vec::new();
+    for (tab, (lines, budget)) in tabs.iter().zip([
+        (RAISED_LINES, raised),
+        (FLOOR_LINES, DEFAULT_SCROLLBACK_BYTES),
+    ]) {
+        fixture.services.state.settings.write().terminal_scrollback = lines;
+        let output = Output::default();
+        let id = native
+            .attach(
+                tab.clone(),
+                Size {
+                    columns: COLUMNS,
+                    rows: ROWS,
+                },
+                async { vec![(REPLAY_FILL_ENV.into(), "1".into())] },
+                output.ports(),
+            )
+            .await
+            .unwrap();
+        timeout(FILL_TIMEOUT, async {
+            while !output
+                .titles
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|title| title == "native-ready")
+                || replay(&id) <= budget - FILL_LINE_BYTES
+            {
+                tokio::time::sleep(POLL).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("lines={lines} replay={}", replay(&id)));
+        assert!(
+            replay(&id) <= budget,
+            "lines={lines} replay={}",
+            replay(&id)
+        );
+        ids.push(id);
+    }
+    for id in &ids {
+        timeout(TIMEOUT, native.close(id)).await.unwrap().unwrap();
+    }
+    fixture.finish().await;
+}

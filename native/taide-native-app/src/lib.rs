@@ -373,6 +373,7 @@ pub mod terminal_frames;
 pub mod terminal_host;
 pub mod terminal_links;
 mod terminal_ruler;
+mod terminal_scrollbar;
 mod terminal_settings;
 pub mod terminal_surface;
 pub mod terminal_tabs;

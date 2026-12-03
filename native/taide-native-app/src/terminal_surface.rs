@@ -55,6 +55,16 @@ const CUBE_STEP: usize = 40;
 const GRAY_BASE: usize = 8;
 const GRAY_STEP: usize = 10;
 const DIM_FACTOR: f32 = 0.66;
+const DIM_ALPHA: u8 = 128;
+const UNDERLINE_WIDTH_DIVISOR: f32 = 15.0;
+const STRIKEOUT_WIDTH_DIVISOR: f32 = 10.0;
+const DOUBLE_UNDERLINE_SPACING: f32 = 2.0;
+const CURLY_SEGMENTS: usize = 8;
+const DASH_FRACTION: f32 = 0.6;
+const DASH_GAP_FRACTION: f32 = 0.3;
+const COMPOSITION_BACKGROUND: Color32 = Color32::BLACK;
+const COMPOSITION_FOREGROUND: Color32 = Color32::WHITE;
+const PAGE_OVERLAP_ROWS: usize = 1;
 const LINE_HEIGHT: f32 = 1.0;
 const MIN_FONT_SIZE: f32 = 6.0;
 const MIN_COLUMNS: u16 = 3;
@@ -206,14 +216,21 @@ impl Appearance {
     }
 
     fn resolve(&self, colors: &Colors, color: Color, flags: CellFlags) -> AppResult<Color32> {
+        let is_bright = flags.contains(CellFlags::BOLD);
         let resolved = match color {
             Color::Spec(rgb) => rgb,
             Color::Indexed(index) => {
-                colors[usize::from(index)].unwrap_or(self.indexed(usize::from(index))?)
+                let index = usize::from(index);
+                let index = if is_bright && index < ANSI_COUNT / 2 {
+                    index + ANSI_COUNT / 2
+                } else {
+                    index
+                };
+                colors[index].unwrap_or(self.indexed(index)?)
             }
             Color::Named(named) => {
                 let index = named as usize;
-                let named = if flags.contains(CellFlags::BOLD) && index < ANSI_COUNT / 2 {
+                let named = if is_bright && index < ANSI_COUNT / 2 {
                     named.to_bright()
                 } else {
                     named
@@ -221,11 +238,11 @@ impl Appearance {
                 colors[named].unwrap_or(self.indexed(named as usize)?)
             }
         };
-        let resolved = if flags.contains(CellFlags::DIM) {
-            dim(resolved)
-        } else {
-            resolved
-        };
+        if flags.contains(CellFlags::DIM) {
+            return Ok(Color32::from_rgba_unmultiplied(
+                resolved.r, resolved.g, resolved.b, DIM_ALPHA,
+            ));
+        }
         Ok(color32(resolved))
     }
 }
@@ -268,6 +285,7 @@ struct View {
     clicks: Clicks,
     drag: Drag,
     wheel: Wheel,
+    scrollbar: crate::terminal_scrollbar::Scrollbar,
     mouse: Mouse,
     mouse_geometry: Option<MouseGeometry>,
     processed_frame: Option<u64>,
@@ -316,6 +334,18 @@ impl View {
             self.captured_wheel.packets.clear();
         }
         self.wheel_target = Some(target);
+    }
+
+    fn register_scrollbar(&mut self, ui: &Ui, response: &egui::Response, track: Option<Rect>) {
+        let Some(target) = &mut self.wheel_target else {
+            return;
+        };
+        let to_global = ui.ctx().layer_transform_to_global(response.layer_id);
+        target.scrollbar = track.map(|track| {
+            to_global
+                .map_or(track, |transform| transform * track)
+                .intersect(target.rect)
+        });
     }
 
     fn clear_selection(&mut self) {
@@ -702,6 +732,7 @@ struct WheelTarget {
     layer: egui::LayerId,
     enabled: bool,
     mode: Mode,
+    scrollbar: Option<Rect>,
 }
 
 impl WheelTarget {
@@ -717,6 +748,7 @@ impl WheelTarget {
             layer: response.layer_id,
             enabled: ui.is_enabled() && response.enabled() && accepts_wheel,
             mode: Mode::NONE,
+            scrollbar: None,
         }
     }
 }
@@ -908,20 +940,7 @@ impl Wheel {
         }
         let history = core.grid()?.history_size();
         *offset = (*offset).min(history);
-        let mut position = self
-            .position
-            .take()
-            .filter(|position| {
-                position.offset == *offset
-                    && position.history == history
-                    && position.height == height
-            })
-            .unwrap_or(WheelPosition {
-                offset: *offset,
-                history,
-                height,
-                pixels: (history - *offset) as f64 * f64::from(height),
-            });
+        let top = self.scroll_top(*offset, history, height);
         let mut amount = f64::from(delta.y) * WHEEL_SCROLL_PIXELS;
         if *unit != egui::MouseWheelUnit::Line {
             amount /= WHEEL_POINT_NORMALIZER;
@@ -934,12 +953,38 @@ impl Wheel {
         } else {
             amount.floor()
         };
-        position.pixels = (position.pixels - pixels).clamp(0.0, history as f64 * f64::from(height));
-        let row = (position.pixels / f64::from(height) + ROUND_HALF).floor() as usize;
-        *offset = history.saturating_sub(row);
-        position.offset = *offset;
-        self.position = Some(position);
+        self.scroll_to(offset, history, height, top - pixels);
         Ok(None)
+    }
+
+    fn scroll_top(&self, offset: usize, history: usize, height: f32) -> f64 {
+        self.position
+            .as_ref()
+            .filter(|position| {
+                position.offset == offset
+                    && position.history == history
+                    && position.height == height
+            })
+            .map_or(
+                history.saturating_sub(offset) as f64 * f64::from(height),
+                |position| position.pixels,
+            )
+    }
+
+    fn scroll_to(&mut self, offset: &mut usize, history: usize, height: f32, pixels: f64) -> f64 {
+        if pixels.is_nan() {
+            return self.scroll_top(*offset, history, height);
+        }
+        let pixels = pixels.clamp(0.0, history as f64 * f64::from(height));
+        let row = (pixels / f64::from(height) + ROUND_HALF).floor() as usize;
+        *offset = history.saturating_sub(row);
+        self.position = Some(WheelPosition {
+            offset: *offset,
+            history,
+            height,
+            pixels,
+        });
+        pixels
     }
 }
 
@@ -1929,6 +1974,14 @@ impl Views {
                         .as_ref()
                         .is_some_and(|target| target.enabled)
             });
+        let is_primary_press = matches!(
+            event,
+            Event::PointerButton {
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                ..
+            }
+        );
         let layer = context.layer_id_at_for(viewport, position);
         let mut candidates = self.views.iter_mut().filter(|((owner, _, _), view)| {
             *owner == viewport
@@ -1941,6 +1994,10 @@ impl Views {
                             || (!has_capture
                                 && target.frame.checked_add(1) == Some(frame)
                                 && target.rect.contains(position)
+                                && !(is_primary_press
+                                    && target
+                                        .scrollbar
+                                        .is_some_and(|track| track.contains(position)))
                                 && layer.is_none_or(|layer| layer == target.layer)))
                 })
         });
@@ -2068,6 +2125,7 @@ impl Views {
         view.link_press = None;
         view.file_links = Default::default();
         view.offset = 0;
+        view.scrollbar = Default::default();
         view.clear_selection();
         view.selection_stamp = None;
         view.clicks = Clicks::default();
@@ -3366,7 +3424,7 @@ impl Views {
             }
             return Ok(response);
         }
-        let (running, current_size, mode) = session.snapshot(|snapshot| {
+        let (running, current_size, mode, history) = session.snapshot(|snapshot| {
             let grid = snapshot.core.grid()?;
             Ok::<_, AppError>((
                 snapshot.phase == Phase::Running,
@@ -3375,6 +3433,7 @@ impl Views {
                     rows: grid.screen_lines() as u16,
                 },
                 snapshot.core.mode()?,
+                grid.history_size(),
             ))
         })??;
         let owns_size =
@@ -3408,6 +3467,15 @@ impl Views {
         view.outbox = outbox;
         session.snapshot(|snapshot| reconcile_view(snapshot.core, view))??;
         view.register_mouse(ui, &response, mode, running);
+        let track = crate::terminal_scrollbar::track(
+            rect,
+            crate::terminal_scrollbar::Extent {
+                rows: usize::from(current_size.rows),
+                history,
+                cell_height: cell.y,
+            },
+        );
+        view.register_scrollbar(ui, &response, track);
         if running && ui.is_enabled() && response.enabled() {
             ui.ctx().register_pointer_keyboard_focus(id);
             ui.ctx()
@@ -3626,9 +3694,10 @@ impl Views {
                 )?,
                 ..Default::default()
             };
-            match session
-                .snapshot(|snapshot| select_pointer(ui, &response, snapshot.core, rect, cell, view))
-            {
+            match session.snapshot(|snapshot| {
+                scroll_pointer(ui, &response, snapshot.core, rect, cell, view)?;
+                select_pointer(ui, &response, snapshot.core, rect, cell, view)
+            }) {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) | Err(error) => view.error = Some(error.to_string()),
             }
@@ -4188,6 +4257,9 @@ fn input_event<'event>(view: &mut View, event: &'event Event) -> InputEvent<'eve
             } else {
                 view.preedit.clone_from(text);
             }
+            if !view.preedit.is_empty() {
+                view.offset = 0;
+            }
             return InputEvent::Handled;
         }
         Event::Ime(ImeEvent::Commit(text)) => {
@@ -4305,9 +4377,10 @@ fn handle_input(
         InputEvent::Handled => return true,
         InputEvent::Unhandled => return false,
     };
+    let page = usize::from(rows).saturating_sub(PAGE_OVERLAP_ROWS);
     match submit_input(view, session, services, input) {
-        Some(InputAction::PageUp) => view.offset = view.offset.saturating_add(usize::from(rows)),
-        Some(InputAction::PageDown) => view.offset = view.offset.saturating_sub(usize::from(rows)),
+        Some(InputAction::PageUp) => view.offset = view.offset.saturating_add(page),
+        Some(InputAction::PageDown) => view.offset = view.offset.saturating_sub(page),
         Some(InputAction::SelectAll) => {
             match session.snapshot(|snapshot| {
                 reconcile_view(snapshot.core, view)?;
@@ -4444,6 +4517,9 @@ fn key_input(key: egui::Key, modifiers: egui::Modifiers) -> Option<Key> {
         egui::Key::F11 => Key::Function(11),
         egui::Key::F12 => Key::Function(12),
         _ if modifiers.ctrl || modifiers.mac_cmd => {
+            if let Some(character) = meta_character(key, modifiers.shift) {
+                return Some(Key::Character(character));
+            }
             let name = key.symbol_or_name().to_lowercase();
             let mut chars = name.chars();
             let character = chars.next()?;
@@ -4577,6 +4653,40 @@ fn extend_selection(
     Ok(())
 }
 
+fn scroll_pointer(
+    ui: &Ui,
+    response: &egui::Response,
+    core: &TerminalCore,
+    rect: Rect,
+    cell: egui::Vec2,
+    view: &mut View,
+) -> AppResult<()> {
+    reconcile_view(core, view)?;
+    let grid = core.grid()?;
+    let history = grid.history_size();
+    let top = view.wheel.scroll_top(view.offset, history, cell.y);
+    let View {
+        scrollbar,
+        wheel,
+        offset,
+        ..
+    } = view;
+    crate::terminal_scrollbar::pointer(
+        ui,
+        response,
+        rect,
+        crate::terminal_scrollbar::Extent {
+            rows: grid.screen_lines(),
+            history,
+            cell_height: cell.y,
+        },
+        top,
+        scrollbar,
+        |pixels| wheel.scroll_to(offset, history, cell.y, pixels),
+    );
+    Ok(())
+}
+
 fn select_pointer(
     ui: &Ui,
     response: &egui::Response,
@@ -4585,7 +4695,7 @@ fn select_pointer(
     cell: egui::Vec2,
     view: &mut View,
 ) -> AppResult<()> {
-    if !ui.is_enabled() {
+    if !ui.is_enabled() || view.scrollbar.owns_pointer() {
         view.drag = Drag::default();
         return Ok(());
     }
@@ -4894,6 +5004,57 @@ fn show_external_link(
     Ok(())
 }
 
+fn paint_underline(
+    painter: &egui::Painter,
+    rect: Rect,
+    cell_width: f32,
+    flags: CellFlags,
+    stroke: Stroke,
+) {
+    let pixels = painter.pixels_per_point();
+    let width = stroke.width;
+    let bottom = rect.bottom() - width / 2.0;
+    let cells = (rect.width() / cell_width).round().max(1.0) as usize;
+    for index in 0..cells {
+        let left = rect.left() + index as f32 * cell_width;
+        let right = left + cell_width;
+        let line = |from: f32, to: f32, y: f32| [pos2(from, y), pos2(to, y)];
+        if flags.contains(CellFlags::DOUBLE_UNDERLINE) {
+            painter.line_segment(
+                line(left, right, bottom - width * DOUBLE_UNDERLINE_SPACING),
+                stroke,
+            );
+            painter.line_segment(line(left, right, bottom), stroke);
+        } else if flags.contains(CellFlags::UNDERCURL) {
+            let middle = bottom - width;
+            let points = (0..=CURLY_SEGMENTS)
+                .map(|step| {
+                    let progress = step as f32 / CURLY_SEGMENTS as f32;
+                    pos2(
+                        left + cell_width * progress,
+                        middle + width * (std::f32::consts::TAU * progress).sin(),
+                    )
+                })
+                .collect();
+            painter.add(egui::Shape::line(points, stroke));
+        } else if flags.contains(CellFlags::DOTTED_UNDERLINE) {
+            painter.extend(egui::Shape::dashed_line(
+                &line(left, right, bottom),
+                stroke,
+                width,
+                width,
+            ));
+        } else if flags.contains(CellFlags::DASHED_UNDERLINE) {
+            let dash = (cell_width * pixels * DASH_FRACTION).floor() / pixels;
+            let gap = (cell_width * pixels * DASH_GAP_FRACTION).floor() / pixels;
+            painter.line_segment(line(left, left + dash, bottom), stroke);
+            painter.line_segment(line(left + dash + gap, right, bottom), stroke);
+        } else {
+            painter.line_segment(line(left, right, bottom), stroke);
+        }
+    }
+}
+
 fn paint(
     ui: &Ui,
     rect: Rect,
@@ -4915,6 +5076,9 @@ fn paint(
     let history = grid.total_lines().saturating_sub(grid.screen_lines());
     view.offset = view.offset.min(history);
     let painter = ui.painter().with_clip_rect(rect);
+    let pixels = painter.pixels_per_point();
+    let line_width =
+        |divisor: f32| (appearance.font.size * pixels / divisor).floor().max(1.0) / pixels;
     painter.rect_filled(
         rect,
         0.0,
@@ -4943,12 +5107,16 @@ fn paint(
                     cell_size.x
                 };
                 let cell_rect = Rect::from_min_size(origin, vec2(width, cell_size.y));
-                let mut foreground = appearance.resolve(content.colors, cell.fg, cell.flags)?;
-                let mut background =
-                    appearance.resolve(content.colors, cell.bg, CellFlags::empty())?;
-                if cell.flags.contains(CellFlags::INVERSE) {
-                    std::mem::swap(&mut foreground, &mut background);
-                }
+                let (foreground_color, background_color) =
+                    if cell.flags.contains(CellFlags::INVERSE) {
+                        (cell.bg, cell.fg)
+                    } else {
+                        (cell.fg, cell.bg)
+                    };
+                let foreground =
+                    appearance.resolve(content.colors, foreground_color, cell.flags)?;
+                let background =
+                    appearance.resolve(content.colors, background_color, CellFlags::empty())?;
                 if background_pass {
                     painter.rect_filled(cell_rect, 0.0, background);
                     if let Some(selection) = selection
@@ -4982,9 +5150,20 @@ fn paint(
                     foreground,
                 );
                 if cell.flags.intersects(CellFlags::ALL_UNDERLINES) {
-                    painter.line_segment(
-                        [cell_rect.left_bottom(), cell_rect.right_bottom()],
-                        Stroke::new(CURSOR_WIDTH, foreground),
+                    let color = match cell.underline_color() {
+                        Some(color) => appearance.resolve(
+                            content.colors,
+                            color,
+                            cell.flags & CellFlags::BOLD,
+                        )?,
+                        None => foreground,
+                    };
+                    paint_underline(
+                        &painter,
+                        cell_rect,
+                        cell_size.x,
+                        cell.flags,
+                        Stroke::new(line_width(UNDERLINE_WIDTH_DIVISOR), color),
                     );
                 }
                 if cell.flags.contains(CellFlags::STRIKEOUT) {
@@ -4993,7 +5172,7 @@ fn paint(
                             pos2(cell_rect.left(), cell_rect.center().y),
                             pos2(cell_rect.right(), cell_rect.center().y),
                         ],
-                        Stroke::new(CURSOR_WIDTH, foreground),
+                        Stroke::new(line_width(STRIKEOUT_WIDTH_DIVISOR), foreground),
                     );
                 }
             }
@@ -5081,13 +5260,17 @@ fn paint(
         }
         if focused {
             if !view.preedit.is_empty() {
-                painter.text(
-                    origin,
-                    egui::Align2::LEFT_TOP,
-                    &view.preedit,
+                let composition = painter.layout_no_wrap(
+                    view.preedit.clone(),
                     appearance.font.clone(),
-                    color32(appearance.foreground),
+                    COMPOSITION_FOREGROUND,
                 );
+                painter.rect_filled(
+                    Rect::from_min_size(origin, vec2(composition.size().x, cell_size.y)),
+                    0.0,
+                    COMPOSITION_BACKGROUND,
+                );
+                painter.galley(origin, composition, COMPOSITION_FOREGROUND);
             }
             let transform = ui
                 .ctx()
@@ -5103,7 +5286,8 @@ fn paint(
             });
         }
     }
-    crate::terminal_ruler::paint(
+    let below_ruler = ui.painter().add(egui::Shape::Noop);
+    let ruler = crate::terminal_ruler::paint(
         ui,
         Rect::from_min_size(
             rect.min,
@@ -5113,8 +5297,22 @@ fn paint(
             ),
         ),
         core,
-    )?;
-    Ok(())
+    );
+    let top = view.wheel.scroll_top(view.offset, history, cell_size.y);
+    crate::terminal_scrollbar::paint(
+        ui,
+        rect,
+        crate::terminal_scrollbar::Extent {
+            rows: grid.screen_lines(),
+            history,
+            cell_height: cell_size.y,
+        },
+        top,
+        &mut view.scrollbar,
+        appearance.foreground,
+        below_ruler,
+    );
+    ruler
 }
 
 #[cfg(test)]
@@ -6149,6 +6347,358 @@ mod tests {
         );
         assert!(measured(Rect::ZERO, cell, true).is_none());
         assert!(measured(rect, vec2(f32::NAN, cell.y), true).is_none());
+    }
+
+    #[test]
+    fn scrollbar_pointer는_thumb_끌기와_트랙_클릭을_스크롤_위치로_적용하고_선택_mouse_alt_scrollback0을_보존한다()
+     {
+        use crate::terminal_scrollbar::WIDTH;
+        const OUTPUT_ROWS: usize = 30;
+        const SLIDER_HEIGHT: f32 = 21.0;
+        const BOTTOM_SLIDER_TOP: f32 = 43.0;
+        const DRAGGED_SLIDER_TOP: f32 = 23.0;
+        const DRAG_UP: f32 = 20.0;
+        const DRAGGED_OFFSET: usize = 4;
+        const TRACK_BELOW: f32 = 60.0;
+        const TOP_TARGET: f32 = 17.0;
+        const FRAME_STEP: f64 = 0.2;
+        let core_with = |history| {
+            let mut core = TerminalCore::new(
+                Size {
+                    columns: COLUMNS,
+                    rows: ROWS,
+                },
+                history,
+                Default::default(),
+            )
+            .unwrap();
+            let output = (0..OUTPUT_ROWS)
+                .map(|row| format!("row{row}"))
+                .collect::<Vec<_>>()
+                .join("\r\n");
+            core.advance(output.as_bytes()).unwrap();
+            core
+        };
+        let mut core = core_with(HISTORY);
+        assert_eq!(core.grid().unwrap().history_size(), HISTORY);
+        let context = egui::Context::default();
+        let cell = vec2(CELL[0], CELL[1]);
+        let rect = Rect::from_min_size(
+            pos2(0.0, 0.0),
+            vec2(
+                f32::from(COLUMNS) * CELL[0] + WIDTH,
+                f32::from(ROWS) * CELL[1],
+            ),
+        );
+        let strip = rect.right() - WIDTH / 2.0;
+        let slider =
+            |top| Rect::from_min_size(pos2(rect.right() - WIDTH, top), vec2(WIDTH, SLIDER_HEIGHT));
+        let mut time = 0.0;
+        let mut frame = |core: &TerminalCore, view: &mut View, events| {
+            time += FRAME_STEP;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(Rect::from_min_size(
+                        pos2(0.0, 0.0),
+                        vec2(SCREEN[0], SCREEN[1]),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let response = ui.interact(
+                        rect,
+                        ui.make_persistent_id("synthetic-scrollbar"),
+                        Sense::click_and_drag(),
+                    );
+                    scroll_pointer(ui, &response, core, rect, cell, view).unwrap();
+                    select_pointer(ui, &response, core, rect, cell, view).unwrap();
+                    paint(ui, rect, cell, core, view, &appearance(), false).unwrap();
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|shape| match shape.shape {
+                    egui::Shape::Rect(painted)
+                        if painted.rect.left() == rect.right() - WIDTH
+                            && painted.rect.width() == WIDTH =>
+                    {
+                        Some(painted.rect)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let button = |position, button, pressed| Event::PointerButton {
+            pos: position,
+            button,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let primary = egui::PointerButton::Primary;
+        let thumb = pos2(strip, BOTTOM_SLIDER_TOP + SLIDER_HEIGHT / 2.0);
+        let dragged = thumb - vec2(0.0, DRAG_UP);
+        let mut view = View::default();
+
+        frame(&core, &mut view, vec![Event::PointerMoved(thumb)]);
+        assert_eq!(
+            frame(&core, &mut view, Vec::new()),
+            [slider(BOTTOM_SLIDER_TOP)]
+        );
+        frame(&core, &mut view, vec![button(thumb, primary, true)]);
+        assert!(view.scrollbar.owns_pointer());
+        assert_eq!(view.offset, 0);
+        assert_eq!(
+            frame(&core, &mut view, vec![Event::PointerMoved(dragged)]),
+            [slider(DRAGGED_SLIDER_TOP)]
+        );
+        assert_eq!(view.offset, DRAGGED_OFFSET);
+        frame(&core, &mut view, vec![button(dragged, primary, false)]);
+        assert!(view.selection.is_none());
+        assert_eq!(view.offset, DRAGGED_OFFSET);
+        assert_eq!(core.grid().unwrap().display_offset(), 0);
+
+        let below = pos2(strip, TRACK_BELOW);
+        frame(&core, &mut view, vec![Event::PointerMoved(below)]);
+        frame(&core, &mut view, vec![button(below, primary, true)]);
+        assert_eq!(view.offset, 0);
+        assert!(view.scrollbar.owns_pointer());
+        let top = pos2(strip, TOP_TARGET);
+        assert_eq!(
+            frame(&core, &mut view, vec![Event::PointerMoved(top)]),
+            [slider(0.0)]
+        );
+        assert_eq!(view.offset, HISTORY);
+        frame(&core, &mut view, vec![button(top, primary, false)]);
+        assert!(view.selection.is_none());
+
+        let secondary = egui::PointerButton::Secondary;
+        frame(&core, &mut view, vec![Event::PointerMoved(below)]);
+        frame(&core, &mut view, vec![button(below, secondary, true)]);
+        assert_eq!(view.offset, 0);
+        assert!(!view.scrollbar.owns_pointer());
+        frame(&core, &mut view, vec![button(below, secondary, false)]);
+
+        let body = rect.min + cell * EDGE_FRACTION;
+        frame(&core, &mut view, vec![Event::PointerMoved(body)]);
+        frame(&core, &mut view, vec![button(body, primary, true)]);
+        frame(&core, &mut view, vec![button(body, primary, false)]);
+        assert!(view.selection.is_some());
+
+        core.advance(b"\x1b[?1000h").unwrap();
+        frame(&core, &mut view, vec![Event::PointerMoved(thumb)]);
+        frame(&core, &mut view, vec![button(thumb, primary, true)]);
+        frame(&core, &mut view, vec![Event::PointerMoved(dragged)]);
+        assert_eq!(view.offset, DRAGGED_OFFSET);
+        frame(&core, &mut view, vec![button(dragged, primary, false)]);
+        core.advance(b"\x1b[?1000l\x1b[?1049h").unwrap();
+        view.clear_selection();
+        assert!(frame(&core, &mut view, vec![Event::PointerMoved(thumb)]).is_empty());
+        frame(&core, &mut view, vec![button(thumb, primary, true)]);
+        assert!(!view.scrollbar.owns_pointer());
+        assert!(view.selection.is_some());
+        frame(&core, &mut view, vec![button(thumb, primary, false)]);
+        assert!(frame(&core, &mut view, Vec::new()).is_empty());
+
+        let empty = core_with(0);
+        let mut view = View::default();
+        frame(&empty, &mut view, vec![Event::PointerMoved(thumb)]);
+        assert!(frame(&empty, &mut view, Vec::new()).is_empty());
+        frame(&empty, &mut view, vec![button(thumb, primary, true)]);
+        assert!(!view.scrollbar.owns_pointer());
+        assert_eq!(view.offset, 0);
+    }
+
+    #[test]
+    fn scrollbar_slider는_보이는_동안_ruler_위에_사라지는_동안_ruler_아래에_그린다() {
+        use crate::terminal_scrollbar::WIDTH;
+        const PROMPT_OUTPUT_ROWS: usize = 6;
+        const FRAME_STEP: f64 = 0.2;
+        const RULER: &str = "ruler";
+        const SLIDER: &str = "slider";
+        let success = Rgb { r: 1, g: 2, b: 3 };
+        let mut core = TerminalCore::new(
+            Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            Default::default(),
+        )
+        .unwrap();
+        core.configure_command_colors(taide_native_terminal::CommandColors {
+            success: Some(success),
+            failure: None,
+        })
+        .unwrap();
+        core.advance(b"\x1b]133;A\x07\x1b]133;C\x07\x1b]133;D;0\x07")
+            .unwrap();
+        core.advance("\r\n".repeat(PROMPT_OUTPUT_ROWS).as_bytes())
+            .unwrap();
+        assert!(core.grid().unwrap().history_size() > 0);
+        let context = egui::Context::default();
+        let rect = Rect::from_min_size(
+            pos2(0.0, 0.0),
+            vec2(
+                f32::from(COLUMNS) * CELL[0] + WIDTH,
+                f32::from(ROWS) * CELL[1],
+            ),
+        );
+        let strip = rect.right() - WIDTH;
+        let ruler = [Color32::WHITE, color32(success)];
+        let mut view = View::default();
+        let mut time = 0.0;
+        let mut layers = |events| {
+            time += FRAME_STEP;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(Rect::from_min_size(
+                        pos2(0.0, 0.0),
+                        vec2(SCREEN[0], SCREEN[1]),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    paint(
+                        ui,
+                        rect,
+                        vec2(CELL[0], CELL[1]),
+                        &core,
+                        &mut view,
+                        &appearance(),
+                        false,
+                    )
+                    .unwrap();
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|shape| match shape.shape {
+                    egui::Shape::Rect(painted) if painted.rect.left() >= strip => {
+                        if ruler.contains(&painted.fill) {
+                            Some(RULER)
+                        } else if painted.rect.width() == WIDTH {
+                            Some(SLIDER)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        layers(vec![Event::PointerMoved(rect.center())]);
+        assert_eq!(layers(Vec::new()), [RULER, RULER, SLIDER]);
+        layers(vec![Event::PointerGone]);
+        assert_eq!(layers(Vec::new()), [SLIDER, RULER, RULER]);
+        assert_eq!(layers(Vec::new()), [SLIDER, RULER, RULER]);
+        assert_eq!(
+            layers(vec![Event::PointerMoved(rect.center())]),
+            [RULER, RULER, SLIDER]
+        );
+    }
+
+    #[test]
+    fn mouse_capture는_scrollbar_primary_press와_그_release를_pty로_보내지_않고_secondary와_본문은_보낸다()
+     {
+        let context = egui::Context::default();
+        let mut views = Views::default();
+        let key = (egui::ViewportId::ROOT, PaneId::new(), TabId::new());
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(SCREEN[0], SCREEN[1]));
+        let track = Rect::from_min_max(
+            pos2(rect.right() - crate::terminal_scrollbar::WIDTH, rect.top()),
+            rect.right_bottom(),
+        );
+        let mode = Mode::MOUSE_REPORT_CLICK | Mode::SGR_MOUSE;
+        let frame = |views: &mut Views| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(rect),
+                    ..Default::default()
+                },
+                |ui| {
+                    let response = ui.interact(rect, ui.id(), Sense::click_and_drag());
+                    let view = views.view_mut(ui, &key.1, &key.2);
+                    view.register_mouse(ui, &response, mode, true);
+                    view.register_scrollbar(ui, &response, Some(track));
+                },
+            );
+            output.textures_delta.clear();
+        };
+        let raw = |views: &mut Views, position, button, pressed| {
+            let mut input = egui::RawInput {
+                events: vec![Event::PointerButton {
+                    pos: position,
+                    button,
+                    pressed,
+                    modifiers: Default::default(),
+                }],
+                ..Default::default()
+            };
+            views.raw_input(&context, &mut input);
+            views.views[&key].mouse.packets.len()
+        };
+        frame(&mut views);
+        assert_eq!(
+            raw(
+                &mut views,
+                track.center(),
+                egui::PointerButton::Primary,
+                true
+            ),
+            0
+        );
+        assert!(views.views[&key].mouse.button().is_none());
+        frame(&mut views);
+        assert_eq!(
+            raw(
+                &mut views,
+                track.center(),
+                egui::PointerButton::Primary,
+                false
+            ),
+            0
+        );
+        frame(&mut views);
+        assert_eq!(
+            raw(
+                &mut views,
+                track.center(),
+                egui::PointerButton::Secondary,
+                true
+            ),
+            1
+        );
+        assert_eq!(views.views[&key].mouse.button(), Some(MouseButton::Right));
+        frame(&mut views);
+        assert_eq!(
+            raw(
+                &mut views,
+                track.center(),
+                egui::PointerButton::Secondary,
+                false
+            ),
+            2
+        );
+        frame(&mut views);
+        assert_eq!(
+            raw(
+                &mut views,
+                rect.center(),
+                egui::PointerButton::Primary,
+                true
+            ),
+            3
+        );
+        assert_eq!(views.views[&key].mouse.button(), Some(MouseButton::Left));
     }
 
     #[test]
@@ -7311,6 +7861,7 @@ mod tests {
                     layer: target.layer,
                     enabled: true,
                     mode: Mode::NONE,
+                    scrollbar: None,
                 }),
                 ..Default::default()
             },
@@ -8768,6 +9319,380 @@ mod tests {
             1
         );
         assert_eq!(texts.len(), usize::from(COLUMNS) * usize::from(ROWS) - 1);
+    }
+
+    #[test]
+    fn 셀_그리기는_xterm_webgl처럼_색_bold_inverse_dim_hidden_밑줄_취소선을_그린다() {
+        const PIXELS_PER_POINT: f32 = 2.0;
+        const UNDERLINE_POINTS: f32 = 0.5;
+        const STRIKEOUT_POINTS: f32 = 1.0;
+        const DASH_POINTS: f32 = 4.5;
+        const DASH_GAP_POINTS: f32 = 2.0;
+        const DIM_OPACITY_ALPHA: u8 = 128;
+        const CURLY_POINTS: usize = 9;
+        const TOLERANCE: f32 = 0.001;
+        const FOREGROUND: Color32 = Color32::from_rgb(240, 240, 240);
+        let mut appearance = appearance();
+        for (index, color) in appearance.ansi.iter_mut().enumerate() {
+            *color = Rgb {
+                r: index as u8 * 16,
+                g: 0x40,
+                b: 0x80,
+            };
+        }
+        let ansi = |index: usize| color32(appearance.ansi[index]);
+        let mut core = TerminalCore::new(
+            Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            Default::default(),
+        )
+        .unwrap();
+        core.advance(
+            concat!(
+                "\x1b[31mA\x1b[1mB\x1b[0m\x1b[1;38;5;1mC\x1b[0m\x1b[38;5;196mD\x1b[38;2;1;2;3mE\x1b[0m",
+                "\x1b[7mF\x1b[0m\x1b[7;31;42mG\x1b[1mH\x1b[0m\x1b[2mI\x1b[0m\x1b[8mJ\x1b[0m\r\n",
+                "\x1b[4mK\x1b[4:2mL\x1b[4:3mM\x1b[4:4mN\x1b[4:5mO\x1b[0m\x1b[4;58;2;9;8;7mP\x1b[0m",
+                "\x1b[1;4;58;5;2mQ\x1b[0m\x1b[2;4mR\x1b[0m\x1b[9mS\x1b[0m\x1b[8;4;9mT\x1b[0m",
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let context = egui::Context::default();
+        context.set_pixels_per_point(PIXELS_PER_POINT);
+        let mut view = View::default();
+        let mut origin = pos2(0.0, 0.0);
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(SCREEN[0], SCREEN[1]),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let rect = ui.available_rect_before_wrap();
+                origin = rect.min;
+                paint(
+                    ui,
+                    rect,
+                    vec2(CELL[0], CELL[1]),
+                    &core,
+                    &mut view,
+                    &appearance,
+                    false,
+                )
+                .unwrap();
+            },
+        );
+        output.textures_delta.clear();
+        let cell = |column: usize, row: usize| {
+            Rect::from_min_size(
+                origin + vec2(column as f32 * CELL[0], row as f32 * CELL[1]),
+                vec2(CELL[0], CELL[1]),
+            )
+        };
+        let text_color = |character: &str| {
+            output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == character => {
+                    Some(text.fallback_color)
+                }
+                _ => None,
+            })
+        };
+        let fills = |column: usize, row: usize| {
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect) if rect.rect == cell(column, row) => Some(rect.fill),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let segments = |column: usize, row: usize| {
+            let bounds = cell(column, row).expand(TOLERANCE);
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::LineSegment { points, stroke }
+                        if points.iter().all(|point| bounds.contains(*point)) =>
+                    {
+                        Some((*points, *stroke))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(text_color("A"), Some(ansi(1)));
+        assert_eq!(text_color("B"), Some(ansi(9)));
+        assert_eq!(text_color("C"), Some(ansi(9)));
+        assert_eq!(text_color("D"), Some(Color32::from_rgb(255, 0, 0)));
+        assert_eq!(text_color("E"), Some(Color32::from_rgb(1, 2, 3)));
+        assert_eq!(text_color("F"), Some(Color32::from_rgb(0, 0, 0)));
+        assert!(fills(5, 0).contains(&FOREGROUND));
+        assert_eq!(text_color("G"), Some(ansi(2)));
+        assert!(fills(6, 0).contains(&ansi(1)));
+        assert_eq!(text_color("H"), Some(ansi(10)));
+        assert!(fills(7, 0).contains(&ansi(1)) && !fills(7, 0).contains(&ansi(9)));
+        assert_eq!(
+            text_color("I"),
+            Some(Color32::from_rgba_unmultiplied(
+                240,
+                240,
+                240,
+                DIM_OPACITY_ALPHA
+            ))
+        );
+        assert_eq!(text_color("J"), None);
+        assert!(fills(9, 0).contains(&Color32::from_rgb(0, 0, 0)));
+        let underline_y = |row: usize| cell(0, row).bottom() - UNDERLINE_POINTS / 2.0;
+        let single = segments(0, 1);
+        assert_eq!(single.len(), 1, "{single:?}");
+        assert_eq!(single[0].0[0].y, underline_y(1));
+        assert_eq!(single[0].1, Stroke::new(UNDERLINE_POINTS, FOREGROUND));
+        let mut double = segments(1, 1)
+            .into_iter()
+            .map(|(points, _)| points[0].y)
+            .collect::<Vec<_>>();
+        double.sort_by(f32::total_cmp);
+        assert_eq!(
+            double,
+            [underline_y(1) - UNDERLINE_POINTS * 2.0, underline_y(1)]
+        );
+        let curly = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Path(path)
+                    if path
+                        .points
+                        .iter()
+                        .all(|point| cell(2, 1).expand(TOLERANCE).contains(*point)) =>
+                {
+                    Some(path.points.clone())
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(curly.len(), CURLY_POINTS);
+        let (low, high) = curly
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(low, high), point| {
+                (low.min(point.y), high.max(point.y))
+            });
+        assert!((high - low - UNDERLINE_POINTS * 2.0).abs() < TOLERANCE);
+        let dotted = segments(3, 1);
+        assert!(dotted.len() > 1);
+        assert!(
+            dotted
+                .iter()
+                .all(|(points, _)| (points[1].x - points[0].x) <= UNDERLINE_POINTS + TOLERANCE)
+        );
+        let dashed = segments(4, 1)
+            .into_iter()
+            .map(|(points, _)| (points[0].x - cell(4, 1).left(), points[1].x - points[0].x))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            dashed,
+            [
+                (0.0, DASH_POINTS),
+                (
+                    DASH_POINTS + DASH_GAP_POINTS,
+                    CELL[0] - DASH_POINTS - DASH_GAP_POINTS
+                )
+            ]
+        );
+        assert_eq!(segments(5, 1)[0].1.color, Color32::from_rgb(9, 8, 7));
+        assert_eq!(text_color("P"), Some(FOREGROUND));
+        assert_eq!(segments(6, 1)[0].1.color, ansi(10));
+        assert_eq!(
+            segments(7, 1)[0].1.color,
+            Color32::from_rgba_unmultiplied(240, 240, 240, DIM_OPACITY_ALPHA)
+        );
+        let strike = segments(8, 1);
+        assert_eq!(strike.len(), 1);
+        assert_eq!(strike[0].0[0].y, cell(8, 1).center().y);
+        assert_eq!(strike[0].1, Stroke::new(STRIKEOUT_POINTS, FOREGROUND));
+        assert!(segments(9, 1).is_empty());
+        assert_eq!(text_color("T"), None);
+    }
+
+    #[test]
+    fn 조합중_preedit는_xterm_composition_view처럼_커서칸에_검은바탕_흰글자로_그리고_ime_커서를_알린다()
+     {
+        const PREEDIT: &str = "한글";
+        const CURSOR_COLUMN: f32 = 2.0;
+        let appearance = appearance();
+        let mut core = TerminalCore::new(
+            Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            Default::default(),
+        )
+        .unwrap();
+        core.advance(b"ab").unwrap();
+        let mut view = View::default();
+        assert!(matches!(
+            input_event(
+                &mut view,
+                &Event::Ime(ImeEvent::Preedit {
+                    text: PREEDIT.into(),
+                    active_range_chars: None,
+                })
+            ),
+            InputEvent::Handled
+        ));
+        let context = egui::Context::default();
+        let frame = |view: &mut View, focused: bool| {
+            let mut rect = Rect::NOTHING;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        pos2(0.0, 0.0),
+                        vec2(SCREEN[0], SCREEN[1]),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    rect = ui.available_rect_before_wrap();
+                    paint(
+                        ui,
+                        rect,
+                        vec2(CELL[0], CELL[1]),
+                        &core,
+                        view,
+                        &appearance,
+                        focused,
+                    )
+                    .unwrap();
+                },
+            );
+            output.textures_delta.clear();
+            (output, rect)
+        };
+        let (output, rect) = frame(&mut view, true);
+        let cursor = Rect::from_min_size(
+            rect.min + vec2(CURSOR_COLUMN * CELL[0], 0.0),
+            vec2(CELL[0], CELL[1]),
+        );
+        let composition = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == PREEDIT => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(composition.pos, cursor.min);
+        assert_eq!(
+            composition.galley.job.sections[0].format.color,
+            Color32::WHITE
+        );
+        let width = composition.galley.size().x;
+        assert!(width > 0.0);
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(background)
+                if background.fill == Color32::BLACK
+                    && background.rect == Rect::from_min_size(cursor.min, vec2(width, CELL[1]))
+        )));
+        let ime = output.platform_output.ime.unwrap();
+        assert_eq!(ime.cursor_rect, cursor);
+        assert_eq!(ime.rect, rect);
+        let (output, _) = frame(&mut view, false);
+        assert!(!output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Text(text) if text.galley.job.text == PREEDIT
+        )));
+        assert!(output.platform_output.ime.is_none());
+    }
+
+    enum Expected {
+        Write(&'static [u8]),
+        PageUp,
+        PageDown,
+        SelectAll,
+        None,
+    }
+
+    include!("../tests/fixtures/xterm-keyboard-oracle.rs");
+
+    #[test]
+    fn key_encoding은_xterm_6_keyboard의_특수키_modifier_app_cursor와_ctrl_alt_문자를_보존한다() {
+        const SHIFTED_LOGICAL_KEYS: [(&str, egui::Key); 5] = [
+            ("OpenBracket", egui::Key::OpenCurlyBracket),
+            ("Backslash", egui::Key::Pipe),
+            ("CloseBracket", egui::Key::CloseCurlyBracket),
+            ("Slash", egui::Key::Questionmark),
+            ("Semicolon", egui::Key::Colon),
+        ];
+        const SHIFT_CASES_PER_CHARACTER_KEY: usize = 4;
+        let mut mismatches = Vec::new();
+        let mut shifted_checked = 0;
+        for (name, shift, alt, ctrl, command, is_application_cursor, expected) in KEYBOARD_CASES {
+            let physical_key = egui::Key::from_name(name).unwrap();
+            let shifted_key = SHIFTED_LOGICAL_KEYS
+                .iter()
+                .find(|(base, _)| *shift && base == name)
+                .map(|(_, key)| *key);
+            shifted_checked += usize::from(shifted_key.is_some());
+            let mode = if *is_application_cursor {
+                Mode::APP_CURSOR
+            } else {
+                Mode::default()
+            };
+            let wanted = match expected {
+                Expected::Write(bytes) => Some(InputAction::Write(bytes.to_vec())),
+                Expected::PageUp => Some(InputAction::PageUp),
+                Expected::PageDown => Some(InputAction::PageDown),
+                Expected::SelectAll => Some(InputAction::SelectAll),
+                Expected::None => None,
+            };
+            for key in std::iter::once(physical_key).chain(shifted_key) {
+                let event = Event::Key {
+                    key,
+                    physical_key: Some(physical_key),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers {
+                        alt: *alt,
+                        ctrl: *ctrl,
+                        shift: *shift,
+                        mac_cmd: *command,
+                        command: *command,
+                    },
+                };
+                let actual = match input_event(&mut View::default(), &event) {
+                    InputEvent::Send(input) => {
+                        match taide_native_terminal::input::encode_input(mode, input, INPUT_BYTES) {
+                            Ok(InputAction::Ignore | InputAction::ClipboardShortcut) => None,
+                            Ok(action) => Some(action),
+                            Err(error) => {
+                                mismatches.push(format!("{name} {event:?}: {error:?}"));
+                                continue;
+                            }
+                        }
+                    }
+                    InputEvent::Handled | InputEvent::Unhandled => None,
+                };
+                if actual != wanted {
+                    mismatches.push(format!(
+                        "{name} {key:?} shift={shift} alt={alt} ctrl={ctrl} cmd={command} app={is_application_cursor}: {actual:?} != {wanted:?}"
+                    ));
+                }
+            }
+        }
+        assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+        assert_eq!(
+            shifted_checked,
+            SHIFTED_LOGICAL_KEYS.len() * SHIFT_CASES_PER_CHARACTER_KEY
+        );
     }
 
     fn option_key(key: egui::Key, shift: bool) -> Event {

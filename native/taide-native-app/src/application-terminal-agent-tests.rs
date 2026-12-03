@@ -70,6 +70,14 @@ struct Terminals {
 }
 
 fn launch_terminals(name: &str, count: usize) -> Terminals {
+    launch_terminals_with(name, count, None)
+}
+
+fn launch_terminals_with(
+    name: &str,
+    count: usize,
+    platform: Option<Arc<dyn taide_runtime::PlatformServices>>,
+) -> Terminals {
     let mut fixture = Fixture {
         directory: std::env::temp_dir().join(format!("taide-native-{name}-{}", ProjectId::new())),
         application: None,
@@ -121,7 +129,37 @@ fn launch_terminals(name: &str, count: usize) -> Terminals {
         });
         session.focused_shell_slot = Some(slot);
     }
-    let context = launch(&mut fixture, state);
+    let Some(platform) = platform else {
+        let context = launch(&mut fixture, state);
+        return Terminals {
+            fixture,
+            context,
+            project,
+            tabs: ids,
+        };
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tasks = taide_runtime::TaskSupervisor::new(runtime.handle().clone());
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    fixture.application = Some(
+        NativeApplication::new_with_overrides(
+            &eframe::CreationContext::_new_kittest(context.clone()),
+            runtime,
+            state,
+            tasks,
+            fixture.directory.join("bin/taide"),
+            Vec::new(),
+            Overrides {
+                platform: Some(platform),
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
     Terminals {
         fixture,
         context,
@@ -1410,6 +1448,103 @@ fn 실제_app_ide_close_tab은_dirty_확인없이_닫고_터미널_세션과_대
     assert_eq!(requests, expected);
 }
 
+#[test]
+fn 실제_app_닫힌_프로젝트의_대기_diff는_reconcile_주기_안에_tab_closed로_풀리고_열린_프로젝트는_남는다()
+ {
+    use crate::application_ports::IDE_RECONCILE_INTERVAL;
+    use taide_ide::protocol::{diff_outcome_text, text_content};
+    use taide_model::ide::IdeDiffOutcome;
+    const DIFF_FILE: &str = "diff.rs";
+    const RECONCILE_DEADLINE_INTERVALS: u32 = 5;
+    let mut fixture = workspace_fixture("ide-reconcile");
+    let ide_directory = fixture.directory.join("synthetic-ide");
+    let kept_root = fixture.directory.join("kept");
+    let closed_root = fixture.directory.join("closed");
+    for root in [&kept_root, &closed_root] {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(root.join(DIFF_FILE), SYNTHETIC_SOURCE).unwrap();
+    }
+    let kept = ProjectId::new();
+    let closed = ProjectId::new();
+    let state = isolated_state(fixture.directory.join("data"));
+    insert_project(&state, &kept, &kept_root, "kept", false);
+    insert_project(&state, &closed, &closed_root, "closed", false);
+    focus_single_slot(&state, &kept, &kept_root, "kept");
+    state
+        .session
+        .write()
+        .projects
+        .push(project_ref(&closed, &closed_root, "closed"));
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    assert!(
+        application
+            .services
+            .ide
+            .mark_started(
+                0,
+                String::new(),
+                ide_directory,
+                application.runtime.handle().spawn(std::future::pending()),
+            )
+            .is_some()
+    );
+    let open_diff = |application: &NativeApplication, root: &std::path::Path| {
+        let services = application.services.clone();
+        let actions = application.application_ports.ide.actions.clone();
+        let arguments = json!({
+            "new_file_path": root.join(DIFF_FILE).to_str().unwrap(),
+            "new_file_contents": DIRTY_EDIT,
+        });
+        application.runtime.spawn(async move {
+            crate::ide_tools::dispatch(services, &actions, "openDiff", &arguments).await
+        })
+    };
+    let kept_diff = open_diff(application, &kept_root);
+    let closed_diff = open_diff(application, &closed_root);
+    step_until(
+        application,
+        &context,
+        "claude diff tabs",
+        |application, _| {
+            [&kept, &closed].into_iter().all(|project| {
+                snapshot_tabs(application, project)
+                    .iter()
+                    .any(|tab| matches!(tab.kind, TabKind::ClaudeDiff { .. }))
+            })
+        },
+    );
+    assert!(!closed_diff.is_finished());
+
+    application.close_project(closed.clone());
+    step_until(application, &context, "project closed", |application, _| {
+        !application
+            .services
+            .state
+            .projects
+            .read()
+            .contains_key(&closed)
+    });
+    let closed_at = Instant::now();
+    step_until(application, &context, "closed diff answered", |_, _| {
+        closed_diff.is_finished()
+    });
+    assert!(closed_at.elapsed() <= IDE_RECONCILE_INTERVAL * RECONCILE_DEADLINE_INTERVALS);
+    assert_eq!(
+        expect_tool(application.runtime.block_on(closed_diff).unwrap()),
+        text_content(diff_outcome_text(IdeDiffOutcome::TabClosed))
+    );
+    let kept_until = Instant::now() + IDE_RECONCILE_INTERVAL * 2;
+    while Instant::now() < kept_until {
+        step(application, &context, Vec::new());
+        std::thread::yield_now();
+    }
+    assert!(!kept_diff.is_finished());
+    let registered = application.services.tasks.tracked_count();
+    crate::application_ports::start_ide_reconcile(application.services.clone());
+    assert_eq!(application.services.tasks.tracked_count(), registered);
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CliScript {
     Link,
@@ -2341,4 +2476,91 @@ fn 실제_app_보조창_터미널의_마우스_누름_놓기와_휠은_그_창_r
             })
         },
     );
+}
+
+#[derive(Default)]
+struct LinkPlatform {
+    urls: Mutex<Vec<String>>,
+}
+
+impl taide_runtime::PlatformServices for LinkPlatform {
+    fn open_path(&self, _: &std::path::Path) -> AppResult<()> {
+        Err(AppError::Forbidden("synthetic platform".into()))
+    }
+    fn reveal_item_in_dir(&self, _: &std::path::Path) -> AppResult<()> {
+        Err(AppError::Forbidden("synthetic platform".into()))
+    }
+    fn open_url(&self, url: &str) -> AppResult<()> {
+        self.urls.lock().unwrap().push(url.to_owned());
+        Err(AppError::Forbidden("synthetic platform".into()))
+    }
+    fn send_notification(&self, _: &str, _: &str) -> AppResult<()> {
+        Err(AppError::Forbidden("synthetic platform".into()))
+    }
+}
+
+#[test]
+fn 실제_app_터미널_링크_열기_실패는_원본처럼_open_link_failed_오류_toast를_한번_띄운다() {
+    use taide_native_ui::toast::Kind;
+    const LINK: &str = "https://example.com/taide-link";
+    const LINK_GLYPH: &str = "x";
+    let platform = Arc::new(LinkPlatform::default());
+    let Terminals {
+        mut fixture,
+        context,
+        project,
+        tabs,
+    } = launch_terminals_with("terminal-link-failure", 1, Some(platform.clone()));
+    let shell = quiet_shell(&fixture.directory);
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some(shell);
+    step_until(application, &context, "terminal ready", |application, _| {
+        session(application, &project, &tabs[0])
+            .is_some_and(|terminal| screen_text(&terminal).contains(QUIET_READY))
+    });
+    let terminal = session(application, &project, &tabs[0]).unwrap();
+    type_line(&terminal, &application.services, &format!("{LINK}\n"));
+    let painted = step_until(application, &context, "link painted", |_, output| {
+        screen_text(&terminal).contains(LINK)
+            && text_shapes(output)
+                .iter()
+                .any(|text| text.galley.text() == LINK_GLYPH)
+    });
+    let glyph = text_shapes(&painted)
+        .into_iter()
+        .find(|text| text.galley.text() == LINK_GLYPH)
+        .map(|text| text_rect(text).center())
+        .unwrap();
+    assert!(visible_toasts(application).is_empty());
+    step(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(glyph)],
+    );
+    let modifiers = egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND;
+    step(
+        application,
+        &context,
+        [true, false]
+            .into_iter()
+            .map(|pressed| egui::Event::PointerButton {
+                pos: glyph,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            })
+            .collect(),
+    );
+    let failed = presentation::message(&application.locale, "terminal.openLinkFailed", &[]);
+    step_until(
+        application,
+        &context,
+        "link failure toast",
+        |application, _| !visible_toasts(application).is_empty(),
+    );
+    for _ in 0..SETTLE_FRAMES {
+        step(application, &context, Vec::new());
+    }
+    assert_eq!(visible_toasts(application), [(Kind::Error, failed)]);
+    assert_eq!(*platform.urls.lock().unwrap(), [LINK]);
 }

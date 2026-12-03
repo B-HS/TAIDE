@@ -767,6 +767,7 @@ impl NativeApplication {
                 .start(application.services.clone()),
         );
         crate::application_ports::start_agent_poll(application.services.clone());
+        crate::application_ports::start_ide_reconcile(application.services.clone());
         Ok(application)
     }
 

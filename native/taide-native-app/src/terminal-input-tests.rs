@@ -374,3 +374,82 @@ async fn staged_input은_count_byte_focus_상한을_입장전에_검사한다() 
     outbox.clear();
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn shift_page와_입력은_xterm처럼_rows_빼기_1행씩_스크롤하고_사용자_입력과_조합은_바닥으로_돌아간다()
+ {
+    const HISTORY_LINES: usize = 60;
+    const SCROLLED: usize = 10;
+    const POLL: Duration = Duration::from_millis(10);
+    let fixture = Fixture::new().await;
+    let session = &fixture.sessions[0];
+    let services = fixture.services.clone();
+    let page = usize::from(ROWS) - 1;
+    session
+        .input(
+            &services,
+            NativeInput::CommittedText(&"x\n".repeat(HISTORY_LINES)),
+            FRAME_BYTES,
+        )
+        .unwrap();
+    timeout(DEADLINE, async {
+        while session
+            .snapshot(|snapshot| snapshot.core.grid().unwrap().history_size())
+            .unwrap()
+            < page * 2
+        {
+            tokio::time::sleep(POLL).await;
+        }
+    })
+    .await
+    .unwrap();
+    let context = egui::Context::default();
+    let send = |view: &mut View, event: Event| {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            assert!(handle_input(
+                view,
+                ui,
+                session,
+                &services,
+                &event,
+                ROWS,
+                &KeymapDecision::None
+            ));
+        });
+        output.textures_delta.clear();
+    };
+    let key = |key: egui::Key, modifiers: egui::Modifiers| Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    let mut view = View::default();
+    send(&mut view, key(egui::Key::PageUp, egui::Modifiers::SHIFT));
+    assert_eq!(view.offset, page);
+    send(&mut view, key(egui::Key::PageUp, egui::Modifiers::SHIFT));
+    assert_eq!(view.offset, page * 2);
+    send(&mut view, key(egui::Key::PageDown, egui::Modifiers::SHIFT));
+    assert_eq!(view.offset, page);
+    send(&mut view, key(egui::Key::ArrowUp, egui::Modifiers::MAC_CMD));
+    assert_eq!(view.offset, page);
+    send(&mut view, Event::Text("a".into()));
+    assert_eq!(view.offset, 0);
+    for event in [
+        key(egui::Key::ArrowUp, egui::Modifiers::NONE),
+        Event::Paste("p".into()),
+        Event::Ime(ImeEvent::Preedit {
+            text: "ㅎ".into(),
+            active_range_chars: None,
+        }),
+    ] {
+        view.offset = SCROLLED;
+        send(&mut view, event);
+        assert_eq!(view.offset, 0);
+    }
+    assert_eq!(view.preedit, "ㅎ");
+    send(&mut view, Event::Ime(ImeEvent::Commit("하".into())));
+    assert!(view.preedit.is_empty());
+    fixture.finish().await;
+}
