@@ -60,8 +60,11 @@ struct CursorState {
 #[serde(rename_all = "camelCase")]
 struct ScrollState {
     scroll_left: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     first_position: Option<ModelPosition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     first_position_delta_top: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     scroll_top_without_view_zones: Option<f32>,
 }
 

@@ -1,0 +1,44 @@
+{
+    "monacoViewState": {
+        "cursorState": [
+            {
+                "inSelectionMode": false,
+                "selectionStart": { "lineNumber": 5, "column": 1 },
+                "position": { "lineNumber": 5, "column": 1 }
+            }
+        ],
+        "viewState": { "scrollLeft": 0, "firstPosition": { "lineNumber": 1, "column": 1 }, "firstPositionDeltaTop": 0 },
+        "contributionsState": {
+            "editor.contrib.folding": { "collapsedRegions": [], "lineCount": 5, "provider": "indent", "foldedImports": true },
+            "editor.contrib.futureContribution": { "preserve": true }
+        },
+        "futureField": { "preserve": true }
+    },
+    "layout": {
+        "version": 2,
+        "root": {
+            "node": "leaf",
+            "id": "pane-native-written",
+            "tabs": [
+                {
+                    "id": "tab-native-written",
+                    "kind": { "kind": "file", "path": "/synthetic/view-state.txt" },
+                    "title": "view-state.txt",
+                    "pinned": false,
+                    "preview": false,
+                    "dirty": false,
+                    "viewState": "{\"contributionsState\":{\"editor.contrib.folding\":{\"collapsedRegions\":[{\"checksum\":610988,\"endLineNumber\":4,\"isCollapsed\":true,\"source\":0,\"startLineNumber\":1,\"taideBodyHash\":\"fnv-line-v1:2e54c34dd4a0c80b\"}],\"foldedImports\":true,\"lineCount\":5,\"provider\":\"native\"},\"editor.contrib.futureContribution\":{\"preserve\":true}},\"cursorState\":[{\"inSelectionMode\":true,\"position\":{\"column\":7,\"lineNumber\":1},\"selectionStart\":{\"column\":1,\"lineNumber\":1}}],\"futureField\":{\"preserve\":true},\"viewState\":{\"scrollLeft\":24.0,\"scrollTopWithoutViewZones\":12.0}}"
+                }
+            ],
+            "active": "tab-native-written"
+        },
+        "focusedPane": "pane-native-written",
+        "revision": 1,
+        "closedTabs": [],
+        "auxiliaryWindows": [],
+        "shellView": { "zen": false, "sidebarCollapsed": false }
+    },
+    "nativeWindowState": {
+        "main": { "width": 1200.0, "height": 800.0, "position": [10.0, 20.0], "maximized": false, "fullscreen": false }
+    }
+}
