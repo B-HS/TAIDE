@@ -52,7 +52,7 @@ const RULES = `
 - 파일 수정은 Edit·Write 로만. 셸은 절대 경로 한 줄 단순 명령만(grep, rg, ls, wc, sed -n, cat, diff, git -C ${ROOT} status/diff/log/show, cargo check/test/build/fmt). cd·파이프·&&·;·루프·변수 대입·heredoc·python·sed -i·rm·npm 금지. 저장소 밖 탐색 금지(예외: cargo registry 의 crate 소스 읽기).
 - bun 은 원본 대조 oracle·자료 표 생성에만 "bun ${ROOT} 아래 .mjs 절대경로" 한 줄로 허용합니다. 스크립트는 ${MAIN}/node_modules 를 절대경로 import 로 읽기만 하고, 출력은 ${ROOT} 아래 fixture·생성 파일에만 씁니다. 네트워크·패키지 설치(bun add/install) 금지. 생성 스크립트는 ${ROOT}/docs/utils 또는 문서가 지정한 fixtures 위치에 둡니다.
 - git 상태 변경(add, commit, stash, checkout, reset, restore, push, worktree) 금지. 다른 에이전트를 띄우지 않습니다.
-- cargo 는 "--manifest-path <${ROOT} 아래 절대경로> ... ${CARGO_TAIL}" 형태, 한 번에 하나, --quiet. Cargo.toml·Cargo.lock 은 바꾸지 않습니다(새 외부 의존성·버전 변경은 허락 항목). 필요하면 구현하지 말고 needsUserDecision 에 적습니다.
+- cargo 는 "--manifest-path <${ROOT} 아래 절대경로> ... ${CARGO_TAIL}" 형태, 한 번에 하나, --quiet. ${L.cargoRule ?? "Cargo.toml·Cargo.lock 은 바꾸지 않습니다(새 외부 의존성·버전 변경은 허락 항목). 필요하면 구현하지 말고 needsUserDecision 에 적습니다."}
 - 다른 lane 이 동시에 빌드해 CPU 부하가 큽니다. 앱 lib 실제 App 검사는 반드시 이름 필터를 주고 -- --test-threads=2 로 실행하며, 시간 초과로 실패한 검사는 단독으로 1회 재실행해 흔들림과 결함을 구분합니다. 필터 없는 앱 전체 테스트는 메인이 병합 때 실행합니다.
 - 앱 테스트를 넓게 돌릴 때는 휴지통 검사를 반드시 제외합니다: ${SKIPS.map((s) => "--skip " + s).join(" ")}. ${NA}/tests/explorer-delete.rs 는 실행하지 않습니다. 공용 crate taide-git 검사에는 ${HO}/00-README.md 1절 2번의 휴지통 검사 4개 이름을 --skip 으로 붙입니다.
 - 앱 lib 의 LSP 검사는 ${TARGET}/debug/examples/native-lsp-mock 이 필요합니다. 없으면 cargo build --quiet --manifest-path ${NA}/Cargo.toml --example native-lsp-mock ${CARGO_TAIL} 를 먼저 실행합니다. 첫 빌드는 캐시가 비어 오래 걸립니다.
@@ -60,12 +60,12 @@ const RULES = `
 - UI crate 의 tests/snippet-parser.rs·snippet-session.rs 는 bun 으로 node_modules 의 원본을 읽는데 worktree 에는 node_modules 가 없어 실패합니다. 이 lane 변경과 무관하면 그 검사는 필터에서 빼고(-- --skip snippet_) 보고에 적습니다. 메인이 병합 게이트에서 실행합니다.
 - 앱 lib 의 string_audit 검사는 UI·앱 src 의 하드코딩된 위젯 문구를 거절합니다. 사용자에게 보이는 문구를 추가했으면 cargo test ... --lib -- string_audit 를 실행해 확인합니다.
 - 금지: GUI 실행, 사용자 실제 데이터·OS 설정·클립보드·Keychain·휴지통, 실제 OS 알림·시스템 설정 앱 열기·외부 앱 실행, /usr/local/bin 쓰기, 사용자 홈 hooks·lockfile 쓰기, 실제 저장소·원격 변경, 네트워크, 합성 OS 입력, .env·키 파일. 테스트는 임시 디렉터리·주입 포트·가짜 platform 만.
-- 동결 ${RW} 소스·Cargo 파일 변경 금지. UI crate 나 taide-model 을 바꾸면 cargo check --quiet --manifest-path ${RW}/Cargo.toml --target wasm32-unknown-unknown --lib ${CARGO_TAIL} 로 확인합니다.
+- ${L.remoteWebRule ?? `동결 ${RW} 소스·Cargo 파일 변경 금지.`} UI crate 나 taide-model 을 바꾸면 cargo check --quiet --manifest-path ${RW}/Cargo.toml --target wasm32-unknown-unknown --lib ${CARGO_TAIL} 로 확인합니다.
 - 코드 주석 새로 쓰지 않음(공개 API 영어 /// 만 예외). 매직넘버는 의미 있는 const. #[allow]·테스트 기대값 조작 같은 우회 금지, 근본 원인 수정. 사용자 문자열은 taide-locale 카탈로그 키(원본과 같은 키) 사용.
 - 요청 밖 리팩터링·리네임·재포맷 금지. 범위 밖 수정은 최소로 하고 QA 에 사유를 적습니다.
 - 컨텍스트 절약: 큰 파일은 Grep 으로 위치를 찾아 구간만 읽습니다. 같은 파일 반복 읽기 금지. QA 초안을 절반 지점에 씁니다. 너무 크면 완성된 부분을 컴파일·테스트 통과 상태로 마무리하고 남은 것을 unresolved 에 정확히 적습니다.
 - 같은 가정의 수정이 세 번 연속 실패하면 멈추고 unresolved 에 원인 가설과 함께 적습니다. 실행하지 않은 검사를 통과했다고 쓰지 않습니다.
-- 허락 항목(30 문서 P01~P26)과 미결 결정(06 문서 9절)에 해당하는 일은 하지 않고 needsUserDecision 에 적은 뒤 그 행은 partial 로 둡니다. 단, 이 lane 지시의 "메인 채택 결정"에 적힌 항목은 메인이 원본을 확인해 이미 정한 것이므로 그대로 구현하고 QA 에 근거를 적습니다. 그 밖의 작은 결정은 원본에 가장 가까운 안으로 정하고 QA 에 근거를 적습니다.
+- 허락 항목(30 문서 P01~P26)과 미결 결정(06 문서 9절)에 해당하는 일은 하지 않고 needsUserDecision 에 적은 뒤 그 행은 partial 로 둡니다. 단, 이 lane 지시의 "메인 채택 결정"에 적힌 항목은 메인이 원본을 확인해 이미 정한 것이므로 그대로 구현하고 QA 에 근거를 적습니다. 그 밖의 작은 결정은 원본에 가장 가까운 안으로 정하고 QA 에 근거를 적습니다.${L.exceptions ? "\n- 이 lane 에만 적용되는 예외(위 규칙과 다르면 이 줄이 우선): " + L.exceptions : ""}
 `;
 
 const DONE = `
@@ -181,7 +181,7 @@ const review = await agent(
 대상: worktree ${ROOT} 의 기준 커밋 ${BASE} 대비 전체 변경(git -C ${ROOT} diff ${BASE} --stat, git -C ${ROOT} status 의 새 파일). 기준 문서: ${DOCS}, ${HO}/04-rules-and-conventions.md, ${HO}/06-decisions.md, ${HO}/30-pending-permissions.md.
 lane 지시(메인 채택 결정 포함): ${L.note ?? "없음"}
 작업자 요약: ${JSON.stringify(impls.map((r) => r && { bundle: r.bundle, idStatus: r.idStatus, unresolved: r.unresolved }))}
-확인: (1) 원본 TS 동작과 화면·상태·상호작용 일치(빠진 분기: 오류·빈 상태·비활성·취소·수명), 새로 만든 동작, (2) 실제 앱 경로 도달(unwired 아님), (3) 정확성 버그(상태 수명·동시성·오래된 응답·패닉·성능 급락), (4) 테스트가 실제로 동작을 단언하는지, 동결 remote-web·Cargo 변경, 주석·매직넘버·#[allow]·하드코딩 문자열, (5) 대응표 complete 근거 충분성, (6) 공용 파일 영역 블록 규칙 위반(다른 lane 과 병합 충돌을 키우는 변경), (7) 허락 항목 침범(실제 휴지통·OS·사용자 데이터·네트워크). blocking 은 실제 결함만(재현 시나리오 포함).`,
+확인: (1) 원본 TS 동작과 화면·상태·상호작용 일치(빠진 분기: 오류·빈 상태·비활성·취소·수명), 새로 만든 동작, (2) 실제 앱 경로 도달(unwired 아님), (3) 정확성 버그(상태 수명·동시성·오래된 응답·패닉·성능 급락), (4) 테스트가 실제로 동작을 단언하는지, ${L.reviewScopeRule ?? "동결 remote-web·Cargo 변경"}, 주석·매직넘버·#[allow]·하드코딩 문자열, (5) 대응표 complete 근거 충분성, (6) 공용 파일 영역 블록 규칙 위반(다른 lane 과 병합 충돌을 키우는 변경), (7) 허락 항목 침범(실제 휴지통·OS·사용자 데이터·네트워크). blocking 은 실제 결함만(재현 시나리오 포함).`,
   {
     label: `review:${L.key}`,
     phase: "Review",

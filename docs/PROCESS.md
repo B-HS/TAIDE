@@ -2,7 +2,7 @@
 
 ## 현재 상태 (2026-12-03)
 
-새 세션은 `docs/HANDOFF.md`를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록: 2026-12-03 세션" 절이 근거입니다.
+새 세션은 `docs/GUIDE.md`(일하는 방법)와 `docs/HANDOFF.md`(현재 상태)를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록: 2026-12-03 세션" 절이 근거입니다.
 
 - 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `b71d11ef`(게이트 `gate-1203m`: 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과, `bun run format:check` 통과. 루트 workspace fmt·clippy와 `cargo test -p taide-runtime` 271은 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경 없음). 실행 중인 lane 없음, lane worktree·브랜치·target 모두 회수.
 - 기능표 행 직접 집계: complete 587 / 분모 591(99.3%). 미완료 4행: terminal-agent-19·preview-14·15(사용자 실기), terminal-agent-79(터미널 굵은·기울임 글꼴, 2026-12-03 새 행, 합성 차이와 실기가 남음).
@@ -28,8 +28,10 @@
 - [x] 메인: `cargo-audit` 0.23.0 설치와 lockfile 8개 취약점 DB 대조(고유 advisory 31건, crate 11개. native 앱에 닿는 것은 TLS 쪽 4건: rustls 2, rustls-webpki 1, webpki-roots 1. 나머지는 기능이 꺼져 있거나 해당 API를 쓰지 않음), rhwp 상류 대조(같은 파일 478, 바뀐 파일 47, fork가 더한 `unsafe` 0). Cargo 파일은 바꾸지 않음. 기록 `docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 13·14절, script `docs/utils/2026-12-03-native-cargo-audit.sh`·`…-cargo-audit-summary.ts`·`…-vendor-rhwp-upstream-diff.ts`
 - [x] lockfile patch 갱신(사용자 승인 "patch로 닫히는 것 모두"): 루트·app·ui·terminal의 `Cargo.lock`에서 rustls 0.23.47, rustls-webpki 0.103.17, webpki-roots 1.0.12, url 2.5.9, libz-sys 1.1.33, quinn-proto 0.11.19, quinn-udp 0.5.16, cookie 0.18.3. `Cargo.toml` 변경 없음. 재대조에서 고유 advisory 31건 → 13건(남은 것은 모두 해당 없음 분류). 검증 `gate-1203o`: 병합 게이트 통과(앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481), 루트 workspace clippy 통과, 전체 테스트 2561 통과
 - [ ] clippy-native를 이어서 끝낸 뒤 병합, 게이트 `gate-1204a`, 푸시, 회수(한도 재설정 뒤 또는 다른 실행 환경에서)
+- [x] 운영 가이드 `docs/GUIDE.md` 작성(2026-12-04, 사용자 지시 "어떤 harness와 model이 와도 균일한 품질"): 역할과 모델 선택 기준, 허락 범위 표, lane 절차, 결과를 받아들이는 기준, 지시문 쓰는 법, 결정하는 법, 문서 갱신 시점, 막혔을 때, 체크리스트. lane 결과의 기계 확인 script `docs/utils/2026-12-04-native-lane-acceptance.sh`, lane 실행 script의 lane별 규칙 필드(`cargoRule`·`remoteWebRule`·`reviewScopeRule`·`exceptions`), 원격 lane 지시문 재생성
+- 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". clippy-native 병합 뒤 멈춤. 아래 목록은 다음에 이어갈 때의 순서
 
-그 뒤(순서대로):
+그 뒤(순서대로, 시작 전에 사용자 확인):
 
 - [x] 31-B2의 최종 구조 재실행(2026-12-03 밤, `b71d11ef`, 로그 `gate-1203n`): 루트 workspace 전체 테스트 197개 실행 파일 2561 통과·실패 0, remote-web inspection 53 통과, `taide-native-retained` 10 통과, 앱 release profile의 경계 검사 16개는 부하 없이 23회와 루트 workspace 테스트 부하 중 10회 모두 통과. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md` 10절
 - [ ] 31-B2 마무리: clippy lane 병합 뒤 병합 게이트 한 번, CI `native` job 첫 실행 확인

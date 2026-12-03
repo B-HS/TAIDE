@@ -1,12 +1,12 @@
-# HANDOFF — 2026-12-03 세션 스냅샷
+# HANDOFF — 2026-12-04 스냅샷 (2026-12-03 세션에서 이어짐)
 
 > 최종 갱신일: 2026-12-04 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `e34df1ba`(lockfile patch 갱신, 게이트 로그 `gate-1203o`). 그 뒤 커밋은 문서뿐입니다.
-> 이 문서는 새 세션의 단일 진입점입니다. 어떤 실행 환경(하네스)에서 이어가든 이 문서와 9절의 문서만 읽으면 됩니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
-> 2026-12-04 00:30경 작업자 실행이 주간 사용 한도에 걸렸습니다(재설정 2026-12-08 10:00 KST). clippy-native lane이 두 번째 묶음 도중에 멈춰 worktree에 미커밋 변경이 남아 있습니다(3.2절). remote-web-survey는 끝나 병합됐습니다. 한도가 풀리거나 다른 실행 환경으로 옮기면 3.2절부터 이어갑니다.
+> 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"(역할, 모델 선택 기준, lane 절차, 결과를 받아들이는 기준, 지시문 쓰는 법)는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
+> 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". 실행 중인 clippy-native lane만 끝내 병합하고 멈춥니다. followups-5, gate-b4, 원격 클라이언트 lane은 지시문만 준비돼 있고 시작하지 않았습니다. clippy-native는 2026-12-04 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했습니다(3.2절). 병합됐는지는 `docs/PROCESS.md` 맨 위 절과 `git worktree list`로 확인합니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
-1. 이 문서를 끝까지 읽고, `docs/PROCESS.md` 맨 위 절, `docs/memory/2026-10-28-native-lane-operations.md` 8절(lane 절차), `docs/acknowledge/2026-12-03-native-session-instructions.md`를 읽습니다.
+1. `docs/GUIDE.md`(운영 가이드)를 읽고, 이 문서를 끝까지 읽고, `docs/PROCESS.md` 맨 위 절과 `docs/acknowledge/2026-12-03-native-session-instructions.md`(사용자 문장과 답 원문)를 읽습니다. lane 절차의 세부는 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다.
 2. 실제 상태를 확인합니다. 문서와 다르면 실제 파일을 믿고 문서를 고칩니다.
     - `git status`, `git log --oneline -8`, `git worktree list`, `git branch --list 'lane/*'`
     - `bun docs/utils/2026-11-30-native-matrix-count.ts` (이 문서 기준: complete 587 / 분모 591, 미완료 4행)
@@ -66,7 +66,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
     2. 다른 실행 환경이면 `prompts/clippy-native.md`의 두 번째 단계(ui 묶음)부터 실행합니다. 작업자에게 "worktree에 이전 작업자의 미커밋 변경이 있고 UI clippy는 이미 통과한다. 변경을 검토해 이어서 하고 QA 문서를 완성하라"는 사실을 함께 줍니다. 그 뒤 app-gate 묶음, 리뷰(다른 모델), 수정 순서입니다. 리뷰를 건너뛰지 않습니다.
     3. 끝나면 lane 브랜치 커밋 → `--no-ff` 병합 → `cargo check --all-targets` → 병합 게이트(다음 로그 디렉터리 `gate-1204a`) → 푸시 → 회수. 병합 뒤 게이트에 `clippy-<crate>` 단계가 생기므로 그 종료 코드도 확인합니다.
     4. 메인의 lockfile patch 갱신(`e34df1ba`)은 이 lane의 기준 커밋보다 뒤입니다. lane은 lockfile을 바꾸지 않으므로 병합 충돌은 없고, 병합 뒤 게이트가 새 lockfile로 돕니다.
-- 그다음 순서(사용자 승인 범위): clippy-native 병합 뒤 followups-5(`followups-5.json`), 그 병합 뒤 gate-b4(`gate-b4.json`). 두 지시문의 `base`는 시작할 때의 HEAD로 채웁니다.
+- 그다음 순서: 사용자가 2026-12-04에 "이번 lane까지만"이라고 했으므로 clippy-native 병합 뒤에는 멈춥니다. 다음에 이어갈 때의 순서는 followups-5(`followups-5.json`) → gate-b4(`gate-b4.json`) → 원격 클라이언트 lane(`rw-*.json`)이고, 지시문의 `base`는 시작할 때의 HEAD로 채웁니다. 새 lane을 시작하기 전에 사용자에게 시작해도 되는지 확인합니다.
 
 새 lane을 시작하는 방법은 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다. 요약:
 
@@ -226,6 +226,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | 문서 | 내용 |
 | --- | --- |
+| `docs/GUIDE.md` | 운영 가이드. 어떤 실행 환경·모델에서도 같은 품질을 내기 위한 역할, 규칙, lane 절차, 결과를 받아들이는 기준, 지시문 쓰는 법, 체크리스트 |
 | `docs/PROCESS.md` | 현재 상태 요약, 체크리스트, 2026-11-09 이후 진행 기록 |
 | `docs/memory/2026-10-28-native-lane-operations.md` | lane 운영 정본. 8절이 실행 환경과 무관한 lane 절차, 6·7절이 운영에서 확인한 것 |
 | `docs/utils/2026-12-03-native-lanes/` | lane 지시문 원본(`<lane>.json`, 공통 지시 `*-common-note.md`)과 작업자 지시문 전문(`prompts/<lane>.md`) |

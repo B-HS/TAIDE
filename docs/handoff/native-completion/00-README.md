@@ -7,7 +7,7 @@
 
 다른 문서는 2026-11-03~04에 영역별로 병렬 작성됐습니다. 작성 중에 아래 일이 끝났으므로, 다른 문서와 이 절이 다르면 **이 절이 맞습니다**.
 
-0. **2026-12-03 갱신(아래 1~3번보다 우선)**: 현재 상태는 `docs/HANDOFF.md`와 `docs/PROCESS.md` 맨 위 절이 정본입니다. 요지는 다음과 같습니다.
+0. **2026-12-04 갱신(아래 1~3번보다 우선)**: 일하는 방법은 `docs/GUIDE.md`, 현재 상태는 `docs/HANDOFF.md`와 `docs/PROCESS.md` 맨 위 절이 정본입니다. 요지는 다음과 같습니다.
     - 진척(2026-12-03): 기능표 행 직접 집계 complete 587 / 분모 591(99.3%), 미완료 4행(실기 3행 terminal-agent-19·preview-14·15, 2026-12-03에 새로 등록한 terminal-agent-79 터미널 굵은·기울임 글꼴). shell-57(탐색기 분리선으로 접기·펼치기)은 같은 날 complete가 됐습니다. 2026-12-03에 complete 584행 전부를 재감사해 근거가 부족한 57행을 내렸다가 56행을 검사 보강과 구현으로 닫았습니다(`docs/quality-assurance/2026-12-03-native-gate-b1-matrix-audit.md`). 세는 명령은 `bun docs/utils/2026-11-30-native-matrix-count.ts`(영역별 표는 `--areas`)입니다. 장애 경계(shell-12·commands-ui-82)와 안내 말풍선(editor-95)은 complete입니다.
     - 배치 31 상태(2026-12-03 밤): 31-A1(편집기 상태 이동, 절차 7 추출 제외)·A2(장애 경계)·A3·A4·A5 완료, 31-B1 완료, 31-B2는 native clippy 편입과 루트 workspace 전체 테스트 재실행이 남음, 31-B5는 자동 부분 완료(취약점 DB 대조와 rhwp 상류 대조가 사용자 답 대기), 31-B6은 로컬 조립까지 완료(원격 자산과 Developer ID 서명·공증이 남음), 31-B7은 자동 검사 완료(실제 앱 왕복은 실기), 31-B3·B4는 사용자 실기 대기. 실행 중인 lane은 없습니다. `20-gates-31-33.md` 각 절 끝의 "갱신(2026-12-03)" 줄이 그 절의 현재 상태입니다.
     - lane 실행 방법(2026-12-03): 실행 환경과 무관한 절차는 `docs/memory/2026-10-28-native-lane-operations.md` 8절, 지시문 원본과 작업자 지시문 전문은 `docs/utils/2026-12-03-native-lanes/`에 있습니다. `05-process-and-gates.md`의 lane 절차 설명과 다르면 위 운영 문서 8절이 맞습니다.

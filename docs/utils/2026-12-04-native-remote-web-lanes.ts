@@ -10,6 +10,17 @@ const TABLE_END = '### 6.2'
 const COLUMN_COUNT = 7
 const ESCAPED_PIPE = '\\|'
 const PIPE_PLACEHOLDER = '\u0000'
+const CARGO_RULE =
+    'Cargo.toml·Cargo.lock 은 사양 7.2절 표에 적힌 변경만, 그 절의 lock 갱신 절차로 합니다. 표에 없는 새 외부 의존이나 버전 변경이 필요하면 구현하지 말고 needsUserDecision 에 적습니다.'
+const REMOTE_WEB_RULE =
+    'native/taide-remote-web 의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 이 lane 은 그 crate 의 소스·Cargo.toml·lockfile 을 공통 배경에 적힌 범위 안에서 바꿉니다.'
+const REVIEW_SCOPE_RULE = '사양 7.2절 표 밖의 Cargo 변경, 공통 배경의 허용 범위를 넘는 remote-web 변경과 네트워크 사용'
+const NETWORK_EXCEPTIONS: Record<string, string> = {
+    'rw-entry':
+        '묶음 a2 에서만 wasm-bindgen CLI 0.2.129 를 cargo install --locked --version =0.2.129 --root <빌드 디렉터리 아래 경로> 로 설치하는 네트워크 사용을 허용합니다(사양 5.2절 A). 그 밖의 네트워크 사용은 금지입니다.',
+    'rw-base':
+        '묶음 b3 에서만 Noto Sans KR 과 Noto Sans JP 글꼴 파일과 라이선스 전문을 공식 배포처에서 받는 네트워크 사용을 허용합니다. 받은 URL·버전·SHA-256 을 QA 와 저장소에 기록합니다. 그 밖의 네트워크 사용은 금지입니다.',
+}
 
 type Row = { lane: string; bundle: string; files: string; done: string; checks: string; requires: string; size: string }
 
@@ -73,6 +84,10 @@ for (const lane of lanes.values()) {
             target: `${WORKTREE_ROOT}/targets/${lane.key}`,
             docs: ['20-gates-31-33.md', '03-architecture.md'],
             specs: [],
+            cargoRule: CARGO_RULE,
+            remoteWebRule: REMOTE_WEB_RULE,
+            reviewScopeRule: REVIEW_SCOPE_RULE,
+            ...(NETWORK_EXCEPTIONS[lane.key] ? { exceptions: NETWORK_EXCEPTIONS[lane.key] } : {}),
             note: [
                 `# 이 lane(${lane.key})의 범위`,
                 `사양 6.1절의 lane ${lane.letter}(${lane.rows.map((row) => row.bundle.split(' ')[0]).join(', ')})입니다. 묶음은 위에서부터 직렬로 합니다.`,

@@ -14,6 +14,9 @@
       "03-architecture.md"
     ],
     "specs": [],
+    "cargoRule": "Cargo.toml·Cargo.lock 은 사양 7.2절 표에 적힌 변경만, 그 절의 lock 갱신 절차로 합니다. 표에 없는 새 외부 의존이나 버전 변경이 필요하면 구현하지 말고 needsUserDecision 에 적습니다.",
+    "remoteWebRule": "native/taide-remote-web 의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 이 lane 은 그 crate 의 소스·Cargo.toml·lockfile 을 공통 배경에 적힌 범위 안에서 바꿉니다.",
+    "reviewScopeRule": "사양 7.2절 표 밖의 Cargo 변경, 공통 배경의 허용 범위를 넘는 remote-web 변경과 네트워크 사용",
     "note": "# 이 lane(rw-settings)의 범위\n사양 6.1절의 lane H(H1)입니다. 묶음은 위에서부터 직렬로 합니다.\n시작 순서와 동시 실행 제약은 사양 6.2·6.3절입니다. lock 을 바꾸는 묶음(A1, D3, G1, I3, web-time 을 택한 D1)은 다른 lane 의 같은 종류 묶음과 동시에 돌지 않습니다(메인이 순서를 잡음).\nidStatus 의 id 는 remote-web-<묶음 번호> 로 적습니다. 묶음이 끝나도 브라우저 실기가 남으면 partial 로 적고 남은 실기 항목을 remaining 에 적습니다.",
     "bundles": [
       {
