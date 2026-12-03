@@ -78,6 +78,7 @@
 - settings-26 실제 App 검사는 설정한 지연으로 편집 파일이 자동 저장되는 것까지 단언하므로 editor-61(자동 저장, 재감사 partial, 이 lane 대상 아님)의 근거로도 쓸 수 있습니다. editor-61 행은 고치지 않았습니다.
 - 영역 문서: `15-remaining-settings.md`에는 settings-6·8·9·11·15·25·26·27 절이 없어(작성 당시 complete) 덧붙일 곳이 없고, settings-22 절 끝에 갱신 한 줄(실제 가짜 플랫폼이 `SettingsPlatform`)을 더했습니다.
 - 실제 Finder 창 열림, 실제 시스템 사용량 수치, 픽셀 배치는 사용자 실기 몫입니다.
+- 갱신(2026-12-03): 위 첫 항목(새로 만들기 비활성)과 셋째 항목(`Views::invalidate`의 대기 문구)은 followups-4 lane이 닫았습니다(`2026-12-03-native-lane-followups-4-settings-release.md`).
 
 ## 6. 수정 (audit-settings lane 리뷰 반영, 2026-12-03)
 

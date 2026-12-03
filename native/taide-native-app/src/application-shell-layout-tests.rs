@@ -10,6 +10,7 @@ use taide_model::ids::{PaneId, ProjectId, ShellSlotId, TabId};
 use taide_model::layout::{PaneNode, SplitDir, Tab, TabKind};
 use taide_model::project::{ShellSlotEdge, ShellSlotTree};
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
+use taide_native_ui::shell::{EXPLORER_DEFAULT_WIDTH, EXPLORER_MIN_WIDTH};
 use taide_native_ui::toast::Kind;
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -388,4 +389,89 @@ fn 실제_app_셸_mutation과_프로젝트_슬롯_열기가_실패하면_원본�
         |application, _| error_toasts(application).len() > before.len(),
     );
     assert_eq!(application.services.state.session.read().shell_slots, tree);
+}
+
+fn is_sidebar_collapsed(application: &NativeApplication, project: &ProjectId) -> bool {
+    application.services.state.layouts.read()[project]
+        .shell_view
+        .sidebar_collapsed
+}
+
+#[test]
+fn 실제_app_탐색기_분리선을_끌거나_enter와_더블클릭으로_접고_펼치면_그_slot_프로젝트의_접힘이_저장된다()
+ {
+    let TwoSlots {
+        mut fixture,
+        context,
+        projects,
+        slots,
+        ..
+    } = two_slots("shell-layout-explorer-collapse");
+    let application = fixture.application.as_mut().unwrap();
+    let separator = egui::Id::new(("explorer-separator", &slots[0]));
+    paint_until(application, &context, "explorer separator", |_, _| {
+        context.read_response(separator).is_some()
+    });
+
+    settle(application, &context, &projects[0]);
+    let start = context.read_response(separator).unwrap().rect.center();
+    drag_by(
+        application,
+        &context,
+        start,
+        egui::vec2(-EXPLORER_DEFAULT_WIDTH, 0.0),
+    );
+    paint_until(application, &context, "collapse saved", |application, _| {
+        is_sidebar_collapsed(application, &projects[0])
+    });
+    assert!(!is_sidebar_collapsed(application, &projects[1]));
+
+    settle(application, &context, &projects[0]);
+    let start = context.read_response(separator).unwrap().rect.center();
+    drag_by(
+        application,
+        &context,
+        start,
+        egui::vec2(EXPLORER_MIN_WIDTH, 0.0),
+    );
+    paint_until(application, &context, "expand saved", |application, _| {
+        !is_sidebar_collapsed(application, &projects[0])
+    });
+
+    settle(application, &context, &projects[0]);
+    assert_eq!(
+        context.memory(|memory| memory.focused()),
+        Some(separator),
+        "pressing the separator focuses it"
+    );
+    step(
+        application,
+        &context,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    paint_until(
+        application,
+        &context,
+        "keyboard collapse saved",
+        |application, _| is_sidebar_collapsed(application, &projects[0]),
+    );
+
+    settle(application, &context, &projects[0]);
+    let center = context.read_response(separator).unwrap().rect.center();
+    for pressed in [true, false, true, false] {
+        step(application, &context, primary(center, pressed));
+    }
+    paint_until(
+        application,
+        &context,
+        "double-click expand saved",
+        |application, _| !is_sidebar_collapsed(application, &projects[0]),
+    );
+    assert!(!is_sidebar_collapsed(application, &projects[1]));
 }

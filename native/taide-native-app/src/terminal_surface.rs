@@ -5055,6 +5055,50 @@ fn paint_underline(
     }
 }
 
+fn cell_font(
+    base: &FontId,
+    [has_bold, has_italic, has_bold_italic]: [bool; crate::terminal_fonts::STYLES.len()],
+    flags: CellFlags,
+) -> (FontId, bool) {
+    let is_bold = flags.contains(CellFlags::BOLD);
+    let is_italic = flags.contains(CellFlags::ITALIC);
+    let (bold, italic) = match (is_bold, is_italic) {
+        (true, true) if has_bold_italic => (true, true),
+        (true, _) if has_bold => (true, false),
+        (_, true) if has_italic => (false, true),
+        _ => (false, false),
+    };
+    let family = if bold || italic {
+        crate::terminal_fonts::styled_family(bold, italic)
+    } else {
+        base.family.clone()
+    };
+    (FontId::new(base.size, family), is_italic && !italic)
+}
+
+fn paint_cell_text(
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    text: String,
+    (font, is_slanted): (FontId, bool),
+    color: Color32,
+) {
+    if !is_slanted {
+        painter.text(origin, egui::Align2::LEFT_TOP, text, font, color);
+        return;
+    }
+    let galley = painter.layout_job(egui::text::LayoutJob::single_section(
+        text,
+        egui::TextFormat {
+            font_id: font,
+            color,
+            italics: true,
+            ..Default::default()
+        },
+    ));
+    painter.galley(origin, galley, color);
+}
+
 fn paint(
     ui: &Ui,
     rect: Rect,
@@ -5075,6 +5119,16 @@ fn paint(
         .flatten();
     let history = grid.total_lines().saturating_sub(grid.screen_lines());
     view.offset = view.offset.min(history);
+    let styled_families = if appearance.font.family == crate::terminal_fonts::family() {
+        ui.fonts(|fonts| {
+            let families = &fonts.definitions().families;
+            crate::terminal_fonts::STYLES.map(|(is_bold, is_italic)| {
+                families.contains_key(&crate::terminal_fonts::styled_family(is_bold, is_italic))
+            })
+        })
+    } else {
+        [false; crate::terminal_fonts::STYLES.len()]
+    };
     let painter = ui.painter().with_clip_rect(rect);
     let pixels = painter.pixels_per_point();
     let line_width =
@@ -5142,11 +5196,11 @@ fn paint(
                 if let Some(extra) = cell.zerowidth() {
                     text.extend(extra);
                 }
-                painter.text(
+                paint_cell_text(
+                    &painter,
                     origin,
-                    egui::Align2::LEFT_TOP,
                     text,
-                    appearance.font.clone(),
+                    cell_font(&appearance.font, styled_families, cell.flags),
                     foreground,
                 );
                 if cell.flags.intersects(CellFlags::ALL_UNDERLINES) {
@@ -5247,11 +5301,11 @@ fn paint(
                             Color::Named(NamedColor::Background),
                             CellFlags::empty(),
                         )?;
-                        painter.text(
+                        paint_cell_text(
+                            &painter,
                             origin,
-                            egui::Align2::LEFT_TOP,
                             text,
-                            appearance.font.clone(),
+                            cell_font(&appearance.font, styled_families, cell.flags),
                             foreground,
                         );
                     }
@@ -9519,6 +9573,127 @@ mod tests {
         assert_eq!(strike[0].1, Stroke::new(STRIKEOUT_POINTS, FOREGROUND));
         assert!(segments(9, 1).is_empty());
         assert_eq!(text_color("T"), None);
+    }
+
+    #[test]
+    fn 셀_그리기는_xterm처럼_bold와_italic을_그_스타일_face로_그리고_기울임_face가_없을때만_기울임을_합성한다()
+     {
+        const CHARACTERS: [&str; 4] = ["a", "b", "c", "d"];
+        let mut core = TerminalCore::new(
+            Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            Default::default(),
+        )
+        .unwrap();
+        core.advance("a\x1b[1mb\x1b[0m\x1b[3mc\x1b[0m\x1b[1;3md\x1b[0m".as_bytes())
+            .unwrap();
+        let defaults = egui::FontDefinitions::default();
+        let builtin = defaults.families[&egui::FontFamily::Monospace].clone();
+        let regular = crate::terminal_fonts::family();
+        let styled = crate::terminal_fonts::styled_family;
+        let mut appearance = appearance();
+        appearance.font.family = regular.clone();
+        let painted = |appearance: &Appearance, registered: &[(bool, bool)]| {
+            let mut definitions = defaults.clone();
+            definitions
+                .families
+                .insert(regular.clone(), builtin.clone());
+            for (is_bold, is_italic) in registered {
+                definitions
+                    .families
+                    .insert(styled(*is_bold, *is_italic), builtin.clone());
+            }
+            let context = egui::Context::default();
+            context.set_fonts(definitions);
+            let mut view = View::default();
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        pos2(0.0, 0.0),
+                        vec2(SCREEN[0], SCREEN[1]),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let rect = ui.available_rect_before_wrap();
+                    paint(
+                        ui,
+                        rect,
+                        vec2(CELL[0], CELL[1]),
+                        &core,
+                        &mut view,
+                        appearance,
+                        false,
+                    )
+                    .unwrap();
+                },
+            );
+            output.textures_delta.clear();
+            CHARACTERS.map(|character| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) if text.galley.job.text == character => {
+                            let format = &text.galley.job.sections[0].format;
+                            Some((format.font_id.family.clone(), format.italics))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{character}"))
+            })
+        };
+        assert_eq!(
+            painted(&appearance, &crate::terminal_fonts::STYLES),
+            [
+                (regular.clone(), false),
+                (styled(true, false), false),
+                (styled(false, true), false),
+                (styled(true, true), false),
+            ],
+            "every style has a face: draw each in it, untilted"
+        );
+        assert_eq!(
+            painted(&appearance, &[]),
+            [
+                (regular.clone(), false),
+                (regular.clone(), false),
+                (regular.clone(), true),
+                (regular.clone(), true),
+            ],
+            "no styled face: bold stays regular, italic is tilted like a synthesized oblique"
+        );
+        assert_eq!(
+            painted(&appearance, &[(true, false)]),
+            [
+                (regular.clone(), false),
+                (styled(true, false), false),
+                (regular.clone(), true),
+                (styled(true, false), true),
+            ]
+        );
+        assert_eq!(
+            painted(&appearance, &[(false, true)]),
+            [
+                (regular.clone(), false),
+                (regular.clone(), false),
+                (styled(false, true), false),
+                (styled(false, true), false),
+            ]
+        );
+        appearance.font.family = egui::FontFamily::Monospace;
+        assert_eq!(
+            painted(&appearance, &crate::terminal_fonts::STYLES)[1..],
+            [
+                (egui::FontFamily::Monospace, false),
+                (egui::FontFamily::Monospace, true),
+                (egui::FontFamily::Monospace, true),
+            ],
+            "a surface not drawn in the terminal family never borrows its styled faces"
+        );
     }
 
     #[test]

@@ -187,6 +187,7 @@ package-native: /Users/hyunseokbyun/development/TAIDE-lanes/gate-b6/experiments/
 - 원인 가설(확인하지 않음): 행 클릭은 선택과 tree 초점 요청과 함께 `Action::Open`을 냅니다(`explorer.rs` 1514~1533행). 탐색기 키 처리는 tree 초점이 있을 때만 돕니다(`explorer.rs` 1221·1270~1280행). 같은 창의 비동기 작업(예: 첫 클릭이 연 문서의 적재)이 늦게 끝나 클릭과 키 사이 frame에서 초점을 옮기면 키가 탐색기에 닿지 않습니다.
 - 범위: 이 검사는 탐색기·경계 영역의 기존 검사입니다. 이 lane의 앱 코드 변경은 `cfg(panic = "abort")` 항목 하나뿐이라 실패와 관계가 없고, 병합 게이트(debug)에서는 통과합니다. 원인을 확정하고 고치는 일은 탐색기 영역 작업이라 범위 밖으로 남깁니다.
 - 결론: 앱 release profile에서도 경계 동작(panic, 그 영역 fallback, 그 pass 출력 폐기, 재시도 재mount)은 16개 검사 모두에서 성립합니다. 실제 release 실행 파일 안에서 panic을 일으키는 확인은 GUI가 필요해 남습니다(4절 끝).
+- 갱신(2026-12-03): 위 흔들림은 followups-4 lane이 검사 결함(첫 클릭이 연 편집기의 비동기 초점 이동을 기다리지 않는 준비 순서)으로 추정해 검사 준비 순서를 고쳤습니다. 그 lane에서 이 실패를 재현하지 못해 상태는 "완화(미재현)"입니다(`2026-12-03-native-lane-followups-4-settings-release.md` 3.4·4.3·6.3절).
 
 ### 9.3 체크시트 줄 되돌림(병합 때 메인 반영)
 

@@ -3,7 +3,7 @@ use std::io::Read;
 use std::sync::Arc;
 
 use eframe::egui::{self, FontData, FontDefinitions, FontFamily};
-use resvg::usvg::fontdb::{Database, Family, ID, Query, Source, Weight};
+use resvg::usvg::fontdb::{Database, Family, ID, Query, Source, Style, Weight};
 use taide_model::error::{AppError, AppResult};
 use taide_runtime::TaskSupervisor;
 use tokio::sync::oneshot;
@@ -11,6 +11,10 @@ use tokio::sync::oneshot;
 use crate::editor_fonts::Families;
 
 const TERMINAL_FAMILY: &str = "taide-terminal";
+const BOLD_FAMILY: &str = "taide-terminal-bold";
+const ITALIC_FAMILY: &str = "taide-terminal-italic";
+const BOLD_ITALIC_FAMILY: &str = "taide-terminal-bold-italic";
+pub(crate) const STYLES: [(bool, bool); 3] = [(true, false), (false, true), (true, true)];
 const FONT_BYTES: usize = 64 * 1024 * 1024;
 const TOTAL_FONT_BYTES: usize = 128 * 1024 * 1024;
 const FAMILY_BYTES: usize = 512;
@@ -233,13 +237,31 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
                 .push("native terminal system font was refused; using fallback fonts".into()),
         }
     }
-    chain.extend(
-        definitions
-            .families
-            .get(&FontFamily::Monospace)
-            .cloned()
-            .unwrap_or_default(),
-    );
+    let fallback = definitions
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+    for (is_bold, is_italic) in STYLES {
+        match styled_chain(
+            database,
+            &mut definitions,
+            &mut remaining,
+            &faces,
+            (is_bold, is_italic),
+        ) {
+            Ok(Some(mut styled)) => {
+                styled.extend(fallback.clone());
+                definitions
+                    .families
+                    .insert(styled_family(is_bold, is_italic), styled);
+            }
+            Ok(None) => {}
+            Err(_) => warnings
+                .push("native terminal styled font was refused; using regular weight".into()),
+        }
+    }
+    chain.extend(fallback);
     definitions.families.insert(family(), chain);
     warnings.extend(crate::ui_fonts::prepare(
         database,
@@ -261,6 +283,93 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
 
 fn invalid(message: &str) -> AppError {
     AppError::InvalidArgument(message.into())
+}
+
+pub(crate) fn styled_family(is_bold: bool, is_italic: bool) -> FontFamily {
+    match (is_bold, is_italic) {
+        (true, false) => FontFamily::Name(BOLD_FAMILY.into()),
+        (false, true) => FontFamily::Name(ITALIC_FAMILY.into()),
+        (true, true) => FontFamily::Name(BOLD_ITALIC_FAMILY.into()),
+        (false, false) => family(),
+    }
+}
+
+fn styled_data(
+    database: &Database,
+    regular: ID,
+    (is_bold, is_italic): (bool, bool),
+    remaining: usize,
+) -> AppResult<Option<FontData>> {
+    let Some(face) = database.face(regular) else {
+        return Ok(None);
+    };
+    let Some(name) = face.families.first() else {
+        return Ok(None);
+    };
+    let Some(id) = database.query(&Query {
+        families: &[Family::Name(&name.0)],
+        weight: if is_bold { Weight::BOLD } else { face.weight },
+        stretch: face.stretch,
+        style: if is_italic { Style::Italic } else { face.style },
+    }) else {
+        return Ok(None);
+    };
+    let Some(found) = database.face(id) else {
+        return Ok(None);
+    };
+    if is_italic && found.style == Style::Normal {
+        return Ok(None);
+    }
+    let mut data = face_data(database, id, remaining)?;
+    if !is_bold || found.weight.0 >= Weight::SEMIBOLD.0 {
+        return Ok(Some(data));
+    }
+    if !crate::editor_fonts::has_weight_axis(&data) {
+        return Ok(None);
+    }
+    data.tweak
+        .coords
+        .push(crate::editor_fonts::WEIGHT_AXIS, f32::from(Weight::BOLD.0));
+    Ok(Some(data))
+}
+
+fn styled_chain(
+    database: &Database,
+    definitions: &mut FontDefinitions,
+    remaining: &mut usize,
+    faces: &[(ID, String)],
+    style: (bool, bool),
+) -> AppResult<Option<Vec<String>>> {
+    let FontFamily::Name(prefix) = styled_family(style.0, style.1) else {
+        return Ok(None);
+    };
+    let mut chain: Vec<String> = Vec::new();
+    for (regular, name) in faces {
+        let loaded = match styled_data(database, *regular, style, *remaining) {
+            Ok(loaded) => loaded,
+            Err(error) if chain.is_empty() => return Err(error),
+            Err(_) => None,
+        };
+        let budgeted = loaded.and_then(|data| {
+            let bytes = match &data.font {
+                std::borrow::Cow::Owned(bytes) => bytes.capacity(),
+                std::borrow::Cow::Borrowed(bytes) => bytes.len(),
+            };
+            remaining.checked_sub(bytes).map(|left| (data, left))
+        });
+        let Some((data, left)) = budgeted else {
+            if chain.is_empty() {
+                return Ok(None);
+            }
+            chain.push(name.clone());
+            continue;
+        };
+        *remaining = left;
+        let styled = format!("{prefix}/{}", chain.len());
+        definitions.font_data.insert(styled.clone(), Arc::new(data));
+        chain.push(styled);
+    }
+    Ok((!chain.is_empty()).then_some(chain))
 }
 
 pub(crate) fn face_data(database: &Database, id: ID, remaining: usize) -> AppResult<FontData> {
@@ -546,5 +655,82 @@ mod tests {
         );
         tasks.shutdown().await;
         assert_eq!(tasks.tracked_count(), 0);
+    }
+
+    fn styled_face(
+        database: &mut Database,
+        font: &[u8],
+        padding: usize,
+        (family, weight, style): (&str, Weight, Style),
+    ) -> ID {
+        let mut bytes = font.to_vec();
+        bytes.resize(font.len() + padding, 0);
+        let loaded = database.load_font_source(Source::Binary(Arc::new(bytes)));
+        let mut info = database.face(loaded[0]).unwrap().clone();
+        database.remove_face(loaded[0]);
+        info.families[0].0 = family.into();
+        info.post_script_name = format!("{family}-{padding}");
+        info.weight = weight;
+        info.style = style;
+        database.push_face_info(info)
+    }
+
+    #[test]
+    fn terminal_fonts는_첫_face의_굵은_기울임_굵은기울임_face를_스타일별_패밀리로_등록하고_없는_스타일은_등록하지_않는다()
+     {
+        const FAMILY: &str = "Synthetic Terminal";
+        const FACES: [(Weight, Style); 4] = [
+            (Weight::NORMAL, Style::Normal),
+            (Weight::BOLD, Style::Normal),
+            (Weight::NORMAL, Style::Italic),
+            (Weight::BOLD, Style::Italic),
+        ];
+        let defaults = FontDefinitions::default();
+        let font = defaults.font_data[&defaults.families[&FontFamily::Monospace][0]]
+            .font
+            .to_vec();
+        let mut database = Database::new();
+        for (padding, (weight, style)) in FACES.into_iter().enumerate() {
+            styled_face(&mut database, &font, padding, (FAMILY, weight, style));
+        }
+        let prepared = prepare(&database, Some(FAMILY)).unwrap();
+        assert!(terminal_warnings(&prepared.warnings).is_empty());
+        let first_padding = |family: &FontFamily| {
+            let definitions = &prepared.definitions;
+            definitions.font_data[&definitions.families[family][0]]
+                .font
+                .len()
+                - font.len()
+        };
+        assert_eq!(first_padding(&family()), 0);
+        for (padding, (is_bold, is_italic)) in (1..FACES.len()).zip(STYLES) {
+            assert_eq!(
+                first_padding(&styled_family(is_bold, is_italic)),
+                padding,
+                "bold={is_bold} italic={is_italic}"
+            );
+        }
+        let context = egui::Context::default();
+        context.set_fonts(prepared.definitions);
+        frame(&context);
+
+        let mut regular_only = Database::new();
+        styled_face(
+            &mut regular_only,
+            &font,
+            0,
+            (FAMILY, Weight::NORMAL, Style::Normal),
+        );
+        let prepared = prepare(&regular_only, Some(FAMILY)).unwrap();
+        assert!(terminal_warnings(&prepared.warnings).is_empty());
+        for (is_bold, is_italic) in STYLES {
+            assert!(
+                !prepared
+                    .definitions
+                    .families
+                    .contains_key(&styled_family(is_bold, is_italic)),
+                "bold={is_bold} italic={is_italic}"
+            );
+        }
     }
 }

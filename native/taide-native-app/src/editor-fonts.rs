@@ -9,7 +9,7 @@ use taide_native_ui::font_families::{EDITOR_BOLD_FAMILY, EDITOR_FAMILY};
 
 use crate::terminal_fonts::{FONT_FALLBACKS, Requested, face_data, named, requested, ui_monospace};
 
-const WEIGHT_AXIS: &[u8; 4] = b"wght";
+pub(crate) const WEIGHT_AXIS: &[u8; 4] = b"wght";
 
 pub(crate) fn family() -> FontFamily {
     FontFamily::Name(EDITOR_FAMILY.into())
@@ -76,7 +76,7 @@ impl Registry<'_> {
     }
 }
 
-fn has_weight_axis(data: &FontData) -> bool {
+pub(crate) fn has_weight_axis(data: &FontData) -> bool {
     data.variation_axes()
         .iter()
         .any(|axis| axis.tag.into_bytes() == *WEIGHT_AXIS)
@@ -560,12 +560,22 @@ mod tests {
         assert_ne!(terminal, regular);
         assert!(weights(&definitions, &terminal[0]).is_empty());
         assert_eq!(weights(&definitions, &regular[0]), [NORMAL_WEIGHT]);
+        let terminal_bold = chain(
+            &definitions,
+            &crate::terminal_fonts::styled_family(true, false),
+        );
+        assert_eq!(terminal_bold.len(), 1);
+        assert_eq!(weights(&definitions, &terminal_bold[0]), [BOLD_WEIGHT]);
         let icons = &definitions.families[&icon_family];
         assert_eq!(icons.len(), 1);
         assert_eq!(icons[0], taide_native_ui::editor_find_widget::ICON_FAMILY);
         assert_eq!(
             definitions.font_data.len(),
-            defaults.font_data.len() + terminal.len() + VARIABLE_INSTANCES + icons.len()
+            defaults.font_data.len()
+                + terminal.len()
+                + terminal_bold.len()
+                + VARIABLE_INSTANCES
+                + icons.len()
         );
         render(definitions);
     }

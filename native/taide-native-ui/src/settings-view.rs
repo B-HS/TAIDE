@@ -288,7 +288,6 @@ impl Views {
         for view in self.entries.values_mut() {
             view.attempted = false;
             view.pending = None;
-            view.catalog = None;
         }
     }
 
@@ -432,12 +431,23 @@ impl Views {
             return false;
         }
         view.pending = None;
-        view.catalog = Some(match result {
+        let catalog = match result {
             Ok(catalog) => catalog,
             Err(error) => Catalog {
                 themes: Err(AppError::Internal(error.to_string())),
                 locales: Err(error),
             },
+        };
+        view.catalog = Some(match view.catalog.take() {
+            Some(previous) => Catalog {
+                themes: catalog
+                    .themes
+                    .or_else(|error| previous.themes.map_err(|_| error)),
+                locales: catalog
+                    .locales
+                    .or_else(|error| previous.locales.map_err(|_| error)),
+            },
+            None => catalog,
         });
         true
     }
@@ -1194,13 +1204,7 @@ impl View {
                         .color(appearance.muted),
                 );
             }
-            Some(Err(error)) => {
-                ui.label(
-                    RichText::new(error.to_string())
-                        .size(TEXT_SIZE)
-                        .color(appearance.muted),
-                );
-            }
+            Some(Err(_)) => {}
             Some(Ok(themes)) => {
                 let columns = if ui.ctx().viewport_rect().width() >= THEME_BREAKPOINT {
                     THEME_COLUMNS_LARGE
@@ -1400,32 +1404,18 @@ impl View {
                     .color(appearance.muted),
             );
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                let is_loaded = matches!(
-                    self.catalog.as_ref().map(|catalog| &catalog.themes),
-                    Some(Ok(_))
-                );
                 let label = message(locale, "themeEditor.createNew", &[]);
-                let spec = Spec::new(&label, Variant::Outline, Size::Xs).enabled(is_loaded);
+                let spec = Spec::new(&label, Variant::Outline, Size::Xs);
                 let response = ui_button::show(ui, spec, &appearance.tokens);
                 #[cfg(any(test, feature = "inspection"))]
                 output
                     .traces
                     .push(Trace::capture("create-theme", &response));
-                if response.clicked()
-                    && let Some(Ok(themes)) = self.catalog.as_ref().map(|catalog| &catalog.themes)
-                {
-                    let name = themes
-                        .iter()
-                        .find(|theme| theme.id == settings.theme_id)
-                        .map_or(settings.theme_id.as_str(), |theme| theme.name.as_str());
+                if response.clicked() {
                     output.open = Some((
                         settings.theme_id.clone(),
                         Mode::Create,
-                        message(
-                            locale,
-                            "themeEditor.duplicateNameTemplate",
-                            &[("name", name)],
-                        ),
+                        message(locale, "themeEditor.duplicateNameTemplate", &[]),
                     ));
                 }
                 let label = message(locale, "settings.themesOpenFolder", &[]);

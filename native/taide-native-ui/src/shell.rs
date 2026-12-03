@@ -103,6 +103,10 @@ const DIRTY_RADIUS: f32 = 4.0;
 const TAB_ACTION_ICON_SIZE: f32 = 12.0;
 const TAB_ICON_SIZE: f32 = 14.0;
 const TAB_ICON_GAP: f32 = 6.0;
+const TAB_PADDING_X: i8 = 12;
+const TAB_BORDER_RIGHT: i8 = 1;
+const TAB_HORIZONTAL_INSET: f32 = (2 * TAB_PADDING_X + TAB_BORDER_RIGHT) as f32;
+const TAB_ACTIVE_INDICATOR_HEIGHT: f32 = 2.0;
 const ADD_MENU_SIZE: f32 = 24.0;
 const ADD_MENU_ICON_SIZE: f32 = 14.0;
 const TAB_BAR_TRACK_THICKNESS: f32 = 3.0;
@@ -111,6 +115,7 @@ const PROBLEMS_DEFAULT_HEIGHT: f32 = 220.0;
 const PROBLEMS_MIN_HEIGHT: f32 = 120.0;
 const PROBLEMS_MAX_FRACTION: f32 = 0.7;
 const PROBLEMS_KEYBOARD_STEP: f32 = 0.05;
+const EXPLORER_KEYBOARD_STEP: f32 = 0.05;
 const PANEL_PERCENT_PRECISION: f32 = 1000.0;
 const EMPTY_EDITOR_FONT_SIZE: f32 = 14.0;
 const EMPTY_EDITOR_TEXT_OPACITY: f32 = 0.4;
@@ -367,6 +372,46 @@ struct SplitStyle {
 #[derive(Clone, Copy)]
 struct ProblemsSplit {
     fraction: f32,
+}
+
+#[derive(Clone, Copy)]
+struct ExplorerSplit {
+    width: f32,
+    is_collapsed: bool,
+    is_preference_collapsed: bool,
+    drag: Option<ExplorerDrag>,
+}
+
+impl ExplorerSplit {
+    fn size(&self, minimum: f32, maximum: f32) -> f32 {
+        if self.is_collapsed {
+            0.0
+        } else {
+            self.width.clamp(minimum, maximum)
+        }
+    }
+
+    fn resize(&mut self, size: f32) {
+        self.is_collapsed = size <= 0.0;
+        if !self.is_collapsed {
+            self.width = size;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ExplorerDrag {
+    size: f32,
+    origin: f32,
+}
+
+struct ExplorerRegions {
+    panel: Option<Rect>,
+    separator: Rect,
+    editor: Rect,
+    extent: f32,
+    minimum: f32,
+    maximum: f32,
 }
 
 struct ProblemsRegions {
@@ -897,10 +942,10 @@ impl NativeShell {
             overlay.multiply_opacity(TAB_DRAG_PREVIEW_OPACITY);
             let painter = overlay.painter().clone();
             painter.rect_filled(rect, 0.0, self.colors.active_tab);
-            painter.hline(
-                rect.x_range(),
-                rect.top(),
-                Stroke::new(BORDER_WIDTH, self.colors.active_indicator),
+            painter.rect_filled(
+                tab_active_indicator(rect),
+                0.0,
+                self.colors.active_indicator,
             );
             let text_color = self.colors.active_tab_foreground;
             let title_color = if tab.preview {
@@ -908,14 +953,28 @@ impl NativeShell {
             } else {
                 text_color
             };
+            painter.vline(
+                rect.right() - BORDER_WIDTH / 2.0,
+                rect.y_range(),
+                Stroke::new(BORDER_WIDTH, self.colors.tab_border),
+            );
             let icon = Rect::from_min_size(
-                pos2(rect.left(), rect.center().y - TAB_ICON_SIZE / 2.0)
-                    .round_to_pixels(overlay.pixels_per_point()),
+                pos2(
+                    rect.left() + f32::from(TAB_PADDING_X),
+                    rect.center().y - TAB_ICON_SIZE / 2.0,
+                )
+                .round_to_pixels(overlay.pixels_per_point()),
                 Vec2::splat(TAB_ICON_SIZE),
             );
             surfaces.tab_icon(&overlay, icon, &tab, None, text_color);
             let title_left = icon.right() + TAB_ICON_GAP;
-            let gap = overlay.spacing().item_spacing.x;
+            let trailing = Rect::from_min_size(
+                pos2(
+                    rect.right() - f32::from(TAB_PADDING_X + TAB_BORDER_RIGHT) - ICON_SIZE,
+                    rect.center().y - ICON_SIZE / 2.0,
+                ),
+                Vec2::splat(ICON_SIZE),
+            );
             let mut title = RichText::new(&tab.title);
             if tab.preview {
                 title = title.italics();
@@ -923,7 +982,7 @@ impl NativeShell {
             let galley = egui::WidgetText::from(title).into_galley(
                 &overlay,
                 Some(egui::TextWrapMode::Truncate),
-                (rect.right() - ICON_SIZE - gap - title_left).max(0.0),
+                (trailing.left() - TAB_ICON_GAP - title_left).max(0.0),
                 egui::TextStyle::Button,
             );
             let title_size = galley.size();
@@ -931,13 +990,6 @@ impl NativeShell {
                 pos2(title_left, rect.center().y - title_size.y / 2.0),
                 galley,
                 title_color,
-            );
-            let trailing = Rect::from_min_size(
-                pos2(
-                    title_left + title_size.x + gap,
-                    rect.center().y - ICON_SIZE / 2.0,
-                ),
-                Vec2::splat(ICON_SIZE),
             );
             paint_tab_action(
                 &painter,
@@ -1685,24 +1737,53 @@ impl NativeShell {
             return;
         };
         let start = intents.len();
-        if !zen && !layout.shell_view.sidebar_collapsed {
-            child(ui, rect, ("project-explorer", slot), |ui| {
-                egui::Panel::left(Id::new(("explorer", slot)))
-                    .default_size(EXPLORER_DEFAULT_WIDTH)
-                    .min_size(EXPLORER_MIN_WIDTH.min(rect.width() * EXPLORER_MAX_FRACTION))
-                    .max_size(rect.width() * EXPLORER_MAX_FRACTION)
-                    .frame(egui::Frame::NONE.fill(self.colors.sidebar))
-                    .show(ui, |ui| {
-                        self.sidebar_panel(
-                            ui,
-                            project,
-                            ExplorerMount::Slot(slot),
-                            surfaces,
-                            intents,
-                        )
+        let mut explorer_separator = None;
+        if !zen {
+            let id = Id::new(("explorer-separator", slot));
+            let (regions, collapsed) = explorer_regions(
+                ui,
+                rect,
+                id,
+                layout.shell_view.sidebar_collapsed,
+                snapshot.resizer_thickness,
+            );
+            let panel_control = regions.panel.map(|panel| {
+                child(ui, panel, ("project-explorer", slot), |ui| {
+                    let control = ui.unique_id();
+                    ui.ctx().accesskit_node_builder(control, |node| {
+                        node.set_role(egui::accesskit::Role::Group);
+                        node.set_bounds(egui::accesskit::Rect {
+                            x0: f64::from(panel.left()),
+                            y0: f64::from(panel.top()),
+                            x1: f64::from(panel.right()),
+                            y1: f64::from(panel.bottom()),
+                        });
                     });
-                rect = ui.available_rect_before_wrap();
+                    egui::Panel::left(Id::new(("explorer", slot)))
+                        .exact_size(panel.width())
+                        .resizable(false)
+                        .show_separator_line(false)
+                        .frame(egui::Frame::NONE.fill(self.colors.sidebar))
+                        .show(ui, |ui| {
+                            self.sidebar_panel(
+                                ui,
+                                project,
+                                ExplorerMount::Slot(slot),
+                                surfaces,
+                                intents,
+                            )
+                        });
+                    control
+                })
             });
+            if let Some(collapsed) = collapsed {
+                intents.push(ShellIntent::Mutate(ShellMutation::SetSidebarCollapsed {
+                    project: project.clone(),
+                    collapsed,
+                }));
+            }
+            rect = regions.editor;
+            explorer_separator = Some((id, regions, panel_control));
         }
         let area = rect;
         self.editor_area(
@@ -1782,6 +1863,21 @@ impl NativeShell {
                 }
             },
         );
+        if let Some((id, regions, panel_control)) = explorer_separator
+            && let Some(collapsed) = explorer_resize(
+                ui,
+                id,
+                &regions,
+                layout.shell_view.sidebar_collapsed,
+                panel_control,
+                (self.colors.border, self.colors.focus_border),
+            )
+        {
+            intents.push(ShellIntent::Mutate(ShellMutation::SetSidebarCollapsed {
+                project: project.clone(),
+                collapsed,
+            }));
+        }
         let pointer_in_body = ui.input(|input| {
             input.pointer.any_pressed()
                 && input.pointer.interact_pos().is_some_and(|position| {
@@ -1889,6 +1985,7 @@ impl NativeShell {
                                 ui.ctx().request_repaint();
                             }
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
                                 let menu = TabMenuContext {
                                     project,
                                     slot,
@@ -2158,17 +2255,23 @@ impl NativeShell {
         let shift = vec2(drag.offset, 0.0);
         ui.with_visual_transform(egui::emath::TSTransform::from_translation(shift), |ui| {
             ui.set_clip_rect(ui.clip_rect().translate(-shift));
-            egui::Frame::NONE
+            let face = egui::Frame::NONE
                 .fill(if active {
                     self.colors.active_tab
                 } else {
                     self.colors.inactive_tab
                 })
+                .inner_margin(egui::Margin {
+                    left: TAB_PADDING_X,
+                    right: TAB_PADDING_X + TAB_BORDER_RIGHT,
+                    ..egui::Margin::ZERO
+                })
                 .show(ui, |ui| {
                     ui.set_min_height(TAB_HEIGHT);
-                    ui.set_max_width(TAB_MAX_WIDTH);
-                    ui.set_min_width(TAB_MIN_WIDTH);
+                    ui.set_max_width(TAB_MAX_WIDTH - TAB_HORIZONTAL_INSET);
+                    ui.set_min_width(TAB_MIN_WIDTH - TAB_HORIZONTAL_INSET);
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = TAB_ICON_GAP;
                         let icon_left = ui.cursor().left();
                         ui.add_space(TAB_ICON_SIZE + TAB_ICON_GAP);
                         let mut text = RichText::new(&tab.title);
@@ -2230,9 +2333,11 @@ impl NativeShell {
                                 tab.id.clone(),
                             )));
                         }
-                        if response.double_clicked() && tab.preview {
-                            intents
-                                .push(ShellIntent::Mutate(ShellMutation::KeepTab(tab.id.clone())));
+                        let trailing_left =
+                            icon_left + TAB_MIN_WIDTH - TAB_HORIZONTAL_INSET - ICON_SIZE;
+                        let trailing_offset = trailing_left - ui.cursor().left();
+                        if trailing_offset > 0.0 {
+                            ui.add_space(trailing_offset);
                         }
                         let label_key = if tab.pinned {
                             "tab.unpinAriaLabel"
@@ -2267,15 +2372,21 @@ impl NativeShell {
                             }
                         }
                     });
-                    if active {
-                        let rect = ui.min_rect();
-                        ui.painter().hline(
-                            rect.x_range(),
-                            rect.top(),
-                            Stroke::new(BORDER_WIDTH, self.colors.active_indicator),
-                        );
-                    }
-                });
+                })
+                .response
+                .rect;
+            ui.painter().vline(
+                face.right() - BORDER_WIDTH / 2.0,
+                face.y_range(),
+                Stroke::new(BORDER_WIDTH, self.colors.tab_border),
+            );
+            if active {
+                ui.painter().rect_filled(
+                    tab_active_indicator(face),
+                    0.0,
+                    self.colors.active_indicator,
+                );
+            }
         });
     }
 
@@ -3212,6 +3323,229 @@ fn paint_tab_action(
         icon,
         glyph,
     );
+}
+
+fn tab_active_indicator(tab: Rect) -> Rect {
+    Rect::from_min_max(
+        tab.left_top(),
+        pos2(
+            tab.right() - BORDER_WIDTH,
+            tab.top() + TAB_ACTIVE_INDICATOR_HEIGHT,
+        ),
+    )
+}
+
+fn dragged_explorer_size(start: f32, delta: f32, minimum: f32, maximum: f32) -> f32 {
+    let collapse_threshold = minimum / 2.0;
+    let size = if start < minimum && delta > 0.0 && start + delta < minimum {
+        if delta <= collapse_threshold {
+            start
+        } else {
+            minimum
+        }
+    } else {
+        start + delta
+    };
+    validated_explorer_size(size, minimum, maximum)
+}
+
+fn keyboard_explorer_size(size: f32, delta: f32, minimum: f32, maximum: f32) -> f32 {
+    let delta = if size <= 0.0 && delta > 0.0 {
+        delta.max(minimum)
+    } else if size > 0.0 && size <= minimum && delta < 0.0 {
+        delta.min(-minimum)
+    } else {
+        delta
+    };
+    validated_explorer_size(size + delta, minimum, maximum)
+}
+
+fn validated_explorer_size(size: f32, minimum: f32, maximum: f32) -> f32 {
+    if size < minimum / 2.0 {
+        return 0.0;
+    }
+    size.max(minimum).min(maximum)
+}
+
+fn explorer_regions(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    is_preference_collapsed: bool,
+    thickness: f32,
+) -> (ExplorerRegions, Option<bool>) {
+    let thickness = thickness.max(0.0).min(rect.width().max(0.0));
+    let maximum = (rect.width() * EXPLORER_MAX_FRACTION).max(0.0);
+    let minimum = EXPLORER_MIN_WIDTH.min(maximum);
+    let mut state = ui
+        .data_mut(|data| data.get_temp::<ExplorerSplit>(id))
+        .unwrap_or(ExplorerSplit {
+            width: EXPLORER_DEFAULT_WIDTH,
+            is_collapsed: is_preference_collapsed,
+            is_preference_collapsed,
+            drag: None,
+        });
+    if state.is_preference_collapsed != is_preference_collapsed {
+        state.is_collapsed = is_preference_collapsed;
+        state.is_preference_collapsed = is_preference_collapsed;
+    }
+    let mut committed = None;
+    let response = ui.ctx().read_response(id);
+    if let Some(response) = &response {
+        if response.drag_started() || (response.dragged() && state.drag.is_none()) {
+            let size = state.size(minimum, maximum);
+            state.drag = ui
+                .input(|input| input.pointer.press_origin())
+                .or(response.interact_pointer_pos())
+                .map(|origin| ExplorerDrag {
+                    size,
+                    origin: origin.x,
+                });
+        }
+        if (response.dragged() || response.drag_stopped())
+            && let Some(drag) = state.drag
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            state.resize(dragged_explorer_size(
+                drag.size,
+                pointer.x - drag.origin,
+                minimum,
+                maximum,
+            ));
+        }
+        if response.drag_stopped() && state.is_collapsed != is_preference_collapsed {
+            committed = Some(state.is_collapsed);
+        }
+    }
+    if !response.is_some_and(|response| response.dragged()) {
+        state.drag = None;
+    }
+    ui.data_mut(|data| data.insert_temp(id, state));
+    let panel_right = rect.left() + state.size(minimum, maximum);
+    let separator = Rect::from_min_max(
+        pos2(panel_right, rect.top()),
+        pos2((panel_right + thickness).min(rect.right()), rect.bottom()),
+    );
+    let regions = ExplorerRegions {
+        panel: (!state.is_collapsed)
+            .then(|| Rect::from_min_max(rect.min, pos2(panel_right, rect.bottom()))),
+        separator,
+        editor: Rect::from_min_max(pos2(separator.right(), rect.top()), rect.max),
+        extent: rect.width().max(0.0),
+        minimum,
+        maximum,
+    };
+    (regions, committed)
+}
+
+fn explorer_resize(
+    ui: &mut Ui,
+    id: Id,
+    regions: &ExplorerRegions,
+    is_preference_collapsed: bool,
+    panel_control: Option<Id>,
+    colors: (Color32, Color32),
+) -> Option<bool> {
+    let &ExplorerRegions {
+        separator,
+        extent,
+        minimum,
+        maximum,
+        ..
+    } = regions;
+    let response = ui.interact(
+        Rect::from_center_size(
+            separator.center(),
+            vec2(RESIZE_HIT_SIZE.max(separator.width()), separator.height()),
+        ),
+        id,
+        Sense::drag(),
+    );
+    response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ResizeHandle));
+    if response.drag_started() {
+        response.request_focus();
+    }
+    let mut state = ui.data_mut(|data| data.get_temp::<ExplorerSplit>(id))?;
+    let previous = state.size(minimum, maximum);
+    if response.contains_pointer()
+        && ui.input(|input| {
+            input
+                .pointer
+                .button_double_clicked(egui::PointerButton::Primary)
+        })
+    {
+        state.resize(EXPLORER_DEFAULT_WIDTH.clamp(minimum, maximum));
+    }
+    if response.has_focus() {
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                id,
+                egui::EventFilter {
+                    vertical_arrows: true,
+                    horizontal_arrows: true,
+                    ..Default::default()
+                },
+            )
+        });
+        let step = extent * EXPLORER_KEYBOARD_STEP;
+        ui.input_mut(|input| {
+            for (key, delta) in [
+                (egui::Key::ArrowLeft, -step),
+                (egui::Key::ArrowRight, step),
+                (egui::Key::Home, -extent),
+                (egui::Key::End, extent),
+            ] {
+                if input.consume_key(egui::Modifiers::NONE, key) {
+                    state.resize(keyboard_explorer_size(
+                        state.size(minimum, maximum),
+                        delta,
+                        minimum,
+                        maximum,
+                    ));
+                }
+            }
+            if input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+                let expanded = state.width.clamp(minimum, maximum);
+                state.resize(if state.is_collapsed { expanded } else { 0.0 });
+            }
+            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+            input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+            input.events.retain(|event| {
+                !matches!(
+                    event,
+                    egui::Event::Key {
+                        key: egui::Key::F6,
+                        pressed: true,
+                        ..
+                    }
+                )
+            });
+        });
+    }
+    let size = state.size(minimum, maximum);
+    let is_changed = size != previous;
+    if is_changed {
+        ui.data_mut(|data| data.insert_temp(id, state));
+        ui.ctx().request_repaint();
+    }
+    ui.ctx().accesskit_node_builder(id, |node| {
+        if let Some(panel) = panel_control {
+            node.set_controls(vec![panel.accesskit_id()]);
+        }
+        node.set_orientation(egui::accesskit::Orientation::Vertical);
+        if extent > 0.0 {
+            node.set_numeric_value(f64::from(size / extent * crate::split::PERCENT_TOTAL));
+            node.set_min_numeric_value(0.0);
+            node.set_max_numeric_value(f64::from(maximum / extent * crate::split::PERCENT_TOTAL));
+        }
+    });
+    let is_active = response.hovered() || response.dragged();
+    if is_active {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
+    }
+    ui.painter()
+        .rect_filled(separator, 0.0, if is_active { colors.1 } else { colors.0 });
+    (is_changed && state.is_collapsed != is_preference_collapsed).then_some(state.is_collapsed)
 }
 
 fn problems_divider_id(slot: &ShellSlotId) -> Id {
