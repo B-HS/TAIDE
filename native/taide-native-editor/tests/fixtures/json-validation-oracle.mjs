@@ -124,6 +124,6 @@ for (const input of INPUTS) {
 }
 await Bun.write(
     new URL('./json-validation-oracle.rs', import.meta.url),
-    `const CASES: &[(&str, bool, bool, Option<Level>, Option<Level>, bool, bool, &str, &str)] = &[\n${cases.join('\n')}\n];\n`,
+    `type ValidationCase = (\n    &'static str,\n    bool,\n    bool,\n    Option<Level>,\n    Option<Level>,\n    bool,\n    bool,\n    &'static str,\n    &'static str,\n);\nconst CASES: &[ValidationCase] = &[\n${cases.join('\n')}\n];\n`,
 )
 process.stdout.write(`${JSON.stringify({ inputs: INPUTS.length, cases: cases.length, corrections })}\n`)

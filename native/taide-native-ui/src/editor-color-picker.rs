@@ -201,12 +201,18 @@ pub fn size() -> egui::Vec2 {
     )
 }
 
+/// The widget id of a color picker and the screen position of its top left corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Anchor {
+    pub id: Id,
+    pub position: Pos2,
+}
+
 /// Shows Monaco's color picker widget at `position` and applies pointer changes to `model`,
 /// refreshing its presentations through `presentations` when the color changes.
 pub fn show(
     context: &Context,
-    id: Id,
-    position: Pos2,
+    Anchor { id, position }: Anchor,
     kind: Kind,
     colors: Colors,
     model: &mut Model,

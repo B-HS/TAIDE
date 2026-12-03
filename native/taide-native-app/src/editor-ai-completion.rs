@@ -64,6 +64,13 @@ struct CacheKey {
     suffix: String,
 }
 
+pub(crate) struct RequestTarget {
+    pub project: ProjectId,
+    pub source: ViewId,
+    pub owner: ViewId,
+    pub file: String,
+}
+
 pub(crate) struct Origin {
     pub project: ProjectId,
     pub owner: ViewId,
@@ -275,23 +282,22 @@ impl State {
         &mut self,
         store: &EditorStore,
         services: &AppServices,
-        project: ProjectId,
-        source: ViewId,
-        owner: ViewId,
-        file: String,
+        target: RequestTarget,
         context: &egui::Context,
     ) -> Result<(), EditorError> {
-        self.request(store, services, project, source, owner, file, context, true)
+        self.request(store, services, target, context, true)
     }
 
     pub(crate) fn request(
         &mut self,
         store: &EditorStore,
         services: &AppServices,
-        project: ProjectId,
-        source: ViewId,
-        owner: ViewId,
-        file: String,
+        RequestTarget {
+            project,
+            source,
+            owner,
+            file,
+        }: RequestTarget,
         context: &egui::Context,
         automatic: bool,
     ) -> Result<(), EditorError> {

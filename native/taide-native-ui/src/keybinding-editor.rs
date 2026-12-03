@@ -1,7 +1,7 @@
 use std::{collections::HashMap, time::Duration};
 
 use super::Instant;
-use super::egui::{self, Color32, Event, Id, Key, RichText, Stroke};
+use egui::{self, Color32, Event, Id, Key, RichText, Stroke};
 use taide_model::{error::AppResult, locale::ResolvedLocale, theme::ResolvedTheme};
 
 use super::{font_families, ui_button, ui_dialog, ui_scroll, ui_tokens::Tokens};

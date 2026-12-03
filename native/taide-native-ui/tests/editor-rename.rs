@@ -65,7 +65,7 @@ impl Fixture {
         .unwrap();
         let tab = TabId::new();
         let document = store
-            .open_untitled(tab.clone(), TEXT.into(), "rust".into())
+            .open_untitled(tab.clone(), TEXT, "rust".into())
             .unwrap();
         let view = store
             .attach_view(

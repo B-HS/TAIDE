@@ -1,14 +1,15 @@
-const CASES: &[(
-    &str,
+type ValidationCase = (
+    &'static str,
     bool,
     bool,
     Option<Level>,
     Option<Level>,
     bool,
     bool,
-    &str,
-    &str,
-)] = &[
+    &'static str,
+    &'static str,
+);
+const CASES: &[ValidationCase] = &[
     ("", false, false, None, None, false, false, "", ""),
     ("", false, false, None, None, true, false, "", ""),
     ("", false, false, None, None, false, true, "", ""),

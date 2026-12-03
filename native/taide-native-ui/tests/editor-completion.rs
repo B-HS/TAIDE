@@ -455,7 +455,7 @@ impl Fixture {
         })
         .unwrap();
         let document = store
-            .open_untitled(TabId::new(), "fo".into(), "rust".into())
+            .open_untitled(TabId::new(), "fo", "rust".into())
             .unwrap();
         let view = store
             .attach_view(

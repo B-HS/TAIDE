@@ -540,7 +540,7 @@ mod tests {
         let mut hint = Hint::default();
         let start = std::time::Instant::now();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(SCREEN[0], SCREEN[1]));
-        let mut run = |hint: &mut Hint, zen: bool, at: std::time::Instant| {
+        let run = |hint: &mut Hint, zen: bool, at: std::time::Instant| {
             let mut banner = None;
             let mut output = context.run_ui(
                 egui::RawInput {

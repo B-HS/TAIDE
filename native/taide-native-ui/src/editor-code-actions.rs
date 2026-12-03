@@ -4,7 +4,7 @@ use egui::{Color32, Event, EventFilter, FontId, Id, Key, Rect, Sense, Stroke, Ui
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 
-use crate::editor_geometry::EditorGeometry;
+use crate::editor_surface::WidgetFrame;
 
 const ROW_HEIGHT: f32 = 24.0;
 const TEXT_SIZE: f32 = 13.0;
@@ -394,10 +394,12 @@ impl State {
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
-        store: &EditorStore,
-        view: ViewId,
-        editor: Id,
-        geometry: &EditorGeometry,
+        WidgetFrame {
+            store,
+            view,
+            editor,
+            geometry,
+        }: WidgetFrame<'_>,
         colors: Colors,
         provider: &dyn Provider,
     ) -> Output {
@@ -544,15 +546,13 @@ impl State {
                                 && !modifiers.command
                                 && !modifiers.mac_cmd)
                             || (*key == Key::Period && modifiers.command))
-                    {
-                        if let Some(selected) =
+                        && let Some(selected) =
                             self.selected.filter(|selected| enabled.contains(selected))
-                        {
-                            selection = Some((
-                                selected,
-                                *key == Key::Enter && (modifiers.command || modifiers.mac_cmd),
-                            ));
-                        }
+                    {
+                        selection = Some((
+                            selected,
+                            *key == Key::Enter && (modifiers.command || modifiers.mac_cmd),
+                        ));
                     }
                 }
                 _ => (),

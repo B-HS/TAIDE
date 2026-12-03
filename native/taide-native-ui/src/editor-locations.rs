@@ -199,6 +199,12 @@ pub(crate) struct Input {
     pub(crate) release_at: Option<usize>,
 }
 
+pub(crate) struct InputOptions<'a> {
+    pub(crate) rect: Rect,
+    pub(crate) word_wrap: bool,
+    pub(crate) widget: Option<&'a Widget>,
+}
+
 impl Default for State {
     fn default() -> Self {
         Self {
@@ -291,9 +297,11 @@ impl State {
         store: &mut EditorStore,
         view: ViewId,
         body: Id,
-        rect: Rect,
-        word_wrap: bool,
-        widget: Option<&Widget>,
+        InputOptions {
+            rect,
+            word_wrap,
+            widget,
+        }: InputOptions<'_>,
         provider: &mut Option<&mut dyn Provider>,
     ) -> Result<Input, EditorError> {
         let Some(widget) = widget else {

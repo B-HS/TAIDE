@@ -15,7 +15,9 @@ use taide_native_editor::find::{
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
 use taide_native_ui::editor_find::{EditorFind, FindCommand, FindError};
-use taide_native_ui::editor_find_widget::{FindAppearance, FindHistory, ICON_FAMILY, show};
+use taide_native_ui::editor_find_widget::{
+    FindAppearance, FindHistory, FindMatching, FindSession, ICON_FAMILY, show,
+};
 use taide_native_ui::editor_surface::{
     EditorAppearance, EditorPresentation, EditorRequest, NativeEditor,
 };
@@ -245,6 +247,8 @@ fn 탐색은_순환하고_치환은_먼저_일치를_선택한_뒤_한_단계로
 
 #[test]
 fn 선택_범위는_여러_줄에서_줄_경계를_맞추고_치환과_undo를_따라간다() {
+    const FIRST_TWO_LINES: std::ops::Range<usize> = 0..15;
+    const REPLACED_FIRST_TWO_LINES: std::ops::Range<usize> = 0..17;
     let (mut store, view, mut find) = fixture("cat one\ncat two\ncat three", false);
     let compiler = RejectCompiler::default();
     find.search = "cat".into();
@@ -252,16 +256,16 @@ fn 선택_범위는_여러_줄에서_줄_경계를_맞추고_치환과_undo를_�
     select(&mut store, view, 2, 16);
     find.execute(FindCommand::ToggleScope, &mut store, view, &compiler, None)
         .unwrap();
-    assert_eq!(find.scopes(), [0..15]);
+    assert_eq!(find.scopes(), [FIRST_TWO_LINES]);
     assert_eq!(find.results().matches.len(), 2);
     find.execute(FindCommand::ReplaceAll, &mut store, view, &compiler, None)
         .unwrap();
     assert_eq!(text(&store, view), "fish one\nfish two\ncat three");
-    assert_eq!(find.scopes(), [0..17]);
+    assert_eq!(find.scopes(), [REPLACED_FIRST_TWO_LINES]);
     let document = store.views().get(view).unwrap().document;
     store.undo(document).unwrap();
     find.refresh(&store, view, &compiler).unwrap();
-    assert_eq!(find.scopes(), [0..15]);
+    assert_eq!(find.scopes(), [FIRST_TWO_LINES]);
     assert_eq!(find.results().matches.len(), 2);
     find.execute(FindCommand::Close, &mut store, view, &compiler, None)
         .unwrap();
@@ -394,12 +398,13 @@ fn frame_with_shapes(
         |ui| {
             let widget = show(
                 ui,
-                find,
-                history,
+                FindSession { find, history },
                 store,
                 view,
-                &RejectCompiler::default(),
-                None,
+                FindMatching {
+                    compiler: &RejectCompiler::default(),
+                    rules: None,
+                },
                 &appearance(),
                 |_, _, _| false,
             )
@@ -707,12 +712,16 @@ fn 비활성_찾기창은_이전_포커스가_남아도_키를_라우팅하거�
             ui.disable();
             show(
                 ui,
-                &mut find,
-                &mut history,
+                FindSession {
+                    find: &mut find,
+                    history: &mut history,
+                },
                 &mut store,
                 view,
-                &compiler,
-                None,
+                FindMatching {
+                    compiler: &compiler,
+                    rules: None,
+                },
                 &appearance(),
                 |_, _, _| {
                     routed += 1;

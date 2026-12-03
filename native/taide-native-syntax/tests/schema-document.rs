@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use taide_native_editor::diagnostics::{Marker, Severity};
 use taide_native_editor::document::EditorError;
-use taide_native_editor::json_schema_document::{self, Limits};
+use taide_native_editor::json_schema_document::{self, Compilers, Limits, ValidatedDocument};
 use taide_native_editor::json_schema_evaluation;
 use taide_native_editor::json_schema_graph;
 use taide_native_editor::json_schema_load;
@@ -74,6 +74,10 @@ const POLICY: Policy = Policy {
     schema_draft: None,
 };
 const LANGUAGE: &str = "json";
+const COMPILERS: Compilers<'static> = Compilers {
+    associations: &JsonSchemaPatternCompiler,
+    patterns: &JsonSchemaValidationPatternCompiler,
+};
 const SAMPLE_COUNT: usize = 5;
 
 fn hex(value: &str) -> String {
@@ -114,14 +118,15 @@ fn run(
 ) -> Result<Vec<Marker>, EditorError> {
     let contributions = json_schema_document::contributions(VALUE_LIMITS)?;
     json_schema_document::diagnostics(
-        input,
-        uri,
-        LANGUAGE,
+        ValidatedDocument {
+            input,
+            resource: uri,
+            language: LANGUAGE,
+        },
         SETTINGS,
         POLICY,
         &contributions,
-        &JsonSchemaPatternCompiler,
-        &JsonSchemaValidationPatternCompiler,
+        COMPILERS,
         limits,
         cancelled,
     )
@@ -179,17 +184,18 @@ fn schema_document는_취소_단계상한과_비활성설정을_지킨다() {
     assert_eq!(contributions.len(), 2);
     assert_eq!(
         json_schema_document::diagnostics(
-            "{,",
-            "file:///a.json",
-            LANGUAGE,
+            ValidatedDocument {
+                input: "{,",
+                resource: "file:///a.json",
+                language: LANGUAGE,
+            },
             Settings {
                 validate: false,
                 ..SETTINGS
             },
             POLICY,
             &contributions,
-            &JsonSchemaPatternCompiler,
-            &JsonSchemaValidationPatternCompiler,
+            COMPILERS,
             DOCUMENT_LIMITS,
             &|| false,
         ),

@@ -272,7 +272,7 @@ fn schema_evaluation은_분기에서_버린오류도_전체작업_자료_메시�
     ));
     let alternatives = format!(
         "{{\"anyOf\":[{}]}}",
-        vec!["{\"const\":0}"; SAMPLE_COUNT].join(",")
+        ["{\"const\":0}"; SAMPLE_COUNT].join(",")
     );
     assert!(matches!(
         evaluate(

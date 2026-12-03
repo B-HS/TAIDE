@@ -54,19 +54,38 @@ pub fn contributions(limits: json_value::Limits) -> Result<Vec<Contribution>, Ed
         .collect()
 }
 
+/// The document one [`diagnostics`] call validates: its text, resource URI and language id.
+#[derive(Clone, Copy, Debug)]
+pub struct ValidatedDocument<'a> {
+    pub input: &'a str,
+    pub resource: &'a str,
+    pub language: &'a str,
+}
+
+/// The pattern compilers one [`diagnostics`] call uses: schema association globs and schema
+/// string patterns.
+#[derive(Clone, Copy)]
+pub struct Compilers<'a> {
+    pub associations: &'a dyn AssociationCompiler,
+    pub patterns: &'a dyn PatternCompiler,
+}
+
 /// Runs the language service `doValidation` for one document without a schema request service:
 /// bundled contributions resolve locally and every other schema load reports the original
 /// "no schema request service" error.
-#[allow(clippy::too_many_arguments)]
 pub fn diagnostics(
-    input: &str,
-    resource: &str,
-    language: &str,
+    ValidatedDocument {
+        input,
+        resource,
+        language,
+    }: ValidatedDocument<'_>,
     settings: Settings,
     policy: Policy,
     contributions: &[Contribution],
-    associations: &dyn AssociationCompiler,
-    patterns: &dyn PatternCompiler,
+    Compilers {
+        associations,
+        patterns,
+    }: Compilers<'_>,
     limits: Limits,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<Marker>, EditorError> {

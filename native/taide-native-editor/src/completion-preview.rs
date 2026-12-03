@@ -82,11 +82,9 @@ pub fn compute(
     if start - line_start <= indentation_end {
         let replaced_indentation = &content[start - line_start..indentation_end];
         start = (start + replaced_indentation.len()).min(bytes.end);
-        replacement = if replacement.starts_with(replaced_indentation) {
-            &replacement[replaced_indentation.len()..]
-        } else {
-            replacement.trim_start_matches([' ', '\t'])
-        };
+        replacement = replacement
+            .strip_prefix(replaced_indentation)
+            .unwrap_or_else(|| replacement.trim_start_matches([' ', '\t']));
     }
     let original = source[start - bytes.start..]
         .encode_utf16()

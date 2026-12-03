@@ -12,7 +12,7 @@ use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::{SelectionSet, ViewId};
 
 use crate::editor_geometry::EditorGeometry;
-use crate::editor_surface::EditorAppearance;
+use crate::editor_surface::{EditorAppearance, WidgetFrame};
 
 use crate::editor_markup as markup;
 pub use crate::editor_markup::Colors;
@@ -493,10 +493,12 @@ impl State {
     pub(crate) fn paint(
         &mut self,
         ui: &Ui,
-        store: &EditorStore,
-        view: ViewId,
-        body: Id,
-        geometry: &EditorGeometry,
+        WidgetFrame {
+            store,
+            view,
+            editor: body,
+            geometry,
+        }: WidgetFrame<'_>,
         appearance: &EditorAppearance,
         colors: Colors,
         provider: &mut dyn Provider,
@@ -520,10 +522,10 @@ impl State {
                     .request_repaint_after(Duration::from_secs_f64((due - time).max(0.0)));
             }
         }
-        if let Some(widget) = provider.current(store, view, Kind::Signature) {
-            if widget.content.is_some() || !widget.pending {
-                self.signature = widget.content.as_ref().map(|_| widget.clone());
-            }
+        if let Some(widget) = provider.current(store, view, Kind::Signature)
+            && (widget.content.is_some() || !widget.pending)
+        {
+            self.signature = widget.content.as_ref().map(|_| widget.clone());
         }
         if !provider.available(store, view, Kind::Signature) {
             self.close_signature(provider, view);
@@ -629,15 +631,17 @@ impl State {
                         store,
                         view,
                         geometry,
-                        hover.byte,
-                        id,
-                        width,
-                        appearance,
-                        colors,
-                        &widget,
-                        self.hover_scroll,
-                        loading,
-                        true,
+                        Popup {
+                            byte: hover.byte,
+                            id,
+                            width,
+                            appearance,
+                            colors,
+                            widget: &widget,
+                            scroll: self.hover_scroll,
+                            loading,
+                            resizable: true,
+                        },
                         provider,
                         &mut links,
                     );
@@ -675,15 +679,17 @@ impl State {
                 store,
                 view,
                 geometry,
-                byte,
-                body.with("documentation-signature"),
-                SIGNATURE_WIDTH,
-                appearance,
-                colors,
-                signature,
-                self.signature_scroll,
-                false,
-                false,
+                Popup {
+                    byte,
+                    id: body.with("documentation-signature"),
+                    width: SIGNATURE_WIDTH,
+                    appearance,
+                    colors,
+                    widget: signature,
+                    scroll: self.signature_scroll,
+                    loading: false,
+                    resizable: false,
+                },
                 provider,
                 &mut links,
             );
@@ -744,20 +750,34 @@ fn signature_shortcut(
     }
 }
 
+struct Popup<'a> {
+    byte: usize,
+    id: Id,
+    width: f32,
+    appearance: &'a EditorAppearance,
+    colors: Colors,
+    widget: &'a Widget,
+    scroll: Vec2,
+    loading: bool,
+    resizable: bool,
+}
+
 fn popup(
     ui: &Ui,
     store: &EditorStore,
     view: ViewId,
     geometry: &EditorGeometry,
-    byte: usize,
-    id: Id,
-    width: f32,
-    appearance: &EditorAppearance,
-    colors: Colors,
-    widget: &Widget,
-    scroll: Vec2,
-    loading: bool,
-    resizable: bool,
+    Popup {
+        byte,
+        id,
+        width,
+        appearance,
+        colors,
+        widget,
+        scroll,
+        loading,
+        resizable,
+    }: Popup<'_>,
     provider: &mut dyn Provider,
     links: &mut Vec<String>,
 ) -> (Option<Rect>, Vec2) {

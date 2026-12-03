@@ -244,7 +244,6 @@ fn assert_json_formatting(
             .snapshot(before.id)
             .unwrap()
             .rope
-            .to_string()
             != original
     });
     assert!(application.store.undo(before.id).unwrap());
@@ -302,7 +301,6 @@ fn assert_json_formatting(
             .snapshot(before.id)
             .unwrap()
             .rope
-            .to_string()
             == original
     });
     assert!(application.store.undo(before.id).unwrap());
@@ -501,7 +499,6 @@ fn assert_json_file_save(
             .snapshot(document)
             .unwrap()
             .rope
-            .to_string()
             == RAW
         {
             break;
@@ -2643,9 +2640,10 @@ fn actual_app의_untitled_json_탭은_외부서버없이_내장_완성과_hover�
         prefix.len() + 1,
         "untitled JSON hover",
     );
+    let title_value = prefix.len()..prefix.len() + title.len();
     assert_eq!(
         json_hover_ranges(application, view),
-        Some(vec![prefix.len()..prefix.len() + title.len()])
+        Some(vec![title_value])
     );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);

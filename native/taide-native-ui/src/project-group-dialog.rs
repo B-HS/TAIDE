@@ -16,6 +16,9 @@ pub const DIALOG_ID: &str = "native-project-group";
 pub const DELETE_DIALOG_ID: &str = "native-project-group-delete";
 const NAME_ID: &str = "native-project-group-name";
 
+/// Resolves a locale message key with its named arguments.
+pub type MessageText<'a> = dyn Fn(&str, &[(&str, &str)]) -> String + 'a;
+
 /// Original `ProjectGroupDialogMode`: the same form creates a group for the project whose menu
 /// asked for it, or edits an existing group.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,16 +162,18 @@ impl ProjectGroupDialog {
             Id::new(DIALOG_ID),
             self.focus
                 .get_or_insert_with(|| ui_dialog::Focus::capture(context)),
-            &ui_dialog::Dialog {
-                title: &title,
-                description: None,
-                close_label: &close,
-                show_close: true,
-                footer_close: false,
-                max_width: ui_dialog::DEFAULT_WIDTH,
+            ui_dialog::DialogFrame {
+                dialog: &ui_dialog::Dialog {
+                    title: &title,
+                    description: None,
+                    close_label: &close,
+                    show_close: true,
+                    footer_close: false,
+                    max_width: ui_dialog::DEFAULT_WIDTH,
+                },
+                tokens: &tokens,
+                enabled: true,
             },
-            &tokens,
-            true,
             |ui, order| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ROW_GAP;
@@ -274,7 +279,7 @@ impl ProjectGroupDeleteDialog {
     pub fn show(
         &mut self,
         context: &egui::Context,
-        text: &dyn Fn(&str, &[(&str, &str)]) -> String,
+        text: &MessageText<'_>,
     ) -> Option<ProjectGroupId> {
         let (group, name) = self.group.clone()?;
         let title = text(

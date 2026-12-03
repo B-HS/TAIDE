@@ -53,6 +53,10 @@ struct Link {
 }
 
 pub struct Job {
+    state: Box<JobState>,
+}
+
+struct JobState {
     ticket: Ticket,
     documents: Vec<Document>,
     by_uri: BTreeMap<Vec<u16>, usize>,
@@ -149,29 +153,49 @@ impl Job {
         let uri_units = uri.len();
         let by_uri = BTreeMap::from([(uri.clone(), 0)]);
         Ok(Start::Job(Self {
-            ticket,
-            documents: vec![Document {
-                uri,
-                watch,
-                source: None,
-                root: None,
-                anchors: None,
-                dependencies: Vec::new(),
-            }],
-            by_uri,
-            engine: None,
-            pending: VecDeque::new(),
-            outgoing,
-            visited: BTreeSet::new(),
-            value_units: 0,
-            uri_units,
-            requests,
-            pre_work: 0,
-            workspace_context,
-            limits,
+            state: Box::new(JobState {
+                ticket,
+                documents: vec![Document {
+                    uri,
+                    watch,
+                    source: None,
+                    root: None,
+                    anchors: None,
+                    dependencies: Vec::new(),
+                }],
+                by_uri,
+                engine: None,
+                pending: VecDeque::new(),
+                outgoing,
+                visited: BTreeSet::new(),
+                value_units: 0,
+                uri_units,
+                requests,
+                pre_work: 0,
+                workspace_context,
+                limits,
+            }),
         }))
     }
 
+    pub fn abort(self, service: &mut Service<'_>) {
+        self.state.cancel(service)
+    }
+
+    pub fn advance(self, service: &mut Service<'_>) -> Result<Progress, EditorError> {
+        self.advance_with_access(service, |_, _| true)
+    }
+
+    pub fn advance_with_access(
+        self,
+        service: &mut Service<'_>,
+        access: impl FnMut(&[u16], &[u16]) -> bool,
+    ) -> Result<Progress, EditorError> {
+        self.state.advance_with_access(service, access)
+    }
+}
+
+impl JobState {
     fn charge(&mut self, count: usize) -> Result<(), EditorError> {
         if let Some(engine) = &mut self.engine {
             return engine.charge(count);
@@ -544,16 +568,8 @@ impl Job {
         let _ = service.cancel_resolve(&self.ticket);
     }
 
-    pub fn abort(self, service: &mut Service<'_>) {
-        self.cancel(service)
-    }
-
-    pub fn advance(self, service: &mut Service<'_>) -> Result<Progress, EditorError> {
-        self.advance_with_access(service, |_, _| true)
-    }
-
-    pub fn advance_with_access(
-        mut self,
+    fn advance_with_access(
+        mut self: Box<Self>,
         service: &mut Service<'_>,
         mut access: impl FnMut(&[u16], &[u16]) -> bool,
     ) -> Result<Progress, EditorError> {
@@ -561,7 +577,7 @@ impl Job {
             Ok(false) => {
                 let requests = std::mem::take(&mut self.outgoing);
                 Ok(Progress::Waiting {
-                    job: self,
+                    job: Job { state: self },
                     requests,
                 })
             }

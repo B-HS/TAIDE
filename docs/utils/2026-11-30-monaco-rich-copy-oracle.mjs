@@ -54,7 +54,7 @@ const rows = CASES.map(({ text, tokens, start, end, tabSize, nbsp }) => {
 
 writeFileSync(
     ORACLE_PATH,
-    `const LINE_HTML_CASES: &[(&str, &[(usize, &str, u8)], usize, usize, usize, bool, &str)] = &[\n${rows.join('\n')}\n];\n`,
+    `type LineHtmlCase = (&'static str, &'static [(usize, &'static str, u8)], usize, usize, usize, bool, &'static str);\nconst LINE_HTML_CASES: &[LineHtmlCase] = &[\n${rows.join('\n')}\n];\n`,
 )
 console.log(JSON.stringify({ cases: rows.length }))
 process.exit(0)

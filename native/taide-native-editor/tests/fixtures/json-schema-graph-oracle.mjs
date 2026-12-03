@@ -139,6 +139,6 @@ for (const [root, documents, workspace] of cases) {
 }
 await Bun.write(
     new URL('./json-schema-graph-oracle.rs', import.meta.url),
-    `const CASES:&[(&str,&[(&str,&str)],bool,&str,&str)]=&[\n${rows.join('\n')}\n];\n`,
+    `type GraphCase=(&'static str,&'static [(&'static str,&'static str)],bool,&'static str,&'static str);\nconst CASES:&[GraphCase]=&[\n${rows.join('\n')}\n];\n`,
 )
 process.stdout.write(`${JSON.stringify({ cases: rows.length, corrections, cycleGuards: replacements.length })}\n`)

@@ -25,8 +25,8 @@ use taide_native_editor::symbol_locations::{Command, Locations, Mode, Target};
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_native_ui::editor_surface::{
-    EditorAppearance, EditorBoundary, EditorPresentation, EditorRequest, JoinedBoundary,
-    NESTED_PAINT_POINT, NativeEditor, SCROLLBAR_PAINT_POINT,
+    EditorAdditions, EditorAppearance, EditorBoundary, EditorPresentation, EditorRequest,
+    JoinedBoundary, NESTED_PAINT_POINT, NativeEditor, SCROLLBAR_PAINT_POINT,
 };
 use taide_native_ui::error_boundary::{
     FallbackColors, Region, inject_paint_panic_at, is_fallback_shown,
@@ -527,11 +527,7 @@ impl editor_locations::Provider for Peek {
                 completion_commands: &[],
                 syntax_folds: None,
             },
-            |_, _, _, _, _| false,
-            None,
-            None,
-            None,
-            None,
+            EditorAdditions::new(|_, _, _, _, _| false),
             boundary,
         )?;
         Ok(output.map_or_else(Vec::new, |output| vec![output.response.id]))
@@ -716,11 +712,11 @@ impl Fixture {
                             completion_commands: &[],
                             syntax_folds: None,
                         },
-                        |_, _, _, _, _| false,
-                        Some((&mut *rename, RENAME_COLORS)),
-                        Some((&mut *code_actions, ACTION_COLORS)),
-                        None,
-                        None,
+                        EditorAdditions {
+                            rename: Some((&mut *rename, RENAME_COLORS)),
+                            code_actions: Some((&mut *code_actions, ACTION_COLORS)),
+                            ..EditorAdditions::new(|_, _, _, _, _| false)
+                        },
                         EditorBoundary {
                             instance: instance(),
                             colors: COLORS,

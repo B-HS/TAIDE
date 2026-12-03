@@ -154,10 +154,7 @@ fn score(abbreviation: &str, candidate: &str, is_partial: bool) -> f64 {
     }
     let left = abbreviation.as_bytes();
     let right = candidate.as_bytes();
-    if left.first().is_none()
-        || left.first() != right.first()
-        || !is_partial && left.len() > right.len()
-    {
+    if left.is_empty() || left.first() != right.first() || !is_partial && left.len() > right.len() {
         return 0.0;
     }
     let minimum = left.len().min(right.len());

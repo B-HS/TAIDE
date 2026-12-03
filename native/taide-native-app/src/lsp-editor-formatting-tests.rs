@@ -125,9 +125,11 @@ async fn 실제_child의_문서_선택과_범위_대체_겹침은_최신_utf16�
             let request = state
                 .begin(
                     &store,
-                    project.clone(),
-                    view,
-                    view,
+                    crate::editor_formatting::Target {
+                        project: project.clone(),
+                        source: view,
+                        owner: view,
+                    },
                     command,
                     configuration.defaults,
                     providers.clone(),
@@ -212,9 +214,11 @@ async fn 실제_child의_대기_포맷은_커서_변경에서_취소되고_늦�
         let request = state
             .begin(
                 &store,
-                project,
-                view,
-                view,
+                crate::editor_formatting::Target {
+                    project,
+                    source: view,
+                    owner: view,
+                },
                 Command::Document,
                 IndentOptions {
                     tab_size: EDIT_SIZE,

@@ -258,7 +258,7 @@ impl MockServer {
         let last_line = text.split('\n').count() - 1;
         let last_width = text
             .split('\n')
-            .last()
+            .next_back()
             .ok_or_else(|| invalid("selection text missing"))?
             .trim_end_matches('\r')
             .encode_utf16()

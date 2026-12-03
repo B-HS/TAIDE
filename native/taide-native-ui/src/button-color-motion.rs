@@ -206,10 +206,10 @@ mod tests {
             );
             output.textures_delta.clear();
         };
-        let _ = frame(0.0, Color32::BLACK, &owner);
-        let _ = frame(HALF, Color32::WHITE, &owner);
-        let _ = frame(DURATION, Color32::WHITE, &owner);
-        let _ = frame(DURATION + HALF, Color32::WHITE, &next);
+        frame(0.0, Color32::BLACK, &owner);
+        frame(HALF, Color32::WHITE, &owner);
+        frame(DURATION, Color32::WHITE, &owner);
+        frame(DURATION + HALF, Color32::WHITE, &next);
         assert_eq!(colors[0], Color32::BLACK);
         assert_eq!(colors[1], Color32::BLACK);
         assert_ne!(colors[2], Color32::WHITE);

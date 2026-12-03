@@ -782,10 +782,12 @@ fn native_ai_inline은_다른계정_변경을_보존하고_현재계정_교체�
         .observe(
             &fixture.store,
             &fixture.services,
-            fixture.project.clone(),
-            fixture.view,
-            fixture.owner,
-            "/synthetic/main.rs".into(),
+            crate::editor_ai_completion::RequestTarget {
+                project: fixture.project.clone(),
+                source: fixture.view,
+                owner: fixture.owner,
+                file: "/synthetic/main.rs".into(),
+            },
             &fixture.context,
         )
         .unwrap();
@@ -957,10 +959,12 @@ fn native_ai_inline의_캐시는_같은문맥만_재사용하고_설정교체는
         .observe(
             &fixture.store,
             &fixture.services,
-            fixture.project.clone(),
-            fixture.view,
-            fixture.owner,
-            "/synthetic/main.rs".into(),
+            crate::editor_ai_completion::RequestTarget {
+                project: fixture.project.clone(),
+                source: fixture.view,
+                owner: fixture.owner,
+                file: "/synthetic/main.rs".into(),
+            },
             &fixture.context,
         )
         .unwrap();
@@ -982,10 +986,12 @@ fn native_ai_inline의_캐시는_같은문맥만_재사용하고_설정교체는
         .observe(
             &fixture.store,
             &fixture.services,
-            fixture.project.clone(),
-            fixture.view,
-            fixture.owner,
-            "/synthetic/main.rs".into(),
+            crate::editor_ai_completion::RequestTarget {
+                project: fixture.project.clone(),
+                source: fixture.view,
+                owner: fixture.owner,
+                file: "/synthetic/main.rs".into(),
+            },
             &fixture.context,
         )
         .unwrap();
@@ -1109,10 +1115,12 @@ fn native_ai_inline은_읽기전용_파일에서_요청이나_삽입을_하지�
         .observe(
             &fixture.store,
             &fixture.services,
-            fixture.project.clone(),
-            fixture.view,
-            fixture.owner,
-            "/synthetic/readonly.rs".into(),
+            crate::editor_ai_completion::RequestTarget {
+                project: fixture.project.clone(),
+                source: fixture.view,
+                owner: fixture.owner,
+                file: "/synthetic/readonly.rs".into(),
+            },
             &fixture.context,
         )
         .unwrap();
@@ -1421,7 +1429,7 @@ fn native_completion_clipboard는_값이_준비되기_전_수락가능한_목록
     .unwrap();
     bridge
         .submit(crate::host::HostCommand::Editor(
-            crate::domains::editor::Command::ReadCompletionClipboard(requests[0].clone()),
+            crate::domains::editor::Command::ReadCompletionClipboard(Box::new(requests[0].clone())),
         ))
         .unwrap();
     let crate::host::HostReply::Editor(crate::domains::editor::Reply::CompletionClipboard {
@@ -1533,7 +1541,7 @@ fn native_completion_clipboard_host는_읽는중_취소와_이미취소한_요�
     .unwrap();
     bridge
         .submit(crate::host::HostCommand::Editor(
-            crate::domains::editor::Command::ReadCompletionClipboard(request.clone()),
+            crate::domains::editor::Command::ReadCompletionClipboard(Box::new(request.clone())),
         ))
         .unwrap();
     ready.recv_timeout(CLIPBOARD_DEADLINE).unwrap();
@@ -1549,7 +1557,7 @@ fn native_completion_clipboard_host는_읽는중_취소와_이미취소한_요�
     assert!(result.is_err());
     bridge
         .submit(crate::host::HostCommand::Editor(
-            crate::domains::editor::Command::ReadCompletionClipboard(request),
+            crate::domains::editor::Command::ReadCompletionClipboard(Box::new(request)),
         ))
         .unwrap();
     let crate::host::HostReply::Editor(crate::domains::editor::Reply::CompletionClipboard {

@@ -354,12 +354,14 @@ impl Resolver {
                 })
                 .or_else(|| string(arena, index, "$anchor"));
             if let Some(anchor) = anchor.filter(|anchor| !anchor.is_empty()) {
-                let anchor = anchor.to_vec();
-                if anchors.contains_key(&anchor) {
-                    self.error("Duplicate anchor declaration: '", &anchor, "'")?;
-                } else {
-                    self.account(anchor.len())?;
-                    anchors.insert(anchor, index);
+                match anchors.entry(anchor.to_vec()) {
+                    Entry::Occupied(entry) => {
+                        self.error("Duplicate anchor declaration: '", entry.key(), "'")?;
+                    }
+                    Entry::Vacant(entry) => {
+                        self.account(entry.key().len())?;
+                        entry.insert(index);
+                    }
                 }
             }
             self.unsupported(index, &["$recursiveAnchor", "$dynamicAnchor"]);
@@ -467,12 +469,9 @@ impl Resolver {
             }
             let mut refs = BTreeSet::new();
             let mut is_external = false;
-            loop {
-                let Some(id) = member(&self.result.schema, index, "$ref")
-                    .filter(|&id| self.result.schema.get(id).is_some_and(Value::is_truthy))
-                else {
-                    break;
-                };
+            while let Some(id) = member(&self.result.schema, index, "$ref")
+                .filter(|&id| self.result.schema.get(id).is_some_and(Value::is_truthy))
+            {
                 self.step()?;
                 let reference_units = match self.result.schema.get(id) {
                     Some(Value::String(value)) => value.len(),

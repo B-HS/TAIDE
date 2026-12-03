@@ -310,7 +310,7 @@ fn 문서_색_공급자는_css_scss_json_내장이고_그밖의_언어는_기본
     let json = snapshot("{\"color\": \"#ff0000\"}", "json");
     let typescript = snapshot("const red = '#ff0000'; rgb(0, 0, 255)", "typescript");
     assert_eq!(
-        [&css, &scss, &json, &typescript].map(|snapshot| provider(snapshot)),
+        [&css, &scss, &json, &typescript].map(provider),
         [
             Some(Provider::Css),
             Some(Provider::Css),
@@ -319,6 +319,7 @@ fn 문서_색_공급자는_css_scss_json_내장이고_그밖의_언어는_기본
         ]
     );
     let (provider, found) = colors(&css);
+    let red_hex = 11..15;
     assert_eq!(
         (
             provider,
@@ -327,7 +328,7 @@ fn 문서_색_공급자는_css_scss_json_내장이고_그밖의_언어는_기본
                 .map(|color| color.bytes.clone())
                 .collect::<Vec<_>>()
         ),
-        (Provider::Css, vec![11..15])
+        (Provider::Css, vec![red_hex])
     );
     assert_eq!(colors(&scss).1.len(), 1);
     assert_eq!(colors(&json), (Provider::Json, Vec::new()));

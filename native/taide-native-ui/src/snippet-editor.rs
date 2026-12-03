@@ -18,7 +18,7 @@ use crate::{
     settings_owner::Owner,
     settings_view::{
         self,
-        code_view::{Choice, Picker},
+        code_view::{Choice, Picker, PickerRequest},
     },
     snippet_draft::{Draft, LANGUAGE_IDS, Validation},
     snippet_edit::{Kind, Outcome, Reply, Request},
@@ -933,16 +933,18 @@ impl Editor {
             ui.ctx(),
             id,
             focus,
-            &ui_dialog::Dialog {
-                title: &title,
-                description: None,
-                close_label: &close,
-                show_close: true,
-                footer_close: false,
-                max_width: ui_dialog::DEFAULT_WIDTH,
+            ui_dialog::DialogFrame {
+                dialog: &ui_dialog::Dialog {
+                    title: &title,
+                    description: None,
+                    close_label: &close,
+                    show_close: true,
+                    footer_close: false,
+                    max_width: ui_dialog::DEFAULT_WIDTH,
+                },
+                tokens,
+                enabled: ui.is_enabled(),
             },
-            tokens,
-            ui.is_enabled(),
             |ui, order| {
                 appearance.apply(ui);
                 ui.spacing_mut().item_spacing.y = ui_dialog::CONTENT_GAP;
@@ -971,17 +973,21 @@ impl Editor {
                         .unwrap_or_default();
                     if let Some(option) = picker.show(
                         ui,
-                        "snippetEditor.newFileLanguagePlaceholder",
-                        text,
-                        &active,
-                        &choices,
-                        None,
-                        None,
-                        false,
-                        egui::emath::RectAlign::BOTTOM_END,
-                        locale,
-                        settings_appearance,
-                        &mut picker_output,
+                        PickerRequest {
+                            label_key: "snippetEditor.newFileLanguagePlaceholder",
+                            active_text: text,
+                            active: &active,
+                            choices: &choices,
+                            active_font: None,
+                            font_previews: None,
+                            searchable: false,
+                            align: egui::emath::RectAlign::BOTTOM_END,
+                        },
+                        settings_view::ViewContext {
+                            locale,
+                            appearance: settings_appearance,
+                            output: &mut picker_output,
+                        },
                     ) {
                         state.new_file.select(&option);
                     }
@@ -1129,11 +1135,13 @@ fn entry(
                         field(
                             ui,
                             &mut draft.name,
-                            "name",
-                            "snippetEditor.nameLabel",
-                            "snippetEditor.namePlaceholder",
-                            None,
-                            false,
+                            FieldSpec {
+                                identity: "name",
+                                label: "snippetEditor.nameLabel",
+                                placeholder: "snippetEditor.namePlaceholder",
+                                hint: None,
+                                multiline: false,
+                            },
                             locale,
                             appearance,
                             output,
@@ -1181,11 +1189,13 @@ fn entry(
             field(
                 ui,
                 &mut draft.prefix,
-                "prefix",
-                "snippetEditor.prefixLabel",
-                "snippetEditor.prefixPlaceholder",
-                Some("snippetEditor.prefixHint"),
-                false,
+                FieldSpec {
+                    identity: "prefix",
+                    label: "snippetEditor.prefixLabel",
+                    placeholder: "snippetEditor.prefixPlaceholder",
+                    hint: Some("snippetEditor.prefixHint"),
+                    multiline: false,
+                },
                 locale,
                 appearance,
                 output,
@@ -1193,11 +1203,13 @@ fn entry(
             field(
                 ui,
                 &mut draft.body,
-                "body",
-                "snippetEditor.bodyLabel",
-                "snippetEditor.bodyPlaceholder",
-                Some("snippetEditor.bodyHint"),
-                true,
+                FieldSpec {
+                    identity: "body",
+                    label: "snippetEditor.bodyLabel",
+                    placeholder: "snippetEditor.bodyPlaceholder",
+                    hint: Some("snippetEditor.bodyHint"),
+                    multiline: true,
+                },
                 locale,
                 appearance,
                 output,
@@ -1205,11 +1217,13 @@ fn entry(
             field(
                 ui,
                 &mut draft.description,
-                "description",
-                "snippetEditor.descriptionLabel",
-                "snippetEditor.descriptionPlaceholder",
-                None,
-                false,
+                FieldSpec {
+                    identity: "description",
+                    label: "snippetEditor.descriptionLabel",
+                    placeholder: "snippetEditor.descriptionPlaceholder",
+                    hint: None,
+                    multiline: false,
+                },
                 locale,
                 appearance,
                 output,
@@ -1218,11 +1232,13 @@ fn entry(
                 field(
                     ui,
                     &mut draft.scope,
-                    "scope",
-                    "snippetEditor.scopeLabel",
-                    "snippetEditor.scopePlaceholder",
-                    Some("snippetEditor.scopeHint"),
-                    false,
+                    FieldSpec {
+                        identity: "scope",
+                        label: "snippetEditor.scopeLabel",
+                        placeholder: "snippetEditor.scopePlaceholder",
+                        hint: Some("snippetEditor.scopeHint"),
+                        multiline: false,
+                    },
                     locale,
                     appearance,
                     output,
@@ -1233,14 +1249,24 @@ fn entry(
     delete
 }
 
-fn field(
-    ui: &mut Ui,
-    value: &mut String,
+struct FieldSpec<'a> {
     identity: &'static str,
     label: &'static str,
     placeholder: &'static str,
-    hint: Option<&str>,
+    hint: Option<&'a str>,
     multiline: bool,
+}
+
+fn field(
+    ui: &mut Ui,
+    value: &mut String,
+    FieldSpec {
+        identity,
+        label,
+        placeholder,
+        hint,
+        multiline,
+    }: FieldSpec<'_>,
     locale: &ResolvedLocale,
     appearance: &Appearance,
     output: &mut Output,

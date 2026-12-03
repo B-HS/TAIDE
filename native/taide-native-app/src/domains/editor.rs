@@ -28,15 +28,17 @@ use crate::command_registry::{CommandContext, DocumentEdit, FoldCommand};
 use crate::host::{HostCommand, HostReply, HostWorker, open_file_tab, stopped};
 use crate::presentation;
 
+pub(crate) type PendingEditorCommands = (Vec<(TabId, DocumentEdit)>, Vec<(TabId, FoldCommand)>);
+
 pub enum Command {
     EditorContextMenu(crate::editor_context_menu::Request),
     EditorRichCopy {
-        request: crate::editor_context_menu::Request,
+        request: Box<crate::editor_context_menu::Request>,
         text: taide_native_editor::editing::ClipboardText,
         html: String,
     },
-    EditorClipboard(crate::editor_context_menu::ClipboardRequest),
-    RunEditorText(crate::editor_context_menu::TerminalRequest),
+    EditorClipboard(Box<crate::editor_context_menu::ClipboardRequest>),
+    RunEditorText(Box<crate::editor_context_menu::TerminalRequest>),
     WriteEditorText(crate::editor_context_menu::TerminalDelivery),
     CodeActions {
         project: ProjectId,
@@ -56,12 +58,12 @@ pub enum Command {
         input: taide_native_ui::editor_formatting_input::Input,
     },
     OpenDocumentationFile(crate::editor_documentation::FileRequest),
-    OpenSymbolLocation(crate::symbol_location_host::Request),
+    OpenSymbolLocation(Box<crate::symbol_location_host::Request>),
     ReadPeekModels {
         request: crate::editor_locations::Request,
         paths: Vec<std::path::PathBuf>,
     },
-    ReadCompletionClipboard(crate::editor_completion::Request),
+    ReadCompletionClipboard(Box<crate::editor_completion::Request>),
     AutoSave {
         path: String,
         snapshot: SaveSnapshot,
@@ -149,14 +151,14 @@ pub enum Reply {
         taide_model::error::AppResult<crate::editor_context_menu::TerminalDelivery>,
     ),
     EditorClipboard {
-        request: crate::editor_context_menu::ClipboardRequest,
+        request: Box<crate::editor_context_menu::ClipboardRequest>,
         result: AppResult<Option<String>>,
     },
     DocumentationFileOpened {
         result: AppResult<crate::terminal_tabs::OpenedFileLink>,
     },
     SymbolLocationOpened {
-        request: crate::symbol_location_host::Request,
+        request: Box<crate::symbol_location_host::Request>,
         result: AppResult<crate::terminal_tabs::OpenedFileLink>,
     },
     PeekModels {
@@ -170,11 +172,11 @@ pub enum Reply {
         result: AppResult<crate::terminal_tabs::OpenedFileLink>,
     },
     MarkerOpened {
-        request: crate::editor_problems::Request,
+        request: Box<crate::editor_problems::Request>,
         result: AppResult<crate::editor_problems::Opened>,
     },
     CompletionClipboard {
-        request: crate::editor_completion::Request,
+        request: Box<crate::editor_completion::Request>,
         result: AppResult<String>,
     },
     DraftMirrored {
@@ -357,7 +359,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
         | Command::RenameEditor { .. }
         | Command::CodeActions { .. } => None,
         Command::RunEditorText(request) => Some(HostReply::Editor(Reply::EditorTerminalTarget(
-            crate::editor_context_menu::terminal_target(services, request).await,
+            crate::editor_context_menu::terminal_target(services, *request).await,
         ))),
         Command::WriteEditorText(delivery) => {
             let result = async {
@@ -634,7 +636,10 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
         }
         Command::OpenMarker(request) => {
             let result = open_marker(services, &request).await;
-            Some(HostReply::Editor(Reply::MarkerOpened { request, result }))
+            Some(HostReply::Editor(Reply::MarkerOpened {
+                request: Box::new(request),
+                result,
+            }))
         }
         Command::OpenBreadcrumbFile {
             source,
@@ -1835,12 +1840,12 @@ impl NativeApplication {
                 return ControlFlow::Break(false);
             }
             let clipboard = self.editor_state.editor_clipboard.begin(
-                request,
+                *request,
                 crate::editor_context_menu::ClipboardOperation::CopyHtml { text, html },
             );
-            let submitted = self.submit(HostCommand::Editor(Command::EditorClipboard(
+            let submitted = self.submit(HostCommand::Editor(Command::EditorClipboard(Box::new(
                 clipboard.clone(),
-            )));
+            ))));
             if !submitted {
                 self.editor_state
                     .editor_clipboard
@@ -2567,9 +2572,11 @@ impl NativeApplication {
             .unwrap_or_default();
         match self.editor_state.editor_formatting.begin(
             &self.store,
-            project,
-            source,
-            owner,
+            crate::editor_formatting::Target {
+                project,
+                source,
+                owner,
+            },
             command,
             fallback,
             providers,
@@ -2672,9 +2679,11 @@ impl NativeApplication {
                 .unwrap_or_default();
         match self.editor_state.editor_formatting.begin_automatic(
             &self.store,
-            project,
-            source,
-            owner,
+            crate::editor_formatting::Target {
+                project,
+                source,
+                owner,
+            },
             &input,
             fallback,
             providers,
@@ -3217,7 +3226,7 @@ impl NativeApplication {
             if self.closing.is_some()
                 || !active
                 || !self.submit(HostCommand::Editor(Command::ReadCompletionClipboard(
-                    request.clone(),
+                    Box::new(request.clone()),
                 )))
             {
                 self.editor_state.editor_completion.close(request.source);
@@ -3265,8 +3274,10 @@ impl NativeApplication {
             project,
             &self.store,
             source,
-            Kind::References,
-            navigation.mode,
+            crate::editor_locations::Lookup {
+                kind: Kind::References,
+                mode: navigation.mode,
+            },
             providers.clone(),
             position,
         ) else {
@@ -3274,7 +3285,7 @@ impl NativeApplication {
         };
         let response = crate::editor_locations::Response {
             groups: vec![crate::editor_locations::Group {
-                provider: provider,
+                provider,
                 targets: navigation.targets,
             }],
         };
@@ -3310,7 +3321,7 @@ impl NativeApplication {
                 uri: navigation.uri,
                 range: lsp_types::Range::new(navigation.position, navigation.position),
             });
-        self.submit(HostCommand::Editor(Command::OpenSymbolLocation(
+        self.submit(HostCommand::Editor(Command::OpenSymbolLocation(Box::new(
             crate::symbol_location_host::Request {
                 source,
                 token,
@@ -3322,7 +3333,7 @@ impl NativeApplication {
                 scope,
                 viewport,
             },
-        )));
+        ))));
     }
 
     fn request_window(
@@ -3396,29 +3407,30 @@ impl NativeApplication {
                 request.kind,
                 Kind::Definition | Kind::Declaration | Kind::TypeDefinition
             )
+            && let Some(lsp) = self.editor_state.lsp.as_ref()
         {
-            if let Some(lsp) = self.editor_state.lsp.as_ref() {
-                let providers =
-                    lsp.location_providers(&request.project, &request.snapshot, Kind::References);
-                if !providers.is_empty()
-                    && let Ok(next) = self.editor_state.editor_locations.begin(
-                        request.project.clone(),
-                        &self.store,
-                        request.source,
-                        Kind::References,
-                        request.mode,
-                        providers,
-                        Some(request.position),
-                    )
-                {
-                    if let Err(error) = lsp.symbol_locations(next) {
-                        self.failure_log.warn(format!(
-                            "native symbol locations request failed: {:?}",
-                            error.kind()
-                        ));
-                    }
-                    return;
+            let providers =
+                lsp.location_providers(&request.project, &request.snapshot, Kind::References);
+            if !providers.is_empty()
+                && let Ok(next) = self.editor_state.editor_locations.begin(
+                    request.project.clone(),
+                    &self.store,
+                    request.source,
+                    crate::editor_locations::Lookup {
+                        kind: Kind::References,
+                        mode: request.mode,
+                    },
+                    providers,
+                    Some(request.position),
+                )
+            {
+                if let Err(error) = lsp.symbol_locations(next) {
+                    self.failure_log.warn(format!(
+                        "native symbol locations request failed: {:?}",
+                        error.kind()
+                    ));
                 }
+                return;
             }
         }
         if same && request.mode != Mode::Aside {
@@ -3443,7 +3455,7 @@ impl NativeApplication {
                 .editor_locations
                 .begin_open(&self.store, request.source)
             {
-                self.submit(HostCommand::Editor(Command::OpenSymbolLocation(
+                self.submit(HostCommand::Editor(Command::OpenSymbolLocation(Box::new(
                     crate::symbol_location_host::Request {
                         source,
                         token,
@@ -3455,7 +3467,7 @@ impl NativeApplication {
                         scope,
                         viewport,
                     },
-                )));
+                ))));
             }
         }
     }
@@ -4409,7 +4421,7 @@ impl NativeApplication {
                 };
                 let clipboard = self.editor_state.editor_clipboard.begin(request, operation);
                 let submitted = self.submit(HostCommand::Editor(Command::EditorClipboard(
-                    clipboard.clone(),
+                    Box::new(clipboard.clone()),
                 )));
                 if !submitted {
                     self.editor_state
@@ -4440,13 +4452,15 @@ impl NativeApplication {
                         .to_string()
                 };
                 let title = presentation::message(&self.locale, "terminal.title", &[]);
-                Ok(self.submit(HostCommand::Editor(Command::RunEditorText(
-                    crate::editor_context_menu::TerminalRequest {
-                        target: request,
-                        payload: format!("{text}\n"),
-                        title,
-                    },
-                ))))
+                Ok(
+                    self.submit(HostCommand::Editor(Command::RunEditorText(Box::new(
+                        crate::editor_context_menu::TerminalRequest {
+                            target: request,
+                            payload: format!("{text}\n"),
+                            title,
+                        },
+                    )))),
+                )
             }
             Action::Command(id) => {
                 use crate::command_registry::{DocumentEdit, Execution, Run};
@@ -4543,7 +4557,14 @@ impl NativeApplication {
                         let mut location = self
                             .editor_state
                             .editor_locations
-                            .begin(project, &self.store, source, kind, mode, providers, None)
+                            .begin(
+                                project,
+                                &self.store,
+                                source,
+                                crate::editor_locations::Lookup { kind, mode },
+                                providers,
+                                None,
+                            )
                             .map_err(editor_error)?;
                         self.editor_state
                             .editor_locations
@@ -4661,15 +4682,15 @@ impl NativeApplication {
             for tab in tabs {
                 self.editor_state.pending_dirty.insert(tab, current.dirty);
             }
-            if let Some(project) = &request.target.project {
-                if let Some(input) = formatting {
-                    self.submit(HostCommand::Editor(Command::FormatEditorInput {
-                        project: project.clone(),
-                        source,
-                        owner,
-                        input,
-                    }));
-                }
+            if let Some(project) = &request.target.project
+                && let Some(input) = formatting
+            {
+                self.submit(HostCommand::Editor(Command::FormatEditorInput {
+                    project: project.clone(),
+                    source,
+                    owner,
+                    input,
+                }));
             }
         }
         request.target.context.request_repaint();
@@ -5833,7 +5854,7 @@ impl NativeApplication {
         context: &egui::Context,
         snapshot: &taide_native_ui::snapshot::ShellSnapshot,
         scopes: &[WindowScope],
-    ) -> (Vec<(TabId, DocumentEdit)>, Vec<(TabId, FoldCommand)>) {
+    ) -> PendingEditorCommands {
         let document_edits = std::mem::take(&mut self.editor_state.document_edits);
         self.editor_state
             .editor_find
@@ -6083,11 +6104,9 @@ impl NativeApplication {
             self.failure_log
                 .warn(format!("native documentation code failed: {error:?}"));
         }
-        self.editor_state.editor_documentation.prepare_images(
-            &self.store,
-            &context,
-            &self.services,
-        );
+        self.editor_state
+            .editor_documentation
+            .prepare_images(&self.store, context, &self.services);
         if let Err(error) = self.editor_state.editor_completion.prepare_code(
             &mut self.store,
             &mut self.editor_state.editor_syntax,
@@ -6098,7 +6117,7 @@ impl NativeApplication {
         }
         self.editor_state
             .editor_completion
-            .prepare_images(&self.store, &context, &self.services);
+            .prepare_images(&self.store, context, &self.services);
         self.editor_state.peek_models.sweep(
             &mut self.store,
             &self.editor_state.editor_locations.preview_views(),
@@ -6683,7 +6702,8 @@ impl AppSurfaces<'_> {
                 let unicode_highlights = self.editor_state.unicode_highlight.display(self.store, document, body_tokens,
                     &self.editor_highlight_colors, ui.ctx(), Instant::now());
                 let detected_links = self.editor_state.links.display(self.store, view, body_tokens,
-                    (self.editor.appearance.foreground, self.editor_highlight_colors.active_link), &self.services.tasks, ui.ctx(), Instant::now());
+                    (self.editor.appearance.foreground, self.editor_highlight_colors.active_link),
+                    crate::editor_links::Runtime { tasks: &self.services.tasks, context: ui.ctx() }, Instant::now());
                 let Some((banner_action, unicode_choice)) = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
                     let mut banner_action = None;
                     if path.is_some() {
@@ -6797,8 +6817,10 @@ impl AppSurfaces<'_> {
                             ui,
                             self.store,
                             view,
-                            position.line,
-                            position.column,
+                            taide_native_ui::editor_surface::RevealPosition {
+                                line: position.line,
+                                column: position.column,
+                            },
                             &editor_presentation,
                             tokens,
                         )
@@ -7018,9 +7040,11 @@ impl AppSurfaces<'_> {
                                 .or_else(|| crate::editor_syntax::language_rules("plaintext")),
                         },
                         indent_configuration,
-                        self.document_edits,
-                        &mut edit_errors,
-                        &mut replaced_values,
+                        crate::command_dispatch::DocumentEditBuffers {
+                            pending: self.document_edits,
+                            errors: &mut edit_errors,
+                            replaced_values: &mut replaced_values,
+                        },
                         |store, command, context| {
                             if matches!(command, taide_native_editor::cursor_commands::CursorCommand::Expand | taide_native_editor::cursor_commands::CursorCommand::Shrink) {
                                 selection_range_consumer.queue(store, editor_project, view, selection_range_source,
@@ -7061,7 +7085,7 @@ impl AppSurfaces<'_> {
                 }
                 let before_find = self.store.documents().snapshot(document).map_err(editor_error)?.revision;
                 let mut find_keymap_index = 0;
-                let find_editor_focus = taide_native_ui::editor_find_widget::input(ui, find, self.find_history, self.store, view, &compiler, rules, |ui, event, composing| {
+                let find_editor_focus = taide_native_ui::editor_find_widget::input(ui, taide_native_ui::editor_find_widget::FindSession { find, history: self.find_history }, self.store, view, taide_native_ui::editor_find_widget::FindMatching { compiler: &compiler, rules }, |ui, event, composing| {
                     let index = crate::keymap::event_index(ui.ctx(), event, &mut find_keymap_index);
                     match self.terminal_views.route_find_keymap(
                         crate::keymap::Route {
@@ -7228,11 +7252,13 @@ impl AppSurfaces<'_> {
                             problems: Some(&mut problem_provider),
                             locations: Some(&mut location_provider),
                         },
-                        |_, _, _, _, _| false,
-                        Some((&mut rename_provider, self.find_appearance.into())),
-                        Some((&mut code_action_provider, self.editor_code_action_colors)),
-                        inlay_hints,
-                        code_lenses,
+                        taide_native_ui::editor_surface::EditorAdditions {
+                            rename: Some((&mut rename_provider, self.find_appearance.into())),
+                            code_actions: Some((&mut code_action_provider, self.editor_code_action_colors)),
+                            inlay_hints,
+                            code_lenses,
+                            ..taide_native_ui::editor_surface::EditorAdditions::new(|_, _, _, _, _| false)
+                        },
                         taide_native_ui::editor_surface::EditorBoundary {
                             instance: area.instance,
                             colors: area.colors,
@@ -7252,7 +7278,7 @@ impl AppSurfaces<'_> {
                 self.editor_markdown.prepare(&context, pane, editor_project, &latest, self.services);
                 let markdown_preview = taide_native_ui::error_boundary::catch_outside(&context, boundary, || {
                     let preview = self.editor_markdown.paint(parent_ui, pane, &owner, editor_project,
-                        &editor.appearance, self.editor_markdown_colors, self.locale);
+                        crate::editor_markdown::PreviewStyle { appearance: &editor.appearance, colors: self.editor_markdown_colors, locale: self.locale });
                     #[cfg(any(test, feature = "inspection"))]
                     taide_native_ui::error_boundary::paint_point_at(&context, MARKDOWN_PREVIEW_PAINT_POINT);
                     preview
@@ -7351,7 +7377,7 @@ impl AppSurfaces<'_> {
                             None
                         };
                         self.commands.push(HostCommand::Editor(match rich_copy {
-                            Some((text, html)) => Command::EditorRichCopy { request, text, html },
+                            Some((text, html)) => Command::EditorRichCopy { request: Box::new(request), text, html },
                             None => Command::EditorContextMenu(request),
                         }));
                     }
@@ -7373,7 +7399,7 @@ impl AppSurfaces<'_> {
                     }
                     #[cfg(any(test, feature = "inspection"))]
                     taide_native_ui::error_boundary::paint_point_at(&context, DECORATIONS_PAINT_POINT);
-                    let color_edit = self.editor_state.colors.paint(ui, self.store, view, &output.geometry, output.response.hovered(), picker_colors, now);
+                    let color_edit = self.editor_state.colors.paint(ui, self.store, crate::editor_colors::PaintedEditor { view, geometry: &output.geometry, hovered: output.response.hovered() }, picker_colors, now);
                     #[cfg(any(test, feature = "inspection"))]
                     taide_native_ui::error_boundary::paint_point_at(&context, COLOR_PICKER_PAINT_POINT);
                     self.editor_state.message.show(ui, self.store, view, &output.geometry, output.response.has_focus(), message_colors);

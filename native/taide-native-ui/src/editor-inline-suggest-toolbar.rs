@@ -130,7 +130,7 @@ fn injected_rect(geometry: &EditorGeometry, byte: usize, extends: bool) -> Optio
                 && text.model_bytes[index] == local
         });
     let first = injected.next()?;
-    let last = injected.last().unwrap_or(first);
+    let last = injected.next_back().unwrap_or(first);
     let origin = row.text_origin();
     let left = origin.x + row.galley.pos_from_cursor(CCursor::new(first)).left();
     let right = if extends {

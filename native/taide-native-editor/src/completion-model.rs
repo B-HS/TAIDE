@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use lsp_types::CompletionItemKind;
@@ -124,7 +125,7 @@ impl Model {
         });
         Ok(Self {
             identity: NEXT_IDENTITY
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
                     next.checked_add(1)
                 })
                 .expect("completion model identity space exhausted"),
@@ -255,7 +256,7 @@ impl Model {
                 });
             }
         }
-        ranked.sort_by(|left, right| right.score.value.cmp(&left.score.value));
+        ranked.sort_by_key(|candidate| Reverse(candidate.score.value));
         self.ranked = ranked;
         self.leading = Some(leading.to_owned());
         self.delta = delta;

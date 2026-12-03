@@ -104,6 +104,6 @@ const cases = Array.from(inputSet).flatMap((input) => {
 })
 await Bun.write(
     new URL('./json-format-oracle.rs', import.meta.url),
-    `const CASES: &[(&str, Option<std::ops::Range<usize>>, u32, bool, &str, bool, bool, &str, &str, &str)] = &[\n${cases.join('\n')}\n];\n`,
+    `type FormatCase = (\n    &'static str,\n    Option<std::ops::Range<usize>>,\n    u32,\n    bool,\n    &'static str,\n    bool,\n    bool,\n    &'static str,\n    &'static str,\n    &'static str,\n);\nconst CASES: &[FormatCase] = &[\n${cases.join('\n')}\n];\n`,
 )
 process.stdout.write(`${JSON.stringify({ inputs: inputSet.size, cases: cases.length, corrections })}\n`)

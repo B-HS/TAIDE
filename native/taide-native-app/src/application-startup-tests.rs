@@ -289,7 +289,6 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                 .snapshot(document)
                 .unwrap()
                 .rope
-                .to_string()
                 == TEXT.replace("method", "renamed")
         },
     );
@@ -350,8 +349,10 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
             project.clone(),
             &application.store,
             view,
-            taide_native_editor::symbol_locations::Kind::Definition,
-            taide_native_editor::symbol_locations::Mode::Peek,
+            crate::editor_locations::Lookup {
+                kind: taide_native_editor::symbol_locations::Kind::Definition,
+                mode: taide_native_editor::symbol_locations::Mode::Peek,
+            },
             available.clone(),
             None,
         )
@@ -471,7 +472,6 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                 .snapshot(peek_document)
                 .unwrap()
                 .rope
-                .to_string()
                 == TEXT.replace("method", "peekName")
         },
     );
@@ -619,7 +619,6 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                 .snapshot(peek_document)
                 .unwrap()
                 .rope
-                .to_string()
                 == TEXT.replace("method", "paletteName")
         },
     );
@@ -942,9 +941,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
                     .store
                     .documents()
                     .snapshot(peek_document)
-                    .is_ok_and(|snapshot| {
-                        snapshot.rope.to_string() == TEXT.replace("method", RESOURCE_NAME)
-                    })
+                    .is_ok_and(|snapshot| snapshot.rope == TEXT.replace("method", RESOURCE_NAME))
                 && std::fs::read_to_string(&closed_file)
                     .is_ok_and(|text| text == format!("{RESOURCE_NAME}\n"))
                 && std::fs::read_to_string(&moved_file).is_ok_and(|text| text == RESOURCE_NAME)
@@ -1283,7 +1280,6 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
                 .snapshot(document)
                 .unwrap()
                 .rope
-                .to_string()
                 == expected
         },
     );
@@ -1336,7 +1332,6 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
                 .snapshot(document)
                 .unwrap()
                 .rope
-                .to_string()
                 == expected
         },
     );
@@ -1416,7 +1411,6 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
                     .snapshot(document)
                     .unwrap()
                     .rope
-                    .to_string()
                     == expected
             });
             assert!(application.store.undo(document).unwrap());
@@ -1473,8 +1467,10 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
             project.clone(),
             &application.store,
             view,
-            taide_native_editor::symbol_locations::Kind::Definition,
-            taide_native_editor::symbol_locations::Mode::Peek,
+            crate::editor_locations::Lookup {
+                kind: taide_native_editor::symbol_locations::Kind::Definition,
+                mode: taide_native_editor::symbol_locations::Mode::Peek,
+            },
             providers.clone(),
             None,
         )
@@ -1652,7 +1648,6 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
                 .snapshot(peek_document)
                 .unwrap()
                 .rope
-                .to_string()
                 == format!("formatted:4:true:{peek_text}")
         },
     );
@@ -2376,7 +2371,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         labels.iter().filter(|text| **text == "method").count() >= 2,
         "labels={labels:?}"
     );
-    assert!(labels.iter().any(|text| *text == "current.rs"));
+    assert!(labels.contains(&"current.rs"));
     assert_eq!(
         application
             .store
@@ -3165,8 +3160,10 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             project.clone(),
             &application.store,
             view,
-            taide_native_editor::symbol_locations::Kind::Definition,
-            taide_native_editor::symbol_locations::Mode::Peek,
+            crate::editor_locations::Lookup {
+                kind: taide_native_editor::symbol_locations::Kind::Definition,
+                mode: taide_native_editor::symbol_locations::Mode::Peek,
+            },
             providers.clone(),
             None,
         )

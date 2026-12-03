@@ -183,7 +183,6 @@ fn 실제_본문_메뉴의_직렬_키와_클립보드는_문서_undo와_dirty를
             .snapshot(document)
             .unwrap()
             .rope
-            .to_string()
             == "  \u{1f600}method\nend"
     });
     menu_action(application, context, view, "Paste");
@@ -194,7 +193,6 @@ fn 실제_본문_메뉴의_직렬_키와_클립보드는_문서_undo와_dirty를
             .snapshot(document)
             .unwrap()
             .rope
-            .to_string()
             == TEXT
     });
     assert!(

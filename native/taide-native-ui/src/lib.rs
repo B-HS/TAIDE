@@ -1,4 +1,3 @@
-pub(crate) use egui;
 pub(crate) use web_time::Instant;
 
 #[path = "button-color-motion.rs"]

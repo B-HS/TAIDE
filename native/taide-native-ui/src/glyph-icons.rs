@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use super::egui::{self, Color32, ColorImage, Rect, TextureHandle, Ui};
+use egui::{self, Color32, ColorImage, Rect, TextureHandle, Ui};
 use resvg::{tiny_skia, usvg};
 use taide_model::error::{AppError, AppResult};
 use taide_model::layout::TabKind;

@@ -12,7 +12,8 @@ use taide_native_ui::editor_code_actions::{
 };
 use taide_native_ui::editor_message::Messages;
 use taide_native_ui::editor_surface::{
-    EditorAppearance, EditorOutput, EditorPresentation, EditorRequest, NativeEditor,
+    EditorAdditions, EditorAppearance, EditorOutput, EditorPresentation, EditorRequest,
+    NativeEditor,
 };
 
 const TEXT: &str = "first\nmethod(x)\nend";
@@ -129,7 +130,7 @@ impl Fixture {
         .unwrap();
         let tab = TabId::new();
         let document = store
-            .open_untitled(tab.clone(), TEXT.into(), "rust".into())
+            .open_untitled(tab.clone(), TEXT, "rust".into())
             .unwrap();
         let view = store
             .attach_view(
@@ -190,7 +191,7 @@ impl Fixture {
 
     fn frame(&mut self, events: Vec<Event>, expected: &str) -> EditorOutput {
         let before = self.store.documents().snapshot(self.document).unwrap();
-        let unchanged = before.rope.to_string() == expected;
+        let unchanged = before.rope == expected;
         self.time += FRAME_STEP;
         let mut rendered = None;
         let presentation = EditorPresentation::default();
@@ -209,7 +210,7 @@ impl Fixture {
                 self.messages.close_on_escape(ui, self.view, self.body);
                 rendered = Some(
                     self.editor
-                        .show_request_with_code_actions(
+                        .show_request_with_additions(
                             ui,
                             &mut self.store,
                             self.view,
@@ -233,9 +234,10 @@ impl Fixture {
                                 completion_commands: &[],
                                 syntax_folds: None,
                             },
-                            |_, _, _, _, _| false,
-                            None,
-                            Some((&mut self.actions, COLORS)),
+                            EditorAdditions {
+                                code_actions: Some((&mut self.actions, COLORS)),
+                                ..EditorAdditions::new(|_, _, _, _, _| false)
+                            },
                         )
                         .unwrap(),
                 );

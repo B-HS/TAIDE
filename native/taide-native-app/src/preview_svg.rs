@@ -27,7 +27,7 @@ pub(crate) fn decode(bytes: &[u8], max_side: usize) -> AppResult<Raster> {
             resolve_string: Box::new(|_, _| None),
             resolve_data: Box::new(|mime, data, options| {
                 embedded_encoded
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                         used.checked_add(data.len()).filter(|total| {
                             *total as u64 <= taide_model::file::READ_ONLY_FILE_BYTES
                         })
@@ -49,7 +49,7 @@ pub(crate) fn decode(bytes: &[u8], max_side: usize) -> AppResult<Raster> {
                     }
                     Err(_) if matches!(mime, "image/svg+xml" | "text/plain") => {
                         let depth = embedded_depth
-                            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |depth| {
+                            .try_update(Ordering::Relaxed, Ordering::Relaxed, |depth| {
                                 depth.checked_add(1).filter(|next| *next <= MAX_SVG_DEPTH)
                             })
                             .ok()?
@@ -68,7 +68,7 @@ pub(crate) fn decode(bytes: &[u8], max_side: usize) -> AppResult<Raster> {
                 };
                 let bytes = rgba_bytes(dimensions, max_side).ok()?;
                 embedded_bytes
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                         used.checked_add(bytes)
                             .filter(|total| *total <= MAX_RGBA_BYTES)
                     })

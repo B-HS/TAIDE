@@ -129,6 +129,6 @@ for (const input of new Set(PATTERNS.flatMap((patterns) => patterns))) {
 }
 await Bun.write(
     new URL('./json-schema-associations-oracle.rs', import.meta.url),
-    `const ASSOCIATION_CASES: &[(&[&str], Option<&str>, &str, bool, &[&str])] = &[\n${associationCases.join('\n')}\n];\nconst GLOB_CASES: &[(&str, &str, bool)] = &[\n${globCases.join('\n')}\n];\n`,
+    `type AssociationCase = (\n    &'static [&'static str],\n    Option<&'static str>,\n    &'static str,\n    bool,\n    &'static [&'static str],\n);\nconst ASSOCIATION_CASES: &[AssociationCase] = &[\n${associationCases.join('\n')}\n];\nconst GLOB_CASES: &[(&str, &str, bool)] = &[\n${globCases.join('\n')}\n];\n`,
 )
 process.stdout.write(`${JSON.stringify({ associations: associationCases.length, globSources: globCases.length, corrections: 0 })}\n`)

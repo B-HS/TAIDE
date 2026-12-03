@@ -1,4 +1,11 @@
-const CASES: &[(&str, &[(&str, &str)], bool, &str, &str)] = &[
+type GraphCase = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    bool,
+    &'static str,
+    &'static str,
+);
+const CASES: &[GraphCase] = &[
     (
         "https://schema.example/root.json",
         &[],

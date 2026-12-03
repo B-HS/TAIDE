@@ -795,7 +795,7 @@ fn 실제_ai_inline은_주입된_응답을_표시하고_수락전_디스크와_�
                 .store
                 .documents()
                 .snapshot(document)
-                .is_ok_and(|snapshot| snapshot.rope.to_string() == format!("{ORIGINAL};"))
+                .is_ok_and(|snapshot| snapshot.rope == format!("{ORIGINAL};"))
     });
     let deadline = Instant::now() + PAINT_DEADLINE;
     loop {

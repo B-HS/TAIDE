@@ -16,8 +16,7 @@ const ROW_BYTES: usize =
 
 fn span(node: NodeRef<'_>, attribute: &str, maximum: usize) -> Option<usize> {
     let value = node.attr(attribute)?;
-    let value = value
-        .trim_start_matches(|character| matches!(character, '\t' | '\n' | '\u{c}' | '\r' | ' '));
+    let value = value.trim_start_matches(['\t', '\n', '\u{c}', '\r', ' ']);
     let value = value.strip_prefix('+').unwrap_or(value);
     let length = value.bytes().take_while(u8::is_ascii_digit).count();
     if length == 0 {

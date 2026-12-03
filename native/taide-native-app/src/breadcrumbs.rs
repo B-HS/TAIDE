@@ -13,7 +13,7 @@ use taide_native_editor::document::{DocumentId, DocumentKey, DocumentSnapshot};
 use taide_native_ui::command_palette::SymbolIndex;
 
 use crate::{
-    breadcrumb_menu::{Entry, Menu, Target},
+    breadcrumb_menu::{Entry, Menu, Target, Trigger},
     navigation_icons::{Icon, Icons},
     symbol_navigation::{Tree, direct_children, path_segments},
     symbol_outline::Appearance,
@@ -296,10 +296,12 @@ impl Bar {
                     let menu = self.menus.entry(menu_id).or_default();
                     let shown = menu.show(
                         ui,
-                        menu_id,
-                        &path.label,
-                        index + 1 == paths.len() && chain.is_empty(),
-                        true,
+                        Trigger {
+                            id: menu_id,
+                            label: &path.label,
+                            emphasized: index + 1 == paths.len() && chain.is_empty(),
+                            interactive: true,
+                        },
                         entries,
                         keyboard,
                         locale,
@@ -339,10 +341,12 @@ impl Bar {
                         let menu = self.menus.entry(menu_id).or_default();
                         let shown = menu.show(
                             ui,
-                            menu_id,
-                            &symbols[*index].name,
-                            level + 1 == chain.len(),
-                            siblings.len() > 1,
+                            Trigger {
+                                id: menu_id,
+                                label: &symbols[*index].name,
+                                emphasized: level + 1 == chain.len(),
+                                interactive: siblings.len() > 1,
+                            },
                             entries,
                             keyboard,
                             locale,

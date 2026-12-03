@@ -5,7 +5,9 @@ use egui::accesskit::Role;
 use egui::{Id, Rect, Ui};
 use taide_native_editor::documentation::{Alignment, Block, Inline, TableLayout};
 
-use super::{CELL_BORDER, CELL_PADDING, FONT_SIZE, LINE_HEIGHT, cell_widths, inline_contents};
+use super::{
+    CELL_BORDER, CELL_PADDING, FONT_SIZE, InlineText, LINE_HEIGHT, cell_widths, inline_contents,
+};
 use crate::editor_markup::{Colors, Provider, TextWeight};
 use crate::editor_surface::EditorAppearance;
 
@@ -155,18 +157,30 @@ fn block_image_metrics(
     }
 }
 
-fn contents(
-    ui: &mut Ui,
+struct Cell<'a> {
     id: Id,
     rect: Rect,
-    values: &[Inline],
-    blocks: Option<&[Block]>,
+    values: &'a [Inline],
+    blocks: Option<&'a [Block]>,
     alignment: Alignment,
+    margin: egui::Margin,
+    measured: bool,
+}
+
+fn contents(
+    ui: &mut Ui,
+    Cell {
+        id,
+        rect,
+        values,
+        blocks,
+        alignment,
+        margin,
+        measured,
+    }: Cell<'_>,
     appearance: &EditorAppearance,
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
-    margin: egui::Margin,
-    measured: bool,
 ) -> f32 {
     let padding = f32::from(CELL_PADDING.left) + f32::from(CELL_PADDING.right);
     let (_, preferred) = cell_sizes(ui, values, blocks, appearance, provider);
@@ -217,9 +231,11 @@ fn contents(
                 appearance,
                 colors,
                 provider,
-                FONT_SIZE,
-                LINE_HEIGHT,
-                TextWeight::Normal,
+                InlineText {
+                    size: FONT_SIZE,
+                    line_height: LINE_HEIGHT,
+                    weight: TextWeight::Normal,
+                },
             );
         });
     output.response.rect.height()
@@ -376,16 +392,18 @@ pub(super) fn show(
                 let rect = Rect::from_min_size(origin, egui::vec2(width, f32::INFINITY));
                 let height = contents(
                     ui,
-                    owner.with(("measure", row_index, index)),
-                    rect,
-                    values,
-                    cell.blocks.as_deref(),
-                    cell.alignment,
+                    Cell {
+                        id: owner.with(("measure", row_index, index)),
+                        rect,
+                        values,
+                        blocks: cell.blocks.as_deref(),
+                        alignment: cell.alignment,
+                        margin: CELL_PADDING,
+                        measured: true,
+                    },
                     appearance,
                     colors,
                     provider,
-                    CELL_PADDING,
-                    true,
                 );
                 if cell.row_span == 1 {
                     heights[row_index] = heights[row_index].max(height)
@@ -412,16 +430,18 @@ pub(super) fn show(
         } else {
             contents(
                 ui,
-                owner.with("caption-measure"),
-                Rect::from_min_size(origin, egui::vec2(width, f32::INFINITY)),
-                &layout.caption,
-                layout.caption_blocks.as_deref(),
-                Alignment::Center,
+                Cell {
+                    id: owner.with("caption-measure"),
+                    rect: Rect::from_min_size(origin, egui::vec2(width, f32::INFINITY)),
+                    values: &layout.caption,
+                    blocks: layout.caption_blocks.as_deref(),
+                    alignment: Alignment::Center,
+                    margin: egui::Margin::ZERO,
+                    measured: true,
+                },
                 appearance,
                 colors,
                 provider,
-                egui::Margin::ZERO,
-                true,
             )
         };
         let geometry = Arc::new(Geometry {
@@ -440,16 +460,18 @@ pub(super) fn show(
     if !layout.caption.is_empty() || layout.caption_blocks.is_some() {
         contents(
             ui,
-            owner.with("caption"),
-            Rect::from_min_size(origin, egui::vec2(width, geometry.caption_height)),
-            &layout.caption,
-            layout.caption_blocks.as_deref(),
-            Alignment::Center,
+            Cell {
+                id: owner.with("caption"),
+                rect: Rect::from_min_size(origin, egui::vec2(width, geometry.caption_height)),
+                values: &layout.caption,
+                blocks: layout.caption_blocks.as_deref(),
+                alignment: Alignment::Center,
+                margin: egui::Margin::ZERO,
+                measured: false,
+            },
             appearance,
             colors,
             provider,
-            egui::Margin::ZERO,
-            false,
         );
     }
     let origin = origin + egui::vec2(0.0, geometry.caption_height);
@@ -504,16 +526,18 @@ pub(super) fn show(
                 });
             contents(
                 &mut cell_ui,
-                owner.with(("contents", row_index, index)),
-                content_rect,
-                values,
-                cell.blocks.as_deref(),
-                cell.alignment,
+                Cell {
+                    id: owner.with(("contents", row_index, index)),
+                    rect: content_rect,
+                    values,
+                    blocks: cell.blocks.as_deref(),
+                    alignment: cell.alignment,
+                    margin: CELL_PADDING,
+                    measured: false,
+                },
                 appearance,
                 colors,
                 provider,
-                CELL_PADDING,
-                false,
             );
             for y in [rect.top(), rect.bottom()] {
                 horizontal_edges

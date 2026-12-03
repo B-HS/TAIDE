@@ -75,9 +75,7 @@ async fn json_저장_포맷은_최신_문서와_편집기_작업_슬롯을_공�
         .state
         .begin(
             &fixture.store,
-            fixture.project.clone(),
-            fixture.source,
-            fixture.owner,
+            fixture.target(),
             Command::Document,
             IndentOptions {
                 tab_size: INDENT_SIZE,
@@ -102,8 +100,11 @@ async fn json_저장_포맷은_최신_문서와_편집기_작업_슬롯을_공�
                 editor = Some(result);
             }
             assert!(fixture.state.active_builtin.load(Ordering::Acquire) <= MAX_BUILTIN_ACTIVE);
-            if saved.is_some() && editor.is_some() && tasks.tracked_count() == 0 {
-                return (saved.unwrap(), editor.unwrap());
+            match (saved, editor) {
+                (Some(saved), Some(editor)) if tasks.tracked_count() == 0 => {
+                    return (saved, editor);
+                }
+                waiting => (saved, editor) = waiting,
             }
             tokio::task::yield_now().await;
         }
@@ -175,9 +176,7 @@ async fn json의_같은_줄_다중_선택은_중복_편집_없이_함께_포맷�
         .state
         .begin(
             &fixture.store,
-            fixture.project.clone(),
-            fixture.source,
-            fixture.owner,
+            fixture.target(),
             Command::Selection,
             IndentOptions {
                 tab_size: INDENT_SIZE,
@@ -262,9 +261,7 @@ async fn json_내장_문서_포맷은_현재_옵션과_peek의_독립_undo를_�
         .state
         .begin(
             &fixture.store,
-            fixture.project.clone(),
-            fixture.source,
-            fixture.owner,
+            fixture.target(),
             Command::Document,
             IndentOptions {
                 tab_size: INDENT_SIZE,
@@ -348,9 +345,7 @@ async fn json_포맷의_붙여넣기와_늦은_응답은_타입_공급과_편집
         .state
         .begin_automatic(
             &fixture.store,
-            fixture.project.clone(),
-            fixture.source,
-            fixture.owner,
+            fixture.target(),
             &input,
             IndentOptions {
                 tab_size: INDENT_SIZE,
@@ -404,9 +399,7 @@ async fn json_포맷의_붙여넣기와_늦은_응답은_타입_공급과_편집
             .state
             .begin_automatic(
                 &fixture.store,
-                fixture.project.clone(),
-                fixture.source,
-                fixture.owner,
+                fixture.target(),
                 &input,
                 IndentOptions {
                     tab_size: INDENT_SIZE,
@@ -441,9 +434,7 @@ fn 포맷은_주_커서가_같아도_선택_범위가_바뀌면_취소한다() {
                 .state
                 .begin_automatic(
                     &fixture.store,
-                    fixture.project.clone(),
-                    fixture.source,
-                    fixture.owner,
+                    fixture.target(),
                     &input,
                     IndentOptions {
                         tab_size: INDENT_SIZE,
@@ -498,9 +489,7 @@ fn 자동_포맷은_입력과_현재_위치_범위_설정을_보존하고_입력
         .state
         .begin_automatic(
             &fixture.store,
-            fixture.project.clone(),
-            fixture.source,
-            fixture.owner,
+            fixture.target(),
             &input,
             IndentOptions {
                 tab_size: INDENT_SIZE,
@@ -563,9 +552,7 @@ fn 자동_포맷은_입력과_현재_위치_범위_설정을_보존하고_입력
         .state
         .begin_automatic(
             &fixture.store,
-            fixture.project.clone(),
-            fixture.source,
-            fixture.owner,
+            fixture.target(),
             &paste,
             IndentOptions {
                 tab_size: INDENT_SIZE,
@@ -593,9 +580,7 @@ fn 자동_포맷은_입력과_현재_위치_범위_설정을_보존하고_입력
             .state
             .begin_automatic(
                 &fixture.store,
-                fixture.project.clone(),
-                fixture.source,
-                fixture.owner,
+                fixture.target(),
                 &input,
                 IndentOptions {
                     tab_size: INDENT_SIZE,
@@ -698,12 +683,18 @@ impl Fixture {
         HashSet::from([self.provider])
     }
 
+    fn target(&self) -> Target {
+        Target {
+            project: self.project.clone(),
+            source: self.source,
+            owner: self.owner,
+        }
+    }
+
     fn begin(&mut self) -> Result<Option<Request>, EditorError> {
         self.state.begin(
             &self.store,
-            self.project.clone(),
-            self.source,
-            self.owner,
+            self.target(),
             Command::Document,
             IndentOptions {
                 tab_size: INDENT_SIZE,

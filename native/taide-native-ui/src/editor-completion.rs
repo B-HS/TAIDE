@@ -13,9 +13,8 @@ use taide_native_editor::documentation::RichDocument;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 
-use crate::editor_geometry::EditorGeometry;
 use crate::editor_markup;
-use crate::editor_surface::EditorAppearance;
+use crate::editor_surface::{EditorAppearance, WidgetFrame};
 
 const QUICK_DELAY: f64 = 0.010;
 const LOADING_DELAY: f64 = 0.050;
@@ -308,6 +307,26 @@ struct Resize {
     height: bool,
 }
 
+pub(crate) struct InputEvent<'a> {
+    pub event: &'a Event,
+    pub index: usize,
+    pub composing: bool,
+}
+
+struct ListResize {
+    id: Id,
+    key: Id,
+    rect: Rect,
+    size: Vec2,
+    stored: Option<Vec2>,
+    default_size: Vec2,
+    minimum: Vec2,
+    maximum: Vec2,
+    above: bool,
+    row_height: f32,
+    color: Color32,
+}
+
 #[derive(Clone, Copy)]
 struct DetailsLayout {
     rect: Rect,
@@ -557,17 +576,19 @@ impl State {
     fn resize(
         &mut self,
         ui: &Ui,
-        id: Id,
-        key: Id,
-        rect: Rect,
-        size: Vec2,
-        stored: Option<Vec2>,
-        default_size: Vec2,
-        minimum: Vec2,
-        maximum: Vec2,
-        above: bool,
-        row_height: f32,
-        color: Color32,
+        ListResize {
+            id,
+            key,
+            rect,
+            size,
+            stored,
+            default_size,
+            minimum,
+            maximum,
+            above,
+            row_height,
+            color,
+        }: ListResize,
         ranked: &[usize],
         widget: &Widget,
         appearance: &EditorAppearance,
@@ -1157,9 +1178,11 @@ impl State {
         view: ViewId,
         body: Id,
         provider: &mut dyn Provider,
-        event: &Event,
-        index: usize,
-        composing: bool,
+        InputEvent {
+            event,
+            index,
+            composing,
+        }: InputEvent<'_>,
     ) -> Result<bool, EditorError> {
         if matches!(event, Event::Text(_))
             && self
@@ -1321,10 +1344,12 @@ impl State {
     pub(crate) fn paint(
         &mut self,
         ui: &Ui,
-        store: &EditorStore,
-        view: ViewId,
-        body: Id,
-        geometry: &EditorGeometry,
+        WidgetFrame {
+            store,
+            view,
+            editor: body,
+            geometry,
+        }: WidgetFrame<'_>,
         appearance: &EditorAppearance,
         colors: Colors,
         provider: &mut dyn Provider,
@@ -1619,7 +1644,7 @@ impl State {
                                             - appearance.font.size * DETAIL_MARGIN_EM;
                                         if space > ICON_WIDTH {
                                             let mut job = egui::text::LayoutJob::simple_singleline(
-                                                detail.replace('\r', "").replace('\n', ""),
+                                                detail.replace(['\r', '\n'], ""),
                                                 egui::FontId::new(
                                                     appearance.font.size * DETAIL_FONT_SCALE,
                                                     appearance.font.family.clone(),
@@ -1689,26 +1714,28 @@ impl State {
                             });
                         self.scroll = result.state.offset.y;
                     });
-                if !empty {
-                    if self.resize(
+                if !empty
+                    && self.resize(
                         ui,
-                        list_id,
-                        key,
-                        frame.response.rect,
-                        size,
-                        stored,
-                        default_size,
-                        minimum,
-                        maximum,
-                        above,
-                        row_height,
-                        colors.resize,
+                        ListResize {
+                            id: list_id,
+                            key,
+                            rect: frame.response.rect,
+                            size,
+                            stored,
+                            default_size,
+                            minimum,
+                            maximum,
+                            above,
+                            row_height,
+                            color: colors.resize,
+                        },
                         &ranked,
                         &widget,
                         appearance,
-                    ) {
-                        clicked = None;
-                    }
+                    )
+                {
+                    clicked = None;
                 }
             });
         self.geometry.list = Some(output.response.rect);

@@ -83,7 +83,10 @@ const cases = INPUTS.flatMap((line) => {
     )
 })
 const output = new URL('./emmet-extraction-oracle.rs', import.meta.url)
-await Bun.write(output, `const CASES: &[(&str, &str, usize, Option<(&str, usize, usize)>)] = &[\n${cases.join('\n')}\n];\n`)
+await Bun.write(
+    output,
+    `type ExtractionCase = (&'static str, &'static str, usize, Option<(&'static str, usize, usize)>);\nconst CASES: &[ExtractionCase] = &[\n${cases.join('\n')}\n];\n`,
+)
 const formatted = Bun.spawnSync(['rustfmt', '--edition', '2024', fileURLToPath(output)])
 if (formatted.exitCode !== 0) throw new Error('Emmet oracle formatting failed')
 console.info(JSON.stringify({ engine: 'emmet@2.4.11', inputs: INPUTS.length, cases: cases.length }))

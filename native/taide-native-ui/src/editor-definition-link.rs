@@ -39,6 +39,25 @@ pub(crate) struct Hovered {
     sticky: bool,
 }
 
+pub(crate) struct InputOptions<'a> {
+    pub rect: Rect,
+    pub word_wrap: bool,
+    pub peek: Option<&'a str>,
+}
+
+pub(crate) struct Pointer<'a> {
+    pub geometry: &'a EditorGeometry,
+    pub sticky: &'a StickyState,
+    pub response: &'a egui::Response,
+}
+
+pub(crate) struct PaintOptions {
+    pub word_wrap: bool,
+    pub peek: Option<String>,
+    pub color: egui::Color32,
+    pub hovered: Hovered,
+}
+
 fn triggered(context: &Context, modifiers: Modifiers) -> bool {
     if context.os().is_mac() {
         modifiers.mac_cmd
@@ -63,9 +82,11 @@ impl State {
         ui: &Ui,
         store: &mut EditorStore,
         view: ViewId,
-        rect: Rect,
-        word_wrap: bool,
-        peek: Option<&str>,
+        InputOptions {
+            rect,
+            word_wrap,
+            peek,
+        }: InputOptions<'_>,
         provider: &mut Option<&mut dyn Provider>,
     ) -> Result<bool, EditorError> {
         let current = store.views().get(view).ok_or(EditorError::NotFound)?;
@@ -180,9 +201,11 @@ impl State {
         ui: &Ui,
         store: &mut EditorStore,
         view: ViewId,
-        geometry: &EditorGeometry,
-        sticky: &StickyState,
-        response: &egui::Response,
+        Pointer {
+            geometry,
+            sticky,
+            response,
+        }: Pointer<'_>,
         provider: &mut Option<&mut dyn Provider>,
     ) -> Result<Hovered, EditorError> {
         let current = store.views().get(view).ok_or(EditorError::NotFound)?;
@@ -236,14 +259,18 @@ impl State {
         ui: &Ui,
         store: &EditorStore,
         view: ViewId,
-        geometry: &EditorGeometry,
-        sticky: &StickyState,
-        response: &egui::Response,
-        word_wrap: bool,
-        peek: Option<String>,
+        Pointer {
+            geometry,
+            sticky,
+            response,
+        }: Pointer<'_>,
+        PaintOptions {
+            word_wrap,
+            peek,
+            color,
+            hovered,
+        }: PaintOptions,
         provider: &mut Option<&mut dyn Provider>,
-        color: egui::Color32,
-        hovered: Hovered,
     ) -> Result<(), EditorError> {
         let current = store.views().get(view).ok_or(EditorError::NotFound)?;
         let document = store.documents().snapshot(current.document)?;

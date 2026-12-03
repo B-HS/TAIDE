@@ -281,50 +281,44 @@ impl Evaluator<'_> {
                 });
             }
         }
-        if let Some(required) = self.field(frame.schema, "required")? {
-            if let Some(Value::Array(required)) = self.schema.get(required) {
-                for &name in required {
-                    let Some(Value::String(name)) = self.schema.get(name) else {
-                        return Err(EditorError::InvalidBoundary);
-                    };
-                    self.spend(name.len() + frame.properties.len() + 1)?;
-                    if !frame
-                        .properties
-                        .iter()
-                        .any(|property| property.name == *name && property.value.is_some())
-                    {
-                        let parent_key = self.document.nodes[frame.node]
-                            .parent
-                            .and_then(|parent| self.document.nodes.get(parent))
-                            .filter(|parent| parent.kind == Kind::Property)
-                            .and_then(|parent| parent.children.first())
-                            .copied();
-                        let message = self.text("Missing property \"", name, "\".")?;
-                        self.problem(
-                            frame,
-                            parent_key.unwrap_or(frame.node),
-                            message,
-                            parent_key.is_none(),
-                        )?;
-                    }
+        if let Some(required) = self.field(frame.schema, "required")?
+            && let Some(Value::Array(required)) = self.schema.get(required)
+        {
+            for &name in required {
+                let Some(Value::String(name)) = self.schema.get(name) else {
+                    return Err(EditorError::InvalidBoundary);
+                };
+                self.spend(name.len() + frame.properties.len() + 1)?;
+                if !frame
+                    .properties
+                    .iter()
+                    .any(|property| property.name == *name && property.value.is_some())
+                {
+                    let parent_key = self.document.nodes[frame.node]
+                        .parent
+                        .and_then(|parent| self.document.nodes.get(parent))
+                        .filter(|parent| parent.kind == Kind::Property)
+                        .and_then(|parent| parent.children.first())
+                        .copied();
+                    let message = self.text("Missing property \"", name, "\".")?;
+                    self.problem(
+                        frame,
+                        parent_key.unwrap_or(frame.node),
+                        message,
+                        parent_key.is_none(),
+                    )?;
                 }
             }
         }
         let mut operations = Vec::new();
-        if let Some(properties) = self.field(frame.schema, "properties")? {
-            if let Some(Value::Object(properties)) = self.schema.get(properties) {
-                if properties.len() > self.remaining {
-                    return Err(EditorError::Capacity);
-                }
-                for property in properties {
-                    self.process_property(
-                        frame,
-                        &property.key,
-                        property.value,
-                        &mut operations,
-                        true,
-                    )?;
-                }
+        if let Some(properties) = self.field(frame.schema, "properties")?
+            && let Some(Value::Object(properties)) = self.schema.get(properties)
+        {
+            if properties.len() > self.remaining {
+                return Err(EditorError::Capacity);
+            }
+            for property in properties {
+                self.process_property(frame, &property.key, property.value, &mut operations, true)?;
             }
         }
         operations.push(Operation::PatternProperties(0));

@@ -188,6 +188,7 @@ fn 문제_현재파일_이동은_읽기전용_접기_다중선택과_독립뷰_�
     let mut fixture = Fixture::new(true);
     let source = fixture.source;
     let before = fixture.store.views().get(source).unwrap().clone();
+    let fold = 0..11;
     fixture
         .store
         .set_view_state(
@@ -200,7 +201,7 @@ fn 문제_현재파일_이동은_읽기전용_접기_다중선택과_독립뷰_�
                 ],
             },
             before.scroll,
-            vec![0..11],
+            vec![fold],
         )
         .unwrap();
     fixture.execute(source, Command::Next);

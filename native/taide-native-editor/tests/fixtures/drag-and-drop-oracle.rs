@@ -1,4 +1,12 @@
-const DRAG_AND_DROP_CASES: &[(&str, (usize, usize), usize, bool, &str, (usize, usize))] = &[
+type DragAndDropCase = (
+    &'static str,
+    (usize, usize),
+    usize,
+    bool,
+    &'static str,
+    (usize, usize),
+);
+const DRAG_AND_DROP_CASES: &[DragAndDropCase] = &[
     ("abc def\nghi jkl\nmno pqr", (4, 7), 1, false, "adefbc \nghi jkl\nmno pqr", (1, 4)),
     ("abc def\nghi jkl\nmno pqr", (4, 7), 0, false, "defabc \nghi jkl\nmno pqr", (0, 3)),
     ("abc def\nghi jkl\nmno pqr", (4, 7), 10, false, "abc \nghdefi jkl\nmno pqr", (7, 10)),

@@ -359,7 +359,7 @@ impl Output {
                     .name
                     .as_deref()
                     .filter(|attribute| attribute.eq_ignore_ascii_case(name))
-                    .and_then(|_| attribute.value.as_deref())
+                    .and(attribute.value.as_deref())
             }) {
                 self.literal(prefix)?;
                 self.tokens(values)?;

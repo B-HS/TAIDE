@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::egui::{
-    self, Color32, Context, Event, FontId, Id, Pos2, Rect, Response, Stroke, ViewportId,
-};
+use egui::{self, Color32, Context, Event, FontId, Id, Pos2, Rect, Response, Stroke, ViewportId};
 use taide_model::{error::AppResult, theme::ResolvedTheme};
 
 #[path = "tooltip-placement.rs"]

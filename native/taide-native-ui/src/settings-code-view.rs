@@ -85,11 +85,13 @@ impl State {
         ui: &mut Ui,
         section: Section,
         settings: &Settings,
-        locale: &ResolvedLocale,
-        appearance: &super::Appearance,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        }: ViewContext<'_>,
         resources: &Resources,
         font_previews: &mut crate::font_preview::Previews,
-        output: &mut Output,
     ) {
         ui.scope(|ui| {
             ui.visuals_mut().extreme_bg_color = appearance.code.input_background;
@@ -110,10 +112,12 @@ impl State {
                     Font::Terminal,
                     settings,
                     resources,
-                    locale,
-                    appearance,
+                    ViewContext {
+                        locale,
+                        appearance,
+                        output,
+                    },
                     font_previews,
-                    output,
                 );
                 text_field(
                     ui,
@@ -170,10 +174,12 @@ impl State {
                 Font::Editor,
                 settings,
                 resources,
-                locale,
-                appearance,
+                ViewContext {
+                    locale,
+                    appearance,
+                    output,
+                },
                 font_previews,
-                output,
             );
             for field in [
                 CodeSwitch::FormatOnSave,
@@ -363,9 +369,11 @@ fn text_field(
         placeholder,
         field.value(settings),
         draft,
-        locale,
-        appearance,
-        output,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        },
     )
     .lost_focus()
     {
@@ -379,9 +387,11 @@ pub(crate) fn labeled_text(
     placeholder: String,
     stored: String,
     draft: &mut TextDraft,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
-    _output: &mut Output,
+    ViewContext {
+        locale,
+        appearance,
+        output: _output,
+    }: ViewContext<'_>,
 ) -> egui::Response {
     draft.sync(stored.clone());
     ui.push_id(label_key, |ui| {
@@ -550,6 +560,17 @@ pub(crate) struct Picker {
     pub(crate) is_placeholder: bool,
 }
 
+pub(crate) struct PickerRequest<'a, T> {
+    pub(crate) label_key: &'static str,
+    pub(crate) active_text: &'a str,
+    pub(crate) active: &'a T,
+    pub(crate) choices: &'a [Choice<T>],
+    pub(crate) active_font: Option<&'a str>,
+    pub(crate) font_previews: Option<&'a mut crate::font_preview::Previews>,
+    pub(crate) searchable: bool,
+    pub(crate) align: egui::emath::RectAlign,
+}
+
 impl Drop for Picker {
     fn drop(&mut self) {
         self.clear_layer();
@@ -567,17 +588,21 @@ impl Picker {
     pub(crate) fn show<T: Clone + PartialEq>(
         &mut self,
         ui: &mut Ui,
-        label_key: &'static str,
-        active_text: &str,
-        active: &T,
-        choices: &[Choice<T>],
-        active_font: Option<&str>,
-        mut font_previews: Option<&mut crate::font_preview::Previews>,
-        searchable: bool,
-        align: egui::emath::RectAlign,
-        locale: &ResolvedLocale,
-        appearance: &super::Appearance,
-        _output: &mut Output,
+        PickerRequest {
+            label_key,
+            active_text,
+            active,
+            choices,
+            active_font,
+            mut font_previews,
+            searchable,
+            align,
+        }: PickerRequest<'_, T>,
+        ViewContext {
+            locale,
+            appearance,
+            output: _output,
+        }: ViewContext<'_>,
     ) -> Option<T> {
         let id = ui.make_persistent_id((label_key, "picker"));
         let popup_area = id.with(("popup", ui.ctx().viewport_id()));
@@ -1047,10 +1072,10 @@ impl Picker {
                                     });
                                 }
                             }
-                            if let Some(list) = list_id {
-                                if let Some(response) = ui.ctx().read_response(list) {
-                                    bounds.push((list, response.rect));
-                                }
+                            if let Some(list) = list_id
+                                && let Some(response) = ui.ctx().read_response(list)
+                            {
+                                bounds.push((list, response.rect));
                             }
                             let dialog = ui.response();
                             dialog.widget_info(|| {
@@ -1201,10 +1226,12 @@ impl FontPicker {
         field: Font,
         settings: &Settings,
         resources: &Resources,
-        locale: &ResolvedLocale,
-        appearance: &super::Appearance,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        }: ViewContext<'_>,
         font_previews: &mut crate::font_preview::Previews,
-        output: &mut Output,
     ) {
         let Some(fonts) = resources.fonts() else {
             hint(ui, "settings.loading", locale, appearance);
@@ -1279,17 +1306,21 @@ impl FontPicker {
                     .unwrap_or_else(|| message(locale, "settings.fontFamilySystemDefault", &[]));
                 if let Some(value) = self.picker.show(
                     ui,
-                    field.label(),
-                    &display,
-                    &active,
-                    &choices,
-                    active.as_deref(),
-                    Some(font_previews),
-                    true,
-                    egui::emath::RectAlign::BOTTOM_START,
-                    locale,
-                    appearance,
-                    output,
+                    PickerRequest {
+                        label_key: field.label(),
+                        active_text: &display,
+                        active: &active,
+                        choices: &choices,
+                        active_font: active.as_deref(),
+                        font_previews: Some(font_previews),
+                        searchable: true,
+                        align: egui::emath::RectAlign::BOTTOM_START,
+                    },
+                    ViewContext {
+                        locale,
+                        appearance,
+                        output,
+                    },
                 ) {
                     output
                         .changes
@@ -1365,17 +1396,21 @@ fn option(
                         .collect::<Vec<_>>();
                     if let Some(value) = picker.show(
                         ui,
-                        current.label(),
-                        &message(locale, current.option_label(), &[]),
-                        &current,
-                        &choices,
-                        None,
-                        None,
-                        false,
-                        egui::emath::RectAlign::BOTTOM_END,
-                        locale,
-                        appearance,
-                        output,
+                        PickerRequest {
+                            label_key: current.label(),
+                            active_text: &message(locale, current.option_label(), &[]),
+                            active: &current,
+                            choices: &choices,
+                            active_font: None,
+                            font_previews: None,
+                            searchable: false,
+                            align: egui::emath::RectAlign::BOTTOM_END,
+                        },
+                        ViewContext {
+                            locale,
+                            appearance,
+                            output,
+                        },
                     ) {
                         output
                             .changes

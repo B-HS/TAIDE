@@ -772,6 +772,12 @@ struct EventOrder {
     index: usize,
 }
 
+struct PointerInput {
+    position: egui::Pos2,
+    modifiers: egui::Modifiers,
+    is_pointer_down: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum WirePhase {
     InitialFocusLoss,
@@ -1954,10 +1960,12 @@ impl Views {
         context: &egui::Context,
         viewport: egui::ViewportId,
         order: EventOrder,
-        position: egui::Pos2,
         event: &Event,
-        modifiers: egui::Modifiers,
-        is_pointer_down: bool,
+        PointerInput {
+            position,
+            modifiers,
+            is_pointer_down,
+        }: PointerInput,
     ) -> bool {
         let frame = order.frame;
         let is_wheel = matches!(event, Event::MouseWheel { .. });
@@ -2290,10 +2298,12 @@ impl Views {
                     context,
                     viewport,
                     order,
-                    position,
                     event,
-                    modifiers,
-                    buttons.iter().any(|pressed| *pressed),
+                    PointerInput {
+                        position,
+                        modifiers,
+                        is_pointer_down: buttons.iter().any(|pressed| *pressed),
+                    },
                 )
             {
                 retained_index -= 1;

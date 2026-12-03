@@ -85,7 +85,9 @@ fn text(hex: &str) -> String {
     assert_eq!(hex.len() % HEX_PAIR_SIZE, 0);
     let bytes = hex
         .as_bytes()
-        .chunks_exact(HEX_PAIR_SIZE)
+        .as_chunks::<HEX_PAIR_SIZE>()
+        .0
+        .iter()
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), HEX_RADIX).unwrap())
         .collect();
     String::from_utf8(bytes).unwrap()
@@ -491,7 +493,8 @@ fn completion_preview_투영은_기존문서를_바꾸지않고_줄바꿈_접기
         Err(EditorError::InvalidBoundary)
     );
     assert_eq!(display, before_error);
-    assert!(display.set_hidden_lines(&[1..2]));
+    let second_line = 1..2;
+    assert!(display.set_hidden_lines(&[second_line]));
     let folded = display.clone();
     display.set_preview_views(&snapshot, &views).unwrap();
     assert_eq!(display.row_count(), 2);

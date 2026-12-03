@@ -23,8 +23,8 @@ pub struct Capture {
 }
 
 impl Capture {
-    pub fn egui_key(&mut self, event: &super::super::egui::Event, is_mac: bool) -> Effect {
-        let super::super::egui::Event::Key {
+    pub fn egui_key(&mut self, event: &egui::Event, is_mac: bool) -> Effect {
+        let egui::Event::Key {
             key,
             physical_key,
             pressed: true,

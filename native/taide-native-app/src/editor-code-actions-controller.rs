@@ -476,83 +476,81 @@ impl Controller {
         store: &mut EditorStore,
         lsp: &LspBridge,
     ) -> (Option<AppError>, Option<Finished>) {
-        if let Some(mut pending) = self.pending.take() {
-            if !pending.request.is_cancelled() {
-                if let Some(response) = pending.receive.try_recv() {
-                    let providers = lsp.code_action_providers(
-                        &pending.request.project,
-                        &pending.request.snapshot,
-                        pending.request.invocation.command,
-                    );
-                    match self
-                        .state
-                        .accept(store, &pending.request, providers, response)
-                    {
-                        Ok(Some(chosen)) => self.choose(chosen, lsp),
-                        Ok(None) => (),
-                        Err(error) if silent(&error) => (),
-                        Err(error) => {
-                            self.error =
-                                Some(operation_error(format!("native code actions: {error:?}")))
-                        }
+        if let Some(mut pending) = self.pending.take()
+            && !pending.request.is_cancelled()
+        {
+            if let Some(response) = pending.receive.try_recv() {
+                let providers = lsp.code_action_providers(
+                    &pending.request.project,
+                    &pending.request.snapshot,
+                    pending.request.invocation.command,
+                );
+                match self
+                    .state
+                    .accept(store, &pending.request, providers, response)
+                {
+                    Ok(Some(chosen)) => self.choose(chosen, lsp),
+                    Ok(None) => (),
+                    Err(error) if silent(&error) => (),
+                    Err(error) => {
+                        self.error =
+                            Some(operation_error(format!("native code actions: {error:?}")))
                     }
-                } else {
-                    self.pending = Some(pending);
                 }
+            } else {
+                self.pending = Some(pending);
             }
         }
         if let Some(chosen) = self.builtin.take() {
             self.apply_builtin(store, lsp, chosen);
         }
-        if let Some(mut resolving) = self.resolving.take() {
-            if !resolving.chosen.request.is_cancelled() {
-                let response = match resolving.receive.try_recv() {
-                    Ok(response) => Some(response),
-                    Err(oneshot::error::TryRecvError::Empty) => None,
-                    Err(oneshot::error::TryRecvError::Closed) => {
-                        Some(Err(Failure::TransportClosed))
-                    }
-                };
-                if let Some(response) = response {
-                    let request = &resolving.chosen.request;
-                    match response {
-                        Ok(resolved) => {
-                            let providers = lsp.code_action_providers(
-                                &request.project,
-                                &request.snapshot,
-                                request.invocation.command,
-                            );
-                            if resolved.provider == resolving.chosen.candidate.provider
-                                && self.state.begin_apply(store, &resolving.chosen, providers)
-                            {
-                                match lsp.apply_code_action(resolving.chosen.clone(), resolved) {
-                                    Ok(receive) => {
-                                        self.applying = Some(Applying {
-                                            chosen: resolving.chosen,
-                                            receive,
-                                        })
-                                    }
-                                    Err(error) => {
-                                        self.state.finish(request);
-                                        self.error = Some(operation_error(error.to_string()));
-                                    }
+        if let Some(mut resolving) = self.resolving.take()
+            && !resolving.chosen.request.is_cancelled()
+        {
+            let response = match resolving.receive.try_recv() {
+                Ok(response) => Some(response),
+                Err(oneshot::error::TryRecvError::Empty) => None,
+                Err(oneshot::error::TryRecvError::Closed) => Some(Err(Failure::TransportClosed)),
+            };
+            if let Some(response) = response {
+                let request = &resolving.chosen.request;
+                match response {
+                    Ok(resolved) => {
+                        let providers = lsp.code_action_providers(
+                            &request.project,
+                            &request.snapshot,
+                            request.invocation.command,
+                        );
+                        if resolved.provider == resolving.chosen.candidate.provider
+                            && self.state.begin_apply(store, &resolving.chosen, providers)
+                        {
+                            match lsp.apply_code_action(resolving.chosen.clone(), resolved) {
+                                Ok(receive) => {
+                                    self.applying = Some(Applying {
+                                        chosen: resolving.chosen,
+                                        receive,
+                                    })
                                 }
-                            } else {
-                                self.state.finish(request);
+                                Err(error) => {
+                                    self.state.finish(request);
+                                    self.error = Some(operation_error(error.to_string()));
+                                }
                             }
-                        }
-                        Err(error) => {
+                        } else {
                             self.state.finish(request);
-                            if !silent(&error) {
-                                self.error = Some(operation_error(format!(
-                                    "native code action resolve: {error:?}"
-                                )));
-                            }
                         }
                     }
-                } else {
-                    self.resolving = Some(resolving);
+                    Err(error) => {
+                        self.state.finish(request);
+                        if !silent(&error) {
+                            self.error = Some(operation_error(format!(
+                                "native code action resolve: {error:?}"
+                            )));
+                        }
+                    }
                 }
+            } else {
+                self.resolving = Some(resolving);
             }
         }
         let mut finished = None;

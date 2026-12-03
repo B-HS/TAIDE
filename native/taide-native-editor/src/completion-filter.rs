@@ -269,13 +269,15 @@ impl Scorer {
                 let score = (word_position <= maximum)
                     .then(|| {
                         match_score(
-                            pattern,
-                            pattern_position,
-                            pattern_start,
-                            word,
-                            word_position,
-                            word_len,
-                            word_start,
+                            MatchPosition {
+                                pattern,
+                                pattern_position,
+                                pattern_start,
+                                word,
+                                word_position,
+                                word_len,
+                                word_start,
+                            },
                             self.diagonals[diagonal_cell] == 0,
                             &mut strong_first,
                         )
@@ -366,14 +368,26 @@ impl Scorer {
     }
 }
 
-fn match_score(
-    pattern: &Text,
+struct MatchPosition<'a> {
+    pattern: &'a Text,
     pattern_position: usize,
     pattern_start: usize,
-    word: &Text,
+    word: &'a Text,
     word_position: usize,
     word_len: usize,
     word_start: usize,
+}
+
+fn match_score(
+    MatchPosition {
+        pattern,
+        pattern_position,
+        pattern_start,
+        word,
+        word_position,
+        word_len,
+        word_start,
+    }: MatchPosition<'_>,
     new_match: bool,
     strong_first: &mut bool,
 ) -> Option<i32> {

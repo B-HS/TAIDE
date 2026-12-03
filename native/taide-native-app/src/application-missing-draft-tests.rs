@@ -292,7 +292,14 @@ fn 실제_초안_저장_버튼은_취소와_다른_동일_경로_저장_재열�
                 .unwrap()
                 .is_empty()
         );
-        let target = crate::tabs::tabs_in(&layout.root).into_iter().find(|candidate| matches!(&candidate.kind, TabKind::File {path} if PathBuf::from(path) == destination)).unwrap().id.clone();
+        let target = crate::tabs::tabs_in(&layout.root)
+            .into_iter()
+            .find(
+                |candidate| matches!(&candidate.kind, TabKind::File {path} if *path == destination),
+            )
+            .unwrap()
+            .id
+            .clone();
         application.request_tab_close(target.clone());
         wait(
             application,
@@ -585,7 +592,12 @@ fn 실제_보조_영역의_삭제_초안은_현재_창에_새_파일을_열고_�
         .find(|window| window.slot == AUXILIARY_SLOT)
         .unwrap()
         .root;
-    assert!(crate::tabs::tabs_in(auxiliary).iter().any(|candidate| matches!(&candidate.kind, TabKind::File {path} if PathBuf::from(path) == destination)), "saved draft opened outside its source window");
+    assert!(
+        crate::tabs::tabs_in(auxiliary).iter().any(
+            |candidate| matches!(&candidate.kind, TabKind::File {path} if *path == destination)
+        ),
+        "saved draft opened outside its source window"
+    );
     assert!(
         crate::tabs::tabs_in(auxiliary)
             .iter()

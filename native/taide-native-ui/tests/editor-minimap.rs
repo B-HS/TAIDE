@@ -830,13 +830,14 @@ fn 접기와_줄바꿈은_실제_표시_줄과_함께_축소_이미지를_갱신
     assert_ne!(plain.images.first(), wrapped.images.first());
     let state = fixture.store.views().get(fixture.view).unwrap().clone();
     let snapshot = fixture.store.documents().snapshot(state.document).unwrap();
+    let second_and_third_lines = snapshot.rope.line_to_byte(1)..snapshot.rope.line_to_byte(3) - 1;
     fixture
         .store
         .set_view_state(
             fixture.view,
             state.selection,
             state.scroll,
-            vec![snapshot.rope.line_to_byte(1)..snapshot.rope.line_to_byte(3) - 1],
+            vec![second_and_third_lines],
         )
         .unwrap();
     let folded = fixture.show(0.3, Vec::new());
@@ -939,13 +940,14 @@ fn 접힌_영역의_시작_줄은_미니맵에_선택색_0_3_배경을_반투명
     assert!(row_backgrounds(&fixture.warm()).is_empty());
     let state = fixture.store.views().get(fixture.view).unwrap().clone();
     let snapshot = fixture.store.documents().snapshot(state.document).unwrap();
+    let second_and_third_lines = snapshot.rope.line_to_byte(1)..snapshot.rope.line_to_byte(3) - 1;
     fixture
         .store
         .set_view_state(
             fixture.view,
             state.selection,
             state.scroll,
-            vec![snapshot.rope.line_to_byte(1)..snapshot.rope.line_to_byte(3) - 1],
+            vec![second_and_third_lines],
         )
         .unwrap();
     let folded = fixture.show(0.2, Vec::new());

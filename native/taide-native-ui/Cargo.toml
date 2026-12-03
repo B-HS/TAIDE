@@ -44,10 +44,14 @@ required-features = ["native-host"]
 
 [[test]]
 name = "workbench"
-required-features = ["native-host"]
+required-features = ["native-host", "inspection"]
 
 [[test]]
 name = "snippet-editor"
+required-features = ["native-host", "inspection"]
+
+[[test]]
+name = "settings-shell-profiles"
 required-features = ["native-host", "inspection"]
 
 [patch.crates-io]

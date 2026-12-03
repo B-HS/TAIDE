@@ -10,8 +10,8 @@ use taide_model::ids::{PaneId, TabId};
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::editor_surface::{
-    EditorAppearance, EditorBoundary, EditorPresentation, EditorRequest, FoldControl,
-    FoldControlPainter, NativeEditor,
+    EditorAdditions, EditorAppearance, EditorBoundary, EditorPresentation, EditorRequest,
+    FoldControl, FoldControlPainter, NativeEditor,
 };
 use taide_native_ui::error_boundary::{FallbackColors, Region, inject_instance_panic};
 
@@ -220,11 +220,7 @@ impl Workspace {
                                         completion_commands: &[],
                                         syntax_folds: None,
                                     },
-                                    |_, _, _, _, _| false,
-                                    None,
-                                    None,
-                                    None,
-                                    None,
+                                    EditorAdditions::new(|_, _, _, _, _| false),
                                     EditorBoundary {
                                         instance: pane_instance(index),
                                         colors: COLORS,

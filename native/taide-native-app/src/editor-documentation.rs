@@ -26,6 +26,11 @@ mod json;
 #[path = "editor-documentation-typescript.rs"]
 mod typescript;
 
+type BuiltinRuntime<'a> = (
+    &'a taide_runtime::TaskSupervisor,
+    Arc<dyn Fn() + Send + Sync>,
+);
+
 /// The hover or signature providers of one document: the running LSP sessions plus the built-in
 /// JSON, CSS or HTML hover, which Monaco registers for its languages alongside any external
 /// provider.
@@ -409,7 +414,7 @@ impl State {
         &mut self,
         request: &Request,
         lsp: bool,
-        runtime: Option<(&taide_runtime::TaskSupervisor, Arc<dyn Fn() + Send + Sync>)>,
+        runtime: Option<BuiltinRuntime<'_>>,
     ) {
         let Some(entry) = self
             .entries

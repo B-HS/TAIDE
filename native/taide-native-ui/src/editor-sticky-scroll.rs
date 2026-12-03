@@ -114,6 +114,11 @@ pub(crate) struct StickyState {
     control_fade: FoldControlFade,
 }
 
+pub(crate) struct Viewport {
+    pub rect: Rect,
+    pub scroll: Vec2,
+}
+
 impl StickyState {
     pub(crate) fn contains_point(&self, point: egui::Pos2) -> bool {
         self.shown.iter().any(|row| row.rect.contains(point))
@@ -208,8 +213,7 @@ impl StickyState {
     pub(crate) fn prepare(
         &mut self,
         document: &DocumentSnapshot,
-        rect: Rect,
-        scroll: Vec2,
+        Viewport { rect, scroll }: Viewport,
         appearance: &EditorAppearance,
         options: &EditorDisplayOptions,
         tab_size: u32,

@@ -159,9 +159,11 @@ impl Scene {
                             ui.ctx(),
                             id,
                             focus,
-                            &spec,
-                            &tokens,
-                            true,
+                            super::DialogFrame {
+                                dialog: &spec,
+                                tokens: &tokens,
+                                enabled: true,
+                            },
                             |ui, order| {
                                 let field = ui.add(
                                     egui::TextEdit::singleline(&mut String::new())

@@ -57,8 +57,10 @@ fn 열린_peek의_anchor는_본문_편집을_추적하고_preview_view는_닫을
             project.clone(),
             &store,
             view,
-            Kind::Definition,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::Definition,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             Some(Position::new(1, 4)),
         )
@@ -144,8 +146,10 @@ fn peek_요청은_실제_source와_owner를_보존하고_닫힌_owner의_늦은_
                 project.clone(),
                 &store,
                 owner,
-                Kind::Definition,
-                Mode::Peek,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::Peek,
+                },
                 providers.clone(),
                 None,
             )
@@ -162,8 +166,10 @@ fn peek_요청은_실제_source와_owner를_보존하고_닫힌_owner의_늦은_
                 project,
                 &store,
                 preview,
-                Kind::Definition,
-                mode,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode,
+                },
                 providers.clone(),
                 None,
             )
@@ -215,8 +221,10 @@ fn peek_파일_열기는_레이아웃_인계_동안만_source를_보존하고_�
                 project.clone(),
                 &store,
                 owner,
-                Kind::Definition,
-                Mode::Peek,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::Peek,
+                },
                 providers.clone(),
                 None,
             )
@@ -232,8 +240,10 @@ fn peek_파일_열기는_레이아웃_인계_동안만_source를_보존하고_�
                 project.clone(),
                 &store,
                 preview,
-                Kind::Definition,
-                Mode::GoTo,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::GoTo,
+                },
                 providers.clone(),
                 None,
             )
@@ -339,8 +349,10 @@ fn 위치_응답은_요청_선택_provider와_문서_버전을_확인한다() {
             project.clone(),
             &store,
             view,
-            Kind::Definition,
-            Mode::GoTo,
+            Lookup {
+                kind: Kind::Definition,
+                mode: Mode::GoTo,
+            },
             providers.clone(),
             None,
         )
@@ -358,8 +370,10 @@ fn 위치_응답은_요청_선택_provider와_문서_버전을_확인한다() {
             project.clone(),
             &store,
             view,
-            Kind::References,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::References,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             None,
         )
@@ -412,8 +426,10 @@ fn 이동선택_뷰닫힘_프로젝트종료_재시작은_독립적인_보류요
                 project.clone(),
                 &store,
                 view,
-                Kind::Definition,
-                Mode::Peek,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::Peek,
+                },
                 providers.clone(),
                 None,
             )
@@ -456,8 +472,10 @@ fn 실패한_provider와_늦은_세대는_현재_정상결과를_덮어쓰지않
             project,
             &store,
             view,
-            Kind::Definition,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::Definition,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             None,
         )
@@ -525,8 +543,10 @@ fn hover의_교체와_늦은_닫힘은_열린_peek와_새_token을_취소하지_
             project.clone(),
             &store,
             view,
-            Kind::References,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::References,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             None,
         )
@@ -540,8 +560,10 @@ fn hover의_교체와_늦은_닫힘은_열린_peek와_새_token을_취소하지_
             project.clone(),
             &store,
             view,
-            Kind::Definition,
-            Mode::Hover,
+            Lookup {
+                kind: Kind::Definition,
+                mode: Mode::Hover,
+            },
             providers.clone(),
             None,
         )
@@ -551,8 +573,10 @@ fn hover의_교체와_늦은_닫힘은_열린_peek와_새_token을_취소하지_
             project,
             &store,
             view,
-            Kind::Definition,
-            Mode::Hover,
+            Lookup {
+                kind: Kind::Definition,
+                mode: Mode::Hover,
+            },
             providers,
             None,
         )
@@ -592,8 +616,10 @@ fn 실제_preview의_직렬_본문_명령과_저장은_대상_문서와_포커�
             project,
             &store,
             view,
-            Kind::Definition,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::Definition,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             None,
         )
@@ -920,8 +946,10 @@ fn 추적_이력을_잃은_peek는_이전_참조로_이동하지_않고_미리�
             ProjectId::new(),
             &store,
             view,
-            Kind::References,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::References,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             None,
         )
@@ -970,8 +998,10 @@ fn 참조_범위와_이동_강조는_줄_삽입을_추적하고_정해진_시간
             ProjectId::new(),
             &store,
             view,
-            Kind::References,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::References,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             None,
         )
@@ -1038,8 +1068,10 @@ fn 파일_열기_취소는_해결된_peek를_보존하고_최신_원본문_편�
             project.clone(),
             &store,
             view,
-            Kind::References,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::References,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             None,
         )
@@ -1089,8 +1121,10 @@ fn 파일_열기의_레이아웃_이벤트는_아직_도착하지_않은_응답�
             project.clone(),
             &store,
             view,
-            Kind::Definition,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::Definition,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             None,
         )
@@ -1141,8 +1175,10 @@ fn peek_인계는_대상_뷰와_미리보기를_보존하고_프로젝트_종료
                 project.clone(),
                 &store,
                 source,
-                Kind::References,
-                Mode::Peek,
+                Lookup {
+                    kind: Kind::References,
+                    mode: Mode::Peek,
+                },
                 providers.clone(),
                 None,
             )
@@ -1214,10 +1250,10 @@ fn peek_인계는_대상_뷰와_미리보기를_보존하고_프로젝트_종료
             state.reconcile(&store, &HashSet::new(), |_, _, _| providers.clone());
         } else {
             let mut layout = opened.layout;
-            if case == "tab" {
-                if let PaneNode::Leaf { active, .. } = &mut layout.root {
-                    *active = None;
-                }
+            if case == "tab"
+                && let PaneNode::Leaf { active, .. } = &mut layout.root
+            {
+                *active = None;
             }
             if case == "expiry" {
                 state.pending_peeks[0].deadline = now;
@@ -1259,8 +1295,10 @@ fn 실제_preview_그리기_panic은_그_pass의_그리기_출력을_버리고_�
             ProjectId::new(),
             &store,
             view,
-            Kind::References,
-            Mode::Peek,
+            Lookup {
+                kind: Kind::References,
+                mode: Mode::Peek,
+            },
             providers.clone(),
             None,
         )

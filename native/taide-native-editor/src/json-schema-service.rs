@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::document::EditorError;
@@ -82,7 +83,7 @@ struct Handle {
 }
 
 struct AssociationEntry {
-    entry: Arc<Association>,
+    entry: Rc<Association>,
     units: usize,
 }
 
@@ -95,8 +96,8 @@ pub struct Service<'a> {
     schemas: BTreeMap<Vec<u16>, u64>,
     contributions: Vec<(Vec<u16>, u64)>,
     registered: Vec<Vec<u16>>,
-    associations: Vec<Arc<AssociationEntry>>,
-    contribution_associations: Vec<Arc<AssociationEntry>>,
+    associations: Vec<Rc<AssociationEntry>>,
+    contribution_associations: Vec<Rc<AssociationEntry>>,
     cached_resource: Option<(Vec<u16>, Option<Vec<u16>>)>,
 }
 
@@ -250,7 +251,7 @@ impl<'a> Service<'a> {
         for entry in self
             .associations
             .iter()
-            .map(Arc::as_ref)
+            .map(Rc::as_ref)
             .chain(new_association)
         {
             add(&mut units, entry.units)?;
@@ -334,10 +335,10 @@ impl<'a> Service<'a> {
         is_contribution: bool,
     ) -> Result<(), EditorError> {
         let id = json_schema_uri::normalize_id(id, self.limits.associations.uri)?;
-        if let Some(schema) = &schema {
-            if !is_schema(schema) {
-                return Err(EditorError::InvalidBoundary);
-            }
+        if let Some(schema) = &schema
+            && !is_schema(schema)
+        {
+            return Err(EditorError::InvalidBoundary);
         }
         let mut units = id.len();
         for pattern in patterns {
@@ -350,10 +351,10 @@ impl<'a> Service<'a> {
             None
         } else {
             Some(AssociationEntry {
-                entry: Arc::new(Association::new(
+                entry: Rc::new(Association::new(
                     patterns,
                     folder,
-                    &[id.clone()],
+                    std::slice::from_ref(&id),
                     self.compiler,
                     self.limits.associations,
                 )?),
@@ -427,10 +428,9 @@ impl<'a> Service<'a> {
             self.registered.push(id);
         }
         if let Some(association) = association {
-            let association = Arc::new(association);
+            let association = Rc::new(association);
             if is_contribution {
-                self.contribution_associations
-                    .push(Arc::clone(&association));
+                self.contribution_associations.push(Rc::clone(&association));
             }
             self.associations.push(association);
         }
@@ -476,13 +476,12 @@ impl<'a> Service<'a> {
         resource: &[u16],
         document: Option<&Document>,
     ) -> Result<Vec<Vec<u16>>, EditorError> {
-        if let Some(document) = document {
-            if let Some(id) =
+        if let Some(document) = document
+            && let Some(id) =
                 json_schema_uri::schema_property(document, resource, self.limits.associations.uri)?
                     .filter(|id| !id.is_empty())
-            {
-                return Ok(vec![id]);
-            }
+        {
+            return Ok(vec![id]);
         }
         let mut seen = BTreeSet::new();
         let mut result = Vec::new();
@@ -512,20 +511,19 @@ impl<'a> Service<'a> {
         resource: &[u16],
         document: Option<&Document>,
     ) -> Result<Option<Vec<u16>>, EditorError> {
-        if let Some(document) = document {
-            if let Some(id) =
+        if let Some(document) = document
+            && let Some(id) =
                 json_schema_uri::schema_property(document, resource, self.limits.associations.uri)?
                     .filter(|id| !id.is_empty())
-            {
-                let id = json_schema_uri::normalize_id(&id, self.limits.associations.uri)?;
-                self.get_or_add(id.clone())?;
-                return Ok(Some(id));
-            }
+        {
+            let id = json_schema_uri::normalize_id(&id, self.limits.associations.uri)?;
+            self.get_or_add(id.clone())?;
+            return Ok(Some(id));
         }
-        if let Some((cached, selection)) = &self.cached_resource {
-            if cached == resource {
-                return Ok(selection.clone());
-            }
+        if let Some((cached, selection)) = &self.cached_resource
+            && cached == resource
+        {
+            return Ok(selection.clone());
         }
         if resource.len() > self.limits.associations.uri.max_input_units {
             return Err(EditorError::Capacity);

@@ -593,9 +593,11 @@ impl Evaluator<'_> {
             frame.schema,
             self.severity,
             limits,
-            Some(self.compiler),
-            phase,
-            &mut self.remaining,
+            json_schema_scalar::Part {
+                compiler: Some(self.compiler),
+                phase,
+                remaining: &mut self.remaining,
+            },
         )?;
         self.charge(&result.diagnostics)?;
         self.append_diagnostics(&mut frame.result.diagnostics, result.diagnostics)?;
@@ -749,22 +751,22 @@ impl Evaluator<'_> {
                 last.take().ok_or(EditorError::InvalidIdentity)?,
             )?,
             Operation::AllOf => {
-                if let Some(index) = self.field(frame.schema, "allOf")? {
-                    if let Some(Value::Array(items)) = self.schema.get(index) {
-                        if items.len() > self.remaining {
-                            return Err(EditorError::Capacity);
-                        }
-                        let mut operations = Vec::new();
-                        for &schema in items {
-                            operations.push(Operation::Child {
-                                node: frame.node,
-                                schema,
-                                collect: frame.collect.sub(),
-                                merge: Merge::All,
-                            });
-                        }
-                        self.queue(frame, operations)?;
+                if let Some(index) = self.field(frame.schema, "allOf")?
+                    && let Some(Value::Array(items)) = self.schema.get(index)
+                {
+                    if items.len() > self.remaining {
+                        return Err(EditorError::Capacity);
                     }
+                    let mut operations = Vec::new();
+                    for &schema in items {
+                        operations.push(Operation::Child {
+                            node: frame.node,
+                            schema,
+                            collect: frame.collect.sub(),
+                            merge: Merge::All,
+                        });
+                    }
+                    self.queue(frame, operations)?;
                 }
             }
             Operation::Not => {
@@ -785,19 +787,18 @@ impl Evaluator<'_> {
                 let one = matches!(operation, Operation::OneOf);
                 if let Some(schemas) =
                     self.field(frame.schema, if one { "oneOf" } else { "anyOf" })?
+                    && matches!(self.schema.get(schemas), Some(Value::Array(_)))
                 {
-                    if matches!(self.schema.get(schemas), Some(Value::Array(_))) {
-                        self.queue(
-                            frame,
-                            vec![Operation::Alternatives(Alternatives {
-                                schemas,
-                                index: 0,
-                                best: None,
-                                matches: 0,
-                                one,
-                            })],
-                        )?;
-                    }
+                    self.queue(
+                        frame,
+                        vec![Operation::Alternatives(Alternatives {
+                            schemas,
+                            index: 0,
+                            best: None,
+                            matches: 0,
+                            one,
+                        })],
+                    )?;
                 }
             }
             Operation::Alternatives(mut alternatives) => {
@@ -968,10 +969,12 @@ pub fn validate(
         schema,
         schema_node,
         compiler,
-        severity,
-        draft,
-        limits,
-        Selection::default(),
+        EvaluationSettings {
+            severity,
+            draft,
+            limits,
+            selection: Selection::default(),
+        },
     )
 }
 
@@ -1001,12 +1004,21 @@ pub fn matching_schemas(
         schema,
         schema_node,
         compiler,
-        Severity::Warning,
-        None,
-        limits,
-        selection,
+        EvaluationSettings {
+            severity: Severity::Warning,
+            draft: None,
+            limits,
+            selection,
+        },
     )?
     .schemas)
+}
+
+struct EvaluationSettings {
+    severity: Severity,
+    draft: Option<Draft>,
+    limits: Limits,
+    selection: Selection,
 }
 
 fn evaluate(
@@ -1014,10 +1026,12 @@ fn evaluate(
     schema: &Arena,
     schema_node: usize,
     compiler: &dyn PatternCompiler,
-    severity: Severity,
-    draft: Option<Draft>,
-    limits: Limits,
-    selection: Selection,
+    EvaluationSettings {
+        severity,
+        draft,
+        limits,
+        selection,
+    }: EvaluationSettings,
 ) -> Result<Validation, EditorError> {
     let Some(root) = document.root else {
         return Ok(Validation::default());
@@ -1042,29 +1056,28 @@ fn evaluate(
         match_count: 0,
         processed_count: 0,
     };
-    if draft.is_none() {
-        if let Some(index) = evaluator.field(schema_node, "$schema")? {
-            if let Some(Value::String(id)) = schema.get(index) {
-                for (uri, draft) in [
-                    ("http://json-schema.org/draft-03/schema#", Draft::Draft3),
-                    ("http://json-schema.org/draft-04/schema#", Draft::Draft4),
-                    ("http://json-schema.org/draft-06/schema#", Draft::Draft6),
-                    ("http://json-schema.org/draft-07/schema#", Draft::Draft7),
-                    (
-                        "https://json-schema.org/draft/2019-09/schema",
-                        Draft::Draft2019,
-                    ),
-                    (
-                        "https://json-schema.org/draft/2020-12/schema",
-                        Draft::Draft2020,
-                    ),
-                ] {
-                    evaluator.spend(id.len() + 1)?;
-                    if id.iter().copied().eq(uri.encode_utf16()) {
-                        evaluator.draft = draft;
-                        break;
-                    }
-                }
+    if draft.is_none()
+        && let Some(index) = evaluator.field(schema_node, "$schema")?
+        && let Some(Value::String(id)) = schema.get(index)
+    {
+        for (uri, draft) in [
+            ("http://json-schema.org/draft-03/schema#", Draft::Draft3),
+            ("http://json-schema.org/draft-04/schema#", Draft::Draft4),
+            ("http://json-schema.org/draft-06/schema#", Draft::Draft6),
+            ("http://json-schema.org/draft-07/schema#", Draft::Draft7),
+            (
+                "https://json-schema.org/draft/2019-09/schema",
+                Draft::Draft2019,
+            ),
+            (
+                "https://json-schema.org/draft/2020-12/schema",
+                Draft::Draft2020,
+            ),
+        ] {
+            evaluator.spend(id.len() + 1)?;
+            if id.iter().copied().eq(uri.encode_utf16()) {
+                evaluator.draft = draft;
+                break;
             }
         }
     }

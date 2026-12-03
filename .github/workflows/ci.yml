@@ -99,7 +99,7 @@ jobs:
 
             - uses: dtolnay/rust-toolchain@stable
               with:
-                  components: rustfmt
+                  components: rustfmt, clippy
                   targets: wasm32-unknown-unknown
 
             - uses: Swatinem/rust-cache@v2

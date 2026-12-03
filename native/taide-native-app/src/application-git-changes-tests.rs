@@ -799,14 +799,14 @@ fn 실제_app_긴_목록은_보이는_행만_그리고_sticky_머리말과_화�
         .chain(std::iter::once(changes.clone()))
         .chain((0..MANY).map(|index| format!("f{index:03}.txt")))
         .collect();
-    for step in 1..=ARROW_STEPS {
+    for label in sequence.iter().take(ARROW_STEPS + 1).skip(1) {
         frame(
             application,
             &context,
             key(egui::Key::ArrowDown, egui::Modifiers::NONE),
         );
-        until(application, &context, &sequence[step], |_, output| {
-            focused_label(output).as_deref() == Some(sequence[step].as_str())
+        until(application, &context, label, |_, output| {
+            focused_label(output).as_deref() == Some(label.as_str())
         });
     }
     let target = &sequence[ARROW_STEPS];

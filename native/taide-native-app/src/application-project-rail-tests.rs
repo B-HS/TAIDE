@@ -337,11 +337,11 @@ fn 실제_app_rail은_표시_glyph와_폴링된_에이전트_상태와_배지_�
         "alpha — {}",
         presentation::message(&application.locale, "agent.status.working", &[])
     );
-    paint_until(application, &context, "agent badge", &inject, |output| {
+    paint_until(application, &context, "agent badge", inject, |output| {
         has_label(output, &working_label)
     });
     services.state.settings.write().agent_status_badge_enabled = false;
-    let output = paint_until(application, &context, "badge disabled", &inject, |output| {
+    let output = paint_until(application, &context, "badge disabled", inject, |output| {
         has_label(output, "alpha") && !services.agents.agents_for(&alpha).is_empty()
     });
     assert!(!has_label(&output, &working_label));

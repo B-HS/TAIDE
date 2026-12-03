@@ -403,13 +403,22 @@ fn xs_button(
     ui_button::show(ui, spec, &appearance.tokens)
 }
 
+struct HeaderStatus<'a> {
+    is_ok: bool,
+    name: &'a str,
+    badge: Option<String>,
+    status: &'a str,
+}
+
 fn header(
     ui: &mut Ui,
     icons: &Icons,
-    is_ok: bool,
-    name: &str,
-    badge: Option<String>,
-    status: &str,
+    HeaderStatus {
+        is_ok,
+        name,
+        badge,
+        status,
+    }: HeaderStatus<'_>,
     height: f32,
     appearance: &super::Appearance,
     trailing: impl FnOnce(&mut Ui),
@@ -486,9 +495,11 @@ pub(super) fn interface(
     mounting: bool,
     host: Host<'_>,
     settings: &Settings,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
-    output: &mut Output,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
 ) {
     let now = web_time::Instant::now();
     data.observe(Query::CliStatus, mounting, now);
@@ -521,9 +532,11 @@ pub(super) fn interface(
                 state,
                 is_hooks_list_mounting,
                 host,
-                locale,
-                appearance,
-                output,
+                ViewContext {
+                    locale,
+                    appearance,
+                    output,
+                },
             );
         }
     });
@@ -672,9 +685,11 @@ fn hooks_list(
     state: &mut OwnerState,
     mounting: bool,
     host: Host<'_>,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
-    output: &mut Output,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
 ) {
     let now = web_time::Instant::now();
     ui.scope(|ui| {
@@ -699,7 +714,16 @@ fn hooks_list(
                         data.observe(Query::HooksStatus(target.clone()), mounting, now);
                         ui.push_id(project.id.as_str(), |ui| {
                             hook_project_row(
-                                ui, data, state, &target, project, locale, appearance, output,
+                                ui,
+                                data,
+                                state,
+                                &target,
+                                project,
+                                ViewContext {
+                                    locale,
+                                    appearance,
+                                    output,
+                                },
                             );
                         });
                     }
@@ -722,9 +746,11 @@ fn hook_project_row(
     state: &mut OwnerState,
     target: &HookTarget,
     project: &ProjectRef,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
-    output: &mut Output,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
 ) {
     egui::Frame::NONE
         .stroke(Stroke::new(BORDER_WIDTH, appearance.border))
@@ -852,8 +878,10 @@ fn hook_user_row(
         label,
         &message(locale, label, &[]),
         &hints,
-        installed,
-        enabled,
+        SwitchState {
+            checked: installed,
+            enabled,
+        },
         appearance,
         output,
     ) {
@@ -885,11 +913,13 @@ pub(super) fn notifications(
             "settings.notificationsOpenSystemSettings",
             xs_icon_button(
                 ui,
-                Icon::ExternalLink,
-                &message(locale, "settings.notificationsOpenSystemSettings", &[]),
-                true,
-                0.0,
-                Variant::Outline,
+                IconButton {
+                    icon: Icon::ExternalLink,
+                    label: &message(locale, "settings.notificationsOpenSystemSettings", &[]),
+                    enabled: true,
+                    rotation: 0.0,
+                    variant: Variant::Outline,
+                },
                 appearance,
                 icons,
             ),
@@ -899,11 +929,13 @@ pub(super) fn notifications(
             "settings.notificationsSendTest",
             xs_icon_button(
                 ui,
-                Icon::Bell,
-                &message(locale, "settings.notificationsSendTest", &[]),
-                true,
-                0.0,
-                Variant::Outline,
+                IconButton {
+                    icon: Icon::Bell,
+                    label: &message(locale, "settings.notificationsSendTest", &[]),
+                    enabled: true,
+                    rotation: 0.0,
+                    variant: Variant::Outline,
+                },
                 appearance,
                 icons,
             ),
@@ -1031,11 +1063,13 @@ pub(super) fn lsp(
                     ui,
                     server,
                     data.lsp_progress(&server.id),
-                    locale,
-                    appearance,
+                    ViewContext {
+                        locale,
+                        appearance,
+                        output,
+                    },
                     icons,
                     &mut actions,
-                    output,
                 );
             });
         }
@@ -1049,11 +1083,13 @@ fn lsp_row(
     ui: &mut Ui,
     server: &LspServerDetection,
     progress: Option<&Progress>,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
     icons: &Icons,
     actions: &mut Vec<Action>,
-    output: &mut Output,
 ) {
     let is_failed = progress.is_some_and(Progress::is_failed);
     let is_active = progress.is_some_and(Progress::is_active);
@@ -1126,12 +1162,14 @@ fn lsp_row(
         header(
             ui,
             icons,
-            server.available,
-            &server.name,
-            EXPERIMENTAL_SERVERS
-                .contains(&server.id.as_str())
-                .then(|| message(locale, "settings.lspExperimental", &[])),
-            &status,
+            HeaderStatus {
+                is_ok: server.available,
+                name: &server.name,
+                badge: EXPERIMENTAL_SERVERS
+                    .contains(&server.id.as_str())
+                    .then(|| message(locale, "settings.lspExperimental", &[])),
+                status: &status,
+            },
             if action.is_some() {
                 XS_BUTTON_HEIGHT
             } else {
@@ -1296,10 +1334,12 @@ pub(super) fn ai(
     state: &mut OwnerState,
     mounting: bool,
     settings: &Settings,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
     icons: &Icons,
-    output: &mut Output,
 ) {
     let now = web_time::Instant::now();
     data.observe_settings(settings);
@@ -1347,18 +1387,20 @@ pub(super) fn ai(
                     header(
                         ui,
                         icons,
-                        is_provider_configured,
-                        &message(locale, label, &[]),
-                        None,
-                        &message(
-                            locale,
-                            if is_provider_configured {
-                                "settings.aiTokenSaved"
-                            } else {
-                                "settings.aiTokenNotSet"
-                            },
-                            &[],
-                        ),
+                        HeaderStatus {
+                            is_ok: is_provider_configured,
+                            name: &message(locale, label, &[]),
+                            badge: None,
+                            status: &message(
+                                locale,
+                                if is_provider_configured {
+                                    "settings.aiTokenSaved"
+                                } else {
+                                    "settings.aiTokenNotSet"
+                                },
+                                &[],
+                            ),
+                        },
                         LINE_HEIGHT,
                         appearance,
                         |_| {},
@@ -1380,9 +1422,11 @@ pub(super) fn ai(
                             "settings.aiTokenPlaceholder",
                             is_provider_configured,
                             data,
-                            locale,
-                            appearance,
-                            output,
+                            ViewContext {
+                                locale,
+                                appearance,
+                                output,
+                            },
                         )
                     });
                 });
@@ -1401,9 +1445,11 @@ pub(super) fn ai(
                 message(locale, "settings.aiOmlxBaseUrlPlaceholder", &[]),
                 stored,
                 draft,
-                locale,
-                appearance,
-                output,
+                ViewContext {
+                    locale,
+                    appearance,
+                    output,
+                },
             );
             if response.has_focus() {
                 state.is_omlx_url_committed = false;
@@ -1422,9 +1468,11 @@ pub(super) fn ai(
                 "settings.aiOmlxApiKeyOptional",
                 true,
                 data,
-                locale,
-                appearance,
-                output,
+                ViewContext {
+                    locale,
+                    appearance,
+                    output,
+                },
             );
         });
     });
@@ -1450,9 +1498,11 @@ pub(super) fn ai(
         &selected,
         &providers,
         &mut state.provider,
-        locale,
-        appearance,
-        output,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        },
     ) {
         output
             .changes
@@ -1514,9 +1564,11 @@ pub(super) fn ai(
                     &active,
                     &choices,
                     &mut state.model,
-                    locale,
-                    appearance,
-                    output,
+                    ViewContext {
+                        locale,
+                        appearance,
+                        output,
+                    },
                 ) {
                     output.changes.push(Change::Hosted(HostedChange::AiModel {
                         provider: selected,
@@ -1618,13 +1670,23 @@ fn tooltip_icon_button(
     response
 }
 
-fn xs_icon_button(
-    ui: &mut Ui,
+struct IconButton<'a> {
     icon: Icon,
-    label: &str,
+    label: &'a str,
     enabled: bool,
     rotation: f32,
     variant: Variant,
+}
+
+fn xs_icon_button(
+    ui: &mut Ui,
+    IconButton {
+        icon,
+        label,
+        enabled,
+        rotation,
+        variant,
+    }: IconButton<'_>,
     appearance: &super::Appearance,
     icons: &Icons,
 ) -> egui::Response {
@@ -1662,10 +1724,12 @@ pub(super) fn plugins(
     data: &mut Data,
     state: &mut OwnerState,
     mounting: bool,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
     icons: &Icons,
-    output: &mut Output,
 ) {
     data.observe(Query::Plugins, mounting, web_time::Instant::now());
     dialogs::settle(ui, &mut state.returning_focus);
@@ -1719,21 +1783,25 @@ pub(super) fn plugins(
         ui.spacing_mut().item_spacing = egui::Vec2::splat(PLUGIN_INLINE_GAP);
         let install = xs_icon_button(
             ui,
-            Icon::Import,
-            &message(locale, "settings.pluginInstallButton", &[]),
-            !data.is_installing_plugin(),
-            0.0,
-            Variant::Outline,
+            IconButton {
+                icon: Icon::Import,
+                label: &message(locale, "settings.pluginInstallButton", &[]),
+                enabled: !data.is_installing_plugin(),
+                rotation: 0.0,
+                variant: Variant::Outline,
+            },
             appearance,
             icons,
         );
         let import = xs_icon_button(
             ui,
-            Icon::Import,
-            &message(locale, "settings.pluginImportVsixButton", &[]),
-            !data.is_extracting_vsix(),
-            0.0,
-            Variant::Outline,
+            IconButton {
+                icon: Icon::Import,
+                label: &message(locale, "settings.pluginImportVsixButton", &[]),
+                enabled: !data.is_extracting_vsix(),
+                rotation: 0.0,
+                variant: Variant::Outline,
+            },
             appearance,
             icons,
         );
@@ -1747,21 +1815,25 @@ pub(super) fn plugins(
         };
         let reload = xs_icon_button(
             ui,
-            Icon::RefreshCw,
-            &message(locale, "settings.pluginsReload", &[]),
-            !is_reloading,
-            rotation,
-            Variant::Outline,
+            IconButton {
+                icon: Icon::RefreshCw,
+                label: &message(locale, "settings.pluginsReload", &[]),
+                enabled: !is_reloading,
+                rotation,
+                variant: Variant::Outline,
+            },
             appearance,
             icons,
         );
         let folder = xs_icon_button(
             ui,
-            Icon::FolderOpen,
-            &message(locale, "settings.pluginsOpenFolder", &[]),
-            true,
-            0.0,
-            Variant::Outline,
+            IconButton {
+                icon: Icon::FolderOpen,
+                label: &message(locale, "settings.pluginsOpenFolder", &[]),
+                enabled: true,
+                rotation: 0.0,
+                variant: Variant::Outline,
+            },
             appearance,
             icons,
         );
@@ -1848,10 +1920,11 @@ pub(super) fn plugins(
             state.returning_focus = focus.close();
         }
     }
-    if state.vsix.is_some() && vsix_dialog(ui, data, state, locale, appearance, icons, output) {
-        if let Some(dialog) = state.vsix.take() {
-            state.returning_focus = dialog.focus.close();
-        }
+    if state.vsix.is_some()
+        && vsix_dialog(ui, data, state, locale, appearance, icons, output)
+        && let Some(dialog) = state.vsix.take()
+    {
+        state.returning_focus = dialog.focus.close();
     }
 }
 
@@ -1978,9 +2051,11 @@ fn vsix_dialog(
         &mut dialog.focus,
         &title,
         &description,
-        locale,
-        appearance,
-        output,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        },
         |ui, order, _output| {
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = VSIX_SECTION_GAP;
@@ -2293,9 +2368,11 @@ fn token_input(
     placeholder: &'static str,
     has_clear: bool,
     data: &mut Data,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
-    _output: &mut Output,
+    ViewContext {
+        locale,
+        appearance,
+        output: _output,
+    }: ViewContext<'_>,
 ) {
     let is_saving = data.is_saving_ai_token(provider);
     ui.allocate_ui_with_layout(
@@ -2362,9 +2439,11 @@ fn option_row<T: Clone + PartialEq>(
     active: &T,
     choices: &[code_view::Choice<T>],
     picker: &mut code_view::Picker,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
-    output: &mut Output,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
 ) -> Option<T> {
     ui.push_id(label_key, |ui| {
         let width = ui.available_width();
@@ -2383,17 +2462,21 @@ fn option_row<T: Clone + PartialEq>(
                     ui.set_width(code_view::OPTION_WIDTH);
                     picker.show(
                         ui,
-                        label_key,
-                        active_text,
-                        active,
-                        choices,
-                        None,
-                        None,
-                        false,
-                        egui::emath::RectAlign::BOTTOM_END,
-                        locale,
-                        appearance,
-                        output,
+                        code_view::PickerRequest {
+                            label_key,
+                            active_text,
+                            active,
+                            choices,
+                            active_font: None,
+                            font_previews: None,
+                            searchable: false,
+                            align: egui::emath::RectAlign::BOTTOM_END,
+                        },
+                        ViewContext {
+                            locale,
+                            appearance,
+                            output,
+                        },
                     )
                 },
             )
@@ -2471,17 +2554,23 @@ fn selectable_line(ui: &mut Ui, text: &str, appearance: &super::Appearance) -> e
     )
 }
 
+pub(super) struct SectionOwner<'a> {
+    pub(super) data: &'a mut Data,
+    pub(super) state: &'a mut OwnerState,
+}
+
 pub(super) fn sync(
     ui: &mut Ui,
-    data: &mut Data,
-    state: &mut OwnerState,
+    SectionOwner { data, state }: SectionOwner<'_>,
     mounting: bool,
     host: Host,
     settings: &Settings,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
     icons: &Icons,
-    output: &mut Output,
 ) {
     data.observe(Query::SyncStatus, mounting, web_time::Instant::now());
     dialogs::settle(ui, &mut state.returning_focus);
@@ -2495,7 +2584,17 @@ pub(super) fn sync(
         None => sync_disconnected(ui, data, state, locale, appearance, output),
         Some(status) => {
             sync_connected(
-                ui, data, state, &status, host, settings, locale, appearance, icons, output,
+                ui,
+                SectionOwner { data, state },
+                &status,
+                host,
+                settings,
+                ViewContext {
+                    locale,
+                    appearance,
+                    output,
+                },
+                icons,
             );
         }
     }
@@ -2608,15 +2707,16 @@ fn sync_disconnected(
 
 fn sync_connected(
     ui: &mut Ui,
-    data: &mut Data,
-    state: &mut OwnerState,
+    SectionOwner { data, state }: SectionOwner<'_>,
     status: &taide_model::sync::SyncStatus,
     host: Host,
     settings: &Settings,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
+    ViewContext {
+        locale,
+        appearance,
+        output: _output,
+    }: ViewContext<'_>,
     icons: &Icons,
-    _output: &mut Output,
 ) {
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), LINE_HEIGHT),
@@ -2708,11 +2808,13 @@ fn sync_connected(
                     .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         xs_icon_button(
                             ui,
-                            Icon::CircleX,
-                            &message(locale, "settings.syncDisconnect", &[]),
-                            !data.is_busy(Busy::SyncDisconnect),
-                            0.0,
-                            Variant::Ghost,
+                            IconButton {
+                                icon: Icon::CircleX,
+                                label: &message(locale, "settings.syncDisconnect", &[]),
+                                enabled: !data.is_busy(Busy::SyncDisconnect),
+                                rotation: 0.0,
+                                variant: Variant::Ghost,
+                            },
                             appearance,
                             icons,
                         )
@@ -2752,10 +2854,12 @@ pub(super) fn remote(
     state: &mut OwnerState,
     mounting: bool,
     settings: &Settings,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
     icons: &Icons,
-    output: &mut Output,
 ) {
     let now = web_time::Instant::now();
     data.observe_settings(settings);
@@ -2828,10 +2932,12 @@ pub(super) fn remote(
         data,
         state,
         is_password_configured,
-        locale,
-        appearance,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        },
         icons,
-        output,
     );
     if is_password_configured
         && switch_control(
@@ -2848,7 +2954,18 @@ pub(super) fn remote(
             !settings.remote_password_only_login,
         )));
     }
-    remote_hosts(ui, data, state, settings, locale, appearance, icons, output);
+    remote_hosts(
+        ui,
+        data,
+        state,
+        settings,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        },
+        icons,
+    );
     if let Some(url) = &state.container.issued_remote_url {
         let _url = selectable_line(ui, url, appearance);
         #[cfg(any(test, feature = "inspection"))]
@@ -2872,11 +2989,13 @@ pub(super) fn remote(
                 .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     xs_icon_button(
                         ui,
-                        Icon::CircleX,
-                        &message(locale, "remote.revokeSessions", &[]),
-                        is_running && !data.is_busy(Busy::RemoteRevoke),
-                        0.0,
-                        Variant::Ghost,
+                        IconButton {
+                            icon: Icon::CircleX,
+                            label: &message(locale, "remote.revokeSessions", &[]),
+                            enabled: is_running && !data.is_busy(Busy::RemoteRevoke),
+                            rotation: 0.0,
+                            variant: Variant::Ghost,
+                        },
                         appearance,
                         icons,
                     )
@@ -2906,10 +3025,12 @@ fn remote_password(
     data: &mut Data,
     state: &mut OwnerState,
     is_configured: bool,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
+    ViewContext {
+        locale,
+        appearance,
+        output: _output,
+    }: ViewContext<'_>,
     icons: &Icons,
-    _output: &mut Output,
 ) {
     row_frame(appearance).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
@@ -2917,18 +3038,20 @@ fn remote_password(
         header(
             ui,
             icons,
-            is_configured,
-            &message(locale, "remote.passwordLabel", &[]),
-            None,
-            &message(
-                locale,
-                if is_configured {
-                    "remote.passwordConfigured"
-                } else {
-                    "remote.passwordNotConfigured"
-                },
-                &[],
-            ),
+            HeaderStatus {
+                is_ok: is_configured,
+                name: &message(locale, "remote.passwordLabel", &[]),
+                badge: None,
+                status: &message(
+                    locale,
+                    if is_configured {
+                        "remote.passwordConfigured"
+                    } else {
+                        "remote.passwordNotConfigured"
+                    },
+                    &[],
+                ),
+            },
             LINE_HEIGHT,
             appearance,
             |_| {},
@@ -3019,10 +3142,12 @@ fn remote_hosts(
     data: &mut Data,
     state: &mut OwnerState,
     settings: &Settings,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
     icons: &Icons,
-    output: &mut Output,
 ) {
     let hosts = &settings.remote_allowed_hosts;
     let is_saving = data.is_busy(Busy::Settings);

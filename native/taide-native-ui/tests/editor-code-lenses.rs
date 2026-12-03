@@ -9,7 +9,8 @@ use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::editor_code_lenses::{Colors, Item, Presentation};
 use taide_native_ui::editor_surface::{
-    EditorAppearance, EditorOutput, EditorPresentation, EditorRequest, NativeEditor,
+    EditorAdditions, EditorAppearance, EditorOutput, EditorPresentation, EditorRequest,
+    NativeEditor,
 };
 
 const TEXT: &str = "  call(\u{1f600}value)\nnext\nlast";
@@ -179,13 +180,14 @@ fn 접기와_wrap_reveal은_lens_공간을_보존하고_같은_프레임_편집�
     let end = TEXT.find("last").unwrap() - 1;
     fixture.screen.x = 120.0;
     let current = fixture.store.views().get(fixture.view).unwrap().clone();
+    let next_line_fold = start..end;
     fixture
         .store
         .set_view_state(
             fixture.view,
             current.selection,
             current.scroll,
-            vec![start..end],
+            vec![next_line_fold],
         )
         .unwrap();
     let (shown, _) = fixture.frame(Vec::new(), true);
@@ -316,7 +318,7 @@ impl Fixture {
                 }
                 shown = Some(
                     self.editor
-                        .show_request_with_code_lenses(
+                        .show_request_with_additions(
                             ui,
                             &mut self.store,
                             self.view,
@@ -340,11 +342,10 @@ impl Fixture {
                                 completion_commands: &[],
                                 syntax_folds: None,
                             },
-                            |_, _, _, _, _| false,
-                            None,
-                            None,
-                            None,
-                            Some(self.lenses.clone()),
+                            EditorAdditions {
+                                code_lenses: Some(self.lenses.clone()),
+                                ..EditorAdditions::new(|_, _, _, _, _| false)
+                            },
                         )
                         .unwrap(),
                 );

@@ -344,7 +344,7 @@ fn builtin_json_진단은_실제_untitled_키와_native_슬롯으로_표시하�
     assert_eq!(batch.title, "Untitled-1");
     assert_eq!(
         store.display(&editor, &snapshot).unwrap().markers(),
-        &[marker.clone()]
+        std::slice::from_ref(&marker)
     );
     assert_eq!(
         store.problems(&editor)[0].resource,

@@ -1738,7 +1738,7 @@ impl AppSurfaces<'_> {
         let prepared = match self.settings_views.prepare(ui, &owner, &settings) {
             Ok(prepared) => prepared,
             Err(output) => {
-                self.apply_settings_tab(output, project, intents);
+                self.apply_settings_tab(*output, project, intents);
                 return;
             }
         };

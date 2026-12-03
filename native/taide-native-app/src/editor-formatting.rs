@@ -200,6 +200,12 @@ struct Entry {
     complete: bool,
 }
 
+pub(crate) struct Target {
+    pub project: ProjectId,
+    pub source: ViewId,
+    pub owner: ViewId,
+}
+
 #[derive(Clone)]
 pub(crate) struct NativeSave {
     pub snapshot: DocumentSnapshot,
@@ -475,33 +481,25 @@ impl State {
     pub(crate) fn begin(
         &mut self,
         store: &EditorStore,
-        project: ProjectId,
-        source: ViewId,
-        owner: ViewId,
+        target: Target,
         command: Command,
         fallback: IndentOptions,
         providers: HashSet<ProviderIdentity>,
     ) -> Result<Option<Request>, EditorError> {
-        self.begin_with_input(
-            store, project, source, owner, command, None, fallback, providers,
-        )
+        self.begin_with_input(store, target, command, None, fallback, providers)
     }
 
     pub(crate) fn begin_automatic(
         &mut self,
         store: &EditorStore,
-        project: ProjectId,
-        source: ViewId,
-        owner: ViewId,
+        target: Target,
         input: &taide_native_ui::editor_formatting_input::Input,
         fallback: IndentOptions,
         providers: HashSet<ProviderIdentity>,
     ) -> Result<Option<Request>, EditorError> {
         self.begin_with_input(
             store,
-            project,
-            source,
-            owner,
+            target,
             Command::Selection,
             Some(input),
             fallback,
@@ -512,9 +510,11 @@ impl State {
     fn begin_with_input(
         &mut self,
         store: &EditorStore,
-        project: ProjectId,
-        source: ViewId,
-        owner: ViewId,
+        Target {
+            project,
+            source,
+            owner,
+        }: Target,
         command: Command,
         input: Option<&taide_native_ui::editor_formatting_input::Input>,
         fallback: IndentOptions,

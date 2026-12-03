@@ -221,7 +221,8 @@ fn wrap과_접기는_힌트_바이트를_보존하고_새_revision은_이전_표
             }
         }
     }
-    display.set_hidden_lines(&[1..2]);
+    let second_line = 1..2;
+    display.set_hidden_lines(&[second_line]);
     display
         .set_inlay_hints(
             &document,

@@ -9,7 +9,7 @@ use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
 use taide_native_ui::editor_context_menu::{self, Action, Context, Output, Request};
 use taide_native_ui::editor_surface::{
-    EditorAppearance, EditorOutput, EditorPresentation, NativeEditor,
+    EditorAppearance, EditorInput, EditorOutput, EditorPresentation, NativeEditor,
 };
 
 const TEXT: &str = "ab\u{1f600}cd\nword\nlast";
@@ -154,16 +154,20 @@ impl Fixture {
                         ui,
                         &mut self.store,
                         self.view,
-                        self.time == FRAME_STEP,
-                        |ui, event, _| {
-                            if matches!(event, Event::Key { key: Key::F10, pressed: true, modifiers, .. } if modifiers.shift) {
-                                let index = taide_native_ui::keymap::event_index(ui.ctx(), event, &mut 0);
-                                editor_context_menu::request_keyboard(ui.ctx(), ui.make_persistent_id(("native-code-editor", self.view)), index);
-                                return true;
-                            }
-                            false
+                        EditorInput {
+                            request_focus: self.time == FRAME_STEP,
+                            keymap: |ui: &egui::Ui, event: &Event, _: bool| {
+                                if matches!(event, Event::Key { key: Key::F10, pressed: true, modifiers, .. } if modifiers.shift) {
+                                    let index = taide_native_ui::keymap::event_index(ui.ctx(), event, &mut 0);
+                                    editor_context_menu::request_keyboard(ui.ctx(), ui.make_persistent_id(("native-code-editor", self.view)), index);
+                                    return true;
+                                }
+                                false
+                            },
+                            route: |response: &egui::Response| {
+                                response.ctx.keyboard_input_route(response.id)
+                            },
                         },
-                        |response| response.ctx.keyboard_input_route(response.id),
                         &EditorPresentation::default(),
                     )
                     .unwrap();

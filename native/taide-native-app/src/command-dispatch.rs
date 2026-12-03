@@ -134,13 +134,21 @@ pub(crate) fn apply_document_edits(
         tab,
         context,
         indentation,
-        pending,
-        errors,
-        &mut Vec::new(),
+        DocumentEditBuffers {
+            pending,
+            errors,
+            replaced_values: &mut Vec::new(),
+        },
         |store, command, context| {
             taide_native_editor::cursor_commands::run_cursor_command(store, view, command, context)
         },
     )
+}
+
+pub(crate) struct DocumentEditBuffers<'a> {
+    pub pending: &'a mut Vec<(TabId, DocumentEdit)>,
+    pub errors: &'a mut Vec<EditorError>,
+    pub replaced_values: &'a mut Vec<std::ops::Range<usize>>,
 }
 
 pub(crate) fn apply_document_edits_with_cursor(
@@ -149,9 +157,11 @@ pub(crate) fn apply_document_edits_with_cursor(
     tab: &TabId,
     mut context: LineCommandContext<'_>,
     indentation: taide_native_editor::indent::IndentConfiguration,
-    pending: &mut Vec<(TabId, DocumentEdit)>,
-    errors: &mut Vec<EditorError>,
-    replaced_values: &mut Vec<std::ops::Range<usize>>,
+    DocumentEditBuffers {
+        pending,
+        errors,
+        replaced_values,
+    }: DocumentEditBuffers<'_>,
     mut cursor: impl FnMut(
         &mut EditorStore,
         taide_native_editor::cursor_commands::CursorCommand,

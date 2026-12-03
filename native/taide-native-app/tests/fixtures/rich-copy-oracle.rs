@@ -1,4 +1,5 @@
-const LINE_HTML_CASES: &[(&str, &[(usize, &str, u8)], usize, usize, usize, bool, &str)] = &[
+type LineHtmlCase = (&'static str, &'static [(usize, &'static str, u8)], usize, usize, usize, bool, &'static str);
+const LINE_HTML_CASES: &[LineHtmlCase] = &[
     ("const a = 1;", &[(5, "#569cd6", 0), (6, "#d4d4d4", 0), (7, "#d4d4d4", 0), (9, "#d4d4d4", 0), (10, "#d4d4d4", 0), (11, "#ce9178", 0), (12, "#d4d4d4", 0)], 0, 12, 4, false, "<div><span style=\"color: #569cd6;\">const</span><span style=\"color: #d4d4d4;\"> </span><span style=\"color: #d4d4d4;\">a</span><span style=\"color: #d4d4d4;\"> =</span><span style=\"color: #d4d4d4;\"> </span><span style=\"color: #ce9178;\">1</span><span style=\"color: #d4d4d4;\">;</span></div>"),
     ("const a = 1;", &[(5, "#569cd6", 0), (12, "#d4d4d4", 0)], 2, 8, 4, false, "<div><span style=\"color: #569cd6;\">nst</span><span style=\"color: #d4d4d4;\"> a </span></div>"),
     ("\u{9}if (a < b && c > d) {", &[(1, "#d4d4d4", 0), (3, "#569cd6", 3), (22, "#d4d4d4", 12)], 0, 22, 4, false, "<div><span style=\"color: #d4d4d4;\">    </span><span style=\"color: #569cd6;font-style: italic;font-weight: bold;\">if</span><span style=\"color: #d4d4d4;text-decoration: underline line-through;\"> (a &lt; b &amp;&amp; c &gt; d) {</span></div>"),

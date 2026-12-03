@@ -43,7 +43,9 @@ pub(crate) fn token_style(
     tokens
         .lines
         .spans(line)
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .take_while(|span| span[0] as usize <= offset)
         .last()
         .map(|span| tokens.styles.style(span[1]))

@@ -1,4 +1,12 @@
-const CASES: &[(&str, &str, bool, Option<usize>, &str, &str)] = &[
+type SymbolCase = (
+    &'static str,
+    &'static str,
+    bool,
+    Option<usize>,
+    &'static str,
+    &'static str,
+);
+const CASES: &[SymbolCase] = &[
     ("", "file:///oracle.json", false, None, "|false", "|false"),
     (
         "",

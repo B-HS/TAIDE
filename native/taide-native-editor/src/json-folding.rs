@@ -128,17 +128,12 @@ pub fn folding_ranges(input: &str, limits: Limits) -> Result<Folding, EditorErro
                 ),
             });
         } else if let Some(kind) = closing {
-            if stack
-                .last()
-                .is_some_and(|range| range.kind.as_deref() == Some(kind))
+            if let Some(mut range) = stack.pop_if(|range| range.kind.as_deref() == Some(kind))
+                && start_line > range.region.start_line + 1
+                && previous_start != Some(range.region.start_line)
             {
-                let mut range = stack.pop().unwrap();
-                if start_line > range.region.start_line + 1
-                    && previous_start != Some(range.region.start_line)
-                {
-                    range.region.end_line = start_line - 1;
-                    add = Some(range);
-                }
+                range.region.end_line = start_line - 1;
+                add = Some(range);
             }
         } else if token.kind == Kind::BlockComment {
             if token.error == Some(Error::EndOfComment) && start_line + 1 < starts.len() {

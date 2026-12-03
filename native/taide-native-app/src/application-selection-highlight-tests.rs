@@ -158,13 +158,14 @@ fn 실제_app_빈_커서에서_시작한_다음_일치_추가는_세션_단어�
         },
     );
     let second = paint(application, &context, Vec::new());
+    let other_occurrence = 27..30;
     assert_eq!(
         application
             .editor_state
             .surface
             .selection_highlight
             .ranges(view),
-        Some(&[27..30][..])
+        Some(&[other_occurrence][..])
     );
     assert_eq!(filled_rects(&second, background), 1);
     select(application, view, 8, 11);

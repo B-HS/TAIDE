@@ -2597,7 +2597,7 @@ fn 탭_메뉴와_빈공간_메뉴는_원본_항목과_고정탭_제외_닫기와
         assert!(menu.iter().any(|text| text == key), "{key}: {menu:?}");
     }
     drop(output);
-    let mut choose = |snapshot: &ShellSnapshot, key: &str, time: &mut f64| {
+    let choose = |snapshot: &ShellSnapshot, key: &str, time: &mut f64| {
         let (_, output) = tab_menu_frame(&context, snapshot, *time, Vec::new());
         let item = welcome_text_rect(&output, key).unwrap_or_else(|| panic!("{key}"));
         *time += FRAME_SECONDS;
@@ -3907,7 +3907,6 @@ fn 프로젝트_rail은_라벨_아이콘_기본_glyph와_사용자색_root누락
     assert_eq!(indicator.size(), vec2(2.0, 20.0));
     assert!(indicator.right() < buttons[1].0.left());
     assert!(clip.contains_rect(*indicator));
-    let mut snapshot = snapshot;
     snapshot.projects[0].display.color = None;
     let (_, _, output) = rail_frame(
         &context,

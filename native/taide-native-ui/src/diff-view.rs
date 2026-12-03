@@ -22,8 +22,8 @@ use crate::editor_geometry::EditorGeometry;
 use crate::editor_message::{Messages, READ_ONLY_EDITOR};
 use crate::editor_row_text::{RowColumns, RowText, RowTokens};
 use crate::editor_surface::{
-    EditorOutput, EditorPresentation, EditorRequest, EditorTokens, ExtraZone, JoinedBoundary,
-    NativeEditor, SurfaceExtras,
+    EditorAdditions, EditorOutput, EditorPresentation, EditorRequest, EditorTokens, ExtraZone,
+    JoinedBoundary, NativeEditor, SurfaceExtras,
 };
 use crate::error_boundary::Region;
 
@@ -1226,8 +1226,10 @@ fn show_side<Skipped>(
                 store,
                 side.view,
                 request,
-                |_, _, _, _, _| false,
-                &extras,
+                EditorAdditions {
+                    extras: &extras,
+                    ..EditorAdditions::new(|_, _, _, _, _| false)
+                },
                 JoinedBoundary::new(
                     boundary,
                     #[cfg(any(test, feature = "inspection"))]

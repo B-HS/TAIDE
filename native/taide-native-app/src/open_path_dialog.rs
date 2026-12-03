@@ -72,16 +72,18 @@ impl OpenPathDialog {
             context,
             egui::Id::new(DIALOG_ID),
             self.dialog.get_or_insert_with(|| Focus::capture(context)),
-            &ui_dialog::Dialog {
-                title: &title,
-                description: None,
-                close_label: &close,
-                show_close: true,
-                footer_close: false,
-                max_width: ui_dialog::DEFAULT_WIDTH,
+            ui_dialog::DialogFrame {
+                dialog: &ui_dialog::Dialog {
+                    title: &title,
+                    description: None,
+                    close_label: &close,
+                    show_close: true,
+                    footer_close: false,
+                    max_width: ui_dialog::DEFAULT_WIDTH,
+                },
+                tokens: &tokens,
+                enabled: true,
             },
-            &tokens,
-            true,
             |ui, order| {
                 let input = ui.add(
                     egui::TextEdit::singleline(path)

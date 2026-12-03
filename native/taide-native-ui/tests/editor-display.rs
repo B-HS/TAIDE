@@ -1013,13 +1013,9 @@ fn wrap의_가짜_들여쓰기와_접힌_줄은_공백_표식에서_제외한다
     let source = "head\n  hide \n  hide \nend";
     let (context, editor, mut store, view) = fixture(source, false);
     let state = store.views().get(view).unwrap().clone();
+    let hidden_lines = 5..source.find("end").unwrap();
     store
-        .set_view_state(
-            view,
-            state.selection,
-            state.scroll,
-            vec![5..source.find("end").unwrap()],
-        )
+        .set_view_state(view, state.selection, state.scroll, vec![hidden_lines])
         .unwrap();
     let mut presentation = options();
     presentation.options.folding = true;
@@ -2015,12 +2011,11 @@ fn 괄호_안내선은_안쪽_활성_짝을_표시하고_들여쓰기와_중복�
     let outside = show_brackets(&context, &editor, &mut store, view, &presentation, None);
     assert!(filled_guides(&outside, BRACKET_PALETTE[1]).is_empty());
     assert!(
-        filled_guides(
+        !filled_guides(
             &outside,
             BRACKET_PALETTE[1].gamma_multiply(INACTIVE_GUIDE_OPACITY)
         )
-        .len()
-            >= 1
+        .is_empty()
     );
 }
 
@@ -3297,8 +3292,9 @@ fn 진단_밑줄은_접힌_본문에서_숨기고_펼친_뒤_원래_위치에_�
     let mut presentation = diagnostic_options(&store, view, 9..15, Severity::Error);
     presentation.options.folding = true;
     let before = store.views().get(view).unwrap().clone();
+    let hidden_line = 7..15;
     store
-        .set_view_state(view, before.selection, before.scroll, vec![7..15])
+        .set_view_state(view, before.selection, before.scroll, vec![hidden_line])
         .unwrap();
     let shown = show(
         &context,
@@ -3381,8 +3377,9 @@ fn overview는_wrap_접기_문제_zone과_dpr을_같은_표시좌표에_투영�
                     / (total as f32 * LINE_HEIGHT + zone_height),
         );
         let current = store.views().get(view).unwrap().clone();
+        let folded_lines = 89..97;
         store
-            .set_view_state(view, current.selection, current.scroll, vec![89..97])
+            .set_view_state(view, current.selection, current.scroll, vec![folded_lines])
             .unwrap();
         let folded = show_problems(
             &context,

@@ -413,7 +413,7 @@ fn empty_documentation() -> Option<Documentation> {
 }
 
 fn is_falsy(documentation: &Option<Documentation>) -> bool {
-    matches!(documentation, None)
+    documentation.is_none()
         || matches!(documentation, Some(Documentation::String(text)) if text.is_empty())
 }
 

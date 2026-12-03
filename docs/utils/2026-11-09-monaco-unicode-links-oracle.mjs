@@ -182,7 +182,13 @@ const linkResults = LINK_CASES.map((text) => {
     return `    (${rustString(text)}, &[${links.join(', ')}]),`
 })
 
-const linkOracle = ['const LINK_CASES: &[(&str, &[(usize, usize, usize, &str)])] = &[', ...linkResults, '];', ''].join('\n')
+const linkOracle = [
+    "type LinkCase = (&'static str, &'static [(usize, usize, usize, &'static str)]);",
+    'const LINK_CASES: &[LinkCase] = &[',
+    ...linkResults,
+    '];',
+    '',
+].join('\n')
 
 await Bun.write(DATA_PATH, data)
 await Bun.write(UNICODE_ORACLE_PATH, unicodeOracle)

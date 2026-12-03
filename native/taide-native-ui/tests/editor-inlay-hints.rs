@@ -10,7 +10,8 @@ use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::editor_inlay_hints::{self, Colors, Presentation, Style};
 use taide_native_ui::editor_surface::{
-    EditorAppearance, EditorOutput, EditorPresentation, EditorRequest, NativeEditor,
+    EditorAdditions, EditorAppearance, EditorOutput, EditorPresentation, EditorRequest,
+    NativeEditor,
 };
 
 const TEXT: &str = "call(\u{1f600}value)\nnext";
@@ -145,7 +146,7 @@ impl Fixture {
                 }
                 shown = Some(
                     self.editor
-                        .show_request_with_inlay_hints(
+                        .show_request_with_additions(
                             ui,
                             &mut self.store,
                             self.view,
@@ -169,10 +170,10 @@ impl Fixture {
                                 completion_commands: &[],
                                 syntax_folds: None,
                             },
-                            |_, _, _, _, _| false,
-                            None,
-                            None,
-                            Some(self.hints.clone()),
+                            EditorAdditions {
+                                inlay_hints: Some(self.hints.clone()),
+                                ..EditorAdditions::new(|_, _, _, _, _| false)
+                            },
                         )
                         .unwrap(),
                 );

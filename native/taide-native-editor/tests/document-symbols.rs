@@ -35,16 +35,16 @@ fn node(
     selection: Range,
     children: Vec<DocumentSymbol>,
 ) -> DocumentSymbol {
-    DocumentSymbol {
-        name: name.into(),
-        detail: Some("detail".into()),
-        kind: SymbolKind::METHOD,
-        tags: Some(vec![SymbolTag::DEPRECATED]),
-        deprecated: None,
-        range: Range::new(start, end),
-        selection_range: selection,
-        children: Some(children),
-    }
+    serde_json::from_value(serde_json::json!({
+        "name": name,
+        "detail": "detail",
+        "kind": SymbolKind::METHOD,
+        "tags": [SymbolTag::DEPRECATED],
+        "range": Range::new(start, end),
+        "selectionRange": selection,
+        "children": children,
+    }))
+    .unwrap()
 }
 
 fn response() -> DocumentSymbolResponse {
@@ -111,16 +111,18 @@ fn flat_결과는_같은_uri만_허용하고_빈결과는_접기_fallback을_보
     let uri: Uri = URI.parse().unwrap();
     let entries = [uri.clone(), "file:///synthetic/foreign.rs".parse().unwrap()]
         .into_iter()
-        .map(|uri| SymbolInformation {
-            name: "flat".into(),
-            kind: SymbolKind::FUNCTION,
-            tags: None,
-            deprecated: None,
-            location: Location {
+        .map(|uri| {
+            let location = Location {
                 uri,
                 range: Range::new(Position::new(1, 4), Position::new(1, 10)),
-            },
-            container_name: Some("not-a-tree".into()),
+            };
+            serde_json::from_value::<SymbolInformation>(serde_json::json!({
+                "name": "flat",
+                "kind": SymbolKind::FUNCTION,
+                "location": location,
+                "containerName": "not-a-tree",
+            }))
+            .unwrap()
         })
         .collect();
     let model =

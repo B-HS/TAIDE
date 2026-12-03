@@ -1,15 +1,16 @@
-const CASES: &[(
-    &str,
+type FormatCase = (
+    &'static str,
     Option<std::ops::Range<usize>>,
     u32,
     bool,
-    &str,
+    &'static str,
     bool,
     bool,
-    &str,
-    &str,
-    &str,
-)] = &[
+    &'static str,
+    &'static str,
+    &'static str,
+);
+const CASES: &[FormatCase] = &[
     ("", None, 0, true, " ", false, false, "", "", ""),
     ("", Some(0..0), 0, true, " ", false, false, "", "", ""),
     ("", Some(0..0), 0, true, " ", false, false, "", "", ""),

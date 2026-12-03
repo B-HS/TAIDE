@@ -15,6 +15,8 @@ use crate::snippet_whitespace::normalize_transform;
 use crate::store::{EditorStore, Transaction};
 use crate::view::{Selection, SelectionSet, ViewId, ViewState};
 
+type ParentCursors = Vec<Vec<(usize, usize)>>;
+
 pub struct TransformRequest<'a> {
     pub transform: &'a Transform,
     pub value: &'a str,
@@ -642,7 +644,7 @@ impl State {
         &self,
         document: &DocumentSnapshot,
         selection: &SelectionSet,
-    ) -> Result<Option<Vec<Vec<(usize, usize)>>>, EditorError> {
+    ) -> Result<Option<ParentCursors>, EditorError> {
         let count = self
             .snippets
             .iter()
@@ -680,7 +682,7 @@ impl State {
     fn merge(
         &mut self,
         nested: Self,
-        parents: Vec<Vec<(usize, usize)>>,
+        parents: ParentCursors,
         limits: ParseLimits,
     ) -> Result<(), EditorError> {
         let mut children = nested

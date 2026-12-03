@@ -156,7 +156,7 @@ fn 실제_편집기_line_numbers는_settings_경로로_끄면_줄번호를_지�
         .join("\n");
     open_file(&mut scene, "lines.txt", &text);
     let last = NUMBERED_LINES.to_string();
-    let numbered = |output: &egui::FullOutput| texts(output).iter().any(|text| *text == last);
+    let numbered = |output: &egui::FullOutput| texts(output).contains(&last);
     scene.until("줄번호", |_, output| numbered(output));
     update(
         &mut scene,

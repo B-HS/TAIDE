@@ -1345,7 +1345,7 @@ fn keybinding_충돌_배정은_상대_명령_경고와_함께_저장되고_충�
         None,
         true,
     );
-    assert_eq!(output.warnings, [save_conflict.clone()]);
+    assert_eq!(output.warnings, std::slice::from_ref(&save_conflict));
     let assigned = saved(&output);
     assert_eq!(parsed(&assigned), parsed(CONFLICTING_OVERRIDE));
 

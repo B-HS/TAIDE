@@ -46,6 +46,12 @@ pub struct EditorMinimapColors {
     pub shadow: Color32,
 }
 
+pub(crate) struct ScrollExtent {
+    pub viewport_height: f32,
+    pub line_height: f32,
+    pub row_count: usize,
+}
+
 pub(crate) fn measure(
     ui: &Ui,
     document: &DocumentSnapshot,
@@ -160,9 +166,11 @@ impl MinimapState {
         rect: Rect,
         layout: &MinimapLayout,
         dimensions: MinimapDimensions,
-        viewport_height: f32,
-        line_height: f32,
-        row_count: usize,
+        ScrollExtent {
+            viewport_height,
+            line_height,
+            row_count,
+        }: ScrollExtent,
     ) -> MinimapInput {
         let response = ui.interact(rect, id.with("minimap"), Sense::CLICK | Sense::DRAG);
         ui.ctx()

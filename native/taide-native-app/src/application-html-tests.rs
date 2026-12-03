@@ -502,9 +502,10 @@ fn actual_app의_html은_외부서버없이_태그_설명과_문자참조_hover�
         end_tag + 1,
         "html end tag hover",
     );
+    let end_tag_name = end_tag..end_tag + "div".len();
     assert_eq!(
         super::json_hover_ranges(application, view),
-        Some(vec![end_tag..end_tag + "div".len()])
+        Some(vec![end_tag_name])
     );
     let output = paint(application, &context, Vec::new());
     assert!(super::super::inlay_hints_tests::text_contains(
@@ -520,9 +521,10 @@ fn actual_app의_html은_외부서버없이_태그_설명과_문자참조_hover�
         entity + 1,
         "html entity hover",
     );
+    let entity_name = entity..entity + "amp;".len();
     assert_eq!(
         super::json_hover_ranges(application, view),
-        Some(vec![entity..entity + "amp;".len()])
+        Some(vec![entity_name])
     );
     let output = paint(application, &context, Vec::new());
     assert!(super::super::inlay_hints_tests::text_contains(
@@ -1107,8 +1109,9 @@ fn actual_app의_html_peek는_내장_완성과_hover를_공급하고_닫으면_�
         &context,
         super::super::inlay_hints_tests::key(egui::Key::I, command),
     );
+    let end_tag_name = end_tag..end_tag + "div".len();
     wait(application, &context, "HTML peek hover", |application| {
-        super::json_hover_ranges(application, preview) == Some(vec![end_tag..end_tag + "div".len()])
+        super::json_hover_ranges(application, preview) == Some(vec![end_tag_name.clone()])
     });
     close_peek_cancels_completion(application, &context, &fixture.tab, owner, preview);
 }

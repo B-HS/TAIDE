@@ -1261,7 +1261,7 @@ fn 실제_app_명령_shift_f는_편집기의_한_줄_선택을_검색어로_넣�
         application,
         &context,
         "editor find input",
-        &is_find_input_focused,
+        is_find_input_focused,
     );
     step(application, &context, key(egui::Key::F, COMMAND));
     for _ in 0..BEFORE_DEBOUNCE_FRAMES {

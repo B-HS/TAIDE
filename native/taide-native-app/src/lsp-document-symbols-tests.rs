@@ -398,10 +398,10 @@ async fn 응답을_보류한_child에서도_문서_동기화는_진행되고_취
             if let Reply::Synced {
                 document, revision, ..
             } = next(&mut bridge, &signal).await
+                && document == current.id
+                && revision == current.revision
             {
-                if document == current.id && revision == current.revision {
-                    break;
-                }
+                break;
             }
         }
         state.retain(&HashSet::new());

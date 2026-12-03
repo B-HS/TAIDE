@@ -82,9 +82,11 @@ pub(super) fn dialog<R>(
     focus: &mut Focus,
     title: &str,
     description: &str,
-    locale: &ResolvedLocale,
-    appearance: &super::Appearance,
-    output: &mut Output,
+    ViewContext {
+        locale,
+        appearance,
+        output,
+    }: ViewContext<'_>,
     content: impl FnOnce(&mut Ui, &mut Vec<Id>, &mut Output) -> R,
 ) -> (R, bool) {
     let close_label = message(locale, "common.close", &[]);
@@ -94,16 +96,18 @@ pub(super) fn dialog<R>(
         ui.ctx(),
         id,
         focus,
-        &ui_dialog::Dialog {
-            title,
-            description: Some(description),
-            close_label: &close_label,
-            show_close: true,
-            footer_close: true,
-            max_width: ui_dialog::DEFAULT_WIDTH,
+        ui_dialog::DialogFrame {
+            dialog: &ui_dialog::Dialog {
+                title,
+                description: Some(description),
+                close_label: &close_label,
+                show_close: true,
+                footer_close: true,
+                max_width: ui_dialog::DEFAULT_WIDTH,
+            },
+            tokens: &appearance.tokens,
+            enabled: ui.is_enabled(),
         },
-        &appearance.tokens,
-        ui.is_enabled(),
         |ui, order| content(ui, order, output),
         |_footer, _corner| {
             #[cfg(any(test, feature = "inspection"))]

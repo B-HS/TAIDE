@@ -104,7 +104,8 @@ fn 한줄_선택은_겹치지_않는_다른_발생만_반투명_배경과_공급
     let (mut store, view) = fixture(TEXT);
     let mut state = State::default();
     let options = FindOptions::default();
-    select(&mut store, view, &[0..5]);
+    let foo_b = 0..5;
+    select(&mut store, view, &[foo_b]);
     let layer = state
         .display(&store, view, closed_find(&options), false, colors())
         .unwrap();
@@ -149,7 +150,7 @@ fn 여러줄_빈선택_공백만_200자_초과_선택은_강조하지_않는다(
         whitespace_start..whitespace_start + 3,
         long_start..long_start + 201,
     ] {
-        select(&mut store, view, &[selection.clone()]);
+        select(&mut store, view, std::slice::from_ref(&selection));
         assert!(
             state
                 .display(&store, view, closed_find(&options), false, colors())
@@ -157,7 +158,8 @@ fn 여러줄_빈선택_공백만_200자_초과_선택은_강조하지_않는다(
             "{selection:?}"
         );
     }
-    select(&mut store, view, &[long_start..long_start + 200]);
+    let longest_highlighted = long_start..long_start + 200;
+    select(&mut store, view, &[longest_highlighted]);
     assert_eq!(
         state
             .display(&store, view, closed_find(&options), false, colors())
@@ -170,7 +172,8 @@ fn 여러줄_빈선택_공백만_200자_초과_선택은_강조하지_않는다(
 fn 찾기_위젯이_같은_검색어와_옵션으로_열려있으면_강조하지_않고_정규식이면_강조한다() {
     let (mut store, view) = fixture(TEXT);
     let mut state = State::default();
-    select(&mut store, view, &[0..7]);
+    let foo_bar = 0..7;
+    select(&mut store, view, &[foo_bar]);
     let options = FindOptions::default();
     let open = |search, options| Find {
         search,
@@ -245,7 +248,8 @@ fn 찾기_위젯에_focus가_있으면_검색어가_찾을_글자가_되고_단�
         is_regex: true,
         ..Default::default()
     };
-    select(&mut store, view, &[0..0]);
+    let start_cursor = 0..0;
+    select(&mut store, view, &[start_cursor]);
     let focused = Find {
         search: "bar",
         options: &whole_word,
@@ -268,7 +272,9 @@ fn 빈_커서에서_시작한_다음_일치_추가_세션은_세션_글자를_�
     let add_next = |store: &mut EditorStore| {
         run_cursor_command(store, view, CursorCommand::AddNextMatch, CURSOR_CONTEXT).unwrap();
     };
-    select(&mut store, view, &[1..1]);
+    let cursor_in_foo = 1..1;
+    let second_line_foo = 24..27;
+    select(&mut store, view, &[cursor_in_foo]);
     add_next(&mut store);
     assert!(
         state
@@ -284,7 +290,7 @@ fn 빈_커서에서_시작한_다음_일치_추가_세션은_세션_글자를_�
     state.display(&store, view, closed_find(&options), false, colors());
     assert_eq!(
         state.ranges(view).unwrap(),
-        &[24..27][..],
+        std::slice::from_ref(&second_line_foo),
         "두 번째 추가 뒤에도 세션이 남아 선택되지 않은 발생만 강조합니다"
     );
     let open = |search, options, focused| Find {
@@ -314,7 +320,10 @@ fn 빈_커서에서_시작한_다음_일치_추가_세션은_세션_글자를_�
             .display(&store, view, open("foo", &options, false), false, colors())
             .is_some()
     );
-    assert_eq!(state.ranges(view).unwrap(), &[24..27][..]);
+    assert_eq!(
+        state.ranges(view).unwrap(),
+        std::slice::from_ref(&second_line_foo)
+    );
     let regex = FindOptions {
         is_regex: true,
         ..Default::default()
@@ -325,12 +334,14 @@ fn 빈_커서에서_시작한_다음_일치_추가_세션은_세션_글자를_�
         &[4..7, 12..15, 20..23, 28..31][..],
         "찾기 위젯에 focus가 있으면 Monaco처럼 세션 대신 찾기 검색어를 씁니다"
     );
-    select(&mut store, view, &[5..5]);
+    let cursor_in_bar = 5..5;
+    let second_bar = 12..15;
+    select(&mut store, view, &[cursor_in_bar]);
     add_next(&mut store);
     state.display(&store, view, closed_find(&options), false, colors());
     assert_eq!(
         state.ranges(view).unwrap(),
-        &[12..15][..],
+        std::slice::from_ref(&second_bar),
         "단어 단위라 barx, 대소문자 구분이라 BAR는 제외합니다"
     );
 }

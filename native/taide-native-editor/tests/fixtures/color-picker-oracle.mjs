@@ -87,7 +87,7 @@ const modelCases = MODEL_CASES.map(({ color: [red, green, blue, alpha], text, op
 
 await Bun.write(
     new URL('./color-picker-oracle.rs', import.meta.url),
-    `const RGBA_TO_HSVA: &[([u8; 3], f64, &str)] = &[\n${rgbaCases.join('\n')}\n];\nconst HSVA_TO_RGBA: &[([f64; 4], &str)] = &[\n${hsvaCases.join('\n')}\n];\nconst MODEL_CASES: &[([f64; 4], &str, &[(&str, f64, f64)], &str)] = &[\n${modelCases.join('\n')}\n];\n`,
+    `const RGBA_TO_HSVA: &[([u8; 3], f64, &str)] = &[\n${rgbaCases.join('\n')}\n];\nconst HSVA_TO_RGBA: &[([f64; 4], &str)] = &[\n${hsvaCases.join('\n')}\n];\ntype ModelCase = (\n    [f64; 4],\n    &'static str,\n    &'static [(&'static str, f64, f64)],\n    &'static str,\n);\nconst MODEL_CASES: &[ModelCase] = &[\n${modelCases.join('\n')}\n];\n`,
 )
 process.stdout.write(`${JSON.stringify({ rgba: rgbaCases.length, hsva: hsvaCases.length, models: modelCases.length, steps: MODEL_CASES.reduce((count, item) => count + item.operations.length + 1, 0) })}\n`)
 process.exit(0)

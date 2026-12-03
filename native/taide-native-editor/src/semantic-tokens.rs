@@ -162,7 +162,7 @@ pub fn apply_delta(base: &[u32], edits: &[DeltaEdit<'_>]) -> Result<Vec<u32>, Fa
             .ok_or(Failure::InvalidEdit)?;
         data.splice(start..end, edit.data.iter().copied());
     }
-    if data.len() % SEMANTIC_TOKEN_FIELDS != 0 {
+    if !data.len().is_multiple_of(SEMANTIC_TOKEN_FIELDS) {
         return Err(Failure::InvalidEdit);
     }
     Ok(data)

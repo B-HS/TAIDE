@@ -318,7 +318,7 @@ fn block_range(
     }
     let quote = content.chars().next()?;
     if !matches!(quote, '\'' | '"' | '`')
-        || content.chars().last() != Some(quote)
+        || !content.ends_with(quote)
         || end < start + 2
         || offset != start + 1 && offset != end - 1
     {

@@ -66,14 +66,14 @@ impl State {
         round(self.position * self.ratio())
     }
 
-    fn from_offset(&self, offset: f64) -> f64 {
+    fn desired_position_from_offset(&self, offset: f64) -> f64 {
         if !self.is_needed() {
             return 0.0;
         }
         round((offset - self.slider_size() / SLIDER_CENTER_DIVISOR) / self.ratio())
     }
 
-    fn from_delta(&self, delta: f64) -> f64 {
+    fn desired_position_from_delta(&self, delta: f64) -> f64 {
         if !self.is_needed() {
             return 0.0;
         }
@@ -218,7 +218,7 @@ pub(crate) fn pointer(
             }
             Some(position) => scroll_to(
                 drag.state
-                    .from_delta(f64::from(position.y - drag.pointer.y)),
+                    .desired_position_from_delta(f64::from(position.y - drag.pointer.y)),
             ),
             None => scroll_top,
         };
@@ -249,7 +249,10 @@ pub(crate) fn pointer(
         bar.state
     } else {
         let offset = f64::from(position.y - bar.track.top());
-        State::new(extent, scroll_to(bar.state.from_offset(offset)))
+        State::new(
+            extent,
+            scroll_to(bar.state.desired_position_from_offset(offset)),
+        )
     };
     if button == egui::PointerButton::Primary {
         scrollbar.drag = Some(Drag {
@@ -402,7 +405,11 @@ mod tests {
                 },
                 scroll_top,
             );
-            assert_eq!(state.from_offset(offset), desired, "track {offset}");
+            assert_eq!(
+                state.desired_position_from_offset(offset),
+                desired,
+                "track {offset}"
+            );
         }
         for &(rows, history, cell_height, scroll_top, delta, desired) in DRAG_CASES {
             let state = State::new(
@@ -413,7 +420,11 @@ mod tests {
                 },
                 scroll_top,
             );
-            assert_eq!(state.from_delta(delta), desired, "drag {delta}");
+            assert_eq!(
+                state.desired_position_from_delta(delta),
+                desired,
+                "drag {delta}"
+            );
         }
     }
 

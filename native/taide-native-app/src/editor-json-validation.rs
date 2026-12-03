@@ -330,14 +330,18 @@ fn build(snapshot: &DocumentSnapshot, cancelled: &AtomicBool) -> Result<Vec<Mark
         return Err(EditorError::StaleRevision);
     }
     let markers = json_schema_document::diagnostics(
-        &snapshot.rope.to_string(),
-        &resource_uri(&snapshot.key)?,
-        &snapshot.metadata.language_id,
+        json_schema_document::ValidatedDocument {
+            input: &snapshot.rope.to_string(),
+            resource: &resource_uri(&snapshot.key)?,
+            language: &snapshot.metadata.language_id,
+        },
         SETTINGS,
         POLICY,
         contributions()?,
-        &JsonSchemaPatternCompiler,
-        &JsonSchemaValidationPatternCompiler,
+        json_schema_document::Compilers {
+            associations: &JsonSchemaPatternCompiler,
+            patterns: &JsonSchemaValidationPatternCompiler,
+        },
         SCHEMA_LIMITS,
         &|| cancelled.load(Ordering::Acquire),
     )?;

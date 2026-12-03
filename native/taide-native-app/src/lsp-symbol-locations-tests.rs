@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor_locations::State;
+use crate::editor_locations::{Lookup, State};
 use taide_model::ids::{PaneId, TabId};
 use taide_native_editor::document::{Edit, UndoGroup};
 use taide_native_editor::store::{EditorStore, Transaction};
@@ -126,8 +126,7 @@ async fn request(
     store: &EditorStore,
     project: &ProjectId,
     view: ViewId,
-    kind: Kind,
-    mode: Mode,
+    Lookup { kind, mode }: Lookup,
 ) -> (
     crate::editor_locations::Request,
     crate::editor_locations::Response,
@@ -141,8 +140,7 @@ async fn request(
             project.clone(),
             store,
             view,
-            kind,
-            mode,
+            Lookup { kind, mode },
             bridge.location_providers(project, &snapshot, kind),
             Some(lsp_types::Position::new(1, 4)),
         )
@@ -195,8 +193,7 @@ async fn 실제_child의_5종_위치는_scalar_array_link_참조축약과_명시
                 &store,
                 &project,
                 view,
-                kind,
-                mode,
+                Lookup { kind, mode },
             )
             .await;
             assert_eq!(response.groups.len(), 1);
@@ -258,8 +255,10 @@ async fn 실제_child의_빈_null_오류_형식오류_미지원은_요청별로_
                 &store,
                 &project,
                 view,
-                Kind::Definition,
-                Mode::Peek,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::Peek,
+                },
             )
             .await;
             assert_eq!(
@@ -307,8 +306,10 @@ async fn 실제_보류_요청은_다른문서를_막지않고_편집과_뷰닫�
                 project.clone(),
                 &store,
                 source,
-                Kind::Definition,
-                Mode::Peek,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::Peek,
+                },
                 bridge.location_providers(&project, &held, Kind::Definition),
                 None,
             )
@@ -340,8 +341,10 @@ async fn 실제_보류_요청은_다른문서를_막지않고_편집과_뷰닫�
             &store,
             &project,
             other_view,
-            Kind::Definition,
-            Mode::GoTo,
+            Lookup {
+                kind: Kind::Definition,
+                mode: Mode::GoTo,
+            },
         )
         .await;
         assert_eq!(response.groups[0].targets.len(), 1);
@@ -372,8 +375,10 @@ async fn 실제_보류_요청은_다른문서를_막지않고_편집과_뷰닫�
             &store,
             &project,
             source,
-            Kind::References,
-            Mode::GoTo,
+            Lookup {
+                kind: Kind::References,
+                mode: Mode::GoTo,
+            },
         )
         .await;
         assert_ne!(old.token, fresh.token);
@@ -385,8 +390,10 @@ async fn 실제_보류_요청은_다른문서를_막지않고_편집과_뷰닫�
                 project.clone(),
                 &store,
                 source,
-                Kind::Definition,
-                Mode::Peek,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::Peek,
+                },
                 bridge.location_providers(&project, &held, Kind::Definition),
                 None,
             )
@@ -476,8 +483,10 @@ async fn 실제_다중provider는_등록우선순위_부분오류와_프로젝�
                 &store,
                 &project,
                 view,
-                Kind::Definition,
-                Mode::GoTo,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::GoTo,
+                },
             )
             .await;
             assert_eq!(response.groups.len(), if partial_error { 1 } else { 2 });
@@ -527,8 +536,10 @@ async fn 실제_서버_재시작은_이전위치를_만료하고_새_mirror의_�
                 project.clone(),
                 &store,
                 view,
-                Kind::Definition,
-                Mode::GoTo,
+                Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::GoTo,
+                },
                 before.clone(),
                 None,
             )
@@ -561,8 +572,10 @@ async fn 실제_서버_재시작은_이전위치를_만료하고_새_mirror의_�
             &store,
             &project,
             view,
-            Kind::Definition,
-            Mode::GoTo,
+            Lookup {
+                kind: Kind::Definition,
+                mode: Mode::GoTo,
+            },
         )
         .await;
         assert_ne!(request.token, old.token);

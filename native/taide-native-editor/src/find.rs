@@ -497,7 +497,8 @@ fn search_scopes(
     scopes: &[Range<usize>],
 ) -> Result<Vec<Range<usize>>, FindPatternError> {
     if scopes.is_empty() {
-        return Ok(vec![0..rope.len_bytes()]);
+        let whole_document = 0..rope.len_bytes();
+        return Ok(vec![whole_document]);
     }
     for scope in scopes {
         validate_range(rope, scope)?;

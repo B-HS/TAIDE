@@ -2788,10 +2788,10 @@ fn tab_menu(
             menu.tabs.iter().filter(|other| other.id != tab.id).cloned(),
         ));
     }
-    if menu_item(ui, entries, None, surfaces.text("tab.closeToRight")) {
-        if let Some(index) = menu.tabs.iter().position(|other| other.id == tab.id) {
-            intents.push(close_requests(menu.tabs[index + 1..].iter().cloned()));
-        }
+    if menu_item(ui, entries, None, surfaces.text("tab.closeToRight"))
+        && let Some(index) = menu.tabs.iter().position(|other| other.id == tab.id)
+    {
+        intents.push(close_requests(menu.tabs[index + 1..].iter().cloned()));
     }
     close_saved_and_all(ui, entries, menu, surfaces, intents);
     ui_menu::separator(ui);
