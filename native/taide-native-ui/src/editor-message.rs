@@ -119,7 +119,7 @@ fn pointer_target(geometry: &EditorGeometry, position: Pos2) -> Option<usize> {
     if !is_text && !geometry.gutter_rect.contains(position) {
         return None;
     }
-    let shown = geometry.rows.iter().filter(|row| {
+    let mut shown = geometry.rows.iter().filter(|row| {
         row.origin.y + geometry.line_height > geometry.rect.top()
             && row.origin.y < geometry.rect.bottom()
     });
@@ -128,7 +128,7 @@ fn pointer_target(geometry: &EditorGeometry, position: Pos2) -> Option<usize> {
         .find(|row| row.origin.y <= position.y && position.y < row.origin.y + geometry.line_height)
         .or_else(|| {
             shown
-                .last()
+                .next_back()
                 .filter(|row| position.y >= row.origin.y + geometry.line_height)
         })?;
     Some(if is_text {

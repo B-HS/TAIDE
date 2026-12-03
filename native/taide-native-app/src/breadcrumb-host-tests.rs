@@ -248,17 +248,18 @@ async fn breadcrumb_파일열기는_잠금대기중_바뀐_원본과_경계밖_�
         std::future::poll_fn(|ctx| Poll::Ready(waiting.as_mut().poll(ctx))).await,
         Poll::Pending
     ));
-    let mut layouts = f.services.state.layouts.write();
-    let layout = layouts.get_mut(&f.source.project).unwrap();
-    let PaneNode::Split { children, .. } = &mut layout.root else {
-        panic!("split")
+    let revision = {
+        let mut layouts = f.services.state.layouts.write();
+        let layout = layouts.get_mut(&f.source.project).unwrap();
+        let PaneNode::Split { children, .. } = &mut layout.root else {
+            panic!("split")
+        };
+        let PaneNode::Leaf { active, .. } = &mut children[0] else {
+            panic!("leaf")
+        };
+        *active = None;
+        layout.revision
     };
-    let PaneNode::Leaf { active, .. } = &mut children[0] else {
-        panic!("leaf")
-    };
-    *active = None;
-    let revision = layout.revision;
-    drop(layouts);
     drop(guard);
     assert!(matches!(waiting.await, Err(AppError::NotFound(_))));
     assert_eq!(

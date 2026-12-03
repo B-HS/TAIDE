@@ -126,6 +126,6 @@ const rows = CASES.map((input) => {
 
 writeFileSync(
     ORACLE_PATH,
-    `const DRAG_AND_DROP_CASES: &[(&str, (usize, usize), usize, bool, &str, (usize, usize))] = &[\n${rows.join('\n')}\n];\n`,
+    `type DragAndDropCase = (\n    &'static str,\n    (usize, usize),\n    usize,\n    bool,\n    &'static str,\n    (usize, usize),\n);\nconst DRAG_AND_DROP_CASES: &[DragAndDropCase] = &[\n${rows.join('\n')}\n];\n`,
 )
 console.log(JSON.stringify({ cases: rows.length }))

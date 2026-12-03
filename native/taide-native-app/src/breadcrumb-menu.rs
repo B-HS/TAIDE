@@ -36,14 +36,23 @@ pub(crate) struct Output {
     pub entries: Vec<Response>,
 }
 
+pub(crate) struct Trigger<'a> {
+    pub id: Id,
+    pub label: &'a str,
+    pub emphasized: bool,
+    pub interactive: bool,
+}
+
 impl Menu {
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
-        id: Id,
-        label: &str,
-        emphasized: bool,
-        interactive: bool,
+        Trigger {
+            id,
+            label,
+            emphasized,
+            interactive,
+        }: Trigger<'_>,
         entries: impl FnOnce() -> Vec<Entry>,
         keyboard: bool,
         locale: &ResolvedLocale,
@@ -227,21 +236,19 @@ impl Menu {
         let navigation = (keyboard && owns_focus && Popup::is_id_open(ui.ctx(), id))
             .then(|| {
                 ui.input_mut(|input| {
-                    for key in [
+                    [
                         Key::ArrowDown,
                         Key::ArrowUp,
                         Key::Home,
                         Key::End,
                         Key::Escape,
                         Key::Tab,
-                    ] {
-                        if input.consume_key(egui::Modifiers::NONE, key)
+                    ]
+                    .into_iter()
+                    .find(|&key| {
+                        input.consume_key(egui::Modifiers::NONE, key)
                             || (key == Key::Tab && input.consume_key(egui::Modifiers::SHIFT, key))
-                        {
-                            return Some(key);
-                        }
-                    }
-                    None
+                    })
                 })
             })
             .flatten();

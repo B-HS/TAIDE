@@ -76,7 +76,8 @@ const drag = DRAG_CASES.map(([rows, history, cellHeight, scrollTop, delta]) => {
 writeFileSync(
     ORACLE_PATH,
     [
-        'const GEOMETRY_CASES: &[(usize, usize, f64, f64, bool, f64, f64, f64)] = &[',
+        'type GeometryCase = (usize, usize, f64, f64, bool, f64, f64, f64);',
+        'const GEOMETRY_CASES: &[GeometryCase] = &[',
         ...geometry,
         '];',
         'const TRACK_CASES: &[(usize, usize, f64, f64, f64, f64)] = &[',

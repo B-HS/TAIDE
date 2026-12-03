@@ -699,11 +699,11 @@ impl Consumer<'_, '_> {
             }
             _ => {}
         }
-        if let Some(entry) = self.state.borrow().entries.get(&(viewport, source)) {
-            if !entry.submitted {
-                self.context
-                    .request_repaint_after(entry.due.saturating_duration_since(now));
-            }
+        if let Some(entry) = self.state.borrow().entries.get(&(viewport, source))
+            && !entry.submitted
+        {
+            self.context
+                .request_repaint_after(entry.due.saturating_duration_since(now));
         }
         self.state
             .borrow()
@@ -761,13 +761,12 @@ impl Consumer<'_, '_> {
                 .state
                 .borrow_mut()
                 .execute(store, viewport, source, index);
-            if let Some(request) = request {
-                if self
+            if let Some(request) = request
+                && self
                     .lsp
                     .is_none_or(|lsp| lsp.execute_code_lens(request.clone()).is_err())
-                {
-                    self.state.borrow_mut().executed(store, &request);
-                }
+            {
+                self.state.borrow_mut().executed(store, &request);
             }
         }
     }

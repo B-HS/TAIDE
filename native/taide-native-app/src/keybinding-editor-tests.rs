@@ -257,12 +257,7 @@ fn keybinding_editor는_실제modal_버튼_focus_캡처_저장_검색과_창chor
         true,
     );
     assert!(editor.inspection_has_searched_key());
-    assert!(
-        editor
-            .inspection_visible_row_ids(&locale)
-            .iter()
-            .any(|id| *id == "save")
-    );
+    assert!(editor.inspection_visible_row_ids(&locale).contains(&"save"));
     frame(
         &mut editor,
         &context,

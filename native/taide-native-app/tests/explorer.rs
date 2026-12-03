@@ -1843,8 +1843,8 @@ fn 탐색기_행은_들여쓰기_뒤에_chevron_칸과_타입_아이콘을_두�
         drawing
             .textures_delta
             .set
-            .iter()
-            .flat_map(|(_, deltas)| deltas.iter())
+            .values()
+            .flat_map(|deltas| deltas.iter())
             .filter(|delta| {
                 let egui::ImageData::Color(image) = &delta.image;
                 image.size[0] == image.size[1] && icon_sides.contains(&image.size[0])

@@ -306,7 +306,9 @@ fn 외부_스마트_범위는_다중커서와_readonly에서_잘못된_utf8과_�
 fn 외부_스마트_범위는_여러줄_부모에서_선행후행_공백의_중간단계를_보존한다() {
     let text = "  one\n    two\n  end\n";
     let (mut store, view) = fixture(text, &[(3, 3)], false);
-    run_smart_selection_with_ranges(&mut store, view, true, &[vec![2..13]], CONTEXT).unwrap();
+    let indented_lines = 2..13;
+    run_smart_selection_with_ranges(&mut store, view, true, &[vec![indented_lines]], CONTEXT)
+        .unwrap();
     assert_eq!(ranges(&store, view), [(2, 5)]);
     for expected in [(2, 13), (0, 13), (0, text.len())] {
         run(&mut store, view, CursorCommand::Expand);
@@ -316,6 +318,7 @@ fn 외부_스마트_범위는_여러줄_부모에서_선행후행_공백의_중�
 
 #[test]
 fn 외부_스마트_범위의_위치수_거절과_명시회수_수동이동_편집은_캐시를_분리한다() {
+    const FIRST_WORD: Range<usize> = 0..5;
     let (mut store, view) = fixture("alpha beta", &[(2, 2)], false);
     assert_eq!(
         run_smart_selection_with_ranges(&mut store, view, true, &[], CONTEXT),
@@ -323,13 +326,13 @@ fn 외부_스마트_범위의_위치수_거절과_명시회수_수동이동_편�
     );
     assert_eq!(ranges(&store, view), [(2, 2)]);
     assert!(!has_smart_selection(&store, view));
-    run_smart_selection_with_ranges(&mut store, view, false, &[vec![0..5]], CONTEXT).unwrap();
+    run_smart_selection_with_ranges(&mut store, view, false, &[vec![FIRST_WORD]], CONTEXT).unwrap();
     assert_eq!(ranges(&store, view), [(2, 2)]);
     assert!(has_smart_selection(&store, view));
     clear_smart_selection(&mut store, view).unwrap();
     assert_eq!(ranges(&store, view), [(2, 2)]);
     assert!(!has_smart_selection(&store, view));
-    run_smart_selection_with_ranges(&mut store, view, true, &[vec![0..5]], CONTEXT).unwrap();
+    run_smart_selection_with_ranges(&mut store, view, true, &[vec![FIRST_WORD]], CONTEXT).unwrap();
     set_ranges(&mut store, view, &[(8, 8)]);
     assert!(!has_smart_selection(&store, view));
     run_smart_selection_with_ranges(&mut store, view, true, &[Vec::new()], CONTEXT).unwrap();

@@ -429,9 +429,11 @@ impl State {
         pane: &PaneId,
         owner: &ViewKey,
         project: Option<&ProjectId>,
-        appearance: &EditorAppearance,
-        colors: Colors,
-        locale: &ResolvedLocale,
+        PreviewStyle {
+            appearance,
+            colors,
+            locale,
+        }: PreviewStyle<'_>,
     ) -> PreviewOutput {
         let mut painted = PreviewOutput::default();
         let key = (ui.ctx().viewport_id(), pane.clone());
@@ -541,6 +543,12 @@ struct PreviewProvider<'a> {
 pub(crate) struct PreviewOutput {
     pub(crate) commands: Vec<crate::host::HostCommand>,
     pub(crate) urls: Vec<String>,
+}
+
+pub(crate) struct PreviewStyle<'a> {
+    pub appearance: &'a EditorAppearance,
+    pub colors: Colors,
+    pub locale: &'a ResolvedLocale,
 }
 
 impl Provider for PreviewProvider<'_> {

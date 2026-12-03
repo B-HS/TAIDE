@@ -1,4 +1,5 @@
-const GEOMETRY_CASES: &[(usize, usize, f64, f64, bool, f64, f64, f64)] = &[
+type GeometryCase = (usize, usize, f64, f64, bool, f64, f64, f64);
+const GEOMETRY_CASES: &[GeometryCase] = &[
     (24, 0, 16.0, 0.0, false, 384.0, 0.0, 384.0),
     (24, 1, 16.0, 16.0, true, 368.0, 16.0, 384.0),
     (24, 1, 16.0, 0.0, true, 368.0, 0.0, 384.0),

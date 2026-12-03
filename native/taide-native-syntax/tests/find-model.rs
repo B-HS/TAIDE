@@ -148,11 +148,12 @@ fn 찾기_범위와_다음_이전_탐색이_monaco_기준값과_일치한다() {
         );
         let document = document(&case.text);
         let rope = &document.rope;
+        let scope = case.scope.0..case.scope.1;
         let actual = query
             .as_ref()
             .map(|query| {
                 query
-                    .find_matches(&rope, &[case.scope.0..case.scope.1], FIND_MATCH_LIMIT, None)
+                    .find_matches(rope, &[scope], FIND_MATCH_LIMIT, None)
                     .unwrap()
                     .matches
                     .into_iter()
@@ -170,7 +171,7 @@ fn 찾기_범위와_다음_이전_탐색이_monaco_기준값과_일치한다() {
                 .as_ref()
                 .map(|query| {
                     query
-                        .find_next(&rope, navigation.start, true, None)
+                        .find_next(rope, navigation.start, true, None)
                         .unwrap()
                         .map(reference_match)
                 })
@@ -179,7 +180,7 @@ fn 찾기_범위와_다음_이전_탐색이_monaco_기준값과_일치한다() {
                 .as_ref()
                 .map(|query| {
                     query
-                        .find_previous(&rope, navigation.start, true, None)
+                        .find_previous(rope, navigation.start, true, None)
                         .unwrap()
                         .map(reference_match)
                 })

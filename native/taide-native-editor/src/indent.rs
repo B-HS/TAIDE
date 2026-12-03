@@ -130,7 +130,8 @@ pub fn run_command_with_language(
         }
         language.syntax.follow_edits(store);
         let ranges = if command == Command::ReindentLines {
-            vec![0..document.rope.len_lines()]
+            let all_lines = 0..document.rope.len_lines();
+            vec![all_lines]
         } else {
             current
                 .selection

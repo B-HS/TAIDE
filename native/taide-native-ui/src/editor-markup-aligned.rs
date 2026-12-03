@@ -16,8 +16,23 @@ pub(super) fn show(
     weight: TextWeight,
 ) -> bool {
     show_with_prefix(
-        ui, contents, appearance, colors, provider, size, weight, None,
+        ui,
+        contents,
+        appearance,
+        colors,
+        provider,
+        AlignedText {
+            size,
+            weight,
+            prefix: None,
+        },
     )
+}
+
+pub(super) struct AlignedText {
+    pub(super) size: f32,
+    pub(super) weight: TextWeight,
+    pub(super) prefix: Option<bool>,
 }
 
 pub(super) fn show_with_prefix(
@@ -26,9 +41,11 @@ pub(super) fn show_with_prefix(
     appearance: &EditorAppearance,
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
-    size: f32,
-    weight: TextWeight,
-    prefix: Option<bool>,
+    AlignedText {
+        size,
+        weight,
+        prefix,
+    }: AlignedText,
 ) -> bool {
     let alignment = ui.layout().horizontal_align();
     if (alignment == Align::Min && prefix.is_none())

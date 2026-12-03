@@ -314,8 +314,8 @@ fn c_like_tokens(text: &str) -> Vec<Token> {
         let rest = &text[byte..];
         let (kind, length) = if rest.starts_with(LINE_COMMENT) {
             (TokenKind::Comment, rest.len())
-        } else if rest.starts_with(BLOCK_COMMENT_START) {
-            let end = rest[BLOCK_COMMENT_START.len()..]
+        } else if let Some(comment_body) = rest.strip_prefix(BLOCK_COMMENT_START) {
+            let end = comment_body
                 .find(BLOCK_COMMENT_END)
                 .map_or(rest.len(), |end| {
                     BLOCK_COMMENT_START.len() + end + BLOCK_COMMENT_END.len()

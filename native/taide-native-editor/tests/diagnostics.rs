@@ -208,7 +208,9 @@ fn 실제_monaco의_진단_표시범위_원본표본과_일치한다() {
         let fields = line.split('\t').collect::<Vec<_>>();
         let bytes = fields[0]
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
             .collect::<Vec<_>>();
         let text = String::from_utf8(bytes).unwrap();

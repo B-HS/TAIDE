@@ -111,7 +111,8 @@ fn applicable_ranges(
     };
     let Some(end_tag_start) = node.end_tag_start else {
         if start_tag_end != node.end {
-            return Ok(vec![node.start..node.end]);
+            let whole_node = node.start..node.end;
+            return Ok(vec![whole_node]);
         }
         let self_closing = input.as_bytes()[..start_tag_end].ends_with(SELF_CLOSE);
         let inner_end = start_tag_end - if self_closing { SELF_CLOSE.len() } else { 1 };

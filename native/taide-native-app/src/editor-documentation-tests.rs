@@ -805,7 +805,7 @@ fn lsp_호버_오류는_먼저_도착한_내장_호버를_유지하고_늦은_�
         Err(Failure::TransportClosed)
     );
     assert!(!state.pending(&store, view, Kind::Hover));
-    assert_eq!(builtin_ranges(&state), [key.clone()]);
+    assert_eq!(builtin_ranges(&state), std::slice::from_ref(&key));
     let request = state
         .begin(&store, hover_context(), providers.clone())
         .unwrap();

@@ -218,64 +218,61 @@ impl Controller {
     }
 
     pub(crate) fn poll(&mut self, store: &mut EditorStore, lsp: &LspBridge) -> Option<AppError> {
-        if let Some(mut pending) = self.pending.take() {
-            if !pending.request.is_cancelled() {
-                let response = match pending.receive.try_recv() {
-                    Ok(response) => Some(response),
-                    Err(oneshot::error::TryRecvError::Empty) => None,
-                    Err(oneshot::error::TryRecvError::Closed) => {
-                        Some(Err(Failure::TransportClosed))
-                    }
-                };
-                if let Some(response) = response {
-                    let providers =
-                        providers(lsp, &pending.request.project, &pending.request.snapshot);
-                    match self
-                        .state
-                        .accept(store, &pending.request, providers, response)
-                    {
-                        Ok(Some(edits)) => {
-                            match lsp.apply_editor_rename(pending.request.clone(), edits) {
-                                Ok(receive) => {
-                                    self.applying = Some(Applying {
-                                        request: pending.request,
-                                        receive,
-                                    })
-                                }
-                                Err(error) => {
-                                    self.state.finish(&pending.request);
-                                    self.error = Some(operation_error(
-                                        &pending.request.stage,
-                                        error.to_string(),
-                                    ));
-                                }
+        if let Some(mut pending) = self.pending.take()
+            && !pending.request.is_cancelled()
+        {
+            let response = match pending.receive.try_recv() {
+                Ok(response) => Some(response),
+                Err(oneshot::error::TryRecvError::Empty) => None,
+                Err(oneshot::error::TryRecvError::Closed) => Some(Err(Failure::TransportClosed)),
+            };
+            if let Some(response) = response {
+                let providers = providers(lsp, &pending.request.project, &pending.request.snapshot);
+                match self
+                    .state
+                    .accept(store, &pending.request, providers, response)
+                {
+                    Ok(Some(edits)) => {
+                        match lsp.apply_editor_rename(pending.request.clone(), edits) {
+                            Ok(receive) => {
+                                self.applying = Some(Applying {
+                                    request: pending.request,
+                                    receive,
+                                })
+                            }
+                            Err(error) => {
+                                self.state.finish(&pending.request);
+                                self.error = Some(operation_error(
+                                    &pending.request.stage,
+                                    error.to_string(),
+                                ));
                             }
                         }
-                        Ok(None) => {
-                            if let Some((request, prepared)) = self.state.prepared() {
-                                let _ = store.request_selection_reveal(
-                                    request.source,
-                                    prepared.range.clone(),
-                                    true,
-                                );
-                            }
-                        }
-                        Err(
-                            Failure::Cancelled
-                            | Failure::StaleRevision
-                            | Failure::StaleGeneration
-                            | Failure::Restarted,
-                        ) => {}
-                        Err(error) => {
-                            self.error = Some(operation_error(
-                                &pending.request.stage,
-                                format!("native rename: {error:?}"),
-                            ))
+                    }
+                    Ok(None) => {
+                        if let Some((request, prepared)) = self.state.prepared() {
+                            let _ = store.request_selection_reveal(
+                                request.source,
+                                prepared.range.clone(),
+                                true,
+                            );
                         }
                     }
-                } else {
-                    self.pending = Some(pending);
+                    Err(
+                        Failure::Cancelled
+                        | Failure::StaleRevision
+                        | Failure::StaleGeneration
+                        | Failure::Restarted,
+                    ) => {}
+                    Err(error) => {
+                        self.error = Some(operation_error(
+                            &pending.request.stage,
+                            format!("native rename: {error:?}"),
+                        ))
+                    }
                 }
+            } else {
+                self.pending = Some(pending);
             }
         }
         if let Some(request) = self.builtin.take() {

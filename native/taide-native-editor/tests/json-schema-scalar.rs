@@ -258,7 +258,7 @@ fn json_schema_scalar는_전체비교_메시지_자료_진단_예산과_잘못�
     }
     let repeated = format!(
         "{{\"enum\":[{}],\"errorMessage\":\"short\"}}",
-        vec!["\"aaaaaaab\""; SAMPLE_COUNT].join(",")
+        ["\"aaaaaaab\""; SAMPLE_COUNT].join(",")
     );
     let repeated = json_value::parse(&repeated, VALUES).unwrap();
     assert!(matches!(

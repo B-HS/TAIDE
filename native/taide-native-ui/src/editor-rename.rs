@@ -4,8 +4,7 @@ use egui::{Color32, Event, EventFilter, FontId, Id, Key, Rect, Stroke, TextEdit,
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 
-use crate::editor_geometry::EditorGeometry;
-use crate::editor_surface::EditorAppearance;
+use crate::editor_surface::{EditorAppearance, WidgetFrame};
 
 const MIN_COLUMNS: f32 = 20.0;
 const COLUMN_FACTOR: f32 = 1.1;
@@ -103,10 +102,12 @@ impl State {
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
-        store: &EditorStore,
-        view: ViewId,
-        editor: Id,
-        geometry: &EditorGeometry,
+        WidgetFrame {
+            store,
+            view,
+            editor,
+            geometry,
+        }: WidgetFrame<'_>,
         appearance: &EditorAppearance,
         colors: Colors,
         provider: &dyn Provider,

@@ -148,12 +148,10 @@ impl Tokenizer {
     }
 
     fn matches_at(&self, at: usize, pattern: &str) -> bool {
-        let mut index = at;
-        for expected in pattern.chars() {
+        for (index, expected) in (at..).zip(pattern.chars()) {
             if self.input.get(index) != Some(&expected) {
                 return false;
             }
-            index += 1;
         }
         true
     }

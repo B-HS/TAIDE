@@ -150,10 +150,12 @@ pub(super) fn capture(document: &DocumentSnapshot, view: &ViewState) -> Map<Stri
     Map::from_iter([(CONTRIBUTION.into(), value)])
 }
 
+type CollapsedAndManualFolds = (Vec<Range<usize>>, Vec<Range<usize>>);
+
 pub(super) fn restore(
     document: &DocumentSnapshot,
     contributions: Option<&Map<String, Value>>,
-) -> Option<(Vec<Range<usize>>, Vec<Range<usize>>)> {
+) -> Option<CollapsedAndManualFolds> {
     if !taide_native_ui::presentation::editor_folding(document.metadata.tier) {
         return None;
     }

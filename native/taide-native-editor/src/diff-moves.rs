@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use crate::diff_refine::{
@@ -175,7 +176,7 @@ impl SpanSet {
     }
 
     fn add(&mut self, range: Span) {
-        if range.len() == 0 {
+        if range.is_empty() {
             return;
         }
         let (start, end) = self.join_bounds(range);
@@ -500,7 +501,7 @@ fn unchanged_moves(
             return Vec::new();
         }
     }
-    possible.sort_by(|a, b| b.modified.len().cmp(&a.modified.len()));
+    possible.sort_by_key(|mapping| Reverse(mapping.modified.len()));
     let mut modified_set = SpanSet::default();
     let mut original_set = SpanSet::default();
     for mapping in &possible {
@@ -524,8 +525,8 @@ fn unchanged_moves(
     }
     moves.sort_by_key(|mapping| mapping.original.start);
     let mut monotonous = Monotonous::new(&changes);
-    for index in 0..moves.len() {
-        let moved = moves[index];
+    for slot in &mut moves {
+        let moved = *slot;
         let first_original =
             monotonous.find_last(|change| change.original.start <= moved.original.start);
         let first_modified = find_last(&changes, |change| {
@@ -547,8 +548,8 @@ fn unchanged_moves(
             .max(changes[last_modified].modified.end - moved.modified.end);
         let mut top = 0;
         while top < lines_above
-            && moved.original.start - top - 1 >= 1
-            && moved.modified.start - top - 1 >= 1
+            && moved.original.start - top > 1
+            && moved.modified.start - top > 1
             && extends(
                 sides,
                 [&original_set, &modified_set],
@@ -581,7 +582,7 @@ fn unchanged_moves(
             modified_set.add(Span::new(moved.modified.end, moved.modified.end + bottom));
         }
         if top > 0 || bottom > 0 {
-            moves[index] = Mapping {
+            *slot = Mapping {
                 original: Span::new(moved.original.start - top, moved.original.end + bottom),
                 modified: Span::new(moved.modified.start - top, moved.modified.end + bottom),
             };
@@ -716,8 +717,8 @@ fn changed_lines(
     {
         end_delta = -1;
     }
-    if i64::from(modified.start.column) - 1 >= utf16_length(modified_lines, modified.start.line)
-        && i64::from(original.start.column) - 1 >= utf16_length(original_lines, original.start.line)
+    if i64::from(modified.start.column) > utf16_length(modified_lines, modified.start.line)
+        && i64::from(original.start.column) > utf16_length(original_lines, original.start.line)
         && i64::from(original.start.line) <= i64::from(original.end.line) + end_delta
         && i64::from(modified.start.line) <= i64::from(modified.end.line) + end_delta
     {

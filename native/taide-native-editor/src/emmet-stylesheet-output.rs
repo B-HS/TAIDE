@@ -144,7 +144,7 @@ impl Output {
                 }
                 if closed {
                     let body = &value[start..cursor];
-                    let (head, default) = body.split_once(':').map_or((body, ""), |parts| parts);
+                    let (head, default) = body.split_once(':').unwrap_or((body, ""));
                     let index =
                         if !head.is_empty() && head.bytes().all(|byte| byte.is_ascii_digit()) {
                             Some(head.parse().map_err(|_| EditorError::Capacity)?)

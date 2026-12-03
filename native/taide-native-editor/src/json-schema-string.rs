@@ -54,22 +54,22 @@ impl Validator<'_> {
         compiler: &dyn PatternCompiler,
         severity: Severity,
     ) -> Result<(), EditorError> {
-        if let Some(index) = self.field("pattern")? {
-            if let Some(Value::String(pattern)) = schema.get(index) {
-                self.spend(value.len())?;
-                let regex = compile_extended(compiler, pattern, &mut self.remaining)?;
-                if !regex.is_some_and(|regex| regex.is_match(value)) {
-                    let message = if let Some(message) = self.pattern_message()? {
-                        message
-                    } else {
-                        let mut message = Vec::new();
-                        self.literal(&mut message, "String does not match the pattern of \"")?;
-                        self.append(&mut message, pattern)?;
-                        self.literal(&mut message, "\".")?;
-                        message
-                    };
-                    self.add(node, message, severity, None)?;
-                }
+        if let Some(index) = self.field("pattern")?
+            && let Some(Value::String(pattern)) = schema.get(index)
+        {
+            self.spend(value.len())?;
+            let regex = compile_extended(compiler, pattern, &mut self.remaining)?;
+            if !regex.is_some_and(|regex| regex.is_match(value)) {
+                let message = if let Some(message) = self.pattern_message()? {
+                    message
+                } else {
+                    let mut message = Vec::new();
+                    self.literal(&mut message, "String does not match the pattern of \"")?;
+                    self.append(&mut message, pattern)?;
+                    self.literal(&mut message, "\".")?;
+                    message
+                };
+                self.add(node, message, severity, None)?;
             }
         }
         let Some(index) = self.field("format")? else {

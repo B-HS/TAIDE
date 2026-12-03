@@ -175,6 +175,23 @@ pub struct FindClicks {
     options: Vec<FindCommand>,
 }
 
+/// The find state of one editor view and the find history the widget keeps.
+pub struct FindSession<'a> {
+    pub find: &'a mut EditorFind,
+    pub history: &'a mut FindHistory,
+}
+
+/// How the find widget matches: the search pattern compiler and the language's word rules.
+pub struct FindMatching<'a> {
+    pub compiler: &'a dyn FindPatternCompiler,
+    pub rules: Option<&'a dyn LanguageRules>,
+}
+
+struct Placement {
+    rect: Rect,
+    id: Id,
+}
+
 struct FocusOrder {
     find: Id,
     replace: Id,
@@ -280,16 +297,21 @@ pub fn editor_shortcut(event: &Event, is_mac: bool, visible: bool) -> Option<Fin
 
 pub fn show(
     ui: &mut Ui,
-    find: &mut EditorFind,
-    history: &mut FindHistory,
+    FindSession { find, history }: FindSession<'_>,
     store: &mut EditorStore,
     view: ViewId,
-    compiler: &dyn FindPatternCompiler,
-    rules: Option<&dyn LanguageRules>,
+    FindMatching { compiler, rules }: FindMatching<'_>,
     appearance: &FindAppearance,
     keymap: impl FnMut(&Ui, &Event, bool) -> bool,
 ) -> Result<FindWidgetOutput, FindError> {
-    let request_editor_focus = input(ui, find, history, store, view, compiler, rules, keymap)?;
+    let request_editor_focus = input(
+        ui,
+        FindSession { find, history },
+        store,
+        view,
+        FindMatching { compiler, rules },
+        keymap,
+    )?;
     let mut output = paint(
         ui,
         find,
@@ -315,12 +337,10 @@ pub fn show(
 /// Returns whether the editor takes the keyboard focus back.
 pub fn input(
     ui: &mut Ui,
-    find: &mut EditorFind,
-    history: &mut FindHistory,
+    FindSession { find, history }: FindSession<'_>,
     store: &mut EditorStore,
     view: ViewId,
-    compiler: &dyn FindPatternCompiler,
-    rules: Option<&dyn LanguageRules>,
+    FindMatching { compiler, rules }: FindMatching<'_>,
     mut keymap: impl FnMut(&Ui, &Event, bool) -> bool,
 ) -> Result<bool, FindError> {
     history.flush(ui);
@@ -644,8 +664,10 @@ pub fn paint(
                     );
                     let response = icon_button(
                         ui,
-                        button_rect,
-                        ui.make_persistent_id(("find-options", view, index)),
+                        Placement {
+                            rect: button_rect,
+                            id: ui.make_persistent_id(("find-options", view, index)),
+                        },
                         glyph,
                         label,
                         active,
@@ -788,8 +810,10 @@ pub fn paint(
         let toggle_rect = Rect::from_min_size(rect.min, Vec2::new(TOGGLE_WIDTH, height));
         if icon_button(
             &mut widget,
-            toggle_rect,
-            button_id("toggle"),
+            Placement {
+                rect: toggle_rect,
+                id: button_id("toggle"),
+            },
             if find.replace_visible {
                 EXPANDED_ICON
             } else {
@@ -812,8 +836,10 @@ pub fn paint(
     };
     let search_changed = text_input(
         &mut widget,
-        input_rect,
-        find_id,
+        Placement {
+            rect: input_rect,
+            id: find_id,
+        },
         &mut find.search,
         "Find",
         controls_width,
@@ -824,11 +850,13 @@ pub fn paint(
     if find.replace_visible {
         replacement_changed = text_input(
             &mut widget,
-            Rect::from_min_size(
-                replace_rect.min,
-                Vec2::new(replace_rect.width(), replace_height),
-            ),
-            replace_id,
+            Placement {
+                rect: Rect::from_min_size(
+                    replace_rect.min,
+                    Vec2::new(replace_rect.width(), replace_height),
+                ),
+                id: replace_id,
+            },
             &mut find.replacement,
             "Replace",
             BUTTON_SIZE + BORDER_WIDTH,
@@ -873,8 +901,10 @@ pub fn paint(
             );
             if icon_button(
                 &mut widget,
-                control,
-                button_id(name),
+                Placement {
+                    rect: control,
+                    id: button_id(name),
+                },
                 glyph,
                 label,
                 active,
@@ -897,8 +927,10 @@ pub fn paint(
         );
         if icon_button(
             &mut widget,
-            control,
-            button_id("preserve"),
+            Placement {
+                rect: control,
+                id: button_id("preserve"),
+            },
             PRESERVE_ICON,
             "Preserve Case",
             find.preserve_case,
@@ -961,11 +993,13 @@ pub fn paint(
         ] {
             if icon_button(
                 &mut widget,
-                Rect::from_min_size(
-                    egui::pos2(action_x, input_rect.top() + BORDER_WIDTH),
-                    Vec2::splat(BUTTON_SIZE),
-                ),
-                button_id(name),
+                Placement {
+                    rect: Rect::from_min_size(
+                        egui::pos2(action_x, input_rect.top() + BORDER_WIDTH),
+                        Vec2::splat(BUTTON_SIZE),
+                    ),
+                    id: button_id(name),
+                },
                 glyph,
                 label,
                 false,
@@ -985,8 +1019,10 @@ pub fn paint(
     );
     if icon_button(
         &mut widget,
-        scope_rect,
-        button_id("scope"),
+        Placement {
+            rect: scope_rect,
+            id: button_id("scope"),
+        },
         SELECTION_ICON,
         "Find in Selection",
         !find.scopes().is_empty(),
@@ -1003,8 +1039,10 @@ pub fn paint(
     );
     if icon_button(
         &mut widget,
-        close_rect,
-        button_id("close"),
+        Placement {
+            rect: close_rect,
+            id: button_id("close"),
+        },
         CLOSE_ICON,
         "Close",
         false,
@@ -1042,8 +1080,10 @@ pub fn paint(
             );
             if icon_button(
                 &mut widget,
-                button_rect,
-                button_id(name),
+                Placement {
+                    rect: button_rect,
+                    id: button_id(name),
+                },
                 glyph,
                 label,
                 false,
@@ -1184,8 +1224,7 @@ fn input_height(text: &str) -> f32 {
 
 fn text_input(
     ui: &mut Ui,
-    rect: Rect,
-    id: Id,
+    Placement { rect, id }: Placement,
     text: &mut String,
     label: &str,
     controls: f32,
@@ -1246,8 +1285,7 @@ fn text_input(
 
 fn icon_button(
     ui: &mut Ui,
-    rect: Rect,
-    id: Id,
+    Placement { rect, id }: Placement,
     glyph: char,
     label: &str,
     active: bool,

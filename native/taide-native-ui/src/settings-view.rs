@@ -487,7 +487,7 @@ impl Views {
     ) -> Output {
         let prepared = match self.prepare(ui, &owner, settings) {
             Ok(prepared) => prepared,
-            Err(output) => return output,
+            Err(output) => return *output,
         };
         let mut output = self.paint(ui, owner, settings, locale, appearance, host);
         output.load = prepared.load;
@@ -503,16 +503,16 @@ impl Views {
         ui: &Ui,
         owner: &Owner,
         settings: &Settings,
-    ) -> Result<Output, Output> {
+    ) -> Result<Output, Box<Output>> {
         self.seen.insert(owner.clone());
         if self.icons.is_none() {
             match Icons::new() {
                 Ok(icons) => self.icons = Some(icons),
                 Err(error) => {
-                    return Err(Output {
+                    return Err(Box::new(Output {
                         error: Some(error),
                         ..Default::default()
-                    });
+                    }));
                 }
             }
         }
@@ -521,18 +521,18 @@ impl Views {
             .as_mut()
             .expect("native Settings icons are initialized");
         if let Err(error) = icons.prepare(ui.ctx()) {
-            return Err(Output {
+            return Err(Box::new(Output {
                 error: Some(error),
                 ..Default::default()
-            });
+            }));
         }
         let new_mount = !self.entries.contains_key(owner);
         if new_mount {
             let Some(mount) = self.mount.checked_add(1) else {
-                return Err(Output {
+                return Err(Box::new(Output {
                     error: Some(AppError::Internal("native Settings mount exhausted".into())),
                     ..Default::default()
-                });
+                }));
             };
             self.mount = mount;
             self.entries.insert(
@@ -578,12 +578,12 @@ impl Views {
         view.resources = self.resource_cache.snapshot();
         if !view.attempted && ui.is_enabled() {
             let Some(generation) = view.generation.checked_add(1) else {
-                return Err(Output {
+                return Err(Box::new(Output {
                     error: Some(AppError::Internal(
                         "native Settings catalog generation exhausted".into(),
                     )),
                     ..Default::default()
-                });
+                }));
             };
             view.generation = generation;
             let request = Request {
@@ -694,12 +694,14 @@ impl Views {
                 view.show(
                     ui,
                     settings,
-                    locale,
-                    appearance,
+                    ViewContext {
+                        locale,
+                        appearance,
+                        output: &mut output,
+                    },
                     icons,
                     &mut self.font_previews,
                     host.map(|host| (host, &mut self.sections_data)),
-                    &mut output,
                 );
             }
         });
@@ -777,6 +779,12 @@ impl Output {
     }
 }
 
+pub(crate) struct ViewContext<'a> {
+    pub(crate) locale: &'a ResolvedLocale,
+    pub(crate) appearance: &'a Appearance,
+    pub(crate) output: &'a mut Output,
+}
+
 #[cfg(any(test, feature = "inspection"))]
 pub struct PopupTrace {
     pub field: &'static str,
@@ -833,15 +841,17 @@ impl View {
         &mut self,
         ui: &mut Ui,
         settings: &Settings,
-        locale: &ResolvedLocale,
-        appearance: &Appearance,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        }: ViewContext<'_>,
         icons: &Icons,
         font_previews: &mut crate::font_preview::Previews,
         mut hosted: Option<(
             sections_view::Host<'_>,
             &mut crate::settings_sections_data::Data,
         )>,
-        output: &mut Output,
     ) {
         let mounting = hosted.is_some() && self.host.mount();
         if let Some((_, data)) = &mut hosted {
@@ -1030,13 +1040,15 @@ impl View {
                                                         Section::Interface => self.interface(
                                                             ui,
                                                             settings,
-                                                            locale,
-                                                            appearance,
+                                                            ViewContext {
+                                                                locale,
+                                                                appearance,
+                                                                output,
+                                                            },
                                                             hosted.as_mut().map(|(host, data)| {
                                                                 (*host, &mut **data)
                                                             }),
                                                             mounting,
-                                                            output,
                                                         ),
                                                         Section::Notifications => {
                                                             for field in Switch::ALL
@@ -1063,11 +1075,13 @@ impl View {
                                                                 ui,
                                                                 section,
                                                                 settings,
-                                                                locale,
-                                                                appearance,
+                                                                ViewContext {
+                                                                    locale,
+                                                                    appearance,
+                                                                    output,
+                                                                },
                                                                 &self.resources,
                                                                 font_previews,
-                                                                output,
                                                             );
                                                         }
                                                         Section::Keymap => {
@@ -1095,10 +1109,12 @@ impl View {
                                                                     &mut self.host,
                                                                     mounting,
                                                                     settings,
-                                                                    locale,
-                                                                    appearance,
+                                                                    ViewContext {
+                                                                        locale,
+                                                                        appearance,
+                                                                        output,
+                                                                    },
                                                                     icons,
-                                                                    output,
                                                                 );
                                                             }
                                                         }
@@ -1109,10 +1125,12 @@ impl View {
                                                                     data,
                                                                     &mut self.host,
                                                                     mounting,
-                                                                    locale,
-                                                                    appearance,
+                                                                    ViewContext {
+                                                                        locale,
+                                                                        appearance,
+                                                                        output,
+                                                                    },
                                                                     icons,
-                                                                    output,
                                                                 );
                                                             }
                                                         }
@@ -1121,15 +1139,19 @@ impl View {
                                                             {
                                                                 sections_view::sync(
                                                                     ui,
-                                                                    data,
-                                                                    &mut self.host,
+                                                                    sections_view::SectionOwner {
+                                                                        data,
+                                                                        state: &mut self.host,
+                                                                    },
                                                                     mounting,
                                                                     *host,
                                                                     settings,
-                                                                    locale,
-                                                                    appearance,
+                                                                    ViewContext {
+                                                                        locale,
+                                                                        appearance,
+                                                                        output,
+                                                                    },
                                                                     icons,
-                                                                    output,
                                                                 );
                                                             }
                                                         }
@@ -1141,10 +1163,12 @@ impl View {
                                                                     &mut self.host,
                                                                     mounting,
                                                                     settings,
-                                                                    locale,
-                                                                    appearance,
+                                                                    ViewContext {
+                                                                        locale,
+                                                                        appearance,
+                                                                        output,
+                                                                    },
                                                                     icons,
-                                                                    output,
                                                                 );
                                                             }
                                                         }
@@ -1716,14 +1740,16 @@ impl View {
         &mut self,
         ui: &mut Ui,
         settings: &Settings,
-        locale: &ResolvedLocale,
-        appearance: &Appearance,
+        ViewContext {
+            locale,
+            appearance,
+            output,
+        }: ViewContext<'_>,
         mut hosted: Option<(
             sections_view::Host<'_>,
             &mut crate::settings_sections_data::Data,
         )>,
         mounting: bool,
-        output: &mut Output,
     ) {
         ui.label(
             RichText::new(message(locale, "settings.toastPosition", &[]))
@@ -1810,9 +1836,11 @@ impl View {
                     mounting,
                     *host,
                     settings,
-                    locale,
-                    appearance,
-                    output,
+                    ViewContext {
+                        locale,
+                        appearance,
+                        output,
+                    },
                 );
             }
         }
@@ -1971,11 +1999,18 @@ fn switch_control(
         label_key,
         &message(locale, label_key, &[]),
         &hints,
-        checked,
-        true,
+        SwitchState {
+            checked,
+            enabled: true,
+        },
         appearance,
         output,
     )
+}
+
+struct SwitchState {
+    checked: bool,
+    enabled: bool,
 }
 
 fn switch_lines(
@@ -1983,8 +2018,7 @@ fn switch_lines(
     label_key: &'static str,
     label: &str,
     hints: &[(String, Color32)],
-    checked: bool,
-    enabled: bool,
+    SwitchState { checked, enabled }: SwitchState,
     appearance: &Appearance,
     _output: &mut Output,
 ) -> bool {

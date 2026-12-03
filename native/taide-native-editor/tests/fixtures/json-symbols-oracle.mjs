@@ -123,6 +123,6 @@ const cases = Array.from(inputs).flatMap((input) =>
 )
 await Bun.write(
     new URL('./json-symbols-oracle.rs', import.meta.url),
-    `const CASES: &[(&str, &str, bool, Option<usize>, &str, &str)] = &[\n${cases.join('\n')}\n];\n`,
+    `type SymbolCase = (\n    &'static str,\n    &'static str,\n    bool,\n    Option<usize>,\n    &'static str,\n    &'static str,\n);\nconst CASES: &[SymbolCase] = &[\n${cases.join('\n')}\n];\n`,
 )
 process.stdout.write(`${JSON.stringify({ inputs: inputs.size, cases: cases.length, corrections })}\n`)

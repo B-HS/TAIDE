@@ -73,7 +73,8 @@ fn 복원과_닫기는_runtime_창_등록부와_viewport_식별자를_함께_관
     let projects = HashMap::from([(alive.clone(), alive_project)]);
     let layouts = HashMap::from([(alive.clone(), layout_with_slots(&[FIRST_SLOT, SECOND_SLOT]))]);
     let registry = WindowRegistry::default();
-    let mut windows = Windows::restore(&[alive.clone()], &projects, &layouts, &registry);
+    let mut windows =
+        Windows::restore(std::slice::from_ref(&alive), &projects, &layouts, &registry);
 
     let labels: Vec<_> = windows
         .windows()
@@ -128,7 +129,8 @@ fn 이동용_예약_라벨은_열린_창과_다른_예약을_피하고_채택_�
     let projects = HashMap::from([(alive.clone(), alive_project)]);
     let layouts = HashMap::from([(alive.clone(), layout_with_slots(&[FIRST_SLOT]))]);
     let registry = WindowRegistry::default();
-    let mut windows = Windows::restore(&[alive.clone()], &projects, &layouts, &registry);
+    let mut windows =
+        Windows::restore(std::slice::from_ref(&alive), &projects, &layouts, &registry);
 
     let reserved = windows.reserve();
     let other = windows.reserve();
@@ -162,7 +164,8 @@ fn 연결을_다시_맺으면_응답을_잃은_새_창_이동은_등록부로_�
     let projects = HashMap::from([(alive.clone(), alive_project)]);
     let mut layouts = HashMap::from([(alive.clone(), layout_with_slots(&[FIRST_SLOT]))]);
     let registry = WindowRegistry::default();
-    let mut windows = Windows::restore(&[alive.clone()], &projects, &layouts, &registry);
+    let mut windows =
+        Windows::restore(std::slice::from_ref(&alive), &projects, &layouts, &registry);
     let moved = windows.reserve();
     let emptied = windows.reserve();
     let unsent = windows.reserve();
@@ -198,7 +201,8 @@ fn 닫힌_창의_탭_복귀는_제출될_때까지_대기하고_같은_슬롯을
     let projects = HashMap::from([(alive.clone(), alive_project)]);
     let layouts = HashMap::from([(alive.clone(), layout_with_slots(&[FIRST_SLOT, SECOND_SLOT]))]);
     let registry = WindowRegistry::default();
-    let mut windows = Windows::restore(&[alive.clone()], &projects, &layouts, &registry);
+    let mut windows =
+        Windows::restore(std::slice::from_ref(&alive), &projects, &layouts, &registry);
     assert!(windows.pending_returns().is_empty());
 
     windows.close("editor-1", &registry).unwrap();

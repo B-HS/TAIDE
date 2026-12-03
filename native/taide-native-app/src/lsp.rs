@@ -297,11 +297,11 @@ enum Command {
         completion: oneshot::Sender<Result<Vec<crate::editor_code_actions::Candidate>, Failure>>,
     },
     ResolveEditorCodeAction {
-        chosen: crate::editor_code_actions::Chosen,
+        chosen: Box<crate::editor_code_actions::Chosen>,
         completion: oneshot::Sender<Result<crate::editor_code_actions::Resolved, Failure>>,
     },
     ApplyEditorCodeAction {
-        chosen: crate::editor_code_actions::Chosen,
+        chosen: Box<crate::editor_code_actions::Chosen>,
         resolved: crate::editor_code_actions::Resolved,
         completion: oneshot::Sender<AppResult<Option<crate::editor_code_actions::Navigation>>>,
     },
@@ -953,7 +953,10 @@ impl LspBridge {
         chosen: crate::editor_code_actions::Chosen,
     ) -> AppResult<oneshot::Receiver<Result<crate::editor_code_actions::Resolved, Failure>>> {
         let (completion, receive) = oneshot::channel();
-        self.submit(Command::ResolveEditorCodeAction { chosen, completion })?;
+        self.submit(Command::ResolveEditorCodeAction {
+            chosen: Box::new(chosen),
+            completion,
+        })?;
         Ok(receive)
     }
 
@@ -1019,7 +1022,7 @@ impl LspBridge {
     {
         let (completion, receive) = oneshot::channel();
         self.submit(Command::ApplyEditorCodeAction {
-            chosen,
+            chosen: Box::new(chosen),
             resolved,
             completion,
         })?;

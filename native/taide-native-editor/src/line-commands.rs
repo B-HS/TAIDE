@@ -64,12 +64,14 @@ pub trait TextTransforms {
     fn transform(&self, case: TextCase, text: &str) -> String;
 }
 
+pub type LineCompare<'a> = dyn Fn(&str, &str) -> Ordering + 'a;
+
 #[derive(Clone, Copy)]
 pub struct LineCommandContext<'a> {
     pub indent: IndentOptions,
     pub language: Option<Language<'a>>,
     pub syntax: &'a dyn LineSyntax,
-    pub compare: Option<&'a dyn Fn(&str, &str) -> Ordering>,
+    pub compare: Option<&'a LineCompare<'a>>,
     pub transforms: Option<&'a dyn TextTransforms>,
     pub word_rules: Option<&'a dyn LanguageRules>,
 }
@@ -121,7 +123,7 @@ pub fn run_line_command(
         transaction
             .edits
             .iter()
-            .all(|edit| document.rope.byte_slice(edit.bytes.clone()).to_string() == edit.text)
+            .all(|edit| document.rope.byte_slice(edit.bytes.clone()) == edit.text)
     });
     if unchanged {
         if let Some(selection) = transaction.and_then(|transaction| transaction.selection_after) {
@@ -622,10 +624,10 @@ fn block_comment(
             let open_bytes = first.start + start..first.start + start_end;
             let close_bytes = last.start + close_start..last.start + end + close.len();
             if open_bytes.end >= close_bytes.start {
-                if let Some(edit) = plan.edit(open_bytes.start..close_bytes.end, String::new()) {
-                    if block {
-                        plan.marks[index] = (Mark::AfterEdit(edit), Mark::AfterEdit(edit));
-                    }
+                if let Some(edit) = plan.edit(open_bytes.start..close_bytes.end, String::new())
+                    && block
+                {
+                    plan.marks[index] = (Mark::AfterEdit(edit), Mark::AfterEdit(edit));
                 }
             } else if let Some(left) = plan.edit(open_bytes, String::new())
                 && let Some(right) = plan.edit(close_bytes, String::new())
@@ -675,7 +677,7 @@ fn reordered_lines(
     document: &DocumentSnapshot,
     selection: &SelectionSet,
     command: LineCommand,
-    compare: Option<&dyn Fn(&str, &str) -> Ordering>,
+    compare: Option<&LineCompare<'_>>,
 ) -> Plan {
     let whole_document = selection.selections.len() == 1
         && position(document, selection.selections[0].anchor).0

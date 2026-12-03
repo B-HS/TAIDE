@@ -222,8 +222,10 @@ impl Fixture {
                 project,
                 &store,
                 view,
-                Kind::Definition,
-                Mode::GoTo,
+                crate::editor_locations::Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::GoTo,
+                },
                 HashSet::new(),
                 None,
             )
@@ -281,8 +283,10 @@ impl Fixture {
                 project.clone(),
                 &self.store,
                 owner,
-                Kind::Definition,
-                Mode::Peek,
+                crate::editor_locations::Lookup {
+                    kind: Kind::Definition,
+                    mode: Mode::Peek,
+                },
                 providers.clone(),
                 None,
             )
@@ -322,8 +326,10 @@ impl Fixture {
                 project,
                 &self.store,
                 preview,
-                Kind::Definition,
-                mode,
+                crate::editor_locations::Lookup {
+                    kind: Kind::Definition,
+                    mode,
+                },
                 providers.clone(),
                 None,
             )

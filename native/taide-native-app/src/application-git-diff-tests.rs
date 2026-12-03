@@ -723,12 +723,14 @@ fn numbered(changed: Option<&str>) -> String {
 }
 
 pub(super) fn hide_unchanged(application: &mut NativeApplication, enabled: bool) {
-    assert!(application.submit(HostCommand::Git(Command::PatchSettings(
-        taide_model::settings::SettingsPatch {
-            editor_diff_hide_unchanged_regions: Some(enabled),
-            ..Default::default()
-        }
-    ))));
+    assert!(
+        application.submit(HostCommand::Git(Command::PatchSettings(Box::new(
+            taide_model::settings::SettingsPatch {
+                editor_diff_hide_unchanged_regions: Some(enabled),
+                ..Default::default()
+            }
+        ))))
+    );
 }
 
 #[test]
@@ -774,12 +776,14 @@ const MOVED_FROM: &str = "Code moved from line 2-5";
 const COMPARE_INSET: f32 = 2.0;
 
 fn show_moves(application: &mut NativeApplication, enabled: bool) {
-    assert!(application.submit(HostCommand::Git(Command::PatchSettings(
-        taide_model::settings::SettingsPatch {
-            editor_diff_show_moves: Some(enabled),
-            ..Default::default()
-        }
-    ))));
+    assert!(
+        application.submit(HostCommand::Git(Command::PatchSettings(Box::new(
+            taide_model::settings::SettingsPatch {
+                editor_diff_show_moves: Some(enabled),
+                ..Default::default()
+            }
+        ))))
+    );
 }
 
 #[test]

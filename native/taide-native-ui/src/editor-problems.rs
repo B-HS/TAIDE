@@ -49,8 +49,7 @@ impl Widget {
             .text
             .split('\n')
             .count()
-            .min(MESSAGE_LINES)
-            .max(1);
+            .clamp(1, MESSAGE_LINES);
         let maximum = MINIMUM_MAX_LINES.max(viewport_height / line_height * MAX_VIEWPORT_RATIO);
         ((DECORATION_LINES + lines) as f32).min(maximum) * line_height
     }

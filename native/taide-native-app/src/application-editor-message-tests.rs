@@ -295,8 +295,10 @@ fn preview_definition_request(
             project,
             &application.store,
             preview,
-            Kind::Definition,
-            Mode::GoTo,
+            crate::editor_locations::Lookup {
+                kind: Kind::Definition,
+                mode: Mode::GoTo,
+            },
             std::collections::HashSet::new(),
             None,
         )

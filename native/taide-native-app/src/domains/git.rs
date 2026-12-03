@@ -135,7 +135,7 @@ pub enum Command {
         project: ProjectId,
         init: InitPort,
     },
-    PatchSettings(taide_model::settings::SettingsPatch),
+    PatchSettings(Box<taide_model::settings::SettingsPatch>),
     Stage {
         project: ProjectId,
         paths: Vec<String>,
@@ -651,7 +651,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             )
         }
         Command::PatchSettings(patch) => {
-            crate::host::update_control_settings(services, &worker.integrations.reconcile, patch)
+            crate::host::update_control_settings(services, &worker.integrations.reconcile, *patch)
                 .await
         }
         Command::Stage { project, paths } => {
@@ -1975,12 +1975,12 @@ impl NativeApplication {
                 let collapsed = self.git_state.panels.toggle(&project, &slot, section, || {
                     Collapsed::from_ids(&settings.read().git_sections_collapsed)
                 });
-                self.submit(HostCommand::Git(Command::PatchSettings(
+                self.submit(HostCommand::Git(Command::PatchSettings(Box::new(
                     taide_model::settings::SettingsPatch {
                         git_sections_collapsed: Some(collapsed.ids()),
                         ..Default::default()
                     },
-                )));
+                ))));
                 context.request_repaint();
             }
             Intent::Init(project) => {
@@ -2350,12 +2350,12 @@ impl NativeApplication {
                         .panels
                         .resize_graph(&project, &slot, height, Instant::now())
                 {
-                    self.submit(HostCommand::Git(Command::PatchSettings(
+                    self.submit(HostCommand::Git(Command::PatchSettings(Box::new(
                         taide_model::settings::SettingsPatch {
                             git_sections_collapsed: Some(collapsed.ids()),
                             ..Default::default()
                         },
-                    )));
+                    ))));
                 }
                 context.request_repaint();
             }
@@ -2807,12 +2807,12 @@ impl NativeApplication {
         self.git_state.panels.finish_frame();
         let now = Instant::now();
         for size in self.git_state.panels.take_due_resizes(now) {
-            self.submit(HostCommand::Git(Command::PatchSettings(
+            self.submit(HostCommand::Git(Command::PatchSettings(Box::new(
                 taide_model::settings::SettingsPatch {
                     git_graph_panel_size_px: Some(size),
                     ..Default::default()
                 },
-            )));
+            ))));
         }
         if let Some(wait) = self.git_state.panels.next_resize(now) {
             context.request_repaint_after(wait);

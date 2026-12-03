@@ -98,8 +98,8 @@ fn rasters(glyphs: &[Glyph]) -> HashSet<Vec<Color32>> {
     let rasters = output
         .textures_delta
         .set
-        .iter()
-        .flat_map(|(_, deltas)| deltas.iter())
+        .values()
+        .flat_map(|deltas| deltas.iter())
         .filter_map(|delta| match &delta.image {
             egui::ImageData::Color(image) if image.size == [side, side] => {
                 Some(image.pixels.clone())

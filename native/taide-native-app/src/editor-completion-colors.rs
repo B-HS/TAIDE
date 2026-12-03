@@ -84,7 +84,7 @@ fn parse(value: &str) -> Option<Color32> {
                 [channel()?, channel()?, channel()?]
             }
             length if length == RGB_COMPONENTS * HEX_COMPONENT_BYTES => {
-                let mut digits = hex.as_bytes().chunks_exact(HEX_COMPONENT_BYTES);
+                let mut digits = hex.as_bytes().as_chunks::<HEX_COMPONENT_BYTES>().0.iter();
                 let mut channel =
                     || u8::from_str_radix(std::str::from_utf8(digits.next()?).ok()?, 16).ok();
                 [channel()?, channel()?, channel()?]

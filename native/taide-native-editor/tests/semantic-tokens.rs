@@ -66,6 +66,10 @@ fn ranges(layer: &Layer) -> Vec<Range<usize>> {
         .collect()
 }
 
+fn single_token(bytes: Range<usize>) -> [Range<usize>; 1] {
+    [bytes]
+}
+
 fn edited(edits: Vec<(Range<usize>, &str)>) -> (Vec<Range<usize>>, String) {
     let mut store = store();
     let document = open(&mut store, STATEMENT);
@@ -131,7 +135,7 @@ fn 대응_없는_타입은_버리되_다음_토큰의_위치는_서버_스트림
         &[None, Some(Target::Function)],
     )
     .unwrap();
-    assert_eq!(ranges(&layer), [3..7]);
+    assert_eq!(ranges(&layer), single_token(3..7));
 }
 
 #[test]
@@ -178,7 +182,7 @@ fn 길이_0과_같은_줄의_겹친_토큰은_버리고_줄_끝을_넘는_길이
 #[test]
 fn 비bmp_문자_뒤의_utf16_위치를_바이트로_바꾼다() {
     let layer = decoded("a\u{1F600}b", &[0, 3, 1, 0, 0], &[Some(Target::String)]).unwrap();
-    assert_eq!(ranges(&layer), [5..6]);
+    assert_eq!(ranges(&layer), single_token(5..6));
 }
 
 #[test]
@@ -258,38 +262,38 @@ fn delta_편집은_원래_배열_기준_위치로_역순_적용하고_범위_밖
 
 #[test]
 fn 입력은_토큰_앞이면_밀고_안이면_늘리며_줄바꿈이면_자른다() {
-    assert_eq!(edited(vec![(0..0, "x")]).0, [5..10]);
-    assert_eq!(edited(vec![(6..6, "ZZ")]).0, [4..11]);
-    assert_eq!(edited(vec![(6..6, "\n")]).0, [4..6]);
+    assert_eq!(edited(vec![(0..0, "x")]).0, single_token(5..10));
+    assert_eq!(edited(vec![(6..6, "ZZ")]).0, single_token(4..11));
+    assert_eq!(edited(vec![(6..6, "\n")]).0, single_token(4..6));
     assert_eq!(edited(vec![(10..10, "x")]).0, [VALUE]);
 }
 
 #[test]
 fn 토큰_끝에_단어_문자_하나를_넣으면_늘고_시작에_넣으면_그대로다() {
-    assert_eq!(edited(vec![(9..9, "s")]).0, [4..10]);
+    assert_eq!(edited(vec![(9..9, "s")]).0, single_token(4..10));
     assert_eq!(edited(vec![(9..9, "!")]).0, [VALUE]);
     assert_eq!(edited(vec![(9..9, "st")]).0, [VALUE]);
     assert_eq!(edited(vec![(4..4, "x")]).0, [VALUE]);
-    assert_eq!(edited(vec![(4..4, " ")]).0, [5..10]);
+    assert_eq!(edited(vec![(4..4, " ")]).0, single_token(5..10));
 }
 
 #[test]
 fn 삭제는_겹친_만큼_줄이고_토큰을_덮으면_지운다() {
     let (tokens, text) = edited(vec![(2..6, "")]);
-    assert_eq!(tokens, [2..5]);
+    assert_eq!(tokens, single_token(2..5));
     assert_eq!(&text[2..5], "lue");
-    assert_eq!(edited(vec![(6..12, "")]).0, [4..6]);
-    assert_eq!(edited(vec![(5..7, "")]).0, [4..7]);
-    assert_eq!(edited(vec![(4..6, "")]).0, [4..7]);
+    assert_eq!(edited(vec![(6..12, "")]).0, single_token(4..6));
+    assert_eq!(edited(vec![(5..7, "")]).0, single_token(4..7));
+    assert_eq!(edited(vec![(4..6, "")]).0, single_token(4..7));
     assert!(edited(vec![(3..10, "")]).0.is_empty());
-    assert_eq!(edited(vec![(0..2, "")]).0, [2..7]);
-    assert_eq!(edited(vec![(5..7, "AB")]).0, [4..9]);
+    assert_eq!(edited(vec![(0..2, "")]).0, single_token(2..7));
+    assert_eq!(edited(vec![(5..7, "AB")]).0, single_token(4..9));
 }
 
 #[test]
 fn 한_transaction의_여러_편집은_원래_위치_기준으로_옮긴다() {
     let (tokens, text) = edited(vec![(0..0, "pub "), (13..13, " ")]);
-    assert_eq!(tokens, [8..13]);
+    assert_eq!(tokens, single_token(8..13));
     assert_eq!(&text[8..13], "value");
 }
 

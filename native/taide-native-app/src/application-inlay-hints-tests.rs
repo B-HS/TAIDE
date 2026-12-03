@@ -228,9 +228,11 @@ pub(super) fn fixture_with_view_state_and_setup(
         is_suggest_preview_enabled,
         provider_ready,
         view_state,
-        text,
+        CurrentFile {
+            text,
+            extension: "rs",
+        },
         None,
-        "rs",
         setup,
     )
 }
@@ -247,9 +249,11 @@ pub(super) fn fixture_with_view_state_and_secrets(
         is_suggest_preview_enabled,
         provider_ready,
         None,
-        text,
+        CurrentFile {
+            text,
+            extension: "rs",
+        },
         Some(secrets),
-        "rs",
         |_, _, _, _| {},
     )
 }
@@ -260,9 +264,8 @@ pub(super) fn fixture_with_language(text: &str, extension: &str) -> Fixture {
         false,
         |_, _, _| true,
         None,
-        text,
+        CurrentFile { text, extension },
         None,
-        extension,
         |application, path, _, _| {
             application
                 .preview_state
@@ -282,13 +285,13 @@ pub(super) fn fixture_with_language_and_setup(
         false,
         |_, _, _| true,
         None,
-        text,
+        CurrentFile { text, extension },
         None,
-        extension,
         setup,
     )
 }
 
+#[cfg(feature = "inspection")]
 pub(super) fn fixture_with_emmet_peek() -> Fixture {
     fixture_with_peek(
         "--native-locations-cross-file-emmet",
@@ -313,9 +316,11 @@ pub(super) fn fixture_with_peek(mode: &str, name: &str, contents: &str) -> Fixtu
             })
         },
         None,
-        "fn owner() {}",
+        CurrentFile {
+            text: "fn owner() {}",
+            extension: "rs",
+        },
         None,
-        "rs",
         |_, path, _, _| {
             std::fs::write(std::path::Path::new(path).with_file_name(name), contents).unwrap()
         },
@@ -329,14 +334,18 @@ pub(super) fn fixture_with_peek(mode: &str, name: &str, contents: &str) -> Fixtu
     fixture
 }
 
+struct CurrentFile<'a> {
+    text: &'a str,
+    extension: &'a str,
+}
+
 fn fixture_with_ports(
     mode: &str,
     is_suggest_preview_enabled: bool,
     provider_ready: impl Fn(&NativeApplication, &ProjectId, DocumentId) -> bool,
     view_state: Option<String>,
-    text: &str,
+    CurrentFile { text, extension }: CurrentFile<'_>,
     secrets: Option<taide_infra::secret::SecretStoreState>,
-    extension: &str,
     setup: impl FnOnce(&mut NativeApplication, &str, &ProjectId, &TabId),
 ) -> Fixture {
     let directory =

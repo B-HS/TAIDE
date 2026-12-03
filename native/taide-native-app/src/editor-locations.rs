@@ -174,6 +174,11 @@ impl Drop for Session {
     }
 }
 
+pub(crate) struct Lookup {
+    pub kind: Kind,
+    pub mode: Mode,
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     sessions: HashMap<ViewId, Session>,
@@ -475,8 +480,7 @@ impl State {
         project: ProjectId,
         store: &EditorStore,
         view: ViewId,
-        kind: Kind,
-        mode: Mode,
+        Lookup { kind, mode }: Lookup,
         providers: HashSet<ProviderIdentity>,
         position: Option<Position>,
     ) -> Result<Request, EditorError> {
@@ -1161,9 +1165,14 @@ impl Provider<'_, '_> {
             self.state.close(view);
             return Ok(true);
         }
-        let mut request = self
-            .state
-            .begin(project, store, view, kind, mode, providers, position)?;
+        let mut request = self.state.begin(
+            project,
+            store,
+            view,
+            Lookup { kind, mode },
+            providers,
+            position,
+        )?;
         self.state.set_viewport(&mut request, self.viewport);
         if lsp.symbol_locations(request.clone()).is_err() {
             self.state.close_request(&request);
@@ -1215,7 +1224,7 @@ impl Provider<'_, '_> {
         };
         let (source, token, cancelled) = self.state.begin_open(store, view)?;
         self.commands.push(crate::host::HostCommand::Editor(
-            crate::domains::editor::Command::OpenSymbolLocation(
+            crate::domains::editor::Command::OpenSymbolLocation(Box::new(
                 crate::symbol_location_host::Request {
                     source,
                     token,
@@ -1227,7 +1236,7 @@ impl Provider<'_, '_> {
                     scope: self.scope.clone(),
                     viewport: self.viewport,
                 },
-            ),
+            )),
         ));
         Ok(true)
     }
@@ -1459,7 +1468,7 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                             });
                             let font = style
                                 .filter(|style| style.is_bold)
-                                .and_then(|_| self.presentation.options.bold_family.as_ref())
+                                .and(self.presentation.options.bold_family.as_ref())
                                 .map_or_else(
                                     || self.editor.appearance.font.clone(),
                                     |family| {
@@ -1707,12 +1716,16 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
             let keymap = &mut session.keymap;
             let request_editor_focus = taide_native_ui::editor_find_widget::input(
                 &mut ui,
-                &mut session.find,
-                history,
+                taide_native_ui::editor_find_widget::FindSession {
+                    find: &mut session.find,
+                    history,
+                },
                 store,
                 preview,
-                &compiler,
-                rules,
+                taide_native_ui::editor_find_widget::FindMatching {
+                    compiler: &compiler,
+                    rules,
+                },
                 |ui, event, composing| {
                     let index = crate::keymap::event_index(ui.ctx(), event, &mut next);
                     keymap
@@ -2029,222 +2042,226 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
                 }),
                 completion_commands: &[],
             },
-            |ui, store, preview, event, composing| {
-                let index = crate::keymap::event_index(ui.ctx(), event, &mut next);
-                keymap
-                    .route_editor(
-                        crate::keymap::Route {
-                            context: ui.ctx(),
-                            event,
-                            index,
-                            scope: crate::keymap::Context {
-                                editor: true,
-                                terminal: false,
-                            },
-                            composing,
-                            overrides: self.overrides,
-                        },
-                        completion_consumer
-                            .as_ref()
-                            .is_some_and(|consumer| consumer.defers(preview, event)),
-                        |decision| {
-                            let id = match decision {
-                                crate::keymap::Decision::Dispatch(id)
-                                | crate::keymap::Decision::ResolveChord(id) => id,
-                                crate::keymap::Decision::EnterChord
-                                | crate::keymap::Decision::NoMatch => return true,
-                                _ => return false,
-                            };
-                            if let Some(consumer) = &completion_consumer
-                                && let Some(command) = id
-                                    .strip_prefix("monaco.")
-                                    .and_then(taide_native_editor::completion::Command::from_action)
-                            {
-                                consumer.queue_command(preview, command);
-                                return true;
-                            }
-                            if id == "save" {
-                                if let Ok(snapshot) = store.save_snapshot(document)
-                                    && let taide_native_editor::document::DocumentKey::File(path) =
-                                        snapshot.key()
-                                {
-                                    commands.push(crate::host::HostCommand::Editor(
-                                        crate::domains::editor::Command::Save {
-                                            path: path.to_string_lossy().into_owned(),
-                                            snapshot,
-                                        },
-                                    ));
-                                }
-                                return true;
-                            }
-                            let Some(run) = crate::command_registry::registry()
-                                .ok()
-                                .and_then(|registry| registry.command(id))
-                                .and_then(|command| {
-                                    if let crate::command_registry::Execution::Native(run) =
-                                        command.execution
-                                    {
-                                        Some(run)
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .or_else(|| crate::command_registry::keymap_run(id))
-                            else {
-                                return false;
-                            };
-                            if let crate::command_registry::Run::FoldDocument(command) = run {
-                                pending_folds.push(command);
-                                ui.ctx().request_repaint();
-                                return true;
-                            }
-                            if let crate::command_registry::Run::CodeActions(command) = run {
-                                if self.code_actions.is_some()
-                                    && self.lsp.is_some()
-                                    && let Some(project) = &self.project
-                                {
-                                    commands.push(crate::host::HostCommand::Editor(
-                                        crate::domains::editor::Command::CodeActions {
-                                            project: project.clone(),
-                                            source: preview,
-                                            owner: view,
-                                            command,
-                                        },
-                                    ));
-                                    ui.ctx().request_repaint();
-                                    return true;
-                                }
-                                return false;
-                            }
-                            if let crate::command_registry::Run::RenameEditor = run {
-                                if self.rename.is_some()
-                                    && self.lsp.is_some()
-                                    && let Some(project) = &self.project
-                                {
-                                    commands.push(crate::host::HostCommand::Editor(
-                                        crate::domains::editor::Command::RenameEditor {
-                                            project: project.clone(),
-                                            source: preview,
-                                            owner: view,
-                                        },
-                                    ));
-                                    ui.ctx().request_repaint();
-                                    return true;
-                                }
-                                return false;
-                            }
-                            let crate::command_registry::Run::EditDocument(edit) = run else {
-                                return false;
-                            };
-                            if edit == crate::command_registry::DocumentEdit::ContextMenu {
-                                taide_native_ui::editor_context_menu::request_keyboard(ui.ctx(), ui.make_persistent_id(("native-code-editor", preview)), index);
-                                return true;
-                            }
-                            if edit == crate::command_registry::DocumentEdit::RunSelectedText {
-                                match crate::editor_context_menu::Request::run_selected_text(ui.ctx(), store, view, self.project.as_ref(), self.scope) {
-                                    Ok(request) => commands.push(crate::host::HostCommand::Editor(crate::domains::editor::Command::EditorContextMenu(request))),
-                                    Err(error) => errors.push(error),
-                                }
-                                return true;
-                            }
-                            if let crate::command_registry::DocumentEdit::Cursor(command @ (taide_native_editor::cursor_commands::CursorCommand::Expand | taide_native_editor::cursor_commands::CursorCommand::Shrink)) = edit
-                                && let Some(consumer) = &self.selection_ranges
-                            {
-                                if let Err(error) = consumer.queue(store, self.project.as_ref(), view, preview, command == taide_native_editor::cursor_commands::CursorCommand::Expand) {
-                                    errors.push(error);
-                                }
-                                return true;
-                            }
-                            if let crate::command_registry::DocumentEdit::Highlight(command) = edit
-                            {
-                                let Some(consumer) = &highlight_consumer else {
-                                    return false;
-                                };
-                                return match consumer.execute(
-                                    store,
-                                    self.project.as_ref(),
-                                    view,
-                                    preview,
-                                    command,
-                                ) {
-                                    Ok(handled) => handled,
-                                    Err(error) => {
-                                        errors.push(error);
-                                        true
-                                    }
-                                };
-                            }
-                            if let crate::command_registry::DocumentEdit::Documentation(command) =
-                                edit
-                            {
-                                pending_documentation.push(command);
-                                ui.ctx().request_repaint();
-                                return true;
-                            }
-                            if let crate::command_registry::DocumentEdit::Find(command) = edit {
-                                if !has_find {
-                                    return false;
-                                }
-                                if find
-                                    .execute(command, store, preview, &compiler, rules)
-                                    .is_err()
-                                {
-                                    errors.push(EditorError::InvalidBoundary);
-                                }
-                                ui.ctx().request_repaint();
-                                return true;
-                            }
-                            if matches!(
-                                edit,
-                                crate::command_registry::DocumentEdit::Problem(_)
-                                    | crate::command_registry::DocumentEdit::Location(_)
-                            ) {
-                                return false;
-                            }
-                            let mut pending = vec![(tab.clone(), edit)];
-                            crate::command_dispatch::apply_document_edits(
-                                store,
-                                preview,
-                                &tab,
-                                taide_native_editor::line_commands::LineCommandContext {
-                                    indent: self.editor.indent_options(&snapshot),
-                                    language,
-                                    syntax,
-                                    compare: Some(&compare),
-                                    transforms: Some(&text_resources.transforms),
-                                    word_rules: language.map(|language| language.rules).or_else(
-                                        || crate::editor_syntax::language_rules("plaintext"),
-                                    ),
+            taide_native_ui::editor_surface::EditorAdditions {
+                rename: rename_provider
+                    .as_mut()
+                    .zip(rename_colors)
+                    .map(|(provider, colors)| {
+                        (
+                            provider as &mut dyn taide_native_ui::editor_rename::Provider,
+                            colors,
+                        )
+                    }),
+                code_actions: code_action_provider
+                    .as_mut()
+                    .zip(self.code_action_colors)
+                    .map(|(provider, colors)| {
+                        (
+                            provider as &mut dyn taide_native_ui::editor_code_actions::Provider,
+                            colors,
+                        )
+                    }),
+                inlay_hints,
+                code_lenses,
+                ..taide_native_ui::editor_surface::EditorAdditions::new(
+                    |ui, store, preview, event, composing| {
+                        let index = crate::keymap::event_index(ui.ctx(), event, &mut next);
+                        keymap
+                            .route_editor(
+                                crate::keymap::Route {
+                                    context: ui.ctx(),
+                                    event,
+                                    index,
+                                    scope: crate::keymap::Context {
+                                        editor: true,
+                                        terminal: false,
+                                    },
+                                    composing,
+                                    overrides: self.overrides,
                                 },
-                                self.indentation,
-                                &mut pending,
-                                &mut errors,
-                            );
-                            true
-                        },
-                    )
-                    .unwrap_or(false)
+                                completion_consumer
+                                    .as_ref()
+                                    .is_some_and(|consumer| consumer.defers(preview, event)),
+                                |decision| {
+                                    let id = match decision {
+                                        crate::keymap::Decision::Dispatch(id)
+                                        | crate::keymap::Decision::ResolveChord(id) => id,
+                                        crate::keymap::Decision::EnterChord
+                                        | crate::keymap::Decision::NoMatch => return true,
+                                        _ => return false,
+                                    };
+                                    if let Some(consumer) = &completion_consumer
+                                        && let Some(command) = id
+                                            .strip_prefix("monaco.")
+                                            .and_then(taide_native_editor::completion::Command::from_action)
+                                    {
+                                        consumer.queue_command(preview, command);
+                                        return true;
+                                    }
+                                    if id == "save" {
+                                        if let Ok(snapshot) = store.save_snapshot(document)
+                                            && let taide_native_editor::document::DocumentKey::File(path) =
+                                                snapshot.key()
+                                        {
+                                            commands.push(crate::host::HostCommand::Editor(
+                                                crate::domains::editor::Command::Save {
+                                                    path: path.to_string_lossy().into_owned(),
+                                                    snapshot,
+                                                },
+                                            ));
+                                        }
+                                        return true;
+                                    }
+                                    let Some(run) = crate::command_registry::registry()
+                                        .ok()
+                                        .and_then(|registry| registry.command(id))
+                                        .and_then(|command| {
+                                            if let crate::command_registry::Execution::Native(run) =
+                                                command.execution
+                                            {
+                                                Some(run)
+                                            } else {
+                                                None
+                                            }
+                                        })
+                                        .or_else(|| crate::command_registry::keymap_run(id))
+                                    else {
+                                        return false;
+                                    };
+                                    if let crate::command_registry::Run::FoldDocument(command) = run {
+                                        pending_folds.push(command);
+                                        ui.ctx().request_repaint();
+                                        return true;
+                                    }
+                                    if let crate::command_registry::Run::CodeActions(command) = run {
+                                        if self.code_actions.is_some()
+                                            && self.lsp.is_some()
+                                            && let Some(project) = &self.project
+                                        {
+                                            commands.push(crate::host::HostCommand::Editor(
+                                                crate::domains::editor::Command::CodeActions {
+                                                    project: project.clone(),
+                                                    source: preview,
+                                                    owner: view,
+                                                    command,
+                                                },
+                                            ));
+                                            ui.ctx().request_repaint();
+                                            return true;
+                                        }
+                                        return false;
+                                    }
+                                    if let crate::command_registry::Run::RenameEditor = run {
+                                        if self.rename.is_some()
+                                            && self.lsp.is_some()
+                                            && let Some(project) = &self.project
+                                        {
+                                            commands.push(crate::host::HostCommand::Editor(
+                                                crate::domains::editor::Command::RenameEditor {
+                                                    project: project.clone(),
+                                                    source: preview,
+                                                    owner: view,
+                                                },
+                                            ));
+                                            ui.ctx().request_repaint();
+                                            return true;
+                                        }
+                                        return false;
+                                    }
+                                    let crate::command_registry::Run::EditDocument(edit) = run else {
+                                        return false;
+                                    };
+                                    if edit == crate::command_registry::DocumentEdit::ContextMenu {
+                                        taide_native_ui::editor_context_menu::request_keyboard(ui.ctx(), ui.make_persistent_id(("native-code-editor", preview)), index);
+                                        return true;
+                                    }
+                                    if edit == crate::command_registry::DocumentEdit::RunSelectedText {
+                                        match crate::editor_context_menu::Request::run_selected_text(ui.ctx(), store, view, self.project.as_ref(), self.scope) {
+                                            Ok(request) => commands.push(crate::host::HostCommand::Editor(crate::domains::editor::Command::EditorContextMenu(request))),
+                                            Err(error) => errors.push(error),
+                                        }
+                                        return true;
+                                    }
+                                    if let crate::command_registry::DocumentEdit::Cursor(command @ (taide_native_editor::cursor_commands::CursorCommand::Expand | taide_native_editor::cursor_commands::CursorCommand::Shrink)) = edit
+                                        && let Some(consumer) = &self.selection_ranges
+                                    {
+                                        if let Err(error) = consumer.queue(store, self.project.as_ref(), view, preview, command == taide_native_editor::cursor_commands::CursorCommand::Expand) {
+                                            errors.push(error);
+                                        }
+                                        return true;
+                                    }
+                                    if let crate::command_registry::DocumentEdit::Highlight(command) = edit
+                                    {
+                                        let Some(consumer) = &highlight_consumer else {
+                                            return false;
+                                        };
+                                        return match consumer.execute(
+                                            store,
+                                            self.project.as_ref(),
+                                            view,
+                                            preview,
+                                            command,
+                                        ) {
+                                            Ok(handled) => handled,
+                                            Err(error) => {
+                                                errors.push(error);
+                                                true
+                                            }
+                                        };
+                                    }
+                                    if let crate::command_registry::DocumentEdit::Documentation(command) =
+                                        edit
+                                    {
+                                        pending_documentation.push(command);
+                                        ui.ctx().request_repaint();
+                                        return true;
+                                    }
+                                    if let crate::command_registry::DocumentEdit::Find(command) = edit {
+                                        if !has_find {
+                                            return false;
+                                        }
+                                        if find
+                                            .execute(command, store, preview, &compiler, rules)
+                                            .is_err()
+                                        {
+                                            errors.push(EditorError::InvalidBoundary);
+                                        }
+                                        ui.ctx().request_repaint();
+                                        return true;
+                                    }
+                                    if matches!(
+                                        edit,
+                                        crate::command_registry::DocumentEdit::Problem(_)
+                                            | crate::command_registry::DocumentEdit::Location(_)
+                                    ) {
+                                        return false;
+                                    }
+                                    let mut pending = vec![(tab.clone(), edit)];
+                                    crate::command_dispatch::apply_document_edits(
+                                        store,
+                                        preview,
+                                        &tab,
+                                        taide_native_editor::line_commands::LineCommandContext {
+                                            indent: self.editor.indent_options(&snapshot),
+                                            language,
+                                            syntax,
+                                            compare: Some(&compare),
+                                            transforms: Some(&text_resources.transforms),
+                                            word_rules: language.map(|language| language.rules).or_else(
+                                                || crate::editor_syntax::language_rules("plaintext"),
+                                            ),
+                                        },
+                                        self.indentation,
+                                        &mut pending,
+                                        &mut errors,
+                                    );
+                                    true
+                                },
+                            )
+                            .unwrap_or(false)
+                    },
+                )
             },
-            rename_provider
-                .as_mut()
-                .zip(rename_colors)
-                .map(|(provider, colors)| {
-                    (
-                        provider as &mut dyn taide_native_ui::editor_rename::Provider,
-                        colors,
-                    )
-                }),
-            code_action_provider
-                .as_mut()
-                .zip(self.code_action_colors)
-                .map(|(provider, colors)| {
-                    (
-                        provider as &mut dyn taide_native_ui::editor_code_actions::Provider,
-                        colors,
-                    )
-                }),
-            inlay_hints,
-            code_lenses,
             boundary,
         )?;
         let Some(output) = output else {
@@ -2284,7 +2301,7 @@ impl taide_native_ui::editor_locations::Provider for Provider<'_, '_> {
         crate::editor_context_menu::remember_body(ui.ctx(), &menu_request);
         let mut menu_groups = crate::editor_context_menu::groups(ui.ctx(), &menu_environment)?;
         let menu_opening = taide_native_ui::editor_context_menu::open(
-            &mut ui,
+            &ui,
             store,
             &menu_request,
             &mut menu_groups,

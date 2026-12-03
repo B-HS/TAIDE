@@ -17,158 +17,6 @@ pub struct Request {
     operation: Arc<()>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{settings_owner::Owner, snippet_completion};
-    use std::collections::BTreeMap;
-    use taide_model::{
-        ids::{PaneId, ProjectId, TabId},
-        snippet::{SnippetEntry, SnippetStringOrList},
-    };
-
-    const OUTLIVES_INACTIVE_GC: Duration = Duration::from_secs(601);
-
-    fn observer(lifetime: &Arc<()>, owner: &Owner) -> EditorRequest {
-        EditorRequest::new(owner.clone(), lifetime, Kind::List)
-    }
-
-    fn owner() -> Owner {
-        Owner {
-            project: ProjectId::new(),
-            pane: PaneId::new(),
-            tab: TabId::new(),
-        }
-    }
-
-    fn file(body: &str) -> SnippetFile {
-        SnippetFile {
-            file_name: "rust.json".into(),
-            snippets: BTreeMap::from([(
-                "Synthetic".into(),
-                SnippetEntry {
-                    prefix: SnippetStringOrList::Single("s".into()),
-                    body: SnippetStringOrList::Single(body.into()),
-                    description: None,
-                    scope: None,
-                },
-            )]),
-        }
-    }
-
-    #[test]
-    fn 앱_전체_snippet_catalog는_관찰자_중복_신선도_실패_변경_세대와_단절을_보존한다() {
-        let now = Instant::now();
-        let mut catalog = Catalog::default();
-        let first = catalog.next_read().unwrap();
-        assert!(catalog.next_read().is_none());
-        let lifetime = Arc::new(());
-        let first_owner = owner();
-        let second_owner = owner();
-        catalog.observe(observer(&lifetime, &first_owner), now);
-        catalog.observe(observer(&lifetime, &second_owner), now);
-        assert!(catalog.next_read().is_none());
-        assert!(catalog.accept(
-            Reply {
-                request: first.clone(),
-                result: Ok(vec![file("old")])
-            },
-            now
-        ));
-        assert_eq!(catalog.take_finished().len(), 2);
-        assert!(!catalog.accept(
-            Reply {
-                request: first,
-                result: Ok(Vec::new())
-            },
-            now
-        ));
-        let old = catalog.snapshot().unwrap();
-        catalog.observe(observer(&lifetime, &first_owner), now);
-        assert_eq!(catalog.take_finished().len(), 1);
-        assert!(catalog.next_read().is_none());
-        let stale = now + STALE_TIME;
-        assert!(!catalog.is_stale(stale - Duration::from_millis(1)));
-        assert!(catalog.is_stale(stale));
-        catalog.observe(observer(&lifetime, &first_owner), stale);
-        assert_eq!(catalog.take_finished().len(), 1);
-        let failed = catalog.next_read().unwrap();
-        assert!(catalog.accept(
-            failed.failed(AppError::Io("Synthetic read refusal".into())),
-            stale
-        ));
-        assert!(catalog.error().is_some());
-        assert!(catalog.next_read().is_none());
-        assert!(Arc::ptr_eq(&catalog.snapshot().unwrap(), &old));
-        catalog.observe(observer(&lifetime, &second_owner), stale);
-        catalog.take_finished();
-        let retry = catalog.next_read().unwrap();
-        assert!(catalog.accept(
-            Reply {
-                request: retry,
-                result: Ok(vec![file("old")])
-            },
-            stale
-        ));
-        assert!(catalog.error().is_none());
-        assert!(Arc::ptr_eq(&catalog.snapshot().unwrap(), &old));
-        let unmounted = stale + OUTLIVES_INACTIVE_GC;
-        assert!(catalog.is_stale(unmounted));
-        assert!(catalog.next_read().is_none());
-        assert_eq!(catalog.files(), old.as_ref());
-        catalog.observe(observer(&lifetime, &first_owner), unmounted);
-        catalog.take_finished();
-        let previous_generation = catalog.next_read().unwrap();
-        catalog.invalidate();
-        let current = catalog.next_read().unwrap();
-        assert!(!current.same_request(&previous_generation));
-        assert!(!catalog.accept(
-            Reply {
-                request: previous_generation,
-                result: Ok(vec![file("stale")])
-            },
-            unmounted
-        ));
-        assert!(catalog.accept(
-            Reply {
-                request: current,
-                result: Ok(vec![file("new")])
-            },
-            unmounted
-        ));
-        assert_eq!(
-            snippet_completion::collect(catalog.files(), "rust")[0].body,
-            "new"
-        );
-        assert_eq!(snippet_completion::collect(&old, "rust")[0].body, "old");
-        catalog.invalidate();
-        let deleted = catalog.next_read().unwrap();
-        assert!(catalog.accept(
-            Reply {
-                request: deleted,
-                result: Ok(Vec::new())
-            },
-            unmounted
-        ));
-        assert!(snippet_completion::collect(catalog.files(), "rust").is_empty());
-        catalog.invalidate();
-        let disconnected = catalog.next_read().unwrap();
-        catalog.disconnected();
-        assert!(catalog.next_read().is_none());
-        assert!(!catalog.accept(
-            Reply {
-                request: disconnected,
-                result: Ok(vec![file("late")])
-            },
-            unmounted
-        ));
-        catalog.reconnect(unmounted);
-        let recovery = catalog.next_read().unwrap();
-        drop(catalog);
-        assert!(!recovery.is_active());
-    }
-}
-
 pub struct Reply {
     pub request: Request,
     pub result: AppResult<Vec<SnippetFile>>,
@@ -364,5 +212,157 @@ impl Catalog {
 
     pub fn take_finished(&mut self) -> Vec<EditorReply> {
         std::mem::take(&mut self.finished)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{settings_owner::Owner, snippet_completion};
+    use std::collections::BTreeMap;
+    use taide_model::{
+        ids::{PaneId, ProjectId, TabId},
+        snippet::{SnippetEntry, SnippetStringOrList},
+    };
+
+    const OUTLIVES_INACTIVE_GC: Duration = Duration::from_secs(601);
+
+    fn observer(lifetime: &Arc<()>, owner: &Owner) -> EditorRequest {
+        EditorRequest::new(owner.clone(), lifetime, Kind::List)
+    }
+
+    fn owner() -> Owner {
+        Owner {
+            project: ProjectId::new(),
+            pane: PaneId::new(),
+            tab: TabId::new(),
+        }
+    }
+
+    fn file(body: &str) -> SnippetFile {
+        SnippetFile {
+            file_name: "rust.json".into(),
+            snippets: BTreeMap::from([(
+                "Synthetic".into(),
+                SnippetEntry {
+                    prefix: SnippetStringOrList::Single("s".into()),
+                    body: SnippetStringOrList::Single(body.into()),
+                    description: None,
+                    scope: None,
+                },
+            )]),
+        }
+    }
+
+    #[test]
+    fn 앱_전체_snippet_catalog는_관찰자_중복_신선도_실패_변경_세대와_단절을_보존한다() {
+        let now = Instant::now();
+        let mut catalog = Catalog::default();
+        let first = catalog.next_read().unwrap();
+        assert!(catalog.next_read().is_none());
+        let lifetime = Arc::new(());
+        let first_owner = owner();
+        let second_owner = owner();
+        catalog.observe(observer(&lifetime, &first_owner), now);
+        catalog.observe(observer(&lifetime, &second_owner), now);
+        assert!(catalog.next_read().is_none());
+        assert!(catalog.accept(
+            Reply {
+                request: first.clone(),
+                result: Ok(vec![file("old")])
+            },
+            now
+        ));
+        assert_eq!(catalog.take_finished().len(), 2);
+        assert!(!catalog.accept(
+            Reply {
+                request: first,
+                result: Ok(Vec::new())
+            },
+            now
+        ));
+        let old = catalog.snapshot().unwrap();
+        catalog.observe(observer(&lifetime, &first_owner), now);
+        assert_eq!(catalog.take_finished().len(), 1);
+        assert!(catalog.next_read().is_none());
+        let stale = now + STALE_TIME;
+        assert!(!catalog.is_stale(stale - Duration::from_millis(1)));
+        assert!(catalog.is_stale(stale));
+        catalog.observe(observer(&lifetime, &first_owner), stale);
+        assert_eq!(catalog.take_finished().len(), 1);
+        let failed = catalog.next_read().unwrap();
+        assert!(catalog.accept(
+            failed.failed(AppError::Io("Synthetic read refusal".into())),
+            stale
+        ));
+        assert!(catalog.error().is_some());
+        assert!(catalog.next_read().is_none());
+        assert!(Arc::ptr_eq(&catalog.snapshot().unwrap(), &old));
+        catalog.observe(observer(&lifetime, &second_owner), stale);
+        catalog.take_finished();
+        let retry = catalog.next_read().unwrap();
+        assert!(catalog.accept(
+            Reply {
+                request: retry,
+                result: Ok(vec![file("old")])
+            },
+            stale
+        ));
+        assert!(catalog.error().is_none());
+        assert!(Arc::ptr_eq(&catalog.snapshot().unwrap(), &old));
+        let unmounted = stale + OUTLIVES_INACTIVE_GC;
+        assert!(catalog.is_stale(unmounted));
+        assert!(catalog.next_read().is_none());
+        assert_eq!(catalog.files(), old.as_ref());
+        catalog.observe(observer(&lifetime, &first_owner), unmounted);
+        catalog.take_finished();
+        let previous_generation = catalog.next_read().unwrap();
+        catalog.invalidate();
+        let current = catalog.next_read().unwrap();
+        assert!(!current.same_request(&previous_generation));
+        assert!(!catalog.accept(
+            Reply {
+                request: previous_generation,
+                result: Ok(vec![file("stale")])
+            },
+            unmounted
+        ));
+        assert!(catalog.accept(
+            Reply {
+                request: current,
+                result: Ok(vec![file("new")])
+            },
+            unmounted
+        ));
+        assert_eq!(
+            snippet_completion::collect(catalog.files(), "rust")[0].body,
+            "new"
+        );
+        assert_eq!(snippet_completion::collect(&old, "rust")[0].body, "old");
+        catalog.invalidate();
+        let deleted = catalog.next_read().unwrap();
+        assert!(catalog.accept(
+            Reply {
+                request: deleted,
+                result: Ok(Vec::new())
+            },
+            unmounted
+        ));
+        assert!(snippet_completion::collect(catalog.files(), "rust").is_empty());
+        catalog.invalidate();
+        let disconnected = catalog.next_read().unwrap();
+        catalog.disconnected();
+        assert!(catalog.next_read().is_none());
+        assert!(!catalog.accept(
+            Reply {
+                request: disconnected,
+                result: Ok(vec![file("late")])
+            },
+            unmounted
+        ));
+        catalog.reconnect(unmounted);
+        let recovery = catalog.next_read().unwrap();
+        drop(catalog);
+        assert!(!recovery.is_active());
     }
 }

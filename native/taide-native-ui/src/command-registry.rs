@@ -1439,8 +1439,8 @@ mod tests {
     #[test]
     fn 들여쓰기_변환과_명시_감지는_기존_명령으로_실행되고_readonly를_구분한다() {
         let registry = registry().unwrap();
-        let writable = editor_context(&registry, false);
-        let readonly = editor_context(&registry, true);
+        let writable = editor_context(registry, false);
+        let readonly = editor_context(registry, true);
         for id in [
             "monaco.editor.action.indentationToSpaces",
             "monaco.editor.action.indentationToTabs",
@@ -1460,8 +1460,8 @@ mod tests {
     #[test]
     fn 재들여쓰기_명령은_연결된_편집기에만_노출되고_readonly에서는_거절된다() {
         let registry = registry().unwrap();
-        let writable = editor_context(&registry, false);
-        let readonly = editor_context(&registry, true);
+        let writable = editor_context(registry, false);
+        let readonly = editor_context(registry, true);
         for id in [
             "monaco.editor.action.reindentlines",
             "monaco.editor.action.reindentselectedlines",
@@ -1803,7 +1803,7 @@ mod tests {
                         is_read_only: true,
                         has_folding: false
                     })
-                    .contains(&"editor.action.showContextMenu".to_owned())
+                    .contains("editor.action.showContextMenu")
             );
             assert_eq!(
                 registry

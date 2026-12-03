@@ -34,8 +34,8 @@ use taide_native_ui::editor_row_text::{
     RowColumns, RowFontStyle, RowInlineStyle, RowSection, RowText, RowTokens,
 };
 use taide_native_ui::editor_surface::{
-    EditorAppearance, EditorDisplayOptions, EditorPresentation, EditorRequest, EditorTokens,
-    FoldControl, NativeEditor,
+    EditorAppearance, EditorDisplayOptions, EditorInput, EditorPresentation, EditorRequest,
+    EditorTokens, FoldControl, NativeEditor, RevealPosition,
 };
 use taide_native_ui::presentation::{editor_folding, editor_presentation, update_editor_font_size};
 
@@ -250,10 +250,9 @@ fn 포맷의_줄_추가는_일반_wrap_접기와_최상단의_커서_세로_위�
             let before = store.documents().snapshot(document).unwrap();
             let head = before.rope.line_to_byte(FORMATTING_CURSOR_LINE);
             let folds = if folding {
-                vec![
-                    before.rope.line_to_byte(FORMATTING_FOLD_LINES.start)
-                        ..before.rope.line_to_byte(FORMATTING_FOLD_LINES.end),
-                ]
+                let fold_lines = before.rope.line_to_byte(FORMATTING_FOLD_LINES.start)
+                    ..before.rope.line_to_byte(FORMATTING_FOLD_LINES.end);
+                vec![fold_lines]
             } else {
                 Vec::new()
             };
@@ -284,9 +283,11 @@ fn 포맷의_줄_추가는_일반_wrap_접기와_최상단의_커서_세로_위�
                                 ui,
                                 store,
                                 view,
-                                true,
-                                |_, _, _| false,
-                                |_| None,
+                                EditorInput {
+                                    request_focus: true,
+                                    keymap: |_: &Ui, _: &Event, _: bool| false,
+                                    route: |_: &Response| None,
+                                },
                                 &EditorPresentation {
                                     options: EditorDisplayOptions {
                                         word_wrap,
@@ -2610,9 +2611,11 @@ fn 기본_presentation의_show_presented는_기존_show와_같은_화면과_좌�
                     ui,
                     &mut store,
                     view,
-                    true,
-                    |_, _, _| false,
-                    |_| None,
+                    EditorInput {
+                        request_focus: true,
+                        keymap: |_: &Ui, _: &Event, _: bool| false,
+                        route: |_: &Response| None,
+                    },
                     &EditorPresentation::default(),
                 )
                 .unwrap();
@@ -2881,9 +2884,11 @@ fn show_wrapped_at(
                     ui,
                     store,
                     view,
-                    true,
-                    |_, _, _| false,
-                    |_| None,
+                    EditorInput {
+                        request_focus: true,
+                        keymap: |_: &Ui, _: &Event, _: bool| false,
+                        route: |_: &Response| None,
+                    },
                     &wrapping(),
                 )
                 .unwrap();
@@ -3279,9 +3284,11 @@ fn wrap_상태의_reveal과_ime는_캐럿이_놓인_표시_줄의_좌표를_쓴�
                     ui,
                     &mut store,
                     view,
-                    true,
-                    |_, _, _| false,
-                    |_| None,
+                    EditorInput {
+                        request_focus: true,
+                        keymap: |_: &Ui, _: &Event, _: bool| false,
+                        route: |_: &Response| None,
+                    },
                     &wrapping(),
                 )
                 .unwrap();
@@ -3673,9 +3680,11 @@ fn show_highlighted(
                     ui,
                     store,
                     view,
-                    true,
-                    |_, _, _| false,
-                    |_| None,
+                    EditorInput {
+                        request_focus: true,
+                        keymap: |_: &Ui, _: &Event, _: bool| false,
+                        route: |_: &Response| None,
+                    },
                     &highlight.presentation,
                     |_| highlight.tokens,
                 )
@@ -4092,9 +4101,11 @@ fn 토큰은_그_프레임의_입력을_반영한_문서에_대해_요청된다(
                     ui,
                     &mut store,
                     view,
-                    true,
-                    |_, _, _| false,
-                    |_| None,
+                    EditorInput {
+                        request_focus: true,
+                        keymap: |_: &Ui, _: &Event, _: bool| false,
+                        route: |_: &Response| None,
+                    },
                     &EditorPresentation::default(),
                     |store| {
                         let snapshot = store.documents().snapshot(document).unwrap();
@@ -4158,8 +4169,10 @@ fn reveal은_토큰의_굵은_글꼴로_그린_줄의_끝에_가로_스크롤을
                         ui,
                         &mut store,
                         view,
-                        (SCROLLED_LONG_ROW + 1) as f64,
-                        (SCROLLED_LONG_ROW_COLUMNS + 1) as f64,
+                        RevealPosition {
+                            line: (SCROLLED_LONG_ROW + 1) as f64,
+                            column: (SCROLLED_LONG_ROW_COLUMNS + 1) as f64,
+                        },
                         &presentation,
                         tokens,
                     )

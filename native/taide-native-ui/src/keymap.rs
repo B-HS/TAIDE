@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use super::Instant;
 use super::command_registry;
-use super::egui;
 
 use serde_json::Value;
 use taide_model::error::{AppError, AppResult};

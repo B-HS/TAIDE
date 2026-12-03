@@ -310,7 +310,7 @@ pub fn editor_presentation(settings: &Settings) -> EditorPresentation {
         use taide_model::settings::{
             EditorCursorBlinking, EditorCursorStyle, EditorRenderWhitespace,
         };
-        return EditorPresentation {
+        EditorPresentation {
             options: EditorDisplayOptions {
                 word_wrap: settings.editor_word_wrap,
                 suggest_preview: settings.editor_suggest_preview,
@@ -342,7 +342,7 @@ pub fn editor_presentation(settings: &Settings) -> EditorPresentation {
                 minimap: settings.editor_minimap,
                 ..Default::default()
             },
-        };
+        }
     }
     #[cfg(not(feature = "native-host"))]
     EditorPresentation {

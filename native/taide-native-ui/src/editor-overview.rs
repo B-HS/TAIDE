@@ -36,6 +36,16 @@ pub(crate) struct ScrollMark {
     pub(crate) minimap: Option<Color32>,
 }
 
+pub(crate) struct Frame<'a> {
+    pub document: &'a DocumentSnapshot,
+    pub display: &'a DisplayMap,
+    pub rect: Rect,
+    pub layout: &'a VerticalLayout,
+    pub content_height: f32,
+}
+
+type MarkGroup = (OverviewLane, Color32, Vec<(f32, f32)>);
+
 pub(crate) fn marks(
     layers: &[Cow<'_, DecorationLayer>],
     diagnostics: &[Marker],
@@ -100,11 +110,13 @@ pub(crate) fn marks(
 
 pub(crate) fn paint(
     painter: &Painter,
-    document: &DocumentSnapshot,
-    display: &DisplayMap,
-    rect: Rect,
-    layout: &VerticalLayout,
-    content_height: f32,
+    Frame {
+        document,
+        display,
+        rect,
+        layout,
+        content_height,
+    }: Frame<'_>,
     marks: &[ScrollMark],
     selections: &SelectionSet,
     cursor: Color32,
@@ -118,7 +130,7 @@ pub(crate) fn paint(
     let unit = 1.0 / painter.ctx().pixels_per_point();
     let lane_width = ((rect.width() - unit) / LANES / unit).floor() * unit;
     let center_width = rect.width() - unit - HALF * lane_width;
-    let mut groups: Vec<(OverviewLane, Color32, Vec<(f32, f32)>)> = Vec::new();
+    let mut groups: Vec<MarkGroup> = Vec::new();
     for mark in marks {
         let first = display.row_of_byte(document, mark.bytes.start.min(document.rope.len_bytes()));
         let last = display.row_of_byte(document, mark.bytes.end.min(document.rope.len_bytes()));

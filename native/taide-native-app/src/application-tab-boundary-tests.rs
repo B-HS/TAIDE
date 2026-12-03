@@ -2116,7 +2116,7 @@ fn 실제_app은_파일_이력_diff_본문_그리기_panic을_창_전체_루트_
         },
     );
     assert!(
-        application.files.get(&path).is_some(),
+        application.files.contains_key(&path),
         "편집기 문서는 그대로입니다"
     );
 }

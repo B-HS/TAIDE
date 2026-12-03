@@ -544,10 +544,11 @@ pub fn word_range(
             if start.is_none() {
                 start = Some(position);
             }
-        } else if let Some(first) = start.take() {
-            if first <= offset && offset <= position {
-                return Some(content.start + first..content.start + position);
-            }
+        } else if let Some(first) = start.take()
+            && first <= offset
+            && offset <= position
+        {
+            return Some(content.start + first..content.start + position);
         }
     }
     None

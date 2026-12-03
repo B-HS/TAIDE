@@ -1535,7 +1535,7 @@ pub(crate) fn shift_language_lines(
         let mut existing = leading_whitespace(&content.text);
         let mut extra_spaces = 0;
         if line > 0
-            && visible_column(existing, size) % indent.indent_size as usize != 0
+            && !visible_column(existing, size).is_multiple_of(indent.indent_size as usize)
             && let Some(language) = language
             && language.syntax.tokens(document, line - 1).is_some()
         {

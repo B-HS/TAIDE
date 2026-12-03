@@ -454,6 +454,7 @@ impl State {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn is_applying(&self) -> bool {
         self.entry.as_ref().is_some_and(|entry| entry.applying)
     }

@@ -121,6 +121,14 @@ enum TextWeight {
     Bold,
 }
 
+struct InlineStyle {
+    size: f32,
+    weight: TextWeight,
+    heading: bool,
+    code_frame: bool,
+    is_preview: bool,
+}
+
 fn inline_font(
     ui: &Ui,
     style: taide_native_editor::documentation::Style,
@@ -410,11 +418,13 @@ fn blocks(
                 appearance,
                 colors,
                 provider,
-                appearance.font.size,
-                false,
-                false,
-                TextWeight::Normal,
-                false,
+                InlineStyle {
+                    size: appearance.font.size,
+                    weight: TextWeight::Normal,
+                    heading: false,
+                    code_frame: false,
+                    is_preview: false,
+                },
             ),
             Block::Heading { level, contents } => inlines(
                 ui,
@@ -422,15 +432,17 @@ fn blocks(
                 appearance,
                 colors,
                 provider,
-                appearance.font.size
-                    * HEADING_SCALE
-                        .get(usize::from(level.saturating_sub(1)))
-                        .copied()
-                        .unwrap_or(1.0),
-                true,
-                false,
-                TextWeight::Bold,
-                false,
+                InlineStyle {
+                    size: appearance.font.size
+                        * HEADING_SCALE
+                            .get(usize::from(level.saturating_sub(1)))
+                            .copied()
+                            .unwrap_or(1.0),
+                    weight: TextWeight::Bold,
+                    heading: true,
+                    code_frame: false,
+                    is_preview: false,
+                },
             ),
             Block::Quote(contents) => {
                 egui::Frame::new()
@@ -452,11 +464,13 @@ fn blocks(
                     appearance,
                     colors,
                     provider,
-                    appearance.font.size,
-                    false,
-                    false,
-                    TextWeight::Normal,
-                    false,
+                    InlineStyle {
+                        size: appearance.font.size,
+                        weight: TextWeight::Normal,
+                        heading: false,
+                        code_frame: false,
+                        is_preview: false,
+                    },
                 );
                 if *open {
                     blocks(ui, body, appearance, colors, provider)
@@ -541,15 +555,17 @@ fn blocks(
                                     appearance,
                                     colors,
                                     provider,
-                                    appearance.font.size,
-                                    row_index == 0,
-                                    false,
-                                    if row_index == 0 {
-                                        TextWeight::Bold
-                                    } else {
-                                        TextWeight::Normal
+                                    InlineStyle {
+                                        size: appearance.font.size,
+                                        weight: if row_index == 0 {
+                                            TextWeight::Bold
+                                        } else {
+                                            TextWeight::Normal
+                                        },
+                                        heading: row_index == 0,
+                                        code_frame: false,
+                                        is_preview: false,
                                     },
-                                    false,
                                 )
                             });
                         }
@@ -617,11 +633,13 @@ fn inlines(
     appearance: &EditorAppearance,
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
-    size: f32,
-    heading: bool,
-    code_frame: bool,
-    weight: TextWeight,
-    is_preview: bool,
+    InlineStyle {
+        size,
+        weight,
+        heading,
+        code_frame,
+        is_preview,
+    }: InlineStyle,
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;

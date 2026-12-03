@@ -933,9 +933,10 @@ fn actual_app의_scss는_외부서버없이_선택자_명시도와_속성_설명
         selector + "&:ho".len(),
         "scss selector hover",
     );
+    let selector_text = selector..selector + "&:hover".len();
     assert_eq!(
         super::json_hover_ranges(application, view),
-        Some(vec![selector..selector + "&:hover".len()])
+        Some(vec![selector_text])
     );
     let output = paint(application, &context, Vec::new());
     assert!(super::super::inlay_hints_tests::text_contains(
@@ -959,9 +960,10 @@ fn actual_app의_scss는_외부서버없이_선택자_명시도와_속성_설명
         declaration + 1,
         "scss property hover",
     );
+    let declaration_text = declaration..declaration + "color: red".len();
     assert_eq!(
         super::json_hover_ranges(application, view),
-        Some(vec![declaration..declaration + "color: red".len()])
+        Some(vec![declaration_text])
     );
     let output = paint(application, &context, Vec::new());
     assert!(super::super::inlay_hints_tests::text_contains(

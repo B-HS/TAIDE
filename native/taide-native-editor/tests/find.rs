@@ -286,7 +286,9 @@ fn 선택_영역_치환과_시간초과는_범위_밖을_변경하지_않는다(
         .is_err()
     );
     assert_eq!(snapshot(&store, view).rope.to_string(), "cat cat cat");
-    let edits = replacement_edits(&query, &document, &[4..7], &pattern, false, None).unwrap();
+    let middle_word = 4..7;
+    let edits =
+        replacement_edits(&query, &document, &[middle_word], &pattern, false, None).unwrap();
     assert!(apply_replacement_edits(&mut store, view, document.revision, edits).unwrap());
     assert_eq!(snapshot(&store, view).rope.to_string(), "cat dog cat");
 }
@@ -381,9 +383,10 @@ fn 일치_한도와_시간_중단을_부분_결과에_표시한다() {
 fn 잘못된_utf8_범위는_패닉_없이_거부한다() {
     let rope = Rope::from_str("한cat");
     let query = literal("cat", false);
+    let inside_first_character = 1..rope.len_bytes();
     assert!(
         query
-            .find_matches(&rope, &[1..rope.len_bytes()], FIND_MATCH_LIMIT, None)
+            .find_matches(&rope, &[inside_first_character], FIND_MATCH_LIMIT, None)
             .is_err()
     );
     assert!(query.find_next(&rope, 1, true, None).is_err());

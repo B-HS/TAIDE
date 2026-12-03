@@ -174,6 +174,14 @@ pub struct Dialog<'a> {
     pub max_width: f32,
 }
 
+/// What [`dialog`] draws around its content: the dialog's texts and options, the tokens it paints
+/// with and whether its controls take input.
+pub struct DialogFrame<'a> {
+    pub dialog: &'a Dialog<'a>,
+    pub tokens: &'a Tokens,
+    pub enabled: bool,
+}
+
 pub struct DialogOutput<R> {
     pub inner: R,
     pub close: bool,
@@ -1036,9 +1044,11 @@ pub fn dialog<R>(
     context: &egui::Context,
     id: Id,
     focus: &mut Focus,
-    dialog: &Dialog,
-    tokens: &Tokens,
-    enabled: bool,
+    DialogFrame {
+        dialog,
+        tokens,
+        enabled,
+    }: DialogFrame<'_>,
     content: impl FnOnce(&mut Ui, &mut Vec<Id>) -> R,
     observe: impl FnOnce(Option<&Response>, Option<&Response>),
 ) -> DialogOutput<R> {
@@ -1050,9 +1060,11 @@ pub fn dialog<R>(
         context,
         &layer,
         (&mut focus.is_focus_pending, is_composing),
-        dialog,
-        tokens,
-        enabled,
+        DialogFrame {
+            dialog,
+            tokens,
+            enabled,
+        },
         content,
         observe,
     )
@@ -1078,9 +1090,11 @@ pub fn dialog_retained<R>(
         context,
         &layer(id, tokens, transition),
         (&mut retained.is_focus_pending, is_composing),
-        dialog,
-        tokens,
-        enabled,
+        DialogFrame {
+            dialog,
+            tokens,
+            enabled,
+        },
         content,
         |_, _| (),
     );
@@ -1092,9 +1106,11 @@ fn show_dialog<R>(
     context: &egui::Context,
     layer: &Layer,
     (is_focus_pending, is_composing): (&mut bool, bool),
-    dialog: &Dialog,
-    tokens: &Tokens,
-    enabled: bool,
+    DialogFrame {
+        dialog,
+        tokens,
+        enabled,
+    }: DialogFrame<'_>,
     content: impl FnOnce(&mut Ui, &mut Vec<Id>) -> R,
     observe: impl FnOnce(Option<&Response>, Option<&Response>),
 ) -> DialogOutput<R> {

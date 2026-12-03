@@ -541,7 +541,7 @@ impl Views {
             let viewport_mount = panel.viewport.as_ref().map(|viewport| viewport.mount);
             let scroll = taide_native_ui::ui_scroll::show_viewport(
                 ui,
-                &("problems", slot, viewport_mount),
+                ("problems", slot, viewport_mount),
                 taide_native_ui::ui_scroll::Orientation::Vertical,
                 egui::ScrollArea::vertical().auto_shrink([false, false]),
                 |ui, viewport| -> AppResult<()> {

@@ -1,4 +1,5 @@
-const LINK_CASES: &[(&str, &[(usize, usize, usize, &str)])] = &[
+type LinkCase = (&'static str, &'static [(usize, usize, usize, &'static str)]);
+const LINK_CASES: &[LinkCase] = &[
     ("see https://example.com.", &[(0, 4, 23, "https://example.com")]),
     ("(https://a.b/c) and [https://a.b/d] and {https://a.b/e}", &[(0, 1, 14, "https://a.b/c"), (0, 21, 34, "https://a.b/d"), (0, 41, 54, "https://a.b/e")]),
     ("'http://x.y/a\"b' \"http://x.y/c'd\"", &[(0, 1, 15, "http://x.y/a\"b"), (0, 18, 32, "http://x.y/c'd")]),

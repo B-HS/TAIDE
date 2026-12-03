@@ -134,6 +134,11 @@ pub(crate) struct State {
     pressed: Option<(ViewId, usize, Pos2)>,
 }
 
+pub(crate) struct Runtime<'a> {
+    pub tasks: &'a TaskSupervisor,
+    pub context: &'a egui::Context,
+}
+
 pub(crate) struct Display {
     view: ViewId,
     links: Vec<(Range<usize>, Option<String>, Color32)>,
@@ -215,8 +220,7 @@ impl State {
         view: ViewId,
         tokens: Option<EditorTokens<'_>>,
         colors: (Color32, Color32),
-        tasks: &TaskSupervisor,
-        context: &egui::Context,
+        Runtime { tasks, context }: Runtime<'_>,
         now: Instant,
     ) -> Option<Display> {
         self.entries

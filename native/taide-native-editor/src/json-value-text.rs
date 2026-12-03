@@ -74,43 +74,6 @@ pub(crate) fn quoted(value: &[u16], limit: usize) -> Result<Vec<u16>, EditorErro
     Ok(result)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Limits, stringify};
-    use crate::document::EditorError;
-    use crate::json_value::{Arena, Value};
-
-    const LIMITS: Limits = Limits {
-        max_units: 1024,
-        max_work: 1024,
-        max_depth: 1024,
-    };
-
-    #[test]
-    fn stringify는_순환을_거절하고_공유참조를_반복해서_직렬화한다() {
-        let cyclic = Arena {
-            root: Some(0),
-            nodes: vec![Value::Array(vec![0])],
-        };
-        assert!(matches!(
-            stringify(&cyclic, 0, LIMITS),
-            Err(EditorError::InvalidIdentity)
-        ));
-        let shared = Arena {
-            root: Some(0),
-            nodes: vec![Value::Array(vec![1, 1]), Value::Array(vec![2]), Value::Null],
-        };
-        assert_eq!(
-            String::from_utf16(&stringify(&shared, 0, LIMITS).unwrap()).unwrap(),
-            "[[null],[null]]"
-        );
-        assert!(matches!(
-            stringify(&shared, shared.nodes.len(), LIMITS),
-            Err(EditorError::InvalidIdentity)
-        ));
-    }
-}
-
 pub fn stringify(arena: &Arena, node: usize, limits: Limits) -> Result<Vec<u16>, EditorError> {
     let mut remaining = limits.max_work;
     stringify_budgeted(arena, node, limits, &mut remaining)
@@ -220,4 +183,41 @@ pub(crate) fn stringify_budgeted(
         result.extend(text);
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Limits, stringify};
+    use crate::document::EditorError;
+    use crate::json_value::{Arena, Value};
+
+    const LIMITS: Limits = Limits {
+        max_units: 1024,
+        max_work: 1024,
+        max_depth: 1024,
+    };
+
+    #[test]
+    fn stringify는_순환을_거절하고_공유참조를_반복해서_직렬화한다() {
+        let cyclic = Arena {
+            root: Some(0),
+            nodes: vec![Value::Array(vec![0])],
+        };
+        assert!(matches!(
+            stringify(&cyclic, 0, LIMITS),
+            Err(EditorError::InvalidIdentity)
+        ));
+        let shared = Arena {
+            root: Some(0),
+            nodes: vec![Value::Array(vec![1, 1]), Value::Array(vec![2]), Value::Null],
+        };
+        assert_eq!(
+            String::from_utf16(&stringify(&shared, 0, LIMITS).unwrap()).unwrap(),
+            "[[null],[null]]"
+        );
+        assert!(matches!(
+            stringify(&shared, shared.nodes.len(), LIMITS),
+            Err(EditorError::InvalidIdentity)
+        ));
+    }
 }

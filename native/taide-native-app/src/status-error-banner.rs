@@ -97,7 +97,8 @@ fn layer(kind: &str) -> LayerId {
 pub(crate) fn layer_ids(failures: Failures) -> impl Iterator<Item = LayerId> {
     [(failures.locale, "locale"), (failures.theme, "theme")]
         .into_iter()
-        .filter_map(|(failed, kind)| failed.then(|| layer(kind)))
+        .filter(|(failed, _)| *failed)
+        .map(|(_, kind)| layer(kind))
 }
 
 /// Draws the locale banner at the top and the theme banner under it (`locale-provider.tsx` 27-29,

@@ -225,6 +225,73 @@ pub struct SurfaceExtras {
     pub overview_lines: Vec<Range<usize>>,
 }
 
+#[cfg(feature = "native-host")]
+static NO_SURFACE_EXTRAS: SurfaceExtras = SurfaceExtras {
+    zones: Vec::new(),
+    hidden_lines: Vec::new(),
+    gutter_backgrounds: Vec::new(),
+    line_end_fills: Vec::new(),
+    overview_lines: Vec::new(),
+};
+
+/// What a caller adds to an [`EditorRequest`]: the editor command keymap, the optional rename,
+/// code action, inlay hint and code lens widgets, and the layout additions.
+#[cfg(feature = "native-host")]
+pub struct EditorAdditions<'a, EditorKeymap> {
+    pub editor_keymap: EditorKeymap,
+    pub rename: Option<(
+        &'a mut dyn crate::editor_rename::Provider,
+        crate::editor_rename::Colors,
+    )>,
+    pub code_actions: Option<(
+        &'a mut dyn crate::editor_code_actions::Provider,
+        crate::editor_code_actions::Colors,
+    )>,
+    pub inlay_hints: Option<crate::editor_inlay_hints::Presentation>,
+    pub code_lenses: Option<crate::editor_code_lenses::Presentation>,
+    pub extras: &'a SurfaceExtras,
+}
+
+#[cfg(feature = "native-host")]
+impl<EditorKeymap> EditorAdditions<'_, EditorKeymap>
+where
+    EditorKeymap: FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+{
+    /// Adds only `editor_keymap`: no widgets and no layout additions.
+    pub fn new(editor_keymap: EditorKeymap) -> Self {
+        Self {
+            editor_keymap,
+            rename: None,
+            code_actions: None,
+            inlay_hints: None,
+            code_lenses: None,
+            extras: &NO_SURFACE_EXTRAS,
+        }
+    }
+}
+
+/// How an editor shown without a full [`EditorRequest`] takes focus and keyboard input.
+pub struct EditorInput<Keymap, Route> {
+    pub request_focus: bool,
+    pub keymap: Keymap,
+    pub route: Route,
+}
+
+/// The 1-based line and column [`NativeEditor::reveal_tokenized`] scrolls into view.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RevealPosition {
+    pub line: f64,
+    pub column: f64,
+}
+
+#[cfg(feature = "native-host")]
+pub(crate) struct WidgetFrame<'a> {
+    pub store: &'a EditorStore,
+    pub view: ViewId,
+    pub editor: Id,
+    pub geometry: &'a EditorGeometry,
+}
+
 pub struct EditorRequest<'a, Keymap, Route, Tokens> {
     pub request_focus: bool,
     pub keymap: Keymap,
@@ -932,6 +999,23 @@ struct InputOutput {
     formatting_inputs: Vec<crate::editor_formatting_input::Input>,
 }
 
+struct BodyInput<'a, 'context, EditorKeymap, Keymap> {
+    state: &'a mut InputState,
+    output: &'a mut InputOutput,
+    context: &'a mut InputContext<'context>,
+    editor_keymap: &'a mut EditorKeymap,
+    keymap: &'a mut Keymap,
+}
+
+#[cfg(feature = "native-host")]
+struct BodyWidgets<'a, 'provider> {
+    id: Id,
+    raw_index: usize,
+    problems: &'a mut Option<&'provider mut dyn crate::editor_problems::Provider>,
+    completion: &'a mut Option<&'provider mut dyn crate::editor_completion::Provider>,
+    documentation: &'a mut Option<&'provider mut dyn crate::editor_documentation::Provider>,
+}
+
 enum ViewWrite {
     State {
         selection: SelectionSet,
@@ -1487,7 +1571,14 @@ impl NativeEditor {
         column: f64,
         presentation: &EditorPresentation,
     ) -> Result<(), EditorError> {
-        self.reveal_tokenized(ui, store, view, line, column, presentation, None)
+        self.reveal_tokenized(
+            ui,
+            store,
+            view,
+            RevealPosition { line, column },
+            presentation,
+            None,
+        )
     }
 
     pub fn reveal_tokenized(
@@ -1495,8 +1586,7 @@ impl NativeEditor {
         ui: &Ui,
         store: &mut EditorStore,
         view: ViewId,
-        line: f64,
-        column: f64,
+        RevealPosition { line, column }: RevealPosition,
         presentation: &EditorPresentation,
         tokens: Option<EditorTokens<'_>>,
     ) -> Result<(), EditorError> {
@@ -1723,9 +1813,11 @@ impl NativeEditor {
             ui,
             store,
             view,
-            request_focus,
-            keymap,
-            route,
+            EditorInput {
+                request_focus,
+                keymap,
+                route,
+            },
             &EditorPresentation::default(),
         )
     }
@@ -1735,21 +1827,13 @@ impl NativeEditor {
         ui: &mut Ui,
         store: &mut EditorStore,
         view: ViewId,
-        request_focus: bool,
-        keymap: impl FnMut(&Ui, &Event, bool) -> bool,
-        route: impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
+        input: EditorInput<
+            impl FnMut(&Ui, &Event, bool) -> bool,
+            impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
+        >,
         presentation: &EditorPresentation,
     ) -> Result<EditorOutput, EditorError> {
-        self.show_tokenized(
-            ui,
-            store,
-            view,
-            request_focus,
-            keymap,
-            route,
-            presentation,
-            |_| None,
-        )
+        self.show_tokenized(ui, store, view, input, presentation, |_| None)
     }
 
     pub fn show_tokenized<'tokens>(
@@ -1757,9 +1841,14 @@ impl NativeEditor {
         ui: &mut Ui,
         store: &mut EditorStore,
         view: ViewId,
-        request_focus: bool,
-        keymap: impl FnMut(&Ui, &Event, bool) -> bool,
-        route: impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
+        EditorInput {
+            request_focus,
+            keymap,
+            route,
+        }: EditorInput<
+            impl FnMut(&Ui, &Event, bool) -> bool,
+            impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
+        >,
         presentation: &EditorPresentation,
         tokens: impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
     ) -> Result<EditorOutput, EditorError> {
@@ -1828,17 +1917,10 @@ impl NativeEditor {
             store,
             view,
             request,
+            #[cfg(not(feature = "native-host"))]
             editor_keymap,
             #[cfg(feature = "native-host")]
-            None,
-            #[cfg(feature = "native-host")]
-            None,
-            #[cfg(feature = "native-host")]
-            None,
-            #[cfg(feature = "native-host")]
-            None,
-            #[cfg(feature = "native-host")]
-            &SurfaceExtras::default(),
+            EditorAdditions::new(editor_keymap),
         )
     }
 
@@ -1863,12 +1945,10 @@ impl NativeEditor {
             store,
             view,
             request,
-            editor_keymap,
-            None,
-            None,
-            None,
-            None,
-            extras,
+            EditorAdditions {
+                extras,
+                ..EditorAdditions::new(editor_keymap)
+            },
         )
     }
 
@@ -1895,17 +1975,17 @@ impl NativeEditor {
             store,
             view,
             request,
-            editor_keymap,
-            rename,
-            None,
-            None,
-            None,
-            &SurfaceExtras::default(),
+            EditorAdditions {
+                rename,
+                ..EditorAdditions::new(editor_keymap)
+            },
         )
     }
 
+    /// Renders like [`Self::show_request_with_editor_keymap`] with the widgets and layout
+    /// additions of `additions`.
     #[cfg(feature = "native-host")]
-    pub fn show_request_with_code_actions<'tokens>(
+    pub fn show_request_with_additions<'tokens>(
         &self,
         ui: &mut Ui,
         store: &mut EditorStore,
@@ -1916,106 +1996,15 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        rename: Option<(
-            &mut dyn crate::editor_rename::Provider,
-            crate::editor_rename::Colors,
-        )>,
-        code_actions: Option<(
-            &mut dyn crate::editor_code_actions::Provider,
-            crate::editor_code_actions::Colors,
-        )>,
-    ) -> Result<EditorOutput, EditorError> {
-        self.show_request_inner(
-            ui,
-            store,
-            view,
-            request,
-            editor_keymap,
-            rename,
-            code_actions,
-            None,
-            None,
-            &SurfaceExtras::default(),
-        )
-    }
-
-    #[cfg(feature = "native-host")]
-    pub fn show_request_with_inlay_hints<'tokens>(
-        &self,
-        ui: &mut Ui,
-        store: &mut EditorStore,
-        view: ViewId,
-        request: EditorRequest<
+        additions: EditorAdditions<
             '_,
-            impl FnMut(&Ui, &Event, bool) -> bool,
-            impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
-            impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+            impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
         >,
-        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        rename: Option<(
-            &mut dyn crate::editor_rename::Provider,
-            crate::editor_rename::Colors,
-        )>,
-        code_actions: Option<(
-            &mut dyn crate::editor_code_actions::Provider,
-            crate::editor_code_actions::Colors,
-        )>,
-        inlay_hints: Option<crate::editor_inlay_hints::Presentation>,
     ) -> Result<EditorOutput, EditorError> {
-        self.show_request_inner(
-            ui,
-            store,
-            view,
-            request,
-            editor_keymap,
-            rename,
-            code_actions,
-            inlay_hints,
-            None,
-            &SurfaceExtras::default(),
-        )
+        self.show_request_inner(ui, store, view, request, additions)
     }
 
-    #[cfg(feature = "native-host")]
-    pub fn show_request_with_code_lenses<'tokens>(
-        &self,
-        ui: &mut Ui,
-        store: &mut EditorStore,
-        view: ViewId,
-        request: EditorRequest<
-            '_,
-            impl FnMut(&Ui, &Event, bool) -> bool,
-            impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
-            impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
-        >,
-        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        rename: Option<(
-            &mut dyn crate::editor_rename::Provider,
-            crate::editor_rename::Colors,
-        )>,
-        code_actions: Option<(
-            &mut dyn crate::editor_code_actions::Provider,
-            crate::editor_code_actions::Colors,
-        )>,
-        inlay_hints: Option<crate::editor_inlay_hints::Presentation>,
-        code_lenses: Option<crate::editor_code_lenses::Presentation>,
-    ) -> Result<EditorOutput, EditorError> {
-        self.show_request_inner(
-            ui,
-            store,
-            view,
-            request,
-            editor_keymap,
-            rename,
-            code_actions,
-            inlay_hints,
-            code_lenses,
-            &SurfaceExtras::default(),
-        )
-    }
-
-    /// Renders like [`Self::show_request_with_code_lenses`] with the paint stage inside the editor
+    /// Renders like [`Self::show_request_with_additions`] with the paint stage inside the editor
     /// area error boundary of `boundary.instance`. Keyboard, IME, clipboard and command input edit
     /// `store` before the boundary; the paint stage only reads `store`; its view state, display
     /// cache and popups apply after it when it finished. `None` means the boundary shows its
@@ -2032,17 +2021,10 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        rename: Option<(
-            &mut dyn crate::editor_rename::Provider,
-            crate::editor_rename::Colors,
-        )>,
-        code_actions: Option<(
-            &mut dyn crate::editor_code_actions::Provider,
-            crate::editor_code_actions::Colors,
-        )>,
-        inlay_hints: Option<crate::editor_inlay_hints::Presentation>,
-        code_lenses: Option<crate::editor_code_lenses::Presentation>,
+        additions: EditorAdditions<
+            '_,
+            impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        >,
         boundary: EditorBoundary<'_>,
     ) -> Result<Option<EditorOutput>, EditorError> {
         let key = (crate::error_boundary::Region::EditorArea, boundary.instance);
@@ -2060,23 +2042,11 @@ impl NativeEditor {
             return Ok(None);
         }
         Ok(self
-            .show_request_staged(
-                ui,
-                store,
-                view,
-                request,
-                editor_keymap,
-                rename,
-                code_actions,
-                inlay_hints,
-                code_lenses,
-                &SurfaceExtras::default(),
-                boundary,
-            )?
+            .show_request_staged(ui, store, view, request, additions, boundary)?
             .ok())
     }
 
-    /// Renders like [`Self::show_request_with_code_lenses`] for an editor nested in the pass of
+    /// Renders like [`Self::show_request_with_additions`] for an editor nested in the pass of
     /// another (the peek preview). With `boundary` its input stage runs first, outside, and its
     /// paint stage and widgets paint in the hosting editor's boundary; `None` means a part
     /// panicked there or the boundary shows its fallback, so the host ends its own pass.
@@ -2092,51 +2062,22 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        rename: Option<(
-            &mut dyn crate::editor_rename::Provider,
-            crate::editor_rename::Colors,
-        )>,
-        code_actions: Option<(
-            &mut dyn crate::editor_code_actions::Provider,
-            crate::editor_code_actions::Colors,
-        )>,
-        inlay_hints: Option<crate::editor_inlay_hints::Presentation>,
-        code_lenses: Option<crate::editor_code_lenses::Presentation>,
+        additions: EditorAdditions<
+            '_,
+            impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        >,
         boundary: Option<JoinedBoundary>,
     ) -> Result<Option<EditorOutput>, EditorError> {
         let Some(boundary) = boundary else {
             return self
-                .show_request_with_code_lenses(
-                    ui,
-                    store,
-                    view,
-                    request,
-                    editor_keymap,
-                    rename,
-                    code_actions,
-                    inlay_hints,
-                    code_lenses,
-                )
+                .show_request_with_additions(ui, store, view, request, additions)
                 .map(Some);
         };
         if boundary.is_failed(ui.ctx()) {
             return Ok(None);
         }
         Ok(self
-            .show_request_staged(
-                ui,
-                store,
-                view,
-                request,
-                editor_keymap,
-                rename,
-                code_actions,
-                inlay_hints,
-                code_lenses,
-                &SurfaceExtras::default(),
-                boundary,
-            )?
+            .show_request_staged(ui, store, view, request, additions, boundary)?
             .ok())
     }
 
@@ -2158,27 +2099,17 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        extras: &SurfaceExtras,
+        additions: EditorAdditions<
+            '_,
+            impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        >,
         stage: JoinedBoundary,
     ) -> Result<Option<EditorOutput>, EditorError> {
         if stage.is_failed(ui.ctx()) {
             return Ok(None);
         }
         Ok(self
-            .show_request_staged(
-                ui,
-                store,
-                view,
-                request,
-                editor_keymap,
-                None,
-                None,
-                None,
-                None,
-                extras,
-                DeferredWrites(stage),
-            )?
+            .show_request_staged(ui, store, view, request, additions, DeferredWrites(stage))?
             .ok())
     }
 
@@ -2201,39 +2132,27 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        #[cfg(feature = "native-host")] rename: Option<(
-            &mut dyn crate::editor_rename::Provider,
-            crate::editor_rename::Colors,
-        )>,
-        #[cfg(feature = "native-host")] code_actions: Option<(
-            &mut dyn crate::editor_code_actions::Provider,
-            crate::editor_code_actions::Colors,
-        )>,
-        #[cfg(feature = "native-host")] inlay_hints: Option<
-            crate::editor_inlay_hints::Presentation,
+        #[cfg(not(feature = "native-host"))] editor_keymap: impl FnMut(
+            &Ui,
+            &mut EditorStore,
+            ViewId,
+            &Event,
+            bool,
+        ) -> bool,
+        #[cfg(feature = "native-host")] additions: EditorAdditions<
+            '_,
+            impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
         >,
-        #[cfg(feature = "native-host")] code_lenses: Option<
-            crate::editor_code_lenses::Presentation,
-        >,
-        #[cfg(feature = "native-host")] extras: &SurfaceExtras,
     ) -> Result<EditorOutput, EditorError> {
         let Ok(output) = self.show_request_staged(
             ui,
             store,
             view,
             request,
+            #[cfg(not(feature = "native-host"))]
             editor_keymap,
             #[cfg(feature = "native-host")]
-            rename,
-            #[cfg(feature = "native-host")]
-            code_actions,
-            #[cfg(feature = "native-host")]
-            inlay_hints,
-            #[cfg(feature = "native-host")]
-            code_lenses,
-            #[cfg(feature = "native-host")]
-            extras,
+            additions,
             Direct,
         )?;
         Ok(output)
@@ -2250,22 +2169,24 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        mut editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        #[cfg(feature = "native-host")] mut rename: Option<(
-            &mut dyn crate::editor_rename::Provider,
-            crate::editor_rename::Colors,
-        )>,
-        #[cfg(feature = "native-host")] mut code_actions: Option<(
-            &mut dyn crate::editor_code_actions::Provider,
-            crate::editor_code_actions::Colors,
-        )>,
-        #[cfg(feature = "native-host")] inlay_hints: Option<
-            crate::editor_inlay_hints::Presentation,
+        #[cfg(not(feature = "native-host"))] mut editor_keymap: impl FnMut(
+            &Ui,
+            &mut EditorStore,
+            ViewId,
+            &Event,
+            bool,
+        ) -> bool,
+        #[cfg(feature = "native-host")] EditorAdditions {
+            mut editor_keymap,
+            mut rename,
+            mut code_actions,
+            inlay_hints,
+            code_lenses,
+            extras,
+        }: EditorAdditions<
+            '_,
+            impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
         >,
-        #[cfg(feature = "native-host")] code_lenses: Option<
-            crate::editor_code_lenses::Presentation,
-        >,
-        #[cfg(feature = "native-host")] extras: &SurfaceExtras,
         stage: Stage,
     ) -> Result<Result<EditorOutput, Stage::Skipped>, EditorError> {
         let EditorRequest {
@@ -2431,9 +2352,11 @@ impl NativeEditor {
             store,
             view,
             id,
-            rect,
-            presentation.options.word_wrap,
-            initial_location.as_ref(),
+            crate::editor_locations::InputOptions {
+                rect,
+                word_wrap: presentation.options.word_wrap,
+                widget: initial_location.as_ref(),
+            },
             &mut locations,
         )?;
         #[cfg(feature = "native-host")]
@@ -2441,11 +2364,13 @@ impl NativeEditor {
             ui,
             store,
             view,
-            rect,
-            presentation.options.word_wrap,
-            initial_location
-                .as_ref()
-                .map(|widget| widget.token.as_str()),
+            crate::editor_definition_link::InputOptions {
+                rect,
+                word_wrap: presentation.options.word_wrap,
+                peek: initial_location
+                    .as_ref()
+                    .map(|widget| widget.token.as_str()),
+            },
             &mut locations,
         )?;
         #[cfg(feature = "native-host")]
@@ -2576,14 +2501,16 @@ impl NativeEditor {
         #[cfg(feature = "native-host")]
         let sticky_valid = input_state.sticky.prepare(
             &previous,
-            Rect::from_min_max(
-                rect.min,
-                pos2(
-                    (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
-                    rect.bottom(),
+            crate::editor_sticky_scroll::Viewport {
+                rect: Rect::from_min_max(
+                    rect.min,
+                    pos2(
+                        (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
+                        rect.bottom(),
+                    ),
                 ),
-            ),
-            vec2(current.scroll.x, current.scroll.y),
+                scroll: vec2(current.scroll.x, current.scroll.y),
+            },
             appearance,
             &presentation.options,
             indent.tab_size,
@@ -2718,7 +2645,15 @@ impl NativeEditor {
             let mut raw_next = 0;
             let events = ui.input_mut(|input| std::mem::take(&mut input.events));
             let mut remaining = Vec::new();
-            for (_index, event) in events.into_iter().enumerate() {
+            #[cfg(feature = "native-host")]
+            let events = events.into_iter();
+            #[cfg(not(feature = "native-host"))]
+            let events = events.into_iter().enumerate();
+            for entry in events {
+                #[cfg(feature = "native-host")]
+                let event = entry;
+                #[cfg(not(feature = "native-host"))]
+                let (route_index, event) = entry;
                 #[cfg(feature = "native-host")]
                 if (rename_active || ai_edit_owned || code_actions_active)
                     && matches!(
@@ -2744,8 +2679,6 @@ impl NativeEditor {
                 }
                 #[cfg(feature = "native-host")]
                 let route_index = raw_index;
-                #[cfg(not(feature = "native-host"))]
-                let route_index = _index;
                 let (owned, lost) = ownership.get(route_index).copied().unwrap_or_default();
                 if lost {
                     input_state.ime_revision = None;
@@ -2978,22 +2911,22 @@ impl NativeEditor {
                     ui,
                     store,
                     view,
-                    #[cfg(feature = "native-host")]
-                    id,
                     &event,
+                    BodyInput {
+                        state: &mut input_state,
+                        output: &mut output,
+                        context: &mut input_context,
+                        editor_keymap: &mut editor_keymap,
+                        keymap: &mut keymap,
+                    },
                     #[cfg(feature = "native-host")]
-                    raw_index,
-                    &mut input_state,
-                    &mut output,
-                    &mut input_context,
-                    &mut editor_keymap,
-                    &mut keymap,
-                    #[cfg(feature = "native-host")]
-                    &mut problems,
-                    #[cfg(feature = "native-host")]
-                    &mut completion,
-                    #[cfg(feature = "native-host")]
-                    &mut documentation,
+                    BodyWidgets {
+                        id,
+                        raw_index,
+                        problems: &mut problems,
+                        completion: &mut completion,
+                        documentation: &mut documentation,
+                    },
                 ) {
                     Ok(true) => {
                         #[cfg(feature = "native-host")]
@@ -3478,9 +3411,11 @@ impl NativeEditor {
                                 map_rect,
                                 &map_layout,
                                 dimensions,
-                                rect.height(),
-                                appearance.line_height,
-                                display.row_count(),
+                                crate::editor_minimap::ScrollExtent {
+                                    viewport_height: rect.height(),
+                                    line_height: appearance.line_height,
+                                    row_count: display.row_count(),
+                                },
                             )
                         });
                 #[cfg(feature = "native-host")]
@@ -4747,17 +4682,19 @@ impl NativeEditor {
                 if let Some(colors) = presentation.options.overview_colors {
                     crate::editor_overview::paint(
                         &painter,
-                        &document,
-                        display,
-                        Rect::from_min_max(
-                            pos2(
-                                (rect.right() - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
-                                rect.top(),
+                        crate::editor_overview::Frame {
+                            document: &document,
+                            display,
+                            rect: Rect::from_min_max(
+                                pos2(
+                                    (rect.right() - VERTICAL_SCROLLBAR_SIZE).max(rect.left()),
+                                    rect.top(),
+                                ),
+                                rect.max,
                             ),
-                            rect.max,
-                        ),
-                        &layout,
-                        content_height,
+                            layout: &layout,
+                            content_height,
+                        },
                         &scroll_marks,
                         &state.selection,
                         appearance.cursor,
@@ -5075,9 +5012,11 @@ impl NativeEditor {
             ui,
             store,
             view,
-            &geometry,
-            &input_state.sticky,
-            &response,
+            crate::editor_definition_link::Pointer {
+                geometry: &geometry,
+                sticky: &input_state.sticky,
+                response: &response,
+            },
             &mut locations,
         )?;
         #[cfg(feature = "native-host")]
@@ -5117,40 +5056,37 @@ impl NativeEditor {
                     .ai_edit
                     .show(ui, read, view, id, &geometry, provider)
             });
+            let widget_frame = || WidgetFrame {
+                store: read,
+                view,
+                editor: id,
+                geometry: &geometry,
+            };
             let rename_output = rename.as_ref().map(|(provider, colors)| {
-                input_state.rename.show(
-                    ui,
-                    read,
-                    view,
-                    id,
-                    &geometry,
-                    appearance,
-                    *colors,
-                    &**provider,
-                )
+                input_state
+                    .rename
+                    .show(ui, widget_frame(), appearance, *colors, &**provider)
             });
             let code_action_output = if rename_active {
                 None
             } else {
                 code_actions.as_ref().map(|(provider, colors)| {
-                    input_state.code_actions.show(
-                        ui,
-                        read,
-                        view,
-                        id,
-                        &geometry,
-                        *colors,
-                        &**provider,
-                    )
+                    input_state
+                        .code_actions
+                        .show(ui, widget_frame(), *colors, &**provider)
                 })
             };
             let completion_output = completion
                 .as_deref_mut()
                 .zip(presentation.options.completion_colors)
                 .map(|(provider, colors)| -> Result<_, EditorError> {
-                    let list = input_state
-                        .completion
-                        .paint(ui, read, view, id, &geometry, appearance, colors, provider)?;
+                    let list = input_state.completion.paint(
+                        ui,
+                        widget_frame(),
+                        appearance,
+                        colors,
+                        provider,
+                    )?;
                     let ghosts = if provider.current(read, view).is_none() || list.accepts() {
                         preview.views.as_slice()
                     } else {
@@ -5180,10 +5116,7 @@ impl NativeEditor {
                         .is_some();
                     input_state.documentation.paint(
                         ui,
-                        read,
-                        view,
-                        id,
-                        &geometry,
+                        widget_frame(),
                         appearance,
                         colors,
                         provider,
@@ -5194,17 +5127,21 @@ impl NativeEditor {
                 ui,
                 read,
                 view,
-                &geometry,
-                &input_state.sticky,
-                &response,
-                presentation.options.word_wrap,
-                location_widget.as_ref().map(|widget| widget.token.clone()),
+                crate::editor_definition_link::Pointer {
+                    geometry: &geometry,
+                    sticky: &input_state.sticky,
+                    response: &response,
+                },
+                crate::editor_definition_link::PaintOptions {
+                    word_wrap: presentation.options.word_wrap,
+                    peek: location_widget.as_ref().map(|widget| widget.token.clone()),
+                    color: presentation
+                        .options
+                        .location_colors
+                        .map_or(appearance.foreground, |colors| colors.link),
+                    hovered: link,
+                },
                 &mut locations,
-                presentation
-                    .options
-                    .location_colors
-                    .map_or(appearance.foreground, |colors| colors.link),
-                link,
             );
             (
                 ai_edit,
@@ -5319,17 +5256,21 @@ impl NativeEditor {
                         ui,
                         store,
                         view,
-                        id,
                         &event,
-                        raw_index,
-                        &mut input_state,
-                        &mut output,
-                        &mut input_context,
-                        &mut editor_keymap,
-                        &mut keymap,
-                        &mut problems,
-                        &mut completion,
-                        &mut documentation,
+                        BodyInput {
+                            state: &mut input_state,
+                            output: &mut output,
+                            context: &mut input_context,
+                            editor_keymap: &mut editor_keymap,
+                            keymap: &mut keymap,
+                        },
+                        BodyWidgets {
+                            id,
+                            raw_index,
+                            problems: &mut problems,
+                            completion: &mut completion,
+                            documentation: &mut documentation,
+                        },
                     ) {
                         Ok(true) => (),
                         Ok(false) => remaining.push(event),
@@ -5388,23 +5329,26 @@ impl NativeEditor {
         ui: &Ui,
         store: &mut EditorStore,
         view: ViewId,
-        #[cfg(feature = "native-host")] id: Id,
         event: &Event,
-        #[cfg(feature = "native-host")] raw_index: usize,
-        state: &mut InputState,
-        output: &mut InputOutput,
-        context: &mut InputContext<'_>,
-        editor_keymap: &mut impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        keymap: &mut impl FnMut(&Ui, &Event, bool) -> bool,
-        #[cfg(feature = "native-host")] problems: &mut Option<
-            &mut dyn crate::editor_problems::Provider,
+        BodyInput {
+            state,
+            output,
+            context,
+            editor_keymap,
+            keymap,
+        }: BodyInput<
+            '_,
+            '_,
+            impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+            impl FnMut(&Ui, &Event, bool) -> bool,
         >,
-        #[cfg(feature = "native-host")] completion: &mut Option<
-            &mut dyn crate::editor_completion::Provider,
-        >,
-        #[cfg(feature = "native-host")] documentation: &mut Option<
-            &mut dyn crate::editor_documentation::Provider,
-        >,
+        #[cfg(feature = "native-host")] BodyWidgets {
+            id,
+            raw_index,
+            problems,
+            completion,
+            documentation,
+        }: BodyWidgets<'_, '_>,
     ) -> Result<bool, EditorError> {
         let composing = store
             .views()
@@ -5444,10 +5388,18 @@ impl NativeEditor {
             } else {
                 None
             };
-            match state
-                .completion
-                .event(ui, store, view, id, provider, event, raw_index, composing)
-            {
+            match state.completion.event(
+                ui,
+                store,
+                view,
+                id,
+                provider,
+                crate::editor_completion::InputEvent {
+                    event,
+                    index: raw_index,
+                    composing,
+                },
+            ) {
                 Ok(true) => {
                     if let Err(error) = provider.after_event(store, view, event) {
                         output.errors.push(error);

@@ -807,10 +807,12 @@ impl State {
         &mut self,
         ui: &egui::Ui,
         store: &EditorStore,
-        view: ViewId,
+        PaintedEditor {
+            view,
+            geometry,
+            hovered,
+        }: PaintedEditor<'_>,
         snapshot: &DocumentSnapshot,
-        geometry: &EditorGeometry,
-        hovered: bool,
         now: Instant,
     ) -> Result<(), EditorError> {
         let pointer = ui.input(|input| input.pointer.hover_pos());
@@ -959,9 +961,11 @@ impl State {
         &mut self,
         ui: &egui::Ui,
         store: &EditorStore,
-        view: ViewId,
-        geometry: &EditorGeometry,
-        hovered: bool,
+        PaintedEditor {
+            view,
+            geometry,
+            hovered,
+        }: PaintedEditor<'_>,
         colors: picker::Colors,
         now: Instant,
     ) -> Result<Option<ColorEdit>, EditorError> {
@@ -1000,7 +1004,17 @@ impl State {
             }
         }
         self.pointer_events(ui, store, view, &snapshot, geometry)?;
-        self.mouse_hover(ui, store, view, &snapshot, geometry, hovered, now)?;
+        self.mouse_hover(
+            ui,
+            store,
+            PaintedEditor {
+                view,
+                geometry,
+                hovered,
+            },
+            &snapshot,
+            now,
+        )?;
         let Some(session) = &mut self.session else {
             return Ok(None);
         };
@@ -1045,8 +1059,10 @@ impl State {
         let provider = session.provider;
         let output = picker::show(
             ui.ctx(),
-            session.id,
-            position,
+            picker::Anchor {
+                id: session.id,
+                position,
+            },
             session.kind,
             colors,
             &mut session.model,
@@ -1089,6 +1105,12 @@ pub(crate) struct ColorEdit {
     view: ViewId,
     color: PickerColor,
     close: bool,
+}
+
+pub(crate) struct PaintedEditor<'a> {
+    pub view: ViewId,
+    pub geometry: &'a EditorGeometry,
+    pub hovered: bool,
 }
 
 #[cfg(test)]

@@ -177,14 +177,22 @@ fn input(node: NodeRef<'_>) -> Option<Inline> {
     })
 }
 
+#[derive(Default)]
+struct CodeScope {
+    code_element: Option<usize>,
+    code_parent: Option<usize>,
+}
+
 fn inlines(
     node: NodeRef<'_>,
     base: Option<&Url>,
     mut style: Style,
     mut link: Option<Link>,
     output: &mut Vec<Inline>,
-    mut code_element: Option<usize>,
-    mut code_parent: Option<usize>,
+    CodeScope {
+        mut code_element,
+        mut code_parent,
+    }: CodeScope,
     next_code_element: &mut usize,
 ) {
     if node.is_text() {
@@ -277,8 +285,10 @@ fn inlines(
             style,
             link.clone(),
             output,
-            code_element,
-            code_parent,
+            CodeScope {
+                code_element,
+                code_parent,
+            },
             next_code_element,
         );
     }
@@ -297,8 +307,7 @@ fn contents(node: NodeRef<'_>, base: Option<&Url>, bold: bool) -> Vec<Inline> {
             },
             None,
             &mut output,
-            None,
-            None,
+            CodeScope::default(),
             &mut next_code_element,
         );
     }
@@ -366,8 +375,7 @@ fn summary(details: NodeRef<'_>) -> Option<NodeRef<'_>> {
 }
 
 fn integer(value: &str) -> Option<i64> {
-    let value = value
-        .trim_start_matches(|character| matches!(character, '\t' | '\n' | '\u{c}' | '\r' | ' '));
+    let value = value.trim_start_matches(['\t', '\n', '\u{c}', '\r', ' ']);
     let digits = value.strip_prefix(['-', '+']).unwrap_or(value);
     let length = digits.bytes().take_while(u8::is_ascii_digit).count();
     if length == 0 {
@@ -442,8 +450,7 @@ fn anchored_blocks(
                 },
                 None,
                 &mut pending,
-                None,
-                None,
+                CodeScope::default(),
                 &mut next_code_element,
             );
             continue;

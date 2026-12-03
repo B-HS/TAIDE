@@ -1,4 +1,11 @@
-const ASSOCIATION_CASES: &[(&[&str], Option<&str>, &str, bool, &[&str])] = &[
+type AssociationCase = (
+    &'static [&'static str],
+    Option<&'static str>,
+    &'static str,
+    bool,
+    &'static [&'static str],
+);
+const ASSOCIATION_CASES: &[AssociationCase] = &[
     (
         &[],
         None,

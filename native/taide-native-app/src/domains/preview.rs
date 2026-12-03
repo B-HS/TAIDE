@@ -841,7 +841,7 @@ impl AppSurfaces<'_> {
         ui: &mut Ui,
         pane: &PaneId,
         tab: &Tab,
-        path: &String,
+        path: &str,
         kind: crate::open_with::PreviewKind,
         intents: &mut Vec<ShellIntent>,
     ) {
@@ -856,26 +856,26 @@ impl AppSurfaces<'_> {
         match kind {
             PreviewKind::Hwp => {
                 load.load_hwp_previews
-                    .push((tab.id.clone(), path.clone(), max_side))
+                    .push((tab.id.clone(), path.to_owned(), max_side))
             }
             PreviewKind::Pdf => {
                 load.load_pdf_previews
-                    .push((tab.id.clone(), path.clone(), max_side))
+                    .push((tab.id.clone(), path.to_owned(), max_side))
             }
             PreviewKind::Presentation => load
                 .load_presentation_previews
-                .push((tab.id.clone(), path.clone())),
+                .push((tab.id.clone(), path.to_owned())),
             PreviewKind::Spreadsheet => load
                 .load_spreadsheet_previews
-                .push((tab.id.clone(), path.clone())),
+                .push((tab.id.clone(), path.to_owned())),
             PreviewKind::Image => {
                 if image.is_none() && self.previews.error(path).is_none() {
-                    load.load_previews.push((path.clone(), max_side));
+                    load.load_previews.push((path.to_owned(), max_side));
                 }
             }
             PreviewKind::Video | PreviewKind::Audio | PreviewKind::Html => {
                 if self.web_previews.source(path).is_none() {
-                    load.load_web_previews.push(path.clone());
+                    load.load_web_previews.push(path.to_owned());
                 }
             }
         }
@@ -885,7 +885,7 @@ impl AppSurfaces<'_> {
         let pdf = &mut *self.pdf_previews;
         let presentation = &mut *self.presentation_previews;
         let spreadsheet = &mut *self.spreadsheet_previews;
-        let (web, previews) = (&*self.web_previews, &*self.previews);
+        let (web, previews) = (self.web_previews, &*self.previews);
         let (locale, pdf_appearance) = (self.locale, self.pdf_appearance);
         let presentation_appearance = self.presentation_appearance;
         let spreadsheet_appearance = self.spreadsheet_appearance;
@@ -1021,7 +1021,7 @@ impl AppSurfaces<'_> {
             .show_triggers(&painted.tooltips, self.tooltip_appearance);
         if painted.external {
             self.commands.push(HostCommand::Shell(
-                crate::domains::shell::Command::OpenPath(path.clone()),
+                crate::domains::shell::Command::OpenPath(path.to_owned()),
             ));
         }
         self.web_placements.extend(painted.placement);

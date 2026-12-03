@@ -24,6 +24,12 @@ report() {
         STATUS=1
     fi
 }
+clippy() {
+    local name=$1 crate=$2
+    shift 2
+    limit "$CRATE_TIMEOUT_SECONDS" cargo clippy --manifest-path "$ROOT/native/taide-native-$crate/Cargo.toml" --all-targets --no-deps "${TARGET[@]}" "$@" -- -D warnings >"$OUT/clippy/$name.log" 2>&1
+    report "clippy-$name" $?
+}
 mkdir -p "$OUT"
 cargo build --quiet --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" --example native-lsp-mock "${TARGET[@]}"
 report lsp-mock $?
@@ -41,6 +47,13 @@ limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/Cargo.toml" -p 
 report shared $?
 cargo check --quiet --manifest-path "$ROOT/native/taide-remote-web/Cargo.toml" --target wasm32-unknown-unknown --lib "${TARGET[@]}" >"$OUT/remote-web.log" 2>&1
 report remote-web $?
+mkdir -p "$OUT/clippy"
+clippy app app
+clippy app-inspection app --features inspection
+clippy ui ui --features native-host,inspection
+for crate in editor syntax terminal retained; do
+    clippy "$crate" "$crate"
+done
 for crate in app ui editor syntax terminal; do
     cargo fmt --manifest-path "$ROOT/native/taide-native-$crate/Cargo.toml" -- --check >/dev/null 2>&1
     report "fmt-$crate" $?

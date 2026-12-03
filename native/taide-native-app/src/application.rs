@@ -1476,7 +1476,7 @@ impl NativeApplication {
             })
         });
         let command_context = crate::command_dispatch::context(
-            &snapshot,
+            snapshot,
             &self.shell.scope,
             crate::command_dispatch::active_editor_actions(&self.store, focused_view.as_ref()).map(
                 |mut actions| {
@@ -1489,7 +1489,7 @@ impl NativeApplication {
                                 .find(key)
                                 .and_then(|view| self.store.views().get(view))
                                 .map(|view| view.document);
-                            self.focused_editor_source(&context, &key.tab, fallback)
+                            self.focused_editor_source(context, &key.tab, fallback)
                         })
                         .and_then(|(source, _)| self.store.views().get(source))
                         .and_then(|source| self.store.documents().snapshot(source.document).ok())
@@ -1519,7 +1519,7 @@ impl NativeApplication {
                                             .find(key)
                                             .and_then(|view| self.store.views().get(view))
                                             .map(|view| view.document);
-                                        self.focused_editor_source(&context, &key.tab, fallback)
+                                        self.focused_editor_source(context, &key.tab, fallback)
                                     })
                                     .and_then(|(source, _)| self.store.views().get(source))
                                     .and_then(|source| {
@@ -1545,7 +1545,7 @@ impl NativeApplication {
                                             .find(key)
                                             .and_then(|view| self.store.views().get(view))
                                             .map(|view| view.document);
-                                        self.focused_editor_source(&context, &key.tab, fallback)
+                                        self.focused_editor_source(context, &key.tab, fallback)
                                     })
                                     .and_then(|(source, _)| self.store.views().get(source))
                                     .and_then(|source| {
@@ -1570,7 +1570,7 @@ impl NativeApplication {
                                             .find(key)
                                             .and_then(|view| self.store.views().get(view))
                                             .map(|view| view.document);
-                                        self.focused_editor_source(&context, &key.tab, fallback)
+                                        self.focused_editor_source(context, &key.tab, fallback)
                                     })
                                     .and_then(|(source, _)| self.store.views().get(source))
                                     .and_then(|source| {
@@ -1598,7 +1598,7 @@ impl NativeApplication {
                                         .find(key)
                                         .and_then(|view| self.store.views().get(view))
                                         .map(|view| view.document);
-                                    self.focused_editor_source(&context, &key.tab, fallback)
+                                    self.focused_editor_source(context, &key.tab, fallback)
                                 })
                                 .and_then(|(source, _)| self.store.views().get(source))
                                 .and_then(|source| {
@@ -1676,7 +1676,7 @@ impl NativeApplication {
                                     .find(key)
                                     .and_then(|view| self.store.views().get(view))
                                     .map(|view| view.document);
-                                self.focused_editor_source(&context, &key.tab, fallback)
+                                self.focused_editor_source(context, &key.tab, fallback)
                             })
                             .filter(|(source, owner)| {
                                 source == owner

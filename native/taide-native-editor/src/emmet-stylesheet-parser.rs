@@ -538,7 +538,7 @@ pub fn parse_stylesheet(
         let mut offsets = Vec::with_capacity(input.len() + 1);
         let mut utf16 = 0usize;
         for character in input.chars() {
-            offsets.extend(std::iter::repeat(utf16).take(character.len_utf8()));
+            offsets.extend(std::iter::repeat_n(utf16, character.len_utf8()));
             utf16 += character.len_utf16();
         }
         offsets.push(utf16);

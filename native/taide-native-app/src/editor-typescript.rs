@@ -1282,7 +1282,8 @@ impl Engine {
             position_to_byte(&target.snapshot, position)?,
         )
         .to_string();
-        let info = self.query_with::<RenameInfo>("renameInfo", target, &[offset.clone()])?;
+        let info =
+            self.query_with::<RenameInfo>("renameInfo", target, std::slice::from_ref(&offset))?;
         if !info.can_rename {
             return Ok(Rename::Rejected(
                 info.localized_error_message.unwrap_or_default(),

@@ -558,6 +558,7 @@ fn 실제_app_ts_파일은_외부서버없이_완성_세부_hover_signature_하�
     assert_ne!(painted[1].1, painted[2].1, "the read is a text highlight");
 
     let scale = NAVIGATION.find("scale").unwrap();
+    let scale_word = scale..scale + "scale".len();
     assert_eq!(
         hover(
             application,
@@ -567,7 +568,7 @@ fn 실제_app_ts_파일은_외부서버없이_완성_세부_hover_signature_하�
             scale + 1,
             "typescript hover"
         ),
-        [scale..scale + "scale".len()]
+        [scale_word]
     );
     let output = paint(application, &context, Vec::new());
     assert!(text_contains(&output, SCALE_DETAIL));
@@ -855,6 +856,7 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
         snapshot(application, untitled).key,
         taide_native_editor::document::DocumentKey::Untitled(_)
     ));
+    let helper_word = declaration..declaration + "helper".len();
     assert_eq!(
         hover(
             application,
@@ -864,7 +866,7 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
             declaration + 1,
             "untitled typescript hover"
         ),
-        [declaration..declaration + "helper".len()]
+        [helper_word]
     );
     place_cursor(application, untitled, PEEK.len());
     trigger_completion(
@@ -1747,6 +1749,7 @@ fn 실제_app_js_파일은_javascript_서비스로_hover_완성_정의_참조와
     let declaration = SCRIPT_NAVIGATION.find("triple").unwrap();
     let first = SCRIPT_NAVIGATION.find("triple(1)").unwrap();
     let second = SCRIPT_NAVIGATION.find("triple(2)").unwrap();
+    let triple_word = first..first + "triple".len();
     assert_eq!(
         hover(
             application,
@@ -1756,7 +1759,7 @@ fn 실제_app_js_파일은_javascript_서비스로_hover_완성_정의_참조와
             first + 1,
             "javascript hover"
         ),
-        [first..first + "triple".len()]
+        [triple_word]
     );
     let output = paint(application, &context, Vec::new());
     assert!(text_contains(&output, TRIPLE_DETAIL));
@@ -2019,6 +2022,7 @@ fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않
             has_builtin_symbols(application, document) && !problems(application).is_empty()
         },
     );
+    let kept_word = kept..kept + "Kept".len();
     assert_eq!(
         hover(
             application,
@@ -2028,7 +2032,7 @@ fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않
             kept + 1,
             "typescript hover after the large tier"
         ),
-        [kept..kept + "Kept".len()]
+        [kept_word]
     );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);

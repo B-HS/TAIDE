@@ -485,10 +485,12 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
         self.consumer.state.borrow_mut().inline.request(
             store,
             self.consumer.services,
-            project,
-            view,
-            self.owner,
-            self.model_path.clone(),
+            crate::editor_ai_completion::RequestTarget {
+                project,
+                source: view,
+                owner: self.owner,
+                file: self.model_path.clone(),
+            },
             &self.consumer.context,
             false,
         )?;
@@ -667,10 +669,12 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
             let _ = state.inline.observe(
                 store,
                 self.consumer.services,
-                project,
-                view,
-                self.owner,
-                self.model_path.clone(),
+                crate::editor_ai_completion::RequestTarget {
+                    project,
+                    source: view,
+                    owner: self.owner,
+                    file: self.model_path.clone(),
+                },
                 &self.consumer.context,
             );
         }
@@ -955,10 +959,12 @@ impl taide_native_ui::editor_completion::Provider for Provider<'_, '_> {
             self.consumer.state.borrow_mut().inline.observe(
                 store,
                 self.consumer.services,
-                project,
-                view,
-                self.owner,
-                self.model_path.clone(),
+                crate::editor_ai_completion::RequestTarget {
+                    project,
+                    source: view,
+                    owner: self.owner,
+                    file: self.model_path.clone(),
+                },
                 &self.consumer.context,
             )?;
             return Ok(());

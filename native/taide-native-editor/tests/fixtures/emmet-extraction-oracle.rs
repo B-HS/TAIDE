@@ -1,4 +1,5 @@
-const CASES: &[(&str, &str, usize, Option<(&str, usize, usize)>)] = &[
+type ExtractionCase = (&'static str, &'static str, usize, Option<(&'static str, usize, usize)>);
+const CASES: &[ExtractionCase] = &[
     ("html", "", 0, None),
     ("jsx", "", 0, None),
     ("css", "", 0, None),

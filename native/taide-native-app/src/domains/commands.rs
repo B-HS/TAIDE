@@ -473,23 +473,20 @@ impl NativeApplication {
         ) {
             log::warn!("{message}");
         }
-        match shown {
-            Ok(output) => {
-                if output.started_capture {
-                    self.terminal_agent_state
-                        .terminal_views
-                        .clear_keymap_chord(context);
-                }
-                for warning in output.warnings {
-                    self.toasts.warning(warning, Instant::now());
-                }
-                for overrides in output.saves {
-                    self.submit(HostCommand::Commands(Command::SetKeymapOverrides(
-                        overrides,
-                    )));
-                }
+        if let Ok(output) = shown {
+            if output.started_capture {
+                self.terminal_agent_state
+                    .terminal_views
+                    .clear_keymap_chord(context);
             }
-            Err(_) => (),
+            for warning in output.warnings {
+                self.toasts.warning(warning, Instant::now());
+            }
+            for overrides in output.saves {
+                self.submit(HostCommand::Commands(Command::SetKeymapOverrides(
+                    overrides,
+                )));
+            }
         }
         self.show_palette(
             context,

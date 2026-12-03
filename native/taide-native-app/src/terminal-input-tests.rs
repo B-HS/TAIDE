@@ -264,12 +264,14 @@ async fn 입력_오류는_성공한_후속_입력과_write_뒤에_해제된다()
     view.outbox.lock().unwrap().error = Some("synthetic write failure".into());
     timeout(DEADLINE, async {
         loop {
-            let mut outbox = view.outbox.lock().unwrap();
-            outbox.poll(source, &fixture.services);
-            if outbox.receipts.is_empty() {
+            let is_drained = {
+                let mut outbox = view.outbox.lock().unwrap();
+                outbox.poll(source, &fixture.services);
+                outbox.receipts.is_empty()
+            };
+            if is_drained {
                 break;
             }
-            drop(outbox);
             tokio::task::yield_now().await;
         }
     })

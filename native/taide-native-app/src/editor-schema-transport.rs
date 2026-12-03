@@ -161,15 +161,13 @@ impl Scope {
             let _ = service.cancel_load(&fetch.ticket);
             return Err(EditorError::Capacity);
         }
-        if enabled {
-            if let Err(error) = json_schema_load::request_url(&fetch.uri, limits.uri) {
-                let _ = service.cancel_load(&fetch.ticket);
-                return Err(error);
-            }
+        if enabled && let Err(error) = json_schema_load::request_url(&fetch.uri, limits.uri) {
+            let _ = service.cancel_load(&fetch.ticket);
+            return Err(error);
         }
         if self
             .active
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 count
                     .checked_add(1)
                     .filter(|count| *count <= limits.max_active_requests)

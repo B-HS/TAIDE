@@ -143,16 +143,18 @@ impl ProjectDisplayDialog {
             context,
             Id::new(DIALOG_ID),
             &mut focus,
-            &ui_dialog::Dialog {
-                title: &title,
-                description: None,
-                close_label: &close,
-                show_close: true,
-                footer_close: false,
-                max_width: ui_dialog::DEFAULT_WIDTH,
+            ui_dialog::DialogFrame {
+                dialog: &ui_dialog::Dialog {
+                    title: &title,
+                    description: None,
+                    close_label: &close,
+                    show_close: true,
+                    footer_close: false,
+                    max_width: ui_dialog::DEFAULT_WIDTH,
+                },
+                tokens: &tokens,
+                enabled: true,
             },
-            &tokens,
-            true,
             |ui, order| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = MODE_GAP;

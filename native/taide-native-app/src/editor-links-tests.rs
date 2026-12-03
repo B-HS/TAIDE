@@ -46,7 +46,17 @@ async fn 저장으로_html이_된_문서는_편집없이_곧바로_html_링크�
     let now = Instant::now();
     assert!(
         state
-            .display(&store, view, None, COLORS, &tasks, &context, now)
+            .display(
+                &store,
+                view,
+                None,
+                COLORS,
+                Runtime {
+                    tasks: &tasks,
+                    context: &context,
+                },
+                now,
+            )
             .is_none()
     );
     assert_eq!(state.links(document), Some(Vec::new()));
@@ -74,7 +84,17 @@ async fn 저장으로_html이_된_문서는_편집없이_곧바로_html_링크�
     assert_eq!(store.documents().snapshot(document).unwrap().revision, 0);
     let found = tokio::time::timeout(DEADLINE, async {
         loop {
-            state.display(&store, view, None, COLORS, &tasks, &context, now);
+            state.display(
+                &store,
+                view,
+                None,
+                COLORS,
+                Runtime {
+                    tasks: &tasks,
+                    context: &context,
+                },
+                now,
+            );
             if let Some(links) = state.links(document)
                 && !links.is_empty()
             {

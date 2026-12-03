@@ -247,15 +247,15 @@ impl Validator<'_> {
                 severity,
             )?;
         }
-        if !matches!(exclusive_minimum, Some(Value::Boolean(true))) {
-            if let Some(limit) = minimum.filter(|limit| value < *limit) {
-                self.numeric_problem(node, "Value is below the minimum of ", limit, severity)?;
-            }
+        if !matches!(exclusive_minimum, Some(Value::Boolean(true)))
+            && let Some(limit) = minimum.filter(|limit| value < *limit)
+        {
+            self.numeric_problem(node, "Value is below the minimum of ", limit, severity)?;
         }
-        if !matches!(exclusive_maximum, Some(Value::Boolean(true))) {
-            if let Some(limit) = maximum.filter(|limit| value > *limit) {
-                self.numeric_problem(node, "Value is above the maximum of ", limit, severity)?;
-            }
+        if !matches!(exclusive_maximum, Some(Value::Boolean(true)))
+            && let Some(limit) = maximum.filter(|limit| value > *limit)
+        {
+            self.numeric_problem(node, "Value is above the maximum of ", limit, severity)?;
         }
         Ok(())
     }
@@ -318,9 +318,11 @@ pub fn validate(
         schema_node,
         severity,
         limits,
-        None,
-        Phase::All,
-        &mut remaining,
+        Part {
+            compiler: None,
+            phase: Phase::All,
+            remaining: &mut remaining,
+        },
     )
 }
 
@@ -339,10 +341,18 @@ pub fn validate_with_patterns(
         schema_node,
         severity,
         limits,
-        Some(compiler),
-        Phase::All,
-        &mut remaining,
+        Part {
+            compiler: Some(compiler),
+            phase: Phase::All,
+            remaining: &mut remaining,
+        },
     )
+}
+
+pub(crate) struct Part<'a> {
+    pub(crate) compiler: Option<&'a dyn crate::json_schema_string::PatternCompiler>,
+    pub(crate) phase: Phase,
+    pub(crate) remaining: &'a mut usize,
 }
 
 pub(crate) fn validate_part(
@@ -351,9 +361,11 @@ pub(crate) fn validate_part(
     schema_node: usize,
     severity: Severity,
     limits: Limits,
-    compiler: Option<&dyn crate::json_schema_string::PatternCompiler>,
-    phase: Phase,
-    remaining: &mut usize,
+    Part {
+        compiler,
+        phase,
+        remaining,
+    }: Part<'_>,
 ) -> Result<Validation, EditorError> {
     let instance = target
         .values
@@ -428,43 +440,43 @@ pub(crate) fn validate_part(
         *remaining = validator.remaining;
         return Ok(validator.result);
     }
-    if let Some(index) = validator.field("enum")? {
-        if let Some(Value::Array(items)) = schema.get(index) {
-            if items.len() > limits.max_enum_values {
-                return Err(EditorError::Capacity);
+    if let Some(index) = validator.field("enum")?
+        && let Some(Value::Array(items)) = schema.get(index)
+    {
+        if items.len() > limits.max_enum_values {
+            return Err(EditorError::Capacity);
+        }
+        validator.spend(items.len())?;
+        let mut matched = false;
+        for &value in items {
+            if target.values.equals_budgeted(
+                target.value,
+                schema,
+                value,
+                &mut validator.remaining,
+            )? {
+                matched = true;
+                break;
             }
-            validator.spend(items.len())?;
-            let mut matched = false;
-            for &value in items {
-                if target.values.equals_budgeted(
-                    target.value,
-                    schema,
-                    value,
-                    &mut validator.remaining,
-                )? {
-                    matched = true;
-                    break;
-                }
-            }
-            validator.result.enum_values = Some(items.clone());
-            validator.result.enum_value_match = matched;
-            if !matched {
-                let message = if let Some(custom) = validator.custom("errorMessage")? {
-                    custom
-                } else {
-                    let mut message = Vec::new();
-                    validator.literal(&mut message, "Value is not accepted. Valid values: ")?;
-                    for (index, &value) in items.iter().enumerate() {
-                        if index > 0 {
-                            validator.literal(&mut message, ", ")?;
-                        }
-                        validator.serialized(&mut message, value)?;
+        }
+        validator.result.enum_values = Some(items.clone());
+        validator.result.enum_value_match = matched;
+        if !matched {
+            let message = if let Some(custom) = validator.custom("errorMessage")? {
+                custom
+            } else {
+                let mut message = Vec::new();
+                validator.literal(&mut message, "Value is not accepted. Valid values: ")?;
+                for (index, &value) in items.iter().enumerate() {
+                    if index > 0 {
+                        validator.literal(&mut message, ", ")?;
                     }
-                    validator.literal(&mut message, ".")?;
-                    message
-                };
-                validator.add(node, message, severity, Some(ENUM_MISMATCH))?;
-            }
+                    validator.serialized(&mut message, value)?;
+                }
+                validator.literal(&mut message, ".")?;
+                message
+            };
+            validator.add(node, message, severity, Some(ENUM_MISMATCH))?;
         }
     }
     if let Some(value) = validator.field("const")? {

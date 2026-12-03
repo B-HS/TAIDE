@@ -136,7 +136,9 @@ fn numbers(value: &Value) -> Vec<u64> {
         .collect()
 }
 
-fn oracle_symbols(tree: &Value) -> Vec<(String, u64, Vec<u64>, Vec<u64>, Option<usize>)> {
+type OracleSymbol = (String, u64, Vec<u64>, Vec<u64>, Option<usize>);
+
+fn oracle_symbols(tree: &Value) -> Vec<OracleSymbol> {
     let mut flat = Vec::new();
     let mut pending = tree
         .as_array()

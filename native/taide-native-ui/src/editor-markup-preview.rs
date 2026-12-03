@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use egui::{FontFamily, Margin, RichText, Stroke, Ui};
 use taide_native_editor::documentation::{Alignment, Block, Inline, RichDocument, Span};
 
-use super::{Colors, Provider, TextWeight, inlines};
+use super::{Colors, InlineStyle, Provider, TextWeight, inlines};
 use crate::editor_surface::EditorAppearance;
 
 #[path = "editor-markup-table.rs"]
@@ -399,18 +399,33 @@ fn table_widths(
         .collect()
 }
 
+struct InlineText {
+    size: f32,
+    line_height: f32,
+    weight: TextWeight,
+}
+
 fn inline_contents(
     ui: &mut Ui,
     contents: &[Inline],
     appearance: &EditorAppearance,
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
-    size: f32,
-    line_height: f32,
-    weight: TextWeight,
+    InlineText {
+        size,
+        line_height,
+        weight,
+    }: InlineText,
 ) {
     let mut appearance = appearance.clone();
     appearance.line_height = line_height;
+    let preview_style = || InlineStyle {
+        size,
+        weight,
+        heading: false,
+        code_frame: true,
+        is_preview: true,
+    };
     if contents
         .iter()
         .any(|value| matches!(value, Inline::Image { .. }))
@@ -427,9 +442,11 @@ fn inline_contents(
                     &appearance,
                     colors,
                     provider,
-                    size,
-                    line_height,
-                    weight,
+                    InlineText {
+                        size,
+                        line_height,
+                        weight,
+                    },
                 );
             }
             let values = &contents[index..index + 1];
@@ -437,20 +454,7 @@ fn inline_contents(
             ui.allocate_ui_with_layout(
                 egui::vec2(preferred.min(ui.available_width()), 0.0),
                 egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    inlines(
-                        ui,
-                        values,
-                        &appearance,
-                        colors,
-                        provider,
-                        size,
-                        false,
-                        true,
-                        weight,
-                        true,
-                    )
-                },
+                |ui| inlines(ui, values, &appearance, colors, provider, preview_style()),
             );
             start = index + 1;
         }
@@ -461,9 +465,11 @@ fn inline_contents(
                 &appearance,
                 colors,
                 provider,
-                size,
-                line_height,
-                weight,
+                InlineText {
+                    size,
+                    line_height,
+                    weight,
+                },
             );
         }
         return;
@@ -476,43 +482,28 @@ fn inline_contents(
         ui.allocate_ui_with_layout(
             egui::vec2(preferred.min(ui.available_width()), 0.0),
             egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                inlines(
-                    ui,
-                    contents,
-                    &appearance,
-                    colors,
-                    provider,
-                    size,
-                    false,
-                    true,
-                    weight,
-                    true,
-                )
-            },
+            |ui| inlines(ui, contents, &appearance, colors, provider, preview_style()),
         );
         return;
     }
-    inlines(
-        ui,
-        contents,
-        &appearance,
-        colors,
-        provider,
-        size,
-        false,
-        true,
-        weight,
-        true,
-    );
+    inlines(ui, contents, &appearance, colors, provider, preview_style());
+}
+
+struct TableGrid<'a> {
+    columns: &'a [Alignment],
+    header: &'a [Vec<Inline>],
+    rows: &'a [Vec<Vec<Inline>>],
+    widths: &'a [f32],
 }
 
 fn table_cells(
     ui: &mut Ui,
-    columns: &[Alignment],
-    header: &[Vec<Inline>],
-    rows: &[Vec<Vec<Inline>>],
-    widths: &[f32],
+    TableGrid {
+        columns,
+        header,
+        rows,
+        widths,
+    }: TableGrid<'_>,
     appearance: &EditorAppearance,
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
@@ -554,12 +545,14 @@ fn table_cells(
                                         appearance,
                                         colors,
                                         provider,
-                                        FONT_SIZE,
-                                        LINE_HEIGHT,
-                                        if !header.is_empty() && index == 0 {
-                                            TextWeight::Bold
-                                        } else {
-                                            TextWeight::Normal
+                                        InlineText {
+                                            size: FONT_SIZE,
+                                            line_height: LINE_HEIGHT,
+                                            weight: if !header.is_empty() && index == 0 {
+                                                TextWeight::Bold
+                                            } else {
+                                                TextWeight::Normal
+                                            },
                                         },
                                     );
                                 });
@@ -740,8 +733,23 @@ fn flow_blocks(
     trim_edges: bool,
 ) {
     flow_blocks_with_prefix(
-        ui, contents, appearance, colors, provider, trim_edges, None, None,
+        ui,
+        contents,
+        appearance,
+        colors,
+        provider,
+        FlowOptions {
+            trim_edges,
+            prefix: None,
+            block_rects: None,
+        },
     );
+}
+
+struct FlowOptions<'a> {
+    trim_edges: bool,
+    prefix: Option<bool>,
+    block_rects: Option<&'a mut Vec<egui::Rect>>,
 }
 
 fn flow_blocks_with_prefix(
@@ -750,9 +758,11 @@ fn flow_blocks_with_prefix(
     appearance: &EditorAppearance,
     colors: Colors,
     provider: &mut (impl Provider + ?Sized),
-    trim_edges: bool,
-    prefix: Option<bool>,
-    mut block_rects: Option<&mut Vec<egui::Rect>>,
+    FlowOptions {
+        trim_edges,
+        prefix,
+        mut block_rects,
+    }: FlowOptions<'_>,
 ) {
     let mut previous_margin = 0.0f32;
     let mut is_first = true;
@@ -803,9 +813,11 @@ fn flow_blocks_with_prefix(
                             appearance,
                             colors,
                             provider,
-                            FONT_SIZE,
-                            LINE_HEIGHT,
-                            TextWeight::Normal,
+                            InlineText {
+                                size: FONT_SIZE,
+                                line_height: LINE_HEIGHT,
+                                weight: TextWeight::Normal,
+                            },
                         )
                     })
                     .response;
@@ -855,9 +867,11 @@ fn flow_blocks_with_prefix(
                         &appearance,
                         colors,
                         provider,
-                        FONT_SIZE,
-                        TextWeight::Normal,
-                        Some(checked),
+                        super::aligned::AlignedText {
+                            size: FONT_SIZE,
+                            weight: TextWeight::Normal,
+                            prefix: Some(checked),
+                        },
                     );
                     return;
                 }
@@ -867,9 +881,11 @@ fn flow_blocks_with_prefix(
                     appearance,
                     colors,
                     provider,
-                    FONT_SIZE,
-                    LINE_HEIGHT,
-                    TextWeight::Normal,
+                    InlineText {
+                        size: FONT_SIZE,
+                        line_height: LINE_HEIGHT,
+                        weight: TextWeight::Normal,
+                    },
                 );
             }
             Block::Paragraph(contents) => {
@@ -884,9 +900,11 @@ fn flow_blocks_with_prefix(
                         &appearance,
                         colors,
                         provider,
-                        FONT_SIZE,
-                        TextWeight::Normal,
-                        Some(checked),
+                        super::aligned::AlignedText {
+                            size: FONT_SIZE,
+                            weight: TextWeight::Normal,
+                            prefix: Some(checked),
+                        },
                     );
                     return;
                 }
@@ -896,9 +914,11 @@ fn flow_blocks_with_prefix(
                     appearance,
                     colors,
                     provider,
-                    FONT_SIZE,
-                    PARAGRAPH_LINE_HEIGHT,
-                    TextWeight::Normal,
+                    InlineText {
+                        size: FONT_SIZE,
+                        line_height: PARAGRAPH_LINE_HEIGHT,
+                        weight: TextWeight::Normal,
+                    },
                 );
             }
             Block::Heading { level, contents } => {
@@ -914,12 +934,14 @@ fn flow_blocks_with_prefix(
                     appearance,
                     colors,
                     provider,
-                    size,
-                    line_height,
-                    if HEADING_SIZES.get(index).is_some() {
-                        TextWeight::Semibold
-                    } else {
-                        TextWeight::Normal
+                    InlineText {
+                        size,
+                        line_height,
+                        weight: if HEADING_SIZES.get(index).is_some() {
+                            TextWeight::Semibold
+                        } else {
+                            TextWeight::Normal
+                        },
                     },
                 );
             }
@@ -1012,9 +1034,11 @@ fn flow_blocks_with_prefix(
                                             appearance,
                                             colors,
                                             provider,
-                                            true,
-                                            Some(checked),
-                                            None,
+                                            FlowOptions {
+                                                trim_edges: true,
+                                                prefix: Some(checked),
+                                                block_rects: None,
+                                            },
                                         );
                                         return;
                                     }
@@ -1159,10 +1183,12 @@ fn flow_blocks_with_prefix(
                         );
                         table_cells(
                             &mut measurement,
-                            columns,
-                            header,
-                            rows,
-                            &widths,
+                            TableGrid {
+                                columns,
+                                header,
+                                rows,
+                                widths: &widths,
+                            },
                             appearance,
                             colors,
                             provider,
@@ -1176,10 +1202,12 @@ fn flow_blocks_with_prefix(
                         );
                         table_cells(
                             &mut measurement,
-                            columns,
-                            header,
-                            rows,
-                            &widths,
+                            TableGrid {
+                                columns,
+                                header,
+                                rows,
+                                widths: &widths,
+                            },
                             appearance,
                             colors,
                             provider,
@@ -1193,10 +1221,12 @@ fn flow_blocks_with_prefix(
                     );
                     let cells = table_cells(
                         &mut table_ui,
-                        columns,
-                        header,
-                        rows,
-                        &widths,
+                        TableGrid {
+                            columns,
+                            header,
+                            rows,
+                            widths: &widths,
+                        },
                         appearance,
                         colors,
                         provider,
@@ -1329,9 +1359,11 @@ pub(super) fn show(
             appearance,
             colors,
             provider,
-            false,
-            None,
-            Some(&mut block_rects),
+            FlowOptions {
+                trim_edges: false,
+                prefix: None,
+                block_rects: Some(&mut block_rects),
+            },
         );
         block_rects
     })
