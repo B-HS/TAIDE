@@ -267,6 +267,29 @@ fn 실제_app은_사이드바_패널_panic을_그_패널만_fallback으로_바�
         &context,
         pointer(row.center(), egui::PointerButton::Primary),
     );
+    let tree = egui::Id::new(("native-tree-focus", &alpha));
+    let deadline = Instant::now() + DEADLINE;
+    let output = loop {
+        let output = step(application, &context, Vec::new());
+        let is_editor_focused = context
+            .memory(|memory| memory.focused())
+            .is_some_and(|focused| {
+                application
+                    .editor_keymap_targets
+                    .contains_key(&(context.viewport_id(), focused))
+            });
+        if is_editor_focused {
+            break output;
+        }
+        assert!(Instant::now() < deadline, "phase=opened editor focus");
+        std::thread::yield_now();
+    };
+    let row = node_rect(&output, "a.txt", panel).unwrap();
+    step(
+        application,
+        &context,
+        pointer(row.center(), egui::PointerButton::Primary),
+    );
     assert_eq!(
         application
             .explorer_search_state
@@ -277,6 +300,7 @@ fn 실제_app은_사이드바_패널_panic을_그_패널만_fallback으로_바�
             .as_deref(),
         Some(path.as_str())
     );
+    assert!(context.memory(|memory| memory.has_focus(tree)));
     let delete = vec![egui::Event::Key {
         key: egui::Key::Backspace,
         physical_key: None,
@@ -328,6 +352,22 @@ fn 실제_app은_사이드바_패널_panic을_그_패널만_fallback으로_바�
         application,
         &context,
         pointer(row.center(), egui::PointerButton::Primary),
+    );
+    assert_eq!(
+        application
+            .explorer_search_state
+            .explorers
+            .get(&slot)
+            .unwrap()
+            .selected
+            .as_deref(),
+        Some(path.as_str()),
+        "the remounted row click selects a.txt"
+    );
+    assert!(
+        context.memory(|memory| memory.has_focus(tree)),
+        "the remounted tree holds focus for its delete shortcut, focused={:?}",
+        context.memory(|memory| memory.focused())
     );
     step(application, &context, delete);
     assert!(

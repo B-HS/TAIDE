@@ -95,6 +95,10 @@ awk -F'|' '/^\| terminal-agent-/ {s=$5; gsub(/ /,"",s); if (s!="complete" && s!=
 
 갱신(2026-12-03): 재감사 31-B1이 weak 로 내린 3·9·17·20·25·42·49 도 audit-terminal lane이 검사를 추가해 닫았습니다. 검사 중 찾은 원본(xterm 6 WebGL·keyboard·composition view) 차이는 `APP/src/terminal_surface.rs`(`Appearance::resolve`·`paint`·`paint_underline`·`key_input`·`handle_input`·`input_event`)에서 고쳤습니다. 25·42·49 는 코드 변경 없이 검사만 추가했습니다. 근거·검사는 QA `2026-12-03-native-lane-audit-terminal-terminal-tests.md`.
 
+갱신(2026-12-03): 위 QA 7절에 행 밖으로 남았던 굵은·기울임 글꼴(원본 xterm `fontWeightBold`·italic canvas 글꼴)은 메인 채택으로 기능표 terminal-agent-79 행을 새로 등록했고 followups-4 lane이 complete로 닫았습니다. `APP/src/terminal_fonts.rs`가 터미널 글꼴 묶음의 첫 face에 굵은·기울임·굵은기울임 face(가변 글꼴은 `wght` 700 instance)가 있을 때만 `taide-terminal-bold`·`-italic`·`-bold-italic` 패밀리를 등록하고, `terminal_surface.rs` `paint`가 셀 flag로 패밀리를 고르며 기울임 face가 없으면 egui 기울임 합성으로 그립니다. 굵은 face가 없을 때의 브라우저 굵기 합성은 재현하지 않습니다. QA `docs/quality-assurance/2026-12-03-native-lane-followups-4-shell-terminal.md`.
+
+갱신(2026-12-03): followups-4 lane 리뷰 반영으로 terminal-agent-79는 complete가 아니라 partial입니다(같은 QA 6.3절). 남은 것: 굵은 face 없는 글꼴의 굵기 합성, fallback 글자별 기울임 합성, 실제 글꼴 로더 → `set_fonts` → 터미널 그리기 연쇄 자동 검사.
+
 ### 1.3 현재 구현 위치
 
 | 묶음 | 파일 | 핵심 심볼(줄) |

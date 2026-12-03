@@ -94,10 +94,10 @@ const DRAG_PREVIEW_OPACITY: f32 = 0.9;
 const DROP_PREVIEW_FILL_OPACITY: f32 = 0.25;
 const SLOT_EDGE_INSET: f32 = 10.0;
 const SLOT_HEADER_PROBE: f32 = 12.0;
-const EGUI_ITEM_SPACING: f32 = 8.0;
 const AUTO_SCROLL_EDGE_PROBE: f32 = 24.0;
 const AUTO_SCROLL_HOLD_FRAMES: usize = 6;
-const TAB_ROW_GAP_PROBE: f32 = TAB_ICON_SIDE + TAB_ICON_GAP + EGUI_ITEM_SPACING / 2.0;
+const TAB_TRAILING_EDGE_PROBE: f32 =
+    TAB_ICON_SIDE + TAB_ICON_GAP + ORIGINAL_TAB_PADDING_X_PX + CSS_BORDER_WIDTH / 2.0;
 const PANEL_SETTLE_FRAMES: usize = 2;
 const DISCARDED_FRAME_PASSES: u64 = 2;
 const PANEL_SEPARATOR_WIDTH: f32 = 1.0;
@@ -1640,10 +1640,216 @@ fn 탭은_제목_앞에_14px_아이콘_칸을_두고_6px_뒤에_제목을_그린
         "활성 탭과 비활성 탭의 제목 글자색이 다르다"
     );
     assert!(
-        (icons[0].0.left() - content.left()).abs() <= PIXEL_SNAP_TOLERANCE,
-        "{icons:?} {content:?}"
+        (icons[0].0.left() - content.left() - ORIGINAL_TAB_PADDING_X_PX).abs()
+            <= PIXEL_SNAP_TOLERANCE,
+        "the first icon sits after the tab's px-3: {icons:?} {content:?}"
     );
     assert!(icons[1].0.left() - icons[0].0.left() >= taide_native_ui::shell::TAB_MIN_WIDTH);
+}
+
+#[test]
+fn 탭은_원본처럼_좌우_12px_여백과_6px_간격을_두고_닫기_버튼을_오른쪽_끝에_붙이며_탭_사이에는_1px_경계선만_둔다()
+ {
+    let titles = [
+        "q",
+        "synthetic-second",
+        &"synthetic-long-title-".repeat(LONG_TITLE_REPEAT),
+    ];
+    let tabs: Vec<Tab> = titles
+        .iter()
+        .map(|title| synthetic_tab(title, TabKind::Settings))
+        .collect();
+    let (snapshot, project, _) = single_slot_snapshot(tabs.clone());
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let (surfaces, _, output) = (0..PANEL_SETTLE_FRAMES)
+        .map(|_| {
+            time += FRAME_SECONDS;
+            rail_frame(&context, &snapshot, Surfaces::default(), time, Vec::new())
+        })
+        .last()
+        .unwrap();
+    let content = surfaces
+        .panes
+        .iter()
+        .find(|pane| pane.0 == project)
+        .unwrap()
+        .3;
+    let bar = content.top() - taide_native_ui::shell::TAB_HEIGHT..=content.top();
+    let icon = |tab: &Tab| {
+        surfaces
+            .tab_icons
+            .iter()
+            .find(|(id, ..)| id == &tab.id)
+            .unwrap()
+            .1
+    };
+    let close = |tab: &Tab| {
+        access_node(&output, &trailing_label("tab.closeAriaLabel", &tab.title))
+            .unwrap()
+            .0
+    };
+    let borders: Vec<f32> = flat_shapes(&output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::LineSegment { points, .. }
+                if points[0].x == points[1].x
+                    && bar.contains(&points[0].y.min(points[1].y))
+                    && bar.contains(&points[0].y.max(points[1].y))
+                    && (points[0].y - points[1].y).abs()
+                        >= taide_native_ui::shell::TAB_HEIGHT - CSS_BORDER_WIDTH =>
+            {
+                Some(points[0].x)
+            }
+            _ => None,
+        })
+        .collect();
+    let starts: Vec<f32> = tabs
+        .iter()
+        .map(|tab| icon(tab).left() - ORIGINAL_TAB_PADDING_X_PX)
+        .collect();
+    assert!(
+        (starts[0] - content.left()).abs() <= PIXEL_SNAP_TOLERANCE,
+        "{starts:?}"
+    );
+    for (index, tab) in tabs.iter().enumerate() {
+        let end = starts
+            .get(index + 1)
+            .copied()
+            .unwrap_or_else(|| close(tab).right() + ORIGINAL_TAB_PADDING_X_PX + CSS_BORDER_WIDTH);
+        assert!(
+            (close(tab).right() + ORIGINAL_TAB_PADDING_X_PX + CSS_BORDER_WIDTH - end).abs()
+                <= PIXEL_SNAP_TOLERANCE,
+            "{}: the close button keeps px-3 and the border-r before the next tab: {:?} {end}",
+            tab.title,
+            close(tab)
+        );
+        assert!(
+            borders
+                .iter()
+                .any(|x| (x - (end - CSS_BORDER_WIDTH / 2.0)).abs() <= PIXEL_SNAP_TOLERANCE),
+            "{}: one border-r line at the tab's right edge: {borders:?} {end}",
+            tab.title
+        );
+        let width = end - starts[index];
+        assert!(
+            (taide_native_ui::shell::TAB_MIN_WIDTH - PIXEL_SNAP_TOLERANCE
+                ..=taide_native_ui::shell::TAB_MAX_WIDTH + PIXEL_SNAP_TOLERANCE)
+                .contains(&width),
+            "{}: {width}",
+            tab.title
+        );
+    }
+    let indicators: Vec<Rect> = flat_shapes(&output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(indicator)
+                if (indicator.rect.height() - ORIGINAL_TAB_ACTIVE_INDICATOR_PX).abs()
+                    <= PIXEL_SNAP_TOLERANCE
+                    && (indicator.rect.top() - bar.start()).abs() <= PIXEL_SNAP_TOLERANCE =>
+            {
+                Some(indicator.rect)
+            }
+            _ => None,
+        })
+        .collect();
+    let [indicator] = indicators.as_slice() else {
+        panic!("one h-0.5 indicator on the active tab: {indicators:?}")
+    };
+    assert!(
+        (indicator.left() - starts[0]).abs() <= PIXEL_SNAP_TOLERANCE
+            && (indicator.right() - (starts[1] - CSS_BORDER_WIDTH)).abs() <= PIXEL_SNAP_TOLERANCE,
+        "inset-x-0 spans the padding box up to the border-r: {indicator:?} {starts:?}"
+    );
+    assert!(
+        (starts[1] - starts[0] - taide_native_ui::shell::TAB_MIN_WIDTH).abs()
+            <= PIXEL_SNAP_TOLERANCE,
+        "a short title keeps min-w-24 and pushes its close button to the end (ml-auto): {starts:?}"
+    );
+    assert!(
+        (starts[2] - starts[1] - taide_native_ui::shell::TAB_MIN_WIDTH).abs()
+            > PIXEL_SNAP_TOLERANCE,
+        "a longer title widens its tab: {starts:?}"
+    );
+    let title_right = |tab: &Tab| {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text)
+                    if text.galley.text() == tab.title && bar.contains(&text.pos.y) =>
+                {
+                    Some(text.pos.x + text.galley.size().x)
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    for tab in &tabs[1..] {
+        assert!(
+            (close(tab).left() - title_right(tab) - ORIGINAL_TAB_GAP_PX).abs()
+                <= PIXEL_SNAP_TOLERANCE,
+            "{}: gap-1.5 between the title and the close button",
+            tab.title
+        );
+    }
+}
+
+#[test]
+fn 미리보기_탭은_제목_더블클릭으로_고정되지_않고_원본처럼_탭_메뉴의_열어두기로만_고정된다() {
+    let mut preview = synthetic_tab("preview.rs", TabKind::Settings);
+    preview.preview = true;
+    let id = preview.id.clone();
+    let (snapshot, ..) =
+        single_slot_snapshot(vec![synthetic_tab("active.rs", TabKind::Settings), preview]);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let keeps = |intents: &[ShellIntent]| {
+        intents
+            .iter()
+            .filter(|intent| {
+                matches!(intent, ShellIntent::Mutate(ShellMutation::KeepTab(tab)) if tab == &id)
+            })
+            .count()
+    };
+    let (_, output) = menu_step(&context, &snapshot, &mut time, Vec::new());
+    let title = tab_node(&output, "preview.rs").center();
+    let (first, _) = menu_step(
+        &context,
+        &snapshot,
+        &mut time,
+        pointer(title, egui::PointerButton::Primary),
+    );
+    let (second, _) = menu_step(
+        &context,
+        &snapshot,
+        &mut time,
+        pointer(title, egui::PointerButton::Primary),
+    );
+    assert!(is_tab_activated(&first, &id), "{first:?}");
+    assert!(is_tab_activated(&second, &id), "{second:?}");
+    assert_eq!(
+        keeps(&first) + keeps(&second),
+        0,
+        "tab-item.tsx has no double-click handler: {first:?} {second:?}"
+    );
+    menu_step(
+        &context,
+        &snapshot,
+        &mut time,
+        pointer(title, egui::PointerButton::Secondary),
+    );
+    let (_, output) = menu_step(&context, &snapshot, &mut time, Vec::new());
+    let item = welcome_text_rect(&output, "tab.keepOpen").expect("tab.keepOpen");
+    let (chosen, _) = menu_step(
+        &context,
+        &snapshot,
+        &mut time,
+        pointer(item.center(), egui::PointerButton::Primary),
+    );
+    assert_eq!(keeps(&chosen), 1, "{chosen:?}");
 }
 
 #[tokio::test]
@@ -5425,20 +5631,20 @@ fn 탭_drag는_4px을_넘어야_시작해_유령과_미리보기와_밀림을_�
         "the two runs are separate sortable lists, so nothing shifts"
     );
 
-    let gap = pos2(
-        nodes[2].left() + step - TAB_ROW_GAP_PROBE,
+    let trailing_edge = pos2(
+        nodes[2].left() + step - TAB_TRAILING_EDGE_PROBE,
         nodes[2].center().y,
     );
     let (intents, ..) = drag_tab(
         &context,
         &snapshot,
         &mut time,
-        (nodes[1].center(), &[lift(1), gap]),
+        (nodes[1].center(), &[lift(1), trailing_edge]),
         Vec::new(),
     );
     assert!(
         is_moved(&intents, &ids[1], &pane, 2),
-        "the gap after a tab still drops on that tab, as the flush original tabs do: {intents:?}"
+        "a tab's px-3 and border-r still drop on that tab, as the flush original tabs do: {intents:?}"
     );
 
     let filler = pos2(nodes[3].left() + step, nodes[3].center().y);
@@ -7388,10 +7594,16 @@ const ORIGINAL_TITLE_CENTER_PADDING_PX: f32 = 8.0;
 const ORIGINAL_TAB_ACTION_ICON_PX: f32 = 12.0;
 const ORIGINAL_DIRTY_DOT_RADIUS_PX: f32 = 4.0;
 const ORIGINAL_MENU_ICON_PX: f32 = 16.0;
+const ORIGINAL_TAB_PADDING_X_PX: f32 = 12.0;
+const ORIGINAL_TAB_GAP_PX: f32 = 6.0;
+const ORIGINAL_TAB_ACTIVE_INDICATOR_PX: f32 = 2.0;
+const ORIGINAL_SEPARATOR_KEYBOARD_PERCENT: f32 = 5.0;
+const CLICK_COUNT_RESET_FRAMES: usize = 40;
 const PERCENT_TOTAL: f32 = 100.0;
 const EQUAL_HALF_PERCENT: f32 = 50.0;
 const PERCENT_TOLERANCE: f32 = 0.001;
 const EXPLORER_DRAG_DISTANCE: f32 = 800.0;
+const EXPLORER_SNAP_PROBE: f32 = 10.0;
 const LONG_TITLE_REPEAT: usize = 120;
 const CONTENT_PROBE: f32 = 40.0;
 
@@ -7806,7 +8018,9 @@ fn 슬롯_탐색기는_기본_240px이고_끌면_180px과_슬롯의_40퍼센트_
         explorer(primary_button(target, false));
         settle(explorer)
     };
-    let narrowest = drag_edge(&mut explorer, resting, -EXPLORER_DRAG_DISTANCE);
+    let above_collapse =
+        ORIGINAL_EXPLORER_MIN_PX / 2.0 + EXPLORER_SNAP_PROBE - ORIGINAL_EXPLORER_DEFAULT_PX;
+    let narrowest = drag_edge(&mut explorer, resting, above_collapse);
     assert!(
         is_width(narrowest, ORIGINAL_EXPLORER_MIN_PX),
         "{narrowest:?}"
@@ -7817,6 +8031,346 @@ fn 슬롯_탐색기는_기본_240px이고_끌면_180px과_슬롯의_40퍼센트_
         is_width(widest, slot_width * ORIGINAL_EXPLORER_MAX_FRACTION),
         "{widest:?}"
     );
+}
+
+fn sidebar_collapses(intents: &[ShellIntent], project: &ProjectId) -> Vec<bool> {
+    intents
+        .iter()
+        .filter_map(|intent| match intent {
+            ShellIntent::Mutate(ShellMutation::SetSidebarCollapsed {
+                project: target,
+                collapsed,
+            }) if target == project => Some(*collapsed),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 탐색기_분리선을_최소폭_절반_아래로_끌면_접혀_놓을때_기록을_요청하고_접힌_분리선을_절반_넘게_끌면_최소폭으로_펼친다()
+ {
+    let (mut snapshot, project, _) =
+        single_slot_snapshot(vec![synthetic_tab("only.rs", TabKind::Settings)]);
+    let context = egui::Context::default();
+    let mut time = 0.0;
+    let mut step = |snapshot: &ShellSnapshot, events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        let filling = Surfaces {
+            is_explorer_filling: true,
+            ..Default::default()
+        };
+        let (surfaces, intents, _) = rail_frame(&context, snapshot, filling, time, events);
+        let content = surfaces
+            .panes
+            .iter()
+            .find(|pane| pane.0 == project)
+            .unwrap()
+            .3;
+        (
+            surfaces.explorer_rects.first().copied(),
+            content,
+            sidebar_collapses(&intents, &project),
+        )
+    };
+    let is_min_width = |explorer: Option<Rect>| {
+        explorer
+            .is_some_and(|rect| (rect.width() - ORIGINAL_EXPLORER_MIN_PX).abs() <= GEOMETRY_EPSILON)
+    };
+    let collapsed_editor_left = PROJECT_RAIL_WIDTH + SPLIT_THICKNESS;
+    let half = ORIGINAL_EXPLORER_MIN_PX / 2.0;
+
+    let (explorer, ..) = (0..PANEL_SETTLE_FRAMES)
+        .map(|_| step(&snapshot, Vec::new()))
+        .last()
+        .unwrap();
+    let explorer = explorer.expect("an open explorer");
+    assert!((explorer.width() - ORIGINAL_EXPLORER_DEFAULT_PX).abs() <= GEOMETRY_EPSILON);
+    let edge = pos2(explorer.right(), explorer.center().y);
+    let below_half = edge - vec2(explorer.width() - (half - EXPLORER_SNAP_PROBE), 0.0);
+    let above_half = edge - vec2(explorer.width() - (half + EXPLORER_SNAP_PROBE), 0.0);
+
+    step(&snapshot, primary_button(edge, true));
+    let (dragging, content, recorded) =
+        step(&snapshot, vec![egui::Event::PointerMoved(below_half)]);
+    assert_eq!(
+        dragging, None,
+        "below half the minimum it collapses while dragging"
+    );
+    assert!(
+        (content.left() - collapsed_editor_left).abs() <= GEOMETRY_EPSILON,
+        "{content:?}"
+    );
+    assert!(recorded.is_empty(), "{recorded:?}");
+    let (dragging, _, recorded) = step(&snapshot, vec![egui::Event::PointerMoved(above_half)]);
+    assert!(
+        is_min_width(dragging),
+        "the same drag reopens at the minimum: {dragging:?}"
+    );
+    assert!(recorded.is_empty(), "{recorded:?}");
+    step(&snapshot, vec![egui::Event::PointerMoved(below_half)]);
+    let (released, _, recorded) = step(&snapshot, primary_button(below_half, false));
+    assert_eq!(released, None);
+    assert_eq!(
+        recorded,
+        vec![true],
+        "the release records the crossing once"
+    );
+    let (pending, _, recorded) = step(&snapshot, Vec::new());
+    assert_eq!(
+        pending, None,
+        "the panel stays collapsed until the record arrives"
+    );
+    assert!(recorded.is_empty(), "{recorded:?}");
+
+    snapshot
+        .layouts
+        .get_mut(&project)
+        .unwrap()
+        .shell_view
+        .sidebar_collapsed = true;
+    let (explorer, content, recorded) = step(&snapshot, Vec::new());
+    assert_eq!(explorer, None);
+    assert!(recorded.is_empty(), "{recorded:?}");
+    let separator = pos2(content.left() - SPLIT_THICKNESS / 2.0, content.center().y);
+    let short_pull = separator + vec2(half - EXPLORER_SNAP_PROBE, 0.0);
+    step(&snapshot, vec![egui::Event::PointerMoved(separator)]);
+    step(&snapshot, primary_button(separator, true));
+    let (dragging, ..) = step(&snapshot, vec![egui::Event::PointerMoved(short_pull)]);
+    assert_eq!(dragging, None, "within half the minimum it stays collapsed");
+    let (released, _, recorded) = step(&snapshot, primary_button(short_pull, false));
+    assert_eq!(released, None);
+    assert!(recorded.is_empty(), "nothing crossed: {recorded:?}");
+
+    let long_pull = separator + vec2(half + EXPLORER_SNAP_PROBE, 0.0);
+    step(&snapshot, vec![egui::Event::PointerMoved(separator)]);
+    step(&snapshot, primary_button(separator, true));
+    let (dragging, ..) = step(&snapshot, vec![egui::Event::PointerMoved(long_pull)]);
+    assert!(
+        is_min_width(dragging),
+        "past half the minimum it opens at the minimum: {dragging:?}"
+    );
+    let (released, _, recorded) = step(&snapshot, primary_button(long_pull, false));
+    assert!(is_min_width(released), "{released:?}");
+    assert_eq!(recorded, vec![false]);
+    let (pending, ..) = step(&snapshot, Vec::new());
+    assert!(is_min_width(pending), "{pending:?}");
+
+    let shell_view = &mut snapshot.layouts.get_mut(&project).unwrap().shell_view;
+    shell_view.sidebar_collapsed = false;
+    let (explorer, ..) = step(&snapshot, Vec::new());
+    assert!(is_min_width(explorer), "{explorer:?}");
+    snapshot
+        .layouts
+        .get_mut(&project)
+        .unwrap()
+        .shell_view
+        .sidebar_collapsed = true;
+    let (explorer, ..) = step(&snapshot, Vec::new());
+    assert_eq!(
+        explorer, None,
+        "a recorded collapse from elsewhere collapses the panel"
+    );
+    snapshot
+        .layouts
+        .get_mut(&project)
+        .unwrap()
+        .shell_view
+        .sidebar_collapsed = false;
+    let (explorer, _, recorded) = step(&snapshot, Vec::new());
+    assert!(
+        is_min_width(explorer),
+        "and expanding restores the last width: {explorer:?}"
+    );
+    assert!(recorded.is_empty(), "{recorded:?}");
+}
+
+#[test]
+fn 탐색기_분리선은_초점에서_화살표_5퍼센트와_home_접기_end_최대_enter_토글을_하고_더블클릭은_기본폭이며_접힘이_바뀔때만_기록한다()
+ {
+    let (mut snapshot, project, slot) =
+        single_slot_snapshot(vec![synthetic_tab("only.rs", TabKind::Settings)]);
+    let separator = egui::Id::new(("explorer-separator", &slot));
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let mut step = |snapshot: &ShellSnapshot, events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        let filling = Surfaces {
+            is_explorer_filling: true,
+            ..Default::default()
+        };
+        let (surfaces, intents, output) = rail_frame(&context, snapshot, filling, time, events);
+        (
+            surfaces.explorer_rects.first().copied(),
+            sidebar_collapses(&intents, &project),
+            output,
+        )
+    };
+    let set_collapsed = |snapshot: &mut ShellSnapshot, collapsed: bool| {
+        snapshot
+            .layouts
+            .get_mut(&project)
+            .unwrap()
+            .shell_view
+            .sidebar_collapsed = collapsed;
+    };
+    let is_width = |explorer: Option<Rect>, width: f32| {
+        explorer.is_some_and(|rect| (rect.width() - width).abs() <= GEOMETRY_EPSILON)
+    };
+    let extent = WINDOW_SIZE[0] - PROJECT_RAIL_WIDTH;
+    let key_step = extent * ORIGINAL_SEPARATOR_KEYBOARD_PERCENT / PERCENT_TOTAL;
+    let maximum = extent * ORIGINAL_EXPLORER_MAX_FRACTION;
+    assert!(
+        ORIGINAL_EXPLORER_DEFAULT_PX - key_step < ORIGINAL_EXPLORER_MIN_PX
+            && ORIGINAL_EXPLORER_DEFAULT_PX - key_step >= ORIGINAL_EXPLORER_MIN_PX / 2.0
+    );
+
+    for _ in 0..PANEL_SETTLE_FRAMES {
+        step(&snapshot, Vec::new());
+    }
+    context.memory_mut(|memory| memory.request_focus(separator));
+    let (explorer, _, output) = step(&snapshot, Vec::new());
+    assert!(
+        is_width(explorer, ORIGINAL_EXPLORER_DEFAULT_PX),
+        "{explorer:?}"
+    );
+    let access = output.platform_output.accesskit_update.as_ref().unwrap();
+    let node = &access
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == separator.accesskit_id())
+        .unwrap()
+        .1;
+    assert_eq!(node.role(), egui::accesskit::Role::Splitter);
+    assert_eq!(
+        node.orientation(),
+        Some(egui::accesskit::Orientation::Vertical)
+    );
+    let percent = |width: f32| f64::from(width / extent * PERCENT_TOTAL);
+    assert!(
+        (node.numeric_value().unwrap() - percent(ORIGINAL_EXPLORER_DEFAULT_PX)).abs()
+            < f64::from(PERCENT_TOLERANCE)
+    );
+    assert_eq!(node.min_numeric_value(), Some(0.0));
+    assert!(
+        (node.max_numeric_value().unwrap() - percent(maximum)).abs() < f64::from(PERCENT_TOLERANCE)
+    );
+    let controlled = access
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == node.controls()[0])
+        .unwrap()
+        .1
+        .bounds()
+        .unwrap();
+    let explorer = explorer.unwrap();
+    assert!((controlled.x0 as f32 - explorer.left()).abs() <= GEOMETRY_EPSILON);
+    assert!((controlled.x1 as f32 - explorer.right()).abs() <= GEOMETRY_EPSILON);
+
+    type Step<'a> = dyn FnMut(&ShellSnapshot, Vec<egui::Event>) -> (Option<Rect>, Vec<bool>, egui::FullOutput)
+        + 'a;
+    let settle_after =
+        |step: &mut Step<'_>, snapshot: &ShellSnapshot, events: Vec<Vec<egui::Event>>| {
+            let recorded: Vec<bool> = events
+                .into_iter()
+                .flat_map(|events| step(snapshot, events).1)
+                .collect();
+            let (explorer, settled, _) = step(snapshot, Vec::new());
+            assert!(settled.is_empty(), "{settled:?}");
+            (explorer, recorded)
+        };
+    let press = |step: &mut Step<'_>, snapshot: &ShellSnapshot, key: egui::Key| {
+        settle_after(step, snapshot, vec![key_press(key)])
+    };
+    let double_click = |step: &mut Step<'_>, snapshot: &ShellSnapshot| {
+        for _ in 0..CLICK_COUNT_RESET_FRAMES {
+            assert!(step(snapshot, Vec::new()).1.is_empty());
+        }
+        let center = context.read_response(separator).unwrap().rect.center();
+        let clicks = [true, false, true, false]
+            .into_iter()
+            .map(|pressed| primary_button(center, pressed))
+            .collect();
+        settle_after(step, snapshot, clicks)
+    };
+    let (explorer, recorded) = press(&mut step, &snapshot, egui::Key::ArrowRight);
+    assert!(
+        is_width(explorer, ORIGINAL_EXPLORER_DEFAULT_PX + key_step),
+        "{explorer:?}"
+    );
+    assert!(recorded.is_empty(), "{recorded:?}");
+    let (explorer, _) = press(&mut step, &snapshot, egui::Key::ArrowLeft);
+    assert!(
+        is_width(explorer, ORIGINAL_EXPLORER_DEFAULT_PX),
+        "{explorer:?}"
+    );
+    let (explorer, recorded) = press(&mut step, &snapshot, egui::Key::ArrowLeft);
+    assert!(
+        is_width(explorer, ORIGINAL_EXPLORER_MIN_PX),
+        "a step below the minimum stops at the minimum: {explorer:?}"
+    );
+    assert!(recorded.is_empty(), "{recorded:?}");
+    let (explorer, recorded) = press(&mut step, &snapshot, egui::Key::ArrowLeft);
+    assert_eq!(explorer, None, "a step from the minimum collapses");
+    assert_eq!(recorded, vec![true]);
+    set_collapsed(&mut snapshot, true);
+    let (explorer, recorded) = press(&mut step, &snapshot, egui::Key::ArrowRight);
+    assert!(
+        is_width(explorer, ORIGINAL_EXPLORER_MIN_PX),
+        "a step from collapsed opens at the minimum: {explorer:?}"
+    );
+    assert_eq!(recorded, vec![false]);
+    set_collapsed(&mut snapshot, false);
+    let (explorer, recorded) = press(&mut step, &snapshot, egui::Key::End);
+    assert!(is_width(explorer, maximum), "{explorer:?}");
+    assert!(recorded.is_empty(), "{recorded:?}");
+    let (explorer, recorded) = press(&mut step, &snapshot, egui::Key::Home);
+    assert_eq!(explorer, None, "Home collapses the collapsible panel");
+    assert_eq!(recorded, vec![true]);
+    set_collapsed(&mut snapshot, true);
+    let (explorer, recorded) = press(&mut step, &snapshot, egui::Key::Enter);
+    assert!(
+        is_width(explorer, maximum),
+        "Enter reopens at the last width: {explorer:?}"
+    );
+    assert_eq!(recorded, vec![false]);
+    set_collapsed(&mut snapshot, false);
+    for key in [egui::Key::ArrowUp, egui::Key::ArrowDown] {
+        let (explorer, recorded) = press(&mut step, &snapshot, key);
+        assert!(is_width(explorer, maximum), "{key:?}: {explorer:?}");
+        assert!(recorded.is_empty(), "{recorded:?}");
+    }
+    for modifiers in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
+        step(
+            &snapshot,
+            vec![egui::Event::Key {
+                key: egui::Key::F6,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+        );
+        assert_eq!(context.memory(|memory| memory.focused()), Some(separator));
+        assert!(!context.input(|input| input.key_pressed(egui::Key::F6)));
+    }
+
+    let (explorer, recorded) = double_click(&mut step, &snapshot);
+    assert!(
+        is_width(explorer, ORIGINAL_EXPLORER_DEFAULT_PX),
+        "a double-click resets to the default width: {explorer:?}"
+    );
+    assert!(recorded.is_empty(), "nothing crossed: {recorded:?}");
+    let (explorer, recorded) = press(&mut step, &snapshot, egui::Key::Enter);
+    assert_eq!(explorer, None);
+    assert_eq!(recorded, vec![true]);
+    set_collapsed(&mut snapshot, true);
+    let (explorer, recorded) = double_click(&mut step, &snapshot);
+    assert!(
+        is_width(explorer, ORIGINAL_EXPLORER_DEFAULT_PX),
+        "a double-click on the collapsed separator opens at the default width: {explorer:?}"
+    );
+    assert_eq!(recorded, vec![false]);
 }
 
 #[test]

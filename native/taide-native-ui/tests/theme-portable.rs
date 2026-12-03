@@ -145,6 +145,22 @@ fn 공용_테마초안은_조회출처_최소변경_복제와_검증을_보존�
     assert_eq!(copy.current().id, "synthetic-theme");
     assert_eq!(copy.current().name, "Copy");
     assert!(!copy.has_unsaved_changes());
+    let named = Draft::from_resolved(
+        "taide-dark",
+        Mode::Create,
+        "{{name}} (copy)".into(),
+        &catalog,
+        theme("taide-dark"),
+        theme("taide-dark"),
+    )
+    .unwrap();
+    assert_eq!(named.current().id, "synthetic-theme");
+    assert_eq!(
+        named.current().name,
+        "Synthetic theme (copy)",
+        "a create name template takes the resolved source name"
+    );
+    assert!(!named.has_unsaved_changes());
     for (source, base) in [
         (theme("other"), theme("taide-dark")),
         (theme("synthetic-custom"), theme("taide-light")),

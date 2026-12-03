@@ -61,6 +61,8 @@ impl Session {
         })
     }
 
+    /// Loads the editor's draft; `create_name` names a [`Mode::Create`] draft as in
+    /// [`Draft::from_resolved`].
     pub fn load_request(&self, create_name: String) -> LoadRequest {
         LoadRequest {
             operation: Arc::new(()),

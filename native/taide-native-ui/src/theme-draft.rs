@@ -11,6 +11,7 @@ use taide_runtime::{AppState, theme_actions};
 
 const ID_SUFFIX_LENGTH: usize = 4;
 const HEX_COLOR_LENGTHS: [usize; 3] = [3, 6, 8];
+const SOURCE_NAME_PLACEHOLDER: &str = "{{name}}";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -74,6 +75,9 @@ impl Draft {
         Self::from_resolved(source_id, mode, create_name, &themes, source, base)
     }
 
+    /// In [`Mode::Create`] the draft is named `create_name`, where each `{{name}}` becomes the
+    /// resolved source theme's name, like the original editor naming a duplicate once its source
+    /// theme has loaded.
     pub fn from_resolved(
         source_id: &str,
         mode: Mode,
@@ -110,7 +114,7 @@ impl Draft {
         let mut current = source;
         if mode == Mode::Create {
             current.id = unique_id(&current.name, themes);
-            current.name = create_name;
+            current.name = create_name.replace(SOURCE_NAME_PLACEHOLDER, &current.name);
         } else {
             current.id = source_id.into();
         }

@@ -17,6 +17,7 @@ use super::*;
 use crate::settings_ports::Ports;
 
 const REFUSED: &str = "fixture platform refused";
+const LIGHT_THEME: &str = "taide-light";
 const HOST_CLOSING: &str = "native host is closing";
 const USAGE_CPU: f64 = 42.0;
 const USAGE_MEMORY_MEBIBYTES: f64 = 64.0;
@@ -541,6 +542,63 @@ fn 실제_테마와_언어_폴더_버튼은_앱데이터_폴더를_만들어_가
         "a folder request the host refuses is not a settings save"
     );
     assert_eq!(platform.revealed.lock().unwrap().len(), 2);
+}
+
+fn catalog_generation(application: &NativeApplication) -> u64 {
+    application
+        .settings_state
+        .settings_views
+        .inspection()
+        .values()
+        .map(|view| view.generation)
+        .max()
+        .unwrap_or_default()
+}
+
+#[test]
+fn 실제_테마_선택_뒤_목록_재조회는_대기_문구_없이_이전_목록을_그리고_새로만들기는_읽은_현재_테마_이름으로_편집기를_연다()
+ {
+    let mut scene = launch();
+    let loading = scene.text("settings.loading");
+    let light = taide_runtime::theme_actions::theme_get(
+        &scene.application().services.state,
+        LIGHT_THEME.into(),
+    )
+    .unwrap()
+    .name;
+    let output = settled(&mut scene, "theme cards", |_, output| {
+        nodes(output, &light).len() == 1
+    });
+    let generation = catalog_generation(scene.application());
+    scene.click(nodes(&output, &light)[0].center());
+    scene.until("refetched theme list", |application, output| {
+        assert!(
+            texts_of(output, &loading).is_empty(),
+            "the theme list refetch keeps Appearance drawn like the original query data"
+        );
+        application.settings_state.resolved_theme.id == LIGHT_THEME
+            && catalog_generation(application) > generation
+            && application
+                .settings_state
+                .settings_views
+                .inspection()
+                .values()
+                .all(|view| view.pending.is_none() && view.catalog.is_some())
+    });
+    let expected = presentation::message(
+        &scene.application().locale,
+        "themeEditor.duplicateNameTemplate",
+        &[("name", &light)],
+    );
+    let create = scene.text("themeEditor.createNew");
+    click_node(&mut scene, &create);
+    scene.until("created draft", |application, _| {
+        application
+            .settings_state
+            .settings_views
+            .preview(egui::ViewportId::ROOT, &application.services.state)
+            .is_some_and(|theme| theme.name == expected)
+    });
 }
 
 struct FixedUsage;

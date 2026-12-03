@@ -929,6 +929,16 @@ fn native_settings_theme는_실제_create_host와_목록갱신_닫힘을_연결�
             .unwrap()
             .id
             .clone();
+        let source = theme_actions::theme_get(&state, settings.theme_id.clone()).unwrap();
+        assert_eq!(
+            views.preview(egui::ViewportId::ROOT, &state).unwrap().name,
+            message(
+                &locale,
+                "themeEditor.duplicateNameTemplate",
+                &[("name", &source.name)]
+            ),
+            "the host names the new theme from its resolved source like the original editor"
+        );
         let save = text_rect(&loaded.1, "Save", false);
         let mut output = frame(
             &mut views,
@@ -967,6 +977,16 @@ fn native_settings_theme는_실제_create_host와_목록갱신_닫힘을_연결�
         .load
         .unwrap();
         assert_ne!(request, stale);
+        assert!(
+            views.inspection()[&owner]
+                .catalog
+                .as_ref()
+                .and_then(|catalog| catalog.themes.as_ref().ok())
+                .is_some_and(
+                    |themes| !themes.is_empty() && themes.iter().all(|theme| theme.id != id)
+                ),
+            "the saved theme refetch keeps the previous list until its reply"
+        );
         assert!(views.accept(&request, request.load(&state)));
         assert!(
             views.inspection()[&owner]
@@ -1422,6 +1442,7 @@ struct Panel {
     accent: Color32,
     views: Views,
     time: f64,
+    theme: taide_model::theme::ResolvedTheme,
 }
 
 impl Panel {
@@ -1442,6 +1463,7 @@ impl Panel {
             accent: color(&theme, "app.accent").unwrap(),
             views: Views::default(),
             time: 0.0,
+            theme,
         };
         let request = panel.step(settings, Vec::new()).0.load.unwrap();
         if let Some(themes) = themes {
@@ -1495,6 +1517,41 @@ impl Panel {
             ),
             _ => panic!("the opened theme editor requests its source theme"),
         }
+    }
+
+    fn opened_draft(&mut self, settings: &Settings) -> (String, Mode, String) {
+        assert!(self.views.inspection()[&self.owner].editor.is_some());
+        let Some(Command::Load(request)) = self.step(settings, Vec::new()).0.themes.pop() else {
+            panic!("the opened theme editor requests its source theme");
+        };
+        let themes = appearance_themes();
+        let resolved = |id: &str| {
+            let summary = themes
+                .iter()
+                .find(|theme| theme.id == id)
+                .expect("the synthetic catalog has the theme");
+            taide_model::theme::ResolvedTheme {
+                id: summary.id.clone(),
+                name: summary.name.clone(),
+                theme_type: summary.theme_type,
+                ..self.theme.clone()
+            }
+        };
+        let source = resolved(request.source_id());
+        let base = if themes
+            .iter()
+            .any(|theme| theme.id == source.id && theme.builtin)
+        {
+            source.clone()
+        } else {
+            resolved(crate::theme_draft::builtin_id(source.theme_type))
+        };
+        let draft = request.resolve(&themes, source, base).unwrap();
+        (
+            request.source_id().to_owned(),
+            request.mode(),
+            draft.current().name.clone(),
+        )
     }
 }
 
@@ -1650,12 +1707,162 @@ fn native_settings_theme_header는_사용자_테마_폴더_열기와_현재_테�
     let (clicked, _) = panel.step(&settings, click(create.center()));
     assert!(clicked.folders.is_empty() && clicked.changes.is_empty());
     assert_eq!(
-        panel.opened_editor(&settings),
+        panel.opened_draft(&settings),
         (
             BUNDLED_THEME.to_owned(),
             Mode::Create,
             panel.duplicate_name(BUNDLED_NAME)
         )
+    );
+}
+
+#[test]
+fn native_settings_theme_header의_새로만들기는_목록_대기와_실패에도_눌려_현재_테마로_편집기를_연다()
+{
+    let settings = Settings {
+        theme_id: BUNDLED_THEME.into(),
+        ..Settings::default()
+    };
+    for themes in [
+        None,
+        Some(Err(AppError::Internal(
+            "synthetic theme list failure".into(),
+        ))),
+    ] {
+        let is_pending = themes.is_none();
+        let mut panel = Panel::open(themes, &settings);
+        let (output, _) = panel.step(&settings, Vec::new());
+        let create = output
+            .traces
+            .iter()
+            .find(|trace| trace.field == "create-theme")
+            .expect("create button trace");
+        assert!(
+            create.enabled,
+            "the original button has no disabled state, pending={is_pending}"
+        );
+        let (clicked, _) = panel.step(&settings, click(create.rect.center()));
+        assert!(clicked.changes.is_empty());
+        assert_eq!(
+            panel.opened_draft(&settings),
+            (
+                BUNDLED_THEME.to_owned(),
+                Mode::Create,
+                panel.duplicate_name(BUNDLED_NAME)
+            ),
+            "pending={is_pending}"
+        );
+    }
+}
+
+#[test]
+fn native_settings_appearance의_첫_목록_실패는_오류_문구_없이_원본처럼_빈_테마_목록과_사용자_테마_없음을_그린다()
+ {
+    let settings = Settings {
+        theme_id: BUNDLED_THEME.into(),
+        ..Settings::default()
+    };
+    let failure = AppError::Internal("synthetic theme list failure".into());
+    let mut panel = Panel::open(Some(Err(failure.clone())), &settings);
+    let (_, drawing) = panel.step(&settings, Vec::new());
+    assert!(
+        text_rects(&drawing, &failure.to_string()).is_empty(),
+        "useQuery leaves `data = []` after a failed first fetch and draws no error"
+    );
+    for key in [
+        "settings.loading",
+        "settings.builtinThemesSection",
+        "settings.bundledThemesSection",
+    ] {
+        assert!(text_rects(&drawing, &panel.text(key)).is_empty(), "{key}");
+    }
+    assert_eq!(
+        text_rects(&drawing, &panel.text("themeEditor.noCustomThemes")).len(),
+        1
+    );
+}
+
+#[test]
+fn native_settings_appearance는_재조회_동안_이전_테마를_그리고_새_응답으로_바꾸며_실패는_이전_목록을_남긴다()
+ {
+    let settings = Settings {
+        theme_id: BUNDLED_THEME.into(),
+        ..Settings::default()
+    };
+    let mut panel = Panel::open(Some(Ok(appearance_themes())), &settings);
+    panel.step(&settings, Vec::new());
+    let loading = panel.text("settings.loading");
+    let added = "Added synthetic";
+    panel.views.observe_theme_revision(1);
+    let (output, drawing) = panel.step(&settings, Vec::new());
+    let request = output.load.expect("a theme revision refetches the catalog");
+    assert!(
+        text_rects(&drawing, &loading).is_empty(),
+        "the refetch does not fold Appearance back to the loading text"
+    );
+    assert_eq!(text_rects(&drawing, BUNDLED_NAME).len(), 1);
+    assert_eq!(
+        text_rects(&drawing, CUSTOM_NAME).len(),
+        2,
+        "the custom card and the custom list row stay during the refetch"
+    );
+    let mut themes = appearance_themes();
+    themes.push(theme_summary(
+        "added-synthetic",
+        added,
+        ThemeType::Dark,
+        false,
+    ));
+    assert!(panel.views.accept(
+        &request,
+        Ok(Catalog {
+            themes: Ok(themes),
+            locales: Ok(Vec::new()),
+        })
+    ));
+    let (_, drawing) = panel.step(&settings, Vec::new());
+    assert_eq!(
+        text_rects(&drawing, added).len(),
+        2,
+        "the reply replaces the list"
+    );
+
+    panel.views.invalidate_catalog();
+    let (output, drawing) = panel.step(&settings, Vec::new());
+    let request = output.load.expect("a catalog invalidation refetches");
+    assert!(text_rects(&drawing, &loading).is_empty());
+    assert_eq!(text_rects(&drawing, added).len(), 2);
+    let failure = "synthetic refetch failure";
+    assert!(panel.views.accept(
+        &request,
+        Ok(Catalog {
+            themes: Err(AppError::Io(failure.into())),
+            locales: Ok(Vec::new()),
+        })
+    ));
+    let (_, drawing) = panel.step(&settings, Vec::new());
+    assert_eq!(
+        text_rects(&drawing, added).len(),
+        2,
+        "a failed refetch keeps the last list like the original query data"
+    );
+    assert!(
+        panel.views.inspection()[&panel.owner]
+            .catalog
+            .as_ref()
+            .unwrap()
+            .themes
+            .as_ref()
+            .is_ok_and(|themes| themes.iter().any(|theme| theme.name == added))
+    );
+
+    panel.views.reset_viewport(egui::ViewportId::ROOT);
+    let (output, drawing) = panel.step(&settings, Vec::new());
+    assert!(output.load.is_some());
+    assert_eq!(
+        text_rects(&drawing, &loading).len(),
+        3,
+        "a reloaded window mounts afresh and waits like the reloaded original"
     );
 }
 
