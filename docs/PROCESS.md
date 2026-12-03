@@ -4,30 +4,34 @@
 
 새 세션은 `docs/HANDOFF.md`를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록: 2026-12-03 세션" 절이 근거입니다.
 
-- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `42abab1b`(게이트 `gate-1203l`: 앱 1732·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과. 루트 workspace fmt·clippy 통과, `cargo test -p taide-runtime` 271 통과, `bun run lint`·`format:check` 통과).
-- 기능표 행 직접 집계: complete 586 / 분모 590(99.3%). 미완료 4행: shell-57(followups-4가 구현 중), terminal-agent-19·preview-14·15(사용자 실기).
-- 사용자 지시(2026-12-03): 실행 중인 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`).
+- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `b71d11ef`(게이트 `gate-1203m`: 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과, `bun run format:check` 통과. 루트 workspace fmt·clippy와 `cargo test -p taide-runtime` 271은 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경 없음). 실행 중인 lane 없음, lane worktree·브랜치·target 모두 회수.
+- 기능표 행 직접 집계: complete 587 / 분모 591(99.3%). 미완료 4행: terminal-agent-19·preview-14·15(사용자 실기), terminal-agent-79(터미널 굵은·기울임 글꼴, 2026-12-03 새 행, 합성 차이와 실기가 남음).
+- 사용자 지시(2026-12-03): 실행 중인 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`). 네 lane을 모두 병합했으므로 여기서 멈췄습니다. 다음 작업은 아래 "그 뒤" 목록과 `docs/HANDOFF.md` 8절입니다.
 
 2026-12-03에 실행한 lane 4개(기준 `ab4cb524`. 지시문 `docs/utils/2026-12-03-native-lanes/<lane>.json`, 작업자 지시문 전문 `prompts/<lane>.md`, 이어가는 방법은 `docs/HANDOFF.md` 3.2절). 19:30경 사용 한도에 닿아 멈췄다가 21:10경 풀린 뒤 이어서 진행:
 
 - [x] structure-a1 `wf_144e2a7b-814` — lane `7d4c6f66`, 병합 `42abab1b`, 리뷰 pass. 31-A1: 루트 `NativeApplication` 필드 110개 → 38개, 편집기 필드 72개를 `domains::editor::State`로 이동(표면 12필드는 `State.surface`). 동작 변화 없음(이동 전후 editor·preview 필터 654 통과, 통합 테스트 19개 대상 133 통과). 절차 7(tick·show 구간 추출)은 하지 않았고 대상 구간을 seams 문서 2.7절에 기록. 병합 충돌은 20 문서 한 줄. QA `2026-12-03-native-lane-structure-a1-editor-state-move.md`
-- [ ] followups-4 `wf_1ce18134-b2b`: shell-57 접기·펼치기, 탭 배치 수치, 미리보기 탭 더블클릭 동작 확인, 터미널 굵은·기울임 글꼴(새 행 등록), 설정 Appearance 재조회, 새 테마 버튼, release에서만 실패하는 검사 1건, UI 검사의 `required-features`
+- [x] followups-4 `wf_1ce18134-b2b` — lane `db1729b2`, 병합 `ade217d2`, 리뷰 차단 1건(허락 범위 밖의 UI `Cargo.toml` 변경) 되돌림. shell-57(탐색기 분리선: 끌어 접기·펼치기, 키보드 조작, 더블클릭 기본 폭)·shell-74(탭 배치 수치, 활성 표시선 2px) complete. 미리보기 탭 더블클릭 고정은 원본에 없어 제거. 터미널 굵은·기울임 글꼴 구현, 새 행 terminal-agent-79는 partial. settings-6(재조회 중 이전 목록 유지, 첫 적재 실패는 빈 목록)·settings-8(새 테마 버튼) 비고 갱신. release에서만 실패하던 경계 검사는 대기 조건을 고쳤고 lane에서는 재현하지 못함. QA `2026-12-03-native-lane-followups-4-shell-terminal.md`, `…-settings-release.md`
 - [x] gate-b5 `wf_8adabd32-eeb` — lane `f1837948`, 병합 `a2133ef5`, 리뷰 차단 1건(새 script 2개가 lane worktree 절대 경로를 씀) 수정됨. 31-B5 판정 partial: parity plan 10절 4~9번째 항목의 검사 근거 표, fork 7개 상류 대조(새 `unsafe` 0), 로그 비노출 검토, 저장 권한 비트 검사 1개. 남은 것은 취약점 DB 대조, rhwp 상류 대조, 권한 거절 실기. QA `2026-12-03-native-gate-b5-security.md`
 - [x] gate-b7 `wf_3440d856-ef1` — lane `58550f6a`, 병합 `2e493a71`, 리뷰 pass. 31-B7 판정 partial(실제 앱 왕복은 사용자 실기, 절차는 QA 6절). 검사 8개(공용 crate 5, 앱 3)와 fixture. 결함 수정: 뷰 상태에 `firstPosition: null`을 써서 Tauri v0.3.0으로 되돌아가면 Monaco가 예외를 내던 문제(`editor-view-state.rs`의 빈 값은 쓰지 않음). QA `2026-12-03-native-gate-b7-data-compat.md`
 - [x] 세 lane(gate-b5, gate-b7, structure-a1) 병합 게이트 `gate-1203l`(`42abab1b`) 통과, 푸시, worktree·브랜치·target 회수
     - 앞선 게이트 `gate-1203k`(gate-b5만 병합한 상태)는 앱 검사 1건 실패(1466 통과, 1 실패). 원인은 설정 글꼴 picker 검사의 대기 조건(열림 확대가 끝나기 직전 프레임에서 높이가 반올림으로 최종 값과 같아짐). 30회 중 1회 재현, 수정 뒤 60회 통과. `9e10a314`, `docs/bug/2026-12-03-font-picker-test-zoom-wait.md`
     - 메인 정리: wry fork의 `.cargo-ok` 삭제(`a6a78997`), `06-decisions.md`의 낡은 Keychain 서비스명 설명 갱신과 미래 version 파일 정책 결정 기록(`e95a70a9`, `docs/acknowledge/2026-12-03-native-future-schema-policy.md`)
-- [ ] followups-4 병합(structure-a1이 먼저 들어갔으므로 편집기 필드 접근 경로를 `editor_state.<필드>`로 맞춤, 기능표 새 행은 손으로), 게이트 `gate-1203m`, 푸시, 회수, 기능표 집계와 이 절 갱신
+- [x] followups-4 병합 게이트 `gate-1203m`(`b71d11ef`) 통과, 푸시, worktree·브랜치·target 회수. 텍스트 충돌 없음. structure-a1이 옮긴 필드를 옛 경로로 쓴 검사 코드 1곳(`application-error-boundary-tests.rs`)이 컴파일 오류로 드러나 `editor_state.editor_keymap_targets`로 고침(`b71d11ef`). 기능표는 자동 병합됐고 머리말·영역 표를 587 / 591로 갱신
+- [x] 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다).
+- [x] 문서 마감: `docs/HANDOFF.md`(진행 중 lane 없음, 미해결 질문 11~14번, 다음 TODO), 체크시트 T절(T-1~T-7), lane 운영 문서 7절, B2 QA의 게이트 표, 인수인계 입구
 
 그 뒤(시작하지 않음. 사용자가 "4개 끝나면 멈춘다"고 정함):
 
 - [ ] clippy-native lane(단독): native clippy 경고 약 300건 정리, 게이트·CI에 clippy 단계. 지시문 `clippy-native.json`의 `base`를 그때의 HEAD로 채워 실행. 결정 `docs/acknowledge/2026-12-03-native-clippy-policy.md`
-- [ ] 31-B2 마무리: 최종 구조에서 병합 게이트와 루트 workspace(fmt·clippy·test) 재실행, `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과 추가
+- [ ] 31-B2 마무리: clippy lane 뒤에 병합 게이트, 루트 workspace `cargo test --workspace` 전체, 앱 release profile의 경계 검사를 다시 실행하고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과 추가(31-A1 이동 뒤의 게이트와 루트 fmt·clippy는 통과함)
+- [ ] 31-B5 남은 부분: 취약점 DB 대조 도구 도입, rhwp 상류 대조(둘 다 사용자 답이 필요, `docs/HANDOFF.md` 6절 11·12번)
+- [ ] 작은 후속(clippy lane 뒤): 보조 창 탐색기의 끌어 접기, 설정 언어 구역의 첫 적재 실패 문구, 테마 복제 이름의 이중 치환, terminal-agent-79의 굵기·기울임 합성, 31-A1 절차 7(편집기 tick·show 구간 추출, 선택)
 - [ ] remote-web-survey lane(조사, 코드 변경 없음) → 사양에 따라 원격 브라우저 클라이언트 구현 lane. 결정 `docs/acknowledge/2026-12-03-native-remote-web-plan.md`
-- [ ] 사용자 실기 결과가 오면: 실패 항목 수정 또는 차이 기록, 실기 3행과 31-B3·B4 판정, 에이전트 명령 표의 남은 6건, 체크시트 S-1·S-2 결과로 preview-23·24 판정
+- [ ] 사용자 실기 결과가 오면: 실패 항목 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건, 체크시트 S-1·S-2 결과로 preview-23·24 판정, T절 결과 반영
 - [ ] 서명·공증(31-B6의 남은 부분): Developer ID 서명, 공증, `release.yml`의 native job. 결정 `docs/acknowledge/2026-12-03-native-release-bundle.md`
 - [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 진입 조건이 채워진 뒤
-- 그때 물을 것: beta를 원격 접속 없이 시작할지(조사 결과와 함께), beta 기간과 대상, GPU 장치 손실 대응 범위, 성능 게이트의 측정 횟수·통계 기준
+- 그때 물을 것: beta를 원격 접속 없이 시작할지(조사 결과와 함께), beta 기간과 대상, GPU 장치 손실 대응 범위, 성능 게이트의 측정 횟수·통계 기준, 취약점 DB 대조 도구 도입, rhwp 상류 대조, UI `Cargo.toml`의 `required-features`(`docs/HANDOFF.md` 6절)
 
 ## 기록: 2026-12-03 세션
 

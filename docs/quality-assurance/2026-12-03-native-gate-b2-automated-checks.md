@@ -16,6 +16,9 @@
 | 2026-12-03 | `70048a0a`(boundary-4 병합) | 앱 1678·inspection 18·UI 922·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0 | `…/logs/gate-1203h` |
 | 2026-12-03 | `37dd29ba`(audit-settings 병합) | 앱 1691·inspection 18·UI 925·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0 | `…/logs/gate-1203i` |
 | 2026-12-03 | `ab4cb524`(audit-terminal·shell·misc, gate-b6 병합) | 앱 1728·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0. 같은 실행에서 `bun run lint`(오류 0)와 `bun run format:check` 통과 | `…/logs/gate-1203j` |
+| 2026-12-03 | `a2133ef5`(gate-b5 병합) | 앱 검사 1건 실패(1466 통과, 1 실패). 설정 글꼴 picker 검사의 대기 조건 결함으로 확정해 수정(`9e10a314`, `docs/bug/2026-12-03-font-picker-test-zoom-wait.md`). 그 밖의 단계는 통과 | `…/logs/gate-1203k` |
+| 2026-12-03 | `42abab1b`(gate-b5·gate-b7·structure-a1 병합) | 앱 1732·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0. 같은 커밋에서 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings` 통과, `cargo test -p taide-runtime` 271 통과, `bun run lint`(오류 0)·`format:check` 통과 | `…/logs/gate-1203l` |
+| 2026-12-03 | `b71d11ef`(followups-4 병합) | 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0. `bun run format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). | `…/logs/gate-1203m` |
 
 처음 세 실행은 lane 4개가 빌드하는 중에 `nice -n 10`으로 돌렸습니다. 병합마다의 게이트 결과를 이 표에 이어서 적습니다.
 
