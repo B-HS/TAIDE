@@ -2,7 +2,7 @@
 
 > 최종 갱신일: 2026-12-03 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `b71d11ef`(게이트 로그 `gate-1203m`). 그 뒤 커밋은 문서뿐입니다.
 > 이 문서는 새 세션의 단일 진입점입니다. 어떤 실행 환경(하네스)에서 이어가든 이 문서와 9절의 문서만 읽으면 됩니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
-> 실행 중인 lane은 없습니다. 2026-12-03에 실행한 lane은 모두 병합됐고 worktree·브랜치·target을 회수했습니다. 사용자가 "4개 끝나면 멈춘다"고 정해 여기서 멈췄습니다. 다음 작업은 8절입니다. 새 lane 시작은 사용자의 명시적인 답을 받은 뒤에 합니다(`docs/acknowledge/2026-12-03-native-session-instructions.md` 3번).
+> 2026-12-03 23:50경 사용자가 다음 lane 시작을 승인해(`docs/acknowledge/2026-12-03-native-session-instructions.md` 4번) lane 2개(clippy-native, remote-web-survey)가 실행 중입니다(3.2절). 병합됐는지는 `docs/PROCESS.md` 맨 위 절과 `git worktree list`로 확인합니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -10,7 +10,7 @@
 2. 실제 상태를 확인합니다. 문서와 다르면 실제 파일을 믿고 문서를 고칩니다.
     - `git status`, `git log --oneline -8`, `git worktree list`, `git branch --list 'lane/*'`
     - `bun docs/utils/2026-11-30-native-matrix-count.ts` (이 문서 기준: complete 587 / 분모 591, 미완료 4행)
-3. `git worktree list`에는 메인 작업 트리만 있어야 합니다. lane worktree가 남아 있으면 이 문서보다 뒤에 시작된 작업이므로 `docs/PROCESS.md` 맨 위 절과 그 worktree의 미커밋 변경을 먼저 봅니다.
+3. `git worktree list`에 lane worktree가 남아 있으면 3.2절의 표대로 그 lane부터 끝냅니다(미커밋 변경이 worktree에 있습니다). 표에 없는 worktree는 이 문서보다 뒤에 시작된 작업이므로 `docs/PROCESS.md` 맨 위 절을 먼저 봅니다.
 4. 남아 있지 않으면 8절의 TODO를 위에서부터 진행합니다.
 5. 코드를 고치기 전에 5절의 규칙을 지킵니다. 사용자가 "멈춰"·"중단"이라고 하면 실행 중인 작업을 멈추고 검증된 것만 커밋합니다.
 
@@ -23,7 +23,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - 최종 목표: 원본 TS 화면·상태·상호작용을 그대로 재현한 native 앱으로 전환하고, 게이트(구조·실기·성능·보안·서명)와 beta를 거친 뒤 TS·Tauri·Monaco·xterm 코드를 제거합니다(`docs/handoff/native-completion/01-product-and-goal.md`, `20-gates-31-33.md`).
 - 현재 마일스톤: 배치 31(구조 정리와 출시 전 게이트)의 자동 부분을 끝내는 것. 기능표(`docs/quality-assurance/2026-10-09-native-function-matrix.md`) 집계는 complete 587 / 분모 591(99.3%)입니다.
 - 미완료 4행: terminal-agent-19·preview-14·preview-15(사용자 실기), terminal-agent-79(터미널 굵은·기울임 글꼴. 2026-12-03에 새로 등록한 행이고 굵은 face가 없는 글꼴의 굵기 합성, fallback 글자의 기울임 합성, 실기 확인이 남음).
-- 사용자 지시(2026-12-03): 결정은 원본 TS를 보고 메인이 정해 자동 진행, 실기는 사용자가 직접, 실행 중이던 lane 4개까지만 하고 멈춤(2026-12-03 밤에 네 lane을 모두 병합하고 멈췄습니다), 문서는 다른 실행 환경에서도 이어갈 수 있게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`).
+- 사용자 지시(2026-12-03): 결정은 원본 TS를 보고 메인이 정해 자동 진행, 실기는 사용자가 직접, 실행 중이던 lane 4개까지만 하고 멈춤(2026-12-03 밤에 네 lane을 모두 병합), 문서는 다른 실행 환경에서도 이어갈 수 있게 유지. 그 뒤 23:50경 다음 lane 시작과 보안 확인용 네트워크 사용을 승인(`docs/acknowledge/2026-12-03-native-session-instructions.md` 2~4번).
 
 ## 3. 완료 / 진행 중 / 미착수
 
@@ -48,9 +48,24 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 마지막 게이트(`b71d11ef`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203m`): 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, remote-web Wasm check와 fmt 5종 통과. 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings`는 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경은 없습니다. `bun run lint`(오류 0)·`format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
 
-### 3.2 진행 중
+### 3.2 진행 중 (2026-12-03 23:50경 시작한 lane 2개, 기준 커밋 `62694902`)
 
-없습니다. 2026-12-03에 실행한 lane 4개(structure-a1, followups-4, gate-b5, gate-b7)는 모두 병합됐고 worktree·브랜치·target을 회수했습니다. 지시문과 작업자 지시문 전문은 기록으로 `docs/utils/2026-12-03-native-lanes/`에 남아 있습니다.
+| lane | 내용 | 지시문 / 작업자 지시문 전문 | Workflow 실행 ID |
+| --- | --- | --- | --- |
+| clippy-native | native crate의 clippy 경고 약 300건을 0으로, 병합 게이트 script와 CI `native` job에 clippy 단계 추가. 묶음 3개(syntax-editor, ui, app-gate) | `docs/utils/2026-12-03-native-lanes/clippy-native.json` / `prompts/clippy-native.md` | `wf_5c268a7f-2d2` |
+| remote-web-survey | 원격 브라우저 클라이언트를 완성하는 데 남은 일의 사양 문서(`docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`). 코드 변경 없음 | `remote-web-survey.json` / `prompts/remote-web-survey.md` | `wf_f0e6c614-f87` |
+
+- worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`입니다.
+- 이어가는 방법:
+    1. worktree가 남아 있으면 `git -C <worktree> status --short`로 미커밋 변경과 `docs/quality-assurance/2026-12-03-native-lane-<lane>-*.md`(작업자가 쓴 QA)를 봅니다.
+    2. 같은 Claude Code 세션이면 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-03-native-lanes/target/<lane>.js", resumeFromRunId: "<실행 ID>"})`로 재개합니다. `target/`은 git 무시라 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-03-native-lanes/<lane>.json docs/utils/2026-12-03-native-lanes/target/<lane>.js`로 다시 만듭니다(같은 내용이 나옵니다).
+    3. 다른 실행 환경이면 `prompts/<lane>.md`의 단계를 순서대로 실행합니다. QA 문서가 이미 있는 묶음은 끝난 것이므로 그다음 단계부터 합니다. 리뷰를 건너뛰지 않습니다.
+    4. 끝나면 `docs/memory/2026-10-28-native-lane-operations.md` 8.3절대로 lane 브랜치 커밋 → `--no-ff` 병합 → `cargo check --all-targets` → 병합 게이트(다음 로그 디렉터리 `gate-1204a`) → 푸시 → 회수를 합니다.
+- 병합할 때 주의:
+    - clippy-native는 게이트 script(`docs/utils/2026-11-03-native-merge-gate.sh`)와 `.github/workflows/ci.yml`을 고칩니다. 병합 뒤 게이트에 `clippy-<crate>` 단계가 생기므로 그 단계의 종료 코드도 확인합니다.
+    - remote-web-survey는 문서 하나만 만듭니다. 병합 뒤 사양의 규모를 사용자에게 보고하고 6절 1번(beta를 원격 접속 없이 시작할지)을 묻습니다.
+- 그다음 순서(사용자 승인 범위): clippy-native 병합 뒤 followups-5(`followups-5.json`), 그 병합 뒤 gate-b4(`gate-b4.json`). 두 지시문의 `base`는 시작할 때의 HEAD로 채웁니다.
+- 메인이 함께 하는 일(사용자 승인): `cargo install cargo-audit --locked` 뒤 lockfile 8개의 취약점 DB 대조, rhwp 상류 소스를 받아 fork와 대조. 결과는 `docs/quality-assurance/2026-12-03-native-gate-b5-security.md`에 더합니다.
 
 새 lane을 시작하는 방법은 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다. 요약:
 
