@@ -1,8 +1,8 @@
 # HANDOFF — 2026-12-03 세션 스냅샷
 
-> 최종 갱신일: 2026-12-03 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `ab4cb524`(게이트 로그 `gate-1203j`). 그 뒤 커밋은 문서와 lane 지시문뿐입니다.
+> 최종 갱신일: 2026-12-03 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `42abab1b`(게이트 로그 `gate-1203l`).
 > 이 문서는 새 세션의 단일 진입점입니다. 어떤 실행 환경(하네스)에서 이어가든 이 문서와 9절의 문서만 읽으면 됩니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
-> 3.2절의 lane 4개는 이 문서를 쓰는 시점에 실행 중이었습니다. 병합됐는지는 `docs/PROCESS.md` 맨 위 절과 `git worktree list`로 확인합니다(0절).
+> 3.2절의 lane 1개(followups-4)는 이 문서를 쓰는 시점에 실행 중이었습니다. 같은 날 실행한 나머지 3개는 병합됐습니다. 병합됐는지는 `docs/PROCESS.md` 맨 위 절과 `git worktree list`로 확인합니다(0절).
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -40,31 +40,29 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 31-B2 (대부분) | TS 검사 5종 통과, 루트 workspace fmt·clippy·test 통과(clippy 5건과 옛 위치를 읽던 검사 3건 수정), remote-web 검사 실패 1건과 native clippy 오류 등급 12건 수정 | `78348b3d`, `493ce084`, `660dbed4` | `…-native-gate-b2-automated-checks.md`, `…-native-lane-followups-3-b2-failures.md` |
 | 31-B6 (로컬 조립) | `bun scripts/package-native.ts`: release 빌드 → `TAIDE.app` 조립 → ad-hoc 서명 → 검증. release 프로필(panic unwind), entitlement allow-jit | `ab4cb524` | `…-native-gate-b6-local-bundle.md`, `docs/acknowledge/2026-12-03-native-release-bundle.md` |
 | 제품 결함 수정 | hot-exit mirror 목록·정리가 쓰는 중인 임시 파일을 읽어 실패하던 문제(공용 crate) | `554d7e26` | `docs/bug/2026-12-03-hot-exit-mirror-temp-sibling.md` |
+| 31-A1 | 루트 `NativeApplication` 필드 110개 → 38개. 편집기 필드 72개를 `domains::editor::State`로 이동(동작 변화 없음, 이동 전후 editor·preview 필터 654 통과로 같음). 절차 7(tick·show 구간 추출)은 하지 않았고 대상 구간은 seams 문서 2.7절에 있음 | `42abab1b` | `…-native-lane-structure-a1-editor-state-move.md`, `docs/research/2026-10-28-native-lane-seams.md` 2.7절 |
+| 31-B5 (자동 부분) | parity plan 10절 4~9번째 항목의 검사 근거 표, fork 7개 상류 대조(새 `unsafe` 0), 로그 비노출 검토, 저장 권한 비트 검사 1개. 판정 partial(취약점 DB 대조, rhwp 상류 대조, 권한 거절 실기가 남음) | `a2133ef5` | `…-native-gate-b5-security.md` |
+| 31-B7 (자동 부분) | 데이터·rollback 호환 검사(공용 crate 5개, 앱 3개)와 fixture. 뷰 상태에 `firstPosition: null`을 써서 Tauri로 되돌아가면 예외가 나던 결함 수정. 판정 partial(실제 앱 왕복은 실기) | `2e493a71` | `…-native-gate-b7-data-compat.md`, `docs/acknowledge/2026-12-03-native-future-schema-policy.md` |
+| 검사 결함 수정 | 설정 글꼴 picker 검사가 열림 확대가 끝나기 직전 프레임에서 드물게 실패하던 대기 조건 | `9e10a314` | `docs/bug/2026-12-03-font-picker-test-zoom-wait.md` |
 
-마지막 게이트(`ab4cb524`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203j`): 앱 1728·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과, `bun run lint`·`format:check` 통과.
+마지막 게이트(`42abab1b`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203l`): 앱 1732·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과. 같은 커밋에서 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings` 통과, `cargo test -p taide-runtime` 271 통과, `bun run lint`(오류 0)·`format:check` 통과.
 
-### 3.2 진행 중 (이 문서를 쓰는 시점에 실행 중이던 lane 4개, 기준 커밋 `ab4cb524`)
+### 3.2 진행 중 (이 문서를 쓰는 시점에 실행 중이던 lane 1개, 기준 커밋 `ab4cb524`)
 
 | lane | 내용 | 지시문 / 작업자 지시문 전문 | Workflow 실행 ID |
 | --- | --- | --- | --- |
-| structure-a1 | 31-A1: 루트 `NativeApplication`의 편집기 소유 필드를 `domains/editor.rs`의 `State`로 이동(동작 변화 없음) | `docs/utils/2026-12-03-native-lanes/structure-a1.json` / `prompts/structure-a1.md` | `wf_144e2a7b-814` |
-| followups-4 | shell-57 접기·펼치기, 탭 배치 수치, 미리보기 탭 더블클릭 동작 확인, 터미널 굵은·기울임 글꼴(새 행 등록), 설정 Appearance 재조회 깜빡임, 새 테마 버튼, release에서만 실패하는 검사 1건, UI 검사의 `required-features` | `followups-4.json` / `prompts/followups-4.md` | `wf_1ce18134-b2b` |
-| gate-b5 | 31-B5 보안: 항목별 검사 근거, 로그 비노출, fork의 unsafe 재확인 | `gate-b5.json` / `prompts/gate-b5.md` | `wf_8adabd32-eeb` |
-| gate-b7 | 31-B7 데이터·rollback 호환의 자동 검사 | `gate-b7.json` / `prompts/gate-b7.md` | `wf_3440d856-ef1` |
+| followups-4 | shell-57 접기·펼치기, 탭 배치 수치, 미리보기 탭 더블클릭 동작 확인, 터미널 굵은·기울임 글꼴(새 행 등록), 설정 Appearance 재조회 깜빡임, 새 테마 버튼, release에서만 실패하는 검사 1건, UI 검사의 `required-features` | `docs/utils/2026-12-03-native-lanes/followups-4.json` / `prompts/followups-4.md` | `wf_1ce18134-b2b` |
 
-- worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`입니다.
+- worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/followups-4`(브랜치 `lane/followups-4`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/followups-4`입니다.
 - 이어가는 방법:
-    1. worktree가 남아 있으면 `git -C <worktree> status --short`로 미커밋 변경과 `docs/quality-assurance/2026-12-03-native-lane-<lane>-*.md`(작업자가 쓴 QA)를 봅니다.
-    2. 같은 Claude Code 세션이면 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-03-native-lanes/target/<lane>.js", resumeFromRunId: "<실행 ID>"})`로 재개합니다. `target/`은 git 무시라 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-03-native-lanes/<lane>.json docs/utils/2026-12-03-native-lanes/target/<lane>.js`로 다시 만듭니다(같은 내용이 나옵니다).
-    3. 다른 실행 환경이면 `prompts/<lane>.md`의 단계를 순서대로 실행합니다. QA 문서가 이미 있는 묶음은 끝난 것이므로 그다음 단계부터 합니다. 리뷰를 건너뛰지 않습니다.
-    4. 끝나면 `docs/memory/2026-10-28-native-lane-operations.md` 8.3절대로 lane 브랜치 커밋 → `--no-ff` 병합 → 게이트 → 푸시 → 회수를 합니다.
-- 갱신(2026-12-03 19:30경, 사용 한도 도달로 중단): gate-b5만 끝났습니다. 나머지 세 lane(structure-a1, followups-4, gate-b7)은 실행 중이었고 한도가 풀리면 중단된 단계부터 다시 돕니다.
-    - gate-b5: 리뷰 차단 1건(새 script 2개가 lane worktree 절대 경로를 씀) 수정됨, 31-B5 판정은 partial. lane 커밋 `f1837948`, 메인 로컬 병합 `a2133ef5`. **병합 게이트를 아직 돌리지 않았고 푸시하지 않았습니다.** 로컬 브랜치가 원격보다 앞서 있습니다.
-    - 다음 행동: `bash docs/utils/2026-11-03-native-merge-gate.sh /Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203k` 통과 → 푸시 → gate-b5 worktree·브랜치·target 회수. 나머지 lane을 먼저 병합한 뒤 한 번에 돌려도 됩니다.
-    - gate-b5가 메인 몫으로 남긴 것: `docs/handoff/native-completion/06-decisions.md` 86행의 낡은 Keychain 서비스명 설명 정리(제품 실행은 `net.gumyo.taide`), `native/vendor/wry-preview/.cargo-ok`(빌드에 쓰이지 않는 registry 표식) 삭제 여부.
-    - gate-b5가 사용자 결정으로 올린 것: `cargo audit`·`cargo deny` 도입(도구 설치와 네트워크 필요), rhwp 상류 대조(네트워크로 상류 소스 필요)와 그때 `character_set.rs`의 `static mut` 지연 초기화를 `OnceLock`으로 바꿀지. 기록 `docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 10절.
-- 네 lane이 서로 겹칠 수 있는 곳: structure-a1은 `application.rs`와 `domains/*.rs`의 `self.editor_*` 접근 경로와 편집기 검사 파일의 `application.<필드>`를 일괄로 바꿉니다. 다른 lane이 같은 줄 근처를 고쳤으면 병합 때 접근 경로만 새 형태(`editor_state.<필드>`)로 맞춥니다. 권장 병합 순서는 gate-b7 → gate-b5 → followups-4 → structure-a1입니다(넓게 바꾸는 것을 마지막에).
-
+    1. worktree가 남아 있으면 `git -C <worktree> status --short`로 미커밋 변경과 `docs/quality-assurance/2026-12-03-native-lane-followups-4-*.md`(작업자가 쓴 QA)를 봅니다.
+    2. 같은 Claude Code 세션이면 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-03-native-lanes/target/followups-4.js", resumeFromRunId: "wf_1ce18134-b2b"})`로 재개합니다. `target/`은 git 무시라 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-03-native-lanes/followups-4.json docs/utils/2026-12-03-native-lanes/target/followups-4.js`로 다시 만듭니다(같은 내용이 나옵니다).
+    3. 다른 실행 환경이면 `prompts/followups-4.md`의 단계를 순서대로 실행합니다. QA 문서가 이미 있는 묶음은 끝난 것이므로 그다음 단계부터 합니다. 리뷰를 건너뛰지 않습니다.
+    4. 끝나면 `docs/memory/2026-10-28-native-lane-operations.md` 8.3절대로 lane 브랜치 커밋 → `--no-ff` 병합 → 게이트(다음 로그 디렉터리 `gate-1203m`) → 푸시 → 회수를 합니다.
+- 병합할 때 주의(2026-12-03 갱신):
+    - structure-a1이 먼저 병합됐습니다. followups-4가 `domains/shell.rs`·`domains/settings.rs`와 검사 파일에서 편집기 필드를 `self.<필드>`·`application.<필드>`로 쓴 줄은 `self.editor_state.<필드>`(편집기 표면 12필드는 `editor_state.surface.<필드>`)로 맞춥니다. 어느 필드가 옮겨졌는지는 structure-a1 QA 문서 3.4절 표에 있고, 컴파일 오류로 바로 드러납니다.
+    - 기능표는 `bun docs/utils/2026-12-03-native-matrix-merge.ts lane/followups-4 ab4cb524`로 lane이 바꾼 행만 가져옵니다. lane이 새 행(터미널 굵은·기울임 글꼴)을 더했으면 이 script가 멈추므로 그 행은 손으로 옮기고 머리말의 분모를 고칩니다.
+    - `scripts/`·TS를 바꿨으면 `bun run lint`·`bun run format:check`, `crates/`를 바꿨으면 루트 workspace fmt·clippy·test를 함께 돌립니다.
 ### 3.3 미착수
 
 | 항목 | 다음 한 줄 |

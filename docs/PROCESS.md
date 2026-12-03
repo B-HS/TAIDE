@@ -4,17 +4,20 @@
 
 새 세션은 `docs/HANDOFF.md`를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록: 2026-12-03 세션" 절이 근거입니다.
 
-- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `ab4cb524`(게이트 `gate-1203j`: 앱 1728·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과, `bun run lint`·`format:check` 통과).
+- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `42abab1b`(게이트 `gate-1203l`: 앱 1732·inspection 18·UI 943·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, remote-web Wasm check와 fmt 5종 통과. 루트 workspace fmt·clippy 통과, `cargo test -p taide-runtime` 271 통과, `bun run lint`·`format:check` 통과).
 - 기능표 행 직접 집계: complete 586 / 분모 590(99.3%). 미완료 4행: shell-57(followups-4가 구현 중), terminal-agent-19·preview-14·15(사용자 실기).
 - 사용자 지시(2026-12-03): 실행 중인 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`).
 
-진행 중(기준 `ab4cb524`, 2026-12-03 실행, lane 4개 동시. 지시문 `docs/utils/2026-12-03-native-lanes/<lane>.json`, 작업자 지시문 전문 `prompts/<lane>.md`, 이어가는 방법은 `docs/HANDOFF.md` 3.2절):
+2026-12-03에 실행한 lane 4개(기준 `ab4cb524`. 지시문 `docs/utils/2026-12-03-native-lanes/<lane>.json`, 작업자 지시문 전문 `prompts/<lane>.md`, 이어가는 방법은 `docs/HANDOFF.md` 3.2절). 19:30경 사용 한도에 닿아 멈췄다가 21:10경 풀린 뒤 이어서 진행:
 
-- [ ] structure-a1 `wf_144e2a7b-814`: 31-A1 편집기 상태 필드를 `domains/editor.rs`의 `State`로 이동(동작 변화 없음)
+- [x] structure-a1 `wf_144e2a7b-814` — lane `7d4c6f66`, 병합 `42abab1b`, 리뷰 pass. 31-A1: 루트 `NativeApplication` 필드 110개 → 38개, 편집기 필드 72개를 `domains::editor::State`로 이동(표면 12필드는 `State.surface`). 동작 변화 없음(이동 전후 editor·preview 필터 654 통과, 통합 테스트 19개 대상 133 통과). 절차 7(tick·show 구간 추출)은 하지 않았고 대상 구간을 seams 문서 2.7절에 기록. 병합 충돌은 20 문서 한 줄. QA `2026-12-03-native-lane-structure-a1-editor-state-move.md`
 - [ ] followups-4 `wf_1ce18134-b2b`: shell-57 접기·펼치기, 탭 배치 수치, 미리보기 탭 더블클릭 동작 확인, 터미널 굵은·기울임 글꼴(새 행 등록), 설정 Appearance 재조회, 새 테마 버튼, release에서만 실패하는 검사 1건, UI 검사의 `required-features`
-- [ ] gate-b5 `wf_8adabd32-eeb`: 31-B5 보안(항목별 검사 근거, 로그 비노출, fork의 unsafe 재확인) — lane 완료(리뷰 차단 1건 수정됨, 31-B5 partial), lane 커밋 `f1837948`, 메인 로컬 병합 `a2133ef5`. 병합 게이트와 푸시가 남음(2026-12-03 19:30경 사용 한도 도달로 중단, 자세한 것은 `docs/HANDOFF.md` 3.2절 갱신 줄)
-- [ ] gate-b7 `wf_3440d856-ef1`: 31-B7 데이터·rollback 호환의 자동 검사
-- [ ] 네 lane 병합(권장 순서 gate-b7 → gate-b5 → followups-4 → structure-a1), 게이트, 푸시, worktree 회수, 기능표 집계와 이 절 갱신
+- [x] gate-b5 `wf_8adabd32-eeb` — lane `f1837948`, 병합 `a2133ef5`, 리뷰 차단 1건(새 script 2개가 lane worktree 절대 경로를 씀) 수정됨. 31-B5 판정 partial: parity plan 10절 4~9번째 항목의 검사 근거 표, fork 7개 상류 대조(새 `unsafe` 0), 로그 비노출 검토, 저장 권한 비트 검사 1개. 남은 것은 취약점 DB 대조, rhwp 상류 대조, 권한 거절 실기. QA `2026-12-03-native-gate-b5-security.md`
+- [x] gate-b7 `wf_3440d856-ef1` — lane `58550f6a`, 병합 `2e493a71`, 리뷰 pass. 31-B7 판정 partial(실제 앱 왕복은 사용자 실기, 절차는 QA 6절). 검사 8개(공용 crate 5, 앱 3)와 fixture. 결함 수정: 뷰 상태에 `firstPosition: null`을 써서 Tauri v0.3.0으로 되돌아가면 Monaco가 예외를 내던 문제(`editor-view-state.rs`의 빈 값은 쓰지 않음). QA `2026-12-03-native-gate-b7-data-compat.md`
+- [x] 세 lane(gate-b5, gate-b7, structure-a1) 병합 게이트 `gate-1203l`(`42abab1b`) 통과, 푸시, worktree·브랜치·target 회수
+    - 앞선 게이트 `gate-1203k`(gate-b5만 병합한 상태)는 앱 검사 1건 실패(1466 통과, 1 실패). 원인은 설정 글꼴 picker 검사의 대기 조건(열림 확대가 끝나기 직전 프레임에서 높이가 반올림으로 최종 값과 같아짐). 30회 중 1회 재현, 수정 뒤 60회 통과. `9e10a314`, `docs/bug/2026-12-03-font-picker-test-zoom-wait.md`
+    - 메인 정리: wry fork의 `.cargo-ok` 삭제(`a6a78997`), `06-decisions.md`의 낡은 Keychain 서비스명 설명 갱신과 미래 version 파일 정책 결정 기록(`e95a70a9`, `docs/acknowledge/2026-12-03-native-future-schema-policy.md`)
+- [ ] followups-4 병합(structure-a1이 먼저 들어갔으므로 편집기 필드 접근 경로를 `editor_state.<필드>`로 맞춤, 기능표 새 행은 손으로), 게이트 `gate-1203m`, 푸시, 회수, 기능표 집계와 이 절 갱신
 
 그 뒤(시작하지 않음. 사용자가 "4개 끝나면 멈춘다"고 정함):
 
