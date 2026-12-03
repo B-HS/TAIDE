@@ -161,3 +161,12 @@ structure-a1(31-A1), followups-4, gate-b5, gate-b7이 모두 병합된 구조에
 - gate-b6 lane에서 release 2 스레드 실행이 2회 중 2회 실패했던 검사는 followups-4가 대기 조건을 고친 뒤 부하가 있는 조건에서도 실패하지 않았습니다(33회). 원인을 직접 재현한 것은 아니므로 "수정 뒤 재발 없음"까지가 확인된 범위입니다.
 - 이 실행으로 8절 2번(최종 구조에서의 재실행) 가운데 clippy-native lane과 무관한 부분이 닫혔습니다. clippy-native lane은 native crate, 게이트 script, CI 설정만 바꾸므로 루트 workspace 결과는 그 lane 뒤에도 유효합니다.
 - 31-B2에서 남은 것: native crate의 clippy 경고 정리와 게이트·CI 편입(clippy-native lane), 그 lane 병합 뒤의 병합 게이트 한 번, 8절 1번(앱 `cargo check --all-targets` 경고 목록 대조, 같은 lane에서 닫힘), CI `native` job의 첫 실행 확인(`dev`·`main` push 때만 돎).
+
+## 11. clippy-native lane 병합 뒤 (2026-12-04, 커밋 `9a10c051`)
+
+clippy-native lane 병합(`b22c58fc`) 뒤 메인 게이트를 실행했습니다. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204a`, `gate-1204b`입니다.
+
+- 첫 실행 `gate-1204a`는 21단계 중 20단계가 0이었고 `app 101`이었습니다. 앱 lib 1475 통과·2 실패입니다. 실패는 `application::search_panel_tests::실제_app_보조_창_검색_보기의_일치는_그_창의_pane에_preview로_열린다`(`phase=auxiliary results`, 10초 `step_until` 대기)와 `application::startup_tests::actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane과_reveal을_소비한다`(F4 이동 10초 대기, `session=None`)입니다. 둘 다 과거 QA에 부하 시 시간 초과로 기록된 검사입니다.
+- 재현 확인: 같은 앱 전체 검사 명령(`--test-threads=4`) 재실행은 1477 통과·0 실패(108.2초). 두 검사를 `--exact --test-threads=1`로 각 30회 실행해 모두 통과했습니다. 결정적 회귀 증거는 없습니다.
+- 새 게이트 `gate-1204b`: exit 0, 21단계 모두 0. 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481 통과, clippy 7단계(`clippy-app`, `clippy-app-inspection`, `clippy-ui`, `clippy-editor`, `clippy-syntax`, `clippy-terminal`, `clippy-retained`)와 fmt 5단계 통과. `bun run lint` 오류 0, `format:check` 통과.
+- 31-B2에서 남은 것은 CI `native` job 첫 실행 확인(`dev`·`main` push/PR 때)뿐입니다. 위 두 앱 검사는 테스트 부채로 남깁니다: 전체 앱 검사를 `--test-threads=4`로 돌릴 때 10초 대기 안에 상태에 도달하지 못하면 실패하며, 다시 실패하면 대기 조건·실행 방식(스레드 수)을 검토합니다.

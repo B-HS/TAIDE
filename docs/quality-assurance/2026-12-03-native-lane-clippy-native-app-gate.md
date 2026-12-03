@@ -211,4 +211,9 @@
 | `grep -c "clippy-native lane" …/20-gates-31-33.md` | 1(갱신 줄 하나로 합쳐짐) |
 
 - cargo 검사는 다시 실행하지 않았습니다. 코드·Cargo 파일이 7절 실행 때와 같고 문서만 바뀌었기 때문입니다.
-</content>
+
+## 10. 메인 병합 뒤 (2026-12-04)
+
+- 병합 게이트 `gate-1204b`: 21단계 모두 0(앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, clippy 7단계와 fmt 5단계 포함). 필터 없는 앱 전체 1477 통과. `bun run lint` 오류 0, `format:check` 통과.
+- 첫 실행 `gate-1204a`는 앱 검사 2건(`search_panel_tests` 보조 창 검색, `startup_tests` F4 아웃라인 이동)이 10초 대기 시간 초과로 `app 101`(나머지 20단계 0). 같은 앱 전체 재실행 1477 통과, 두 검사 단독 각 30회 통과로 재현되지 않았습니다. 테스트 부채로 B2 QA 11절에 적었습니다.
+- 남은 것은 CI `native` job 첫 실행 확인뿐입니다.

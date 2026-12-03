@@ -1,9 +1,9 @@
-# HANDOFF — 2026-12-04 스냅샷 (2026-12-03 세션에서 이어짐)
+# HANDOFF — 2026-12-04 스냅샷 (clippy-native 마감)
 
-> 최종 갱신일: 2026-12-04 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `e34df1ba`(lockfile patch 갱신, 게이트 로그 `gate-1203o`). 그 뒤 커밋은 문서뿐입니다.
+> 최종 갱신일: 2026-12-04 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `9a10c051`(병합 `b22c58fc`, 게이트 로그 `gate-1204b`). 그 뒤 커밋은 문서뿐입니다.
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"(역할, 모델 선택 기준, lane 절차, 결과를 받아들이는 기준, 지시문 쓰는 법)는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
-> 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". 실행 중인 clippy-native lane만 끝내 병합하고 멈춥니다. followups-5, gate-b4, 원격 클라이언트 lane은 지시문만 준비돼 있고 시작하지 않았습니다. clippy-native는 2026-12-04 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했습니다(3.2절). 병합됐는지는 `docs/PROCESS.md` 맨 위 절과 `git worktree list`로 확인합니다.
-> 중단 시점(2026-12-04 04:25경, 사용 한도 도달): clippy-native lane은 리뷰 pass 뒤 메인에 로컬 병합까지 끝났습니다(lane 커밋 `9a10c051`, 병합 `b22c58fc`, 충돌 없음, 앱·UI `cargo check --all-targets` 통과). **병합 게이트 `gate-1204a`가 실행 중이었고 결과를 확인하지 못했습니다. 푸시하지 않았고 worktree·브랜치·target도 회수하지 않았습니다.** 로컬 브랜치가 원격보다 앞서 있습니다. 다음 한 걸음: `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204a.out`의 단계별 줄(clippy 단계 7개 포함)이 모두 0인지 확인하고, 끝나지 않았거나 없으면 `bash docs/utils/2026-11-03-native-merge-gate.sh /Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204a`를 다시 실행 → 통과하면 `bun run lint`·`bun run format:check` → 푸시 → `git worktree remove /Users/hyunseokbyun/development/TAIDE-lanes/clippy-native`, `git branch -d lane/clippy-native`, `cargo clean --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/clippy-native` → 이 문서 3.2절을 "진행 중인 lane 없음"으로, 8절 1번을 followups-5로 고칩니다. 그 뒤에는 멈춥니다(사용자 지시 "이번 lane까지만", `/goal`도 해제됨). 새 lane은 사용자 확인 뒤 시작합니다.
+> 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". clippy-native lane만 끝내 병합하고 멈췄습니다. followups-5, gate-b4, 원격 클라이언트 lane은 지시문만 준비돼 있고 시작하지 않았습니다. clippy-native는 2026-12-04 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했고, 이번 세션에서 게이트·푸시·회수까지 마쳤습니다(3.2절).
+> 마감 시점(2026-12-04): clippy-native lane은 리뷰 pass 뒤 병합(`9a10c051`, 병합 `b22c58fc`)했고, 첫 게이트 `gate-1204a`는 앱 검사 2건이 부하로 시간 초과해 `app 101`이었습니다(나머지 20단계 0). 같은 앱 전체 검사 재실행 1477 통과, 두 검사 단독 30회씩 통과로 재현되지 않아 `gate-1204b`를 새로 실행해 21단계 모두 0으로 통과했습니다. 푸시(`b85dc3c3..ea2dc612`)와 회수(worktree·브랜치·target 26.4GiB)를 마쳤고 진행 중인 lane은 없습니다. 다음은 followups-5이며 사용자 확인 뒤 시작합니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -48,26 +48,13 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | followups-4 | shell-57(탐색기 분리선: 끌어 접기·펼치기, 키보드 조작, 더블클릭 기본 폭)·shell-74(탭 배치 수치, 활성 표시선 2px) complete. 미리보기 탭 더블클릭 고정은 원본에 없어 제거. 터미널 굵은·기울임 글꼴 구현과 새 행 terminal-agent-79(partial). 설정 테마 재조회 중 이전 목록 유지, 새 테마 버튼. release에서만 실패하던 경계 검사의 대기 조건 수정 | `ade217d2`, 뒤따른 경로 수정 `b71d11ef` | `…-native-lane-followups-4-shell-terminal.md`, `…-native-lane-followups-4-settings-release.md` |
 | remote-web-survey | 원격 브라우저 클라이언트를 완성하는 데 남은 일의 사양 문서. 허용 명령 177개 중 remote-web이 부르는 것은 43개, 남은 일은 lane 9개·묶음 30개, 결정 11개(D1~D11) | `df516fff` | `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`, `docs/acknowledge/2026-12-04-native-remote-web-decisions.md` |
 | 31-B5 보안 확인과 lockfile 갱신 | 취약점 DB 대조(고유 advisory 31건), rhwp 상류 대조, TLS 쪽 advisory를 닫는 lockfile patch 갱신(31건 → 13건, 남은 것은 해당 없음 분류) | `e34df1ba` | `…-native-gate-b5-security.md` 13·14절 |
+| clippy-native (31-B2) | native 여섯 crate의 clippy 경고 0(`-D warnings`, 설정 완화 없음), 게이트 script에 `clippy-<crate>` 7단계, CI `native` job에 clippy component. 앱 128건·UI 112건 등을 정리. 리뷰 pass, 병합 뒤 게이트 `gate-1204b` 통과 | `9a10c051`, 병합 `b22c58fc` | `docs/quality-assurance/2026-12-03-native-lane-clippy-native-syntax-editor.md`, `…-ui.md`, `…-app-gate.md` |
 
-마지막 게이트(`b71d11ef`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203m`): 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, remote-web Wasm check와 fmt 5종 통과. 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings`는 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경은 없습니다. `bun run lint`(오류 0)·`format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
+마지막 게이트(`9a10c051`, 병합 `b22c58fc`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204b`): 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, clippy 7단계와 fmt 5단계, remote-web Wasm check 통과. 같은 앱 전체 검사 1477 통과. 첫 실행 `gate-1204a`는 앱 검사 2건이 시간 초과로 실패했고 재현되지 않았습니다(3.2절). 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings`는 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경은 없습니다. `bun run lint`(오류 0)·`format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
 
-### 3.2 진행 중 (clippy-native lane 1개, 기준 커밋 `62694902`, 주간 한도로 멈춤)
+### 3.2 진행 중
 
-| lane | 내용 | 지시문 / 작업자 지시문 전문 | Workflow 실행 ID |
-| --- | --- | --- | --- |
-| clippy-native | native crate의 clippy 경고를 0으로, 병합 게이트 script와 CI `native` job에 clippy 단계 추가. 묶음 3개(syntax-editor, ui, app-gate) | `docs/utils/2026-12-03-native-lanes/clippy-native.json` / `prompts/clippy-native.md` | `wf_5c268a7f-2d2` |
-
-- worktree `/Users/hyunseokbyun/development/TAIDE-lanes/clippy-native`(브랜치 `lane/clippy-native`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/clippy-native`. 변경 124파일이 미커밋으로 남아 있습니다(editor 53, ui 58, syntax 3, app 5, docs 5).
-- 멈춘 시점의 상태(2026-12-04, 메인이 worktree에서 직접 실행해 확인. 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/clippy-native-state`):
-    - 묶음 1(syntax-editor): 끝남. QA `docs/quality-assurance/2026-12-03-native-lane-clippy-native-syntax-editor.md`(worktree 안). syntax clippy `-D warnings` 통과. editor는 `tests/document-symbols.rs`의 lsp-types deprecated 필드 2건만 남아 종료 코드 101입니다. 닫으려면 editor `Cargo.toml`에 `[dev-dependencies] serde_json`(lock에 이미 있는 버전)을 더해야 해서 허락 항목(P22)으로 올라와 있습니다(6절 15번).
-    - 묶음 2(ui): 작업자가 도중에 끊겼습니다. 코드는 UI clippy `--all-targets --features native-host,inspection -- -D warnings`가 종료 코드 0이고, UI 검사는 913 통과·1 실패(worktree에 node_modules가 없어 실패하는 snippet 대조 검사, 고치기 전과 같음), remote-web Wasm check 통과, remote-web inspection 53 통과, 앱 `cargo check --all-targets` 통과입니다. QA 문서 `…-clippy-native-ui.md`는 "절반 지점 초안"에서 멈춰 있어 다시 써야 합니다.
-    - 묶음 3(app-gate)과 리뷰·수정: 시작하지 않았습니다.
-- 이어가는 방법:
-    1. 같은 Claude Code 세션이면 한도가 풀린 뒤 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-03-native-lanes/target/clippy-native.js", resumeFromRunId: "wf_5c268a7f-2d2"})`. 묶음 1은 저장된 결과를 쓰고 묶음 2부터 다시 실행됩니다. 묶음 2의 작업자는 worktree에 남은 변경을 그대로 두고 이어서 합니다(지시문에 그 규칙이 있습니다). `target/`이 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-03-native-lanes/clippy-native.json docs/utils/2026-12-03-native-lanes/target/clippy-native.js`로 다시 만듭니다.
-    2. 다른 실행 환경이면 `prompts/clippy-native.md`의 두 번째 단계(ui 묶음)부터 실행합니다. 작업자에게 "worktree에 이전 작업자의 미커밋 변경이 있고 UI clippy는 이미 통과한다. 변경을 검토해 이어서 하고 QA 문서를 완성하라"는 사실을 함께 줍니다. 그 뒤 app-gate 묶음, 리뷰(다른 모델), 수정 순서입니다. 리뷰를 건너뛰지 않습니다.
-    3. 끝나면 lane 브랜치 커밋 → `--no-ff` 병합 → `cargo check --all-targets` → 병합 게이트(다음 로그 디렉터리 `gate-1204a`) → 푸시 → 회수. 병합 뒤 게이트에 `clippy-<crate>` 단계가 생기므로 그 종료 코드도 확인합니다.
-    4. 메인의 lockfile patch 갱신(`e34df1ba`)은 이 lane의 기준 커밋보다 뒤입니다. lane은 lockfile을 바꾸지 않으므로 병합 충돌은 없고, 병합 뒤 게이트가 새 lockfile로 돕니다.
-- 그다음 순서: 사용자가 2026-12-04에 "이번 lane까지만"이라고 했으므로 clippy-native 병합 뒤에는 멈춥니다. 다음에 이어갈 때의 순서는 followups-5(`followups-5.json`) → gate-b4(`gate-b4.json`) → 원격 클라이언트 lane(`rw-*.json`)이고, 지시문의 `base`는 시작할 때의 HEAD로 채웁니다. 새 lane을 시작하기 전에 사용자에게 시작해도 되는지 확인합니다.
+없음. 마지막 clippy-native lane은 2026-12-04에 마감했습니다. lane 커밋 `9a10c051`, 병합 `b22c58fc`, 게이트 `gate-1204b` 21단계 모두 0(앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, clippy 7단계와 fmt 5단계 포함), 푸시, worktree·브랜치·target(26.4GiB) 회수 완료. 첫 게이트 `gate-1204a`는 앱 검사 2건이 부하로 시간 초과해 실패했고(나머지 20단계 0), 같은 앱 전체 검사 재실행 1477 통과와 두 검사 단독 30회씩 통과로 재현되지 않아 새 게이트로 확인했습니다. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204a`, `gate-1204b`입니다.
 
 새 lane을 시작하는 방법은 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다. 요약:
 
@@ -75,20 +62,19 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 2. `git worktree add /Users/hyunseokbyun/development/TAIDE-lanes/<lane> -b lane/<lane> <base>`로 worktree를 만듭니다. cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`입니다.
 3. `bun docs/utils/2026-12-03-native-lane-script.ts <지시문.json> docs/utils/2026-12-03-native-lanes/target/<lane>.js --prompts docs/utils/2026-12-03-native-lanes/prompts/<lane>.md`로 실행 script와 작업자 지시문 전문을 만듭니다.
 4. Claude Code에서는 `Workflow({scriptPath})`로, 다른 실행 환경에서는 `prompts/<lane>.md`의 단계를 순서대로(구현 → 리뷰 → 수정) 실행합니다.
-5. 끝나면 lane 브랜치 커밋 → `--no-ff` 병합 → `cargo check --all-targets` → 병합 게이트(다음 로그 디렉터리 `gate-1204a` 식으로 날짜를 붙임) → 푸시 → `git worktree remove`, `git branch -d`, `cargo clean --target-dir <절대 경로>`.
+5. 끝나면 lane 브랜치 커밋 → `--no-ff` 병합 → `cargo check --all-targets` → 병합 게이트(다음 로그 디렉터리 `gate-1204c` 식으로 날짜·순번을 붙임) → 푸시 → `git worktree remove`, `git branch -d`, `cargo clean --target-dir <절대 경로>`.
 
 ### 3.3 미착수
 
 | 항목 | 다음 한 줄 |
 | --- | --- |
-| native clippy 경고 약 300건 | 다음 작업. 단독 lane으로 실행(파일을 넓게 고쳐 다른 lane과 겹침). 지시문 `clippy-native.json`의 `base`만 채우면 됨, 결정 `docs/acknowledge/2026-12-03-native-clippy-policy.md` |
-| 31-B2 마무리 | native clippy 정리와 게이트·CI 편입(clippy lane), 그 병합 뒤의 병합 게이트 한 번, CI `native` job 첫 실행 확인만 남음. 최종 구조에서의 재실행은 끝남(`gate-1203m`·`gate-1203n`: 루트 workspace 전체 2561 통과, remote-web inspection 53, retained 10, release 경계 검사 부하 중 10회 통과. B2 QA 10절) |
+| 31-B2 마무리 | native clippy 정리와 게이트·CI 편입은 clippy-native lane으로 끝났고 병합 게이트 `gate-1204b`도 통과했습니다. 남은 것은 CI `native` job 첫 실행 확인뿐입니다(`dev`·`main` push/PR 때). 최종 구조에서의 재실행은 끝남(`gate-1203m`·`gate-1203n`·`gate-1204b`: 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 481, clippy 7·fmt 5 포함) |
 | 31-A1 절차 7 (선택) | `background_tick`·`frame_ui`·`show_window`의 편집기 전용 구간을 `tick_editor_*`·`show_editor_*`로 추출. 완료 기준 밖이라 하지 않았고 대상 5곳이 `docs/research/2026-10-28-native-lane-seams.md` 2.7절에 있음. 지시문 `followups-5.json`의 세 번째 묶음 |
-| 31-B4 계측 | keypress → paint·프레임 시간·LSP 응답 → paint·터미널 입력 지연·숨김 pane 다시 그리기 횟수의 계측, 로컬 경로의 기존 span 기록, fixture 생성과 판정 script, 측정 절차 문서. 지시문 `gate-b4.json`(묶음 3개). clippy-native와 followups-5 병합 뒤 실행. 판정 기준은 `docs/acknowledge/2026-12-03-native-perf-gate-criteria.md` |
+| 31-B4 계측 | keypress → paint·프레임 시간·LSP 응답 → paint·터미널 입력 지연·숨김 pane 다시 그리기 횟수의 계측, 로컬 경로의 기존 span 기록, fixture 생성과 판정 script, 측정 절차 문서. 지시문 `gate-b4.json`(묶음 3개). followups-5 병합 뒤 실행. 판정 기준은 `docs/acknowledge/2026-12-03-native-perf-gate-criteria.md` |
 | 31-B5 남은 부분 | 취약점 DB 대조, rhwp 상류 대조, TLS 쪽 advisory를 닫는 lockfile patch 갱신까지 2026-12-03 밤에 끝남(보안 QA 13·14절). 남은 것: wry 권한 거절 실기, 실제 TLS 접속 실기(체크시트 J절), 출시 전 의존성 정리 때 zip·calamine 갱신 검토와 취약점 재대조 |
 | 31-B7 남은 부분 | native → Tauri → native 실제 앱 왕복(체크시트 T-7) |
-| 작은 후속 후보 | 보조 창 탐색기의 끌어 접기(원본은 접힘, native는 최소 폭에서 멈춤), 설정 언어 구역이 첫 적재 실패에 오류 원문을 그림(원본은 빈 목록), 사용자 테마 이름에 `{{name}}`이 있을 때 복제 이름이 두 번 치환됨, terminal-agent-79의 굵기·기울임 합성. 근거는 followups-4 QA 두 문서의 5·6절. 완성 목록에 focus된 항목이 없을 때의 Tab(원본은 편집기 기본 Tab, native는 AI 제안 수락)도 여기에 넣음. 지시문 `followups-5.json`(묶음 4개: shell-settings, terminal-fonts, completion-tab, editor-extract)을 써 두었고 clippy lane 병합 뒤 `base`를 채워 실행 |
-| 원격 브라우저 클라이언트 | 사양이 나왔습니다(`docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`). lane 9개(A 진입점·자산 → B 공용 기반 → C~I 영역), 묶음 30개. 설계 결정 7건은 메인이 채택했고 동결 해제·beta 순서·wasm-bindgen CLI·CJK 글꼴은 사용자가 정했습니다(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`). lane 지시문 9개(`rw-*.json`)와 작업자 지시문 전문을 써 두었습니다. clippy-native, followups-5, gate-b4 뒤에 시작 |
+| 작은 후속 후보 | 보조 창 탐색기의 끌어 접기(원본은 접힘, native는 최소 폭에서 멈춤), 설정 언어 구역이 첫 적재 실패에 오류 원문을 그림(원본은 빈 목록), 사용자 테마 이름에 `{{name}}`이 있을 때 복제 이름이 두 번 치환됨, terminal-agent-79의 굵기·기울임 합성. 근거는 followups-4 QA 두 문서의 5·6절. 완성 목록에 focus된 항목이 없을 때의 Tab(원본은 편집기 기본 Tab, native는 AI 제안 수락)도 여기에 넣음. 지시문 `followups-5.json`(묶음 4개: shell-settings, terminal-fonts, completion-tab, editor-extract)을 써 두었고 이제 `base`를 채워 실행할 수 있지만 새 lane이므로 사용자 확인 뒤 시작 |
+| 원격 브라우저 클라이언트 | 사양이 나왔습니다(`docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`). lane 9개(A 진입점·자산 → B 공용 기반 → C~I 영역), 묶음 30개. 설계 결정 7건은 메인이 채택했고 동결 해제·beta 순서·wasm-bindgen CLI·CJK 글꼴은 사용자가 정했습니다(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`). lane 지시문 9개(`rw-*.json`)와 작업자 지시문 전문을 써 두었습니다. followups-5, gate-b4 뒤에 시작 |
 | 사용자 실기 | 체크시트 `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`(A~N·Q·O·R절, 2026-12-03에 S절·T절과 (다)-0 추가). 결과가 오면 실기 3행과 31-B3·B4 판정, 에이전트 명령 표의 남은 6건 |
 | 서명·공증 | Developer ID 서명, 공증, `release.yml`의 native job. 배치 31 게이트와 실기 결과 뒤 |
 | 배치 32, 33 | 진입 조건(배치 31 게이트, 실기 결과, beta 안정화)이 채워진 뒤. `docs/handoff/native-completion/20-gates-31-33.md` 2·3절 |
@@ -207,21 +193,20 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ## 8. 다음 세션 TODO (우선순위 순)
 
-1. clippy-native lane을 3.2절의 방법으로 이어서 끝냅니다(묶음 2의 QA 완성, 묶음 3, 리뷰, 수정). 완료 조건: native crate 6개가 `cargo clippy --all-targets --no-deps -- -D warnings` 통과, 게이트 script와 CI `native` job에 clippy 단계, 게이트 통과. editor의 남은 2건은 6절 15번의 답에 따라 닫습니다.
-2. 31-B2 마무리: clippy lane 병합 뒤 병합 게이트를 한 번 돌리고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과를 더합니다. 루트 workspace 전체 테스트, remote-web inspection, retained, release 경계 검사는 2026-12-03 밤에 다시 실행해 통과했고(같은 문서 10절), clippy lane이 `crates/`를 바꾸지 않으면 다시 돌리지 않아도 됩니다.
+1. followups-5 lane을 사용자 확인 뒤 시작합니다. 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`의 `base`를 그때의 HEAD로 채우고, worktree·target·script/prompts를 만든 뒤 구현 → 리뷰 → 수정 순서로 실행합니다. 완료 조건은 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, terminal-agent-79 판정 갱신입니다. 파일이 겹치는 다른 lane과 동시에 돌리지 않습니다.
+2. 31-B2 마무리: 병합 게이트는 `gate-1204b`로 통과했습니다. 남은 것은 CI `native` job 첫 실행 확인(`dev`·`main` push 또는 PR 때)뿐입니다. B2 QA 11절에 이번 게이트 기록을 더했습니다.
 3. 원격 브라우저 클라이언트 구현(동결 해제됨, 기능표의 원격 절과 동결 관련 문서의 갱신은 2026-12-04에 해 둠): followups-5와 gate-b4 병합 뒤 `rw-entry.json`의 A1 → (A2~A4)와 `rw-base.json`을 나란히 → B1 뒤 영역 lane 7개를 4개까지 나란히 실행합니다. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다. 지시문의 `base`는 시작할 때의 HEAD로 채웁니다.
 4. 사용자 실기 결과가 오면: 실패 항목마다 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절), 6절 3번의 결과 반영, 체크시트 S·T절 결과 반영.
-5. 6절 13번의 답이 오면: UI `Cargo.toml`의 `required-features`.
-6. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
-7. 배치 32(기본 앱 전환과 beta. beta는 원격 접속 없이 시작, 2026-12-04 결정), 배치 33(TS·Tauri·Monaco·xterm 제거와 `src-tauri/tests`의 계약 검사 이전. 원격 클라이언트 lane 9개가 선행 조건).
+5. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
+6. 배치 32(기본 앱 전환과 beta. beta는 원격 접속 없이 시작, 2026-12-04 결정), 배치 33(TS·Tauri·Monaco·xterm 제거와 `src-tauri/tests`의 계약 검사 이전. 원격 클라이언트 lane 9개가 선행 조건).
 
-작은 후속(3.3절 "작은 후속 후보", "31-A1 절차 7")은 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`으로 써 두었습니다. clippy lane과 파일이 겹치므로 clippy lane 병합 뒤 `base`를 채워 실행합니다. 완료 조건: 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, terminal-agent-79 판정 갱신. remote-web-survey lane과는 함께 돌릴 수 있습니다.
+작은 후속(3.3절 "작은 후속 후보", "31-A1 절차 7")은 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`으로 써 두었습니다. clippy lane 병합이 끝났으므로 이제 `base`를 채워 실행할 수 있지만, 새 lane이므로 사용자 확인 뒤 시작합니다. 완료 조건: 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, terminal-agent-79 판정 갱신. remote-web-survey lane과는 함께 돌릴 수 있습니다.
 
 31-B4의 계측은 지시문 `docs/utils/2026-12-03-native-lanes/gate-b4.json`으로 써 두었습니다. 앱의 프레임 흐름을 고치므로 followups-5 병합 뒤에 실행합니다. 완료 조건: 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, 그 뒤 메인이 체크시트 N절을 판정 기준의 횟수대로 고침. 이 lane이 끝나도 31-B4는 측정과 판정(사용자 실기)이 남습니다.
 
-남은 lane 수 추정(2026-12-04, 오차 큼): clippy 1(진행 중), 작은 후속 1, 성능 계측 1, 서명 1, 원격 클라이언트 9(사양 기준), 실기 수정 1~3, 배치 32 1, 배치 33 1~2.
+남은 lane 수 추정(2026-12-04, 오차 큼): 작은 후속 1(followups-5), 성능 계측 1(gate-b4), 서명 1, 원격 클라이언트 9(사양 기준), 실기 수정 1~3, 배치 32 1, 배치 33 1~2.
 
-남은 테스트 부채는 각 lane QA 문서의 "테스트 부채" 절에 있습니다. 눈에 띄는 것: `organizeImportsOnSave`·`fixAllOnSave` 설정값이 저장 동작으로 가는 App 검사, 보조 창 card 토큰 App 검사, 충돌 비교 대화상자 틀 조각의 panic App 검사, 말풍선의 ClaudeDiff·파일 이력·충돌 비교 호스트별 App 검사, 프로젝트 편집기 영역 전체 실패 때 pane 안 git 대화상자의 닫힘 전환(약 100ms).
+남은 테스트 부채는 각 lane QA 문서의 "테스트 부채" 절에 있습니다. 눈에 띄는 것: `organizeImportsOnSave`·`fixAllOnSave` 설정값이 저장 동작으로 가는 App 검사, 보조 창 card 토큰 App 검사, 충돌 비교 대화상자 틀 조각의 panic App 검사, 말풍선의 ClaudeDiff·파일 이력·충돌 비교 호스트별 App 검사, 프로젝트 편집기 영역 전체 실패 때 pane 안 git 대화상자의 닫힘 전환(약 100ms). 2026-12-04 `gate-1204a`에서 앱 검사 2건(`search_panel_tests` 보조 창 검색, `startup_tests` F4 아웃라인)이 부하 시 10초 대기 시간 초과로 실패했고 재현되지 않았습니다(B2 QA 11절).
 
 ## 9. 문서 지도
 
