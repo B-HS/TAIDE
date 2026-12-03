@@ -1,0 +1,49 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/remote-web-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-04",
+  "lanes": [
+    "rw-shell"
+  ],
+  "lane": {
+    "key": "rw-shell",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-shell",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-shell",
+    "docs": [
+      "20-gates-31-33.md",
+      "03-architecture.md"
+    ],
+    "specs": [],
+    "note": "# 이 lane(rw-shell)의 범위\n사양 6.1절의 lane C(C1, C2, C3, C4)입니다. 묶음은 위에서부터 직렬로 합니다.\n시작 순서와 동시 실행 제약은 사양 6.2·6.3절입니다. lock 을 바꾸는 묶음(A1, D3, G1, I3, web-time 을 택한 D1)은 다른 lane 의 같은 종류 묶음과 동시에 돌지 않습니다(메인이 순서를 잡음).\nidStatus 의 id 는 remote-web-<묶음 번호> 로 적습니다. 묶음이 끝나도 브라우저 실기가 남으면 partial 로 적고 남은 실기 항목을 remaining 에 적습니다.",
+    "bundles": [
+      {
+        "key": "c1",
+        "ids": [
+          "remote-web-C1"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 C1 행(프로젝트·그룹·슬롯)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `src/remote-domains/shell.rs`\n완료 조건: 1.3절 shell 명령 중 미호출 19개 연결, 그룹·표시 대화상자\n검사: 공통 + 명령 인자 검사. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 중간(명령 19개, 대화상자는 UI에 있음)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-shell-c1.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "c2",
+        "ids": [
+          "remote-web-C2"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 C2 행(환영·경로로 열기·닫기 확인)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: 앱 `welcome.rs`·`open_path_dialog.rs`·`close_dialog.rs`·`tab_close_batch.rs`를 UI crate로 이동, `src/remote-domains/shell.rs`\n완료 조건: 원본 흐름과 같은 화면, 앱 쪽은 옮긴 경로를 씀(동작 불변)\n검사: 공통 + UI 검사 + 앱 lib 필터 `welcome`·`close`. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 중간(옮기는 코드 701줄 = `welcome.rs` 174 + `open_path_dialog.rs` 135 + `close_dialog.rs` 70 + `tab_close_batch.rs` 322)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-shell-c2.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "c3",
+        "ids": [
+          "remote-web-C3"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 C3 행(상태바·시스템 사용량·zen)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: 앱 `system-usage-view.rs` → UI, `src/remote-domains/shell.rs`\n완료 조건: `system_usage_get` 3초 폴링·상세 dialog, zen 상태바 숨김\n검사: 공통 + UI 검사. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 중간(약 450줄)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-shell-c3.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "c4",
+        "ids": [
+          "remote-web-C4"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 C4 행(명령 팔레트·키맵(commands-ui))입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: UI `command-registry.rs`·`command-palette.rs`의 host 게이트 해소, `src/remote-domains/commands.rs`\n완료 조건: 팔레트 4모드와 키맵 dispatch가 원격 실행 경로로 감, 실행 경로 없는 명령은 데스크톱 결정(`06-decisions.md` 9절 6번 갱신)과 같은 비활성 표시\n검사: 공통 + UI `--features native-host,inspection` 전체 + remote-web wasm check. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1, C1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 큼(게이트 244곳)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-shell-c4.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      }
+    ]
+  }
+}

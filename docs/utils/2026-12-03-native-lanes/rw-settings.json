@@ -1,0 +1,28 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/remote-web-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-04",
+  "lanes": [
+    "rw-settings"
+  ],
+  "lane": {
+    "key": "rw-settings",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-settings",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-settings",
+    "docs": [
+      "20-gates-31-33.md",
+      "03-architecture.md"
+    ],
+    "specs": [],
+    "note": "# 이 lane(rw-settings)의 범위\n사양 6.1절의 lane H(H1)입니다. 묶음은 위에서부터 직렬로 합니다.\n시작 순서와 동시 실행 제약은 사양 6.2·6.3절입니다. lock 을 바꾸는 묶음(A1, D3, G1, I3, web-time 을 택한 D1)은 다른 lane 의 같은 종류 묶음과 동시에 돌지 않습니다(메인이 순서를 잡음).\nidStatus 의 id 는 remote-web-<묶음 번호> 로 적습니다. 묶음이 끝나도 브라우저 실기가 남으면 partial 로 적고 남은 실기 항목을 remaining 에 적습니다.",
+    "bundles": [
+      {
+        "key": "h1",
+        "ids": [
+          "remote-web-H1"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 H1 행(HOSTED section)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `src/browser-editor.rs`(`show_settings`), `src/remote-domains/settings.rs`\n완료 조건: LSP·AI·Plugins·Sync·Remote section이 원격 데이터로 보이고 Performance는 숨김(D9 결정 시), 거부 동작은 원본처럼 오류 toast\n검사: 공통 + host 검사. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1, D9. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 중간\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-settings-h1.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      }
+    ]
+  }
+}

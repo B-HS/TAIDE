@@ -1,0 +1,35 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/remote-web-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-04",
+  "lanes": [
+    "rw-git"
+  ],
+  "lane": {
+    "key": "rw-git",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-git",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-git",
+    "docs": [
+      "20-gates-31-33.md",
+      "03-architecture.md"
+    ],
+    "specs": [],
+    "note": "# 이 lane(rw-git)의 범위\n사양 6.1절의 lane F(F1, F2)입니다. 묶음은 위에서부터 직렬로 합니다.\n시작 순서와 동시 실행 제약은 사양 6.2·6.3절입니다. lock 을 바꾸는 묶음(A1, D3, G1, I3, web-time 을 택한 D1)은 다른 lane 의 같은 종류 묶음과 동시에 돌지 않습니다(메인이 순서를 잡음).\nidStatus 의 id 는 remote-web-<묶음 번호> 로 적습니다. 묶음이 끝나도 브라우저 실기가 남으면 partial 로 적고 남은 실기 항목을 remaining 에 적습니다.",
+    "bundles": [
+      {
+        "key": "f1",
+        "ids": [
+          "remote-web-F1"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 F1 행(Git 패널)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: 앱 `git-scm.rs`·`git-scm-model.rs`·`git-branch.rs`·`git-commit.rs` → UI, `src/remote-domains/git.rs`\n완료 조건: 변경 목록·스테이징·커밋·브랜치·stash·push/pull/fetch\n검사: 공통 + 앱 Git 필터. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 큼(약 3,300줄)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-git-f1.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "f2",
+        "ids": [
+          "remote-web-F2"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 F2 행(diff·그래프·기록·충돌·blame)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `diff_view` 게이트 해소, 앱 `git-diff.rs`·`git-graph.rs`·`git-history.rs`·`git-commit-detail.rs`·`git-conflict.rs`·`git-blame.rs`·`git-gutter.rs`·`git-claude-diff.rs`\n완료 조건: 나머지 Git 명령 전부, F1과 합쳐 `git::Intent` 50개 전부(`native/taide-native-ui/src/intents/git.rs` 23~265행)\n검사: 공통. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: F1, D1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 큼\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-git-f2.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      }
+    ]
+  }
+}

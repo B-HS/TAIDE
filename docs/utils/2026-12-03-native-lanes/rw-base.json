@@ -1,0 +1,49 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/remote-web-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-04",
+  "lanes": [
+    "rw-base"
+  ],
+  "lane": {
+    "key": "rw-base",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-base",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-base",
+    "docs": [
+      "20-gates-31-33.md",
+      "03-architecture.md"
+    ],
+    "specs": [],
+    "note": "# 이 lane(rw-base)의 범위\n사양 6.1절의 lane B(B1, B2, B3, B4)입니다. 묶음은 위에서부터 직렬로 합니다.\n시작 순서와 동시 실행 제약은 사양 6.2·6.3절입니다. lock 을 바꾸는 묶음(A1, D3, G1, I3, web-time 을 택한 D1)은 다른 lane 의 같은 종류 묶음과 동시에 돌지 않습니다(메인이 순서를 잡음).\nidStatus 의 id 는 remote-web-<묶음 번호> 로 적습니다. 묶음이 끝나도 브라우저 실기가 남으면 partial 로 적고 남은 실기 항목을 remaining 에 적습니다.",
+    "bundles": [
+      {
+        "key": "b1",
+        "ids": [
+          "remote-web-B1"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 B1 행(셸 프레임과 surfaces 골격)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: 신규 `src/remote-surfaces.rs`(`RemoteSurfaces`: `ShellSurfaces`·하위 5개 trait, 영역 필드 블록), 신규 `src/remote-domains/{shell,editor,explorer_search,git,terminal_agent,settings,preview,commands}.rs`(영역별 `State`·`apply_intent` 틀), `src/web-entry.rs`(제품 `CanvasContents`), `src/lib.rs`(영역 모듈과 B2~B4가 채울 `channels`·`web_fonts`·`browser_platform` 모듈을 미리 등록, 6.2절)\n완료 조건: (1) `NativeShell::show`가 `BrowserShell` snapshot으로 레일·슬롯·탭 바를 그림. (2) `ShellIntent` 최상위 32개를 exhaustive match로 처리: 영역 밖 24개는 B1이 직접 연결(`Mutate` → `BrowserShell::mutate`, 원본이 서버 거부 명령을 부르는 `RevealPath`·`OpenPath`·`MoveTabToWindow`는 원본처럼 같은 명령을 보내 `Forbidden` 오류 toast를 보임(원본: `src/widgets/explorer/explorer-container.tsx` 208행 `systemRevealPath(...).catch(notifyError)`, `src/widgets/editor-pane/editor-pane.tsx` 407행 `systemOpenPath(...).catch(...toast.error...)`, `src/widgets/editor-area/pane-tab-bar.tsx` 120행 `moveTabToWindow(..., { onError: notifyError })`), 원본 대화상자가 `null`인 `OpenFolder`만 아무 일도 하지 않음, 화면이 필요한 `OpenProjectByPath`·`OpenWelcome`·`RequestCloseTab(s)`·그룹·표시 대화상자 변형은 C1·C2가 채울 shell 영역 함수로 넘김), 영역 변형 8개는 `remote-domains/<영역>.rs`의 `apply_intent`로 넘김. 각 `apply_intent`는 중첩 `Intent`의 remote-web 빌드 변형(3.3절: 69개)을 빠짐없이 나열한 match이고, 아직 연결하지 않은 arm은 그 영역 lane이 채웁니다. B1이 바로 연결하는 중첩 변형은 이미 remote-web에 화면이 있는 `commands::Intent::OpenKeybindings`(`browser-editor.rs` `open_keybindings` 146행)와 `settings::Intent::OpenSettings`·`OpenSettingsFile`(`show_settings` 321행, `app-file-opens.rs`)입니다. (3) 기존 파일 편집·설정 화면이 탭 내용으로 연결됨\n검사: 공통 + host target 검사: snapshot 고정값으로 `NativeShell::show` 1프레임 렌더, 영역 밖 24개 변형 → 명령 이름·인자 표 검사. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: A1, D4. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 큼(새 코드 약 1,500줄 이상, 데스크톱 `AppSurfaces` 대응)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-base-b1.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "b2",
+        "ids": [
+          "remote-web-B2"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 B2 행(채널)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `src/browser.rs`, `src/browser-shell.rs`, `src/channels.rs`(B1이 등록한 빈 모듈)\n완료 조건: 채널 id 할당과 `__CHANNEL__:<id>` 인자, `ChannelJson`·`ChannelBinary`·`ChannelEnd`를 구독자에게 index 순서로 전달, 연결 끊김 때 구독 종료\n검사: 공통 + host target 단위 검사(순서·종료·끊김). 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 중간(약 300줄)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-base-b2.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "b3",
+        "ids": [
+          "remote-web-B3"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 B3 행(글꼴)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `src/web-fonts.rs`(B1이 등록한 빈 모듈), `web/` 글꼴 자산, `THIRD_PARTY_LICENSES.md`, `.prettierignore`(필요 시)\n완료 조건: 한국어·일본어·codicon이 그려짐(브라우저 실기), 데스크톱과 같은 family 이름\n검사: 공통 + 체크시트 실기. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1, D5. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 중간(코드 약 200줄 + 자산·라이선스)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-base-b3.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "b4",
+        "ids": [
+          "remote-web-B4"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 B4 행(브라우저 경로)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `src/browser-platform.rs`(B1이 등록한 빈 모듈), `src/remote-domains/shell.rs`(`CopyText` arm), `Cargo.toml` web-sys feature\n완료 조건: 외부 URL `window.open`, 클립보드 능력 판정(없으면 원본처럼 터미널 메뉴 비활성, 1.5절 5번), `ShellIntent::CopyText`를 `navigator.clipboard.writeText`로 쓰고 클립보드가 없거나 실패하면 `common.copyFailed` 오류 toast(1.5절 9번, 메뉴는 숨기지 않음), 재연결 뒤 영역별 `reconnect()` 호출, OS 알림·성능 기록 없음\n검사: 공통. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 작음~중간(약 200줄, web-sys feature 추가는 lock 불변, 7.2절)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-base-b4.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      }
+    ]
+  }
+}

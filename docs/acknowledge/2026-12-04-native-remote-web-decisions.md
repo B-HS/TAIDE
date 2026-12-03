@@ -25,16 +25,22 @@
 | D11 | 배치 33 뒤의 원격 브라우저 검사는 사용자 실기 체크시트를 기본으로 합니다 | 새 검사 도구 도입은 허락 항목이고, 자동 검사가 꼭 필요해지면 그때 묻습니다 |
 | CSP | 원격 페이지의 CSP `script-src`에 `'wasm-unsafe-eval'`을 더하는 것을 기본 가정으로 하고, lane A의 첫 묶음에서 loopback 실기로 확인합니다 | 원본은 Wasm을 내려 주지 않아 대응 문자열이 없습니다. 브라우저가 Wasm 컴파일을 허용하는 가장 좁은 지시어입니다 |
 
-## 사용자 결정이 필요한 것
+## 사용자 결정 (2026-12-04, 선택형 질문의 답)
 
-1. 동결 해제와 Cargo 변경: lane A부터 `native/taide-remote-web`의 소스와 `Cargo.toml`·lockfile을 바꿉니다(허락 항목 P21·P22, 사용자의 "동결된 소스를 바꾸지 마" 지시). 사양 7.1절의 해제 조건과 7.2절의 lock 변화 범위를 읽고 정합니다.
-2. D1: beta(배치 32-4)를 원격 접속 없이 먼저 시작할지. 사양의 추천은 "원격 접속 제외"를 알리고 먼저 시작하는 것입니다(lane 9개로 계획 기준 4개를 넘음).
-3. D2: wasm-bindgen CLI 0.2.129를 `cargo install --locked --version =0.2.129`로 빌드 디렉터리 아래에 설치(네트워크 1회).
-4. D5: 브라우저에 한글·일본어를 그릴 글꼴. egui 기본 글꼴에는 CJK가 없어 재배포 가능한 글꼴 파일을 `remote-public`에 넣어야 합니다. 어떤 글꼴을 쓸지와 라이선스 표기.
-5. D8: PDF 미리보기. 브라우저 내장 보기가 서버의 sandbox CSP 아래에서 되는지 실기로 먼저 확인한 뒤, 새 PDF 렌더 crate 도입과 "원격에서는 미지원" 표시 가운데 정합니다.
+| 항목 | 답 | 적용 |
+| --- | --- | --- |
+| 동결 해제와 Cargo 변경, wasm-bindgen CLI 설치(D2) | "해제하고 진행" | `native/taide-remote-web`의 소스·`Cargo.toml`·lockfile(remote-web lock과 `tests/browser-probe` lock) 변경을 허용합니다. Cargo 변경은 사양 7.2절 표에 적힌 것까지이고, wasm-bindgen CLI 0.2.129는 빌드 디렉터리 아래에 설치합니다(네트워크 1회). 2026-10-06의 동결 결정은 여기서 끝납니다 |
+| D1 beta 순서 | "원격 없이 먼저 시작" | 배치 32-4의 beta는 원격 접속을 뺀다고 알리고 시작합니다. 원격 클라이언트는 TS 제거(배치 33) 전에 끝냅니다 |
+| D5 CJK 글꼴 | "Noto Sans KR + JP" | SIL OFL 1.1. 글꼴 파일의 출처 URL·버전·SHA-256·라이선스 전문을 저장소에 기록하고 `THIRD_PARTY_LICENSES.md`를 갱신합니다(lane B의 B3) |
+
+아직 정하지 않은 것:
+
+- D8 PDF 미리보기: 브라우저 내장 보기가 서버의 sandbox CSP 아래에서 되는지 실기로 먼저 확인합니다(lane I의 I4 전). 안 되면 새 PDF 렌더 crate 도입과 "원격에서는 미지원" 표시 가운데 사용자에게 묻습니다.
+- 사양 7.2절 표에 없는 새 외부 의존이 필요해지면 그때 묻습니다.
 
 ## 실행 순서
 
-- 사양 6.3절의 순서를 따릅니다: A(진입점·자산) → B(공용 기반) → 영역 lane C~I. 같은 파일을 고쳐 동시에 못 도는 묶음은 6.2절 표에 있습니다.
-- lane 지시문은 위 사용자 결정 1·3·4번이 정해진 뒤 사양의 묶음 표를 그대로 옮겨 씁니다.
+- lane 지시문 9개를 사양 6.1절 표에서 생성해 두었습니다: `docs/utils/2026-12-03-native-lanes/rw-{entry,base,shell,editor,explorer-search,git,terminal-agent,settings,preview}.json`, 공통 지시 `remote-web-common-note.md`, 작업자 지시문 전문 `prompts/rw-*.md`. 생성 script는 `bun docs/utils/2026-12-04-native-remote-web-lanes.ts`(사양 표가 바뀌면 다시 실행하고 `prettier --write`).
+- 순서(사양 6.3절): rw-entry의 A1 → (A2 → A3 → A4)와 rw-base(B1 → B2·B3·B4)를 나란히 → B1이 끝나면 영역 lane(rw-shell, rw-editor, rw-explorer-search, rw-git, rw-terminal-agent, rw-settings, rw-preview)을 4개까지 나란히. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다.
+- 시작 전에 메인이 할 일: 기능표 끝에 "원격 브라우저 클라이언트" 절과 영역별 빈 표를 만들고, 집계 script가 그 표를 데스크톱 분모와 따로 세게 고칩니다(D10). `06-decisions.md`의 동결 행과 6.6절 1번, `30-pending-permissions.md`의 P21 행, `04-rules-and-conventions.md` 4절 3번에 "2026-12-04 해제" 갱신 줄을 답니다.
 - 그 전에 clippy-native, followups-5, gate-b4를 끝냅니다(UI crate와 앱을 넓게 고치는 lane이라 먼저 병합).

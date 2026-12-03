@@ -1,0 +1,49 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/remote-web-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-04",
+  "lanes": [
+    "rw-entry"
+  ],
+  "lane": {
+    "key": "rw-entry",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry",
+    "docs": [
+      "20-gates-31-33.md",
+      "03-architecture.md"
+    ],
+    "specs": [],
+    "note": "# 이 lane(rw-entry)의 범위\n사양 6.1절의 lane A(A1, A2, A3, A4)입니다. 묶음은 위에서부터 직렬로 합니다.\n시작 순서와 동시 실행 제약은 사양 6.2·6.3절입니다. lock 을 바꾸는 묶음(A1, D3, G1, I3, web-time 을 택한 D1)은 다른 lane 의 같은 종류 묶음과 동시에 돌지 않습니다(메인이 순서를 잡음).\nidStatus 의 id 는 remote-web-<묶음 번호> 로 적습니다. 묶음이 끝나도 브라우저 실기가 남으면 partial 로 적고 남은 실기 항목을 remaining 에 적습니다.",
+    "bundles": [
+      {
+        "key": "a1",
+        "ids": [
+          "remote-web-A1"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 A1 행(진입점)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `native/taide-remote-web/Cargo.toml`, `native/taide-remote-web/Cargo.lock`(한 줄 추가 예상), `native/taide-remote-web/tests/browser-probe/Cargo.lock`(불변 예상, 확인 대상), `src/lib.rs`, 신규 `src/web-entry.rs`, 신규 `web/index.html`, 신규 `web/main.js`(내용은 5.1절 끝)\n완료 조건: `--features web-entry` release wasm 빌드가 cdylib `.wasm`을 만듦, 두 lock의 diff가 7.2절 A1 행과 같음, probe `--locked` check 통과, host 검사 53 통과\n검사: 순서대로: (1) 7.2절 lock 갱신 절차(`--locked` 없이 `--offline`으로 remote-web·probe 각 한 번 → `git diff`로 두 lock 확인) (2) 공통 검사(probe `--locked` check 포함) (3) `cargo build --release --manifest-path native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry --locked --offline --target-dir <T>`. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: 8절 D3, 30 문서 P21(동결 remote-web 변경)·P22(Cargo 변경) 해제, 04 문서 4절 4번(이미 lock에 있는 crate의 직접 의존 승격은 사용자 결정 선례). 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 작음~중간(새 코드 100줄 안팎이지만 파일 5개 + lock 2개라 파일 수 기준으로는 작음을 넘음)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-entry-a1.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "a2",
+        "ids": [
+          "remote-web-A2"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 A2 행(자산 script)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: 신규 `scripts/build-remote-web.ts`\n완료 조건: 5.3절 1~8 동작, CLI 버전 불일치·빌드 실패·검증 실패마다 다른 종료 코드, wasm·자산 크기 기록\n검사: `bun scripts/build-remote-web.ts --target-dir <T>` 성공과 일부러 만든 실패 2가지(CLI 없음, manifest 규칙 위반). 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: A1, D2(첫 설치 네트워크는 30 문서 P11). 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 중간(새 script 약 200줄, 네트워크 1회)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-entry-a2.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "a3",
+        "ids": [
+          "remote-web-A3"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 A3 행(CSP와 번들 편입)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `scripts/package-native.ts`, `native/taide-native-app/src/remote-serving.rs` 16행 `BROWSER_CSP`, `native/taide-native-app/src/remote-http-tests.rs`(292행 근처 CSP 단언), `native/taide-native-app/src/remote-assets-tests.rs`(284행 근처 CSP 단언)\n완료 조건: 5.4절 반영, 번들에 `remote-public/` 포함, 서명 검증 통과. `BROWSER_CSP`의 `script-src`가 `'self' 'wasm-unsafe-eval'`이 됨(2.3절 1번 기본 가정). 두 검사가 `'wasm-unsafe-eval'` 포함과 `'unsafe-eval'`·script `'unsafe-inline'` 없음을 단언(지금 단언 `contains(\"script-src 'self'\")`는 바뀐 문자열에서도 참이라 그대로는 변화를 잡지 못함)\n검사: CSP: 먼저 두 단언을 더해 실패 확인 → 상수 수정 → 앱 lib 필터 `remote_http`·`remote_assets` `-- --test-threads=2`. 번들: `bun scripts/package-native.ts --target-dir <T>`(release 빌드 포함), 번들 안 manifest 확인. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: A2. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 작음~중간(변경 약 60줄: script 약 40줄 + 상수 한 줄 + 단언 2곳, 파일 4개)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-entry-a3.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "a4",
+        "ids": [
+          "remote-web-A4"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 A4 행(서버 실기 확인)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: 없음(실기에서 문제가 나오면 해당 묶음으로 돌아감)\n완료 조건: 격리 데이터(`--data-dir`)로 켜고 loopback 브라우저에서 CSP 위반 없이 wasm이 시작되고 splash가 걷힘(사용자 실기 체크시트 항목, 7.4절 1·2·6·8번). A3 번들 전에 확인하려면 개발 빌드 실행 파일 옆에 A2 출력 `remote-public/`을 두면 됩니다(`Catalog::packaged`가 `.app`이 아니면 실행 파일 옆을 읽음, `remote-assets.rs` 71~99행). 이 경우에도 A3의 CSP 변경은 먼저 들어가야 합니다\n검사: 체크시트 실기(30 문서 P15·P23). 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: A3의 CSP 변경 + A2(개발 빌드), 또는 A3 전체(번들). 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 작음(실기가 본체)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-entry-a4.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      }
+    ]
+  }
+}

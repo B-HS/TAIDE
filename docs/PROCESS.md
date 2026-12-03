@@ -35,7 +35,7 @@
 - [ ] 31-B2 마무리: clippy lane 병합 뒤 병합 게이트 한 번, CI `native` job 첫 실행 확인
 - [ ] gate-b4 lane(followups-5 병합 뒤): 31-B4의 계측(keypress → paint 등 지연 기록기, 로컬 경로 span), fixture 생성과 판정 script, 측정 절차 문서. 지시문 `docs/utils/2026-12-03-native-lanes/gate-b4.json`을 2026-12-03에 써 둠(실행하지 않음). 판정 기준 결정 `docs/acknowledge/2026-12-03-native-perf-gate-criteria.md`
 - [ ] followups-5 lane(clippy lane 병합 뒤): 보조 창 탐색기의 끌어 접기, 설정 언어 구역의 첫 적재 실패 문구, 테마 복제 이름의 이중 치환, terminal-agent-79의 굵기·기울임 합성과 글꼴 로더 검사, 완성 목록에 focus된 항목이 없을 때의 Tab(결정 `docs/acknowledge/2026-12-03-native-completion-tab-original.md`), 31-A1 절차 7(편집기 tick·show 구간 추출). 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`과 `prompts/followups-5.md`를 2026-12-03에 써 둠(실행하지 않음)
-- [ ] 원격 브라우저 클라이언트 구현 lane 9개(A → B → C~I). 동결 해제 등 사용자 결정 5건이 정해진 뒤 사양의 묶음 표를 지시문으로 옮겨 실행. 결정 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md`
+- [ ] 원격 브라우저 클라이언트 구현 lane 9개(A → B → C~I). 2026-12-04에 사용자가 동결 해제, beta는 원격 없이 먼저, 글꼴 Noto Sans KR + JP를 정함. lane 지시문 `docs/utils/2026-12-03-native-lanes/rw-*.json` 9개와 작업자 지시문 전문을 써 둠(실행하지 않음). 시작 전 메인 준비 일은 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md` "실행 순서"
 - [ ] 사용자 실기 결과가 오면: 실패 항목 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건, 체크시트 S-1·S-2 결과로 preview-23·24 판정, T절 결과 반영
 - [ ] 서명·공증(31-B6의 남은 부분): Developer ID 서명, 공증, `release.yml`의 native job. 결정 `docs/acknowledge/2026-12-03-native-release-bundle.md`
 - [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 진입 조건이 채워진 뒤

@@ -1,0 +1,56 @@
+{
+  "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/remote-web-common-note.md",
+  "base": "BASE_COMMIT",
+  "date": "2026-12-04",
+  "lanes": [
+    "rw-editor"
+  ],
+  "lane": {
+    "key": "rw-editor",
+    "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-editor",
+    "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-editor",
+    "docs": [
+      "20-gates-31-33.md",
+      "03-architecture.md"
+    ],
+    "specs": [],
+    "note": "# 이 lane(rw-editor)의 범위\n사양 6.1절의 lane D(D1, D2, D3, D4, D5)입니다. 묶음은 위에서부터 직렬로 합니다.\n시작 순서와 동시 실행 제약은 사양 6.2·6.3절입니다. lock 을 바꾸는 묶음(A1, D3, G1, I3, web-time 을 택한 D1)은 다른 lane 의 같은 종류 묶음과 동시에 돌지 않습니다(메인이 순서를 잡음).\nidStatus 의 id 는 remote-web-<묶음 번호> 로 적습니다. 묶음이 끝나도 브라우저 실기가 남으면 partial 로 적고 남은 실기 항목을 remaining 에 적습니다.",
+    "bundles": [
+      {
+        "key": "d1",
+        "ids": [
+          "remote-web-D1"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 D1 행(편집기 host 게이트 해소)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: UI `src/lib.rs`, `editor_surface.rs`와 게이트 모듈들, `native/taide-native-editor/src/find.rs`(시간 주입)\n완료 조건: 찾기·바꾸기·미니맵·sticky·접기·괄호 등 host가 필요 없는 기능이 remote-web에서 컴파일·동작, 데스크톱 동작 불변, 게이트가 풀려 remote-web 빌드에 들어온 `editor::Intent` 변형을 `remote-domains/editor.rs`에서 처리, lock 불변(시간 주입을 택한 경우, 7.2절)\n검사: UI 전체 검사, 앱 lib 편집기 필터, remote-web wasm check, probe `--locked` check. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 큼(게이트 472곳 + 모듈 20여 개)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-editor-d1.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "d2",
+        "ids": [
+          "remote-web-D2"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 D2 행(untitled·view state)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `src/files.rs`, `src/mirrors.rs`, `src/mirror-writes.rs`, `src/remote-domains/editor.rs`\n완료 조건: untitled 6종·`layout_set_view_state`·`file_prune_mirrors` 연결\n검사: 공통 + host 검사 추가. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 중간\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-editor-d2.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "d3",
+        "ids": [
+          "remote-web-D3"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 D3 행(구문 강조)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: remote-web `Cargo.toml`, remote-web `Cargo.lock`, browser-probe `Cargo.lock`(7.2절: 비 optional 의존이면 둘 다 바뀜), `src/remote-domains/editor.rs`\n완료 조건: 데스크톱과 같은 토큰 색, 두 lock diff가 7.2절 D3 행 범위\n검사: 7.2절 lock 갱신 절차 → 공통 + wasm 빌드 + 두 lock diff 기록. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: D1, D6. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 큼(새 의존 그래프, wasm 호환 미확인)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-editor-d3.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "d4",
+        "ids": [
+          "remote-web-D4"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 D4 행(LSP)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: 앱 `lsp*.rs`에서 host 결합 분리(공용 부분을 UI 또는 새 crate로), `src/remote-domains/editor.rs`\n완료 조건: `lsp_spawn` 채널 세션으로 진단·완성·정의 이동 등 데스크톱과 같은 범위, 재연결 뒤 재시작\n검사: 공통 + 앱 LSP 필터(LSP mock 필요). 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: B2, D1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 큼(앱 LSP 파일 20여 개)\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-editor-d4.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      },
+      {
+        "key": "d5",
+        "ids": [
+          "remote-web-D5"
+        ],
+        "brief": "사양(docs/research/2026-12-03-native-remote-web-unfreeze-spec.md) 6.1절 표의 D5 행(AI 인라인)입니다. 아래는 그 행을 옮긴 것이고, 사양 본문과 다르면 사양이 맞습니다.\n대상 파일: `src/remote-domains/editor.rs`, 앱 `editor-ai-completion.rs`·`editor-ai-edit.rs`의 공용 부분\n완료 조건: `ai_inline_complete/edit/request_cancel`\n검사: 공통. 여기에 사양 6.1절의 공통 검사를 모두 더합니다.\n선행: D1. 선행 묶음의 결과가 이 worktree 에 없으면 구현하지 말고 그 사실을 unresolved 에 적습니다.\n크기(사양의 추정): 중간\nQA 문서: docs/quality-assurance/<날짜>-native-lane-rw-editor-d5.md. 기능표는 공통 배경의 D10 을 따릅니다."
+      }
+    ]
+  }
+}

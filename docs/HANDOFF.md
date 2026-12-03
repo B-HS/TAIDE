@@ -70,7 +70,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 새 lane을 시작하는 방법은 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다. 요약:
 
-1. 지시문 JSON을 `docs/utils/2026-12-03-native-lanes/<lane>.json`에 쓰고 `base`를 그때의 HEAD로 채웁니다(대기 중인 지시문 `clippy-native.json`, `remote-web-survey.json`, `followups-5.json`, `gate-b4.json`이 이미 있고 작업자 지시문 전문도 `prompts/`에 있습니다).
+1. 지시문 JSON을 `docs/utils/2026-12-03-native-lanes/<lane>.json`에 쓰고 `base`를 그때의 HEAD로 채웁니다(대기 중인 지시문 `followups-5.json`, `gate-b4.json`, 원격 클라이언트용 `rw-*.json` 9개가 이미 있고 작업자 지시문 전문도 `prompts/`에 있습니다).
 2. `git worktree add /Users/hyunseokbyun/development/TAIDE-lanes/<lane> -b lane/<lane> <base>`로 worktree를 만듭니다. cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`입니다.
 3. `bun docs/utils/2026-12-03-native-lane-script.ts <지시문.json> docs/utils/2026-12-03-native-lanes/target/<lane>.js --prompts docs/utils/2026-12-03-native-lanes/prompts/<lane>.md`로 실행 script와 작업자 지시문 전문을 만듭니다.
 4. Claude Code에서는 `Workflow({scriptPath})`로, 다른 실행 환경에서는 `prompts/<lane>.md`의 단계를 순서대로(구현 → 리뷰 → 수정) 실행합니다.
@@ -87,7 +87,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 31-B5 남은 부분 | 취약점 DB 대조, rhwp 상류 대조, TLS 쪽 advisory를 닫는 lockfile patch 갱신까지 2026-12-03 밤에 끝남(보안 QA 13·14절). 남은 것: wry 권한 거절 실기, 실제 TLS 접속 실기(체크시트 J절), 출시 전 의존성 정리 때 zip·calamine 갱신 검토와 취약점 재대조 |
 | 31-B7 남은 부분 | native → Tauri → native 실제 앱 왕복(체크시트 T-7) |
 | 작은 후속 후보 | 보조 창 탐색기의 끌어 접기(원본은 접힘, native는 최소 폭에서 멈춤), 설정 언어 구역이 첫 적재 실패에 오류 원문을 그림(원본은 빈 목록), 사용자 테마 이름에 `{{name}}`이 있을 때 복제 이름이 두 번 치환됨, terminal-agent-79의 굵기·기울임 합성. 근거는 followups-4 QA 두 문서의 5·6절. 완성 목록에 focus된 항목이 없을 때의 Tab(원본은 편집기 기본 Tab, native는 AI 제안 수락)도 여기에 넣음. 지시문 `followups-5.json`(묶음 4개: shell-settings, terminal-fonts, completion-tab, editor-extract)을 써 두었고 clippy lane 병합 뒤 `base`를 채워 실행 |
-| 원격 브라우저 클라이언트 | 사양이 나왔습니다(`docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`). lane 9개(A 진입점·자산 → B 공용 기반 → C~I 영역), 묶음 30개. 설계 결정 7건은 메인이 채택했고(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`), 동결 해제·beta 순서·wasm-bindgen CLI·CJK 글꼴·PDF는 사용자 결정 대기(6절 1번). clippy-native, followups-5, gate-b4 뒤에 시작 |
+| 원격 브라우저 클라이언트 | 사양이 나왔습니다(`docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`). lane 9개(A 진입점·자산 → B 공용 기반 → C~I 영역), 묶음 30개. 설계 결정 7건은 메인이 채택했고 동결 해제·beta 순서·wasm-bindgen CLI·CJK 글꼴은 사용자가 정했습니다(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`). lane 지시문 9개(`rw-*.json`)와 작업자 지시문 전문을 써 두었습니다. clippy-native, followups-5, gate-b4 뒤에 시작 |
 | 사용자 실기 | 체크시트 `docs/quality-assurance/2026-12-01-native-manual-checksheet.md`(A~N·Q·O·R절, 2026-12-03에 S절·T절과 (다)-0 추가). 결과가 오면 실기 3행과 31-B3·B4 판정, 에이전트 명령 표의 남은 6건 |
 | 서명·공증 | Developer ID 서명, 공증, `release.yml`의 native job. 배치 31 게이트와 실기 결과 뒤 |
 | 배치 32, 33 | 진입 조건(배치 31 게이트, 실기 결과, beta 안정화)이 채워진 뒤. `docs/handoff/native-completion/20-gates-31-33.md` 2·3절 |
@@ -102,7 +102,8 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 2026-12-01 결정 8건 | 실기는 사용자가 직접, P01~P15 실행 허용, shell-15는 Tauri와 같은 경로, 경계 범위는 원본 전체, 배치 31 구조 정리에 한해 Cargo·remote-web 경로 변경 허용, 출시 단계는 게이트 통과 뒤 위임, 휴지통 R1 종결 | `docs/acknowledge/2026-12-01-native-user-decisions.md` |
 | 2026-12-03 자동 진행 | 결정은 원본 TS를 보고 메인이 정함(확장 여지가 있으면 확장, 없으면 원본 그대로), 실기는 사용자, 나머지는 전체 완성 | `docs/acknowledge/2026-12-03-native-session-instructions.md` |
 | 2026-12-03 중단과 문서 | 실행 중이던 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지 | 같은 문서 |
-| 2026-10-06 remote-web 동결 | `native/taide-remote-web`은 데스크톱 native 대응 완료 전까지 동결, 컴파일만 유지 | `docs/acknowledge/2026-10-06-native-transition-decisions.md` |
+| 2026-10-06 remote-web 동결 → 2026-12-04 해제 | 동결은 2026-12-04에 풀림. 원격 클라이언트 lane에서 소스·Cargo·lockfile 변경 허용, beta는 원격 없이 먼저, 글꼴 Noto Sans KR + JP | `docs/acknowledge/2026-10-06-native-transition-decisions.md`, `docs/acknowledge/2026-12-04-native-remote-web-decisions.md` |
+| 2026-12-03~04 선택형 질문의 답 | 새 lane 시작, `cargo-audit` 설치와 rhwp 상류 받기, lockfile patch 갱신("patch로 닫히는 것 모두"), editor `serde_json` 검사용 의존과 UI `required-features` 허용 | `docs/acknowledge/2026-12-03-native-session-instructions.md` 4~7번 |
 
 ### 4.2 메인 채택 결정 (2026-12-03, 기각된 대안 포함)
 
@@ -155,7 +156,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - `--data-dir` 없이 native 실행 파일을 켜지 않습니다. 실제 사용자 데이터와 실제 Keychain을 씁니다.
 - `.env`·`secrets/`·키 파일을 읽거나 쓰거나 출력하지 않습니다.
 - `experiments/native-shell-spike/package-spike.sh`를 실행하지 않습니다. 보호 대상이던 `TAIDE M8 Egui Spike.app`·`TAIDE M8 Iced Spike.app`은 2026-12-03 확인 때 디스크에 없었지만 규칙은 그대로입니다.
-- 동결된 `native/taide-remote-web`의 소스를 바꾸지 않습니다(동결 해제는 `docs/acknowledge/2026-12-03-native-remote-web-plan.md`의 순서대로).
+- `native/taide-remote-web`의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 다만 이 crate는 원격 클라이언트 lane(`rw-*`)에서만 고치고, 그 밖의 lane(clippy-native, followups-5, gate-b4)은 지금까지처럼 소스를 바꾸지 않습니다. Cargo 변경은 사양 7.2절 표와 2026-12-04에 허용된 두 가지(editor의 `serde_json` 검사용 의존, UI 검사 대상의 `required-features`)까지입니다.
 - 흔들리는 검사를 건너뛰거나 제한 시간을 늘려서 덮지 않습니다.
 - 모든 경계를 `AssertUnwindSafe`로 감싸는 방식, 체크포인트 복원 방식으로 장애 경계를 넓히지 않습니다.
 - 원본이 U+2028·U+2029를 묻지 않고 지우는 동작을 재현하지 않습니다(editor-96은 대상 아님).
@@ -164,7 +165,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ## 6. 미해결 질문 / 사용자 확인 필요 항목
 
-1. 원격 브라우저 클라이언트(사양 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`, lane 9개): (가) 동결 해제와 Cargo 변경을 허락할지(`native/taide-remote-web`의 소스·`Cargo.toml`·lockfile, 사양 7.1·7.2절), (나) beta(배치 32-4)를 원격 접속 없이 먼저 시작할지(추천: 먼저 시작), (다) wasm-bindgen CLI 0.2.129 설치(네트워크 1회), (라) 브라우저에 넣을 한글·일본어 글꼴과 라이선스 표기, (마) PDF 미리보기는 브라우저 내장 보기 실기 뒤 결정. 메인이 채택한 설계 결정 7건과 함께 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md`에 있습니다.
+1. (정해짐, 2026-12-04) 원격 브라우저 클라이언트: 동결 해제와 Cargo 변경·wasm-bindgen CLI 설치 허용, beta는 원격 접속 없이 먼저 시작, 글꼴은 Noto Sans KR + JP(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`). 남은 것은 PDF 미리보기(브라우저 내장 보기 실기 뒤 결정)뿐입니다.
 2. beta 기간 길이와 대상.
 3. HTML 미리보기 두 행(preview-23·24)의 원본 동작: 원본 TS 앱에서 외부 https 이미지·CSS가 막히는지, 같은 폴더의 다른 HTML로 가는 상대 링크가 미리보기 안에서 이동하는지. 체크시트 S절에 넣었습니다. "원본은 허용·이동"이면 두 행을 partial로 내리고 native의 이동 허용 범위를 넓혀야 합니다.
 4. GPU 장치 손실 대응 범위. 추천은 실기(체크시트 F절)로 현재 동작을 먼저 기록한 뒤 설계.
@@ -176,9 +177,9 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 10. 실험 crate 4개(`terminal-core-spike`, `lsp-coordinator-spike`, `editor-core-spike`, `wezterm-core-spike`)의 낡은 lockfile. 제품과 게이트가 쓰지 않아 두었습니다. 배치 33에서 `experiments/`를 어떻게 할지와 함께 정합니다.
 11. (끝남, 2026-12-03 밤) 취약점 DB 대조에서 native 앱에 닿는 것으로 분류된 TLS 쪽 advisory 4건과 patch로 닫히는 나머지를 사용자 승인("patch로 닫히는 것 모두") 뒤 lockfile 4개에서 올렸습니다. 고유 advisory 31건 → 13건, 남은 것은 모두 "해당 없음" 분류(zip, calamine, pulldown-cmark, native에 고정된 url). 이들을 닫으려면 Cargo.toml 변경이나 major 갱신이 필요하므로 출시 전 의존성 정리 때 다시 묻습니다(`docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 13.5절).
 12. (끝남, 2026-12-03 밤) rhwp fork의 상류 대조: 같은 파일 478, 바뀐 파일 47, fork가 더한 `unsafe` 0. 상류 코드의 `static mut` 지연 초기화(`character_set.rs`)는 지금 경로에서 경쟁이 일어나지 않아 그대로 두었습니다(보안 QA 14절).
-13. UI crate의 검사 대상 2개(`workbench`, `settings-shell-profiles`)에 `required-features = ["native-host", "inspection"]`을 넣을지. 넣으면 기본 feature의 `cargo check --all-targets`가 통과합니다. `native/taide-native-ui/Cargo.toml`만 바뀌고 의존성과 lockfile은 그대로입니다. 병합 게이트는 feature를 명시해 실행하므로 지금도 영향이 없습니다. 추천은 허용.
+13. (정해짐, 2026-12-04 "둘 다 허용") UI crate의 검사 대상 2개(`workbench`, `settings-shell-profiles`)에 `required-features`를 넣습니다. clippy-native lane의 마지막 묶음 지시에 넣었습니다.
 14. 미래 version 데이터 파일 정책은 원본과 같게 두기로 메인이 채택했습니다(4.2절). 전환 계약 3.1절의 "미래 버전을 조용히 downgrade하지 않음"을 엄격히 적용하길 원하면 알려 주십시오. 공용 crate를 바꾸게 되어 Tauri 앱 동작도 함께 바뀝니다.
-15. editor crate의 남은 clippy 2건: `native/taide-native-editor/Cargo.toml`에 `[dev-dependencies] serde_json`(lock에 이미 있는 버전)을 더해 검사 입력을 JSON으로 만들면 닫힙니다(lsp-types의 deprecated 필드를 struct literal에 적어야 해서 생기는 경고). Cargo 변경이라 허락 항목입니다. 추천은 허용. 13번(UI 검사 대상의 `required-features`)과 함께 정하면 됩니다.
+15. (정해짐, 2026-12-04 "둘 다 허용") editor crate의 남은 clippy 2건은 `[dev-dependencies] serde_json = "=1.0.151"`을 더해 닫습니다. clippy-native lane의 마지막 묶음 지시에 넣었습니다.
 
 ## 7. 환경 & 전제
 
@@ -207,11 +208,11 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 1. clippy-native lane을 3.2절의 방법으로 이어서 끝냅니다(묶음 2의 QA 완성, 묶음 3, 리뷰, 수정). 완료 조건: native crate 6개가 `cargo clippy --all-targets --no-deps -- -D warnings` 통과, 게이트 script와 CI `native` job에 clippy 단계, 게이트 통과. editor의 남은 2건은 6절 15번의 답에 따라 닫습니다.
 2. 31-B2 마무리: clippy lane 병합 뒤 병합 게이트를 한 번 돌리고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과를 더합니다. 루트 workspace 전체 테스트, remote-web inspection, retained, release 경계 검사는 2026-12-03 밤에 다시 실행해 통과했고(같은 문서 10절), clippy lane이 `crates/`를 바꾸지 않으면 다시 돌리지 않아도 됩니다.
-3. 원격 브라우저 클라이언트 구현: 6절 1번의 답이 오면 사양 6절의 묶음 표를 lane 지시문으로 옮겨 A → B → C~I 순서로 실행합니다(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`). followups-5와 gate-b4 병합 뒤에 시작합니다.
+3. 원격 브라우저 클라이언트 구현(동결 해제됨): followups-5와 gate-b4 병합 뒤, 먼저 메인이 기능표의 원격 절과 동결 관련 문서의 갱신 줄을 만들고(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md` "실행 순서"), `rw-entry.json`의 A1 → (A2~A4)와 `rw-base.json`을 나란히 → B1 뒤 영역 lane 7개를 4개까지 나란히 실행합니다. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다. 지시문의 `base`는 시작할 때의 HEAD로 채웁니다.
 4. 사용자 실기 결과가 오면: 실패 항목마다 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절), 6절 3번의 결과 반영, 체크시트 S·T절 결과 반영.
 5. 6절 13번의 답이 오면: UI `Cargo.toml`의 `required-features`.
 6. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
-7. 배치 32(기본 앱 전환과 beta), 배치 33(TS·Tauri·Monaco·xterm 제거와 `src-tauri/tests`의 계약 검사 이전).
+7. 배치 32(기본 앱 전환과 beta. beta는 원격 접속 없이 시작, 2026-12-04 결정), 배치 33(TS·Tauri·Monaco·xterm 제거와 `src-tauri/tests`의 계약 검사 이전. 원격 클라이언트 lane 9개가 선행 조건).
 
 작은 후속(3.3절 "작은 후속 후보", "31-A1 절차 7")은 지시문 `docs/utils/2026-12-03-native-lanes/followups-5.json`으로 써 두었습니다. clippy lane과 파일이 겹치므로 clippy lane 병합 뒤 `base`를 채워 실행합니다. 완료 조건: 묶음 3개의 QA 문서, 리뷰 통과, 병합 게이트 통과, terminal-agent-79 판정 갱신. remote-web-survey lane과는 함께 돌릴 수 있습니다.
 
