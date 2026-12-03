@@ -252,3 +252,22 @@ Cargo 파일 변경은 허락 범위(P22) 밖이라 이번에는 기록만 했�
 - `src/wmf/parser/constants/enums/character_set.rs`의 `static mut` 지연 초기화는 상류와 같은 파일입니다(상류 코드). 지금 앱 경로에서는 HWP 렌더가 하나씩 실행돼 경쟁이 일어나지 않으므로 고치지 않았습니다(원본 그대로 유지). 렌더를 병렬로 바꾸거나 engine을 갱신할 때 `OnceLock`으로 바꿉니다.
 
 이로써 3.3절과 10절 2번의 "rhwp 상류 대조 못 함"은 닫혔습니다. 31-B5에서 남은 것은 13.4절의 lockfile 갱신(허락 필요)과 wry 권한 거절 실기입니다.
+
+### 13.5 lockfile patch 갱신 (2026-12-03 밤, 사용자 승인 뒤)
+
+사용자가 "patch로 닫히는 것 모두"를 골라(`docs/acknowledge/2026-12-03-native-session-instructions.md` 5번) 13.4절 1~3번 가운데 `Cargo.lock`만 바뀌는 것을 실행했습니다. `Cargo.toml`은 바꾸지 않았습니다.
+
+| lockfile | 바뀐 패키지 |
+| --- | --- |
+| 루트 | rustls 0.23.43 → 0.23.47, rustls-webpki 0.103.13 → 0.103.17, webpki-roots 1.0.9 → 1.0.12, url 2.5.8 → 2.5.9(form_urlencoded 1.2.2 → 1.2.3 동반), libz-sys 1.1.29 → 1.1.33, quinn-proto 0.11.16 → 0.11.19, quinn-udp 0.5.15 → 0.5.16, cookie 0.18.1 → 0.18.3 |
+| `native/taide-native-app` | rustls, rustls-webpki, webpki-roots, libz-sys, quinn-proto, quinn-udp, cookie(위와 같은 버전). url은 `Cargo.toml`의 `=2.5.8` 고정이라 그대로 |
+| `native/taide-native-ui` | rustls, rustls-webpki, webpki-roots, url(form_urlencoded 동반), libz-sys, quinn-proto, quinn-udp |
+| `native/taide-native-terminal` | rustls, rustls-webpki 0.103.15 → 0.103.17, webpki-roots, quinn-proto 0.11.17 → 0.11.19, quinn-udp. url은 그대로(2.5.8) |
+
+- 명령: lockfile마다 `cargo update --manifest-path <폴더>/Cargo.toml -p <crate>`를 대상 crate별로 실행하고, `cargo fetch --manifest-path <폴더>/Cargo.toml --locked`로 새 소스를 받아 두었습니다(게이트가 `--offline`으로 돌기 때문).
+- 재대조(`/Users/hyunseokbyun/development/TAIDE-lanes/logs/audit-1203b`): 고유 취약점 advisory가 31건에서 13건으로 줄었습니다. 13.2절에서 "해당"으로 분류한 TLS 쪽 4건과 원본 Tauri 앱의 url 1건은 닫혔습니다. 남은 13건은 zip 8(2.4.2와 fork 8.6.0), calamine 2, pulldown-cmark 2, url 1(native app·terminal lock의 2.5.8)이고 모두 13.2절에서 "해당 없음"으로 분류한 항목입니다.
+- lockfile별 취약점 수: 루트 24 → 6, app 36 → 19, ui 23 → 6, terminal 19 → 7. yanked 경고에 clipboard-win 5.4.1이 새로 보이는데 이번에 올린 crate가 아니고 index를 새로 받으면서 드러난 것입니다.
+- 검증(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203o`): 병합 게이트 통과(앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, remote-web Wasm check와 fmt 5종 통과), 루트 workspace `cargo clippy --workspace --all-targets -- -D warnings` 통과, `cargo test --workspace --no-fail-fast` 실행 파일 197개 2561 통과·실패 0. clippy-native·remote-web-survey lane이 함께 도는 부하 중의 실행입니다.
+- 실제 TLS 접속(AI provider, 동기화, 내려받기)은 자동 검사에 없으므로 실기 J절에서 확인합니다.
+
+남은 것(13.4절 4번): zip 9.x와 calamine 0.39 이상으로의 갱신, native `Cargo.toml`이 `=`로 고정한 url·pulldown-cmark. 지금 쓰는 API에는 닿지 않으므로 출시 전 의존성 정리 때 다루고, 그때 Cargo.toml 변경 허락을 다시 받습니다.

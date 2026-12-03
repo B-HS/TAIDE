@@ -156,6 +156,8 @@ structure-a1(31-A1), followups-4, gate-b5, gate-b7이 모두 병합된 구조에
 | 앱 release profile의 경계 검사 16개 | `cargo test --quiet --release --manifest-path native/taide-native-app/Cargo.toml --lib --locked --offline -- error_boundary_tests:: editor_boundary_tests:: --test-threads=2` | 부하 없이 23회 모두 통과. 루트 workspace 전체 테스트가 도는 부하 중에 10회 모두 통과 |
 | TS `format:check` | `bun run format:check` | 통과. `lint`는 `42abab1b`에서 오류 0(그 뒤 TS·script 변경 없음) |
 
+| lockfile patch 갱신 뒤 재실행(로그 `gate-1203o`) | 병합 게이트, 루트 workspace `cargo clippy`와 `cargo test --workspace --no-fail-fast` | 병합 게이트 통과(앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0), 루트 clippy 통과, 루트 전체 테스트 2561 통과·실패 0. 갱신 내용은 `2026-12-03-native-gate-b5-security.md` 13.5절 |
+
 - gate-b6 lane에서 release 2 스레드 실행이 2회 중 2회 실패했던 검사는 followups-4가 대기 조건을 고친 뒤 부하가 있는 조건에서도 실패하지 않았습니다(33회). 원인을 직접 재현한 것은 아니므로 "수정 뒤 재발 없음"까지가 확인된 범위입니다.
 - 이 실행으로 8절 2번(최종 구조에서의 재실행) 가운데 clippy-native lane과 무관한 부분이 닫혔습니다. clippy-native lane은 native crate, 게이트 script, CI 설정만 바꾸므로 루트 workspace 결과는 그 lane 뒤에도 유효합니다.
 - 31-B2에서 남은 것: native crate의 clippy 경고 정리와 게이트·CI 편입(clippy-native lane), 그 lane 병합 뒤의 병합 게이트 한 번, 8절 1번(앱 `cargo check --all-targets` 경고 목록 대조, 같은 lane에서 닫힘), CI `native` job의 첫 실행 확인(`dev`·`main` push 때만 돎).

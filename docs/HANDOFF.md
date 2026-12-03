@@ -2,7 +2,7 @@
 
 > 최종 갱신일: 2026-12-03 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `b71d11ef`(게이트 로그 `gate-1203m`). 그 뒤 커밋은 문서뿐입니다.
 > 이 문서는 새 세션의 단일 진입점입니다. 어떤 실행 환경(하네스)에서 이어가든 이 문서와 9절의 문서만 읽으면 됩니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
-> 2026-12-03 23:50경 사용자가 다음 lane 시작을 승인해(`docs/acknowledge/2026-12-03-native-session-instructions.md` 4번) lane 2개(clippy-native, remote-web-survey)가 실행 중입니다(3.2절). 병합됐는지는 `docs/PROCESS.md` 맨 위 절과 `git worktree list`로 확인합니다.
+> 2026-12-03 23:10경 사용자가 다음 lane 시작을 승인해(`docs/acknowledge/2026-12-03-native-session-instructions.md` 4번) lane 2개(clippy-native, remote-web-survey)가 실행 중입니다(3.2절). 병합됐는지는 `docs/PROCESS.md` 맨 위 절과 `git worktree list`로 확인합니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -23,7 +23,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - 최종 목표: 원본 TS 화면·상태·상호작용을 그대로 재현한 native 앱으로 전환하고, 게이트(구조·실기·성능·보안·서명)와 beta를 거친 뒤 TS·Tauri·Monaco·xterm 코드를 제거합니다(`docs/handoff/native-completion/01-product-and-goal.md`, `20-gates-31-33.md`).
 - 현재 마일스톤: 배치 31(구조 정리와 출시 전 게이트)의 자동 부분을 끝내는 것. 기능표(`docs/quality-assurance/2026-10-09-native-function-matrix.md`) 집계는 complete 587 / 분모 591(99.3%)입니다.
 - 미완료 4행: terminal-agent-19·preview-14·preview-15(사용자 실기), terminal-agent-79(터미널 굵은·기울임 글꼴. 2026-12-03에 새로 등록한 행이고 굵은 face가 없는 글꼴의 굵기 합성, fallback 글자의 기울임 합성, 실기 확인이 남음).
-- 사용자 지시(2026-12-03): 결정은 원본 TS를 보고 메인이 정해 자동 진행, 실기는 사용자가 직접, 실행 중이던 lane 4개까지만 하고 멈춤(2026-12-03 밤에 네 lane을 모두 병합), 문서는 다른 실행 환경에서도 이어갈 수 있게 유지. 그 뒤 23:50경 다음 lane 시작과 보안 확인용 네트워크 사용을 승인(`docs/acknowledge/2026-12-03-native-session-instructions.md` 2~4번).
+- 사용자 지시(2026-12-03): 결정은 원본 TS를 보고 메인이 정해 자동 진행, 실기는 사용자가 직접, 실행 중이던 lane 4개까지만 하고 멈춤(2026-12-03 밤에 네 lane을 모두 병합), 문서는 다른 실행 환경에서도 이어갈 수 있게 유지. 그 뒤 23:10경 다음 lane 시작과 보안 확인용 네트워크 사용을 승인(`docs/acknowledge/2026-12-03-native-session-instructions.md` 2~4번).
 
 ## 3. 완료 / 진행 중 / 미착수
 
@@ -48,7 +48,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 마지막 게이트(`b71d11ef`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1203m`): 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, remote-web Wasm check와 fmt 5종 통과. 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings`는 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경은 없습니다. `bun run lint`(오류 0)·`format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
 
-### 3.2 진행 중 (2026-12-03 23:50경 시작한 lane 2개, 기준 커밋 `62694902`)
+### 3.2 진행 중 (2026-12-03 23:10경 시작한 lane 2개, 기준 커밋 `62694902`)
 
 | lane | 내용 | 지시문 / 작업자 지시문 전문 | Workflow 실행 ID |
 | --- | --- | --- | --- |
@@ -83,7 +83,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 31-B2 마무리 | native clippy 정리와 게이트·CI 편입(clippy lane), 그 병합 뒤의 병합 게이트 한 번, CI `native` job 첫 실행 확인만 남음. 최종 구조에서의 재실행은 끝남(`gate-1203m`·`gate-1203n`: 루트 workspace 전체 2561 통과, remote-web inspection 53, retained 10, release 경계 검사 부하 중 10회 통과. B2 QA 10절) |
 | 31-A1 절차 7 (선택) | `background_tick`·`frame_ui`·`show_window`의 편집기 전용 구간을 `tick_editor_*`·`show_editor_*`로 추출. 완료 기준 밖이라 하지 않았고 대상 5곳이 `docs/research/2026-10-28-native-lane-seams.md` 2.7절에 있음. 지시문 `followups-5.json`의 세 번째 묶음 |
 | 31-B4 계측 | keypress → paint·프레임 시간·LSP 응답 → paint·터미널 입력 지연·숨김 pane 다시 그리기 횟수의 계측, 로컬 경로의 기존 span 기록, fixture 생성과 판정 script, 측정 절차 문서. 지시문 `gate-b4.json`(묶음 3개). clippy-native와 followups-5 병합 뒤 실행. 판정 기준은 `docs/acknowledge/2026-12-03-native-perf-gate-criteria.md` |
-| 31-B5 남은 부분 | 취약점 DB 대조와 rhwp 상류 대조는 2026-12-03 밤에 실행함(보안 QA 13·14절). 남은 것: native 앱에 닿는 TLS 쪽 advisory 4건(rustls 2, rustls-webpki 1, webpki-roots 1)을 닫는 lockfile patch 갱신(6절 11번, 허락 필요), wry 권한 거절 실기 |
+| 31-B5 남은 부분 | 취약점 DB 대조, rhwp 상류 대조, TLS 쪽 advisory를 닫는 lockfile patch 갱신까지 2026-12-03 밤에 끝남(보안 QA 13·14절). 남은 것: wry 권한 거절 실기, 실제 TLS 접속 실기(체크시트 J절), 출시 전 의존성 정리 때 zip·calamine 갱신 검토와 취약점 재대조 |
 | 31-B7 남은 부분 | native → Tauri → native 실제 앱 왕복(체크시트 T-7) |
 | 작은 후속 후보 | 보조 창 탐색기의 끌어 접기(원본은 접힘, native는 최소 폭에서 멈춤), 설정 언어 구역이 첫 적재 실패에 오류 원문을 그림(원본은 빈 목록), 사용자 테마 이름에 `{{name}}`이 있을 때 복제 이름이 두 번 치환됨, terminal-agent-79의 굵기·기울임 합성. 근거는 followups-4 QA 두 문서의 5·6절. 완성 목록에 focus된 항목이 없을 때의 Tab(원본은 편집기 기본 Tab, native는 AI 제안 수락)도 여기에 넣음. 지시문 `followups-5.json`(묶음 4개: shell-settings, terminal-fonts, completion-tab, editor-extract)을 써 두었고 clippy lane 병합 뒤 `base`를 채워 실행 |
 | 원격 브라우저 클라이언트 | 조사 lane 먼저(`remote-web-survey.json`), 그 사양대로 구현 lane. 결정 `docs/acknowledge/2026-12-03-native-remote-web-plan.md` |
@@ -173,7 +173,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 8. 2026-12-01에 에이전트가 보낸 시험 알림("TAIDE checksheet")이 실제로 보였는지와 발신자 이름(체크시트 I-3).
 9. 시스템 임시 폴더의 `taide-native-file-log-<uuid>` 디렉터리 1개를 지울지.
 10. 실험 crate 4개(`terminal-core-spike`, `lsp-coordinator-spike`, `editor-core-spike`, `wezterm-core-spike`)의 낡은 lockfile. 제품과 게이트가 쓰지 않아 두었습니다. 배치 33에서 `experiments/`를 어떻게 할지와 함께 정합니다.
-11. 취약점 DB 대조에서 native 앱에 닿는 것으로 분류된 TLS 쪽 advisory 4건(rustls 0.23.43의 2건, rustls-webpki 1건, webpki-roots 1건)을 닫는 lockfile 갱신을 해도 되는지. `cargo update -p rustls -p rustls-webpki -p webpki-roots`로 Cargo.lock만 바뀌는 patch 갱신이고(루트, app, ui, terminal), 새 버전을 받는 네트워크가 필요합니다. Cargo 파일 변경은 허락 항목 P22라 묻습니다. 추천은 갱신. 원본 Tauri 앱에만 닿는 url 1건과, 해당 없음으로 분류했지만 patch 갱신으로 닫히는 것(libz-sys, quinn, cookie)을 함께 올릴지도 같이 정합니다(`docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 13.4절).
+11. (끝남, 2026-12-03 밤) 취약점 DB 대조에서 native 앱에 닿는 것으로 분류된 TLS 쪽 advisory 4건과 patch로 닫히는 나머지를 사용자 승인("patch로 닫히는 것 모두") 뒤 lockfile 4개에서 올렸습니다. 고유 advisory 31건 → 13건, 남은 것은 모두 "해당 없음" 분류(zip, calamine, pulldown-cmark, native에 고정된 url). 이들을 닫으려면 Cargo.toml 변경이나 major 갱신이 필요하므로 출시 전 의존성 정리 때 다시 묻습니다(`docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 13.5절).
 12. (끝남, 2026-12-03 밤) rhwp fork의 상류 대조: 같은 파일 478, 바뀐 파일 47, fork가 더한 `unsafe` 0. 상류 코드의 `static mut` 지연 초기화(`character_set.rs`)는 지금 경로에서 경쟁이 일어나지 않아 그대로 두었습니다(보안 QA 14절).
 13. UI crate의 검사 대상 2개(`workbench`, `settings-shell-profiles`)에 `required-features = ["native-host", "inspection"]`을 넣을지. 넣으면 기본 feature의 `cargo check --all-targets`가 통과합니다. `native/taide-native-ui/Cargo.toml`만 바뀌고 의존성과 lockfile은 그대로입니다. 병합 게이트는 feature를 명시해 실행하므로 지금도 영향이 없습니다. 추천은 허용.
 14. 미래 version 데이터 파일 정책은 원본과 같게 두기로 메인이 채택했습니다(4.2절). 전환 계약 3.1절의 "미래 버전을 조용히 downgrade하지 않음"을 엄격히 적용하길 원하면 알려 주십시오. 공용 crate를 바꾸게 되어 Tauri 앱 동작도 함께 바뀝니다.
@@ -206,7 +206,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 2. 31-B2 마무리: clippy lane 병합 뒤 병합 게이트를 한 번 돌리고 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md`에 결과를 더합니다. 루트 workspace 전체 테스트, remote-web inspection, retained, release 경계 검사는 2026-12-03 밤에 다시 실행해 통과했고(같은 문서 10절), clippy lane이 `crates/`를 바꾸지 않으면 다시 돌리지 않아도 됩니다.
 3. remote-web-survey lane: 사양 문서 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md`. 나오면 규모를 사용자에게 보고하고 6절 1번을 묻습니다. 그 뒤 사양의 작업 분해대로 구현 lane.
 4. 사용자 실기 결과가 오면: 실패 항목마다 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절), 6절 3번의 결과 반영, 체크시트 S·T절 결과 반영.
-5. 6절 11·13번의 답이 오면: TLS 쪽 advisory를 닫는 lockfile patch 갱신(갱신 → `cargo fetch` → 취약점 대조 재실행 → 병합 게이트와 루트 workspace 검사), UI `Cargo.toml`의 `required-features`.
+5. 6절 13번의 답이 오면: UI `Cargo.toml`의 `required-features`.
 6. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
 7. 배치 32(기본 앱 전환과 beta), 배치 33(TS·Tauri·Monaco·xterm 제거와 `src-tauri/tests`의 계약 검사 이전).
 

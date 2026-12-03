@@ -21,12 +21,12 @@
 - [x] 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
 - [x] 문서 마감: `docs/HANDOFF.md`(진행 중 lane 없음, 미해결 질문 11~14번, 다음 TODO), 체크시트 T절(T-1~T-7), lane 운영 문서 7절, B2 QA의 게이트 표, 인수인계 입구
 
-진행 중(2026-12-03 23:50경 사용자 승인 뒤 시작, 기준 `62694902`. 앞서 22:50경의 "계속진행해봐"만으로는 실행 환경의 자동 승인 검사가 새 lane 실행을 거절해, 선택형 질문으로 명시적인 답을 받음. 이어가는 방법은 `docs/HANDOFF.md` 3.2절):
+진행 중(2026-12-03 23:10경 사용자 승인 뒤 시작, 기준 `62694902`. 앞서 22:50경의 "계속진행해봐"만으로는 실행 환경의 자동 승인 검사가 새 lane 실행을 거절해, 선택형 질문으로 명시적인 답을 받음. 이어가는 방법은 `docs/HANDOFF.md` 3.2절):
 
 - [ ] clippy-native `wf_5c268a7f-2d2`: native clippy 경고 정리와 게이트·CI 편입(묶음 3개)
 - [ ] remote-web-survey `wf_f0e6c614-f87`: 원격 브라우저 클라이언트 사양 문서(코드 변경 없음)
 - [x] 메인: `cargo-audit` 0.23.0 설치와 lockfile 8개 취약점 DB 대조(고유 advisory 31건, crate 11개. native 앱에 닿는 것은 TLS 쪽 4건: rustls 2, rustls-webpki 1, webpki-roots 1. 나머지는 기능이 꺼져 있거나 해당 API를 쓰지 않음), rhwp 상류 대조(같은 파일 478, 바뀐 파일 47, fork가 더한 `unsafe` 0). Cargo 파일은 바꾸지 않음. 기록 `docs/quality-assurance/2026-12-03-native-gate-b5-security.md` 13·14절, script `docs/utils/2026-12-03-native-cargo-audit.sh`·`…-cargo-audit-summary.ts`·`…-vendor-rhwp-upstream-diff.ts`
-- [ ] TLS 쪽 advisory를 닫는 lockfile patch 갱신(Cargo.lock 변경이라 사용자 답 필요, `docs/HANDOFF.md` 6절 11번)
+- [x] lockfile patch 갱신(사용자 승인 "patch로 닫히는 것 모두"): 루트·app·ui·terminal의 `Cargo.lock`에서 rustls 0.23.47, rustls-webpki 0.103.17, webpki-roots 1.0.12, url 2.5.9, libz-sys 1.1.33, quinn-proto 0.11.19, quinn-udp 0.5.16, cookie 0.18.3. `Cargo.toml` 변경 없음. 재대조에서 고유 advisory 31건 → 13건(남은 것은 모두 해당 없음 분류). 검증 `gate-1203o`: 병합 게이트 통과(앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481), 루트 workspace clippy 통과, 전체 테스트 2561 통과
 - [ ] 두 lane 병합, 게이트 `gate-1204a`, 푸시, 회수
 
 그 뒤(순서대로):
