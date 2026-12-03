@@ -10,6 +10,11 @@ use taide_native_app::single_instance;
 use taide_native_app::window_state;
 use taide_runtime::TaskSupervisor;
 
+#[cfg(panic = "abort")]
+compile_error!(
+    "taide_native_ui::error_boundary recovers panicked regions with catch_unwind, so the native app must build with panic = \"unwind\""
+);
+
 const INITIAL_SIZE: [f32; 2] = [1400.0, 900.0];
 const MINIMUM_SIZE: [f32; 2] = [720.0, 480.0];
 const WINDOW_TITLE: &str = "TAIDE";
