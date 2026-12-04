@@ -548,7 +548,7 @@ impl NativeShell {
                         .iter()
                         .find(|window| &window.slot == slot)
                 {
-                    let branch = surfaces.branch(project).map(str::to_owned);
+                    let branch = surfaces.branch(project);
                     let body = self.title_bar(
                         ui,
                         rect,
@@ -682,9 +682,7 @@ impl NativeShell {
     ) {
         let focused = snapshot.focused_project();
         let project = focused.and_then(|project| snapshot.project(project));
-        let branch = focused
-            .and_then(|project| surfaces.branch(project))
-            .map(str::to_owned);
+        let branch = focused.and_then(|project| surfaces.branch(project));
         let mut body = self.title_bar(
             ui,
             rect,

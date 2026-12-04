@@ -62,7 +62,7 @@ pub struct RemoteSurfaces<'a> {
     actions: &'a mut dyn RemoteActions,
     snapshot: &'a ShellSnapshot,
     strings: Strings,
-    pub state: RemoteState,
+    pub state: &'a mut RemoteState,
 }
 
 impl<'a> RemoteSurfaces<'a> {
@@ -70,12 +70,13 @@ impl<'a> RemoteSurfaces<'a> {
         actions: &'a mut dyn RemoteActions,
         snapshot: &'a ShellSnapshot,
         locale: Option<ResolvedLocale>,
+        state: &'a mut RemoteState,
     ) -> Self {
         Self {
             actions,
             snapshot,
             strings: Strings::new(locale),
-            state: RemoteState::default(),
+            state,
         }
     }
 
@@ -325,8 +326,8 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
 }
 
 impl GitSurfaces for RemoteSurfaces<'_> {
-    fn branch(&self, _: &ProjectId) -> Option<&str> {
-        None
+    fn branch(&self, project: &ProjectId) -> Option<String> {
+        self.state.git.branch(project).map(str::to_owned)
     }
 }
 

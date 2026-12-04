@@ -2927,8 +2927,8 @@ impl NativeApplication {
 }
 
 impl GitSurfaces for AppSurfaces<'_> {
-    fn branch(&self, project: &ProjectId) -> Option<&str> {
-        self.git.title_branch(project)
+    fn branch(&self, project: &ProjectId) -> Option<String> {
+        self.git.title_branch(project).map(str::to_owned)
     }
     fn title_branch_icon(&mut self, ui: &Ui, rect: egui::Rect, color: egui::Color32) {
         if let Err(error) = self.explorer_icons.paint(

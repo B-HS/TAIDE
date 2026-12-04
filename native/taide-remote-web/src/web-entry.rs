@@ -11,8 +11,8 @@ use web_sys::HtmlCanvasElement;
 
 use crate::canvas::{BrowserCanvas, CanvasAction, CanvasContents, WebOptions};
 use crate::close::CloseState;
-use crate::remote_surfaces::RemoteSurfaces;
-use crate::{ApplicationError, BrowserEditor, BrowserEvent};
+use crate::remote_surfaces::{RemoteState, RemoteSurfaces};
+use crate::{ApplicationError, BrowserEditor, BrowserEvent, Delivery};
 
 const CANVAS_ID: &str = "root";
 const THEME_READY_ATTRIBUTE: &str = "data-theme-ready";
@@ -32,6 +32,7 @@ thread_local! {
 struct Contents {
     theme_ready: bool,
     locale_ready: bool,
+    state: RemoteState,
 }
 
 impl Contents {
@@ -47,7 +48,18 @@ impl Contents {
 }
 
 impl CanvasContents for Contents {
-    fn consume(&mut self, editor: &mut BrowserEditor, _: Vec<BrowserEvent>) {
+    fn consume(&mut self, editor: &mut BrowserEditor, events: Vec<BrowserEvent>) {
+        for event in events {
+            match event {
+                BrowserEvent::Frame(Delivery::Event { event, payload }) => {
+                    self.state.git.event(&event, &payload, editor);
+                }
+                BrowserEvent::Frame(Delivery::Response { seq, result }) => {
+                    self.state.git.response(seq, &result);
+                }
+                _ => {}
+            }
+        }
         self.release_splash(editor);
     }
 
@@ -66,7 +78,7 @@ impl CanvasContents for Contents {
             colors,
             has_title_bar: false,
         };
-        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale);
+        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale, &mut self.state);
         let intents = shell.show(ui, &snapshot, &mut surfaces);
         surfaces.dispatch(ui.ctx(), intents);
         None

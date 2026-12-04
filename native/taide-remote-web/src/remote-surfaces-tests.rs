@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use egui::{Context, RawInput, Rect, Vec2, pos2};
 use serde_json::{Value, json};
 use taide_model::error::AppError;
+use taide_model::git::{GitChangeKind, GitStatus, StatusRow};
 use taide_model::ids::{PaneId, ProjectGroupId, ProjectId, ShellSlotId, TabId};
 use taide_model::layout::{
     DropEdge, LAYOUT_SCHEMA_VERSION, PaneNode, ProjectLayout, Tab, TabKind, TabWindowTarget,
@@ -13,9 +14,11 @@ use taide_model::project::{
 };
 use taide_model::theme::ResolvedTheme;
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
+use taide_native_ui::intents::git::Intent as GitIntent;
 use taide_native_ui::presentation;
 use taide_native_ui::shell::{NativeShell, WindowScope};
 use taide_native_ui::snapshot::ShellSnapshot;
+use taide_native_ui::surfaces::git::GitSurfaces;
 
 use crate::remote_surfaces::{RemoteActions, RemoteSurfaces};
 
@@ -163,8 +166,9 @@ fn theme() -> ResolvedTheme {
 fn dispatch(intent: ShellIntent) -> (Vec<(String, Value)>, Vec<String>) {
     let snapshot = snapshot();
     let mut recorder = Recorder::default();
+    let mut state = crate::remote_surfaces::RemoteState::default();
     {
-        let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None);
+        let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None, &mut state);
         surfaces.dispatch(&Context::default(), vec![intent]);
     }
     (recorder.calls, recorder.toasts)
@@ -322,7 +326,8 @@ fn 고정_snapshot으로_native_shell_한_프레임을_렌더한다() {
         has_title_bar: false,
     };
     let mut recorder = Recorder::default();
-    let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None);
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None, &mut state);
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(
             pos2(0.0, 0.0),
@@ -346,8 +351,9 @@ fn 고정_snapshot으로_native_shell_한_프레임을_렌더한다() {
 fn 최근_project_변형은_열려_있지_않으면_root로_연다() {
     let snapshot = snapshot();
     let mut recorder = Recorder::default();
+    let mut state = crate::remote_surfaces::RemoteState::default();
     {
-        let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None);
+        let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None, &mut state);
         surfaces.dispatch(
             &Context::default(),
             vec![ShellIntent::SelectRecentProject {
@@ -376,4 +382,283 @@ fn drop_edge는_기존_분할_인자로_전달된다() {
             json!({"paneId": PANE, "edge": "right", "tabId": TAB}),
         )]
     );
+}
+
+fn git_dispatch(
+    state: &mut crate::remote_surfaces::RemoteState,
+    recorder: &mut Recorder,
+    intents: Vec<GitIntent>,
+) {
+    let snapshot = snapshot();
+    let mut surfaces = RemoteSurfaces::new(recorder, &snapshot, None, state);
+    surfaces.dispatch(
+        &Context::default(),
+        intents.into_iter().map(ShellIntent::Git).collect(),
+    );
+}
+
+fn staged_status() -> GitStatus {
+    GitStatus {
+        rows: vec![StatusRow {
+            path: "a.txt".into(),
+            abs_path: format!("{ROOT}/a.txt"),
+            orig_path: None,
+            orig_abs_path: None,
+            staged: Some(GitChangeKind::Modified),
+            unstaged: None,
+            is_conflicted: false,
+        }],
+        branch: Some("main".into()),
+        ahead: 0,
+        behind: 0,
+        has_remote: true,
+    }
+}
+
+fn unstaged_status() -> GitStatus {
+    GitStatus {
+        rows: vec![StatusRow {
+            path: "a.txt".into(),
+            abs_path: format!("{ROOT}/a.txt"),
+            orig_path: None,
+            orig_abs_path: None,
+            staged: None,
+            unstaged: Some(GitChangeKind::Modified),
+            is_conflicted: false,
+        }],
+        branch: Some("main".into()),
+        ahead: 0,
+        behind: 0,
+        has_remote: true,
+    }
+}
+
+fn status_event(state: &mut crate::remote_surfaces::RemoteState, recorder: &mut Recorder) {
+    state.git.event(
+        "git:status-changed",
+        &json!({"projectId": PROJECT}).to_string(),
+        recorder,
+    );
+}
+
+fn status_response(state: &mut crate::remote_surfaces::RemoteState, seq: u32, status: GitStatus) {
+    state.git.response(
+        seq,
+        &Ok(crate::ResponsePayload::Json(
+            serde_json::to_value(status).unwrap(),
+        )),
+    );
+}
+
+#[test]
+fn git_stage와_unstage는_project와_경로를_그대로_보낸다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![
+            GitIntent::Stage {
+                project: project(),
+                paths: vec!["a.txt".into(), "b.txt".into()],
+            },
+            GitIntent::Unstage {
+                project: project(),
+                paths: vec!["c.txt".into()],
+            },
+        ],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![
+            (
+                "git_stage".into(),
+                json!({"projectId": PROJECT, "paths": ["a.txt", "b.txt"]}),
+            ),
+            (
+                "git_unstage".into(),
+                json!({"projectId": PROJECT, "paths": ["c.txt"]}),
+            ),
+        ]
+    );
+}
+
+#[test]
+fn commit_draft와_스테이징된_status는_git_commit의_message와_opts로_간다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    status_event(&mut state, &mut recorder);
+    status_response(&mut state, 1, staged_status());
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![
+            GitIntent::SetCommitMessage {
+                project: project(),
+                slot: ShellSlotId(SLOT.into()),
+                message: "  fix: message  ".into(),
+            },
+            GitIntent::RequestCommit {
+                project: project(),
+                slot: ShellSlotId(SLOT.into()),
+            },
+        ],
+    );
+    assert_eq!(recorder.calls.len(), 2);
+    assert_eq!(recorder.calls[1].0, "git_commit");
+    assert_eq!(
+        recorder.calls[1].1,
+        json!({
+            "projectId": PROJECT,
+            "message": "  fix: message  ",
+            "opts": {"amend": false, "stageAll": false},
+        })
+    );
+}
+
+#[test]
+fn 스테이징이_없으면_커밋은_확인_뒤_stage_all로_보낸다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    status_event(&mut state, &mut recorder);
+    status_response(&mut state, 1, unstaged_status());
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![
+            GitIntent::SetCommitMessage {
+                project: project(),
+                slot: ShellSlotId(SLOT.into()),
+                message: "topic".into(),
+            },
+            GitIntent::RequestCommit {
+                project: project(),
+                slot: ShellSlotId(SLOT.into()),
+            },
+        ],
+    );
+    assert_eq!(recorder.calls.len(), 1);
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::ResolveStageAll {
+            project: project(),
+            slot: ShellSlotId(SLOT.into()),
+            confirmed: true,
+        }],
+    );
+    assert_eq!(recorder.calls.len(), 2);
+    assert_eq!(recorder.calls[1].0, "git_commit");
+    assert_eq!(
+        recorder.calls[1].1,
+        json!({
+            "projectId": PROJECT,
+            "message": "topic",
+            "opts": {"amend": false, "stageAll": true},
+        })
+    );
+}
+
+#[test]
+fn checkout_create_stash는_원본_인자_모양으로_보낸다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![
+            GitIntent::CheckoutBranch {
+                project: project(),
+                name: "feature".into(),
+            },
+            GitIntent::CheckoutRemoteBranch {
+                project: project(),
+                remote_ref: "origin/topic".into(),
+            },
+            GitIntent::CreateBranch {
+                project: project(),
+                name: "next".into(),
+            },
+            GitIntent::StashPush(project()),
+            GitIntent::StashApply {
+                project: project(),
+                index: 0,
+            },
+            GitIntent::StashDrop {
+                project: project(),
+                index: 1,
+            },
+            GitIntent::Sync(project()),
+        ],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![
+            (
+                "git_branch_checkout".into(),
+                json!({"projectId": PROJECT, "name": "feature"}),
+            ),
+            (
+                "git_checkout_remote_branch".into(),
+                json!({"projectId": PROJECT, "remoteRef": "origin/topic"}),
+            ),
+            (
+                "git_branch_create".into(),
+                json!({"projectId": PROJECT, "name": "next", "checkout": true}),
+            ),
+            (
+                "git_stash_push".into(),
+                json!({"projectId": PROJECT, "message": null}),
+            ),
+            (
+                "git_stash_apply".into(),
+                json!({"projectId": PROJECT, "index": 0}),
+            ),
+            (
+                "git_stash_drop".into(),
+                json!({"projectId": PROJECT, "index": 1}),
+            ),
+            ("git_pull".into(), json!({"projectId": PROJECT})),
+        ]
+    );
+}
+
+#[test]
+fn status_changed는_status를_다시_읽어_브랜치를_갱신한다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    status_event(&mut state, &mut recorder);
+    assert_eq!(
+        recorder.calls,
+        vec![("git_status".into(), json!({"projectId": PROJECT}))]
+    );
+    assert_eq!(state.git.branch(&project()), None);
+    status_response(&mut state, 1, staged_status());
+    assert_eq!(state.git.branch(&project()), Some("main"));
+    let snapshot = snapshot();
+    let surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None, &mut state);
+    assert_eq!(surfaces.branch(&project()).as_deref(), Some("main"));
+}
+
+#[test]
+fn refs_changed는_branches를_다시_읽어_head_브랜치를_갱신한다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    state.git.event(
+        "git:refs-changed",
+        &json!({"projectId": PROJECT}).to_string(),
+        &mut recorder,
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![("git_branches".into(), json!({"projectId": PROJECT}))]
+    );
+    state.git.response(
+        1,
+        &Ok(crate::ResponsePayload::Json(json!([
+            {"name": "old", "isHead": false, "isRemote": false, "upstream": null},
+            {"name": "main", "isHead": true, "isRemote": false, "upstream": null},
+        ]))),
+    );
+    assert_eq!(state.git.branch(&project()), Some("main"));
 }
