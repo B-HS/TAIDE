@@ -32,7 +32,8 @@ use crate::mirror_writes::{
 };
 use crate::mirrors::{MirrorState, UntitledMirror, is_within_root};
 use crate::remote_editor::{
-    AiState, HighlightedDocument, LspState, RemoteLocations, lsp_server_for_language,
+    AiState, HighlightedDocument, LspState, RemoteLocations, completion_model,
+    lsp_server_for_language,
 };
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
@@ -1137,6 +1138,9 @@ impl BrowserEditor {
                         message: ChannelMessage::Json(value),
                         ..
                     } => {
+                        if self.lsp.completion_response(&key, &value) {
+                            continue;
+                        }
                         for call in self.lsp.message(&key, &value) {
                             let _ = self.workbench.invoke(call.command, call.args);
                         }
@@ -1185,6 +1189,41 @@ impl BrowserEditor {
                 self.open_definition(&project, completion.view, &target);
             } else {
                 self.lsp.show_definition(completion);
+            }
+        }
+    }
+
+    fn flush_completion_completions(&mut self) {
+        for completed in self.lsp.take_completion_completions() {
+            let Some(current) = self.files.store().views().get(completed.view) else {
+                continue;
+            };
+            let Ok(snapshot) = self.files.store().documents().snapshot(current.document) else {
+                continue;
+            };
+            let Some(selection) = current.selection.selections.get(current.selection.primary)
+            else {
+                continue;
+            };
+            if snapshot.id != completed.document
+                || snapshot.revision != completed.revision
+                || selection.anchor != selection.head
+                || selection.head != completed.cursor
+            {
+                continue;
+            }
+            if let Some(model) =
+                completion_model(&snapshot, completed.cursor, completed.result.clone())
+            {
+                self.lsp.store_completion(
+                    completed.view,
+                    completed.document,
+                    completed.revision,
+                    completed.cursor,
+                    format!("remote-completion-{}", completed.id),
+                    completed.automatic,
+                    model,
+                );
             }
         }
     }
@@ -1641,9 +1680,14 @@ impl BrowserEditor {
             settings.ai_model.clone(),
             Some(locale.clone()),
         );
-        let (mut locations, calls, mut keymap) = match self.lsp_tabs.get(&key.tab) {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let completion = self
+            .lsp_tabs
+            .get(&key.tab)
+            .and_then(|entry| self.lsp.completion_handle(&entry.key, Rc::clone(&calls)));
+        self.ai.set_completion(completion);
+        let (mut locations, mut keymap) = match self.lsp_tabs.get(&key.tab) {
             Some(entry) => {
-                let calls = Rc::new(RefCell::new(Vec::new()));
                 match self
                     .lsp
                     .definition_handle(&entry.key, project.clone(), Rc::clone(&calls))
@@ -1682,16 +1726,12 @@ impl BrowserEditor {
                                 .request_at(store, view, selection.head, LocationMode::GoTo)
                                 .unwrap_or(false)
                         });
-                        (
-                            Some(RemoteLocations::new(handle)),
-                            Some(calls),
-                            Some(keymap),
-                        )
+                        (Some(RemoteLocations::new(handle)), Some(keymap))
                     }
-                    None => (None, None, None),
+                    None => (None, None),
                 }
             }
-            None => (None, None, None),
+            None => (None, None),
         };
         let output = self.files.show_surface(
             ui,
@@ -1718,10 +1758,8 @@ impl BrowserEditor {
                 self.open_definition(project, view, &target);
             }
         }
-        if let Some(calls) = calls {
-            for call in calls.borrow_mut().drain(..) {
-                let _ = self.workbench.invoke(call.command, call.args);
-            }
+        for call in calls.borrow_mut().drain(..) {
+            let _ = self.workbench.invoke(call.command, call.args);
         }
         output
             .map(|output| output.editor)
@@ -2108,6 +2146,7 @@ impl BrowserEditor {
         self.arm_mirror_timer();
         self.flush_lsp_channels();
         self.flush_definition_completions();
+        self.flush_completion_completions();
         self.flush_ai_calls();
         events
     }
@@ -2302,6 +2341,7 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                         insert_spaces: settings.editor_insert_spaces,
                     },
                 ));
+                self.ai.set_completion(None);
                 self.ai.set_context(ui.ctx());
                 self.ai.configure(
                     settings.ai_auto_tab_enabled,

@@ -11,16 +11,19 @@ use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::locale::ResolvedLocale;
 use taide_model::theme::ResolvedTheme;
-use taide_native_editor::completion::{Command, PartialAccept, partial_accept_length};
+use taide_native_editor::completion::{Candidates, Command, PartialAccept, partial_accept_length};
+use taide_native_editor::completion_model::Model;
 use taide_native_editor::completion_preview::{GhostText, Mode, Options, compute};
 use taide_native_editor::diagnostics::{Marker, MarkerSet, Message as DiagnosticMessage, Severity};
 use taide_native_editor::document::{DocumentId, DocumentKey, DocumentSnapshot, EditorError};
-use taide_native_editor::editing::{line_content_range, mouse_word_range, paste};
+use taide_native_editor::editing::{
+    line_content_range, mouse_word_range, paste, replace_selections,
+};
 use taide_native_editor::line_tokens::{LineTokens, TokenStyleTable};
 use taide_native_editor::lsp::{LspRange, Position, byte_to_position, position_to_byte};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::symbol_locations::{Kind, Locations, Mode as LocationMode, Target};
-use taide_native_editor::view::ViewId;
+use taide_native_editor::view::{Selection, SelectionSet, ViewId};
 use taide_native_syntax::{
     DocumentTokens, LineState, TextmateTokenizer, TokenTheme, TokenizerLimits, bundled_grammar_set,
     is_too_large_for_tokenization,
@@ -141,6 +144,282 @@ struct DesiredSession {
     project: ProjectId,
     server: String,
     root: String,
+}
+
+struct PendingLspCompletion {
+    view: ViewId,
+    document: DocumentId,
+    revision: u64,
+    cursor: usize,
+    automatic: bool,
+}
+
+pub struct CompletionCompleted {
+    pub view: ViewId,
+    pub document: DocumentId,
+    pub revision: u64,
+    pub cursor: usize,
+    pub automatic: bool,
+    pub id: i64,
+    pub result: Value,
+}
+
+struct CompletionWidget {
+    document: DocumentId,
+    revision: u64,
+    cursor: usize,
+    token: String,
+    automatic: bool,
+    model: Rc<RefCell<Model>>,
+}
+
+pub struct Completions {
+    next_id: i64,
+    pending: BTreeMap<(String, i64), PendingLspCompletion>,
+    completed: Vec<CompletionCompleted>,
+    widgets: HashMap<ViewId, CompletionWidget>,
+}
+
+impl Completions {
+    fn new() -> Self {
+        Self {
+            next_id: 1_000_000,
+            pending: BTreeMap::new(),
+            completed: Vec::new(),
+            widgets: HashMap::new(),
+        }
+    }
+
+    fn begin(
+        &mut self,
+        key: String,
+        view: ViewId,
+        document: DocumentId,
+        revision: u64,
+        cursor: usize,
+        automatic: bool,
+    ) -> i64 {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        self.pending.insert(
+            (key, id),
+            PendingLspCompletion {
+                view,
+                document,
+                revision,
+                cursor,
+                automatic,
+            },
+        );
+        id
+    }
+
+    fn response(&mut self, key: &str, id: i64, result: Value) -> Option<CompletionCompleted> {
+        let pending = self.pending.remove(&(key.to_owned(), id))?;
+        Some(CompletionCompleted {
+            view: pending.view,
+            document: pending.document,
+            revision: pending.revision,
+            cursor: pending.cursor,
+            automatic: pending.automatic,
+            id,
+            result,
+        })
+    }
+
+    fn show(&mut self, view: ViewId, widget: CompletionWidget) {
+        self.widgets.insert(view, widget);
+    }
+
+    fn clear(&mut self, view: ViewId) {
+        self.widgets.remove(&view);
+    }
+}
+
+impl Default for Completions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Clone)]
+pub struct CompletionHandle {
+    state: Rc<RefCell<Completions>>,
+    key: String,
+    session_id: Option<String>,
+    initialized: bool,
+    calls: Rc<RefCell<Vec<Call>>>,
+}
+
+impl CompletionHandle {
+    pub fn available(&self) -> bool {
+        self.session_id.is_some() && self.initialized
+    }
+
+    pub fn request(
+        &self,
+        store: &EditorStore,
+        view: ViewId,
+        trigger: taide_native_ui::editor_completion::Trigger,
+    ) -> Result<bool, EditorError> {
+        if !self.available() {
+            return Ok(false);
+        }
+        let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+        let snapshot = store.documents().snapshot(current.document)?;
+        let Some(uri) = document_uri(&snapshot) else {
+            return Ok(false);
+        };
+        let Some(selection) = current.selection.selections.get(current.selection.primary) else {
+            return Ok(false);
+        };
+        let cursor = selection.head;
+        let position = byte_to_position(&snapshot, cursor)?;
+        let Some(session_id) = self.session_id.as_deref() else {
+            return Ok(false);
+        };
+        let automatic = !matches!(trigger, taide_native_ui::editor_completion::Trigger::Manual);
+        let id = self.state.borrow_mut().begin(
+            self.key.clone(),
+            view,
+            snapshot.id,
+            snapshot.revision,
+            cursor,
+            automatic,
+        );
+        let mut context = json!({"triggerKind": 1});
+        if let taide_native_ui::editor_completion::Trigger::Character(character) = trigger {
+            context = json!({"triggerKind": 2, "triggerCharacter": character});
+        }
+        self.calls.borrow_mut().push(lsp_send_call(
+            session_id,
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "textDocument/completion",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "position": position,
+                    "context": context,
+                }
+            }),
+        ));
+        Ok(true)
+    }
+
+    pub fn widget(
+        &self,
+        store: &EditorStore,
+        view: ViewId,
+    ) -> Option<taide_native_ui::editor_completion::Widget> {
+        let state = self.state.borrow();
+        let widget = state.widgets.get(&view)?;
+        let current = store.views().get(view)?;
+        let snapshot = store.documents().snapshot(current.document).ok()?;
+        let head = current
+            .selection
+            .selections
+            .get(current.selection.primary)
+            .map(|selection| selection.head)?;
+        if snapshot.id != widget.document
+            || snapshot.revision != widget.revision
+            || head != widget.cursor
+        {
+            return None;
+        }
+        Some(taide_native_ui::editor_completion::Widget {
+            token: widget.token.clone(),
+            byte: widget.cursor,
+            automatic: widget.automatic,
+            pending: false,
+            model: Some(Rc::clone(&widget.model)),
+            leading: String::new(),
+            delta: 0,
+        })
+    }
+
+    fn accept(
+        &self,
+        store: &mut EditorStore,
+        view: ViewId,
+        token: &str,
+        candidate: usize,
+    ) -> Result<bool, EditorError> {
+        let (model, cursor, document, revision) = {
+            let state = self.state.borrow();
+            let Some(widget) = state.widgets.get(&view) else {
+                return Ok(false);
+            };
+            if widget.token != token {
+                return Ok(false);
+            }
+            (
+                Rc::clone(&widget.model),
+                widget.cursor,
+                widget.document,
+                widget.revision,
+            )
+        };
+        let current = store
+            .views()
+            .get(view)
+            .ok_or(EditorError::NotFound)?
+            .clone();
+        let snapshot = store.documents().snapshot(document)?;
+        if current.document != document || snapshot.revision != revision {
+            return Ok(false);
+        }
+        let candidate = model
+            .borrow()
+            .candidate(candidate)
+            .cloned()
+            .ok_or(EditorError::NotFound)?;
+        let replace = candidate.replace.clone();
+        store.set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection {
+                    anchor: replace.start,
+                    head: replace.end,
+                }],
+            },
+            current.scroll,
+            current.folds,
+        )?;
+        replace_selections(store, view, candidate.text(), None)?;
+        self.state.borrow_mut().clear(view);
+        let _ = cursor;
+        Ok(true)
+    }
+
+    pub fn close(&self, view: ViewId) {
+        self.state.borrow_mut().clear(view);
+    }
+}
+
+pub fn completion_model(
+    snapshot: &DocumentSnapshot,
+    cursor: usize,
+    result: Value,
+) -> Option<Rc<RefCell<Model>>> {
+    let position = byte_to_position(snapshot, cursor).ok()?;
+    let word = mouse_word_range(snapshot, cursor, false);
+    let start = byte_to_position(snapshot, word.start).ok()?;
+    let end = byte_to_position(snapshot, word.end).ok()?;
+    let default_range = LspRange { start, end };
+    let candidates = Candidates::new(
+        snapshot,
+        position,
+        default_range,
+        serde_json::from_value(result).ok(),
+    );
+    if candidates.items.is_empty() {
+        return None;
+    }
+    Model::new(snapshot, candidates.items)
+        .ok()
+        .map(|model| Rc::new(RefCell::new(model)))
 }
 
 struct PendingDefinition {
@@ -521,6 +800,7 @@ pub struct LspState {
     sessions: BTreeMap<String, LspSession>,
     desired: BTreeMap<String, DesiredSession>,
     definitions: Rc<RefCell<Definitions>>,
+    completions: Rc<RefCell<Completions>>,
 }
 
 pub fn lsp_server_for_language(language: &str) -> Option<&'static str> {
@@ -617,6 +897,9 @@ impl LspState {
 
     pub fn message(&mut self, key: &str, message: &Value) -> Vec<Call> {
         if self.definition_response(key, message) {
+            return Vec::new();
+        }
+        if self.completion_response(key, message) {
             return Vec::new();
         }
         let Some(session) = self.sessions.get_mut(key) else {
@@ -841,6 +1124,81 @@ impl LspState {
     pub fn clear_definition(&self, view: ViewId) {
         self.definitions.borrow_mut().clear(view);
     }
+
+    pub fn completion_handle(
+        &self,
+        key: &str,
+        calls: Rc<RefCell<Vec<Call>>>,
+    ) -> Option<CompletionHandle> {
+        let session = self.sessions.get(key)?;
+        Some(CompletionHandle {
+            state: Rc::clone(&self.completions),
+            key: key.into(),
+            session_id: session.session_id.clone(),
+            initialized: session.initialized,
+            calls,
+        })
+    }
+
+    pub fn completion_response(&self, key: &str, message: &Value) -> bool {
+        let Some(id) = message.get("id").and_then(Value::as_i64) else {
+            return false;
+        };
+        let mut completions = self.completions.borrow_mut();
+        let lookup = (key.to_owned(), id);
+        let Some((document, revision)) = completions
+            .pending
+            .get(&lookup)
+            .map(|pending| (pending.document, pending.revision))
+        else {
+            return false;
+        };
+        let current = self
+            .sessions
+            .get(key)
+            .and_then(|session| session.opened.get(&document))
+            .map(|open| open.revision);
+        if current != Some(revision) {
+            completions.pending.remove(&lookup);
+            return true;
+        }
+        let result = message.get("result").cloned().unwrap_or(Value::Null);
+        if let Some(completion) = completions.response(key, id, result) {
+            completions.completed.push(completion);
+        }
+        true
+    }
+
+    pub fn take_completion_completions(&self) -> Vec<CompletionCompleted> {
+        std::mem::take(&mut self.completions.borrow_mut().completed)
+    }
+
+    pub fn store_completion(
+        &self,
+        view: ViewId,
+        document: DocumentId,
+        revision: u64,
+        cursor: usize,
+        token: String,
+        automatic: bool,
+        model: Rc<RefCell<Model>>,
+    ) {
+        self.completions.borrow_mut().show(
+            view,
+            CompletionWidget {
+                document,
+                revision,
+                cursor,
+                token,
+                automatic,
+                model,
+            },
+        );
+    }
+
+    pub fn clear_completion(&self, view: ViewId) {
+        self.completions.borrow_mut().clear(view);
+    }
 }
 
 fn did_open_call(session: &LspSession, document: &DocumentSnapshot, uri: &str) -> Option<Call> {
@@ -1003,11 +1361,16 @@ pub struct AiState {
     suggestion: Option<Suggestion>,
     calls: Vec<AiCall>,
     next_id: u64,
+    completion: Option<CompletionHandle>,
 }
 
 impl AiState {
     pub fn set_context(&mut self, context: &Context) {
         self.context = Some(context.clone());
+    }
+
+    pub fn set_completion(&mut self, completion: Option<CompletionHandle>) {
+        self.completion = completion;
     }
 
     pub fn configure(
@@ -1292,6 +1655,13 @@ impl AiState {
     }
 
     fn available(&self, store: &EditorStore, view: ViewId) -> bool {
+        if self
+            .completion
+            .as_ref()
+            .is_some_and(CompletionHandle::available)
+        {
+            return true;
+        }
         if self.config.is_none() {
             return false;
         }
@@ -1317,22 +1687,44 @@ impl Provider for AiState {
 
     fn request(
         &mut self,
-        _store: &EditorStore,
+        store: &EditorStore,
         view: ViewId,
-        _trigger: Trigger,
+        trigger: Trigger,
     ) -> Result<bool, EditorError> {
+        if let Some(completion) = self.completion.as_ref()
+            && completion.request(store, view, trigger.clone())?
+        {
+            return Ok(true);
+        }
         self.request_manual(view);
         Ok(true)
     }
 
-    fn current(&self, _store: &EditorStore, _view: ViewId) -> Option<Widget> {
-        None
+    fn current(&self, store: &EditorStore, view: ViewId) -> Option<Widget> {
+        self.completion
+            .as_ref()
+            .and_then(|completion| completion.widget(store, view))
     }
 
-    fn close(&mut self, _view: ViewId) {}
+    fn close(&mut self, view: ViewId) {
+        if let Some(completion) = self.completion.as_ref() {
+            completion.close(view);
+        }
+    }
 
     fn triggers(&self, _store: &EditorStore, _view: ViewId) -> Vec<String> {
-        Vec::new()
+        if self
+            .completion
+            .as_ref()
+            .is_some_and(CompletionHandle::available)
+        {
+            [".", ":", "\"", "'", "/"]
+                .into_iter()
+                .map(String::from)
+                .collect()
+        } else {
+            Vec::new()
+        }
     }
 
     fn should_auto_trigger(&self, _store: &EditorStore, _view: ViewId) -> bool {
@@ -1351,12 +1743,15 @@ impl Provider for AiState {
 
     fn accept(
         &mut self,
-        _store: &mut EditorStore,
-        _view: ViewId,
-        _token: &str,
-        _candidate: usize,
+        store: &mut EditorStore,
+        view: ViewId,
+        token: &str,
+        candidate: usize,
         _alternate: bool,
     ) -> Result<bool, EditorError> {
+        if let Some(completion) = self.completion.as_ref() {
+            return completion.accept(store, view, token, candidate);
+        }
         Ok(false)
     }
 

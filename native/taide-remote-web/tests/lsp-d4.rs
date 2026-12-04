@@ -9,9 +9,10 @@ use taide_native_editor::editing::replace_selections;
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::symbol_locations::Mode;
 use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
+use taide_native_ui::editor_completion::Trigger;
 use taide_native_ui::editor_locations::Provider as _;
 use taide_remote_web::channels::Channels;
-use taide_remote_web::remote_editor::{LspState, RemoteLocations};
+use taide_remote_web::remote_editor::{LspState, RemoteLocations, completion_model};
 use taide_remote_web::shell::Call;
 
 const ROOT: &str = "/synthetic/root";
@@ -337,4 +338,138 @@ fn 늦은_revision과_이동한_커서의_정의_응답은_거절된다() {
         )
         .unwrap();
     assert!(provider.current(&store, view).is_none());
+}
+
+#[test]
+fn completion_요청은_uri_position_context를_보낸다() {
+    let (mut lsp, key) = started();
+    let (store, view) = store();
+    let document = store.views().get(view).unwrap().document;
+    let snapshot = store.documents().snapshot(document).unwrap();
+    lsp.open_document(&key, &snapshot).unwrap();
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let handle = lsp.completion_handle(&key, Rc::clone(&calls)).unwrap();
+    assert!(
+        handle
+            .request(&store, view, Trigger::Character(".".into()))
+            .unwrap()
+    );
+    let calls = calls.borrow();
+    assert_eq!(calls.len(), 1);
+    let body = message(&calls[0]);
+    assert_eq!(body["method"], "textDocument/completion");
+    assert_eq!(
+        body["params"]["textDocument"]["uri"],
+        "file:///synthetic/root/file.ts"
+    );
+    assert_eq!(
+        body["params"]["position"],
+        json!({"line": 0, "character": 0})
+    );
+    assert_eq!(body["params"]["context"]["triggerKind"], 2);
+    assert_eq!(body["params"]["context"]["triggerCharacter"], ".");
+}
+
+#[test]
+fn completion_list_응답은_후보_모델로_변환된다() {
+    let (mut lsp, key) = started();
+    let (store, view) = store();
+    let document = store.views().get(view).unwrap().document;
+    let snapshot = store.documents().snapshot(document).unwrap();
+    lsp.open_document(&key, &snapshot).unwrap();
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let handle = lsp.completion_handle(&key, Rc::clone(&calls)).unwrap();
+    handle.request(&store, view, Trigger::Manual).unwrap();
+    let id = message(&calls.borrow()[0])["id"].as_i64().unwrap();
+    lsp.message(
+        &key,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "isIncomplete": false,
+                "items": [
+                    {"label": "alpha", "kind": 3},
+                    {"label": "beta", "kind": 2}
+                ]
+            }
+        }),
+    );
+    let completed = lsp.take_completion_completions();
+    assert_eq!(completed.len(), 1);
+    let model =
+        completion_model(&snapshot, completed[0].cursor, completed[0].result.clone()).unwrap();
+    assert_eq!(model.borrow().len(), 2);
+    let labels = [0, 1]
+        .into_iter()
+        .map(|index| model.borrow().candidate(index).unwrap().item.label.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(labels, ["alpha", "beta"]);
+}
+
+#[test]
+fn 늦은_completion_응답과_이동한_커서는_거절된다() {
+    let (mut lsp, key) = started();
+    let (mut store, view) = store();
+    let document = store.views().get(view).unwrap().document;
+    let snapshot = store.documents().snapshot(document).unwrap();
+    lsp.open_document(&key, &snapshot).unwrap();
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let handle = lsp.completion_handle(&key, Rc::clone(&calls)).unwrap();
+    handle.request(&store, view, Trigger::Manual).unwrap();
+    let id = message(&calls.borrow()[0])["id"].as_i64().unwrap();
+    replace_selections(&mut store, view, "x", None).unwrap();
+    let changed = store.documents().snapshot(document).unwrap();
+    lsp.change_document(&key, &changed).unwrap();
+    lsp.message(
+        &key,
+        &json!({"jsonrpc": "2.0", "id": id, "result": [{"label": "late"}]}),
+    );
+    assert!(lsp.take_completion_completions().is_empty());
+
+    let current = store.views().get(view).unwrap();
+    store
+        .set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection { anchor: 0, head: 0 }],
+            },
+            current.scroll.clone(),
+            current.folds.clone(),
+        )
+        .unwrap();
+    handle.request(&store, view, Trigger::Manual).unwrap();
+    let id = message(&calls.borrow()[1])["id"].as_i64().unwrap();
+    lsp.message(
+        &key,
+        &json!({"jsonrpc": "2.0", "id": id, "result": [{"label": "fresh"}]}),
+    );
+    let completed = lsp.take_completion_completions();
+    assert_eq!(completed.len(), 1);
+    let model =
+        completion_model(&changed, completed[0].cursor, completed[0].result.clone()).unwrap();
+    lsp.store_completion(
+        view,
+        completed[0].document,
+        completed[0].revision,
+        completed[0].cursor,
+        "remote-completion-1".into(),
+        false,
+        model,
+    );
+    assert!(handle.widget(&store, view).is_some());
+    let current = store.views().get(view).unwrap();
+    store
+        .set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection { anchor: 2, head: 2 }],
+            },
+            current.scroll.clone(),
+            current.folds.clone(),
+        )
+        .unwrap();
+    assert!(handle.widget(&store, view).is_none());
 }
