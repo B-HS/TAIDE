@@ -2508,6 +2508,7 @@ dependencies = [
  "taide-native-ui",
  "taide-remote-wire",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
