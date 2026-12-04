@@ -58,7 +58,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | lane | 내용 | 지시문 / 작업자 지시문 전문 | 실행 |
 | --- | --- | --- | --- |
-| rw-entry | 원격 클라이언트 A(진입점): A1 web-entry wasm·lock, A2 빌드 script, A3 CSP·번들, A4 서버 실기(사용자). worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`, target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry` | `docs/utils/2026-12-03-native-lanes/rw-entry.json` / `prompts/rw-entry.md` | A1 완료·커밋 `d2a477de`, 메인 병합 `3dde32b2`(lock +1줄·probe 불변·host 53·release wasm 15.2MB·fmt). A2 실행 중(task `rw-entry-a2-ds41`, session `ses_dc13c62d6ffeE0cFeKhmZQ8nUf`) |
+| rw-entry | 원격 클라이언트 A(진입점): A1 web-entry wasm·lock, A2 빌드 script, A3 CSP·번들, A4 서버 실기(사용자). worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`, target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry` | `docs/utils/2026-12-03-native-lanes/rw-entry.json` / `prompts/rw-entry.md` | A1 완료·커밋 `d2a477de`(메인 병합 `3dde32b2`, lock +1줄·probe 불변·host 53·release wasm 15.2MB·fmt). A2 완료·커밋 `a5a7986f`(script 성공 exit 0, wasm 13.47MB·자산 13.63MB, CLI 없음 11·manifest 17, Prettier). A3 실행 중(task `rw-entry-a3-ds41`, session `ses_dc137763affeOXFIKQnnXkPjV0`) |
 | rw-base | 원격 클라이언트 B(공용 기반): B1 셸 프레임·surfaces 골격, B2 채널, B3 글꼴, B4 브라우저 경로. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-base`, target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-base`, 기준 `d2a477de`(A1 포함) | `docs/utils/2026-12-03-native-lanes/rw-base.json` / `prompts/rw-base.md` | B1 실행 중(task `rw-base-b1-ds41`, session `ses_dc13c6308ffesNpI0XvmIB3Mz3`) |
 
 - rw-entry는 A1 → A2 → A3 → A4 직렬이고 A1은 `d2a477de`로 커밋해 메인에 병합했습니다(`3dde32b2`). rw-base는 A1 커밋에서 분기해 B1 → B2 → B3 → B4 직렬입니다. lock을 바꾸는 A1은 끝났고, A2와 B1은 다른 worktree·target에서 병렬입니다.
