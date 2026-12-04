@@ -784,6 +784,7 @@ TS 경로의 상세 지도와 원본 행 위치는 [스냅샷](2026-10-09-native
 
 | ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
 | --- | --- | --- | --- | --- | --- |
+| remote-editor-1 | 편집기 host 게이트 해소와 원격 편집기 표시·색 연결 | `code-editor.tsx:246-252,271,275,279,294`, `monaco-actions.ts:66-72,409-461,609,747-826`, `theme.ts` | partial | D1 | UI `editor_surface`의 host 게이트를 풀어(단일 게이트 408곳 제거, 비-host 대체 분기 41곳은 `cfg(any())`로 컴파일 제외, inspection 전용 7곳 유지) 편집기 위젯 29개가 remote-web 빌드에 들어옵니다. `presentation::editor_presentation_with_colors`로 옵션과 display·bracket·sticky·minimap·overview 색을 넘기고, `NativeEditor::show_presented_with_save`로 파일·앱 파일 탭을 그립니다. `find.rs`는 `Instant` 대신 clock 주입(`find_matches_with`·`find_next_with`·`find_previous_with`)으로 바꾸고 UI가 `web_time` clock을 넘깁니다(lock 불변). `editor::Intent` 14개를 exhaustive match로 처리하며 새 10개는 no-op입니다. 검증: UI lib 389·통합 통과(snippet 15건은 node_modules 부재로 제외), 앱 편집기 필터 494, remote-web host 57, wasm web-entry check, probe `--locked`, fmt 통과. 남은 것: 찾기·바꾸기 위젯의 remote-web 배선과 `EDITOR_FIND_AVAILABLE` non-host 처리, bold/medium family 등록(B3), 브라우저 실기(minimap·sticky·접기·괄호 표시, IME, wasm 찾기 시간 초과). QA `2026-12-04-native-lane-rw-editor-d1.md`. |
 
 ### remote-explorer-search (lane rw-explorer-search)
 
