@@ -46,3 +46,11 @@ native job의 게이트 로그 아티팩트(`native-gate-logs`)에서 실패는 
 - frontend: failure. `src/shared/lib/command-catalog.test.ts`의 `DEFAULT_COMMANDS` 기대 1건(TS 시절 검사). native 범위 밖입니다.
 - rust: success.
 - native: `Native merge gate` 진행 중(2026-12-04 13:17 UTC 기준). 같은 코드의 로컬 `gate-1204j`는 23단계 모두 0으로 통과했습니다. 앱 검사 부하 플레이는 게이트의 1회 재시도(`be5321d8`)가 흡수합니다.
+
+## 7. 최종 판정(2026-12-04)
+
+- run 47336693151(`a10b5c6f`): frontend failure(TS `command-catalog.test.ts` 1건), rust success, native failure.
+- native `app` 단계는 첫 실행에서 4건, 1-thread 재시도에서 2건이 실패했습니다. 재시도 실패 2건은 `application::domains::commands::tests::실제_app_window_reload…`(`egui::Popup::is_id_open(RELOAD_TOAST)` false)와 `application::file_loading_tests::실제_외부_삭제로…`(`text_contains(paint, STALE_LINE)` false)입니다.
+- 같은 코드의 로컬 `gate-1204j`는 app 단계를 포함해 23단계 모두 0으로 통과했습니다(`/private/tmp/gate-1204j`: app 0·app-inspection 0·ui 0·editor 0·syntax 0·terminal 0·shared 0·remote-web 0·remote-web-host 0·remote-web-probe 0·clippy 7·fmt 5).
+- 두 실패는 원격 lane 변경과 무관한 기존 앱 검사의 팝업/프레임·픽셀 텍스트 의존입니다. CI 러너의 온라인 모드(`TAIDE_NATIVE_GATE_ONLINE=1`)와 1-thread 순서에서 재현되고 로컬 게이트에서는 재현되지 않습니다.
+- 31-B2는 **partial**입니다. 로컬 병합 게이트는 통과했지만 CI `native` job의 green run은 아직 없습니다. 다음 작업은 두 검사를 프레임 대기(`wait`)와 팝업 상태 비의존 단언으로 보강하거나, CI에서 앱 검사를 모듈 단위로 분리 실행하는 것입니다.
