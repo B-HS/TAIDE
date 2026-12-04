@@ -11,7 +11,7 @@ use web_sys::HtmlCanvasElement;
 
 use crate::canvas::{BrowserCanvas, CanvasAction, CanvasContents, WebOptions};
 use crate::close::CloseState;
-use crate::remote_surfaces::RemoteSurfaces;
+use crate::remote_surfaces::{RemoteState, RemoteSurfaces};
 use crate::{ApplicationError, BrowserEditor, BrowserEvent};
 
 const CANVAS_ID: &str = "root";
@@ -32,6 +32,7 @@ thread_local! {
 struct Contents {
     theme_ready: bool,
     locale_ready: bool,
+    state: RemoteState,
 }
 
 impl Contents {
@@ -66,9 +67,10 @@ impl CanvasContents for Contents {
             colors,
             has_title_bar: false,
         };
-        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale);
+        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale, &mut self.state);
         let intents = shell.show(ui, &snapshot, &mut surfaces);
         surfaces.dispatch(ui.ctx(), intents);
+        surfaces.show_dialogs(ui.ctx(), &colors);
         None
     }
 

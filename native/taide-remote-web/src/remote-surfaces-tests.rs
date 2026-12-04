@@ -17,7 +17,7 @@ use taide_native_ui::presentation;
 use taide_native_ui::shell::{NativeShell, WindowScope};
 use taide_native_ui::snapshot::ShellSnapshot;
 
-use crate::remote_surfaces::{RemoteActions, RemoteSurfaces};
+use crate::remote_surfaces::{RemoteActions, RemoteState, RemoteSurfaces};
 
 const PROJECT: &str = "prj-synthetic";
 const PANE: &str = "pane-synthetic";
@@ -163,8 +163,9 @@ fn theme() -> ResolvedTheme {
 fn dispatch(intent: ShellIntent) -> (Vec<(String, Value)>, Vec<String>) {
     let snapshot = snapshot();
     let mut recorder = Recorder::default();
+    let mut state = RemoteState::default();
     {
-        let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None);
+        let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None, &mut state);
         surfaces.dispatch(&Context::default(), vec![intent]);
     }
     (recorder.calls, recorder.toasts)
@@ -322,7 +323,8 @@ fn 고정_snapshot으로_native_shell_한_프레임을_렌더한다() {
         has_title_bar: false,
     };
     let mut recorder = Recorder::default();
-    let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None);
+    let mut state = RemoteState::default();
+    let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None, &mut state);
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(
             pos2(0.0, 0.0),
@@ -346,8 +348,9 @@ fn 고정_snapshot으로_native_shell_한_프레임을_렌더한다() {
 fn 최근_project_변형은_열려_있지_않으면_root로_연다() {
     let snapshot = snapshot();
     let mut recorder = Recorder::default();
+    let mut state = RemoteState::default();
     {
-        let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None);
+        let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None, &mut state);
         surfaces.dispatch(
             &Context::default(),
             vec![ShellIntent::SelectRecentProject {

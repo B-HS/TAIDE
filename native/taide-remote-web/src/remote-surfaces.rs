@@ -6,7 +6,7 @@ use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
 use taide_native_ui::presentation;
-use taide_native_ui::shell::{ExplorerMount, ShellSurfaces};
+use taide_native_ui::shell::{ExplorerMount, ShellColors, ShellSurfaces};
 use taide_native_ui::snapshot::ShellSnapshot;
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
 use taide_native_ui::surfaces::explorer_search::ExplorerSearchSurfaces;
@@ -62,7 +62,7 @@ pub struct RemoteSurfaces<'a> {
     actions: &'a mut dyn RemoteActions,
     snapshot: &'a ShellSnapshot,
     strings: Strings,
-    pub state: RemoteState,
+    pub state: &'a mut RemoteState,
 }
 
 impl<'a> RemoteSurfaces<'a> {
@@ -70,13 +70,24 @@ impl<'a> RemoteSurfaces<'a> {
         actions: &'a mut dyn RemoteActions,
         snapshot: &'a ShellSnapshot,
         locale: Option<ResolvedLocale>,
+        state: &'a mut RemoteState,
     ) -> Self {
         Self {
             actions,
             snapshot,
             strings: Strings::new(locale),
-            state: RemoteState::default(),
+            state,
         }
+    }
+
+    pub fn show_dialogs(&mut self, context: &Context, colors: &ShellColors) {
+        self.state.shell.show_dialogs(
+            &mut *self.actions,
+            &self.strings,
+            self.snapshot,
+            context,
+            colors,
+        );
     }
 
     pub fn dispatch(&mut self, context: &Context, intents: Vec<ShellIntent>) {
@@ -94,7 +105,7 @@ impl<'a> RemoteSurfaces<'a> {
                 if self.snapshot.layouts.contains_key(&project) {
                     self.mutate(&ShellMutation::ActivateProject(project));
                 } else {
-                    self.send("project_open", json!({"path": root}));
+                    self.state.shell.open_project(&mut *self.actions, root);
                 }
             }
             ShellIntent::OpenFile { project, pane } => {
@@ -118,55 +129,51 @@ impl<'a> RemoteSurfaces<'a> {
                 self.send("system_open_path", json!({"path": path}));
             }
             ShellIntent::CloseProject(project) => {
-                self.send("project_close", json!({"projectId": project}));
+                self.state.shell.close_project(&mut *self.actions, project);
             }
             ShellIntent::OpenProjectInSlot {
                 project,
                 slot,
                 edge,
             } => {
-                self.send(
-                    "project_open_in_slot",
-                    json!({"request": {
-                        "path": null,
-                        "projectId": project,
-                        "targetSlot": slot,
-                        "edge": edge,
-                    }}),
-                );
+                self.state
+                    .shell
+                    .open_project_in_slot(&mut *self.actions, project, slot, edge);
             }
             ShellIntent::SetProjectGroupMembers { group, members } => {
-                self.send(
-                    "project_group_set_members",
-                    json!({"groupId": group, "members": members}),
-                );
+                self.state
+                    .shell
+                    .set_group_members(&mut *self.actions, group, members);
             }
             ShellIntent::ReorderProjects(projects) => {
-                self.send("project_reorder", json!({"ids": projects}));
+                self.state
+                    .shell
+                    .reorder_projects(&mut *self.actions, projects);
             }
             ShellIntent::ReorderProjectGroups(groups) => {
-                self.send("project_group_reorder", json!({"ids": groups}));
+                self.state.shell.reorder_groups(&mut *self.actions, groups);
             }
             ShellIntent::NewProjectGroup(project) => {
-                self.state.shell.new_project_group(&project);
+                self.state.shell.new_project_group(self.snapshot, &project);
             }
             ShellIntent::OpenProjectGroup(group) => {
-                self.send("project_group_open", json!({"groupId": group}));
+                self.state.shell.open_group(&mut *self.actions, group);
             }
             ShellIntent::EditProjectGroup(group) => {
-                self.state.shell.edit_project_group(&group);
+                self.state.shell.edit_project_group(self.snapshot, &group);
             }
             ShellIntent::DeleteProjectGroup(group) => {
-                self.state.shell.delete_project_group(&group);
+                self.state.shell.delete_project_group(self.snapshot, &group);
             }
             ShellIntent::EditProjectDisplay(project) => {
-                self.state.shell.edit_project_display(&project);
+                self.state
+                    .shell
+                    .edit_project_display(self.snapshot, &project);
             }
             ShellIntent::SetProjectDisplay { project, patch } => {
-                self.send(
-                    "project_set_display",
-                    json!({"projectId": project, "patch": patch}),
-                );
+                self.state
+                    .shell
+                    .set_project_display(&mut *self.actions, project, patch);
             }
             ShellIntent::ShowOpenProjectNotice => {
                 self.actions
