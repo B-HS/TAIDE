@@ -377,20 +377,7 @@ pub fn prepare(_shell_override: Option<&str>) -> Option<ShellIntegrationPlan> {
     None
 }
 
-/// One OSC 133 command marker found in a chunk of raw pty output. Only the two markers that bound
-/// a command's runtime are represented; `133;A` (prompt start) and `133;B` (prompt end) are skipped
-/// because nothing downstream can tell them apart from "no marker in this chunk".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommandMarker {
-    /// `133;C` — the shell has finished reading the command line and is handing the terminal to the
-    /// command, i.e. the moment its runtime starts. Deliberately not `133;A`: the gap between a
-    /// prompt appearing and the user pressing Enter is idle time, and billing it to the command
-    /// would turn a one-second `ls` typed after a coffee break into an hours-long "task".
-    OutputStart,
-    /// `133;D[;<exit status>]` — the command ended. `exit_code` is `None` when the shell reported no
-    /// status, or one that is not an integer.
-    Finished { exit_code: Option<i32> },
-}
+pub use taide_model::terminal_scan::CommandMarker;
 
 #[cfg(test)]
 mod tests {

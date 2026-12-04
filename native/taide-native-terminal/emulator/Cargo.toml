@@ -1,0 +1,12 @@
+[package]
+name = "taide-native-terminal-emulator"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[dependencies]
+alacritty_terminal = { version = "=0.26.0", path = "../alacritty-term", default-features = false, features = ["native-retained"] }
+taide-model = { path = "../../../crates/taide-model" }
+taide-native-retained = { path = "../../taide-native-retained" }

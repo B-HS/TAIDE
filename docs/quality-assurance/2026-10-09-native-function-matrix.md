@@ -809,6 +809,7 @@ TS 경로의 상세 지도와 원본 행 위치는 [스냅샷](2026-10-09-native
 
 | ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
 | --- | --- | --- | --- | --- | --- |
+| remote-terminal-agent-1 | G1 터미널 에뮬레이터 분리: host-free 에뮬레이터와 wasm32 컴파일 경로 | `src/widgets/terminal-pane/terminal-session.tsx`(xterm.js), 사양 6.1절 G1·8절 D7 | complete | G1 | `native/taide-native-terminal/emulator`(package `taide-native-terminal-emulator`)로 `TerminalCore`·입력·선택·스트림을 옮기고, host crate는 `session.rs`(PTY)만 남겨 공개 API를 re-export로 유지했습니다. vendored alacritty는 소스를 고치지 않고 `native/taide-native-terminal/alacritty-term`의 wasm-safe subset(`event`·`grid`·`index`·`selection`·`sync`·`term`·`vi_mode`·`retained`)으로 컴파일하며, 스캐너 42건은 `taide-model::terminal_scan`으로 옮기고 `taide_infra::terminal_scan` 경로를 re-export로 보존했습니다. remote-web Cargo.toml에 emulator를 비 optional로 연결했습니다(화면·PTY는 G2). 검증: 터미널 40건(기준선 40), 앱 lib 터미널 필터 82건(기준선 82), remote-web·probe wasm32 `--locked` exit 0, 모델 terminal_scan 42건, 공용 4 crate all-targets check, fmt 2종 exit 0. lock은 terminal·앱·remote-web·probe 4개만 바뀌고 기존 version·checksum 불변. QA `2026-12-04-native-lane-rw-terminal-agent-g1.md`. |
 
 ### remote-settings (lane rw-settings)
 
