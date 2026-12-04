@@ -42,6 +42,6 @@
 ## 4. 테스트 부채
 
 - 에이전트 환경에서는 GUI·브라우저를 띄우지 않으므로 A4-1~A4-3은 자동 검사로 대체하지 않았습니다.
-- A3의 `remote-assets` exit 19와 `verify-contents` manifest 누락 실패 경로는 아직 실행하지 않았습니다(성공 경로와 코드 검토만). 앱 전체 테스트는 메인 병합 게이트가 실행합니다.
+- A3의 `remote-assets` exit 19와 `verify-contents` manifest 누락 실패 경로는 아직 실행하지 않았습니다(성공 경로와 코드 검토만). 앱 전체 테스트는 메인 병합 게이트가 실행합니다. A3 QA 7절의 Prettier 미실행은 메인이 `scripts/package-native.ts`를 Prettier로 확인했습니다.
 - 번들 실행은 `wasm-bindgen` CLI 설치(네트워크 1회)와 release 빌드가 필요합니다. CI에 이 설치 단계를 넣을지는 배치 33에서 정합니다.
 - 4001·재연결 실기(A4-4)는 2026-10-05 검사용 서버에서만 확인된 상태입니다.
