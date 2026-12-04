@@ -2,18 +2,20 @@
 
 > 작성일: 2026-12-04 · lane `rw-entry`(worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`, 브랜치 `lane/rw-entry`, 기준 커밋 `9714b8d9`) · 대상 ID `remote-web-A4` · 사양 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md` 6.1·7.4절
 > 범위: A1~A3의 제품 웹 진입점과 번들을 실제 브라우저에서 확인합니다. 셸 화면(B1)과 글꼴(B3)은 각자의 lane 실기 항목입니다. 에이전트는 GUI·브라우저를 띄우지 않았고, 이 문서는 사용자가 실행할 체크리스트입니다.
-> 상태: 미실행(실기). A1~A3 자동 검사는 완료했습니다. 이 문서의 항목을 사용자가 확인하면 A4와 `remote-entry-4` 행의 판정을 바꿉니다.
+> 상태: 미실행(실기 0/5). A1~A3의 lane 자동 검사는 통과했지만, A3 QA 7·8절의 미실행 항목(remote-assets exit 19, verify-contents 실패 경로, 앱 전체 검사)은 남아 있습니다. 이 문서의 항목을 사용자가 확인하면 A4와 `remote-entry-4` 행의 판정을 바꿉니다.
 
 ## 1. 준비
 
 1. 격리 디렉터리를 만듭니다: `/private/tmp/taide-a4/target`, `/private/tmp/taide-a4/data`.
 2. wasm-bindgen CLI 0.2.129를 빌드 디렉터리 아래에 설치합니다(네트워크 1회):
    `cargo install wasm-bindgen-cli --version =0.2.129 --locked --root /private/tmp/taide-a4/target/tools/wasm-bindgen-0.2.129`
-3. 번들을 만듭니다:
+3. 번들을 만듭니다(worktree 루트에서 실행):
    `bun /Users/hyunseokbyun/development/TAIDE-lanes/rw-entry/scripts/package-native.ts --target-dir /private/tmp/taide-a4/target`
    - 이 단계는 release 앱·CLI 빌드, `remote-public` 생성, ad-hoc 서명, `codesign --verify --deep --strict`, `remote-public/bundle-manifest.json`과 파일 존재 검사를 합니다.
+   - `--target-dir`은 cargo 산출물과 A2 자산 위치만 바꿉니다. 번들 위치는 `package-native.ts`의 `BUNDLE_PATH` 상수로 고정되어 있습니다.
 4. 앱을 실행합니다(`--data-dir`가 첫 인자):
-   `/private/tmp/taide-a4/target/native-bundle/TAIDE.app/Contents/MacOS/TAIDE --data-dir /private/tmp/taide-a4/data`
+   `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry/experiments/native-shell-spike/target/native-bundle/TAIDE.app/Contents/MacOS/TAIDE --data-dir /private/tmp/taide-a4/data`
+   - main 저장소에서 `package-native.ts`를 실행했다면 같은 경로의 `experiments/native-shell-spike/target/native-bundle/TAIDE.app`을 씁니다.
    - 개발 빌드로 확인하려면 `cargo build` 뒤 실행 파일 옆에 `remote-public/`을 두고 같은 `--data-dir`로 실행합니다.
 
 ## 2. 브라우저 확인
@@ -40,5 +42,6 @@
 ## 4. 테스트 부채
 
 - 에이전트 환경에서는 GUI·브라우저를 띄우지 않으므로 A4-1~A4-3은 자동 검사로 대체하지 않았습니다.
+- A3의 `remote-assets` exit 19와 `verify-contents` manifest 누락 실패 경로는 아직 실행하지 않았습니다(성공 경로와 코드 검토만). 앱 전체 테스트는 메인 병합 게이트가 실행합니다.
 - 번들 실행은 `wasm-bindgen` CLI 설치(네트워크 1회)와 release 빌드가 필요합니다. CI에 이 설치 단계를 넣을지는 배치 33에서 정합니다.
 - 4001·재연결 실기(A4-4)는 2026-10-05 검사용 서버에서만 확인된 상태입니다.
