@@ -129,6 +129,8 @@ pub mod font_families;
 pub mod font_preview;
 #[path = "fuzzy-match.rs"]
 pub mod fuzzy_match;
+#[path = "git-scm-model.rs"]
+pub mod git_scm_model;
 pub mod icons;
 pub mod intents;
 #[path = "keybinding-editor.rs"]
