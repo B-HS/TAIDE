@@ -87,7 +87,7 @@
 - [ ] D3·D4·D5는 후속.
 - [x] I1(이미지·SVG 미리보기) 완료·커밋 `68a0727b`+QA `60c67a3e`: web-sys feature만 추가(lock 불변), `file_read_raw`→Blob→HtmlImageElement→canvas ImageData→egui texture, 확장자/상태/show_image, host 64(57+7)·wasm·probe·fmt. `remote-preview-1` partial(브라우저 실기·GIF/WebP 첫 프레임·캐시 무효화). `sed -i` 규칙 위반은 QA에 기록.
 - [x] G1(터미널 에뮬레이터 분리) 완료·커밋 `df089bdc`·메인 병합 `47b52a85`: terminal workspace에 host-free `emulator`(구TerminalCore·input·selection·stream)와 wasm-safe `alacritty-term` 래퍼, host는 `session`만 유지. `terminal_scan`을 infra→model로 이동. root 38·workspace 172·앱 terminal 82·remote wasm·probe·fmt 통과, lock 4개 갱신.
-- [x] G1 메인 검증: terminal workspace 172·앱 terminal 82·model terminal_scan 42 통과. 게이트 스크립트 `--workspace`·`-p taide-model` 반영 `a9f490ad`. G2A(터미널 화면·PTY) 실행 중(session `ses_dbf98ebfdffeL5jcRHcCUgRgT2`).
+- [x] G1 메인 검증: terminal workspace 172·앱 terminal 82·model terminal_scan 42 통과. 게이트 스크립트 `--workspace`·`-p taide-model` 반영 `a9f490ad`. G2A `8b17fd20`(UI terminal_surface), G2B `12f55a74`(remote PTY·탭, host 68·UI 390·앱 82). G3 실행 중(session `ses_dbf98ebfdffeL5jcRHcCUgRgT2`).
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
 ## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
