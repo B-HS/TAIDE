@@ -473,3 +473,22 @@ fn 늦은_completion_응답과_이동한_커서는_거절된다() {
         .unwrap();
     assert!(handle.widget(&store, view).is_none());
 }
+
+#[test]
+fn spawn_실패는_failed로_두고_reset에서_푼다() {
+    let mut channels = Channels::new();
+    let subscription = channels.open().unwrap();
+    let mut lsp = LspState::default();
+    let key = lsp.begin(
+        ProjectId("prj-d4-spawn-fail".into()),
+        "vtsls".into(),
+        ROOT.into(),
+        subscription.id(),
+        subscription.argument().into(),
+    );
+    assert!(!lsp.failed(&key));
+    lsp.spawn_failed(&key);
+    assert!(lsp.failed(&key));
+    lsp.reset_runtime();
+    assert!(!lsp.failed(&key));
+}

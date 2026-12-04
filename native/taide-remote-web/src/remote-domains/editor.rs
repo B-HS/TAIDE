@@ -136,6 +136,7 @@ struct LspSession {
     channel_argument: String,
     session_id: Option<String>,
     initialized: bool,
+    failed: bool,
     opened: BTreeMap<DocumentId, OpenDocument>,
     diagnostics: HashMap<String, Vec<Value>>,
 }
@@ -848,6 +849,7 @@ impl LspState {
                 channel_argument,
                 session_id: None,
                 initialized: false,
+                failed: false,
                 opened: BTreeMap::new(),
                 diagnostics: HashMap::new(),
             },
@@ -1024,6 +1026,7 @@ impl LspState {
         for session in self.sessions.values_mut() {
             session.session_id = None;
             session.initialized = false;
+            session.failed = false;
             session.opened.clear();
             session.diagnostics.clear();
         }
@@ -1065,6 +1068,16 @@ impl LspState {
 
     pub fn channel(&self, key: &str) -> Option<ChannelId> {
         self.sessions.get(key).map(|session| session.channel)
+    }
+
+    pub fn failed(&self, key: &str) -> bool {
+        self.sessions.get(key).is_some_and(|session| session.failed)
+    }
+
+    pub fn spawn_failed(&mut self, key: &str) {
+        if let Some(session) = self.sessions.get_mut(key) {
+            session.failed = true;
+        }
     }
 
     pub fn definition_handle(

@@ -1048,6 +1048,9 @@ impl BrowserEditor {
         if self.lsp_tabs.contains_key(tab) {
             self.close_lsp_tab(tab);
         }
+        if self.lsp.failed(&lsp_key) {
+            return;
+        }
         if self.lsp.channel(&lsp_key).is_none() {
             let Some(subscription) = self.workbench.shell_mut().open_channel() else {
                 return;
@@ -2021,6 +2024,10 @@ impl BrowserEditor {
                             for call in self.lsp.spawned(&lsp_key, session_id) {
                                 let _ = self.workbench.invoke(call.command, call.args);
                             }
+                        } else {
+                            self.lsp.spawn_failed(&lsp_key);
+                            self.feedback
+                                .push(Feedback::Ipc(AppError::Internal("lsp_spawn failed".into())));
                         }
                         continue;
                     }
