@@ -767,6 +767,7 @@ TS 경로의 상세 지도와 원본 행 위치는 [스냅샷](2026-10-09-native
 
 | ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
 | --- | --- | --- | --- | --- | --- |
+| remote-entry-1 | 제품 웹 진입점(`--features web-entry`)과 부트 splash·canvas 진입 | `index.html:1-81`, `src/main.tsx:11-15` | partial | A1 | `[lib] cdylib`와 `web-entry = ["canvas", "dep:wasm-bindgen-futures"]`를 더하고, `src/web-entry.rs`의 `#[wasm_bindgen(start)]`가 `#root` canvas를 찾아 `BrowserCanvas::start`에 데스크톱과 같은 `EditorLimits`(256/512/200, `REFUSED_FILE_BYTES`)를 넘깁니다. `web/index.html`은 원본 부트 splash(검은 배경·SVG·`TAIDE`·150ms 전환)와 canvas CSS를 옮기고 인라인 script 없이 `web/main.js`가 `init()`을 부릅니다. `PresentationState`가 테마·로케일을 각각 적용한 뒤 `data-theme-ready`·`data-locale-ready`를 붙여 splash를 걷습니다. 검증: web-entry wasm check exit 0, host 53 통과, probe `--locked` exit 0, release wasm 15,199,561 bytes, fmt exit 0. lock은 remote-web에 `wasm-bindgen-futures` 한 줄, probe 불변. 남은 것: 제품 셸 화면(B1), wasm-bindgen 접착 코드·manifest(A2), CSP `wasm-unsafe-eval`(A3), 브라우저 실기 splash·wasm 컴파일(A4). QA `2026-12-04-native-lane-rw-entry-a1.md`. |
 
 ### remote-base (공용 기반, lane rw-base)
 

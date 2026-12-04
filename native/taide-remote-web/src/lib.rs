@@ -67,4 +67,8 @@ pub use browser_application::{ApplicationError, BrowserApplication};
 #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
 pub mod canvas;
 
+#[cfg(all(target_arch = "wasm32", feature = "web-entry"))]
+#[path = "web-entry.rs"]
+mod web_entry;
+
 pub use taide_remote_wire::client::{Delivery, InvokeError, ResponsePayload};
