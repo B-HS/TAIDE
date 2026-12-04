@@ -1736,6 +1736,7 @@ impl NativeApplication {
         warnings: Vec<String>,
         scope: crate::bootstrap::DataScope,
     ) -> AppResult<Self> {
+        crate::window_state::record_main_window_created();
         Self::new_with_secret_store(
             context,
             runtime,

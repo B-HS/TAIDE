@@ -274,6 +274,8 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             if services
                 .tasks
                 .spawn_transient("native-watcher-restore", async move {
+                    let _span =
+                        taide_infra::perf::span(taide_infra::perf::SpanSlot::SetupDeferredRestore);
                     if let Err(error) = crate::projects::NativeProjects::new(pending_services)
                         .restore_watchers()
                         .await
@@ -301,6 +303,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
                 .get(&source.project)
                 .is_some_and(|layout| source.is_active(layout));
             let result = if active {
+                let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::TreeReveal);
                 tree_actions::tree_reveal(
                     &services.state,
                     &services.tree,
@@ -336,6 +339,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             }))
         }
         Command::TreeToggle { project, path } => {
+            let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::TreeToggle);
             let result = tree_actions::tree_toggle(
                 &services.state,
                 &services.tree,
@@ -371,6 +375,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             rename,
             quiet,
         } => {
+            let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::TreeReveal);
             let result = tree_actions::tree_reveal(
                 &services.state,
                 &services.tree,
@@ -431,6 +436,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
                 .spawn_transient("native-search-run", async move {
                     let batch_repaint = repaint.clone();
                     let batch_session = session.clone();
+                    let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::SearchRun);
                     let result = taide_runtime::search_actions::search_run(
                         taide_runtime::search_actions::SearchRunContext {
                             state: &pending_services.state,
@@ -448,6 +454,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
                         },
                     )
                     .await;
+                    drop(_span);
                     let reply = HostReply::ExplorerSearch(Reply::SearchFinished {
                         target: pending_target,
                         generation,

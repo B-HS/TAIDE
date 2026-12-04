@@ -2169,6 +2169,7 @@ pub async fn create_entry(
         request.parent.clone(),
     )
     .await?;
+    let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::TreeReveal);
     let page = taide_runtime::tree_actions::tree_reveal(
         &services.state,
         &services.tree,
@@ -2226,6 +2227,7 @@ pub async fn rename_entry(
         parent.into(),
     )
     .await?;
+    let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::TreeReveal);
     taide_runtime::tree_actions::tree_reveal(
         &services.state,
         &services.tree,

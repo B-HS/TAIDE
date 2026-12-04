@@ -811,9 +811,33 @@ impl Hub {
                     let exit_admission = admission.clone();
                     let pty = terminal.spawn_with_output(
                         config,
-                        move |bytes| legacy_output.append_and_broadcast(bytes),
+                        move |bytes| {
+                            taide_infra::perf::add(
+                                taide_infra::perf::CounterSlot::PtyOutputBytes,
+                                bytes.len() as u64,
+                            );
+                            taide_infra::perf::add(
+                                taide_infra::perf::CounterSlot::PtyOutputChunks,
+                                1,
+                            );
+                            legacy_output.append_and_broadcast(bytes)
+                        },
                         move |frame| {
                             let _ = &callback_admission;
+                            if taide_infra::perf::global().is_enabled() {
+                                let scan_events = frame
+                                    .outcome
+                                    .effects
+                                    .iter()
+                                    .filter(|effect| {
+                                        matches!(effect, taide_native_terminal::Effect::Stream(_))
+                                    })
+                                    .count();
+                                taide_infra::perf::add(
+                                    taide_infra::perf::CounterSlot::PtyScanEvents,
+                                    scan_events as u64,
+                                );
+                            }
                             output.submit(frame, Instant::now()).is_ok()
                         },
                         move |_| {

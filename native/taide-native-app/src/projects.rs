@@ -53,6 +53,7 @@ impl NativeProjects {
             .tasks
             .begin_operation("native-project-open")
             .ok_or_else(stopped)?;
+        let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::ProjectOpen);
         Ok(project_actions::project_open(
             self.services.events.as_ref(),
             &self.services.state,

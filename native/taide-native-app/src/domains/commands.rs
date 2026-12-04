@@ -111,6 +111,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             .await
         }
         Command::ListProjectFiles(project) => {
+            let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::SearchListFiles);
             let result = taide_runtime::search_actions::search_list_files(
                 &services.state,
                 &services.tasks,
