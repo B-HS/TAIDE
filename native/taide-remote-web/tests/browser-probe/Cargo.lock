@@ -2562,6 +2562,7 @@ dependencies = [
  "serde_json",
  "taide-model",
  "taide-native-editor",
+ "taide-native-terminal-emulator",
  "web-time",
 ]
 

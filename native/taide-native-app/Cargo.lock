@@ -6226,6 +6226,7 @@ dependencies = [
  "taide-layout",
  "taide-model",
  "taide-native-editor",
+ "taide-native-terminal-emulator",
  "taide-project",
  "taide-runtime",
  "tokio",

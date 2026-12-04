@@ -20,6 +20,10 @@
 
 갱신(2026-12-04, rw-terminal-agent G1): `taide-native-terminal`을 `emulator`(package `taide-native-terminal-emulator`, host-free)와 host(`session.rs`만 유지, 공개 API re-export)로 나눴습니다. vendored alacritty는 `native/taide-native-terminal/alacritty-term`의 wasm-safe subset으로 컴파일하고, 스캐너는 `taide-model::terminal_scan`으로 옮겨 `taide_infra::terminal_scan` 경로를 유지했습니다. remote-web은 emulator를 비 optional로 의존합니다(화면·PTY 연결은 G2). QA `docs/quality-assurance/2026-12-04-native-lane-rw-terminal-agent-g1.md`.
 
+갱신(2026-12-04, rw-terminal-agent G2): remote-web의 `remote-domains/terminal_agent.rs`가 탭별 `TerminalCore`·채널·PTY 요청을 관리하고, `BrowserEditor`의 `TabKind::Terminal` arm이 UI `terminal_surface`로 그리며 `pty_spawn`/`pty_attach`/`pty_write`/`pty_resize`/`pty_detach`/`pty_kill`과 재연결 재attach를 배선했습니다. 링크 해석·선택·스크롤·에이전트 배지는 G3/후속입니다. QA `docs/quality-assurance/2026-12-04-native-lane-rw-terminal-agent-g2.md`.
+
+갱신(2026-12-04, rw-terminal-agent G3): `agent:state-changed`·`agent_list`의 프로젝트별 에이전트 상태를 `RemoteSurfaces::project_agents`로 셸 배지(탭 아이콘·프로젝트 레일)와 상태바 라벨에 연결했습니다. 프로젝트 범위 `agent_hooks_status`, `detect_tasks`, `ide_*` 7종 메서드와 `ide_get_status`·`ide:*`/`terminal:*` 이벤트 반영을 추가했습니다. hook 설치/해제 UI·task runner·IDE diff/save 화면 흐름은 후속입니다. QA `docs/quality-assurance/2026-12-04-native-lane-rw-terminal-agent-g3.md`.
+
 의존 방향: `taide-native-app` → (`taide-native-ui`, `taide-native-syntax`, `taide-native-terminal`) → `taide-native-editor` → `taide-model`. `taide-native-ui`와 `taide-native-syntax`는 서로 의존하지 않습니다. UI가 구문 결과를 쓸 때는 editor crate의 자료형(`LineTokens`, 스타일 표, 장식 층)만 보고, 앱이 둘을 이어 줍니다(9절).
 
 ### 1.2 동결 remote-web이 만드는 제약

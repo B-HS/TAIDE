@@ -1,5 +1,6 @@
 use egui::{Color32, Context, Rect, Ui};
 use serde_json::{Value, json};
+use taide_model::agent::DetectedAgent;
 use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::Tab;
@@ -7,6 +8,7 @@ use taide_model::locale::ResolvedLocale;
 use taide_model::system::{SystemUsage, SystemUsageProcess};
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
 use taide_native_ui::presentation;
+use taide_native_ui::project_rail::{agent_status_label_key, top_priority_agent};
 use taide_native_ui::shell::{ExplorerMount, ShellColors, ShellSurfaces, WelcomeContent};
 use taide_native_ui::snapshot::ShellSnapshot;
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
@@ -94,6 +96,9 @@ pub trait RemoteActions {
         false
     }
     fn preview_reopen_with(&mut self, _path: &str, _preview: bool) {}
+    fn project_agents(&self, _: &ProjectId) -> Vec<DetectedAgent> {
+        Vec::new()
+    }
 }
 
 #[derive(Default)]
@@ -378,7 +383,21 @@ impl ShellSurfaces for RemoteSurfaces<'_> {
             .prepare_usage(&mut *self.actions, context, now, visible);
     }
 
-    fn status_bar(&self, ui: &mut Ui, _: Option<&ProjectId>, output: &mut Self::StatusOutput) {
+    fn status_bar(
+        &self,
+        ui: &mut Ui,
+        project: Option<&ProjectId>,
+        output: &mut Self::StatusOutput,
+    ) {
+        if let Some(project) = project {
+            let agents = self.actions.project_agents(project);
+            if let Some(agent) = top_priority_agent(&agents) {
+                ui.label(
+                    self.strings
+                        .text(agent_status_label_key(agent.activity, agent.blocked_reason)),
+                );
+            }
+        }
         if !self.state.shell.usage_visible() {
             return;
         }
@@ -468,7 +487,11 @@ impl GitSurfaces for RemoteSurfaces<'_> {
     }
 }
 
-impl TerminalAgentSurfaces for RemoteSurfaces<'_> {}
+impl TerminalAgentSurfaces for RemoteSurfaces<'_> {
+    fn project_agents(&self, project: &ProjectId) -> Vec<DetectedAgent> {
+        self.actions.project_agents(project)
+    }
+}
 
 impl PreviewSurfaces for RemoteSurfaces<'_> {
     fn can_reopen_with(&self, path: &str) -> bool {

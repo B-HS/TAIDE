@@ -23,6 +23,7 @@ icu_collator = "=2.3.1"
 serde_json = "1"
 serde = "1"
 taide-model = { path = "../../crates/taide-model" }
+taide-native-terminal-emulator = { path = "../taide-native-terminal/emulator" }
 taide-runtime = { path = "../../crates/taide-runtime", optional = true }
 taide-layout = { path = "../../crates/taide-layout", optional = true }
 taide-project = { path = "../../crates/taide-project", optional = true }
