@@ -94,17 +94,27 @@ struct IdeStatusEvent {
 
 const EVENT_RING: usize = 16;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AttachState {
+    NotAttempted,
+    Pending,
+    Attached,
+    Failed,
+    Ended,
+}
+
 struct Session {
     session_id: String,
     core: TerminalCore,
     channel: Option<ChannelId>,
     subscription: Option<u32>,
     size: Size,
+    attach: AttachState,
     failure: Option<String>,
 }
 
 enum Pending {
-    Spawn { tab: String },
+    Spawn { tab: String, closed: bool },
     Attach { tab: String },
     Agents { project: ProjectId },
     Tasks { project: ProjectId },
@@ -208,6 +218,7 @@ impl State {
                     channel: None,
                     subscription: None,
                     size,
+                    attach: AttachState::NotAttempted,
                     failure: None,
                 },
             );
@@ -218,10 +229,11 @@ impl State {
             }
             return;
         }
-        let needs_attach = self
-            .sessions
-            .get(tab)
-            .is_some_and(|session| session.channel.is_none() && !session.session_id.is_empty());
+        let needs_attach = self.sessions.get(tab).is_some_and(|session| {
+            session.attach == AttachState::NotAttempted
+                && session.channel.is_none()
+                && !session.session_id.is_empty()
+        });
         if needs_attach {
             self.attach(ports, tab);
         }
@@ -237,6 +249,9 @@ impl State {
         rows: u16,
     ) {
         let Some(channel) = ports.open_channel() else {
+            if let Some(session) = self.sessions.get_mut(tab) {
+                session.attach = AttachState::Failed;
+            }
             self.fail(tab, "terminal channel capacity is exhausted");
             return;
         };
@@ -255,11 +270,21 @@ impl State {
             Ok(seq) => {
                 if let Some(session) = self.sessions.get_mut(tab) {
                     session.channel = Some(channel.id());
+                    session.attach = AttachState::Pending;
                 }
-                self.pending.insert(seq, Pending::Spawn { tab: tab.into() });
+                self.pending.insert(
+                    seq,
+                    Pending::Spawn {
+                        tab: tab.into(),
+                        closed: false,
+                    },
+                );
             }
             Err(error) => {
                 ports.close_channel(channel.id());
+                if let Some(session) = self.sessions.get_mut(tab) {
+                    session.attach = AttachState::Failed;
+                }
                 self.fail(tab, &format!("{error:?}"));
             }
         }
@@ -277,9 +302,15 @@ impl State {
             return;
         }
         let Some(channel) = ports.open_channel() else {
+            if let Some(session) = self.sessions.get_mut(tab) {
+                session.attach = AttachState::Failed;
+            }
             self.fail(tab, "terminal channel capacity is exhausted");
             return;
         };
+        if let Some(session) = self.sessions.get_mut(tab) {
+            session.attach = AttachState::Pending;
+        }
         let args = json!({"sessionId": session_id, "onData": channel.argument()});
         match ports.invoke("pty_attach", args) {
             Ok(seq) => {
@@ -291,6 +322,9 @@ impl State {
             }
             Err(error) => {
                 ports.close_channel(channel.id());
+                if let Some(session) = self.sessions.get_mut(tab) {
+                    session.attach = AttachState::Failed;
+                }
                 self.fail(tab, &format!("{error:?}"));
             }
         }
@@ -306,42 +340,62 @@ impl State {
             return false;
         };
         match pending {
-            Pending::Spawn { tab } => match result {
-                Ok(ResponsePayload::Json(value)) => {
-                    let Some(session_id) = value.as_str() else {
-                        self.fail(&tab, "pty_spawn returned a non-string session id");
-                        return true;
-                    };
-                    if let Some(session) = self.sessions.get_mut(&tab) {
-                        session.session_id = session_id.to_owned();
-                        session.failure = None;
+            Pending::Spawn { tab, closed } => {
+                if closed {
+                    if let Ok(ResponsePayload::Json(value)) = result
+                        && let Some(session_id) = value.as_str()
+                    {
+                        let _ = ports.invoke("pty_kill", json!({"sessionId": session_id}));
                     }
-                    let _ = ports.invoke(
-                        "layout_set_terminal_session",
-                        json!({"tabId": tab, "sessionId": session_id}),
-                    );
+                    return true;
                 }
-                Ok(ResponsePayload::Binary(_)) => {
-                    self.fail(&tab, "pty_spawn returned a binary payload")
+                match result {
+                    Ok(ResponsePayload::Json(value)) => {
+                        let Some(session_id) = value.as_str() else {
+                            self.fail(&tab, "pty_spawn returned a non-string session id");
+                            return true;
+                        };
+                        if let Some(session) = self.sessions.get_mut(&tab) {
+                            session.session_id = session_id.to_owned();
+                            session.attach = AttachState::Attached;
+                            session.failure = None;
+                        }
+                        let _ = ports.invoke(
+                            "layout_set_terminal_session",
+                            json!({"tabId": tab, "sessionId": session_id}),
+                        );
+                    }
+                    Ok(ResponsePayload::Binary(_)) => {
+                        if let Some(session) = self.sessions.get_mut(&tab) {
+                            session.attach = AttachState::Failed;
+                        }
+                        self.fail(&tab, "pty_spawn returned a binary payload");
+                    }
+                    Err(value) => {
+                        if let Some(session) = self.sessions.get_mut(&tab) {
+                            session.attach = AttachState::Failed;
+                        }
+                        self.fail(&tab, &format!("{value}"));
+                    }
                 }
-                Err(value) => self.fail(&tab, &format!("{value}")),
-            },
+            }
             Pending::Attach { tab } => match result {
                 Ok(ResponsePayload::Json(value)) => {
                     match serde_json::from_value::<PtyAttachResult>(value.clone()) {
                         Ok(attached) => {
                             if let Some(session) = self.sessions.get_mut(&tab) {
                                 session.subscription = Some(attached.subscription_id);
+                                session.attach = AttachState::Attached;
                                 session.failure = None;
                             }
                         }
-                        Err(error) => self.fail(&tab, &format!("{error}")),
+                        Err(error) => self.fail_attach(ports, &tab, &format!("{error}")),
                     }
                 }
                 Ok(ResponsePayload::Binary(_)) => {
-                    self.fail(&tab, "pty_attach returned a binary payload")
+                    self.fail_attach(ports, &tab, "pty_attach returned a binary payload");
                 }
-                Err(value) => self.fail(&tab, &format!("{value}")),
+                Err(value) => self.fail_attach(ports, &tab, &format!("{value}")),
             },
             Pending::Agents { project } => {
                 if let Ok(ResponsePayload::Json(value)) = result
@@ -556,6 +610,7 @@ impl State {
                     ChannelEvent::End { .. } => {
                         session.channel = None;
                         session.subscription = None;
+                        session.attach = AttachState::Ended;
                     }
                     ChannelEvent::Message {
                         message: ChannelMessage::Json(_),
@@ -567,15 +622,19 @@ impl State {
     }
 
     pub fn write(&mut self, ports: &mut impl Ports, tab: &str, bytes: &[u8]) {
-        let Some(session) = self.sessions.get(tab) else {
+        let Some(session) = self.sessions.get_mut(tab) else {
             return;
         };
         if session.session_id.is_empty() {
             return;
         }
+        let Ok(data) = std::str::from_utf8(bytes) else {
+            session.failure = Some("terminal input is not valid UTF-8".into());
+            return;
+        };
         let _ = ports.invoke(
             "pty_write",
-            json!({"sessionId": session.session_id, "data": String::from_utf8_lossy(bytes)}),
+            json!({"sessionId": session.session_id, "data": data}),
         );
     }
 
@@ -583,6 +642,9 @@ impl State {
         for session in self.sessions.values_mut() {
             session.channel = None;
             session.subscription = None;
+            if matches!(session.attach, AttachState::Pending | AttachState::Attached) {
+                session.attach = AttachState::NotAttempted;
+            }
         }
         self.pending.clear();
     }
@@ -595,6 +657,9 @@ impl State {
             .map(|(tab, _)| tab.clone())
             .collect();
         for tab in tabs {
+            if let Some(session) = self.sessions.get_mut(&tab) {
+                session.attach = AttachState::NotAttempted;
+            }
             self.attach(ports, &tab);
         }
     }
@@ -612,6 +677,18 @@ impl State {
     }
 
     pub fn close(&mut self, ports: &mut impl Ports, tab: &str) {
+        for pending in self.pending.values_mut() {
+            if let Pending::Spawn {
+                tab: pending_tab,
+                closed,
+            } = pending
+                && pending_tab == tab
+            {
+                *closed = true;
+            }
+        }
+        self.pending
+            .retain(|_, pending| !matches!(pending, Pending::Attach { tab: pending_tab } if pending_tab == tab));
         let Some(session) = self.sessions.remove(tab) else {
             return;
         };
@@ -632,6 +709,18 @@ impl State {
     fn fail(&mut self, tab: &str, message: &str) {
         if let Some(session) = self.sessions.get_mut(tab) {
             session.failure = Some(message.to_owned());
+        }
+    }
+
+    fn fail_attach(&mut self, ports: &mut impl Ports, tab: &str, message: &str) {
+        if let Some(session) = self.sessions.get_mut(tab) {
+            session.attach = AttachState::Failed;
+            session.subscription = None;
+            let channel = session.channel.take();
+            session.failure = Some(message.to_owned());
+            if let Some(channel) = channel {
+                ports.close_channel(channel);
+            }
         }
     }
 
@@ -723,6 +812,22 @@ mod tests {
                 bytes: bytes.to_vec(),
             });
             *index += 1;
+        }
+
+        fn end(&mut self, channel: ChannelId) {
+            let index = self.next_index.entry(channel).or_insert(0);
+            let _ = self.channels.dispatch(Delivery::ChannelEnd {
+                channel_id: channel.get(),
+                index: *index,
+            });
+            *index += 1;
+        }
+
+        fn count(&self, name: &str) -> usize {
+            self.calls
+                .iter()
+                .filter(|(command, _)| command == name)
+                .count()
         }
     }
 
@@ -1088,6 +1193,108 @@ mod tests {
         assert_eq!(
             ports.call("agent_hooks_uninstall").unwrap()["projectId"],
             json!(project)
+        );
+    }
+
+    #[test]
+    fn attach_실패는_한_번만_시도하고_채널을_닫는다() {
+        let mut state = State::default();
+        let mut ports = FakePorts::default();
+        let project = ProjectId::new();
+        let pane = PaneId::new();
+        state.ensure(
+            &mut ports,
+            open("tab-1", &project, &pane, Some("/repo"), "term-7"),
+        );
+        assert_eq!(ports.count("pty_attach"), 1);
+        state.response(1, &Err(json!({"code": "NotFound"})), &mut ports);
+        assert_eq!(state.session("tab-1").unwrap().attach, AttachState::Failed);
+        assert!(state.session("tab-1").unwrap().channel.is_none());
+        state.ensure(
+            &mut ports,
+            open("tab-1", &project, &pane, Some("/repo"), "term-7"),
+        );
+        state.ensure(
+            &mut ports,
+            open("tab-1", &project, &pane, Some("/repo"), "term-7"),
+        );
+        assert_eq!(ports.count("pty_attach"), 1);
+    }
+
+    #[test]
+    fn 채널_end_뒤에는_명시적_reconnect_전까지_재attach하지_않는다() {
+        let mut state = State::default();
+        let mut ports = FakePorts::default();
+        let project = ProjectId::new();
+        let pane = PaneId::new();
+        state.ensure(
+            &mut ports,
+            open("tab-1", &project, &pane, Some("/repo"), "term-7"),
+        );
+        state.response(
+            1,
+            &Ok(ResponsePayload::Json(
+                json!({"subscriptionId": 3, "replayBytes": 0}),
+            )),
+            &mut ports,
+        );
+        let channel = state.session("tab-1").unwrap().channel.expect("channel");
+        ports.end(channel);
+        state.poll(&mut ports);
+        assert_eq!(state.session("tab-1").unwrap().attach, AttachState::Ended);
+        state.ensure(
+            &mut ports,
+            open("tab-1", &project, &pane, Some("/repo"), "term-7"),
+        );
+        state.ensure(
+            &mut ports,
+            open("tab-1", &project, &pane, Some("/repo"), "term-7"),
+        );
+        assert_eq!(ports.count("pty_attach"), 1);
+        state.reconnect(&mut ports);
+        assert_eq!(ports.count("pty_attach"), 2);
+    }
+
+    #[test]
+    fn spawn_응답_전에_탭을_닫으면_응답에서_kill만_보낸다() {
+        let mut state = State::default();
+        let mut ports = FakePorts::default();
+        let project = ProjectId::new();
+        let pane = PaneId::new();
+        state.ensure(
+            &mut ports,
+            open("tab-1", &project, &pane, Some("/repo"), ""),
+        );
+        state.close(&mut ports, "tab-1");
+        assert!(state.session("tab-1").is_none());
+        state.response(1, &Ok(ResponsePayload::Json(json!("term-9"))), &mut ports);
+        assert_eq!(
+            ports.call("pty_kill").unwrap()["sessionId"],
+            json!("term-9")
+        );
+        assert!(
+            !ports
+                .calls
+                .iter()
+                .any(|(command, _)| command == "layout_set_terminal_session")
+        );
+    }
+
+    #[test]
+    fn pty_write는_utf8이_아닌_입력을_보내지_않는다() {
+        let mut state = State::default();
+        let mut ports = FakePorts::default();
+        let project = ProjectId::new();
+        let pane = PaneId::new();
+        state.ensure(
+            &mut ports,
+            open("tab-1", &project, &pane, Some("/repo"), "term-7"),
+        );
+        state.write(&mut ports, "tab-1", &[0xff]);
+        assert_eq!(ports.count("pty_write"), 0);
+        assert_eq!(
+            state.session("tab-1").unwrap().failure.as_deref(),
+            Some("terminal input is not valid UTF-8")
         );
     }
 }
