@@ -153,6 +153,7 @@ pub struct State {
     usage_tooltips: Provider,
     detail_open: bool,
     last_usage_poll: Option<f64>,
+    usage_visible: bool,
 }
 
 impl State {
@@ -192,7 +193,18 @@ impl State {
         }
     }
 
-    pub fn prepare_usage(&mut self, actions: &mut dyn RemoteActions, context: &Context, now: f64) {
+    pub fn prepare_usage(
+        &mut self,
+        actions: &mut dyn RemoteActions,
+        context: &Context,
+        now: f64,
+        visible: bool,
+    ) {
+        self.usage_visible = visible;
+        if !visible {
+            self.detail_open = false;
+            return;
+        }
         if self
             .last_usage_poll
             .is_none_or(|last| now - last >= USAGE_POLL_SECONDS)
@@ -206,8 +218,15 @@ impl State {
     }
 
     pub fn open_usage_detail(&mut self, actions: &mut dyn RemoteActions) {
+        if !self.usage_visible {
+            return;
+        }
         self.detail_open = true;
         actions.request_system_usage(true);
+    }
+
+    pub fn usage_visible(&self) -> bool {
+        self.usage_visible
     }
 
     pub fn show_usage_detail(
@@ -216,7 +235,7 @@ impl State {
         strings: &Strings,
         context: &Context,
     ) {
-        if !self.detail_open {
+        if !self.detail_open || !self.usage_visible {
             return;
         }
         let (Some(locale), Some(appearance)) = (strings.locale(), self.usage_appearance.as_ref())

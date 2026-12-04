@@ -55,10 +55,10 @@ UI 전체 통합의 `snippet-parser` 5건은 worktree에 `node_modules`가 없�
 
 ## 5. 원본과 다른 점과 테스트 부채
 
-- 원본은 `showSystemUsage` 설정이 false이면 상태바 사용량을 숨기고 query도 끕니다. remote는 이 설정을 아직 상태바에 전달하지 않아, 사용량 응답이 있으면 항상 표시합니다.
-- 원본 react-query는 탭이 백그라운드일 때 refetch하지 않습니다(`refetchIntervalInBackground: false`). remote는 `context.input.time` 기반 3초 폴링이라 브라우저 탭이 백그라운드일 때의 중단을 별도로 판정하지 않습니다.
-- 연결 끊김 시 `pending_system_usage`를 비우지 않습니다. 재연결 뒤 seq가 재사용되면 늦은 응답이 새 요청으로 오인될 수 있습니다.
-- 연결이 끊긴 동안 `prepare_status_bar`가 3초마다 invoke를 시도해 오류 toast가 반복될 수 있습니다. 원본 query는 한 번 실패하면 재시도 정책을 따릅니다.
+- 원본과 같이 `show_system_usage` 설정이 false이면 상태바 사용량 요약·3초 폴링·상세 dialog를 모두 숨깁니다. `BrowserEditor`가 설정을 읽어 `prepare_status_bar`에 넘기고, false이면 `detail_open`도 닫습니다.
+- 원본 react-query는 탭이 백그라운드일 때 refetch하지 않습니다(`refetchIntervalInBackground: false`). remote는 `context.input.time` 기반 3초 폴링이라 브라우저 탭이 백그라운드일 때의 중단을 별도로 판정하지 않습니다(이번 범위 밖).
+- 연결 끊김 시 `pending_system_usage`를 비우지 않습니다. 재연결 뒤 seq가 재사용되면 늦은 응답이 새 요청으로 오인될 수 있습니다(이번 범위 밖).
+- 연결이 끊긴 동안 `prepare_status_bar`가 3초마다 invoke를 시도해 오류 toast가 반복될 수 있습니다. 원본 query는 한 번 실패하면 재시도 정책을 따릅니다(이번 범위 밖).
 - 상태바에는 사용량만 있습니다. Problems·커서 위치·글꼴 크기 등 나머지 상태바 항목은 다른 묶음입니다.
 - 상세 dialog의 프로세스 목록은 열려 있는 동안 3초마다 breakdown을 다시 요청합니다. 원본도 `enabled: open` query를 3초 간격으로 돌리므로 같습니다.
 - `Appearance` 필드와 `Icon.texture`를 테스트 재사용을 위해 `pub`으로 넓혔습니다. 앱 shim은 테스트에서만 이 이름들을 re-export합니다.

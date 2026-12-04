@@ -1575,6 +1575,14 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
             .and_then(|settings| settings.keymap_overrides.clone())
     }
 
+    fn show_system_usage(&self) -> bool {
+        self.workbench
+            .shell()
+            .state()
+            .settings()
+            .is_none_or(|settings| settings.show_system_usage)
+    }
+
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool {
         let key = ViewKey {
             window: "remote".into(),

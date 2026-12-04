@@ -55,6 +55,10 @@ pub trait RemoteActions {
         None
     }
 
+    fn show_system_usage(&self) -> bool {
+        true
+    }
+
     fn request_system_usage(&mut self, _breakdown: bool) {}
 
     fn request_project_files(&mut self, _project: &ProjectId) {}
@@ -344,12 +348,16 @@ impl ShellSurfaces for RemoteSurfaces<'_> {
 
     fn prepare_status_bar(&mut self, context: &Context) {
         let now = context.input(|input| input.time);
+        let visible = self.actions.show_system_usage();
         self.state
             .shell
-            .prepare_usage(&mut *self.actions, context, now);
+            .prepare_usage(&mut *self.actions, context, now, visible);
     }
 
     fn status_bar(&self, ui: &mut Ui, _: Option<&ProjectId>, output: &mut Self::StatusOutput) {
+        if !self.state.shell.usage_visible() {
+            return;
+        }
         let (Some(appearance), Some(texture), Some(locale), Some(usage)) = (
             self.state.shell.usage_appearance(),
             self.state.shell.usage_texture(),
