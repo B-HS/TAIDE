@@ -4,6 +4,7 @@ use serde_json::Value;
 use taide_native_ui::commands::ShellMutation;
 use taide_native_ui::snapshot::ShellSnapshot;
 
+use crate::channels::{ChannelEvent, ChannelId, ChannelSubscription, Channels};
 use crate::shell::{ShellState, mutation_call};
 use crate::{BrowserClient, BrowserError, BrowserEvent, Delivery, InvokeError};
 
@@ -11,6 +12,7 @@ pub struct BrowserShell {
     client: BrowserClient,
     state: ShellState,
     connected: bool,
+    channels: Channels,
 }
 
 impl BrowserShell {
@@ -19,6 +21,7 @@ impl BrowserShell {
             client: BrowserClient::new(wake)?,
             state: ShellState::default(),
             connected: false,
+            channels: Channels::new(),
         })
     }
 
@@ -55,6 +58,26 @@ impl BrowserShell {
         self.invoke(call.command, call.args)
     }
 
+    pub fn open_channel(&mut self) -> Option<ChannelSubscription> {
+        self.channels.open()
+    }
+
+    pub fn close_channel(&mut self, id: ChannelId) -> bool {
+        self.channels.close(id)
+    }
+
+    pub fn is_channel_open(&self, id: ChannelId) -> bool {
+        self.channels.is_open(id)
+    }
+
+    pub fn take_channel(&mut self, id: ChannelId) -> Option<ChannelEvent> {
+        self.channels.take(id)
+    }
+
+    pub fn drain_channel(&mut self, id: ChannelId) -> Vec<ChannelEvent> {
+        self.channels.drain(id)
+    }
+
     pub fn refresh(&mut self) {
         self.state.refresh();
     }
@@ -62,6 +85,18 @@ impl BrowserShell {
     pub fn poll(&mut self) -> Vec<BrowserEvent> {
         let mut events = Vec::new();
         while let Some(event) = self.client.next_event() {
+            let event = match event {
+                BrowserEvent::Frame(delivery) => match delivery {
+                    Delivery::ChannelJson { .. }
+                    | Delivery::ChannelBinary { .. }
+                    | Delivery::ChannelEnd { .. } => {
+                        let _ = self.channels.dispatch(delivery);
+                        continue;
+                    }
+                    delivery => BrowserEvent::Frame(delivery),
+                },
+                event => event,
+            };
             match &event {
                 BrowserEvent::Connected { .. } => {
                     self.connected = true;
@@ -69,6 +104,7 @@ impl BrowserShell {
                 }
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.connected = false;
+                    self.channels.disconnect();
                     self.state.disconnected();
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
@@ -102,6 +138,7 @@ impl BrowserShell {
 
     pub fn dispose(&mut self) {
         self.connected = false;
+        self.channels.disconnect();
         self.state.disconnected();
         self.client.dispose();
     }

@@ -37,6 +37,10 @@
 
 갱신(2026-12-04, rw-entry A3): `BROWSER_CSP`의 script-src에 `'wasm-unsafe-eval'`을 더하고, `scripts/package-native.ts`가 assemble 뒤 서명 전에 원격 자산을 `Contents/Resources/remote-public`으로 편입하며 실패를 `remote-assets`(exit 19) 단계로 끝내고, `verify-contents`가 `bundle-manifest.json`과 모든 파일 존재를 확인합니다. `bun scripts/package-native.ts --target-dir .../a3-bundle` exit 0, `codesign --verify --deep --strict` exit 0, 두 CSP 검사가 수정 전 exit 101 실패 후 각 4 passed, 공통 검사(web-entry wasm check·remote-web 53·probe·fmt) exit 0. 남은 것: A4 브라우저 실기, Developer ID·공증(P24), wasm 크기 감축 결정(P22). QA `docs/quality-assurance/2026-12-04-native-lane-rw-entry-a3.md`.
 
+갱신(2026-12-04): B1이 remote-surfaces와 remote-domains 8개를 등록하고 `NativeShell::show`를 제품 web-entry에 연결했습니다. remote-web은 이제 `ShellIntent`·`ShellSurfaces`를 쓰며, host 검사 57(기존 53+4)·wasm web-entry check·probe check·fmt가 통과합니다(QA `2026-12-04-native-lane-rw-base-b1.md`).
+
+갱신(2026-12-04): B2가 `channels`에 채널 id 할당(`__CHANNEL__:<id>`)과 index 순서·End·끊김 정리를 넣고, `BrowserShell::poll`이 `ChannelJson`·`ChannelBinary`·`ChannelEnd`를 구독자 큐로 라우팅합니다. host 검사 62(기존 57+5)·wasm web-entry check·probe `--locked`·fmt `--check`가 통과합니다(메인이 import 순서 수정). 실제 채널 소비 명령 연결은 D4·E3·G2가 합니다(QA `2026-12-04-native-lane-rw-base-b2.md`).
+
 ### 1.3 공용 crate(`crates/taide-*`)
 
 원본 Tauri 앱과 native 앱이 함께 쓰는 Rust 코어입니다. native 앱이 직접 쓰는 것(`native/taide-native-app/Cargo.toml` 66~87줄): `taide-model`(ID·`AppError`·`AppEvent`·DTO·`AppPaths`), `taide-runtime`(`AppServices`, `AppState`, `TaskSupervisor`, `EventSink`, `PlatformServices`, `*_actions.rs` facade), `taide-layout`, `taide-file`, `taide-git`(libgit2), `taide-lsp`, `taide-terminal`, `taide-infra`(PTY·watcher·secret·perf), `taide-settings`, `taide-plugin`, `taide-ide`, `taide-remote`, `taide-font`, `taide-system`, `taide-window`, `taide-agent`. 공용 crate는 edition 2021이며, 바꾸면 Tauri 앱도 같이 검사합니다(02 문서 8.6절). 원칙적으로 native 화면 작업은 공용 crate를 바꾸지 않고, 필요한 facade가 없을 때만 최소로 추가합니다.

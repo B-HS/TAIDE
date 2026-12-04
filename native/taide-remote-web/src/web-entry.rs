@@ -4,12 +4,14 @@ use std::rc::Rc;
 use egui::{Context, RawInput, Ui};
 use taide_model::file::REFUSED_FILE_BYTES;
 use taide_native_editor::store::EditorLimits;
+use taide_native_ui::shell::{NativeShell, WindowScope};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::canvas::{BrowserCanvas, CanvasAction, CanvasContents, WebOptions};
 use crate::close::CloseState;
+use crate::remote_surfaces::RemoteSurfaces;
 use crate::{ApplicationError, BrowserEditor, BrowserEvent};
 
 const CANVAS_ID: &str = "root";
@@ -49,8 +51,24 @@ impl CanvasContents for Contents {
         self.release_splash(editor);
     }
 
-    fn show(&mut self, _: &mut Ui, editor: &mut BrowserEditor) -> Option<CanvasAction> {
+    fn show(&mut self, ui: &mut Ui, editor: &mut BrowserEditor) -> Option<CanvasAction> {
         self.release_splash(editor);
+        let presentation = editor.workbench().presentation();
+        let Some(colors) = presentation.shell_colors().and_then(Result::ok) else {
+            return None;
+        };
+        let Some(snapshot) = editor.workbench().snapshot().cloned() else {
+            return None;
+        };
+        let locale = presentation.locale().cloned();
+        let shell = NativeShell {
+            scope: WindowScope::Main,
+            colors,
+            has_title_bar: false,
+        };
+        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale);
+        let intents = shell.show(ui, &snapshot, &mut surfaces);
+        surfaces.dispatch(ui.ctx(), intents);
         None
     }
 

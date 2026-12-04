@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use egui::Ui;
 use taide_model::error::AppError;
-use taide_model::ids::ProjectId;
+use taide_model::ids::{PaneId, ProjectId};
+use taide_model::layout::{Tab, TabKind};
 use taide_model::project::ProjectRef;
 use taide_native_editor::document::{DiskChoice, DocumentId, EditorError};
 use taide_native_editor::indent::{IndentOptions, resolve};
@@ -22,6 +23,13 @@ use crate::mirror_writes::{
 };
 use crate::mirrors::{MirrorState, is_within_root};
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
+
+const FORBIDDEN_TOAST_COMMANDS: [&str; 3] = [
+    "system_reveal_path",
+    "system_open_path",
+    "layout_move_tab_to_window",
+];
+const FORBIDDEN_TOAST_FALLBACK: &str = "remote command rejected";
 
 #[derive(Debug)]
 pub enum EditorBrowserError {
@@ -54,6 +62,7 @@ pub struct BrowserEditor {
     app_files: crate::app_files::AppFiles,
     app_file_close_failures: Vec<crate::shell::Failure>,
     keybindings: Option<taide_native_ui::keybinding_editor::Editor>,
+    forbidden_responses: BTreeSet<u32>,
 }
 
 enum Feedback {
@@ -101,6 +110,7 @@ impl BrowserEditor {
             app_files: crate::app_files::AppFiles::default(),
             app_file_close_failures: Vec::new(),
             keybindings: None,
+            forbidden_responses: BTreeSet::new(),
         })
     }
 
@@ -1337,6 +1347,7 @@ impl BrowserEditor {
                 }
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.settings_views.disconnect_snippets();
+                    self.forbidden_responses.clear();
                     self.app_files.disconnected();
                     self.files.disconnected();
                     self.dirty.disconnected();
@@ -1345,6 +1356,16 @@ impl BrowserEditor {
                     was_disconnected = true;
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
+                    if self.forbidden_responses.remove(seq) {
+                        if let Err(value) = result {
+                            let error = serde_json::from_value::<AppError>(value.clone())
+                                .unwrap_or_else(|_| {
+                                    AppError::Internal(FORBIDDEN_TOAST_FALLBACK.into())
+                                });
+                            self.feedback.push(Feedback::Ipc(error));
+                        }
+                        continue;
+                    }
                     if self
                         .app_files
                         .response(*seq, result, self.files.store_mut())
@@ -1463,5 +1484,99 @@ impl BrowserEditor {
         self.collect_file_events();
         self.mirror_writes.disconnected();
         self.workbench.dispose();
+    }
+}
+
+impl crate::remote_surfaces::RemoteActions for BrowserEditor {
+    fn invoke(
+        &mut self,
+        command: &str,
+        args: serde_json::Value,
+    ) -> Result<u32, crate::InvokeError> {
+        let seq = self.workbench.invoke(command, args)?;
+        if FORBIDDEN_TOAST_COMMANDS.contains(&command) {
+            self.forbidden_responses.insert(seq);
+        }
+        Ok(seq)
+    }
+
+    fn notify_error(&mut self, error: AppError) {
+        self.feedback.push(Feedback::Ipc(error));
+    }
+
+    fn toast_info(&mut self, message: String) {
+        self.toasts
+            .info(message, taide_native_ui::toast::Instant::now());
+    }
+
+    fn open_keybindings(&mut self, context: &egui::Context) -> bool {
+        self.open_keybindings(context).is_ok()
+    }
+
+    fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool {
+        let key = ViewKey {
+            window: "remote".into(),
+            pane: pane.clone(),
+            tab: tab.id.clone(),
+        };
+        match &tab.kind {
+            TabKind::File { path } => {
+                let Some(project_ref) = self
+                    .workbench
+                    .snapshot()
+                    .and_then(|snapshot| snapshot.project(project))
+                    .cloned()
+                else {
+                    return false;
+                };
+                if let Err(error) = self.bind_project_file(key.clone(), path, &project_ref) {
+                    self.report_tab_error(error);
+                    return false;
+                }
+                match self.show_file(ui, &key, false) {
+                    Ok(_) => true,
+                    Err(error) => {
+                        self.report_tab_error(error);
+                        false
+                    }
+                }
+            }
+            TabKind::Settings => {
+                let owner = taide_native_ui::settings_owner::Owner {
+                    project: project.clone(),
+                    pane: pane.clone(),
+                    tab: tab.id.clone(),
+                };
+                match self.show_settings(ui, owner) {
+                    Ok(_) => true,
+                    Err(error) => {
+                        self.report_tab_error(error);
+                        false
+                    }
+                }
+            }
+            TabKind::AppFile { target } => {
+                let owner = crate::app_files::Owner {
+                    project: project.clone(),
+                    key,
+                    target: target.clone(),
+                };
+                match self.show_app_file(ui, owner, false) {
+                    Ok(_) => true,
+                    Err(error) => {
+                        self.report_tab_error(error);
+                        false
+                    }
+                }
+            }
+            _ => false,
+        }
+    }
+}
+
+impl BrowserEditor {
+    fn report_tab_error(&mut self, error: EditorBrowserError) {
+        self.feedback
+            .push(Feedback::Ipc(AppError::Internal(format!("{error:?}"))));
     }
 }
