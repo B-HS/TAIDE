@@ -11,7 +11,7 @@ use web_sys::HtmlCanvasElement;
 
 use crate::canvas::{BrowserCanvas, CanvasAction, CanvasContents, WebOptions};
 use crate::close::CloseState;
-use crate::remote_surfaces::RemoteSurfaces;
+use crate::remote_surfaces::{RemoteState, RemoteSurfaces};
 use crate::{ApplicationError, BrowserEditor, BrowserEvent};
 
 const CANVAS_ID: &str = "root";
@@ -32,6 +32,7 @@ thread_local! {
 struct Contents {
     theme_ready: bool,
     locale_ready: bool,
+    state: RemoteState,
 }
 
 impl Contents {
@@ -62,14 +63,18 @@ impl CanvasContents for Contents {
             return None;
         };
         let locale = presentation.locale().cloned();
+        let theme = presentation.theme().cloned();
         let shell = NativeShell {
             scope: WindowScope::Main,
             colors,
             has_title_bar: false,
         };
-        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale);
+        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale, &mut self.state);
+        surfaces.prepare(ui.ctx(), theme.as_ref());
         let intents = shell.show(ui, &snapshot, &mut surfaces);
         surfaces.dispatch(ui.ctx(), intents);
+        surfaces.show_dialogs(ui.ctx(), &colors);
+        surfaces.show_palette(ui.ctx());
         None
     }
 
@@ -77,7 +82,14 @@ impl CanvasContents for Contents {
         None
     }
 
-    fn raw_input(&mut self, _: &Context, _: &mut RawInput) {}
+    fn raw_input(&mut self, context: &Context, input: &mut RawInput, editor: &mut BrowserEditor) {
+        let Some(snapshot) = editor.workbench().snapshot().cloned() else {
+            return;
+        };
+        let locale = editor.workbench().presentation().locale().cloned();
+        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale, &mut self.state);
+        surfaces.route_keymap(context, input);
+    }
 }
 
 #[wasm_bindgen(start)]

@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat, TextWrapping};
@@ -145,6 +145,7 @@ pub struct Scope<'a> {
     pub keymap_overrides: Option<&'a str>,
     pub files: FileIndex<'a>,
     pub active_file: Option<&'a str>,
+    pub allowed_commands: Option<&'a HashSet<String>>,
     #[cfg(feature = "native-host")]
     pub symbols: SymbolIndex<'a>,
     #[cfg(feature = "native-host")]
@@ -1083,7 +1084,10 @@ impl Palette {
                     .get(ranked.item.keymap_id.as_ref().unwrap_or(&ranked.item.id))
                     .cloned()
                     .flatten(),
-                is_enabled: ranked.item.is_runnable(scope.commands),
+                is_enabled: ranked.item.is_runnable(scope.commands)
+                    && scope
+                        .allowed_commands
+                        .is_none_or(|allowed| allowed.contains(&ranked.item.id)),
                 is_truncated: false,
             })
             .collect())

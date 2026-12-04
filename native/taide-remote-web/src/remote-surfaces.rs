@@ -4,15 +4,17 @@ use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
+use taide_model::system::{SystemUsage, SystemUsageProcess};
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
 use taide_native_ui::presentation;
-use taide_native_ui::shell::{ExplorerMount, ShellSurfaces};
+use taide_native_ui::shell::{ExplorerMount, ShellColors, ShellSurfaces, WelcomeContent};
 use taide_native_ui::snapshot::ShellSnapshot;
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
 use taide_native_ui::surfaces::explorer_search::ExplorerSearchSurfaces;
 use taide_native_ui::surfaces::git::GitSurfaces;
 use taide_native_ui::surfaces::preview::PreviewSurfaces;
 use taide_native_ui::surfaces::terminal_agent::TerminalAgentSurfaces;
+use taide_native_ui::system_usage_view::show_prepared_status;
 
 use crate::InvokeError;
 use crate::shell::mutation_call;
@@ -35,6 +37,10 @@ impl Strings {
             Some(locale) => presentation::message(locale, key, arguments),
             None => key.into(),
         }
+    }
+
+    pub fn locale(&self) -> Option<&ResolvedLocale> {
+        self.locale.as_ref()
     }
 }
 
@@ -60,6 +66,30 @@ pub trait RemoteActions {
     }
     fn open_keybindings(&mut self, context: &Context) -> bool;
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool;
+
+    fn keymap_overrides(&self) -> Option<String> {
+        None
+    }
+
+    fn show_system_usage(&self) -> bool {
+        true
+    }
+
+    fn request_system_usage(&mut self, _breakdown: bool) {}
+
+    fn request_project_files(&mut self, _project: &ProjectId) {}
+
+    fn project_files(&self, _project: &ProjectId) -> &[String] {
+        &[]
+    }
+
+    fn system_usage(&self) -> Option<&SystemUsage> {
+        None
+    }
+
+    fn system_usage_processes(&self) -> &[SystemUsageProcess] {
+        &[]
+    }
 }
 
 #[derive(Default)]
@@ -78,7 +108,7 @@ pub struct RemoteSurfaces<'a> {
     actions: &'a mut dyn RemoteActions,
     snapshot: &'a ShellSnapshot,
     strings: Strings,
-    pub state: RemoteState,
+    pub state: &'a mut RemoteState,
 }
 
 impl<'a> RemoteSurfaces<'a> {
@@ -86,13 +116,55 @@ impl<'a> RemoteSurfaces<'a> {
         actions: &'a mut dyn RemoteActions,
         snapshot: &'a ShellSnapshot,
         locale: Option<ResolvedLocale>,
+        state: &'a mut RemoteState,
     ) -> Self {
         Self {
             actions,
             snapshot,
             strings: Strings::new(locale),
-            state: RemoteState::default(),
+            state,
         }
+    }
+
+    pub fn show_dialogs(&mut self, context: &Context, colors: &ShellColors) {
+        self.state.shell.show_dialogs(
+            &mut *self.actions,
+            &self.strings,
+            self.snapshot,
+            context,
+            colors,
+        );
+    }
+
+    pub fn prepare(
+        &mut self,
+        context: &Context,
+        theme: Option<&taide_model::theme::ResolvedTheme>,
+    ) {
+        self.state.shell.set_theme(theme);
+        self.state
+            .commands
+            .prepare_palette(theme, self.strings.locale(), context.os().is_mac());
+        self.state
+            .shell
+            .prepare_shortcuts(self.strings.locale(), context.os().is_mac());
+    }
+
+    pub fn show_palette(&mut self, context: &Context) {
+        self.state
+            .commands
+            .show(context, self.snapshot, &mut *self.actions, &self.strings);
+    }
+
+    pub fn route_keymap(&mut self, context: &Context, input: &egui::RawInput) {
+        let overrides = self.actions.keymap_overrides();
+        self.state.commands.route_keymap(
+            context,
+            &input.events,
+            self.snapshot,
+            &mut *self.actions,
+            overrides.as_deref(),
+        );
     }
 
     pub fn dispatch(&mut self, context: &Context, intents: Vec<ShellIntent>) {
@@ -110,7 +182,7 @@ impl<'a> RemoteSurfaces<'a> {
                 if self.snapshot.layouts.contains_key(&project) {
                     self.mutate(&ShellMutation::ActivateProject(project));
                 } else {
-                    self.send("project_open", json!({"path": root}));
+                    self.state.shell.open_project(&mut *self.actions, root);
                 }
             }
             ShellIntent::OpenFile { project, pane } => {
@@ -118,7 +190,9 @@ impl<'a> RemoteSurfaces<'a> {
                 let _ = (project, pane);
             }
             ShellIntent::OpenWelcome { project, pane } => {
-                self.state.shell.open_welcome(&project, &pane);
+                self.state
+                    .shell
+                    .open_welcome(&mut *self.actions, &project, &pane);
             }
             ShellIntent::CopyText(text) => {
                 self.state
@@ -138,62 +212,62 @@ impl<'a> RemoteSurfaces<'a> {
                 self.send("system_open_path", json!({"path": path}));
             }
             ShellIntent::CloseProject(project) => {
-                self.send("project_close", json!({"projectId": project}));
+                self.state.shell.close_project(&mut *self.actions, project);
             }
             ShellIntent::OpenProjectInSlot {
                 project,
                 slot,
                 edge,
             } => {
-                self.send(
-                    "project_open_in_slot",
-                    json!({"request": {
-                        "path": null,
-                        "projectId": project,
-                        "targetSlot": slot,
-                        "edge": edge,
-                    }}),
-                );
+                self.state
+                    .shell
+                    .open_project_in_slot(&mut *self.actions, project, slot, edge);
             }
             ShellIntent::SetProjectGroupMembers { group, members } => {
-                self.send(
-                    "project_group_set_members",
-                    json!({"groupId": group, "members": members}),
-                );
+                self.state
+                    .shell
+                    .set_group_members(&mut *self.actions, group, members);
             }
             ShellIntent::ReorderProjects(projects) => {
-                self.send("project_reorder", json!({"ids": projects}));
+                self.state
+                    .shell
+                    .reorder_projects(&mut *self.actions, projects);
             }
             ShellIntent::ReorderProjectGroups(groups) => {
-                self.send("project_group_reorder", json!({"ids": groups}));
+                self.state.shell.reorder_groups(&mut *self.actions, groups);
             }
             ShellIntent::NewProjectGroup(project) => {
-                self.state.shell.new_project_group(&project);
+                self.state.shell.new_project_group(self.snapshot, &project);
             }
             ShellIntent::OpenProjectGroup(group) => {
-                self.send("project_group_open", json!({"groupId": group}));
+                self.state.shell.open_group(&mut *self.actions, group);
             }
             ShellIntent::EditProjectGroup(group) => {
-                self.state.shell.edit_project_group(&group);
+                self.state.shell.edit_project_group(self.snapshot, &group);
             }
             ShellIntent::DeleteProjectGroup(group) => {
-                self.state.shell.delete_project_group(&group);
+                self.state.shell.delete_project_group(self.snapshot, &group);
             }
             ShellIntent::EditProjectDisplay(project) => {
-                self.state.shell.edit_project_display(&project);
+                self.state
+                    .shell
+                    .edit_project_display(self.snapshot, &project);
             }
             ShellIntent::SetProjectDisplay { project, patch } => {
-                self.send(
-                    "project_set_display",
-                    json!({"projectId": project, "patch": patch}),
-                );
+                self.state
+                    .shell
+                    .set_project_display(&mut *self.actions, project, patch);
             }
             ShellIntent::ShowOpenProjectNotice => {
                 self.actions
                     .toast_info(self.strings.text("app.openProjectFirst"));
             }
-            ShellIntent::RequestCloseTab(tab) => self.state.shell.request_close_tab(&tab),
-            ShellIntent::RequestCloseTabs(tabs) => self.state.shell.request_close_tabs(&tabs),
+            ShellIntent::RequestCloseTab(tab) => {
+                self.state.shell.request_close_tab(self.snapshot, &tab)
+            }
+            ShellIntent::RequestCloseTabs(tabs) => {
+                self.state.shell.request_close_tabs(self.snapshot, &tabs)
+            }
             ShellIntent::Shell(intent) => crate::remote_shell::apply_intent(
                 &mut self.state.shell,
                 &mut *self.actions,
@@ -283,11 +357,51 @@ impl ShellSurfaces for RemoteSurfaces<'_> {
         self.strings.text_with_args(key, arguments)
     }
 
-    type StatusOutput = ();
+    fn welcome_content(&self, _: Option<&ProjectId>) -> WelcomeContent {
+        WelcomeContent {
+            recent: None,
+            shortcuts: self.state.shell.welcome_shortcuts().to_vec(),
+        }
+    }
 
-    fn status_bar(&self, _: &mut Ui, _: Option<&ProjectId>, _: &mut Self::StatusOutput) {}
+    type StatusOutput = bool;
 
-    fn apply_status_bar(&mut self, _: Self::StatusOutput) {}
+    fn prepare_status_bar(&mut self, context: &Context) {
+        let now = context.input(|input| input.time);
+        let visible = self.actions.show_system_usage();
+        self.state
+            .shell
+            .prepare_usage(&mut *self.actions, context, now, visible);
+    }
+
+    fn status_bar(&self, ui: &mut Ui, _: Option<&ProjectId>, output: &mut Self::StatusOutput) {
+        if !self.state.shell.usage_visible() {
+            return;
+        }
+        let (Some(appearance), Some(texture), Some(locale), Some(usage)) = (
+            self.state.shell.usage_appearance(),
+            self.state.shell.usage_texture(),
+            self.strings.locale(),
+            self.actions.system_usage(),
+        ) else {
+            return;
+        };
+        let response = show_prepared_status(
+            ui,
+            locale,
+            appearance,
+            texture,
+            usage,
+            self.state.shell.usage_tooltips(),
+        );
+        *output = response.clicked();
+    }
+
+    fn apply_status_bar(&mut self, clicked: Self::StatusOutput) {
+        if clicked {
+            self.state.shell.open_usage_detail(&mut *self.actions);
+        }
+    }
 }
 
 impl EditorSurfaces for RemoteSurfaces<'_> {

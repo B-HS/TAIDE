@@ -44,6 +44,13 @@
 갱신(2026-12-04): B3가 remote-web `web/fonts/`에 Noto Sans KR·Noto Sans JP(Google Fonts, 버전 2.004-H2, OFL 1.1)와 codicon.ttf를 넣고, `web-fonts.rs`가 `fonts/`를 fetch해 egui `FontDefinitions`에 `Noto Sans KR`·`Noto Sans JP`·`taide-monaco-codicons`로 등록합니다. host 62·wasm web-entry check·probe `--locked`·fmt가 통과했고, 한국어·일본어·codicon의 실제 렌더와 첫 로드는 브라우저 실기로 남습니다(QA `2026-12-04-native-lane-rw-base-b3.md`).
 
 갱신(2026-12-04): B4가 `browser-platform`에 http(s) 외부 URL의 빈 탭→`opener` 제거→이동, `navigator.clipboard.writeText`/`readText` 능력 판정, 동기 예외·Promise rejection을 잡는 복사 실패 콜백을 넣었습니다. `ShellIntent::CopyText` 실패는 `common.copyFailed` 오류 toast로 표시하고, `BrowserEditor::reconnect`/`BrowserWorkbench::reconnect`가 `Connected`에서 영역 refresh를 호출합니다. host 63·wasm web-entry check·probe `--locked`·fmt가 통과했고, 실제 외부 URL 호출 경로·터미널 메뉴 소비(G2)와 터미널/LSP 재연결(D4·G2)은 후속입니다(QA `2026-12-04-native-lane-rw-base-b4.md`).
+갱신(2026-12-04, rw-shell C1): `remote-domains/shell.rs`의 `Command` 표로 shell 명령 19개를 연결하고 그룹·표시 대화상자를 제품 셸에 붙였습니다. 그룹 수정은 바뀐 축만 rename→setColor 순서로 보내고, `web-entry::Contents`가 `RemoteState`를 보유해 대화상자 상태가 프레임 사이에 유지됩니다. remote-web host 62(lib 9+통합 53)·fmt·wasm web-entry check가 통과합니다. 환영·경로로 열기·닫기 확인은 C2, 상태바·시스템 사용량은 C3, 팔레트는 C4입니다(QA `2026-12-04-native-lane-rw-shell-c1.md`).
+
+갱신(2026-12-04, rw-shell C2): 앱 `welcome.rs`·`open_path_dialog.rs`·`close_dialog.rs`·`tab_close_batch.rs`의 host 없는 UI 부분을 `taide-native-ui`(`welcome`·`open_path_dialog`·`close_dialog`·`tab_close_batch`)로 옮기고 앱은 shim으로 기존 호출부를 유지합니다. remote-web은 경로로 열기·환영 탭·단일/여러 탭 닫기 확인을 연결했고, Save는 원격 저장 경로가 없어 오류 toast와 탭 유지로 처리합니다. UI lib 391, 앱 lib welcome 10·close 11·tab_close 2, remote-web 62, wasm web-entry check, 세 crate fmt가 통과합니다(QA `2026-12-04-native-lane-rw-shell-c2.md`).
+
+갱신(2026-12-04, rw-shell C3): 앱 `system-usage-view.rs`의 순수 UI를 `taide-native-ui::system_usage_view`로 옮기고 앱은 shim으로 유지합니다. remote-web은 `system_usage_get` 3초 폴링·상태바 요약·`system_usage_breakdown` 상세 dialog를 연결했고, zen은 `NativeShell`의 `zen && hide_status_in_zen` 게이트로 상태바를 숨깁니다. UI lib 391, 앱 `system_usage` 3, remote-web 62, wasm·fmt가 통과합니다(QA `2026-12-04-native-lane-rw-shell-c3.md`).
+
+갱신(2026-12-04, rw-shell C4): remote-web이 UI `command-registry`·`command-palette`를 사용해 팔레트 5개 진입과 `RunCommand` dispatch를 연결했고, `CanvasContents::raw_input` → `keymap::Windows::route` → `Decision::Dispatch` 경로와 `search_list_files` Files 목록, `Scope.allowed_commands` 비활성 표시를 추가했습니다. Symbol/WorkspaceSymbols LSP 인덱스(D4), RevealLine, 파일 목록 재조회, 키맵 IME 우선순위가 남았습니다. UI check·lib 391, 앱 check, remote-web check·62, wasm, 세 crate fmt가 통과합니다(QA `2026-12-04-native-lane-rw-shell-c4.md`).
 
 ### 1.3 공용 crate(`crates/taide-*`)
 

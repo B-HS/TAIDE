@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -8,6 +8,7 @@ use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::{Tab, TabKind};
 use taide_model::project::ProjectRef;
+use taide_model::system::{SystemUsage, SystemUsageProcess};
 use taide_native_editor::document::{DiskChoice, DocumentId, EditorError};
 use taide_native_editor::indent::{IndentOptions, resolve};
 use taide_native_editor::save_cleanup::CleanupFlags;
@@ -26,10 +27,13 @@ use crate::mirrors::{MirrorState, is_within_root};
 use crate::remote_surfaces::ClipboardCapability;
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
-const FORBIDDEN_TOAST_COMMANDS: [&str; 3] = [
+const FORBIDDEN_TOAST_COMMANDS: [&str; 6] = [
     "system_reveal_path",
     "system_open_path",
     "layout_move_tab_to_window",
+    "project_open",
+    "layout_open_tab",
+    "layout_close_tab",
 ];
 const FORBIDDEN_TOAST_FALLBACK: &str = "remote command rejected";
 
@@ -67,6 +71,11 @@ pub struct BrowserEditor {
     forbidden_responses: BTreeSet<u32>,
     wake: Rc<dyn Fn()>,
     copy_failures: Rc<Cell<u32>>,
+    system_usage: Option<SystemUsage>,
+    system_usage_processes: Vec<SystemUsageProcess>,
+    pending_system_usage: BTreeMap<u32, bool>,
+    project_files: HashMap<ProjectId, Vec<String>>,
+    pending_project_files: BTreeMap<u32, ProjectId>,
 }
 
 enum Feedback {
@@ -119,6 +128,11 @@ impl BrowserEditor {
             forbidden_responses: BTreeSet::new(),
             wake,
             copy_failures: Rc::new(Cell::new(0)),
+            system_usage: None,
+            system_usage_processes: Vec::new(),
+            pending_system_usage: BTreeMap::new(),
+            project_files: HashMap::new(),
+            pending_project_files: BTreeMap::new(),
         })
     }
 
@@ -1375,6 +1389,46 @@ impl BrowserEditor {
                     was_disconnected = true;
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
+                    if let Some(project) = self.pending_project_files.remove(seq) {
+                        match result {
+                            Ok(crate::ResponsePayload::Json(value)) => {
+                                if let Ok(paths) = serde_json::from_value(value.clone()) {
+                                    self.project_files.insert(project, paths);
+                                }
+                            }
+                            Err(value) => {
+                                let error = serde_json::from_value::<AppError>(value.clone())
+                                    .unwrap_or_else(|_| {
+                                        AppError::Internal(FORBIDDEN_TOAST_FALLBACK.into())
+                                    });
+                                self.feedback.push(Feedback::Ipc(error));
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
+                    if let Some(is_breakdown) = self.pending_system_usage.remove(seq) {
+                        match result {
+                            Ok(crate::ResponsePayload::Json(value)) => {
+                                if is_breakdown {
+                                    if let Ok(processes) = serde_json::from_value(value.clone()) {
+                                        self.system_usage_processes = processes;
+                                    }
+                                } else if let Ok(usage) = serde_json::from_value(value.clone()) {
+                                    self.system_usage = Some(usage);
+                                }
+                            }
+                            Err(value) => {
+                                let error = serde_json::from_value::<AppError>(value.clone())
+                                    .unwrap_or_else(|_| {
+                                        AppError::Internal(FORBIDDEN_TOAST_FALLBACK.into())
+                                    });
+                                self.feedback.push(Feedback::Ipc(error));
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
                     if self.forbidden_responses.remove(seq) {
                         if let Err(value) = result {
                             let error = serde_json::from_value::<AppError>(value.clone())
@@ -1554,6 +1608,22 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
         self.open_keybindings(context).is_ok()
     }
 
+    fn keymap_overrides(&self) -> Option<String> {
+        self.workbench
+            .shell()
+            .state()
+            .settings()
+            .and_then(|settings| settings.keymap_overrides.clone())
+    }
+
+    fn show_system_usage(&self) -> bool {
+        self.workbench
+            .shell()
+            .state()
+            .settings()
+            .is_none_or(|settings| settings.show_system_usage)
+    }
+
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool {
         let key = ViewKey {
             window: "remote".into(),
@@ -1612,6 +1682,59 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
             }
             _ => false,
         }
+    }
+
+    fn request_system_usage(&mut self, breakdown: bool) {
+        let command = if breakdown {
+            "system_usage_breakdown"
+        } else {
+            "system_usage_get"
+        };
+        match self.workbench.invoke(command, serde_json::Value::Null) {
+            Ok(seq) => {
+                self.pending_system_usage.insert(seq, breakdown);
+            }
+            Err(error) => self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
+                "{command}: {error:?}"
+            )))),
+        }
+    }
+
+    fn system_usage(&self) -> Option<&SystemUsage> {
+        self.system_usage.as_ref()
+    }
+
+    fn system_usage_processes(&self) -> &[SystemUsageProcess] {
+        &self.system_usage_processes
+    }
+
+    fn request_project_files(&mut self, project: &ProjectId) {
+        if self.project_files.contains_key(project)
+            || self
+                .pending_project_files
+                .values()
+                .any(|pending| pending == project)
+        {
+            return;
+        }
+        match self.workbench.invoke(
+            "search_list_files",
+            serde_json::json!({"projectId": project}),
+        ) {
+            Ok(seq) => {
+                self.pending_project_files.insert(seq, project.clone());
+            }
+            Err(error) => self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
+                "search_list_files: {error:?}"
+            )))),
+        }
+    }
+
+    fn project_files(&self, project: &ProjectId) -> &[String] {
+        self.project_files
+            .get(project)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
     }
 }
 

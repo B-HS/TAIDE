@@ -594,6 +594,7 @@ impl NativeApplication {
                         keymap_overrides,
                         files: self.commands_state.palette_files.view(project, root),
                         active_file: active_file.map(|(_, path)| path),
+                        allowed_commands: None,
                         symbols,
                         workspace_symbols: self
                             .explorer_search_state
