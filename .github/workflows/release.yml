@@ -287,6 +287,7 @@ jobs:
 
             - name: Fetch native and remote dependencies
               run: |
+                  cargo fetch --manifest-path Cargo.toml --locked
                   cargo fetch --manifest-path native/taide-native-app/Cargo.toml --locked
                   cargo fetch --manifest-path native/taide-remote-web/Cargo.toml --locked
 
