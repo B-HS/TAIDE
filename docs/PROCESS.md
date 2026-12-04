@@ -55,7 +55,7 @@
 ## 진행 중: rw-base (2026-12-04 시작, 기준 `d2a477de`)
 
 - [x] `rw-base.json`의 `base`를 `d2a477de`(A1 커밋)로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-base`(브랜치 `lane/rw-base`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-base`, script(`target/rw-base.js`)·prompts(`prompts/rw-base.md`) 생성.
-- [ ] B1(셸 프레임·surfaces 골격) 실행 중. task `rw-base-b1-ds41`, session `ses_dc13c6308ffesNpI0XvmIB3Mz3`. DS4.1 단계 상한이 48이라 골격 우선으로 진행하고, 부족하면 같은 세션에 후속 지시.
+- [ ] B1(셸 프레임·surfaces 골격) 실행 중. task `rw-base-b1-ds41`, session `ses_dc13c6308ffesNpI0XvmIB3Mz3`. 첫 실행은 조사만 하고 파일 없이 INVALID(최종 JSON 없음)로 끝나, 같은 세션에 "스캐폴드 우선" 후속 지시를 보냈습니다. DS4.1 단계 상한이 48이라 골격→match/테스트→QA를 여러 실행으로 나눕니다.
 - [ ] B2(채널) → B3(글꼴) → B4(브라우저 경로) 직렬 실행.
 - [ ] 리뷰와 필요 시 수정, B1이 끝나면 영역 lane C~I를 4개까지 병렬 실행.
 - [ ] lane 커밋 → 병합·게이트·푸시·회수.
