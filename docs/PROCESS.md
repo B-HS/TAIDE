@@ -114,7 +114,8 @@
 - [x] rw-explorer E1·E2·E3A: `de8747f8`…`9a9d3547`(UI 399·앱 45·remote 64). E3B 검색 패널 진행 중.
 - [x] rw-editor D1~D5·D4A/B/C: `4f9e6913`·`d9a33fc6`·`9b30b6b1`·`4abf1190`·`2faad43a`·`74392eb0`, QA `d97fe690`. 리뷰 진행 중.
 - [x] rw-git F1·F2A: `d8896cfe`·`1ec9ad19`·`441a145c`(UI 400·앱 Git 133). F2B remote 배선 진행 중.
-- [ ] 남은 병합: rw-explorer·rw-editor·rw-git(리뷰·QA 뒤), 최종 gate-1204i와 target 회수.
+- [x] rw-editor D1~D5·D4 리뷰(조건부 pass, LSP spawn 실패 고착 수정 `1b728998`) → 메인 병합 `92c567c7`(remote host 127·UI 392·앱 check·wasm).
+- [ ] 남은 병합: rw-explorer·rw-git(QA 뒤), 최종 gate-1204i와 target 회수.
 - [ ] 사용자 실기: A4 브라우저, 31-B4 release 측정, D8 (가) PDF, 서명·공증, beta 진입.
 - [ ] CI native job: run 47325489668이 재시도 게이트로 진행 중. 첫 실행은 앱 3건 부하 플레이크로 실패했고 `be5321d8`에서 1회 재시도를 추가했습니다.
 
