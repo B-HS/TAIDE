@@ -172,6 +172,7 @@ pub async fn restore(
 ) -> AppResult<(AppState, Vec<String>)> {
     tasks
         .run_blocking_result("native-boot-restore", move || {
+            let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::SetupStateRestore);
             std::fs::create_dir_all(&config.data_dir)?;
             let state = AppState::new(AppPaths::new(config.data_dir));
             let warnings = project_actions::restore_state(&state);

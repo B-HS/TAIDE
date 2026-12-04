@@ -601,6 +601,13 @@ impl NativeApplication {
         self.terminal_agent_state
             .terminal_views
             .retain(&live_tabs, &live_sessions);
+        if self.latency.is_enabled() {
+            crate::perf_latency::mark_visibility(
+                &mut self.terminal_agent_state.terminal_views.latency_visibility,
+                &live_tabs,
+                |tab| crate::perf_latency::is_tab_shown(snapshot, tab),
+            );
+        }
     }
 
     pub(crate) fn tick_terminal_agent_ide_selection(&mut self, context: &egui::Context) {

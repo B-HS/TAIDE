@@ -220,6 +220,7 @@ mod open_path_dialog;
 pub mod open_with;
 #[path = "peek-models.rs"]
 mod peek_models;
+pub(crate) mod perf_latency;
 pub mod persistence;
 pub mod presentation;
 #[path = "presentation-refresh.rs"]

@@ -136,8 +136,23 @@ pub fn main_viewport(
     }
 }
 
+static MAIN_WINDOW_STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Records the main window creation, from the builder hook to the app creator, when the gate is
+/// on and the hook ran.
+pub fn record_main_window_created() {
+    if let Some(started) = MAIN_WINDOW_STARTED.get() {
+        let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        taide_infra::perf::global()
+            .record_span(taide_infra::perf::SpanSlot::SetupMainWindow, nanos);
+    }
+}
+
 pub fn main_window_hook(data_dir: PathBuf, monitors: Monitors) -> eframe::WindowBuilderHook {
     Box::new(move |builder| {
+        if taide_infra::perf::global().is_enabled() {
+            let _ = MAIN_WINDOW_STARTED.set(std::time::Instant::now());
+        }
         main_viewport(
             builder,
             &data_dir,

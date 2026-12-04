@@ -410,6 +410,7 @@ impl Outbox {
         input: NativeInput<'_>,
     ) -> AppResult<Option<InputAction>> {
         let is_focus = matches!(&input, NativeInput::Focus(_));
+        let is_mouse = matches!(&input, NativeInput::Mouse(_));
         let available = self.capacity();
         let focus_limit = FOCUS_REPORT_BYTES.min(session.input_payload_limit());
         let capacity = if is_focus {
@@ -426,18 +427,25 @@ impl Outbox {
             capacity,
             available == 0 || !self.pending.is_empty(),
         )?;
-        self.accept_result(result, is_focus, available, focus_limit)
+        self.accept_result(result, is_focus, is_mouse, available, focus_limit)
     }
 
     fn accept_result(
         &mut self,
         result: InputResult,
         is_focus: bool,
+        is_mouse: bool,
         available: usize,
         focus_limit: usize,
     ) -> AppResult<Option<InputAction>> {
         match result {
-            InputResult::Write(receipt) => self.receipts.push_back(receipt),
+            InputResult::Write(receipt) => {
+                if !is_focus && !is_mouse {
+                    crate::perf_latency::global()
+                        .arrive(crate::perf_latency::Metric::TerminalInputPaint);
+                }
+                self.receipts.push_back(receipt);
+            }
             InputResult::Local(action) => return Ok(Some(action)),
             InputResult::Pending(pending) => {
                 if is_focus && available == 0 {
@@ -471,6 +479,7 @@ impl Outbox {
         order: WireOrder,
     ) -> AppResult<Option<InputAction>> {
         let is_focus = matches!(&input, NativeInput::Focus(_));
+        let is_mouse = matches!(&input, NativeInput::Mouse(_));
         let budget = if is_focus {
             FOCUS_QUEUE_BYTES.saturating_sub(self.focus_bytes + self.staged_focus_bytes)
         } else {
@@ -503,12 +512,19 @@ impl Outbox {
             ));
         }
         let prepared = session.admit_prepared_input(prepared)?;
+        if !is_focus && !is_mouse {
+            crate::perf_latency::global().arrive(crate::perf_latency::Metric::TerminalInputPaint);
+        }
         if is_focus {
             self.staged_focus_bytes += weight;
         } else {
             self.staged_bytes += weight;
         }
-        self.staged.push(StagedInput { order, prepared });
+        self.staged.push(StagedInput {
+            order,
+            prepared,
+            is_mouse,
+        });
         Ok(None)
     }
 
@@ -536,6 +552,7 @@ impl Outbox {
         ready.sort_by_key(|packet| (packet.order.event, packet.order.phase));
         for packet in ready {
             let is_focus = packet.prepared.is_focus();
+            let is_mouse = packet.is_mouse;
             let available = self.capacity();
             let focus_limit = FOCUS_REPORT_BYTES.min(session.input_payload_limit());
             let result = session.submit_prepared_input(
@@ -544,7 +561,7 @@ impl Outbox {
                 focus_limit,
                 available == 0 || !self.pending.is_empty(),
             )?;
-            self.accept_result(result, is_focus, available, focus_limit)?;
+            self.accept_result(result, is_focus, is_mouse, available, focus_limit)?;
         }
         Ok(())
     }
@@ -802,6 +819,7 @@ struct WireOrder {
 struct StagedInput {
     order: WireOrder,
     prepared: PreparedInput,
+    is_mouse: bool,
 }
 
 #[derive(Default)]
@@ -1299,6 +1317,7 @@ pub struct Views {
     resizing: HashSet<String>,
     raw_frames: HashMap<egui::ViewportId, u64>,
     pointer_sequence: u64,
+    pub(crate) latency_visibility: HashMap<TabId, Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// egui input hook that runs terminal mouse and wheel capture on an immediate (auxiliary)
@@ -3315,7 +3334,13 @@ impl Views {
                     crate::domains::terminal_agent::Command::AttachTerminal {
                         tab: tab.clone(),
                         size,
-                        ports: effect_ports(ui, appearance, geometry, self.palette.clone()),
+                        ports: effect_ports(
+                            ui,
+                            appearance,
+                            geometry,
+                            self.palette.clone(),
+                            crate::perf_latency::visibility(&mut self.latency_visibility, tab),
+                        ),
                     },
                 ));
             }
@@ -3428,7 +3453,13 @@ impl Views {
                     crate::domains::terminal_agent::Command::RestartTerminal {
                         tab: tab.clone(),
                         size,
-                        ports: effect_ports(ui, appearance, geometry, self.palette.clone()),
+                        ports: effect_ports(
+                            ui,
+                            appearance,
+                            geometry,
+                            self.palette.clone(),
+                            crate::perf_latency::visibility(&mut self.latency_visibility, tab),
+                        ),
                     },
                 ));
             }
@@ -4414,11 +4445,12 @@ fn effect_ports(
     appearance: &Appearance,
     geometry: Arc<Mutex<WindowSize>>,
     palette: Arc<Mutex<Option<Appearance>>>,
+    visible: Arc<std::sync::atomic::AtomicBool>,
 ) -> EffectPorts {
     let context = ui.ctx().clone();
     EffectPorts {
         command_colors: appearance.command_colors,
-        updated: Arc::new(move || context.request_repaint()),
+        updated: crate::perf_latency::terminal_updated(context, visible),
         color: Arc::new(move |index| {
             palette
                 .lock()
@@ -8874,6 +8906,7 @@ mod tests {
                     &initial,
                     geometry.clone(),
                     views.palette.clone(),
+                    Arc::new(std::sync::atomic::AtomicBool::new(true)),
                 ));
             }
         });

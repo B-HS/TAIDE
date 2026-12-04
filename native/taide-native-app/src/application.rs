@@ -180,6 +180,7 @@ pub struct NativeApplication {
     closing: Option<oneshot::Receiver<AppResult<()>>>,
     close_request_active: bool,
     is_exit_ready: bool,
+    latency: Arc<crate::perf_latency::Recorder>,
 }
 
 impl NativeApplication {
@@ -401,10 +402,11 @@ impl NativeApplication {
         )?;
         let editor_syntax =
             crate::editor_syntax::EditorSyntax::connect(&services.tasks, repaint.clone())?;
+        let latency = crate::perf_latency::global().clone();
         let lsp = crate::lsp::LspBridge::connect(
             services.clone(),
             std::env::var_os("PATH").unwrap_or_default(),
-            repaint,
+            crate::perf_latency::lsp_repaint(&latency, repaint),
         )?;
         let mut usage_labels = crate::remote_utilities::domain_label_providers();
         usage_labels.push(lsp.usage_labels());
@@ -696,6 +698,7 @@ impl NativeApplication {
             closing: None,
             close_request_active: false,
             is_exit_ready: false,
+            latency,
         };
         application.runtime.block_on(
             application
@@ -1165,7 +1168,10 @@ impl NativeApplication {
                                 match crate::lsp::LspBridge::connect(
                                     self.services.clone(),
                                     std::env::var_os("PATH").unwrap_or_default(),
-                                    Arc::new(move || repaint_context.request_repaint()),
+                                    crate::perf_latency::lsp_repaint(
+                                        &self.latency,
+                                        Arc::new(move || repaint_context.request_repaint()),
+                                    ),
                                 ) {
                                     Ok(lsp) => self.editor_state.lsp = Some(lsp),
                                     Err(error) => self.failure_log.warn(format!(
@@ -1266,6 +1272,7 @@ impl NativeApplication {
 
 impl eframe::App for NativeApplication {
     fn raw_input_hook(&mut self, context: &egui::Context, input: &mut egui::RawInput) {
+        self.arrive_latency_keys(input);
         self.shell_state
             .app_menu
             .inject(input.viewport_id, &mut input.events);
@@ -1280,6 +1287,7 @@ impl eframe::App for NativeApplication {
         input: &mut egui::RawInput,
         replayed_events: usize,
     ) {
+        self.arrive_latency_keys(input);
         self.shell_state
             .app_menu
             .inject(input.viewport_id, &mut input.events);
@@ -1289,6 +1297,7 @@ impl eframe::App for NativeApplication {
     }
 
     fn logic(&mut self, context: &egui::Context, frame: &mut eframe::Frame) {
+        self.latency.begin_frame();
         self.shell_state.main_window_zoomed = crate::window_state::is_zoomed(frame);
         self.background_tick(context);
     }
@@ -1304,6 +1313,9 @@ impl eframe::App for NativeApplication {
     fn on_exit(&mut self) {
         if let Err(error) = self.shell_state.window_state.save() {
             log::warn!("native window state save failed: {:?}", error.kind());
+        }
+        if let Err(error) = self.latency.write_to(&self.services.state.paths.data_dir) {
+            log::warn!("native latency write failed: {:?}", error.kind());
         }
         self.exit_application();
     }
@@ -1366,6 +1378,29 @@ impl NativeApplication {
         if main_proceeded && auxiliary_proceeded {
             self.finish_frame(&context, frame, pass);
         }
+        self.finish_latency_frame(&context);
+    }
+
+    fn latency_revisions(&self) -> u64 {
+        self.store
+            .documents()
+            .versions()
+            .fold(0, |sum: u64, version| sum.wrapping_add(version.revision))
+    }
+
+    fn arrive_latency_keys(&self, input: &egui::RawInput) {
+        if self.latency.is_enabled() && input.events.iter().any(crate::perf_latency::is_key_input) {
+            self.latency.arrive_key(|| self.latency_revisions());
+        }
+    }
+
+    fn finish_latency_frame(&self, context: &egui::Context) {
+        if !self.latency.is_enabled() {
+            return;
+        }
+        self.latency.reflect_key(|| self.latency_revisions());
+        self.latency
+            .finish_frame(context.input(|input| input.smooth_scroll_delta != egui::Vec2::ZERO));
     }
 
     fn finish_window_frames(&mut self, context: &egui::Context) {
@@ -2944,6 +2979,12 @@ mod code_lenses_tests;
 #[cfg(all(test, unix))]
 #[path = "application-inlay-hints-tests.rs"]
 mod inlay_hints_tests;
+#[cfg(all(test, unix))]
+#[path = "application-perf-latency-tests.rs"]
+mod perf_latency_tests;
+#[cfg(all(test, unix))]
+#[path = "application-perf-local-tests.rs"]
+mod perf_local_tests;
 #[cfg(all(test, unix))]
 #[path = "application-selection-ranges-tests.rs"]
 mod selection_ranges_tests;
