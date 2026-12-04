@@ -4,8 +4,9 @@ name: CI
 
 on:
     push:
-        branches: [dev, main]
+        branches: [dev, main, to_rust_native]
     pull_request:
+    workflow_dispatch:
 
 permissions:
     contents: read
