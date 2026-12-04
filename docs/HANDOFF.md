@@ -81,7 +81,7 @@ gate-b4는 2026-12-04에 마감했습니다. lane `61e9343d`, 병합 `2143e41a`,
 
 | 항목 | 다음 한 줄 |
 | --- | --- |
-| 31-B2 마무리 | native clippy 정리와 게이트·CI 편입은 clippy-native lane으로 끝났고 병합 게이트 `gate-1204b`·`gate-1204c`·`gate-1204d`도 통과했습니다. 남은 것은 CI `native` job 첫 실행 확인뿐입니다(`dev`·`main` push/PR 때). 최종 구조에서의 재실행은 끝남(`gate-1203m`·`gate-1203n`·`gate-1204b`·`gate-1204c`·`gate-1204d`: 앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 481, clippy 7·fmt 5 포함) |
+| 31-B2 마무리 | native clippy 정리와 게이트·CI 편입은 clippy-native lane으로 끝났고 병합 게이트 `gate-1204b`·`gate-1204c`·`gate-1204d`도 통과했습니다. 남은 것은 CI `native` job 첫 실행 확인뿐입니다. `.github/workflows/ci.yml`은 `dev`·`main` push와 PR에서만 트리거되므로 `to_rust_native` push로는 실행되지 않고, 첫 실행은 dev/main 통합 또는 PR 시점입니다. 최종 구조에서의 재실행은 끝남(`gate-1203m`·`gate-1203n`·`gate-1204b`·`gate-1204c`·`gate-1204d`: 앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 481, clippy 7·fmt 5 포함) |
 | 31-B4 측정·판정(실기) | 계측·로컬 span·fixture·판정 script·측정 절차는 gate-b4 lane으로 완료(`61e9343d`, 병합 `2143e41a`, `gate-1204d`). 실제 release 측정과 판정은 사용자가 합니다. 팔레트는 수동 비교, 터미널 입력 유실은 수동 N-9입니다. 31-B4는 partial. 절차 `docs/quality-assurance/2026-12-03-native-gate-b4-measurement.md` |
 | 31-B5 남은 부분 | 취약점 DB 대조, rhwp 상류 대조, TLS 쪽 advisory를 닫는 lockfile patch 갱신까지 2026-12-03 밤에 끝남(보안 QA 13·14절). 남은 것: wry 권한 거절 실기, 실제 TLS 접속 실기(체크시트 J절), 출시 전 의존성 정리 때 zip·calamine 갱신 검토와 취약점 재대조 |
 | 31-B7 남은 부분 | native → Tauri → native 실제 앱 왕복(체크시트 T-7) |

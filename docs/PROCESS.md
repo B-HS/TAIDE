@@ -33,7 +33,7 @@
 그 뒤(순서대로, 2026-12-04 사용자 지시로 계속 진행):
 
 - [x] 31-B2의 최종 구조 재실행(2026-12-03 밤, `b71d11ef`, 로그 `gate-1203n`): 루트 workspace 전체 테스트 197개 실행 파일 2561 통과·실패 0, remote-web inspection 53 통과, `taide-native-retained` 10 통과, 앱 release profile의 경계 검사 16개는 부하 없이 23회와 루트 workspace 테스트 부하 중 10회 모두 통과. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md` 10절
-- [ ] 31-B2 마무리: 병합 게이트 `gate-1204b`·`gate-1204c`·`gate-1204d` 통과. CI `native` job 첫 실행 확인만 남음(`dev`·`main` push/PR 때)
+- [ ] 31-B2 마무리: 병합 게이트 `gate-1204b`·`gate-1204c`·`gate-1204d` 통과. CI `native` job 첫 실행 확인만 남음. `.github/workflows/ci.yml`은 `dev`·`main` push와 PR에서만 트리거되어 `to_rust_native` push로는 실행되지 않음. 첫 실행은 dev/main 통합 또는 PR 시점
 - [x] gate-b4 lane(2026-12-04 마감): 31-B4의 계측·로컬 span·fixture·판정 script·측정 절차. lane `61e9343d`, 병합 `2143e41a`, `gate-1204d` 21단계 0, 푸시, worktree·브랜치·target(12.9GiB) 회수. 31-B4는 실제 release 측정·판정이 남아 partial. QA `2026-12-03-native-gate-b4-instrumentation.md`, `…-measurement.md`
 - [x] followups-5 lane(2026-12-04 마감): shell-settings·terminal-fonts·completion-tab·editor-extract 구현, 리뷰 pass(차단 0), lane `bf881429`, 병합 `46301320`, 게이트 `gate-1204c` 21단계 0, 푸시, worktree·브랜치·target(23.7GiB) 회수. terminal-agent-79는 굵기 합성 미확인으로 partial. QA 5개와 리뷰 테스트 부채 `2026-12-04-native-lane-followups-5-review.md`
 - [ ] 원격 브라우저 클라이언트 구현 lane 9개(A → B → C~I). 2026-12-04에 사용자가 동결 해제, beta는 원격 없이 먼저, 글꼴 Noto Sans KR + JP를 정함. lane A(`rw-entry`)를 2026-12-04에 시작(기준 `9714b8d9`). lane 지시문 `docs/utils/2026-12-03-native-lanes/rw-*.json` 9개와 작업자 지시문 전문 `prompts/rw-*.md`. 시작 전 메인 준비 일은 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md` "실행 순서"
