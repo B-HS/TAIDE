@@ -794,6 +794,7 @@ TS 경로의 상세 지도와 원본 행 위치는 [스냅샷](2026-10-09-native
 
 | ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
 | --- | --- | --- | --- | --- | --- |
+| remote-git-1 | Git 패널: 변경 목록·스테이징·커밋·브랜치·stash·push/pull/fetch | `src/entities/git/git.ipc.ts:22-88`, `src/widgets/git-panel/git-panel-container.tsx:120-160`, `src/widgets/git-panel/commit-gate.ts:33-37`, `src/app/providers/ipc-sync-provider.tsx:500` | partial | F1 | 앱 `git-scm-model.rs`·`git-commit.rs`·`git-branch.rs`·`git-scm.rs`를 UI crate로 옮기고 앱은 re-export shim과 `BranchView`·`PaintBranchIcon`·`PaintGitIcon`·`GraphPane` 구현만 남겼습니다(커밋 `c4dc8bda`·`f8f03de8`·`c5fac81a`·`d8896cfe`). `remote-domains/git.rs`의 `State`가 프로젝트·슬롯별 commit draft, section collapse, 선택·메뉴, discard·stage-all 확인, status·branch 캐시와 pending seq를 들고, `Stage`·`Unstage`·`Init`·`CheckoutBranch`·`CheckoutRemoteBranch`·`CreateBranch`·`Sync`(pull)·`StashPush/Apply/Drop`·discard·commit(게이트·stageAll)를 원본 인자로 invoke합니다. `git:status-changed`는 `git_status`, `git:refs-changed`는 `git_branches`를 다시 읽어 `GitSurfaces::branch`(String 반환으로 변경)에 반영하고, `RemoteState`는 `Contents`에 두어 프레임 사이에 유지합니다. 검증: UI 389, 앱 Git 144, remote host 63(기존 57+6), wasm web-entry check, probe `--locked`, 세 crate fmt 모두 통과. 남은 것: Git 패널 사이드바 마운트가 symbol sidebar 이동(E 후속)이라 아직 사용자 조작 경로가 없음, F2(diff·graph·history·tag·conflict·blame·hunk·AI 커밋 메시지), push·fetch 트리거, 커밋 성공 뒤 draft 비우기, 브라우저 실기. QA `2026-12-04-native-lane-rw-git-f1.md`. |
 
 ### remote-terminal-agent (lane rw-terminal-agent)
 
