@@ -45,7 +45,7 @@
 ## 진행 중: gate-b4 (2026-12-04 시작, 기준 `b70895cc`)
 
 - [x] 지시문 `gate-b4.json`의 `base`를 `b70895cc`로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/gate-b4`(브랜치 `lane/gate-b4`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`, script/prompts 생성.
-- [ ] 구현 묶음 3개(latency-recorder, local-spans, fixtures-verdict)를 작업자 opus·xhigh로 순서대로 실행. latency-recorder 완료(10 perf·editor 494·terminal 82, clippy 2·fmt, B7·20 gates·QA 7), local-spans 완료(6 tests·fmt·clippy·check, 31-B4 partial; 작업자 중단 뒤 메인 보완), fixtures-verdict 완료(fixture 73M·verdict 18 tests, 측정 문서; 실제 측정 없음), lane 리뷰 needs-fix(차단 5)를 메인이 수정(terminal write-only, keypress 순서, overflow/retry, verdict 누락 필드·RSS·fixture·exit, 팔레트 수동 판정, 20/QA 문서). 검사 perf_latency 10·perf_local 6·terminal 83·clippy/fmt, verdict 22. 재리뷰는 task `gate-b4-review2-ds41`, session `ses_dc15810cbffeehdc2iiZuifQEk`로 시작.
+- [ ] 구현 묶음 3개(latency-recorder, local-spans, fixtures-verdict)를 작업자 opus·xhigh로 순서대로 실행. latency-recorder 완료(10 perf·editor 494·terminal 82, clippy 2·fmt, B7·20 gates·QA 7), local-spans 완료(6 tests·fmt·clippy·check, 31-B4 partial; 작업자 중단 뒤 메인 보완), fixtures-verdict 완료(fixture 73M·verdict 18 tests, 측정 문서; 실제 측정 없음), lane 리뷰 needs-fix(차단 5)를 메인이 수정(terminal write-only, keypress 순서, overflow/retry, verdict 누락 필드·RSS·fixture·exit, 팔레트 수동 판정, 20/QA 문서). 검사 perf_latency 10·perf_local 6·terminal 83·clippy/fmt, verdict 23. 재리뷰2는 needs-fix(터미널 표본 0)였고, accept_result/stage Write 기록·5s pending 정리로 수정했습니다. 최종 재리뷰는 task `gate-b4-review3-ds41`, session `ses_dc152d9fcffehUn405k98J8RZl`로 시작.
 - [ ] 리뷰(sonnet·xhigh)와 필요 시 수정.
 - [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → `gate-1204d` → 푸시 → 회수 → 문서 갱신.
 
