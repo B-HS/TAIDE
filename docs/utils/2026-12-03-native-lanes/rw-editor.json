@@ -1,6 +1,6 @@
 {
   "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-03-native-lanes/remote-web-common-note.md",
-  "base": "BASE_COMMIT",
+  "base": "37ee3af4",
   "date": "2026-12-04",
   "lanes": [
     "rw-editor"
