@@ -213,9 +213,9 @@ gate-b4는 2026-12-04에 마감했습니다. lane `61e9343d`, 병합 `2143e41a`,
 
 ## 8. 다음 세션 TODO (우선순위 순)
 
-1. 원격 브라우저 클라이언트 구현(동결 해제됨): `rw-entry` A1을 완료·커밋(`d2a477de`)했고 A2가 실행 중입니다. A1 커밋에서 분기한 `rw-base` B1도 실행 중입니다. A3·A4와 B2~B4 뒤 영역 lane 7개를 4개까지 나란히 실행합니다. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다. 모델은 DS4.1만 씁니다.
-2. 31-B2 마무리: 병합 게이트는 `gate-1204b`·`gate-1204c`·`gate-1204d`로 통과했습니다. 남은 것은 CI `native` job 첫 실행 확인(`dev`·`main` push 또는 PR 때)뿐입니다.
-3. 사용자 실기 결과가 오면: 실패 항목마다 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절), 6절 3번의 결과 반영, 체크시트 S·T절 결과 반영.
+1. 원격 브라우저 클라이언트: 9개 lane(rw-entry·base·shell·settings·editor·explorer·git·preview·terminal)을 모두 메인에 병합했습니다. 최종 `gate-1204i`를 실행해 통과를 확인한 뒤 push합니다.
+2. 사용자 실기: 통합 체크리스트 `docs/quality-assurance/2026-12-04-native-remote-web-user-checklist.md`의 U-1~U-H2를 확인하고, 실패 항목마다 수정 또는 차이를 각 lane QA에 기록합니다. D8 PDF (가)가 실패하면 (나)/(다)를 결정합니다.
+3. 31-B2: CI `native` job 첫 실행(run 47325489668)이 앱 3건 부하 플레이크로 실패해 게이트에 1회 재시도를 넣었고(`be5321d8`), 재시도 실행이 진행 중입니다. 최종 병합 뒤 새 CI 실행으로 다시 확인합니다.
 4. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
 5. 배치 32(기본 앱 전환과 beta. beta는 원격 접속 없이 시작, 2026-12-04 결정), 배치 33(TS·Tauri·Monaco·xterm 제거와 `src-tauri/tests`의 계약 검사 이전. 원격 클라이언트 lane 9개가 선행 조건).
 
