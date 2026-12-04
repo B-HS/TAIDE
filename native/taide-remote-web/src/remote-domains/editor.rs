@@ -19,6 +19,7 @@ use taide_native_editor::document::{DocumentId, DocumentKey, DocumentSnapshot, E
 use taide_native_editor::editing::{
     line_content_range, mouse_word_range, paste, replace_selections,
 };
+use taide_native_editor::language_configuration::is_js_whitespace;
 use taide_native_editor::line_tokens::{LineTokens, TokenStyleTable};
 use taide_native_editor::lsp::{LspRange, Position, byte_to_position, position_to_byte};
 use taide_native_editor::store::EditorStore;
@@ -119,6 +120,7 @@ const AI_DEBOUNCE_SECONDS: f64 = 0.3;
 const AI_PREFIX_CHARS: usize = 4_000;
 const AI_SUFFIX_CHARS: usize = 2_000;
 const AI_COMPLETION_BYTES: usize = 32 * 1024;
+const INLINE_EDIT_CONTEXT_CHARS: usize = 2_000;
 const AI_OWNER: &str = "remote";
 const LSP_OWNER: &str = "remote";
 
@@ -1364,6 +1366,27 @@ struct Suggestion {
     text: String,
 }
 
+enum InlineEditStatus {
+    Idle,
+    Loading,
+    Preview,
+}
+
+struct InlineEditSession {
+    view: ViewId,
+    document: DocumentId,
+    revision: u64,
+    range: std::ops::Range<usize>,
+    language: String,
+    instruction: String,
+    token: u128,
+    focus: u128,
+    status: InlineEditStatus,
+    preview: Option<String>,
+    request_id: Option<String>,
+    seq: Option<u32>,
+}
+
 #[derive(Default)]
 pub struct AiState {
     context: Option<Context>,
@@ -1375,6 +1398,7 @@ pub struct AiState {
     calls: Vec<AiCall>,
     next_id: u64,
     completion: Option<CompletionHandle>,
+    inline_edit: Option<InlineEditSession>,
 }
 
 impl AiState {
@@ -1401,6 +1425,229 @@ impl AiState {
         self.locale = locale;
     }
 
+    pub fn request_inline_edit(
+        &mut self,
+        store: &EditorStore,
+        view: ViewId,
+    ) -> Result<bool, EditorError> {
+        let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+        let snapshot = store.documents().snapshot(current.document)?;
+        if snapshot.metadata.read_only {
+            return Ok(false);
+        }
+        let selection = current
+            .selection
+            .selections
+            .get(current.selection.primary)
+            .ok_or(EditorError::NotFound)?;
+        let range = if selection.anchor == selection.head {
+            line_content_range(&snapshot, snapshot.rope.byte_to_line(selection.head))
+        } else {
+            selection.anchor.min(selection.head)..selection.anchor.max(selection.head)
+        };
+        self.cancel_inline_edit();
+        self.next_id = self.next_id.saturating_add(1);
+        let token = self.next_id as u128;
+        self.inline_edit = Some(InlineEditSession {
+            view,
+            document: snapshot.id,
+            revision: snapshot.revision,
+            range,
+            language: snapshot.metadata.language_id.clone(),
+            instruction: String::new(),
+            token,
+            focus: token.saturating_add(1),
+            status: InlineEditStatus::Idle,
+            preview: None,
+            request_id: None,
+            seq: None,
+        });
+        Ok(true)
+    }
+
+    pub fn set_inline_edit_instruction(&mut self, view: ViewId, instruction: String) {
+        if let Some(session) = self.inline_edit.as_mut()
+            && session.view == view
+        {
+            session.instruction = instruction;
+        }
+    }
+
+    pub fn submit_inline_edit(
+        &mut self,
+        store: &EditorStore,
+        view: ViewId,
+    ) -> Result<(), EditorError> {
+        let Some(session) = self.inline_edit.as_ref() else {
+            return Ok(());
+        };
+        if session.view != view || !matches!(session.status, InlineEditStatus::Idle) {
+            return Ok(());
+        }
+        let instruction = session.instruction.trim().to_string();
+        if instruction.is_empty() {
+            return Ok(());
+        }
+        let snapshot = store.documents().snapshot(session.document)?;
+        if snapshot.revision != session.revision {
+            self.cancel_inline_edit();
+            return Ok(());
+        }
+        let selection = snapshot.rope.byte_slice(session.range.clone()).to_string();
+        let prefix = text_before(&snapshot, session.range.start, INLINE_EDIT_CONTEXT_CHARS);
+        let suffix = text_after(&snapshot, session.range.end, INLINE_EDIT_CONTEXT_CHARS);
+        let (provider, model) = self
+            .config
+            .clone()
+            .map_or((None, None), |(provider, model)| {
+                (Some(provider), Some(model))
+            });
+        self.next_id = self.next_id.saturating_add(1);
+        let request_id = format!("remote-edit-{}", self.next_id);
+        let request = AiInlineEditRequest {
+            request_id: request_id.clone(),
+            owner: AI_OWNER.into(),
+            provider,
+            model,
+            selection,
+            instruction,
+            language: snapshot.metadata.language_id.clone(),
+            file_path: document_path(&snapshot),
+            prefix,
+            suffix,
+        };
+        if let Some(session) = self.inline_edit.as_mut() {
+            session.status = InlineEditStatus::Loading;
+            session.request_id = Some(request_id.clone());
+            session.seq = None;
+            session.preview = None;
+        }
+        self.calls.push(AiCall {
+            command: "ai_inline_edit",
+            args: json!({"request": request}),
+            request_id: Some(request_id),
+        });
+        Ok(())
+    }
+
+    pub fn accept_inline_edit(
+        &mut self,
+        store: &mut EditorStore,
+        view: ViewId,
+    ) -> Result<bool, EditorError> {
+        let Some(session) = self.inline_edit.as_ref() else {
+            return Ok(false);
+        };
+        if session.view != view || !matches!(session.status, InlineEditStatus::Preview) {
+            return Ok(false);
+        }
+        let Some(preview) = session.preview.clone() else {
+            return Ok(false);
+        };
+        let current = store
+            .views()
+            .get(view)
+            .ok_or(EditorError::NotFound)?
+            .clone();
+        let snapshot = store.documents().snapshot(session.document)?;
+        if snapshot.revision != session.revision {
+            self.cancel_inline_edit();
+            return Ok(false);
+        }
+        let text = taide_native_editor::editing::normalize_line_breaks(
+            &preview,
+            snapshot.metadata.line_ending.as_str(),
+        );
+        let range = session.range.clone();
+        store.set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection {
+                    anchor: range.start,
+                    head: range.end,
+                }],
+            },
+            current.scroll,
+            current.folds,
+        )?;
+        replace_selections(store, view, &text, None)?;
+        self.close_inline_edit(view);
+        Ok(true)
+    }
+
+    pub fn close_inline_edit(&mut self, view: ViewId) {
+        if self
+            .inline_edit
+            .as_ref()
+            .is_some_and(|session| session.view == view)
+        {
+            self.cancel_inline_edit();
+        }
+    }
+
+    fn cancel_inline_edit(&mut self) {
+        let Some(session) = self.inline_edit.take() else {
+            return;
+        };
+        if matches!(session.status, InlineEditStatus::Loading)
+            && let Some(request_id) = session.request_id
+        {
+            self.calls.push(AiCall {
+                command: "ai_request_cancel",
+                args: json!({"owner": AI_OWNER, "requestId": request_id}),
+                request_id: None,
+            });
+        }
+    }
+
+    fn inline_edit_response(
+        &mut self,
+        seq: u32,
+        result: &Result<crate::ResponsePayload, Value>,
+        store: &EditorStore,
+    ) -> bool {
+        let Some(session) = self.inline_edit.as_ref() else {
+            return false;
+        };
+        if session.seq != Some(seq) {
+            return false;
+        }
+        let request_id = session.request_id.clone();
+        let document = session.document;
+        let revision = session.revision;
+        let text = match result {
+            Ok(crate::ResponsePayload::Json(value)) => {
+                serde_json::from_value::<AiTextResponse>(value.clone())
+                    .ok()
+                    .filter(|response| Some(&response.request_id) == request_id.as_ref())
+                    .and_then(|response| response.text)
+            }
+            _ => None,
+        };
+        let current_revision = store
+            .documents()
+            .snapshot(document)
+            .map(|snapshot| snapshot.revision);
+        if current_revision != Ok(revision) {
+            self.inline_edit = None;
+            return true;
+        }
+        let preview = text
+            .map(|text| strip_code_fence(&text))
+            .filter(|text| !text.is_empty());
+        match preview {
+            Some(preview) => {
+                if let Some(session) = self.inline_edit.as_mut() {
+                    session.status = InlineEditStatus::Preview;
+                    session.preview = Some(preview);
+                }
+            }
+            None => self.inline_edit = None,
+        }
+        true
+    }
+
     pub fn take_calls(&mut self) -> Vec<AiCall> {
         std::mem::take(&mut self.calls)
     }
@@ -1415,6 +1662,14 @@ impl AiState {
                 pending.seq = Some(seq);
             }
         }
+        if self
+            .inline_edit
+            .as_ref()
+            .is_some_and(|session| session.request_id.as_deref() == Some(request_id))
+            && let Some(session) = self.inline_edit.as_mut()
+        {
+            session.seq = Some(seq);
+        }
     }
 
     pub fn response(
@@ -1423,6 +1678,9 @@ impl AiState {
         result: &Result<crate::ResponsePayload, Value>,
         store: &EditorStore,
     ) -> bool {
+        if self.inline_edit_response(seq, result, store) {
+            return true;
+        }
         let matches = self
             .pending
             .as_ref()
@@ -1615,12 +1873,17 @@ impl AiState {
     }
 
     pub fn dismiss(&mut self, _view: ViewId, cancel: bool) {
-        if cancel && let Some(pending) = self.pending.take() {
-            self.calls.push(AiCall {
-                command: "ai_request_cancel",
-                args: json!({"owner": AI_OWNER, "requestId": pending.request_id}),
-                request_id: None,
-            });
+        if cancel {
+            if let Some(pending) = self.pending.take() {
+                self.calls.push(AiCall {
+                    command: "ai_request_cancel",
+                    args: json!({"owner": AI_OWNER, "requestId": pending.request_id}),
+                    request_id: None,
+                });
+            }
+            self.cancel_inline_edit();
+        } else {
+            self.inline_edit = None;
         }
         self.pending = None;
         self.suggestion = None;
@@ -1863,6 +2126,65 @@ impl Provider for AiState {
             |locale| taide_native_ui::presentation::message(locale, key, &[]),
         )
     }
+
+    fn request_inline_edit(
+        &mut self,
+        store: &EditorStore,
+        view: ViewId,
+    ) -> Result<bool, EditorError> {
+        AiState::request_inline_edit(self, store, view)
+    }
+
+    fn inline_edit(
+        &mut self,
+        store: &EditorStore,
+        view: ViewId,
+    ) -> Option<taide_native_ui::editor_ai_edit::Session> {
+        let session = self.inline_edit.as_ref()?;
+        if session.view != view {
+            return None;
+        }
+        let Ok(snapshot) = store.documents().snapshot(session.document) else {
+            self.inline_edit = None;
+            return None;
+        };
+        if snapshot.revision != session.revision {
+            self.inline_edit = None;
+            return None;
+        }
+        Some(taide_native_ui::editor_ai_edit::Session {
+            token: session.token,
+            focus: session.focus,
+            range: session.range.clone(),
+            language: session.language.clone(),
+            instruction: session.instruction.clone(),
+            is_loading: matches!(session.status, InlineEditStatus::Loading),
+            preview: session
+                .preview
+                .as_ref()
+                .map(|preview| Arc::from(preview.as_str())),
+        })
+    }
+
+    fn set_inline_edit_instruction(&mut self, view: ViewId, instruction: String) {
+        AiState::set_inline_edit_instruction(self, view, instruction);
+    }
+
+    fn submit_inline_edit(&mut self, store: &EditorStore, view: ViewId) {
+        let _ = AiState::submit_inline_edit(self, store, view);
+    }
+
+    fn accept_inline_edit(
+        &mut self,
+        store: &mut EditorStore,
+        view: ViewId,
+    ) -> Result<bool, EditorError> {
+        AiState::accept_inline_edit(self, store, view)
+    }
+
+    fn close_inline_edit(&mut self, view: ViewId) {
+        AiState::close_inline_edit(self, view);
+    }
 }
 
 pub fn complete_call(request: &AiInlineCompleteRequest) -> Call {
@@ -1884,6 +2206,23 @@ pub fn request_cancel_call(owner: &str, request_id: &str) -> Call {
         command: "ai_request_cancel",
         args: json!({"owner": owner, "requestId": request_id}),
     }
+}
+
+fn strip_code_fence(text: &str) -> String {
+    let trimmed = text.trim_matches(is_js_whitespace);
+    let Some(open) = trimmed.find("```") else {
+        return trimmed.into();
+    };
+    let Some(close) = trimmed.rfind("```").filter(|close| *close > open) else {
+        return trimmed.into();
+    };
+    let start = trimmed[open..]
+        .find('\n')
+        .map(|offset| open + offset)
+        .filter(|line| *line < close)
+        .map_or(open + 3, |line| line + 1);
+    let content = trimmed[start..close].replace("\r\n", "\n");
+    content.strip_suffix('\n').unwrap_or(&content).into()
 }
 
 fn document_path(document: &DocumentSnapshot) -> String {
