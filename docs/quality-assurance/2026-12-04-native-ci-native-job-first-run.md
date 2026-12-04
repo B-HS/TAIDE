@@ -54,3 +54,13 @@ native job의 게이트 로그 아티팩트(`native-gate-logs`)에서 실패는 
 - 같은 코드의 로컬 `gate-1204j`는 app 단계를 포함해 23단계 모두 0으로 통과했습니다(`/private/tmp/gate-1204j`: app 0·app-inspection 0·ui 0·editor 0·syntax 0·terminal 0·shared 0·remote-web 0·remote-web-host 0·remote-web-probe 0·clippy 7·fmt 5).
 - 두 실패는 원격 lane 변경과 무관한 기존 앱 검사의 팝업/프레임·픽셀 텍스트 의존입니다. CI 러너의 온라인 모드(`TAIDE_NATIVE_GATE_ONLINE=1`)와 1-thread 순서에서 재현되고 로컬 게이트에서는 재현되지 않습니다.
 - 31-B2는 **partial**입니다. 로컬 병합 게이트는 통과했지만 CI `native` job의 green run은 아직 없습니다. 다음 작업은 두 검사를 프레임 대기(`wait`)와 팝업 상태 비의존 단언으로 보강하거나, CI에서 앱 검사를 모듈 단위로 분리 실행하는 것입니다.
+
+## 8. 최종 green run(2026-12-04, run 47355170383)
+
+- HEAD `63edf0b6`: frontend success, native success, rust success.
+- native green을 위해 앱 검사 3건을 환경 독립적으로 고쳤습니다.
+  - `실제_app_window_reload…`: 팝업 상태 단언을 제거하고 toast 목록·문서 보존 단언을 유지.
+  - `실제_외부_삭제로…`: 첫 페인트의 `STALE_LINE` 대신 문서 스냅샷 내용을 확인.
+  - `native_emmet의_기존후보는…`: 테스트 시작 시 `emmet_enabled = true`를 명시.
+- frontend green을 위해 `command-catalog.test.ts`가 시작 시 perf gate를 `false`로 재설정하고, `scripts/package-native.ts`를 Prettier로 정리했습니다.
+- 31-B2는 **complete**입니다. 로컬 `gate-1204j` 23단계와 CI native job green run을 모두 확보했습니다.
