@@ -178,6 +178,8 @@ pub mod split;
 pub mod surfaces;
 #[path = "tab-drag.rs"]
 pub mod tab_drag;
+#[path = "terminal_surface.rs"]
+pub mod terminal_surface;
 #[path = "keybinding-icons.rs"]
 pub(crate) mod ui_icons;
 

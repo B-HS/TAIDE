@@ -4,6 +4,7 @@ use taide_model::{
     app_event::AppEvent, ids::ProjectId, paths::AppPaths, project::Project,
     terminal::PtySpawnOptions,
 };
+use taide_native_terminal::Rgb;
 use taide_runtime::{AppState, EventSink, TaskSupervisor};
 use tokio::time::timeout;
 
