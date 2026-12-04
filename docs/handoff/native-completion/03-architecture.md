@@ -51,6 +51,7 @@
 갱신(2026-12-04, rw-shell C3): 앱 `system-usage-view.rs`의 순수 UI를 `taide-native-ui::system_usage_view`로 옮기고 앱은 shim으로 유지합니다. remote-web은 `system_usage_get` 3초 폴링·상태바 요약·`system_usage_breakdown` 상세 dialog를 연결했고, zen은 `NativeShell`의 `zen && hide_status_in_zen` 게이트로 상태바를 숨깁니다. UI lib 391, 앱 `system_usage` 3, remote-web 62, wasm·fmt가 통과합니다(QA `2026-12-04-native-lane-rw-shell-c3.md`).
 
 갱신(2026-12-04, rw-shell C4): remote-web이 UI `command-registry`·`command-palette`를 사용해 팔레트 5개 진입과 `RunCommand` dispatch를 연결했고, `CanvasContents::raw_input` → `keymap::Windows::route` → `Decision::Dispatch` 경로와 `search_list_files` Files 목록, `Scope.allowed_commands` 비활성 표시를 추가했습니다. Symbol/WorkspaceSymbols LSP 인덱스(D4), RevealLine, 파일 목록 재조회, 키맵 IME 우선순위가 남았습니다. UI check·lib 391, 앱 check, remote-web check·62, wasm, 세 crate fmt가 통과합니다(QA `2026-12-04-native-lane-rw-shell-c4.md`).
+갱신(2026-12-04): rw-settings H1이 `show_settings`에서 HOSTED 5섹션(LSP·AI·Plugins·Sync·Remote)을 `show_with_host`로 연결하고 `is_perf_enabled:false`로 Performance를 숨겼습니다(D9). `Sections` 포트가 이 section들의 조회·동작을 원격 IPC로 보내고, 거부 `AppError`는 원본 키/서버 문구의 오류 toast가 됩니다. host 60(기존 57+신규 3)·fmt·wasm web-entry check·probe `--locked`가 통과했고 브라우저 실기는 남았습니다(QA `2026-12-04-native-lane-rw-settings-h1.md`).
 
 ### 1.3 공용 crate(`crates/taide-*`)
 

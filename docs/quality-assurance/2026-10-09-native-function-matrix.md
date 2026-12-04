@@ -814,6 +814,7 @@ TS 경로의 상세 지도와 원본 행 위치는 [스냅샷](2026-10-09-native
 
 | ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
 | --- | --- | --- | --- | --- | --- |
+| remote-settings-1 | 원격 설정 HOSTED section(LSP·AI·Plugins·Sync·Remote)과 Performance 숨김(D9), 거부 동작 오류 toast | `settings-view.tsx:115,143`, `settings-lsp-section.tsx`, `settings-ai-section.tsx`, `settings-plugins-section.tsx`, `settings-sync-section.tsx`, `settings-remote-section.tsx`, `bindings.ts:370,468-471,816-819,838-935` | partial | H1 | `show_settings`가 `Views::show_with_host`로 HOSTED 5섹션을 원격 데이터로 그리고 `is_perf_enabled:false`로 Performance를 숨깁니다(D9). `Sections` 포트가 `lsp_detect_servers`·`ai_token_status`·`ai_list_models`·`plugin_list`·`sync_status`·`remote_status`(HOSTED 밖 CLI·hook 조회 포함)를 원격 IPC로 보내고 응답을 `Reply`로 디코드하며, 거부 `AppError`는 `Data::accept`→`show_notice`가 원본 키/서버 문구 오류 toast로 띄웁니다. 원격 파일 선택은 원본 shim처럼 no-op입니다. 검증: host 60(기존 57+신규 3), fmt exit 0, wasm web-entry check exit 0, probe `--locked` exit 0. 남은 것: 브라우저 실기(5섹션 실데이터·Performance 없음·거부 toast), 재연결 재조회, LSP 설치 진행 이벤트, 클립보드·동기화 시각 형식, 구현 전 red 검사 기록 없음. QA `2026-12-04-native-lane-rw-settings-h1.md`. |
 
 ### remote-preview (lane rw-preview)
 
