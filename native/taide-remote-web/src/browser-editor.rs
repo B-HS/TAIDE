@@ -1811,52 +1811,60 @@ impl BrowserEditor {
             .get(&key.tab)
             .and_then(|entry| self.lsp.completion_handle(&entry.key, Rc::clone(&calls)));
         self.ai.set_completion(completion);
-        let (mut locations, mut keymap) = match self.lsp_tabs.get(&key.tab) {
-            Some(entry) => {
-                match self
-                    .lsp
-                    .definition_handle(&entry.key, project.clone(), Rc::clone(&calls))
-                {
-                    Some(handle) => {
-                        let keymap_handle = handle.clone();
-                        let keymap: Box<
-                            dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-                        > = Box::new(move |_, store, view, event, composing| {
-                            if composing {
-                                return false;
-                            }
-                            let Event::Key {
-                                key: Key::F12,
-                                pressed: true,
-                                modifiers,
-                                ..
-                            } = event
-                            else {
-                                return false;
-                            };
-                            if modifiers.alt
-                                || modifiers.shift
-                                || modifiers.command
-                                || modifiers.ctrl
-                                || modifiers.mac_cmd
-                            {
-                                return false;
-                            }
-                            let Some(selection) = store.views().get(view).and_then(|current| {
-                                current.selection.selections.get(current.selection.primary)
-                            }) else {
-                                return false;
-                            };
-                            keymap_handle
-                                .request_at(store, view, selection.head, LocationMode::GoTo)
-                                .unwrap_or(false)
-                        });
-                        (Some(RemoteLocations::new(handle)), Some(keymap))
-                    }
-                    None => (None, None),
+        let inline_edit_requested = Rc::new(Cell::new(false));
+        let definition_handle = self.lsp_tabs.get(&key.tab).and_then(|entry| {
+            self.lsp
+                .definition_handle(&entry.key, project.clone(), Rc::clone(&calls))
+        });
+        let mut locations = definition_handle.clone().map(RemoteLocations::new);
+        let mut keymap: Option<
+            Box<dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool>,
+        > = {
+            let keymap_handle = definition_handle;
+            let inline_edit_requested = Rc::clone(&inline_edit_requested);
+            Some(Box::new(move |_, store, view, event, composing| {
+                if composing {
+                    return false;
                 }
-            }
-            None => (None, None),
+                let Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    return false;
+                };
+                if *key == Key::I
+                    && (modifiers.command || modifiers.mac_cmd)
+                    && !modifiers.alt
+                    && !modifiers.shift
+                    && !modifiers.ctrl
+                {
+                    inline_edit_requested.set(true);
+                    return true;
+                }
+                if *key != Key::F12
+                    || modifiers.alt
+                    || modifiers.shift
+                    || modifiers.command
+                    || modifiers.ctrl
+                    || modifiers.mac_cmd
+                {
+                    return false;
+                }
+                let Some(handle) = keymap_handle.as_ref() else {
+                    return false;
+                };
+                let Some(selection) = store.views().get(view).and_then(|current| {
+                    current.selection.selections.get(current.selection.primary)
+                }) else {
+                    return false;
+                };
+                handle
+                    .request_at(store, view, selection.head, LocationMode::GoTo)
+                    .unwrap_or(false)
+            }))
         };
         let output = self.files.show_surface(
             ui,
@@ -1882,6 +1890,11 @@ impl BrowserEditor {
             for (view, target) in locations.take_opens() {
                 self.open_definition(project, view, &target);
             }
+        }
+        if inline_edit_requested.get()
+            && let Some(view) = self.files.view(key)
+        {
+            let _ = self.ai.request_inline_edit(self.files.store(), view);
         }
         for call in calls.borrow_mut().drain(..) {
             let _ = self.workbench.invoke(call.command, call.args);
