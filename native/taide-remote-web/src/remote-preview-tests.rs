@@ -45,6 +45,8 @@ fn 미리보기_확장자는_원본_미리보기_목록만_허용한다() {
         ("a.html", PreviewKind::Html),
         ("a.htm", PreviewKind::Html),
         ("A.HTML", PreviewKind::Html),
+        ("a.pdf", PreviewKind::Pdf),
+        ("A.PDF", PreviewKind::Pdf),
     ] {
         assert_eq!(preview_kind(path), Some(kind), "{path}");
         assert!(can_preview(path), "{path}");
@@ -52,7 +54,6 @@ fn 미리보기_확장자는_원본_미리보기_목록만_허용한다() {
     }
     for path in [
         "a.txt",
-        "a.pdf",
         "a.xlsx",
         "a.pptx",
         "a.hwp",
@@ -264,6 +265,19 @@ fn 영상과_오디오_미리보기는_raw요청없이_표시한다() {
     assert!(state.begin("a.mp4", &context).is_none());
     assert!(state.begin("a.mp3", &context).is_none());
     assert!(state.begin("a.html", &context).is_some());
+}
+
+#[test]
+fn pdf_미리보기는_raw요청없이_iframe_src_url을_쓴다() {
+    let mut state = State::default();
+    let context = Context::default();
+    assert_eq!(preview_kind("dir/a b.pdf"), Some(PreviewKind::Pdf));
+    assert!(state.begin("dir/a b.pdf", &context).is_none());
+    assert_eq!(
+        file_url("dir/a b.pdf"),
+        "/__taide/file?path=dir%2Fa%20b.pdf"
+    );
+    assert!(state.begin("dir/a.html", &context).is_some());
 }
 
 #[test]

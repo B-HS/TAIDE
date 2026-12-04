@@ -272,6 +272,7 @@ eframe가 매 프레임 `App::logic` → `App::ui`를 부릅니다(`application.
 - WebView는 egui 위에 겹치는 OS view라 egui 층 순서를 따르지 않습니다. overlay가 열리면 비활성화하는 이유입니다.
 - 갱신(2026-12-04, rw-preview I1): 원격 브라우저 클라이언트는 앱의 미리보기 모듈을 공유하지 않고 remote-web 안에서 브라우저 디코드를 씁니다. `src/remote-domains/preview.rs`가 `file_read_raw` 바이트를 Blob URL→`HtmlImageElement`→canvas 2D `ImageData`→egui texture로 바꾸고, `BrowserEditor`가 이미지 확장자 탭을 이 미리보기로 그립니다(텍스트 편집기 경로 유지, ReopenWith로 전환). 데스크톱 `preview*.rs`·`preview_state` 경로는 바뀌지 않았습니다. QA `docs/quality-assurance/2026-12-04-native-lane-rw-preview-i1.md`.
 - 갱신(2026-12-04, rw-preview I2): remote-web의 `preview.rs`가 video·audio·HTML도 맡습니다. `#root` canvas bounding rect에 fixed DOM layer를 두고 pane/tab key별 `<video>`·`<audio>`·sandbox iframe을 `/__taide/file` URL로 겹치며, egui point*zoom_factor 좌표를 매 프레임 동기화하고 `CanvasApp::ui`의 `finish_frame`이 보이지 않는 entry를 제거합니다. HTML은 `file_read_raw` 바이트를 기존 base href를 source URL 기준으로 해석하고 BOM을 제거한 base·CSP `srcdoc`으로 만듭니다. 데스크톱은 계속 11.2절의 WKWebView 경로이고 앱·UI crate는 바뀌지 않았습니다. QA `docs/quality-assurance/2026-12-04-native-lane-rw-preview-i2.md`.
+- 갱신(2026-12-04, rw-preview I4): remote-web `preview.rs`가 D8 (가)로 PDF도 브라우저 내장 뷰어에 맡깁니다. PDF는 raw 바이트 대신 `/__taide/file?path=` URL의 iframe `src`(sandbox 없음)를 쓰고, HTML srcdoc 경로와 같은 overlay layer·좌표·`finish_frame`을 공유합니다. host 74·wasm web-entry check·probe `--locked`·fmt 통과, 브라우저 실기와 (가) 실패 시 (나)/(다) 결정이 남아 partial입니다. QA `docs/quality-assurance/2026-12-04-native-lane-rw-preview-i4.md`.
 
 ## 12. 설정·테마·locale, toast·modal·tooltip·장애 경계
 

@@ -33,6 +33,7 @@ const IMAGE_MIME_TYPES: [(&str, &str); 8] = [
 const VIDEO_EXTENSIONS: [&str; 4] = ["mp4", "webm", "mov", "m4v"];
 const AUDIO_EXTENSIONS: [&str; 5] = ["mp3", "wav", "flac", "m4a", "ogg"];
 const HTML_EXTENSIONS: [&str; 2] = ["html", "htm"];
+const PDF_EXTENSION: &str = "pdf";
 const FILE_ROUTE: &str = "/__taide/file";
 const HTML_PREVIEW_POLICY: &str =
     "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'";
@@ -50,6 +51,7 @@ pub(crate) enum PreviewKind {
     Video,
     Audio,
     Html,
+    Pdf,
 }
 
 #[derive(Debug)]
@@ -137,6 +139,9 @@ pub(crate) fn preview_kind(path: &str) -> Option<PreviewKind> {
     }
     if HTML_EXTENSIONS.contains(&extension.as_str()) {
         return Some(PreviewKind::Html);
+    }
+    if extension == PDF_EXTENSION {
+        return Some(PreviewKind::Pdf);
     }
     None
 }
@@ -697,6 +702,7 @@ impl State {
             },
             PreviewKind::Video => show_media(ui, path, key, kind, None, background),
             PreviewKind::Audio => show_media(ui, path, key, kind, None, background),
+            PreviewKind::Pdf => show_media(ui, path, key, kind, None, background),
             PreviewKind::Html => match self.entries.get(path) {
                 Some(Entry::Document(document)) => {
                     show_media(ui, path, key, kind, Some(document), background);
@@ -835,7 +841,7 @@ mod media_overlay {
                 color_text(colors.foreground),
                 color_text(colors.background)
             ),
-            PreviewKind::Html => format!(
+            PreviewKind::Html | PreviewKind::Pdf => format!(
                 "{position}pointer-events:auto;border:0;background-color:{};",
                 color_text(colors.background)
             ),
@@ -849,7 +855,7 @@ mod media_overlay {
         kind: PreviewKind,
         colors: Colors,
     ) -> Option<Element> {
-        let tag = if kind == PreviewKind::Html {
+        let tag = if matches!(kind, PreviewKind::Html | PreviewKind::Pdf) {
             "iframe"
         } else {
             "div"
@@ -910,6 +916,10 @@ mod media_overlay {
             }
             PreviewKind::Html => {
                 let _ = node.set_attribute("sandbox", "allow-same-origin");
+                let _ = node.set_attribute("title", file_name(path));
+            }
+            PreviewKind::Pdf => {
+                let _ = node.set_attribute("src", &file_url(path));
                 let _ = node.set_attribute("title", file_name(path));
             }
             PreviewKind::Image => return None,
