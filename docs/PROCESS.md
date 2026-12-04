@@ -83,7 +83,7 @@
 - [x] D4 선행 B2 채널을 rw-editor lane에 병합 `2d1e48cf`.
 - [x] D4(LSP) 코드·커밋 `9b30b6b1`: remote-web LSP 채널 세션·진단/완성/정의 경로, host 75(70+5)·wasm·probe·fmt. QA·기능표·영역 문서 후속 중(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`). 앱 lsp host 분리·재연결·브라우저 실기는 partial.
 - [x] D4 QA·커밋 `1c0a326c`: LSP 채널·진단·재연결 범위, host 75·wasm·probe·fmt. `remote-editor-4` partial(completion·definition·didChange·lsp_stop·앱 lsp 분리).
-- [x] D4A 완료·커밋 `4abf1190`: LSP didChange(version·전체 본문)·didClose·lsp_stop, host 80(75+5)·wasm·probe·fmt. D4B(definition)·D4C(completion) 후속.
+- [x] D4A `4abf1190`(didChange·didClose·lsp_stop, host 80). D4B(definition) 실행 중(session `ses_dbf6c72b5ffeWkDGvGwbbQkZgl`). D4C(completion) 후속.
 - [ ] D3·D4·D5는 후속.
 - [x] I1(이미지·SVG 미리보기) 완료·커밋 `68a0727b`+QA `60c67a3e`: web-sys feature만 추가(lock 불변), `file_read_raw`→Blob→HtmlImageElement→canvas ImageData→egui texture, 확장자/상태/show_image, host 64(57+7)·wasm·probe·fmt. `remote-preview-1` partial(브라우저 실기·GIF/WebP 첫 프레임·캐시 무효화). `sed -i` 규칙 위반은 QA에 기록.
 - [x] G1(터미널 에뮬레이터 분리) 완료·커밋 `df089bdc`·메인 병합 `47b52a85`: terminal workspace에 host-free `emulator`(구TerminalCore·input·selection·stream)와 wasm-safe `alacritty-term` 래퍼, host는 `session`만 유지. `terminal_scan`을 infra→model로 이동. root 38·workspace 172·앱 terminal 82·remote wasm·probe·fmt 통과, lock 4개 갱신.
