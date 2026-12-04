@@ -621,7 +621,6 @@ fn 실제_app_행_메뉴의_경로_복사와_reveal은_절대_경로_intent를_�
                 locale: &application.locale,
                 tooltips: &application.tooltips,
                 tooltip_appearance: &application.tooltip_appearance,
-                graph_pane: &crate::git_graph::Pane,
             };
             let mut intents = Vec::new();
             let mut output = surface.run_ui(

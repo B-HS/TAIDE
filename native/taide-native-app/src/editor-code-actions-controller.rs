@@ -21,7 +21,6 @@ use crate::lsp::LspBridge;
 
 const AUTOMATIC_DELAY: Duration = Duration::from_millis(250);
 const BULB_WIDTH: f32 = 22.0;
-const MESSAGE_BORDER: eframe::egui::Color32 = eframe::egui::Color32::from_rgb(0x00, 0x7a, 0xcc);
 
 fn whitespace(character: char) -> bool {
     character == '\u{feff}' || (character.is_whitespace() && character != '\u{85}')
@@ -138,56 +137,7 @@ struct Observed {
     diagnostics: HashMap<crate::diagnostics::Owner, u64>,
 }
 
-const LIGHTBULB_COLOR: eframe::egui::Color32 = eframe::egui::Color32::from_rgb(0xff, 0xcc, 0x00);
-const AUTO_FIX_COLOR: eframe::egui::Color32 = eframe::egui::Color32::from_rgb(0x75, 0xbe, 0xff);
-const LIGHTBULB_LIGHT_COLOR: eframe::egui::Color32 =
-    eframe::egui::Color32::from_rgb(0xdd, 0xb1, 0x00);
-const AUTO_FIX_LIGHT_COLOR: eframe::egui::Color32 =
-    eframe::egui::Color32::from_rgb(0x00, 0x7a, 0xcc);
-const DISABLED_DARK: [u8; 4] = [0xcc, 0xcc, 0xcc, 0x80];
-const DISABLED_LIGHT: [u8; 4] = [0x61, 0x61, 0x61, 0x80];
-
-pub(crate) fn colors(
-    theme: &taide_model::theme::ResolvedTheme,
-) -> AppResult<taide_native_ui::editor_code_actions::Colors> {
-    let color = |key: &str| taide_native_ui::presentation::color(theme, key);
-    let dark = theme.theme_type == taide_model::theme::ThemeType::Dark;
-    let [red, green, blue, alpha] = if dark { DISABLED_DARK } else { DISABLED_LIGHT };
-    let optional = |key: &str, fallback| {
-        theme
-            .colors
-            .get(key)
-            .map(|value| taide_native_ui::presentation::parse_color(value, key))
-            .transpose()
-            .map(|value| value.unwrap_or(fallback))
-    };
-    Ok(taide_native_ui::editor_code_actions::Colors {
-        background: color("menu.background")?,
-        foreground: color("app.foreground")?,
-        disabled: eframe::egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha),
-        selected_background: color("menu.itemHover")?,
-        selected_foreground: color("app.foreground")?,
-        hover_background: color("menu.itemHover")?,
-        border: color("menu.border")?,
-        shadow: color("app.shadow")?,
-        lightbulb: if dark {
-            LIGHTBULB_COLOR
-        } else {
-            LIGHTBULB_LIGHT_COLOR
-        },
-        lightbulb_auto_fix: if dark {
-            AUTO_FIX_COLOR
-        } else {
-            AUTO_FIX_LIGHT_COLOR
-        },
-        message_background: optional(
-            "editorHoverWidget.background",
-            color("editor.hoverBackground")?,
-        )?,
-        message_foreground: optional("editorHoverWidget.foreground", color("editor.foreground")?)?,
-        message_border: optional("inputValidation.infoBorder", MESSAGE_BORDER)?,
-    })
-}
+pub(crate) use taide_native_ui::editor_code_actions::colors;
 
 enum Receive {
     Sessions(oneshot::Receiver<Result<Vec<Candidate>, Failure>>),

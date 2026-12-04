@@ -551,7 +551,6 @@ fn 실제_app_상세_패널은_변경_파일_조회_전에는_로딩을_실패�
             locale: &application.locale,
             tooltips: &application.tooltips,
             tooltip_appearance: &application.tooltip_appearance,
-            graph_pane: &crate::git_graph::Pane,
         };
         let mut output = surface.run_ui(
             egui::RawInput {

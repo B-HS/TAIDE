@@ -133,6 +133,15 @@ pub mod fuzzy_match;
 pub mod git_branch;
 #[path = "git-commit.rs"]
 pub mod git_commit;
+#[path = "git-commit-detail.rs"]
+pub mod git_commit_detail;
+#[cfg(feature = "native-host")]
+#[path = "git-diff.rs"]
+pub mod git_diff;
+#[path = "git-graph.rs"]
+pub mod git_graph;
+#[path = "git-history.rs"]
+pub mod git_history;
 #[path = "git-scm.rs"]
 pub mod git_scm;
 #[path = "git-scm-model.rs"]

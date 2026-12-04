@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use eframe::egui::pos2;
+use egui::pos2;
 use taide_model::git::{CommitFile, GitChangeKind, LogEntry, TagInfo};
 use taide_model::layout::TabKind;
 

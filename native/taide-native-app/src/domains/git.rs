@@ -2604,7 +2604,12 @@ impl NativeApplication {
         let log_key = Key::FileLog {
             path: panel.path.clone(),
         };
-        let diff_key = panel.diff_key();
+        let diff_key = panel.selected.as_ref().map(|entry| Key::CommitDiff {
+            rev: entry.id.clone(),
+            parent: entry.parents.first().cloned(),
+            path: panel.path.clone(),
+            before_path: panel.path.clone(),
+        });
         self.git_state.cache.observe(&project, log_key, now);
         if let Some(key) = &diff_key {
             self.git_state.cache.observe(&project, key.clone(), now);
@@ -3363,7 +3368,6 @@ impl AppSurfaces<'_> {
             locale: self.locale,
             tooltips: self.tooltips,
             tooltip_appearance: self.tooltip_appearance,
-            graph_pane: &crate::git_graph::Pane,
         };
         if let Err(error) = crate::git_scm::show(ui, &view, icons, intents) {
             errors.push(error.kind());

@@ -17,6 +17,7 @@ fn git_icon(icon: taide_native_ui::git_scm::Icon) -> NavigationIcon {
     match icon {
         taide_native_ui::git_scm::Icon::Archive => NavigationIcon::Archive,
         taide_native_ui::git_scm::Icon::ArrowDown => NavigationIcon::ArrowDown,
+        taide_native_ui::git_scm::Icon::ArrowLeft => NavigationIcon::ArrowLeft,
         taide_native_ui::git_scm::Icon::ArrowUp => NavigationIcon::ArrowUp,
         taide_native_ui::git_scm::Icon::ChevronRight => NavigationIcon::ChevronRight,
         taide_native_ui::git_scm::Icon::File => NavigationIcon::File,

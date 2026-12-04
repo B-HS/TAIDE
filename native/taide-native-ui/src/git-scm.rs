@@ -102,6 +102,7 @@ pub const LANE_COLOR_COUNT: usize = 12;
 pub enum Icon {
     Archive,
     ArrowDown,
+    ArrowLeft,
     ArrowUp,
     ChevronRight,
     File,
@@ -124,26 +125,6 @@ pub trait PaintGitIcon {
         icon: Icon,
         color: Color32,
         angle: f32,
-    ) -> AppResult<()>;
-}
-
-/// The graph pane the source control panel mounts (`git-panel.tsx` graph section).
-pub trait GraphPane {
-    fn tag_dialog(
-        &self,
-        context: &egui::Context,
-        view: &View<'_>,
-        dialog: &TagDialog,
-        intents: &mut Vec<ShellIntent>,
-    );
-
-    fn show_pane(
-        &self,
-        ui: &mut Ui,
-        body: Rect,
-        view: &View<'_>,
-        icons: &mut dyn PaintGitIcon,
-        intents: &mut Vec<ShellIntent>,
     ) -> AppResult<()>;
 }
 
@@ -568,7 +549,6 @@ pub struct View<'a> {
     pub locale: &'a ResolvedLocale,
     pub tooltips: &'a crate::tooltips::Provider,
     pub tooltip_appearance: &'a crate::tooltips::Appearance,
-    pub graph_pane: &'a dyn GraphPane,
 }
 
 impl View<'_> {
@@ -720,7 +700,7 @@ pub fn show(
         stage_all_dialog(ui.ctx(), view, intents);
     }
     if let Some(dialog) = view.panel.and_then(Panel::tag) {
-        view.graph_pane.tag_dialog(ui.ctx(), view, dialog, intents);
+        crate::git_graph::tag_dialog(ui.ctx(), view, dialog, intents);
     }
     result
 }
@@ -1301,7 +1281,7 @@ fn change_list(
         list.take_pending_focus(ui, header);
         list.header(ui, layout.header, header, Section::Graph, icons, intents)?;
         if let Some(body) = layout.body {
-            view.graph_pane.show_pane(ui, body, view, icons, intents)?;
+            crate::git_graph::show_pane(ui, body, view, icons, intents)?;
         }
         graph_separator(ui, view, area, layout, separator_id, intents);
     }
