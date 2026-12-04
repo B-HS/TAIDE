@@ -38,10 +38,26 @@ impl Strings {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClipboardCapability {
+    pub can_copy: bool,
+    pub can_paste: bool,
+}
+
 pub trait RemoteActions {
     fn invoke(&mut self, command: &str, args: Value) -> Result<u32, InvokeError>;
     fn notify_error(&mut self, error: AppError);
     fn toast_info(&mut self, message: String);
+    fn toast_error(&mut self, _message: String) {}
+    fn copy_text(&mut self, _text: &str) -> Result<(), ()> {
+        Ok(())
+    }
+    fn clipboard_capability(&self) -> ClipboardCapability {
+        ClipboardCapability::default()
+    }
+    fn open_external_url(&mut self, _url: &str) -> Result<(), ()> {
+        Ok(())
+    }
     fn open_keybindings(&mut self, context: &Context) -> bool;
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool;
 }
@@ -104,7 +120,11 @@ impl<'a> RemoteSurfaces<'a> {
             ShellIntent::OpenWelcome { project, pane } => {
                 self.state.shell.open_welcome(&project, &pane);
             }
-            ShellIntent::CopyText(text) => self.state.shell.copy_text(&text),
+            ShellIntent::CopyText(text) => {
+                self.state
+                    .shell
+                    .copy_text(&mut *self.actions, &self.strings, &text);
+            }
             ShellIntent::RevealPath(path) => {
                 self.send("system_reveal_path", json!({"path": path}));
             }

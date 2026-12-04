@@ -52,6 +52,7 @@ impl CanvasContents for Contents {
     }
 
     fn show(&mut self, ui: &mut Ui, editor: &mut BrowserEditor) -> Option<CanvasAction> {
+        crate::web_fonts::install(ui.ctx());
         self.release_splash(editor);
         let presentation = editor.workbench().presentation();
         let Some(colors) = presentation.shell_colors().and_then(Result::ok) else {

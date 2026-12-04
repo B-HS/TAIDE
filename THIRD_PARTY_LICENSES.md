@@ -4,16 +4,16 @@ TAIDE itself is released under the MIT License — see `LICENSE` at the reposito
 root. Everything below is about code and data TAIDE bundles or fetches that
 belongs to someone else.
 
-This file covers four kinds of third-party code TAIDE distributes notices for:
+This file covers five kinds of third-party code TAIDE distributes notices for:
 bundled color themes (shipped inside the app), bundled TextMate grammars used
 for syntax highlighting (shipped inside the app via the `shiki` package, and
-embedded as the same files in the Rust-native build),
-language servers that the in-app LSP installer downloads on demand (not
-bundled — fetched from the upstream project's own release infrastructure at
-install time, and cached under the user's app-data directory), and a small
-number of bundled npm libraries whose non-trivial internal licensing (a
-transitive dependency, or non-obvious authorship) warrants its own notice
-rather than relying on `package.json`/`bun.lock` alone.
+embedded as the same files in the Rust-native build), bundled fonts served to
+the remote browser client, language servers that the in-app LSP installer
+downloads on demand (not bundled — fetched from the upstream project's own
+release infrastructure at install time, and cached under the user's app-data
+directory), and a small number of bundled npm libraries whose non-trivial
+internal licensing (a transitive dependency, or non-obvious authorship)
+warrants its own notice rather than relying on `package.json`/`bun.lock` alone.
 
 ## Bundled Themes
 
@@ -505,6 +505,130 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   from Monaco Editor 0.56.0, used for the original find and replace icons.
   Attribution, source, license and warranty information are retained in
   `native/taide-native-app/assets/codicons/NOTICE.md`. No endorsement is implied.
+- `native/taide-remote-web/web/fonts/codicon.ttf` is the same unchanged file
+  copied into the remote browser client's runtime font directory for the
+  `taide-monaco-codicons` family. SHA-256
+  `cc2472e239e17062e7760af87f8f5997720cc0d94aa014a615c418baaf6333a8`.
+
+### Noto Sans KR and Noto Sans JP (remote browser CJK fonts)
+
+- Source: Google Fonts, official SIL Open Font License distribution
+    - https://github.com/google/fonts/tree/main/ofl/notosanskr
+    - https://github.com/google/fonts/tree/main/ofl/notosansjp
+- Downloaded files (2026-12-04, unmodified):
+    - `native/taide-remote-web/web/fonts/NotoSansKR-Variable.ttf` —
+      10,414,588 bytes, SHA-256
+      `194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252`
+    - `native/taide-remote-web/web/fonts/NotoSansJP-Variable.ttf` —
+      9,589,900 bytes, SHA-256
+      `c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f`
+- Version from the font name table: `2.004-H2`.
+- Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name
+  'Source'.
+- License: SIL Open Font License 1.1. The full text is reproduced below and
+  also stored verbatim next to the bundled assets:
+    - `native/taide-remote-web/font-licenses/OFL-NotoSansKR.txt`
+    - `native/taide-remote-web/font-licenses/OFL-NotoSansJP.txt`
+      Both copies have SHA-256
+      `1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9`.
+- The remote browser client fetches these files from `remote-public/fonts/` at
+  runtime and registers them as `Noto Sans KR` and `Noto Sans JP` in egui.
+
+```text
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+```
 
 ### Ported source in `native/taide-native-ui`
 
