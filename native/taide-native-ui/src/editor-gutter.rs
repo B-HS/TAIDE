@@ -99,7 +99,6 @@ impl Gutter {
         self.line_numbers_width + self.decorations_width
     }
 
-    #[cfg(feature = "native-host")]
     pub(crate) fn line_numbers_width(&self) -> f32 {
         self.line_numbers_width
     }
@@ -186,7 +185,6 @@ impl Gutter {
 }
 
 /// The line decorations column (where lane marks sit) of a gutter drawn in `gutter_rect`.
-#[cfg(feature = "native-host")]
 pub(crate) fn lane_column(gutter_rect: Rect, has_folding: bool) -> Rangef {
     let folding_controls_width = if has_folding {
         FOLDING_CONTROLS_WIDTH

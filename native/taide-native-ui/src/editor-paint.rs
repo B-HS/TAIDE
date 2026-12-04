@@ -21,7 +21,6 @@ const SQUIGGLE_TROUGH_OFFSET: f32 = 1.75;
 const SQUIGGLE_CREST_OFFSET: f32 = 4.75;
 const SQUIGGLE_STROKE: f32 = 1.0;
 const SELECTION_ANCHOR_WIDTH: f32 = 2.0;
-#[cfg(feature = "native-host")]
 const EMPTY_DECORATION_WIDTH: f32 = 2.0;
 const SELECTION_ANCHOR_COLOR: Color32 = Color32::from_rgb(0, 122, 204);
 
@@ -277,7 +276,6 @@ impl Layers<'_> {
                 continue;
             }
             let extent = row.extent(&decoration.bytes);
-            #[cfg(feature = "native-host")]
             let extent = extent.or_else(|| {
                 (decoration.bytes.is_empty()
                     && (row.segment.bytes.contains(&decoration.bytes.start)
@@ -349,7 +347,6 @@ impl Layers<'_> {
         );
         row.text
             .paint_injections(self.text_painter, row.text_origin(), &row.galley);
-        #[cfg(feature = "native-host")]
         for (_, color, rect) in row.swatches() {
             crate::editor_color_decorators::paint_swatch(
                 self.text_painter,
