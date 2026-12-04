@@ -69,10 +69,14 @@
 - [x] B4(브라우저 경로) 완료·커밋 `da9b342d`: `browser-platform` 외부 URL/클립보드 판정, CopyText 실패 toast, BrowserEditor/Workbench reconnect, web-sys Clipboard feature(lock 불변). host 63·wasm·probe·fmt 통과. 터미널 메뉴·실제 링크 호출(G2), 브라우저 실기, LSP/터미널 재연결은 partial.
 - [x] B3+B4 리뷰는 review-pen의 외부 경로 권한 거부로 BLOCKED(입력 미열람). 메인이 자산 SHA-256(Noto KR/JP/codicon/OFL), `web-fonts.rs`, `browser-platform.rs`, B4 reconnect/CopyText, host 63·wasm·probe·fmt를 직접 확인하고 메인 병합 `d4f82293`. rw-base lane(B1~B4) 종료, 게이트 대기.
 - [x] rw-shell C1~C4 메인 병합 `bd1e914b`(충돌 해소: browser-editor 필드/Feedback/Delivery Response, 문서). rw-settings H1 메인 병합 `8e68005c`. merged 상태에서 remote host 71·app/UI check·fmt 통과.
-- [ ] 통합 `gate-1204g` 실행 중(백그라운드, 로그 `logs/gate-1204g.out`). 통과 뒤 세 lane 회수·문서 갱신.
+- [x] `gate-1204g` 실패: 앱 4건(부하 중 상태 대기/캐시 타이밍)과 UI clippy 1건(`tab-close-batch::next`). 4건은 단독 재실행 모두 통과, `next`를 `next_task`로 이름 변경해 clippy 통과(`4776ebf7`).
+- [ ] 통합 `gate-1204h` 재실행 중(백그라운드, 로그 `logs/gate-1204h.out`). 통과 뒤 세 lane 회수·문서 갱신.
 - [x] D1 1단계·커밋 `a9a52c87`: UI `lib.rs` host-free 편집기 모듈 29곳, `editor_surface.rs` 단일 host 게이트 408곳 제거(비-host 대체 41곳은 `cfg(any())`로 위치 보존), helper editor-gutter/geometry/paint/row-text 게이트. UI 389·remote-web 57·wasm·fmt 통과.
 - [ ] D1 2단계 실행 중: presentation 옵션·색, find.rs 시간 주입, intents/editor 10변형, remote-domains/editor match, show_presented 배선, QA(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
-- [ ] E1(탐색기 위젯 이동) 실행 중. `explorer_toolbar.rs`·`navigation-icons.rs`부터 UI로 옮기고 remote 배선·QA. worktree `rw-explorer-search`, session `ses_dbfba7318ffeunltZJSuz6XHSs`.
+- [x] E1 1차·커밋 `de8747f8`: `explorer_toolbar`·`navigation-icons`·`explorer-git-decorations`를 UI로 이동, 앱 shim·테스트 유지. UI 389·앱 explorer 47·navigation 8·remote 57·wasm·fmt 통과.
+- [ ] E1 남은 `explorer.rs`(2,247줄)와 remote `explorer_search` 배선·QA 실행 중(session `ses_dbfba7318ffeunltZJSuz6XHSs`).
+- [x] D1 2단계·커밋 `d0f02fa6`: presentation 옵션·색, find.rs 시간 주입, intents 10변형, show_presented_with_save, minimap None. UI 389·앱 편집기 494·remote 57·wasm·probe·fmt 통과. QA 후속 중(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
+- [ ] D1 QA·기능표·영역 문서. 브라우저 실기·no-op intent 10개·bold/medium family·D4는 partial.
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
 ## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
