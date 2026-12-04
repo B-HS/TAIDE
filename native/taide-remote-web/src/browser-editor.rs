@@ -63,6 +63,7 @@ pub struct BrowserEditor {
     app_file_close_failures: Vec<crate::shell::Failure>,
     keybindings: Option<taide_native_ui::keybinding_editor::Editor>,
     forbidden_responses: BTreeSet<u32>,
+    terminals: crate::remote_terminal_agent::State,
 }
 
 enum Feedback {
@@ -111,6 +112,7 @@ impl BrowserEditor {
             app_file_close_failures: Vec::new(),
             keybindings: None,
             forbidden_responses: BTreeSet::new(),
+            terminals: crate::remote_terminal_agent::State::default(),
         })
     }
 
@@ -1344,6 +1346,7 @@ impl BrowserEditor {
                     self.settings_views.refresh_resources();
                     self.settings_views
                         .reconnect_snippets(taide_native_ui::toast::Instant::now());
+                    self.terminals.reconnect(&mut self.workbench);
                 }
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.settings_views.disconnect_snippets();
@@ -1353,9 +1356,13 @@ impl BrowserEditor {
                     self.dirty.disconnected();
                     self.mirrors.disconnected();
                     self.mirror_writes.disconnected();
+                    self.terminals.disconnected();
                     was_disconnected = true;
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
+                    if self.terminals.response(*seq, result, &mut self.workbench) {
+                        continue;
+                    }
                     if self.forbidden_responses.remove(seq) {
                         if let Err(value) = result {
                             let error = serde_json::from_value::<AppError>(value.clone())
@@ -1405,6 +1412,21 @@ impl BrowserEditor {
                 _ => {}
             }
             events.push(event);
+        }
+        self.terminals.poll(&mut self.workbench);
+        if self.workbench.is_connected()
+            && let Some(live) = self.workbench.snapshot().map(|snapshot| {
+                let mut tabs = BTreeSet::new();
+                for layout in snapshot.layouts.values() {
+                    collect_tab_ids(&layout.root, &mut tabs);
+                    for window in &layout.auxiliary_windows {
+                        collect_tab_ids(&window.root, &mut tabs);
+                    }
+                }
+                tabs
+            })
+        {
+            self.terminals.retain(&live, &mut self.workbench);
         }
         self.accept_settings_catalogs();
         self.accept_settings_resources();
@@ -1569,6 +1591,46 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                     }
                 }
             }
+            TabKind::Terminal { .. } => {
+                let font_size = self
+                    .workbench
+                    .shell()
+                    .state()
+                    .settings()
+                    .map_or(13, |settings| settings.terminal_font_size);
+                let history = self
+                    .workbench
+                    .shell()
+                    .state()
+                    .settings()
+                    .map_or(1_000, |settings| settings.terminal_scrollback as usize);
+                let appearance = {
+                    let Some(theme) = self.workbench.presentation().theme() else {
+                        return false;
+                    };
+                    match taide_native_ui::terminal_surface::Appearance::new(theme, font_size) {
+                        Ok(appearance) => appearance,
+                        Err(_) => return false,
+                    }
+                };
+                let root = self
+                    .workbench
+                    .snapshot()
+                    .and_then(|snapshot| snapshot.project(project))
+                    .map(|project| project.root.clone());
+                self.terminals.show(
+                    ui,
+                    &mut self.workbench,
+                    &appearance,
+                    crate::remote_terminal_agent::ShowRequest {
+                        project,
+                        pane,
+                        tab,
+                        history,
+                        default_cwd: root.as_deref(),
+                    },
+                )
+            }
             _ => false,
         }
     }
@@ -1578,5 +1640,20 @@ impl BrowserEditor {
     fn report_tab_error(&mut self, error: EditorBrowserError) {
         self.feedback
             .push(Feedback::Ipc(AppError::Internal(format!("{error:?}"))));
+    }
+}
+
+fn collect_tab_ids(node: &taide_model::layout::PaneNode, tabs: &mut BTreeSet<String>) {
+    match node {
+        taide_model::layout::PaneNode::Leaf { tabs: leaf, .. } => {
+            for tab in leaf {
+                tabs.insert(tab.id.to_string());
+            }
+        }
+        taide_model::layout::PaneNode::Split { children, .. } => {
+            for child in children {
+                collect_tab_ids(child, tabs);
+            }
+        }
     }
 }

@@ -1,0 +1,92 @@
+# rw-terminal-agent G2: 원격 터미널 탭과 PTY 배선
+
+- 날짜: 2026-12-04
+- lane: rw-terminal-agent (worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-terminal-agent`)
+- 대상 ID: `remote-web-G2`
+- 사양: `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md` 6.1절 G2 행
+- 선행: G1(`df089bdc`), B2 채널(`89913200`), G2A 화면 이동(`8b17fd20`)
+- QA 묶음키: `g2`
+
+## 1. 범위와 판정
+
+G2의 완료 조건은 `pty_spawn`·`pty_attach`·`pty_write`·`pty_resize`·`pty_kill`·`pty_set_paused`·`pty_detach`, 재연결 재부착, 링크 해석입니다. 이번 실행은 그중 **동작하는 최소 경로**를 먼저 만들었습니다.
+
+- 완료: spawn·attach·write·resize·kill·detach, 재연결 재부착, 탭 닫기/프로젝트 닫기 정리, 새 터미널 탭 열기, 화면 렌더·포커스 입력.
+- 남음: `pty_set_paused`, 링크 해석, 선택·스크롤·마우스 보고, 에이전트 배지. 사양의 G3와 후속 묶음입니다.
+- 따라서 이 행은 **partial**입니다.
+
+## 2. 원본 근거
+
+- 원본은 xterm.js가 PTY 바이트를 직접 해석하고, 탭마다 persisted session이 살아 있으면 `pty_attach`, 없으면 `pty_default_options` → `pty_spawn`을 부릅니다(`src/widgets/terminal-pane/terminal-session.tsx` `handleReady`·`spawnWithMeasuredSize`·`handleResize`).
+- 재연결 때 `useRemoteConnectionRevision`이 터미널을 다시 부착합니다(같은 파일과 사양 1.5절 7번).
+- 서버 인자: `native/taide-native-app/src/remote-terminal.rs` 101~165행. `pty_spawn`은 `{"opts": PtySpawnOptions, "onData": "<channel>"}`, `pty_attach`는 `{"sessionId", "onData"}`, `pty_write`는 `{"sessionId", "data"}`, `pty_resize`는 `{"sessionId", "cols", "rows"}`, `pty_detach`는 `{"sessionId", "subscriptionId"}`입니다.
+- 서버 응답: `pty_spawn`은 session id 문자열, `pty_attach`는 `PtyAttachResult { subscriptionId, replayBytes }`(`crates/taide-model/src/terminal.rs` 73~78행).
+
+## 3. 구현
+
+### 3.1 remote-terminal-agent `State`
+
+`native/taide-remote-web/src/remote-domains/terminal_agent.rs`의 빈 `State`를 탭별 세션 관리자로 채웠습니다.
+
+- `Ports` trait: `invoke`, `open_channel`, `drain_channel`, `close_channel`. `BrowserWorkbench`가 이 trait을 구현하고, host 검사는 `FakePorts`로 호출·채널을 기록합니다.
+- `State { sessions: HashMap<tab id, Session>, pending: HashMap<seq, Pending> }`.
+- `Session { session_id, core: TerminalCore, channel, subscription, size, failure }`.
+- `ensure`가 탭의 persisted session id가 비어 있으면 `pty_spawn`, 있으면 `pty_attach`를 보냅니다. `pty_spawn` 응답의 session id를 탭에 기록하고 `layout_set_terminal_session`도 보냅니다.
+- `poll`이 채널의 `Binary` 프레임을 `core.advance`로 넣고, `End`에서 구독을 지웁니다.
+- `write`가 `pty_write`, `resize`(렌더 크기 변화)가 `pty_resize`를 보냅니다.
+- `disconnected`가 채널·구독을 지우고 session id는 남깁니다. `reconnect`가 살아 있는 세션마다 새 채널로 `pty_attach`를 다시 보냅니다.
+- `retain`이 현재 layout에 없는 탭의 세션을 `pty_detach`(구독이 있을 때)와 `pty_kill`로 정리합니다.
+- `apply_intent`의 `Intent::NewTerminal`이 `layout_open_tab`에 `{"kind":"terminal","sessionId":"","cwd":null}`을 보냅니다. 제목은 원본 키 `terminal.title`입니다.
+
+### 3.2 BrowserEditor 지속 상태와 렌더
+
+- `BrowserEditor`에 `terminals: remote_terminal_agent::State`를 두어 프레임 사이에 세션을 유지합니다.
+- `show_tab`의 `TabKind::Terminal` arm이 테마와 `settings.terminal_font_size`로 `taide_native_ui::terminal_surface::Appearance`를 만들고, `show_grid`로 그립니다. 클릭하면 포커스를 받고, 포커스 중 `encode_event`로 만든 바이트를 `pty_write`로 보냅니다.
+- `poll`이 `terminals.poll`로 채널을 비우고, 연결 중일 때만 현재 layout의 탭 id와 대조해 `terminals.retain`을 부릅니다. `Connected`에서 `reconnect`, `Disconnected`에서 `disconnected`, `Response`에서 `terminals.response`를 먼저 처리합니다.
+- 새 터미널 탭이 layout에 들어오면 첫 렌더에서 spawn합니다. 탭/프로젝트가 닫히면 retain이 detach/kill합니다.
+
+### 3.3 키 입력
+
+`taide_native_ui::terminal_surface::encode_event`(G2A에서 UI로 이동)를 씁니다. 문자·`Enter`·`Backspace`·`Tab`·`Escape`·방향키·`Home`/`End`/`PageUp`/`PageDown`/`Insert`/`Delete`/F1~F12와 Ctrl·Alt+문자를 `NativeInput`으로 바꿉니다. `Command` 조합은 브라우저 단축키를 위해 무시합니다.
+
+## 4. 검증
+
+| 검사 | 명령(요약) | 결과 |
+| --- | --- | --- |
+| remote-web host 전체 | `cargo test --manifest-path native/taide-remote-web/Cargo.toml --features inspection --locked --offline --target-dir <T> -- --test-threads=1` | exit 0, 68 passed / 0 failed(새 검사 6건 포함) |
+| remote-web wasm32 | `cargo check --manifest-path native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir <T>` | exit 0 |
+| browser-probe wasm32 | `cargo check --manifest-path native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir <T>` | exit 0 |
+| UI lib | `cargo test --manifest-path native/taide-native-ui/Cargo.toml --lib --features native-host,inspection --locked --offline --target-dir <T> -- --test-threads=2` | exit 0, 390 passed |
+| 앱 터미널 필터 | `cargo test --manifest-path native/taide-native-app/Cargo.toml --lib --locked --offline --target-dir <T> -- terminal --test-threads=2 --skip <휴지통 3건>` | exit 0, 82 passed / 1418 filtered |
+| remote-web fmt | `cargo fmt --manifest-path native/taide-remote-web/Cargo.toml -- --check` | exit 0 |
+| UI fmt | `cargo fmt --manifest-path native/taide-native-ui/Cargo.toml -- --check` | exit 0 |
+
+새 host 검사 6건(`remote_terminal_agent::tests`): spawn 인자·onData 채널·sessionId 기록, 채널 바이트→코어 화면→pty_write, attach 구독·resize 인자, 재연결 재attach, NewTerminal intent, 탭 제거 시 detach/kill.
+
+UI 전체 test 바이너리 실행은 838 passed / 1 failed였고, 실패는 `tests/snippet-parser.rs`가 `node_modules`의 Monaco oracle을 찾지 못한 환경 실패입니다(이 lane 규칙이 제외하라고 명시한 검사). UI lib 390건은 별도로 통과했습니다.
+
+lock 변화는 없습니다. G2A 커밋이 UI의 emulator 경로 의존을 이미 lock에 반영했고, 이번 실행은 `Cargo.toml`을 바꾸지 않았습니다.
+
+## 5. 원본과 다르게 둔 점
+
+1. `pty_default_options`를 부르지 않고 `PtySpawnOptions`를 직접 만듭니다. `cwd`는 탭 `cwd`, 없으면 프로젝트 root, `shell`은 null입니다. 원본은 shell override와 scrollback 설정을 이 명령에서 받습니다. 최소 경로를 위해 줄였고, 후속에서 `pty_default_options`로 바꿀 수 있습니다.
+2. `pty_spawn`의 초기 채널은 subscription id를 돌려주지 않으므로, 그 세션은 닫을 때 `pty_detach` 없이 `pty_kill`만 합니다. attach로 얻은 구독은 detach합니다.
+3. persisted session id가 죽어 있어 `pty_attach`가 실패하면 spawn으로 자동 전환하지 않고 실패 상태만 남깁니다.
+4. G3 항목(링크 해석, 선택, 스크롤, 마우스 보고, 에이전트 배지, `pty_set_paused`)은 구현하지 않았습니다.
+
+## 6. 사용자 실기 항목
+
+브라우저 실행은 하지 않았습니다. 다음은 실기로 확인해야 합니다.
+
+1. 원격에서 새 터미널 탭을 열면 `pty_spawn` 뒤 셸 프롬프트가 보이고, 입력·`Ctrl+C`·`Tab`·방향키가 동작한다.
+2. 창 크기를 바꾸면 `pty_resize`가 서버에 닿고 다음 출력의 줄바꿈이 맞는다.
+3. 네트워크를 끊었다 켜면 같은 탭이 `pty_attach`로 다시 붙고 이전 scrollback replay가 보인다.
+4. 탭을 닫으면 셸 프로세스가 종료되고 `terminal_sessions`에서 사라진다.
+
+## 7. 테스트 부채와 남은 위험
+
+1. host 검사는 `FakePorts`로 명령·채널만 검증합니다. 실제 서버·PTY와의 왕복은 브라우저 실기 항목입니다.
+2. `pty_spawn` opts의 shell/scrollback 기본값이 원본과 다릅니다(5절 1번).
+3. 링크 해석·선택·스크롤·마우스·에이전트 배지는 G3/후속입니다.
+4. UI 전체 test 바이너리의 `snippet-parser` oracle 실패는 `node_modules`가 없는 worktree 환경 때문이며, lane 규칙대로 제외했습니다.
+5. `BrowserEditor::poll`이 연결 중일 때만 retain하므로, 연결이 끊긴 동안 탭이 닫히면 재연결 뒤 retain에서 정리됩니다.
