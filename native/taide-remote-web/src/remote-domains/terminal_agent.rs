@@ -1,10 +1,14 @@
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{Context, Sense, Ui};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use taide_model::{
+    agent::{AgentHooksStatus, DetectedAgent},
+    ide::{IdeDiagnostic, IdeDiffOutcome, IdeSelectionInput, IdeStatus},
     ids::{PaneId, ProjectId},
     layout::{Tab, TabKind},
+    task::Task,
     terminal::PtyAttachResult,
 };
 use taide_native_terminal_emulator::{Limits, Size, TerminalCore};
@@ -67,7 +71,28 @@ pub struct OpenRequest<'a> {
 pub struct State {
     sessions: HashMap<String, Session>,
     pending: HashMap<u32, Pending>,
+    agents: HashMap<ProjectId, Vec<DetectedAgent>>,
+    tasks: HashMap<ProjectId, Vec<Task>>,
+    hooks: HashMap<(ProjectId, String), AgentHooksStatus>,
+    ide_status: Option<IdeStatus>,
+    ide_events: Vec<(String, Value)>,
+    terminal_events: Vec<(String, Value)>,
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentStateEvent {
+    project_id: ProjectId,
+    agents: Vec<DetectedAgent>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IdeStatusEvent {
+    status: IdeStatus,
+}
+
+const EVENT_RING: usize = 16;
 
 struct Session {
     session_id: String,
@@ -81,6 +106,10 @@ struct Session {
 enum Pending {
     Spawn { tab: String },
     Attach { tab: String },
+    Agents { project: ProjectId },
+    Tasks { project: ProjectId },
+    Hooks { project: ProjectId, agent: String },
+    IdeStatus,
 }
 
 impl State {
@@ -314,8 +343,199 @@ impl State {
                 }
                 Err(value) => self.fail(&tab, &format!("{value}")),
             },
+            Pending::Agents { project } => {
+                if let Ok(ResponsePayload::Json(value)) = result
+                    && let Ok(agents) = serde_json::from_value::<Vec<DetectedAgent>>(value.clone())
+                {
+                    let names: Vec<String> =
+                        agents.iter().map(|agent| agent.name.clone()).collect();
+                    self.agents.insert(project.clone(), agents);
+                    for name in names {
+                        self.hooks_status(ports, &project, &name);
+                    }
+                }
+            }
+            Pending::Tasks { project } => {
+                if let Ok(ResponsePayload::Json(value)) = result
+                    && let Ok(tasks) = serde_json::from_value::<Vec<Task>>(value.clone())
+                {
+                    self.tasks.insert(project, tasks);
+                }
+            }
+            Pending::Hooks { project, agent } => {
+                if let Ok(ResponsePayload::Json(value)) = result
+                    && let Ok(status) = serde_json::from_value::<AgentHooksStatus>(value.clone())
+                {
+                    self.hooks.insert((project, agent), status);
+                }
+            }
+            Pending::IdeStatus => {
+                if let Ok(ResponsePayload::Json(value)) = result
+                    && let Ok(status) = serde_json::from_value::<IdeStatus>(value.clone())
+                {
+                    self.ide_status = Some(status);
+                }
+            }
         }
         true
+    }
+
+    pub fn event(&mut self, name: &str, payload: &str) {
+        let Ok(value) = serde_json::from_str::<Value>(payload) else {
+            return;
+        };
+        match name {
+            "agent:state-changed" => {
+                if let Ok(event) = serde_json::from_value::<AgentStateEvent>(value) {
+                    self.agents.insert(event.project_id, event.agents);
+                }
+            }
+            "ide:status-changed" => {
+                if let Ok(event) = serde_json::from_value::<IdeStatusEvent>(value) {
+                    self.ide_status = Some(event.status);
+                }
+            }
+            "ide:diff-requested" | "ide:save-requested" | "ide:close-tab-requested" => {
+                push_event(&mut self.ide_events, name, value);
+            }
+            "terminal:spawned"
+            | "terminal:exited"
+            | "terminal:cwd-changed"
+            | "terminal:command-finished" => {
+                push_event(&mut self.terminal_events, name, value);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn agents(&self, project: &ProjectId) -> Vec<DetectedAgent> {
+        self.agents.get(project).cloned().unwrap_or_default()
+    }
+
+    pub fn tasks(&self, project: &ProjectId) -> Vec<Task> {
+        self.tasks.get(project).cloned().unwrap_or_default()
+    }
+
+    pub fn ide_status(&self) -> Option<IdeStatus> {
+        self.ide_status
+    }
+
+    pub fn ide_events(&self) -> &[(String, Value)] {
+        &self.ide_events
+    }
+
+    pub fn terminal_events(&self) -> &[(String, Value)] {
+        &self.terminal_events
+    }
+
+    pub fn refresh_agents(&mut self, ports: &mut impl Ports, project: &ProjectId) {
+        if let Ok(seq) = ports.invoke("agent_list", json!({"projectId": project})) {
+            self.pending.insert(
+                seq,
+                Pending::Agents {
+                    project: project.clone(),
+                },
+            );
+        }
+    }
+
+    pub fn detect_tasks(&mut self, ports: &mut impl Ports, project: &ProjectId) {
+        if let Ok(seq) = ports.invoke("detect_tasks", json!({"projectId": project})) {
+            self.pending.insert(
+                seq,
+                Pending::Tasks {
+                    project: project.clone(),
+                },
+            );
+        }
+    }
+
+    pub fn hooks_status(&mut self, ports: &mut impl Ports, project: &ProjectId, agent: &str) {
+        if let Ok(seq) = ports.invoke(
+            "agent_hooks_status",
+            json!({"projectId": project, "agentName": agent}),
+        ) {
+            self.pending.insert(
+                seq,
+                Pending::Hooks {
+                    project: project.clone(),
+                    agent: agent.to_owned(),
+                },
+            );
+        }
+    }
+
+    pub fn install_hooks(&mut self, ports: &mut impl Ports, project: &ProjectId, agent: &str) {
+        let _ = ports.invoke(
+            "agent_hooks_install",
+            json!({"projectId": project, "agentName": agent}),
+        );
+    }
+
+    pub fn uninstall_hooks(&mut self, ports: &mut impl Ports, project: &ProjectId, agent: &str) {
+        let _ = ports.invoke(
+            "agent_hooks_uninstall",
+            json!({"projectId": project, "agentName": agent}),
+        );
+    }
+
+    pub fn ide_get_status(&mut self, ports: &mut impl Ports) {
+        if let Ok(seq) = ports.invoke("ide_get_status", Value::Null) {
+            self.pending.insert(seq, Pending::IdeStatus);
+        }
+    }
+
+    pub fn set_selection(&mut self, ports: &mut impl Ports, input: IdeSelectionInput) {
+        let _ = ports.invoke("ide_set_selection", json!({"input": input}));
+    }
+
+    pub fn clear_selection(&mut self, ports: &mut impl Ports, owner: &str) {
+        let _ = ports.invoke("ide_clear_selection", json!({"owner": owner}));
+    }
+
+    pub fn publish_diagnostics(
+        &mut self,
+        ports: &mut impl Ports,
+        project: &ProjectId,
+        items: &[IdeDiagnostic],
+    ) {
+        let _ = ports.invoke(
+            "ide_publish_diagnostics",
+            json!({"projectId": project, "items": items}),
+        );
+    }
+
+    pub fn resolve_diff(
+        &mut self,
+        ports: &mut impl Ports,
+        request_id: &str,
+        outcome: IdeDiffOutcome,
+        content: Option<&str>,
+    ) {
+        let _ = ports.invoke(
+            "ide_resolve_diff",
+            json!({"requestId": request_id, "outcome": outcome, "content": content}),
+        );
+    }
+
+    pub fn resolve_save(&mut self, ports: &mut impl Ports, request_id: &str, saved: bool) {
+        let _ = ports.invoke(
+            "ide_resolve_save",
+            json!({"requestId": request_id, "saved": saved}),
+        );
+    }
+
+    pub fn notify_at_mention(
+        &mut self,
+        ports: &mut impl Ports,
+        path: &str,
+        line_start: u32,
+        line_end: u32,
+    ) {
+        let _ = ports.invoke(
+            "ide_notify_at_mention",
+            json!({"path": path, "lineStart": line_start, "lineEnd": line_end}),
+        );
     }
 
     pub fn poll(&mut self, ports: &mut impl Ports) {
@@ -437,6 +657,13 @@ impl State {
     #[cfg(test)]
     fn session(&self, tab: &str) -> Option<&Session> {
         self.sessions.get(tab)
+    }
+}
+
+fn push_event(events: &mut Vec<(String, Value)>, name: &str, value: Value) {
+    events.push((name.to_owned(), value));
+    if events.len() > EVENT_RING {
+        events.remove(0);
     }
 }
 
@@ -741,5 +968,126 @@ mod tests {
             json!("term-7")
         );
         assert!(state.session("tab-1").is_none());
+    }
+
+    #[test]
+    fn ide_명령은_원본_인자_모양으로_보낸다() {
+        let mut state = State::default();
+        let mut ports = FakePorts::default();
+        let project = ProjectId::new();
+        state.ide_get_status(&mut ports);
+        assert!(ports.call("ide_get_status").is_some());
+        state.set_selection(
+            &mut ports,
+            IdeSelectionInput {
+                owner: "remote".into(),
+                project_id: project.clone(),
+                path: "/repo/a.rs".into(),
+                text: "abc".into(),
+                start_line: 1,
+                start_character: 2,
+                end_line: 3,
+                end_character: 4,
+                is_empty: false,
+            },
+        );
+        let selection = ports.call("ide_set_selection").expect("selection");
+        assert_eq!(selection["input"]["owner"], json!("remote"));
+        assert_eq!(selection["input"]["projectId"], json!(project));
+        assert_eq!(selection["input"]["path"], json!("/repo/a.rs"));
+        state.publish_diagnostics(
+            &mut ports,
+            &project,
+            &[IdeDiagnostic {
+                path: "/repo/a.rs".into(),
+                severity: taide_model::ide::IdeDiagnosticSeverity::Error,
+                start_line: 1,
+                start_character: 0,
+                end_line: 1,
+                end_character: 2,
+                message: "bad".into(),
+                source: None,
+            }],
+        );
+        let diagnostics = ports.call("ide_publish_diagnostics").expect("diagnostics");
+        assert_eq!(diagnostics["projectId"], json!(project));
+        assert_eq!(diagnostics["items"][0]["severity"], json!("error"));
+        state.resolve_diff(&mut ports, "r1", IdeDiffOutcome::Saved, Some("new"));
+        assert_eq!(
+            ports.call("ide_resolve_diff").unwrap()["outcome"],
+            json!("saved")
+        );
+        state.resolve_save(&mut ports, "r2", true);
+        assert_eq!(
+            ports.call("ide_resolve_save").unwrap()["saved"],
+            json!(true)
+        );
+        state.notify_at_mention(&mut ports, "/repo/a.rs", 3, 4);
+        assert_eq!(
+            ports.call("ide_notify_at_mention").unwrap()["lineStart"],
+            json!(3)
+        );
+        state.clear_selection(&mut ports, "remote");
+        assert_eq!(
+            ports.call("ide_clear_selection").unwrap()["owner"],
+            json!("remote")
+        );
+    }
+
+    #[test]
+    fn agent_state_changed_이벤트는_프로젝트_배지로_반영된다() {
+        let mut state = State::default();
+        let project = ProjectId::new();
+        state.event(
+            "agent:state-changed",
+            &json!({
+                "projectId": project,
+                "agents": [{
+                    "sessionId": "term-1",
+                    "name": "claude",
+                    "pid": 7,
+                    "activity": "awaitingInput",
+                    "blockedReason": "permission"
+                }]
+            })
+            .to_string(),
+        );
+        let agents = state.agents(&project);
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].name, "claude");
+        assert_eq!(
+            agents[0].activity,
+            taide_model::agent::AgentActivity::AwaitingInput
+        );
+        assert_eq!(
+            agents[0].blocked_reason,
+            Some(taide_model::agent::BlockedReason::Permission)
+        );
+    }
+
+    #[test]
+    fn detect_tasks와_hook은_project_id와_agent_name으로_호출한다() {
+        let mut state = State::default();
+        let mut ports = FakePorts::default();
+        let project = ProjectId::new();
+        state.detect_tasks(&mut ports, &project);
+        assert_eq!(
+            ports.call("detect_tasks").unwrap()["projectId"],
+            json!(project)
+        );
+        state.hooks_status(&mut ports, &project, "claude");
+        let status = ports.call("agent_hooks_status").expect("hooks status");
+        assert_eq!(status["projectId"], json!(project));
+        assert_eq!(status["agentName"], json!("claude"));
+        state.install_hooks(&mut ports, &project, "claude");
+        assert_eq!(
+            ports.call("agent_hooks_install").unwrap()["agentName"],
+            json!("claude")
+        );
+        state.uninstall_hooks(&mut ports, &project, "claude");
+        assert_eq!(
+            ports.call("agent_hooks_uninstall").unwrap()["projectId"],
+            json!(project)
+        );
     }
 }

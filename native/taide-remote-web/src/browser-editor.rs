@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use egui::Ui;
+use taide_model::agent::DetectedAgent;
 use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::{Tab, TabKind};
@@ -1347,6 +1348,22 @@ impl BrowserEditor {
                     self.settings_views
                         .reconnect_snippets(taide_native_ui::toast::Instant::now());
                     self.terminals.reconnect(&mut self.workbench);
+                    let projects: Vec<ProjectId> = self
+                        .workbench
+                        .snapshot()
+                        .map(|snapshot| {
+                            snapshot
+                                .projects
+                                .iter()
+                                .map(|project| project.id.clone())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    for project in projects {
+                        self.terminals.refresh_agents(&mut self.workbench, &project);
+                        self.terminals.detect_tasks(&mut self.workbench, &project);
+                    }
+                    self.terminals.ide_get_status(&mut self.workbench);
                 }
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.settings_views.disconnect_snippets();
@@ -1405,6 +1422,7 @@ impl BrowserEditor {
                 BrowserEvent::Frame(Delivery::Event { event, payload }) => {
                     self.files.event(event, payload);
                     self.mirrors.event(event);
+                    self.terminals.event(event, payload);
                     if event == "theme:changed" || event == "locale:changed" {
                         self.settings_views.invalidate_catalog();
                     }
@@ -1533,6 +1551,10 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
 
     fn open_keybindings(&mut self, context: &egui::Context) -> bool {
         self.open_keybindings(context).is_ok()
+    }
+
+    fn project_agents(&self, project: &ProjectId) -> Vec<DetectedAgent> {
+        self.terminals.agents(project)
     }
 
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool {

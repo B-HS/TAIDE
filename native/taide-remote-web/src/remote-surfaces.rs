@@ -1,11 +1,13 @@
 use egui::{Color32, Context, Rect, Ui};
 use serde_json::{Value, json};
+use taide_model::agent::DetectedAgent;
 use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
 use taide_native_ui::presentation;
+use taide_native_ui::project_rail::{agent_status_label_key, top_priority_agent};
 use taide_native_ui::shell::{ExplorerMount, ShellSurfaces};
 use taide_native_ui::snapshot::ShellSnapshot;
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
@@ -44,6 +46,9 @@ pub trait RemoteActions {
     fn toast_info(&mut self, message: String);
     fn open_keybindings(&mut self, context: &Context) -> bool;
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool;
+    fn project_agents(&self, _: &ProjectId) -> Vec<DetectedAgent> {
+        Vec::new()
+    }
 }
 
 #[derive(Default)]
@@ -265,7 +270,18 @@ impl ShellSurfaces for RemoteSurfaces<'_> {
 
     type StatusOutput = ();
 
-    fn status_bar(&self, _: &mut Ui, _: Option<&ProjectId>, _: &mut Self::StatusOutput) {}
+    fn status_bar(&self, ui: &mut Ui, project: Option<&ProjectId>, _: &mut Self::StatusOutput) {
+        let Some(project) = project else {
+            return;
+        };
+        let agents = self.actions.project_agents(project);
+        if let Some(agent) = top_priority_agent(&agents) {
+            ui.label(
+                self.strings
+                    .text(agent_status_label_key(agent.activity, agent.blocked_reason)),
+            );
+        }
+    }
 
     fn apply_status_bar(&mut self, _: Self::StatusOutput) {}
 }
@@ -330,6 +346,10 @@ impl GitSurfaces for RemoteSurfaces<'_> {
     }
 }
 
-impl TerminalAgentSurfaces for RemoteSurfaces<'_> {}
+impl TerminalAgentSurfaces for RemoteSurfaces<'_> {
+    fn project_agents(&self, project: &ProjectId) -> Vec<DetectedAgent> {
+        self.actions.project_agents(project)
+    }
+}
 
 impl PreviewSurfaces for RemoteSurfaces<'_> {}
