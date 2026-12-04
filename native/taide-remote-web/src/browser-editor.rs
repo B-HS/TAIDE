@@ -77,8 +77,13 @@ pub struct BrowserEditor {
     token_cache: HashMap<TabId, TokenSlot>,
     ai: AiState,
     lsp: LspState,
-    lsp_keys: HashMap<TabId, String>,
+    lsp_tabs: HashMap<TabId, LspTab>,
     lsp_spawns: BTreeMap<u32, String>,
+}
+
+struct LspTab {
+    key: String,
+    document: DocumentId,
 }
 
 struct TokenSlot {
@@ -142,7 +147,7 @@ impl BrowserEditor {
             token_cache: HashMap::new(),
             ai: AiState::default(),
             lsp: LspState::default(),
-            lsp_keys: HashMap::new(),
+            lsp_tabs: HashMap::new(),
             lsp_spawns: BTreeMap::new(),
         })
     }
@@ -1019,11 +1024,21 @@ impl BrowserEditor {
             return;
         };
         let lsp_key = LspState::key(project, server);
-        if self.lsp_keys.get(tab) == Some(&lsp_key) {
-            if let Some(call) = self.lsp.open_document(&lsp_key, document) {
+        if let Some(current) = self.lsp_tabs.get(tab)
+            && current.key == lsp_key
+            && current.document == document.id
+        {
+            if let Some(call) = self
+                .lsp
+                .open_document(&lsp_key, document)
+                .or_else(|| self.lsp.change_document(&lsp_key, document))
+            {
                 let _ = self.workbench.invoke(call.command, call.args);
             }
             return;
+        }
+        if self.lsp_tabs.contains_key(tab) {
+            self.close_lsp_tab(tab);
         }
         if self.lsp.channel(&lsp_key).is_none() {
             let Some(subscription) = self.workbench.shell_mut().open_channel() else {
@@ -1044,7 +1059,64 @@ impl BrowserEditor {
                 }
             }
         }
-        self.lsp_keys.insert(tab.clone(), lsp_key);
+        self.lsp_tabs.insert(
+            tab.clone(),
+            LspTab {
+                key: lsp_key,
+                document: document.id,
+            },
+        );
+    }
+
+    fn close_lsp_tab(&mut self, tab: &TabId) {
+        let Some(closed) = self.lsp_tabs.remove(tab) else {
+            return;
+        };
+        let mut calls = Vec::new();
+        let document_shared = self
+            .lsp_tabs
+            .values()
+            .any(|open| open.key == closed.key && open.document == closed.document);
+        if !document_shared
+            && let Some(call) = self.lsp.close_document(&closed.key, closed.document)
+        {
+            calls.push(call);
+        }
+        let session_shared = self.lsp_tabs.values().any(|open| open.key == closed.key);
+        if !session_shared {
+            calls.extend(self.lsp.stop_session(&closed.key));
+            self.lsp_spawns.retain(|_, key| key != &closed.key);
+        }
+        for call in calls {
+            let _ = self.workbench.invoke(call.command, call.args);
+        }
+    }
+
+    fn reconcile_lsp_tabs(&mut self) {
+        if self.lsp_tabs.is_empty() {
+            return;
+        }
+        let Some(snapshot) = self.workbench.snapshot() else {
+            return;
+        };
+        let mut active = HashSet::new();
+        for layout in snapshot.layouts.values() {
+            let mut tabs = Vec::new();
+            collect_tabs(&layout.root, &mut tabs);
+            for window in &layout.auxiliary_windows {
+                collect_tabs(&window.root, &mut tabs);
+            }
+            active.extend(tabs.into_iter().map(|tab| tab.id.clone()));
+        }
+        let closed = self
+            .lsp_tabs
+            .keys()
+            .filter(|tab| !active.contains(*tab))
+            .cloned()
+            .collect::<Vec<_>>();
+        for tab in closed {
+            self.close_lsp_tab(&tab);
+        }
     }
 
     fn flush_lsp_channels(&mut self) {
@@ -1063,7 +1135,13 @@ impl BrowserEditor {
                         }
                     }
                     ChannelEvent::End { .. } => {
-                        self.lsp_keys.retain(|_, value| value != &key);
+                        self.lsp_tabs.retain(|_, entry| entry.key != key);
+                        if self.lsp_tabs.values().any(|entry| entry.key == key) {
+                            continue;
+                        }
+                        for call in self.lsp.stop_session(&key) {
+                            let _ = self.workbench.invoke(call.command, call.args);
+                        }
                     }
                     _ => {}
                 }
@@ -1490,7 +1568,7 @@ impl BrowserEditor {
                 .snapshot(document)
                 .map_err(EditorBrowserError::Editor)?;
             self.ensure_tokens(&key.tab, &snapshot, &theme);
-            if let Some(lsp_key) = self.lsp_keys.get(&key.tab).cloned()
+            if let Some(lsp_key) = self.lsp_tabs.get(&key.tab).map(|entry| entry.key.clone())
                 && let Some(markers) = self.lsp.diagnostics(&lsp_key, &snapshot)
             {
                 editor_presentation.options.diagnostics = Some(markers);
@@ -1656,8 +1734,10 @@ impl BrowserEditor {
                     self.settings_views.disconnect_snippets();
                     self.forbidden_responses.clear();
                     self.untitled_writes.clear();
-                    self.lsp.detach_connections();
-                    self.lsp_keys.clear();
+                    for call in self.lsp.stop_calls() {
+                        let _ = self.workbench.invoke(call.command, call.args);
+                    }
+                    self.lsp_tabs.clear();
                     self.lsp_spawns.clear();
                     self.app_files.disconnected();
                     self.files.disconnected();
@@ -1785,6 +1865,7 @@ impl BrowserEditor {
                 .map(Feedback::Ipc),
         );
         self.reconcile_mirror_scopes();
+        self.reconcile_lsp_tabs();
         if let Some(snapshot) = self.workbench.snapshot() {
             self.mirrors.reconcile_layouts(&snapshot.layouts);
         }
@@ -1924,7 +2005,19 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                         .restore_view_state(view, tab.view_state.as_deref());
                 }
                 match self.show_file(ui, &key, false) {
-                    Ok(_) => {
+                    Ok(output) => {
+                        if output.as_ref().is_some_and(|output| output.changed)
+                            && let Some(view) = self.files.view(&key)
+                            && let Some(document) = self
+                                .files
+                                .store()
+                                .views()
+                                .get(view)
+                                .map(|view| view.document)
+                            && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+                        {
+                            self.ensure_lsp(project, &tab.id, &snapshot, &project_ref.root);
+                        }
                         if let Some(view) = self.files.view(&key) {
                             self.persist_view_state(&tab.id, view);
                         }

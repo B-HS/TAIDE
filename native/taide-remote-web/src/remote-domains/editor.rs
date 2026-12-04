@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use egui::{Context, Event, Key, Ui};
@@ -115,6 +115,12 @@ const AI_COMPLETION_BYTES: usize = 32 * 1024;
 const AI_OWNER: &str = "remote";
 const LSP_OWNER: &str = "remote";
 
+struct OpenDocument {
+    uri: String,
+    version: u64,
+    revision: u64,
+}
+
 struct LspSession {
     project: ProjectId,
     server: String,
@@ -123,7 +129,7 @@ struct LspSession {
     channel_argument: String,
     session_id: Option<String>,
     initialized: bool,
-    opened: BTreeSet<DocumentId>,
+    opened: BTreeMap<DocumentId, OpenDocument>,
     diagnostics: HashMap<String, Vec<Value>>,
 }
 
@@ -184,7 +190,7 @@ impl LspState {
                 channel_argument,
                 session_id: None,
                 initialized: false,
-                opened: BTreeSet::new(),
+                opened: BTreeMap::new(),
                 diagnostics: HashMap::new(),
             },
         );
@@ -264,10 +270,41 @@ impl LspState {
 
     pub fn open_document(&mut self, key: &str, document: &DocumentSnapshot) -> Option<Call> {
         let session = self.sessions.get_mut(key)?;
-        if !session.initialized || !session.opened.insert(document.id) {
+        if !session.initialized || session.opened.contains_key(&document.id) {
             return None;
         }
-        did_open_call(session, document)
+        let uri = document_uri(document)?;
+        let call = did_open_call(session, document, &uri)?;
+        session.opened.insert(
+            document.id,
+            OpenDocument {
+                uri,
+                version: 1,
+                revision: document.revision,
+            },
+        );
+        Some(call)
+    }
+
+    pub fn change_document(&mut self, key: &str, document: &DocumentSnapshot) -> Option<Call> {
+        let session = self.sessions.get_mut(key)?;
+        let open = session.opened.get_mut(&document.id)?;
+        if open.revision == document.revision {
+            return None;
+        }
+        open.version = open.version.saturating_add(1);
+        open.revision = document.revision;
+        let version = open.version;
+        let uri = open.uri.clone();
+        let session_id = session.session_id.clone()?;
+        Some(did_change_call(&session_id, &uri, version, document))
+    }
+
+    pub fn close_document(&mut self, key: &str, document: DocumentId) -> Option<Call> {
+        let session = self.sessions.get_mut(key)?;
+        let open = session.opened.remove(&document)?;
+        let session_id = session.session_id.clone()?;
+        Some(did_close_call(&session_id, &open.uri))
     }
 
     pub fn diagnostics(&self, key: &str, document: &DocumentSnapshot) -> Option<Arc<MarkerSet>> {
@@ -329,25 +366,24 @@ impl LspState {
     }
 
     pub fn stop_calls(&mut self) -> Vec<Call> {
+        let keys = self.sessions.keys().cloned().collect::<Vec<_>>();
         let mut calls = Vec::new();
-        for session in self.sessions.values_mut() {
-            if let Some(session_id) = session.session_id.take() {
-                calls.push(Call {
-                    command: "lsp_stop",
-                    args: json!({
-                        "sessionId": session_id,
-                        "root": session.root,
-                        "owner": LSP_OWNER,
-                    }),
-                });
-            }
-            session.initialized = false;
-            session.opened.clear();
-            session.diagnostics.clear();
+        for key in keys {
+            calls.extend(self.stop_session(&key));
         }
         self.desired.clear();
-        self.sessions.clear();
         calls
+    }
+
+    pub fn stop_session(&mut self, key: &str) -> Vec<Call> {
+        let Some(session) = self.sessions.remove(key) else {
+            return Vec::new();
+        };
+        self.desired.remove(key);
+        let Some(session_id) = session.session_id else {
+            return Vec::new();
+        };
+        vec![stop_call(&session_id, &session.root)]
     }
 
     pub fn desired_sessions(&self) -> Vec<(ProjectId, String, String)> {
@@ -368,9 +404,8 @@ impl LspState {
     }
 }
 
-fn did_open_call(session: &LspSession, document: &DocumentSnapshot) -> Option<Call> {
+fn did_open_call(session: &LspSession, document: &DocumentSnapshot, uri: &str) -> Option<Call> {
     let session_id = session.session_id.clone()?;
-    let uri = document_uri(document)?;
     Some(lsp_send_call(
         &session_id,
         json!({
@@ -380,12 +415,55 @@ fn did_open_call(session: &LspSession, document: &DocumentSnapshot) -> Option<Ca
                 "textDocument": {
                     "uri": uri,
                     "languageId": document.metadata.language_id,
-                    "version": document.revision,
+                    "version": 1,
                     "text": document.rope.to_string(),
                 }
             }
         }),
     ))
+}
+
+fn did_change_call(session_id: &str, uri: &str, version: u64, document: &DocumentSnapshot) -> Call {
+    lsp_send_call(
+        session_id,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didChange",
+            "params": {
+                "textDocument": {
+                    "uri": uri,
+                    "version": version,
+                },
+                "contentChanges": [{"text": document.rope.to_string()}],
+            }
+        }),
+    )
+}
+
+fn did_close_call(session_id: &str, uri: &str) -> Call {
+    lsp_send_call(
+        session_id,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": {
+                "textDocument": {
+                    "uri": uri,
+                }
+            }
+        }),
+    )
+}
+
+fn stop_call(session_id: &str, root: &str) -> Call {
+    Call {
+        command: "lsp_stop",
+        args: json!({
+            "sessionId": session_id,
+            "root": root,
+            "owner": LSP_OWNER,
+        }),
+    }
 }
 
 fn lsp_send_call(session_id: &str, message: Value) -> Call {
