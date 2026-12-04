@@ -277,12 +277,18 @@ async fn 공개_manifest는_상한과_anchor를_검사하고_고정된_자산만
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[header::CONTENT_TYPE], mime);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        assert!(
-            response.headers()[header::CONTENT_SECURITY_POLICY]
-                .to_str()
-                .unwrap()
-                .contains("script-src 'self'")
-        );
+        let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        let script_src = csp
+            .split(';')
+            .map(str::trim)
+            .find(|directive| directive.starts_with("script-src"))
+            .expect("script-src directive");
+        assert!(script_src.starts_with("script-src 'self'"));
+        assert!(script_src.contains("'wasm-unsafe-eval'"));
+        assert!(!script_src.contains("'unsafe-eval'"));
+        assert!(!script_src.contains("'unsafe-inline'"));
         assert_eq!(
             response
                 .into_body()
