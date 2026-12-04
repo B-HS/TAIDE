@@ -208,7 +208,7 @@ gate-b4는 2026-12-04에 마감했습니다. lane `61e9343d`, 병합 `2143e41a`,
 - `/usr/local/bin/taide`는 지금 설치된 Tauri 앱(`/Applications/TAIDE.app`)의 CLI를 가리키는 symlink입니다.
 - 주간 한도(관측, 2026-12-04 00:30경): 작업자 실행이 "weekly limit, resets Dec 8 at 10am (Asia/Seoul)"로 거절됐습니다. 5시간 한도와 달리 workflow가 기다렸다 다시 돌지 않고 남은 단계를 실패로 끝냅니다. 재설정 뒤 `resumeFromRunId`로 다시 실행해야 합니다.
 - 사용 한도(관측): lane 4개를 동시에 약 4시간 돌리면 5시간 한도에 닿았고, 풀릴 때까지 3~4시간 멈췄습니다. Workflow 도구로 실행한 lane은 한도가 풀리면 중단된 단계부터 스스로 다시 실행됐습니다(2026-12-03에 세 번).
-- CI: `.github/workflows/ci.yml`은 `dev`·`main` push와 pull request에서만 돕니다. `to_rust_native` push에는 걸리지 않습니다. job `native`의 첫 실행 결과는 아직 없습니다.
+- CI: `.github/workflows/ci.yml`에 `to_rust_native` push와 `workflow_dispatch`를 추가했습니다(`072a3010`). job `native`가 `workflow_dispatch` run 47314871119로 실행 중입니다(2026-12-04 10:19 UTC 시작). 게이트 스크립트는 G1에 맞춰 terminal `--workspace`·shared `-p taide-model`로 갱신했습니다(`a9f490ad`).
 - 모델 가용성(2026-12-04): Anthropic 크레딧 소진으로 Opus/Sonnet 작업자 실행이 실패했습니다. 사용자 지시로 이후 모든 작업자 구현·수정·리뷰 모델은 `ollama-cloud/deepseek-v4.1-flash:1017#max`만 사용합니다. 리뷰는 같은 모델의 새 세션으로 하고, 다른 모델로 자동 전환하지 않습니다(`docs/acknowledge/2026-12-04-native-model-selection.md`).
 
 ## 8. 다음 세션 TODO (우선순위 순)
