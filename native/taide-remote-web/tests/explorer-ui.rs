@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use egui::{Context, Ui};
 use serde_json::{Value, json};
@@ -7,6 +7,11 @@ use taide_model::ids::{PaneId, ProjectId, ShellSlotId, TabId};
 use taide_model::layout::{LAYOUT_SCHEMA_VERSION, PaneNode, ProjectLayout, Tab, TabKind};
 use taide_model::project::{
     ProjectDisplay, ProjectRef, SessionShellState, ShellSlotTree, WindowChrome,
+};
+use taide_model::tree::TreeEntryKind;
+use taide_native_ui::delete_dialog::Request as DeleteRequest;
+use taide_native_ui::explorer::{
+    ClipboardEntry, ClipboardMode, CreateRequest, PasteRequest, RenameRequest,
 };
 use taide_native_ui::shell::ExplorerMount;
 use taide_native_ui::snapshot::ShellSnapshot;
@@ -207,5 +212,123 @@ fn fs_changed는_해당_프로젝트_페이지를_무효화하고_rows를_다시
     assert_eq!(
         calls[0].1.args,
         json!({"projectId": PROJECT, "offset": 0, "limit": null})
+    );
+}
+
+#[test]
+fn delete_확정은_file_delete와_deleted_path_change를_보낸다() {
+    let project = project();
+    let key = MountKey::new(&project, ExplorerMount::Slot(&slot()));
+    let request = DeleteRequest {
+        project: project.clone(),
+        path: "/synthetic/a.rs".into(),
+        name: "a.rs".into(),
+    };
+    let call = Request::Delete {
+        key: key.clone(),
+        request: request.clone(),
+    }
+    .call();
+    assert_eq!(call.command, "file_delete");
+    assert_eq!(call.args, json!({"path": "/synthetic/a.rs"}));
+
+    let mut ui = ExplorerUi::default();
+    ui.sent_delete(1, request);
+    assert!(ui.response(1, &Ok(ResponsePayload::Json(json!({})))));
+    let follow = ui.take_follow_ups();
+    assert_eq!(follow.len(), 1);
+    let change = follow[0].call();
+    assert_eq!(change.command, "layout_apply_path_change");
+    assert_eq!(
+        change.args,
+        json!({
+            "projectId": PROJECT,
+            "change": {"kind": "deleted", "path": "/synthetic/a.rs"},
+        })
+    );
+}
+
+#[test]
+fn create는_file_create_is_dir_인자를_보낸다() {
+    let project = project();
+    let key = MountKey::new(&project, ExplorerMount::Slot(&slot()));
+    let request = CreateRequest {
+        token: 1,
+        mount: None,
+        path: "/synthetic/new.rs".into(),
+        parent: "/synthetic".into(),
+        kind: TreeEntryKind::File,
+    };
+    let call = Request::Create { key, request }.call();
+    assert_eq!(call.command, "file_create");
+    assert_eq!(
+        call.args,
+        json!({"path": "/synthetic/new.rs", "isDir": false})
+    );
+}
+
+#[test]
+fn rename은_file_rename과_renamed_path_change_인자를_보낸다() {
+    let project = project();
+    let key = MountKey::new(&project, ExplorerMount::Slot(&slot()));
+    let request = RenameRequest {
+        token: 1,
+        mount: None,
+        from: "/synthetic/old.rs".into(),
+        to: "/synthetic/new.rs".into(),
+    };
+    let call = Request::Rename {
+        key: key.clone(),
+        request: request.clone(),
+    }
+    .call();
+    assert_eq!(call.command, "file_rename");
+    assert_eq!(
+        call.args,
+        json!({"from": "/synthetic/old.rs", "to": "/synthetic/new.rs"})
+    );
+
+    let mut ui = ExplorerUi::default();
+    ui.sent(2, Request::Rename { key, request });
+    assert!(ui.response(2, &Ok(ResponsePayload::Json(json!({})))));
+    let follow = ui.take_follow_ups();
+    assert_eq!(follow.len(), 2);
+    let change = follow[0].call();
+    assert_eq!(change.command, "layout_apply_path_change");
+    assert_eq!(
+        change.args,
+        json!({
+            "projectId": PROJECT,
+            "change": {"kind": "renamed", "from": "/synthetic/old.rs", "to": "/synthetic/new.rs"},
+        })
+    );
+    let refresh = follow[1].call();
+    assert_eq!(refresh.command, "tree_refresh");
+    assert_eq!(
+        refresh.args,
+        json!({"projectId": PROJECT, "dir": "/synthetic"})
+    );
+}
+
+#[test]
+fn paste는_충돌_이름을_붙인_file_copy_인자를_보낸다() {
+    let project = project();
+    let key = MountKey::new(&project, ExplorerMount::Slot(&slot()));
+    let request = PasteRequest {
+        token: 1,
+        entry: ClipboardEntry {
+            mode: ClipboardMode::Copy,
+            path: "/synthetic/main.rs".into(),
+            kind: TreeEntryKind::File,
+        },
+        target: "/synthetic".into(),
+        sibling_names: BTreeSet::from(["main.rs".into()]),
+        conflict_suffix: "copy".into(),
+    };
+    let call = Request::Paste { key, request }.call();
+    assert_eq!(call.command, "file_copy");
+    assert_eq!(
+        call.args,
+        json!({"from": "/synthetic/main.rs", "to": "/synthetic/main copy.rs"})
     );
 }
