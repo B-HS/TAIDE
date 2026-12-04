@@ -31,6 +31,7 @@ taide-remote-wire = { path = "../../crates/taide-remote-wire" }
 taide-model = { path = "../../crates/taide-model" }
 taide-native-ui = { path = "../taide-native-ui", default-features = false }
 taide-native-editor = { path = "../taide-native-editor" }
+taide-native-syntax = { path = "../taide-native-syntax" }
 egui = "=0.36.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -8,7 +8,8 @@ use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::layout::{PaneNode, Tab, TabKind};
 use taide_model::project::ProjectRef;
-use taide_native_editor::document::{DiskChoice, DocumentId, EditorError};
+use taide_model::theme::ResolvedTheme;
+use taide_native_editor::document::{DiskChoice, DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::indent::{IndentOptions, resolve};
 use taide_native_editor::save_cleanup::CleanupFlags;
 use taide_native_editor::store::EditorLimits;
@@ -26,6 +27,7 @@ use crate::mirror_writes::{
     MirrorWrites,
 };
 use crate::mirrors::{MirrorState, UntitledMirror, is_within_root};
+use crate::remote_editor::HighlightedDocument;
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
 const FORBIDDEN_TOAST_COMMANDS: [&str; 3] = [
@@ -71,6 +73,15 @@ pub struct BrowserEditor {
     view_state_restored: BTreeSet<TabId>,
     pruned_mirror_projects: BTreeSet<ProjectId>,
     untitled_writes: BTreeMap<u32, (ProjectId, TabId, String, u64)>,
+    token_cache: HashMap<TabId, TokenSlot>,
+}
+
+struct TokenSlot {
+    document: DocumentId,
+    revision: u64,
+    language: String,
+    theme: ResolvedTheme,
+    highlighted: Option<HighlightedDocument>,
 }
 
 enum Feedback {
@@ -123,6 +134,7 @@ impl BrowserEditor {
             view_state_restored: BTreeSet::new(),
             pruned_mirror_projects: BTreeSet::new(),
             untitled_writes: BTreeMap::new(),
+            token_cache: HashMap::new(),
         })
     }
 
@@ -774,6 +786,9 @@ impl BrowserEditor {
     pub fn unbind_file(&mut self, key: &ViewKey) -> Result<(), EditorBrowserError> {
         self.update_mirror_clock();
         self.collect_file_events();
+        self.token_cache.remove(&key.tab);
+        self.view_state_sent.remove(&key.tab);
+        self.view_state_restored.remove(&key.tab);
         if let Some(scope) = self.scopes.get(key) {
             self.mirror_writes.flush_key(
                 &MirrorKey {
@@ -959,6 +974,29 @@ impl BrowserEditor {
                 self.dirty.observe(view.key.tab.clone(), snapshot.dirty);
             }
         }
+    }
+
+    fn ensure_tokens(&mut self, tab: &TabId, document: &DocumentSnapshot, theme: &ResolvedTheme) {
+        let needs = self.token_cache.get(tab).is_none_or(|slot| {
+            slot.document != document.id
+                || slot.revision != document.revision
+                || slot.language != document.metadata.language_id
+                || &slot.theme != theme
+        });
+        if !needs {
+            return;
+        }
+        let highlighted = HighlightedDocument::build(document, theme);
+        self.token_cache.insert(
+            tab.clone(),
+            TokenSlot {
+                document: document.id,
+                revision: document.revision,
+                language: document.metadata.language_id.clone(),
+                theme: theme.clone(),
+                highlighted,
+            },
+        );
     }
 
     fn persist_view_state(&mut self, tab: &TabId, view: ViewId) {
@@ -1330,46 +1368,50 @@ impl BrowserEditor {
         key: &ViewKey,
         request_focus: bool,
     ) -> Result<Option<EditorOutput>, EditorBrowserError> {
-        let Some(settings) = self.workbench.shell().state().settings() else {
+        let Some(settings) = self.workbench.shell().state().settings().cloned() else {
             return Ok(None);
         };
-        let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()) else {
+        let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()).cloned() else {
             return Ok(None);
         };
         let editor_presentation =
-            taide_native_ui::presentation::editor_presentation_with_colors(theme, settings)
+            taide_native_ui::presentation::editor_presentation_with_colors(&theme, &settings)
                 .map_err(EditorBrowserError::Presentation)?;
-        let appearance = taide_native_ui::presentation::editor_appearance(theme, settings);
-        let banner = taide_native_ui::presentation::banner_appearance(theme)
+        let appearance = taide_native_ui::presentation::editor_appearance(&theme, &settings);
+        let banner = taide_native_ui::presentation::banner_appearance(&theme)
             .map_err(EditorBrowserError::Presentation)?;
         let editor = NativeEditor {
             appearance: appearance.map_err(EditorBrowserError::Presentation)?,
         };
-        let editor = match self.files.view(key) {
-            Some(view) => {
-                let document = self
-                    .files
-                    .store()
-                    .views()
-                    .get(view)
-                    .ok_or(EditorBrowserError::Editor(EditorError::NotFound))?
-                    .document;
-                let snapshot = self
-                    .files
-                    .store()
-                    .documents()
-                    .snapshot(document)
-                    .map_err(EditorBrowserError::Editor)?;
-                editor.with_indent(resolve(
-                    &snapshot.metadata.editor_config,
-                    IndentOptions {
-                        tab_size: settings.editor_tab_size,
-                        insert_spaces: settings.editor_insert_spaces,
-                    },
-                ))
-            }
-            None => editor,
+        let editor = if let Some(view) = self.files.view(key) {
+            let document = self
+                .files
+                .store()
+                .views()
+                .get(view)
+                .ok_or(EditorBrowserError::Editor(EditorError::NotFound))?
+                .document;
+            let snapshot = self
+                .files
+                .store()
+                .documents()
+                .snapshot(document)
+                .map_err(EditorBrowserError::Editor)?;
+            self.ensure_tokens(&key.tab, &snapshot, &theme);
+            editor.with_indent(resolve(
+                &snapshot.metadata.editor_config,
+                IndentOptions {
+                    tab_size: settings.editor_tab_size,
+                    insert_spaces: settings.editor_insert_spaces,
+                },
+            ))
+        } else {
+            editor
         };
+        let tokens = self
+            .token_cache
+            .get(&key.tab)
+            .and_then(|slot| slot.highlighted.as_ref());
         let presentation = self.workbench.presentation();
         let Some(locale) = presentation.locale() else {
             return Ok(None);
@@ -1381,6 +1423,7 @@ impl BrowserEditor {
                 FileSurface {
                     editor: &editor,
                     presentation: &editor_presentation,
+                    tokens,
                     locale,
                     banner: &banner,
                 },

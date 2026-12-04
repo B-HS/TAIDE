@@ -347,6 +347,7 @@ fn 원격_choice_flush_대기는_실제_입력을_잠그고_조회_저장_해제
                         FileSurface {
                             editor: &editor,
                             presentation: &EditorPresentation::default(),
+                            tokens: None,
                             locale: &locale,
                             banner: &banner
                         },
@@ -418,6 +419,7 @@ fn 원격_restore_notice는_성공한_저장뒤_같은_문서의_모든_view에�
                             FileSurface {
                                 editor: &editor,
                                 presentation: &EditorPresentation::default(),
+                                tokens: None,
                                 locale: &locale,
                                 banner: &banner,
                             },
@@ -671,6 +673,7 @@ fn 원격_file_surface는_실제_배너_click_잠금_loading_readonly_오류를_
                     FileSurface {
                         editor: &editor,
                         presentation: &EditorPresentation::default(),
+                        tokens: None,
                         locale: &locale,
                         banner: &banner,
                     },
@@ -897,7 +900,14 @@ fn 원격_파일은_서버_경로와_같은_core_view_renderer_및_마지막_해
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
         assert!(
             views
-                .show(ui, &editor, &EditorPresentation::default(), &first, true)
+                .show(
+                    ui,
+                    &editor,
+                    &EditorPresentation::default(),
+                    None,
+                    &first,
+                    true,
+                )
                 .unwrap()
                 .is_some()
         );

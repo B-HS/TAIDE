@@ -36,6 +36,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aho-corasick"
+version = "1.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -647,6 +656,29 @@ name = "fearless_simd"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
+
+[[package]]
+name = "ferriki-textmate"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a3d60dee1263bdb076f9ef5845a678c9fbe9c2e89038999ce841b9e6f498fe2"
+dependencies = [
+ "ferroni",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ferroni"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e4faf5f28f70bab2e92a8a60ec72d1a84e35c46ea984414ecf780f3884e8c4f"
+dependencies = [
+ "aho-corasick",
+ "bitflags 2.13.2",
+ "memchr",
+ "smallvec",
+]
 
 [[package]]
 name = "find-msvc-tools"
@@ -2035,6 +2067,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "regress"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32eef8b209c3c1c15dbad02c1f30f9539f00dc7253e0cbcdaae442a50a09d7c1"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2479,6 +2520,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "taide-native-syntax"
+version = "0.1.0"
+dependencies = [
+ "ferriki-textmate",
+ "ferroni",
+ "regress",
+ "serde",
+ "serde_json",
+ "taide-model",
+ "taide-native-editor",
+]
+
+[[package]]
 name = "taide-native-ui"
 version = "0.1.0"
 dependencies = [
@@ -2505,6 +2559,7 @@ dependencies = [
  "serde_json",
  "taide-model",
  "taide-native-editor",
+ "taide-native-syntax",
  "taide-native-ui",
  "taide-remote-wire",
  "wasm-bindgen",

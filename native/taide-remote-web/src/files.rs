@@ -18,6 +18,7 @@ use taide_native_ui::conflict_banner::{
 };
 use taide_native_ui::editor_surface::{EditorOutput, EditorPresentation, NativeEditor};
 
+use crate::remote_editor::HighlightedDocument;
 use crate::shell::{Call, Failure};
 use crate::{InvokeError, ResponsePayload};
 
@@ -83,6 +84,7 @@ impl ChoiceRequest {
 pub struct FileSurface<'a> {
     pub editor: &'a NativeEditor,
     pub presentation: &'a EditorPresentation,
+    pub tokens: Option<&'a HighlightedDocument>,
     pub locale: &'a ResolvedLocale,
     pub banner: &'a BannerAppearance,
 }
@@ -828,6 +830,7 @@ impl FileViews {
         ui: &mut Ui,
         editor: &NativeEditor,
         presentation: &EditorPresentation,
+        tokens: Option<&HighlightedDocument>,
         key: &ViewKey,
         request_focus: bool,
     ) -> Result<Option<EditorOutput>, FileFailure> {
@@ -845,9 +848,24 @@ impl FileViews {
             .views()
             .find(key)
             .ok_or(FileFailure::Editor(EditorError::NotFound))?;
-        let output = editor
-            .show_presented_with_save(ui, &mut self.store, view, request_focus, presentation)
-            .map_err(FileFailure::Editor)?;
+        let output = match tokens {
+            Some(tokens) => editor.show_tokenized_with_save(
+                ui,
+                &mut self.store,
+                view,
+                request_focus,
+                presentation,
+                |_| Some(tokens.frame()),
+            ),
+            None => editor.show_presented_with_save(
+                ui,
+                &mut self.store,
+                view,
+                request_focus,
+                presentation,
+            ),
+        }
+        .map_err(FileFailure::Editor)?;
         if output.changed {
             let document = self
                 .store
@@ -966,7 +984,14 @@ impl FileViews {
                 );
             }
             Ok(FileSurfaceOutput {
-                editor: self.show(ui, surface.editor, surface.presentation, key, request_focus)?,
+                editor: self.show(
+                    ui,
+                    surface.editor,
+                    surface.presentation,
+                    surface.tokens,
+                    key,
+                    request_focus,
+                )?,
                 banner,
             })
         })

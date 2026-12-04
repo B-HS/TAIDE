@@ -1663,6 +1663,39 @@ impl NativeEditor {
         Ok(output)
     }
 
+    /// Shows with `presentation`, the default save keymap and caller-provided syntax tokens.
+    pub fn show_tokenized_with_save<'tokens>(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request_focus: bool,
+        presentation: &EditorPresentation,
+        tokens: impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+    ) -> Result<EditorOutput, EditorError> {
+        let mut save_requested = false;
+        let mut output = self.show_tokenized(
+            ui,
+            store,
+            view,
+            EditorInput {
+                request_focus,
+                keymap: |_: &Ui, event: &Event, _: bool| {
+                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
+                        save_requested = true;
+                        return true;
+                    }
+                    false
+                },
+                route: |_: &Response| None,
+            },
+            presentation,
+            tokens,
+        )?;
+        output.save_requested = save_requested;
+        Ok(output)
+    }
+
     pub fn show_with_keymap(
         &self,
         ui: &mut Ui,
