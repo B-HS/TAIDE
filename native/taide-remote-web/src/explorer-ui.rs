@@ -3,8 +3,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use taide_model::ids::{ProjectId, ShellSlotId};
-use taide_model::tree::TreeRowPage;
-use taide_native_ui::explorer::{Appearance, Explorer};
+use taide_model::tree::{TreeEntryKind, TreeRowPage};
+use taide_native_ui::delete_dialog::{Confirmation, Request as DeleteRequest};
+use taide_native_ui::explorer::{
+    Appearance, CreateRequest, Explorer, PasteRequest, RenameRequest, unique_name,
+};
 use taide_native_ui::icons::glyphs::Icons;
 use taide_native_ui::shell::ExplorerMount;
 
@@ -73,6 +76,26 @@ pub enum Request {
         key: MountKey,
         path: String,
     },
+    Delete {
+        key: MountKey,
+        request: DeleteRequest,
+    },
+    Create {
+        key: MountKey,
+        request: CreateRequest,
+    },
+    Rename {
+        key: MountKey,
+        request: RenameRequest,
+    },
+    Paste {
+        key: MountKey,
+        request: PasteRequest,
+    },
+    LayoutChange {
+        project: ProjectId,
+        change: Value,
+    },
     Open {
         project: ProjectId,
         path: String,
@@ -100,6 +123,44 @@ impl Request {
             Self::Reveal { key, path } => Call {
                 command: "tree_reveal",
                 args: json!({"projectId": key.project(), "path": path}),
+            },
+            Self::Delete { key: _, request } => Call {
+                command: "file_delete",
+                args: json!({"path": request.path}),
+            },
+            Self::Create { key: _, request } => Call {
+                command: "file_create",
+                args: json!({
+                    "path": request.path,
+                    "isDir": request.kind == TreeEntryKind::Directory,
+                }),
+            },
+            Self::Rename { key: _, request } => Call {
+                command: "file_rename",
+                args: json!({"from": request.from, "to": request.to}),
+            },
+            Self::Paste { key: _, request } => {
+                let desired = request.entry.path.rsplit('/').next().unwrap_or_default();
+                let name = unique_name(
+                    desired,
+                    &request.sibling_names,
+                    &request.conflict_suffix,
+                    request.entry.kind,
+                );
+                let dir = request.target.strip_suffix('/').unwrap_or(&request.target);
+                let to = if dir.is_empty() {
+                    format!("/{name}")
+                } else {
+                    format!("{dir}/{name}")
+                };
+                Call {
+                    command: "file_copy",
+                    args: json!({"from": request.entry.path, "to": to}),
+                }
+            }
+            Self::LayoutChange { project, change } => Call {
+                command: "layout_apply_path_change",
+                args: json!({"projectId": project, "change": change}),
             },
             Self::Open {
                 project,
@@ -153,6 +214,22 @@ impl ExplorerFrame {
 
 enum Pending {
     Page(MountKey),
+    Delete {
+        project: ProjectId,
+        path: String,
+    },
+    Create {
+        key: MountKey,
+        request: CreateRequest,
+    },
+    Rename {
+        key: MountKey,
+        request: RenameRequest,
+    },
+    Paste {
+        key: MountKey,
+        request: PasteRequest,
+    },
 }
 
 #[derive(Default)]
@@ -160,6 +237,8 @@ pub struct ExplorerUi {
     slots: HashMap<MountKey, SlotState>,
     requested_rows: BTreeSet<MountKey>,
     pending: BTreeMap<u32, Pending>,
+    confirmation: Option<Confirmation>,
+    follow_ups: Vec<Request>,
     errors: Vec<String>,
 }
 
@@ -209,10 +288,52 @@ impl ExplorerUi {
             Request::Rows { key } | Request::Reveal { key, .. } => {
                 self.pending.insert(seq, Pending::Page(key));
             }
-            Request::Open { .. }
+            Request::Create { key, request } => {
+                self.pending.insert(seq, Pending::Create { key, request });
+            }
+            Request::Rename { key, request } => {
+                self.pending.insert(seq, Pending::Rename { key, request });
+            }
+            Request::Paste { key, request } => {
+                self.pending.insert(seq, Pending::Paste { key, request });
+            }
+            Request::Delete { .. }
+            | Request::LayoutChange { .. }
+            | Request::Open { .. }
             | Request::Toggle { .. }
             | Request::Refresh { .. }
             | Request::Collapse { .. } => {}
+        }
+    }
+
+    pub fn sent_delete(&mut self, seq: u32, request: DeleteRequest) {
+        self.pending.insert(
+            seq,
+            Pending::Delete {
+                project: request.project,
+                path: request.path,
+            },
+        );
+    }
+
+    pub fn request_delete(&mut self, request: DeleteRequest) {
+        self.confirmation = Some(Confirmation::new(request));
+    }
+
+    pub fn show_delete(
+        &mut self,
+        context: &egui::Context,
+        locale: &taide_model::locale::ResolvedLocale,
+    ) -> Option<DeleteRequest> {
+        let mut confirmation = self.confirmation.take()?;
+        let output = confirmation.show(context, locale);
+        match output.choice {
+            Some(true) => Some(confirmation.request.clone()),
+            Some(false) => None,
+            None => {
+                self.confirmation = Some(confirmation);
+                None
+            }
         }
     }
 
@@ -224,17 +345,72 @@ impl ExplorerUi {
     }
 
     pub fn response(&mut self, seq: u32, result: &Result<crate::ResponsePayload, Value>) -> bool {
-        let Some(Pending::Page(key)) = self.pending.remove(&seq) else {
+        let Some(pending) = self.pending.remove(&seq) else {
             return false;
         };
-        self.requested_rows.remove(&key);
-        if let Ok(crate::ResponsePayload::Json(value)) = result
-            && let Ok(page) = serde_json::from_value::<TreeRowPage>(value.clone())
-            && let Some(slot) = self.slots.get_mut(&key)
-        {
-            slot.page = Some(page);
+        let succeeded = matches!(result, Ok(crate::ResponsePayload::Json(_)));
+        match pending {
+            Pending::Page(key) => {
+                self.requested_rows.remove(&key);
+                if let Ok(crate::ResponsePayload::Json(value)) = result
+                    && let Ok(page) = serde_json::from_value::<TreeRowPage>(value.clone())
+                    && let Some(slot) = self.slots.get_mut(&key)
+                {
+                    slot.page = Some(page);
+                }
+            }
+            Pending::Delete { project, path } if succeeded => {
+                self.follow_ups.push(Request::LayoutChange {
+                    project,
+                    change: json!({"kind": "deleted", "path": path}),
+                });
+            }
+            Pending::Create { key, request } if succeeded => {
+                self.follow_ups.push(Request::Refresh {
+                    key: key.clone(),
+                    dir: request.parent.clone(),
+                });
+                if request.kind == TreeEntryKind::File {
+                    let title = request
+                        .path
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(request.path.as_str())
+                        .to_owned();
+                    self.follow_ups.push(Request::Open {
+                        project: key.project().clone(),
+                        path: request.path,
+                        title,
+                        preview: false,
+                    });
+                }
+            }
+            Pending::Rename { key, request } if succeeded => {
+                self.follow_ups.push(Request::LayoutChange {
+                    project: key.project().clone(),
+                    change: json!({"kind": "renamed", "from": request.from, "to": request.to}),
+                });
+                self.follow_ups.push(Request::Refresh {
+                    key,
+                    dir: taide_native_ui::explorer::parent_dir(&request.from).into(),
+                });
+            }
+            Pending::Paste { key, request } if succeeded => {
+                self.follow_ups.push(Request::Refresh {
+                    key,
+                    dir: request.target,
+                });
+            }
+            Pending::Delete { .. }
+            | Pending::Create { .. }
+            | Pending::Rename { .. }
+            | Pending::Paste { .. } => {}
         }
         true
+    }
+
+    pub fn take_follow_ups(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.follow_ups)
     }
 
     pub fn invalidate_project(&mut self, project: &ProjectId) -> Vec<(MountKey, Call)> {
@@ -252,6 +428,10 @@ impl ExplorerUi {
         }
         self.pending.retain(|_, pending| match pending {
             Pending::Page(key) => !keys.contains(key),
+            Pending::Delete { .. }
+            | Pending::Create { .. }
+            | Pending::Rename { .. }
+            | Pending::Paste { .. } => true,
         });
         keys.into_iter()
             .map(|key| (key.clone(), rows_call(&key)))
@@ -271,6 +451,8 @@ impl ExplorerUi {
     pub fn disconnected(&mut self) {
         self.requested_rows.clear();
         self.pending.clear();
+        self.confirmation = None;
+        self.follow_ups.clear();
     }
 
     pub fn take_errors(&mut self) -> Vec<String> {

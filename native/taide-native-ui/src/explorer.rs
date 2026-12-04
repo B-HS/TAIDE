@@ -41,6 +41,30 @@ pub fn parent_dir(path: &str) -> &str {
         .map_or("/", |index| &path[..index])
 }
 
+pub fn unique_name(
+    desired: &str,
+    taken: &BTreeSet<String>,
+    suffix: &str,
+    kind: TreeEntryKind,
+) -> String {
+    if !taken.contains(desired) {
+        return desired.into();
+    }
+    let (base, extension) = match desired.rfind('.') {
+        Some(index) if index > 0 && kind == TreeEntryKind::File => {
+            (&desired[..index], &desired[index..])
+        }
+        _ => (desired, ""),
+    };
+    let mut attempt = 1;
+    let mut candidate = format!("{base} {suffix}{extension}");
+    while taken.contains(&candidate) {
+        attempt += 1;
+        candidate = format!("{base} {suffix} {attempt}{extension}");
+    }
+    candidate
+}
+
 pub fn moved_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     path.strip_prefix(from)
         .ok()

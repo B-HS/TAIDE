@@ -66,9 +66,13 @@ impl CanvasContents for Contents {
             colors,
             has_title_bar: false,
         };
-        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale);
+        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale.clone());
         let intents = shell.show(ui, &snapshot, &mut surfaces);
         surfaces.dispatch(ui.ctx(), intents);
+        drop(surfaces);
+        if let Some(locale) = locale.as_ref() {
+            editor.show_explorer_delete(ui.ctx(), locale);
+        }
         None
     }
 

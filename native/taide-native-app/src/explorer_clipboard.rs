@@ -5,14 +5,16 @@ use std::sync::Arc;
 use taide_infra::root_guard;
 use taide_model::error::{AppError, AppResult};
 use taide_model::ids::ProjectId;
-use taide_model::tree::{TreeEntryKind, TreeRowPage};
+use taide_model::tree::TreeRowPage;
 use taide_runtime::{AppServices, tree_actions};
 use tokio::sync::mpsc;
 
 const DESTINATION_ATTEMPT_LIMIT: usize = 8;
 const DESTINATION_EXISTS_KEY: &str = "error.file.destinationExists";
 
-pub use taide_native_ui::explorer::{ClipboardEntry as Entry, ClipboardMode as Mode, parent_dir};
+pub use taide_native_ui::explorer::{
+    ClipboardEntry as Entry, ClipboardMode as Mode, parent_dir, unique_name,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -47,30 +49,6 @@ pub struct Reply {
     pub request: Request,
     pub clear_cut: bool,
     pub result: AppResult<Pasted>,
-}
-
-pub fn unique_name(
-    desired: &str,
-    taken: &BTreeSet<String>,
-    suffix: &str,
-    kind: TreeEntryKind,
-) -> String {
-    if !taken.contains(desired) {
-        return desired.into();
-    }
-    let (base, extension) = match desired.rfind('.') {
-        Some(index) if index > 0 && kind == TreeEntryKind::File => {
-            (&desired[..index], &desired[index..])
-        }
-        _ => (desired, ""),
-    };
-    let mut attempt = 1;
-    let mut candidate = format!("{base} {suffix}{extension}");
-    while taken.contains(&candidate) {
-        attempt += 1;
-        candidate = format!("{base} {suffix} {attempt}{extension}");
-    }
-    candidate
 }
 
 pub async fn apply(

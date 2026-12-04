@@ -120,6 +120,47 @@ impl BrowserEditor {
         &self.workbench
     }
 
+    pub fn show_explorer_delete(
+        &mut self,
+        context: &egui::Context,
+        locale: &taide_model::locale::ResolvedLocale,
+    ) {
+        let Some(request) = self.explorer.show_delete(context, locale) else {
+            return;
+        };
+        let path = request.path.clone();
+        match self
+            .workbench
+            .invoke("file_delete", serde_json::json!({"path": path}))
+        {
+            Ok(seq) => self.explorer.sent_delete(seq, request),
+            Err(error) => self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
+                "file_delete: {error:?}"
+            )))),
+        }
+    }
+
+    fn send_explorer_request(&mut self, request: crate::explorer_ui::Request) {
+        match request {
+            crate::explorer_ui::Request::Delete { request, .. } => {
+                self.explorer.request_delete(request);
+            }
+            crate::explorer_ui::Request::Open {
+                project,
+                path,
+                title,
+                preview,
+            } => self.workbench.open_file_tab(project, path, title, preview),
+            request => {
+                let call = request.call();
+                match self.workbench.invoke(call.command, call.args) {
+                    Ok(seq) => self.explorer.sent(seq, request),
+                    Err(error) => self.explorer.failed(request, error),
+                }
+            }
+        }
+    }
+
     pub fn begin_ui_frame(&mut self, context: &egui::Context) {
         self.begin_settings_frame();
         self.tooltips.begin_frame(context);
@@ -1370,6 +1411,9 @@ impl BrowserEditor {
                         continue;
                     }
                     if self.explorer.response(*seq, result) {
+                        for request in self.explorer.take_follow_ups() {
+                            self.send_explorer_request(request);
+                        }
                         continue;
                     }
                     if self

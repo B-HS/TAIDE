@@ -390,6 +390,34 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
                         key: MountKey::new(project, ExplorerMount::Slot(&mount)),
                     });
                 }
+                taide_native_ui::explorer::Action::Create(request) => {
+                    frame.push(Request::Create {
+                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                        request,
+                    });
+                }
+                taide_native_ui::explorer::Action::Rename(request) => {
+                    frame.push(Request::Rename {
+                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                        request,
+                    });
+                }
+                taide_native_ui::explorer::Action::Paste(request) => {
+                    frame.push(Request::Paste {
+                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                        request,
+                    });
+                }
+                taide_native_ui::explorer::Action::RequestDelete(row) => {
+                    frame.push(Request::Delete {
+                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                        request: taide_native_ui::delete_dialog::Request {
+                            project: project.clone(),
+                            path: row.path,
+                            name: row.name,
+                        },
+                    });
+                }
                 taide_native_ui::explorer::Action::Open { path, preview } => {
                     let title = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
                     frame.push(Request::Open {
@@ -417,6 +445,11 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
         };
         for request in requests {
             match request {
+                Request::Delete { request, .. } => {
+                    if let Some(ui) = self.actions.explorer_ui() {
+                        ui.request_delete(request);
+                    }
+                }
                 Request::Open {
                     project,
                     path,

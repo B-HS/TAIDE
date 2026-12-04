@@ -21,6 +21,8 @@ pub mod conflict_banner;
 pub mod controller;
 #[path = "css-motion.rs"]
 pub mod css_motion;
+#[path = "delete-dialog.rs"]
+pub mod delete_dialog;
 #[cfg(feature = "native-host")]
 #[path = "diff-view.rs"]
 pub mod diff_view;
