@@ -125,6 +125,7 @@ pub mod editor_sticky_scroll;
 pub mod editor_surface;
 #[path = "error-boundary.rs"]
 pub mod error_boundary;
+pub mod explorer;
 #[path = "explorer-git-decorations.rs"]
 pub mod explorer_git_decorations;
 #[path = "explorer-toolbar.rs"]

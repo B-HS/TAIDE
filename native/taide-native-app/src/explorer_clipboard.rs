@@ -12,18 +12,7 @@ use tokio::sync::mpsc;
 const DESTINATION_ATTEMPT_LIMIT: usize = 8;
 const DESTINATION_EXISTS_KEY: &str = "error.file.destinationExists";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Cut,
-    Copy,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
-    pub mode: Mode,
-    pub path: String,
-    pub kind: TreeEntryKind,
-}
+pub use taide_native_ui::explorer::{ClipboardEntry as Entry, ClipboardMode as Mode, parent_dir};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -33,6 +22,19 @@ pub struct Request {
     pub target: String,
     pub sibling_names: BTreeSet<String>,
     pub conflict_suffix: String,
+}
+
+impl From<taide_native_ui::explorer::PasteRequest> for Request {
+    fn from(request: taide_native_ui::explorer::PasteRequest) -> Self {
+        Self {
+            token: request.token,
+            owner: None,
+            entry: request.entry,
+            target: request.target,
+            sibling_names: request.sibling_names,
+            conflict_suffix: request.conflict_suffix,
+        }
+    }
 }
 
 pub struct Pasted {
@@ -45,12 +47,6 @@ pub struct Reply {
     pub request: Request,
     pub clear_cut: bool,
     pub result: AppResult<Pasted>,
-}
-
-pub fn parent_dir(path: &str) -> &str {
-    path.rfind('/')
-        .filter(|index| *index > 0)
-        .map_or("/", |index| &path[..index])
 }
 
 pub fn unique_name(

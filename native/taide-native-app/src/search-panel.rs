@@ -9,7 +9,6 @@ use taide_model::locale::ResolvedLocale;
 use taide_model::search::{
     ReplaceSkipReason, SEARCH_CONTEXT_LINES, SEARCH_MATCH_LIMIT, SearchQuery, SearchReplaceResult,
 };
-use taide_model::theme::ResolvedTheme;
 use taide_native_ui::ui_dialog::{self, AlertChoice, Variant};
 use taide_native_ui::ui_tokens::Tokens;
 
@@ -147,39 +146,7 @@ pub(crate) enum Surface {
     Editor,
 }
 
-/// Colors of the search panel and its result list.
-pub(crate) struct Appearance {
-    pub(crate) background: Color32,
-    pub(crate) editor_background: Color32,
-    pub(crate) input_background: Color32,
-    pub(crate) input_border: Color32,
-    pub(crate) focus_border: Color32,
-    pub(crate) border: Color32,
-    pub(crate) foreground: Color32,
-    pub(crate) muted: Color32,
-    pub(crate) hover: Color32,
-    pub(crate) selected: Color32,
-    pub(crate) match_highlight: Color32,
-}
-
-impl Appearance {
-    pub(crate) fn new(theme: &ResolvedTheme) -> AppResult<Self> {
-        use crate::presentation::color;
-        Ok(Self {
-            background: color(theme, "panel.background")?,
-            editor_background: color(theme, "editor.background")?,
-            input_background: color(theme, "panel.inputBackground")?,
-            input_border: color(theme, "panel.inputBorder")?,
-            focus_border: color(theme, "app.focusBorder")?,
-            border: color(theme, "app.border")?,
-            foreground: color(theme, "app.foreground")?,
-            muted: color(theme, "appSidebar.iconDefault")?,
-            hover: color(theme, "explorer.itemHover")?,
-            selected: color(theme, "explorer.itemSelected")?,
-            match_highlight: color(theme, "panel.matchHighlight")?,
-        })
-    }
-}
+pub(crate) use taide_native_ui::explorer::SearchAppearance as Appearance;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Status {

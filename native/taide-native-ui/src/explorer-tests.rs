@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use eframe::egui::{self, Color32, Event, Id, Modifiers, Rect, pos2, vec2};
+use egui::{self, Color32, Event, Id, Modifiers, Rect, pos2, vec2};
 use taide_model::ids::{ProjectId, ShellSlotId};
 use taide_model::locale::ResolvedLocale;
 use taide_model::paths::AppPaths;
@@ -8,7 +8,7 @@ use taide_model::tree::{TreeEntryKind, TreeRow, TreeRowPage};
 
 use super::{Appearance, Explorer, Output, RowIcons};
 use crate::explorer_git_decorations::Decoration;
-use crate::problems_icons::Icons;
+use crate::icons::glyphs::Icons;
 
 const SCREEN_WIDTH: f32 = 320.0;
 const SCREEN_HEIGHT: f32 = 240.0;
