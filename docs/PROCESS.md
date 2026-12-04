@@ -67,7 +67,9 @@
 - [x] B3(글꼴) 코드·자산·커밋 `0934caee`: Noto Sans KR/JP 2.004-H2(OFL, URL/SHA-256 기록), codicon 사본, `web-fonts.rs` fetch/`set_fonts`, `THIRD_PARTY_LICENSES.md` 갱신. fmt 0, host 62, wasm, probe 통과, 글꼴 합계 20,214,444 bytes(64MiB 상한 안). QA·기능표·영역 문서 후속 중(session `ses_dc12f7206ffeuSXEa9mdNcyHHx`). 브라우저 실기 partial.
 - [x] B3 QA·기능표·영역 문서 `d2ebcec6`. `remote-base-3` partial(브라우저 실기). 위험: thread-local STARTED로 보조 창 글꼴 없음, medium/bold family 미등록, KR fallback 우선.
 - [x] B4(브라우저 경로) 완료·커밋 `da9b342d`: `browser-platform` 외부 URL/클립보드 판정, CopyText 실패 toast, BrowserEditor/Workbench reconnect, web-sys Clipboard feature(lock 불변). host 63·wasm·probe·fmt 통과. 터미널 메뉴·실제 링크 호출(G2), 브라우저 실기, LSP/터미널 재연결은 partial.
-- [ ] rw-base B3+B4 리뷰 실행 중(task `rw-base-b3b4-review-ds41`, session `ses_dbfbb1bf8ffeHKysx7r2LJiopm`).
+- [x] B3+B4 리뷰는 review-pen의 외부 경로 권한 거부로 BLOCKED(입력 미열람). 메인이 자산 SHA-256(Noto KR/JP/codicon/OFL), `web-fonts.rs`, `browser-platform.rs`, B4 reconnect/CopyText, host 63·wasm·probe·fmt를 직접 확인하고 메인 병합 `d4f82293`. rw-base lane(B1~B4) 종료, 게이트 대기.
+- [x] rw-shell C1~C4 메인 병합 `bd1e914b`(충돌 해소: browser-editor 필드/Feedback/Delivery Response, 문서). rw-settings H1 메인 병합 `8e68005c`. merged 상태에서 remote host 71·app/UI check·fmt 통과.
+- [ ] 통합 `gate-1204g` 실행 중(백그라운드, 로그 `logs/gate-1204g.out`). 통과 뒤 세 lane 회수·문서 갱신.
 - [x] D1 1단계·커밋 `a9a52c87`: UI `lib.rs` host-free 편집기 모듈 29곳, `editor_surface.rs` 단일 host 게이트 408곳 제거(비-host 대체 41곳은 `cfg(any())`로 위치 보존), helper editor-gutter/geometry/paint/row-text 게이트. UI 389·remote-web 57·wasm·fmt 통과.
 - [ ] D1 2단계 실행 중: presentation 옵션·색, find.rs 시간 주입, intents/editor 10변형, remote-domains/editor match, show_presented 배선, QA(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
 - [ ] E1(탐색기 위젯 이동) 실행 중. `explorer_toolbar.rs`·`navigation-icons.rs`부터 UI로 옮기고 remote 배선·QA. worktree `rw-explorer-search`, session `ses_dbfba7318ffeunltZJSuz6XHSs`.
