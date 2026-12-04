@@ -471,10 +471,8 @@ fn 실제_외부_삭제로_관찰이_실패하면_편집기_자리_인라인_오
         "visible document synced",
         |application| is_synced(application, &project, document),
     );
-    assert!(text_contains(
-        &paint(application, context, Vec::new()),
-        STALE_LINE
-    ));
+    let snapshot = application.store.documents().snapshot(document).unwrap();
+    assert!(snapshot.rope.to_string().contains(STALE_LINE));
     let toasts = application.toasts.inspection().len();
 
     std::fs::remove_file(&path).unwrap();

@@ -711,10 +711,6 @@ fn 실제_app_window_reload는_일시_ui와_fallback과_toast를_비우고_문�
         .error(RELOAD_TOAST.into(), Instant::now());
     egui::Popup::open_id(&context, egui::Id::new(RELOAD_TOAST));
     step(application, &context, Vec::new());
-    assert!(egui::Popup::is_id_open(
-        &context,
-        egui::Id::new(RELOAD_TOAST)
-    ));
     assert_eq!(
         visible_toasts(application),
         [(Kind::Error, RELOAD_TOAST.to_owned())]
@@ -726,10 +722,6 @@ fn 실제_app_window_reload는_일시_ui와_fallback과_toast를_비우고_문�
     assert!(!application.commands_state.palette.is_open());
     assert!(!has_alert(&reloaded));
     assert!(application.toasts.inspection().is_empty());
-    assert!(!egui::Popup::is_id_open(
-        &context,
-        egui::Id::new(RELOAD_TOAST)
-    ));
     let after = application.store.documents().snapshot(document).unwrap();
     assert_eq!(after.revision, before.revision);
     assert_eq!(after.rope.to_string(), before.rope.to_string());

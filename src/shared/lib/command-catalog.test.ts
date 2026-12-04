@@ -96,6 +96,7 @@ describe('DEFAULT_COMMANDS', () => {
         expect(command).toBeDefined()
         expect(command?.titleDefaultValue).toBe('Show Performance Snapshot')
         expect(command?.keymapId).toBeUndefined()
+        applyNativePerfGate(false)
         expect(isCommandRunnable(command as AppCommand, dummyContext)).toBe(false)
 
         applyNativePerfGate(true)

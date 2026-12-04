@@ -38,6 +38,7 @@ const PACKAGE_VERSION_PATTERN = /^\[package\][^[]*?^version\s*=\s*"([^"]+)"/m
 const NON_SYSTEM_LINKAGE_PATTERN = /\/opt\/homebrew|\/usr\/local/
 const HARDENED_RUNTIME_FLAG_PATTERN = /flags=0x[0-9a-f]+\([^)]*\bruntime\b[^)]*\)/
 const JIT_ENTITLEMENT = 'com.apple.security.cs.allow-jit'
+const SIGNING_IDENTITY = process.env.APPLE_SIGNING_IDENTITY || '-'
 const HTML_HELPER_FLAG = '--html-preview-helper'
 const HTML_HELPER_REQUEST_MAGIC = 'THP1'
 const HTML_HELPER_REPLY_MAGIC = 'THT1'
@@ -238,8 +239,8 @@ const main = async () => {
         fail('remote-assets', describeError(error))
     }
 
-    captureSuccess('sign', ['codesign', '--force', '--sign', '-', '--options', 'runtime', CLI_SIDECAR_PATH])
-    captureSuccess('sign', ['codesign', '--force', '--sign', '-', '--options', 'runtime', '--entitlements', ENTITLEMENTS_PATH, BUNDLE_PATH])
+    captureSuccess('sign', ['codesign', '--force', '--sign', SIGNING_IDENTITY, '--options', 'runtime', CLI_SIDECAR_PATH])
+    captureSuccess('sign', ['codesign', '--force', '--sign', SIGNING_IDENTITY, '--options', 'runtime', '--entitlements', ENTITLEMENTS_PATH, BUNDLE_PATH])
 
     captureSuccess('verify-signature', ['codesign', '--verify', '--deep', '--strict', '--verbose=2', BUNDLE_PATH])
     for (const signed of [BUNDLE_PATH, CLI_SIDECAR_PATH]) {
@@ -286,7 +287,7 @@ const main = async () => {
         fail('smoke-run', `${CLI_BIN_NAME} without arguments exited with code ${usage.exitCode}\n${usage.stderr}`)
     }
 
-    console.log(`package-native: ${BUNDLE_PATH} (version ${version}, ad-hoc signed, verified)`)
+    console.log(`package-native: ${BUNDLE_PATH} (version ${version}, signed with ${SIGNING_IDENTITY}, verified)`)
 }
 
 await main()
