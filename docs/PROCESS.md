@@ -45,7 +45,7 @@
 ## 진행 중: rw-entry (2026-12-04 시작, 기준 `9714b8d9`)
 
 - [x] 지시문 `rw-entry.json`의 `base`를 `9714b8d9`로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`(브랜치 `lane/rw-entry`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry`, script(`target/rw-entry.js`)·prompts(`prompts/rw-entry.md`) 생성.
-- [ ] 구현 A1(web-entry wasm·lock) → A2(빌드 script) → A3(CSP·번들) → A4(서버 실기; 사용자 브라우저 항목은 QA로)를 DS4.1로 직렬 실행.
+- [ ] 구현 A1(web-entry wasm·lock) → A2(빌드 script) → A3(CSP·번들) → A4(서버 실기; 사용자 브라우저 항목은 QA로)를 DS4.1로 직렬 실행. A1 task `rw-entry-a1-ds41`, session `ses_dc1446502ffe7eKw7mM6hsggJq` 실행 중.
 - [ ] 리뷰(DS4.1 새 세션)와 필요 시 수정.
 - [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → `gate-1204e` → 푸시 → 회수 → 문서 갱신.
 
