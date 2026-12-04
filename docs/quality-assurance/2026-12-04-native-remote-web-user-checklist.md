@@ -74,6 +74,6 @@
 ## 8. 성능·서명·배포
 
 - 31-B4 release 측정·판정: `docs/quality-assurance/2026-12-03-native-gate-b4-measurement.md`의 절차로 native-latency 3회·snapshot/log 7회를 모아 `bun docs/utils/2026-12-04-native-gate-b4-verdict.ts`로 판정합니다.
-- 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml` native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
+- 서명·공증: `release.yml`의 `native` job이 기존 secrets로 Developer ID 서명·`notarytool` 공증·staple을 수행하고 `TAIDE-native.zip`을 올립니다. 사용자는 secrets와 태그 release만 확인합니다. `LSMinimumSystemVersion` 11.0은 `docs/acknowledge/2026-12-03-native-release-bundle.md`를 따릅니다.
 - beta 진입: 원격 접속 없이 시작하기로 한 결정(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`)에 따라 beta 조건을 확인합니다.
 - D8 PDF: (가) iframe이 실패하면 (나) PDF 렌더 crate와 (다) 미지원 표시 중 사용자가 고릅니다.

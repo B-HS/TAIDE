@@ -286,10 +286,10 @@ jobs:
                   echo "NATIVE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
             - name: Install wasm-bindgen CLI
-              run: cargo install wasm-bindgen-cli --version =0.2.129 --locked --root "$GITHUB_WORKSPACE/experiments/native-shell-spike/target/tools/wasm-bindgen-0.2.129"
+              run: cargo install wasm-bindgen-cli --version =0.2.129 --locked --root "$TAIDE_NATIVE_TARGET_DIR/tools/wasm-bindgen-0.2.129"
 
             - name: Package native app
-              run: bun scripts/package-native.ts
+              run: bun scripts/package-native.ts --target-dir "$TAIDE_NATIVE_TARGET_DIR"
 
             - name: Sign native app with Developer ID
               run: |
