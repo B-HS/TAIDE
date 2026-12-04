@@ -35,6 +35,8 @@
 
 갱신(2026-12-04): B1이 remote-surfaces와 remote-domains 8개를 등록하고 `NativeShell::show`를 제품 web-entry에 연결했습니다. remote-web은 이제 `ShellIntent`·`ShellSurfaces`를 쓰며, host 검사 57(기존 53+4)·wasm web-entry check·probe check·fmt가 통과합니다(QA `2026-12-04-native-lane-rw-base-b1.md`).
 
+갱신(2026-12-04, E1): 탐색기 순수 UI(`explorer.rs` 2,204줄·`explorer-tests.rs` 289줄)와 toolbar·navigation-icons·git decorations를 UI crate로 옮기고 app `explorer.rs`는 `pub use taide_native_ui::explorer::*` shim과 host helper 3개만 남겼습니다. remote-web은 `explorer-ui.rs`의 `ExplorerUi`(프로젝트·slot별 `Explorer`·`Icons`·`TreeRowPage`·`Appearance`와 pending seq)로 `tree_rows`·`tree_toggle`·`tree_refresh`·`tree_collapse_all`·`tree_reveal`을 보내고, `ExplorerSearchSurfaces`가 `show_with_icons`로 트리를 그리며 `fs:changed`·`fs:rescan-required`에 프로젝트 page를 무효화합니다. host 검사 60(기존 57+3)·wasm web-entry check·probe `--locked`·fmt가 통과합니다. 남은 것은 Git 장식·보조 탐색기·Files/Search view 전환과 E2·E3 동작입니다(QA `2026-12-04-native-lane-rw-explorer-search-e1.md`).
+
 ### 1.3 공용 crate(`crates/taide-*`)
 
 원본 Tauri 앱과 native 앱이 함께 쓰는 Rust 코어입니다. native 앱이 직접 쓰는 것(`native/taide-native-app/Cargo.toml` 66~87줄): `taide-model`(ID·`AppError`·`AppEvent`·DTO·`AppPaths`), `taide-runtime`(`AppServices`, `AppState`, `TaskSupervisor`, `EventSink`, `PlatformServices`, `*_actions.rs` facade), `taide-layout`, `taide-file`, `taide-git`(libgit2), `taide-lsp`, `taide-terminal`, `taide-infra`(PTY·watcher·secret·perf), `taide-settings`, `taide-plugin`, `taide-ide`, `taide-remote`, `taide-font`, `taide-system`, `taide-window`, `taide-agent`. 공용 crate는 edition 2021이며, 바꾸면 Tauri 앱도 같이 검사합니다(02 문서 8.6절). 원칙적으로 native 화면 작업은 공용 crate를 바꾸지 않고, 필요한 facade가 없을 때만 최소로 추가합니다.

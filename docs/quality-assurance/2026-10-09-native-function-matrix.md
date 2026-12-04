@@ -789,6 +789,7 @@ TS 경로의 상세 지도와 원본 행 위치는 [스냅샷](2026-10-09-native
 
 | ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
 | --- | --- | --- | --- | --- | --- |
+| remote-explorer-1 | 탐색기 트리 surface·tree 5명령·`fs:*` 무효화·파일 열기·reveal | `explorer-container.tsx:63-110,238-305`, `tree.query.ts:18-21` | partial | E1 | 탐색기 위젯(`explorer.rs` 2,204줄)·검사(289줄)·toolbar·navigation-icons·git decorations를 UI crate로 옮기고 app은 `pub use` shim과 host helper `create_entry`·`rename_entry`·`move_entry`만 남겼습니다. remote-web은 `ExplorerUi`(프로젝트·slot별 `Explorer`·`Icons`·`TreeRowPage`·`Appearance` 캐시·pending seq)로 `tree_rows`(offset 0, limit null)·`tree_toggle`·`tree_refresh`·`tree_collapse_all`·`tree_reveal`을 보내고, `ExplorerSearchSurfaces`가 `show_with_icons`로 그리며 Toggle/Refresh/Collapse/Open을 명령으로, `browser-editor` poll이 응답 page 반영과 `fs:changed`·`fs:rescan-required` 프로젝트 캐시 무효화·재요청을 맡습니다. domain 9 intent 중 Reveal·Show·ReopenProject를 연결했고 OpenSearch 계열은 E3까지 no-op입니다. 검증: UI 391, 앱 explorer 45, remote host 60(lib 4+통합 56, 신규 3), wasm web-entry check, probe `--locked`, fmt exit 0. 남은 것: Git 장식(`decorations: None`)·보조 탐색기 Toggle/Set·Files/Search view 전환·rename 플래그·E2 파일 조작(Create/Rename/Delete/Paste, `layout_apply_path_change`)·E3 검색·브라우저 실기. QA `2026-12-04-native-lane-rw-explorer-search-e1.md`. |
 
 ### remote-git (lane rw-git)
 
