@@ -38,7 +38,7 @@ eframe = { version = "=0.36.2", path = "../vendor/eframe", optional = true, defa
 js-sys = "=0.3.106"
 wasm-bindgen = "=0.2.129"
 wasm-bindgen-futures = { version = "=0.4.79", optional = true }
-web-sys = { version = "=0.3.106", features = ["Window", "Location", "Url", "WebSocket", "BinaryType", "Event", "MessageEvent", "CloseEvent", "Navigator", "MediaQueryList", "EventTarget", "Performance", "Document", "Element", "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData", "TextMetrics", "FontFaceSet"] }
+web-sys = { version = "=0.3.106", features = ["Window", "Location", "Url", "WebSocket", "BinaryType", "Event", "MessageEvent", "CloseEvent", "Navigator", "MediaQueryList", "EventTarget", "Performance", "Document", "Element", "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData", "TextMetrics", "FontFaceSet", "HtmlImageElement", "Blob", "BlobPropertyBag"] }
 
 [patch.crates-io]
 egui = { path = "../vendor/egui-input" }

@@ -63,6 +63,7 @@ pub struct BrowserEditor {
     app_file_close_failures: Vec<crate::shell::Failure>,
     keybindings: Option<taide_native_ui::keybinding_editor::Editor>,
     forbidden_responses: BTreeSet<u32>,
+    preview: crate::remote_preview::State,
 }
 
 enum Feedback {
@@ -111,6 +112,7 @@ impl BrowserEditor {
             app_file_close_failures: Vec::new(),
             keybindings: None,
             forbidden_responses: BTreeSet::new(),
+            preview: crate::remote_preview::State::default(),
         })
     }
 
@@ -1348,6 +1350,7 @@ impl BrowserEditor {
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.settings_views.disconnect_snippets();
                     self.forbidden_responses.clear();
+                    self.preview.disconnected();
                     self.app_files.disconnected();
                     self.files.disconnected();
                     self.dirty.disconnected();
@@ -1364,6 +1367,10 @@ impl BrowserEditor {
                                 });
                             self.feedback.push(Feedback::Ipc(error));
                         }
+                        continue;
+                    }
+                    if let Some(job) = self.preview.response(*seq, result) {
+                        crate::remote_preview::decode(job, self.preview.sink());
                         continue;
                     }
                     if self
@@ -1521,6 +1528,25 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
         };
         match &tab.kind {
             TabKind::File { path } => {
+                if crate::remote_preview::can_preview(path) && !self.preview.editor_forced(path) {
+                    let locale = self.workbench.presentation().locale().cloned();
+                    let request = self.preview.begin(path, ui.ctx());
+                    self.preview.show(ui, path, locale.as_ref());
+                    if let Some(request) = request {
+                        let path = request.path().to_owned();
+                        match self
+                            .workbench
+                            .invoke("file_read_raw", crate::remote_preview::read_args(&path))
+                        {
+                            Ok(seq) => self.preview.sent(request, seq),
+                            Err(error) => self.preview.invoke_failed(
+                                &path,
+                                AppError::Internal(format!("file_read_raw: {error:?}")),
+                            ),
+                        }
+                    }
+                    return true;
+                }
                 let Some(project_ref) = self
                     .workbench
                     .snapshot()
@@ -1571,6 +1597,14 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
             }
             _ => false,
         }
+    }
+
+    fn preview_can_reopen_with(&self, path: &str) -> bool {
+        crate::remote_preview::can_preview(path)
+    }
+
+    fn preview_reopen_with(&mut self, path: &str, preview: bool) {
+        self.preview.force_editor(path, !preview);
     }
 }
 
