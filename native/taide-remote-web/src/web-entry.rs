@@ -73,6 +73,7 @@ impl CanvasContents for Contents {
         let intents = shell.show(ui, &snapshot, &mut surfaces);
         surfaces.dispatch(ui.ctx(), intents);
         surfaces.show_dialogs(ui.ctx(), &colors);
+        surfaces.show_palette(ui.ctx());
         None
     }
 

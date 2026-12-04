@@ -41,6 +41,8 @@
 
 갱신(2026-12-04, rw-shell C3): 앱 `system-usage-view.rs`의 순수 UI를 `taide-native-ui::system_usage_view`로 옮기고 앱은 shim으로 유지합니다. remote-web은 `system_usage_get` 3초 폴링·상태바 요약·`system_usage_breakdown` 상세 dialog를 연결했고, zen은 `NativeShell`의 `zen && hide_status_in_zen` 게이트로 상태바를 숨깁니다. UI lib 391, 앱 `system_usage` 3, remote-web 62, wasm·fmt가 통과합니다(QA `2026-12-04-native-lane-rw-shell-c3.md`).
 
+갱신(2026-12-04, rw-shell C4): remote-web이 UI `command-registry`·`command-palette`를 import해 Commands/Files/Symbol/Line/WorkspaceSymbols 팔레트와 `RunCommand` dispatch를 연결했습니다. 실제 키 입력 keymap route, Files 목록, Symbol 인덱스, 무동작 `Run` 14개의 비활성 표시가 남았습니다. UI check·lib 391, remote-web check·62, wasm, 세 crate fmt가 통과합니다(QA `2026-12-04-native-lane-rw-shell-c4.md`).
+
 ### 1.3 공용 crate(`crates/taide-*`)
 
 원본 Tauri 앱과 native 앱이 함께 쓰는 Rust 코어입니다. native 앱이 직접 쓰는 것(`native/taide-native-app/Cargo.toml` 66~87줄): `taide-model`(ID·`AppError`·`AppEvent`·DTO·`AppPaths`), `taide-runtime`(`AppServices`, `AppState`, `TaskSupervisor`, `EventSink`, `PlatformServices`, `*_actions.rs` facade), `taide-layout`, `taide-file`, `taide-git`(libgit2), `taide-lsp`, `taide-terminal`, `taide-infra`(PTY·watcher·secret·perf), `taide-settings`, `taide-plugin`, `taide-ide`, `taide-remote`, `taide-font`, `taide-system`, `taide-window`, `taide-agent`. 공용 crate는 edition 2021이며, 바꾸면 Tauri 앱도 같이 검사합니다(02 문서 8.6절). 원칙적으로 native 화면 작업은 공용 crate를 바꾸지 않고, 필요한 facade가 없을 때만 최소로 추가합니다.

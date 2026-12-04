@@ -113,8 +113,17 @@ impl<'a> RemoteSurfaces<'a> {
     ) {
         self.state.shell.set_theme(theme);
         self.state
+            .commands
+            .prepare_palette(theme, self.strings.locale(), context.os().is_mac());
+        self.state
             .shell
             .prepare_shortcuts(self.strings.locale(), context.os().is_mac());
+    }
+
+    pub fn show_palette(&mut self, context: &Context) {
+        self.state
+            .commands
+            .show(context, self.snapshot, &mut *self.actions, &self.strings);
     }
 
     pub fn dispatch(&mut self, context: &Context, intents: Vec<ShellIntent>) {
