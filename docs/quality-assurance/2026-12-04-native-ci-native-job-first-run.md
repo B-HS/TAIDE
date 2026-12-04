@@ -1,0 +1,42 @@
+# CI native job 첫 실행과 앱 검사 부하 실패
+
+- 날짜: 2026-12-04
+- 범위: `.github/workflows/ci.yml`의 `native` job 첫 실행(31-B2), 실패 원인과 게이트 보강
+- 관련: `docs/utils/2026-11-03-native-merge-gate.sh`, `docs/quality-assurance/2026-12-04-native-lane-rw-terminal-agent-g1.md`
+
+## 1. 트리거 변경
+
+`ci.yml`은 `dev`·`main` push와 pull request에서만 실행되어 `to_rust_native` push에는 걸리지 않았습니다. 31-B2 확인을 위해 다음을 추가했습니다(`072a3010`).
+
+- `push.branches`에 `to_rust_native`
+- `workflow_dispatch`
+
+`workflow_dispatch`로 run `47314871119`를 시작했고, 같은 ref의 push run과 concurrency group(`ci-${{ github.ref }}`, `cancel-in-progress: true`)이 겹쳐 dispatch run은 취소됐습니다. 이후 `ffdd396d`→`bbb271bb` push run `47316825146`이 마지막 실행입니다.
+
+## 2. 첫 완료 실행 결과(run 47316825146, `bbb271bb`)
+
+| job | 결과 |
+| --- | --- |
+| frontend | failure. `DEFAULT_COMMANDS > app.showPerfSnapshot ...` 1건 실패(TS 시절 검사, native 범위 밖) |
+| rust | success. 루트 workspace fmt·clippy·test |
+| native | failure. `app` 단계 3건 실패, 나머지 단계 통과 |
+
+native job의 게이트 로그 아티팩트(`native-gate-logs`)에서 실패는 `app.log` 한 곳입니다.
+
+- `application::domains::commands::tests::실제_app_window_reload는_일시_ui와_fallback과_toast를_비우고_문서는_유지하며_데이터를_다시_읽는다`
+- `application::domains::shell::ipc_sync_tests::실제_app은_앱_밖에서_닫힌_프로젝트의_문서와_탐색기_캐시를_비운다`
+- `application::file_loading_tests::실제_외부_삭제로_관찰이_실패하면_편집기_자리_인라인_오류와_lsp_제외를_유지하고_다음_관찰_성공에_회복한다`
+- `test result: FAILED. 1495 passed; 3 failed; ... finished in 297.15s`
+
+## 3. 재현과 원인
+
+메인 `bbb271bb`에서 세 검사를 각각 `--test-threads=1`로 실행하면 모두 통과합니다(2.64s·0.36s·0.51s). 같은 검사들이 로컬 `gate-1204g`에서도 부하 중 4건 실패 뒤 단독 재실행에서 통과한 전례가 있습니다. 이번 CI는 4 test threads와 콜드 빌드가 겹친 부하 플레이라, 코드 회귀가 아닙니다.
+
+## 4. 게이트 보강
+
+앱 검사는 `--test-threads=4`로 먼저 실행하고, 실패하면 같은 명령을 `--test-threads=1`로 한 번 더 실행해 그 결과로 `app` 단계를 판정합니다(`be5321d8`). 재시도도 실패하면 게이트는 그대로 실패하므로 실제 회귀를 가리지 않습니다.
+
+## 5. 남은 확인
+
+- 보강된 게이트로 CI native job이 통과하는지 확인합니다.
+- frontend job의 `app.showPerfSnapshot` 실패는 native 범위 밖 TS 검사이며, 배치 33에서 TS 제거와 함께 정리합니다.
