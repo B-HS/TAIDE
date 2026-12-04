@@ -622,7 +622,7 @@ impl View<'_> {
 pub(crate) fn show(
     ui: &mut Ui,
     view: &View<'_>,
-    icons: &mut impl PaintIcon<Icon>,
+    icons: &mut (impl PaintIcon<Icon> + crate::git_branch::PaintBranchIcon),
     intents: &mut Vec<ShellIntent>,
 ) -> AppResult<()> {
     let result = match view.status {
@@ -910,7 +910,7 @@ fn header(
     ui: &mut Ui,
     view: &View<'_>,
     status: Option<&GitStatus>,
-    icons: &mut impl PaintIcon<Icon>,
+    icons: &mut (impl PaintIcon<Icon> + crate::git_branch::PaintBranchIcon),
     intents: &mut Vec<ShellIntent>,
 ) -> AppResult<()> {
     let appearance = view.appearance;
