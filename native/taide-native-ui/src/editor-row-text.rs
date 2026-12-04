@@ -287,7 +287,6 @@ impl RowText {
         }
     }
 
-    #[cfg(feature = "native-host")]
     pub(crate) fn style_hints(
         &mut self,
         hints: &[taide_native_editor::inlay_hints::Hint],
@@ -337,7 +336,6 @@ impl RowText {
     }
 
     /// Hides the injected text of the color decorators and widens it to the swatch advance.
-    #[cfg(feature = "native-host")]
     pub(crate) fn style_swatches(&mut self, spacing: f32) {
         for index in self.indent_chars..self.model_bytes.len().saturating_sub(1) {
             if self.swatches[index].is_none() {
@@ -358,7 +356,6 @@ impl RowText {
     }
 
     /// The display characters of the color decorators with their colors.
-    #[cfg(feature = "native-host")]
     pub(crate) fn swatch_chars(&self) -> impl Iterator<Item = (usize, [u8; 4])> + '_ {
         self.swatches
             .iter()

@@ -31,7 +31,6 @@ pub struct EditorGeometry {
     pub line_height: f32,
     pub visible_rows: Range<usize>,
     pub scroll: Vec2,
-    #[cfg(feature = "native-host")]
     pub minimap_rect: Option<Rect>,
     pub(crate) rows: Arc<[Row]>,
 }
@@ -64,7 +63,6 @@ impl EditorGeometry {
         })
     }
 
-    #[cfg(feature = "native-host")]
     pub fn scroll_anchor(&self) -> Option<(usize, f32)> {
         self.shown_rows()
             .next()
@@ -102,7 +100,6 @@ impl EditorGeometry {
             .map(|row| row.byte_at(position))
     }
 
-    #[cfg(feature = "native-host")]
     pub fn context_menu_byte_at(&self, position: Pos2, document_end: usize) -> Option<usize> {
         if !self.content_rect.contains(position) {
             return None;
@@ -118,7 +115,6 @@ impl EditorGeometry {
 
     /// The color decorator swatches shown in the content area: the byte where each color
     /// starts, its RGBA and the swatch box.
-    #[cfg(feature = "native-host")]
     pub fn color_swatches(&self) -> Vec<(usize, [u8; 4], Rect)> {
         self.shown_rows()
             .flat_map(Row::swatches)
@@ -126,7 +122,6 @@ impl EditorGeometry {
             .collect()
     }
 
-    #[cfg(feature = "native-host")]
     pub fn content_byte_at(&self, position: Pos2) -> Option<usize> {
         if !self.content_rect.contains(position) {
             return None;
@@ -158,7 +153,6 @@ pub(crate) struct Row {
     pub(crate) half_leading: f32,
     pub(crate) galley: Arc<Galley>,
     injection_carets: Vec<(usize, f32)>,
-    #[cfg(feature = "native-host")]
     swatches: Vec<(usize, [u8; 4], Rect)>,
 }
 
@@ -171,24 +165,18 @@ pub(crate) struct RowLayout<'a> {
     pub(crate) half_leading: f32,
     pub(crate) tab_size: u32,
     pub(crate) tokens: Option<EditorTokens<'a>>,
-    #[cfg(feature = "native-host")]
     pub(crate) preview_styles: &'a [crate::editor_completion::PreviewStyle],
-    #[cfg(feature = "native-host")]
     pub(crate) preview_colors: crate::editor_completion::PreviewColors,
-    #[cfg(feature = "native-host")]
     pub(crate) hint_colors: Option<crate::editor_inlay_hints::Colors>,
     pub(crate) bold_family: Option<&'a FontFamily>,
     pub(crate) decorations: &'a [FrameDecoration],
-    #[cfg(feature = "native-host")]
     pub(crate) brackets: Option<(
         &'a taide_native_editor::bracket_model::BracketModel,
         &'a crate::editor_brackets::EditorBracketColors,
     )>,
-    #[cfg(feature = "native-host")]
     pub(crate) semantic: Option<SemanticRows<'a>>,
 }
 
-#[cfg(feature = "native-host")]
 pub(crate) type SemanticRows<'a> = (
     &'a taide_native_editor::semantic_tokens::Layer,
     &'a [taide_native_editor::line_tokens::TokenStyle;
@@ -216,7 +204,6 @@ impl RowLayout<'_> {
                 row_start_byte: segment.bytes.start.saturating_sub(line_start),
             });
         }
-        #[cfg(feature = "native-host")]
         if let Some((layer, styles)) = self.semantic {
             for token in layer.intersecting(segment.bytes.clone()) {
                 let start = token.bytes.start.max(segment.bytes.start);
@@ -226,7 +213,6 @@ impl RowLayout<'_> {
                 text.restyle(chars, styles[token.target.index()]);
             }
         }
-        #[cfg(feature = "native-host")]
         if let Some((model, colors)) = self.brackets {
             for bracket in model
                 .brackets_in(segment.bytes.clone())
@@ -271,7 +257,6 @@ impl RowLayout<'_> {
             text.decorate(chars, style);
         }
         if self.display.row_projection(index).is_some() {
-            #[cfg(feature = "native-host")]
             let tokens = self
                 .preview_styles
                 .iter()
@@ -282,25 +267,22 @@ impl RowLayout<'_> {
                     styles: &tokens.styles,
                     row_start_byte: 0,
                 });
-            #[cfg(not(feature = "native-host"))]
+            #[cfg(any())]
             let tokens = None;
-            #[cfg(feature = "native-host")]
             let is_syntax_highlighted = !self
                 .preview_styles
                 .iter()
                 .any(|style| style.line == segment.line && style.short);
-            #[cfg(feature = "native-host")]
             let foreground = if is_syntax_highlighted {
                 self.appearance.foreground.gamma_multiply(PREVIEW_OPACITY)
             } else {
                 self.preview_colors.foreground
             };
-            #[cfg(not(feature = "native-host"))]
+            #[cfg(any())]
             let foreground = self.appearance.foreground.gamma_multiply(PREVIEW_OPACITY);
-            #[cfg(not(feature = "native-host"))]
+            #[cfg(any())]
             let is_syntax_highlighted = true;
             text.style_injections(foreground, tokens, is_syntax_highlighted);
-            #[cfg(feature = "native-host")]
             {
                 text.injection_background = self.preview_colors.background;
                 text.injection_border = self.preview_colors.border;
@@ -317,7 +299,6 @@ impl RowLayout<'_> {
                 }
             }
         }
-        #[cfg(feature = "native-host")]
         if !self.display.inlay_hints().is_empty() {
             let fallback = crate::editor_inlay_hints::Style {
                 foreground: self.appearance.muted,
@@ -336,7 +317,6 @@ impl RowLayout<'_> {
                 - advance_width(self.painter, &self.appearance.font, character);
             text.style_hints(self.display.inlay_hints(), &colors, spacing);
         }
-        #[cfg(feature = "native-host")]
         if !self.display.color_swatches().is_empty() {
             let size = self.appearance.font.size;
             text.style_swatches(
@@ -388,7 +368,6 @@ impl RowLayout<'_> {
             ));
         }
         let galley = self.painter.layout_job(job);
-        #[cfg(feature = "native-host")]
         let swatches = text
             .swatch_chars()
             .map(|(char_index, color)| {
@@ -413,7 +392,6 @@ impl RowLayout<'_> {
             half_leading: self.half_leading,
             galley,
             injection_carets,
-            #[cfg(feature = "native-host")]
             swatches,
         }
     }
@@ -421,7 +399,6 @@ impl RowLayout<'_> {
 
 impl Row {
     /// The color decorator swatches of the row: source byte of the color, RGBA and screen box.
-    #[cfg(feature = "native-host")]
     pub(crate) fn swatches(&self) -> impl Iterator<Item = (usize, [u8; 4], Rect)> + '_ {
         let origin = self.text_origin().to_vec2();
         self.swatches

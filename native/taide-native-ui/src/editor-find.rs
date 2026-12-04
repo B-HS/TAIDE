@@ -12,7 +12,7 @@ use taide_native_editor::find::{
     FindPatternError, FindQuery, FindResults, FindSeedOptions, seed_find_text,
 };
 use taide_native_editor::find_replacement::{
-    ReplacePattern, apply_replacement_edits, replacement_edits,
+    ReplacePattern, apply_replacement_edits, replacement_edits_with,
 };
 use taide_native_editor::language_configuration::LanguageRules;
 use taide_native_editor::store::EditorStore;
@@ -216,11 +216,13 @@ impl EditorFind {
         }
         self.results = FindResults::default();
         if let Some(query) = self.cache.as_ref().and_then(|cache| cache.query.as_ref()) {
-            match query.find_matches(
+            let started = crate::Instant::now();
+            match query.find_matches_with(
                 &document.rope,
                 &self.scopes(),
                 FIND_MATCH_LIMIT,
                 Some(FIND_SEARCH_TIMEOUT),
+                &|| started.elapsed(),
             ) {
                 Ok(results) => {
                     if results.timed_out {
@@ -462,11 +464,13 @@ impl EditorFind {
         let Some(query) = self.cache.as_ref().and_then(|cache| cache.query.as_ref()) else {
             return Ok(Vec::new());
         };
-        let results = query.find_matches(
+        let started = crate::Instant::now();
+        let results = query.find_matches_with(
             &document.rope,
             &self.scopes(),
             usize::MAX,
             Some(FIND_SEARCH_TIMEOUT),
+            &|| started.elapsed(),
         )?;
         if results.timed_out {
             return Err(FindPatternError("Search exceeded its time limit".into()).into());
@@ -591,13 +595,15 @@ impl EditorFind {
             return Ok(false);
         };
         let pattern = ReplacePattern::new(&self.replacement, self.options.is_regex);
-        let edits = replacement_edits(
+        let started = crate::Instant::now();
+        let edits = replacement_edits_with(
             query,
             &document,
             &self.scopes(),
             &pattern,
             self.preserve_case,
             Some(FIND_SEARCH_TIMEOUT),
+            &|| started.elapsed(),
         )?;
         let changed = apply_replacement_edits(store, view, document.revision, edits)?;
         self.refresh(store, view, compiler)?;

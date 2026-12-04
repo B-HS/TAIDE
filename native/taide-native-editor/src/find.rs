@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ropey::Rope;
 
@@ -182,11 +182,24 @@ impl FindQuery {
         limit: usize,
         timeout: Option<Duration>,
     ) -> Result<FindResults, FindPatternError> {
+        let now = default_clock();
+        self.find_matches_with(rope, scopes, limit, timeout, &now)
+    }
+
+    /// Finds every match like [`Self::find_matches`], reading elapsed time from `now`.
+    pub fn find_matches_with(
+        &self,
+        rope: &Rope,
+        scopes: &[Range<usize>],
+        limit: usize,
+        timeout: Option<Duration>,
+        now: &dyn Fn() -> Duration,
+    ) -> Result<FindResults, FindPatternError> {
         let mut results = FindResults::default();
         if matches!(self.pattern, Pattern::Empty) || limit == 0 {
             return Ok(results);
         }
-        let budget = SearchBudget::new(timeout);
+        let budget = SearchBudget::new(timeout, now);
         for scope in search_scopes(rope, scopes)? {
             if budget.expired() {
                 results.timed_out = true;
@@ -249,11 +262,24 @@ impl FindQuery {
         wrap: bool,
         timeout: Option<Duration>,
     ) -> Result<Option<FindMatch>, FindPatternError> {
+        let now = default_clock();
+        self.find_next_with(rope, start, wrap, timeout, &now)
+    }
+
+    /// Finds the next match like [`Self::find_next`], reading elapsed time from `now`.
+    pub fn find_next_with(
+        &self,
+        rope: &Rope,
+        start: usize,
+        wrap: bool,
+        timeout: Option<Duration>,
+        now: &dyn Fn() -> Duration,
+    ) -> Result<Option<FindMatch>, FindPatternError> {
         validate_range(rope, &(start..start))?;
         if matches!(self.pattern, Pattern::Empty) {
             return Ok(None);
         }
-        let budget = SearchBudget::new(timeout);
+        let budget = SearchBudget::new(timeout, now);
         let first = rope.byte_to_line(start);
         if self.multiline {
             let range = rope.line_to_byte(first)..rope.len_bytes();
@@ -275,7 +301,7 @@ impl FindQuery {
                 return Ok(Some(found));
             }
             if wrap && start != 0 {
-                return self.find_next(rope, 0, false, budget.remaining());
+                return self.find_next_with(rope, 0, false, budget.remaining(), now);
             }
             return Ok(None);
         }
@@ -317,13 +343,26 @@ impl FindQuery {
         wrap: bool,
         timeout: Option<Duration>,
     ) -> Result<Option<FindMatch>, FindPatternError> {
+        let now = default_clock();
+        self.find_previous_with(rope, start, wrap, timeout, &now)
+    }
+
+    /// Finds the previous match like [`Self::find_previous`], reading elapsed time from `now`.
+    pub fn find_previous_with(
+        &self,
+        rope: &Rope,
+        start: usize,
+        wrap: bool,
+        timeout: Option<Duration>,
+        now: &dyn Fn() -> Duration,
+    ) -> Result<Option<FindMatch>, FindPatternError> {
         validate_range(rope, &(start..start))?;
         if matches!(self.pattern, Pattern::Empty) {
             return Ok(None);
         }
-        let budget = SearchBudget::new(timeout);
+        let budget = SearchBudget::new(timeout, now);
         if self.multiline {
-            let results = self.find_matches(rope, &[], usize::MAX, budget.remaining())?;
+            let results = self.find_matches_with(rope, &[], usize::MAX, budget.remaining(), now)?;
             if results.timed_out {
                 return Err(timeout_error());
             }
@@ -518,28 +557,41 @@ fn search_scopes(
     Ok(merged)
 }
 
-struct SearchBudget {
-    started: Instant,
+struct SearchBudget<'a> {
+    started: Duration,
     timeout: Option<Duration>,
+    now: &'a dyn Fn() -> Duration,
 }
 
-impl SearchBudget {
-    fn new(timeout: Option<Duration>) -> Self {
+impl<'a> SearchBudget<'a> {
+    fn new(timeout: Option<Duration>, now: &'a dyn Fn() -> Duration) -> Self {
         Self {
-            started: Instant::now(),
+            started: now(),
             timeout,
+            now,
         }
     }
 
     fn expired(&self) -> bool {
         self.timeout
-            .is_some_and(|timeout| self.started.elapsed() >= timeout)
+            .is_some_and(|timeout| (self.now)().saturating_sub(self.started) >= timeout)
     }
 
     fn remaining(&self) -> Option<Duration> {
         self.timeout
-            .map(|timeout| timeout.saturating_sub(self.started.elapsed()))
+            .map(|timeout| timeout.saturating_sub((self.now)().saturating_sub(self.started)))
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn default_clock() -> impl Fn() -> Duration {
+    let started = std::time::Instant::now();
+    move || started.elapsed()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn default_clock() -> impl Fn() -> Duration {
+    || Duration::ZERO
 }
 
 fn timeout_error() -> FindPatternError {

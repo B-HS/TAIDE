@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::document::{DocumentSnapshot, Edit, EditorError, UndoGroup};
 use crate::editing::{SEPARATE_STEP, apply_step, normalize_line_breaks};
-use crate::find::{FindPatternError, FindQuery};
+use crate::find::{FindPatternError, FindQuery, default_clock};
 use crate::store::{EditorStore, Transaction};
 use crate::view::ViewId;
 
@@ -240,7 +240,29 @@ pub fn replacement_edits(
     preserve_case: bool,
     timeout: Option<Duration>,
 ) -> Result<Vec<Edit>, FindPatternError> {
-    let results = query.find_matches(&document.rope, scopes, usize::MAX, timeout)?;
+    let now = default_clock();
+    replacement_edits_with(
+        query,
+        document,
+        scopes,
+        pattern,
+        preserve_case,
+        timeout,
+        &now,
+    )
+}
+
+/// Builds replacement edits like [`replacement_edits`], reading elapsed time from `now`.
+pub fn replacement_edits_with(
+    query: &FindQuery,
+    document: &DocumentSnapshot,
+    scopes: &[Range<usize>],
+    pattern: &ReplacePattern,
+    preserve_case: bool,
+    timeout: Option<Duration>,
+    now: &dyn Fn() -> Duration,
+) -> Result<Vec<Edit>, FindPatternError> {
+    let results = query.find_matches_with(&document.rope, scopes, usize::MAX, timeout, now)?;
     if results.timed_out {
         return Err(FindPatternError(
             "Search exceeded its time limit".to_string(),

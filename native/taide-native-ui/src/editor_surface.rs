@@ -44,7 +44,6 @@ use crate::editor_paint::{Carets, Layers, frame_decorations};
 use crate::editor_pointer::{
     PointerInput, PointerSelection, TextDrop, is_text_copy, paint_text_marker, zone_positions,
 };
-#[cfg(feature = "native-host")]
 use crate::editor_row_text::{RowColumns, RowText, RowTokens};
 
 const ROW_OVERSCAN: usize = 1;
@@ -126,45 +125,27 @@ pub struct EditorDisplayOptions {
     pub bracket_pair_colorization: bool,
     pub bracket_pair_guides: bool,
     pub bold_family: Option<FontFamily>,
-    #[cfg(feature = "native-host")]
     pub colors: Option<crate::editor_display::EditorDisplayColors>,
-    #[cfg(feature = "native-host")]
     pub bracket_colors: Option<crate::editor_brackets::EditorBracketColors>,
-    #[cfg(feature = "native-host")]
     pub bracket_widget_focus: bool,
     /// Rects of widgets the caller draws over or beside this editor in the editor's own layer,
     /// such as the find widget or an inline message (monaco overlay and content widgets): a text
     /// drag over them keeps its drop marker and dropping on them changes nothing.
-    #[cfg(feature = "native-host")]
     pub overlay_widgets: Vec<Rect>,
-    #[cfg(feature = "native-host")]
     pub sticky_colors: Option<crate::editor_sticky_scroll::EditorStickyColors>,
-    #[cfg(feature = "native-host")]
     pub sticky_model: Option<Arc<taide_native_editor::sticky_model::StickyModel>>,
-    #[cfg(feature = "native-host")]
     pub sticky_toggle_label: Option<String>,
-    #[cfg(feature = "native-host")]
     pub minimap_colors: Option<crate::editor_minimap::EditorMinimapColors>,
-    #[cfg(feature = "native-host")]
     pub diagnostic_colors: Option<crate::editor_diagnostics::DiagnosticColors>,
-    #[cfg(feature = "native-host")]
     pub diagnostics: Option<Arc<taide_native_editor::diagnostics::MarkerSet>>,
-    #[cfg(feature = "native-host")]
     pub overview_colors: Option<crate::editor_overview::OverviewColors>,
-    #[cfg(feature = "native-host")]
     pub problem_colors: Option<crate::editor_problems::Colors>,
-    #[cfg(feature = "native-host")]
     pub location_colors: Option<crate::editor_locations::Colors>,
-    #[cfg(feature = "native-host")]
     pub documentation_colors: Option<crate::editor_documentation::Colors>,
-    #[cfg(feature = "native-host")]
     pub completion_colors: Option<crate::editor_completion::Colors>,
-    #[cfg(feature = "native-host")]
     pub semantic: Option<taide_native_editor::semantic_tokens::Overlay>,
-    #[cfg(feature = "native-host")]
     pub section_headers:
         Option<std::sync::Arc<Vec<taide_native_editor::section_headers::SectionHeader>>>,
-    #[cfg(feature = "native-host")]
     pub color_decorations: Option<crate::editor_color_decorators::ColorDecorations>,
 }
 
@@ -196,7 +177,6 @@ pub struct FoldControl {
 pub type FoldControlPainter<'a> = dyn FnMut(&Ui, FoldControl) + 'a;
 
 /// A blank band a caller places between document lines, such as a diff's filler rows.
-#[cfg(feature = "native-host")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ExtraZone {
     /// The document line the band follows; `None` places it above the first line.
@@ -205,7 +185,6 @@ pub struct ExtraZone {
 }
 
 /// Caller-owned layout additions for [`NativeEditor::show_request_with_extras`].
-#[cfg(feature = "native-host")]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SurfaceExtras {
     pub zones: Vec<ExtraZone>,
@@ -225,7 +204,6 @@ pub struct SurfaceExtras {
     pub overview_lines: Vec<Range<usize>>,
 }
 
-#[cfg(feature = "native-host")]
 static NO_SURFACE_EXTRAS: SurfaceExtras = SurfaceExtras {
     zones: Vec::new(),
     hidden_lines: Vec::new(),
@@ -236,7 +214,6 @@ static NO_SURFACE_EXTRAS: SurfaceExtras = SurfaceExtras {
 
 /// What a caller adds to an [`EditorRequest`]: the editor command keymap, the optional rename,
 /// code action, inlay hint and code lens widgets, and the layout additions.
-#[cfg(feature = "native-host")]
 pub struct EditorAdditions<'a, EditorKeymap> {
     pub editor_keymap: EditorKeymap,
     pub rename: Option<(
@@ -252,7 +229,6 @@ pub struct EditorAdditions<'a, EditorKeymap> {
     pub extras: &'a SurfaceExtras,
 }
 
-#[cfg(feature = "native-host")]
 impl<EditorKeymap> EditorAdditions<'_, EditorKeymap>
 where
     EditorKeymap: FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
@@ -284,7 +260,6 @@ pub struct RevealPosition {
     pub column: f64,
 }
 
-#[cfg(feature = "native-host")]
 pub(crate) struct WidgetFrame<'a> {
     pub store: &'a EditorStore,
     pub view: ViewId,
@@ -302,23 +277,15 @@ pub struct EditorRequest<'a, Keymap, Route, Tokens> {
     pub decorations: &'a [&'a DecorationLayer],
     pub fold_commands: &'a [FoldCommand],
     pub fold_controls: Option<&'a mut FoldControlPainter<'a>>,
-    #[cfg(feature = "native-host")]
     pub problems: Option<&'a mut dyn crate::editor_problems::Provider>,
-    #[cfg(feature = "native-host")]
     pub locations: Option<&'a mut dyn crate::editor_locations::Provider>,
-    #[cfg(feature = "native-host")]
     pub documentation: Option<&'a mut dyn crate::editor_documentation::Provider>,
-    #[cfg(feature = "native-host")]
     pub documentation_commands: &'a [taide_native_editor::documentation::Command],
-    #[cfg(feature = "native-host")]
     pub completion: Option<&'a mut dyn crate::editor_completion::Provider>,
-    #[cfg(feature = "native-host")]
     pub completion_commands: &'a [taide_native_editor::completion::Command],
-    #[cfg(feature = "native-host")]
     pub syntax_folds: Option<Arc<taide_native_editor::syntax_folding::SyntaxFolds>>,
 }
 
-#[cfg(feature = "native-host")]
 fn execute_problem_shortcut(
     problems: &mut Option<&mut dyn crate::editor_problems::Provider>,
     store: &mut EditorStore,
@@ -375,19 +342,12 @@ struct ScrollbarDrag {
 struct RenderedViewport {
     scroll_top: f32,
     line_height: f32,
-    #[cfg(feature = "native-host")]
     revision: u64,
-    #[cfg(feature = "native-host")]
     head: usize,
-    #[cfg(feature = "native-host")]
     cursor_top: f32,
-    #[cfg(feature = "native-host")]
     content_height: f32,
-    #[cfg(feature = "native-host")]
     problem_zone: Option<(usize, f32)>,
-    #[cfg(feature = "native-host")]
     ai_edit_zone: Option<(usize, f32)>,
-    #[cfg(feature = "native-host")]
     code_lens_height: f32,
 }
 
@@ -398,7 +358,6 @@ struct FoldRegionCache {
     tab_size: u32,
     language_id: Option<String>,
     regions: Arc<[FoldRegion]>,
-    #[cfg(feature = "native-host")]
     syntax: Option<Arc<taide_native_editor::syntax_folding::SyntaxFolds>>,
 }
 
@@ -410,33 +369,19 @@ struct FoldPress {
 
 #[derive(Default, Clone)]
 struct InputState {
-    #[cfg(feature = "native-host")]
     minimap: crate::editor_minimap::MinimapState,
-    #[cfg(feature = "native-host")]
     sticky: crate::editor_sticky_scroll::StickyState,
-    #[cfg(feature = "native-host")]
     problems: crate::editor_problems::State,
-    #[cfg(feature = "native-host")]
     locations: crate::editor_locations::State,
-    #[cfg(feature = "native-host")]
     definition_link: crate::editor_definition_link::State,
-    #[cfg(feature = "native-host")]
     documentation: crate::editor_documentation::State,
-    #[cfg(feature = "native-host")]
     completion: crate::editor_completion::State,
-    #[cfg(feature = "native-host")]
     ai_edit: crate::editor_ai_edit::State,
-    #[cfg(feature = "native-host")]
     rename: crate::editor_rename::State,
-    #[cfg(feature = "native-host")]
     code_actions: crate::editor_code_actions::State,
-    #[cfg(feature = "native-host")]
     code_lenses: crate::editor_code_lenses::State,
-    #[cfg(feature = "native-host")]
     code_lens_presentation: Option<crate::editor_code_lenses::Presentation>,
-    #[cfg(feature = "native-host")]
     caret: crate::editor_caret::CaretState,
-    #[cfg(feature = "native-host")]
     scroll: crate::editor_scroll::ScrollState,
     ime_revision: Option<u64>,
     widest_line: f32,
@@ -445,12 +390,9 @@ struct InputState {
     scrollbar_drag: Option<ScrollbarDrag>,
     scrolled_at: Option<f64>,
     rendered_viewport: Option<RenderedViewport>,
-    #[cfg(feature = "native-host")]
     rendered_extra_zones: Vec<ExtraZone>,
-    #[cfg(feature = "native-host")]
     rendered_hidden_lines: Vec<Range<usize>>,
     fold_regions: Option<FoldRegionCache>,
-    #[cfg(feature = "native-host")]
     syntax_folds: Option<Arc<taide_native_editor::syntax_folding::SyntaxFolds>>,
     fold_press: Option<FoldPress>,
     clicked_fold_line: Option<usize>,
@@ -475,7 +417,6 @@ impl InputState {
         let document = store.documents().snapshot(owner)?;
         let language_id = rules.map(|_| document.metadata.language_id.as_str());
         let cached = self.fold_regions.as_ref().filter(|cache| {
-            #[cfg(feature = "native-host")]
             if !match (&cache.syntax, &self.syntax_folds) {
                 (Some(previous), Some(current)) => Arc::ptr_eq(previous, current),
                 (None, None) => true,
@@ -500,13 +441,12 @@ impl InputState {
             }
             .into()
         };
-        #[cfg(feature = "native-host")]
         let regions = self
             .syntax_folds
             .as_ref()
             .filter(|syntax| syntax.describes(&document))
             .map_or_else(fallback, |syntax| Arc::clone(syntax.regions()));
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let regions = fallback();
         reconcile_folds(store, view, &regions)?;
         self.fold_regions = Some(FoldRegionCache {
@@ -515,14 +455,12 @@ impl InputState {
             tab_size,
             language_id: language_id.map(str::to_owned),
             regions: Arc::clone(&regions),
-            #[cfg(feature = "native-host")]
             syntax: self.syntax_folds.clone(),
         });
         Ok(regions)
     }
 }
 
-#[cfg(feature = "native-host")]
 fn apply_sticky_action(
     ui: &Ui,
     store: &mut EditorStore,
@@ -633,7 +571,6 @@ fn maintain_folds(
         reveal = Some(FoldReveal::Head);
     }
     for command in commands {
-        #[cfg(feature = "native-host")]
         if let Some(syntax) = state.syntax_folds.as_ref().filter(|syntax| {
             store
                 .views()
@@ -676,34 +613,24 @@ struct Projection<'a> {
     cached: Option<Arc<DisplayMap>>,
     rendered_viewport: Option<RenderedViewport>,
     stable_scroll_top: Option<f32>,
-    #[cfg(feature = "native-host")]
     problem_zone: Option<(usize, f32)>,
-    #[cfg(feature = "native-host")]
     ai_edit_zone: Option<(usize, f32)>,
-    #[cfg(feature = "native-host")]
     extra_zones: Vec<ExtraZone>,
-    #[cfg(feature = "native-host")]
     rendered_extra_zones: Vec<ExtraZone>,
-    #[cfg(feature = "native-host")]
     extra_hidden_lines: Vec<Range<usize>>,
     preview_views: Vec<taide_native_editor::completion_preview_view::ViewData>,
-    #[cfg(feature = "native-host")]
     inlay_hints: Option<&'a crate::editor_inlay_hints::Presentation>,
-    #[cfg(feature = "native-host")]
     retain_cached_hints: bool,
-    #[cfg(feature = "native-host")]
     code_lenses: Option<crate::editor_code_lenses::Presentation>,
-    #[cfg(feature = "native-host")]
     rendered_code_lenses: Option<crate::editor_code_lenses::Presentation>,
-    #[cfg(feature = "native-host")]
     color_swatches: Option<crate::editor_color_decorators::Swatches>,
 }
 
 fn preview_layout(
     line_height: f32,
     display: &DisplayMap,
-    #[cfg(feature = "native-host")] ai_edit_zone: Option<(usize, f32)>,
-    #[cfg(feature = "native-host")] extra_zones: &[ExtraZone],
+    ai_edit_zone: Option<(usize, f32)>,
+    extra_zones: &[ExtraZone],
 ) -> VerticalLayout {
     let zones = display.preview_views().iter().map(|view| {
         let rows = display.rows_of_line(view.line);
@@ -714,7 +641,6 @@ fn preview_layout(
         };
         (after, view.additional.len() as f32 * line_height)
     });
-    #[cfg(feature = "native-host")]
     let zones = zones.chain(ai_edit_zone.into_iter().map(|(line, height)| {
         let rows = display.rows_of_line(line);
         (
@@ -726,7 +652,6 @@ fn preview_layout(
             height,
         )
     }));
-    #[cfg(feature = "native-host")]
     let zones = zones.chain(extra_zones.iter().filter_map(|zone| {
         let rows = display.rows_of_line(zone.after_line?);
         Some((
@@ -739,13 +664,11 @@ fn preview_layout(
         ))
     }));
     let layout = VerticalLayout::new(line_height, display.row_count()).with_additional_zones(zones);
-    #[cfg(feature = "native-host")]
     let leading = extra_zones
         .iter()
         .filter(|zone| zone.after_line.is_none())
         .map(|zone| zone.height)
         .sum::<f32>();
-    #[cfg(feature = "native-host")]
     let layout = if leading > 0.0 {
         layout.with_before_zones([(0, leading)])
     } else {
@@ -768,7 +691,6 @@ impl Projection<'_> {
         document: &DocumentSnapshot,
         folds: &[Range<usize>],
     ) -> Result<(&DisplayMap, Option<f32>), EditorError> {
-        #[cfg(feature = "native-host")]
         let zone_changed = self.rendered_viewport.is_some_and(|rendered| {
             rendered.problem_zone != self.problem_zone
                 || rendered.ai_edit_zone != self.ai_edit_zone
@@ -780,7 +702,7 @@ impl Projection<'_> {
                     )
         }) || self.code_lenses != self.rendered_code_lenses
             || self.rendered_extra_zones != self.extra_zones;
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let zone_changed = false;
         let wrap = self.wrap_tab_size.map(|tab_size| {
             let gutter = Gutter::measure(
@@ -802,7 +724,6 @@ impl Projection<'_> {
         } else {
             Vec::new()
         };
-        #[cfg(feature = "native-host")]
         let hidden = if self.extra_hidden_lines.is_empty() {
             hidden
         } else {
@@ -813,7 +734,6 @@ impl Projection<'_> {
                 document.rope.len_lines(),
             )
         };
-        #[cfg(feature = "native-host")]
         let retained_hints = if self.retain_cached_hints {
             self.cached
                 .as_ref()
@@ -822,20 +742,18 @@ impl Projection<'_> {
         } else {
             Vec::new()
         };
-        #[cfg(feature = "native-host")]
         let hints = self
             .inlay_hints
             .filter(|hints| hints.describes(document))
             .map_or(retained_hints.as_slice(), |hints| hints.items.as_ref());
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let hints = &[];
-        #[cfg(feature = "native-host")]
         let swatches = self
             .color_swatches
             .as_ref()
             .filter(|(revision, _)| *revision == document.revision)
             .map_or(&[][..], |(_, swatches)| &swatches[..]);
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let swatches: &[taide_native_editor::display_map::ColorSwatch] = &[];
         let viewport_start = self
             .cached
@@ -857,12 +775,9 @@ impl Projection<'_> {
                 let layout = preview_layout(
                     rendered.line_height,
                     stale,
-                    #[cfg(feature = "native-host")]
                     rendered.ai_edit_zone,
-                    #[cfg(feature = "native-host")]
                     &self.rendered_extra_zones,
                 );
-                #[cfg(feature = "native-host")]
                 let layout = crate::editor_code_lenses::layout(
                     layout,
                     document,
@@ -870,7 +785,6 @@ impl Projection<'_> {
                     rendered.code_lens_height,
                     self.rendered_code_lenses.as_ref(),
                 );
-                #[cfg(feature = "native-host")]
                 let layout = rendered.problem_zone.map_or_else(
                     || layout.clone(),
                     |(position, height)| {
@@ -909,12 +823,9 @@ impl Projection<'_> {
             let layout = preview_layout(
                 self.appearance.line_height,
                 map,
-                #[cfg(feature = "native-host")]
                 self.ai_edit_zone,
-                #[cfg(feature = "native-host")]
                 &self.extra_zones,
             );
-            #[cfg(feature = "native-host")]
             let layout = crate::editor_code_lenses::layout(
                 layout,
                 document,
@@ -922,7 +833,6 @@ impl Projection<'_> {
                 crate::editor_code_lenses::height(self.appearance),
                 self.code_lenses.as_ref(),
             );
-            #[cfg(feature = "native-host")]
             let layout = self.problem_zone.map_or_else(
                 || layout.clone(),
                 |(position, height)| {
@@ -959,26 +869,19 @@ pub struct EditorOutput {
     /// document and was refused (monaco `onDidAttemptReadOnlyEdit`).
     pub read_only_attempt: bool,
     pub geometry: EditorGeometry,
-    #[cfg(feature = "native-host")]
     pub focus_ids: Vec<Id>,
-    #[cfg(feature = "native-host")]
     pub formatting_inputs: Vec<crate::editor_formatting_input::Input>,
-    #[cfg(feature = "native-host")]
     pub toggle_sticky_scroll: bool,
-    #[cfg(feature = "native-host")]
     pub code_lenses: crate::editor_code_lenses::Output,
     /// Screen rects of [`SurfaceExtras::zones`] in the same order; `None` for a band the layout
     /// could not place.
-    #[cfg(feature = "native-host")]
     pub extra_zones: Vec<Option<Rect>>,
     /// The scrollable height the vertical scrollbar uses (monaco `getScrollHeight` before the
     /// viewport floor).
-    #[cfg(feature = "native-host")]
     pub content_height: f32,
     /// Content offsets of [`SurfaceExtras::overview_lines`] in the same order: each range's first
     /// row top down by its rows' height, leaving out bands between its lines (monaco
     /// `OverviewRulerZone` with `heightInLines`).
-    #[cfg(feature = "native-host")]
     pub overview_offsets: Vec<Range<f32>>,
     #[cfg(all(feature = "native-host", feature = "inspection"))]
     pub documentation_geometry: crate::editor_documentation::Geometry,
@@ -986,7 +889,6 @@ pub struct EditorOutput {
     pub completion_geometry: crate::editor_completion::Geometry,
     /// The view writes of a pass joined to one part of a surface, which the surface applies once
     /// every part finished.
-    #[cfg(feature = "native-host")]
     pub(crate) pending_writes: Option<PendingViewWrites>,
 }
 
@@ -995,7 +897,6 @@ struct InputOutput {
     copied: Option<ClipboardText>,
     errors: Vec<EditorError>,
     read_only_attempt: bool,
-    #[cfg(feature = "native-host")]
     formatting_inputs: Vec<crate::editor_formatting_input::Input>,
 }
 
@@ -1007,7 +908,6 @@ struct BodyInput<'a, 'context, EditorKeymap, Keymap> {
     keymap: &'a mut Keymap,
 }
 
-#[cfg(feature = "native-host")]
 struct BodyWidgets<'a, 'provider> {
     id: Id,
     raw_index: usize,
@@ -1042,33 +942,19 @@ struct Painted {
     scrollbar_fills: Vec<(Rect, Color32)>,
     rendered_lines: Range<usize>,
     geometry: EditorGeometry,
-    #[cfg(feature = "native-host")]
     state: ViewState,
-    #[cfg(feature = "native-host")]
     text_rect: Rect,
-    #[cfg(feature = "native-host")]
     layout: VerticalLayout,
-    #[cfg(feature = "native-host")]
     ai_edit_zone_order: usize,
-    #[cfg(feature = "native-host")]
     inline_edit: Option<crate::editor_ai_edit::Session>,
-    #[cfg(feature = "native-host")]
     preview: crate::editor_completion::Preview,
-    #[cfg(feature = "native-host")]
     location_widget: Option<crate::editor_locations::Widget>,
-    #[cfg(feature = "native-host")]
     location_zone: Option<(Rect, f32, Rect)>,
-    #[cfg(feature = "native-host")]
     inline_suggest_zones: Vec<Rect>,
-    #[cfg(feature = "native-host")]
     toggle_sticky_scroll: bool,
-    #[cfg(feature = "native-host")]
     code_lens_output: crate::editor_code_lenses::Output,
-    #[cfg(feature = "native-host")]
     extra_zone_rects: Vec<Option<Rect>>,
-    #[cfg(feature = "native-host")]
     content_height: f32,
-    #[cfg(feature = "native-host")]
     overview_offsets: Vec<Range<f32>>,
 }
 
@@ -1082,21 +968,17 @@ trait PaintStage {
         paint: impl FnOnce(&mut Ui) -> T,
     ) -> Result<T, Self::Skipped>;
 
-    #[cfg(feature = "native-host")]
     fn rejoin(&self) -> Option<(JoinedBoundary, Self::Skipped)> {
         None
     }
 
-    #[cfg(feature = "native-host")]
     fn defers_view_writes(&self) -> bool {
         false
     }
 }
 
-#[cfg(feature = "native-host")]
 struct Rejoin<Skipped>(Option<(JoinedBoundary, Skipped)>);
 
-#[cfg(feature = "native-host")]
 impl<Skipped> Rejoin<Skipped> {
     fn boundary(&self) -> Option<JoinedBoundary> {
         self.0.as_ref().map(|(boundary, _)| *boundary)
@@ -1137,14 +1019,12 @@ impl PaintStage for Direct {
 
 /// The editor area error boundary an editor's paint stage runs in, one failure state per
 /// `instance` (a pane), like the editor `ErrorBoundary` of `project-shell.tsx` 155-159.
-#[cfg(feature = "native-host")]
 pub struct EditorBoundary<'a> {
     pub instance: Id,
     pub colors: crate::error_boundary::FallbackColors,
     pub text: &'a dyn Fn(&str) -> String,
 }
 
-#[cfg(feature = "native-host")]
 impl PaintStage for EditorBoundary<'_> {
     type Skipped = ();
 
@@ -1175,7 +1055,6 @@ impl PaintStage for EditorBoundary<'_> {
 /// as both sides of a diff and the chrome over them. A part joins the boundary as
 /// [`crate::error_boundary::catch_outside`] runs it, so it does not run while the boundary shows
 /// its fallback, and a panic fails the boundary for the whole pass. The host draws the fallback.
-#[cfg(feature = "native-host")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinedBoundary {
     key: (crate::error_boundary::Region, Id),
@@ -1185,15 +1064,14 @@ pub struct JoinedBoundary {
 
 /// The [`crate::error_boundary::paint_point_at`] name at the end of a nested editor's paint
 /// stage in a [`JoinedBoundary::editor_area`].
-#[cfg(all(feature = "native-host", any(test, feature = "inspection")))]
+#[cfg(any(test, feature = "inspection"))]
 pub const NESTED_PAINT_POINT: &str = "editor.nestedEditor";
 
 /// The [`crate::error_boundary::paint_point_at`] name right after an editor painted its
 /// scrollbar sliders, the first of the widgets it paints after its view writes.
-#[cfg(all(feature = "native-host", any(test, feature = "inspection")))]
+#[cfg(any(test, feature = "inspection"))]
 pub const SCROLLBAR_PAINT_POINT: &str = "editor.scrollbars";
 
-#[cfg(feature = "native-host")]
 impl JoinedBoundary {
     /// The editor area boundary of the pane `instance`, which an editor nested in a pass there
     /// joins; its paint stage ends at [`NESTED_PAINT_POINT`].
@@ -1240,7 +1118,6 @@ impl JoinedBoundary {
     }
 }
 
-#[cfg(feature = "native-host")]
 impl PaintStage for JoinedBoundary {
     type Skipped = ();
 
@@ -1259,10 +1136,8 @@ impl PaintStage for JoinedBoundary {
     }
 }
 
-#[cfg(feature = "native-host")]
 struct DeferredWrites(JoinedBoundary);
 
-#[cfg(feature = "native-host")]
 impl PaintStage for DeferredWrites {
     type Skipped = ();
 
@@ -1281,7 +1156,6 @@ impl PaintStage for DeferredWrites {
 
 /// The view writes of an editor pass joined to one part of a surface, which the surface applies
 /// only once every part finished, in the order the passes ran.
-#[cfg(feature = "native-host")]
 pub(crate) struct PendingViewWrites {
     view: ViewId,
     id: Id,
@@ -1289,7 +1163,6 @@ pub(crate) struct PendingViewWrites {
     writes: Vec<ViewWrite>,
 }
 
-#[cfg(feature = "native-host")]
 impl PendingViewWrites {
     /// The selection the pass painted and these writes set, which the store holds only after
     /// [`Self::apply`].
@@ -1319,7 +1192,6 @@ impl PendingViewWrites {
 
 struct Written {
     fold_line: Option<usize>,
-    #[cfg(feature = "native-host")]
     reveal: Option<usize>,
 }
 
@@ -1332,7 +1204,6 @@ fn write_view(
 ) -> Result<Written, EditorError> {
     let mut written = Written {
         fold_line: None,
-        #[cfg(feature = "native-host")]
         reveal: None,
     };
     for write in writes {
@@ -1362,7 +1233,6 @@ fn write_view(
             }
             ViewWrite::Reveal { byte } => {
                 store.request_selection_reveal(view, byte..byte, false)?;
-                #[cfg(feature = "native-host")]
                 {
                     written.reveal = Some(byte);
                 }
@@ -1528,7 +1398,6 @@ impl NativeEditor {
         }
     }
 
-    #[cfg(feature = "native-host")]
     fn follow_indent_options(
         &self,
         store: &EditorStore,
@@ -1614,7 +1483,6 @@ impl NativeEditor {
             .clone();
         let document = store.documents().snapshot(current.document)?;
         let tab_size = self.indent_options(&document).tab_size;
-        #[cfg(feature = "native-host")]
         let problem_zone = ui
             .ctx()
             .data(|data| {
@@ -1625,12 +1493,10 @@ impl NativeEditor {
                     .problems
                     .zone(store, &document, appearance.line_height, rect.height())
             });
-        #[cfg(feature = "native-host")]
         let code_lenses = ui.ctx().data(|data| {
             data.get_temp::<InputState>(ui.make_persistent_id(("native-code-editor", view)))
                 .and_then(|input| input.code_lens_presentation)
         });
-        #[cfg(feature = "native-host")]
         let rendered_extra_zones = ui
             .ctx()
             .data(|data| {
@@ -1643,11 +1509,8 @@ impl NativeEditor {
             width: rect.width(),
             wrap_tab_size: presentation.options.word_wrap.then_some(tab_size),
             has_folding: presentation.options.folding,
-            #[cfg(feature = "native-host")]
             extra_zones: rendered_extra_zones.clone(),
-            #[cfg(feature = "native-host")]
             rendered_extra_zones: rendered_extra_zones.clone(),
-            #[cfg(feature = "native-host")]
             extra_hidden_lines: ui
                 .ctx()
                 .data(|data| {
@@ -1655,15 +1518,10 @@ impl NativeEditor {
                 })
                 .map_or_else(Vec::new, |input| input.rendered_hidden_lines),
             preview_views: Vec::new(),
-            #[cfg(feature = "native-host")]
             inlay_hints: None,
-            #[cfg(feature = "native-host")]
             retain_cached_hints: true,
-            #[cfg(feature = "native-host")]
             code_lenses: code_lenses.clone(),
-            #[cfg(feature = "native-host")]
             rendered_code_lenses: code_lenses.clone(),
-            #[cfg(feature = "native-host")]
             color_swatches: crate::editor_color_decorators::swatches(
                 presentation.options.color_decorations.as_ref(),
                 store,
@@ -1672,27 +1530,21 @@ impl NativeEditor {
             cached,
             rendered_viewport: None,
             stable_scroll_top: None,
-            #[cfg(feature = "native-host")]
             ai_edit_zone: ui.ctx().data(|data| {
                 data.get_temp::<InputState>(ui.make_persistent_id(("native-code-editor", view)))
                     .and_then(|input| input.rendered_viewport)
                     .and_then(|rendered| rendered.ai_edit_zone)
             }),
-            #[cfg(feature = "native-host")]
             problem_zone,
         };
-        #[cfg(feature = "native-host")]
         let ai_edit_zone = projection.ai_edit_zone;
         let display = projection.map(&document, &current.folds)?;
         let layout = preview_layout(
             appearance.line_height,
             display,
-            #[cfg(feature = "native-host")]
             ai_edit_zone,
-            #[cfg(feature = "native-host")]
             &rendered_extra_zones,
         );
-        #[cfg(feature = "native-host")]
         let layout = crate::editor_code_lenses::layout(
             layout,
             &document,
@@ -1700,7 +1552,6 @@ impl NativeEditor {
             crate::editor_code_lenses::height(appearance),
             code_lenses.as_ref(),
         );
-        #[cfg(feature = "native-host")]
         let layout = problem_zone.map_or_else(
             || layout.clone(),
             |(position, height)| {
@@ -1718,20 +1569,15 @@ impl NativeEditor {
             half_leading: half_leading(ui.painter(), appearance),
             tab_size,
             tokens: tokens.filter(|tokens| tokens.describes(&document)),
-            #[cfg(feature = "native-host")]
             preview_styles: &[],
-            #[cfg(feature = "native-host")]
             preview_colors: presentation.options.completion_colors.map_or_else(
                 || crate::editor_completion::PreviewColors::for_dark_mode(ui.visuals().dark_mode),
                 |colors| colors.preview,
             ),
-            #[cfg(feature = "native-host")]
             hint_colors: None,
             bold_family: registered_family(ui, presentation.options.bold_family.as_ref()),
             decorations: &[],
-            #[cfg(feature = "native-host")]
             brackets: None,
-            #[cfg(feature = "native-host")]
             semantic: None,
         }
         .row(index, Pos2::ZERO);
@@ -1744,18 +1590,16 @@ impl NativeEditor {
         let text_width = (rect.width() - gutter.width()).max(0.0);
         let mut scroll = current.scroll.clone();
         scroll.x = scroll_x_revealing(scroll.x, row.caret(byte), text_width).max(0.0);
-        #[cfg(feature = "native-host")]
         let height = crate::editor_scroll::content_height(
             layout.content_height(),
             rect.height(),
             appearance.line_height,
             presentation.options.scroll_beyond_last_line,
         );
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let height = layout.content_height();
         let maximum = (height - rect.height()).max(0.0);
         scroll.y = (layout.row_center(index) - rect.height() / CENTER_DIVISOR).clamp(0.0, maximum);
-        #[cfg(feature = "native-host")]
         if presentation.options.smooth_scrolling {
             let id = ui.make_persistent_id(("native-code-editor", view));
             ui.ctx().data_mut(|data| {
@@ -1784,6 +1628,165 @@ impl NativeEditor {
             }
             false
         })?;
+        output.save_requested = save_requested;
+        Ok(output)
+    }
+
+    /// Shows with `presentation` and the default save keymap, like [`Self::show`].
+    pub fn show_presented_with_save(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request_focus: bool,
+        presentation: &EditorPresentation,
+    ) -> Result<EditorOutput, EditorError> {
+        let mut save_requested = false;
+        let mut output = self.show_presented(
+            ui,
+            store,
+            view,
+            EditorInput {
+                request_focus,
+                keymap: |_: &Ui, event: &Event, _: bool| {
+                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
+                        save_requested = true;
+                        return true;
+                    }
+                    false
+                },
+                route: |_: &Response| None,
+            },
+            presentation,
+        )?;
+        output.save_requested = save_requested;
+        Ok(output)
+    }
+
+    /// Shows with `presentation`, the default save keymap and caller-provided syntax tokens.
+    pub fn show_tokenized_with_save<'tokens>(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request_focus: bool,
+        presentation: &EditorPresentation,
+        tokens: impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+    ) -> Result<EditorOutput, EditorError> {
+        let mut save_requested = false;
+        let mut output = self.show_tokenized(
+            ui,
+            store,
+            view,
+            EditorInput {
+                request_focus,
+                keymap: |_: &Ui, event: &Event, _: bool| {
+                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
+                        save_requested = true;
+                        return true;
+                    }
+                    false
+                },
+                route: |_: &Response| None,
+            },
+            presentation,
+            tokens,
+        )?;
+        output.save_requested = save_requested;
+        Ok(output)
+    }
+
+    /// Shows with `presentation`, the default save keymap, syntax tokens and a completion provider.
+    pub fn show_tokenized_with_save_and_completion<'tokens>(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request_focus: bool,
+        presentation: &EditorPresentation,
+        tokens: impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+        completion: &mut dyn crate::editor_completion::Provider,
+    ) -> Result<EditorOutput, EditorError> {
+        let mut save_requested = false;
+        let mut output = self.show_request_with_editor_keymap(
+            ui,
+            store,
+            view,
+            EditorRequest {
+                request_focus,
+                keymap: |_: &Ui, event: &Event, _: bool| {
+                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
+                        save_requested = true;
+                        return true;
+                    }
+                    false
+                },
+                route: |_: &Response| None,
+                presentation,
+                tokens,
+                language: None,
+                decorations: &[],
+                fold_commands: &[],
+                fold_controls: None,
+                problems: None,
+                locations: None,
+                documentation: None,
+                documentation_commands: &[],
+                completion: Some(completion),
+                completion_commands: &[],
+                syntax_folds: None,
+            },
+            |_, _, _, _, _| false,
+        )?;
+        output.save_requested = save_requested;
+        Ok(output)
+    }
+
+    /// Shows with `presentation`, the default save keymap, syntax tokens, a completion provider
+    /// and a definition-locations provider.
+    pub fn show_tokenized_with_save_completion_and_locations<'tokens>(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request_focus: bool,
+        presentation: &EditorPresentation,
+        tokens: impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
+        completion: &mut dyn crate::editor_completion::Provider,
+        locations: &mut dyn crate::editor_locations::Provider,
+        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+    ) -> Result<EditorOutput, EditorError> {
+        let mut save_requested = false;
+        let mut output = self.show_request_with_editor_keymap(
+            ui,
+            store,
+            view,
+            EditorRequest {
+                request_focus,
+                keymap: |_: &Ui, event: &Event, _: bool| {
+                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
+                        save_requested = true;
+                        return true;
+                    }
+                    false
+                },
+                route: |_: &Response| None,
+                presentation,
+                tokens,
+                language: None,
+                decorations: &[],
+                fold_commands: &[],
+                fold_controls: None,
+                problems: None,
+                locations: Some(locations),
+                documentation: None,
+                documentation_commands: &[],
+                completion: Some(completion),
+                completion_commands: &[],
+                syntax_folds: None,
+            },
+            editor_keymap,
+        )?;
         output.save_requested = save_requested;
         Ok(output)
     }
@@ -1866,19 +1869,12 @@ impl NativeEditor {
                 decorations: &[],
                 fold_commands: &[],
                 fold_controls: None,
-                #[cfg(feature = "native-host")]
                 problems: None,
-                #[cfg(feature = "native-host")]
                 locations: None,
-                #[cfg(feature = "native-host")]
                 syntax_folds: None,
-                #[cfg(feature = "native-host")]
                 documentation: None,
-                #[cfg(feature = "native-host")]
                 documentation_commands: &[],
-                #[cfg(feature = "native-host")]
                 completion: None,
-                #[cfg(feature = "native-host")]
                 completion_commands: &[],
             },
         )
@@ -1917,15 +1913,13 @@ impl NativeEditor {
             store,
             view,
             request,
-            #[cfg(not(feature = "native-host"))]
+            #[cfg(any())]
             editor_keymap,
-            #[cfg(feature = "native-host")]
             EditorAdditions::new(editor_keymap),
         )
     }
 
     /// Renders like [`Self::show_request_with_editor_keymap`] with caller-owned layout additions.
-    #[cfg(feature = "native-host")]
     pub fn show_request_with_extras<'tokens>(
         &self,
         ui: &mut Ui,
@@ -1952,7 +1946,6 @@ impl NativeEditor {
         )
     }
 
-    #[cfg(feature = "native-host")]
     pub fn show_request_with_rename<'tokens>(
         &self,
         ui: &mut Ui,
@@ -1984,7 +1977,6 @@ impl NativeEditor {
 
     /// Renders like [`Self::show_request_with_editor_keymap`] with the widgets and layout
     /// additions of `additions`.
-    #[cfg(feature = "native-host")]
     pub fn show_request_with_additions<'tokens>(
         &self,
         ui: &mut Ui,
@@ -2009,7 +2001,6 @@ impl NativeEditor {
     /// `store` before the boundary; the paint stage only reads `store`; its view state, display
     /// cache and popups apply after it when it finished. `None` means the boundary shows its
     /// fallback this pass, and a panic forgets this editor's widget state so a retry mounts anew.
-    #[cfg(feature = "native-host")]
     pub fn show_request_bounded<'tokens>(
         &self,
         ui: &mut Ui,
@@ -2050,7 +2041,6 @@ impl NativeEditor {
     /// another (the peek preview). With `boundary` its input stage runs first, outside, and its
     /// paint stage and widgets paint in the hosting editor's boundary; `None` means a part
     /// panicked there or the boundary shows its fallback, so the host ends its own pass.
-    #[cfg(feature = "native-host")]
     pub fn show_request_joined<'tokens>(
         &self,
         ui: &mut Ui,
@@ -2087,7 +2077,6 @@ impl NativeEditor {
     /// [`EditorOutput::pending_writes`] for the surface to apply once every part finished. `None`
     /// means the boundary shows its fallback, so the input stage did not run, or the paint did not
     /// finish, which forgot this editor's widget state.
-    #[cfg(feature = "native-host")]
     pub(crate) fn show_request_part<'tokens>(
         &self,
         ui: &mut Ui,
@@ -2115,7 +2104,6 @@ impl NativeEditor {
 
     /// Forgets the widget state the editor of `view` keeps in `ui` between passes, so its next
     /// pass mounts it anew.
-    #[cfg(feature = "native-host")]
     pub(crate) fn forget_widget_state(ui: &Ui, view: ViewId) {
         let id = ui.make_persistent_id(("native-code-editor", view));
         ui.ctx().data_mut(|data| data.remove_temp::<InputState>(id));
@@ -2132,14 +2120,8 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        #[cfg(not(feature = "native-host"))] editor_keymap: impl FnMut(
-            &Ui,
-            &mut EditorStore,
-            ViewId,
-            &Event,
-            bool,
-        ) -> bool,
-        #[cfg(feature = "native-host")] additions: EditorAdditions<
+        #[cfg(any())] editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        additions: EditorAdditions<
             '_,
             impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
         >,
@@ -2149,9 +2131,8 @@ impl NativeEditor {
             store,
             view,
             request,
-            #[cfg(not(feature = "native-host"))]
+            #[cfg(any())]
             editor_keymap,
-            #[cfg(feature = "native-host")]
             additions,
             Direct,
         )?;
@@ -2169,14 +2150,8 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        #[cfg(not(feature = "native-host"))] mut editor_keymap: impl FnMut(
-            &Ui,
-            &mut EditorStore,
-            ViewId,
-            &Event,
-            bool,
-        ) -> bool,
-        #[cfg(feature = "native-host")] EditorAdditions {
+        #[cfg(any())] mut editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        EditorAdditions {
             mut editor_keymap,
             mut rename,
             mut code_actions,
@@ -2199,19 +2174,12 @@ impl NativeEditor {
             decorations,
             fold_commands,
             mut fold_controls,
-            #[cfg(feature = "native-host")]
             mut problems,
-            #[cfg(feature = "native-host")]
             mut locations,
-            #[cfg(feature = "native-host")]
             mut documentation,
-            #[cfg(feature = "native-host")]
             documentation_commands,
-            #[cfg(feature = "native-host")]
             mut completion,
-            #[cfg(feature = "native-host")]
             completion_commands,
-            #[cfg(feature = "native-host")]
             syntax_folds,
         } = request;
         let appearance = &self.appearance;
@@ -2230,18 +2198,15 @@ impl NativeEditor {
             .ok_or(EditorError::NotFound)?
             .clone();
         let previous = store.documents().snapshot(current.document)?;
-        #[cfg(feature = "native-host")]
         let rename_active = rename
             .as_ref()
             .is_some_and(|(provider, _)| provider.current(store, view).is_some());
-        #[cfg(feature = "native-host")]
         let code_actions_active = !rename_active
             && code_actions.as_ref().is_some_and(|(provider, _)| {
                 provider
                     .current(store, view)
                     .is_some_and(|session| session.menu_open)
             });
-        #[cfg(feature = "native-host")]
         let minimap_dimensions = crate::editor_minimap::measure(
             ui,
             &previous,
@@ -2250,20 +2215,17 @@ impl NativeEditor {
             rect,
             VERTICAL_SCROLLBAR_SIZE,
         );
-        #[cfg(feature = "native-host")]
         let minimap_width = minimap_dimensions.map_or(0.0, |dimensions| dimensions.width as f32);
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let minimap_width = 0.0;
-        #[cfg(feature = "native-host")]
         let has_overview = presentation.options.overview_colors.is_some();
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let has_overview = false;
         let editor_right = if minimap_width > 0.0 || has_overview {
             (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE).max(rect.left())
         } else {
             rect.right()
         };
-        #[cfg(feature = "native-host")]
         let minimap_rect = minimap_dimensions.map(|_| {
             Rect::from_min_max(
                 pos2(editor_right, rect.top()),
@@ -2278,7 +2240,6 @@ impl NativeEditor {
         );
         ui.allocate_rect(rect, Sense::hover());
         if ui.is_enabled() && (request_focus || response.clicked() || response.drag_started()) {
-            #[cfg(feature = "native-host")]
             ui.memory_mut(|memory| {
                 memory.request_focus_with_filter(
                     id,
@@ -2290,45 +2251,37 @@ impl NativeEditor {
                     },
                 )
             });
-            #[cfg(not(feature = "native-host"))]
+            #[cfg(any())]
             response.request_focus();
         }
         let cached = store.take_display(view)?;
         let mut input_state = ui
             .ctx()
             .data_mut(|data| data.get_temp::<InputState>(id).unwrap_or_default());
-        #[cfg(feature = "native-host")]
         let formatting_scroll = store
             .take_formatting_scroll(view)?
             .filter(|_| !input_state.scroll.y.is_animating());
-        #[cfg(feature = "native-host")]
         {
             input_state.syntax_folds = syntax_folds.filter(|syntax| syntax.describes(&previous));
         }
-        #[cfg(feature = "native-host")]
         if !ui.is_enabled() {
             input_state.problems.detach();
         }
-        #[cfg(feature = "native-host")]
         let external_scroll = input_state
             .scroll
             .begin(previous.id, vec2(current.scroll.x, current.scroll.y));
         let mut output = InputOutput::default();
-        #[cfg(feature = "native-host")]
         if let Some(provider) = completion.as_deref_mut() {
             input_state
                 .completion
                 .begin(ui, store, view, id, provider, completion_commands)?;
         }
-        #[cfg(feature = "native-host")]
         let initial_inline_edit = completion
             .as_deref_mut()
             .and_then(|provider| provider.inline_edit(store, view));
-        #[cfg(feature = "native-host")]
         let ai_edit_owned = initial_inline_edit
             .as_ref()
             .is_some_and(|session| input_state.ai_edit.owns_input(ui, session));
-        #[cfg(feature = "native-host")]
         let documentation_input = if let Some(provider) = documentation.as_deref_mut() {
             input_state.documentation.input(
                 ui,
@@ -2341,12 +2294,10 @@ impl NativeEditor {
         } else {
             crate::editor_documentation::Input::default()
         };
-        #[cfg(feature = "native-host")]
         let initial_location = locations
             .as_deref_mut()
             .and_then(|provider| provider.current(store, view))
             .filter(|_| presentation.options.location_colors.is_some());
-        #[cfg(feature = "native-host")]
         let location_input = input_state.locations.input(
             ui,
             store,
@@ -2359,7 +2310,6 @@ impl NativeEditor {
             },
             &mut locations,
         )?;
-        #[cfg(feature = "native-host")]
         let link_pointer = input_state.definition_link.input(
             ui,
             store,
@@ -2373,25 +2323,20 @@ impl NativeEditor {
             },
             &mut locations,
         )?;
-        #[cfg(feature = "native-host")]
         let initial_problem = problems
             .as_deref_mut()
             .and_then(|provider| provider.current(store, view))
             .filter(|_| {
                 presentation.options.problem_colors.is_some() && initial_location.is_none()
             });
-        #[cfg(feature = "native-host")]
         let problem_ids = input_state.problems.focus_ids();
-        #[cfg(feature = "native-host")]
         let problem_routes = problem_ids
             .iter()
             .map(|id| ui.ctx().keyboard_input_route(*id))
             .collect::<Vec<_>>();
-        #[cfg(feature = "native-host")]
         let problem_start = problem_ids
             .iter()
             .position(|id| Some(*id) == ui.ctx().keyboard_focus_before_events());
-        #[cfg(feature = "native-host")]
         let initial_scene = initial_problem
             .as_ref()
             .map(|widget| crate::editor_problems::Scene {
@@ -2403,14 +2348,11 @@ impl NativeEditor {
                 word_wrap: presentation.options.word_wrap,
                 folds: current.folds.clone(),
             });
-        #[cfg(feature = "native-host")]
         let problem_valid = input_state.problems.prepare(initial_scene.as_ref());
-        #[cfg(feature = "native-host")]
         let mut problem_released = !problem_valid && problem_start.is_some();
         let os = ui.ctx().os();
-        #[cfg(feature = "native-host")]
         let mut indent = self.indent_options(&previous);
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let indent = self.indent_options(&previous);
         input_state.auto_closed.follow(store, view)?;
         let mut input_context = InputContext {
@@ -2431,25 +2373,17 @@ impl NativeEditor {
                 width: (rect.width() - minimap_width).max(0.0),
                 wrap_tab_size: presentation.options.word_wrap.then_some(indent.tab_size),
                 has_folding: presentation.options.folding,
-                #[cfg(feature = "native-host")]
                 extra_zones: extras.zones.clone(),
-                #[cfg(feature = "native-host")]
                 rendered_extra_zones: input_state.rendered_extra_zones.clone(),
-                #[cfg(feature = "native-host")]
                 extra_hidden_lines: extras.hidden_lines.clone(),
                 preview_views: cached
                     .as_ref()
                     .filter(|map| map.revision() == previous.revision)
                     .map_or_else(Vec::new, |map| map.preview_views().to_vec()),
-                #[cfg(feature = "native-host")]
                 inlay_hints: inlay_hints.as_ref(),
-                #[cfg(feature = "native-host")]
                 retain_cached_hints: false,
-                #[cfg(feature = "native-host")]
                 code_lenses: code_lenses.clone(),
-                #[cfg(feature = "native-host")]
                 rendered_code_lenses: input_state.code_lens_presentation.clone(),
-                #[cfg(feature = "native-host")]
                 color_swatches: crate::editor_color_decorators::swatches(
                     presentation.options.color_decorations.as_ref(),
                     store,
@@ -2460,13 +2394,11 @@ impl NativeEditor {
                     .rendered_viewport
                     .filter(|rendered| rendered.scroll_top == current.scroll.y),
                 stable_scroll_top: None,
-                #[cfg(feature = "native-host")]
                 ai_edit_zone: crate::editor_ai_edit::zone(
                     initial_inline_edit.as_ref(),
                     &previous,
                     appearance.line_height,
                 ),
-                #[cfg(feature = "native-host")]
                 problem_zone: initial_location
                     .as_ref()
                     .map(|widget| {
@@ -2487,18 +2419,14 @@ impl NativeEditor {
                     }),
             },
         };
-        #[cfg(feature = "native-host")]
         let sticky_ids = input_state.sticky.focus_ids();
-        #[cfg(feature = "native-host")]
         let sticky_routes = sticky_ids
             .iter()
             .map(|id| ui.ctx().keyboard_input_route(*id))
             .collect::<Vec<_>>();
-        #[cfg(feature = "native-host")]
         let sticky_start = sticky_ids
             .iter()
             .position(|id| Some(*id) == ui.ctx().keyboard_focus_before_events());
-        #[cfg(feature = "native-host")]
         let sticky_valid = input_state.sticky.prepare(
             &previous,
             crate::editor_sticky_scroll::Viewport {
@@ -2516,33 +2444,25 @@ impl NativeEditor {
             indent.tab_size,
             &current.folds,
         );
-        #[cfg(feature = "native-host")]
         let mut sticky_released = !sticky_valid && sticky_start.is_some();
-        #[cfg(feature = "native-host")]
         let mut sticky_navigation = None;
-        #[cfg(feature = "native-host")]
         let mut sticky_detached = false;
         let (ownership, (routed_focus, lost_after_events)) = route(&response).unwrap_or_default();
         let focused = routed_focus.unwrap_or_else(|| response.has_focus());
         let has_owned_input = ownership.iter().any(|(owned, _)| *owned == Some(true));
-        #[cfg(feature = "native-host")]
         let mut last_editor_event = None;
-        #[cfg(feature = "native-host")]
         let sticky_owned = sticky_start.is_some()
             || ui.memory(|memory| sticky_ids.iter().any(|id| memory.has_focus(*id)))
             || sticky_routes
                 .iter()
                 .flatten()
                 .any(|route| route.0.iter().any(|(owned, _)| *owned == Some(true)));
-        #[cfg(feature = "native-host")]
         if !sticky_valid && sticky_owned {
             sticky_released = true;
         }
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let sticky_owned = false;
-        #[cfg(feature = "native-host")]
         let event_count = ui.input(|input| input.raw.events.len());
-        #[cfg(feature = "native-host")]
         let problem_owned = problem_start.is_some()
             || problem_routes
                 .iter()
@@ -2553,20 +2473,17 @@ impl NativeEditor {
                     .pointer_focus_preserving_trigger_at(index)
                     .is_some_and(|id| problem_ids.contains(&id))
             });
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let problem_owned = false;
-        #[cfg(feature = "native-host")]
         let location_owned = !location_input.consumed.is_empty();
-        #[cfg(feature = "native-host")]
         let documentation_owned = !documentation_input.consumed.is_empty();
-        #[cfg(feature = "native-host")]
         let completion_owned =
             (0..event_count).any(|index| input_state.completion.owns_event(ui, id, index));
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let completion_owned = false;
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let documentation_owned = false;
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         let location_owned = false;
         if input_state.pointer_selection.has_text_drag() {
             let (released, down, modifiers, cancels) = ui.input(|input| {
@@ -2639,22 +2556,17 @@ impl NativeEditor {
                     },
                 )
             });
-            #[cfg(feature = "native-host")]
             let raw_events = ui.input(|input| input.raw.events.clone());
-            #[cfg(feature = "native-host")]
             let mut raw_next = 0;
             let events = ui.input_mut(|input| std::mem::take(&mut input.events));
             let mut remaining = Vec::new();
-            #[cfg(feature = "native-host")]
             let events = events.into_iter();
-            #[cfg(not(feature = "native-host"))]
+            #[cfg(any())]
             let events = events.into_iter().enumerate();
             for entry in events {
-                #[cfg(feature = "native-host")]
                 let event = entry;
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let (route_index, event) = entry;
-                #[cfg(feature = "native-host")]
                 if (rename_active || ai_edit_owned || code_actions_active)
                     && matches!(
                         event,
@@ -2669,27 +2581,22 @@ impl NativeEditor {
                     remaining.push(event);
                     continue;
                 }
-                #[cfg(feature = "native-host")]
                 let raw_index = egui::Context::raw_event_index(&raw_events, &event, &mut raw_next);
-                #[cfg(feature = "native-host")]
                 if location_input.consumed.contains(&raw_index)
                     || documentation_input.consumed.contains(&raw_index)
                 {
                     continue;
                 }
-                #[cfg(feature = "native-host")]
                 let route_index = raw_index;
                 let (owned, lost) = ownership.get(route_index).copied().unwrap_or_default();
                 if lost {
                     input_state.ime_revision = None;
                     store.set_composition(view, None)?;
                 }
-                #[cfg(feature = "native-host")]
                 if crate::editor_context_menu::owns_event(ui.ctx(), id, raw_index) {
                     remaining.push(event);
                     continue;
                 }
-                #[cfg(feature = "native-host")]
                 {
                     let request = ui.ctx().keyboard_focus_request_at(raw_index);
                     let ours = request.is_some_and(|node| {
@@ -2766,7 +2673,6 @@ impl NativeEditor {
                         continue;
                     }
                 }
-                #[cfg(feature = "native-host")]
                 let problem_owner = problem_routes
                     .iter()
                     .position(|route| {
@@ -2782,9 +2688,8 @@ impl NativeEditor {
                             .then_some(problem_start)
                             .flatten()
                     });
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let problem_owner: Option<usize> = None;
-                #[cfg(feature = "native-host")]
                 let sticky_owner = sticky_routes
                     .iter()
                     .position(|route| {
@@ -2800,13 +2705,11 @@ impl NativeEditor {
                             .then_some(sticky_start)
                             .flatten()
                     });
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let sticky_owner: Option<usize> = None;
-                #[cfg(feature = "native-host")]
                 let fallback_focus = problem_released || !sticky_detached && response.has_focus();
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let fallback_focus = response.has_focus();
-                #[cfg(feature = "native-host")]
                 let owns_body = location_input
                     .release_at
                     .is_some_and(|index| raw_index > index)
@@ -2817,18 +2720,16 @@ impl NativeEditor {
                     || input_state.completion.owns_event(ui, id, raw_index)
                     || problem_released
                     || owned.unwrap_or(fallback_focus);
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let owns_body = owned.unwrap_or(fallback_focus);
                 if !owns_body && sticky_owner.is_none() && problem_owner.is_none() {
                     remaining.push(event);
                     continue;
                 }
-                #[cfg(feature = "native-host")]
                 let composing = store
                     .views()
                     .get(view)
                     .is_some_and(|view| view.composition.is_some());
-                #[cfg(feature = "native-host")]
                 if let Some(index) = problem_owner.filter(|_| !problem_released) {
                     if editor_keymap(ui, store, view, &event, composing)
                         || keymap(ui, &event, composing)
@@ -2870,7 +2771,6 @@ impl NativeEditor {
                     remaining.push(event);
                     continue;
                 }
-                #[cfg(feature = "native-host")]
                 if let Some(index) = sticky_owner.filter(|_| !sticky_released) {
                     let index = sticky_navigation.unwrap_or(index);
                     if let Some(action) = input_state.sticky.key(&event, index) {
@@ -2919,7 +2819,6 @@ impl NativeEditor {
                         editor_keymap: &mut editor_keymap,
                         keymap: &mut keymap,
                     },
-                    #[cfg(feature = "native-host")]
                     BodyWidgets {
                         id,
                         raw_index,
@@ -2929,22 +2828,17 @@ impl NativeEditor {
                     },
                 ) {
                     Ok(true) => {
-                        #[cfg(feature = "native-host")]
-                        {
-                            last_editor_event = Some(raw_index);
-                        }
+                        last_editor_event = Some(raw_index);
                     }
                     Ok(false) => remaining.push(event),
                     Err(error) => output.errors.push(error),
                 }
-                #[cfg(feature = "native-host")]
                 {
                     indent = input_context.indent;
                 }
             }
             ui.input_mut(|input| input.events = remaining);
         }
-        #[cfg(feature = "native-host")]
         let focused = if sticky_released || problem_released {
             response.request_focus();
             true
@@ -2974,7 +2868,6 @@ impl NativeEditor {
         )?;
         let document = store.documents().snapshot(current.document)?;
         let tokens = tokens(store).filter(|tokens| tokens.describes(&document));
-        #[cfg(feature = "native-host")]
         let bracket_model = presentation
             .options
             .bracket_colors
@@ -2992,10 +2885,8 @@ impl NativeEditor {
                 )
             })
             .transpose()?;
-        #[cfg(feature = "native-host")]
         let scroll_restore = store.take_scroll_restore(view)?;
         let requested_reveal = store.take_selection_reveal(view)?;
-        #[cfg(feature = "native-host")]
         let is_immediate_reveal = input_state
             .scroll
             .immediate_reveal
@@ -3005,14 +2896,11 @@ impl NativeEditor {
                     .as_ref()
                     .is_some_and(|reveal| reveal.bytes == (byte..byte))
             });
-        #[cfg(feature = "native-host")]
         let mut rejoin = Rejoin(stage.rejoin());
-        #[cfg(feature = "native-host")]
         let defers_view_writes = stage.defers_view_writes();
         let painted = {
             let store: &EditorStore = store;
             stage.paint(ui, rect, |ui: &mut Ui| -> Result<Painted, EditorError> {
-                #[cfg(feature = "native-host")]
                 let sticky_model = if presentation.options.sticky_scroll
                     && presentation.options.sticky_colors.is_some()
                     && crate::editor_sticky_scroll::is_available(&document)
@@ -3036,7 +2924,6 @@ impl NativeEditor {
                     None
                 };
                 let tracked = tracked_layers(store, &document, decorations)?;
-                #[cfg(feature = "native-host")]
                 let semantic = presentation
                     .options
                     .semantic
@@ -3052,13 +2939,10 @@ impl NativeEditor {
                             .filter(|layer| layer.revision() == document.revision)
                             .map(|layer| (layer, overlay))
                     });
-                #[cfg(feature = "native-host")]
                 let mut tracked = tracked;
-                #[cfg(feature = "native-host")]
                 let inline_edit = completion
                     .as_deref_mut()
                     .and_then(|provider| provider.inline_edit(store, view));
-                #[cfg(feature = "native-host")]
                 if let Some(session) = inline_edit
                     .as_ref()
                     .filter(|session| session.preview.is_some())
@@ -3084,7 +2968,6 @@ impl NativeEditor {
                     );
                     tracked.push(Cow::Owned(layer));
                 }
-                #[cfg(feature = "native-host")]
                 let diagnostic_markers =
                     presentation
                         .options
@@ -3102,7 +2985,6 @@ impl NativeEditor {
                     .ok_or(EditorError::NotFound)?
                     .clone();
                 let projection = &mut input_context.projection;
-                #[cfg(feature = "native-host")]
                 {
                     projection.ai_edit_zone = crate::editor_ai_edit::zone(
                         inline_edit.as_ref(),
@@ -3115,7 +2997,6 @@ impl NativeEditor {
                         &document,
                     );
                 }
-                #[cfg(feature = "native-host")]
                 let preview = {
                     let preview = completion.as_deref_mut().map_or_else(
                         crate::editor_completion::Preview::default,
@@ -3132,12 +3013,10 @@ impl NativeEditor {
                     projection.preview_views = preview.views.clone();
                     preview
                 };
-                #[cfg(feature = "native-host")]
                 let location_widget = locations
                     .as_deref_mut()
                     .and_then(|provider| provider.current(store, view))
                     .filter(|_| presentation.options.location_colors.is_some());
-                #[cfg(feature = "native-host")]
                 let problem_widget = problems
                     .as_deref_mut()
                     .and_then(|provider| provider.current(store, view))
@@ -3146,7 +3025,6 @@ impl NativeEditor {
                             && presentation.options.problem_colors.is_some()
                             && location_widget.is_none()
                     });
-                #[cfg(feature = "native-host")]
                 {
                     projection.problem_zone = location_widget
                         .as_ref()
@@ -3167,11 +3045,8 @@ impl NativeEditor {
                             })
                         });
                 }
-                #[cfg(feature = "native-host")]
                 let zone_position = projection.problem_zone;
-                #[cfg(feature = "native-host")]
                 let ai_edit_zone = projection.ai_edit_zone;
-                #[cfg(feature = "native-host")]
                 let extra_zones = projection.extra_zones.clone();
                 let (display, stable_scroll_top) =
                     projection.map_with_stable_scroll_top(&document, &state.folds)?;
@@ -3197,17 +3072,9 @@ impl NativeEditor {
                         rect.bottom(),
                     ),
                 );
-                let layout = preview_layout(
-                    appearance.line_height,
-                    display,
-                    #[cfg(feature = "native-host")]
-                    ai_edit_zone,
-                    #[cfg(feature = "native-host")]
-                    &extra_zones,
-                );
-                #[cfg(feature = "native-host")]
+                let layout =
+                    preview_layout(appearance.line_height, display, ai_edit_zone, &extra_zones);
                 let ai_edit_zone_order = display.preview_views().len();
-                #[cfg(feature = "native-host")]
                 let layout = crate::editor_code_lenses::layout(
                     layout,
                     &document,
@@ -3215,7 +3082,6 @@ impl NativeEditor {
                     crate::editor_code_lenses::height(appearance),
                     code_lenses.as_ref(),
                 );
-                #[cfg(feature = "native-host")]
                 let layout = zone_position.map_or_else(
                     || layout.clone(),
                     |(position, height)| {
@@ -3225,14 +3091,12 @@ impl NativeEditor {
                     },
                 );
                 let content_height = layout.content_height();
-                #[cfg(feature = "native-host")]
                 let base_content_height = crate::editor_scroll::content_height(
                     content_height,
                     rect.height(),
                     appearance.line_height,
                     presentation.options.scroll_beyond_last_line,
                 );
-                #[cfg(feature = "native-host")]
                 let content_height = {
                     let width = if wrap_column.is_none() {
                         input_state.widest_line
@@ -3259,7 +3123,6 @@ impl NativeEditor {
                         }
                 };
                 let scroll_max = (content_height - rect.height()).max(0.0);
-                #[cfg(feature = "native-host")]
                 let formatting_scroll_top = formatting_scroll
                     .as_ref()
                     .filter(|request| {
@@ -3282,9 +3145,8 @@ impl NativeEditor {
                             - rendered.cursor_top)
                             .clamp(0.0, scroll_max)
                     });
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let formatting_scroll_top = None;
-                #[cfg(feature = "native-host")]
                 let restored_scroll_top = scroll_restore
                     .filter(|anchor| anchor.revision == document.revision)
                     .map(|anchor| {
@@ -3296,16 +3158,14 @@ impl NativeEditor {
                             })
                             .clamp(0.0, scroll_max)
                     });
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let restored_scroll_top = None;
                 state.scroll.y = restored_scroll_top
                     .or(formatting_scroll_top)
                     .or(stable_scroll_top)
                     .unwrap_or(state.scroll.y)
                     .min(scroll_max);
-                #[cfg(feature = "native-host")]
                 let sticky_reveal = input_state.sticky.take_fold_reveal();
-                #[cfg(feature = "native-host")]
                 let did_fold_reveal = fold_reveal.is_some() || sticky_reveal.is_some();
                 if let Some(reveal) = fold_reveal {
                     let primary = state.selection.selections[state.selection.primary];
@@ -3339,7 +3199,6 @@ impl NativeEditor {
                     .map_or(caret_row, |_| display.row_of_byte(&document, reveal_byte));
                 let can_reveal_after_restore =
                     restored_scroll_top.is_none() || requested_reveal.is_some();
-                #[cfg(feature = "native-host")]
                 let can_reveal_after_restore =
                     can_reveal_after_restore || last_editor_event.is_some();
                 if moved && formatting_scroll_top.is_none() && can_reveal_after_restore {
@@ -3376,7 +3235,6 @@ impl NativeEditor {
                         state.scroll.y = (bottom - rect.height()).max(0.0);
                     }
                 }
-                #[cfg(feature = "native-host")]
                 if let Some((line, index)) = sticky_reveal {
                     let row = display.row_of_byte(
                         &document,
@@ -3388,7 +3246,6 @@ impl NativeEditor {
                         + 1.0)
                         .clamp(0.0, scroll_max);
                 }
-                #[cfg(feature = "native-host")]
                 let minimap_input =
                     minimap_dimensions
                         .zip(minimap_rect)
@@ -3418,7 +3275,6 @@ impl NativeEditor {
                                 },
                             )
                         });
-                #[cfg(feature = "native-host")]
                 let location_hovered = location_widget.is_some()
                     && layout.zone().is_some_and(|zone| {
                         ui.input(|input| input.pointer.hover_pos())
@@ -3430,7 +3286,6 @@ impl NativeEditor {
                                 .contains(point)
                             })
                     });
-                #[cfg(feature = "native-host")]
                 let (wheel, precise_wheel) = if ui.is_enabled()
                     && !location_hovered
                     && !input_state.documentation.contains_pointer(ui)
@@ -3448,13 +3303,12 @@ impl NativeEditor {
                 } else {
                     (Vec2::ZERO, false)
                 };
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let wheel = if response.hovered() && ui.is_enabled() {
                     ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta))
                 } else {
                     Vec2::ZERO
                 };
-                #[cfg(feature = "native-host")]
                 let requested_scroll_y = minimap_input
                     .as_ref()
                     .filter(|input| {
@@ -3471,7 +3325,7 @@ impl NativeEditor {
                         (moved || did_fold_reveal || restored_scroll_top.is_some())
                             .then_some(state.scroll.y)
                     });
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 {
                     state.scroll.y = (state.scroll.y - wheel.y).clamp(0.0, scroll_max);
                 }
@@ -3495,12 +3349,10 @@ impl NativeEditor {
                     rect.height(),
                     content_height,
                 );
-                #[cfg(feature = "native-host")]
                 let mut vertical = vertical;
                 if let Some(scrollbar) = &vertical {
                     state.scroll.y = scrollbar.drag(&mut input_state, &press, state.scroll.y);
                 }
-                #[cfg(feature = "native-host")]
                 {
                     let dragging = input_state.scrollbar_drag.is_some();
                     let reveal_from = input_state.scroll.reveal_from;
@@ -3553,9 +3405,7 @@ impl NativeEditor {
                     half_leading: half_leading(&painter, appearance),
                     tab_size: indent.tab_size,
                     tokens,
-                    #[cfg(feature = "native-host")]
                     preview_styles: &preview.styles,
-                    #[cfg(feature = "native-host")]
                     preview_colors: presentation.options.completion_colors.map_or_else(
                         || {
                             crate::editor_completion::PreviewColors::for_dark_mode(
@@ -3564,19 +3414,16 @@ impl NativeEditor {
                         },
                         |colors| colors.preview,
                     ),
-                    #[cfg(feature = "native-host")]
                     hint_colors: inlay_hints
                         .as_ref()
                         .filter(|hints| hints.describes(&document))
                         .map(|hints| hints.colors),
                     bold_family: registered_family(ui, presentation.options.bold_family.as_ref()),
                     decorations: &decorations,
-                    #[cfg(feature = "native-host")]
                     brackets: bracket_model
                         .as_deref()
                         .zip(presentation.options.bracket_colors.as_ref())
                         .filter(|_| presentation.options.bracket_pair_colorization),
-                    #[cfg(feature = "native-host")]
                     semantic: semantic
                         .as_ref()
                         .map(|(layer, overlay)| (&**layer, &*overlay.styles)),
@@ -3620,10 +3467,9 @@ impl NativeEditor {
                     input_state.widest_line + beyond_last_column + VERTICAL_SCROLLBAR_SIZE
                 };
                 let scroll_x_max = (content_width - text_width).max(0.0);
-                #[cfg(feature = "native-host")]
                 let wheel_target_x =
                     (wheel.x != 0.0).then(|| input_state.scroll.x.future(state.scroll.x) - wheel.x);
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 {
                     state.scroll.x -= wheel.x;
                 }
@@ -3659,7 +3505,6 @@ impl NativeEditor {
                 if let Some(scrollbar) = &horizontal {
                     state.scroll.x = scrollbar.drag(&mut input_state, &press, state.scroll.x);
                 }
-                #[cfg(feature = "native-host")]
                 let content_height = {
                     let adjusted = base_content_height
                         + if presentation.options.colors.is_some()
@@ -3716,7 +3561,6 @@ impl NativeEditor {
                     }
                     adjusted
                 };
-                #[cfg(feature = "native-host")]
                 {
                     let dragging = input_state.scrollbar_drag.is_some();
                     let reveal_from = input_state.scroll.reveal_from.take();
@@ -3761,7 +3605,6 @@ impl NativeEditor {
                     scroll: state.scroll.clone(),
                     folds: state.folds.clone(),
                 }];
-                #[cfg(feature = "native-host")]
                 let sticky_layout = sticky_model
                     .as_ref()
                     .map_or_else(Default::default, |model| {
@@ -3789,7 +3632,6 @@ impl NativeEditor {
                             |line| layout.row_top(display.rows_of_line(line).end),
                         )
                     });
-                #[cfg(feature = "native-host")]
                 let sticky_rect = Rect::from_min_max(
                     rect.min,
                     pos2(
@@ -3797,13 +3639,11 @@ impl NativeEditor {
                         rect.top() + sticky_layout.height(appearance.line_height),
                     ),
                 );
-                #[cfg(feature = "native-host")]
                 let is_sticky_press = press.origin.is_some_and(|origin| {
                     sticky_rect.contains(origin) && sticky_rect.height() > 0.0
                 });
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let is_sticky_press = false;
-                #[cfg(feature = "native-host")]
                 let code_lens_output = input_state.code_lenses.show(
                     ui,
                     crate::editor_code_lenses::Frame {
@@ -3822,7 +3662,6 @@ impl NativeEditor {
                     },
                     code_lenses.as_ref(),
                 );
-                #[cfg(feature = "native-host")]
                 let is_code_lens_press = press.origin.is_some_and(|origin| {
                     code_lens_output
                         .geometry
@@ -3830,7 +3669,7 @@ impl NativeEditor {
                         .iter()
                         .any(|zone| zone.contains(origin))
                 });
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let is_code_lens_press = false;
                 let fold_placeholder_width = painter
                     .layout_no_wrap(
@@ -3845,7 +3684,6 @@ impl NativeEditor {
                     if !has_folding || !rect.contains(position) {
                         return None;
                     }
-                    #[cfg(feature = "native-host")]
                     if sticky_rect.height() > 0.0 && sticky_rect.contains(position) {
                         return None;
                     }
@@ -3874,20 +3712,17 @@ impl NativeEditor {
                             pointer.button_released(PointerButton::Middle),
                         )
                     });
-                #[cfg(feature = "native-host")]
                 let problem_rect = layout.zone().map(|zone| {
                     Rect::from_min_max(
                         pos2(rect.left(), rect.top() + zone.start - state.scroll.y),
                         pos2(editor_right, rect.top() + zone.end - state.scroll.y),
                     )
                 });
-                #[cfg(feature = "native-host")]
                 let is_problem_press = link_pointer
                     || problem_rect
                         .is_some_and(|rect| press.origin.is_some_and(|point| rect.contains(point)));
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let is_problem_press = false;
-                #[cfg(feature = "native-host")]
                 let is_code_action_press = !rename_active
                     && ui.is_enabled()
                     && ui.input(|input| input.raw.focused)
@@ -3919,7 +3754,7 @@ impl NativeEditor {
                                 })
                             })
                     });
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let is_code_action_press = false;
                 if is_fold_button_pressed {
                     input_state.fold_press = press
@@ -3988,7 +3823,6 @@ impl NativeEditor {
                             .ctx()
                             .layer_id_at(pointer)
                             .is_some_and(|layer| layer != ui.layer_id());
-                        #[cfg(feature = "native-host")]
                         let is_over_widget = is_over_layer
                             || sticky_rect.height() > 0.0 && sticky_rect.contains(pointer)
                             || presentation
@@ -3996,7 +3830,7 @@ impl NativeEditor {
                                 .overlay_widgets
                                 .iter()
                                 .any(|widget| widget.contains(pointer));
-                        #[cfg(not(feature = "native-host"))]
+                        #[cfg(any())]
                         let is_over_widget = is_over_layer;
                         let drag_target = (!is_over_widget)
                             .then(|| {
@@ -4154,7 +3988,6 @@ impl NativeEditor {
                     });
                 }
                 let text_painter = painter.with_clip_rect(text_rect);
-                #[cfg(feature = "native-host")]
                 let (selection_color, active_line_number) = presentation.options.colors.map_or(
                     (appearance.selection, appearance.muted),
                     |colors| {
@@ -4168,7 +4001,7 @@ impl NativeEditor {
                         )
                     },
                 );
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 let (selection_color, active_line_number) =
                     (appearance.selection, appearance.muted);
                 let layers = Layers {
@@ -4179,19 +4012,16 @@ impl NativeEditor {
                     gutter,
                     appearance,
                     decorations: &decorations,
-                    #[cfg(feature = "native-host")]
                     gutter_backgrounds: &extras.gutter_backgrounds,
-                    #[cfg(not(feature = "native-host"))]
+                    #[cfg(any())]
                     gutter_backgrounds: &[],
-                    #[cfg(feature = "native-host")]
                     line_end_fills: &extras.line_end_fills,
-                    #[cfg(not(feature = "native-host"))]
+                    #[cfg(any())]
                     line_end_fills: &[],
                     selection: selection_color,
                     active_line_number,
                 };
                 let primary = state.selection.selections[state.selection.primary];
-                #[cfg(feature = "native-host")]
                 let bracket_matches = bracket_model.as_deref().map_or_else(Vec::new, |model| {
                     let focused = ui.is_enabled()
                         && (response.has_focus()
@@ -4215,21 +4045,19 @@ impl NativeEditor {
                     primary_row,
                     primary_line: display.segment(&document, primary_row).line,
                     focused: focused && {
-                        #[cfg(feature = "native-host")]
                         {
                             presentation.options.cursor_style == CursorStyle::LineThin
                                 && presentation.options.cursor_blinking == CursorBlinking::Solid
                                 && !presentation.options.smooth_caret
                                 && presentation.options.colors.is_none()
                         }
-                        #[cfg(not(feature = "native-host"))]
+                        #[cfg(any())]
                         {
                             true
                         }
                     },
                 };
                 layers.background();
-                #[cfg(feature = "native-host")]
                 if !presentation.options.rulers.is_empty() || bracket_model.is_some() {
                     for row in &rows {
                         layers.row_background(row, &carets);
@@ -4290,7 +4118,7 @@ impl NativeEditor {
                         );
                     }
                 }
-                #[cfg(not(feature = "native-host"))]
+                #[cfg(any())]
                 for row in &rows {
                     layers.row(row, &carets);
                 }
@@ -4303,7 +4131,6 @@ impl NativeEditor {
                         ui.visuals().dark_mode,
                     );
                 }
-                #[cfg(feature = "native-host")]
                 for (index, view) in display.preview_views().iter().enumerate() {
                     let Some(zone) = layout.additional_zone(index) else {
                         continue;
@@ -4373,7 +4200,6 @@ impl NativeEditor {
                         text.paint_injections(&text_painter, origin, &galley);
                     }
                 }
-                #[cfg(feature = "native-host")]
                 if presentation.options.cursor_style != CursorStyle::LineThin
                     || presentation.options.cursor_blinking != CursorBlinking::Solid
                     || presentation.options.smooth_caret
@@ -4438,7 +4264,6 @@ impl NativeEditor {
                     }
                     ui.set_clip_rect(clip);
                 }
-                #[cfg(feature = "native-host")]
                 if let Some(widget) = problem_widget.as_ref()
                     && let Some(problem_rect) = problem_rect
                     && let Some(colors) = presentation.options.problem_colors
@@ -4486,7 +4311,6 @@ impl NativeEditor {
                 } else {
                     input_state.problems.clear();
                 }
-                #[cfg(feature = "native-host")]
                 let location_zone =
                     location_widget
                         .as_ref()
@@ -4511,7 +4335,6 @@ impl NativeEditor {
                                 ),
                             )
                         });
-                #[cfg(feature = "native-host")]
                 if let Some(markers) = diagnostic_markers.as_ref()
                     && let Some(colors) = presentation.options.diagnostic_colors
                 {
@@ -4535,7 +4358,6 @@ impl NativeEditor {
                         },
                     );
                 }
-                #[cfg(feature = "native-host")]
                 let toggle_sticky_scroll = if let Some(colors) = presentation.options.sticky_colors
                 {
                     crate::editor_sticky_scroll::paint(
@@ -4564,7 +4386,6 @@ impl NativeEditor {
                 } else {
                     false
                 };
-                #[cfg(feature = "native-host")]
                 if ui.is_enabled()
                     && let Some(focused) = ui.memory(|memory| memory.focused())
                     && sticky_ids.contains(&focused)
@@ -4572,7 +4393,6 @@ impl NativeEditor {
                 {
                     response.request_focus();
                 }
-                #[cfg(feature = "native-host")]
                 let scroll_marks =
                     presentation
                         .options
@@ -4588,8 +4408,11 @@ impl NativeEditor {
                                 document.metadata.read_only,
                             )
                         });
-                #[cfg(feature = "native-host")]
-                let minimap_layout = if let Some(dimensions) = minimap_dimensions {
+                let minimap_layout = if let (Some(dimensions), Some(minimap_rect), Some(colors)) = (
+                    minimap_dimensions,
+                    minimap_rect,
+                    presentation.options.minimap_colors,
+                ) {
                     let minimap_layout = input_state.minimap.layout(
                         &document,
                         dimensions,
@@ -4611,9 +4434,9 @@ impl NativeEditor {
                             display,
                             dimensions,
                             layout: &minimap_layout,
-                            rect: minimap_rect.unwrap(),
+                            rect: minimap_rect,
                             appearance,
-                            colors: presentation.options.minimap_colors.unwrap(),
+                            colors,
                             tokens,
                             semantic: semantic
                                 .as_ref()
@@ -4678,7 +4501,6 @@ impl NativeEditor {
                         });
                     });
                 }
-                #[cfg(feature = "native-host")]
                 if let Some(colors) = presentation.options.overview_colors {
                     crate::editor_overview::paint(
                         &painter,
@@ -4701,7 +4523,6 @@ impl NativeEditor {
                         colors,
                     );
                 }
-                #[cfg(feature = "native-host")]
                 let overview_offsets = extras
                     .overview_lines
                     .iter()
@@ -4751,7 +4572,6 @@ impl NativeEditor {
                         let slider = scrollbar.slider_rect(scroll);
                         let engaged = dragged_axis == Some(scrollbar.axis)
                             || pointer.is_some_and(|pointer| slider.contains(pointer));
-                        #[cfg(feature = "native-host")]
                         let fill = presentation.options.colors.map_or_else(
                             || layers.scrollbar_fill(engaged, opacity),
                             |colors| {
@@ -4763,7 +4583,7 @@ impl NativeEditor {
                                 .gamma_multiply(opacity)
                             },
                         );
-                        #[cfg(not(feature = "native-host"))]
+                        #[cfg(any())]
                         let fill = layers.scrollbar_fill(engaged, opacity);
                         scrollbar_fills.push((slider, fill));
                     }
@@ -4774,7 +4594,6 @@ impl NativeEditor {
                     .map_or(visible.clone(), |(first, last)| {
                         first.segment.line..last.segment.line + 1
                     });
-                #[cfg(feature = "native-host")]
                 let rendered_lines = minimap_layout
                     .filter(|layout| !layout.rows.is_empty())
                     .map_or_else(
@@ -4785,7 +4604,6 @@ impl NativeEditor {
                             rendered_lines.start.min(first)..rendered_lines.end.max(last + 1)
                         },
                     );
-                #[cfg(feature = "native-host")]
                 let inline_suggest_zones = (0..display.preview_views().len())
                     .filter_map(|index| layout.additional_zone(index))
                     .map(|zone| {
@@ -4795,7 +4613,6 @@ impl NativeEditor {
                         )
                     })
                     .collect::<Vec<_>>();
-                #[cfg(feature = "native-host")]
                 let extra_zone_rects = {
                     let mut after_order =
                         ai_edit_zone_order + usize::from(ai_edit_zone.is_some())..;
@@ -4813,7 +4630,6 @@ impl NativeEditor {
                         })
                         .collect::<Vec<_>>()
                 };
-                #[cfg(feature = "native-host")]
                 {
                     input_state.rendered_extra_zones = extra_zones;
                     input_state.rendered_hidden_lines = extras.hidden_lines.clone();
@@ -4821,26 +4637,18 @@ impl NativeEditor {
                 input_state.rendered_viewport = Some(RenderedViewport {
                     scroll_top: state.scroll.y,
                     line_height: appearance.line_height,
-                    #[cfg(feature = "native-host")]
                     revision: document.revision,
-                    #[cfg(feature = "native-host")]
                     head: state.selection.selections[state.selection.primary].head,
-                    #[cfg(feature = "native-host")]
                     cursor_top: layout.row_top(caret_row),
-                    #[cfg(feature = "native-host")]
                     content_height,
-                    #[cfg(feature = "native-host")]
                     problem_zone: zone_position,
-                    #[cfg(feature = "native-host")]
                     ai_edit_zone,
-                    #[cfg(feature = "native-host")]
                     code_lens_height: crate::editor_code_lenses::presentation_height(
                         code_lenses.as_ref(),
                         &document,
                         appearance,
                     ),
                 });
-                #[cfg(feature = "native-host")]
                 {
                     input_state.code_lens_presentation = code_lenses
                         .clone()
@@ -4856,7 +4664,6 @@ impl NativeEditor {
                     line_height: appearance.line_height,
                     visible_rows: visible,
                     scroll: vec2(state.scroll.x, state.scroll.y),
-                    #[cfg(feature = "native-host")]
                     minimap_rect,
                     rows: rows.into(),
                 };
@@ -4867,33 +4674,19 @@ impl NativeEditor {
                     scrollbar_fills,
                     rendered_lines,
                     geometry,
-                    #[cfg(feature = "native-host")]
                     state,
-                    #[cfg(feature = "native-host")]
                     text_rect,
-                    #[cfg(feature = "native-host")]
                     layout,
-                    #[cfg(feature = "native-host")]
                     ai_edit_zone_order,
-                    #[cfg(feature = "native-host")]
                     inline_edit,
-                    #[cfg(feature = "native-host")]
                     preview,
-                    #[cfg(feature = "native-host")]
                     location_widget,
-                    #[cfg(feature = "native-host")]
                     location_zone,
-                    #[cfg(feature = "native-host")]
                     inline_suggest_zones,
-                    #[cfg(feature = "native-host")]
                     toggle_sticky_scroll,
-                    #[cfg(feature = "native-host")]
                     code_lens_output,
-                    #[cfg(feature = "native-host")]
                     extra_zone_rects,
-                    #[cfg(feature = "native-host")]
                     content_height,
-                    #[cfg(feature = "native-host")]
                     overview_offsets,
                 })
             })
@@ -4903,33 +4696,19 @@ impl NativeEditor {
             scrollbar_fills,
             rendered_lines,
             geometry,
-            #[cfg(feature = "native-host")]
             state,
-            #[cfg(feature = "native-host")]
             text_rect,
-            #[cfg(feature = "native-host")]
             layout,
-            #[cfg(feature = "native-host")]
             ai_edit_zone_order,
-            #[cfg(feature = "native-host")]
             inline_edit,
-            #[cfg(feature = "native-host")]
             preview,
-            #[cfg(feature = "native-host")]
             location_widget,
-            #[cfg(feature = "native-host")]
             location_zone,
-            #[cfg(feature = "native-host")]
             inline_suggest_zones,
-            #[cfg(feature = "native-host")]
             toggle_sticky_scroll,
-            #[cfg(feature = "native-host")]
             code_lens_output,
-            #[cfg(feature = "native-host")]
             extra_zone_rects,
-            #[cfg(feature = "native-host")]
             content_height,
-            #[cfg(feature = "native-host")]
             overview_offsets,
         } = match painted {
             Ok(painted) => painted?,
@@ -4938,7 +4717,6 @@ impl NativeEditor {
                 return Ok(Err(skipped));
             }
         };
-        #[cfg(feature = "native-host")]
         let (writes, pending_writes) = if defers_view_writes {
             let pending = PendingViewWrites {
                 view,
@@ -4954,11 +4732,9 @@ impl NativeEditor {
         if let Some(line) = written.fold_line {
             input_state.clicked_fold_line = Some(line);
         }
-        #[cfg(feature = "native-host")]
         if let Some(byte) = written.reveal {
             input_state.scroll.immediate_reveal = Some(byte);
         }
-        #[cfg(feature = "native-host")]
         if let Some(widget) = location_widget.as_ref()
             && let Some((zone_rect, anchor_x, clip)) = location_zone
             && let Some(colors) = presentation.options.location_colors
@@ -4996,10 +4772,9 @@ impl NativeEditor {
                 painter.rect_filled(slider, 0.0, fill);
             }
         };
-        #[cfg(not(feature = "native-host"))]
+        #[cfg(any())]
         paint_scrollbars(ui);
         store.set_display(view, input_context.projection.cached.take())?;
-        #[cfg(feature = "native-host")]
         let mut focus_ids: Vec<Id> = input_state
             .sticky
             .focus_ids()
@@ -5007,7 +4782,6 @@ impl NativeEditor {
             .chain(input_state.problems.focus_ids())
             .chain(input_state.locations.focus_ids())
             .collect();
-        #[cfg(feature = "native-host")]
         let link = input_state.definition_link.hover(
             ui,
             store,
@@ -5019,9 +4793,7 @@ impl NativeEditor {
             },
             &mut locations,
         )?;
-        #[cfg(feature = "native-host")]
         let read: &EditorStore = store;
-        #[cfg(feature = "native-host")]
         let ai_edit_preview = inline_edit
             .as_ref()
             .filter(|session| session.preview.is_some())
@@ -5033,7 +4805,6 @@ impl NativeEditor {
                 );
                 Some((session, preview_rect))
             });
-        #[cfg(feature = "native-host")]
         let widgets = rejoin.paint(ui, |ui| {
             paint_scrollbars(ui);
             #[cfg(any(test, feature = "inspection"))]
@@ -5152,7 +4923,6 @@ impl NativeEditor {
                 link_output,
             )
         });
-        #[cfg(feature = "native-host")]
         let (
             ai_edit_output,
             rename_output,
@@ -5167,7 +4937,6 @@ impl NativeEditor {
                 return Ok(Err(skipped));
             }
         };
-        #[cfg(feature = "native-host")]
         if let Some(edit_output) = ai_edit_output
             && let Some(provider) = completion.as_deref_mut()
         {
@@ -5182,9 +4951,7 @@ impl NativeEditor {
                 ui.ctx().request_repaint();
             }
         }
-        #[cfg(feature = "native-host")]
         let mut released = Vec::new();
-        #[cfg(feature = "native-host")]
         if let Some(rename_output) = rename_output
             && let Some((provider, _)) = rename.as_mut()
         {
@@ -5194,7 +4961,6 @@ impl NativeEditor {
                 effect.apply(store, view, *provider);
             }
         }
-        #[cfg(feature = "native-host")]
         if let Some(code_action_output) = code_action_output
             && let Some((provider, _)) = code_actions.as_mut()
         {
@@ -5204,7 +4970,6 @@ impl NativeEditor {
                 effect.apply(store, view, *provider);
             }
         }
-        #[cfg(feature = "native-host")]
         if let Some(painted) = completion_output
             && let Some(provider) = completion.as_deref_mut()
         {
@@ -5234,7 +4999,6 @@ impl NativeEditor {
                 ui.ctx().request_repaint();
             }
         }
-        #[cfg(feature = "native-host")]
         if let Some(painted) = documentation_output
             && let Some(provider) = documentation.as_deref_mut()
         {
@@ -5244,9 +5008,7 @@ impl NativeEditor {
                 crate::editor_documentation::Provider::open_link(provider, ui, &target);
             }
         }
-        #[cfg(feature = "native-host")]
         link_output?;
-        #[cfg(feature = "native-host")]
         {
             if !released.is_empty() {
                 input_context.projection.cached = store.take_display(view)?;
@@ -5300,25 +5062,17 @@ impl NativeEditor {
             rendered_lines,
             errors: output.errors,
             read_only_attempt: output.read_only_attempt,
-            #[cfg(feature = "native-host")]
             focus_ids,
-            #[cfg(feature = "native-host")]
             formatting_inputs: output.formatting_inputs,
-            #[cfg(feature = "native-host")]
             toggle_sticky_scroll,
-            #[cfg(feature = "native-host")]
             code_lenses: code_lens_output,
-            #[cfg(feature = "native-host")]
             extra_zones: extra_zone_rects,
-            #[cfg(feature = "native-host")]
             content_height,
-            #[cfg(feature = "native-host")]
             overview_offsets,
             #[cfg(all(feature = "native-host", feature = "inspection"))]
             documentation_geometry,
             #[cfg(all(feature = "native-host", feature = "inspection"))]
             completion_geometry,
-            #[cfg(feature = "native-host")]
             pending_writes,
             geometry,
         }))
@@ -5342,7 +5096,7 @@ impl NativeEditor {
             impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
             impl FnMut(&Ui, &Event, bool) -> bool,
         >,
-        #[cfg(feature = "native-host")] BodyWidgets {
+        BodyWidgets {
             id,
             raw_index,
             problems,
@@ -5355,7 +5109,6 @@ impl NativeEditor {
             .get(view)
             .is_some_and(|view| view.composition.is_some());
         if editor_keymap(ui, store, view, event, composing) || keymap(ui, event, composing) {
-            #[cfg(feature = "native-host")]
             {
                 self.follow_indent_options(store, view, context)?;
                 if let Some(provider) = completion.as_deref_mut() {
@@ -5372,12 +5125,10 @@ impl NativeEditor {
             }
             return Ok(true);
         }
-        #[cfg(feature = "native-host")]
         if execute_problem_shortcut(problems, store, view, event, composing)? {
             ui.memory_mut(|memory| memory.request_focus(id));
             return Ok(true);
         }
-        #[cfg(feature = "native-host")]
         if let Some(provider) = completion.as_deref_mut() {
             let typed_before = if matches!(event, Event::Text(_)) {
                 let current = store.views().get(view).ok_or(EditorError::NotFound)?;
@@ -5426,7 +5177,6 @@ impl NativeEditor {
                 }
             }
         }
-        #[cfg(feature = "native-host")]
         if let Some(provider) = documentation.as_deref_mut() {
             match state.documentation.event(ui, store, view, provider, event) {
                 Ok(true) => {
@@ -5442,7 +5192,6 @@ impl NativeEditor {
         if let Some(language) = context.language {
             language.syntax.follow_edits(store);
         }
-        #[cfg(feature = "native-host")]
         let documentation_before = store.views().get(view).and_then(|view| {
             Some((
                 store.documents().snapshot(view.document).ok()?.revision,
@@ -5452,7 +5201,6 @@ impl NativeEditor {
         match self.input(store, view, event, state, output, context) {
             Ok(true) => {
                 state.auto_closed.follow(store, view)?;
-                #[cfg(feature = "native-host")]
                 if let Some(provider) = completion.as_deref_mut()
                     && let Err(error) = state
                         .completion
@@ -5460,7 +5208,6 @@ impl NativeEditor {
                 {
                     output.errors.push(error);
                 }
-                #[cfg(feature = "native-host")]
                 if let Some(provider) = documentation.as_deref_mut() {
                     let changed = store.views().get(view).is_some_and(|view| {
                         store
@@ -5540,7 +5287,6 @@ impl NativeEditor {
                     .or(context.clipboard.as_ref())
                     .filter(|copied| is_same_clipboard_text(&copied.text, text));
                 paste(store, view, text, source)?;
-                #[cfg(feature = "native-host")]
                 {
                     let selection = current.selection.selections[current.selection.primary];
                     let start = taide_native_editor::lsp::byte_to_position(
@@ -5556,7 +5302,6 @@ impl NativeEditor {
             }
             Event::Text(text) if current.composition.is_none() => {
                 type_text(store, view, text, &mut typing)?;
-                #[cfg(feature = "native-host")]
                 output
                     .formatting_inputs
                     .extend(crate::editor_formatting_input::Input::typed(
@@ -5678,7 +5423,6 @@ impl NativeEditor {
                     }
                     KeyAction::LineBreak => {
                         insert_line_break(store, view, &mut typing)?;
-                        #[cfg(feature = "native-host")]
                         output.formatting_inputs.extend(
                             crate::editor_formatting_input::Input::typed(store, view, "\n")?,
                         );
@@ -5822,12 +5566,10 @@ fn tab_focus_mode_key(context: &egui::Context) -> Id {
     Id::new(TAB_FOCUS_MODE_MEMORY).with(context.viewport_id())
 }
 
-#[cfg(feature = "native-host")]
 pub fn remember_clipboard(context: &egui::Context, text: ClipboardText) {
     context.data_mut(|data| data.insert_temp(Id::new(CLIPBOARD_MEMORY), text));
 }
 
-#[cfg(feature = "native-host")]
 pub fn clipboard_source(context: &egui::Context, text: &str) -> Option<ClipboardText> {
     context
         .data(|data| data.get_temp::<ClipboardText>(Id::new(CLIPBOARD_MEMORY)))

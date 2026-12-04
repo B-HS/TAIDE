@@ -171,6 +171,11 @@ impl ApplicationProbe {
         self.application
             .update(|editor| {
                 let mut error = None;
+                let project = editor
+                    .workbench()
+                    .snapshot()
+                    .and_then(|snapshot| snapshot.projects.first())
+                    .map(|project| project.id.clone());
                 for events in [Vec::new(), vec![egui::Event::Text("typed ".into())]] {
                     let mut output = self.context.run_ui(
                         egui::RawInput {
@@ -178,7 +183,9 @@ impl ApplicationProbe {
                             ..Default::default()
                         },
                         |ui| {
-                            if let Err(failure) = editor.show_file(ui, &self.key, true) {
+                            if let Some(project) = project.as_ref()
+                                && let Err(failure) = editor.show_file(ui, project, &self.key, true)
+                            {
                                 error = Some(failure);
                             }
                         },

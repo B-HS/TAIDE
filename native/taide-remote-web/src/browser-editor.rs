@@ -1,30 +1,42 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use egui::Ui;
+use egui::{Event, Key, Ui};
+use serde_json::json;
 use taide_model::agent::DetectedAgent;
 use taide_model::error::AppError;
-use taide_model::ids::{PaneId, ProjectId};
-use taide_model::layout::{Tab, TabKind};
+use taide_model::ids::{PaneId, ProjectId, TabId};
+use taide_model::layout::{PaneNode, Tab, TabKind};
 use taide_model::project::ProjectRef;
 use taide_model::system::{SystemUsage, SystemUsageProcess};
-use taide_native_editor::document::{DiskChoice, DocumentId, EditorError};
+use taide_model::theme::ResolvedTheme;
+use taide_native_editor::document::{DiskChoice, DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::indent::{IndentOptions, resolve};
+use taide_native_editor::lsp::{LspRange, range_to_bytes};
 use taide_native_editor::save_cleanup::CleanupFlags;
-use taide_native_editor::store::EditorLimits;
-use taide_native_editor::view::{ViewId, ViewKey};
+use taide_native_editor::store::{EditorLimits, EditorStore};
+use taide_native_editor::symbol_locations::{Mode as LocationMode, Target};
+use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
 use taide_native_ui::editor_surface::{EditorOutput, NativeEditor};
 
+use crate::channels::{ChannelEvent, ChannelMessage};
 use crate::dirty::{DirtyFailure, DirtyState, FlushState};
-use crate::files::{ChoiceRequest, FileEvent, FileFailure, FileState, FileSurface, FileViews};
+use crate::files::{
+    ChoiceRequest, FileEvent, FileFailure, FileState, FileSurface, FileViews, prune_mirrors_call,
+    prune_untitled_mirrors_call,
+};
 use crate::mirror_runtime::MirrorRuntime;
 use crate::mirror_writes::{
     ClearExpected, MirrorError, MirrorFailure, MirrorFlushStatus, MirrorKey, MirrorOutcome,
     MirrorWrites,
 };
-use crate::mirrors::{MirrorState, is_within_root};
+use crate::mirrors::{MirrorState, UntitledMirror, is_within_root};
+use crate::remote_editor::{
+    AiState, HighlightedDocument, LspState, RemoteLocations, completion_model,
+    lsp_server_for_language,
+};
 use crate::remote_surfaces::ClipboardCapability;
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
@@ -80,6 +92,30 @@ pub struct BrowserEditor {
     pending_project_files: BTreeMap<u32, ProjectId>,
     preview: crate::remote_preview::State,
     terminals: crate::remote_terminal_agent::State,
+    view_state_sent: HashMap<TabId, String>,
+    view_state_restored: BTreeSet<TabId>,
+    pruned_mirror_projects: BTreeSet<ProjectId>,
+    untitled_writes: BTreeMap<u32, (ProjectId, TabId, String, u64)>,
+    token_cache: HashMap<TabId, TokenSlot>,
+    ai: AiState,
+    lsp: LspState,
+    lsp_tabs: HashMap<TabId, LspTab>,
+    lsp_spawns: BTreeMap<u32, String>,
+    pending_definition: HashMap<String, LspRange>,
+}
+
+struct LspTab {
+    key: String,
+    document: DocumentId,
+}
+
+struct TokenSlot {
+    document: DocumentId,
+    revision: u64,
+    language: String,
+    theme: ResolvedTheme,
+    highlighted: Option<HighlightedDocument>,
+
 }
 
 enum Feedback {
@@ -141,6 +177,16 @@ impl BrowserEditor {
             pending_project_files: BTreeMap::new(),
             preview: crate::remote_preview::State::default(),
             terminals: crate::remote_terminal_agent::State::default(),
+            view_state_sent: HashMap::new(),
+            view_state_restored: BTreeSet::new(),
+            pruned_mirror_projects: BTreeSet::new(),
+            untitled_writes: BTreeMap::new(),
+            token_cache: HashMap::new(),
+            ai: AiState::default(),
+            lsp: LspState::default(),
+            lsp_tabs: HashMap::new(),
+            lsp_spawns: BTreeMap::new(),
+            pending_definition: HashMap::new(),
         })
     }
 
@@ -670,6 +716,8 @@ impl BrowserEditor {
             self.files.bound_path(key) == Some(scope.path.as_str())
                 && snapshot.is_none_or(|snapshot| snapshot.project(&scope.project).is_some())
         });
+        let untitled_projects = self.files.untitled_projects();
+        let requested_untitled = self.mirrors.untitled_projects();
         let active = self
             .scopes
             .values()
@@ -680,9 +728,14 @@ impl BrowserEditor {
             .collect::<BTreeSet<_>>();
         self.mirror_writes
             .retain_active(|key| active.contains(key), self.mirror_time);
+        self.mirror_writes
+            .retain_untitled_active(|_, tab| self.files.untitled_document(tab).is_some());
         self.mirrors.retain(|project| {
             active.iter().any(|key| &key.project == project)
+                || ((untitled_projects.contains(project) || requested_untitled.contains(project))
+                    && snapshot.is_none_or(|snapshot| snapshot.project(project).is_some()))
                 || self.mirror_writes.has_project(project)
+                || self.mirror_writes.untitled_has_project(project)
                 || self
                     .pending_mirror_clears
                     .iter()
@@ -822,8 +875,10 @@ impl BrowserEditor {
         self.update_mirror_clock();
         self.collect_file_events();
         self.mirror_writes.flush(self.mirror_time);
+        self.mirror_writes.flush_untitled(self.mirror_time);
         if self.workbench.is_connected() {
             self.flush_mirror_writes();
+            self.flush_untitled_writes();
         }
         self.arm_mirror_timer();
     }
@@ -831,6 +886,9 @@ impl BrowserEditor {
     pub fn unbind_file(&mut self, key: &ViewKey) -> Result<(), EditorBrowserError> {
         self.update_mirror_clock();
         self.collect_file_events();
+        self.token_cache.remove(&key.tab);
+        self.view_state_sent.remove(&key.tab);
+        self.view_state_restored.remove(&key.tab);
         if let Some(scope) = self.scopes.get(key) {
             self.mirror_writes.flush_key(
                 &MirrorKey {
@@ -897,11 +955,58 @@ impl BrowserEditor {
         }
     }
 
+    fn flush_untitled_writes(&mut self) {
+        for (project, tab) in self.mirror_writes.ready_untitled(self.mirror_time) {
+            if !self.workbench.is_connected() {
+                break;
+            }
+            let Some(document) = self.files.untitled_document(&tab) else {
+                continue;
+            };
+            let Ok(snapshot) = self.files.store().documents().snapshot(document) else {
+                continue;
+            };
+            if !snapshot.dirty {
+                self.mirror_writes
+                    .settle_untitled(&project, &tab, false, self.mirror_time);
+                continue;
+            }
+            let content = snapshot.rope.to_string();
+            let Some(request) =
+                self.mirror_writes
+                    .prepare_untitled(&project, &tab, content.clone())
+            else {
+                continue;
+            };
+            let call = request.call();
+            match self.workbench.invoke(call.command, call.args) {
+                Ok(seq) => {
+                    self.untitled_writes.insert(
+                        seq,
+                        (project.clone(), tab.clone(), content, request.revision()),
+                    );
+                    self.mirror_writes.untitled_sent(&project, &tab);
+                }
+                Err(error) => self.mirror_writes.untitled_failed(
+                    &project,
+                    &tab,
+                    MirrorError::Rpc(crate::shell::Failure::Invocation(error)),
+                ),
+            }
+        }
+    }
+
     fn arm_mirror_timer(&mut self) {
         let deadline = if self.mirror_runtime_error.is_some() {
             None
         } else {
-            self.mirror_writes.next_deadline()
+            match (
+                self.mirror_writes.next_deadline(),
+                self.mirror_writes.next_untitled_deadline(),
+            ) {
+                (Some(file), Some(untitled)) => Some(file.min(untitled)),
+                (file, untitled) => file.or(untitled),
+            }
         };
         if let Some(runtime) = &mut self.mirror_runtime
             && let Err(error) = runtime.arm(deadline)
@@ -968,6 +1073,317 @@ impl BrowserEditor {
             for view in self.files.store().views().for_document(document) {
                 self.dirty.observe(view.key.tab.clone(), snapshot.dirty);
             }
+        }
+    }
+
+    fn ensure_tokens(&mut self, tab: &TabId, document: &DocumentSnapshot, theme: &ResolvedTheme) {
+        let needs = self.token_cache.get(tab).is_none_or(|slot| {
+            slot.document != document.id
+                || slot.revision != document.revision
+                || slot.language != document.metadata.language_id
+                || &slot.theme != theme
+        });
+        if !needs {
+            return;
+        }
+        let highlighted = HighlightedDocument::build(document, theme);
+        self.token_cache.insert(
+            tab.clone(),
+            TokenSlot {
+                document: document.id,
+                revision: document.revision,
+                language: document.metadata.language_id.clone(),
+                theme: theme.clone(),
+                highlighted,
+            },
+        );
+    }
+
+    fn ensure_lsp(
+        &mut self,
+        project: &ProjectId,
+        tab: &TabId,
+        document: &DocumentSnapshot,
+        root: &str,
+    ) {
+        let Some(server) = lsp_server_for_language(&document.metadata.language_id) else {
+            return;
+        };
+        let lsp_key = LspState::key(project, server);
+        if let Some(current) = self.lsp_tabs.get(tab)
+            && current.key == lsp_key
+            && current.document == document.id
+        {
+            if let Some(call) = self
+                .lsp
+                .open_document(&lsp_key, document)
+                .or_else(|| self.lsp.change_document(&lsp_key, document))
+            {
+                let _ = self.workbench.invoke(call.command, call.args);
+            }
+            return;
+        }
+        if self.lsp_tabs.contains_key(tab) {
+            self.close_lsp_tab(tab);
+        }
+        if self.lsp.failed(&lsp_key) {
+            return;
+        }
+        if self.lsp.channel(&lsp_key).is_none() {
+            let Some(subscription) = self.workbench.shell_mut().open_channel() else {
+                return;
+            };
+            let argument = subscription.argument().to_string();
+            let channel = subscription.id();
+            let lsp_key = self.lsp.begin(
+                project.clone(),
+                server.into(),
+                root.into(),
+                channel,
+                argument,
+            );
+            if let Some(call) = self.lsp.spawn_call(&lsp_key) {
+                if let Ok(seq) = self.workbench.invoke(call.command, call.args) {
+                    self.lsp_spawns.insert(seq, lsp_key.clone());
+                }
+            }
+        }
+        self.lsp_tabs.insert(
+            tab.clone(),
+            LspTab {
+                key: lsp_key,
+                document: document.id,
+            },
+        );
+    }
+
+    fn close_lsp_tab(&mut self, tab: &TabId) {
+        let Some(closed) = self.lsp_tabs.remove(tab) else {
+            return;
+        };
+        let mut calls = Vec::new();
+        let document_shared = self
+            .lsp_tabs
+            .values()
+            .any(|open| open.key == closed.key && open.document == closed.document);
+        if !document_shared
+            && let Some(call) = self.lsp.close_document(&closed.key, closed.document)
+        {
+            calls.push(call);
+        }
+        let session_shared = self.lsp_tabs.values().any(|open| open.key == closed.key);
+        if !session_shared {
+            calls.extend(self.lsp.stop_session(&closed.key));
+            self.lsp_spawns.retain(|_, key| key != &closed.key);
+        }
+        for call in calls {
+            let _ = self.workbench.invoke(call.command, call.args);
+        }
+    }
+
+    fn reconcile_lsp_tabs(&mut self) {
+        if self.lsp_tabs.is_empty() {
+            return;
+        }
+        let Some(snapshot) = self.workbench.snapshot() else {
+            return;
+        };
+        let mut active = HashSet::new();
+        for layout in snapshot.layouts.values() {
+            let mut tabs = Vec::new();
+            collect_tabs(&layout.root, &mut tabs);
+            for window in &layout.auxiliary_windows {
+                collect_tabs(&window.root, &mut tabs);
+            }
+            active.extend(tabs.into_iter().map(|tab| tab.id.clone()));
+        }
+        let closed = self
+            .lsp_tabs
+            .keys()
+            .filter(|tab| !active.contains(*tab))
+            .cloned()
+            .collect::<Vec<_>>();
+        for tab in closed {
+            self.close_lsp_tab(&tab);
+        }
+    }
+
+    fn flush_lsp_channels(&mut self) {
+        for (key, channel) in self.lsp.keys() {
+            if !self.workbench.is_connected() {
+                break;
+            }
+            for event in self.workbench.shell_mut().drain_channel(channel) {
+                match event {
+                    ChannelEvent::Message {
+                        message: ChannelMessage::Json(value),
+                        ..
+                    } => {
+                        if self.lsp.completion_response(&key, &value) {
+                            continue;
+                        }
+                        for call in self.lsp.message(&key, &value) {
+                            let _ = self.workbench.invoke(call.command, call.args);
+                        }
+                    }
+                    ChannelEvent::End { .. } => {
+                        self.lsp_tabs.retain(|_, entry| entry.key != key);
+                        if self.lsp_tabs.values().any(|entry| entry.key == key) {
+                            continue;
+                        }
+                        for call in self.lsp.stop_session(&key) {
+                            let _ = self.workbench.invoke(call.command, call.args);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn flush_definition_completions(&mut self) {
+        for completion in self.lsp.take_definition_completions() {
+            let Some(current) = self.files.store().views().get(completion.view) else {
+                continue;
+            };
+            let Ok(snapshot) = self.files.store().documents().snapshot(current.document) else {
+                continue;
+            };
+            let Some(selection) = current.selection.selections.get(current.selection.primary)
+            else {
+                continue;
+            };
+            if snapshot.id != completion.document
+                || snapshot.revision != completion.revision
+                || selection.anchor != selection.head
+                || selection.head != completion.cursor
+            {
+                continue;
+            }
+            let targets = completion.model.targets();
+            if targets.is_empty() {
+                continue;
+            }
+            if targets.len() == 1 {
+                let target = targets[0].clone();
+                let project = completion.project.clone();
+                self.open_definition(&project, completion.view, &target);
+            } else {
+                self.lsp.show_definition(completion);
+            }
+        }
+    }
+
+    fn flush_completion_completions(&mut self) {
+        for completed in self.lsp.take_completion_completions() {
+            let Some(current) = self.files.store().views().get(completed.view) else {
+                continue;
+            };
+            let Ok(snapshot) = self.files.store().documents().snapshot(current.document) else {
+                continue;
+            };
+            let Some(selection) = current.selection.selections.get(current.selection.primary)
+            else {
+                continue;
+            };
+            if snapshot.id != completed.document
+                || snapshot.revision != completed.revision
+                || selection.anchor != selection.head
+                || selection.head != completed.cursor
+            {
+                continue;
+            }
+            if let Some(model) =
+                completion_model(&snapshot, completed.cursor, completed.result.clone())
+            {
+                self.lsp.store_completion(
+                    completed.view,
+                    completed.document,
+                    completed.revision,
+                    completed.cursor,
+                    format!("remote-completion-{}", completed.id),
+                    completed.automatic,
+                    model,
+                );
+            }
+        }
+    }
+
+    fn flush_ai_calls(&mut self) {
+        for call in self.ai.take_calls() {
+            match self.workbench.invoke(call.command, call.args) {
+                Ok(seq) => {
+                    if let Some(request_id) = call.request_id {
+                        self.ai.sent(&request_id, seq);
+                    }
+                }
+                Err(error) => {
+                    if call.command != "ai_request_cancel" {
+                        self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
+                            "{} failed: {error:?}",
+                            call.command
+                        ))));
+                    }
+                }
+            }
+        }
+    }
+
+    fn persist_view_state(&mut self, tab: &TabId, view: ViewId) {
+        let Some(saved) = self.files.view_state_json(view) else {
+            return;
+        };
+        if self.view_state_sent.get(tab) == Some(&saved) {
+            return;
+        }
+        let call = crate::shell::Call {
+            command: "layout_set_view_state",
+            args: json!({"tabId": tab, "viewState": saved}),
+        };
+        if self.workbench.invoke(call.command, call.args).is_ok() {
+            self.view_state_sent.insert(tab.clone(), saved);
+        }
+    }
+
+    fn prune_mirrors_once(&mut self) {
+        let Some(snapshot) = self.workbench.snapshot() else {
+            return;
+        };
+        let mut calls = Vec::new();
+        let mut newly_pruned = Vec::new();
+        for (project, layout) in &snapshot.layouts {
+            if self.pruned_mirror_projects.contains(project) {
+                continue;
+            }
+            newly_pruned.push(project.clone());
+            let mut tabs = Vec::new();
+            collect_tabs(&layout.root, &mut tabs);
+            for window in &layout.auxiliary_windows {
+                collect_tabs(&window.root, &mut tabs);
+            }
+            let keep_paths = tabs
+                .iter()
+                .filter_map(|tab| match &tab.kind {
+                    TabKind::File { path } => Some(path.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let mut keep_tabs = tabs
+                .iter()
+                .filter_map(|tab| match &tab.kind {
+                    TabKind::Untitled { .. } => Some(tab.id.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            keep_tabs.extend(layout.closed_tabs.iter().filter_map(|closed| {
+                matches!(closed.tab.kind, TabKind::Untitled { .. }).then(|| closed.tab.id.clone())
+            }));
+            calls.push(prune_mirrors_call(project, keep_paths));
+            calls.push(prune_untitled_mirrors_call(project, keep_tabs));
+        }
+        self.pruned_mirror_projects.extend(newly_pruned);
+        for call in calls {
+            let _ = self.workbench.invoke(call.command, call.args);
         }
     }
 
@@ -1191,6 +1607,9 @@ impl BrowserEditor {
         ) else {
             return Ok(None);
         };
+        let presentation =
+            taide_native_ui::presentation::editor_presentation_with_colors(theme, settings)
+                .map_err(EditorBrowserError::Presentation)?;
         let mut editor = NativeEditor {
             appearance: taide_native_ui::presentation::editor_appearance(theme, settings)
                 .map_err(EditorBrowserError::Presentation)?,
@@ -1235,7 +1654,13 @@ impl BrowserEditor {
             },
         ));
         let output = editor
-            .show(ui, self.files.store_mut(), view, request_focus)
+            .show_presented_with_save(
+                ui,
+                self.files.store_mut(),
+                view,
+                request_focus,
+                &presentation,
+            )
             .map_err(EditorBrowserError::Editor)?;
         if output.changed {
             self.observe_dirty(document);
@@ -1270,63 +1695,235 @@ impl BrowserEditor {
     pub fn show_file(
         &mut self,
         ui: &mut Ui,
+        project: &ProjectId,
         key: &ViewKey,
         request_focus: bool,
     ) -> Result<Option<EditorOutput>, EditorBrowserError> {
-        let Some(settings) = self.workbench.shell().state().settings() else {
+        let Some(settings) = self.workbench.shell().state().settings().cloned() else {
             return Ok(None);
         };
-        let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()) else {
+        let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()).cloned() else {
             return Ok(None);
         };
-        let appearance = taide_native_ui::presentation::editor_appearance(theme, settings);
-        let banner = taide_native_ui::presentation::banner_appearance(theme)
+        let mut editor_presentation =
+            taide_native_ui::presentation::editor_presentation_with_colors(&theme, &settings)
+                .map_err(EditorBrowserError::Presentation)?;
+        let appearance = taide_native_ui::presentation::editor_appearance(&theme, &settings);
+        let banner = taide_native_ui::presentation::banner_appearance(&theme)
             .map_err(EditorBrowserError::Presentation)?;
         let editor = NativeEditor {
             appearance: appearance.map_err(EditorBrowserError::Presentation)?,
         };
-        let editor = match self.files.view(key) {
-            Some(view) => {
-                let document = self
-                    .files
-                    .store()
-                    .views()
-                    .get(view)
-                    .ok_or(EditorBrowserError::Editor(EditorError::NotFound))?
-                    .document;
-                let snapshot = self
-                    .files
-                    .store()
-                    .documents()
-                    .snapshot(document)
-                    .map_err(EditorBrowserError::Editor)?;
-                editor.with_indent(resolve(
-                    &snapshot.metadata.editor_config,
-                    IndentOptions {
-                        tab_size: settings.editor_tab_size,
-                        insert_spaces: settings.editor_insert_spaces,
-                    },
-                ))
+        let editor = if let Some(view) = self.files.view(key) {
+            let document = self
+                .files
+                .store()
+                .views()
+                .get(view)
+                .ok_or(EditorBrowserError::Editor(EditorError::NotFound))?
+                .document;
+            let snapshot = self
+                .files
+                .store()
+                .documents()
+                .snapshot(document)
+                .map_err(EditorBrowserError::Editor)?;
+            self.ensure_tokens(&key.tab, &snapshot, &theme);
+            if let Some(lsp_key) = self.lsp_tabs.get(&key.tab).map(|entry| entry.key.clone())
+                && let Some(markers) = self.lsp.diagnostics(&lsp_key, &snapshot)
+            {
+                editor_presentation.options.diagnostics = Some(markers);
+                editor_presentation.options.diagnostic_colors =
+                    taide_native_ui::presentation::editor_diagnostic_colors(&theme).ok();
             }
-            None => editor,
+            editor.with_indent(resolve(
+                &snapshot.metadata.editor_config,
+                IndentOptions {
+                    tab_size: settings.editor_tab_size,
+                    insert_spaces: settings.editor_insert_spaces,
+                },
+            ))
+        } else {
+            editor
         };
-        let presentation = self.workbench.presentation();
-        let Some(locale) = presentation.locale() else {
+        let tokens = self
+            .token_cache
+            .get(&key.tab)
+            .and_then(|slot| slot.highlighted.as_ref());
+        let locale = self.workbench.presentation().locale().cloned();
+        let Some(locale) = locale else {
             return Ok(None);
         };
-        self.files
-            .show_surface(
-                ui,
-                key,
-                FileSurface {
-                    editor: &editor,
-                    locale,
-                    banner: &banner,
-                },
-                request_focus,
-            )
+        self.ai.set_context(ui.ctx());
+        self.ai.configure(
+            settings.ai_auto_tab_enabled,
+            settings.ai_provider.clone(),
+            settings.ai_model.clone(),
+            Some(locale.clone()),
+        );
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let completion = self
+            .lsp_tabs
+            .get(&key.tab)
+            .and_then(|entry| self.lsp.completion_handle(&entry.key, Rc::clone(&calls)));
+        self.ai.set_completion(completion);
+        let (mut locations, mut keymap) = match self.lsp_tabs.get(&key.tab) {
+            Some(entry) => {
+                match self
+                    .lsp
+                    .definition_handle(&entry.key, project.clone(), Rc::clone(&calls))
+                {
+                    Some(handle) => {
+                        let keymap_handle = handle.clone();
+                        let keymap: Box<
+                            dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+                        > = Box::new(move |_, store, view, event, composing| {
+                            if composing {
+                                return false;
+                            }
+                            let Event::Key {
+                                key: Key::F12,
+                                pressed: true,
+                                modifiers,
+                                ..
+                            } = event
+                            else {
+                                return false;
+                            };
+                            if modifiers.alt
+                                || modifiers.shift
+                                || modifiers.command
+                                || modifiers.ctrl
+                                || modifiers.mac_cmd
+                            {
+                                return false;
+                            }
+                            let Some(selection) = store.views().get(view).and_then(|current| {
+                                current.selection.selections.get(current.selection.primary)
+                            }) else {
+                                return false;
+                            };
+                            keymap_handle
+                                .request_at(store, view, selection.head, LocationMode::GoTo)
+                                .unwrap_or(false)
+                        });
+                        (Some(RemoteLocations::new(handle)), Some(keymap))
+                    }
+                    None => (None, None),
+                }
+            }
+            None => (None, None),
+        };
+        let output = self.files.show_surface(
+            ui,
+            key,
+            FileSurface {
+                editor: &editor,
+                presentation: &editor_presentation,
+                tokens,
+                completion: Some(&mut self.ai),
+                locations: locations.as_mut().map(|locations| {
+                    locations as &mut dyn taide_native_ui::editor_locations::Provider
+                }),
+                location_keymap: keymap.as_mut().map(|keymap| {
+                    &mut **keymap
+                        as &mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool
+                }),
+                locale: &locale,
+                banner: &banner,
+            },
+            request_focus,
+        );
+        if let Some(locations) = locations.as_mut() {
+            for (view, target) in locations.take_opens() {
+                self.open_definition(project, view, &target);
+            }
+        }
+        for call in calls.borrow_mut().drain(..) {
+            let _ = self.workbench.invoke(call.command, call.args);
+        }
+        output
             .map(|output| output.editor)
             .map_err(EditorBrowserError::File)
+    }
+
+    fn open_definition(&mut self, project: &ProjectId, view: ViewId, target: &Target) {
+        let Some(path) = definition_path(target) else {
+            return;
+        };
+        let path_string = path.to_string_lossy().into_owned();
+        if let Some(document) = self
+            .files
+            .store()
+            .views()
+            .get(view)
+            .map(|current| current.document)
+            && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+            && snapshot.key == taide_native_editor::document::DocumentKey::File(path.clone())
+        {
+            self.select_definition_range(view, &snapshot, target.selection);
+            return;
+        }
+        if let Some((key, view)) = self.files.view_for_path(&path_string) {
+            let call = crate::shell::Call {
+                command: "layout_activate_tab",
+                args: json!({"tabId": key.tab}),
+            };
+            let _ = self.workbench.invoke(call.command, call.args);
+            if let Some(document) = self
+                .files
+                .store()
+                .views()
+                .get(view)
+                .map(|current| current.document)
+                && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+            {
+                self.select_definition_range(view, &snapshot, target.selection);
+            }
+            return;
+        }
+        self.pending_definition
+            .insert(path_string.clone(), target.selection);
+        let title = path.file_name().map_or_else(
+            || path_string.clone(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let call = crate::shell::Call {
+            command: "layout_open_tab",
+            args: json!({
+                "projectId": project,
+                "kind": {"kind": "file", "path": path_string},
+                "title": title,
+                "preview": false,
+            }),
+        };
+        let _ = self.workbench.invoke(call.command, call.args);
+    }
+
+    fn select_definition_range(
+        &mut self,
+        view: ViewId,
+        snapshot: &DocumentSnapshot,
+        range: LspRange,
+    ) {
+        let Ok(bytes) = range_to_bytes(snapshot, range) else {
+            return;
+        };
+        let Some(current) = self.files.store().views().get(view).cloned() else {
+            return;
+        };
+        let _ = self.files.store_mut().set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection {
+                    anchor: bytes.start,
+                    head: bytes.end,
+                }],
+            },
+            current.scroll,
+            current.folds,
+        );
     }
 
     pub fn choose_disk_after_dirty_flush(
@@ -1446,6 +2043,24 @@ impl BrowserEditor {
                         self.terminals.detect_tasks(&mut self.workbench, &project);
                     }
                     self.terminals.ide_get_status(&mut self.workbench);
+                    let desired = self.lsp.desired_sessions();
+                    for (project, server, root) in desired {
+                        let lsp_key = LspState::key(&project, &server);
+                        if self.lsp.channel(&lsp_key).is_some() {
+                            continue;
+                        }
+                        let Some(subscription) = self.workbench.shell_mut().open_channel() else {
+                            break;
+                        };
+                        let argument = subscription.argument().to_string();
+                        let channel = subscription.id();
+                        let lsp_key = self.lsp.begin(project, server, root, channel, argument);
+                        if let Some(call) = self.lsp.spawn_call(&lsp_key)
+                            && let Ok(seq) = self.workbench.invoke(call.command, call.args)
+                        {
+                            self.lsp_spawns.insert(seq, lsp_key);
+                        }
+                    }
                 }
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.settings_views.disconnect_snippets();
@@ -1453,6 +2068,12 @@ impl BrowserEditor {
                     self.accept_settings_sections();
                     self.forbidden_responses.clear();
                     self.preview.disconnected();
+                    self.untitled_writes.clear();
+                    for call in self.lsp.stop_calls() {
+                        let _ = self.workbench.invoke(call.command, call.args);
+                    }
+                    self.lsp_tabs.clear();
+                    self.lsp_spawns.clear();
                     self.app_files.disconnected();
                     self.files.disconnected();
                     self.dirty.disconnected();
@@ -1521,6 +2142,53 @@ impl BrowserEditor {
                     }
                     if let Some(job) = self.preview.response(*seq, result) {
                         crate::remote_preview::decode(job, self.preview.sink());
+                        continue;
+                    }
+                    if let Some((project, tab, content, revision)) =
+                        self.untitled_writes.remove(seq)
+                    {
+                        match result {
+                            Ok(_) => {
+                                self.mirrors.record_untitled_write(
+                                    &project,
+                                    UntitledMirror {
+                                        tab_id: tab.clone(),
+                                        content,
+                                        saved_at_ms: self.mirror_time.as_millis() as f64,
+                                    },
+                                );
+                                self.mirror_writes.untitled_committed(
+                                    &project,
+                                    &tab,
+                                    revision,
+                                    self.mirror_time,
+                                );
+                            }
+                            Err(value) => {
+                                self.mirror_writes.untitled_failed(
+                                    &project,
+                                    &tab,
+                                    MirrorError::Rpc(crate::shell::Failure::Remote(value.clone())),
+                                );
+                            }
+                        }
+                        continue;
+                    }
+                    if let Some(lsp_key) = self.lsp_spawns.remove(seq) {
+                        if let Ok(crate::ResponsePayload::Json(value)) = result
+                            && let Ok(session_id) = serde_json::from_value::<String>(value.clone())
+                        {
+                            for call in self.lsp.spawned(&lsp_key, session_id) {
+                                let _ = self.workbench.invoke(call.command, call.args);
+                            }
+                        } else {
+                            self.lsp.spawn_failed(&lsp_key);
+                            self.feedback
+                                .push(Feedback::Ipc(AppError::Internal("lsp_spawn failed".into())));
+                        }
+                        continue;
+                    }
+                    if self.ai.response(*seq, result, self.files.store()) {
                         continue;
                     }
                     if self
@@ -1604,9 +2272,11 @@ impl BrowserEditor {
                 .map(Feedback::Ipc),
         );
         self.reconcile_mirror_scopes();
+        self.reconcile_lsp_tabs();
         if let Some(snapshot) = self.workbench.snapshot() {
             self.mirrors.reconcile_layouts(&snapshot.layouts);
         }
+        self.prune_mirrors_once();
         self.restore_mirrors();
         self.collect_file_events();
         self.resolve_mirror_clears();
@@ -1629,6 +2299,18 @@ impl BrowserEditor {
                     Err(error) => self.mirrors.invocation_failed(project, error),
                 }
             }
+            for project in self.mirrors.next_untitled_reads() {
+                if !self.workbench.is_connected() {
+                    self.mirrors.disconnected();
+                    break;
+                }
+                let call = MirrorState::untitled_read_call(&project);
+                match self.workbench.invoke(call.command, call.args) {
+                    Ok(seq) => self.mirrors.untitled_sent(project, seq),
+                    Err(error) => self.mirrors.untitled_invocation_failed(project, error),
+                }
+            }
+            self.flush_untitled_writes();
             for path in self.files.next_reads() {
                 if !self.workbench.is_connected() {
                     self.files.disconnected();
@@ -1642,6 +2324,10 @@ impl BrowserEditor {
             }
         }
         self.arm_mirror_timer();
+        self.flush_lsp_channels();
+        self.flush_definition_completions();
+        self.flush_completion_completions();
+        self.flush_ai_calls();
         events
     }
 
@@ -1776,13 +2462,173 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                     self.report_tab_error(error);
                     return false;
                 }
-                match self.show_file(ui, &key, false) {
-                    Ok(_) => true,
+                if let Some(view) = self.files.view(&key) {
+                    let document = self
+                        .files
+                        .store()
+                        .views()
+                        .get(view)
+                        .map(|view| view.document);
+                    let snapshot = document.and_then(|document| {
+                        self.files.store().documents().snapshot(document).ok()
+                    });
+                    if let Some(snapshot) = snapshot {
+                        self.ensure_lsp(project, &tab.id, &snapshot, &project_ref.root);
+                    }
+                }
+                if let Some(range) = self.pending_definition.remove(path.as_str())
+                    && let Some(view) = self.files.view(&key)
+                    && let Some(document) = self
+                        .files
+                        .store()
+                        .views()
+                        .get(view)
+                        .map(|view| view.document)
+                    && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+                {
+                    self.select_definition_range(view, &snapshot, range);
+                }
+                if let Some(view) = self.files.view(&key)
+                    && self.view_state_restored.insert(tab.id.clone())
+                {
+                    let _ = self
+                        .files
+                        .restore_view_state(view, tab.view_state.as_deref());
+                }
+                match self.show_file(ui, project, &key, false) {
+                    Ok(output) => {
+                        if output.as_ref().is_some_and(|output| output.changed)
+                            && let Some(view) = self.files.view(&key)
+                            && let Some(document) = self
+                                .files
+                                .store()
+                                .views()
+                                .get(view)
+                                .map(|view| view.document)
+                            && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+                        {
+                            self.ensure_lsp(project, &tab.id, &snapshot, &project_ref.root);
+                        }
+                        if let Some(view) = self.files.view(&key) {
+                            self.persist_view_state(&tab.id, view);
+                        }
+                        true
+                    }
                     Err(error) => {
                         self.report_tab_error(error);
                         false
                     }
                 }
+            }
+            TabKind::Untitled { .. } => {
+                if !self.mirrors.untitled_ready(project) {
+                    self.mirrors.request_untitled(project.clone());
+                    return true;
+                }
+                let draft = self.mirrors.untitled_mirrors(project).and_then(|mirrors| {
+                    mirrors
+                        .iter()
+                        .find(|mirror| mirror.tab_id == tab.id)
+                        .map(|mirror| mirror.content.clone())
+                });
+                let view = match self.files.bind_untitled(
+                    project.clone(),
+                    key.clone(),
+                    tab.id.clone(),
+                    draft.as_deref(),
+                ) {
+                    Ok(view) => view,
+                    Err(error) => {
+                        self.report_tab_error(EditorBrowserError::Editor(error));
+                        return false;
+                    }
+                };
+                if self.view_state_restored.insert(tab.id.clone())
+                    && let Err(error) = self
+                        .files
+                        .restore_view_state(view, tab.view_state.as_deref())
+                {
+                    self.report_tab_error(EditorBrowserError::Editor(error));
+                }
+                let Some(settings) = self.workbench.shell().state().settings().cloned() else {
+                    return false;
+                };
+                let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()).cloned() else {
+                    return false;
+                };
+                let presentation =
+                    match taide_native_ui::presentation::editor_presentation_with_colors(
+                        &theme, &settings,
+                    ) {
+                        Ok(presentation) => presentation,
+                        Err(error) => {
+                            self.report_tab_error(EditorBrowserError::Presentation(error));
+                            return false;
+                        }
+                    };
+                let appearance =
+                    match taide_native_ui::presentation::editor_appearance(&theme, &settings) {
+                        Ok(appearance) => appearance,
+                        Err(error) => {
+                            self.report_tab_error(EditorBrowserError::Presentation(error));
+                            return false;
+                        }
+                    };
+                let Some(document) = self.files.untitled_document(&tab.id) else {
+                    return false;
+                };
+                let snapshot = match self.files.store().documents().snapshot(document) {
+                    Ok(snapshot) => snapshot,
+                    Err(error) => {
+                        self.report_tab_error(EditorBrowserError::Editor(error));
+                        return false;
+                    }
+                };
+                let editor = NativeEditor { appearance }.with_indent(resolve(
+                    &snapshot.metadata.editor_config,
+                    IndentOptions {
+                        tab_size: settings.editor_tab_size,
+                        insert_spaces: settings.editor_insert_spaces,
+                    },
+                ));
+                self.ai.set_completion(None);
+                self.ai.set_context(ui.ctx());
+                self.ai.configure(
+                    settings.ai_auto_tab_enabled,
+                    settings.ai_provider.clone(),
+                    settings.ai_model.clone(),
+                    self.workbench.presentation().locale().cloned(),
+                );
+                let output = match editor.show_tokenized_with_save_and_completion(
+                    ui,
+                    self.files.store_mut(),
+                    view,
+                    false,
+                    &presentation,
+                    |_| None,
+                    &mut self.ai,
+                ) {
+                    Ok(output) => output,
+                    Err(error) => {
+                        self.report_tab_error(EditorBrowserError::Editor(error));
+                        return false;
+                    }
+                };
+                if output.changed
+                    && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+                {
+                    self.mirror_writes.observe_untitled(
+                        project.clone(),
+                        tab.id.clone(),
+                        document,
+                        snapshot.revision,
+                        self.mirror_time,
+                    );
+                    self.dirty.observe(tab.id.clone(), true);
+                    self.arm_mirror_timer();
+                }
+                self.persist_view_state(&tab.id, view);
+                true
             }
             TabKind::Settings => {
                 let owner = taide_native_ui::settings_owner::Owner {
@@ -1935,6 +2781,54 @@ fn collect_tab_ids(node: &taide_model::layout::PaneNode, tabs: &mut BTreeSet<Str
         taide_model::layout::PaneNode::Split { children, .. } => {
             for child in children {
                 collect_tab_ids(child, tabs);
+            }
+        }
+    }
+}
+
+fn definition_path(target: &Target) -> Option<std::path::PathBuf> {
+    let raw = target.uri.as_str().strip_prefix("file://")?;
+    let path = std::path::PathBuf::from(percent_decode(raw));
+    if !path.is_absolute() || path.to_string_lossy().contains('\0') {
+        return None;
+    }
+    Some(path)
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (hex(bytes[index + 1]), hex(bytes[index + 2]))
+        {
+            decoded.push(high * 16 + low);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn collect_tabs<'a>(node: &'a PaneNode, tabs: &mut Vec<&'a Tab>) {
+    match node {
+        PaneNode::Leaf { tabs: leaf, .. } => tabs.extend(leaf.iter()),
+        PaneNode::Split { children, .. } => {
+            for child in children {
+                collect_tabs(child, tabs);
             }
         }
     }

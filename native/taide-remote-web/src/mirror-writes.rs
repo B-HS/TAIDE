@@ -4,13 +4,14 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use taide_model::file::{MirrorEntry, MirrorWriteReceipt};
-use taide_model::ids::ProjectId;
+use taide_model::ids::{ProjectId, TabId};
 use taide_native_editor::document::{DocumentId, EditorError};
 
 use crate::shell::{Call, Failure};
 use crate::{InvokeError, ResponsePayload};
 
 pub const MIRROR_DEBOUNCE: Duration = Duration::from_millis(500);
+pub const UNTITLED_MIRROR_DEBOUNCE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MirrorKey {
@@ -46,6 +47,35 @@ pub struct WriteRequest {
     revision: u64,
     epoch: u64,
     content: String,
+}
+
+#[derive(Clone)]
+pub struct UntitledWriteRequest {
+    project: ProjectId,
+    tab: TabId,
+    content: String,
+    revision: u64,
+}
+
+impl UntitledWriteRequest {
+    pub fn call(&self) -> Call {
+        Call {
+            command: "file_mirror_untitled",
+            args: json!({"projectId": self.project, "tabId": self.tab, "content": self.content}),
+        }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+}
+
+struct UntitledEntry {
+    document: DocumentId,
+    revision: Option<u64>,
+    due: Option<Duration>,
+    active: bool,
+    failure: Option<MirrorError>,
 }
 
 impl WriteRequest {
@@ -114,6 +144,7 @@ pub enum MirrorOutcome {
 #[derive(Default)]
 pub struct MirrorWrites {
     entries: BTreeMap<MirrorKey, Entry>,
+    untitled: BTreeMap<(ProjectId, TabId), UntitledEntry>,
     pending: BTreeMap<u32, Pending>,
     cleanups: BTreeMap<u64, Cleanup>,
     next_cleanup: u64,
@@ -122,6 +153,147 @@ pub struct MirrorWrites {
 }
 
 impl MirrorWrites {
+    pub fn observe_untitled(
+        &mut self,
+        project: ProjectId,
+        tab: TabId,
+        document: DocumentId,
+        revision: u64,
+        now: Duration,
+    ) {
+        let entry = self
+            .untitled
+            .entry((project, tab))
+            .or_insert(UntitledEntry {
+                document,
+                revision: None,
+                due: None,
+                active: true,
+                failure: None,
+            });
+        entry.document = document;
+        entry.active = true;
+        entry.revision = Some(revision);
+        entry.due = Some(now.saturating_add(UNTITLED_MIRROR_DEBOUNCE));
+        entry.failure = None;
+    }
+
+    pub fn ready_untitled(&self, now: Duration) -> Vec<(ProjectId, TabId)> {
+        self.untitled
+            .iter()
+            .filter(|(_, entry)| {
+                entry.revision.is_some()
+                    && entry.failure.is_none()
+                    && entry.due.is_some_and(|due| due <= now)
+            })
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
+    pub fn prepare_untitled(
+        &mut self,
+        project: &ProjectId,
+        tab: &TabId,
+        content: String,
+    ) -> Option<UntitledWriteRequest> {
+        let entry = self.untitled.get_mut(&(project.clone(), tab.clone()))?;
+        let revision = entry.revision?;
+        if entry.failure.is_some() {
+            return None;
+        }
+        entry.due = None;
+        Some(UntitledWriteRequest {
+            project: project.clone(),
+            tab: tab.clone(),
+            content,
+            revision,
+        })
+    }
+
+    pub fn settle_untitled(
+        &mut self,
+        project: &ProjectId,
+        tab: &TabId,
+        dirty: bool,
+        now: Duration,
+    ) {
+        let Some(entry) = self.untitled.get_mut(&(project.clone(), tab.clone())) else {
+            return;
+        };
+        if dirty {
+            if entry.revision.is_some() {
+                entry.due = Some(now);
+            }
+            return;
+        }
+        entry.revision = None;
+        entry.due = None;
+        entry.failure = None;
+    }
+
+    pub fn untitled_committed(
+        &mut self,
+        project: &ProjectId,
+        tab: &TabId,
+        revision: u64,
+        now: Duration,
+    ) {
+        let Some(entry) = self.untitled.get_mut(&(project.clone(), tab.clone())) else {
+            return;
+        };
+        if entry.revision == Some(revision) {
+            entry.revision = None;
+            entry.due = None;
+            entry.failure = None;
+        } else if entry.revision.is_some() && entry.failure.is_none() {
+            entry.due = Some(now);
+        }
+    }
+
+    pub fn untitled_sent(&mut self, project: &ProjectId, tab: &TabId) {
+        if let Some(entry) = self.untitled.get_mut(&(project.clone(), tab.clone())) {
+            entry.due = None;
+        }
+    }
+
+    pub fn untitled_failed(&mut self, project: &ProjectId, tab: &TabId, error: MirrorError) {
+        if let Some(entry) = self.untitled.get_mut(&(project.clone(), tab.clone())) {
+            entry.due = None;
+            entry.failure = Some(error);
+        }
+    }
+
+    pub fn flush_untitled(&mut self, now: Duration) {
+        for entry in self
+            .untitled
+            .values_mut()
+            .filter(|entry| entry.revision.is_some() && entry.failure.is_none())
+        {
+            entry.due = Some(now);
+        }
+    }
+
+    pub fn retain_untitled_active(&mut self, mut active: impl FnMut(&ProjectId, &TabId) -> bool) {
+        for (key, entry) in &mut self.untitled {
+            entry.active = active(&key.0, &key.1);
+        }
+        self.untitled.retain(|_key, entry| {
+            entry.active || entry.revision.is_some() || entry.failure.is_some()
+        });
+    }
+
+    pub fn next_untitled_deadline(&self) -> Option<Duration> {
+        self.untitled
+            .values()
+            .filter(|entry| entry.failure.is_none())
+            .filter_map(|entry| entry.due)
+            .min()
+    }
+
+    pub fn untitled_has_project(&self, project: &ProjectId) -> bool {
+        self.untitled.keys().any(|(key, _)| key == project)
+    }
+
     pub fn observe(&mut self, key: MirrorKey, document: DocumentId, revision: u64, now: Duration) {
         let entry = self.entries.entry(key.clone()).or_insert(Entry {
             document,
@@ -424,6 +596,12 @@ impl MirrorWrites {
         for entry in self.entries.values_mut() {
             entry.due = None;
         }
+        for entry in self.untitled.values_mut() {
+            entry.due = None;
+            if entry.revision.is_some() {
+                entry.failure = Some(MirrorError::Rpc(Failure::Invocation(InvokeError::Closed)));
+            }
+        }
         let keys = self.entries.iter().filter(|(key, entry)| entry.failure.is_none() && (entry.revision.is_some()
             || inflight.values().any(|pending| matches!(pending, Pending::Write(request) if &request.key == *key))))
             .map(|(key, _)| key.clone()).collect::<Vec<_>>();
@@ -453,6 +631,11 @@ impl MirrorWrites {
             .values()
             .find_map(|entry| entry.failure.as_ref())
             .or_else(|| {
+                self.untitled
+                    .values()
+                    .find_map(|entry| entry.failure.as_ref())
+            })
+            .or_else(|| {
                 self.cleanups
                     .values()
                     .find_map(|cleanup| cleanup.failure.as_ref())
@@ -461,6 +644,7 @@ impl MirrorWrites {
             return MirrorFlushStatus::Failed(error.clone());
         }
         if self.entries.values().any(|entry| entry.revision.is_some())
+            || self.untitled.values().any(|entry| entry.revision.is_some())
             || !self.pending.is_empty()
             || !self.cleanups.is_empty()
         {
