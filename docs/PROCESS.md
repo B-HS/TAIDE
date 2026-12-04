@@ -45,7 +45,8 @@
 ## 진행 중: rw-entry (2026-12-04 시작, 기준 `9714b8d9`)
 
 - [x] 지시문 `rw-entry.json`의 `base`를 `9714b8d9`로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`(브랜치 `lane/rw-entry`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry`, script(`target/rw-entry.js`)·prompts(`prompts/rw-entry.md`) 생성.
-- [x] A1(web-entry wasm·lock) 완료: lane commit `d2a477de`(Cargo feature·optional `wasm-bindgen-futures`·`src/web-entry.rs`·`web/index.html`·`main.js`·QA). 메인 재검증: remote-web lock +1줄, probe lock 불변, web-entry check·host 53·probe check·release wasm 15,199,561B·fmt 통과. 기능표 `remote-entry-1` partial. 작업 task `rw-entry-a1-ds41`, session `ses_dc1446502ffe7eKw7mM6hsggJq`.
+- [x] A1(web-entry wasm·lock) 완료: lane commit `d2a477de`(Cargo feature·optional `wasm-bindgen-futures`·`src/web-entry.rs`·`web/index.html`·`main.js`·QA). 메인 재검증: remote-web lock +1줄, probe lock 불변, web-entry check·host 53·probe check·release wasm 15,199,561B·fmt 통과. 기능표 `remote-entry-1` partial. 작업 task `rw-entry-a1-ds41`, session `ses_dc1446502ffe7eKw7mM6hsggJq`. 메인 병합 `3dde32b2`.
+- [x] 병합 게이트 `docs/utils/2026-11-03-native-merge-gate.sh`에 사양 7.1절 4번의 remote-web 검사 3개를 추가: `--features web-entry` Wasm check, `--features inspection` host 검사, browser-probe `--locked` check. 메인에서 세 명령을 실제 실행해 0/53/0 확인. 게이트 단계는 21→23.
 - [ ] A2(빌드 script) 실행 중. task `rw-entry-a2-ds41`, session `ses_dc13c62d6ffeE0cFeKhmZQ8nUf`.
 - [ ] A3(CSP·번들) → A4(서버 실기; 사용자 브라우저 항목은 QA로)를 DS4.1로 직렬 실행.
 - [ ] 리뷰(DS4.1 새 세션)와 필요 시 수정. A1은 메인 재검증만 했고 lane 리뷰는 A2~A4 뒤에 합니다.

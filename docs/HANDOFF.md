@@ -1,9 +1,9 @@
 # HANDOFF — 2026-12-04 스냅샷 (gate-b4 마감)
 
-> 최종 갱신일: 2026-12-04 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `61e9343d`(병합 `2143e41a`, 게이트 로그 `gate-1204d`). 그 뒤 커밋은 문서뿐입니다.
+> 최종 갱신일: 2026-12-04 · 브랜치 `to_rust_native` · 마지막 게이트 통과 코드 커밋 `61e9343d`(병합 `2143e41a`, 게이트 로그 `gate-1204d`). 그 뒤 rw-entry A1(`d2a477de`, 병합 `3dde32b2`)과 병합 게이트 remote-web 검사 3개 추가가 있으며, 아직 다시 게이트를 돌리지 않았습니다.
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"(역할, 모델 선택 기준, lane 절차, 결과를 받아들이는 기준, 지시문 쓰는 법)는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다. 이전 HANDOFF(2026-12-01)는 Git 이력에 있습니다.
-> 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". clippy-native를 마감한 뒤 같은 날 followups-5와 gate-b4 lane까지 진행해 마감했습니다(3.2절). 원격 클라이언트 lane은 지시문만 준비돼 있고, 이어서 `rw-entry` A를 시작합니다. clippy-native는 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했고, 이번 세션에서 게이트·푸시·회수까지 마쳤습니다.
-> 마감 시점(2026-12-04): gate-b4는 최종 리뷰 pass(차단 0) 뒤 병합(`61e9343d`, 병합 `2143e41a`)했고, 게이트 `gate-1204d`가 21단계 모두 0으로 통과했습니다(앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481, clippy 7·fmt 5 포함). 푸시(`a6eafca2..2143e41a`)와 회수(worktree·브랜치·target 12.9GiB)를 마쳤습니다. 31-B4는 계측·도구·측정 절차까지 완료했지만 실제 release 측정·판정이 남아 partial입니다. 다음은 원격 클라이언트 A(`rw-entry`)입니다.
+> 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". clippy-native를 마감한 뒤 같은 날 followups-5와 gate-b4 lane까지 진행해 마감했습니다(3.2절). 이어서 원격 클라이언트 `rw-entry` A1과 `rw-base` B1을 진행 중입니다. clippy-native는 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했고, 이번 세션에서 게이트·푸시·회수까지 마쳤습니다.
+> 마감 시점(2026-12-04): gate-b4는 최종 리뷰 pass(차단 0) 뒤 병합(`61e9343d`, 병합 `2143e41a`)했고, 게이트 `gate-1204d`가 21단계 모두 0으로 통과했습니다(앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481, clippy 7·fmt 5 포함). 푸시(`a6eafca2..2143e41a`)와 회수(worktree·브랜치·target 12.9GiB)를 마쳤습니다. 31-B4는 계측·도구·측정 절차까지 완료했지만 실제 release 측정·판정이 남아 partial입니다. 다음은 원격 클라이언트 A(`rw-entry`)와 B(`rw-base`)입니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -58,10 +58,11 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | lane | 내용 | 지시문 / 작업자 지시문 전문 | 실행 |
 | --- | --- | --- | --- |
-| rw-entry | 원격 클라이언트 A(진입점): A1 web-entry wasm·lock, A2 빌드 script, A3 CSP·번들, A4 서버 실기(사용자). worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`, target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry` | `docs/utils/2026-12-03-native-lanes/rw-entry.json` / `prompts/rw-entry.md` | A1 완료·커밋 `d2a477de`(메인 재검증: lock +1줄·probe 불변·host 53·release wasm 15.2MB·fmt). A2 실행 중(task `rw-entry-a2-ds41`, session `ses_dc13c62d6ffeE0cFeKhmZQ8nUf`) |
+| rw-entry | 원격 클라이언트 A(진입점): A1 web-entry wasm·lock, A2 빌드 script, A3 CSP·번들, A4 서버 실기(사용자). worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`, target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry` | `docs/utils/2026-12-03-native-lanes/rw-entry.json` / `prompts/rw-entry.md` | A1 완료·커밋 `d2a477de`, 메인 병합 `3dde32b2`(lock +1줄·probe 불변·host 53·release wasm 15.2MB·fmt). A2 실행 중(task `rw-entry-a2-ds41`, session `ses_dc13c62d6ffeE0cFeKhmZQ8nUf`) |
 | rw-base | 원격 클라이언트 B(공용 기반): B1 셸 프레임·surfaces 골격, B2 채널, B3 글꼴, B4 브라우저 경로. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-base`, target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-base`, 기준 `d2a477de`(A1 포함) | `docs/utils/2026-12-03-native-lanes/rw-base.json` / `prompts/rw-base.md` | B1 실행 중(task `rw-base-b1-ds41`, session `ses_dc13c6308ffesNpI0XvmIB3Mz3`) |
 
-- rw-entry는 A1 → A2 → A3 → A4 직렬이고 A1은 `d2a477de`로 커밋했습니다. rw-base는 A1 커밋에서 분기해 B1 → B2 → B3 → B4 직렬입니다. lock을 바꾸는 A1은 끝났고, A2와 B1은 다른 worktree·target에서 병렬입니다.
+- rw-entry는 A1 → A2 → A3 → A4 직렬이고 A1은 `d2a477de`로 커밋해 메인에 병합했습니다(`3dde32b2`). rw-base는 A1 커밋에서 분기해 B1 → B2 → B3 → B4 직렬입니다. lock을 바꾸는 A1은 끝났고, A2와 B1은 다른 worktree·target에서 병렬입니다.
+- 병합 게이트에 사양 7.1절 4번의 remote-web 검사 3개를 추가했습니다(web-entry Wasm, inspection host, browser-probe `--locked`). 메인에서 0/53/0을 확인했고 게이트 단계는 21→23입니다.
 - DS4.1 작업자의 한 실행 단계 상한은 48입니다. A1은 상한에 걸려 같은 세션 후속 지시로 완료했습니다. B1이 큰 만큼 골격 우선으로 진행하고, 부족하면 같은 세션에 이어서 지시합니다.
 - A4는 사용자 브라우저 실기 항목이라 에이전트가 GUI·브라우저를 띄우지 않습니다. A4에서 남는 실기 항목은 QA와 체크시트에 적습니다.
 - 완료 뒤 메인이 lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트(`gate-1204e`부터) → 푸시 → 회수.
