@@ -662,3 +662,277 @@ fn refs_changed는_branches를_다시_읽어_head_브랜치를_갱신한다() {
     );
     assert_eq!(state.git.branch(&project()), Some("main"));
 }
+
+#[test]
+fn git_shown은_status_branches_log_tags를_읽는다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::Shown {
+            project: project(),
+            slot: ShellSlotId(SLOT.into()),
+        }],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![
+            ("git_status".into(), json!({"projectId": PROJECT})),
+            ("git_branches".into(), json!({"projectId": PROJECT})),
+            (
+                "git_log".into(),
+                json!({"projectId": PROJECT, "skip": 0, "take": 100}),
+            ),
+            ("git_tags".into(), json!({"projectId": PROJECT})),
+        ]
+    );
+    state.git.response(
+        3,
+        &Ok(crate::ResponsePayload::Json(json!([
+            {
+                "id": "abc",
+                "parents": [],
+                "summary": "subject",
+                "author": "A",
+                "timeUnix": 1.0,
+                "refs": [],
+            }
+        ]))),
+    );
+    assert_eq!(state.git.log(&project()).len(), 1);
+}
+
+#[test]
+fn select_commit과_graph_menu는_상태를_두고_commit_files를_읽는다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![
+            GitIntent::SelectCommit {
+                project: project(),
+                slot: ShellSlotId(SLOT.into()),
+                commit: Some("abc".into()),
+            },
+            GitIntent::GraphMenu {
+                project: project(),
+                slot: ShellSlotId(SLOT.into()),
+                commit: "abc".into(),
+            },
+        ],
+    );
+    assert_eq!(
+        state
+            .git
+            .selected_commit(&project(), &ShellSlotId(SLOT.into())),
+        Some("abc")
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![
+            (
+                "git_commit_files".into(),
+                json!({"projectId": PROJECT, "rev": "abc"}),
+            ),
+            ("git_tags".into(), json!({"projectId": PROJECT})),
+        ]
+    );
+}
+
+#[test]
+fn open_file_history는_file_log를_읽는다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::OpenFileHistory {
+            project: project(),
+            path: "a.txt".into(),
+        }],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![(
+            "git_file_log".into(),
+            json!({"projectId": PROJECT, "path": "a.txt", "skip": 0, "take": 100}),
+        )]
+    );
+}
+
+#[test]
+fn diff_shown은_diff_file과_staged_text를_읽고_저장한다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    let tab = TabId(TAB.into());
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::DiffShown {
+            project: project(),
+            tab: tab.clone(),
+            path: "a.txt".into(),
+            staged: true,
+            compare_with: None,
+            before_path: None,
+            rev: None,
+            parent_rev: None,
+        }],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![
+            (
+                "git_diff_file".into(),
+                json!({
+                    "projectId": PROJECT,
+                    "path": "a.txt",
+                    "mode": "indexVsHead",
+                    "beforePath": null,
+                }),
+            ),
+            ("git_diff_staged_text".into(), json!({"projectId": PROJECT}),),
+        ]
+    );
+    state.git.response(
+        1,
+        &Ok(crate::ResponsePayload::Json(json!({
+            "original": "a",
+            "modified": "b",
+            "languageId": "rust",
+        }))),
+    );
+    state.git.response(
+        2,
+        &Ok(crate::ResponsePayload::Json(json!({
+            "diffText": "--- a\n+++ b",
+            "truncated": false,
+            "skippedFiles": [],
+            "usedFallback": false,
+        }))),
+    );
+    assert_eq!(
+        state
+            .git
+            .diff_sides(&tab)
+            .map(|sides| sides.modified.as_str()),
+        Some("b")
+    );
+    assert_eq!(state.git.diff_staged_text(&tab), Some("--- a\n+++ b"));
+}
+
+#[test]
+fn stage_hunk는_staged에_따라_stage_unstage_hunk로_간다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![
+            GitIntent::StageHunk {
+                project: project(),
+                path: "a.txt".into(),
+                start: 2,
+                end: 5,
+                staged: false,
+            },
+            GitIntent::StageHunk {
+                project: project(),
+                path: "a.txt".into(),
+                start: 7,
+                end: 8,
+                staged: true,
+            },
+        ],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![
+            (
+                "git_stage_hunk".into(),
+                json!({"projectId": PROJECT, "path": "a.txt", "hunkStart": 2, "hunkEnd": 5}),
+            ),
+            (
+                "git_unstage_hunk".into(),
+                json!({"projectId": PROJECT, "path": "a.txt", "hunkStart": 7, "hunkEnd": 8}),
+            ),
+        ]
+    );
+}
+
+#[test]
+fn toggle_diff_side_by_side는_탭별_상태를_뒤집는다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    let tab = TabId(TAB.into());
+    assert!(state.git.is_side_by_side(&tab));
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::ToggleDiffSideBySide(tab.clone())],
+    );
+    assert!(!state.git.is_side_by_side(&tab));
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::ToggleDiffSideBySide(tab.clone())],
+    );
+    assert!(state.git.is_side_by_side(&tab));
+}
+
+#[test]
+fn revert와_tag는_원본_인자로_보낸다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![
+            GitIntent::Revert {
+                project: project(),
+                rev: "abc".into(),
+            },
+            GitIntent::RevertHead(project()),
+            GitIntent::RequestCreateTag {
+                project: project(),
+                slot: ShellSlotId(SLOT.into()),
+                target: "abc".into(),
+            },
+            GitIntent::CreateTag {
+                project: project(),
+                slot: ShellSlotId(SLOT.into()),
+                name: "v1".into(),
+                message: "release".into(),
+            },
+            GitIntent::DeleteTag {
+                project: project(),
+                name: "v1".into(),
+            },
+        ],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![
+            (
+                "git_revert_commit".into(),
+                json!({"projectId": PROJECT, "rev": "abc"}),
+            ),
+            ("git_undo_last_commit".into(), json!({"projectId": PROJECT}),),
+            (
+                "git_tag_create".into(),
+                json!({
+                    "projectId": PROJECT,
+                    "name": "v1",
+                    "target": "abc",
+                    "opts": {"annotated": true, "message": "release"},
+                }),
+            ),
+            (
+                "git_tag_delete".into(),
+                json!({"projectId": PROJECT, "name": "v1"}),
+            ),
+        ]
+    );
+}
