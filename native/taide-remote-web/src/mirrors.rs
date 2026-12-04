@@ -248,12 +248,36 @@ impl MirrorState {
         }
     }
 
+    pub fn untitled_ready(&self, project: &ProjectId) -> bool {
+        self.untitled.get(project).is_some_and(|entry| {
+            !self.untitled_dirty.contains(project)
+                && (entry.mirrors.is_some() || entry.failure.is_some())
+        })
+    }
+
+    pub fn untitled_projects(&self) -> BTreeSet<ProjectId> {
+        self.untitled.keys().cloned().collect()
+    }
+
     pub fn retain(&mut self, mut active: impl FnMut(&ProjectId) -> bool) {
-        self.entries.retain(|project, _| active(project));
+        let projects = self
+            .entries
+            .keys()
+            .chain(self.untitled.keys())
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let active = projects
+            .into_iter()
+            .filter(|project| active(project))
+            .collect::<BTreeSet<_>>();
+        self.entries.retain(|project, _| active.contains(project));
+        self.untitled.retain(|project, _| active.contains(project));
         self.auxiliary_slots
             .retain(|project, _| self.entries.contains_key(project));
         self.dirty
             .retain(|project| self.entries.contains_key(project));
+        self.untitled_dirty
+            .retain(|project| self.untitled.contains_key(project));
         for pending in self.pending.values_mut() {
             if !self.entries.contains_key(&pending.project) {
                 pending.valid = false;

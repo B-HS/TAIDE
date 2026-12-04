@@ -162,6 +162,39 @@ fn new_untitled_intent는_layout_open_untitled를_보낸다() {
 }
 
 #[test]
+fn mirror_retain은_활성_프로젝트의_untitled_항목만_남긴다() {
+    let mut mirrors = MirrorState::default();
+    let active = ProjectId::new();
+    let inactive = ProjectId::new();
+    mirrors.request_untitled(active.clone());
+    mirrors.request_untitled(inactive.clone());
+    mirrors.retain(|project| project == &active);
+    assert_eq!(mirrors.next_untitled_reads(), vec![active]);
+    assert!(mirrors.next_untitled_reads().iter().all(|p| p != &inactive));
+}
+
+#[test]
+fn flush_status는_untitled_대기를_포함한다() {
+    use std::time::Duration;
+    use taide_remote_web::mirror_writes::{MirrorFlushStatus, MirrorWrites};
+    let mut writes = MirrorWrites::default();
+    let project = ProjectId::new();
+    let tab = TabId::new();
+    let mut files = FileViews::new(limits()).unwrap();
+    files
+        .bind_untitled(project.clone(), key(&tab), tab.clone(), Some("draft"))
+        .unwrap();
+    let document = files.untitled_document(&tab).unwrap();
+    writes.observe_untitled(project.clone(), tab.clone(), document, 1, Duration::ZERO);
+    assert_eq!(writes.flush_status(), MirrorFlushStatus::Pending);
+    writes
+        .prepare_untitled(&project, &tab, "draft".into())
+        .expect("request");
+    writes.untitled_committed(&project, &tab, 1, Duration::ZERO);
+    assert_eq!(writes.flush_status(), MirrorFlushStatus::Ready);
+}
+
+#[test]
 fn untitled_쓰기_디바운스는_마지막_내용을_한_번만_준비한다() {
     use std::time::Duration;
     use taide_remote_web::mirror_writes::{MirrorWrites, UNTITLED_MIRROR_DEBOUNCE};

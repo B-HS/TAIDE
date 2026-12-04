@@ -246,6 +246,13 @@ impl FileViews {
         self.untitled.get(tab).map(|entry| &entry.project)
     }
 
+    pub fn untitled_projects(&self) -> BTreeSet<ProjectId> {
+        self.untitled
+            .values()
+            .map(|entry| entry.project.clone())
+            .collect()
+    }
+
     pub fn unbind_untitled(&mut self, key: &ViewKey) -> Result<(), EditorError> {
         self.notices.remove(key);
         if let Some(view) = self.store.views().find(key) {

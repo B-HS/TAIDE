@@ -1,11 +1,12 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
 use egui::Ui;
+use serde_json::json;
 use taide_model::error::AppError;
-use taide_model::ids::{PaneId, ProjectId};
-use taide_model::layout::{Tab, TabKind};
+use taide_model::ids::{PaneId, ProjectId, TabId};
+use taide_model::layout::{PaneNode, Tab, TabKind};
 use taide_model::project::ProjectRef;
 use taide_native_editor::document::{DiskChoice, DocumentId, EditorError};
 use taide_native_editor::indent::{IndentOptions, resolve};
@@ -15,13 +16,16 @@ use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::editor_surface::{EditorOutput, NativeEditor};
 
 use crate::dirty::{DirtyFailure, DirtyState, FlushState};
-use crate::files::{ChoiceRequest, FileEvent, FileFailure, FileState, FileSurface, FileViews};
+use crate::files::{
+    ChoiceRequest, FileEvent, FileFailure, FileState, FileSurface, FileViews, prune_mirrors_call,
+    prune_untitled_mirrors_call,
+};
 use crate::mirror_runtime::MirrorRuntime;
 use crate::mirror_writes::{
     ClearExpected, MirrorError, MirrorFailure, MirrorFlushStatus, MirrorKey, MirrorOutcome,
     MirrorWrites,
 };
-use crate::mirrors::{MirrorState, is_within_root};
+use crate::mirrors::{MirrorState, UntitledMirror, is_within_root};
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
 const FORBIDDEN_TOAST_COMMANDS: [&str; 3] = [
@@ -63,6 +67,10 @@ pub struct BrowserEditor {
     app_file_close_failures: Vec<crate::shell::Failure>,
     keybindings: Option<taide_native_ui::keybinding_editor::Editor>,
     forbidden_responses: BTreeSet<u32>,
+    view_state_sent: HashMap<TabId, String>,
+    view_state_restored: BTreeSet<TabId>,
+    pruned_mirror_projects: BTreeSet<ProjectId>,
+    untitled_writes: BTreeMap<u32, (ProjectId, TabId, String, u64)>,
 }
 
 enum Feedback {
@@ -111,6 +119,10 @@ impl BrowserEditor {
             app_file_close_failures: Vec::new(),
             keybindings: None,
             forbidden_responses: BTreeSet::new(),
+            view_state_sent: HashMap::new(),
+            view_state_restored: BTreeSet::new(),
+            pruned_mirror_projects: BTreeSet::new(),
+            untitled_writes: BTreeMap::new(),
         })
     }
 
@@ -592,6 +604,8 @@ impl BrowserEditor {
             self.files.bound_path(key) == Some(scope.path.as_str())
                 && snapshot.is_none_or(|snapshot| snapshot.project(&scope.project).is_some())
         });
+        let untitled_projects = self.files.untitled_projects();
+        let requested_untitled = self.mirrors.untitled_projects();
         let active = self
             .scopes
             .values()
@@ -602,9 +616,14 @@ impl BrowserEditor {
             .collect::<BTreeSet<_>>();
         self.mirror_writes
             .retain_active(|key| active.contains(key), self.mirror_time);
+        self.mirror_writes
+            .retain_untitled_active(|_, tab| self.files.untitled_document(tab).is_some());
         self.mirrors.retain(|project| {
             active.iter().any(|key| &key.project == project)
+                || ((untitled_projects.contains(project) || requested_untitled.contains(project))
+                    && snapshot.is_none_or(|snapshot| snapshot.project(project).is_some()))
                 || self.mirror_writes.has_project(project)
+                || self.mirror_writes.untitled_has_project(project)
                 || self
                     .pending_mirror_clears
                     .iter()
@@ -744,8 +763,10 @@ impl BrowserEditor {
         self.update_mirror_clock();
         self.collect_file_events();
         self.mirror_writes.flush(self.mirror_time);
+        self.mirror_writes.flush_untitled(self.mirror_time);
         if self.workbench.is_connected() {
             self.flush_mirror_writes();
+            self.flush_untitled_writes();
         }
         self.arm_mirror_timer();
     }
@@ -819,11 +840,58 @@ impl BrowserEditor {
         }
     }
 
+    fn flush_untitled_writes(&mut self) {
+        for (project, tab) in self.mirror_writes.ready_untitled(self.mirror_time) {
+            if !self.workbench.is_connected() {
+                break;
+            }
+            let Some(document) = self.files.untitled_document(&tab) else {
+                continue;
+            };
+            let Ok(snapshot) = self.files.store().documents().snapshot(document) else {
+                continue;
+            };
+            if !snapshot.dirty {
+                self.mirror_writes
+                    .settle_untitled(&project, &tab, false, self.mirror_time);
+                continue;
+            }
+            let content = snapshot.rope.to_string();
+            let Some(request) =
+                self.mirror_writes
+                    .prepare_untitled(&project, &tab, content.clone())
+            else {
+                continue;
+            };
+            let call = request.call();
+            match self.workbench.invoke(call.command, call.args) {
+                Ok(seq) => {
+                    self.untitled_writes.insert(
+                        seq,
+                        (project.clone(), tab.clone(), content, request.revision()),
+                    );
+                    self.mirror_writes.untitled_sent(&project, &tab);
+                }
+                Err(error) => self.mirror_writes.untitled_failed(
+                    &project,
+                    &tab,
+                    MirrorError::Rpc(crate::shell::Failure::Invocation(error)),
+                ),
+            }
+        }
+    }
+
     fn arm_mirror_timer(&mut self) {
         let deadline = if self.mirror_runtime_error.is_some() {
             None
         } else {
-            self.mirror_writes.next_deadline()
+            match (
+                self.mirror_writes.next_deadline(),
+                self.mirror_writes.next_untitled_deadline(),
+            ) {
+                (Some(file), Some(untitled)) => Some(file.min(untitled)),
+                (file, untitled) => file.or(untitled),
+            }
         };
         if let Some(runtime) = &mut self.mirror_runtime
             && let Err(error) = runtime.arm(deadline)
@@ -890,6 +958,64 @@ impl BrowserEditor {
             for view in self.files.store().views().for_document(document) {
                 self.dirty.observe(view.key.tab.clone(), snapshot.dirty);
             }
+        }
+    }
+
+    fn persist_view_state(&mut self, tab: &TabId, view: ViewId) {
+        let Some(saved) = self.files.view_state_json(view) else {
+            return;
+        };
+        if self.view_state_sent.get(tab) == Some(&saved) {
+            return;
+        }
+        let call = crate::shell::Call {
+            command: "layout_set_view_state",
+            args: json!({"tabId": tab, "viewState": saved}),
+        };
+        if self.workbench.invoke(call.command, call.args).is_ok() {
+            self.view_state_sent.insert(tab.clone(), saved);
+        }
+    }
+
+    fn prune_mirrors_once(&mut self) {
+        let Some(snapshot) = self.workbench.snapshot() else {
+            return;
+        };
+        let mut calls = Vec::new();
+        let mut newly_pruned = Vec::new();
+        for (project, layout) in &snapshot.layouts {
+            if self.pruned_mirror_projects.contains(project) {
+                continue;
+            }
+            newly_pruned.push(project.clone());
+            let mut tabs = Vec::new();
+            collect_tabs(&layout.root, &mut tabs);
+            for window in &layout.auxiliary_windows {
+                collect_tabs(&window.root, &mut tabs);
+            }
+            let keep_paths = tabs
+                .iter()
+                .filter_map(|tab| match &tab.kind {
+                    TabKind::File { path } => Some(path.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let mut keep_tabs = tabs
+                .iter()
+                .filter_map(|tab| match &tab.kind {
+                    TabKind::Untitled { .. } => Some(tab.id.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            keep_tabs.extend(layout.closed_tabs.iter().filter_map(|closed| {
+                matches!(closed.tab.kind, TabKind::Untitled { .. }).then(|| closed.tab.id.clone())
+            }));
+            calls.push(prune_mirrors_call(project, keep_paths));
+            calls.push(prune_untitled_mirrors_call(project, keep_tabs));
+        }
+        self.pruned_mirror_projects.extend(newly_pruned);
+        for call in calls {
+            let _ = self.workbench.invoke(call.command, call.args);
         }
     }
 
@@ -1361,6 +1487,7 @@ impl BrowserEditor {
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.settings_views.disconnect_snippets();
                     self.forbidden_responses.clear();
+                    self.untitled_writes.clear();
                     self.app_files.disconnected();
                     self.files.disconnected();
                     self.dirty.disconnected();
@@ -1376,6 +1503,36 @@ impl BrowserEditor {
                                     AppError::Internal(FORBIDDEN_TOAST_FALLBACK.into())
                                 });
                             self.feedback.push(Feedback::Ipc(error));
+                        }
+                        continue;
+                    }
+                    if let Some((project, tab, content, revision)) =
+                        self.untitled_writes.remove(seq)
+                    {
+                        match result {
+                            Ok(_) => {
+                                self.mirrors.record_untitled_write(
+                                    &project,
+                                    UntitledMirror {
+                                        tab_id: tab.clone(),
+                                        content,
+                                        saved_at_ms: self.mirror_time.as_millis() as f64,
+                                    },
+                                );
+                                self.mirror_writes.untitled_committed(
+                                    &project,
+                                    &tab,
+                                    revision,
+                                    self.mirror_time,
+                                );
+                            }
+                            Err(value) => {
+                                self.mirror_writes.untitled_failed(
+                                    &project,
+                                    &tab,
+                                    MirrorError::Rpc(crate::shell::Failure::Remote(value.clone())),
+                                );
+                            }
                         }
                         continue;
                     }
@@ -1447,6 +1604,7 @@ impl BrowserEditor {
         if let Some(snapshot) = self.workbench.snapshot() {
             self.mirrors.reconcile_layouts(&snapshot.layouts);
         }
+        self.prune_mirrors_once();
         self.restore_mirrors();
         self.collect_file_events();
         self.resolve_mirror_clears();
@@ -1469,6 +1627,18 @@ impl BrowserEditor {
                     Err(error) => self.mirrors.invocation_failed(project, error),
                 }
             }
+            for project in self.mirrors.next_untitled_reads() {
+                if !self.workbench.is_connected() {
+                    self.mirrors.disconnected();
+                    break;
+                }
+                let call = MirrorState::untitled_read_call(&project);
+                match self.workbench.invoke(call.command, call.args) {
+                    Ok(seq) => self.mirrors.untitled_sent(project, seq),
+                    Err(error) => self.mirrors.untitled_invocation_failed(project, error),
+                }
+            }
+            self.flush_untitled_writes();
             for path in self.files.next_reads() {
                 if !self.workbench.is_connected() {
                     self.files.disconnected();
@@ -1546,13 +1716,125 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                     self.report_tab_error(error);
                     return false;
                 }
+                if let Some(view) = self.files.view(&key)
+                    && self.view_state_restored.insert(tab.id.clone())
+                {
+                    let _ = self
+                        .files
+                        .restore_view_state(view, tab.view_state.as_deref());
+                }
                 match self.show_file(ui, &key, false) {
-                    Ok(_) => true,
+                    Ok(_) => {
+                        if let Some(view) = self.files.view(&key) {
+                            self.persist_view_state(&tab.id, view);
+                        }
+                        true
+                    }
                     Err(error) => {
                         self.report_tab_error(error);
                         false
                     }
                 }
+            }
+            TabKind::Untitled { .. } => {
+                if !self.mirrors.untitled_ready(project) {
+                    self.mirrors.request_untitled(project.clone());
+                    return true;
+                }
+                let draft = self.mirrors.untitled_mirrors(project).and_then(|mirrors| {
+                    mirrors
+                        .iter()
+                        .find(|mirror| mirror.tab_id == tab.id)
+                        .map(|mirror| mirror.content.clone())
+                });
+                let view = match self.files.bind_untitled(
+                    project.clone(),
+                    key.clone(),
+                    tab.id.clone(),
+                    draft.as_deref(),
+                ) {
+                    Ok(view) => view,
+                    Err(error) => {
+                        self.report_tab_error(EditorBrowserError::Editor(error));
+                        return false;
+                    }
+                };
+                if self.view_state_restored.insert(tab.id.clone())
+                    && let Err(error) = self
+                        .files
+                        .restore_view_state(view, tab.view_state.as_deref())
+                {
+                    self.report_tab_error(EditorBrowserError::Editor(error));
+                }
+                let Some(settings) = self.workbench.shell().state().settings() else {
+                    return false;
+                };
+                let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()) else {
+                    return false;
+                };
+                let presentation =
+                    match taide_native_ui::presentation::editor_presentation_with_colors(
+                        theme, settings,
+                    ) {
+                        Ok(presentation) => presentation,
+                        Err(error) => {
+                            self.report_tab_error(EditorBrowserError::Presentation(error));
+                            return false;
+                        }
+                    };
+                let appearance =
+                    match taide_native_ui::presentation::editor_appearance(theme, settings) {
+                        Ok(appearance) => appearance,
+                        Err(error) => {
+                            self.report_tab_error(EditorBrowserError::Presentation(error));
+                            return false;
+                        }
+                    };
+                let Some(document) = self.files.untitled_document(&tab.id) else {
+                    return false;
+                };
+                let snapshot = match self.files.store().documents().snapshot(document) {
+                    Ok(snapshot) => snapshot,
+                    Err(error) => {
+                        self.report_tab_error(EditorBrowserError::Editor(error));
+                        return false;
+                    }
+                };
+                let editor = NativeEditor { appearance }.with_indent(resolve(
+                    &snapshot.metadata.editor_config,
+                    IndentOptions {
+                        tab_size: settings.editor_tab_size,
+                        insert_spaces: settings.editor_insert_spaces,
+                    },
+                ));
+                let output = match editor.show_presented_with_save(
+                    ui,
+                    self.files.store_mut(),
+                    view,
+                    false,
+                    &presentation,
+                ) {
+                    Ok(output) => output,
+                    Err(error) => {
+                        self.report_tab_error(EditorBrowserError::Editor(error));
+                        return false;
+                    }
+                };
+                if output.changed
+                    && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+                {
+                    self.mirror_writes.observe_untitled(
+                        project.clone(),
+                        tab.id.clone(),
+                        document,
+                        snapshot.revision,
+                        self.mirror_time,
+                    );
+                    self.dirty.observe(tab.id.clone(), true);
+                    self.arm_mirror_timer();
+                }
+                self.persist_view_state(&tab.id, view);
+                true
             }
             TabKind::Settings => {
                 let owner = taide_native_ui::settings_owner::Owner {
@@ -1591,5 +1873,16 @@ impl BrowserEditor {
     fn report_tab_error(&mut self, error: EditorBrowserError) {
         self.feedback
             .push(Feedback::Ipc(AppError::Internal(format!("{error:?}"))));
+    }
+}
+
+fn collect_tabs<'a>(node: &'a PaneNode, tabs: &mut Vec<&'a Tab>) {
+    match node {
+        PaneNode::Leaf { tabs: leaf, .. } => tabs.extend(leaf.iter()),
+        PaneNode::Split { children, .. } => {
+            for child in children {
+                collect_tabs(child, tabs);
+            }
+        }
     }
 }

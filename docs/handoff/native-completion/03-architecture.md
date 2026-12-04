@@ -37,7 +37,7 @@
 
 갱신(2026-12-04, rw-editor D1): UI 편집기 host 게이트를 풀어 편집기 위젯 29개가 remote-web 빌드에 들어왔고, `presentation::editor_presentation_with_colors`로 옵션·색을 넘기며 `NativeEditor::show_presented_with_save`로 파일·앱 파일 탭을 그립니다. `find.rs`는 clock 주입으로 바꿔 wasm에서 `std::time::Instant`를 쓰지 않으며 lock은 불변입니다. 검증: UI lib 389·앱 편집기 필터 494·remote-web host 57·wasm web-entry check·probe `--locked`·fmt 통과. 남은 것: 찾기·바꾸기 위젯 배선, bold/medium family(B3), 브라우저 실기. QA `2026-12-04-native-lane-rw-editor-d1.md`.
 
-갱신(2026-12-04, rw-editor D2): untitled 문서·뷰 상태 기반을 remote-web에 넣었습니다. `FileViews::bind_untitled`와 Monaco 호환 `view_state_json`/`restore_view_state`, `file_prune_mirrors`·`file_prune_untitled_mirrors`·`layout_convert_untitled`·`file_clear_untitled_mirror` 호출 헬퍼, 원격 전용 untitled 미러 목록과 500ms 디바운스, `Intent::NewUntitled`→`layout_open_untitled`를 추가했습니다. remote-web host 63(기존 57+6)·wasm web-entry check·probe `--locked`·fmt 통과. 남은 것: `BrowserEditor`의 untitled 표시·미러/view state/prune 배선. QA `2026-12-04-native-lane-rw-editor-d2.md`.
+갱신(2026-12-04, rw-editor D2): untitled 문서·뷰 상태 기반을 remote-web에 넣고 `BrowserEditor`에 배선했습니다. `TabKind::Untitled`가 미러 대기·`bind_untitled`·view state 복원·`show_presented_with_save`·변경 시 dirty/미러 observe를 연결하고, `poll`이 untitled 미러 read/write·프로젝트당 1회 prune·disconnect를 처리합니다. 파일 탭도 view state를 복원·전송하며, `Intent::NewUntitled`는 `layout_open_untitled`를 보냅니다. remote-web host 65(기존 57+8)·wasm web-entry check·probe `--locked`·fmt 통과. 남은 것: untitled 닫기/변환 시 unbind·clear mirror, view state 전송 빈도, 브라우저 실기. QA `2026-12-04-native-lane-rw-editor-d2.md`.
 
 ### 1.3 공용 crate(`crates/taide-*`)
 
