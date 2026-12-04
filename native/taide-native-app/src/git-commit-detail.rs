@@ -6,8 +6,7 @@ use taide_native_ui::commands::ShellIntent;
 use taide_native_ui::intents::git::Intent;
 
 use crate::git_graph::short_hash;
-use crate::git_scm::View;
-use crate::navigation_icons::{Icon, PaintIcon};
+use crate::git_scm::{Icon, PaintGitIcon, View};
 
 const MARGIN_TOP: f32 = 4.0;
 const BORDER_WIDTH: f32 = 1.0;
@@ -93,7 +92,7 @@ pub(crate) fn show(
     rect: Rect,
     view: &View<'_>,
     commit: &LogEntry,
-    icons: &mut impl PaintIcon<Icon>,
+    icons: &mut dyn PaintGitIcon,
     intents: &mut Vec<ShellIntent>,
 ) -> AppResult<()> {
     let appearance = view.appearance;
@@ -170,7 +169,7 @@ pub(crate) fn show(
                 ui.painter()
                     .rect_filled(close, CLOSE_RADIUS, appearance.hover);
             }
-            icons.paint(
+            icons.paint_git_icon(
                 ui,
                 Rect::from_center_size(close.center(), vec2(CLOSE_ICON_SIZE, CLOSE_ICON_SIZE)),
                 Icon::X,

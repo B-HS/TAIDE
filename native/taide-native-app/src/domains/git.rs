@@ -2805,7 +2805,7 @@ impl NativeApplication {
             .syncing
             .retain(|project| open_projects.contains(project));
         self.git_state.panels.finish_frame();
-        let now = Instant::now();
+        let now = crate::git_scm::Instant::now();
         for size in self.git_state.panels.take_due_resizes(now) {
             self.submit(HostCommand::Git(Command::PatchSettings(Box::new(
                 taide_model::settings::SettingsPatch {
@@ -3363,6 +3363,7 @@ impl AppSurfaces<'_> {
             locale: self.locale,
             tooltips: self.tooltips,
             tooltip_appearance: self.tooltip_appearance,
+            graph_pane: &crate::git_graph::Pane,
         };
         if let Err(error) = crate::git_scm::show(ui, &view, icons, intents) {
             errors.push(error.kind());

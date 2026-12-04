@@ -1,10 +1,7 @@
 pub use taide_native_ui::git_branch::*;
 
-use eframe::egui::{self, Id, Rect};
+use eframe::egui::{self, Rect};
 use taide_model::error::AppResult;
-use taide_model::git::GitBranch;
-use taide_model::ids::ProjectId;
-use taide_model::locale::ResolvedLocale;
 
 use crate::navigation_icons::{Deferred, Icon as NavigationIcon, Icons, PaintIcon};
 
@@ -16,41 +13,21 @@ fn navigation_icon(icon: Icon) -> NavigationIcon {
     }
 }
 
-impl BranchView for crate::git_scm::View<'_> {
-    fn project(&self) -> &ProjectId {
-        self.project
-    }
-
-    fn branches(&self) -> &[GitBranch] {
-        self.branches
-    }
-
-    fn locale(&self) -> &ResolvedLocale {
-        self.locale
-    }
-
-    fn appearance(&self) -> Appearance {
-        let appearance = self.appearance;
-        Appearance {
-            panel: appearance.panel,
-            foreground: appearance.foreground,
-            muted: appearance.muted,
-            hover: appearance.hover,
-            accent: appearance.accent,
-            button_hover_foreground: appearance.button_hover_foreground,
-        }
-    }
-
-    fn tooltips(&self) -> &taide_native_ui::tooltips::Provider {
-        self.tooltips
-    }
-
-    fn tooltip_appearance(&self) -> &taide_native_ui::tooltips::Appearance {
-        self.tooltip_appearance
-    }
-
-    fn mounted_id(&self, name: &str) -> Id {
-        self.mounted_id(name)
+fn git_icon(icon: taide_native_ui::git_scm::Icon) -> NavigationIcon {
+    match icon {
+        taide_native_ui::git_scm::Icon::Archive => NavigationIcon::Archive,
+        taide_native_ui::git_scm::Icon::ArrowDown => NavigationIcon::ArrowDown,
+        taide_native_ui::git_scm::Icon::ArrowUp => NavigationIcon::ArrowUp,
+        taide_native_ui::git_scm::Icon::ChevronRight => NavigationIcon::ChevronRight,
+        taide_native_ui::git_scm::Icon::File => NavigationIcon::File,
+        taide_native_ui::git_scm::Icon::Loader => NavigationIcon::Loader,
+        taide_native_ui::git_scm::Icon::Minus => NavigationIcon::Minus,
+        taide_native_ui::git_scm::Icon::Plus => NavigationIcon::Plus,
+        taide_native_ui::git_scm::Icon::RefreshCw => NavigationIcon::RefreshCw,
+        taide_native_ui::git_scm::Icon::Sparkles => NavigationIcon::Sparkles,
+        taide_native_ui::git_scm::Icon::Trash2 => NavigationIcon::Trash2,
+        taide_native_ui::git_scm::Icon::Undo2 => NavigationIcon::Undo2,
+        taide_native_ui::git_scm::Icon::X => NavigationIcon::X,
     }
 }
 
@@ -77,6 +54,32 @@ impl PaintBranchIcon for Deferred {
         angle: f32,
     ) -> AppResult<()> {
         PaintIcon::<NavigationIcon>::paint(self, ui, rect, navigation_icon(icon), color, angle)
+    }
+}
+
+impl taide_native_ui::git_scm::PaintGitIcon for Icons {
+    fn paint_git_icon(
+        &mut self,
+        ui: &egui::Ui,
+        rect: Rect,
+        icon: taide_native_ui::git_scm::Icon,
+        color: egui::Color32,
+        angle: f32,
+    ) -> AppResult<()> {
+        Icons::paint(self, ui, rect, git_icon(icon), color, angle)
+    }
+}
+
+impl taide_native_ui::git_scm::PaintGitIcon for Deferred {
+    fn paint_git_icon(
+        &mut self,
+        ui: &egui::Ui,
+        rect: Rect,
+        icon: taide_native_ui::git_scm::Icon,
+        color: egui::Color32,
+        angle: f32,
+    ) -> AppResult<()> {
+        PaintIcon::<NavigationIcon>::paint(self, ui, rect, git_icon(icon), color, angle)
     }
 }
 

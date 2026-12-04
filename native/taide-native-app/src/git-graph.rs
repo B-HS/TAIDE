@@ -9,8 +9,7 @@ use taide_native_ui::lucide_icons::Lucide;
 use taide_native_ui::ui_button::{Size, Spec, Variant};
 use taide_native_ui::{ui_dialog, ui_menu};
 
-use crate::git_scm::{ARROWS, TagDialog, View};
-use crate::navigation_icons::{Icon, PaintIcon};
+use crate::git_scm::{ARROWS, PaintGitIcon, TagDialog, View};
 use crate::presentation;
 
 pub(crate) const ROW_HEIGHT: f32 = 24.0;
@@ -237,7 +236,7 @@ pub(crate) fn show_pane(
     ui: &mut Ui,
     body: Rect,
     view: &View<'_>,
-    icons: &mut impl PaintIcon<Icon>,
+    icons: &mut dyn PaintGitIcon,
     intents: &mut Vec<ShellIntent>,
 ) -> AppResult<()> {
     ui.painter().rect_filled(body, 0.0, view.appearance.sidebar);
@@ -511,6 +510,31 @@ fn menu(ui: &Ui, view: &View<'_>, opened: Option<String>, intents: &mut Vec<Shel
             });
         })
     });
+}
+
+pub(crate) struct Pane;
+
+impl crate::git_scm::GraphPane for Pane {
+    fn tag_dialog(
+        &self,
+        context: &egui::Context,
+        view: &View<'_>,
+        dialog: &TagDialog,
+        intents: &mut Vec<ShellIntent>,
+    ) {
+        tag_dialog(context, view, dialog, intents);
+    }
+
+    fn show_pane(
+        &self,
+        ui: &mut Ui,
+        body: Rect,
+        view: &View<'_>,
+        icons: &mut dyn PaintGitIcon,
+        intents: &mut Vec<ShellIntent>,
+    ) -> AppResult<()> {
+        show_pane(ui, body, view, icons, intents)
+    }
 }
 
 /// `CreateTagDialog`: the target, a name input that takes focus, an optional message, Cancel and

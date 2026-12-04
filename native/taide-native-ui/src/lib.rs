@@ -133,6 +133,8 @@ pub mod fuzzy_match;
 pub mod git_branch;
 #[path = "git-commit.rs"]
 pub mod git_commit;
+#[path = "git-scm.rs"]
+pub mod git_scm;
 #[path = "git-scm-model.rs"]
 pub mod git_scm_model;
 pub mod icons;
