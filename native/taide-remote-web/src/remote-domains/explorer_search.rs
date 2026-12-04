@@ -62,21 +62,16 @@ pub fn apply_intent(
         Intent::OpenSearch {
             project,
             slot,
-            replace: _,
+            replace,
         } => {
-            explorer_ui::set_view(actions, &project, ExplorerMount::Slot(&slot), View::Search);
+            explorer_ui::open_search(actions, &project, ExplorerMount::Slot(&slot), replace);
         }
         Intent::OpenAuxiliarySearch {
             project,
             slot,
-            replace: _,
+            replace,
         } => {
-            explorer_ui::set_view(
-                actions,
-                &project,
-                ExplorerMount::Auxiliary(slot),
-                View::Search,
-            );
+            explorer_ui::open_search(actions, &project, ExplorerMount::Auxiliary(slot), replace);
         }
     }
 }

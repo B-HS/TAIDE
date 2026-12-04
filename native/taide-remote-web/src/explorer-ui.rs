@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 use taide_model::ids::{ProjectId, ShellSlotId};
+use taide_model::search::SearchFileMatches;
 use taide_model::tree::{TreeEntryKind, TreeRowPage};
 use taide_native_ui::delete_dialog::{Confirmation, Request as DeleteRequest};
 use taide_native_ui::explorer::{
@@ -10,6 +12,8 @@ use taide_native_ui::explorer::{
 };
 use taide_native_ui::icons::glyphs::Icons;
 use taide_native_ui::navigation_icons::Icons as NavigationIcons;
+use taide_native_ui::search_panel;
+use taide_native_ui::search_stream::{self, Streams};
 use taide_native_ui::shell::ExplorerMount;
 use taide_native_ui::symbol_outline::Appearance as SymbolAppearance;
 use taide_native_ui::symbol_sidebar::{Sidebar, View};
@@ -56,6 +60,9 @@ pub struct SlotState {
     pub explorer: Explorer,
     pub sidebar: Sidebar,
     pub mount: ShellSlotId,
+    pub search: Option<search_panel::Panel>,
+    pub search_request: Option<search_panel::Request>,
+    pub search_nonce: u64,
     pub icons: Option<Icons>,
     pub nav_icons: Option<NavigationIcons>,
     pub page: Option<TreeRowPage>,
@@ -101,6 +108,26 @@ pub enum Request {
     LayoutChange {
         project: ProjectId,
         change: Value,
+    },
+    SearchRun {
+        project: ProjectId,
+        run: search_panel::Run,
+    },
+    SearchCancel {
+        session: taide_native_ui::search_stream::Session,
+    },
+    SearchReplace {
+        project: ProjectId,
+        replace: search_panel::Replace,
+    },
+    SearchEditor {
+        project: ProjectId,
+        query: taide_model::search::SearchQuery,
+    },
+    SearchOpen {
+        project: ProjectId,
+        path: String,
+        title: String,
     },
     Open {
         project: ProjectId,
@@ -168,6 +195,47 @@ impl Request {
                 command: "layout_apply_path_change",
                 args: json!({"projectId": project, "change": change}),
             },
+            Self::SearchCancel { session } => Call {
+                command: "search_cancel",
+                args: json!({"owner": session.owner, "sessionId": session.id}),
+            },
+            Self::SearchReplace { project, replace } => Call {
+                command: "search_replace",
+                args: json!({
+                    "projectId": project,
+                    "query": replace.query,
+                    "replacement": replace.replacement,
+                    "paths": replace.paths,
+                }),
+            },
+            Self::SearchEditor { project, query } => Call {
+                command: "layout_open_tab",
+                args: json!({
+                    "projectId": project,
+                    "kind": {"kind": "searchEditor", "query": query},
+                    "title": "Search",
+                    "target": Value::Null,
+                    "preview": false,
+                }),
+            },
+            Self::SearchOpen {
+                project,
+                path,
+                title,
+            } => Call {
+                command: "layout_open_tab",
+                args: json!({
+                    "projectId": project,
+                    "kind": {"kind": "file", "path": path},
+                    "title": title,
+                    "target": Value::Null,
+                    "preview": false,
+                }),
+            },
+            Self::SearchRun { .. } => Call {
+                command: "search_run",
+                args: Value::Null,
+            },
             Self::Open {
                 project,
                 path,
@@ -200,6 +268,7 @@ pub fn rows_call(key: &MountKey) -> Call {
 
 pub struct ExplorerFrame {
     pub slot: Option<SlotState>,
+    pub streams: Arc<Streams>,
     pub requests: Vec<Request>,
     key: Option<MountKey>,
 }
@@ -208,6 +277,7 @@ impl ExplorerFrame {
     pub fn empty() -> Self {
         Self {
             slot: None,
+            streams: Arc::new(Streams::default()),
             requests: Vec::new(),
             key: None,
         }
@@ -245,6 +315,9 @@ pub struct ExplorerUi {
     pending: BTreeMap<u32, Pending>,
     confirmation: Option<Confirmation>,
     follow_ups: Vec<Request>,
+    streams: Arc<Streams>,
+    channels: HashMap<u32, (search_stream::Session, u64)>,
+    next_channel: u32,
     errors: Vec<String>,
 }
 
@@ -261,6 +334,9 @@ impl ExplorerUi {
             explorer: Explorer::default(),
             sidebar: Sidebar::new(project),
             mount: ShellSlotId::new(),
+            search: None,
+            search_request: None,
+            search_nonce: 0,
             icons: Icons::new().ok(),
             nav_icons: NavigationIcons::new().ok(),
             page: None,
@@ -271,6 +347,7 @@ impl ExplorerUi {
         slot.symbol_appearance = symbol_appearance;
         let mut frame = ExplorerFrame {
             slot: Some(slot),
+            streams: Arc::clone(&self.streams),
             requests: Vec::new(),
             key: Some(key.clone()),
         };
@@ -310,6 +387,11 @@ impl ExplorerUi {
             }
             Request::Delete { .. }
             | Request::LayoutChange { .. }
+            | Request::SearchRun { .. }
+            | Request::SearchCancel { .. }
+            | Request::SearchReplace { .. }
+            | Request::SearchEditor { .. }
+            | Request::SearchOpen { .. }
             | Request::Open { .. }
             | Request::Toggle { .. }
             | Request::Refresh { .. }
@@ -480,6 +562,9 @@ impl ExplorerUi {
             explorer: Explorer::default(),
             sidebar: Sidebar::new(&project),
             mount: ShellSlotId::new(),
+            search: None,
+            search_request: None,
+            search_nonce: 0,
             icons: None,
             nav_icons: None,
             page: None,
@@ -495,6 +580,9 @@ impl ExplorerUi {
             explorer: Explorer::default(),
             sidebar: Sidebar::new(project),
             mount: ShellSlotId::new(),
+            search: None,
+            search_request: None,
+            search_nonce: 0,
             icons: None,
             nav_icons: None,
             page: None,
@@ -502,6 +590,51 @@ impl ExplorerUi {
             symbol_appearance: None,
         });
         slot.sidebar.view = view;
+    }
+
+    pub fn open_search(&mut self, project: &ProjectId, mount: ExplorerMount<'_>, _replace: bool) {
+        let key = MountKey::new(project, mount);
+        let slot = self.slots.entry(key).or_insert_with(|| SlotState {
+            explorer: Explorer::default(),
+            sidebar: Sidebar::new(project),
+            mount: ShellSlotId::new(),
+            search: None,
+            search_request: None,
+            search_nonce: 0,
+            icons: None,
+            nav_icons: None,
+            page: None,
+            appearance: None,
+            symbol_appearance: None,
+        });
+        slot.sidebar.view = View::Search;
+        slot.search_nonce = slot.search_nonce.saturating_add(1);
+    }
+
+    pub fn open_search_channel(
+        &mut self,
+        session: taide_native_ui::search_stream::Session,
+        generation: u64,
+    ) -> u32 {
+        let id = self.next_channel;
+        self.next_channel = self.next_channel.saturating_add(1);
+        self.channels.insert(id, (session, generation));
+        id
+    }
+
+    pub fn channel_json(&mut self, id: u32, message: Value) -> bool {
+        let Some((session, generation)) = self.channels.get(&id).cloned() else {
+            return false;
+        };
+        let Ok(batch) = serde_json::from_value::<SearchFileMatches>(message) else {
+            return false;
+        };
+        self.streams.push(&session, generation, batch);
+        true
+    }
+
+    pub fn channel_end(&mut self, id: u32) {
+        self.channels.remove(&id);
     }
 }
 
@@ -546,6 +679,17 @@ pub fn set_view(
 ) {
     if let Some(ui) = actions.explorer_ui() {
         ui.set_view(project, mount, view);
+    }
+}
+
+pub fn open_search(
+    actions: &mut dyn crate::remote_surfaces::RemoteActions,
+    project: &ProjectId,
+    mount: ExplorerMount<'_>,
+    replace: bool,
+) {
+    if let Some(ui) = actions.explorer_ui() {
+        ui.open_search(project, mount, replace);
     }
 }
 

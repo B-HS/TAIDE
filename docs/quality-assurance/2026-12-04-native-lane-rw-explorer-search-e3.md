@@ -6,6 +6,7 @@
 
 - `9a9d3547`: E3A. `symbol-sidebar.rs`(318줄)·`symbol-navigation.rs`(157줄)·`symbol-outline.rs`(458줄)와 검사(`symbol-sidebar-tests.rs` 306·`symbol-navigation-tests.rs` 123·`symbol-outline-tests.rs` 426)를 UI crate로 옮기고, remote가 사이드바 view를 전환합니다.
 - `3b1ad228`: E3B. `search-panel.rs`(1,426줄)·`search-results.rs`(450줄)·`search-stream.rs`(84줄)·`file-group-header.rs`(407줄)와 검사(1,097+363+291)를 UI crate로 옮기고 app은 shim으로 바꿉니다.
+- E3C(이번 실행, 미커밋): `ExplorerUi`에 Search 패널·`Streams`·채널 매핑을 더하고 remote `ExplorerSearchSurfaces`가 Search view에서 UI `search_panel`을 그리며 `search_run` 채널 결과를 처리합니다. `search_cancel`·`search_replace`·검색 에디터/결과 열기 요청을 연결했습니다. 퀵 오픈은 남았습니다.
 - Cargo.toml·Cargo.lock 변경 없음.
 
 ## 2. E3A: 사이드바 view
@@ -24,7 +25,7 @@
 - UI `search-stream.rs`: `Session`과 `Streams`(세션별 batch buffer, Mutex)를 옮겼습니다.
 - app은 네 모듈 모두 `pub use taide_native_ui::...::*` shim입니다. `search_panel::Panel`의 `SearchState` 구현은 UI crate 안(`impl SearchState for Panel`)으로 옮겼습니다. app `lib.rs`에서 `search-results` 등록을 제거했습니다.
 - UI `symbol-sidebar`의 Search view는 app 쪽에서 기존 `sidebar.search`(이제 UI `search_panel::Panel`)를 그대로 그립니다. 데스크톱 검색 패널 동작은 바뀌지 않습니다.
-- remote는 `OpenSearch`/`OpenAuxiliarySearch`에서 `View::Search`로 전환하는 데까지 연결했습니다. **`search_run` 채널·`search_cancel`·`search_replace`·결과 스트림을 remote surface에 아직 연결하지 않았습니다.** remote Search view는 아직 실제 패널을 그리지 않습니다.
+- remote는 `OpenSearch`/`OpenAuxiliarySearch`에서 `View::Search`로 전환하고, E3C에서 `ExplorerUi`의 Search 상태(패널·`Streams`·채널 id)와 `search_run` 채널 구독, `search_cancel`·`search_replace`·검색 에디터/결과 열기를 연결했습니다. 퀵 오픈(`search_list_files`)은 아직입니다.
 - `search_list_files` 퀵 오픈과 C4 명령 팔레트 연결은 시작하지 않았습니다.
 
 ## 4. 원본 근거
@@ -42,11 +43,12 @@
 
 ## 6. 원본과 다르게 둔 점·남은 것
 
-- **partial 판정**: UI 이동과 원격 view 전환은 끝났지만 E3 완료 조건인 `search_run` 채널 결과·바꾸기·취소·퀵 오픈이 remote에 없습니다.
-- remote는 `View::Search` 전환만 하고 실제 검색 패널을 그리지 않습니다. 데스크톱은 기존 검색 패널을 UI 타입으로 그대로 씁니다.
-- `search_run` 스트림: TS는 `onMatch` 채널로 파일 단위 `SearchFileMatches`를 받고 session/generation으로 취소·재실행을 구분합니다. remote에는 채널 구독과 `Streams` 연결이 없습니다.
+- **partial 판정**: UI 이동·원격 view 전환·E3C 검색 실행은 연결됐지만 퀵 오픈과 보조 검색·Outline 인덱스가 남아 E3를 complete로 두지 않습니다.
+- remote Search view는 E3C에서 UI `search_panel::Panel`을 그리고 `search_run` 채널(`__CHANNEL__:<id>`) 결과를 `search_stream::Streams`에 넣습니다. 취소·바꾸기·검색 에디터·결과 열기를 요청으로 보냅니다.
+- `search_run` 스트림: 세션/generation별 `Streams` 버퍼와 채널 id→session/generation 매핑을 `ExplorerUi`에 두었습니다. 채널 종료·끊김 시 정리합니다.
 - 바꾸기(`search_replace`)와 취소(`search_cancel`)의 remote 명령·확인 대화상자·결과 후 tree/file 갱신이 없습니다.
 - `search_list_files` 퀵 오픈과 C4 명령 팔레트(Files 그룹) 연결이 없습니다.
+- E3C의 새 host 검사(검색 요청 인자·채널 결과→목록·취소·퀵 오픈)를 추가하지 못했습니다. 현재 remote host 64는 E3A/E3B 기준입니다.
 - 보조 검색(`OpenAuxiliarySearch`)은 view만 바꾸고 보조 창 surface가 없습니다.
 - Outline은 심볼 인덱스가 없어 항상 빈 상태입니다. 원격 LSP·심볼 공급은 D4/E3 이후입니다.
 - Git view는 placeholder입니다(F1).

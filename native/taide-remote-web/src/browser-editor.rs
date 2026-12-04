@@ -1445,6 +1445,16 @@ impl BrowserEditor {
                         continue;
                     }
                 }
+                BrowserEvent::Frame(Delivery::ChannelJson {
+                    channel_id,
+                    message,
+                    ..
+                }) => {
+                    self.explorer.channel_json(*channel_id, message.clone());
+                }
+                BrowserEvent::Frame(Delivery::ChannelEnd { channel_id, .. }) => {
+                    self.explorer.channel_end(*channel_id);
+                }
                 BrowserEvent::Frame(Delivery::Event { event, payload }) => {
                     self.files.event(event, payload);
                     self.mirrors.event(event);
