@@ -5,6 +5,7 @@ mod browser;
 pub mod app_file_opens;
 #[path = "app-files.rs"]
 pub mod app_files;
+pub mod channels;
 pub mod close;
 pub mod dirty;
 pub mod files;
@@ -13,6 +14,24 @@ pub mod mirror_writes;
 pub mod mirrors;
 pub mod preferences;
 pub mod presentation;
+#[path = "remote-domains/commands.rs"]
+pub mod remote_commands;
+#[path = "remote-domains/editor.rs"]
+pub mod remote_editor;
+#[path = "remote-domains/explorer_search.rs"]
+pub mod remote_explorer_search;
+#[path = "remote-domains/git.rs"]
+pub mod remote_git;
+#[path = "remote-domains/preview.rs"]
+pub mod remote_preview;
+#[path = "remote-domains/settings.rs"]
+pub mod remote_settings;
+#[path = "remote-domains/shell.rs"]
+pub mod remote_shell;
+#[path = "remote-surfaces.rs"]
+pub mod remote_surfaces;
+#[path = "remote-domains/terminal_agent.rs"]
+pub mod remote_terminal_agent;
 #[path = "settings-catalog.rs"]
 pub mod settings_catalog;
 #[path = "settings-folders.rs"]
@@ -64,11 +83,23 @@ mod browser_application;
 #[cfg(target_arch = "wasm32")]
 pub use browser_application::{ApplicationError, BrowserApplication};
 
+#[cfg(target_arch = "wasm32")]
+#[path = "browser-platform.rs"]
+pub mod browser_platform;
+
 #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
 pub mod canvas;
 
 #[cfg(all(target_arch = "wasm32", feature = "web-entry"))]
 #[path = "web-entry.rs"]
 mod web_entry;
+
+#[cfg(target_arch = "wasm32")]
+#[path = "web-fonts.rs"]
+pub mod web_fonts;
+
+#[cfg(test)]
+#[path = "remote-surfaces-tests.rs"]
+mod remote_surfaces_tests;
 
 pub use taide_remote_wire::client::{Delivery, InvokeError, ResponsePayload};

@@ -33,6 +33,8 @@
 
 갱신(2026-12-04): `native/taide-remote-web`의 동결이 풀렸습니다(`docs/acknowledge/2026-12-04-native-remote-web-decisions.md`). 이 crate는 사양 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md` 7.2절 절차로 lock을 바꿀 수 있고, A1이 `[lib] crate-type = ["cdylib", "rlib"]`, feature `web-entry`, wasm32 optional `wasm-bindgen-futures`를 더했습니다. 1.1절 표의 "동결(컴파일만 유지)"과 이 절의 제약은 데스크톱 lane에는 그대로 적용되고, 원격 lane(`rw-*`)은 사양 7.2절 범위에서 예외입니다.
 
+갱신(2026-12-04): B1이 remote-surfaces와 remote-domains 8개를 등록하고 `NativeShell::show`를 제품 web-entry에 연결했습니다. remote-web은 이제 `ShellIntent`·`ShellSurfaces`를 쓰며, host 검사 57(기존 53+4)·wasm web-entry check·probe check·fmt가 통과합니다(QA `2026-12-04-native-lane-rw-base-b1.md`).
+
 ### 1.3 공용 crate(`crates/taide-*`)
 
 원본 Tauri 앱과 native 앱이 함께 쓰는 Rust 코어입니다. native 앱이 직접 쓰는 것(`native/taide-native-app/Cargo.toml` 66~87줄): `taide-model`(ID·`AppError`·`AppEvent`·DTO·`AppPaths`), `taide-runtime`(`AppServices`, `AppState`, `TaskSupervisor`, `EventSink`, `PlatformServices`, `*_actions.rs` facade), `taide-layout`, `taide-file`, `taide-git`(libgit2), `taide-lsp`, `taide-terminal`, `taide-infra`(PTY·watcher·secret·perf), `taide-settings`, `taide-plugin`, `taide-ide`, `taide-remote`, `taide-font`, `taide-system`, `taide-window`, `taide-agent`. 공용 crate는 edition 2021이며, 바꾸면 Tauri 앱도 같이 검사합니다(02 문서 8.6절). 원칙적으로 native 화면 작업은 공용 crate를 바꾸지 않고, 필요한 facade가 없을 때만 최소로 추가합니다.
