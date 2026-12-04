@@ -77,8 +77,9 @@
 - [ ] E1 2차(explorer.rs 전체 이동)는 UI `taide-layout` 비 optional화가 wasm host 의존과 1,317줄 lock diff를 유발해 되돌렸습니다. E1은 `de8747f8` 1차 상태(partial). 재개하려면 UI/remote Cargo 범위 결정이 필요합니다.
 - [x] D1 2단계·커밋 `d0f02fa6`: presentation 옵션·색, find.rs 시간 주입, intents 10변형, show_presented_with_save, minimap None. UI 389·앱 편집기 494·remote 57·wasm·probe·fmt 통과. QA 후속 중(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
 - [x] D1 QA·기능표·영역 문서 `638d9231`. `remote-editor-1` partial. 남은 것: remote-web에 `EditorFind` 상태·위젯 배선과 `EDITOR_FIND_AVAILABLE` non-host, bold/medium family(B3), 브라우저 실기 6항목, snippet 15건 메인 확인, clippy/dead_code.
-- [ ] D2(untitled·view state) 등 나머지 D 묶음은 후속.
-- [x] I1(이미지·SVG 미리보기) 브라우저 디코드 방식·커밋 `68a0727b`: web-sys feature만 추가(lock 불변), `file_read_raw`→Blob→HtmlImageElement→canvas ImageData→egui texture, 확장자/상태/show_image, host 64(57+7)·wasm·probe·fmt. QA 후속 중(session `ses_dbfa0fe13fferVTvIjTe7YD30c`). 브라우저 실기·`sed -i` 규칙 위반은 QA에 기록.
+- [ ] D2(untitled·view state) 실행 중: untitled 6종·`layout_set_view_state`·`file_prune_mirrors`를 files/mirrors/mirror-writes/remote editor에 연결(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
+- [ ] D3·D4·D5는 후속.
+- [x] I1(이미지·SVG 미리보기) 완료·커밋 `68a0727b`+QA `60c67a3e`: web-sys feature만 추가(lock 불변), `file_read_raw`→Blob→HtmlImageElement→canvas ImageData→egui texture, 확장자/상태/show_image, host 64(57+7)·wasm·probe·fmt. `remote-preview-1` partial(브라우저 실기·GIF/WebP 첫 프레임·캐시 무효화). `sed -i` 규칙 위반은 QA에 기록.
 - [ ] G1(터미널 에뮬레이터 분리) 1차는 조사만(변경 0). host-free emulator 분리부터 다시 지시(session `ses_dbf98ebfdffeL5jcRHcCUgRgT2`). 사양 7.2 G1 범위.
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
