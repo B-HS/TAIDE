@@ -1,3 +1,4 @@
+#[cfg(test)]
 pub use taide_native_ui::git_branch::*;
 
 #[cfg(test)]

@@ -16,7 +16,9 @@ use taide_native_editor::view::{ScrollPosition, Selection, SelectionSet, ViewId,
 use taide_native_ui::conflict_banner::{
     BannerAction, BannerAppearance, BannerOutput, BannerVariant,
 };
-use taide_native_ui::editor_surface::{EditorOutput, EditorPresentation, NativeEditor};
+use taide_native_ui::editor_surface::{
+    EditorOutput, EditorPresentation, NativeEditor, TokenizedProviders, TokenizedView,
+};
 
 use crate::remote_editor::HighlightedDocument;
 use crate::shell::{Call, Failure};
@@ -836,16 +838,16 @@ impl FileViews {
         !self.saves.is_empty() || self.has_pending_choice()
     }
 
-    pub fn show(
+    pub fn show<'a>(
         &mut self,
         ui: &mut Ui,
-        editor: &NativeEditor,
-        presentation: &EditorPresentation,
-        tokens: Option<&HighlightedDocument>,
-        completion: Option<&mut dyn taide_native_ui::editor_completion::Provider>,
-        locations: Option<&mut dyn taide_native_ui::editor_locations::Provider>,
+        editor: &'a NativeEditor,
+        presentation: &'a EditorPresentation,
+        tokens: Option<&'a HighlightedDocument>,
+        completion: Option<&'a mut dyn taide_native_ui::editor_completion::Provider>,
+        locations: Option<&'a mut dyn taide_native_ui::editor_locations::Provider>,
         location_keymap: Option<
-            &mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+            &'a mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
         >,
         key: &ViewKey,
         request_focus: bool,
@@ -865,28 +867,7 @@ impl FileViews {
             .find(key)
             .ok_or(FileFailure::Editor(EditorError::NotFound))?;
         let output = match (completion, locations, location_keymap) {
-            (Some(completion), Some(locations), Some(location_keymap)) => editor
-                .show_tokenized_with_save_completion_and_locations(
-                    ui,
-                    &mut self.store,
-                    view,
-                    request_focus,
-                    presentation,
-                    |_| tokens.map(|tokens| tokens.frame()),
-                    completion,
-                    locations,
-                    location_keymap,
-                ),
-            (Some(completion), _, _) => editor.show_tokenized_with_save_and_completion(
-                ui,
-                &mut self.store,
-                view,
-                request_focus,
-                presentation,
-                |_| tokens.map(|tokens| tokens.frame()),
-                completion,
-            ),
-            _ => match tokens {
+            (None, None, None) => match tokens {
                 Some(tokens) => editor.show_tokenized_with_save(
                     ui,
                     &mut self.store,
@@ -903,6 +884,21 @@ impl FileViews {
                     presentation,
                 ),
             },
+            (completion, locations, keymap) => editor.show_tokenized_with_save_and_completion(
+                ui,
+                &mut self.store,
+                view,
+                TokenizedView {
+                    request_focus,
+                    presentation,
+                },
+                |_| tokens.map(|tokens| tokens.frame()),
+                TokenizedProviders {
+                    completion,
+                    locations,
+                    keymap,
+                },
+            ),
         }
         .map_err(FileFailure::Editor)?;
         if output.changed {

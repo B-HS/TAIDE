@@ -19,7 +19,9 @@ use taide_native_editor::save_cleanup::CleanupFlags;
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::symbol_locations::{Mode as LocationMode, Target};
 use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
-use taide_native_ui::editor_surface::{EditorOutput, NativeEditor};
+use taide_native_ui::editor_surface::{
+    EditorOutput, NativeEditor, TokenizedProviders, TokenizedView,
+};
 
 use crate::channels::{ChannelEvent, ChannelMessage};
 use crate::dirty::{DirtyFailure, DirtyState, FlushState};
@@ -2691,10 +2693,16 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                     ui,
                     self.files.store_mut(),
                     view,
-                    false,
-                    &presentation,
+                    TokenizedView {
+                        request_focus: false,
+                        presentation: &presentation,
+                    },
                     |_| None,
-                    &mut self.ai,
+                    TokenizedProviders {
+                        completion: Some(&mut self.ai),
+                        locations: None,
+                        keymap: None,
+                    },
                 ) {
                     Ok(output) => output,
                     Err(error) => {

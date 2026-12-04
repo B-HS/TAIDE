@@ -669,12 +669,11 @@ fn preview_layout(
         .filter(|zone| zone.after_line.is_none())
         .map(|zone| zone.height)
         .sum::<f32>();
-    let layout = if leading > 0.0 {
+    if leading > 0.0 {
         layout.with_before_zones([(0, leading)])
     } else {
         layout
-    };
-    layout
+    }
 }
 
 impl Projection<'_> {
@@ -1354,6 +1353,19 @@ impl Scrollbar {
     }
 }
 
+pub type TokenizedKeymap<'a> = dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool + 'a;
+
+pub struct TokenizedProviders<'a> {
+    pub completion: Option<&'a mut dyn crate::editor_completion::Provider>,
+    pub locations: Option<&'a mut dyn crate::editor_locations::Provider>,
+    pub keymap: Option<&'a mut TokenizedKeymap<'a>>,
+}
+
+pub struct TokenizedView<'a> {
+    pub request_focus: bool,
+    pub presentation: &'a EditorPresentation,
+}
+
 pub struct NativeEditor {
     pub appearance: EditorAppearance,
 }
@@ -1696,17 +1708,31 @@ impl NativeEditor {
         Ok(output)
     }
 
-    /// Shows with `presentation`, the default save keymap, syntax tokens and a completion provider.
-    pub fn show_tokenized_with_save_and_completion<'tokens>(
+    /// Shows with `presentation`, the default save keymap, syntax tokens and providers.
+    pub fn show_tokenized_with_save_and_completion<'a, 'tokens>(
         &self,
         ui: &mut Ui,
         store: &mut EditorStore,
         view: ViewId,
-        request_focus: bool,
-        presentation: &EditorPresentation,
+        view_options: TokenizedView<'a>,
         tokens: impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
-        completion: &mut dyn crate::editor_completion::Provider,
+        providers: TokenizedProviders<'a>,
     ) -> Result<EditorOutput, EditorError> {
+        let TokenizedView {
+            request_focus,
+            presentation,
+        } = view_options;
+        let TokenizedProviders {
+            completion,
+            locations,
+            keymap,
+        } = providers;
+        let mut noop = |_: &Ui, _: &mut EditorStore, _: ViewId, _: &Event, _: bool| false;
+        let keymap: &mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool =
+            match keymap {
+                Some(keymap) => keymap,
+                None => &mut noop,
+            };
         let mut save_requested = false;
         let mut output = self.show_request_with_editor_keymap(
             ui,
@@ -1729,63 +1755,14 @@ impl NativeEditor {
                 fold_commands: &[],
                 fold_controls: None,
                 problems: None,
-                locations: None,
+                locations,
                 documentation: None,
                 documentation_commands: &[],
-                completion: Some(completion),
+                completion,
                 completion_commands: &[],
                 syntax_folds: None,
             },
-            |_, _, _, _, _| false,
-        )?;
-        output.save_requested = save_requested;
-        Ok(output)
-    }
-
-    /// Shows with `presentation`, the default save keymap, syntax tokens, a completion provider
-    /// and a definition-locations provider.
-    pub fn show_tokenized_with_save_completion_and_locations<'tokens>(
-        &self,
-        ui: &mut Ui,
-        store: &mut EditorStore,
-        view: ViewId,
-        request_focus: bool,
-        presentation: &EditorPresentation,
-        tokens: impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
-        completion: &mut dyn crate::editor_completion::Provider,
-        locations: &mut dyn crate::editor_locations::Provider,
-        editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-    ) -> Result<EditorOutput, EditorError> {
-        let mut save_requested = false;
-        let mut output = self.show_request_with_editor_keymap(
-            ui,
-            store,
-            view,
-            EditorRequest {
-                request_focus,
-                keymap: |_: &Ui, event: &Event, _: bool| {
-                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
-                        save_requested = true;
-                        return true;
-                    }
-                    false
-                },
-                route: |_: &Response| None,
-                presentation,
-                tokens,
-                language: None,
-                decorations: &[],
-                fold_commands: &[],
-                fold_controls: None,
-                problems: None,
-                locations: Some(locations),
-                documentation: None,
-                documentation_commands: &[],
-                completion: Some(completion),
-                completion_commands: &[],
-                syntax_folds: None,
-            },
-            editor_keymap,
+            keymap,
         )?;
         output.save_requested = save_requested;
         Ok(output)

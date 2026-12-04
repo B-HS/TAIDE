@@ -328,8 +328,8 @@ impl GitSurfaces for Surfaces {
     fn title_branch_icon(&mut self, _: &Ui, rect: Rect, color: Color32) {
         self.title_branch_icons.push((rect, color));
     }
-    fn branch(&self, _: &ProjectId) -> Option<&str> {
-        self.branch
+    fn branch(&self, _: &ProjectId) -> Option<String> {
+        self.branch.map(str::to_owned)
     }
 }
 

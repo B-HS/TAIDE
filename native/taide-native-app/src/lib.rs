@@ -168,14 +168,10 @@ mod git_cache;
 mod git_claude_diff;
 #[path = "git-commit.rs"]
 mod git_commit;
-#[path = "git-commit-detail.rs"]
-mod git_commit_detail;
 #[path = "git-conflict.rs"]
 mod git_conflict;
 #[path = "git-diff.rs"]
 mod git_diff;
-#[path = "git-graph.rs"]
-mod git_graph;
 #[path = "git-gutter.rs"]
 mod git_gutter;
 #[path = "git-history.rs"]
