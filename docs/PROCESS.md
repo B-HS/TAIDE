@@ -4,7 +4,7 @@
 
 새 세션은 `docs/GUIDE.md`(일하는 방법)와 `docs/HANDOFF.md`(현재 상태)를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록: 2026-12-04 clippy-native 마감" 절이 근거입니다.
 
-- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `61e9343d`(병합 `2143e41a`, 게이트 `gate-1204d`: 앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, clippy 7단계와 fmt 5단계 포함, remote-web Wasm check 통과). `bun run lint` 오류 0, `format:check`·`typecheck` 통과. clippy-native·followups-5·gate-b4의 worktree·브랜치·target은 회수했습니다. 진행 중: 원격 클라이언트 A(`rw-entry`, 기준 `9714b8d9`, 아래 "진행 중: rw-entry"). 첫 게이트 `gate-1204a`의 앱 검사 2건 시간 초과는 재현되지 않아 `gate-1204b`로 통과했습니다(아래 2026-12-04 기록).
+- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `61e9343d`(병합 `2143e41a`, 게이트 `gate-1204d`: 앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, clippy 7단계와 fmt 5단계 포함, remote-web Wasm check 통과). `bun run lint` 오류 0, `format:check`·`typecheck` 통과. clippy-native·followups-5·gate-b4의 worktree·브랜치·target은 회수했습니다. 진행 중: 원격 클라이언트 A(`rw-entry`, 기준 `9714b8d9`, A1 `d2a477de`)와 B(`rw-base`, 기준 `d2a477de`), 아래 "진행 중" 절. 첫 게이트 `gate-1204a`의 앱 검사 2건 시간 초과는 재현되지 않아 `gate-1204b`로 통과했습니다(아래 2026-12-04 기록).
 - 기능표 행 직접 집계: complete 587 / 분모 591(99.3%). 미완료 4행: terminal-agent-19·preview-14·15(사용자 실기), terminal-agent-79(터미널 굵은·기울임 글꼴, 2026-12-03 새 행, 합성 차이와 실기가 남음).
 - 사용자 지시(2026-12-03): 실행 중인 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`). 이어서 2026-12-04 "이번 lane까지만"에 따라 clippy-native를 마감한 뒤, 같은 날 followups-5와 gate-b4 lane까지 마감했습니다. 다음은 원격 클라이언트 A입니다("그 뒤" 목록과 `docs/HANDOFF.md` 8절).
 
@@ -45,9 +45,19 @@
 ## 진행 중: rw-entry (2026-12-04 시작, 기준 `9714b8d9`)
 
 - [x] 지시문 `rw-entry.json`의 `base`를 `9714b8d9`로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`(브랜치 `lane/rw-entry`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry`, script(`target/rw-entry.js`)·prompts(`prompts/rw-entry.md`) 생성.
-- [ ] 구현 A1(web-entry wasm·lock) → A2(빌드 script) → A3(CSP·번들) → A4(서버 실기; 사용자 브라우저 항목은 QA로)를 DS4.1로 직렬 실행. A1 task `rw-entry-a1-ds41`, session `ses_dc1446502ffe7eKw7mM6hsggJq` 실행 중.
-- [ ] 리뷰(DS4.1 새 세션)와 필요 시 수정.
+- [x] A1(web-entry wasm·lock) 완료: lane commit `d2a477de`(Cargo feature·optional `wasm-bindgen-futures`·`src/web-entry.rs`·`web/index.html`·`main.js`·QA). 메인 재검증: remote-web lock +1줄, probe lock 불변, web-entry check·host 53·probe check·release wasm 15,199,561B·fmt 통과. 기능표 `remote-entry-1` partial. 작업 task `rw-entry-a1-ds41`, session `ses_dc1446502ffe7eKw7mM6hsggJq`.
+- [ ] A2(빌드 script) 실행 중. task `rw-entry-a2-ds41`, session `ses_dc13c62d6ffeE0cFeKhmZQ8nUf`.
+- [ ] A3(CSP·번들) → A4(서버 실기; 사용자 브라우저 항목은 QA로)를 DS4.1로 직렬 실행.
+- [ ] 리뷰(DS4.1 새 세션)와 필요 시 수정. A1은 메인 재검증만 했고 lane 리뷰는 A2~A4 뒤에 합니다.
 - [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → `gate-1204e` → 푸시 → 회수 → 문서 갱신.
+
+## 진행 중: rw-base (2026-12-04 시작, 기준 `d2a477de`)
+
+- [x] `rw-base.json`의 `base`를 `d2a477de`(A1 커밋)로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-base`(브랜치 `lane/rw-base`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-base`, script(`target/rw-base.js`)·prompts(`prompts/rw-base.md`) 생성.
+- [ ] B1(셸 프레임·surfaces 골격) 실행 중. task `rw-base-b1-ds41`, session `ses_dc13c6308ffesNpI0XvmIB3Mz3`. DS4.1 단계 상한이 48이라 골격 우선으로 진행하고, 부족하면 같은 세션에 후속 지시.
+- [ ] B2(채널) → B3(글꼴) → B4(브라우저 경로) 직렬 실행.
+- [ ] 리뷰와 필요 시 수정, B1이 끝나면 영역 lane C~I를 4개까지 병렬 실행.
+- [ ] lane 커밋 → 병합·게이트·푸시·회수.
 
 ## 완료: gate-b4 (2026-12-04, 기준 `b70895cc`)
 
