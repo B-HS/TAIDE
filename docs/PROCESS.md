@@ -86,8 +86,8 @@
 - [ ] D4 보강 분할: 1차 세션은 변경 없이 종료. D4A(didChange/didClose·lsp_stop)를 새 세션 `ses_dbf6c72b5ffeWkDGvGwbbQkZgl`에서 실행 중. D4B(definition)·D4C(completion)는 후속.
 - [ ] D3·D4·D5는 후속.
 - [x] I1(이미지·SVG 미리보기) 완료·커밋 `68a0727b`+QA `60c67a3e`: web-sys feature만 추가(lock 불변), `file_read_raw`→Blob→HtmlImageElement→canvas ImageData→egui texture, 확장자/상태/show_image, host 64(57+7)·wasm·probe·fmt. `remote-preview-1` partial(브라우저 실기·GIF/WebP 첫 프레임·캐시 무효화). `sed -i` 규칙 위반은 QA에 기록.
-- [x] G1(터미널 에뮬레이터 분리) 완료·커밋 `df089bdc`: terminal workspace에 host-free `emulator`(구TerminalCore·input·selection·stream)와 wasm-safe `alacritty-term` 래퍼, host는 `session`만 유지. `terminal_scan`을 infra→model로 이동. root 38·workspace 172·앱 terminal 82·remote wasm·probe·fmt 통과, lock 4개 갱신.
-- [ ] G1 병합 전 메인 게이트 적응 필요: terminal 단계 `--workspace`, `shared`에 `-p taide-model`(스캐너 42), emulator clippy/fmt. G2/G3 후속.
+- [x] G1(터미널 에뮬레이터 분리) 완료·커밋 `df089bdc`·메인 병합 `47b52a85`: terminal workspace에 host-free `emulator`(구TerminalCore·input·selection·stream)와 wasm-safe `alacritty-term` 래퍼, host는 `session`만 유지. `terminal_scan`을 infra→model로 이동. root 38·workspace 172·앱 terminal 82·remote wasm·probe·fmt 통과, lock 4개 갱신.
+- [x] G1 메인 검증: terminal workspace 172·앱 terminal 82·model terminal_scan 42 통과. 게이트 스크립트 `--workspace`·`-p taide-model` 반영 `a9f490ad`. G2A(터미널 화면·PTY) 실행 중(session `ses_dbf98ebfdffeL5jcRHcCUgRgT2`).
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
 ## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
@@ -100,7 +100,8 @@
 - [x] rw-shell C1~C4 리뷰(부분, 상한): 구조는 사양과 대체로 일치, 테스트 수는 미재실행. 남은 판정 후보: C2 Save 미지원(문서화된 partial), C4 Symbol/Line(D4), C3 `showSystemUsage` 미반영, C1 대화상자가 서버 거부 시 닫힘.
 - [x] C3 `showSystemUsage` 설정 게이트 수정·커밋 `03f46b28`: false면 요약·폴링·상세 dialog를 숨기고 열린 상세를 닫음. host 62·wasm·fmt 통과. C2 Save·C1 거부·C4 Symbol/Line은 partial로 두고 병합 후 후속.
 - [x] F1 부분: `git-scm-model.rs` `c4dc8bda`, `git-commit.rs` `f8f03de8`, `git-branch.rs` `c5fac81a`(UI BranchView/Appearance/PaintBranchIcon, UI 389·앱 Git 144·fmt·remote wasm).
-- [ ] F1C 진행 중: `git-scm.rs` 표시 이동과 remote `git.rs` 명령·이벤트 배선(session `ses_dbf7a6b00ffeJQdGwrCnB0Dvde`). 남은 F2.
+- [x] F1C 완료·커밋 `d8896cfe`: `git-scm.rs`·graph 표시를 UI로 이동(UI 389·앱 Git 144).
+- [ ] F1D 실행 중: remote `git.rs` 명령·branch 상태 배선(session `ses_dbf7a6b00ffeJQdGwrCnB0Dvde`). Git 패널 사이드바 표시는 symbol sidebar 이동 후속, F2는 그 뒤.
 - [x] H1(원격 설정) 완료: 구현 `56157cf5`(HOSTED 5섹션·Performance 숨김·Sections IPC·거부 toast), QA·기능표·영역 문서 `1d3a69ef`. host 60(57+3)·fmt·wasm 통과. 브라우저 실기·재연결 재조회·LSP 진행 이벤트·시각/클립보드 차이는 QA 비차단, `remote-settings-1` partial.
 - [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
 - 원인 기록(2026-12-04): 최소 계약에서 `ownedFiles`를 빈 배열로 두자 `sub-pen`이 쓰기 범위가 없는 것으로 판단해 파일을 만들지 못했습니다(rw-shell C1·rw-git F1·rw-settings H1 1차). 다음 계약에는 `ownedFiles`를 반드시 넣고, 실패 시 같은 세션이 아니라 새 taskId로 다시 시작합니다.
