@@ -37,6 +37,8 @@
 
 갱신(2026-12-04): B2가 `channels`에 채널 id 할당(`__CHANNEL__:<id>`)과 index 순서·End·끊김 정리를 넣고, `BrowserShell::poll`이 `ChannelJson`·`ChannelBinary`·`ChannelEnd`를 구독자 큐로 라우팅합니다. host 검사 62(기존 57+5)·wasm web-entry check·probe `--locked`·fmt `--check`가 통과합니다(메인이 import 순서 수정). 실제 채널 소비 명령 연결은 D4·E3·G2가 합니다(QA `2026-12-04-native-lane-rw-base-b2.md`).
 
+갱신(2026-12-04): B3가 remote-web `web/fonts/`에 Noto Sans KR·Noto Sans JP(Google Fonts, 버전 2.004-H2, OFL 1.1)와 codicon.ttf를 넣고, `web-fonts.rs`가 `fonts/`를 fetch해 egui `FontDefinitions`에 `Noto Sans KR`·`Noto Sans JP`·`taide-monaco-codicons`로 등록합니다. host 62·wasm web-entry check·probe `--locked`·fmt가 통과했고, 한국어·일본어·codicon의 실제 렌더와 첫 로드는 브라우저 실기로 남습니다(QA `2026-12-04-native-lane-rw-base-b3.md`).
+
 ### 1.3 공용 crate(`crates/taide-*`)
 
 원본 Tauri 앱과 native 앱이 함께 쓰는 Rust 코어입니다. native 앱이 직접 쓰는 것(`native/taide-native-app/Cargo.toml` 66~87줄): `taide-model`(ID·`AppError`·`AppEvent`·DTO·`AppPaths`), `taide-runtime`(`AppServices`, `AppState`, `TaskSupervisor`, `EventSink`, `PlatformServices`, `*_actions.rs` facade), `taide-layout`, `taide-file`, `taide-git`(libgit2), `taide-lsp`, `taide-terminal`, `taide-infra`(PTY·watcher·secret·perf), `taide-settings`, `taide-plugin`, `taide-ide`, `taide-remote`, `taide-font`, `taide-system`, `taide-window`, `taide-agent`. 공용 crate는 edition 2021이며, 바꾸면 Tauri 앱도 같이 검사합니다(02 문서 8.6절). 원칙적으로 native 화면 작업은 공용 crate를 바꾸지 않고, 필요한 facade가 없을 때만 최소로 추가합니다.
