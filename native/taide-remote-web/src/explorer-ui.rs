@@ -9,7 +9,10 @@ use taide_native_ui::explorer::{
     Appearance, CreateRequest, Explorer, PasteRequest, RenameRequest, unique_name,
 };
 use taide_native_ui::icons::glyphs::Icons;
+use taide_native_ui::navigation_icons::Icons as NavigationIcons;
 use taide_native_ui::shell::ExplorerMount;
+use taide_native_ui::symbol_outline::Appearance as SymbolAppearance;
+use taide_native_ui::symbol_sidebar::{Sidebar, View};
 
 use crate::InvokeError;
 use crate::shell::Call;
@@ -51,10 +54,13 @@ impl MountKey {
 
 pub struct SlotState {
     pub explorer: Explorer,
+    pub sidebar: Sidebar,
     pub mount: ShellSlotId,
     pub icons: Option<Icons>,
+    pub nav_icons: Option<NavigationIcons>,
     pub page: Option<TreeRowPage>,
     pub appearance: Option<Appearance>,
+    pub symbol_appearance: Option<SymbolAppearance>,
 }
 
 pub enum Request {
@@ -248,16 +254,21 @@ impl ExplorerUi {
         project: &ProjectId,
         mount: ExplorerMount<'_>,
         appearance: Option<Appearance>,
+        symbol_appearance: Option<SymbolAppearance>,
     ) -> ExplorerFrame {
         let key = MountKey::new(project, mount);
         let mut slot = self.slots.remove(&key).unwrap_or_else(|| SlotState {
             explorer: Explorer::default(),
+            sidebar: Sidebar::new(project),
             mount: ShellSlotId::new(),
             icons: Icons::new().ok(),
+            nav_icons: NavigationIcons::new().ok(),
             page: None,
             appearance: None,
+            symbol_appearance: None,
         });
         slot.appearance = appearance;
+        slot.symbol_appearance = symbol_appearance;
         let mut frame = ExplorerFrame {
             slot: Some(slot),
             requests: Vec::new(),
@@ -464,14 +475,33 @@ impl ExplorerUi {
     }
 
     pub fn set_page(&mut self, key: MountKey, page: TreeRowPage) {
+        let project = key.project().clone();
         let slot = self.slots.entry(key).or_insert_with(|| SlotState {
             explorer: Explorer::default(),
+            sidebar: Sidebar::new(&project),
             mount: ShellSlotId::new(),
             icons: None,
+            nav_icons: None,
             page: None,
             appearance: None,
+            symbol_appearance: None,
         });
         slot.page = Some(page);
+    }
+
+    pub fn set_view(&mut self, project: &ProjectId, mount: ExplorerMount<'_>, view: View) {
+        let key = MountKey::new(project, mount);
+        let slot = self.slots.entry(key).or_insert_with(|| SlotState {
+            explorer: Explorer::default(),
+            sidebar: Sidebar::new(project),
+            mount: ShellSlotId::new(),
+            icons: None,
+            nav_icons: None,
+            page: None,
+            appearance: None,
+            symbol_appearance: None,
+        });
+        slot.sidebar.view = view;
     }
 }
 

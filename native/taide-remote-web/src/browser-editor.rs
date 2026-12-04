@@ -1581,6 +1581,13 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
             .and_then(|theme| taide_native_ui::explorer::Appearance::new(theme).ok())
     }
 
+    fn symbol_appearance(&mut self) -> Option<taide_native_ui::symbol_outline::Appearance> {
+        self.workbench
+            .presentation()
+            .theme()
+            .and_then(|theme| taide_native_ui::symbol_outline::Appearance::new(theme).ok())
+    }
+
     fn open_explorer_file(
         &mut self,
         project: ProjectId,

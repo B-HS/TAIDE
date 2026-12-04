@@ -55,6 +55,9 @@ pub trait RemoteActions {
     fn explorer_appearance(&mut self) -> Option<taide_native_ui::explorer::Appearance> {
         None
     }
+    fn symbol_appearance(&mut self) -> Option<taide_native_ui::symbol_outline::Appearance> {
+        None
+    }
     fn open_explorer_file(
         &mut self,
         _project: ProjectId,
@@ -321,8 +324,9 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
 
     fn begin_explorer(&mut self, project: &ProjectId, mount: ExplorerMount<'_>) -> ExplorerFrame {
         let appearance = self.actions.explorer_appearance();
+        let symbol_appearance = self.actions.symbol_appearance();
         match self.actions.explorer_ui() {
-            Some(ui) => ui.begin(project, mount, appearance),
+            Some(ui) => ui.begin(project, mount, appearance, symbol_appearance),
             None => ExplorerFrame::empty(),
         }
     }
