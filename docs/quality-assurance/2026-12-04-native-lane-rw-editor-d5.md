@@ -22,7 +22,7 @@
 
 ### 1.3 `ai_inline_edit` 범위
 
-- `ai_inline_edit`는 **호출 빌더만** 있습니다(`inline_edit_call`). provider의 `request_inline_edit`/`inline_edit`/`submit_inline_edit`/`accept_inline_edit` 세션·preview·수락 경로는 이번에 연결하지 않았습니다. 따라서 사용자가 AI 인라인 편집 UI를 열고 지시를 제출하는 경로는 아직 없습니다. D5를 partial로 두는 주된 이유입니다.
+- `ai_inline_edit`는 D5B(`de8f5acc`, 메인 병합 `4dffffbb`)에서 세션·preview·수락·취소까지 연결했습니다. `InlineEditSession`이 view·문서·revision·선택·instruction·requestId를 들고, `request_inline_edit`(빈 선택은 현재 줄, read-only 차단, 기존 세션 취소)→`submit_inline_edit`(selection·instruction·provider·model·language·filePath·prefix/suffix 2,000자)→응답(requestId·revision 일치만 preview, fence 제거, 늦은 응답 종료)→`accept_inline_edit`(선택 교체)로 이어집니다. Cmd/Ctrl+I로 열고 `ai_request_cancel`이 완성·편집 요청을 모두 취소합니다.
 - `ai_request_cancel`은 자동 완성 대기 요청 취소(Escape/`dismiss_inline`)에 연결되어 있습니다.
 
 ## 2. 검사
@@ -69,13 +69,13 @@
 4. 토큰이 없거나 서버가 오류를 돌려줄 때 조용히 ghost가 뜨지 않는지(원본과 같은지).
 5. partial accept(단어/줄)와 여러 커서에서의 동작.
 6. 한국어 IME 조합 중 ghost·수락이 입력을 방해하지 않는지.
-7. AI 인라인 편집은 미배선이므로 실기 대상이 아닙니다(다음 실행).
+7. Cmd/Ctrl+I로 인라인 편집을 열고 지시를 제출하면 loading·preview가 보이고 수락/취소가 동작하는지. 늦은 응답이 다른 선택에 적용되지 않는지.
 
 ## 6. 테스트 부채·남은 작업
 
-- `ai_inline_edit` provider 세션(지시 입력·loading·preview·accept/close)과 `request_inline_edit` 경로.
 - 실제 egui 프레임에서 ghost가 그려지고 Tab/Escape가 편집기에 반영되는 자동 검사.
 - 토큰 상태 조회(`ai_token_status`)와 오류 toast/원본 동작 일치.
 - prefix/suffix 캐시, 수동 트리거 키, 정확한 partial accept 경계.
 - untitled/앱 파일의 `filePath` 형식 원본 대조.
-- clippy는 실행하지 않았습니다.
+- clippy는 메인 병합 뒤 `gate-1204j`가 실행합니다.
+- D5B 검증: ai-d5 7건, lane host 91, 메인 병합 뒤 remote host 158·UI 486·wasm·probe·fmt. 브라우저 실기와 토큰 상태·오류 toast·캐시·정확한 partial accept는 남아 partial입니다.
