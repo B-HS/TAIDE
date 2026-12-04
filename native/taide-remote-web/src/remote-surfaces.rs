@@ -6,7 +6,7 @@ use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
 use taide_native_ui::presentation;
-use taide_native_ui::shell::{ExplorerMount, ShellColors, ShellSurfaces};
+use taide_native_ui::shell::{ExplorerMount, ShellColors, ShellSurfaces, WelcomeContent};
 use taide_native_ui::snapshot::ShellSnapshot;
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
 use taide_native_ui::surfaces::explorer_search::ExplorerSearchSurfaces;
@@ -35,6 +35,10 @@ impl Strings {
             Some(locale) => presentation::message(locale, key, arguments),
             None => key.into(),
         }
+    }
+
+    pub fn locale(&self) -> Option<&ResolvedLocale> {
+        self.locale.as_ref()
     }
 }
 
@@ -90,6 +94,12 @@ impl<'a> RemoteSurfaces<'a> {
         );
     }
 
+    pub fn prepare(&mut self, context: &Context) {
+        self.state
+            .shell
+            .prepare_shortcuts(self.strings.locale(), context.os().is_mac());
+    }
+
     pub fn dispatch(&mut self, context: &Context, intents: Vec<ShellIntent>) {
         for intent in intents {
             self.apply_intent(context, intent);
@@ -113,7 +123,9 @@ impl<'a> RemoteSurfaces<'a> {
                 let _ = (project, pane);
             }
             ShellIntent::OpenWelcome { project, pane } => {
-                self.state.shell.open_welcome(&project, &pane);
+                self.state
+                    .shell
+                    .open_welcome(&mut *self.actions, &project, &pane);
             }
             ShellIntent::CopyText(text) => self.state.shell.copy_text(&text),
             ShellIntent::RevealPath(path) => {
@@ -179,8 +191,12 @@ impl<'a> RemoteSurfaces<'a> {
                 self.actions
                     .toast_info(self.strings.text("app.openProjectFirst"));
             }
-            ShellIntent::RequestCloseTab(tab) => self.state.shell.request_close_tab(&tab),
-            ShellIntent::RequestCloseTabs(tabs) => self.state.shell.request_close_tabs(&tabs),
+            ShellIntent::RequestCloseTab(tab) => {
+                self.state.shell.request_close_tab(self.snapshot, &tab)
+            }
+            ShellIntent::RequestCloseTabs(tabs) => {
+                self.state.shell.request_close_tabs(self.snapshot, &tabs)
+            }
             ShellIntent::Shell(intent) => crate::remote_shell::apply_intent(
                 &mut self.state.shell,
                 &mut *self.actions,
@@ -268,6 +284,13 @@ impl ShellSurfaces for RemoteSurfaces<'_> {
 
     fn text_with_args(&self, key: &str, arguments: &[(&str, &str)]) -> String {
         self.strings.text_with_args(key, arguments)
+    }
+
+    fn welcome_content(&self, _: Option<&ProjectId>) -> WelcomeContent {
+        WelcomeContent {
+            recent: None,
+            shortcuts: self.state.shell.welcome_shortcuts().to_vec(),
+        }
     }
 
     type StatusOutput = ();

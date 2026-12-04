@@ -208,7 +208,16 @@ fn 영역_밖_24개_변형은_명령과_인자_또는_무동작으로_연결된�
                 project: project(),
                 pane: pane.clone(),
             },
-            None,
+            Some((
+                "layout_open_tab",
+                json!({
+                    "projectId": PROJECT,
+                    "kind": "welcome",
+                    "title": "Welcome",
+                    "target": PANE,
+                    "preview": false,
+                }),
+            )),
         ),
         (ShellIntent::CopyText(PATH.into()), None),
         (

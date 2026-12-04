@@ -3,6 +3,8 @@ pub(crate) use web_time::Instant;
 #[path = "button-color-motion.rs"]
 mod button_color_motion;
 
+#[path = "close-dialog.rs"]
+pub mod close_dialog;
 #[path = "command-palette.rs"]
 pub mod command_palette;
 #[path = "command-palette-file-match.rs"]
@@ -139,6 +141,8 @@ pub mod keymap;
 #[path = "lucide-icons.rs"]
 pub mod lucide_icons;
 pub mod modal;
+#[path = "open-path-dialog.rs"]
+pub mod open_path_dialog;
 pub mod presentation;
 #[path = "project-display-dialog.rs"]
 pub mod project_display_dialog;
@@ -183,6 +187,8 @@ pub(crate) mod ui_icons;
 
 #[path = "status-chord.rs"]
 pub mod status_chord;
+#[path = "tab-close-batch.rs"]
+pub mod tab_close_batch;
 #[path = "theme-color-picker.rs"]
 pub mod theme_color_picker;
 #[path = "theme-draft.rs"]
@@ -223,3 +229,5 @@ pub mod ui_scroll;
 pub mod ui_switch;
 #[path = "ui-tokens.rs"]
 pub mod ui_tokens;
+#[path = "welcome.rs"]
+pub mod welcome;

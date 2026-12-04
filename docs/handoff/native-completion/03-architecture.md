@@ -37,6 +37,8 @@
 
 갱신(2026-12-04, rw-shell C1): `remote-domains/shell.rs`의 `Command` 표로 shell 명령 19개를 연결하고 그룹·표시 대화상자를 제품 셸에 붙였습니다. 그룹 수정은 바뀐 축만 rename→setColor 순서로 보내고, `web-entry::Contents`가 `RemoteState`를 보유해 대화상자 상태가 프레임 사이에 유지됩니다. remote-web host 62(lib 9+통합 53)·fmt·wasm web-entry check가 통과합니다. 환영·경로로 열기·닫기 확인은 C2, 상태바·시스템 사용량은 C3, 팔레트는 C4입니다(QA `2026-12-04-native-lane-rw-shell-c1.md`).
 
+갱신(2026-12-04, rw-shell C2): 앱 `welcome.rs`·`open_path_dialog.rs`·`close_dialog.rs`·`tab_close_batch.rs`의 host 없는 UI 부분을 `taide-native-ui`(`welcome`·`open_path_dialog`·`close_dialog`·`tab_close_batch`)로 옮기고 앱은 shim으로 기존 호출부를 유지합니다. remote-web은 경로로 열기·환영 탭·단일/여러 탭 닫기 확인을 연결했고, Save는 원격 저장 경로가 없어 오류 toast와 탭 유지로 처리합니다. UI lib 391, 앱 lib welcome 10·close 11·tab_close 2, remote-web 62, wasm web-entry check, 세 crate fmt가 통과합니다(QA `2026-12-04-native-lane-rw-shell-c2.md`).
+
 ### 1.3 공용 crate(`crates/taide-*`)
 
 원본 Tauri 앱과 native 앱이 함께 쓰는 Rust 코어입니다. native 앱이 직접 쓰는 것(`native/taide-native-app/Cargo.toml` 66~87줄): `taide-model`(ID·`AppError`·`AppEvent`·DTO·`AppPaths`), `taide-runtime`(`AppServices`, `AppState`, `TaskSupervisor`, `EventSink`, `PlatformServices`, `*_actions.rs` facade), `taide-layout`, `taide-file`, `taide-git`(libgit2), `taide-lsp`, `taide-terminal`, `taide-infra`(PTY·watcher·secret·perf), `taide-settings`, `taide-plugin`, `taide-ide`, `taide-remote`, `taide-font`, `taide-system`, `taide-window`, `taide-agent`. 공용 crate는 edition 2021이며, 바꾸면 Tauri 앱도 같이 검사합니다(02 문서 8.6절). 원칙적으로 native 화면 작업은 공용 crate를 바꾸지 않고, 필요한 facade가 없을 때만 최소로 추가합니다.

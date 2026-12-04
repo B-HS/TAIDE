@@ -68,6 +68,7 @@ impl CanvasContents for Contents {
             has_title_bar: false,
         };
         let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale, &mut self.state);
+        surfaces.prepare(ui.ctx());
         let intents = shell.show(ui, &snapshot, &mut surfaces);
         surfaces.dispatch(ui.ctx(), intents);
         surfaces.show_dialogs(ui.ctx(), &colors);

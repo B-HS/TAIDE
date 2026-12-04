@@ -5,27 +5,19 @@ use taide_model::error::AppResult;
 use taide_model::ids::ProjectId;
 use taide_model::locale::ResolvedLocale;
 use taide_model::project::Project;
-use taide_native_ui::keymap::catalog::{Overrides, welcome_shortcuts};
 use taide_native_ui::shell::{WelcomeContent, WelcomeRecent, WelcomeShortcutRow};
 use taide_native_ui::snapshot::ShellSnapshot;
+use taide_native_ui::welcome::{Recent, Shortcuts};
 use taide_runtime::{AppState, TaskSupervisor};
 use tokio::sync::oneshot;
 
+#[cfg(test)]
+pub(crate) use taide_native_ui::welcome::RECENT_DISPLAY_LIMIT;
+pub(crate) use taide_native_ui::welcome::RECENT_MENU_LIMIT;
+
 const WORKER_NAME: &str = "native-welcome-recent";
-/// Original `RECENT_PROJECT_DISPLAY_LIMIT`.
-pub(crate) const RECENT_DISPLAY_LIMIT: usize = 8;
-/// Original `RECENT_PROJECT_MENU_LIMIT`.
-pub(crate) const RECENT_MENU_LIMIT: usize = 10;
-/// Original `PROJECT_LABEL_MAX_CODEPOINTS`.
-const LABEL_MAX_CODEPOINTS: usize = 4;
 
-/// Original `resolveProjectDisplay(...).label`: a trimmed non-empty label capped in codepoints.
-fn display_label(label: Option<&str>) -> Option<String> {
-    let trimmed = label?.trim();
-    (!trimmed.is_empty()).then(|| trimmed.chars().take(LABEL_MAX_CODEPOINTS).collect())
-}
-
-type Recent = Result<Arc<Vec<Project>>, ()>;
+type RecentProjects = Result<Arc<Vec<Project>>, ()>;
 
 /// Recent project list cache for the Welcome surface. It loads on first use and reloads after
 /// every shell snapshot change while a Welcome surface is shown, like the original query that is
@@ -34,9 +26,9 @@ type Recent = Result<Arc<Vec<Project>>, ()>;
 pub(crate) struct State {
     wanted: Cell<bool>,
     loaded_for: Option<usize>,
-    pending: Option<(usize, oneshot::Receiver<Recent>)>,
-    recent: Option<Recent>,
-    shortcuts: Option<(Option<String>, Arc<Vec<WelcomeShortcutRow>>)>,
+    pending: Option<(usize, oneshot::Receiver<RecentProjects>)>,
+    recent: Option<RecentProjects>,
+    shortcuts: Shortcuts,
 }
 
 impl State {
@@ -97,46 +89,17 @@ impl State {
         locale: &ResolvedLocale,
         is_mac: bool,
     ) -> AppResult<Arc<Vec<WelcomeShortcutRow>>> {
-        if let Some((source, rows)) = &self.shortcuts
-            && source.as_deref() == overrides
-        {
-            return Ok(rows.clone());
-        }
-        let rows: Arc<Vec<WelcomeShortcutRow>> = Arc::new(
-            welcome_shortcuts(&Overrides::parse(overrides), is_mac)?
-                .into_iter()
-                .map(|shortcut| WelcomeShortcutRow {
-                    description: crate::presentation::message(
-                        locale,
-                        &shortcut.description_key,
-                        &[],
-                    ),
-                    label: shortcut.label,
-                })
-                .collect(),
-        );
-        self.shortcuts = Some((overrides.map(str::to_owned), rows.clone()));
-        Ok(rows)
+        self.shortcuts.rows(overrides, locale, is_mac)
     }
 
     /// Rail `+` menu rows: recent projects that are not open, limited like the original menu.
     pub(crate) fn rail(&self, open: &[taide_model::project::ProjectRef]) -> Vec<WelcomeRecent> {
         self.wanted.set(true);
-        let Some(Ok(projects)) = &self.recent else {
-            return Vec::new();
+        let recent = match &self.recent {
+            Some(Ok(projects)) => Some(projects.as_slice()),
+            Some(Err(())) | None => None,
         };
-        projects
-            .iter()
-            .filter(|candidate| open.iter().all(|project| project.id != candidate.id))
-            .take(RECENT_MENU_LIMIT)
-            .map(|candidate| WelcomeRecent {
-                id: candidate.id.clone(),
-                name: display_label(candidate.display.label.as_deref())
-                    .unwrap_or_else(|| candidate.name.clone()),
-                root: candidate.root.clone(),
-                root_missing: candidate.root_missing,
-            })
-            .collect()
+        taide_native_ui::welcome::rail(open, recent)
     }
 
     pub(crate) fn content(
@@ -146,26 +109,11 @@ impl State {
     ) -> WelcomeContent {
         self.wanted.set(true);
         let recent = match &self.recent {
-            None => Some(Vec::new()),
-            Some(Err(())) => None,
-            Some(Ok(projects)) => Some(
-                projects
-                    .iter()
-                    .filter(|candidate| Some(&candidate.id) != project)
-                    .take(RECENT_DISPLAY_LIMIT)
-                    .map(|candidate| WelcomeRecent {
-                        id: candidate.id.clone(),
-                        name: candidate.name.clone(),
-                        root: candidate.root.clone(),
-                        root_missing: candidate.root_missing,
-                    })
-                    .collect(),
-            ),
+            None => Recent::Loading,
+            Some(Err(())) => Recent::Failed,
+            Some(Ok(projects)) => Recent::Loaded(projects),
         };
-        WelcomeContent {
-            recent,
-            shortcuts: shortcuts.to_vec(),
-        }
+        taide_native_ui::welcome::content(project, recent, shortcuts)
     }
 }
 

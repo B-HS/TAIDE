@@ -24,10 +24,13 @@ use crate::mirror_writes::{
 use crate::mirrors::{MirrorState, is_within_root};
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
-const FORBIDDEN_TOAST_COMMANDS: [&str; 3] = [
+const FORBIDDEN_TOAST_COMMANDS: [&str; 6] = [
     "system_reveal_path",
     "system_open_path",
     "layout_move_tab_to_window",
+    "project_open",
+    "layout_open_tab",
+    "layout_close_tab",
 ];
 const FORBIDDEN_TOAST_FALLBACK: &str = "remote command rejected";
 

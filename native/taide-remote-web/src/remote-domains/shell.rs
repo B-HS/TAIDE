@@ -2,16 +2,21 @@ use egui::Context;
 use serde_json::{Value, json};
 use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectGroupId, ProjectId, ShellSlotId, TabId};
-use taide_model::layout::OpenTabInSplitRequest;
+use taide_model::layout::{OpenTabInSplitRequest, PaneNode, Tab};
+use taide_model::locale::ResolvedLocale;
 use taide_model::project::{ProjectDisplayPatch, ShellSlotEdge};
+use taide_native_ui::close_dialog::CloseChoice;
 use taide_native_ui::icons::glyphs::{self, Glyph, Icons};
+use taide_native_ui::open_path_dialog::OpenPathDialog;
 use taide_native_ui::project_display_dialog::ProjectDisplayDialog;
 use taide_native_ui::project_group_dialog::{
     GroupEdit, ProjectGroupDeleteDialog, ProjectGroupDialog, Submission, Target,
 };
 use taide_native_ui::project_rail::RailIcon;
-use taide_native_ui::shell::ShellColors;
+use taide_native_ui::shell::{ShellColors, WelcomeShortcutRow};
 use taide_native_ui::snapshot::ShellSnapshot;
+use taide_native_ui::tab_close_batch::{Batch, Prepared, Task};
+use taide_native_ui::welcome::Shortcuts;
 
 use crate::remote_surfaces::{RemoteActions, Strings};
 
@@ -133,15 +138,78 @@ pub struct State {
     pub project_group: ProjectGroupDialog,
     pub project_group_delete: ProjectGroupDeleteDialog,
     pub project_display: ProjectDisplayDialog,
+    pub open_path: OpenPathDialog,
+    close_batch: Option<Batch>,
+    welcome_shortcuts: Vec<WelcomeShortcutRow>,
+    shortcuts: Shortcuts,
     icons: Option<Icons>,
 }
 
 impl State {
     pub fn open_file_dialog(&mut self) {}
 
-    pub fn open_project_by_path(&mut self) {}
+    pub fn open_project_by_path(&mut self) {
+        self.open_path.open();
+    }
 
-    pub fn open_welcome(&mut self, _project: &ProjectId, _pane: &PaneId) {}
+    pub fn open_welcome(
+        &mut self,
+        actions: &mut dyn RemoteActions,
+        project: &ProjectId,
+        pane: &PaneId,
+    ) {
+        let args = json!({
+            "projectId": project,
+            "kind": "welcome",
+            "title": "Welcome",
+            "target": pane,
+            "preview": false,
+        });
+        if let Err(error) = actions.invoke("layout_open_tab", args) {
+            actions.notify_error(AppError::Internal(format!("layout_open_tab: {error:?}")));
+        }
+    }
+
+    pub fn prepare_shortcuts(&mut self, locale: Option<&ResolvedLocale>, is_mac: bool) {
+        self.welcome_shortcuts = match locale {
+            Some(locale) => self
+                .shortcuts
+                .rows(None, locale, is_mac)
+                .map(|rows| rows.as_ref().clone())
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+    }
+
+    pub fn welcome_shortcuts(&self) -> &[WelcomeShortcutRow] {
+        &self.welcome_shortcuts
+    }
+
+    pub fn request_close_tab(&mut self, snapshot: &ShellSnapshot, tab: &TabId) {
+        let Some(tab) = snapshot
+            .layouts
+            .values()
+            .find_map(|layout| find_tab(&layout.root, tab))
+            .cloned()
+        else {
+            return;
+        };
+        self.close_batch = Batch::new(vec![tab]);
+    }
+
+    pub fn request_close_tabs(&mut self, snapshot: &ShellSnapshot, tabs: &[TabId]) {
+        let tabs = tabs
+            .iter()
+            .filter_map(|id| {
+                snapshot
+                    .layouts
+                    .values()
+                    .find_map(|layout| find_tab(&layout.root, id))
+                    .cloned()
+            })
+            .collect();
+        self.close_batch = Batch::new(tabs);
+    }
 
     pub fn copy_text(&mut self, _text: &str) {}
 
@@ -365,6 +433,11 @@ impl State {
         colors: &ShellColors,
     ) {
         self.close_missing_dialogs(snapshot);
+        if let Some(locale) = strings.locale()
+            && let Some(path) = self.open_path.show(context, locale)
+        {
+            self.open_project(actions, path);
+        }
         let saved = {
             let icons = &mut self.icons;
             self.project_display.show(
@@ -401,6 +474,67 @@ impl State {
         if let Some(group) = deleted {
             self.submit_delete_group(actions, group);
         }
+        self.show_close_batch(actions, strings, context);
+    }
+
+    fn show_close_batch(
+        &mut self,
+        actions: &mut dyn RemoteActions,
+        strings: &Strings,
+        context: &Context,
+    ) {
+        let mut closed = Vec::new();
+        let mut is_done = false;
+        if let Some(batch) = self.close_batch.as_mut() {
+            if !batch.titles().is_empty() {
+                let Some(locale) = strings.locale() else {
+                    return;
+                };
+                let Some(choice) = taide_native_ui::close_dialog::show_titles(
+                    context,
+                    locale,
+                    batch.titles(),
+                    false,
+                ) else {
+                    return;
+                };
+                if matches!(choice, CloseChoice::Cancel) {
+                    self.close_batch = None;
+                    return;
+                }
+                if matches!(choice, CloseChoice::Save) {
+                    actions.notify_error(AppError::localized(
+                        taide_model::error::AppErrorKind::Internal,
+                        "common.operationFailed",
+                        "Save before close is not available in the remote client",
+                    ));
+                    self.close_batch = None;
+                    return;
+                }
+                batch.choose(choice);
+            }
+            loop {
+                match batch.next() {
+                    Some(Task::Prepare(tab, choice)) => batch.prepared(Prepared {
+                        tab,
+                        discard: matches!(choice, CloseChoice::Discard),
+                        approved: None,
+                    }),
+                    Some(Task::Close(prepared)) => closed.push(prepared.tab.id),
+                    Some(Task::Confirm(_)) => break,
+                    None => {
+                        is_done = true;
+                        break;
+                    }
+                }
+            }
+        }
+        for tab in closed {
+            self.close_tab(actions, tab);
+        }
+        if is_done {
+            self.close_batch = None;
+        }
     }
 
     fn close_missing_dialogs(&mut self, snapshot: &ShellSnapshot) {
@@ -420,10 +554,6 @@ impl State {
             self.project_display.close();
         }
     }
-
-    pub fn request_close_tab(&mut self, _tab: &TabId) {}
-
-    pub fn request_close_tabs(&mut self, _tabs: &[TabId]) {}
 }
 
 pub fn apply_intent(
@@ -435,6 +565,13 @@ pub fn apply_intent(
     intent: taide_native_ui::intents::shell::Intent,
 ) {
     match intent {}
+}
+
+fn find_tab<'a>(node: &'a PaneNode, id: &TabId) -> Option<&'a Tab> {
+    match node {
+        PaneNode::Leaf { tabs, .. } => tabs.iter().find(|tab| &tab.id == id),
+        PaneNode::Split { children, .. } => children.iter().find_map(|child| find_tab(child, id)),
+    }
 }
 
 #[cfg(test)]
