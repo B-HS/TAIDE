@@ -13,7 +13,7 @@ use tokio::io::AsyncReadExt;
 use crate::remote_http::Context;
 
 const STREAM_CHUNK_BYTES: usize = 64 * 1024;
-const BROWSER_CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' blob:; media-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; script-src 'self'; connect-src 'self' ws: wss:";
+const BROWSER_CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' blob:; media-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ws: wss:";
 const INDEX_DOCUMENT: &str = "index.html";
 const HEX_RADIX: u32 = 16;
 const HEX_DIGITS: u32 = 16;

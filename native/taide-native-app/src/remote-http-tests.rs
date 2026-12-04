@@ -285,12 +285,18 @@ async fn native_remote_http는_실제_host_origin_단일링크_cookie_파일과_
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.body, INDEX_CONTENT);
         assert_eq!(response.headers[header::CACHE_CONTROL], "no-store");
-        assert!(
-            response.headers[header::CONTENT_SECURITY_POLICY]
-                .to_str()
-                .unwrap()
-                .contains("script-src 'self'")
-        );
+        let csp = response.headers[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        let script_src = csp
+            .split(';')
+            .map(str::trim)
+            .find(|directive| directive.starts_with("script-src"))
+            .expect("script-src directive");
+        assert!(script_src.starts_with("script-src 'self'"));
+        assert!(script_src.contains("'wasm-unsafe-eval'"));
+        assert!(!script_src.contains("'unsafe-eval'"));
+        assert!(!script_src.contains("'unsafe-inline'"));
         let set_cookie = response.headers[header::SET_COOKIE].to_str().unwrap();
         assert!(set_cookie.contains("HttpOnly; SameSite=Strict; Path=/"));
         assert!(!set_cookie.contains("; Secure"));

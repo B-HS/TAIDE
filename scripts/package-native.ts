@@ -14,6 +14,11 @@ const BUNDLE_PATH = join(SPIKE_TARGET_DIR, 'native-bundle', 'TAIDE.app')
 const CONTENTS_DIR = join(BUNDLE_PATH, 'Contents')
 const MACOS_DIR = join(CONTENTS_DIR, 'MacOS')
 const RESOURCES_DIR = join(CONTENTS_DIR, 'Resources')
+const REMOTE_PUBLIC_DIRECTORY = 'remote-public'
+const REMOTE_PUBLIC_PATH = join(RESOURCES_DIR, REMOTE_PUBLIC_DIRECTORY)
+const BUNDLE_MANIFEST_NAME = 'bundle-manifest.json'
+const BUNDLE_MANIFEST_PATH = join(REMOTE_PUBLIC_PATH, BUNDLE_MANIFEST_NAME)
+const REMOTE_ASSETS_SCRIPT = join(import.meta.dir, 'build-remote-web.ts')
 const INFO_PLIST_PATH = join(CONTENTS_DIR, 'Info.plist')
 const TARGET_DIR_FLAG = '--target-dir'
 const RELEASE_DIR_NAME = 'release'
@@ -42,8 +47,6 @@ const HTML_HELPER_DOCUMENT = '<p>package smoke</p>'
 const HTML_HELPER_REPLY_PREFIX = '<!doctype html>'
 const CLI_USAGE_EXIT_CODE = 1
 const CLI_USAGE_MARKER = 'usage: taide'
-const REMOTE_PUBLIC_PENDING =
-    'remote-public is not bundled: native/taide-remote-web has no product web entry and the wasm-bindgen CLI is not part of this repository (docs/quality-assurance/2026-12-03-native-gate-b6-local-bundle.md)'
 const PLIST_HEADER =
     '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
 
@@ -58,6 +61,7 @@ const STEP_EXIT_CODE = {
     'verify-linkage': 16,
     'verify-contents': 17,
     'smoke-run': 18,
+    'remote-assets': 19,
 } as const
 
 type Step = keyof typeof STEP_EXIT_CODE
@@ -149,6 +153,49 @@ const assembleBundle = async (releaseDir: string, version: string) => {
     await writeFile(INFO_PLIST_PATH, createInfoPlist(version))
 }
 
+const copyDirectory = async (source: string, destination: string) => {
+    await mkdir(destination, { recursive: true })
+    const entries = await readdir(source, { withFileTypes: true })
+    for (const entry of entries) {
+        const from = join(source, entry.name)
+        const to = join(destination, entry.name)
+        if (entry.isDirectory()) {
+            await copyDirectory(from, to)
+        } else {
+            await copyFile(from, to)
+        }
+    }
+}
+
+const verifyRemotePublic = async () => {
+    let manifest: unknown
+    try {
+        manifest = JSON.parse(await readFile(BUNDLE_MANIFEST_PATH, 'utf8'))
+    } catch (error) {
+        fail('verify-contents', `cannot read ${BUNDLE_MANIFEST_PATH}: ${describeError(error)}`)
+    }
+    if (
+        typeof manifest !== 'object' ||
+        manifest === null ||
+        !('files' in manifest) ||
+        !Array.isArray(manifest.files) ||
+        !manifest.files.every((file): file is string => typeof file === 'string')
+    ) {
+        fail('verify-contents', `${BUNDLE_MANIFEST_NAME} has an invalid files list`)
+    }
+    const missing: string[] = []
+    for (const file of manifest.files) {
+        try {
+            await stat(join(REMOTE_PUBLIC_PATH, file))
+        } catch {
+            missing.push(file)
+        }
+    }
+    if (missing.length > 0) {
+        fail('verify-contents', `${REMOTE_PUBLIC_DIRECTORY} is missing ${missing.join(', ')}`)
+    }
+}
+
 const listMacosExecutables = async () => {
     const names = await readdir(MACOS_DIR)
     const entries = await Promise.all(names.map(async (name) => ({ name, mode: (await stat(join(MACOS_DIR, name))).mode })))
@@ -184,7 +231,12 @@ const main = async () => {
         fail('assemble', describeError(error))
     }
     captureSuccess('assemble', ['plutil', '-lint', INFO_PLIST_PATH])
-    console.warn(`package-native: ${REMOTE_PUBLIC_PENDING}`)
+    runInherited('remote-assets', ['bun', REMOTE_ASSETS_SCRIPT, TARGET_DIR_FLAG, targetDir])
+    try {
+        await copyDirectory(join(targetDir, REMOTE_PUBLIC_DIRECTORY), REMOTE_PUBLIC_PATH)
+    } catch (error) {
+        fail('remote-assets', describeError(error))
+    }
 
     captureSuccess('sign', ['codesign', '--force', '--sign', '-', '--options', 'runtime', CLI_SIDECAR_PATH])
     captureSuccess('sign', ['codesign', '--force', '--sign', '-', '--options', 'runtime', '--entitlements', ENTITLEMENTS_PATH, BUNDLE_PATH])
@@ -208,6 +260,7 @@ const main = async () => {
         fail('verify-contents', `Contents/MacOS holds ${macosEntries.join(', ')}, expected ${EXPECTED_MACOS_ENTRIES.join(', ')}`)
     }
     if (!(await readdir(RESOURCES_DIR)).includes(ICON_FILE_NAME)) fail('verify-contents', `Contents/Resources lacks ${ICON_FILE_NAME}`)
+    await verifyRemotePublic()
 
     const source = Buffer.from(HTML_HELPER_SOURCE)
     const document = Buffer.from(HTML_HELPER_DOCUMENT)
