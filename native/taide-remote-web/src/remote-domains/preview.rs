@@ -103,6 +103,7 @@ pub struct State {
     pending: HashMap<u32, Pending>,
     replies: Rc<RefCell<Vec<Reply>>>,
     editor: HashSet<String>,
+    seen: HashMap<String, u64>,
 }
 
 pub(crate) fn file_name(path: &str) -> &str {
@@ -206,9 +207,10 @@ fn without_doctype(source: &str) -> String {
     format!("{}{}", &source[..offset], &trimmed[end + 1..])
 }
 
-fn without_base_elements(source: &str) -> String {
+fn take_base_elements(source: &str) -> (String, Option<String>) {
     let lower = source.to_ascii_lowercase();
     let mut stripped = String::with_capacity(source.len());
+    let mut base = None;
     let mut index = 0;
     while let Some(found) = lower[index..].find("<base") {
         let start = index + found;
@@ -224,12 +226,144 @@ fn without_base_elements(source: &str) -> String {
         stripped.push_str(&source[index..start]);
         let Some(end) = lower[after..].find('>') else {
             stripped.push_str(&source[start..]);
-            return stripped;
+            return (stripped, base);
         };
-        index = after + end + 1;
+        let tag_end = after + end + 1;
+        if base.is_none() {
+            base = attribute_value(&source[start..tag_end], "href");
+        }
+        index = tag_end;
     }
     stripped.push_str(&source[index..]);
-    stripped
+    (stripped, base)
+}
+
+fn attribute_value(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let mut search = 0;
+    while let Some(found) = lower[search..].find(name) {
+        let start = search + found;
+        let before = lower[..start].chars().last();
+        let after = start + name.len();
+        if before.is_some_and(|character| character.is_ascii_whitespace())
+            && let Some(value) = &tag[after..].trim_start().strip_prefix('=')
+        {
+            let value = value.trim_start();
+            if let Some(quote) = value
+                .chars()
+                .next()
+                .filter(|character| matches!(character, '"' | '\''))
+            {
+                let value = &value[1..];
+                if let Some(end) = value.find(quote) {
+                    return Some(value[..end].into());
+                }
+            } else {
+                let end = value
+                    .find(|character: char| character.is_ascii_whitespace() || character == '>')
+                    .unwrap_or(value.len());
+                return Some(value[..end].into());
+            }
+        }
+        search = after;
+    }
+    None
+}
+
+fn split_suffix(value: &str) -> (&str, &str) {
+    let end = value.find(['?', '#']).unwrap_or(value.len());
+    value.split_at(end)
+}
+
+fn normalize_path(path: &str) -> String {
+    let leading = path.starts_with('/');
+    let trailing = path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..");
+    let rest = path.trim_start_matches('/');
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in rest.split('/') {
+        match segment {
+            "." => {}
+            ".." => {
+                if !segments.is_empty() {
+                    segments.pop();
+                }
+            }
+            _ => segments.push(segment),
+        }
+    }
+    let mut normalized = String::new();
+    if leading {
+        normalized.push('/');
+    }
+    normalized.push_str(&segments.join("/"));
+    if trailing && !normalized.ends_with('/') {
+        normalized.push('/');
+    }
+    normalized
+}
+
+fn split_origin(url: &str) -> (&str, &str) {
+    if let Some(scheme) = url.find("://") {
+        let rest = &url[scheme + 3..];
+        if let Some(path) = rest.find('/') {
+            return url.split_at(scheme + 3 + path);
+        }
+        return (url, "/");
+    }
+    ("", url)
+}
+
+pub(crate) fn join_url(reference: &str, base: &str) -> String {
+    if reference.is_empty() {
+        return base.into();
+    }
+    if reference.starts_with('#') {
+        let (base_without_fragment, _) = base.split_once('#').unwrap_or((base, ""));
+        return format!("{base_without_fragment}{reference}");
+    }
+    if reference.starts_with('?') {
+        let (base_without_suffix, _) = split_suffix(base);
+        return format!("{base_without_suffix}{reference}");
+    }
+    let scheme_end = reference.find(':').filter(|end| {
+        *end > 0
+            && reference[..*end]
+                .chars()
+                .next()
+                .is_some_and(|character| character.is_ascii_alphabetic())
+            && reference[..*end].chars().all(|character| {
+                character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
+            })
+    });
+    if scheme_end.is_some() {
+        return reference.into();
+    }
+    let (origin, base_path) = split_origin(base);
+    if reference.starts_with("//") {
+        if let Some(scheme) = origin.find("://") {
+            return format!("{}:{reference}", &origin[..scheme]);
+        }
+        return reference.into();
+    }
+    let (base_path, _) = split_suffix(base_path);
+    let (reference_path, suffix) = split_suffix(reference);
+    let merged = if reference_path.starts_with('/') {
+        normalize_path(reference_path)
+    } else {
+        let directory = base_path
+            .rsplit_once('/')
+            .map_or("", |(directory, _)| directory);
+        normalize_path(&format!("{directory}/{reference_path}"))
+    };
+    format!("{origin}{merged}{suffix}")
+}
+
+fn resolve_url(reference: &str, base: &str) -> String {
+    #[cfg(target_arch = "wasm32")]
+    if let Ok(url) = web_sys::Url::new_with_base(reference, base) {
+        return url.href();
+    }
+    join_url(reference, base)
 }
 
 fn opening_tag_end(lower: &str, tag: &str) -> Option<usize> {
@@ -264,16 +398,39 @@ fn insert_into_head(source: &str, head_content: &str) -> String {
     format!("<head>{head_content}</head>{source}")
 }
 
-pub(crate) fn html_preview_document(source: &str, base_href: &str) -> String {
-    let source = without_doctype(&without_base_elements(source));
+pub(crate) fn html_preview_document(source: &str, source_url: &str) -> String {
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let (source, existing_base) = take_base_elements(source);
+    let source = without_doctype(&source);
+    let base_href = match existing_base {
+        Some(existing) => resolve_url(&existing, source_url),
+        None => source_url.into(),
+    };
     let head_content = format!(
         "<meta http-equiv=\"Content-Security-Policy\" content=\"{HTML_PREVIEW_POLICY}\"><base href=\"{}\">",
-        escape_attribute(base_href)
+        escape_attribute(&base_href)
     );
     format!(
         "{HTML_PREVIEW_DOCTYPE}{}",
         insert_into_head(&source, &head_content)
     )
+}
+
+#[cfg(target_arch = "wasm32")]
+fn preview_source_url(path: &str) -> String {
+    let route = hierarchical_file_url(path);
+    let Some(window) = web_sys::window() else {
+        return route;
+    };
+    match window.location().origin() {
+        Ok(origin) => format!("{origin}{route}"),
+        Err(_) => route,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn preview_source_url(path: &str) -> String {
+    hierarchical_file_url(path)
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -325,9 +482,24 @@ impl State {
     }
 
     pub(crate) fn begin(&mut self, path: &str, context: &Context) -> Option<Pending> {
+        self.begin_pass(path, context, context.cumulative_pass_nr())
+    }
+
+    pub(crate) fn begin_pass(
+        &mut self,
+        path: &str,
+        context: &Context,
+        pass: u64,
+    ) -> Option<Pending> {
         let kind = preview_kind(path)?;
         if !matches!(kind, PreviewKind::Image | PreviewKind::Html) {
             return None;
+        }
+        let previous = self.seen.insert(path.into(), pass);
+        if previous.is_none_or(|previous| pass > previous + 1)
+            && matches!(self.entries.get(path), Some(Entry::Failed(_)))
+        {
+            self.entries.remove(path);
         }
         if self.entries.contains_key(path) {
             return None;
@@ -360,8 +532,7 @@ impl State {
         match result {
             Ok(ResponsePayload::Binary(bytes)) if pending.kind == PreviewKind::Html => {
                 let source = String::from_utf8_lossy(bytes);
-                let document =
-                    html_preview_document(&source, &hierarchical_file_url(&pending.path));
+                let document = html_preview_document(&source, &preview_source_url(&pending.path));
                 self.entries.insert(pending.path, Entry::Document(document));
                 None
             }

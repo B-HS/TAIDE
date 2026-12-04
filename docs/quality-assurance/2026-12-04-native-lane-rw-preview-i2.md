@@ -27,13 +27,13 @@
 - `PreviewKind { Image, Video, Audio, Html }`와 `preview_kind(path)`를 더했습니다. `can_preview`는 이제 `preview_kind(path).is_some()`이며, 원본 `PREVIEW_KIND_BY_EXTENSION`과 같은 확장자만 허용합니다. 대소문자는 무시하고 `mime_type`은 image 전용 그대로입니다.
 - `encode_uri_component`는 JS `encodeURIComponent`와 같은 허용 문자(`A-Za-z0-9-_.!~*'()`) 외 바이트를 `%XX`(대문자 hex)로 인코딩합니다.
 - `file_url(path)`는 video·audio의 src로 쓰는 `/__taide/file?path=<encodeURIComponent(전체 경로)>`입니다. 전체 경로의 `/`도 `%2F`로 인코딩됩니다(원본 `convertFileSrc`).
-- `hierarchical_file_url(path)`는 HTML `<base href>`에 쓰는 `/__taide/file/<segment>/<...>`입니다. `path.split('/')`마다 `encodeURIComponent`하고 `/`로 다시 이어 붙이므로 절대 경로는 원본과 같이 `/__taide/file//Users/...`(이중 슬래시)가 됩니다.
-- `html_preview_document(source, base_href)`는 (1) 선두 `<!doctype ...>` 제거, (2) `<base ...>` 요소를 모두 제거, (3) `<head>`가 있으면 그 여는 태그 뒤에, 없으면 `<html>` 뒤에 `<head>`를 만들어, 둘 다 없으면 문서 앞에 `<head>`를 만들어 CSP meta와 base를 넣고, (4) `<!doctype html>`을 붙입니다. base href는 `&`·`"`·`<`·`>`를 이스케이프합니다.
+- `hierarchical_file_url(path)`는 HTML 문서의 source URL이자 base 후보로 쓰는 `/__taide/file/<segment>/<...>`입니다. `path.split('/')`마다 `encodeURIComponent`하고 `/`로 다시 이어 붙이므로 절대 경로는 원본과 같이 `/__taide/file//Users/...`(이중 슬래시)가 됩니다. wasm에서는 `preview_source_url`이 `window.location.origin()`을 앞에 붙여 절대 URL로 만들고, host 검사에서는 같은 경로를 상대 URL로 씁니다.
+- `html_preview_document(source, source_url)`는 (1) 선두 UTF-8 BOM(`\u{feff}`)을 제거하고, (2) 선두 `<!doctype ...>`를 제거하며, (3) `<base ...>` 요소를 모두 제거하면서 첫 `href` 값을 보관하고, (4) 그 href가 있으면 `resolve_url(existing, source_url)`로 해석해 유지하며, 없으면 `source_url`을 base로 씁니다. 해석은 wasm에서 `web_sys::Url::new_with_base`, host에서 같은 의미의 순수 `join_url`(절대 URL 그대로, root-relative/상대 경로 join, `.`/`..` 정규화)을 씁니다. (5) `<head>`가 있으면 그 여는 태그 뒤에, 없으면 `<html>` 뒤에 `<head>`를 만들어, 둘 다 없으면 문서 앞에 `<head>`를 만들어 CSP meta와 base를 넣고, (6) `<!doctype html>`을 붙입니다. base href는 `&`·`"`·`<`·`>`를 이스케이프합니다.
 - HTML 응답은 `String::from_utf8_lossy`로 디코드합니다(원본 `TextDecoder`의 UTF-8 replacement와 같은 의도). 문서는 `Entry::Document(String)`으로 경로별 캐시합니다.
 
 ### 3.2 상태와 탭 배선
 
-- `State::begin`은 image·html만 `file_read_raw` 요청을 만듭니다. video·audio는 `begin`이 `None`을 돌려 raw 바이트를 읽지 않습니다.
+- `State::begin`은 image·html만 `file_read_raw` 요청을 만듭니다. video·audio는 `begin`이 `None`을 돌려 raw 바이트를 읽지 않습니다. 경로별 마지막으로 본 `cumulative_pass_nr`을 기록해, 실패(`Entry::Failed`)한 경로가 한 pass 이상 보이지 않다가 다시 나타나면(탭 닫기/재열기) 실패 항목을 지우고 다시 요청합니다. 같은 pass에서 두 pane이 같은 경로를 그리는 경우는 재요청하지 않습니다.
 - `State::response`는 추적한 HTML seq의 `Binary`를 base가 든 문서로 바꿔 `Entry::Document`에 넣고 decode job을 만들지 않습니다. image는 I1 그대로 Blob→`HtmlImageElement`→canvas 2D→egui texture입니다.
 - `BrowserEditor::show_tab`은 `pane/tab` id를 overlay key로 만들고, `PresentationState::shell_colors()`의 `editor_background`를 overlay 배경으로 넘깁니다. 배경을 못 읽으면 `ui.visuals().extreme_bg_color`를 씁니다. `begin` → `show` → 필요할 때만 `file_read_raw` invoke 순서는 I1과 같습니다.
 - `State::show`는 image·video·audio·html을 나눠 그립니다. HTML은 로딩 동안 스피너(`common.loading`), 읽기 실패는 `preview.notSupported`+파일명, decode 실패는 파일명만, 문서가 준비되면 iframe overlay입니다.
@@ -46,7 +46,7 @@
 - audio: 같은 컨테이너에 SVG 음악 아이콘(`create_element_ns`로 SVG namespace, 40px, muted 색), 파일명 `<span>`(14px/20px, 최대 448px, ellipsis), `<audio controls preload="metadata" src=...>`(최대 448px)를 세로로 둡니다. 폰트 스택과 user-select는 데스크톱 `STYLES`와 같습니다.
 - html: 컨테이너 대신 `<iframe sandbox="allow-same-origin" title="<파일명>">`를 만들고, 문서가 처음 준비될 때 `srcdoc`을 설정합니다. iframe은 영역을 채우고 `pointer-events:auto`, 배경은 editor background입니다.
 - 좌표: `overlay_rect(rect, zoom)`가 egui point를 CSS px로 바꿉니다(`min.x*zoom`, `min.y*zoom`, `width*zoom`, `height*zoom`). eframe web의 `canvas_size_in_points`가 `canvas.width/(zoom_factor*devicePixelRatio)`이므로 point*zoom이 CSS px와 같습니다. root가 canvas 좌상단에 고정되므로 entry는 root 기준 좌표만 씁니다.
-- 생명주기: `CanvasApp::ui`가 `contents.show`/`show_close` 뒤에 `remote_preview::finish_frame(ui.ctx())`를 부릅니다. `finish_frame`은 `Context::cumulative_pass_nr()`과 entry의 `seen`을 비교해 이번 pass에 그리지 않은 entry의 DOM을 제거합니다. 탭 전환·닫기·close dialog·연결 끊김 뒤 다음 pass에서 정리됩니다.
+- 생명주기: `CanvasApp::ui`가 `contents.show`/`show_close` 뒤에 `remote_preview::finish_frame(ui.ctx())`를 부릅니다. `BrowserApplication::update` 오류로 `CanvasApp::ui`가 early return하는 경로에서도 `finish_frame`을 먼저 호출합니다. `finish_frame`은 `Context::cumulative_pass_nr()`과 entry의 `seen`을 비교해 이번 pass에 그리지 않은 entry의 DOM을 제거합니다. 탭 전환·닫기·close dialog·연결 끊김 뒤 다음 pass에서 정리됩니다.
 - overlay가 없거나 canvas를 못 찾으면 조용히 그리지 않습니다. DOM 생성 실패도 `Option`으로 끝나고 egui 상태는 바뀌지 않습니다.
 
 ### 3.4 Cargo
@@ -56,10 +56,10 @@
 
 ## 4. 검사
 
-메인이 `9ffe7781`에서 실행해 확인한 결과입니다.
+메인이 `9ffe7781`에서 실행한 뒤 리뷰 수정본에서 다시 확인한 결과입니다.
 
-- `cargo test --manifest-path /Users/hyunseokbyun/development/TAIDE-lanes/rw-preview/native/taide-remote-web/Cargo.toml --features inspection --locked --offline --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-preview --no-fail-fast` → **18개 test result 합계 70 통과**(기존 64 + 신규 6), 실패 0.
-  - 신규: `미리보기_url은_원본_변환규칙대로_경로를_인코딩한다`, `html_미리보기_문서는_base와_csp를_head에_넣고_기존_base를_지운다`, `html_미리보기_문서는_head가_없으면_만들고_url을_이스케이프한다`, `html_미리보기_응답은_바이트를_base가_든_문서로_저장한다`, `영상과_오디오_미리보기는_raw요청없이_표시한다`, `미리보기_겹침_좌표는_zoom을_따른다`.
+- `cargo test --manifest-path /Users/hyunseokbyun/development/TAIDE-lanes/rw-preview/native/taide-remote-web/Cargo.toml --features inspection --locked --offline --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-preview --no-fail-fast` → **18개 test result 합계 73 통과**(기존 64 + 신규 9), 실패 0.
+  - 신규: `미리보기_url은_원본_변환규칙대로_경로를_인코딩한다`, `html_미리보기_문서는_base와_csp를_head에_넣는다`, `html_미리보기_base는_기존_base를_source_url_기준으로_해석한다`, `html_미리보기_문서는_utf8_bom을_doctype_앞에서_제거한다`, `html_미리보기_문서는_head가_없으면_만들고_url을_이스케이프한다`, `html_미리보기_응답은_바이트를_base가_든_문서로_저장한다`, `영상과_오디오_미리보기는_raw요청없이_표시한다`, `미리보기_겹침_좌표는_zoom을_따른다`, `미리보기_실패는_탭이_닫혔다_다시_열리면_다시_요청한다`.
   - 기존 `미리보기_확장자는_원본_이미지_목록만_허용한다`는 I2 분류를 반영해 `미리보기_확장자는_원본_미리보기_목록만_허용한다`로 이름과 기대값을 넓혔습니다(이미지 8종 + video 4 + audio 5 + html 2 허용, pdf·시트·발표·hwp 거절).
 - `cargo check --quiet --manifest-path .../native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry --locked --offline --target-dir ...` → exit 0. overlay·iframe·media DOM 코드가 wasm에서 컴파일됩니다.
 - `cargo check --quiet --manifest-path .../native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir ...` → exit 0.
@@ -83,8 +83,8 @@
 ## 6. 테스트 부채
 
 - DOM overlay는 host 검사로 실행할 수 없습니다. `overlay_rect`·분류·URL·HTML 문서 문자열만 자동 검사하고, DOM 생성·`srcdoc` 로드·미디어 재생은 브라우저 실기입니다(D11).
-- HTML 문서 조립은 `DOMParser`가 아니라 문자열 스캔입니다. `<base`·`<head`·`<html`·`<!doctype`가 script/comment 문자열 안에 있으면 잘못 건드릴 수 있습니다. 기존 `<base href>`의 상대 URL을 원본처럼 `new URL(existingBase ?? '.', sourceUrl)`로 해석하지 않고 항상 파일 URL을 base로 씁니다.
-- HTML base href는 절대 URL이 아니라 root-relative `/__taide/file/<...>`입니다. 같은 origin root 배포에서는 동등하지만, 서브패스 배포나 about:srcdoc base 상속이 다르면 차이가 날 수 있습니다(실기 미확인).
+- HTML 문서 조립은 `DOMParser`가 아니라 문자열 스캔입니다. `<base`·`<head`·`<html`·`<!doctype`가 script/comment 문자열 안에 있으면 잘못 건드릴 수 있고, DOMParser의 태그 정규화·암묵적 html/head/body 생성은 하지 않습니다.
+- host의 `join_url`은 테스트한 절대 URL·root-relative·상대 경로·`.`/`..` 형태를 다루지만 전체 RFC 3986 해석기는 아닙니다. wasm은 `web_sys::Url::new_with_base`를 우선 쓰고 실패할 때만 `join_url`로 떨어집니다.
 - HTML 문서 캐시는 경로별로 남고 파일 변경·탭 닫기로 무효화하지 않습니다. video/audio도 탭을 닫으면 DOM이 제거되지만, 같은 파일을 다시 열면 처음부터 로드합니다.
 - video/audio 로딩·실패 상태를 egui로 표시하지 않습니다. 원본 `<video>`/`<audio>`도 브라우저 기본 UI만 쓰지만, 403/404에서 사용자 문구가 없습니다.
 - HTML 읽기 실패는 `preview.notSupported`+파일명만 보이고 원본 `UnsupportedPreview`의 "Open in External App" 버튼이 없습니다. 그 버튼은 `system_open_path`(원격 거부)라 오류 toast가 나야 하므로 후속 상태 UI에서 다룹니다.
@@ -95,8 +95,7 @@
 
 ## 7. 원본과 다르게 둔 점
 
-- HTML base는 원본의 절대 URL(`new URL(...).href`) 대신 root-relative `/__taide/file/<encoded segments>`를 씁니다. URL 형식·인코딩(세그먼트별 encodeURIComponent, 절대 경로의 이중 슬래시)은 원본과 같습니다.
-- HTML 문서는 `DOMParser` 직렬화 대신 문자열 조립입니다. `<!doctype html>` 접두, head 선두 CSP→base 순서, 기존 base 제거, UTF-8 lossy 디코드는 원본과 같습니다.
+- HTML 문서는 `DOMParser` 직렬화 대신 문자열 조립입니다. `<!doctype html>` 접두, head 선두 CSP→base 순서, 기존 base href 해석(wasm은 `web_sys::Url::new_with_base`로 절대 URL), BOM 제거, UTF-8 lossy 디코드는 원본과 같습니다.
 - video/audio는 원본 React 컴포넌트 대신 같은 DOM 구조를 wasm에서 직접 만들고 canvas 위 fixed layer에 겹칩니다. 여백·아이콘 크기·최대 너비·색은 데스크톱 `preview_web_media.rs`의 template과 원본 className을 따랐습니다.
 - HTML 로딩 중에는 원본의 빈 `bg-editor-background` 대신 기존 I1과 같은 스피너(`common.loading`)를 보여 줍니다.
 - `can_preview`가 video·audio·html까지 포함하므로 ReopenWith의 편집기/미리보기 전환도 이 확장자에 적용됩니다(원본 preview kind와 같은 범위).
@@ -105,4 +104,5 @@
 
 - 코드·문서 수정은 Edit/Write만 사용했습니다. Git 상태 변경·메인 저장소 수정·네트워크·GUI 실행은 하지 않았습니다.
 - `#[allow]`·`#[expect]`·`#[ignore]`·검사 기대값 조작은 쓰지 않았습니다. `create_entry`/`Layer::sync` 인자는 `Placement` 구조체로 묶어 clippy 인자 수 제한을 피했습니다.
-- 도구 단계 제한으로 마지막 host 검사 재실행과 QA 초안 작성이 중단됐고, 메인이 `9ffe7781`로 커밋한 뒤 이 문서를 작성했습니다. 검사 수치는 메인 확인값입니다.
+- 리뷰 지적 수정(2026-12-04): 기존 `<base href>`를 `new URL(existingBase, sourceUrl)` 의미로 해석(wasm `web_sys::Url::new_with_base`, host `join_url`), BOM 제거, `Entry::Failed` 탭 재열기 재요청, canvas 오류 early return의 `finish_frame` 호출을 반영했습니다. host 73, wasm web-entry check, probe `--locked`, fmt를 다시 통과했습니다.
+- 도구 단계 제한으로 마지막 host 검사 재실행과 QA 초안 작성이 중단됐고, 메인이 `9ffe7781`로 커밋한 뒤 이 문서를 작성했습니다. 리뷰 수정본의 검사 수치는 이번 작업에서 다시 실행한 값입니다.

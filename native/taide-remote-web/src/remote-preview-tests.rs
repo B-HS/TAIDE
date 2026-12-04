@@ -203,7 +203,7 @@ fn 미리보기_url은_원본_변환규칙대로_경로를_인코딩한다() {
 }
 
 #[test]
-fn html_미리보기_문서는_base와_csp를_head에_넣고_기존_base를_지운다() {
+fn html_미리보기_문서는_base와_csp를_head에_넣는다() {
     let source = "<!DOCTYPE html><html><head><base href=\"https://example.com/\"><title>T</title></head><body>x</body></html>";
     let document = html_preview_document(source, "/__taide/file/dir/a%20b.html");
     assert!(document.starts_with("<!doctype html>"));
@@ -211,12 +211,12 @@ fn html_미리보기_문서는_base와_csp를_head에_넣고_기존_base를_지�
         .find("<meta http-equiv=\"Content-Security-Policy\"")
         .expect("policy meta");
     let base = document
-        .find("<base href=\"/__taide/file/dir/a%20b.html\">")
+        .find("<base href=\"https://example.com/\">")
         .expect("base");
     let title = document.find("<title>").expect("title");
     assert!(policy < base, "{document}");
     assert!(base < title, "{document}");
-    assert!(!document.contains("example.com"), "{document}");
+    assert_eq!(document.matches("<base").count(), 1, "{document}");
     assert!(
         document
             .contains("script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'"),
@@ -271,4 +271,59 @@ fn 미리보기_겹침_좌표는_zoom을_따른다() {
     let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(100.0, 50.0));
     assert_eq!(overlay_rect(rect, 1.0), [10.0, 20.0, 100.0, 50.0]);
     assert_eq!(overlay_rect(rect, 2.0), [20.0, 40.0, 200.0, 100.0]);
+}
+
+#[test]
+fn html_미리보기_base는_기존_base를_source_url_기준으로_해석한다() {
+    let document = html_preview_document(
+        "<html><head><base href=\"../assets/\"><title>T</title></head><body><img src=\"logo.png\"></body></html>",
+        "https://example.test/__taide/file/dir/page.html",
+    );
+    assert!(
+        document.contains("<base href=\"https://example.test/__taide/file/assets/\">"),
+        "{document}"
+    );
+    let absolute = html_preview_document(
+        "<html><head><base href=\"https://cdn.example/x/\"></head><body></body></html>",
+        "https://example.test/__taide/file/dir/page.html",
+    );
+    assert!(
+        absolute.contains("<base href=\"https://cdn.example/x/\">"),
+        "{absolute}"
+    );
+    let missing = html_preview_document(
+        "<html><head></head><body></body></html>",
+        "https://example.test/__taide/file/dir/page.html",
+    );
+    assert!(
+        missing.contains("<base href=\"https://example.test/__taide/file/dir/page.html\">"),
+        "{missing}"
+    );
+}
+
+#[test]
+fn html_미리보기_문서는_utf8_bom을_doctype_앞에서_제거한다() {
+    let document = html_preview_document(
+        "\u{feff}<!doctype html><html><head></head><body>x</body></html>",
+        "/__taide/file/dir/page.html",
+    );
+    assert!(document.starts_with("<!doctype html>"), "{document}");
+    assert!(!document.contains('\u{feff}'), "{document}");
+    assert_eq!(document.matches("<!doctype").count(), 1, "{document}");
+}
+
+#[test]
+fn 미리보기_실패는_탭이_닫혔다_다시_열리면_다시_요청한다() {
+    let mut state = State::default();
+    let context = Context::default();
+    let pending = state.begin_pass("a.png", &context, 3).expect("request");
+    state.sent(pending, 1);
+    assert!(state.begin_pass("a.png", &context, 4).is_none());
+    assert!(
+        state
+            .response(1, &Err(json!({"code": "NotFound", "message": "missing"})))
+            .is_none()
+    );
+    assert!(state.begin_pass("a.png", &context, 5).is_none());
+    assert!(state.begin_pass("a.png", &context, 7).is_some());
 }

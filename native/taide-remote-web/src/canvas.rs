@@ -63,6 +63,7 @@ impl<C: CanvasContents> eframe::App for CanvasApp<C> {
             }) {
                 Ok(action) => action,
                 Err(error) => {
+                    crate::remote_preview::finish_frame(ui.ctx());
                     (self.failure)(error);
                     return;
                 }
