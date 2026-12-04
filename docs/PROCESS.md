@@ -48,18 +48,26 @@
 - [x] A1(web-entry wasm·lock) 완료: lane commit `d2a477de`(Cargo feature·optional `wasm-bindgen-futures`·`src/web-entry.rs`·`web/index.html`·`main.js`·QA). 메인 재검증: remote-web lock +1줄, probe lock 불변, web-entry check·host 53·probe check·release wasm 15,199,561B·fmt 통과. 기능표 `remote-entry-1` partial. 작업 task `rw-entry-a1-ds41`, session `ses_dc1446502ffe7eKw7mM6hsggJq`. 메인 병합 `3dde32b2`.
 - [x] 병합 게이트 `docs/utils/2026-11-03-native-merge-gate.sh`에 사양 7.1절 4번의 remote-web 검사 3개를 추가: `--features web-entry` Wasm check, `--features inspection` host 검사, browser-probe `--locked` check. 메인에서 세 명령을 실제 실행해 0/53/0 확인. 게이트 단계는 21→23.
 - [x] A2(빌드 script) 완료: lane commit `a5a7986f`. `scripts/build-remote-web.ts` 성공 exit 0(wasm 13,472,779B, 자산 13,632,260B, 4 files, 64MiB의 20.3%), CLI 없음 exit 11, manifest 위반 exit 17. 공통 검사 4종 통과, lock 불변, Prettier 통과. 기능표 `remote-entry-2` partial. 작업 task `rw-entry-a2-ds41`, session `ses_dc13c62d6ffeE0cFeKhmZQ8nUf`.
-- [ ] A3(CSP·번들) 실행 중. task `rw-entry-a3-ds41`, session `ses_dc137763affeOXFIKQnnXkPjV0`.
-- [ ] A4(서버 실기; 사용자 브라우저 항목은 QA로)를 DS4.1로 실행.
-- [ ] 리뷰(DS4.1 새 세션)와 필요 시 수정. A1은 메인 재검증만 했고 lane 리뷰는 A2~A4 뒤에 합니다.
+- [x] A3(CSP·번들) 완료: lane commit `ea908185`. `BROWSER_CSP` script-src에 `'wasm-unsafe-eval'`, 두 CSP 검사가 수정 전 실패(exit 101) 뒤 통과, `package-native.ts`에 `remote-assets`(19)와 manifest 검사, 번들 실행 exit 0(wasm 13,472,779B·자산 13,632,260B·4 files, ad-hoc 서명 검증). 앱 lib remote_http·remote_assets·remote_ 85(휴지통 1건 skip) 통과, Prettier 통과.
+- [x] A4 체크리스트 작성: lane commit `71ebc9b5`, `docs/quality-assurance/2026-12-04-native-lane-rw-entry-a4.md`(사용자 브라우저 실기 1·2·6·8번). 기능표 `remote-entry-4` partial. 사용자 실행 전까지 미완료.
+- [ ] lane 리뷰 실행 중. task `rw-entry-review-ds41`, session `ses_dbfe0f0deffe7rbBLkW4rsF9fR`. A1~A3 diff와 A4 체크리스트를 검토.
 - [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → `gate-1204e` → 푸시 → 회수 → 문서 갱신.
 
 ## 진행 중: rw-base (2026-12-04 시작, 기준 `d2a477de`)
 
 - [x] `rw-base.json`의 `base`를 `d2a477de`(A1 커밋)로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-base`(브랜치 `lane/rw-base`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-base`, script(`target/rw-base.js`)·prompts(`prompts/rw-base.md`) 생성.
-- [ ] B1(셸 프레임·surfaces 골격) 진행 중. task `rw-base-b1-ds41`, session `ses_dc13c6308ffesNpI0XvmIB3Mz3`. 1차는 파일 없이 INVALID, 2차(스캐폴드)는 PARTIAL: `remote-surfaces.rs`(32 top-level exhaustive), `remote-domains` 8개(중첩 70개 나열, 대부분 no-op), `web-entry.rs` NativeShell::show, `browser-editor.rs` 탭 연결, 빈 channels·web_fonts·browser_platform. 메인에서 host 53 통과 확인. 3차에 Forbidden toast·24개 명령 표 검사·렌더 검사·QA를 지시.
-- [ ] B2(채널) → B3(글꼴) → B4(브라우저 경로) 직렬 실행.
-- [ ] 리뷰와 필요 시 수정, B1이 끝나면 영역 lane C~I를 4개까지 병렬 실행.
-- [ ] lane 커밋 → 병합·게이트·푸시·회수.
+- [x] B1(셸 프레임·surfaces 골격) 완료·커밋 `37ee3af4`: `remote-surfaces.rs`(32 top-level exhaustive), `remote-domains` 8개(중첩 70개 나열), `web-entry.rs` NativeShell::show, `browser-editor.rs` 탭 연결, Forbidden toast(seq 추적·AppError 역직렬화), host 57(신규 4), QA·기능표 `remote-base-1` partial. 브라우저 실기와 상태바·탐색기·아이콘 골격은 남음.
+- [x] B2(채널) 완료·커밋 `b23080c1`: `channels.rs`(371줄, id·index 순서·End·끊김), `browser-shell.rs` 라우팅·공개 API, `browser-workbench.rs` shell_mut. host 62(신규 5), wasm·probe 통과. 메인이 fmt import 순서 한 줄 수정. QA·기능표 `remote-base-2` partial.
+- [ ] B3(글꼴) → B4(브라우저 경로) 직렬 실행. B2가 끝나 D4·E3·G2의 채널 선행이 열림.
+- [ ] lane 리뷰와 필요 시 수정, lane 커밋 → 병합·게이트·푸시·회수.
+
+## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
+
+- [x] `rw-shell`·`rw-git`·`rw-settings` worktree·target·script/prompts 준비, JSON base `37ee3af4`.
+- [ ] C1(프로젝트·그룹·슬롯) 실행 중. task `rw-shell-c1-ds41-2`, session `ses_dc12c927dffePX7PICTuUo29VW`. 1차는 파일 없이 종료, 같은 세션에 19개 명령 표 검사·구현을 재지시.
+- [ ] F1(Git 패널) 실행 중. task `rw-git-f1-ds41-2`, session `ses_dc12bd6e1ffenWDwRqUdNj2BF0`. 1차는 파일 없이 종료, 같은 세션에 `git-scm-model.rs` 한 파일 이동부터 재지시.
+- [ ] H1(원격 설정) 실행 중. task `rw-settings-h1-ds41`, session `ses_dbfe0c7bdffejN5QPWOkAwIG0D`.
+- [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
 
 ## 완료: gate-b4 (2026-12-04, 기준 `b70895cc`)
 

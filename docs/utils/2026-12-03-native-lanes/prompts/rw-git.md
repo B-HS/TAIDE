@@ -4,7 +4,7 @@
 
 Workflow 도구가 없는 실행 환경에서도 같은 lane을 그대로 돌릴 수 있게, 작업자에게 주는 지시문을 단계 순서대로 적었습니다. 절차는 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다.
 
-- 기준 커밋: `BASE_COMMIT`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-git`(브랜치 `lane/rw-git`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-git`.
+- 기준 커밋: `37ee3af4`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-git`(브랜치 `lane/rw-git`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-git`.
 - 단계마다 새 작업자 세션 하나를 worktree 에서 실행하고, 아래 지시문 전체를 그대로 줍니다. 구현 묶음은 적힌 순서대로 하나씩 합니다(동시에 돌리지 않음).
 - 리뷰 단계 지시문의 "작업자 요약" JSON 과 수정 단계 지시문의 "차단"·"과대 판정"·"비차단" JSON 은 자리표시자입니다. 앞 단계가 실제로 돌려준 값으로 바꿔 넣습니다.
 - 수정 단계는 리뷰의 verdict 가 "needs-fix"이거나 statusOverclaims 가 비어 있지 않을 때만 실행합니다.
@@ -211,7 +211,7 @@ QA 묶음키는 "f2" 입니다.
 
 ````text
 당신은 TAIDE Rust-native 전환 "rw-git" lane 의 읽기 전용 리뷰어입니다. 한국어. 파일 수정·git 상태 변경·cargo 실행 금지(Read·Grep·Glob 과 git -C /Users/hyunseokbyun/development/TAIDE-lanes/rw-git diff/show/log/status 한 줄 명령만).
-대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/rw-git 의 기준 커밋 BASE_COMMIT 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/rw-git diff BASE_COMMIT --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/rw-git status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/03-architecture.md, /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/30-pending-permissions.md.
+대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/rw-git 의 기준 커밋 37ee3af4 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/rw-git diff 37ee3af4 --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/rw-git status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/03-architecture.md, /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/rw-git/docs/handoff/native-completion/30-pending-permissions.md.
 lane 지시(메인 채택 결정 포함): # 원격 브라우저 클라이언트 lane 의 공통 배경 (2026-12-04, 아래 경로는 이 lane worktree 기준 상대 경로)
 
 원격 접속의 브라우저 클라이언트(native/taide-remote-web, egui·Wasm)를 원본 TS 원격 화면과 같게 완성하는 작업입니다. 사양은 docs/research/2026-12-03-native-remote-web-unfreeze-spec.md 이고, 이 lane 의 묶음은 그 문서 6.1절 표의 행입니다. 일을 시작하기 전에 사양의 0절(요약), 자기 묶음이 가리키는 절, 6.1절의 공통 검사, 6.2절(같은 파일을 고치는 묶음), 7.2절(Cargo.lock 변화와 갱신 절차), 7.3절(UI crate 공개 API 변경이 데스크톱에 주는 영향)을 읽습니다.
