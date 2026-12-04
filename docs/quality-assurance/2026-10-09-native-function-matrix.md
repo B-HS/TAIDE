@@ -779,6 +779,7 @@ TS 경로의 상세 지도와 원본 행 위치는 [스냅샷](2026-10-09-native
 
 | ID | 요구사항 | TS 근거 | 현재 판정 | 묶음 | 범위/잔여 동작 |
 | --- | --- | --- | --- | --- | --- |
+| remote-shell-1 | 프로젝트·그룹·슬롯 명령 19개와 그룹·표시 대화상자 | `src/shared/api/bindings.ts` 8·49·125~131·148·216·236·784~785, `src/entities/project/project.ipc.ts` 11~23, `src/entities/project-group/project-group.ipc.ts` 8~24, `src/features/project/project-group-dialog.tsx` 41~105, `src/features/project/project-display-dialog.tsx` 59~ | partial | C1 | `remote-domains/shell.rs`에 19개 `Command`와 `Command::call()`을 두고 `State` 메서드·top-level intent를 같은 표로 연결했습니다: `app_get_info`, `project_get`, `project_get_active`, `project_open`, `project_close`, `project_reorder`, `project_set_display`, `project_group_create/rename/set_color/set_members/delete/reorder/open`, `project_open_in_slot`, `layout_close_tab`, `layout_open_tab_in_split`, `system_usage_get`, `system_usage_breakdown`. 그룹 생성(members `[project]`), 수정(바뀐 축만 rename→setColor), 삭제, 표시 patch, 없는 그룹/프로젝트 대화상자 정리를 구현했고, `web-entry::Contents`가 `RemoteState`를 보유해 대화상자 상태가 프레임 사이에 유지됩니다. 검증: 새 검사 5(19개 명령 표·19개 메서드·대화상자 열기·제출 순서·실패 보고)가 구현 전 63개 컴파일 오류로 실패한 뒤 통과, host 62(lib 9+통합 53), fmt exit 0, wasm web-entry check exit 0. 남은 것: 브라우저 실기(그룹/표시 대화상자 클릭·명령 왕복·서버 오류 toast), C2 환영·경로로 열기·닫기 확인(`RequestCloseTab(s)`와 `layout_close_tab` 실행 경로), C3 상태바·시스템 사용량 폴링·상세, C4 팔레트. QA `2026-12-04-native-lane-rw-shell-c1.md`. |
 
 ### remote-editor (lane rw-editor)
 
