@@ -68,6 +68,7 @@
 - [ ] F1(Git 패널) 실행 중. task `rw-git-f1-ds41-2`, session `ses_dc12bd6e1ffenWDwRqUdNj2BF0`. 1차는 파일 없이 종료, 같은 세션에 `git-scm-model.rs` 한 파일 이동부터 재지시.
 - [ ] H1(원격 설정) 실행 중. task `rw-settings-h1-ds41`, session `ses_dbfe0c7bdffejN5QPWOkAwIG0D`.
 - [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
+- 원인 기록(2026-12-04): 최소 계약에서 `ownedFiles`를 빈 배열로 두자 `sub-pen`이 쓰기 범위가 없는 것으로 판단해 파일을 만들지 못했습니다(rw-shell C1·rw-git F1·rw-settings H1 1차). 다음 계약에는 `ownedFiles`를 반드시 넣고, 실패 시 같은 세션이 아니라 새 taskId로 다시 시작합니다.
 
 ## 완료: gate-b4 (2026-12-04, 기준 `b70895cc`)
 
