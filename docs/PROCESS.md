@@ -115,7 +115,9 @@
 - [x] rw-editor D1~D5·D4A/B/C: `4f9e6913`·`d9a33fc6`·`9b30b6b1`·`4abf1190`·`2faad43a`·`74392eb0`, QA `d97fe690`. 리뷰 진행 중.
 - [x] rw-git F1·F2A: `d8896cfe`·`1ec9ad19`·`441a145c`(UI 400·앱 Git 133). F2B remote 배선 진행 중.
 - [x] rw-editor D1~D5·D4 리뷰(조건부 pass, LSP spawn 실패 고착 수정 `1b728998`) → 메인 병합 `92c567c7`(remote host 127·UI 392·앱 check·wasm).
-- [ ] 남은 병합: rw-explorer·rw-git(QA 뒤), 최종 gate-1204i와 target 회수.
+- [x] rw-explorer E1~E3B 메인 병합 `9e1144b7`(remote host 147·UI 486), rw-git F1·F2A/F2B 메인 병합 `0bf2c3f6`(앱 Git 132).
+- [x] 병합 뒤 clippy 정리 `5f1c81df`: 편집기 provider 구조체(TokenizedProviders/TokenizedView), 앱 shim unused import 제거, GitSurfaces::branch String. UI clippy·앱 clippy 0.
+- [ ] 최종 `gate-1204i` 실행 중(백그라운드). 통과 뒤 push·CI 재확인·target 회수.
 - [ ] 사용자 실기: A4 브라우저, 31-B4 release 측정, D8 (가) PDF, 서명·공증, beta 진입.
 - [ ] CI native job: run 47325489668이 재시도 게이트로 진행 중. 첫 실행은 앱 3건 부하 플레이크로 실패했고 `be5321d8`에서 1회 재시도를 추가했습니다.
 

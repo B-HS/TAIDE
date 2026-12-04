@@ -213,7 +213,7 @@ gate-b4는 2026-12-04에 마감했습니다. lane `61e9343d`, 병합 `2143e41a`,
 
 ## 8. 다음 세션 TODO (우선순위 순)
 
-1. 원격 브라우저 클라이언트: 9개 lane(rw-entry·base·shell·settings·editor·explorer·git·preview·terminal)을 모두 메인에 병합했습니다. 최종 `gate-1204i`를 실행해 통과를 확인한 뒤 push합니다.
+1. 원격 브라우저 클라이언트: 9개 lane을 모두 메인에 병합했습니다(최신 `5f1c81df`). 최종 `gate-1204i`를 실행 중이며, 통과를 확인한 뒤 push합니다.
 2. 사용자 실기: 통합 체크리스트 `docs/quality-assurance/2026-12-04-native-remote-web-user-checklist.md`의 U-1~U-H2를 확인하고, 실패 항목마다 수정 또는 차이를 각 lane QA에 기록합니다. D8 PDF (가)가 실패하면 (나)/(다)를 결정합니다.
 3. 31-B2: CI `native` job 첫 실행(run 47325489668)이 앱 3건 부하 플레이크로 실패해 게이트에 1회 재시도를 넣었고(`be5321d8`), 재시도 실행이 진행 중입니다. 최종 병합 뒤 새 CI 실행으로 다시 확인합니다.
 4. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
