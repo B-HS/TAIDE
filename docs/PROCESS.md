@@ -64,8 +64,8 @@
 - [x] B2(채널) 완료·커밋 `b23080c1`: `channels.rs`(371줄, id·index 순서·End·끊김), `browser-shell.rs` 라우팅·공개 API, `browser-workbench.rs` shell_mut. host 62(신규 5), wasm·probe 통과. 메인이 fmt import 순서 한 줄 수정. QA·기능표 `remote-base-2` partial.
 - [ ] B3(글꼴) → B4(브라우저 경로) 직렬 실행. B2가 끝나 D4·E3·G2의 채널 선행이 열림.
 - [x] B1+B2 lane 리뷰 pass(차단 0, 비차단: snapshot 매 프레임 clone·명령 DTO 미대조·Forbidden 실기). QA의 fmt 실패 서술을 실제 트리와 맞게 수정(`067c4575`)하고 메인 병합 `51f0e10f`. `gate-1204f` 23단계 모두 0(앱 1762·host 62·clippy 7·fmt 5), 푸시 완료.
-- [ ] B3(글꼴) 실행 중. B2 세션에서 codicon 복사·Noto KR/JP 다운로드·web-fonts 등록·QA를 진행(session `ses_dc12f7206ffeuSXEa9mdNcyHHx`).
-- [ ] B4(브라우저 경로)는 B3 뒤.
+- [x] B3(글꼴) 코드·자산·커밋 `0934caee`: Noto Sans KR/JP 2.004-H2(OFL, URL/SHA-256 기록), codicon 사본, `web-fonts.rs` fetch/`set_fonts`, `THIRD_PARTY_LICENSES.md` 갱신. fmt 0, host 62, wasm, probe 통과, 글꼴 합계 20,214,444 bytes(64MiB 상한 안). QA·기능표·영역 문서 후속 중(session `ses_dc12f7206ffeuSXEa9mdNcyHHx`). 브라우저 실기 partial.
+- [ ] B4(브라우저 경로)는 B3 QA 뒤.
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
 ## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
