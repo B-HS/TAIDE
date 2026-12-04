@@ -538,6 +538,17 @@ pub fn ensure_rows(actions: &mut dyn crate::remote_surfaces::RemoteActions, key:
     }
 }
 
+pub fn set_view(
+    actions: &mut dyn crate::remote_surfaces::RemoteActions,
+    project: &ProjectId,
+    mount: ExplorerMount<'_>,
+    view: View,
+) {
+    if let Some(ui) = actions.explorer_ui() {
+        ui.set_view(project, mount, view);
+    }
+}
+
 pub fn reveal_call(project: &ProjectId, path: &str) -> Call {
     Call {
         command: "tree_reveal",

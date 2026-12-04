@@ -132,6 +132,8 @@ pub mod explorer;
 pub mod explorer_git_decorations;
 #[path = "explorer-toolbar.rs"]
 pub mod explorer_toolbar;
+#[path = "file-group-header.rs"]
+pub mod file_group_header;
 #[path = "font-families.rs"]
 pub mod font_families;
 #[path = "font-preview.rs"]
@@ -159,6 +161,12 @@ pub mod project_drag;
 pub mod project_group_dialog;
 #[path = "project-rail.rs"]
 pub mod project_rail;
+#[path = "search-panel.rs"]
+pub mod search_panel;
+#[path = "search-results.rs"]
+pub mod search_results;
+#[path = "search-stream.rs"]
+pub mod search_stream;
 #[path = "settings-code-controls.rs"]
 pub mod settings_code_controls;
 #[path = "settings-controls.rs"]
