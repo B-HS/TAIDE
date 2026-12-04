@@ -82,7 +82,8 @@
 - [x] D5(AI 인라인) 완료·커밋 `d9a33fc6`: `AiState`·300ms 디바운스·ghost·Tab/Escape·늦은 응답 거절, `ai_inline_edit` 빌더만. host 70·UI 389·wasm·probe·fmt. `remote-editor-5` partial(인라인 편집 세션·토큰 상태·캐시·수동 트리거·실기).
 - [x] D4 선행 B2 채널을 rw-editor lane에 병합 `2d1e48cf`.
 - [x] D4(LSP) 코드·커밋 `9b30b6b1`: remote-web LSP 채널 세션·진단/완성/정의 경로, host 75(70+5)·wasm·probe·fmt. QA·기능표·영역 문서 후속 중(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`). 앱 lsp host 분리·재연결·브라우저 실기는 partial.
-- [ ] D4 QA 뒤 rw-editor lane 리뷰·메인 병합(현재 main과 B3/B4/C/H 차이 통합 필요).
+- [x] D4 QA·커밋 `1c0a326c`: LSP 채널·진단·재연결 범위, host 75·wasm·probe·fmt. `remote-editor-4` partial(completion·definition·didChange·lsp_stop·앱 lsp 분리).
+- [ ] D4 보강 실행 중: completion·definition·didChange/didClose·lsp_stop(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`). 완료 뒤 rw-editor lane 리뷰·메인 병합.
 - [ ] D3·D4·D5는 후속.
 - [x] I1(이미지·SVG 미리보기) 완료·커밋 `68a0727b`+QA `60c67a3e`: web-sys feature만 추가(lock 불변), `file_read_raw`→Blob→HtmlImageElement→canvas ImageData→egui texture, 확장자/상태/show_image, host 64(57+7)·wasm·probe·fmt. `remote-preview-1` partial(브라우저 실기·GIF/WebP 첫 프레임·캐시 무효화). `sed -i` 규칙 위반은 QA에 기록.
 - [x] G1(터미널 에뮬레이터 분리) 완료·커밋 `df089bdc`: terminal workspace에 host-free `emulator`(구TerminalCore·input·selection·stream)와 wasm-safe `alacritty-term` 래퍼, host는 `session`만 유지. `terminal_scan`을 infra→model로 이동. root 38·workspace 172·앱 terminal 82·remote wasm·probe·fmt 통과, lock 4개 갱신.
@@ -98,7 +99,8 @@
 - [x] C4(팔레트·키맵) 완료·커밋 `3433fe8b`: 팔레트 5모드, `Scope.allowed_commands`로 지원 9개만 활성·미지원 14개 비활성, keymap `Windows::route`→dispatch, `search_list_files` Files 목록, Symbol/WorkspaceSymbols는 D4 대기. UI 391·앱 check·remote 62·wasm·fmt 통과. C4 전용 검사·Line reveal·Files 재조회·IME는 남음(partial).
 - [x] rw-shell C1~C4 리뷰(부분, 상한): 구조는 사양과 대체로 일치, 테스트 수는 미재실행. 남은 판정 후보: C2 Save 미지원(문서화된 partial), C4 Symbol/Line(D4), C3 `showSystemUsage` 미반영, C1 대화상자가 서버 거부 시 닫힘.
 - [x] C3 `showSystemUsage` 설정 게이트 수정·커밋 `03f46b28`: false면 요약·폴링·상세 dialog를 숨기고 열린 상세를 닫음. host 62·wasm·fmt 통과. C2 Save·C1 거부·C4 Symbol/Line은 partial로 두고 병합 후 후속.
-- [ ] F1(Git 패널) 진행 중: `git-scm-model.rs` `c4dc8bda`, `git-commit.rs` `f8f03de8`(각 UI 389·앱 Git 144). `git-branch.rs`는 F1B가 UI `BranchView`/`Appearance`/`PaintBranchIcon` 설계만 하고 상한, 같은 세션 F1C에서 구현 실행 중(session `ses_dbf7a6b00ffeJQdGwrCnB0Dvde`). 남은 `git-scm.rs`·remote `git.rs`·F2.
+- [x] F1 부분: `git-scm-model.rs` `c4dc8bda`, `git-commit.rs` `f8f03de8`, `git-branch.rs` `c5fac81a`(UI BranchView/Appearance/PaintBranchIcon, UI 389·앱 Git 144·fmt·remote wasm).
+- [ ] F1C 진행 중: `git-scm.rs` 표시 이동과 remote `git.rs` 명령·이벤트 배선(session `ses_dbf7a6b00ffeJQdGwrCnB0Dvde`). 남은 F2.
 - [x] H1(원격 설정) 완료: 구현 `56157cf5`(HOSTED 5섹션·Performance 숨김·Sections IPC·거부 toast), QA·기능표·영역 문서 `1d3a69ef`. host 60(57+3)·fmt·wasm 통과. 브라우저 실기·재연결 재조회·LSP 진행 이벤트·시각/클립보드 차이는 QA 비차단, `remote-settings-1` partial.
 - [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
 - 원인 기록(2026-12-04): 최소 계약에서 `ownedFiles`를 빈 배열로 두자 `sub-pen`이 쓰기 범위가 없는 것으로 판단해 파일을 만들지 못했습니다(rw-shell C1·rw-git F1·rw-settings H1 1차). 다음 계약에는 `ownedFiles`를 반드시 넣고, 실패 시 같은 세션이 아니라 새 taskId로 다시 시작합니다.
