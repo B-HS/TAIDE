@@ -1,5 +1,7 @@
 pub(crate) use web_time::Instant;
 
+pub use egui;
+
 #[path = "button-color-motion.rs"]
 mod button_color_motion;
 
@@ -123,6 +125,10 @@ pub mod editor_sticky_scroll;
 pub mod editor_surface;
 #[path = "error-boundary.rs"]
 pub mod error_boundary;
+#[path = "explorer-git-decorations.rs"]
+pub mod explorer_git_decorations;
+#[path = "explorer-toolbar.rs"]
+pub mod explorer_toolbar;
 #[path = "font-families.rs"]
 pub mod font_families;
 #[path = "font-preview.rs"]
@@ -139,6 +145,8 @@ pub mod keymap;
 #[path = "lucide-icons.rs"]
 pub mod lucide_icons;
 pub mod modal;
+#[path = "navigation-icons.rs"]
+pub mod navigation_icons;
 pub mod presentation;
 #[path = "project-display-dialog.rs"]
 pub mod project_display_dialog;

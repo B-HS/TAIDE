@@ -227,18 +227,7 @@ impl Appearance {
     }
 }
 
-/// Paints an icon now (a texture cache) or reserves its place to be filled after a render that
-/// may not mutate the caches.
-pub trait PaintIcon<T> {
-    fn paint(
-        &mut self,
-        ui: &Ui,
-        rect: egui::Rect,
-        icon: T,
-        color: Color32,
-        angle: f32,
-    ) -> AppResult<()>;
-}
+pub use taide_native_ui::navigation_icons::PaintIcon;
 
 pub struct RowIcons<'a> {
     pub glyphs: &'a mut dyn PaintIcon<Glyph>,
