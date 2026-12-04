@@ -39,11 +39,13 @@ limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-na
 report app-inspection $?
 limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-ui/Cargo.toml" --features native-host,inspection "${TARGET[@]}" --no-fail-fast >"$OUT/ui.log" 2>&1
 report ui $?
-for crate in editor syntax terminal; do
+for crate in editor syntax; do
     limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-$crate/Cargo.toml" "${TARGET[@]}" --no-fail-fast >"$OUT/$crate.log" 2>&1
     report "$crate" $?
 done
-limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/Cargo.toml" -p taide-infra -p taide-file -p taide-git "${TARGET[@]}" --no-fail-fast >"$OUT/shared.log" 2>&1
+limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-terminal/Cargo.toml" --workspace "${TARGET[@]}" --no-fail-fast >"$OUT/terminal.log" 2>&1
+report terminal $?
+limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/Cargo.toml" -p taide-infra -p taide-model -p taide-file -p taide-git "${TARGET[@]}" --no-fail-fast >"$OUT/shared.log" 2>&1
 report shared $?
 cargo check --quiet --manifest-path "$ROOT/native/taide-remote-web/Cargo.toml" --target wasm32-unknown-unknown --lib --features web-entry "${TARGET[@]}" >"$OUT/remote-web.log" 2>&1
 report remote-web $?
@@ -55,9 +57,10 @@ mkdir -p "$OUT/clippy"
 clippy app app
 clippy app-inspection app --features inspection
 clippy ui ui --features native-host,inspection
-for crate in editor syntax terminal retained; do
+for crate in editor syntax retained; do
     clippy "$crate" "$crate"
 done
+clippy terminal terminal --workspace
 for crate in app ui editor syntax terminal; do
     cargo fmt --manifest-path "$ROOT/native/taide-native-$crate/Cargo.toml" -- --check >/dev/null 2>&1
     report "fmt-$crate" $?
