@@ -54,9 +54,17 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 마지막 게이트(`61e9343d`, 병합 `2143e41a`, 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1204d`): 앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481, 실패 0, clippy 7단계와 fmt 5단계, remote-web Wasm check 통과. 기능표는 complete 587/591(partial 4: terminal-agent-19·terminal-agent-79·preview-14·preview-15)로 변동 없음. 루트 workspace `cargo fmt --all -- --check`와 `cargo clippy --workspace --all-targets -- -D warnings`는 `42abab1b`에서 통과했고 그 뒤 `crates/` 변경은 없습니다. `bun run lint`(오류 0)·`format:check` 통과. 앱 release profile의 경계 검사 16개(`error_boundary_tests::`·`editor_boundary_tests::`, `--test-threads=2`)는 같은 커밋에서 23회 실행해 모두 통과했습니다(gate-b6 lane에서는 2회 중 2회 실패했는데, 그때는 다른 lane이 빌드하는 부하 중이었고 이번에는 부하가 없었습니다). 이어서 루트 workspace 전체 테스트가 도는 부하 중에 10회를 더 실행했고 모두 통과했습니다.
 
-### 3.2 진행 중
+### 3.2 진행 중 (rw-entry lane 1개, 기준 `9714b8d9`)
 
-없음. gate-b4는 2026-12-04에 마감했습니다. lane `61e9343d`, 병합 `2143e41a`, 게이트 `gate-1204d` 21단계 0(앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 481, clippy 7·fmt 5 포함), 최종 리뷰 pass(차단 0), 푸시, 회수 12.9GiB. 31-B4는 실제 release 측정·판정이 남아 partial이며, 측정 절차는 `docs/quality-assurance/2026-12-03-native-gate-b4-measurement.md`입니다.
+| lane | 내용 | 지시문 / 작업자 지시문 전문 | 실행 |
+| --- | --- | --- | --- |
+| rw-entry | 원격 클라이언트 A(진입점): A1 web-entry wasm·lock, A2 빌드 script, A3 CSP·번들, A4 서버 실기(사용자). worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`, target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry` | `docs/utils/2026-12-03-native-lanes/rw-entry.json` / `prompts/rw-entry.md` | 2026-12-04 시작. 구현 A1부터 DS4.1로 순서 실행 |
+
+- 묶음은 A1 → A2 → A3 → A4 직렬입니다. A1은 lock을 바꾸므로 다른 lane의 lock 묶음과 동시에 돌지 않습니다.
+- A4는 사용자 브라우저 실기 항목이라 에이전트가 GUI·브라우저를 띄우지 않습니다. A4에서 남는 실기 항목은 QA와 체크시트에 적습니다.
+- 완료 뒤 메인이 lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트(`gate-1204e`부터) → 푸시 → 회수.
+
+gate-b4는 2026-12-04에 마감했습니다. lane `61e9343d`, 병합 `2143e41a`, 게이트 `gate-1204d` 21단계 0(앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 481, clippy 7·fmt 5 포함), 최종 리뷰 pass(차단 0), 푸시, 회수 12.9GiB. 31-B4는 실제 release 측정·판정이 남아 partial이며, 측정 절차는 `docs/quality-assurance/2026-12-03-native-gate-b4-measurement.md`입니다.
 
 새 lane을 시작하는 방법은 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다. 요약:
 
@@ -195,7 +203,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ## 8. 다음 세션 TODO (우선순위 순)
 
-1. 원격 브라우저 클라이언트 구현(동결 해제됨, 기능표의 원격 절과 동결 관련 문서의 갱신은 2026-12-04에 해 둠): `rw-entry.json`의 A1 → (A2~A4)와 `rw-base.json`을 나란히 → B1 뒤 영역 lane 7개를 4개까지 나란히 실행합니다. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다. 지시문의 `base`는 시작할 때의 HEAD(현재 `2143e41a`)로 채웁니다. 모델은 DS4.1만 씁니다.
+1. 원격 브라우저 클라이언트 구현(동결 해제됨): `rw-entry` A1을 2026-12-04에 시작했습니다(기준 `9714b8d9`). A1 → A2 → A3 → A4 직렬 뒤 `rw-base` B1 → B2~B4, 그 뒤 영역 lane 7개를 4개까지 나란히 실행합니다. lock을 바꾸는 묶음(A1, D3, G1, I3)은 서로 직렬입니다. 모델은 DS4.1만 씁니다.
 2. 31-B2 마무리: 병합 게이트는 `gate-1204b`·`gate-1204c`·`gate-1204d`로 통과했습니다. 남은 것은 CI `native` job 첫 실행 확인(`dev`·`main` push 또는 PR 때)뿐입니다.
 3. 사용자 실기 결과가 오면: 실패 항목마다 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건(`docs/quality-assurance/2026-12-01-native-agent-run-permissions.md` 2절), 6절 3번의 결과 반영, 체크시트 S·T절 결과 반영.
 4. 서명·공증: Developer ID 서명, `xcrun notarytool`, `spctl`, `release.yml`의 native job, `LSMinimumSystemVersion` 11.0(`docs/acknowledge/2026-12-03-native-release-bundle.md`).
