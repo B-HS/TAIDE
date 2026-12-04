@@ -10,7 +10,7 @@ use taide_native_editor::save_cleanup::CleanupFlags;
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::ViewKey;
 use taide_native_ui::conflict_banner::{BannerAction, BannerVariant};
-use taide_native_ui::editor_surface::{EditorAppearance, NativeEditor};
+use taide_native_ui::editor_surface::{EditorAppearance, EditorPresentation, NativeEditor};
 use taide_remote_web::files::{FileEvent, FileFailure, FileState, FileSurface, FileViews};
 use taide_remote_web::shell::Failure;
 use taide_remote_web::{InvokeError, ResponsePayload};
@@ -346,6 +346,7 @@ fn 원격_choice_flush_대기는_실제_입력을_잠그고_조회_저장_해제
                         &key,
                         FileSurface {
                             editor: &editor,
+                            presentation: &EditorPresentation::default(),
                             locale: &locale,
                             banner: &banner
                         },
@@ -416,6 +417,7 @@ fn 원격_restore_notice는_성공한_저장뒤_같은_문서의_모든_view에�
                             key,
                             FileSurface {
                                 editor: &editor,
+                                presentation: &EditorPresentation::default(),
                                 locale: &locale,
                                 banner: &banner,
                             },
@@ -668,6 +670,7 @@ fn 원격_file_surface는_실제_배너_click_잠금_loading_readonly_오류를_
                     &key,
                     FileSurface {
                         editor: &editor,
+                        presentation: &EditorPresentation::default(),
                         locale: &locale,
                         banner: &banner,
                     },
@@ -892,7 +895,12 @@ fn 원격_파일은_서버_경로와_같은_core_view_renderer_및_마지막_해
     };
     let context = egui::Context::default();
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-        assert!(views.show(ui, &editor, &first, true).unwrap().is_some());
+        assert!(
+            views
+                .show(ui, &editor, &EditorPresentation::default(), &first, true)
+                .unwrap()
+                .is_some()
+        );
     });
     assert!(output.shapes.iter().any(
         |shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "disk")

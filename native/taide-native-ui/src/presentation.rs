@@ -304,60 +304,62 @@ pub fn editor_appearance(
 }
 
 pub fn editor_presentation(settings: &Settings) -> EditorPresentation {
-    #[cfg(feature = "native-host")]
-    {
-        use crate::editor_surface::{CursorBlinking, CursorStyle, RenderWhitespace};
-        use taide_model::settings::{
-            EditorCursorBlinking, EditorCursorStyle, EditorRenderWhitespace,
-        };
-        EditorPresentation {
-            options: EditorDisplayOptions {
-                word_wrap: settings.editor_word_wrap,
-                suggest_preview: settings.editor_suggest_preview,
-                render_whitespace: match settings.editor_render_whitespace {
-                    EditorRenderWhitespace::None => RenderWhitespace::None,
-                    EditorRenderWhitespace::Boundary => RenderWhitespace::Boundary,
-                    EditorRenderWhitespace::Selection => RenderWhitespace::Selection,
-                    EditorRenderWhitespace::All => RenderWhitespace::All,
-                },
-                rulers: settings.editor_rulers.clone(),
-                cursor_style: match settings.editor_cursor_style {
-                    EditorCursorStyle::Line => CursorStyle::Line,
-                    EditorCursorStyle::Block => CursorStyle::Block,
-                    EditorCursorStyle::Underline => CursorStyle::Underline,
-                },
-                cursor_blinking: match settings.editor_cursor_blinking {
-                    EditorCursorBlinking::Blink => CursorBlinking::Blink,
-                    EditorCursorBlinking::Smooth => CursorBlinking::Smooth,
-                    EditorCursorBlinking::Phase => CursorBlinking::Phase,
-                    EditorCursorBlinking::Expand => CursorBlinking::Expand,
-                    EditorCursorBlinking::Solid => CursorBlinking::Solid,
-                },
-                smooth_caret: settings.editor_cursor_smooth_caret_animation,
-                scroll_beyond_last_line: settings.editor_scroll_beyond_last_line,
-                smooth_scrolling: settings.editor_smooth_scrolling,
-                bracket_pair_colorization: settings.editor_bracket_pair_colorization,
-                bracket_pair_guides: settings.editor_bracket_pair_guides,
-                sticky_scroll: settings.editor_sticky_scroll_enabled,
-                minimap: settings.editor_minimap,
-                ..Default::default()
-            },
-        }
-    }
-    #[cfg(not(feature = "native-host"))]
+    use crate::editor_surface::{CursorBlinking, CursorStyle, RenderWhitespace};
+    use taide_model::settings::{EditorCursorBlinking, EditorCursorStyle, EditorRenderWhitespace};
     EditorPresentation {
         options: EditorDisplayOptions {
             word_wrap: settings.editor_word_wrap,
+            suggest_preview: settings.editor_suggest_preview,
+            render_whitespace: match settings.editor_render_whitespace {
+                EditorRenderWhitespace::None => RenderWhitespace::None,
+                EditorRenderWhitespace::Boundary => RenderWhitespace::Boundary,
+                EditorRenderWhitespace::Selection => RenderWhitespace::Selection,
+                EditorRenderWhitespace::All => RenderWhitespace::All,
+            },
+            rulers: settings.editor_rulers.clone(),
+            cursor_style: match settings.editor_cursor_style {
+                EditorCursorStyle::Line => CursorStyle::Line,
+                EditorCursorStyle::Block => CursorStyle::Block,
+                EditorCursorStyle::Underline => CursorStyle::Underline,
+            },
+            cursor_blinking: match settings.editor_cursor_blinking {
+                EditorCursorBlinking::Blink => CursorBlinking::Blink,
+                EditorCursorBlinking::Smooth => CursorBlinking::Smooth,
+                EditorCursorBlinking::Phase => CursorBlinking::Phase,
+                EditorCursorBlinking::Expand => CursorBlinking::Expand,
+                EditorCursorBlinking::Solid => CursorBlinking::Solid,
+            },
+            smooth_caret: settings.editor_cursor_smooth_caret_animation,
+            scroll_beyond_last_line: settings.editor_scroll_beyond_last_line,
+            smooth_scrolling: settings.editor_smooth_scrolling,
+            bracket_pair_colorization: settings.editor_bracket_pair_colorization,
+            bracket_pair_guides: settings.editor_bracket_pair_guides,
+            sticky_scroll: settings.editor_sticky_scroll_enabled,
+            minimap: settings.editor_minimap,
             ..Default::default()
         },
     }
+}
+
+/// Builds the editor presentation of `settings` with the display, bracket, sticky, minimap and
+/// overview colors of `theme`, for hosts that do not assemble the presentation themselves.
+pub fn editor_presentation_with_colors(
+    theme: &ResolvedTheme,
+    settings: &Settings,
+) -> AppResult<EditorPresentation> {
+    let mut presentation = editor_presentation(settings);
+    presentation.options.colors = Some(editor_display_colors(theme)?);
+    presentation.options.bracket_colors = Some(editor_bracket_colors(theme)?);
+    presentation.options.sticky_colors = Some(editor_sticky_colors(theme)?);
+    presentation.options.minimap_colors = Some(editor_minimap_colors(theme)?);
+    presentation.options.overview_colors = Some(editor_overview_colors(theme)?);
+    Ok(presentation)
 }
 
 pub fn editor_folding(tier: FileSizeTier) -> bool {
     !matches!(tier, FileSizeTier::Large | FileSizeTier::ReadOnly)
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_display_colors(
     theme: &ResolvedTheme,
 ) -> AppResult<crate::editor_display::EditorDisplayColors> {
@@ -376,7 +378,6 @@ pub fn editor_display_colors(
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_bracket_colors(
     theme: &ResolvedTheme,
 ) -> AppResult<crate::editor_brackets::EditorBracketColors> {
@@ -410,7 +411,6 @@ pub fn editor_bracket_colors(
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_sticky_colors(
     theme: &ResolvedTheme,
 ) -> AppResult<crate::editor_sticky_scroll::EditorStickyColors> {
@@ -427,7 +427,6 @@ pub fn editor_sticky_colors(
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_minimap_colors(
     theme: &ResolvedTheme,
 ) -> AppResult<crate::editor_minimap::EditorMinimapColors> {
@@ -441,7 +440,6 @@ pub fn editor_minimap_colors(
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_diagnostic_colors(
     theme: &ResolvedTheme,
 ) -> AppResult<crate::editor_diagnostics::DiagnosticColors> {
@@ -466,7 +464,6 @@ pub fn editor_diagnostic_colors(
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_overview_colors(
     theme: &ResolvedTheme,
 ) -> AppResult<crate::editor_overview::OverviewColors> {
@@ -487,7 +484,6 @@ pub fn editor_overview_colors(
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_problem_colors(theme: &ResolvedTheme) -> AppResult<crate::editor_problems::Colors> {
     Ok(crate::editor_problems::Colors {
         diagnostics: editor_diagnostic_colors(theme)?,
@@ -499,7 +495,6 @@ pub fn editor_problem_colors(theme: &ResolvedTheme) -> AppResult<crate::editor_p
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_location_colors(theme: &ResolvedTheme) -> AppResult<crate::editor_locations::Colors> {
     Ok(crate::editor_locations::Colors {
         border: color(theme, "app.accent")?,
@@ -516,7 +511,6 @@ pub fn editor_location_colors(theme: &ResolvedTheme) -> AppResult<crate::editor_
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_documentation_colors(
     theme: &ResolvedTheme,
 ) -> AppResult<crate::editor_documentation::Colors> {
@@ -531,7 +525,6 @@ pub fn editor_documentation_colors(
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_markdown_colors(theme: &ResolvedTheme) -> AppResult<crate::editor_markup::Colors> {
     Ok(crate::editor_markup::Colors {
         background: color(theme, "editor.background")?,
@@ -551,7 +544,6 @@ pub fn banner_appearance(theme: &ResolvedTheme) -> AppResult<BannerAppearance> {
     })
 }
 
-#[cfg(feature = "native-host")]
 pub fn editor_completion_colors(
     theme: &ResolvedTheme,
 ) -> AppResult<crate::editor_completion::Colors> {

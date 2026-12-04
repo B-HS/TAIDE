@@ -14,7 +14,7 @@ use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::conflict_banner::{
     BannerAction, BannerAppearance, BannerOutput, BannerVariant,
 };
-use taide_native_ui::editor_surface::{EditorOutput, NativeEditor};
+use taide_native_ui::editor_surface::{EditorOutput, EditorPresentation, NativeEditor};
 
 use crate::shell::{Call, Failure};
 use crate::{InvokeError, ResponsePayload};
@@ -80,6 +80,7 @@ impl ChoiceRequest {
 
 pub struct FileSurface<'a> {
     pub editor: &'a NativeEditor,
+    pub presentation: &'a EditorPresentation,
     pub locale: &'a ResolvedLocale,
     pub banner: &'a BannerAppearance,
 }
@@ -622,6 +623,7 @@ impl FileViews {
         &mut self,
         ui: &mut Ui,
         editor: &NativeEditor,
+        presentation: &EditorPresentation,
         key: &ViewKey,
         request_focus: bool,
     ) -> Result<Option<EditorOutput>, FileFailure> {
@@ -640,7 +642,7 @@ impl FileViews {
             .find(key)
             .ok_or(FileFailure::Editor(EditorError::NotFound))?;
         let output = editor
-            .show(ui, &mut self.store, view, request_focus)
+            .show_presented_with_save(ui, &mut self.store, view, request_focus, presentation)
             .map_err(FileFailure::Editor)?;
         if output.changed {
             let document = self
@@ -760,7 +762,7 @@ impl FileViews {
                 );
             }
             Ok(FileSurfaceOutput {
-                editor: self.show(ui, surface.editor, key, request_focus)?,
+                editor: self.show(ui, surface.editor, surface.presentation, key, request_focus)?,
                 banner,
             })
         })

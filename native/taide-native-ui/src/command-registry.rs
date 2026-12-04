@@ -122,14 +122,12 @@ pub enum DocumentEdit {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(feature = "native-host")]
 pub enum IndentationCommand {
     Tabs,
     Spaces,
     Display,
 }
 
-#[cfg(feature = "native-host")]
 impl IndentationCommand {
     pub fn from_action(action: &str) -> Option<Self> {
         match action {
@@ -152,14 +150,12 @@ impl IndentationCommand {
 
 /// The Unicode highlight switches the palette can turn off (`unicodeHighlighter.js` 501-563).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(feature = "native-host")]
 pub enum UnicodeHighlightCommand {
     DisableAmbiguous,
     DisableInvisible,
     DisableNonBasicAscii,
 }
 
-#[cfg(feature = "native-host")]
 impl UnicodeHighlightCommand {
     pub fn from_action(action: &str) -> Option<Self> {
         match action {
@@ -179,14 +175,12 @@ impl UnicodeHighlightCommand {
 
 /// The editor font zoom steps of the window realm (`fontZoom.js` 9-43).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(feature = "native-host")]
 pub enum FontZoom {
     In,
     Out,
     Reset,
 }
 
-#[cfg(feature = "native-host")]
 impl FontZoom {
     pub fn from_action(action: &str) -> Option<Self> {
         match action {

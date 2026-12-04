@@ -1632,6 +1632,37 @@ impl NativeEditor {
         Ok(output)
     }
 
+    /// Shows with `presentation` and the default save keymap, like [`Self::show`].
+    pub fn show_presented_with_save(
+        &self,
+        ui: &mut Ui,
+        store: &mut EditorStore,
+        view: ViewId,
+        request_focus: bool,
+        presentation: &EditorPresentation,
+    ) -> Result<EditorOutput, EditorError> {
+        let mut save_requested = false;
+        let mut output = self.show_presented(
+            ui,
+            store,
+            view,
+            EditorInput {
+                request_focus,
+                keymap: |_: &Ui, event: &Event, _: bool| {
+                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
+                        save_requested = true;
+                        return true;
+                    }
+                    false
+                },
+                route: |_: &Response| None,
+            },
+            presentation,
+        )?;
+        output.save_requested = save_requested;
+        Ok(output)
+    }
+
     pub fn show_with_keymap(
         &self,
         ui: &mut Ui,
@@ -4249,7 +4280,11 @@ impl NativeEditor {
                                 document.metadata.read_only,
                             )
                         });
-                let minimap_layout = if let Some(dimensions) = minimap_dimensions {
+                let minimap_layout = if let (Some(dimensions), Some(minimap_rect), Some(colors)) = (
+                    minimap_dimensions,
+                    minimap_rect,
+                    presentation.options.minimap_colors,
+                ) {
                     let minimap_layout = input_state.minimap.layout(
                         &document,
                         dimensions,
@@ -4271,9 +4306,9 @@ impl NativeEditor {
                             display,
                             dimensions,
                             layout: &minimap_layout,
-                            rect: minimap_rect.unwrap(),
+                            rect: minimap_rect,
                             appearance,
-                            colors: presentation.options.minimap_colors.unwrap(),
+                            colors,
                             tokens,
                             semantic: semantic
                                 .as_ref()

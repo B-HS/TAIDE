@@ -1113,6 +1113,9 @@ impl BrowserEditor {
         ) else {
             return Ok(None);
         };
+        let presentation =
+            taide_native_ui::presentation::editor_presentation_with_colors(theme, settings)
+                .map_err(EditorBrowserError::Presentation)?;
         let mut editor = NativeEditor {
             appearance: taide_native_ui::presentation::editor_appearance(theme, settings)
                 .map_err(EditorBrowserError::Presentation)?,
@@ -1157,7 +1160,13 @@ impl BrowserEditor {
             },
         ));
         let output = editor
-            .show(ui, self.files.store_mut(), view, request_focus)
+            .show_presented_with_save(
+                ui,
+                self.files.store_mut(),
+                view,
+                request_focus,
+                &presentation,
+            )
             .map_err(EditorBrowserError::Editor)?;
         if output.changed {
             self.observe_dirty(document);
@@ -1201,6 +1210,9 @@ impl BrowserEditor {
         let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()) else {
             return Ok(None);
         };
+        let editor_presentation =
+            taide_native_ui::presentation::editor_presentation_with_colors(theme, settings)
+                .map_err(EditorBrowserError::Presentation)?;
         let appearance = taide_native_ui::presentation::editor_appearance(theme, settings);
         let banner = taide_native_ui::presentation::banner_appearance(theme)
             .map_err(EditorBrowserError::Presentation)?;
@@ -1242,6 +1254,7 @@ impl BrowserEditor {
                 key,
                 FileSurface {
                     editor: &editor,
+                    presentation: &editor_presentation,
                     locale,
                     banner: &banner,
                 },
