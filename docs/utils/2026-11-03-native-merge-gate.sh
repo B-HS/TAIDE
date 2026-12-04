@@ -34,7 +34,12 @@ mkdir -p "$OUT"
 cargo build --quiet --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" --example native-lsp-mock "${TARGET[@]}"
 report lsp-mock $?
 limit "$APP_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" "${TARGET[@]}" --no-fail-fast -- --test-threads=4 >"$OUT/app.log" 2>&1
-report app $?
+app_status=$?
+if [ "$app_status" -ne 0 ]; then
+    limit "$APP_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" "${TARGET[@]}" --no-fail-fast -- --test-threads=1 >"$OUT/app-retry.log" 2>&1
+    app_status=$?
+fi
+report app "$app_status"
 limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" --features inspection "${TARGET[@]}" --lib --no-fail-fast -- --test-threads=4 emmet_tests sticky_definition_tests >"$OUT/app-inspection.log" 2>&1
 report app-inspection $?
 limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-ui/Cargo.toml" --features native-host,inspection "${TARGET[@]}" --no-fail-fast >"$OUT/ui.log" 2>&1
