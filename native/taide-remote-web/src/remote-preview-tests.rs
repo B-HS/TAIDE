@@ -47,21 +47,16 @@ fn 미리보기_확장자는_원본_미리보기_목록만_허용한다() {
         ("A.HTML", PreviewKind::Html),
         ("a.pdf", PreviewKind::Pdf),
         ("A.PDF", PreviewKind::Pdf),
+        ("a.xlsx", PreviewKind::Spreadsheet),
+        ("a.xls", PreviewKind::Spreadsheet),
+        ("a.csv", PreviewKind::Spreadsheet),
+        ("A.XLSX", PreviewKind::Spreadsheet),
     ] {
         assert_eq!(preview_kind(path), Some(kind), "{path}");
         assert!(can_preview(path), "{path}");
         assert_eq!(mime_type(path), None, "{path}");
     }
-    for path in [
-        "a.txt",
-        "a.xlsx",
-        "a.pptx",
-        "a.hwp",
-        "a",
-        "a.",
-        ".png",
-        "dir.png/a",
-    ] {
+    for path in ["a.txt", "a.pptx", "a.hwp", "a", "a.", ".png", "dir.png/a"] {
         assert!(!can_preview(path), "{path}");
         assert_eq!(preview_kind(path), None, "{path}");
         assert_eq!(mime_type(path), None, "{path}");

@@ -8,6 +8,7 @@ use taide_model::error::AppError;
 use taide_model::locale::ResolvedLocale;
 use taide_native_ui::intents::preview::Intent;
 use taide_native_ui::presentation;
+use taide_native_ui::preview_spreadsheet::Workbook;
 use taide_native_ui::snapshot::ShellSnapshot;
 
 use crate::ResponsePayload;
@@ -34,6 +35,7 @@ const VIDEO_EXTENSIONS: [&str; 4] = ["mp4", "webm", "mov", "m4v"];
 const AUDIO_EXTENSIONS: [&str; 5] = ["mp3", "wav", "flac", "m4a", "ogg"];
 const HTML_EXTENSIONS: [&str; 2] = ["html", "htm"];
 const PDF_EXTENSION: &str = "pdf";
+const SPREADSHEET_EXTENSIONS: [&str; 3] = ["xlsx", "xls", "csv"];
 const FILE_ROUTE: &str = "/__taide/file";
 const HTML_PREVIEW_POLICY: &str =
     "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'";
@@ -43,6 +45,8 @@ const HEX_DIGITS: [u8; 16] = *b"0123456789ABCDEF";
 const MEDIA_PADDING: f32 = 16.0;
 const AUDIO_MAX_WIDTH: f32 = 448.0;
 const AUDIO_ICON_SIZE: f32 = 40.0;
+const GRID_VISIBLE_ROWS: usize = 100;
+const GRID_VISIBLE_COLUMNS: usize = 30;
 const AUDIO_ICON: &str = "<path d='M9 18V5l12-2v13'></path><circle cx='6' cy='18' r='3'></circle><circle cx='18' cy='16' r='3'></circle>";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +56,7 @@ pub(crate) enum PreviewKind {
     Audio,
     Html,
     Pdf,
+    Spreadsheet,
 }
 
 #[derive(Debug)]
@@ -73,6 +78,7 @@ enum Entry {
         bytes: usize,
     },
     Document(String),
+    Sheet(Workbook),
     Failed(Failure),
 }
 
@@ -142,6 +148,9 @@ pub(crate) fn preview_kind(path: &str) -> Option<PreviewKind> {
     }
     if extension == PDF_EXTENSION {
         return Some(PreviewKind::Pdf);
+    }
+    if SPREADSHEET_EXTENSIONS.contains(&extension.as_str()) {
+        return Some(PreviewKind::Spreadsheet);
     }
     None
 }
@@ -497,7 +506,10 @@ impl State {
         pass: u64,
     ) -> Option<Pending> {
         let kind = preview_kind(path)?;
-        if !matches!(kind, PreviewKind::Image | PreviewKind::Html) {
+        if !matches!(
+            kind,
+            PreviewKind::Image | PreviewKind::Html | PreviewKind::Spreadsheet
+        ) {
             return None;
         }
         let previous = self.seen.insert(path.into(), pass);
@@ -539,6 +551,14 @@ impl State {
                 let source = String::from_utf8_lossy(bytes);
                 let document = html_preview_document(&source, &preview_source_url(&pending.path));
                 self.entries.insert(pending.path, Entry::Document(document));
+                None
+            }
+            Ok(ResponsePayload::Binary(bytes)) if pending.kind == PreviewKind::Spreadsheet => {
+                let entry = match taide_native_ui::preview_spreadsheet::decode(bytes) {
+                    Ok(workbook) => Entry::Sheet(workbook),
+                    Err(error) => Entry::Failed(Failure::Decode(error.to_string())),
+                };
+                self.entries.insert(pending.path, entry);
                 None
             }
             Ok(ResponsePayload::Binary(bytes)) => Some(DecodeJob {
@@ -663,6 +683,13 @@ impl State {
         }
     }
 
+    pub(crate) fn sheet(&self, path: &str) -> Option<&Workbook> {
+        match self.entries.get(path) {
+            Some(Entry::Sheet(workbook)) => Some(workbook),
+            _ => None,
+        }
+    }
+
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
@@ -696,13 +723,32 @@ impl State {
                         file_name(path),
                     );
                 }
-                Some(Entry::Document(_)) | Some(Entry::Loading) | None => {
+                Some(Entry::Document(_)) | Some(Entry::Sheet(_)) | Some(Entry::Loading) | None => {
                     show_loading(ui, locale);
                 }
             },
             PreviewKind::Video => show_media(ui, path, key, kind, None, background),
             PreviewKind::Audio => show_media(ui, path, key, kind, None, background),
             PreviewKind::Pdf => show_media(ui, path, key, kind, None, background),
+            PreviewKind::Spreadsheet => match self.entries.get(path) {
+                Some(Entry::Sheet(workbook)) => {
+                    show_sheet(ui, path, workbook, locale, background);
+                }
+                Some(Entry::Failed(Failure::Decode(_))) => {
+                    ui.centered_and_justified(|ui| ui.label(file_name(path)));
+                }
+                Some(Entry::Failed(Failure::Read(_))) => {
+                    show_status(
+                        ui,
+                        &message(locale, "preview.notSupported"),
+                        file_name(path),
+                    );
+                }
+                Some(Entry::Document(_))
+                | Some(Entry::Ready { .. })
+                | Some(Entry::Loading)
+                | None => show_loading(ui, locale),
+            },
             PreviewKind::Html => match self.entries.get(path) {
                 Some(Entry::Document(document)) => {
                     show_media(ui, path, key, kind, Some(document), background);
@@ -717,7 +763,7 @@ impl State {
                         file_name(path),
                     );
                 }
-                Some(Entry::Ready { .. }) | Some(Entry::Loading) | None => {
+                Some(Entry::Ready { .. }) | Some(Entry::Sheet(_)) | Some(Entry::Loading) | None => {
                     show_loading(ui, locale);
                 }
             },
@@ -750,6 +796,42 @@ fn show_media(
         let _ = (key, kind, document);
         ui.centered_and_justified(|ui| ui.label(file_name(path)));
     }
+}
+
+fn show_sheet(
+    ui: &mut Ui,
+    path: &str,
+    workbook: &Workbook,
+    locale: Option<&ResolvedLocale>,
+    background: Color32,
+) {
+    let Some(sheet) = workbook.sheets.first() else {
+        show_status(
+            ui,
+            &message(locale, "preview.notSupported"),
+            file_name(path),
+        );
+        return;
+    };
+    let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+    ui.painter().rect_filled(rect, 0.0, background);
+    ui.push_id(("remote-spreadsheet", path), |ui| {
+        ui.label(&sheet.name);
+        egui::ScrollArea::both()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::Grid::new(("remote-spreadsheet-grid", path))
+                    .striped(true)
+                    .show(ui, |ui| {
+                        for row in sheet.rows.iter().take(GRID_VISIBLE_ROWS) {
+                            for cell in row.iter().take(GRID_VISIBLE_COLUMNS) {
+                                ui.label(cell.display());
+                            }
+                            ui.end_row();
+                        }
+                    });
+            });
+    });
 }
 
 pub(crate) fn finish_frame(context: &Context) {
@@ -845,7 +927,7 @@ mod media_overlay {
                 "{position}pointer-events:auto;border:0;background-color:{};",
                 color_text(colors.background)
             ),
-            PreviewKind::Image => position,
+            PreviewKind::Image | PreviewKind::Spreadsheet => position,
         }
     }
 
@@ -863,6 +945,7 @@ mod media_overlay {
         let node = document.create_element(tag).ok()?;
         let _ = node.set_attribute(OVERLAY_ATTRIBUTE, "entry");
         match kind {
+            PreviewKind::Spreadsheet => return None,
             PreviewKind::Video => {
                 let video = document.create_element("video").ok()?;
                 let _ = video.set_attribute("controls", "");
