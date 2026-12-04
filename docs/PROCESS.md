@@ -45,7 +45,7 @@
 ## 진행 중: gate-b4 (2026-12-04 시작, 기준 `b70895cc`)
 
 - [x] 지시문 `gate-b4.json`의 `base`를 `b70895cc`로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/gate-b4`(브랜치 `lane/gate-b4`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`, script/prompts 생성.
-- [ ] 구현 묶음 3개(latency-recorder, local-spans, fixtures-verdict)를 작업자 opus·xhigh로 순서대로 실행. latency-recorder 완료(10 perf·editor 494·terminal 82, clippy 2·fmt, B7·20 gates·QA 7), local-spans는 Anthropic 크레딧 소진으로 이전 시도가 실패해 task `gate-b4-local-spans-glm`, session `ses_dc1d2b1d9ffecByap4x4fBX0tF`(GLM-5.4 max)로 새로 시작(2026-12-04).
+- [ ] 구현 묶음 3개(latency-recorder, local-spans, fixtures-verdict)를 작업자 opus·xhigh로 순서대로 실행. latency-recorder 완료(10 perf·editor 494·terminal 82, clippy 2·fmt, B7·20 gates·QA 7), local-spans 완료(6 tests·fmt·clippy·check, 31-B4 partial; 작업자 중단 뒤 메인 보완), fixtures-verdict는 DS4.1로 실행 예정.
 - [ ] 리뷰(sonnet·xhigh)와 필요 시 수정.
 - [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → `gate-1204d` → 푸시 → 회수 → 문서 갱신.
 
