@@ -40,3 +40,9 @@ native job의 게이트 로그 아티팩트(`native-gate-logs`)에서 실패는 
 
 - 보강된 게이트로 CI native job이 통과하는지 확인합니다.
 - frontend job의 `app.showPerfSnapshot` 실패는 native 범위 밖 TS 검사이며, 배치 33에서 TS 제거와 함께 정리합니다.
+
+## 6. 최종 병합 뒤 실행(run 47336693151, `a10b5c6f`)
+
+- frontend: failure. `src/shared/lib/command-catalog.test.ts`의 `DEFAULT_COMMANDS` 기대 1건(TS 시절 검사). native 범위 밖입니다.
+- rust: success.
+- native: `Native merge gate` 진행 중(2026-12-04 13:17 UTC 기준). 같은 코드의 로컬 `gate-1204j`는 23단계 모두 0으로 통과했습니다. 앱 검사 부하 플레이는 게이트의 1회 재시도(`be5321d8`)가 흡수합니다.
