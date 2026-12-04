@@ -1,4 +1,4 @@
-use egui::{Color32, Context, Rect, Ui};
+use egui::{Color32, Context, Id, Rect, Ui};
 use serde_json::{Value, json};
 use taide_model::agent::DetectedAgent;
 use taide_model::error::AppError;
@@ -7,8 +7,12 @@ use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
 use taide_model::system::{SystemUsage, SystemUsageProcess};
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
+use taide_native_ui::explorer::PaintIcon;
+use taide_native_ui::icons::glyphs::{Glyph, Icons as GlyphIcons};
+use taide_native_ui::navigation_icons::{Icon, Icons as NavIcons};
 use taide_native_ui::presentation;
 use taide_native_ui::project_rail::{agent_status_label_key, top_priority_agent};
+use taide_native_ui::search_panel;
 use taide_native_ui::shell::{ExplorerMount, ShellColors, ShellSurfaces, WelcomeContent};
 use taide_native_ui::snapshot::ShellSnapshot;
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
@@ -16,6 +20,7 @@ use taide_native_ui::surfaces::explorer_search::ExplorerSearchSurfaces;
 use taide_native_ui::surfaces::git::GitSurfaces;
 use taide_native_ui::surfaces::preview::PreviewSurfaces;
 use taide_native_ui::surfaces::terminal_agent::TerminalAgentSurfaces;
+use taide_native_ui::symbol_sidebar::View;
 use taide_native_ui::system_usage_view::show_prepared_status;
 
 use crate::InvokeError;
@@ -473,6 +478,37 @@ impl EditorSurfaces for RemoteSurfaces<'_> {
     fn tab_icon(&mut self, _: &Ui, _: Rect, _: &Tab, _: Option<Color32>, _: Color32) {}
 }
 
+struct SearchIcons<'a> {
+    glyphs: &'a mut GlyphIcons,
+    nav: &'a mut NavIcons,
+}
+
+impl PaintIcon<Glyph> for SearchIcons<'_> {
+    fn paint(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        icon: Glyph,
+        color: Color32,
+        angle: f32,
+    ) -> taide_model::error::AppResult<()> {
+        self.glyphs.paint(ui, rect, icon, color, angle)
+    }
+}
+
+impl PaintIcon<Icon> for SearchIcons<'_> {
+    fn paint(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        icon: Icon,
+        color: Color32,
+        angle: f32,
+    ) -> taide_model::error::AppResult<()> {
+        self.nav.paint(ui, rect, icon, color, angle)
+    }
+}
+
 impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
     type Explorer = ExplorerFrame;
 
@@ -496,6 +532,94 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
         let Some(slot) = frame.slot.as_mut() else {
             return;
         };
+        let Some(locale) = self.strings.locale() else {
+            return;
+        };
+        let Some(symbol_appearance) = slot.symbol_appearance.as_ref() else {
+            return;
+        };
+        let Some(nav_icons) = slot.nav_icons.as_mut() else {
+            return;
+        };
+        let _ = slot.sidebar.switch(
+            ui,
+            Id::new(("remote-sidebar", project, &slot.mount)),
+            locale,
+            symbol_appearance,
+            nav_icons,
+        );
+        if slot.sidebar.view == View::Search {
+            let Some(appearance) = slot.appearance.as_ref() else {
+                return;
+            };
+            let Some(icons) = slot.icons.as_mut() else {
+                return;
+            };
+            let panel = slot.search.get_or_insert_with(|| {
+                search_panel::Panel::new(taide_native_ui::search_stream::Session {
+                    owner: "remote".into(),
+                    id: format!("search-panel-{}", slot.mount),
+                })
+            });
+            let mut search_icons = SearchIcons {
+                glyphs: icons,
+                nav: slot.nav_icons.as_mut().expect("navigation icons"),
+            };
+            let inputs = search_panel::Inputs {
+                request: slot.search_request.as_ref(),
+                nonce: slot.search_nonce,
+                settings: search_panel::Settings {
+                    is_live: false,
+                    debounce_ms: 0,
+                },
+                history: &[],
+                streams: &frame.streams,
+                appearance,
+                locale,
+            };
+            if let Ok(output) = panel.show(
+                ui,
+                Id::new(("remote-search", project, &slot.mount)),
+                inputs,
+                &mut search_icons,
+            ) {
+                if let Some(run) = output.run {
+                    frame.push(Request::SearchRun {
+                        project: project.clone(),
+                        run,
+                    });
+                }
+                if let Some(open) = output.open {
+                    let title = open
+                        .path
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(open.path.as_str())
+                        .to_owned();
+                    frame.push(Request::SearchOpen {
+                        project: project.clone(),
+                        path: open.path,
+                        title,
+                    });
+                }
+                if let Some(replace) = output.replace {
+                    frame.push(Request::SearchReplace {
+                        project: project.clone(),
+                        replace,
+                    });
+                }
+                if let Some(query) = output.open_editor {
+                    frame.push(Request::SearchEditor {
+                        project: project.clone(),
+                        query,
+                    });
+                }
+            }
+            return;
+        }
+        if slot.sidebar.view != View::Files {
+            return;
+        }
         let Some(page) = slot.page.as_ref() else {
             return;
         };
@@ -503,9 +627,6 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
             return;
         };
         let Some(icons) = slot.icons.as_mut() else {
-            return;
-        };
-        let Some(locale) = self.strings.locale() else {
             return;
         };
         let output = slot.explorer.show_with_icons(
@@ -606,6 +727,30 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
                 Request::Delete { request, .. } => {
                     if let Some(ui) = self.actions.explorer_ui() {
                         ui.request_delete(request);
+                    }
+                }
+                Request::SearchRun { project, run } => {
+                    let Some(channel) = self
+                        .actions
+                        .explorer_ui()
+                        .map(|ui| ui.open_search_channel(run.session.clone(), run.generation))
+                    else {
+                        return;
+                    };
+                    let call = crate::shell::Call {
+                        command: "search_run",
+                        args: json!({
+                            "projectId": project,
+                            "owner": run.session.owner,
+                            "sessionId": run.session.id,
+                            "query": run.query,
+                            "onMatch": format!("__CHANNEL__:{channel}"),
+                        }),
+                    };
+                    if self.actions.invoke(call.command, call.args).is_err()
+                        && let Some(ui) = self.actions.explorer_ui()
+                    {
+                        ui.channel_end(channel);
                     }
                 }
                 Request::Open {
