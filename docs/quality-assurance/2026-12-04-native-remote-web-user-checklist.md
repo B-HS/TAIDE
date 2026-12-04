@@ -22,7 +22,7 @@
 | --- | --- | --- | --- | --- |
 | U-E1 | 트리 펼침·접기·선택·새로고침·reveal | `tree_*` 명령이 동작하고 fs 변경이 반영됨 | E1, `2026-12-04-native-lane-rw-explorer-search-e1.md` | 미실행 |
 | U-E2 | 새 파일·폴더, 이름 변경, 삭제 확인, 복사·붙여넣기 | 파일이 실제로 바뀌고 layout path change가 적용됨. 삭제는 확인 대화상자 | E2, `…-e2.md` | 미실행 |
-| U-E3 | 검색 패널 열기, 검색·바꾸기·취소 | 결과·바꾸기·취소가 동작하고 검색 중 UI가 멈추지 않음 | E3, `…-e3.md` | 미실행 |
+| U-E3 | 검색 패널 열기, 검색·바꾸기·취소 | `search_run` 채널 결과·바꾸기·취소가 동작하고 검색 중 UI가 멈추지 않음 | E3, `…-e3.md` | 미실행 |
 | U-E4 | 퀵 오픈(`search_list_files`)·보조 검색 | 파일 목록과 보조 창 검색이 동작 | E3 잔여 | 미실행 |
 | U-E5 | Git 장식·심볼 아웃라인 | 파일 색·배지와 아웃라인이 실제 Git/심볼과 일치 | E1/E3 partial | 미실행 |
 
@@ -34,15 +34,15 @@
 | U-D2 | untitled 생성·표시·미러 500ms·view state·prune | 탭 내용이 보이고 끊겨도 초안이 복원됨 | D2 | 미실행 |
 | U-D3 | Rust/TS 파일 구문 강조 | 토큰 색이 데스크톱과 같고 플러그인 문법은 미지원 | D3 | 미실행 |
 | U-D4 | LSP 진단·didChange·정의 이동·완성 | 편집 뒤 진단이 갱신되고 F12/⌘클릭·완성 후보가 동작 | D4, `…-d4.md` | 미실행 |
-| U-D5 | AI ghost·Tab 수락·Escape 취소 | ghost가 뜨고 늦은 응답은 무시됨. 인라인 편집은 아직 없음 | D5, `…-d5.md` | 미실행 |
+| U-D5 | AI ghost·Tab 수락·Escape 취소, Cmd/Ctrl+I 인라인 편집 | ghost·수락·취소가 동작하고 인라인 편집은 loading·preview·수락/취소가 됨. 늦은 응답은 무시 | D5, `…-d5.md` | 미실행 |
 | U-D6 | IME 입력 | 한글·일본어 조합이 깨지지 않음 | D1/D5 | 미실행 |
 
 ## 4. Git
 
 | # | 조작 | 기대 결과 | 근거 | 결과 |
 | --- | --- | --- | --- | --- |
-| U-F1 | 변경 목록·스테이징·커밋·브랜치·stash·pull | 명령이 실제 Git에 반영되고 branch 표시가 갱신됨 | F1, `2026-12-04-native-lane-rw-git-f1.md` | 미실행 |
-| U-F2 | 그래프·기록·diff·hunk stage·revert·tag | 그래프·diff가 보이고 hunk stage/revert/tag가 동작 | F2, `…-f2.md` | 미실행 |
+| U-F1 | 변경 목록·스테이징(선택 줄 포함)·커밋·브랜치·stash·pull | 명령이 실제 Git에 반영되고 branch 표시가 갱신됨 | F1/F2C, `…-f1.md`·`…-f2.md` | 미실행 |
+| U-F2 | 그래프·기록·diff·hunk stage·revert·tag·커밋 diff·AI 커밋 메시지 | 그래프·diff가 보이고 hunk stage/revert/tag·커밋 파일 diff·AI 메시지가 동작 | F2, `…-f2.md` | 미실행 |
 | U-F3 | 충돌·blame·Claude diff·AI 커밋 메시지 | 원본과 같은 화면·동작. 일부는 F2 잔여 | F2 잔여 | 미실행 |
 
 ## 5. 미리보기
@@ -61,7 +61,7 @@
 | --- | --- | --- | --- | --- |
 | U-G1 | 터미널 탭 생성·입력·크기 변경·닫기 | 셸이 뜨고 입력·resize·종료가 동작 | G2, `2026-12-04-native-lane-rw-terminal-agent-g2.md` | 미실행 |
 | U-G2 | 재연결·attach 실패·spawn 중 닫기 | 재부착되고 실패가 반복되지 않으며 고아 셸이 없음 | G2/G2 수정 | 미실행 |
-| U-G3 | 에이전트 배지·hook·detect_tasks·IDE 요청 | 배지·상태가 갱신되고 hook/작업 감지가 동작 | G3, `…-g3.md` | 미실행 |
+| U-G3 | 에이전트 배지·hook 설치/해제·detect_tasks·IDE diff/save | 배지·작업 목록이 갱신되고 hook·IDE diff/save 요청이 동작 | G3, `…-g3.md` | 미실행 |
 | U-G4 | 링크 해석·선택·스크롤 | 터미널 링크·선택·스크롤이 동작 | G2 잔여 | 미실행 |
 
 ## 7. 설정
