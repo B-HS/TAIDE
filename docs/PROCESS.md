@@ -70,7 +70,9 @@
 
 - [x] `rw-shell`·`rw-git`·`rw-settings` worktree·target·script/prompts 준비, JSON base `37ee3af4`.
 - [x] C1(프로젝트·그룹·슬롯) 완료: 구현 `a680a494`(19개 명령·그룹/표시 대화상자·슬롯·닫기·분할·system usage, `RemoteState`를 `Contents`에 두어 대화상자 상태 유지), QA·기능표·영역 문서 `4fc13770`. host 62·fmt·wasm check 통과. 브라우저 실기와 원본과 다른 대화상자 닫힘 시점은 QA 비차단.
-- [ ] C2(환영·경로로 열기·닫기 확인) 진행 중. UI 모듈 이동·remote 배선은 됐고, 앱 lib 테스트가 이동한 dialog 테스트의 `super::*` 의존으로 깨져 테스트를 UI 모듈로 옮기는 수정 중(session `ses_dc12c927dffePX7PICTuUo29VW`). 메인이 `RECENT_MENU_LIMIT` re-export와 remote close의 Cancel/Save 안전 처리(취소/오류 toast·탭 유지)를 고쳤습니다.
+- [x] C2(환영·경로로 열기·닫기 확인) 완료·커밋 `3a831150`: `welcome`·`open-path-dialog`·`close-dialog`·`tab-close-batch`를 UI로 옮기고 앱은 shim, remote 배선·환영 탭·경로 dialog·단일/여러 탭 닫기. UI lib 391(기존 389+이동 2), 앱 welcome 10·close 11·tab_close 2, remote-web 62, wasm, fmt 통과. 원격 close Save는 저장 파이프라인 부재로 오류 toast·탭 유지, Cancel은 취소(원본과 다름, partial). UI snippet 통합 5건은 node_modules 부재로 lane 제외.
+- [ ] C3(상태바·시스템 사용량·zen) 실행 중. session `ses_dc12c927dffePX7PICTuUo29VW`.
+- [ ] C4(팔레트·키맵) 남음.
 - [ ] F1(Git 패널) 진행 중. `git-scm-model.rs` `c4dc8bda`, `git-commit.rs` `f8f03de8`(각 UI 389·앱 Git 144 통과, 테스트 파일 import는 cargo fmt로 원복). 다음 `git-branch.rs` 실행 중(session `ses_dc12bd6e1ffenWDwRqUdNj2BF0`).
 - [x] H1(원격 설정) 완료: 구현 `56157cf5`(HOSTED 5섹션·Performance 숨김·Sections IPC·거부 toast), QA·기능표·영역 문서 `1d3a69ef`. host 60(57+3)·fmt·wasm 통과. 브라우저 실기·재연결 재조회·LSP 진행 이벤트·시각/클립보드 차이는 QA 비차단, `remote-settings-1` partial.
 - [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
