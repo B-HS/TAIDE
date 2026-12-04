@@ -51,12 +51,15 @@ fn 미리보기_확장자는_원본_미리보기_목록만_허용한다() {
         ("a.xls", PreviewKind::Spreadsheet),
         ("a.csv", PreviewKind::Spreadsheet),
         ("A.XLSX", PreviewKind::Spreadsheet),
+        ("a.pptx", PreviewKind::Presentation),
+        ("A.PPTX", PreviewKind::Presentation),
+        ("a.odp", PreviewKind::Presentation),
     ] {
         assert_eq!(preview_kind(path), Some(kind), "{path}");
         assert!(can_preview(path), "{path}");
         assert_eq!(mime_type(path), None, "{path}");
     }
-    for path in ["a.txt", "a.pptx", "a.hwp", "a", "a.", ".png", "dir.png/a"] {
+    for path in ["a.txt", "a.hwp", "a", "a.", ".png", "dir.png/a"] {
         assert!(!can_preview(path), "{path}");
         assert_eq!(preview_kind(path), None, "{path}");
         assert_eq!(mime_type(path), None, "{path}");
@@ -319,6 +322,24 @@ fn html_미리보기_문서는_utf8_bom을_doctype_앞에서_제거한다() {
     assert!(document.starts_with("<!doctype html>"), "{document}");
     assert!(!document.contains('\u{feff}'), "{document}");
     assert_eq!(document.matches("<!doctype").count(), 1, "{document}");
+}
+
+#[test]
+fn 발표_미리보기는_raw요청을_디코드한다() {
+    let mut state = State::default();
+    let context = Context::default();
+    let pending = state.begin("dir/a.pptx", &context).expect("request");
+    state.sent(pending, 13);
+    assert!(
+        state
+            .response(13, &Ok(ResponsePayload::Binary(vec![0])))
+            .is_none()
+    );
+    assert!(matches!(
+        state.failure("dir/a.pptx"),
+        Some(Failure::Decode(_))
+    ));
+    assert!(state.presentation("dir/a.pptx").is_none());
 }
 
 #[test]

@@ -8,6 +8,7 @@ use taide_model::error::AppError;
 use taide_model::locale::ResolvedLocale;
 use taide_native_ui::intents::preview::Intent;
 use taide_native_ui::presentation;
+use taide_native_ui::preview_presentation::Outline;
 use taide_native_ui::preview_spreadsheet::Workbook;
 use taide_native_ui::snapshot::ShellSnapshot;
 
@@ -36,6 +37,7 @@ const AUDIO_EXTENSIONS: [&str; 5] = ["mp3", "wav", "flac", "m4a", "ogg"];
 const HTML_EXTENSIONS: [&str; 2] = ["html", "htm"];
 const PDF_EXTENSION: &str = "pdf";
 const SPREADSHEET_EXTENSIONS: [&str; 3] = ["xlsx", "xls", "csv"];
+const PRESENTATION_EXTENSIONS: [&str; 2] = ["pptx", "odp"];
 const FILE_ROUTE: &str = "/__taide/file";
 const HTML_PREVIEW_POLICY: &str =
     "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'";
@@ -47,6 +49,8 @@ const AUDIO_MAX_WIDTH: f32 = 448.0;
 const AUDIO_ICON_SIZE: f32 = 40.0;
 const GRID_VISIBLE_ROWS: usize = 100;
 const GRID_VISIBLE_COLUMNS: usize = 30;
+const VISIBLE_SLIDES: usize = 200;
+const SLIDE_PLACEHOLDER_HEIGHT: f32 = 120.0;
 const AUDIO_ICON: &str = "<path d='M9 18V5l12-2v13'></path><circle cx='6' cy='18' r='3'></circle><circle cx='18' cy='16' r='3'></circle>";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +61,7 @@ pub(crate) enum PreviewKind {
     Html,
     Pdf,
     Spreadsheet,
+    Presentation,
 }
 
 #[derive(Debug)]
@@ -79,6 +84,7 @@ enum Entry {
     },
     Document(String),
     Sheet(Workbook),
+    Presentation(Outline),
     Failed(Failure),
 }
 
@@ -151,6 +157,9 @@ pub(crate) fn preview_kind(path: &str) -> Option<PreviewKind> {
     }
     if SPREADSHEET_EXTENSIONS.contains(&extension.as_str()) {
         return Some(PreviewKind::Spreadsheet);
+    }
+    if PRESENTATION_EXTENSIONS.contains(&extension.as_str()) {
+        return Some(PreviewKind::Presentation);
     }
     None
 }
@@ -508,7 +517,10 @@ impl State {
         let kind = preview_kind(path)?;
         if !matches!(
             kind,
-            PreviewKind::Image | PreviewKind::Html | PreviewKind::Spreadsheet
+            PreviewKind::Image
+                | PreviewKind::Html
+                | PreviewKind::Spreadsheet
+                | PreviewKind::Presentation
         ) {
             return None;
         }
@@ -556,6 +568,14 @@ impl State {
             Ok(ResponsePayload::Binary(bytes)) if pending.kind == PreviewKind::Spreadsheet => {
                 let entry = match taide_native_ui::preview_spreadsheet::decode(bytes) {
                     Ok(workbook) => Entry::Sheet(workbook),
+                    Err(error) => Entry::Failed(Failure::Decode(error.to_string())),
+                };
+                self.entries.insert(pending.path, entry);
+                None
+            }
+            Ok(ResponsePayload::Binary(bytes)) if pending.kind == PreviewKind::Presentation => {
+                let entry = match taide_native_ui::preview_presentation::decode(bytes) {
+                    Ok(outline) => Entry::Presentation(outline),
                     Err(error) => Entry::Failed(Failure::Decode(error.to_string())),
                 };
                 self.entries.insert(pending.path, entry);
@@ -690,6 +710,13 @@ impl State {
         }
     }
 
+    pub(crate) fn presentation(&self, path: &str) -> Option<&Outline> {
+        match self.entries.get(path) {
+            Some(Entry::Presentation(outline)) => Some(outline),
+            _ => None,
+        }
+    }
+
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
@@ -723,7 +750,11 @@ impl State {
                         file_name(path),
                     );
                 }
-                Some(Entry::Document(_)) | Some(Entry::Sheet(_)) | Some(Entry::Loading) | None => {
+                Some(Entry::Document(_))
+                | Some(Entry::Sheet(_))
+                | Some(Entry::Presentation(_))
+                | Some(Entry::Loading)
+                | None => {
                     show_loading(ui, locale);
                 }
             },
@@ -745,6 +776,27 @@ impl State {
                     );
                 }
                 Some(Entry::Document(_))
+                | Some(Entry::Presentation(_))
+                | Some(Entry::Ready { .. })
+                | Some(Entry::Loading)
+                | None => show_loading(ui, locale),
+            },
+            PreviewKind::Presentation => match self.entries.get(path) {
+                Some(Entry::Presentation(outline)) => {
+                    show_slides(ui, path, outline, locale, background);
+                }
+                Some(Entry::Failed(Failure::Decode(_))) => {
+                    ui.centered_and_justified(|ui| ui.label(file_name(path)));
+                }
+                Some(Entry::Failed(Failure::Read(_))) => {
+                    show_status(
+                        ui,
+                        &message(locale, "preview.notSupported"),
+                        file_name(path),
+                    );
+                }
+                Some(Entry::Document(_))
+                | Some(Entry::Sheet(_))
                 | Some(Entry::Ready { .. })
                 | Some(Entry::Loading)
                 | None => show_loading(ui, locale),
@@ -763,7 +815,11 @@ impl State {
                         file_name(path),
                     );
                 }
-                Some(Entry::Ready { .. }) | Some(Entry::Sheet(_)) | Some(Entry::Loading) | None => {
+                Some(Entry::Ready { .. })
+                | Some(Entry::Sheet(_))
+                | Some(Entry::Presentation(_))
+                | Some(Entry::Loading)
+                | None => {
                     show_loading(ui, locale);
                 }
             },
@@ -832,6 +888,44 @@ fn show_sheet(
                     });
             });
     });
+}
+
+fn show_slides(
+    ui: &mut Ui,
+    path: &str,
+    outline: &Outline,
+    locale: Option<&ResolvedLocale>,
+    background: Color32,
+) {
+    if outline.slides.is_empty() {
+        show_status(
+            ui,
+            &message(locale, "preview.notSupported"),
+            file_name(path),
+        );
+        return;
+    }
+    let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+    ui.painter().rect_filled(rect, 0.0, background);
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for slide in outline.slides.iter().take(VISIBLE_SLIDES) {
+                ui.push_id(("remote-slide", path, slide.index), |ui| {
+                    ui.label(slide.index.to_string());
+                    let (placeholder, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width().min(320.0), SLIDE_PLACEHOLDER_HEIGHT),
+                        egui::Sense::hover(),
+                    );
+                    ui.painter()
+                        .rect_filled(placeholder, 4.0, ui.visuals().faint_bg_color);
+                    for paragraph in &slide.paragraphs {
+                        ui.label(paragraph);
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        });
 }
 
 pub(crate) fn finish_frame(context: &Context) {
@@ -927,7 +1021,7 @@ mod media_overlay {
                 "{position}pointer-events:auto;border:0;background-color:{};",
                 color_text(colors.background)
             ),
-            PreviewKind::Image | PreviewKind::Spreadsheet => position,
+            PreviewKind::Image | PreviewKind::Spreadsheet | PreviewKind::Presentation => position,
         }
     }
 
@@ -1006,6 +1100,7 @@ mod media_overlay {
                 let _ = node.set_attribute("title", file_name(path));
             }
             PreviewKind::Image => return None,
+            PreviewKind::Presentation => return None,
         }
         Some(node)
     }

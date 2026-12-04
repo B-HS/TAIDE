@@ -141,6 +141,7 @@ pub mod lucide_icons;
 pub mod modal;
 pub mod presentation;
 pub mod preview;
+pub mod preview_presentation;
 pub mod preview_spreadsheet;
 pub mod preview_spreadsheet_biff;
 pub mod preview_spreadsheet_csv;
