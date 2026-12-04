@@ -27,7 +27,7 @@ use crate::mirror_writes::{
     MirrorWrites,
 };
 use crate::mirrors::{MirrorState, UntitledMirror, is_within_root};
-use crate::remote_editor::HighlightedDocument;
+use crate::remote_editor::{AiState, HighlightedDocument};
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
 const FORBIDDEN_TOAST_COMMANDS: [&str; 3] = [
@@ -74,6 +74,7 @@ pub struct BrowserEditor {
     pruned_mirror_projects: BTreeSet<ProjectId>,
     untitled_writes: BTreeMap<u32, (ProjectId, TabId, String, u64)>,
     token_cache: HashMap<TabId, TokenSlot>,
+    ai: AiState,
 }
 
 struct TokenSlot {
@@ -135,6 +136,7 @@ impl BrowserEditor {
             pruned_mirror_projects: BTreeSet::new(),
             untitled_writes: BTreeMap::new(),
             token_cache: HashMap::new(),
+            ai: AiState::default(),
         })
     }
 
@@ -999,6 +1001,26 @@ impl BrowserEditor {
         );
     }
 
+    fn flush_ai_calls(&mut self) {
+        for call in self.ai.take_calls() {
+            match self.workbench.invoke(call.command, call.args) {
+                Ok(seq) => {
+                    if let Some(request_id) = call.request_id {
+                        self.ai.sent(&request_id, seq);
+                    }
+                }
+                Err(error) => {
+                    if call.command != "ai_request_cancel" {
+                        self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
+                            "{} failed: {error:?}",
+                            call.command
+                        ))));
+                    }
+                }
+            }
+        }
+    }
+
     fn persist_view_state(&mut self, tab: &TabId, view: ViewId) {
         let Some(saved) = self.files.view_state_json(view) else {
             return;
@@ -1412,10 +1434,17 @@ impl BrowserEditor {
             .token_cache
             .get(&key.tab)
             .and_then(|slot| slot.highlighted.as_ref());
-        let presentation = self.workbench.presentation();
-        let Some(locale) = presentation.locale() else {
+        let locale = self.workbench.presentation().locale().cloned();
+        let Some(locale) = locale else {
             return Ok(None);
         };
+        self.ai.set_context(ui.ctx());
+        self.ai.configure(
+            settings.ai_auto_tab_enabled,
+            settings.ai_provider.clone(),
+            settings.ai_model.clone(),
+            Some(locale.clone()),
+        );
         self.files
             .show_surface(
                 ui,
@@ -1424,7 +1453,8 @@ impl BrowserEditor {
                     editor: &editor,
                     presentation: &editor_presentation,
                     tokens,
-                    locale,
+                    completion: Some(&mut self.ai),
+                    locale: &locale,
                     banner: &banner,
                 },
                 request_focus,
@@ -1579,6 +1609,9 @@ impl BrowserEditor {
                         }
                         continue;
                     }
+                    if self.ai.response(*seq, result, self.files.store()) {
+                        continue;
+                    }
                     if self
                         .app_files
                         .response(*seq, result, self.files.store_mut())
@@ -1695,6 +1728,7 @@ impl BrowserEditor {
             }
         }
         self.arm_mirror_timer();
+        self.flush_ai_calls();
         events
     }
 
@@ -1809,15 +1843,15 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                 {
                     self.report_tab_error(EditorBrowserError::Editor(error));
                 }
-                let Some(settings) = self.workbench.shell().state().settings() else {
+                let Some(settings) = self.workbench.shell().state().settings().cloned() else {
                     return false;
                 };
-                let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()) else {
+                let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()).cloned() else {
                     return false;
                 };
                 let presentation =
                     match taide_native_ui::presentation::editor_presentation_with_colors(
-                        theme, settings,
+                        &theme, &settings,
                     ) {
                         Ok(presentation) => presentation,
                         Err(error) => {
@@ -1826,7 +1860,7 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                         }
                     };
                 let appearance =
-                    match taide_native_ui::presentation::editor_appearance(theme, settings) {
+                    match taide_native_ui::presentation::editor_appearance(&theme, &settings) {
                         Ok(appearance) => appearance,
                         Err(error) => {
                             self.report_tab_error(EditorBrowserError::Presentation(error));
@@ -1850,12 +1884,21 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                         insert_spaces: settings.editor_insert_spaces,
                     },
                 ));
-                let output = match editor.show_presented_with_save(
+                self.ai.set_context(ui.ctx());
+                self.ai.configure(
+                    settings.ai_auto_tab_enabled,
+                    settings.ai_provider.clone(),
+                    settings.ai_model.clone(),
+                    self.workbench.presentation().locale().cloned(),
+                );
+                let output = match editor.show_tokenized_with_save_and_completion(
                     ui,
                     self.files.store_mut(),
                     view,
                     false,
                     &presentation,
+                    |_| None,
+                    &mut self.ai,
                 ) {
                     Ok(output) => output,
                     Err(error) => {

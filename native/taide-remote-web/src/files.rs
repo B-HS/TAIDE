@@ -85,6 +85,7 @@ pub struct FileSurface<'a> {
     pub editor: &'a NativeEditor,
     pub presentation: &'a EditorPresentation,
     pub tokens: Option<&'a HighlightedDocument>,
+    pub completion: Option<&'a mut dyn taide_native_ui::editor_completion::Provider>,
     pub locale: &'a ResolvedLocale,
     pub banner: &'a BannerAppearance,
 }
@@ -831,6 +832,7 @@ impl FileViews {
         editor: &NativeEditor,
         presentation: &EditorPresentation,
         tokens: Option<&HighlightedDocument>,
+        completion: Option<&mut dyn taide_native_ui::editor_completion::Provider>,
         key: &ViewKey,
         request_focus: bool,
     ) -> Result<Option<EditorOutput>, FileFailure> {
@@ -848,22 +850,34 @@ impl FileViews {
             .views()
             .find(key)
             .ok_or(FileFailure::Editor(EditorError::NotFound))?;
-        let output = match tokens {
-            Some(tokens) => editor.show_tokenized_with_save(
+        let output = if let Some(completion) = completion {
+            editor.show_tokenized_with_save_and_completion(
                 ui,
                 &mut self.store,
                 view,
                 request_focus,
                 presentation,
-                |_| Some(tokens.frame()),
-            ),
-            None => editor.show_presented_with_save(
-                ui,
-                &mut self.store,
-                view,
-                request_focus,
-                presentation,
-            ),
+                |_| tokens.map(|tokens| tokens.frame()),
+                completion,
+            )
+        } else {
+            match tokens {
+                Some(tokens) => editor.show_tokenized_with_save(
+                    ui,
+                    &mut self.store,
+                    view,
+                    request_focus,
+                    presentation,
+                    |_| Some(tokens.frame()),
+                ),
+                None => editor.show_presented_with_save(
+                    ui,
+                    &mut self.store,
+                    view,
+                    request_focus,
+                    presentation,
+                ),
+            }
         }
         .map_err(FileFailure::Editor)?;
         if output.changed {
@@ -989,6 +1003,7 @@ impl FileViews {
                     surface.editor,
                     surface.presentation,
                     surface.tokens,
+                    surface.completion,
                     key,
                     request_focus,
                 )?,
