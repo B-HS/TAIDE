@@ -77,6 +77,8 @@ pub struct State {
     ide_status: Option<IdeStatus>,
     ide_events: Vec<(String, Value)>,
     terminal_events: Vec<(String, Value)>,
+    diff_requests: Vec<DiffRequest>,
+    save_requests: Vec<SaveRequest>,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +92,30 @@ struct AgentStateEvent {
 #[serde(rename_all = "camelCase")]
 struct IdeStatusEvent {
     status: IdeStatus,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffRequest {
+    pub request_id: String,
+    pub project_id: ProjectId,
+    pub old_path: String,
+    pub new_path: String,
+    pub new_contents: String,
+    pub tab_name: String,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveRequest {
+    pub request_id: String,
+    pub project_id: ProjectId,
+    pub path: String,
+}
+
+pub enum IdeOpen {
+    Diff { project: ProjectId, path: String },
+    Save { project: ProjectId, path: String },
 }
 
 const EVENT_RING: usize = 16;
@@ -434,9 +460,9 @@ impl State {
         true
     }
 
-    pub fn event(&mut self, name: &str, payload: &str) {
+    pub fn event(&mut self, name: &str, payload: &str) -> Option<IdeOpen> {
         let Ok(value) = serde_json::from_str::<Value>(payload) else {
-            return;
+            return None;
         };
         match name {
             "agent:state-changed" => {
@@ -449,7 +475,29 @@ impl State {
                     self.ide_status = Some(event.status);
                 }
             }
-            "ide:diff-requested" | "ide:save-requested" | "ide:close-tab-requested" => {
+            "ide:diff-requested" => {
+                if let Ok(request) = serde_json::from_value::<DiffRequest>(value.clone()) {
+                    let open = IdeOpen::Diff {
+                        project: request.project_id.clone(),
+                        path: request.new_path.clone(),
+                    };
+                    self.diff_requests.push(request);
+                    return Some(open);
+                }
+                push_event(&mut self.ide_events, name, value);
+            }
+            "ide:save-requested" => {
+                if let Ok(request) = serde_json::from_value::<SaveRequest>(value.clone()) {
+                    let open = IdeOpen::Save {
+                        project: request.project_id.clone(),
+                        path: request.path.clone(),
+                    };
+                    self.save_requests.push(request);
+                    return Some(open);
+                }
+                push_event(&mut self.ide_events, name, value);
+            }
+            "ide:close-tab-requested" => {
                 push_event(&mut self.ide_events, name, value);
             }
             "terminal:spawned"
@@ -460,6 +508,7 @@ impl State {
             }
             _ => {}
         }
+        None
     }
 
     pub fn agents(&self, project: &ProjectId) -> Vec<DetectedAgent> {
@@ -480,6 +529,41 @@ impl State {
 
     pub fn terminal_events(&self) -> &[(String, Value)] {
         &self.terminal_events
+    }
+
+    pub fn diff_request_for(&self, path: &str) -> Option<&DiffRequest> {
+        self.diff_requests
+            .iter()
+            .find(|request| request.new_path == path)
+    }
+
+    pub fn save_request_for(&self, path: &str) -> Option<&SaveRequest> {
+        self.save_requests
+            .iter()
+            .find(|request| request.path == path)
+    }
+
+    pub fn answer_diff(
+        &mut self,
+        ports: &mut impl Ports,
+        request_id: &str,
+        saved: bool,
+        content: Option<&str>,
+    ) {
+        self.diff_requests
+            .retain(|request| request.request_id != request_id);
+        let outcome = if saved {
+            IdeDiffOutcome::Saved
+        } else {
+            IdeDiffOutcome::Rejected
+        };
+        self.resolve_diff(ports, request_id, outcome, content);
+    }
+
+    pub fn answer_save(&mut self, ports: &mut impl Ports, request_id: &str, saved: bool) {
+        self.save_requests
+            .retain(|request| request.request_id != request_id);
+        self.resolve_save(ports, request_id, saved);
     }
 
     pub fn refresh_agents(&mut self, ports: &mut impl Ports, project: &ProjectId) {
@@ -776,6 +860,21 @@ pub fn apply_intent(
                     "preview": false,
                 }),
             );
+        }
+        Intent::AgentHooks {
+            project,
+            agent,
+            action,
+        } => {
+            let command = match action {
+                taide_native_ui::intents::terminal_agent::HookAction::Install => {
+                    "agent_hooks_install"
+                }
+                taide_native_ui::intents::terminal_agent::HookAction::Uninstall => {
+                    "agent_hooks_uninstall"
+                }
+            };
+            let _ = actions.invoke(command, json!({"projectId": project, "agentName": agent}));
         }
     }
 }
@@ -1296,5 +1395,145 @@ mod tests {
             state.session("tab-1").unwrap().failure.as_deref(),
             Some("terminal input is not valid UTF-8")
         );
+    }
+
+    #[test]
+    fn agent_hooks_intent는_프로젝트_범위_install과_uninstall을_보낸다() {
+        struct Recorder(Vec<(String, Value)>);
+
+        impl RemoteActions for Recorder {
+            fn invoke(&mut self, command: &str, args: Value) -> Result<u32, InvokeError> {
+                self.0.push((command.to_owned(), args));
+                Ok(1)
+            }
+
+            fn notify_error(&mut self, _: taide_model::error::AppError) {}
+            fn toast_info(&mut self, _: String) {}
+            fn open_keybindings(&mut self, _: &Context) -> bool {
+                false
+            }
+            fn show_tab(&mut self, _: &mut Ui, _: &ProjectId, _: &PaneId, _: &Tab) -> bool {
+                false
+            }
+        }
+
+        let project = ProjectId::new();
+        let snapshot = ShellSnapshot {
+            projects: Vec::new(),
+            groups: Vec::new(),
+            shell: taide_model::project::SessionShellState {
+                tree: None,
+                focused: None,
+                window_chrome: Default::default(),
+            },
+            layouts: Default::default(),
+            hide_status_in_zen: false,
+            resizer_thickness: 0.0,
+            welcome_on_empty_editor: false,
+        };
+        let mut state = State::default();
+        let mut recorder = Recorder(Vec::new());
+        for (action, expected) in [
+            (
+                taide_native_ui::intents::terminal_agent::HookAction::Install,
+                "agent_hooks_install",
+            ),
+            (
+                taide_native_ui::intents::terminal_agent::HookAction::Uninstall,
+                "agent_hooks_uninstall",
+            ),
+        ] {
+            apply_intent(
+                &mut state,
+                &mut recorder,
+                &Strings::new(None),
+                &snapshot,
+                &Context::default(),
+                Intent::AgentHooks {
+                    project: project.clone(),
+                    agent: "claude".into(),
+                    action,
+                },
+            );
+            let (command, args) = recorder.0.last().unwrap();
+            assert_eq!(command, expected);
+            assert_eq!(args["projectId"], json!(project));
+            assert_eq!(args["agentName"], json!("claude"));
+        }
+    }
+
+    #[test]
+    fn ide_diff_request는_파일을_열고_accept와_reject가_resolve_diff로_응답한다() {
+        let mut state = State::default();
+        let mut ports = FakePorts::default();
+        let project = ProjectId::new();
+        let open = state.event(
+            "ide:diff-requested",
+            &json!({
+                "requestId": "diff-1",
+                "projectId": project,
+                "oldPath": "/repo/old.rs",
+                "newPath": "/repo/new.rs",
+                "newContents": "new",
+                "tabName": "new.rs (agent)"
+            })
+            .to_string(),
+        );
+        assert!(matches!(
+            open,
+            Some(IdeOpen::Diff { path, .. }) if path == "/repo/new.rs"
+        ));
+        assert_eq!(
+            state.diff_request_for("/repo/new.rs").unwrap().tab_name,
+            "new.rs (agent)"
+        );
+        state.answer_diff(&mut ports, "diff-1", true, Some("new"));
+        let accept = ports.call("ide_resolve_diff").expect("resolve diff");
+        assert_eq!(accept["requestId"], json!("diff-1"));
+        assert_eq!(accept["outcome"], json!("saved"));
+        assert_eq!(accept["content"], json!("new"));
+
+        state.event(
+            "ide:diff-requested",
+            &json!({
+                "requestId": "diff-2",
+                "projectId": project,
+                "oldPath": "/repo/old.rs",
+                "newPath": "/repo/new.rs",
+                "newContents": "new",
+                "tabName": "new.rs (agent)"
+            })
+            .to_string(),
+        );
+        state.answer_diff(&mut ports, "diff-2", false, None);
+        let reject = ports.calls.last().unwrap();
+        assert_eq!(reject.1["outcome"], json!("rejected"));
+        assert_eq!(reject.1["content"], Value::Null);
+    }
+
+    #[test]
+    fn ide_save_request는_resolve_save로_응답한다() {
+        let mut state = State::default();
+        let mut ports = FakePorts::default();
+        let project = ProjectId::new();
+        let open = state.event(
+            "ide:save-requested",
+            &json!({
+                "requestId": "save-1",
+                "projectId": project,
+                "path": "/repo/a.rs"
+            })
+            .to_string(),
+        );
+        assert!(matches!(
+            open,
+            Some(IdeOpen::Save { path, .. }) if path == "/repo/a.rs"
+        ));
+        assert!(state.save_request_for("/repo/a.rs").is_some());
+        state.answer_save(&mut ports, "save-1", true);
+        let saved = ports.call("ide_resolve_save").expect("resolve save");
+        assert_eq!(saved["requestId"], json!("save-1"));
+        assert_eq!(saved["saved"], json!(true));
+        assert!(state.save_request_for("/repo/a.rs").is_none());
     }
 }

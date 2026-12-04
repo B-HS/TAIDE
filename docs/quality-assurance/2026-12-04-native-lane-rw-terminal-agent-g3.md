@@ -12,7 +12,8 @@
 G3의 요구는 에이전트 배지, 프로젝트 범위 hook, `detect_tasks`, `ide_*` 7종과 `ide:*` 이벤트입니다.
 
 - 완료: `agent:state-changed`와 터미널 4종·`ide:*` 이벤트를 domain `State`에 반영, `agent_list`로 초기 배지 상태 조회, `agent_hooks_status`(프로젝트 범위) 연결, `detect_tasks` 호출, `ide_*` 7종 명령 메서드와 `ide_get_status` 초기 조회. 셸의 기존 에이전트 배지 경로(`TerminalAgentSurfaces::project_agents`)와 상태바 라벨을 remote 상태에 연결했습니다.
-- 남음: hook 설치/해제·task runner·IDE selection/diagnostics를 실제 UI 조작에서 호출하는 연결, `ide_resolve_diff`/`ide_resolve_save`의 화면 흐름, 브라우저 실기. 따라서 이 행은 **partial**입니다.
+- 완료(마무리): 터미널 탭 우클릭 메뉴에 에이전트 hook 설치/해제를 추가해 `agent_hooks_install`/`agent_hooks_uninstall`을 프로젝트 범위 인자로 보냅니다. `detect_tasks` 결과를 상태바 `task.runTask (N)` 메뉴의 작업 목록으로 표시합니다. `ide:diff-requested`/`ide:save-requested`는 해당 파일 탭을 열고 배너에서 수락/거절·저장/취소를 받아 `ide_resolve_diff`/`ide_resolve_save`로 응답합니다. 저장은 열린 문서를 `file_save`로 실제 저장한 뒤 결과를 resolve합니다.
+- 남은 위험: 나란히 보는 diff 뷰가 아니라 파일 탭+수락 배너이고, `ide_publish_diagnostics`/`ide_notify_at_mention`의 원격 UI 트리거와 브라우저 실기는 남아 있습니다. `ide_set_selection`/`ide_clear_selection`은 서버가 remote owner를 무시하므로 호출하지 않습니다.
 
 ## 2. 원본 근거
 
@@ -49,29 +50,45 @@ G3의 요구는 에이전트 배지, 프로젝트 범위 hook, `detect_tasks`, `
 
 ### 3.4 원본이 막는 항목
 
-CLI 설치·해제, 사용자 범위 hook, `agent_pending_external_opens`는 호출하지 않습니다. `agent_hooks_install`/`uninstall`은 프로젝트 범위 인자만 가진 메서드로 두고, 실제 호출 UI는 설정 lane(H1)에 맡깁니다.
+CLI 설치·해제, 사용자 범위 hook, `agent_pending_external_opens`는 호출하지 않습니다. `agent_hooks_install`/`uninstall`은 프로젝트 범위 인자만 씁니다.
+
+### 3.5 hook 메뉴
+
+`ShellSurfaces::can_manage_agent_hooks`(기본 false, remote true)를 더하고, 터미널 탭 우클릭 메뉴에 감지된 에이전트가 있으면 `agent.hooksInstall`·`agent.hooksUninstall` 항목을 표시합니다. 선택하면 `ShellIntent::TerminalAgent(Intent::AgentHooks)`가 remote domain에서 `agent_hooks_install`/`agent_hooks_uninstall {projectId, agentName}`로 나갑니다. 데스크톱 셸은 이 메뉴를 표시하지 않으며(설정 HOSTED section이 담당), app의 intent arm은 no-op입니다.
+
+### 3.6 작업 목록
+
+`RemoteActions::project_tasks`로 remote 상태의 `detect_tasks` 결과를 셸 상태바에 전달합니다. 상태바의 `task.runTask (N)` 메뉴가 각 작업의 `label — command`를 나열합니다. 실행 명령은 원격 허용 목록에 없으므로 목록 표시만 합니다.
+
+### 3.7 IDE diff/save
+
+- `ide:diff-requested`는 요청을 `DiffRequest`로 저장하고 `newPath` 파일 탭을 `layout_open_tab`으로 엽니다. 그 탭 위 배너의 확인/취소가 `ide_resolve_diff {requestId, outcome: saved|rejected, content}`를 보냅니다.
+- `ide:save-requested`는 요청을 `SaveRequest`로 저장하고 해당 파일 탭을 엽니다. 저장 버튼은 열린 문서를 `file_save`로 저장하고 `FileEvent::SaveFinished`의 dirty 결과로 `ide_resolve_save {requestId, saved}`를 보냅니다. 취소는 `saved: false`입니다.
+- `ide_set_selection`/`ide_clear_selection`은 서버가 remote owner를 no-op 처리하므로 호출하지 않습니다.
 
 ## 4. 검증
 
 | 검사 | 명령(요약) | 결과 |
 | --- | --- | --- |
-| remote-web host 전체 | `cargo test --manifest-path native/taide-remote-web/Cargo.toml --features inspection --locked --offline --target-dir <T> -- --test-threads=1` | exit 0, 71 passed / 0 failed(G2 68 + 새 3) |
+| remote-web host 전체 | `cargo test --manifest-path native/taide-remote-web/Cargo.toml --features inspection --locked --offline --target-dir <T> -- --test-threads=1` | exit 0, 78 passed / 0 failed(G3 71 + 새 3) |
 | remote-web wasm32 | `cargo check --manifest-path native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir <T>` | exit 0 |
 | browser-probe | `cargo check --manifest-path native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir <T>` | exit 0 |
 | UI lib | `cargo test --manifest-path native/taide-native-ui/Cargo.toml --lib --features native-host,inspection --locked --offline --target-dir <T> -- --test-threads=2` | exit 0, 390 passed |
 | 앱 터미널 필터 | `cargo test --manifest-path native/taide-native-app/Cargo.toml --lib --locked --offline --target-dir <T> -- terminal --test-threads=2 --skip <휴지통 3건>` | exit 0, 82 passed |
 | fmt | `cargo fmt --manifest-path native/taide-remote-web/Cargo.toml -- --check` | exit 0 |
 
-새 host 검사 3건: `ide_명령은_원본_인자_모양으로_보낸다`(7종 인자), `agent_state_changed_이벤트는_프로젝트_배지로_반영된다`, `detect_tasks와_hook은_project_id와_agent_name으로_호출한다`.
+새 host 검사 6건: `ide_명령은_원본_인자_모양으로_보낸다`(7종 인자), `agent_state_changed_이벤트는_프로젝트_배지로_반영된다`, `detect_tasks와_hook은_project_id와_agent_name으로_호출한다`, `agent_hooks_intent는_프로젝트_범위_install과_uninstall을_보낸다`, `ide_diff_request는_파일을_열고_accept와_reject가_resolve_diff로_응답한다`, `ide_save_request는_resolve_save로_응답한다`.
+
+이 lane worktree의 remote host는 78건, UI lib은 390건입니다. 메인 병합 트리의 147+/486+와의 차이는 다른 lane 테스트가 이 worktree에 없기 때문입니다.
 
 lock 변화는 없습니다. 이번 실행은 `Cargo.toml`을 바꾸지 않았습니다.
 
 ## 5. 원본과 다르게 둔 점
 
 1. 상태바 에이전트 표시는 색 배지가 아니라 `agent.status.*` 로케일 라벨입니다. 탭 아이콘·프로젝트 레일 배지는 셸의 기존 색 배지 경로를 그대로 씁니다.
-2. `ide_set_selection`·`ide_clear_selection`은 서버가 remote owner를 무시하므로(desktop 전용 정책) 실제 호출 UI를 아직 연결하지 않았습니다.
-3. `ide_resolve_diff`/`ide_resolve_save`는 메서드만 있고, `ide:diff-requested`·`ide:save-requested`를 화면 diff/save로 잇는 흐름은 후속입니다.
-4. hook 설치/해제와 `detect_tasks` 결과를 쓰는 task runner 화면은 설정/commands-ui lane과 후속입니다.
+2. `ide_set_selection`·`ide_clear_selection`은 서버가 remote owner를 무시하므로(desktop 전용 정책) 호출하지 않습니다. `ide_publish_diagnostics`·`ide_notify_at_mention`은 메서드만 있고 원격 UI 트리거가 아직 없습니다.
+3. `ide:diff-requested`는 나란히 보는 diff 뷰가 아니라 `newPath` 파일 탭과 수락/거절 배너로 보여 줍니다. `ide:save-requested`는 열린 문서를 `file_save`로 실제 저장한 뒤 결과를 resolve합니다.
+4. hook 설치/해제는 터미널 탭 우클릭 메뉴에서 바로 실행하며 설정 화면의 동의 대화상자를 거치지 않습니다. `detect_tasks` 결과는 상태바 메뉴의 읽기 전용 목록입니다(원격 허용 목록에 `run_task`가 없음).
 
 ## 6. 사용자 실기 항목
 
@@ -82,7 +99,10 @@ lock 변화는 없습니다. 이번 실행은 `Cargo.toml`을 바꾸지 않았�
 
 ## 7. 테스트 부채와 남은 위험
 
-1. 이벤트는 typed 구조가 아니라 `(name, Value)` 링버퍼로 보관합니다. 화면 소비가 생기면 typed로 좁혀야 합니다.
+1. `ide:diff-requested`/`ide:save-requested`는 typed 요청으로 저장하지만, `terminal:*`과 `ide:close-tab-requested`는 아직 `(name, Value)` 링버퍼입니다.
 2. `agent_hooks_status`는 `agent_list` 응답마다 에이전트 수만큼 호출합니다. 에이전트가 많은 프로젝트의 호출량은 후속에서 조정합니다.
 3. 상태바 라벨은 색·아이콘 배지가 아닙니다.
 4. 브라우저 실기(에이전트 이벤트, IDE 요청, hook)는 실행하지 않았습니다.
+5. diff 화면은 파일 탭+배너이며 나란히 보는 변경 비교가 아닙니다. 원본의 Monaco diff 화면과 같은 표시는 후속입니다.
+6. hook 메뉴는 설정 화면의 동의 절차를 거치지 않습니다. 원본의 consent 흐름을 재현하려면 설정 lane과 맞춰야 합니다.
+7. 이 lane worktree의 remote host 78건·UI 390건은 메인 병합 트리의 147+·486+와 다릅니다. 병합 뒤 전체 검사는 메인 몫입니다.

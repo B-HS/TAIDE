@@ -298,6 +298,9 @@ pub trait ShellSurfaces:
 {
     fn text(&self, key: &str) -> String;
     fn text_with_args(&self, key: &str, arguments: &[(&str, &str)]) -> String;
+    fn can_manage_agent_hooks(&self) -> bool {
+        false
+    }
     type StatusOutput: Default;
     fn prepare_status_bar(&mut self, _context: &egui::Context) {}
     fn status_bar(&self, ui: &mut Ui, project: Option<&ProjectId>, output: &mut Self::StatusOutput);
@@ -2844,6 +2847,35 @@ fn tab_menu(
     }
     if tab.preview && menu_item(ui, entries, None, surfaces.text("tab.keepOpen")) {
         intents.push(ShellIntent::Mutate(ShellMutation::KeepTab(tab.id.clone())));
+    }
+    if surfaces.can_manage_agent_hooks()
+        && let TabKind::Terminal { session_id, .. } = &tab.kind
+        && let Some(agent) = menu
+            .agents
+            .iter()
+            .find(|agent| &agent.session_id == session_id)
+    {
+        ui_menu::separator(ui);
+        for (key, action) in [
+            (
+                "agent.hooksInstall",
+                crate::intents::terminal_agent::HookAction::Install,
+            ),
+            (
+                "agent.hooksUninstall",
+                crate::intents::terminal_agent::HookAction::Uninstall,
+            ),
+        ] {
+            if menu_item(ui, entries, None, surfaces.text(key)) {
+                intents.push(ShellIntent::TerminalAgent(
+                    crate::intents::terminal_agent::Intent::AgentHooks {
+                        project: menu.project.clone(),
+                        agent: agent.name.clone(),
+                        action,
+                    },
+                ));
+            }
+        }
     }
     if let TabKind::File { path } = &tab.kind {
         ui_menu::separator(ui);

@@ -105,6 +105,7 @@ pub struct BrowserEditor {
     lsp_tabs: HashMap<TabId, LspTab>,
     lsp_spawns: BTreeMap<u32, String>,
     pending_definition: HashMap<String, LspRange>,
+    pending_ide_saves: Vec<(String, String)>,
 }
 
 struct LspTab {
@@ -190,6 +191,7 @@ impl BrowserEditor {
             lsp_tabs: HashMap::new(),
             lsp_spawns: BTreeMap::new(),
             pending_definition: HashMap::new(),
+            pending_ide_saves: Vec::new(),
         })
     }
 
@@ -1442,9 +1444,18 @@ impl BrowserEditor {
                 FileEvent::Edited { document, .. } => self.observe_mirror_edit(*document),
                 FileEvent::SaveFinished {
                     document,
+                    path,
                     result: Ok(dirty),
                     ..
-                } => self.settle_mirrors(*document, *dirty),
+                } => {
+                    self.settle_ide_save(path, !*dirty);
+                    self.settle_mirrors(*document, *dirty);
+                }
+                FileEvent::SaveFinished {
+                    path,
+                    result: Err(_),
+                    ..
+                } => self.settle_ide_save(path, false),
                 FileEvent::ChoiceFinished {
                     request,
                     result: Ok(_),
@@ -2297,7 +2308,9 @@ impl BrowserEditor {
                 BrowserEvent::Frame(Delivery::Event { event, payload }) => {
                     self.files.event(event, payload);
                     self.mirrors.event(event);
-                    self.terminals.event(event, payload);
+                    if let Some(open) = self.terminals.event(event, payload) {
+                        self.open_ide_request(open);
+                    }
                     for (key, call) in self.explorer.event(event, payload) {
                         match self.workbench.invoke(call.command, call.args) {
                             Ok(seq) => self
@@ -2565,6 +2578,10 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
         Some((scope.project.clone(), scope.path.clone(), start, end))
     }
 
+    fn project_tasks(&self, project: &ProjectId) -> Vec<taide_model::task::Task> {
+        self.terminals.tasks(project)
+    }
+
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool {
         let key = ViewKey {
             window: "remote".into(),
@@ -2612,6 +2629,7 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                     self.report_tab_error(error);
                     return false;
                 }
+                self.ide_banner(ui, &key, path);
                 if let Some(view) = self.files.view(&key) {
                     let document = self
                         .files
@@ -2924,6 +2942,113 @@ impl BrowserEditor {
     fn report_tab_error(&mut self, error: EditorBrowserError) {
         self.feedback
             .push(Feedback::Ipc(AppError::Internal(format!("{error:?}"))));
+    }
+
+    fn locale_text(&self, key: &str) -> String {
+        self.workbench.presentation().locale().map_or_else(
+            || key.to_owned(),
+            |locale| taide_native_ui::presentation::message(locale, key, &[]),
+        )
+    }
+
+    fn open_ide_request(&mut self, open: crate::remote_terminal_agent::IdeOpen) {
+        let (project, path) = match open {
+            crate::remote_terminal_agent::IdeOpen::Diff { project, path }
+            | crate::remote_terminal_agent::IdeOpen::Save { project, path } => (project, path),
+        };
+        let title = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
+        let _ = self.workbench.invoke(
+            "layout_open_tab",
+            serde_json::json!({
+                "projectId": project,
+                "kind": {"kind": "file", "path": path},
+                "title": title,
+                "target": serde_json::Value::Null,
+                "preview": false,
+            }),
+        );
+    }
+
+    fn ide_banner(&mut self, ui: &mut Ui, key: &ViewKey, path: &str) {
+        let diff = self.terminals.diff_request_for(path).cloned();
+        let save = self.terminals.save_request_for(path).cloned();
+        if diff.is_none() && save.is_none() {
+            return;
+        }
+        let confirm = self.locale_text("common.confirm");
+        let cancel = self.locale_text("common.cancel");
+        let save_text = self.locale_text("common.save");
+        let mut diff_action: Option<(String, bool, Option<String>)> = None;
+        let mut save_action: Option<(String, bool)> = None;
+        ui.horizontal(|ui| {
+            if let Some(request) = &diff {
+                ui.label(&request.tab_name);
+                if ui.button(&confirm).clicked() {
+                    diff_action = Some((
+                        request.request_id.clone(),
+                        true,
+                        Some(request.new_contents.clone()),
+                    ));
+                }
+                if ui.button(&cancel).clicked() {
+                    diff_action = Some((request.request_id.clone(), false, None));
+                }
+            }
+            if let Some(request) = &save {
+                ui.label(&request.path);
+                if ui.button(&save_text).clicked() {
+                    save_action = Some((request.request_id.clone(), true));
+                }
+                if ui.button(&cancel).clicked() {
+                    save_action = Some((request.request_id.clone(), false));
+                }
+            }
+        });
+        if let Some((request_id, saved, content)) = diff_action {
+            self.terminals
+                .answer_diff(&mut self.workbench, &request_id, saved, content.as_deref());
+        }
+        if let Some((request_id, should_save)) = save_action {
+            if !should_save {
+                self.terminals
+                    .answer_save(&mut self.workbench, &request_id, false);
+                return;
+            }
+            let prepared = self
+                .files
+                .view(key)
+                .and_then(|view| self.files.prepare_save(view).ok().flatten());
+            let Some(request) = prepared else {
+                self.terminals
+                    .answer_save(&mut self.workbench, &request_id, false);
+                return;
+            };
+            let call = request.call();
+            match self.workbench.invoke(call.command, call.args) {
+                Ok(seq) => {
+                    self.files.save_sent(request, seq);
+                    self.pending_ide_saves.push((request_id, path.to_owned()));
+                }
+                Err(_) => self
+                    .terminals
+                    .answer_save(&mut self.workbench, &request_id, false),
+            }
+        }
+    }
+
+    fn settle_ide_save(&mut self, path: &str, saved: bool) {
+        let requests: Vec<String> = self
+            .pending_ide_saves
+            .iter()
+            .filter(|(_, pending)| pending == path)
+            .map(|(request, _)| request.clone())
+            .collect();
+        self.pending_ide_saves
+            .retain(|(_, pending)| pending != path);
+        for request in requests {
+            self.terminals
+                .answer_save(&mut self.workbench, &request, saved);
+        }
     }
 }
 
