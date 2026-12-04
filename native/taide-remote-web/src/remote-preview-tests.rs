@@ -2,7 +2,10 @@ use egui::Context;
 use serde_json::json;
 
 use crate::ResponsePayload;
-use crate::remote_preview::{Decoded, Failure, Reply, State, can_preview, mime_type, read_args};
+use crate::remote_preview::{
+    Decoded, Failure, PreviewKind, Reply, State, can_preview, file_url, hierarchical_file_url,
+    html_preview_document, mime_type, overlay_rect, preview_kind, read_args,
+};
 
 fn decoded(size: [usize; 2]) -> Decoded {
     Decoded {
@@ -12,7 +15,7 @@ fn decoded(size: [usize; 2]) -> Decoded {
 }
 
 #[test]
-fn 미리보기_확장자는_원본_이미지_목록만_허용한다() {
+fn 미리보기_확장자는_원본_미리보기_목록만_허용한다() {
     for (path, mime) in [
         ("a.png", "image/png"),
         ("a.jpg", "image/jpeg"),
@@ -24,11 +27,42 @@ fn 미리보기_확장자는_원본_이미지_목록만_허용한다() {
         ("a.avif", "image/avif"),
         ("A.PNG", "image/png"),
     ] {
+        assert_eq!(preview_kind(path), Some(PreviewKind::Image), "{path}");
         assert!(can_preview(path), "{path}");
         assert_eq!(mime_type(path), Some(mime), "{path}");
     }
-    for path in ["a.txt", "a.html", "a.mp4", "a", "a.", ".png", "dir.png/a"] {
+    for (path, kind) in [
+        ("a.mp4", PreviewKind::Video),
+        ("a.webm", PreviewKind::Video),
+        ("a.mov", PreviewKind::Video),
+        ("a.m4v", PreviewKind::Video),
+        ("A.MP4", PreviewKind::Video),
+        ("a.mp3", PreviewKind::Audio),
+        ("a.wav", PreviewKind::Audio),
+        ("a.flac", PreviewKind::Audio),
+        ("a.m4a", PreviewKind::Audio),
+        ("a.ogg", PreviewKind::Audio),
+        ("a.html", PreviewKind::Html),
+        ("a.htm", PreviewKind::Html),
+        ("A.HTML", PreviewKind::Html),
+    ] {
+        assert_eq!(preview_kind(path), Some(kind), "{path}");
+        assert!(can_preview(path), "{path}");
+        assert_eq!(mime_type(path), None, "{path}");
+    }
+    for path in [
+        "a.txt",
+        "a.pdf",
+        "a.xlsx",
+        "a.pptx",
+        "a.hwp",
+        "a",
+        "a.",
+        ".png",
+        "dir.png/a",
+    ] {
         assert!(!can_preview(path), "{path}");
+        assert_eq!(preview_kind(path), None, "{path}");
         assert_eq!(mime_type(path), None, "{path}");
     }
 }
@@ -145,4 +179,96 @@ fn 미리보기_연결_끊김은_로딩만_버린다() {
     state.disconnected();
     assert!(state.texture("ready.png").is_some());
     assert!(state.begin("loading.png", &context).is_some());
+}
+
+#[test]
+fn 미리보기_url은_원본_변환규칙대로_경로를_인코딩한다() {
+    assert_eq!(
+        file_url("/Users/a b/x.mp4"),
+        "/__taide/file?path=%2FUsers%2Fa%20b%2Fx.mp4"
+    );
+    assert_eq!(
+        file_url("dir/한글.mp3"),
+        "/__taide/file?path=dir%2F%ED%95%9C%EA%B8%80.mp3"
+    );
+    assert_eq!(file_url("a!~*'()b.wav"), "/__taide/file?path=a!~*'()b.wav");
+    assert_eq!(
+        hierarchical_file_url("/Users/a b/x.html"),
+        "/__taide/file//Users/a%20b/x.html"
+    );
+    assert_eq!(
+        hierarchical_file_url("dir/x y.htm"),
+        "/__taide/file/dir/x%20y.htm"
+    );
+}
+
+#[test]
+fn html_미리보기_문서는_base와_csp를_head에_넣고_기존_base를_지운다() {
+    let source = "<!DOCTYPE html><html><head><base href=\"https://example.com/\"><title>T</title></head><body>x</body></html>";
+    let document = html_preview_document(source, "/__taide/file/dir/a%20b.html");
+    assert!(document.starts_with("<!doctype html>"));
+    let policy = document
+        .find("<meta http-equiv=\"Content-Security-Policy\"")
+        .expect("policy meta");
+    let base = document
+        .find("<base href=\"/__taide/file/dir/a%20b.html\">")
+        .expect("base");
+    let title = document.find("<title>").expect("title");
+    assert!(policy < base, "{document}");
+    assert!(base < title, "{document}");
+    assert!(!document.contains("example.com"), "{document}");
+    assert!(
+        document
+            .contains("script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'"),
+        "{document}"
+    );
+    assert!(document.contains("<body>x</body>"), "{document}");
+}
+
+#[test]
+fn html_미리보기_문서는_head가_없으면_만들고_url을_이스케이프한다() {
+    let document = html_preview_document("<p>hi</p>", "/__taide/file/a\"b.html");
+    assert!(document.starts_with("<!doctype html><head>"), "{document}");
+    assert!(
+        document.contains("<base href=\"/__taide/file/a&quot;b.html\">"),
+        "{document}"
+    );
+    assert!(document.ends_with("<p>hi</p>"), "{document}");
+    let korean = html_preview_document("한글", "/__taide/file/한글.html");
+    assert!(korean.ends_with("한글"), "{korean}");
+}
+
+#[test]
+fn html_미리보기_응답은_바이트를_base가_든_문서로_저장한다() {
+    let mut state = State::default();
+    let context = Context::default();
+    let pending = state.begin("dir/page.html", &context).expect("request");
+    assert!(state.begin("dir/page.html", &context).is_none());
+    state.sent(pending, 4);
+    assert!(
+        state
+            .response(4, &Ok(ResponsePayload::Binary(b"<p>x</p>".to_vec())))
+            .is_none()
+    );
+    let document = state.document("dir/page.html").expect("document");
+    assert!(
+        document.contains("<base href=\"/__taide/file/dir/page.html\">"),
+        "{document}"
+    );
+}
+
+#[test]
+fn 영상과_오디오_미리보기는_raw요청없이_표시한다() {
+    let mut state = State::default();
+    let context = Context::default();
+    assert!(state.begin("a.mp4", &context).is_none());
+    assert!(state.begin("a.mp3", &context).is_none());
+    assert!(state.begin("a.html", &context).is_some());
+}
+
+#[test]
+fn 미리보기_겹침_좌표는_zoom을_따른다() {
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(100.0, 50.0));
+    assert_eq!(overlay_rect(rect, 1.0), [10.0, 20.0, 100.0, 50.0]);
+    assert_eq!(overlay_rect(rect, 2.0), [20.0, 40.0, 200.0, 100.0]);
 }

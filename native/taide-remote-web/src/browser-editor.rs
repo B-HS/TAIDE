@@ -1530,8 +1530,16 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
             TabKind::File { path } => {
                 if crate::remote_preview::can_preview(path) && !self.preview.editor_forced(path) {
                     let locale = self.workbench.presentation().locale().cloned();
+                    let background = self
+                        .workbench
+                        .presentation()
+                        .shell_colors()
+                        .and_then(Result::ok)
+                        .map(|colors| colors.editor_background);
+                    let preview_key = format!("{pane}/{}", tab.id);
                     let request = self.preview.begin(path, ui.ctx());
-                    self.preview.show(ui, path, locale.as_ref());
+                    self.preview
+                        .show(ui, path, locale.as_ref(), &preview_key, background);
                     if let Some(request) = request {
                         let path = request.path().to_owned();
                         match self
