@@ -41,6 +41,8 @@
 갱신(2026-12-04, rw-editor D3): remote-web이 `taide-native-syntax`를 직접 의존하고 `TokenTheme`/`TextmateTokenizer`로 파일 탭 토큰을 표시합니다. 두 lock은 사양 7.2절 D3 범위로 각 55줄 추가됐고, remote-web host 67·UI 389·wasm·probe·fmt가 통과합니다. 남은 것: 플러그인 문법·semantic token·브라우저 실기·프레임 단위 표시 검사. QA `2026-12-04-native-lane-rw-editor-d3.md`.
 
 갱신(2026-12-04, rw-editor D5): remote-web `AiState`가 `ai_inline_complete`를 300ms 디바운스로 보내고 `completion_preview` ghost를 `editor_completion::Provider`로 표시하며 Tab 수락·Escape 취소(`ai_request_cancel`)·늦은 응답 거절을 연결했습니다. `ai_inline_edit`는 호출 빌더만 있고 세션 UI는 미배선입니다. remote-web host 70·UI 389·wasm web-entry check·probe `--locked`·fmt 통과. 남은 것: 인라인 편집 provider, 토큰 상태·오류 toast, 브라우저 실기. QA `2026-12-04-native-lane-rw-editor-d5.md`.
+갱신(2026-12-04, rw-editor D4): remote-web `LspState`가 B2 채널로 `lsp_spawn` 세션을 열고 `initialize`/`initialized`·파일 탭 `didOpen`·`publishDiagnostics`→편집기 marker를 연결했습니다. `BrowserEvent::Connected`에서 `desired_sessions`로 채널·세션을 다시 만들고 `Disconnected`에서 로컬 세션을 비웁니다. 완성·정의 이동·`didChange`는 미연결이고, 앱 `lsp*.rs`의 host 결합 분리 대신 remote-web 전용 최소 구현을 두었습니다. remote-web host 75(메인 확인, 직전 70)·wasm web-entry check·probe `--locked`·fmt 통과. 남은 것: 완성·정의·편집 동기화·서버 수명·앱 LSP 공용화·D4 전용 검사·브라우저 실기. QA `2026-12-04-native-lane-rw-editor-d4.md`.
+
 갱신(2026-12-04): B2가 `channels`에 채널 id 할당(`__CHANNEL__:<id>`)과 index 순서·End·끊김 정리를 넣고, `BrowserShell::poll`이 `ChannelJson`·`ChannelBinary`·`ChannelEnd`를 구독자 큐로 라우팅합니다. host 검사 62(기존 57+5)·wasm web-entry check·probe `--locked`가 통과했고, fmt `--check`는 `browser-shell.rs` 8행 import 순서 한 줄이 남아 있습니다. 실제 채널 소비 명령 연결은 D4·E3·G2가 합니다(QA `2026-12-04-native-lane-rw-base-b2.md`).
 
 ### 1.3 공용 crate(`crates/taide-*`)
