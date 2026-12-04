@@ -65,7 +65,8 @@
 - [ ] B3(글꼴) → B4(브라우저 경로) 직렬 실행. B2가 끝나 D4·E3·G2의 채널 선행이 열림.
 - [x] B1+B2 lane 리뷰 pass(차단 0, 비차단: snapshot 매 프레임 clone·명령 DTO 미대조·Forbidden 실기). QA의 fmt 실패 서술을 실제 트리와 맞게 수정(`067c4575`)하고 메인 병합 `51f0e10f`. `gate-1204f` 23단계 모두 0(앱 1762·host 62·clippy 7·fmt 5), 푸시 완료.
 - [x] B3(글꼴) 코드·자산·커밋 `0934caee`: Noto Sans KR/JP 2.004-H2(OFL, URL/SHA-256 기록), codicon 사본, `web-fonts.rs` fetch/`set_fonts`, `THIRD_PARTY_LICENSES.md` 갱신. fmt 0, host 62, wasm, probe 통과, 글꼴 합계 20,214,444 bytes(64MiB 상한 안). QA·기능표·영역 문서 후속 중(session `ses_dc12f7206ffeuSXEa9mdNcyHHx`). 브라우저 실기 partial.
-- [ ] B4(브라우저 경로)는 B3 QA 뒤.
+- [x] B3 QA·기능표·영역 문서 `d2ebcec6`. `remote-base-3` partial(브라우저 실기). 위험: thread-local STARTED로 보조 창 글꼴 없음, medium/bold family 미등록, KR fallback 우선.
+- [ ] B4(브라우저 경로) 실행 중. 외부 URL·클립보드·CopyText toast·재연결. session `ses_dc12f7206ffeuSXEa9mdNcyHHx`.
 - [ ] D1(편집기 host 게이트 해소) 실행 중. worktree `rw-editor`, session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`. UI/editor host 게이트와 remote editor 배선, 데스크톱 검사 수 보존.
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
@@ -75,7 +76,7 @@
 - [x] C1(프로젝트·그룹·슬롯) 완료: 구현 `a680a494`(19개 명령·그룹/표시 대화상자·슬롯·닫기·분할·system usage, `RemoteState`를 `Contents`에 두어 대화상자 상태 유지), QA·기능표·영역 문서 `4fc13770`. host 62·fmt·wasm check 통과. 브라우저 실기와 원본과 다른 대화상자 닫힘 시점은 QA 비차단.
 - [x] C2(환영·경로로 열기·닫기 확인) 완료·커밋 `3a831150`: `welcome`·`open-path-dialog`·`close-dialog`·`tab-close-batch`를 UI로 옮기고 앱은 shim, remote 배선·환영 탭·경로 dialog·단일/여러 탭 닫기. UI lib 391(기존 389+이동 2), 앱 welcome 10·close 11·tab_close 2, remote-web 62, wasm, fmt 통과. 원격 close Save는 저장 파이프라인 부재로 오류 toast·탭 유지, Cancel은 취소(원본과 다름, partial). UI snippet 통합 5건은 node_modules 부재로 lane 제외.
 - [x] C3(상태바·시스템 사용량·zen) 완료: 코드 `851d23af`, QA·기능표·영역 문서 `372dbd7b`. UI 391·앱 system_usage 3·remote 62·wasm·fmt 통과. `showSystemUsage` false 게이트·끊김 pending/3초 toast·백그라운드 탭 차이는 QA 비차단, partial.
-- [ ] C4(팔레트·키맵) 실행 중. UI command-registry/palette host 게이트 244곳 해소와 remote commands 배선. session `ses_dc12c927dffePX7PICTuUo29VW`.
+- [ ] C4(팔레트·키맵) 진행 중: 중간 상태 `6978f8ee`(팔레트 5모드·9명령, UI 391·remote 62·wasm·fmt). 남은 keymap route·비활성 14개·Files 목록·Symbol(D4)을 같은 세션에 재지시(session `ses_dc12c927dffePX7PICTuUo29VW`).
 - [ ] F1(Git 패널) 진행 중. `git-scm-model.rs` `c4dc8bda`, `git-commit.rs` `f8f03de8`(각 UI 389·앱 Git 144 통과, 테스트 파일 import는 cargo fmt로 원복). 다음 `git-branch.rs` 실행 중(session `ses_dc12bd6e1ffenWDwRqUdNj2BF0`).
 - [x] H1(원격 설정) 완료: 구현 `56157cf5`(HOSTED 5섹션·Performance 숨김·Sections IPC·거부 toast), QA·기능표·영역 문서 `1d3a69ef`. host 60(57+3)·fmt·wasm 통과. 브라우저 실기·재연결 재조회·LSP 진행 이벤트·시각/클립보드 차이는 QA 비차단, `remote-settings-1` partial.
 - [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
