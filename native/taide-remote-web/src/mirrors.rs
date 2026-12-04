@@ -1,14 +1,29 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 use taide_model::file::MirrorEntry;
-use taide_model::ids::ProjectId;
+use taide_model::ids::{ProjectId, TabId};
 use taide_model::layout::ProjectLayout;
 
 use crate::shell::{Call, Failure};
 use crate::{InvokeError, ResponsePayload};
 
 const DRIVE_PREFIX_BYTES: usize = 2;
+
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UntitledMirror {
+    pub tab_id: TabId,
+    pub content: String,
+    pub saved_at_ms: f64,
+}
+
+#[derive(Default)]
+struct UntitledEntry {
+    mirrors: Option<Vec<UntitledMirror>>,
+    failure: Option<Failure>,
+}
 
 #[derive(Default)]
 struct Entry {
@@ -24,8 +39,11 @@ struct Pending {
 #[derive(Default)]
 pub struct MirrorState {
     entries: BTreeMap<ProjectId, Entry>,
+    untitled: BTreeMap<ProjectId, UntitledEntry>,
     dirty: BTreeSet<ProjectId>,
+    untitled_dirty: BTreeSet<ProjectId>,
     pending: BTreeMap<u32, Pending>,
+    untitled_pending: BTreeMap<u32, ProjectId>,
     auxiliary_slots: BTreeMap<ProjectId, BTreeSet<u32>>,
 }
 
@@ -129,6 +147,107 @@ impl MirrorState {
         }
     }
 
+    pub fn request_untitled(&mut self, project: ProjectId) {
+        if !self.untitled.contains_key(&project) {
+            self.untitled
+                .insert(project.clone(), UntitledEntry::default());
+        }
+        self.untitled_dirty.insert(project);
+    }
+
+    pub fn untitled_mirrors(&self, project: &ProjectId) -> Option<&[UntitledMirror]> {
+        let entry = self.untitled.get(project)?;
+        if self.untitled_dirty.contains(project) || entry.failure.is_some() {
+            return None;
+        }
+        entry.mirrors.as_deref()
+    }
+
+    pub fn next_untitled_reads(&self) -> Vec<ProjectId> {
+        self.untitled_dirty
+            .iter()
+            .filter(|project| {
+                !self
+                    .untitled_pending
+                    .values()
+                    .any(|pending| pending == *project)
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub fn untitled_read_call(project: &ProjectId) -> Call {
+        Call {
+            command: "file_list_untitled_mirrors",
+            args: json!({"projectId": project}),
+        }
+    }
+
+    pub fn untitled_sent(&mut self, project: ProjectId, seq: u32) {
+        self.untitled_dirty.remove(&project);
+        if let Some(entry) = self.untitled.get_mut(&project) {
+            entry.failure = None;
+            entry.mirrors = None;
+        }
+        self.untitled_pending.insert(seq, project);
+    }
+
+    pub fn untitled_invocation_failed(&mut self, project: ProjectId, error: InvokeError) {
+        self.untitled_dirty.remove(&project);
+        if let Some(entry) = self.untitled.get_mut(&project) {
+            entry.failure = Some(Failure::Invocation(error));
+        }
+    }
+
+    pub fn untitled_response(&mut self, seq: u32, result: &Result<ResponsePayload, Value>) -> bool {
+        let Some(project) = self.untitled_pending.remove(&seq) else {
+            return false;
+        };
+        if self.untitled_dirty.contains(&project) {
+            return true;
+        }
+        let Some(entry) = self.untitled.get_mut(&project) else {
+            return true;
+        };
+        let parsed = match result {
+            Ok(ResponsePayload::Json(value)) => {
+                serde_json::from_value::<Vec<UntitledMirror>>(value.clone())
+                    .map_err(|_| Failure::MalformedResponse)
+            }
+            Ok(ResponsePayload::Binary(_)) => Err(Failure::MalformedResponse),
+            Err(error) => Err(Failure::Remote(error.clone())),
+        };
+        match parsed {
+            Ok(mirrors) => {
+                entry.mirrors = Some(mirrors);
+                entry.failure = None;
+            }
+            Err(error) => entry.failure = Some(error),
+        }
+        true
+    }
+
+    pub fn record_untitled_write(&mut self, project: &ProjectId, mirror: UntitledMirror) {
+        if let Some(mirrors) = self
+            .untitled
+            .get_mut(project)
+            .and_then(|entry| entry.mirrors.as_mut())
+        {
+            mirrors.retain(|entry| entry.tab_id != mirror.tab_id);
+            mirrors.push(mirror);
+        }
+    }
+
+    pub fn settle_untitled(&mut self, project: &ProjectId, tab: &TabId) {
+        if let Some(mirrors) = self
+            .untitled
+            .get_mut(project)
+            .and_then(|entry| entry.mirrors.as_mut())
+        {
+            mirrors.retain(|entry| &entry.tab_id != tab);
+        }
+    }
+
     pub fn retain(&mut self, mut active: impl FnMut(&ProjectId) -> bool) {
         self.entries.retain(|project, _| active(project));
         self.auxiliary_slots
@@ -217,7 +336,12 @@ impl MirrorState {
     pub fn disconnected(&mut self) {
         self.pending.clear();
         self.dirty.clear();
+        self.untitled_pending.clear();
+        self.untitled_dirty.clear();
         for entry in self.entries.values_mut() {
+            entry.failure = Some(Failure::Invocation(InvokeError::Closed));
+        }
+        for entry in self.untitled.values_mut() {
             entry.failure = Some(Failure::Invocation(InvokeError::Closed));
         }
     }
