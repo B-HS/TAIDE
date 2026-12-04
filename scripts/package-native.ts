@@ -240,7 +240,17 @@ const main = async () => {
     }
 
     captureSuccess('sign', ['codesign', '--force', '--sign', SIGNING_IDENTITY, '--options', 'runtime', CLI_SIDECAR_PATH])
-    captureSuccess('sign', ['codesign', '--force', '--sign', SIGNING_IDENTITY, '--options', 'runtime', '--entitlements', ENTITLEMENTS_PATH, BUNDLE_PATH])
+    captureSuccess('sign', [
+        'codesign',
+        '--force',
+        '--sign',
+        SIGNING_IDENTITY,
+        '--options',
+        'runtime',
+        '--entitlements',
+        ENTITLEMENTS_PATH,
+        BUNDLE_PATH,
+    ])
 
     captureSuccess('verify-signature', ['codesign', '--verify', '--deep', '--strict', '--verbose=2', BUNDLE_PATH])
     for (const signed of [BUNDLE_PATH, CLI_SIDECAR_PATH]) {

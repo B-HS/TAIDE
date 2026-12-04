@@ -131,6 +131,7 @@ fn native_emmet의_설정과_standard_token은_후보를_즉시회수하고_오�
 #[test]
 fn native_emmet의_기존후보는_편집후_새축약식으로_다시생성한다() {
     let mut fixture = Fixture::with_language("div", 3, Arc::from([]), "html");
+    fixture.services.state.settings.write().emmet_enabled = true;
     fixture.frame(Vec::new(), &[Command::Trigger]);
     fixture.frame(vec![Event::Text(".foo".into())], &[]);
     fixture.frame(Vec::new(), &[]);
