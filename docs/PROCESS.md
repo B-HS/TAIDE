@@ -4,9 +4,9 @@
 
 새 세션은 `docs/GUIDE.md`(일하는 방법)와 `docs/HANDOFF.md`(현재 상태)를 먼저 읽습니다. 이 절은 그 요약이고 아래 "기록: 2026-12-04 clippy-native 마감" 절이 근거입니다.
 
-- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `bf881429`(병합 `46301320`, 게이트 `gate-1204c`: 앱 1746·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, clippy 7단계와 fmt 5단계 포함, remote-web Wasm check 통과). `bun run lint` 오류 0, `format:check` 통과. clippy-native·followups-5의 worktree·브랜치·target은 회수했고, 진행 중: gate-b4 lane(기준 `b70895cc`, 3.2절). 첫 게이트 `gate-1204a`는 앱 검사 2건이 시간 초과로 실패했고, 그 실패가 재현되지 않아 `gate-1204b`로 통과했습니다(아래 2026-12-04 기록).
+- 브랜치 `to_rust_native`. 마지막 게이트 통과 코드 커밋 `61e9343d`(병합 `2143e41a`, 게이트 `gate-1204d`: 앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481 통과, 실패 0, clippy 7단계와 fmt 5단계 포함, remote-web Wasm check 통과). `bun run lint` 오류 0, `format:check`·`typecheck` 통과. clippy-native·followups-5·gate-b4의 worktree·브랜치·target은 회수했고 진행 중인 lane은 없습니다. 다음은 원격 클라이언트 A(`rw-entry`)입니다. 첫 게이트 `gate-1204a`의 앱 검사 2건 시간 초과는 재현되지 않아 `gate-1204b`로 통과했습니다(아래 2026-12-04 기록).
 - 기능표 행 직접 집계: complete 587 / 분모 591(99.3%). 미완료 4행: terminal-agent-19·preview-14·15(사용자 실기), terminal-agent-79(터미널 굵은·기울임 글꼴, 2026-12-03 새 행, 합성 차이와 실기가 남음).
-- 사용자 지시(2026-12-03): 실행 중인 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`). 이어서 2026-12-04 "이번 lane까지만"에 따라 clippy-native를 마감한 뒤, 같은 날 followups-5 lane까지 마감했습니다. 다음은 gate-b4입니다("그 뒤" 목록과 `docs/HANDOFF.md` 8절).
+- 사용자 지시(2026-12-03): 실행 중인 lane 4개까지만 하고 멈춤, 문서는 다른 실행 환경에서도 같은 작업물이 나오게 유지(`docs/acknowledge/2026-12-03-native-session-instructions.md`). 이어서 2026-12-04 "이번 lane까지만"에 따라 clippy-native를 마감한 뒤, 같은 날 followups-5와 gate-b4 lane까지 마감했습니다. 다음은 원격 클라이언트 A입니다("그 뒤" 목록과 `docs/HANDOFF.md` 8절).
 
 2026-12-03에 실행한 lane 4개(기준 `ab4cb524`. 지시문 `docs/utils/2026-12-03-native-lanes/<lane>.json`, 작업자 지시문 전문 `prompts/<lane>.md`, 이어가는 방법은 `docs/HANDOFF.md` 3.2절). 19:30경 사용 한도에 닿아 멈췄다가 21:10경 풀린 뒤 이어서 진행:
 
@@ -33,21 +33,21 @@
 그 뒤(순서대로, 2026-12-04 사용자 지시로 계속 진행):
 
 - [x] 31-B2의 최종 구조 재실행(2026-12-03 밤, `b71d11ef`, 로그 `gate-1203n`): 루트 workspace 전체 테스트 197개 실행 파일 2561 통과·실패 0, remote-web inspection 53 통과, `taide-native-retained` 10 통과, 앱 release profile의 경계 검사 16개는 부하 없이 23회와 루트 workspace 테스트 부하 중 10회 모두 통과. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md` 10절
-- [ ] 31-B2 마무리: 병합 게이트 `gate-1204b`·`gate-1204c` 통과. CI `native` job 첫 실행 확인만 남음(`dev`·`main` push/PR 때)
-- [ ] gate-b4 lane(2026-12-04 시작, 진행 중, 기준 `b70895cc`): 31-B4의 계측(keypress → paint 등 지연 기록기, 로컬 경로 span), fixture 생성과 판정 script, 측정 절차 문서. 지시문 `docs/utils/2026-12-03-native-lanes/gate-b4.json`을 2026-12-03에 써 둠. 판정 기준 결정 `docs/acknowledge/2026-12-03-native-perf-gate-criteria.md`
+- [ ] 31-B2 마무리: 병합 게이트 `gate-1204b`·`gate-1204c`·`gate-1204d` 통과. CI `native` job 첫 실행 확인만 남음(`dev`·`main` push/PR 때)
+- [x] gate-b4 lane(2026-12-04 마감): 31-B4의 계측·로컬 span·fixture·판정 script·측정 절차. lane `61e9343d`, 병합 `2143e41a`, `gate-1204d` 21단계 0, 푸시, worktree·브랜치·target(12.9GiB) 회수. 31-B4는 실제 release 측정·판정이 남아 partial. QA `2026-12-03-native-gate-b4-instrumentation.md`, `…-measurement.md`
 - [x] followups-5 lane(2026-12-04 마감): shell-settings·terminal-fonts·completion-tab·editor-extract 구현, 리뷰 pass(차단 0), lane `bf881429`, 병합 `46301320`, 게이트 `gate-1204c` 21단계 0, 푸시, worktree·브랜치·target(23.7GiB) 회수. terminal-agent-79는 굵기 합성 미확인으로 partial. QA 5개와 리뷰 테스트 부채 `2026-12-04-native-lane-followups-5-review.md`
-- [ ] 원격 브라우저 클라이언트 구현 lane 9개(A → B → C~I). 2026-12-04에 사용자가 동결 해제, beta는 원격 없이 먼저, 글꼴 Noto Sans KR + JP를 정함. lane 지시문 `docs/utils/2026-12-03-native-lanes/rw-*.json` 9개와 작업자 지시문 전문을 써 둠(실행하지 않음). 시작 전 메인 준비 일은 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md` "실행 순서"
+- [ ] 원격 브라우저 클라이언트 구현 lane 9개(A → B → C~I). 2026-12-04에 사용자가 동결 해제, beta는 원격 없이 먼저, 글꼴 Noto Sans KR + JP를 정함. lane 지시문 `docs/utils/2026-12-03-native-lanes/rw-*.json` 9개와 작업자 지시문 전문을 써 둠. 지금 시작 가능(기준 `2143e41a`). 시작 전 메인 준비 일은 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md` "실행 순서"
 - [ ] 사용자 실기 결과가 오면: 실패 항목 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건, 체크시트 S-1·S-2 결과로 preview-23·24 판정, T절 결과 반영
 - [ ] 서명·공증(31-B6의 남은 부분): Developer ID 서명, 공증, `release.yml`의 native job. 결정 `docs/acknowledge/2026-12-03-native-release-bundle.md`
 - [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 진입 조건이 채워진 뒤
 - 그때 물을 것: beta 기간과 대상, GPU 장치 손실 대응 범위, 성능 게이트의 측정 횟수·통계 기준, 출시 전 의존성 정리(zip·calamine 갱신과 취약점 재대조), PDF 미리보기(브라우저 내장 보기 실기 뒤)(`docs/HANDOFF.md` 6절)
 
-## 진행 중: gate-b4 (2026-12-04 시작, 기준 `b70895cc`)
+## 완료: gate-b4 (2026-12-04, 기준 `b70895cc`)
 
 - [x] 지시문 `gate-b4.json`의 `base`를 `b70895cc`로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/gate-b4`(브랜치 `lane/gate-b4`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`, script/prompts 생성.
-- [ ] 구현 묶음 3개(latency-recorder, local-spans, fixtures-verdict)를 작업자 opus·xhigh로 순서대로 실행. latency-recorder 완료(10 perf·editor 494·terminal 82, clippy 2·fmt, B7·20 gates·QA 7), local-spans 완료(6 tests·fmt·clippy·check, 31-B4 partial; 작업자 중단 뒤 메인 보완), fixtures-verdict 완료(fixture 73M·verdict 18 tests, 측정 문서; 실제 측정 없음), lane 리뷰 needs-fix(차단 5)를 메인이 수정(terminal write-only, keypress 순서, overflow/retry, verdict 누락 필드·RSS·fixture·exit, 팔레트 수동 판정, 20/QA 문서). 검사 perf_latency 10·perf_local 6·terminal 83·clippy/fmt, verdict 23. 재리뷰2는 needs-fix(터미널 표본 0)였고, accept_result/stage Write 기록·5s pending 정리로 수정했습니다. 최종 재리뷰는 task `gate-b4-review3-ds41`, session `ses_dc152d9fcffehUn405k98J8RZl`로 시작.
-- [ ] 리뷰(sonnet·xhigh)와 필요 시 수정.
-- [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → `gate-1204d` → 푸시 → 회수 → 문서 갱신.
+- [x] 구현 묶음 3개(latency-recorder, local-spans, fixtures-verdict): 지연 기록기·로컬 span·fixture·판정 script·측정 문서. latency 10·perf_local 6·terminal 83, verdict 23, clippy/fmt. 31-B4 partial(실제 release 측정·판정은 사용자).
+- [x] 리뷰2 needs-fix(터미널 표본 0) → `accept_result`/stage Write 기록·5s pending 정리 수정, 최종 리뷰 `gate-b4-review3-ds41` pass(차단 0, 과대 판정 0).
+- [x] lane `61e9343d` → `--no-ff` 병합 `2143e41a` → 앱·UI `cargo check --all-targets` → `gate-1204d` 21단계 0(앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 481) → 푸시 `a6eafca2..2143e41a` → worktree·브랜치·target(12.9GiB) 회수.
 
 ## 완료: followups-5 (2026-12-04, 기준 `326d9e91`)
 
