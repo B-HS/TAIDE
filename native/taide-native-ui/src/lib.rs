@@ -180,6 +180,8 @@ pub mod snippet_editor;
 pub mod snippet_editor_state;
 pub mod split;
 pub mod surfaces;
+#[path = "system-usage-view.rs"]
+pub mod system_usage_view;
 #[path = "tab-drag.rs"]
 pub mod tab_drag;
 #[path = "keybinding-icons.rs"]

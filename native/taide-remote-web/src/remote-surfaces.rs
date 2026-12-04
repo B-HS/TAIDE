@@ -4,6 +4,7 @@ use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
+use taide_model::system::{SystemUsage, SystemUsageProcess};
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
 use taide_native_ui::presentation;
 use taide_native_ui::shell::{ExplorerMount, ShellColors, ShellSurfaces, WelcomeContent};
@@ -13,6 +14,7 @@ use taide_native_ui::surfaces::explorer_search::ExplorerSearchSurfaces;
 use taide_native_ui::surfaces::git::GitSurfaces;
 use taide_native_ui::surfaces::preview::PreviewSurfaces;
 use taide_native_ui::surfaces::terminal_agent::TerminalAgentSurfaces;
+use taide_native_ui::system_usage_view::show_prepared_status;
 
 use crate::InvokeError;
 use crate::shell::mutation_call;
@@ -48,6 +50,16 @@ pub trait RemoteActions {
     fn toast_info(&mut self, message: String);
     fn open_keybindings(&mut self, context: &Context) -> bool;
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool;
+
+    fn request_system_usage(&mut self, _breakdown: bool) {}
+
+    fn system_usage(&self) -> Option<&SystemUsage> {
+        None
+    }
+
+    fn system_usage_processes(&self) -> &[SystemUsageProcess] {
+        &[]
+    }
 }
 
 #[derive(Default)]
@@ -94,7 +106,12 @@ impl<'a> RemoteSurfaces<'a> {
         );
     }
 
-    pub fn prepare(&mut self, context: &Context) {
+    pub fn prepare(
+        &mut self,
+        context: &Context,
+        theme: Option<&taide_model::theme::ResolvedTheme>,
+    ) {
+        self.state.shell.set_theme(theme);
         self.state
             .shell
             .prepare_shortcuts(self.strings.locale(), context.os().is_mac());
@@ -293,11 +310,40 @@ impl ShellSurfaces for RemoteSurfaces<'_> {
         }
     }
 
-    type StatusOutput = ();
+    type StatusOutput = bool;
 
-    fn status_bar(&self, _: &mut Ui, _: Option<&ProjectId>, _: &mut Self::StatusOutput) {}
+    fn prepare_status_bar(&mut self, context: &Context) {
+        let now = context.input(|input| input.time);
+        self.state
+            .shell
+            .prepare_usage(&mut *self.actions, context, now);
+    }
 
-    fn apply_status_bar(&mut self, _: Self::StatusOutput) {}
+    fn status_bar(&self, ui: &mut Ui, _: Option<&ProjectId>, output: &mut Self::StatusOutput) {
+        let (Some(appearance), Some(texture), Some(locale), Some(usage)) = (
+            self.state.shell.usage_appearance(),
+            self.state.shell.usage_texture(),
+            self.strings.locale(),
+            self.actions.system_usage(),
+        ) else {
+            return;
+        };
+        let response = show_prepared_status(
+            ui,
+            locale,
+            appearance,
+            texture,
+            usage,
+            self.state.shell.usage_tooltips(),
+        );
+        *output = response.clicked();
+    }
+
+    fn apply_status_bar(&mut self, clicked: Self::StatusOutput) {
+        if clicked {
+            self.state.shell.open_usage_detail(&mut *self.actions);
+        }
+    }
 }
 
 impl EditorSurfaces for RemoteSurfaces<'_> {

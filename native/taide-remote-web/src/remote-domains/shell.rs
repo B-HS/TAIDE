@@ -15,10 +15,14 @@ use taide_native_ui::project_group_dialog::{
 use taide_native_ui::project_rail::RailIcon;
 use taide_native_ui::shell::{ShellColors, WelcomeShortcutRow};
 use taide_native_ui::snapshot::ShellSnapshot;
+use taide_native_ui::system_usage_view::{Appearance, Icon, show_detail};
 use taide_native_ui::tab_close_batch::{Batch, Prepared, Task};
+use taide_native_ui::tooltips::Provider;
 use taide_native_ui::welcome::Shortcuts;
 
 use crate::remote_surfaces::{RemoteActions, Strings};
+
+const USAGE_POLL_SECONDS: f64 = 3.0;
 
 #[derive(Clone, Debug)]
 pub enum Command {
@@ -143,6 +147,12 @@ pub struct State {
     welcome_shortcuts: Vec<WelcomeShortcutRow>,
     shortcuts: Shortcuts,
     icons: Option<Icons>,
+    usage_appearance: Option<Appearance>,
+    usage_icon: Option<Icon>,
+    usage_texture: Option<egui::TextureId>,
+    usage_tooltips: Provider,
+    detail_open: bool,
+    last_usage_poll: Option<f64>,
 }
 
 impl State {
@@ -168,6 +178,71 @@ impl State {
         if let Err(error) = actions.invoke("layout_open_tab", args) {
             actions.notify_error(AppError::Internal(format!("layout_open_tab: {error:?}")));
         }
+    }
+
+    pub fn set_theme(&mut self, theme: Option<&taide_model::theme::ResolvedTheme>) {
+        let Some(theme) = theme else {
+            return;
+        };
+        if self.usage_appearance.is_none() {
+            self.usage_appearance = Appearance::new(theme).ok();
+        }
+        if self.usage_icon.is_none() {
+            self.usage_icon = Icon::new().ok();
+        }
+    }
+
+    pub fn prepare_usage(&mut self, actions: &mut dyn RemoteActions, context: &Context, now: f64) {
+        if self
+            .last_usage_poll
+            .is_none_or(|last| now - last >= USAGE_POLL_SECONDS)
+        {
+            self.last_usage_poll = Some(now);
+            actions.request_system_usage(self.detail_open);
+        }
+        if let (Some(icon), Some(_)) = (self.usage_icon.as_mut(), actions.system_usage()) {
+            self.usage_texture = icon.prepare(context).ok();
+        }
+    }
+
+    pub fn open_usage_detail(&mut self, actions: &mut dyn RemoteActions) {
+        self.detail_open = true;
+        actions.request_system_usage(true);
+    }
+
+    pub fn show_usage_detail(
+        &mut self,
+        actions: &dyn RemoteActions,
+        strings: &Strings,
+        context: &Context,
+    ) {
+        if !self.detail_open {
+            return;
+        }
+        let (Some(locale), Some(appearance)) = (strings.locale(), self.usage_appearance.as_ref())
+        else {
+            return;
+        };
+        if show_detail(
+            context,
+            locale,
+            appearance,
+            actions.system_usage_processes(),
+        ) {
+            self.detail_open = false;
+        }
+    }
+
+    pub fn usage_appearance(&self) -> Option<&Appearance> {
+        self.usage_appearance.as_ref()
+    }
+
+    pub fn usage_texture(&self) -> Option<egui::TextureId> {
+        self.usage_texture
+    }
+
+    pub fn usage_tooltips(&self) -> &Provider {
+        &self.usage_tooltips
     }
 
     pub fn prepare_shortcuts(&mut self, locale: Option<&ResolvedLocale>, is_mac: bool) {
@@ -475,6 +550,7 @@ impl State {
             self.submit_delete_group(actions, group);
         }
         self.show_close_batch(actions, strings, context);
+        self.show_usage_detail(actions, strings, context);
     }
 
     fn show_close_batch(

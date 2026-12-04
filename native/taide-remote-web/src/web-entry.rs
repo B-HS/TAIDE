@@ -62,13 +62,14 @@ impl CanvasContents for Contents {
             return None;
         };
         let locale = presentation.locale().cloned();
+        let theme = presentation.theme().cloned();
         let shell = NativeShell {
             scope: WindowScope::Main,
             colors,
             has_title_bar: false,
         };
         let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale, &mut self.state);
-        surfaces.prepare(ui.ctx());
+        surfaces.prepare(ui.ctx(), theme.as_ref());
         let intents = shell.show(ui, &snapshot, &mut surfaces);
         surfaces.dispatch(ui.ctx(), intents);
         surfaces.show_dialogs(ui.ctx(), &colors);

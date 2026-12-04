@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -7,6 +7,7 @@ use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::{Tab, TabKind};
 use taide_model::project::ProjectRef;
+use taide_model::system::{SystemUsage, SystemUsageProcess};
 use taide_native_editor::document::{DiskChoice, DocumentId, EditorError};
 use taide_native_editor::indent::{IndentOptions, resolve};
 use taide_native_editor::save_cleanup::CleanupFlags;
@@ -66,6 +67,9 @@ pub struct BrowserEditor {
     app_file_close_failures: Vec<crate::shell::Failure>,
     keybindings: Option<taide_native_ui::keybinding_editor::Editor>,
     forbidden_responses: BTreeSet<u32>,
+    system_usage: Option<SystemUsage>,
+    system_usage_processes: Vec<SystemUsageProcess>,
+    pending_system_usage: BTreeMap<u32, bool>,
 }
 
 enum Feedback {
@@ -114,6 +118,9 @@ impl BrowserEditor {
             app_file_close_failures: Vec::new(),
             keybindings: None,
             forbidden_responses: BTreeSet::new(),
+            system_usage: None,
+            system_usage_processes: Vec::new(),
+            pending_system_usage: BTreeMap::new(),
         })
     }
 
@@ -1359,6 +1366,28 @@ impl BrowserEditor {
                     was_disconnected = true;
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
+                    if let Some(is_breakdown) = self.pending_system_usage.remove(seq) {
+                        match result {
+                            Ok(crate::ResponsePayload::Json(value)) => {
+                                if is_breakdown {
+                                    if let Ok(processes) = serde_json::from_value(value.clone()) {
+                                        self.system_usage_processes = processes;
+                                    }
+                                } else if let Ok(usage) = serde_json::from_value(value.clone()) {
+                                    self.system_usage = Some(usage);
+                                }
+                            }
+                            Err(value) => {
+                                let error = serde_json::from_value::<AppError>(value.clone())
+                                    .unwrap_or_else(|_| {
+                                        AppError::Internal(FORBIDDEN_TOAST_FALLBACK.into())
+                                    });
+                                self.feedback.push(Feedback::Ipc(error));
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
                     if self.forbidden_responses.remove(seq) {
                         if let Err(value) = result {
                             let error = serde_json::from_value::<AppError>(value.clone())
@@ -1574,6 +1603,30 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
             }
             _ => false,
         }
+    }
+
+    fn request_system_usage(&mut self, breakdown: bool) {
+        let command = if breakdown {
+            "system_usage_breakdown"
+        } else {
+            "system_usage_get"
+        };
+        match self.workbench.invoke(command, serde_json::Value::Null) {
+            Ok(seq) => {
+                self.pending_system_usage.insert(seq, breakdown);
+            }
+            Err(error) => self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
+                "{command}: {error:?}"
+            )))),
+        }
+    }
+
+    fn system_usage(&self) -> Option<&SystemUsage> {
+        self.system_usage.as_ref()
+    }
+
+    fn system_usage_processes(&self) -> &[SystemUsageProcess] {
+        &self.system_usage_processes
     }
 }
 
