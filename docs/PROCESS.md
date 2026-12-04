@@ -70,14 +70,16 @@
 - [x] B3+B4 리뷰는 review-pen의 외부 경로 권한 거부로 BLOCKED(입력 미열람). 메인이 자산 SHA-256(Noto KR/JP/codicon/OFL), `web-fonts.rs`, `browser-platform.rs`, B4 reconnect/CopyText, host 63·wasm·probe·fmt를 직접 확인하고 메인 병합 `d4f82293`. rw-base lane(B1~B4) 종료, 게이트 대기.
 - [x] rw-shell C1~C4 메인 병합 `bd1e914b`(충돌 해소: browser-editor 필드/Feedback/Delivery Response, 문서). rw-settings H1 메인 병합 `8e68005c`. merged 상태에서 remote host 71·app/UI check·fmt 통과.
 - [x] `gate-1204g` 실패: 앱 4건(부하 중 상태 대기/캐시 타이밍)과 UI clippy 1건(`tab-close-batch::next`). 4건은 단독 재실행 모두 통과, `next`를 `next_task`로 이름 변경해 clippy 통과(`4776ebf7`).
-- [ ] 통합 `gate-1204h` 재실행 중(백그라운드, 로그 `logs/gate-1204h.out`). 통과 뒤 세 lane 회수·문서 갱신.
+- [x] 통합 `gate-1204h` 23단계 모두 0(앱 1760·UI 952·host 71·clippy 7·fmt 5). 메인 push, rw-base·rw-shell·rw-settings worktree·브랜치·target 회수.
 - [x] D1 1단계·커밋 `a9a52c87`: UI `lib.rs` host-free 편집기 모듈 29곳, `editor_surface.rs` 단일 host 게이트 408곳 제거(비-host 대체 41곳은 `cfg(any())`로 위치 보존), helper editor-gutter/geometry/paint/row-text 게이트. UI 389·remote-web 57·wasm·fmt 통과.
 - [ ] D1 2단계 실행 중: presentation 옵션·색, find.rs 시간 주입, intents/editor 10변형, remote-domains/editor match, show_presented 배선, QA(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
 - [x] E1 1차·커밋 `de8747f8`: `explorer_toolbar`·`navigation-icons`·`explorer-git-decorations`를 UI로 이동, 앱 shim·테스트 유지. UI 389·앱 explorer 47·navigation 8·remote 57·wasm·fmt 통과.
-- [ ] E1 남은 `explorer.rs`(2,247줄)와 remote `explorer_search` 배선·QA 실행 중(session `ses_dbfba7318ffeunltZJSuz6XHSs`).
+- [ ] E1 2차(explorer.rs 전체 이동)는 UI `taide-layout` 비 optional화가 wasm host 의존과 1,317줄 lock diff를 유발해 되돌렸습니다. E1은 `de8747f8` 1차 상태(partial). 재개하려면 UI/remote Cargo 범위 결정이 필요합니다.
 - [x] D1 2단계·커밋 `d0f02fa6`: presentation 옵션·색, find.rs 시간 주입, intents 10변형, show_presented_with_save, minimap None. UI 389·앱 편집기 494·remote 57·wasm·probe·fmt 통과. QA 후속 중(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
 - [x] D1 QA·기능표·영역 문서 `638d9231`. `remote-editor-1` partial. 남은 것: remote-web에 `EditorFind` 상태·위젯 배선과 `EDITOR_FIND_AVAILABLE` non-host, bold/medium family(B3), 브라우저 실기 6항목, snippet 15건 메인 확인, clippy/dead_code.
 - [ ] D2(untitled·view state) 등 나머지 D 묶음은 후속.
+- [ ] I1(이미지·SVG 미리보기)은 조사만 하고 상한(변경 0). `image`/`gif`/`resvg` Cargo 범위가 7.2 표에 없어 대기. 브라우저 디코드(web-sys feature) 또는 UI 의존 추가 중 결정 필요.
+- [ ] G1(터미널 에뮬레이터 분리) 실행 중(session `ses_dbf98ebfdffeL5jcRHcCUgRgT2`). 사양 7.2 G1 범위로 진행.
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
 ## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
