@@ -223,7 +223,7 @@ gate-b4는 2026-12-04에 마감했습니다(lane `61e9343d`, 병합 `2143e41a`, 
 
 31-B4의 측정 절차는 `docs/quality-assurance/2026-12-03-native-gate-b4-measurement.md`입니다. 사용자가 두 앱 release를 같은 날 같은 fixture로 재고, native-latency 3회·snapshot/log 7회씩을 모아 `bun docs/utils/2026-12-04-native-gate-b4-verdict.ts`로 판정합니다. 팔레트는 수동 비교, 터미널 입력 유실은 수동 N-9입니다.
 
-남은 lane 수 추정(2026-12-04, 오차 큼): 원격 클라이언트 9(사양 기준), 서명 1, 실기 수정 1~3, 배치 32 1, 배치 33 1~2.
+남은 lane 수(2026-12-04): 원격 클라이언트 코드 lane 0(9개 모두 병합·gate-1204j 통과). 남은 것은 사용자 실기(U-1~U-H2), 31-B4 측정, D8 PDF 판정, 서명·공증, 배치 32(beta)·배치 33(TS 제거). lane target은 모두 회수했고 worktree·branch는 감사용으로 남겨 두었습니다.
 
 남은 테스트 부채는 각 lane QA 문서의 "테스트 부채" 절에 있습니다. 눈에 띄는 것: `organizeImportsOnSave`·`fixAllOnSave` 설정값이 저장 동작으로 가는 App 검사, 보조 창 card 토큰 App 검사, 충돌 비교 대화상자 틀 조각의 panic App 검사, 말풍선의 ClaudeDiff·파일 이력·충돌 비교 호스트별 App 검사, 프로젝트 편집기 영역 전체 실패 때 pane 안 git 대화상자의 닫힘 전환(약 100ms). 2026-12-04 `gate-1204a`에서 앱 검사 2건(`search_panel_tests` 보조 창 검색, `startup_tests` F4 아웃라인)이 부하 시 10초 대기 시간 초과로 실패했고 재현되지 않았습니다(B2 QA 11절). followups-5 리뷰의 비차단 항목(italic 셀 font parse 캐시, ExplorerSplit slot 재사용, completion-tab snippet/Shift+Tab 칸, editor-41 word fallback, drag 회귀 판별력, 시각 상수화)은 `2026-12-04-native-lane-followups-5-review.md`에 있습니다. gate-b4 리뷰의 비차단 항목(실제 App 터미널 양성 검사 없음, 입력 유실 수동, Pending retry/wheel→Key/5초 pending/queue-arrive 경합, 팔레트 수동 판정, local-spans off 250ms)은 `2026-12-03-native-gate-b4-instrumentation.md` 6·8절에 있습니다.
 

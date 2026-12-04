@@ -117,7 +117,7 @@
 - [x] rw-editor D1~D5·D4 리뷰(조건부 pass, LSP spawn 실패 고착 수정 `1b728998`) → 메인 병합 `92c567c7`(remote host 127·UI 392·앱 check·wasm).
 - [x] rw-explorer E1~E3B 메인 병합 `9e1144b7`(remote host 147·UI 486), rw-git F1·F2A/F2B 메인 병합 `0bf2c3f6`(앱 Git 132).
 - [x] 병합 뒤 clippy 정리 `5f1c81df`: 편집기 provider 구조체(TokenizedProviders/TokenizedView), 앱 shim unused import 제거, GitSurfaces::branch String. UI clippy·앱 clippy 0.
-- [x] rw-preview target 56.4GiB 회수(`cargo clean --target-dir`).
+- [x] lane target 회수: rw-preview 56.4GiB + rw-git·rw-editor·rw-explorer-search·rw-terminal-agent 147.4GiB(`cargo clean --target-dir`). 남은 targets 0B.
 - [x] 최종 `gate-1204i` 23단계 모두 0(2026-12-04, 병합 main): lsp-mock·app·app-inspection·ui·editor·syntax·terminal·shared·remote-web·remote-web-host·remote-web-probe·clippy 7·fmt 5. push 뒤 CI 재확인·target 회수.
 - [x] gap 배치: E3C 검색 실행 `9a6e91df`·메인 `f6e5067b`, D5B 인라인 편집 `de8f5acc`·메인 `4dffffbb`, F2C 선택 스테이징·커밋 diff/AI 메시지 `c026080c`+`4a2a60e0`·메인 `eb4f6ef6`, G3B hook·IDE 흐름 `d0cebbd6`·메인 `d9c41fdb`. 병합 뒤 remote host 158·UI 486·앱 terminal 82·clippy 0.
 - [x] `gate-1204j` 23단계 모두 0(2026-12-04, gap 배치 병합 main): lsp-mock·app·app-inspection·ui·editor·syntax·terminal·shared·remote-web·remote-web-host·remote-web-probe·clippy 7·fmt 5. push 뒤 CI 재확인·target 회수.
