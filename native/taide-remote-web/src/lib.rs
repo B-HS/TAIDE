@@ -8,6 +8,8 @@ pub mod app_files;
 pub mod channels;
 pub mod close;
 pub mod dirty;
+#[path = "explorer-ui.rs"]
+pub mod explorer_ui;
 pub mod files;
 #[path = "mirror-writes.rs"]
 pub mod mirror_writes;

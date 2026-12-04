@@ -234,6 +234,32 @@ impl BrowserWorkbench {
         }
     }
 
+    pub(crate) fn open_file_tab(
+        &mut self,
+        project: taide_model::ids::ProjectId,
+        path: String,
+        title: String,
+        preview: bool,
+    ) {
+        if !self.is_connected() {
+            self.app_file_opens.failed(InvokeError::Closed);
+            return;
+        }
+        match self.invoke(
+            "layout_open_tab",
+            serde_json::json!({
+                "projectId": project,
+                "kind": {"kind": "file", "path": path},
+                "title": title,
+                "target": Value::Null,
+                "preview": preview,
+            }),
+        ) {
+            Ok(seq) => self.app_file_opens.sent(seq, project),
+            Err(error) => self.app_file_opens.failed(error),
+        }
+    }
+
     pub(crate) fn take_app_file_open_errors(&mut self) -> Vec<taide_model::error::AppError> {
         self.app_file_opens.take_errors()
     }

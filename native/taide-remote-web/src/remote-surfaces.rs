@@ -15,6 +15,7 @@ use taide_native_ui::surfaces::preview::PreviewSurfaces;
 use taide_native_ui::surfaces::terminal_agent::TerminalAgentSurfaces;
 
 use crate::InvokeError;
+use crate::explorer_ui::{ExplorerFrame, ExplorerUi, MountKey, Request};
 use crate::shell::mutation_call;
 
 pub struct Strings {
@@ -24,6 +25,10 @@ pub struct Strings {
 impl Strings {
     pub fn new(locale: Option<ResolvedLocale>) -> Self {
         Self { locale }
+    }
+
+    pub fn locale(&self) -> Option<&ResolvedLocale> {
+        self.locale.as_ref()
     }
 
     pub fn text(&self, key: &str) -> String {
@@ -44,6 +49,20 @@ pub trait RemoteActions {
     fn toast_info(&mut self, message: String);
     fn open_keybindings(&mut self, context: &Context) -> bool;
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool;
+    fn explorer_ui(&mut self) -> Option<&mut ExplorerUi> {
+        None
+    }
+    fn explorer_appearance(&mut self) -> Option<taide_native_ui::explorer::Appearance> {
+        None
+    }
+    fn open_explorer_file(
+        &mut self,
+        _project: ProjectId,
+        _path: String,
+        _title: String,
+        _preview: bool,
+    ) {
+    }
 }
 
 #[derive(Default)]
@@ -298,18 +317,91 @@ impl EditorSurfaces for RemoteSurfaces<'_> {
 }
 
 impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
-    type Explorer = ();
+    type Explorer = ExplorerFrame;
 
-    fn begin_explorer(&mut self, _: &ProjectId, _: ExplorerMount<'_>) {}
+    fn begin_explorer(&mut self, project: &ProjectId, mount: ExplorerMount<'_>) -> ExplorerFrame {
+        let appearance = self.actions.explorer_appearance();
+        match self.actions.explorer_ui() {
+            Some(ui) => ui.begin(project, mount, appearance),
+            None => ExplorerFrame::empty(),
+        }
+    }
 
     fn explorer(
         &self,
-        _: &mut Ui,
-        _: &ProjectId,
+        ui: &mut Ui,
+        project: &ProjectId,
         _: ExplorerMount<'_>,
-        _: &mut Self::Explorer,
+        frame: &mut ExplorerFrame,
         _: &mut Vec<ShellIntent>,
     ) {
+        let Some(slot) = frame.slot.as_mut() else {
+            return;
+        };
+        let Some(page) = slot.page.as_ref() else {
+            return;
+        };
+        let Some(appearance) = slot.appearance.as_ref() else {
+            return;
+        };
+        let Some(icons) = slot.icons.as_mut() else {
+            return;
+        };
+        let Some(locale) = self.strings.locale() else {
+            return;
+        };
+        let output = slot.explorer.show_with_icons(
+            ui,
+            project,
+            &slot.mount,
+            page,
+            locale,
+            taide_native_ui::explorer::RowIcons {
+                glyphs: icons,
+                appearance,
+                decorations: None,
+            },
+        );
+        let mount = slot.mount.clone();
+        for action in output.actions {
+            match action {
+                taide_native_ui::explorer::Action::Toggle(path) => {
+                    frame.push(Request::Toggle {
+                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                        path,
+                    });
+                }
+                taide_native_ui::explorer::Action::Refresh => {
+                    if let Some(root) = self
+                        .snapshot
+                        .projects
+                        .iter()
+                        .find(|candidate| &candidate.id == project)
+                        .map(|candidate| candidate.root.clone())
+                    {
+                        frame.push(Request::Refresh {
+                            key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                            dir: root,
+                        });
+                    }
+                }
+                taide_native_ui::explorer::Action::Collapse => {
+                    frame.push(Request::Collapse {
+                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                    });
+                }
+                taide_native_ui::explorer::Action::Open { path, preview } => {
+                    let title = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
+                    frame.push(Request::Open {
+                        project: project.clone(),
+                        path,
+                        title,
+                        preview,
+                    });
+                }
+                _ => {}
+            }
+        }
     }
 
     fn finish_explorer(
@@ -317,11 +409,46 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
         _: &Context,
         _: &ProjectId,
         _: ExplorerMount<'_>,
-        _: Self::Explorer,
+        frame: ExplorerFrame,
     ) {
+        let requests = match self.actions.explorer_ui() {
+            Some(ui) => ui.finish(frame),
+            None => Vec::new(),
+        };
+        for request in requests {
+            match request {
+                Request::Open {
+                    project,
+                    path,
+                    title,
+                    preview,
+                } => self
+                    .actions
+                    .open_explorer_file(project, path, title, preview),
+                request => {
+                    let call = request.call();
+                    match self.actions.invoke(call.command, call.args) {
+                        Ok(seq) => {
+                            if let Some(ui) = self.actions.explorer_ui() {
+                                ui.sent(seq, request);
+                            }
+                        }
+                        Err(error) => {
+                            if let Some(ui) = self.actions.explorer_ui() {
+                                ui.failed(request, error);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    fn discard_explorer(&mut self, _: &ProjectId, _: ExplorerMount<'_>, _: Self::Explorer) {}
+    fn discard_explorer(&mut self, _: &ProjectId, _: ExplorerMount<'_>, frame: ExplorerFrame) {
+        if let Some(ui) = self.actions.explorer_ui() {
+            ui.discard(frame);
+        }
+    }
 }
 
 impl GitSurfaces for RemoteSurfaces<'_> {

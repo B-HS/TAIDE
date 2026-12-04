@@ -61,6 +61,7 @@ pub struct BrowserEditor {
     preview_theme: Option<taide_model::theme::ResolvedTheme>,
     app_files: crate::app_files::AppFiles,
     app_file_close_failures: Vec<crate::shell::Failure>,
+    explorer: crate::explorer_ui::ExplorerUi,
     keybindings: Option<taide_native_ui::keybinding_editor::Editor>,
     forbidden_responses: BTreeSet<u32>,
 }
@@ -109,6 +110,7 @@ impl BrowserEditor {
             preview_theme: None,
             app_files: crate::app_files::AppFiles::default(),
             app_file_close_failures: Vec::new(),
+            explorer: crate::explorer_ui::ExplorerUi::default(),
             keybindings: None,
             forbidden_responses: BTreeSet::new(),
         })
@@ -1349,6 +1351,7 @@ impl BrowserEditor {
                     self.settings_views.disconnect_snippets();
                     self.forbidden_responses.clear();
                     self.app_files.disconnected();
+                    self.explorer.disconnected();
                     self.files.disconnected();
                     self.dirty.disconnected();
                     self.mirrors.disconnected();
@@ -1364,6 +1367,9 @@ impl BrowserEditor {
                                 });
                             self.feedback.push(Feedback::Ipc(error));
                         }
+                        continue;
+                    }
+                    if self.explorer.response(*seq, result) {
                         continue;
                     }
                     if self
@@ -1398,6 +1404,16 @@ impl BrowserEditor {
                 BrowserEvent::Frame(Delivery::Event { event, payload }) => {
                     self.files.event(event, payload);
                     self.mirrors.event(event);
+                    for (key, call) in self.explorer.event(event, payload) {
+                        match self.workbench.invoke(call.command, call.args) {
+                            Ok(seq) => self
+                                .explorer
+                                .sent(seq, crate::explorer_ui::Request::Rows { key }),
+                            Err(error) => self
+                                .explorer
+                                .failed(crate::explorer_ui::Request::Rows { key }, error),
+                        }
+                    }
                     if event == "theme:changed" || event == "locale:changed" {
                         self.settings_views.invalidate_catalog();
                     }
@@ -1474,6 +1490,7 @@ impl BrowserEditor {
 
     pub fn dispose(&mut self) {
         self.app_files.disconnected();
+        self.explorer.disconnected();
         self.settings_views.clear();
         self.collect_file_events();
         self.files.disconnected();
@@ -1507,6 +1524,27 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
     fn toast_info(&mut self, message: String) {
         self.toasts
             .info(message, taide_native_ui::toast::Instant::now());
+    }
+
+    fn explorer_ui(&mut self) -> Option<&mut crate::explorer_ui::ExplorerUi> {
+        Some(&mut self.explorer)
+    }
+
+    fn explorer_appearance(&mut self) -> Option<taide_native_ui::explorer::Appearance> {
+        self.workbench
+            .presentation()
+            .theme()
+            .and_then(|theme| taide_native_ui::explorer::Appearance::new(theme).ok())
+    }
+
+    fn open_explorer_file(
+        &mut self,
+        project: ProjectId,
+        path: String,
+        title: String,
+        preview: bool,
+    ) {
+        self.workbench.open_file_tab(project, path, title, preview);
     }
 
     fn open_keybindings(&mut self, context: &egui::Context) -> bool {
