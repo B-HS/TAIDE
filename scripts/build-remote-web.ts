@@ -90,9 +90,15 @@ const parseArguments = (args: string[]): Options => {
     }
     const resolvedTargetDir = targetDir ?? DEFAULT_TARGET_DIR
     const resolvedOut = out ?? join(resolvedTargetDir, OUT_DIRECTORY_NAME)
-    const forbidden = [REPO_ROOT, REMOTE_WEB_DIR, STATIC_SOURCE_DIR]
-    if (forbidden.some((path) => path === resolvedOut || path.startsWith(`${resolvedOut}/`))) {
+    const isWithin = (parent: string, path: string) => path === parent || path.startsWith(`${parent}/`)
+    if ([REPO_ROOT, REMOTE_WEB_DIR, STATIC_SOURCE_DIR].some((path) => isWithin(resolvedOut, path))) {
         fail('arguments', `${OUT_FLAG} must not contain the repository or the static source directory: ${resolvedOut}`)
+    }
+    if (resolvedOut === resolvedTargetDir) {
+        fail('arguments', `${OUT_FLAG} must not be the target directory itself: ${resolvedOut}`)
+    }
+    if (isWithin(REPO_ROOT, resolvedOut) && !resolvedOut.startsWith(`${resolvedTargetDir}/`)) {
+        fail('arguments', `${OUT_FLAG} inside the repository must stay under ${TARGET_DIR_FLAG}: ${resolvedOut}`)
     }
     return { kind: 'build', targetDir: resolvedTargetDir, out: resolvedOut }
 }
