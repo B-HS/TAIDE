@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
 use egui::{Context, Ui};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId, ShellSlotId, TabId};
-use taide_model::layout::{PaneNode, ProjectLayout, Tab, TabKind, LAYOUT_SCHEMA_VERSION};
+use taide_model::layout::{LAYOUT_SCHEMA_VERSION, PaneNode, ProjectLayout, Tab, TabKind};
 use taide_model::project::{
     ProjectDisplay, ProjectRef, SessionShellState, ShellSlotTree, WindowChrome,
 };
