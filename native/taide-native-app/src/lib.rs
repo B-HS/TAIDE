@@ -320,8 +320,6 @@ mod search_editor;
 mod search_history;
 #[path = "search-panel.rs"]
 pub mod search_panel;
-#[path = "search-results.rs"]
-mod search_results;
 #[path = "search-stream.rs"]
 pub mod search_stream;
 #[path = "settings-controls.rs"]

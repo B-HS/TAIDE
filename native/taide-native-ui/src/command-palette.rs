@@ -104,7 +104,6 @@ pub struct FileIndex<'a> {
     pub is_refreshing: bool,
 }
 
-#[cfg(feature = "native-host")]
 #[derive(Clone, Copy, Default)]
 pub struct SymbolIndex<'a> {
     pub document: Option<taide_native_editor::document::DocumentId>,

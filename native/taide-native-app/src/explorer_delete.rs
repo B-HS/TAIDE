@@ -4,7 +4,6 @@ use std::sync::Arc;
 use taide_infra::root_guard;
 use taide_model::app_event::AppEvent;
 use taide_model::error::{AppError, AppResult};
-use taide_model::ids::ProjectId;
 use taide_model::layout::TabPathChange;
 use taide_native_editor::document::DocumentId;
 use taide_runtime::{AppServices, layout_actions};
@@ -13,12 +12,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::lsp::Reply;
 use crate::workspace_activity::ActivityOwner;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Request {
-    pub project: ProjectId,
-    pub path: String,
-    pub name: String,
-}
+pub use taide_native_ui::delete_dialog::Request;
 
 pub use crate::explorer_source_missing::{
     Changed as Deleted, Prepare, commit_documents, prepare_documents,

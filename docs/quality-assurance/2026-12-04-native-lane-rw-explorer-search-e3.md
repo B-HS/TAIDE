@@ -1,0 +1,60 @@
+# rw-explorer-search E3 사이드바 view·검색 패널
+
+작성일 2026-12-04 · lane rw-explorer-search(브랜치 `lane/rw-explorer-search`) · 대상 ID `remote-explorer-3` · 사양 `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md` 6.1절 E3 행(305행).
+
+## 1. 범위와 커밋
+
+- `9a9d3547`: E3A. `symbol-sidebar.rs`(318줄)·`symbol-navigation.rs`(157줄)·`symbol-outline.rs`(458줄)와 검사(`symbol-sidebar-tests.rs` 306·`symbol-navigation-tests.rs` 123·`symbol-outline-tests.rs` 426)를 UI crate로 옮기고, remote가 사이드바 view를 전환합니다.
+- `3b1ad228`: E3B. `search-panel.rs`(1,426줄)·`search-results.rs`(450줄)·`search-stream.rs`(84줄)·`file-group-header.rs`(407줄)와 검사(1,097+363+291)를 UI crate로 옮기고 app은 shim으로 바꿉니다.
+- Cargo.toml·Cargo.lock 변경 없음.
+
+## 2. E3A: 사이드바 view
+
+- `native/taide-native-ui/src/symbol-sidebar.rs`: `View`(Files/Search/Git/Outline)와 `switch`(TabList/Tab AccessKit, IME 조합, Enter/Space, 포커스, 아이콘·hover/selected 색)를 옮겼습니다. `Sidebar<S,R>`·`Views<S,R>`는 Search 패널 타입을 generic으로 받고, `SearchState` trait(활성 검색 세션)로 드롭·교체 시 취소할 세션을 노출합니다. UI에서는 `()` 구현으로 빈 상태, app은 `Sidebar<search_panel::Panel, search_panel::Request>`·`Views<...>` 별칭을 씁니다.
+- `native/taide-native-ui/src/symbol-navigation.rs`: `Tree`·`Row`·`path_segments`·`direct_children` 등 심볼 트리·breadcrumb 계산을 그대로 옮겼습니다.
+- `native/taide-native-ui/src/symbol-outline.rs`: `Appearance`·`Scope`·`Panel`·행 렌더·접기·키보드·AccessKit·빈 상태(`outline.empty`/`outline.noActiveFile`)를 옮겼습니다. `SymbolIndex`는 원래 `native-host` 게이트였는데 UI `command_palette`에서 게이트를 풀어 remote 빌드에서도 타입을 쓸 수 있게 했습니다(이번 E3A 변경).
+- app `symbol-sidebar.rs`는 UI 타입 별칭과 `window_tree` 재수출, `symbol-navigation.rs`·`symbol-outline.rs`는 UI 모듈 재수출 shim입니다. app `domains/explorer_search.rs`의 기존 `Sidebar`/`Views` 사용은 그대로 유지됩니다.
+- remote `explorer-ui.rs`: `SlotState`에 `Sidebar`·`NavigationIcons`·`SymbolAppearance`를 두고, `ExplorerSearchSurfaces`가 `switch`를 그린 뒤 Files/Outline/Search/Git를 분기합니다. Outline은 심볼 인덱스가 없어 빈 `Scope`로 그립니다. `remote-domains/explorer_search.rs`가 `ShowExplorer`→Files, `OpenSearch`→Search, 보조 변형→Auxiliary mount로 view를 바꿉니다.
+- Git view는 F1 패널이 없어 placeholder입니다.
+
+## 3. E3B: 검색 패널 이동
+
+- UI `search-panel.rs`: `Panel`·`Settings`·`Inputs`·`Output`·`Request`·`Run`/`Open`/`Replace`·라이브 검색·바꾸기 확인·결과 목록·툴팁을 옮겼습니다. `Appearance`는 UI `explorer::SearchAppearance`, `ui_dialog`·`ui_tokens`·`ui_scroll`·`ui_menu`는 UI 내부 경로입니다.
+- UI `search-results.rs`: 파일 그룹·행·매치 강조·선택·컨텍스트를 옮겼고, `file-group-header.rs`(활성화 입력·행 헤더·체크박스)도 함께 옮겼습니다. `file_group_header`는 검색 결과와 문제 패널이 공유합니다.
+- UI `search-stream.rs`: `Session`과 `Streams`(세션별 batch buffer, Mutex)를 옮겼습니다.
+- app은 네 모듈 모두 `pub use taide_native_ui::...::*` shim입니다. `search_panel::Panel`의 `SearchState` 구현은 UI crate 안(`impl SearchState for Panel`)으로 옮겼습니다. app `lib.rs`에서 `search-results` 등록을 제거했습니다.
+- UI `symbol-sidebar`의 Search view는 app 쪽에서 기존 `sidebar.search`(이제 UI `search_panel::Panel`)를 그대로 그립니다. 데스크톱 검색 패널 동작은 바뀌지 않습니다.
+- remote는 `OpenSearch`/`OpenAuxiliarySearch`에서 `View::Search`로 전환하는 데까지 연결했습니다. **`search_run` 채널·`search_cancel`·`search_replace`·결과 스트림을 remote surface에 아직 연결하지 않았습니다.** remote Search view는 아직 실제 패널을 그리지 않습니다.
+- `search_list_files` 퀵 오픈과 C4 명령 팔레트 연결은 시작하지 않았습니다.
+
+## 4. 원본 근거
+
+- 사이드바: `src/widgets/explorer/explorer-panel.tsx`(view 탭·전환), `src/widgets/explorer/symbol-outline.tsx`/`symbol-sidebar.tsx` 계열, `src/widgets/explorer/explorer-container.tsx` 58·147·286행(Files/Search view 상태).
+- 검색: `src/widgets/search-panel/search-panel-container.tsx`, `src/features/search/*`(옵션·이력·결과 행), `src/entities/search/search.ipc.ts` 27~43행(`searchRun`·`searchCancel`·`searchReplace`·`searchListFiles`), `src/shared/api/bindings.ts` 339~369행.
+- 사양: 6.1절 E3 행(305행), 1.3절 explorer/search 명령, 1.5절 원격 검색 분기.
+
+## 5. 검사
+
+- UI lib `cargo test --manifest-path native/taide-native-ui/Cargo.toml --lib --features native-host,inspection --locked --offline --target-dir <T>`: **472 통과**(메인 확인, `3b1ad228` 계열). E3A에서 옮긴 symbol 검사와 E3B 검색·file-group 검사를 포함합니다.
+- 앱 search 필터: **44 통과**(메인 확인, 이동 뒤 감소 허용, 0 failed).
+- remote host: **64 통과**(E3A/E3B 코드 커밋 기준). wasm web-entry check·probe `--locked`·fmt도 통과(메인 확인).
+- `<T>`는 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-explorer-search`입니다.
+
+## 6. 원본과 다르게 둔 점·남은 것
+
+- **partial 판정**: UI 이동과 원격 view 전환은 끝났지만 E3 완료 조건인 `search_run` 채널 결과·바꾸기·취소·퀵 오픈이 remote에 없습니다.
+- remote는 `View::Search` 전환만 하고 실제 검색 패널을 그리지 않습니다. 데스크톱은 기존 검색 패널을 UI 타입으로 그대로 씁니다.
+- `search_run` 스트림: TS는 `onMatch` 채널로 파일 단위 `SearchFileMatches`를 받고 session/generation으로 취소·재실행을 구분합니다. remote에는 채널 구독과 `Streams` 연결이 없습니다.
+- 바꾸기(`search_replace`)와 취소(`search_cancel`)의 remote 명령·확인 대화상자·결과 후 tree/file 갱신이 없습니다.
+- `search_list_files` 퀵 오픈과 C4 명령 팔레트(Files 그룹) 연결이 없습니다.
+- 보조 검색(`OpenAuxiliarySearch`)은 view만 바꾸고 보조 창 surface가 없습니다.
+- Outline은 심볼 인덱스가 없어 항상 빈 상태입니다. 원격 LSP·심볼 공급은 D4/E3 이후입니다.
+- Git view는 placeholder입니다(F1).
+- 브라우저 실기(D11): view 탭 클릭·키보드, 검색 입력·결과·바꾸기·취소, CJK 글꼴·아이콘, 보조 창.
+
+## 7. 테스트 부채
+
+- E3A/E3B 검사는 UI crate로 옮긴 기존 검사와 app 필터 감소로 확인했습니다. remote 쪽은 view 전환 인자 검사가 없고 host 64 기존 검사만 통과합니다.
+- `search_run` 채널·스트림·취소·바꾸기·퀵 오픈의 remote 검사가 없습니다. 브라우저 실기 전까지 자동 검증이 없습니다.
+- 이동한 검사는 구현 뒤에 옮겨진 것이라 "실패 검사 → 구현" 순서 기록이 없습니다.
+- app에 옛 `search-*-tests.rs`·`file-group-header-tests.rs` 파일이 모듈에서 빠진 채 남아 있는지 확인이 필요합니다.

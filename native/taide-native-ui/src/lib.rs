@@ -1,5 +1,7 @@
 pub(crate) use web_time::Instant;
 
+pub use egui;
+
 #[path = "button-color-motion.rs"]
 mod button_color_motion;
 
@@ -21,6 +23,9 @@ pub mod conflict_banner;
 pub mod controller;
 #[path = "css-motion.rs"]
 pub mod css_motion;
+#[path = "delete-dialog.rs"]
+pub mod delete_dialog;
+#[cfg(feature = "native-host")]
 #[path = "diff-view.rs"]
 pub mod diff_view;
 #[cfg(feature = "native-host")]
@@ -96,6 +101,13 @@ pub mod editor_sticky_scroll;
 pub mod editor_surface;
 #[path = "error-boundary.rs"]
 pub mod error_boundary;
+pub mod explorer;
+#[path = "explorer-git-decorations.rs"]
+pub mod explorer_git_decorations;
+#[path = "explorer-toolbar.rs"]
+pub mod explorer_toolbar;
+#[path = "file-group-header.rs"]
+pub mod file_group_header;
 #[path = "font-families.rs"]
 pub mod font_families;
 #[path = "font-preview.rs"]
@@ -112,6 +124,8 @@ pub mod keymap;
 #[path = "lucide-icons.rs"]
 pub mod lucide_icons;
 pub mod modal;
+#[path = "navigation-icons.rs"]
+pub mod navigation_icons;
 #[path = "open-path-dialog.rs"]
 pub mod open_path_dialog;
 pub mod presentation;
@@ -131,6 +145,12 @@ pub mod project_drag;
 pub mod project_group_dialog;
 #[path = "project-rail.rs"]
 pub mod project_rail;
+#[path = "search-panel.rs"]
+pub mod search_panel;
+#[path = "search-results.rs"]
+pub mod search_results;
+#[path = "search-stream.rs"]
+pub mod search_stream;
 #[path = "settings-code-controls.rs"]
 pub mod settings_code_controls;
 #[path = "settings-controls.rs"]
@@ -159,6 +179,12 @@ pub mod snippet_editor;
 pub mod snippet_editor_state;
 pub mod split;
 pub mod surfaces;
+#[path = "symbol-navigation.rs"]
+pub mod symbol_navigation;
+#[path = "symbol-outline.rs"]
+pub mod symbol_outline;
+#[path = "symbol-sidebar.rs"]
+pub mod symbol_sidebar;
 #[path = "system-usage-view.rs"]
 pub mod system_usage_view;
 #[path = "tab-drag.rs"]

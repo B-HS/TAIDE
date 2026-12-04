@@ -5,48 +5,12 @@ use taide_model::layout::{ProjectLayout, TabKind};
 
 pub const MAX_OVERRIDES: usize = 200;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PreviewKind {
-    Image,
-    Video,
-    Audio,
-    Pdf,
-    Html,
-    Spreadsheet,
-    Presentation,
-    Hwp,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Editor,
-    Preview,
-}
+pub use taide_native_ui::explorer::{OpenMode as Mode, PreviewKind, preview_kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
     Editor,
     Preview(PreviewKind),
-}
-
-pub fn preview_kind(file_name: &str) -> Option<PreviewKind> {
-    let dot = file_name.rfind('.')?;
-    if dot == 0 {
-        return None;
-    }
-    match file_name[dot + 1..].to_ascii_lowercase().as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "avif" => {
-            Some(PreviewKind::Image)
-        }
-        "mp4" | "webm" | "mov" | "m4v" => Some(PreviewKind::Video),
-        "mp3" | "wav" | "flac" | "m4a" | "ogg" => Some(PreviewKind::Audio),
-        "pdf" => Some(PreviewKind::Pdf),
-        "html" | "htm" => Some(PreviewKind::Html),
-        "xlsx" | "xls" | "csv" => Some(PreviewKind::Spreadsheet),
-        "pptx" => Some(PreviewKind::Presentation),
-        "hwp" | "hwpx" => Some(PreviewKind::Hwp),
-        _ => None,
-    }
 }
 
 #[derive(Default)]

@@ -81,6 +81,7 @@ pub struct BrowserEditor {
     preview_theme: Option<taide_model::theme::ResolvedTheme>,
     app_files: crate::app_files::AppFiles,
     app_file_close_failures: Vec<crate::shell::Failure>,
+    explorer: crate::explorer_ui::ExplorerUi,
     keybindings: Option<taide_native_ui::keybinding_editor::Editor>,
     forbidden_responses: BTreeSet<u32>,
     wake: Rc<dyn Fn()>,
@@ -115,7 +116,6 @@ struct TokenSlot {
     language: String,
     theme: ResolvedTheme,
     highlighted: Option<HighlightedDocument>,
-
 }
 
 enum Feedback {
@@ -166,6 +166,7 @@ impl BrowserEditor {
             preview_theme: None,
             app_files: crate::app_files::AppFiles::default(),
             app_file_close_failures: Vec::new(),
+            explorer: crate::explorer_ui::ExplorerUi::default(),
             keybindings: None,
             forbidden_responses: BTreeSet::new(),
             wake,
@@ -192,6 +193,47 @@ impl BrowserEditor {
 
     pub fn workbench(&self) -> &BrowserWorkbench {
         &self.workbench
+    }
+
+    pub fn show_explorer_delete(
+        &mut self,
+        context: &egui::Context,
+        locale: &taide_model::locale::ResolvedLocale,
+    ) {
+        let Some(request) = self.explorer.show_delete(context, locale) else {
+            return;
+        };
+        let path = request.path.clone();
+        match self
+            .workbench
+            .invoke("file_delete", serde_json::json!({"path": path}))
+        {
+            Ok(seq) => self.explorer.sent_delete(seq, request),
+            Err(error) => self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
+                "file_delete: {error:?}"
+            )))),
+        }
+    }
+
+    fn send_explorer_request(&mut self, request: crate::explorer_ui::Request) {
+        match request {
+            crate::explorer_ui::Request::Delete { request, .. } => {
+                self.explorer.request_delete(request);
+            }
+            crate::explorer_ui::Request::Open {
+                project,
+                path,
+                title,
+                preview,
+            } => self.workbench.open_file_tab(project, path, title, preview),
+            request => {
+                let call = request.call();
+                match self.workbench.invoke(call.command, call.args) {
+                    Ok(seq) => self.explorer.sent(seq, request),
+                    Err(error) => self.explorer.failed(request, error),
+                }
+            }
+        }
     }
 
     pub fn begin_ui_frame(&mut self, context: &egui::Context) {
@@ -2075,6 +2117,7 @@ impl BrowserEditor {
                     self.lsp_tabs.clear();
                     self.lsp_spawns.clear();
                     self.app_files.disconnected();
+                    self.explorer.disconnected();
                     self.files.disconnected();
                     self.dirty.disconnected();
                     self.mirrors.disconnected();
@@ -2191,6 +2234,12 @@ impl BrowserEditor {
                     if self.ai.response(*seq, result, self.files.store()) {
                         continue;
                     }
+                    if self.explorer.response(*seq, result) {
+                        for request in self.explorer.take_follow_ups() {
+                            self.send_explorer_request(request);
+                        }
+                        continue;
+                    }
                     if self
                         .app_files
                         .response(*seq, result, self.files.store_mut())
@@ -2224,6 +2273,16 @@ impl BrowserEditor {
                     self.files.event(event, payload);
                     self.mirrors.event(event);
                     self.terminals.event(event, payload);
+                    for (key, call) in self.explorer.event(event, payload) {
+                        match self.workbench.invoke(call.command, call.args) {
+                            Ok(seq) => self
+                                .explorer
+                                .sent(seq, crate::explorer_ui::Request::Rows { key }),
+                            Err(error) => self
+                                .explorer
+                                .failed(crate::explorer_ui::Request::Rows { key }, error),
+                        }
+                    }
                     if event == "theme:changed" || event == "locale:changed" {
                         self.settings_views.invalidate_catalog();
                     }
@@ -2334,6 +2393,7 @@ impl BrowserEditor {
     pub fn dispose(&mut self) {
         self.app_files.disconnected();
         self.settings_sections.disconnected();
+        self.explorer.disconnected();
         self.settings_views.clear();
         self.collect_file_events();
         self.files.disconnected();
@@ -2389,6 +2449,34 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
 
     fn open_external_url(&mut self, url: &str) -> Result<(), ()> {
         crate::browser_platform::open_external_url(url)
+    }
+
+    fn explorer_ui(&mut self) -> Option<&mut crate::explorer_ui::ExplorerUi> {
+        Some(&mut self.explorer)
+    }
+
+    fn explorer_appearance(&mut self) -> Option<taide_native_ui::explorer::Appearance> {
+        self.workbench
+            .presentation()
+            .theme()
+            .and_then(|theme| taide_native_ui::explorer::Appearance::new(theme).ok())
+    }
+
+    fn symbol_appearance(&mut self) -> Option<taide_native_ui::symbol_outline::Appearance> {
+        self.workbench
+            .presentation()
+            .theme()
+            .and_then(|theme| taide_native_ui::symbol_outline::Appearance::new(theme).ok())
+    }
+
+    fn open_explorer_file(
+        &mut self,
+        project: ProjectId,
+        path: String,
+        title: String,
+        preview: bool,
+    ) {
+        self.workbench.open_file_tab(project, path, title, preview);
     }
 
     fn open_keybindings(&mut self, context: &egui::Context) -> bool {

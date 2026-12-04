@@ -2203,7 +2203,8 @@ impl ExplorerSearchSurfaces for AppSurfaces<'_> {
                     .explorer_output
                     .create_entries
                     .push((project.clone(), request)),
-                crate::explorer::Action::Paste(mut request) => {
+                crate::explorer::Action::Paste(request) => {
+                    let mut request = crate::explorer_clipboard::Request::from(request);
                     request.owner = Some(owner);
                     self.explorer_output
                         .paste_entries

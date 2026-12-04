@@ -43,11 +43,7 @@ pub struct Renamed {
     pub completion: oneshot::Sender<AppResult<Vec<DocumentSnapshot>>>,
 }
 
-pub fn moved_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
-    path.strip_prefix(from)
-        .ok()
-        .map(|relative| to.join(relative))
-}
+pub use taide_native_ui::explorer::moved_path;
 
 pub fn prepare_documents(
     store: &EditorStore,
