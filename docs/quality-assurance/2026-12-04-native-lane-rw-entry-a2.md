@@ -34,7 +34,7 @@
 | 버전 확인 | `wasm-bindgen 0.2.129` |
 | 저장소 영향 | 없음. 설치물은 lane target 아래이고 Cargo.toml·Cargo.lock을 바꾸지 않았습니다. yanked 경고는 CLI 자신의 설치 의존에 대한 것이고 저장소 lock과 무관합니다 |
 
-### 3.2 `scripts/build-remote-web.ts`(336줄)
+### 3.2 `scripts/build-remote-web.ts`(340줄)
 
 | 단계 | 동작 | 실패 exit |
 | --- | --- | --- |
@@ -127,6 +127,7 @@ CLI 버전 불일치·빌드 실패·검증 실패가 각각 12·13·17로 다�
 - 이 환경에는 worktree `node_modules`가 없어 Prettier 검사를 실행하지 못했습니다. script는 기존 script와 같은 4칸·작은따옴표·세미콜론 없음 형식을 따랐고, 메인 병합 게이트의 `format:check`에서 확인해야 합니다.
 - Rust 빌드 경고(eframe homepage, egui `f32::EPSILON`, browser-editor dead_code)는 이번 변경 전부터 있던 것이며 새 경고를 만들지 않았습니다.
 - 2026-12-04 리뷰 수정: `--out` 가드의 포함 방향이 반대여서 `--out <repo>/native/taide-remote-web/src`를 허용하고 `rm`으로 추적 소스를 지울 수 있던 결함을 고쳤습니다. `resolve`한 out이 `REPO_ROOT` 안이면서 `--target-dir` 밖이면 `rm` 전에 exit 2로 거부하고, `--out .../native/taide-remote-web/src`·`.../native/taide-remote-web` 실행 exit 2와 `src/lib.rs`·`web/index.html`·`web/main.js` 보존, 정상 `--target-dir .../a2-dist` 성공 exit 0을 재확인했습니다.
+- 2026-12-04 재검증 보강: `isWithin`이 parent `/`에서 `//` 접두사를 만들어 `--out /`를 허용하던 결함과, out이 target-dir의 상위일 때 `rm`이 target-dir를 포함해 지울 수 있던 위험을 고쳤습니다. `isWithin`은 parent가 `/`여도 동작하고, `isWithin(out, targetDir)` 또는 out === targetDir이면 exit 2로 거부합니다. `--out /`·`--out /private/tmp/taide-a4`(target `/private/tmp/taide-a4/target`) 실행 exit 2와 `src/lib.rs`·`web/index.html`·`web/main.js`·target의 `sentinel.txt`·wasm-bindgen CLI 보존, 정상 성공 exit 0을 재확인했습니다.
 
 ## 8. 테스트 부채·남은 위험
 
