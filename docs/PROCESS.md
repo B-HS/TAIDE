@@ -67,7 +67,7 @@
 - [x] B3(글꼴) 코드·자산·커밋 `0934caee`: Noto Sans KR/JP 2.004-H2(OFL, URL/SHA-256 기록), codicon 사본, `web-fonts.rs` fetch/`set_fonts`, `THIRD_PARTY_LICENSES.md` 갱신. fmt 0, host 62, wasm, probe 통과, 글꼴 합계 20,214,444 bytes(64MiB 상한 안). QA·기능표·영역 문서 후속 중(session `ses_dc12f7206ffeuSXEa9mdNcyHHx`). 브라우저 실기 partial.
 - [x] B3 QA·기능표·영역 문서 `d2ebcec6`. `remote-base-3` partial(브라우저 실기). 위험: thread-local STARTED로 보조 창 글꼴 없음, medium/bold family 미등록, KR fallback 우선.
 - [ ] B4(브라우저 경로) 실행 중. 외부 URL·클립보드·CopyText toast·재연결. session `ses_dc12f7206ffeuSXEa9mdNcyHHx`.
-- [ ] D1(편집기 host 게이트 해소) 실행 중. worktree `rw-editor`, session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`. UI/editor host 게이트와 remote editor 배선, 데스크톱 검사 수 보존.
+- [ ] D1(편집기 host 게이트 해소) 진행 중. 1차는 조사만 하고 상한(BLOCKED, 파일 변경 없음): UI lib.rs 게이트 31곳·editor_surface.rs 458곳·find.rs `std::time::Instant`·intents editor 10변형·show_presented 필요 확인. 같은 세션에 `lib.rs`+`editor_surface.rs` 게이트만 우선 해소로 분할 지시(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`). presentation/find/intents/remote 배선은 다음 실행.
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
 ## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
