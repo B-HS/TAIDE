@@ -99,6 +99,10 @@ mod web_entry;
 pub mod web_fonts;
 
 #[cfg(test)]
+#[path = "remote-preview-tests.rs"]
+mod remote_preview_tests;
+
+#[cfg(test)]
 #[path = "remote-surfaces-tests.rs"]
 mod remote_surfaces_tests;
 

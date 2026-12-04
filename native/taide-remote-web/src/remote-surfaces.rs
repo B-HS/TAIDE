@@ -90,6 +90,10 @@ pub trait RemoteActions {
     fn system_usage_processes(&self) -> &[SystemUsageProcess] {
         &[]
     }
+    fn preview_can_reopen_with(&self, _path: &str) -> bool {
+        false
+    }
+    fn preview_reopen_with(&mut self, _path: &str, _preview: bool) {}
 }
 
 #[derive(Default)]
@@ -466,4 +470,8 @@ impl GitSurfaces for RemoteSurfaces<'_> {
 
 impl TerminalAgentSurfaces for RemoteSurfaces<'_> {}
 
-impl PreviewSurfaces for RemoteSurfaces<'_> {}
+impl PreviewSurfaces for RemoteSurfaces<'_> {
+    fn can_reopen_with(&self, path: &str) -> bool {
+        self.actions.preview_can_reopen_with(path)
+    }
+}

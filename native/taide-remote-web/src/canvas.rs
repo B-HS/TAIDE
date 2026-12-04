@@ -66,12 +66,14 @@ impl<C: CanvasContents> eframe::App for CanvasApp<C> {
             }) {
                 Ok(action) => action,
                 Err(error) => {
+                    crate::remote_preview::finish_frame(ui.ctx());
                     (self.failure)(error);
                     return;
                 }
             },
             _ => contents.borrow_mut().show_close(ui, &state),
         };
+        crate::remote_preview::finish_frame(ui.ctx());
         if let Err(error) = self.application.show_feedback(ui.ctx()) {
             (self.failure)(error);
         }
