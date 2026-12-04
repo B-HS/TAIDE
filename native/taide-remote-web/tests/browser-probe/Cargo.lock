@@ -36,6 +36,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aho-corasick"
+version = "1.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "alacritty_terminal"
+version = "0.26.0"
+dependencies = [
+ "base64",
+ "bitflags 2.13.2",
+ "log",
+ "parking_lot",
+ "regex-automata",
+ "taide-native-retained",
+ "unicode-width",
+ "vte",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -127,6 +150,12 @@ name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+
+[[package]]
+name = "base64"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
 name = "bit-set"
@@ -2035,6 +2064,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-automata"
+version = "0.4.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad8553b9b26413251cbf30e620595c7a41b3887f03da04579c0e6b0d6a06b4b2"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-syntax"
+version = "0.8.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2479,6 +2525,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "taide-native-retained"
+version = "0.1.0"
+dependencies = [
+ "taide-native-retained-derive",
+]
+
+[[package]]
+name = "taide-native-retained-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "taide-native-terminal-emulator"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "taide-model",
+ "taide-native-retained",
+]
+
+[[package]]
 name = "taide-native-ui"
 version = "0.1.0"
 dependencies = [
@@ -2520,6 +2591,7 @@ dependencies = [
  "serde_json",
  "taide-model",
  "taide-native-editor",
+ "taide-native-terminal-emulator",
  "taide-native-ui",
  "taide-remote-wire",
  "wasm-bindgen",
@@ -2797,6 +2869,18 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vte"
+version = "0.15.0"
+dependencies = [
+ "arrayvec",
+ "bitflags 2.13.2",
+ "cursor-icon",
+ "log",
+ "memchr",
+ "taide-native-retained",
+]
 
 [[package]]
 name = "walkdir"

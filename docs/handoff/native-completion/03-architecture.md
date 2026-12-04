@@ -18,6 +18,8 @@
 | `native/taide-native-retained` | retained 메모리 계측 유틸 | 없음 |
 | `native/taide-remote-web` | 브라우저 Wasm 원격 클라이언트. 동결(컴파일만 유지) | `taide-native-ui`(`default-features = false`), `taide-native-editor`, `taide-remote-wire`, `taide-model` |
 
+갱신(2026-12-04, rw-terminal-agent G1): `taide-native-terminal`을 `emulator`(package `taide-native-terminal-emulator`, host-free)와 host(`session.rs`만 유지, 공개 API re-export)로 나눴습니다. vendored alacritty는 `native/taide-native-terminal/alacritty-term`의 wasm-safe subset으로 컴파일하고, 스캐너는 `taide-model::terminal_scan`으로 옮겨 `taide_infra::terminal_scan` 경로를 유지했습니다. remote-web은 emulator를 비 optional로 의존합니다(화면·PTY 연결은 G2). QA `docs/quality-assurance/2026-12-04-native-lane-rw-terminal-agent-g1.md`.
+
 의존 방향: `taide-native-app` → (`taide-native-ui`, `taide-native-syntax`, `taide-native-terminal`) → `taide-native-editor` → `taide-model`. `taide-native-ui`와 `taide-native-syntax`는 서로 의존하지 않습니다. UI가 구문 결과를 쓸 때는 editor crate의 자료형(`LineTokens`, 스타일 표, 장식 층)만 보고, 앱이 둘을 이어 줍니다(9절).
 
 ### 1.2 동결 remote-web이 만드는 제약

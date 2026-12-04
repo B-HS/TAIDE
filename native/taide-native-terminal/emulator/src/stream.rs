@@ -1,5 +1,5 @@
 use alacritty_terminal::vte::Params;
-use taide_infra::terminal_scan::TEXT_OVERLAP_BYTES;
+use taide_model::terminal_scan::TEXT_OVERLAP_BYTES;
 
 pub const MAX_PENDING_TEXT_BYTES: usize = 65_536;
 const DEFAULT_ROW: u32 = 1;

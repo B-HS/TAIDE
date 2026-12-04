@@ -1,12 +1,25 @@
 //! Single-pass scanner over raw pty output.
 //!
-//! Replaces the per-sequence `extract_*` scans that used to live in [`crate::shell_integration`]
+//! Replaces the per-sequence `extract_*` scans that used to live in shell integration
 //! (one full `windows()` search of the chunk per sequence family) with one left-to-right walk that
 //! recognizes every escape family TAIDE cares about, carries an unterminated tail across chunk
 //! boundaries, and produces the normalized text the agent-activity signals are read from
 //! (`docs/acknowledge/2026-09-06-d54-agent-activity-signals-contract.md` §1.3).
 
-use crate::shell_integration::CommandMarker;
+/// One OSC 133 command marker found in a chunk of raw pty output. Only the two markers that bound
+/// a command's runtime are represented; `133;A` (prompt start) and `133;B` (prompt end) are skipped
+/// because nothing downstream can tell them apart from "no marker in this chunk".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandMarker {
+    /// `133;C` — the shell has finished reading the command line and is handing the terminal to the
+    /// command, i.e. the moment its runtime starts. Deliberately not `133;A`: the gap between a
+    /// prompt appearing and the user pressing Enter is idle time, and billing it to the command
+    /// would turn a one-second `ls` typed after a coffee break into an hours-long "task".
+    OutputStart,
+    /// `133;D[;<exit status>]` — the command ended. `exit_code` is `None` when the shell reported no
+    /// status, or one that is not an integer.
+    Finished { exit_code: Option<i32> },
+}
 
 /// The OSC 777 `notify` title that marks a notification as TAIDE's own in-band agent event rather
 /// than a user-facing desktop notification. Only a payload carrying exactly this title becomes a
@@ -21,7 +34,7 @@ const OSC_BEL: u8 = 0x07;
 const OSC_STRING_TERMINATOR: &[u8] = b"\x1b\\";
 
 /// The real OSC 7 spec's payload form (`file://host/path`, percent-encoded) — as opposed to the
-/// bare path TAIDE's own shell hooks emit (see [`crate::shell_integration`]). A payload
+/// bare path TAIDE's own shell hooks emit. A payload
 /// starting with this is never one of TAIDE's own reports, so it is skipped rather than adopted as
 /// a filesystem path.
 const OSC7_FILE_URI_SCHEME: &str = "file://";
@@ -156,7 +169,6 @@ impl OutputScanner {
         }
 
         if self.carry.len() > MAX_OSC_PAYLOAD_BYTES {
-            log::warn!("pty 이스케이프 시퀀스가 {MAX_OSC_PAYLOAD_BYTES}바이트를 넘겨 이월 버퍼를 폐기합니다");
             self.carry.clear();
         }
 
