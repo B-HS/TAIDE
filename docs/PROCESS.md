@@ -79,7 +79,7 @@
 - [x] D1 QA·기능표·영역 문서 `638d9231`. `remote-editor-1` partial. 남은 것: remote-web에 `EditorFind` 상태·위젯 배선과 `EDITOR_FIND_AVAILABLE` non-host, bold/medium family(B3), 브라우저 실기 6항목, snippet 15건 메인 확인, clippy/dead_code.
 - [x] D2 기반 `dd3bf41c` + BrowserEditor 배선 `331e9243`: untitled 표시·미러 500ms·view state·prune/convert/clear·NewUntitled. host 65·wasm·probe·fmt 통과. `remote-editor-2` partial.
 - [x] D3(구문 강조) 완료·커밋 `4f9e6913`: remote-web `taide-native-syntax` 직접 의존, `HighlightedDocument`·`TextmateTokenizer`·`show_tokenized_with_save`. 두 lock 각 55줄(7.2 D3 범위), host 67·UI 389·wasm·probe·fmt. `remote-editor-3` partial(플러그인 문법·semantic·실기).
-- [ ] D5(AI 인라인) 실행 중: `ai_inline_complete/edit/request_cancel`, 앱 editor-ai 공용(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`). D4(LSP)는 후속.
+- [ ] D5(AI 인라인) 진행 중: 1차는 `AiState`·provider·3 테스트(`ai-d5.rs`)·`show_tokenized_with_save_and_completion`까지 추가하고 컴파일 전 상한. 같은 세션에 컴파일·host 67+/UI 389/wasm/probe/fmt·QA를 재지시(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`). `ai_inline_edit` provider 경로는 partial로 남김. D4(LSP)는 후속.
 - [ ] D3·D4·D5는 후속.
 - [x] I1(이미지·SVG 미리보기) 완료·커밋 `68a0727b`+QA `60c67a3e`: web-sys feature만 추가(lock 불변), `file_read_raw`→Blob→HtmlImageElement→canvas ImageData→egui texture, 확장자/상태/show_image, host 64(57+7)·wasm·probe·fmt. `remote-preview-1` partial(브라우저 실기·GIF/WebP 첫 프레임·캐시 무효화). `sed -i` 규칙 위반은 QA에 기록.
 - [x] G1(터미널 에뮬레이터 분리) 완료·커밋 `df089bdc`: terminal workspace에 host-free `emulator`(구TerminalCore·input·selection·stream)와 wasm-safe `alacritty-term` 래퍼, host는 `session`만 유지. `terminal_scan`을 infra→model로 이동. root 38·workspace 172·앱 terminal 82·remote wasm·probe·fmt 통과, lock 4개 갱신.
