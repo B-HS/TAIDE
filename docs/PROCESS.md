@@ -77,8 +77,9 @@
 - [ ] E1 2차(explorer.rs 전체 이동)는 UI `taide-layout` 비 optional화가 wasm host 의존과 1,317줄 lock diff를 유발해 되돌렸습니다. E1은 `de8747f8` 1차 상태(partial). 재개하려면 UI/remote Cargo 범위 결정이 필요합니다.
 - [x] D1 2단계·커밋 `d0f02fa6`: presentation 옵션·색, find.rs 시간 주입, intents 10변형, show_presented_with_save, minimap None. UI 389·앱 편집기 494·remote 57·wasm·probe·fmt 통과. QA 후속 중(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
 - [x] D1 QA·기능표·영역 문서 `638d9231`. `remote-editor-1` partial. 남은 것: remote-web에 `EditorFind` 상태·위젯 배선과 `EDITOR_FIND_AVAILABLE` non-host, bold/medium family(B3), 브라우저 실기 6항목, snippet 15건 메인 확인, clippy/dead_code.
-- [x] D2 기반·커밋 `dd3bf41c`: `files.rs` untitled bind/content/unbind·Monaco view state·prune/convert/clear call, `MirrorState` untitled read/write, `MirrorWrites` 500ms 디바운스, `remote_editor::new_untitled_call`. untitled-d2 6 + host 63·wasm·probe·fmt 통과. BrowserEditor 표시·poll 배선은 다음.
-- [ ] D2 BrowserEditor 배선 실행 중(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`). 완료 뒤 D3~D5.
+- [x] D2 기반 `dd3bf41c` + BrowserEditor 배선 `331e9243`: untitled 표시·미러 500ms·view state·prune/convert/clear·NewUntitled. host 65·wasm·probe·fmt 통과. `remote-editor-2` partial.
+- [ ] D3(구문 강조) 실행 중: remote-web `taide-native-syntax` 의존·lock 2개 갱신·토큰 색 배선(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
+- [ ] D4(LSP)·D5 후속.
 - [ ] D3·D4·D5는 후속.
 - [x] I1(이미지·SVG 미리보기) 완료·커밋 `68a0727b`+QA `60c67a3e`: web-sys feature만 추가(lock 불변), `file_read_raw`→Blob→HtmlImageElement→canvas ImageData→egui texture, 확장자/상태/show_image, host 64(57+7)·wasm·probe·fmt. `remote-preview-1` partial(브라우저 실기·GIF/WebP 첫 프레임·캐시 무효화). `sed -i` 규칙 위반은 QA에 기록.
 - [x] G1(터미널 에뮬레이터 분리) 완료·커밋 `df089bdc`: terminal workspace에 host-free `emulator`(구TerminalCore·input·selection·stream)와 wasm-safe `alacritty-term` 래퍼, host는 `session`만 유지. `terminal_scan`을 infra→model로 이동. root 38·workspace 172·앱 terminal 82·remote wasm·probe·fmt 통과, lock 4개 갱신.
