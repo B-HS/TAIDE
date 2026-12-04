@@ -67,7 +67,8 @@
 - [x] B3(글꼴) 코드·자산·커밋 `0934caee`: Noto Sans KR/JP 2.004-H2(OFL, URL/SHA-256 기록), codicon 사본, `web-fonts.rs` fetch/`set_fonts`, `THIRD_PARTY_LICENSES.md` 갱신. fmt 0, host 62, wasm, probe 통과, 글꼴 합계 20,214,444 bytes(64MiB 상한 안). QA·기능표·영역 문서 후속 중(session `ses_dc12f7206ffeuSXEa9mdNcyHHx`). 브라우저 실기 partial.
 - [x] B3 QA·기능표·영역 문서 `d2ebcec6`. `remote-base-3` partial(브라우저 실기). 위험: thread-local STARTED로 보조 창 글꼴 없음, medium/bold family 미등록, KR fallback 우선.
 - [ ] B4(브라우저 경로) 실행 중. 외부 URL·클립보드·CopyText toast·재연결. session `ses_dc12f7206ffeuSXEa9mdNcyHHx`.
-- [ ] D1(편집기 host 게이트 해소) 진행 중. 1차는 조사만 하고 상한(BLOCKED, 파일 변경 없음): UI lib.rs 게이트 31곳·editor_surface.rs 458곳·find.rs `std::time::Instant`·intents editor 10변형·show_presented 필요 확인. 같은 세션에 `lib.rs`+`editor_surface.rs` 게이트만 우선 해소로 분할 지시(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`). presentation/find/intents/remote 배선은 다음 실행.
+- [x] D1 1단계·커밋 `a9a52c87`: UI `lib.rs` host-free 편집기 모듈 29곳, `editor_surface.rs` 단일 host 게이트 408곳 제거(비-host 대체 41곳은 `cfg(any())`로 위치 보존), helper editor-gutter/geometry/paint/row-text 게이트. UI 389·remote-web 57·wasm·fmt 통과.
+- [ ] D1 2단계 실행 중: presentation 옵션·색, find.rs 시간 주입, intents/editor 10변형, remote-domains/editor match, show_presented 배선, QA(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
 ## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
@@ -77,7 +78,8 @@
 - [x] C2(환영·경로로 열기·닫기 확인) 완료·커밋 `3a831150`: `welcome`·`open-path-dialog`·`close-dialog`·`tab-close-batch`를 UI로 옮기고 앱은 shim, remote 배선·환영 탭·경로 dialog·단일/여러 탭 닫기. UI lib 391(기존 389+이동 2), 앱 welcome 10·close 11·tab_close 2, remote-web 62, wasm, fmt 통과. 원격 close Save는 저장 파이프라인 부재로 오류 toast·탭 유지, Cancel은 취소(원본과 다름, partial). UI snippet 통합 5건은 node_modules 부재로 lane 제외.
 - [x] C3(상태바·시스템 사용량·zen) 완료: 코드 `851d23af`, QA·기능표·영역 문서 `372dbd7b`. UI 391·앱 system_usage 3·remote 62·wasm·fmt 통과. `showSystemUsage` false 게이트·끊김 pending/3초 toast·백그라운드 탭 차이는 QA 비차단, partial.
 - [x] C4(팔레트·키맵) 완료·커밋 `3433fe8b`: 팔레트 5모드, `Scope.allowed_commands`로 지원 9개만 활성·미지원 14개 비활성, keymap `Windows::route`→dispatch, `search_list_files` Files 목록, Symbol/WorkspaceSymbols는 D4 대기. UI 391·앱 check·remote 62·wasm·fmt 통과. C4 전용 검사·Line reveal·Files 재조회·IME는 남음(partial).
-- [ ] rw-shell C1~C4 lane 리뷰 실행 중(task `rw-shell-review-ds41`, session `ses_dbfbe5947ffe3Ew2DNUApuSRoq`).
+- [x] rw-shell C1~C4 리뷰(부분, 상한): 구조는 사양과 대체로 일치, 테스트 수는 미재실행. 남은 판정 후보: C2 Save 미지원(문서화된 partial), C4 Symbol/Line(D4), C3 `showSystemUsage` 미반영, C1 대화상자가 서버 거부 시 닫힘.
+- [ ] C3 `showSystemUsage` 설정 게이트 수정 중(session `ses_dc12c927dffePX7PICTuUo29VW`). C2 Save·C1 거부·C4 Symbol/Line은 partial로 두고 병합 후 후속.
 - [ ] F1(Git 패널) 진행 중. `git-scm-model.rs` `c4dc8bda`, `git-commit.rs` `f8f03de8`(각 UI 389·앱 Git 144 통과, 테스트 파일 import는 cargo fmt로 원복). 다음 `git-branch.rs` 실행 중(session `ses_dc12bd6e1ffenWDwRqUdNj2BF0`).
 - [x] H1(원격 설정) 완료: 구현 `56157cf5`(HOSTED 5섹션·Performance 숨김·Sections IPC·거부 toast), QA·기능표·영역 문서 `1d3a69ef`. host 60(57+3)·fmt·wasm 통과. 브라우저 실기·재연결 재조회·LSP 진행 이벤트·시각/클립보드 차이는 QA 비차단, `remote-settings-1` partial.
 - [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
