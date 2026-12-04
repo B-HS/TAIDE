@@ -54,7 +54,7 @@
 - [x] A2 `--out` 가드 수정·커밋 `441c4bd9`: 저장소 안이면서 target-dir 밖인 out을 `rm` 전에 exit 2로 거부, target-dir 자신 거부, 정상 출력·저장소 밖 절대 경로 허용. 실제 `--out .../native/taide-remote-web/src` 실행 exit 2와 `src/lib.rs` 1,818 bytes 보존 확인. Prettier 통과.
 - [x] 수정 재검증 pass(차단 0): A4 경로·표 판정·`--out` 가드·A4 잔여 문장 확인. 비차단 잔여는 `--out /`·target-dir 상위 rm 위험(보강 중)과 기준 커밋 표기.
 - [x] A2 가드 보강·커밋 `9f36842f`: `--out /`와 target-dir 상위를 exit 2로 거부, 정상 실행 유지. rw-entry lane을 메인에 병합 `eeb1d3fc`.
-- [ ] 메인 앱·UI `cargo check --all-targets`와 `gate-1204e` 실행 중(백그라운드, 로그 `logs/gate-1204e.out`). 통과 뒤 푸시·회수.
+- [x] 메인 앱·UI `cargo check --all-targets`와 `gate-1204e` 통과: 23단계 모두 0(앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 481, remote-web host 53·probe, clippy 7·fmt 5). 푸시 완료, rw-entry worktree·브랜치·target 14.5GiB 회수. A4 사용자 실기와 `remote-entry-4` missing은 남음.
 - [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → `gate-1204e` → 푸시 → 회수 → 문서 갱신.
 
 ## 진행 중: rw-base (2026-12-04 시작, 기준 `d2a477de`)
@@ -63,13 +63,13 @@
 - [x] B1(셸 프레임·surfaces 골격) 완료·커밋 `37ee3af4`: `remote-surfaces.rs`(32 top-level exhaustive), `remote-domains` 8개(중첩 70개 나열), `web-entry.rs` NativeShell::show, `browser-editor.rs` 탭 연결, Forbidden toast(seq 추적·AppError 역직렬화), host 57(신규 4), QA·기능표 `remote-base-1` partial. 브라우저 실기와 상태바·탐색기·아이콘 골격은 남음.
 - [x] B2(채널) 완료·커밋 `b23080c1`: `channels.rs`(371줄, id·index 순서·End·끊김), `browser-shell.rs` 라우팅·공개 API, `browser-workbench.rs` shell_mut. host 62(신규 5), wasm·probe 통과. 메인이 fmt import 순서 한 줄 수정. QA·기능표 `remote-base-2` partial.
 - [ ] B3(글꼴) → B4(브라우저 경로) 직렬 실행. B2가 끝나 D4·E3·G2의 채널 선행이 열림.
-- [ ] lane 리뷰와 필요 시 수정, lane 커밋 → 병합·게이트·푸시·회수.
+- [ ] B1+B2 lane 리뷰 실행 중(task `rw-base-review-ds41`, session `ses_dbfd0f778ffeGVHosl26ccvzli`). 통과 뒤 메인 병합·게이트. rw-settings H1은 리뷰 pass지만 B1 선행 때문에 병합 대기.
 
 ## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
 
 - [x] `rw-shell`·`rw-git`·`rw-settings` worktree·target·script/prompts 준비, JSON base `37ee3af4`.
 - [x] C1(프로젝트·그룹·슬롯) 완료: 구현 `a680a494`(19개 명령·그룹/표시 대화상자·슬롯·닫기·분할·system usage, `RemoteState`를 `Contents`에 두어 대화상자 상태 유지), QA·기능표·영역 문서 `4fc13770`. host 62·fmt·wasm check 통과. 브라우저 실기와 원본과 다른 대화상자 닫힘 시점은 QA 비차단.
-- [ ] C2(환영·경로로 열기·닫기 확인) 실행 중. 앱 `welcome.rs`·`open_path_dialog.rs`·`close_dialog.rs`·`tab_close_batch.rs` → UI와 `remote-domains/shell.rs` 흐름. session `ses_dc12c927dffePX7PICTuUo29VW`.
+- [ ] C2(환영·경로로 열기·닫기 확인) 진행 중. UI 모듈 이동·remote 배선은 됐고, 앱 lib 테스트가 이동한 dialog 테스트의 `super::*` 의존으로 깨져 테스트를 UI 모듈로 옮기는 수정 중(session `ses_dc12c927dffePX7PICTuUo29VW`). 메인이 `RECENT_MENU_LIMIT` re-export와 remote close의 Cancel/Save 안전 처리(취소/오류 toast·탭 유지)를 고쳤습니다.
 - [ ] F1(Git 패널) 진행 중. `git-scm-model.rs` `c4dc8bda`, `git-commit.rs` `f8f03de8`(각 UI 389·앱 Git 144 통과, 테스트 파일 import는 cargo fmt로 원복). 다음 `git-branch.rs` 실행 중(session `ses_dc12bd6e1ffenWDwRqUdNj2BF0`).
 - [x] H1(원격 설정) 완료: 구현 `56157cf5`(HOSTED 5섹션·Performance 숨김·Sections IPC·거부 toast), QA·기능표·영역 문서 `1d3a69ef`. host 60(57+3)·fmt·wasm 통과. 브라우저 실기·재연결 재조회·LSP 진행 이벤트·시각/클립보드 차이는 QA 비차단, `remote-settings-1` partial.
 - [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
