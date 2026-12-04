@@ -53,7 +53,8 @@
 - [x] lane 리뷰 완료(verdict `needs-fix`, 차단 2): (1) A4 체크리스트가 `--target-dir` 아래 번들 경로를 잘못 적음 → 실제 `package-native.ts`의 고정 `BUNDLE_PATH` 경로로 수정하고 표 판정을 `missing`으로 낮춤, `remote-entry-3` 남은 항목에 A3 실패 경로 미실행을 추가(`c7f8fdb6`). (2) `build-remote-web.ts`의 `--out` 가드가 저장소 내부 경로를 허용해 `rm`이 추적 소스를 지울 수 있음 → A2 세션에 target-dir 밖 저장소 내부 거부·소스 보존 검증을 지시(실행 중).
 - [x] A2 `--out` 가드 수정·커밋 `441c4bd9`: 저장소 안이면서 target-dir 밖인 out을 `rm` 전에 exit 2로 거부, target-dir 자신 거부, 정상 출력·저장소 밖 절대 경로 허용. 실제 `--out .../native/taide-remote-web/src` 실행 exit 2와 `src/lib.rs` 1,818 bytes 보존 확인. Prettier 통과.
 - [x] 수정 재검증 pass(차단 0): A4 경로·표 판정·`--out` 가드·A4 잔여 문장 확인. 비차단 잔여는 `--out /`·target-dir 상위 rm 위험(보강 중)과 기준 커밋 표기.
-- [ ] A2 가드 보강(`--out /`, target-dir 상위 거부) 확인 뒤 rw-entry 병합·게이트.
+- [x] A2 가드 보강·커밋 `9f36842f`: `--out /`와 target-dir 상위를 exit 2로 거부, 정상 실행 유지. rw-entry lane을 메인에 병합 `eeb1d3fc`.
+- [ ] 메인 앱·UI `cargo check --all-targets`와 `gate-1204e` 실행 중(백그라운드, 로그 `logs/gate-1204e.out`). 통과 뒤 푸시·회수.
 - [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → `gate-1204e` → 푸시 → 회수 → 문서 갱신.
 
 ## 진행 중: rw-base (2026-12-04 시작, 기준 `d2a477de`)
@@ -70,7 +71,7 @@
 - [x] C1(프로젝트·그룹·슬롯) 완료: 구현 `a680a494`(19개 명령·그룹/표시 대화상자·슬롯·닫기·분할·system usage, `RemoteState`를 `Contents`에 두어 대화상자 상태 유지), QA·기능표·영역 문서 `4fc13770`. host 62·fmt·wasm check 통과. 브라우저 실기와 원본과 다른 대화상자 닫힘 시점은 QA 비차단.
 - [ ] C2(환영·경로로 열기·닫기 확인) 실행 중. 앱 `welcome.rs`·`open_path_dialog.rs`·`close_dialog.rs`·`tab_close_batch.rs` → UI와 `remote-domains/shell.rs` 흐름. session `ses_dc12c927dffePX7PICTuUo29VW`.
 - [ ] F1(Git 패널) 진행 중. `git-scm-model.rs` `c4dc8bda`, `git-commit.rs` `f8f03de8`(각 UI 389·앱 Git 144 통과, 테스트 파일 import는 cargo fmt로 원복). 다음 `git-branch.rs` 실행 중(session `ses_dc12bd6e1ffenWDwRqUdNj2BF0`).
-- [x] H1(원격 설정) 구현·커밋 `56157cf5`: HOSTED 5섹션 원격 데이터, Performance 숨김, Sections IPC 매핑, 거부 AppError→오류 toast. host 60(기준선 57+신규 3)·fmt·wasm 통과. QA·기능표·영역 문서 후속 중(session `ses_dbfe0c7bdffejN5QPWOkAwIG0D`).
+- [x] H1(원격 설정) 완료: 구현 `56157cf5`(HOSTED 5섹션·Performance 숨김·Sections IPC·거부 toast), QA·기능표·영역 문서 `1d3a69ef`. host 60(57+3)·fmt·wasm 통과. 브라우저 실기·재연결 재조회·LSP 진행 이벤트·시각/클립보드 차이는 QA 비차단, `remote-settings-1` partial.
 - [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
 - 원인 기록(2026-12-04): 최소 계약에서 `ownedFiles`를 빈 배열로 두자 `sub-pen`이 쓰기 범위가 없는 것으로 판단해 파일을 만들지 못했습니다(rw-shell C1·rw-git F1·rw-settings H1 1차). 다음 계약에는 `ownedFiles`를 반드시 넣고, 실패 시 같은 세션이 아니라 새 taskId로 다시 시작합니다.
 
