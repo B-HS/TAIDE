@@ -50,7 +50,8 @@
 - [x] A2(빌드 script) 완료: lane commit `a5a7986f`. `scripts/build-remote-web.ts` 성공 exit 0(wasm 13,472,779B, 자산 13,632,260B, 4 files, 64MiB의 20.3%), CLI 없음 exit 11, manifest 위반 exit 17. 공통 검사 4종 통과, lock 불변, Prettier 통과. 기능표 `remote-entry-2` partial. 작업 task `rw-entry-a2-ds41`, session `ses_dc13c62d6ffeE0cFeKhmZQ8nUf`.
 - [x] A3(CSP·번들) 완료: lane commit `ea908185`. `BROWSER_CSP` script-src에 `'wasm-unsafe-eval'`, 두 CSP 검사가 수정 전 실패(exit 101) 뒤 통과, `package-native.ts`에 `remote-assets`(19)와 manifest 검사, 번들 실행 exit 0(wasm 13,472,779B·자산 13,632,260B·4 files, ad-hoc 서명 검증). 앱 lib remote_http·remote_assets·remote_ 85(휴지통 1건 skip) 통과, Prettier 통과.
 - [x] A4 체크리스트 작성: lane commit `71ebc9b5`, `docs/quality-assurance/2026-12-04-native-lane-rw-entry-a4.md`(사용자 브라우저 실기 1·2·6·8번). 기능표 `remote-entry-4` partial. 사용자 실행 전까지 미완료.
-- [ ] lane 리뷰 실행 중. task `rw-entry-review-ds41`, session `ses_dbfe0f0deffe7rbBLkW4rsF9fR`. A1~A3 diff와 A4 체크리스트를 검토.
+- [x] lane 리뷰 완료(verdict `needs-fix`, 차단 2): (1) A4 체크리스트가 `--target-dir` 아래 번들 경로를 잘못 적음 → 실제 `package-native.ts`의 고정 `BUNDLE_PATH` 경로로 수정하고 표 판정을 `missing`으로 낮춤, `remote-entry-3` 남은 항목에 A3 실패 경로 미실행을 추가(`c7f8fdb6`). (2) `build-remote-web.ts`의 `--out` 가드가 저장소 내부 경로를 허용해 `rm`이 추적 소스를 지울 수 있음 → A2 세션에 target-dir 밖 저장소 내부 거부·소스 보존 검증을 지시(실행 중).
+- [ ] A2 `--out` 가드 수정 확인 뒤 재리뷰(또는 메인 검증)와 병합·게이트.
 - [ ] lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → `gate-1204e` → 푸시 → 회수 → 문서 갱신.
 
 ## 진행 중: rw-base (2026-12-04 시작, 기준 `d2a477de`)
