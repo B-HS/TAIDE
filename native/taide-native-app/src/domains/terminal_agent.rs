@@ -463,6 +463,7 @@ impl NativeApplication {
                     title: presentation::message(&self.locale, "terminal.title", &[]),
                 }));
             }
+            Intent::AgentHooks { .. } => {}
             Intent::Cli(action) => {
                 let action = crate::agent_cli::Action::from(action);
                 if !self.submit(HostCommand::TerminalAgent(Command::Cli(action))) {

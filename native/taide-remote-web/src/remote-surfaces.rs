@@ -49,6 +49,9 @@ pub trait RemoteActions {
     fn project_agents(&self, _: &ProjectId) -> Vec<DetectedAgent> {
         Vec::new()
     }
+    fn project_tasks(&self, _: &ProjectId) -> Vec<taide_model::task::Task> {
+        Vec::new()
+    }
 }
 
 #[derive(Default)]
@@ -270,10 +273,23 @@ impl ShellSurfaces for RemoteSurfaces<'_> {
 
     type StatusOutput = ();
 
+    fn can_manage_agent_hooks(&self) -> bool {
+        true
+    }
+
     fn status_bar(&self, ui: &mut Ui, project: Option<&ProjectId>, _: &mut Self::StatusOutput) {
         let Some(project) = project else {
             return;
         };
+        let tasks = self.actions.project_tasks(project);
+        if !tasks.is_empty() {
+            let label = format!("{} ({})", self.strings.text("task.runTask"), tasks.len());
+            ui.menu_button(label, |ui| {
+                for task in &tasks {
+                    ui.label(format!("{} — {}", task.label, task.command));
+                }
+            });
+        }
         let agents = self.actions.project_agents(project);
         if let Some(agent) = top_priority_agent(&agents) {
             ui.label(
