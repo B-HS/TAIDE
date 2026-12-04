@@ -67,6 +67,15 @@ impl RemoteActions for Recorder {
             .push((project.clone(), pane.clone(), tab.id.clone()));
         true
     }
+
+    fn git_stage_selection(
+        &self,
+        pane: &PaneId,
+        tab: &taide_model::ids::TabId,
+    ) -> Option<(ProjectId, String, u32, u32)> {
+        (pane == &PaneId(PANE.into()) && tab == &taide_model::ids::TabId(TAB.into()))
+            .then(|| (project(), "/synthetic/a.txt".into(), 2, 4))
+    }
 }
 
 fn project() -> ProjectId {
@@ -880,6 +889,173 @@ fn toggle_diff_side_by_side는_탭별_상태를_뒤집는다() {
         vec![GitIntent::ToggleDiffSideBySide(tab.clone())],
     );
     assert!(state.git.is_side_by_side(&tab));
+}
+
+#[test]
+fn stage_selection은_선택_줄을_git_stage_lines로_보낸다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::StageSelection {
+            pane: PaneId(PANE.into()),
+            tab: TabId(TAB.into()),
+        }],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![(
+            "git_stage_lines".into(),
+            json!({
+                "projectId": PROJECT,
+                "path": "/synthetic/a.txt",
+                "lineStart": 2,
+                "lineEnd": 4,
+            }),
+        )]
+    );
+}
+
+#[test]
+fn 선택이_없으면_stage_selection은_무동작이다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::StageSelection {
+            pane: PaneId("other".into()),
+            tab: TabId(TAB.into()),
+        }],
+    );
+    assert!(recorder.calls.is_empty());
+}
+
+#[test]
+fn open_commit_file과_open_tab_changes는_layout_open_tab으로_연다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![
+            GitIntent::OpenCommitFile {
+                project: project(),
+                kind: TabKind::Diff {
+                    path: "a.txt".into(),
+                    staged: false,
+                    compare_with: None,
+                    rev: Some("abc".into()),
+                    parent_rev: None,
+                    before_path: None,
+                },
+                title: "a.txt (diff)".into(),
+            },
+            GitIntent::OpenTabChanges {
+                project: project(),
+                path: "b.txt".into(),
+                title: "b.txt (diff)".into(),
+                window: None,
+            },
+        ],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![
+            (
+                "layout_open_tab".into(),
+                json!({
+                    "projectId": PROJECT,
+                    "kind": {
+                        "kind": "diff",
+                        "path": "a.txt",
+                        "staged": false,
+                        "compareWith": null,
+                        "rev": "abc",
+                        "parentRev": null,
+                        "beforePath": null,
+                    },
+                    "title": "a.txt (diff)",
+                    "target": PANE,
+                    "preview": true,
+                }),
+            ),
+            (
+                "layout_open_tab".into(),
+                json!({
+                    "projectId": PROJECT,
+                    "kind": {
+                        "kind": "diff",
+                        "path": "b.txt",
+                        "staged": false,
+                        "compareWith": null,
+                        "rev": null,
+                        "parentRev": null,
+                        "beforePath": null,
+                    },
+                    "title": "b.txt (diff)",
+                    "target": PANE,
+                    "preview": true,
+                }),
+            ),
+        ]
+    );
+}
+
+#[test]
+fn generate_commit_message는_staged_diff를_읽고_ai_commit_message로_잇는다() {
+    let mut state = crate::remote_surfaces::RemoteState::default();
+    let mut recorder = Recorder::default();
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::GenerateCommitMessage {
+            project: project(),
+            slot: ShellSlotId(SLOT.into()),
+        }],
+    );
+    assert_eq!(
+        recorder.calls,
+        vec![("git_diff_staged_text".into(), json!({"projectId": PROJECT}),)]
+    );
+    state.git.response_with(
+        1,
+        &Ok(crate::ResponsePayload::Json(json!({
+            "diffText": "--- a\n+++ b",
+            "truncated": false,
+            "skippedFiles": [],
+            "usedFallback": false,
+        }))),
+        &mut recorder,
+    );
+    assert_eq!(recorder.calls.len(), 2);
+    assert_eq!(recorder.calls[1].0, "ai_commit_message");
+    assert_eq!(recorder.calls[1].1["request"]["diffText"], "--- a\n+++ b");
+    assert_eq!(recorder.calls[1].1["request"]["recentCommits"], "");
+    let request_id = recorder.calls[1].1["request"]["requestId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    state.git.response_with(
+        2,
+        &Ok(crate::ResponsePayload::Json(json!({
+            "requestId": request_id,
+            "text": "feat: generated",
+        }))),
+        &mut recorder,
+    );
+    git_dispatch(
+        &mut state,
+        &mut recorder,
+        vec![GitIntent::RequestCommit {
+            project: project(),
+            slot: ShellSlotId(SLOT.into()),
+        }],
+    );
+    assert_eq!(recorder.calls.len(), 3);
+    assert_eq!(recorder.calls[2].0, "git_commit");
+    assert_eq!(recorder.calls[2].1["message"], "feat: generated");
 }
 
 #[test]

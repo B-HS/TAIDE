@@ -1,7 +1,7 @@
 use egui::{Color32, Context, Rect, Ui};
 use serde_json::{Value, json};
 use taide_model::error::AppError;
-use taide_model::ids::{PaneId, ProjectId};
+use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
@@ -44,6 +44,14 @@ pub trait RemoteActions {
     fn toast_info(&mut self, message: String);
     fn open_keybindings(&mut self, context: &Context) -> bool;
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool;
+    /// The active editor selection's 1-based line range for `pane`/`tab`, when it is non-empty.
+    fn git_stage_selection(
+        &self,
+        _pane: &PaneId,
+        _tab: &TabId,
+    ) -> Option<(ProjectId, String, u32, u32)> {
+        None
+    }
 }
 
 #[derive(Default)]

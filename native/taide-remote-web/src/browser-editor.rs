@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use egui::Ui;
 use taide_model::error::AppError;
-use taide_model::ids::{PaneId, ProjectId};
+use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::layout::{Tab, TabKind};
 use taide_model::project::ProjectRef;
 use taide_native_editor::document::{DiskChoice, DocumentId, EditorError};
@@ -1511,6 +1511,43 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
 
     fn open_keybindings(&mut self, context: &egui::Context) -> bool {
         self.open_keybindings(context).is_ok()
+    }
+
+    fn git_stage_selection(
+        &self,
+        pane: &PaneId,
+        tab: &TabId,
+    ) -> Option<(ProjectId, String, u32, u32)> {
+        let key = ViewKey {
+            window: "remote".into(),
+            pane: pane.clone(),
+            tab: tab.clone(),
+        };
+        let scope = self.scopes.get(&key)?;
+        let view_id = self.files.view(&key)?;
+        let view = self.files.store().views().get(view_id)?;
+        let selection = view.selection.selections.get(view.selection.primary)?;
+        let (low, high) = (
+            selection.anchor.min(selection.head),
+            selection.anchor.max(selection.head),
+        );
+        if low == high {
+            return None;
+        }
+        let snapshot = self
+            .files
+            .store()
+            .documents()
+            .snapshot(view.document)
+            .ok()?;
+        let rope = &snapshot.rope;
+        let start = rope.byte_to_line(low) as u32 + 1;
+        let last = rope.byte_to_line(high);
+        let mut end = last as u32 + 1;
+        if rope.line_to_byte(last) == high && end > start {
+            end -= 1;
+        }
+        Some((scope.project.clone(), scope.path.clone(), start, end))
     }
 
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool {

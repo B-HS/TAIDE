@@ -10,6 +10,7 @@
 | --- | --- |
 | `441a145c` | F2A. 앱 `git-graph.rs`(610줄)·`git-history.rs`(342줄)·`git-diff.rs`(193줄)·`git-commit-detail.rs`(283줄)를 `taide-native-ui`로 이동. 앱은 re-export shim, `git-diff`는 `SyntaxTokens`만 남김. `editor-code-actions`의 `colors(theme)`를 UI로 옮기고 앱은 re-export. UI `git-scm`의 `GraphPane` trait을 제거하고 UI `git_graph`를 직접 호출 |
 | 이번 작업(F2B, 미커밋) | `native/taide-remote-web/src/remote-domains/git.rs`에 그래프·기록·diff·hunk·revert·tag 상태와 intent 배선, `remote-surfaces-tests.rs`에 host 검사 7개 추가 |
+| 이번 작업(F2C, 미커밋) | `StageSelection`을 원격 편집기 선택→`git_stage_lines`로, `OpenCommitFile`/`OpenTabChanges`를 `layout_open_tab`으로, `GenerateCommitMessage`를 `git_diff_staged_text`→`ai_commit_message`로, `ResolveClaudeDiff`를 `ide_resolve_diff`로 연결. host 검사 4개 추가 |
 
 ## 2. 원본 동작 근거
 
@@ -48,7 +49,11 @@
 - `ToggleDiffSideBySide`는 탭별 bool을 뒤집습니다.
 - `StageHunk`는 `staged`에 따라 `git_stage_hunk`/`git_unstage_hunk`에 `{projectId, path, hunkStart, hunkEnd}`를 보냅니다.
 - `Revert`→`git_revert_commit`, `RevertHead`→`git_undo_last_commit`, `CreateTag`→`git_tag_create`(target은 `RequestCreateTag`/`CreateTagOnHead`가 저장, opts `{annotated: true, message}`), `DeleteTag`→`git_tag_delete`.
-- 응답은 seq별 `Pending`으로 `git_log`/`git_file_log`/`git_commit_files`/`git_tags`/`git_diff_file`/`git_diff_staged_text`/`git_show_file` 결과를 캐시에 채웁니다. `git_show_file` 두 응답이 모두 오면 `DiffSides`로 합칩니다.
+- `StageSelection`은 `RemoteActions::git_stage_selection`으로 원격 편집기의 비어 있지 않은 선택 줄 범위를 받아 `git_stage_lines`(`{projectId, path, lineStart, lineEnd}`)를 보냅니다. 선택이 없거나 원격 문서가 없으면 no-op입니다.
+- `OpenCommitFile`/`OpenTabChanges`는 `layout_open_tab`으로 diff 탭을 열고, `OpenTabChanges`는 보조 창 슬롯이 있으면 그 창의 focused pane을 대상으로 삼습니다.
+- `GenerateCommitMessage`는 `git_diff_staged_text`를 먼저 읽고, 그 응답에서 `ai_commit_message`(`request`에 requestId·owner·diffText·recentCommits)를 이어 보냅니다. 응답 텍스트는 commit draft로 저장됩니다.
+- `ResolveClaudeDiff`는 `ide_resolve_diff`에 `{requestId, outcome: saved|rejected, content}`를 보냅니다. `RevertClaudeDiff`·`ClaudeDiffShown`은 원격 편집기 문서 상태가 필요해 상태만 남깁니다.
+- 응답은 seq별 `Pending`으로 `git_log`/`git_file_log`/`git_commit_files`/`git_tags`/`git_diff_file`/`git_diff_staged_text`/`git_show_file`/`git_diff_staged_text`(AI)/`ai_commit_message` 결과를 캐시에 채웁니다. `git_show_file` 두 응답이 모두 오면 `DiffSides`로 합칩니다.
 
 ## 4. 검사
 
@@ -58,28 +63,27 @@
 | --- | --- | --- |
 | UI 전체 | `cargo test --manifest-path native/taide-native-ui/Cargo.toml --features native-host,inspection --lib --locked --offline -- --test-threads=2` | 400 passed, 0 failed, exit 0 |
 | 앱 Git 필터 | `cargo test --manifest-path native/taide-native-app/Cargo.toml --features inspection --lib --locked --offline -- git --test-threads=2` | 133 passed, 0 failed(1365 filtered), exit 0 |
-| remote host | `cargo test --manifest-path native/taide-remote-web/Cargo.toml --features inspection --locked --offline` | 70 passed, 0 failed(기존 63 + 신규 7), exit 0 |
+| remote host | `cargo test --manifest-path native/taide-remote-web/Cargo.toml --features inspection --locked --offline` | 74 passed, 0 failed(기존 63 + F2B 7 + F2C 4), exit 0 |
 | remote wasm 진입점 | `cargo check --quiet --manifest-path native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry --locked --offline` | exit 0 |
 | browser-probe | `cargo check --quiet --manifest-path native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline` | exit 0 |
 | fmt | remote-web·UI·앱 각각 `cargo fmt --manifest-path <Cargo.toml> -- --check` | 모두 exit 0 |
 
-UI 400은 F1의 389에 F2A가 옮긴 그래프·기록·diff·commit detail 검사 11개가 더해진 수이고, 앱 Git 133은 그 검사들이 앱에서 빠진 수입니다. remote host 70은 F1의 63에 F2B 신규 7개를 더한 수입니다.
+UI 400은 F1의 389에 F2A가 옮긴 그래프·기록·diff·commit detail 검사 11개가 더해진 수이고, 앱 Git 133은 그 검사들이 앱에서 빠진 수입니다. remote host 74는 F1의 63에 F2B 7개와 F2C 4개를 더한 수입니다.
 
 ## 5. 원본과 다르게 둔 점
 
 - **Git 패널 사이드바는 아직 마운트하지 않았습니다.** 그래프·기록·diff도 symbol sidebar/패널 표시(E3 후속)가 붙기 전에는 화면에 나오지 않습니다. 이번 범위는 domain 상태·명령과 UI 위젯 컴파일까지입니다.
-- `StageSelection`은 `(pane, tab)`만 받아 줄 범위를 알 수 없어 no-op입니다. 편집기 선택 상태가 원격 편집기에 연결되는 D1 이후에 `git_stage_lines`로 배선해야 합니다.
+- `StageSelection`은 원격 편집기 선택이 비어 있지 않을 때만 `git_stage_lines`를 보냅니다. 선택이 없는 커서는 원본 데스크톱처럼 gutter hunk를 스테이징하지만, 원격에는 gutter hunk 캐시가 없어 no-op입니다.
 - `ResolveConflict`·`EditorLanePress`·`ResolveHunkDiscard`·`ToggleBlame`은 편집기 문서/선택 상태가 필요해 no-op입니다. conflict sides(`git_conflict_sides`)와 blame(`git_blame_range`)의 서버 명령은 허용 목록에 있지만 원격 편집기 연결 뒤에 붙입니다.
-- `ClaudeDiffShown`·`ResolveClaudeDiff`·`RevertClaudeDiff`·`OpenCommitFile`·`OpenTabChanges`·`GenerateCommitMessage`(AI 커밋 메시지)는 F2 잔여입니다.
-- `compare_with` diff(파일 대 파일)는 `git_diff_file`이 아니라 두 파일 읽기(`file_read_raw`/`file_read`)가 필요해 이번에는 상태만 저장합니다.
+- `RevertClaudeDiff`·`ClaudeDiffShown`과 compare diff(파일 대 파일)는 원격 diff 문서·두 파일 읽기가 필요해 상태/캐시만 남깁니다.
+- `OpenCommitFile`/`OpenTabChanges`는 `layout_open_tab`으로 탭을 열지만, 실제 diff 내용은 원격 diff 표시가 렌더될 때 `DiffShown`이 읽습니다.
 - `git_show_file`로 조립한 `DiffSides.language_id`는 빈 문자열입니다(언어 판별은 diff 표시가 붙을 때 경로에서 채웁니다).
-- `diff_staged_text`는 저장만 하고 AI 커밋 메시지에 아직 쓰지 않습니다.
 
 ## 6. 남은 F2 항목
 
 - 태그 대화상자·그래프 메뉴의 화면 표시(E3/symbol sidebar 후속), `git_tags` 캐시의 그래프 ref 배지 연결.
-- conflict 해결(`git_conflict_sides`·`git_resolve_conflict`), blame(`git_blame_range`·`git_current_user`), hunk discard(`git_discard_hunk`), 줄 단위 스테이징(`git_stage_lines`/`git_unstage_lines`), `StageSelection`.
-- Claude diff 3종, 커밋 상세의 파일 diff·탭 열기(`OpenCommitFile`), AI 커밋 메시지.
+- conflict 해결(`git_conflict_sides`·`git_resolve_conflict`), blame(`git_blame_range`·`git_current_user`), hunk discard(`git_discard_hunk`), 빈 선택의 gutter hunk 스테이징.
+- `RevertClaudeDiff`(원격 diff 문서 편집), compare diff(두 파일 읽기).
 - push·fetch 트리거(현재 `Sync`는 pull만), 재연결 뒤 log/diff 재조회, 커밋 성공 뒤 draft 비우기(F1에서 이월).
 - 브라우저 실기: 실제 원격 페이지에서 그래프·diff·기록이 그려지고 조작되는지.
 
@@ -89,4 +93,6 @@ UI 400은 F1의 389에 F2A가 옮긴 그래프·기록·diff·commit detail 검�
 - `git_show_file` 두 응답을 탭 단위로 합치므로 한쪽이 실패하면 `diff_parts`에 반쪽만 남습니다. 표시가 붙을 때 실패 표면을 정해야 합니다.
 - `git_log`·`git_tags`를 `Shown`마다 다시 읽어 이벤트·재표시가 겹치면 중복 요청이 생깁니다.
 - `diff_side_by_side`·`selected_commit`·`graph_height`는 표시가 없어 자동 검사는 상태 전이까지만 확인합니다.
-- 원격 편집기 선택·문서 상태가 없어 StageSelection·conflict·blame은 컴파일만 확인했습니다.
+- 원격 편집기 선택은 `BrowserEditor::git_stage_selection`이 `ViewKey { window: "remote" }`로 찾은 view의 primary 선택만 봅니다. 탭이 아직 바인딩되지 않았거나 선택이 비면 no-op입니다.
+- conflict·blame·hunk discard·Claude revert는 원격 편집기 문서 상태가 없어 컴파일만 확인했습니다.
+- 이 worktree의 검사 수는 UI 400·앱 Git 133입니다(요청 기준 UI 486+/앱 132+와 다름). UI 486은 main 병합 뒤의 추가 검사일 수 있으나 이 worktree에서는 확인하지 못했습니다.
