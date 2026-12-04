@@ -2,11 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use egui::Context;
 use serde_json::{Value, json};
+use taide_model::ai::AiTextResponse;
 use taide_model::error::AppError;
 use taide_model::git::{
     CommitFile, DiffSides, GitBranch, GitStatus, LogEntry, StagedDiffText, TagInfo,
 };
 use taide_model::ids::{ProjectId, ShellSlotId, TabId};
+use taide_model::layout::TabKind;
 use taide_native_ui::git_scm_model::{Collapsed, CommitGate, commit_gate};
 use taide_native_ui::intents::git::{Intent, RowKey};
 use taide_native_ui::snapshot::ShellSnapshot;
@@ -28,6 +30,15 @@ enum Pending {
     DiffStagedText(TabId),
     ShowOriginal(TabId),
     ShowModified(TabId),
+    AiDiff {
+        project: ProjectId,
+        slot: ShellSlotId,
+        request_id: String,
+    },
+    AiText {
+        project: ProjectId,
+        slot: ShellSlotId,
+    },
 }
 
 #[derive(Default)]
@@ -52,6 +63,7 @@ pub struct State {
     graph_menu: HashMap<(ProjectId, ShellSlotId), String>,
     graph_height: HashMap<(ProjectId, ShellSlotId), Option<f32>>,
     tag_target: HashMap<(ProjectId, ShellSlotId), String>,
+    next_request: u64,
     pending: HashMap<u32, (Pending, ProjectId)>,
 }
 
@@ -270,6 +282,25 @@ impl State {
 
     /// Fills the cached branch and status from a `git_status`/`git_branches` response.
     pub fn response(&mut self, seq: u32, result: &Result<ResponsePayload, Value>) {
+        self.apply_response(seq, result, None);
+    }
+
+    /// Applies a response that may need to issue a follow-up request (the AI commit message chain).
+    pub fn response_with(
+        &mut self,
+        seq: u32,
+        result: &Result<ResponsePayload, Value>,
+        actions: &mut dyn RemoteActions,
+    ) {
+        self.apply_response(seq, result, Some(actions));
+    }
+
+    fn apply_response(
+        &mut self,
+        seq: u32,
+        result: &Result<ResponsePayload, Value>,
+        actions: Option<&mut dyn RemoteActions>,
+    ) {
         let Some((kind, project)) = self.pending.remove(&seq) else {
             return;
         };
@@ -326,6 +357,50 @@ impl State {
             }
             Pending::ShowOriginal(tab) => self.store_diff_part(tab, value.clone(), true),
             Pending::ShowModified(tab) => self.store_diff_part(tab, value.clone(), false),
+            Pending::AiDiff {
+                project,
+                slot,
+                request_id,
+            } => {
+                let Ok(staged) = serde_json::from_value::<StagedDiffText>(value.clone()) else {
+                    return;
+                };
+                let Some(actions) = actions else {
+                    return;
+                };
+                let recent = taide_native_ui::git_commit::recent_commits(
+                    self.log.get(&project).map_or(&[], Vec::as_slice),
+                );
+                let owner = format!("remote:{}", slot.0);
+                self.send(
+                    actions,
+                    "ai_commit_message",
+                    json!({
+                        "request": {
+                            "requestId": request_id,
+                            "owner": owner,
+                            "provider": null,
+                            "model": null,
+                            "diffText": staged.diff_text,
+                            "recentCommits": recent,
+                        }
+                    }),
+                    Some((
+                        Pending::AiText {
+                            project: project.clone(),
+                            slot,
+                        },
+                        &project,
+                    )),
+                );
+            }
+            Pending::AiText { project, slot } => {
+                if let Ok(response) = serde_json::from_value::<AiTextResponse>(value.clone())
+                    && let Some(text) = response.text
+                {
+                    self.drafts.insert((project, slot), text);
+                }
+            }
         }
     }
 }
@@ -340,7 +415,7 @@ pub fn apply_intent(
     state: &mut State,
     actions: &mut dyn RemoteActions,
     _strings: &Strings,
-    _snapshot: &ShellSnapshot,
+    snapshot: &ShellSnapshot,
     context: &Context,
     intent: Intent,
 ) {
@@ -544,6 +619,90 @@ pub fn apply_intent(
         Intent::OpenFileHistory { project, path } => {
             state.request_file_log(actions, &project, &path);
         }
+        Intent::OpenCommitFile {
+            project,
+            kind,
+            title,
+        } => {
+            open_tab(actions, snapshot, &project, kind, title, true, None);
+        }
+        Intent::OpenTabChanges {
+            project,
+            path,
+            title,
+            window,
+        } => {
+            open_tab(
+                actions,
+                snapshot,
+                &project,
+                TabKind::Diff {
+                    path,
+                    staged: false,
+                    compare_with: None,
+                    rev: None,
+                    parent_rev: None,
+                    before_path: None,
+                },
+                title,
+                true,
+                window,
+            );
+        }
+        Intent::GenerateCommitMessage { project, slot } => {
+            let request_id = format!("remote-{}-{}", slot.0, state.next_request);
+            state.next_request = state.next_request.saturating_add(1);
+            state.send(
+                actions,
+                "git_diff_staged_text",
+                json!({"projectId": project}),
+                Some((
+                    Pending::AiDiff {
+                        project: project.clone(),
+                        slot,
+                        request_id,
+                    },
+                    &project,
+                )),
+            );
+            context.request_repaint();
+        }
+        Intent::ResolveClaudeDiff {
+            tab: _,
+            request_id,
+            content,
+        } => {
+            let outcome = if content.is_some() {
+                "saved"
+            } else {
+                "rejected"
+            };
+            state.send(
+                actions,
+                "ide_resolve_diff",
+                json!({
+                    "requestId": request_id,
+                    "outcome": outcome,
+                    "content": content,
+                }),
+                None,
+            );
+        }
+        Intent::StageSelection { pane, tab } => {
+            if let Some((project, path, start, end)) = actions.git_stage_selection(&pane, &tab) {
+                state.send(
+                    actions,
+                    "git_stage_lines",
+                    json!({
+                        "projectId": project,
+                        "path": path,
+                        "lineStart": start,
+                        "lineEnd": end,
+                    }),
+                    None,
+                );
+            }
+        }
         Intent::DiffShown {
             project,
             tab,
@@ -666,18 +825,46 @@ pub fn apply_intent(
             None,
         ),
         Intent::CreateAuxiliaryTagOnHead { .. }
-        | Intent::GenerateCommitMessage { .. }
-        | Intent::OpenTabChanges { .. }
-        | Intent::OpenCommitFile { .. }
         | Intent::ClaudeDiffShown { .. }
-        | Intent::ResolveClaudeDiff { .. }
         | Intent::RevertClaudeDiff { .. }
         | Intent::EditorLanePress { .. }
         | Intent::ResolveHunkDiscard { .. }
         | Intent::ResolveConflict { .. }
         | Intent::CloseConflictCompare { .. }
-        | Intent::ToggleBlame { .. }
-        | Intent::StageSelection { .. } => {}
+        | Intent::ToggleBlame { .. } => {}
+    }
+}
+
+fn open_tab(
+    actions: &mut dyn RemoteActions,
+    snapshot: &ShellSnapshot,
+    project: &ProjectId,
+    kind: TabKind,
+    title: String,
+    preview: bool,
+    window: Option<u32>,
+) {
+    let Some(layout) = snapshot.layouts.get(project) else {
+        return;
+    };
+    let target = window
+        .and_then(|slot| {
+            layout
+                .auxiliary_windows
+                .iter()
+                .find(|window| window.slot == slot)
+                .map(|window| window.focused_pane.clone())
+        })
+        .unwrap_or_else(|| layout.focused_pane.clone());
+    let args = json!({
+        "projectId": project,
+        "kind": kind,
+        "title": title,
+        "target": target,
+        "preview": preview,
+    });
+    if actions.invoke("layout_open_tab", args).is_err() {
+        actions.notify_error(AppError::Internal("layout_open_tab failed".into()));
     }
 }
 

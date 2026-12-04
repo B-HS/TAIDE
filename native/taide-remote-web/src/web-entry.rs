@@ -55,7 +55,7 @@ impl CanvasContents for Contents {
                     self.state.git.event(&event, &payload, editor);
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
-                    self.state.git.response(seq, &result);
+                    self.state.git.response_with(seq, &result, editor);
                 }
                 _ => {}
             }

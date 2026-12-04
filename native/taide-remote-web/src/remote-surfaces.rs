@@ -2,7 +2,7 @@ use egui::{Color32, Context, Id, Rect, Ui};
 use serde_json::{Value, json};
 use taide_model::agent::DetectedAgent;
 use taide_model::error::AppError;
-use taide_model::ids::{PaneId, ProjectId};
+use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
 use taide_model::system::{SystemUsage, SystemUsageProcess};
@@ -122,6 +122,13 @@ pub trait RemoteActions {
         _title: String,
         _preview: bool,
     ) {
+    }
+    fn git_stage_selection(
+        &self,
+        _pane: &PaneId,
+        _tab: &TabId,
+    ) -> Option<(ProjectId, String, u32, u32)> {
+        None
     }
 }
 
