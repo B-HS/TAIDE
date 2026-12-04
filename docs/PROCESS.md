@@ -101,7 +101,7 @@
 - [x] C3 `showSystemUsage` 설정 게이트 수정·커밋 `03f46b28`: false면 요약·폴링·상세 dialog를 숨기고 열린 상세를 닫음. host 62·wasm·fmt 통과. C2 Save·C1 거부·C4 Symbol/Line은 partial로 두고 병합 후 후속.
 - [x] F1 부분: `git-scm-model.rs` `c4dc8bda`, `git-commit.rs` `f8f03de8`, `git-branch.rs` `c5fac81a`(UI BranchView/Appearance/PaintBranchIcon, UI 389·앱 Git 144·fmt·remote wasm).
 - [x] F1C 완료·커밋 `d8896cfe`: `git-scm.rs`·graph 표시를 UI로 이동(UI 389·앱 Git 144).
-- [ ] F1D 실행 중: remote `git.rs` 명령·branch 상태 배선(session `ses_dbf7a6b00ffeJQdGwrCnB0Dvde`). Git 패널 사이드바 표시는 symbol sidebar 이동 후속, F2는 그 뒤.
+- [x] F1D 완료·커밋 `1ec9ad19`: remote `git.rs` 명령·status/branch·commit draft·`GitSurfaces::branch` String. host 63·UI 389·앱 Git 144·wasm·probe. Git 패널 사이드바 표시는 symbol sidebar 이동 후속, F2는 그 뒤.
 - [x] H1(원격 설정) 완료: 구현 `56157cf5`(HOSTED 5섹션·Performance 숨김·Sections IPC·거부 toast), QA·기능표·영역 문서 `1d3a69ef`. host 60(57+3)·fmt·wasm 통과. 브라우저 실기·재연결 재조회·LSP 진행 이벤트·시각/클립보드 차이는 QA 비차단, `remote-settings-1` partial.
 - [ ] 각 lane은 첫 번째 묶음 뒤 C2~C4, F2, 리뷰 순서. 나머지 D·E·G·I는 B2 뒤 시작 가능.
 - 원인 기록(2026-12-04): 최소 계약에서 `ownedFiles`를 빈 배열로 두자 `sub-pen`이 쓰기 범위가 없는 것으로 판단해 파일을 만들지 못했습니다(rw-shell C1·rw-git F1·rw-settings H1 1차). 다음 계약에는 `ownedFiles`를 반드시 넣고, 실패 시 같은 세션이 아니라 새 taskId로 다시 시작합니다.
