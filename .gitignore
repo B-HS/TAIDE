@@ -6,6 +6,7 @@ dist-*
 .vite
 
 target
+target-native
 src-tauri/target
 src-tauri/gen/schemas
 src-tauri/binaries
