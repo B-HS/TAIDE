@@ -570,6 +570,7 @@ mod tests {
                                     keymap_overrides: None,
                                     files: indexes.view(Some(&project), root),
                                     active_file: None,
+                                    allowed_commands: None,
                                     symbols: Default::default(),
                                     workspace_symbols: Default::default(),
                                 },

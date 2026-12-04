@@ -20,7 +20,7 @@ pub trait CanvasContents {
     fn consume(&mut self, editor: &mut BrowserEditor, events: Vec<BrowserEvent>);
     fn show(&mut self, ui: &mut Ui, editor: &mut BrowserEditor) -> Option<CanvasAction>;
     fn show_close(&mut self, ui: &mut Ui, state: &CloseState) -> Option<CanvasAction>;
-    fn raw_input(&mut self, context: &Context, input: &mut RawInput);
+    fn raw_input(&mut self, context: &Context, input: &mut RawInput, editor: &mut BrowserEditor);
 }
 
 pub struct BrowserCanvas {
@@ -42,7 +42,10 @@ impl<C: CanvasContents> eframe::App for CanvasApp<C> {
                 .read(|editor| editor.keybindings_open())
                 .is_ok_and(|open| !open)
             {
-                self.contents.borrow_mut().raw_input(context, input);
+                let contents = &self.contents;
+                let _ = self.application.update(|editor| {
+                    contents.borrow_mut().raw_input(context, input, editor);
+                });
             }
         }
     }

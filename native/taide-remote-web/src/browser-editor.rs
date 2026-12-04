@@ -70,6 +70,8 @@ pub struct BrowserEditor {
     system_usage: Option<SystemUsage>,
     system_usage_processes: Vec<SystemUsageProcess>,
     pending_system_usage: BTreeMap<u32, bool>,
+    project_files: HashMap<ProjectId, Vec<String>>,
+    pending_project_files: BTreeMap<u32, ProjectId>,
 }
 
 enum Feedback {
@@ -121,6 +123,8 @@ impl BrowserEditor {
             system_usage: None,
             system_usage_processes: Vec::new(),
             pending_system_usage: BTreeMap::new(),
+            project_files: HashMap::new(),
+            pending_project_files: BTreeMap::new(),
         })
     }
 
@@ -1366,6 +1370,24 @@ impl BrowserEditor {
                     was_disconnected = true;
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
+                    if let Some(project) = self.pending_project_files.remove(seq) {
+                        match result {
+                            Ok(crate::ResponsePayload::Json(value)) => {
+                                if let Ok(paths) = serde_json::from_value(value.clone()) {
+                                    self.project_files.insert(project, paths);
+                                }
+                            }
+                            Err(value) => {
+                                let error = serde_json::from_value::<AppError>(value.clone())
+                                    .unwrap_or_else(|_| {
+                                        AppError::Internal(FORBIDDEN_TOAST_FALLBACK.into())
+                                    });
+                                self.feedback.push(Feedback::Ipc(error));
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
                     if let Some(is_breakdown) = self.pending_system_usage.remove(seq) {
                         match result {
                             Ok(crate::ResponsePayload::Json(value)) => {
@@ -1545,6 +1567,14 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
         self.open_keybindings(context).is_ok()
     }
 
+    fn keymap_overrides(&self) -> Option<String> {
+        self.workbench
+            .shell()
+            .state()
+            .settings()
+            .and_then(|settings| settings.keymap_overrides.clone())
+    }
+
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool {
         let key = ViewKey {
             window: "remote".into(),
@@ -1627,6 +1657,35 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
 
     fn system_usage_processes(&self) -> &[SystemUsageProcess] {
         &self.system_usage_processes
+    }
+
+    fn request_project_files(&mut self, project: &ProjectId) {
+        if self.project_files.contains_key(project)
+            || self
+                .pending_project_files
+                .values()
+                .any(|pending| pending == project)
+        {
+            return;
+        }
+        match self.workbench.invoke(
+            "search_list_files",
+            serde_json::json!({"projectId": project}),
+        ) {
+            Ok(seq) => {
+                self.pending_project_files.insert(seq, project.clone());
+            }
+            Err(error) => self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
+                "search_list_files: {error:?}"
+            )))),
+        }
+    }
+
+    fn project_files(&self, project: &ProjectId) -> &[String] {
+        self.project_files
+            .get(project)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
     }
 }
 

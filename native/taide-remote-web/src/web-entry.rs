@@ -81,7 +81,14 @@ impl CanvasContents for Contents {
         None
     }
 
-    fn raw_input(&mut self, _: &Context, _: &mut RawInput) {}
+    fn raw_input(&mut self, context: &Context, input: &mut RawInput, editor: &mut BrowserEditor) {
+        let Some(snapshot) = editor.workbench().snapshot().cloned() else {
+            return;
+        };
+        let locale = editor.workbench().presentation().locale().cloned();
+        let mut surfaces = RemoteSurfaces::new(editor, &snapshot, locale, &mut self.state);
+        surfaces.route_keymap(context, input);
+    }
 }
 
 #[wasm_bindgen(start)]

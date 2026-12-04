@@ -174,6 +174,7 @@ impl Scene {
                                     is_refreshing: self.is_refreshing,
                                 },
                                 active_file: self.active_file.as_deref(),
+                                allowed_commands: None,
                                 #[cfg(feature = "native-host")]
                                 symbols: SymbolIndex {
                                     document: self.symbol_document,

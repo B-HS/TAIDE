@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use egui::Context;
 use serde_json::json;
 use taide_model::layout::{DropEdge, TabKind};
@@ -6,6 +8,7 @@ use taide_native_ui::command_palette::{Action, FileIndex, Palette, Scope};
 use taide_native_ui::command_registry::{CommandContext, PaletteEntry, Run, WindowKind, registry};
 use taide_native_ui::commands::ShellMutation;
 use taide_native_ui::intents::commands::Intent;
+use taide_native_ui::keymap::{Decision, Route, Windows};
 use taide_native_ui::snapshot::ShellSnapshot;
 
 use crate::remote_surfaces::{RemoteActions, Strings};
@@ -14,6 +17,13 @@ use crate::shell::mutation_call;
 #[derive(Default)]
 pub struct State {
     palette: Option<Palette>,
+    keymap: Windows,
+}
+
+impl State {
+    pub fn palette_open(&self) -> bool {
+        self.palette.as_ref().is_some_and(Palette::is_open)
+    }
 }
 
 impl State {
@@ -67,13 +77,22 @@ impl State {
             active_editor_actions: None,
             window: WindowKind::Main,
         };
+        if palette.observes_files()
+            && let Some(project) = &project
+        {
+            actions.request_project_files(project);
+        }
+        let paths = project
+            .as_ref()
+            .map_or(&[][..], |project| actions.project_files(project));
         let files = FileIndex {
             root,
-            paths: Some(&[]),
+            paths: Some(paths),
             revision: 0,
-            is_pending: false,
+            is_pending: paths.is_empty(),
             is_refreshing: false,
         };
+        let allowed = remote_command_ids(&command_context);
         let Ok(output) = palette.show(
             context,
             Scope {
@@ -82,6 +101,7 @@ impl State {
                 keymap_overrides: None,
                 files,
                 active_file,
+                allowed_commands: Some(&allowed),
             },
             true,
         ) else {
@@ -218,6 +238,79 @@ impl State {
         }
     }
 
+    pub fn execute(
+        &mut self,
+        context: &Context,
+        actions: &mut dyn RemoteActions,
+        snapshot: &ShellSnapshot,
+        id: &str,
+    ) {
+        let command_context = context_for(snapshot);
+        let Some(run) = registry()
+            .ok()
+            .and_then(|registry| registry.command(id))
+            .and_then(|command| command.runnable(&command_context))
+        else {
+            return;
+        };
+        if !is_supported(&run) {
+            return;
+        }
+        let project = snapshot.focused_project().cloned();
+        let active_tab = snapshot.focused_tab().cloned();
+        self.run(context, actions, snapshot, project, active_tab, run);
+    }
+
+    pub fn route_keymap(
+        &mut self,
+        context: &Context,
+        events: &[egui::Event],
+        snapshot: &ShellSnapshot,
+        actions: &mut dyn RemoteActions,
+        overrides: Option<&str>,
+    ) {
+        if self.palette_open() {
+            return;
+        }
+        let scope = snapshot
+            .focused_tab()
+            .map(|tab| taide_native_ui::keymap::Context {
+                editor: matches!(
+                    tab.kind,
+                    TabKind::File { .. } | TabKind::Untitled { .. } | TabKind::AppFile { .. }
+                ),
+                terminal: matches!(tab.kind, TabKind::Terminal { .. }),
+            })
+            .unwrap_or_default();
+        let mut dispatched = Vec::new();
+        for (index, event) in events.iter().enumerate() {
+            if !matches!(event, egui::Event::Key { .. }) {
+                continue;
+            }
+            let _ = self.keymap.route(
+                Route {
+                    context,
+                    event,
+                    index,
+                    scope,
+                    composing: false,
+                    overrides,
+                },
+                |decision| {
+                    if let Decision::Dispatch(id) = decision {
+                        dispatched.push(id.clone());
+                        true
+                    } else {
+                        false
+                    }
+                },
+            );
+        }
+        for id in dispatched {
+            self.execute(context, actions, snapshot, &id);
+        }
+    }
+
     fn mutate(&self, actions: &mut dyn RemoteActions, mutation: ShellMutation) {
         let call = mutation_call(&mutation);
         if let Err(error) = actions.invoke(call.command, call.args) {
@@ -227,6 +320,47 @@ impl State {
             )));
         }
     }
+}
+
+fn context_for(snapshot: &ShellSnapshot) -> CommandContext {
+    CommandContext {
+        active_project: snapshot.focused_project().cloned(),
+        focused_shell_slot: snapshot.shell.focused.clone(),
+        active_editor_actions: None,
+        window: WindowKind::Main,
+    }
+}
+
+fn is_supported(run: &Run) -> bool {
+    matches!(
+        run,
+        Run::OpenPalette(_)
+            | Run::OpenSettingsTab
+            | Run::OpenSettingsFile
+            | Run::OpenKeybindingsEditor
+            | Run::ReopenClosedTab
+            | Run::ToggleSidebar
+            | Run::Split
+            | Run::ToggleZenMode
+            | Run::CycleTab(_)
+    )
+}
+
+fn remote_command_ids(context: &CommandContext) -> HashSet<String> {
+    registry()
+        .map(|registry| {
+            registry
+                .commands()
+                .iter()
+                .filter(|command| {
+                    command
+                        .runnable(context)
+                        .is_some_and(|run| is_supported(&run))
+                })
+                .map(|command| command.id.clone())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn cycle_tab(

@@ -51,7 +51,17 @@ pub trait RemoteActions {
     fn open_keybindings(&mut self, context: &Context) -> bool;
     fn show_tab(&mut self, ui: &mut Ui, project: &ProjectId, pane: &PaneId, tab: &Tab) -> bool;
 
+    fn keymap_overrides(&self) -> Option<String> {
+        None
+    }
+
     fn request_system_usage(&mut self, _breakdown: bool) {}
+
+    fn request_project_files(&mut self, _project: &ProjectId) {}
+
+    fn project_files(&self, _project: &ProjectId) -> &[String] {
+        &[]
+    }
 
     fn system_usage(&self) -> Option<&SystemUsage> {
         None
@@ -124,6 +134,17 @@ impl<'a> RemoteSurfaces<'a> {
         self.state
             .commands
             .show(context, self.snapshot, &mut *self.actions, &self.strings);
+    }
+
+    pub fn route_keymap(&mut self, context: &Context, input: &egui::RawInput) {
+        let overrides = self.actions.keymap_overrides();
+        self.state.commands.route_keymap(
+            context,
+            &input.events,
+            self.snapshot,
+            &mut *self.actions,
+            overrides.as_deref(),
+        );
     }
 
     pub fn dispatch(&mut self, context: &Context, intents: Vec<ShellIntent>) {
