@@ -137,6 +137,10 @@ impl BrowserWorkbench {
         &self.shell
     }
 
+    pub fn shell_mut(&mut self) -> &mut BrowserShell {
+        &mut self.shell
+    }
+
     pub fn snapshot(&self) -> Option<&ShellSnapshot> {
         self.shell.snapshot()
     }
