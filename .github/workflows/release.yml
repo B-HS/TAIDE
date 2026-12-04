@@ -285,6 +285,11 @@ jobs:
                   security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
                   echo "NATIVE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
+            - name: Fetch native and remote dependencies
+              run: |
+                  cargo fetch --manifest-path native/taide-native-app/Cargo.toml --locked
+                  cargo fetch --manifest-path native/taide-remote-web/Cargo.toml --locked
+
             - name: Install wasm-bindgen CLI
               run: cargo install wasm-bindgen-cli --version =0.2.129 --locked --root "$TAIDE_NATIVE_TARGET_DIR/tools/wasm-bindgen-0.2.129"
 
