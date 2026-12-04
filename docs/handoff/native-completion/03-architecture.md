@@ -39,6 +39,8 @@
 
 갱신(2026-12-04, E2): 삭제 확인 대화상자를 UI `delete-dialog.rs`로 옮기고 `Request`를 UI 공용 타입으로 재수출했습니다. remote `ExplorerUi`는 `Confirmation`과 delete/create/rename/paste pending을 보관하고, 확인 시 `file_delete`→deleted `layout_apply_path_change`, 만들기는 `file_create`→`tree_refresh`→파일 열기, 이름 변경은 `file_rename`→renamed path change→`tree_refresh`, 붙여넣기는 `file_copy`(충돌 이름)→`tree_refresh`로 보냅니다. host 검사 64(기존 60+4)·fmt가 통과했습니다. 남은 것은 잘라내기 이동(`entry.mode` 무시)·drag 이동·삭제 후 tree refresh·layout 응답의 moved/closedPaths 파싱·대화상자 실기입니다(QA `2026-12-04-native-lane-rw-explorer-search-e2.md`).
 
+갱신(2026-12-04, E3): symbol-sidebar·navigation·outline과 search-panel·results·stream·file-group-header를 UI crate로 옮기고 app은 shim/별칭으로 유지했습니다. UI `Sidebar<Panel,Request>`·`SearchState`, 검색 패널·결과·스트림·파일 그룹이 UI에 있고, remote는 사이드바 switch와 Files/Search/Git/Outline 분기·OpenSearch view 전환까지 연결했습니다. UI 472·앱 search 44·remote host 64·wasm·probe·fmt가 통과합니다. 남은 것은 remote `search_run` 채널·취소·바꾸기·`search_list_files` 퀵 오픈·보조 검색·Outline 심볼 인덱스·브라우저 실기입니다(QA `2026-12-04-native-lane-rw-explorer-search-e3.md`).
+
 ### 1.3 공용 crate(`crates/taide-*`)
 
 원본 Tauri 앱과 native 앱이 함께 쓰는 Rust 코어입니다. native 앱이 직접 쓰는 것(`native/taide-native-app/Cargo.toml` 66~87줄): `taide-model`(ID·`AppError`·`AppEvent`·DTO·`AppPaths`), `taide-runtime`(`AppServices`, `AppState`, `TaskSupervisor`, `EventSink`, `PlatformServices`, `*_actions.rs` facade), `taide-layout`, `taide-file`, `taide-git`(libgit2), `taide-lsp`, `taide-terminal`, `taide-infra`(PTY·watcher·secret·perf), `taide-settings`, `taide-plugin`, `taide-ide`, `taide-remote`, `taide-font`, `taide-system`, `taide-window`, `taide-agent`. 공용 crate는 edition 2021이며, 바꾸면 Tauri 앱도 같이 검사합니다(02 문서 8.6절). 원칙적으로 native 화면 작업은 공용 crate를 바꾸지 않고, 필요한 facade가 없을 때만 최소로 추가합니다.
