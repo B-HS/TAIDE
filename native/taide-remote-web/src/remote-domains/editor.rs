@@ -1,3 +1,6 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+
 use egui::{Context, Event, Key, Ui};
 use serde_json::{Value, json};
 use taide_model::ai::{AiInlineCompleteRequest, AiInlineEditRequest, AiTextResponse};
@@ -7,9 +10,11 @@ use taide_model::locale::ResolvedLocale;
 use taide_model::theme::ResolvedTheme;
 use taide_native_editor::completion::{Command, PartialAccept, partial_accept_length};
 use taide_native_editor::completion_preview::{GhostText, Mode, Options, compute};
+use taide_native_editor::diagnostics::{Marker, MarkerSet, Message as DiagnosticMessage, Severity};
 use taide_native_editor::document::{DocumentId, DocumentKey, DocumentSnapshot, EditorError};
 use taide_native_editor::editing::{line_content_range, paste};
 use taide_native_editor::line_tokens::{LineTokens, TokenStyleTable};
+use taide_native_editor::lsp::{Position, position_to_byte};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 use taide_native_syntax::{
@@ -21,6 +26,7 @@ use taide_native_ui::editor_surface::EditorTokens;
 use taide_native_ui::intents::editor::Intent;
 use taide_native_ui::snapshot::ShellSnapshot;
 
+use crate::channels::ChannelId;
 use crate::remote_surfaces::{RemoteActions, Strings};
 use crate::shell::Call;
 
@@ -102,11 +108,302 @@ pub fn new_untitled_call(project: &ProjectId, pane: &PaneId) -> Call {
     }
 }
 
-const AI_OWNER: &str = "remote";
 const AI_DEBOUNCE_SECONDS: f64 = 0.3;
 const AI_PREFIX_CHARS: usize = 4_000;
 const AI_SUFFIX_CHARS: usize = 2_000;
 const AI_COMPLETION_BYTES: usize = 32 * 1024;
+const AI_OWNER: &str = "remote";
+const LSP_OWNER: &str = "remote";
+
+struct LspSession {
+    project: ProjectId,
+    server: String,
+    root: String,
+    channel: ChannelId,
+    channel_argument: String,
+    session_id: Option<String>,
+    initialized: bool,
+    opened: BTreeSet<DocumentId>,
+    diagnostics: HashMap<String, Vec<Value>>,
+}
+
+struct DesiredSession {
+    project: ProjectId,
+    server: String,
+    root: String,
+}
+
+#[derive(Default)]
+pub struct LspState {
+    sessions: BTreeMap<String, LspSession>,
+    desired: BTreeMap<String, DesiredSession>,
+}
+
+pub fn lsp_server_for_language(language: &str) -> Option<&'static str> {
+    match language {
+        "rust" => Some("rustAnalyzer"),
+        "typescript" | "typescriptreact" | "javascript" | "javascriptreact" => Some("vtsls"),
+        "python" => Some("basedPyright"),
+        "markdown" => Some("marksman"),
+        "json" | "jsonc" => Some("vscodeJsonLanguageServer"),
+        "css" | "scss" | "less" => Some("vscodeCssLanguageServer"),
+        "html" => Some("vscodeHtmlLanguageServer"),
+        _ => None,
+    }
+}
+
+impl LspState {
+    pub fn key(project: &ProjectId, server: &str) -> String {
+        format!("{project}/{server}")
+    }
+
+    pub fn begin(
+        &mut self,
+        project: ProjectId,
+        server: String,
+        root: String,
+        channel: ChannelId,
+        channel_argument: String,
+    ) -> String {
+        let key = Self::key(&project, &server);
+        self.desired.insert(
+            key.clone(),
+            DesiredSession {
+                project: project.clone(),
+                server: server.clone(),
+                root: root.clone(),
+            },
+        );
+        self.sessions.insert(
+            key.clone(),
+            LspSession {
+                project,
+                server,
+                root,
+                channel,
+                channel_argument,
+                session_id: None,
+                initialized: false,
+                opened: BTreeSet::new(),
+                diagnostics: HashMap::new(),
+            },
+        );
+        key
+    }
+
+    pub fn spawn_call(&self, key: &str) -> Option<Call> {
+        let session = self.sessions.get(key)?;
+        Some(Call {
+            command: "lsp_spawn",
+            args: json!({
+                "request": {
+                    "projectId": session.project,
+                    "serverId": session.server,
+                    "root": session.root,
+                    "owner": LSP_OWNER,
+                },
+                "onMessage": session.channel_argument,
+            }),
+        })
+    }
+
+    pub fn spawned(&mut self, key: &str, session_id: String) -> Vec<Call> {
+        let Some(session) = self.sessions.get_mut(key) else {
+            return Vec::new();
+        };
+        if session.session_id.is_some() {
+            return Vec::new();
+        }
+        session.session_id = Some(session_id.clone());
+        session.initialized = false;
+        vec![lsp_send_call(
+            &session_id,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "processId": Value::Null,
+                    "rootUri": format!("file://{}", session.root),
+                    "capabilities": {},
+                },
+            }),
+        )]
+    }
+
+    pub fn message(&mut self, key: &str, message: &Value) -> Vec<Call> {
+        let Some(session) = self.sessions.get_mut(key) else {
+            return Vec::new();
+        };
+        if message.get("method").and_then(Value::as_str) == Some("textDocument/publishDiagnostics")
+            && let Some(params) = message.get("params")
+            && let Some(uri) = params.get("uri").and_then(Value::as_str)
+        {
+            if let Some(diagnostics) = params.get("diagnostics").and_then(Value::as_array) {
+                session
+                    .diagnostics
+                    .insert(uri.to_string(), diagnostics.clone());
+            }
+            return Vec::new();
+        }
+        if !session.initialized
+            && message.get("id").and_then(Value::as_i64) == Some(1)
+            && message.get("result").is_some()
+        {
+            session.initialized = true;
+            let Some(session_id) = session.session_id.clone() else {
+                return Vec::new();
+            };
+            return vec![lsp_send_call(
+                &session_id,
+                json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+            )];
+        }
+        Vec::new()
+    }
+
+    pub fn open_document(&mut self, key: &str, document: &DocumentSnapshot) -> Option<Call> {
+        let session = self.sessions.get_mut(key)?;
+        if !session.initialized || !session.opened.insert(document.id) {
+            return None;
+        }
+        did_open_call(session, document)
+    }
+
+    pub fn diagnostics(&self, key: &str, document: &DocumentSnapshot) -> Option<Arc<MarkerSet>> {
+        let session = self.sessions.get(key)?;
+        let uri = document_uri(document)?;
+        let values = session.diagnostics.get(&uri)?;
+        let mut markers = Vec::new();
+        for value in values {
+            let range = value.get("range")?;
+            let start = range.get("start")?;
+            let end = range.get("end")?;
+            let start = Position {
+                line: u32::try_from(start.get("line")?.as_u64()?).ok()?,
+                character: u32::try_from(start.get("character")?.as_u64()?).ok()?,
+            };
+            let end = Position {
+                line: u32::try_from(end.get("line")?.as_u64()?).ok()?,
+                character: u32::try_from(end.get("character")?.as_u64()?).ok()?,
+            };
+            let start = position_to_byte(document, start).ok()?;
+            let end = position_to_byte(document, end).ok()?;
+            let severity = match value.get("severity").and_then(Value::as_u64) {
+                Some(2) => Severity::Warning,
+                Some(3) => Severity::Information,
+                Some(4) => Severity::Hint,
+                _ => Severity::Error,
+            };
+            markers.push(Marker {
+                bytes: start..end,
+                message: Arc::new(DiagnosticMessage {
+                    severity,
+                    text: value.get("message")?.as_str()?.into(),
+                    source: value.get("source").and_then(Value::as_str).map(Into::into),
+                    code: value.get("code").and_then(Value::as_str).map(Into::into),
+                }),
+            });
+        }
+        MarkerSet::new(document, markers).ok().map(Arc::new)
+    }
+
+    pub fn keys(&self) -> Vec<(String, ChannelId)> {
+        self.sessions
+            .iter()
+            .map(|(key, session)| (key.clone(), session.channel))
+            .collect()
+    }
+
+    pub fn detach_connections(&mut self) {
+        self.sessions.clear();
+    }
+
+    pub fn reset_runtime(&mut self) {
+        for session in self.sessions.values_mut() {
+            session.session_id = None;
+            session.initialized = false;
+            session.opened.clear();
+            session.diagnostics.clear();
+        }
+    }
+
+    pub fn stop_calls(&mut self) -> Vec<Call> {
+        let mut calls = Vec::new();
+        for session in self.sessions.values_mut() {
+            if let Some(session_id) = session.session_id.take() {
+                calls.push(Call {
+                    command: "lsp_stop",
+                    args: json!({
+                        "sessionId": session_id,
+                        "root": session.root,
+                        "owner": LSP_OWNER,
+                    }),
+                });
+            }
+            session.initialized = false;
+            session.opened.clear();
+            session.diagnostics.clear();
+        }
+        self.desired.clear();
+        self.sessions.clear();
+        calls
+    }
+
+    pub fn desired_sessions(&self) -> Vec<(ProjectId, String, String)> {
+        self.desired
+            .values()
+            .map(|desired| {
+                (
+                    desired.project.clone(),
+                    desired.server.clone(),
+                    desired.root.clone(),
+                )
+            })
+            .collect()
+    }
+
+    pub fn channel(&self, key: &str) -> Option<ChannelId> {
+        self.sessions.get(key).map(|session| session.channel)
+    }
+}
+
+fn did_open_call(session: &LspSession, document: &DocumentSnapshot) -> Option<Call> {
+    let session_id = session.session_id.clone()?;
+    let uri = document_uri(document)?;
+    Some(lsp_send_call(
+        &session_id,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": document.metadata.language_id,
+                    "version": document.revision,
+                    "text": document.rope.to_string(),
+                }
+            }
+        }),
+    ))
+}
+
+fn lsp_send_call(session_id: &str, message: Value) -> Call {
+    Call {
+        command: "lsp_send",
+        args: json!({
+            "sessionId": session_id,
+            "message": serde_json::to_string(&message).unwrap_or_default(),
+        }),
+    }
+}
+
+fn document_uri(document: &DocumentSnapshot) -> Option<String> {
+    match &document.key {
+        DocumentKey::File(path) => Some(format!("file://{}", path.display())),
+        _ => None,
+    }
+}
 
 pub struct AiCall {
     pub command: &'static str,

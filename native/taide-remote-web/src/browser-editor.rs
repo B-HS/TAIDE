@@ -16,6 +16,7 @@ use taide_native_editor::store::EditorLimits;
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_ui::editor_surface::{EditorOutput, NativeEditor};
 
+use crate::channels::{ChannelEvent, ChannelMessage};
 use crate::dirty::{DirtyFailure, DirtyState, FlushState};
 use crate::files::{
     ChoiceRequest, FileEvent, FileFailure, FileState, FileSurface, FileViews, prune_mirrors_call,
@@ -27,7 +28,7 @@ use crate::mirror_writes::{
     MirrorWrites,
 };
 use crate::mirrors::{MirrorState, UntitledMirror, is_within_root};
-use crate::remote_editor::{AiState, HighlightedDocument};
+use crate::remote_editor::{AiState, HighlightedDocument, LspState, lsp_server_for_language};
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
 const FORBIDDEN_TOAST_COMMANDS: [&str; 3] = [
@@ -75,6 +76,9 @@ pub struct BrowserEditor {
     untitled_writes: BTreeMap<u32, (ProjectId, TabId, String, u64)>,
     token_cache: HashMap<TabId, TokenSlot>,
     ai: AiState,
+    lsp: LspState,
+    lsp_keys: HashMap<TabId, String>,
+    lsp_spawns: BTreeMap<u32, String>,
 }
 
 struct TokenSlot {
@@ -137,6 +141,9 @@ impl BrowserEditor {
             untitled_writes: BTreeMap::new(),
             token_cache: HashMap::new(),
             ai: AiState::default(),
+            lsp: LspState::default(),
+            lsp_keys: HashMap::new(),
+            lsp_spawns: BTreeMap::new(),
         })
     }
 
@@ -1001,6 +1008,69 @@ impl BrowserEditor {
         );
     }
 
+    fn ensure_lsp(
+        &mut self,
+        project: &ProjectId,
+        tab: &TabId,
+        document: &DocumentSnapshot,
+        root: &str,
+    ) {
+        let Some(server) = lsp_server_for_language(&document.metadata.language_id) else {
+            return;
+        };
+        let lsp_key = LspState::key(project, server);
+        if self.lsp_keys.get(tab) == Some(&lsp_key) {
+            if let Some(call) = self.lsp.open_document(&lsp_key, document) {
+                let _ = self.workbench.invoke(call.command, call.args);
+            }
+            return;
+        }
+        if self.lsp.channel(&lsp_key).is_none() {
+            let Some(subscription) = self.workbench.shell_mut().open_channel() else {
+                return;
+            };
+            let argument = subscription.argument().to_string();
+            let channel = subscription.id();
+            let lsp_key = self.lsp.begin(
+                project.clone(),
+                server.into(),
+                root.into(),
+                channel,
+                argument,
+            );
+            if let Some(call) = self.lsp.spawn_call(&lsp_key) {
+                if let Ok(seq) = self.workbench.invoke(call.command, call.args) {
+                    self.lsp_spawns.insert(seq, lsp_key.clone());
+                }
+            }
+        }
+        self.lsp_keys.insert(tab.clone(), lsp_key);
+    }
+
+    fn flush_lsp_channels(&mut self) {
+        for (key, channel) in self.lsp.keys() {
+            if !self.workbench.is_connected() {
+                break;
+            }
+            for event in self.workbench.shell_mut().drain_channel(channel) {
+                match event {
+                    ChannelEvent::Message {
+                        message: ChannelMessage::Json(value),
+                        ..
+                    } => {
+                        for call in self.lsp.message(&key, &value) {
+                            let _ = self.workbench.invoke(call.command, call.args);
+                        }
+                    }
+                    ChannelEvent::End { .. } => {
+                        self.lsp_keys.retain(|_, value| value != &key);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
     fn flush_ai_calls(&mut self) {
         for call in self.ai.take_calls() {
             match self.workbench.invoke(call.command, call.args) {
@@ -1396,7 +1466,7 @@ impl BrowserEditor {
         let Some(theme) = self.theme_for_viewport(ui.ctx().viewport_id()).cloned() else {
             return Ok(None);
         };
-        let editor_presentation =
+        let mut editor_presentation =
             taide_native_ui::presentation::editor_presentation_with_colors(&theme, &settings)
                 .map_err(EditorBrowserError::Presentation)?;
         let appearance = taide_native_ui::presentation::editor_appearance(&theme, &settings);
@@ -1420,6 +1490,13 @@ impl BrowserEditor {
                 .snapshot(document)
                 .map_err(EditorBrowserError::Editor)?;
             self.ensure_tokens(&key.tab, &snapshot, &theme);
+            if let Some(lsp_key) = self.lsp_keys.get(&key.tab).cloned()
+                && let Some(markers) = self.lsp.diagnostics(&lsp_key, &snapshot)
+            {
+                editor_presentation.options.diagnostics = Some(markers);
+                editor_presentation.options.diagnostic_colors =
+                    taide_native_ui::presentation::editor_diagnostic_colors(&theme).ok();
+            }
             editor.with_indent(resolve(
                 &snapshot.metadata.editor_config,
                 IndentOptions {
@@ -1549,6 +1626,24 @@ impl BrowserEditor {
         for event in self.workbench.poll() {
             match &event {
                 BrowserEvent::Connected { .. } => {
+                    let desired = self.lsp.desired_sessions();
+                    for (project, server, root) in desired {
+                        let lsp_key = LspState::key(&project, &server);
+                        if self.lsp.channel(&lsp_key).is_some() {
+                            continue;
+                        }
+                        let Some(subscription) = self.workbench.shell_mut().open_channel() else {
+                            break;
+                        };
+                        let argument = subscription.argument().to_string();
+                        let channel = subscription.id();
+                        let lsp_key = self.lsp.begin(project, server, root, channel, argument);
+                        if let Some(call) = self.lsp.spawn_call(&lsp_key)
+                            && let Ok(seq) = self.workbench.invoke(call.command, call.args)
+                        {
+                            self.lsp_spawns.insert(seq, lsp_key);
+                        }
+                    }
                     self.app_files.refresh();
                     self.files.refresh();
                     self.mirrors.refresh_all();
@@ -1561,6 +1656,9 @@ impl BrowserEditor {
                     self.settings_views.disconnect_snippets();
                     self.forbidden_responses.clear();
                     self.untitled_writes.clear();
+                    self.lsp.detach_connections();
+                    self.lsp_keys.clear();
+                    self.lsp_spawns.clear();
                     self.app_files.disconnected();
                     self.files.disconnected();
                     self.dirty.disconnected();
@@ -1605,6 +1703,16 @@ impl BrowserEditor {
                                     &tab,
                                     MirrorError::Rpc(crate::shell::Failure::Remote(value.clone())),
                                 );
+                            }
+                        }
+                        continue;
+                    }
+                    if let Some(lsp_key) = self.lsp_spawns.remove(seq) {
+                        if let Ok(crate::ResponsePayload::Json(value)) = result
+                            && let Ok(session_id) = serde_json::from_value::<String>(value.clone())
+                        {
+                            for call in self.lsp.spawned(&lsp_key, session_id) {
+                                let _ = self.workbench.invoke(call.command, call.args);
                             }
                         }
                         continue;
@@ -1728,6 +1836,7 @@ impl BrowserEditor {
             }
         }
         self.arm_mirror_timer();
+        self.flush_lsp_channels();
         self.flush_ai_calls();
         events
     }
@@ -1792,6 +1901,20 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                 if let Err(error) = self.bind_project_file(key.clone(), path, &project_ref) {
                     self.report_tab_error(error);
                     return false;
+                }
+                if let Some(view) = self.files.view(&key) {
+                    let document = self
+                        .files
+                        .store()
+                        .views()
+                        .get(view)
+                        .map(|view| view.document);
+                    let snapshot = document.and_then(|document| {
+                        self.files.store().documents().snapshot(document).ok()
+                    });
+                    if let Some(snapshot) = snapshot {
+                        self.ensure_lsp(project, &tab.id, &snapshot, &project_ref.root);
+                    }
                 }
                 if let Some(view) = self.files.view(&key)
                     && self.view_state_restored.insert(tab.id.clone())
