@@ -67,12 +67,26 @@ UI 전체 test 바이너리 실행은 838 passed / 1 failed였고, 실패는 `te
 
 lock 변화는 없습니다. G2A 커밋이 UI의 emulator 경로 의존을 이미 lock에 반영했고, 이번 실행은 `Cargo.toml`을 바꾸지 않았습니다.
 
+### 4.1 G2 리뷰 수정 검증(2026-12-04)
+
+리뷰 결함 2건을 고친 뒤 remote host 검사를 다시 실행했습니다.
+
+| 검사 | 결과 |
+| --- | --- |
+| `cargo test --manifest-path native/taide-remote-web/Cargo.toml --features inspection --locked --offline --target-dir <T> -- --test-threads=1` | exit 0, 75 passed / 0 failed |
+| `cargo check --manifest-path native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir <T>` | exit 0 |
+| `cargo check --manifest-path native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir <T>` | exit 0 |
+| `cargo fmt --manifest-path native/taide-remote-web/Cargo.toml -- --check` | exit 0 |
+
+새 검사 4건: `attach_실패는_한_번만_시도하고_채널을_닫는다`, `채널_end_뒤에는_명시적_reconnect_전까지_재attach하지_않는다`, `spawn_응답_전에_탭을_닫으면_응답에서_kill만_보낸다`, `pty_write는_utf8이_아닌_입력을_보내지_않는다`.
+
 ## 5. 원본과 다르게 둔 점
 
 1. `pty_default_options`를 부르지 않고 `PtySpawnOptions`를 직접 만듭니다. `cwd`는 탭 `cwd`, 없으면 프로젝트 root, `shell`은 null입니다. 원본은 shell override와 scrollback 설정을 이 명령에서 받습니다. 최소 경로를 위해 줄였고, 후속에서 `pty_default_options`로 바꿀 수 있습니다.
-2. `pty_spawn`의 초기 채널은 subscription id를 돌려주지 않으므로, 그 세션은 닫을 때 `pty_detach` 없이 `pty_kill`만 합니다. attach로 얻은 구독은 detach합니다.
-3. persisted session id가 죽어 있어 `pty_attach`가 실패하면 spawn으로 자동 전환하지 않고 실패 상태만 남깁니다.
-4. G3 항목(링크 해석, 선택, 스크롤, 마우스 보고, 에이전트 배지, `pty_set_paused`)은 구현하지 않았습니다.
+2. `pty_spawn`의 초기 채널은 subscription id를 돌려주지 않으므로, 그 세션은 닫을 때 `pty_detach` 없이 `pty_kill`만 합니다. attach로 얻은 구독은 detach합니다. spawn 응답 전에 탭이 닫히면 pending spawn을 `closed`로 표시해 두고, 늦은 응답에서 받은 session id로 `pty_kill`만 보내며 `layout_set_terminal_session`은 보내지 않습니다.
+3. persisted session id가 죽어 있어 `pty_attach`가 실패하면 세션별 `AttachState::Failed`로 한 번만 기록하고 채널을 닫습니다. 같은 탭을 다시 그려도 재attach하지 않으며, 명시적 reconnect가 상태를 `NotAttempted`로 되돌려 한 번 재시도합니다. spawn으로 자동 전환하지는 않습니다. `ChannelEvent::End`는 `AttachState::Ended`로 두어 명시적 reconnect나 재spawn 전까지 재attach하지 않습니다.
+4. `pty_write`는 서버 계약이 문자열이므로 입력이 유효한 UTF-8일 때만 그대로 보냅니다. `String::from_utf8_lossy`처럼 바이트를 변형하지 않고, UTF-8이 아니면 보내지 않고 실패 상태로 남깁니다.
+5. G3 항목(링크 해석, 선택, 스크롤, 마우스 보고, 에이전트 배지, `pty_set_paused`)은 구현하지 않았습니다.
 
 ## 6. 사용자 실기 항목
 
@@ -90,3 +104,6 @@ lock 변화는 없습니다. G2A 커밋이 UI의 emulator 경로 의존을 이�
 3. 링크 해석·선택·스크롤·마우스·에이전트 배지는 G3/후속입니다.
 4. UI 전체 test 바이너리의 `snippet-parser` oracle 실패는 `node_modules`가 없는 worktree 환경 때문이며, lane 규칙대로 제외했습니다.
 5. `BrowserEditor::poll`이 연결 중일 때만 retain하므로, 연결이 끊긴 동안 탭이 닫히면 재연결 뒤 retain에서 정리됩니다.
+6. `pty_attach` 실패 뒤 자동 spawn 전환이 없으므로, 죽은 persisted 세션은 명시적 reconnect 한 번 뒤에도 실패하면 사용자가 탭을 다시 열어야 합니다. attach 실패는 더 이상 매 프레임 반복하지 않습니다.
+7. UTF-8이 아닌 `pty_write` 입력은 서버 문자열 계약 때문에 보내지 않고 실패로 남깁니다. 마우스·바이너리 입력은 G3/후속입니다.
+8. spawn 응답 전 close의 `pty_kill`은 응답에서 한 번 보내는 fire-and-forget입니다. kill 자체가 실패하면 고아 셸이 남을 수 있습니다.
