@@ -18,11 +18,7 @@ const CHANNELS: usize = 4;
 const PADDING: f32 = 16.0;
 const IMAGE_SCROLL: &str = "native-image-scroll";
 
-#[derive(Debug)]
-pub enum Failure {
-    Read(AppError),
-    Decode(AppError),
-}
+pub use taide_native_ui::preview::{Failure, invalid};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -36,10 +32,6 @@ pub struct Raster {
     pub size: [usize; 2],
     pub rgba: Vec<u8>,
     pub animation: Option<Animation>,
-}
-
-pub(crate) fn invalid(message: impl Into<String>) -> AppError {
-    AppError::InvalidArgument(message.into())
 }
 
 pub(crate) fn rgba_bytes(size: [usize; 2], max_side: usize) -> AppResult<usize> {

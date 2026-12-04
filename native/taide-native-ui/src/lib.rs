@@ -144,6 +144,14 @@ pub mod modal;
 #[path = "open-path-dialog.rs"]
 pub mod open_path_dialog;
 pub mod presentation;
+pub mod preview;
+pub mod preview_presentation;
+pub mod preview_spreadsheet;
+pub mod preview_spreadsheet_biff;
+pub mod preview_spreadsheet_csv;
+pub mod preview_spreadsheet_html;
+pub mod preview_spreadsheet_xlml;
+pub mod preview_spreadsheet_xls;
 #[path = "project-display-dialog.rs"]
 pub mod project_display_dialog;
 #[path = "project-drag.rs"]
