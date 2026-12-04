@@ -66,7 +66,8 @@
 - [x] B1+B2 lane 리뷰 pass(차단 0, 비차단: snapshot 매 프레임 clone·명령 DTO 미대조·Forbidden 실기). QA의 fmt 실패 서술을 실제 트리와 맞게 수정(`067c4575`)하고 메인 병합 `51f0e10f`. `gate-1204f` 23단계 모두 0(앱 1762·host 62·clippy 7·fmt 5), 푸시 완료.
 - [x] B3(글꼴) 코드·자산·커밋 `0934caee`: Noto Sans KR/JP 2.004-H2(OFL, URL/SHA-256 기록), codicon 사본, `web-fonts.rs` fetch/`set_fonts`, `THIRD_PARTY_LICENSES.md` 갱신. fmt 0, host 62, wasm, probe 통과, 글꼴 합계 20,214,444 bytes(64MiB 상한 안). QA·기능표·영역 문서 후속 중(session `ses_dc12f7206ffeuSXEa9mdNcyHHx`). 브라우저 실기 partial.
 - [x] B3 QA·기능표·영역 문서 `d2ebcec6`. `remote-base-3` partial(브라우저 실기). 위험: thread-local STARTED로 보조 창 글꼴 없음, medium/bold family 미등록, KR fallback 우선.
-- [ ] B4(브라우저 경로) 실행 중. 외부 URL·클립보드·CopyText toast·재연결. session `ses_dc12f7206ffeuSXEa9mdNcyHHx`.
+- [x] B4(브라우저 경로) 완료·커밋 `da9b342d`: `browser-platform` 외부 URL/클립보드 판정, CopyText 실패 toast, BrowserEditor/Workbench reconnect, web-sys Clipboard feature(lock 불변). host 63·wasm·probe·fmt 통과. 터미널 메뉴·실제 링크 호출(G2), 브라우저 실기, LSP/터미널 재연결은 partial.
+- [ ] rw-base B3+B4 리뷰 실행 중(task `rw-base-b3b4-review-ds41`, session `ses_dbfbb1bf8ffeHKysx7r2LJiopm`).
 - [x] D1 1단계·커밋 `a9a52c87`: UI `lib.rs` host-free 편집기 모듈 29곳, `editor_surface.rs` 단일 host 게이트 408곳 제거(비-host 대체 41곳은 `cfg(any())`로 위치 보존), helper editor-gutter/geometry/paint/row-text 게이트. UI 389·remote-web 57·wasm·fmt 통과.
 - [ ] D1 2단계 실행 중: presentation 옵션·색, find.rs 시간 주입, intents/editor 10변형, remote-domains/editor match, show_presented 배선, QA(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
