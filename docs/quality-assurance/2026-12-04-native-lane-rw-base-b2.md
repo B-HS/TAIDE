@@ -55,10 +55,7 @@
    - exit 0. lib 9 + 통합 53 = **62 통과**, 실패 0. 기존 B1의 lib 4와 통합 53은 그대로이고, 새 5건이 더해졌습니다.
 4. `cargo check --quiet --manifest-path native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry --locked --offline --target-dir <T>`: exit 0.
 5. `cargo check --quiet --manifest-path native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib --locked --offline --target-dir <T>`: exit 0.
-6. `cargo fmt --manifest-path native/taide-remote-web/Cargo.toml -- --check`: **exit 1**. `src/browser-shell.rs` 8행의 import 순서 한 줄만 다릅니다.
-   - 현재: `use crate::shell::{mutation_call, ShellState};`
-   - 기대: `use crate::shell::{ShellState, mutation_call};`
-   - 메인 지시로 코드를 더 수정하지 않아 남겨 두었습니다. 동작 차이는 없고, 한 줄 재정렬로 해소됩니다.
+6. `cargo fmt --manifest-path native/taide-remote-web/Cargo.toml -- --check`: **exit 0**. B2 작업자가 남긴 `src/browser-shell.rs` 8행의 import 순서 한 줄은 메인이 `use crate::shell::{ShellState, mutation_call};`로 수정했고, 같은 트리에서 fmt `--check`가 통과합니다.
 
 경고는 기존 외부 crate(vendored eframe `homepage`, egui `f32::EPSILON`)와 probe의 기존 remote-web 경고(`Feedback` 필드 4건, `show_keybindings`·`show_feedback` 미사용)뿐입니다.
 
@@ -69,7 +66,7 @@
 - 브라우저 실기 미확인: 실제 `search_run`·`pty_spawn`/`pty_attach`·`lsp_spawn` 채널 frame이 index 순서로 UI에 반영되는지, 재연결 뒤 구독이 정리되고 영역 lane이 새 id로 다시 구독하는지.
 - 중간 index가 유실된 채 `ChannelEnd`가 오면 구독은 그 index를 기다립니다(원본 Tauri `Channel`과 같은 동작). 프레임 유실 시 구독이 남을 수 있고, 연결 끊김 정리가 회수합니다. 전송 계층이 순서를 보존하므로 정상 경로에서는 발생하지 않습니다.
 - `BrowserShell::poll`의 `next_reads` 루프에서 `is_open()`이 false가 되면 `channels.disconnect()`를 직접 부르지 않고 다음 poll의 `Disconnected` 이벤트에 의존합니다. `publish`가 wake를 부르므로 다음 poll은 보장되지만, 이 경계의 단위 검사는 없습니다.
-- fmt `--check`의 한 줄(4절 6번). 메인 병합 전 재정렬이 필요합니다.
+- fmt `--check`는 메인의 import 순서 수정 뒤 통과했습니다(4절 6번).
 
 ## 6. 원본과 다르게 둔 점
 
