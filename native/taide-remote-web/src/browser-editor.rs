@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use crate::mirror_writes::{
     MirrorWrites,
 };
 use crate::mirrors::{MirrorState, is_within_root};
+use crate::remote_surfaces::ClipboardCapability;
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
 const FORBIDDEN_TOAST_COMMANDS: [&str; 3] = [
@@ -63,6 +65,8 @@ pub struct BrowserEditor {
     app_file_close_failures: Vec<crate::shell::Failure>,
     keybindings: Option<taide_native_ui::keybinding_editor::Editor>,
     forbidden_responses: BTreeSet<u32>,
+    wake: Rc<dyn Fn()>,
+    copy_failures: Rc<Cell<u32>>,
 }
 
 enum Feedback {
@@ -70,6 +74,7 @@ enum Feedback {
     Settings(AppError),
     AppFile(crate::app_files::Error),
     Snippet(taide_native_ui::snippet_editor::Notice),
+    CopyFailed,
 }
 
 struct ProjectScope {
@@ -84,7 +89,8 @@ impl BrowserEditor {
         let mirror_runtime =
             MirrorRuntime::new(Rc::clone(&wake)).map_err(EditorBrowserError::Mirror)?;
         let mirror_time = mirror_runtime.now().map_err(EditorBrowserError::Mirror)?;
-        let workbench = BrowserWorkbench::new(wake).map_err(EditorBrowserError::Workbench)?;
+        let workbench =
+            BrowserWorkbench::new(Rc::clone(&wake)).map_err(EditorBrowserError::Workbench)?;
         let mut settings_views = taide_native_ui::settings_view::Views::default();
         settings_views.set_font_painter(crate::font_preview::Renderer::default());
         Ok(Self {
@@ -111,6 +117,8 @@ impl BrowserEditor {
             app_file_close_failures: Vec::new(),
             keybindings: None,
             forbidden_responses: BTreeSet::new(),
+            wake,
+            copy_failures: Rc::new(Cell::new(0)),
         })
     }
 
@@ -300,6 +308,10 @@ impl BrowserEditor {
                 Feedback::Ipc(error) => self.toasts.ipc_error(locale, &error, now),
                 Feedback::Settings(error) => self.toasts.settings_failed(locale, &error, now),
                 Feedback::Snippet(notice) => self.toasts.snippet(locale, notice, now),
+                Feedback::CopyFailed => self.toasts.error(
+                    taide_native_ui::presentation::message(locale, "common.copyFailed", &[]),
+                    now,
+                ),
                 Feedback::AppFile(error) => {
                     self.toasts
                         .app_file_failed(locale, error.target, &error.error, now)
@@ -1321,7 +1333,20 @@ impl BrowserEditor {
         self.settings_views.refresh_snippets();
     }
 
+    pub fn reconnect(&mut self) {
+        self.app_files.refresh();
+        self.files.refresh();
+        self.mirrors.refresh_all();
+        self.settings_views.invalidate_catalog();
+        self.settings_views.refresh_resources();
+        self.settings_views
+            .reconnect_snippets(taide_native_ui::toast::Instant::now());
+    }
+
     pub fn poll(&mut self) -> Vec<BrowserEvent> {
+        if self.copy_failures.take() > 0 {
+            self.feedback.push(Feedback::CopyFailed);
+        }
         self.update_mirror_clock();
         self.collect_file_events();
         self.reconcile_mirror_scopes();
@@ -1337,13 +1362,7 @@ impl BrowserEditor {
         for event in self.workbench.poll() {
             match &event {
                 BrowserEvent::Connected { .. } => {
-                    self.app_files.refresh();
-                    self.files.refresh();
-                    self.mirrors.refresh_all();
-                    self.settings_views.invalidate_catalog();
-                    self.settings_views.refresh_resources();
-                    self.settings_views
-                        .reconnect_snippets(taide_native_ui::toast::Instant::now());
+                    self.reconnect();
                 }
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.settings_views.disconnect_snippets();
@@ -1507,6 +1526,28 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
     fn toast_info(&mut self, message: String) {
         self.toasts
             .info(message, taide_native_ui::toast::Instant::now());
+    }
+
+    fn toast_error(&mut self, message: String) {
+        self.toasts
+            .error(message, taide_native_ui::toast::Instant::now());
+    }
+
+    fn copy_text(&mut self, text: &str) -> Result<(), ()> {
+        let failures = Rc::clone(&self.copy_failures);
+        let wake = Rc::clone(&self.wake);
+        crate::browser_platform::copy_text(text, move || {
+            failures.set(failures.get().saturating_add(1));
+            wake();
+        })
+    }
+
+    fn clipboard_capability(&self) -> ClipboardCapability {
+        crate::browser_platform::clipboard_capability()
+    }
+
+    fn open_external_url(&mut self, url: &str) -> Result<(), ()> {
+        crate::browser_platform::open_external_url(url)
     }
 
     fn open_keybindings(&mut self, context: &egui::Context) -> bool {

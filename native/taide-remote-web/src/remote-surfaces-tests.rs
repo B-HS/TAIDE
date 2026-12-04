@@ -34,6 +34,8 @@ const SCREEN_HEIGHT: f32 = 720.0;
 struct Recorder {
     calls: Vec<(String, Value)>,
     toasts: Vec<String>,
+    errors: Vec<String>,
+    copy_fails: bool,
     tabs: Vec<(ProjectId, PaneId, TabId)>,
 }
 
@@ -47,6 +49,14 @@ impl RemoteActions for Recorder {
 
     fn toast_info(&mut self, message: String) {
         self.toasts.push(message);
+    }
+
+    fn toast_error(&mut self, message: String) {
+        self.errors.push(message);
+    }
+
+    fn copy_text(&mut self, _: &str) -> Result<(), ()> {
+        if self.copy_fails { Err(()) } else { Ok(()) }
     }
 
     fn open_keybindings(&mut self, _: &Context) -> bool {
@@ -376,4 +386,21 @@ fn drop_edge는_기존_분할_인자로_전달된다() {
             json!({"paneId": PANE, "edge": "right", "tabId": TAB}),
         )]
     );
+}
+
+#[test]
+fn copy_text_실패는_common_copy_failed_오류_toast를_보인다() {
+    let snapshot = snapshot();
+    let mut recorder = Recorder {
+        copy_fails: true,
+        ..Default::default()
+    };
+    {
+        let mut surfaces = RemoteSurfaces::new(&mut recorder, &snapshot, None);
+        surfaces.dispatch(
+            &Context::default(),
+            vec![ShellIntent::CopyText(PATH.into())],
+        );
+    }
+    assert_eq!(recorder.errors, vec!["common.copyFailed"]);
 }

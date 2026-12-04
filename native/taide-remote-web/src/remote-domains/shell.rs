@@ -14,7 +14,11 @@ impl State {
 
     pub fn open_welcome(&mut self, _project: &ProjectId, _pane: &PaneId) {}
 
-    pub fn copy_text(&mut self, _text: &str) {}
+    pub fn copy_text(&mut self, actions: &mut dyn RemoteActions, strings: &Strings, text: &str) {
+        if actions.copy_text(text).is_err() {
+            actions.toast_error(strings.text("common.copyFailed"));
+        }
+    }
 
     pub fn new_project_group(&mut self, _project: &ProjectId) {}
 

@@ -459,6 +459,10 @@ impl BrowserWorkbench {
         self.catalogs.invalidate();
     }
 
+    pub fn reconnect(&mut self) {
+        self.presentation.refresh();
+    }
+
     pub fn retry_presentation(&mut self, read: Read) {
         self.presentation.retry(read);
     }
@@ -472,7 +476,7 @@ impl BrowserWorkbench {
         let mut events = Vec::new();
         for event in self.shell.poll() {
             match &event {
-                BrowserEvent::Connected { .. } => self.presentation.refresh(),
+                BrowserEvent::Connected { .. } => self.reconnect(),
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.presentation.disconnected();
                     self.preference_results
