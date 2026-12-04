@@ -87,7 +87,7 @@ impl Batch {
         }
     }
 
-    pub fn next(&mut self) -> Option<Task> {
+    pub fn next_task(&mut self) -> Option<Task> {
         match self.stage {
             Stage::Confirm => return self.dirty.front().cloned().map(Task::Confirm),
             Stage::Prepare(choice) => {

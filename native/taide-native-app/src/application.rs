@@ -3111,7 +3111,7 @@ mod close_all_tests {
         let mut batch = Batch::new(vec![first.clone(), second.clone()]).unwrap();
         batch.choose(CloseChoice::Save);
         assert!(matches!(
-            batch.next(),
+            batch.next_task(),
             Some(Task::Prepare(_, CloseChoice::Save))
         ));
         let mut pending = PendingTabClose {

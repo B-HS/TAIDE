@@ -99,12 +99,14 @@ mod tests {
         assert_eq!(ids, [first.id.clone(), clean.id.clone(), last.id.clone()]);
         let mut cancelled = Batch::new(tabs.clone()).unwrap();
         assert_eq!(cancelled.titles(), ["first dirty", "last dirty"]);
-        assert!(matches!(cancelled.next(), Some(Task::Confirm(current)) if current.id == first.id));
+        assert!(
+            matches!(cancelled.next_task(), Some(Task::Confirm(current)) if current.id == first.id)
+        );
         drop(cancelled);
         assert_eq!(state.layouts.read()[&project], layout);
         let mut failed_save = Batch::new(tabs.clone()).unwrap();
         failed_save.choose(CloseChoice::Save);
-        let Some(Task::Prepare(current, CloseChoice::Save)) = failed_save.next() else {
+        let Some(Task::Prepare(current, CloseChoice::Save)) = failed_save.next_task() else {
             panic!("expected first save")
         };
         failed_save.prepared(Prepared {
@@ -113,15 +115,15 @@ mod tests {
             approved: None,
         });
         assert!(
-            matches!(failed_save.next(), Some(Task::Prepare(current, CloseChoice::Save)) if current.id == last.id)
+            matches!(failed_save.next_task(), Some(Task::Prepare(current, CloseChoice::Save)) if current.id == last.id)
         );
-        assert!(failed_save.next().is_none());
+        assert!(failed_save.next_task().is_none());
         drop(failed_save);
         assert_eq!(state.layouts.read()[&project], layout);
         let mut converted = Batch::new(vec![first.clone(), last.clone()]).unwrap();
         converted.choose(CloseChoice::Save);
         assert!(matches!(
-            converted.next(),
+            converted.next_task(),
             Some(Task::Prepare(_, CloseChoice::Save))
         ));
         let replacement = tab("converted existing file", false, false);
@@ -130,7 +132,7 @@ mod tests {
             discard: false,
             approved: None,
         });
-        let Some(Task::Prepare(current, CloseChoice::Save)) = converted.next() else {
+        let Some(Task::Prepare(current, CloseChoice::Save)) = converted.next_task() else {
             panic!("expected second save")
         };
         converted.prepared(Prepared {
@@ -139,16 +141,16 @@ mod tests {
             approved: None,
         });
         assert!(
-            matches!(converted.next(), Some(Task::Close(current)) if current.tab.id == replacement.id)
+            matches!(converted.next_task(), Some(Task::Close(current)) if current.tab.id == replacement.id)
         );
         assert!(
-            matches!(converted.next(), Some(Task::Close(current)) if current.tab.id == last.id)
+            matches!(converted.next_task(), Some(Task::Close(current)) if current.tab.id == last.id)
         );
-        assert!(converted.next().is_none());
+        assert!(converted.next_task().is_none());
         let mut batch = Batch::new(tabs).unwrap();
         batch.choose(CloseChoice::Discard);
         for expected in [&first, &last] {
-            let Some(Task::Prepare(current, CloseChoice::Discard)) = batch.next() else {
+            let Some(Task::Prepare(current, CloseChoice::Discard)) = batch.next_task() else {
                 panic!("expected discard preparation")
             };
             assert_eq!(current.id, expected.id);
@@ -165,7 +167,7 @@ mod tests {
         let mut bridge =
             HostBridge::connect(services, Arc::new(move || signal.notify_one())).unwrap();
         let mut closed = Vec::new();
-        while let Some(task) = batch.next() {
+        while let Some(task) = batch.next_task() {
             let Task::Close(current) = task else {
                 panic!("all preparation must precede close")
             };

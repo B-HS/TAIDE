@@ -4860,7 +4860,7 @@ impl NativeApplication {
 
     fn advance_close_batch(&mut self, mut batch: crate::tab_close_batch::Batch) {
         use crate::tab_close_batch::Task;
-        let Some(task) = batch.next() else {
+        let Some(task) = batch.next_task() else {
             if let Some(failure) = batch.failure {
                 self.toasts.error(failure, Instant::now());
             }

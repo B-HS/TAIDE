@@ -613,7 +613,7 @@ impl State {
                 batch.choose(choice);
             }
             loop {
-                match batch.next() {
+                match batch.next_task() {
                     Some(Task::Prepare(tab, choice)) => batch.prepared(Prepared {
                         tab,
                         discard: matches!(choice, CloseChoice::Discard),

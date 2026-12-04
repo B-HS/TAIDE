@@ -462,7 +462,7 @@ async fn native_app_file_views는_공유문서_설정갱신_늦은응답과_마�
         let tab = crate::tabs::tabs_in(&tab)[0].clone();
         let mut batch = crate::tab_close_batch::Batch::new(vec![tab]).unwrap();
         assert!(matches!(
-            batch.next(),
+            batch.next_task(),
             Some(crate::tab_close_batch::Task::Close(_))
         ));
         let closed = crate::tabs::close(&fixture.services, fixture.main.tab.clone(), false)
