@@ -54,6 +54,7 @@ pub struct BrowserEditor {
     mirror_runtime_error: Option<MirrorError>,
     pending_mirror_clears: BTreeSet<MirrorKey>,
     settings_views: taide_native_ui::settings_view::Views,
+    settings_sections: crate::remote_settings::Sections,
     theme_errors: Vec<AppError>,
     tooltips: taide_native_ui::tooltips::Provider,
     toasts: taide_native_ui::toast::Toasts,
@@ -70,6 +71,7 @@ enum Feedback {
     Settings(AppError),
     AppFile(crate::app_files::Error),
     Snippet(taide_native_ui::snippet_editor::Notice),
+    Sections(taide_native_ui::settings_sections_data::Notice),
 }
 
 struct ProjectScope {
@@ -101,6 +103,7 @@ impl BrowserEditor {
             mirror_runtime_error: None,
             pending_mirror_clears: BTreeSet::new(),
             settings_views,
+            settings_sections: crate::remote_settings::Sections::default(),
             theme_errors: Vec::new(),
             tooltips: taide_native_ui::tooltips::Provider::default(),
             toasts: taide_native_ui::toast::Toasts::new()
@@ -304,6 +307,9 @@ impl BrowserEditor {
                     self.toasts
                         .app_file_failed(locale, error.target, &error.error, now)
                 }
+                Feedback::Sections(notice) => {
+                    crate::remote_settings::show_notice(notice, locale, &mut self.toasts, now)
+                }
             }
         }
         self.toasts
@@ -326,6 +332,35 @@ impl BrowserEditor {
 
     pub fn settings_views(&self) -> &taide_native_ui::settings_view::Views {
         &self.settings_views
+    }
+
+    fn flush_settings_sections(&mut self) {
+        if let Some(purpose) = self.settings_views.sections_data_mut().take_pick() {
+            self.settings_views
+                .sections_data_mut()
+                .picked(purpose, None);
+        }
+        let requests = self.settings_views.sections_data_mut().take_requests();
+        if requests.is_empty() {
+            return;
+        }
+        let workbench = &self.workbench;
+        for request in requests {
+            self.settings_sections
+                .submit(request, &mut |command, args| {
+                    workbench.invoke(command, args)
+                });
+        }
+        self.accept_settings_sections();
+    }
+
+    fn accept_settings_sections(&mut self) {
+        let now = taide_native_ui::toast::Instant::now();
+        for reply in self.settings_sections.take_finished() {
+            if let Some(notice) = self.settings_views.sections_data_mut().accept(reply, now) {
+                self.feedback.push(Feedback::Sections(notice));
+            }
+        }
     }
 
     pub fn show_settings(
@@ -360,9 +395,21 @@ impl BrowserEditor {
             .map_err(EditorBrowserError::Presentation)?;
         let tooltip_appearance = taide_native_ui::tooltips::Appearance::new(theme)
             .map_err(EditorBrowserError::Presentation)?;
-        let mut output = self
-            .settings_views
-            .show(ui, owner.clone(), settings, locale, &appearance);
+        let projects = self
+            .workbench
+            .snapshot()
+            .map(|snapshot| snapshot.projects.as_slice())
+            .unwrap_or(&[]);
+        let mut output = crate::remote_settings::show_settings(
+            &mut self.settings_views,
+            ui,
+            owner.clone(),
+            settings,
+            locale,
+            &appearance,
+            projects,
+        );
+        self.flush_settings_sections();
         if let Some(error) = output.error.take() {
             self.feedback.push(Feedback::Settings(error));
         }
@@ -1347,6 +1394,8 @@ impl BrowserEditor {
                 }
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
                     self.settings_views.disconnect_snippets();
+                    self.settings_sections.disconnected();
+                    self.accept_settings_sections();
                     self.forbidden_responses.clear();
                     self.app_files.disconnected();
                     self.files.disconnected();
@@ -1356,6 +1405,10 @@ impl BrowserEditor {
                     was_disconnected = true;
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
+                    if self.settings_sections.response(*seq, result) {
+                        self.accept_settings_sections();
+                        continue;
+                    }
                     if self.forbidden_responses.remove(seq) {
                         if let Err(value) = result {
                             let error = serde_json::from_value::<AppError>(value.clone())
@@ -1474,6 +1527,7 @@ impl BrowserEditor {
 
     pub fn dispose(&mut self) {
         self.app_files.disconnected();
+        self.settings_sections.disconnected();
         self.settings_views.clear();
         self.collect_file_events();
         self.files.disconnected();
