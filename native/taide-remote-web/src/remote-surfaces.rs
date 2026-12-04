@@ -643,8 +643,8 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
 }
 
 impl GitSurfaces for RemoteSurfaces<'_> {
-    fn branch(&self, _: &ProjectId) -> Option<&str> {
-        None
+    fn branch(&self, project: &ProjectId) -> Option<String> {
+        self.state.git.branch(project).map(str::to_owned)
     }
 }
 

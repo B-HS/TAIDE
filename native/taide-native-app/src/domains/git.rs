@@ -2604,7 +2604,12 @@ impl NativeApplication {
         let log_key = Key::FileLog {
             path: panel.path.clone(),
         };
-        let diff_key = panel.diff_key();
+        let diff_key = panel.selected.as_ref().map(|entry| Key::CommitDiff {
+            rev: entry.id.clone(),
+            parent: entry.parents.first().cloned(),
+            path: panel.path.clone(),
+            before_path: panel.path.clone(),
+        });
         self.git_state.cache.observe(&project, log_key, now);
         if let Some(key) = &diff_key {
             self.git_state.cache.observe(&project, key.clone(), now);
@@ -2805,7 +2810,7 @@ impl NativeApplication {
             .syncing
             .retain(|project| open_projects.contains(project));
         self.git_state.panels.finish_frame();
-        let now = Instant::now();
+        let now = crate::git_scm::Instant::now();
         for size in self.git_state.panels.take_due_resizes(now) {
             self.submit(HostCommand::Git(Command::PatchSettings(Box::new(
                 taide_model::settings::SettingsPatch {
@@ -2927,8 +2932,8 @@ impl NativeApplication {
 }
 
 impl GitSurfaces for AppSurfaces<'_> {
-    fn branch(&self, project: &ProjectId) -> Option<&str> {
-        self.git.title_branch(project)
+    fn branch(&self, project: &ProjectId) -> Option<String> {
+        self.git.title_branch(project).map(str::to_owned)
     }
     fn title_branch_icon(&mut self, ui: &Ui, rect: egui::Rect, color: egui::Color32) {
         if let Err(error) = self.explorer_icons.paint(

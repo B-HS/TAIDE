@@ -12,7 +12,7 @@ use web_sys::HtmlCanvasElement;
 use crate::canvas::{BrowserCanvas, CanvasAction, CanvasContents, WebOptions};
 use crate::close::CloseState;
 use crate::remote_surfaces::{RemoteState, RemoteSurfaces};
-use crate::{ApplicationError, BrowserEditor, BrowserEvent};
+use crate::{ApplicationError, BrowserEditor, BrowserEvent, Delivery};
 
 const CANVAS_ID: &str = "root";
 const THEME_READY_ATTRIBUTE: &str = "data-theme-ready";
@@ -48,7 +48,18 @@ impl Contents {
 }
 
 impl CanvasContents for Contents {
-    fn consume(&mut self, editor: &mut BrowserEditor, _: Vec<BrowserEvent>) {
+    fn consume(&mut self, editor: &mut BrowserEditor, events: Vec<BrowserEvent>) {
+        for event in events {
+            match event {
+                BrowserEvent::Frame(Delivery::Event { event, payload }) => {
+                    self.state.git.event(&event, &payload, editor);
+                }
+                BrowserEvent::Frame(Delivery::Response { seq, result }) => {
+                    self.state.git.response(seq, &result);
+                }
+                _ => {}
+            }
+        }
         self.release_splash(editor);
     }
 

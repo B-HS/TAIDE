@@ -1,10 +1,20 @@
 use std::sync::Arc;
 
 use egui::{Color32, Event, EventFilter, FontId, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
+use taide_model::error::AppResult;
+use taide_model::theme::{ResolvedTheme, ThemeType};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 
 use crate::editor_surface::WidgetFrame;
+
+const MESSAGE_BORDER: Color32 = Color32::from_rgb(0x00, 0x7a, 0xcc);
+const LIGHTBULB_COLOR: Color32 = Color32::from_rgb(0xff, 0xcc, 0x00);
+const AUTO_FIX_COLOR: Color32 = Color32::from_rgb(0x75, 0xbe, 0xff);
+const LIGHTBULB_LIGHT_COLOR: Color32 = Color32::from_rgb(0xdd, 0xb1, 0x00);
+const AUTO_FIX_LIGHT_COLOR: Color32 = Color32::from_rgb(0x00, 0x7a, 0xcc);
+const DISABLED_DARK: [u8; 4] = [0xcc, 0xcc, 0xcc, 0x80];
+const DISABLED_LIGHT: [u8; 4] = [0x61, 0x61, 0x61, 0x80];
 
 const ROW_HEIGHT: f32 = 24.0;
 const TEXT_SIZE: f32 = 13.0;
@@ -823,4 +833,44 @@ fn is_keyboard(event: &Event) -> bool {
             | Event::Cut
             | Event::Ime(_)
     )
+}
+
+pub fn colors(theme: &ResolvedTheme) -> AppResult<Colors> {
+    let color = |key: &str| crate::presentation::color(theme, key);
+    let dark = theme.theme_type == ThemeType::Dark;
+    let [red, green, blue, alpha] = if dark { DISABLED_DARK } else { DISABLED_LIGHT };
+    let optional = |key: &str, fallback| {
+        theme
+            .colors
+            .get(key)
+            .map(|value| crate::presentation::parse_color(value, key))
+            .transpose()
+            .map(|value| value.unwrap_or(fallback))
+    };
+    Ok(Colors {
+        background: color("menu.background")?,
+        foreground: color("app.foreground")?,
+        disabled: Color32::from_rgba_unmultiplied(red, green, blue, alpha),
+        selected_background: color("menu.itemHover")?,
+        selected_foreground: color("app.foreground")?,
+        hover_background: color("menu.itemHover")?,
+        border: color("menu.border")?,
+        shadow: color("app.shadow")?,
+        lightbulb: if dark {
+            LIGHTBULB_COLOR
+        } else {
+            LIGHTBULB_LIGHT_COLOR
+        },
+        lightbulb_auto_fix: if dark {
+            AUTO_FIX_COLOR
+        } else {
+            AUTO_FIX_LIGHT_COLOR
+        },
+        message_background: optional(
+            "editorHoverWidget.background",
+            color("editor.hoverBackground")?,
+        )?,
+        message_foreground: optional("editorHoverWidget.foreground", color("editor.foreground")?)?,
+        message_border: optional("inputValidation.infoBorder", MESSAGE_BORDER)?,
+    })
 }

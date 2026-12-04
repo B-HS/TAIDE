@@ -350,7 +350,7 @@ fn 실제_app_그래프_분리선은_끌면_120ms_뒤_높이를_저장하고_최
         application
             .git_state
             .panels
-            .next_resize(std::time::Instant::now())
+            .next_resize(crate::git_scm::Instant::now())
             .is_some(),
         "save waits for the delay"
     );
@@ -398,7 +398,7 @@ fn 실제_app_그래프_분리선은_끌면_120ms_뒤_높이를_저장하고_최
         application
             .git_state
             .panels
-            .next_resize(std::time::Instant::now())
+            .next_resize(crate::git_scm::Instant::now())
             .is_none()
     );
     assert!(
