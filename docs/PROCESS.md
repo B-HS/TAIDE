@@ -76,7 +76,8 @@
 - [x] E1 1차·커밋 `de8747f8`: `explorer_toolbar`·`navigation-icons`·`explorer-git-decorations`를 UI로 이동, 앱 shim·테스트 유지. UI 389·앱 explorer 47·navigation 8·remote 57·wasm·fmt 통과.
 - [ ] E1 남은 `explorer.rs`(2,247줄)와 remote `explorer_search` 배선·QA 실행 중(session `ses_dbfba7318ffeunltZJSuz6XHSs`).
 - [x] D1 2단계·커밋 `d0f02fa6`: presentation 옵션·색, find.rs 시간 주입, intents 10변형, show_presented_with_save, minimap None. UI 389·앱 편집기 494·remote 57·wasm·probe·fmt 통과. QA 후속 중(session `ses_dbfc3d0e2ffeRRhSMHHFhKyeiR`).
-- [ ] D1 QA·기능표·영역 문서. 브라우저 실기·no-op intent 10개·bold/medium family·D4는 partial.
+- [x] D1 QA·기능표·영역 문서 `638d9231`. `remote-editor-1` partial. 남은 것: remote-web에 `EditorFind` 상태·위젯 배선과 `EDITOR_FIND_AVAILABLE` non-host, bold/medium family(B3), 브라우저 실기 6항목, snippet 15건 메인 확인, clippy/dead_code.
+- [ ] D2(untitled·view state) 등 나머지 D 묶음은 후속.
 - [ ] rw-settings H1은 리뷰 pass. B1이 메인에 들어왔으므로 rw-shell·rw-git 완료분과 함께 병합·게이트 예정.
 
 ## 진행 중: 영역 lane rw-shell·rw-git·rw-settings (2026-12-04, 기준 `37ee3af4`)
