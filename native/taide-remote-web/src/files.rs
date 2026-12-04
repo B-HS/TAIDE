@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use egui::Ui;
+use egui::{Event, Ui};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use taide_model::file::{FsChange, MirrorEntry, OpenedFile};
@@ -86,6 +86,9 @@ pub struct FileSurface<'a> {
     pub presentation: &'a EditorPresentation,
     pub tokens: Option<&'a HighlightedDocument>,
     pub completion: Option<&'a mut dyn taide_native_ui::editor_completion::Provider>,
+    pub locations: Option<&'a mut dyn taide_native_ui::editor_locations::Provider>,
+    pub location_keymap:
+        Option<&'a mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool>,
     pub locale: &'a ResolvedLocale,
     pub banner: &'a BannerAppearance,
 }
@@ -411,6 +414,13 @@ impl FileViews {
 
     pub fn view(&self, key: &ViewKey) -> Option<ViewId> {
         self.store.views().find(key)
+    }
+
+    pub fn view_for_path(&self, path: &str) -> Option<(ViewKey, ViewId)> {
+        self.bindings
+            .iter()
+            .find(|(_, bound)| bound.as_str() == path)
+            .and_then(|(key, _)| self.view(key).map(|view| (key.clone(), view)))
     }
 
     pub fn bound_tabs(&self) -> BTreeSet<TabId> {
@@ -833,6 +843,10 @@ impl FileViews {
         presentation: &EditorPresentation,
         tokens: Option<&HighlightedDocument>,
         completion: Option<&mut dyn taide_native_ui::editor_completion::Provider>,
+        locations: Option<&mut dyn taide_native_ui::editor_locations::Provider>,
+        location_keymap: Option<
+            &mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+        >,
         key: &ViewKey,
         request_focus: bool,
     ) -> Result<Option<EditorOutput>, FileFailure> {
@@ -850,8 +864,20 @@ impl FileViews {
             .views()
             .find(key)
             .ok_or(FileFailure::Editor(EditorError::NotFound))?;
-        let output = if let Some(completion) = completion {
-            editor.show_tokenized_with_save_and_completion(
+        let output = match (completion, locations, location_keymap) {
+            (Some(completion), Some(locations), Some(location_keymap)) => editor
+                .show_tokenized_with_save_completion_and_locations(
+                    ui,
+                    &mut self.store,
+                    view,
+                    request_focus,
+                    presentation,
+                    |_| tokens.map(|tokens| tokens.frame()),
+                    completion,
+                    locations,
+                    location_keymap,
+                ),
+            (Some(completion), _, _) => editor.show_tokenized_with_save_and_completion(
                 ui,
                 &mut self.store,
                 view,
@@ -859,9 +885,8 @@ impl FileViews {
                 presentation,
                 |_| tokens.map(|tokens| tokens.frame()),
                 completion,
-            )
-        } else {
-            match tokens {
+            ),
+            _ => match tokens {
                 Some(tokens) => editor.show_tokenized_with_save(
                     ui,
                     &mut self.store,
@@ -877,7 +902,7 @@ impl FileViews {
                     request_focus,
                     presentation,
                 ),
-            }
+            },
         }
         .map_err(FileFailure::Editor)?;
         if output.changed {
@@ -1004,6 +1029,8 @@ impl FileViews {
                     surface.presentation,
                     surface.tokens,
                     surface.completion,
+                    surface.locations,
+                    surface.location_keymap,
                     key,
                     request_focus,
                 )?,

@@ -1,4 +1,7 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::{Context, Event, Key, Ui};
@@ -12,10 +15,11 @@ use taide_native_editor::completion::{Command, PartialAccept, partial_accept_len
 use taide_native_editor::completion_preview::{GhostText, Mode, Options, compute};
 use taide_native_editor::diagnostics::{Marker, MarkerSet, Message as DiagnosticMessage, Severity};
 use taide_native_editor::document::{DocumentId, DocumentKey, DocumentSnapshot, EditorError};
-use taide_native_editor::editing::{line_content_range, paste};
+use taide_native_editor::editing::{line_content_range, mouse_word_range, paste};
 use taide_native_editor::line_tokens::{LineTokens, TokenStyleTable};
-use taide_native_editor::lsp::{Position, position_to_byte};
+use taide_native_editor::lsp::{LspRange, Position, byte_to_position, position_to_byte};
 use taide_native_editor::store::EditorStore;
+use taide_native_editor::symbol_locations::{Kind, Locations, Mode as LocationMode, Target};
 use taide_native_editor::view::ViewId;
 use taide_native_syntax::{
     DocumentTokens, LineState, TextmateTokenizer, TokenTheme, TokenizerLimits, bundled_grammar_set,
@@ -139,10 +143,384 @@ struct DesiredSession {
     root: String,
 }
 
+struct PendingDefinition {
+    project: ProjectId,
+    view: ViewId,
+    document: DocumentId,
+    revision: u64,
+    cursor: usize,
+}
+
+pub struct DefinitionCompleted {
+    pub view: ViewId,
+    pub project: ProjectId,
+    pub document: DocumentId,
+    pub revision: u64,
+    pub cursor: usize,
+    pub id: i64,
+    pub model: Arc<Locations>,
+}
+
+struct DefinitionWidget {
+    document: DocumentId,
+    revision: u64,
+    cursor: usize,
+    id: i64,
+    model: Arc<Locations>,
+    selected: Option<usize>,
+}
+
+pub struct Definitions {
+    next_id: i64,
+    pending: BTreeMap<(String, i64), PendingDefinition>,
+    completed: Vec<DefinitionCompleted>,
+    widgets: HashMap<ViewId, DefinitionWidget>,
+}
+
+impl Default for Definitions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Definitions {
+    fn new() -> Self {
+        Self {
+            next_id: 2,
+            pending: BTreeMap::new(),
+            completed: Vec::new(),
+            widgets: HashMap::new(),
+        }
+    }
+
+    fn begin(
+        &mut self,
+        key: String,
+        project: ProjectId,
+        view: ViewId,
+        document: DocumentId,
+        revision: u64,
+        cursor: usize,
+    ) -> i64 {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        self.pending.insert(
+            (key, id),
+            PendingDefinition {
+                project,
+                view,
+                document,
+                revision,
+                cursor,
+            },
+        );
+        id
+    }
+
+    fn response(
+        &mut self,
+        key: &str,
+        id: i64,
+        targets: Vec<Target>,
+    ) -> Option<DefinitionCompleted> {
+        let pending = self.pending.remove(&(key.to_owned(), id))?;
+        Some(DefinitionCompleted {
+            view: pending.view,
+            project: pending.project,
+            document: pending.document,
+            revision: pending.revision,
+            cursor: pending.cursor,
+            id,
+            model: Arc::new(Locations::new(targets)),
+        })
+    }
+
+    fn show(&mut self, completion: DefinitionCompleted) {
+        self.widgets.insert(
+            completion.view,
+            DefinitionWidget {
+                document: completion.document,
+                revision: completion.revision,
+                cursor: completion.cursor,
+                id: completion.id,
+                selected: completion.model.first(),
+                model: completion.model,
+            },
+        );
+    }
+
+    fn clear(&mut self, view: ViewId) {
+        self.widgets.remove(&view);
+    }
+}
+
+#[derive(Clone)]
+pub struct DefinitionHandle {
+    definitions: Rc<RefCell<Definitions>>,
+    key: String,
+    project: ProjectId,
+    session_id: Option<String>,
+    initialized: bool,
+    calls: Rc<RefCell<Vec<Call>>>,
+}
+
+impl DefinitionHandle {
+    pub fn available(&self) -> bool {
+        self.session_id.is_some() && self.initialized
+    }
+
+    pub fn request_at(
+        &self,
+        store: &EditorStore,
+        view: ViewId,
+        byte: usize,
+        mode: LocationMode,
+    ) -> Result<bool, EditorError> {
+        if !self.available() || mode == LocationMode::Hover {
+            return Ok(false);
+        }
+        let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+        let snapshot = store.documents().snapshot(current.document)?;
+        let Some(uri) = document_uri(&snapshot) else {
+            return Ok(false);
+        };
+        let position = byte_to_position(&snapshot, byte)?;
+        let Some(session_id) = self.session_id.as_deref() else {
+            return Ok(false);
+        };
+        let id = self.definitions.borrow_mut().begin(
+            self.key.clone(),
+            self.project.clone(),
+            view,
+            snapshot.id,
+            snapshot.revision,
+            byte,
+        );
+        self.calls.borrow_mut().push(lsp_send_call(
+            session_id,
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "textDocument/definition",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "position": position,
+                }
+            }),
+        ));
+        Ok(true)
+    }
+}
+
+pub struct RemoteLocations {
+    handle: DefinitionHandle,
+    opens: Vec<(ViewId, Target)>,
+}
+
+impl RemoteLocations {
+    pub fn new(handle: DefinitionHandle) -> Self {
+        Self {
+            handle,
+            opens: Vec::new(),
+        }
+    }
+
+    pub fn take_opens(&mut self) -> Vec<(ViewId, Target)> {
+        std::mem::take(&mut self.opens)
+    }
+
+    fn target(&self, view: ViewId) -> Option<(DefinitionWidgetView, usize)> {
+        let definitions = self.handle.definitions.borrow();
+        let widget = definitions.widgets.get(&view)?;
+        let selected = match widget
+            .selected
+            .filter(|index| *index < widget.model.targets().len())
+        {
+            Some(index) => index,
+            None => widget.model.first()?,
+        };
+        Some((
+            DefinitionWidgetView {
+                document: widget.document,
+                revision: widget.revision,
+                cursor: widget.cursor,
+                id: widget.id,
+                model: Arc::clone(&widget.model),
+            },
+            selected,
+        ))
+    }
+}
+
+struct DefinitionWidgetView {
+    document: DocumentId,
+    revision: u64,
+    cursor: usize,
+    id: i64,
+    model: Arc<Locations>,
+}
+
+impl taide_native_ui::editor_locations::Provider for RemoteLocations {
+    fn definition_available(&self, store: &EditorStore, view: ViewId) -> bool {
+        self.handle.available()
+            && store
+                .views()
+                .get(view)
+                .and_then(|current| store.documents().snapshot(current.document).ok())
+                .is_some_and(|snapshot| document_uri(&snapshot).is_some())
+    }
+
+    fn source_word(
+        &self,
+        store: &EditorStore,
+        view: ViewId,
+        byte: usize,
+    ) -> Option<std::ops::Range<usize>> {
+        let current = store.views().get(view)?;
+        let snapshot = store.documents().snapshot(current.document).ok()?;
+        let word = mouse_word_range(&snapshot, byte, false);
+        (word.start < word.end).then_some(word)
+    }
+
+    fn request_at(
+        &mut self,
+        store: &mut EditorStore,
+        view: ViewId,
+        byte: usize,
+        mode: LocationMode,
+    ) -> Result<bool, EditorError> {
+        self.handle.request_at(store, view, byte, mode)
+    }
+
+    fn current(
+        &mut self,
+        store: &EditorStore,
+        view: ViewId,
+    ) -> Option<taide_native_ui::editor_locations::Widget> {
+        let (widget, selected) = self.target(view)?;
+        let current = store.views().get(view)?;
+        let snapshot = store.documents().snapshot(current.document).ok()?;
+        let head = current
+            .selection
+            .selections
+            .get(current.selection.primary)
+            .map(|selection| selection.head)?;
+        if snapshot.id != widget.document
+            || snapshot.revision != widget.revision
+            || head != widget.cursor
+        {
+            self.handle.definitions.borrow_mut().clear(view);
+            return None;
+        }
+        Some(taide_native_ui::editor_locations::Widget {
+            token: format!("remote-definition-{}", widget.id),
+            position: widget.cursor,
+            title: "Definitions".into(),
+            model: widget.model,
+            selected: Some(selected),
+            focus: None,
+        })
+    }
+
+    fn execute(
+        &mut self,
+        store: &mut EditorStore,
+        view: ViewId,
+        command: taide_native_editor::symbol_locations::Command,
+    ) -> Result<bool, EditorError> {
+        use taide_native_editor::symbol_locations::Command;
+        match command {
+            Command::Request { kind, mode } => {
+                if kind != Kind::Definition {
+                    return Ok(false);
+                }
+                let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+                let Some(selection) = current.selection.selections.get(current.selection.primary)
+                else {
+                    return Ok(false);
+                };
+                let byte = selection.head;
+                self.handle.request_at(store, view, byte, mode)
+            }
+            Command::Close => {
+                self.handle.definitions.borrow_mut().clear(view);
+                Ok(true)
+            }
+            Command::Select { index, .. } => {
+                let mut definitions = self.handle.definitions.borrow_mut();
+                let Some(widget) = definitions.widgets.get_mut(&view) else {
+                    return Ok(false);
+                };
+                if index >= widget.model.targets().len() {
+                    return Ok(false);
+                }
+                widget.selected = Some(index);
+                Ok(true)
+            }
+            Command::Next | Command::Previous => {
+                let mut definitions = self.handle.definitions.borrow_mut();
+                let Some(widget) = definitions.widgets.get_mut(&view) else {
+                    return Ok(false);
+                };
+                let Some(current) = widget.selected else {
+                    return Ok(false);
+                };
+                widget.selected = widget.model.next(current, matches!(command, Command::Next));
+                Ok(true)
+            }
+            Command::OpenSelected { .. } | Command::GotoSelected => {
+                let Some((widget, selected)) = self.target(view) else {
+                    return Ok(false);
+                };
+                let Some(target) = widget.model.targets().get(selected).cloned() else {
+                    return Ok(false);
+                };
+                self.opens.push((view, target));
+                self.handle.definitions.borrow_mut().clear(view);
+                Ok(true)
+            }
+            Command::ToggleFocus => Ok(true),
+        }
+    }
+
+    fn render_preview(
+        &mut self,
+        _ui: &mut Ui,
+        _store: &mut EditorStore,
+        _view: ViewId,
+        _rect: egui::Rect,
+        _focus: bool,
+        _boundary: Option<taide_native_ui::editor_surface::JoinedBoundary>,
+    ) -> Result<Vec<egui::Id>, EditorError> {
+        Ok(Vec::new())
+    }
+
+    fn preview_document(&self, _store: &EditorStore, _target: &Target) -> Option<DocumentId> {
+        None
+    }
+
+    fn file_label(&self, target: &Target) -> String {
+        let path = target.uri.as_str();
+        let path = path.strip_prefix("file://").unwrap_or(path);
+        Path::new(path)
+            .file_name()
+            .map_or_else(|| path.into(), |name| name.to_string_lossy().into_owned())
+    }
+
+    fn word_start(&self, store: &EditorStore, document: DocumentId, byte: usize) -> usize {
+        store
+            .documents()
+            .snapshot(document)
+            .map(|snapshot| mouse_word_range(&snapshot, byte, false).start)
+            .unwrap_or(byte)
+    }
+}
+
 #[derive(Default)]
 pub struct LspState {
     sessions: BTreeMap<String, LspSession>,
     desired: BTreeMap<String, DesiredSession>,
+    definitions: Rc<RefCell<Definitions>>,
 }
 
 pub fn lsp_server_for_language(language: &str) -> Option<&'static str> {
@@ -238,6 +616,9 @@ impl LspState {
     }
 
     pub fn message(&mut self, key: &str, message: &Value) -> Vec<Call> {
+        if self.definition_response(key, message) {
+            return Vec::new();
+        }
         let Some(session) = self.sessions.get_mut(key) else {
             return Vec::new();
         };
@@ -402,6 +783,64 @@ impl LspState {
     pub fn channel(&self, key: &str) -> Option<ChannelId> {
         self.sessions.get(key).map(|session| session.channel)
     }
+
+    pub fn definition_handle(
+        &self,
+        key: &str,
+        project: ProjectId,
+        calls: Rc<RefCell<Vec<Call>>>,
+    ) -> Option<DefinitionHandle> {
+        let session = self.sessions.get(key)?;
+        Some(DefinitionHandle {
+            definitions: Rc::clone(&self.definitions),
+            key: key.into(),
+            project,
+            session_id: session.session_id.clone(),
+            initialized: session.initialized,
+            calls,
+        })
+    }
+
+    pub fn definition_response(&self, key: &str, message: &Value) -> bool {
+        let Some(id) = message.get("id").and_then(Value::as_i64) else {
+            return false;
+        };
+        let mut definitions = self.definitions.borrow_mut();
+        let lookup = (key.to_owned(), id);
+        let Some((document, revision)) = definitions
+            .pending
+            .get(&lookup)
+            .map(|pending| (pending.document, pending.revision))
+        else {
+            return false;
+        };
+        let current = self
+            .sessions
+            .get(key)
+            .and_then(|session| session.opened.get(&document))
+            .map(|open| open.revision);
+        if current != Some(revision) {
+            definitions.pending.remove(&lookup);
+            return true;
+        }
+        let targets = parse_definition_targets(message.get("result"));
+        if let Some(completion) = definitions.response(key, id, targets) {
+            definitions.completed.push(completion);
+        }
+        true
+    }
+
+    pub fn take_definition_completions(&self) -> Vec<DefinitionCompleted> {
+        std::mem::take(&mut self.definitions.borrow_mut().completed)
+    }
+
+    pub fn show_definition(&self, completion: DefinitionCompleted) {
+        self.definitions.borrow_mut().show(completion);
+    }
+
+    pub fn clear_definition(&self, view: ViewId) {
+        self.definitions.borrow_mut().clear(view);
+    }
 }
 
 fn did_open_call(session: &LspSession, document: &DocumentSnapshot, uri: &str) -> Option<Call> {
@@ -481,6 +920,54 @@ fn document_uri(document: &DocumentSnapshot) -> Option<String> {
         DocumentKey::File(path) => Some(format!("file://{}", path.display())),
         _ => None,
     }
+}
+
+fn parse_definition_targets(result: Option<&Value>) -> Vec<Target> {
+    let Some(result) = result else {
+        return Vec::new();
+    };
+    if result.is_null() {
+        return Vec::new();
+    }
+    match result {
+        Value::Array(items) => items.iter().filter_map(parse_definition_target).collect(),
+        value => parse_definition_target(value).into_iter().collect(),
+    }
+}
+
+fn parse_definition_target(value: &Value) -> Option<Target> {
+    let (uri, range, selection, origin) = if value.get("targetUri").is_some() {
+        (
+            value.get("targetUri")?,
+            value.get("targetRange")?,
+            value.get("targetSelectionRange")?,
+            value.get("originSelectionRange"),
+        )
+    } else {
+        let range = value.get("range")?;
+        (value.get("uri")?, range, range, None)
+    };
+    let target = Target {
+        uri: uri.as_str()?.parse().ok()?,
+        range: parse_definition_range(range)?,
+        selection: parse_definition_range(selection)?,
+        origin: origin.and_then(parse_definition_range),
+    };
+    target.is_valid().then_some(target)
+}
+
+fn parse_definition_range(value: &Value) -> Option<LspRange> {
+    Some(LspRange {
+        start: parse_definition_position(value.get("start")?)?,
+        end: parse_definition_position(value.get("end")?)?,
+    })
+}
+
+fn parse_definition_position(value: &Value) -> Option<Position> {
+    Some(Position {
+        line: u32::try_from(value.get("line")?.as_u64()?).ok()?,
+        character: u32::try_from(value.get("character")?.as_u64()?).ok()?,
+    })
 }
 
 pub struct AiCall {

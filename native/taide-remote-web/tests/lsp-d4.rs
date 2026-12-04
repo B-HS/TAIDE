@@ -1,13 +1,17 @@
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use serde_json::{Value, json};
 use taide_model::file::{EditorConfigOptions, FileSizeTier, OpenedFile};
 use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_native_editor::editing::replace_selections;
 use taide_native_editor::store::{EditorLimits, EditorStore};
-use taide_native_editor::view::{ViewId, ViewKey};
+use taide_native_editor::symbol_locations::Mode;
+use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
+use taide_native_ui::editor_locations::Provider as _;
 use taide_remote_web::channels::Channels;
-use taide_remote_web::remote_editor::LspState;
+use taide_remote_web::remote_editor::{LspState, RemoteLocations};
 use taide_remote_web::shell::Call;
 
 const ROOT: &str = "/synthetic/root";
@@ -195,4 +199,142 @@ fn lsp_세션_키는_프로젝트와_서버를_구분한다() {
     let (lsp, key) = started();
     assert_eq!(key, "prj-d4a/vtsls");
     assert_eq!(lsp.keys().len(), 1);
+}
+
+#[test]
+fn 정의_요청은_현재_문서_uri와_커서_position을_보낸다() {
+    let (mut lsp, key) = started();
+    let (store, view) = store();
+    let document = store.views().get(view).unwrap().document;
+    let snapshot = store.documents().snapshot(document).unwrap();
+    lsp.open_document(&key, &snapshot).unwrap();
+    let head = store.views().get(view).unwrap().selection.selections[0].head;
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let handle = lsp
+        .definition_handle(&key, ProjectId("prj-d4a".into()), Rc::clone(&calls))
+        .unwrap();
+    assert!(handle.request_at(&store, view, head, Mode::GoTo).unwrap());
+    let calls = calls.borrow();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].command, "lsp_send");
+    let body = message(&calls[0]);
+    assert_eq!(body["method"], "textDocument/definition");
+    assert_eq!(
+        body["params"]["textDocument"]["uri"],
+        "file:///synthetic/root/file.ts"
+    );
+    assert_eq!(
+        body["params"]["position"],
+        json!({"line": 0, "character": 0})
+    );
+}
+
+#[test]
+fn location_배열_응답은_locations_모델로_변환된다() {
+    let (mut lsp, key) = started();
+    let (store, view) = store();
+    let document = store.views().get(view).unwrap().document;
+    let snapshot = store.documents().snapshot(document).unwrap();
+    lsp.open_document(&key, &snapshot).unwrap();
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let handle = lsp
+        .definition_handle(&key, ProjectId("prj-d4a".into()), Rc::clone(&calls))
+        .unwrap();
+    handle.request_at(&store, view, 0, Mode::GoTo).unwrap();
+    let id = message(&calls.borrow()[0])["id"].as_i64().unwrap();
+    assert!(lsp.message(
+        &key,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": [
+                {"uri": "file:///synthetic/root/b.ts", "range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 3}}},
+                {"uri": "file:///synthetic/root/a.ts", "range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 9}}}
+            ]
+        })
+    ).is_empty());
+    let completed = lsp.take_definition_completions();
+    assert_eq!(completed.len(), 1);
+    let model = &completed[0].model;
+    assert_eq!(model.targets().len(), 2);
+    assert_eq!(
+        model.targets()[0].uri.as_str(),
+        "file:///synthetic/root/a.ts"
+    );
+    assert_eq!(model.targets()[0].range.start.line, 1);
+    assert_eq!(
+        model.targets()[1].uri.as_str(),
+        "file:///synthetic/root/b.ts"
+    );
+}
+
+#[test]
+fn 늦은_revision과_이동한_커서의_정의_응답은_거절된다() {
+    let (mut lsp, key) = started();
+    let (mut store, view) = store();
+    let document = store.views().get(view).unwrap().document;
+    let snapshot = store.documents().snapshot(document).unwrap();
+    lsp.open_document(&key, &snapshot).unwrap();
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let handle = lsp
+        .definition_handle(&key, ProjectId("prj-d4a".into()), Rc::clone(&calls))
+        .unwrap();
+    handle.request_at(&store, view, 0, Mode::GoTo).unwrap();
+    let id = message(&calls.borrow()[0])["id"].as_i64().unwrap();
+    replace_selections(&mut store, view, "x", None).unwrap();
+    let changed = store.documents().snapshot(document).unwrap();
+    lsp.change_document(&key, &changed).unwrap();
+    let current = store.views().get(view).unwrap();
+    store
+        .set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection { anchor: 0, head: 0 }],
+            },
+            current.scroll.clone(),
+            current.folds.clone(),
+        )
+        .unwrap();
+    lsp.message(
+        &key,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {"uri": "file:///synthetic/root/a.ts", "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}}
+        }),
+    );
+    assert!(lsp.take_definition_completions().is_empty());
+
+    handle.request_at(&store, view, 0, Mode::GoTo).unwrap();
+    let id = message(&calls.borrow()[1])["id"].as_i64().unwrap();
+    lsp.message(
+        &key,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": [
+                {"uri": "file:///synthetic/root/a.ts", "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}},
+                {"uri": "file:///synthetic/root/b.ts", "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}}
+            ]
+        }),
+    );
+    let mut completed = lsp.take_definition_completions();
+    assert_eq!(completed.len(), 1);
+    lsp.show_definition(completed.pop().unwrap());
+    let mut provider = RemoteLocations::new(handle);
+    assert!(provider.current(&store, view).is_some());
+    let current = store.views().get(view).unwrap();
+    store
+        .set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection { anchor: 2, head: 2 }],
+            },
+            current.scroll.clone(),
+            current.folds.clone(),
+        )
+        .unwrap();
+    assert!(provider.current(&store, view).is_none());
 }

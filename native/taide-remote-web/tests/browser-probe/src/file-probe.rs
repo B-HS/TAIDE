@@ -322,6 +322,12 @@ impl FileProbe {
             }
         }
         let mut render_error = None;
+        let project = self
+            .editor
+            .workbench()
+            .snapshot()
+            .and_then(|snapshot| snapshot.projects.first())
+            .map(|project| project.id.clone());
         let editor = &mut self.editor;
         let first = &self.first;
         let mut output = self.context.run_ui(
@@ -330,8 +336,9 @@ impl FileProbe {
                 ..Default::default()
             },
             |ui| {
-                if editor.files().view(first).is_some()
-                    && let Err(error) = editor.show_file(ui, first, true)
+                if let Some(project) = project.as_ref()
+                    && editor.files().view(first).is_some()
+                    && let Err(error) = editor.show_file(ui, project, first, true)
                 {
                     render_error = Some(error);
                 }

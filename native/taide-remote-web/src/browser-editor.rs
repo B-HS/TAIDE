@@ -1,8 +1,9 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use egui::Ui;
+use egui::{Event, Key, Ui};
 use serde_json::json;
 use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId, TabId};
@@ -11,9 +12,11 @@ use taide_model::project::ProjectRef;
 use taide_model::theme::ResolvedTheme;
 use taide_native_editor::document::{DiskChoice, DocumentId, DocumentSnapshot, EditorError};
 use taide_native_editor::indent::{IndentOptions, resolve};
+use taide_native_editor::lsp::{LspRange, range_to_bytes};
 use taide_native_editor::save_cleanup::CleanupFlags;
-use taide_native_editor::store::EditorLimits;
-use taide_native_editor::view::{ViewId, ViewKey};
+use taide_native_editor::store::{EditorLimits, EditorStore};
+use taide_native_editor::symbol_locations::{Mode as LocationMode, Target};
+use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
 use taide_native_ui::editor_surface::{EditorOutput, NativeEditor};
 
 use crate::channels::{ChannelEvent, ChannelMessage};
@@ -28,7 +31,9 @@ use crate::mirror_writes::{
     MirrorWrites,
 };
 use crate::mirrors::{MirrorState, UntitledMirror, is_within_root};
-use crate::remote_editor::{AiState, HighlightedDocument, LspState, lsp_server_for_language};
+use crate::remote_editor::{
+    AiState, HighlightedDocument, LspState, RemoteLocations, lsp_server_for_language,
+};
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
 
 const FORBIDDEN_TOAST_COMMANDS: [&str; 3] = [
@@ -79,6 +84,7 @@ pub struct BrowserEditor {
     lsp: LspState,
     lsp_tabs: HashMap<TabId, LspTab>,
     lsp_spawns: BTreeMap<u32, String>,
+    pending_definition: HashMap<String, LspRange>,
 }
 
 struct LspTab {
@@ -149,6 +155,7 @@ impl BrowserEditor {
             lsp: LspState::default(),
             lsp_tabs: HashMap::new(),
             lsp_spawns: BTreeMap::new(),
+            pending_definition: HashMap::new(),
         })
     }
 
@@ -1149,6 +1156,39 @@ impl BrowserEditor {
         }
     }
 
+    fn flush_definition_completions(&mut self) {
+        for completion in self.lsp.take_definition_completions() {
+            let Some(current) = self.files.store().views().get(completion.view) else {
+                continue;
+            };
+            let Ok(snapshot) = self.files.store().documents().snapshot(current.document) else {
+                continue;
+            };
+            let Some(selection) = current.selection.selections.get(current.selection.primary)
+            else {
+                continue;
+            };
+            if snapshot.id != completion.document
+                || snapshot.revision != completion.revision
+                || selection.anchor != selection.head
+                || selection.head != completion.cursor
+            {
+                continue;
+            }
+            let targets = completion.model.targets();
+            if targets.is_empty() {
+                continue;
+            }
+            if targets.len() == 1 {
+                let target = targets[0].clone();
+                let project = completion.project.clone();
+                self.open_definition(&project, completion.view, &target);
+            } else {
+                self.lsp.show_definition(completion);
+            }
+        }
+    }
+
     fn flush_ai_calls(&mut self) {
         for call in self.ai.take_calls() {
             match self.workbench.invoke(call.command, call.args) {
@@ -1535,6 +1575,7 @@ impl BrowserEditor {
     pub fn show_file(
         &mut self,
         ui: &mut Ui,
+        project: &ProjectId,
         key: &ViewKey,
         request_focus: bool,
     ) -> Result<Option<EditorOutput>, EditorBrowserError> {
@@ -1600,22 +1641,170 @@ impl BrowserEditor {
             settings.ai_model.clone(),
             Some(locale.clone()),
         );
-        self.files
-            .show_surface(
-                ui,
-                key,
-                FileSurface {
-                    editor: &editor,
-                    presentation: &editor_presentation,
-                    tokens,
-                    completion: Some(&mut self.ai),
-                    locale: &locale,
-                    banner: &banner,
-                },
-                request_focus,
-            )
+        let (mut locations, calls, mut keymap) = match self.lsp_tabs.get(&key.tab) {
+            Some(entry) => {
+                let calls = Rc::new(RefCell::new(Vec::new()));
+                match self
+                    .lsp
+                    .definition_handle(&entry.key, project.clone(), Rc::clone(&calls))
+                {
+                    Some(handle) => {
+                        let keymap_handle = handle.clone();
+                        let keymap: Box<
+                            dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
+                        > = Box::new(move |_, store, view, event, composing| {
+                            if composing {
+                                return false;
+                            }
+                            let Event::Key {
+                                key: Key::F12,
+                                pressed: true,
+                                modifiers,
+                                ..
+                            } = event
+                            else {
+                                return false;
+                            };
+                            if modifiers.alt
+                                || modifiers.shift
+                                || modifiers.command
+                                || modifiers.ctrl
+                                || modifiers.mac_cmd
+                            {
+                                return false;
+                            }
+                            let Some(selection) = store.views().get(view).and_then(|current| {
+                                current.selection.selections.get(current.selection.primary)
+                            }) else {
+                                return false;
+                            };
+                            keymap_handle
+                                .request_at(store, view, selection.head, LocationMode::GoTo)
+                                .unwrap_or(false)
+                        });
+                        (
+                            Some(RemoteLocations::new(handle)),
+                            Some(calls),
+                            Some(keymap),
+                        )
+                    }
+                    None => (None, None, None),
+                }
+            }
+            None => (None, None, None),
+        };
+        let output = self.files.show_surface(
+            ui,
+            key,
+            FileSurface {
+                editor: &editor,
+                presentation: &editor_presentation,
+                tokens,
+                completion: Some(&mut self.ai),
+                locations: locations.as_mut().map(|locations| {
+                    locations as &mut dyn taide_native_ui::editor_locations::Provider
+                }),
+                location_keymap: keymap.as_mut().map(|keymap| {
+                    &mut **keymap
+                        as &mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool
+                }),
+                locale: &locale,
+                banner: &banner,
+            },
+            request_focus,
+        );
+        if let Some(locations) = locations.as_mut() {
+            for (view, target) in locations.take_opens() {
+                self.open_definition(project, view, &target);
+            }
+        }
+        if let Some(calls) = calls {
+            for call in calls.borrow_mut().drain(..) {
+                let _ = self.workbench.invoke(call.command, call.args);
+            }
+        }
+        output
             .map(|output| output.editor)
             .map_err(EditorBrowserError::File)
+    }
+
+    fn open_definition(&mut self, project: &ProjectId, view: ViewId, target: &Target) {
+        let Some(path) = definition_path(target) else {
+            return;
+        };
+        let path_string = path.to_string_lossy().into_owned();
+        if let Some(document) = self
+            .files
+            .store()
+            .views()
+            .get(view)
+            .map(|current| current.document)
+            && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+            && snapshot.key == taide_native_editor::document::DocumentKey::File(path.clone())
+        {
+            self.select_definition_range(view, &snapshot, target.selection);
+            return;
+        }
+        if let Some((key, view)) = self.files.view_for_path(&path_string) {
+            let call = crate::shell::Call {
+                command: "layout_activate_tab",
+                args: json!({"tabId": key.tab}),
+            };
+            let _ = self.workbench.invoke(call.command, call.args);
+            if let Some(document) = self
+                .files
+                .store()
+                .views()
+                .get(view)
+                .map(|current| current.document)
+                && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+            {
+                self.select_definition_range(view, &snapshot, target.selection);
+            }
+            return;
+        }
+        self.pending_definition
+            .insert(path_string.clone(), target.selection);
+        let title = path.file_name().map_or_else(
+            || path_string.clone(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let call = crate::shell::Call {
+            command: "layout_open_tab",
+            args: json!({
+                "projectId": project,
+                "kind": {"kind": "file", "path": path_string},
+                "title": title,
+                "preview": false,
+            }),
+        };
+        let _ = self.workbench.invoke(call.command, call.args);
+    }
+
+    fn select_definition_range(
+        &mut self,
+        view: ViewId,
+        snapshot: &DocumentSnapshot,
+        range: LspRange,
+    ) {
+        let Ok(bytes) = range_to_bytes(snapshot, range) else {
+            return;
+        };
+        let Some(current) = self.files.store().views().get(view).cloned() else {
+            return;
+        };
+        let _ = self.files.store_mut().set_view_state(
+            view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection {
+                    anchor: bytes.start,
+                    head: bytes.end,
+                }],
+            },
+            current.scroll,
+            current.folds,
+        );
     }
 
     pub fn choose_disk_after_dirty_flush(
@@ -1918,6 +2107,7 @@ impl BrowserEditor {
         }
         self.arm_mirror_timer();
         self.flush_lsp_channels();
+        self.flush_definition_completions();
         self.flush_ai_calls();
         events
     }
@@ -1997,6 +2187,18 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                         self.ensure_lsp(project, &tab.id, &snapshot, &project_ref.root);
                     }
                 }
+                if let Some(range) = self.pending_definition.remove(path.as_str())
+                    && let Some(view) = self.files.view(&key)
+                    && let Some(document) = self
+                        .files
+                        .store()
+                        .views()
+                        .get(view)
+                        .map(|view| view.document)
+                    && let Ok(snapshot) = self.files.store().documents().snapshot(document)
+                {
+                    self.select_definition_range(view, &snapshot, range);
+                }
                 if let Some(view) = self.files.view(&key)
                     && self.view_state_restored.insert(tab.id.clone())
                 {
@@ -2004,7 +2206,7 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                         .files
                         .restore_view_state(view, tab.view_state.as_deref());
                 }
-                match self.show_file(ui, &key, false) {
+                match self.show_file(ui, project, &key, false) {
                     Ok(output) => {
                         if output.as_ref().is_some_and(|output| output.changed)
                             && let Some(view) = self.files.view(&key)
@@ -2175,6 +2377,43 @@ impl BrowserEditor {
     fn report_tab_error(&mut self, error: EditorBrowserError) {
         self.feedback
             .push(Feedback::Ipc(AppError::Internal(format!("{error:?}"))));
+    }
+}
+
+fn definition_path(target: &Target) -> Option<std::path::PathBuf> {
+    let raw = target.uri.as_str().strip_prefix("file://")?;
+    let path = std::path::PathBuf::from(percent_decode(raw));
+    if !path.is_absolute() || path.to_string_lossy().contains('\0') {
+        return None;
+    }
+    Some(path)
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (hex(bytes[index + 1]), hex(bytes[index + 2]))
+        {
+            decoded.push(high * 16 + low);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
     }
 }
 
