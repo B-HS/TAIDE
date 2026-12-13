@@ -2150,7 +2150,9 @@ impl BrowserEditor {
                     was_disconnected = true;
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
-                    if let Some(rejected) = self.remote_requests.response(*seq, result) {
+                    if let Some(rejected) = self.remote_requests.response(*seq, result)
+                        && !self.explorer.retries(*seq, result)
+                    {
                         self.report_rejection(rejected);
                     }
                     if self.project_files.response(*seq, result)
@@ -2261,12 +2263,8 @@ impl BrowserEditor {
                     if let Some(open) = self.terminals.event(event, payload) {
                         self.open_ide_request(open);
                     }
-                    for (key, call) in self.explorer.event(event, payload) {
-                        let request = crate::explorer_ui::Request::Rows { key };
-                        match self.send(call) {
-                            Some(seq) => self.explorer.sent(seq, request),
-                            None => self.explorer.failed(&request),
-                        }
+                    for request in self.explorer.event(event, payload) {
+                        self.send_explorer_request(request);
                     }
                     if event == "theme:changed" || event == "locale:changed" {
                         self.settings_views.invalidate_catalog();
@@ -2430,6 +2428,29 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
             .error(message, taide_native_ui::toast::Instant::now());
     }
 
+    fn toast_success(&mut self, message: String) {
+        self.toasts
+            .success(message, taide_native_ui::toast::Instant::now());
+    }
+
+    fn toast_warning(&mut self, title: String, description: String) {
+        let options = taide_native_ui::toast::Options {
+            description: Some(description),
+            action: None,
+        };
+        let now = taide_native_ui::toast::Instant::now();
+        self.toasts
+            .notify(taide_native_ui::toast::Kind::Warning, title, options, now);
+    }
+
+    fn settings_failed(&mut self, error: AppError) {
+        self.feedback.push(Feedback::Settings(error));
+    }
+
+    fn settings(&self) -> Option<&taide_model::settings::Settings> {
+        self.workbench.shell().state().settings()
+    }
+
     fn copy_text(&mut self, text: &str) -> Result<(), ()> {
         let failures = Rc::clone(&self.copy_failures);
         let wake = Rc::clone(&self.wake);
@@ -2449,6 +2470,10 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
 
     fn explorer_ui(&mut self) -> Option<&mut crate::explorer_ui::ExplorerUi> {
         Some(&mut self.explorer)
+    }
+
+    fn explorer_tooltips(&self) -> Option<taide_native_ui::tooltips::Provider> {
+        Some(self.tooltips.clone())
     }
 
     fn open_channel(&mut self) -> Option<crate::channels::ChannelSubscription> {
@@ -2629,7 +2654,19 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                         .files
                         .restore_view_state(view, tab.view_state.as_deref());
                 }
-                match self.show_file(ui, project, &key, false) {
+                let is_revealed = self.files.view(&key).is_some_and(|view| {
+                    self.explorer
+                        .take_search_reveal(&tab.id, path)
+                        .is_some_and(|reveal| {
+                            crate::explorer_ui::reveal_search_match(
+                                self.files.store_mut(),
+                                view,
+                                &reveal,
+                            )
+                            .is_ok()
+                        })
+                });
+                match self.show_file(ui, project, &key, is_revealed) {
                     Ok(output) => {
                         if output.as_ref().is_some_and(|output| output.changed)
                             && let Some(view) = self.files.view(&key)

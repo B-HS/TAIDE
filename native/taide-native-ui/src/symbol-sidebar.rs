@@ -132,12 +132,10 @@ impl<S: SearchState, R> Views<S, R> {
         self.entries.get_mut(slot)
     }
 
-    #[cfg(test)]
     pub fn search(&self, slot: &ShellSlotId) -> Option<&S> {
         self.entries.get(slot)?.search.as_ref()
     }
 
-    #[cfg(test)]
     pub fn search_request(&self, slot: &ShellSlotId) -> Option<&R> {
         self.entries.get(slot)?.search_request.as_ref()
     }
@@ -336,3 +334,7 @@ impl<S: SearchState, R> Sidebar<S, R> {
         self.search.as_ref().and_then(SearchState::running)
     }
 }
+
+#[cfg(test)]
+#[path = "symbol-sidebar-tests.rs"]
+mod tests;

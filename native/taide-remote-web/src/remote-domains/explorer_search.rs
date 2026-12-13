@@ -1,6 +1,7 @@
 use egui::Context;
 use serde_json::json;
 use taide_native_ui::intents::explorer_search::Intent;
+use taide_native_ui::search_panel;
 use taide_native_ui::shell::ExplorerMount;
 use taide_native_ui::snapshot::ShellSnapshot;
 use taide_native_ui::symbol_sidebar::View;
@@ -9,7 +10,20 @@ use crate::explorer_ui::{self, MountKey};
 use crate::remote_surfaces::{RemoteActions, Strings};
 
 #[derive(Default)]
-pub struct State {}
+pub struct State {
+    tooltip_appearance: Option<taide_native_ui::tooltips::Appearance>,
+}
+
+impl State {
+    pub fn set_theme(&mut self, theme: Option<&taide_model::theme::ResolvedTheme>) {
+        self.tooltip_appearance =
+            theme.and_then(|theme| taide_native_ui::tooltips::Appearance::new(theme).ok());
+    }
+
+    pub fn tooltip_appearance(&self) -> Option<&taide_native_ui::tooltips::Appearance> {
+        self.tooltip_appearance.as_ref()
+    }
+}
 
 pub fn apply_intent(
     _state: &mut State,
@@ -24,19 +38,19 @@ pub fn apply_intent(
             project,
             slot,
             path,
-            rename: _,
+            rename,
         } => {
             let key = MountKey::new(&project, ExplorerMount::Slot(&slot));
-            explorer_ui::reveal(actions, key, path);
+            explorer_ui::reveal(actions, key, path, rename);
         }
         Intent::RevealInAuxiliaryExplorer {
             project,
             slot,
             path,
-            rename: _,
+            rename,
         } => {
             let key = MountKey::new(&project, ExplorerMount::Auxiliary(slot));
-            explorer_ui::reveal(actions, key, path);
+            explorer_ui::reveal(actions, key, path, rename);
         }
         Intent::ToggleAuxiliaryExplorer { .. } | Intent::SetAuxiliaryExplorerOpen { .. } => {}
         Intent::ShowExplorer { project, slot } => {
@@ -64,14 +78,23 @@ pub fn apply_intent(
             slot,
             replace,
         } => {
-            explorer_ui::open_search(actions, &project, ExplorerMount::Slot(&slot), replace);
+            let mount = ExplorerMount::Slot(&slot);
+            explorer_ui::open_search(actions, &project, mount, search_request(replace));
         }
         Intent::OpenAuxiliarySearch {
             project,
             slot,
             replace,
         } => {
-            explorer_ui::open_search(actions, &project, ExplorerMount::Auxiliary(slot), replace);
+            let mount = ExplorerMount::Auxiliary(slot);
+            explorer_ui::open_search(actions, &project, mount, search_request(replace));
         }
+    }
+}
+
+fn search_request(replace: bool) -> search_panel::Request {
+    search_panel::Request {
+        open_replace: replace,
+        ..search_panel::Request::default()
     }
 }
