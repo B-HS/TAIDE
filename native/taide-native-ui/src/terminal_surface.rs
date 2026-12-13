@@ -46,6 +46,23 @@ const UNDERLINE_WIDTH_DIVISOR: f32 = 15.0;
 const STRIKEOUT_WIDTH_DIVISOR: f32 = 10.0;
 const MIN_COLUMNS: u16 = 3;
 const MIN_ROWS: u16 = 2;
+const COMPOSITION_BACKGROUND: Color32 = Color32::BLACK;
+const COMPOSITION_FOREGROUND: Color32 = Color32::WHITE;
+
+#[derive(Default)]
+pub struct InputState {
+    preedit: String,
+}
+
+impl InputState {
+    pub fn preedit(&self) -> &str {
+        &self.preedit
+    }
+
+    pub fn clear(&mut self) {
+        self.preedit.clear();
+    }
+}
 
 #[derive(Clone)]
 pub struct Appearance {
@@ -241,6 +258,7 @@ pub fn show_grid(
     core: &TerminalCore,
     appearance: &Appearance,
     focused: bool,
+    preedit: &str,
 ) -> AppResult<()> {
     let content = core.content()?;
     let grid = core.grid()?;
@@ -259,78 +277,83 @@ pub fn show_grid(
         .screen_lines()
         .min((rect.height() / cell.y).ceil() as usize);
     let columns = grid.columns().min((rect.width() / cell.x).ceil() as usize);
-    for row in 0..rows {
-        for column in 0..columns {
-            let point = Point::new(Line(row as i32), Column(column));
-            let terminal_cell = &grid[point];
-            let origin = rect.min + vec2(column as f32 * cell.x, row as f32 * cell.y);
-            let width = if terminal_cell.flags.contains(CellFlags::WIDE_CHAR) {
-                cell.x * 2.0
-            } else {
-                cell.x
-            };
-            let cell_rect = Rect::from_min_size(origin, vec2(width, cell.y));
-            let (foreground_color, background_color) =
-                if terminal_cell.flags.contains(CellFlags::INVERSE) {
-                    (terminal_cell.bg, terminal_cell.fg)
+    for background_pass in [true, false] {
+        for row in 0..rows {
+            for column in 0..columns {
+                let point = Point::new(Line(row as i32), Column(column));
+                let terminal_cell = &grid[point];
+                let origin = rect.min + vec2(column as f32 * cell.x, row as f32 * cell.y);
+                let width = if terminal_cell.flags.contains(CellFlags::WIDE_CHAR) {
+                    cell.x * 2.0
                 } else {
-                    (terminal_cell.fg, terminal_cell.bg)
+                    cell.x
                 };
-            painter.rect_filled(
-                cell_rect,
-                0.0,
-                appearance.resolve(content.colors, background_color, CellFlags::empty())?,
-            );
-            if terminal_cell.flags.intersects(
-                CellFlags::WIDE_CHAR_SPACER
-                    | CellFlags::LEADING_WIDE_CHAR_SPACER
-                    | CellFlags::HIDDEN,
-            ) {
-                continue;
-            }
-            let mut text = terminal_cell.c.to_string();
-            if let Some(extra) = terminal_cell.zerowidth() {
-                text.extend(extra);
-            }
-            let foreground =
-                appearance.resolve(content.colors, foreground_color, terminal_cell.flags)?;
-            painter.text(
-                origin,
-                egui::Align2::LEFT_TOP,
-                text,
-                appearance.font.clone(),
-                foreground,
-            );
-            if terminal_cell.flags.intersects(CellFlags::ALL_UNDERLINES) {
-                let line_width = (appearance.font.size / UNDERLINE_WIDTH_DIVISOR).max(1.0);
-                painter.line_segment(
-                    [
-                        pos2(cell_rect.left(), cell_rect.bottom() - line_width),
-                        pos2(cell_rect.right(), cell_rect.bottom() - line_width),
-                    ],
-                    Stroke::new(line_width, foreground),
+                let cell_rect = Rect::from_min_size(origin, vec2(width, cell.y));
+                let (foreground_color, background_color) =
+                    if terminal_cell.flags.contains(CellFlags::INVERSE) {
+                        (terminal_cell.bg, terminal_cell.fg)
+                    } else {
+                        (terminal_cell.fg, terminal_cell.bg)
+                    };
+                if background_pass {
+                    painter.rect_filled(
+                        cell_rect,
+                        0.0,
+                        appearance.resolve(content.colors, background_color, CellFlags::empty())?,
+                    );
+                    continue;
+                }
+                if terminal_cell.flags.intersects(
+                    CellFlags::WIDE_CHAR_SPACER
+                        | CellFlags::LEADING_WIDE_CHAR_SPACER
+                        | CellFlags::HIDDEN,
+                ) {
+                    continue;
+                }
+                let mut text = terminal_cell.c.to_string();
+                if let Some(extra) = terminal_cell.zerowidth() {
+                    text.extend(extra);
+                }
+                let foreground =
+                    appearance.resolve(content.colors, foreground_color, terminal_cell.flags)?;
+                painter.text(
+                    origin,
+                    egui::Align2::LEFT_TOP,
+                    text,
+                    appearance.font.clone(),
+                    foreground,
                 );
-            }
-            if terminal_cell.flags.contains(CellFlags::STRIKEOUT) {
-                let line_width = (appearance.font.size / STRIKEOUT_WIDTH_DIVISOR).max(1.0);
-                painter.line_segment(
-                    [
-                        pos2(cell_rect.left(), cell_rect.center().y),
-                        pos2(cell_rect.right(), cell_rect.center().y),
-                    ],
-                    Stroke::new(line_width, foreground),
-                );
+                if terminal_cell.flags.intersects(CellFlags::ALL_UNDERLINES) {
+                    let line_width = (appearance.font.size / UNDERLINE_WIDTH_DIVISOR).max(1.0);
+                    painter.line_segment(
+                        [
+                            pos2(cell_rect.left(), cell_rect.bottom() - line_width),
+                            pos2(cell_rect.right(), cell_rect.bottom() - line_width),
+                        ],
+                        Stroke::new(line_width, foreground),
+                    );
+                }
+                if terminal_cell.flags.contains(CellFlags::STRIKEOUT) {
+                    let line_width = (appearance.font.size / STRIKEOUT_WIDTH_DIVISOR).max(1.0);
+                    painter.line_segment(
+                        [
+                            pos2(cell_rect.left(), cell_rect.center().y),
+                            pos2(cell_rect.right(), cell_rect.center().y),
+                        ],
+                        Stroke::new(line_width, foreground),
+                    );
+                }
             }
         }
     }
     let cursor = content.cursor;
+    let origin = rect.min
+        + vec2(
+            cursor.point.column.0 as f32 * cell.x,
+            cursor.point.line.0 as f32 * cell.y,
+        );
+    let cursor_rect = Rect::from_min_size(origin, cell);
     if cursor.shape != CursorShape::Hidden {
-        let origin = rect.min
-            + vec2(
-                cursor.point.column.0 as f32 * cell.x,
-                cursor.point.line.0 as f32 * cell.y,
-            );
-        let cursor_rect = Rect::from_min_size(origin, cell);
         let color = appearance.resolve(
             content.colors,
             Color::Named(NamedColor::Cursor),
@@ -363,22 +386,81 @@ pub fn show_grid(
             }
         }
     }
+    if focused {
+        if !preedit.is_empty() {
+            let composition = painter.layout_no_wrap(
+                preedit.to_owned(),
+                appearance.font.clone(),
+                COMPOSITION_FOREGROUND,
+            );
+            painter.rect_filled(
+                Rect::from_min_size(origin, vec2(composition.size().x, cell.y)),
+                0.0,
+                COMPOSITION_BACKGROUND,
+            );
+            painter.galley(origin, composition, COMPOSITION_FOREGROUND);
+        }
+        let transform = ui
+            .ctx()
+            .layer_transform_to_global(ui.layer_id())
+            .unwrap_or_default();
+        ui.output_mut(|output| {
+            output.ime = Some(egui::output::IMEOutput {
+                purpose: egui::IMEPurpose::Normal,
+                rect: transform * rect,
+                cursor_rect: transform * cursor_rect,
+                should_interrupt_composition: false,
+            })
+        });
+    }
     Ok(())
 }
 
-pub fn encode_event(core: &TerminalCore, event: &egui::Event) -> Option<Vec<u8>> {
+pub fn encode_events(
+    core: &TerminalCore,
+    state: &mut InputState,
+    events: &[egui::Event],
+) -> Vec<Vec<u8>> {
+    let mut writes = Vec::new();
+    let mut is_after_written_key = false;
+    for event in events {
+        if is_after_written_key && matches!(event, egui::Event::Paste(_)) {
+            is_after_written_key = false;
+            continue;
+        }
+        let bytes = encode_event(core, state, event);
+        is_after_written_key = bytes.is_some() && matches!(event, egui::Event::Key { .. });
+        writes.extend(bytes);
+    }
+    writes
+}
+
+pub fn encode_event(
+    core: &TerminalCore,
+    state: &mut InputState,
+    event: &egui::Event,
+) -> Option<Vec<u8>> {
     let input = match event {
-        egui::Event::Text(text) => NativeInput::CommittedText(text),
+        egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+            if text.len() > INPUT_BYTES {
+                state.preedit.clear();
+            } else {
+                state.preedit.clone_from(text);
+            }
+            return None;
+        }
+        egui::Event::Ime(egui::ImeEvent::Commit(text)) => {
+            state.preedit.clear();
+            NativeInput::CommittedText(text)
+        }
+        egui::Event::Text(text) if state.preedit.is_empty() => NativeInput::CommittedText(text),
         egui::Event::Paste(text) => NativeInput::Paste(text),
         egui::Event::Key {
             key,
             pressed: true,
             modifiers,
             ..
-        } => {
-            if modifiers.command {
-                return None;
-            }
+        } if state.preedit.is_empty() => {
             let key = native_key(*key)?;
             if matches!(key, Key::Character(_)) && !modifiers.ctrl && !modifiers.alt {
                 return None;
@@ -467,6 +549,273 @@ fn native_key(key: egui::Key) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const COLUMNS: u16 = 10;
+    const ROWS: u16 = 3;
+    const HISTORY: usize = 10;
+    const FONT_SIZE: f32 = 12.0;
+    const SCREEN: egui::Vec2 = egui::vec2(400.0, 200.0);
+
+    fn core() -> TerminalCore {
+        TerminalCore::new(
+            taide_native_terminal_emulator::Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            taide_native_terminal_emulator::Limits::default(),
+        )
+        .unwrap()
+    }
+
+    fn appearance() -> Appearance {
+        let gray = |value| Rgb {
+            r: value,
+            g: value,
+            b: value,
+        };
+        Appearance {
+            font: FontId::monospace(FONT_SIZE),
+            ansi: [gray(200); ANSI_COUNT],
+            foreground: gray(220),
+            background: gray(10),
+            cursor: gray(255),
+            selection: Color32::BLUE,
+            command_colors: taide_native_terminal_emulator::CommandColors {
+                success: None,
+                failure: None,
+            },
+            status: StatusColors {
+                failed: Color32::RED,
+                exited: Color32::GRAY,
+            },
+        }
+    }
+
+    fn browser_modifiers(ctrl: bool, meta: bool) -> egui::Modifiers {
+        egui::Modifiers {
+            alt: false,
+            ctrl,
+            shift: false,
+            mac_cmd: meta,
+            command: ctrl || meta,
+        }
+    }
+
+    fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    fn grid_frame(
+        core: &TerminalCore,
+        focused: bool,
+        preedit: &str,
+    ) -> (egui::FullOutput, egui::Vec2, Rect) {
+        let appearance = appearance();
+        let context = egui::Context::default();
+        let mut cell = egui::Vec2::ZERO;
+        let mut grid = Rect::NOTHING;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            },
+            |ui| {
+                cell = appearance.cell_size(ui);
+                grid = Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(cell.x * f32::from(COLUMNS), cell.y * f32::from(ROWS)),
+                );
+                show_grid(ui, grid, core, &appearance, focused, preedit).unwrap();
+            },
+        );
+        output.textures_delta.clear();
+        (output, cell, grid)
+    }
+
+    #[test]
+    fn 브라우저_ctrl_조합은_command_플래그가_함께_와도_pty_제어문자로_바꾸고_cmd_조합은_버린다() {
+        let core = core();
+        let mut state = InputState::default();
+        let ctrl = browser_modifiers(true, false);
+        for (letter, byte) in [
+            (egui::Key::C, 0x03),
+            (egui::Key::D, 0x04),
+            (egui::Key::L, 0x0c),
+            (egui::Key::R, 0x12),
+            (egui::Key::Z, 0x1a),
+        ] {
+            assert_eq!(
+                encode_event(&core, &mut state, &key(letter, ctrl)),
+                Some(vec![byte]),
+                "{letter:?}"
+            );
+        }
+        assert_eq!(
+            encode_event(&core, &mut state, &key(egui::Key::ArrowLeft, ctrl)),
+            Some(b"\x1b[1;5D".to_vec())
+        );
+        let command = browser_modifiers(false, true);
+        for letter in [egui::Key::A, egui::Key::C, egui::Key::V] {
+            assert_eq!(
+                encode_event(&core, &mut state, &key(letter, command)),
+                None,
+                "{letter:?}"
+            );
+        }
+        assert_eq!(
+            encode_event(&core, &mut state, &key(egui::Key::ArrowLeft, command)),
+            None
+        );
+    }
+
+    #[test]
+    fn ime_commit은_utf8로_보내고_조합중_text와_key는_보내지_않는다() {
+        let core = core();
+        let mut state = InputState::default();
+        let preedit = |text: &str| {
+            egui::Event::Ime(egui::ImeEvent::Preedit {
+                text: text.into(),
+                active_range_chars: None,
+            })
+        };
+        assert_eq!(encode_event(&core, &mut state, &preedit("ㅎ")), None);
+        assert_eq!(encode_event(&core, &mut state, &preedit("한")), None);
+        assert_eq!(state.preedit(), "한");
+        assert_eq!(
+            encode_event(&core, &mut state, &egui::Event::Text("한".into())),
+            None
+        );
+        assert_eq!(
+            encode_event(
+                &core,
+                &mut state,
+                &key(egui::Key::Enter, egui::Modifiers::NONE)
+            ),
+            None
+        );
+        assert_eq!(
+            encode_event(
+                &core,
+                &mut state,
+                &egui::Event::Ime(egui::ImeEvent::Commit("한".into()))
+            ),
+            Some("한".as_bytes().to_vec())
+        );
+        assert_eq!(state.preedit(), "");
+        assert_eq!(
+            encode_event(
+                &core,
+                &mut state,
+                &key(egui::Key::Enter, egui::Modifiers::NONE)
+            ),
+            Some(b"\r".to_vec())
+        );
+        assert_eq!(
+            encode_event(&core, &mut state, &egui::Event::Text("a".into())),
+            Some(b"a".to_vec())
+        );
+    }
+
+    #[test]
+    fn ctrl_v가_pty에_쓰이면_같은_입력의_브라우저_paste는_버리고_cmd_v_paste는_보낸다() {
+        let core = core();
+        let mut state = InputState::default();
+        let paste = egui::Event::Paste("clip".into());
+        assert_eq!(
+            encode_events(
+                &core,
+                &mut state,
+                &[
+                    key(egui::Key::V, browser_modifiers(true, false)),
+                    paste.clone()
+                ]
+            ),
+            vec![vec![0x16]]
+        );
+        assert_eq!(
+            encode_events(
+                &core,
+                &mut state,
+                &[
+                    key(egui::Key::V, browser_modifiers(false, true)),
+                    paste.clone()
+                ]
+            ),
+            vec![b"clip".to_vec()]
+        );
+        let shift_insert = key(
+            egui::Key::Insert,
+            egui::Modifiers {
+                shift: true,
+                ..egui::Modifiers::NONE
+            },
+        );
+        assert_eq!(
+            encode_events(&core, &mut state, &[shift_insert, paste.clone()]),
+            vec![b"clip".to_vec()]
+        );
+        assert_eq!(
+            encode_events(&core, &mut state, &[paste]),
+            vec![b"clip".to_vec()]
+        );
+    }
+
+    #[test]
+    fn show_grid는_넓은_문자_오른쪽_spacer_배경을_글자보다_먼저_그린다() {
+        let mut core = core();
+        core.advance("한".as_bytes()).unwrap();
+        let (output, cell, grid) = grid_frame(&core, false, "");
+        let shapes: Vec<&egui::Shape> = output.shapes.iter().map(|shape| &shape.shape).collect();
+        let glyph = shapes
+            .iter()
+            .position(
+                |shape| matches!(shape, egui::Shape::Text(text) if text.galley.text() == "한"),
+            )
+            .expect("wide glyph");
+        let spacer = Rect::from_min_size(grid.min + vec2(cell.x, 0.0), cell);
+        let spacer_background = shapes
+            .iter()
+            .position(|shape| matches!(shape, egui::Shape::Rect(rect) if rect.rect == spacer))
+            .expect("spacer background");
+        assert!(spacer_background < glyph);
+    }
+
+    #[test]
+    fn 포커스된_터미널은_커서_칸을_ime_위치로_요청하고_조합_글자를_커서에_그린다() {
+        let mut core = core();
+        core.advance(b"ab").unwrap();
+        let (focused, cell, grid) = grid_frame(&core, true, "한");
+        let ime = focused.platform_output.ime.expect("ime output");
+        assert_eq!(ime.rect, grid);
+        let cursor = Rect::from_min_size(grid.min + vec2(cell.x * 2.0, 0.0), cell);
+        assert_eq!(ime.cursor_rect, cursor);
+        let composition = focused
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "한" => Some(text.pos),
+                _ => None,
+            })
+            .expect("composition text");
+        assert_eq!(composition, cursor.min);
+        assert!(focused.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(rect) if rect.rect.min == cursor.min && rect.fill == COMPOSITION_BACKGROUND
+        )));
+        let (unfocused, _, _) = grid_frame(&core, false, "한");
+        assert!(unfocused.platform_output.ime.is_none());
+        assert!(!unfocused.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "한"
+        )));
+    }
 
     #[test]
     fn indexed_색은_ansi_큐브_그레이_순서로_해석한다() {

@@ -95,7 +95,6 @@ pub struct BrowserEditor {
     lsp_tabs: HashMap<TabId, LspTab>,
     lsp_spawns: BTreeMap<u32, String>,
     pending_definition: HashMap<String, LspRange>,
-    pending_ide_saves: Vec<(String, String)>,
 }
 
 struct LspTab {
@@ -179,7 +178,6 @@ impl BrowserEditor {
             lsp_tabs: HashMap::new(),
             lsp_spawns: BTreeMap::new(),
             pending_definition: HashMap::new(),
-            pending_ide_saves: Vec::new(),
         })
     }
 
@@ -1420,6 +1418,7 @@ impl BrowserEditor {
 
     fn collect_file_events(&mut self) {
         for event in self.files.take_events() {
+            self.terminals.save_finished(&mut self.workbench, &event);
             for scope in self.scopes.values_mut() {
                 if let FileState::Ready(document) = self.files.state(&scope.path) {
                     scope.document = Some(document);
@@ -1429,18 +1428,9 @@ impl BrowserEditor {
                 FileEvent::Edited { document, .. } => self.observe_mirror_edit(*document),
                 FileEvent::SaveFinished {
                     document,
-                    path,
                     result: Ok(dirty),
                     ..
-                } => {
-                    self.settle_ide_save(path, !*dirty);
-                    self.settle_mirrors(*document, *dirty);
-                }
-                FileEvent::SaveFinished {
-                    path,
-                    result: Err(_),
-                    ..
-                } => self.settle_ide_save(path, false),
+                } => self.settle_mirrors(*document, *dirty),
                 FileEvent::ChoiceFinished {
                     request,
                     result: Ok(_),
@@ -2258,8 +2248,9 @@ impl BrowserEditor {
                 BrowserEvent::Frame(Delivery::Event { event, payload }) => {
                     self.files.event(event, payload);
                     self.mirrors.event(event);
-                    if let Some(open) = self.terminals.event(event, payload) {
-                        self.open_ide_request(open);
+                    if let Some(request) = self.terminals.event(&mut self.workbench, event, payload)
+                    {
+                        self.answer_ide_save(request);
                     }
                     for (key, call) in self.explorer.event(event, payload) {
                         let request = crate::explorer_ui::Request::Rows { key };
@@ -2595,7 +2586,6 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
                     self.report_tab_error(error);
                     return false;
                 }
-                self.ide_banner(ui, &key, path);
                 if let Some(view) = self.files.view(&key) {
                     let document = self
                         .files
@@ -2888,111 +2878,13 @@ impl BrowserEditor {
             .push(Feedback::Ipc(AppError::Internal(format!("{error:?}"))));
     }
 
-    fn locale_text(&self, key: &str) -> String {
-        self.workbench.presentation().locale().map_or_else(
-            || key.to_owned(),
-            |locale| taide_native_ui::presentation::message(locale, key, &[]),
-        )
-    }
-
-    fn open_ide_request(&mut self, open: crate::remote_terminal_agent::IdeOpen) {
-        let (project, path) = match open {
-            crate::remote_terminal_agent::IdeOpen::Diff { project, path }
-            | crate::remote_terminal_agent::IdeOpen::Save { project, path } => (project, path),
-        };
-        let title = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
-        self.send(crate::shell::Call {
-            command: "layout_open_tab",
-            args: json!({
-                "projectId": project,
-                "kind": {"kind": "file", "path": path},
-                "title": title,
-                "target": serde_json::Value::Null,
-                "preview": false,
-            }),
-        });
-    }
-
-    fn ide_banner(&mut self, ui: &mut Ui, key: &ViewKey, path: &str) {
-        let diff = self.terminals.diff_request_for(path).cloned();
-        let save = self.terminals.save_request_for(path).cloned();
-        if diff.is_none() && save.is_none() {
-            return;
-        }
-        let confirm = self.locale_text("common.confirm");
-        let cancel = self.locale_text("common.cancel");
-        let save_text = self.locale_text("common.save");
-        let mut diff_action: Option<(String, bool, Option<String>)> = None;
-        let mut save_action: Option<(String, bool)> = None;
-        ui.horizontal(|ui| {
-            if let Some(request) = &diff {
-                ui.label(&request.tab_name);
-                if ui.button(&confirm).clicked() {
-                    diff_action = Some((
-                        request.request_id.clone(),
-                        true,
-                        Some(request.new_contents.clone()),
-                    ));
-                }
-                if ui.button(&cancel).clicked() {
-                    diff_action = Some((request.request_id.clone(), false, None));
-                }
-            }
-            if let Some(request) = &save {
-                ui.label(&request.path);
-                if ui.button(&save_text).clicked() {
-                    save_action = Some((request.request_id.clone(), true));
-                }
-                if ui.button(&cancel).clicked() {
-                    save_action = Some((request.request_id.clone(), false));
-                }
-            }
-        });
-        if let Some((request_id, saved, content)) = diff_action {
-            self.terminals
-                .answer_diff(&mut self.workbench, &request_id, saved, content.as_deref());
-        }
-        if let Some((request_id, should_save)) = save_action {
-            if !should_save {
-                self.terminals
-                    .answer_save(&mut self.workbench, &request_id, false);
-                return;
-            }
-            let prepared = self
-                .files
-                .view(key)
-                .and_then(|view| self.files.prepare_save(view).ok().flatten());
-            let Some(request) = prepared else {
-                self.terminals
-                    .answer_save(&mut self.workbench, &request_id, false);
-                return;
-            };
-            let call = request.call();
-            match self.workbench.invoke(call.command, call.args) {
-                Ok(seq) => {
-                    self.files.save_sent(request, seq);
-                    self.pending_ide_saves.push((request_id, path.to_owned()));
-                }
-                Err(_) => self
-                    .terminals
-                    .answer_save(&mut self.workbench, &request_id, false),
-            }
-        }
-    }
-
-    fn settle_ide_save(&mut self, path: &str, saved: bool) {
-        let requests: Vec<String> = self
-            .pending_ide_saves
-            .iter()
-            .filter(|(_, pending)| pending == path)
-            .map(|(request, _)| request.clone())
-            .collect();
-        self.pending_ide_saves
-            .retain(|(_, pending)| pending != path);
-        for request in requests {
-            self.terminals
-                .answer_save(&mut self.workbench, &request, saved);
-        }
+    fn answer_ide_save(&mut self, request: crate::remote_terminal_agent::SaveRequest) {
+        let snapshot = self.workbench.shared_snapshot();
+        let layout = snapshot
+            .as_deref()
+            .and_then(|snapshot| snapshot.layouts.get(&request.project_id));
+        self.terminals
+            .answer_save(&mut self.workbench, &mut self.files, layout, request);
     }
 }
 
