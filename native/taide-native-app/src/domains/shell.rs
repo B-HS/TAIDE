@@ -1104,10 +1104,8 @@ impl NativeApplication {
     /// it owned are re-resolved. Safe to repeat, since a rail close arrives as reply and event.
     pub(crate) fn forget_closed_project(&mut self, project: &ProjectId) {
         self.release_project_documents(project);
+        self.forget_explorer_search_project(project);
         let explorer = &mut self.explorer_search_state;
-        explorer.trees.remove(project);
-        explorer.explorers.forget_project(project);
-        explorer.tree_loading.remove(project);
         if !explorer.deleting_entry
             && explorer
                 .pending_entry_delete

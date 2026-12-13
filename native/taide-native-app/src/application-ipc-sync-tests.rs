@@ -16,6 +16,7 @@ const SYNCED_BACKGROUND: &str = "#202020";
 const QUIET_FRAMES: usize = 8;
 const FILE_NAME: &str = "notes.txt";
 const DISK_TEXT: &str = "disk";
+const LATE_TREE_FAILURE: &str = "synthetic late tree failure";
 
 pub(super) struct Opened {
     pub(super) fixture: Fixture,
@@ -249,6 +250,111 @@ fn 실제_app은_앱_밖에서_닫힌_프로젝트의_문서와_탐색기_캐시
             .iter()
             .all(|draft| draft.project != project)
     );
+}
+
+#[test]
+fn 실제_app은_앱_밖에서_닫힌_프로젝트의_탐색기_실패를_비우고_늦게_온_tree_응답을_버린다() {
+    use crate::application::domains::explorer_search::{RefreshOrigin, Reply};
+    let failure = || taide_model::error::AppError::Internal(LATE_TREE_FAILURE.into());
+    let Opened {
+        mut fixture,
+        context,
+        project,
+        paths,
+        ..
+    } = open_project("remote-close-late", &[(FILE_NAME, DISK_TEXT.as_bytes())]);
+    let application = fixture.application.as_mut().unwrap();
+    frame_until(
+        application,
+        &context,
+        true,
+        "explorer tree",
+        |application| {
+            application
+                .explorer_search_state
+                .trees
+                .contains_key(&project)
+        },
+    );
+    let page = application.explorer_search_state.trees[&project].clone();
+    application.apply_explorer_search_reply(
+        &context,
+        Reply::TreeSynced {
+            project: project.clone(),
+            result: Err(failure()),
+            errors: Vec::new(),
+            origin: RefreshOrigin::Watcher,
+        },
+    );
+    assert!(
+        application
+            .explorer_search_state
+            .tree_failures
+            .contains(&project)
+    );
+    let services = application.services.clone();
+    application
+        .runtime
+        .block_on(taide_runtime::project_actions::project_close(
+            services.events.as_ref(),
+            &services.state,
+            &crate::projects::NativeProjects::new(services.clone()),
+            project.clone(),
+        ))
+        .unwrap();
+    frame_until(application, &context, true, "released", |application| {
+        !application.files.contains_key(&paths[0])
+    });
+    assert!(
+        !application
+            .explorer_search_state
+            .tree_failures
+            .contains(&project)
+    );
+    for reply in [
+        Reply::TreeSynced {
+            project: project.clone(),
+            result: Ok(page.clone()),
+            errors: Vec::new(),
+            origin: RefreshOrigin::Watcher,
+        },
+        Reply::TreeSynced {
+            project: project.clone(),
+            result: Err(failure()),
+            errors: Vec::new(),
+            origin: RefreshOrigin::Watcher,
+        },
+        Reply::Tree {
+            project: project.clone(),
+            offset: 0,
+            result: Ok(page.clone()),
+        },
+        Reply::Tree {
+            project: project.clone(),
+            offset: 0,
+            result: Err(failure()),
+        },
+        Reply::TreeToggled {
+            project: project.clone(),
+            path: paths[0].clone(),
+            result: Ok(page.clone()),
+        },
+        Reply::ExplorerPathRevealed {
+            project: project.clone(),
+            mount: taide_model::ids::ShellSlotId::new(),
+            path: paths[0].clone(),
+            rename: false,
+            quiet: true,
+            result: Ok(page.clone()),
+        },
+    ] {
+        application.apply_explorer_search_reply(&context, reply);
+    }
+    frame(application, &context, true);
+    let explorer = &application.explorer_search_state;
+    assert!(!explorer.trees.contains_key(&project));
+    assert!(!explorer.tree_failures.contains(&project));
+    assert!(explorer.explorers.of_project(&project).next().is_none());
 }
 
 #[test]

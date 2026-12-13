@@ -154,6 +154,13 @@ fn 실제_app_탐색기_다음_페이지_실패는_루트_사용불가_인라인
     step(application, &context, Vec::new());
     let toasts = application.toasts.inspection().len();
     let project = ProjectId::new();
+    insert_project(
+        &application.services.state,
+        &project,
+        &fixture.directory,
+        PROJECT_NAME,
+        false,
+    );
     application.apply_explorer_search_reply(
         &context,
         Reply::Tree {

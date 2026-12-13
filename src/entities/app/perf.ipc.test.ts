@@ -14,6 +14,7 @@ beforeEach(() => {
 
 afterEach(() => {
     window.__TAURI_INTERNALS__ = undefined
+    applyNativePerfGate(false)
 })
 
 describe('syncNativePerfGate', () => {

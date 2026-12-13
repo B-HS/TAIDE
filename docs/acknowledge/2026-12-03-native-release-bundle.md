@@ -20,6 +20,8 @@
 
 - 원격 브라우저 자산(`remote-public/`): `docs/acknowledge/2026-12-03-native-remote-web-plan.md`.
 - `LSMinimumSystemVersion`이 Tauri 기본값 10.13인데 실행 파일의 실제 최소 버전은 11.0입니다. Developer ID 서명 단계에서 11.0으로 맞춥니다(실행되지 않는 버전을 지원한다고 적지 않기 위해).
+    - 갱신(2026-12-13): `scripts/package-native.ts`의 `MINIMUM_SYSTEM_VERSION`을 `11.0`으로 고쳤습니다. 2026-12-04에 Developer ID 서명 job이 들어올 때 이 값이 바뀌지 않았던 것을 2026-12-13 검토(ci-release-13)가 찾았습니다. 번들을 다시 만들어 `plutil -p`로 확인하는 일은 실행하지 않았습니다(`docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ci.md`).
+- 갱신(2026-12-13), 결정 6의 순서: `release.yml`의 native job(Developer ID 서명·공증·`TAIDE-native.zip` 첨부)은 2026-12-04 `66c5c956`에서 사용자 실기(체크시트 "뒤 단계")가 끝나기 전에 추가됐습니다. 이 job은 `v*` 태그 push와 workflow_dispatch에서만 돌고 release는 draft로 만듭니다. 사용자 실기 전에 이 job을 태그 release에 포함해 둘지는 사용자 결정으로 남깁니다. 2026-12-13에 태그 release에서 서명·공증 secret이 없으면 job이 실패하게 했고, secret을 필요한 step의 `env`로만 주도록 고쳤습니다.
 - release 빌드는 strip되어 프로파일링할 수 없습니다. 31-B4 측정에서 기호가 필요하면 루트의 `[profile.profiling]`과 같은 형태의 native 프로필을 더합니다.
 - hardened runtime 아래의 실제 동작(창, 미리보기, PTY, 알림, 관리자 권한 CLI 설치, JIT)은 사용자 실기입니다(체크시트 "뒤 단계" (다)).
 

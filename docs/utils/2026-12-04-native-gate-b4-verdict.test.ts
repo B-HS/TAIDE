@@ -69,6 +69,12 @@ const makeSnapshot = (options: { enabled?: boolean; slotMs?: Record<string, numb
 const makeSnapshots = (count: number, options: { enabled?: boolean; slotMs?: Record<string, number> } = {}): PerfSnapshot[] =>
     Array.from({ length: count }, () => makeSnapshot(options))
 
+const snapshotsPerRun = (slot: string, values: number[]): PerfSnapshot[] =>
+    values.map((value) => makeSnapshot({ slotMs: { [slot]: value } }))
+
+const idleLogsPerRun = (values: { rssKb: number; cpuPercent: number }[]): RssSample[][] =>
+    values.map(({ rssKb, cpuPercent }) => makeIdleLog(rssKb, cpuPercent))
+
 const makeIdleLog = (rssKb: number, cpuPercent: number): RssSample[] => [
     { time: "12:00:00", rssKb, cpuPercent, cycle: null, idle: false },
     { time: "12:00:05", rssKb, cpuPercent, cycle: null, idle: true },
@@ -205,7 +211,7 @@ describe("evaluateInputs 지연 기준", () => {
         expect(row(inputs, "keypress → paint p99").status).toBe("pass")
         expect(row(inputs, "scroll frame p95").status).toBe("pass")
         expect(row(inputs, "LSP 응답 → paint p95").status).toBe("pass")
-        expect(row(inputs, "터미널 입력 → paint p95").status).toBe("pass")
+        expect(row(inputs, "터미널 입력 → paint p95(일반 입력)").status).toBe("pass")
     })
 
     test("한 회차라도 표본이 1,000개 미만이면 표본 부족이고 통과로 세지 않는다", () => {
@@ -236,6 +242,16 @@ describe("evaluateInputs 지연 기준", () => {
         expect(latencyRow.note).toContain("백분위 누락")
     })
 
+    test("터미널 지표는 일반 입력 근사로 판정하고 64KiB burst 중 입력은 통과 값이 있어도 수동 판정으로 남긴다", () => {
+        const inputs = emptyInputs()
+        inputs.latencyFiles = [makeLatency(), makeLatency(), makeLatency()]
+        expect(row(inputs, "터미널 입력 → paint p95(일반 입력)").status).toBe("pass")
+        const burst = row(inputs, "터미널 64KiB burst 중 입력 p95")
+        expect(burst.status).toBe("insufficient")
+        expect(burst.note).toContain("수동 판정")
+        expect(evaluateInputs(inputs).rows.some((item) => item.metric === "터미널 입력 → paint p95")).toBe(false)
+    })
+
     test("숨김 pane counter와 유실 counter를 각각 판정한다", () => {
         const inputs = emptyInputs()
         inputs.latencyFiles = [makeLatency(), makeLatency(), makeLatency({ hidden: 2 })]
@@ -261,6 +277,30 @@ describe("evaluateInputs 중앙값 비교", () => {
         inputs.nativeSnapshots = makeSnapshots(7, { slotMs: { project_open: 22 } })
         inputs.tauriSnapshots = makeSnapshots(7, { slotMs: { project_open: 20 } })
         expect(row(inputs, "프로젝트 열기(project_open)").status).toBe("fail")
+    })
+
+    test("회차마다 값이 달라도 양 앱의 7회 중앙값만으로 판정하고 최댓값·최솟값·평균을 쓰지 않는다", () => {
+        const nativeOutliers = emptyInputs()
+        nativeOutliers.nativeSnapshots = snapshotsPerRun("project_open", [10, 100, 10, 10, 100, 10, 10])
+        nativeOutliers.tauriSnapshots = snapshotsPerRun("project_open", [10, 10, 10, 10, 10, 10, 10])
+        const outliers = row(nativeOutliers, "프로젝트 열기(project_open)")
+        expect(outliers.status).toBe("pass")
+        expect(outliers.native).toContain("10.00ms")
+
+        const nativeLowTail = emptyInputs()
+        nativeLowTail.nativeSnapshots = snapshotsPerRun("project_open", [22, 1, 22, 1, 22, 1, 22])
+        nativeLowTail.tauriSnapshots = snapshotsPerRun("project_open", [20, 20, 20, 20, 20, 20, 20])
+        const lowTail = row(nativeLowTail, "프로젝트 열기(project_open)")
+        expect(lowTail.status).toBe("fail")
+        expect(lowTail.native).toContain("22.00ms")
+
+        const tauriLowTail = emptyInputs()
+        tauriLowTail.nativeSnapshots = snapshotsPerRun("project_open", [21, 21, 21, 21, 21, 21, 21])
+        tauriLowTail.tauriSnapshots = snapshotsPerRun("project_open", [20, 1, 20, 1, 20, 1, 20])
+        const tauriMedian = row(tauriLowTail, "프로젝트 열기(project_open)")
+        expect(tauriMedian.status).toBe("pass")
+        expect(tauriMedian.tauri).toContain("20.00ms")
+        expect(tauriMedian.note).toContain("21.00ms")
     })
 
     test("7회가 아니거나 게이트가 꺼진 스냅샷이 있으면 표본 부족이다", () => {
@@ -313,6 +353,45 @@ describe("evaluateInputs 비악화와 0 기준", () => {
         expect(row(inputs, "aggregate RSS").status).toBe("fail")
     })
 
+    test("회차마다 값이 달라도 native 7회 중앙값을 Tauri 7회 최악과 비교한다", () => {
+        const tauriWorst = emptyInputs()
+        tauriWorst.nativeLogs = idleLogsPerRun(Array.from({ length: 7 }, () => ({ rssKb: 110_000, cpuPercent: 4 })))
+        tauriWorst.tauriLogs = idleLogsPerRun([
+            { rssKb: 100_000, cpuPercent: 1 },
+            { rssKb: 100_000, cpuPercent: 1 },
+            { rssKb: 120_000, cpuPercent: 5 },
+            { rssKb: 100_000, cpuPercent: 1 },
+            { rssKb: 100_000, cpuPercent: 1 },
+            { rssKb: 100_000, cpuPercent: 1 },
+            { rssKb: 100_000, cpuPercent: 1 },
+        ])
+        expect(row(tauriWorst, "idle CPU").status).toBe("pass")
+        expect(row(tauriWorst, "idle CPU").tauri).toContain("5.0%")
+        expect(row(tauriWorst, "aggregate RSS").status).toBe("pass")
+
+        const nativeMedian = emptyInputs()
+        const nativeRuns = [
+            { rssKb: 90_000, cpuPercent: 1 },
+            { rssKb: 200_000, cpuPercent: 9 },
+            { rssKb: 90_000, cpuPercent: 1 },
+            { rssKb: 200_000, cpuPercent: 9 },
+            { rssKb: 90_000, cpuPercent: 1 },
+            { rssKb: 200_000, cpuPercent: 9 },
+            { rssKb: 90_000, cpuPercent: 1 },
+        ]
+        nativeMedian.nativeLogs = idleLogsPerRun(nativeRuns)
+        nativeMedian.tauriLogs = idleLogsPerRun(Array.from({ length: 7 }, () => ({ rssKb: 100_000, cpuPercent: 2 })))
+        expect(row(nativeMedian, "idle CPU").status).toBe("pass")
+        expect(row(nativeMedian, "idle CPU").native).toContain("1.0%")
+        expect(row(nativeMedian, "aggregate RSS").status).toBe("pass")
+
+        const nativeHighMedian = emptyInputs()
+        nativeHighMedian.nativeLogs = idleLogsPerRun(nativeRuns.map(({ rssKb, cpuPercent }) => ({ rssKb: 300_000 - rssKb, cpuPercent: 10 - cpuPercent })))
+        nativeHighMedian.tauriLogs = idleLogsPerRun(Array.from({ length: 7 }, () => ({ rssKb: 150_000, cpuPercent: 5 })))
+        expect(row(nativeHighMedian, "idle CPU").status).toBe("fail")
+        expect(row(nativeHighMedian, "aggregate RSS").status).toBe("fail")
+    })
+
     test("비악화 로그가 7회씩 없으면 표본 부족이다", () => {
         const inputs = emptyInputs()
         inputs.nativeLogs = Array.from({ length: 6 }, () => makeIdleLog(100_000, 1))
@@ -336,6 +415,24 @@ describe("evaluateInputs 비악화와 0 기준", () => {
             makeCycleLog([100_000, 102_000, 101_000, 103_000, 102_000]),
         ]
         expect(row(stable, "20개 파일 열고 닫기 5회 뒤 RSS 증가").status).toBe("pass")
+    })
+
+    test("순환 표식이 있는 로그가 3개를 넘으면 모두 평가해 4번째 이후 회차의 상승도 미달로 본다", () => {
+        const stableRun = [100_000, 102_000, 101_000, 103_000, 102_000]
+        const inputs = emptyInputs()
+        inputs.nativeLogs = [
+            makeCycleLog(stableRun),
+            makeCycleLog(stableRun),
+            makeCycleLog(stableRun),
+            makeCycleLog(stableRun),
+            makeCycleLog([100_000, 101_000, 102_000, 103_000, 104_000]),
+            makeCycleLog(stableRun),
+            makeCycleLog(stableRun),
+        ]
+        const rssGrowth = row(inputs, "20개 파일 열고 닫기 5회 뒤 RSS 증가")
+        expect(rssGrowth.status).toBe("fail")
+        expect(rssGrowth.native).toContain("(상승)")
+        expect(rssGrowth.note).toContain("7개")
     })
 
     test("순환 표식이 있는 로그가 3회 미만이면 표본 부족이다", () => {

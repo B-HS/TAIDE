@@ -339,19 +339,24 @@ fn styled_face(
 fn styled_data(
     database: &Database,
     (id, is_instance): (ID, bool),
+    is_italic: bool,
     remaining: usize,
-) -> AppResult<Option<FontData>> {
+) -> AppResult<Option<(FontData, bool)>> {
     let mut data = face_data(database, id, remaining)?;
     if !is_instance {
-        return Ok(Some(data));
+        return Ok(Some((data, false)));
     }
     if !crate::editor_fonts::has_weight_axis(&data) {
-        return Ok(None);
+        return Ok(is_italic.then_some((data, false)));
     }
     data.tweak
         .coords
         .push(crate::editor_fonts::WEIGHT_AXIS, f32::from(Weight::BOLD.0));
-    Ok(Some(data))
+    Ok(Some((data, true)))
+}
+
+fn is_static_styled(is_instance: bool, is_italic: bool, data: &FontData) -> bool {
+    !is_instance || (is_italic && !crate::editor_fonts::has_weight_axis(data))
 }
 
 type StyledFaces<'a> = (&'a [(ID, String)], &'a [String], &'a mut Vec<(ID, String)>);
@@ -376,31 +381,35 @@ fn styled_chain(
         };
         let reused = shared
             .iter()
-            .find(|(loaded, _)| *loaded == id && !is_instance)
-            .and_then(|(_, name)| definitions.font_data.get(name).cloned());
+            .find(|(loaded, _)| *loaded == id)
+            .and_then(|(_, name)| definitions.font_data.get(name).cloned())
+            .filter(|data| is_static_styled(is_instance, style.1, data));
         if let Some(data) = reused {
             definitions.font_data.insert(styled.clone(), data);
             chain.push(styled);
             continue;
         }
-        let loaded = styled_data(database, (id, is_instance), *remaining).unwrap_or_else(|error| {
-            refused.get_or_insert(error);
-            None
-        });
-        let budgeted = loaded.and_then(|data| {
+        let loaded =
+            styled_data(database, (id, is_instance), style.1, *remaining).unwrap_or_else(|error| {
+                refused.get_or_insert(error);
+                None
+            });
+        let budgeted = loaded.and_then(|(data, is_weight_instance)| {
             let bytes = match &data.font {
                 std::borrow::Cow::Owned(bytes) => bytes.capacity(),
                 std::borrow::Cow::Borrowed(bytes) => bytes.len(),
             };
-            remaining.checked_sub(bytes).map(|left| (data, left))
+            remaining
+                .checked_sub(bytes)
+                .map(|left| (data, is_weight_instance, left))
         });
-        let Some((data, left)) = budgeted else {
+        let Some((data, is_weight_instance, left)) = budgeted else {
             chain.push(substitute.clone());
             continue;
         };
         *remaining = left;
         definitions.font_data.insert(styled.clone(), Arc::new(data));
-        if !is_instance {
+        if !is_weight_instance {
             shared.push((id, styled.clone()));
         }
         chain.push(styled);
@@ -802,6 +811,41 @@ mod tests {
                 "bold={is_bold} italic={is_italic}"
             );
         }
+    }
+
+    #[test]
+    fn terminal_fonts는_굵은기울임_face가_없으면_css_글꼴_매칭처럼_굵은기울임_자리를_기울임_face로_채운다()
+     {
+        const FAMILY: &str = "Synthetic Terminal";
+        const FACES: [(Weight, Style); 3] = [
+            (Weight::NORMAL, Style::Normal),
+            (Weight::BOLD, Style::Normal),
+            (Weight::NORMAL, Style::Italic),
+        ];
+        const ITALIC_PADDING: usize = 2;
+        let defaults = FontDefinitions::default();
+        let font = defaults.font_data[&defaults.families[&FontFamily::Monospace][0]]
+            .font
+            .to_vec();
+        let mut database = Database::new();
+        for (padding, (weight, style)) in FACES.into_iter().enumerate() {
+            styled_face(&mut database, &font, padding, (FAMILY, weight, style));
+        }
+        let definitions = prepare(&database, Some(FAMILY)).unwrap().definitions;
+        let first =
+            |shown: &FontFamily| definitions.font_data[&definitions.families[shown][0]].clone();
+        let bold_italic = first(&styled_family(true, true));
+
+        assert_eq!(bold_italic.font.len() - font.len(), ITALIC_PADDING);
+        assert!(Arc::ptr_eq(
+            &bold_italic,
+            &first(&styled_family(false, true))
+        ));
+        assert!(is_styled_glyph(
+            &definitions,
+            &styled_family(true, true),
+            'M'
+        ));
     }
 
     #[test]

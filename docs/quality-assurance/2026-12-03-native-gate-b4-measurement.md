@@ -62,7 +62,7 @@
     - `text-2mb.txt`·`text-20mb.txt`·`text-50mb.txt`·`lines-300k.txt`를 열고 처음→끝으로 스크롤한 뒤, 각 문서에서 일반 문자를 1,000회 이상 입력합니다. 지연 지표마다 실행당 표본 1,000개 이상이 필요합니다.
     - 편집기·탐색기·터미널을 각각 스크롤합니다.
     - `.ts`·`.toml` 문서에서 진단·완성을 일으키는 편집을 합니다.
-    - 터미널에서 일반 입력과 `head -c 65536 /dev/urandom | base64` 실행 중 입력을 합니다.
+    - 터미널에서 일반 입력을 합니다. 갱신(2026-12-13): `head -c 65536 /dev/urandom | base64` 실행 중 입력(64KiB burst 중 입력)은 이 지표로 판정하지 않습니다. 기록기는 입력 뒤 첫 터미널 출력을 echo로 보므로 burst 중에는 다음 burst 청크가 곧바로 echo로 잡혀 실제 echo 지연을 재지 못합니다. verdict는 burst 기준을 별도 행 "터미널 64KiB burst 중 입력 p95"에 표본 부족·수동 판정으로 표시하고, 판정 방법은 메인이 체크시트 N에서 정합니다(QA `2026-12-13-native-lane-fix-desktop-perf.md`).
     - 터미널 탭을 숨긴 상태(⌃`)와 다른 탭의 편집기를 둔 상태로 잠시 둡니다.
 3. 종료 뒤 `<data-dir>/native-latency.json`을 `<measurement>/latency/run-N.json`으로 복사합니다. 같은 조작을 3회 반복합니다.
 4. 기록기의 한계는 `2026-12-03-native-gate-b4-instrumentation.md` 6절에 있습니다. 그리기 끝은 egui pass 끝이라 tessellation·GPU 제출·present·compositor가 빠지고, 키 입력 표본은 문서 revision이 바뀐 키만입니다. 이 한계는 기준을 바꾸는 이유가 아니며, 판정에도 그대로 씁니다.
@@ -90,7 +90,7 @@
   100200  2.0
 ```
 
-- `# file-cycle N`: 20개 파일을 열고 모두 닫는 5회 주기마다 N=1..5로 적습니다. 마지막 3회 값이 계속 오르지 않아야 합니다.
+- `# file-cycle N`: 20개 파일을 열고 모두 닫는 5회 주기마다 N=1..5로 적습니다. 마지막 3회 값이 계속 오르지 않아야 합니다. 갱신(2026-12-13): verdict는 표식이 있는 로그를 모두 평가합니다(3개 이상 필요, 한 로그라도 마지막 3회가 계속 오르면 미달). 7회 로그 모두에 표식을 넣어도 4번째 이후 로그를 버리지 않습니다.
 - `# idle` ~ `# /idle`: N-11의 idle 구간입니다. 이 구간의 `%CPU` 중앙값을 씁니다.
 - `date +%T`와 `ps -o rss=,%cpu= -p <pid>` 출력 형식을 유지합니다.
 - native 7회, Tauri 7회를 각각 만듭니다. Tauri는 앱과 WebKit helper의 RSS를 합칩니다.
@@ -102,11 +102,12 @@
 | keypress → paint p95·p99 | 3 | 큰 문서에서 1,000회 이상 입력 | `latency/run-N.json` |
 | scroll frame p95 | 3 | 편집기·탐색기·터미널 스크롤 | `latency/run-N.json` |
 | LSP 응답 → paint p95 | 3 | 진단·완성 편집 | `latency/run-N.json` |
-| 터미널 입력 → paint p95 | 3 | 일반 입력·64KiB burst 중 입력 | `latency/run-N.json` |
+| 터미널 입력 → paint p95(일반 입력) | 3 | 일반 입력 | `latency/run-N.json` |
+| 터미널 64KiB burst 중 입력 p95 | 3 | burst 중 입력(수동 판정, 2026-12-13) | 체크시트 N |
 | 숨김 pane frame loop | 3 | 숨긴 터미널·다른 탭 편집기 | `latency/run-N.json` |
 | 중앙값 비교(부팅·프로젝트/파일 열기·팔레트·트리·Git·검색) | 두 앱 각 7 | 같은 순서 | `snapshots/{native,tauri}/run-N.json` |
 | 비악화(터미널 처리량·idle CPU·aggregate RSS) | 두 앱 각 7 | `time seq 2000000`, idle, 파일 20개 열고 닫기 | `logs/{native,tauri}/run-N.log` |
-| RSS 증가(20개 파일 열고 닫기 5회) | 두 앱 각 7 | `# file-cycle 1..5` | `logs/{native,tauri}/run-N.log` |
+| RSS 증가(20개 파일 열고 닫기 5회) | native 3 이상(표식 있는 로그 전부 평가) | `# file-cycle 1..5` | `logs/native/run-N.log` |
 
 - 팔레트는 Tauri `palette.open`과 native 지연 기록기의 계측 경계가 달라 자동 판정하지 않고, 두 앱 release 중앙값을 체크시트 N에서 수동 비교합니다. verdict는 이 행을 표본 부족·수동 판정으로 표시합니다.
 
@@ -130,4 +131,5 @@ bun docs/utils/2026-12-04-native-gate-b4-verdict.ts /private/tmp/taide-perf-2026
 
 - fixture script: 이 환경에서 73MB fixture를 1.0초에 생성하고 git 커밋까지 확인했습니다. 대상 디렉터리가 없는 경로에서도 생성됩니다.
 - verdict test: `bun test docs/utils/2026-12-04-native-gate-b4-verdict.test.ts` 23 통과(누락 백분위·totalMs, RSS idle 제외, 입력 오류 종료 코드 3 검사 포함). lane worktree에는 `node_modules`가 없어 `@happy-dom/global-registrator` preload에서 실패하므로, 메인 저장소 루트에서 절대 경로로 실행했습니다.
+- 갱신(2026-12-13): 회차마다 다른 값으로 중앙값·Tauri 7회 최악 선택을 검증하는 검사, 7개 로그 중 5번째만 상승하는 RSS 검사, burst 수동 판정 행 검사를 더해 27 통과입니다(QA `2026-12-13-native-lane-fix-desktop-perf.md`).
 - script는 저장소 루트를 `import.meta.dirname` 기준으로 계산하고 lane worktree 절대 경로를 넣지 않습니다. `Cargo.toml`·`Cargo.lock`·`crates/`는 바꾸지 않았습니다.

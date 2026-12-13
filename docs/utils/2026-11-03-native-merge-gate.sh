@@ -34,12 +34,7 @@ mkdir -p "$OUT"
 cargo build --quiet --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" --example native-lsp-mock "${TARGET[@]}"
 report lsp-mock $?
 limit "$APP_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" "${TARGET[@]}" --no-fail-fast -- --test-threads=4 >"$OUT/app.log" 2>&1
-app_status=$?
-if [ "$app_status" -ne 0 ]; then
-    limit "$APP_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" "${TARGET[@]}" --no-fail-fast -- --test-threads=1 >"$OUT/app-retry.log" 2>&1
-    app_status=$?
-fi
-report app "$app_status"
+report app $?
 limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-app/Cargo.toml" --features inspection "${TARGET[@]}" --lib --no-fail-fast -- --test-threads=4 emmet_tests sticky_definition_tests >"$OUT/app-inspection.log" 2>&1
 report app-inspection $?
 limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-ui/Cargo.toml" --features native-host,inspection "${TARGET[@]}" --no-fail-fast >"$OUT/ui.log" 2>&1
@@ -50,6 +45,8 @@ for crate in editor syntax; do
 done
 limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-terminal/Cargo.toml" --workspace "${TARGET[@]}" --no-fail-fast >"$OUT/terminal.log" 2>&1
 report terminal $?
+limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-native-retained/Cargo.toml" --workspace "${TARGET[@]}" --no-fail-fast >"$OUT/retained.log" 2>&1
+report retained $?
 limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/Cargo.toml" -p taide-infra -p taide-model -p taide-file -p taide-git "${TARGET[@]}" --no-fail-fast >"$OUT/shared.log" 2>&1
 report shared $?
 cargo check --quiet --manifest-path "$ROOT/native/taide-remote-web/Cargo.toml" --target wasm32-unknown-unknown --lib --features web-entry "${TARGET[@]}" >"$OUT/remote-web.log" 2>&1
