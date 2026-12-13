@@ -1,0 +1,64 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "559ef651",
+    "date": "2026-12-13",
+    "lanes": [
+        "fix-desktop",
+        "rw-fix-protocol"
+    ],
+    "lane": {
+        "key": "fix-desktop",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop",
+        "docs": [
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "exceptions": "이 lane 은 .github/workflows 의 yml, scripts/package-native.ts, docs/utils 의 게이트·판정 script, src/ 아래 TS 검사 파일을 finding 을 고치는 범위에서 바꿉니다. TS 검사는 \"bun test <worktree 아래 검사 파일 절대 경로>\" 한 줄로 실행하고, worktree 에 node_modules 가 없어 실행할 수 없는 검사는 \"실행하지 않음\"으로 적습니다(메인이 병합 뒤 실행). yml 의 실제 실행 확인은 하지 않습니다.",
+        "note": "\n# 이 lane(fix-desktop)의 범위\n데스크톱 native 앱과 CI·release 쪽 결함입니다. native/taide-remote-web 은 바꾸지 않습니다. 같은 시간에 rw-fix-protocol lane 이 remote-web 을 고칩니다.\n묶음은 위에서부터 직렬로 합니다. 대상은 기능표 행이 아니라 finding id 이므로 실행 순서 2번의 \"기능표에서 대상 행\" 대신 묶음의 finding 전문 파일을 읽습니다.",
+        "bundles": [
+            {
+                "key": "perf",
+                "ids": [
+                    "followups-gateb4-1",
+                    "followups-gateb4-2",
+                    "followups-gateb4-3",
+                    "followups-gateb4-4",
+                    "followups-gateb4-5",
+                    "followups-gateb4-6",
+                    "followups-gateb4-7",
+                    "followups-gateb4-9",
+                    "followups-gateb4-10",
+                    "followups-gateb4-11",
+                    "followups-gateb4-12",
+                    "test-quality-6"
+                ],
+                "brief": "성능 계측(gate-b4)과 followups-5 잔여. finding 12건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-perf.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-native-app/src/perf_latency.rs, application.rs 의 scroll_frame 구간, application-perf-local-tests.rs, application-commands-tests.rs, application-file-loading-tests.rs, editor-completion-emmet-consumer-tests.rs, domains/explorer_search.rs 의 perf span 과 forget 구간, terminal_surface.rs 의 latency_visibility 구간, terminal_fonts.rs, docs/utils/2026-11-03-native-merge-gate.sh, docs/utils/2026-12-04-native-gate-b4-verdict.ts 와 검사, .github/workflows/ci.yml 과 release.yml, scripts/package-native.ts, src/shared/lib 의 perf gate 검사, docs/deployment.md\n메인 채택 결정:\n1. 판정 기준은 docs/acknowledge/2026-12-03-native-perf-gate-criteria.md 그대로입니다. 기준을 바꾸지 않고 계측이 그 기준대로 재게 고칩니다.\n2. 스크롤 표본은 위젯이 소비하기 전의 입력에서 시작 시각을 잡습니다. 어디서 잡을지는 egui 입력 흐름을 native/vendor 의 소스에서 확인해 정합니다.\n3. 부팅 구간 경계(followups-gateb4-2)는 Tauri 쪽 span 이 끝나는 지점을 src/ 와 src-tauri/ 에서 확인해 같은 의미의 지점으로 맞춥니다.\n4. 판정 script 는 결정 문서의 횟수(지연 3회, 중앙값 비교 7회)를 모두 씁니다. 검사에는 회차마다 다른 값을 넣어 통계 선택을 검증합니다.\n5. uncertain 2건(followups-gateb4-11, 12)은 원본 동작과 결정 문서로 판정합니다. 12번이 결정 문서의 기준 자체에 대한 문제로 확인되면 코드를 바꾸지 말고 needsUserDecision 에 적습니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- 고친 crate 의 cargo check --quiet --all-targets 와 관련 이름 필터 검사(앱 lib 는 -- --test-threads=2)\n- cargo clippy --quiet --manifest-path <worktree>/native/taide-native-app/Cargo.toml --all-targets --no-deps <공통 꼬리> -- -D warnings (앱을 고쳤을 때)\n- cargo fmt --manifest-path <고친 crate 의 Cargo.toml> -- --check\n- bash -n <고친 sh script> (문법 확인)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-fix-desktop-perf.md"
+            },
+            {
+                "key": "ci",
+                "ids": [
+                    "ci-release-1",
+                    "ci-release-2",
+                    "ci-release-3",
+                    "ci-release-4",
+                    "ci-release-6",
+                    "ci-release-7",
+                    "ci-release-8",
+                    "ci-release-9",
+                    "ci-release-11",
+                    "ci-release-12",
+                    "ci-release-13",
+                    "ci-release-14",
+                    "test-quality-7",
+                    "test-quality-8",
+                    "test-quality-17",
+                    "moved-code-4",
+                    "moved-code-5"
+                ],
+                "brief": "게이트 재시도, 약해진 검사, CI·release. finding 17건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-ci.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-native-app/src/perf_latency.rs, application.rs 의 scroll_frame 구간, application-perf-local-tests.rs, application-commands-tests.rs, application-file-loading-tests.rs, editor-completion-emmet-consumer-tests.rs, domains/explorer_search.rs 의 perf span 과 forget 구간, terminal_surface.rs 의 latency_visibility 구간, terminal_fonts.rs, docs/utils/2026-11-03-native-merge-gate.sh, docs/utils/2026-12-04-native-gate-b4-verdict.ts 와 검사, .github/workflows/ci.yml 과 release.yml, scripts/package-native.ts, src/shared/lib 의 perf gate 검사, docs/deployment.md\n메인 채택 결정:\n1. 게이트 script 와 CI 의 앱 검사 자동 재시도를 없앱니다. 프로젝트 규칙(docs/GUIDE.md 3.1절, 8.2절)은 흔들리는 검사를 재시도로 덮지 않습니다.\n2. CI 통과용으로 지운 단언(window reload 의 popup, 파일 로딩의 그려짐 기준)은 되살리고, CI 에서 실패하던 원인을 찾아 대기 조건을 단언할 상태 자체로 고칩니다. 원인을 이 lane 에서 재현하지 못하면 단언은 되살린 채 재현 조건과 관찰을 docs/bug/ 에 적고 unresolved 에 올립니다. 단언을 다시 지우지 않습니다.\n3. 게이트에 taide-native-retained 검사 단계를 더합니다. remote-web 의 clippy·fmt 단계(ci-release-10)는 원격 수정 lane 이 모두 끝난 뒤 rw-fix-closing lane 이 하므로 여기서 하지 않습니다.\n4. release.yml: 두 artifact 의 SHA256SUMS 가 서로 덮이지 않게 하고, 서명·공증 secret 은 필요한 step 의 env 로만 주고, 임시 keychain 과 p12 를 always() 단계에서 지웁니다. 태그 release 에서 서명 정보가 없으면 실패하게 합니다. 실제 실행 확인은 workflow_dispatch 가 필요하므로 QA 에 '실행하지 않음'으로 적고 메인이 처리합니다.\n5. LSMinimumSystemVersion 은 docs/acknowledge/2026-12-03-native-release-bundle.md 의 결정값을 정본으로 보고 코드와 문서를 그 값에 맞춥니다.\n6. docs/deployment.md 를 지금의 ci.yml·release.yml 에 맞게 고칩니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- 고친 crate 의 cargo check --quiet --all-targets 와 관련 이름 필터 검사(앱 lib 는 -- --test-threads=2)\n- cargo clippy --quiet --manifest-path <worktree>/native/taide-native-app/Cargo.toml --all-targets --no-deps <공통 꼬리> -- -D warnings (앱을 고쳤을 때)\n- cargo fmt --manifest-path <고친 crate 의 Cargo.toml> -- --check\n- bash -n <고친 sh script> (문법 확인)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ci.md"
+            }
+        ]
+    }
+}

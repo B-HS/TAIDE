@@ -1,0 +1,68 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "559ef651",
+    "date": "2026-12-13",
+    "lanes": [
+        "rw-fix-protocol",
+        "fix-desktop"
+    ],
+    "lane": {
+        "key": "rw-fix-protocol",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-fix-protocol",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-fix-protocol",
+        "docs": [
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "cargoRule": "Cargo.toml·Cargo.lock 은 바꾸지 않습니다. 새 의존이나 feature 가 꼭 필요하면 구현하지 말고 needsUserDecision 에 적습니다.",
+        "remoteWebRule": "native/taide-remote-web 의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 이 lane 은 그 crate 의 소스와 검사를 이 lane 의 finding 을 고치는 범위에서 바꿉니다. Cargo.toml 과 lockfile 은 바꾸지 않습니다.",
+        "reviewScopeRule": "Cargo 변경, 이 lane 의 finding 과 무관한 remote-web·UI crate 변경, 네트워크 사용",
+        "note": "\n# 이 lane(rw-fix-protocol)의 범위\n원격 클라이언트의 채널 계약과 서버 오류 응답 처리처럼 모든 영역이 함께 쓰는 기반을 고칩니다. 이 lane 이 병합된 뒤에 영역 lane(rw-fix-editor, rw-fix-explorer, rw-fix-terminal, rw-fix-shell, rw-fix-git, rw-fix-preview-entry)이 시작합니다. 영역 고유의 나머지 결함은 그 lane 의 몫이므로 여기서 넓히지 않습니다.\n묶음은 위에서부터 직렬로 합니다. 대상은 기능표 행이 아니라 finding id 이므로 실행 순서 2번의 \"기능표에서 대상 행\" 대신 묶음의 finding 전문 파일을 읽습니다.",
+        "bundles": [
+            {
+                "key": "channels",
+                "ids": [
+                    "base-protocol-1",
+                    "base-protocol-2",
+                    "base-protocol-3",
+                    "base-protocol-4",
+                    "base-protocol-8",
+                    "base-protocol-14",
+                    "editor-lsp-ai-1",
+                    "terminal-agent-1",
+                    "explorer-search-2",
+                    "explorer-search-5",
+                    "explorer-search-20",
+                    "test-quality-1",
+                    "test-quality-15"
+                ],
+                "brief": "채널 계약: 검색·LSP·터미널이 진입점에서 동작하게. finding 13건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-protocol-channels.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/browser-shell.rs, channels.rs, browser-workbench.rs, browser.rs, 그리고 채널·오류 응답 배선에 필요한 범위의 browser-editor.rs, explorer-ui.rs, remote-surfaces.rs, remote-domains/*.rs, 관련 검사 파일\n메인 채택 결정:\n1. 검색 채널은 B2 채널 레지스트리(Channels, BrowserShell::open_channel)로 구독하고 ExplorerUi 의 자체 채널 id 공간(next_channel)을 없앱니다. 이유: 서버 frame 은 BrowserShell::poll 에서 Channels::dispatch 로만 전달되고, id 공간이 둘이면 PTY·LSP 구독과 겹칩니다.\n2. LSP 채널 payload 는 서버가 실제로 보내는 형태를 native/taide-native-app/src/remote-lsp.rs 와 원본 src/entities/lsp/lsp-session-registry.ts 의 JSON.parse 위치에서 먼저 확인하고 그 형태 그대로 받습니다.\n3. 새 터미널은 원본 TS 가 spawn 뒤에 하는 순서를 src/ 에서 확인해 같은 순서로 맞춥니다. 서버 쪽 동작은 native/taide-native-app/src/remote-terminal.rs 와 crates/taide-runtime/src/terminal_actions.rs 입니다.\n4. 검색 완료(Panel.finish)와 취소(search_cancel)는 search_run 요청의 응답과 채널 End 를 원본과 같은 시점에 반영합니다.\n5. 채널 대기 맵의 상한은 서버가 보장하는 순서 범위를 서버 코드에서 확인해 정하고 근거를 QA 에 적습니다. 상한을 넘는 frame 의 처리(채널 닫기와 오류 표시)는 원본에 대응하는 동작이 있으면 그것을 따릅니다.\n6. 새 검사는 BrowserShell::poll 을 지나는 경로로 frame 을 넣습니다. 기존 lsp-d4·터미널 검사의 fake 입력은 서버 형태로 바꿉니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-channels.md"
+            },
+            {
+                "key": "errors",
+                "ids": [
+                    "base-protocol-5",
+                    "base-protocol-6",
+                    "base-protocol-7",
+                    "base-protocol-9",
+                    "base-protocol-10",
+                    "base-protocol-11",
+                    "base-protocol-12",
+                    "base-protocol-13",
+                    "base-protocol-15",
+                    "shell-1",
+                    "shell-5",
+                    "shell-7",
+                    "shell-8",
+                    "shell-9",
+                    "git-1",
+                    "git-2",
+                    "explorer-search-9",
+                    "test-quality-13"
+                ],
+                "brief": "서버 오류 응답 처리와 잘못된 명령 인자. finding 18건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-protocol-errors.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/browser-shell.rs, channels.rs, browser-workbench.rs, browser.rs, 그리고 채널·오류 응답 배선에 필요한 범위의 browser-editor.rs, explorer-ui.rs, remote-surfaces.rs, remote-domains/*.rs, 관련 검사 파일\n메인 채택 결정:\n1. 서버 오류 응답은 원본 TS 에서 invoke 가 reject 되고 호출부가 처리합니다. 명령군별 원본 처리(오류 toast, 무시, 상태 되돌림)를 src/ 에서 확인해 같게 만들고, 그 표를 QA 에 적습니다. 구현은 응답 오류를 요청 종류로 분기하는 공통 경로 하나로 하고 명령마다 복사하지 않습니다.\n2. OpenWelcome 의 kind 는 서버 TabKind 의 직렬화 형태(crates/taide-model/src/layout.rs)를 따릅니다. 24개 변형 표 검사는 인자가 서버 DTO 로 역직렬화되는지로 검증하게 바꿉니다.\n3. RevertHead 가 보낼 명령은 원본 TS 의 같은 동작에서 확인합니다.\n4. invoke 전송 실패를 let _ 로 버리는 곳은 상태를 먼저 진행하지 않게 순서를 바꾸거나 실패 때 되돌립니다.\n5. 매 프레임 ShellSnapshot 복제(base-protocol-15)는 동작을 바꾸지 않는 범위에서 복제를 줄입니다. 구조를 크게 바꿔야 하면 deferred 로 두고 측정 방법을 QA 에 적습니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-errors.md"
+            }
+        ]
+    }
+}
