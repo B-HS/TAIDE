@@ -1,0 +1,60 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "b9744689",
+    "date": "2026-12-13",
+    "lanes": [
+        "rw-fix-explorer",
+        "rw-fix-editor",
+        "rw-fix-terminal",
+        "fix-desktop-ui"
+    ],
+    "lane": {
+        "key": "rw-fix-explorer",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-fix-explorer",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-fix-explorer",
+        "docs": [
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "cargoRule": "Cargo.toml·Cargo.lock 은 바꾸지 않습니다. 새 의존이나 feature 가 꼭 필요하면 구현하지 말고 needsUserDecision 에 적습니다.",
+        "remoteWebRule": "native/taide-remote-web 의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 이 lane 은 그 crate 의 소스와 검사를 이 lane 의 finding 을 고치는 범위에서 바꿉니다. Cargo.toml 과 lockfile 은 바꾸지 않습니다.",
+        "reviewScopeRule": "Cargo 변경, 이 lane 의 finding 과 무관한 remote-web·UI crate 변경, 네트워크 사용",
+        "note": "\n# 이 lane(rw-fix-explorer)의 범위\n원격 탐색기와 파일 조작, 검색 패널, 심볼 결함입니다. 검색 채널 구독과 완료·취소, 파일 조작 오류 응답 표시는 rw-fix-protocol 이 이미 고쳤으므로 그 위에서 작업합니다. browser-editor.rs 는 rw-fix-editor lane 이 고치고 있으므로 꼭 필요한 호출 한두 줄 외에는 바꾸지 않습니다.\n묶음은 위에서부터 직렬로 합니다. 대상은 기능표 행이 아니라 finding id 이므로 실행 순서 2번의 \"기능표에서 대상 행\" 대신 묶음의 finding 전문 파일을 읽습니다.",
+        "bundles": [
+            {
+                "key": "tree",
+                "ids": [
+                    "explorer-search-1",
+                    "explorer-search-3",
+                    "explorer-search-4",
+                    "explorer-search-8",
+                    "explorer-search-10",
+                    "explorer-search-11",
+                    "explorer-search-12",
+                    "explorer-search-13",
+                    "explorer-search-14",
+                    "explorer-search-15",
+                    "explorer-search-17",
+                    "test-quality-2",
+                    "test-quality-10"
+                ],
+                "brief": "원격 탐색기 트리와 파일 조작. finding 13건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-explorer-tree.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/explorer-ui.rs, remote-surfaces.rs 의 탐색기·검색 구간, remote-domains/explorer_search.rs, tests/explorer-ui.rs, tests/files.rs, native/taide-native-ui/src/explorer.rs, explorer-toolbar.rs, search-panel.rs, symbol-*.rs, native/taide-native-app/src 의 고아 검사 파일(search-panel-tests.rs, search-results-tests.rs, file-group-header-tests.rs)과 symbol 모듈 사본\n메인 채택 결정:\n1. 기준은 데스크톱 native 앱의 탐색기 배선(native/taide-native-app/src/domains/explorer_search.rs)입니다. 같은 UI 위젯(native/taide-native-ui/src/explorer.rs)이 요구하는 완료 신호(create_finished, rename_finished, toggle_finished)와 root·title 설정을 데스크톱과 같은 시점에 줍니다.\n2. 원격에서 지원하지 않는 컨텍스트 메뉴 항목은 원본 TS 가 원격에서 어떻게 하는지(숨김, 비활성, 동작) 사양 1.5절과 src/ 에서 확인해 같게 합니다. 보이는데 아무 일도 하지 않는 상태로 두지 않습니다.\n3. fs:changed 처리와 재연결 뒤 재조회는 화면을 비우지 않고 갱신합니다.\n4. rw-fix-protocol 이 넘긴 것(explorer-search-9 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-errors.md): 만들기·이름 변경이 서버에서 거부되면 원본은 draft 입력 안에 오류를 보입니다. toast 는 이미 고쳤으므로, create_finished·rename_finished 연결(explorer-search-3)과 함께 draft 의 오류 표시를 맞춥니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-explorer-tree.md"
+            },
+            {
+                "key": "search",
+                "ids": [
+                    "explorer-search-6",
+                    "explorer-search-7",
+                    "explorer-search-16",
+                    "explorer-search-18",
+                    "explorer-search-19",
+                    "explorer-search-21",
+                    "moved-code-3",
+                    "moved-code-6"
+                ],
+                "brief": "원격 검색 패널과 심볼, 고아 검사 파일. finding 8건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-explorer-search.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/explorer-ui.rs, remote-surfaces.rs 의 탐색기·검색 구간, remote-domains/explorer_search.rs, tests/explorer-ui.rs, tests/files.rs, native/taide-native-ui/src/explorer.rs, explorer-toolbar.rs, search-panel.rs, symbol-*.rs, native/taide-native-app/src 의 고아 검사 파일(search-panel-tests.rs, search-results-tests.rs, file-group-header-tests.rs)과 symbol 모듈 사본\n메인 채택 결정:\n1. 검색 결과 열기는 데스크톱과 같이 매치 위치(line, column)로 이동하고 preview 로 엽니다.\n2. 앱에 남은 고아 검사 파일 3개와 symbol 모듈 사본은 UI crate 로 옮긴 쪽이 정본입니다. 앱 사본이 UI 쪽 검사와 같은 내용이면 지우고, 앱에만 있는 검사는 UI crate 로 옮겨 실행되게 합니다. 지우기 전에 양쪽 #[test] 이름 목록을 비교해 QA 에 적습니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-explorer-search.md"
+            }
+        ]
+    }
+}

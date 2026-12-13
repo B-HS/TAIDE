@@ -1,0 +1,63 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "b9744689",
+    "date": "2026-12-13",
+    "lanes": [
+        "rw-fix-terminal",
+        "rw-fix-editor",
+        "rw-fix-explorer",
+        "fix-desktop-ui"
+    ],
+    "lane": {
+        "key": "rw-fix-terminal",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-fix-terminal",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-fix-terminal",
+        "docs": [
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "cargoRule": "Cargo.toml·Cargo.lock 은 바꾸지 않습니다. 새 의존이나 feature 가 꼭 필요하면 구현하지 말고 needsUserDecision 에 적습니다.",
+        "remoteWebRule": "native/taide-remote-web 의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 이 lane 은 그 crate 의 소스와 검사를 이 lane 의 finding 을 고치는 범위에서 바꿉니다. Cargo.toml 과 lockfile 은 바꾸지 않습니다.",
+        "reviewScopeRule": "Cargo 변경, 이 lane 의 finding 과 무관한 remote-web·UI crate 변경, 네트워크 사용",
+        "note": "\n# 이 lane(rw-fix-terminal)의 범위\n원격 터미널의 입력·표시·세션 수명과 에이전트·IDE 흐름 결함입니다. 새 터미널의 spawn 뒤 attach 는 rw-fix-protocol 이 이미 고쳤습니다. UI crate 의 terminal_surface.rs 는 데스크톱도 쓰므로 데스크톱 터미널 검사 통과 수를 고치기 전후로 기록합니다.\n묶음은 위에서부터 직렬로 합니다. 대상은 기능표 행이 아니라 finding id 이므로 실행 순서 2번의 \"기능표에서 대상 행\" 대신 묶음의 finding 전문 파일을 읽습니다.",
+        "bundles": [
+            {
+                "key": "input",
+                "ids": [
+                    "terminal-agent-2",
+                    "terminal-agent-3",
+                    "terminal-agent-6",
+                    "terminal-agent-8",
+                    "terminal-agent-16",
+                    "moved-code-1",
+                    "moved-code-2"
+                ],
+                "brief": "원격 터미널 입력과 표시. finding 7건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-terminal-input.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/remote-domains/terminal_agent.rs, native/taide-native-ui/src/terminal_surface.rs, intents/terminal_agent.rs\n메인 채택 결정:\n1. 기준은 데스크톱 native 앱의 터미널 입력 처리(native/taide-native-app/src/terminal_surface.rs)와 원본 xterm 동작입니다. Ctrl 조합, Escape, Tab, 방향키, IME 조합 입력이 PTY 로 가는 조건을 데스크톱과 같게 맞춥니다.\n2. moved-code-2(IME Commit)는 uncertain 입니다. egui 의 웹 입력 이벤트를 native/vendor 소스에서 확인해 판정합니다. 브라우저에서만 확인되는 부분은 실기 항목으로 적습니다.\n3. 넓은 문자 표시는 데스크톱 그리기와 같은 결과가 나오게 합니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-terminal-input.md"
+            },
+            {
+                "key": "session",
+                "ids": [
+                    "terminal-agent-4",
+                    "terminal-agent-5",
+                    "terminal-agent-7",
+                    "terminal-agent-9",
+                    "terminal-agent-10",
+                    "terminal-agent-11",
+                    "terminal-agent-15",
+                    "terminal-agent-17"
+                ],
+                "brief": "원격 터미널 세션 수명. finding 8건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-terminal-session.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/remote-domains/terminal_agent.rs, native/taide-native-ui/src/terminal_surface.rs, intents/terminal_agent.rs\n메인 채택 결정:\n1. 원본 TS 터미널의 수명(attach replay, resize 시점, 재연결, 실패·종료 화면과 재시작)을 src/ 에서 확인해 같게 맞춥니다.\n2. 큰 조각은 에뮬레이터가 받는 한도에 맞게 나눠 넣습니다. 한도는 에뮬레이터 crate 의 상수를 씁니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-terminal-session.md"
+            },
+            {
+                "key": "agent",
+                "ids": [
+                    "terminal-agent-12",
+                    "terminal-agent-13",
+                    "terminal-agent-14"
+                ],
+                "brief": "원격 에이전트와 IDE 흐름. finding 3건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-terminal-agent.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/remote-domains/terminal_agent.rs, native/taide-native-ui/src/terminal_surface.rs, intents/terminal_agent.rs\n메인 채택 결정:\n1. IDE save·diff·close-tab 처리는 원본 TS 의 원격 경로와 데스크톱 구현을 확인해 같게 맞춥니다. 저장만 하고 읽지 않는 상태는 화면에 연결하거나, 원본이 원격에서 쓰지 않는 것이면 지웁니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-terminal-agent.md"
+            }
+        ]
+    }
+}

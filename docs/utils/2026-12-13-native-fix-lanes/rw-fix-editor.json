@@ -1,0 +1,85 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "b9744689",
+    "date": "2026-12-13",
+    "lanes": [
+        "rw-fix-editor",
+        "rw-fix-explorer",
+        "rw-fix-terminal",
+        "fix-desktop-ui"
+    ],
+    "lane": {
+        "key": "rw-fix-editor",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-fix-editor",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-fix-editor",
+        "docs": [
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "cargoRule": "Cargo.toml·Cargo.lock 은 바꾸지 않습니다. 새 의존이나 feature 가 꼭 필요하면 구현하지 말고 needsUserDecision 에 적습니다.",
+        "remoteWebRule": "native/taide-remote-web 의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 이 lane 은 그 crate 의 소스와 검사를 이 lane 의 finding 을 고치는 범위에서 바꿉니다. Cargo.toml 과 lockfile 은 바꾸지 않습니다.",
+        "reviewScopeRule": "Cargo 변경, 이 lane 의 finding 과 무관한 remote-web·UI crate 변경, 네트워크 사용",
+        "note": "\n# 이 lane(rw-fix-editor)의 범위\n원격 편집기의 LSP, AI 인라인, 기본 편집·저장·untitled·view state 결함입니다. 채널 계약과 오류 응답 공통 경로는 rw-fix-protocol 이 이미 고쳤으므로 그 위에서 작업합니다.\n묶음은 위에서부터 직렬로 합니다. 대상은 기능표 행이 아니라 finding id 이므로 실행 순서 2번의 \"기능표에서 대상 행\" 대신 묶음의 finding 전문 파일을 읽습니다.",
+        "bundles": [
+            {
+                "key": "lsp",
+                "ids": [
+                    "editor-lsp-ai-3",
+                    "editor-lsp-ai-4",
+                    "editor-lsp-ai-5",
+                    "editor-lsp-ai-8",
+                    "editor-lsp-ai-12",
+                    "editor-lsp-ai-14",
+                    "editor-lsp-ai-17",
+                    "editor-lsp-ai-18",
+                    "editor-lsp-ai-19",
+                    "editor-lsp-ai-20",
+                    "test-quality-9"
+                ],
+                "brief": "원격 LSP. finding 11건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-editor-lsp.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/browser-editor.rs, remote-domains/editor.rs, files.rs, mirror-writes.rs, mirrors.rs, tests/lsp-d4.rs, ai-d5.rs, untitled-d2.rs, syntax-d3.rs, native/taide-native-ui/src/presentation.rs, editor_surface.rs, native/taide-native-editor/src/find.rs\n메인 채택 결정:\n1. 기준은 데스크톱 native 앱의 LSP 구현(native/taide-native-app/src 의 lsp 모듈)과 원본 TS(src/shared/lib/lsp, src/entities/lsp)입니다. 서버 ID 와 설치 여부 확인, didChange 와 완성 요청의 순서, 위치 변환(UTF-16), URI 인코딩, 서버가 보낸 요청에 대한 응답을 그 구현과 같게 맞춥니다.\n2. 검사는 한글·이모지가 든 문서와 0 이 아닌 커서로 UTF-16 변환을 검증하고, 서버 형태의 채널 입력을 진입 경로로 넣습니다.\n3. rw-fix-protocol 이 넘긴 것(test-quality-13 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-errors.md): LSP 완성·정의 요청의 대기 상태와 initialized 알림이 전송 실패 때 되감기지 않고, remote-domains/editor.rs 에 let _ = 로 결과를 버리는 곳이 두 군데 남았습니다. 원본이 같은 실패를 어떻게 다루는지 확인해 같게 맞추고 근거를 QA 에 적습니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-editor-lsp.md"
+            },
+            {
+                "key": "ai",
+                "ids": [
+                    "editor-lsp-ai-2",
+                    "editor-lsp-ai-6",
+                    "editor-lsp-ai-7",
+                    "editor-lsp-ai-9",
+                    "editor-lsp-ai-10",
+                    "editor-lsp-ai-11",
+                    "editor-lsp-ai-13",
+                    "editor-lsp-ai-15",
+                    "editor-lsp-ai-16",
+                    "test-quality-3",
+                    "test-quality-4"
+                ],
+                "brief": "원격 AI 인라인 완성과 인라인 편집. finding 11건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-editor-ai.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/browser-editor.rs, remote-domains/editor.rs, files.rs, mirror-writes.rs, mirrors.rs, tests/lsp-d4.rs, ai-d5.rs, untitled-d2.rs, syntax-d3.rs, native/taide-native-ui/src/presentation.rs, editor_surface.rs, native/taide-native-editor/src/find.rs\n메인 채택 결정:\n1. 기준은 데스크톱 native 앱의 AI 인라인 구현(native/taide-native-app/src 의 editor-ai 모듈)과 원본 TS 입니다. 상태는 편집기 view 마다 따로 두고, 진행 중 요청과 디바운스의 관계, 늦은 응답 거절, Escape 소비 조건, 단축키의 플랫폼 판정을 그 구현과 같게 맞춥니다.\n2. 시간은 주입한 시계로 검사합니다. 300ms 디바운스와 revision 거절, Tab·Escape 를 실제 상태 기계로 구동하는 검사를 씁니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-editor-ai.md"
+            },
+            {
+                "key": "core",
+                "ids": [
+                    "editor-core-1",
+                    "editor-core-2",
+                    "editor-core-3",
+                    "editor-core-4",
+                    "editor-core-5",
+                    "editor-core-6",
+                    "editor-core-7",
+                    "editor-core-8",
+                    "editor-core-9",
+                    "editor-core-10",
+                    "editor-core-11",
+                    "editor-core-12",
+                    "editor-core-13",
+                    "clippy-native-1",
+                    "moved-code-7",
+                    "moved-code-8",
+                    "test-quality-5",
+                    "test-quality-12"
+                ],
+                "brief": "원격 편집기 기본: untitled, 저장, dirty, view state, 접기, 토큰, 죽은 분기. finding 18건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-editor-core.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/browser-editor.rs, remote-domains/editor.rs, files.rs, mirror-writes.rs, mirrors.rs, tests/lsp-d4.rs, ai-d5.rs, untitled-d2.rs, syntax-d3.rs, native/taide-native-ui/src/presentation.rs, editor_surface.rs, native/taide-native-editor/src/find.rs\n메인 채택 결정:\n1. 파일 저장은 원본 TS 의 원격 저장 경로(어떤 명령을 어떤 인자로 보내고 실패를 어떻게 보이는지)를 src/ 에서 확인해 연결합니다.\n2. view state 형식은 데스크톱과 원본 Monaco 형식(docs/quality-assurance/2026-12-03-native-gate-b7-data-compat.md)과 서로 읽을 수 있어야 합니다.\n3. cfg(any()) 로 남긴 죽은 분기는 지웁니다. wasm 경로에 필요한 동작이 그 안에 있었다면 살아 있는 코드로 옮기고 검사를 붙입니다.\n4. wasm32 에서 찾기 제한 시간이 동작하도록 시계를 주입 경로로 연결합니다. 데스크톱의 찾기 동작은 바꾸지 않습니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-rw-fix-editor-core.md"
+            }
+        ]
+    }
+}
