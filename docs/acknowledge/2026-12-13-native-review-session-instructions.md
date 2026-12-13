@@ -23,4 +23,10 @@
 | "성능 게이트의 스크롤 기준(p95 16.7ms): … 프레임 작업 시간으로 바꾸는 안을 추천합니다. 다른 안은 측정 화면을 120Hz로 고정하거나, 놓친 프레임 비율로 판정하는 것입니다." | "1 추천방향으로": scroll frame 지표를 프레임 작업 시간으로 바꾸고 기준 16.7ms는 유지(`docs/acknowledge/2026-12-03-native-perf-gate-criteria.md` 2번 갱신 줄) |
 | "`release.yml`의 native 서명·공증 job: … 지금처럼 태그 release에 포함해 둘지, 실기 뒤로 미룰지" | "2. release 포함해서 돌아": native job을 태그 release에 그대로 둠(`docs/acknowledge/2026-12-03-native-release-bundle.md` 갱신 줄) |
 
+## 3. 중단 지시 (2026-12-13 19:50경)
+
+> "이번회차 돌아가는거만 끝나면 멈추고 clear후 다음세션용으로 쓸 프롬프트 적어놔"
+
+적용: 그 시점에 실행 중이던 lane 4개(`rw-fix-editor`, `rw-fix-explorer`, `rw-fix-terminal`, `fix-desktop-2`)까지만 끝내고(검수, 병합, 게이트, 푸시, 회수) 3차·4차 lane은 시작하지 않습니다. 멈추기 전에 `docs/HANDOFF.md`를 지금 상태로 다시 쓰고, 새 세션에 그대로 붙여 넣을 프롬프트를 `docs/handoff/native-completion/90-new-session-prompt.md`에 적습니다.
+
 자동 실기에 대한 답(표의 둘째 행)은 2026-12-01 결정 "실기는 사용자가 직접, 에이전트는 GUI를 띄우지 않음"(`docs/acknowledge/2026-12-01-native-user-decisions.md`)을 이번 세션의 자동 실기 범위에서 바꿉니다. `--data-dir` 없이 실행하지 않는 규칙은 그대로입니다.
