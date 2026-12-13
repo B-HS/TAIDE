@@ -70,7 +70,7 @@ impl CanvasContents for Contents {
         let Some(colors) = presentation.shell_colors().and_then(Result::ok) else {
             return None;
         };
-        let Some(snapshot) = editor.workbench().snapshot().cloned() else {
+        let Some(snapshot) = editor.workbench().shared_snapshot() else {
             return None;
         };
         let locale = presentation.locale().cloned();
@@ -98,7 +98,7 @@ impl CanvasContents for Contents {
     }
 
     fn raw_input(&mut self, context: &Context, input: &mut RawInput, editor: &mut BrowserEditor) {
-        let Some(snapshot) = editor.workbench().snapshot().cloned() else {
+        let Some(snapshot) = editor.workbench().shared_snapshot() else {
             return;
         };
         let locale = editor.workbench().presentation().locale().cloned();

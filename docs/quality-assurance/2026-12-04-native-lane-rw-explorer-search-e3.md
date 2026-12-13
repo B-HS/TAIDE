@@ -46,6 +46,7 @@
 - **partial 판정**: UI 이동·원격 view 전환·E3C 검색 실행은 연결됐지만 퀵 오픈과 보조 검색·Outline 인덱스가 남아 E3를 complete로 두지 않습니다.
 - remote Search view는 E3C에서 UI `search_panel::Panel`을 그리고 `search_run` 채널(`__CHANNEL__:<id>`) 결과를 `search_stream::Streams`에 넣습니다. 취소·바꾸기·검색 에디터·결과 열기를 요청으로 보냅니다.
 - `search_run` 스트림: 세션/generation별 `Streams` 버퍼와 채널 id→session/generation 매핑을 `ExplorerUi`에 두었습니다. 채널 종료·끊김 시 정리합니다.
+- 갱신(2026-12-13): 47-48행과 9·28행의 채널·취소 주장은 3b5fdeef 시점에는 참이 아니었습니다(검색이 자체 id를 써서 `BrowserShell::poll`에서 frame이 버려짐, 응답 미추적, `search_cancel` 생성 지점 없음). rw-fix-protocol channels가 고쳤고 근거는 `tests/explorer-ui.rs`의 새 검사 8건입니다(QA `2026-12-13-native-lane-rw-fix-protocol-channels.md`). `search_replace` 응답 처리는 여전히 없습니다(explorer-search-6).
 - 바꾸기(`search_replace`)와 취소(`search_cancel`)의 remote 명령·확인 대화상자·결과 후 tree/file 갱신이 없습니다.
 - `search_list_files` 퀵 오픈과 C4 명령 팔레트(Files 그룹) 연결이 없습니다.
 - E3C의 새 host 검사(검색 요청 인자·채널 결과→목록·취소·퀵 오픈)를 추가하지 못했습니다. 현재 remote host 64는 E3A/E3B 기준입니다.

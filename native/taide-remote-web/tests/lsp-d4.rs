@@ -14,6 +14,8 @@ use taide_native_ui::editor_locations::Provider as _;
 use taide_remote_web::channels::Channels;
 use taide_remote_web::remote_editor::{LspState, RemoteLocations, completion_model};
 use taide_remote_web::shell::Call;
+use taide_remote_wire::client::{Client, Delivery};
+use taide_remote_wire::protocol::{channel_end_frame, channel_json_frame};
 
 const ROOT: &str = "/synthetic/root";
 const PATH: &str = "/synthetic/root/file.ts";
@@ -61,7 +63,7 @@ fn store() -> (EditorStore, ViewId) {
     (store, view)
 }
 
-fn started() -> (LspState, String) {
+fn started() -> (LspState, String, Channels) {
     let mut channels = Channels::new();
     let subscription = channels.open().unwrap();
     let mut lsp = LspState::default();
@@ -76,10 +78,44 @@ fn started() -> (LspState, String) {
     let initialize = lsp.spawned(&key, SESSION.into());
     assert_eq!(initialize.len(), 1);
     assert_eq!(message(&initialize[0])["method"], "initialize");
-    let initialized = lsp.message(&key, &json!({"jsonrpc":"2.0","id":1,"result":{}}));
+    let initialized = reply(
+        &mut lsp,
+        &key,
+        &mut channels,
+        0,
+        json!({"jsonrpc":"2.0","id":1,"result":{}}),
+    );
     assert_eq!(initialized.len(), 1);
     assert_eq!(message(&initialized[0])["method"], "initialized");
-    (lsp, key)
+    (lsp, key, channels)
+}
+
+fn decoded(frame: &str) -> Delivery {
+    let mut client = Client::new();
+    let connection = client.connection();
+    client.opened(connection).unwrap();
+    client.text(connection, frame).unwrap()
+}
+
+fn server_lsp_frame(channel: u32, index: u32, body: &Value) -> Delivery {
+    let stdout_message = body.to_string();
+    let channel_body = serde_json::to_string(&stdout_message).unwrap();
+    let message = serde_json::from_str(&channel_body).unwrap_or(Value::Null);
+    decoded(&channel_json_frame(channel, index, message))
+}
+
+fn reply(
+    lsp: &mut LspState,
+    key: &str,
+    channels: &mut Channels,
+    index: u32,
+    body: Value,
+) -> Vec<Call> {
+    let channel = lsp.channel(key).unwrap();
+    assert!(channels.dispatch(server_lsp_frame(channel.get(), index, &body)));
+    let flush = lsp.flush_channels(channels);
+    assert!(flush.ended.is_empty());
+    flush.calls
 }
 
 fn message(call: &Call) -> Value {
@@ -88,7 +124,7 @@ fn message(call: &Call) -> Value {
 
 #[test]
 fn didchange는_편집마다_version을_올리고_전체_본문을_보낸다() {
-    let (mut lsp, key) = started();
+    let (mut lsp, key, _channels) = started();
     let (mut store, view) = store();
     let snapshot = store
         .documents()
@@ -134,8 +170,39 @@ fn didchange는_편집마다_version을_올리고_전체_본문을_보낸다() {
 }
 
 #[test]
+fn 보내지_못한_didopen과_didchange는_되감아_다음_프레임에_다시_보낸다() {
+    let (mut lsp, key, _channels) = started();
+    let (mut store, view) = store();
+    let document = store.views().get(view).unwrap().document;
+    let snapshot = store.documents().snapshot(document).unwrap();
+
+    let previous = lsp.sent_revision(&key, document);
+    assert_eq!(previous, None);
+    let open = lsp.open_document(&key, &snapshot).unwrap();
+    lsp.unsent(&key, document, previous);
+    let reopened = lsp.open_document(&key, &snapshot).unwrap();
+    assert_eq!(message(&reopened), message(&open));
+
+    replace_selections(&mut store, view, "const b = 2\n", None).unwrap();
+    let changed = store.documents().snapshot(document).unwrap();
+    let previous = lsp.sent_revision(&key, document);
+    assert_eq!(previous, Some(snapshot.revision));
+    let lost = message(&lsp.change_document(&key, &changed).unwrap());
+    assert_eq!(lost["params"]["textDocument"]["version"], 2);
+    lsp.unsent(&key, document, previous);
+    let resent = message(&lsp.change_document(&key, &changed).unwrap());
+    assert_eq!(resent["method"], "textDocument/didChange");
+    assert_eq!(resent["params"]["textDocument"]["version"], 3);
+    assert_eq!(
+        resent["params"]["contentChanges"][0],
+        json!({"text": changed.rope.to_string()})
+    );
+    assert!(lsp.change_document(&key, &changed).is_none());
+}
+
+#[test]
 fn didclose는_uri만_담고_닫은_뒤에는_변경을_보내지_않는다() {
-    let (mut lsp, key) = started();
+    let (mut lsp, key, _channels) = started();
     let (store, view) = store();
     let document = store.views().get(view).unwrap().document;
     let snapshot = store.documents().snapshot(document).unwrap();
@@ -158,7 +225,7 @@ fn didclose는_uri만_담고_닫은_뒤에는_변경을_보내지_않는다() {
 
 #[test]
 fn 마지막_탭_정리는_lsp_stop을_원본_인자로_보낸다() {
-    let (mut lsp, key) = started();
+    let (mut lsp, key, _channels) = started();
     let calls = lsp.stop_session(&key);
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].command, "lsp_stop");
@@ -173,7 +240,7 @@ fn 마지막_탭_정리는_lsp_stop을_원본_인자로_보낸다() {
 
 #[test]
 fn 연결_종료_정리는_모든_세션의_lsp_stop을_모은다() {
-    let (mut lsp, first) = started();
+    let (mut lsp, first, _channels) = started();
     let mut channels = Channels::new();
     let subscription = channels.open().unwrap();
     let second = lsp.begin(
@@ -197,14 +264,14 @@ fn 연결_종료_정리는_모든_세션의_lsp_stop을_모은다() {
 
 #[test]
 fn lsp_세션_키는_프로젝트와_서버를_구분한다() {
-    let (lsp, key) = started();
+    let (lsp, key, _channels) = started();
     assert_eq!(key, "prj-d4a/vtsls");
     assert_eq!(lsp.keys().len(), 1);
 }
 
 #[test]
 fn 정의_요청은_현재_문서_uri와_커서_position을_보낸다() {
-    let (mut lsp, key) = started();
+    let (mut lsp, key, _channels) = started();
     let (store, view) = store();
     let document = store.views().get(view).unwrap().document;
     let snapshot = store.documents().snapshot(document).unwrap();
@@ -232,7 +299,7 @@ fn 정의_요청은_현재_문서_uri와_커서_position을_보낸다() {
 
 #[test]
 fn location_배열_응답은_locations_모델로_변환된다() {
-    let (mut lsp, key) = started();
+    let (mut lsp, key, mut channels) = started();
     let (store, view) = store();
     let document = store.views().get(view).unwrap().document;
     let snapshot = store.documents().snapshot(document).unwrap();
@@ -243,9 +310,12 @@ fn location_배열_응답은_locations_모델로_변환된다() {
         .unwrap();
     handle.request_at(&store, view, 0, Mode::GoTo).unwrap();
     let id = message(&calls.borrow()[0])["id"].as_i64().unwrap();
-    assert!(lsp.message(
+    assert!(reply(
+        &mut lsp,
         &key,
-        &json!({
+        &mut channels,
+        1,
+        json!({
             "jsonrpc": "2.0",
             "id": id,
             "result": [
@@ -271,7 +341,7 @@ fn location_배열_응답은_locations_모델로_변환된다() {
 
 #[test]
 fn 늦은_revision과_이동한_커서의_정의_응답은_거절된다() {
-    let (mut lsp, key) = started();
+    let (mut lsp, key, mut channels) = started();
     let (mut store, view) = store();
     let document = store.views().get(view).unwrap().document;
     let snapshot = store.documents().snapshot(document).unwrap();
@@ -297,9 +367,12 @@ fn 늦은_revision과_이동한_커서의_정의_응답은_거절된다() {
             current.folds.clone(),
         )
         .unwrap();
-    lsp.message(
+    reply(
+        &mut lsp,
         &key,
-        &json!({
+        &mut channels,
+        1,
+        json!({
             "jsonrpc": "2.0",
             "id": id,
             "result": {"uri": "file:///synthetic/root/a.ts", "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}}
@@ -309,9 +382,12 @@ fn 늦은_revision과_이동한_커서의_정의_응답은_거절된다() {
 
     handle.request_at(&store, view, 0, Mode::GoTo).unwrap();
     let id = message(&calls.borrow()[1])["id"].as_i64().unwrap();
-    lsp.message(
+    reply(
+        &mut lsp,
         &key,
-        &json!({
+        &mut channels,
+        2,
+        json!({
             "jsonrpc": "2.0",
             "id": id,
             "result": [
@@ -342,7 +418,7 @@ fn 늦은_revision과_이동한_커서의_정의_응답은_거절된다() {
 
 #[test]
 fn completion_요청은_uri_position_context를_보낸다() {
-    let (mut lsp, key) = started();
+    let (mut lsp, key, _channels) = started();
     let (store, view) = store();
     let document = store.views().get(view).unwrap().document;
     let snapshot = store.documents().snapshot(document).unwrap();
@@ -372,7 +448,7 @@ fn completion_요청은_uri_position_context를_보낸다() {
 
 #[test]
 fn completion_list_응답은_후보_모델로_변환된다() {
-    let (mut lsp, key) = started();
+    let (mut lsp, key, mut channels) = started();
     let (store, view) = store();
     let document = store.views().get(view).unwrap().document;
     let snapshot = store.documents().snapshot(document).unwrap();
@@ -381,9 +457,12 @@ fn completion_list_응답은_후보_모델로_변환된다() {
     let handle = lsp.completion_handle(&key, Rc::clone(&calls)).unwrap();
     handle.request(&store, view, Trigger::Manual).unwrap();
     let id = message(&calls.borrow()[0])["id"].as_i64().unwrap();
-    lsp.message(
+    reply(
+        &mut lsp,
         &key,
-        &json!({
+        &mut channels,
+        1,
+        json!({
             "jsonrpc": "2.0",
             "id": id,
             "result": {
@@ -409,7 +488,7 @@ fn completion_list_응답은_후보_모델로_변환된다() {
 
 #[test]
 fn 늦은_completion_응답과_이동한_커서는_거절된다() {
-    let (mut lsp, key) = started();
+    let (mut lsp, key, mut channels) = started();
     let (mut store, view) = store();
     let document = store.views().get(view).unwrap().document;
     let snapshot = store.documents().snapshot(document).unwrap();
@@ -421,9 +500,12 @@ fn 늦은_completion_응답과_이동한_커서는_거절된다() {
     replace_selections(&mut store, view, "x", None).unwrap();
     let changed = store.documents().snapshot(document).unwrap();
     lsp.change_document(&key, &changed).unwrap();
-    lsp.message(
+    reply(
+        &mut lsp,
         &key,
-        &json!({"jsonrpc": "2.0", "id": id, "result": [{"label": "late"}]}),
+        &mut channels,
+        1,
+        json!({"jsonrpc": "2.0", "id": id, "result": [{"label": "late"}]}),
     );
     assert!(lsp.take_completion_completions().is_empty());
 
@@ -441,9 +523,12 @@ fn 늦은_completion_응답과_이동한_커서는_거절된다() {
         .unwrap();
     handle.request(&store, view, Trigger::Manual).unwrap();
     let id = message(&calls.borrow()[1])["id"].as_i64().unwrap();
-    lsp.message(
+    reply(
+        &mut lsp,
         &key,
-        &json!({"jsonrpc": "2.0", "id": id, "result": [{"label": "fresh"}]}),
+        &mut channels,
+        2,
+        json!({"jsonrpc": "2.0", "id": id, "result": [{"label": "fresh"}]}),
     );
     let completed = lsp.take_completion_completions();
     assert_eq!(completed.len(), 1);
@@ -472,6 +557,62 @@ fn 늦은_completion_응답과_이동한_커서는_거절된다() {
         )
         .unwrap();
     assert!(handle.widget(&store, view).is_none());
+}
+
+#[test]
+fn 서버_문자열_frame의_initialize_응답은_initialized를_보낸다() {
+    let mut channels = Channels::new();
+    let subscription = channels.open().unwrap();
+    let mut lsp = LspState::default();
+    let key = lsp.begin(
+        ProjectId("prj-d4-wire".into()),
+        "vtsls".into(),
+        ROOT.into(),
+        subscription.id(),
+        subscription.argument().into(),
+    );
+    lsp.spawned(&key, SESSION.into());
+    assert!(channels.dispatch(server_lsp_frame(
+        subscription.id().get(),
+        0,
+        &json!({"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {}}}),
+    )));
+
+    let flush = lsp.flush_channels(&mut channels);
+    assert!(flush.ended.is_empty());
+    assert_eq!(flush.calls.len(), 1);
+    assert_eq!(flush.calls[0].command, "lsp_send");
+    assert_eq!(flush.calls[0].args["sessionId"], SESSION);
+    assert_eq!(message(&flush.calls[0])["method"], "initialized");
+}
+
+#[test]
+fn 서버_채널_end는_세션을_멈추고_lsp_stop을_보낸다() {
+    let (mut lsp, key, mut channels) = started();
+    let channel = lsp.channel(&key).unwrap();
+    assert!(channels.dispatch(decoded(&channel_end_frame(channel.get(), 1))));
+    let flush = lsp.flush_channels(&mut channels);
+    assert_eq!(flush.ended, vec![key.clone()]);
+    assert_eq!(flush.calls.len(), 1);
+    assert_eq!(flush.calls[0].command, "lsp_stop");
+    assert!(lsp.channel(&key).is_none());
+    assert_eq!(channels.take(channel), None);
+}
+
+#[test]
+fn 세션_정지는_채널_구독을_해제해_늦은_frame을_남기지_않는다() {
+    let (mut lsp, key, mut channels) = started();
+    let channel = lsp.channel(&key).unwrap();
+    let calls = lsp.close_session(&key, &mut channels);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].command, "lsp_stop");
+    assert!(!channels.dispatch(server_lsp_frame(
+        channel.get(),
+        1,
+        &json!({"jsonrpc": "2.0", "method": "window/logMessage", "params": {}}),
+    )));
+    assert!(!channels.dispatch(decoded(&channel_end_frame(channel.get(), 2))));
+    assert_eq!(channels.take(channel), None);
 }
 
 #[test]

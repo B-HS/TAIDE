@@ -4,6 +4,8 @@ use serde_json::Value;
 use taide_remote_wire::REMOTE_CHANNEL_PREFIX;
 use taide_remote_wire::client::Delivery;
 
+const MAX_PENDING_FRAMES: usize = 256;
+
 /// Identifier allocated for one channel subscription.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChannelId(u32);
@@ -69,6 +71,10 @@ impl Subscription {
             return;
         }
         if index > self.next_index {
+            if !self.pending.contains_key(&index) && self.pending.len() >= MAX_PENDING_FRAMES {
+                self.overflow();
+                return;
+            }
             self.pending.insert(index, message);
             return;
         }
@@ -84,6 +90,15 @@ impl Subscription {
         }
         self.end_index = Some(index);
         self.drain_pending();
+    }
+
+    fn overflow(&mut self) {
+        self.pending.clear();
+        self.end_index = None;
+        self.ended = true;
+        self.events.push_back(ChannelEvent::End {
+            index: self.next_index,
+        });
     }
 
     fn drain_pending(&mut self) {
@@ -107,6 +122,22 @@ impl Subscription {
 
     fn is_finished(&self) -> bool {
         self.ended && self.events.is_empty()
+    }
+}
+
+/// Subscriber-side access to the shell's channel registry.
+pub trait ChannelRegistry {
+    fn drain_channel(&mut self, id: ChannelId) -> Vec<ChannelEvent>;
+    fn close_channel(&mut self, id: ChannelId);
+}
+
+impl ChannelRegistry for Channels {
+    fn drain_channel(&mut self, id: ChannelId) -> Vec<ChannelEvent> {
+        self.drain(id)
+    }
+
+    fn close_channel(&mut self, id: ChannelId) {
+        let _ = self.close(id);
     }
 }
 
@@ -222,7 +253,7 @@ mod tests {
     use serde_json::json;
     use taide_remote_wire::client::Delivery;
 
-    use super::{ChannelEvent, ChannelMessage, Channels};
+    use super::{ChannelEvent, ChannelMessage, Channels, MAX_PENDING_FRAMES};
 
     fn json_frame(id: u32, index: u32, message: serde_json::Value) -> Delivery {
         Delivery::ChannelJson {
@@ -345,6 +376,30 @@ mod tests {
 
         let third = channels.open().expect("third channel");
         assert_eq!(third.id().get(), 3);
+    }
+
+    #[test]
+    fn 앞선_index_대기가_상한을_넘으면_구독을_끝내고_대기_frame을_버린다() {
+        let mut channels = Channels::new();
+        let channel = channels.open().expect("channel");
+        let other = channels.open().expect("other channel");
+        let id = channel.id().get();
+        let overflow = u32::try_from(MAX_PENDING_FRAMES).expect("pending limit fits u32") + 1;
+
+        for index in 1..overflow {
+            assert!(channels.dispatch(json_frame(id, index, json!(index))));
+        }
+        assert!(channels.is_open(channel.id()));
+        assert!(channels.dispatch(json_frame(id, overflow, json!(overflow))));
+
+        assert!(!channels.is_open(channel.id()));
+        assert_eq!(
+            channels.take(channel.id()),
+            Some(ChannelEvent::End { index: 0 })
+        );
+        assert_eq!(channels.take(channel.id()), None);
+        assert!(!channels.dispatch(json_frame(id, 0, json!(0))));
+        assert!(channels.is_open(other.id()));
     }
 
     #[test]

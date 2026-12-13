@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use serde_json::{Value, json};
 use taide_model::ids::{PaneId, ProjectGroupId, ProjectId, ShellSlotId, TabId};
 use taide_model::layout::{DropEdge, LAYOUT_SCHEMA_VERSION};
@@ -92,6 +94,22 @@ fn 설정파일_열기_ack는_제거된_project와_과거_layout을_덮어쓰지
     let removed = serde_json::from_value(layout(FRESH_REVISION)).unwrap();
     assert!(!state.layout_updated(project(), removed));
     assert!(!state.snapshot().unwrap().layouts.contains_key(&project()));
+}
+
+#[test]
+fn 프레임마다_꺼내는_공유_snapshot은_복제하지_않고_갱신_뒤에만_바뀐다() {
+    let mut state = ready();
+    let first = state.shared_snapshot().unwrap();
+    let again = state.shared_snapshot().unwrap();
+    assert!(Rc::ptr_eq(&first, &again));
+    assert!(std::ptr::eq(state.snapshot().unwrap(), Rc::as_ptr(&first)));
+
+    let fresh = serde_json::from_value(layout(FRESH_REVISION)).unwrap();
+    assert!(state.layout_updated(project(), fresh));
+    let updated = state.shared_snapshot().unwrap();
+    assert!(!Rc::ptr_eq(&first, &updated));
+    assert_eq!(first.layouts[&project()].revision, FIRST_REVISION);
+    assert_eq!(updated.layouts[&project()].revision, FRESH_REVISION);
 }
 
 #[test]

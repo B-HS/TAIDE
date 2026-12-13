@@ -6,6 +6,7 @@ use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::layout::Tab;
 use taide_model::locale::ResolvedLocale;
 use taide_model::system::{SystemUsage, SystemUsageProcess};
+use taide_native_ui::command_palette::FileIndex;
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
 use taide_native_ui::explorer::PaintIcon;
 use taide_native_ui::icons::glyphs::{Glyph, Icons as GlyphIcons};
@@ -23,9 +24,161 @@ use taide_native_ui::surfaces::terminal_agent::TerminalAgentSurfaces;
 use taide_native_ui::symbol_sidebar::View;
 use taide_native_ui::system_usage_view::show_prepared_status;
 
-use crate::InvokeError;
+use std::collections::BTreeMap;
+
+use taide_model::error::AppErrorKind;
+
+use crate::channels::{ChannelId, ChannelSubscription};
 use crate::explorer_ui::{ExplorerFrame, ExplorerUi, MountKey, Request};
 use crate::shell::mutation_call;
+use crate::{InvokeError, ResponsePayload};
+
+const SEARCH_CHANNEL_EXHAUSTED: &str = "search channel capacity is exhausted";
+const REMOTE_DISCONNECTED_KEY: &str = "error.remote.disconnected";
+const REMOTE_DISCONNECTED_FALLBACK: &str = "The remote connection was lost";
+const REJECTED_FALLBACK: &str = "remote command rejected";
+const GIT_INIT_FAILED_KEY: &str = "git.initFailed";
+const DESCRIBED_COMMANDS: &[&str] = &[
+    "system_reveal_path",
+    "system_open_path",
+    "project_open",
+    "project_open_in_slot",
+    "project_group_create",
+    "project_group_rename",
+    "project_group_set_color",
+    "project_group_set_collapsed",
+    "project_group_set_members",
+    "project_group_delete",
+    "project_group_open",
+    "project_set_display",
+    "shell_slot_close",
+    "layout_open_tab",
+    "layout_open_tab_in_split",
+    "layout_open_untitled",
+    "layout_close_tab",
+    "layout_move_tab_to_window",
+    "layout_reopen_closed",
+    "file_create",
+    "file_rename",
+    "file_copy",
+    "file_delete",
+    "git_stage",
+    "git_unstage",
+    "git_discard",
+    "git_commit",
+    "git_pull",
+    "git_push",
+    "git_branch_checkout",
+    "git_checkout_remote_branch",
+    "git_branch_create",
+    "git_stash_push",
+    "git_stash_apply",
+    "git_stash_drop",
+    "git_revert_commit",
+    "git_tag_create",
+    "git_tag_delete",
+    "git_stage_hunk",
+    "git_unstage_hunk",
+    "git_stage_lines",
+    "ide_resolve_diff",
+];
+
+/// How the original client surfaces a rejected invoke of one command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rejection {
+    /// The caller ignores the failure (a query, `mutate` without `onError`, `.catch(() => undefined)`).
+    Ignore,
+    /// `toast.error(describeIpcError(error))`.
+    Describe,
+    /// `toast.error(t(key))`.
+    Notice(&'static str),
+}
+
+/// A rejected invoke the user must see.
+#[derive(Clone, Debug)]
+pub enum Rejected {
+    Describe(AppError),
+    Notice(&'static str),
+}
+
+/// The original client's reaction to a rejected `command`.
+pub fn rejection(command: &str) -> Rejection {
+    if command == "git_init" {
+        return Rejection::Notice(GIT_INIT_FAILED_KEY);
+    }
+    if DESCRIBED_COMMANDS.contains(&command) {
+        return Rejection::Describe;
+    }
+    Rejection::Ignore
+}
+
+impl Rejection {
+    pub fn report(self, error: AppError) -> Option<Rejected> {
+        match self {
+            Self::Ignore => None,
+            Self::Describe => Some(Rejected::Describe(error)),
+            Self::Notice(key) => Some(Rejected::Notice(key)),
+        }
+    }
+}
+
+/// The error a pending invoke settles with when the connection closes (`remote-ws-client.ts`).
+pub fn remote_disconnected() -> AppError {
+    AppError::localized(
+        AppErrorKind::Internal,
+        REMOTE_DISCONNECTED_KEY,
+        REMOTE_DISCONNECTED_FALLBACK,
+    )
+}
+
+/// Reads a server error payload as the `AppError` the gateway serialized.
+pub fn rejected_error(value: &Value) -> AppError {
+    serde_json::from_value(value.clone())
+        .unwrap_or_else(|_| AppError::Internal(REJECTED_FALLBACK.into()))
+}
+
+/// The rejection to report for an invoke that could not be sent.
+pub fn unsent(command: &str, error: &InvokeError) -> Option<Rejected> {
+    rejection(command).report(AppError::Internal(format!("{command}: {error:?}")))
+}
+
+/// Sent invokes whose rejection the user must see, keyed by sequence number.
+#[derive(Default)]
+pub struct RemoteRequests {
+    sent: BTreeMap<u32, Rejection>,
+}
+
+impl RemoteRequests {
+    pub fn sent(&mut self, seq: u32, command: &str) {
+        let rejection = rejection(command);
+        if rejection != Rejection::Ignore {
+            self.sent.insert(seq, rejection);
+        }
+    }
+
+    /// Settles one response and returns the rejection to report, if any.
+    pub fn response(
+        &mut self,
+        seq: u32,
+        result: &Result<ResponsePayload, Value>,
+    ) -> Option<Rejected> {
+        let rejection = self.sent.remove(&seq)?;
+        let Err(value) = result else {
+            return None;
+        };
+        rejection.report(rejected_error(value))
+    }
+
+    /// Settles every invoke the closed connection rejected.
+    pub fn disconnected(&mut self, rejected: &[u32]) -> Vec<Rejected> {
+        let sent = std::mem::take(&mut self.sent);
+        rejected
+            .iter()
+            .filter_map(|seq| sent.get(seq))
+            .filter_map(|rejection| rejection.report(remote_disconnected()))
+            .collect()
+    }
+}
 
 pub struct Strings {
     locale: Option<ResolvedLocale>,
@@ -63,6 +216,12 @@ pub trait RemoteActions {
     fn notify_error(&mut self, error: AppError);
     fn toast_info(&mut self, message: String);
     fn toast_error(&mut self, _message: String) {}
+    fn report_rejection(&mut self, rejected: Rejected) {
+        match rejected {
+            Rejected::Describe(error) => self.notify_error(error),
+            Rejected::Notice(key) => self.toast_error(key.into()),
+        }
+    }
     fn copy_text(&mut self, _text: &str) -> Result<(), ()> {
         Ok(())
     }
@@ -85,10 +244,11 @@ pub trait RemoteActions {
 
     fn request_system_usage(&mut self, _breakdown: bool) {}
 
-    fn request_project_files(&mut self, _project: &ProjectId) {}
+    /// Called every palette frame with the project whose files the palette lists, if any.
+    fn observe_project_files(&mut self, _project: Option<&ProjectId>) {}
 
-    fn project_files(&self, _project: &ProjectId) -> &[String] {
-        &[]
+    fn project_file_index(&self, _project: Option<&ProjectId>) -> FileIndex<'_> {
+        FileIndex::default()
     }
 
     fn system_usage(&self) -> Option<&SystemUsage> {
@@ -109,6 +269,10 @@ pub trait RemoteActions {
     fn explorer_ui(&mut self) -> Option<&mut ExplorerUi> {
         None
     }
+    fn open_channel(&mut self) -> Option<ChannelSubscription> {
+        None
+    }
+    fn close_channel(&mut self, _id: ChannelId) {}
     fn explorer_appearance(&mut self) -> Option<taide_native_ui::explorer::Appearance> {
         None
     }
@@ -752,30 +916,7 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
                         ui.request_delete(request);
                     }
                 }
-                Request::SearchRun { project, run } => {
-                    let Some(channel) = self
-                        .actions
-                        .explorer_ui()
-                        .map(|ui| ui.open_search_channel(run.session.clone(), run.generation))
-                    else {
-                        return;
-                    };
-                    let call = crate::shell::Call {
-                        command: "search_run",
-                        args: json!({
-                            "projectId": project,
-                            "owner": run.session.owner,
-                            "sessionId": run.session.id,
-                            "query": run.query,
-                            "onMatch": format!("__CHANNEL__:{channel}"),
-                        }),
-                    };
-                    if self.actions.invoke(call.command, call.args).is_err()
-                        && let Some(ui) = self.actions.explorer_ui()
-                    {
-                        ui.channel_end(channel);
-                    }
-                }
+                Request::SearchRun { project, run } => self.run_search(project, run),
                 Request::Open {
                     project,
                     path,
@@ -794,7 +935,10 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
                         }
                         Err(error) => {
                             if let Some(ui) = self.actions.explorer_ui() {
-                                ui.failed(request, error);
+                                ui.failed(&request);
+                            }
+                            if let Some(rejected) = unsent(call.command, &error) {
+                                self.actions.report_rejection(rejected);
                             }
                         }
                     }
@@ -804,8 +948,56 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
     }
 
     fn discard_explorer(&mut self, _: &ProjectId, _: ExplorerMount<'_>, frame: ExplorerFrame) {
-        if let Some(ui) = self.actions.explorer_ui() {
-            ui.discard(frame);
+        let Some(session) = self.actions.explorer_ui().and_then(|ui| ui.discard(frame)) else {
+            return;
+        };
+        let call = Request::SearchCancel { session }.call();
+        if let Err(error) = self.actions.invoke(call.command, call.args)
+            && let Some(rejected) = unsent(call.command, &error)
+        {
+            self.actions.report_rejection(rejected);
+        }
+    }
+}
+
+impl RemoteSurfaces<'_> {
+    fn run_search(&mut self, project: ProjectId, run: search_panel::Run) {
+        let Some(subscription) = self.actions.open_channel() else {
+            if let Some(ui) = self.actions.explorer_ui() {
+                ui.search_failed(
+                    &run.session,
+                    run.generation,
+                    AppError::Internal(SEARCH_CHANNEL_EXHAUSTED.into()),
+                );
+            }
+            return;
+        };
+        let call = crate::shell::Call {
+            command: "search_run",
+            args: json!({
+                "projectId": project,
+                "owner": run.session.owner,
+                "sessionId": run.session.id,
+                "query": run.query,
+                "onMatch": subscription.argument(),
+            }),
+        };
+        match self.actions.invoke(call.command, call.args) {
+            Ok(seq) => {
+                if let Some(ui) = self.actions.explorer_ui() {
+                    ui.search_sent(seq, subscription.id(), run.session, run.generation);
+                }
+            }
+            Err(error) => {
+                self.actions.close_channel(subscription.id());
+                if let Some(ui) = self.actions.explorer_ui() {
+                    ui.search_failed(
+                        &run.session,
+                        run.generation,
+                        AppError::Internal(format!("{}: {error:?}", call.command)),
+                    );
+                }
+            }
         }
     }
 }

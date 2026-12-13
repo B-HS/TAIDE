@@ -140,11 +140,24 @@ struct Session {
 }
 
 enum Pending {
-    Spawn { tab: String, closed: bool },
-    Attach { tab: String },
-    Agents { project: ProjectId },
-    Tasks { project: ProjectId },
-    Hooks { project: ProjectId, agent: String },
+    Spawn {
+        tab: String,
+        closed: bool,
+        channel: ChannelId,
+    },
+    Attach {
+        tab: String,
+    },
+    Agents {
+        project: ProjectId,
+    },
+    Tasks {
+        project: ProjectId,
+    },
+    Hooks {
+        project: ProjectId,
+        agent: String,
+    },
     IdeStatus,
 }
 
@@ -295,7 +308,6 @@ impl State {
         match ports.invoke("pty_spawn", args) {
             Ok(seq) => {
                 if let Some(session) = self.sessions.get_mut(tab) {
-                    session.channel = Some(channel.id());
                     session.attach = AttachState::Pending;
                 }
                 self.pending.insert(
@@ -303,6 +315,7 @@ impl State {
                     Pending::Spawn {
                         tab: tab.into(),
                         closed: false,
+                        channel: channel.id(),
                     },
                 );
             }
@@ -366,7 +379,12 @@ impl State {
             return false;
         };
         match pending {
-            Pending::Spawn { tab, closed } => {
+            Pending::Spawn {
+                tab,
+                closed,
+                channel,
+            } => {
+                ports.close_channel(channel);
                 if closed {
                     if let Ok(ResponsePayload::Json(value)) = result
                         && let Some(session_id) = value.as_str()
@@ -383,13 +401,13 @@ impl State {
                         };
                         if let Some(session) = self.sessions.get_mut(&tab) {
                             session.session_id = session_id.to_owned();
-                            session.attach = AttachState::Attached;
                             session.failure = None;
                         }
                         let _ = ports.invoke(
                             "layout_set_terminal_session",
                             json!({"tabId": tab, "sessionId": session_id}),
                         );
+                        self.attach(ports, &tab);
                     }
                     Ok(ResponsePayload::Binary(_)) => {
                         if let Some(session) = self.sessions.get_mut(&tab) {
@@ -765,6 +783,7 @@ impl State {
             if let Pending::Spawn {
                 tab: pending_tab,
                 closed,
+                ..
             } = pending
                 && pending_tab == tab
             {
@@ -883,16 +902,45 @@ pub fn apply_intent(
 mod tests {
     use serde_json::json;
     use taide_model::ids::{PaneId, ProjectId};
-    use taide_remote_wire::client::Delivery;
+    use taide_remote_wire::REMOTE_CHANNEL_PREFIX;
+    use taide_remote_wire::client::{Client, Delivery};
+    use taide_remote_wire::protocol::{channel_binary_frame, channel_end_frame};
 
     use super::*;
     use crate::channels::Channels;
+
+    fn opened_client() -> Client {
+        let mut client = Client::new();
+        let connection = client.connection();
+        client.opened(connection).expect("client opens");
+        client
+    }
+
+    fn server_binary(frame: &[u8]) -> Delivery {
+        let mut client = opened_client();
+        let connection = client.connection();
+        client.binary(connection, frame).expect("channel frame")
+    }
+
+    fn server_text(frame: &str) -> Delivery {
+        let mut client = opened_client();
+        let connection = client.connection();
+        client.text(connection, frame).expect("channel frame")
+    }
+
+    fn server_channel_id(argument: &Value) -> u32 {
+        argument
+            .as_str()
+            .and_then(|raw| raw.strip_prefix(REMOTE_CHANNEL_PREFIX))
+            .and_then(|id| id.parse().ok())
+            .expect("server parses the channel argument")
+    }
 
     #[derive(Default)]
     struct FakePorts {
         calls: Vec<(String, Value)>,
         channels: Channels,
-        next_index: HashMap<ChannelId, u32>,
+        next_index: HashMap<u32, u32>,
     }
 
     impl FakePorts {
@@ -903,23 +951,27 @@ mod tests {
                 .map(|(_, args)| args)
         }
 
-        fn push(&mut self, channel: ChannelId, bytes: &[u8]) {
-            let index = self.next_index.entry(channel).or_insert(0);
-            let _ = self.channels.dispatch(Delivery::ChannelBinary {
-                channel_id: channel.get(),
-                index: *index,
-                bytes: bytes.to_vec(),
-            });
-            *index += 1;
+        fn seq(&self, name: &str) -> u32 {
+            let position = self
+                .calls
+                .iter()
+                .position(|(command, _)| command == name)
+                .expect("command sent");
+            u32::try_from(position + 1).expect("seq fits u32")
         }
 
-        fn end(&mut self, channel: ChannelId) {
+        fn push(&mut self, channel: u32, bytes: &[u8]) {
             let index = self.next_index.entry(channel).or_insert(0);
-            let _ = self.channels.dispatch(Delivery::ChannelEnd {
-                channel_id: channel.get(),
-                index: *index,
-            });
+            let delivery = server_binary(&channel_binary_frame(channel, *index, bytes));
             *index += 1;
+            let _ = self.channels.dispatch(delivery);
+        }
+
+        fn end(&mut self, channel: u32) {
+            let index = *self.next_index.entry(channel).or_insert(0);
+            let _ = self
+                .channels
+                .dispatch(server_text(&channel_end_frame(channel, index)));
         }
 
         fn count(&self, name: &str) -> usize {
@@ -999,7 +1051,7 @@ mod tests {
     }
 
     #[test]
-    fn 채널_바이트는_코어_화면으로_들어가고_키입력은_pty_write로_나간다() {
+    fn spawn_응답_뒤_새_채널로_pty_attach를_보내고_attach_채널_바이트를_그린다() {
         let mut state = State::default();
         let mut ports = FakePorts::default();
         let project = ProjectId::new();
@@ -1008,11 +1060,38 @@ mod tests {
             &mut ports,
             open("tab-1", &project, &pane, Some("/repo"), ""),
         );
-        state.response(1, &Ok(ResponsePayload::Json(json!("term-9"))), &mut ports);
-        let channel = state.session("tab-1").unwrap().channel.expect("channel");
-        ports.push(channel, b"hello");
+        let spawn_channel = server_channel_id(&ports.call("pty_spawn").expect("spawn")["onData"]);
+        ports.end(spawn_channel);
+        state.poll(&mut ports);
+        assert!(state.response(1, &Ok(ResponsePayload::Json(json!("term-9"))), &mut ports));
+
+        assert_eq!(ports.count("pty_attach"), 1);
+        assert!(ports.seq("layout_set_terminal_session") < ports.seq("pty_attach"));
+        let attach = ports.call("pty_attach").expect("attach").clone();
+        assert_eq!(
+            serde_json::from_value::<String>(attach["sessionId"].clone()).unwrap(),
+            "term-9"
+        );
+        let attach_channel = server_channel_id(&attach["onData"]);
+        assert_ne!(attach_channel, spawn_channel);
+        let attached = serde_json::to_value(PtyAttachResult {
+            subscription_id: 4,
+            replay_bytes: 0,
+        })
+        .unwrap();
+        assert!(state.response(
+            ports.seq("pty_attach"),
+            &Ok(ResponsePayload::Json(attached)),
+            &mut ports
+        ));
+        assert_eq!(state.session("tab-1").unwrap().subscription, Some(4));
+        ports.push(attach_channel, b"hello");
         state.poll(&mut ports);
         assert!(state.screen_text("tab-1").contains("hello"));
+        assert_eq!(
+            state.session("tab-1").unwrap().attach,
+            AttachState::Attached
+        );
 
         let event = egui::Event::Text("a".into());
         let bytes = {
@@ -1338,7 +1417,7 @@ mod tests {
             &mut ports,
         );
         let channel = state.session("tab-1").unwrap().channel.expect("channel");
-        ports.end(channel);
+        ports.end(channel.get());
         state.poll(&mut ports);
         assert_eq!(state.session("tab-1").unwrap().attach, AttachState::Ended);
         state.ensure(

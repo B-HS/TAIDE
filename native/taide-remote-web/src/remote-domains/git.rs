@@ -17,6 +17,7 @@ use crate::ResponsePayload;
 use crate::remote_surfaces::{RemoteActions, Strings};
 
 const LOG_PAGE_SIZE: u32 = 100;
+const HEAD_REV: &str = "HEAD";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Pending {
@@ -51,6 +52,7 @@ pub struct State {
     stage_all: HashSet<(ProjectId, ShellSlotId)>,
     branch: HashMap<ProjectId, String>,
     status: HashMap<ProjectId, GitStatus>,
+    status_errors: HashMap<ProjectId, AppError>,
     log: HashMap<ProjectId, Vec<LogEntry>>,
     file_logs: HashMap<(ProjectId, String), Vec<LogEntry>>,
     commit_files: HashMap<(ProjectId, String), Vec<CommitFile>>,
@@ -74,6 +76,11 @@ impl State {
 
     pub fn status(&self, project: &ProjectId) -> Option<&GitStatus> {
         self.status.get(project)
+    }
+
+    /// The error of the latest `git_status` read, which the SCM view shows as "not a repository".
+    pub fn status_error(&self, project: &ProjectId) -> Option<&AppError> {
+        self.status_errors.get(project)
     }
 
     pub fn log(&self, project: &ProjectId) -> &[LogEntry] {
@@ -304,6 +311,12 @@ impl State {
         let Some((kind, project)) = self.pending.remove(&seq) else {
             return;
         };
+        if let (Pending::Status, Err(value)) = (&kind, result) {
+            self.status.remove(&project);
+            self.status_errors
+                .insert(project, crate::remote_surfaces::rejected_error(value));
+            return;
+        }
         let Ok(ResponsePayload::Json(value)) = result else {
             return;
         };
@@ -315,6 +328,7 @@ impl State {
                 if let Some(branch) = &status.branch {
                     self.branch.insert(project.clone(), branch.clone());
                 }
+                self.status_errors.remove(&project);
                 self.status.insert(project, status);
             }
             Pending::Branches => {
@@ -769,8 +783,8 @@ pub fn apply_intent(
         ),
         Intent::RevertHead(project) => state.send(
             actions,
-            "git_undo_last_commit",
-            json!({"projectId": project}),
+            "git_revert_commit",
+            json!({"projectId": project, "rev": HEAD_REV}),
             None,
         ),
         Intent::RequestCreateTag {

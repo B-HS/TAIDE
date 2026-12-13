@@ -23,7 +23,6 @@ use taide_native_ui::editor_surface::{
     EditorOutput, NativeEditor, TokenizedProviders, TokenizedView,
 };
 
-use crate::channels::{ChannelEvent, ChannelMessage};
 use crate::dirty::{DirtyFailure, DirtyState, FlushState};
 use crate::files::{
     ChoiceRequest, FileEvent, FileFailure, FileState, FileSurface, FileViews, prune_mirrors_call,
@@ -35,22 +34,16 @@ use crate::mirror_writes::{
     MirrorWrites,
 };
 use crate::mirrors::{MirrorState, UntitledMirror, is_within_root};
+use crate::remote_commands::ProjectFiles;
 use crate::remote_editor::{
     AiState, HighlightedDocument, LspState, RemoteLocations, completion_model,
     lsp_server_for_language,
 };
-use crate::remote_surfaces::ClipboardCapability;
+use crate::remote_shell::SystemUsageQueries;
+use crate::remote_surfaces::{
+    ClipboardCapability, Rejected, RemoteActions, RemoteRequests, unsent,
+};
 use crate::{BrowserEvent, BrowserWorkbench, Delivery, InvokeError, WorkbenchError};
-
-const FORBIDDEN_TOAST_COMMANDS: [&str; 6] = [
-    "system_reveal_path",
-    "system_open_path",
-    "layout_move_tab_to_window",
-    "project_open",
-    "layout_open_tab",
-    "layout_close_tab",
-];
-const FORBIDDEN_TOAST_FALLBACK: &str = "remote command rejected";
 
 #[derive(Debug)]
 pub enum EditorBrowserError {
@@ -85,14 +78,11 @@ pub struct BrowserEditor {
     app_file_close_failures: Vec<crate::shell::Failure>,
     explorer: crate::explorer_ui::ExplorerUi,
     keybindings: Option<taide_native_ui::keybinding_editor::Editor>,
-    forbidden_responses: BTreeSet<u32>,
+    remote_requests: RemoteRequests,
     wake: Rc<dyn Fn()>,
     copy_failures: Rc<Cell<u32>>,
-    system_usage: Option<SystemUsage>,
-    system_usage_processes: Vec<SystemUsageProcess>,
-    pending_system_usage: BTreeMap<u32, bool>,
-    project_files: HashMap<ProjectId, Vec<String>>,
-    pending_project_files: BTreeMap<u32, ProjectId>,
+    system_usage: SystemUsageQueries,
+    project_files: ProjectFiles,
     preview: crate::remote_preview::State,
     terminals: crate::remote_terminal_agent::State,
     view_state_sent: HashMap<TabId, String>,
@@ -123,6 +113,7 @@ struct TokenSlot {
 
 enum Feedback {
     Ipc(AppError),
+    Notice(&'static str),
     Settings(AppError),
     AppFile(crate::app_files::Error),
     Snippet(taide_native_ui::snippet_editor::Notice),
@@ -171,14 +162,11 @@ impl BrowserEditor {
             app_file_close_failures: Vec::new(),
             explorer: crate::explorer_ui::ExplorerUi::default(),
             keybindings: None,
-            forbidden_responses: BTreeSet::new(),
+            remote_requests: RemoteRequests::default(),
             wake,
             copy_failures: Rc::new(Cell::new(0)),
-            system_usage: None,
-            system_usage_processes: Vec::new(),
-            pending_system_usage: BTreeMap::new(),
-            project_files: HashMap::new(),
-            pending_project_files: BTreeMap::new(),
+            system_usage: SystemUsageQueries::default(),
+            project_files: ProjectFiles::default(),
             preview: crate::remote_preview::State::default(),
             terminals: crate::remote_terminal_agent::State::default(),
             view_state_sent: HashMap::new(),
@@ -207,15 +195,12 @@ impl BrowserEditor {
         let Some(request) = self.explorer.show_delete(context, locale) else {
             return;
         };
-        let path = request.path.clone();
-        match self
-            .workbench
-            .invoke("file_delete", serde_json::json!({"path": path}))
-        {
-            Ok(seq) => self.explorer.sent_delete(seq, request),
-            Err(error) => self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
-                "file_delete: {error:?}"
-            )))),
+        let call = crate::shell::Call {
+            command: "file_delete",
+            args: json!({"path": &request.path}),
+        };
+        if let Some(seq) = self.send(call) {
+            self.explorer.sent_delete(seq, request);
         }
     }
 
@@ -230,12 +215,21 @@ impl BrowserEditor {
                 title,
                 preview,
             } => self.workbench.open_file_tab(project, path, title, preview),
-            request => {
-                let call = request.call();
-                match self.workbench.invoke(call.command, call.args) {
-                    Ok(seq) => self.explorer.sent(seq, request),
-                    Err(error) => self.explorer.failed(request, error),
+            request => match self.send(request.call()) {
+                Some(seq) => self.explorer.sent(seq, request),
+                None => self.explorer.failed(&request),
+            },
+        }
+    }
+
+    fn send(&mut self, call: crate::shell::Call) -> Option<u32> {
+        match RemoteActions::invoke(self, call.command, call.args) {
+            Ok(seq) => Some(seq),
+            Err(error) => {
+                if let Some(rejected) = unsent(call.command, &error) {
+                    self.report_rejection(rejected);
                 }
+                None
             }
         }
     }
@@ -420,6 +414,10 @@ impl BrowserEditor {
         for feedback in std::mem::take(&mut self.feedback) {
             match feedback {
                 Feedback::Ipc(error) => self.toasts.ipc_error(locale, &error, now),
+                Feedback::Notice(key) => self.toasts.error(
+                    taide_native_ui::presentation::message(locale, key, &[]),
+                    now,
+                ),
                 Feedback::Settings(error) => self.toasts.settings_failed(locale, &error, now),
                 Feedback::Snippet(notice) => self.toasts.snippet(locale, notice, now),
                 Feedback::CopyFailed => self.toasts.error(
@@ -1160,12 +1158,14 @@ impl BrowserEditor {
             && current.key == lsp_key
             && current.document == document.id
         {
+            let previous = self.lsp.sent_revision(&lsp_key, document.id);
             if let Some(call) = self
                 .lsp
                 .open_document(&lsp_key, document)
                 .or_else(|| self.lsp.change_document(&lsp_key, document))
+                && self.send(call).is_none()
             {
-                let _ = self.workbench.invoke(call.command, call.args);
+                self.lsp.unsent(&lsp_key, document.id, previous);
             }
             return;
         }
@@ -1219,11 +1219,14 @@ impl BrowserEditor {
         }
         let session_shared = self.lsp_tabs.values().any(|open| open.key == closed.key);
         if !session_shared {
-            calls.extend(self.lsp.stop_session(&closed.key));
+            calls.extend(
+                self.lsp
+                    .close_session(&closed.key, self.workbench.shell_mut()),
+            );
             self.lsp_spawns.retain(|_, key| key != &closed.key);
         }
         for call in calls {
-            let _ = self.workbench.invoke(call.command, call.args);
+            self.send(call);
         }
     }
 
@@ -1255,35 +1258,15 @@ impl BrowserEditor {
     }
 
     fn flush_lsp_channels(&mut self) {
-        for (key, channel) in self.lsp.keys() {
-            if !self.workbench.is_connected() {
-                break;
-            }
-            for event in self.workbench.shell_mut().drain_channel(channel) {
-                match event {
-                    ChannelEvent::Message {
-                        message: ChannelMessage::Json(value),
-                        ..
-                    } => {
-                        if self.lsp.completion_response(&key, &value) {
-                            continue;
-                        }
-                        for call in self.lsp.message(&key, &value) {
-                            let _ = self.workbench.invoke(call.command, call.args);
-                        }
-                    }
-                    ChannelEvent::End { .. } => {
-                        self.lsp_tabs.retain(|_, entry| entry.key != key);
-                        if self.lsp_tabs.values().any(|entry| entry.key == key) {
-                            continue;
-                        }
-                        for call in self.lsp.stop_session(&key) {
-                            let _ = self.workbench.invoke(call.command, call.args);
-                        }
-                    }
-                    _ => {}
-                }
-            }
+        if !self.workbench.is_connected() {
+            return;
+        }
+        let flush = self.lsp.flush_channels(self.workbench.shell_mut());
+        for key in &flush.ended {
+            self.lsp_tabs.retain(|_, entry| &entry.key != key);
+        }
+        for call in flush.calls {
+            self.send(call);
         }
     }
 
@@ -1396,12 +1379,10 @@ impl BrowserEditor {
             return;
         };
         let mut calls = Vec::new();
-        let mut newly_pruned = Vec::new();
         for (project, layout) in &snapshot.layouts {
             if self.pruned_mirror_projects.contains(project) {
                 continue;
             }
-            newly_pruned.push(project.clone());
             let mut tabs = Vec::new();
             collect_tabs(&layout.root, &mut tabs);
             for window in &layout.auxiliary_windows {
@@ -1424,12 +1405,16 @@ impl BrowserEditor {
             keep_tabs.extend(layout.closed_tabs.iter().filter_map(|closed| {
                 matches!(closed.tab.kind, TabKind::Untitled { .. }).then(|| closed.tab.id.clone())
             }));
-            calls.push(prune_mirrors_call(project, keep_paths));
-            calls.push(prune_untitled_mirrors_call(project, keep_tabs));
+            calls.push((
+                project.clone(),
+                prune_mirrors_call(project, keep_paths),
+                prune_untitled_mirrors_call(project, keep_tabs),
+            ));
         }
-        self.pruned_mirror_projects.extend(newly_pruned);
-        for call in calls {
-            let _ = self.workbench.invoke(call.command, call.args);
+        for (project, files, untitled) in calls {
+            if self.send(files).is_some() && self.send(untitled).is_some() {
+                self.pruned_mirror_projects.insert(project);
+            }
         }
     }
 
@@ -1907,8 +1892,9 @@ impl BrowserEditor {
         {
             let _ = self.ai.request_inline_edit(self.files.store(), view);
         }
-        for call in calls.borrow_mut().drain(..) {
-            let _ = self.workbench.invoke(call.command, call.args);
+        let queued: Vec<crate::shell::Call> = calls.borrow_mut().drain(..).collect();
+        for call in queued {
+            self.send(call);
         }
         output
             .map(|output| output.editor)
@@ -1937,7 +1923,7 @@ impl BrowserEditor {
                 command: "layout_activate_tab",
                 args: json!({"tabId": key.tab}),
             };
-            let _ = self.workbench.invoke(call.command, call.args);
+            self.send(call);
             if let Some(document) = self
                 .files
                 .store()
@@ -1950,8 +1936,6 @@ impl BrowserEditor {
             }
             return;
         }
-        self.pending_definition
-            .insert(path_string.clone(), target.selection);
         let title = path.file_name().map_or_else(
             || path_string.clone(),
             |name| name.to_string_lossy().into_owned(),
@@ -1960,12 +1944,15 @@ impl BrowserEditor {
             command: "layout_open_tab",
             args: json!({
                 "projectId": project,
-                "kind": {"kind": "file", "path": path_string},
+                "kind": {"kind": "file", "path": &path_string},
                 "title": title,
                 "preview": false,
             }),
         };
-        let _ = self.workbench.invoke(call.command, call.args);
+        if self.send(call).is_some() {
+            self.pending_definition
+                .insert(path_string, target.selection);
+        }
     }
 
     fn select_definition_range(
@@ -2090,7 +2077,10 @@ impl BrowserEditor {
         }
         let mut events = Vec::new();
         let mut was_disconnected = false;
-        for event in self.workbench.poll() {
+        let polled = self.workbench.poll();
+        self.explorer
+            .flush_search_channels(self.workbench.shell_mut());
+        for event in polled {
             match &event {
                 BrowserEvent::Connected { .. } => {
                     self.reconnect();
@@ -2131,14 +2121,22 @@ impl BrowserEditor {
                     }
                 }
                 BrowserEvent::Disconnected { .. } | BrowserEvent::AuthenticationRequired => {
+                    let rejected: &[u32] = match &event {
+                        BrowserEvent::Disconnected { rejected } => rejected,
+                        _ => &[],
+                    };
+                    for rejected in self.remote_requests.disconnected(rejected) {
+                        self.report_rejection(rejected);
+                    }
+                    self.project_files.disconnected();
+                    self.system_usage.disconnected();
                     self.settings_views.disconnect_snippets();
                     self.settings_sections.disconnected();
                     self.accept_settings_sections();
-                    self.forbidden_responses.clear();
                     self.preview.disconnected();
                     self.untitled_writes.clear();
                     for call in self.lsp.stop_calls() {
-                        let _ = self.workbench.invoke(call.command, call.args);
+                        self.send(call);
                     }
                     self.lsp_tabs.clear();
                     self.lsp_spawns.clear();
@@ -2152,44 +2150,12 @@ impl BrowserEditor {
                     was_disconnected = true;
                 }
                 BrowserEvent::Frame(Delivery::Response { seq, result }) => {
-                    if let Some(project) = self.pending_project_files.remove(seq) {
-                        match result {
-                            Ok(crate::ResponsePayload::Json(value)) => {
-                                if let Ok(paths) = serde_json::from_value(value.clone()) {
-                                    self.project_files.insert(project, paths);
-                                }
-                            }
-                            Err(value) => {
-                                let error = serde_json::from_value::<AppError>(value.clone())
-                                    .unwrap_or_else(|_| {
-                                        AppError::Internal(FORBIDDEN_TOAST_FALLBACK.into())
-                                    });
-                                self.feedback.push(Feedback::Ipc(error));
-                            }
-                            _ => {}
-                        }
-                        continue;
+                    if let Some(rejected) = self.remote_requests.response(*seq, result) {
+                        self.report_rejection(rejected);
                     }
-                    if let Some(is_breakdown) = self.pending_system_usage.remove(seq) {
-                        match result {
-                            Ok(crate::ResponsePayload::Json(value)) => {
-                                if is_breakdown {
-                                    if let Ok(processes) = serde_json::from_value(value.clone()) {
-                                        self.system_usage_processes = processes;
-                                    }
-                                } else if let Ok(usage) = serde_json::from_value(value.clone()) {
-                                    self.system_usage = Some(usage);
-                                }
-                            }
-                            Err(value) => {
-                                let error = serde_json::from_value::<AppError>(value.clone())
-                                    .unwrap_or_else(|_| {
-                                        AppError::Internal(FORBIDDEN_TOAST_FALLBACK.into())
-                                    });
-                                self.feedback.push(Feedback::Ipc(error));
-                            }
-                            _ => {}
-                        }
+                    if self.project_files.response(*seq, result)
+                        || self.system_usage.response(*seq, result)
+                    {
                         continue;
                     }
                     if self.settings_sections.response(*seq, result) {
@@ -2197,16 +2163,6 @@ impl BrowserEditor {
                         continue;
                     }
                     if self.terminals.response(*seq, result, &mut self.workbench) {
-                        continue;
-                    }
-                    if self.forbidden_responses.remove(seq) {
-                        if let Err(value) = result {
-                            let error = serde_json::from_value::<AppError>(value.clone())
-                                .unwrap_or_else(|_| {
-                                    AppError::Internal(FORBIDDEN_TOAST_FALLBACK.into())
-                                });
-                            self.feedback.push(Feedback::Ipc(error));
-                        }
                         continue;
                     }
                     if let Some(job) = self.preview.response(*seq, result) {
@@ -2247,8 +2203,12 @@ impl BrowserEditor {
                         if let Ok(crate::ResponsePayload::Json(value)) = result
                             && let Ok(session_id) = serde_json::from_value::<String>(value.clone())
                         {
+                            let mut is_sent = true;
                             for call in self.lsp.spawned(&lsp_key, session_id) {
-                                let _ = self.workbench.invoke(call.command, call.args);
+                                is_sent &= self.send(call).is_some();
+                            }
+                            if !is_sent {
+                                self.lsp.spawn_failed(&lsp_key);
                             }
                         } else {
                             self.lsp.spawn_failed(&lsp_key);
@@ -2295,16 +2255,6 @@ impl BrowserEditor {
                         continue;
                     }
                 }
-                BrowserEvent::Frame(Delivery::ChannelJson {
-                    channel_id,
-                    message,
-                    ..
-                }) => {
-                    self.explorer.channel_json(*channel_id, message.clone());
-                }
-                BrowserEvent::Frame(Delivery::ChannelEnd { channel_id, .. }) => {
-                    self.explorer.channel_end(*channel_id);
-                }
                 BrowserEvent::Frame(Delivery::Event { event, payload }) => {
                     self.files.event(event, payload);
                     self.mirrors.event(event);
@@ -2312,13 +2262,10 @@ impl BrowserEditor {
                         self.open_ide_request(open);
                     }
                     for (key, call) in self.explorer.event(event, payload) {
-                        match self.workbench.invoke(call.command, call.args) {
-                            Ok(seq) => self
-                                .explorer
-                                .sent(seq, crate::explorer_ui::Request::Rows { key }),
-                            Err(error) => self
-                                .explorer
-                                .failed(crate::explorer_ui::Request::Rows { key }, error),
+                        let request = crate::explorer_ui::Request::Rows { key };
+                        match self.send(call) {
+                            Some(seq) => self.explorer.sent(seq, request),
+                            None => self.explorer.failed(&request),
                         }
                     }
                     if event == "theme:changed" || event == "locale:changed" {
@@ -2329,6 +2276,12 @@ impl BrowserEditor {
             }
             events.push(event);
         }
+        self.feedback.extend(
+            self.explorer
+                .take_search_failures()
+                .into_iter()
+                .map(Feedback::Ipc),
+        );
         self.terminals.poll(&mut self.workbench);
         if self.workbench.is_connected()
             && let Some(live) = self.workbench.snapshot().map(|snapshot| {
@@ -2452,14 +2405,19 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
         args: serde_json::Value,
     ) -> Result<u32, crate::InvokeError> {
         let seq = self.workbench.invoke(command, args)?;
-        if FORBIDDEN_TOAST_COMMANDS.contains(&command) {
-            self.forbidden_responses.insert(seq);
-        }
+        self.remote_requests.sent(seq, command);
         Ok(seq)
     }
 
     fn notify_error(&mut self, error: AppError) {
         self.feedback.push(Feedback::Ipc(error));
+    }
+
+    fn report_rejection(&mut self, rejected: Rejected) {
+        self.feedback.push(match rejected {
+            Rejected::Describe(error) => Feedback::Ipc(error),
+            Rejected::Notice(key) => Feedback::Notice(key),
+        });
     }
 
     fn toast_info(&mut self, message: String) {
@@ -2491,6 +2449,14 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
 
     fn explorer_ui(&mut self) -> Option<&mut crate::explorer_ui::ExplorerUi> {
         Some(&mut self.explorer)
+    }
+
+    fn open_channel(&mut self) -> Option<crate::channels::ChannelSubscription> {
+        self.workbench.shell_mut().open_channel()
+    }
+
+    fn close_channel(&mut self, id: crate::channels::ChannelId) {
+        let _ = self.workbench.shell_mut().close_channel(id);
     }
 
     fn explorer_appearance(&mut self) -> Option<taide_native_ui::explorer::Appearance> {
@@ -2877,56 +2843,34 @@ impl crate::remote_surfaces::RemoteActions for BrowserEditor {
     }
 
     fn request_system_usage(&mut self, breakdown: bool) {
-        let command = if breakdown {
-            "system_usage_breakdown"
-        } else {
-            "system_usage_get"
-        };
-        match self.workbench.invoke(command, serde_json::Value::Null) {
-            Ok(seq) => {
-                self.pending_system_usage.insert(seq, breakdown);
-            }
-            Err(error) => self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
-                "{command}: {error:?}"
-            )))),
+        if let Some(seq) = self.send(SystemUsageQueries::call(breakdown)) {
+            self.system_usage.sent(seq, breakdown);
         }
     }
 
     fn system_usage(&self) -> Option<&SystemUsage> {
-        self.system_usage.as_ref()
+        self.system_usage.usage()
     }
 
     fn system_usage_processes(&self) -> &[SystemUsageProcess] {
-        &self.system_usage_processes
+        self.system_usage.processes()
     }
 
-    fn request_project_files(&mut self, project: &ProjectId) {
-        if self.project_files.contains_key(project)
-            || self
-                .pending_project_files
-                .values()
-                .any(|pending| pending == project)
-        {
+    fn observe_project_files(&mut self, project: Option<&ProjectId>) {
+        let Some(project) = self.project_files.observe(project) else {
             return;
-        }
-        match self.workbench.invoke(
-            "search_list_files",
-            serde_json::json!({"projectId": project}),
-        ) {
-            Ok(seq) => {
-                self.pending_project_files.insert(seq, project.clone());
-            }
-            Err(error) => self.feedback.push(Feedback::Ipc(AppError::Internal(format!(
-                "search_list_files: {error:?}"
-            )))),
+        };
+        match self.send(ProjectFiles::call(&project)) {
+            Some(seq) => self.project_files.sent(seq, project),
+            None => self.project_files.failed(project),
         }
     }
 
-    fn project_files(&self, project: &ProjectId) -> &[String] {
-        self.project_files
-            .get(project)
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+    fn project_file_index(
+        &self,
+        project: Option<&ProjectId>,
+    ) -> taide_native_ui::command_palette::FileIndex<'_> {
+        self.project_files.index(project)
     }
 
     fn preview_can_reopen_with(&self, path: &str) -> bool {
@@ -2957,16 +2901,16 @@ impl BrowserEditor {
             | crate::remote_terminal_agent::IdeOpen::Save { project, path } => (project, path),
         };
         let title = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
-        let _ = self.workbench.invoke(
-            "layout_open_tab",
-            serde_json::json!({
+        self.send(crate::shell::Call {
+            command: "layout_open_tab",
+            args: json!({
                 "projectId": project,
                 "kind": {"kind": "file", "path": path},
                 "title": title,
                 "target": serde_json::Value::Null,
                 "preview": false,
             }),
-        );
+        });
     }
 
     fn ide_banner(&mut self, ui: &mut Ui, key: &ViewKey, path: &str) {

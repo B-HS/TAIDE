@@ -49,6 +49,7 @@
 - `ToggleDiffSideBySide`는 탭별 bool을 뒤집습니다.
 - `StageHunk`는 `staged`에 따라 `git_stage_hunk`/`git_unstage_hunk`에 `{projectId, path, hunkStart, hunkEnd}`를 보냅니다.
 - `Revert`→`git_revert_commit`, `RevertHead`→`git_undo_last_commit`, `CreateTag`→`git_tag_create`(target은 `RequestCreateTag`/`CreateTagOnHead`가 저장, opts `{annotated: true, message}`), `DeleteTag`→`git_tag_delete`.
+    - 갱신(2026-12-13, base-protocol-12·git-1): `RevertHead`→`git_undo_last_commit`은 원본과 달랐습니다. 원본 `git.commands.ts` 12-21행은 `revertGitCommit({projectId, rev: 'HEAD'})`이고 서버 `git_undo_last_commit`은 `reset --soft HEAD~1`입니다. 지금은 `git_revert_commit` `{projectId, rev: "HEAD"}`를 보냅니다. 검사: `remote_surfaces_tests::revert_head는_원본처럼_head를_되돌리는_git_revert_commit을_보낸다`(서버 DTO로 되읽음). 20행의 `git_undo_last_commit`도 원본 근거가 아닙니다.
 - `StageSelection`은 `RemoteActions::git_stage_selection`으로 원격 편집기의 비어 있지 않은 선택 줄 범위를 받아 `git_stage_lines`(`{projectId, path, lineStart, lineEnd}`)를 보냅니다. 선택이 없거나 원격 문서가 없으면 no-op입니다.
 - `OpenCommitFile`/`OpenTabChanges`는 `layout_open_tab`으로 diff 탭을 열고, `OpenTabChanges`는 보조 창 슬롯이 있으면 그 창의 focused pane을 대상으로 삼습니다.
 - `GenerateCommitMessage`는 `git_diff_staged_text`를 먼저 읽고, 그 응답에서 `ai_commit_message`(`request`에 requestId·owner·diffText·recentCommits)를 이어 보냅니다. 응답 텍스트는 commit draft로 저장됩니다.
