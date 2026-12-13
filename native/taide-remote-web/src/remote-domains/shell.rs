@@ -1,10 +1,13 @@
+use std::collections::BTreeMap;
+
 use egui::Context;
 use serde_json::{Value, json};
 use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectGroupId, ProjectId, ShellSlotId, TabId};
-use taide_model::layout::{OpenTabInSplitRequest, PaneNode, Tab};
+use taide_model::layout::{OpenTabInSplitRequest, PaneNode, Tab, TabKind};
 use taide_model::locale::ResolvedLocale;
 use taide_model::project::{ProjectDisplayPatch, ShellSlotEdge};
+use taide_model::system::{SystemUsage, SystemUsageProcess};
 use taide_native_ui::close_dialog::CloseChoice;
 use taide_native_ui::icons::glyphs::{self, Glyph, Icons};
 use taide_native_ui::open_path_dialog::OpenPathDialog;
@@ -20,7 +23,9 @@ use taide_native_ui::tab_close_batch::{Batch, Prepared, Task};
 use taide_native_ui::tooltips::Provider;
 use taide_native_ui::welcome::Shortcuts;
 
+use crate::ResponsePayload;
 use crate::remote_surfaces::{RemoteActions, Strings};
+use crate::shell::Call;
 
 const USAGE_POLL_SECONDS: f64 = 3.0;
 
@@ -137,6 +142,63 @@ pub fn send(actions: &mut dyn RemoteActions, command: Command) -> bool {
     }
 }
 
+/// The status bar's system usage reads (`systemUsageQueryOptions`,
+/// `systemUsageBreakdownQueryOptions`): the latest accepted summary and breakdown, kept when a
+/// read fails (`retry: 0`, no toast).
+#[derive(Default)]
+pub struct SystemUsageQueries {
+    pending: BTreeMap<u32, bool>,
+    usage: Option<SystemUsage>,
+    processes: Vec<SystemUsageProcess>,
+}
+
+impl SystemUsageQueries {
+    pub fn call(breakdown: bool) -> Call {
+        let command = if breakdown {
+            Command::SystemUsageBreakdown
+        } else {
+            Command::SystemUsage
+        };
+        let (command, args) = command.call();
+        Call { command, args }
+    }
+
+    pub fn sent(&mut self, seq: u32, breakdown: bool) {
+        self.pending.insert(seq, breakdown);
+    }
+
+    /// Settles one response and returns whether it answered a system usage read.
+    pub fn response(&mut self, seq: u32, result: &Result<ResponsePayload, Value>) -> bool {
+        let Some(is_breakdown) = self.pending.remove(&seq) else {
+            return false;
+        };
+        let Ok(ResponsePayload::Json(value)) = result else {
+            return true;
+        };
+        if is_breakdown {
+            if let Ok(processes) = serde_json::from_value(value.clone()) {
+                self.processes = processes;
+            }
+        } else if let Ok(usage) = serde_json::from_value(value.clone()) {
+            self.usage = Some(usage);
+        }
+        true
+    }
+
+    /// Forgets reads the closed connection rejected; their responses never arrive.
+    pub fn disconnected(&mut self) {
+        self.pending.clear();
+    }
+
+    pub fn usage(&self) -> Option<&SystemUsage> {
+        self.usage.as_ref()
+    }
+
+    pub fn processes(&self) -> &[SystemUsageProcess] {
+        &self.processes
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     pub project_group: ProjectGroupDialog,
@@ -171,7 +233,7 @@ impl State {
     ) {
         let args = json!({
             "projectId": project,
-            "kind": "welcome",
+            "kind": TabKind::Welcome,
             "title": "Welcome",
             "target": pane,
             "preview": false,

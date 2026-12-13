@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use taide_model::error::{AppError, AppResult};
 use taide_model::ids::{ProjectId, ShellSlotId};
 use taide_model::search::SearchFileMatches;
 use taide_model::tree::{TreeEntryKind, TreeRowPage};
@@ -18,10 +19,12 @@ use taide_native_ui::shell::ExplorerMount;
 use taide_native_ui::symbol_outline::Appearance as SymbolAppearance;
 use taide_native_ui::symbol_sidebar::{Sidebar, View};
 
-use crate::InvokeError;
+use crate::channels::{ChannelEvent, ChannelId, ChannelMessage, ChannelRegistry};
 use crate::shell::Call;
 
 const TREE_OFFSET: u32 = 0;
+const SEARCH_RUN_REJECTED: &str = "search_run was rejected";
+const SEARCH_RUN_BINARY: &str = "search_run returned a binary payload";
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MountKey {
@@ -306,6 +309,10 @@ enum Pending {
         key: MountKey,
         request: PasteRequest,
     },
+    Search {
+        session: search_stream::Session,
+        generation: u64,
+    },
 }
 
 #[derive(Default)]
@@ -316,9 +323,8 @@ pub struct ExplorerUi {
     confirmation: Option<Confirmation>,
     follow_ups: Vec<Request>,
     streams: Arc<Streams>,
-    channels: HashMap<u32, (search_stream::Session, u64)>,
-    next_channel: u32,
-    errors: Vec<String>,
+    search_channels: BTreeMap<ChannelId, (search_stream::Session, u64)>,
+    search_failures: Vec<AppError>,
 }
 
 impl ExplorerUi {
@@ -359,16 +365,30 @@ impl ExplorerUi {
     }
 
     pub fn finish(&mut self, mut frame: ExplorerFrame) -> Vec<Request> {
-        if let (Some(key), Some(slot)) = (frame.key.take(), frame.slot.take()) {
+        if let (Some(key), Some(mut slot)) = (frame.key.take(), frame.slot.take()) {
+            if slot.sidebar.view != View::Search
+                && let Some(session) = slot.search.take().and_then(|panel| panel.running_session())
+            {
+                self.streams.forget(&session);
+                frame.requests.push(Request::SearchCancel { session });
+            }
             self.slots.insert(key, slot);
         }
         std::mem::take(&mut frame.requests)
     }
 
-    pub fn discard(&mut self, frame: ExplorerFrame) {
-        if let Some(key) = frame.key {
-            let _ = self.slots.remove(&key);
+    /// Drops the frame's slot and returns the backend search it leaves running, if any.
+    pub fn discard(&mut self, frame: ExplorerFrame) -> Option<search_stream::Session> {
+        if let Some(key) = &frame.key {
+            let _ = self.slots.remove(key);
         }
+        let session = frame
+            .slot
+            .as_ref()
+            .and_then(|slot| slot.search.as_ref())
+            .and_then(search_panel::Panel::running_session)?;
+        self.streams.forget(&session);
+        Some(session)
     }
 
     pub fn sent(&mut self, seq: u32, request: Request) {
@@ -396,6 +416,85 @@ impl ExplorerUi {
             | Request::Toggle { .. }
             | Request::Refresh { .. }
             | Request::Collapse { .. } => {}
+        }
+    }
+
+    /// Records a sent `search_run` whose matches stream on the shell channel `channel`.
+    pub fn search_sent(
+        &mut self,
+        seq: u32,
+        channel: ChannelId,
+        session: search_stream::Session,
+        generation: u64,
+    ) {
+        self.search_channels
+            .insert(channel, (session.clone(), generation));
+        self.pending.insert(
+            seq,
+            Pending::Search {
+                session,
+                generation,
+            },
+        );
+    }
+
+    /// Settles a search run that could not be sent.
+    pub fn search_failed(
+        &mut self,
+        session: &search_stream::Session,
+        generation: u64,
+        error: AppError,
+    ) {
+        self.finish_search(session, generation, Err(error));
+    }
+
+    /// Moves streamed search batches from the shell channels into the result streams.
+    pub fn flush_search_channels(&mut self, channels: &mut impl ChannelRegistry) {
+        let ids: Vec<ChannelId> = self.search_channels.keys().copied().collect();
+        for id in ids {
+            for event in channels.drain_channel(id) {
+                match event {
+                    ChannelEvent::Message {
+                        message: ChannelMessage::Json(message),
+                        ..
+                    } => {
+                        if let Some((session, generation)) = self.search_channels.get(&id)
+                            && let Ok(batch) = serde_json::from_value::<SearchFileMatches>(message)
+                        {
+                            self.streams.push(session, *generation, batch);
+                        }
+                    }
+                    ChannelEvent::End { .. } => {
+                        self.search_channels.remove(&id);
+                    }
+                    ChannelEvent::Message {
+                        message: ChannelMessage::Binary(_),
+                        ..
+                    } => {}
+                }
+            }
+        }
+    }
+
+    pub fn take_search_failures(&mut self) -> Vec<AppError> {
+        std::mem::take(&mut self.search_failures)
+    }
+
+    fn finish_search(
+        &mut self,
+        session: &search_stream::Session,
+        generation: u64,
+        result: AppResult<u32>,
+    ) {
+        let streams = &self.streams;
+        let failure = self
+            .slots
+            .values_mut()
+            .filter_map(|slot| slot.search.as_mut())
+            .find(|panel| panel.running_session().as_ref() == Some(session))
+            .and_then(|panel| panel.finish(streams, generation, result));
+        if let Some(error) = failure {
+            self.search_failures.push(error);
         }
     }
 
@@ -430,11 +529,11 @@ impl ExplorerUi {
         }
     }
 
-    pub fn failed(&mut self, request: Request, error: InvokeError) {
+    /// Forgets a request that could not be sent; the caller reports the failure.
+    pub fn failed(&mut self, request: &Request) {
         if let Request::Rows { key } = request {
-            self.requested_rows.remove(&key);
+            self.requested_rows.remove(key);
         }
-        self.errors.push(format!("{error:?}"));
     }
 
     pub fn response(&mut self, seq: u32, result: &Result<crate::ResponsePayload, Value>) -> bool {
@@ -494,6 +593,23 @@ impl ExplorerUi {
                     dir: request.target,
                 });
             }
+            Pending::Search {
+                session,
+                generation,
+            } => {
+                let result = match result {
+                    Ok(crate::ResponsePayload::Json(value)) => {
+                        serde_json::from_value::<u32>(value.clone())
+                            .map_err(|error| AppError::Internal(format!("search_run: {error}")))
+                    }
+                    Ok(crate::ResponsePayload::Binary(_)) => {
+                        Err(AppError::Internal(SEARCH_RUN_BINARY.into()))
+                    }
+                    Err(value) => Err(serde_json::from_value::<AppError>(value.clone())
+                        .unwrap_or_else(|_| AppError::Internal(SEARCH_RUN_REJECTED.into()))),
+                };
+                self.finish_search(&session, generation, result);
+            }
             Pending::Delete { .. }
             | Pending::Create { .. }
             | Pending::Rename { .. }
@@ -524,7 +640,8 @@ impl ExplorerUi {
             Pending::Delete { .. }
             | Pending::Create { .. }
             | Pending::Rename { .. }
-            | Pending::Paste { .. } => true,
+            | Pending::Paste { .. }
+            | Pending::Search { .. } => true,
         });
         keys.into_iter()
             .map(|key| (key.clone(), rows_call(&key)))
@@ -543,13 +660,19 @@ impl ExplorerUi {
 
     pub fn disconnected(&mut self) {
         self.requested_rows.clear();
-        self.pending.clear();
+        self.search_channels.clear();
+        for pending in std::mem::take(&mut self.pending).into_values() {
+            if let Pending::Search {
+                session,
+                generation,
+            } = pending
+            {
+                let error = crate::remote_surfaces::remote_disconnected();
+                self.finish_search(&session, generation, Err(error));
+            }
+        }
         self.confirmation = None;
         self.follow_ups.clear();
-    }
-
-    pub fn take_errors(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.errors)
     }
 
     pub fn page(&self, key: &MountKey) -> Option<&TreeRowPage> {
@@ -609,32 +732,6 @@ impl ExplorerUi {
         });
         slot.sidebar.view = View::Search;
         slot.search_nonce = slot.search_nonce.saturating_add(1);
-    }
-
-    pub fn open_search_channel(
-        &mut self,
-        session: taide_native_ui::search_stream::Session,
-        generation: u64,
-    ) -> u32 {
-        let id = self.next_channel;
-        self.next_channel = self.next_channel.saturating_add(1);
-        self.channels.insert(id, (session, generation));
-        id
-    }
-
-    pub fn channel_json(&mut self, id: u32, message: Value) -> bool {
-        let Some((session, generation)) = self.channels.get(&id).cloned() else {
-            return false;
-        };
-        let Ok(batch) = serde_json::from_value::<SearchFileMatches>(message) else {
-            return false;
-        };
-        self.streams.push(&session, generation, batch);
-        true
-    }
-
-    pub fn channel_end(&mut self, id: u32) {
-        self.channels.remove(&id);
     }
 }
 

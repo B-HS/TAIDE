@@ -1,8 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use egui::Context;
-use serde_json::json;
-use taide_model::layout::{DropEdge, TabKind};
+use serde_json::{Value, json};
+use taide_model::ids::{PaneId, ProjectId};
+use taide_model::layout::{DropEdge, PaneNode, TabKind};
 use taide_model::project::WindowChromePatch;
 use taide_native_ui::command_palette::{Action, FileIndex, Palette, Scope};
 use taide_native_ui::command_registry::{CommandContext, PaletteEntry, Run, WindowKind, registry};
@@ -11,8 +12,11 @@ use taide_native_ui::intents::commands::Intent;
 use taide_native_ui::keymap::{Decision, Route, Windows};
 use taide_native_ui::snapshot::ShellSnapshot;
 
+use crate::ResponsePayload;
 use crate::remote_surfaces::{RemoteActions, Strings};
-use crate::shell::mutation_call;
+use crate::shell::{Call, mutation_call};
+
+const LISTING_COMMAND: &str = "search_list_files";
 
 #[derive(Default)]
 pub struct State {
@@ -20,9 +24,104 @@ pub struct State {
     keymap: Windows,
 }
 
+struct Listing {
+    revision: u64,
+    paths: Vec<String>,
+}
+
+/// The quick-open file listings (`projectFilesQueryOptions`): one `search_list_files` per project,
+/// a fresh revision per accepted listing, and a failed listing that stays failed until the palette
+/// observes the project again (`retry: 0`, refetched when the query is enabled anew).
+#[derive(Default)]
+pub struct ProjectFiles {
+    listings: HashMap<ProjectId, Listing>,
+    pending: BTreeMap<u32, ProjectId>,
+    failed: HashSet<ProjectId>,
+    observed: Option<ProjectId>,
+    revision: u64,
+}
+
+impl ProjectFiles {
+    pub fn call(project: &ProjectId) -> Call {
+        Call {
+            command: LISTING_COMMAND,
+            args: json!({"projectId": project}),
+        }
+    }
+
+    /// Records which project the palette observes and returns the one whose listing to request.
+    pub fn observe(&mut self, project: Option<&ProjectId>) -> Option<ProjectId> {
+        if self.observed.as_ref() != project {
+            self.observed = project.cloned();
+            self.failed.clear();
+        }
+        let project = project?;
+        let is_known = self.listings.contains_key(project)
+            || self.failed.contains(project)
+            || self.pending.values().any(|pending| pending == project);
+        (!is_known).then(|| project.clone())
+    }
+
+    pub fn sent(&mut self, seq: u32, project: ProjectId) {
+        self.pending.insert(seq, project);
+    }
+
+    pub fn failed(&mut self, project: ProjectId) {
+        self.failed.insert(project);
+    }
+
+    pub fn response(&mut self, seq: u32, result: &Result<ResponsePayload, Value>) -> bool {
+        let Some(project) = self.pending.remove(&seq) else {
+            return false;
+        };
+        let paths = match result {
+            Ok(ResponsePayload::Json(value)) => serde_json::from_value(value.clone()).ok(),
+            Ok(ResponsePayload::Binary(_)) | Err(_) => None,
+        };
+        match paths {
+            Some(paths) => {
+                self.revision = self.revision.saturating_add(1);
+                self.listings.insert(
+                    project,
+                    Listing {
+                        revision: self.revision,
+                        paths,
+                    },
+                );
+            }
+            None => {
+                self.failed.insert(project);
+            }
+        }
+        true
+    }
+
+    /// Forgets listings the closed connection rejected, so the next observation asks again.
+    pub fn disconnected(&mut self) {
+        self.pending.clear();
+    }
+
+    pub fn index(&self, project: Option<&ProjectId>) -> FileIndex<'_> {
+        let listing = project.and_then(|project| self.listings.get(project));
+        FileIndex {
+            root: None,
+            paths: listing.map(|listing| listing.paths.as_slice()),
+            revision: listing.map_or(0, |listing| listing.revision),
+            is_pending: project
+                .is_some_and(|project| listing.is_none() && !self.failed.contains(project)),
+            is_refreshing: false,
+        }
+    }
+}
+
 impl State {
     pub fn palette_open(&self) -> bool {
         self.palette.as_ref().is_some_and(Palette::is_open)
+    }
+
+    #[cfg(feature = "inspection")]
+    pub fn palette_inspection(&self) -> Option<&taide_native_ui::command_palette::Inspection> {
+        self.palette.as_ref().map(Palette::inspection)
     }
 }
 
@@ -77,20 +176,11 @@ impl State {
             active_editor_actions: None,
             window: WindowKind::Main,
         };
-        if palette.observes_files()
-            && let Some(project) = &project
-        {
-            actions.request_project_files(project);
-        }
-        let paths = project
-            .as_ref()
-            .map_or(&[][..], |project| actions.project_files(project));
+        let observed = project.as_ref().filter(|_| palette.observes_files());
+        actions.observe_project_files(observed);
         let files = FileIndex {
             root,
-            paths: Some(paths),
-            revision: 0,
-            is_pending: paths.is_empty(),
-            is_refreshing: false,
+            ..actions.project_file_index(project.as_ref())
         };
         let allowed = remote_command_ids(&command_context);
         let Ok(output) = palette.show(
@@ -369,12 +459,16 @@ fn cycle_tab(
 ) -> Option<taide_model::ids::TabId> {
     let project = snapshot.focused_project()?;
     let layout = snapshot.layouts.get(project)?;
-    let tabs = match &layout.root {
-        taide_model::layout::PaneNode::Leaf { tabs, .. } => tabs,
-        taide_model::layout::PaneNode::Split { .. } => return None,
+    let PaneNode::Leaf { tabs, active, .. } = focused_leaf(&layout.root, &layout.focused_pane)?
+    else {
+        return None;
     };
-    let current = taide_native_ui::snapshot::active_tab(&layout.root, &layout.focused_pane)?;
-    let index = tabs.iter().position(|tab| tab.id == current.id)?;
+    if tabs.len() < 2 {
+        return None;
+    }
+    let index = tabs
+        .iter()
+        .position(|tab| Some(&tab.id) == active.as_ref())?;
     let next = match direction {
         taide_native_ui::command_registry::TabCycle::Next => (index + 1) % tabs.len(),
         taide_native_ui::command_registry::TabCycle::Previous => {
@@ -382,6 +476,15 @@ fn cycle_tab(
         }
     };
     tabs.get(next).map(|tab| tab.id.clone())
+}
+
+fn focused_leaf<'a>(node: &'a PaneNode, focused: &PaneId) -> Option<&'a PaneNode> {
+    match node {
+        PaneNode::Leaf { id, .. } => (id == focused).then_some(node),
+        PaneNode::Split { children, .. } => children
+            .iter()
+            .find_map(|child| focused_leaf(child, focused)),
+    }
 }
 
 pub fn apply_intent(

@@ -57,6 +57,7 @@ UI 전체 통합의 `snippet-parser` 5건은 worktree에 `node_modules`가 없�
 - **RevealLine**: 팔레트 Line 모드의 `Action::RevealLine`은 원격에서 파일을 열고 줄로 이동하는 경로를 아직 연결하지 않았습니다.
 - **키맵 route 범위**: `keymap::Windows::route`는 키 이벤트를 디스패치하지만, 편집기 텍스트 입력과의 우선순위·조합(IME) 처리는 브라우저 실기에서 확인해야 합니다. `composing`은 false로 넘깁니다.
 - **파일 목록**: `search_list_files` 응답을 프로젝트별로 캐시하고 재조회는 하지 않습니다. 파일 생성·삭제 뒤 목록 갱신은 후속입니다.
+    - 갱신(2026-12-13, base-protocol-9·10·13, shell-7·8·9): 29행과 이 줄의 서술보다 결함이 더 있었습니다. `FileIndex.revision`이 0으로 고정되고 응답 전에도 `paths: Some(&[])`를 넘겨 첫 퀵 오픈이 응답 뒤에도 빈 결과였고, 실패하면 매 프레임 재요청과 오류 toast를 반복했으며, 끊김 때 대기 항목이 남아 영구 로딩이었습니다. 또 분할 레이아웃에서 탭 순환이 무동작이었습니다. 지금은 `remote_commands::ProjectFiles`가 응답마다 revision을 올리고(응답 전 `paths: None`), 실패는 같은 팔레트 관찰 동안 재요청·toast 없이 "결과 없음"으로 두며(원본 `retry: 0` 질의), 끊기면 대기 항목을 비웁니다. 탭 순환은 포커스 leaf의 탭 2개 이상에서만 돕니다. 검사: `remote_surfaces_tests::quick_open::*` 3건, `분할_레이아웃의_탭_순환은_포커스_pane의_탭_사이를_돈다`, `포커스_pane에_탭이_하나면_탭_순환은_명령을_보내지_않는다`. 29행의 "거부/실패는 오류 toast" 역시 원본과 달라 지금은 toast를 띄우지 않습니다(QA `2026-12-13-native-lane-rw-fix-protocol-errors.md`).
 - **비활성 표시**: 지원하지 않는 Run은 팔레트에서 비활성으로 보입니다. 다만 registry 자체의 원격 지원 판정은 `remote_command_ids`에 있고, 키맵에서 직접 `execute`할 때도 같은 지원 검사를 합니다.
 - **테스트 부채**: C4 전용 자동 검사가 없습니다. 팔레트 모드·비활성 항목·`RunCommand`/키맵 dispatch는 브라우저 실기와 후속 단위 검사가 필요합니다.
 - **브라우저 실기**: 팔레트 열기(각 모드), 파일 목록·검색·선택, Settings/Reopen/Split/Zen/Cycle, 파일 열기, 비활성 항목, 키맵 단축키 dispatch, 키맵 편집기.

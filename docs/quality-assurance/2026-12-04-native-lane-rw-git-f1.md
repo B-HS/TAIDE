@@ -93,4 +93,5 @@ UI 389와 앱 Git 144는 이동 전 기준 수와 같습니다. remote host 63�
 - `RemoteSurfaces`가 매 프레임 새로 만들어지므로 상태를 `Contents`에 두었습니다. 다른 영역(shell·editor 등)의 `State`는 여전히 프레임마다 초기화되며, 그 영역이 상태를 가져야 할 때 같은 방식으로 옮겨야 합니다.
 - `status` 캐시가 비어 있으면 `RequestCommit`은 `commit` 게이트로 판단해 `stageAll: false`로 보냅니다. 사이드바가 붙기 전에는 `Shown`이 실행되지 않아 이 경로가 실제로는 쓰이지 않습니다.
 - `git_status`/`git_branches` 응답이 오류거나 순서가 바뀌면 pending 항목이 남을 수 있습니다. seq는 응답마다 한 번 제거하지만 실패 응답도 제거 대상입니다(오류 표면은 `notify_error`에 맡김).
+    - 갱신(2026-12-13, base-protocol-11·git-2): 위 괄호는 코드와 달랐습니다. `notify_error`는 invoke가 동기로 실패할 때만 불렸고, 서버 오류 응답은 `apply_response`가 버렸습니다. 지금은 Git mutation의 서버 거부를 `remote_surfaces::RemoteRequests`가 원본 처리 표로 분류해 오류 toast로 올리고(`git_init`은 원본처럼 `git.initFailed`), `git_status` 거부는 `State::status_error`에 남깁니다. 검사: `remote_surfaces_tests::git_mutation의_서버_거부는_원본처럼_오류_toast로_올라온다`, `remote_surfaces_tests::비저장소_git_status_거부는_status_오류로_남는다`. 원격 SCM 뷰가 그 오류를 "저장소 아님" 화면으로 그리는 연결은 rw-fix-git 몫입니다.
 - 실제 원격 브라우저에서의 Git 조작은 이번 자동 검사 범위 밖입니다.

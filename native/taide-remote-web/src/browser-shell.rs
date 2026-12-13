@@ -4,7 +4,7 @@ use serde_json::Value;
 use taide_native_ui::commands::ShellMutation;
 use taide_native_ui::snapshot::ShellSnapshot;
 
-use crate::channels::{ChannelEvent, ChannelId, ChannelSubscription, Channels};
+use crate::channels::{ChannelEvent, ChannelId, ChannelRegistry, ChannelSubscription, Channels};
 use crate::shell::{ShellState, mutation_call};
 use crate::{BrowserClient, BrowserError, BrowserEvent, Delivery, InvokeError};
 
@@ -27,6 +27,10 @@ impl BrowserShell {
 
     pub fn snapshot(&self) -> Option<&ShellSnapshot> {
         self.state.snapshot()
+    }
+
+    pub fn shared_snapshot(&self) -> Option<Rc<ShellSnapshot>> {
+        self.state.shared_snapshot()
     }
 
     pub fn state(&self) -> &ShellState {
@@ -141,5 +145,15 @@ impl BrowserShell {
         self.channels.disconnect();
         self.state.disconnected();
         self.client.dispose();
+    }
+}
+
+impl ChannelRegistry for BrowserShell {
+    fn drain_channel(&mut self, id: ChannelId) -> Vec<ChannelEvent> {
+        self.channels.drain(id)
+    }
+
+    fn close_channel(&mut self, id: ChannelId) {
+        let _ = self.channels.close(id);
     }
 }

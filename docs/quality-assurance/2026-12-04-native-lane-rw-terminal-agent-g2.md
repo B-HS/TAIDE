@@ -12,6 +12,7 @@
 G2의 완료 조건은 `pty_spawn`·`pty_attach`·`pty_write`·`pty_resize`·`pty_kill`·`pty_set_paused`·`pty_detach`, 재연결 재부착, 링크 해석입니다. 이번 실행은 그중 **동작하는 최소 경로**를 먼저 만들었습니다.
 
 - 완료: spawn·attach·write·resize·kill·detach, 재연결 재부착, 탭 닫기/프로젝트 닫기 정리, 새 터미널 탭 열기, 화면 렌더·포커스 입력.
+    - 갱신(2026-12-13, base-protocol-11): 3b5fdeef 시점에는 새 터미널의 출력이 그려지지 않았습니다. 서버는 `pty_spawn`의 onData를 버리고 그 채널에 End만 보내는데, 원격은 spawn 채널만 읽고 `pty_attach`를 보내지 않았습니다(base-protocol-3). rw-fix-protocol channels가 spawn 응답 뒤 `layout_set_terminal_session` → 새 채널 `pty_attach` 순서로 고쳤고, 근거 검사는 `remote_terminal_agent::tests::spawn_응답_뒤_새_채널로_pty_attach를_보내고_attach_채널_바이트를_그린다`입니다(QA `2026-12-13-native-lane-rw-fix-protocol-channels.md`).
 - 남음: `pty_set_paused`, 링크 해석, 선택·스크롤·마우스 보고, 에이전트 배지. 사양의 G3와 후속 묶음입니다.
 - 따라서 이 행은 **partial**입니다.
 

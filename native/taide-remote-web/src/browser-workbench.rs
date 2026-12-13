@@ -145,6 +145,10 @@ impl BrowserWorkbench {
         self.shell.snapshot()
     }
 
+    pub fn shared_snapshot(&self) -> Option<Rc<ShellSnapshot>> {
+        self.shell.shared_snapshot()
+    }
+
     pub fn presentation(&self) -> &PresentationState {
         &self.presentation
     }

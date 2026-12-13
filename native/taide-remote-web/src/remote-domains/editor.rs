@@ -34,7 +34,7 @@ use taide_native_ui::editor_surface::EditorTokens;
 use taide_native_ui::intents::editor::Intent;
 use taide_native_ui::snapshot::ShellSnapshot;
 
-use crate::channels::ChannelId;
+use crate::channels::{ChannelEvent, ChannelId, ChannelMessage, ChannelRegistry};
 use crate::remote_surfaces::{RemoteActions, Strings};
 use crate::shell::Call;
 
@@ -798,6 +798,13 @@ impl taide_native_ui::editor_locations::Provider for RemoteLocations {
     }
 }
 
+/// Calls to send and sessions whose channel ended after one channel flush.
+#[derive(Default)]
+pub struct LspFlush {
+    pub calls: Vec<Call>,
+    pub ended: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct LspState {
     sessions: BTreeMap<String, LspSession>,
@@ -936,6 +943,44 @@ impl LspState {
         Vec::new()
     }
 
+    /// Handles one LSP channel frame; the server sends each JSON-RPC message as a JSON string.
+    pub fn channel_message(&mut self, key: &str, message: &ChannelMessage) -> Vec<Call> {
+        let ChannelMessage::Json(Value::String(raw)) = message else {
+            return Vec::new();
+        };
+        let Ok(message) = serde_json::from_str::<Value>(raw) else {
+            return Vec::new();
+        };
+        self.message(key, &message)
+    }
+
+    /// Drains every session channel; an ended channel stops its session.
+    pub fn flush_channels(&mut self, channels: &mut impl ChannelRegistry) -> LspFlush {
+        let mut flush = LspFlush::default();
+        for (key, channel) in self.keys() {
+            for event in channels.drain_channel(channel) {
+                match event {
+                    ChannelEvent::Message { message, .. } => {
+                        flush.calls.extend(self.channel_message(&key, &message));
+                    }
+                    ChannelEvent::End { .. } => {
+                        flush.calls.extend(self.stop_session(&key));
+                        flush.ended.push(key.clone());
+                    }
+                }
+            }
+        }
+        flush
+    }
+
+    /// Stops a session and releases its channel subscription.
+    pub fn close_session(&mut self, key: &str, channels: &mut impl ChannelRegistry) -> Vec<Call> {
+        if let Some(channel) = self.channel(key) {
+            channels.close_channel(channel);
+        }
+        self.stop_session(key)
+    }
+
     pub fn open_document(&mut self, key: &str, document: &DocumentSnapshot) -> Option<Call> {
         let session = self.sessions.get_mut(key)?;
         if !session.initialized || session.opened.contains_key(&document.id) {
@@ -966,6 +1011,30 @@ impl LspState {
         let uri = open.uri.clone();
         let session_id = session.session_id.clone()?;
         Some(did_change_call(&session_id, &uri, version, document))
+    }
+
+    /// The document revision the session last sent, read before a call so a failed send can rewind.
+    pub fn sent_revision(&self, key: &str, document: DocumentId) -> Option<u64> {
+        let session = self.sessions.get(key)?;
+        session.opened.get(&document).map(|open| open.revision)
+    }
+
+    /// Rewinds `open_document`/`change_document` whose call could not be sent, so the next frame
+    /// sends it again: no previous revision forgets the open, otherwise the revision goes back.
+    pub fn unsent(&mut self, key: &str, document: DocumentId, previous: Option<u64>) {
+        let Some(session) = self.sessions.get_mut(key) else {
+            return;
+        };
+        match previous {
+            None => {
+                session.opened.remove(&document);
+            }
+            Some(revision) => {
+                if let Some(open) = session.opened.get_mut(&document) {
+                    open.revision = revision;
+                }
+            }
+        }
     }
 
     pub fn close_document(&mut self, key: &str, document: DocumentId) -> Option<Call> {

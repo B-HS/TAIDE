@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -104,7 +105,7 @@ pub struct ShellState {
     pending: BTreeMap<u32, Read>,
     dirty: BTreeSet<Read>,
     failures: BTreeMap<Read, Failure>,
-    snapshot: Option<ShellSnapshot>,
+    snapshot: Option<Rc<ShellSnapshot>>,
 }
 
 #[derive(Deserialize)]
@@ -121,7 +122,12 @@ struct SettingsEvent {
 
 impl ShellState {
     pub fn snapshot(&self) -> Option<&ShellSnapshot> {
-        self.snapshot.as_ref()
+        self.snapshot.as_deref()
+    }
+
+    /// The current snapshot as a handle a frame can hold while it also mutates the editor.
+    pub fn shared_snapshot(&self) -> Option<Rc<ShellSnapshot>> {
+        self.snapshot.clone()
     }
 
     pub fn settings(&self) -> Option<&Settings> {
@@ -316,7 +322,7 @@ impl ShellState {
             self.snapshot = None;
             return;
         }
-        self.snapshot = Some(ShellSnapshot {
+        self.snapshot = Some(Rc::new(ShellSnapshot {
             projects: projects.clone(),
             groups: groups.clone(),
             shell: shell.clone(),
@@ -324,6 +330,6 @@ impl ShellState {
             hide_status_in_zen: settings.zen_hide_status_bar,
             resizer_thickness: settings.resizer_thickness as f32,
             welcome_on_empty_editor: settings.welcome_on_empty_editor,
-        });
+        }));
     }
 }
