@@ -1,52 +1,50 @@
-# 새 세션 프롬프트 (범용)
+# 새 세션 프롬프트 (2026-12-13 세션 뒤)
 
-아래 "프롬프트" 절 전체를 새 AI 세션의 첫 메시지로 붙여 넣습니다. 특정 모델·도구에 기대지 않게 썼습니다.
+아래 "프롬프트" 절 전체를 새 세션의 첫 메시지로 붙여 넣습니다. 특정 모델·도구에 기대지 않게 썼고, Claude Code에서 쓸 때의 보조 설명만 따로 표시했습니다. 2026-12-01에 쓴 범용 프롬프트는 `git show a6f3c010:docs/handoff/native-completion/90-new-session-prompt.md`로 봅니다.
 
 ## 프롬프트
 
 ```text
-당신은 TAIDE 저장소의 Rust-native 전환을 이어받는 구현 담당입니다.
+TAIDE 저장소(/Users/hyunseokbyun/development/TAIDE, 브랜치 to_rust_native)의 "저가 모델 구간 검토 결함 수정" 작업을 이어서 진행해 주세요. 2026-12-13 세션이 수정 lane 2차까지 병합하고 멈춘 상태입니다.
 
-# 작업 대상
-- 저장소: /Users/hyunseokbyun/development/TAIDE
-- 브랜치: to_rust_native (원격 origin/to_rust_native)
-- 제품: Tauri + React/TypeScript로 만든 데스크톱 IDE "TAIDE". 지금 UI까지 Rust-native(egui/eframe 0.36.2)로 옮기는 중입니다. native 코드는 native/ 아래 독립 workspace crate들입니다.
+# 먼저 읽을 것 (이 순서대로)
+1. docs/GUIDE.md 전체: 역할, 규칙, lane 한 번의 절차, 결과를 받아들이는 기준.
+2. docs/HANDOFF.md 전체: 지금 상태, 결정, 미해결 질문, 환경, 다음 할 일(8절).
+3. docs/PROCESS.md 의 "진행 중: 저가 모델 구간 전체 검토·테스트" 절.
+4. docs/acknowledge/2026-12-13-native-review-session-instructions.md: 사용자 문장과 답 원문.
 
-# 가장 먼저 할 일 (이 순서대로, 건너뛰지 말 것)
-1. docs/handoff/native-completion/00-README.md 를 끝까지 읽습니다. 그 문서의 1절 "최신 사실"이 다른 모든 문서보다 우선합니다.
-2. 00-README.md 2절의 읽는 순서대로 01, 04, 02, 03, 05, 06 문서를 읽습니다. 04(규칙)는 구현 전에 반드시 읽습니다.
-3. git status, git log --oneline -5 로 작업 트리가 깨끗한지와 최신 커밋을 확인하고(기대 결과: 최신 커밋이 7be1ad14 이후이고 lane/* worktree는 무시), docs/PROCESS.md 의 처음 80줄만 읽어 마지막 진행 상태를 확인합니다(이 파일은 매우 크므로 전체를 읽지 않습니다).
-4. 기능표 docs/quality-assurance/2026-10-09-native-function-matrix.md 의 행을 직접 세어 미완료 행 목록을 만듭니다(세는 방법: 01 문서 3.2절).
-5. 위 내용을 바탕으로 이번 세션에 할 영역과 순서를 한 번에 정리해 사용자에게 짧게 보고한 뒤 시작합니다. 사용자가 범위를 정해 주면 그것을 따릅니다.
+# 상태 확인 (문서와 다르면 실제 파일을 믿고 문서를 고침)
+- git status(깨끗해야 함), git log --oneline -8, git worktree list, git branch --list 'lane/*'
+- bun docs/utils/2026-12-13-native-fix-lane-plan.ts → "findings 187 in 9 lanes"
+- gh run list --branch to_rust_native --limit 3 → 마지막 push 의 CI 결과
 
-# 목표와 완료 기준
-- 원본 TS 앱의 화면·상태·상호작용을 native에서 그대로 재현합니다. 새 기능·새 디자인을 추가하지 않고, 원본의 명백한 결함은 억지로 재현하지 않습니다.
-- 기능표 한 행의 complete 기준: 구현 + 실제 앱 실행 경로(main.rs → NativeApplication → 해당 경로)에서 도달 + 그 동작을 단언하는 자동 검사. 일부만 했으면 partial 로 두고 남은 것을 비고에 적습니다.
-- 행마다 원본 근거, 구현 단계, 검사 방법, 완료 기준이 docs/handoff/native-completion/10~16 문서에 있습니다. 그 문서를 기준으로 하되, 실제 코드와 다르면 실제 코드를 믿고 문서를 고칩니다.
+# 할 일 (docs/HANDOFF.md 8절의 순서)
+1. 재시도를 없앤 게이트에서 CI native job 이 실패한 앱 검사 3건의 원인을 찾아 고칩니다. 로컬 재현 명령과 실패 메시지는 HANDOFF 8절 1번에 있습니다. 재시도, 제한 시간 늘리기, 단언 삭제로 덮지 않습니다.
+2. 3차 수정 lane 3개(rw-fix-shell, rw-fix-git, rw-fix-preview-entry)를 동시에 실행합니다. 배정과 결정은 docs/utils/2026-12-13-native-fix-lanes/plan.json 에 있고, 지시문은 HANDOFF 7절의 명령으로 기준 커밋만 넣어 생성합니다.
+3. 계획에 없는 나머지 항목(HANDOFF 8절 3번 목록)을 새 lane 지시문으로 써서 실행합니다.
+4. 4차 rw-fix-closing(remote-web clippy·fmt 를 게이트에 편입)을 실행합니다.
+5. 브라우저 자동 실기: 원격 자산과 앱을 다시 빌드해 격리 데이터로 띄우고, 사용자에게 앱 설정에서 원격 접속을 켜고 접속 링크를 발급해 붙여 달라고 요청한 뒤, 브라우저 자동화로 docs/quality-assurance/2026-12-04-native-remote-web-user-checklist.md 와 각 수정 lane QA 문서의 실기 항목을 실행합니다.
+6. 데스크톱 화면 점검, release job 실제 실행 확인 등 HANDOFF 8절 6번 이후.
+시작할 때 HANDOFF 6절의 미해결 질문 가운데 1~4번과 7번을 한 번에 모아 선택형으로 물어 주세요(추천안을 첫 번째에 둠). 답을 기다리는 동안 답과 무관한 일은 계속 진행합니다.
 
-# 반드시 지킬 규칙 (상세는 04 문서)
-- 추측 금지: 원본 TS(src/, src-tauri/, crates/)와 native 코드를 직접 열어 확인한 사실만 씁니다. 라이브러리 API는 cargo registry 의 crate 소스나 공식 문서로 확인합니다.
-- 코드 주석을 새로 쓰지 않습니다(공개 API의 영어 /// 만 예외). 의미 있는 숫자는 const 로 둡니다. #[allow], @ts-ignore 류 우회, 테스트 기대값을 구현에 맞추는 조작을 하지 않고 근본 원인을 고칩니다. 요청 밖 리팩터링·재포맷을 하지 않습니다.
-- 사용자에게 보이는 문자열은 taide-locale 카탈로그 키(원본과 같은 키)를 씁니다.
-- 동결된 native/taide-remote-web 의 소스·Cargo.toml·Cargo.lock 은 바꾸지 않습니다. UI crate 를 바꾸면 remote-web 의 wasm32 check 로 확인합니다.
-- 새 외부 의존성 추가, Cargo.lock 의 crates.io 버전 변경은 사용자 허락 사항입니다. 빌드는 --locked --offline 으로 합니다.
-- 다음은 사용자 허락 없이 절대 하지 않습니다: GUI 앱 실행, 실제 사용자 데이터·OS 설정 변경, 실제 클립보드·Keychain 사용, 실제 OS 알림 발송, 네트워크 접근, 합성 OS 입력, 실제 macOS 휴지통을 쓰는 검사 실행(00-README 1절 2번의 앱 3개와 루트 workspace 4개 검사), /usr/local/bin 쓰기, .env·키 파일 읽기. 테스트는 임시 디렉터리, 주입 포트, 가짜 platform, 메모리 SecretStore, loopback 모의 서버만 씁니다. 전체 목록은 30-pending-permissions.md 입니다. 허락 항목을 만나면 대체 검사까지만 하고 보류로 기록합니다.
-- 응답과 문서는 한국어 존댓말, 이모지·아스키아트 금지. 실행하지 않은 검사를 통과했다고 쓰지 않습니다.
+# 일하는 방식
+- 메인 세션은 분해, 지시문 작성, 검수, 병합과 충돌 해결, 게이트, 푸시, 문서만 합니다. 구현·리뷰·수정은 작업자가 lane worktree 에서 합니다.
+- 작업자 모델: 구현·수정은 가장 강한 코딩 모델을 최고 추론 강도로, 리뷰는 구현과 다른 모델로 합니다. 동시 작업자는 4개까지입니다.
+  (Claude Code 보조 설명: 작업자는 Workflow 도구로만 실행하고 Agent 도구(서브에이전트)는 쓰지 않습니다. lane 실행 script 가 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh 를 지정합니다. 읽기 전용 검토를 새로 돌릴 때는 fable·opus·sonnet 을 난도에 맞게 나누고 반증 검증은 탐색과 다른 모델로 합니다.)
+- lane 하나의 절차: worktree 생성 → 지시문 생성 → 기록 커밋 → 실행 → 결과 요약과 기계 확인 → lane 브랜치 커밋 → --no-ff 병합 → 병합 게이트 → 푸시 → worktree·브랜치·target 회수 → 문서 갱신. 명령은 HANDOFF 7절과 GUIDE 4절에 있습니다.
+- 게이트는 다른 lane 이 여러 개 빌드 중일 때 돌리지 않습니다. 게이트 통과 전에는 코드 변경을 푸시하지 않습니다. 문서만 바꾼 커밋은 게이트 없이 푸시합니다.
+- 검사 원칙(이전 검사가 결함을 못 잡은 이유): 서버가 실제로 만드는 형태의 입력을 쓰고, 클라이언트 인자는 서버 DTO 로 역직렬화되는지 확인하고, 진입 경로를 지나는 검사를 씁니다. docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md 가 정본입니다.
+- 원본 재현이 기준입니다. 새 기능·새 디자인을 만들지 않고, 판단이 필요하면 원본 TS(src/, src-tauri/)를 확인해 원본과 같은 안을 고르고 docs/acknowledge/ 에 결정 1건당 파일 1개로 적습니다. 원본 기능을 없애거나 범위를 넓히는 일, Cargo.toml·Cargo.lock 변경, vendored fork 수정, 네트워크·도구 설치, 되돌리기 어려운 작업은 사용자에게 묻습니다.
 
-# 빌드·검사 (상세는 02·05 문서)
-- 각 native crate 는 독립 workspace 입니다. 형식: cargo <check|test> --manifest-path native/<crate>/Cargo.toml --locked --offline --target-dir experiments/native-shell-spike/target
-- UI crate 는 --features native-host,inspection 을 붙입니다.
-- 앱 lib 테스트 전에 한 번: cargo build --manifest-path native/taide-native-app/Cargo.toml --example native-lsp-mock --locked --offline --target-dir experiments/native-shell-spike/target
-- 묶음이 끝나면 병합 게이트 한 번: bash docs/utils/2026-11-03-native-merge-gate.sh <로그 디렉터리>. 실패는 02 문서의 알려진 실패·흔들림 목록과 대조하고, 흔들림 후보는 --test-threads=1 로 단독 재실행해 판정합니다.
-- 큰 파일(application.rs, domains/*.rs, shell.rs, editor_surface.rs 등)은 검색으로 위치를 찾아 필요한 구간만 읽습니다.
-- 공용 crate를 바꿨다면 cargo test -p <crate> 를 쓰되 taide-git 은 00-README 1절 2번의 --skip 3개를 붙입니다.
-
-# 작업 단위와 기록
-- 묶음(관련 행 5~10개) 단위로: 실패하는 테스트 → 구현 → 실제 앱 경로 확인 → 검사 → QA 문서 docs/quality-assurance/<날짜>-native-<키>.md 작성 → 기능표 해당 행 갱신.
-- 커밋: Conventional Commits, 설명은 한국어(예: feat(native): ...). 관련 파일만 골라 스테이징하고 git add -A 는 쓰지 않습니다. AI 서명·Co-Authored-By 같은 트레일러를 넣지 않습니다. force push 를 하지 않습니다. 구현 커밋과 문서(QA·기능표) 커밋을 나누고 일반 push 합니다.
-- 진행 상태는 docs/PROCESS.md 맨 위 절에 체크리스트로 남깁니다. 다음 세션이 이어받을 수 있게 마지막에 무엇을 했고 무엇이 남았는지 적습니다.
-- 사용자 결정이 필요하면 06-decisions.md 에서 먼저 찾고, 없을 때만 관련 결정을 한 번에 모아 추천안과 함께 묻습니다. 작은 결정은 원본에 가장 가까운 안으로 정하고 QA 문서에 근거를 적습니다.
+# 하지 않는 것
+- --data-dir 없이 native 실행 파일을 켜지 않습니다. .env, secrets/, 키 파일을 읽거나 쓰거나 출력하지 않습니다.
+- native 앱 창을 조작(클릭, 키 입력)하지 않습니다. 허용된 것은 격리 데이터로 앱을 띄우는 것과, 에이전트가 띄운 TAIDE 창만 창 ID 로 캡처하는 것입니다(다른 창과 전체 화면은 찍지 않음).
+- #[allow]·#[expect]·#[ignore], 검사 기대값 조작, 재시도, 제한 시간 늘리기로 검사기를 끄지 않습니다. 코드 주석을 새로 쓰지 않습니다(공개 API 의 영어 doc 주석만 예외).
+- force push, 이력 재작성, git add -A 를 쓰지 않습니다. 커밋에 AI 서명이나 트레일러를 넣지 않습니다(Conventional Commits, type 영어, 설명 한국어).
+- 실행 중인 작업은 사용자가 "멈춰"·"중단"이라고 명시할 때만 정지합니다. 소요 시간이나 남은 양을 묻는 것은 정보 요청이므로 표로 답하고 계속 진행합니다.
 
 # 보고
-- 진행 보고에는 기능표 기준 진척(완료 행/분모)과 이번에 바꾼 행, 실행한 검사 명령과 실제 결과, 남은 범위를 적습니다.
+- 한국어 존댓말, 첫 줄에 답이나 다음 행동, 이모지 금지. lane 이나 차수가 끝날 때마다 무엇이 고쳐졌고 어떤 검사로 확인했는지와 남은 것을 짧게 보고합니다.
+- 실행하지 않은 검사를 통과했다고 쓰지 않습니다. 브라우저에서 확인하지 못한 것은 "미확인(실기)"로 적습니다.
+- 멈출 때는 docs/HANDOFF.md 와 이 프롬프트 파일을 그때 상태로 다시 씁니다.
 ```
