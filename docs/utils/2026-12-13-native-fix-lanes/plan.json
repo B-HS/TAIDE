@@ -340,6 +340,8 @@
                         "닫기 확인은 데이터 손실이 없어야 합니다. Save 는 rw-fix-editor 가 연결한 저장 경로를 쓰고, Don't Save 는 원본처럼 dirty 해제와 mirror 정리를 합니다. 판정은 로컬 문서 dirty 도 봅니다.",
                         "chord 단축키는 데스크톱 키맵 route 와 같은 처리를 씁니다.",
                         "uncertain 2건(shell-13, shell-15)은 검사로 판정합니다.",
+                        "rw-fix-terminal 이 넘긴 것(shell-13 과 같은 결함, docs/quality-assurance/2026-12-13-native-lane-rw-fix-terminal-input.md 9절): 원격 keymap 이 처리한 키(Windows·Linux 브라우저의 Ctrl+B·Ctrl+P, Ctrl+Tab 등)가 터미널 PTY 로도 갑니다. web-entry.rs 의 raw_input → remote-surfaces.rs 의 route_keymap → remote-domains/commands.rs 가 dispatch 한 Key 이벤트를 입력에서 빼, 데스크톱처럼 keymap 이 우선하게 합니다. 터미널에 포커스가 있을 때 앱 단축키가 실행되고 PTY 에는 가지 않는 것을 검사로 단언합니다.",
+                        "rw-fix-explorer 가 넘긴 것(explorer-search-16 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-explorer-search.md): ⇧⌘F 로 검색을 열 때 포커스된 편집기의 선택 영역을 검색어로 넣는 동작이 없습니다. rw-fix-editor 가 넣은 편집기 포커스 기록을 써서 remote-domains/explorer_search.rs 의 search_request 에 seed_text 를 채웁니다. 편집기 포커스 기록이 없으면 구현하지 말고 unresolved 에 적습니다.",
                         "rw-fix-protocol 이 넘긴 것(shell-5 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-errors.md): 원본은 그룹 수정·만들기 대화상자를 응답이 성공할 때까지 열어 둡니다(src 의 sortable-project-group-header.tsx 79-87행, app-sidebar.tsx 124-128행 부근). 원격은 전송이 성공하면 바로 닫습니다. 원본과 같게 맞춥니다."
                     ]
                 },
