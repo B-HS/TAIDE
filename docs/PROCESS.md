@@ -42,6 +42,18 @@
 - [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 진입 조건이 채워진 뒤
 - 그때 물을 것: beta 기간과 대상, GPU 장치 손실 대응 범위, 성능 게이트의 측정 횟수·통계 기준, 출시 전 의존성 정리(zip·calamine 갱신과 취약점 재대조), PDF 미리보기(브라우저 내장 보기 실기 뒤)(`docs/HANDOFF.md` 6절)
 
+## 진행 중: 저가 모델 구간 전체 검토·테스트 (2026-12-13, HEAD `3b5fdeef`)
+
+사용자 지시(2026-12-13): "현재 구현은 해놨는데 싼모델로해서 정확히 구현되었는지는 모르겠네. 모든 기능들과 구현된 것들을 다 검토하고 테스트또한 너가 자동으로 다 해봐. workflow는 fable, opus, sonnet을 사용하여 적절하게 분배해서 사용하고 subagent는 사용하지않도록해". 범위 해석(메인): 2026-12-04 모델 전환 뒤의 구간 `62694902..3b5fdeef`(clippy-native, followups-5, gate-b4, 원격 클라이언트 lane 9개와 gap 배치, CI·release). 그 앞 구간은 opus 구현·sonnet 리뷰와 31-B1 재감사를 거쳤습니다.
+
+- [x] 자동 검사 1: 병합 게이트 `gate-1213a`(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1213a`) 23단계 모두 0, 앱 재시도 없음. 앱 1674·inspection 18·UI 1047·editor 491(무시 1)·syntax 187(무시 3)·terminal 172·공용 512·remote host 158, 실패 0, clippy 7·fmt 5
+- [x] 자동 검사 2(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/auto-1213a`, 9단계 모두 0): 루트 workspace `cargo fmt --check`·`clippy -D warnings`·`cargo test`(실행 파일 197개, 2561 통과, 실패 0), TS `typecheck`·`lint`(오류 0, 경고 11)·`format:check`·`test`(2975 통과, 실패 0)·`typecheck:e2e`, 기능표 집계 complete 587 / 591, 원격 30행 중 complete 1·partial 28·missing 1
+- [ ] 검토 workflow `wf_07d6515e-81a`: 영역 15개(동시 4개). 탐색 fable·high 3(명령 계약, LSP·AI, 진입점 보안), opus·xhigh 7(편집기 기본, 셸, 탐색기·검색, Git, 터미널·에이전트, 미리보기, followups-5·gate-b4), sonnet·xhigh 5(설정, clippy 동등성, 이동 코드 충실도, 검사 품질, CI·release). 반증 검증은 탐색과 다른 모델(opus 탐색 → sonnet, fable·sonnet 탐색 → opus). 읽기 전용, cargo 실행 금지
+- [ ] 결과 통합: confirmed·uncertain 목록, uncertain은 메인이 검사 실행으로 판정, 기록 `docs/quality-assurance/2026-12-13-native-cheap-model-range-review.md`
+- [ ] 수정: 사용자 답 "확인된 결함 모두 수정". confirmed 결함을 opus·xhigh 구현 → sonnet·xhigh 리뷰 workflow로 고치고 게이트 통과 뒤 커밋·푸시(`docs/acknowledge/2026-12-13-native-review-session-instructions.md`)
+- [ ] 자동 실기: 사용자 답 "격리 데이터로 자동 실기". `start.sh` 격리 데이터로 native 앱을 띄우고 원격 접속을 켠 뒤 Chrome 자동화로 `2026-12-04-native-remote-web-user-checklist.md`의 U-1~U-H2를 가능한 만큼 실행
+- 시작 때 확인한 것: `lane/rw-preview`에 병합되지 않은 커밋 1개(`0a16ae36` HWP 미리보기 요약과 분류)와 worktree 미커밋 변경 4개가 남아 있음. lane worktree 5개와 브랜치는 그대로 둠
+
 ## 진행 중: rw-entry (2026-12-04 시작, 기준 `9714b8d9`)
 
 - [x] 지시문 `rw-entry.json`의 `base`를 `9714b8d9`로 갱신, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/rw-entry`(브랜치 `lane/rw-entry`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-entry`, script(`target/rw-entry.js`)·prompts(`prompts/rw-entry.md`) 생성.
