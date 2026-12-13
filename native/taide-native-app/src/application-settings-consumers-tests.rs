@@ -200,6 +200,176 @@ fn 실제_목차_항목_글자는_원본_text_left_px_3처럼_192px_버튼_왼�
     assert!(misplaced.is_empty(), "{misplaced:#?}");
 }
 
+fn row_look(
+    output: &egui::FullOutput,
+    label: &str,
+    button: egui::Rect,
+) -> (
+    Option<egui::Color32>,
+    Option<(egui::Color32, egui::FontFamily)>,
+) {
+    let mut pending = output
+        .shapes
+        .iter()
+        .map(|clipped| &clipped.shape)
+        .collect::<Vec<_>>();
+    let (mut fill, mut text) = (None, None);
+    while let Some(shape) = pending.pop() {
+        match shape {
+            egui::Shape::Vec(shapes) => pending.extend(shapes),
+            egui::Shape::Rect(rect)
+                if rect.fill.a() > 0
+                    && rect.brush.is_none()
+                    && (rect.rect.min - button.min).length() <= TOC_TEXT_TOLERANCE
+                    && (rect.rect.max - button.max).length() <= TOC_TEXT_TOLERANCE =>
+            {
+                fill = Some(rect.fill);
+            }
+            egui::Shape::Text(shape)
+                if shape.galley.job.text == label
+                    && button
+                        .contains(shape.galley.rect.translate(shape.pos.to_vec2()).center()) =>
+            {
+                text =
+                    shape.galley.job.sections.first().map(|section| {
+                        (section.format.color, section.format.font_id.family.clone())
+                    });
+            }
+            _ => (),
+        }
+    }
+    (fill, text)
+}
+
+#[test]
+fn 실제_목차_항목은_원본_font_medium이고_hover에_테마_item_hover_배경과_foreground_글자를_보인다() {
+    let mut scene = Scene::launch(None, |_| {});
+    let registry: &'static PerfRegistry = Box::leak(Box::new(PerfRegistry::new()));
+    registry.set_enabled(true);
+    scene.ports(Ports {
+        perf: registry,
+        agents: missing_cli_agents(),
+        ..Default::default()
+    });
+    let loading = scene.text("settings.loading");
+    let performance = scene.text(Section::Performance.title());
+    wait_texts(&mut scene, "sections loaded", &[], |_, output| {
+        texts_of(output, &loading).is_empty() && !texts_of(output, &performance).is_empty()
+    });
+    scene.resize(TOC_SCREEN);
+    let appearance = scene.text(Section::Appearance.title());
+    let lsp = scene.text(Section::Lsp.title());
+    let output = wait_texts(&mut scene, "toc", &[], |_, output| {
+        [&appearance, &lsp]
+            .iter()
+            .all(|label| toc_rect(output, label).is_some() && !nodes(output, label).is_empty())
+    });
+    let rail = scene.application().shell.colors.rail;
+    let tokens = taide_native_ui::ui_tokens::Tokens::resolve(scene.context());
+    let medium = egui::FontFamily::Name(taide_native_ui::font_families::MEDIUM_FAMILY.into());
+    assert!(
+        scene
+            .context()
+            .fonts(|fonts| fonts.definitions().families.contains_key(&medium)),
+        "the app loads the UI medium face"
+    );
+    let appearance_button = toc_button(&output, &appearance);
+    let lsp_button = toc_button(&output, &lsp);
+    let mut failures = Vec::new();
+    for (phase, actual, expected) in [
+        (
+            "resting active",
+            row_look(&output, &appearance, appearance_button),
+            (
+                Some(rail.item_active),
+                Some((tokens.foreground, medium.clone())),
+            ),
+        ),
+        (
+            "resting inactive",
+            row_look(&output, &lsp, lsp_button),
+            (None, Some((tokens.muted_foreground, medium.clone()))),
+        ),
+    ] {
+        if actual != expected {
+            failures.push(format!("{phase}: {actual:?}"));
+        }
+    }
+    assert_ne!(
+        rail.item_hover, rail.item_active,
+        "the theme tells a hovered row from the active row"
+    );
+    for (phase, label, button) in [
+        ("hovered inactive", &lsp, lsp_button),
+        ("hovered active", &appearance, appearance_button),
+    ] {
+        scene.step(vec![egui::Event::PointerMoved(button.center())]);
+        let hovered = scene.step(Vec::new());
+        let actual = row_look(&hovered, label, button);
+        if actual
+            != (
+                Some(rail.item_hover),
+                Some((tokens.foreground, medium.clone())),
+            )
+        {
+            failures.push(format!("{phase}: {actual:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const ORIGINAL_COMMAND_ITEM_PADDING_X: f32 = 8.0;
+
+#[test]
+fn 실제_언어_목록_항목은_원본_command_item_px_2처럼_행_왼쪽_8px에서_글자를_시작한다() {
+    let mut scene = Scene::launch(None, |_| {});
+    scene.ports(Ports {
+        agents: missing_cli_agents(),
+        ..Default::default()
+    });
+    let placeholder = scene.text("settings.languageSelectPlaceholder");
+    let system = scene.text("settings.systemLanguage");
+    let output = wait_texts(&mut scene, "language trigger", &[], |_, output| {
+        !nodes(output, &placeholder).is_empty()
+    });
+    let trigger = nodes(&output, &placeholder)[0];
+    scene.click(trigger.center());
+    let locales = taide_runtime::locale_actions::locale_list(&scene.application().services.state)
+        .unwrap()
+        .into_iter()
+        .map(|locale| locale.name)
+        .collect::<Vec<_>>();
+    let output = wait_texts(&mut scene, "language list", &[], |application, output| {
+        application
+            .settings_state
+            .settings_views
+            .inspection()
+            .values()
+            .any(|view| view.language_open)
+            && locales.iter().all(|name| !nodes(output, name).is_empty())
+    });
+    let mut checked = 0;
+    let mut misplaced = Vec::new();
+    for name in std::iter::once(&system).chain(&locales) {
+        for row in nodes(&output, name) {
+            let Some(text) = texts_of(&output, name)
+                .into_iter()
+                .find(|text| row.contains(text.center()))
+            else {
+                continue;
+            };
+            checked += 1;
+            if (text.left() - row.left() - ORIGINAL_COMMAND_ITEM_PADDING_X).abs()
+                > TOC_TEXT_TOLERANCE
+            {
+                misplaced.push(format!("{name}: row {row:?}, text {text:?}"));
+            }
+        }
+    }
+    assert!(checked >= 2, "checked {checked} language items");
+    assert!(misplaced.is_empty(), "{misplaced:#?}");
+}
+
 #[test]
 fn 실제_글꼴_picker는_모노스페이스_필터_검색_시스템기본과_선택을_설정에_반영한다() {
     let mut scene = Scene::launch(None, |_| {});

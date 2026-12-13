@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::Read;
 use std::sync::Arc;
@@ -9,21 +10,19 @@ use taide_runtime::TaskSupervisor;
 use tokio::sync::oneshot;
 
 use crate::editor_fonts::Families;
+use crate::system_fonts::{FONT_BYTES, FileKey, Ledger};
 
 const TERMINAL_FAMILY: &str = "taide-terminal";
 const BOLD_FAMILY: &str = "taide-terminal-bold";
 const ITALIC_FAMILY: &str = "taide-terminal-italic";
 const BOLD_ITALIC_FAMILY: &str = "taide-terminal-bold-italic";
 pub(crate) const STYLES: [(bool, bool); 3] = [(true, false), (false, true), (true, true)];
-const FONT_BYTES: usize = 64 * 1024 * 1024;
 const TOTAL_FONT_BYTES: usize = 128 * 1024 * 1024;
 const FAMILY_BYTES: usize = 512;
-const MONOSPACE_FALLBACKS: [&str; 2] = ["SFMono-Regular", "Menlo"];
+const MONOSPACE_FALLBACKS: [&str; 3] = ["SFMono-Regular", "Menlo", "Apple SD Gothic Neo"];
 
 pub(crate) fn fallback_names() -> impl Iterator<Item = &'static str> {
-    MONOSPACE_FALLBACKS
-        .into_iter()
-        .chain(crate::system_fonts::CJK_FONT_FALLBACKS)
+    MONOSPACE_FALLBACKS.into_iter()
 }
 
 pub(crate) fn family() -> FontFamily {
@@ -199,6 +198,9 @@ pub(crate) fn ui_monospace(database: &Database) -> Option<ID> {
 }
 
 pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> AppResult<Prepared> {
+    let languages = crate::system_fonts::languages(&requested.language, sys_locale::get_locales());
+    let cjk = crate::system_fonts::cjk_fallbacks(database, &languages);
+    let mut ledger = Ledger::default();
     let mut warnings = Vec::new();
     let mut selected = Vec::new();
     match &requested.terminal {
@@ -222,6 +224,10 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
         families: &[Family::Monospace],
         ..Default::default()
     }));
+    selected.extend(
+        cjk.iter()
+            .filter_map(|name| named(database, name, Weight::NORMAL)),
+    );
     let mut definitions = FontDefinitions::default();
     let mut chain = Vec::new();
     let mut loaded = Vec::new();
@@ -232,15 +238,11 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
             continue;
         }
         loaded.push(id);
-        match face_data(database, id, remaining) {
+        match face_data(database, id, remaining, &ledger) {
             Ok(data) => {
-                let bytes = match &data.font {
-                    std::borrow::Cow::Owned(bytes) => bytes.capacity(),
-                    std::borrow::Cow::Borrowed(bytes) => bytes.len(),
-                };
-                remaining = remaining
-                    .checked_sub(bytes)
-                    .ok_or_else(|| invalid("native terminal fonts exceed their byte budget"))?;
+                if !ledger.charge(&data, &mut remaining) {
+                    return Err(invalid("native terminal fonts exceed their byte budget"));
+                }
                 let name = format!("{TERMINAL_FAMILY}/{}", chain.len());
                 definitions.font_data.insert(name.clone(), Arc::new(data));
                 faces.push((id, name.clone()));
@@ -267,7 +269,7 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
         match styled_chain(
             database,
             &mut definitions,
-            &mut remaining,
+            (&mut remaining, &mut ledger),
             (&faces, substitutes, &mut shared),
             (is_bold, is_italic),
         ) {
@@ -291,15 +293,16 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
     warnings.extend(crate::ui_fonts::prepare(
         database,
         &mut definitions,
-        &mut ui_remaining,
+        (&mut ui_remaining, &mut ledger),
         &shared,
+        &cjk,
     ));
     warnings.extend(crate::editor_fonts::prepare(
         database,
         &mut definitions,
-        &mut remaining,
+        (&mut remaining, &mut ledger),
         &requested.editor,
-        &shared,
+        (&shared, &cjk),
     ));
     Ok(Prepared {
         definitions,
@@ -344,9 +347,9 @@ fn styled_data(
     database: &Database,
     (id, is_instance): (ID, bool),
     is_italic: bool,
-    remaining: usize,
+    (remaining, ledger): (usize, &Ledger),
 ) -> AppResult<Option<(FontData, bool)>> {
-    let mut data = face_data(database, id, remaining)?;
+    let mut data = face_data(database, id, remaining, ledger)?;
     if !is_instance {
         return Ok(Some((data, false)));
     }
@@ -368,7 +371,7 @@ type StyledFaces<'a> = (&'a [(ID, String)], &'a [String], &'a mut Vec<(ID, Strin
 fn styled_chain(
     database: &Database,
     definitions: &mut FontDefinitions,
-    remaining: &mut usize,
+    (remaining, ledger): crate::system_fonts::Budget<'_>,
     (faces, substitutes, shared): StyledFaces<'_>,
     style: (bool, bool),
 ) -> AppResult<Option<Vec<String>>> {
@@ -393,25 +396,16 @@ fn styled_chain(
             chain.push(styled);
             continue;
         }
-        let loaded =
-            styled_data(database, (id, is_instance), style.1, *remaining).unwrap_or_else(|error| {
+        let loaded = styled_data(database, (id, is_instance), style.1, (*remaining, ledger))
+            .unwrap_or_else(|error| {
                 refused.get_or_insert(error);
                 None
             });
-        let budgeted = loaded.and_then(|(data, is_weight_instance)| {
-            let bytes = match &data.font {
-                std::borrow::Cow::Owned(bytes) => bytes.capacity(),
-                std::borrow::Cow::Borrowed(bytes) => bytes.len(),
-            };
-            remaining
-                .checked_sub(bytes)
-                .map(|left| (data, is_weight_instance, left))
-        });
-        let Some((data, is_weight_instance, left)) = budgeted else {
+        let budgeted = loaded.filter(|(data, _)| ledger.charge(data, remaining));
+        let Some((data, is_weight_instance)) = budgeted else {
             chain.push(substitute.clone());
             continue;
         };
-        *remaining = left;
         definitions.font_data.insert(styled.clone(), Arc::new(data));
         if !is_weight_instance {
             shared.push((id, styled.clone()));
@@ -455,12 +449,16 @@ pub(crate) fn is_styled_glyph(
         .is_some_and(|name| is_styled_name(prefix, name))
 }
 
-pub(crate) fn face_data(database: &Database, id: ID, remaining: usize) -> AppResult<FontData> {
+pub(crate) fn face_data(
+    database: &Database,
+    id: ID,
+    remaining: usize,
+    ledger: &Ledger,
+) -> AppResult<FontData> {
     let (source, index) = database
         .face_source(id)
         .ok_or_else(|| invalid("native terminal font face is unavailable"))?;
-    let limit = remaining.min(FONT_BYTES);
-    let bytes = match source {
+    let font = match source {
         Source::File(path) => {
             #[cfg(unix)]
             let mut file = {
@@ -475,39 +473,61 @@ pub(crate) fn face_data(database: &Database, id: ID, remaining: usize) -> AppRes
                 )
             };
             #[cfg(not(unix))]
-            let mut file = File::open(path)?;
+            let mut file = File::open(&path)?;
             let metadata = file.metadata()?;
             let size = usize::try_from(metadata.len())
                 .map_err(|_| invalid("native terminal font size is invalid"))?;
+            let key = FileKey::new(&path, &metadata);
+            let shared = crate::system_fonts::shared_file(&key);
+            let limit = if shared.is_some_and(|bytes| ledger.is_charged(bytes)) {
+                FONT_BYTES
+            } else {
+                remaining.min(FONT_BYTES)
+            };
             if !metadata.is_file() || size == 0 || size > limit {
                 return Err(invalid("native terminal font exceeds its byte budget"));
             }
-            let mut bytes = vec![0; size];
-            file.read_exact(&mut bytes)?;
-            let mut extra = [0];
-            if file.read(&mut extra)? != 0 {
-                return Err(invalid("native terminal font changed during read"));
+            match shared {
+                Some(bytes) => Cow::Borrowed(bytes),
+                None => {
+                    let mut bytes = vec![0; size];
+                    file.read_exact(&mut bytes)?;
+                    let mut extra = [0];
+                    if file.read(&mut extra)? != 0 {
+                        return Err(invalid("native terminal font changed during read"));
+                    }
+                    allocated(&bytes, limit)?;
+                    crate::system_fonts::share_file(key, bytes)
+                }
             }
-            bytes
         }
         Source::Binary(data) => {
+            let limit = remaining.min(FONT_BYTES);
             let data = data.as_ref().as_ref();
             if data.is_empty() || data.len() > limit {
                 return Err(invalid("native terminal font exceeds its byte budget"));
             }
-            data.to_vec()
+            let bytes = data.to_vec();
+            allocated(&bytes, limit)?;
+            Cow::Owned(bytes)
         }
     };
+    skrifa::FontRef::from_index(&font, index)
+        .map_err(|_| invalid("native terminal font data is invalid"))?;
+    Ok(FontData {
+        font,
+        index,
+        tweak: Default::default(),
+    })
+}
+
+fn allocated(bytes: &Vec<u8>, limit: usize) -> AppResult<()> {
     if bytes.capacity() > limit {
         return Err(invalid(
             "native terminal font allocation exceeds its byte budget",
         ));
     }
-    skrifa::FontRef::from_index(&bytes, index)
-        .map_err(|_| invalid("native terminal font data is invalid"))?;
-    let mut data = FontData::from_owned(bytes);
-    data.index = index;
-    Ok(data)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -517,6 +537,8 @@ mod tests {
 
     const FONT_SIZE: f32 = 13.0;
     const TTC_HEADER_BYTES: usize = 20;
+    const TTC_FIXED_HEADER_BYTES: usize = 12;
+    const TTC_FACES: usize = 2;
     const TTF_HEADER_BYTES: usize = 12;
     const TABLE_RECORD_BYTES: usize = 16;
     const TABLE_OFFSET_BYTES: usize = 8;
@@ -526,11 +548,16 @@ mod tests {
         Families {
             terminal: requested(family),
             editor: Requested::Default,
+            language: taide_model::settings::DEFAULT_LANGUAGE.into(),
         }
     }
 
     fn prepare(database: &Database, family: Option<&str>) -> AppResult<Prepared> {
         prepare_requested(database, &families(family))
+    }
+
+    fn read(database: &Database, id: ID, remaining: usize) -> AppResult<FontData> {
+        face_data(database, id, remaining, &Ledger::default())
     }
 
     fn terminal_warnings(warnings: &[String]) -> Vec<&str> {
@@ -542,20 +569,26 @@ mod tests {
     }
 
     fn collection(font: &[u8]) -> Vec<u8> {
-        let mut bytes = b"ttcf\x00\x01\x00\x00\x00\x00\x00\x02".to_vec();
-        bytes.extend_from_slice(&(TTC_HEADER_BYTES as u32).to_be_bytes());
-        bytes.extend_from_slice(&(TTC_HEADER_BYTES as u32).to_be_bytes());
+        padded_collection(font, TTC_FACES, TTC_HEADER_BYTES + font.len())
+    }
+
+    fn padded_collection(font: &[u8], faces: usize, size: usize) -> Vec<u8> {
+        let header = TTC_FIXED_HEADER_BYTES + faces * COUNT_BYTES;
+        let mut bytes = b"ttcf\x00\x01\x00\x00".to_vec();
+        bytes.extend_from_slice(&(faces as u32).to_be_bytes());
+        for _ in 0..faces {
+            bytes.extend_from_slice(&(header as u32).to_be_bytes());
+        }
         bytes.extend_from_slice(font);
         let tables = u16::from_be_bytes([font[COUNT_BYTES], font[COUNT_BYTES + 1]]);
         for table in 0..usize::from(tables) {
-            let offset = TTC_HEADER_BYTES
-                + TTF_HEADER_BYTES
-                + table * TABLE_RECORD_BYTES
-                + TABLE_OFFSET_BYTES;
+            let offset =
+                header + TTF_HEADER_BYTES + table * TABLE_RECORD_BYTES + TABLE_OFFSET_BYTES;
             let value = u32::from_be_bytes(bytes[offset..offset + COUNT_BYTES].try_into().unwrap());
             bytes[offset..offset + COUNT_BYTES]
-                .copy_from_slice(&(value + TTC_HEADER_BYTES as u32).to_be_bytes());
+                .copy_from_slice(&(value + header as u32).to_be_bytes());
         }
+        bytes.resize(size, 0);
         bytes
     }
 
@@ -604,7 +637,7 @@ mod tests {
             named(&database, &face.post_script_name, Weight::NORMAL),
             Some(face.id)
         );
-        assert!(face_data(&database, face.id, font_bytes.len() - 1).is_err());
+        assert!(read(&database, face.id, font_bytes.len() - 1).is_err());
         let prepared = prepare(&database, Some(&name)).unwrap();
         assert!(terminal_warnings(&prepared.warnings).is_empty());
         assert_eq!(
@@ -634,16 +667,13 @@ mod tests {
         let mut invalid_index = second.clone();
         invalid_index.index = u32::MAX;
         let id = ttc.push_face_info(invalid_index);
-        assert!(face_data(&ttc, id, TOTAL_FONT_BYTES).is_err());
+        assert!(read(&ttc, id, TOTAL_FONT_BYTES).is_err());
         let mut invalid_bytes = second;
         invalid_bytes.index = 0;
         invalid_bytes.source = Source::Binary(Arc::new(vec![0]));
         let id = ttc.push_face_info(invalid_bytes);
-        assert!(face_data(&ttc, id, TOTAL_FONT_BYTES).is_err());
-        assert_eq!(
-            face_data(&ttc, second_id, TOTAL_FONT_BYTES).unwrap().index,
-            1
-        );
+        assert!(read(&ttc, id, TOTAL_FONT_BYTES).is_err());
+        assert_eq!(read(&ttc, second_id, TOTAL_FONT_BYTES).unwrap().index, 1);
 
         let path = std::env::temp_dir().join(format!(
             "taide-native-font-{}.ttf",
@@ -654,15 +684,12 @@ mod tests {
         file_face.source = Source::File(path.clone());
         let id = database.push_face_info(file_face);
         assert_eq!(
-            face_data(&database, id, font_bytes.len())
-                .unwrap()
-                .font
-                .as_ref(),
+            read(&database, id, font_bytes.len()).unwrap().font.as_ref(),
             font_bytes
         );
-        assert!(face_data(&database, id, font_bytes.len() - 1).is_err());
+        assert!(read(&database, id, font_bytes.len() - 1).is_err());
         std::fs::write(&path, [0]).unwrap();
-        assert!(face_data(&database, id, TOTAL_FONT_BYTES).is_err());
+        assert!(read(&database, id, TOTAL_FONT_BYTES).is_err());
         std::fs::remove_file(path).unwrap();
 
         let empty = Database::new();
@@ -888,8 +915,8 @@ mod tests {
         let definitions = prepare_requested(
             &database,
             &Families {
-                terminal: requested(Some(FAMILY)),
                 editor: requested(Some(FAMILY)),
+                ..families(Some(FAMILY))
             },
         )
         .unwrap()
@@ -964,5 +991,60 @@ mod tests {
                 "{shown:?}"
             );
         }
+    }
+
+    #[test]
+    fn terminal_fonts는_같은_글꼴_파일의_보통_굵은_기울임_face가_한_버퍼를_함께_쓰고_예산을_파일당_한_번만_줄인다()
+     {
+        const FAMILY: &str = "Synthetic Collection";
+        const FACES: [(Weight, Style); 3] = [
+            (Weight::NORMAL, Style::Normal),
+            (Weight::BOLD, Style::Normal),
+            (Weight::NORMAL, Style::Italic),
+        ];
+        const FILE_BYTES: usize = 48 * 1024 * 1024;
+        assert!(FILE_BYTES * FACES.len() > TOTAL_FONT_BYTES && FILE_BYTES <= FONT_BYTES);
+        let defaults = FontDefinitions::default();
+        let font = defaults.font_data[&defaults.families[&FontFamily::Monospace][0]]
+            .font
+            .to_vec();
+        let path = std::env::temp_dir().join(format!(
+            "taide-native-font-collection-{}.ttc",
+            taide_model::ids::ProjectId::new()
+        ));
+        std::fs::write(&path, padded_collection(&font, FACES.len(), FILE_BYTES)).unwrap();
+        let mut database = Database::new();
+        let loaded = database.load_font_source(Source::File(path.clone()));
+        assert_eq!(loaded.len(), FACES.len());
+        for (id, (weight, style)) in loaded.into_iter().zip(FACES) {
+            let mut info = database.face(id).unwrap().clone();
+            database.remove_face(id);
+            info.families[0].0 = FAMILY.into();
+            info.post_script_name = format!("{FAMILY}-{}-{style:?}", weight.0);
+            info.weight = weight;
+            info.style = style;
+            database.push_face_info(info);
+        }
+        let prepared = prepare(&database, Some(FAMILY)).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(
+            terminal_warnings(&prepared.warnings).is_empty(),
+            "{:?}",
+            prepared.warnings
+        );
+        let definitions = &prepared.definitions;
+        let first =
+            |shown: &FontFamily| definitions.font_data[&definitions.families[shown][0]].clone();
+        let faces = [
+            first(&family()),
+            first(&styled_family(true, false)),
+            first(&styled_family(false, true)),
+        ];
+        assert_eq!(faces.each_ref().map(|data| data.index), [0, 1, 2]);
+        for data in &faces {
+            assert_eq!(data.font.len(), FILE_BYTES);
+            assert!(std::ptr::eq(data.font.as_ptr(), faces[0].font.as_ptr()));
+        }
+        assert!(matches!(faces[0].font, std::borrow::Cow::Borrowed(_)));
     }
 }

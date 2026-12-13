@@ -26,6 +26,7 @@ fn colors() -> ShellColors {
         inactive_tab_foreground: COLOR,
         preview_tab_foreground: COLOR,
         dirty_dot: COLOR,
+        list_hover: COLOR,
         editor_background: COLOR,
         editor_foreground: COLOR,
         drop_target: COLOR,

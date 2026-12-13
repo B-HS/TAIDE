@@ -677,6 +677,16 @@ pub fn icon_button(
     response
 }
 
+/// A truncated label that takes `size` and starts at its left edge, vertically centered, like a
+/// `truncate` span at the start of a `justify-between` row.
+pub fn leading_label(ui: &mut Ui, size: egui::Vec2, text: impl Into<egui::WidgetText>) -> Response {
+    ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_size(size);
+        ui.add(egui::Label::new(text).truncate())
+    })
+    .inner
+}
+
 fn color_row(
     ui: &mut Ui,
     draft: &mut Draft,
@@ -722,7 +732,7 @@ fn color_row(
                     if changed {
                         text = text.strong();
                     }
-                    ui.add_sized([width, ICON_BUTTON_SIZE], egui::Label::new(text).truncate());
+                    leading_label(ui, egui::vec2(width, ICON_BUTTON_SIZE), text);
                     let mut reset = false;
                     if changed {
                         let response = icon_button(
@@ -818,7 +828,7 @@ fn syntax_row(
                     if style.italic {
                         text = text.italics();
                     }
-                    ui.add_sized([width, ICON_BUTTON_SIZE], egui::Label::new(text).truncate());
+                    leading_label(ui, egui::vec2(width, ICON_BUTTON_SIZE), text);
                     for (field, selected, abbreviation, label) in [
                         (
                             "bold",

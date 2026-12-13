@@ -479,6 +479,71 @@ fn native_theme_editor_token_목록은_스크롤하면_오른쪽_끝에_10px_ove
     assert!(track.contains_rect(thumb) && thumb.top() > track.top());
 }
 
+const TOKEN_LABEL_TOLERANCE: f32 = 0.5;
+
+fn token_list_lefts(drawing: &egui::FullOutput, labels: &[&str]) -> Vec<(String, f32)> {
+    let mut pending = drawing
+        .shapes
+        .iter()
+        .map(|clipped| &clipped.shape)
+        .collect::<Vec<_>>();
+    let mut found = Vec::new();
+    while let Some(shape) = pending.pop() {
+        match shape {
+            egui::Shape::Vec(shapes) => pending.extend(shapes),
+            egui::Shape::Text(text) if labels.contains(&text.galley.job.text.as_str()) => {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                if rect.right() < SCREEN[0] - PREVIEW_WIDTH {
+                    found.push((text.galley.job.text.clone(), rect.left()));
+                }
+            }
+            _ => (),
+        }
+    }
+    found
+}
+
+#[test]
+fn native_theme_editor_token_라벨은_원본_justify_between_truncate처럼_카드_내용_왼쪽에서_시작한다()
+{
+    let mut fixture = Fixture::new();
+    let mut editor = fixture.editor();
+    fixture.ready(&mut editor);
+    let app_tokens = COLORS
+        .iter()
+        .filter(|(namespace, _)| namespace.to_lowercase().contains("app"))
+        .flat_map(|(_, tokens)| tokens.iter().copied())
+        .collect::<Vec<_>>();
+    let keyword_tokens = SYNTAX
+        .iter()
+        .copied()
+        .filter(|token| token.contains("keywor"))
+        .collect::<Vec<_>>();
+    let mut misplaced = Vec::new();
+    for (query, labels, title_key) in [
+        ("app", app_tokens, "themeEditor.ns.app"),
+        ("keywor", keyword_tokens, "themeEditor.syntaxSectionTitle"),
+    ] {
+        editor.search = query.into();
+        fixture.frame(&mut editor, Vec::new());
+        let (_, drawing) = fixture.frame(&mut editor, Vec::new());
+        let title = message(&fixture.locale, title_key, &[]);
+        let (_, title_left) = token_list_lefts(&drawing, &[title.as_str()])
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("card title {title}"));
+        let lefts = token_list_lefts(&drawing, &labels);
+        assert!(!lefts.is_empty(), "{query}: no token label painted");
+        misplaced.extend(
+            lefts
+                .into_iter()
+                .filter(|(_, left)| (left - title_left).abs() > TOKEN_LABEL_TOLERANCE)
+                .map(|(label, left)| format!("{query}/{label}: {left} vs title {title_left}")),
+        );
+    }
+    assert!(misplaced.is_empty(), "{misplaced:#?}");
+}
+
 #[test]
 fn native_theme_editor는_실제_입력_filter_reset_dialog와_save를_연결한다() {
     let mut fixture = Fixture::new();

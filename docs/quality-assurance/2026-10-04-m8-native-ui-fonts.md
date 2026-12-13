@@ -18,6 +18,7 @@
 - [ ] `tnum` OpenType 숫자 기능입니다. pinned epaint shaping이 `ShapeOptions::new()`를 쓰고 TextFormat에 feature 선택 필드가 없어 아직 구현하지 않았습니다. mono 대체나 임의 숫자 폭 조정으로 완료 처리하지 않습니다.
 - [ ] CJK/script cascade·전체 optical size/line metrics·Windows/Linux 실행·전체 UI/실제 GUI parity입니다. CSS500과 AppKit Medium의 모든 glyph/pixel 동등성도 별도 확인이 필요합니다.
     - 갱신(2026-12-13): CJK 는 일부 진행됐습니다. UI 7개 family 체인 끝(egui 기본 글꼴 앞)에 원본 `font-stack.ts` 1행의 `Apple SD Gothic Neo`(공용 `system_fonts::CJK_FONT_FALLBACKS`)를 붙여 한글·가나·상당수 한자가 보입니다. 간체 전용 글자, macOS 밖 OS, CJK medium·semibold 굵기 일치는 남았습니다(`docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ui-fonts.md` 6·8절).
+    - 갱신(2026-12-13, fix-desktop-2 fonts): CJK 대체는 macOS 시스템 DB에서 CoreText가 언어별로 고르는 face(앱 로케일 → 사용자 선호 언어 → ja·ko·zh-Hans·zh-Hant)로 바뀌었고 UI·편집기·터미널에 함께 붙습니다. 일본어 신자체·간체 전용 글자가 보이고, 같은 파일 안의 CJK medium·semibold 굵기는 정확한 face를 씁니다. 그 밖에서는 이름 목록(Apple SD Gothic Neo·Hiragino Sans·Hiragino Sans GB)입니다. 같은 글꼴 파일은 앱 전체에서 버퍼 하나를 공유합니다. CJK 밖 script cascade와 macOS 밖 OS는 남았습니다(`docs/quality-assurance/2026-12-13-native-lane-fix-desktop-2-fonts.md`).
 
 ## 의존성·실행 결과
 

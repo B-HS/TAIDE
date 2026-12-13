@@ -61,6 +61,7 @@ const ROW_RADIUS: u8 = 6;
 const TOC_ROW_HEIGHT: f32 = 28.0;
 const TOC_ROW_GAP: f32 = 2.0;
 const TOC_ROW_PADDING_X: f32 = 12.0;
+const LANGUAGE_ITEM_PADDING_X: f32 = 8.0;
 const SWITCH_WIDTH: f32 = crate::ui_switch::WIDTH;
 const SWITCH_HEIGHT: f32 = crate::ui_switch::HEIGHT;
 const CHECK_SIZE: f32 = 16.0;
@@ -947,45 +948,34 @@ impl View {
                             for &section in &sections {
                                 let selected = self.active == section;
                                 let text = message(locale, section.title(), &[]);
-                                let button = egui::Button::new(
-                                    RichText::new(&text).size(TEXT_SIZE).color(if selected {
-                                        appearance.foreground
-                                    } else {
-                                        appearance.muted
-                                    }),
-                                )
-                                .fill(if selected {
-                                    appearance.active
-                                } else {
-                                    Color32::TRANSPARENT
-                                })
-                                .stroke(Stroke::NONE)
-                                .corner_radius(ROW_RADIUS);
-                                let response = toc
-                                    .allocate_ui_with_layout(
-                                        egui::vec2(TOC_WIDTH, TOC_ROW_HEIGHT),
-                                        egui::Layout::left_to_right(Align::Center)
-                                            .with_main_align(Align::Min)
-                                            .with_main_justify(true)
-                                            .with_cross_justify(true),
-                                        |ui| {
-                                            ui.spacing_mut().button_padding =
-                                                egui::vec2(TOC_ROW_PADDING_X, 0.0);
-                                            let widgets = &mut ui.visuals_mut().widgets;
-                                            for visuals in [
-                                                &mut widgets.noninteractive,
-                                                &mut widgets.inactive,
-                                                &mut widgets.hovered,
-                                                &mut widgets.active,
-                                                &mut widgets.open,
-                                            ] {
-                                                visuals.expansion = 0.0;
-                                                visuals.bg_stroke = Stroke::NONE;
-                                            }
-                                            ui.add(button)
-                                        },
-                                    )
-                                    .inner;
+                                let response = leading_row_button(
+                                    &mut toc,
+                                    egui::vec2(TOC_WIDTH, TOC_ROW_HEIGHT),
+                                    TOC_ROW_PADDING_X,
+                                    |ui, is_hovered| {
+                                        let fill = if is_hovered {
+                                            appearance.hover
+                                        } else if selected {
+                                            appearance.active
+                                        } else {
+                                            Color32::TRANSPARENT
+                                        };
+                                        let color = if is_hovered || selected {
+                                            appearance.foreground
+                                        } else {
+                                            appearance.muted
+                                        };
+                                        egui::Button::new(
+                                            RichText::new(&text)
+                                                .size(TEXT_SIZE)
+                                                .family(crate::font_families::medium(ui))
+                                                .color(color),
+                                        )
+                                        .fill(fill)
+                                        .stroke(Stroke::NONE)
+                                        .corner_radius(ROW_RADIUS)
+                                    },
+                                );
                                 #[cfg(any(test, feature = "inspection"))]
                                 output
                                     .traces
@@ -1515,10 +1505,10 @@ impl View {
                                 - ICON_BUTTON_SIZE / HALF
                                 - PICKER_GAP / HALF)
                                 .max(0.0);
-                            ui.add_sized(
-                                [name_width, ICON_BUTTON_SIZE],
-                                egui::Label::new(RichText::new(&theme.name).size(TEXT_SIZE))
-                                    .truncate(),
+                            crate::theme_editor::leading_label(
+                                ui,
+                                egui::vec2(name_width, ICON_BUTTON_SIZE),
+                                RichText::new(&theme.name).size(TEXT_SIZE),
                             );
                             let response = icon_button(
                                 ui,
@@ -1693,15 +1683,21 @@ impl View {
                             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
                             .show(ui, |ui| {
                                 for (index, (id, name)) in options.iter().enumerate() {
-                                    let response = ui.add_sized(
-                                        [ui.available_width(), TOC_ROW_HEIGHT],
-                                        egui::Button::new(RichText::new(*name).size(TEXT_SIZE))
-                                            .fill(if index == self.language_cursor {
-                                                appearance.hover
-                                            } else {
-                                                Color32::TRANSPARENT
-                                            })
-                                            .stroke(Stroke::NONE),
+                                    let fill = if index == self.language_cursor {
+                                        appearance.hover
+                                    } else {
+                                        Color32::TRANSPARENT
+                                    };
+                                    let width = ui.available_width();
+                                    let response = leading_row_button(
+                                        ui,
+                                        egui::vec2(width, TOC_ROW_HEIGHT),
+                                        LANGUAGE_ITEM_PADDING_X,
+                                        |_, _| {
+                                            egui::Button::new(RichText::new(*name).size(TEXT_SIZE))
+                                                .fill(fill)
+                                                .stroke(Stroke::NONE)
+                                        },
                                     );
                                     if *id == settings.language {
                                         check(
@@ -1952,6 +1948,39 @@ fn keymap(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance, output:
     output
         .traces
         .push(Trace::capture("settings.keymapOpenEditor", &response));
+}
+
+fn leading_row_button<'a>(
+    ui: &mut Ui,
+    size: egui::Vec2,
+    padding_x: f32,
+    button: impl FnOnce(&Ui, bool) -> egui::Button<'a>,
+) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::left_to_right(Align::Center)
+            .with_main_align(Align::Min)
+            .with_main_justify(true)
+            .with_cross_justify(true),
+        |ui| {
+            let is_hovered = ui.rect_contains_pointer(ui.max_rect());
+            ui.spacing_mut().button_padding = egui::vec2(padding_x, 0.0);
+            let widgets = &mut ui.visuals_mut().widgets;
+            for visuals in [
+                &mut widgets.noninteractive,
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+                &mut widgets.open,
+            ] {
+                visuals.expansion = 0.0;
+                visuals.bg_stroke = Stroke::NONE;
+            }
+            let button = button(ui, is_hovered);
+            ui.add(button)
+        },
+    )
+    .inner
 }
 
 fn text(ui: &Ui, value: &str, position: egui::Pos2, width: f32, foreground: Color32) {

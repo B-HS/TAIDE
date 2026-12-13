@@ -14,12 +14,14 @@
 | 이름 | 시작 시각 | 끝 시각 | 표본 단위 |
 | --- | --- | --- | --- |
 | `keypress_to_paint` | 키 입력(`Text`·`Paste`·눌림 `Key`·IME `Commit`)이 든 프레임의 `raw_input_hook` 진입 | 같은 프레임 `frame_ui` 끝(egui pass 끝). 그 프레임에서 열린 문서의 revision 합이 키 도착 때와 달라진 경우에만 표본 | 반영된 프레임 1개당 1개(그 프레임의 가장 이른 키 기준). 반영되지 않은 키는 그 프레임 끝에 버림 |
-| `scroll_frame` | 직전 스크롤 프레임의 `frame_ui` 끝 | 이번 스크롤 프레임의 `frame_ui` 끝 | `smooth_scroll_delta`가 0이 아닌 프레임이 연속될 때 그 간격. 스크롤이 끊기면 다음 연속 구간부터 다시 셈 |
+| `scroll_frame` | 스크롤 프레임의 `frame_ui` 맨 앞(두 스크롤 판정 직후 `begin_draw`) | 같은 프레임 `frame_ui` 끝 | 스크롤 프레임 1개당 1개(그 프레임의 작업 시간). 프레임 끝에서 다음 프레임까지의 vsync 대기는 들지 않음(2026-12-13 정의 변경, 아래 갱신 줄) |
 | `lsp_response_to_paint` | LSP worker가 응답을 채널에 넣은 뒤 부르는 repaint 콜백(감싼 콜백) 시각 | 그 도착 뒤에 시작한 첫 프레임(`logic` 맨 앞 `begin_frame`이 가져간 프레임)의 `frame_ui` 끝 | 응답을 가져간 프레임 1개당 1개(가장 이른 응답 기준) |
 | `terminal_input_to_paint` | 터미널 `submit_input`에 키·텍스트·붙여넣기 입력이 들어온 시각(Focus·Mouse 제외) | 그 입력이 대기 중일 때 온 터미널 출력(`updated` 콜백, echo) 뒤에 시작한 첫 프레임의 `frame_ui` 끝 | echo를 가져간 프레임 1개당 1개 |
 | `hidden_pane_repaint_requests`(counter) | - | - | layout의 어느 pane에서도 활성 탭이 아닌 터미널 탭의 출력 콜백이 다시 그리기를 요청한 횟수 |
 
 갱신(2026-12-13, fix-desktop perf): `scroll_frame`의 "스크롤 프레임" 판정을 위젯이 소비하기 전의 입력으로 옮겼습니다. 1차 구현은 `frame_ui` 끝에서 `smooth_scroll_delta`를 읽어, 편집기(`take_scroll_delta_immediate`)·ScrollArea·터미널이 delta를 소비한 실제 스크롤 프레임을 놓쳤습니다. 지금은 `raw_input_hook`(터미널 capture 전 원시 `MouseWheel`)과 `frame_ui` 맨 앞(`smooth_scroll_delta`가 0이 아님)에서 `Recorder::note_scroll`로 표시하고 `finish_frame`이 그 표시를 씁니다. 간격 정의(직전 스크롤 프레임 끝 → 이번 끝)는 그대로입니다. `terminal_input_to_paint`의 echo는 입력 도착 시각과 묶였고, 5초를 넘긴 입력은 뒤늦게 echo가 와도 표본으로 만들지 않습니다. QA `2026-12-13-native-lane-fix-desktop-perf.md`.
+
+갱신(2026-12-13, fix-desktop-2 scroll): 사용자 결정(acknowledge `2026-12-03-native-perf-gate-criteria.md` 2번 갱신 줄)으로 `scroll_frame` 표본을 "직전 스크롤 프레임 끝 → 이번 끝" 간격에서 "스크롤 프레임의 작업 시간(`frame_ui` 그리기 시작 → 끝)"으로 바꿨습니다. 간격 정의는 vsync 대기를 포함해 60Hz 화면에서 프레임을 놓치지 않아도 p95가 16.7ms를 넘을 수 있었습니다. 스크롤 프레임 판정 두 지점은 그대로이고, `frame_ui` 맨 앞 판정 직후 `Recorder::begin_draw`가 스크롤 프레임일 때만 시각을 읽어 시작으로 적고 `finish_frame`이 끝 − 시작을 기록합니다. `logic`(`background_tick`)과 egui pass 뒤 tessellation·GPU 제출·present·vsync 대기는 빠집니다. 기준 p95 16.7ms는 그대로입니다. QA `2026-12-13-native-lane-fix-desktop-2-scroll.md`.
 
 ## 3. 파일 형식(`<데이터 디렉터리>/native-latency.json`)
 
@@ -65,7 +67,7 @@
 - 게이트 on, 표본 기록: 고정 배열의 relaxed atomic 연산뿐이고 표본마다 할당하지 않으며 잠금이 없습니다. 파일 쓰기는 `on_exit`뿐이고 그때만 JSON 값을 만듭니다(할당은 종료 때 한 번).
 - 게이트 on, 프레임마다 더하는 일:
     - `begin_frame`: atomic swap 2~3회, 시각 읽기 없음.
-    - `finish_latency_frame`: 시각 1회, `context.input` 1회(egui Context의 내부 잠금. 같은 프레임 코드가 이미 수없이 잡는 같은 잠금이고 새 잠금이 아님).
+    - `finish_latency_frame`: 시각 1회, `context.input` 1회(egui Context의 내부 잠금. 같은 프레임 코드가 이미 수없이 잡는 같은 잠금이고 새 잠금이 아님). 갱신(2026-12-13): `context.input`은 지금 `frame_ui` 맨 앞의 스크롤 판정에서 1회이고, 스크롤 프레임에서만 그 직후 `begin_draw`가 시각을 1회 더 읽습니다(스크롤 프레임은 시각 2회, 나머지는 1회).
     - 문서 revision 합: 키가 대기 중인 프레임에서만, 도착 때 1번과 그 프레임 끝 1번 계산합니다. `EditorStore::documents().versions()`는 문서 map의 값을 그대로 도는 반복자라 할당이 없고, 열린 문서 수(최대 `MAX_DOCUMENTS` 256)에 비례합니다. 키가 없는 프레임(스크롤·idle·터미널 출력)에서는 계산하지 않습니다.
     - 터미널 탭 표시 갱신: `HashMap::retain`과 탭별 flag 저장, 표시 판정은 layout 트리를 재귀로 도는 `is_active_in`이라 할당이 없습니다(1차 구현의 `HashSet`·`Vec` 할당은 없앰). 비용은 터미널 탭 수 × pane 수입니다. 같은 함수의 `live_tabs` 집합은 기존 코드가 원래 만들던 것입니다.
 - 남는 측정 영향: 위 일은 끝 시각(`frame_ui` 끝) 앞에서 실행되므로 측정값에 포함됩니다. 키 프레임의 revision 합 계산이 가장 큰 항목이고 문서 256개에서도 정수 덧셈 256회입니다. 값으로 주장하지 않으며, 의심되면 같은 fixture에서 게이트 on/off 프레임 시간을 비교합니다(31-B4 측정 몫).
