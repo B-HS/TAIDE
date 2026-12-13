@@ -49,9 +49,12 @@
 - [x] 자동 검사 1: 병합 게이트 `gate-1213a`(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1213a`) 23단계 모두 0, 앱 재시도 없음. 앱 1674·inspection 18·UI 1047·editor 491(무시 1)·syntax 187(무시 3)·terminal 172·공용 512·remote host 158, 실패 0, clippy 7·fmt 5
 - [x] 자동 검사 2(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/auto-1213a`, 9단계 모두 0): 루트 workspace `cargo fmt --check`·`clippy -D warnings`·`cargo test`(실행 파일 197개, 2561 통과, 실패 0), TS `typecheck`·`lint`(오류 0, 경고 11)·`format:check`·`test`(2975 통과, 실패 0)·`typecheck:e2e`, 기능표 집계 complete 587 / 591, 원격 30행 중 complete 1·partial 28·missing 1
 - [ ] 검토 workflow `wf_07d6515e-81a`: 영역 15개(동시 4개). 탐색 fable·high 3(명령 계약, LSP·AI, 진입점 보안), opus·xhigh 7(편집기 기본, 셸, 탐색기·검색, Git, 터미널·에이전트, 미리보기, followups-5·gate-b4), sonnet·xhigh 5(설정, clippy 동등성, 이동 코드 충실도, 검사 품질, CI·release). 반증 검증은 탐색과 다른 모델(opus 탐색 → sonnet, fable·sonnet 탐색 → opus). 읽기 전용, cargo 실행 금지
-- [ ] 결과 통합: confirmed·uncertain 목록, uncertain은 메인이 검사 실행으로 판정, 기록 `docs/quality-assurance/2026-12-13-native-cheap-model-range-review.md`
+- [x] 검토 workflow 결과(작업자 30개, 오류 0): finding 192건 중 confirmed 180(critical 11·high 22·medium 66·low 81), uncertain 7, refuted 5. 원격 클라이언트는 검색·LSP·새 터미널·탐색기 펼치기와 파일 조작·untitled 탭·AI 인라인 편집이 진입점에서 동작하지 않음. 기록 `docs/quality-assurance/2026-12-13-native-cheap-model-range-review.md`(요약과 표), `.json`(행별 근거 전문), 표 생성 `docs/utils/2026-12-13-native-review-summary.ts`
 - [ ] 수정: 사용자 답 "확인된 결함 모두 수정". confirmed 결함을 opus·xhigh 구현 → sonnet·xhigh 리뷰 workflow로 고치고 게이트 통과 뒤 커밋·푸시(`docs/acknowledge/2026-12-13-native-review-session-instructions.md`)
 - [ ] 자동 실기: 사용자 답 "격리 데이터로 자동 실기". `start.sh` 격리 데이터로 native 앱을 띄우고 원격 접속을 켠 뒤 Chrome 자동화로 `2026-12-04-native-remote-web-user-checklist.md`의 U-1~U-H2를 가능한 만큼 실행
+    - [x] 준비: `wasm-bindgen` CLI 0.2.129 설치(`experiments/native-shell-spike/target/tools/wasm-bindgen-0.2.129`), `bun scripts/build-remote-web.ts --out <target>/debug/remote-public` exit 0(wasm 27,661,735 bytes, 자산 47,972,239 bytes·7 files, 64MiB의 71.5%. A4 QA가 적은 13,632,260 bytes·4 files는 A2 시점 값), 앱 개발 빌드, 표본 프로젝트(scratchpad `live-project`, git 저장소·변경 1건)
+    - [x] 앱 실행: `TAIDE_START_DIR=/private/tmp/taide-live-1213 ./start.sh --no-build --log live <표본 프로젝트>`
+    - [ ] 원격 접속 켜기와 링크 발급: 이 세션에서 컴퓨터 사용(화면 조작)이 꺼져 있어 메인이 native 앱 화면을 조작할 수 없음. 링크 발급은 앱 설정 화면에서만 가능(`remote_issue_link`, 비밀번호 없이 발급됨)하므로 사용자가 설정에서 켜고 링크를 붙여 주면 브라우저 쪽은 Chrome 자동화로 진행
 - 시작 때 확인한 것: `lane/rw-preview`에 병합되지 않은 커밋 1개(`0a16ae36` HWP 미리보기 요약과 분류)와 worktree 미커밋 변경 4개가 남아 있음. lane worktree 5개와 브랜치는 그대로 둠
 
 ## 진행 중: rw-entry (2026-12-04 시작, 기준 `9714b8d9`)
