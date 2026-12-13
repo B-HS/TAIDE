@@ -20,4 +20,7 @@
 | (같은 날 뒤) 컴퓨터 사용(화면 조작) 켜기 | 거절. 이 세션에서 에이전트는 native 앱 창을 조작하지 않습니다. 원격 접속 켜기와 링크 발급 같은 화면 조작은 사용자가 합니다 |
 | "TAIDE 창만 `screencapture`로 찍어서 보는 것(입력 조작 없음, 다른 창은 찍지 않음)을 허용하시겠습니까?" | "ㅇㅇ": 에이전트가 띄운 TAIDE 창을 창 ID로만 캡처(`screencapture -x -o -l <CGWindowID>`)해 화면 버그를 확인합니다. 전체 화면이나 다른 앱 창은 찍지 않고, 캡처 파일은 세션 임시 폴더에만 둡니다 |
 
-두 번째 답은 2026-12-01 결정 "실기는 사용자가 직접, 에이전트는 GUI를 띄우지 않음"(`docs/acknowledge/2026-12-01-native-user-decisions.md`)을 이번 세션의 자동 실기 범위에서 바꿉니다. `--data-dir` 없이 실행하지 않는 규칙은 그대로입니다.
+| "성능 게이트의 스크롤 기준(p95 16.7ms): … 프레임 작업 시간으로 바꾸는 안을 추천합니다. 다른 안은 측정 화면을 120Hz로 고정하거나, 놓친 프레임 비율로 판정하는 것입니다." | "1 추천방향으로": scroll frame 지표를 프레임 작업 시간으로 바꾸고 기준 16.7ms는 유지(`docs/acknowledge/2026-12-03-native-perf-gate-criteria.md` 2번 갱신 줄) |
+| "`release.yml`의 native 서명·공증 job: … 지금처럼 태그 release에 포함해 둘지, 실기 뒤로 미룰지" | "2. release 포함해서 돌아": native job을 태그 release에 그대로 둠(`docs/acknowledge/2026-12-03-native-release-bundle.md` 갱신 줄) |
+
+자동 실기에 대한 답(표의 둘째 행)은 2026-12-01 결정 "실기는 사용자가 직접, 에이전트는 GUI를 띄우지 않음"(`docs/acknowledge/2026-12-01-native-user-decisions.md`)을 이번 세션의 자동 실기 범위에서 바꿉니다. `--data-dir` 없이 실행하지 않는 규칙은 그대로입니다.
