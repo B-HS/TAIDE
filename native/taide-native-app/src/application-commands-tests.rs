@@ -605,6 +605,7 @@ fn 실제_app_첫_프레임은_창을_보이기_전에_설정한_테마_배경�
 const RELOAD_FILE: &str = "reload.txt";
 const RELOAD_EDIT: &str = "edited before reload ";
 const RELOAD_TOAST: &str = "synthetic failure before reload";
+const DISCARDED_FRAME_PASSES: usize = 2;
 
 fn has_alert(output: &egui::FullOutput) -> bool {
     output
@@ -685,6 +686,35 @@ fn 실제_app_window_reload는_일시_ui와_fallback과_toast를_비우고_문�
     .unwrap();
     let before = application.store.documents().snapshot(document).unwrap();
 
+    let body = crate::editor_context_menu::body(&context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    step(application, &context, Vec::new());
+    step(
+        application,
+        &context,
+        key(egui::Key::F10, egui::Modifiers::SHIFT),
+    );
+    step_until(application, &context, "editor context menu", |_| {
+        egui::Popup::is_any_open(&context)
+    });
+    taide_native_ui::error_boundary::inject_panic(
+        &context,
+        taide_native_ui::error_boundary::Region::StatusBar,
+    );
+    let discarded = step(application, &context, Vec::new());
+    assert_eq!(
+        discarded.platform_output.num_completed_passes,
+        DISCARDED_FRAME_PASSES
+    );
+    settle(application, &context);
+    assert!(egui::Popup::is_any_open(&context));
+    application
+        .commands_state
+        .palette_commands
+        .push("window.reload".into());
+    step(application, &context, Vec::new());
+    assert!(!egui::Popup::is_any_open(&context));
+
     reopen_files_palette(application, &context);
     step_until(application, &context, "file index", |application| {
         application
@@ -709,7 +739,6 @@ fn 실제_app_window_reload는_일시_ui와_fallback과_toast를_비우고_문�
     application
         .toasts
         .error(RELOAD_TOAST.into(), Instant::now());
-    egui::Popup::open_id(&context, egui::Id::new(RELOAD_TOAST));
     step(application, &context, Vec::new());
     assert_eq!(
         visible_toasts(application),

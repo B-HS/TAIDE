@@ -51,15 +51,17 @@ pub async fn create_entry(
         request.parent.clone(),
     )
     .await?;
-    let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::TreeReveal);
-    let page = taide_runtime::tree_actions::tree_reveal(
-        &services.state,
-        &services.tree,
-        &services.tasks,
-        project.clone(),
-        request.path.clone(),
-    )
-    .await?;
+    let page = {
+        let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::TreeReveal);
+        taide_runtime::tree_actions::tree_reveal(
+            &services.state,
+            &services.tree,
+            &services.tasks,
+            project.clone(),
+            request.path.clone(),
+        )
+        .await?
+    };
     let layout = if request.kind == TreeEntryKind::File {
         let title = Path::new(&request.path)
             .file_name()

@@ -13,14 +13,22 @@ const TEXT: &str = "body\n";
 const TYPED: &str = "x";
 const SETTLE_FRAMES: usize = 3;
 const SUMMARY_KEYS: [&str; 6] = ["count", "p50_us", "p95_us", "p99_us", "max_us", "overflow"];
+const SCROLL_LINES: usize = 2_000;
+const WHEEL_FRAMES: u64 = 4;
+const WHEEL_LINES: f32 = 3.0;
 
 struct Typed {
     fixture: project_rail_tests::Fixture,
     context: egui::Context,
     path: String,
+    body: egui::Id,
 }
 
 fn open(name: &str) -> Typed {
+    open_with(name, TEXT)
+}
+
+fn open_with(name: &str, text: &str) -> Typed {
     let mut fixture = project_rail_tests::Fixture {
         directory: std::env::temp_dir().join(format!(
             "taide-native-perf-latency-{name}-{}",
@@ -33,7 +41,7 @@ fn open(name: &str) -> Typed {
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();
     let path = root.join(FILE);
-    std::fs::write(&path, TEXT).unwrap();
+    std::fs::write(&path, text).unwrap();
     let path = path.to_str().unwrap().to_owned();
     let tab = Tab {
         id: TabId::new(),
@@ -70,7 +78,7 @@ fn open(name: &str) -> Typed {
     let context = launch(&mut fixture, state);
     let application = fixture.application.as_mut().unwrap();
     let deadline = Instant::now() + DEADLINE;
-    loop {
+    let body = loop {
         step(application, &context, Vec::new());
         let body = application
             .files
@@ -87,17 +95,47 @@ fn open(name: &str) -> Typed {
             .filter(|body| context.read_response(*body).is_some());
         if let Some(body) = body {
             context.memory_mut(|memory| memory.request_focus(body));
-            break;
+            break body;
         }
         assert!(Instant::now() < deadline, "editor body was not mounted");
         std::thread::yield_now();
-    }
+    };
     step(application, &context, Vec::new());
     Typed {
         fixture,
         context,
         path,
+        body,
     }
+}
+
+fn wheel() -> egui::Event {
+    egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, -WHEEL_LINES),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn frame_with(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    raw: Vec<egui::Event>,
+    reaches_egui: bool,
+) {
+    let mut input = egui::RawInput {
+        events: raw,
+        ..Default::default()
+    };
+    eframe::App::raw_input_hook(application, context, &mut input);
+    eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+    let events = if reaches_egui {
+        input.events
+    } else {
+        Vec::new()
+    };
+    paint(application, context, events);
 }
 
 fn type_key(application: &mut NativeApplication, context: &egui::Context) {
@@ -231,5 +269,85 @@ fn 실제_app은_종료_때_격리_데이터_디렉터리에_native_지연_파�
         std::fs::read(data_dir.join(perf_latency::FILE_NAME)).unwrap(),
         bytes,
         "공용 복원은 native 지연 파일을 읽거나 다시 쓰지 않는다"
+    );
+}
+
+#[test]
+fn 실제_app의_편집기_휠_스크롤은_편집기가_delta를_소비한_프레임도_scroll_frame_표본으로_센다() {
+    let text = TEXT.repeat(SCROLL_LINES);
+    let mut typed = open_with("editor-wheel", &text);
+    let context = typed.context.clone();
+    let center = context.read_response(typed.body).unwrap().rect.center();
+    let application = typed.fixture.application.as_mut().unwrap();
+    let recorder = Arc::new(Recorder::new(true));
+    application.latency = recorder.clone();
+
+    frame_with(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(center)],
+        true,
+    );
+    for _ in 0..WHEEL_FRAMES {
+        frame_with(
+            application,
+            &context,
+            vec![egui::Event::PointerMoved(center), wheel()],
+            true,
+        );
+        assert_eq!(
+            context.input(|input| input.smooth_scroll_delta),
+            egui::Vec2::ZERO,
+            "편집기가 프레임 안에서 휠 delta를 소비한다"
+        );
+    }
+
+    assert_eq!(
+        recorder.histogram(Metric::ScrollFrame).count(),
+        WHEEL_FRAMES - 1,
+        "연속한 휠 프레임 사이 간격마다 표본 하나"
+    );
+}
+
+#[test]
+fn 실제_app의_raw_input_hook이_받은_휠은_egui에_닿기_전에_빠져도_scroll_frame_표본으로_센다() {
+    let mut typed = open("raw-wheel");
+    let context = typed.context.clone();
+    let application = typed.fixture.application.as_mut().unwrap();
+    let recorder = Arc::new(Recorder::new(true));
+    application.latency = recorder.clone();
+
+    for _ in 0..WHEEL_FRAMES {
+        frame_with(application, &context, vec![wheel()], false);
+    }
+
+    assert_eq!(
+        recorder.histogram(Metric::ScrollFrame).count(),
+        WHEEL_FRAMES - 1
+    );
+    assert_eq!(recorder.histogram(Metric::KeypressPaint).count(), 0);
+}
+
+#[test]
+fn 실제_app의_frame_ui_맨_앞은_raw_hook을_거치지_않은_휠도_smooth_scroll_delta로_scroll_frame_표본으로_센다()
+ {
+    let mut typed = open("smooth-wheel");
+    let context = typed.context.clone();
+    let application = typed.fixture.application.as_mut().unwrap();
+    let recorder = Arc::new(Recorder::new(true));
+    application.latency = recorder.clone();
+
+    for _ in 0..WHEEL_FRAMES {
+        step(application, &context, vec![wheel()]);
+        assert_ne!(
+            context.input(|input| input.smooth_scroll_delta),
+            egui::Vec2::ZERO,
+            "hover한 위젯이 없어 egui pass가 만든 delta가 프레임 끝까지 남는다"
+        );
+    }
+
+    assert_eq!(
+        recorder.histogram(Metric::ScrollFrame).count(),
+        WHEEL_FRAMES - 1
     );
 }

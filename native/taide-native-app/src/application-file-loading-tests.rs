@@ -425,6 +425,7 @@ const RESTORED_TEXT: &str = "fresh\n  restored\nend";
 const STALE_LINE: &str = "body";
 const RESTORED_LINE: &str = "restored";
 const OBSERVATION_FAILURE: &str = "file observation";
+const HINTLESS_LSP_MODE: &str = "--native-inlay-hints-empty";
 
 fn publish_file_change(
     application: &NativeApplication,
@@ -458,8 +459,7 @@ fn 실제_외부_삭제로_관찰이_실패하면_편집기_자리_인라인_오
  {
     use super::inlay_hints_tests::text_contains;
     use taide_model::file::FsChangeKind;
-    let mut fixture =
-        fixture_with_view_state("--native-inlay-hints", false, |_, _, _| true, None, TEXT);
+    let mut fixture = fixture_with_view_state(HINTLESS_LSP_MODE, false, |_, _, _| true, None, TEXT);
     let path = fixture.path.clone();
     let project = fixture.project.clone();
     let application = fixture.application.as_mut().unwrap();
@@ -471,8 +471,10 @@ fn 실제_외부_삭제로_관찰이_실패하면_편집기_자리_인라인_오
         "visible document synced",
         |application| is_synced(application, &project, document),
     );
-    let snapshot = application.store.documents().snapshot(document).unwrap();
-    assert!(snapshot.rope.to_string().contains(STALE_LINE));
+    assert!(text_contains(
+        &paint(application, context, Vec::new()),
+        STALE_LINE
+    ));
     let toasts = application.toasts.inspection().len();
 
     std::fs::remove_file(&path).unwrap();

@@ -19,6 +19,8 @@
 | `terminal_input_to_paint` | 터미널 `submit_input`에 키·텍스트·붙여넣기 입력이 들어온 시각(Focus·Mouse 제외) | 그 입력이 대기 중일 때 온 터미널 출력(`updated` 콜백, echo) 뒤에 시작한 첫 프레임의 `frame_ui` 끝 | echo를 가져간 프레임 1개당 1개 |
 | `hidden_pane_repaint_requests`(counter) | - | - | layout의 어느 pane에서도 활성 탭이 아닌 터미널 탭의 출력 콜백이 다시 그리기를 요청한 횟수 |
 
+갱신(2026-12-13, fix-desktop perf): `scroll_frame`의 "스크롤 프레임" 판정을 위젯이 소비하기 전의 입력으로 옮겼습니다. 1차 구현은 `frame_ui` 끝에서 `smooth_scroll_delta`를 읽어, 편집기(`take_scroll_delta_immediate`)·ScrollArea·터미널이 delta를 소비한 실제 스크롤 프레임을 놓쳤습니다. 지금은 `raw_input_hook`(터미널 capture 전 원시 `MouseWheel`)과 `frame_ui` 맨 앞(`smooth_scroll_delta`가 0이 아님)에서 `Recorder::note_scroll`로 표시하고 `finish_frame`이 그 표시를 씁니다. 간격 정의(직전 스크롤 프레임 끝 → 이번 끝)는 그대로입니다. `terminal_input_to_paint`의 echo는 입력 도착 시각과 묶였고, 5초를 넘긴 입력은 뒤늦게 echo가 와도 표본으로 만들지 않습니다. QA `2026-12-13-native-lane-fix-desktop-perf.md`.
+
 ## 3. 파일 형식(`<데이터 디렉터리>/native-latency.json`)
 
 `TAIDE_PERF`가 켜진 실행에서만, 종료(`eframe::App::on_exit`) 때 씁니다. Tauri와 공유하지 않는 native 전용 파일이고, 공용 복원이 읽지 않음은 B7 QA(`docs/quality-assurance/2026-12-03-native-gate-b7-data-compat.md`) 2.1절 표와 7절 검사 3번이 보입니다. 실행마다 덮어씁니다(acknowledge 결정 2의 3회 실행은 실행마다 파일을 따로 보관).
@@ -59,7 +61,7 @@
 
 ## 5. 왜곡 방지와 게이트 on 비용
 
-- 게이트 off: `Recorder::new(false)`는 기준 시각(`Instant`)을 만들지 않고, 모든 메서드가 시각을 읽기 전에 돌아갑니다. revision 합 계산과 탭 표시 갱신도 하지 않습니다(`is_enabled` 확인 뒤에만 실행). LSP repaint는 감싸지 않은 원래 콜백 그대로입니다. 남는 비용은 터미널 출력 콜백과 `submit_input`의 `global()`(`OnceLock` 읽기)과 분기 한 번입니다. 파일을 쓰지 않습니다.
+- 게이트 off: `Recorder::new(false)`는 기준 시각(`Instant`)을 만들지 않고, 모든 메서드가 시각을 읽기 전에 돌아갑니다. revision 합 계산과 탭 표시 갱신도 하지 않습니다(`is_enabled` 확인 뒤에만 실행). LSP repaint는 감싸지 않은 원래 콜백 그대로입니다. 남는 비용은 터미널 출력 콜백과 `submit_input`의 `global()`(`OnceLock` 읽기)과 분기 한 번입니다. 파일을 쓰지 않습니다. 갱신(2026-12-13): 1차 구현은 게이트 off에서도 터미널 attach·restart마다 `latency_visibility`에 탭 항목을 넣고 지우지 않아 닫힌 탭 항목이 쌓였습니다. 지금 `perf_latency::visibility`는 게이트가 꺼진 기록기에서 map에 넣지 않은 flag만 돌려줍니다(attach마다 `Arc` 하나는 1차 구현과 같음).
 - 게이트 on, 표본 기록: 고정 배열의 relaxed atomic 연산뿐이고 표본마다 할당하지 않으며 잠금이 없습니다. 파일 쓰기는 `on_exit`뿐이고 그때만 JSON 값을 만듭니다(할당은 종료 때 한 번).
 - 게이트 on, 프레임마다 더하는 일:
     - `begin_frame`: atomic swap 2~3회, 시각 읽기 없음.
@@ -74,7 +76,7 @@
 - 키 도착 시각은 `raw_input_hook` 진입입니다. OS 이벤트가 앞 프레임 동안 대기한 시간은 빠집니다.
 - keypress는 문서 revision이 바뀐 키만 표본입니다. 커서 이동, 문서를 바꾸지 않는 IME 조합 중 입력, 다른 화면(팔레트·터미널)으로 간 키는 표본이 없고 그 프레임 끝에 버립니다. native 편집기는 키 입력을 같은 프레임에 반영하고 그립니다(31-A2 검사). 같은 프레임에 다른 원인으로 revision이 바뀌면 표본이 될 수 있습니다. 도착 시각은 revision 합 계산보다 먼저 읽습니다.
 - `terminal_input_to_paint`는 outbox가 `InputResult::Write`를 처리하는 `accept_result`와 staged `Prepared` admission에서 도착을 기록합니다. PageUp/PageDown/SelectAll/거부된 입력은 표본이 없습니다. echo pending은 전역 하나이므로 한 번에 한 터미널을 측정하는 전제이며, 여러 터미널에 동시에 입력이 대기하면 출력이 다른 탭 표본에 섞일 수 있습니다. 측정 절차에서는 터미널을 하나만 조작해 이 한계를 피합니다.
-- 터미널 입력 표본의 남은 한계: Pending 뒤 `retry_input`의 Write, scrollback 없는 터미널의 wheel→Key, 5초 넘은 pending이 남은 동안 들어온 새 입력, queue 뒤 arrive 전의 매우 빠른 echo는 표본이 없거나 1개 유실될 수 있습니다. 64KiB burst 측정은 일반 입력으로 1,000 표본을 채우고, 터미널 wheel 스크롤은 입력 지표 수집과 분리합니다. 실제 App 터미널 양성 검사는 아직 없습니다(테스트 부채).
+- 터미널 입력 표본의 남은 한계: Pending 뒤 `retry_input`의 Write, scrollback 없는 터미널의 wheel→Key, 5초 넘은 pending이 남은 동안 들어온 새 입력, queue 뒤 arrive 전의 매우 빠른 echo는 표본이 없거나 1개 유실될 수 있습니다. 64KiB burst 측정은 일반 입력으로 1,000 표본을 채우고, 터미널 wheel 스크롤은 입력 지표 수집과 분리합니다. 실제 App 터미널 양성 검사는 아직 없습니다(테스트 부채). 갱신(2026-12-13): echo는 "입력 뒤 첫 터미널 출력"이라 burst 출력 중에는 다음 청크가 곧바로 echo로 잡혀 burst 중 입력의 실제 echo 지연을 재지 못합니다. 그래서 이 지표는 일반 입력 근사로만 판정하고, 결정 문서의 "64KiB burst 중 입력 p95 50ms"는 verdict의 별도 행에서 수동 판정으로 둡니다(측정 문서 4절). 프레임 없이 5초를 넘긴 입력은 그 뒤 echo가 와도 버립니다(거대 표본 방지).
 - LSP 도착은 reply 전송 뒤 repaint 콜백 시각이고, 상태 알림(`publish_status`)의 repaint도 도착으로 셉니다. 전송과 콜백 사이에 시작한 프레임이 응답을 이미 처리했으면 그 표본은 한 프레임 늦게 잡힙니다(크게 잡히는 쪽).
 - 터미널 입력 유실 수(보낸 바이트·PTY로 쓴 바이트)는 세지 않았습니다. `terminal_writer::Writer::try_submit_ordered`의 Pending 재시도가 같은 바이트를 다시 보내 "보낸 바이트"의 경계가 모호하기 때문입니다. echo는 입력 뒤 첫 출력 콜백이며 출력 내용이 그 입력의 echo인지는 확인하지 않습니다.
 - 숨김 판정은 layout의 활성 탭입니다. 화면에 없는 project(slot에 없는 project)의 활성 탭은 보이는 것으로 봅니다. 붙는 중인 탭은 보이는 것으로 시작합니다. 이 counter는 숨김 터미널 출력만 세도록 범위를 터미널로 한정합니다. 편집기 쪽 숨김 요청과 LSP 숨김 문서의 repaint는 세지 않습니다(기준의 숨김 pane frame loop 전체를 보증하지 않는 한계).
@@ -108,14 +110,14 @@ lane target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`, 모�
 
 | 슬롯 | Tauri 기록 지점 | native 로컬 경로 | 상태 |
 | --- | --- | --- | --- |
-| `setup.main_window` | 창 생성 hook → 앱 생성 | `window_state::main_window_hook` 시작 시각 → `window_state::record_main_window_created`(앱 `new`) | 기록. 실제 실행 검사 없음(컴파일·게이트 off만) |
+| `setup.main_window` | 창 생성 hook → 앱 생성 | `window_state::main_window_hook` 시작 시각 → `window_state::record_main_window_created`(앱 `new`) | 기록. 실제 실행 검사 없음(컴파일·게이트 off만). 갱신(2026-12-13): `perf_local_tests::메인_창_기록은_hook이_남긴_시작_시각으로_게이트_on에서만_setup_main_window를_1_늘린다`가 실제 `main_window_hook`으로 시작 시각을 남긴 뒤 `record_main_window_created`의 off 0·on 1을 단언합니다. 실제 창을 띄우는 부팅 전체 실행은 여전히 검사하지 않습니다 |
 | `setup.state_restore` | 부팅 상태 복원 | `bootstrap::restore`의 `run_blocking_result` | 기록. 데이터 디렉터리·상태 복원만 포함(서비스 조립 제외) |
-| `setup.deferred_restore` | 지연 복원(워처) | `domains::explorer_search`의 `RestoreWatchers` 작업 | 기록. 워처 복원만 |
+| `setup.deferred_restore` | 지연 복원(워처) | `domains::explorer_search`의 `RestoreWatchers` 작업 | 기록. 워처 복원만. 갱신(2026-12-13): Tauri `lib.rs` 976-980의 span은 `restore_project_watchers`가 워처 구축을 `TaskSupervisor.spawn`(`project/commands.rs` 690)으로 넘기고 돌아오는 동기 구간만 잽니다. native도 span을 spawn된 작업 안에서 worker의 `spawn_transient` 호출 구간으로 옮겨 같은 경계로 맞췄습니다. Tauri 구간에 있는 보조 창 복원·비밀번호 캐시 갱신은 native에서 같은 지점에 없어 포함하지 않습니다 |
 | `project_open` | 프로젝트 열기 IPC | `NativeProjects::open` | 기록 |
 | `project_activate` | 프로젝트 활성화 | 공용 runtime 경로 | 이미 공용 runtime이 기록, 중복 없음 |
 | `file_open` | 파일 열기 IPC | 공용 runtime 경로 | 이미 공용 runtime이 기록, 중복 없음 |
 | `tree_toggle` | 트리 펼치기·접기 | `domains::explorer_search` `TreeToggle` | 기록 |
-| `tree_reveal` | 트리 reveal | `domains::explorer_search`의 세 곳, `explorer::create_entry`·`rename_entry` | 기록 |
+| `tree_reveal` | 트리 reveal | `domains::explorer_search`의 세 곳, `explorer::create_entry`·`rename_entry` | 기록. 갱신(2026-12-13): `create_entry`의 span이 함수 끝까지 살아 새 파일 탭 열기(`layout_open_tab`)까지 쟀던 것을 `tree_reveal` 호출 블록으로 좁혔습니다 |
 | `git_status` | Git status IPC | 공용 runtime 경로 | 이미 공용 runtime이 기록, 중복 없음 |
 | `search_run` | 검색 실행 IPC | `domains::explorer_search` `SearchRun` | 기록. 전용 검사 없음 |
 | `search_list_files` | 파일 목록 | `domains::commands` `ListProjectFiles` | 기록 |
@@ -134,9 +136,10 @@ lane target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/gate-b4`, 모�
 | `cargo clippy --quiet --manifest-path native/taide-native-app/Cargo.toml --all-targets --no-deps ... -- -D warnings` | 통과(경고는 vendored crate의 기존 경고뿐) |
 | `cargo check --quiet --manifest-path native/taide-native-app/Cargo.toml --all-targets ...` | 통과 |
 
-- 6 검사: 파일 열기, 프로젝트 열기, 트리 펼치기, Git status, 검색(`search_list_files`) 각각 게이트 off 0·on +1, 메인 창 게이트 off 0. TreeReveal·SearchRun·SetupStateRestore·SetupDeferredRestore·PTY counter는 전용 검사가 없어 이 6건의 범위가 아닙니다.
+- 6 검사: 파일 열기, 프로젝트 열기, 트리 펼치기, Git status, 검색(`search_list_files`) 각각 게이트 off 0·on +1, 메인 창 게이트 off 0. TreeReveal·SearchRun·SetupStateRestore·SetupDeferredRestore·PTY counter는 전용 검사가 없어 이 6건의 범위가 아닙니다. 갱신(2026-12-13): 메인 창 검사는 off 0·on 1로 바뀌었고, TreeReveal(`create_entry` 경계)·SetupDeferredRestore 검사 2건을 더해 8건입니다. SearchRun·SetupStateRestore·PTY counter는 여전히 전용 검사가 없습니다.
 - 게이트 on 검사는 전역 perf registry를 켜고 최대 7회 재측정해 정확히 1일 때만 통과합니다(다른 테스트와 병렬 간섭 회피). 트리·Git·검색 off 검사는 250ms 고정 대기 뒤 0을 확인합니다(프레임 진행·ready 조건을 쓰는 후속 보완이 필요한 테스트 부채).
-- 실행하지 않은 것: 앱 전체 lib·통합 검사(메인 병합 게이트), `search_run` 전용 검사(명령 구성이 복잡해 기록만), `setup.main_window` 실제 실행 검사(컴파일만).
+- 갱신(2026-12-13): 위 재시도와 고정 대기를 없앴습니다. 각 검사는 자기 자신만 다시 실행하는 자식 테스트 프로세스에서 돌아 전역 registry에 다른 검사의 기록이 섞이지 않고, off·on 모두 앱 상태의 완료 신호(파일 적재, 프로젝트 등록과 그 뒤에 넣은 트리 펼치기 응답, 트리 펼침, Git 캐시 응답 시각, 파일 목록 revision)를 기다린 뒤 정확히 0과 1을 단언하고, 완료 신호 시점과 3프레임 뒤의 기록 수가 같은지도 단언합니다(프로젝트 등록만으로는 span이 끝나기 전이라 리뷰 반영에서 바꿈). 메인 창 검사는 hook으로 시작 시각을 남긴 뒤 off 0·on 1을 단언하고, `setup.deferred_restore`와 `create_entry`의 `tree_reveal` 경계 검사를 더했습니다(QA `2026-12-13-native-lane-fix-desktop-perf.md`).
+- 실행하지 않은 것: 앱 전체 lib·통합 검사(메인 병합 게이트), `search_run` 전용 검사(명령 구성이 복잡해 기록만), `setup.main_window` 실제 실행 검사(컴파일만). 갱신(2026-12-13): `setup.main_window`는 hook과 기록 함수를 지나는 검사가 생겼고(8.1 표), 실제 창을 띄우는 부팅 전체 실행만 남았습니다.
 - 31-B4는 partial입니다. 수치 측정·판정은 사용자 release 실기 몫입니다.
 
 ## 9. 수정 이력

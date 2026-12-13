@@ -353,13 +353,22 @@ const LATENCY_CRITERIA: LatencyCriterion[] = [
     },
     {
         metric: "terminal_input_to_paint",
-        label: "터미널 입력 → paint p95",
+        label: "터미널 입력 → paint p95(일반 입력)",
         quantile: "p95Us",
         thresholdUs: 50_000,
-        criterion: "p95 ≤ 50ms · 3회 모두 · 실행당 표본 ≥1,000",
+        criterion: "p95 ≤ 50ms · 3회 모두 · 실행당 표본 ≥1,000 · echo = 입력 뒤 첫 터미널 출력(burst 구분 없음)",
         tauri: "원본 계측 없음, 절대 기준만 적용",
     },
 ]
+
+const evaluateTerminalBurst = (): VerdictRow => ({
+    metric: "터미널 64KiB burst 중 입력 p95",
+    criterion: "p95 ≤ 50ms · 3회 모두",
+    native: "자동 계측 없음",
+    tauri: "원본 계측 없음, 절대 기준만 적용",
+    status: "insufficient",
+    note: "수동 판정: 지연 기록기는 입력 뒤 첫 터미널 출력을 echo로 보므로 burst 중에는 다음 burst 청크가 곧바로 echo로 잡혀 실제 echo 지연을 구분하지 못함(계측 QA 6절). 일반 입력 행은 이 기준을 대신하지 않음",
+})
 
 const evaluateLatencyCriterion = (files: LatencyFile[], criterion: LatencyCriterion): VerdictRow => {
     const metrics = files.map((file) => file.metrics.get(criterion.metric) ?? null)
@@ -592,38 +601,36 @@ const cycleValues = (samples: RssSample[]): number[] | null => {
     return (numbers as number[]).slice(-FILE_CYCLE_COUNT)
 }
 
+const isRisingTail = (values: number[]): boolean =>
+    values[values.length - 3] < values[values.length - 2] && values[values.length - 2] < values[values.length - 1]
+
 const evaluateRssGrowth = (logs: RssSample[][]): VerdictRow => {
     const runs = logs.map((samples) => cycleValues(samples)).filter((values): values is number[] => values !== null)
-    const selected = runs.slice(0, RSS_GROWTH_RUNS)
-    const details = selected.map((values) => {
-        const last = values.slice(-3).map(formatRss).join("/")
-        const rising = values[values.length - 3] < values[values.length - 2] && values[values.length - 2] < values[values.length - 1]
-        return `${last}${rising ? "(상승)" : ""}`
-    })
-    if (selected.length < RSS_GROWTH_RUNS) {
+    const details = runs.map((values) => `${values.slice(-3).map(formatRss).join("/")}${isRisingTail(values) ? "(상승)" : ""}`)
+    if (runs.length < RSS_GROWTH_RUNS) {
         return {
             metric: "20개 파일 열고 닫기 5회 뒤 RSS 증가",
-            criterion: "마지막 3회 값이 계속 오르지 않음 · 3회 모두",
-            native: `유효 ${selected.length}/${RSS_GROWTH_RUNS}`,
+            criterion: "마지막 3회 값이 계속 오르지 않음 · 3회 이상 모두",
+            native: `유효 ${runs.length}/${RSS_GROWTH_RUNS}`,
             tauri: "해당 없음(native 절대 기준)",
             status: "insufficient",
-            note: `logs/native/*.log에 # file-cycle 1..5 표식이 있는 실행이 ${RSS_GROWTH_RUNS}개 필요`,
+            note: `logs/native/*.log에 # file-cycle 1..5 표식이 있는 실행이 ${RSS_GROWTH_RUNS}개 이상 필요`,
         }
     }
-    const rising = selected.some((values) => values[values.length - 3] < values[values.length - 2] && values[values.length - 2] < values[values.length - 1])
     return {
         metric: "20개 파일 열고 닫기 5회 뒤 RSS 증가",
-        criterion: "마지막 3회 값이 계속 오르지 않음 · 3회 모두",
+        criterion: "마지막 3회 값이 계속 오르지 않음 · 3회 이상 모두",
         native: details.join(" ; "),
         tauri: "해당 없음(native 절대 기준)",
-        status: rising ? "fail" : "pass",
-        note: "각 회차 마지막 3회 값(파일명 순 3회)",
+        status: runs.some(isRisingTail) ? "fail" : "pass",
+        note: `표식이 있는 실행 ${runs.length}개 모두의 마지막 3회 값`,
     }
 }
 
 export const evaluateInputs = (inputs: LoadedInputs): VerdictReport => {
     const rows: VerdictRow[] = [
         ...LATENCY_CRITERIA.map((criterion) => evaluateLatencyCriterion(inputs.latencyFiles, criterion)),
+        evaluateTerminalBurst(),
         evaluateHiddenPane(inputs.latencyFiles),
         evaluateInputLoss(inputs.latencyFiles),
         ...MEDIAN_METRICS.map((metric) => evaluateMedianMetric(metric, inputs.nativeSnapshots, inputs.tauriSnapshots)),

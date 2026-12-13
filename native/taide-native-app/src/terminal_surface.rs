@@ -3146,7 +3146,11 @@ impl Views {
                             appearance,
                             geometry,
                             self.palette.clone(),
-                            crate::perf_latency::visibility(&mut self.latency_visibility, tab),
+                            crate::perf_latency::visibility(
+                                crate::perf_latency::global(),
+                                &mut self.latency_visibility,
+                                tab,
+                            ),
                         ),
                     },
                 ));
@@ -3265,7 +3269,11 @@ impl Views {
                             appearance,
                             geometry,
                             self.palette.clone(),
-                            crate::perf_latency::visibility(&mut self.latency_visibility, tab),
+                            crate::perf_latency::visibility(
+                                crate::perf_latency::global(),
+                                &mut self.latency_visibility,
+                                tab,
+                            ),
                         ),
                     },
                 ));
@@ -9672,11 +9680,11 @@ mod tests {
                 (regular.clone(), false),
                 (styled(true, false), false),
                 (styled(false, true), false),
-                (styled(true, false), true),
+                (styled(true, true), false),
                 (styled(false, true), true),
                 (styled(true, false), false),
             ],
-            "the first face has bold and italic faces: a fallback glyph without an italic face is tilted"
+            "the first face has bold and italic faces: bold italic uses the italic face like CSS font matching, a fallback glyph without an italic face is tilted"
         );
         assert_eq!(
             painted(database(&[
@@ -9689,7 +9697,7 @@ mod tests {
                 (regular.clone(), false),
                 (regular.clone(), false),
                 (styled(false, true), true),
-                (styled(false, true), true),
+                (styled(true, true), true),
                 (styled(false, true), false),
                 (regular.clone(), false),
             ],

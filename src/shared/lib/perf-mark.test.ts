@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import {
     applyNativePerfGate,
     buildPerfReport,
@@ -19,6 +19,10 @@ import {
 
 beforeEach(() => {
     resetPerfMetrics()
+    applyNativePerfGate(false)
+})
+
+afterEach(() => {
     applyNativePerfGate(false)
 })
 

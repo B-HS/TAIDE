@@ -1273,6 +1273,7 @@ impl NativeApplication {
 impl eframe::App for NativeApplication {
     fn raw_input_hook(&mut self, context: &egui::Context, input: &mut egui::RawInput) {
         self.arrive_latency_keys(input);
+        self.note_latency_wheel(input);
         self.shell_state
             .app_menu
             .inject(input.viewport_id, &mut input.events);
@@ -1288,6 +1289,7 @@ impl eframe::App for NativeApplication {
         replayed_events: usize,
     ) {
         self.arrive_latency_keys(input);
+        self.note_latency_wheel(input);
         self.shell_state
             .app_menu
             .inject(input.viewport_id, &mut input.events);
@@ -1336,6 +1338,7 @@ pub(crate) struct WindowPass {
 impl NativeApplication {
     fn frame_ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let context = ui.ctx().clone();
+        self.note_latency_scroll_frame(&context);
         if !self.is_any_window_focused(&context) {
             self.terminal_agent_state
                 .terminal_views
@@ -1378,7 +1381,7 @@ impl NativeApplication {
         if main_proceeded && auxiliary_proceeded {
             self.finish_frame(&context, frame, pass);
         }
-        self.finish_latency_frame(&context);
+        self.finish_latency_frame();
     }
 
     fn latency_revisions(&self) -> u64 {
@@ -1394,13 +1397,27 @@ impl NativeApplication {
         }
     }
 
-    fn finish_latency_frame(&self, context: &egui::Context) {
+    fn note_latency_wheel(&self, input: &egui::RawInput) {
+        if self.latency.is_enabled() && input.events.iter().any(crate::perf_latency::is_wheel_input)
+        {
+            self.latency.note_scroll();
+        }
+    }
+
+    fn note_latency_scroll_frame(&self, context: &egui::Context) {
+        if self.latency.is_enabled()
+            && context.input(|input| input.smooth_scroll_delta != egui::Vec2::ZERO)
+        {
+            self.latency.note_scroll();
+        }
+    }
+
+    fn finish_latency_frame(&self) {
         if !self.latency.is_enabled() {
             return;
         }
         self.latency.reflect_key(|| self.latency_revisions());
-        self.latency
-            .finish_frame(context.input(|input| input.smooth_scroll_delta != egui::Vec2::ZERO));
+        self.latency.finish_frame();
     }
 
     fn finish_window_frames(&mut self, context: &egui::Context) {

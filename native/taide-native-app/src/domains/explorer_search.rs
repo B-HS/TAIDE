@@ -271,11 +271,10 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             let pending_services = services.clone();
             let sender = sender.clone();
             let repaint = repaint.clone();
+            let _span = taide_infra::perf::span(taide_infra::perf::SpanSlot::SetupDeferredRestore);
             if services
                 .tasks
                 .spawn_transient("native-watcher-restore", async move {
-                    let _span =
-                        taide_infra::perf::span(taide_infra::perf::SpanSlot::SetupDeferredRestore);
                     if let Err(error) = crate::projects::NativeProjects::new(pending_services)
                         .restore_watchers()
                         .await
@@ -696,9 +695,7 @@ impl NativeApplication {
             } => match origin {
                 RefreshOrigin::Watcher => match result {
                     Ok(page) => self.accept_explorer_tree(project, page),
-                    Err(_) => {
-                        self.explorer_search_state.tree_failures.insert(project);
-                    }
+                    Err(_) => self.fail_explorer_tree(project),
                 },
                 RefreshOrigin::Toolbar => {
                     if let Ok(page) = result {
@@ -732,9 +729,7 @@ impl NativeApplication {
                             current.total = page.total;
                         }
                     }
-                    Err(_) => {
-                        self.explorer_search_state.tree_failures.insert(project);
-                    }
+                    Err(_) => self.fail_explorer_tree(project),
                 }
             }
             Reply::TreeToggled {
@@ -764,6 +759,7 @@ impl NativeApplication {
                 quiet,
                 result,
             } => match result {
+                Ok(_) if !self.is_explorer_project_open(&project) => {}
                 Ok(page) => {
                     let explorer = self.explorer_search_state.explorers.entry(&project, &mount);
                     explorer.select_path(&page.rows, &path);
@@ -883,8 +879,21 @@ impl NativeApplication {
     }
 
     fn accept_explorer_tree(&mut self, project: ProjectId, page: TreeRowPage) {
+        if !self.is_explorer_project_open(&project) {
+            return;
+        }
         self.explorer_search_state.tree_failures.remove(&project);
         self.explorer_search_state.trees.insert(project, page);
+    }
+
+    fn fail_explorer_tree(&mut self, project: ProjectId) {
+        if self.is_explorer_project_open(&project) {
+            self.explorer_search_state.tree_failures.insert(project);
+        }
+    }
+
+    fn is_explorer_project_open(&self, project: &ProjectId) -> bool {
+        self.services.state.projects.read().contains_key(project)
     }
 
     /// Drops every explorer mount state, tree page and failure of a closed project.

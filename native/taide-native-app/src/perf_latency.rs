@@ -185,7 +185,8 @@ pub struct Recorder {
     pending: [AtomicU64; METRIC_COUNT],
     reflected: [AtomicBool; METRIC_COUNT],
     claimed: [AtomicU64; METRIC_COUNT],
-    terminal_echoed: AtomicBool,
+    terminal_echoed: AtomicU64,
+    scroll_input: AtomicBool,
     last_scroll_frame_us: AtomicU64,
     key_revisions: AtomicU64,
     histograms: [Histogram; METRIC_COUNT],
@@ -199,7 +200,8 @@ impl Recorder {
             pending: [const { AtomicU64::new(NONE) }; METRIC_COUNT],
             reflected: [const { AtomicBool::new(false) }; METRIC_COUNT],
             claimed: [const { AtomicU64::new(NONE) }; METRIC_COUNT],
-            terminal_echoed: AtomicBool::new(false),
+            terminal_echoed: AtomicU64::new(NONE),
+            scroll_input: AtomicBool::new(false),
             last_scroll_frame_us: AtomicU64::new(NONE),
             key_revisions: AtomicU64::new(0),
             histograms: [const { Histogram::new() }; METRIC_COUNT],
@@ -270,11 +272,25 @@ impl Recorder {
         self.reflected[metric.index()].store(true, Ordering::Relaxed);
     }
 
-    /// Notes terminal output that follows a pending terminal input.
+    /// Notes terminal output that follows a pending terminal input, tied to that input's arrival so
+    /// an echo of an input the timeout already dropped never claims a later one.
     pub fn terminal_echo(&self) {
-        if self.is_enabled() && self.has_pending(Metric::TerminalInputPaint) {
-            self.terminal_echoed.store(true, Ordering::Relaxed);
+        if !self.is_enabled() {
+            return;
         }
+        let arrived = self.pending[Metric::TerminalInputPaint.index()].load(Ordering::Relaxed);
+        if arrived != NONE {
+            self.terminal_echoed.store(arrived, Ordering::Relaxed);
+        }
+    }
+
+    /// Marks the current frame as a scroll frame. Call it with input the widgets have not
+    /// consumed yet: the raw input hook and the start of the frame.
+    pub fn note_scroll(&self) {
+        if !self.is_enabled() {
+            return;
+        }
+        self.scroll_input.store(true, Ordering::Relaxed);
     }
 
     pub fn add(&self, counter: Counter, amount: u64) {
@@ -291,8 +307,14 @@ impl Recorder {
             return;
         }
         self.claim(Metric::LspResponsePaint);
-        if self.terminal_echoed.swap(false, Ordering::Relaxed) {
-            self.claim(Metric::TerminalInputPaint);
+        let terminal = Metric::TerminalInputPaint.index();
+        let echoed = self.terminal_echoed.swap(NONE, Ordering::Relaxed);
+        if echoed != NONE
+            && self.pending[terminal]
+                .compare_exchange(echoed, NONE, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            self.claimed[terminal].fetch_min(echoed, Ordering::Relaxed);
         }
     }
 
@@ -302,22 +324,20 @@ impl Recorder {
     }
 
     /// Resolves the metrics this frame reflected, using one clock read for the frame end.
-    pub fn finish_frame(&self, is_scrolling: bool) {
+    pub fn finish_frame(&self) {
         let Some(now) = self.now_us() else {
             return;
         };
+        let is_stale = |arrived: u64| now.saturating_sub(arrived) > TERMINAL_PENDING_TIMEOUT_US;
         let terminal = Metric::TerminalInputPaint.index();
         let terminal_arrived = self.pending[terminal].load(Ordering::Relaxed);
-        if terminal_arrived != NONE
-            && now.saturating_sub(terminal_arrived) > TERMINAL_PENDING_TIMEOUT_US
-        {
+        if terminal_arrived != NONE && is_stale(terminal_arrived) {
             let _ = self.pending[terminal].compare_exchange(
                 terminal_arrived,
                 NONE,
                 Ordering::Relaxed,
                 Ordering::Relaxed,
             );
-            self.terminal_echoed.store(false, Ordering::Relaxed);
         }
         let keypress = Metric::KeypressPaint.index();
         let arrived = self.pending[keypress].swap(NONE, Ordering::Relaxed);
@@ -326,11 +346,12 @@ impl Recorder {
         }
         for metric in [Metric::LspResponsePaint, Metric::TerminalInputPaint] {
             let arrived = self.claimed[metric.index()].swap(NONE, Ordering::Relaxed);
-            if arrived != NONE {
+            let is_dropped = metric == Metric::TerminalInputPaint && is_stale(arrived);
+            if arrived != NONE && !is_dropped {
                 self.record(metric, now.saturating_sub(arrived));
             }
         }
-        if !is_scrolling {
+        if !self.scroll_input.swap(false, Ordering::Relaxed) {
             self.last_scroll_frame_us.store(NONE, Ordering::Relaxed);
             return;
         }
@@ -402,6 +423,11 @@ pub fn is_key_input(event: &egui::Event) -> bool {
     )
 }
 
+/// A wheel event that moves content, as the raw input hook sees it before a terminal captures it.
+pub fn is_wheel_input(event: &egui::Event) -> bool {
+    matches!(event, egui::Event::MouseWheel { delta, .. } if *delta != egui::Vec2::ZERO)
+}
+
 /// Wraps an LSP repaint callback so each reply delivery is an arrival. Gate off returns it as is.
 pub fn lsp_repaint(
     recorder: &Arc<Recorder>,
@@ -434,7 +460,16 @@ pub fn terminal_updated(
     })
 }
 
-pub fn visibility(flags: &mut HashMap<TabId, Arc<AtomicBool>>, tab: &TabId) -> Arc<AtomicBool> {
+/// The shown flag a terminal's output callback reads. Only a recorder with the gate on keeps it in
+/// `flags`; with the gate off nothing reads or clears it, so it stays out of the map.
+pub fn visibility(
+    recorder: &Recorder,
+    flags: &mut HashMap<TabId, Arc<AtomicBool>>,
+    tab: &TabId,
+) -> Arc<AtomicBool> {
+    if !recorder.is_enabled() {
+        return Arc::new(AtomicBool::new(true));
+    }
     flags
         .entry(tab.clone())
         .or_insert_with(|| Arc::new(AtomicBool::new(true)))
@@ -474,6 +509,94 @@ mod tests {
     use super::*;
 
     const SAMPLE_COUNT: u64 = 100;
+    const STALE_INPUT_AGE: std::time::Duration =
+        std::time::Duration::from_micros(TERMINAL_PENDING_TIMEOUT_US * 2);
+    const ATTACH_COUNT: usize = 3;
+    const SCROLL_FRAMES: usize = 3;
+
+    fn aged_recorder() -> Recorder {
+        let mut recorder = Recorder::new(true);
+        recorder.origin = Instant::now().checked_sub(STALE_INPUT_AGE);
+        assert!(recorder.origin.is_some());
+        recorder
+    }
+
+    #[test]
+    fn 프레임이_없던_동안_5초를_넘긴_터미널_입력은_뒤늦은_출력이_와도_표본으로_만들지_않는다() {
+        let recorder = aged_recorder();
+        recorder.arrive_at(Metric::TerminalInputPaint, 0);
+        recorder.terminal_echo();
+        recorder.begin_frame();
+        recorder.finish_frame();
+
+        assert_eq!(recorder.histogram(Metric::TerminalInputPaint).count(), 0);
+        assert!(!recorder.has_pending(Metric::TerminalInputPaint));
+    }
+
+    #[test]
+    fn 프레임을_놓치지_않은_60hz_간격도_흔들림만으로_scroll_frame_p95가_16_7ms_기준을_넘는다() {
+        const VSYNC_60HZ_US: u64 = 16_667;
+        const JITTER_US: u64 = 45;
+        const SCROLL_FRAME_THRESHOLD_US: u64 = 16_700;
+        const P95_PERMILLE: u64 = 950;
+        let histogram = Histogram::new();
+        for frame in 0..SAMPLE_COUNT {
+            let interval = if frame % 2 == 0 {
+                VSYNC_60HZ_US - JITTER_US
+            } else {
+                VSYNC_60HZ_US + JITTER_US
+            };
+            histogram.record(interval);
+        }
+
+        assert!(histogram.max_us() < 2 * VSYNC_60HZ_US, "놓친 vsync 가 없다");
+        assert_eq!(
+            histogram.percentile_us(P95_PERMILLE),
+            VSYNC_60HZ_US + JITTER_US
+        );
+        assert!(histogram.percentile_us(P95_PERMILLE) > SCROLL_FRAME_THRESHOLD_US);
+    }
+
+    #[test]
+    fn 시간_초과로_지운_입력의_늦은_echo는_그_뒤_새_입력을_echo_없이_가져가지_않는다() {
+        let recorder = aged_recorder();
+        recorder.arrive_at(Metric::TerminalInputPaint, 0);
+        let seen_by_output_thread =
+            recorder.pending[Metric::TerminalInputPaint.index()].load(Ordering::Relaxed);
+        recorder.finish_frame();
+        assert!(!recorder.has_pending(Metric::TerminalInputPaint));
+        recorder
+            .terminal_echoed
+            .store(seen_by_output_thread, Ordering::Relaxed);
+        recorder.arrive(Metric::TerminalInputPaint);
+        recorder.begin_frame();
+        recorder.finish_frame();
+
+        assert_eq!(recorder.histogram(Metric::TerminalInputPaint).count(), 0);
+        assert!(
+            recorder.has_pending(Metric::TerminalInputPaint),
+            "새 입력은 자기 echo 를 기다린다"
+        );
+        recorder.terminal_echo();
+        recorder.begin_frame();
+        recorder.finish_frame();
+        assert_eq!(recorder.histogram(Metric::TerminalInputPaint).count(), 1);
+    }
+
+    #[test]
+    fn 게이트가_꺼지면_터미널_attach가_표시_flag를_남기지_않아_닫힌_탭이_쌓이지_않는다() {
+        let off = Recorder::new(false);
+        let mut flags = HashMap::new();
+        for _ in 0..ATTACH_COUNT {
+            assert!(visibility(&off, &mut flags, &TabId::new()).load(Ordering::Relaxed));
+        }
+        assert!(flags.is_empty());
+
+        let on = Recorder::new(true);
+        let tab = TabId::new();
+        let flag = visibility(&on, &mut flags, &tab);
+        assert!(Arc::ptr_eq(&flag, &flags[&tab]));
+    }
 
     #[test]
     fn 게이트가_꺼진_기록기는_아무것도_기록하지_않고_파일을_쓰지_않는다() {
@@ -485,8 +608,10 @@ mod tests {
         }
         recorder.terminal_echo();
         recorder.add(Counter::HiddenPaneRepaintRequests, 1);
-        recorder.finish_frame(true);
-        recorder.finish_frame(true);
+        for _ in 0..SCROLL_FRAMES {
+            recorder.note_scroll();
+            recorder.finish_frame();
+        }
 
         assert!(!recorder.is_enabled());
         assert!(
@@ -504,7 +629,8 @@ mod tests {
                 NONE
             );
         }
-        assert!(!recorder.terminal_echoed.load(Ordering::Relaxed));
+        assert_eq!(recorder.terminal_echoed.load(Ordering::Relaxed), NONE);
+        assert!(!recorder.scroll_input.load(Ordering::Relaxed));
         assert_eq!(recorder.counter(Counter::HiddenPaneRepaintRequests), 0);
 
         let directory =
@@ -575,7 +701,7 @@ mod tests {
         let recorder = Recorder::new(true);
         recorder.begin_frame();
         recorder.arrive(Metric::KeypressPaint);
-        recorder.finish_frame(false);
+        recorder.finish_frame();
         assert_eq!(
             recorder.histogram(Metric::KeypressPaint).count(),
             0,
@@ -586,7 +712,7 @@ mod tests {
         recorder.arrive(Metric::KeypressPaint);
         recorder.reflect(Metric::KeypressPaint);
         recorder.arrive(Metric::LspResponsePaint);
-        recorder.finish_frame(false);
+        recorder.finish_frame();
         assert_eq!(recorder.histogram(Metric::KeypressPaint).count(), 1);
         assert_eq!(
             recorder.histogram(Metric::LspResponsePaint).count(),
@@ -595,38 +721,40 @@ mod tests {
         );
 
         recorder.begin_frame();
-        recorder.finish_frame(false);
+        recorder.finish_frame();
         assert_eq!(recorder.histogram(Metric::LspResponsePaint).count(), 1);
 
         recorder.terminal_echo();
-        assert!(
-            !recorder.terminal_echoed.load(Ordering::Relaxed),
+        assert_eq!(
+            recorder.terminal_echoed.load(Ordering::Relaxed),
+            NONE,
             "입력 전 출력은 echo 가 아니다"
         );
         recorder.arrive(Metric::TerminalInputPaint);
         recorder.begin_frame();
-        recorder.finish_frame(false);
+        recorder.finish_frame();
         assert_eq!(
             recorder.histogram(Metric::TerminalInputPaint).count(),
             0,
             "echo 가 오기 전 프레임은 터미널 입력을 반영하지 않는다"
         );
         recorder.terminal_echo();
-        recorder.finish_frame(false);
+        recorder.finish_frame();
         assert_eq!(
             recorder.histogram(Metric::TerminalInputPaint).count(),
             0,
             "프레임 시작 뒤에 온 echo 는 다음 프레임 몫이다"
         );
         recorder.begin_frame();
-        recorder.finish_frame(false);
+        recorder.finish_frame();
         assert_eq!(recorder.histogram(Metric::TerminalInputPaint).count(), 1);
 
-        recorder.finish_frame(true);
-        recorder.finish_frame(true);
-        recorder.finish_frame(true);
-        recorder.finish_frame(false);
-        recorder.finish_frame(true);
+        for is_scroll_frame in [true, true, true, false, true] {
+            if is_scroll_frame {
+                recorder.note_scroll();
+            }
+            recorder.finish_frame();
+        }
         assert_eq!(
             recorder.histogram(Metric::ScrollFrame).count(),
             2,
@@ -661,13 +789,14 @@ mod tests {
 
         let live = HashSet::from([shown.clone(), hidden.clone()]);
         let mut flags = HashMap::new();
-        let shown_flag = visibility(&mut flags, &shown);
-        let hidden_flag = visibility(&mut flags, &hidden);
+        let on = Recorder::new(true);
+        let shown_flag = visibility(&on, &mut flags, &shown);
+        let hidden_flag = visibility(&on, &mut flags, &hidden);
         assert!(
             hidden_flag.load(Ordering::Relaxed),
             "붙는 중인 탭은 보이는 것으로 시작한다"
         );
-        visibility(&mut flags, &TabId::new());
+        visibility(&on, &mut flags, &TabId::new());
         mark_visibility(&mut flags, &live, |tab| is_active_in(&tree, tab));
 
         assert_eq!(flags.len(), 2, "닫힌 탭의 표시는 지운다");
@@ -694,7 +823,7 @@ mod tests {
         recorder.arrive_key(|| revisions(2));
         assert_eq!(calls.get(), 1, "가장 이른 키의 revision 만 기억한다");
         recorder.reflect_key(|| revisions(1));
-        recorder.finish_frame(false);
+        recorder.finish_frame();
         assert_eq!(
             recorder.histogram(Metric::KeypressPaint).count(),
             0,
@@ -703,7 +832,7 @@ mod tests {
 
         recorder.arrive_key(|| revisions(1));
         recorder.reflect_key(|| revisions(2));
-        recorder.finish_frame(false);
+        recorder.finish_frame();
         assert_eq!(recorder.histogram(Metric::KeypressPaint).count(), 1);
 
         let off = Recorder::new(false);
@@ -733,7 +862,7 @@ mod tests {
         assert_eq!(repaints.load(Ordering::Relaxed), 1);
         assert!(on.has_pending(Metric::LspResponsePaint));
         on.begin_frame();
-        on.finish_frame(false);
+        on.finish_frame();
         assert_eq!(on.histogram(Metric::LspResponsePaint).count(), 1);
     }
 }

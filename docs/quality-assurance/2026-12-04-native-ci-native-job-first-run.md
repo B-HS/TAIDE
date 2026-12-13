@@ -34,7 +34,9 @@ native job의 게이트 로그 아티팩트(`native-gate-logs`)에서 실패는 
 
 ## 4. 게이트 보강
 
-앱 검사는 `--test-threads=4`로 먼저 실행하고, 실패하면 같은 명령을 `--test-threads=1`로 한 번 더 실행해 그 결과로 `app` 단계를 판정합니다(`be5321d8`). 재시도도 실패하면 게이트는 그대로 실패하므로 실제 회귀를 가리지 않습니다.
+앱 검사는 `--test-threads=4`로 먼저 실행하고, 실패하면 같은 명령을 `--test-threads=1`로 한 번 더 실행해 그 결과로 `app` 단계를 판정합니다(`be5321d8`).
+
+정정(2026-12-13): 위 재시도는 병렬에서만 드러나는 결함을 직렬 재실행 통과로 가립니다. 재시도로 통과하면 `report app`이 0을 찍고 첫 실행 실패는 판정에 남지 않았습니다. 이 문단의 원래 문장("재시도도 실패하면 … 실제 회귀를 가리지 않습니다")은 틀렸습니다. 재시도는 2026-12-13에 게이트에서 없앴습니다(`docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ci.md`, finding ci-release-1·2, test-quality-8).
 
 ## 5. 남은 확인
 
@@ -64,3 +66,14 @@ native job의 게이트 로그 아티팩트(`native-gate-logs`)에서 실패는 
   - `native_emmet의_기존후보는…`: 테스트 시작 시 `emmet_enabled = true`를 명시.
 - frontend green을 위해 `command-catalog.test.ts`가 시작 시 perf gate를 `false`로 재설정하고, `scripts/package-native.ts`를 Prettier로 정리했습니다.
 - 31-B2는 **complete**입니다. 로컬 `gate-1204j` 23단계와 CI native job green run을 모두 확보했습니다.
+
+## 9. 정정(2026-12-13)
+
+8절의 기록은 실제 변경과 맞지 않았습니다. 2026-12-13 검토(finding ci-release-2·4·11, test-quality-7, moved-code-4·5)가 찾은 차이와 지금 상태입니다.
+
+- `실제_app_window_reload…`: 원인을 찾지 않고 팝업 단언 두 개를 지웠습니다. 2026-12-13에 원인을 재현했습니다. 검사가 연 팝업은 그것을 그리는 위젯이 없어서, 한 `run`에 pass가 두 번 돌면 두 번째 pass 끝에 egui가 버립니다. CI 실패 후보는 macOS "동작 줄이기" 설정에서 toast가 처음 나타날 때 하는 크기 측정 `request_discard`입니다(`docs/bug/2026-12-13-native-ci-popup-and-paint-assertions.md`). 단언은 위젯이 매 pass 열어 두는 편집기 context menu로 되살렸습니다.
+- `실제_외부_삭제로…`: 그려짐 단언을 문서 내용 단언으로 바꿨습니다. 원인은 LSP mock의 inlay hint(1행 4번째 글자)가 `body`를 `bo`·`dy`로 나누고, hint 응답이 첫 페인트보다 먼저 오는지가 부하에 따라 달라지는 것입니다. 단언은 되살렸고 mock은 빈 hint 모드로 바꿨습니다.
+- `native_emmet의_기존후보는…`: 실패 기록이 없었고, 추가한 `emmet_enabled = true`는 기본값과 같아 아무것도 바꾸지 않았습니다. 2026-12-13에 대입을 기본값 확인 단언으로 바꿨습니다.
+- 2절의 첫 실패 3건 중 `ipc_sync_tests::실제_app은_앱_밖에서_닫힌_프로젝트…`는 고치지 않은 채 재시도에 기댔습니다. 2026-12-13에 닫힌 프로젝트로 늦게 온 탐색기 응답이 캐시를 다시 채우는 경로를 막았습니다. 이 흔들림의 원인이 그 경로였는지는 CI에서 확인하지 못했습니다.
+- `command-catalog.test.ts`의 perf gate 재설정은 원인 파일(`perf-mark.test.ts`·`perf.ipc.test.ts`)의 `afterEach` 정리로 옮겼습니다.
+- 8절의 green run은 게이트의 1회 재시도가 켜진 상태였고, 그 run이 재시도 없이 통과했는지는 기록이 없습니다. 그래서 31-B2는 **partial**입니다. 남은 것은 재시도 없는 게이트로 CI `native` job green run 1회입니다.

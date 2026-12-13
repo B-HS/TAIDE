@@ -202,6 +202,17 @@ jobs:
             TAIDE_NATIVE_GATE_ONLINE: 1
             TAIDE_NATIVE_TARGET_DIR: ${{ github.workspace }}/target-native
         steps:
+            - name: Require Developer ID signing and notarization on tag releases
+              if: startsWith(github.ref, 'refs/tags/')
+              env:
+                  HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
+                  HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+              run: |
+                  if [ "$HAS_CERTIFICATE" != "true" ] || [ "$HAS_NOTARY" != "true" ]; then
+                    echo "tag releases need MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID for the native bundle" >&2
+                    exit 1
+                  fi
+
             - uses: actions/checkout@v4
 
             - uses: oven-sh/setup-bun@v2
@@ -223,68 +234,6 @@ jobs:
                   cache-targets: false
                   save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
-            - name: Configure Apple code signing
-              env:
-                  CERT_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-                  CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-                  SIGNING_IDENTITY_OVERRIDE: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-                  NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
-                  NOTARY_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-                  NOTARY_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-              run: |
-                  if [ -n "$CERT_P12" ]; then
-                    CERT_P12="$(printf '%s' "$CERT_P12" | tr -d ' \t\r\n')"
-                    IDENTITY="$SIGNING_IDENTITY_OVERRIDE"
-                    if [ -z "$IDENTITY" ]; then
-                      PROBE_DIR="$(mktemp -d)"
-                      printf '%s' "$CERT_P12" | base64 -d > "$PROBE_DIR/cert.p12"
-                      KEYCHAIN="$PROBE_DIR/probe.keychain-db"
-                      security create-keychain -p probe "$KEYCHAIN"
-                      security unlock-keychain -p probe "$KEYCHAIN"
-                      security import "$PROBE_DIR/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign >/dev/null
-                      IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(.*\)".*/\1/p' | head -1)"
-                      security delete-keychain "$KEYCHAIN"
-                      rm -rf "$PROBE_DIR"
-                    fi
-                    if [ -z "$IDENTITY" ]; then
-                      echo "failed to derive signing identity from MACOS_CERTIFICATE_P12" >&2
-                      exit 1
-                    fi
-                    {
-                      echo "APPLE_CERTIFICATE=$CERT_P12"
-                      echo "APPLE_CERTIFICATE_PASSWORD=$CERT_PASSWORD"
-                      echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
-                    } >> "$GITHUB_ENV"
-                    printf 'code signing: enabled (%s)\n' "$IDENTITY"
-                  else
-                    echo "code signing: skipped (MACOS_CERTIFICATE_P12 not set)"
-                  fi
-                  if [ -n "$NOTARY_APPLE_ID" ] && [ -n "$NOTARY_PASSWORD" ] && [ -n "$NOTARY_TEAM_ID" ]; then
-                    {
-                      echo "APPLE_ID=$NOTARY_APPLE_ID"
-                      echo "APPLE_PASSWORD=$NOTARY_PASSWORD"
-                      echo "APPLE_TEAM_ID=$NOTARY_TEAM_ID"
-                    } >> "$GITHUB_ENV"
-                    echo "notarization: enabled"
-                  else
-                    echo "notarization: skipped (APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID not all set)"
-                  fi
-
-            - name: Import Developer ID certificate
-              run: |
-                  if [ -z "${APPLE_CERTIFICATE:-}" ]; then
-                    echo "certificate import skipped"
-                    exit 0
-                  fi
-                  KEYCHAIN="$RUNNER_TEMP/native-sign.keychain-db"
-                  security create-keychain -p native "$KEYCHAIN"
-                  security set-keychain-settings -lut 21600 "$KEYCHAIN"
-                  security unlock-keychain -p native "$KEYCHAIN"
-                  printf '%s' "$APPLE_CERTIFICATE" | base64 -d > "$RUNNER_TEMP/native-cert.p12"
-                  security import "$RUNNER_TEMP/native-cert.p12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
-                  security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-                  echo "NATIVE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
-
             - name: Fetch native and remote dependencies
               run: |
                   cargo fetch --manifest-path Cargo.toml --locked
@@ -298,33 +247,67 @@ jobs:
               run: bun scripts/package-native.ts --target-dir "$TAIDE_NATIVE_TARGET_DIR"
 
             - name: Sign native app with Developer ID
+              env:
+                  CERT_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+                  CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+                  SIGNING_IDENTITY_OVERRIDE: ${{ secrets.APPLE_SIGNING_IDENTITY }}
               run: |
-                  if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
-                    echo "Developer ID signing skipped"
+                  if [ -z "$CERT_P12" ]; then
+                    echo "Developer ID signing skipped (MACOS_CERTIFICATE_P12 not set)"
                     exit 0
                   fi
+                  KEYCHAIN="$RUNNER_TEMP/native-sign.keychain-db"
+                  KEYCHAIN_PASSWORD="$(uuidgen)"
+                  CERT_FILE="$RUNNER_TEMP/native-cert.p12"
+                  security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+                  security set-keychain-settings -lut 21600 "$KEYCHAIN"
+                  security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+                  printf '%s' "$CERT_P12" | tr -d ' \t\r\n' | base64 -d > "$CERT_FILE"
+                  security import "$CERT_FILE" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign >/dev/null
+                  rm -f "$CERT_FILE"
+                  security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+                  IDENTITY="$SIGNING_IDENTITY_OVERRIDE"
+                  if [ -z "$IDENTITY" ]; then
+                    IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(.*\)".*/\1/p' | head -1)"
+                  fi
+                  if [ -z "$IDENTITY" ]; then
+                    echo "failed to derive signing identity from MACOS_CERTIFICATE_P12" >&2
+                    exit 1
+                  fi
                   APP=experiments/native-shell-spike/target/native-bundle/TAIDE.app
-                  KEYCHAIN_ARGS=()
-                  if [ -n "${NATIVE_KEYCHAIN:-}" ]; then KEYCHAIN_ARGS=(--keychain "$NATIVE_KEYCHAIN"); fi
-                  codesign --force --options runtime "${KEYCHAIN_ARGS[@]}" --sign "$APPLE_SIGNING_IDENTITY" "$APP/Contents/MacOS/taide-cli"
-                  codesign --force --options runtime "${KEYCHAIN_ARGS[@]}" --entitlements native/taide-native-app/resources/bundle/entitlements.plist --sign "$APPLE_SIGNING_IDENTITY" "$APP"
+                  codesign --force --options runtime --keychain "$KEYCHAIN" --sign "$IDENTITY" "$APP/Contents/MacOS/taide-cli"
+                  codesign --force --options runtime --keychain "$KEYCHAIN" --entitlements native/taide-native-app/resources/bundle/entitlements.plist --sign "$IDENTITY" "$APP"
                   codesign --verify --deep --strict --verbose=2 "$APP"
+                  printf 'code signing: enabled (%s)\n' "$IDENTITY"
+
+            - name: Remove signing keychain
+              if: always()
+              run: |
+                  KEYCHAIN="$RUNNER_TEMP/native-sign.keychain-db"
+                  if [ -f "$KEYCHAIN" ]; then
+                    security delete-keychain "$KEYCHAIN"
+                  fi
+                  rm -f "$RUNNER_TEMP/native-cert.p12"
 
             - name: Zip and notarize native app
               env:
-                  HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+                  NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
+                  NOTARY_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+                  NOTARY_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
               run: |
                   APP=experiments/native-shell-spike/target/native-bundle/TAIDE.app
                   mkdir -p dist-native
                   ditto -c -k --keepParent "$APP" dist-native/TAIDE-native.zip
-                  if [ "$HAS_NOTARY" = "true" ]; then
-                    xcrun notarytool submit dist-native/TAIDE-native.zip --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+                  if [ -n "$NOTARY_APPLE_ID" ] && [ -n "$NOTARY_PASSWORD" ] && [ -n "$NOTARY_TEAM_ID" ]; then
+                    xcrun notarytool submit dist-native/TAIDE-native.zip --apple-id "$NOTARY_APPLE_ID" --password "$NOTARY_PASSWORD" --team-id "$NOTARY_TEAM_ID" --wait
                     xcrun stapler staple "$APP"
                     rm dist-native/TAIDE-native.zip
                     ditto -c -k --keepParent "$APP" dist-native/TAIDE-native.zip
+                  else
+                    echo "notarization: skipped (APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID not all set)"
                   fi
-                  shasum -a 256 dist-native/TAIDE-native.zip > dist-native/SHA256SUMS.txt
-                  cat dist-native/SHA256SUMS.txt
+                  (cd dist-native && shasum -a 256 TAIDE-native.zip > SHA256SUMS-native.txt)
+                  cat dist-native/SHA256SUMS-native.txt
 
             - uses: actions/upload-artifact@v4
               with:
