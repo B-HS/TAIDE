@@ -324,6 +324,7 @@ impl NativeApplication {
         }
         presentation::apply_visuals(&egui, &appearances.visuals);
         presentation::apply_text_styles(&egui);
+        presentation::disable_label_text_selection(&egui);
         appearances.tokens.store(&egui);
         let shell = NativeShell {
             scope: WindowScope::Main,

@@ -1304,3 +1304,119 @@ fn 실제_app_탐색기_연결_프로그램은_고른_화면으로_고정_탭을
             .map(|(tab, _)| tab.clone());
     }
 }
+
+#[test]
+fn 실제_app_탐색기_행_이름_글자와_아이콘_위_클릭은_글자를_고르지_않고_폴더를_펼치고_접으며_파일을_연다()
+ {
+    use super::search_panel_tests::{Launched, launch_project};
+    const FOLDER: &str = "src";
+    const NESTED: &str = "inner.rs";
+    const ICON_FILE: &str = "icon.txt";
+    const NAME_FILE: &str = "name.txt";
+    let Launched {
+        mut fixture,
+        context,
+        project,
+        root,
+        ..
+    } = launch_project(
+        "explorer-row-name-click",
+        &[
+            ("src/inner.rs", "fn synthetic() {}\n"),
+            (ICON_FILE, "synthetic\n"),
+            (NAME_FILE, "synthetic\n"),
+        ],
+        false,
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let name_in_row = |output: &egui::FullOutput, name: &str| {
+        let row = sidebar_node(output, name)?;
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text)
+                    if text.galley.text() == name
+                        && row.intersects(text.visual_bounding_rect()) =>
+                {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+    };
+    let icon_in_row = |output: &egui::FullOutput, name: &str| {
+        let row = sidebar_node(output, name)?;
+        let label = name_in_row(output, name)?;
+        output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
+                    Some(mesh.calc_bounds())
+                }
+                _ => None,
+            })
+            .filter(|bounds| row.contains_rect(*bounds) && bounds.right() <= label.left())
+            .max_by(|left, right| left.left().total_cmp(&right.left()))
+    };
+    let click_has_text_selection = |application: &mut NativeApplication, point: egui::Pos2| {
+        step(
+            application,
+            &context,
+            pointer(point, egui::PointerButton::Primary),
+        );
+        context.with_plugin(
+            |selection: &mut egui::text_selection::LabelSelectionState| selection.has_selection(),
+        )
+    };
+    let is_open = |application: &NativeApplication, name: &str| {
+        let file_path = root.join(name).to_str().unwrap().to_owned();
+        let layouts = application.services.state.layouts.read();
+        crate::tabs::tabs_in(&layouts[&project].root)
+            .into_iter()
+            .any(|tab| matches!(&tab.kind, TabKind::File { path } if path == &file_path))
+    };
+    let output = step_until(application, &context, "tree", |_, output| {
+        [FOLDER, ICON_FILE, NAME_FILE]
+            .into_iter()
+            .all(|name| icon_in_row(output, name).is_some())
+    });
+    assert!(sidebar_node(&output, NESTED).is_none());
+
+    let folder_icon = icon_in_row(&output, FOLDER).unwrap();
+    assert_eq!(
+        click_has_text_selection(application, folder_icon.center()),
+        Some(false)
+    );
+    step_until(application, &context, "expanded by icon", |_, output| {
+        sidebar_node(output, NESTED).is_some()
+    });
+    let output = step(application, &context, Vec::new());
+    let file_icon = icon_in_row(&output, ICON_FILE).unwrap();
+    assert_eq!(
+        click_has_text_selection(application, file_icon.center()),
+        Some(false)
+    );
+    step_until(application, &context, "opened by icon", |application, _| {
+        is_open(application, ICON_FILE)
+    });
+
+    let output = step(application, &context, Vec::new());
+    let folder_name = name_in_row(&output, FOLDER).unwrap();
+    assert_eq!(
+        click_has_text_selection(application, folder_name.center()),
+        Some(false)
+    );
+    step_until(application, &context, "collapsed by name", |_, output| {
+        sidebar_node(output, NESTED).is_none()
+    });
+    let output = step(application, &context, Vec::new());
+    let file_name = name_in_row(&output, NAME_FILE).unwrap();
+    assert_eq!(
+        click_has_text_selection(application, file_name.center()),
+        Some(false)
+    );
+    step_until(application, &context, "opened by name", |application, _| {
+        is_open(application, NAME_FILE)
+    });
+}

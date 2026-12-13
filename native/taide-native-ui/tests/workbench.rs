@@ -3730,6 +3730,79 @@ fn rail은_그룹마다_이름있는_group으로_묶고_그룹과_미분류가_�
     );
 }
 
+const RAIL_BORDER: Color32 = Color32::from_rgb(21, 22, 23);
+const RETINA_PIXELS_PER_POINT: f32 = 2.0;
+
+fn vertical_line_columns_after_pixel_snapping(
+    x: f32,
+    stroke: Stroke,
+    pixels_per_point: f32,
+) -> egui::Rangef {
+    let mut center = x;
+    stroke.round_center_to_pixel(pixels_per_point, &mut center);
+    egui::Rangef::new(center - stroke.width / 2.0, center + stroke.width / 2.0)
+}
+
+#[test]
+fn 프로젝트_rail_오른쪽_경계선은_원본_border_r처럼_rail_안_마지막_1px에_app_border로_그려_옆_탐색기_배경에_덮이지_않는다()
+ {
+    let mut shell = shell(WindowScope::Main);
+    shell.colors.border = RAIL_BORDER;
+    let context = egui::Context::default();
+    let (_, output) = frame(&context, &shell, &fixture(), 0.0, Vec::new());
+    assert!(context.tessellation_options(|options| options.round_line_segments_to_pixels));
+    let shapes = flat_shapes(&output);
+    let borders = shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, shape)| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.color == RAIL_BORDER
+                    && points[0].x == points[1].x
+                    && (points[0].x - PROJECT_RAIL_WIDTH).abs() <= CSS_BORDER_WIDTH =>
+            {
+                Some((index, *points, *stroke))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [(index, points, stroke)] = borders.as_slice() else {
+        panic!("one rail right border: {borders:?}")
+    };
+    assert_eq!(stroke.width, CSS_BORDER_WIDTH);
+    let body = window_body();
+    assert_eq!(
+        egui::Rangef::new(points[0].y, points[1].y).as_positive(),
+        body.y_range()
+    );
+    let inside = egui::Rangef::new(PROJECT_RAIL_WIDTH - CSS_BORDER_WIDTH, PROJECT_RAIL_WIDTH);
+    let mut failures = Vec::new();
+    for pixels_per_point in [1.0, RETINA_PIXELS_PER_POINT] {
+        let columns =
+            vertical_line_columns_after_pixel_snapping(points[0].x, *stroke, pixels_per_point);
+        if columns != inside {
+            failures.push(format!("ppp={pixels_per_point}: columns {columns:?}"));
+        }
+        let covering = shapes[index + 1..]
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill.a() > 0
+                        && rect.rect.x_range().intersection(columns).span() > 0.0
+                        && rect.rect.y_range().intersection(body.y_range()).span() > 0.0 =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if !covering.is_empty() {
+            failures.push(format!("ppp={pixels_per_point}: covered by {covering:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 fn rail_frame(
     context: &egui::Context,
     snapshot: &ShellSnapshot,

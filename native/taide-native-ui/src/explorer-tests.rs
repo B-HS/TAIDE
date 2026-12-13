@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 
-use egui::{self, Color32, Event, Id, Modifiers, Rect, pos2, vec2};
+use egui::{self, Color32, Event, Id, Modifiers, PointerButton, Rect, pos2, vec2};
 use taide_model::ids::{ProjectId, ShellSlotId};
 use taide_model::locale::ResolvedLocale;
 use taide_model::paths::AppPaths;
 use taide_model::tree::{TreeEntryKind, TreeRow, TreeRowPage};
 
-use super::{Appearance, Explorer, Output, RowIcons};
+use super::{Action, Appearance, Explorer, Output, RowIcons};
 use crate::explorer_git_decorations::Decoration;
 use crate::icons::glyphs::Icons;
 
@@ -286,4 +286,111 @@ fn git_데코레이션은_이름_chevron_색과_배지와_디렉터리_점과_�
             .iter()
             .any(|(text, color, _)| text == "new.rs" && *color != untracked)
     );
+}
+
+fn click_events(point: egui::Pos2) -> Vec<Event> {
+    [true, false]
+        .into_iter()
+        .map(|pressed| Event::PointerButton {
+            pos: point,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        })
+        .fold(vec![Event::PointerMoved(point)], |mut events, event| {
+            events.push(event);
+            events
+        })
+}
+
+fn assert_row_clicks_open_or_toggle_without_text_selection(app_context: fn() -> egui::Context) {
+    let appearance = appearance();
+    let project = ProjectId::new();
+    let mount = ShellSlotId::new();
+    let page = page(vec![
+        row("src", TreeEntryKind::Directory, 0),
+        row("main.rs", TreeEntryKind::File, 0),
+    ]);
+    let inputs = (&project, &mount);
+    let decorated = HashMap::from([
+        (page.rows[0].path.clone(), Decoration::Untracked),
+        (page.rows[1].path.clone(), Decoration::Modified),
+    ]);
+    let expected = |row: &TreeRow| match row.kind {
+        TreeEntryKind::Directory => Action::Toggle(row.path.clone()),
+        TreeEntryKind::File => Action::Open {
+            path: row.path.clone(),
+            preview: false,
+        },
+    };
+    let mut missed = Vec::new();
+    for (row, decorations) in page
+        .rows
+        .iter()
+        .flat_map(|row| [(row, None), (row, Some(&decorated))])
+    {
+        let colors = (&appearance, decorations);
+        let laid_out = draw(
+            &app_context(),
+            &mut Explorer::default(),
+            inputs,
+            &page,
+            colors,
+            Vec::new(),
+        );
+        let row_rect = laid_out.output.rows[&row.path].rect;
+        let icon = laid_out.output.icons[&row.path];
+        let (_, _, name) = texts(&laid_out)
+            .into_iter()
+            .find(|(text, _, rect)| text == &row.name && row_rect.intersects(*rect))
+            .unwrap_or_else(|| panic!("{}", row.name));
+        let mut targets = vec![("name", name.center()), ("icon", icon.rect.center())];
+        targets.extend(icon.chevron.map(|(rect, _)| ("chevron", rect.center())));
+        for (target, point) in targets {
+            let context = app_context();
+            let mut explorer = Explorer::default();
+            draw(&context, &mut explorer, inputs, &page, colors, Vec::new());
+            let clicked = draw(
+                &context,
+                &mut explorer,
+                inputs,
+                &page,
+                colors,
+                click_events(point),
+            );
+            let has_text_selection = context.with_plugin(
+                |selection: &mut egui::text_selection::LabelSelectionState| {
+                    selection.has_selection()
+                },
+            );
+            if clicked.output.actions != [expected(row)]
+                || explorer.selected.as_ref() != Some(&row.path)
+                || has_text_selection != Some(false)
+            {
+                missed.push(format!(
+                    "{} {target} git={}: {:?} {:?} {has_text_selection:?}",
+                    row.name,
+                    decorations.is_some(),
+                    clicked.output.actions,
+                    explorer.selected
+                ));
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{missed:#?}");
+}
+
+#[test]
+fn 행의_이름_글자_아이콘_chevron_위_클릭은_글자를_고르지_않고_파일을_열거나_폴더를_토글한다() {
+    assert_row_clicks_open_or_toggle_without_text_selection(|| {
+        let context = egui::Context::default();
+        crate::presentation::disable_label_text_selection(&context);
+        context
+    });
+}
+
+#[test]
+fn 전역_label_선택을_끄지_않은_원격_context에서도_행의_이름_글자_아이콘_chevron_위_클릭은_글자를_고르지_않고_파일을_열거나_폴더를_토글한다()
+ {
+    assert_row_clicks_open_or_toggle_without_text_selection(egui::Context::default);
 }

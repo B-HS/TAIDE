@@ -18,7 +18,13 @@ pub(crate) const STYLES: [(bool, bool); 3] = [(true, false), (false, true), (tru
 const FONT_BYTES: usize = 64 * 1024 * 1024;
 const TOTAL_FONT_BYTES: usize = 128 * 1024 * 1024;
 const FAMILY_BYTES: usize = 512;
-pub(crate) const FONT_FALLBACKS: [&str; 3] = ["SFMono-Regular", "Menlo", "Apple SD Gothic Neo"];
+const MONOSPACE_FALLBACKS: [&str; 2] = ["SFMono-Regular", "Menlo"];
+
+pub(crate) fn fallback_names() -> impl Iterator<Item = &'static str> {
+    MONOSPACE_FALLBACKS
+        .into_iter()
+        .chain(crate::system_fonts::CJK_FONT_FALLBACKS)
+}
 
 pub(crate) fn family() -> FontFamily {
     FontFamily::Name(TERMINAL_FAMILY.into())
@@ -211,11 +217,7 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
         }
     }
     selected.extend(ui_monospace(database));
-    selected.extend(
-        FONT_FALLBACKS
-            .iter()
-            .filter_map(|name| named(database, name, Weight::NORMAL)),
-    );
+    selected.extend(fallback_names().filter_map(|name| named(database, name, Weight::NORMAL)));
     selected.extend(database.query(&Query {
         families: &[Family::Monospace],
         ..Default::default()
@@ -285,10 +287,12 @@ pub(crate) fn prepare_requested(database: &Database, requested: &Families) -> Ap
     }
     chain.extend(fallback);
     definitions.families.insert(family(), chain);
+    let mut ui_remaining = crate::ui_fonts::UI_FONT_BYTES;
     warnings.extend(crate::ui_fonts::prepare(
         database,
         &mut definitions,
-        &mut remaining,
+        &mut ui_remaining,
+        &shared,
     ));
     warnings.extend(crate::editor_fonts::prepare(
         database,
@@ -859,5 +863,62 @@ mod tests {
             &regular,
             &first(&definitions, &styled_family(true, false))
         ));
+    }
+
+    #[test]
+    fn terminal_fonts는_터미널_글꼴이_공유_예산을_다_써도_ui_굵기_family를_ui_예산으로_적재한다() {
+        use taide_native_ui::font_families::{BOLD_FAMILY, MEDIUM_FAMILY, SEMIBOLD_FAMILY};
+        const FAMILY: &str = "Synthetic Terminal";
+        const SANS: &str = "Synthetic Sans";
+        const UI_WEIGHTS: [u16; 4] = [400, 500, 600, 700];
+        let defaults = FontDefinitions::default();
+        let builtin = |family: &FontFamily| {
+            defaults.font_data[&defaults.families[family][0]]
+                .font
+                .to_vec()
+        };
+        let mut padded = builtin(&FontFamily::Monospace);
+        padded.resize(FONT_BYTES, 0);
+        let mut database = Database::new();
+        let loaded = database.load_font_source(Source::Binary(Arc::new(padded)));
+        let mut terminal = database.face(loaded[0]).unwrap().clone();
+        database.remove_face(loaded[0]);
+        terminal.families[0].0 = FAMILY.into();
+        database.push_face_info(terminal.clone());
+        terminal.weight = Weight::BOLD;
+        terminal.post_script_name = format!("{FAMILY}-Bold");
+        database.push_face_info(terminal);
+        let loaded =
+            database.load_font_source(Source::Binary(Arc::new(builtin(&FontFamily::Proportional))));
+        let mut sans = database.face(loaded[0]).unwrap().clone();
+        database.remove_face(loaded[0]);
+        sans.families[0].0 = SANS.into();
+        for weight in UI_WEIGHTS {
+            sans.weight = Weight(weight);
+            sans.post_script_name = format!("{SANS}-{weight}");
+            database.push_face_info(sans.clone());
+        }
+        database.set_sans_serif_family(SANS);
+        let prepared = prepare(&database, Some(FAMILY)).unwrap();
+        let definitions = &prepared.definitions;
+        for shown in [family(), styled_family(true, false)] {
+            assert_eq!(
+                definitions.font_data[&definitions.families[&shown][0]]
+                    .font
+                    .len(),
+                FONT_BYTES
+            );
+        }
+        for (weight, shown) in UI_WEIGHTS.into_iter().zip([
+            FontFamily::Proportional,
+            FontFamily::Name(MEDIUM_FAMILY.into()),
+            FontFamily::Name(SEMIBOLD_FAMILY.into()),
+            FontFamily::Name(BOLD_FAMILY.into()),
+        ]) {
+            assert!(
+                definitions.families[&shown][0].starts_with(&format!("taide-ui/sans/{weight}/")),
+                "{shown:?}"
+            );
+        }
     }
 }

@@ -2826,6 +2826,78 @@ fn 목차는_호스트에서_원본_14항목_순서이고_미러는_8항목이�
     }
 }
 
+const ORIGINAL_TOC_PADDING_X: f32 = 12.0;
+const TOC_TEXT_TOLERANCE: f32 = 0.5;
+
+fn toc_label_left(drawing: &egui::FullOutput, value: &str, row: Rect) -> Option<f32> {
+    let mut pending = drawing
+        .shapes
+        .iter()
+        .map(|shape| &shape.shape)
+        .collect::<Vec<_>>();
+    while let Some(shape) = pending.pop() {
+        match shape {
+            egui::Shape::Vec(shapes) => pending.extend(shapes),
+            egui::Shape::Text(text) if text.galley.job.text == value => {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                if row.contains(rect.center()) {
+                    return Some(rect.left());
+                }
+            }
+            _ => (),
+        }
+    }
+    None
+}
+
+fn misplaced_toc_labels(scene: &Scene, output: &Output, drawing: &egui::FullOutput) -> Vec<String> {
+    ORIGINAL_TOC
+        .iter()
+        .filter_map(|section| {
+            let row = traces(output, section.title())[0].rect;
+            let left = toc_label_left(drawing, &scene.text(section.title()), row);
+            let is_placed = (row.left() - f32::from(super::super::PAGE_X)).abs()
+                <= TOC_TEXT_TOLERANCE
+                && (row.width() - super::super::TOC_WIDTH).abs() <= TOC_TEXT_TOLERANCE
+                && left.is_some_and(|left| {
+                    (left - row.left() - ORIGINAL_TOC_PADDING_X).abs() <= TOC_TEXT_TOLERANCE
+                });
+            (!is_placed).then(|| format!("{section:?}: row {row:?}, label left {left:?}"))
+        })
+        .collect()
+}
+
+#[test]
+fn 목차_항목은_원본_text_left_px_3처럼_전체폭_행_왼쪽_12px에서_글자를_시작하고_선택과_hover에도_그대로다()
+ {
+    let mut scene = Scene::new();
+    scene.screen = egui::vec2(SCREEN[0], TOC_SCREEN_HEIGHT);
+    scene.is_perf_enabled = true;
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    assert_eq!(
+        scene.views.entries[&scene.owner].active,
+        Section::Appearance
+    );
+    let misplaced = misplaced_toc_labels(&scene, &output, &drawing);
+    assert!(misplaced.is_empty(), "{misplaced:#?}");
+
+    let (lsp_row, lsp_id) = {
+        let lsp = traces(&output, Section::Lsp.title())[0];
+        (lsp.rect, lsp.id)
+    };
+    scene.frame(vec![egui::Event::PointerMoved(lsp_row.center())]);
+    let (output, drawing) = scene.frame(Vec::new());
+    assert!(
+        scene
+            .context
+            .read_response(lsp_id)
+            .is_some_and(|response| response.hovered())
+    );
+    let misplaced = misplaced_toc_labels(&scene, &output, &drawing);
+    assert!(misplaced.is_empty(), "hovered: {misplaced:#?}");
+}
+
 fn focused(scene: &Scene) -> Option<egui::Id> {
     scene.context.memory(|memory| memory.focused())
 }
