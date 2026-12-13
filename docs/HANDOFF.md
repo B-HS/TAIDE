@@ -5,6 +5,8 @@
 > 사용자 지시(2026-12-04 03:20경): "이번 lane까지만". clippy-native를 마감한 뒤 같은 날 followups-5와 gate-b4 lane까지 진행해 마감했습니다(3.2절). 이어서 원격 클라이언트 `rw-entry` A1과 `rw-base` B1을 진행 중입니다. clippy-native는 00:30경 주간 사용 한도에 걸려 멈췄다가 03:10경 재개했고, 이번 세션에서 게이트·푸시·회수까지 마쳤습니다.
 > 마감 시점(2026-12-04): gate-b4는 최종 리뷰 pass(차단 0) 뒤 병합(`61e9343d`, 병합 `2143e41a`)했고, 게이트 `gate-1204d`가 21단계 모두 0으로 통과했습니다(앱 1762·inspection 18·UI 950·editor 491·syntax 187·terminal 40·공용 crate 481, clippy 7·fmt 5 포함). 푸시(`a6eafca2..2143e41a`)와 회수(worktree·브랜치·target 12.9GiB)를 마쳤습니다. 31-B4는 계측·도구·측정 절차까지 완료했지만 실제 release 측정·판정이 남아 partial입니다. 다음은 원격 클라이언트 A(`rw-entry`)와 B(`rw-base`)입니다.
 
+> 갱신(2026-12-13): 2026-12-04 이후 저가 모델이 구현한 구간(`62694902..3b5fdeef`)을 독립 검토했습니다. 자동 검사는 모두 통과했지만(게이트 `gate-1213a` 23단계 0) finding 192건 중 confirmed 180(critical 11·high 22), uncertain 7이 나왔고, 원격 브라우저 클라이언트는 검색·LSP·새 터미널·탐색기·untitled·AI 인라인 편집이 진입점에서 동작하지 않습니다. 결과는 `docs/quality-assurance/2026-12-13-native-cheap-model-range-review.md`, 사용자 지시와 답은 `docs/acknowledge/2026-12-13-native-review-session-instructions.md`입니다. 지금은 수정 lane 9개를 차수별로 진행 중이고 상태·순서·지시문 위치는 `docs/PROCESS.md`의 "진행 중: 저가 모델 구간 전체 검토·테스트" 절이 정본입니다. 아래 본문에서 원격 클라이언트를 "병합·게이트 통과"로 적은 문장은 자동 검사 기준일 뿐 동작 확인이 아닙니다. 작업자 모델은 다시 구현 opus·xhigh, 리뷰 sonnet·xhigh입니다(7절의 DS4.1 고정은 2026-12-04 세션 한정).
+
 ## 0. 새 세션이 가장 먼저 할 일
 
 1. `docs/GUIDE.md`(운영 가이드)를 읽고, 이 문서를 끝까지 읽고, `docs/PROCESS.md` 맨 위 절과 `docs/acknowledge/2026-12-03-native-session-instructions.md`(사용자 문장과 답 원문)를 읽습니다. lane 절차의 세부는 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다.

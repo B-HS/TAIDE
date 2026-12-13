@@ -1,0 +1,418 @@
+{
+    "review": "docs/quality-assurance/2026-12-13-native-cheap-model-range-review.json",
+    "date": "2026-12-13",
+    "lanes": [
+        {
+            "key": "rw-fix-protocol",
+            "wave": 1,
+            "remote": true,
+            "owns": "native/taide-remote-web/src/browser-shell.rs, channels.rs, browser-workbench.rs, browser.rs, 그리고 채널·오류 응답 배선에 필요한 범위의 browser-editor.rs, explorer-ui.rs, remote-surfaces.rs, remote-domains/*.rs, 관련 검사 파일",
+            "scope": "원격 클라이언트의 채널 계약과 서버 오류 응답 처리처럼 모든 영역이 함께 쓰는 기반을 고칩니다. 이 lane 이 병합된 뒤에 영역 lane(rw-fix-editor, rw-fix-explorer, rw-fix-terminal, rw-fix-shell, rw-fix-git, rw-fix-preview-entry)이 시작합니다. 영역 고유의 나머지 결함은 그 lane 의 몫이므로 여기서 넓히지 않습니다.",
+            "bundles": [
+                {
+                    "key": "channels",
+                    "title": "채널 계약: 검색·LSP·터미널이 진입점에서 동작하게",
+                    "findings": [
+                        "base-protocol-1",
+                        "base-protocol-2",
+                        "base-protocol-3",
+                        "base-protocol-4",
+                        "base-protocol-8",
+                        "base-protocol-14",
+                        "editor-lsp-ai-1",
+                        "terminal-agent-1",
+                        "explorer-search-2",
+                        "explorer-search-5",
+                        "explorer-search-20",
+                        "test-quality-1",
+                        "test-quality-15"
+                    ],
+                    "decisions": [
+                        "검색 채널은 B2 채널 레지스트리(Channels, BrowserShell::open_channel)로 구독하고 ExplorerUi 의 자체 채널 id 공간(next_channel)을 없앱니다. 이유: 서버 frame 은 BrowserShell::poll 에서 Channels::dispatch 로만 전달되고, id 공간이 둘이면 PTY·LSP 구독과 겹칩니다.",
+                        "LSP 채널 payload 는 서버가 실제로 보내는 형태를 native/taide-native-app/src/remote-lsp.rs 와 원본 src/entities/lsp/lsp-session-registry.ts 의 JSON.parse 위치에서 먼저 확인하고 그 형태 그대로 받습니다.",
+                        "새 터미널은 원본 TS 가 spawn 뒤에 하는 순서를 src/ 에서 확인해 같은 순서로 맞춥니다. 서버 쪽 동작은 native/taide-native-app/src/remote-terminal.rs 와 crates/taide-runtime/src/terminal_actions.rs 입니다.",
+                        "검색 완료(Panel.finish)와 취소(search_cancel)는 search_run 요청의 응답과 채널 End 를 원본과 같은 시점에 반영합니다.",
+                        "채널 대기 맵의 상한은 서버가 보장하는 순서 범위를 서버 코드에서 확인해 정하고 근거를 QA 에 적습니다. 상한을 넘는 frame 의 처리(채널 닫기와 오류 표시)는 원본에 대응하는 동작이 있으면 그것을 따릅니다.",
+                        "새 검사는 BrowserShell::poll 을 지나는 경로로 frame 을 넣습니다. 기존 lsp-d4·터미널 검사의 fake 입력은 서버 형태로 바꿉니다."
+                    ]
+                },
+                {
+                    "key": "errors",
+                    "title": "서버 오류 응답 처리와 잘못된 명령 인자",
+                    "findings": [
+                        "base-protocol-5",
+                        "base-protocol-6",
+                        "base-protocol-7",
+                        "base-protocol-9",
+                        "base-protocol-10",
+                        "base-protocol-11",
+                        "base-protocol-12",
+                        "base-protocol-13",
+                        "base-protocol-15",
+                        "shell-1",
+                        "shell-5",
+                        "shell-7",
+                        "shell-8",
+                        "shell-9",
+                        "git-1",
+                        "git-2",
+                        "explorer-search-9",
+                        "test-quality-13"
+                    ],
+                    "decisions": [
+                        "서버 오류 응답은 원본 TS 에서 invoke 가 reject 되고 호출부가 처리합니다. 명령군별 원본 처리(오류 toast, 무시, 상태 되돌림)를 src/ 에서 확인해 같게 만들고, 그 표를 QA 에 적습니다. 구현은 응답 오류를 요청 종류로 분기하는 공통 경로 하나로 하고 명령마다 복사하지 않습니다.",
+                        "OpenWelcome 의 kind 는 서버 TabKind 의 직렬화 형태(crates/taide-model/src/layout.rs)를 따릅니다. 24개 변형 표 검사는 인자가 서버 DTO 로 역직렬화되는지로 검증하게 바꿉니다.",
+                        "RevertHead 가 보낼 명령은 원본 TS 의 같은 동작에서 확인합니다.",
+                        "invoke 전송 실패를 let _ 로 버리는 곳은 상태를 먼저 진행하지 않게 순서를 바꾸거나 실패 때 되돌립니다.",
+                        "매 프레임 ShellSnapshot 복제(base-protocol-15)는 동작을 바꾸지 않는 범위에서 복제를 줄입니다. 구조를 크게 바꿔야 하면 deferred 로 두고 측정 방법을 QA 에 적습니다."
+                    ]
+                }
+            ]
+        },
+        {
+            "key": "fix-desktop",
+            "wave": 1,
+            "remote": false,
+            "owns": "native/taide-native-app/src/perf_latency.rs, application.rs 의 scroll_frame 구간, application-perf-local-tests.rs, application-commands-tests.rs, application-file-loading-tests.rs, editor-completion-emmet-consumer-tests.rs, domains/explorer_search.rs 의 perf span 과 forget 구간, terminal_surface.rs 의 latency_visibility 구간, terminal_fonts.rs, docs/utils/2026-11-03-native-merge-gate.sh, docs/utils/2026-12-04-native-gate-b4-verdict.ts 와 검사, .github/workflows/ci.yml 과 release.yml, scripts/package-native.ts, src/shared/lib 의 perf gate 검사, docs/deployment.md",
+            "scope": "데스크톱 native 앱과 CI·release 쪽 결함입니다. native/taide-remote-web 은 바꾸지 않습니다. 같은 시간에 rw-fix-protocol lane 이 remote-web 을 고칩니다.",
+            "bundles": [
+                {
+                    "key": "perf",
+                    "title": "성능 계측(gate-b4)과 followups-5 잔여",
+                    "findings": [
+                        "followups-gateb4-1",
+                        "followups-gateb4-2",
+                        "followups-gateb4-3",
+                        "followups-gateb4-4",
+                        "followups-gateb4-5",
+                        "followups-gateb4-6",
+                        "followups-gateb4-7",
+                        "followups-gateb4-9",
+                        "followups-gateb4-10",
+                        "followups-gateb4-11",
+                        "followups-gateb4-12",
+                        "test-quality-6"
+                    ],
+                    "decisions": [
+                        "판정 기준은 docs/acknowledge/2026-12-03-native-perf-gate-criteria.md 그대로입니다. 기준을 바꾸지 않고 계측이 그 기준대로 재게 고칩니다.",
+                        "스크롤 표본은 위젯이 소비하기 전의 입력에서 시작 시각을 잡습니다. 어디서 잡을지는 egui 입력 흐름을 native/vendor 의 소스에서 확인해 정합니다.",
+                        "부팅 구간 경계(followups-gateb4-2)는 Tauri 쪽 span 이 끝나는 지점을 src/ 와 src-tauri/ 에서 확인해 같은 의미의 지점으로 맞춥니다.",
+                        "판정 script 는 결정 문서의 횟수(지연 3회, 중앙값 비교 7회)를 모두 씁니다. 검사에는 회차마다 다른 값을 넣어 통계 선택을 검증합니다.",
+                        "uncertain 2건(followups-gateb4-11, 12)은 원본 동작과 결정 문서로 판정합니다. 12번이 결정 문서의 기준 자체에 대한 문제로 확인되면 코드를 바꾸지 말고 needsUserDecision 에 적습니다."
+                    ]
+                },
+                {
+                    "key": "ci",
+                    "title": "게이트 재시도, 약해진 검사, CI·release",
+                    "findings": [
+                        "ci-release-1",
+                        "ci-release-2",
+                        "ci-release-3",
+                        "ci-release-4",
+                        "ci-release-6",
+                        "ci-release-7",
+                        "ci-release-8",
+                        "ci-release-9",
+                        "ci-release-11",
+                        "ci-release-12",
+                        "ci-release-13",
+                        "ci-release-14",
+                        "test-quality-7",
+                        "test-quality-8",
+                        "test-quality-17",
+                        "moved-code-4",
+                        "moved-code-5"
+                    ],
+                    "decisions": [
+                        "게이트 script 와 CI 의 앱 검사 자동 재시도를 없앱니다. 프로젝트 규칙(docs/GUIDE.md 3.1절, 8.2절)은 흔들리는 검사를 재시도로 덮지 않습니다.",
+                        "CI 통과용으로 지운 단언(window reload 의 popup, 파일 로딩의 그려짐 기준)은 되살리고, CI 에서 실패하던 원인을 찾아 대기 조건을 단언할 상태 자체로 고칩니다. 원인을 이 lane 에서 재현하지 못하면 단언은 되살린 채 재현 조건과 관찰을 docs/bug/ 에 적고 unresolved 에 올립니다. 단언을 다시 지우지 않습니다.",
+                        "게이트에 taide-native-retained 검사 단계를 더합니다. remote-web 의 clippy·fmt 단계(ci-release-10)는 원격 수정 lane 이 모두 끝난 뒤 rw-fix-closing lane 이 하므로 여기서 하지 않습니다.",
+                        "release.yml: 두 artifact 의 SHA256SUMS 가 서로 덮이지 않게 하고, 서명·공증 secret 은 필요한 step 의 env 로만 주고, 임시 keychain 과 p12 를 always() 단계에서 지웁니다. 태그 release 에서 서명 정보가 없으면 실패하게 합니다. 실제 실행 확인은 workflow_dispatch 가 필요하므로 QA 에 '실행하지 않음'으로 적고 메인이 처리합니다.",
+                        "LSMinimumSystemVersion 은 docs/acknowledge/2026-12-03-native-release-bundle.md 의 결정값을 정본으로 보고 코드와 문서를 그 값에 맞춥니다.",
+                        "docs/deployment.md 를 지금의 ci.yml·release.yml 에 맞게 고칩니다."
+                    ]
+                }
+            ]
+        },
+        {
+            "key": "rw-fix-editor",
+            "wave": 2,
+            "remote": true,
+            "owns": "native/taide-remote-web/src/browser-editor.rs, remote-domains/editor.rs, files.rs, mirror-writes.rs, mirrors.rs, tests/lsp-d4.rs, ai-d5.rs, untitled-d2.rs, syntax-d3.rs, native/taide-native-ui/src/presentation.rs, editor_surface.rs, native/taide-native-editor/src/find.rs",
+            "scope": "원격 편집기의 LSP, AI 인라인, 기본 편집·저장·untitled·view state 결함입니다. 채널 계약과 오류 응답 공통 경로는 rw-fix-protocol 이 이미 고쳤으므로 그 위에서 작업합니다.",
+            "bundles": [
+                {
+                    "key": "lsp",
+                    "title": "원격 LSP",
+                    "findings": [
+                        "editor-lsp-ai-3",
+                        "editor-lsp-ai-4",
+                        "editor-lsp-ai-5",
+                        "editor-lsp-ai-8",
+                        "editor-lsp-ai-12",
+                        "editor-lsp-ai-14",
+                        "editor-lsp-ai-17",
+                        "editor-lsp-ai-18",
+                        "editor-lsp-ai-19",
+                        "editor-lsp-ai-20",
+                        "test-quality-9"
+                    ],
+                    "decisions": [
+                        "기준은 데스크톱 native 앱의 LSP 구현(native/taide-native-app/src 의 lsp 모듈)과 원본 TS(src/shared/lib/lsp, src/entities/lsp)입니다. 서버 ID 와 설치 여부 확인, didChange 와 완성 요청의 순서, 위치 변환(UTF-16), URI 인코딩, 서버가 보낸 요청에 대한 응답을 그 구현과 같게 맞춥니다.",
+                        "검사는 한글·이모지가 든 문서와 0 이 아닌 커서로 UTF-16 변환을 검증하고, 서버 형태의 채널 입력을 진입 경로로 넣습니다."
+                    ]
+                },
+                {
+                    "key": "ai",
+                    "title": "원격 AI 인라인 완성과 인라인 편집",
+                    "findings": [
+                        "editor-lsp-ai-2",
+                        "editor-lsp-ai-6",
+                        "editor-lsp-ai-7",
+                        "editor-lsp-ai-9",
+                        "editor-lsp-ai-10",
+                        "editor-lsp-ai-11",
+                        "editor-lsp-ai-13",
+                        "editor-lsp-ai-15",
+                        "editor-lsp-ai-16",
+                        "test-quality-3",
+                        "test-quality-4"
+                    ],
+                    "decisions": [
+                        "기준은 데스크톱 native 앱의 AI 인라인 구현(native/taide-native-app/src 의 editor-ai 모듈)과 원본 TS 입니다. 상태는 편집기 view 마다 따로 두고, 진행 중 요청과 디바운스의 관계, 늦은 응답 거절, Escape 소비 조건, 단축키의 플랫폼 판정을 그 구현과 같게 맞춥니다.",
+                        "시간은 주입한 시계로 검사합니다. 300ms 디바운스와 revision 거절, Tab·Escape 를 실제 상태 기계로 구동하는 검사를 씁니다."
+                    ]
+                },
+                {
+                    "key": "core",
+                    "title": "원격 편집기 기본: untitled, 저장, dirty, view state, 접기, 토큰, 죽은 분기",
+                    "findings": [
+                        "editor-core-1",
+                        "editor-core-2",
+                        "editor-core-3",
+                        "editor-core-4",
+                        "editor-core-5",
+                        "editor-core-6",
+                        "editor-core-7",
+                        "editor-core-8",
+                        "editor-core-9",
+                        "editor-core-10",
+                        "editor-core-11",
+                        "editor-core-12",
+                        "editor-core-13",
+                        "clippy-native-1",
+                        "moved-code-7",
+                        "moved-code-8",
+                        "test-quality-5",
+                        "test-quality-12"
+                    ],
+                    "decisions": [
+                        "파일 저장은 원본 TS 의 원격 저장 경로(어떤 명령을 어떤 인자로 보내고 실패를 어떻게 보이는지)를 src/ 에서 확인해 연결합니다.",
+                        "view state 형식은 데스크톱과 원본 Monaco 형식(docs/quality-assurance/2026-12-03-native-gate-b7-data-compat.md)과 서로 읽을 수 있어야 합니다.",
+                        "cfg(any()) 로 남긴 죽은 분기는 지웁니다. wasm 경로에 필요한 동작이 그 안에 있었다면 살아 있는 코드로 옮기고 검사를 붙입니다.",
+                        "wasm32 에서 찾기 제한 시간이 동작하도록 시계를 주입 경로로 연결합니다. 데스크톱의 찾기 동작은 바꾸지 않습니다."
+                    ]
+                }
+            ]
+        },
+        {
+            "key": "rw-fix-explorer",
+            "wave": 2,
+            "remote": true,
+            "owns": "native/taide-remote-web/src/explorer-ui.rs, remote-surfaces.rs 의 탐색기·검색 구간, remote-domains/explorer_search.rs, tests/explorer-ui.rs, tests/files.rs, native/taide-native-ui/src/explorer.rs, explorer-toolbar.rs, search-panel.rs, symbol-*.rs, native/taide-native-app/src 의 고아 검사 파일(search-panel-tests.rs, search-results-tests.rs, file-group-header-tests.rs)과 symbol 모듈 사본",
+            "scope": "원격 탐색기와 파일 조작, 검색 패널, 심볼 결함입니다. 검색 채널 구독과 완료·취소, 파일 조작 오류 응답 표시는 rw-fix-protocol 이 이미 고쳤으므로 그 위에서 작업합니다. browser-editor.rs 는 rw-fix-editor lane 이 고치고 있으므로 꼭 필요한 호출 한두 줄 외에는 바꾸지 않습니다.",
+            "bundles": [
+                {
+                    "key": "tree",
+                    "title": "원격 탐색기 트리와 파일 조작",
+                    "findings": [
+                        "explorer-search-1",
+                        "explorer-search-3",
+                        "explorer-search-4",
+                        "explorer-search-8",
+                        "explorer-search-10",
+                        "explorer-search-11",
+                        "explorer-search-12",
+                        "explorer-search-13",
+                        "explorer-search-14",
+                        "explorer-search-15",
+                        "explorer-search-17",
+                        "test-quality-2",
+                        "test-quality-10"
+                    ],
+                    "decisions": [
+                        "기준은 데스크톱 native 앱의 탐색기 배선(native/taide-native-app/src/domains/explorer_search.rs)입니다. 같은 UI 위젯(native/taide-native-ui/src/explorer.rs)이 요구하는 완료 신호(create_finished, rename_finished, toggle_finished)와 root·title 설정을 데스크톱과 같은 시점에 줍니다.",
+                        "원격에서 지원하지 않는 컨텍스트 메뉴 항목은 원본 TS 가 원격에서 어떻게 하는지(숨김, 비활성, 동작) 사양 1.5절과 src/ 에서 확인해 같게 합니다. 보이는데 아무 일도 하지 않는 상태로 두지 않습니다.",
+                        "fs:changed 처리와 재연결 뒤 재조회는 화면을 비우지 않고 갱신합니다."
+                    ]
+                },
+                {
+                    "key": "search",
+                    "title": "원격 검색 패널과 심볼, 고아 검사 파일",
+                    "findings": [
+                        "explorer-search-6",
+                        "explorer-search-7",
+                        "explorer-search-16",
+                        "explorer-search-18",
+                        "explorer-search-19",
+                        "explorer-search-21",
+                        "moved-code-3",
+                        "moved-code-6"
+                    ],
+                    "decisions": [
+                        "검색 결과 열기는 데스크톱과 같이 매치 위치(line, column)로 이동하고 preview 로 엽니다.",
+                        "앱에 남은 고아 검사 파일 3개와 symbol 모듈 사본은 UI crate 로 옮긴 쪽이 정본입니다. 앱 사본이 UI 쪽 검사와 같은 내용이면 지우고, 앱에만 있는 검사는 UI crate 로 옮겨 실행되게 합니다. 지우기 전에 양쪽 #[test] 이름 목록을 비교해 QA 에 적습니다."
+                    ]
+                }
+            ]
+        },
+        {
+            "key": "rw-fix-terminal",
+            "wave": 2,
+            "remote": true,
+            "owns": "native/taide-remote-web/src/remote-domains/terminal_agent.rs, native/taide-native-ui/src/terminal_surface.rs, intents/terminal_agent.rs",
+            "scope": "원격 터미널의 입력·표시·세션 수명과 에이전트·IDE 흐름 결함입니다. 새 터미널의 spawn 뒤 attach 는 rw-fix-protocol 이 이미 고쳤습니다. UI crate 의 terminal_surface.rs 는 데스크톱도 쓰므로 데스크톱 터미널 검사 통과 수를 고치기 전후로 기록합니다.",
+            "bundles": [
+                {
+                    "key": "input",
+                    "title": "원격 터미널 입력과 표시",
+                    "findings": ["terminal-agent-2", "terminal-agent-3", "terminal-agent-6", "terminal-agent-8", "terminal-agent-16", "moved-code-1", "moved-code-2"],
+                    "decisions": [
+                        "기준은 데스크톱 native 앱의 터미널 입력 처리(native/taide-native-app/src/terminal_surface.rs)와 원본 xterm 동작입니다. Ctrl 조합, Escape, Tab, 방향키, IME 조합 입력이 PTY 로 가는 조건을 데스크톱과 같게 맞춥니다.",
+                        "moved-code-2(IME Commit)는 uncertain 입니다. egui 의 웹 입력 이벤트를 native/vendor 소스에서 확인해 판정합니다. 브라우저에서만 확인되는 부분은 실기 항목으로 적습니다.",
+                        "넓은 문자 표시는 데스크톱 그리기와 같은 결과가 나오게 합니다."
+                    ]
+                },
+                {
+                    "key": "session",
+                    "title": "원격 터미널 세션 수명",
+                    "findings": [
+                        "terminal-agent-4",
+                        "terminal-agent-5",
+                        "terminal-agent-7",
+                        "terminal-agent-9",
+                        "terminal-agent-10",
+                        "terminal-agent-11",
+                        "terminal-agent-15",
+                        "terminal-agent-17"
+                    ],
+                    "decisions": [
+                        "원본 TS 터미널의 수명(attach replay, resize 시점, 재연결, 실패·종료 화면과 재시작)을 src/ 에서 확인해 같게 맞춥니다.",
+                        "큰 조각은 에뮬레이터가 받는 한도에 맞게 나눠 넣습니다. 한도는 에뮬레이터 crate 의 상수를 씁니다."
+                    ]
+                },
+                {
+                    "key": "agent",
+                    "title": "원격 에이전트와 IDE 흐름",
+                    "findings": ["terminal-agent-12", "terminal-agent-13", "terminal-agent-14"],
+                    "decisions": ["IDE save·diff·close-tab 처리는 원본 TS 의 원격 경로와 데스크톱 구현을 확인해 같게 맞춥니다. 저장만 하고 읽지 않는 상태는 화면에 연결하거나, 원본이 원격에서 쓰지 않는 것이면 지웁니다."]
+                }
+            ]
+        },
+        {
+            "key": "rw-fix-shell",
+            "wave": 3,
+            "remote": true,
+            "owns": "native/taide-remote-web/src/remote-domains/shell.rs, remote-domains/commands.rs, shell.rs, close.rs, remote-domains/settings.rs, browser-application.rs",
+            "scope": "원격 셸(대화상자, 닫기 확인, 키맵, 상태바)과 원격 설정 결함입니다. 환영 탭 인자, 서버 거부 표시, 팔레트 파일 목록, 탭 순환은 rw-fix-protocol 이 이미 고쳤습니다.",
+            "bundles": [
+                {
+                    "key": "shell",
+                    "title": "원격 셸",
+                    "findings": [
+                        "shell-2",
+                        "shell-3",
+                        "shell-4",
+                        "shell-6",
+                        "shell-10",
+                        "shell-11",
+                        "shell-12",
+                        "shell-13",
+                        "shell-14",
+                        "shell-15",
+                        "shell-16",
+                        "shell-17",
+                        "shell-18"
+                    ],
+                    "decisions": [
+                        "닫기 확인은 데이터 손실이 없어야 합니다. Save 는 rw-fix-editor 가 연결한 저장 경로를 쓰고, Don't Save 는 원본처럼 dirty 해제와 mirror 정리를 합니다. 판정은 로컬 문서 dirty 도 봅니다.",
+                        "chord 단축키는 데스크톱 키맵 route 와 같은 처리를 씁니다.",
+                        "uncertain 2건(shell-13, shell-15)은 검사로 판정합니다."
+                    ]
+                },
+                {
+                    "key": "settings",
+                    "title": "원격 설정",
+                    "findings": ["settings-1", "settings-2", "settings-3", "settings-4", "settings-7"],
+                    "decisions": ["재연결 뒤 section 데이터를 다시 읽습니다. 검사는 서버 형태의 응답을 디코드 경로로 넣어 질의와 응답의 짝을 검증합니다."]
+                }
+            ]
+        },
+        {
+            "key": "rw-fix-git",
+            "wave": 3,
+            "remote": true,
+            "owns": "native/taide-remote-web/src/remote-domains/git.rs, web-entry.rs 의 Git 표시 구간, Git 선택 스테이징 검사",
+            "scope": "원격 Git 결함입니다. RevertHead 명령과 서버 오류 응답 표시는 rw-fix-protocol 이 이미 고쳤습니다.",
+            "bundles": [
+                {
+                    "key": "git",
+                    "title": "원격 Git",
+                    "findings": ["git-3", "git-4", "git-5", "git-6", "git-7", "git-8", "git-9", "git-10", "git-11", "git-12", "git-13", "git-14"],
+                    "decisions": [
+                        "기준은 데스크톱 native 앱의 Git 배선(native/taide-native-app/src/domains/git.rs)과 원본 TS 입니다. 이벤트 무효화 범위, AI 커밋 메시지 처리, 커밋 diff 조립(부모 없는 커밋, 추가·삭제 파일), 진행 중 상태와 중복 방지, 늦은 응답 거절을 그 구현과 같게 맞춥니다.",
+                        "선택 스테이징은 실제 줄 번호·개행 계산을 지나는 검사를 씁니다(끝 개행 없는 파일, CRLF, 여러 hunk)."
+                    ]
+                }
+            ]
+        },
+        {
+            "key": "rw-fix-preview-entry",
+            "wave": 3,
+            "remote": true,
+            "owns": "native/taide-remote-web/src/remote-domains/preview.rs, remote-preview-tests.rs, web-entry.rs 의 진입·오류 표면 구간, web-fonts.rs, native/taide-native-ui/src/preview_spreadsheet_html.rs, scripts/build-remote-web.ts, THIRD_PARTY_LICENSES.md, 앱 tests 의 파서 검사",
+            "scope": "원격 미리보기와 진입점·자산 빌드 결함입니다.",
+            "bundles": [
+                {
+                    "key": "preview",
+                    "title": "원격 미리보기",
+                    "findings": ["preview-1", "preview-2", "preview-3", "preview-4", "preview-5", "preview-6", "preview-7", "preview-8", "test-quality-11"],
+                    "decisions": [
+                        "preview-1(PDF iframe 과 응답 CSP)은 uncertain 입니다. 서버가 그 응답에 붙이는 헤더를 코드에서 확인해 판정하고, 브라우저에서만 확인되는 부분은 실기 항목으로 적습니다.",
+                        "파서를 UI crate 로 옮긴 뒤 실행되지 않는 파서 검사는 실행되는 위치로 옮깁니다. 옮기기 전후의 검사 이름 목록을 QA 에 적습니다.",
+                        "HTML 표 병합 탐색은 결과가 같으면서 입력 크기에 선형에 가깝게 고칩니다. 큰 입력 검사를 더합니다."
+                    ]
+                },
+                {
+                    "key": "entry",
+                    "title": "진입점 오류 표면, 자산 빌드 가드, 글꼴",
+                    "findings": ["entry-security-1", "entry-security-2", "entry-security-3", "entry-security-4", "entry-security-5", "entry-security-6", "entry-security-7", "test-quality-16"],
+                    "decisions": [
+                        "build-remote-web.ts 의 삭제 가드는 실제 경로(realpath)로 비교하고, 지우는 대상은 이 script 가 만든 출력 폴더임을 표시 파일로 확인합니다. 조건에 맞지 않으면 지우지 않고 실패합니다.",
+                        "진입점은 시작 실패와 panic 을 화면에 알립니다. 원본 TS 의 부팅 실패 표시를 src/ 에서 확인해 같은 문구 키를 씁니다.",
+                        "글꼴 응답은 넣기 전에 글꼴로 해석되는지 확인합니다.",
+                        "자산 크기·파일 수 기록은 2026-12-13 실측(wasm 27,661,735 bytes, 자산 47,972,239 bytes, 7 files)으로 고치고, 이 lane 의 수정 뒤 다시 잰 값이 있으면 그 값을 씁니다."
+                    ]
+                }
+            ]
+        },
+        {
+            "key": "rw-fix-closing",
+            "wave": 4,
+            "remote": true,
+            "owns": "docs/utils/2026-11-03-native-merge-gate.sh 의 remote-web 단계, remote-web 과 browser-probe 의 clippy 경고가 나는 파일",
+            "scope": "원격 수정 lane 이 모두 병합된 뒤 remote-web 과 browser-probe 를 clippy -D warnings 와 fmt 로 깨끗하게 만들고 게이트에 그 단계를 더합니다.",
+            "bundles": [
+                {
+                    "key": "gate",
+                    "title": "remote-web clippy·fmt 를 게이트에 편입",
+                    "findings": ["ci-release-10"],
+                    "decisions": [
+                        "기준은 docs/acknowledge/2026-12-03-native-clippy-policy.md 입니다(-D warnings, 설정 완화와 #[allow] 금지).",
+                        "경고를 없애는 수정은 동작을 바꾸지 않아야 합니다. 고치기 전후 remote-web host 검사 통과 수를 기록합니다."
+                    ]
+                }
+            ]
+        }
+    ]
+}
