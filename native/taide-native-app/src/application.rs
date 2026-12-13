@@ -1406,11 +1406,13 @@ impl NativeApplication {
     }
 
     fn note_latency_scroll_frame(&self, context: &egui::Context) {
-        if self.latency.is_enabled()
-            && context.input(|input| input.smooth_scroll_delta != egui::Vec2::ZERO)
-        {
+        if !self.latency.is_enabled() {
+            return;
+        }
+        if context.input(|input| input.smooth_scroll_delta != egui::Vec2::ZERO) {
             self.latency.note_scroll();
         }
+        self.latency.begin_draw();
     }
 
     fn finish_latency_frame(&self) {

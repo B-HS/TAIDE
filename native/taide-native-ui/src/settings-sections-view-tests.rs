@@ -2898,6 +2898,222 @@ fn 목차_항목은_원본_text_left_px_3처럼_전체폭_행_왼쪽_12px에서_
     assert!(misplaced.is_empty(), "hovered: {misplaced:#?}");
 }
 
+fn row_fill(drawing: &egui::FullOutput, row: Rect) -> Option<Color32> {
+    flat_shapes(drawing)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect.fill.a() > 0
+                    && rect.brush.is_none()
+                    && (rect.rect.min - row.min).length() <= TOC_TEXT_TOLERANCE
+                    && (rect.rect.max - row.max).length() <= TOC_TEXT_TOLERANCE =>
+            {
+                Some(rect.fill)
+            }
+            _ => None,
+        })
+}
+
+fn text_format_in(
+    drawing: &egui::FullOutput,
+    value: &str,
+    area: Rect,
+) -> Option<(Rect, Color32, egui::FontFamily)> {
+    flat_shapes(drawing)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.job.text == value => {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                let format = &text.galley.job.sections.first()?.format;
+                area.contains(rect.center())
+                    .then(|| (rect, format.color, format.font_id.family.clone()))
+            }
+            _ => None,
+        })
+}
+
+fn register_medium_family(context: &egui::Context) -> egui::FontFamily {
+    let medium = egui::FontFamily::Name(crate::font_families::MEDIUM_FAMILY.into());
+    let mut fonts = egui::FontDefinitions::default();
+    let proportional = fonts.families[&egui::FontFamily::Proportional].clone();
+    fonts.families.insert(medium.clone(), proportional);
+    context.set_fonts(fonts);
+    medium
+}
+
+#[test]
+fn 목차_항목은_원본_font_medium이고_hover에_item_hover_배경과_foreground_글자를_보이며_활성_항목도_hover_배경이_이긴다()
+ {
+    let mut scene = Scene::new();
+    scene.screen = egui::vec2(SCREEN[0], TOC_SCREEN_HEIGHT);
+    scene.is_perf_enabled = true;
+    let medium = register_medium_family(&scene.context);
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    assert_eq!(
+        scene.views.entries[&scene.owner].active,
+        Section::Appearance
+    );
+    let rows = ORIGINAL_TOC
+        .iter()
+        .map(|section| (*section, traces(&output, section.title())[0].rect))
+        .collect::<Vec<_>>();
+    let look = |scene: &Scene, drawing: &egui::FullOutput, section: Section, row: Rect| {
+        (
+            row_fill(drawing, row),
+            text_format_in(drawing, &scene.text(section.title()), row)
+                .map(|(_, color, family)| (color, family)),
+        )
+    };
+    let appearance = &scene.appearance;
+    let resting = (
+        appearance.foreground,
+        appearance.muted,
+        appearance.active,
+        appearance.hover,
+    );
+    let mut failures = Vec::new();
+    for (section, row) in &rows {
+        let expected = if *section == Section::Appearance {
+            (Some(resting.2), Some((resting.0, medium.clone())))
+        } else {
+            (None, Some((resting.1, medium.clone())))
+        };
+        let actual = look(&scene, &drawing, *section, *row);
+        if actual != expected {
+            failures.push(format!("resting {section:?}: {actual:?}"));
+        }
+    }
+    for hovered in [Section::Lsp, Section::Appearance] {
+        let row = rows
+            .iter()
+            .find(|(section, _)| *section == hovered)
+            .unwrap()
+            .1;
+        scene.frame(vec![egui::Event::PointerMoved(row.center())]);
+        let (_, drawing) = scene.frame(Vec::new());
+        let actual = look(&scene, &drawing, hovered, row);
+        if actual != (Some(resting.3), Some((resting.0, medium.clone()))) {
+            failures.push(format!("hovered {hovered:?}: {actual:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const ORIGINAL_COMMAND_ITEM_PADDING_X: f32 = 8.0;
+const ORIGINAL_CUSTOM_ROW_INSET_X: f32 = 9.0;
+const LONG_CUSTOM_THEME_NAME: &str = "A much longer synthetic custom theme name";
+
+fn catalog_scene(themes: Vec<taide_model::theme::ThemeSummary>) -> (Scene, Vec<String>) {
+    let mut scene = Scene::new();
+    scene.context.enable_accesskit();
+    let (output, _) = scene.frame(Vec::new());
+    let request = output.load.expect("the first frame asks for the catalog");
+    let state = AppState::new(AppPaths::new(scene.directory.clone()));
+    let locales = taide_runtime::locale_actions::locale_list(&state).unwrap();
+    let names = locales.iter().map(|locale| locale.name.clone()).collect();
+    assert!(scene.views.accept(
+        &request,
+        Ok(super::super::Catalog {
+            themes: Ok(themes),
+            locales: Ok(locales),
+        })
+    ));
+    (scene, names)
+}
+
+fn node_rects(drawing: &egui::FullOutput, label: &str) -> Vec<Rect> {
+    drawing
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map(|update| {
+            update
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.label() == Some(label))
+                .filter_map(|(_, node)| node.bounds())
+                .map(|bounds| {
+                    Rect::from_min_max(
+                        egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                        egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn 언어_목록_항목은_원본_command_item_px_2처럼_행_왼쪽_8px에서_글자를_시작한다() {
+    let (mut scene, locales) = catalog_scene(Vec::new());
+    let (_, drawing) = scene.frame(Vec::new());
+    let system = scene.text("settings.systemLanguage");
+    let content = Rect::everything_right_of(super::super::TOC_WIDTH);
+    let (trigger, ..) = text_format_in(&drawing, &system, content).expect("the language trigger");
+    scene.frame(click(trigger.center()));
+    let (_, drawing) = scene.frame(Vec::new());
+    assert!(scene.views.inspection()[&scene.owner].language_open);
+    let mut checked = 0;
+    let mut misplaced = Vec::new();
+    for name in std::iter::once(&system).chain(&locales) {
+        for row in node_rects(&drawing, name) {
+            let Some((text, ..)) = text_format_in(&drawing, name, row) else {
+                continue;
+            };
+            checked += 1;
+            if (text.left() - row.left() - ORIGINAL_COMMAND_ITEM_PADDING_X).abs()
+                > TOC_TEXT_TOLERANCE
+            {
+                misplaced.push(format!("{name}: row {row:?}, text {text:?}"));
+            }
+        }
+    }
+    assert!(checked >= 2, "checked {checked} language items");
+    assert!(misplaced.is_empty(), "{misplaced:#?}");
+}
+
+#[test]
+fn 사용자_테마_이름은_원본_justify_between_truncate처럼_행_테두리_안_왼쪽_8px에서_시작한다() {
+    let names = ["Short", LONG_CUSTOM_THEME_NAME];
+    let themes = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| taide_model::theme::ThemeSummary {
+            id: format!("synthetic-custom-{index}"),
+            name: (*name).into(),
+            theme_type: taide_model::theme::ThemeType::Dark,
+            builtin: false,
+        })
+        .collect();
+    let (mut scene, _) = catalog_scene(themes);
+    let (output, drawing) = scene.frame(Vec::new());
+    let border = scene.appearance.border;
+    let copies = traces(&output, "duplicate-custom-theme");
+    assert_eq!(copies.len(), names.len(), "{copies:?}");
+    let mut misplaced = Vec::new();
+    for (name, copy) in names.iter().zip(copies) {
+        let frame = flat_shapes(&drawing)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect)
+                    if rect.stroke.color == border && rect.rect.contains_rect(copy.rect) =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .min_by(|left, right| left.area().total_cmp(&right.area()))
+            .unwrap_or_else(|| panic!("the bordered row of {name}"));
+        let (text, ..) = text_format_in(&drawing, name, frame)
+            .unwrap_or_else(|| panic!("the name of {name} inside its row"));
+        if (text.left() - frame.left() - ORIGINAL_CUSTOM_ROW_INSET_X).abs() > TOC_TEXT_TOLERANCE {
+            misplaced.push(format!("{name}: row {frame:?}, text {text:?}"));
+        }
+    }
+    assert!(misplaced.is_empty(), "{misplaced:#?}");
+}
+
 fn focused(scene: &Scene) -> Option<egui::Id> {
     scene.context.memory(|memory| memory.focused())
 }

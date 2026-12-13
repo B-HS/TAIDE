@@ -337,10 +337,10 @@ const LATENCY_CRITERIA: LatencyCriterion[] = [
     },
     {
         metric: "scroll_frame",
-        label: "scroll frame p95",
+        label: "scroll frame 작업 시간 p95",
         quantile: "p95Us",
         thresholdUs: 16_700,
-        criterion: "p95 ≤ 16.7ms · 3회 모두 · 실행당 표본 ≥1,000",
+        criterion: "p95 ≤ 16.7ms · 3회 모두 · 실행당 표본 ≥1,000 · 표본 = 스크롤 입력이 든 프레임의 그리기 시작→끝(frame_ui, vsync 대기 제외)",
         tauri: "원본 계측 없음, 절대 기준만 적용",
     },
     {

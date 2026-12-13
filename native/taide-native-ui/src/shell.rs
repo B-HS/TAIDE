@@ -31,7 +31,8 @@ use crate::surfaces::editor::EditorArea;
 use crate::tab_drag::{self, TabArea};
 use crate::{ui_menu, ui_scroll};
 
-pub const TITLE_HEIGHT: f32 = 28.0;
+const TITLE_BAR_CONTENT_HEIGHT: f32 = 28.0;
+pub const TITLE_HEIGHT: f32 = TITLE_BAR_CONTENT_HEIGHT + BORDER_WIDTH;
 pub const STATUS_HEIGHT: f32 = 24.0;
 pub const PROJECT_RAIL_WIDTH: f32 = 56.0;
 pub const SLOT_HEADER_HEIGHT: f32 = 24.0;
@@ -159,6 +160,7 @@ pub struct ShellColors {
     pub inactive_tab_foreground: Color32,
     pub preview_tab_foreground: Color32,
     pub dirty_dot: Color32,
+    pub list_hover: Color32,
     pub editor_background: Color32,
     pub editor_foreground: Color32,
     pub drop_target: Color32,
@@ -713,7 +715,7 @@ impl NativeShell {
                     ui.painter().rect_filled(status, 0.0, self.colors.sidebar);
                     ui.painter().hline(
                         status.x_range(),
-                        status.top(),
+                        status.top() + BORDER_WIDTH / 2.0,
                         Stroke::new(BORDER_WIDTH, self.colors.border),
                     );
                     let mut output = Default::default();
@@ -1074,12 +1076,16 @@ impl NativeShell {
         }
         let title = Rect::from_min_max(
             rect.min,
-            pos2(rect.right(), (rect.top() + TITLE_HEIGHT).min(rect.bottom())),
+            pos2(
+                rect.right(),
+                (rect.top() + TITLE_BAR_CONTENT_HEIGHT).min(rect.bottom()),
+            ),
         );
+        let body_top = (title.bottom() + BORDER_WIDTH).min(rect.bottom());
         ui.painter().hline(
             title.x_range(),
-            title.bottom(),
-            Stroke::new(BORDER_WIDTH, self.colors.border),
+            title.bottom() + BORDER_WIDTH / 2.0,
+            Stroke::new(BORDER_WIDTH, self.colors.tab_border),
         );
         let drag_region = ui.interact(
             title,
@@ -1183,7 +1189,7 @@ impl NativeShell {
                 );
             }
         });
-        Rect::from_min_max(pos2(rect.left(), title.bottom()), rect.max)
+        Rect::from_min_max(pos2(rect.left(), body_top), rect.max)
     }
 
     fn project_rail(
@@ -1772,7 +1778,12 @@ impl NativeShell {
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let label = surfaces.text("shellSlot.close");
-                            let close = close_button(ui, &label, self.colors.foreground);
+                            let close = close_button(
+                                ui,
+                                &label,
+                                self.colors.foreground,
+                                self.colors.rail.item_hover,
+                            );
                             surfaces.tooltip(
                                 &close,
                                 egui::RectAlign::BOTTOM,
@@ -3334,9 +3345,23 @@ fn rail_group(
     });
 }
 
-fn close_button(ui: &mut Ui, label: &str, color: Color32) -> egui::Response {
-    let response = ui.add_sized(Vec2::splat(ICON_SIZE), egui::Button::new(""));
+fn icon_button(ui: &mut Ui, label: &str, hover_fill: Color32) -> egui::Response {
+    let response = ui.add(
+        egui::Button::new(())
+            .frame(false)
+            .small()
+            .min_size(Vec2::splat(ICON_SIZE)),
+    );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(response.rect, crate::ui_tokens::RADIUS_SM, hover_fill);
+    }
+    response
+}
+
+fn close_button(ui: &mut Ui, label: &str, color: Color32, hover_fill: Color32) -> egui::Response {
+    let response = icon_button(ui, label, hover_fill);
     let rect = response.rect.shrink(ICON_INSET);
     ui.painter().line_segment(
         [rect.left_top(), rect.right_bottom()],
@@ -3356,8 +3381,7 @@ fn tab_action_button(
     colors: &ShellColors,
     is_tab_hovered: bool,
 ) -> egui::Response {
-    let response = ui.add_sized(Vec2::splat(ICON_SIZE), egui::Button::new(""));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let response = icon_button(ui, label, colors.list_hover);
     let glyph = if response.hovered() {
         colors.foreground
     } else {

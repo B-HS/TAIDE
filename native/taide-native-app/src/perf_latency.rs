@@ -187,7 +187,7 @@ pub struct Recorder {
     claimed: [AtomicU64; METRIC_COUNT],
     terminal_echoed: AtomicU64,
     scroll_input: AtomicBool,
-    last_scroll_frame_us: AtomicU64,
+    scroll_draw_started_us: AtomicU64,
     key_revisions: AtomicU64,
     histograms: [Histogram; METRIC_COUNT],
     counters: [AtomicU64; COUNTER_COUNT],
@@ -202,7 +202,7 @@ impl Recorder {
             claimed: [const { AtomicU64::new(NONE) }; METRIC_COUNT],
             terminal_echoed: AtomicU64::new(NONE),
             scroll_input: AtomicBool::new(false),
-            last_scroll_frame_us: AtomicU64::new(NONE),
+            scroll_draw_started_us: AtomicU64::new(NONE),
             key_revisions: AtomicU64::new(0),
             histograms: [const { Histogram::new() }; METRIC_COUNT],
             counters: [const { AtomicU64::new(0) }; COUNTER_COUNT],
@@ -293,6 +293,25 @@ impl Recorder {
         self.scroll_input.store(true, Ordering::Relaxed);
     }
 
+    /// Starts timing the drawing of the current frame when it is a scroll frame. Call it at the
+    /// start of the frame's drawing, after both [`Recorder::note_scroll`] points. Other frames and
+    /// a recorder with the gate off never read the clock here.
+    pub fn begin_draw(&self) {
+        if !self.scroll_input.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(now) = self.now_us() else {
+            return;
+        };
+        self.begin_draw_at(now);
+    }
+
+    fn begin_draw_at(&self, now: u64) {
+        if self.scroll_input.load(Ordering::Relaxed) {
+            self.scroll_draw_started_us.store(now, Ordering::Relaxed);
+        }
+    }
+
     pub fn add(&self, counter: Counter, amount: u64) {
         if !self.is_enabled() {
             return;
@@ -328,6 +347,10 @@ impl Recorder {
         let Some(now) = self.now_us() else {
             return;
         };
+        self.finish_frame_at(now);
+    }
+
+    fn finish_frame_at(&self, now: u64) {
         let is_stale = |arrived: u64| now.saturating_sub(arrived) > TERMINAL_PENDING_TIMEOUT_US;
         let terminal = Metric::TerminalInputPaint.index();
         let terminal_arrived = self.pending[terminal].load(Ordering::Relaxed);
@@ -351,13 +374,10 @@ impl Recorder {
                 self.record(metric, now.saturating_sub(arrived));
             }
         }
-        if !self.scroll_input.swap(false, Ordering::Relaxed) {
-            self.last_scroll_frame_us.store(NONE, Ordering::Relaxed);
-            return;
-        }
-        let previous = self.last_scroll_frame_us.swap(now, Ordering::Relaxed);
-        if previous != NONE {
-            self.record(Metric::ScrollFrame, now.saturating_sub(previous));
+        self.scroll_input.store(false, Ordering::Relaxed);
+        let draw_started = self.scroll_draw_started_us.swap(NONE, Ordering::Relaxed);
+        if draw_started != NONE {
+            self.record(Metric::ScrollFrame, now.saturating_sub(draw_started));
         }
     }
 
@@ -534,27 +554,44 @@ mod tests {
     }
 
     #[test]
-    fn 프레임을_놓치지_않은_60hz_간격도_흔들림만으로_scroll_frame_p95가_16_7ms_기준을_넘는다() {
+    fn 스크롤_프레임은_그리기_시작부터_끝까지의_작업_시간을_기록하고_프레임_사이_vsync_대기는_넣지_않는다()
+     {
         const VSYNC_60HZ_US: u64 = 16_667;
         const JITTER_US: u64 = 45;
-        const SCROLL_FRAME_THRESHOLD_US: u64 = 16_700;
+        const DRAW_US: u64 = 3_000;
+        const IDLE_FRAME: u64 = SAMPLE_COUNT / 2;
         const P95_PERMILLE: u64 = 950;
-        let histogram = Histogram::new();
+        let recorder = Recorder::new(true);
+        let mut vsync = 0_u64;
         for frame in 0..SAMPLE_COUNT {
-            let interval = if frame % 2 == 0 {
+            vsync += if frame % 2 == 0 {
                 VSYNC_60HZ_US - JITTER_US
             } else {
                 VSYNC_60HZ_US + JITTER_US
             };
-            histogram.record(interval);
+            if frame != IDLE_FRAME {
+                recorder.note_scroll();
+            }
+            recorder.begin_draw_at(vsync);
+            recorder.finish_frame_at(vsync + DRAW_US);
         }
 
-        assert!(histogram.max_us() < 2 * VSYNC_60HZ_US, "놓친 vsync 가 없다");
+        let histogram = recorder.histogram(Metric::ScrollFrame);
         assert_eq!(
-            histogram.percentile_us(P95_PERMILLE),
-            VSYNC_60HZ_US + JITTER_US
+            histogram.count(),
+            SAMPLE_COUNT - 1,
+            "스크롤 입력이 든 프레임마다 표본 하나, 스크롤 없는 프레임은 표본 없음"
         );
-        assert!(histogram.percentile_us(P95_PERMILLE) > SCROLL_FRAME_THRESHOLD_US);
+        assert_eq!(
+            histogram.max_us(),
+            DRAW_US,
+            "프레임 끝에서 다음 vsync 까지 기다린 시간은 표본에 들지 않는다"
+        );
+        assert_eq!(histogram.percentile_us(P95_PERMILLE), DRAW_US);
+        assert_eq!(
+            recorder.scroll_draw_started_us.load(Ordering::Relaxed),
+            NONE
+        );
     }
 
     #[test]
@@ -610,6 +647,7 @@ mod tests {
         recorder.add(Counter::HiddenPaneRepaintRequests, 1);
         for _ in 0..SCROLL_FRAMES {
             recorder.note_scroll();
+            recorder.begin_draw();
             recorder.finish_frame();
         }
 
@@ -631,6 +669,10 @@ mod tests {
         }
         assert_eq!(recorder.terminal_echoed.load(Ordering::Relaxed), NONE);
         assert!(!recorder.scroll_input.load(Ordering::Relaxed));
+        assert_eq!(
+            recorder.scroll_draw_started_us.load(Ordering::Relaxed),
+            NONE
+        );
         assert_eq!(recorder.counter(Counter::HiddenPaneRepaintRequests), 0);
 
         let directory =
@@ -753,12 +795,13 @@ mod tests {
             if is_scroll_frame {
                 recorder.note_scroll();
             }
+            recorder.begin_draw();
             recorder.finish_frame();
         }
         assert_eq!(
             recorder.histogram(Metric::ScrollFrame).count(),
-            2,
-            "연속한 스크롤 프레임 사이 간격만 센다"
+            4,
+            "스크롤 프레임마다 그 프레임의 작업 시간 표본 하나"
         );
     }
 

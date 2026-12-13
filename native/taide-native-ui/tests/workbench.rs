@@ -76,6 +76,7 @@ const TAB_ACTIVE_TEXT: Color32 = Color32::from_rgb(201, 202, 203);
 const TAB_INACTIVE_TEXT: Color32 = Color32::from_rgb(101, 102, 103);
 const TAB_PREVIEW_TEXT: Color32 = Color32::from_rgb(151, 152, 153);
 const TAB_DIRTY_DOT: Color32 = Color32::from_rgb(249, 226, 175);
+const LIST_HOVER: Color32 = Color32::from_rgb(41, 42, 43);
 const LANE_RED: u8 = 240;
 const RAIL_GLYPH_ICON_SIDE: f32 = 20.0;
 const RAIL_BUTTON_SIDE: f32 = 40.0;
@@ -449,6 +450,7 @@ fn shell(scope: WindowScope) -> NativeShell {
             inactive_tab_foreground: TAB_INACTIVE_TEXT,
             preview_tab_foreground: TAB_PREVIEW_TEXT,
             dirty_dot: TAB_DIRTY_DOT,
+            list_hover: LIST_HOVER,
             editor_background: COLOR,
             editor_foreground: COLOR,
             drop_target: DROP_TARGET,
@@ -2487,10 +2489,21 @@ fn 탭바_하단선은_layout의_포커스_pane만_focus_border로_그린다() {
     }
     snapshot.shell.window_chrome.zen = true;
     let (_, lines) = lines(&snapshot);
+    let body_lines = lines
+        .iter()
+        .filter(|(start, _, _)| start.y >= TITLE_HEIGHT)
+        .collect::<Vec<_>>();
+    assert!(
+        body_lines
+            .iter()
+            .all(|(_, _, color)| *color != FOCUS && *color != TAB_BORDER),
+        "{body_lines:?}"
+    );
     assert!(
         lines
             .iter()
-            .all(|(_, _, color)| *color != FOCUS && *color != TAB_BORDER)
+            .any(|(start, _, color)| start.y < TITLE_HEIGHT && *color == TAB_BORDER),
+        "zen keeps the title bar and its tabBar.tabBorder bottom line: {lines:?}"
     );
 }
 
@@ -9192,4 +9205,307 @@ fn 탐색기_분리선_끌기가_놓임을_보지_못하고_끝나면_다음_끌
         "the second drag measures from its own press, not the unfinished one: {next:?} {restored:?}"
     );
     step(&snapshot, primary_button(target, false));
+}
+
+const ORIGINAL_ICON_BUTTON_RADIUS: u8 = 4;
+const ORIGINAL_ICON_BUTTON_PX: f32 = 16.0;
+const ORIGINAL_TITLE_BAR_PX: f32 = 28.0;
+const ORIGINAL_STATUS_BAR_PX: f32 = 24.0;
+const TITLE_BORDER: Color32 = Color32::from_rgb(61, 62, 63);
+const STATUS_BORDER: Color32 = Color32::from_rgb(71, 72, 73);
+const TITLE_PROBE: &str = "title-probe.rs";
+
+fn themed_context() -> egui::Context {
+    let directory =
+        std::env::temp_dir().join(format!("taide-native-shell-visuals-{}", ProjectId::new()));
+    let state = AppState::new(AppPaths::new(directory.clone()));
+    let theme = theme_actions::theme_get(&state, "taide-dark".into()).unwrap();
+    let _ = std::fs::remove_dir_all(directory);
+    let context = egui::Context::default();
+    apply_visuals(&context, &visuals(&theme).unwrap());
+    context.enable_accesskit();
+    context
+}
+
+fn painted_boxes_within(
+    output: &egui::FullOutput,
+    area: Rect,
+) -> Vec<(Rect, Color32, CornerRadius)> {
+    flat_shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect.brush.is_none()
+                    && (rect.fill.a() > 0
+                        || (rect.stroke.width > 0.0 && rect.stroke.color.a() > 0))
+                    && area.expand(PIXEL_SNAP_TOLERANCE).contains_rect(rect.rect) =>
+            {
+                Some((rect.rect, rect.fill, rect.corner_radius))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn node_rects(output: &egui::FullOutput, label: &str) -> Vec<Rect> {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map(|update| {
+            update
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.label() == Some(label))
+                .filter_map(|(_, node)| node.bounds())
+                .map(|bounds| {
+                    Rect::from_min_max(
+                        pos2(bounds.x0 as f32, bounds.y0 as f32),
+                        pos2(bounds.x1 as f32, bounds.y1 as f32),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn assert_only_hover_box(
+    output: &egui::FullOutput,
+    buttons: &[Rect],
+    hovered: Option<usize>,
+    fill: Color32,
+) {
+    let mut failures = Vec::new();
+    for (index, button) in buttons.iter().enumerate() {
+        let boxes = painted_boxes_within(output, *button);
+        let is_expected = if hovered == Some(index) {
+            matches!(boxes.as_slice(), [(rect, color, radius)]
+                if (rect.min - button.min).length() <= PIXEL_SNAP_TOLERANCE
+                    && (rect.max - button.max).length() <= PIXEL_SNAP_TOLERANCE
+                    && *color == fill
+                    && *radius == CornerRadius::same(ORIGINAL_ICON_BUTTON_RADIUS))
+        } else {
+            boxes.is_empty()
+        };
+        if !is_expected {
+            failures.push(format!("button {index} {button:?}: {boxes:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "hovered={hovered:?}: {failures:#?}");
+}
+
+fn assert_original_icon_button_size(buttons: &[Rect]) {
+    let wrong = buttons
+        .iter()
+        .filter(|button| {
+            (button.size() - egui::Vec2::splat(ORIGINAL_ICON_BUTTON_PX)).length() > GEOMETRY_EPSILON
+        })
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "size-4 icon buttons: {wrong:?}");
+}
+
+#[test]
+fn 탭_닫기_버튼은_원본_icon_button처럼_평소와_탭_hover에는_배경이_없고_버튼_hover에만_list_hover_4px_둥근_배경을_그린다()
+ {
+    let plain = synthetic_tab("plain.rs", TabKind::Settings);
+    let mut dirty = synthetic_tab("dirty.rs", TabKind::Settings);
+    dirty.dirty = true;
+    let mut pinned = synthetic_tab("pinned.rs", TabKind::Settings);
+    pinned.pinned = true;
+    let (snapshot, ..) = single_slot_snapshot(vec![plain.clone(), dirty.clone(), pinned.clone()]);
+    let shell = shell(WindowScope::Main);
+    let context = themed_context();
+    let mut time = 0.0;
+    let mut step = |events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        frame(&context, &shell, &snapshot, time, events).1
+    };
+    step(Vec::new());
+    let resting = step(Vec::new());
+    let buttons = [
+        ("tab.closeAriaLabel", &plain),
+        ("tab.closeAriaLabel", &dirty),
+        ("tab.unpinAriaLabel", &pinned),
+    ]
+    .map(|(key, tab)| {
+        access_node(&resting, &trailing_label(key, &tab.title))
+            .unwrap_or_else(|| panic!("{key} {}", tab.title))
+            .0
+    });
+    assert_original_icon_button_size(&buttons);
+    assert_only_hover_box(&resting, &buttons, None, LIST_HOVER);
+
+    step(vec![egui::Event::PointerMoved(
+        tab_node(&resting, &plain.title).center(),
+    )]);
+    let tab_hovered = step(Vec::new());
+    assert_only_hover_box(&tab_hovered, &buttons, None, LIST_HOVER);
+
+    for (index, button) in buttons.iter().enumerate() {
+        step(vec![egui::Event::PointerMoved(button.center())]);
+        let hovered = step(Vec::new());
+        assert_only_hover_box(&hovered, &buttons, Some(index), LIST_HOVER);
+    }
+}
+
+#[test]
+fn 슬롯_헤더_닫기_버튼은_원본처럼_평소에_배경이_없고_hover에만_app_sidebar_item_hover_4px_둥근_배경을_그린다()
+ {
+    let snapshot = fixture();
+    let shell = shell(WindowScope::Main);
+    let context = themed_context();
+    let mut time = 0.0;
+    let mut step = |events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        frame(&context, &shell, &snapshot, time, events).1
+    };
+    step(Vec::new());
+    let resting = step(Vec::new());
+    let closes = node_rects(&resting, "shellSlot.close");
+    assert_eq!(closes.len(), 2, "{closes:?}");
+    assert_original_icon_button_size(&closes);
+    assert_only_hover_box(&resting, &closes, None, RAIL_HOVER);
+    for (index, close) in closes.iter().enumerate() {
+        step(vec![egui::Event::PointerMoved(close.center())]);
+        let hovered = step(Vec::new());
+        assert_only_hover_box(&hovered, &closes, Some(index), RAIL_HOVER);
+    }
+}
+
+fn clipped_flat_shapes(output: &egui::FullOutput) -> Vec<(Rect, &egui::Shape)> {
+    output
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes
+                .iter()
+                .map(|shape| (clipped.clip_rect, shape))
+                .collect::<Vec<_>>(),
+            shape => vec![(clipped.clip_rect, shape)],
+        })
+        .collect()
+}
+
+fn full_width_line_rows(
+    output: &egui::FullOutput,
+    color: Color32,
+    near: f32,
+    pixels_per_point: f32,
+) -> Vec<String> {
+    let shapes = clipped_flat_shapes(output);
+    let lines = shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (clip, shape))| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if points[0].y == points[1].y
+                    && (points[0].y - near).abs() <= CSS_BORDER_WIDTH
+                    && points[0].x.min(points[1].x).abs() <= PIXEL_SNAP_TOLERANCE
+                    && (points[0].x.max(points[1].x) - WINDOW_SIZE[0]).abs()
+                        <= PIXEL_SNAP_TOLERANCE =>
+            {
+                Some((index, *clip, points[0].y, *stroke))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [(index, clip, y, stroke)] = lines.as_slice() else {
+        return vec![format!("one full-width line near y={near}: {lines:?}")];
+    };
+    let mut findings = Vec::new();
+    if stroke.color != color || stroke.width != CSS_BORDER_WIDTH {
+        findings.push(format!("stroke {stroke:?}"));
+    }
+    let mut center = *y;
+    stroke.round_center_to_pixel(pixels_per_point, &mut center);
+    let rows = egui::Rangef::new(center - stroke.width / 2.0, center + stroke.width / 2.0)
+        .intersection(clip.y_range());
+    findings.push(format!("rows {rows:?}"));
+    let covering = shapes[index + 1..]
+        .iter()
+        .filter_map(|(clip, shape)| match shape {
+            egui::Shape::Rect(rect)
+                if rect.fill.a() > 0
+                    && rect
+                        .rect
+                        .intersect(*clip)
+                        .y_range()
+                        .intersection(rows)
+                        .span()
+                        > 0.0 =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if !covering.is_empty() {
+        findings.push(format!("covered by {covering:?}"));
+    }
+    findings
+}
+
+#[test]
+fn 제목줄_하단선은_원본_border_b처럼_28px_제목_아래_1px에_tab_bar_tab_border로_그리고_본문은_그_아래에서_시작해_선을_덮지_않는다()
+ {
+    let (snapshot, ..) = single_slot_snapshot(vec![synthetic_tab(TITLE_PROBE, TabKind::Settings)]);
+    let mut shell = shell(WindowScope::Main);
+    shell.colors.tab_border = TITLE_BORDER;
+    let context = egui::Context::default();
+    let (_, output) = frame(&context, &shell, &snapshot, 0.0, Vec::new());
+    assert!(context.tessellation_options(|options| options.round_line_segments_to_pixels));
+    let inside = egui::Rangef::new(
+        ORIGINAL_TITLE_BAR_PX,
+        ORIGINAL_TITLE_BAR_PX + CSS_BORDER_WIDTH,
+    );
+    let mut failures = Vec::new();
+    for pixels_per_point in [1.0, RETINA_PIXELS_PER_POINT] {
+        let findings = full_width_line_rows(
+            &output,
+            TITLE_BORDER,
+            ORIGINAL_TITLE_BAR_PX,
+            pixels_per_point,
+        );
+        if findings != [format!("rows {inside:?}")] {
+            failures.push(format!("ppp={pixels_per_point}: {findings:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    assert_eq!(TITLE_HEIGHT, ORIGINAL_TITLE_BAR_PX + CSS_BORDER_WIDTH);
+    let title = flat_shapes(&output)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Text(text)
+                if text.galley.text().starts_with(TITLE_PROBE)
+                    && text.pos.y < ORIGINAL_TITLE_BAR_PX =>
+            {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .expect("the title bar shows the focused tab");
+    assert!(
+        (title.center().y - ORIGINAL_TITLE_BAR_PX / 2.0).abs() <= PIXEL_SNAP_TOLERANCE,
+        "{title:?}"
+    );
+}
+
+#[test]
+fn 상태바_상단선은_원본_h_6_border_t처럼_상태바_안_첫_1px에_app_border로_그려_배율_2에서도_본문_배경에_덮이지_않는다()
+ {
+    let mut shell = shell(WindowScope::Main);
+    shell.colors.border = STATUS_BORDER;
+    let context = egui::Context::default();
+    let (_, output) = frame(&context, &shell, &fixture(), 0.0, Vec::new());
+    assert!(context.tessellation_options(|options| options.round_line_segments_to_pixels));
+    let top = WINDOW_SIZE[1] - ORIGINAL_STATUS_BAR_PX;
+    let inside = egui::Rangef::new(top, top + CSS_BORDER_WIDTH);
+    let mut failures = Vec::new();
+    for pixels_per_point in [1.0, RETINA_PIXELS_PER_POINT] {
+        let findings = full_width_line_rows(&output, STATUS_BORDER, top, pixels_per_point);
+        if findings != [format!("rows {inside:?}")] {
+            failures.push(format!("ppp={pixels_per_point}: {findings:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

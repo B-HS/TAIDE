@@ -60,7 +60,7 @@
 
 2. 아래 조작을 한 실행에서 모두 합니다. 실행이 끝나면 앱을 정상 종료(⌘Q)해 `native-latency.json`을 만듭니다.
     - `text-2mb.txt`·`text-20mb.txt`·`text-50mb.txt`·`lines-300k.txt`를 열고 처음→끝으로 스크롤한 뒤, 각 문서에서 일반 문자를 1,000회 이상 입력합니다. 지연 지표마다 실행당 표본 1,000개 이상이 필요합니다.
-    - 편집기·탐색기·터미널을 각각 스크롤합니다.
+    - 편집기·탐색기·터미널을 각각 스크롤합니다. 갱신(2026-12-13): `scroll_frame` 표본은 스크롤 입력이 든 프레임의 작업 시간(`frame_ui` 그리기 시작 → 끝)이고 vsync 대기를 넣지 않으므로 화면 주사율(60Hz·120Hz)을 측정 조건으로 고정하지 않습니다. 기준 p95 16.7ms는 그대로입니다(acknowledge 2번 갱신 줄, QA `2026-12-13-native-lane-fix-desktop-2-scroll.md`).
     - `.ts`·`.toml` 문서에서 진단·완성을 일으키는 편집을 합니다.
     - 터미널에서 일반 입력을 합니다. 갱신(2026-12-13): `head -c 65536 /dev/urandom | base64` 실행 중 입력(64KiB burst 중 입력)은 이 지표로 판정하지 않습니다. 기록기는 입력 뒤 첫 터미널 출력을 echo로 보므로 burst 중에는 다음 burst 청크가 곧바로 echo로 잡혀 실제 echo 지연을 재지 못합니다. verdict는 burst 기준을 별도 행 "터미널 64KiB burst 중 입력 p95"에 표본 부족·수동 판정으로 표시하고, 판정 방법은 메인이 체크시트 N에서 정합니다(QA `2026-12-13-native-lane-fix-desktop-perf.md`).
     - 터미널 탭을 숨긴 상태(⌃`)와 다른 탭의 편집기를 둔 상태로 잠시 둡니다.
@@ -100,7 +100,7 @@
 | 지표 | 실행 수 | 회차당 조작 | 파일 |
 | --- | --: | --- | --- |
 | keypress → paint p95·p99 | 3 | 큰 문서에서 1,000회 이상 입력 | `latency/run-N.json` |
-| scroll frame p95 | 3 | 편집기·탐색기·터미널 스크롤 | `latency/run-N.json` |
+| scroll frame 작업 시간 p95(그리기 시작→끝, vsync 대기 제외, 2026-12-13) | 3 | 편집기·탐색기·터미널 스크롤 | `latency/run-N.json` |
 | LSP 응답 → paint p95 | 3 | 진단·완성 편집 | `latency/run-N.json` |
 | 터미널 입력 → paint p95(일반 입력) | 3 | 일반 입력 | `latency/run-N.json` |
 | 터미널 64KiB burst 중 입력 p95 | 3 | burst 중 입력(수동 판정, 2026-12-13) | 체크시트 N |

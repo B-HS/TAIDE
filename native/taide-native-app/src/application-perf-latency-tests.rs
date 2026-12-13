@@ -16,6 +16,7 @@ const SUMMARY_KEYS: [&str; 6] = ["count", "p50_us", "p95_us", "p99_us", "max_us"
 const SCROLL_LINES: usize = 2_000;
 const WHEEL_FRAMES: u64 = 4;
 const WHEEL_LINES: f32 = 3.0;
+const MICROSECOND_TRUNCATION_US: u64 = 1;
 
 struct Typed {
     fixture: project_rail_tests::Fixture,
@@ -304,8 +305,8 @@ fn 실제_app의_편집기_휠_스크롤은_편집기가_delta를_소비한_프�
 
     assert_eq!(
         recorder.histogram(Metric::ScrollFrame).count(),
-        WHEEL_FRAMES - 1,
-        "연속한 휠 프레임 사이 간격마다 표본 하나"
+        WHEEL_FRAMES,
+        "휠 프레임마다 그 프레임의 작업 시간 표본 하나"
     );
 }
 
@@ -323,7 +324,7 @@ fn 실제_app의_raw_input_hook이_받은_휠은_egui에_닿기_전에_빠져도
 
     assert_eq!(
         recorder.histogram(Metric::ScrollFrame).count(),
-        WHEEL_FRAMES - 1
+        WHEEL_FRAMES
     );
     assert_eq!(recorder.histogram(Metric::KeypressPaint).count(), 0);
 }
@@ -348,6 +349,39 @@ fn 실제_app의_frame_ui_맨_앞은_raw_hook을_거치지_않은_휠도_smooth_
 
     assert_eq!(
         recorder.histogram(Metric::ScrollFrame).count(),
-        WHEEL_FRAMES - 1
+        WHEEL_FRAMES
+    );
+}
+
+#[test]
+fn 실제_app의_스크롤_프레임_표본은_휠_프레임마다_하나이고_그_프레임을_그린_ui_pass_시간을_넘지_않는다()
+ {
+    let mut typed = open("draw-time");
+    let context = typed.context.clone();
+    let application = typed.fixture.application.as_mut().unwrap();
+    let recorder = Arc::new(Recorder::new(true));
+    application.latency = recorder.clone();
+
+    let mut longest_pass_us = 0_u64;
+    for _ in 0..WHEEL_FRAMES {
+        let mut input = egui::RawInput {
+            events: vec![wheel()],
+            ..Default::default()
+        };
+        eframe::App::raw_input_hook(application, &context, &mut input);
+        eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
+        let pass_started = Instant::now();
+        paint(application, &context, input.events);
+        let pass_us = u64::try_from(pass_started.elapsed().as_micros()).unwrap();
+        longest_pass_us = longest_pass_us.max(pass_us);
+    }
+
+    let histogram = recorder.histogram(Metric::ScrollFrame);
+    assert_eq!(histogram.count(), WHEEL_FRAMES);
+    assert!(
+        histogram.max_us() <= longest_pass_us + MICROSECOND_TRUNCATION_US,
+        "표본 {}µs는 그 프레임을 그린 ui pass {}µs 안의 시간이다",
+        histogram.max_us(),
+        longest_pass_us
     );
 }

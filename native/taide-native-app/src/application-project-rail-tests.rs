@@ -1381,3 +1381,234 @@ fn 실제_app_welcome_파일_열기는_root_밖_선택을_원본_오류_toast로
         ]
     );
 }
+
+const ORIGINAL_ICON_BUTTON_RADIUS: u8 = 4;
+const ORIGINAL_ICON_BUTTON_PX: f32 = 16.0;
+const ORIGINAL_TITLE_BAR_PX: f32 = 28.0;
+const ORIGINAL_STATUS_BAR_PX: f32 = 24.0;
+const PIXEL_SNAP_TOLERANCE: f32 = 0.5;
+
+fn launch_alpha(name: &str) -> (Fixture, egui::Context) {
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir().join(format!("taide-native-{name}-{}", ProjectId::new())),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join("alpha");
+    for directory in [&data, &root] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let alpha = ProjectId::new();
+    let slot = ShellSlotId::new();
+    let state = isolated_state(data);
+    insert_project(&state, &alpha, &root, "alpha", false);
+    {
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&alpha, &root, "alpha")];
+        session.active_project = Some(alpha.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: alpha.clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    (fixture, context)
+}
+
+fn painted_boxes_within(
+    output: &egui::FullOutput,
+    area: egui::Rect,
+) -> Vec<(egui::Rect, egui::Color32, egui::CornerRadius)> {
+    flat_shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect.brush.is_none()
+                    && (rect.fill.a() > 0
+                        || (rect.stroke.width > 0.0 && rect.stroke.color.a() > 0))
+                    && area.expand(PIXEL_SNAP_TOLERANCE).contains_rect(rect.rect) =>
+            {
+                Some((rect.rect, rect.fill, rect.corner_radius))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 실제_app_탭_닫기_버튼은_평소에_배경이_없고_hover에만_테마_list_hover_4px_둥근_배경을_그린다() {
+    let (mut fixture, context) = launch_alpha("tab-close");
+    let application = fixture.application.as_mut().unwrap();
+    let hover = application.shell.colors.list_hover;
+    assert_eq!(
+        hover,
+        taide_native_ui::ui_tokens::Tokens::resolve(&context).accent,
+        "list.hoverBackground of the active theme"
+    );
+    let labels = ["Welcome", "Terminal"].map(|title| {
+        presentation::message(
+            &application.locale,
+            "tab.closeAriaLabel",
+            &[("title", title)],
+        )
+    });
+    let output = paint_until(
+        application,
+        &context,
+        "tab close buttons",
+        |_| {},
+        |output| labels.iter().all(|label| has_label(output, label)),
+    );
+    let buttons = labels.each_ref().map(|label| {
+        node_rect(&output, label, egui::Rect::EVERYTHING).unwrap_or_else(|| panic!("{label}"))
+    });
+    let wrong_sizes = buttons
+        .iter()
+        .filter(|button| {
+            (button.size() - egui::Vec2::splat(ORIGINAL_ICON_BUTTON_PX)).length()
+                > egui::emath::GUI_ROUNDING
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        wrong_sizes.is_empty(),
+        "size-4 icon buttons: {wrong_sizes:?}"
+    );
+    let mismatches = |output: &egui::FullOutput, hovered: Option<usize>| {
+        buttons
+            .iter()
+            .enumerate()
+            .filter_map(|(index, button)| {
+                let boxes = painted_boxes_within(output, *button);
+                let is_expected = if hovered == Some(index) {
+                    matches!(boxes.as_slice(), [(rect, color, radius)]
+                        if (rect.min - button.min).length() <= PIXEL_SNAP_TOLERANCE
+                            && (rect.max - button.max).length() <= PIXEL_SNAP_TOLERANCE
+                            && *color == hover
+                            && *radius == egui::CornerRadius::same(ORIGINAL_ICON_BUTTON_RADIUS))
+                } else {
+                    boxes.is_empty()
+                };
+                (!is_expected).then(|| format!("hovered={hovered:?} {button:?}: {boxes:?}"))
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut failures = mismatches(&output, None);
+    for (index, button) in buttons.iter().enumerate() {
+        step(
+            application,
+            &context,
+            vec![egui::Event::PointerMoved(button.center())],
+        );
+        let hovered = step(application, &context, Vec::new());
+        failures.extend(mismatches(&hovered, Some(index)));
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+fn full_width_line_findings(
+    output: &egui::FullOutput,
+    (color, near, width): (egui::Color32, f32, f32),
+    pixels_per_point: f32,
+) -> Vec<String> {
+    let shapes = output
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes
+                .iter()
+                .map(|shape| (clipped.clip_rect, shape))
+                .collect::<Vec<_>>(),
+            shape => vec![(clipped.clip_rect, shape)],
+        })
+        .collect::<Vec<_>>();
+    let lines = shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (clip, shape))| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if points[0].y == points[1].y
+                    && (points[0].y - near).abs() <= CSS_BORDER_WIDTH
+                    && points[0].x.min(points[1].x).abs() <= PIXEL_SNAP_TOLERANCE
+                    && (points[0].x.max(points[1].x) - width).abs() <= PIXEL_SNAP_TOLERANCE =>
+            {
+                Some((index, *clip, points[0].y, *stroke))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [(index, clip, y, stroke)] = lines.as_slice() else {
+        return vec![format!("one full-width line near y={near}: {lines:?}")];
+    };
+    let mut findings = Vec::new();
+    if stroke.color != color || stroke.width != CSS_BORDER_WIDTH {
+        findings.push(format!("stroke {stroke:?}"));
+    }
+    let mut center = *y;
+    stroke.round_center_to_pixel(pixels_per_point, &mut center);
+    let rows = egui::Rangef::new(center - stroke.width / 2.0, center + stroke.width / 2.0)
+        .intersection(clip.y_range());
+    findings.push(format!("rows {rows:?}"));
+    let covering = shapes[index + 1..]
+        .iter()
+        .filter_map(|(clip, shape)| match shape {
+            egui::Shape::Rect(rect)
+                if rect.fill.a() > 0
+                    && rect
+                        .rect
+                        .intersect(*clip)
+                        .y_range()
+                        .intersection(rows)
+                        .span()
+                        > 0.0 =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if !covering.is_empty() {
+        findings.push(format!("covered by {covering:?}"));
+    }
+    findings
+}
+
+#[test]
+fn 실제_app_제목줄_하단선은_테마_tab_border로_28px_아래_1px에_남고_상태바_상단선은_상태바_안_첫_1px에_남아_덮이지_않는다()
+ {
+    let (mut fixture, context) = launch_alpha("chrome-lines");
+    let application = fixture.application.as_mut().unwrap();
+    assert!(application.shell.has_title_bar);
+    let colors = application.shell.colors;
+    let rail = taide_native_ui::shell::PROJECT_RAIL_WIDTH;
+    let output = paint_until(
+        application,
+        &context,
+        "rail and explorer",
+        |_| {},
+        |output| {
+            has_label(output, "alpha")
+            && flat_shapes(output).iter().any(|shape| {
+                matches!(shape, egui::Shape::Rect(rect) if rect.rect.left() == rail && rect.fill.a() > 0)
+            })
+        },
+    );
+    assert!(context.tessellation_options(|options| options.round_line_segments_to_pixels));
+    let screen = context.content_rect();
+    let status_top = screen.bottom() - ORIGINAL_STATUS_BAR_PX;
+    let mut failures = Vec::new();
+    for (name, color, top) in [
+        ("title", colors.tab_border, ORIGINAL_TITLE_BAR_PX),
+        ("status", colors.border, status_top),
+    ] {
+        let inside = egui::Rangef::new(top, top + CSS_BORDER_WIDTH);
+        for pixels_per_point in [1.0, RETINA_PIXELS_PER_POINT] {
+            let findings =
+                full_width_line_findings(&output, (color, top, screen.width()), pixels_per_point);
+            if findings != [format!("rows {inside:?}")] {
+                failures.push(format!("{name} ppp={pixels_per_point}: {findings:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

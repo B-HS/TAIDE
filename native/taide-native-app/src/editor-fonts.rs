@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::sync::Arc;
 
 use eframe::egui::{FontData, FontDefinitions, FontFamily};
@@ -7,6 +6,7 @@ use taide_model::error::{AppError, AppResult};
 use taide_model::settings::Settings;
 use taide_native_ui::font_families::{EDITOR_BOLD_FAMILY, EDITOR_FAMILY};
 
+use crate::system_fonts::{Budget, Ledger};
 use crate::terminal_fonts::{Requested, face_data, fallback_names, named, requested, ui_monospace};
 
 pub(crate) const WEIGHT_AXIS: &[u8; 4] = b"wght";
@@ -19,6 +19,7 @@ pub(crate) fn family() -> FontFamily {
 pub(crate) struct Families {
     pub terminal: Requested,
     pub editor: Requested,
+    pub language: String,
 }
 
 impl Families {
@@ -26,6 +27,7 @@ impl Families {
         Self {
             terminal: requested(settings.terminal_font_family.as_deref()),
             editor: requested(settings.editor_font_family.as_deref()),
+            language: settings.language.clone(),
         }
     }
 }
@@ -40,6 +42,7 @@ struct Registry<'a> {
     database: &'a Database,
     definitions: &'a mut FontDefinitions,
     remaining: &'a mut usize,
+    ledger: &'a mut Ledger,
     faces: Vec<Face>,
 }
 
@@ -52,18 +55,16 @@ impl Registry<'_> {
         {
             return Ok(face.name.clone());
         }
-        let mut data = face_data(self.database, id, *self.remaining)?;
+        let mut data = face_data(self.database, id, *self.remaining, self.ledger)?;
         let is_variable = has_weight_axis(&data);
         if is_variable {
             data.tweak.coords.push(WEIGHT_AXIS, f32::from(weight.0));
         }
-        let bytes = match &data.font {
-            Cow::Owned(bytes) => bytes.capacity(),
-            Cow::Borrowed(bytes) => bytes.len(),
-        };
-        *self.remaining = self.remaining.checked_sub(bytes).ok_or_else(|| {
-            AppError::InvalidArgument("native editor fonts exceed their byte budget".into())
-        })?;
+        if !self.ledger.charge(&data, self.remaining) {
+            return Err(AppError::InvalidArgument(
+                "native editor fonts exceed their byte budget".into(),
+            ));
+        }
         self.definitions
             .font_data
             .insert(name.clone(), Arc::new(data));
@@ -99,9 +100,9 @@ fn bold_face(database: &Database, regular: ID) -> ID {
 pub(crate) fn prepare(
     database: &Database,
     definitions: &mut FontDefinitions,
-    remaining: &mut usize,
+    (remaining, ledger): Budget<'_>,
     requested: &Requested,
-    shared: &[(ID, String)],
+    (shared, cjk): (&[(ID, String)], &[String]),
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     let mut selected = Vec::new();
@@ -126,6 +127,10 @@ pub(crate) fn prepare(
         families: &[Family::Monospace],
         ..Default::default()
     }));
+    selected.extend(
+        cjk.iter()
+            .filter_map(|name| named(database, name, Weight::NORMAL)),
+    );
     let fallback = FontDefinitions::default()
         .families
         .remove(&FontFamily::Monospace)
@@ -148,6 +153,7 @@ pub(crate) fn prepare(
         database,
         definitions,
         remaining,
+        ledger,
         faces,
     };
     let mut attempted = Vec::new();
@@ -200,6 +206,7 @@ mod tests {
     use super::*;
     use eframe::egui;
     use resvg::usvg::fontdb::Source;
+    use taide_model::settings::DEFAULT_LANGUAGE;
     use taide_runtime::TaskSupervisor;
 
     const FONT_SIZE: f32 = 13.0;
@@ -391,9 +398,9 @@ mod tests {
         let warnings = prepare(
             &database,
             &mut definitions,
-            &mut remaining,
+            (&mut remaining, &mut Ledger::default()),
             &requested(Some(USER_FAMILY)),
-            &[],
+            (&[], &[]),
         );
         assert!(warnings.is_empty());
         assert_eq!(remaining, 0);
@@ -433,9 +440,9 @@ mod tests {
             let warnings = prepare(
                 &database,
                 &mut definitions,
-                &mut remaining,
+                (&mut remaining, &mut Ledger::default()),
                 &requested(name),
-                &[],
+                (&[], &[]),
             );
             assert_eq!(warnings.len(), warned);
             let regular = chain(&definitions, &family());
@@ -448,9 +455,9 @@ mod tests {
         let warnings = prepare(
             &database,
             &mut definitions,
-            &mut remaining,
+            (&mut remaining, &mut Ledger::default()),
             &requested(Some(USER_FAMILY)),
-            &[],
+            (&[], &[]),
         );
         assert_eq!(warnings.len(), REFUSED_BOLD_FACES);
         assert_eq!(remaining, 0);
@@ -463,9 +470,9 @@ mod tests {
         let warnings = prepare(
             &database,
             &mut definitions,
-            &mut remaining,
+            (&mut remaining, &mut Ledger::default()),
             &requested(Some(USER_FAMILY)),
-            &[],
+            (&[], &[]),
         );
         assert_eq!(warnings.len(), REGULAR_FACES.len());
         assert!(chain(&definitions, &family()).is_empty());
@@ -485,9 +492,9 @@ mod tests {
         let warnings = prepare(
             &database,
             &mut definitions,
-            &mut remaining,
+            (&mut remaining, &mut Ledger::default()),
             &requested(Some(USER_FAMILY)),
-            &[],
+            (&[], &[]),
         );
         assert!(warnings.is_empty());
         assert_eq!(remaining, 0);
@@ -514,6 +521,7 @@ mod tests {
             &Families {
                 terminal: Requested::Default,
                 editor: requested(Some(USER_FAMILY)),
+                language: DEFAULT_LANGUAGE.into(),
             },
         )
         .unwrap()
@@ -545,6 +553,7 @@ mod tests {
             &Families {
                 terminal: requested(Some(USER_FAMILY)),
                 editor: requested(Some(USER_FAMILY)),
+                language: DEFAULT_LANGUAGE.into(),
             },
         )
         .unwrap()
@@ -585,6 +594,7 @@ mod tests {
             Families {
                 terminal: Requested::Default,
                 editor: Requested::Default,
+                language: DEFAULT_LANGUAGE.into(),
             }
         );
         settings.editor_font_family = Some(USER_FAMILY.into());

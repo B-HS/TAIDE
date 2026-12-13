@@ -209,7 +209,7 @@ describe("evaluateInputs 지연 기준", () => {
         inputs.latencyFiles = [makeLatency(), makeLatency(), makeLatency()]
         expect(row(inputs, "keypress → paint p95").status).toBe("pass")
         expect(row(inputs, "keypress → paint p99").status).toBe("pass")
-        expect(row(inputs, "scroll frame p95").status).toBe("pass")
+        expect(row(inputs, "scroll frame 작업 시간 p95").status).toBe("pass")
         expect(row(inputs, "LSP 응답 → paint p95").status).toBe("pass")
         expect(row(inputs, "터미널 입력 → paint p95(일반 입력)").status).toBe("pass")
     })
@@ -220,7 +220,21 @@ describe("evaluateInputs 지연 기준", () => {
         const latencyRow = row(inputs, "keypress → paint p95")
         expect(latencyRow.status).toBe("insufficient")
         expect(latencyRow.note).toContain("표본 부족")
-        expect(row(inputs, "scroll frame p95").status).toBe("insufficient")
+        expect(row(inputs, "scroll frame 작업 시간 p95").status).toBe("insufficient")
+    })
+
+    test("scroll frame은 스크롤 프레임의 그리기 시작→끝 작업 시간으로 정의하고 16.7ms 기준을 그대로 쓴다", () => {
+        const inputs = emptyInputs()
+        inputs.latencyFiles = [makeLatency({ p95Us: 16_700 }), makeLatency(), makeLatency()]
+        const scrollRow = row(inputs, "scroll frame 작업 시간 p95")
+        expect(scrollRow.status).toBe("pass")
+        expect(scrollRow.criterion).toContain("p95 ≤ 16.7ms")
+        expect(scrollRow.criterion).toContain("스크롤 입력이 든 프레임의 그리기 시작→끝")
+        expect(scrollRow.criterion).toContain("vsync 대기 제외")
+        expect(formatReport(evaluateInputs(inputs), inputs)).toContain("vsync 대기 제외")
+
+        inputs.latencyFiles = [makeLatency(), makeLatency({ p95Us: 16_800 }), makeLatency()]
+        expect(row(inputs, "scroll frame 작업 시간 p95").status).toBe("fail")
     })
 
     test("표본이 충분해도 p95가 기준을 넘으면 미달이다", () => {

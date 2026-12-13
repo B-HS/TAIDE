@@ -9610,10 +9610,12 @@ mod tests {
             let initial = crate::editor_fonts::Families {
                 terminal: crate::terminal_fonts::Requested::Default,
                 editor: crate::terminal_fonts::Requested::Default,
+                language: taide_model::settings::DEFAULT_LANGUAGE.into(),
             };
             let requested = crate::editor_fonts::Families {
                 terminal: crate::terminal_fonts::requested(Some(FAMILY)),
                 editor: crate::terminal_fonts::Requested::Default,
+                language: taide_model::settings::DEFAULT_LANGUAGE.into(),
             };
             let mut loader = crate::terminal_fonts::Loader::with_source(
                 initial,

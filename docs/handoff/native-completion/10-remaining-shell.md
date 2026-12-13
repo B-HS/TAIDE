@@ -628,6 +628,7 @@ shell-21 complete(기능표 114행) — 작업 없음.
 #### (g) 막는 요소
 
 - Git 병합 완료.
+- 갱신(2026-12-13): 같은 `explorer-panel.tsx`의 files 머리(203-206행 `px-2`, 제목 `truncate text-xs font-medium tracking-wide uppercase`)에서 결함 cap-2를 찾았습니다. native `native/taide-native-ui/src/explorer.rs` `header`가 제목을 `add_sized`로 넣어 `caption_width` 칸 가운데에 그립니다(원본은 패널 왼쪽 + 8px). fix-desktop-2 lane은 `explorer.rs` 금지라 고치지 않았고, `crate::theme_editor::leading_label`로 바꾸면 됩니다. 근거와 검사 방법은 `docs/quality-assurance/2026-12-13-native-lane-fix-desktop-2-visual.md` 2.2절.
 
 ---
 
