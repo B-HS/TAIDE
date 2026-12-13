@@ -13,6 +13,7 @@ G2의 완료 조건은 `pty_spawn`·`pty_attach`·`pty_write`·`pty_resize`·`pt
 
 - 완료: spawn·attach·write·resize·kill·detach, 재연결 재부착, 탭 닫기/프로젝트 닫기 정리, 새 터미널 탭 열기, 화면 렌더·포커스 입력.
     - 갱신(2026-12-13, base-protocol-11): 3b5fdeef 시점에는 새 터미널의 출력이 그려지지 않았습니다. 서버는 `pty_spawn`의 onData를 버리고 그 채널에 End만 보내는데, 원격은 spawn 채널만 읽고 `pty_attach`를 보내지 않았습니다(base-protocol-3). rw-fix-protocol channels가 spawn 응답 뒤 `layout_set_terminal_session` → 새 채널 `pty_attach` 순서로 고쳤고, 근거 검사는 `remote_terminal_agent::tests::spawn_응답_뒤_새_채널로_pty_attach를_보내고_attach_채널_바이트를_그린다`입니다(QA `2026-12-13-native-lane-rw-fix-protocol-channels.md`).
+    - 갱신(2026-12-13, rw-fix-terminal agent, terminal-agent-13): 위 "포커스 입력"도 3b5fdeef 시점에는 완료가 아니었습니다. 입력 검사는 `egui::Event::Text("a")` 한 건뿐이었고, 실제로는 Ctrl 조합이 모두 버려지고 Escape·Tab·방향키가 포커스를 옮겼습니다(3.3절 갱신). 지금의 근거는 input 묶음 검사 `원격_터미널은_브라우저_ctrl_c와_ime_확정을_pty로_보내고_포커스_중에만_ime_위치를_요청한다`·`포커스된_원격_터미널은_escape_방향키_tab을_pty로_보내고_포커스를_잃지_않는다`이고, 이 목록의 "완료"는 host 검사 기준입니다. 6절 브라우저 실기는 실행하지 않았습니다. QA `2026-12-13-native-lane-rw-fix-terminal-input.md`, `2026-12-13-native-lane-rw-fix-terminal-agent.md`.
 - 남음: `pty_set_paused`, 링크 해석, 선택·스크롤·마우스 보고, 에이전트 배지. 사양의 G3와 후속 묶음입니다.
 - 따라서 이 행은 **partial**입니다.
 
@@ -50,6 +51,8 @@ G2의 완료 조건은 `pty_spawn`·`pty_attach`·`pty_write`·`pty_resize`·`pt
 
 `taide_native_ui::terminal_surface::encode_event`(G2A에서 UI로 이동)를 씁니다. 문자·`Enter`·`Backspace`·`Tab`·`Escape`·방향키·`Home`/`End`/`PageUp`/`PageDown`/`Insert`/`Delete`/F1~F12와 Ctrl·Alt+문자를 `NativeInput`으로 바꿉니다. `Command` 조합은 브라우저 단축키를 위해 무시합니다.
 
+갱신(2026-12-13, rw-fix-terminal input): 위 문단은 3b5fdeef 시점 코드와 달랐습니다. eframe web은 Ctrl에도 `command`를 세우므로 Ctrl 조합이 모두 버려졌고, 포커스 잠금이 없어 Escape·Tab·방향키가 포커스를 옮겼으며, IME 조합 입력은 받지 않았습니다. 지금은 `encode_events`·`InputState`(UI)와 `set_focus_lock_filter`(remote)로 데스크톱과 같은 조건을 씁니다. QA `2026-12-13-native-lane-rw-fix-terminal-input.md`.
+
 ## 4. 검증
 
 | 검사 | 명령(요약) | 결과 |
@@ -63,6 +66,8 @@ G2의 완료 조건은 `pty_spawn`·`pty_attach`·`pty_write`·`pty_resize`·`pt
 | UI fmt | `cargo fmt --manifest-path native/taide-native-ui/Cargo.toml -- --check` | exit 0 |
 
 새 host 검사 6건(`remote_terminal_agent::tests`): spawn 인자·onData 채널·sessionId 기록, 채널 바이트→코어 화면→pty_write, attach 구독·resize 인자, 재연결 재attach, NewTerminal intent, 탭 제거 시 detach/kill.
+
+갱신(2026-12-13, rw-fix-terminal session): 위 "resize 인자" 검사는 검사가 직접 `pty_resize`를 보내고 자기 값을 확인해 `State::show`의 resize 분기를 지나지 않았습니다. `show`를 두 화면 크기로 부르고 서버 DTO로 단언하는 `show는_영역_크기가_바뀔_때만_바뀐_격자_크기로_pty_resize를_보내고_attach는_subscription을_기록한다`로 바꿨습니다. QA `2026-12-13-native-lane-rw-fix-terminal-session.md`.
 
 UI 전체 test 바이너리 실행은 838 passed / 1 failed였고, 실패는 `tests/snippet-parser.rs`가 `node_modules`의 Monaco oracle을 찾지 못한 환경 실패입니다(이 lane 규칙이 제외하라고 명시한 검사). UI lib 390건은 별도로 통과했습니다.
 
@@ -88,6 +93,8 @@ lock 변화는 없습니다. G2A 커밋이 UI의 emulator 경로 의존을 이�
 3. persisted session id가 죽어 있어 `pty_attach`가 실패하면 세션별 `AttachState::Failed`로 한 번만 기록하고 채널을 닫습니다. 같은 탭을 다시 그려도 재attach하지 않으며, 명시적 reconnect가 상태를 `NotAttempted`로 되돌려 한 번 재시도합니다. spawn으로 자동 전환하지는 않습니다. `ChannelEvent::End`는 `AttachState::Ended`로 두어 명시적 reconnect나 재spawn 전까지 재attach하지 않습니다.
 4. `pty_write`는 서버 계약이 문자열이므로 입력이 유효한 UTF-8일 때만 그대로 보냅니다. `String::from_utf8_lossy`처럼 바이트를 변형하지 않고, UTF-8이 아니면 보내지 않고 실패 상태로 남깁니다.
 5. G3 항목(링크 해석, 선택, 스크롤, 마우스 보고, 에이전트 배지, `pty_set_paused`)은 구현하지 않았습니다.
+
+갱신(2026-12-13, rw-fix-terminal session): 3번과 4번이 바뀌었습니다. attach·spawn 실패는 이제 원본·데스크톱처럼 실패 화면과 재시작(새 spawn)을 보이고, 실패 화면인 세션은 reconnect로 재시도하지 않습니다. UTF-8이 아닌 입력은 보내지 않되 실패 상태로 남기지 않습니다. 그 밖에 64KiB 넘는 조각 나누기, attach 전 `pty_resize`, 재연결 때 코어 재생성, `terminal:exited` 종료 화면, 끊김 중 spawn 실패 표시, 탭 sessionId 변경 추적, DEC 2026 timeout flush를 넣었습니다. QA `2026-12-13-native-lane-rw-fix-terminal-session.md`.
 
 ## 6. 사용자 실기 항목
 
