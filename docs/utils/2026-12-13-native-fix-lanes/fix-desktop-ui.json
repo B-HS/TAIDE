@@ -1,0 +1,32 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "da85431e",
+    "date": "2026-12-13",
+    "lanes": ["fix-desktop-ui", "rw-fix-protocol", "fix-desktop"],
+    "lane": {
+        "key": "fix-desktop-ui",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-ui",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-ui",
+        "docs": ["10-remaining-shell.md", "12-remaining-explorer-search.md", "15-remaining-settings.md", "03-architecture.md"],
+        "specs": [],
+        "exceptions": "user-2 의 원인 진단에 한해, 실제 시스템 글꼴 목록을 읽기 전용으로 읽는 임시 검사를 써서 실행해도 됩니다(글꼴 파일을 읽기만 하고 쓰지 않음). 그 임시 검사는 커밋 대상에 남기지 않고 지웁니다. 남기는 검사는 주입한 글꼴 DB 만 씁니다.",
+        "note": "\n# 이 lane(fix-desktop-ui)의 범위\n사용자가 2026-12-13 에 데스크톱 native 앱(개발 빌드, macOS 27.2, 격리 데이터)을 직접 써 보고 알려 준 버그 4건입니다. 2026-12-13 검토의 finding 192건에는 없는 것들이라 finding 전문 파일이 없고, 묶음 지시에 증상과 단서를 적었습니다. 공통 배경의 'finding 하나를 다루는 순서'와 검사 원칙은 그대로 적용합니다(대상 id 는 user-1~user-4).\n화면에 보이는 버그이므로 원인을 코드로 확정하고, egui 하네스(UI crate --features native-host,inspection)나 앱 lib 의 실제 App 검사로 그 화면 동작을 단언하는 실패 검사를 먼저 씁니다. GUI 는 실행하지 않습니다.\n버그마다 docs/bug/2026-12-13-native-<주제>.md 를 씁니다: 증상, 재현 조건, 원인(파일과 줄), 언제부터(git log -S 나 git blame 으로 들어온 커밋), 해결, 검증, 같은 원인으로 함께 고친 다른 화면, 남은 위험.\n같은 시간에 rw-fix-protocol lane 이 native/taide-remote-web 을, fix-desktop lane 이 앱의 성능 계측·검사 파일·CI 를 고칩니다. native/taide-remote-web 은 바꾸지 않습니다. UI crate 를 고치면 remote-web wasm check 로 원격 빌드가 깨지지 않는지 확인합니다.",
+        "bundles": [
+            {
+                "key": "click",
+                "ids": ["user-1"],
+                "brief": "user-1: 탐색기 파일 트리에서 파일을 열려고 누르면 글자 선택으로 처리되어 선택되지 않고, 아이콘이나 글자가 아닌 빈 부분을 눌러야만 클릭됩니다.\n단서(메인이 확인): native/taide-native-ui/src/explorer.rs 1603·1607행 부근의 행 이름이 egui::Label::new(name).truncate() 이고 .selectable(false) 가 없습니다. egui 기본값은 selectable_labels = true(native/vendor/egui-input/src/style.rs 1489행)이고, 앱과 UI crate 어디에도 전역으로 끄는 곳이 없습니다(grep selectable_labels 결과는 editor-diagnostics.rs 130행의 true 하나). 같은 코드가 62694902 의 native/taide-native-app/src/explorer.rs 1494·1498행에도 있습니다. 아이콘 위에서도 클릭이 안 된다는 진술이 있으므로 Label 만의 문제가 아닐 수 있습니다. 행의 클릭 Sense 가 어디에 할당되고 그 위에 무엇이 그려지는지부터 확인합니다.\n할 일:\n1. 원인을 확정하고 언제 들어왔는지 이력으로 확인합니다.\n2. 원본 TS 탐색기 행의 동작을 src/widgets/explorer 와 전역 CSS(user-select)에서 확인합니다. 원본에서 선택할 수 없는 글자는 native 에서도 선택할 수 없어야 하고 행 전체가 클릭 대상이어야 합니다.\n3. 같은 원인이 다른 화면에도 있는지 UI crate 와 앱 crate 를 전수 조사합니다: 검색 결과 행, Git 변경 목록, 아웃라인·심볼, 명령 팔레트 항목, 탭 제목, 프로젝트 rail, 설정 사이드바와 목록, 상태바 항목, 메뉴. 조사 표(화면, 파일:줄, 원본에서 선택 가능한지, 조치)를 QA 에 적습니다.\n4. 수정 방식은 원본에 맞춥니다. 원본이 전역으로 선택을 막고 일부만 허용하는 구조면 native 도 전역 기본값을 끄고 원본에서 선택 가능한 곳(예: 진단 메시지)만 켭니다. 화면마다 따로 막는 땜질을 반복하지 않습니다.\n5. 검사: 하네스에서 탐색기 행의 글자 위 좌표와 아이콘 위 좌표를 눌렀을 때 파일 열기(또는 폴더 토글) intent 가 나오는지 단언합니다. 수정 전에 실패하는 것을 실행으로 확인합니다. 전수 조사에서 고친 다른 화면도 대표 화면마다 같은 형태의 검사를 붙입니다.\n고치는 파일: native/taide-native-ui/src 의 해당 위젯과 스타일 설정, 필요하면 native/taide-native-app/src 의 스타일 설정.\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ui-click.md, 버그 문서: docs/bug/2026-12-13-native-explorer-row-text-selection.md"
+            },
+            {
+                "key": "fonts",
+                "ids": ["user-2"],
+                "brief": "user-2: UI 의 한글이 네모(글리프 없음)로 나옵니다.\n단서(메인이 확인): 2026-12-13 실행 로그(macOS 27.2, 개발 빌드, 격리 데이터)에 'native system UI font is unavailable; using font stack' 6회와 'native UI font was refused; using fallback fonts' 16회가 찍혔습니다. 경고는 native/taide-native-app/src/ui-fonts.rs 91행(system_face 실패)과 142행(terminal_fonts::face_data 실패)에서 나옵니다. UI 글꼴 체인은 시스템 글꼴 + UI_FONT_STACK(Segoe UI, Roboto, Helvetica Neue, Arial, Noto Sans KR) + SansSerif 질의 + egui 기본 글꼴이고, 한글 글리프를 가진 시스템 글꼴을 넣는 곳이 UI 쪽에는 없습니다. 편집기(editor-fonts.rs 219행 부근의 Apple SD Gothic Neo)와 터미널(terminal_fonts.rs 21행 FONT_FALLBACKS)에는 있습니다. face_data(terminal_fonts.rs 445행)는 파일을 O_NOFOLLOW 로 열고 FONT_BYTES(64MiB)를 넘으면 거절하며 skrifa 로 해석되지 않으면 거절합니다.\n할 일:\n1. 이 기기에서 system_face 와 face_data 가 왜 실패하는지 진단합니다. 예외로 허용된 임시 검사로 실제 시스템 글꼴 DB 를 읽어 face 마다 실패 사유(크기, symlink, 형식, head 표 대조)를 출력해 원인을 확정합니다. 임시 검사는 지웁니다. 원인이 검토 구간(62694902..3b5fdeef)의 변경인지, 그 이전부터인지, macOS 27 의 글꼴 변화인지 이력과 함께 적습니다.\n2. 원본은 브라우저가 OS 의 대체 글꼴을 자동으로 붙여 한글·일본어·중국어가 보입니다. native UI 글꼴 체인도 시스템 글꼴 적재가 성공하든 실패하든 CJK 글리프를 가진 시스템 글꼴을 포함해야 합니다. 편집기와 터미널이 이미 쓰는 방식(이름으로 찾는 대체 글꼴 목록)과 같은 방식으로 맞추고, 목록은 한 곳에서 공유합니다. 새 의존은 더하지 않습니다.\n3. 1번의 실패 원인이 결함이면(예: 정상 글꼴을 잘못 거절) 그 원인도 고칩니다. 보안 목적의 제한(O_NOFOLLOW, 크기 한도)을 없애는 방식으로 고치지 않습니다. 한도를 바꿔야 한다면 근거(실제 시스템 글꼴 크기)를 QA 에 적습니다.\n4. 검사: 주입한 글꼴 DB(검사용 글꼴 fixture 가 이미 있으면 그것, 없으면 저장소에 있는 OFL 글꼴 native/taide-remote-web/web/fonts/NotoSansKR-Variable.ttf 를 읽기 전용으로 사용)로 Proportional 과 UI 굵기 family 들의 체인에서 한글 글자 하나가 글리프로 해석되는지 단언합니다. 시스템 글꼴 적재가 실패하는 경우와 성공하는 경우를 모두 지납니다. 수정 전에 실패하는 것을 실행으로 확인합니다.\n5. 설정의 글꼴 선택, 미리보기, Markdown 처럼 UI 글꼴 체인을 쓰는 다른 곳이 같은 체인을 받는지 확인합니다.\n고치는 파일: native/taide-native-app/src/ui-fonts.rs, system_fonts.rs, editor-fonts.rs·terminal_fonts.rs 의 대체 글꼴 목록 공유 부분.\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ui-fonts.md, 버그 문서: docs/bug/2026-12-13-native-ui-font-hangul-tofu.md"
+            },
+            {
+                "key": "layout",
+                "ids": ["user-3", "user-4"],
+                "brief": "user-3: 프로젝트 탭(창 왼쪽의 프로젝트 폴더 목록, project rail)의 오른쪽 경계선이 없습니다.\n단서: native/taide-native-ui/src/shell.rs 755~769행(rail 영역 계산과 호출)과 1189행 부근 project_rail, project_rail 모듈(lib.rs 164행). 원본은 src/widgets/app-shell 과 src/widgets/app-sidebar 의 프로젝트 rail 과 그 CSS(border-right 와 색 토큰)에서 확인합니다.\nuser-4: 설정 화면의 사이드바(section 목록)가 가운데 정렬로 보입니다. 원본은 왼쪽 정렬입니다.\n단서: native/taide-native-ui/src/settings-view.rs 의 사이드바 그리기, 원본 src/widgets/settings-view.\n할 일(두 건 모두):\n1. 원본의 배치 수치와 색 토큰을 확인하고, native 의 해당 코드가 어디서 달라졌는지와 언제 들어왔는지 이력으로 확인합니다. 검토 구간(62694902..3b5fdeef)의 clippy 정리나 위젯 이동으로 생긴 회귀인지 그 이전부터인지 적습니다.\n2. 회귀라면 같은 커밋이 바꾼 다른 배치 코드도 같은 종류의 회귀가 없는지 그 커밋의 diff 를 훑어 확인하고 QA 에 적습니다.\n3. 검사: 하네스에서 rail 오른쪽 경계선의 그리기(위치, 굵기, 색 토큰)와 설정 사이드바 항목의 가로 위치(사이드바 왼쪽 padding 기준)를 단언합니다. 수정 전에 실패하는 것을 실행으로 확인합니다.\n고치는 파일: native/taide-native-ui/src/shell.rs, project-rail 모듈, settings-view.rs 와 그 검사 파일.\nQA 문서: docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ui-layout.md, 버그 문서: docs/bug/2026-12-13-native-project-rail-border.md, docs/bug/2026-12-13-native-settings-sidebar-alignment.md"
+            }
+        ]
+    }
+}
