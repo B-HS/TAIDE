@@ -159,7 +159,8 @@
                     ],
                     "decisions": [
                         "기준은 데스크톱 native 앱의 LSP 구현(native/taide-native-app/src 의 lsp 모듈)과 원본 TS(src/shared/lib/lsp, src/entities/lsp)입니다. 서버 ID 와 설치 여부 확인, didChange 와 완성 요청의 순서, 위치 변환(UTF-16), URI 인코딩, 서버가 보낸 요청에 대한 응답을 그 구현과 같게 맞춥니다.",
-                        "검사는 한글·이모지가 든 문서와 0 이 아닌 커서로 UTF-16 변환을 검증하고, 서버 형태의 채널 입력을 진입 경로로 넣습니다."
+                        "검사는 한글·이모지가 든 문서와 0 이 아닌 커서로 UTF-16 변환을 검증하고, 서버 형태의 채널 입력을 진입 경로로 넣습니다.",
+                        "rw-fix-protocol 이 넘긴 것(test-quality-13 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-errors.md): LSP 완성·정의 요청의 대기 상태와 initialized 알림이 전송 실패 때 되감기지 않고, remote-domains/editor.rs 에 let _ = 로 결과를 버리는 곳이 두 군데 남았습니다. 원본이 같은 실패를 어떻게 다루는지 확인해 같게 맞추고 근거를 QA 에 적습니다."
                     ]
                 },
                 {
@@ -243,7 +244,8 @@
                     "decisions": [
                         "기준은 데스크톱 native 앱의 탐색기 배선(native/taide-native-app/src/domains/explorer_search.rs)입니다. 같은 UI 위젯(native/taide-native-ui/src/explorer.rs)이 요구하는 완료 신호(create_finished, rename_finished, toggle_finished)와 root·title 설정을 데스크톱과 같은 시점에 줍니다.",
                         "원격에서 지원하지 않는 컨텍스트 메뉴 항목은 원본 TS 가 원격에서 어떻게 하는지(숨김, 비활성, 동작) 사양 1.5절과 src/ 에서 확인해 같게 합니다. 보이는데 아무 일도 하지 않는 상태로 두지 않습니다.",
-                        "fs:changed 처리와 재연결 뒤 재조회는 화면을 비우지 않고 갱신합니다."
+                        "fs:changed 처리와 재연결 뒤 재조회는 화면을 비우지 않고 갱신합니다.",
+                        "rw-fix-protocol 이 넘긴 것(explorer-search-9 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-errors.md): 만들기·이름 변경이 서버에서 거부되면 원본은 draft 입력 안에 오류를 보입니다. toast 는 이미 고쳤으므로, create_finished·rename_finished 연결(explorer-search-3)과 함께 draft 의 오류 표시를 맞춥니다."
                     ]
                 },
                 {
@@ -337,7 +339,8 @@
                     "decisions": [
                         "닫기 확인은 데이터 손실이 없어야 합니다. Save 는 rw-fix-editor 가 연결한 저장 경로를 쓰고, Don't Save 는 원본처럼 dirty 해제와 mirror 정리를 합니다. 판정은 로컬 문서 dirty 도 봅니다.",
                         "chord 단축키는 데스크톱 키맵 route 와 같은 처리를 씁니다.",
-                        "uncertain 2건(shell-13, shell-15)은 검사로 판정합니다."
+                        "uncertain 2건(shell-13, shell-15)은 검사로 판정합니다.",
+                        "rw-fix-protocol 이 넘긴 것(shell-5 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-errors.md): 원본은 그룹 수정·만들기 대화상자를 응답이 성공할 때까지 열어 둡니다(src 의 sortable-project-group-header.tsx 79-87행, app-sidebar.tsx 124-128행 부근). 원격은 전송이 성공하면 바로 닫습니다. 원본과 같게 맞춥니다."
                     ]
                 },
                 {
@@ -361,7 +364,8 @@
                     "findings": ["git-3", "git-4", "git-5", "git-6", "git-7", "git-8", "git-9", "git-10", "git-11", "git-12", "git-13", "git-14"],
                     "decisions": [
                         "기준은 데스크톱 native 앱의 Git 배선(native/taide-native-app/src/domains/git.rs)과 원본 TS 입니다. 이벤트 무효화 범위, AI 커밋 메시지 처리, 커밋 diff 조립(부모 없는 커밋, 추가·삭제 파일), 진행 중 상태와 중복 방지, 늦은 응답 거절을 그 구현과 같게 맞춥니다.",
-                        "선택 스테이징은 실제 줄 번호·개행 계산을 지나는 검사를 씁니다(끝 개행 없는 파일, CRLF, 여러 hunk)."
+                        "선택 스테이징은 실제 줄 번호·개행 계산을 지나는 검사를 씁니다(끝 개행 없는 파일, CRLF, 여러 hunk).",
+                        "rw-fix-protocol 이 넘긴 것(git-1, git-2 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-errors.md): 되돌림 결과의 성공·충돌 toast(원본 git.commands.ts 14-21행 부근)가 없고, 보관해 둔 git_status 오류를 읽어 '저장소 아님·초기화' 화면을 그리는 원격 SCM 뷰가 없습니다(git-7 과 함께 연결)."
                     ]
                 }
             ]

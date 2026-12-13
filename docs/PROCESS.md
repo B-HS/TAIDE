@@ -144,6 +144,7 @@
 - [x] 최종 `gate-1204i` 23단계 모두 0(2026-12-04, 병합 main): lsp-mock·app·app-inspection·ui·editor·syntax·terminal·shared·remote-web·remote-web-host·remote-web-probe·clippy 7·fmt 5. push 뒤 CI 재확인·target 회수.
 - [x] gap 배치: E3C 검색 실행 `9a6e91df`·메인 `f6e5067b`, D5B 인라인 편집 `de8f5acc`·메인 `4dffffbb`, F2C 선택 스테이징·커밋 diff/AI 메시지 `c026080c`+`4a2a60e0`·메인 `eb4f6ef6`, G3B hook·IDE 흐름 `d0cebbd6`·메인 `d9c41fdb`. 병합 뒤 remote host 158·UI 486·앱 terminal 82·clippy 0.
 - [x] `gate-1204j` 23단계 모두 0(2026-12-04, gap 배치 병합 main): lsp-mock·app·app-inspection·ui·editor·syntax·terminal·shared·remote-web·remote-web-host·remote-web-probe·clippy 7·fmt 5. push 뒤 CI 재확인·target 회수.
+- 갱신(2026-12-13): 아래 CI green은 게이트가 앱 검사 실패를 `--test-threads=1`로 다시 돌리던 때의 결과이고, "격리"는 일부 단언을 지운 것이었습니다(검토 ci-release-1·2·4, test-quality-7·8). `fix-desktop` lane이 재시도를 없애고 단언을 되살렸으므로 31-B2는 partial이고, 남은 조건은 재시도 없는 게이트로 CI `native` job이 한 번 통과하는 것입니다.
 - [x] CI green(2026-12-04, run 47355170383 `63edf0b6`): frontend·native·rust success. 앱 검사 3건(window_reload·file_loading·emmet)을 설정·문서 스냅샷으로 격리하고, frontend perf gate 재설정·package-native Prettier를 수정. 31-B2 complete.
 - [x] release native 서명·공증 실제 검증(2026-12-05, run 47365104201 `6a2457a6`): Developer ID 서명, notarytool submit 성공, stapler 성공, `taide-native` 48.9MB artifact. 기존 secrets 사용.
 - [x] release.yml에 기존 secrets를 쓰는 native 서명·공증 job 추가: Developer ID 서명, notarytool submit·staple, `dist-native/TAIDE-native.zip` 릴리스 자산.
