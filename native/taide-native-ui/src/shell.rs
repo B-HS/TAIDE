@@ -1196,7 +1196,7 @@ impl NativeShell {
     ) {
         ui.painter().rect_filled(rect, 0.0, self.colors.sidebar);
         ui.painter().vline(
-            rect.right(),
+            rect.right() - BORDER_WIDTH / 2.0,
             rect.y_range(),
             Stroke::new(BORDER_WIDTH, self.colors.border),
         );

@@ -529,6 +529,7 @@ explorer-search-23 complete(`2026-11-03-native-git-lane-merge.md` 5절) — 작�
 - 검사 프레임의 포커스: `RawInput::default().focused == true`(0.2절). 알림·포커스 관련 단언은 `focused`를 명시하거나 설정으로 포커스 영향을 끕니다.
 - 부하 흔들림: 앱 lib 실제 App 검사를 병렬로 많이 돌리면 host 큐(64) 포화·종료 대기 시간 초과로 실패합니다. 영역 필터는 `--test-threads=2`, 게이트는 `--test-threads=4`, 시간 초과 실패는 단독 1회 재실행으로 구분합니다(운영 문서 1장, PROCESS.md W1 병합 기록).
 - 앞 작업자 코드가 컴파일되지 않은 채 넘어온 적이 있습니다(묶음 C "이어받은 상태"). 이어받으면 먼저 `cargo check --all-targets`부터 돌립니다. 과거 QA의 "통과" 기록을 현재 상태로 쓰지 않습니다(운영 문서 6절).
+- 갱신(2026-12-13): 행 클릭 검사가 `row.left() + ROW_CLICK_INSET(8)`(chevron 자리)만 눌러 이름 글자 위 클릭이 egui label 글자 선택에 먹히는 결함(user-1)을 놓쳤습니다. 이제 앱은 시작할 때 `presentation::disable_label_text_selection`으로 원본 `body { user-select: none }`처럼 label 선택을 끄고, UI crate 행 이름 label은 원본 행 `select-none`처럼 `.selectable(false)`라 전역 style이 없는 원격 클라이언트 행도 같습니다. 행 클릭 검사는 이름 글자 위(`Shape::Text` 사각형 중심)와 아이콘 위(텍스처 mesh 중심)도 누르고, UI 하네스는 데스크톱 context(같은 함수 적용)와 원격 context(`egui::Context::default()`) 둘 다로 그립니다(버그 `docs/bug/2026-12-13-native-explorer-row-text-selection.md`).
 
 ### 4.2 구조
 

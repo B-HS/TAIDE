@@ -1,7 +1,8 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use eframe::egui::{FontData, FontDefinitions, FontFamily};
-use resvg::usvg::fontdb::{Database, Family, Query, Weight};
+use resvg::usvg::fontdb::{Database, Family, ID, Query, Weight};
 #[cfg(target_os = "macos")]
 use taide_model::error::{AppError, AppResult};
 
@@ -30,11 +31,115 @@ const UI_FONT_STACK: [&str; 5] = [
 const SYSTEM_FONT_SIZE: f64 = 12.0;
 #[cfg(target_os = "macos")]
 const FONT_HEAD_BYTES: usize = 54;
+pub(crate) const UI_FONT_BYTES: usize = 64 * 1024 * 1024;
+
+type SystemFace<'a> = dyn Fn(&Database, Weight, usize, bool) -> Option<FontData> + 'a;
+
+struct Loaded {
+    id: ID,
+    instance: Option<Weight>,
+    name: String,
+}
 
 pub(crate) fn prepare(
     database: &Database,
     definitions: &mut FontDefinitions,
     remaining: &mut usize,
+    shared: &[(ID, String)],
+) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    let system: &SystemFace<'_> = &|database, weight, remaining, is_monospace| {
+        system_face(database, weight, remaining, is_monospace).ok()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let system: &SystemFace<'_> = &|_, _, _, _| None;
+    prepare_with(database, definitions, remaining, shared, system)
+}
+
+fn face_name(is_monospace: bool, weight: Weight, index: usize) -> String {
+    let role = if is_monospace { "mono" } else { "sans" };
+    format!("taide-ui/{role}/{}/{index}", weight.0)
+}
+
+fn reused(loaded: &[Loaded], id: ID, weight: Weight) -> Option<String> {
+    loaded
+        .iter()
+        .find(|face| face.id == id && face.instance.is_none_or(|instance| instance == weight))
+        .map(|face| face.name.clone())
+}
+
+fn nearest(database: &Database, loaded: &[Loaded], id: ID, weight: Weight) -> Option<String> {
+    let family = &database.face(id)?.families.first()?.0;
+    loaded
+        .iter()
+        .filter_map(|face| {
+            let info = database.face(face.id)?;
+            (info.families.first()?.0 == *family).then(|| {
+                (
+                    face.instance.unwrap_or(info.weight).0.abs_diff(weight.0),
+                    face,
+                )
+            })
+        })
+        .min_by_key(|(distance, _)| *distance)
+        .map(|(_, face)| face.name.clone())
+}
+
+fn budgeted(
+    definitions: &mut FontDefinitions,
+    remaining: &mut usize,
+    name: &str,
+    data: FontData,
+    warnings: &mut Vec<String>,
+) -> bool {
+    let bytes = match &data.font {
+        Cow::Owned(bytes) => bytes.capacity(),
+        Cow::Borrowed(bytes) => bytes.len(),
+    };
+    let Some(next) = remaining.checked_sub(bytes) else {
+        warnings.push("native UI fonts exceed their byte budget; using fallback fonts".into());
+        return false;
+    };
+    *remaining = next;
+    definitions.font_data.insert(name.into(), Arc::new(data));
+    true
+}
+
+fn load(
+    database: &Database,
+    definitions: &mut FontDefinitions,
+    remaining: &mut usize,
+    loaded: &mut Vec<Loaded>,
+    (id, weight, name): (ID, Weight, String),
+    warnings: &mut Vec<String>,
+) -> Option<String> {
+    let Ok(mut data) = crate::terminal_fonts::face_data(database, id, *remaining) else {
+        warnings.push("native UI font was refused; using fallback fonts".into());
+        return None;
+    };
+    let is_variable = crate::editor_fonts::has_weight_axis(&data);
+    if is_variable {
+        data.tweak
+            .coords
+            .push(crate::editor_fonts::WEIGHT_AXIS, f32::from(weight.0));
+    }
+    if !budgeted(definitions, remaining, &name, data, warnings) {
+        return None;
+    }
+    loaded.push(Loaded {
+        id,
+        instance: is_variable.then_some(weight),
+        name: name.clone(),
+    });
+    Some(name)
+}
+
+fn prepare_with(
+    database: &Database,
+    definitions: &mut FontDefinitions,
+    remaining: &mut usize,
+    shared: &[(ID, String)],
+    system: &SystemFace<'_>,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     if let Some(next) = remaining.checked_sub(CODICON_FONT.len()) {
@@ -53,6 +158,21 @@ pub(crate) fn prepare(
         );
         warnings.push("native find icons exceed their font byte budget".into());
     }
+    let mut loaded: Vec<Loaded> = shared
+        .iter()
+        .filter(|(_, name)| {
+            definitions
+                .font_data
+                .get(name)
+                .is_some_and(|data| !crate::editor_fonts::has_weight_axis(data))
+        })
+        .map(|(id, name)| Loaded {
+            id: *id,
+            instance: None,
+            name: name.clone(),
+        })
+        .collect();
+    let mut chains = Vec::new();
     for (weight, family, is_monospace) in [
         (Weight::NORMAL, FontFamily::Proportional, false),
         (
@@ -78,36 +198,21 @@ pub(crate) fn prepare(
             true,
         ),
     ] {
-        let fallback_family = if is_monospace {
-            FontFamily::Monospace
-        } else {
-            FontFamily::Proportional
-        };
-        let fallback = definitions.families[&fallback_family].clone();
-        #[cfg(target_os = "macos")]
-        let mut system = match system_face(database, weight, *remaining, is_monospace) {
-            Ok(data) => Some(data),
-            Err(_) => {
-                warnings.push("native system UI font is unavailable; using font stack".into());
-                None
+        let mut chain = Vec::new();
+        if let Some(data) = system(database, weight, *remaining, is_monospace) {
+            let name = face_name(is_monospace, weight, chain.len());
+            if budgeted(definitions, remaining, &name, data, &mut warnings) {
+                chain.push(name);
             }
-        };
-        #[cfg(not(target_os = "macos"))]
-        let mut system = None::<FontData>;
-        let mut selected = Vec::new();
+        } else if cfg!(target_os = "macos") {
+            warnings.push("native system UI font is unavailable; using font stack".into());
+        }
         let stack: &[&str] = if is_monospace {
             &CODE_FONT_STACK
         } else {
             &UI_FONT_STACK
         };
-        for name in stack {
-            if let Some(id) = crate::terminal_fonts::named(database, name, weight)
-                && !selected.contains(&id)
-            {
-                selected.push(id);
-            }
-        }
-        if let Some(id) = database.query(&Query {
+        let generic = database.query(&Query {
             families: &[if is_monospace {
                 Family::Monospace
             } else {
@@ -115,49 +220,67 @@ pub(crate) fn prepare(
             }],
             weight,
             ..Default::default()
-        }) && !selected.contains(&id)
-        {
-            selected.push(id);
+        });
+        let selected = stack
+            .iter()
+            .filter_map(|name| crate::terminal_fonts::named(database, name, weight))
+            .chain(generic);
+        for id in selected {
+            let name = face_name(is_monospace, weight, chain.len());
+            let face = reused(&loaded, id, weight).or_else(|| {
+                load(
+                    database,
+                    definitions,
+                    remaining,
+                    &mut loaded,
+                    (id, weight, name),
+                    &mut warnings,
+                )
+            });
+            if let Some(face) = face
+                && !chain.contains(&face)
+            {
+                chain.push(face);
+            }
         }
-        let mut chain = Vec::new();
-        for id in std::iter::once(None).chain(selected.into_iter().map(Some)) {
-            let result = if let Some(id) = id {
-                crate::terminal_fonts::face_data(database, id, *remaining).map(|mut data| {
-                    if data
-                        .variation_axes()
-                        .iter()
-                        .any(|axis| axis.tag.into_bytes() == *b"wght")
-                    {
-                        data.tweak.coords.push(b"wght", f32::from(weight.0));
-                    }
-                    data
-                })
-            } else {
-                let Some(data) = system.take() else {
-                    continue;
-                };
-                Ok(data)
-            };
-            let Ok(data) = result else {
-                warnings.push("native UI font was refused; using fallback fonts".into());
-                continue;
-            };
-            let bytes = match &data.font {
-                std::borrow::Cow::Owned(bytes) => bytes.capacity(),
-                std::borrow::Cow::Borrowed(bytes) => bytes.len(),
-            };
-            let Some(next) = remaining.checked_sub(bytes) else {
-                warnings
-                    .push("native UI fonts exceed their byte budget; using fallback fonts".into());
-                continue;
-            };
-            *remaining = next;
-            let role = if is_monospace { "mono" } else { "sans" };
-            let name = format!("taide-ui/{role}/{}/{}", weight.0, chain.len());
-            definitions.font_data.insert(name.clone(), Arc::new(data));
-            chain.push(name);
+        chains.push((family, weight, is_monospace, chain));
+    }
+    for (_, weight, is_monospace, chain) in &mut chains {
+        let fallbacks = crate::system_fonts::CJK_FONT_FALLBACKS
+            .iter()
+            .filter_map(|name| crate::terminal_fonts::named(database, name, *weight));
+        for id in fallbacks {
+            let name = face_name(*is_monospace, *weight, chain.len());
+            let face = reused(&loaded, id, *weight)
+                .or_else(|| nearest(database, &loaded, id, *weight))
+                .or_else(|| {
+                    load(
+                        database,
+                        definitions,
+                        remaining,
+                        &mut loaded,
+                        (id, *weight, name),
+                        &mut warnings,
+                    )
+                });
+            if let Some(face) = face
+                && !chain.contains(&face)
+            {
+                chain.push(face);
+            }
         }
-        chain.extend(fallback.clone());
+    }
+    for (family, _, is_monospace, mut chain) in chains {
+        let fallback_family = if is_monospace {
+            FontFamily::Monospace
+        } else {
+            FontFamily::Proportional
+        };
+        for name in &definitions.families[&fallback_family] {
+            if !chain.contains(name) {
+                chain.push(name.clone());
+            }
+        }
         definitions.families.insert(family, chain);
     }
     warnings
@@ -289,12 +412,176 @@ fn system_face(
 mod tests {
     use super::*;
     use eframe::egui;
+    use resvg::usvg::fontdb::{Language, Source};
     use skrifa::MetadataProvider;
 
     #[cfg(target_os = "macos")]
     const FONT_BUDGET: usize = 128 * 1024 * 1024;
     #[cfg(target_os = "macos")]
     const FONT_SIZE: f32 = 12.0;
+
+    const HANGUL: char = '한';
+    const GLYPH_SIZE: f32 = 13.0;
+    const SYSTEM_UNAVAILABLE: &str = "native system UI font is unavailable; using font stack";
+    const CJK_FIXTURE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../taide-remote-web/web/fonts/NotoSansKR-Variable.ttf"
+    );
+
+    fn renamed(database: &mut Database, source: Source, family: &str) -> ID {
+        let loaded = database.load_font_source(source);
+        let mut info = database.face(loaded[0]).unwrap().clone();
+        database.remove_face(loaded[0]);
+        info.families = vec![(family.into(), Language::English_UnitedStates)];
+        database.push_face_info(info)
+    }
+
+    fn hangul_database() -> Database {
+        let defaults = FontDefinitions::default();
+        let builtin = &defaults.font_data[&defaults.families[&FontFamily::Proportional][0]];
+        let mut database = Database::new();
+        renamed(
+            &mut database,
+            Source::Binary(Arc::new(builtin.font.to_vec())),
+            UI_FONT_STACK[1],
+        );
+        renamed(
+            &mut database,
+            Source::File(CJK_FIXTURE.into()),
+            crate::system_fonts::CJK_FONT_FALLBACKS[0],
+        );
+        database
+    }
+
+    fn ui_families() -> [FontFamily; 7] {
+        [
+            FontFamily::Proportional,
+            FontFamily::Name(MEDIUM_FAMILY.into()),
+            FontFamily::Name(SEMIBOLD_FAMILY.into()),
+            FontFamily::Name(BOLD_FAMILY.into()),
+            FontFamily::Monospace,
+            FontFamily::Name(CODE_SEMIBOLD_FAMILY.into()),
+            FontFamily::Name(CODE_BOLD_FAMILY.into()),
+        ]
+    }
+
+    fn unresolved_hangul_families(definitions: FontDefinitions) -> Vec<FontFamily> {
+        let context = egui::Context::default();
+        context.set_fonts(definitions);
+        let mut unresolved = Vec::new();
+        let mut output = context.run_ui(Default::default(), |ui| {
+            unresolved = ui_families()
+                .into_iter()
+                .filter(|family| {
+                    !ui.fonts_mut(|fonts| {
+                        fonts.has_glyph(&egui::FontId::new(GLYPH_SIZE, family.clone()), HANGUL)
+                    })
+                })
+                .collect();
+        });
+        output.textures_delta.clear();
+        unresolved
+    }
+
+    #[test]
+    fn ui_fonts는_시스템_글꼴_적재가_실패해도_ui_굵기_family마다_한글을_cjk_대체_글꼴로_그린다() {
+        let prepared = crate::terminal_fonts::prepare_requested(
+            &hangul_database(),
+            &crate::editor_fonts::Families {
+                terminal: crate::terminal_fonts::Requested::Default,
+                editor: crate::terminal_fonts::Requested::Default,
+            },
+        )
+        .unwrap();
+        #[cfg(target_os = "macos")]
+        assert!(
+            prepared
+                .warnings
+                .iter()
+                .any(|warning| warning == SYSTEM_UNAVAILABLE)
+        );
+        assert_eq!(
+            unresolved_hangul_families(prepared.definitions),
+            Vec::<FontFamily>::new()
+        );
+    }
+
+    #[test]
+    fn ui_fonts는_시스템_글꼴을_적재해도_시스템_face_뒤에_cjk_대체_글꼴을_붙여_한글을_그린다() {
+        let defaults = FontDefinitions::default();
+        let builtin = defaults.font_data[&defaults.families[&FontFamily::Proportional][0]].clone();
+        let mut definitions = defaults.clone();
+        let mut budget = UI_FONT_BYTES;
+        let warnings = prepare_with(
+            &hangul_database(),
+            &mut definitions,
+            &mut budget,
+            &[],
+            &|_, _, _, _| Some(builtin.as_ref().clone()),
+        );
+        assert!(!warnings.iter().any(|warning| warning == SYSTEM_UNAVAILABLE));
+        for family in ui_families() {
+            let system = &definitions.families[&family][0];
+            assert!(system.starts_with("taide-ui/") && system.ends_with("/0"));
+            assert_eq!(definitions.font_data[system].as_ref(), builtin.as_ref());
+        }
+        assert_eq!(
+            unresolved_hangul_families(definitions),
+            Vec::<FontFamily>::new()
+        );
+    }
+
+    #[test]
+    fn ui_fonts는_터미널이_적재한_정적_cjk_face를_다시_읽지_않고_가까운_굵기로_ui_family에_공유한다()
+     {
+        const CJK_FACES: [(u16, usize); 4] = [(400, 1), (500, 2), (600, 3), (700, 4)];
+        let defaults = FontDefinitions::default();
+        let builtin = defaults.font_data[&defaults.families[&FontFamily::Proportional][0]]
+            .font
+            .to_vec();
+        let mut database = Database::new();
+        for (weight, padding) in CJK_FACES {
+            let mut bytes = builtin.clone();
+            bytes.resize(builtin.len() + padding, 0);
+            let id = renamed(
+                &mut database,
+                Source::Binary(Arc::new(bytes)),
+                crate::system_fonts::CJK_FONT_FALLBACKS[0],
+            );
+            let mut info = database.face(id).unwrap().clone();
+            database.remove_face(id);
+            info.weight = Weight(weight);
+            info.post_script_name = format!("SyntheticCjk-{weight}");
+            database.push_face_info(info);
+        }
+        let prepared = crate::terminal_fonts::prepare_requested(
+            &database,
+            &crate::editor_fonts::Families {
+                terminal: crate::terminal_fonts::Requested::Default,
+                editor: crate::terminal_fonts::Requested::Default,
+            },
+        )
+        .unwrap();
+        let definitions = &prepared.definitions;
+        let terminal = |family: FontFamily| definitions.families[&family][0].clone();
+        let regular = terminal(crate::terminal_fonts::family());
+        let bold = terminal(crate::terminal_fonts::styled_family(true, false));
+        let padding = |name: &str| definitions.font_data[name].font.len() - builtin.len();
+        assert_eq!((padding(&regular), padding(&bold)), (1, 4));
+        for (family, shared) in ui_families()
+            .into_iter()
+            .zip([&regular, &regular, &bold, &bold, &regular, &bold, &bold])
+        {
+            assert!(definitions.families[&family].contains(shared), "{family:?}");
+        }
+        assert!(
+            definitions
+                .font_data
+                .iter()
+                .filter(|(name, _)| name.starts_with("taide-ui/"))
+                .all(|(_, data)| data.font.len() <= builtin.len())
+        );
+    }
 
     #[test]
     fn ui_fonts는_실제_weight_face선택과_공유budget_거절을_보존한다() {
@@ -338,7 +625,7 @@ mod tests {
         );
         let mut definitions = defaults.clone();
         let mut budget = builtin.font.len() * 3 + CODICON_FONT.len();
-        prepare(&database, &mut definitions, &mut budget);
+        prepare(&database, &mut definitions, &mut budget, &[]);
         assert_eq!(budget, 0);
         assert!(
             definitions.families[&FontFamily::Proportional][0].starts_with("taide-ui/sans/400/")
@@ -357,7 +644,7 @@ mod tests {
         assert!(parsed.charmap().map('M').is_some());
         let mut refused = defaults.clone();
         let mut budget = 0;
-        let warnings = prepare(&database, &mut refused, &mut budget);
+        let warnings = prepare(&database, &mut refused, &mut budget, &[]);
         assert!(!warnings.is_empty());
         assert_eq!(budget, 0);
         assert_eq!(
@@ -422,7 +709,7 @@ mod tests {
         assert_ne!(medium_font.tweak.coords, semibold_font.tweak.coords);
         let mut definitions = FontDefinitions::default();
         let mut budget = FONT_BUDGET;
-        let warnings = prepare(&database, &mut definitions, &mut budget);
+        let warnings = prepare(&database, &mut definitions, &mut budget, &[]);
         assert!(
             !warnings
                 .iter()

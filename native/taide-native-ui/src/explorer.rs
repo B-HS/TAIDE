@@ -1600,11 +1600,17 @@ impl Explorer {
                                     ui.allocate_ui_with_layout(
                                         egui::vec2(width, ROW_HEIGHT),
                                         egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| ui.add(egui::Label::new(name.color(color)).truncate()),
+                                        |ui| {
+                                            ui.add(
+                                                egui::Label::new(name.color(color))
+                                                    .selectable(false)
+                                                    .truncate(),
+                                            )
+                                        },
                                     );
                                 }
                                 None => {
-                                    ui.add(egui::Label::new(name).truncate());
+                                    ui.add(egui::Label::new(name).selectable(false).truncate());
                                 }
                             }
                             response.widget_info(|| {

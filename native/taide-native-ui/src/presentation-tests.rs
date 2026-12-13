@@ -144,6 +144,20 @@ fn apply_text_styles는_모든_테마_style의_body를_원본_본문_13px_비례
     );
 }
 
+#[test]
+fn disable_label_text_selection은_모든_테마_style의_label_선택을_끄고_테마가_바뀌어도_유지한다() {
+    let context = egui::Context::default();
+    assert!(context.global_style().interaction.selectable_labels);
+
+    disable_label_text_selection(&context);
+
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        assert!(!context.style_of(theme).interaction.selectable_labels);
+    }
+    apply_visuals(&context, &Visuals::light());
+    assert!(!context.global_style().interaction.selectable_labels);
+}
+
 const EDITOR_BASE_TOKENS: [(&str, &str); 11] = [
     ("editor.background", "#010203"),
     ("editor.foreground", "#111213"),

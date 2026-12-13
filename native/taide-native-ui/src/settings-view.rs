@@ -60,6 +60,7 @@ const CUSTOM_ROW_Y: i8 = 6;
 const ROW_RADIUS: u8 = 6;
 const TOC_ROW_HEIGHT: f32 = 28.0;
 const TOC_ROW_GAP: f32 = 2.0;
+const TOC_ROW_PADDING_X: f32 = 12.0;
 const SWITCH_WIDTH: f32 = crate::ui_switch::WIDTH;
 const SWITCH_HEIGHT: f32 = crate::ui_switch::HEIGHT;
 const CHECK_SIZE: f32 = 16.0;
@@ -960,7 +961,31 @@ impl View {
                                 })
                                 .stroke(Stroke::NONE)
                                 .corner_radius(ROW_RADIUS);
-                                let response = toc.add_sized([TOC_WIDTH, TOC_ROW_HEIGHT], button);
+                                let response = toc
+                                    .allocate_ui_with_layout(
+                                        egui::vec2(TOC_WIDTH, TOC_ROW_HEIGHT),
+                                        egui::Layout::left_to_right(Align::Center)
+                                            .with_main_align(Align::Min)
+                                            .with_main_justify(true)
+                                            .with_cross_justify(true),
+                                        |ui| {
+                                            ui.spacing_mut().button_padding =
+                                                egui::vec2(TOC_ROW_PADDING_X, 0.0);
+                                            let widgets = &mut ui.visuals_mut().widgets;
+                                            for visuals in [
+                                                &mut widgets.noninteractive,
+                                                &mut widgets.inactive,
+                                                &mut widgets.hovered,
+                                                &mut widgets.active,
+                                                &mut widgets.open,
+                                            ] {
+                                                visuals.expansion = 0.0;
+                                                visuals.bg_stroke = Stroke::NONE;
+                                            }
+                                            ui.add(button)
+                                        },
+                                    )
+                                    .inner;
                                 #[cfg(any(test, feature = "inspection"))]
                                 output
                                     .traces

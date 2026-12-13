@@ -157,6 +157,49 @@ fn 실제_목차는_원본_14항목_순서이고_클릭한_카드를_목차_첫_
     });
 }
 
+const ORIGINAL_TOC_WIDTH: f32 = 192.0;
+const ORIGINAL_TOC_PADDING_X: f32 = 12.0;
+const TOC_TEXT_TOLERANCE: f32 = 0.5;
+
+#[test]
+fn 실제_목차_항목_글자는_원본_text_left_px_3처럼_192px_버튼_왼쪽_12px에서_시작한다() {
+    let mut scene = Scene::launch(None, |_| {});
+    let registry: &'static PerfRegistry = Box::leak(Box::new(PerfRegistry::new()));
+    registry.set_enabled(true);
+    scene.ports(Ports {
+        perf: registry,
+        agents: missing_cli_agents(),
+        ..Default::default()
+    });
+    let loading = scene.text("settings.loading");
+    let performance = scene.text(Section::Performance.title());
+    wait_texts(&mut scene, "sections loaded", &[], |_, output| {
+        texts_of(output, &loading).is_empty() && !texts_of(output, &performance).is_empty()
+    });
+    scene.resize(TOC_SCREEN);
+    let labels = ORIGINAL_TOC
+        .iter()
+        .map(|section| scene.text(section.title()))
+        .collect::<Vec<_>>();
+    let output = wait_texts(&mut scene, "toc", &[], |_, output| {
+        labels
+            .iter()
+            .all(|label| toc_rect(output, label).is_some() && !nodes(output, label).is_empty())
+    });
+    let misplaced = labels
+        .iter()
+        .filter_map(|label| {
+            let button = toc_button(&output, label);
+            let text = toc_rect(&output, label).unwrap();
+            let is_placed = (button.width() - ORIGINAL_TOC_WIDTH).abs() <= TOC_TEXT_TOLERANCE
+                && (text.left() - button.left() - ORIGINAL_TOC_PADDING_X).abs()
+                    <= TOC_TEXT_TOLERANCE;
+            (!is_placed).then(|| format!("{label}: button {button:?}, text {text:?}"))
+        })
+        .collect::<Vec<_>>();
+    assert!(misplaced.is_empty(), "{misplaced:#?}");
+}
+
 #[test]
 fn 실제_글꼴_picker는_모노스페이스_필터_검색_시스템기본과_선택을_설정에_반영한다() {
     let mut scene = Scene::launch(None, |_| {});

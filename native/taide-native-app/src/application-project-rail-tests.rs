@@ -347,6 +347,113 @@ fn 실제_app_rail은_표시_glyph와_폴링된_에이전트_상태와_배지_�
     assert!(!has_label(&output, &working_label));
 }
 
+const CSS_BORDER_WIDTH: f32 = 1.0;
+const RETINA_PIXELS_PER_POINT: f32 = 2.0;
+
+fn flat_shapes(output: &egui::FullOutput) -> Vec<&egui::Shape> {
+    output
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes.iter().collect::<Vec<_>>(),
+            shape => vec![shape],
+        })
+        .collect()
+}
+
+#[test]
+fn 실제_app_rail_오른쪽_경계선은_테마_app_border로_rail_안_마지막_1px에_남고_옆_탐색기_배경에_덮이지_않는다()
+ {
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir()
+            .join(format!("taide-native-rail-border-{}", ProjectId::new())),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join("alpha");
+    for directory in [&data, &root] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let alpha = ProjectId::new();
+    let slot = ShellSlotId::new();
+    let state = isolated_state(data);
+    insert_project(&state, &alpha, &root, "alpha", false);
+    {
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&alpha, &root, "alpha")];
+        session.active_project = Some(alpha.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: alpha.clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let border = application.shell.colors.border;
+    let rail = taide_native_ui::shell::PROJECT_RAIL_WIDTH;
+    let output = paint_until(
+        application,
+        &context,
+        "rail and explorer",
+        |_| {},
+        |output| {
+            has_label(output, "alpha")
+            && flat_shapes(output).iter().any(|shape| {
+                matches!(shape, egui::Shape::Rect(rect) if rect.rect.left() == rail && rect.fill.a() > 0)
+            })
+        },
+    );
+    assert!(context.tessellation_options(|options| options.round_line_segments_to_pixels));
+    let shapes = flat_shapes(&output);
+    let borders = shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, shape)| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.color == border
+                    && points[0].x == points[1].x
+                    && (points[0].x - rail).abs() <= CSS_BORDER_WIDTH =>
+            {
+                Some((index, *points, *stroke))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [(index, points, stroke)] = borders.as_slice() else {
+        panic!("one rail right border: {borders:?}")
+    };
+    assert_eq!(stroke.width, CSS_BORDER_WIDTH);
+    let line = egui::Rangef::new(points[0].y, points[1].y).as_positive();
+    let inside = egui::Rangef::new(rail - CSS_BORDER_WIDTH, rail);
+    let mut failures = Vec::new();
+    for pixels_per_point in [1.0, RETINA_PIXELS_PER_POINT] {
+        let mut center = points[0].x;
+        stroke.round_center_to_pixel(pixels_per_point, &mut center);
+        let columns = egui::Rangef::new(center - stroke.width / 2.0, center + stroke.width / 2.0);
+        if columns != inside {
+            failures.push(format!("ppp={pixels_per_point}: columns {columns:?}"));
+        }
+        let covering = shapes[index + 1..]
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill.a() > 0
+                        && rect.rect.x_range().intersection(columns).span() > 0.0
+                        && rect.rect.y_range().intersection(line).span() > 0.0 =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if !covering.is_empty() {
+            failures.push(format!("ppp={pixels_per_point}: covered by {covering:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 #[test]
 fn 실제_app_rail_메뉴는_슬롯열기_그룹제거_표시초기화_표시dialog_저장과_프로젝트_닫기를_runtime에_반영한다()
  {

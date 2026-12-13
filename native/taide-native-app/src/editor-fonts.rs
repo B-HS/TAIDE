@@ -7,7 +7,7 @@ use taide_model::error::{AppError, AppResult};
 use taide_model::settings::Settings;
 use taide_native_ui::font_families::{EDITOR_BOLD_FAMILY, EDITOR_FAMILY};
 
-use crate::terminal_fonts::{FONT_FALLBACKS, Requested, face_data, named, requested, ui_monospace};
+use crate::terminal_fonts::{Requested, face_data, fallback_names, named, requested, ui_monospace};
 
 pub(crate) const WEIGHT_AXIS: &[u8; 4] = b"wght";
 
@@ -121,11 +121,7 @@ pub(crate) fn prepare(
         }
     }
     selected.extend(ui_monospace(database));
-    selected.extend(
-        FONT_FALLBACKS
-            .iter()
-            .filter_map(|name| named(database, name, Weight::NORMAL)),
-    );
+    selected.extend(fallback_names().filter_map(|name| named(database, name, Weight::NORMAL)));
     selected.extend(database.query(&Query {
         families: &[Family::Monospace],
         ..Default::default()

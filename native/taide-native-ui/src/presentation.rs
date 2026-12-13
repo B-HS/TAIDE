@@ -279,6 +279,13 @@ pub fn apply_text_styles(context: &egui::Context) {
     });
 }
 
+/// Makes label text unselectable like the original `body { user-select: none }` (`global.css`
+/// 318), so a click on a row's name reaches the row; labels the original lets the user select
+/// opt back in with `Label::selectable(true)`.
+pub fn disable_label_text_selection(context: &egui::Context) {
+    context.all_styles_mut(|style| style.interaction.selectable_labels = false);
+}
+
 pub fn editor_appearance(
     theme: &ResolvedTheme,
     settings: &Settings,

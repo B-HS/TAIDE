@@ -12,10 +12,12 @@
 - [x] 실제 OS variation dictionary의 각 key/value를 CFNumber로 검증하고 tag·finite value·실제 axis 범위를 확인합니다. medium에 literal500을 강제하지 않습니다. 읽기 전용 실제 API 관찰값은 wght510/opsz17이었으며 synthetic bold를 쓰지 않았습니다.
 - [x] 원본 fallback stack Segoe UI/Roboto/Helvetica Neue/Arial/Noto Sans KR와 fontdb SansSerif·egui fallback을 regular/medium별로 구성합니다. 실제 static500 face를 조회하며 variable fallback에는 wght 좌표를 전달합니다. 터미널 PostScript 지정은 기존의 정확한 face를 보존합니다.
 - [x] 기존 안전한 `face_data`의 NOFOLLOW/NONBLOCK/CLOEXEC·파일 종류/크기/성장·font/index 검증을 유지합니다. face64MiB/terminal+UI 공유128MiB 상한을 차례로 차감하며 미리 여러 font allocation을 일괄 보관하지 않습니다. 경고에 경로나 이름은 출력하지 않습니다.
+    - 갱신(2026-12-13): "terminal+UI 공유 128MiB"는 더 이상 맞지 않습니다. 터미널 굵은·기울임 face 추가(`db1729b2`) 뒤 터미널이 공유 예산을 먼저 다 써서 UI face 가 거절되던 결함(user-2)을 고치면서, UI 는 자기 예산 `ui_fonts::UI_FONT_BYTES`(64MiB)를 쓰고 터미널·편집기는 128MiB 를 나눠 씁니다(정의 바이트 최대 192MiB). face 64MiB 한도와 파일 검사는 그대로입니다. 사용자 확인 대기 결정입니다. 근거: `docs/bug/2026-12-13-native-ui-font-hangul-tofu.md`, `docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ui-fonts.md` 6·9절.
 - [x] Problems title·파일 그룹 이름에 medium family를 연결했습니다. 실제 headless Problems title의 family/12px·nonempty glyph mesh를 확인했습니다. 그룹 이름의 별도 renderer assertion이나 실제 GUI 픽셀 검증은 수행하지 않았습니다.
 - [x] 합성 weight/대소문자/PostScript 선택과 공유 budget0 거절·기본 fallback, 기존 terminal binary/file/TTC/invalid data/index·loader cancel/late reply/task0 검사를 확인했습니다.
 - [ ] `tnum` OpenType 숫자 기능입니다. pinned epaint shaping이 `ShapeOptions::new()`를 쓰고 TextFormat에 feature 선택 필드가 없어 아직 구현하지 않았습니다. mono 대체나 임의 숫자 폭 조정으로 완료 처리하지 않습니다.
 - [ ] CJK/script cascade·전체 optical size/line metrics·Windows/Linux 실행·전체 UI/실제 GUI parity입니다. CSS500과 AppKit Medium의 모든 glyph/pixel 동등성도 별도 확인이 필요합니다.
+    - 갱신(2026-12-13): CJK 는 일부 진행됐습니다. UI 7개 family 체인 끝(egui 기본 글꼴 앞)에 원본 `font-stack.ts` 1행의 `Apple SD Gothic Neo`(공용 `system_fonts::CJK_FONT_FALLBACKS`)를 붙여 한글·가나·상당수 한자가 보입니다. 간체 전용 글자, macOS 밖 OS, CJK medium·semibold 굵기 일치는 남았습니다(`docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ui-fonts.md` 6·8절).
 
 ## 의존성·실행 결과
 
