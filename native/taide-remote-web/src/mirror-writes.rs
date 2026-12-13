@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 use taide_model::file::{MirrorEntry, MirrorWriteReceipt};
 use taide_model::ids::{ProjectId, TabId};
 use taide_native_editor::document::{DocumentId, EditorError};
+use taide_native_editor::view::ViewKey;
 
+use crate::files::FileViews;
 use crate::shell::{Call, Failure};
 use crate::{InvokeError, ResponsePayload};
 
@@ -68,14 +70,33 @@ impl UntitledWriteRequest {
     pub fn revision(&self) -> u64 {
         self.revision
     }
+
+    pub fn project(&self) -> &ProjectId {
+        &self.project
+    }
+
+    pub fn tab(&self) -> &TabId {
+        &self.tab
+    }
+
+    pub fn content(&self) -> &str {
+        &self.content
+    }
 }
 
 struct UntitledEntry {
     document: DocumentId,
     revision: Option<u64>,
+    in_flight: Option<u64>,
     due: Option<Duration>,
     active: bool,
     failure: Option<MirrorError>,
+}
+
+impl UntitledEntry {
+    fn is_writable(&self) -> bool {
+        self.revision.is_some() && self.failure.is_none() && self.in_flight != self.revision
+    }
 }
 
 impl WriteRequest {
@@ -167,10 +188,14 @@ impl MirrorWrites {
             .or_insert(UntitledEntry {
                 document,
                 revision: None,
+                in_flight: None,
                 due: None,
                 active: true,
                 failure: None,
             });
+        if entry.document != document {
+            entry.in_flight = None;
+        }
         entry.document = document;
         entry.active = true;
         entry.revision = Some(revision);
@@ -181,11 +206,7 @@ impl MirrorWrites {
     pub fn ready_untitled(&self, now: Duration) -> Vec<(ProjectId, TabId)> {
         self.untitled
             .iter()
-            .filter(|(_, entry)| {
-                entry.revision.is_some()
-                    && entry.failure.is_none()
-                    && entry.due.is_some_and(|due| due <= now)
-            })
+            .filter(|(_, entry)| entry.is_writable() && entry.due.is_some_and(|due| due <= now))
             .map(|(key, _)| key.clone())
             .collect()
     }
@@ -198,7 +219,7 @@ impl MirrorWrites {
     ) -> Option<UntitledWriteRequest> {
         let entry = self.untitled.get_mut(&(project.clone(), tab.clone()))?;
         let revision = entry.revision?;
-        if entry.failure.is_some() {
+        if !entry.is_writable() {
             return None;
         }
         entry.due = None;
@@ -208,6 +229,28 @@ impl MirrorWrites {
             content,
             revision,
         })
+    }
+
+    pub fn prepare_ready_untitled(
+        &mut self,
+        files: &FileViews,
+        now: Duration,
+    ) -> Vec<UntitledWriteRequest> {
+        let mut requests = Vec::new();
+        for (project, tab) in self.ready_untitled(now) {
+            let Some(document) = files.untitled_document(&tab) else {
+                continue;
+            };
+            let Ok(snapshot) = files.store().documents().snapshot(document) else {
+                continue;
+            };
+            if !snapshot.dirty {
+                self.settle_untitled(&project, &tab, false, now);
+                continue;
+            }
+            requests.extend(self.prepare_untitled(&project, &tab, snapshot.rope.to_string()));
+        }
+        requests
     }
 
     pub fn settle_untitled(
@@ -221,12 +264,13 @@ impl MirrorWrites {
             return;
         };
         if dirty {
-            if entry.revision.is_some() {
+            if entry.is_writable() {
                 entry.due = Some(now);
             }
             return;
         }
         entry.revision = None;
+        entry.in_flight = None;
         entry.due = None;
         entry.failure = None;
     }
@@ -241,24 +285,29 @@ impl MirrorWrites {
         let Some(entry) = self.untitled.get_mut(&(project.clone(), tab.clone())) else {
             return;
         };
+        if entry.in_flight == Some(revision) {
+            entry.in_flight = None;
+        }
         if entry.revision == Some(revision) {
             entry.revision = None;
             entry.due = None;
             entry.failure = None;
-        } else if entry.revision.is_some() && entry.failure.is_none() {
+        } else if entry.is_writable() {
             entry.due = Some(now);
         }
     }
 
-    pub fn untitled_sent(&mut self, project: &ProjectId, tab: &TabId) {
+    pub fn untitled_sent(&mut self, project: &ProjectId, tab: &TabId, revision: u64) {
         if let Some(entry) = self.untitled.get_mut(&(project.clone(), tab.clone())) {
             entry.due = None;
+            entry.in_flight = Some(revision);
         }
     }
 
     pub fn untitled_failed(&mut self, project: &ProjectId, tab: &TabId, error: MirrorError) {
         if let Some(entry) = self.untitled.get_mut(&(project.clone(), tab.clone())) {
             entry.due = None;
+            entry.in_flight = None;
             entry.failure = Some(error);
         }
     }
@@ -267,7 +316,7 @@ impl MirrorWrites {
         for entry in self
             .untitled
             .values_mut()
-            .filter(|entry| entry.revision.is_some() && entry.failure.is_none())
+            .filter(|entry| entry.is_writable())
         {
             entry.due = Some(now);
         }
@@ -285,9 +334,32 @@ impl MirrorWrites {
     pub fn next_untitled_deadline(&self) -> Option<Duration> {
         self.untitled
             .values()
-            .filter(|entry| entry.failure.is_none())
+            .filter(|entry| entry.is_writable())
             .filter_map(|entry| entry.due)
             .min()
+    }
+
+    pub fn release_closed_untitled(
+        &mut self,
+        files: &mut FileViews,
+        key: &ViewKey,
+        now: Duration,
+    ) -> Result<bool, EditorError> {
+        let Some(project) = files.untitled_project(&key.tab).cloned() else {
+            return Ok(false);
+        };
+        if let Some(entry) = self
+            .untitled
+            .get_mut(&(project, key.tab.clone()))
+            .filter(|entry| entry.revision.is_some())
+        {
+            if entry.is_writable() {
+                entry.due = Some(now);
+            }
+            return Ok(false);
+        }
+        files.discard_closed_untitled(key)?;
+        Ok(true)
     }
 
     pub fn untitled_has_project(&self, project: &ProjectId) -> bool {
@@ -585,6 +657,12 @@ impl MirrorWrites {
                 entry.due = Some(now);
             }
         }
+        for entry in self.untitled.values_mut() {
+            entry.failure = None;
+            if entry.is_writable() {
+                entry.due = Some(now);
+            }
+        }
         for cleanup in self.cleanups.values_mut() {
             cleanup.failure = None;
         }
@@ -598,6 +676,7 @@ impl MirrorWrites {
         }
         for entry in self.untitled.values_mut() {
             entry.due = None;
+            entry.in_flight = None;
             if entry.revision.is_some() {
                 entry.failure = Some(MirrorError::Rpc(Failure::Invocation(InvokeError::Closed)));
             }

@@ -367,6 +367,13 @@ pub fn editor_folding(tier: FileSizeTier) -> bool {
     !matches!(tier, FileSizeTier::Large | FileSizeTier::ReadOnly)
 }
 
+/// Turns folding and bracket pair colorization on or off for a document of `tier`, the way the
+/// desktop editor gates them (monaco `folding: !largeFile`).
+pub fn apply_document_tier(presentation: &mut EditorPresentation, tier: FileSizeTier) {
+    presentation.options.folding = editor_folding(tier);
+    presentation.options.bracket_pair_colorization &= editor_folding(tier);
+}
+
 pub fn editor_display_colors(
     theme: &ResolvedTheme,
 ) -> AppResult<crate::editor_display::EditorDisplayColors> {

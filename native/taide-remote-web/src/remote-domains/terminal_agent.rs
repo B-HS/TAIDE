@@ -760,18 +760,21 @@ impl State {
         }
     }
 
-    /// Answers the save requests that waited on the `file_save` reply this event reports.
-    pub fn save_finished(&mut self, ports: &mut impl Ports, event: &FileEvent) {
+    /// Answers the save requests that waited on the `file_save` reply this event reports, and
+    /// returns whether any request was waiting on it.
+    pub fn save_finished(&mut self, ports: &mut impl Ports, event: &FileEvent) -> bool {
         let FileEvent::SaveFinished { path, result, .. } = event else {
-            return;
+            return false;
         };
         let (settled, waiting) = std::mem::take(&mut self.ide_saves)
             .into_iter()
             .partition::<Vec<_>, _>(|request| request.path == *path);
         self.ide_saves = waiting;
+        let has_settled = !settled.is_empty();
         for request in settled {
             self.resolve_save(ports, &request.request_id, result.is_ok());
         }
+        has_settled
     }
 
     pub fn event(

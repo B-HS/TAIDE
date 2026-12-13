@@ -27,6 +27,7 @@
 - `native/taide-native-ui/src/editor_surface.rs`에 `NativeEditor::show_tokenized_with_save(ui, store, view, request_focus, presentation, tokens)`를 추가했습니다. 기존 `show_presented_with_save`와 같은 Cmd+S keymap/`save_requested`를 유지하면서 `show_tokenized`로 토큰을 넘깁니다. 기존 호출부 동작은 바뀌지 않습니다.
 - `native/taide-remote-web/src/files.rs`의 `FileSurface`에 `tokens: Option<&HighlightedDocument>`를 더하고, `FileViews::show`가 토큰이 있으면 `show_tokenized_with_save`, 없으면 `show_presented_with_save`를 씁니다. 테스트의 `FileSurface` literal과 `show` 호출은 `tokens: None`/`None` 인자를 더하는 기계적 수정만 했습니다.
 - `native/taide-remote-web/src/browser-editor.rs`에 탭별 `token_cache`(문서·revision·language·theme 키)를 두었습니다. 파일 탭을 그릴 때 `ensure_tokens`가 문서 스냅샷과 테마로 `HighlightedDocument`를 만들고, `FileSurface.tokens`로 넘깁니다. `unbind_file`은 캐시와 view state 기록을 지웁니다.
+  - 정정(2026-12-13, rw-fix-editor core, editor-core-7·8·9): 3b5fdeef까지 `unbind_file`은 제품 경로에서 호출되지 않았고(닫은 탭의 문서·view·토큰 캐시가 남음), 편집한 프레임은 토큰 revision이 맞지 않아 기본색으로 그렸으며 키 입력마다 문법 컴파일과 전체 토큰화를 다시 했습니다. 지금은 poll의 `reconcile_closed_tabs`가 닫힌 탭에 `unbind_file`을 부르고, `HighlightedDocument::follow`가 토크나이저를 재사용해 바뀐 줄만 다시 토큰화하며 파일 탭 토큰 closure가 입력 처리 뒤 따라잡습니다. 검사: `tests/syntax-d3.rs` `편집한_프레임의_토큰은_같은_프레임에서_새_revision을_따라간다`, `편집_추적은_토크나이저를_다시_만들지_않고_바뀐_줄만_다시_토큰화한다`, `tests/untitled-d2.rs` `닫힌_탭의_파일과_untitled_바인딩을_찾아_문서를_놓는다`. QA `2026-12-13-native-lane-rw-fix-editor-core.md`.
 - 이번 묶음은 파일 탭만 구문 강조합니다. untitled는 원본처럼 plaintext이고, 앱 파일 탭은 기존 표시 경로 그대로입니다.
 
 ## 2. 검사
@@ -61,6 +62,7 @@
 - **파일 탭만 강조**: 앱 파일 탭(설정 JSON 등)과 untitled는 이번 경로에 토큰을 넘기지 않습니다. untitled는 원본도 plaintext입니다.
 - **semantic token 없음**: D4(LSP) 전이라 semantic token 오버레이는 없습니다. 구문 토큰만 적용됩니다.
 - **토큰 캐시**: 문서·revision·language·theme가 같을 때만 재사용합니다. 탭을 닫으면 `unbind_file`에서 지우지만, 보조 창/다른 pane의 같은 문서는 탭별 캐시를 따로 가집니다.
+  - 정정(2026-12-13): "탭을 닫으면 `unbind_file`에서 지운다"는 3b5fdeef에서 사실이 아니었습니다(호출 없음). 지금은 닫힌 탭 정리가 부르고, 캐시는 같은 문서·언어·테마면 revision이 바뀌어도 `follow`로 이어 씁니다.
 - **테스트 기대값**: D2에서 정정한 Monaco 1-based column 규칙과 같은 원칙을 따릅니다. 새 D3 테스트는 테마 tokenColors의 실제 결과를 단언합니다.
 
 ## 5. 브라우저 실기 항목

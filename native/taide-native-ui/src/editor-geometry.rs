@@ -267,8 +267,6 @@ impl RowLayout<'_> {
                     styles: &tokens.styles,
                     row_start_byte: 0,
                 });
-            #[cfg(any())]
-            let tokens = None;
             let is_syntax_highlighted = !self
                 .preview_styles
                 .iter()
@@ -278,10 +276,6 @@ impl RowLayout<'_> {
             } else {
                 self.preview_colors.foreground
             };
-            #[cfg(any())]
-            let foreground = self.appearance.foreground.gamma_multiply(PREVIEW_OPACITY);
-            #[cfg(any())]
-            let is_syntax_highlighted = true;
             text.style_injections(foreground, tokens, is_syntax_highlighted);
             {
                 text.injection_background = self.preview_colors.background;

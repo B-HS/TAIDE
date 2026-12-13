@@ -380,6 +380,55 @@ fn 일치_한도와_시간_중단을_부분_결과에_표시한다() {
 }
 
 #[test]
+fn 주입한_시계가_제한_시간을_넘기면_찾기와_바꾸기는_중간에_멈춘다() {
+    const LINES: usize = 64;
+    const TICK: Duration = Duration::from_millis(1);
+    const TIMEOUT: Duration = Duration::from_millis(8);
+    let text = "cat\n".repeat(LINES);
+    let rope = Rope::from_str(&text);
+    let query = literal("cat", false);
+    let ticks = std::cell::Cell::new(Duration::ZERO);
+    let clock = || {
+        ticks.set(ticks.get() + TICK);
+        ticks.get()
+    };
+    let timed = query
+        .find_matches_with(&rope, &[], FIND_MATCH_LIMIT, Some(TIMEOUT), &clock)
+        .unwrap();
+    assert!(timed.timed_out);
+    assert!(!timed.matches.is_empty() && timed.matches.len() < LINES);
+    let untimed = query
+        .find_matches_with(&rope, &[], FIND_MATCH_LIMIT, None, &clock)
+        .unwrap();
+    assert_eq!(untimed.matches.len(), LINES);
+    let missing = literal("dog", false);
+    assert!(
+        missing
+            .find_next_with(&rope, 0, true, Some(TIMEOUT), &clock)
+            .is_err()
+    );
+    assert!(
+        missing
+            .find_previous_with(&rope, rope.len_bytes(), true, Some(TIMEOUT), &clock)
+            .is_err()
+    );
+    let (store, view) = fixture(&text, false);
+    let document = snapshot(&store, view);
+    assert!(
+        taide_native_editor::find_replacement::replacement_edits_with(
+            &query,
+            &document,
+            &[],
+            &ReplacePattern::new("dog", false),
+            false,
+            Some(TIMEOUT),
+            &clock,
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn 잘못된_utf8_범위는_패닉_없이_거부한다() {
     let rope = Rope::from_str("한cat");
     let query = literal("cat", false);
