@@ -395,6 +395,7 @@
                         "build-remote-web.ts 의 삭제 가드는 실제 경로(realpath)로 비교하고, 지우는 대상은 이 script 가 만든 출력 폴더임을 표시 파일로 확인합니다. 조건에 맞지 않으면 지우지 않고 실패합니다.",
                         "진입점은 시작 실패와 panic 을 화면에 알립니다. 원본 TS 의 부팅 실패 표시를 src/ 에서 확인해 같은 문구 키를 씁니다.",
                         "글꼴 응답은 넣기 전에 글꼴로 해석되는지 확인합니다.",
+                        "fix-desktop-ui lane 이 넘긴 것(docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ui-click.md 7절): 원격 앱은 egui 전역 style 을 설정하지 않아 기본값 label 의 글자가 선택됩니다. 원본은 전역 user-select: none 입니다. 원격 context 를 만든 직후(src/canvas.rs)에 taide_native_ui::presentation::disable_label_text_selection 을 부르고, 원격 context 에서 label 위 클릭이 글자 선택을 시작하지 않는 것을 검사로 단언합니다.",
                         "자산 크기·파일 수 기록은 2026-12-13 실측(wasm 27,661,735 bytes, 자산 47,972,239 bytes, 7 files)으로 고치고, 이 lane 의 수정 뒤 다시 잰 값이 있으면 그 값을 씁니다."
                     ]
                 }
