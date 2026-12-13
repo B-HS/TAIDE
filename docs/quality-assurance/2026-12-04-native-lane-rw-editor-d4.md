@@ -43,6 +43,10 @@
 - **기타 데스크톱 LSP 범위**: code action, formatting, rename, semantic token, inlay hint, folding, document/workspace symbol, code lens, selection range.
 - **capability 협상**: 빈 `capabilities`와 `initializationOptions` 없음. 서버별 root strategy·manifest 옵션·설치 감지도 사용하지 않고 프로젝트 root를 그대로 씁니다.
 
+갱신(2026-12-13, rw-fix-editor lsp): 위 1.1의 고정 매핑(`lsp_server_for_language`, 특히 manifest에 없는 json/css/html ID)·`desired_sessions`·`detach_connections`, 1.2의 `lsp_tabs`·`lsp_spawns`·채널 End 뒤 즉시 재스폰, 1.3의 "재연결 시 재스폰"과 "⌘/Ctrl+클릭 연결됨"은 3b5fdeef 코드와 맞지 않았습니다(⌘/Ctrl+클릭 응답은 커서 검사에서 항상 버려졌고, 재스폰 루프는 비어 있었음). 지금은 `LspState`가 `lsp_detect_servers`의 설치된 서버만 붙이고 탭·spawn 대기·채널 End를 직접 다루며, 클릭 위치로 커서를 옮긴 뒤 정의를 요청합니다. `initializationOptions`는 서버 감지 결과에서 보냅니다. 상세는 `2026-12-13-native-lane-rw-fix-editor-lsp.md`.
+
+갱신(2026-12-13, rw-fix-editor ai, editor-lsp-ai-16): 위 "연결됨" 목록의 `initialize`/`initialized` 이하도 3b5fdeef에서는 실제 채널에서 동작하지 않았습니다. 서버가 LSP 본문을 JSON 문자열로 보내는데 클라이언트가 객체로 읽어 initialize 응답을 인식하지 못했기 때문입니다(rw-fix-protocol channels가 고침, `2026-12-13-native-lane-rw-fix-protocol-channels.md`). 당시 "연결됨"은 host 상태 기계 단위 확인이었고, 지금은 서버 형태 frame을 넣는 `tests/lsp-d4.rs`가 확인하며 브라우저 실기는 남아 있습니다.
+
 ### 1.4 앱 `lsp*.rs` host 결합 분리
 
 D4 사양의 "앱 `lsp*.rs`에서 host 결합 분리"는 **하지 못했습니다**. 앱 crate의 LSP 파일 약 40개는 `AppServices`·tokio·프로세스·worker에 그대로 결합되어 있습니다. 이번 구현은 앱을 바꾸지 않고, 기존 `remote-lsp.rs` 허용 목록의 `lsp_spawn`·`lsp_send`·`lsp_stop` 명령 위에 remote-web 쪽 최소 LSP 클라이언트(`LspState`)를 둔 것입니다. 따라서 진단·문서 동기화·정의·완성 외 기능은 앱과 공유되지 않으며, 데스크톱과 같은 위젯·상태를 쓰는 구조가 아닙니다.

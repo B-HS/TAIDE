@@ -51,7 +51,7 @@
 
 ## 4. 원본과 다르게 둔 점
 
-- **인라인 편집 미배선**: 위 1.3절대로 `ai_inline_edit`는 호출 빌더만 있고 세션 UI·preview·수락이 없습니다.
+- **인라인 편집**: D5 첫 작성 때는 호출 빌더만 있었고, D5B가 세션·preview·수락을 넣어 1.3절이 그 뒤 상태입니다. 3b5fdeef 시점 실제 UI 프레임에서의 동작은 7절을 봅니다.
 - **토큰 상태 미확인**: 원본 TS는 `resolveAiInlineCompletionConfig`에서 토큰 상태를 확인해 없으면 요청하지 않습니다. remote-web은 `ai_auto_tab_enabled`·provider·model만 확인하고, 토큰이 없으면 서버 오류 응답을 조용히 버립니다(오류 toast 없음).
 - **캐시 없음**: 원본은 prefix/suffix 캐시 50개를 둡니다. remote-web은 매번 요청합니다.
 - **파일 경로**: 파일 탭은 실제 경로, untitled는 `untitled:<tabId>`, 앱 파일·가상 문서는 `Debug` 표기를 씁니다. 원본 Monaco `model.uri.path`와 완전히 같지 않습니다.
@@ -79,3 +79,14 @@
 - untitled/앱 파일의 `filePath` 형식 원본 대조.
 - clippy는 메인 병합 뒤 `gate-1204j`가 실행합니다.
 - D5B 검증: ai-d5 7건, lane host 91, 메인 병합 뒤 remote host 158·UI 486·wasm·probe·fmt. 브라우저 실기와 토큰 상태·오류 toast·캐시·정확한 partial accept는 남아 partial입니다.
+
+## 7. 갱신(2026-12-13, rw-fix-editor ai)
+
+2026-12-13 검토에서 이 문서의 서술 일부가 3b5fdeef 코드와 맞지 않았습니다. 상세와 검사 기록은 `2026-12-13-native-lane-rw-fix-editor-ai.md`입니다.
+
+- 1.3절 "Cmd/Ctrl+I로 열고 ... 세션·preview·수락·취소까지 연결"은 상태 함수 단위로만 맞았습니다. 실제 UI 프레임에서는 입력란이 포커스를 가져간 다음 프레임에 `dismiss_inline`이 세션을 취소해 지시를 입력할 수 없었고, Windows/Linux의 Ctrl+I는 인라인 편집이 아니라 완성 요청이 됐습니다. 지금은 세션이 view별로 남고, 단축키는 mac Cmd+I·그 밖 Ctrl+I이며, 실제 프레임 검사가 입력·제출까지 지납니다.
+- 1.1절 상태는 `AiState` 하나를 모든 편집기 view가 나눠 써서, 분할 화면에서는 포커스 없는 편집기가 디바운스와 ghost를 지웠고, 응답 대기 중 입력하면 새 요청이 나가지 않았습니다. 지금은 view별 상태이고, 입력으로 상태가 바뀌면 진행 중 요청을 취소한 뒤 300ms 디바운스로 다시 요청합니다.
+- 1.1절 "Escape는 `ai_request_cancel`을 보내고 ghost를 지웁니다"는 모든 Escape를 소비해 다중 커서·선택 해제를 막았습니다. 지금은 ghost가 보일 때만 Escape·Tab을 소비합니다(데스크톱과 같음).
+- 1.1절의 공개 빌더 3개는 lsp 묶음에서 지웠습니다. 2절 수치(70 통과, ai-d5 3건)는 D5B 이전 수치이고, 지금은 remote-web 208 통과, ai-d5 18건입니다.
+- 연결 종료·전송 실패 뒤 남던 완성 대기와 인라인 편집 Loading을 정리합니다. 인라인 편집 응답이 백틱 4~5개뿐이면 panic하던 펜스 제거를 원본처럼 빈 응답으로 처리합니다.
+- 남은 것: 5절 실기 항목, 토큰 상태·오류 toast, 캐시, Cmd+→·Alt+]/[ 배선, untitled 탭의 Cmd/Ctrl+I.

@@ -351,6 +351,8 @@ fn 원격_choice_flush_대기는_실제_입력을_잠그고_조회_저장_해제
                             completion: None,
                             locations: None,
                             location_keymap: None,
+                            fold_controls: None,
+                            save_cleanup: None,
                             locale: &locale,
                             banner: &banner
                         },
@@ -426,6 +428,8 @@ fn 원격_restore_notice는_성공한_저장뒤_같은_문서의_모든_view에�
                                 completion: None,
                                 locations: None,
                                 location_keymap: None,
+                                fold_controls: None,
+                                save_cleanup: None,
                                 locale: &locale,
                                 banner: &banner,
                             },
@@ -683,6 +687,8 @@ fn 원격_file_surface는_실제_배너_click_잠금_loading_readonly_오류를_
                         completion: None,
                         locations: None,
                         location_keymap: None,
+                        fold_controls: None,
+                        save_cleanup: None,
                         locale: &locale,
                         banner: &banner,
                     },
@@ -906,17 +912,29 @@ fn 원격_파일은_서버_경로와_같은_core_view_renderer_및_마지막_해
         },
     };
     let context = egui::Context::default();
+    let locale =
+        serde_json::from_value(json!({"id":"ko","name":"synthetic","messages":{}})).unwrap();
+    let banner = taide_native_ui::conflict_banner::BannerAppearance {
+        error: Color32::RED,
+        warning: Color32::YELLOW,
+    };
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
         assert!(
             views
                 .show(
                     ui,
-                    &editor,
-                    &EditorPresentation::default(),
-                    None,
-                    None,
-                    None,
-                    None,
+                    FileSurface {
+                        editor: &editor,
+                        presentation: &EditorPresentation::default(),
+                        tokens: None,
+                        completion: None,
+                        locations: None,
+                        location_keymap: None,
+                        fold_controls: None,
+                        save_cleanup: None,
+                        locale: &locale,
+                        banner: &banner,
+                    },
                     &first,
                     true,
                 )

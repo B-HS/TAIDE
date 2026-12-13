@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::document::{DocumentSnapshot, Edit, EditorError, UndoGroup};
 use crate::editing::{SEPARATE_STEP, apply_step, normalize_line_breaks};
-use crate::find::{FindPatternError, FindQuery, default_clock};
+use crate::find::{FindPatternError, FindQuery};
 use crate::store::{EditorStore, Transaction};
 use crate::view::ViewId;
 
@@ -232,6 +232,7 @@ pub fn preserve_replacement_case(matched: &str, pattern: &str) -> String {
     format!("{prefix}{}", &pattern[first.len_utf8()..])
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn replacement_edits(
     query: &FindQuery,
     document: &DocumentSnapshot,
@@ -240,7 +241,7 @@ pub fn replacement_edits(
     preserve_case: bool,
     timeout: Option<Duration>,
 ) -> Result<Vec<Edit>, FindPatternError> {
-    let now = default_clock();
+    let now = crate::find::default_clock();
     replacement_edits_with(
         query,
         document,

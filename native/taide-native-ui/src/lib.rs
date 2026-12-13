@@ -255,5 +255,7 @@ pub mod ui_scroll;
 pub mod ui_switch;
 #[path = "ui-tokens.rs"]
 pub mod ui_tokens;
+#[path = "view-state-folding.rs"]
+pub mod view_state_folding;
 #[path = "welcome.rs"]
 pub mod welcome;

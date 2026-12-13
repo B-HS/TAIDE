@@ -8,6 +8,7 @@
 
 - `native/taide-native-ui/src/lib.rs`: `native-host` 게이트 31곳 중 29곳을 해소했습니다. `controller`와 `document_admission`만 host 전용으로 남기고, `diff_view`·`editor_ai_edit`·`editor_brackets`·`editor_caret`·`editor_code_actions`·`editor_code_lenses`·`editor_color_decorators`·`editor_color_picker`·`editor_completion`·`editor_context_menu`·`editor_definition_link`·`editor_diagnostics`·`editor_display`·`editor_documentation`·`editor_find`·`editor_find_widget`·`editor_formatting_input`·`editor_inlay_hints`·`editor_inline_suggest_toolbar`·`editor_locations`·`editor_markup`·`editor_message`·`editor_minimap`·`editor_minimap_layout`·`editor_overview`·`editor_problems`·`editor_rename`·`editor_scroll`·`editor_sticky_scroll`가 remote-web 빌드에 들어옵니다.
 - `native/taide-native-ui/src/editor_surface.rs`: `native-host` 표기 458곳을 정리했습니다. 단일 게이트 408곳(전체 줄 403 + 인라인 5)을 제거해 host 그리기·상태 경로가 양쪽 빌드에서 컴파일되게 했고, 비-host 대체 분기 41곳은 위치를 보존한 채 `#[cfg(any())]`로 컴파일에서 제외했습니다(대체 분기가 host 경로와 같은 이름을 정의해 동시에 컴파일할 수 없고, D1 완료 조건은 비-host에서도 전체 그리기·상태 경로를 쓰는 것입니다). `#[cfg(all(feature = "native-host", ...))]` 7곳은 inspection 전용 도우미라 기존 의미를 유지했습니다.
+  - 정정(2026-12-13, rw-fix-editor core, editor-core-13·moved-code-7): `cfg(any())`는 항상 거짓이라 41곳(`editor-geometry.rs` 3곳 포함 44곳)은 어떤 빌드에서도 컴파일·검사되지 않는 죽은 코드였습니다. 모두 지웠고 host 분기만 남았습니다. QA `2026-12-13-native-lane-rw-fix-editor-core.md`.
 - 같은 단계에서 `editor_surface`가 참조하는 host-free 도우미를 열었습니다: `editor-gutter.rs` 2곳(`line_numbers_width`·`lane_column`), `editor-geometry.rs` 23곳과 비-host 분기 3곳(`content_byte_at`·`context_menu_byte_at`·`RowLayout` preview/hint/bracket/semantic 필드·`EditorGeometry.minimap_rect` 등), `editor-paint.rs` 3곳, `editor-row-text.rs` 3곳. paint point 상수 `NESTED_PAINT_POINT`·`SCROLLBAR_PAINT_POINT` 2곳은 non-host+inspection에서도 필요해 `all(native-host, any(test, inspection))`에서 `any(test, inspection)`으로 완화했습니다.
 
 ### 1.2 `presentation.rs`의 비-host 옵션·색
@@ -32,6 +33,7 @@
 ### 1.5 remote-web 편집기 표시 경로
 
 - `native/taide-native-ui/src/editor_surface.rs`에 `NativeEditor::show_presented_with_save(ui, store, view, request_focus, presentation)`를 추가했습니다(1636행). `show_presented`에 기본 Cmd+S keymap을 붙여 `EditorOutput::save_requested`를 보존합니다.
+  - 정정(2026-12-13, rw-fix-editor core, editor-core-2·9): 3b5fdeef까지 `save_requested`는 UI 출력까지만 있었고 `BrowserEditor::show_tab`이 버려 원격 파일 탭 Cmd+S가 `file_save`를 보내지 않았습니다. 지금은 `FileViews::show_surface`가 `prepare_save_after_format`으로 요청을 만들고 `BrowserEditor::send_save`가 보냅니다(`tests/untitled-d2.rs` `cmd_s는_서버_dto로_읽히는_file_save를_준비하고_응답으로_dirty를_푼다`). 원격 표시는 모두 `show_tokenized_with_save_and_completion`(접기 painter 포함)으로 옮겨 쓰는 곳이 없어진 `show_presented_with_save`·`show_tokenized_with_save`는 지웠습니다. 같은 묶음에서 접기도 정정했습니다: 3b5fdeef까지 원격 presentation은 `folding`을 켜지 않아 접기가 동작하지 않았고, 지금은 `apply_document_tier`와 chevron painter로 켭니다.
 - `native/taide-remote-web/src/files.rs`: `FileSurface`에 `presentation: &'a EditorPresentation`을 더하고 `FileViews::show`가 `show_presented_with_save`로 그립니다(83·626행).
 - `native/taide-remote-web/src/browser-editor.rs`: `show_file`·`show_app_file`이 `editor_presentation_with_colors(theme, settings)`로 presentation을 만들어 파일 표면에 넘깁니다(1117·1214행).
 - `editor_surface.rs`의 minimap 그리기에서 `minimap_rect.unwrap()`·`minimap_colors.unwrap()`를 제거했습니다(4283행). `measure`가 이미 `minimap_colors.is_some()`을 요구하지만, `(Some(dimensions), Some(rect), Some(colors))` 패턴으로 받아 하나라도 없으면 `input_state.minimap.clear()`로 빠집니다.
@@ -71,6 +73,7 @@
 - **찾기·바꾸기 위젯 미연결**: `editor_find`·`editor_find_widget` 모듈은 remote-web 빌드에 들어오고 시간 주입도 끝났지만, remote-web에는 `EditorFind` 상태·위젯·키 입력 배선이 없습니다. `command-registry.rs`의 `EDITOR_FIND_AVAILABLE`도 `cfg!(feature = "native-host")`라 non-host에서 찾기 명령이 runnable이 아닙니다. 따라서 "찾기·바꾸기가 remote-web에서 동작"은 컴파일·로직·clock 수준까지이고 브라우저 화면 동작은 아직 아닙니다. 이 행을 partial로 두는 주된 이유입니다.
 - **bold/medium family 미등록**: 데스크톱은 `presentation_refresh::editor_presentation`에서 `options.bold_family = Some(FontFamily::Name(EDITOR_BOLD_FAMILY))`를 설정합니다. `editor_presentation_with_colors`는 이 값을 채우지 않아 remote-web에서 `bold_family`는 `None`이고, `font_families`의 bold·medium face도 remote-web에 등록되어 있지 않습니다(B3 글꼴 몫). 굵은·중간 굵기 글자는 기본 family로 그려집니다.
 - **비-host 최소 대체 분기 비활성**: 1단계에서 41개 `cfg(not(native-host))` 분기를 `cfg(any())`로 컴파일에서 제외해, non-host도 host와 같은 그리기·상태 경로를 씁니다. 기본 옵션(minimap·sticky 등 꺼짐)에서는 차이가 드러나지 않지만, 기존 최소 경로와 동작이 완전히 같지는 않습니다.
+  - 정정(2026-12-13): 이 분기들은 2026-12-13 rw-fix-editor core 묶음에서 삭제했습니다.
 - **paint point 상수 2곳**: `NESTED_PAINT_POINT`·`SCROLLBAR_PAINT_POINT`의 `all(native-host, ...)` 조건을 `any(test, feature = "inspection")`으로 바꿨습니다. non-host+inspection 빌드가 오류 없이 컴파일되기 위한 최소 변경입니다.
 - **minimap None 처리**: 색이 없는 상태에서 minimap을 그리지 않고 상태를 비웁니다. `measure`가 색을 요구하므로 실제로는 기존에도 None이 아니었지만, `unwrap`을 제거해 방어적으로 처리합니다.
 - **사용자 문자열**: 새 문구를 만들지 않았습니다. 기존 locale 키만 씁니다.

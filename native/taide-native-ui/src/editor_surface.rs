@@ -446,8 +446,6 @@ impl InputState {
             .as_ref()
             .filter(|syntax| syntax.describes(&document))
             .map_or_else(fallback, |syntax| Arc::clone(syntax.regions()));
-        #[cfg(any())]
-        let regions = fallback();
         reconcile_folds(store, view, &regions)?;
         self.fold_regions = Some(FoldRegionCache {
             document: document.id,
@@ -701,8 +699,6 @@ impl Projection<'_> {
                     )
         }) || self.code_lenses != self.rendered_code_lenses
             || self.rendered_extra_zones != self.extra_zones;
-        #[cfg(any())]
-        let zone_changed = false;
         let wrap = self.wrap_tab_size.map(|tab_size| {
             let gutter = Gutter::measure(
                 &self.painter,
@@ -745,15 +741,11 @@ impl Projection<'_> {
             .inlay_hints
             .filter(|hints| hints.describes(document))
             .map_or(retained_hints.as_slice(), |hints| hints.items.as_ref());
-        #[cfg(any())]
-        let hints = &[];
         let swatches = self
             .color_swatches
             .as_ref()
             .filter(|(revision, _)| *revision == document.revision)
             .map_or(&[][..], |(_, swatches)| &swatches[..]);
-        #[cfg(any())]
-        let swatches: &[taide_native_editor::display_map::ColorSwatch] = &[];
         let viewport_start = self
             .cached
             .as_ref()
@@ -1359,6 +1351,7 @@ pub struct TokenizedProviders<'a> {
     pub completion: Option<&'a mut dyn crate::editor_completion::Provider>,
     pub locations: Option<&'a mut dyn crate::editor_locations::Provider>,
     pub keymap: Option<&'a mut TokenizedKeymap<'a>>,
+    pub fold_controls: Option<&'a mut FoldControlPainter<'a>>,
 }
 
 pub struct TokenizedView<'a> {
@@ -1608,8 +1601,6 @@ impl NativeEditor {
             appearance.line_height,
             presentation.options.scroll_beyond_last_line,
         );
-        #[cfg(any())]
-        let height = layout.content_height();
         let maximum = (height - rect.height()).max(0.0);
         scroll.y = (layout.row_center(index) - rect.height() / CENTER_DIVISOR).clamp(0.0, maximum);
         if presentation.options.smooth_scrolling {
@@ -1644,70 +1635,6 @@ impl NativeEditor {
         Ok(output)
     }
 
-    /// Shows with `presentation` and the default save keymap, like [`Self::show`].
-    pub fn show_presented_with_save(
-        &self,
-        ui: &mut Ui,
-        store: &mut EditorStore,
-        view: ViewId,
-        request_focus: bool,
-        presentation: &EditorPresentation,
-    ) -> Result<EditorOutput, EditorError> {
-        let mut save_requested = false;
-        let mut output = self.show_presented(
-            ui,
-            store,
-            view,
-            EditorInput {
-                request_focus,
-                keymap: |_: &Ui, event: &Event, _: bool| {
-                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
-                        save_requested = true;
-                        return true;
-                    }
-                    false
-                },
-                route: |_: &Response| None,
-            },
-            presentation,
-        )?;
-        output.save_requested = save_requested;
-        Ok(output)
-    }
-
-    /// Shows with `presentation`, the default save keymap and caller-provided syntax tokens.
-    pub fn show_tokenized_with_save<'tokens>(
-        &self,
-        ui: &mut Ui,
-        store: &mut EditorStore,
-        view: ViewId,
-        request_focus: bool,
-        presentation: &EditorPresentation,
-        tokens: impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
-    ) -> Result<EditorOutput, EditorError> {
-        let mut save_requested = false;
-        let mut output = self.show_tokenized(
-            ui,
-            store,
-            view,
-            EditorInput {
-                request_focus,
-                keymap: |_: &Ui, event: &Event, _: bool| {
-                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
-                        save_requested = true;
-                        return true;
-                    }
-                    false
-                },
-                route: |_: &Response| None,
-            },
-            presentation,
-            tokens,
-        )?;
-        output.save_requested = save_requested;
-        Ok(output)
-    }
-
     /// Shows with `presentation`, the default save keymap, syntax tokens and providers.
     pub fn show_tokenized_with_save_and_completion<'a, 'tokens>(
         &self,
@@ -1726,6 +1653,7 @@ impl NativeEditor {
             completion,
             locations,
             keymap,
+            fold_controls,
         } = providers;
         let mut noop = |_: &Ui, _: &mut EditorStore, _: ViewId, _: &Event, _: bool| false;
         let keymap: &mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool =
@@ -1753,7 +1681,7 @@ impl NativeEditor {
                 language: None,
                 decorations: &[],
                 fold_commands: &[],
-                fold_controls: None,
+                fold_controls,
                 problems: None,
                 locations,
                 documentation: None,
@@ -1890,8 +1818,6 @@ impl NativeEditor {
             store,
             view,
             request,
-            #[cfg(any())]
-            editor_keymap,
             EditorAdditions::new(editor_keymap),
         )
     }
@@ -2097,22 +2023,12 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        #[cfg(any())] editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
         additions: EditorAdditions<
             '_,
             impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
         >,
     ) -> Result<EditorOutput, EditorError> {
-        let Ok(output) = self.show_request_staged(
-            ui,
-            store,
-            view,
-            request,
-            #[cfg(any())]
-            editor_keymap,
-            additions,
-            Direct,
-        )?;
+        let Ok(output) = self.show_request_staged(ui, store, view, request, additions, Direct)?;
         Ok(output)
     }
 
@@ -2127,7 +2043,6 @@ impl NativeEditor {
             impl FnOnce(&Response) -> Option<KeyboardInputRoute>,
             impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
         >,
-        #[cfg(any())] mut editor_keymap: impl FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
         EditorAdditions {
             mut editor_keymap,
             mut rename,
@@ -2193,11 +2108,7 @@ impl NativeEditor {
             VERTICAL_SCROLLBAR_SIZE,
         );
         let minimap_width = minimap_dimensions.map_or(0.0, |dimensions| dimensions.width as f32);
-        #[cfg(any())]
-        let minimap_width = 0.0;
         let has_overview = presentation.options.overview_colors.is_some();
-        #[cfg(any())]
-        let has_overview = false;
         let editor_right = if minimap_width > 0.0 || has_overview {
             (rect.right() - minimap_width - VERTICAL_SCROLLBAR_SIZE).max(rect.left())
         } else {
@@ -2228,8 +2139,6 @@ impl NativeEditor {
                     },
                 )
             });
-            #[cfg(any())]
-            response.request_focus();
         }
         let cached = store.take_display(view)?;
         let mut input_state = ui
@@ -2329,8 +2238,6 @@ impl NativeEditor {
         let mut problem_released = !problem_valid && problem_start.is_some();
         let os = ui.ctx().os();
         let mut indent = self.indent_options(&previous);
-        #[cfg(any())]
-        let indent = self.indent_options(&previous);
         input_state.auto_closed.follow(store, view)?;
         let mut input_context = InputContext {
             is_mac: os.is_mac(),
@@ -2437,8 +2344,6 @@ impl NativeEditor {
         if !sticky_valid && sticky_owned {
             sticky_released = true;
         }
-        #[cfg(any())]
-        let sticky_owned = false;
         let event_count = ui.input(|input| input.raw.events.len());
         let problem_owned = problem_start.is_some()
             || problem_routes
@@ -2450,18 +2355,10 @@ impl NativeEditor {
                     .pointer_focus_preserving_trigger_at(index)
                     .is_some_and(|id| problem_ids.contains(&id))
             });
-        #[cfg(any())]
-        let problem_owned = false;
         let location_owned = !location_input.consumed.is_empty();
         let documentation_owned = !documentation_input.consumed.is_empty();
         let completion_owned =
             (0..event_count).any(|index| input_state.completion.owns_event(ui, id, index));
-        #[cfg(any())]
-        let completion_owned = false;
-        #[cfg(any())]
-        let documentation_owned = false;
-        #[cfg(any())]
-        let location_owned = false;
         if input_state.pointer_selection.has_text_drag() {
             let (released, down, modifiers, cancels) = ui.input(|input| {
                 (
@@ -2537,13 +2434,7 @@ impl NativeEditor {
             let mut raw_next = 0;
             let events = ui.input_mut(|input| std::mem::take(&mut input.events));
             let mut remaining = Vec::new();
-            let events = events.into_iter();
-            #[cfg(any())]
-            let events = events.into_iter().enumerate();
-            for entry in events {
-                let event = entry;
-                #[cfg(any())]
-                let (route_index, event) = entry;
+            for event in events {
                 if (rename_active || ai_edit_owned || code_actions_active)
                     && matches!(
                         event,
@@ -2665,8 +2556,6 @@ impl NativeEditor {
                             .then_some(problem_start)
                             .flatten()
                     });
-                #[cfg(any())]
-                let problem_owner: Option<usize> = None;
                 let sticky_owner = sticky_routes
                     .iter()
                     .position(|route| {
@@ -2682,11 +2571,7 @@ impl NativeEditor {
                             .then_some(sticky_start)
                             .flatten()
                     });
-                #[cfg(any())]
-                let sticky_owner: Option<usize> = None;
                 let fallback_focus = problem_released || !sticky_detached && response.has_focus();
-                #[cfg(any())]
-                let fallback_focus = response.has_focus();
                 let owns_body = location_input
                     .release_at
                     .is_some_and(|index| raw_index > index)
@@ -2697,8 +2582,6 @@ impl NativeEditor {
                     || input_state.completion.owns_event(ui, id, raw_index)
                     || problem_released
                     || owned.unwrap_or(fallback_focus);
-                #[cfg(any())]
-                let owns_body = owned.unwrap_or(fallback_focus);
                 if !owns_body && sticky_owner.is_none() && problem_owner.is_none() {
                     remaining.push(event);
                     continue;
@@ -3122,8 +3005,6 @@ impl NativeEditor {
                             - rendered.cursor_top)
                             .clamp(0.0, scroll_max)
                     });
-                #[cfg(any())]
-                let formatting_scroll_top = None;
                 let restored_scroll_top = scroll_restore
                     .filter(|anchor| anchor.revision == document.revision)
                     .map(|anchor| {
@@ -3135,8 +3016,6 @@ impl NativeEditor {
                             })
                             .clamp(0.0, scroll_max)
                     });
-                #[cfg(any())]
-                let restored_scroll_top = None;
                 state.scroll.y = restored_scroll_top
                     .or(formatting_scroll_top)
                     .or(stable_scroll_top)
@@ -3280,12 +3159,6 @@ impl NativeEditor {
                 } else {
                     (Vec2::ZERO, false)
                 };
-                #[cfg(any())]
-                let wheel = if response.hovered() && ui.is_enabled() {
-                    ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta))
-                } else {
-                    Vec2::ZERO
-                };
                 let requested_scroll_y = minimap_input
                     .as_ref()
                     .filter(|input| {
@@ -3302,10 +3175,6 @@ impl NativeEditor {
                         (moved || did_fold_reveal || restored_scroll_top.is_some())
                             .then_some(state.scroll.y)
                     });
-                #[cfg(any())]
-                {
-                    state.scroll.y = (state.scroll.y - wheel.y).clamp(0.0, scroll_max);
-                }
                 let press = PointerPress {
                     down: ui.is_enabled()
                         && response.is_pointer_button_down_on()
@@ -3446,10 +3315,6 @@ impl NativeEditor {
                 let scroll_x_max = (content_width - text_width).max(0.0);
                 let wheel_target_x =
                     (wheel.x != 0.0).then(|| input_state.scroll.x.future(state.scroll.x) - wheel.x);
-                #[cfg(any())]
-                {
-                    state.scroll.x -= wheel.x;
-                }
                 if moved
                     && can_reveal_after_restore
                     && let Some(row) = rows.iter().find(|row| row.index == reveal_row)
@@ -3619,8 +3484,6 @@ impl NativeEditor {
                 let is_sticky_press = press.origin.is_some_and(|origin| {
                     sticky_rect.contains(origin) && sticky_rect.height() > 0.0
                 });
-                #[cfg(any())]
-                let is_sticky_press = false;
                 let code_lens_output = input_state.code_lenses.show(
                     ui,
                     crate::editor_code_lenses::Frame {
@@ -3646,8 +3509,6 @@ impl NativeEditor {
                         .iter()
                         .any(|zone| zone.contains(origin))
                 });
-                #[cfg(any())]
-                let is_code_lens_press = false;
                 let fold_placeholder_width = painter
                     .layout_no_wrap(
                         FOLD_PLACEHOLDER.into(),
@@ -3698,8 +3559,6 @@ impl NativeEditor {
                 let is_problem_press = link_pointer
                     || problem_rect
                         .is_some_and(|rect| press.origin.is_some_and(|point| rect.contains(point)));
-                #[cfg(any())]
-                let is_problem_press = false;
                 let is_code_action_press = !rename_active
                     && ui.is_enabled()
                     && ui.input(|input| input.raw.focused)
@@ -3731,8 +3590,6 @@ impl NativeEditor {
                                 })
                             })
                     });
-                #[cfg(any())]
-                let is_code_action_press = false;
                 if is_fold_button_pressed {
                     input_state.fold_press = press
                         .origin
@@ -3807,8 +3664,6 @@ impl NativeEditor {
                                 .overlay_widgets
                                 .iter()
                                 .any(|widget| widget.contains(pointer));
-                        #[cfg(any())]
-                        let is_over_widget = is_over_layer;
                         let drag_target = (!is_over_widget)
                             .then(|| {
                                 if pointer.y < rect.top() {
@@ -3978,9 +3833,6 @@ impl NativeEditor {
                         )
                     },
                 );
-                #[cfg(any())]
-                let (selection_color, active_line_number) =
-                    (appearance.selection, appearance.muted);
                 let layers = Layers {
                     painter: &painter,
                     text_painter: &text_painter,
@@ -3990,11 +3842,7 @@ impl NativeEditor {
                     appearance,
                     decorations: &decorations,
                     gutter_backgrounds: &extras.gutter_backgrounds,
-                    #[cfg(any())]
-                    gutter_backgrounds: &[],
                     line_end_fills: &extras.line_end_fills,
-                    #[cfg(any())]
-                    line_end_fills: &[],
                     selection: selection_color,
                     active_line_number,
                 };
@@ -4021,18 +3869,11 @@ impl NativeEditor {
                     head_rows: &head_rows,
                     primary_row,
                     primary_line: display.segment(&document, primary_row).line,
-                    focused: focused && {
-                        {
-                            presentation.options.cursor_style == CursorStyle::LineThin
-                                && presentation.options.cursor_blinking == CursorBlinking::Solid
-                                && !presentation.options.smooth_caret
-                                && presentation.options.colors.is_none()
-                        }
-                        #[cfg(any())]
-                        {
-                            true
-                        }
-                    },
+                    focused: focused
+                        && presentation.options.cursor_style == CursorStyle::LineThin
+                        && presentation.options.cursor_blinking == CursorBlinking::Solid
+                        && !presentation.options.smooth_caret
+                        && presentation.options.colors.is_none(),
                 };
                 layers.background();
                 if !presentation.options.rulers.is_empty() || bracket_model.is_some() {
@@ -4094,10 +3935,6 @@ impl NativeEditor {
                             &presentation.options,
                         );
                     }
-                }
-                #[cfg(any())]
-                for row in &rows {
-                    layers.row(row, &carets);
                 }
                 if let Some(byte) = input_state.pointer_selection.text_marker() {
                     paint_text_marker(
@@ -4560,8 +4397,6 @@ impl NativeEditor {
                                 .gamma_multiply(opacity)
                             },
                         );
-                        #[cfg(any())]
-                        let fill = layers.scrollbar_fill(engaged, opacity);
                         scrollbar_fills.push((slider, fill));
                     }
                 }
@@ -4749,8 +4584,6 @@ impl NativeEditor {
                 painter.rect_filled(slider, 0.0, fill);
             }
         };
-        #[cfg(any())]
-        paint_scrollbars(ui);
         store.set_display(view, input_context.projection.cached.take())?;
         let mut focus_ids: Vec<Id> = input_state
             .sticky

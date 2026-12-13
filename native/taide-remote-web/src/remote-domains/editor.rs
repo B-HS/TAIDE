@@ -1,16 +1,19 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use egui::{Context, Event, Key, Ui};
+use egui::{Context, Event, Key, Modifiers, Ui};
 use serde_json::{Value, json};
 use taide_model::ai::{AiInlineCompleteRequest, AiInlineEditRequest, AiTextResponse};
 use taide_model::error::AppError;
-use taide_model::ids::{PaneId, ProjectId};
+use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::locale::ResolvedLocale;
+use taide_model::lsp::LspServerDetection;
 use taide_model::theme::ResolvedTheme;
+use taide_native_editor::change_journal::ChangesSince;
 use taide_native_editor::completion::{Candidates, Command, PartialAccept, partial_accept_length};
 use taide_native_editor::completion_model::Model;
 use taide_native_editor::completion_preview::{GhostText, Mode, Options, compute};
@@ -19,8 +22,8 @@ use taide_native_editor::document::{DocumentId, DocumentKey, DocumentSnapshot, E
 use taide_native_editor::editing::{
     line_content_range, mouse_word_range, paste, replace_selections,
 };
-use taide_native_editor::language_configuration::is_js_whitespace;
-use taide_native_editor::line_tokens::{LineTokens, TokenStyleTable};
+use taide_native_editor::language_configuration::{LanguageRules, is_js_whitespace};
+use taide_native_editor::line_tokens::TokenStyleTable;
 use taide_native_editor::lsp::{LspRange, Position, byte_to_position, position_to_byte};
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::symbol_locations::{Kind, Locations, Mode as LocationMode, Target};
@@ -34,7 +37,9 @@ use taide_native_ui::editor_surface::EditorTokens;
 use taide_native_ui::intents::editor::Intent;
 use taide_native_ui::snapshot::ShellSnapshot;
 
-use crate::channels::{ChannelEvent, ChannelId, ChannelMessage, ChannelRegistry};
+use crate::channels::{
+    ChannelEvent, ChannelId, ChannelMessage, ChannelRegistry, ChannelSubscription,
+};
 use crate::remote_surfaces::{RemoteActions, Strings};
 use crate::shell::Call;
 
@@ -46,7 +51,8 @@ pub struct HighlightedDocument {
     revision: u64,
     language: String,
     theme: ResolvedTheme,
-    lines: LineTokens,
+    tokenizer: TextmateTokenizer,
+    tokens: DocumentTokens,
     styles: TokenStyleTable,
 }
 
@@ -58,39 +64,86 @@ impl HighlightedDocument {
         let language = document.metadata.language_id.as_str();
         let grammars = bundled_grammar_set(&[language]).ok()?;
         let token_theme = TokenTheme::from_resolved(theme).ok()?;
-        let mut tokenizer = TextmateTokenizer::new(
+        let tokenizer = TextmateTokenizer::new(
             &grammars,
             token_theme.settings(),
             TokenizerLimits::default(),
         )
         .ok()?;
         let styles = token_theme.style_table(&tokenizer).ok()?;
-        let line_count = document.rope.len_lines();
-        let mut tokens = DocumentTokens::new(line_count);
-        let mut state: Option<LineState> = None;
-        let mut text = String::new();
-        for line in 0..line_count {
-            text.clear();
-            text.extend(
-                document
-                    .rope
-                    .byte_slice(line_content_range(document, line))
-                    .chunks(),
-            );
-            let tokenized = tokenizer
-                .try_tokenize_line(language, &text, state.as_ref())
-                .ok()?;
-            state = Some(tokenized.end_state.clone());
-            tokens.accept(line, vec![tokenized]);
-        }
-        Some(Self {
+        let mut highlighted = Self {
             document: document.id,
             revision: document.revision,
             language: language.into(),
             theme: theme.clone(),
-            lines: tokens.tokens().clone(),
+            tokenizer,
+            tokens: DocumentTokens::new(document.rope.len_lines()),
             styles,
-        })
+        };
+        highlighted.tokenize(document)?;
+        Some(highlighted)
+    }
+
+    fn tokenize(&mut self, document: &DocumentSnapshot) -> Option<usize> {
+        let line_count = document.rope.len_lines();
+        if self.tokens.tokens().line_count() != line_count {
+            self.tokens.reset(line_count);
+        }
+        let mut tokenized_lines = 0;
+        let mut text = String::new();
+        while let Some(plan) = self.tokens.plan() {
+            let mut state: Option<LineState> = plan.start_state.clone();
+            for line in plan.start_line..line_count {
+                text.clear();
+                text.extend(
+                    document
+                        .rope
+                        .byte_slice(line_content_range(document, line))
+                        .chunks(),
+                );
+                let tokenized = self
+                    .tokenizer
+                    .try_tokenize_line(&self.language, &text, state.as_ref())
+                    .ok()?;
+                tokenized_lines += 1;
+                let is_settled = plan
+                    .known_end_state(line)
+                    .is_some_and(|known| known.is_same(&tokenized.end_state));
+                state = Some(tokenized.end_state.clone());
+                self.tokens.accept(line, vec![tokenized]);
+                if is_settled {
+                    break;
+                }
+            }
+        }
+        Some(tokenized_lines)
+    }
+
+    /// Catches the tokens up with the document's current revision in `store`, re-tokenizing only
+    /// the lines the edits since the last revision invalidated, and returns how many lines it
+    /// tokenized.
+    pub fn follow(&mut self, store: &EditorStore) -> usize {
+        let Ok(document) = store.documents().snapshot(self.document) else {
+            return 0;
+        };
+        if document.revision == self.revision {
+            return 0;
+        }
+        let is_tracked = match store.changes_since(self.document, self.revision) {
+            Ok(ChangesSince::Tracked(mut changes)) => {
+                changes.all(|change| self.tokens.apply(change))
+            }
+            _ => false,
+        };
+        self.revision = document.revision;
+        if !is_tracked {
+            self.tokens.reset(document.rope.len_lines());
+        }
+        if is_too_large_for_tokenization(document.rope.len_utf16_cu(), document.rope.len_lines()) {
+            self.tokens.reset(document.rope.len_lines());
+            return 0;
+        }
+        self.tokenize(&document).unwrap_or(0)
     }
 
     pub fn matches(&self, document: &DocumentSnapshot, theme: &ResolvedTheme) -> bool {
@@ -103,7 +156,7 @@ impl HighlightedDocument {
     pub fn frame(&self) -> EditorTokens<'_> {
         EditorTokens {
             revision: self.revision,
-            lines: &self.lines,
+            lines: self.tokens.tokens(),
             styles: &self.styles,
         }
     }
@@ -121,8 +174,21 @@ const AI_PREFIX_CHARS: usize = 4_000;
 const AI_SUFFIX_CHARS: usize = 2_000;
 const AI_COMPLETION_BYTES: usize = 32 * 1024;
 const INLINE_EDIT_CONTEXT_CHARS: usize = 2_000;
+const CODE_FENCE: &str = "```";
 const AI_OWNER: &str = "remote";
+const AI_INLINE_EDIT_COMMAND: &str = "ai_inline_edit";
 const LSP_OWNER: &str = "remote";
+const FILE_URI_SCHEME: &str = "file://";
+const INITIALIZE_ID: i64 = 1;
+const JSON_RPC_METHOD_NOT_FOUND: i64 = -32601;
+const PLAINTEXT_LANGUAGE: &str = "plaintext";
+const ACKNOWLEDGED_SERVER_REQUESTS: &[&str] = &[
+    "client/registerCapability",
+    "client/unregisterCapability",
+    "window/workDoneProgress/create",
+    "workspace/semanticTokens/refresh",
+    "workspace/codeLens/refresh",
+];
 
 struct OpenDocument {
     uri: String,
@@ -143,10 +209,37 @@ struct LspSession {
     diagnostics: HashMap<String, Vec<Value>>,
 }
 
-struct DesiredSession {
-    project: ProjectId,
-    server: String,
+struct LspTab {
+    keys: Vec<String>,
+    document: DocumentId,
+}
+
+struct PendingSpawn {
+    key: String,
+    channel: ChannelId,
     root: String,
+}
+
+#[derive(Default)]
+enum Servers {
+    #[default]
+    Unknown,
+    Pending(u32),
+    Loaded(Vec<LspServerDetection>),
+    Failed,
+}
+
+/// The browser editor's transport for LSP commands and session channel frames.
+pub trait LspHost: ChannelRegistry {
+    fn send(&mut self, call: Call) -> Option<u32>;
+    fn open_channel(&mut self) -> Option<ChannelSubscription>;
+}
+
+/// A single-result definition the editor should open in `view`.
+pub struct DefinitionOpen {
+    pub project: ProjectId,
+    pub view: ViewId,
+    pub target: Target,
 }
 
 struct PendingLspCompletion {
@@ -348,7 +441,7 @@ impl CompletionHandle {
         token: &str,
         candidate: usize,
     ) -> Result<bool, EditorError> {
-        let (model, cursor, document, revision) = {
+        let (model, document, revision) = {
             let state = self.state.borrow();
             let Some(widget) = state.widgets.get(&view) else {
                 return Ok(false);
@@ -356,12 +449,7 @@ impl CompletionHandle {
             if widget.token != token {
                 return Ok(false);
             }
-            (
-                Rc::clone(&widget.model),
-                widget.cursor,
-                widget.document,
-                widget.revision,
-            )
+            (Rc::clone(&widget.model), widget.document, widget.revision)
         };
         let current = store
             .views()
@@ -392,7 +480,6 @@ impl CompletionHandle {
         )?;
         replace_selections(store, view, candidate.text(), None)?;
         self.state.borrow_mut().clear(view);
-        let _ = cursor;
         Ok(true)
     }
 
@@ -407,7 +494,7 @@ pub fn completion_model(
     result: Value,
 ) -> Option<Rc<RefCell<Model>>> {
     let position = byte_to_position(snapshot, cursor).ok()?;
-    let word = mouse_word_range(snapshot, cursor, false);
+    let word = completion_word(snapshot, cursor);
     let start = byte_to_position(snapshot, word.start).ok()?;
     let end = byte_to_position(snapshot, word.end).ok()?;
     let default_range = LspRange { start, end };
@@ -423,6 +510,24 @@ pub fn completion_model(
     Model::new(snapshot, candidates.items)
         .ok()
         .map(|model| Rc::new(RefCell::new(model)))
+}
+
+fn completion_word(snapshot: &DocumentSnapshot, cursor: usize) -> std::ops::Range<usize> {
+    let line = line_content_range(snapshot, snapshot.rope.byte_to_line(cursor));
+    let text = snapshot.rope.byte_slice(line.clone()).to_string();
+    let language = taide_native_syntax::monaco_language(&snapshot.metadata.language_id)
+        .ok()
+        .flatten()
+        .or_else(|| {
+            taide_native_syntax::monaco_language(PLAINTEXT_LANGUAGE)
+                .ok()
+                .flatten()
+        });
+    language
+        .and_then(|language| language.word_range(&text, cursor - line.start))
+        .map_or(cursor..cursor, |word| {
+            line.start + word.start..line.start + word.end
+        })
 }
 
 struct PendingDefinition {
@@ -671,6 +776,25 @@ impl taide_native_ui::editor_locations::Provider for RemoteLocations {
         byte: usize,
         mode: LocationMode,
     ) -> Result<bool, EditorError> {
+        if mode != LocationMode::Hover {
+            let current = store
+                .views()
+                .get(view)
+                .ok_or(EditorError::NotFound)?
+                .clone();
+            store.set_view_state(
+                view,
+                SelectionSet {
+                    primary: 0,
+                    selections: vec![Selection {
+                        anchor: byte,
+                        head: byte,
+                    }],
+                },
+                current.scroll,
+                current.folds,
+            )?;
+        }
         self.handle.request_at(store, view, byte, mode)
     }
 
@@ -783,10 +907,10 @@ impl taide_native_ui::editor_locations::Provider for RemoteLocations {
 
     fn file_label(&self, target: &Target) -> String {
         let path = target.uri.as_str();
-        let path = path.strip_prefix("file://").unwrap_or(path);
-        Path::new(path)
+        let path = percent_decode(path.strip_prefix(FILE_URI_SCHEME).unwrap_or(path));
+        Path::new(&path)
             .file_name()
-            .map_or_else(|| path.into(), |name| name.to_string_lossy().into_owned())
+            .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned())
     }
 
     fn word_start(&self, store: &EditorStore, document: DocumentId, byte: usize) -> usize {
@@ -798,37 +922,341 @@ impl taide_native_ui::editor_locations::Provider for RemoteLocations {
     }
 }
 
-/// Calls to send and sessions whose channel ended after one channel flush.
-#[derive(Default)]
-pub struct LspFlush {
-    pub calls: Vec<Call>,
-    pub ended: Vec<String>,
-}
-
 #[derive(Default)]
 pub struct LspState {
     sessions: BTreeMap<String, LspSession>,
-    desired: BTreeMap<String, DesiredSession>,
+    tabs: HashMap<TabId, LspTab>,
+    spawns: BTreeMap<u32, PendingSpawn>,
+    servers: Servers,
     definitions: Rc<RefCell<Definitions>>,
     completions: Rc<RefCell<Completions>>,
-}
-
-pub fn lsp_server_for_language(language: &str) -> Option<&'static str> {
-    match language {
-        "rust" => Some("rustAnalyzer"),
-        "typescript" | "typescriptreact" | "javascript" | "javascriptreact" => Some("vtsls"),
-        "python" => Some("basedPyright"),
-        "markdown" => Some("marksman"),
-        "json" | "jsonc" => Some("vscodeJsonLanguageServer"),
-        "css" | "scss" | "less" => Some("vscodeCssLanguageServer"),
-        "html" => Some("vscodeHtmlLanguageServer"),
-        _ => None,
-    }
 }
 
 impl LspState {
     pub fn key(project: &ProjectId, server: &str) -> String {
         format!("{project}/{server}")
+    }
+
+    /// Attaches the tab's document to its language servers: starts missing sessions and sends
+    /// `didOpen`/`didChange` once a session is initialized, like `useLspSession` on mount.
+    pub fn ensure(
+        &mut self,
+        host: &mut impl LspHost,
+        project: &ProjectId,
+        tab: &TabId,
+        document: &DocumentSnapshot,
+        root: &str,
+    ) {
+        let Some(servers) = self.servers_for(host, &document.metadata.language_id) else {
+            return;
+        };
+        let keys = servers
+            .iter()
+            .map(|server| Self::key(project, server))
+            .collect::<Vec<_>>();
+        let is_current = self
+            .tabs
+            .get(tab)
+            .is_some_and(|current| current.keys == keys && current.document == document.id);
+        if !is_current {
+            let previous = if keys.is_empty() {
+                self.tabs.remove(tab)
+            } else {
+                self.tabs.insert(
+                    tab.clone(),
+                    LspTab {
+                        keys: keys.clone(),
+                        document: document.id,
+                    },
+                )
+            };
+            if let Some(previous) = previous {
+                self.release(host, previous);
+            }
+        }
+        for (server, key) in servers.into_iter().zip(&keys) {
+            if !self.sessions.contains_key(key) {
+                self.start_session(host, project, server, root);
+            }
+        }
+        for key in &keys {
+            self.sync_document(host, key, document);
+        }
+    }
+
+    fn servers_for(&mut self, host: &mut impl LspHost, language: &str) -> Option<Vec<String>> {
+        match &self.servers {
+            Servers::Loaded(servers) => Some(
+                servers
+                    .iter()
+                    .filter(|server| {
+                        server.available && server.language_ids.iter().any(|id| id == language)
+                    })
+                    .map(|server| server.id.as_str().to_owned())
+                    .collect(),
+            ),
+            Servers::Unknown => {
+                if let Some(seq) = host.send(Call {
+                    command: "lsp_detect_servers",
+                    args: Value::Null,
+                }) {
+                    self.servers = Servers::Pending(seq);
+                }
+                None
+            }
+            Servers::Pending(_) | Servers::Failed => None,
+        }
+    }
+
+    fn initialization_options(&self, server: &str) -> Option<Value> {
+        let Servers::Loaded(servers) = &self.servers else {
+            return None;
+        };
+        servers
+            .iter()
+            .find(|detection| detection.id == server)
+            .and_then(|detection| detection.initialization_options.clone())
+    }
+
+    fn start_session(
+        &mut self,
+        host: &mut impl LspHost,
+        project: &ProjectId,
+        server: String,
+        root: &str,
+    ) {
+        let Some(subscription) = host.open_channel() else {
+            return;
+        };
+        let channel = subscription.id();
+        let key = self.begin(
+            project.clone(),
+            server,
+            root.into(),
+            channel,
+            subscription.argument().into(),
+        );
+        let Some(call) = self.spawn_call(&key) else {
+            return;
+        };
+        match host.send(call) {
+            Some(seq) => {
+                self.spawns.insert(
+                    seq,
+                    PendingSpawn {
+                        key,
+                        channel,
+                        root: root.into(),
+                    },
+                );
+            }
+            None => {
+                self.close_session(&key, host);
+            }
+        }
+    }
+
+    fn sync_document(&mut self, host: &mut impl LspHost, key: &str, document: &DocumentSnapshot) {
+        let previous = self.sent_revision(key, document.id);
+        if let Some(call) = self
+            .open_document(key, document)
+            .or_else(|| self.change_document(key, document))
+            && host.send(call).is_none()
+        {
+            self.unsent(key, document.id, previous);
+        }
+    }
+
+    fn release(&mut self, host: &mut impl LspHost, previous: LspTab) {
+        for key in previous.keys {
+            let document_shared = self
+                .tabs
+                .values()
+                .any(|open| open.document == previous.document && open.keys.contains(&key));
+            if !document_shared && let Some(call) = self.close_document(&key, previous.document) {
+                host.send(call);
+            }
+            if !self.tabs.values().any(|open| open.keys.contains(&key)) {
+                for call in self.close_session(&key, host) {
+                    host.send(call);
+                }
+            }
+        }
+    }
+
+    /// Detaches every tab that is no longer in any layout.
+    pub fn reconcile(&mut self, host: &mut impl LspHost, active: &HashSet<TabId>) {
+        let closed = self
+            .tabs
+            .keys()
+            .filter(|tab| !active.contains(*tab))
+            .cloned()
+            .collect::<Vec<_>>();
+        for tab in closed {
+            if let Some(previous) = self.tabs.remove(&tab) {
+                self.release(host, previous);
+            }
+        }
+    }
+
+    /// The session the tab's completion and definition requests go to: the first initialized
+    /// server, otherwise the first server.
+    pub fn tab_key(&self, tab: &TabId) -> Option<String> {
+        let keys = &self.tabs.get(tab)?.keys;
+        keys.iter()
+            .find(|key| {
+                self.sessions
+                    .get(*key)
+                    .is_some_and(|session| session.initialized)
+            })
+            .or_else(|| keys.first())
+            .cloned()
+    }
+
+    /// Sends the requests a frame queued (completion, definition) after the tab's document
+    /// changes, so a request never reaches the server before the edit it was made on, like
+    /// monaco's synchronous `onDidChangeContent` → `didChange`.
+    pub fn send_queued(
+        &mut self,
+        host: &mut impl LspHost,
+        tab: &TabId,
+        document: Option<&DocumentSnapshot>,
+        calls: Vec<Call>,
+    ) {
+        if let Some(document) = document
+            && let Some(keys) = self
+                .tabs
+                .get(tab)
+                .filter(|entry| entry.document == document.id)
+                .map(|entry| entry.keys.clone())
+        {
+            for key in &keys {
+                self.sync_document(host, key, document);
+            }
+        }
+        for call in calls {
+            host.send(call);
+        }
+    }
+
+    /// Handles a response to `lsp_detect_servers` or `lsp_spawn`; false when the seq is not ours.
+    pub fn response(
+        &mut self,
+        host: &mut impl LspHost,
+        seq: u32,
+        result: &Result<crate::ResponsePayload, Value>,
+    ) -> bool {
+        if matches!(self.servers, Servers::Pending(pending) if pending == seq) {
+            self.servers = match result {
+                Ok(crate::ResponsePayload::Json(value)) => {
+                    serde_json::from_value::<Vec<LspServerDetection>>(value.clone())
+                        .map_or(Servers::Failed, Servers::Loaded)
+                }
+                _ => Servers::Failed,
+            };
+            return true;
+        }
+        let Some(pending) = self.spawns.remove(&seq) else {
+            return false;
+        };
+        let session_id = match result {
+            Ok(crate::ResponsePayload::Json(value)) => {
+                serde_json::from_value::<String>(value.clone()).ok()
+            }
+            _ => None,
+        };
+        let is_awaited = self.sessions.get(&pending.key).is_some_and(|session| {
+            session.channel == pending.channel && session.session_id.is_none() && !session.failed
+        });
+        let Some(session_id) = session_id else {
+            if is_awaited {
+                self.spawn_failed(&pending.key);
+            }
+            return true;
+        };
+        if !is_awaited {
+            host.send(stop_call(&session_id, &pending.root));
+            return true;
+        }
+        let mut is_sent = true;
+        for call in self.spawned(&pending.key, session_id) {
+            is_sent &= host.send(call).is_some();
+        }
+        if !is_sent {
+            self.spawn_failed(&pending.key);
+        }
+        true
+    }
+
+    /// Drains every session channel and sends what the frames produced.
+    pub fn flush(&mut self, host: &mut impl LspHost) {
+        for call in self.flush_channels(host) {
+            host.send(call);
+        }
+    }
+
+    /// Stops every session when the connection drops; the next frame starts them again.
+    pub fn disconnected(&mut self, host: &mut impl LspHost) {
+        for call in self.stop_calls() {
+            host.send(call);
+        }
+    }
+
+    /// Single definition results to open, after showing multi-result widgets; results for a
+    /// moved cursor or an edited document are dropped.
+    pub fn take_definition_opens(&self, store: &EditorStore) -> Vec<DefinitionOpen> {
+        let mut opens = Vec::new();
+        for completion in self.take_definition_completions() {
+            if !is_current_cursor(
+                store,
+                completion.view,
+                completion.document,
+                completion.revision,
+                completion.cursor,
+            ) {
+                continue;
+            }
+            let model = Arc::clone(&completion.model);
+            match model.targets() {
+                [] => {}
+                [target] => opens.push(DefinitionOpen {
+                    project: completion.project.clone(),
+                    view: completion.view,
+                    target: target.clone(),
+                }),
+                _ => self.show_definition(completion),
+            }
+        }
+        opens
+    }
+
+    /// Turns completion responses for the current cursor into suggest widgets.
+    pub fn show_completion_results(&self, store: &EditorStore) {
+        for completed in self.take_completion_completions() {
+            if !is_current_cursor(
+                store,
+                completed.view,
+                completed.document,
+                completed.revision,
+                completed.cursor,
+            ) {
+                continue;
+            }
+            let Some(snapshot) = store.documents().snapshot(completed.document).ok() else {
+                continue;
+            };
+            if let Some(model) = completion_model(&snapshot, completed.cursor, completed.result) {
+                self.store_completion(
+                    completed.view,
+                    completed.document,
+                    completed.revision,
+                    completed.cursor,
+                    format!("remote-completion-{}", completed.id),
+                    completed.automatic,
+                    model,
+                );
+            }
+        }
     }
 
     pub fn begin(
@@ -840,14 +1268,6 @@ impl LspState {
         channel_argument: String,
     ) -> String {
         let key = Self::key(&project, &server);
-        self.desired.insert(
-            key.clone(),
-            DesiredSession {
-                project: project.clone(),
-                server: server.clone(),
-                root: root.clone(),
-            },
-        );
         self.sessions.insert(
             key.clone(),
             LspSession {
@@ -883,6 +1303,10 @@ impl LspState {
     }
 
     pub fn spawned(&mut self, key: &str, session_id: String) -> Vec<Call> {
+        let initialization_options = self
+            .sessions
+            .get(key)
+            .and_then(|session| self.initialization_options(&session.server));
         let Some(session) = self.sessions.get_mut(key) else {
             return Vec::new();
         };
@@ -891,22 +1315,37 @@ impl LspState {
         }
         session.session_id = Some(session_id.clone());
         session.initialized = false;
+        let mut params = json!({
+            "processId": Value::Null,
+            "rootUri": file_uri(&session.root),
+            "capabilities": {},
+        });
+        if let Some(options) = initialization_options {
+            params["initializationOptions"] = options;
+        }
         vec![lsp_send_call(
             &session_id,
             json!({
                 "jsonrpc": "2.0",
-                "id": 1,
+                "id": INITIALIZE_ID,
                 "method": "initialize",
-                "params": {
-                    "processId": Value::Null,
-                    "rootUri": format!("file://{}", session.root),
-                    "capabilities": {},
-                },
+                "params": params,
             }),
         )]
     }
 
+    /// Handles one server message: a server request (it has `method` and `id`) is answered like
+    /// the original client and never matched against our pending requests.
     pub fn message(&mut self, key: &str, message: &Value) -> Vec<Call> {
+        if let Some(method) = message.get("method").and_then(Value::as_str) {
+            return match message.get("id") {
+                Some(id) => self.server_request(key, id, method, message.get("params")),
+                None => {
+                    self.notification(key, method, message.get("params"));
+                    Vec::new()
+                }
+            };
+        }
         if self.definition_response(key, message) {
             return Vec::new();
         }
@@ -916,19 +1355,8 @@ impl LspState {
         let Some(session) = self.sessions.get_mut(key) else {
             return Vec::new();
         };
-        if message.get("method").and_then(Value::as_str) == Some("textDocument/publishDiagnostics")
-            && let Some(params) = message.get("params")
-            && let Some(uri) = params.get("uri").and_then(Value::as_str)
-        {
-            if let Some(diagnostics) = params.get("diagnostics").and_then(Value::as_array) {
-                session
-                    .diagnostics
-                    .insert(uri.to_string(), diagnostics.clone());
-            }
-            return Vec::new();
-        }
         if !session.initialized
-            && message.get("id").and_then(Value::as_i64) == Some(1)
+            && message.get("id").and_then(Value::as_i64) == Some(INITIALIZE_ID)
             && message.get("result").is_some()
         {
             session.initialized = true;
@@ -943,6 +1371,51 @@ impl LspState {
         Vec::new()
     }
 
+    fn notification(&mut self, key: &str, method: &str, params: Option<&Value>) {
+        if method != "textDocument/publishDiagnostics" {
+            return;
+        }
+        let Some(session) = self.sessions.get_mut(key) else {
+            return;
+        };
+        if let Some(params) = params
+            && let Some(uri) = params.get("uri").and_then(Value::as_str)
+            && let Some(diagnostics) = params.get("diagnostics").and_then(Value::as_array)
+        {
+            session
+                .diagnostics
+                .insert(normalized_uri(uri), diagnostics.clone());
+        }
+    }
+
+    fn server_request(
+        &self,
+        key: &str,
+        id: &Value,
+        method: &str,
+        params: Option<&Value>,
+    ) -> Vec<Call> {
+        let Some(session_id) = self
+            .sessions
+            .get(key)
+            .and_then(|session| session.session_id.as_deref())
+        else {
+            return Vec::new();
+        };
+        let reply = match server_request_result(method, params) {
+            Some(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            None => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {
+                    "code": JSON_RPC_METHOD_NOT_FOUND,
+                    "message": format!("method not found: {method}"),
+                },
+            }),
+        };
+        vec![lsp_send_call(session_id, reply)]
+    }
+
     /// Handles one LSP channel frame; the server sends each JSON-RPC message as a JSON string.
     pub fn channel_message(&mut self, key: &str, message: &ChannelMessage) -> Vec<Call> {
         let ChannelMessage::Json(Value::String(raw)) = message else {
@@ -954,23 +1427,36 @@ impl LspState {
         self.message(key, &message)
     }
 
-    /// Drains every session channel; an ended channel stops its session.
-    pub fn flush_channels(&mut self, channels: &mut impl ChannelRegistry) -> LspFlush {
-        let mut flush = LspFlush::default();
+    /// Drains every session channel and returns the calls the frames produced. An ended channel
+    /// stops its session and leaves it failed, so it is not respawned until every tab using it
+    /// closes or the connection drops.
+    pub fn flush_channels(&mut self, channels: &mut impl ChannelRegistry) -> Vec<Call> {
+        let mut calls = Vec::new();
         for (key, channel) in self.keys() {
             for event in channels.drain_channel(channel) {
                 match event {
                     ChannelEvent::Message { message, .. } => {
-                        flush.calls.extend(self.channel_message(&key, &message));
+                        calls.extend(self.channel_message(&key, &message));
                     }
-                    ChannelEvent::End { .. } => {
-                        flush.calls.extend(self.stop_session(&key));
-                        flush.ended.push(key.clone());
-                    }
+                    ChannelEvent::End { .. } => calls.extend(self.end_session(&key)),
                 }
             }
         }
-        flush
+        calls
+    }
+
+    fn end_session(&mut self, key: &str) -> Vec<Call> {
+        let Some(session) = self.sessions.get_mut(key) else {
+            return Vec::new();
+        };
+        session.failed = true;
+        session.initialized = false;
+        session.opened.clear();
+        session.diagnostics.clear();
+        let Some(session_id) = session.session_id.take() else {
+            return Vec::new();
+        };
+        vec![stop_call(&session_id, &session.root)]
     }
 
     /// Stops a session and releases its channel subscription.
@@ -1044,42 +1530,33 @@ impl LspState {
         Some(did_close_call(&session_id, &open.uri))
     }
 
-    pub fn diagnostics(&self, key: &str, document: &DocumentSnapshot) -> Option<Arc<MarkerSet>> {
+    /// The markers every server attached to the tab published for its document.
+    pub fn diagnostics(&self, tab: &TabId, document: &DocumentSnapshot) -> Option<Arc<MarkerSet>> {
+        let keys = &self.tabs.get(tab)?.keys;
+        let mut markers = Vec::new();
+        let mut is_published = false;
+        for key in keys {
+            if let Some(published) = self.markers(key, document) {
+                is_published = true;
+                markers.extend(published);
+            }
+        }
+        if !is_published {
+            return None;
+        }
+        MarkerSet::new(document, markers).ok().map(Arc::new)
+    }
+
+    fn markers(&self, key: &str, document: &DocumentSnapshot) -> Option<Vec<Marker>> {
         let session = self.sessions.get(key)?;
         let uri = document_uri(document)?;
         let values = session.diagnostics.get(&uri)?;
-        let mut markers = Vec::new();
-        for value in values {
-            let range = value.get("range")?;
-            let start = range.get("start")?;
-            let end = range.get("end")?;
-            let start = Position {
-                line: u32::try_from(start.get("line")?.as_u64()?).ok()?,
-                character: u32::try_from(start.get("character")?.as_u64()?).ok()?,
-            };
-            let end = Position {
-                line: u32::try_from(end.get("line")?.as_u64()?).ok()?,
-                character: u32::try_from(end.get("character")?.as_u64()?).ok()?,
-            };
-            let start = position_to_byte(document, start).ok()?;
-            let end = position_to_byte(document, end).ok()?;
-            let severity = match value.get("severity").and_then(Value::as_u64) {
-                Some(2) => Severity::Warning,
-                Some(3) => Severity::Information,
-                Some(4) => Severity::Hint,
-                _ => Severity::Error,
-            };
-            markers.push(Marker {
-                bytes: start..end,
-                message: Arc::new(DiagnosticMessage {
-                    severity,
-                    text: value.get("message")?.as_str()?.into(),
-                    source: value.get("source").and_then(Value::as_str).map(Into::into),
-                    code: value.get("code").and_then(Value::as_str).map(Into::into),
-                }),
-            });
-        }
-        MarkerSet::new(document, markers).ok().map(Arc::new)
+        Some(
+            values
+                .iter()
+                .filter_map(|value| diagnostic_marker(document, value))
+                .collect(),
+        )
     }
 
     pub fn keys(&self) -> Vec<(String, ChannelId)> {
@@ -1089,27 +1566,16 @@ impl LspState {
             .collect()
     }
 
-    pub fn detach_connections(&mut self) {
-        self.sessions.clear();
-    }
-
-    pub fn reset_runtime(&mut self) {
-        for session in self.sessions.values_mut() {
-            session.session_id = None;
-            session.initialized = false;
-            session.failed = false;
-            session.opened.clear();
-            session.diagnostics.clear();
-        }
-    }
-
+    /// Forgets every session, tab and server scan and returns the `lsp_stop` calls.
     pub fn stop_calls(&mut self) -> Vec<Call> {
         let keys = self.sessions.keys().cloned().collect::<Vec<_>>();
         let mut calls = Vec::new();
         for key in keys {
             calls.extend(self.stop_session(&key));
         }
-        self.desired.clear();
+        self.tabs.clear();
+        self.spawns.clear();
+        self.servers = Servers::Unknown;
         calls
     }
 
@@ -1117,24 +1583,10 @@ impl LspState {
         let Some(session) = self.sessions.remove(key) else {
             return Vec::new();
         };
-        self.desired.remove(key);
         let Some(session_id) = session.session_id else {
             return Vec::new();
         };
         vec![stop_call(&session_id, &session.root)]
-    }
-
-    pub fn desired_sessions(&self) -> Vec<(ProjectId, String, String)> {
-        self.desired
-            .values()
-            .map(|desired| {
-                (
-                    desired.project.clone(),
-                    desired.server.clone(),
-                    desired.root.clone(),
-                )
-            })
-            .collect()
     }
 
     pub fn channel(&self, key: &str) -> Option<ChannelId> {
@@ -1357,11 +1809,138 @@ fn lsp_send_call(session_id: &str, message: Value) -> Call {
     }
 }
 
+fn diagnostic_marker(document: &DocumentSnapshot, value: &Value) -> Option<Marker> {
+    let range = parse_definition_range(value.get("range")?)?;
+    let start = position_to_byte(document, range.start).ok()?;
+    let end = position_to_byte(document, range.end).ok()?;
+    if start > end {
+        return None;
+    }
+    let severity = match value.get("severity").and_then(Value::as_u64) {
+        Some(2) => Severity::Warning,
+        Some(3) => Severity::Information,
+        Some(4) => Severity::Hint,
+        _ => Severity::Error,
+    };
+    let code = match value.get("code") {
+        Some(Value::String(code)) => Some(code.clone()),
+        Some(Value::Number(code)) => Some(code.to_string()),
+        _ => None,
+    };
+    Some(Marker {
+        bytes: start..end,
+        message: Arc::new(DiagnosticMessage {
+            severity,
+            text: value.get("message")?.as_str()?.into(),
+            source: value.get("source").and_then(Value::as_str).map(Into::into),
+            code,
+        }),
+    })
+}
+
+fn server_request_result(method: &str, params: Option<&Value>) -> Option<Value> {
+    if method == "workspace/configuration" {
+        let items = params
+            .and_then(|params| params.get("items"))
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        return Some(Value::Array(vec![Value::Null; items]));
+    }
+    ACKNOWLEDGED_SERVER_REQUESTS
+        .contains(&method)
+        .then_some(Value::Null)
+}
+
+fn file_uri(path: &str) -> String {
+    let mut uri = String::from(FILE_URI_SCHEME);
+    if !path.starts_with('/') {
+        uri.push('/');
+    }
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
+            uri.push(char::from(byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
+}
+
+fn normalized_uri(uri: &str) -> String {
+    match uri.strip_prefix(FILE_URI_SCHEME) {
+        Some(path) => file_uri(&percent_decode(path)),
+        None => uri.to_owned(),
+    }
+}
+
 fn document_uri(document: &DocumentSnapshot) -> Option<String> {
     match &document.key {
-        DocumentKey::File(path) => Some(format!("file://{}", path.display())),
+        DocumentKey::File(path) => Some(file_uri(&path.to_string_lossy())),
         _ => None,
     }
+}
+
+/// The absolute local path a `file://` definition target points at.
+pub fn definition_path(target: &Target) -> Option<PathBuf> {
+    let raw = target.uri.as_str().strip_prefix(FILE_URI_SCHEME)?;
+    let path = PathBuf::from(percent_decode(raw));
+    if !path.is_absolute() || path.to_string_lossy().contains('\0') {
+        return None;
+    }
+    Some(path)
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (hex(bytes[index + 1]), hex(bytes[index + 2]))
+        {
+            decoded.push(high * 16 + low);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn is_current_cursor(
+    store: &EditorStore,
+    view: ViewId,
+    document: DocumentId,
+    revision: u64,
+    cursor: usize,
+) -> bool {
+    let Some(current) = store.views().get(view) else {
+        return false;
+    };
+    let Ok(snapshot) = store.documents().snapshot(current.document) else {
+        return false;
+    };
+    current
+        .selection
+        .selections
+        .get(current.selection.primary)
+        .is_some_and(|selection| {
+            snapshot.id == document
+                && snapshot.revision == revision
+                && selection.anchor == selection.head
+                && selection.head == cursor
+        })
 }
 
 fn parse_definition_targets(result: Option<&Value>) -> Vec<Target> {
@@ -1418,21 +1997,56 @@ pub struct AiCall {
     pub request_id: Option<String>,
 }
 
-struct PendingCompletion {
-    request_id: String,
-    view: ViewId,
-    document: DocumentId,
-    revision: u64,
-    cursor: usize,
-    seq: Option<u32>,
+impl AiCall {
+    pub fn reports_failure(&self) -> bool {
+        self.command == AI_INLINE_EDIT_COMMAND
+    }
 }
 
-struct Suggestion {
-    view: ViewId,
+pub type EditorKeymap = Box<dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CompletionOrigin {
     document: DocumentId,
     revision: u64,
     cursor: usize,
-    text: String,
+}
+
+impl CompletionOrigin {
+    fn current(store: &EditorStore, view: ViewId) -> Option<Self> {
+        let current = store.views().get(view)?;
+        let snapshot = store.documents().snapshot(current.document).ok()?;
+        let selection = current
+            .selection
+            .selections
+            .get(current.selection.primary)?;
+        (selection.anchor == selection.head
+            && current.composition.is_none()
+            && !snapshot.metadata.read_only)
+            .then_some(Self {
+                document: current.document,
+                revision: snapshot.revision,
+                cursor: selection.head,
+            })
+    }
+}
+
+enum CompletionStage {
+    Waiting {
+        due: f64,
+    },
+    Requested {
+        request_id: String,
+        seq: Option<u32>,
+    },
+    Suggested {
+        text: String,
+    },
+}
+
+struct CompletionEntry {
+    origin: CompletionOrigin,
+    stage: CompletionStage,
 }
 
 enum InlineEditStatus {
@@ -1442,7 +2056,6 @@ enum InlineEditStatus {
 }
 
 struct InlineEditSession {
-    view: ViewId,
     document: DocumentId,
     revision: u64,
     range: std::ops::Range<usize>,
@@ -1461,13 +2074,12 @@ pub struct AiState {
     context: Option<Context>,
     config: Option<(taide_model::ai::AiProviderId, String)>,
     locale: Option<ResolvedLocale>,
-    deadline: Option<f64>,
-    pending: Option<PendingCompletion>,
-    suggestion: Option<Suggestion>,
+    completions: HashMap<ViewId, CompletionEntry>,
     calls: Vec<AiCall>,
     next_id: u64,
     completion: Option<CompletionHandle>,
-    inline_edit: Option<InlineEditSession>,
+    inline_edits: HashMap<ViewId, InlineEditSession>,
+    inline_edit_requests: Rc<RefCell<Vec<ViewId>>>,
 }
 
 impl AiState {
@@ -1477,6 +2089,51 @@ impl AiState {
 
     pub fn set_completion(&mut self, completion: Option<CompletionHandle>) {
         self.completion = completion;
+    }
+
+    /// Builds the file tab keymap that queues the inline edit command and resolves F12 definitions.
+    pub fn editor_keymap(&self, definition: Option<DefinitionHandle>) -> EditorKeymap {
+        let requests = Rc::clone(&self.inline_edit_requests);
+        Box::new(move |ui, store, view, event, composing| {
+            if composing {
+                return false;
+            }
+            let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            else {
+                return false;
+            };
+            if is_inline_edit_shortcut(*key, *modifiers, ui.ctx().os().is_mac()) {
+                requests.borrow_mut().push(view);
+                return true;
+            }
+            if *key != Key::F12
+                || modifiers.alt
+                || modifiers.shift
+                || modifiers.command
+                || modifiers.ctrl
+                || modifiers.mac_cmd
+            {
+                return false;
+            }
+            let Some(handle) = definition.as_ref() else {
+                return false;
+            };
+            let Some(selection) = store
+                .views()
+                .get(view)
+                .and_then(|current| current.selection.selections.get(current.selection.primary))
+            else {
+                return false;
+            };
+            handle
+                .request_at(store, view, selection.head, LocationMode::GoTo)
+                .unwrap_or(false)
+        })
     }
 
     pub fn configure(
@@ -1514,30 +2171,30 @@ impl AiState {
         } else {
             selection.anchor.min(selection.head)..selection.anchor.max(selection.head)
         };
-        self.cancel_inline_edit();
+        self.close_inline_edit(view);
         self.next_id = self.next_id.saturating_add(1);
         let token = self.next_id as u128;
-        self.inline_edit = Some(InlineEditSession {
+        self.inline_edits.insert(
             view,
-            document: snapshot.id,
-            revision: snapshot.revision,
-            range,
-            language: snapshot.metadata.language_id.clone(),
-            instruction: String::new(),
-            token,
-            focus: token.saturating_add(1),
-            status: InlineEditStatus::Idle,
-            preview: None,
-            request_id: None,
-            seq: None,
-        });
+            InlineEditSession {
+                document: snapshot.id,
+                revision: snapshot.revision,
+                range,
+                language: snapshot.metadata.language_id.clone(),
+                instruction: String::new(),
+                token,
+                focus: token.saturating_add(1),
+                status: InlineEditStatus::Idle,
+                preview: None,
+                request_id: None,
+                seq: None,
+            },
+        );
         Ok(true)
     }
 
     pub fn set_inline_edit_instruction(&mut self, view: ViewId, instruction: String) {
-        if let Some(session) = self.inline_edit.as_mut()
-            && session.view == view
-        {
+        if let Some(session) = self.inline_edits.get_mut(&view) {
             session.instruction = instruction;
         }
     }
@@ -1547,10 +2204,10 @@ impl AiState {
         store: &EditorStore,
         view: ViewId,
     ) -> Result<(), EditorError> {
-        let Some(session) = self.inline_edit.as_ref() else {
+        let Some(session) = self.inline_edits.get(&view) else {
             return Ok(());
         };
-        if session.view != view || !matches!(session.status, InlineEditStatus::Idle) {
+        if !matches!(session.status, InlineEditStatus::Idle) {
             return Ok(());
         }
         let instruction = session.instruction.trim().to_string();
@@ -1559,7 +2216,7 @@ impl AiState {
         }
         let snapshot = store.documents().snapshot(session.document)?;
         if snapshot.revision != session.revision {
-            self.cancel_inline_edit();
+            self.close_inline_edit(view);
             return Ok(());
         }
         let selection = snapshot.rope.byte_slice(session.range.clone()).to_string();
@@ -1585,14 +2242,14 @@ impl AiState {
             prefix,
             suffix,
         };
-        if let Some(session) = self.inline_edit.as_mut() {
+        if let Some(session) = self.inline_edits.get_mut(&view) {
             session.status = InlineEditStatus::Loading;
             session.request_id = Some(request_id.clone());
             session.seq = None;
             session.preview = None;
         }
         self.calls.push(AiCall {
-            command: "ai_inline_edit",
+            command: AI_INLINE_EDIT_COMMAND,
             args: json!({"request": request}),
             request_id: Some(request_id),
         });
@@ -1604,10 +2261,10 @@ impl AiState {
         store: &mut EditorStore,
         view: ViewId,
     ) -> Result<bool, EditorError> {
-        let Some(session) = self.inline_edit.as_ref() else {
+        let Some(session) = self.inline_edits.get(&view) else {
             return Ok(false);
         };
-        if session.view != view || !matches!(session.status, InlineEditStatus::Preview) {
+        if !matches!(session.status, InlineEditStatus::Preview) {
             return Ok(false);
         }
         let Some(preview) = session.preview.clone() else {
@@ -1620,7 +2277,7 @@ impl AiState {
             .clone();
         let snapshot = store.documents().snapshot(session.document)?;
         if snapshot.revision != session.revision {
-            self.cancel_inline_edit();
+            self.close_inline_edit(view);
             return Ok(false);
         }
         let text = taide_native_editor::editing::normalize_line_breaks(
@@ -1646,27 +2303,13 @@ impl AiState {
     }
 
     pub fn close_inline_edit(&mut self, view: ViewId) {
-        if self
-            .inline_edit
-            .as_ref()
-            .is_some_and(|session| session.view == view)
-        {
-            self.cancel_inline_edit();
-        }
-    }
-
-    fn cancel_inline_edit(&mut self) {
-        let Some(session) = self.inline_edit.take() else {
+        let Some(session) = self.inline_edits.remove(&view) else {
             return;
         };
         if matches!(session.status, InlineEditStatus::Loading)
             && let Some(request_id) = session.request_id
         {
-            self.calls.push(AiCall {
-                command: "ai_request_cancel",
-                args: json!({"owner": AI_OWNER, "requestId": request_id}),
-                request_id: None,
-            });
+            self.calls.push(cancel_call(request_id));
         }
     }
 
@@ -1676,12 +2319,14 @@ impl AiState {
         result: &Result<crate::ResponsePayload, Value>,
         store: &EditorStore,
     ) -> bool {
-        let Some(session) = self.inline_edit.as_ref() else {
+        let Some((view, session)) = self
+            .inline_edits
+            .iter()
+            .find(|(_, session)| session.seq == Some(seq))
+        else {
             return false;
         };
-        if session.seq != Some(seq) {
-            return false;
-        }
+        let view = *view;
         let request_id = session.request_id.clone();
         let document = session.document;
         let revision = session.revision;
@@ -1699,7 +2344,7 @@ impl AiState {
             .snapshot(document)
             .map(|snapshot| snapshot.revision);
         if current_revision != Ok(revision) {
-            self.inline_edit = None;
+            self.inline_edits.remove(&view);
             return true;
         }
         let preview = text
@@ -1707,12 +2352,14 @@ impl AiState {
             .filter(|text| !text.is_empty());
         match preview {
             Some(preview) => {
-                if let Some(session) = self.inline_edit.as_mut() {
+                if let Some(session) = self.inline_edits.get_mut(&view) {
                     session.status = InlineEditStatus::Preview;
                     session.preview = Some(preview);
                 }
             }
-            None => self.inline_edit = None,
+            None => {
+                self.inline_edits.remove(&view);
+            }
         }
         true
     }
@@ -1722,23 +2369,46 @@ impl AiState {
     }
 
     pub fn sent(&mut self, request_id: &str, seq: u32) {
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.request_id == request_id)
-        {
-            if let Some(pending) = self.pending.as_mut() {
-                pending.seq = Some(seq);
+        for entry in self.completions.values_mut() {
+            if let CompletionStage::Requested {
+                request_id: requested,
+                seq: sent,
+            } = &mut entry.stage
+                && requested == request_id
+            {
+                *sent = Some(seq);
             }
         }
-        if self
-            .inline_edit
-            .as_ref()
-            .is_some_and(|session| session.request_id.as_deref() == Some(request_id))
-            && let Some(session) = self.inline_edit.as_mut()
-        {
-            session.seq = Some(seq);
+        for session in self.inline_edits.values_mut() {
+            if session.request_id.as_deref() == Some(request_id) {
+                session.seq = Some(seq);
+            }
         }
+    }
+
+    /// Forgets a request whose invocation failed before it reached the host.
+    pub fn invoke_failed(&mut self, request_id: &str) {
+        self.completions.retain(|_, entry| {
+            !matches!(
+                &entry.stage,
+                CompletionStage::Requested { request_id: requested, .. } if requested == request_id
+            )
+        });
+        self.inline_edits
+            .retain(|_, session| session.request_id.as_deref() != Some(request_id));
+    }
+
+    /// Forgets requests whose responses the closed connection rejected.
+    pub fn disconnected(&mut self, rejected: &[u32]) {
+        let is_rejected = |seq: Option<u32>| seq.is_some_and(|seq| rejected.contains(&seq));
+        self.completions.retain(|_, entry| {
+            !matches!(
+                entry.stage,
+                CompletionStage::Requested { seq, .. } if is_rejected(seq)
+            )
+        });
+        self.inline_edits
+            .retain(|_, session| !is_rejected(session.seq));
     }
 
     pub fn response(
@@ -1750,124 +2420,95 @@ impl AiState {
         if self.inline_edit_response(seq, result, store) {
             return true;
         }
-        let matches = self
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.seq == Some(seq));
-        if !matches {
+        let Some(view) = self.completions.iter().find_map(|(view, entry)| {
+            matches!(
+                entry.stage,
+                CompletionStage::Requested { seq: Some(sent), .. } if sent == seq
+            )
+            .then_some(*view)
+        }) else {
             return false;
-        }
-        let Some(pending) = self.pending.take() else {
+        };
+        let Some(CompletionEntry {
+            origin,
+            stage: CompletionStage::Requested { request_id, .. },
+        }) = self.completions.remove(&view)
+        else {
             return true;
         };
         let text = match result {
             Ok(crate::ResponsePayload::Json(value)) => {
                 serde_json::from_value::<AiTextResponse>(value.clone())
                     .ok()
-                    .filter(|response| response.request_id == pending.request_id)
+                    .filter(|response| response.request_id == request_id)
                     .and_then(|response| response.text)
             }
             _ => None,
         };
-        let Some(text) = text.filter(|text| !text.is_empty() && text.len() <= AI_COMPLETION_BYTES)
-        else {
-            return true;
-        };
-        let Some(current) = store.views().get(pending.view) else {
-            return true;
-        };
-        let Ok(snapshot) = store.documents().snapshot(current.document) else {
-            return true;
-        };
-        let Some(selection) = current.selection.selections.get(current.selection.primary) else {
-            return true;
-        };
-        if current.document != pending.document
-            || snapshot.revision != pending.revision
-            || selection.anchor != selection.head
-            || selection.head != pending.cursor
-            || current.composition.is_some()
-            || snapshot.metadata.read_only
+        if let Some(text) =
+            text.filter(|text| !text.is_empty() && text.len() <= AI_COMPLETION_BYTES)
+            && CompletionOrigin::current(store, view) == Some(origin)
         {
-            return true;
+            self.completions.insert(
+                view,
+                CompletionEntry {
+                    origin,
+                    stage: CompletionStage::Suggested { text },
+                },
+            );
         }
-        self.suggestion = Some(Suggestion {
-            view: pending.view,
-            document: pending.document,
-            revision: pending.revision,
-            cursor: pending.cursor,
-            text,
-        });
         true
     }
 
     pub fn after_event(&mut self, store: &EditorStore, view: ViewId, event: &Event) {
-        if matches!(
-            event,
-            Event::Text(_) | Event::Ime(egui::ImeEvent::Commit(_))
-        ) {
-            if self.available(store, view) {
-                self.deadline = Some(self.now() + AI_DEBOUNCE_SECONDS);
-                if let Some(context) = &self.context {
-                    context.request_repaint_after(std::time::Duration::from_millis(300));
-                }
-            }
+        if triggers_inline_completion(event) {
+            self.observe(store, view);
             return;
         }
-        if matches!(
-            event,
-            Event::Key {
-                key: Key::Escape,
-                pressed: true,
-                ..
-            }
-        ) {
-            self.dismiss(view, true);
+        if self
+            .completions
+            .get(&view)
+            .is_some_and(|entry| CompletionOrigin::current(store, view) != Some(entry.origin))
+        {
+            self.remove_completion(view);
         }
     }
 
-    pub fn request_manual(&mut self, _view: ViewId) {
-        self.deadline = Some(self.now());
-        if let Some(context) = &self.context {
+    pub fn request_manual(&mut self, store: &EditorStore, view: ViewId) {
+        self.remove_completion(view);
+        let now = self.now();
+        if self.wait(store, view, now)
+            && let Some(context) = &self.context
+        {
             context.request_repaint();
         }
     }
 
     pub fn poll(&mut self, store: &EditorStore, view: ViewId) {
-        let Some(deadline) = self.deadline else {
+        let Some(entry) = self.completions.get(&view) else {
             return;
         };
-        if self.now() < deadline {
+        if CompletionOrigin::current(store, view) != Some(entry.origin) {
+            self.remove_completion(view);
             return;
         }
-        self.deadline = None;
-        if self.pending.is_some() || self.suggestion.is_some() {
+        let CompletionStage::Waiting { due } = entry.stage else {
+            return;
+        };
+        if self.now() < due {
             return;
         }
-        let Some(current) = store.views().get(view) else {
-            return;
-        };
-        let Ok(snapshot) = store.documents().snapshot(current.document) else {
-            return;
-        };
-        let Some(selection) = current.selection.selections.get(current.selection.primary) else {
-            return;
-        };
-        let document = current.document;
-        let revision = snapshot.revision;
-        let cursor = selection.head;
         let Some(request) = self.build_completion(store, view) else {
+            self.completions.remove(&view);
             return;
         };
         let request_id = request.request_id.clone();
-        self.pending = Some(PendingCompletion {
-            request_id: request_id.clone(),
-            view,
-            document,
-            revision,
-            cursor,
-            seq: None,
-        });
+        if let Some(entry) = self.completions.get_mut(&view) {
+            entry.stage = CompletionStage::Requested {
+                request_id: request_id.clone(),
+                seq: None,
+            };
+        }
         self.calls.push(AiCall {
             command: "ai_inline_complete",
             args: json!({"request": request}),
@@ -1876,35 +2517,17 @@ impl AiState {
     }
 
     pub fn ghost(&mut self, store: &EditorStore, view: ViewId) -> Vec<GhostText> {
-        let Some(suggestion) = self.suggestion.as_ref() else {
+        let Some((origin, text)) = self.suggested(store, view) else {
             return Vec::new();
         };
-        let Some(current) = store.views().get(view) else {
-            self.suggestion = None;
+        let Ok(snapshot) = store.documents().snapshot(origin.document) else {
             return Vec::new();
         };
-        let Ok(snapshot) = store.documents().snapshot(current.document) else {
-            self.suggestion = None;
-            return Vec::new();
-        };
-        let Some(selection) = current.selection.selections.get(current.selection.primary) else {
-            self.suggestion = None;
-            return Vec::new();
-        };
-        if suggestion.view != view
-            || suggestion.document != current.document
-            || suggestion.revision != snapshot.revision
-            || selection.anchor != selection.head
-            || selection.head != suggestion.cursor
-        {
-            self.suggestion = None;
-            return Vec::new();
-        }
         compute(
             &snapshot,
-            suggestion.cursor..suggestion.cursor,
-            &suggestion.text,
-            suggestion.cursor,
+            origin.cursor..origin.cursor,
+            &text,
+            origin.cursor,
             Options {
                 mode: Mode::SubwordSmart,
                 preview_suffix_utf16: 0,
@@ -1918,45 +2541,72 @@ impl AiState {
     }
 
     pub fn accept(&mut self, store: &mut EditorStore, view: ViewId) -> Result<bool, EditorError> {
-        let Some(suggestion) = self.suggestion.take() else {
+        let Some((_, text)) = self.suggested(store, view) else {
             return Ok(false);
         };
-        let Some(current) = store.views().get(view) else {
-            return Ok(false);
-        };
-        let Ok(snapshot) = store.documents().snapshot(current.document) else {
-            return Ok(false);
-        };
-        let Some(selection) = current.selection.selections.get(current.selection.primary) else {
-            return Ok(false);
-        };
-        if suggestion.view != view
-            || suggestion.document != current.document
-            || suggestion.revision != snapshot.revision
-            || selection.anchor != selection.head
-            || selection.head != suggestion.cursor
-        {
-            return Ok(false);
-        }
-        paste(store, view, &suggestion.text, None)
+        self.completions.remove(&view);
+        paste(store, view, &text, None)
     }
 
-    pub fn dismiss(&mut self, _view: ViewId, cancel: bool) {
-        if cancel {
-            if let Some(pending) = self.pending.take() {
-                self.calls.push(AiCall {
-                    command: "ai_request_cancel",
-                    args: json!({"owner": AI_OWNER, "requestId": pending.request_id}),
-                    request_id: None,
-                });
-            }
-            self.cancel_inline_edit();
-        } else {
-            self.inline_edit = None;
+    fn suggested(
+        &mut self,
+        store: &EditorStore,
+        view: ViewId,
+    ) -> Option<(CompletionOrigin, String)> {
+        let entry = self.completions.get(&view)?;
+        if CompletionOrigin::current(store, view) != Some(entry.origin) {
+            self.remove_completion(view);
+            return None;
         }
-        self.pending = None;
-        self.suggestion = None;
-        self.deadline = None;
+        let CompletionStage::Suggested { text } = &entry.stage else {
+            return None;
+        };
+        Some((entry.origin, text.clone()))
+    }
+
+    fn observe(&mut self, store: &EditorStore, view: ViewId) {
+        let origin = CompletionOrigin::current(store, view);
+        if self.config.is_some()
+            && origin.is_some()
+            && self
+                .completions
+                .get(&view)
+                .is_some_and(|entry| Some(entry.origin) == origin)
+        {
+            return;
+        }
+        self.remove_completion(view);
+        let due = self.now() + AI_DEBOUNCE_SECONDS;
+        if self.wait(store, view, due)
+            && let Some(context) = &self.context
+        {
+            context.request_repaint_after(Duration::from_secs_f64(AI_DEBOUNCE_SECONDS));
+        }
+    }
+
+    fn wait(&mut self, store: &EditorStore, view: ViewId, due: f64) -> bool {
+        let Some(origin) = CompletionOrigin::current(store, view).filter(|_| self.config.is_some())
+        else {
+            return false;
+        };
+        self.completions.insert(
+            view,
+            CompletionEntry {
+                origin,
+                stage: CompletionStage::Waiting { due },
+            },
+        );
+        true
+    }
+
+    fn remove_completion(&mut self, view: ViewId) {
+        if let Some(CompletionEntry {
+            stage: CompletionStage::Requested { request_id, .. },
+            ..
+        }) = self.completions.remove(&view)
+        {
+            self.calls.push(cancel_call(request_id));
+        }
     }
 
     fn build_completion(
@@ -2041,7 +2691,7 @@ impl Provider for AiState {
         {
             return Ok(true);
         }
-        self.request_manual(view);
+        self.request_manual(store, view);
         Ok(true)
     }
 
@@ -2110,13 +2760,13 @@ impl Provider for AiState {
         None
     }
 
-    fn request_inline(&mut self, _store: &EditorStore, view: ViewId) -> Result<bool, EditorError> {
-        self.request_manual(view);
+    fn request_inline(&mut self, store: &EditorStore, view: ViewId) -> Result<bool, EditorError> {
+        self.request_manual(store, view);
         Ok(true)
     }
 
     fn dismiss_inline(&mut self, view: ViewId) {
-        self.dismiss(view, true);
+        self.remove_completion(view);
     }
 
     fn inline_preview(&mut self, store: &EditorStore, view: ViewId) -> Vec<GhostText> {
@@ -2130,25 +2780,23 @@ impl Provider for AiState {
         view: ViewId,
         event: &Event,
     ) -> Result<bool, EditorError> {
-        match event {
-            Event::Key {
-                key: Key::Tab,
-                pressed: true,
-                modifiers,
-                ..
-            } if !modifiers.shift && !modifiers.command && !modifiers.ctrl => {
-                self.accept(store, view)
-            }
-            Event::Key {
-                key: Key::Escape,
-                pressed: true,
-                ..
-            } => {
-                self.dismiss(view, true);
-                Ok(true)
-            }
-            _ => Ok(false),
+        let Event::Key {
+            key: key @ (Key::Tab | Key::Escape),
+            pressed: true,
+            modifiers,
+            ..
+        } = event
+        else {
+            return Ok(false);
+        };
+        if !modifiers.is_none() || self.ghost(store, view).is_empty() {
+            return Ok(false);
         }
+        if *key == Key::Escape {
+            self.completions.remove(&view);
+            return Ok(true);
+        }
+        self.accept(store, view)
     }
 
     fn inline_command(
@@ -2160,7 +2808,7 @@ impl Provider for AiState {
         match command {
             Command::CommitInline => self.accept(store, view),
             Command::AcceptNextWord | Command::AcceptNextLine => {
-                let Some(suggestion) = self.suggestion.as_ref() else {
+                let Some((origin, text)) = self.suggested(store, view) else {
                     return Ok(false);
                 };
                 let kind = if command == Command::AcceptNextWord {
@@ -2168,24 +2816,42 @@ impl Provider for AiState {
                 } else {
                     PartialAccept::Line
                 };
-                let length = partial_accept_length(kind, &suggestion.text, None);
-                if length == 0 || length >= suggestion.text.len() {
+                let length = partial_accept_length(kind, &text, None);
+                if length == 0 || length >= text.len() {
                     return self.accept(store, view);
                 }
-                let prefix = suggestion.text[..length].to_string();
-                paste(store, view, &prefix, None)?;
-                if let Some(suggestion) = self.suggestion.as_mut() {
-                    suggestion.text = suggestion.text[length..].to_string();
-                    suggestion.cursor += length;
-                    suggestion.revision = store
-                        .views()
-                        .get(view)
-                        .and_then(|current| store.documents().snapshot(current.document).ok())
-                        .map_or(suggestion.revision, |snapshot| snapshot.revision);
-                }
+                paste(store, view, &text[..length], None)?;
+                let revision = store
+                    .documents()
+                    .snapshot(origin.document)
+                    .map_or(origin.revision, |snapshot| snapshot.revision);
+                self.completions.insert(
+                    view,
+                    CompletionEntry {
+                        origin: CompletionOrigin {
+                            revision,
+                            cursor: origin.cursor + length,
+                            ..origin
+                        },
+                        stage: CompletionStage::Suggested {
+                            text: text[length..].to_string(),
+                        },
+                    },
+                );
                 Ok(true)
             }
             _ => Ok(false),
+        }
+    }
+
+    fn take_commands(&mut self, view: ViewId) -> Vec<Command> {
+        let mut requests = self.inline_edit_requests.borrow_mut();
+        let requested = requests.contains(&view);
+        requests.retain(|requested| *requested != view);
+        if requested {
+            vec![Command::TriggerEdit]
+        } else {
+            Vec::new()
         }
     }
 
@@ -2209,16 +2875,13 @@ impl Provider for AiState {
         store: &EditorStore,
         view: ViewId,
     ) -> Option<taide_native_ui::editor_ai_edit::Session> {
-        let session = self.inline_edit.as_ref()?;
-        if session.view != view {
-            return None;
-        }
-        let Ok(snapshot) = store.documents().snapshot(session.document) else {
-            self.inline_edit = None;
-            return None;
-        };
-        if snapshot.revision != session.revision {
-            self.inline_edit = None;
+        let session = self.inline_edits.get(&view)?;
+        let revision = store
+            .documents()
+            .snapshot(session.document)
+            .map(|snapshot| snapshot.revision);
+        if revision != Ok(session.revision) {
+            self.close_inline_edit(view);
             return None;
         }
         Some(taide_native_ui::editor_ai_edit::Session {
@@ -2240,7 +2903,9 @@ impl Provider for AiState {
     }
 
     fn submit_inline_edit(&mut self, store: &EditorStore, view: ViewId) {
-        let _ = AiState::submit_inline_edit(self, store, view);
+        if AiState::submit_inline_edit(self, store, view).is_err() {
+            self.inline_edits.remove(&view);
+        }
     }
 
     fn accept_inline_edit(
@@ -2256,42 +2921,55 @@ impl Provider for AiState {
     }
 }
 
-pub fn complete_call(request: &AiInlineCompleteRequest) -> Call {
-    Call {
-        command: "ai_inline_complete",
-        args: json!({"request": request}),
-    }
-}
-
-pub fn inline_edit_call(request: &AiInlineEditRequest) -> Call {
-    Call {
-        command: "ai_inline_edit",
-        args: json!({"request": request}),
-    }
-}
-
-pub fn request_cancel_call(owner: &str, request_id: &str) -> Call {
-    Call {
-        command: "ai_request_cancel",
-        args: json!({"owner": owner, "requestId": request_id}),
-    }
-}
-
 fn strip_code_fence(text: &str) -> String {
     let trimmed = text.trim_matches(is_js_whitespace);
-    let Some(open) = trimmed.find("```") else {
+    let Some(open) = trimmed.find(CODE_FENCE) else {
         return trimmed.into();
     };
-    let Some(close) = trimmed.rfind("```").filter(|close| *close > open) else {
+    let Some(close) = trimmed.rfind(CODE_FENCE).filter(|close| *close > open) else {
         return trimmed.into();
     };
     let start = trimmed[open..]
         .find('\n')
         .map(|offset| open + offset)
         .filter(|line| *line < close)
-        .map_or(open + 3, |line| line + 1);
-    let content = trimmed[start..close].replace("\r\n", "\n");
+        .map_or(open + CODE_FENCE.len(), |line| line + 1);
+    let Some(content) = trimmed.get(start..close) else {
+        return String::new();
+    };
+    let content = content.replace("\r\n", "\n");
     content.strip_suffix('\n').unwrap_or(&content).into()
+}
+
+fn cancel_call(request_id: String) -> AiCall {
+    AiCall {
+        command: "ai_request_cancel",
+        args: json!({"owner": AI_OWNER, "requestId": request_id}),
+        request_id: None,
+    }
+}
+
+fn triggers_inline_completion(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Text(_) | Event::Paste(_) | Event::Ime(egui::ImeEvent::Commit(_))
+    ) || matches!(
+        event,
+        Event::Key {
+            key: Key::Backspace | Key::Delete | Key::Tab | Key::Enter,
+            pressed: true,
+            ..
+        }
+    )
+}
+
+fn is_inline_edit_shortcut(key: Key, modifiers: Modifiers, mac: bool) -> bool {
+    let primary = if mac {
+        modifiers.mac_cmd && !modifiers.ctrl
+    } else {
+        modifiers.ctrl && !modifiers.mac_cmd
+    };
+    key == Key::I && primary && !modifiers.alt && !modifiers.shift
 }
 
 fn document_path(document: &DocumentSnapshot) -> String {

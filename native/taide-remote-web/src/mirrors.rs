@@ -118,6 +118,10 @@ impl MirrorState {
         for project in self.entries.keys().cloned().collect::<Vec<_>>() {
             self.refresh(&project);
         }
+        for (project, entry) in &mut self.untitled {
+            entry.failure = None;
+            self.untitled_dirty.insert(project.clone());
+        }
     }
 
     pub fn event(&mut self, name: &str) {
@@ -199,7 +203,7 @@ impl MirrorState {
         }
     }
 
-    pub fn untitled_response(&mut self, seq: u32, result: &Result<ResponsePayload, Value>) -> bool {
+    fn untitled_response(&mut self, seq: u32, result: &Result<ResponsePayload, Value>) -> bool {
         let Some(project) = self.untitled_pending.remove(&seq) else {
             return false;
         };
@@ -328,6 +332,9 @@ impl MirrorState {
     }
 
     pub fn response(&mut self, seq: u32, result: &Result<ResponsePayload, Value>) -> bool {
+        if self.untitled_response(seq, result) {
+            return true;
+        }
         let Some(pending) = self.pending.remove(&seq) else {
             return false;
         };

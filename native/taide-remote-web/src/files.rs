@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use egui::{Event, Ui};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use taide_model::error::AppError;
 use taide_model::file::{FsChange, MirrorEntry, OpenedFile};
 use taide_model::ids::{ProjectId, TabId};
 use taide_model::locale::ResolvedLocale;
@@ -17,9 +18,12 @@ use taide_native_ui::conflict_banner::{
     BannerAction, BannerAppearance, BannerOutput, BannerVariant,
 };
 use taide_native_ui::editor_surface::{
-    EditorOutput, EditorPresentation, NativeEditor, TokenizedProviders, TokenizedView,
+    EditorOutput, EditorPresentation, FoldControlPainter, NativeEditor, TokenizedProviders,
+    TokenizedView,
 };
 
+use crate::dirty::DirtyState;
+use crate::mirrors::MirrorState;
 use crate::remote_editor::HighlightedDocument;
 use crate::shell::{Call, Failure};
 use crate::{InvokeError, ResponsePayload};
@@ -86,11 +90,13 @@ impl ChoiceRequest {
 pub struct FileSurface<'a> {
     pub editor: &'a NativeEditor,
     pub presentation: &'a EditorPresentation,
-    pub tokens: Option<&'a HighlightedDocument>,
+    pub tokens: Option<&'a mut HighlightedDocument>,
     pub completion: Option<&'a mut dyn taide_native_ui::editor_completion::Provider>,
     pub locations: Option<&'a mut dyn taide_native_ui::editor_locations::Provider>,
     pub location_keymap:
         Option<&'a mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool>,
+    pub fold_controls: Option<&'a mut FoldControlPainter<'a>>,
+    pub save_cleanup: Option<CleanupFlags>,
     pub locale: &'a ResolvedLocale,
     pub banner: &'a BannerAppearance,
 }
@@ -98,6 +104,7 @@ pub struct FileSurface<'a> {
 pub struct FileSurfaceOutput {
     pub editor: Option<EditorOutput>,
     pub banner: Option<BannerOutput>,
+    pub save: Option<Result<SaveRequest, EditorError>>,
 }
 
 pub struct SaveRequest {
@@ -133,6 +140,7 @@ struct FsEvent {
 }
 
 const MAX_RESTORED_CURSORS: usize = 10_000;
+const MALFORMED_SAVE_RESPONSE: &str = "remote file_save response is malformed";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -167,6 +175,8 @@ struct PersistedCursor {
 #[serde(rename_all = "camelCase")]
 struct PersistedScroll {
     scroll_left: Option<f32>,
+    first_position: Option<PersistedPosition>,
+    first_position_delta_top: Option<f32>,
     scroll_top_without_view_zones: Option<f32>,
 }
 
@@ -177,14 +187,48 @@ struct PersistedViewState {
     view_state: PersistedScroll,
 }
 
-fn parse_persisted_view_state(saved: &str) -> Option<PersistedViewState> {
-    serde_json::from_str(saved).ok()
+const CONTRIBUTIONS_STATE: &str = "contributionsState";
+
+fn parse_persisted_view_state(saved: &str) -> Option<(PersistedViewState, ViewStateFields)> {
+    let fields = serde_json::from_str::<Value>(saved)
+        .ok()?
+        .as_object()?
+        .clone();
+    let parsed = serde_json::from_value(Value::Object(fields.clone())).ok()?;
+    Some((parsed, fields))
+}
+
+type ViewStateFields = serde_json::Map<String, Value>;
+
+fn merge_view_state(mut saved: ViewStateFields, mut captured: ViewStateFields) -> ViewStateFields {
+    if let Some(Value::Object(incoming)) = captured.remove(CONTRIBUTIONS_STATE) {
+        let mut contributions = saved
+            .get(CONTRIBUTIONS_STATE)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for (id, value) in incoming {
+            let mut previous = contributions
+                .get(&id)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            if let Value::Object(value) = value {
+                previous.extend(value);
+                contributions.insert(id, Value::Object(previous));
+            }
+        }
+        captured.insert(CONTRIBUTIONS_STATE.into(), Value::Object(contributions));
+    }
+    saved.extend(captured);
+    saved
 }
 
 pub struct FileViews {
     store: EditorStore,
     bindings: HashMap<ViewKey, String>,
     untitled: BTreeMap<TabId, UntitledEntry>,
+    layout_keys: HashSet<ViewKey>,
     entries: BTreeMap<String, Entry>,
     dirty: BTreeSet<String>,
     reads: BTreeMap<u32, String>,
@@ -192,6 +236,7 @@ pub struct FileViews {
     choices: BTreeMap<u32, ChoiceRequest>,
     waiting_choice: Option<ChoiceRequest>,
     notices: HashMap<ViewKey, BannerVariant>,
+    view_state_bases: HashMap<ViewId, ViewStateFields>,
     events: Vec<FileEvent>,
 }
 
@@ -201,6 +246,7 @@ impl FileViews {
             store: EditorStore::new(limits)?,
             bindings: HashMap::new(),
             untitled: BTreeMap::new(),
+            layout_keys: HashSet::new(),
             entries: BTreeMap::new(),
             dirty: BTreeSet::new(),
             reads: BTreeMap::new(),
@@ -208,6 +254,7 @@ impl FileViews {
             choices: BTreeMap::new(),
             waiting_choice: None,
             notices: HashMap::new(),
+            view_state_bases: HashMap::new(),
             events: Vec::new(),
         })
     }
@@ -237,6 +284,36 @@ impl FileViews {
         Ok(view)
     }
 
+    pub fn open_untitled(
+        &mut self,
+        mirrors: &mut MirrorState,
+        dirty: &mut DirtyState,
+        project: &ProjectId,
+        key: ViewKey,
+    ) -> Result<Option<ViewId>, EditorError> {
+        let tab = key.tab.clone();
+        if self.untitled.contains_key(&tab) {
+            return self
+                .bind_untitled(project.clone(), key, tab, None)
+                .map(Some);
+        }
+        if !mirrors.untitled_ready(project) {
+            mirrors.request_untitled(project.clone());
+            return Ok(None);
+        }
+        let draft = mirrors.untitled_mirrors(project).and_then(|entries| {
+            entries
+                .iter()
+                .find(|entry| entry.tab_id == tab)
+                .map(|entry| entry.content.clone())
+        });
+        let view = self.bind_untitled(project.clone(), key, tab.clone(), draft.as_deref())?;
+        if draft.is_some() {
+            dirty.observe(tab, true);
+        }
+        Ok(Some(view))
+    }
+
     pub fn untitled_document(&self, tab: &TabId) -> Option<DocumentId> {
         self.untitled.get(tab).map(|entry| entry.document)
     }
@@ -262,16 +339,30 @@ impl FileViews {
     }
 
     pub fn unbind_untitled(&mut self, key: &ViewKey) -> Result<(), EditorError> {
+        self.detach_untitled(key, EditorStore::release_document)
+    }
+
+    pub fn discard_closed_untitled(&mut self, key: &ViewKey) -> Result<(), EditorError> {
+        self.detach_untitled(key, discard_document)
+    }
+
+    fn detach_untitled(
+        &mut self,
+        key: &ViewKey,
+        release: fn(&mut EditorStore, DocumentId) -> Result<(), EditorError>,
+    ) -> Result<(), EditorError> {
         self.notices.remove(key);
+        self.layout_keys.remove(key);
         if let Some(view) = self.store.views().find(key) {
             self.store.detach_view(view)?;
+            self.view_state_bases.remove(&view);
         }
         let Some(entry) = self.untitled.get(&key.tab) else {
             return Ok(());
         };
         let document = entry.document;
         if self.store.views().for_document(document).next().is_none() {
-            self.store.release_document(document)?;
+            release(&mut self.store, document)?;
             self.untitled.remove(&key.tab);
         }
         Ok(())
@@ -305,14 +396,22 @@ impl FileViews {
                 },
             }));
         }
-        serde_json::to_string(&json!({
+        let Value::Object(captured) = json!({
             "cursorState": cursors,
             "viewState": {
                 "scrollLeft": state.scroll.x,
                 "scrollTopWithoutViewZones": state.scroll.y,
             },
-        }))
-        .ok()
+            CONTRIBUTIONS_STATE: taide_native_ui::view_state_folding::capture(&document, state),
+        }) else {
+            return None;
+        };
+        let saved = self
+            .view_state_bases
+            .get(&view)
+            .cloned()
+            .unwrap_or_default();
+        serde_json::to_string(&merge_view_state(saved, captured)).ok()
     }
 
     pub fn restore_view_state(
@@ -327,8 +426,7 @@ impl FileViews {
             .ok_or(EditorError::NotFound)?
             .clone();
         let document = self.store.documents().snapshot(current.document)?;
-        let parsed = saved.and_then(parse_persisted_view_state);
-        let Some(parsed) = parsed else {
+        let Some((parsed, fields)) = saved.and_then(parse_persisted_view_state) else {
             return Ok(());
         };
         let mut selections = parsed
@@ -343,10 +441,15 @@ impl FileViews {
                 Some(Selection { anchor, head })
             })
             .collect::<Vec<_>>();
-        if selections.is_empty() {
-            return Ok(());
-        }
         selections.truncate(MAX_RESTORED_CURSORS);
+        let selection = if selections.is_empty() {
+            current.selection
+        } else {
+            SelectionSet {
+                primary: 0,
+                selections,
+            }
+        };
         let scroll = ScrollPosition {
             x: parsed.view_state.scroll_left.unwrap_or(0.0).max(0.0),
             y: parsed
@@ -355,15 +458,28 @@ impl FileViews {
                 .unwrap_or(0.0)
                 .max(0.0),
         };
-        self.store.set_view_state(
-            view,
-            SelectionSet {
-                primary: 0,
-                selections,
-            },
-            scroll,
-            current.folds,
-        )
+        let contributions = fields.get(CONTRIBUTIONS_STATE).and_then(Value::as_object);
+        let folds = match taide_native_ui::view_state_folding::restore(&document, contributions) {
+            Some((folds, manual)) => {
+                self.store.set_manual_folds(view, manual)?;
+                folds
+            }
+            None => current.folds,
+        };
+        self.store.set_view_state(view, selection, scroll, folds)?;
+        let anchor = parsed
+            .view_state
+            .first_position
+            .as_ref()
+            .map(|position| position.byte(&document));
+        let delta_top = parsed
+            .view_state
+            .first_position_delta_top
+            .filter(|delta| delta.is_finite())
+            .unwrap_or(0.0);
+        self.store.request_scroll_restore(view, anchor, delta_top)?;
+        self.view_state_bases.insert(view, fields);
+        Ok(())
     }
 
     pub fn bind(&mut self, key: ViewKey, path: &str) -> Result<Option<ViewId>, EditorError> {
@@ -386,8 +502,10 @@ impl FileViews {
 
     pub fn unbind(&mut self, key: &ViewKey) -> Result<(), EditorError> {
         self.notices.remove(key);
+        self.layout_keys.remove(key);
         if let Some(view) = self.store.views().find(key) {
             self.store.detach_view(view)?;
+            self.view_state_bases.remove(&view);
         }
         let Some(path) = self.bindings.remove(key) else {
             return Ok(());
@@ -398,6 +516,26 @@ impl FileViews {
         self.dirty.remove(&path);
         self.reads.retain(|_, reading| reading != &path);
         self.release_unused();
+        Ok(())
+    }
+
+    pub fn discard_closed(&mut self, key: &ViewKey) -> Result<(), EditorError> {
+        let path = self.bindings.get(key).cloned();
+        self.unbind(key)?;
+        let Some(path) = path else {
+            return Ok(());
+        };
+        let Some(document) = self.entries.get(&path).and_then(|entry| entry.document) else {
+            return Ok(());
+        };
+        if self.bindings.values().any(|bound| bound == &path)
+            || self.has_pending_operation(document)
+            || self.store.views().for_document(document).next().is_some()
+        {
+            return Ok(());
+        }
+        discard_document(&mut self.store, document)?;
+        self.entries.remove(&path);
         Ok(())
     }
 
@@ -426,7 +564,74 @@ impl FileViews {
     }
 
     pub fn bound_tabs(&self) -> BTreeSet<TabId> {
-        self.bindings.keys().map(|key| key.tab.clone()).collect()
+        self.bindings
+            .keys()
+            .map(|key| key.tab.clone())
+            .chain(self.untitled.keys().cloned())
+            .collect()
+    }
+
+    fn untitled_keys(&self) -> Vec<ViewKey> {
+        self.untitled
+            .values()
+            .flat_map(|entry| self.store.views().for_document(entry.document))
+            .map(|view| view.key.clone())
+            .collect()
+    }
+
+    pub fn mark_layout_tab(&mut self, key: ViewKey) {
+        self.layout_keys.insert(key);
+    }
+
+    pub fn stale_keys(&self, is_live: impl Fn(&TabId) -> bool) -> Vec<ViewKey> {
+        self.bindings
+            .keys()
+            .cloned()
+            .chain(self.untitled_keys())
+            .filter(|key| self.layout_keys.contains(key) && !is_live(&key.tab))
+            .collect()
+    }
+
+    pub fn adopt_moved_view(&mut self, key: &ViewKey) -> Result<bool, EditorError> {
+        let Some(view) = self.store.views().find(key) else {
+            return Ok(false);
+        };
+        let document = self
+            .store
+            .views()
+            .get(view)
+            .ok_or(EditorError::NotFound)?
+            .document;
+        let moved_from = self
+            .bindings
+            .keys()
+            .cloned()
+            .chain(self.untitled_keys())
+            .filter(|other| other != key && other.window == key.window && other.tab == key.tab)
+            .collect::<Vec<_>>();
+        let Some(previous) = moved_from
+            .iter()
+            .filter_map(|other| self.store.views().find(other))
+            .filter_map(|other| self.store.views().get(other))
+            .find(|other| other.document == document)
+            .cloned()
+        else {
+            return Ok(false);
+        };
+        self.store
+            .set_view_state(view, previous.selection, previous.scroll, previous.folds)?;
+        self.store.set_manual_folds(view, previous.manual_folds)?;
+        if let Some(base) = self.view_state_bases.remove(&previous.id) {
+            self.view_state_bases.insert(view, base);
+        }
+        for other in moved_from {
+            if self.bindings.contains_key(&other) {
+                self.unbind(&other)?;
+            } else {
+                self.unbind_untitled(&other)?;
+            }
+        }
+        Ok(true)
     }
 
     pub fn bound_path(&self, key: &ViewKey) -> Option<&str> {
@@ -841,14 +1046,7 @@ impl FileViews {
     pub fn show<'a>(
         &mut self,
         ui: &mut Ui,
-        editor: &'a NativeEditor,
-        presentation: &'a EditorPresentation,
-        tokens: Option<&'a HighlightedDocument>,
-        completion: Option<&'a mut dyn taide_native_ui::editor_completion::Provider>,
-        locations: Option<&'a mut dyn taide_native_ui::editor_locations::Provider>,
-        location_keymap: Option<
-            &'a mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool,
-        >,
+        surface: FileSurface<'a>,
         key: &ViewKey,
         request_focus: bool,
     ) -> Result<Option<EditorOutput>, FileFailure> {
@@ -866,25 +1064,18 @@ impl FileViews {
             .views()
             .find(key)
             .ok_or(FileFailure::Editor(EditorError::NotFound))?;
-        let output = match (completion, locations, location_keymap) {
-            (None, None, None) => match tokens {
-                Some(tokens) => editor.show_tokenized_with_save(
-                    ui,
-                    &mut self.store,
-                    view,
-                    request_focus,
-                    presentation,
-                    |_| Some(tokens.frame()),
-                ),
-                None => editor.show_presented_with_save(
-                    ui,
-                    &mut self.store,
-                    view,
-                    request_focus,
-                    presentation,
-                ),
-            },
-            (completion, locations, keymap) => editor.show_tokenized_with_save_and_completion(
+        let FileSurface {
+            editor,
+            presentation,
+            tokens,
+            completion,
+            locations,
+            location_keymap,
+            fold_controls,
+            ..
+        } = surface;
+        let output = editor
+            .show_tokenized_with_save_and_completion(
                 ui,
                 &mut self.store,
                 view,
@@ -892,15 +1083,20 @@ impl FileViews {
                     request_focus,
                     presentation,
                 },
-                |_| tokens.map(|tokens| tokens.frame()),
+                move |store| {
+                    let tokens = tokens?;
+                    tokens.follow(store);
+                    let tokens: &'a HighlightedDocument = tokens;
+                    Some(tokens.frame())
+                },
                 TokenizedProviders {
                     completion,
                     locations,
-                    keymap,
+                    keymap: location_keymap,
+                    fold_controls,
                 },
-            ),
-        }
-        .map_err(FileFailure::Editor)?;
+            )
+            .map_err(FileFailure::Editor)?;
         if output.changed {
             let document = self
                 .store
@@ -955,6 +1151,7 @@ impl FileViews {
                     return Ok(FileSurfaceOutput {
                         editor: None,
                         banner: None,
+                        save: None,
                     });
                 }
                 FileState::Ready(_) => {}
@@ -1018,19 +1215,18 @@ impl FileViews {
                     taide_native_ui::presentation::message(surface.locale, message, &[]),
                 );
             }
+            let save_cleanup = surface.save_cleanup;
+            let editor = self.show(ui, surface, key, request_focus)?;
+            let save = save_cleanup
+                .filter(|_| editor.as_ref().is_some_and(|output| output.save_requested))
+                .and_then(|flags| {
+                    self.prepare_save_after_format(view, flags, false)
+                        .transpose()
+                });
             Ok(FileSurfaceOutput {
-                editor: self.show(
-                    ui,
-                    surface.editor,
-                    surface.presentation,
-                    surface.tokens,
-                    surface.completion,
-                    surface.locations,
-                    surface.location_keymap,
-                    key,
-                    request_focus,
-                )?,
+                editor,
                 banner,
+                save,
             })
         })
         .inner
@@ -1101,46 +1297,47 @@ impl FileViews {
         Ok(())
     }
 
+    fn has_pending_operation(&self, document: DocumentId) -> bool {
+        self.saves
+            .values()
+            .any(|saving| saving.snapshot.document() == document)
+            || self
+                .choices
+                .values()
+                .chain(self.waiting_choice.iter())
+                .any(|choice| choice.document == document)
+    }
+
     fn release_unused(&mut self) {
-        let unused = self
+        let unbound = self
             .entries
             .iter()
-            .filter_map(|(path, entry)| {
-                if self.bindings.values().any(|bound| bound == path) {
-                    return None;
-                }
-                if let Some(document) = entry.document {
-                    if self
-                        .saves
-                        .values()
-                        .any(|saving| saving.snapshot.document() == document)
-                    {
-                        return None;
-                    }
-                    if self
-                        .choices
-                        .values()
-                        .chain(self.waiting_choice.iter())
-                        .any(|choice| choice.document == document)
-                    {
-                        return None;
-                    }
-                    if self.store.views().for_document(document).next().is_none()
-                        && self
-                            .store
-                            .release_document(document)
-                            .is_err_and(|error| error != EditorError::NotFound)
-                    {
-                        return None;
-                    }
-                }
-                Some(path.clone())
+            .filter(|(path, entry)| {
+                !self.bindings.values().any(|bound| bound == *path)
+                    && entry
+                        .document
+                        .is_none_or(|document| !self.has_pending_operation(document))
             })
+            .map(|(path, entry)| (path.clone(), entry.document))
             .collect::<Vec<_>>();
-        for path in unused {
+        for (path, document) in unbound {
+            if let Some(document) = document
+                && self.store.views().for_document(document).next().is_none()
+                && self
+                    .store
+                    .release_document(document)
+                    .is_err_and(|error| error != EditorError::NotFound)
+            {
+                continue;
+            }
             self.entries.remove(&path);
         }
     }
+}
+
+fn discard_document(store: &mut EditorStore, document: DocumentId) -> Result<(), EditorError> {
+    let revision = store.documents().snapshot(document)?.revision;
+    store.discard_document(document, revision)
 }
 
 fn json_payload(result: &Result<ResponsePayload, Value>) -> Result<Value, FileFailure> {
@@ -1148,6 +1345,20 @@ fn json_payload(result: &Result<ResponsePayload, Value>) -> Result<Value, FileFa
         Ok(ResponsePayload::Json(value)) => Ok(value.clone()),
         Ok(ResponsePayload::Binary(_)) => Err(FileFailure::Rpc(Failure::MalformedResponse)),
         Err(error) => Err(FileFailure::Rpc(Failure::Remote(error.clone()))),
+    }
+}
+
+pub fn save_failure_error(failure: &FileFailure) -> AppError {
+    match failure {
+        FileFailure::Rpc(Failure::Remote(value)) => serde_json::from_value(value.clone())
+            .unwrap_or_else(|_| AppError::Internal(MALFORMED_SAVE_RESPONSE.into())),
+        FileFailure::Rpc(Failure::Invocation(error)) => {
+            crate::settings_catalog::invocation_error(error.clone())
+        }
+        FileFailure::Rpc(Failure::MalformedResponse) => {
+            AppError::Internal(MALFORMED_SAVE_RESPONSE.into())
+        }
+        FileFailure::Editor(error) => AppError::Internal(format!("{error:?}")),
     }
 }
 
