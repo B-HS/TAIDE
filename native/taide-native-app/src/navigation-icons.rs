@@ -1,4 +1,4 @@
-pub(crate) use taide_native_ui::navigation_icons::{Deferred, Icon, Icons, PaintIcon};
+pub(crate) use taide_native_ui::navigation_icons::{Deferred, Icon, Icons};
 
 #[cfg(test)]
 pub(crate) use taide_native_ui::egui;

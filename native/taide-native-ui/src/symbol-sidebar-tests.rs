@@ -2,6 +2,8 @@ use super::*;
 use crate::navigation_icons::Icons;
 use taide_model::{ids::PaneId, layout::AuxWindowLayout, paths::AppPaths};
 
+type Views = super::Views<crate::search_panel::Panel, crate::search_panel::Request>;
+
 #[test]
 fn outline_진입은_슬롯과_프로젝트별로_보존하고_교체와_닫힘에서_폐기한다() {
     let first = ProjectId::new();

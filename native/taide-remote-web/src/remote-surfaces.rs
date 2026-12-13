@@ -1,20 +1,25 @@
-use egui::{Color32, Context, Id, Rect, Ui};
+use egui::{Color32, Context, Id, Rect, Response, Ui};
 use serde_json::{Value, json};
 use taide_model::agent::DetectedAgent;
 use taide_model::error::AppError;
 use taide_model::ids::{PaneId, ProjectId, TabId};
-use taide_model::layout::Tab;
+use taide_model::layout::{Tab, TabKind};
 use taide_model::locale::ResolvedLocale;
 use taide_model::system::{SystemUsage, SystemUsageProcess};
+use taide_model::tree::{TreeEntryKind, TreeRowPage};
 use taide_native_ui::command_palette::FileIndex;
 use taide_native_ui::commands::{ShellIntent, ShellMutation};
-use taide_native_ui::explorer::PaintIcon;
+use taide_native_ui::explorer::{Action as ExplorerAction, OpenMode, PaintIcon};
 use taide_native_ui::icons::glyphs::{Glyph, Icons as GlyphIcons};
+use taide_native_ui::intents::explorer_search::Intent as ExplorerIntent;
+use taide_native_ui::intents::git::Intent as GitIntent;
 use taide_native_ui::navigation_icons::{Icon, Icons as NavIcons};
 use taide_native_ui::presentation;
 use taide_native_ui::project_rail::{agent_status_label_key, top_priority_agent};
 use taide_native_ui::search_panel;
-use taide_native_ui::shell::{ExplorerMount, ShellColors, ShellSurfaces, WelcomeContent};
+use taide_native_ui::shell::{
+    ExplorerMount, ShellColors, ShellSurfaces, WelcomeContent, WindowScope,
+};
 use taide_native_ui::snapshot::ShellSnapshot;
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
 use taide_native_ui::surfaces::explorer_search::ExplorerSearchSurfaces;
@@ -29,18 +34,23 @@ use std::collections::BTreeMap;
 use taide_model::error::AppErrorKind;
 
 use crate::channels::{ChannelId, ChannelSubscription};
-use crate::explorer_ui::{ExplorerFrame, ExplorerUi, MountKey, Request};
+use crate::explorer_ui::{self, ExplorerFrame, ExplorerUi, MountKey, Request, Settle};
 use crate::shell::mutation_call;
 use crate::{InvokeError, ResponsePayload};
 
 const SEARCH_CHANNEL_EXHAUSTED: &str = "search channel capacity is exhausted";
+const TERMINAL_TITLE_KEY: &str = "terminal.title";
+const COMPARE_TITLE_SEPARATOR: &str = " vs ";
 const REMOTE_DISCONNECTED_KEY: &str = "error.remote.disconnected";
 const REMOTE_DISCONNECTED_FALLBACK: &str = "The remote connection was lost";
 const REJECTED_FALLBACK: &str = "remote command rejected";
 const GIT_INIT_FAILED_KEY: &str = "git.initFailed";
+const SEARCH_EDITOR_TITLE_KEY: &str = "searchEditor.title";
+const REPLACE_DONE_KEY: &str = "search.replaceDone";
 const DESCRIBED_COMMANDS: &[&str] = &[
     "system_reveal_path",
     "system_open_path",
+    "system_open_in_browser",
     "project_open",
     "project_open_in_slot",
     "project_group_create",
@@ -62,6 +72,7 @@ const DESCRIBED_COMMANDS: &[&str] = &[
     "file_rename",
     "file_copy",
     "file_delete",
+    "search_replace",
     "git_stage",
     "git_unstage",
     "git_discard",
@@ -216,6 +227,14 @@ pub trait RemoteActions {
     fn notify_error(&mut self, error: AppError);
     fn toast_info(&mut self, message: String);
     fn toast_error(&mut self, _message: String) {}
+    fn toast_success(&mut self, _message: String) {}
+    fn toast_warning(&mut self, _title: String, _description: String) {}
+    /// Reports a failed settings write (`settings.query.ts` `toastSettingsSaveFailure`).
+    fn settings_failed(&mut self, _error: AppError) {}
+    /// The connection's current settings, once the shell has read them.
+    fn settings(&self) -> Option<&taide_model::settings::Settings> {
+        None
+    }
     fn report_rejection(&mut self, rejected: Rejected) {
         match rejected {
             Rejected::Describe(error) => self.notify_error(error),
@@ -277,6 +296,10 @@ pub trait RemoteActions {
         None
     }
     fn symbol_appearance(&mut self) -> Option<taide_native_ui::symbol_outline::Appearance> {
+        None
+    }
+    /// The frame's tooltip owner for the explorer toolbar and its name validation.
+    fn explorer_tooltips(&self) -> Option<taide_native_ui::tooltips::Provider> {
         None
     }
     fn open_explorer_file(
@@ -349,6 +372,8 @@ impl<'a> RemoteSurfaces<'a> {
         theme: Option<&taide_model::theme::ResolvedTheme>,
     ) {
         self.state.shell.set_theme(theme);
+        self.state.explorer_search.set_theme(theme);
+        self.report_explorer_search();
         self.state
             .commands
             .prepare_palette(theme, self.strings.locale(), context.os().is_mac());
@@ -712,9 +737,9 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
         &self,
         ui: &mut Ui,
         project: &ProjectId,
-        _: ExplorerMount<'_>,
+        mount: ExplorerMount<'_>,
         frame: &mut ExplorerFrame,
-        _: &mut Vec<ShellIntent>,
+        intents: &mut Vec<ShellIntent>,
     ) {
         let Some(slot) = frame.slot.as_mut() else {
             return;
@@ -752,131 +777,188 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
                 glyphs: icons,
                 nav: slot.nav_icons.as_mut().expect("navigation icons"),
             };
+            let defaults;
+            let settings = match self.actions.settings() {
+                Some(settings) => settings,
+                None => {
+                    defaults = taide_model::settings::Settings::default();
+                    &defaults
+                }
+            };
             let inputs = search_panel::Inputs {
                 request: slot.search_request.as_ref(),
                 nonce: slot.search_nonce,
                 settings: search_panel::Settings {
-                    is_live: false,
-                    debounce_ms: 0,
+                    is_live: settings.search_on_type,
+                    debounce_ms: settings.search_on_type_debounce_ms,
                 },
-                history: &[],
+                history: frame
+                    .recent_searches
+                    .as_deref()
+                    .unwrap_or(&settings.recent_searches),
                 streams: &frame.streams,
                 appearance,
                 locale,
             };
-            if let Ok(output) = panel.show(
+            let Ok(output) = panel.show(
                 ui,
                 Id::new(("remote-search", project, &slot.mount)),
                 inputs,
                 &mut search_icons,
+            ) else {
+                return;
+            };
+            if let (Some(tooltips), Some(appearance)) = (
+                self.actions.explorer_tooltips(),
+                self.state.explorer_search.tooltip_appearance(),
             ) {
-                if let Some(run) = output.run {
-                    frame.push(Request::SearchRun {
-                        project: project.clone(),
-                        run,
-                    });
+                for (response, text) in &output.tooltips {
+                    tooltips.show(response, text, egui::RectAlign::BOTTOM, appearance);
                 }
-                if let Some(open) = output.open {
-                    let title = open
-                        .path
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or(open.path.as_str())
-                        .to_owned();
-                    frame.push(Request::SearchOpen {
-                        project: project.clone(),
-                        path: open.path,
-                        title,
-                    });
-                }
-                if let Some(replace) = output.replace {
-                    frame.push(Request::SearchReplace {
-                        project: project.clone(),
-                        replace,
-                    });
-                }
-                if let Some(query) = output.open_editor {
-                    frame.push(Request::SearchEditor {
-                        project: project.clone(),
-                        query,
-                    });
-                }
+            }
+            if output.clear_scope {
+                slot.search_request = slot
+                    .search_request
+                    .as_ref()
+                    .map(search_panel::Request::without_scope);
+            }
+            let requests = &mut frame.requests;
+            if let Some(run) = output.run {
+                requests.push(Request::SearchRun {
+                    project: project.clone(),
+                    run,
+                });
+            }
+            if let Some(open) = output.open {
+                let title = open
+                    .path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(open.path.as_str())
+                    .to_owned();
+                requests.push(Request::SearchOpen {
+                    project: project.clone(),
+                    open,
+                    title,
+                });
+            }
+            if let Some(replace) = output.replace {
+                requests.push(Request::SearchReplace {
+                    key: MountKey::new(project, mount),
+                    replace,
+                });
+            }
+            if let Some(query) = output.open_editor {
+                let title = if query.text.is_empty() {
+                    self.strings.text(SEARCH_EDITOR_TITLE_KEY)
+                } else {
+                    query.text.clone()
+                };
+                requests.push(Request::SearchEditor {
+                    project: project.clone(),
+                    query,
+                    title,
+                });
             }
             return;
         }
         if slot.sidebar.view != View::Files {
             return;
         }
-        let Some(page) = slot.page.as_ref() else {
-            return;
-        };
+        let entry = self
+            .snapshot
+            .projects
+            .iter()
+            .find(|candidate| &candidate.id == project);
+        if let Some(entry) = entry {
+            slot.explorer.root = Some(entry.root.clone());
+            slot.explorer.title = Some(entry.name.clone());
+        }
+        slot.show_entry_failures(locale);
         let Some(appearance) = slot.appearance.as_ref() else {
             return;
         };
         let Some(icons) = slot.icons.as_mut() else {
             return;
         };
-        let output = slot.explorer.show_with_icons(
-            ui,
-            project,
-            &slot.mount,
-            page,
-            locale,
-            taide_native_ui::explorer::RowIcons {
-                glyphs: icons,
-                appearance,
-                decorations: None,
-            },
-        );
-        let mount = slot.mount.clone();
+        let row_icons = taide_native_ui::explorer::RowIcons {
+            glyphs: icons,
+            appearance,
+            decorations: None,
+        };
+        let loading = TreeRowPage {
+            rows: Vec::new(),
+            total: 0,
+        };
+        let page = slot.page.as_ref().unwrap_or(&loading);
+        if entry.is_some_and(|entry| entry.root_missing) || slot.is_tree_failed {
+            let output = slot.explorer.show_missing(
+                ui,
+                project,
+                entry.map(|entry| entry.root.as_str()),
+                locale,
+                row_icons,
+            );
+            self.show_explorer_tooltips(&output, locale);
+            if let Some(entry) = entry
+                && output.reopen.as_ref().is_some_and(Response::clicked)
+            {
+                intents.push(ShellIntent::ExplorerSearch(ExplorerIntent::ReopenProject {
+                    project: project.clone(),
+                    root: entry.root.clone(),
+                }));
+            }
+            return;
+        }
+        let output =
+            slot.explorer
+                .show_with_icons(ui, project, &slot.mount, page, locale, row_icons);
+        self.show_explorer_tooltips(&output, locale);
+        let key = MountKey::new(project, mount);
+        let requests = &mut frame.requests;
+        let mut search_scope = None;
         for action in output.actions {
             match action {
-                taide_native_ui::explorer::Action::Toggle(path) => {
-                    frame.push(Request::Toggle {
-                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                ExplorerAction::Toggle(path) => {
+                    requests.push(Request::Toggle {
+                        key: key.clone(),
                         path,
                     });
                 }
-                taide_native_ui::explorer::Action::Refresh => {
-                    if let Some(root) = self
-                        .snapshot
-                        .projects
-                        .iter()
-                        .find(|candidate| &candidate.id == project)
-                        .map(|candidate| candidate.root.clone())
-                    {
-                        frame.push(Request::Refresh {
-                            key: MountKey::new(project, ExplorerMount::Slot(&mount)),
-                            dir: root,
-                        });
-                    }
+                ExplorerAction::Refresh => {
+                    requests.extend(entry.and_then(|entry| {
+                        explorer_ui::refresh_in_turn(
+                            key.clone(),
+                            explorer_ui::visible_dirs(&entry.root, page),
+                            Settle::Quiet,
+                        )
+                    }));
                 }
-                taide_native_ui::explorer::Action::Collapse => {
-                    frame.push(Request::Collapse {
-                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
-                    });
+                ExplorerAction::Collapse => {
+                    requests.push(Request::Collapse { key: key.clone() });
                 }
-                taide_native_ui::explorer::Action::Create(request) => {
-                    frame.push(Request::Create {
-                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                ExplorerAction::Create(request) => {
+                    requests.push(Request::Create {
+                        key: key.clone(),
                         request,
                     });
                 }
-                taide_native_ui::explorer::Action::Rename(request) => {
-                    frame.push(Request::Rename {
-                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                ExplorerAction::Rename(request) => {
+                    requests.push(Request::Rename {
+                        key: key.clone(),
                         request,
                     });
                 }
-                taide_native_ui::explorer::Action::Paste(request) => {
-                    frame.push(Request::Paste {
-                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                ExplorerAction::Paste(request) => {
+                    requests.push(Request::Paste {
+                        key: key.clone(),
                         request,
+                        attempt: 0,
                     });
                 }
-                taide_native_ui::explorer::Action::RequestDelete(row) => {
-                    frame.push(Request::Delete {
-                        key: MountKey::new(project, ExplorerMount::Slot(&mount)),
+                ExplorerAction::RequestDelete(row) => {
+                    requests.push(Request::Delete {
+                        key: key.clone(),
                         request: taide_native_ui::delete_dialog::Request {
                             project: project.clone(),
                             path: row.path,
@@ -884,17 +966,105 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
                         },
                     });
                 }
-                taide_native_ui::explorer::Action::Open { path, preview } => {
+                ExplorerAction::Open { path, preview } => {
                     let title = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
-                    frame.push(Request::Open {
+                    requests.push(Request::Open {
                         project: project.clone(),
                         path,
                         title,
                         preview,
                     });
                 }
-                _ => {}
+                ExplorerAction::OpenToSide(row) => {
+                    let scope = match mount {
+                        ExplorerMount::Slot(_) => WindowScope::Main,
+                        ExplorerMount::Auxiliary(slot) => WindowScope::Auxiliary {
+                            project: project.clone(),
+                            slot,
+                        },
+                    };
+                    if let Some(request) = taide_native_ui::explorer::open_to_side_request(
+                        project,
+                        &row,
+                        self.snapshot.layouts.get(project),
+                        &scope,
+                    ) {
+                        requests.push(Request::OpenTabInSplit(request));
+                    }
+                }
+                ExplorerAction::OpenWith { row, mode } => {
+                    requests.push(Request::OpenWith {
+                        project: project.clone(),
+                        path: row.path,
+                        title: row.name,
+                        preview: mode == OpenMode::Preview,
+                    });
+                }
+                ExplorerAction::CopyText(text) => intents.push(ShellIntent::CopyText(text)),
+                ExplorerAction::RevealPath(path) => intents.push(ShellIntent::RevealPath(path)),
+                ExplorerAction::OpenInBrowser(path) => {
+                    requests.push(Request::OpenInBrowser { path });
+                }
+                ExplorerAction::OpenInTerminal(row) => {
+                    let cwd = if row.kind == TreeEntryKind::Directory {
+                        Some(row.path)
+                    } else {
+                        std::path::Path::new(&row.path)
+                            .parent()
+                            .and_then(|parent| parent.to_str())
+                            .map(str::to_owned)
+                    };
+                    if let Some(cwd) = cwd.or_else(|| entry.map(|entry| entry.root.clone())) {
+                        requests.push(Request::OpenTab {
+                            project: project.clone(),
+                            kind: TabKind::Terminal {
+                                session_id: String::new(),
+                                cwd: Some(cwd),
+                            },
+                            title: self.strings.text(TERMINAL_TITLE_KEY),
+                            preview: false,
+                        });
+                    }
+                }
+                ExplorerAction::FindInFolder(scope_dir) => search_scope = Some(scope_dir),
+                ExplorerAction::SelectForCompare(path) => {
+                    slot.explorer.compare_source = Some(path);
+                }
+                ExplorerAction::CompareWithSelected(path) => {
+                    if let Some(source) = slot.explorer.compare_source.take() {
+                        let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
+                        requests.push(Request::OpenTab {
+                            project: project.clone(),
+                            title: format!(
+                                "{}{COMPARE_TITLE_SEPARATOR}{}",
+                                name(&source),
+                                name(&path)
+                            ),
+                            kind: TabKind::Diff {
+                                path,
+                                staged: false,
+                                compare_with: Some(source),
+                                rev: None,
+                                parent_rev: None,
+                                before_path: None,
+                            },
+                            preview: true,
+                        });
+                    }
+                }
+                ExplorerAction::FileHistory(path) => {
+                    intents.push(ShellIntent::Git(GitIntent::OpenFileHistory {
+                        project: project.clone(),
+                        path,
+                    }));
+                }
             }
+        }
+        if let Some(scope_dir) = search_scope {
+            slot.request_search(search_panel::Request {
+                scope_dir: Some(scope_dir),
+                ..search_panel::Request::default()
+            });
         }
     }
 
@@ -925,24 +1095,16 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
                 } => self
                     .actions
                     .open_explorer_file(project, path, title, preview),
-                request => {
-                    let call = request.call();
-                    match self.actions.invoke(call.command, call.args) {
-                        Ok(seq) => {
-                            if let Some(ui) = self.actions.explorer_ui() {
-                                ui.sent(seq, request);
-                            }
-                        }
-                        Err(error) => {
-                            if let Some(ui) = self.actions.explorer_ui() {
-                                ui.failed(&request);
-                            }
-                            if let Some(rejected) = unsent(call.command, &error) {
-                                self.actions.report_rejection(rejected);
-                            }
-                        }
-                    }
+                Request::OpenWith {
+                    project,
+                    path,
+                    title,
+                    preview,
+                } => {
+                    self.actions.preview_reopen_with(&path, preview);
+                    self.actions.open_explorer_file(project, path, title, false);
                 }
+                request => self.send_explorer_request(request),
             }
         }
     }
@@ -961,7 +1123,87 @@ impl ExplorerSearchSurfaces for RemoteSurfaces<'_> {
 }
 
 impl RemoteSurfaces<'_> {
+    fn show_explorer_tooltips(
+        &self,
+        output: &taide_native_ui::explorer::Output,
+        locale: &ResolvedLocale,
+    ) {
+        let (Some(tooltips), Some(appearance)) = (
+            self.actions.explorer_tooltips(),
+            self.state.explorer_search.tooltip_appearance(),
+        ) else {
+            return;
+        };
+        taide_native_ui::explorer_toolbar::show_tooltips(
+            &output.toolbar,
+            output.input.as_ref(),
+            output.validation_error.as_deref(),
+            locale,
+            &tooltips,
+            appearance,
+        );
+    }
+
+    fn send_explorer_request(&mut self, request: Request) {
+        let call = request.call();
+        match self.actions.invoke(call.command, call.args) {
+            Ok(seq) => {
+                if let Some(ui) = self.actions.explorer_ui() {
+                    ui.sent(seq, request);
+                }
+            }
+            Err(error) => {
+                if let Some(ui) = self.actions.explorer_ui() {
+                    ui.failed(&request);
+                }
+                if let Some(rejected) = unsent(call.command, &error) {
+                    self.actions.report_rejection(rejected);
+                }
+            }
+        }
+    }
+
+    fn report_explorer_search(&mut self) {
+        let Some(ui) = self.actions.explorer_ui() else {
+            return;
+        };
+        let replaced = ui.take_replaced();
+        let settings_failures = ui.take_settings_failures();
+        for result in replaced {
+            let files = result.changed_files.to_string();
+            let matches = result.replaced_matches.to_string();
+            self.actions.toast_success(self.strings.text_with_args(
+                REPLACE_DONE_KEY,
+                &[("files", &files), ("matches", &matches)],
+            ));
+            if let Some(report) = self
+                .strings
+                .locale()
+                .and_then(|locale| search_panel::skip_report(&result, locale))
+            {
+                self.actions.toast_warning(report.title, report.description);
+            }
+        }
+        for error in settings_failures {
+            self.actions.settings_failed(error);
+        }
+    }
+
     fn run_search(&mut self, project: ProjectId, run: search_panel::Run) {
+        if let Some(term) = &run.record {
+            let settled = self
+                .actions
+                .settings()
+                .map(|settings| settings.recent_searches.clone())
+                .unwrap_or_default();
+            if let Some(request) = self
+                .actions
+                .explorer_ui()
+                .and_then(|ui| ui.record_search(&settled, term))
+            {
+                self.send_explorer_request(request);
+            }
+        }
         let Some(subscription) = self.actions.open_channel() else {
             if let Some(ui) = self.actions.explorer_ui() {
                 ui.search_failed(
