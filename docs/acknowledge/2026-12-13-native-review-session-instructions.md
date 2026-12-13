@@ -17,4 +17,7 @@
 | 검토에서 다른 모델의 반증 검증까지 통과한 결함이 나오면 이어서 고칠까 | "확인된 결함 모두 수정": confirmed 결함을 opus·xhigh 구현 → sonnet·xhigh 리뷰 workflow로 고치고, 병합 게이트 통과 뒤 커밋·푸시. 설계 결정이 필요한 것만 따로 묻습니다 |
 | 원격 브라우저 클라이언트와 native 앱을 에이전트가 직접 띄워 자동 실기까지 할까 | "격리 데이터로 자동 실기": `start.sh`의 격리 데이터 폴더(`/private/tmp/taide-checksheet`)로 native 앱을 띄우고 원격 접속을 켠 뒤 Chrome 자동화로 체크리스트(`docs/quality-assurance/2026-12-04-native-remote-web-user-checklist.md`)를 가능한 만큼 실행. 실제 사용자 데이터와 Keychain은 쓰지 않습니다 |
 
+| (같은 날 뒤) 컴퓨터 사용(화면 조작) 켜기 | 거절. 이 세션에서 에이전트는 native 앱 창을 조작하지 않습니다. 원격 접속 켜기와 링크 발급 같은 화면 조작은 사용자가 합니다 |
+| "TAIDE 창만 `screencapture`로 찍어서 보는 것(입력 조작 없음, 다른 창은 찍지 않음)을 허용하시겠습니까?" | "ㅇㅇ": 에이전트가 띄운 TAIDE 창을 창 ID로만 캡처(`screencapture -x -o -l <CGWindowID>`)해 화면 버그를 확인합니다. 전체 화면이나 다른 앱 창은 찍지 않고, 캡처 파일은 세션 임시 폴더에만 둡니다 |
+
 두 번째 답은 2026-12-01 결정 "실기는 사용자가 직접, 에이전트는 GUI를 띄우지 않음"(`docs/acknowledge/2026-12-01-native-user-decisions.md`)을 이번 세션의 자동 실기 범위에서 바꿉니다. `--data-dir` 없이 실행하지 않는 규칙은 그대로입니다.
