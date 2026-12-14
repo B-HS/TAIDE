@@ -1612,3 +1612,151 @@ fn 실제_app_제목줄_하단선은_테마_tab_border로_28px_아래_1px에_남
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const ORIGINAL_EXPLORER_HEADER_PX: f32 = 32.0;
+const ORIGINAL_EXPLORER_HEADER_PADDING_X: f32 = 8.0;
+const ORIGINAL_TRACKING_WIDE_EM: f32 = 0.025;
+
+#[test]
+fn 실제_app_탐색기_머리_제목은_원본_px_2_font_medium_tracking_wide처럼_탐색기_왼쪽_8px에서_시작하고_하단선은_테마_tab_border로_머리_안_마지막_1px에_남는다()
+ {
+    let (mut fixture, context) = launch_alpha("explorer-header");
+    let application = fixture.application.as_mut().unwrap();
+    let tab_border = application.shell.colors.tab_border;
+    let foreground = application.shell.colors.foreground;
+    let rail = taide_native_ui::shell::PROJECT_RAIL_WIDTH;
+    let output = paint_until(
+        application,
+        &context,
+        "explorer header",
+        |_| {},
+        |output| has_text(output, "ALPHA"),
+    );
+    let (text, format, color) = flat_shapes(&output)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Text(shape) if shape.galley.text() == "ALPHA" => {
+                let format = shape.galley.job.sections[0].format.clone();
+                let color = shape.override_text_color.unwrap_or(
+                    if format.color == egui::Color32::PLACEHOLDER {
+                        shape.fallback_color
+                    } else {
+                        format.color
+                    },
+                );
+                Some((
+                    shape.galley.rect.translate(shape.pos.to_vec2()),
+                    format,
+                    color,
+                ))
+            }
+            _ => None,
+        })
+        .unwrap();
+    let new_file = presentation::message(&application.locale, "explorer.newFile", &[]);
+    let toolbar = node_rect(&output, &new_file, egui::Rect::EVERYTHING).unwrap();
+    let header_top = toolbar.center().y - ORIGINAL_EXPLORER_HEADER_PX / 2.0;
+    let mut failures = Vec::new();
+    if (text.left() - (rail + ORIGINAL_EXPLORER_HEADER_PADDING_X)).abs() > PIXEL_SNAP_TOLERANCE {
+        failures.push(format!("caption {text:?} does not start at rail + px-2"));
+    }
+    if (text.center().y - (header_top + ORIGINAL_EXPLORER_HEADER_PX / 2.0)).abs()
+        > PIXEL_SNAP_TOLERANCE
+    {
+        failures.push(format!("caption {text:?} is not centered in h-8"));
+    }
+    let medium = egui::FontFamily::Name(taide_native_ui::font_families::MEDIUM_FAMILY.into());
+    assert!(
+        context.fonts(|fonts| fonts.definitions().families.contains_key(&medium)),
+        "the app registers its medium face"
+    );
+    if format.font_id.family != medium {
+        failures.push(format!("family {:?}", format.font_id.family));
+    }
+    if (format.extra_letter_spacing - format.font_id.size * ORIGINAL_TRACKING_WIDE_EM).abs()
+        > f32::EPSILON
+    {
+        failures.push(format!("letter spacing {}", format.extra_letter_spacing));
+    }
+    if color != foreground {
+        failures.push(format!(
+            "color {color:?} instead of app.foreground {foreground:?}"
+        ));
+    }
+    let lines = flat_shapes(&output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if points[0].y == points[1].y
+                    && (points[0].x.min(points[1].x) - rail).abs() <= PIXEL_SNAP_TOLERANCE
+                    && (points[0].y - (header_top + ORIGINAL_EXPLORER_HEADER_PX)).abs()
+                        <= CSS_BORDER_WIDTH =>
+            {
+                Some((points[0].y, *stroke))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [(y, stroke)] = lines.as_slice() else {
+        panic!("one explorer header line: {lines:?}, {failures:#?}")
+    };
+    if stroke.color != tab_border {
+        failures.push(format!(
+            "header line {stroke:?} instead of tab_border {tab_border:?}"
+        ));
+    }
+    let inside = egui::Rangef::new(
+        header_top + ORIGINAL_EXPLORER_HEADER_PX - CSS_BORDER_WIDTH,
+        header_top + ORIGINAL_EXPLORER_HEADER_PX,
+    );
+    for pixels_per_point in [1.0, RETINA_PIXELS_PER_POINT] {
+        let mut center = *y;
+        stroke.round_center_to_pixel(pixels_per_point, &mut center);
+        let rows = egui::Rangef::new(center - stroke.width / 2.0, center + stroke.width / 2.0);
+        if rows != inside {
+            failures.push(format!("ppp={pixels_per_point}: header line rows {rows:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 실제_app_상태바_내용은_원본_h_6_border_t_items_center처럼_상단선_아래_23px의_가운데에_놓인다() {
+    let (mut fixture, context) = launch_alpha("status-center");
+    let application = fixture.application.as_mut().unwrap();
+    let label = presentation::message(&application.locale, "problems.toggleAriaLabel", &[]);
+    let output = paint_until(
+        application,
+        &context,
+        "status bar",
+        |_| {},
+        |output| has_label(output, &label),
+    );
+    let screen = context.content_rect();
+    let status_top = screen.bottom() - ORIGINAL_STATUS_BAR_PX;
+    let center = status_top + CSS_BORDER_WIDTH + (ORIGINAL_STATUS_BAR_PX - CSS_BORDER_WIDTH) / 2.0;
+    let button = node_rect(&output, &label, egui::Rect::EVERYTHING).unwrap();
+    let texts = flat_shapes(&output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(shape) => {
+                let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+                (rect.top() >= status_top).then(|| (shape.galley.text().to_owned(), rect))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut failures = Vec::new();
+    if (button.center().y - center).abs() > egui::emath::GUI_ROUNDING {
+        failures.push(format!(
+            "problems button {button:?}, expected center y {center}"
+        ));
+    }
+    assert!(!texts.is_empty(), "status texts");
+    for (text, rect) in &texts {
+        if (rect.center().y - center).abs() > egui::emath::GUI_ROUNDING {
+            failures.push(format!("{text:?} {rect:?}, expected center y {center}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

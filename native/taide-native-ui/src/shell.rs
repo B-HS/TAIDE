@@ -719,8 +719,14 @@ impl NativeShell {
                         Stroke::new(BORDER_WIDTH, self.colors.border),
                     );
                     let mut output = Default::default();
-                    child(ui, status.shrink2(vec2(PADDING, 0.0)), "status", |ui| {
-                        surfaces.status_bar(ui, focused, &mut output)
+                    let content = Rect::from_min_max(
+                        pos2(status.left() + PADDING, status.top() + BORDER_WIDTH),
+                        pos2(status.right() - PADDING, status.bottom()),
+                    );
+                    child(ui, content, "status", |ui| {
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            surfaces.status_bar(ui, focused, &mut output)
+                        });
                     });
                     output
                 },
@@ -1731,7 +1737,10 @@ impl NativeShell {
             let project_ref = snapshot.project(project);
             child(
                 ui,
-                header.shrink2(vec2(PADDING, 0.0)),
+                Rect::from_min_max(
+                    pos2(header.left() + PADDING, header.top()),
+                    pos2(header.right() - PADDING, header.bottom() - BORDER_WIDTH),
+                ),
                 ("slot-header", slot),
                 |ui| {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {

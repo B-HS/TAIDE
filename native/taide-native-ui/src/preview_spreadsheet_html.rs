@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 use std::sync::OnceLock;
 
 use chrono::{Local, TimeZone};
@@ -181,10 +183,63 @@ fn attributes(patterns: &Patterns, raw: &str) -> AppResult<Attributes> {
 }
 
 struct Merge {
-    first_row: u32,
     last_row: u32,
-    first_column: u32,
     last_column: u32,
+    shortcut: u32,
+    shortcut_last_row: u32,
+}
+
+#[derive(Default)]
+struct Merges {
+    starts: HashMap<u32, Merge>,
+    expiries: BinaryHeap<Reverse<(u32, u32)>>,
+    path: Vec<(u32, u32)>,
+}
+
+impl Merges {
+    fn expire(&mut self, row: u32) {
+        while let Some(&Reverse((last_row, start))) = self.expiries.peek()
+            && last_row < row
+        {
+            self.expiries.pop();
+            self.starts.remove(&start);
+        }
+    }
+
+    fn land(&mut self, mut column: u32, row: u32) -> u32 {
+        self.path.clear();
+        while let Some(merge) = self.starts.get(&column) {
+            let (next, last_row) = if merge.shortcut_last_row >= row {
+                (merge.shortcut, merge.shortcut_last_row)
+            } else {
+                (merge.last_column + 1, merge.last_row)
+            };
+            self.path.push((column, last_row));
+            column = next;
+        }
+        let mut shortcut_last_row = u32::MAX;
+        for &(start, last_row) in self.path.iter().rev() {
+            shortcut_last_row = shortcut_last_row.min(last_row);
+            if let Some(merge) = self.starts.get_mut(&start) {
+                merge.shortcut = column;
+                merge.shortcut_last_row = shortcut_last_row;
+            }
+        }
+        column
+    }
+
+    fn insert(&mut self, first_column: u32, last_row: u32, last_column: u32) {
+        self.starts.insert(
+            first_column,
+            Merge {
+                last_row,
+                last_column,
+                shortcut: last_column + 1,
+                shortcut_last_row: last_row,
+            },
+        );
+        self.expiries.push(Reverse((last_row, first_column)));
+    }
 }
 
 fn cell(text: String, kind: &str, timezone: &impl TimeZone) -> Cell {
@@ -209,12 +264,12 @@ fn scan(
     let table = patterns.comments.replace_all(table, "");
     let mut rows = patterns.row.find_iter(&table).peekable();
     let mut row = 0u32;
-    let mut merges: Vec<Merge> = Vec::new();
+    let mut merges = Merges::default();
     while let Some(opening) = rows.next() {
         if row >= MAX_EXCEL_ROWS {
             return Err(invalid("HTML spreadsheet row exceeds Excel bounds"));
         }
-        merges.retain(|merge| merge.last_row >= row);
+        merges.expire(row);
         let end = rows.peek().map_or(table.len(), |next| next.start());
         let content = table[opening.end()..end].trim();
         if !content.get(..3).is_some_and(|prefix| {
@@ -236,20 +291,7 @@ fn scan(
                 };
                 raw = &raw[end + 1..];
             }
-            let mut changed = true;
-            while changed {
-                changed = false;
-                for merge in &merges {
-                    if merge.first_column == column
-                        && merge.first_row < row
-                        && row <= merge.last_row
-                    {
-                        column = merge.last_column + 1;
-                        changed = true;
-                        break;
-                    }
-                }
-            }
+            column = merges.land(column, row);
             let tag = part.split_once('>').map_or(part, |(tag, _)| tag);
             let attrs = attributes(patterns, tag)?;
             let end_column = column
@@ -261,15 +303,10 @@ fn scan(
                 .filter(|end| *end <= MAX_EXCEL_ROWS)
                 .ok_or_else(|| invalid("HTML spreadsheet row span exceeds Excel bounds"))?;
             if attrs.column_span > 1 || attrs.row_span > 1 {
-                if merges.len() >= MAX_MERGES {
+                if merges.starts.len() >= MAX_MERGES {
                     return Err(invalid("HTML spreadsheet merges exceed the budget"));
                 }
-                merges.push(Merge {
-                    first_row: row,
-                    last_row: end_row - 1,
-                    first_column: column,
-                    last_column: end_column - 1,
-                });
+                merges.insert(column, end_row - 1, end_column - 1);
             }
             if !raw.is_empty() {
                 let text = patterns.text(raw);
@@ -385,3 +422,7 @@ pub fn decode_in_timezone(bytes: &[u8], timezone: &impl TimeZone) -> AppResult<W
     }
     Ok(workbook)
 }
+
+#[cfg(test)]
+#[path = "preview-spreadsheet-html-tests.rs"]
+mod tests;

@@ -24,13 +24,267 @@ const CJK_SAMPLES: [char; 5] = ['あ', '検', '한', '简', '這'];
 const CASCADE_FONT_SIZE: f64 = 12.0;
 
 pub(crate) fn database() -> Arc<Database> {
-    FONTS
-        .get_or_init(|| {
-            let mut fonts = Database::new();
-            fonts.load_system_fonts();
-            Arc::new(fonts)
-        })
-        .clone()
+    FONTS.get_or_init(|| Arc::new(system_database())).clone()
+}
+
+#[cfg(target_os = "macos")]
+fn system_database() -> Database {
+    scanned(&scan::roots())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_database() -> Database {
+    let mut fonts = Database::new();
+    fonts.load_system_fonts();
+    fonts
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) use scan::scanned;
+
+#[cfg(target_os = "macos")]
+mod scan {
+    use std::collections::HashSet;
+    use std::fs::{DirEntry, File, FileType};
+    use std::io;
+    use std::os::unix::fs::FileExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use resvg::usvg::fontdb::{Database, FaceInfo, Source};
+
+    const FONT_EXTENSIONS: [&str; 8] = ["ttf", "ttc", "TTF", "TTC", "otf", "otc", "OTF", "OTC"];
+    const ROOTS: [&str; 2] = ["/Library/Fonts", "/System/Library/Fonts"];
+    const ASSET_ROOT: &str = "/System/Library/AssetsV2";
+    const ASSET_PREFIX: &str = "com_apple_MobileAsset_Font";
+    const NETWORK_ROOT: &str = "/Network/Library/Fonts";
+    const USER_ROOT: &str = "Library/Fonts";
+    const COLLECTION_MAGIC: [u8; 4] = *b"ttcf";
+    const FACE_MAGICS: [[u8; 4]; 3] = [[0, 1, 0, 0], *b"true", *b"OTTO"];
+    const HEADER_BYTES: usize = 12;
+    const COUNT_AT: u64 = 8;
+    const OFFSET_BYTES: usize = 4;
+    const RECORD_BYTES: usize = 16;
+    const RECORD_OFFSET_AT: usize = 8;
+    const RECORD_LENGTH_AT: usize = 12;
+    const METADATA_TABLES: [[u8; 4]; 3] = [*b"name", *b"OS/2", *b"post"];
+    const POST_TABLE: [u8; 4] = *b"post";
+    const POST_FIELDS_BYTES: u32 = 16;
+    const MISSING_TABLE: u32 = u32::MAX;
+
+    enum Face {
+        Malformed,
+        Tables(Vec<u8>),
+        Oversized,
+    }
+
+    pub(crate) fn roots() -> Vec<PathBuf> {
+        let mut roots: Vec<PathBuf> = ROOTS.iter().map(PathBuf::from).collect();
+        if let Ok(assets) = std::fs::read_dir(ASSET_ROOT) {
+            roots.extend(
+                assets
+                    .flatten()
+                    .filter(|entry| {
+                        entry
+                            .file_name()
+                            .to_string_lossy()
+                            .starts_with(ASSET_PREFIX)
+                    })
+                    .map(|entry| entry.path()),
+            );
+        }
+        roots.push(NETWORK_ROOT.into());
+        if let Ok(home) = std::env::var("HOME") {
+            roots.push(Path::new(&home).join(USER_ROOT));
+        }
+        roots
+    }
+
+    pub(crate) fn scanned(roots: &[PathBuf]) -> Database {
+        let mut database = Database::new();
+        let mut seen = HashSet::new();
+        for root in roots {
+            directory(&mut database, root, &mut seen);
+        }
+        database
+    }
+
+    fn directory(database: &mut Database, path: &Path, seen: &mut HashSet<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Some((path, kind)) = canonical(&entry, seen) else {
+                continue;
+            };
+            if kind.is_file() {
+                let is_font = path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| FONT_EXTENSIONS.contains(&extension));
+                if !is_font {
+                    continue;
+                }
+                match faces(&path) {
+                    Ok(faces) => {
+                        for face in faces {
+                            database.push_face_info(face);
+                        }
+                    }
+                    Err(error) => log::warn!("Failed to load '{}' cause {error}.", path.display()),
+                }
+            } else if kind.is_dir() {
+                directory(database, &path, seen);
+            }
+        }
+    }
+
+    fn canonical(entry: &DirEntry, seen: &mut HashSet<PathBuf>) -> Option<(PathBuf, FileType)> {
+        let path = entry.path();
+        let kind = entry.file_type().ok()?;
+        if !kind.is_symlink() {
+            if !seen.is_empty() && !seen.insert(path.clone()) {
+                return None;
+            }
+            return Some((path, kind));
+        }
+        let kind = std::fs::metadata(&path).ok()?.file_type();
+        let path = std::fs::canonicalize(path).ok()?;
+        seen.insert(path.clone()).then_some((path, kind))
+    }
+
+    fn faces(path: &Path) -> io::Result<Vec<FaceInfo>> {
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        let mut faces = Vec::new();
+        for (index, offset) in offsets(&file, len)? {
+            let font = match tables(&file, len, offset)? {
+                Face::Tables(font) => font,
+                Face::Malformed => {
+                    log::warn!(
+                        "Failed to load a font face {index} from '{}' cause malformed font.",
+                        path.display()
+                    );
+                    continue;
+                }
+                Face::Oversized => return whole(path),
+            };
+            let mut parsed = Database::new();
+            for id in parsed.load_font_source(Source::Binary(Arc::new(font))) {
+                if let Some(face) = parsed.face(id) {
+                    faces.push(FaceInfo {
+                        source: Source::File(path.to_owned()),
+                        index,
+                        ..face.clone()
+                    });
+                }
+            }
+        }
+        Ok(faces)
+    }
+
+    fn whole(path: &Path) -> io::Result<Vec<FaceInfo>> {
+        let mut parsed = Database::new();
+        parsed.load_font_source(Source::Binary(Arc::new(std::fs::read(path)?)));
+        Ok(parsed
+            .faces()
+            .map(|face| FaceInfo {
+                source: Source::File(path.to_owned()),
+                ..face.clone()
+            })
+            .collect())
+    }
+
+    fn offsets(file: &File, len: u64) -> io::Result<Vec<(u32, u64)>> {
+        let mut magic = [0; OFFSET_BYTES];
+        if len < magic.len() as u64 {
+            return Ok(Vec::new());
+        }
+        file.read_exact_at(&mut magic, 0)?;
+        if magic != COLLECTION_MAGIC {
+            return Ok(vec![(0, 0)]);
+        }
+        if len < HEADER_BYTES as u64 {
+            return Ok(Vec::new());
+        }
+        let mut count = [0; OFFSET_BYTES];
+        file.read_exact_at(&mut count, COUNT_AT)?;
+        let count = u64::from(u32::from_be_bytes(count));
+        let first = HEADER_BYTES as u64 + count * OFFSET_BYTES as u64;
+        if first > len {
+            return Ok(Vec::new());
+        }
+        let mut table = vec![0; usize::try_from(first).map_err(io::Error::other)? - HEADER_BYTES];
+        file.read_exact_at(&mut table, HEADER_BYTES as u64)?;
+        Ok(table
+            .as_chunks::<OFFSET_BYTES>()
+            .0
+            .iter()
+            .zip(0..)
+            .filter_map(|(offset, index)| {
+                let offset = u64::from(u32::from_be_bytes(*offset));
+                (offset >= first).then_some((index, offset))
+            })
+            .collect())
+    }
+
+    fn word(bytes: &[u8], at: usize) -> u32 {
+        u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+    }
+
+    fn tables(file: &File, len: u64, offset: u64) -> io::Result<Face> {
+        let mut prefix = [0; OFFSET_BYTES + 2];
+        if offset + prefix.len() as u64 > len {
+            return Ok(Face::Malformed);
+        }
+        file.read_exact_at(&mut prefix, offset)?;
+        let [magic @ .., high, low] = prefix;
+        let directory = HEADER_BYTES + usize::from(u16::from_be_bytes([high, low])) * RECORD_BYTES;
+        if !FACE_MAGICS.contains(&magic) || offset + directory as u64 > len {
+            return Ok(Face::Malformed);
+        }
+        let mut font = Vec::with_capacity(directory);
+        font.extend_from_slice(&prefix);
+        font.resize(directory, 0);
+        file.read_exact_at(&mut font[HEADER_BYTES..], offset + HEADER_BYTES as u64)?;
+        let mut kept = Vec::new();
+        let mut end = directory as u64;
+        for record in (HEADER_BYTES..directory).step_by(RECORD_BYTES) {
+            let tag = word(&font, record).to_be_bytes();
+            if !METADATA_TABLES.contains(&tag) {
+                continue;
+            }
+            let table = word(&font, record + RECORD_OFFSET_AT);
+            let length = word(&font, record + RECORD_LENGTH_AT);
+            if u64::from(table) + u64::from(length) > len {
+                font[record + RECORD_OFFSET_AT..record + RECORD_LENGTH_AT]
+                    .copy_from_slice(&MISSING_TABLE.to_be_bytes());
+                continue;
+            }
+            let length = if tag == POST_TABLE {
+                length.min(POST_FIELDS_BYTES)
+            } else {
+                length
+            };
+            kept.push((record, table, length));
+            end += u64::from(length);
+        }
+        if end > len + directory as u64 || end >= u64::from(MISSING_TABLE) {
+            return Ok(Face::Oversized);
+        }
+        font.reserve_exact(usize::try_from(end).map_err(io::Error::other)? - directory);
+        for (record, table, length) in kept {
+            let start = font.len();
+            font.resize(start + length as usize, 0);
+            file.read_exact_at(&mut font[start..], u64::from(table))?;
+            let placed = u32::try_from(start).map_err(io::Error::other)?;
+            font[record + RECORD_OFFSET_AT..record + RECORD_LENGTH_AT]
+                .copy_from_slice(&placed.to_be_bytes());
+            font[record + RECORD_LENGTH_AT..record + RECORD_BYTES]
+                .copy_from_slice(&length.to_be_bytes());
+        }
+        Ok(Face::Tables(font))
+    }
 }
 
 fn is_system(database: &Database) -> bool {
@@ -340,5 +594,150 @@ mod tests {
             cjk_fallbacks(&database, &languages("zh-Hans", [])),
             [chinese, korean]
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    const SFNT_RECORDS_AT: usize = 12;
+    #[cfg(target_os = "macos")]
+    const SFNT_RECORD_BYTES: usize = 16;
+    #[cfg(target_os = "macos")]
+    const RECORD_OFFSET_AT: usize = 8;
+    #[cfg(target_os = "macos")]
+    const RECORD_LENGTH_AT: usize = 12;
+
+    #[cfg(target_os = "macos")]
+    fn patched(font: &[u8], tag: &[u8; 4], field: usize, value: u32) -> Vec<u8> {
+        let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        let record = (0..tables)
+            .map(|table| SFNT_RECORDS_AT + table * SFNT_RECORD_BYTES)
+            .find(|record| font[*record..*record + 4] == *tag)
+            .unwrap();
+        let mut bytes = font.to_vec();
+        bytes[record + field..record + field + 4].copy_from_slice(&value.to_be_bytes());
+        bytes
+    }
+
+    #[cfg(target_os = "macos")]
+    fn collection(font: &[u8], offsets: &[Option<u32>]) -> Vec<u8> {
+        let header = SFNT_RECORDS_AT + offsets.len() * 4;
+        let mut bytes = b"ttcf\x00\x01\x00\x00".to_vec();
+        bytes.extend_from_slice(&u32::try_from(offsets.len()).unwrap().to_be_bytes());
+        for offset in offsets {
+            let offset = offset.unwrap_or(u32::try_from(header).unwrap());
+            bytes.extend_from_slice(&offset.to_be_bytes());
+        }
+        bytes.extend_from_slice(font);
+        let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        for table in 0..tables {
+            let at = header + SFNT_RECORDS_AT + table * SFNT_RECORD_BYTES + RECORD_OFFSET_AT;
+            let value = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+            bytes[at..at + 4]
+                .copy_from_slice(&(value + u32::try_from(header).unwrap()).to_be_bytes());
+        }
+        bytes
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn system_fonts는_시작_글꼴_스캔이_fontdb_디렉터리_적재와_같은_face를_같은_순서와_경로_index로_db에_넣는다()
+     {
+        let defaults = FontDefinitions::default();
+        let mut builtin: Vec<Vec<u8>> = Vec::new();
+        for data in defaults.font_data.values() {
+            let bytes = data.font.to_vec();
+            if !builtin.contains(&bytes) {
+                builtin.push(bytes);
+            }
+        }
+        let font = &builtin[0];
+        let root = std::env::temp_dir().join(format!(
+            "taide-native-font-scan-{}",
+            taide_model::ids::ProjectId::new()
+        ));
+        let nested = root.join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        for (index, (bytes, extension)) in builtin
+            .iter()
+            .zip(["ttf", "TTF", "otf", "OTC", "ttc"].iter().cycle())
+            .enumerate()
+        {
+            std::fs::write(root.join(format!("builtin-{index}.{extension}")), bytes).unwrap();
+        }
+        let beyond = u32::try_from(font.len() * 2).unwrap();
+        let whole_file = u32::try_from(font.len()).unwrap();
+        let oversized = patched(font, b"OS/2", RECORD_OFFSET_AT, 0);
+        let files: [(&str, Vec<u8>); 11] = [
+            (
+                "collection.ttc",
+                collection(font, &[None, Some(4), None, Some(beyond), None]),
+            ),
+            ("truncated.ttc", b"ttcf\x00\x01".to_vec()),
+            ("tiny.ttf", b"\x00\x01".to_vec()),
+            ("unknown.ttf", [b"wOFF".as_slice(), &font[4..]].concat()),
+            (
+                "records.ttf",
+                b"\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00".to_vec(),
+            ),
+            (
+                "nameless.ttf",
+                patched(font, b"name", RECORD_OFFSET_AT, u32::MAX - 1),
+            ),
+            (
+                "short-post.ttf",
+                patched(font, b"post", RECORD_LENGTH_AT, 8),
+            ),
+            (
+                "oversized.ttf",
+                patched(&oversized, b"OS/2", RECORD_LENGTH_AT, whole_file),
+            ),
+            ("notes.txt", font.clone()),
+            ("nested/inner.otf", builtin[1].clone()),
+            (
+                "nested/collection.ttc",
+                collection(&builtin[1], &[None, None]),
+            ),
+        ];
+        for (name, bytes) in &files {
+            std::fs::write(root.join(name), bytes).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("builtin-0.ttf"), root.join("link.ttf")).unwrap();
+        std::os::unix::fs::symlink(&nested, root.join("linked")).unwrap();
+        let mut expected = Database::new();
+        expected.load_fonts_dir(&root);
+        let actual = scanned(std::slice::from_ref(&root));
+        std::fs::remove_dir_all(&root).unwrap();
+        let faces = |database: &Database| {
+            database
+                .faces()
+                .map(|face| {
+                    let Source::File(path) = &face.source else {
+                        panic!("scanned face is not file backed");
+                    };
+                    (
+                        path.strip_prefix(&root).unwrap_or(path).to_owned(),
+                        face.index,
+                        face.families.clone(),
+                        face.post_script_name.clone(),
+                        face.style,
+                        face.weight,
+                        face.stretch,
+                        face.monospaced,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected = faces(&expected);
+        let collected = |name: &str| {
+            expected
+                .iter()
+                .filter(|face| face.0 == Path::new(name))
+                .map(|face| face.1)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(collected("collection.ttc"), [0, 2, 4]);
+        assert!(collected("short-post.ttf").len() == 1 && collected("nameless.ttf").is_empty());
+        assert_eq!(collected("oversized.ttf"), [0]);
+        assert!(expected.len() > builtin.len());
+        assert_eq!(faces(&actual), expected);
     }
 }

@@ -394,3 +394,151 @@ fn 전역_label_선택을_끄지_않은_원격_context에서도_행의_이름_�
  {
     assert_row_clicks_open_or_toggle_without_text_selection(egui::Context::default);
 }
+
+const ORIGINAL_HEADER_PADDING_X: f32 = 8.0;
+const ORIGINAL_HEADER_HEIGHT: f32 = 32.0;
+const ORIGINAL_TRACKING_WIDE_EM: f32 = 0.025;
+const ORIGINAL_BORDER_WIDTH: f32 = 1.0;
+const RETINA_PIXELS_PER_POINT: f32 = 2.0;
+const HEADER_TOLERANCE: f32 = 0.5;
+const SHORT_PROJECT_NAME: &str = "alpha";
+const LONG_PROJECT_NAME: &str =
+    "a synthetic project name that is far too long for the explorer header";
+const HEADER_BORDER_THEME: &str = "catppuccin-mocha";
+
+fn header_caption(frame: &Frame, caption: &str) -> Option<(bool, Rect, egui::text::TextFormat)> {
+    frame
+        .full
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == caption => Some((
+                shape.galley.elided,
+                shape.galley.rect.translate(shape.pos.to_vec2()),
+                shape.galley.job.sections.first()?.format.clone(),
+            )),
+            _ => None,
+        })
+}
+
+fn header_border_rows(frame: &Frame, pixels_per_point: f32) -> Vec<(Color32, egui::Rangef)> {
+    frame
+        .full
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke }
+                if points[0].y == points[1].y
+                    && (points[0].y - ORIGINAL_HEADER_HEIGHT).abs() <= 1.0
+                    && points[0].x.min(points[1].x) <= HEADER_TOLERANCE
+                    && points[0].x.max(points[1].x) >= SCREEN_WIDTH - HEADER_TOLERANCE =>
+            {
+                let mut center = points[0].y;
+                stroke.round_center_to_pixel(pixels_per_point, &mut center);
+                Some((
+                    stroke.color,
+                    egui::Rangef::new(center - stroke.width / 2.0, center + stroke.width / 2.0),
+                ))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 탐색기_머리_제목은_원본_px_2_font_medium_tracking_wide처럼_패널_왼쪽_8px에서_시작하고_하단선은_h_8_안_마지막_1px에_tab_border로_그린다()
+ {
+    let state = taide_runtime::AppState::new(AppPaths::new(
+        std::env::temp_dir().join(format!("taide-explorer-header-{}", ProjectId::new())),
+    ));
+    let theme =
+        taide_runtime::theme_actions::theme_get(&state, HEADER_BORDER_THEME.into()).unwrap();
+    let appearance = Appearance::new(&theme).unwrap();
+    let tab_border = crate::presentation::shell_colors(&theme)
+        .unwrap()
+        .tab_border;
+    let app_border = crate::presentation::color(&theme, "app.border").unwrap();
+    assert_ne!(
+        tab_border, app_border,
+        "{HEADER_BORDER_THEME} tells the tokens apart"
+    );
+    let project = ProjectId::new();
+    let mount = ShellSlotId::new();
+    let page = page(vec![row("a.rs", TreeEntryKind::File, 0)]);
+    let context = egui::Context::default();
+    let medium = egui::FontFamily::Name(crate::font_families::MEDIUM_FAMILY.into());
+    let mut fonts = egui::FontDefinitions::default();
+    let proportional = fonts.families[&egui::FontFamily::Proportional].clone();
+    fonts.families.insert(medium.clone(), proportional);
+    context.set_fonts(fonts);
+    let mut failures = Vec::new();
+    for name in [SHORT_PROJECT_NAME, LONG_PROJECT_NAME] {
+        let mut explorer = Explorer {
+            title: Some(name.into()),
+            ..Explorer::default()
+        };
+        let inputs = (&project, &mount);
+        draw(
+            &context,
+            &mut explorer,
+            inputs,
+            &page,
+            (&appearance, None),
+            Vec::new(),
+        );
+        let frame = draw(
+            &context,
+            &mut explorer,
+            inputs,
+            &page,
+            (&appearance, None),
+            Vec::new(),
+        );
+        let caption = name.to_uppercase();
+        let Some((elided, text, format)) = header_caption(&frame, &caption) else {
+            failures.push(format!("{name}: no header caption"));
+            continue;
+        };
+        if (text.left() - ORIGINAL_HEADER_PADDING_X).abs() > HEADER_TOLERANCE {
+            failures.push(format!("{name}: caption {text:?} does not start at px-2"));
+        }
+        if (text.center().y - ORIGINAL_HEADER_HEIGHT / 2.0).abs() > HEADER_TOLERANCE {
+            failures.push(format!("{name}: caption {text:?} is not centered in h-8"));
+        }
+        if format.font_id.family != medium {
+            failures.push(format!("{name}: family {:?}", format.font_id.family));
+        }
+        let tracking = format.font_id.size * ORIGINAL_TRACKING_WIDE_EM;
+        if (format.extra_letter_spacing - tracking).abs() > f32::EPSILON {
+            failures.push(format!(
+                "{name}: letter spacing {} instead of {tracking}",
+                format.extra_letter_spacing
+            ));
+        }
+        let toolbar_left = frame
+            .output
+            .toolbar
+            .values()
+            .map(|response| response.rect.left())
+            .fold(f32::INFINITY, f32::min);
+        if text.right() > toolbar_left {
+            failures.push(format!(
+                "{name}: caption {text:?} runs under the toolbar at {toolbar_left}"
+            ));
+        }
+        if (name == LONG_PROJECT_NAME) != elided {
+            failures.push(format!("{name}: elided {elided}"));
+        }
+        let inside = egui::Rangef::new(
+            ORIGINAL_HEADER_HEIGHT - ORIGINAL_BORDER_WIDTH,
+            ORIGINAL_HEADER_HEIGHT,
+        );
+        for pixels_per_point in [1.0, RETINA_PIXELS_PER_POINT] {
+            let rows = header_border_rows(&frame, pixels_per_point);
+            if rows != [(tab_border, inside)] {
+                failures.push(format!("{name} ppp={pixels_per_point}: border {rows:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

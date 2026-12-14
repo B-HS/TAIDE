@@ -9211,6 +9211,9 @@ const ORIGINAL_ICON_BUTTON_RADIUS: u8 = 4;
 const ORIGINAL_ICON_BUTTON_PX: f32 = 16.0;
 const ORIGINAL_TITLE_BAR_PX: f32 = 28.0;
 const ORIGINAL_STATUS_BAR_PX: f32 = 24.0;
+const ORIGINAL_STATUS_BAR_PADDING_X: f32 = 8.0;
+const ORIGINAL_SLOT_HEADER_PX: f32 = 24.0;
+const ORIGINAL_SLOT_HEADER_PADDING_X: f32 = 8.0;
 const TITLE_BORDER: Color32 = Color32::from_rgb(61, 62, 63);
 const STATUS_BORDER: Color32 = Color32::from_rgb(71, 72, 73);
 const TITLE_PROBE: &str = "title-probe.rs";
@@ -9508,4 +9511,105 @@ fn 상태바_상단선은_원본_h_6_border_t처럼_상태바_안_첫_1px에_app
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+fn text_rects_named(output: &egui::FullOutput, value: &str) -> Vec<Rect> {
+    flat_shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.text() == value => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 상태바_내용은_원본_h_6_border_t_items_center처럼_상단선_아래_23px의_가운데에_놓인다() {
+    let shell = shell(WindowScope::Main);
+    let context = egui::Context::default();
+    let (_, output) = frame(&context, &shell, &fixture(), 0.0, Vec::new());
+    let top = WINDOW_SIZE[1] - ORIGINAL_STATUS_BAR_PX;
+    let center = top + CSS_BORDER_WIDTH + (ORIGINAL_STATUS_BAR_PX - CSS_BORDER_WIDTH) / 2.0;
+    let labels = text_rects_named(&output, "test-only status");
+    assert_eq!(labels.len(), 1, "{labels:?}");
+    assert!(
+        (labels[0].center().y - center).abs() <= GEOMETRY_EPSILON,
+        "status label {:?}, expected center y {center}",
+        labels[0]
+    );
+    assert!(
+        (labels[0].left() - ORIGINAL_STATUS_BAR_PADDING_X).abs() <= GEOMETRY_EPSILON,
+        "status label {:?} keeps px-2",
+        labels[0]
+    );
+}
+
+#[test]
+fn 슬롯_헤더_내용은_원본_h_6_border_b_items_center처럼_하단선_위_23px의_가운데에_놓인다() {
+    let mut snapshot = fixture();
+    snapshot.projects[0].root_missing = true;
+    let shell = shell(WindowScope::Main);
+    let context = themed_context();
+    frame(&context, &shell, &snapshot, 0.0, Vec::new());
+    let (surfaces, output) = frame(&context, &shell, &snapshot, FRAME_SECONDS, Vec::new());
+    let root_missing = format!("{:?}", RailIcon::RootMissing);
+    let warnings = surfaces
+        .rail_icons
+        .iter()
+        .filter(|(icon, ..)| icon == &root_missing)
+        .map(|(_, rect, ..)| *rect)
+        .collect::<Vec<_>>();
+    let headers = flat_shapes(&output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect.fill == shell.colors.sidebar
+                    && (rect.rect.height() - ORIGINAL_SLOT_HEADER_PX).abs() <= GEOMETRY_EPSILON
+                    && rect.rect.bottom() < WINDOW_SIZE[1] - ORIGINAL_STATUS_BAR_PX =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(headers.len(), 2, "{headers:?}");
+    let closes = node_rects(&output, "shellSlot.close");
+    let names = snapshot
+        .projects
+        .iter()
+        .flat_map(|project| text_rects_named(&output, &project.name))
+        .collect::<Vec<_>>();
+    let mut failures = Vec::new();
+    let mut warned_headers = 0;
+    for header in &headers {
+        let center = header.top() + (ORIGINAL_SLOT_HEADER_PX - CSS_BORDER_WIDTH) / 2.0;
+        let inside = |rect: &&Rect| header.contains_rect(**rect);
+        let close = closes.iter().filter(inside).collect::<Vec<_>>();
+        let name = names.iter().filter(inside).collect::<Vec<_>>();
+        let warning = warnings.iter().filter(inside).collect::<Vec<_>>();
+        warned_headers += warning.len();
+        if close.len() != 1 || name.len() != 1 {
+            failures.push(format!("{header:?}: closes {close:?}, names {name:?}"));
+            continue;
+        }
+        let parts = [("close", close[0]), ("name", name[0])]
+            .into_iter()
+            .chain(warning.into_iter().map(|rect| ("warning", rect)));
+        for (part, rect) in parts {
+            if (rect.center().y - center).abs() > GEOMETRY_EPSILON {
+                failures.push(format!(
+                    "{part} {rect:?} in {header:?}, expected center y {center}"
+                ));
+            }
+        }
+        if (close[0].right() - (header.right() - ORIGINAL_SLOT_HEADER_PADDING_X)).abs()
+            > GEOMETRY_EPSILON
+        {
+            failures.push(format!("close {:?} keeps px-2 in {header:?}", close[0]));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    assert_eq!((warnings.len(), warned_headers), (1, 1), "{warnings:?}");
 }
