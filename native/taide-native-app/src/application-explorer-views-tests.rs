@@ -690,3 +690,141 @@ fn 실제_app은_시작_때_사용자_테마를_그릴_수_없으면_번들_테�
     let output = Clock(0.0).frame(application, &context, Vec::new());
     assert!(has_text(&output, &label(application, "theme.loadFailed")));
 }
+
+const ORIGINAL_SWITCH_ROW_PX: f32 = 36.0;
+const ORIGINAL_FILES_HEADER_PX: f32 = 32.0;
+const CSS_BORDER_WIDTH: f32 = 1.0;
+const RETINA_PIXELS_PER_POINT: f32 = 2.0;
+
+fn panel_body_top(
+    output: &egui::FullOutput,
+    column: egui::Rect,
+    fill: egui::Color32,
+) -> Option<f32> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect)
+                if rect.fill == fill
+                    && rect.rect.left() == column.left()
+                    && rect.rect.right() == column.right()
+                    && rect.rect.top() > column.top() =>
+            {
+                Some(rect.rect.top())
+            }
+            _ => None,
+        })
+        .min_by(f32::total_cmp)
+}
+
+#[test]
+fn 실제_app_사이드바_보기_전환_줄은_원본_h_9_border_b처럼_파일_검색_git_본문을_바로_아래에_두고_하단선을_줄_안_마지막_1px에_그린다()
+ {
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir()
+            .join(format!("taide-native-sidebar-switch-{}", ProjectId::new())),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join("alpha");
+    for directory in [&data, &root] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    std::fs::write(root.join(ALPHA_FILE), "").unwrap();
+    let (project, slot) = (ProjectId::new(), ShellSlotId::new());
+    let state = isolated_state(data);
+    insert_project(&state, &project, &root, "alpha", false);
+    {
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&project, &root, "alpha")];
+        session.active_project = Some(project.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: project,
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let mut clock = Clock(0.0);
+    let output = clock.until(application, &context, "tree", |_, output| {
+        has_text(output, ALPHA_FILE)
+    });
+    let theme = &application.settings_state.resolved_theme;
+    let tab_border = presentation::color(theme, "tabBar.tabBorder").unwrap();
+    let panel = presentation::color(theme, "panel.background").unwrap();
+    let switcher = label(application, "explorer.sidebarSwitchLabel");
+    let (_, switch, _) = node(
+        &output,
+        egui::accesskit::Role::TabList,
+        &switcher,
+        egui::Rect::EVERYTHING,
+    )
+    .expect("the view switcher");
+    let mut failures = Vec::new();
+    if switch.height() != ORIGINAL_SWITCH_ROW_PX {
+        failures.push(format!("switch {switch:?} is not h-9"));
+    }
+    let lines = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke }
+                if points[0].y == points[1].y
+                    && stroke.color == tab_border
+                    && points[0].x.min(points[1].x) == switch.left()
+                    && (points[0].y - switch.bottom()).abs() <= CSS_BORDER_WIDTH =>
+            {
+                Some((points[0].y, *stroke))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [(y, stroke)] = lines.as_slice() else {
+        panic!("one switch bottom line in tabBar.tabBorder: {lines:?}, {failures:#?}")
+    };
+    let inside = egui::Rangef::new(switch.bottom() - CSS_BORDER_WIDTH, switch.bottom());
+    for pixels_per_point in [1.0, RETINA_PIXELS_PER_POINT] {
+        let mut center = *y;
+        stroke.round_center_to_pixel(pixels_per_point, &mut center);
+        let rows = egui::Rangef::new(center - stroke.width / 2.0, center + stroke.width / 2.0);
+        if rows != inside {
+            failures.push(format!("ppp={pixels_per_point}: switch line rows {rows:?}"));
+        }
+    }
+    let new_file = label(application, "explorer.newFile");
+    let (_, toolbar) =
+        labeled(&output, &new_file, egui::Rect::EVERYTHING).expect("the files header toolbar");
+    let header_top = toolbar.center().y - ORIGINAL_FILES_HEADER_PX / 2.0;
+    if header_top != switch.bottom() {
+        failures.push(format!(
+            "files header top {header_top} instead of the switch bottom {}",
+            switch.bottom()
+        ));
+    }
+    let column =
+        egui::Rect::from_min_max(switch.left_top(), egui::pos2(switch.right(), FRAME_SIZE.y));
+    for (key, shown) in [
+        ("search.title", "search.liveSearchHint"),
+        ("git.title", "git.notARepository"),
+    ] {
+        let name = label(application, key);
+        let output = clock.frame(application, &context, Vec::new());
+        let (_, tab, _) = node(&output, egui::accesskit::Role::Tab, &name, switch)
+            .unwrap_or_else(|| panic!("{key}"));
+        clock.click(application, &context, tab.center());
+        let shown = label(application, shown);
+        let output = clock.until(application, &context, key, |_, output| {
+            has_text(output, &shown)
+        });
+        let top = panel_body_top(&output, column, panel);
+        if top != Some(switch.bottom()) {
+            failures.push(format!(
+                "{key}: panel body top {top:?} instead of the switch bottom {}",
+                switch.bottom()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

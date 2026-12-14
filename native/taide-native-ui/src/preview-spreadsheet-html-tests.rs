@@ -104,6 +104,54 @@ fn html_병합_색인은_기존_전체_재탐색과_같은_열에_놓고_같은_
     }
 }
 
+const HASH_CONTROL_BYTE: usize = 1;
+const HASH_LOAD_DENOMINATOR: usize = 7;
+const HASH_LOAD_NUMERATOR: usize = 8;
+
+fn index_bytes_upper_bound(merges: &Merges) -> usize {
+    let buckets = merges.starts.capacity().div_ceil(HASH_LOAD_DENOMINATOR) * HASH_LOAD_NUMERATOR;
+    buckets * (size_of::<(u32, Merge)>() + HASH_CONTROL_BYTE)
+        + merges.expiries.capacity() * size_of::<Reverse<(u32, u32)>>()
+        + merges.path.capacity() * size_of::<(u32, u32)>()
+}
+
+#[test]
+fn html_병합_색인은_시작_열마다_진행중_병합을_하나만_두어_가장_많이_쌓인_표에서도_의도한_예산을_넘지_않는다()
+ {
+    let budget = MAX_MERGES * size_of::<Merge>();
+    let mut merges = Merges::default();
+    let mut column = 0;
+    for _ in 0..MAX_EXCEL_COLUMNS {
+        column = merges.land(column, 0);
+        merges.insert(column, 1, column);
+        column += 1;
+    }
+    merges.expire(1);
+    assert_eq!(merges.land(0, 1), MAX_EXCEL_COLUMNS);
+    assert_eq!(merges.starts.len(), MAX_EXCEL_COLUMNS as usize);
+    assert_eq!(merges.expiries.len(), MAX_EXCEL_COLUMNS as usize);
+    let bytes = index_bytes_upper_bound(&merges);
+    assert!(
+        bytes <= budget,
+        "{bytes} bytes for {} live merges exceed the {budget} byte budget",
+        merges.starts.len()
+    );
+    assert!(MAX_EXCEL_COLUMNS as usize <= MAX_MERGES);
+
+    let full_row = "<td rowspan=2></td>".repeat(MAX_EXCEL_COLUMNS as usize);
+    let error = scan(
+        &format!("<table><tr>{full_row}<tr><td>x</td></table>"),
+        patterns().unwrap(),
+        &Utc,
+        |_, _, _| Ok(()),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        invalid("HTML spreadsheet column exceeds Excel bounds").to_string()
+    );
+}
+
 #[test]
 fn html_rowspan_사슬이_수천행_이어진_표는_행마다_한칸씩_밀린_열에_놓이고_끝까지_디코드된다() {
     let chain = format!("<tr><td rowspan={CHAIN_ROW_SPAN}>x</td>").repeat(CHAIN_ROWS as usize);

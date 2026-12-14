@@ -1561,8 +1561,10 @@ pub(super) fn ai(
                     }));
                 }
             }
-            Status::Pending => {}
+            Status::Pending => ui.skip_ahead_auto_ids(SCOPE_AUTO_IDS),
         }
+    } else {
+        ui.skip_ahead_auto_ids(SCOPE_AUTO_IDS);
     }
     let is_auto_tab_disabled = !is_selected_configured;
     ui.add_enabled_ui(!is_auto_tab_disabled, |ui| {
@@ -2402,6 +2404,7 @@ fn token_input(
             let _input = ui.add_sized(
                 [ui.available_width(), LINE_HEIGHT],
                 egui::TextEdit::singleline(draft)
+                    .id_salt(placeholder)
                     .password(true)
                     .return_key(None)
                     .font(FontId::proportional(TEXT_SIZE))

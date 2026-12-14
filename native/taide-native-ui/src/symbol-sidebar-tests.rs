@@ -263,6 +263,115 @@ fn 네_보기_전환은_원본_순서_탭목록_이름과_키보드_선택을_sl
     assert_eq!(views.entry(&project, &other).view, View::Search);
 }
 
+#[test]
+fn 보기_전환_줄은_원본_h_9_border_b처럼_다음_본문을_바로_아래에_두고_하단선을_줄_안_마지막_1px에_그린다()
+ {
+    const SCREEN_WIDTH: f32 = 300.0;
+    const SCREEN_HEIGHT: f32 = 140.0;
+    const BODY_HEIGHT: f32 = 32.0;
+    const ORIGINAL_SWITCH_ROW_PX: f32 = 36.0;
+    const CSS_BORDER_WIDTH: f32 = 1.0;
+    const RETINA_PIXELS_PER_POINT: f32 = 2.0;
+    let state = taide_runtime::AppState::new(AppPaths::new(
+        std::env::temp_dir().join(format!("taide-sidebar-gap-{}", ProjectId::new())),
+    ));
+    let theme = taide_runtime::theme_actions::theme_get(&state, "catppuccin-mocha".into()).unwrap();
+    let appearance = Appearance::new(&theme).unwrap();
+    let tab_border = crate::presentation::color(&theme, "tabBar.tabBorder").unwrap();
+    let locale = ResolvedLocale {
+        id: "en".into(),
+        name: "English".into(),
+        warnings: Vec::new(),
+        messages: serde_json::from_str(include_str!(
+            "../../../crates/taide-locale/resources/locales/en.json"
+        ))
+        .unwrap(),
+    };
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut icons = Icons::new().unwrap();
+    let mut views = Views::default();
+    let (project, slot) = (ProjectId::new(), ShellSlotId::new());
+    let mut body = Rect::NOTHING;
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                vec2(SCREEN_WIDTH, SCREEN_HEIGHT),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            views
+                .entry(&project, &slot)
+                .switch(ui, Id::new("sidebar-gap"), &locale, &appearance, &mut icons)
+                .unwrap();
+            body = ui
+                .allocate_exact_size(vec2(ui.available_width(), BODY_HEIGHT), Sense::hover())
+                .0;
+        },
+    );
+    output.textures_delta.clear();
+    let switch = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .and_then(|update| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, node)| node.role() == egui::accesskit::Role::TabList)
+        })
+        .and_then(|(_, node)| node.bounds())
+        .map(|bounds| {
+            Rect::from_min_max(
+                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+            )
+        })
+        .expect("the switcher tablist");
+    let mut failures = Vec::new();
+    if switch.height() != ORIGINAL_SWITCH_ROW_PX {
+        failures.push(format!("switch {switch:?} is not h-9"));
+    }
+    if body.top() != switch.bottom() {
+        failures.push(format!(
+            "body {body:?} does not start right below the switch {switch:?}"
+        ));
+    }
+    let lines = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke }
+                if points[0].y == points[1].y
+                    && stroke.color == appearance.sidebar_border
+                    && points[0].x.min(points[1].x) == switch.left()
+                    && points[0].x.max(points[1].x) == switch.right() =>
+            {
+                Some((points[0].y, *stroke))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [(y, stroke)] = lines.as_slice() else {
+        panic!("one switch bottom line: {lines:?}, {failures:#?}")
+    };
+    if stroke.color != tab_border {
+        failures.push(format!("line {stroke:?} is not tabBar.tabBorder"));
+    }
+    let inside = egui::Rangef::new(switch.bottom() - CSS_BORDER_WIDTH, switch.bottom());
+    for pixels_per_point in [1.0, RETINA_PIXELS_PER_POINT] {
+        let mut center = *y;
+        stroke.round_center_to_pixel(pixels_per_point, &mut center);
+        let rows = egui::Rangef::new(center - stroke.width / 2.0, center + stroke.width / 2.0);
+        if rows != inside {
+            failures.push(format!("ppp={pixels_per_point}: line rows {rows:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 fn running_panel(
     streams: &crate::search_stream::Streams,
     slot: &ShellSlotId,

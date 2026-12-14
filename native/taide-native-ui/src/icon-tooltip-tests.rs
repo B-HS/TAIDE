@@ -140,7 +140,7 @@ fn icon_wrapper_tooltip은_theme_버튼자식과_disabled_span_focus를_보존�
                                 ui,
                                 icons,
                                 icon,
-                                Color32::WHITE,
+                                (Color32::WHITE, Color32::WHITE),
                                 &label,
                                 disabled,
                                 &mut triggers,

@@ -630,6 +630,7 @@ shell-21 complete(기능표 114행) — 작업 없음.
 - Git 병합 완료.
 - 갱신(2026-12-13): 같은 `explorer-panel.tsx`의 files 머리(203-206행 `px-2`, 제목 `truncate text-xs font-medium tracking-wide uppercase`)에서 결함 cap-2를 찾았습니다. native `native/taide-native-ui/src/explorer.rs` `header`가 제목을 `add_sized`로 넣어 `caption_width` 칸 가운데에 그립니다(원본은 패널 왼쪽 + 8px). fix-desktop-2 lane은 `explorer.rs` 금지라 고치지 않았고, `crate::theme_editor::leading_label`로 바꾸면 됩니다. 근거와 검사 방법은 `docs/quality-assurance/2026-12-13-native-lane-fix-desktop-2-visual.md` 2.2절.
 - 갱신(2026-12-14): cap-2는 fix-desktop-3 visual 묶음이 고쳤습니다(제목 `leading_label`·medium·`tracking-wide`, 하단선 머리 안 마지막 1px·`tabBar.tabBorder`, UI·실제 App 검사). 새로 찾은 남은 차이: 보기 전환 줄(`symbol-sidebar.rs` 237)과 files 머리 사이 3px 틈, 전환 줄 하단선이 경계 중심. 같은 묶음에서 slot 헤더 내용 세로 0.5px(shell-54)와 상태바 내용 세로 3.5px(shell-63)도 고쳤습니다. `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-3-visual.md`.
+- 갱신(2026-12-14, fix-desktop-5 visual): 위 두 남은 차이(전환 줄 아래 3px 틈, 경계 중심 하단선)를 고쳤습니다. Files 머리·Search·Git·Outline 본문이 모두 전환 줄 바로 아래에서 시작하고 하단선은 줄 안 마지막 1px입니다. slot 헤더 닫기 글리프도 원본 lucide `X size-3`(12px, 1px 둥근 끝)로 바꿨습니다(shell-54). `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-5-visual.md`.
 
 ---
 

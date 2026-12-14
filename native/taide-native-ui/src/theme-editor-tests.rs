@@ -666,3 +666,74 @@ fn test_services(
         events,
     ))
 }
+
+fn reset_tints(drawing: &egui::FullOutput, texture: egui::TextureId, button: Rect) -> Vec<Color32> {
+    let mut pending = drawing
+        .shapes
+        .iter()
+        .map(|clipped| &clipped.shape)
+        .collect::<Vec<_>>();
+    let mut tints = Vec::new();
+    while let Some(shape) = pending.pop() {
+        match shape {
+            egui::Shape::Vec(shapes) => pending.extend(shapes),
+            egui::Shape::Rect(rect)
+                if button.contains_rect(rect.rect)
+                    && rect
+                        .brush
+                        .as_ref()
+                        .is_some_and(|brush| brush.fill_texture_id == texture) =>
+            {
+                tints.push(rect.fill);
+            }
+            _ => (),
+        }
+    }
+    tints
+}
+
+#[test]
+fn native_theme_editor_reset_아이콘은_원본_icon_button처럼_쉴때_sidebar_icon_default이고_hover에_app_foreground다()
+ {
+    let mut fixture = Fixture::new();
+    let mut editor = fixture.editor();
+    fixture.ready(&mut editor);
+    let texture = fixture.icons.texture_id(Icon::ThemeReset).unwrap();
+    let draft = editor.draft.as_mut().unwrap();
+    draft
+        .set_color(ColorDomain::Colors, "app.accent", "#ff0000".into())
+        .unwrap();
+    let bold = !draft.current().syntax["keyword"].bold;
+    draft
+        .set_syntax(
+            "keyword",
+            SyntaxPatch {
+                bold: Some(bold),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let (muted, foreground) = (fixture.appearance.muted, fixture.appearance.foreground);
+    let mut failures = Vec::new();
+    for (search, key) in [
+        ("accent", "reset-Colors-app.accent"),
+        ("keyword", "reset-Syntax-keyword"),
+    ] {
+        editor.search = search.into();
+        fixture.frame(&mut editor, Vec::new());
+        let (output, resting) = fixture.frame(&mut editor, Vec::new());
+        let reset = target(&output, key);
+        let tints = reset_tints(&resting, texture, reset);
+        if tints != [muted] {
+            failures.push(format!("{key} resting {tints:?}, expected {muted:?}"));
+        }
+        fixture.frame(&mut editor, vec![egui::Event::PointerMoved(reset.center())]);
+        let (_, hovered) = fixture.frame(&mut editor, Vec::new());
+        let tints = reset_tints(&hovered, texture, reset);
+        if tints != [foreground] {
+            failures.push(format!("{key} hovered {tints:?}, expected {foreground:?}"));
+        }
+        fixture.frame(&mut editor, vec![egui::Event::PointerGone]);
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

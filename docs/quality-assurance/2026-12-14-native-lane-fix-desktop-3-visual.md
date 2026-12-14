@@ -196,6 +196,8 @@ test result: FAILED. 0 passed; 2 failed; …
 | 사용자 테마 행 버튼 hover 글자색 | 원본 `hover:text-app-foreground`, native는 `theme_editor::icon_button`이 아이콘 색을 고정(`appearance.muted`) | 공용 `theme-editor.rs` 함수(테마 편집기 행도 씀) 변경이 필요해 범위 밖 |
 | 언어 팝업 목록 높이 원인 | 2.4: `ScrollArea`가 popup Area 첫 측정의 가용 높이에 묶이는 egui 동작으로 추정 | 같은 구조의 글꼴 picker(`settings-code-view.rs` 773-905)는 행이 많아 드러나지 않았을 수 있음. 확인하지 않음 |
 
+갱신(2026-12-14, fix-desktop-5 visual): 위 다섯 후보를 모두 처리했습니다. 전환 줄 틈·하단선(d5-sidebar-gap), 스위치 행 간격과 `pt-2`(d5-switch-spacing), 버튼 hover 색(d5-theme-hover)은 고쳤고, 언어 팝업은 원인(egui sizing pass가 `cross_justify`를 꺼 `leading_row_button` 행이 18로 재짐)을 확정해 고친 뒤 `min_scrolled_height` 우회를 지웠습니다. 글꼴 picker는 같은 문제가 없음을 검사로 확인했습니다. slot 닫기 글리프(2.2절 남은 차이)도 lucide X로 바꿨습니다. `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-5-visual.md`.
+
 ## 8. 사용자 실기 항목
 
 | 조작 | 기대 결과 | 근거 |

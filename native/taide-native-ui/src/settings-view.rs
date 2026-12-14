@@ -57,6 +57,7 @@ pub const SETTINGS_FILE_HEIGHT: f32 = 24.0;
 const CARD_DESCRIPTION_GAP: f32 = 6.0;
 const CUSTOM_ROW_X: i8 = 8;
 const CUSTOM_ROW_Y: i8 = 6;
+const CUSTOM_THEMES_TOP_PADDING: f32 = 8.0;
 const CUSTOM_HEADER_GAP: f32 = 8.0;
 const CUSTOM_LIST_GAP: f32 = 4.0;
 const CUSTOM_ACTION_GAP: f32 = 4.0;
@@ -76,12 +77,19 @@ const SELECTED_POSITION_OPACITY: f32 = 0.2;
 const CHECK_POINTS: [[f32; 2]; 3] = [[0.2, 0.5], [0.4, 0.7], [0.8, 0.3]];
 const CHEVRON_POINTS: [[f32; 2]; 3] = [[0.25, 0.375], [0.5, 0.625], [0.75, 0.375]];
 const TAIL_VIEWPORT_FRACTION: f32 = 0.5;
+const SCOPE_AUTO_IDS: usize = 1;
 
 enum ThemeGroup {
     Taide,
     Bundled,
     Custom,
 }
+
+const THEME_GROUPS: [(ThemeGroup, &str); 3] = [
+    (ThemeGroup::Taide, "settings.builtinThemesSection"),
+    (ThemeGroup::Bundled, "settings.bundledThemesSection"),
+    (ThemeGroup::Custom, "themeEditor.customThemes"),
+];
 
 pub use crate::settings_owner::Owner;
 
@@ -408,15 +416,6 @@ impl Views {
         for reply in self.snippet_catalog.take_finished() {
             self.accept_snippet(reply);
         }
-    }
-
-    pub fn reconnect_snippets(&mut self, now: web_time::Instant) {
-        self.snippet_catalog.reconnect(now);
-    }
-
-    pub fn disconnect_snippets(&mut self) {
-        self.snippet_catalog.disconnected();
-        self.accept_snippet_observers();
     }
 
     pub fn refresh_snippets(&mut self) {
@@ -1218,24 +1217,23 @@ impl View {
     ) {
         match self.catalog.as_ref().map(|catalog| &catalog.themes) {
             None => {
-                ui.label(
-                    RichText::new(message(locale, "settings.loading", &[]))
-                        .size(TEXT_SIZE)
-                        .color(appearance.muted),
-                );
+                ui.scope(|ui| {
+                    ui.label(
+                        RichText::new(message(locale, "settings.loading", &[]))
+                            .size(TEXT_SIZE)
+                            .color(appearance.muted),
+                    );
+                });
+                ui.skip_ahead_auto_ids((THEME_GROUPS.len() - 1) * SCOPE_AUTO_IDS);
             }
-            Some(Err(_)) => {}
+            Some(Err(_)) => ui.skip_ahead_auto_ids(THEME_GROUPS.len() * SCOPE_AUTO_IDS),
             Some(Ok(themes)) => {
                 let columns = if ui.ctx().viewport_rect().width() >= THEME_BREAKPOINT {
                     THEME_COLUMNS_LARGE
                 } else {
                     THEME_COLUMNS_SMALL
                 };
-                for (group, title) in [
-                    (ThemeGroup::Taide, "settings.builtinThemesSection"),
-                    (ThemeGroup::Bundled, "settings.bundledThemesSection"),
-                    (ThemeGroup::Custom, "themeEditor.customThemes"),
-                ] {
+                for (group, title) in THEME_GROUPS {
                     let themes = themes
                         .iter()
                         .filter(|theme| {
@@ -1248,6 +1246,7 @@ impl View {
                         })
                         .collect::<Vec<_>>();
                     if themes.is_empty() {
+                        ui.skip_ahead_auto_ids(SCOPE_AUTO_IDS);
                         continue;
                     }
                     ui.scope(|ui| {
@@ -1378,7 +1377,7 @@ impl View {
                                                         ui,
                                                         icons,
                                                         Icon::Copy,
-                                                        appearance.muted,
+                                                        (appearance.muted, appearance.foreground),
                                                         &message(
                                                             locale,
                                                             "themeEditor.duplicateTheme",
@@ -1417,6 +1416,7 @@ impl View {
             appearance,
             output,
         );
+        ui.add_space(CUSTOM_THEMES_TOP_PADDING);
         ui.spacing_mut().item_spacing.y = CUSTOM_HEADER_GAP;
         ui.horizontal(|ui| {
             ui.set_min_height(Size::Xs.height());
@@ -1500,7 +1500,7 @@ impl View {
                                 ui,
                                 icons,
                                 Icon::Copy,
-                                appearance.muted,
+                                (appearance.muted, appearance.foreground),
                                 &message(locale, "themeEditor.duplicateTheme", &[]),
                                 false,
                                 &mut output.tooltips,
@@ -1520,7 +1520,7 @@ impl View {
                                 ui,
                                 icons,
                                 Icon::Pencil,
-                                appearance.muted,
+                                (appearance.muted, appearance.foreground),
                                 &message(locale, "themeEditor.editTheme", &[]),
                                 false,
                                 &mut output.tooltips,
@@ -1670,11 +1670,8 @@ impl View {
                             .inner_margin(0)
                             .show(ui, |ui| {
                                 ui.set_min_width((rect.width() - BORDER_WIDTH / HALF).max(0.0));
-                                let list_height = TOC_ROW_HEIGHT * options.len() as f32
-                                    + f32::from(LANGUAGE_GROUP_PADDING) / HALF;
                                 egui::ScrollArea::vertical()
                                     .max_height(COMBO_HEIGHT)
-                                    .min_scrolled_height(list_height.min(COMBO_HEIGHT))
                                     .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
                                     .show(ui, |ui| {
                                         egui::Frame::NONE
@@ -1995,6 +1992,7 @@ fn leading_row_button<'a>(
             .with_main_justify(true)
             .with_cross_justify(true),
         |ui| {
+            ui.set_min_size(size);
             let is_hovered = ui.rect_contains_pointer(ui.max_rect());
             ui.spacing_mut().button_padding = egui::vec2(padding_x, 0.0);
             let widgets = &mut ui.visuals_mut().widgets;
@@ -2125,11 +2123,11 @@ fn switch_lines(
                 .0
         });
         let id = Id::new((ui.id(), "switch-label"));
-        let label_response = ui
-            .add_enabled_ui(enabled, |ui| {
-                ui.interact(row.response.rect, id, Sense::click())
-            })
-            .inner;
+        let mut interaction = ui.new_child(egui::UiBuilder::new());
+        if !enabled {
+            interaction.disable();
+        }
+        let label_response = interaction.interact(row.response.rect, id, Sense::click());
         crate::ui_switch::paint(
             ui,
             row.inner,

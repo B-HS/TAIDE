@@ -191,25 +191,6 @@ impl Catalog {
         self.pending = None;
     }
 
-    pub fn disconnected(&mut self) {
-        if let Some(request) = self.pending.clone() {
-            self.accept(
-                request.failed(AppError::Forbidden(
-                    "remote snippet catalog connection is closed".into(),
-                )),
-                Instant::now(),
-            );
-        }
-        self.invalidated = true;
-        self.needs_read = false;
-    }
-
-    pub fn reconnect(&mut self, now: Instant) {
-        if self.is_stale(now) {
-            self.needs_read = true;
-        }
-    }
-
     pub fn take_finished(&mut self) -> Vec<EditorReply> {
         std::mem::take(&mut self.finished)
     }
@@ -255,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn 앱_전체_snippet_catalog는_관찰자_중복_신선도_실패_변경_세대와_단절을_보존한다() {
+    fn 앱_전체_snippet_catalog는_관찰자_중복_신선도_실패_변경_세대를_보존한다() {
         let now = Instant::now();
         let mut catalog = Catalog::default();
         let first = catalog.next_read().unwrap();
@@ -350,19 +331,8 @@ mod tests {
         ));
         assert!(snippet_completion::collect(catalog.files(), "rust").is_empty());
         catalog.invalidate();
-        let disconnected = catalog.next_read().unwrap();
-        catalog.disconnected();
-        assert!(catalog.next_read().is_none());
-        assert!(!catalog.accept(
-            Reply {
-                request: disconnected,
-                result: Ok(vec![file("late")])
-            },
-            unmounted
-        ));
-        catalog.reconnect(unmounted);
-        let recovery = catalog.next_read().unwrap();
+        let pending = catalog.next_read().unwrap();
         drop(catalog);
-        assert!(!recovery.is_active());
+        assert!(!pending.is_active());
     }
 }

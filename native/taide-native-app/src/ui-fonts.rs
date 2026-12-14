@@ -426,7 +426,7 @@ fn system_face(
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use eframe::egui;
     use resvg::usvg::fontdb::{Language, Source};
@@ -1021,7 +1021,7 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
-    mod allocation {
+    pub(crate) mod allocation {
         use std::alloc::{GlobalAlloc, Layout, System};
         use std::cell::Cell;
 
@@ -1081,12 +1081,12 @@ mod tests {
         #[global_allocator]
         static THREAD_COUNTING: ThreadCounting = ThreadCounting;
 
-        pub(super) struct Usage {
-            pub(super) peak: usize,
-            pub(super) total: usize,
+        pub(crate) struct Usage {
+            pub(crate) peak: usize,
+            pub(crate) total: usize,
         }
 
-        pub(super) fn measured<T>(run: impl FnOnce() -> T) -> (T, Usage) {
+        pub(crate) fn measured<T>(run: impl FnOnce() -> T) -> (T, Usage) {
             let base = HELD.with(Cell::get);
             PEAK.with(|peak| peak.set(base));
             let before = TOTAL.with(Cell::get);

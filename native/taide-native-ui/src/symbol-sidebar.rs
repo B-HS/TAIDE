@@ -234,7 +234,9 @@ impl<S, R> Sidebar<S, R> {
             ime_frame
         });
         let width = ui.available_width();
+        let item_spacing = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
         let (rect, header) = ui.allocate_exact_size(vec2(width, HEADER_HEIGHT), Sense::hover());
+        ui.spacing_mut().item_spacing.y = item_spacing;
         ui.ctx().accesskit_node_builder(header.id, |node| {
             node.set_role(egui::accesskit::Role::TabList);
             node.set_label(crate::presentation::message(locale, SWITCH_LABEL, &[]));
@@ -248,7 +250,7 @@ impl<S, R> Sidebar<S, R> {
         ui.painter().rect_filled(rect, 0.0, appearance.sidebar);
         ui.painter().hline(
             rect.x_range(),
-            rect.bottom(),
+            rect.bottom() - BORDER_WIDTH / 2.0,
             egui::Stroke::new(BORDER_WIDTH, appearance.sidebar_border),
         );
         let responses = VIEWS

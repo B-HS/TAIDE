@@ -115,6 +115,10 @@ cargo check --manifest-path /Users/hyunseokbyun/development/TAIDE/native/taide-r
 | 앱 기타 | `APP/settings-sync-time.rs`(`format_system_time`), `APP/app-file-views.rs`(`observe_settings_revision` 201, `settings_command` 317, `open_command` 331), `APP/presentation-refresh.rs`(`Changes::record` 32, `editor_presentation` 219) | |
 | 공유 crate | `CR/taide-runtime/src/{sync_actions,notification_actions,vsix_actions,agent_host,app_actions}.rs`, `CR/taide-theme/src/convert/*` | `apply_sync_download`(280), `notification_notify`(12), `vsix_theme_candidates`, `convert_vscode_theme` |
 
+갱신(2026-12-14, fix-desktop-5 settings): `Ports::font_families` 기본값은 `CR/taide-font`의 `list_families`(시스템 글꼴 파일 전체를 다시 읽음)가 아니라 `APP/settings-ports.rs`의 `font_families(&system_fonts::database())`(시작 때 만든 DB의 face로 같은 규칙)입니다. 앱은 더 이상 `taide-font`를 쓰지 않지만 `Cargo.toml` 의존은 남아 있습니다(Cargo 변경은 허락 항목). 설정 화면에서 비동기 상태(테마 목록, AI 토큰 상태, AI 모델 목록)가 도착한 프레임의 누름이 버려지던 위젯 id 이동도 고쳤습니다. 원격 section(`remote`)은 삭제됐습니다. QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-5-settings.md`.
+
+갱신(2026-12-14, fix-desktop-5 visual): `UI/settings-view.rs` `switch_lines`가 누름 판정용 빈 `add_enabled_ui` scope를 부모에 배치해 모든 스위치 행 아래에 부모 간격이 한 번 더 붙던 것을 고쳤습니다(카드 안 24 → 원본 `gap-3` 12, 카드 마지막 스위치 → 카드 아래끝 33 → 21, 사용자 테마 머리 24 → 원본 20). 테마 아이콘 버튼(`UI/theme-editor.rs` `icon_button`)은 이제 쉬는 색·hover 색 쌍을 받습니다. 언어 팝업 목록 잘림의 원인은 egui sizing pass가 `cross_justify`를 끄는데 `leading_row_button`이 28px 높이를 그것에만 기댄 것이었고, 행에 `set_min_size`를 둬 고친 뒤 `min_scrolled_height` 우회를 지웠습니다. QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-5-visual.md`.
+
 ### 1.3 다른 영역과의 의존·소유 경계
 
 소유 규칙의 정본은 `docs/acknowledge/2026-10-28-native-lane-spec-decisions.md` 채택 2·3번째 항목입니다: 알림 생산자·첫 전달 안내·Sync 테마 재로드·보조 창 수명은 shell, git 알림·IDE diff·diff 설정 소비는 git, reveal·searchOnType·검색 치환 알림은 explorer-search가 만들고 settings는 재사용·확인·행 갱신만 합니다. OS 알림 진입점은 shell의 `notify_event` 하나입니다.
