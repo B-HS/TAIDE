@@ -1,0 +1,56 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "ca93f3c2",
+    "date": "2026-12-14",
+    "lanes": [
+        "fix-desktop-3",
+        "rw-removal",
+        "fix-desktop-flaky"
+    ],
+    "lane": {
+        "key": "fix-desktop-3",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-3",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-3",
+        "docs": [
+            "10-remaining-shell.md",
+            "11-remaining-editor-preview.md",
+            "15-remaining-settings.md",
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "exceptions": "memory 묶음의 원인 진단과 실측에 한해, 실제 시스템 글꼴 목록과 글꼴 파일을 읽기 전용으로 읽는 임시 검사를 써서 실행해도 됩니다(읽기만 하고 쓰지 않음). 그 임시 검사는 커밋 대상에 남기지 않고 지웁니다. 남기는 검사는 주입한 글꼴 DB 와 주입 포트만 씁니다.",
+        "note": "\n# 이 lane(fix-desktop-3)의 범위\n2026-12-13 수정 lane 들이 데스크톱 쪽에 남긴 후속입니다. 검토 finding 전문 파일이 없는 항목이 많아 묶음 지시에 증상과 단서를 적었습니다. 공통 배경의 'finding 하나를 다루는 순서'와 검사 원칙은 그대로 적용합니다. 대상은 기능표 행이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 묶음 지시가 가리키는 QA 문서 절을 읽습니다.\n\n원격은 2026-12-14 사용자 결정으로 삭제합니다(docs/acknowledge/2026-12-14-native-remote-removal.md). 앞 lane 의 QA 문서가 '데스크톱과 원격 모두'라고 적은 항목은 데스크톱 부분만 합니다. native/taide-remote-web 과 앱의 remote-*.rs 는 고치지 않고, 공통 배경이 말하는 원격 사양·원격 진입 경로·remote-web wasm check 는 이 lane 에 해당하지 않습니다(같은 시간에 rw-removal lane 이 그 crate 를 걷어 냅니다).\n\n화면 항목은 원본 TS(src/ 의 컴포넌트와 CSS)에서 배치 수치·색 토큰·상태를 먼저 확인하고, 원본과 같으면 고치지 않고 refuted 로 적습니다. GUI 는 실행하지 않습니다. 메인이 병합 뒤 앱을 띄워 창 캡처로 확인합니다.\n\n## 경계\n- fix-desktop-flaky lane 이 앱 lib 의 실제 App 검사 파일(application-git-base-tests.rs, application-ipc-sync-tests.rs, application-shell-layout-tests.rs, application-settings-plugins-tests.rs, application-startup-tests.rs, editor-completion-consumer-tests.rs, editor-completion-emmet-consumer-tests.rs)과 그 원인이 되는 제품 코드를 고칩니다. 이 lane 은 그 검사 파일을 고치지 않고, 새 실제 App 검사가 필요하면 새 검사 파일이나 다른 기존 검사 파일에 더합니다.\n- rw-removal lane 이 UI crate settings 쪽의 원격 접속 항목, system_fonts.rs 와 ui-fonts.rs 의 검사 글꼴 경로 상수, THIRD_PARTY_LICENSES.md, 게이트 script, CI yml 을 고칩니다. 이 lane 은 그 부분을 건드리지 않습니다. 검사에서 글꼴 파일이 필요하면 기존 검사가 쓰는 경로 상수를 그대로 씁니다.\n- 앱 lib 전체 실행에서 2026-12-13 CI 에서 흔들린 검사(git 충돌 파일, ipc_sync 닫힌 프로젝트, pane 분할선 끌기, vsix 가져오기, 아웃라인 workspace 심볼, emmet 기존 후보, ai_inline 선택 후보)가 실패하면 단독으로 한 번 다시 실행해 구분하고 QA 에 적습니다. 그 원인은 fix-desktop-flaky lane 이 다룹니다.",
+        "bundles": [
+            {
+                "key": "logic",
+                "ids": [
+                    "d3-code-fence",
+                    "d3-replace-toast",
+                    "d3-html-merge",
+                    "d3-parser-tests"
+                ],
+                "brief": "데스크톱 동작 결함과 검사 범위 항목 네 개입니다.\n\nd3-code-fence: 데스크톱 native/taide-native-app/src/editor-ai-edit.rs 의 strip_code_fence 가 백틱만 있는 AI 응답(예: 백틱 네 개)에서 panic 합니다. 근거는 docs/quality-assurance/2026-12-13-native-lane-rw-fix-editor-ai.md 의 판정 표 editor-lsp-ai-9 줄과 '데스크톱 … strip_code_fence 에도 같은 panic' 문장입니다. 원본 TS 의 같은 처리(src/ 에서 AI 인라인 편집 응답의 코드 fence 를 벗기는 곳)를 확인해 결과를 원본과 같게 맞춥니다. 실패 검사(백틱만 있는 응답, 여는 fence 만 있는 응답, 언어 표기만 있는 응답, 정상 응답)를 먼저 쓰고 고칩니다. 실제 App 경로(인라인 편집 응답 수신)에서 panic 없이 세션이 닫히는 검사도 하나 둡니다.\n\nd3-replace-toast: 검색 패널에서 '모두 바꾸기'를 실행한 뒤 응답이 오기 전에 사이드바를 다른 view 로 바꾸면, 데스크톱은 성공 요약 toast 와 건너뛴 파일 경고를 띄우지 않습니다(파일은 이미 바뀜). 근거는 docs/quality-assurance/2026-12-13-native-lane-rw-fix-explorer-search.md 5절 9번이고, 데스크톱 코드는 native/taide-native-app/src/domains/explorer_search.rs 의 apply_search_replaced 부근입니다. 원본은 src 의 search-panel-container.tsx(124~161행 부근)에서 컴포넌트가 사라져도 toast 를 띄운다고 적혀 있습니다. 메인 채택 결정: 원본을 직접 확인해 그 설명이 맞으면 데스크톱을 원본에 맞춥니다(패널이 해제돼도 성공 요약과 건너뛴 파일 경고를 띄움. 패널 상태 갱신은 패널이 있을 때만). 원본이 그렇게 동작하지 않으면 고치지 않고 refuted 로 적습니다. 검사는 실제 App 경로로 '바꾸기 요청 → view 전환 → 응답 도착 → toast' 를 단언합니다.\n\nd3-html-merge: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-preview-entry-preview.md 의 preview-7 절을 끝까지 읽습니다. native/taide-native-ui/src/preview_spreadsheet_html.rs 의 병합 탐색이 행 수의 세제곱 시간입니다. 이 파서는 데스크톱 미리보기도 씁니다. 메인 채택 결정: 디코드 결과가 지금과 같으면서 입력 크기에 선형에 가깝게 고칩니다(시작 열로 병합을 찾는 색인 등). 기존 검사(앱 tests/preview-spreadsheet-html.rs 와 UI crate 의 해당 검사)의 결과가 바뀌면 안 됩니다. 큰 입력 검사(rowspan 사슬이 수천 행 이어지는 표)는 벽시계 제한이 아니라 구조나 연산 횟수로 단언합니다(시간 제한 검사는 부하에서 흔들립니다). 데스크톱에서 이 디코드가 어느 스레드에서 도는지 확인해 QA 에 적습니다.\n\nd3-parser-tests: 같은 파일의 preview-4 절을 읽습니다. 시트·발표 파서를 UI crate 로 옮긴 뒤 앱의 tests/preview-spreadsheet-*.rs, preview-presentation*.rs 가 실제로 옮겨진 파서를 검사하는지 확인합니다. native/taide-native-app/src/lib.rs 에 preview_spreadsheet* 와 preview_presentation 모듈이 남아 있고 native/taide-native-ui/src/lib.rs 에도 같은 이름의 모듈이 있습니다. 앱 쪽이 UI crate 의 re-export 인지 사본인지 밝히고, 사본이 남아 실제 경로가 아닌 코드를 검사하고 있으면 검사가 실제 경로를 지나게 고칩니다(죽은 사본은 '메인이 지울 파일'로 QA 에 적고 mod 선언을 지움). 고치기 전후의 검사 개수('cargo test … -- --list' 의 요약 줄)를 QA 에 적습니다. 문제가 없으면 refuted 로 적고 근거를 남깁니다.\n\n고치는 파일: 위에 적은 파일과 그 검사.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- 고친 crate 의 cargo check --quiet --all-targets(UI 는 --features native-host,inspection)\n- 관련 이름 필터 검사(앱 lib 는 -- --test-threads=2), UI crate 를 고쳤으면 UI 전체(-- --skip snippet_, 게이트 gate-1213d 기준 1071 통과에 snippet 검사 포함)\n- cargo clippy --quiet --manifest-path <고친 crate 의 Cargo.toml> --all-targets --no-deps <공통 꼬리> -- -D warnings (UI 는 --features native-host,inspection)\n- cargo fmt --manifest-path <고친 crate 의 Cargo.toml> -- --check\nQA 문서: docs/quality-assurance/2026-12-14-native-lane-fix-desktop-3-logic.md. 버그로 확정한 것은 docs/bug/2026-12-14-native-<주제>.md 를 씁니다."
+            },
+            {
+                "key": "memory",
+                "ids": [
+                    "d3-startup-memory"
+                ],
+                "brief": "d3-startup-memory: 앱 시작 직후 메모리의 순간 최대가 1.2~1.3G 입니다.\n실측(메인, 2026-12-13, 같은 세션 상태로 앱을 띄운 뒤 vmmap --summary): 30초 뒤에는 physical footprint 211.2M·malloc 할당 174MB·RSS 346MB 로 내려가지만, 시작 직후에는 1.2~1.3G 까지 올라갑니다. fix-desktop-2(글꼴 버퍼 공유) 병합 전후 두 빌드에서 같았습니다. 해제된 큰 블록('Malloc Large (empty)')이 수백 MB 잡혔다가 풀리는 형태라 시작 때 큰 임시 할당이 있습니다. 성능 게이트 31-B4 는 RSS 를 Tauri 와 비교하므로(docs/acknowledge/2026-12-03-native-perf-gate-criteria.md) 이 순간 최대가 지표에 걸릴 수 있습니다.\n출발점: docs/quality-assurance/2026-12-13-native-lane-fix-desktop-2-fonts.md(글꼴 파일 읽기와 공유 버퍼 구조, 실측 방법).\n\n할 일:\n1. 시작 경로(main.rs → bootstrap → NativeApplication 생성 → 첫 프레임)에서 큰 임시 할당을 코드로 찾습니다. 후보: 시스템 글꼴 DB 적재(글꼴 파일 전체를 메모리로 읽는지, face 정보만 읽는지), 글꼴 파일을 읽은 뒤 복사하고 원본을 버리는 곳, 같은 파일을 여러 번 읽는 곳, 글꼴 atlas 초기 생성, 세션 복원 중 미리보기·문서 적재. 후보마다 '몇 바이트를 언제 잡고 언제 놓는지'를 표로 적습니다.\n2. 이 lane 의 예외(실제 시스템 글꼴을 읽는 임시 검사)로 후보의 실제 크기를 잽니다. 예: 시작 경로의 글꼴 적재 함수를 그대로 불러 읽은 바이트 합계와 동시에 들고 있는 최대 바이트를 셉니다. GUI 는 실행하지 않습니다.\n3. 원인이 확인된 것은 동작(선택되는 글꼴, 대체 순서, 보안 검사인 O_NOFOLLOW·face 당 64MiB 한도·읽는 중 변경 감지, 예산 계산)을 바꾸지 않고 임시 할당을 줄입니다. 예: 필요한 face 의 파일만 읽기, 읽은 버퍼를 복사 없이 공유 버퍼로 넘기기, DB 는 메타데이터만 들기. Cargo 변경(새 의존, feature)이 필요하면 구현하지 말고 needsUserDecision 에 적습니다.\n4. 남기는 검사는 주입한 글꼴 DB 로 '시작 경로가 읽는 바이트 합계와 동시 최대 보유량이 상한 이하'를 단언합니다(상한은 의미 있는 상수로 두고 근거를 QA 에 적음). 수정 전에 실패하는 것을 실행으로 확인합니다.\n5. 원인을 찾지 못했거나 글꼴이 아닌 곳(wgpu 초기화, 세션 복원)이 원인이면 고치지 말고 확인한 것과 배제한 가설, 메인이 실제 앱에서 잴 방법(어느 시점에 vmmap 을 찍으면 구분되는지)을 QA 와 unresolved 에 적습니다.\n\n완료 조건: 원인 표와 실측값(수정 전후)이 QA 에 있고, 고쳤으면 새 검사와 기존 글꼴 검사(앱 lib 의 system_fonts, ui_fonts, terminal_fonts, editor_fonts 필터)가 통과하며, 앱 cargo check --all-targets·clippy -D warnings·fmt --check 종료 코드 0. 실제 앱의 순간 최대 확인은 메인이 병합 뒤에 하므로 '실행하지 않음'으로 적습니다.\n고치는 파일: native/taide-native-app/src/system_fonts.rs, ui-fonts.rs, terminal_fonts.rs, editor-fonts.rs, bootstrap.rs 의 시작 경로와 그 검사(system_fonts.rs 와 ui-fonts.rs 의 검사 글꼴 경로 상수는 rw-removal lane 이 바꾸므로 건드리지 않음).\nQA 문서: docs/quality-assurance/2026-12-14-native-lane-fix-desktop-3-memory.md"
+            },
+            {
+                "key": "visual",
+                "ids": [
+                    "cap-2",
+                    "vis-slot-close",
+                    "vis-statusbar",
+                    "vis-language-popup",
+                    "vis-theme-rows"
+                ],
+                "brief": "fix-desktop-2 lane 의 visual 묶음이 남긴 화면 항목입니다. docs/quality-assurance/2026-12-13-native-lane-fix-desktop-2-visual.md 의 2.2절, 6절, 7절, 10.5절을 먼저 읽습니다. cap-2 를 뺀 네 개는 '후보'이므로 원본 코드로 먼저 판정하고, 원본과 같으면 refuted 로 적습니다.\n\ncap-2: 사이드바 제목(프로젝트 이름)이 가운데 정렬로 그려집니다(원인 확정, 2.2절). native/taide-native-ui/src/explorer.rs 의 header 에서 add_sized(… Label … truncate()) 를 crate::theme_editor::leading_label 로 바꾸고, 제목 글자의 왼쪽이 패널 왼쪽 + 8 임을 하네스 검사로 단언합니다(수정 전 실패 확인). 같은 행의 font-medium·tracking-wide 누락도 2.2절대로 원본 수치를 확인해 맞춥니다. 긴 이름의 말줄임 동작은 그대로여야 합니다.\nvis-slot-close: slot 헤더 닫기 버튼의 세로 위치가 0.5px 어긋나 보이는 후보(7절).\nvis-statusbar: 상태바 내용의 세로 가운데가 0.5px 어긋나 보이는 후보(7절).\nvis-language-popup: 설정의 언어 선택 팝업의 폭·틀·선택 표시가 원본과 다른 후보(6·7절).\nvis-theme-rows: 설정의 사용자 테마 행의 모서리·간격이 원본과 다른 후보(6·7절).\n\n할 일: 항목마다 원본 수치·토큰·상태를 확인해 판정하고, 결함이면 하네스에서 그리기(위치, 크기, 색 토큰, 상태별 모양)를 단언하는 실패 검사를 먼저 쓴 뒤 고칩니다. 0.5px 항목은 원본의 높이·padding·line-height 로 계산한 기대 위치와 native 의 실제 위치를 QA 에 숫자로 적고, 차이가 반올림(픽셀 맞춤) 때문이면 원본 브라우저의 맞춤 규칙과 같은 쪽으로 정합니다. 같은 원인이 같은 파일의 다른 곳에 있으면 함께 고치고 QA 에 표로 적습니다. 버그로 확정한 것은 docs/bug/2026-12-14-native-<주제>.md 를 씁니다.\n고치는 파일: native/taide-native-ui/src/explorer.rs 의 header, shell.rs, settings-view.rs(언어 팝업과 사용자 테마 행. 원격 접속 항목은 rw-removal lane 이 고치므로 건드리지 않음), slot 헤더를 그리는 파일과 그 검사.\n검사: UI crate cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(-- --skip snippet_), 앱 cargo check --quiet --all-targets, 앱 lib 의 관련 필터 검사(-- --test-threads=2), UI·앱 clippy -D warnings, fmt --check.\nQA 문서: docs/quality-assurance/2026-12-14-native-lane-fix-desktop-3-visual.md. 기능표는 이 묶음이 근거를 바꾼 행만 고칩니다."
+            }
+        ],
+        "remoteWebRule": "native/taide-remote-web 은 2026-12-14 사용자 결정으로 삭제 예정이므로 고치지 않습니다. 바로 뒤 문장의 remote-web wasm check 는 이 lane 에 적용하지 않습니다."
+    }
+}

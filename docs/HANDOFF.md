@@ -1,10 +1,11 @@
 # HANDOFF — 2026-12-13 스냅샷 (저가 모델 구간 검토와 수정 lane 2차까지)
 
-> 최종 갱신일: 2026-12-14(3차 lane 실행 시작, 3.2절) · 브랜치 `to_rust_native` · 마지막 게이트 통과 커밋 `5ed292ab`(게이트 `gate-1213d`, 3.1절 끝 줄)
+> 최종 갱신일: 2026-12-14(원격 삭제 결정, lane 3개 실행, 3.2절) · 브랜치 `to_rust_native` · 마지막 게이트 통과 커밋 `5ed292ab`(게이트 `gate-1213d`, 3.1절 끝 줄)
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다.
 > 이전 HANDOFF(2026-12-04 스냅샷: 배치 31 게이트, 원격 클라이언트 lane 9개의 상세, 2026-12-03 메인 채택 결정 표, 시도했다가 버린 것 목록)는 `git show a6f3c010:docs/HANDOFF.md`로 봅니다. 그 문서에서 원격 클라이언트를 "병합·게이트 통과"로 적은 문장은 자동 검사 기준일 뿐 동작 확인이 아니었습니다.
 > 사용자 지시(2026-12-13 19:50경): "이번회차 돌아가는거만 끝나면 멈추고 clear후 다음세션용으로 쓸 프롬프트 적어놔". 그때 실행 중이던 lane 4개까지 끝내고 멈췄습니다. 새 세션 프롬프트는 `docs/handoff/native-completion/90-new-session-prompt.md`입니다.
 > 사용자 지시(2026-12-14): "시작해봐 subagent 사용금지 너는 orchestrator, workflow로 opus, sonnet을 적절하게 사용하여 구현". 8절 TODO를 위에서부터 다시 진행합니다(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md`). 지금 도는 lane은 3.2절입니다.
+> 사용자 결정(2026-12-14): native 원격 전체 삭제("원격브라우저등 remote 관련은 폐기", 범위는 "native 원격 전체 삭제"). 브라우저 클라이언트 crate와 native 앱의 원격 서버를 모두 지웁니다. 이 문서에서 원격 클라이언트를 고치거나 실기하라고 적은 곳(3.3절, 6절 1~5번, 7절의 원격 자산, 8절 2~5번)은 이 결정으로 하지 않습니다. 결정 문서는 `docs/acknowledge/2026-12-14-native-remote-removal.md`입니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -24,6 +25,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 - 최종 목표는 그대로입니다: 원본 TS 화면·상태·상호작용을 재현한 native 앱으로 전환하고, 게이트와 beta를 거친 뒤 TS·Tauri·Monaco·xterm 코드를 제거합니다(`docs/handoff/native-completion/01-product-and-goal.md`, `20-gates-31-33.md`).
 - 지금 하는 일: 2026-12-04 이후 저가 모델이 구현한 구간(`62694902..3b5fdeef`)을 2026-12-13에 독립 검토했고(finding 192건 중 confirmed 180, uncertain 7), 사용자 결정 "확인된 결함 모두 수정"에 따라 수정 lane을 차수별로 돌리고 있습니다. 사용자가 앱을 직접 써 보고 알려 준 화면 버그 4건도 같은 흐름에서 고쳤습니다.
+- 2026-12-14 방향 전환: 사용자가 native 원격 전체 삭제를 결정했습니다. 원격 클라이언트의 남은 결함은 고치지 않고 crate와 앱의 원격 서버를 지웁니다(lane `rw-removal`). 함께 CI에서 흔들리는 앱 검사(lane `fix-desktop-flaky`)와 데스크톱 쪽 남은 항목(lane `fix-desktop-3`)을 고칩니다.
 - 검토의 핵심 결론: 자동 검사는 모두 통과했지만 원격 브라우저 클라이언트는 검색·LSP·새 터미널·탐색기·untitled·AI 인라인 편집이 진입점에서 동작하지 않았습니다. 기존 검사는 서버와 다른 형태의 입력을 넣거나 상태 함수를 직접 불러서 이를 잡지 못했습니다. 그리고 2026-12-04 이전 구현에도 화면 버그가 남아 있었습니다(사용자 보고 4건은 모두 그 이전 코드). 겉모습과 클릭은 기존 자동 검사가 보지 않습니다.
 
 ## 3. 완료 / 진행 중 / 미착수
@@ -47,28 +49,28 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ### 3.2 진행 중
 
-2026-12-14에 3차 lane 3개를 시작했습니다. 기준 커밋은 모두 `bd7c1390`, worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`, QA 문서 날짜는 `2026-12-14`입니다.
+2026-12-14에 lane 3개를 동시에 시작했습니다. 기준 커밋은 모두 `ca93f3c2`, worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`, QA 문서 날짜는 `2026-12-14`, 지시문은 `docs/utils/2026-12-13-native-fix-lanes/<lane>.json`, 작업자 지시문 전문은 `prompts/<lane>.md`입니다. 모두 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다.
 
-| lane | 묶음 | 지시문 | 작업자 지시문 전문 | 상태 |
-| --- | --- | --- | --- | --- |
-| `rw-fix-shell` | shell(13건과 넘어온 3건) → settings(5건) → 리뷰 → 수정 | `docs/utils/2026-12-13-native-fix-lanes/rw-fix-shell.json` | `prompts/rw-fix-shell.md` | 실행 중 |
-| `rw-fix-git` | git(12건과 넘어온 2건) → 리뷰 → 수정 | `rw-fix-git.json` | `prompts/rw-fix-git.md` | 실행 중 |
-| `rw-fix-preview-entry` | preview(9건) → entry(8건과 넘어온 1건) → 리뷰 → 수정 | `rw-fix-preview-entry.json` | `prompts/rw-fix-preview-entry.md` | 실행 중 |
-| `fix-desktop-flaky` | CI에서 흔들리는 앱 검사 7건의 원인 진단과 수정(8절 1번) | 작성 중 | — | 준비 중(네 번째 동시 lane) |
+| lane | 묶음(직렬) → 리뷰 → 수정 | 내용 |
+| --- | --- | --- |
+| `fix-desktop-flaky` | shell(4건) → editor(3건) | CI와 로컬 저우선순위 실행에서 흔들린 앱 검사 7건의 원인 진단과 수정(8절 1번). 실패 지점과 메시지는 지시문에 있고 CI 로그 원문은 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/ci-artifacts-1214/` |
+| `rw-removal` | client → server → prune-docs | native 원격 전체 삭제(`docs/acknowledge/2026-12-14-native-remote-removal.md`). 작업자는 참조를 걷어 내고 지울 파일 목록을 `unresolved`의 `delete: <경로>` 줄과 QA의 "메인이 지울 파일" 절로 돌려줍니다. 메인이 검수 때 `git rm`으로 지웁니다. worktree의 `native/taide-native-app/tests/fixtures/fonts/`에 메인이 넣어 둔 미추적 글꼴 2개와 라이선스 2개는 lane 커밋에 포함합니다 |
+| `fix-desktop-3` | logic(4건) → memory(1건) → visual(5건) | 데스크톱 쪽 남은 항목: `strip_code_fence` panic, 패널을 닫은 뒤의 바꾸기 알림, HTML 표 병합 탐색(preview-7), 파서 검사 범위(preview-4), 시작 직후 메모리 최대치, cap-2와 화면 후보 4건 |
 
-- 실행: Claude Code에서는 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js"})`입니다. `target/`은 git이 무시하므로 없으면 7절의 명령으로 다시 만듭니다. 실행 ID는 `docs/PROCESS.md`의 2026-12-14 줄에 적습니다. 끊기면 `resumeFromRunId`로 이어 가고, 다른 실행 환경에서는 `prompts/<lane>.md`의 끊긴 단계부터 실행합니다(worktree에 앞 단계의 미커밋 변경이 남아 있습니다).
-- 끝나면 `docs/GUIDE.md` 4.3·4.4절대로 검수 → lane 브랜치 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → 게이트 → 푸시 → 회수 순서입니다. `web-entry.rs`는 `rw-fix-git`과 `rw-fix-preview-entry`가 함께 고치므로 병합 때 충돌을 확인합니다.
+- 실행: Claude Code에서는 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js"})`입니다. `target/`은 git이 무시하므로 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-13-native-fix-lanes/<lane>.json docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js --prompts docs/utils/2026-12-13-native-fix-lanes/prompts/<lane>.md`로 다시 만듭니다. 실행 ID는 `docs/PROCESS.md`의 2026-12-14 줄에 있습니다. 끊기면 `resumeFromRunId`로 이어 가고, 다른 실행 환경에서는 `prompts/<lane>.md`의 끊긴 단계부터 실행합니다(worktree에 앞 단계의 미커밋 변경이 남아 있습니다).
+- 병합 순서: 세 lane을 모두 검수한 뒤 `rw-removal` → `fix-desktop-flaky` → `fix-desktop-3` 순서로 병합하고 게이트는 한 번 돌립니다. `rw-removal`을 병합할 때 지울 파일 목록을 `git rm`으로 지우고, 게이트 script는 그 lane이 고친 것(원격 단계 3개가 빠진 21단계)을 씁니다. 겹칠 수 있는 파일은 `settings-view.rs`(`rw-removal`의 원격 접속 항목과 `fix-desktop-3`의 언어 팝업·테마 행), `system_fonts.rs`·`ui-fonts.rs`(`rw-removal`의 검사 글꼴 경로와 `fix-desktop-3`의 적재 코드), 앱 lib의 실제 App 검사 파일(`rw-removal`의 원격 줄 삭제와 `fix-desktop-flaky`의 수정)입니다.
+- 병합 뒤 메인이 할 확인: CI `native` job 통과(31-B2), 앱을 격리 데이터로 띄워 창 캡처로 화면 항목 확인, `vmmap --summary`로 시작 직후 메모리 최대치 확인, `bun run lint`·`format:check`·`typecheck`·`test`(scripts와 yml이 바뀌므로), 기능표 상단 합계와 `docs/GUIDE.md`의 원격 관련 줄 갱신.
 
 ### 3.3 미착수 (순서는 8절)
 
 | 항목 | 내용 |
 | --- | --- |
-| 3차 lane 3개 | `rw-fix-shell`(셸·설정 18건과 넘어온 3건), `rw-fix-git`(12건과 넘어온 2건), `rw-fix-preview-entry`(미리보기·진입점 17건과 넘어온 1건). 배정과 결정은 `plan.json`에 있고 지시문은 기준 커밋을 넣어 생성만 하면 됩니다 |
-| 4차 lane | `rw-fix-closing`(remote-web과 browser-probe의 clippy·fmt를 게이트에 편입) |
-| 계획에 없는 나머지 | 2차 lane이 partial로 남긴 것과 새로 드러난 것. 8절 3번의 목록으로 새 lane 지시문을 써야 합니다 |
-| CI 실패 3건 | 재시도 없는 게이트의 첫 CI(run 49094642719)에서 앱 검사 3건 실패. 로컬 재현 방법 확보, 원인 미진단 |
-| 브라우저 자동 실기 | 수정이 들어간 원격 클라이언트를 실제 브라우저에서 확인. 접속 링크 발급은 사용자가 앱 설정 화면에서 해야 합니다 |
-| 그 밖의 예전 항목 | 31-B4 release 측정·판정, 31-B7 실제 앱 왕복, 배치 32·33, `lane/rw-preview`의 미병합 HWP 커밋. 내용은 이전 HANDOFF 3.3절 |
+| 원격 lane 잔재 정리 | 2026-12-04의 worktree 5개(`rw-editor`, `rw-explorer-search`, `rw-git`, `rw-preview`, `rw-terminal-agent`)와 브랜치. `lane/rw-preview`에 미병합 커밋 `0a16ae36`(원격 HWP 미리보기)과 미커밋 문서 변경 4개가 있어 지우기 전에 사용자 확인이 필요합니다 |
+| 데스크톱 화면 점검 | 앱을 띄워 주요 화면을 캡처하고 원본 스크린샷·원본 CSS와 비교(8절 6번) |
+| release 확인 | `release.yml` native job의 workflow_dispatch 실제 실행, 번들 재생성 뒤 `LSMinimumSystemVersion` 11.0 확인(8절 7번). `rw-removal`이 release.yml의 원격 단계를 지운 뒤에 합니다 |
+| 그 밖의 예전 항목 | 31-B4 release 측정·판정, 31-B7 실제 앱 왕복, 배치 32·33. 내용은 이전 HANDOFF 3.3절 |
+
+취소한 것(2026-12-14 원격 삭제 결정): 3차 lane 3개(`rw-fix-shell`, `rw-fix-git`, `rw-fix-preview-entry`), 4차 `rw-fix-closing`, 브라우저 자동 실기, 2차 lane이 남긴 원격 쪽 partial.
 
 ## 4. 이번 세션의 결정
 
@@ -84,6 +86,9 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 스크롤 지표 | scroll frame 지표를 프레임 작업 시간으로 바꾸고 기준 p95 16.7ms 유지 |
 | release | `release.yml`의 native 서명·공증 job을 태그 release에 그대로 둠 |
 | 중단 | 실행 중인 lane까지만 하고 멈춤, 다음 세션 프롬프트 작성 |
+| 재개(2026-12-14) | "시작해봐 subagent 사용금지 너는 orchestrator, workflow로 opus, sonnet을 적절하게 사용하여 구현". 원문과 그날의 선택형 답은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` |
+| CI 로그(2026-12-14) | 실패한 CI 3회의 `native-gate-logs` artifact 내려받기 허용 |
+| 원격 삭제(2026-12-14) | native 원격 전체 삭제. 범위와 적용은 `docs/acknowledge/2026-12-14-native-remote-removal.md` |
 
 ### 4.2 메인 채택 결정
 
@@ -110,6 +115,8 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - 응답 형식과 Git 규칙(Conventional Commits, AI 트레일러 금지, force push 금지, 게이트 통과 뒤 푸시, 문서만 바꾼 커밋은 게이트 없이 푸시)은 그대로입니다.
 
 ## 6. 미해결 질문 / 사용자 확인 필요 항목
+
+2026-12-14 갱신: 아래 1~5번은 원격 삭제 결정으로 해당 없습니다. 6번은 허용을 받아 내려받았습니다. 7번은 원격 미리보기 기능이라 재적용하지 않고, 남은 것은 2026-12-04의 원격 lane worktree 5개와 브랜치(미병합 커밋 `0a16ae36`과 미커밋 문서 변경 4개 포함)를 지워도 되는지의 확인입니다. 8~10번은 그대로 열려 있습니다.
 
 1. 브라우저 터미널의 동기화 출력(DEC 2026): wasm32에서 vte가 `std::time::Instant::now()`로 panic할 수 있습니다(소스 판독, 실행 미확인). 추천은 에뮬레이터가 wasm32에서만 `web_time::Instant`를 쓰게 하는 것이고 Cargo·lock 변경 허락이 필요합니다. 대안은 wasm32에서 동기화 버퍼링을 끄는 것입니다(`2026-12-13-native-lane-rw-fix-terminal-session.md` 9절).
 2. 브라우저 기본 동작(Ctrl+R·Ctrl+L·Ctrl+D)이 터미널 입력과 함께 일어납니다. 추천은 vendored eframe의 keydown에 앱 훅을 넣는 것이고 fork 수정 허락이 필요합니다(`-input.md` 9절).
@@ -143,6 +150,15 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ## 8. 다음 세션 TODO (우선순위 순)
 
+2026-12-14 갱신: 원격 삭제 결정으로 아래 2번(3차 lane), 4번, 5번과 3번 목록의 원격 항목은 하지 않습니다. 지금의 순서는 이렇습니다.
+
+1. 3.2절의 lane 3개(`fix-desktop-flaky`, `rw-removal`, `fix-desktop-3`)를 끝내고 검수 → 병합 → 게이트 → 푸시 → 회수(3.2절의 병합 순서와 확인 목록).
+2. CI `native` job 통과 확인(아래 1번의 남은 조건). 실패하면 실패한 검사를 같은 방법으로 진단하는 lane을 다시 돌립니다.
+3. 원격 lane 잔재(worktree 5개와 브랜치)를 지울지 사용자에게 확인하고 정리합니다.
+4. 아래 6번(데스크톱 화면 점검), 7번(release 확인), 9번(31-B4, 31-B7, 배치 32·33).
+
+아래는 2026-12-13에 쓴 목록입니다(1번, 3번의 데스크톱 항목, 6~9번이 유효).
+
 1. CI 실패 3건의 원인 진단과 수정(31-B2의 남은 조건).
     - 실패 검사: `git::editor_tests::실제_app_충돌_파일은_영역_배경과_lane을_그리고_해결_비교_대화상자로_정리한다`, `shell::ipc_sync_tests::실제_app은_앱_밖에서_닫힌_프로젝트의_문서와_탐색기_캐시를_비운다`, `startup_tests::actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane과_reveal을_소비한다`
     - 로컬 재현: `taskpolicy -b cargo test --manifest-path native/taide-native-app/Cargo.toml --lib --locked --offline --target-dir experiments/native-shell-spike/target --no-fail-fast -- --test-threads=4`. 2026-12-13에 1428 통과·2 실패(`application-startup-tests.rs:4412`에서 `(6, false)` 대 `(4, false)`, `editor-completion-consumer-tests.rs:431`에서 `.extra` 없음). 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/ci-repro-1213/slow-full-1.log`
@@ -150,7 +166,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
     - 세 번째 CI(run 49112956437, `bd7c1390`, 2026-12-13 22:03 시작)도 `native`의 `app 101`만 실패했습니다(나머지 23단계 0). 실패 검사 3건: `git::editor_tests::실제_app_충돌_파일은_…`(첫 CI와 같은 검사), `settings::settings_plugins_tests::실제_vsix_가져오기는_테마_저장_중복_복사본과_문법_3상태를_원본대로_처리한다`, `shell::shell_layout_tests::실제_app_슬롯과_pane_분할선_끌기는_runtime_크기에_저장되고_다른_pane_누름은_그_pane으로_포커스를_옮긴다`. 지금까지 드러난 검사는 7건입니다(CI 6건, 로컬 저우선순위 재현에서만 나온 `native_ai_inline은_선택후보만_열려도_…` 1건). CI 로그에는 검사 이름만 있고 panic 메시지는 `native-gate-logs` artifact에 있습니다.
     - 2026-12-14부터 이 항목은 lane `fix-desktop-flaky`로 진행합니다(3.2절).
     - 재시도를 되살리지 않습니다. 원인을 제품 결함과 검사 결함으로 나눠 고치고 `docs/bug/`에 기록한 뒤 CI `native` job 통과를 확인합니다.
-2. (2026-12-14 실행 중, 3.2절) 3차 lane 3개를 동시에 실행합니다: `rw-fix-shell`, `rw-fix-git`, `rw-fix-preview-entry`. 기준 커밋은 그때의 HEAD입니다. `docs/GUIDE.md` 4절 절차 그대로(worktree → 지시문 생성 → 기록 커밋 → 실행 → 검수 → 병합 → 게이트 → 푸시 → 회수). `web-entry.rs`는 `rw-fix-git`과 `rw-fix-preview-entry`가 함께 고치므로 병합 때 충돌을 확인합니다.
+2. (2026-12-14 취소, 원격 삭제 결정) 3차 lane 3개를 동시에 실행합니다: `rw-fix-shell`, `rw-fix-git`, `rw-fix-preview-entry`. 기준 커밋은 그때의 HEAD입니다. `docs/GUIDE.md` 4절 절차 그대로(worktree → 지시문 생성 → 기록 커밋 → 실행 → 검수 → 병합 → 게이트 → 푸시 → 회수). `web-entry.rs`는 `rw-fix-git`과 `rw-fix-preview-entry`가 함께 고치므로 병합 때 충돌을 확인합니다.
 3. 계획에 없는 나머지를 새 lane(예: `rw-fix-rest`, 지시문은 `fix-desktop-2.json`처럼 손으로 씀)으로 묶습니다. 근거는 각 QA 문서의 "남은 것"·"테스트 부채" 절입니다.
     - editor-core-5: 원격 view state 저장에 `firstPosition` 기준 위치가 없어 첫 표시 프레임이 데스크톱·Monaco의 스크롤 기준을 픽셀 값으로 바꿈(`-rw-fix-editor-core.md`)
     - editor-core-6: 접기 명령(`Intent::FoldDocument`)이 원격에서 동작하지 않음
