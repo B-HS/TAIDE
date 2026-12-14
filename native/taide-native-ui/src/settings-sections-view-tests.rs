@@ -1302,6 +1302,103 @@ fn ai_프롬프트_3행은_tooltip_연필로_지역화된_제목의_app_file을_
     );
 }
 
+#[test]
+fn ai_프롬프트_연필은_모델_목록이_도착한_프레임의_누름도_받는다() {
+    let arrivals = [
+        Ok(vec![AiModelInfo {
+            model_id: "m1".into(),
+            display_name: None,
+        }]),
+        Ok(Vec::new()),
+        Err(AppError::Internal("offline".into())),
+    ];
+    for result in arrivals {
+        let mut scene = Scene::new();
+        scene.tokens(tokens(true, false, false));
+        let (output, _) = scene.frame(Vec::new());
+        assert!(matches!(
+            scene.data().ai_models(AiProviderId::OllamaCloud),
+            Status::Pending
+        ));
+        let edit = traces(&output, "prompts.inlineEditTitle")[0].rect;
+        scene.answer(|query, generation| {
+            (query == Query::AiModels(AiProviderId::OllamaCloud)).then(|| Reply::AiModels {
+                provider: AiProviderId::OllamaCloud,
+                generation,
+                result: result.clone(),
+            })
+        });
+        let (output, _) = scene.frame(click(edit.center()));
+        assert_eq!(
+            output.open_app_file,
+            Some((
+                AppFileTarget::Prompt {
+                    id: PromptTemplateId::InlineEditDefault
+                },
+                scene.text("prompts.inlineEditTitle")
+            )),
+            "models={result:?}"
+        );
+    }
+}
+
+#[test]
+fn ai_토큰_입력은_저장_상태가_도착한_프레임의_누름도_받는다() {
+    const TEXT_INSET: f32 = 8.0;
+    const TYPED: &str = "typed";
+    let mut scene = Scene::new();
+    let (output, _) = scene.frame(Vec::new());
+    assert!(matches!(scene.data().ai_tokens(), Status::Pending));
+    let input = traces(&output, "settings.aiTokenPlaceholder")[0].rect;
+    scene.answer(|query, generation| {
+        (query == Query::AiTokens).then(|| Reply::AiTokens {
+            generation,
+            result: Ok(tokens(true, false, false)),
+        })
+    });
+    let (output, _) = scene.frame(click(input.left_center() + egui::vec2(TEXT_INSET, 0.0)));
+    assert_eq!(traces(&output, "settings.aiTokenClear").len(), 2);
+    scene.frame(vec![egui::Event::Text(TYPED.into())]);
+    assert_eq!(scene.state().ollama_cloud_token, TYPED);
+}
+
+#[test]
+fn 테마_만들기_버튼은_테마_목록이_도착한_프레임의_누름도_받는다() {
+    for is_listed in [true, false] {
+        let mut scene = Scene::new();
+        let state = AppState::new(AppPaths::new(scene.directory.clone()));
+        let themes = if is_listed {
+            taide_runtime::theme_actions::theme_list(&state)
+        } else {
+            Err(AppError::Internal("refused".into()))
+        };
+        let (output, _) = scene.frame(Vec::new());
+        let (create, pending_id) = {
+            let trace = traces(&output, "create-theme")[0];
+            (trace.rect, trace.id)
+        };
+        let request = output.load.expect("the first frame asks for the catalog");
+        assert!(scene.views.accept(
+            &request,
+            Ok(super::super::Catalog {
+                themes,
+                locales: taide_runtime::locale_actions::locale_list(&state),
+            })
+        ));
+        let (output, _) = scene.frame(click(create.center()));
+        assert_eq!(
+            traces(&output, "create-theme")[0].id,
+            pending_id,
+            "is_listed={is_listed}"
+        );
+        assert!(output.theme_error.is_none(), "{:?}", output.theme_error);
+        assert!(
+            scene.views.entries[&scene.owner].editor.is_some(),
+            "is_listed={is_listed}"
+        );
+    }
+}
+
 fn open_vsix(
     scene: &mut Scene,
     candidates: Vec<taide_model::vsix::VsixThemeCandidate>,
@@ -3299,4 +3396,452 @@ fn 설정_대화상자_5종은_같은_tab_순환_escape_닫기와_여는_컨트�
         "settings.syncDownloadNow",
         key(egui::Key::Escape),
     );
+}
+
+const ORIGINAL_CARD_CONTENT_GAP: f32 = 12.0;
+const ORIGINAL_CARD_PADDING_Y: f32 = 20.0;
+const ORIGINAL_CUSTOM_THEMES_TOP: f32 = 20.0;
+const LAYOUT_TOLERANCE: f32 = 0.01;
+const PROBE_HEIGHT: f32 = 10.0;
+
+#[test]
+fn 스위치_행은_원본_switch_field처럼_자기_높이만_차지해_다음_줄이_gap_3_아래에서_시작한다() {
+    let scene = Scene::new();
+    let context = egui::Context::default();
+    let label_key = super::super::Switch::SearchOnType.label();
+    let mut failures = Vec::new();
+    for (description, enabled) in [
+        (None, true),
+        (Some("settings.searchOnTypeDescription"), true),
+        (None, false),
+    ] {
+        let mut output = Output::default();
+        let mut probe = Rect::NOTHING;
+        let mut drawing = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, scene.screen)),
+                ..Default::default()
+            },
+            |ui| {
+                ui.spacing_mut().item_spacing.y = ORIGINAL_CARD_CONTENT_GAP;
+                let hints = description
+                    .map(|key| (scene.text(key), scene.appearance.muted))
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                super::super::switch_lines(
+                    ui,
+                    label_key,
+                    &scene.text(label_key),
+                    &hints,
+                    super::super::SwitchState {
+                        checked: false,
+                        enabled,
+                    },
+                    &scene.appearance,
+                    &mut output,
+                );
+                probe = ui
+                    .allocate_exact_size(
+                        egui::vec2(ui.available_width(), PROBE_HEIGHT),
+                        egui::Sense::hover(),
+                    )
+                    .0;
+            },
+        );
+        drawing.textures_delta.clear();
+        let row = traces(&output, label_key)[0].rect;
+        if (probe.top() - (row.bottom() + ORIGINAL_CARD_CONTENT_GAP)).abs() > LAYOUT_TOLERANCE {
+            failures.push(format!(
+                "description {description:?}, enabled {enabled}: row {row:?}, next line {probe:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 설정_section마다_스위치_행_다음_줄은_원본_card_content_gap_3_위치이고_마지막_스위치_아래는_카드_py_5와_테두리다()
+ {
+    let (mut scene, _) = catalog_scene(Vec::new());
+    scene.is_macos = true;
+    scene.frame(Vec::new());
+    let (_, drawing) = scene.frame(Vec::new());
+    let card = crate::ui_tokens::Tokens::resolve(&scene.context).card;
+    let cards = rect_shapes(&drawing)
+        .into_iter()
+        .filter(|rect| rect.fill == card)
+        .map(|rect| rect.rect)
+        .collect::<Vec<_>>();
+    let content = Rect::everything_right_of(super::super::TOC_WIDTH);
+    let nodes = drawing
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map(|update| {
+            update
+                .nodes
+                .iter()
+                .filter_map(|(_, node)| {
+                    let bounds = node.bounds()?;
+                    let rect = Rect::from_min_max(
+                        egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                        egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                    );
+                    content.contains_rect(rect).then(|| {
+                        (
+                            node.role(),
+                            node.label().unwrap_or_default().to_owned(),
+                            rect,
+                        )
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let follow_system = scene.text(super::super::Switch::FollowSystemTheme.label());
+    let separated = [
+        scene.text(super::super::Switch::ZenHideStatusBar.label()),
+        scene.text("settings.aiAutoTabToggle"),
+    ];
+    let mut checked = Vec::new();
+    let mut failures = Vec::new();
+    for (_, label, switch) in nodes
+        .iter()
+        .filter(|(role, ..)| *role == egui::accesskit::Role::Switch)
+    {
+        if separated.contains(label) {
+            continue;
+        }
+        let Some(frame) = cards.iter().find(|frame| frame.contains_rect(*switch)) else {
+            failures.push(format!("{label}: no card around {switch:?}"));
+            continue;
+        };
+        let below = nodes
+            .iter()
+            .filter(|(_, _, rect)| {
+                frame.contains_rect(*rect) && rect.top() >= switch.bottom() - LAYOUT_TOLERANCE
+            })
+            .collect::<Vec<_>>();
+        let Some(next) = below
+            .iter()
+            .map(|(_, _, rect)| rect.top())
+            .min_by(f32::total_cmp)
+        else {
+            let expected = switch.bottom() + ORIGINAL_CARD_PADDING_Y + ORIGINAL_BORDER_WIDTH;
+            if (frame.bottom() - expected).abs() > LAYOUT_TOLERANCE {
+                failures.push(format!(
+                    "{label}: last row {switch:?}, card bottom {} instead of {expected}",
+                    frame.bottom()
+                ));
+            }
+            checked.push(label.clone());
+            continue;
+        };
+        let is_row = below.iter().any(|(role, _, rect)| {
+            (rect.top() - next).abs() <= LAYOUT_TOLERANCE
+                && matches!(
+                    role,
+                    egui::accesskit::Role::Switch | egui::accesskit::Role::Button
+                )
+        });
+        if !is_row {
+            continue;
+        }
+        let gap = if *label == follow_system {
+            ORIGINAL_CUSTOM_THEMES_TOP
+        } else {
+            ORIGINAL_CARD_CONTENT_GAP
+        };
+        if (next - switch.bottom() - gap).abs() > LAYOUT_TOLERANCE {
+            failures.push(format!(
+                "{label}: row {switch:?}, next line at {next} instead of {}",
+                switch.bottom() + gap
+            ));
+        }
+        checked.push(label.clone());
+    }
+    for key in [
+        super::super::Switch::FollowSystemTheme.label(),
+        super::super::Switch::ShowSystemUsage.label(),
+        "settings.agentHooks",
+        super::super::Switch::NotifyError.label(),
+        "settings.editorDiffShowMoves",
+        "settings.terminalCursorBlink",
+    ] {
+        if !checked.contains(&scene.text(key)) {
+            failures.push(format!("{key} was not measured among {checked:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+fn icon_tints(drawing: &egui::FullOutput, texture: egui::TextureId) -> Vec<(Rect, Color32)> {
+    flat_shapes(drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect
+                    .brush
+                    .as_ref()
+                    .is_some_and(|brush| brush.fill_texture_id == texture) =>
+            {
+                Some((rect.rect, rect.fill))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+const ROW_PROBE_WIDTH: f32 = 600.0;
+
+#[test]
+fn 행_버튼은_egui_sizing_pass에서도_요청한_28px_높이를_재어_popup_첫_측정이_목록을_줄이지_않는다() {
+    let context = egui::Context::default();
+    let mut heights = Vec::new();
+    let mut drawing = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(SCREEN[0], SCREEN[1]),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            for is_sizing_pass in [false, true] {
+                let builder = if is_sizing_pass {
+                    egui::UiBuilder::new().sizing_pass()
+                } else {
+                    egui::UiBuilder::new()
+                };
+                let mut child = ui.new_child(builder);
+                let row = super::super::leading_row_button(
+                    &mut child,
+                    egui::vec2(ROW_PROBE_WIDTH, ORIGINAL_COMMAND_ITEM_HEIGHT),
+                    ORIGINAL_COMMAND_ITEM_PADDING_X,
+                    |_, _| {
+                        egui::Button::new("English")
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE)
+                    },
+                );
+                heights.push((is_sizing_pass, row.rect.height(), child.min_rect().height()));
+            }
+        },
+    );
+    drawing.textures_delta.clear();
+    assert!(
+        heights.iter().all(|(is_sizing_pass, row, allocated)| {
+            *allocated == ORIGINAL_COMMAND_ITEM_HEIGHT
+                && (*is_sizing_pass || *row == ORIGINAL_COMMAND_ITEM_HEIGHT)
+        }),
+        "(sizing pass, row height, allocated height): {heights:?}"
+    );
+}
+
+const PICKER_SETTLE_FRAMES: usize = 5;
+const ORIGINAL_LIST_PADDING: f32 = 4.0;
+const SYNTHETIC_FONTS: [(&str, bool); 3] = [
+    ("Synthetic Mono", true),
+    ("Synthetic Sans", false),
+    ("Synthetic Serif", false),
+];
+
+fn popover_frames(drawing: &egui::FullOutput, tokens: &crate::ui_tokens::Tokens) -> Vec<Rect> {
+    rect_shapes(drawing)
+        .into_iter()
+        .filter(|rect| rect.fill == tokens.popover && rect.stroke.color == tokens.popover_border)
+        .map(|rect| rect.rect)
+        .collect()
+}
+
+fn font_scene() -> Scene {
+    let mut scene = Scene::new();
+    let (output, _) = scene.frame(Vec::new());
+    for request in output.resources {
+        if request.kind() == crate::settings_resources::Kind::Fonts {
+            assert!(
+                scene
+                    .views
+                    .accept_resource(crate::settings_resources::Reply::Fonts {
+                        request,
+                        result: Ok(SYNTHETIC_FONTS
+                            .iter()
+                            .map(|(name, monospaced)| taide_model::font::FontFamily {
+                                name: (*name).into(),
+                                monospaced: *monospaced,
+                            })
+                            .collect()),
+                    })
+            );
+        }
+    }
+    scene
+}
+
+const ORIGINAL_FONT_PICKER_GAP: f32 = 8.0;
+
+#[test]
+fn 글꼴_행의_고정폭_필터_스위치는_원본_font_picker_gap_2처럼_자기_높이만_차지해_picker를_8px_아래에_둔다()
+ {
+    let mut scene = font_scene();
+    let (output, _) = scene.frame(Vec::new());
+    let mut failures = Vec::new();
+    for (filter, trigger) in [
+        ("editor-monospace-filter", "settings.editorFontFamily"),
+        ("terminal-monospace-filter", "settings.terminalFontFamily"),
+    ] {
+        let filter = traces(&output, filter)[0].rect;
+        let trigger = traces(&output, trigger)[0].rect;
+        if (trigger.top() - filter.bottom() - ORIGINAL_FONT_PICKER_GAP).abs() > LAYOUT_TOLERANCE {
+            failures.push(format!("filter {filter:?}, picker {trigger:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 글꼴과_선택_picker는_원본_command_list처럼_목록_전체를_popover_틀_안에_잘림_없이_그린다() {
+    let mut scene = font_scene();
+    let tokens = scene.appearance.tokens;
+    let mut failures = Vec::new();
+    let monospaced = SYNTHETIC_FONTS
+        .iter()
+        .filter(|(_, monospaced)| *monospaced)
+        .count();
+    for (label_key, options) in [
+        ("settings.editorFontFamily", monospaced + 1),
+        ("settings.editorCursorStyle", 0),
+    ] {
+        let (output, _) = scene.frame(Vec::new());
+        let trigger = traces(&output, label_key)[0].rect;
+        scene.frame(click(trigger.center()));
+        let (output, drawing) =
+            (0..PICKER_SETTLE_FRAMES).fold(scene.frame(Vec::new()), |_, _| scene.frame(Vec::new()));
+        let rows = traces(&output, "picker-option")
+            .into_iter()
+            .map(|trace| trace.rect)
+            .collect::<Vec<_>>();
+        let frames = popover_frames(&drawing, &tokens);
+        let [frame] = frames.as_slice() else {
+            failures.push(format!("{label_key}: popover frames {frames:?}"));
+            continue;
+        };
+        if rows.is_empty() || (options > 0 && rows.len() != options) {
+            failures.push(format!("{label_key}: rows {rows:?}"));
+            continue;
+        }
+        let inside = frame.shrink(ORIGINAL_BORDER_WIDTH);
+        if let Some(row) = rows.iter().find(|row| !inside.contains_rect(**row)) {
+            failures.push(format!("{label_key}: row {row:?} clipped by {frame:?}"));
+        }
+        let last = rows.iter().map(|row| row.bottom()).fold(f32::MIN, f32::max);
+        let below = frame.bottom() - last;
+        if (below - ORIGINAL_LIST_PADDING - ORIGINAL_BORDER_WIDTH).abs() > LAYOUT_TOLERANCE {
+            failures.push(format!(
+                "{label_key}: {below} below the last row {last} in {frame:?}"
+            ));
+        }
+        scene.frame(key(egui::Key::Escape));
+        scene.exited();
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const BELOW_TRIGGER_ROOM: f32 = 40.0;
+const AREA_PIXEL_ROUNDING: f32 = 0.5;
+
+#[test]
+fn 언어_팝업은_창_아래끝_근처에서_원본_radix_flip처럼_트리거_위로_열려_목록이_창_안에_다_보인다() {
+    let (mut scene, locales) = catalog_scene(Vec::new());
+    let (output, _) = scene.frame(Vec::new());
+    scene.screen.y = traces(&output, "language")[0].rect.bottom() + BELOW_TRIGGER_ROOM;
+    let (output, _) = scene.frame(Vec::new());
+    let trigger = traces(&output, "language")[0].rect;
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, scene.screen);
+    assert!(screen.contains_rect(trigger), "{trigger:?} in {screen:?}");
+    let tokens = scene.appearance.tokens;
+    scene.frame(click(trigger.center()));
+    let drawing = scene.exited();
+    let frames = popover_frames(&drawing, &tokens);
+    let [frame] = frames.as_slice() else {
+        panic!("one popover frame: {frames:?}")
+    };
+    let mut failures = Vec::new();
+    if !screen.contains_rect(*frame) {
+        failures.push(format!("popover {frame:?} leaves the window {screen:?}"));
+    }
+    if (frame.bottom() - (trigger.top() - ORIGINAL_POPOVER_SIDE_OFFSET)).abs() > AREA_PIXEL_ROUNDING
+    {
+        failures.push(format!(
+            "popover {frame:?} is not flipped above the trigger {trigger:?}"
+        ));
+    }
+    let inside = frame.shrink(ORIGINAL_BORDER_WIDTH);
+    for name in std::iter::once(scene.text("settings.systemLanguage")).chain(locales) {
+        if !node_rects(&drawing, &name)
+            .iter()
+            .any(|row| inside.contains_rect(*row))
+        {
+            failures.push(format!("{name} is not inside {frame:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 테마_복제와_편집_아이콘은_원본_icon_button처럼_쉴때_sidebar_icon_default이고_hover한_버튼만_app_foreground다()
+ {
+    let themes = vec![taide_model::theme::ThemeSummary {
+        id: "synthetic-custom-hover".into(),
+        name: "Short".into(),
+        theme_type: taide_model::theme::ThemeType::Dark,
+        builtin: false,
+    }];
+    let (mut scene, _) = catalog_scene(themes);
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let (muted, foreground) = (scene.appearance.muted, scene.appearance.foreground);
+    let create = traces(&output, "create-theme")[0].rect;
+    let card = crate::ui_tokens::Tokens::resolve(&scene.context).card;
+    let appearance_card = rect_shapes(&drawing)
+        .into_iter()
+        .find(|rect| rect.fill == card && rect.rect.contains_rect(create))
+        .expect("the appearance card")
+        .rect;
+    let textures = {
+        let icons = scene.views.icons.as_ref().expect("prepared icons");
+        [crate::icons::Icon::Copy, crate::icons::Icon::Pencil]
+            .map(|icon| icons.texture_id(icon).expect("prepared icon texture"))
+    };
+    let tints = |drawing: &egui::FullOutput| {
+        textures
+            .iter()
+            .flat_map(|texture| icon_tints(drawing, *texture))
+            .filter(|(rect, _)| appearance_card.contains_rect(*rect))
+            .collect::<Vec<_>>()
+    };
+    let resting = tints(&drawing);
+    assert_eq!(
+        resting.len(),
+        3,
+        "theme picker copy, custom list copy and edit: {resting:?}"
+    );
+    let mut failures = resting
+        .iter()
+        .filter(|(_, tint)| *tint != muted)
+        .map(|(rect, tint)| format!("resting {rect:?} is {tint:?}, not {muted:?}"))
+        .collect::<Vec<_>>();
+    for (hovered, _) in &resting {
+        scene.frame(vec![egui::Event::PointerMoved(hovered.center())]);
+        let (_, drawing) = scene.frame(Vec::new());
+        for (rect, tint) in tints(&drawing) {
+            let expected = if rect == *hovered { foreground } else { muted };
+            if tint != expected {
+                failures.push(format!(
+                    "hovering {hovered:?}: {rect:?} is {tint:?}, not {expected:?}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

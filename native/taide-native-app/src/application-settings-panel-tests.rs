@@ -670,6 +670,36 @@ fn 실제_편집기_저장_동작_스위치_7종은_원본_순서와_설명으�
     toggle_rows(&mut scene, &SAVE_SWITCHES);
 }
 
+const ORIGINAL_CARD_CONTENT_GAP: f32 = 12.0;
+const ROW_GAP_TOLERANCE: f32 = 0.01;
+
+#[test]
+fn 실제_편집기_저장_스위치_행은_원본_card_content_gap_3처럼_서로_12px_간격으로_쌓인다() {
+    let mut scene = launch();
+    let labels = SAVE_SWITCHES
+        .iter()
+        .map(|row| scene.text(row.label))
+        .collect::<Vec<_>>();
+    let output = settled(&mut scene, "save switches", |_, output| {
+        labels
+            .iter()
+            .all(|label| access(output, Role::Switch, label).len() == 1)
+    });
+    let rows = labels
+        .iter()
+        .map(|label| access(&output, Role::Switch, label)[0].0)
+        .collect::<Vec<_>>();
+    let gaps = rows
+        .windows(2)
+        .map(|pair| pair[1].top() - pair[0].bottom())
+        .collect::<Vec<_>>();
+    assert!(
+        gaps.iter()
+            .all(|gap| (gap - ORIGINAL_CARD_CONTENT_GAP).abs() <= ROW_GAP_TOLERANCE),
+        "rows {rows:?}, gaps {gaps:?}"
+    );
+}
+
 #[test]
 fn 실제_편집기_자동저장_지연은_힌트와_함께_입력해_저장되고_그_지연으로_편집한_파일을_자동_저장한다()
 {

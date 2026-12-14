@@ -1,13 +1,16 @@
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use resvg::usvg::fontdb::Database;
 use taide_agent::service::HookEmitter;
 use taide_infra::perf::PerfRegistry;
 use taide_model::agent::CliInstallStatus;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
+use taide_model::font::FontFamily;
 use taide_model::lsp::{LspServerDetection, LspServerId};
 use taide_runtime::agent_host::{self, AdminPrompt, CliCommandOutcome};
 use taide_runtime::sync_actions::SyncGistPort;
@@ -28,6 +31,21 @@ const CLI_UNINSTALL_UNSUPPORTED: &str =
 pub type DetectLspServers = Arc<dyn Fn(&Path) -> Vec<LspServerDetection> + Send + Sync>;
 
 pub type ListFontFamilies = Arc<dyn Fn() -> Vec<taide_model::font::FontFamily> + Send + Sync>;
+
+/// Lists font families by the rule of `taide_font::service::list_families`, from the system font
+/// database the app already built at startup instead of reading every font file again.
+pub(crate) fn font_families(database: &Database) -> Vec<FontFamily> {
+    let mut families = BTreeMap::<String, bool>::new();
+    for face in database.faces() {
+        for (name, _) in &face.families {
+            *families.entry(name.clone()).or_default() |= face.monospaced;
+        }
+    }
+    families
+        .into_iter()
+        .map(|(name, monospaced)| FontFamily { name, monospaced })
+        .collect()
+}
 
 pub type GistFuture<'a, T> = Pin<Box<dyn Future<Output = AppResult<T>> + Send + 'a>>;
 
@@ -258,7 +276,7 @@ impl Default for Ports {
             }),
             pick_file: Arc::new(crate::file_dialogs::open),
             gist: Gist(Arc::new(SyncGistHttpPort::default())),
-            font_families: Arc::new(taide_font::service::list_families),
+            font_families: Arc::new(|| font_families(&crate::system_fonts::database())),
         }
     }
 }

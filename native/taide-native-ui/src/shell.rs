@@ -55,7 +55,7 @@ const TITLE_BRANCH_ICON_SIZE: f32 = 12.0;
 const TITLE_BRANCH_ICON_GAP: f32 = 4.0;
 const TITLE_BRANCH_MAX_WIDTH: f32 = 96.0;
 const ICON_SIZE: f32 = 16.0;
-const ICON_INSET: f32 = 4.0;
+const SLOT_CLOSE_ICON_SIZE: f32 = 12.0;
 const RAIL_BUTTON_SIZE: f32 = 40.0;
 const PADDING: f32 = 8.0;
 const WELCOME_WIDTH: f32 = 384.0;
@@ -3500,14 +3500,11 @@ fn icon_button(ui: &mut Ui, label: &str, hover_fill: Color32) -> egui::Response 
 
 fn close_button(ui: &mut Ui, label: &str, color: Color32, hover_fill: Color32) -> egui::Response {
     let response = icon_button(ui, label, hover_fill);
-    let rect = response.rect.shrink(ICON_INSET);
-    ui.painter().line_segment(
-        [rect.left_top(), rect.right_bottom()],
-        Stroke::new(BORDER_WIDTH, color),
-    );
-    ui.painter().line_segment(
-        [rect.right_top(), rect.left_bottom()],
-        Stroke::new(BORDER_WIDTH, color),
+    crate::lucide_icons::paint(
+        ui.painter(),
+        Rect::from_center_size(response.rect.center(), Vec2::splat(SLOT_CLOSE_ICON_SIZE)),
+        Lucide::X,
+        color,
     );
     response
 }

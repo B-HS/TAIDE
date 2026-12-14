@@ -56,6 +56,7 @@
 - 실제 남은 구현 작업은 4행입니다. 이 문서는 4행을 3장에서 같은 형식으로 다룹니다.
 - explorer-search-7, 22, 23은 complete입니다(`2026-11-03-native-git-lane-merge.md` 3절 (a)).
 - 갱신(2026-12-03): 재감사 31-B1이 explorer-search-2·3·9·42를 검사 근거 부족으로 partial로 내렸고 audit-misc lane이 검사를 추가해 complete로 되돌렸습니다. 3은 트리 page 수신 전 spinner 대신 원본처럼 header·툴바와 빈 트리를 그리도록 고쳤습니다(`domains/explorer_search.rs` `AppSurfaces::explorer`). 35는 비고만 정정했습니다. 근거 `docs/quality-assurance/2026-12-03-native-lane-audit-misc-explorer-preview.md`.
+- 갱신(2026-12-14, fix-desktop-5 visual): explorer-search-2에 남아 있던 보기 전환 줄 아래 3px 틈(`UI/symbol-sidebar.rs` `Sidebar::switch`의 egui 기본 item spacing)과 경계 중심 하단선을 고쳤습니다. Files 머리·Search·Git·Outline 본문이 원본 `explorer-panel.tsx` 176-261처럼 전환 줄 바로 아래에서 시작합니다(UI·실제 App 검사). `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-5-visual.md`.
 
 | ID | 기능 | 남은 것(실제 코드로 재확인) | 막는 요소 |
 | --- | --- | --- | --- |

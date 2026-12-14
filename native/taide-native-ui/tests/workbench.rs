@@ -10013,6 +10013,70 @@ fn 슬롯_헤더_닫기_버튼은_원본처럼_평소에_배경이_없고_hover�
     }
 }
 
+const ORIGINAL_SLOT_CLOSE_ICON_PX: f32 = 12.0;
+
+#[test]
+fn 슬롯_헤더_닫기_글리프는_원본_lucide_x_size_3처럼_16px_버튼_가운데의_12px_lucide_x이고_직접_그린_선이_없다()
+ {
+    let snapshot = fixture();
+    let shell = shell(WindowScope::Main);
+    let context = themed_context();
+    let mut time = 0.0;
+    let mut step = |events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        frame(&context, &shell, &snapshot, time, events).1
+    };
+    step(Vec::new());
+    let output = step(Vec::new());
+    let closes = node_rects(&output, "shellSlot.close");
+    assert_eq!(closes.len(), 2, "{closes:?}");
+    let texture = lucide_icons::texture(&context, Lucide::X, ORIGINAL_SLOT_CLOSE_ICON_PX)
+        .expect("lucide raster");
+    let mut failures = Vec::new();
+    for close in &closes {
+        let glyphs = flat_shapes(&output)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id == texture => Some((
+                    mesh.calc_bounds(),
+                    mesh.vertices.first().map(|vertex| vertex.color),
+                )),
+                _ => None,
+            })
+            .filter(|(rect, _)| close.contains_rect(*rect))
+            .collect::<Vec<_>>();
+        let expected = Rect::from_center_size(
+            close.center(),
+            egui::Vec2::splat(ORIGINAL_SLOT_CLOSE_ICON_PX),
+        );
+        match glyphs.as_slice() {
+            [(rect, tint)]
+                if (rect.min - expected.min).abs().max_elem() <= PIXEL_SNAP_TOLERANCE
+                    && rect.size() == expected.size()
+                    && *tint == Some(shell.colors.foreground) => {}
+            _ => failures.push(format!(
+                "close {close:?}: lucide X glyphs {glyphs:?}, expected {expected:?} in {:?}",
+                shell.colors.foreground
+            )),
+        }
+        let strokes = flat_shapes(&output)
+            .into_iter()
+            .filter(|shape| match shape {
+                egui::Shape::LineSegment { points, .. } => {
+                    points.iter().all(|point| close.contains(*point))
+                }
+                _ => false,
+            })
+            .count();
+        if strokes > 0 {
+            failures.push(format!(
+                "close {close:?}: {strokes} hand-drawn line segments"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 fn clipped_flat_shapes(output: &egui::FullOutput) -> Vec<(Rect, &egui::Shape)> {
     output
         .shapes

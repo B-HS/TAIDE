@@ -653,22 +653,41 @@ fn card(ui: &mut Ui, title: &str, appearance: &Appearance, contents: impl FnOnce
         });
 }
 
+/// An icon `IconButton` tinted `color` at rest and `hover_color` under the pointer, like the
+/// theme rows' `text-app-sidebar-icon-default hover:text-app-foreground`.
 pub fn icon_button(
     ui: &mut Ui,
     icons: &Icons,
     icon: Icon,
-    color: Color32,
+    (color, hover_color): (Color32, Color32),
     label: &str,
     disabled: bool,
     tooltips: &mut Vec<crate::tooltip_trigger::Trigger>,
 ) -> Response {
     let (response, trigger) = crate::tooltip_trigger::wrap_button(ui, label, disabled, |ui| {
-        ui.add_enabled(
+        let response = ui.add_enabled(
             !disabled,
-            egui::Button::opt_image_and_text(icons.image(icon, color), None)
+            egui::Button::opt_image_and_text(None, None)
                 .frame(false)
                 .min_size(egui::Vec2::splat(ICON_BUTTON_SIZE)),
-        )
+        );
+        let tint = if response.hovered() {
+            hover_color
+        } else {
+            color
+        };
+        if let Some(image) = icons.image(icon, tint) {
+            let builder = if disabled {
+                egui::UiBuilder::new().disabled()
+            } else {
+                egui::UiBuilder::new()
+            };
+            image.paint_at(
+                &ui.new_child(builder),
+                Rect::from_center_size(response.rect.center(), egui::Vec2::splat(icon.size())),
+            );
+        }
+        response
     });
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
@@ -739,7 +758,7 @@ fn color_row(
                             ui,
                             icons,
                             Icon::ThemeReset,
-                            appearance.muted,
+                            (appearance.muted, appearance.foreground),
                             &message(locale, "themeEditor.resetToken", &[]),
                             false,
                             &mut output.tooltips,
@@ -892,7 +911,7 @@ fn syntax_row(
                             ui,
                             icons,
                             Icon::ThemeReset,
-                            appearance.muted,
+                            (appearance.muted, appearance.foreground),
                             &message(locale, "themeEditor.resetToken", &[]),
                             false,
                             &mut output.tooltips,
