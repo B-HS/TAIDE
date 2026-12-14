@@ -592,68 +592,12 @@ fn 실제_ide_파일_열기와_닫힘은_본문의_최신_위치를_저장한다
 
 #[test]
 fn 실제_host_프로젝트_열기는_최신_위치를_저장한다() {
-    use std::path::Path;
-    use taide_model::ids::ShellSlotId;
-    use taide_model::layout::SplitDir;
-    use taide_model::project::{Project, ProjectRef, ShellSlotTree};
-
-    let second = ProjectId::new();
-    let second_slot = ShellSlotId::new();
-    let mut fixture = fixture_with_view_state_and_setup(
+    let mut fixture = fixture_with_view_state(
         "--native-inlay-hints",
         false,
         |_, _, _| true,
         None,
         IDE_TEXT,
-        |application, _, project, _| {
-            let first_root = application.services.state.projects.read()[project]
-                .root
-                .clone();
-            let second_root = Path::new(&first_root)
-                .parent()
-                .unwrap()
-                .join("second-project");
-            std::fs::create_dir_all(&second_root).unwrap();
-            let second_root = second_root.to_str().unwrap().to_owned();
-            application.services.state.projects.write().insert(
-                second.clone(),
-                Project {
-                    id: second.clone(),
-                    root: second_root.clone(),
-                    name: "second".into(),
-                    capabilities: Vec::new(),
-                    root_missing: false,
-                    last_opened_at: 0.0,
-                    display: Default::default(),
-                },
-            );
-            application
-                .services
-                .state
-                .layouts
-                .write()
-                .insert(second.clone(), taide_layout::service::default_layout());
-            let mut session = application.services.state.session.write();
-            session.projects.push(ProjectRef {
-                id: second.clone(),
-                root: second_root,
-                name: "second".into(),
-                display: Default::default(),
-                root_missing: false,
-            });
-            let first_slot = session.shell_slots.take().unwrap();
-            session.shell_slots = Some(ShellSlotTree::Split {
-                dir: SplitDir::Horizontal,
-                children: vec![
-                    first_slot,
-                    ShellSlotTree::Leaf {
-                        slot_id: second_slot.clone(),
-                        project_id: second.clone(),
-                    },
-                ],
-                sizes: vec![1.0, 1.0],
-            });
-        },
     );
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
@@ -739,6 +683,232 @@ fn 실제_host_프로젝트_열기는_최신_위치를_저장한다() {
     let current = application.store.documents().snapshot(document).unwrap();
     assert_eq!(current.rope.to_string(), IDE_TEXT);
     assert!(!current.dirty);
+    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), IDE_TEXT);
+}
+
+fn error_toasts(application: &NativeApplication) -> usize {
+    application
+        .toasts
+        .inspection()
+        .iter()
+        .filter(|toast| toast.kind == taide_native_ui::toast::Kind::Error)
+        .count()
+}
+
+fn is_project_detached(application: &NativeApplication, project: &ProjectId) -> bool {
+    !application
+        .services
+        .state
+        .projects
+        .read()
+        .contains_key(project)
+        && !application
+            .services
+            .state
+            .layouts
+            .read()
+            .contains_key(project)
+}
+
+#[test]
+fn 실제_host_프로젝트_닫힘은_위치_디스크_저장_오류에서_본문을_보존하고_재시도한다() {
+    let mut fixture = fixture_with_view_state(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        None,
+        IDE_TEXT,
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = body_view(application, &fixture.path, &fixture.tab);
+    let selection = SelectionSet {
+        primary: 0,
+        selections: vec![Selection {
+            anchor: ANCHOR_BYTE,
+            head: SHIFT_HEAD_BYTE,
+        }],
+    };
+    application
+        .store
+        .set_view_state(
+            view,
+            selection.clone(),
+            ScrollPosition::default(),
+            Vec::new(),
+        )
+        .unwrap();
+    let target = application
+        .services
+        .state
+        .paths
+        .layout_file(&fixture.project);
+    if target.exists() {
+        std::fs::remove_file(&target).unwrap();
+    }
+    std::fs::create_dir_all(&target).unwrap();
+    let failures = error_toasts(application);
+    assert!(application.submit(HostCommand::Shell(
+        crate::domains::shell::Command::CloseProject(fixture.project.clone())
+    )));
+    wait(
+        application,
+        context,
+        "project close disk failure",
+        |application| error_toasts(application) > failures,
+    );
+    assert!(
+        application
+            .services
+            .state
+            .projects
+            .read()
+            .contains_key(&fixture.project)
+    );
+    assert!(
+        application
+            .services
+            .state
+            .layouts
+            .read()
+            .contains_key(&fixture.project)
+    );
+    assert!(
+        application
+            .services
+            .state
+            .dirty_layouts
+            .read()
+            .contains(&fixture.project)
+    );
+    let current = application.store.views().get(view).unwrap();
+    assert_eq!(current.selection, selection);
+    assert_eq!(
+        application
+            .store
+            .documents()
+            .snapshot(current.document)
+            .unwrap()
+            .rope
+            .to_string(),
+        IDE_TEXT
+    );
+    std::fs::remove_dir(&target).unwrap();
+    assert!(application.submit(HostCommand::Shell(
+        crate::domains::shell::Command::CloseProject(fixture.project.clone())
+    )));
+    wait(application, context, "project close retry", |application| {
+        is_project_detached(application, &fixture.project)
+    });
+    let layout =
+        taide_layout::service::load_layout(&application.services.state.paths, &fixture.project);
+    let tab = crate::tabs::tabs_in(&layout.root)
+        .into_iter()
+        .find(|tab| tab.id == fixture.tab)
+        .unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(tab.view_state.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        saved["cursorState"][0]["position"],
+        serde_json::json!({"lineNumber": STORED_LINE, "column": SHIFT_HEAD_COLUMN})
+    );
+    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), IDE_TEXT);
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_host_프로젝트_닫힘은_분리_전에_다른_본문의_최신_위치를_디스크에_저장한다() {
+    let mut fixture = fixture_with_view_state(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        None,
+        IDE_TEXT,
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = body_view(application, &fixture.path, &fixture.tab);
+    let pane = application
+        .store
+        .views()
+        .get(view)
+        .unwrap()
+        .key
+        .pane
+        .clone();
+    assert!(application.submit(HostCommand::Editor(
+        crate::domains::editor::Command::OpenFileTab {
+            project: fixture.project.clone(),
+            pane: Some(pane),
+            path: fixture.peek_path.clone(),
+            preview: false
+        }
+    )));
+    wait(application, context, "peer tab", |application| {
+        let snapshot = application.controller.snapshot();
+        let PaneNode::Leaf { tabs, active, .. } = &snapshot.layouts[&fixture.project].root else {
+            return false;
+        };
+        tabs.iter().any(|tab| {
+            matches!(&tab.kind, TabKind::File { path } if path == &fixture.peek_path)
+                && active.as_ref() == Some(&tab.id)
+        })
+    });
+    let peer =
+        crate::tabs::tabs_in(&application.controller.snapshot().layouts[&fixture.project].root)
+            .into_iter()
+            .find(|tab| matches!(&tab.kind, TabKind::File { path } if path == &fixture.peek_path))
+            .unwrap()
+            .id
+            .clone();
+    wait(application, context, "peer view", |application| {
+        application
+            .files
+            .get(&fixture.peek_path)
+            .is_some_and(|file| {
+                application
+                    .store
+                    .views()
+                    .for_document(file.id)
+                    .any(|view| view.key.tab == peer)
+            })
+    });
+    let peer_view = body_view(application, &fixture.peek_path, &peer);
+    application
+        .store
+        .set_view_state(
+            peer_view,
+            SelectionSet {
+                primary: 0,
+                selections: vec![Selection { anchor: 1, head: 1 }],
+            },
+            ScrollPosition::default(),
+            Vec::new(),
+        )
+        .unwrap();
+    assert!(application.submit(HostCommand::Shell(
+        crate::domains::shell::Command::CloseProject(fixture.project.clone())
+    )));
+    wait(application, context, "project close", |application| {
+        is_project_detached(application, &fixture.project)
+    });
+    let persisted =
+        taide_layout::service::load_layout(&application.services.state.paths, &fixture.project);
+    let peer = crate::tabs::tabs_in(&persisted.root)
+        .into_iter()
+        .find(|tab| tab.id == peer)
+        .unwrap();
+    let saved: serde_json::Value = serde_json::from_str(
+        peer.view_state
+            .as_deref()
+            .expect("project close must flush the latest peer position before detach"),
+    )
+    .unwrap();
+    assert_eq!(
+        saved["cursorState"][0]["position"],
+        serde_json::json!({ "lineNumber": 1, "column": 2 })
+    );
     assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), IDE_TEXT);
 }
 

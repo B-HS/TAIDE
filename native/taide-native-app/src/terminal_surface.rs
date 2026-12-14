@@ -9109,6 +9109,63 @@ mod tests {
     }
 
     #[test]
+    fn 넓은_문자_오른쪽_spacer_배경을_글자보다_먼저_그린다() {
+        let appearance = appearance();
+        let mut core = TerminalCore::new(
+            Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            Default::default(),
+        )
+        .unwrap();
+        core.advance("한".as_bytes()).unwrap();
+        let mut view = View::default();
+        let mut grid = Rect::NOTHING;
+        let context = egui::Context::default();
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(SCREEN[0], SCREEN[1]),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                grid = ui.available_rect_before_wrap();
+                paint(
+                    ui,
+                    grid,
+                    vec2(CELL[0], CELL[1]),
+                    &core,
+                    &mut view,
+                    &appearance,
+                    false,
+                )
+                .unwrap();
+            },
+        );
+        output.textures_delta.clear();
+        let glyph = output
+            .shapes
+            .iter()
+            .position(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == "한")
+            })
+            .expect("wide glyph");
+        let spacer = Rect::from_min_size(grid.min + vec2(CELL[0], 0.0), vec2(CELL[0], CELL[1]));
+        let spacer_background = output
+            .shapes
+            .iter()
+            .position(
+                |shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect == spacer),
+            )
+            .expect("spacer background");
+        assert!(spacer_background < glyph);
+    }
+
+    #[test]
     fn 종료_화면_문구는_로컬라이즈된_실패와_종료_문구만_사용한다() {
         let locale = ResolvedLocale {
             id: "en".into(),

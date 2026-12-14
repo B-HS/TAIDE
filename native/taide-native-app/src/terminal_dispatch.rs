@@ -22,27 +22,6 @@ pub struct EffectPorts {
     pub stream: EffectSink<ScanEvent>,
 }
 
-pub struct ObservePorts {
-    pub command_colors: taide_native_terminal::CommandColors,
-    pub updated: Arc<dyn Fn() + Send + Sync>,
-    pub event: EffectSink<TerminalEvent>,
-    pub stream: EffectSink<ScanEvent>,
-}
-
-pub(crate) enum SessionPorts {
-    Native(EffectPorts),
-    Renderer(ObservePorts),
-}
-
-impl SessionPorts {
-    pub(crate) fn command_colors(&self) -> taide_native_terminal::CommandColors {
-        match self {
-            Self::Native(ports) => ports.command_colors,
-            Self::Renderer(ports) => ports.command_colors,
-        }
-    }
-}
-
 struct ConsumptionPorts<'ports> {
     queries: Option<&'ports EffectPorts>,
     updated: &'ports Arc<dyn Fn() + Send + Sync>,
@@ -100,47 +79,6 @@ impl Dispatcher {
             },
         )
         .await
-    }
-
-    pub async fn consume_observed(
-        &mut self,
-        delivery: &Delivery,
-        services: &AppServices,
-        writer: &Writer,
-        ports: &ObservePorts,
-    ) -> AppResult<()> {
-        self.consume_ports(
-            delivery,
-            services,
-            writer,
-            ConsumptionPorts {
-                queries: None,
-                updated: &ports.updated,
-                event: &ports.event,
-                stream: &ports.stream,
-            },
-        )
-        .await
-    }
-
-    pub(crate) async fn consume_display(
-        &mut self,
-        delivery: &Delivery,
-        services: &AppServices,
-        writer: &Writer,
-        ports: &SessionPorts,
-        can_reply: bool,
-    ) -> AppResult<()> {
-        match ports {
-            SessionPorts::Native(ports) => {
-                self.consume_with_reply_policy(delivery, services, writer, ports, can_reply)
-                    .await
-            }
-            SessionPorts::Renderer(ports) => {
-                self.consume_observed(delivery, services, writer, ports)
-                    .await
-            }
-        }
     }
 
     async fn consume_ports(

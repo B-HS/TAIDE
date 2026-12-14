@@ -26,7 +26,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
 use crate::{
-    terminal_dispatch::{Dispatcher, EffectPorts, ObservePorts, SessionPorts},
+    terminal_dispatch::{Dispatcher, EffectPorts},
     terminal_frames,
     terminal_writer::{self, Writer},
 };
@@ -715,50 +715,6 @@ impl Hub {
         E: Future<Output = Vec<(String, String)>>,
         D: FnOnce(),
     {
-        self.spawn_display_with_initial_sink(
-            opts,
-            history,
-            extra_env,
-            SessionPorts::Native(ports),
-            discard_initial_sink,
-        )
-        .await
-    }
-
-    pub async fn spawn_observed_with_initial_sink<E, D>(
-        &self,
-        opts: PtySpawnOptions,
-        history: usize,
-        extra_env: E,
-        ports: ObservePorts,
-        discard_initial_sink: D,
-    ) -> AppResult<String>
-    where
-        E: Future<Output = Vec<(String, String)>>,
-        D: FnOnce(),
-    {
-        self.spawn_display_with_initial_sink(
-            opts,
-            history,
-            extra_env,
-            SessionPorts::Renderer(ports),
-            discard_initial_sink,
-        )
-        .await
-    }
-
-    async fn spawn_display_with_initial_sink<E, D>(
-        &self,
-        opts: PtySpawnOptions,
-        history: usize,
-        extra_env: E,
-        ports: SessionPorts,
-        discard_initial_sink: D,
-    ) -> AppResult<String>
-    where
-        E: Future<Output = Vec<(String, String)>>,
-        D: FnOnce(),
-    {
         let admission = self.admission.clone().try_acquire_owned().map_err(|_| {
             AppError::InvalidArgument("native terminal session capacity is exhausted".into())
         })?;
@@ -768,7 +724,7 @@ impl Hub {
         };
         let slot = pending.state.clone();
         let limits = self.limits;
-        let command_colors = ports.command_colors();
+        let command_colors = ports.command_colors;
         let services = self.services.clone();
         let result = terminal_actions::pty_spawn(
             self.services.events.as_ref(),
@@ -931,13 +887,13 @@ async fn consume(
     dispatcher: &mut Dispatcher,
     services: &AppServices,
     session: &Session,
-    ports: &SessionPorts,
+    ports: &EffectPorts,
 ) -> AppResult<()> {
     let can_reply = session
         .terminal
         .snapshot(|state| state.exit_code.is_none())?;
     let result = dispatcher
-        .consume_display(&delivery, services, &session.writer, ports, can_reply)
+        .consume_with_reply_policy(&delivery, services, &session.writer, ports, can_reply)
         .await;
     drop(delivery);
     result
@@ -946,7 +902,7 @@ async fn consume(
 async fn run_actor(
     mut prepared: Prepared,
     services: Arc<AppServices>,
-    ports: SessionPorts,
+    ports: EffectPorts,
     mut guard: ActorGuard,
 ) {
     let session = prepared.session.clone();

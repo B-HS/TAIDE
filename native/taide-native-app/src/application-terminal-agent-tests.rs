@@ -1373,7 +1373,7 @@ fn 실제_app_ide_close_tab은_dirty_확인없이_닫고_터미널_세션과_대
                 false,
             ))
             .unwrap();
-        (request_id, response, owner)
+        (response, owner)
     });
     step_until(application, &context, "diff tabs", |_, output| {
         DIFF_TITLES
@@ -1388,7 +1388,7 @@ fn 실제_app_ide_close_tab은_dirty_확인없이_닫고_터미널_세션과_대
         &mut Vec::new(),
     ));
     assert_eq!(tool_text(&closed), "CLOSED_2_DIFF_TABS");
-    for (_, response, _) in &mut pending {
+    for (response, _) in &mut pending {
         assert!(matches!(
             response.try_recv(),
             Ok((IdeDiffOutcome::TabClosed, None))

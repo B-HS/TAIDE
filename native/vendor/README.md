@@ -1,13 +1,13 @@
 # native vendored fork 목록
 
-> 최종 갱신일: 2026-12-03 · 배치 31-A4에서 fork 위치를 이 디렉터리로 모았습니다.
+> 최종 갱신일: 2026-12-14 · 배치 31-A4에서 fork 위치를 이 디렉터리로 모았습니다. 2026-12-14에 `native/taide-remote-web`을 지워(`docs/acknowledge/2026-12-14-native-remote-removal.md`) "쓰는 곳"에서 remote-web을 뺐습니다.
 
 native crate가 path 의존이나 `[patch.crates-io]`로 쓰는 fork는 모두 이 디렉터리에 있습니다. 각 fork의 변경 내용과 근거는 그 폴더의 출처 문서가 정본입니다.
 
 | 폴더                 | 상류                                  | 출처 문서          | 쓰는 곳                                                                                                 | 이전 위치                                                | 상류 대조일                                                     |
 | -------------------- | ------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------- |
-| `eframe`             | eframe 0.36.2 (crates.io)             | `TAIDE-CHANGES.md` | 앱 의존, remote-web 선택 의존, 앱 `tests/paste-shortcuts.rs`, `experiments/native-shell-spike`          | `experiments/native-shell-spike/vendor/eframe`           | 2026-12-03: 변경 9·추가 4·끝 줄바꿈만 다름 22, 새 `unsafe` 0     |
-| `egui-input`         | egui 0.36.2, commit `49682f8b`        | `UPSTREAM.md`      | 앱·UI·remote-web·remote-web `tests/browser-probe`의 `[patch.crates-io]`                                 | `native/taide-native-app/vendor/egui-input`              | 2026-12-03: 공통 116 중 동일 104·변경 12, 추가 4, 새 `unsafe` 0 |
+| `eframe`             | eframe 0.36.2 (crates.io)             | `TAIDE-CHANGES.md` | 앱 의존, 앱 `tests/paste-shortcuts.rs`, `experiments/native-shell-spike`                               | `experiments/native-shell-spike/vendor/eframe`           | 2026-12-03: 변경 9·추가 4·끝 줄바꿈만 다름 22, 새 `unsafe` 0     |
+| `egui-input`         | egui 0.36.2, commit `49682f8b`        | `UPSTREAM.md`      | 앱·UI의 `[patch.crates-io]`                                                                             | `native/taide-native-app/vendor/egui-input`              | 2026-12-03: 공통 116 중 동일 104·변경 12, 추가 4, 새 `unsafe` 0 |
 | `vte`                | vte 0.15.0 (crates.io)                | `TAIDE-CHANGES.md` | 앱·터미널의 `[patch.crates-io]`, `experiments/terminal-core-spike`, `experiments/terminal-feature-gate` | `experiments/terminal-core-spike/vendor/vte`             | 2026-12-03: 변경 4·추가 1, 새 `unsafe` 0                         |
 | `alacritty-terminal` | alacritty_terminal 0.26.0 (crates.io) | `UPSTREAM.md`      | 터미널 의존, `experiments/terminal-feature-gate`                                                        | `native/taide-native-terminal/vendor/alacritty-terminal` | 2026-12-03: 변경 13·추가 3, 새 `unsafe` 0                        |
 | `wry-preview`        | wry 0.55.1 (crates.io)                | `UPSTREAM.md`      | 앱 의존                                                                                                 | `native/taide-native-app/vendor/wry-preview`             | 2026-12-03: 변경 2·추가 2, 새 `unsafe` 0                         |
