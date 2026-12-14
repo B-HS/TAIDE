@@ -21,9 +21,6 @@ pub trait Painter {
     fn clear(&mut self);
 }
 
-#[cfg(target_arch = "wasm32")]
-type PlatformPainter = dyn Painter;
-#[cfg(not(target_arch = "wasm32"))]
 type PlatformPainter = dyn Painter + Send;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -110,12 +107,6 @@ pub struct Previews {
 }
 
 impl Previews {
-    #[cfg(target_arch = "wasm32")]
-    pub fn set_painter(&mut self, painter: impl Painter + 'static) {
-        self.painter = Some(Box::new(painter));
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn set_painter(&mut self, painter: impl Painter + Send + 'static) {
         self.painter = Some(Box::new(painter));
     }

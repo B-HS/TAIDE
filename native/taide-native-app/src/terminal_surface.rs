@@ -32,7 +32,7 @@ use crate::{
     command_registry::CommandContext,
     host::HostCommand,
     keymap::{Context as KeymapContext, Decision as KeymapDecision},
-    terminal_dispatch::{EffectPorts, ObservePorts},
+    terminal_dispatch::EffectPorts,
     terminal_host::{Hub, InputPreparation, InputResult, PendingInput, PreparedInput, Session},
     terminal_writer::Receipt,
 };
@@ -1654,26 +1654,6 @@ fn apply_menu_effect(
 }
 
 impl Views {
-    pub fn remote_effects(&self, context: &egui::Context) -> crate::remote_terminal::Effects {
-        let palette = self.palette.clone();
-        let context = context.clone();
-        Arc::new(move |_, _| {
-            let command_colors = palette
-                .lock()
-                .map_err(|_| AppError::Internal("native terminal palette lock poisoned".into()))?
-                .as_ref()
-                .ok_or_else(|| AppError::Internal("native terminal palette is unavailable".into()))?
-                .command_colors;
-            let context = context.clone();
-            Ok(ObservePorts {
-                command_colors,
-                updated: Arc::new(move || context.request_repaint()),
-                event: Arc::new(|_| Ok(())),
-                stream: Arc::new(|_| Ok(())),
-            })
-        })
-    }
-
     pub(crate) fn set_palette(&mut self, appearance: &Appearance) -> AppResult<()> {
         let mut palette = self
             .palette

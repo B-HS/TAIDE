@@ -1,14 +1,14 @@
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use taide_infra::secret::SecretStoreState;
 use taide_model::settings::SETTINGS_SCHEMA_VERSION;
+use taide_native_ui::settings_controls::{Change, Numeric};
 
 use super::settings_sections_tests::{
-    Keychain, Scene, errors, missing_cli_agents, nodes, successes, texts_of,
+    Keychain, Scene, errors, missing_cli_agents, nodes, successes, texts_of, update,
 };
 use super::*;
-use crate::host::HostBridge;
 use crate::settings_ports::{Gist, GistClient, GistFuture, Ports};
 use crate::settings_sync_time::format_system_time;
 
@@ -19,7 +19,6 @@ const GIST: &str = "fixture-gist";
 const PAT: &str = "ghp_fixture";
 const FONT: u32 = 19;
 const PULLED_FONT: u32 = 21;
-const LINK_PREFIX: &str = "http://127.0.0.1:";
 
 fn payload(font: u32) -> String {
     serde_json::json!({
@@ -296,246 +295,70 @@ fn 실제_sync_충돌은_로컬_유지로_한번_업로드하고_원격_당김�
     assert_eq!(count_of(&successes_now, &downloaded), 1);
 }
 
-struct Clipboard {
-    writes: Arc<Mutex<Vec<String>>>,
-    refuse: Arc<AtomicBool>,
-}
-
-fn remote_scene(keychain: &Arc<Keychain>) -> (Scene, Clipboard, Arc<Mutex<Vec<bool>>>) {
-    let mut scene = Scene::launch(Some(SecretStoreState::with_store(keychain.clone())), |_| {});
-    let writes = Arc::new(Mutex::new(Vec::<String>::new()));
-    let refuse = Arc::new(AtomicBool::new(false));
-    let toggles = Arc::new(Mutex::new(Vec::<bool>::new()));
-    {
-        let writer = writes.clone();
-        let refused = refuse.clone();
-        let toggled = toggles.clone();
-        let repaint = scene.context().clone();
-        let application = scene.application();
-        let bridge = HostBridge::connect_with_settings_ports(
-            application.services.clone(),
-            Arc::new(move || repaint.request_repaint()),
-            Arc::new(move |text| {
-                if refused.load(Ordering::SeqCst) {
-                    return Err(AppError::Internal("fixture clipboard refused".into()));
-                }
-                writer.lock().unwrap().push(text.into());
-                Ok(())
-            }),
-            Arc::new(|| Ok(String::new())),
-            Some(crate::host::Terminals {
-                tabs: application.terminal_agent_state.terminals.clone(),
-                environment: crate::terminal_environment::provider(),
-            }),
-            Arc::new(move |_, current, updated| {
-                if current.remote_access_enabled != updated.remote_access_enabled {
-                    toggled.lock().unwrap().push(updated.remote_access_enabled);
-                }
-                Box::pin(async {})
-            }),
-        )
-        .unwrap();
-        let old = application.bridge.replace(bridge).unwrap();
-        application.runtime.block_on(old.disconnect()).unwrap();
-    }
-    (scene, Clipboard { writes, refuse }, toggles)
-}
-
-fn links(output: &egui::FullOutput) -> Vec<String> {
-    super::settings_sections_tests::painted(output)
-        .into_iter()
-        .map(|(text, _)| text)
-        .filter(|text| text.starts_with(LINK_PREFIX))
-        .collect()
-}
+const REMOTE_HOST: &str = "tunnel.example.com";
+const REMOTE_PASSWORD_HASH: &str = "fixture-remote-password-hash";
+const SAVED_TERMINAL_FONT: u32 = 17;
 
 #[test]
-fn 실제_remote_상태_링크_복사_폐기와_토글은_loopback_서버와_가짜_클립보드와_토글로_원본대로_동작한다()
- {
+fn 실제_설정_저장은_원격_필드와_keychain_원격_항목을_보존하고_원격_서버를_켜지_않는다() {
     let keychain = Arc::new(Keychain::default());
-    let (mut scene, clipboard, toggles) = remote_scene(&keychain);
-    let stopped = scene.text("remote.statusStopped");
-    let warning = scene.text("remote.securityWarning");
-    scene.until("stopped", |_, output| {
-        !texts_of(output, &stopped).is_empty() && !texts_of(output, &warning).is_empty()
-    });
-    let status = {
-        let application = scene.application();
-        let services = application.services.clone();
-        let ports = application.application_ports.remote.clone();
-        application
-            .runtime
-            .block_on(crate::remote_http::start(services, ports))
-            .unwrap()
-    };
-    let locale = scene.application().locale.clone();
-    let running = presentation::message(
-        &locale,
-        "remote.statusRunning",
-        &[("port", &status.port.to_string())],
-    );
-    let clients = presentation::message(&locale, "remote.clientCountLabel", &[("count", "0")]);
-    scene.until("running", |_, output| {
-        !texts_of(output, &running).is_empty() && !texts_of(output, &clients).is_empty()
-    });
-
-    let issue = scene.text("remote.issueLink");
-    let copied = scene.text("remote.linkCopied");
-    click_label(&mut scene, &issue);
-    let output = scene.until("issued", |application, output| {
-        successes(application).contains(&copied) && !links(output).is_empty()
-    });
-    let written = clipboard.writes.lock().unwrap().clone();
-    assert_eq!(written.len(), 1);
-    assert!(written[0].starts_with(&format!("{LINK_PREFIX}{}/?t=", status.port)));
-    assert_eq!(links(&output), written);
-
-    clipboard.refuse.store(true, Ordering::SeqCst);
-    click_label(&mut scene, &issue);
-    let output = scene.until("issued without copy", |_, output| {
-        links(output).len() == 1 && links(output) != written
-    });
-    assert_eq!(clipboard.writes.lock().unwrap().len(), 1);
-    assert_eq!(count_of(&successes(scene.application()), &copied), 1);
-    assert!(errors(scene.application()).is_empty());
-    assert_eq!(links(&output).len(), 1);
-
-    let revoke = scene.text("remote.revokeSessions");
-    click_label(&mut scene, &revoke);
-    let revoked = scene.text("remote.sessionsRevoked");
-    scene.until("revoked", |application, _| {
-        successes(application).contains(&revoked)
-    });
-
-    let toggle = scene.text("remote.enableToggle");
-    click_label(&mut scene, &toggle);
-    scene.until("toggled", |application, output| {
-        application
-            .services
-            .state
-            .settings
-            .read()
-            .remote_access_enabled
-            && links(output).is_empty()
-    });
-    assert_eq!(*toggles.lock().unwrap(), vec![true]);
-    let written: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(scene.application().services.state.paths.settings_file()).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(written["remoteAccessEnabled"], serde_json::json!(true));
-    crate::remote_http::stop(&scene.application().services);
-    scene.until("stopped again", |_, output| {
-        !texts_of(output, &stopped).is_empty()
-    });
-}
-
-#[test]
-fn 실제_remote_비밀번호와_password_only와_허용_호스트는_가짜_keychain과_settings_json에_반영된다() {
-    let keychain = Arc::new(Keychain::default());
-    let (mut scene, _, _) = remote_scene(&keychain);
-    let locale = scene.application().locale.clone();
-    let not_configured = scene.text("remote.passwordNotConfigured");
-    let configured = scene.text("remote.passwordConfigured");
-    let placeholder = scene.text("remote.passwordPlaceholder");
-    let too_short = presentation::message(&locale, "remote.passwordTooShort", &[("min", "8")]);
-    let output = scene.until("password row", |_, output| {
-        !texts_of(output, &not_configured).is_empty()
-    });
-    scene.type_into(texts_of(&output, &placeholder)[0].center(), "short");
-    scene.until("too short", |_, output| {
-        !texts_of(output, &too_short).is_empty()
-    });
-    let set = scene.text("remote.passwordSet");
-    scene.step(vec![egui::Event::Text("-enough".into())]);
-    let output = scene.until("long enough", |_, output| {
-        texts_of(output, &too_short).is_empty()
-    });
-    assert!(!nodes(&output, &set).is_empty());
-    click_label(&mut scene, &set);
-    let revoked = scene.text("remote.passwordSessionsRevoked");
-    let only = scene.text("remote.passwordOnlyToggle");
-    let output = scene.until("password set", |application, output| {
-        successes(application).contains(&revoked)
-            && !texts_of(output, &configured).is_empty()
-            && !nodes(output, &only).is_empty()
-    });
-    let stored = keychain
+    keychain
         .values
         .lock()
         .unwrap()
-        .get("remote")
-        .cloned()
-        .unwrap();
-    assert_ne!(stored, "short-enough");
-    assert!(texts_of(&output, &placeholder).len() == 1);
-
-    click_label(&mut scene, &only);
-    scene.until("password only", |application, _| {
-        application
-            .services
-            .state
-            .settings
-            .read()
-            .remote_password_only_login
-    });
-    let clear = scene.text("remote.passwordClear");
-    click_label(&mut scene, &clear);
-    scene.until("password cleared", |application, output| {
-        count_of(&successes(application), &revoked) == 2
-            && !texts_of(output, &not_configured).is_empty()
-    });
-    assert!(keychain.values.lock().unwrap().get("remote").is_none());
-
-    let hosts = scene.text("remote.allowedHostsPlaceholder");
-    let output = scene.step(Vec::new());
-    scene.type_into(
-        texts_of(&output, &hosts)[0].center(),
-        " Tunnel.Example.com ",
+        .insert("remote", REMOTE_PASSWORD_HASH.into());
+    let mut scene = Scene::launch(
+        Some(SecretStoreState::with_store(keychain.clone())),
+        |state| {
+            let mut settings = state.settings.write();
+            settings.remote_access_enabled = true;
+            settings.remote_password_only_login = true;
+            settings.remote_allowed_hosts = vec![REMOTE_HOST.into()];
+            std::fs::write(
+                state.paths.settings_file(),
+                serde_json::to_vec(&*settings).unwrap(),
+            )
+            .unwrap();
+        },
     );
-    scene.keys(&[egui::Key::Enter]);
-    scene.until("host added", |application, _| {
+    update(
+        &mut scene,
+        Change::Numeric(Numeric::TerminalFontSize, SAVED_TERMINAL_FONT),
+    );
+    scene.until("saved", |application, _| {
         application
             .services
             .state
             .settings
             .read()
-            .remote_allowed_hosts
-            == vec!["tunnel.example.com".to_string()]
+            .terminal_font_size
+            == SAVED_TERMINAL_FONT
     });
-    let row = scene.until("host row", |_, output| {
-        !texts_of(output, "tunnel.example.com").is_empty()
-    });
+    let application = scene.application();
     let written: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(scene.application().services.state.paths.settings_file()).unwrap(),
+        &std::fs::read_to_string(application.services.state.paths.settings_file()).unwrap(),
     )
     .unwrap();
     assert_eq!(
-        written["remoteAllowedHosts"],
-        serde_json::json!(["tunnel.example.com"])
+        written["terminalFontSize"],
+        serde_json::json!(SAVED_TERMINAL_FONT)
     );
+    assert_eq!(written["remoteAccessEnabled"], serde_json::json!(true));
     assert_eq!(written["remotePasswordOnlyLogin"], serde_json::json!(true));
-    let remove = presentation::message(
-        &locale,
-        "remote.allowedHostsRemove",
-        &[("host", "tunnel.example.com")],
+    assert_eq!(
+        written["remoteAllowedHosts"],
+        serde_json::json!([REMOTE_HOST])
     );
-    scene.click(nodes(&row, &remove)[0].center());
-    scene.until("host removed", |application, output| {
-        application
-            .services
-            .state
-            .settings
-            .read()
-            .remote_allowed_hosts
-            .is_empty()
-            && texts_of(output, "tunnel.example.com").is_empty()
-    });
-    let written: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(scene.application().services.state.paths.settings_file()).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(written["remoteAllowedHosts"], serde_json::json!([]));
+    assert!(!application.services.remote.is_running());
+    assert_eq!(
+        keychain
+            .values
+            .lock()
+            .unwrap()
+            .get("remote")
+            .map(String::as_str),
+        Some(REMOTE_PASSWORD_HASH)
+    );
 }
 
 const SYNCED_THEME: &str = "synced-theme";

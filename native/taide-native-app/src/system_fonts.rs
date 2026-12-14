@@ -268,11 +268,11 @@ mod tests {
      {
         const JAPANESE_FIXTURE: &str = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../taide-remote-web/web/fonts/NotoSansJP-Variable.ttf"
+            "/tests/fixtures/fonts/NotoSansJP-Variable.ttf"
         );
         const KOREAN_FIXTURE: &str = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../taide-remote-web/web/fonts/NotoSansKR-Variable.ttf"
+            "/tests/fixtures/fonts/NotoSansKR-Variable.ttf"
         );
         let [(_, korean_family), _, _] = CJK_FONT_FALLBACKS;
         let mut database = Database::new();

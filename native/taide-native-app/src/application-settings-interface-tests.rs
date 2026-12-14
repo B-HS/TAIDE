@@ -103,7 +103,7 @@ fn 실제_cli_행은_가짜_포트로_취소_무음_설치_실패_해제를_원�
         Err(AppError::Internal("fixture uninstall refused".into())),
         outcome(false, false),
     ]);
-    let mut agents = crate::remote_agents::Ports::new();
+    let mut agents = crate::settings_ports::AgentPorts::new();
     agents.cli_status = Arc::new(|| cli_status(false));
     scene.ports(Ports {
         detect_lsp_servers: Arc::new(|_| Vec::new()),
@@ -212,7 +212,7 @@ fn hooks_scene(home: &std::path::Path) -> (Scene, Arc<Toggles>) {
         application.runtime.block_on(old.disconnect()).unwrap();
     }
     let home = home.to_str().unwrap().to_string();
-    let mut agents = crate::remote_agents::Ports::new();
+    let mut agents = crate::settings_ports::AgentPorts::new();
     agents.cli_status = Arc::new(|| cli_status(false));
     agents.resolve_home = Arc::new(move || Some(home.clone()));
     agents.project_emitter = Arc::new(|_| Box::pin(async { HookEmitter::TerminalSequence }));
@@ -538,8 +538,8 @@ fn 실제_performance는_주입_레지스트리가_켜지면_마지막_section�
     let read = scene.text("settings.performanceRead");
     let reset = scene.text("settings.performanceReset");
     let native = scene.text("settings.performanceNative");
-    let remote = scene.text("remote.title");
-    let output = scene.until("settings", |_, output| texts_of(output, &remote).len() == 2);
+    let sync = scene.text("settings.syncSectionTitle");
+    let output = scene.until("settings", |_, output| texts_of(output, &sync).len() == 2);
     assert!(texts_of(&output, &title).is_empty());
     assert!(nodes(&output, &read).is_empty());
     let registry: &'static PerfRegistry = Box::leak(Box::new(PerfRegistry::new()));
@@ -555,7 +555,7 @@ fn 실제_performance는_주입_레지스트리가_켜지면_마지막_section�
         texts_of(output, &title).len() == 2
     });
     let toc = texts_of(&output, &title)[0];
-    assert!(texts_of(&output, &remote)[0].top() < toc.top());
+    assert!(texts_of(&output, &sync)[0].top() < toc.top());
     assert!(texts_of(&output, &native).is_empty());
     click_label(&mut scene, &read);
     let entry = format!("\"name\": \"{}\",\n      \"count\": 1,", slot.name());

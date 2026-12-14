@@ -540,8 +540,7 @@ impl Editor {
     }
 
     /// Dims the rows of commands without a native execution path and blocks editing them while
-    /// they stay searchable. The remote client leaves this off: the host it edits keybindings for
-    /// runs those commands, not the client build.
+    /// they stay searchable.
     pub fn with_unavailable_rows_disabled(mut self) -> Self {
         self.disables_unavailable_rows = true;
         self

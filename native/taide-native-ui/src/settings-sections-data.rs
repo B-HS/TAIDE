@@ -10,7 +10,6 @@ use taide_model::ids::ProjectId;
 use taide_model::lsp::{LspInstallPhase, LspServerDetection, LspServerId};
 use taide_model::notification::{NotificationDelivery, NotificationSuppressionReason};
 use taide_model::plugin::LoadedPlugin;
-use taide_model::remote::{RemoteLinkInfo, RemoteStatus};
 use taide_model::settings::Settings;
 use taide_model::sync::{SyncDownloadResult, SyncStatus};
 use taide_model::theme::Theme;
@@ -21,7 +20,6 @@ use crate::settings_controls::HostedChange;
 
 const STALE_TIME: Duration = Duration::from_secs(60);
 const GC_TIME: Duration = Duration::from_secs(600);
-const REMOTE_REFETCH_INTERVAL: Duration = Duration::from_secs(5);
 const INSTALL_CANCELLED_KEY: &str = "error.lsp.installCancelled";
 const PROVIDER_COUNT: usize = 3;
 const VSIX_EVENT_LIMIT: usize = 16;
@@ -69,7 +67,6 @@ pub enum Query {
     AiModels(AiProviderId),
     Plugins,
     SyncStatus,
-    RemoteStatus,
     CliStatus,
     HooksStatus(HookTarget),
 }
@@ -81,9 +78,6 @@ pub enum Busy {
     SyncDisconnect,
     SyncUpload,
     SyncDownload,
-    RemoteIssueLink,
-    RemoteRevoke,
-    RemotePassword,
     Settings,
     CliInstall,
     CliUninstall,
@@ -93,7 +87,6 @@ pub enum Busy {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnerEvent {
     SyncConflict,
-    RemoteLinkIssued(String),
     PerfRead(String),
     PerfReset,
     PerfFailed,
@@ -149,12 +142,6 @@ pub enum Action {
         force: bool,
         owner: u64,
     },
-    RemoteIssueLink {
-        owner: u64,
-    },
-    RemoteRevoke,
-    RemoteSetPassword(Secret),
-    RemoteClearPassword,
     UpdateSettings(HostedChange),
     CliInstall,
     CliUninstall,
@@ -183,9 +170,6 @@ impl Action {
             Self::SyncDisconnect => Some(Busy::SyncDisconnect),
             Self::SyncUpload => Some(Busy::SyncUpload),
             Self::SyncDownload { .. } => Some(Busy::SyncDownload),
-            Self::RemoteIssueLink { .. } => Some(Busy::RemoteIssueLink),
-            Self::RemoteRevoke => Some(Busy::RemoteRevoke),
-            Self::RemoteSetPassword(_) | Self::RemoteClearPassword => Some(Busy::RemotePassword),
             Self::UpdateSettings(_) => Some(Busy::Settings),
             Self::CliInstall => Some(Busy::CliInstall),
             Self::CliUninstall => Some(Busy::CliUninstall),
@@ -361,10 +345,6 @@ pub enum Reply {
         generation: u64,
         result: AppResult<SyncStatus>,
     },
-    RemoteStatus {
-        generation: u64,
-        result: AppResult<RemoteStatus>,
-    },
     SyncConnected(AppResult<SyncStatus>),
     SyncDisconnected(AppResult<SyncStatus>),
     SyncUploaded(AppResult<SyncStatus>),
@@ -373,13 +353,6 @@ pub enum Reply {
         owner: u64,
         result: AppResult<SyncDownloadResult>,
     },
-    RemoteLinkIssued {
-        owner: u64,
-        result: AppResult<(RemoteLinkInfo, AppResult<()>)>,
-    },
-    RemoteRevoked(AppResult<()>),
-    RemotePasswordSet(AppResult<()>),
-    RemotePasswordCleared(AppResult<()>),
     SettingsUpdated(AppResult<()>),
     CliStatus {
         generation: u64,
@@ -521,14 +494,6 @@ impl<T> Slot<T> {
         self.invalidated = true;
     }
 
-    fn refetch_due(&self, interval: Duration, now: Instant) -> Option<Duration> {
-        if self.fetching {
-            return None;
-        }
-        let (_, at) = self.value.as_ref()?;
-        Some(interval.saturating_sub(now.duration_since(*at)))
-    }
-
     fn replace(&mut self, value: T, now: Instant) {
         self.value = Some((Ok(value), now));
     }
@@ -587,7 +552,6 @@ pub struct Checkpoint {
     pick: Option<PickPurpose>,
     vsix_ticket: u64,
     owner_ticket: u64,
-    remote_access: Option<bool>,
     slots: Vec<SlotFetch>,
     hooks: BTreeMap<HookTarget, SlotFetch>,
 }
@@ -610,8 +574,6 @@ pub struct Data {
     vsix_ticket: u64,
     vsix_events: Vec<(u64, VsixEvent)>,
     sync: Slot<SyncStatus>,
-    remote: Slot<RemoteStatus>,
-    remote_access: Option<bool>,
     busy: BTreeMap<Busy, usize>,
     owner_ticket: u64,
     owner_events: Vec<(u64, OwnerEvent)>,
@@ -654,17 +616,6 @@ impl Data {
             }
             Query::SyncStatus => {
                 self.sync
-                    .observe(query, Some(STALE_TIME), mounting, now, requests)
-            }
-            Query::RemoteStatus => {
-                if self
-                    .remote
-                    .refetch_due(REMOTE_REFETCH_INTERVAL, now)
-                    .is_some_and(|due| due.is_zero())
-                {
-                    self.remote.invalidate();
-                }
-                self.remote
                     .observe(query, Some(STALE_TIME), mounting, now, requests)
             }
             Query::CliStatus => self
@@ -724,21 +675,8 @@ impl Data {
         self.sync.status()
     }
 
-    pub fn remote_status(&self) -> Status<'_, RemoteStatus> {
-        self.remote.status()
-    }
-
-    /// Time left until the observed remote status is fetched again, while no fetch is running.
-    pub fn remote_refetch_in(&self, now: Instant) -> Option<Duration> {
-        self.remote.refetch_due(REMOTE_REFETCH_INTERVAL, now)
-    }
-
     pub fn record_sync_status(&mut self, status: SyncStatus, now: Instant) {
         self.sync.replace(status, now);
-    }
-
-    pub fn record_remote_status(&mut self, status: RemoteStatus, now: Instant) {
-        self.remote.replace(status, now);
     }
 
     pub fn is_busy(&self, busy: Busy) -> bool {
@@ -851,14 +789,6 @@ impl Data {
             self.ai_models[provider_index(AiProviderId::Omlx)].invalidate();
         }
         self.omlx_base_url = Some(current);
-        let access = settings.remote_access_enabled;
-        if self
-            .remote_access
-            .is_some_and(|previous| previous != access)
-        {
-            self.remote.invalidate();
-        }
-        self.remote_access = Some(access);
     }
 
     pub fn lsp_servers(&self) -> Status<'_, Vec<LspServerDetection>> {
@@ -922,7 +852,6 @@ impl Data {
             pick: self.pick,
             vsix_ticket: self.vsix_ticket,
             owner_ticket: self.owner_ticket,
-            remote_access: self.remote_access,
             slots: self.slots().map(|slot| slot.fetch_state()).collect(),
             hooks: self
                 .hooks
@@ -948,7 +877,6 @@ impl Data {
         self.pick = checkpoint.pick;
         self.vsix_ticket = checkpoint.vsix_ticket;
         self.owner_ticket = checkpoint.owner_ticket;
-        self.remote_access = checkpoint.remote_access;
         for (state, slot) in checkpoint.slots.into_iter().zip(self.slots_mut()) {
             slot.restore_fetch_state(state);
         }
@@ -967,7 +895,6 @@ impl Data {
             &self.ai_tokens,
             &self.plugins,
             &self.sync,
-            &self.remote,
             &self.cli,
         ]
         .into_iter()
@@ -980,7 +907,6 @@ impl Data {
             &mut self.ai_tokens,
             &mut self.plugins,
             &mut self.sync,
-            &mut self.remote,
             &mut self.cli,
         ]
         .into_iter()
@@ -1143,10 +1069,6 @@ impl Data {
                 self.sync.accept(generation, result, now);
                 None
             }
-            Reply::RemoteStatus { generation, result } => {
-                self.remote.accept(generation, result, now);
-                None
-            }
             Reply::SyncConnected(result) => {
                 self.finish(Busy::SyncConnect);
                 match result {
@@ -1203,39 +1125,6 @@ impl Data {
                     }
                     Err(_) => Some(Notice::Failure("settings.syncDownloadFailed")),
                 }
-            }
-            Reply::RemoteLinkIssued { owner, result } => {
-                self.finish(Busy::RemoteIssueLink);
-                match result {
-                    Ok((info, copied)) => {
-                        self.push_owner_event(owner, OwnerEvent::RemoteLinkIssued(info.url));
-                        copied.ok().map(|()| Notice::Success("remote.linkCopied"))
-                    }
-                    Err(_) => Some(Notice::Failure("remote.startFailed")),
-                }
-            }
-            Reply::RemoteRevoked(result) => {
-                self.finish(Busy::RemoteRevoke);
-                result
-                    .ok()
-                    .map(|()| Notice::Success("remote.sessionsRevoked"))
-            }
-            Reply::RemotePasswordSet(result) => {
-                self.finish(Busy::RemotePassword);
-                Some(match result {
-                    Ok(()) => {
-                        self.remote.invalidate();
-                        Notice::Success("remote.passwordSessionsRevoked")
-                    }
-                    Err(_) => Notice::Failure("remote.passwordSaveFailed"),
-                })
-            }
-            Reply::RemotePasswordCleared(result) => {
-                self.finish(Busy::RemotePassword);
-                result.ok().map(|()| {
-                    self.remote.invalidate();
-                    Notice::Success("remote.passwordSessionsRevoked")
-                })
             }
             Reply::SettingsUpdated(result) => {
                 self.finish(Busy::Settings);
@@ -1454,13 +1343,6 @@ impl Request {
                 generation: *generation,
                 result: Err(error),
             },
-            Self::Fetch {
-                query: Query::RemoteStatus,
-                generation,
-            } => Reply::RemoteStatus {
-                generation: *generation,
-                result: Err(error),
-            },
             Self::Act(Action::SyncConnect(_)) => Reply::SyncConnected(Err(error)),
             Self::Act(Action::SyncDisconnect) => Reply::SyncDisconnected(Err(error)),
             Self::Act(Action::SyncUpload) => Reply::SyncUploaded(Err(error)),
@@ -1469,13 +1351,6 @@ impl Request {
                 owner: *owner,
                 result: Err(error),
             },
-            Self::Act(Action::RemoteIssueLink { owner }) => Reply::RemoteLinkIssued {
-                owner: *owner,
-                result: Err(error),
-            },
-            Self::Act(Action::RemoteRevoke) => Reply::RemoteRevoked(Err(error)),
-            Self::Act(Action::RemoteSetPassword(_)) => Reply::RemotePasswordSet(Err(error)),
-            Self::Act(Action::RemoteClearPassword) => Reply::RemotePasswordCleared(Err(error)),
             Self::Act(Action::UpdateSettings(_)) => Reply::SettingsUpdated(Err(error)),
             Self::Fetch {
                 query: Query::CliStatus,

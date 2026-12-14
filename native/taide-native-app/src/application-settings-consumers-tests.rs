@@ -17,7 +17,7 @@ use crate::settings_ports::Ports;
 
 const TOC_SCREEN: egui::Vec2 = egui::vec2(1400.0, 900.0);
 const ANCHOR_TOLERANCE: f32 = 1.0;
-const ORIGINAL_TOC: [Section; 14] = [
+const ORIGINAL_TOC: [Section; 13] = [
     Section::Appearance,
     Section::Language,
     Section::Interface,
@@ -30,7 +30,6 @@ const ORIGINAL_TOC: [Section; 14] = [
     Section::Ai,
     Section::Plugins,
     Section::Sync,
-    Section::Remote,
     Section::Performance,
 ];
 const MONO_A: &str = "Fixture Mono A";
@@ -95,7 +94,8 @@ fn wait_texts(
 }
 
 #[test]
-fn 실제_목차는_원본_14항목_순서이고_클릭한_카드를_목차_첫_항목과_같은_높이로_옮긴다() {
+fn 실제_목차는_원본에서_원격을_뺀_13항목_순서이고_클릭한_카드를_목차_첫_항목과_같은_높이로_옮긴다()
+{
     let mut scene = Scene::launch(None, |_| {});
     let registry: &'static PerfRegistry = Box::leak(Box::new(PerfRegistry::new()));
     registry.set_enabled(true);
@@ -122,6 +122,7 @@ fn 실제_목차는_원본_14항목_순서이고_클릭한_카드를_목차_첫_
         .map(|label| toc_rect(&output, label).unwrap().top())
         .collect::<Vec<_>>();
     assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+    assert!(texts_of(&output, &scene.text("remote.title")).is_empty());
     let appearance = &labels[0];
     assert!(
         card_title(&output, appearance).unwrap().left()

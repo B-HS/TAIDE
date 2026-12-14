@@ -443,11 +443,11 @@ mod tests {
     const SYSTEM_UNAVAILABLE: &str = "native system UI font is unavailable; using font stack";
     const CJK_FIXTURE: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../taide-remote-web/web/fonts/NotoSansKR-Variable.ttf"
+        "/tests/fixtures/fonts/NotoSansKR-Variable.ttf"
     );
     const JAPANESE_FIXTURE: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../taide-remote-web/web/fonts/NotoSansJP-Variable.ttf"
+        "/tests/fixtures/fonts/NotoSansJP-Variable.ttf"
     );
     const KOREAN_FALLBACK: &str = "Apple SD Gothic Neo";
     const JAPANESE_FALLBACK: &str = "Hiragino Sans";

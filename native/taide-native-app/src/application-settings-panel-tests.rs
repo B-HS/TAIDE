@@ -603,7 +603,7 @@ fn 실제_테마_선택_뒤_목록_재조회는_대기_문구_없이_이전_목�
 
 struct FixedUsage;
 
-impl crate::remote_utilities::UsageProvider for FixedUsage {
+impl crate::system_usage::UsageProvider for FixedUsage {
     fn collect_app_usage(&self) -> AppResult<SystemUsage> {
         Ok(SystemUsage {
             cpu_percent: Some(USAGE_CPU),
@@ -619,8 +619,7 @@ impl crate::remote_utilities::UsageProvider for FixedUsage {
 fn 실제_시스템_사용량_스위치는_settings_경로로_끄면_상태바_사용량을_숨기고_켜면_다시_보인다() {
     let mut scene = launch();
     scene.application().shell_state.system_usage =
-        crate::system_usage::Sampler::new(crate::remote_utilities::Ports {
-            fonts: Arc::new(Vec::new),
+        crate::system_usage::Sampler::new(crate::system_usage::Ports {
             usage: Arc::new(FixedUsage),
             root_pid: Arc::new(|| Ok(USAGE_ROOT_PID)),
             cpu_count: Arc::new(|| 1),

@@ -114,12 +114,11 @@ async fn production_port는_실제_child_message_자동재시작_epoch_generatio
             sender.try_send(message.into()).is_ok()
         });
     let epoch = entry.lifecycle.advance_process_epoch();
-    let ports = crate::remote_lsp::Ports::new();
     let first = fixture
         .services
         .lsp
         .spawn_process(|| {
-            (ports.create_process)(
+            crate::lsp_process::create_process(
                 fixture.services.clone(),
                 SESSION.into(),
                 epoch,

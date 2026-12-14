@@ -1345,20 +1345,6 @@ impl Scrollbar {
     }
 }
 
-pub type TokenizedKeymap<'a> = dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool + 'a;
-
-pub struct TokenizedProviders<'a> {
-    pub completion: Option<&'a mut dyn crate::editor_completion::Provider>,
-    pub locations: Option<&'a mut dyn crate::editor_locations::Provider>,
-    pub keymap: Option<&'a mut TokenizedKeymap<'a>>,
-    pub fold_controls: Option<&'a mut FoldControlPainter<'a>>,
-}
-
-pub struct TokenizedView<'a> {
-    pub request_focus: bool,
-    pub presentation: &'a EditorPresentation,
-}
-
 pub struct NativeEditor {
     pub appearance: EditorAppearance,
 }
@@ -1631,67 +1617,6 @@ impl NativeEditor {
             }
             false
         })?;
-        output.save_requested = save_requested;
-        Ok(output)
-    }
-
-    /// Shows with `presentation`, the default save keymap, syntax tokens and providers.
-    pub fn show_tokenized_with_save_and_completion<'a, 'tokens>(
-        &self,
-        ui: &mut Ui,
-        store: &mut EditorStore,
-        view: ViewId,
-        view_options: TokenizedView<'a>,
-        tokens: impl FnOnce(&EditorStore) -> Option<EditorTokens<'tokens>>,
-        providers: TokenizedProviders<'a>,
-    ) -> Result<EditorOutput, EditorError> {
-        let TokenizedView {
-            request_focus,
-            presentation,
-        } = view_options;
-        let TokenizedProviders {
-            completion,
-            locations,
-            keymap,
-            fold_controls,
-        } = providers;
-        let mut noop = |_: &Ui, _: &mut EditorStore, _: ViewId, _: &Event, _: bool| false;
-        let keymap: &mut dyn FnMut(&Ui, &mut EditorStore, ViewId, &Event, bool) -> bool =
-            match keymap {
-                Some(keymap) => keymap,
-                None => &mut noop,
-            };
-        let mut save_requested = false;
-        let mut output = self.show_request_with_editor_keymap(
-            ui,
-            store,
-            view,
-            EditorRequest {
-                request_focus,
-                keymap: |_: &Ui, event: &Event, _: bool| {
-                    if matches!(event, Event::Key { key: Key::S, pressed: true, modifiers, .. } if modifiers.command) {
-                        save_requested = true;
-                        return true;
-                    }
-                    false
-                },
-                route: |_: &Response| None,
-                presentation,
-                tokens,
-                language: None,
-                decorations: &[],
-                fold_commands: &[],
-                fold_controls,
-                problems: None,
-                locations,
-                documentation: None,
-                documentation_commands: &[],
-                completion,
-                completion_commands: &[],
-                syntax_folds: None,
-            },
-            keymap,
-        )?;
         output.save_requested = save_requested;
         Ok(output)
     }

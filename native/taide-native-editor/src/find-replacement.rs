@@ -232,7 +232,6 @@ pub fn preserve_replacement_case(matched: &str, pattern: &str) -> String {
     format!("{prefix}{}", &pattern[first.len_utf8()..])
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn replacement_edits(
     query: &FindQuery,
     document: &DocumentSnapshot,

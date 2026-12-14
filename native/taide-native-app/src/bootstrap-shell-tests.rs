@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde_json::Value;
 use taide_model::app_event::AppEvent;
 use taide_model::ids::ProjectId;
 use taide_model::project::WindowChromePatch;
@@ -49,7 +48,6 @@ async fn 실제_app_shell과_services_두_발행자는_relay_paint_snapshot을_�
         worker,
     } = connection;
     let services = &assembly.services;
-    let mut remote = services.remote.subscribe_events();
     controller
         .submit(ShellMutation::SetWindowChrome(WindowChromePatch {
             zen: Some(true),
@@ -66,10 +64,6 @@ async fn 실제_app_shell과_services_두_발행자는_relay_paint_snapshot을_�
         paint.0.lock().unwrap().as_slice(),
         [AppEvent::WindowChromeChanged { chrome }] if chrome.zen
     ));
-    let chrome: Value = serde_json::from_str(&remote.try_recv().unwrap()).unwrap();
-    assert_eq!(chrome["event"], "session:window-chrome-changed");
-    let chrome_payload: Value = serde_json::from_str(chrome["payload"].as_str().unwrap()).unwrap();
-    assert_eq!(chrome_payload["chrome"]["zen"], true);
     services.events.publish(AppEvent::ThemeChanged {
         theme_id: "synthetic".into(),
     });
@@ -77,12 +71,6 @@ async fn 실제_app_shell과_services_두_발행자는_relay_paint_snapshot을_�
         .await
         .unwrap()
         .unwrap();
-    let theme: Value = serde_json::from_str(&remote.try_recv().unwrap()).unwrap();
-    assert_eq!(theme["event"], "theme:changed");
-    assert!(matches!(
-        remote.try_recv(),
-        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
-    ));
     assert!(matches!(
         paint.0.lock().unwrap().as_slice(),
         [

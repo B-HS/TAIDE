@@ -9,7 +9,6 @@ use taide_model::ids::{PaneId, ProjectId};
 use taide_model::layout::{Tab, TabKind};
 use taide_model::lsp::LspServerId;
 use taide_model::notification::NotificationCategory;
-use taide_model::remote::RemoteStatus;
 use taide_model::sync::SyncStatus;
 use taide_native_ui::commands::ShellIntent;
 use taide_native_ui::intents::settings::Intent;
@@ -17,8 +16,8 @@ use taide_native_ui::settings_sections_data as sections;
 use taide_native_ui::shell::WindowScope;
 use taide_runtime::{
     AppServices, agent_hook_actions, ai_actions, app_actions, layout_actions, lsp_actions,
-    notification_actions, plugin_actions, remote_actions, settings_actions, sync_actions,
-    system_actions, theme_actions, vsix_actions,
+    notification_actions, plugin_actions, settings_actions, sync_actions, system_actions,
+    theme_actions, vsix_actions,
 };
 
 use crate::application::{AppSurfaces, NativeApplication, editor_error};
@@ -152,7 +151,6 @@ pub(crate) struct Events {
 #[derive(Default)]
 struct Statuses {
     sync: Option<SyncStatus>,
-    remote: Option<RemoteStatus>,
 }
 
 impl Events {
@@ -180,11 +178,6 @@ impl Events {
             AppEvent::SyncStateChanged { status } => {
                 if let Ok(mut statuses) = self.statuses.lock() {
                     statuses.sync = Some(status.clone());
-                }
-            }
-            AppEvent::RemoteStateChanged { status } => {
-                if let Ok(mut statuses) = self.statuses.lock() {
-                    statuses.remote = Some(*status);
                 }
             }
             _ => {}
@@ -497,7 +490,7 @@ async fn execute_sections(
     services: &Arc<AppServices>,
     clipboard: &ClipboardWriter,
     ports: &crate::settings_ports::Ports,
-    reconcile: Option<crate::remote_preferences::Reconcile>,
+    reconcile: Option<crate::settings_integrations::Reconcile>,
     request: sections::Request,
 ) -> sections::Reply {
     match request {
@@ -647,13 +640,6 @@ async fn execute_sections(
             })
             .await,
         },
-        sections::Request::Fetch {
-            query: sections::Query::RemoteStatus,
-            generation,
-        } => sections::Reply::RemoteStatus {
-            generation,
-            result: remote_actions::remote_status(&services.remote).await,
-        },
         sections::Request::Act(sections::Action::SyncConnect(token)) => {
             let worker = services.clone();
             let gist = ports.gist.clone();
@@ -698,41 +684,6 @@ async fn execute_sections(
                 owner,
                 result: download_sync(services, ports, reconcile, force).await,
             }
-        }
-        sections::Request::Act(sections::Action::RemoteIssueLink { owner }) => {
-            let result =
-                match remote_actions::remote_issue_link(&services.state, &services.remote).await {
-                    Ok(link) => {
-                        let copied = crate::host::write_clipboard(
-                            services,
-                            clipboard,
-                            "native-settings-remote-link-copy",
-                            link.url.clone(),
-                        )
-                        .await;
-                        Ok((link, copied))
-                    }
-                    Err(error) => Err(error),
-                };
-            sections::Reply::RemoteLinkIssued { owner, result }
-        }
-        sections::Request::Act(sections::Action::RemoteRevoke) => sections::Reply::RemoteRevoked(
-            remote_actions::remote_revoke_sessions(&services.remote).await,
-        ),
-        sections::Request::Act(sections::Action::RemoteSetPassword(password)) => {
-            sections::Reply::RemotePasswordSet(
-                remote_actions::remote_set_password(
-                    &services.remote,
-                    &services.secrets,
-                    password.expose(),
-                )
-                .await,
-            )
-        }
-        sections::Request::Act(sections::Action::RemoteClearPassword) => {
-            sections::Reply::RemotePasswordCleared(
-                remote_actions::remote_clear_password(&services.remote, &services.secrets).await,
-            )
         }
         sections::Request::Act(sections::Action::UpdateSettings(change)) => {
             sections::Reply::SettingsUpdated(update_settings(services, &reconcile, change).await)
@@ -870,7 +821,7 @@ async fn change_shell_command(
 
 async fn update_settings(
     services: &Arc<AppServices>,
-    reconcile: &Option<crate::remote_preferences::Reconcile>,
+    reconcile: &Option<crate::settings_integrations::Reconcile>,
     change: taide_native_ui::settings_controls::HostedChange,
 ) -> AppResult<()> {
     settings_actions::settings_update(
@@ -909,7 +860,7 @@ pub(crate) async fn upload_sync(
 pub(crate) async fn download_sync(
     services: &Arc<AppServices>,
     ports: &crate::settings_ports::Ports,
-    reconcile: Option<crate::remote_preferences::Reconcile>,
+    reconcile: Option<crate::settings_integrations::Reconcile>,
     force: bool,
 ) -> AppResult<taide_model::sync::SyncDownloadResult> {
     let prepared =
@@ -1635,10 +1586,6 @@ impl NativeApplication {
         let now = Instant::now();
         if let Some(status) = statuses.sync {
             data.record_sync_status(status, now);
-            context.request_repaint();
-        }
-        if let Some(status) = statuses.remote {
-            data.record_remote_status(status, now);
             context.request_repaint();
         }
         if let Some(request) = self.settings_state.settings_views.next_snippet_read() {

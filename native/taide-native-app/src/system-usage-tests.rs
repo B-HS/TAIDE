@@ -13,7 +13,6 @@ use taide_system::service::ProcessRecord;
 use tokio::sync::Notify;
 
 use super::*;
-use crate::remote_utilities::{UsageLabels, UsageProvider};
 
 const DEADLINE: Duration = Duration::from_secs(3);
 const ROOT_PID: u32 = 4000;
@@ -138,7 +137,6 @@ async fn system_usage는_실제감독수집기를_비차단_단일요청_주기_
     });
     let _release = Release(samples.clone());
     let ports = Ports {
-        fonts: Arc::new(|| panic!("usage must not enumerate fonts")),
         usage: samples.clone(),
         root_pid: Arc::new(|| Ok(ROOT_PID)),
         cpu_count: Arc::new(|| 2),
@@ -247,7 +245,6 @@ fn system_usage_zen_unmount는_캐시와_modal을_비우고_같은_pending을_�
         fail: AtomicBool::new(false),
     });
     let mut sampler = Sampler::new(Ports {
-        fonts: Arc::new(Vec::new),
         usage: provider.clone(),
         root_pid: Arc::new(|| Ok(ROOT_PID)),
         cpu_count: Arc::new(|| 1),

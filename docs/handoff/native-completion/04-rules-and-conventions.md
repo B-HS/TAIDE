@@ -233,7 +233,7 @@ mod notifications_tests;
 
 ## 3. 동결 remote-web 규칙
 
-`native/taide-remote-web`(브라우저 Wasm 원격 클라이언트)는 데스크톱 native 대응 완료 전까지 동결입니다(결정 2026-10-06).
+`native/taide-remote-web`(브라우저 Wasm 원격 클라이언트)는 데스크톱 native 대응 완료 전까지 동결입니다(결정 2026-10-06). 갱신(2026-12-14): 사용자 결정(`docs/acknowledge/2026-12-14-native-remote-removal.md`)으로 이 crate와 native 원격 접속 기능을 지웠습니다(lane rw-removal, 파일 삭제는 메인 `git rm`). 이 절의 1~4번은 더 이상 적용하지 않습니다. UI crate의 `native-host` feature 경계(3번의 둘째 항목)는 구조로 남지만 Wasm check로 확인하지 않습니다. QA `docs/quality-assurance/2026-12-14-native-lane-rw-removal-prune-docs.md`.
 
 1. `native/taide-remote-web`의 소스·`Cargo.toml`·`Cargo.lock`을 바꾸지 않습니다.
 2. remote-web이 의존하는 공용 crate(`taide-native-ui`를 `default-features = false`로, `taide-native-editor`, `taide-model`, `taide-remote-wire`)를 바꾸면 컴파일만 유지되는지 확인합니다.
@@ -248,13 +248,13 @@ cargo check --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE/native
     - `taide_native_ui::commands::ShellMutation`의 정의와 경로, remote-web이 import하는 UI 모듈 경로를 바꾸지 않습니다. 옮겨야 하면 옛 경로에 `pub use`를 남깁니다(seams 1.3절). remote-web은 `ShellIntent`·`ShellSurfaces`를 쓰지 않습니다(`rg -n "ShellIntent|ShellSurfaces" native/taide-remote-web/src` 결과 없음).
     - 구조체 literal 소비처를 깨는 필드 추가 대신 새 진입 함수를 둡니다(선례: `EditorAppearance`에 필드를 넣지 않고 `show_presented`·`show_tokenized`·`show_request` 추가, 결정 2026-10-06).
     - 설정 원격 미러는 기존 8 section만 표시하고 새 section은 native 앱에만 그립니다(settings 사양 결정 1 A).
-4. 기능표의 remote-web 행은 `frozen`입니다.
+4. 기능표의 remote-web 행은 `frozen`입니다. 갱신(2026-12-14): 기능표의 원격 30행과 preview-39는 `not-applicable`입니다.
 
 ## 4. 의존성 규칙
 
 1. cargo는 항상 `--locked --offline`으로 실행합니다. `--offline`은 이미 내려받은 registry 캐시(`~/.cargo/registry`)만 씁니다.
 2. 새 외부 crate는 네트워크 내려받기와 lockfile 변경을 부르므로 사용자 허락이 필요합니다(`docs/acknowledge/2026-10-26-native-autonomous-continuation.md` 보류 목록 "허용되지 않은 새 외부 의존성"). 작업자는 필요하면 구현하지 말고 보고합니다(lane workflow `RULES`).
-3. 허락을 받은 crate는 정확한 버전으로 고정합니다(`regress = { version = "=0.12.0", features = ["utf16"] }`, `native/taide-native-syntax/Cargo.toml` 14줄). lockfile 변경은 허락받은 crate의 범위로 한정하고, remote-web lockfile은 바뀌면 안 됩니다. 갱신(2026-12-04): remote-web 동결이 풀려, 원격 클라이언트 lane(`rw-*`)은 사양 7.2절의 절차로 remote-web lock과 `tests/browser-probe` lock을 바꿀 수 있습니다. 그 밖의 lane에서는 이 규칙이 그대로입니다.
+3. 허락을 받은 crate는 정확한 버전으로 고정합니다(`regress = { version = "=0.12.0", features = ["utf16"] }`, `native/taide-native-syntax/Cargo.toml` 14줄). lockfile 변경은 허락받은 crate의 범위로 한정하고, remote-web lockfile은 바뀌면 안 됩니다. 갱신(2026-12-04): remote-web 동결이 풀려, 원격 클라이언트 lane(`rw-*`)은 사양 7.2절의 절차로 remote-web lock과 `tests/browser-probe` lock을 바꿀 수 있습니다. 그 밖의 lane에서는 이 규칙이 그대로입니다. 갱신(2026-12-14): remote-web crate를 지워 remote-web·browser-probe lock 규칙은 없어졌습니다.
 4. 이미 lock에 있는 crate를 앱의 직접 의존으로 올리는 것은 사용자 결정으로 처리한 선례가 있습니다(`winit =0.30.13`, 단계 E 결정 2026-10-27).
 5. 새 path 의존성으로 lockfile을 갱신해야 할 때만 `--locked`를 빼고 `--offline`으로 한 번 실행합니다(`docs/HANDOFF.md` 7절).
 6. 의존성을 늘리기 전에 표준 라이브러리·기존 의존으로 되는지 확인합니다. 원본 자료(CSS/HTML data 등)는 bun 스크립트로 Rust 소스를 생성해 넣고 MIT 출처를 붙이는 방식이 기본입니다(`docs/research/2026-10-28-lane-editor-preview-spec.md` 3절).

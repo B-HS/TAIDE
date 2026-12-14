@@ -43,7 +43,6 @@ hyper = { version = "=1.11.0", features = ["server", "http1"] }
 hyper-util = { version = "=0.1.20", features = ["tokio", "service"] }
 futures-util = "=0.3.33"
 tokio-tungstenite = "=0.30.0"
-axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 chrono = "=0.4.45"
 iana-time-zone = "=0.1.65"
 ryu-js = "=1.0.3"
@@ -72,8 +71,6 @@ taide-runtime = { path = "../../crates/taide-runtime" }
 taide-terminal = { path = "../../crates/taide-terminal" }
 taide-layout = { path = "../../crates/taide-layout" }
 taide-infra = { path = "../../crates/taide-infra" }
-taide-remote = { path = "../../crates/taide-remote" }
-taide-settings = { path = "../../crates/taide-settings" }
 taide-plugin = { path = "../../crates/taide-plugin" }
 taide-ide = { path = "../../crates/taide-ide" }
 taide-file = { path = "../../crates/taide-file" }
@@ -104,6 +101,8 @@ rustix = { version = "=1.1.4", features = ["fs"] }
 [dev-dependencies]
 taide-native-ui = { path = "../taide-native-ui", features = ["inspection"] }
 tokio = { version = "1", features = ["test-util"] }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+taide-settings = { path = "../../crates/taide-settings" }
 png = "=0.18.1"
 ravif = { version = "=0.13.0", default-features = false }
 

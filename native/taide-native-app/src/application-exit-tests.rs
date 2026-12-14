@@ -141,7 +141,6 @@ async fn 닫힌_프로젝트의_draft는_건너뛰고_열린_프로젝트의_dra
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        crate::remote_http::stop(&self.services);
         crate::agent_hooks::stop(&self.services);
         crate::ide_server::stop(&self.services);
         self.services.tasks.stop_all();
@@ -192,22 +191,9 @@ async fn 실제_app_exit는_서버_세션_pending_lockfile과_감독_소유권�
             let hooks = crate::agent_hooks::ensure_started(services.clone())
                 .await
                 .unwrap();
-            let remote = crate::remote_http::start(
-                services.clone(),
-                Arc::new(crate::remote_http::Ports {
-                    assets: Arc::new(|_| panic!("exit fixture must not resolve an asset")),
-                    socket: Arc::new(|_, _, _| {
-                        Box::pin(async { panic!("exit fixture must not dispatch a socket") })
-                    }),
-                }),
-            )
-            .await
-            .unwrap();
             let lockfile =
                 taide_ide::lockfile::lockfile_path(&fixture.directory.join("ide"), ide.port);
             assert!(lockfile.is_file());
-            let session = services.remote.issue_session_without_nonce();
-            assert!(services.remote.has_active_session(&session));
             let (save, saved) = oneshot::channel();
             services
                 .ide
@@ -255,8 +241,6 @@ async fn 실제_app_exit는_서버_세션_pending_lockfile과_감독_소유권�
                 "actual App exit left IDE state running"
             );
             assert!(services.agent_hooks.server_info().is_none());
-            assert!(!services.remote.is_running());
-            assert!(!services.remote.has_active_session(&session));
             assert!(!lockfile.exists());
             assert!(!fixture.marker.exists());
             assert!(search.load(std::sync::atomic::Ordering::SeqCst));
@@ -271,7 +255,7 @@ async fn 실제_app_exit는_서버_세션_pending_lockfile과_감독_소유권�
                 rejected.await.unwrap(),
                 (IdeDiffOutcome::Rejected, None)
             ));
-            for port in [ide.port, u32::from(hooks.port), remote.port] {
+            for port in [ide.port, u32::from(hooks.port)] {
                 assert!(
                     TcpStream::connect((
                         std::net::Ipv4Addr::LOCALHOST,

@@ -296,6 +296,8 @@
 
 ## M. 원격 접속 서버 (실행 13)
 
+> 2026-12-14 사용자 결정으로 폐기(`docs/acknowledge/2026-12-14-native-remote-removal.md`). native 앱에 원격 접속 서버와 설정 Remote 섹션이 없어 이 절(M-1~M-8)과 "에이전트 명령 표" 9번은 실행하지 않습니다. 본문은 기록으로 둡니다.
+
 실행: P-9 명령, `<절>` = `M`.
 이 절이 바꾸는 것(P15): `127.0.0.1`의 임의 포트에 서버 소켓을 엽니다(외부 노출 없음, `native/taide-native-app/src/remote-http.rs` 87행). 비밀번호는 Keychain 계정 `remote-access`에 저장됩니다(P04). 접속 링크는 클립보드에 복사됩니다(P12). 개발 빌드는 실행 파일 옆 `remote-public/bundle-manifest.json`에서 브라우저 화면 자산을 읽는데(`native/taide-native-app/src/remote-assets.rs` 71~97행), 그 자산을 만드는 절차가 아직 없어 로그인 뒤 화면이 비어 있을 수 있습니다(확인 필요, `docs/quality-assurance/2026-10-04-m8-native-remote-assets.md` 38행). 로그인 화면은 서버가 직접 만듭니다(`crates/taide-remote/src/login_page.rs`).
 

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     future::Future,
     sync::Arc,
     time::{Duration, Instant},
@@ -7,14 +8,139 @@ use std::{
 use eframe::egui;
 use taide_model::{
     error::{AppError, AppResult},
-    system::{SystemUsage, SystemUsageProcess},
+    system::{SystemUsage, SystemUsageProcess, SystemUsageProcessKind},
 };
 use taide_runtime::{AppServices, TaskSupervisor};
+use taide_system::service::{self, ProcessRecord};
+use taide_system::store::SystemUsageStore;
 use tokio::sync::oneshot;
 
-use crate::remote_utilities::{self, Ports};
-
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
+const FALLBACK_CPU_COUNT: usize = 1;
+const APP_PROCESS_LABEL: &str = "TAIDE";
+
+pub type UsageLabels = HashMap<u32, (SystemUsageProcessKind, String)>;
+pub type LabelProvider = Arc<dyn Fn(&AppServices) -> UsageLabels + Send + Sync>;
+
+pub trait UsageProvider: Send + Sync {
+    fn collect_app_usage(&self) -> AppResult<SystemUsage>;
+    fn refresh_process_records(&self) -> Vec<ProcessRecord>;
+}
+
+impl UsageProvider for SystemUsageStore {
+    fn collect_app_usage(&self) -> AppResult<SystemUsage> {
+        SystemUsageStore::collect_app_usage(self)
+    }
+
+    fn refresh_process_records(&self) -> Vec<ProcessRecord> {
+        SystemUsageStore::refresh_process_records(self)
+    }
+}
+
+pub struct Ports {
+    pub usage: Arc<dyn UsageProvider>,
+    pub root_pid: Arc<dyn Fn() -> AppResult<u32> + Send + Sync>,
+    pub cpu_count: Arc<dyn Fn() -> usize + Send + Sync>,
+    pub label_providers: Vec<LabelProvider>,
+}
+
+impl Ports {
+    pub fn new(services: &AppServices, label_providers: Vec<LabelProvider>) -> Self {
+        Self {
+            usage: Arc::new(services.system_usage.clone()),
+            root_pid: Arc::new(taide_system::store::current_pid),
+            cpu_count: Arc::new(|| {
+                std::thread::available_parallelism()
+                    .map(|count| count.get())
+                    .unwrap_or(FALLBACK_CPU_COUNT)
+            }),
+            label_providers,
+        }
+    }
+}
+
+pub fn domain_label_providers() -> Vec<LabelProvider> {
+    vec![
+        Arc::new(|services| {
+            let projects = services.state.projects.read();
+            let mut labels = UsageLabels::new();
+            for (id, project) in projects.iter() {
+                for (_, pid) in services.terminal.foreground_pids(id) {
+                    labels.insert(
+                        pid,
+                        (SystemUsageProcessKind::Terminal, project.name.clone()),
+                    );
+                }
+            }
+            labels
+        }),
+        Arc::new(|services| {
+            let projects = services.state.projects.read();
+            let mut labels = UsageLabels::new();
+            for (id, project) in projects.iter() {
+                for agent in services.agents.agents_for(id) {
+                    labels.insert(
+                        agent.pid,
+                        (
+                            SystemUsageProcessKind::Agent,
+                            format!("{} · {}", agent.name, project.name),
+                        ),
+                    );
+                }
+            }
+            labels
+        }),
+        Arc::new(|services| {
+            let server_pids = services.lsp.server_pids();
+            let projects = services.state.projects.read();
+            let mut labels = UsageLabels::new();
+            for (project_id, server_name, pid) in server_pids {
+                let label = projects
+                    .get(&project_id)
+                    .map(|project| format!("{server_name} · {}", project.name))
+                    .unwrap_or(server_name);
+                labels.insert(pid, (SystemUsageProcessKind::Lsp, label));
+            }
+            labels
+        }),
+    ]
+}
+
+async fn collect_usage(services: &AppServices, ports: Arc<Ports>) -> AppResult<SystemUsage> {
+    services
+        .tasks
+        .run_blocking_result("system-usage-get", move || ports.usage.collect_app_usage())
+        .await
+}
+
+async fn collect_breakdown(
+    services: &AppServices,
+    ports: Arc<Ports>,
+) -> AppResult<Vec<SystemUsageProcess>> {
+    let _operation = services
+        .tasks
+        .begin_operation("system-usage-breakdown")
+        .ok_or_else(|| AppError::Forbidden("task supervisor is shutting down".into()))?;
+    let root_pid = (ports.root_pid)()?;
+    let mut labels = UsageLabels::new();
+    for provider in &ports.label_providers {
+        labels.extend(provider(services));
+    }
+    let cpu_count = (ports.cpu_count)();
+    let records = services
+        .tasks
+        .run_blocking_result("system-usage-breakdown", move || {
+            Ok(ports.usage.refresh_process_records())
+        })
+        .await?;
+    Ok(service::build_usage_processes(
+        &records,
+        root_pid,
+        APP_PROCESS_LABEL,
+        &labels,
+        cpu_count,
+    ))
+}
 
 struct Pending<T> {
     generation: Arc<()>,
@@ -154,13 +280,13 @@ impl Sampler {
         let summary_ports = self.ports.clone();
         self.summary
             .request(&services.tasks, context, now, foreground, async move {
-                remote_utilities::collect_usage(&summary_services, summary_ports).await
+                collect_usage(&summary_services, summary_ports).await
             });
         let detail_services = services.clone();
         let detail_ports = self.ports.clone();
         self.detail
             .request(&services.tasks, context, now, foreground, async move {
-                remote_utilities::collect_breakdown(&detail_services, detail_ports).await
+                collect_breakdown(&detail_services, detail_ports).await
             });
     }
 

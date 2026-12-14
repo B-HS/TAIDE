@@ -31,7 +31,6 @@ const SYNTHETIC_SOURCE: &str = "fn synthetic() {}\n";
 const KEPT_TITLE: &str = "보관.rs";
 const MISSING_TITLE: &str = "없는 탭";
 const DIRTY_EDIT: &str = "changed ";
-const CLOSE_TAB_EVENT: &str = "ide:close-tab-requested";
 const DIFF_TITLES: [&str; 2] = ["first-diff", "second-diff"];
 const CLI_BUNDLE_DIR: &str = "TAIDE.app/Contents/MacOS";
 const CLI_APP_EXECUTABLE: &str = "taide-native";
@@ -913,27 +912,6 @@ fn snapshot_tabs(application: &NativeApplication, project: &ProjectId) -> Vec<Ta
         .collect()
 }
 
-fn close_tab_requests(
-    frames: &mut tokio::sync::broadcast::Receiver<String>,
-) -> Vec<(String, Option<String>)> {
-    let mut requests = Vec::new();
-    loop {
-        let frame = match frames.try_recv() {
-            Ok(frame) => frame,
-            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
-            Err(_) => return requests,
-        };
-        let frame: Value = serde_json::from_str(&frame).unwrap();
-        if frame["event"] == CLOSE_TAB_EVENT {
-            let payload: Value = serde_json::from_str(frame["payload"].as_str().unwrap()).unwrap();
-            requests.push((
-                payload["tabName"].as_str().unwrap().to_owned(),
-                payload["requestId"].as_str().map(str::to_owned),
-            ));
-        }
-    }
-}
-
 #[test]
 fn 실제_app_agent_상태_변경은_zen_메인창과_보조창_탭바에_다시_그려진다() {
     let probe = egui::Context::default();
@@ -1307,8 +1285,6 @@ fn 실제_app_ide_close_tab은_dirty_확인없이_닫고_터미널_세션과_대
             .unwrap()
             .dirty
     );
-    let mut frames = application.services.remote.subscribe_events();
-
     let before = snapshot_tabs(application, &project);
     let closed = expect_tool(call_ide_tool(
         application,
@@ -1322,7 +1298,6 @@ fn 실제_app_ide_close_tab은_dirty_확인없이_닫고_터미널_세션과_대
         step(application, &context, Vec::new());
     }
     assert_eq!(snapshot_tabs(application, &project), before);
-    assert!(close_tab_requests(&mut frames).is_empty());
 
     let closed = expect_tool(call_ide_tool(
         application,
@@ -1345,10 +1320,6 @@ fn 실제_app_ide_close_tab은_dirty_확인없이_닫고_터미널_세션과_대
     );
     assert!(application.editor_state.pending_tab_close.is_none());
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), SYNTHETIC_SOURCE);
-    assert_eq!(
-        close_tab_requests(&mut frames),
-        [(KEPT_TITLE.to_owned(), None)]
-    );
 
     let closed = expect_tool(call_ide_tool(
         application,
@@ -1374,10 +1345,6 @@ fn 실제_app_ide_close_tab은_dirty_확인없이_닫고_터미널_세션과_대
                     .any(|tab| tab.id == terminal_id)
                 && node_rect(output, &terminal.title, tab_bar()).is_none()
         },
-    );
-    assert_eq!(
-        close_tab_requests(&mut frames),
-        [(terminal.title.clone(), None)]
     );
 
     let mut pending = DIFF_TITLES.map(|title| {
@@ -1438,14 +1405,6 @@ fn 실제_app_ide_close_tab은_dirty_확인없이_닫고_터미널_세션과_대
                     .all(|title| node_rect(output, title, tab_bar()).is_none())
         },
     );
-    let mut requests = close_tab_requests(&mut frames);
-    requests.sort();
-    let expected = DIFF_TITLES
-        .iter()
-        .zip(&pending)
-        .map(|(title, (request_id, ..))| ((*title).to_owned(), Some(request_id.clone())))
-        .collect::<Vec<_>>();
-    assert_eq!(requests, expected);
 }
 
 #[test]

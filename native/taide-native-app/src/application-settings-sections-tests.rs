@@ -334,8 +334,8 @@ pub(super) fn successes(application: &NativeApplication) -> Vec<String> {
 
 /// Agent ports whose `taide` shell command is absent, so the Interface row never reads the real
 /// `/usr/local/bin/taide`.
-pub(super) fn missing_cli_agents() -> Arc<crate::remote_agents::Ports> {
-    let mut agents = crate::remote_agents::Ports::new();
+pub(super) fn missing_cli_agents() -> Arc<crate::settings_ports::AgentPorts> {
+    let mut agents = crate::settings_ports::AgentPorts::new();
     agents.cli_status = Arc::new(|| {
         taide_runtime::agent_host::cli_install_status(std::path::Path::new(
             "/nonexistent/taide-settings-fixture/taide",
