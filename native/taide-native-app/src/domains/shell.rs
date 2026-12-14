@@ -1102,7 +1102,18 @@ impl NativeApplication {
     /// Original `projectClosed` handling (`ipc-sync-provider.tsx` 313-331): the project's documents
     /// are released, its explorer caches go so a reopen starts from a fresh tree, and peek buffers
     /// it owned are re-resolved. Safe to repeat, since a rail close arrives as reply and event.
+    /// While the shell snapshot still shows the project the close waits for a later tick, so a
+    /// frame painted from that snapshot cannot reopen what was released.
     pub(crate) fn forget_closed_project(&mut self, project: &ProjectId) {
+        let snapshot = self.controller.snapshot();
+        if snapshot.project(project).is_some() || snapshot.layouts.contains_key(project) {
+            self.shell_state.provider_events.record(
+                &taide_model::app_event::AppEvent::ProjectClosed {
+                    project_id: project.clone(),
+                },
+            );
+            return;
+        }
         self.release_project_documents(project);
         self.forget_explorer_search_project(project);
         let explorer = &mut self.explorer_search_state;

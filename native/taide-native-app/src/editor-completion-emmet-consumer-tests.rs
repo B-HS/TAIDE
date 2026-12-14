@@ -140,6 +140,9 @@ fn native_emmet의_기존후보는_편집후_새축약식으로_다시생성한�
         fixture.state.entries[&fixture.view].emmet[0].insert,
         0.."div.foo".len()
     );
+    settle_builtin(&mut fixture);
+    fixture.frame(Vec::new(), &[]);
+    assert!(!fixture.geometry.rows.is_empty());
     assert!(fixture.frame(vec![key(Key::Tab, Modifiers::NONE)], &[]));
     assert_eq!(fixture.text(fixture.document), "<div class=\"foo\"></div>");
 }
@@ -233,7 +236,9 @@ fn native_emmet의_다중커서와_mirror는_실제문서에_한번의_undo로_�
         )
         .unwrap();
     fixture.frame(Vec::new(), &[Command::Trigger]);
+    settle_builtin(&mut fixture);
     fixture.frame(Vec::new(), &[]);
+    assert!(!fixture.geometry.rows.is_empty());
     assert!(fixture.frame(vec![key(Key::Tab, Modifiers::NONE)], &[]));
     assert_eq!(fixture.text(fixture.document), "<div></div>\n<div></div>");
     assert_eq!(

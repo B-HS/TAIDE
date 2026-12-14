@@ -1719,7 +1719,7 @@ pub(super) fn plugins(
     data.observe(Query::Plugins, mounting, web_time::Instant::now());
     dialogs::settle(ui, &mut state.returning_focus);
     ui.spacing_mut().item_spacing.y = PLUGIN_SECTION_GAP;
-    match data.plugins() {
+    ui.scope(|ui| match data.plugins() {
         Status::Pending => {
             small(
                 ui,
@@ -1762,7 +1762,7 @@ pub(super) fn plugins(
                 DASH_LENGTH,
             ));
         }
-    }
+    });
     let mut vsix_origin = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::Vec2::splat(PLUGIN_INLINE_GAP);

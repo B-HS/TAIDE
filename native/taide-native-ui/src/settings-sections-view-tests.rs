@@ -1040,6 +1040,31 @@ fn plugins_버튼은_파일선택_새로고침_회전_폴더를_요청하고_진
     );
 }
 
+#[test]
+fn plugins_버튼은_목록이_도착한_프레임의_누름도_받는다() {
+    for plugins in [Vec::new(), vec![plugin("alpha", true, None)]] {
+        let mut scene = Scene::new();
+        let (output, _) = scene.frame(Vec::new());
+        assert!(matches!(scene.data().plugins(), Status::Pending));
+        let import = traces(&output, "settings.pluginImportVsixButton")
+            .last()
+            .unwrap()
+            .rect;
+        scene.answer(|query, generation| {
+            (query == Query::Plugins).then(|| Reply::Plugins {
+                generation,
+                result: Ok(plugins.clone()),
+            })
+        });
+        scene.frame(click(import.center()));
+        assert!(
+            matches!(scene.data().take_pick(), Some(PickPurpose::Vsix(_))),
+            "plugins={}",
+            plugins.len()
+        );
+    }
+}
+
 fn flat_shapes(drawing: &egui::FullOutput) -> Vec<egui::Shape> {
     let mut pending = drawing
         .shapes
