@@ -43,12 +43,14 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ### 3.2 진행 중
 
-2026-12-14에 lane 2개를 동시에 시작했습니다. 기준 커밋은 둘 다 `505ca224`, worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`, QA 문서 날짜는 `2026-12-14`, 지시문은 `docs/utils/2026-12-13-native-fix-lanes/<lane>.json`, 작업자 지시문 전문은 `prompts/<lane>.md`입니다. 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다.
+2026-12-14에 lane 4개를 동시에 돌리고 있습니다. 기준 커밋은 `fix-desktop-4`·`5`가 `505ca224`, `fix-desktop-6`·`7`이 `fd704272`(코드는 같고 문서만 다름), worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`, QA 문서 날짜는 `2026-12-14`, 지시문은 `docs/utils/2026-12-13-native-fix-lanes/<lane>.json`, 작업자 지시문 전문은 `prompts/<lane>.md`입니다. 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다.
 
 | lane | 묶음(직렬) → 리뷰 → 수정 | 내용 |
 | --- | --- | --- |
 | `fix-desktop-4` | exit → navigation → overload | 앱 종료 정리가 끝나지 않는 매달림(남은 operation lease 추정)과 미뤄 둔 프로젝트 닫힘 정리의 유실, F4·F12·문서 링크·breadcrumb·workspace symbol의 "열고 이동" 응답이 무관한 layout 변경과 겹치면 버려지는 경쟁 창(원본 기준으로 판정을 좁힘), 분할선 끌기 검사와 16-thread 과부하에서만 실패한 검사 6종 |
 | `fix-desktop-5` | settings → visual | 설정의 다른 section에 같은 egui id 이동 모양이 있는지, snippet catalog의 원격 전용 단절·재연결 API 삭제, 설정 글꼴 목록의 글꼴 파일 전체 읽기(앱 `settings-ports.rs`가 `system_fonts` DB를 쓰게 함), 탐색기 전환 줄 아래 3px 틈, 설정 스위치 행의 12px, 테마 행 버튼 hover 색, 언어 팝업 잘림의 원인, 닫기 글리프, 표 병합 색인의 메모리 상한 |
+| `fix-desktop-6` | welcome → cursor | 사용자 보고(2026-12-14, 기준 `fd704272`): Welcome 화면이 가운데가 아니라 왼쪽 위에 붙음(user-5), 편집기 글자 위의 마우스 커서가 I자가 아님(user-7, 터미널 등 다른 텍스트 표면도 원본과 대조) |
+| `fix-desktop-7` | open-default | 사용자 결정(2026-12-14, 기준 `fd704272`): html·htm·svg·csv 의 기본 열기를 코드 편집기로, 우클릭의 열기 방식 선택을 양쪽으로(user-6, `docs/acknowledge/2026-12-14-native-text-preview-default-editor.md`) |
 
 - 실행: Claude Code에서는 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js"})`입니다. `target/`은 git이 무시하므로 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-13-native-fix-lanes/<lane>.json docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js --prompts docs/utils/2026-12-13-native-fix-lanes/prompts/<lane>.md`로 다시 만듭니다. 실행 ID는 `docs/PROCESS.md`의 2026-12-14 줄에 적습니다. 끊기면 `resumeFromRunId`로 이어 가고, 다른 실행 환경에서는 `prompts/<lane>.md`의 끊긴 단계부터 실행합니다(worktree에 앞 단계의 미커밋 변경이 남아 있습니다).
 - 끝나면 `docs/GUIDE.md` 4.3·4.4절대로 검수 → lane 브랜치 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → 게이트 → TS 검사 → 푸시 → 회수 순서입니다. 두 lane이 함께 고치는 문서는 `20-gates-31-33.md`(같은 위치에 갱신 줄, 양쪽을 모두 남김)와 기능표입니다.

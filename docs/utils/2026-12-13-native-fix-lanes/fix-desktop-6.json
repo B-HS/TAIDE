@@ -1,0 +1,42 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "fd704272",
+    "date": "2026-12-14",
+    "lanes": [
+        "fix-desktop-6",
+        "fix-desktop-4",
+        "fix-desktop-5",
+        "fix-desktop-7"
+    ],
+    "lane": {
+        "key": "fix-desktop-6",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-6",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-6",
+        "docs": [
+            "10-remaining-shell.md",
+            "11-remaining-editor-preview.md",
+            "13-remaining-terminal-agent.md",
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격(native/taide-remote-web 과 앱의 원격 서버)은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "note": "\n# 이 lane(fix-desktop-6)의 범위\n사용자가 2026-12-14 에 병합된 개발 빌드를 직접 보고 알려 준 화면 버그 두 건(user-5, user-7)입니다. 사용자 문장: \"Welcome 페이지도 좀 잘 해놔 중앙에없고 맨위에 붙어있잖아\", \"그리고 에디터에서는 커서가 텍스트 입력할때처럼의 I자형태여야지 그냥 냅다 커서네\". 원문 기록은 docs/acknowledge/2026-12-14-native-fix-session-instructions.md 4절입니다. 검토 finding 전문 파일이 없으므로 묶음 지시에 증상과 단서를 적었습니다. 공통 배경의 'finding 하나를 다루는 순서'와 검사 원칙은 그대로 적용합니다. 대상은 기능표의 shell-26~31 행과 관련되지만 실행 순서 2번에서는 묶음 지시의 증상부터 읽습니다. 원격 사양·원격 진입 경로는 해당 없습니다(원격은 삭제됨).\n\n화면 항목이므로 원본 TS(src/ 의 컴포넌트와 CSS, 공용 Button·Card 컴포넌트의 크기 규칙)에서 배치 수치·색 토큰·글꼴·상태를 먼저 확인합니다. GUI 는 실행하지 않습니다. 메인이 병합 뒤 앱을 띄워 창 캡처로 확인합니다. 고치기 전에 UI crate 전체와 관련 앱 필터의 통과 수를 먼저 적습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다.\n\n## 경계\n- 같은 시간에 fix-desktop-5 lane 이 native/taide-native-ui/src/shell.rs 의 닫기 글리프(slot 헤더와 탭), symbol-sidebar.rs, 설정 화면 파일들, theme-editor.rs 를 고칩니다. 이 lane 은 shell.rs 에서 Welcome 표면을 그리는 함수들과 그 호출부만 고치고 닫기 글리프·탭 막대·slot 헤더는 건드리지 않습니다.\n- fix-desktop-4 lane 이 앱의 종료·프로젝트 닫힘 경로, '열고 이동' 응답 판정, 부하에서 흔들리는 앱 검사(shell layout, typescript, minimap, markdown, claude history 등)를 고칩니다. 이 lane 은 그 파일들을 건드리지 않고, 새 실제 App 검사는 Welcome 을 다루는 기존 검사 파일이나 새 검사 파일에 둡니다.\n- 앱 lib 전체 실행에서 Welcome 과 무관한 검사가 실패하면 단독으로 한 번 다시 실행해 구분하고 QA 에 적습니다.\n- fix-desktop-7 lane 이 파일의 기본 열기 방식(html·htm·svg·csv 를 코드 편집기로)과 탐색기·탭 우클릭의 열기 방식 선택을 고칩니다(앱의 open_with.rs 와 열기 경로, UI crate 의 explorer.rs 컨텍스트 메뉴). 이 lane 은 그 파일들을 건드리지 않습니다.",
+        "bundles": [
+            {
+                "key": "welcome",
+                "ids": [
+                    "user-5"
+                ],
+                "brief": "user-5: Welcome 화면의 내용이 가운데가 아니라 왼쪽 위에 붙어 있습니다.\n\n사용자 캡처(2026-12-14, 프로젝트 안의 Welcome 탭)에서 보인 것: 제목 'TAIDE'와 힌트 'Open a folder to start a project', 버튼 세 개(Open Folder, Open File, New Terminal. New Terminal 은 둘째 줄로 넘어감), 'Keyboard Shortcuts' 카드가 편집 영역의 왼쪽 위(왼쪽에서 약 83px, 탭 줄 바로 아래)에서 시작합니다. 제목 글자가 원본보다 작고 굵지 않아 보입니다. 제목·힌트·버튼 줄 사이의 세로 간격이 거의 없습니다.\n\n원본: src/features/welcome/welcome-screen.tsx 47~48행이 바깥을 'bg-app-background flex h-full w-full justify-center overflow-y-auto', 안쪽 열을 'my-auto flex w-96 flex-col gap-6 py-10'으로 둡니다. 곧 폭 384px 의 열이 가로 가운데, 세로 가운데(my-auto)에 놓이고, 내용이 영역보다 길면 위에서부터 스크롤됩니다(위아래 여백 py-10). 제목은 50행 'text-2xl font-semibold tracking-tight', 힌트는 51행, 버튼 줄은 55행 'flex flex-wrap items-center gap-2', 최근 프로젝트는 76~100행, 단축키 카드는 110~121행(Card 'py-4', 제목 줄, 'grid grid-cols-2 gap-x-4 gap-y-1.5 px-4 text-xs')입니다. 이 화면은 두 곳에서 같은 컴포넌트로 쓰입니다(src/widgets/welcome/welcome-container.tsx: 프로젝트가 없을 때의 전체 화면과 프로젝트 안의 welcome 탭).\n\nnative: Welcome 표면은 native/taide-native-ui/src/shell.rs 에서 그립니다(Region::Welcome, welcome_shortcut_grid 와 그 주변 함수, 데이터는 welcome.rs 의 WelcomeContent). 앱 쪽 배선은 native/taide-native-app/src/welcome.rs 입니다.\n\n할 일:\n1. 원본의 배치를 요소별로 표로 적습니다(바깥·안쪽 열의 정렬과 폭, 요소 사이 간격, 제목·힌트·버튼·섹션 머리·최근 프로젝트 행·단축키 카드의 글꼴 크기·굵기·자간·색 토큰·높이·padding·모서리, 버튼의 variant 별 모양과 아이콘 크기, 비활성 상태와 그때의 안내 문구, 최근 프로젝트 조회 실패 안내). 공용 Button·Card 의 수치는 src/shared/ui 에서 확인합니다.\n2. native 의 두 사용처(프로젝트 0개 전체 화면, 프로젝트 안의 welcome 탭과 빈 pane 의 Welcome 분기)에서 같은 요소의 실제 사각형과 글꼴을 하네스로 재어 같은 표에 나란히 적습니다. 영역 크기를 넓은 것(예: 1100×800), 좁은 것(열 폭 384 보다 좁음), 낮은 것(내용보다 낮아 스크롤이 필요함) 세 가지로 잽니다.\n3. 차이마다 결함인지 판정하고, 결함이면 그리기를 단언하는 실패 검사를 먼저 쓴 뒤 고칩니다. 최소한 이것을 단언합니다: (a) 넓은 영역에서 열의 가로 가운데가 영역의 가로 가운데와 같고 열 폭이 384, (b) 열의 세로 가운데가 영역의 세로 가운데와 같음, (c) 낮은 영역에서는 위쪽 여백 40 에서 시작해 스크롤되고 내용이 잘리지 않음, (d) 좁은 영역에서의 동작이 원본과 같음(원본의 w-96 이 줄어드는지 넘치는지 확인해 같게), (e) 요소 사이 간격(gap-6, gap-1, gap-2)과 제목 글꼴(크기 24px, semibold, tracking-tight), (f) 버튼 세 개의 줄바꿈이 원본과 같음(원본 수치로 계산해 384px 안에 셋이 한 줄에 들어가는지 먼저 확인), (g) 두 사용처가 같은 배치를 씀.\n4. 사용자 캡처에는 탭 줄과 Welcome 내용 사이에 빈 띠와 그 아래 가로선이 보입니다. Welcome 탭에서 원본은 탭 줄 바로 아래부터 Welcome 영역인지(breadcrumb 나 도구 줄이 없는지) 확인하고, native 가 Welcome 탭에 원본에 없는 띠나 선을 그리면 고칩니다. 원본과 같으면 refuted 로 적습니다.\n5. 실제 App 경로 검사: 프로젝트가 열린 상태에서 Welcome 탭이 활성일 때와 프로젝트가 0개일 때, Welcome 열이 영역 가운데에 그려지고 버튼 누름이 기존처럼 동작함을 단언합니다(기존 Welcome 검사가 위치에 기대고 있으면 원본 수치를 근거로 고치고 QA 에 표로 적음).\n6. 같은 원인(가운데 정렬해야 할 열을 왼쪽 위에 그림)이 다른 빈 상태 화면에 있는지 UI crate 에서 후보를 찾아 QA 에 표로 적습니다. 고치는 것은 Welcome 으로 한정하고 나머지는 후보 목록으로 남깁니다.\n\n완료 조건: 원본 대 native 수치 표, 실패 검사 → 통과 기록, UI crate cargo check --quiet --all-targets --features native-host,inspection 와 UI 전체 검사(-- --skip snippet_ --skip 설치된_monaco. 이 두 가지는 worktree 에 node_modules 가 없어 실행하지 못함), 앱 cargo check --quiet --all-targets, 앱 lib 의 welcome·shell 필터(-- --test-threads=2)와 string_audit, UI·앱 clippy -D warnings, fmt --check 종료 코드 0. docs/bug/2026-12-14-native-welcome-not-centered.md(증상, 재현, 원인, 해결, 검증, 남은 위험)를 씁니다. 기능표는 shell-26~31 가운데 근거가 바뀐 행만 고칩니다.\n고치는 파일: native/taide-native-ui/src/shell.rs 의 Welcome 표면 함수와 호출부, welcome.rs, 그 검사, 필요하면 native/taide-native-app/src/welcome.rs 와 Welcome 실제 App 검사.\nQA 문서: docs/quality-assurance/2026-12-14-native-lane-fix-desktop-6-welcome.md(사용자 실기 항목에 '프로젝트 안의 Welcome 탭과 프로젝트 0개 화면에서 내용이 가운데에 보이는지'를 적음)"
+            },
+            {
+                "key": "cursor",
+                "ids": [
+                    "user-7"
+                ],
+                "brief": "user-7: 편집기 글자 영역 위에서 마우스 커서가 I자(텍스트) 모양이 아니라 화살표입니다.\n\n단서: native/taide-native-ui/src 와 native/taide-native-app/src 에 egui 의 CursorIcon::Text 를 쓰는 곳이 없습니다(rg 로 확인됨). 편집기 표면은 native/taide-native-ui/src/editor_surface.rs 와 그 주변 모듈입니다.\n\n원본: 편집기는 Monaco 입니다. 영역별 마우스 커서는 Monaco 의 CSS 와 옵션이 정합니다. /Users/hyunseokbyun/development/TAIDE/node_modules/monaco-editor 의 CSS(읽기 전용)에서 글자 영역(view-lines, mouseStyle 기본값), 줄 번호와 glyph margin, 접기 아이콘, minimap, 스크롤바, overview ruler, 링크(수식 키를 누른 채 올렸을 때), 찾기 위젯·완성 목록·hover 같은 겹침 위젯 위의 커서를 확인하고, 원본 TAIDE 가 편집기 옵션(src/ 의 Monaco 생성 옵션)이나 자체 CSS 로 바꾼 것이 있는지 확인해 표로 적습니다. diff 편집기와 읽기 전용 편집기도 같은 표에 넣습니다.\n\n할 일:\n1. 위 표대로 native 편집기의 영역별 커서를 맞춥니다. 글자 영역 위에서는 I자, 그 밖의 영역은 원본대로(기본 화살표, 누를 수 있는 곳은 원본이 pointer 면 pointer). 끌어서 선택하는 동안 포인터가 편집기 밖으로 나가도 원본처럼 유지되는지, 겹침 위젯이 글자 영역을 덮고 있을 때는 위젯의 커서가 우선하는지 확인합니다.\n2. 검사는 하네스에서 포인터를 각 영역에 올린 프레임의 출력 커서(egui 의 platform_output.cursor_icon)를 단언합니다. 수정 전에 글자 영역 단언이 실패하는 것을 실행으로 확인합니다. 실제 App 경로 검사도 하나 둡니다(파일을 연 편집기의 글자 위에서 I자, 줄 번호 위에서 원본과 같은 모양).\n3. 같은 원인이 다른 텍스트 표면에도 있는지 판정합니다. 터미널(원본 xterm 의 CSS: 글자 영역, 마우스 보고가 켜진 프로그램일 때, 링크 위), markdown 미리보기의 글자, 미리보기의 선택 가능한 글자, 편집기 안의 입력칸(찾기·바꾸기, 이름 바꾸기, 인라인 편집 입력)을 원본 CSS 와 대조해 표로 적고, 원본과 다르면 같은 방식으로 고칩니다. 터미널 표면은 native/taide-native-app/src/terminal_surface.rs 입니다. 범위가 커서 이 묶음 안에 끝내지 못하는 표면은 고치지 말고 후보 표로 남깁니다(편집기는 반드시 끝냄).\n4. egui 가 커서를 정하는 순서(같은 프레임에서 뒤에 그린 위젯이 덮어씀)를 native/vendor 의 egui 소스에서 확인해, 편집기 위에 그리는 겹침 위젯과 충돌하지 않게 합니다. vendor fork 는 고치지 않습니다.\n\n완료 조건: 원본 대 native 영역별 커서 표, 실패 검사 → 통과 기록, UI crate cargo check --quiet --all-targets --features native-host,inspection 와 UI 전체 검사(-- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets, 앱 lib 의 편집기·터미널 관련 필터(-- --test-threads=2), UI·앱 clippy -D warnings, fmt --check 종료 코드 0. docs/bug/2026-12-14-native-editor-text-cursor.md 를 씁니다. 기능표는 근거가 바뀐 행만 고치고, 영역별 커서를 다루는 행이 없으면 editor 영역 표 끝에 새 행을 더합니다(원본 근거는 위에서 확인한 Monaco CSS 와 옵션).\n고치는 파일: native/taide-native-ui/src/editor_surface.rs 와 편집기 겹침 위젯 파일, 3번에서 결함으로 판정한 표면의 파일과 그 검사.\nQA 문서: docs/quality-assurance/2026-12-14-native-lane-fix-desktop-6-cursor.md(사용자 실기 항목에 편집기 글자·줄 번호·minimap·스크롤바 위의 커서 모양을 적음)"
+            }
+        ]
+    }
+}
