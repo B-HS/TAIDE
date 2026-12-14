@@ -10,7 +10,6 @@ LOCK_DIRECTORIES=(
     native/taide-native-syntax
     native/taide-native-terminal
     native/taide-native-retained
-    native/taide-remote-web
 )
 STATUS=0
 FETCH_FLAG=

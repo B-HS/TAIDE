@@ -230,11 +230,7 @@ pub fn assemble(state: AppState, tasks: TaskSupervisor, events: Arc<dyn EventSin
         events.clone(),
     );
     let git_events = Arc::new(crate::event_relay::GitEvents::new(services.git.clone()));
-    services.events = Arc::new(crate::event_relay::Relay::new(
-        events,
-        services.remote.clone(),
-        git_events.clone(),
-    ));
+    services.events = Arc::new(crate::event_relay::Relay::new(events, git_events.clone()));
     Assembly {
         services: Arc::new(services),
         git_events,

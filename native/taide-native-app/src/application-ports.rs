@@ -2,15 +2,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use taide_agent::constants::{AGENT_POLL_UNIX_MS, AGENT_POLL_WINDOWS_MS};
-use taide_model::app::AppInfo;
 use taide_model::app_event::AppEvent;
-use taide_runtime::sync_gist_http::SyncGistHttpPort;
 use taide_runtime::{AppServices, EventSink, agent_actions, agent_host};
 
-use crate::event_relay::GitEvents;
-use crate::remote_preferences::Reconcile;
-use crate::remote_serving::AssetResolver;
-use crate::remote_ws::Dispatch;
+use crate::settings_integrations::Reconcile;
 
 const AGENT_POLL_TASK: &str = "agent-poll";
 const AGENT_POLL_INTERVAL: Duration = Duration::from_millis(if cfg!(windows) {
@@ -70,96 +65,22 @@ pub(crate) fn start_ide_reconcile(services: Arc<AppServices>) {
 pub struct Ports {
     pub(crate) view_states: Arc<crate::editor_view_state_sync::Shared>,
     pub ide: Arc<crate::ide_server::Ports>,
-    pub remote: Arc<crate::remote_http::Ports>,
-    pub dispatch: Arc<Dispatch>,
     pub reconcile: Reconcile,
     pub(crate) wait_markers: Arc<crate::external_open::WaitMarkers>,
 }
 
 impl Ports {
-    pub fn new(
-        services: &AppServices,
-        git_events: Arc<GitEvents>,
-        terminal: crate::remote_terminal::Ports,
-        assets: AssetResolver,
-        info: AppInfo,
-    ) -> Self {
-        Self::build(services, git_events, terminal, assets, info, None)
-    }
-
-    pub fn with_loading_assets(
-        services: &AppServices,
-        git_events: Arc<GitEvents>,
-        terminal: crate::remote_terminal::Ports,
-        assets: Arc<crate::remote_assets::Catalog>,
-        info: AppInfo,
-    ) -> Self {
-        Self::build(
-            services,
-            git_events,
-            terminal,
-            assets.resolver(),
-            info,
-            Some(assets),
-        )
-    }
-
-    fn build(
-        services: &AppServices,
-        git_events: Arc<GitEvents>,
-        terminal: crate::remote_terminal::Ports,
-        assets: AssetResolver,
-        info: AppInfo,
-        loading_assets: Option<Arc<crate::remote_assets::Catalog>>,
-    ) -> Self {
+    pub fn new(terminals: Arc<crate::terminal_host::Hub>, version: String) -> Self {
         let view_states = Arc::new(crate::editor_view_state_sync::Shared::default());
-        let layout_actions = crate::ide_tools::LayoutActions::new(terminal.terminals.clone())
-            .with_view_states(view_states.clone());
+        let layout_actions =
+            crate::ide_tools::LayoutActions::new(terminals).with_view_states(view_states.clone());
         let wait_markers = layout_actions.wait_markers.clone();
-        let ide = Arc::new(crate::ide_server::Ports::new(
-            layout_actions,
-            info.version.clone(),
-        ));
-        let mut connections = None;
-        let remote = Arc::new_cyclic(|weak_remote| {
-            let reconcile = Arc::new(crate::settings_integrations::Integrations::with_assets(
-                ide.clone(),
-                weak_remote.clone(),
-                loading_assets,
-            ))
-            .reconcile();
-            let terminals = terminal.terminals.clone();
-            let dispatch = Arc::new(crate::remote_dispatch::create_dispatch(
-                crate::remote_dispatch::Ports {
-                    view_states: view_states.clone(),
-                    preferences: crate::remote_preferences::Ports {
-                        info,
-                        reconcile: reconcile.clone(),
-                    },
-                    agents: crate::remote_agents::Ports::new(),
-                    git: crate::remote_git::Ports::new(git_events),
-                    lsp: crate::remote_lsp::Ports::new(),
-                    terminal,
-                    utilities: crate::remote_utilities::Ports::new(
-                        services,
-                        crate::remote_utilities::domain_label_providers(),
-                    ),
-                    create_gist_client: Arc::new(SyncGistHttpPort::default),
-                },
-                move |services| {
-                    crate::projects::NativeProjects::new(services).with_terminals(terminals.clone())
-                },
-            ));
-            let socket = crate::remote_ws::socket_action(dispatch.clone());
-            connections = Some((reconcile, dispatch));
-            crate::remote_http::Ports { socket, assets }
-        });
-        let (reconcile, dispatch) = connections.expect("remote ports constructor initialized");
+        let ide = Arc::new(crate::ide_server::Ports::new(layout_actions, version));
+        let reconcile =
+            Arc::new(crate::settings_integrations::Integrations::new(ide.clone())).reconcile();
         Self {
             view_states,
             ide,
-            remote,
-            dispatch,
             reconcile,
             wait_markers,
         }
@@ -170,7 +91,6 @@ impl Ports {
         let mut current = settings.clone();
         current.ide_integration_enabled = false;
         current.agent_hooks_enabled = false;
-        current.remote_access_enabled = false;
         (self.reconcile)(services, current, settings).await;
     }
 
@@ -179,7 +99,6 @@ impl Ports {
     }
 
     pub(crate) fn stop_services(services: &AppServices) {
-        crate::remote_http::stop(services);
         crate::agent_hooks::stop(services);
         crate::ide_server::stop(services);
     }

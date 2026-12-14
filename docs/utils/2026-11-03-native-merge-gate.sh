@@ -49,12 +49,6 @@ limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-na
 report retained $?
 limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/Cargo.toml" -p taide-infra -p taide-model -p taide-file -p taide-git "${TARGET[@]}" --no-fail-fast >"$OUT/shared.log" 2>&1
 report shared $?
-cargo check --quiet --manifest-path "$ROOT/native/taide-remote-web/Cargo.toml" --target wasm32-unknown-unknown --lib --features web-entry "${TARGET[@]}" >"$OUT/remote-web.log" 2>&1
-report remote-web $?
-limit "$CRATE_TIMEOUT_SECONDS" cargo test --manifest-path "$ROOT/native/taide-remote-web/Cargo.toml" --features inspection "${TARGET[@]}" --no-fail-fast >"$OUT/remote-web-host.log" 2>&1
-report remote-web-host $?
-cargo check --quiet --manifest-path "$ROOT/native/taide-remote-web/tests/browser-probe/Cargo.toml" --target wasm32-unknown-unknown --lib "${TARGET[@]}" >"$OUT/remote-web-probe.log" 2>&1
-report remote-web-probe $?
 mkdir -p "$OUT/clippy"
 clippy app app
 clippy app-inspection app --features inspection

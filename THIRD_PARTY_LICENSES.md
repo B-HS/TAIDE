@@ -7,9 +7,9 @@ belongs to someone else.
 This file covers five kinds of third-party code TAIDE distributes notices for:
 bundled color themes (shipped inside the app), bundled TextMate grammars used
 for syntax highlighting (shipped inside the app via the `shiki` package, and
-embedded as the same files in the Rust-native build), bundled fonts served to
-the remote browser client, language servers that the in-app LSP installer
-downloads on demand (not bundled — fetched from the upstream project's own
+embedded as the same files in the Rust-native build), fonts compiled into the
+Rust-native app or kept as its test fixtures, language servers that the in-app
+LSP installer downloads on demand (not bundled — fetched from the upstream project's own
 release infrastructure at install time, and cached under the user's app-data
 directory), and a small number of bundled npm libraries whose non-trivial
 internal licensing (a transitive dependency, or non-obvious authorship)
@@ -481,8 +481,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - Copyright (c) 2020 ridiculous_fish
 - Used only by `native/taide-native-syntax` for the Rust-native find widget
   and snippet transforms, including the engine's `utf16` feature.
-  The editor and UI crates do not depend on this engine, and it is not part
-  of the frozen browser Wasm client's dependency graph.
+  The editor and UI crates do not depend on this engine.
 
 ### iana-time-zone 0.1.65 (native snippet time variables)
 
@@ -493,7 +492,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - Already included through chrono, and also referenced directly by
   `native/taide-native-app` for the system's IANA time zone name in snippets.
   No package or version is added to the locked graph. This direct reference
-  stays in the native app; editor, UI, and frozen browser manifests are unchanged.
+  stays in the native app; editor and UI manifests are unchanged.
 
 ### Codicons (native find widget)
 
@@ -505,34 +504,30 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   from Monaco Editor 0.56.0, used for the original find and replace icons.
   Attribution, source, license and warranty information are retained in
   `native/taide-native-app/assets/codicons/NOTICE.md`. No endorsement is implied.
-- `native/taide-remote-web/web/fonts/codicon.ttf` is the same unchanged file
-  copied into the remote browser client's runtime font directory for the
-  `taide-monaco-codicons` family. SHA-256
-  `cc2472e239e17062e7760af87f8f5997720cc0d94aa014a615c418baaf6333a8`.
 
-### Noto Sans KR and Noto Sans JP (remote browser CJK fonts)
+### Noto Sans KR and Noto Sans JP (native test fixtures)
 
 - Source: Google Fonts, official SIL Open Font License distribution
     - https://github.com/google/fonts/tree/main/ofl/notosanskr
     - https://github.com/google/fonts/tree/main/ofl/notosansjp
 - Downloaded files (2026-12-04, unmodified):
-    - `native/taide-remote-web/web/fonts/NotoSansKR-Variable.ttf` —
+    - `native/taide-native-app/tests/fixtures/fonts/NotoSansKR-Variable.ttf` —
       10,414,588 bytes, SHA-256
       `194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252`
-    - `native/taide-remote-web/web/fonts/NotoSansJP-Variable.ttf` —
+    - `native/taide-native-app/tests/fixtures/fonts/NotoSansJP-Variable.ttf` —
       9,589,900 bytes, SHA-256
       `c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f`
 - Version from the font name table: `2.004-H2`.
 - Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name
   'Source'.
 - License: SIL Open Font License 1.1. The full text is reproduced below and
-  also stored verbatim next to the bundled assets:
-    - `native/taide-remote-web/font-licenses/OFL-NotoSansKR.txt`
-    - `native/taide-remote-web/font-licenses/OFL-NotoSansJP.txt`
+  also stored verbatim next to the font files:
+    - `native/taide-native-app/tests/fixtures/fonts/OFL-NotoSansKR.txt`
+    - `native/taide-native-app/tests/fixtures/fonts/OFL-NotoSansJP.txt`
       Both copies have SHA-256
       `1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9`.
-- The remote browser client fetches these files from `remote-public/fonts/` at
-  runtime and registers them as `Noto Sans KR` and `Noto Sans JP` in egui.
+- Only the Rust-native font tests read these files. They are not packaged into
+  the app bundle; the app resolves CJK text through the system fonts.
 
 ```text
 Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
@@ -628,6 +623,163 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+### egui default fonts (compiled into the Rust-native app)
+
+- Source: `epaint_default_fonts` 0.36.2 from
+  [emilk/egui](https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts),
+  crate license `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`.
+- `native/taide-native-app/Cargo.toml` enables the eframe `default_fonts`
+  feature, so the four unmodified font files below are embedded in the app
+  binary with `include_bytes!`. The license texts are the files next to each
+  font in that crate's `fonts/` directory.
+    - `Ubuntu-Light.ttf` — Ubuntu Font Licence 1.0 (`UFL.txt`, reproduced below).
+    - `Hack-Regular.ttf` — Hack, Copyright 2018 Source Foundry Authors, MIT
+      License; Bitstream Vera Sans Mono, Copyright 2003 Bitstream Inc., Bitstream
+      Vera License with Reserved Font Names "Bitstream" and "Vera"; DejaVu
+      changes in the public domain (`Hack-Regular.txt`, reproduced below after
+      the Ubuntu Font Licence, including the full Bitstream Vera License).
+    - `NotoEmoji-Regular.ttf` — Noto Emoji, SIL Open Font License 1.1
+      (`OFL.txt`; the same license text is reproduced in the Noto Sans section
+      above).
+    - `emoji-icon-font.ttf` — emoji-icon-font, Copyright (c) 2014 John Slegers,
+      MIT License (`emoji-icon-font-mit-license.txt`; the MIT text is reproduced
+      in "Full MIT License Text" above).
+
+```text
+-------------------------------
+UBUNTU FONT LICENCE Version 1.0
+-------------------------------
+
+PREAMBLE
+This licence allows the licensed fonts to be used, studied, modified and
+redistributed freely. The fonts, including any derivative works, can be
+bundled, embedded, and redistributed provided the terms of this licence
+are met. The fonts and derivatives, however, cannot be released under
+any other licence. The requirement for fonts to remain under this
+licence does not require any document created using the fonts or their
+derivatives to be published under this licence, as long as the primary
+purpose of the document is not to be a vehicle for the distribution of
+the fonts.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this licence and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Original Version" refers to the collection of Font Software components
+as received under this licence.
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to
+a new environment.
+
+"Copyright Holder(s)" refers to all individuals and companies who have a
+copyright ownership of the Font Software.
+
+"Substantially Changed" refers to Modified Versions which can be easily
+identified as dissimilar to the Font Software by users of the Font
+Software comparing the Original Version with the Modified Version.
+
+To "Propagate" a work means to do anything with it that, without
+permission, would make you directly or secondarily liable for
+infringement under applicable copyright law, except executing it on a
+computer or modifying a private copy. Propagation includes copying,
+distribution (with or without modification and with or without charging
+a redistribution fee), making available to the public, and in some
+countries other activities as well.
+
+PERMISSION & CONDITIONS
+This licence does not grant any rights under trademark law and all such
+rights are reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of the Font Software, to propagate the Font Software, subject to
+the below conditions:
+
+1) Each copy of the Font Software must contain the above copyright
+notice and this licence. These can be included either as stand-alone
+text files, human-readable headers or in the appropriate machine-
+readable metadata fields within text or binary files as long as those
+fields can be easily viewed by the user.
+
+2) The font name complies with the following:
+(a) The Original Version must retain its name, unmodified.
+(b) Modified Versions which are Substantially Changed must be renamed to
+avoid use of the name of the Original Version or similar names entirely.
+(c) Modified Versions which are not Substantially Changed must be
+renamed to both (i) retain the name of the Original Version and (ii) add
+additional naming elements to distinguish the Modified Version from the
+Original Version. The name of such Modified Versions must be the name of
+the Original Version, with "derivative X" where X represents the name of
+the new work, appended to that name.
+
+3) The name(s) of the Copyright Holder(s) and any contributor to the
+Font Software shall not be used to promote, endorse or advertise any
+Modified Version, except (i) as required by this licence, (ii) to
+acknowledge the contribution(s) of the Copyright Holder(s) or (iii) with
+their explicit written permission.
+
+4) The Font Software, modified or unmodified, in part or in whole, must
+be distributed entirely under this licence, and must not be distributed
+under any other licence. The requirement for fonts to remain under this
+licence does not affect any document created using the Font Software,
+except any version of the Font Software extracted from a document
+created using the Font Software may only be distributed under this
+licence.
+
+TERMINATION
+This licence becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
+DEALINGS IN THE FONT SOFTWARE.
+```
+
+`fonts/Hack-Regular.txt` from `epaint_default_fonts` 0.36.2, verbatim:
+
+```text
+The work in the Hack project is Copyright 2018 Source Foundry Authors and licensed under the MIT License
+
+The work in the DejaVu project was committed to the public domain.
+
+Bitstream Vera Sans Mono Copyright 2003 Bitstream Inc. and licensed under the Bitstream Vera License with Reserved Font Names "Bitstream" and "Vera"
+MIT License
+
+Copyright (c) 2018 Source Foundry Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+BITSTREAM VERA LICENSE
+
+Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. Bitstream Vera is a trademark of Bitstream, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of the fonts accompanying this license ("Fonts") and associated documentation files (the "Font Software"), to reproduce and distribute the Font Software, including without limitation the rights to use, copy, merge, publish, distribute, and/or sell copies of the Font Software, and to permit persons to whom the Font Software is furnished to do so, subject to the following conditions:
+
+The above copyright and trademark notices and this permission notice shall be included in all copies of one or more of the Font Software typefaces.
+
+The Font Software may be modified, altered, or added to, and in particular the designs of glyphs or characters in the Fonts may be modified and additional glyphs or characters may be added to the Fonts, only if the fonts are renamed to names not containing either the words "Bitstream" or the word "Vera".
+
+This License becomes null and void to the extent applicable to Fonts or Font Software that has been modified and is distributed under the "Bitstream Vera" names.
+
+The Font Software may be sold as part of a larger software package but no copy of one or more of the Font Software typefaces may be sold by itself.
+
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL BITSTREAM OR THE GNOME FOUNDATION BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+
+Except as contained in this notice, the names of Gnome, the Gnome Foundation, and Bitstream Inc., shall not be used in advertising or otherwise to promote the sale, use or other dealings in this Font Software without prior written authorization from the Gnome Foundation or Bitstream Inc., respectively. For further information, contact: fonts at gnome dot org.
 ```
 
 ### Ported source in `native/taide-native-ui`

@@ -266,49 +266,6 @@ mod problems_icons;
 pub mod projects;
 #[path = "provider-events.rs"]
 mod provider_events;
-#[path = "remote-agents.rs"]
-pub mod remote_agents;
-#[path = "remote-ai.rs"]
-pub mod remote_ai;
-#[path = "remote-assets.rs"]
-pub mod remote_assets;
-#[cfg(test)]
-#[path = "remote-content-tests.rs"]
-mod remote_content_tests;
-#[path = "remote-dispatch.rs"]
-pub mod remote_dispatch;
-#[path = "remote-files.rs"]
-pub mod remote_files;
-#[path = "remote-gateway.rs"]
-pub mod remote_gateway;
-#[path = "remote-git.rs"]
-pub mod remote_git;
-#[path = "remote-http.rs"]
-pub mod remote_http;
-#[path = "remote-ide.rs"]
-pub mod remote_ide;
-#[path = "remote-layout.rs"]
-pub mod remote_layout;
-#[path = "remote-lsp.rs"]
-pub mod remote_lsp;
-#[path = "remote-plugins.rs"]
-pub mod remote_plugins;
-#[path = "remote-preferences.rs"]
-pub mod remote_preferences;
-#[path = "remote-projects.rs"]
-pub mod remote_projects;
-#[path = "remote-search.rs"]
-pub mod remote_search;
-#[path = "remote-serving.rs"]
-pub mod remote_serving;
-#[path = "remote-sync.rs"]
-pub mod remote_sync;
-#[path = "remote-terminal.rs"]
-pub mod remote_terminal;
-#[path = "remote-utilities.rs"]
-pub mod remote_utilities;
-#[path = "remote-ws.rs"]
-pub mod remote_ws;
 pub mod save;
 #[path = "search-editor.rs"]
 mod search_editor;

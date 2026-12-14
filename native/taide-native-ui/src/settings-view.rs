@@ -297,12 +297,6 @@ impl Views {
         self.invalidate();
     }
 
-    #[cfg(target_arch = "wasm32")]
-    pub fn set_font_painter(&mut self, painter: impl crate::font_preview::Painter + 'static) {
-        self.font_previews.set_painter(painter);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn set_font_painter(
         &mut self,
         painter: impl crate::font_preview::Painter + Send + 'static,
@@ -1160,23 +1154,6 @@ impl View {
                                                                     },
                                                                     mounting,
                                                                     *host,
-                                                                    settings,
-                                                                    ViewContext {
-                                                                        locale,
-                                                                        appearance,
-                                                                        output,
-                                                                    },
-                                                                    icons,
-                                                                );
-                                                            }
-                                                        }
-                                                        Section::Remote => {
-                                                            if let Some((_, data)) = &mut hosted {
-                                                                sections_view::remote(
-                                                                    ui,
-                                                                    data,
-                                                                    &mut self.host,
-                                                                    mounting,
                                                                     settings,
                                                                     ViewContext {
                                                                         locale,

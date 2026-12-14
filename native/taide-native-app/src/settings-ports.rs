@@ -3,7 +3,10 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use futures_util::future::BoxFuture;
+use taide_agent::service::HookEmitter;
 use taide_infra::perf::PerfRegistry;
+use taide_model::agent::CliInstallStatus;
 use taide_model::error::{AppError, AppErrorKind, AppResult};
 use taide_model::lsp::{LspServerDetection, LspServerId};
 use taide_runtime::agent_host::{self, AdminPrompt, CliCommandOutcome};
@@ -121,6 +124,40 @@ pub type CliCommand = Arc<dyn Fn() -> AppResult<CliCommandOutcome> + Send + Sync
 
 pub type OpenNotificationSettings = Arc<dyn Fn() -> AppResult<()> + Send + Sync>;
 
+pub type ProjectEmitter =
+    Arc<dyn Fn(Arc<AppServices>) -> BoxFuture<'static, HookEmitter> + Send + Sync>;
+
+/// Reads the `taide` shell command status and installs agent hooks.
+pub struct AgentPorts {
+    pub cli_status: Arc<dyn Fn() -> CliInstallStatus + Send + Sync>,
+    pub resolve_home: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    pub project_emitter: ProjectEmitter,
+    pub cli_target: String,
+}
+
+impl AgentPorts {
+    pub fn new() -> Self {
+        Self {
+            cli_status: Arc::new(|| {
+                agent_host::cli_install_status(Path::new(crate::agent_hooks::TAIDE_CLI_TARGET_PATH))
+            }),
+            resolve_home: Arc::new(taide_infra::home::home_dir_env),
+            project_emitter: Arc::new(|services| {
+                Box::pin(async move {
+                    crate::agent_hooks::resolve_claude_hook_emitter(&services.tasks).await
+                })
+            }),
+            cli_target: crate::agent_hooks::TAIDE_CLI_TARGET_PATH.into(),
+        }
+    }
+}
+
+impl Default for AgentPorts {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Installs and removes the `taide` shell command.
 pub struct CliPorts {
     pub install: CliCommand,
@@ -185,7 +222,7 @@ pub struct Ports {
     pub lsp_install: LspInstall,
     pub(crate) pick_file: crate::file_dialogs::OpenPicker,
     pub gist: Gist,
-    pub agents: Arc<crate::remote_agents::Ports>,
+    pub agents: Arc<AgentPorts>,
     pub cli: CliPorts,
     pub open_notification_settings: OpenNotificationSettings,
     pub perf: &'static PerfRegistry,
@@ -195,7 +232,7 @@ pub struct Ports {
 impl Default for Ports {
     fn default() -> Self {
         Self {
-            agents: Arc::new(crate::remote_agents::Ports::new()),
+            agents: Arc::new(AgentPorts::new()),
             cli: CliPorts::default(),
             open_notification_settings: Arc::new(|| {
                 open_notification_settings(cfg!(target_os = "macos"), open_system_url)

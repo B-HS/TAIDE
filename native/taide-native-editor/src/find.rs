@@ -175,7 +175,6 @@ impl FindQuery {
         })
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn find_matches(
         &self,
         rope: &Rope,
@@ -256,7 +255,6 @@ impl FindQuery {
         Ok(results)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn find_next(
         &self,
         rope: &Rope,
@@ -338,7 +336,6 @@ impl FindQuery {
         Ok(None)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn find_previous(
         &self,
         rope: &Rope,
@@ -586,7 +583,6 @@ impl<'a> SearchBudget<'a> {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn default_clock() -> impl Fn() -> Duration {
     let started = std::time::Instant::now();
     move || started.elapsed()

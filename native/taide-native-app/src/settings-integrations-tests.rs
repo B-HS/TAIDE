@@ -2,11 +2,9 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde_json::Value;
 use taide_infra::secret::{SecretAccount, SecretStore, SecretStoreState};
-use taide_model::app::AppInfo;
 use taide_model::app_event::AppEvent;
-use taide_model::error::{AppError, AppResult};
+use taide_model::error::AppResult;
 use taide_model::ids::ProjectId;
 use taide_model::paths::AppPaths;
 use taide_model::settings::{Settings, SettingsPatch};
@@ -19,9 +17,6 @@ use tokio::sync::Notify;
 use super::*;
 
 const DEADLINE: Duration = Duration::from_secs(5);
-const QUEUE_BYTES: usize = 256 * 1024;
-const QUEUE_COUNT: usize = 64;
-const QUEUE_VISITS: usize = 4096;
 
 struct Secrets;
 
@@ -71,7 +66,6 @@ impl Fixture {
             let mut settings = state.settings.write();
             settings.ide_integration_enabled = false;
             settings.agent_hooks_enabled = false;
-            settings.remote_access_enabled = false;
         }
         let control = Arc::new(Control::default());
         let services = Arc::new(AppServices::new(
@@ -102,7 +96,6 @@ impl Fixture {
                 let live = services.state.settings.read().clone();
                 assert!(live.ide_integration_enabled);
                 assert!(live.agent_hooks_enabled);
-                assert!(live.remote_access_enabled);
                 let saved: Settings = serde_json::from_slice(
                     &std::fs::read(services.state.paths.settings_file()).unwrap(),
                 )
@@ -126,12 +119,11 @@ impl Drop for Fixture {
 }
 
 #[tokio::test]
-async fn 실제_persist_live뒤_ide_hooks_remote가_순서대로_끝나야_settings_changed를_보낸다() {
+async fn 실제_persist_live뒤_ide_hooks가_순서대로_끝나야_settings_changed를_보낸다() {
     let fixture = Fixture::new();
     let integrations = Arc::new(Integrations {
         ide: fixture.observer("ide", false),
         hooks: fixture.observer("hooks", true),
-        remote: fixture.observer("remote", false),
     });
     let reconcile = integrations.reconcile();
     let worker = fixture.services.clone();
@@ -143,7 +135,6 @@ async fn 실제_persist_live뒤_ide_hooks_remote가_순서대로_끝나야_setti
                 SettingsPatch {
                     ide_integration_enabled: Some(true),
                     agent_hooks_enabled: Some(true),
-                    remote_access_enabled: Some(true),
                     ..Default::default()
                 },
                 |current, updated| reconcile(worker.clone(), current, updated),
@@ -172,95 +163,7 @@ async fn 실제_persist_live뒤_ide_hooks_remote가_순서대로_끝나야_setti
         .unwrap();
     assert_eq!(
         *fixture.control.trace.lock().unwrap(),
-        ["ide", "hooks", "remote", "event"],
+        ["ide", "hooks", "event"],
     );
-    assert_eq!(fixture.services.tasks.tracked_count(), 0);
-}
-
-#[tokio::test]
-async fn production_remote_dispatch_reconcile_역참조는_cycle없이_drop되고_소유자_종료후_bind하지_않는다()
- {
-    let fixture = Fixture::new();
-    let hub = Arc::new(
-        crate::terminal_host::Hub::new(
-            fixture.services.clone(),
-            crate::terminal_host::Limits {
-                sessions: 1,
-                core: Default::default(),
-                frames: crate::terminal_frames::Limits {
-                    bytes: QUEUE_BYTES,
-                    count: QUEUE_COUNT,
-                    visits: QUEUE_VISITS,
-                },
-                writer: crate::terminal_writer::Limits {
-                    bytes: QUEUE_BYTES,
-                    count: QUEUE_COUNT,
-                },
-            },
-        )
-        .unwrap(),
-    );
-    let hub_owner = Arc::downgrade(&hub);
-    let ide = Arc::new(crate::ide_server::Ports::new(
-        crate::ide_tools::LayoutActions::new(hub),
-        "synthetic-version".into(),
-    ));
-    let mut integration_owner = Weak::new();
-    let remote = Arc::new_cyclic(|remote| {
-        let integrations = Arc::new(Integrations::new(ide.clone(), remote.clone()));
-        integration_owner = Arc::downgrade(&integrations);
-        let remaining = crate::remote_ws::Dispatch {
-            json: Arc::new(|_, _, _, _| {
-                Box::pin(async {
-                    Err::<String, Value>(crate::remote_gateway::error_value(AppError::Forbidden(
-                        "synthetic remaining denied".into(),
-                    )))
-                })
-            }),
-            raw: Arc::new(|_, _, _| {
-                Box::pin(async {
-                    Err::<Vec<u8>, Value>(crate::remote_gateway::error_value(AppError::Forbidden(
-                        "synthetic remaining denied".into(),
-                    )))
-                })
-            }),
-        };
-        let dispatch = crate::remote_preferences::extend_backend(
-            crate::remote_preferences::Ports {
-                info: AppInfo {
-                    name: "synthetic".into(),
-                    version: "synthetic".into(),
-                    platform: "synthetic".into(),
-                    arch: "synthetic".into(),
-                },
-                reconcile: integrations.reconcile(),
-            },
-            remaining,
-        );
-        crate::remote_http::Ports {
-            socket: crate::remote_ws::socket_action(Arc::new(dispatch)),
-            assets: Arc::new(|_| panic!("asset lookup is outside this test")),
-        }
-    });
-    drop(ide);
-    let remote_owner = Arc::downgrade(&remote);
-    let retained = integration_owner.upgrade().unwrap().reconcile();
-    let settings = fixture.services.state.settings.read().clone();
-    retained(fixture.services.clone(), settings.clone(), settings.clone()).await;
-    let enabled = Settings {
-        remote_access_enabled: true,
-        ..settings.clone()
-    };
-    retained(fixture.services.clone(), enabled.clone(), settings.clone()).await;
-    assert!(fixture.control.trace.lock().unwrap().is_empty());
-    drop(remote);
-    assert!(remote_owner.upgrade().is_none());
-    retained(fixture.services.clone(), settings, enabled).await;
-    assert!(!fixture.services.remote.is_running());
-    assert!(fixture.control.trace.lock().unwrap().is_empty());
-    drop(retained);
-    assert!(integration_owner.upgrade().is_none());
-    assert!(hub_owner.upgrade().is_none());
-    fixture.services.tasks.shutdown().await;
     assert_eq!(fixture.services.tasks.tracked_count(), 0);
 }

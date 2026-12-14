@@ -275,7 +275,6 @@ fn ai_토큰_저장중은_마지막_요청만_따르고_성공하면_상태와_�
             Query::LspServers
             | Query::Plugins
             | Query::SyncStatus
-            | Query::RemoteStatus
             | Query::CliStatus
             | Query::HooksStatus(_) => {
                 unreachable!()
@@ -347,7 +346,6 @@ fn omlx_base_url_변경은_토큰상태와_omlx_모델을_무효화한다() {
             Query::LspServers
             | Query::Plugins
             | Query::SyncStatus
-            | Query::RemoteStatus
             | Query::CliStatus
             | Query::HooksStatus(_) => {
                 unreachable!()
@@ -556,8 +554,6 @@ fn vsix_사건은_ticket별로_전달되고_저장_성공_문구에_수와_확�
     ));
 }
 
-const REMOTE_BEFORE_REFETCH: Duration = Duration::from_secs(4);
-const REMOTE_REFETCH: Duration = Duration::from_secs(5);
 const OWNER: u64 = 7;
 const OTHER_OWNER: u64 = 8;
 
@@ -567,15 +563,6 @@ fn sync_status(connected: bool, last_synced_at: Option<&str>) -> SyncStatus {
         has_gist: connected,
         last_synced_at: last_synced_at.map(Into::into),
         remote_newer: None,
-    }
-}
-
-fn remote_status(running: bool, password_configured: bool) -> RemoteStatus {
-    RemoteStatus {
-        running,
-        port: 4100,
-        client_count: 2,
-        password_configured,
     }
 }
 
@@ -716,170 +703,23 @@ fn 동기화_응답은_상태를_교체하고_원본_문구와_충돌_소유자_
 }
 
 #[test]
-fn 원격_상태는_관찰_중_5초마다_다시_조회하고_비밀번호와_토글이_무효화한다() {
-    let mut data = Data::default();
-    let start = Instant::now();
-    let mut settings = Settings::default();
-    data.observe_settings(&settings);
-    data.observe(Query::RemoteStatus, true, start);
-    assert_eq!(fetches(&mut data), vec![(Query::RemoteStatus, 1)]);
-    assert_eq!(data.remote_refetch_in(start), None);
-    data.accept(
-        Reply::RemoteStatus {
-            generation: 1,
-            result: Ok(remote_status(false, false)),
-        },
-        start,
-    );
-    let early = start + REMOTE_BEFORE_REFETCH;
-    data.observe(Query::RemoteStatus, false, early);
-    assert!(fetches(&mut data).is_empty());
-    assert_eq!(
-        data.remote_refetch_in(early),
-        Some(REMOTE_REFETCH - REMOTE_BEFORE_REFETCH)
-    );
-    let due = start + REMOTE_REFETCH;
-    data.observe(Query::RemoteStatus, false, due);
-    assert_eq!(fetches(&mut data), vec![(Query::RemoteStatus, 2)]);
-    data.accept(
-        Reply::RemoteStatus {
-            generation: 2,
-            result: Ok(remote_status(true, false)),
-        },
-        due,
-    );
-    data.observe(Query::RemoteStatus, false, due);
-    assert!(fetches(&mut data).is_empty());
-    data.record_remote_status(remote_status(true, true), due);
-    assert!(matches!(data.remote_status(), Status::Ready(status) if status.password_configured));
-
-    data.act(Action::RemoteSetPassword(Secret::new("long-enough".into())));
-    assert!(data.is_busy(Busy::RemotePassword));
-    data.take_requests();
-    assert_eq!(
-        notice_key(data.accept(
-            Reply::RemotePasswordSet(Err(localized("error.remote"))),
-            due
-        )),
-        Some("remote.passwordSaveFailed")
-    );
-    assert!(!data.is_busy(Busy::RemotePassword));
-    data.observe(Query::RemoteStatus, false, due);
-    assert!(fetches(&mut data).is_empty());
-    assert_eq!(
-        notice_key(data.accept(Reply::RemotePasswordSet(Ok(())), due)),
-        Some("remote.passwordSessionsRevoked")
-    );
-    data.observe(Query::RemoteStatus, false, due);
-    assert_eq!(fetches(&mut data), vec![(Query::RemoteStatus, 3)]);
-    data.accept(
-        Reply::RemoteStatus {
-            generation: 3,
-            result: Ok(remote_status(true, true)),
-        },
-        due,
-    );
-    assert!(
-        data.accept(
-            Reply::RemotePasswordCleared(Err(localized("error.remote"))),
-            due
-        )
-        .is_none()
-    );
-    assert_eq!(
-        notice_key(data.accept(Reply::RemotePasswordCleared(Ok(())), due)),
-        Some("remote.passwordSessionsRevoked")
-    );
-    data.observe(Query::RemoteStatus, false, due);
-    assert_eq!(fetches(&mut data), vec![(Query::RemoteStatus, 4)]);
-    data.accept(
-        Reply::RemoteStatus {
-            generation: 4,
-            result: Ok(remote_status(true, false)),
-        },
-        due,
-    );
-
-    data.observe_settings(&settings);
-    data.observe(Query::RemoteStatus, false, due);
-    assert!(fetches(&mut data).is_empty());
-    settings.remote_access_enabled = true;
-    data.observe_settings(&settings);
-    data.observe(Query::RemoteStatus, false, due);
-    assert_eq!(fetches(&mut data), vec![(Query::RemoteStatus, 5)]);
-}
-
-#[test]
-fn 원격_링크와_세션폐기와_설정저장은_원본_알림과_진행상태를_따른다() {
+fn 소유자_사건_한도와_설정저장과_제출_실패는_원본_알림과_진행상태를_따른다() {
     let mut data = Data::default();
     let now = Instant::now();
-    let link = RemoteLinkInfo {
-        url: "http://127.0.0.1:4100/?t=token".into(),
-    };
-    data.act(Action::RemoteIssueLink { owner: OWNER });
-    assert!(data.is_busy(Busy::RemoteIssueLink));
-    assert_eq!(
-        notice_key(data.accept(
-            Reply::RemoteLinkIssued {
-                owner: OWNER,
-                result: Ok((link.clone(), Ok(()))),
-            },
-            now,
-        )),
-        Some("remote.linkCopied")
-    );
-    assert!(!data.is_busy(Busy::RemoteIssueLink));
-    assert!(
-        data.accept(
-            Reply::RemoteLinkIssued {
-                owner: OWNER,
-                result: Ok((link.clone(), Err(localized("error.clipboard")))),
-            },
-            now,
-        )
-        .is_none()
-    );
-    assert_eq!(
-        data.take_owner_events(OWNER),
-        vec![
-            OwnerEvent::RemoteLinkIssued(link.url.clone()),
-            OwnerEvent::RemoteLinkIssued(link.url.clone())
-        ]
-    );
-    assert_eq!(
-        notice_key(data.accept(
-            Reply::RemoteLinkIssued {
-                owner: OWNER,
-                result: Err(localized("error.remote.serverNotRunning")),
-            },
-            now,
-        )),
-        Some("remote.startFailed")
-    );
-    assert!(data.take_owner_events(OWNER).is_empty());
     for _ in 0..=OWNER_EVENT_LIMIT {
         data.accept(
-            Reply::RemoteLinkIssued {
+            Reply::SyncDownloaded {
+                force: false,
                 owner: OTHER_OWNER,
-                result: Ok((link.clone(), Ok(()))),
+                result: Ok(SyncDownloadResult::Conflict {
+                    remote_updated_at: "2026-10-29T00:00:00Z".into(),
+                }),
             },
             now,
         );
     }
     assert_eq!(data.take_owner_events(OTHER_OWNER).len(), OWNER_EVENT_LIMIT);
-    data.act(Action::RemoteRevoke);
-    assert!(data.is_busy(Busy::RemoteRevoke));
-    assert_eq!(
-        notice_key(data.accept(Reply::RemoteRevoked(Ok(())), now)),
-        Some("remote.sessionsRevoked")
-    );
-    assert!(
-        data.accept(Reply::RemoteRevoked(Err(localized("error.remote"))), now)
-            .is_none()
-    );
-    data.act(Action::UpdateSettings(HostedChange::RemoteAllowedHosts(
-        vec!["tunnel.example.com".into()],
-    )));
+    data.act(Action::UpdateSettings(HostedChange::AgentHooks(true)));
     assert!(data.is_busy(Busy::Settings));
     assert!(matches!(
         data.accept(
@@ -905,18 +745,7 @@ fn 원격_링크와_세션폐기와_설정저장은_원본_알림과_진행상�
         }
     ));
     assert!(matches!(
-        Request::Act(Action::RemoteIssueLink { owner: OWNER }).failed(error()),
-        Reply::RemoteLinkIssued {
-            owner: OWNER,
-            result: Err(_)
-        }
-    ));
-    assert!(matches!(
-        Request::Act(Action::RemoteClearPassword).failed(error()),
-        Reply::RemotePasswordCleared(Err(_))
-    ));
-    assert!(matches!(
-        Request::Act(Action::UpdateSettings(HostedChange::RemoteAccess(true))).failed(error()),
+        Request::Act(Action::UpdateSettings(HostedChange::AgentHooks(true))).failed(error()),
         Reply::SettingsUpdated(Err(_))
     ));
     assert!(matches!(
@@ -927,17 +756,6 @@ fn 원격_링크와_세션폐기와_설정저장은_원본_알림과_진행상�
         .failed(error()),
         Reply::SyncStatus {
             generation: 3,
-            result: Err(_)
-        }
-    ));
-    assert!(matches!(
-        Request::Fetch {
-            query: Query::RemoteStatus,
-            generation: 4
-        }
-        .failed(error()),
-        Reply::RemoteStatus {
-            generation: 4,
             result: Err(_)
         }
     ));

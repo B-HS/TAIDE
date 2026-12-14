@@ -1,29 +1,208 @@
 use std::{
+    future::poll_fn,
     sync::{
         Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
+    task::Poll,
     time::Duration,
 };
 use taide_model::{
-    app_event::AppEvent, ids::ProjectId, paths::AppPaths, system::SystemUsageProcessKind,
+    app_event::AppEvent, ids::ProjectId, paths::AppPaths, project::Project,
+    system::SystemUsageProcessKind,
 };
 use taide_runtime::{AppState, EventSink};
 use taide_system::service::ProcessRecord;
 use tokio::sync::Notify;
 
 use super::*;
-use crate::remote_utilities::{UsageLabels, UsageProvider};
 
 const DEADLINE: Duration = Duration::from_secs(3);
 const ROOT_PID: u32 = 4000;
 const CHILD_PID: u32 = ROOT_PID + 1;
+const GRANDCHILD_PID: u32 = CHILD_PID + 1;
+const UNRELATED_PID: u32 = GRANDCHILD_PID + 1;
 const MEMORY: u64 = 1024 * 1024;
 const CPU: f64 = 42.5;
+const CPU_COUNT: usize = 4;
+const CPU_RAW: f32 = 200.0;
+const CPU_EXPECTED: f64 = 50.0;
+const DOMAIN_LABEL_PROVIDERS: usize = 3;
 
 struct Sink;
 impl EventSink for Sink {
     fn publish(&self, _: AppEvent) {}
+}
+
+struct Silent;
+impl EventSink for Silent {
+    fn publish(&self, event: AppEvent) {
+        panic!("system usage collection unexpectedly published {event:?}");
+    }
+}
+
+struct Recorded {
+    gate: Mutex<bool>,
+    released: Condvar,
+    started: Notify,
+    reads: AtomicUsize,
+    trace: Mutex<Vec<&'static str>>,
+}
+
+impl Recorded {
+    fn new(is_open: bool) -> Arc<Self> {
+        Arc::new(Self {
+            gate: Mutex::new(is_open),
+            released: Condvar::new(),
+            started: Notify::new(),
+            reads: AtomicUsize::new(0),
+            trace: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn record(&self, name: &'static str) {
+        self.trace.lock().unwrap().push(name);
+    }
+
+    fn read(&self, name: &'static str) {
+        self.record(name);
+        self.reads.fetch_add(1, Ordering::AcqRel);
+        self.started.notify_one();
+        let mut open = self.gate.lock().unwrap();
+        while !*open {
+            open = self.released.wait(open).unwrap();
+        }
+    }
+
+    fn release(&self) {
+        *self.gate.lock().unwrap() = true;
+        self.released.notify_all();
+    }
+
+    fn ports(self: &Arc<Self>) -> Ports {
+        let root = self.clone();
+        let cpu = self.clone();
+        let label_providers = [
+            (SystemUsageProcessKind::Terminal, "terminal"),
+            (SystemUsageProcessKind::Agent, "agent"),
+            (SystemUsageProcessKind::Lsp, "lsp"),
+        ]
+        .into_iter()
+        .map(|(kind, name)| {
+            let recorded = self.clone();
+            let provider: LabelProvider = Arc::new(move |_| {
+                recorded.record(name);
+                UsageLabels::from([(CHILD_PID, (kind, name.into()))])
+            });
+            provider
+        })
+        .collect();
+        Ports {
+            usage: self.clone(),
+            root_pid: Arc::new(move || {
+                root.record("root");
+                Ok(ROOT_PID)
+            }),
+            cpu_count: Arc::new(move || {
+                cpu.record("cpu");
+                CPU_COUNT
+            }),
+            label_providers,
+        }
+    }
+}
+
+struct ReleaseRecorded(Arc<Recorded>);
+impl Drop for ReleaseRecorded {
+    fn drop(&mut self) {
+        self.0.release();
+    }
+}
+
+impl UsageProvider for Recorded {
+    fn collect_app_usage(&self) -> AppResult<SystemUsage> {
+        self.read("app");
+        Ok(SystemUsage {
+            cpu_percent: None,
+            memory_bytes: MEMORY as f64,
+        })
+    }
+
+    fn refresh_process_records(&self) -> Vec<ProcessRecord> {
+        self.read("records");
+        vec![
+            process(ROOT_PID, None, "synthetic-app", MEMORY, false),
+            process(CHILD_PID, Some(ROOT_PID), "bash", MEMORY * 4, true),
+            process(GRANDCHILD_PID, Some(CHILD_PID), "gopls", MEMORY * 2, true),
+            process(UNRELATED_PID, None, "unrelated", MEMORY * 8, true),
+        ]
+    }
+}
+
+fn process(
+    pid: u32,
+    parent_pid: Option<u32>,
+    name: &str,
+    memory: u64,
+    has_previous_cpu_sample: bool,
+) -> ProcessRecord {
+    ProcessRecord {
+        pid,
+        parent_pid,
+        name: name.into(),
+        cpu_usage: CPU_RAW,
+        memory,
+        has_previous_cpu_sample,
+    }
+}
+
+fn recorded_services() -> Arc<AppServices> {
+    let project = ProjectId::new();
+    let state = AppState::new(AppPaths::new(
+        std::env::temp_dir().join(format!("taide-native-usage-breakdown-{project}")),
+    ));
+    state.projects.write().insert(
+        project.clone(),
+        Project {
+            id: project,
+            root: "/synthetic/usage".into(),
+            name: "synthetic usage".into(),
+            capabilities: Vec::new(),
+            root_missing: false,
+            last_opened_at: 0.0,
+            display: Default::default(),
+        },
+    );
+    crate::bootstrap::services(
+        state,
+        TaskSupervisor::new(tokio::runtime::Handle::current()),
+        Arc::new(Silent),
+    )
+}
+
+async fn assert_cancelled_waiter_reclaims_worker<T: std::fmt::Debug>(
+    services: &AppServices,
+    recorded: &Recorded,
+    request: impl Future<Output = AppResult<T>>,
+) {
+    let mut request = Box::pin(request);
+    tokio::time::timeout(DEADLINE, async {
+        tokio::select! {
+            result = &mut request => panic!("blocking sample must wait: {result:?}"),
+            () = recorded.started.notified() => {}
+        }
+    })
+    .await
+    .unwrap();
+    drop(request);
+    assert_eq!(services.tasks.tracked_count(), 1);
+    let mut shutdown = Box::pin(services.tasks.shutdown());
+    assert!(poll_fn(|context| Poll::Ready(shutdown.as_mut().poll(context).is_pending())).await);
+    assert_eq!(services.tasks.tracked_count(), 1);
+    recorded.release();
+    tokio::time::timeout(DEADLINE, shutdown).await.unwrap();
+    assert_eq!(services.tasks.tracked_count(), 0);
+    assert_eq!(recorded.reads.load(Ordering::Acquire), 1);
 }
 
 struct Samples {
@@ -138,7 +317,6 @@ async fn system_usage는_실제감독수집기를_비차단_단일요청_주기_
     });
     let _release = Release(samples.clone());
     let ports = Ports {
-        fonts: Arc::new(|| panic!("usage must not enumerate fonts")),
         usage: samples.clone(),
         root_pid: Arc::new(|| Ok(ROOT_PID)),
         cpu_count: Arc::new(|| 2),
@@ -247,7 +425,6 @@ fn system_usage_zen_unmount는_캐시와_modal을_비우고_같은_pending을_�
         fail: AtomicBool::new(false),
     });
     let mut sampler = Sampler::new(Ports {
-        fonts: Arc::new(Vec::new),
         usage: provider.clone(),
         root_pid: Arc::new(|| Ok(ROOT_PID)),
         cpu_count: Arc::new(|| 1),
@@ -285,4 +462,103 @@ fn system_usage_zen_unmount는_캐시와_modal을_비우고_같은_pending을_�
     assert!(sampler.summary.pending.is_none());
     assert!(sampler.summary.initial);
     assert_eq!(provider.usage_calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn 사용량_수집은_첫_sample_cpu_null과_라벨_provider_순서와_분류를_보존하고_감독_종료뒤_수집하지_않는다()
+ {
+    let services = recorded_services();
+    let recorded = Recorded::new(true);
+    let ports = Arc::new(recorded.ports());
+    services.state.begin_shutdown();
+    assert_eq!(
+        collect_usage(&services, ports.clone()).await.unwrap(),
+        SystemUsage {
+            cpu_percent: None,
+            memory_bytes: MEMORY as f64,
+        }
+    );
+    recorded.trace.lock().unwrap().clear();
+    let rows = collect_breakdown(&services, ports.clone()).await.unwrap();
+    assert_eq!(
+        *recorded.trace.lock().unwrap(),
+        ["root", "terminal", "agent", "lsp", "cpu", "records"]
+    );
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        rows[0],
+        SystemUsageProcess {
+            pid: CHILD_PID,
+            kind: SystemUsageProcessKind::Lsp,
+            label: "lsp".into(),
+            cpu_percent: Some(CPU_EXPECTED),
+            memory_bytes: (MEMORY * 4) as f64,
+        }
+    );
+    assert_eq!(rows[1].kind, SystemUsageProcessKind::Lsp);
+    assert_eq!(rows[1].label, "gopls");
+    assert_eq!(rows[2].kind, SystemUsageProcessKind::App);
+    assert_eq!(rows[2].label, "TAIDE");
+    assert_eq!(rows[2].cpu_percent, None);
+    assert!(!rows.iter().any(|row| row.pid == UNRELATED_PID));
+    services.tasks.stop_all();
+    let reads = recorded.reads.load(Ordering::Acquire);
+    assert!(matches!(
+        collect_usage(&services, ports.clone()).await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert!(matches!(
+        collect_breakdown(&services, ports).await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert_eq!(recorded.reads.load(Ordering::Acquire), reads);
+    tokio::time::timeout(DEADLINE, services.tasks.shutdown())
+        .await
+        .unwrap();
+    assert_eq!(services.tasks.tracked_count(), 0);
+}
+
+#[tokio::test]
+async fn 사용량_수집은_취소된_waiter_뒤에도_시작된_blocking_worker를_회수한다() {
+    let services = recorded_services();
+    let recorded = Recorded::new(false);
+    let _release = ReleaseRecorded(recorded.clone());
+    let ports = Arc::new(recorded.ports());
+    assert_cancelled_waiter_reclaims_worker(&services, &recorded, collect_usage(&services, ports))
+        .await;
+    let services = recorded_services();
+    let recorded = Recorded::new(false);
+    let _release = ReleaseRecorded(recorded.clone());
+    let ports = Arc::new(recorded.ports());
+    assert_cancelled_waiter_reclaims_worker(
+        &services,
+        &recorded,
+        collect_breakdown(&services, ports),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn 상세_수집은_pid_실패를_전파하고_provider를_부르지_않으며_실제_라벨_provider_3개는_빈_결과를_준다()
+ {
+    let services = recorded_services();
+    let recorded = Recorded::new(true);
+    let mut ports = recorded.ports();
+    ports.root_pid = Arc::new(|| Err(AppError::Internal("synthetic pid failure".into())));
+    let error = collect_breakdown(&services, Arc::new(ports))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, AppError::Internal(message) if message == "synthetic pid failure"));
+    assert!(recorded.trace.lock().unwrap().is_empty());
+    assert_eq!(services.tasks.tracked_count(), 0);
+    let production = Ports::new(&services, domain_label_providers());
+    assert_eq!(production.label_providers.len(), DOMAIN_LABEL_PROVIDERS);
+    for provider in &production.label_providers {
+        assert!(provider(&services).is_empty());
+    }
+    assert_eq!(recorded.reads.load(Ordering::Acquire), 0);
+    tokio::time::timeout(DEADLINE, services.tasks.shutdown())
+        .await
+        .unwrap();
+    assert_eq!(services.tasks.tracked_count(), 0);
 }

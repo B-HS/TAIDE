@@ -6,8 +6,6 @@ use taide_native_editor::store::Transaction;
 const DEADLINE: Duration = Duration::from_secs(10);
 const FRAME_SIZE: egui::Vec2 = egui::vec2(1000.0, 700.0);
 const TEXT: &str = "{\n  \"\u{1f600}\": {\n    \"value\": 1\n  },\n  \"list\": [1, 2]\n}";
-const INDEX: &[u8] = b"<!doctype html><title>owned native JSON fixture</title>";
-const MODULE: &[u8] = b"\0asm\x01\0\0\0";
 const MAX_SELECTION_EXPANSIONS: usize = 8;
 const MAX_SAVE_UNDOS: usize = 4;
 const SMART_SELECTION_MODIFIERS: egui::Modifiers = egui::Modifiers {
@@ -820,12 +818,10 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     };
     let data = fixture.directory.join("data");
     let root = fixture.directory.join("project");
-    let public = fixture.directory.join("bin/remote-public");
-    for directory in [&data, &root, &public] {
+    let bin = fixture.directory.join("bin");
+    for directory in [&data, &root, &bin] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    std::fs::write(public.join("index.html"), INDEX).unwrap();
-    std::fs::write(public.join("app.wasm"), MODULE).unwrap();
     let file = root.join("current.json");
     std::fs::write(&file, TEXT).unwrap();
     let path = file.canonicalize().unwrap().to_str().unwrap().to_owned();
@@ -833,7 +829,6 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
     let state = AppState::new(AppPaths::new(data));
     {
         let mut settings = state.settings.write();
-        settings.remote_access_enabled = false;
         settings.ide_integration_enabled = false;
         settings.agent_hooks_enabled = false;
     }

@@ -725,11 +725,11 @@ impl LspBridge {
         }
     }
 
-    pub fn usage_labels(&self) -> crate::remote_utilities::LabelProvider {
+    pub fn usage_labels(&self) -> crate::system_usage::LabelProvider {
         let pids = self.states.clone();
         Arc::new(move |services| {
             if pids.has_changed().is_err() {
-                return crate::remote_utilities::UsageLabels::new();
+                return crate::system_usage::UsageLabels::new();
             }
             let snapshots = pids.borrow();
             let projects = services.state.projects.read();

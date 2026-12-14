@@ -29,7 +29,6 @@ pub enum Section {
     Ai,
     Plugins,
     Sync,
-    Remote,
     Performance,
 }
 
@@ -45,7 +44,7 @@ impl Section {
         Self::Keymap,
     ];
 
-    pub const HOSTED: [Self; 5] = [Self::Lsp, Self::Ai, Self::Plugins, Self::Sync, Self::Remote];
+    pub const HOSTED: [Self; 4] = [Self::Lsp, Self::Ai, Self::Plugins, Self::Sync];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -61,7 +60,6 @@ impl Section {
             Self::Ai => "settings.aiSectionTitle",
             Self::Plugins => "settings.plugins",
             Self::Sync => "settings.syncSectionTitle",
-            Self::Remote => "remote.title",
             Self::Performance => "settings.performance",
         }
     }
@@ -70,7 +68,6 @@ impl Section {
         match self {
             Self::Keymap => Some("settings.keymapDescription"),
             Self::Lsp => Some("settings.lspDescription"),
-            Self::Remote => Some("remote.description"),
             Self::Performance => Some("settings.performanceDescription"),
             _ => None,
         }
@@ -538,9 +535,6 @@ pub enum HostedChange {
         enabled: bool,
     },
     AiOmlxBaseUrl(String),
-    RemoteAccess(bool),
-    RemotePasswordOnly(bool),
-    RemoteAllowedHosts(Vec<String>),
     AgentHooks(bool),
     IdeIntegration(bool),
 }
@@ -573,18 +567,6 @@ impl HostedChange {
             },
             Self::AiOmlxBaseUrl(value) => SettingsPatch {
                 ai_omlx_base_url: Some(value.clone()),
-                ..Default::default()
-            },
-            Self::RemoteAccess(enabled) => SettingsPatch {
-                remote_access_enabled: Some(*enabled),
-                ..Default::default()
-            },
-            Self::RemotePasswordOnly(enabled) => SettingsPatch {
-                remote_password_only_login: Some(*enabled),
-                ..Default::default()
-            },
-            Self::RemoteAllowedHosts(hosts) => SettingsPatch {
-                remote_allowed_hosts: Some(hosts.clone()),
                 ..Default::default()
             },
         }

@@ -233,21 +233,23 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
         "refused before project close",
         |application| application.editor_state.refused.contains(&rejected),
     );
-    let services = application.services.clone();
-    let dispatch = application.application_ports.dispatch.clone();
-    let arguments = serde_json::json!({"projectId": fixture.project});
-    let closed = application.runtime.spawn(async move {
-        let channels: crate::remote_ws::ChannelFactory =
-            Arc::new(|_| Box::new(|_| panic!("project close must not create a channel")));
-        (dispatch.json)(services, "project_close".into(), arguments, channels).await
-    });
+    assert!(application.submit(HostCommand::Shell(
+        crate::domains::shell::Command::CloseProject(fixture.project.clone())
+    )));
     wait(
         application,
         context,
         "refused project removed",
-        |application| closed.is_finished() && application.editor_state.refused.is_empty(),
+        |application| {
+            !application
+                .services
+                .state
+                .projects
+                .read()
+                .contains_key(&fixture.project)
+                && application.editor_state.refused.is_empty()
+        },
     );
-    assert!(application.runtime.block_on(closed).unwrap().is_ok());
     assert_eq!(std::fs::read(&rejected).unwrap(), BINARY);
     assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), TEXT);
     eframe::App::on_exit(application);

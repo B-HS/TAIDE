@@ -358,24 +358,9 @@ impl NativeApplication {
                 },
             },
         )?);
-        let application_ports = Arc::new(crate::application_ports::Ports::with_loading_assets(
-            &services,
-            assembly.git_events,
-            crate::remote_terminal::Ports {
-                terminals: terminals.hub().clone(),
-                environment: crate::terminal_environment::provider(),
-                history: Arc::new(|services, _| {
-                    services.state.settings.read().terminal_scrollback as usize
-                }),
-                effects: terminal_views.remote_effects(&egui),
-            },
-            Arc::new(crate::remote_assets::Catalog::packaged(&helper_executable)?),
-            taide_model::app::AppInfo {
-                name: APPLICATION_NAME.into(),
-                version: env!("CARGO_PKG_VERSION").into(),
-                platform: std::env::consts::OS.into(),
-                arch: std::env::consts::ARCH.into(),
-            },
+        let application_ports = Arc::new(crate::application_ports::Ports::new(
+            terminals.hub().clone(),
+            env!("CARGO_PKG_VERSION").into(),
         ));
         let view_state_flush = application_ports.view_states.clone();
         view_state_flush.bind(repaint.clone());
@@ -409,9 +394,9 @@ impl NativeApplication {
             std::env::var_os("PATH").unwrap_or_default(),
             crate::perf_latency::lsp_repaint(&latency, repaint),
         )?;
-        let mut usage_labels = crate::remote_utilities::domain_label_providers();
+        let mut usage_labels = crate::system_usage::domain_label_providers();
         usage_labels.push(lsp.usage_labels());
-        let system_usage = crate::system_usage::Sampler::new(crate::remote_utilities::Ports::new(
+        let system_usage = crate::system_usage::Sampler::new(crate::system_usage::Ports::new(
             &services,
             usage_labels,
         ));

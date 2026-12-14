@@ -6957,27 +6957,6 @@ fn 접기_옵션은_대형과_읽기_전용_크기의_파일에서_꺼지고_설
 }
 
 #[test]
-fn 문서_크기_등급은_원격_편집기의_접기와_괄호_색을_데스크톱처럼_켜고_끈다() {
-    for (tier, is_foldable) in [
-        (FileSizeTier::Normal, true),
-        (FileSizeTier::Large, false),
-        (FileSizeTier::ReadOnly, false),
-        (FileSizeTier::Refused, true),
-    ] {
-        let mut presentation = editor_presentation(&Settings {
-            editor_bracket_pair_colorization: true,
-            ..Settings::default()
-        });
-        taide_native_ui::presentation::apply_document_tier(&mut presentation, tier);
-        assert_eq!(presentation.options.folding, is_foldable, "{tier:?}");
-        assert_eq!(
-            presentation.options.bracket_pair_colorization, is_foldable,
-            "{tier:?}"
-        );
-    }
-}
-
-#[test]
 fn 화면_위쪽의_접힘이_바뀌어도_맨_위에_보이던_줄은_그_자리에_남고_그_줄이_숨겨지면_스크롤을_옮기지_않는다()
  {
     let document = long_fold_document(FOLD_ABOVE_HEADER, FOLD_ABOVE_LAST);

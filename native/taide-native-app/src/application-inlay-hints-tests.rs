@@ -367,7 +367,6 @@ fn fixture_with_ports(
     let state = AppState::new(AppPaths::new(data));
     {
         let mut settings = state.settings.write();
-        settings.remote_access_enabled = false;
         settings.ide_integration_enabled = false;
         settings.agent_hooks_enabled = false;
         settings.editor_suggest_preview = is_suggest_preview_enabled;

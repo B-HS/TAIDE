@@ -5,7 +5,6 @@ use taide_model::ai::{AiModelInfo, AiTokenStatus};
 use taide_model::ids::{PaneId, ProjectId, TabId};
 use taide_model::lsp::LspServerId;
 use taide_model::paths::AppPaths;
-use taide_model::remote::RemoteStatus;
 use taide_model::sync::{SyncDownloadResult, SyncStatus};
 use taide_runtime::AppState;
 
@@ -318,12 +317,10 @@ fn 미러는_기본_8개_section만_그리고_호스트는_lsp_ai_plugins를_목
     assert!(traces(&mirror, Section::Ai.title()).is_empty());
     assert!(traces(&mirror, Section::Plugins.title()).is_empty());
     assert!(traces(&mirror, Section::Sync.title()).is_empty());
-    assert!(traces(&mirror, Section::Remote.title()).is_empty());
     assert_eq!(
         count(&mirror_drawing, &scene.text("settings.lspDescription")),
         0
     );
-    assert_eq!(count(&mirror_drawing, &scene.text("remote.description")), 0);
     assert!(scene.data().take_requests().is_empty());
     let (hosted, drawing) = scene.frame(Vec::new());
     let keymap = traces(&hosted, Section::Keymap.title())[0].rect;
@@ -331,11 +328,11 @@ fn 미러는_기본_8개_section만_그리고_호스트는_lsp_ai_plugins를_목
     let ai = traces(&hosted, Section::Ai.title())[0].rect;
     let plugins = traces(&hosted, Section::Plugins.title())[0].rect;
     let sync = traces(&hosted, Section::Sync.title())[0].rect;
-    let remote = traces(&hosted, Section::Remote.title())[0].rect;
     assert!(keymap.top() < lsp.top() && lsp.top() < ai.top() && ai.top() < plugins.top());
-    assert!(plugins.top() < sync.top() && sync.top() < remote.top());
+    assert!(plugins.top() < sync.top());
+    assert!(traces(&hosted, "remote.title").is_empty());
     assert_eq!(count(&drawing, &scene.text("settings.lspDescription")), 1);
-    assert_eq!(count(&drawing, &scene.text("remote.description")), 1);
+    assert_eq!(count(&drawing, &scene.text("remote.description")), 0);
     assert_eq!(
         count(&drawing, &scene.text("settings.loading")),
         count(&mirror_drawing, &scene.text("settings.loading")) + 2
@@ -356,8 +353,7 @@ fn 미러는_기본_8개_section만_그리고_호스트는_lsp_ai_plugins를_목
             Query::LspServers,
             Query::AiTokens,
             Query::Plugins,
-            Query::SyncStatus,
-            Query::RemoteStatus
+            Query::SyncStatus
         ]
     );
 }
@@ -1526,8 +1522,6 @@ fn reset_viewport는_그_창의_settings_view만_새로_mount해_열린_vsix_대
 }
 
 const SYNCED_AT: &str = "2026-10-28T05:05:09Z";
-const PORT: u32 = 4100;
-const CLIENTS: u32 = 3;
 
 fn synced(remote_newer: Option<bool>, last_synced_at: Option<&str>) -> SyncStatus {
     SyncStatus {
@@ -1538,25 +1532,13 @@ fn synced(remote_newer: Option<bool>, last_synced_at: Option<&str>) -> SyncStatu
     }
 }
 
-fn remote_status(running: bool, password_configured: bool) -> RemoteStatus {
-    RemoteStatus {
-        running,
-        port: PORT,
-        client_count: CLIENTS,
-        password_configured,
-    }
-}
-
 impl Scene {
-    fn statuses(&mut self, sync: Option<SyncStatus>, remote: Option<RemoteStatus>) {
+    fn statuses(&mut self, sync: Option<SyncStatus>) {
         self.frame(Vec::new());
         self.answer(|_, _| None);
         let now = web_time::Instant::now();
         if let Some(sync) = sync {
             self.data().record_sync_status(sync, now);
-        }
-        if let Some(remote) = remote {
-            self.data().record_remote_status(remote, now);
         }
     }
 
@@ -1631,7 +1613,7 @@ fn copied(drawing: &egui::FullOutput) -> Vec<String> {
 #[test]
 fn sync_미연결_화면은_설명_선택가능_url과_빈값_연결중_비활성을_원본대로_따른다() {
     let mut scene = Scene::new();
-    scene.statuses(None, None);
+    scene.statuses(None);
     let (output, drawing) = scene.frame(Vec::new());
     assert_eq!(count(&drawing, &scene.text("settings.syncDescription")), 1);
     assert_eq!(
@@ -1684,7 +1666,7 @@ fn sync_미연결_화면은_설명_선택가능_url과_빈값_연결중_비활�
 #[test]
 fn sync_연결_화면은_배지_없음_문구_시간_경고와_업로드_다운로드_해제를_원본대로_그린다() {
     let mut scene = Scene::new();
-    scene.statuses(Some(synced(Some(true), None)), None);
+    scene.statuses(Some(synced(Some(true), None)));
     let (output, drawing) = scene.frame(Vec::new());
     assert_eq!(count(&drawing, &scene.text("settings.syncSectionTitle")), 3);
     assert_eq!(
@@ -1746,7 +1728,7 @@ fn sync_연결_화면은_배지_없음_문구_시간_경고와_업로드_다운�
 #[test]
 fn sync_충돌_대화상자는_버튼_순서_escape_트랩과_편집기_전환_뒤에도_열린_상태를_원본대로_따른다() {
     let mut scene = Scene::new();
-    scene.statuses(Some(synced(None, Some(SYNCED_AT))), None);
+    scene.statuses(Some(synced(None, Some(SYNCED_AT))));
     scene.click_trace("settings.syncDownloadNow");
     let owner = scene.state().container.owner.unwrap();
     assert!(matches!(
@@ -1833,268 +1815,6 @@ fn sync_충돌_대화상자는_버튼_순서_escape_트랩과_편집기_전환_�
     assert!(matches!(
         scene.acts().as_slice(),
         [Action::SyncDownload { force: true, owner: target }] if *target == owner
-    ));
-}
-
-#[test]
-fn remote_토글_상태줄_경고_발급_url_폐기는_실행상태와_원본_순서를_따른다() {
-    let mut scene = Scene::new();
-    scene.statuses(None, Some(remote_status(false, false)));
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(count(&drawing, &scene.text("remote.enableToggleHint")), 1);
-    assert_eq!(count(&drawing, &scene.text("remote.statusStopped")), 1);
-    assert_eq!(
-        color_of(&drawing, &scene.text("remote.securityWarning")),
-        scene.appearance.sections.warning
-    );
-    let clients = message(&scene.locale, "remote.clientCountLabel", &[("count", "3")]);
-    assert_eq!(count(&drawing, &clients), 0);
-    assert!(!traces(&output, "remote.issueLink")[0].enabled);
-    assert!(!traces(&output, "remote.revokeSessions")[0].enabled);
-    let toggle = traces(&output, "remote.enableToggle")[0].rect;
-    let password = traces(&output, "remote.passwordSet")[0].rect;
-    let hosts = traces(&output, "remote.allowedHostsAdd")[0].rect;
-    let issue = traces(&output, "remote.issueLink")[0].rect;
-    assert!(toggle.top() < password.top() && password.top() < hosts.top());
-    assert!(hosts.top() < issue.top());
-
-    scene
-        .data()
-        .record_remote_status(remote_status(true, false), web_time::Instant::now());
-    let (output, drawing) = scene.frame(Vec::new());
-    let running = message(&scene.locale, "remote.statusRunning", &[("port", "4100")]);
-    assert_eq!(count(&drawing, &running), 1);
-    assert_eq!(color_of(&drawing, &clients), scene.appearance.muted);
-    assert!(traces(&output, "remote.issueLink")[0].enabled);
-    scene.click_trace("remote.issueLink");
-    assert!(!scene.trace("remote.issueLink").enabled, "issuing");
-    let owner = scene.state().container.owner.unwrap();
-    assert!(matches!(
-        scene.acts().as_slice(),
-        [Action::RemoteIssueLink { owner: target }] if *target == owner
-    ));
-    let url = "http://127.0.0.1:4100/?t=fixture";
-    scene.data().accept(
-        Reply::RemoteLinkIssued {
-            owner,
-            result: Ok((
-                taide_model::remote::RemoteLinkInfo { url: url.into() },
-                Ok(()),
-            )),
-        },
-        web_time::Instant::now(),
-    );
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(color_of(&drawing, url), scene.appearance.foreground);
-    let line = traces(&output, "remote.issuedUrl")[0].rect;
-    assert!(line.top() > traces(&output, "remote.allowedHostsAdd")[0].rect.top());
-    assert!(line.top() < traces(&output, "remote.issueLink")[0].rect.top());
-
-    scene.click_trace("remote.revokeSessions");
-    assert!(!scene.trace("remote.revokeSessions").enabled, "revoking");
-    assert!(matches!(scene.acts().as_slice(), [Action::RemoteRevoke]));
-
-    scene.host_state().reset_section_state();
-    let (_, drawing) = scene.frame(Vec::new());
-    assert_eq!(count(&drawing, url), 1, "issued link is container state");
-    scene.click_trace("remote.enableToggle");
-    let (_, drawing) = scene.frame(Vec::new());
-    assert_eq!(count(&drawing, url), 0);
-    assert!(matches!(
-        scene.acts().as_slice(),
-        [Action::UpdateSettings(HostedChange::RemoteAccess(true))]
-    ));
-}
-
-#[test]
-fn remote_비밀번호_행은_길이_경계_비활성과_해제와_password_only_노출을_원본대로_따른다() {
-    let mut scene = Scene::new();
-    scene.statuses(None, Some(remote_status(true, false)));
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(
-        color_of(&drawing, &scene.text("remote.passwordNotConfigured")),
-        scene.appearance.sections.badge
-    );
-    assert_eq!(
-        color_of(&drawing, &scene.text("remote.passwordHint")),
-        scene.appearance.sections.warning
-    );
-    assert!(traces(&output, "remote.passwordClear").is_empty());
-    assert!(traces(&output, "remote.passwordOnlyToggle").is_empty());
-    assert!(!traces(&output, "remote.passwordSet")[0].enabled);
-    let too_short = message(&scene.locale, "remote.passwordTooShort", &[("min", "8")]);
-
-    scene.type_trace("remote.passwordPlaceholder", "1");
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(count(&drawing, &too_short), 1);
-    assert!(traces(&output, "remote.passwordPlaceholder")[0].has_focus);
-    scene.frame(vec![egui::Event::Text("234567".into())]);
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(count(&drawing, &too_short), 1);
-    assert!(!traces(&output, "remote.passwordSet")[0].enabled);
-    scene.frame(vec![egui::Event::Text("8".into())]);
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(scene.host_state().remote_password, "12345678");
-    assert_eq!(count(&drawing, &too_short), 0);
-    assert!(traces(&output, "remote.passwordSet")[0].enabled);
-    scene.host_state().remote_password = "  1234567  ".into();
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(count(&drawing, &too_short), 1);
-    assert!(!traces(&output, "remote.passwordSet")[0].enabled);
-    scene.host_state().remote_password = "가나다라마바사아".into();
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(count(&drawing, &too_short), 0);
-    let set = traces(&output, "remote.passwordSet")[0];
-    assert!(set.enabled);
-    scene.frame(click(set.rect.center()));
-    scene.frame(Vec::new());
-    assert!(scene.host_state().remote_password.is_empty());
-    let actions = scene.acts();
-    let [Action::RemoteSetPassword(password)] = <[Action; 1]>::try_from(actions).unwrap() else {
-        panic!("one password request")
-    };
-    assert_eq!(password.expose(), "가나다라마바사아");
-    scene.host_state().remote_password = "12345678".into();
-    assert!(!scene.trace("remote.passwordSet").enabled, "saving");
-    scene
-        .data()
-        .accept(Reply::RemotePasswordSet(Ok(())), web_time::Instant::now());
-    assert!(scene.trace("remote.passwordSet").enabled);
-
-    scene.settings.remote_password_only_login = false;
-    scene
-        .data()
-        .record_remote_status(remote_status(true, true), web_time::Instant::now());
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(
-        color_of(&drawing, &scene.text("remote.passwordConfigured")),
-        scene.appearance.sections.agent_running
-    );
-    assert_eq!(count(&drawing, &scene.text("remote.passwordHint")), 0);
-    assert_eq!(
-        count(
-            &drawing,
-            &scene.text("remote.passwordOnlyToggleDescription")
-        ),
-        1
-    );
-    let clear = traces(&output, "remote.passwordClear")[0].rect;
-    assert!(clear.left() > traces(&output, "remote.passwordSet")[0].rect.right());
-    scene.frame(click(clear.center()));
-    scene.frame(Vec::new());
-    scene.click_trace("remote.passwordOnlyToggle");
-    assert!(matches!(
-        scene.acts().as_slice(),
-        [
-            Action::RemoteClearPassword,
-            Action::UpdateSettings(HostedChange::RemotePasswordOnly(true))
-        ]
-    ));
-}
-
-#[test]
-fn remote_허용_호스트는_검증_중복_enter_조합중_enter_삭제와_저장중_비활성을_원본대로_따른다() {
-    let mut scene = Scene::new();
-    scene.settings.remote_allowed_hosts = vec!["tunnel.example.com".into()];
-    scene.statuses(None, Some(remote_status(false, false)));
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(
-        count(&drawing, &scene.text("remote.allowedHostsDescription")),
-        1
-    );
-    assert_eq!(count(&drawing, "tunnel.example.com"), 1);
-    assert!(traces(&output, "remote.allowedHostsRemove")[0].enabled);
-    assert!(!traces(&output, "remote.allowedHostsAdd")[0].enabled);
-    let invalid = scene.text("remote.allowedHostsInvalid");
-
-    scene.host_state().remote_host = "https://bad.example.com".into();
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(
-        color_of(&drawing, &invalid),
-        scene.appearance.sections.warning
-    );
-    assert!(!traces(&output, "remote.allowedHostsAdd")[0].enabled);
-    scene.host_state().remote_host = " TUNNEL.example.com ".into();
-    let (output, drawing) = scene.frame(Vec::new());
-    assert_eq!(count(&drawing, &invalid), 0);
-    assert!(
-        !traces(&output, "remote.allowedHostsAdd")[0].enabled,
-        "duplicate"
-    );
-
-    scene.host_state().remote_host = " *.TryCloudflare.com ".into();
-    let input = scene.trace("remote.allowedHostsPlaceholder");
-    scene.frame(click(input.rect.center()));
-    let (output, _) = scene.frame(Vec::new());
-    assert!(
-        traces(&output, "remote.allowedHostsPlaceholder")[0].has_focus,
-        "clicked input is focused"
-    );
-    scene.frame(vec![egui::Event::Ime(egui::ImeEvent::Preedit {
-        text: "가".into(),
-        active_range_chars: None,
-    })]);
-    let (output, _) = scene.frame(Vec::new());
-    assert!(
-        traces(&output, "remote.allowedHostsPlaceholder")[0].has_focus,
-        "composing keeps focus"
-    );
-    scene.frame(key(egui::Key::Enter));
-    assert!(scene.acts().is_empty(), "Enter while composing is ignored");
-    let (output, _) = scene.frame(Vec::new());
-    assert!(
-        traces(&output, "remote.allowedHostsPlaceholder")[0].has_focus,
-        "Enter while composing keeps focus"
-    );
-    scene.frame(vec![egui::Event::Ime(
-        egui::ImeEvent::Commit(String::new()),
-    )]);
-    scene.host_state().remote_host = " *.TryCloudflare.com ".into();
-    let (output, _) = scene.frame(Vec::new());
-    let focused = traces(&output, "remote.allowedHostsPlaceholder")[0].has_focus;
-    let draft = scene.host_state().remote_host.clone();
-    scene.frame(key(egui::Key::Enter));
-    assert!(
-        scene.host_state().remote_host.is_empty(),
-        "focused={focused}, draft={draft:?}, now={:?}",
-        scene.host_state().remote_host
-    );
-    assert!(matches!(
-        scene.acts().as_slice(),
-        [Action::UpdateSettings(HostedChange::RemoteAllowedHosts(hosts))]
-            if hosts == &["tunnel.example.com".to_string(), "*.trycloudflare.com".to_string()]
-    ));
-    scene.host_state().remote_host = "other.example.com".into();
-    let (output, _) = scene.frame(Vec::new());
-    assert!(
-        !traces(&output, "remote.allowedHostsAdd")[0].enabled,
-        "saving"
-    );
-    assert!(
-        !traces(&output, "remote.allowedHostsRemove")[0].enabled,
-        "saving"
-    );
-    scene
-        .data()
-        .accept(Reply::SettingsUpdated(Ok(())), web_time::Instant::now());
-    scene.settings.remote_allowed_hosts =
-        vec!["tunnel.example.com".into(), "*.trycloudflare.com".into()];
-    scene.click_trace("remote.allowedHostsAdd");
-    assert!(matches!(
-        scene.acts().as_slice(),
-        [Action::UpdateSettings(HostedChange::RemoteAllowedHosts(hosts))] if hosts.len() == 3
-    ));
-    scene
-        .data()
-        .accept(Reply::SettingsUpdated(Ok(())), web_time::Instant::now());
-    let (output, _) = scene.frame(Vec::new());
-    let first = traces(&output, "remote.allowedHostsRemove")[0].rect;
-    scene.frame(click(first.center()));
-    scene.frame(Vec::new());
-    assert!(matches!(
-        scene.acts().as_slice(),
-        [Action::UpdateSettings(HostedChange::RemoteAllowedHosts(hosts))]
-            if hosts == &["*.trycloudflare.com".to_string()]
     ));
 }
 
@@ -2615,8 +2335,8 @@ fn performance는_게이트가_켜질때만_목차와_카드_끝에_있고_읽�
     scene.is_perf_enabled = true;
     let (output, drawing) = scene.frame(Vec::new());
     let toc = traces(&output, Section::Performance.title())[0].rect;
-    let remote = traces(&output, Section::Remote.title())[0].rect;
-    assert!(remote.top() < toc.top());
+    let sync = traces(&output, Section::Sync.title())[0].rect;
+    assert!(sync.top() < toc.top());
     assert_eq!(
         count(&drawing, &scene.text("settings.performanceDescription")),
         1
@@ -2625,7 +2345,7 @@ fn performance는_게이트가_켜질때만_목차와_카드_끝에_있고_읽�
     let reset = traces(&output, "settings.performanceReset")[0].rect;
     assert!(read.right() < reset.left());
     assert!(
-        painted_top(&drawing, &scene.text("remote.description"))
+        card_title_top(&drawing, &scene.text(Section::Sync.title())).unwrap()
             < painted_top(&drawing, &scene.text("settings.performanceDescription"))
     );
     assert!(painted_top(&drawing, &scene.text("settings.performanceDescription")) < read.top());
@@ -2685,7 +2405,7 @@ const TOC_SCREEN_HEIGHT: f32 = 900.0;
 const SCROLL_FRAMES: usize = 12;
 const WHEEL_DELTA: f32 = -400.0;
 const ANCHOR_TOLERANCE: f32 = 1.0;
-const ORIGINAL_TOC: [Section; 14] = [
+const ORIGINAL_TOC: [Section; 13] = [
     Section::Appearance,
     Section::Language,
     Section::Interface,
@@ -2698,7 +2418,6 @@ const ORIGINAL_TOC: [Section; 14] = [
     Section::Ai,
     Section::Plugins,
     Section::Sync,
-    Section::Remote,
     Section::Performance,
 ];
 
@@ -2734,8 +2453,8 @@ fn settle(scene: &mut Scene) -> (Output, egui::FullOutput) {
 }
 
 #[test]
-fn 목차는_호스트에서_원본_14항목_순서이고_미러는_8항목이며_클릭한_카드를_viewport_위_32px로_옮긴다()
-{
+fn 목차는_호스트에서_원본에서_원격을_뺀_13항목_순서이고_미러는_8항목이며_클릭한_카드를_viewport_위_32px로_옮긴다()
+ {
     let mut scene = Scene::new();
     scene.screen = egui::vec2(SCREEN[0], TOC_SCREEN_HEIGHT);
     scene.is_perf_enabled = true;
@@ -2762,6 +2481,7 @@ fn 목차는_호스트에서_원본_14항목_순서이고_미러는_8항목이�
         .map(|section| traces(&hosted, section.title())[0].rect.top())
         .collect::<Vec<_>>();
     assert!(hosted_tops.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(traces(&hosted, "remote.title").is_empty());
     for section in ORIGINAL_TOC {
         assert!(
             count(&drawing, &scene.text(section.title())) >= 1,
@@ -3300,7 +3020,7 @@ fn 설정_대화상자_5종은_같은_tab_순환_escape_닫기와_여는_컨트�
     );
 
     let mut scene = Scene::new();
-    scene.statuses(Some(synced(None, Some(SYNCED_AT))), None);
+    scene.statuses(Some(synced(None, Some(SYNCED_AT))));
     scene.click_trace("settings.syncDownloadNow");
     let owner = scene.state().container.owner.unwrap();
     scene.acts();

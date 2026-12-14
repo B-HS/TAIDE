@@ -10,7 +10,7 @@ use taide_model::{
 };
 use taide_native_app::{
     bootstrap::services,
-    terminal_dispatch::{Dispatcher, EffectPorts, ObservePorts},
+    terminal_dispatch::{Dispatcher, EffectPorts},
     terminal_frames, terminal_writer,
 };
 use taide_native_terminal::{Rgb, Size, TerminalEvent, WindowSize, session::SharedTerminal};
@@ -352,7 +352,7 @@ async fn dispatch는_cwd_명령시간_agent_관찰시각과_native_query_순서�
 }
 
 #[tokio::test]
-async fn renderer_관찰은_모든_query를_쓰지_않고_metadata_timer_observer를_보존한다() {
+async fn 응답할_수_없는_소비는_모든_query를_쓰지_않고_metadata_timer_observer를_보존한다() {
     let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
     let events = Arc::new(Sink::default());
     let state = AppState::new(AppPaths::new(
@@ -407,10 +407,26 @@ async fn renderer_관찰은_모든_query를_쓰지_않고_metadata_timer_observe
     let stream = streams.clone();
     let bells = Arc::new(AtomicUsize::new(0));
     let bell = bells.clone();
-    let effects = ObservePorts {
+    let queries = Arc::new(AtomicUsize::new(0));
+    let color_query = queries.clone();
+    let geometry_query = queries.clone();
+    let effects = EffectPorts {
         command_colors: Default::default(),
         updated: Arc::new(move || {
             updated.fetch_add(1, Ordering::AcqRel);
+        }),
+        color: Arc::new(move |_| {
+            color_query.fetch_add(1, Ordering::AcqRel);
+            Ok(Rgb { r: 1, g: 2, b: 3 })
+        }),
+        geometry: Arc::new(move || {
+            geometry_query.fetch_add(1, Ordering::AcqRel);
+            Ok(WindowSize {
+                num_cols: COLUMNS,
+                num_lines: ROWS,
+                cell_width: CELL_WIDTH,
+                cell_height: CELL_HEIGHT,
+            })
         }),
         event: Arc::new(move |event| {
             assert!(matches!(event, TerminalEvent::Bell));
@@ -439,7 +455,7 @@ async fn renderer_관찰은_모든_query를_쓰지_않고_metadata_timer_observe
     )));
     timeout(
         TIMEOUT,
-        dispatcher.consume_observed(&first, &services, &writer, &effects),
+        dispatcher.consume_with_reply_policy(&first, &services, &writer, &effects, false),
     )
     .await
     .unwrap()
@@ -464,14 +480,14 @@ async fn renderer_관찰은_모든_query를_쓰지_않고_metadata_timer_observe
     let second = receiver.recv().await.unwrap().unwrap();
     timeout(
         TIMEOUT,
-        dispatcher.consume_observed(&second, &services, &writer, &effects),
+        dispatcher.consume_with_reply_policy(&second, &services, &writer, &effects, false),
     )
     .await
     .unwrap()
     .unwrap();
     assert!(
         dispatcher
-            .consume_observed(&second, &services, &writer, &effects)
+            .consume_with_reply_policy(&second, &services, &writer, &effects, false)
             .await
             .is_err()
     );
@@ -480,6 +496,7 @@ async fn renderer_관찰은_모든_query를_쓰지_않고_metadata_timer_observe
     timeout(TIMEOUT, tasks.shutdown()).await.unwrap();
     assert_eq!(tasks.tracked_count(), 0);
     assert!(writes.lock().unwrap().is_empty());
+    assert_eq!(queries.load(Ordering::Acquire), 0);
     assert_eq!(updates.load(Ordering::Acquire), 2);
     assert_eq!(bells.load(Ordering::Acquire), 1);
     assert!(

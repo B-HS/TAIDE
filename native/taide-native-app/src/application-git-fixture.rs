@@ -29,7 +29,7 @@ pub(crate) fn git(root: &Path, empty: &Path, args: &[&str]) -> String {
 }
 
 /// An empty repository on `main` whose local configuration pins identity, hooks, signing,
-/// credentials and protocols (`remote-git-tests.rs` fixture).
+/// credentials and protocols.
 pub(crate) fn init(root: &Path, empty: &Path) {
     std::fs::create_dir_all(root).unwrap();
     std::fs::create_dir_all(empty).unwrap();

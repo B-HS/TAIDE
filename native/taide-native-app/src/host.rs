@@ -54,7 +54,7 @@ pub struct Terminals {
 pub(crate) struct HostIntegrations {
     view_states: Option<Arc<crate::editor_view_state_sync::Shared>>,
     pub(crate) terminals: Option<Terminals>,
-    pub(crate) reconcile: Option<crate::remote_preferences::Reconcile>,
+    pub(crate) reconcile: Option<crate::settings_integrations::Reconcile>,
     pub(crate) wait_markers: Arc<crate::external_open::WaitMarkers>,
     pub(crate) agent_cli: Arc<crate::agent_cli::Ports>,
     pub(crate) html_clipboard: ClipboardHtmlWriter,
@@ -77,8 +77,7 @@ impl HostIntegrations {
         Ok(())
     }
 
-    /// The project lifecycle the remote `project_close` uses, so a close also discards the
-    /// project's terminal tabs.
+    /// The project lifecycle whose close also discards the project's terminal tabs.
     pub(crate) fn projects(&self, services: &Arc<AppServices>) -> crate::projects::NativeProjects {
         let projects = crate::projects::NativeProjects::new(services.clone());
         match &self.terminals {
@@ -196,7 +195,7 @@ impl HostBridge {
         clipboard: ClipboardWriter,
         read_clipboard: ClipboardReader,
         terminals: Option<Terminals>,
-        reconcile: crate::remote_preferences::Reconcile,
+        reconcile: crate::settings_integrations::Reconcile,
     ) -> AppResult<Self> {
         Self::connect_with_integrations(
             services,
@@ -467,7 +466,7 @@ pub(crate) fn authorize_terminal_link(
 
 pub(crate) async fn update_control_settings(
     services: &Arc<AppServices>,
-    reconcile: &Option<crate::remote_preferences::Reconcile>,
+    reconcile: &Option<crate::settings_integrations::Reconcile>,
     patch: taide_model::settings::SettingsPatch,
 ) -> Option<HostReply> {
     match taide_runtime::settings_actions::settings_update(

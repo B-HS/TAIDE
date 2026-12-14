@@ -8,8 +8,7 @@ use taide_native_editor::{
 
 const DEADLINE: Duration = Duration::from_secs(10);
 const SAVED_FONT: u32 = 19;
-const INDEX: &[u8] = b"<!doctype html><title>synthetic Rust remote bundle</title>";
-const MODULE: &[u8] = b"\0asm\x01\0\0\0";
+const REMOTE_HOST: &str = "tunnel.example.com";
 
 struct Fixture {
     directory: PathBuf,
@@ -47,8 +46,7 @@ fn wait_for(
     });
     assert!(
         result.is_ok(),
-        "phase={phase}; remote={}; shutting_down={}; closing={}; host={}; tasks={}",
-        application.services.remote.is_running(),
+        "phase={phase}; shutting_down={}; closing={}; host={}; tasks={}",
         application.services.state.is_shutting_down(),
         application.closing.is_some(),
         application.bridge.is_some(),
@@ -88,7 +86,6 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
     let state = AppState::new(AppPaths::new(data));
     {
         let mut settings = state.settings.write();
-        settings.remote_access_enabled = false;
         settings.ide_integration_enabled = false;
         settings.agent_hooks_enabled = false;
     }
@@ -1038,7 +1035,6 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
     let state = AppState::new(AppPaths::new(data));
     {
         let mut settings = state.settings.write();
-        settings.remote_access_enabled = false;
         settings.ide_integration_enabled = false;
         settings.agent_hooks_enabled = false;
         settings.format_on_save = true;
@@ -1695,7 +1691,8 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
 }
 
 #[test]
-fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_owner를_연결한다() {
+fn actual_app_constructor는_startup_settings_file_save와_정상_exit_owner를_연결하고_원격_설정은_켜지_않고_보존한다()
+ {
     let mut fixture = Fixture {
         directory: std::env::temp_dir()
             .join(format!("taide-native-actual-app-{}", ProjectId::new())),
@@ -1703,26 +1700,18 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
     };
     let data = fixture.directory.join("data");
     let project_root = fixture.directory.join("project");
-    let public = fixture.directory.join("bin/remote-public");
-    for directory in [&data, &project_root, &public] {
+    let bin = fixture.directory.join("bin");
+    for directory in [&data, &project_root, &bin] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    std::fs::write(public.join("index.html"), INDEX).unwrap();
-    std::fs::write(public.join("app.wasm"), MODULE).unwrap();
-    std::fs::write(
-        public.join("bundle-manifest.json"),
-        serde_json::to_vec(&serde_json::json!({
-            "format":"taide-rust-remote-v1","entryWasm":"app.wasm","files":["index.html","app.wasm"]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
     let state = AppState::new(AppPaths::new(data));
     {
         let mut settings = state.settings.write();
         settings.ide_integration_enabled = false;
         settings.agent_hooks_enabled = false;
         settings.remote_access_enabled = true;
+        settings.remote_password_only_login = true;
+        settings.remote_allowed_hosts = vec![REMOTE_HOST.into()];
         std::fs::write(
             state.paths.settings_file(),
             serde_json::to_vec(&*settings).unwrap(),
@@ -1787,19 +1776,9 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
     let services = application.services.clone();
     let ports = Arc::downgrade(&application.application_ports);
     let hub = Arc::downgrade(application.terminal_agent_state.terminals.hub());
-    assert_eq!(
-        (application.application_ports.remote.assets)("index.html")
-            .unwrap()
-            .bytes,
-        INDEX
-    );
-    assert!(
-        services.remote.is_running(),
-        "prepared bundle did not start the loopback remote server"
-    );
+    assert!(!services.remote.is_running());
     assert!(!services.ide.is_running());
     assert!(services.agent_hooks.server_info().is_none());
-    assert!((application.application_ports.remote.assets)("bundle-manifest.json").is_none());
     let read = application
         .settings_state
         .app_file_views
@@ -1821,7 +1800,6 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
         .document(&owner)
         .unwrap();
     let mut settings = services.state.settings.read().clone();
-    settings.remote_access_enabled = false;
     settings.editor_font_size = SAVED_FONT;
     let snapshot = application.store.documents().snapshot(document).unwrap();
     application
@@ -1847,8 +1825,7 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
         &eframe::Frame::_new_kittest(),
     );
     wait_for(application, &context, "app-file-save", |application| {
-        !services.remote.is_running()
-            && services.state.settings.read().editor_font_size == SAVED_FONT
+        services.state.settings.read().editor_font_size == SAVED_FONT
             && !application
                 .store
                 .documents()
@@ -1860,6 +1837,9 @@ fn actual_app_constructor는_bundle_startup_settings_file_save와_정상_exit_ow
         serde_json::from_slice(&std::fs::read(services.state.paths.settings_file()).unwrap())
             .unwrap();
     assert_eq!(saved, *services.state.settings.read());
+    assert!(saved.remote_access_enabled && saved.remote_password_only_login);
+    assert_eq!(saved.remote_allowed_hosts, [REMOTE_HOST]);
+    assert!(!services.remote.is_running());
     assert_eq!(
         application.editor_state.pending_dirty.get(&owner.tab),
         Some(&false)
@@ -2084,12 +2064,10 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     };
     let data = fixture.directory.join("data");
     let root = fixture.directory.join("project");
-    let public = fixture.directory.join("bin/remote-public");
-    for directory in [&data, &root, &public] {
+    let bin = fixture.directory.join("bin");
+    for directory in [&data, &root, &bin] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    std::fs::write(public.join("index.html"), INDEX).unwrap();
-    std::fs::write(public.join("app.wasm"), MODULE).unwrap();
     let file = root.join("current.rs");
     std::fs::write(&file, "class\n  \u{1f600}method\nend").unwrap();
     let path = file.canonicalize().unwrap().to_str().unwrap().to_owned();
@@ -2097,7 +2075,6 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
     let state = AppState::new(AppPaths::new(data));
     {
         let mut settings = state.settings.write();
-        settings.remote_access_enabled = false;
         settings.ide_integration_enabled = false;
         settings.agent_hooks_enabled = false;
     }

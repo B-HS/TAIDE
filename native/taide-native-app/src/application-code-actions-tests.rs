@@ -152,7 +152,6 @@ fn fixture(mode: &str) -> Fixture {
     let state = AppState::new(AppPaths::new(data));
     {
         let mut settings = state.settings.write();
-        settings.remote_access_enabled = false;
         settings.ide_integration_enabled = false;
         settings.agent_hooks_enabled = false;
         settings.language = "en-US".into();

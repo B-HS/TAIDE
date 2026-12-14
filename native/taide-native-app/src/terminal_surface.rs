@@ -32,7 +32,7 @@ use crate::{
     command_registry::CommandContext,
     host::HostCommand,
     keymap::{Context as KeymapContext, Decision as KeymapDecision},
-    terminal_dispatch::{EffectPorts, ObservePorts},
+    terminal_dispatch::EffectPorts,
     terminal_host::{Hub, InputPreparation, InputResult, PendingInput, PreparedInput, Session},
     terminal_writer::Receipt,
 };
@@ -1654,26 +1654,6 @@ fn apply_menu_effect(
 }
 
 impl Views {
-    pub fn remote_effects(&self, context: &egui::Context) -> crate::remote_terminal::Effects {
-        let palette = self.palette.clone();
-        let context = context.clone();
-        Arc::new(move |_, _| {
-            let command_colors = palette
-                .lock()
-                .map_err(|_| AppError::Internal("native terminal palette lock poisoned".into()))?
-                .as_ref()
-                .ok_or_else(|| AppError::Internal("native terminal palette is unavailable".into()))?
-                .command_colors;
-            let context = context.clone();
-            Ok(ObservePorts {
-                command_colors,
-                updated: Arc::new(move || context.request_repaint()),
-                event: Arc::new(|_| Ok(())),
-                stream: Arc::new(|_| Ok(())),
-            })
-        })
-    }
-
     pub(crate) fn set_palette(&mut self, appearance: &Appearance) -> AppResult<()> {
         let mut palette = self
             .palette
@@ -9126,6 +9106,63 @@ mod tests {
         assert_eq!(core.grid().unwrap().display_offset(), 0);
         assert_eq!(view.offset, 1);
         output.textures_delta.clear();
+    }
+
+    #[test]
+    fn 넓은_문자_오른쪽_spacer_배경을_글자보다_먼저_그린다() {
+        let appearance = appearance();
+        let mut core = TerminalCore::new(
+            Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            Default::default(),
+        )
+        .unwrap();
+        core.advance("한".as_bytes()).unwrap();
+        let mut view = View::default();
+        let mut grid = Rect::NOTHING;
+        let context = egui::Context::default();
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(SCREEN[0], SCREEN[1]),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                grid = ui.available_rect_before_wrap();
+                paint(
+                    ui,
+                    grid,
+                    vec2(CELL[0], CELL[1]),
+                    &core,
+                    &mut view,
+                    &appearance,
+                    false,
+                )
+                .unwrap();
+            },
+        );
+        output.textures_delta.clear();
+        let glyph = output
+            .shapes
+            .iter()
+            .position(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == "한")
+            })
+            .expect("wide glyph");
+        let spacer = Rect::from_min_size(grid.min + vec2(CELL[0], 0.0), vec2(CELL[0], CELL[1]));
+        let spacer_background = output
+            .shapes
+            .iter()
+            .position(
+                |shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect == spacer),
+            )
+            .expect("spacer background");
+        assert!(spacer_background < glyph);
     }
 
     #[test]

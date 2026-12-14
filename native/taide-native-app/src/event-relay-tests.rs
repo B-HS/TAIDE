@@ -1,7 +1,6 @@
 use std::sync::{Mutex, atomic::AtomicBool};
 use std::time::Instant;
 
-use serde_json::Value;
 use taide_git::store::StatusRead;
 use taide_model::{
     agent::ExternalOpenRequest,
@@ -19,64 +18,6 @@ use taide_runtime::{AppState, TaskSupervisor};
 
 use super::*;
 
-const EXPECTED: &[(&str, &[&str])] = &[
-    ("project:opened", &["project"]),
-    ("project:closed", &["projectId"]),
-    ("project:activated", &["projectId"]),
-    ("project:list-changed", &["projects"]),
-    ("project:groups-changed", &["groups"]),
-    ("project:recent-cleared", &["removed", "skippedWithDrafts"]),
-    ("session:shell-slots-changed", &["tree", "focused"]),
-    ("session:window-chrome-changed", &["chrome"]),
-    ("layout:changed", &["projectId", "revision"]),
-    ("theme:changed", &["themeId"]),
-    ("fs:changed", &["projectId", "change"]),
-    ("fs:rescan-required", &["projectId"]),
-    (
-        "terminal:spawned",
-        &["sessionId", "projectId", "cwd", "shell"],
-    ),
-    ("terminal:exited", &["sessionId", "code"]),
-    ("terminal:cwd-changed", &["sessionId", "cwd"]),
-    (
-        "terminal:command-finished",
-        &["sessionId", "cwd", "exitCode", "durationMs"],
-    ),
-    ("git:status-changed", &["projectId"]),
-    ("git:refs-changed", &["projectId"]),
-    (
-        "lsp:session-status-changed",
-        &["sessionId", "status", "lastError", "generation"],
-    ),
-    (
-        "lsp:install-progress",
-        &[
-            "serverId",
-            "phase",
-            "receivedBytes",
-            "totalBytes",
-            "message",
-        ],
-    ),
-    ("agent:state-changed", &["projectId", "agents"]),
-    ("ide:status-changed", &["status"]),
-    (
-        "ide:diff-requested",
-        &[
-            "requestId",
-            "projectId",
-            "oldPath",
-            "newPath",
-            "newContents",
-            "tabName",
-        ],
-    ),
-    ("ide:save-requested", &["requestId", "projectId", "path"]),
-    ("ide:close-tab-requested", &["tabName", "requestId"]),
-    ("sync:state-changed", &["status"]),
-    ("remote:state-changed", &["status"]),
-    ("settings:changed", &["settings"]),
-];
 const CONTENT: &str = "synthetic \"quoted\"\n합성";
 const BYTES: f64 = 512.0;
 const DURATION: u32 = 321;
@@ -258,17 +199,24 @@ fn events(project: &ProjectId) -> Vec<AppEvent> {
                 remote_newer: None,
             },
         },
-        AppEvent::RemoteStateChanged {
-            status: RemoteStore::default().status(),
-        },
         AppEvent::SettingsChanged {
             settings: Box::new(Settings::default()),
+        },
+        AppEvent::AgentExternalOpen {
+            request: ExternalOpenRequest {
+                path: "synthetic".into(),
+                wait_marker: None,
+            },
+        },
+        AppEvent::HotExitFlushRequested {
+            timeout_ms: 0.0,
+            scope: FlushScope::All,
         },
     ]
 }
 
 #[tokio::test]
-async fn 실제_bootstrap_relay는_원본28_wire_제외2와_git_before_forward_소유권을_보존한다() {
+async fn 실제_bootstrap_relay는_git_before_forward와_소유권을_보존한다() {
     let project = ProjectId::new();
     let sink = Arc::new(Sink::default());
     let directory = std::env::temp_dir().join(format!("taide-native-event-relay-{project}"));
@@ -288,38 +236,15 @@ async fn 실제_bootstrap_relay는_원본28_wire_제외2와_git_before_forward_�
         StatusRead::Fresh(_)
     ));
     sink.events.lock().unwrap().clear();
-    let ports = crate::remote_git::Ports::new(assembly.git_events.clone());
+    let git_events = assembly.git_events.clone();
     services
         .git
-        .ensure_invalidation_listeners(|| (ports.install_status_invalidation)(services));
+        .ensure_invalidation_listeners(|| git_events.activate());
     sink.enabled.store(true, Ordering::Release);
-    let mut receiver = services.remote.subscribe_events();
     let originals = events(&project);
-    assert_eq!(originals.len(), EXPECTED.len());
-    for (event, (name, keys)) in originals.iter().zip(EXPECTED) {
+    for event in &originals {
         seed(&services.git, &project);
         services.events.publish(event.clone());
-        let raw = receiver.try_recv().unwrap();
-        let envelope: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(envelope["t"], "event");
-        assert_eq!(envelope["event"], *name);
-        let payload: Value = serde_json::from_str(envelope["payload"].as_str().unwrap()).unwrap();
-        let actual: Vec<_> = payload
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        let mut expected = keys.to_vec();
-        expected.sort_unstable();
-        assert_eq!(actual, expected);
-        if *name == "ide:diff-requested" {
-            assert_eq!(payload["newContents"], CONTENT);
-        }
-        if *name == "lsp:install-progress" {
-            assert_eq!(payload["receivedBytes"], BYTES);
-            assert!(payload["totalBytes"].is_null());
-        }
         if matches!(
             event,
             AppEvent::FsChanged { .. }
@@ -338,30 +263,10 @@ async fn 실제_bootstrap_relay는_원본28_wire_제외2와_git_before_forward_�
         }
     }
     assert_eq!(*sink.events.lock().unwrap(), originals);
-    let excluded = [
-        AppEvent::AgentExternalOpen {
-            request: ExternalOpenRequest {
-                path: "synthetic".into(),
-                wait_marker: None,
-            },
-        },
-        AppEvent::HotExitFlushRequested {
-            timeout_ms: 0.0,
-            scope: FlushScope::All,
-        },
-    ];
-    for event in &excluded {
-        assert!(frame(event).is_none());
-        services.events.publish(event.clone());
-        assert!(matches!(
-            receiver.try_recv(),
-            Err(tokio::sync::broadcast::error::TryRecvError::Empty)
-        ));
-    }
     let owner = Arc::downgrade(services);
     services.tasks.shutdown().await;
     assert_eq!(services.tasks.tracked_count(), 0);
-    drop(ports);
+    drop(git_events);
     drop(assembly);
     assert!(owner.upgrade().is_none());
 

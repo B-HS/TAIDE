@@ -29,18 +29,6 @@ else
     echo "없음"
 fi
 
-section "native/taide-remote-web 변경 (원격 클라이언트 lane 이 아니면 없어야 함)"
-REMOTE=$(git -C "$WORKTREE" status --short -- native/taide-remote-web)
-if [ -n "$REMOTE" ]; then
-    echo "$REMOTE" | head -20
-    case "$LANE" in
-    rw-*) echo "원격 클라이언트 lane 이므로 허용 범위 안인지 사양과 대조합니다." ;;
-    *) flag "원격 클라이언트 lane 이 아닌데 remote-web 이 바뀌었습니다." ;;
-    esac
-else
-    echo "없음"
-fi
-
 section "추가된 줄의 우회 흔적 (모두 없어야 함)"
 BYPASS=$(added_lines '*.rs' | grep -nE '#\[(allow|expect|ignore)|#!\[allow|todo!\(|unimplemented!\(|dbg!\(' | head -20)
 if [ -n "$BYPASS" ]; then
