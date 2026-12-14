@@ -20,7 +20,7 @@ native 쪽 원격 접속 기능을 모두 지웁니다. native 앱은 원본 TS�
 지우는 것:
 
 1. `native/taide-remote-web` 전체(`tests/browser-probe` 포함)
-2. native 앱의 원격 서버: `native/taide-native-app/src/remote-*.rs`(2026-12-14 기준 40개 파일, 약 15,000줄)와 그 배선
+2. native 앱의 원격 서버: `native/taide-native-app/src/remote-*.rs`(2026-12-14 기준 39개 파일, 약 15,000줄. 처음에 40개로 적었던 것은 줄 수 합계 줄을 함께 센 착오)와 그 배선
 3. 설정 화면의 원격 접속 항목과 거기서만 쓰는 명령
 4. `scripts/build-remote-web.ts`, `scripts/package-native.ts`의 원격 자산 단계, native 원격만 대상으로 하는 probe 도구
 5. 병합 게이트의 `remote-web`·`remote-web-host`·`remote-web-probe` 단계, 기계 확인 script의 remote-web 절, CI·release의 wasm32 target과 wasm-bindgen 단계

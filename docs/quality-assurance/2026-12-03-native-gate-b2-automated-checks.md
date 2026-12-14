@@ -170,3 +170,16 @@ clippy-native lane 병합(`b22c58fc`) 뒤 메인 게이트를 실행했습니다
 - 재현 확인: 같은 앱 전체 검사 명령(`--test-threads=4`) 재실행은 1477 통과·0 실패(108.2초). 두 검사를 `--exact --test-threads=1`로 각 30회 실행해 모두 통과했습니다. 결정적 회귀 증거는 없습니다.
 - 새 게이트 `gate-1204b`: exit 0, 21단계 모두 0. 앱 1739·inspection 18·UI 947·editor 491·syntax 187·terminal 40·공용 crate 481 통과, clippy 7단계(`clippy-app`, `clippy-app-inspection`, `clippy-ui`, `clippy-editor`, `clippy-syntax`, `clippy-terminal`, `clippy-retained`)와 fmt 5단계 통과. `bun run lint` 오류 0, `format:check` 통과.
 - 31-B2에서 남은 것은 CI `native` job 첫 실행 확인(`dev`·`main` push/PR 때)뿐입니다. 위 두 앱 검사는 테스트 부채로 남깁니다: 전체 앱 검사를 `--test-threads=4`로 돌릴 때 10초 대기 안에 상태에 도달하지 못하면 실패하며, 다시 실패하면 대기 조건·실행 방식(스레드 수)을 검토합니다.
+
+## 12. 2026-12-13~14 의 게이트 (재시도 제거, 원격 삭제)
+
+2026-12-13 에 게이트 script 의 앱 검사 자동 재시도를 없애고 retained 단계를 더했습니다(24단계). 2026-12-14 에 native 원격 삭제로 remote-web 단계 3개가 빠졌습니다(21단계). 통과 수는 로그의 `test result:` 줄을 더한 값입니다.
+
+| 게이트 | 커밋 | 단계 | 앱 | inspection | UI | editor | syntax | terminal | retained | 공용 | remote host | 비고 |
+| --- | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --- |
+| `gate-1213b` | `0782e188` | 24 | 1685 | 18 | 1047 | 491 | 187 | 172 | 10 | 512 | 187 | 1차 수정 lane 병합 뒤 |
+| `gate-1213c` | `c424d3ec` | 24 | 1679 | 18 | 1063 | 492 | 187 | 172 | 10 | 512 | 283 | 2차 lane 3개와 `fix-desktop-ui` 병합 뒤 |
+| `gate-1213d` | `5ed292ab` | 24 | 1691 | 18 | 1071 | 492 | 187 | 172 | 10 | 512 | 283 | `fix-desktop-2` 병합 뒤 |
+| `gate-1214a` | `6c281fe9` | 21 | 1623 | 18 | 1070 | 492 | 187 | 172 | 10 | 512 | 단계 없음 | `rw-removal`·`fix-desktop-flaky`·`fix-desktop-3` 병합 뒤. 실패 0, clippy 7·fmt 5 |
+
+`gate-1214a`의 앱 통과 수 감소는 원격 서버 검사 83개 삭제 때문이고 그 뒤 새 검사 15개가 더해졌습니다. UI 는 원격 전용 검사 10개가 빠지고 새 검사 9개가 들어왔습니다. 같은 커밋에서 TS `typecheck`·`lint`(오류 0)·`format:check` 통과, `bun run test` 2980 통과입니다. CI `native` job 의 결과는 `docs/PROCESS.md`에 적습니다(2026-12-13 의 세 번은 앱 검사 흔들림으로 실패, 원인 일곱 가지 가운데 여섯을 2026-12-14 `fix-desktop-flaky` lane 이 고침).

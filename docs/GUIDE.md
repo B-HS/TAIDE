@@ -1,6 +1,6 @@
 # 운영 가이드 — 어떤 실행 환경·모델에서도 같은 품질로 이어가기
 
-> 최종 갱신일: 2026-12-04 · 대상: TAIDE의 Rust-native 전환 작업(`to_rust_native` 브랜치)을 이어받는 사람이나 에이전트
+> 최종 갱신일: 2026-12-14(native 원격 삭제 반영) · 대상: TAIDE의 Rust-native 전환 작업(`to_rust_native` 브랜치)을 이어받는 사람이나 에이전트
 > 이 문서는 "어떻게 일하는가"를 고정합니다. "지금 어디까지 됐는가"는 `docs/HANDOFF.md`, 날짜별 기록은 `docs/PROCESS.md`입니다.
 > 이 문서의 규칙은 특정 도구(Claude Code의 Workflow 등)나 특정 모델 이름에 기대지 않습니다. 도구 이름이 나오는 곳은 "그 도구가 있으면 이렇게"라는 보조 설명입니다.
 
@@ -55,8 +55,8 @@
 
 | 종류 | 지금 허용된 범위 | 그 밖은 |
 | --- | --- | --- |
-| Cargo.toml·Cargo.lock 변경 | 배치 31 구조 정리, 2026-12-03의 lockfile patch 갱신, editor의 `serde_json` 검사용 의존과 UI 검사 대상의 `required-features`, 원격 클라이언트 사양 7.2절 표의 변경 | 묻습니다 |
-| `native/taide-remote-web` 변경 | 원격 클라이언트 lane(`rw-*`)에서만 | 다른 lane은 바꾸지 않습니다 |
+| Cargo.toml·Cargo.lock 변경 | 배치 31 구조 정리, 2026-12-03의 lockfile patch 갱신, editor의 `serde_json` 검사용 의존과 UI 검사 대상의 `required-features`, 2026-12-14 원격 삭제에 따르는 의존 제거와 lockfile 축소 | 묻습니다 |
+| native 원격 접속 기능 | 2026-12-14 사용자 결정으로 삭제했습니다(`docs/acknowledge/2026-12-14-native-remote-removal.md`). `native/taide-remote-web`과 앱의 원격 서버는 없습니다 | 되살리거나 새로 만들지 않습니다. 필요하면 묻습니다 |
 | 네트워크·도구 설치 | 취약점 DB 대조(`cargo-audit`), rhwp 상류 받기, wasm-bindgen CLI 0.2.129 설치, Noto Sans KR·JP 글꼴 받기 | 묻습니다 |
 | 실제 OS·사용자 데이터에 닿는 확인 | 사용자가 실기로 합니다 | 에이전트는 하지 않습니다 |
 
@@ -103,7 +103,7 @@ lane은 "기준 커밋에서 만든 git worktree 하나 + 전용 cargo target �
 
 누가 어떤 모델로 만들었든 아래를 모두 통과해야 병합합니다.
 
-1. 기계 확인: `bash docs/utils/2026-12-04-native-lane-acceptance.sh <lane> <base>`. Cargo 변경, remote-web 변경, 추가된 `#[allow]`·`#[ignore]`·`todo!`·`dbg!`, 추가된 `//` 주석, script의 lane 절대 경로, QA 문서 유무를 봅니다. `CHECK` 줄이 나오면 지시문이 허용한 변경인지 하나씩 확인합니다.
+1. 기계 확인: `bash docs/utils/2026-12-04-native-lane-acceptance.sh <lane> <base>`. Cargo 변경, 추가된 `#[allow]`·`#[ignore]`·`todo!`·`dbg!`, 추가된 `//` 주석, script의 lane 절대 경로, QA 문서 유무를 봅니다. `CHECK` 줄이 나오면 지시문이 허용한 변경인지 하나씩 확인합니다.
 2. 리뷰 판정: verdict가 pass이거나, needs-fix였다면 수정 단계 결과에서 차단 항목이 모두 "수정됨" 또는 "근거 있는 반박"이어야 합니다. 반박은 메인이 코드로 직접 확인합니다.
 3. 과대 판정: statusOverclaims의 항목마다 판정을 낮췄거나 근거를 보강했는지 봅니다. 작업자가 complete라고 한 행은 "구현 + 실제 앱 경로 + 그 동작의 자동 검사"가 QA 문서에 명령과 결과 수로 적혀 있어야 합니다.
 4. 검증 기록: `verification`의 명령마다 종료 코드가 있고, 실패한 실행(종료 코드 0이 아닌 것)은 원인과 재실행 결과가 함께 적혀 있어야 합니다. "실행하지 않음"이라고 적힌 검사는 메인이 게이트에서 실행합니다.
@@ -133,7 +133,7 @@ lane은 "기준 커밋에서 만든 git worktree 하나 + 전용 cargo target �
 | 항상 | `bash docs/utils/2026-11-03-native-merge-gate.sh /Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-<월일><순번>` | 종료 코드 0, 단계별 줄이 모두 0, 통과 수가 직전 게이트보다 줄지 않음(줄었으면 이유를 설명할 수 있어야 함) |
 | `crates/`나 `src-tauri/` | 루트 workspace: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`, `cargo test --workspace --no-fail-fast --locked --offline` | 모두 종료 코드 0 |
 | `scripts/`나 TS | `bun run lint`, `bun run format:check`(필요하면 `typecheck`, `test`) | 오류 0 |
-| UI crate | 게이트의 remote-web Wasm check에 더해 `cargo test --manifest-path native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast --locked --offline` | 통과 수 유지 |
+| UI crate | 게이트의 UI 단계가 덮습니다(원격 클라이언트 검사는 2026-12-14 삭제로 없어졌습니다) | 통과 수 유지 |
 | Cargo.lock | 위 전부와 `bash docs/utils/2026-12-03-native-cargo-audit.sh <출력 폴더>`(네트워크 필요), 갱신 뒤 `cargo fetch --locked` | 새 취약점 없음 |
 | release 프로필이나 장애 경계 | `cargo test --release --manifest-path native/taide-native-app/Cargo.toml --lib --locked --offline -- error_boundary_tests:: editor_boundary_tests:: --test-threads=2` | 16 통과 |
 
@@ -159,7 +159,7 @@ lane은 "기준 커밋에서 만든 git worktree 하나 + 전용 cargo target �
     "specs": [],
     "note": "<이 lane의 배경과 메인 채택 결정>",
     "cargoRule": "<선택: Cargo 규칙 문장을 바꿀 때>",
-    "remoteWebRule": "<선택: remote-web 규칙 문장을 바꿀 때>",
+    "remoteWebRule": "<선택: 실행 script가 넣는 remote-web 규칙 문장을 바꿀 때. 원격 삭제 뒤에는 \"해당 없음\" 문장을 넣습니다>",
     "reviewScopeRule": "<선택: 리뷰가 볼 허락 범위 문장>",
     "exceptions": "<선택: 이 lane에만 적용되는 예외>",
     "bundles": [{ "key": "<묶음 이름>", "ids": ["<기능표 행 ID나 배치 항목>"], "brief": "<할 일>" }]
@@ -252,14 +252,14 @@ lane은 "기준 커밋에서 만든 git worktree 하나 + 전용 cargo target �
 | `docs/handoff/native-completion/20-gates-31-33.md` | 배치 31~33의 절차와 진입 조건 |
 | `docs/quality-assurance/2026-10-09-native-function-matrix.md` | 기능표(행 판정의 정본) |
 | `docs/quality-assurance/2026-12-01-native-manual-checksheet.md` | 사용자 실기 체크시트 |
-| `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md` | 원격 브라우저 클라이언트 사양 |
+| `docs/research/2026-12-03-native-remote-web-unfreeze-spec.md` | 원격 브라우저 클라이언트 사양(2026-12-14 삭제 결정 전의 기록) |
 | `docs/acknowledge/` | 사용자 결정과 메인 채택 결정 |
 | `docs/utils/2026-12-03-native-lanes/` | lane 지시문(`<lane>.json`), 공통 지시(`*-common-note.md`), 작업자 지시문 전문(`prompts/<lane>.md`) |
 
 | 도구 | 명령 |
 | --- | --- |
 | 실행 script와 지시문 전문 생성 | `bun docs/utils/2026-12-03-native-lane-script.ts <지시문.json> <out.js> --prompts <out.md>` |
-| 원격 클라이언트 lane 지시문 생성 | `bun docs/utils/2026-12-04-native-remote-web-lanes.ts`(사양 6.1절 표에서 `rw-*.json` 9개) |
+| 앱 검사 반복 실행 | `bash docs/utils/2026-12-14-native-app-test-repeat.sh <앱 Cargo.toml> <target-dir> <검사 이름 필터> <횟수> <test-threads>`(흔들림 재현과 수정 확인) |
 | lane 결과의 기계 확인 | `bash docs/utils/2026-12-04-native-lane-acceptance.sh <lane> <base>` |
 | 병합 게이트 | `bash docs/utils/2026-11-03-native-merge-gate.sh <로그 디렉터리>` |
 | 기능표 집계 | `bun docs/utils/2026-11-30-native-matrix-count.ts [--areas] [--remote]` |
