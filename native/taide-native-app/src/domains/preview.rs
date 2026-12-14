@@ -1039,3 +1039,7 @@ struct PreviewPaint {
     placement: Option<crate::preview_web_view::Placement>,
     is_pressed: bool,
 }
+
+#[cfg(all(test, unix))]
+#[path = "../application-open-default-tests.rs"]
+mod open_default_tests;

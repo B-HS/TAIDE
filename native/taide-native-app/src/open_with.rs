@@ -2,10 +2,13 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use taide_model::ids::{ProjectId, TabId};
 use taide_model::layout::{ProjectLayout, TabKind};
+use taide_native_ui::command_palette_file_match::file_name;
 
 pub const MAX_OVERRIDES: usize = 200;
 
-pub use taide_native_ui::explorer::{OpenMode as Mode, PreviewKind, preview_kind};
+pub use taide_native_ui::explorer::{
+    OpenMode as Mode, PreviewKind, default_open_mode, preview_kind,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
@@ -15,32 +18,46 @@ pub enum Surface {
 
 #[derive(Default)]
 pub struct Registry {
-    paths: VecDeque<String>,
+    overrides: VecDeque<(String, Mode)>,
     observed: HashMap<ProjectId, (u32, HashMap<TabId, String>)>,
 }
 
 impl Registry {
     pub fn set(&mut self, path: String, mode: Mode) {
-        self.paths.retain(|existing| existing != &path);
-        if mode == Mode::Preview {
+        self.forget(&path);
+        if mode == default_open_mode(file_name(&path)) {
             return;
         }
-        self.paths.push_back(path);
-        if self.paths.len() > MAX_OVERRIDES {
-            self.paths.pop_front();
+        self.overrides.push_back((path, mode));
+        if self.overrides.len() > MAX_OVERRIDES {
+            self.overrides.pop_front();
         }
+    }
+
+    fn forget(&mut self, path: &str) {
+        self.overrides.retain(|(existing, _)| existing != path);
+    }
+
+    fn chosen(&self, path: &str) -> Option<Mode> {
+        self.overrides
+            .iter()
+            .find(|(existing, _)| existing == path)
+            .map(|(_, mode)| *mode)
     }
 
     pub fn surface(&self, path: &str) -> Surface {
-        if self.paths.iter().any(|existing| existing == path) {
+        let name = file_name(path);
+        let Some(kind) = preview_kind(name) else {
             return Surface::Editor;
+        };
+        match self.chosen(path).unwrap_or_else(|| default_open_mode(name)) {
+            Mode::Editor => Surface::Editor,
+            Mode::Preview => Surface::Preview(kind),
         }
-        preview_kind(path.rsplit('/').next().unwrap_or_default())
-            .map_or(Surface::Editor, Surface::Preview)
     }
 
     pub fn prune(&mut self, keep: &HashSet<String>) {
-        self.paths.retain(|path| keep.contains(path));
+        self.overrides.retain(|(path, _)| keep.contains(path));
     }
 
     pub fn close_path(&mut self, path: &str, layout: &ProjectLayout) {
@@ -48,7 +65,7 @@ impl Registry {
             .flat_map(crate::tabs::tabs_in)
             .any(|tab| matches!(&tab.kind, TabKind::File { path: file } if file == path));
         if !remains {
-            self.set(path.into(), Mode::Preview);
+            self.forget(path);
         }
     }
 
@@ -78,14 +95,14 @@ impl Registry {
                 let moves = tabs
                     .iter()
                     .filter_map(|(id, to)| {
-                        let from = previous.get(id)?;
-                        (from != to && self.paths.contains(from))
-                            .then(|| (from.clone(), to.clone()))
+                        let from = previous.get(id).filter(|from| *from != to)?;
+                        let mode = self.chosen(from)?;
+                        Some((from.clone(), to.clone(), mode))
                     })
                     .collect::<Vec<_>>();
-                for (from, to) in moves {
-                    self.set(from, Mode::Preview);
-                    self.set(to, Mode::Editor);
+                for (from, to, mode) in moves {
+                    self.forget(&from);
+                    self.set(to, mode);
                 }
             }
             if let Some((_, previous)) = self.observed.get(project) {
@@ -97,7 +114,7 @@ impl Registry {
                     .map(|(_, path)| path.clone())
                     .collect::<HashSet<_>>();
                 for path in closed {
-                    self.set(path, Mode::Preview);
+                    self.forget(&path);
                 }
             }
             self.observed.insert(project.clone(), (next.revision, tabs));
