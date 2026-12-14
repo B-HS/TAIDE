@@ -1,0 +1,56 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "bd7c1390",
+    "date": "2026-12-14",
+    "lanes": [
+        "rw-fix-preview-entry",
+        "rw-fix-shell",
+        "rw-fix-git",
+        "fix-desktop-flaky"
+    ],
+    "lane": {
+        "key": "rw-fix-preview-entry",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-fix-preview-entry",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-fix-preview-entry",
+        "docs": [
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "cargoRule": "Cargo.toml·Cargo.lock 은 바꾸지 않습니다. 새 의존이나 feature 가 꼭 필요하면 구현하지 말고 needsUserDecision 에 적습니다.",
+        "remoteWebRule": "native/taide-remote-web 의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 이 lane 은 그 crate 의 소스와 검사를 이 lane 의 finding 을 고치는 범위에서 바꿉니다. Cargo.toml 과 lockfile 은 바꾸지 않습니다.",
+        "reviewScopeRule": "Cargo 변경, 이 lane 의 finding 과 무관한 remote-web·UI crate 변경, 네트워크 사용",
+        "note": "\n# 이 lane(rw-fix-preview-entry)의 범위\n원격 미리보기와 진입점·자산 빌드 결함입니다.\n묶음은 위에서부터 직렬로 합니다. 대상은 기능표 행이 아니라 finding id 이므로 실행 순서 2번의 \"기능표에서 대상 행\" 대신 묶음의 finding 전문 파일을 읽습니다.",
+        "bundles": [
+            {
+                "key": "preview",
+                "ids": [
+                    "preview-1",
+                    "preview-2",
+                    "preview-3",
+                    "preview-4",
+                    "preview-5",
+                    "preview-6",
+                    "preview-7",
+                    "preview-8",
+                    "test-quality-11"
+                ],
+                "brief": "원격 미리보기. finding 9건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-preview-entry-preview.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/remote-domains/preview.rs, remote-preview-tests.rs, web-entry.rs 의 진입·오류 표면 구간, web-fonts.rs, native/taide-native-ui/src/preview_spreadsheet_html.rs, scripts/build-remote-web.ts, THIRD_PARTY_LICENSES.md, 앱 tests 의 파서 검사\n메인 채택 결정:\n1. preview-1(PDF iframe 과 응답 CSP)은 uncertain 입니다. 서버가 그 응답에 붙이는 헤더를 코드에서 확인해 판정하고, 브라우저에서만 확인되는 부분은 실기 항목으로 적습니다.\n2. 파서를 UI crate 로 옮긴 뒤 실행되지 않는 파서 검사는 실행되는 위치로 옮깁니다. 옮기기 전후의 검사 이름 목록을 QA 에 적습니다.\n3. HTML 표 병합 탐색은 결과가 같으면서 입력 크기에 선형에 가깝게 고칩니다. 큰 입력 검사를 더합니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (게이트 gate-1213d, 5ed292ab 기준 283 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 게이트 gate-1213d, 5ed292ab 기준 1071 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-14-native-lane-rw-fix-preview-entry-preview.md"
+            },
+            {
+                "key": "entry",
+                "ids": [
+                    "entry-security-1",
+                    "entry-security-2",
+                    "entry-security-3",
+                    "entry-security-4",
+                    "entry-security-5",
+                    "entry-security-6",
+                    "entry-security-7",
+                    "test-quality-16"
+                ],
+                "brief": "진입점 오류 표면, 자산 빌드 가드, 글꼴. finding 8건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-preview-entry-entry.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/remote-domains/preview.rs, remote-preview-tests.rs, web-entry.rs 의 진입·오류 표면 구간, web-fonts.rs, native/taide-native-ui/src/preview_spreadsheet_html.rs, scripts/build-remote-web.ts, THIRD_PARTY_LICENSES.md, 앱 tests 의 파서 검사\n메인 채택 결정:\n1. build-remote-web.ts 의 삭제 가드는 실제 경로(realpath)로 비교하고, 지우는 대상은 이 script 가 만든 출력 폴더임을 표시 파일로 확인합니다. 조건에 맞지 않으면 지우지 않고 실패합니다.\n2. 진입점은 시작 실패와 panic 을 화면에 알립니다. 원본 TS 의 부팅 실패 표시를 src/ 에서 확인해 같은 문구 키를 씁니다.\n3. 글꼴 응답은 넣기 전에 글꼴로 해석되는지 확인합니다.\n4. fix-desktop-ui lane 이 넘긴 것(docs/quality-assurance/2026-12-13-native-lane-fix-desktop-ui-click.md 7절): 원격 앱은 egui 전역 style 을 설정하지 않아 기본값 label 의 글자가 선택됩니다. 원본은 전역 user-select: none 입니다. 원격 context 를 만든 직후(src/canvas.rs)에 taide_native_ui::presentation::disable_label_text_selection 을 부르고, 원격 context 에서 label 위 클릭이 글자 선택을 시작하지 않는 것을 검사로 단언합니다.\n5. 자산 크기·파일 수 기록은 2026-12-13 실측(wasm 27,661,735 bytes, 자산 47,972,239 bytes, 7 files)으로 고치고, 이 lane 의 수정 뒤 다시 잰 값이 있으면 그 값을 씁니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (게이트 gate-1213d, 5ed292ab 기준 283 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 게이트 gate-1213d, 5ed292ab 기준 1071 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-14-native-lane-rw-fix-preview-entry-entry.md"
+            }
+        ]
+    }
+}

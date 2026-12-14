@@ -13,7 +13,8 @@ const ASSIGNABLE_VERDICTS = new Set(['confirmed', 'uncertain'])
 const LANE_FLAG = '--lane'
 const BASE_FLAG = '--base'
 const WITH_FLAG = '--with'
-const USAGE = `usage: bun docs/utils/2026-12-13-native-fix-lane-plan.ts [${LANE_FLAG} <lane key> ${BASE_FLAG} <commit> [${WITH_FLAG} <lane,lane>]]`
+const DATE_FLAG = '--date'
+const USAGE = `usage: bun docs/utils/2026-12-13-native-fix-lane-plan.ts [${LANE_FLAG} <lane key> ${BASE_FLAG} <commit> [${WITH_FLAG} <lane,lane>] [${DATE_FLAG} <QA 문서 날짜>]]`
 const REMOTE_CARGO_RULE = 'Cargo.toml·Cargo.lock 은 바꾸지 않습니다. 새 의존이나 feature 가 꼭 필요하면 구현하지 말고 needsUserDecision 에 적습니다.'
 const REMOTE_WEB_RULE =
     'native/taide-remote-web 의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 이 lane 은 그 crate 의 소스와 검사를 이 lane 의 finding 을 고치는 범위에서 바꿉니다. Cargo.toml 과 lockfile 은 바꾸지 않습니다.'
@@ -21,11 +22,11 @@ const REMOTE_REVIEW_SCOPE = 'Cargo 변경, 이 lane 의 finding 과 무관한 re
 const DESKTOP_EXCEPTIONS =
     '이 lane 은 .github/workflows 의 yml, scripts/package-native.ts, docs/utils 의 게이트·판정 script, src/ 아래 TS 검사 파일을 finding 을 고치는 범위에서 바꿉니다. TS 검사는 "bun test <worktree 아래 검사 파일 절대 경로>" 한 줄로 실행하고, worktree 에 node_modules 가 없어 실행할 수 없는 검사는 "실행하지 않음"으로 적습니다(메인이 병합 뒤 실행). yml 의 실제 실행 확인은 하지 않습니다.'
 const REMOTE_CHECKS = [
-    'cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (2026-12-13 기준 158 통과)',
+    'cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (게이트 gate-1213d, 5ed292ab 기준 283 통과)',
     'cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>',
     'cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>',
     'cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check',
-    'UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 2026-12-13 기준 1047 통과, snippet 검사 포함)',
+    'UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 게이트 gate-1213d, 5ed292ab 기준 1071 통과, snippet 검사 포함)',
 ]
 const DESKTOP_CHECKS = [
     '고친 crate 의 cargo check --quiet --all-targets 와 관련 이름 필터 검사(앱 lib 는 -- --test-threads=2)',
@@ -141,6 +142,7 @@ if (laneKey) {
         process.exit(2)
     }
     const concurrent = (flagValue(WITH_FLAG) ?? '').split(',').filter((key) => key.length > 0)
+    const date = flagValue(DATE_FLAG) ?? plan.date
     const checks = lane.remote ? REMOTE_CHECKS : DESKTOP_CHECKS
     const brief = (bundle: Bundle) =>
         [
@@ -151,12 +153,12 @@ if (laneKey) {
             ...bundle.decisions.map((decision, index) => `${index + 1}. ${decision}`),
             '검사(공통 꼬리는 절대 규칙의 cargo 형식):',
             ...checks.map((check) => `- ${check}`),
-            `QA 문서: docs/quality-assurance/${plan.date}-native-lane-${lane.key}-${bundle.key}.md`,
+            `QA 문서: docs/quality-assurance/${date}-native-lane-${lane.key}-${bundle.key}.md`,
         ].join('\n')
     const instruction = {
         commonNote: COMMON_NOTE_PATH,
         base,
-        date: plan.date,
+        date,
         lanes: [lane.key, ...concurrent],
         lane: {
             key: lane.key,

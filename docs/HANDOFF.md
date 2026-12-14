@@ -1,16 +1,17 @@
 # HANDOFF — 2026-12-13 스냅샷 (저가 모델 구간 검토와 수정 lane 2차까지)
 
-> 최종 갱신일: 2026-12-13 · 브랜치 `to_rust_native` · 마지막 게이트 통과 커밋 `5ed292ab`(게이트 `gate-1213d`, 3.1절 끝 줄)
+> 최종 갱신일: 2026-12-14(3차 lane 실행 시작, 3.2절) · 브랜치 `to_rust_native` · 마지막 게이트 통과 커밋 `5ed292ab`(게이트 `gate-1213d`, 3.1절 끝 줄)
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다.
 > 이전 HANDOFF(2026-12-04 스냅샷: 배치 31 게이트, 원격 클라이언트 lane 9개의 상세, 2026-12-03 메인 채택 결정 표, 시도했다가 버린 것 목록)는 `git show a6f3c010:docs/HANDOFF.md`로 봅니다. 그 문서에서 원격 클라이언트를 "병합·게이트 통과"로 적은 문장은 자동 검사 기준일 뿐 동작 확인이 아니었습니다.
 > 사용자 지시(2026-12-13 19:50경): "이번회차 돌아가는거만 끝나면 멈추고 clear후 다음세션용으로 쓸 프롬프트 적어놔". 그때 실행 중이던 lane 4개까지 끝내고 멈췄습니다. 새 세션 프롬프트는 `docs/handoff/native-completion/90-new-session-prompt.md`입니다.
+> 사용자 지시(2026-12-14): "시작해봐 subagent 사용금지 너는 orchestrator, workflow로 opus, sonnet을 적절하게 사용하여 구현". 8절 TODO를 위에서부터 다시 진행합니다(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md`). 지금 도는 lane은 3.2절입니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
 1. `docs/GUIDE.md`, 이 문서, `docs/PROCESS.md`의 "진행 중: 저가 모델 구간 전체 검토·테스트" 절, `docs/acknowledge/2026-12-13-native-review-session-instructions.md`(사용자 문장과 답 원문)를 읽습니다.
 2. 실제 상태를 확인합니다. 문서와 다르면 실제 파일을 믿고 문서를 고칩니다.
     - `git status`(깨끗해야 함), `git log --oneline -8`, `git worktree list`, `git branch --list 'lane/*'`
-    - 남아 있어야 하는 worktree는 2026-12-04의 감사용 5개(`rw-editor`, `rw-explorer-search`, `rw-git`, `rw-preview`, `rw-terminal-agent`)뿐입니다. `lane/rw-preview`에는 병합되지 않은 커밋 1개(`0a16ae36` HWP 미리보기 요약과 분류)와 미커밋 변경 4개가 있고, 처리 방법은 정해지지 않았습니다(6절 7번).
+    - 남아 있어야 하는 worktree는 2026-12-04의 감사용 5개(`rw-editor`, `rw-explorer-search`, `rw-git`, `rw-preview`, `rw-terminal-agent`)와 3.2절에 적힌 실행 중 lane의 것입니다. `lane/rw-preview`에는 병합되지 않은 커밋 1개(`0a16ae36` HWP 미리보기 요약과 분류)와 미커밋 변경 4개가 있고, 처리 방법은 정해지지 않았습니다(6절 7번).
     - `bun docs/utils/2026-12-13-native-fix-lane-plan.ts`가 `findings 187 in 9 lanes`를 출력하는지(배정 검증)
     - `bun docs/utils/2026-11-30-native-matrix-count.ts --remote`(이 문서 기준: 데스크톱 complete 587 / 591, 원격 30행 중 complete 1·partial 28·missing 1)
 3. 8절의 TODO를 위에서부터 진행합니다.
@@ -46,7 +47,17 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ### 3.2 진행 중
 
-없습니다. 2026-12-13 세션은 실행 중이던 lane을 모두 병합하고 멈췄습니다.
+2026-12-14에 3차 lane 3개를 시작했습니다. 기준 커밋은 모두 `bd7c1390`, worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`, QA 문서 날짜는 `2026-12-14`입니다.
+
+| lane | 묶음 | 지시문 | 작업자 지시문 전문 | 상태 |
+| --- | --- | --- | --- | --- |
+| `rw-fix-shell` | shell(13건과 넘어온 3건) → settings(5건) → 리뷰 → 수정 | `docs/utils/2026-12-13-native-fix-lanes/rw-fix-shell.json` | `prompts/rw-fix-shell.md` | 실행 중 |
+| `rw-fix-git` | git(12건과 넘어온 2건) → 리뷰 → 수정 | `rw-fix-git.json` | `prompts/rw-fix-git.md` | 실행 중 |
+| `rw-fix-preview-entry` | preview(9건) → entry(8건과 넘어온 1건) → 리뷰 → 수정 | `rw-fix-preview-entry.json` | `prompts/rw-fix-preview-entry.md` | 실행 중 |
+| `fix-desktop-flaky` | CI에서 흔들리는 앱 검사 7건의 원인 진단과 수정(8절 1번) | 작성 중 | — | 준비 중(네 번째 동시 lane) |
+
+- 실행: Claude Code에서는 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js"})`입니다. `target/`은 git이 무시하므로 없으면 7절의 명령으로 다시 만듭니다. 실행 ID는 `docs/PROCESS.md`의 2026-12-14 줄에 적습니다. 끊기면 `resumeFromRunId`로 이어 가고, 다른 실행 환경에서는 `prompts/<lane>.md`의 끊긴 단계부터 실행합니다(worktree에 앞 단계의 미커밋 변경이 남아 있습니다).
+- 끝나면 `docs/GUIDE.md` 4.3·4.4절대로 검수 → lane 브랜치 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets` → 게이트 → 푸시 → 회수 순서입니다. `web-entry.rs`는 `rw-fix-git`과 `rw-fix-preview-entry`가 함께 고치므로 병합 때 충돌을 확인합니다.
 
 ### 3.3 미착수 (순서는 8절)
 
@@ -117,7 +128,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - 빌드 디렉터리: `experiments/native-shell-spike/target`(게이트와 `start.sh`). lane 작업 공간: `/Users/hyunseokbyun/development/TAIDE-lanes/`(worktree, `targets/`, `logs/`).
 - 명령:
     - 병합 게이트: `bash docs/utils/2026-11-03-native-merge-gate.sh <로그 디렉터리>`(24단계, 다음 로그 이름은 `gate-<월일><순번>`)
-    - 수정 lane 지시문 생성: `bun docs/utils/2026-12-13-native-fix-lane-plan.ts --lane <lane> --base <커밋> --with <동시 lane,…>` → `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-13-native-fix-lanes/<lane>.json docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js --prompts docs/utils/2026-12-13-native-fix-lanes/prompts/<lane>.md`
+    - 수정 lane 지시문 생성: `bun docs/utils/2026-12-13-native-fix-lane-plan.ts --lane <lane> --base <커밋> --with <동시 lane,…> --date <QA 문서 날짜>`(`--date`를 빼면 `plan.json`의 날짜) → `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-13-native-fix-lanes/<lane>.json docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js --prompts docs/utils/2026-12-13-native-fix-lanes/prompts/<lane>.md`
     - lane 결과: `bun docs/utils/2026-11-30-native-lane-summary.ts <task output>`, 기계 확인 `bash docs/utils/2026-12-04-native-lane-acceptance.sh <lane> <base>`
     - 검토 표 재생성: `bun docs/utils/2026-12-13-native-review-summary.ts <workflow 출력> <json> <md>`
     - 그 밖의 명령(기능표 집계, 루트 workspace, TS 검사, 번들 조립)은 `docs/GUIDE.md` 4.5절과 이전 HANDOFF 7절
@@ -135,9 +146,11 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 1. CI 실패 3건의 원인 진단과 수정(31-B2의 남은 조건).
     - 실패 검사: `git::editor_tests::실제_app_충돌_파일은_영역_배경과_lane을_그리고_해결_비교_대화상자로_정리한다`, `shell::ipc_sync_tests::실제_app은_앱_밖에서_닫힌_프로젝트의_문서와_탐색기_캐시를_비운다`, `startup_tests::actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane과_reveal을_소비한다`
     - 로컬 재현: `taskpolicy -b cargo test --manifest-path native/taide-native-app/Cargo.toml --lib --locked --offline --target-dir experiments/native-shell-spike/target --no-fail-fast -- --test-threads=4`. 2026-12-13에 1428 통과·2 실패(`application-startup-tests.rs:4412`에서 `(6, false)` 대 `(4, false)`, `editor-completion-consumer-tests.rs:431`에서 `.extra` 없음). 로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/ci-repro-1213/slow-full-1.log`
-    - 두 번째 CI(run 49108592271, `c424d3ec`)는 다른 검사 1건으로 실패했습니다: `editor_completion::consumer_tests::emmet_tests::native_emmet의_기존후보는_편집후_새축약식으로_다시생성한다`. 실행마다 실패하는 검사가 달라지므로, 느린 기기에서 시점에 따라 결과가 갈리는 앱 검사가 지금까지 5건 드러난 셈입니다(CI 4건, 로컬 저우선순위 재현에서 1건 추가). `5ed292ab`의 CI(run 49112346666)는 이 문서를 쓸 때 실행 중이었습니다.
+    - 두 번째 CI(run 49108592271, `c424d3ec`)는 다른 검사 1건으로 실패했습니다: `editor_completion::consumer_tests::emmet_tests::native_emmet의_기존후보는_편집후_새축약식으로_다시생성한다`. 실행마다 실패하는 검사가 달라지므로, 느린 기기에서 시점에 따라 결과가 갈리는 앱 검사가 지금까지 5건 드러난 셈입니다(CI 4건, 로컬 저우선순위 재현에서 1건 추가). `5ed292ab`의 CI(run 49112346666)는 다음 push로 취소됐습니다.
+    - 세 번째 CI(run 49112956437, `bd7c1390`, 2026-12-13 22:03 시작)도 `native`의 `app 101`만 실패했습니다(나머지 23단계 0). 실패 검사 3건: `git::editor_tests::실제_app_충돌_파일은_…`(첫 CI와 같은 검사), `settings::settings_plugins_tests::실제_vsix_가져오기는_테마_저장_중복_복사본과_문법_3상태를_원본대로_처리한다`, `shell::shell_layout_tests::실제_app_슬롯과_pane_분할선_끌기는_runtime_크기에_저장되고_다른_pane_누름은_그_pane으로_포커스를_옮긴다`. 지금까지 드러난 검사는 7건입니다(CI 6건, 로컬 저우선순위 재현에서만 나온 `native_ai_inline은_선택후보만_열려도_…` 1건). CI 로그에는 검사 이름만 있고 panic 메시지는 `native-gate-logs` artifact에 있습니다.
+    - 2026-12-14부터 이 항목은 lane `fix-desktop-flaky`로 진행합니다(3.2절).
     - 재시도를 되살리지 않습니다. 원인을 제품 결함과 검사 결함으로 나눠 고치고 `docs/bug/`에 기록한 뒤 CI `native` job 통과를 확인합니다.
-2. 3차 lane 3개를 동시에 실행합니다: `rw-fix-shell`, `rw-fix-git`, `rw-fix-preview-entry`. 기준 커밋은 그때의 HEAD입니다. `docs/GUIDE.md` 4절 절차 그대로(worktree → 지시문 생성 → 기록 커밋 → 실행 → 검수 → 병합 → 게이트 → 푸시 → 회수). `web-entry.rs`는 `rw-fix-git`과 `rw-fix-preview-entry`가 함께 고치므로 병합 때 충돌을 확인합니다.
+2. (2026-12-14 실행 중, 3.2절) 3차 lane 3개를 동시에 실행합니다: `rw-fix-shell`, `rw-fix-git`, `rw-fix-preview-entry`. 기준 커밋은 그때의 HEAD입니다. `docs/GUIDE.md` 4절 절차 그대로(worktree → 지시문 생성 → 기록 커밋 → 실행 → 검수 → 병합 → 게이트 → 푸시 → 회수). `web-entry.rs`는 `rw-fix-git`과 `rw-fix-preview-entry`가 함께 고치므로 병합 때 충돌을 확인합니다.
 3. 계획에 없는 나머지를 새 lane(예: `rw-fix-rest`, 지시문은 `fix-desktop-2.json`처럼 손으로 씀)으로 묶습니다. 근거는 각 QA 문서의 "남은 것"·"테스트 부채" 절입니다.
     - editor-core-5: 원격 view state 저장에 `firstPosition` 기준 위치가 없어 첫 표시 프레임이 데스크톱·Monaco의 스크롤 기준을 픽셀 값으로 바꿈(`-rw-fix-editor-core.md`)
     - editor-core-6: 접기 명령(`Intent::FoldDocument`)이 원격에서 동작하지 않음

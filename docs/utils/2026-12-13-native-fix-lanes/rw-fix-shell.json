@@ -1,0 +1,57 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "bd7c1390",
+    "date": "2026-12-14",
+    "lanes": [
+        "rw-fix-shell",
+        "rw-fix-git",
+        "rw-fix-preview-entry",
+        "fix-desktop-flaky"
+    ],
+    "lane": {
+        "key": "rw-fix-shell",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/rw-fix-shell",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/rw-fix-shell",
+        "docs": [
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "cargoRule": "Cargo.toml·Cargo.lock 은 바꾸지 않습니다. 새 의존이나 feature 가 꼭 필요하면 구현하지 말고 needsUserDecision 에 적습니다.",
+        "remoteWebRule": "native/taide-remote-web 의 동결은 2026-12-04 사용자 결정으로 풀렸습니다. 이 lane 은 그 crate 의 소스와 검사를 이 lane 의 finding 을 고치는 범위에서 바꿉니다. Cargo.toml 과 lockfile 은 바꾸지 않습니다.",
+        "reviewScopeRule": "Cargo 변경, 이 lane 의 finding 과 무관한 remote-web·UI crate 변경, 네트워크 사용",
+        "note": "\n# 이 lane(rw-fix-shell)의 범위\n원격 셸(대화상자, 닫기 확인, 키맵, 상태바)과 원격 설정 결함입니다. 환영 탭 인자, 서버 거부 표시, 팔레트 파일 목록, 탭 순환은 rw-fix-protocol 이 이미 고쳤습니다.\n묶음은 위에서부터 직렬로 합니다. 대상은 기능표 행이 아니라 finding id 이므로 실행 순서 2번의 \"기능표에서 대상 행\" 대신 묶음의 finding 전문 파일을 읽습니다.",
+        "bundles": [
+            {
+                "key": "shell",
+                "ids": [
+                    "shell-2",
+                    "shell-3",
+                    "shell-4",
+                    "shell-6",
+                    "shell-10",
+                    "shell-11",
+                    "shell-12",
+                    "shell-13",
+                    "shell-14",
+                    "shell-15",
+                    "shell-16",
+                    "shell-17",
+                    "shell-18"
+                ],
+                "brief": "원격 셸. finding 13건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-shell-shell.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/remote-domains/shell.rs, remote-domains/commands.rs, shell.rs, close.rs, remote-domains/settings.rs, browser-application.rs\n메인 채택 결정:\n1. 닫기 확인은 데이터 손실이 없어야 합니다. Save 는 rw-fix-editor 가 연결한 저장 경로를 쓰고, Don't Save 는 원본처럼 dirty 해제와 mirror 정리를 합니다. 판정은 로컬 문서 dirty 도 봅니다.\n2. chord 단축키는 데스크톱 키맵 route 와 같은 처리를 씁니다.\n3. uncertain 2건(shell-13, shell-15)은 검사로 판정합니다.\n4. rw-fix-terminal 이 넘긴 것(shell-13 과 같은 결함, docs/quality-assurance/2026-12-13-native-lane-rw-fix-terminal-input.md 9절): 원격 keymap 이 처리한 키(Windows·Linux 브라우저의 Ctrl+B·Ctrl+P, Ctrl+Tab 등)가 터미널 PTY 로도 갑니다. web-entry.rs 의 raw_input → remote-surfaces.rs 의 route_keymap → remote-domains/commands.rs 가 dispatch 한 Key 이벤트를 입력에서 빼, 데스크톱처럼 keymap 이 우선하게 합니다. 터미널에 포커스가 있을 때 앱 단축키가 실행되고 PTY 에는 가지 않는 것을 검사로 단언합니다.\n5. rw-fix-explorer 가 넘긴 것(explorer-search-16 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-explorer-search.md): ⇧⌘F 로 검색을 열 때 포커스된 편집기의 선택 영역을 검색어로 넣는 동작이 없습니다. rw-fix-editor 가 넣은 편집기 포커스 기록을 써서 remote-domains/explorer_search.rs 의 search_request 에 seed_text 를 채웁니다. 편집기 포커스 기록이 없으면 구현하지 말고 unresolved 에 적습니다.\n6. rw-fix-protocol 이 넘긴 것(shell-5 의 남은 부분, docs/quality-assurance/2026-12-13-native-lane-rw-fix-protocol-errors.md): 원본은 그룹 수정·만들기 대화상자를 응답이 성공할 때까지 열어 둡니다(src 의 sortable-project-group-header.tsx 79-87행, app-sidebar.tsx 124-128행 부근). 원격은 전송이 성공하면 바로 닫습니다. 원본과 같게 맞춥니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (게이트 gate-1213d, 5ed292ab 기준 283 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 게이트 gate-1213d, 5ed292ab 기준 1071 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-14-native-lane-rw-fix-shell-shell.md"
+            },
+            {
+                "key": "settings",
+                "ids": [
+                    "settings-1",
+                    "settings-2",
+                    "settings-3",
+                    "settings-4",
+                    "settings-7"
+                ],
+                "brief": "원격 설정. finding 5건을 고칩니다.\nfinding 전문: docs/utils/2026-12-13-native-fix-lanes/findings/rw-fix-shell-settings.md (처음에 끝까지 읽습니다. 기능표 행이 아니라 이 파일의 id 가 대상입니다)\n이 lane 이 고치는 파일: native/taide-remote-web/src/remote-domains/shell.rs, remote-domains/commands.rs, shell.rs, close.rs, remote-domains/settings.rs, browser-application.rs\n메인 채택 결정:\n1. 재연결 뒤 section 데이터를 다시 읽습니다. 검사는 서버 형태의 응답을 디코드 경로로 넣어 질의와 응답의 짝을 검증합니다.\n검사(공통 꼬리는 절대 규칙의 cargo 형식):\n- cargo test --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --features inspection --no-fail-fast <공통 꼬리> (게이트 gate-1213d, 5ed292ab 기준 283 통과)\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/Cargo.toml --target wasm32-unknown-unknown --lib --features web-entry <공통 꼬리>\n- cargo check --quiet --manifest-path <worktree>/native/taide-remote-web/tests/browser-probe/Cargo.toml --target wasm32-unknown-unknown --lib <공통 꼬리>\n- cargo fmt --manifest-path <worktree>/native/taide-remote-web/Cargo.toml -- --check\n- UI crate 를 고쳤으면 cargo test --quiet --manifest-path <worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --no-fail-fast <공통 꼬리> -- --skip snippet_ 와 앱 cargo check --all-targets (UI 전체 게이트 gate-1213d, 5ed292ab 기준 1071 통과, snippet 검사 포함)\nQA 문서: docs/quality-assurance/2026-12-14-native-lane-rw-fix-shell-settings.md"
+            }
+        ]
+    }
+}
