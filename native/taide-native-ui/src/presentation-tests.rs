@@ -53,6 +53,7 @@ fn root_default_fields(colors: &ShellColors) -> Vec<Color32> {
         colors.preview_tab_foreground,
         colors.dirty_dot,
         colors.list_hover,
+        colors.section_header,
     ]
     .into_iter()
     .chain(rail.lanes)

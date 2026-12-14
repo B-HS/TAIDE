@@ -370,7 +370,7 @@ fn 선택_안을_눌러_끌면_선택은_그대로_두고_표식을_그리며_�
     assert_eq!(fixture.selections(), vec![(PQR - 3, PQR)]);
     fixture.frame(Vec::new(), Modifiers::NONE);
     assert_eq!(fixture.marker(), None);
-    assert_eq!(fixture.cursor, CursorIcon::Default);
+    assert_eq!(fixture.cursor, CursorIcon::Text);
 
     fixture.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(fixture.text(), TEXT);

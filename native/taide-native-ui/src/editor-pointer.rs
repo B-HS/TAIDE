@@ -88,6 +88,7 @@ struct Drag {
 struct TextDrag {
     revision: u64,
     grabbed: Option<Range<usize>>,
+    was_grabbed: bool,
     marker: Option<usize>,
     reveal: Option<usize>,
     target: Option<usize>,
@@ -342,6 +343,12 @@ impl PointerSelection {
         self.text_drag.as_mut()?.reveal.take()
     }
 
+    pub(crate) fn has_grabbed_text(&self) -> bool {
+        self.text_drag
+            .as_ref()
+            .is_some_and(|text_drag| text_drag.was_grabbed)
+    }
+
     pub(crate) fn has_text_drag(&self) -> bool {
         self.text_drag.is_some()
     }
@@ -399,6 +406,7 @@ impl PointerSelection {
                 let text_drag = TextDrag {
                     revision: document.revision,
                     grabbed: None,
+                    was_grabbed: false,
                     marker: None,
                     reveal: None,
                     target: input.drop_target,
@@ -513,6 +521,7 @@ impl PointerSelection {
                     return None;
                 };
                 text_drag.grabbed = Some(grabbed);
+                text_drag.was_grabbed = true;
             }
             let is_inside = text_drag
                 .grabbed

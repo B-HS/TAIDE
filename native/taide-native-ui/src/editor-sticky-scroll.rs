@@ -503,6 +503,12 @@ pub(crate) fn paint(
         }
         let response = ui.interact(band, frame.id.with(("sticky-line", index)), Sense::click());
         let hovered = response.hovered();
+        if response
+            .hover_pos()
+            .is_some_and(|pointer| hovered && pointer.x >= frame.text_rect.left())
+        {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
         let line = if hovered && modifiers.shift {
             scope.end_line
         } else {

@@ -2526,3 +2526,53 @@ fn 실제_app_터미널_링크_열기_실패는_원본처럼_open_link_failed_�
     assert_eq!(visible_toasts(application), [(Kind::Error, failed)]);
     assert_eq!(*platform.urls.lock().unwrap(), [LINK]);
 }
+
+fn terminal_hover_cursor(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+) -> egui::CursorIcon {
+    step(
+        application,
+        context,
+        vec![egui::Event::PointerMoved(TERMINAL_BODY)],
+    );
+    step(application, context, Vec::new())
+        .platform_output
+        .cursor_icon
+}
+
+#[test]
+fn 실제_app_터미널_글자_영역은_i자이고_마우스_보고_프로그램이_켜지면_화살표다() {
+    let Terminals {
+        mut fixture,
+        context,
+        project,
+        tabs,
+    } = launch_terminals("terminal-cursor", 2);
+    let quiet = quiet_shell(&fixture.directory);
+    let mouse = mouse_shell(&fixture.directory);
+    let application = fixture.application.as_mut().unwrap();
+    application.services.state.settings.write().shell_override = Some(quiet);
+    step_until(application, &context, "quiet terminal", |application, _| {
+        session(application, &project, &tabs[0])
+            .is_some_and(|terminal| screen_text(&terminal).contains(QUIET_READY))
+    });
+    assert_eq!(
+        terminal_hover_cursor(application, &context),
+        egui::CursorIcon::Text
+    );
+
+    application.services.state.settings.write().shell_override = Some(mouse);
+    activate(application, &context, &tabs[1]);
+    step_until(application, &context, "mouse terminal", |application, _| {
+        session(application, &project, &tabs[1])
+            .is_some_and(|terminal| screen_text(&terminal).contains(MOUSE_READY))
+    });
+    for _ in 0..SETTLE_FRAMES {
+        step(application, &context, Vec::new());
+    }
+    assert_eq!(
+        terminal_hover_cursor(application, &context),
+        egui::CursorIcon::Default
+    );
+}

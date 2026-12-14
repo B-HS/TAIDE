@@ -3532,7 +3532,8 @@ impl Views {
             };
             match session.snapshot(|snapshot| {
                 scroll_pointer(ui, &response, snapshot.core, rect, cell, view)?;
-                select_pointer(ui, &response, snapshot.core, rect, cell, view)
+                select_pointer(ui, &response, snapshot.core, rect, cell, view)?;
+                pointer_cursor(ui, &response, snapshot.core, rect, cell, view, focused)
             }) {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) | Err(error) => view.error = Some(error.to_string()),
@@ -4634,6 +4635,52 @@ fn select_pointer(
     {
         view.clicks.completed(now, position);
     }
+    Ok(())
+}
+
+fn pointer_cursor(
+    ui: &Ui,
+    response: &egui::Response,
+    core: &TerminalCore,
+    rect: Rect,
+    cell: egui::Vec2,
+    view: &View,
+    focused: bool,
+) -> AppResult<()> {
+    if !ui.is_enabled() || view.scrollbar.owns_pointer() {
+        return Ok(());
+    }
+    let Some(pointer) = response
+        .hover_pos()
+        .filter(|pointer| rect.contains(*pointer))
+    else {
+        return Ok(());
+    };
+    let grid = core.grid()?;
+    let track = crate::terminal_scrollbar::track(
+        rect,
+        crate::terminal_scrollbar::Extent {
+            rows: grid.screen_lines(),
+            history: grid.history_size(),
+            cell_height: cell.y,
+        },
+    );
+    if track.is_some_and(|track| track.contains(pointer))
+        || ui
+            .ctx()
+            .layer_id_at(pointer)
+            .is_some_and(|layer| layer != ui.layer_id())
+    {
+        return Ok(());
+    }
+    ui.ctx()
+        .set_cursor_icon(if focused && ui.input(|input| input.modifiers.alt) {
+            egui::CursorIcon::Crosshair
+        } else if core.mode()?.intersects(Mode::MOUSE_MODE) {
+            egui::CursorIcon::Default
+        } else {
+            egui::CursorIcon::Text
+        });
     Ok(())
 }
 
@@ -6218,6 +6265,96 @@ mod tests {
     const CELL: [f32; 2] = [8.0, 16.0];
     const SCREEN: [f32; 2] = [160.0, 80.0];
     const EDGE_FRACTION: f32 = 0.1;
+
+    #[test]
+    fn pointer_cursor는_글자에서_i자_option_초점은_crosshair_mouse_보고는_화살표이고_스크롤바와_밖은_두지_않는다()
+     {
+        const OUTPUT_ROWS: usize = 18;
+        const SCREEN_SIZE: f32 = 256.0;
+        const VIEW_TOP: f32 = 80.0;
+        const OUTSIDE: f32 = 50.0;
+        const INSIDE_CELLS: [f32; 2] = [2.5, 1.5];
+        let mut core = TerminalCore::new(
+            Size {
+                columns: COLUMNS,
+                rows: ROWS,
+            },
+            HISTORY,
+            Default::default(),
+        )
+        .unwrap();
+        let output = (0..OUTPUT_ROWS)
+            .map(|row| format!("row{row}"))
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        core.advance(output.as_bytes()).unwrap();
+        let context = egui::Context::default();
+        let cell = vec2(CELL[0], CELL[1]);
+        let rect = Rect::from_min_size(
+            pos2(CELL[0], VIEW_TOP),
+            cell * vec2(f32::from(COLUMNS), f32::from(ROWS)),
+        );
+        let view = View::default();
+        let cursor = |core: &TerminalCore,
+                      position: egui::Pos2,
+                      modifiers: egui::Modifiers,
+                      focused: bool| {
+            let mut last = egui::CursorIcon::Default;
+            for events in [vec![Event::PointerMoved(position)], Vec::new()] {
+                let mut output = context.run_ui(
+                    egui::RawInput {
+                        events: std::iter::once(Event::ModifiersChanged(modifiers))
+                            .chain(events)
+                            .collect(),
+                        screen_rect: Some(Rect::from_min_size(
+                            pos2(0.0, 0.0),
+                            vec2(SCREEN_SIZE, SCREEN_SIZE),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let response = ui.interact(
+                            rect,
+                            ui.make_persistent_id("synthetic-cursor"),
+                            Sense::click_and_drag(),
+                        );
+                        pointer_cursor(ui, &response, core, rect, cell, &view, focused).unwrap();
+                    },
+                );
+                output.textures_delta.clear();
+                last = output.platform_output.cursor_icon;
+            }
+            last
+        };
+        let inside = rect.min + cell * vec2(INSIDE_CELLS[0], INSIDE_CELLS[1]);
+        let none = egui::Modifiers::NONE;
+        let alt = egui::Modifiers::ALT;
+        assert_eq!(cursor(&core, inside, none, true), egui::CursorIcon::Text);
+        assert_eq!(
+            cursor(&core, inside, alt, true),
+            egui::CursorIcon::Crosshair
+        );
+        assert_eq!(cursor(&core, inside, alt, false), egui::CursorIcon::Text);
+        let track = crate::terminal_scrollbar::track(
+            rect,
+            crate::terminal_scrollbar::Extent {
+                rows: usize::from(ROWS),
+                history: core.grid().unwrap().history_size(),
+                cell_height: cell.y,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            cursor(&core, track.center(), none, true),
+            egui::CursorIcon::Default
+        );
+        assert_eq!(
+            cursor(&core, pos2(inside.x, rect.bottom() + OUTSIDE), none, true),
+            egui::CursorIcon::Default
+        );
+        core.advance(b"\x1b[?1000h").unwrap();
+        assert_eq!(cursor(&core, inside, none, true), egui::CursorIcon::Default);
+    }
 
     #[test]
     fn ruler_fit는_scrollback_설정에만_14px를_예약한다() {
