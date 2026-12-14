@@ -3530,7 +3530,7 @@ impl NativeEditor {
                 if is_fold_button_released {
                     input_state.fold_press = None;
                 }
-                if !scrolling
+                let is_pointer_selection = !scrolling
                     && !is_sticky_press
                     && !is_problem_press
                     && !is_code_action_press
@@ -3540,12 +3540,11 @@ impl NativeEditor {
                         || response.clicked()
                         || response.drag_started()
                         || response.dragged())
-                    && let Some(pointer) = response.interact_pointer_pos()
                     && press.origin.is_none_or(|origin| {
                         origin.x >= text_rect.left() || gutter.is_line_number(rect.left(), origin.x)
                     })
-                    && !rows.is_empty()
-                {
+                    && !rows.is_empty();
+                if is_pointer_selection && let Some(pointer) = response.interact_pointer_pos() {
                     let target = layout
                         .row_at(pointer.y - rect.top() + state.scroll.y)
                         .min(display.row_count() - 1);
@@ -3719,6 +3718,58 @@ impl NativeEditor {
                                     egui::CursorIcon::Default
                                 });
                         }
+                    }
+                }
+                if ui.is_enabled() && !input_state.pointer_selection.has_grabbed_text() {
+                    let cursor = if is_pointer_selection && press.down {
+                        Some(egui::CursorIcon::Text)
+                    } else {
+                        response
+                            .hover_pos()
+                            .filter(|_| response.hovered())
+                            .and_then(|pointer| {
+                                let offset = pointer.y - rect.top() + state.scroll.y;
+                                let is_covered = ui
+                                    .ctx()
+                                    .layer_id_at(pointer)
+                                    .is_some_and(|layer| layer != ui.layer_id())
+                                    || presentation
+                                        .options
+                                        .overlay_widgets
+                                        .iter()
+                                        .any(|widget| widget.contains(pointer))
+                                    || sticky_rect.height() > 0.0 && sticky_rect.contains(pointer)
+                                    || [vertical, horizontal]
+                                        .iter()
+                                        .flatten()
+                                        .any(|scrollbar| scrollbar.track.contains(pointer))
+                                    || layout.zone().is_some_and(|zone| zone.contains(&offset))
+                                    || code_lens_output
+                                        .geometry
+                                        .commands
+                                        .iter()
+                                        .any(|(_, command)| command.contains(pointer));
+                                if is_covered {
+                                    return None;
+                                }
+                                if fold_target(pointer).is_some_and(|target| {
+                                    !target.is_on_control
+                                        || FoldingModel::with_manual(
+                                            &fold_regions,
+                                            &document,
+                                            &state.folds,
+                                            &state.manual_folds,
+                                        )
+                                        .header(target.line)
+                                        .is_some()
+                                }) {
+                                    return Some(egui::CursorIcon::PointingHand);
+                                }
+                                (pointer.x >= text_rect.left()).then_some(egui::CursorIcon::Text)
+                            })
+                    };
+                    if let Some(cursor) = cursor {
+                        ui.ctx().set_cursor_icon(cursor);
                     }
                 }
                 if is_fold_button_released

@@ -238,6 +238,7 @@ impl Fixture {
         );
         output.textures_delta.clear();
         Shown {
+            cursor: output.platform_output.cursor_icon,
             shapes: output.shapes,
             geometry: geometry.unwrap(),
             id: id.unwrap(),
@@ -264,6 +265,7 @@ impl Fixture {
 }
 
 struct Shown {
+    cursor: egui::CursorIcon,
     shapes: Vec<ClippedShape>,
     geometry: EditorGeometry,
     id: Id,
@@ -378,6 +380,36 @@ fn 고정_줄_클릭과_같은_입력_묶음의_문자는_클릭한_열에_입�
     fixture.show(0.2, events, Modifiers::NONE);
     assert!(fixture.text().starts_with("ouXter\n"), "{}", fixture.text());
     assert_eq!(fixture.head(), CLICK_COLUMN + 1);
+}
+
+#[test]
+fn 고정_줄_내용_위는_손가락이고_고정_줄_번호는_화살표이며_아래_본문은_i자다() {
+    let mut fixture = Fixture::new(
+        &document(),
+        &[StickyScope {
+            start_line: 0,
+            end_line: 30,
+        }],
+    );
+    let initial = fixture.show(0.0, vec![], Modifiers::NONE);
+    fixture.show(0.1, vec![], Modifiers::NONE);
+    let sticky_y = initial.geometry.rect.top() + POINTER_LINE_OFFSET;
+    let content = pos2(
+        initial.geometry.content_rect.left() + POINTER_LINE_OFFSET,
+        sticky_y,
+    );
+    let line_number = pos2(
+        initial.geometry.gutter_rect.left() + POINTER_LINE_OFFSET,
+        sticky_y,
+    );
+    let body = pos2(content.x, sticky_y + LINE_HEIGHT * 2.0);
+    let mut hover = |time: f64, position: Pos2| {
+        fixture.show(time, vec![Event::PointerMoved(position)], Modifiers::NONE);
+        fixture.show(time, vec![], Modifiers::NONE).cursor
+    };
+    assert_eq!(hover(0.2, content), egui::CursorIcon::PointingHand);
+    assert_eq!(hover(0.3, line_number), egui::CursorIcon::Default);
+    assert_eq!(hover(0.4, body), egui::CursorIcon::Text);
 }
 
 #[test]

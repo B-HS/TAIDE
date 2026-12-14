@@ -440,6 +440,7 @@ fn shell(scope: WindowScope) -> NativeShell {
             foreground: COLOR,
             sidebar: COLOR,
             muted: COLOR,
+            section_header: COLOR,
             border: COLOR,
             focus_border: COLOR,
             tab_border: COLOR,
@@ -2410,6 +2411,643 @@ fn welcome_단축키_카드는_원본_여백과_제목_아이콘_간격과_2열_
         "{key:?} {key_right}"
     );
     assert!(near(key.y, second.y));
+}
+
+const WELCOME_COLUMN_WIDTH: f32 = 384.0;
+const WELCOME_COLUMN_PADDING_Y: f32 = 40.0;
+const WELCOME_SECTION_GAP: f32 = 24.0;
+const WELCOME_TITLE_GAP: f32 = 4.0;
+const WELCOME_GROUP_GAP: f32 = 8.0;
+const WELCOME_TITLE_FONT_SIZE: f32 = 24.0;
+const WELCOME_TITLE_LINE_HEIGHT: f32 = 32.0;
+const WELCOME_TITLE_LETTER_SPACING: f32 = -0.6;
+const WELCOME_BODY_LINE_HEIGHT: f32 = 19.5;
+const WELCOME_TEXT_XS: f32 = 12.0;
+const WELCOME_TEXT_XS_LINE_HEIGHT: f32 = 16.0;
+const WELCOME_RECENT_ROW_PADDING: [f32; 2] = [8.0, 4.0];
+const WELCOME_TOLERANCE: f32 = 0.5;
+const WELCOME_CENTER_TOLERANCE: f32 = 1.0;
+const WELCOME_WIDE_WINDOW: [f32; 2] = [1100.0, 800.0];
+const WELCOME_EMPTY_NARROW_WINDOW: [f32; 2] = [320.0, 800.0];
+const WELCOME_PANE_NARROW_WINDOW: [f32; 2] = [600.0, 800.0];
+const WELCOME_LOW_WINDOW: [f32; 2] = [1100.0, 380.0];
+const WELCOME_SCROLL_DELTA: f32 = -4000.0;
+const WELCOME_MUTED: Color32 = Color32::from_rgb(31, 32, 33);
+const WELCOME_SECTION_HEADER: Color32 = Color32::from_rgb(34, 35, 36);
+const WELCOME_TITLE_TEXT: &str = "TAIDE";
+const WELCOME_SHORTCUT_TITLE: &str = "app.keyboardShortcutsTitle";
+const WELCOME_BUTTON_KEYS: [&str; 3] = ["app.openFolder", "app.openFile", "keymap.newTerminal"];
+const WELCOME_SHORTCUT_DESCRIPTIONS: [&str; 6] = [
+    "Quick Open File",
+    "Command Palette",
+    "Search",
+    "Toggle Terminal",
+    "Toggle Sidebar",
+    "Save",
+];
+
+#[derive(Clone, Copy, Debug)]
+enum WelcomeUse {
+    NoProjects,
+    ProjectTab,
+    EmptyPane,
+}
+
+#[derive(Debug)]
+struct WelcomeMeasure {
+    area: Rect,
+    title: Rect,
+    hint: Rect,
+    buttons: [Rect; 3],
+    card: Rect,
+}
+
+type WelcomeOffset = fn(&WelcomeMeasure) -> f32;
+
+fn welcome_context() -> egui::Context {
+    use taide_native_ui::font_families::{MEDIUM_FAMILY, SEMIBOLD_FAMILY};
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut definitions = egui::FontDefinitions::default();
+    for name in [MEDIUM_FAMILY, SEMIBOLD_FAMILY] {
+        definitions.families.insert(
+            egui::FontFamily::Name(name.into()),
+            definitions.families[&egui::FontFamily::Proportional].clone(),
+        );
+    }
+    context.set_fonts(definitions);
+    context
+}
+
+fn welcome_render(
+    context: &egui::Context,
+    snapshot: &ShellSnapshot,
+    content: &WelcomeContent,
+    window: [f32; 2],
+    time: f64,
+    events: Vec<egui::Event>,
+) -> (Surfaces, Vec<ShellIntent>, egui::FullOutput) {
+    let fixture_shell = shell(WindowScope::Main);
+    let shell = NativeShell {
+        colors: ShellColors {
+            muted: WELCOME_MUTED,
+            section_header: WELCOME_SECTION_HEADER,
+            ..fixture_shell.colors
+        },
+        ..fixture_shell
+    };
+    let mut surfaces = Surfaces {
+        welcome: Some(content.clone()),
+        ..Default::default()
+    };
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            pos2(0.0, 0.0),
+            vec2(window[0], window[1]),
+        )),
+        time: Some(time),
+        events,
+        ..Default::default()
+    };
+    let mut intents = Vec::new();
+    let mut output = context.run_ui(input, |ui| {
+        intents.extend(shell.show(ui, snapshot, &mut surfaces));
+    });
+    output.textures_delta.clear();
+    (surfaces, intents, output)
+}
+
+fn welcome_shortcut_content() -> WelcomeContent {
+    WelcomeContent {
+        recent: Some(Vec::new()),
+        shortcuts: WELCOME_SHORTCUT_DESCRIPTIONS
+            .into_iter()
+            .map(|description| WelcomeShortcutRow {
+                description: description.into(),
+                label: "⌘K".into(),
+            })
+            .collect(),
+    }
+}
+
+fn welcome_snapshot(usage: WelcomeUse, window: [f32; 2]) -> (ShellSnapshot, Rect) {
+    match usage {
+        WelcomeUse::NoProjects => {
+            let mut snapshot = fixture();
+            snapshot.projects.clear();
+            snapshot.shell.tree = None;
+            snapshot.shell.focused = None;
+            snapshot.layouts.clear();
+            let area = Rect::from_min_max(
+                pos2(0.0, TITLE_HEIGHT),
+                pos2(window[0], window[1] - STATUS_HEIGHT),
+            );
+            (snapshot, area)
+        }
+        WelcomeUse::ProjectTab | WelcomeUse::EmptyPane => {
+            let file = synthetic_tab(
+                "main.rs",
+                TabKind::File {
+                    path: "/synthetic/root/main.rs".into(),
+                },
+            );
+            let (file_shown, _, _) = single_slot_snapshot(vec![file]);
+            let (surfaces, _, _) = welcome_render(
+                &welcome_context(),
+                &file_shown,
+                &WelcomeContent::default(),
+                window,
+                0.0,
+                Vec::new(),
+            );
+            let area = surfaces.panes.first().expect("the pane content").3;
+            let tabs = match usage {
+                WelcomeUse::ProjectTab => vec![synthetic_tab("welcome", TabKind::Welcome)],
+                WelcomeUse::NoProjects | WelcomeUse::EmptyPane => Vec::new(),
+            };
+            let (mut snapshot, _, _) = single_slot_snapshot(tabs);
+            snapshot.welcome_on_empty_editor = true;
+            (snapshot, area)
+        }
+    }
+}
+
+fn welcome_text(
+    output: &egui::FullOutput,
+    text: &str,
+    area: Rect,
+) -> Option<(Rect, std::sync::Arc<egui::Galley>)> {
+    flat_shapes(output)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+                area.intersects(rect).then(|| (rect, shape.galley.clone()))
+            }
+            _ => None,
+        })
+}
+
+fn welcome_card(output: &egui::FullOutput, area: Rect) -> Rect {
+    let (title, _) = welcome_text(output, WELCOME_SHORTCUT_TITLE, area).expect("card title");
+    flat_shapes(output)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect.corner_radius == CornerRadius::same(CSS_RADIUS_LARGE)
+                    && rect.blur_width == 0.0
+                    && rect.stroke.width > 0.0
+                    && rect.rect.contains(title.center()) =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("shortcut card")
+}
+
+fn welcome_measure(output: &egui::FullOutput, area: Rect) -> WelcomeMeasure {
+    let text = |key: &str| {
+        welcome_text(output, key, area)
+            .unwrap_or_else(|| panic!("{key} in {area:?}"))
+            .0
+    };
+    WelcomeMeasure {
+        area,
+        title: text(WELCOME_TITLE_TEXT),
+        hint: text("app.openFolderHint"),
+        buttons: WELCOME_BUTTON_KEYS.map(|key| {
+            access_node(output, key)
+                .unwrap_or_else(|| panic!("{key}"))
+                .0
+        }),
+        card: welcome_card(output, area),
+    }
+}
+
+fn welcome_near(actual: f32, expected: f32) -> bool {
+    (actual - expected).abs() <= WELCOME_TOLERANCE
+}
+
+fn assert_welcome_column(label: &str, measure: &WelcomeMeasure) {
+    let width = WELCOME_COLUMN_WIDTH.min(measure.area.width());
+    let left = measure.area.center().x - width / 2.0;
+    assert!(
+        welcome_near(measure.title.left(), left)
+            && welcome_near(measure.hint.left(), left)
+            && welcome_near(measure.buttons[0].left(), left),
+        "{label}: the w-96 column is centered by justify-center, starting at {left}: {measure:#?}"
+    );
+    assert!(
+        welcome_near(measure.card.left(), left) && welcome_near(measure.card.width(), width),
+        "{label}: the shortcut card stretches over the {width}px column: {measure:#?}"
+    );
+    let mut cursor = left;
+    let mut row_top = measure.buttons[0].top();
+    let mut row_bottom = measure.buttons[0].bottom();
+    for (index, button) in measure.buttons.iter().enumerate() {
+        if index > 0 && cursor + button.width() > left + width + WELCOME_TOLERANCE {
+            cursor = left;
+            row_top = row_bottom + WELCOME_GROUP_GAP;
+        }
+        assert!(
+            welcome_near(button.left(), cursor) && welcome_near(button.top(), row_top),
+            "{label}: flex-wrap gap-2 puts button {index} at ({cursor}, {row_top}): {measure:#?}"
+        );
+        cursor = button.right() + WELCOME_GROUP_GAP;
+        row_bottom = button.bottom();
+    }
+}
+
+fn assert_welcome_centered(label: &str, measure: &WelcomeMeasure) {
+    let height = measure.card.bottom() - measure.title.top();
+    assert!(
+        height + WELCOME_COLUMN_PADDING_Y * 2.0 <= measure.area.height(),
+        "{label}: the column with py-10 fits the area: {measure:#?}"
+    );
+    let center = (measure.title.top() + measure.card.bottom()) / 2.0;
+    assert!(
+        (center - measure.area.center().y).abs() <= WELCOME_CENTER_TOLERANCE,
+        "{label}: my-auto centers the column vertically at {}, drawn at {center}: {measure:#?}",
+        measure.area.center().y
+    );
+}
+
+fn welcome_scroll_to_end(
+    context: &egui::Context,
+    snapshot: &ShellSnapshot,
+    content: &WelcomeContent,
+    area: Rect,
+) -> egui::FullOutput {
+    let mut output = welcome_render(
+        context,
+        snapshot,
+        content,
+        WELCOME_LOW_WINDOW,
+        FRAME_SECONDS,
+        vec![
+            egui::Event::PointerMoved(area.center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, WELCOME_SCROLL_DELTA),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    )
+    .2;
+    for step in 2..WHEEL_SETTLE_FRAMES {
+        output = welcome_render(
+            context,
+            snapshot,
+            content,
+            WELCOME_LOW_WINDOW,
+            FRAME_SECONDS * step as f64,
+            Vec::new(),
+        )
+        .2;
+    }
+    output
+}
+
+#[test]
+fn welcome_열은_두_사용처_모두_원본처럼_384px로_영역_가운데에_놓이고_좁으면_줄며_낮으면_위_40px부터_스크롤된다()
+ {
+    let content = welcome_shortcut_content();
+    let mut wide = Vec::new();
+    for usage in [
+        WelcomeUse::NoProjects,
+        WelcomeUse::ProjectTab,
+        WelcomeUse::EmptyPane,
+    ] {
+        let context = welcome_context();
+        let (snapshot, area) = welcome_snapshot(usage, WELCOME_WIDE_WINDOW);
+        let (_, _, output) = welcome_render(
+            &context,
+            &snapshot,
+            &content,
+            WELCOME_WIDE_WINDOW,
+            0.0,
+            Vec::new(),
+        );
+        let measure = welcome_measure(&output, area);
+        assert!(area.width() > WELCOME_COLUMN_WIDTH, "{measure:#?}");
+        assert_welcome_column(&format!("{usage:?} wide"), &measure);
+        assert_welcome_centered(&format!("{usage:?} wide"), &measure);
+        wide.push(measure);
+
+        let window = match usage {
+            WelcomeUse::NoProjects => WELCOME_EMPTY_NARROW_WINDOW,
+            WelcomeUse::ProjectTab | WelcomeUse::EmptyPane => WELCOME_PANE_NARROW_WINDOW,
+        };
+        let context = welcome_context();
+        let (snapshot, area) = welcome_snapshot(usage, window);
+        let (_, _, output) = welcome_render(&context, &snapshot, &content, window, 0.0, Vec::new());
+        let measure = welcome_measure(&output, area);
+        let widest = measure.buttons.iter().map(Rect::width).fold(0.0, f32::max);
+        assert!(
+            area.width() < WELCOME_COLUMN_WIDTH && area.width() > widest,
+            "{usage:?}: the narrow area is below w-96 and above the widest button: {measure:#?}"
+        );
+        assert_welcome_column(&format!("{usage:?} narrow"), &measure);
+        assert_welcome_centered(&format!("{usage:?} narrow"), &measure);
+
+        let context = welcome_context();
+        let (snapshot, area) = welcome_snapshot(usage, WELCOME_LOW_WINDOW);
+        let (_, _, output) = welcome_render(
+            &context,
+            &snapshot,
+            &content,
+            WELCOME_LOW_WINDOW,
+            0.0,
+            Vec::new(),
+        );
+        let measure = welcome_measure(&output, area);
+        assert_welcome_column(&format!("{usage:?} low"), &measure);
+        assert!(
+            measure.card.bottom() - measure.title.top() + WELCOME_COLUMN_PADDING_Y * 2.0
+                > area.height(),
+            "{usage:?}: the low area is shorter than the column with py-10: {measure:#?}"
+        );
+        assert!(
+            welcome_near(measure.title.top(), area.top() + WELCOME_COLUMN_PADDING_Y),
+            "{usage:?}: an overflowing column starts at py-10 below the area top: {measure:#?}"
+        );
+        let output = welcome_scroll_to_end(&context, &snapshot, &content, area);
+        let card = welcome_card(&output, area);
+        assert!(
+            welcome_near(card.bottom(), area.bottom() - WELCOME_COLUMN_PADDING_Y)
+                && welcome_near(card.height(), measure.card.height()),
+            "{usage:?}: scrolled to the end, the whole card ends py-10 above the area bottom: \
+             {card:?} {area:?}"
+        );
+    }
+    let [empty, tab, pane] = wide.as_slice() else {
+        panic!("three usages")
+    };
+    let offsets: [(&str, WelcomeOffset); 3] = [
+        ("hint", |measure| measure.hint.top() - measure.title.top()),
+        ("buttons", |measure| {
+            measure.buttons[0].top() - measure.title.top()
+        }),
+        ("card width", |measure| measure.card.width()),
+    ];
+    for (name, offset) in offsets {
+        assert!(
+            welcome_near(offset(empty), offset(tab)) && welcome_near(offset(pane), offset(tab)),
+            "{name}: one WelcomeScreen for every usage: {empty:#?} {tab:#?} {pane:#?}"
+        );
+    }
+    assert!(
+        welcome_near(tab.title.top(), pane.title.top())
+            && welcome_near(tab.card.bottom(), pane.card.bottom()),
+        "a welcome tab and an empty pane draw the same column: {tab:#?} {pane:#?}"
+    );
+}
+
+fn assert_welcome_text_xs(label: &str, rect: Rect, galley: &egui::Galley, color: Color32) {
+    let format = &galley.job.sections[0].format;
+    assert_eq!(format.font_id.size, WELCOME_TEXT_XS, "{label}: text-xs");
+    assert_eq!(format.color, color, "{label}");
+    assert!(
+        welcome_near(rect.height(), WELCOME_TEXT_XS_LINE_HEIGHT),
+        "{label}: the text-xs line is 16px: {rect:?}"
+    );
+}
+
+#[test]
+fn welcome_제목_글꼴과_요소_사이_간격과_보조문구_최근항목_머리와_행은_원본_수치와_색으로_그린다() {
+    use taide_native_ui::font_families::{MEDIUM_FAMILY, SEMIBOLD_FAMILY};
+    let content = WelcomeContent {
+        recent: Some(vec![
+            WelcomeRecent {
+                id: ProjectId::new(),
+                name: "alpha".into(),
+                root: "/work/alpha".into(),
+                root_missing: false,
+            },
+            WelcomeRecent {
+                id: ProjectId::new(),
+                name: "beta".into(),
+                root: "/work/beta".into(),
+                root_missing: true,
+            },
+        ]),
+        ..welcome_shortcut_content()
+    };
+    let (snapshot, area) = welcome_snapshot(WelcomeUse::NoProjects, WELCOME_WIDE_WINDOW);
+    let (_, _, output) = welcome_render(
+        &welcome_context(),
+        &snapshot,
+        &content,
+        WELCOME_WIDE_WINDOW,
+        0.0,
+        Vec::new(),
+    );
+    let measure = welcome_measure(&output, area);
+    let column = area.center().x - WELCOME_COLUMN_WIDTH / 2.0;
+    let (_, title) = welcome_text(&output, WELCOME_TITLE_TEXT, area).unwrap();
+    let format = &title.job.sections[0].format;
+    assert_eq!(
+        format.font_id,
+        egui::FontId::new(
+            WELCOME_TITLE_FONT_SIZE,
+            egui::FontFamily::Name(SEMIBOLD_FAMILY.into())
+        ),
+        "text-2xl font-semibold"
+    );
+    assert!(
+        welcome_near(format.extra_letter_spacing, WELCOME_TITLE_LETTER_SPACING),
+        "tracking-tight: {}",
+        format.extra_letter_spacing
+    );
+    assert!(
+        welcome_near(measure.title.height(), WELCOME_TITLE_LINE_HEIGHT),
+        "{measure:#?}"
+    );
+    let (_, hint) = welcome_text(&output, "app.openFolderHint", area).unwrap();
+    assert_eq!(hint.job.sections[0].format.color, WELCOME_MUTED);
+    assert!(
+        welcome_near(measure.hint.height(), WELCOME_BODY_LINE_HEIGHT)
+            && welcome_near(
+                measure.hint.top() - measure.title.bottom(),
+                WELCOME_TITLE_GAP
+            ),
+        "gap-1 between the title and a 13px/1.5 hint: {measure:#?}"
+    );
+    assert!(
+        welcome_near(
+            measure.buttons[0].top() - measure.hint.bottom(),
+            WELCOME_SECTION_GAP
+        ),
+        "gap-6 before the buttons: {measure:#?}"
+    );
+    let buttons_bottom = measure
+        .buttons
+        .iter()
+        .map(Rect::bottom)
+        .fold(f32::MIN, f32::max);
+    let (file_hint, galley) = welcome_text(&output, "app.openFileHint", area).unwrap();
+    assert_welcome_text_xs("app.openFileHint", file_hint, &galley, WELCOME_MUTED);
+    assert!(
+        welcome_near(file_hint.top() - buttons_bottom, WELCOME_GROUP_GAP),
+        "gap-2 below the buttons: {file_hint:?} {measure:#?}"
+    );
+    let (heading, galley) = welcome_text(&output, "app.recentItems", area).unwrap();
+    assert_eq!(
+        galley.job.sections[0].format.font_id.family,
+        egui::FontFamily::Name(MEDIUM_FAMILY.into()),
+        "font-medium"
+    );
+    assert_welcome_text_xs("app.recentItems", heading, &galley, WELCOME_SECTION_HEADER);
+    assert!(
+        welcome_near(heading.top() - file_hint.bottom(), WELCOME_SECTION_GAP),
+        "gap-6 before the recent list: {heading:?} {file_hint:?}"
+    );
+    let row = |label: &str| {
+        access_node(&output, label)
+            .unwrap_or_else(|| panic!("{label}"))
+            .0
+    };
+    let alpha = row("alpha\n/work/alpha");
+    let beta = row("beta\napp.recentProjectRootMissing /work/beta");
+    let [padding_x, padding_y] = WELCOME_RECENT_ROW_PADDING;
+    let row_height = padding_y * 2.0 + WELCOME_BODY_LINE_HEIGHT + WELCOME_TEXT_XS_LINE_HEIGHT;
+    assert!(
+        welcome_near(alpha.top() - heading.bottom(), WELCOME_GROUP_GAP)
+            && welcome_near(alpha.left(), column)
+            && welcome_near(alpha.width(), WELCOME_COLUMN_WIDTH)
+            && welcome_near(alpha.height(), row_height)
+            && welcome_near(beta.top(), alpha.bottom()),
+        "gap-2 then w-full px-2 py-1 rows: {heading:?} {alpha:?} {beta:?}"
+    );
+    let (name, _) = welcome_text(&output, "alpha", area).unwrap();
+    assert!(
+        welcome_near(name.left() - alpha.left(), padding_x)
+            && welcome_near(name.top() - alpha.top(), padding_y)
+            && welcome_near(name.height(), WELCOME_BODY_LINE_HEIGHT),
+        "{name:?} {alpha:?}"
+    );
+    let (root, galley) = welcome_text(&output, "/work/alpha", area).unwrap();
+    assert_welcome_text_xs("/work/alpha", root, &galley, WELCOME_MUTED);
+    assert!(
+        welcome_near(measure.card.top() - beta.bottom(), WELCOME_SECTION_GAP),
+        "gap-6 before the card: {beta:?} {measure:#?}"
+    );
+
+    let unavailable = WelcomeContent {
+        recent: None,
+        ..welcome_shortcut_content()
+    };
+    let (_, _, output) = welcome_render(
+        &welcome_context(),
+        &snapshot,
+        &unavailable,
+        WELCOME_WIDE_WINDOW,
+        0.0,
+        Vec::new(),
+    );
+    let measure = welcome_measure(&output, area);
+    let (file_hint, _) = welcome_text(&output, "app.openFileHint", area).unwrap();
+    let (notice, galley) = welcome_text(&output, "app.recentProjectsUnavailable", area).unwrap();
+    assert_welcome_text_xs(
+        "app.recentProjectsUnavailable",
+        notice,
+        &galley,
+        WELCOME_MUTED,
+    );
+    assert!(
+        welcome_near(notice.top() - file_hint.bottom(), WELCOME_SECTION_GAP)
+            && welcome_near(measure.card.top() - notice.bottom(), WELCOME_SECTION_GAP),
+        "gap-6 around the unavailable notice: {notice:?} {measure:#?}"
+    );
+}
+
+#[test]
+fn welcome_최근_항목은_hover에_둥근_배경을_깔고_root누락_항목은_반투명_배경과_not_allowed_커서를_보인다()
+ {
+    let content = WelcomeContent {
+        recent: Some(vec![
+            WelcomeRecent {
+                id: ProjectId::new(),
+                name: "alpha".into(),
+                root: "/work/alpha".into(),
+                root_missing: false,
+            },
+            WelcomeRecent {
+                id: ProjectId::new(),
+                name: "beta".into(),
+                root: "/work/beta".into(),
+                root_missing: true,
+            },
+        ]),
+        ..welcome_shortcut_content()
+    };
+    let (snapshot, _) = welcome_snapshot(WelcomeUse::NoProjects, WELCOME_WIDE_WINDOW);
+    let context = welcome_context();
+    let mut time = 0.0;
+    let mut hover = |position: Option<egui::Pos2>| {
+        time += FRAME_SECONDS;
+        let events = position
+            .map(egui::Event::PointerMoved)
+            .into_iter()
+            .collect();
+        welcome_render(
+            &context,
+            &snapshot,
+            &content,
+            WELCOME_WIDE_WINDOW,
+            time,
+            events,
+        )
+        .2
+    };
+    let output = hover(None);
+    let alpha = access_node(&output, "alpha\n/work/alpha").unwrap().0;
+    let beta = access_node(&output, "beta\napp.recentProjectRootMissing /work/beta")
+        .unwrap()
+        .0;
+    let backgrounds = |output: &egui::FullOutput, row: Rect| {
+        flat_shapes(output)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect)
+                    if rect.corner_radius == CornerRadius::same(CSS_RADIUS_MEDIUM)
+                        && welcome_near(rect.rect.left(), row.left())
+                        && welcome_near(rect.rect.top(), row.top())
+                        && welcome_near(rect.rect.width(), row.width())
+                        && welcome_near(rect.rect.height(), row.height()) =>
+                {
+                    Some(rect.fill)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(backgrounds(&output, alpha).is_empty());
+    hover(Some(alpha.center()));
+    let output = hover(Some(alpha.center()));
+    assert_eq!(
+        backgrounds(&output, alpha),
+        vec![RAIL_HOVER],
+        "hover:bg-app-sidebar-item-hover rounded-md"
+    );
+    assert_ne!(
+        output.platform_output.cursor_icon,
+        egui::CursorIcon::NotAllowed
+    );
+    hover(Some(beta.center()));
+    let output = hover(Some(beta.center()));
+    let fills = backgrounds(&output, beta);
+    assert!(
+        matches!(fills.as_slice(), [fill] if fill.a() < RAIL_HOVER.a() && fill.a() > 0),
+        "aria-disabled:opacity-50 keeps the hover background at half opacity: {fills:?}"
+    );
+    assert_eq!(
+        output.platform_output.cursor_icon,
+        egui::CursorIcon::NotAllowed,
+        "aria-disabled:cursor-not-allowed"
+    );
 }
 
 #[test]

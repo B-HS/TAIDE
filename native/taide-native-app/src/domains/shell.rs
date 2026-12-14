@@ -1776,3 +1776,6 @@ pub(in crate::application) mod notifications_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-shell-layout-tests.rs"]
 mod shell_layout_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-welcome-layout-tests.rs"]
+mod welcome_layout_tests;

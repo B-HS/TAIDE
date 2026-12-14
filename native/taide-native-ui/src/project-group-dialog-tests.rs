@@ -16,6 +16,7 @@ fn colors() -> ShellColors {
         foreground: COLOR,
         sidebar: COLOR,
         muted: COLOR,
+        section_header: COLOR,
         border: COLOR,
         focus_border: COLOR,
         tab_border: COLOR,

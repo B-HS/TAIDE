@@ -18,6 +18,7 @@ const MARKER_COLORS: [egui::Color32; 2] = [
     egui::Color32::from_rgb(0xAE, 0xAF, 0xAD),
 ];
 const MESSAGE: &str = "No definition found for 'delta'";
+const LINE_NUMBER_INSET: f32 = 4.0;
 
 fn frame(
     application: &mut NativeApplication,
@@ -343,5 +344,74 @@ fn 실제_app의_말풍선_위로_끌면_표식을_옮기지_않고_놓아도_�
     assert_eq!(
         selections(application, view),
         vec![(start, start + DELTA.len())]
+    );
+}
+
+fn hover_cursor(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    position: egui::Pos2,
+) -> egui::CursorIcon {
+    frame(
+        application,
+        context,
+        vec![egui::Event::PointerMoved(position)],
+        egui::Modifiers::NONE,
+    );
+    frame(application, context, Vec::new(), egui::Modifiers::NONE)
+        .platform_output
+        .cursor_icon
+}
+
+#[test]
+fn 실제_app의_파일_편집기_글자_위는_i자이고_줄_번호와_말풍선_위는_화살표다() {
+    let mut fixture = fixture_with_language(TEXT, "txt");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let start = TEXT.find(DELTA).unwrap();
+    let on_text = point(application, &context, view, start + 1);
+    let gutter = application
+        .editor_state
+        .surface
+        .links
+        .geometry(view)
+        .unwrap()
+        .gutter_rect;
+    let on_line_number = egui::pos2(gutter.left() + LINE_NUMBER_INSET, on_text.y);
+    assert_eq!(
+        hover_cursor(application, &context, on_text),
+        egui::CursorIcon::Text
+    );
+    assert_eq!(
+        hover_cursor(application, &context, on_line_number),
+        egui::CursorIcon::Default
+    );
+
+    application
+        .editor_state
+        .surface
+        .message
+        .open(&mut application.store, view, MESSAGE.into())
+        .unwrap();
+    for _ in 0..GEOMETRY_FRAMES {
+        paint(application, &context, Vec::new());
+    }
+    let over_message = application
+        .editor_state
+        .surface
+        .message
+        .painted(view)
+        .unwrap()
+        .node
+        .center();
+    assert_eq!(
+        hover_cursor(application, &context, over_message),
+        egui::CursorIcon::Default
+    );
+    assert_eq!(
+        application.editor_state.surface.message.visible_text(view),
+        Some(MESSAGE)
     );
 }

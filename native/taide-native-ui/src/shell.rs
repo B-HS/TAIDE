@@ -86,6 +86,20 @@ const WELCOME_SHORTCUT_GAP: f32 = 8.0;
 const WELCOME_SHORTCUT_FONT_SIZE: f32 = 12.0;
 const WELCOME_SHORTCUT_LINE_HEIGHT: f32 = 16.0;
 const WELCOME_SHORTCUT_KEY_OPACITY: f32 = 0.7;
+const WELCOME_TITLE: &str = "TAIDE";
+const WELCOME_PADDING_Y: f32 = 40.0;
+const WELCOME_TITLE_GAP: f32 = 4.0;
+const WELCOME_GROUP_GAP: f32 = 8.0;
+const WELCOME_TITLE_FONT_SIZE: f32 = 24.0;
+const WELCOME_TITLE_LINE_HEIGHT: f32 = 32.0;
+const WELCOME_TITLE_TRACKING_EM: f32 = -0.025;
+const WELCOME_BODY_LINE_HEIGHT: f32 = 19.5;
+const WELCOME_TEXT_XS_SIZE: f32 = 12.0;
+const WELCOME_TEXT_XS_LINE_HEIGHT: f32 = 16.0;
+const WELCOME_RECENT_ROW_PADDING: Vec2 = vec2(8.0, 4.0);
+const WELCOME_COLUMN_HEIGHT_ATOM: &str = "welcome-column-height";
+const WELCOME_COLUMN_HEIGHT_SETTLE: f32 = 0.5;
+const WELCOME_COLUMN_DISCARD_REASON: &str = "Welcome column height changed";
 const LUCIDE_VIEWBOX: f32 = 24.0;
 const LUCIDE_STROKE: f32 = 2.0;
 const LUCIDE_KEYBOARD_FRAME: [f32; 5] = [2.0, 4.0, 20.0, 16.0, 2.0];
@@ -150,6 +164,7 @@ pub struct ShellColors {
     pub foreground: Color32,
     pub sidebar: Color32,
     pub muted: Color32,
+    pub section_header: Color32,
     pub border: Color32,
     pub focus_border: Color32,
     pub tab_border: Color32,
@@ -1458,7 +1473,14 @@ impl NativeShell {
                 );
                 ui.set_max_width(RAIL_RECENT_MAX_WIDTH);
                 for project in &recent {
-                    if welcome_recent_row(ui, project, true, surfaces, self.colors, intents) {
+                    if welcome_recent_row(
+                        ui,
+                        project,
+                        RecentRowPlace::RailMenu,
+                        surfaces,
+                        self.colors,
+                        intents,
+                    ) {
                         ui.close();
                     }
                 }
@@ -2457,142 +2479,213 @@ impl NativeShell {
         surfaces: &impl ShellSurfaces,
         intents: &mut Vec<ShellIntent>,
     ) {
-        let width = WELCOME_WIDTH.min(rect.width());
-        let left = rect.center().x - width / 2.0;
-        let welcome = Rect::from_min_max(pos2(left, rect.top()), pos2(left + width, rect.bottom()));
-        child(ui, welcome, "welcome", |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.heading("TAIDE");
-                ui.label(surfaces.text("app.openFolderHint"));
-                ui.horizontal_wrapped(|ui| {
-                    let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
-                    let welcome_button = |ui: &mut Ui, key: &str, icon, variant, enabled| {
-                        let image = crate::lucide_icons::image(
-                            ui.ctx(),
-                            icon,
-                            WELCOME_BUTTON_ICON_SIZE,
-                            tokens.foreground,
-                        );
-                        crate::ui_button::show(
-                            ui,
-                            crate::ui_button::Spec::new(
-                                &surfaces.text(key),
-                                variant,
-                                crate::ui_button::Size::Default,
-                            )
-                            .icon(image, None)
-                            .enabled(enabled),
-                            &tokens,
+        child(ui, rect, "welcome", |ui| {
+            let measured = ui.id().with(WELCOME_COLUMN_HEIGHT_ATOM);
+            let previous = ui.data(|data| data.get_temp::<f32>(measured));
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let area = ui.max_rect();
+                    let width = WELCOME_WIDTH.min(area.width());
+                    let top = previous.map_or(WELCOME_PADDING_Y, |height| {
+                        ((area.height() - height) / 2.0).max(WELCOME_PADDING_Y)
+                    });
+                    let column = Rect::from_min_size(
+                        pos2(area.center().x - width / 2.0, area.top() + top),
+                        vec2(width, f32::INFINITY),
+                    );
+                    ui.spacing_mut().item_spacing = Vec2::ZERO;
+                    let height = ui
+                        .scope_builder(
+                            UiBuilder::new()
+                                .max_rect(column)
+                                .layout(Layout::top_down(Align::Min)),
+                            |ui| self.welcome_column(ui, target, surfaces, intents),
                         )
-                    };
-                    if welcome_button(
-                        ui,
-                        "app.openFolder",
-                        Lucide::FolderOpen,
-                        crate::ui_button::Variant::Default,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        intents.push(ShellIntent::OpenFolder);
-                    }
-                    let outline = crate::ui_button::Variant::Outline;
-                    if welcome_button(
-                        ui,
-                        "app.openFile",
-                        Lucide::FileText,
-                        outline,
-                        target.is_some(),
-                    )
-                    .clicked()
-                        && let Some((project, pane)) = target
-                    {
-                        intents.push(ShellIntent::OpenFile {
-                            project: project.clone(),
-                            pane: pane.clone(),
-                        });
-                    }
-                    if welcome_button(
-                        ui,
-                        "keymap.newTerminal",
-                        Lucide::Terminal,
-                        outline,
-                        target.is_some(),
-                    )
-                    .clicked()
-                        && let Some((project, pane)) = target
-                    {
-                        intents.push(ShellIntent::TerminalAgent(
-                            crate::intents::terminal_agent::Intent::NewTerminal {
-                                project: project.clone(),
-                                pane: pane.clone(),
-                            },
-                        ));
+                        .response
+                        .rect
+                        .height();
+                    ui.add_space(WELCOME_PADDING_Y);
+                    if previous.is_none_or(|previous| {
+                        (previous - height).abs() > WELCOME_COLUMN_HEIGHT_SETTLE
+                    }) {
+                        ui.data_mut(|data| data.insert_temp(measured, height));
+                        ui.ctx().request_discard(WELCOME_COLUMN_DISCARD_REASON);
                     }
                 });
-                if target.is_none() {
-                    ui.label(surfaces.text("app.openFileHint"));
-                }
-                let content = surfaces.welcome_content(target.map(|(project, _)| project));
-                ui.add_space(WELCOME_GAP);
-                match &content.recent {
-                    None => {
-                        ui.label(
-                            RichText::new(surfaces.text("app.recentProjectsUnavailable"))
-                                .small()
-                                .color(self.colors.muted),
-                        );
-                    }
-                    Some(recent) if !recent.is_empty() => {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = WELCOME_RECENT_ICON_GAP;
-                            let color = ui.visuals().strong_text_color();
-                            if let Some(clock) = crate::lucide_icons::image(
-                                ui.ctx(),
-                                Lucide::Clock,
-                                WELCOME_RECENT_ICON_SIZE,
-                                color,
-                            ) {
-                                ui.add(clock);
-                            }
-                            ui.label(
-                                RichText::new(surfaces.text("app.recentItems"))
-                                    .small()
-                                    .strong(),
-                            );
-                        });
-                        for project in recent {
-                            let _ = welcome_recent_row(
-                                ui,
-                                project,
-                                false,
-                                surfaces,
-                                self.colors,
-                                intents,
-                            );
-                        }
-                        ui.add_space(WELCOME_GAP);
-                    }
-                    Some(_) => {}
-                }
-                if !content.shortcuts.is_empty() {
-                    let padding = crate::ui_card::Padding {
-                        vertical: WELCOME_CARD_PADDING,
-                        horizontal: WELCOME_CARD_PADDING,
-                    };
-                    crate::ui_card::show(ui, padding, |ui| {
-                        ui.spacing_mut().item_spacing.y = WELCOME_CARD_GAP;
-                        welcome_card_title(
-                            ui,
-                            &surfaces.text("app.keyboardShortcutsTitle"),
-                            self.colors.foreground,
-                        );
-                        welcome_shortcut_grid(ui, &content.shortcuts, self.colors);
-                    });
-                }
-            });
         });
     }
+
+    fn welcome_column(
+        &self,
+        ui: &mut Ui,
+        target: Option<(&ProjectId, &PaneId)>,
+        surfaces: &impl ShellSurfaces,
+        intents: &mut Vec<ShellIntent>,
+    ) {
+        let title_family = crate::font_families::semibold(ui);
+        ui.label(
+            RichText::new(WELCOME_TITLE)
+                .size(WELCOME_TITLE_FONT_SIZE)
+                .line_height(Some(WELCOME_TITLE_LINE_HEIGHT))
+                .extra_letter_spacing(WELCOME_TITLE_FONT_SIZE * WELCOME_TITLE_TRACKING_EM)
+                .family(title_family)
+                .color(self.colors.foreground),
+        );
+        ui.add_space(WELCOME_TITLE_GAP);
+        ui.label(
+            RichText::new(surfaces.text("app.openFolderHint"))
+                .line_height(Some(WELCOME_BODY_LINE_HEIGHT))
+                .color(self.colors.muted),
+        );
+        ui.add_space(WELCOME_GAP);
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(WELCOME_GROUP_GAP);
+            let wrapped = Layout::left_to_right(Align::Min).with_main_wrap(true);
+            ui.with_layout(wrapped, |ui| {
+                let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
+                let welcome_button = |ui: &mut Ui, key: &str, icon, variant, enabled| {
+                    let image = crate::lucide_icons::image(
+                        ui.ctx(),
+                        icon,
+                        WELCOME_BUTTON_ICON_SIZE,
+                        tokens.foreground,
+                    );
+                    crate::ui_button::show(
+                        ui,
+                        crate::ui_button::Spec::new(
+                            &surfaces.text(key),
+                            variant,
+                            crate::ui_button::Size::Default,
+                        )
+                        .icon(image, None)
+                        .enabled(enabled),
+                        &tokens,
+                    )
+                };
+                if welcome_button(
+                    ui,
+                    "app.openFolder",
+                    Lucide::FolderOpen,
+                    crate::ui_button::Variant::Default,
+                    true,
+                )
+                .clicked()
+                {
+                    intents.push(ShellIntent::OpenFolder);
+                }
+                let outline = crate::ui_button::Variant::Outline;
+                if welcome_button(
+                    ui,
+                    "app.openFile",
+                    Lucide::FileText,
+                    outline,
+                    target.is_some(),
+                )
+                .clicked()
+                    && let Some((project, pane)) = target
+                {
+                    intents.push(ShellIntent::OpenFile {
+                        project: project.clone(),
+                        pane: pane.clone(),
+                    });
+                }
+                if welcome_button(
+                    ui,
+                    "keymap.newTerminal",
+                    Lucide::Terminal,
+                    outline,
+                    target.is_some(),
+                )
+                .clicked()
+                    && let Some((project, pane)) = target
+                {
+                    intents.push(ShellIntent::TerminalAgent(
+                        crate::intents::terminal_agent::Intent::NewTerminal {
+                            project: project.clone(),
+                            pane: pane.clone(),
+                        },
+                    ));
+                }
+            });
+            if target.is_none() {
+                ui.label(welcome_text_xs(
+                    surfaces.text("app.openFileHint"),
+                    self.colors.muted,
+                ));
+            }
+        });
+        let content = surfaces.welcome_content(target.map(|(project, _)| project));
+        match &content.recent {
+            None => {
+                ui.add_space(WELCOME_GAP);
+                ui.label(welcome_text_xs(
+                    surfaces.text("app.recentProjectsUnavailable"),
+                    self.colors.muted,
+                ));
+            }
+            Some(recent) if !recent.is_empty() => {
+                ui.add_space(WELCOME_GAP);
+                self.welcome_recent_heading(ui, &surfaces.text("app.recentItems"));
+                ui.add_space(WELCOME_GROUP_GAP);
+                for project in recent {
+                    let _ = welcome_recent_row(
+                        ui,
+                        project,
+                        RecentRowPlace::Welcome,
+                        surfaces,
+                        self.colors,
+                        intents,
+                    );
+                }
+            }
+            Some(_) => {}
+        }
+        if !content.shortcuts.is_empty() {
+            ui.add_space(WELCOME_GAP);
+            let padding = crate::ui_card::Padding {
+                vertical: WELCOME_CARD_PADDING,
+                horizontal: WELCOME_CARD_PADDING,
+            };
+            crate::ui_card::show(ui, padding, |ui| {
+                ui.spacing_mut().item_spacing.y = WELCOME_CARD_GAP;
+                welcome_card_title(
+                    ui,
+                    &surfaces.text("app.keyboardShortcutsTitle"),
+                    self.colors.foreground,
+                );
+                welcome_shortcut_grid(ui, &content.shortcuts, self.colors);
+            });
+        }
+    }
+
+    fn welcome_recent_heading(&self, ui: &mut Ui, title: &str) {
+        let row = vec2(ui.available_width(), WELCOME_TEXT_XS_LINE_HEIGHT);
+        ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = WELCOME_RECENT_ICON_GAP;
+            let color = self.colors.section_header;
+            if let Some(clock) =
+                crate::lucide_icons::image(ui.ctx(), Lucide::Clock, WELCOME_RECENT_ICON_SIZE, color)
+            {
+                ui.add(clock);
+            }
+            let family = crate::font_families::medium(ui);
+            ui.label(
+                RichText::new(title)
+                    .size(WELCOME_TEXT_XS_SIZE)
+                    .line_height(Some(WELCOME_TEXT_XS_LINE_HEIGHT))
+                    .family(family)
+                    .color(color),
+            );
+        });
+    }
+}
+
+fn welcome_text_xs(text: String, color: Color32) -> RichText {
+    RichText::new(text)
+        .size(WELCOME_TEXT_XS_SIZE)
+        .line_height(Some(WELCOME_TEXT_XS_LINE_HEIGHT))
+        .color(color)
 }
 
 #[derive(Clone, Copy)]
@@ -3198,15 +3291,28 @@ fn welcome_shortcut_grid(ui: &mut Ui, shortcuts: &[WelcomeShortcutRow], colors: 
     });
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecentRowPlace {
+    Welcome,
+    RailMenu,
+}
+
 fn welcome_recent_row(
     ui: &mut Ui,
     project: &WelcomeRecent,
-    truncate_name: bool,
+    place: RecentRowPlace,
     surfaces: &impl ShellSurfaces,
     colors: ShellColors,
     intents: &mut Vec<ShellIntent>,
 ) -> bool {
-    let width = ui.available_width();
+    let is_welcome = place == RecentRowPlace::Welcome;
+    let padding = if is_welcome {
+        WELCOME_RECENT_ROW_PADDING
+    } else {
+        Vec2::ZERO
+    };
+    let row_width = ui.available_width();
+    let width = (row_width - padding.x * 2.0).max(0.0);
     let mut detail = String::new();
     if project.root_missing {
         detail.push_str(&surfaces.text("app.recentProjectRootMissing"));
@@ -3218,40 +3324,60 @@ fn welcome_recent_row(
     } else {
         0.0
     };
-    let layout = |text: &str, style: egui::TextStyle, color, wrap| {
+    let layout = |text: &str, font: egui::FontId, line_height: Option<f32>, color, wrap| {
         let mut job = egui::text::LayoutJob::single_section(
             text.to_owned(),
-            egui::TextFormat::simple(style.resolve(ui.style()), color),
+            egui::TextFormat {
+                line_height,
+                ..egui::TextFormat::simple(font, color)
+            },
         );
         job.wrap = wrap;
         ui.painter().layout_job(job)
     };
-    let name_wrap = if truncate_name {
-        egui::text::TextWrapping::truncate_at_width(width)
-    } else {
+    let name_wrap = if is_welcome {
         egui::text::TextWrapping::wrap_at_width(width)
+    } else {
+        egui::text::TextWrapping::truncate_at_width(width)
     };
     let name = layout(
         &project.name,
-        egui::TextStyle::Body,
+        egui::TextStyle::Body.resolve(ui.style()),
+        is_welcome.then_some(WELCOME_BODY_LINE_HEIGHT),
         colors.foreground,
         name_wrap,
     );
+    let detail_font = if is_welcome {
+        egui::FontId::proportional(WELCOME_TEXT_XS_SIZE)
+    } else {
+        egui::TextStyle::Small.resolve(ui.style())
+    };
     let detail_galley = layout(
         &detail,
-        egui::TextStyle::Small,
+        detail_font,
+        is_welcome.then_some(WELCOME_TEXT_XS_LINE_HEIGHT),
         colors.muted,
         egui::text::TextWrapping::truncate_at_width((width - warning_space).max(0.0)),
     );
     let content = Id::new(WELCOME_RECENT_CONTENT_ATOM);
-    let content_size = vec2(width, name.size().y + detail_galley.size().y);
+    let content_size = vec2(
+        row_width,
+        name.size().y + detail_galley.size().y + padding.y * 2.0,
+    );
     let response = ui
         .add_enabled_ui(!project.root_missing, |ui| {
             let row = egui::Button::new(egui::Atom::custom(content, content_size))
                 .frame(false)
-                .min_size(vec2(width, 0.0))
+                .min_size(vec2(row_width, 0.0))
                 .atom_ui(ui);
-            if let Some(rect) = row.rect(content) {
+            if is_welcome && row.response.contains_pointer() {
+                ui.painter().rect_filled(
+                    row.response.rect,
+                    crate::ui_tokens::RADIUS_MD,
+                    colors.rail.item_hover,
+                );
+            }
+            if let Some(rect) = row.rect(content).map(|rect| rect.shrink2(padding)) {
                 let painter = ui.painter();
                 let detail_top = rect.top() + name.size().y;
                 painter.galley(rect.min, name.clone(), colors.foreground);
@@ -3286,6 +3412,9 @@ fn welcome_recent_row(
     let response = response
         .on_hover_text(&project.root)
         .on_disabled_hover_text(&project.root);
+    if is_welcome && project.root_missing && response.contains_pointer() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
+    }
     let clicked = response.clicked();
     if clicked {
         intents.push(ShellIntent::SelectRecentProject {
