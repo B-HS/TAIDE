@@ -30,3 +30,21 @@
 
 - 3차 lane 3개를 정지하고 회수했습니다(세 worktree 모두 변경 없음).
 - 동시 lane 3개로 다시 시작합니다: `fix-desktop-flaky`(CI에서 흔들린 앱 검사 7건), `rw-removal`(native 원격 삭제), `fix-desktop-3`(데스크톱 쪽 남은 항목). 모두 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다.
+
+## 4. 같은 날 뒤의 지시 (병합된 빌드를 사용자가 직접 본 뒤)
+
+메인이 화면과 메모리 확인용으로 병합된 개발 빌드를 격리 데이터로 띄워 두었고, 사용자가 그 창을 직접 써 보며 세 가지를 알려 주었습니다.
+
+> "계속해"
+
+> "Welcome 페이지도 좀 잘 해놔 [Image #3] 중앙에없고 맨위에 붙어있잖아"
+
+> "그리고 html파일 클릭하니 code view가아니라 바로 rendering되어서 웹페이지가 보이더라 이런것도 파일 열기전에 파일우클릭해서 codeview냐 redering view나 하는것도 좀 해놔야지 (기본으로는 codeivew가되어야지 IDE인데)"
+
+> "그리고 에디터에서는 커서가 텍스트 입력할때처럼의 I자형태여야지 그냥 냅다 커서네"
+
+적용(메인 해석):
+
+- user-5 Welcome 화면: 원본은 폭 384px 의 열을 영역의 가로·세로 가운데에 둡니다(`src/features/welcome/welcome-screen.tsx` 47~48행). native 는 왼쪽 위에 그립니다. lane `fix-desktop-6`의 welcome 묶음.
+- user-6 기본 열기: 우클릭의 열기 방식 선택은 원본과 native 에 이미 있고, 기본을 코드 편집기로 바꾸는 것은 원본과 다른 사용자 결정입니다. 선택형 답은 "텍스트 형식 모두"(html·htm·svg·csv). 결정 문서 `docs/acknowledge/2026-12-14-native-text-preview-default-editor.md`, lane `fix-desktop-7`.
+- user-7 편집기 마우스 커서: 편집기 글자 영역 위에서 I자 커서가 아니라 화살표입니다(native UI·앱 crate 에 `CursorIcon::Text`를 쓰는 곳이 없음). 원본 Monaco 의 영역별 커서를 확인해 같게 합니다. lane `fix-desktop-6`의 cursor 묶음.
