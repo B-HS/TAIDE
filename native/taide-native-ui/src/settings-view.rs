@@ -57,11 +57,15 @@ pub const SETTINGS_FILE_HEIGHT: f32 = 24.0;
 const CARD_DESCRIPTION_GAP: f32 = 6.0;
 const CUSTOM_ROW_X: i8 = 8;
 const CUSTOM_ROW_Y: i8 = 6;
+const CUSTOM_HEADER_GAP: f32 = 8.0;
+const CUSTOM_LIST_GAP: f32 = 4.0;
+const CUSTOM_ACTION_GAP: f32 = 4.0;
 const ROW_RADIUS: u8 = 6;
 const TOC_ROW_HEIGHT: f32 = 28.0;
 const TOC_ROW_GAP: f32 = 2.0;
 const TOC_ROW_PADDING_X: f32 = 12.0;
 const LANGUAGE_ITEM_PADDING_X: f32 = 8.0;
+const LANGUAGE_GROUP_PADDING: i8 = 4;
 const SWITCH_WIDTH: f32 = crate::ui_switch::WIDTH;
 const SWITCH_HEIGHT: f32 = crate::ui_switch::HEIGHT;
 const CHECK_SIZE: f32 = 16.0;
@@ -1436,7 +1440,9 @@ impl View {
             appearance,
             output,
         );
+        ui.spacing_mut().item_spacing.y = CUSTOM_HEADER_GAP;
         ui.horizontal(|ui| {
+            ui.set_min_height(Size::Xs.height());
             ui.label(
                 RichText::new(message(locale, "themeEditor.customThemes", &[]))
                     .size(TEXT_SIZE)
@@ -1492,24 +1498,27 @@ impl View {
                     .color(appearance.muted),
             );
         }
+        ui.spacing_mut().item_spacing.y = CUSTOM_LIST_GAP;
         for theme in custom {
             ui.push_id(("custom-theme", &theme.id), |ui| {
                 egui::Frame::NONE
                     .stroke(Stroke::new(BORDER_WIDTH, appearance.border))
-                    .corner_radius(ROW_RADIUS)
+                    .corner_radius(crate::ui_tokens::RADIUS_SM)
                     .inner_margin(egui::Margin::symmetric(CUSTOM_ROW_X, CUSTOM_ROW_Y))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = PICKER_GAP;
                             let name_width = (ui.available_width()
                                 - ICON_BUTTON_SIZE / HALF
-                                - PICKER_GAP / HALF)
+                                - PICKER_GAP
+                                - CUSTOM_ACTION_GAP)
                                 .max(0.0);
                             crate::theme_editor::leading_label(
                                 ui,
                                 egui::vec2(name_width, ICON_BUTTON_SIZE),
                                 RichText::new(&theme.name).size(TEXT_SIZE),
                             );
+                            ui.spacing_mut().item_spacing.x = CUSTOM_ACTION_GAP;
                             let response = icon_button(
                                 ui,
                                 icons,
@@ -1675,47 +1684,93 @@ impl View {
                 }
                 egui::Popup::from_response(&trigger)
                     .open_bool(&mut self.language_open)
+                    .gap(crate::ui_popover::SIDE_OFFSET)
                     .width(rect.width())
+                    .frame(egui::Frame::NONE)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| {
-                        egui::ScrollArea::vertical()
-                            .max_height(COMBO_HEIGHT)
-                            .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+                        crate::ui_popover::frame(&appearance.tokens)
+                            .inner_margin(0)
                             .show(ui, |ui| {
-                                for (index, (id, name)) in options.iter().enumerate() {
-                                    let fill = if index == self.language_cursor {
-                                        appearance.hover
-                                    } else {
-                                        Color32::TRANSPARENT
-                                    };
-                                    let width = ui.available_width();
-                                    let response = leading_row_button(
-                                        ui,
-                                        egui::vec2(width, TOC_ROW_HEIGHT),
-                                        LANGUAGE_ITEM_PADDING_X,
-                                        |_, _| {
-                                            egui::Button::new(RichText::new(*name).size(TEXT_SIZE))
-                                                .fill(fill)
-                                                .stroke(Stroke::NONE)
-                                        },
-                                    );
-                                    if *id == settings.language {
-                                        check(
-                                            ui,
-                                            Rect::from_center_size(
-                                                egui::pos2(
-                                                    response.rect.right() - CONTROL_GAP,
-                                                    response.rect.center().y,
-                                                ),
-                                                egui::Vec2::splat(CHECK_SIZE),
-                                            ),
-                                            appearance.accent,
-                                        );
-                                    }
-                                    if response.clicked() {
-                                        selected = Some(*id);
-                                    }
-                                }
+                                ui.set_min_width((rect.width() - BORDER_WIDTH / HALF).max(0.0));
+                                let list_height = TOC_ROW_HEIGHT * options.len() as f32
+                                    + f32::from(LANGUAGE_GROUP_PADDING) / HALF;
+                                egui::ScrollArea::vertical()
+                                    .max_height(COMBO_HEIGHT)
+                                    .min_scrolled_height(list_height.min(COMBO_HEIGHT))
+                                    .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
+                                    .show(ui, |ui| {
+                                        egui::Frame::NONE
+                                            .inner_margin(LANGUAGE_GROUP_PADDING)
+                                            .show(ui, |ui| {
+                                                ui.spacing_mut().item_spacing.y = 0.0;
+                                                for (index, (id, name)) in
+                                                    options.iter().enumerate()
+                                                {
+                                                    let is_selected = index == self.language_cursor;
+                                                    let size = egui::vec2(
+                                                        ui.available_width(),
+                                                        TOC_ROW_HEIGHT,
+                                                    );
+                                                    if is_selected {
+                                                        crate::ui_command_list::paint_selected(
+                                                            ui.painter(),
+                                                            Rect::from_min_size(
+                                                                ui.cursor().min,
+                                                                size,
+                                                            ),
+                                                            1.0,
+                                                            &appearance.tokens,
+                                                        );
+                                                    }
+                                                    let foreground = if is_selected {
+                                                        appearance.tokens.accent_foreground
+                                                    } else {
+                                                        appearance.tokens.foreground
+                                                    };
+                                                    let response = leading_row_button(
+                                                        ui,
+                                                        size,
+                                                        LANGUAGE_ITEM_PADDING_X,
+                                                        |_, _| {
+                                                            egui::Button::new(
+                                                                RichText::new(*name)
+                                                                    .size(TEXT_SIZE)
+                                                                    .color(foreground),
+                                                            )
+                                                            .fill(Color32::TRANSPARENT)
+                                                            .stroke(Stroke::NONE)
+                                                        },
+                                                    );
+                                                    if *id == settings.language {
+                                                        check(
+                                                            ui,
+                                                            Rect::from_center_size(
+                                                                egui::pos2(
+                                                                    response.rect.right()
+                                                                        - LANGUAGE_ITEM_PADDING_X
+                                                                        - CHECK_SIZE * HALF,
+                                                                    response.rect.center().y,
+                                                                ),
+                                                                egui::Vec2::splat(CHECK_SIZE),
+                                                            ),
+                                                            appearance.accent,
+                                                        );
+                                                    }
+                                                    if response.hovered()
+                                                        && ui.input(|input| {
+                                                            input.pointer.delta()
+                                                                != egui::Vec2::ZERO
+                                                        })
+                                                    {
+                                                        self.language_cursor = index;
+                                                    }
+                                                    if response.clicked() {
+                                                        selected = Some(*id);
+                                                    }
+                                                }
+                                            });
+                                    });
                             });
                     });
                 if let Some(id) = selected {

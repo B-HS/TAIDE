@@ -3114,6 +3114,237 @@ fn 사용자_테마_이름은_원본_justify_between_truncate처럼_행_테두�
     assert!(misplaced.is_empty(), "{misplaced:#?}");
 }
 
+const ORIGINAL_POPOVER_SIDE_OFFSET: f32 = 4.0;
+const ORIGINAL_POPOVER_RADIUS: u8 = 6;
+const ORIGINAL_COMMAND_GROUP_PADDING: f32 = 4.0;
+const ORIGINAL_COMMAND_ITEM_HEIGHT: f32 = 28.0;
+const ORIGINAL_COMMAND_ITEM_RADIUS: u8 = 4;
+const ORIGINAL_CHECK_SIZE: f32 = 16.0;
+const ORIGINAL_BORDER_WIDTH: f32 = 1.0;
+
+fn rect_shapes(drawing: &egui::FullOutput) -> Vec<egui::epaint::RectShape> {
+    flat_shapes(drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) if rect.brush.is_none() => Some(rect),
+            _ => None,
+        })
+        .collect()
+}
+
+fn check_marks(drawing: &egui::FullOutput, color: Color32) -> Vec<Rect> {
+    flat_shapes(drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Path(path)
+                if path.points.len() == 3
+                    && path.stroke.color == egui::epaint::ColorMode::Solid(color) =>
+            {
+                Some(Rect::from_points(&path.points))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 언어_팝업은_원본_popover_p_0_command_group_p_1처럼_트리거_폭_4px_아래의_popover_틀과_list_active_ring_선택과_px_2_체크를_그린다()
+ {
+    let (mut scene, locales) = catalog_scene(Vec::new());
+    let (output, _) = scene.frame(Vec::new());
+    let trigger = traces(&output, "language")[0].rect;
+    let tokens = scene.appearance.tokens;
+    scene.frame(click(trigger.center()));
+    let drawing = scene.exited();
+    assert!(scene.views.inspection()[&scene.owner].language_open);
+    let system = scene.text("settings.systemLanguage");
+    let names = std::iter::once(system.clone())
+        .chain(locales)
+        .collect::<Vec<_>>();
+    let mut failures = Vec::new();
+    let frames = rect_shapes(&drawing)
+        .into_iter()
+        .filter(|rect| rect.fill == tokens.popover && rect.stroke.color == tokens.popover_border)
+        .collect::<Vec<_>>();
+    let [frame] = frames.as_slice() else {
+        panic!("one popover frame: {frames:?}")
+    };
+    let expected = Rect::from_min_size(
+        egui::pos2(
+            trigger.left(),
+            trigger.bottom() + ORIGINAL_POPOVER_SIDE_OFFSET,
+        ),
+        egui::vec2(trigger.width(), frame.rect.height()),
+    );
+    if (frame.rect.min - expected.min).length() > TOC_TEXT_TOLERANCE
+        || (frame.rect.width() - expected.width()).abs() > TOC_TEXT_TOLERANCE
+        || frame.corner_radius != egui::CornerRadius::same(ORIGINAL_POPOVER_RADIUS)
+        || frame.stroke.width != ORIGINAL_BORDER_WIDTH
+    {
+        failures.push(format!("popover {frame:?}, expected at {expected:?}"));
+    }
+    let content = frame
+        .rect
+        .shrink(ORIGINAL_BORDER_WIDTH + ORIGINAL_COMMAND_GROUP_PADDING);
+    let rows = names
+        .iter()
+        .map(|name| {
+            let nodes = node_rects(&drawing, name);
+            nodes
+                .iter()
+                .copied()
+                .find(|row| frame.rect.expand(TOC_TEXT_TOLERANCE).contains_rect(*row))
+                .unwrap_or_else(|| panic!("the {name} item among {nodes:?} in {frame:?}"))
+        })
+        .collect::<Vec<_>>();
+    for (index, (name, row)) in names.iter().zip(&rows).enumerate() {
+        let expected = Rect::from_min_size(
+            egui::pos2(
+                content.left(),
+                content.top() + ORIGINAL_COMMAND_ITEM_HEIGHT * index as f32,
+            ),
+            egui::vec2(content.width(), ORIGINAL_COMMAND_ITEM_HEIGHT),
+        );
+        if (row.min - expected.min).length() > TOC_TEXT_TOLERANCE
+            || (row.max - expected.max).length() > TOC_TEXT_TOLERANCE
+        {
+            failures.push(format!("{name}: item {row:?}, expected {expected:?}"));
+        }
+    }
+    let look = |drawing: &egui::FullOutput, index: usize| {
+        let row = rows[index];
+        let fills = rect_shapes(drawing)
+            .into_iter()
+            .filter(|rect| {
+                (rect.rect.min - row.min).length() <= TOC_TEXT_TOLERANCE
+                    && (rect.rect.max - row.max).length() <= TOC_TEXT_TOLERANCE
+                    && (rect.fill.a() > 0 || rect.stroke.color.a() > 0)
+            })
+            .map(|rect| (rect.fill, rect.stroke, rect.corner_radius))
+            .collect::<Vec<_>>();
+        let text = text_format_in(drawing, &names[index], row).map(|(_, color, _)| color);
+        (fills, text)
+    };
+    let selected = (
+        vec![(
+            tokens.list_active_background,
+            Stroke::new(ORIGINAL_BORDER_WIDTH, tokens.accent_ring),
+            egui::CornerRadius::same(ORIGINAL_COMMAND_ITEM_RADIUS),
+        )],
+        Some(tokens.accent_foreground),
+    );
+    let resting = (Vec::new(), Some(tokens.foreground));
+    for (index, name) in names.iter().enumerate() {
+        let actual = look(&drawing, index);
+        let expected = if index == 0 { &selected } else { &resting };
+        if &actual != expected {
+            failures.push(format!("open {name}: {actual:?}"));
+        }
+    }
+    let checks = check_marks(&drawing, scene.appearance.accent);
+    let check = Rect::from_center_size(
+        egui::pos2(
+            rows[0].right() - ORIGINAL_COMMAND_ITEM_PADDING_X - ORIGINAL_CHECK_SIZE / 2.0,
+            rows[0].center().y,
+        ),
+        egui::Vec2::splat(ORIGINAL_CHECK_SIZE),
+    );
+    if checks.len() != 1 || !check.contains_rect(checks[0]) {
+        failures.push(format!("check marks {checks:?}, expected inside {check:?}"));
+    }
+    scene.frame(vec![egui::Event::PointerMoved(rows[1].center())]);
+    let (_, hovered) = scene.frame(Vec::new());
+    for (index, name) in names.iter().enumerate() {
+        let actual = look(&hovered, index);
+        let expected = if index == 1 { &selected } else { &resting };
+        if &actual != expected {
+            failures.push(format!("hovered {name}: {actual:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const ORIGINAL_CUSTOM_ROW_RADIUS: u8 = 4;
+const ORIGINAL_CUSTOM_LIST_GAP: f32 = 4.0;
+const ORIGINAL_CUSTOM_ACTION_GAP: f32 = 4.0;
+const ORIGINAL_CUSTOM_NAME_GAP: f32 = 8.0;
+const ORIGINAL_CUSTOM_HEADER_GAP: f32 = 8.0;
+
+#[test]
+fn 사용자_테마_목록은_원본_rounded_sm_gap_1_gap_2처럼_4px_모서리와_행_4px_버튼_4px_머리_8px_간격이고_머리_글자는_버튼과_가운데를_맞춘다()
+ {
+    let names = ["Short", LONG_CUSTOM_THEME_NAME];
+    let themes = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| taide_model::theme::ThemeSummary {
+            id: format!("synthetic-custom-{index}"),
+            name: (*name).into(),
+            theme_type: taide_model::theme::ThemeType::Dark,
+            builtin: false,
+        })
+        .collect();
+    let (mut scene, _) = catalog_scene(themes);
+    let (output, drawing) = scene.frame(Vec::new());
+    let border = scene.appearance.border;
+    let copies = traces(&output, "duplicate-custom-theme");
+    let edits = traces(&output, "edit-custom-theme");
+    let create = traces(&output, "create-theme")[0].rect;
+    let switch = traces(&output, super::super::Switch::FollowSystemTheme.label())[0].rect;
+    let mut failures = Vec::new();
+    let mut frames = Vec::new();
+    for ((name, copy), edit) in names.iter().zip(&copies).zip(&edits) {
+        let frame = rect_shapes(&drawing)
+            .into_iter()
+            .filter(|rect| rect.stroke.color == border && rect.rect.contains_rect(copy.rect))
+            .min_by(|left, right| left.rect.area().total_cmp(&right.rect.area()))
+            .unwrap_or_else(|| panic!("the bordered row of {name}"));
+        if frame.corner_radius != egui::CornerRadius::same(ORIGINAL_CUSTOM_ROW_RADIUS) {
+            failures.push(format!("{name}: radius {:?}", frame.corner_radius));
+        }
+        let gap = edit.rect.left() - copy.rect.right();
+        if (gap - ORIGINAL_CUSTOM_ACTION_GAP).abs() > TOC_TEXT_TOLERANCE {
+            failures.push(format!(
+                "{name}: copy {:?}, edit {:?}",
+                copy.rect, edit.rect
+            ));
+        }
+        if let Some((text, ..)) = text_format_in(&drawing, name, frame.rect)
+            && copy.rect.left() - text.right() < ORIGINAL_CUSTOM_NAME_GAP - TOC_TEXT_TOLERANCE
+        {
+            failures.push(format!(
+                "{name}: name {text:?} closer than gap-2 to {:?}",
+                copy.rect
+            ));
+        }
+        frames.push(frame.rect);
+    }
+    let gap = frames[1].top() - frames[0].bottom();
+    if (gap - ORIGINAL_CUSTOM_LIST_GAP).abs() > TOC_TEXT_TOLERANCE {
+        failures.push(format!("rows {frames:?} are {gap} apart"));
+    }
+    let gap = frames[0].top() - create.bottom();
+    if (gap - ORIGINAL_CUSTOM_HEADER_GAP).abs() > TOC_TEXT_TOLERANCE {
+        failures.push(format!("header button {create:?} is {gap} above the list"));
+    }
+    let header = flat_shapes(&drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text)
+                if text.galley.job.text == scene.text("themeEditor.customThemes") =>
+            {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .find(|text| text.top() > switch.bottom())
+        .expect("the custom themes header");
+    if (header.center().y - create.center().y).abs() > TOC_TEXT_TOLERANCE {
+        failures.push(format!("header {header:?} is not centered with {create:?}"));
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 fn focused(scene: &Scene) -> Option<egui::Id> {
     scene.context.memory(|memory| memory.focused())
 }

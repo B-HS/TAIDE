@@ -161,6 +161,7 @@ const HEADER_HEIGHT: f32 = 32.0;
 const HEADER_PADDING: f32 = 8.0;
 const HEADER_GAP: f32 = 4.0;
 const HEADER_FONT_SIZE: f32 = 12.0;
+const HEADER_TRACKING_EM: f32 = 0.025;
 const HEADER_BORDER: f32 = 1.0;
 const TOOLBAR_TRANSITION_SECONDS: f32 = 0.15;
 const TYPEAHEAD_RESET_SECONDS: f64 = 0.7;
@@ -309,6 +310,7 @@ pub struct Appearance {
     git: HashMap<Decoration, Color32>,
     foreground: Color32,
     muted: Color32,
+    header_border: Color32,
     search: SearchAppearance,
 }
 
@@ -333,6 +335,7 @@ impl Appearance {
                 .collect::<AppResult<_>>()?,
             foreground: crate::presentation::color(theme, "app.foreground")?,
             muted: crate::presentation::color(theme, "appSidebar.iconDefault")?,
+            header_border: crate::presentation::color(theme, "tabBar.tabBorder")?,
             search: SearchAppearance::new(theme)?,
         })
     }
@@ -1104,7 +1107,8 @@ impl Explorer {
         icons: RowIcons<'_>,
     ) -> Output {
         let mut output = Output::empty();
-        self.header(ui, project, None, locale, &mut output);
+        let border = Some(icons.appearance.header_border);
+        self.header(ui, project, None, locale, border, &mut output);
         let area = ui.available_rect_before_wrap();
         let width = (area.width() - MISSING_PADDING_X * 2.0).max(0.0);
         let font = egui::FontId::proportional(ROW_FONT_SIZE);
@@ -1224,7 +1228,8 @@ impl Explorer {
             self.typeahead_deadline = None;
         }
         let mut output = Output::empty();
-        self.header(ui, project, Some(page), locale, &mut output);
+        let border = icons.as_ref().map(|icons| icons.appearance.header_border);
+        self.header(ui, project, Some(page), locale, border, &mut output);
         self.render_rows(ui, project, page, locale, icons, output)
     }
 
@@ -1234,6 +1239,7 @@ impl Explorer {
         project: &ProjectId,
         page: Option<&TreeRowPage>,
         locale: &ResolvedLocale,
+        border: Option<Color32>,
         output: &mut Output,
     ) {
         let tree_id = Id::new(("native-tree-focus", project));
@@ -1264,12 +1270,14 @@ impl Explorer {
                 .title
                 .clone()
                 .unwrap_or_else(|| crate::presentation::message(locale, "explorer.title", &[]));
-            ui.add_sized(
+            let family = crate::font_families::medium(ui);
+            crate::theme_editor::leading_label(
+                ui,
                 egui::vec2(caption_width, HEADER_HEIGHT),
-                egui::Label::new(
-                    egui::RichText::new(caption.to_uppercase()).size(HEADER_FONT_SIZE),
-                )
-                .truncate(),
+                egui::RichText::new(caption.to_uppercase())
+                    .size(HEADER_FONT_SIZE)
+                    .family(family)
+                    .extra_letter_spacing(HEADER_FONT_SIZE * HEADER_TRACKING_EM),
             );
             ui.add_space(HEADER_GAP);
             ui.spacing_mut().item_spacing.x = crate::explorer_toolbar::GAP;
@@ -1300,14 +1308,12 @@ impl Explorer {
                 output.toolbar.insert(key, response);
             }
         });
-        ui.painter().line_segment(
-            [
-                header.response.rect.left_bottom(),
-                header.response.rect.right_bottom(),
-            ],
+        ui.painter().hline(
+            header.response.rect.x_range(),
+            header.response.rect.bottom() - HEADER_BORDER / 2.0,
             egui::Stroke::new(
                 HEADER_BORDER,
-                ui.visuals().widgets.noninteractive.bg_stroke.color,
+                border.unwrap_or(ui.visuals().widgets.noninteractive.bg_stroke.color),
             ),
         );
     }

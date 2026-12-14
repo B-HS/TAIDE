@@ -514,7 +514,10 @@ pub(crate) fn strip_code_fence(text: &str) -> String {
         .map(|offset| open + offset)
         .filter(|line| *line < close)
         .map_or(open + FENCE.len(), |line| line + 1);
-    let content = trimmed[start..close].replace("\r\n", "\n");
+    let Some(content) = trimmed.get(start..close) else {
+        return String::new();
+    };
+    let content = content.replace("\r\n", "\n");
     content.strip_suffix('\n').unwrap_or(&content).into()
 }
 

@@ -474,6 +474,25 @@ fn ai_edit의_fence_제거는_원본의_첫열기_마지막닫기와_공백을_�
 }
 
 #[test]
+fn ai_edit의_fence_제거는_백틱만_여는_fence만_언어표기만_있는_응답도_원본_결과를_낸다() {
+    for (input, expected) in [
+        ("````", ""),
+        ("`````", ""),
+        ("``````", ""),
+        ("```", "```"),
+        ("```ts", "```ts"),
+        ("```ts\n", "```ts"),
+        ("  ```ts  ", "```ts"),
+        ("```\n```", ""),
+        ("```ts\nconst a = 1\n```", "const a = 1"),
+        ("```ts```", "ts"),
+        ("``` ```", " "),
+    ] {
+        assert_eq!(strip_code_fence(input), expected, "{input}");
+    }
+}
+
+#[test]
 fn ai_edit의_빈지시와_잘못된_응답은_삽입하지않는다() {
     for response in [None, Some(""), Some("```\n```"), Some("new")] {
         let mut fixture = Fixture::new(SELECTED, Selection { anchor: 0, head: 0 });

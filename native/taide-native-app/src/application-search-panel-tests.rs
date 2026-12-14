@@ -1366,6 +1366,53 @@ fn 실제_app_바꾸기를_시작하지_않은_새_패널은_늦게_온_바꾸�
 }
 
 #[test]
+fn 실제_app_검색_보기를_떠난_뒤_온_바꾸기_실패_응답은_원본처럼_오류_toast를_띄우지_않는다() {
+    let Launched {
+        mut fixture,
+        context,
+        project,
+        slot,
+        ..
+    } = launch_project("search-replace-left", &MAIN_FILES, false);
+    let application = fixture.application.as_mut().unwrap();
+    step_until(application, &context, "tree", |_, output| {
+        node_rect(output, "a.txt", egui::Rect::EVERYTHING).is_some()
+    });
+    application.services.state.settings.write().search_on_type = false;
+    open_search_view(application, &context);
+    step_until(application, &context, "search panel", |application, _| {
+        panel_generation(application, &slot).is_some()
+    });
+    let files = message(application, "explorer.title", &[]);
+    let output = step(application, &context, Vec::new());
+    let tab = role_rect(&output, egui::accesskit::Role::Tab, &files).unwrap();
+    click(application, &context, tab);
+    step_until(application, &context, "files view", |application, _| {
+        panel_generation(application, &slot).is_none()
+    });
+    let toasts = application.toasts.inspection().len();
+    application.apply_explorer_search_reply(
+        &context,
+        crate::domains::explorer_search::Reply::SearchReplaced {
+            mount: slot.clone(),
+            project,
+            query: serde_json::from_value(serde_json::json!({ "text": NEEDLE })).unwrap(),
+            result: Err(crate::host::stopped()),
+        },
+    );
+    for _ in 0..BEFORE_DEBOUNCE_FRAMES {
+        step(application, &context, Vec::new());
+    }
+    let titles = application
+        .toasts
+        .inspection()
+        .into_iter()
+        .map(|toast| toast.title)
+        .collect::<Vec<_>>();
+    assert_eq!(titles.len(), toasts, "{titles:?}");
+}
+
+#[test]
 fn 실제_app_검색_이력_저장이_실패하면_설정_저장_실패_toast를_띄우고_대기_목록을_비운다() {
     let Launched {
         mut fixture,

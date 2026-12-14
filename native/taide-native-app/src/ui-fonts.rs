@@ -1019,4 +1019,131 @@ mod tests {
         );
         output.textures_delta.clear();
     }
+
+    #[cfg(target_os = "macos")]
+    mod allocation {
+        use std::alloc::{GlobalAlloc, Layout, System};
+        use std::cell::Cell;
+
+        thread_local! {
+            static HELD: Cell<isize> = const { Cell::new(0) };
+            static PEAK: Cell<isize> = const { Cell::new(0) };
+            static TOTAL: Cell<usize> = const { Cell::new(0) };
+        }
+
+        struct ThreadCounting;
+
+        fn allocated(size: usize) {
+            let _ = HELD.try_with(|held| {
+                let now = held.get().saturating_add_unsigned(size);
+                held.set(now);
+                let _ = PEAK.try_with(|peak| peak.set(peak.get().max(now)));
+            });
+            let _ = TOTAL.try_with(|total| total.set(total.get().saturating_add(size)));
+        }
+
+        fn released(size: usize) {
+            let _ = HELD.try_with(|held| held.set(held.get().saturating_sub_unsigned(size)));
+        }
+
+        unsafe impl GlobalAlloc for ThreadCounting {
+            unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+                let pointer = unsafe { System.alloc(layout) };
+                if !pointer.is_null() {
+                    allocated(layout.size());
+                }
+                pointer
+            }
+
+            unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+                let pointer = unsafe { System.alloc_zeroed(layout) };
+                if !pointer.is_null() {
+                    allocated(layout.size());
+                }
+                pointer
+            }
+
+            unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+                unsafe { System.dealloc(pointer, layout) };
+                released(layout.size());
+            }
+
+            unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+                let moved = unsafe { System.realloc(pointer, layout, size) };
+                if !moved.is_null() {
+                    released(layout.size());
+                    allocated(size);
+                }
+                moved
+            }
+        }
+
+        #[global_allocator]
+        static THREAD_COUNTING: ThreadCounting = ThreadCounting;
+
+        pub(super) struct Usage {
+            pub(super) peak: usize,
+            pub(super) total: usize,
+        }
+
+        pub(super) fn measured<T>(run: impl FnOnce() -> T) -> (T, Usage) {
+            let base = HELD.with(Cell::get);
+            PEAK.with(|peak| peak.set(base));
+            let before = TOTAL.with(Cell::get);
+            let output = run();
+            let peak = PEAK.with(Cell::get).saturating_sub(base);
+            let usage = Usage {
+                peak: usize::try_from(peak).unwrap_or_default(),
+                total: TOTAL.with(Cell::get) - before,
+            };
+            (output, usage)
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ui_fonts는_시작_글꼴_db를_만들_때_글꼴_파일_전체를_읽지_않고_시작_경로는_선택한_ui_글꼴_파일만_한_번_읽어_순간_보유량이_그_크기_안이다()
+     {
+        const SCAN_BYTES: usize = 1024 * 1024;
+        const STARTUP_OVERHEAD_BYTES: usize = 1024 * 1024;
+        let root = std::env::temp_dir().join(format!(
+            "taide-native-font-scan-{}",
+            taide_model::ids::ProjectId::new()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let fixtures = [CJK_FIXTURE, JAPANESE_FIXTURE].map(|fixture| {
+            let path = root.join(std::path::Path::new(fixture).file_name().unwrap());
+            std::fs::copy(fixture, &path).unwrap();
+            usize::try_from(std::fs::metadata(&path).unwrap().len()).unwrap()
+        });
+        let (database, scan) =
+            allocation::measured(|| crate::system_fonts::scanned(std::slice::from_ref(&root)));
+        let (prepared, startup) = allocation::measured(|| {
+            crate::terminal_fonts::prepare_requested(&database, &default_families()).unwrap()
+        });
+        std::fs::remove_dir_all(&root).unwrap();
+        let [selected, _] = fixtures;
+        assert!(fixtures.iter().all(|bytes| *bytes > SCAN_BYTES));
+        assert_eq!(database.len(), fixtures.len());
+        assert!(
+            scan.total <= SCAN_BYTES && scan.peak <= SCAN_BYTES,
+            "font scan allocated {} bytes and held {} bytes at once",
+            scan.total,
+            scan.peak
+        );
+        assert!(
+            prepared
+                .definitions
+                .font_data
+                .values()
+                .any(|data| data.font.len() == selected)
+        );
+        assert!(
+            startup.total <= selected + STARTUP_OVERHEAD_BYTES
+                && startup.peak <= selected + STARTUP_OVERHEAD_BYTES,
+            "font preparation allocated {} bytes and held {} bytes at once for a {selected} byte font",
+            startup.total,
+            startup.peak
+        );
+    }
 }
