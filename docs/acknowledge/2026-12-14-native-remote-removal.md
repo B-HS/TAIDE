@@ -42,7 +42,7 @@ native 쪽 원격 접속 기능을 모두 지웁니다. native 앱은 원본 TS�
 - 취소한 것: 3차 lane 3개(시작 몇 분 뒤 정지, 세 worktree 모두 변경 없음, 회수함)와 4차 `rw-fix-closing`. `docs/utils/2026-12-13-native-fix-lanes/plan.json`의 남은 finding 48건과 넘어온 항목 가운데 원격 전용인 것은 고치지 않습니다. 데스크톱에도 해당하는 3건은 옮겼습니다: preview-4·preview-7은 lane `fix-desktop-3`, entry-security-5의 egui 기본 글꼴 고지는 `rw-removal`.
 - 하지 않는 것: 브라우저 자동 실기, 원격 실기 체크리스트(`docs/quality-assurance/2026-12-04-native-remote-web-user-checklist.md`), 2차 lane이 남긴 원격 쪽 partial(원격 view state, 원격 접기 명령, 원격 LSP 차이, 원격 터미널 세션, 원격 Outline·Git view, probe 목).
 - 같은 날 앞서 받은 답 가운데 원격에만 해당하는 것은 이 결정으로 적용하지 않습니다: 터미널 동기화 출력("지금은 두기"), 브라우저 기본 키 동작("1번이긴한데 직접 구현가능하면 직접구현하고 안되면 1번"), 미병합 커밋 `0a16ae36`(원격 HWP 미리보기)의 재적용("새 lane에서 다시 적용").
-- 남은 확인: 2026-12-04의 원격 lane worktree 5개(`rw-editor`, `rw-explorer-search`, `rw-git`, `rw-preview`, `rw-terminal-agent`)와 브랜치는 쓸모가 없어졌지만 `lane/rw-preview`에 미병합 커밋 1개와 미커밋 문서 변경 4개가 있어, 지우기 전에 사용자에게 한 번 더 확인합니다.
+- 원격 lane 잔재: 질문 "원격이 없어지면서 쓸모가 없어진 2026-12-04의 원격 lane worktree 5개(`rw-editor`, `rw-explorer-search`, `rw-git`, `rw-preview`, `rw-terminal-agent`)와 그 브랜치 5개를 지워도 될까요? `lane/rw-preview`에는 병합되지 않은 커밋 1개(`0a16ae36`, 원격 HWP 미리보기)와 커밋되지 않은 문서 변경 4개가 있어, 지우면 함께 사라집니다."에 사용자가 "ㅇㅇ"라고 답했습니다. 지우기 전에 다섯 worktree의 상태를 다시 확인했고(미커밋 변경은 `rw-preview`의 문서 4개뿐, 미병합 커밋은 `0a16ae36` 하나뿐) worktree 5개와 브랜치 5개를 지웠습니다.
 
 ## 5. 기각된 대안
 

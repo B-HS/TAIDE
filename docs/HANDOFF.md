@@ -12,7 +12,7 @@
 1. `docs/GUIDE.md`, 이 문서, `docs/PROCESS.md`의 "진행 중: 저가 모델 구간 전체 검토·테스트" 절, `docs/acknowledge/2026-12-13-native-review-session-instructions.md`(사용자 문장과 답 원문)를 읽습니다.
 2. 실제 상태를 확인합니다. 문서와 다르면 실제 파일을 믿고 문서를 고칩니다.
     - `git status`(깨끗해야 함), `git log --oneline -8`, `git worktree list`, `git branch --list 'lane/*'`
-    - 남아 있어야 하는 worktree는 2026-12-04의 감사용 5개(`rw-editor`, `rw-explorer-search`, `rw-git`, `rw-preview`, `rw-terminal-agent`)와 3.2절에 적힌 실행 중 lane의 것입니다. `lane/rw-preview`에는 병합되지 않은 커밋 1개(`0a16ae36` HWP 미리보기 요약과 분류)와 미커밋 변경 4개가 있고, 처리 방법은 정해지지 않았습니다(6절 7번).
+    - 남아 있어야 하는 worktree는 3.2절에 적힌 실행 중 lane의 것뿐입니다. 2026-12-04의 원격 lane worktree 5개와 브랜치는 2026-12-14에 사용자 확인을 받아 지웠습니다(`lane/rw-preview`의 미병합 커밋 `0a16ae36`과 미커밋 문서 변경 4개 포함).
     - `bun docs/utils/2026-12-13-native-fix-lane-plan.ts`가 `findings 187 in 9 lanes`를 출력하는지(배정 검증)
     - `bun docs/utils/2026-11-30-native-matrix-count.ts --remote`(이 문서 기준: 데스크톱 complete 587 / 591, 원격 30행 중 complete 1·partial 28·missing 1)
 3. 8절의 TODO를 위에서부터 진행합니다.
@@ -65,7 +65,6 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | 항목 | 내용 |
 | --- | --- |
-| 원격 lane 잔재 정리 | 2026-12-04의 worktree 5개(`rw-editor`, `rw-explorer-search`, `rw-git`, `rw-preview`, `rw-terminal-agent`)와 브랜치. `lane/rw-preview`에 미병합 커밋 `0a16ae36`(원격 HWP 미리보기)과 미커밋 문서 변경 4개가 있어 지우기 전에 사용자 확인이 필요합니다 |
 | 데스크톱 화면 점검 | 앱을 띄워 주요 화면을 캡처하고 원본 스크린샷·원본 CSS와 비교(8절 6번) |
 | release 확인 | `release.yml` native job의 workflow_dispatch 실제 실행, 번들 재생성 뒤 `LSMinimumSystemVersion` 11.0 확인(8절 7번). `rw-removal`이 release.yml의 원격 단계를 지운 뒤에 합니다 |
 | 그 밖의 예전 항목 | 31-B4 release 측정·판정, 31-B7 실제 앱 왕복, 배치 32·33. 내용은 이전 HANDOFF 3.3절 |
@@ -116,7 +115,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ## 6. 미해결 질문 / 사용자 확인 필요 항목
 
-2026-12-14 갱신: 아래 1~5번은 원격 삭제 결정으로 해당 없습니다. 6번은 허용을 받아 내려받았습니다. 7번은 원격 미리보기 기능이라 재적용하지 않고, 남은 것은 2026-12-04의 원격 lane worktree 5개와 브랜치(미병합 커밋 `0a16ae36`과 미커밋 문서 변경 4개 포함)를 지워도 되는지의 확인입니다. 8~10번은 그대로 열려 있습니다.
+2026-12-14 갱신: 아래 1~5번은 원격 삭제 결정으로 해당 없습니다. 6번은 허용을 받아 내려받았습니다. 7번은 원격 미리보기 기능이라 재적용하지 않았고, 2026-12-04의 원격 lane worktree 5개와 브랜치는 사용자 확인("ㅇㅇ")을 받아 지웠습니다. 8~10번은 그대로 열려 있습니다.
 
 1. 브라우저 터미널의 동기화 출력(DEC 2026): wasm32에서 vte가 `std::time::Instant::now()`로 panic할 수 있습니다(소스 판독, 실행 미확인). 추천은 에뮬레이터가 wasm32에서만 `web_time::Instant`를 쓰게 하는 것이고 Cargo·lock 변경 허락이 필요합니다. 대안은 wasm32에서 동기화 버퍼링을 끄는 것입니다(`2026-12-13-native-lane-rw-fix-terminal-session.md` 9절).
 2. 브라우저 기본 동작(Ctrl+R·Ctrl+L·Ctrl+D)이 터미널 입력과 함께 일어납니다. 추천은 vendored eframe의 keydown에 앱 훅을 넣는 것이고 fork 수정 허락이 필요합니다(`-input.md` 9절).
@@ -154,8 +153,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 1. 3.2절의 lane 3개(`fix-desktop-flaky`, `rw-removal`, `fix-desktop-3`)를 끝내고 검수 → 병합 → 게이트 → 푸시 → 회수(3.2절의 병합 순서와 확인 목록).
 2. CI `native` job 통과 확인(아래 1번의 남은 조건). 실패하면 실패한 검사를 같은 방법으로 진단하는 lane을 다시 돌립니다.
-3. 원격 lane 잔재(worktree 5개와 브랜치)를 지울지 사용자에게 확인하고 정리합니다.
-4. 아래 6번(데스크톱 화면 점검), 7번(release 확인), 9번(31-B4, 31-B7, 배치 32·33).
+3. 아래 6번(데스크톱 화면 점검), 7번(release 확인), 9번(31-B4, 31-B7, 배치 32·33).
 
 아래는 2026-12-13에 쓴 목록입니다(1번, 3번의 데스크톱 항목, 6~9번이 유효).
 
