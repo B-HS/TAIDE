@@ -252,6 +252,102 @@ fn 실제_app은_앱_밖에서_닫힌_프로젝트의_문서와_탐색기_캐시
     );
 }
 
+#[derive(Default)]
+struct HeldEvents(std::sync::Mutex<Vec<AppEvent>>);
+
+impl taide_runtime::EventSink for HeldEvents {
+    fn publish(&self, event: AppEvent) {
+        self.0.lock().unwrap().push(event);
+    }
+}
+
+#[test]
+fn 실제_app은_shell_스냅샷이_닫힘을_늦게_따라와도_닫힌_프로젝트의_문서와_탐색기를_되살리지_않는다()
+{
+    let Opened {
+        mut fixture,
+        context,
+        project,
+        paths,
+        ..
+    } = open_project("remote-close-stale", &[(FILE_NAME, DISK_TEXT.as_bytes())]);
+    let application = fixture.application.as_mut().unwrap();
+    frame_until(
+        application,
+        &context,
+        true,
+        "explorer tree",
+        |application| {
+            application
+                .explorer_search_state
+                .trees
+                .contains_key(&project)
+        },
+    );
+    let services = application.services.clone();
+    let held = HeldEvents::default();
+    application
+        .runtime
+        .block_on(taide_runtime::project_actions::project_close(
+            &held,
+            &services.state,
+            &crate::projects::NativeProjects::new(services.clone()),
+            project.clone(),
+        ))
+        .unwrap();
+    let snapshot_reads = application
+        .runtime
+        .block_on(services.state.begin_mutation());
+    for event in held.0.into_inner().unwrap() {
+        services.events.publish(event);
+    }
+    frame(application, &context, true);
+    assert!(
+        application
+            .controller
+            .snapshot()
+            .project(&project)
+            .is_some()
+    );
+    assert!(
+        !application.editor_state.loading.contains(&paths[0]),
+        "닫힌 프로젝트의 파일을 다시 열지 않습니다"
+    );
+    assert!(
+        !application
+            .explorer_search_state
+            .tree_loading
+            .contains(&project),
+        "닫힌 프로젝트의 tree 를 다시 읽지 않습니다"
+    );
+    assert!(
+        application.files.contains_key(&paths[0])
+            || application
+                .explorer_search_state
+                .explorers
+                .of_project(&project)
+                .next()
+                .is_none(),
+        "문서를 놓은 프로젝트의 탐색기를 다시 만들지 않습니다"
+    );
+    drop(snapshot_reads);
+    frame_until(application, &context, true, "released", |application| {
+        !application.files.contains_key(&paths[0])
+    });
+    assert!(
+        application
+            .controller
+            .snapshot()
+            .project(&project)
+            .is_none()
+    );
+    let explorer = &application.explorer_search_state;
+    assert!(!explorer.trees.contains_key(&project));
+    assert!(explorer.explorers.of_project(&project).next().is_none());
+    assert!(!explorer.tree_loading.contains(&project));
+    assert!(!application.editor_state.loading.contains(&paths[0]));
+}
+
 #[test]
 fn 실제_app은_앱_밖에서_닫힌_프로젝트의_탐색기_실패를_비우고_늦게_온_tree_응답을_버린다() {
     use crate::application::domains::explorer_search::{RefreshOrigin, Reply};

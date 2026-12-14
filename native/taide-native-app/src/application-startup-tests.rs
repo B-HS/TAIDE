@@ -4184,6 +4184,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             .key
             .tab
             .clone();
+        let activation_revision = application.services.state.layouts.read()[&project].revision;
         application
             .controller
             .submit(taide_native_ui::commands::ShellMutation::ActivateTab(
@@ -4195,11 +4196,15 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             &context,
             "F4-source-activation",
             |application| {
-                application
-                    .controller
-                    .snapshot()
+                paint(application, Vec::new());
+                let snapshot = application.controller.snapshot();
+                snapshot
                     .focused_tab()
                     .is_some_and(|tab| tab.id == navigation_tab)
+                    && snapshot
+                        .layouts
+                        .get(&project)
+                        .is_some_and(|layout| layout.revision > activation_revision)
             },
         );
         paint(application, Vec::new());
@@ -4370,6 +4375,18 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
             .is_none()
     );
     assert!(closed_peek_highlights.is_cancelled());
+    wait_for(
+        application,
+        &context,
+        "observations-before-readonly-write",
+        |application| {
+            application
+                .editor_state
+                .pending_file_observations
+                .is_empty()
+                && application.editor_state.observing_files.is_empty()
+        },
+    );
     let readonly_path = std::path::Path::new(&peek_path);
     let readonly_save = application.store.save_snapshot(peek_document).unwrap();
     let mut readonly_disk = readonly_save.rope().to_string().into_bytes();

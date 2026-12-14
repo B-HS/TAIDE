@@ -838,13 +838,13 @@ fn ai_respond(
         .unwrap();
     let deadline = std::time::Instant::now() + CLIPBOARD_DEADLINE;
     loop {
-        fixture.frame(Vec::new(), &[]);
-        if !fixture
+        let is_ready = !fixture
             .state
             .inline
             .poll(&fixture.store, fixture.view)
-            .is_empty()
-        {
+            .is_empty();
+        fixture.frame(Vec::new(), &[]);
+        if is_ready {
             break;
         }
         assert!(std::time::Instant::now() < deadline);

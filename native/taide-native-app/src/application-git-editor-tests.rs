@@ -474,6 +474,7 @@ fn 실제_app_gutter_누름은_hunk_discard_대화상자를_열고_편집기_메
         "취소하면 디스크는 그대로입니다"
     );
 
+    until_dialog_exited(application, &context);
     let output = settle(application, &context);
     frame(
         application,
@@ -623,6 +624,7 @@ fn 실제_app_충돌_파일은_영역_배경과_lane을_그리고_해결_비교_
     until(application, &context, "reparsed", |application, _| {
         regions(application) == [8]
     });
+    until_dialog_exited(application, &context);
     let output = until(application, &context, "one region mark", |_, output| {
         fills(output, appearance.conflicted) == 1
     });
