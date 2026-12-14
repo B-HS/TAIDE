@@ -17,4 +17,16 @@
 
 ## 2. 선택형 질문의 답
 
-답을 받으면 질문 문장과 고른 답을 이 절에 그대로 적습니다.
+| 질문 | 답 |
+| --- | --- |
+| "CI에서 흔들린 앱 검사 7건의 panic 메시지는 GitHub Actions artifact `native-gate-logs`에만 있습니다. 실패한 CI 3회(run 49094642719, 49108592271, 49112956437)의 artifact를 `gh run download`로 저장소 밖 로그 폴더에 내려받아 진단 lane(`fix-desktop-flaky`) 지시문에 넣을까요?" | "내려받기 (Recommended)". 적용: `/Users/hyunseokbyun/development/TAIDE-lanes/logs/ci-artifacts-1214/run-<run id>/`에 받았고 실패 지점과 메시지를 `fix-desktop-flaky.json`에 넣음 |
+| "원격(브라우저) 터미널에서 프로그램이 동기화 출력(DEC 2026)을 쓰면 wasm에서 `std::time::Instant::now()`가 panic할 수 있습니다(소스 판독, 실행 미확인). 어떻게 고칠까요?" | "지금은 두기". 뒤의 원격 삭제 결정으로 해당 없음 |
+| "원격 터미널에 포커스가 있을 때 Ctrl+R·Ctrl+L·Ctrl+D 같은 키가 PTY로 가면서 브라우저 기본 동작(새로고침 등)도 함께 일어납니다. 막으려면 vendored eframe fork(`native/vendor/eframe/src/web/events.rs`의 keydown)에 앱 훅을 넣어야 합니다. fork 수정을 허용할까요?" | "1번이긴한데 직접 구현가능하면 직접구현하고 안되면 1번". 뒤의 원격 삭제 결정으로 해당 없음 |
+| "2026-12-04에 저가 모델이 만든 미병합 커밋 `0a16ae36`(원격 HWP 미리보기 요약·분류, 파서를 UI crate로 이동, rhwp 의존 추가)이 `lane/rw-preview`에 남아 있고 현재 HEAD보다 205커밋 뒤처져 있습니다. 어떻게 할까요?" | "새 lane에서 다시 적용 (Recommended)". 뒤의 원격 삭제 결정으로 해당 없음(원격 미리보기 기능이므로) |
+
+이어서 받은 답 네 개(원격 에이전트 diff, 원격 상태바 IDE, 실행 중 lane 정지, 폐기 범위)는 원격 전체 삭제 결정이고 `docs/acknowledge/2026-12-14-native-remote-removal.md`에 질문 문장과 답을 그대로 적었습니다.
+
+## 3. 원격 삭제 결정 뒤의 진행 (메인)
+
+- 3차 lane 3개를 정지하고 회수했습니다(세 worktree 모두 변경 없음).
+- 동시 lane 3개로 다시 시작합니다: `fix-desktop-flaky`(CI에서 흔들린 앱 검사 7건), `rw-removal`(native 원격 삭제), `fix-desktop-3`(데스크톱 쪽 남은 항목). 모두 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다.
