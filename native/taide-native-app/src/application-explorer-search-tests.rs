@@ -564,7 +564,7 @@ const MENU_FILES: [(&str, &str); 3] = [
     ("node_modules/pkg/inner.txt", "needle inner\n"),
 ];
 const IGNORED_FOLDER: &str = "node_modules";
-const ROW_CLICK_INSET: f32 = 8.0;
+pub(super) const ROW_CLICK_INSET: f32 = 8.0;
 
 fn terminal_cwds(application: &NativeApplication, project: &ProjectId) -> Vec<String> {
     let layouts = application.services.state.layouts.read();
@@ -577,7 +577,7 @@ fn terminal_cwds(application: &NativeApplication, project: &ProjectId) -> Vec<St
         .collect()
 }
 
-fn sidebar_node(output: &egui::FullOutput, label: &str) -> Option<egui::Rect> {
+pub(super) fn sidebar_node(output: &egui::FullOutput, label: &str) -> Option<egui::Rect> {
     output
         .platform_output
         .accesskit_update

@@ -277,6 +277,22 @@ fn open_with_하위메뉴는_preview_파일에서만_editor_preview_선택을_�
             }]
         );
     }
+    for name in ["page.html", "legacy.HTM", "icon.svg", "table.csv"] {
+        page.rows[0].name = name.into();
+        let context = Context::default();
+        let mut explorer = Explorer::default();
+        let frame = menu_frame(&context, &mut explorer, &project, &page, Vec::new());
+        menu_click(
+            &context,
+            &mut explorer,
+            &project,
+            &page,
+            frame.rows[&page.rows[0].path].rect.center(),
+            PointerButton::Secondary,
+        );
+        let menu = menu_frame(&context, &mut explorer, &project, &page, Vec::new());
+        assert!(menu.menu.contains_key("explorer.openWith"), "{name}");
+    }
     for (name, kind) in [
         ("note.md", TreeEntryKind::File),
         (".png", TreeEntryKind::File),

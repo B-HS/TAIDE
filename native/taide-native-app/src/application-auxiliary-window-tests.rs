@@ -2267,6 +2267,10 @@ fn 실제_app_보조_창_html_미리보기는_그_창_pass의_배치로_그_창_
     let context = launch(&mut fixture, state);
     let viewports = install_viewports(&context);
     let application = fixture.application.as_mut().unwrap();
+    application
+        .preview_state
+        .open_with
+        .set(page.clone(), crate::open_with::Mode::Preview);
     let viewport = viewport_of(application, &project, FIRST_SLOT);
     step_until(
         application,

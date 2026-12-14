@@ -89,12 +89,27 @@ pub enum PreviewKind {
     Hwp,
 }
 
-pub fn preview_kind(file_name: &str) -> Option<PreviewKind> {
+/// Previewable extensions whose plain open is the code editor (user decision 2026-12-14); their
+/// preview stays one "Open With" choice away.
+pub const TEXT_PREVIEW_EXTENSIONS: [&str; 4] = ["html", "htm", "svg", "csv"];
+
+fn extension(file_name: &str) -> Option<String> {
     let dot = file_name.rfind('.')?;
-    if dot == 0 {
-        return None;
+    (dot != 0).then(|| file_name[dot + 1..].to_ascii_lowercase())
+}
+
+/// How a plain open shows `file_name` when the user picked nothing for its path.
+pub fn default_open_mode(file_name: &str) -> OpenMode {
+    let is_text = extension(file_name)
+        .is_some_and(|extension| TEXT_PREVIEW_EXTENSIONS.contains(&extension.as_str()));
+    if is_text || preview_kind(file_name).is_none() {
+        return OpenMode::Editor;
     }
-    match file_name[dot + 1..].to_ascii_lowercase().as_str() {
+    OpenMode::Preview
+}
+
+pub fn preview_kind(file_name: &str) -> Option<PreviewKind> {
+    match extension(file_name)?.as_str() {
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "avif" => {
             Some(PreviewKind::Image)
         }

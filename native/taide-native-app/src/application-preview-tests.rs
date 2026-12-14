@@ -353,7 +353,12 @@ fn 실제_app_html과_오디오_미리보기는_준비되기_전에_로딩_표�
             sizes: vec![PANE_HALF, PANE_HALF],
         }
     });
+    let page = fixture.directory.join("alpha").join(PAGE_FILE);
     let application = fixture.application.as_mut().unwrap();
+    application.preview_state.open_with.set(
+        page.to_str().unwrap().to_owned(),
+        crate::open_with::Mode::Preview,
+    );
     let message = |key: &str| presentation::message(&application.locale, key, &[]);
     let loading = message("common.loading");
     let not_supported = message("preview.notSupported");
@@ -389,6 +394,10 @@ fn 실제_app_미리보기는_외부_수정과_삭제와_프로젝트_닫힘을_
     let image = root.join(IMAGE_FILE).to_str().unwrap().to_owned();
     let sheet = root.join(SHEET_FILE).to_str().unwrap().to_owned();
     let application = fixture.application.as_mut().unwrap();
+    application
+        .preview_state
+        .open_with
+        .set(sheet.clone(), crate::open_with::Mode::Preview);
     let texture = |application: &NativeApplication| {
         application
             .preview_state
@@ -685,6 +694,10 @@ fn 실제_app_html_미리보기는_외부_수정_뒤_결과를_무효화하고_�
     let root = fixture.directory.join("alpha");
     let page = root.join(PAGE_FILE).to_str().unwrap().to_owned();
     let application = fixture.application.as_mut().unwrap();
+    application
+        .preview_state
+        .open_with
+        .set(page.clone(), crate::open_with::Mode::Preview);
     let token = |application: &NativeApplication| {
         application
             .preview_state
