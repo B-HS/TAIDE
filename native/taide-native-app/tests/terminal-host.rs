@@ -3492,6 +3492,237 @@ async fn verify_terminal_menu_actions(keyboard: Option<eframe::egui::Key>) {
 }
 
 #[tokio::test]
+async fn terminal_menu는_제자리_우클릭의_놓기로_닫히지_않고_escape로_닫히며_항목은_아이콘_없이_같은_왼쪽에서_시작한다()
+ {
+    use eframe::egui::{self, Event, Rect, pos2, vec2};
+    use taide_model::{
+        ids::{PaneId, TabId},
+        layout::{PaneNode, Tab, TabKind},
+    };
+    use taide_native_app::{
+        host::HostCommand,
+        terminal_surface::{Request, Views},
+    };
+    const SCREEN: [f32; 2] = [640.0, 320.0];
+    const DISPLAY_SCALES: [f32; 2] = [1.0, 2.0];
+    const SUBPIXEL_OFFSETS: [f32; 5] = [0.0, 0.2, 0.4, 0.6, 0.8];
+    const EDGE_INSET: f32 = 8.0;
+    const KEPT_OPEN_FRAMES: usize = 3;
+    const MENU_LABELS: [&str; 7] = [
+        "terminal.copy",
+        "terminal.paste",
+        "terminal.selectAll",
+        "terminal.clear",
+        "tab.split",
+        "tab.newTerminal",
+        "terminal.kill",
+    ];
+    const MENU_ICON_SPAN: f32 = taide_native_ui::ui_menu::ICON_SIZE
+        + taide_native_ui::ui_menu::ITEM_GAP
+        + taide_native_ui::ui_menu::ITEM_PADDING.x;
+    const MENU_ROW_PADDING: f32 = taide_native_ui::ui_menu::ITEM_PADDING.y;
+    let fixture = Fixture::new();
+    let hub = Hub::new(fixture.services.clone(), limits()).unwrap();
+    let output = Output::default();
+    let id = hub
+        .spawn(
+            fixture.opts(),
+            HISTORY,
+            async { Vec::new() },
+            output.ports(),
+        )
+        .await
+        .unwrap();
+    output.wait_ready().await;
+    let pane = PaneId::new();
+    let tab = TabId::new();
+    let mut layout = taide_layout::service::default_layout();
+    layout.focused_pane = pane.clone();
+    layout.root = PaneNode::Leaf {
+        id: pane.clone(),
+        tabs: vec![Tab {
+            id: tab.clone(),
+            kind: TabKind::Terminal {
+                session_id: id.clone(),
+                cwd: None,
+            },
+            title: "terminal".into(),
+            pinned: false,
+            preview: false,
+            dirty: false,
+            view_state: None,
+        }],
+        active: Some(tab.clone()),
+    };
+    fixture
+        .services
+        .state
+        .layouts
+        .write()
+        .insert(fixture.project.clone(), layout);
+    let context = egui::Context::default();
+    let appearance = terminal_appearance();
+    let locale = taide_model::locale::ResolvedLocale {
+        id: "en".into(),
+        name: "English".into(),
+        messages: Default::default(),
+        warnings: Vec::new(),
+    };
+    let mut views = Views::default();
+    let mut commands = Vec::new();
+    let mut focus_once = true;
+    let menu_is_open = std::cell::Cell::new(false);
+    let mut frame = |events: Vec<Event>, views: &mut Views, commands: &mut Vec<HostCommand>| {
+        let mut raw = egui::RawInput {
+            events,
+            screen_rect: Some(Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(SCREEN[0], SCREEN[1]),
+            )),
+            ..Default::default()
+        };
+        views.raw_input(&context, &mut raw);
+        let mut rendered = context.run_ui(raw, |ui| {
+            let response = views
+                .show(
+                    ui,
+                    Request {
+                        pane: &pane,
+                        tab: &tab,
+                        session_id: &id,
+                        hub: &hub,
+                        services: &fixture.services,
+                        appearance: &appearance,
+                        locale: &locale,
+                        request_focus: focus_once,
+                        commands,
+                    },
+                )
+                .unwrap();
+            menu_is_open.set(response.context_menu_opened());
+            views
+                .finish_frame(&hub, &fixture.services, ui.ctx())
+                .unwrap();
+        });
+        focus_once = false;
+        rendered.textures_delta.clear();
+        rendered
+    };
+    frame(Vec::new(), &mut views, &mut commands);
+    let focused = context.memory(|memory| memory.focused()).unwrap();
+    let mut label_lefts = Vec::new();
+    let mut icons_before_labels = Vec::new();
+    let secondary = |position, pressed| Event::PointerButton {
+        pos: position,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let escape = Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut closed = Vec::new();
+    for scale in DISPLAY_SCALES {
+        context.set_zoom_factor(scale);
+        frame(Vec::new(), &mut views, &mut commands);
+        frame(Vec::new(), &mut views, &mut commands);
+        let terminal = context.read_response(focused).unwrap().rect;
+        for (place, base) in [
+            ("center", terminal.center()),
+            (
+                "near the top left",
+                terminal.min + vec2(EDGE_INSET, EDGE_INSET),
+            ),
+            (
+                "near the bottom right",
+                terminal.max - vec2(EDGE_INSET, EDGE_INSET),
+            ),
+        ] {
+            for offset in SUBPIXEL_OFFSETS {
+                let case = format!("{place}, scale {scale}, offset {offset}");
+                let position = base + vec2(offset, offset);
+                frame(
+                    vec![Event::PointerMoved(position), secondary(position, true)],
+                    &mut views,
+                    &mut commands,
+                );
+                assert!(menu_is_open.get(), "{case}: the menu did not open");
+                frame(vec![secondary(position, false)], &mut views, &mut commands);
+                let mut kept_frames = 0;
+                while kept_frames < KEPT_OPEN_FRAMES {
+                    let shown = frame(Vec::new(), &mut views, &mut commands);
+                    if !menu_is_open.get() {
+                        break;
+                    }
+                    if kept_frames == 0 && label_lefts.is_empty() {
+                        let rows = MENU_LABELS.map(|label| {
+                            shown
+                                .shapes
+                                .iter()
+                                .find_map(|shape| match &shape.shape {
+                                    egui::Shape::Text(text) if text.galley.job.text == label => {
+                                        Some(Rect::from_min_size(text.pos, text.galley.size()))
+                                    }
+                                    _ => None,
+                                })
+                                .unwrap_or_else(|| panic!("{case}: missing menu item {label}"))
+                        });
+                        label_lefts = rows.iter().map(|row| row.left()).collect();
+                        icons_before_labels = shown
+                            .shapes
+                            .iter()
+                            .filter_map(|shape| match &shape.shape {
+                                egui::Shape::Mesh(mesh) => Some(mesh.calc_bounds()),
+                                _ => None,
+                            })
+                            .filter(|bounds| {
+                                rows.iter().any(|row| {
+                                    Rect::from_x_y_ranges(
+                                        row.left() - MENU_ICON_SPAN..=row.left(),
+                                        row.y_range(),
+                                    )
+                                    .expand2(vec2(0.0, MENU_ROW_PADDING))
+                                    .contains_rect(*bounds)
+                                })
+                            })
+                            .collect();
+                    }
+                    kept_frames += 1;
+                }
+                if kept_frames < KEPT_OPEN_FRAMES {
+                    closed.push(format!("{case}: open {kept_frames} frames"));
+                }
+                frame(vec![escape.clone()], &mut views, &mut commands);
+                frame(Vec::new(), &mut views, &mut commands);
+                assert!(!menu_is_open.get(), "{case}: escape kept the menu");
+            }
+        }
+    }
+    hub.close(&id).await.unwrap();
+    views.cancel_inputs();
+    drop(hub);
+    fixture.finish().await;
+    assert!(
+        closed.is_empty(),
+        "the release of the opening right click closed the terminal menu:\n{}",
+        closed.join("\n")
+    );
+    assert_eq!(label_lefts.len(), MENU_LABELS.len());
+    assert!(
+        label_lefts.iter().all(|left| *left == label_lefts[0]),
+        "menu labels start at {label_lefts:?}"
+    );
+    assert!(
+        icons_before_labels.is_empty(),
+        "icons before the menu labels: {icons_before_labels:?}"
+    );
+}
+
+#[tokio::test]
 async fn mouse_surface는_actual_pty의_binary_ff와_live_sgr_전환을_보존하고_join한다() {
     use eframe::egui::{self, Event, Rect, pos2, vec2};
     use taide_native_app::terminal_surface::{Request, Views};

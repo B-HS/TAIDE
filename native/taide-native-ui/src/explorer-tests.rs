@@ -288,6 +288,126 @@ fn git_데코레이션은_이름_chevron_색과_배지와_디렉터리_점과_�
     );
 }
 
+const MENU_LABEL_TOLERANCE: f32 = 0.01;
+
+fn secondary_click(point: egui::Pos2) -> Vec<Event> {
+    [true, false]
+        .into_iter()
+        .map(|pressed| Event::PointerButton {
+            pos: point,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        })
+        .fold(vec![Event::PointerMoved(point)], |mut events, event| {
+            events.push(event);
+            events
+        })
+}
+
+#[test]
+fn 행과_빈_영역_우클릭_메뉴_항목은_아이콘_없이_항목_왼쪽_여백에서_글자를_시작한다() {
+    let appearance = appearance();
+    let project = ProjectId::new();
+    let mount = ShellSlotId::new();
+    let page = page(vec![
+        row("a.rs", TreeEntryKind::File, 0),
+        row("b.html", TreeEntryKind::File, 0),
+    ]);
+    let inputs = (&project, &mount);
+    let colors = (&appearance, None);
+    let context = egui::Context::default();
+    let mut explorer = Explorer::default();
+    let shown = draw(&context, &mut explorer, inputs, &page, colors, Vec::new());
+    let targets = [
+        ("row", shown.output.rows[&page.rows[1].path].rect.center()),
+        ("blank", shown.output.blank.as_ref().unwrap().rect.center()),
+    ];
+    for (place, point) in targets {
+        draw(
+            &context,
+            &mut explorer,
+            inputs,
+            &page,
+            colors,
+            secondary_click(point),
+        );
+        let menu = draw(&context, &mut explorer, inputs, &page, colors, Vec::new());
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(SCREEN_WIDTH, SCREEN_HEIGHT));
+        let shown = menu
+            .output
+            .menu
+            .iter()
+            .filter(|(_, item)| screen.contains_rect(item.rect))
+            .collect::<Vec<_>>();
+        assert!(
+            shown.len() > 1,
+            "{place}: the menu did not open at {point:?}: {:?}",
+            menu.output
+                .menu
+                .iter()
+                .map(|(key, item)| (*key, item.rect))
+                .collect::<Vec<_>>()
+        );
+        for (key, item) in shown {
+            let label_left = menu
+                .full
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if item.rect.contains(text.pos) => Some(text.pos.x),
+                    _ => None,
+                })
+                .fold(f32::INFINITY, f32::min);
+            assert!(
+                (label_left - (item.rect.left() + crate::ui_menu::ITEM_PADDING.x)).abs()
+                    <= MENU_LABEL_TOLERANCE,
+                "{place} {key}: the label starts at {label_left} in {:?}",
+                item.rect
+            );
+            let before_label =
+                Rect::from_x_y_ranges(item.rect.left()..=label_left, item.rect.y_range());
+            let icons = menu
+                .full
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Mesh(mesh) => Some(mesh.calc_bounds()),
+                    _ => None,
+                })
+                .filter(|bounds| {
+                    before_label
+                        .expand(MENU_LABEL_TOLERANCE)
+                        .contains_rect(*bounds)
+                })
+                .collect::<Vec<_>>();
+            assert!(
+                icons.is_empty(),
+                "{place} {key}: icons {icons:?} are painted before the label in {before_label:?}"
+            );
+        }
+        draw(
+            &context,
+            &mut explorer,
+            inputs,
+            &page,
+            colors,
+            vec![Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        let closed = draw(&context, &mut explorer, inputs, &page, colors, Vec::new());
+        assert!(
+            closed.output.menu.is_empty(),
+            "{place}: escape kept the menu"
+        );
+    }
+}
+
 fn click_events(point: egui::Pos2) -> Vec<Event> {
     [true, false]
         .into_iter()

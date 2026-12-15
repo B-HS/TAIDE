@@ -366,7 +366,15 @@ fn indented<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 fn small(ui: &mut Ui, text: impl Into<String>, color: Color32) -> egui::Response {
-    ui.add(egui::Label::new(RichText::new(text).size(TEXT_SIZE).color(color)).wrap())
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .size(TEXT_SIZE)
+                .line_height(Some(LINE_HEIGHT))
+                .color(color),
+        )
+        .wrap(),
+    )
 }
 
 impl Variant {
@@ -1001,10 +1009,12 @@ pub(super) fn performance(
                 .family(crate::font_families::medium(ui))
                 .color(appearance.foreground),
         );
-        egui::ScrollArea::horizontal()
-            .id_salt("performance-native")
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
+        crate::ui_scroll::show_default(
+            ui,
+            "performance-native",
+            crate::ui_scroll::Orientation::Horizontal,
+            egui::ScrollArea::horizontal().auto_shrink([false, true]),
+            |ui| {
                 ui.add(
                     egui::Label::new(
                         RichText::new(snapshot)
@@ -1014,7 +1024,8 @@ pub(super) fn performance(
                     )
                     .extend(),
                 );
-            });
+            },
+        );
     });
 }
 
@@ -2062,11 +2073,14 @@ fn vsix_dialog(
                     );
                     return;
                 }
-                egui::ScrollArea::vertical()
-                    .id_salt("vsix-candidates")
-                    .max_height(VSIX_LIST_HEIGHT)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
+                crate::ui_scroll::show_default(
+                    ui,
+                    "vsix-candidates",
+                    crate::ui_scroll::Orientation::Vertical,
+                    egui::ScrollArea::vertical()
+                        .max_height(VSIX_LIST_HEIGHT)
+                        .auto_shrink([false, true]),
+                    |ui| {
                         ui.spacing_mut().item_spacing.y = LIST_GAP;
                         for candidate in &candidates {
                             ui.push_id(candidate.key.as_str(), |ui| {
@@ -2129,7 +2143,8 @@ fn vsix_dialog(
                                 });
                             });
                         }
-                    });
+                    },
+                );
                 ui.allocate_ui_with_layout(
                     egui::vec2(ui.available_width(), XS_BUTTON_HEIGHT),
                     egui::Layout::right_to_left(Align::Center),

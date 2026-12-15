@@ -3948,6 +3948,146 @@ fn 글자_입력_행은_원본_text_field처럼_224x26_panel_input_칸이_행_�
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+const ORIGINAL_SCROLLBAR_SIZE: f32 = 10.0;
+const ORIGINAL_SCROLLBAR_THUMB_RADIUS: u8 = 5;
+const SCROLLBAR_THUMB: Color32 = Color32::from_rgb(41, 42, 43);
+const SUBPIXEL_TOLERANCE: f32 = 0.5;
+const LONG_COUNTER_NAME_LENGTH: usize = 400;
+const OVERFLOWING_VSIX_CANDIDATES: usize = 12;
+
+fn store_scrollbar_thumb(scene: &Scene) {
+    crate::ui_tokens::Tokens {
+        scrollbar_thumb: SCROLLBAR_THUMB,
+        ..crate::ui_tokens::Tokens::resolve(&scene.context)
+    }
+    .store(&scene.context);
+}
+
+fn scrollbar_thumbs(drawing: &egui::FullOutput) -> Vec<egui::epaint::RectShape> {
+    rect_shapes(drawing)
+        .into_iter()
+        .filter(|rect| rect.fill == SCROLLBAR_THUMB)
+        .collect()
+}
+
+#[test]
+fn performance_json이_넘치면_원본_pre_overflow_auto처럼_내용_바로_아래_10px_둥근_가로_막대를_그린다()
+ {
+    let mut scene = Scene::new();
+    store_scrollbar_thumb(&scene);
+    scene.is_perf_enabled = true;
+    let (output, _) = scene.frame(Vec::new());
+    let read = traces(&output, "settings.performanceRead")[0].rect;
+    scene.data().take_requests();
+    scene.frame(click(read.center()));
+    scene.frame(Vec::new());
+    let ticket = match scene.acts().as_slice() {
+        [Action::PerfRead { ticket }] => *ticket,
+        acts => panic!("one perf read: {acts:?}"),
+    };
+    let snapshot = taide_model::app::PerfSnapshot {
+        enabled: true,
+        entries: Vec::new(),
+        counters: vec![taide_model::app::PerfCounterEntry {
+            name: "x".repeat(LONG_COUNTER_NAME_LENGTH),
+            total: 3.0,
+        }],
+    };
+    scene.data().accept(
+        Reply::PerfRead {
+            ticket,
+            result: Ok(snapshot.clone()),
+        },
+        web_time::Instant::now(),
+    );
+    let (_, drawing) = scene.frame(Vec::new());
+    let json = crate::settings_sections_data::perf_json(&snapshot).unwrap();
+    let text = text_with_format(&drawing, &json)
+        .expect("native snapshot")
+        .0;
+    let thumbs = scrollbar_thumbs(&drawing);
+    let [thumb] = thumbs.as_slice() else {
+        panic!("one horizontal thumb in the first frame: {thumbs:?} under {text:?}");
+    };
+    assert!(
+        (thumb.rect.height() - ORIGINAL_SCROLLBAR_SIZE).abs() <= LAYOUT_TOLERANCE
+            && (thumb.rect.top() - text.bottom()).abs() <= SUBPIXEL_TOLERANCE
+            && (thumb.rect.left() - text.left()).abs() <= SUBPIXEL_TOLERANCE,
+        "the 10px bar sits right under the pre text: {thumb:?} {text:?}"
+    );
+    assert_eq!(
+        thumb.corner_radius,
+        egui::CornerRadius::same(ORIGINAL_SCROLLBAR_THUMB_RADIUS)
+    );
+}
+
+#[test]
+fn vsix_후보_목록이_넘치면_원본_ul_overflow_y_auto처럼_오른쪽_10px_둥근_막대가_행_폭을_줄인다() {
+    let mut scene = Scene::new();
+    store_scrollbar_thumb(&scene);
+    open_vsix(
+        &mut scene,
+        (0..OVERFLOWING_VSIX_CANDIDATES)
+            .map(|index| {
+                candidate(
+                    index,
+                    &format!("Theme {index}"),
+                    &format!("fixture-{index}"),
+                    false,
+                    0,
+                    None,
+                )
+            })
+            .collect(),
+        &[],
+    );
+    scene.frame(Vec::new());
+    scene.frame(Vec::new());
+    let (_, drawing) = scene.frame(Vec::new());
+    let heading = text_with_format(
+        &drawing,
+        &scene.text("settings.pluginImportVsixGrammarsSection"),
+    )
+    .expect("grammars heading")
+    .0;
+    let content = horizontal_rules(&drawing, scene.appearance.sections.separator)
+        .into_iter()
+        .filter(|rule| rule.bottom() <= heading.top() + LAYOUT_TOLERANCE)
+        .max_by(|left, right| left.top().total_cmp(&right.top()))
+        .expect("the grammars border-t spans the dialog content");
+    let thumbs = scrollbar_thumbs(&drawing);
+    let [thumb] = thumbs.as_slice() else {
+        panic!("one vertical thumb: {thumbs:?}");
+    };
+    assert!(
+        (thumb.rect.width() - ORIGINAL_SCROLLBAR_SIZE).abs() <= LAYOUT_TOLERANCE
+            && (thumb.rect.right() - content.right()).abs() <= LAYOUT_TOLERANCE,
+        "the 10px bar sits on the right edge of the list: {thumb:?} {content:?}"
+    );
+    assert_eq!(
+        thumb.corner_radius,
+        egui::CornerRadius::same(ORIGINAL_SCROLLBAR_THUMB_RADIUS)
+    );
+    let rows = rect_shapes(&drawing)
+        .into_iter()
+        .filter(|rect| {
+            rect.stroke.color == scene.appearance.border
+                && rect.corner_radius == egui::CornerRadius::same(VSIX_ROW_RADIUS)
+                && rect.rect.top() < thumb.rect.bottom()
+                && rect.rect.bottom() > thumb.rect.top()
+        })
+        .map(|rect| rect.rect)
+        .collect::<Vec<_>>();
+    assert!(
+        !rows.is_empty()
+            && rows.iter().all(|row| {
+                (row.right() - (content.right() - ORIGINAL_SCROLLBAR_SIZE)).abs()
+                    <= LAYOUT_TOLERANCE
+            }),
+        "each row ends where the bar starts: {rows:?} {content:?}"
+    );
+}
+
 #[test]
 fn vsix_대화상자의_테마와_문법_묶음_제목은_원본_h3_text_xs처럼_줄_16이고_내용은_gap_2_아래다() {
     let mut scene = Scene::new();
@@ -3996,6 +4136,22 @@ fn vsix_대화상자의_테마와_문법_묶음_제목은_원본_h3_text_xs처�
         ));
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 공용_small_글자는_원본_p_text_xs처럼_줄_16이다() {
+    let mut scene = Scene::new();
+    open_vsix(&mut scene, Vec::new(), &[]);
+    scene.frame(Vec::new());
+    scene.frame(Vec::new());
+    let (_, drawing) = scene.frame(Vec::new());
+    let empty = text_with_format(&drawing, &scene.text("settings.pluginImportVsixNoThemes"))
+        .expect("no themes text")
+        .0;
+    assert!(
+        (empty.height() - ORIGINAL_TEXT_XS_LINE_HEIGHT).abs() <= TEXT_TOLERANCE,
+        "no themes text {empty:?}, expected the {ORIGINAL_TEXT_XS_LINE_HEIGHT}px text-xs line"
+    );
 }
 
 fn icon_tints(drawing: &egui::FullOutput, texture: egui::TextureId) -> Vec<(Rect, Color32)> {

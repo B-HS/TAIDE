@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use crate::commands::ShellIntent;
 use crate::intents::git::Intent;
-use crate::lucide_icons::Lucide;
 use crate::ui_button::{Size, Spec, Variant};
 use crate::{ui_dialog, ui_menu};
 use egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -476,7 +475,7 @@ fn menu(ui: &Ui, view: &View<'_>, opened: Option<String>, intents: &mut Vec<Shel
     ui_menu::popup(popup, &tokens).show(|ui| {
         ui_menu::content(ui, |ui, entries| {
             let revert = view.text("git.revert");
-            let item = ui_menu::Item::new(&revert).icon(Lucide::RotateCcw);
+            let item = ui_menu::Item::new(&revert);
             if entries.item(ui, item).clicked() {
                 intents.push(ShellIntent::Git(Intent::Revert {
                     project: project.clone(),
@@ -484,7 +483,7 @@ fn menu(ui: &Ui, view: &View<'_>, opened: Option<String>, intents: &mut Vec<Shel
                 }));
             }
             let create = view.text("git.createTag");
-            let item = ui_menu::Item::new(&create).icon(Lucide::Tag);
+            let item = ui_menu::Item::new(&create);
             if entries.item(ui, item).clicked() {
                 intents.push(ShellIntent::Git(Intent::RequestCreateTag {
                     project: project.clone(),
@@ -496,7 +495,7 @@ fn menu(ui: &Ui, view: &View<'_>, opened: Option<String>, intents: &mut Vec<Shel
                 return;
             }
             let delete = view.text("git.deleteTag");
-            let trigger = ui_menu::Item::new(&delete).icon(Lucide::Tags);
+            let trigger = ui_menu::Item::new(&delete);
             entries.submenu(ui, trigger, |ui, entries| {
                 for tag in &tags {
                     let item = ui_menu::Item::new(&tag.name).destructive();

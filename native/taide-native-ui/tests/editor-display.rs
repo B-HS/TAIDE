@@ -143,6 +143,7 @@ struct Shown {
     shapes: Vec<ClippedShape>,
     geometry: EditorGeometry,
     focus_ids: Vec<egui::Id>,
+    cursor: egui::CursorIcon,
 }
 
 fn show(
@@ -243,6 +244,7 @@ fn show_problems(
     );
     output.textures_delta.clear();
     Shown {
+        cursor: output.platform_output.cursor_icon,
         shapes: output.shapes,
         geometry: geometry.unwrap(),
         focus_ids,
@@ -1310,6 +1312,7 @@ fn show_brackets_frame(
     );
     output.textures_delta.clear();
     Shown {
+        cursor: output.platform_output.cursor_icon,
         shapes: output.shapes,
         geometry: geometry.unwrap(),
         focus_ids: Vec::new(),
@@ -1614,6 +1617,7 @@ fn 괄호_일치_위젯_포커스는_본문_강조를_유지하면서_외부_입
         );
         output.textures_delta.clear();
         let shown = Shown {
+            cursor: output.platform_output.cursor_icon,
             shapes: output.shapes,
             geometry: matched.unwrap(),
             focus_ids: Vec::new(),
@@ -2588,6 +2592,53 @@ fn 진단_hover는_메시지와_source_code를_표시하고_본문_선택을_바
     );
 }
 
+#[test]
+fn 진단_hover_글자는_원본_monaco_hover처럼_선택되지만_커서는_화살표다() {
+    use taide_native_editor::diagnostics::Severity;
+    let (context, editor, mut store, view) = fixture("message target", false);
+    let presentation = diagnostic_options(&store, view, 0..7, Severity::Error);
+    let shown = show(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.0),
+    );
+    let pointer = shown.geometry.range_rects(0..7)[0].center();
+    let mut popup_point = None;
+    for time in [0.1, 0.7, 1.0] {
+        let mut frame = Frame::at(time);
+        if time == 0.1 {
+            frame.events.push(Event::PointerMoved(pointer));
+        }
+        let shown = show(&context, &editor, &mut store, view, &presentation, frame);
+        popup_point = shown.shapes.iter().find_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.job.text == "synthetic diagnostic" => {
+                Some(text.pos + text.galley.rect.center().to_vec2())
+            }
+            _ => None,
+        });
+    }
+    let mut frame = Frame::at(1.1);
+    frame.events.push(Event::PointerMoved(popup_point.unwrap()));
+    show(&context, &editor, &mut store, view, &presentation, frame);
+    let shown = show(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(1.2),
+    );
+    assert!(
+        text_shapes(&shown)
+            .iter()
+            .any(|text| text.contains("synthetic diagnostic"))
+    );
+    assert_eq!(shown.cursor, egui::CursorIcon::Default);
+}
+
 const OVERVIEW_ERROR: Color32 = Color32::from_rgb(177, 15, 107);
 const OVERVIEW_FIND: Color32 = Color32::from_rgb(107, 177, 15);
 const OVERVIEW_BRACKET: Color32 = Color32::from_rgb(15, 107, 177);
@@ -2953,6 +3004,100 @@ fn 문제_close_클릭_뒤_f8은_다시_메시지를_열고_늦은_클릭_처리
         vec![Command::Next, Command::Close, Command::NextInFiles]
     );
     assert!(provider.shown.is_some());
+}
+
+#[test]
+fn 문제_peek의_다음_이전_닫기_단추는_원본_action_item처럼_손가락이고_제목은_화살표다() {
+    const NEXT_GLYPH: &str = "\u{ea9a}";
+    const PREVIOUS_GLYPH: &str = "\u{eaa1}";
+    const CLOSE_GLYPH: &str = "\u{ea76}";
+    const TITLE_PROBE: f32 = 4.0;
+    let (context, editor, mut store, view) = fixture("abc def\nnext", false);
+    let presentation = problem_options();
+    let mut provider = ProblemProvider::new(&store, view);
+    show_problems(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        Frame::at(0.0),
+        Some(&mut provider),
+    );
+    let mut frame = Frame::at(0.1);
+    frame.events.push(problem_key(true, false));
+    let shown = show_problems(
+        &context,
+        &editor,
+        &mut store,
+        view,
+        &presentation,
+        frame,
+        Some(&mut provider),
+    );
+    let center = |text: &str| {
+        shown
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(shape) if shape.galley.job.text == text => {
+                    Some(shape.pos + shape.galley.rect.center().to_vec2())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{text:?} was not painted"))
+    };
+    let title = shown
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(shape) if shape.galley.job.text.contains(" of ") => {
+                Some(shape.pos + shape.galley.rect.left_center().to_vec2() + vec2(TITLE_PROBE, 0.0))
+            }
+            _ => None,
+        })
+        .expect("problem title");
+    let mut failures = Vec::new();
+    for (index, (name, position, expected)) in [
+        ("next", center(NEXT_GLYPH), egui::CursorIcon::PointingHand),
+        (
+            "previous",
+            center(PREVIOUS_GLYPH),
+            egui::CursorIcon::PointingHand,
+        ),
+        ("close", center(CLOSE_GLYPH), egui::CursorIcon::PointingHand),
+        ("title", title, egui::CursorIcon::Default),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let time = 0.2 + index as f64 * 0.2;
+        let mut frame = Frame::at(time);
+        frame.events.push(Event::PointerMoved(position));
+        show_problems(
+            &context,
+            &editor,
+            &mut store,
+            view,
+            &presentation,
+            frame,
+            Some(&mut provider),
+        );
+        let cursor = show_problems(
+            &context,
+            &editor,
+            &mut store,
+            view,
+            &presentation,
+            Frame::at(time + 0.1),
+            Some(&mut provider),
+        )
+        .cursor;
+        if cursor != expected {
+            failures.push(format!("{name}: {cursor:?}, expected {expected:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]

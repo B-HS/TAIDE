@@ -346,6 +346,8 @@ pub struct Toasts<A = NoAction> {
     bounds: Vec<Rect>,
     hit_targets: Vec<HitTarget>,
     swipe_owner: Option<SwipeOwner>,
+    close_press: Option<u64>,
+    close_click: Option<u64>,
     pointer_frame: Option<u64>,
     is_reduced_motion: bool,
     position: Option<Position>,
@@ -416,6 +418,8 @@ impl<A: Clone> Toasts<A> {
             bounds: Vec::new(),
             hit_targets: Vec::new(),
             swipe_owner: None,
+            close_press: None,
+            close_click: None,
             pointer_frame: None,
             is_reduced_motion: false,
             position: None,
@@ -1018,6 +1022,7 @@ impl<A: Clone> Toasts<A> {
             .copied()
             .reduce(Rect::union)
             .expect("native toast list has visible entries");
+        let close_click = self.close_click;
         let area = egui::Area::new(Id::new("native-notification-area")).order(egui::Order::Tooltip);
         context.move_to_top(area.layer());
         area.fixed_pos(bounds.min)
@@ -1215,9 +1220,12 @@ impl<A: Clone> Toasts<A> {
                     let is_close_hovered = close.hovered()
                         && context.input(|input| {
                             input.pointer.hover_pos().is_some_and(|pointer| {
-                                transformed_rect(transform, close_rect).contains(pointer)
+                                is_on_close_button(transformed_rect(transform, close_rect), pointer)
                             })
                         });
+                    if is_close_hovered {
+                        context.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
                     let targets = if is_close_hovered {
                         match theme {
                             ThemeType::Light => LIGHT_CLOSE_HOVER,
@@ -1282,7 +1290,10 @@ impl<A: Clone> Toasts<A> {
                             },
                         )
                     });
-                    if close.clicked() {
+                    if close.clicked()
+                        && (!close.clicked_by(egui::PointerButton::Primary)
+                            || close_click == Some(toast.id))
+                    {
                         dismissed.push(toast.id);
                     }
                     if let (Some(label), Some(action)) = (&action_label, &toast.action)
@@ -1395,6 +1406,8 @@ impl<A: Clone> Toasts<A> {
             {
                 motion.return_from_swipe([owner.capture.amount.x, owner.capture.amount.y], now);
             }
+            self.close_press = None;
+            self.close_click = None;
             return;
         }
         let frame = context.cumulative_frame_nr();
@@ -1402,6 +1415,7 @@ impl<A: Clone> Toasts<A> {
             return;
         }
         self.pointer_frame = Some(frame);
+        self.close_click = None;
         if self.swipe_owner.as_ref().is_some_and(|owner| {
             !self
                 .entries
@@ -1411,6 +1425,27 @@ impl<A: Clone> Toasts<A> {
             self.swipe_owner = None;
         }
         for event in context.input(|input| input.raw.events.clone()) {
+            if let egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                ..
+            } = &event
+            {
+                let target = self
+                    .hit_targets
+                    .iter()
+                    .find(|target| is_on_close_button(target.close, *pos))
+                    .map(|target| target.toast);
+                if *pressed {
+                    self.close_press = target;
+                } else {
+                    self.close_click = self
+                        .close_press
+                        .take()
+                        .filter(|toast| target == Some(*toast));
+                }
+            }
             match event {
                 egui::Event::PointerButton {
                     pos,
@@ -1421,11 +1456,9 @@ impl<A: Clone> Toasts<A> {
                     && pos.is_finite()
                     && self.swipe_owner.is_none() =>
                 {
-                    if let Some(target) = self
-                        .hit_targets
-                        .iter()
-                        .find(|target| target.card.contains(pos) || target.close.contains(pos))
-                        && !target.close.contains(pos)
+                    if let Some(target) = self.hit_targets.iter().find(|target| {
+                        target.card.contains(pos) || is_on_close_button(target.close, pos)
+                    }) && !is_on_close_button(target.close, pos)
                         && !target.action.is_some_and(|action| action.contains(pos))
                         && self
                             .entries
@@ -1486,6 +1519,10 @@ impl<A: Clone> Toasts<A> {
             }
         }
     }
+}
+
+fn is_on_close_button(close: Rect, position: egui::Pos2) -> bool {
+    close.center().distance(position) <= close.width() * 0.5
 }
 
 fn transformed_rect(transform: egui::emath::TSTransform, rect: Rect) -> Rect {
@@ -2915,6 +2952,136 @@ mod tests {
             .collect::<Vec<_>>();
         if !lines.is_empty() {
             failures.push(format!("hand-drawn close lines {lines:?}"));
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    fn native_toast_닫기_hover와_누름은_원본_sonner의_border_radius_50퍼센트처럼_둥근_버튼_안만이고_모서리는_카드로_간다()
+     {
+        const CORNER_INSET: f32 = 1.0;
+        let context = egui::Context::default();
+        let now = Instant::now();
+        let mut toasts = Toasts::new().unwrap();
+        toasts.warning("close hit synthetic".into(), now);
+        frame(&mut toasts, &context, now, Vec::new());
+        let settled = now + Duration::from_millis(400);
+        frame(&mut toasts, &context, settled, Vec::new());
+        frame(&mut toasts, &context, settled, Vec::new());
+        let close = toasts.hit_targets[0].close;
+        let card = toasts.hit_targets[0].card;
+        let corner = close.max - egui::Vec2::splat(CORNER_INSET);
+        assert!(card.contains(corner) && close.contains(corner));
+        assert!(corner.distance(close.center()) > CLOSE_SIZE * 0.5);
+        let circle = |output: &egui::FullOutput| {
+            output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Circle(circle) if circle.radius == CLOSE_SIZE * 0.5 => {
+                    Some((circle.fill, circle.stroke.color))
+                }
+                _ => None,
+            })
+        };
+        let (background, border, _) = colors(ThemeType::Dark, Kind::Warning);
+        let hovered =
+            DARK_CLOSE_HOVER.map(|[red, green, blue]| Color32::from_rgb(red, green, blue));
+        let mut failures = Vec::new();
+        let corner_at = settled + Duration::from_secs(1);
+        frame(
+            &mut toasts,
+            &context,
+            corner_at,
+            vec![egui::Event::PointerMoved(corner)],
+        );
+        let output = frame(
+            &mut toasts,
+            &context,
+            corner_at + Duration::from_millis(300),
+            Vec::new(),
+        );
+        if circle(&output) != Some((background, border))
+            || output.platform_output.cursor_icon == egui::CursorIcon::PointingHand
+        {
+            failures.push(format!(
+                "corner {corner:?} outside the round button hovers it: colors {:?}, cursor {:?}",
+                circle(&output),
+                output.platform_output.cursor_icon
+            ));
+        }
+        let pressed_at = corner_at + Duration::from_millis(400);
+        frame(
+            &mut toasts,
+            &context,
+            pressed_at,
+            vec![egui::Event::PointerButton {
+                pos: corner,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            }],
+        );
+        if toasts.swipe_owner.is_none() {
+            failures.push(format!(
+                "pressing the corner {corner:?} did not start the card swipe"
+            ));
+        }
+        frame(
+            &mut toasts,
+            &context,
+            pressed_at,
+            vec![egui::Event::PointerButton {
+                pos: corner,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
+        );
+        if toasts
+            .entries
+            .first()
+            .is_none_or(|toast| toast.dismissed_at.is_some())
+        {
+            failures.push(format!(
+                "clicking the corner {corner:?} dismissed the toast"
+            ));
+        }
+        let center_at = pressed_at + Duration::from_secs(1);
+        frame(
+            &mut toasts,
+            &context,
+            center_at,
+            vec![egui::Event::PointerMoved(close.center())],
+        );
+        let output = frame(
+            &mut toasts,
+            &context,
+            center_at + Duration::from_millis(300),
+            Vec::new(),
+        );
+        if circle(&output) != Some((hovered[0], hovered[1]))
+            || output.platform_output.cursor_icon != egui::CursorIcon::PointingHand
+        {
+            failures.push(format!(
+                "round button center hover: colors {:?}, cursor {:?}, expected {hovered:?} and the pointer",
+                circle(&output),
+                output.platform_output.cursor_icon
+            ));
+        }
+        let clicked_at = center_at + Duration::from_millis(400);
+        for pressed in [true, false] {
+            frame(
+                &mut toasts,
+                &context,
+                clicked_at,
+                vec![egui::Event::PointerButton {
+                    pos: close.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                }],
+            );
+        }
+        if toasts.entries.first().and_then(|toast| toast.dismissed_at) != Some(clicked_at) {
+            failures.push("clicking the round button center did not dismiss the toast".into());
         }
         assert!(failures.is_empty(), "{failures:#?}");
     }

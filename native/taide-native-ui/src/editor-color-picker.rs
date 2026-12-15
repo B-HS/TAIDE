@@ -295,28 +295,39 @@ pub fn show(
                 model.select_next_presentation();
                 output.flushed = true;
             }
-            picked_response.on_hover_text(TOGGLE_TOOLTIP);
+            picked_response
+                .on_hover_text(TOGGLE_TOOLTIP)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
             let original_response = ui.interact(original, id.with(ORIGINAL_PART), Sense::click());
             labeled(&original_response, ORIGINAL_LABEL);
             if original_response.clicked() {
                 changed |= model.restore_original();
                 output.flushed = true;
             }
+            original_response.on_hover_cursor(egui::CursorIcon::PointingHand);
             if standalone {
                 let close_response = ui.interact(close, id.with(CLOSE_PART), Sense::click());
                 labeled(&close_response, CLOSE_LABEL);
                 output.closed |= close_response.clicked();
+                close_response.on_hover_cursor(egui::CursorIcon::PointingHand);
                 let insert_response = ui.interact(insert, id.with(INSERT_PART), Sense::click());
                 labeled(&insert_response, insert_label);
                 output.inserted |= insert_response.clicked();
+                insert_response.on_hover_cursor(egui::CursorIcon::PointingHand);
             }
-            for (rect, part, label) in [
-                (saturation, SATURATION_PART, SATURATION_LABEL),
-                (opacity, OPACITY_PART, OPACITY_LABEL),
-                (hue, HUE_PART, HUE_LABEL),
+            for (rect, part, label, cursor) in [
+                (
+                    saturation,
+                    SATURATION_PART,
+                    SATURATION_LABEL,
+                    egui::CursorIcon::Default,
+                ),
+                (opacity, OPACITY_PART, OPACITY_LABEL, egui::CursorIcon::Grab),
+                (hue, HUE_PART, HUE_LABEL, egui::CursorIcon::Grab),
             ] {
                 let response = ui.interact(rect, id.with(part), Sense::click_and_drag());
                 labeled(&response, label);
+                response.on_hover_cursor(cursor);
             }
             let events = ui.input(|input| input.events.clone());
             let sample = |part: Part, position: Pos2, model: &mut Model| match part {
@@ -371,6 +382,9 @@ pub fn show(
                     Event::PointerGone => state.drag = None,
                     _ => {}
                 }
+            }
+            if matches!(state.drag, Some(Part::Opacity | Part::Hue)) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             }
             if standalone {
                 let focus = focus_id(id);
@@ -506,4 +520,171 @@ pub fn show(
         });
     output.rect = area.inner;
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: f32 = 800.0;
+    const PICKER_POSITION: Pos2 = pos2(10.0, 10.0);
+    const OUTSIDE: Pos2 = pos2(700.0, 700.0);
+
+    fn draw(
+        context: &Context,
+        kind: Kind,
+        model: &mut Model,
+        state: &mut State,
+        events: Vec<Event>,
+    ) -> egui::CursorIcon {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(SCREEN, SCREEN))),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                show(
+                    ui.ctx(),
+                    Anchor {
+                        id: Id::new("picker-cursor"),
+                        position: PICKER_POSITION,
+                    },
+                    kind,
+                    Colors {
+                        background: Color32::BLACK,
+                        foreground: Color32::WHITE,
+                        border: Color32::GRAY,
+                        button_background: Color32::BLUE,
+                        button_foreground: Color32::WHITE,
+                    },
+                    model,
+                    state,
+                    &|_| Vec::new(),
+                );
+            },
+        );
+        output.textures_delta.clear();
+        output.platform_output.cursor_icon
+    }
+
+    #[test]
+    fn 색_선택기의_머리_상자와_단추는_손가락이고_띠는_grab_끄는_동안_밖에서도_grabbing이며_채도_상자는_화살표다()
+     {
+        let mut failures = Vec::new();
+        for (kind, parts) in [
+            (
+                Kind::Hover,
+                [
+                    (PICKED_PART, egui::CursorIcon::PointingHand),
+                    (ORIGINAL_PART, egui::CursorIcon::PointingHand),
+                    (SATURATION_PART, egui::CursorIcon::Default),
+                    (OPACITY_PART, egui::CursorIcon::Grab),
+                    (HUE_PART, egui::CursorIcon::Grab),
+                ]
+                .as_slice(),
+            ),
+            (
+                Kind::Standalone {
+                    found_in_editor: true,
+                },
+                [
+                    (CLOSE_PART, egui::CursorIcon::PointingHand),
+                    (INSERT_PART, egui::CursorIcon::PointingHand),
+                ]
+                .as_slice(),
+            ),
+        ] {
+            let context = Context::default();
+            let mut model = Model::new(
+                PickerColor::from_rgba(Rgba {
+                    r: 255,
+                    g: 0,
+                    b: 0,
+                    a: 1.0,
+                }),
+                Vec::new(),
+                "#ff0000",
+            );
+            let mut state = State::default();
+            draw(&context, kind, &mut model, &mut state, Vec::new());
+            for (part, expected) in parts {
+                let center = context
+                    .read_response(Id::new("picker-cursor").with(*part))
+                    .unwrap_or_else(|| panic!("{part} was not shown"))
+                    .rect
+                    .center();
+                draw(
+                    &context,
+                    kind,
+                    &mut model,
+                    &mut state,
+                    vec![Event::PointerMoved(center)],
+                );
+                let cursor = draw(&context, kind, &mut model, &mut state, Vec::new());
+                if cursor != *expected {
+                    failures.push(format!(
+                        "{kind:?} {part}: {cursor:?}, expected {expected:?}"
+                    ));
+                }
+            }
+        }
+        let context = Context::default();
+        let mut model = Model::new(
+            PickerColor::from_rgba(Rgba {
+                r: 0,
+                g: 0,
+                b: 255,
+                a: 1.0,
+            }),
+            Vec::new(),
+            "#0000ff",
+        );
+        let mut state = State::default();
+        draw(&context, Kind::Hover, &mut model, &mut state, Vec::new());
+        let hue = context
+            .read_response(Id::new("picker-cursor").with(HUE_PART))
+            .unwrap()
+            .rect
+            .center();
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(
+            &context,
+            Kind::Hover,
+            &mut model,
+            &mut state,
+            vec![Event::PointerMoved(hue), button(hue, true)],
+        );
+        let dragging = draw(
+            &context,
+            Kind::Hover,
+            &mut model,
+            &mut state,
+            vec![Event::PointerMoved(OUTSIDE)],
+        );
+        if dragging != egui::CursorIcon::Grabbing {
+            failures.push(format!(
+                "dragging the hue strip outside the picker: {dragging:?}"
+            ));
+        }
+        draw(
+            &context,
+            Kind::Hover,
+            &mut model,
+            &mut state,
+            vec![button(OUTSIDE, false)],
+        );
+        let released = draw(&context, Kind::Hover, &mut model, &mut state, Vec::new());
+        if released != egui::CursorIcon::Default {
+            failures.push(format!(
+                "after releasing the hue strip outside: {released:?}"
+            ));
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
 }

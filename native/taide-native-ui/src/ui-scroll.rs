@@ -3,7 +3,8 @@ use std::hash::Hash;
 use std::ops::Range;
 
 use egui::scroll_area::{ScrollAreaOutput, ScrollBarVisibility};
-use egui::{Rect, ScrollArea, Sense, Ui, pos2};
+use egui::style::{ScrollFadeStyle, ScrollStyle};
+use egui::{CornerRadius, Rect, ScrollArea, Sense, Style, Ui, Vec2, pos2};
 
 use crate::ui_tokens::Tokens;
 
@@ -13,11 +14,23 @@ use metrics::{
 
 /// `w-2.5` / `h-2.5` of `overlay-scrollbar.tsx`.
 pub const TRACK_SIZE: f32 = 10.0;
+/// `::-webkit-scrollbar { width: 10px; height: 10px }` of `global.css`.
+pub const DEFAULT_BAR_SIZE: f32 = 10.0;
+const DEFAULT_THUMB_RADIUS: u8 = 5;
+const DEFAULT_BARS_KEY: &str = "ui-default-scrollbar";
+const DEFAULT_BARS_DISCARD_REASON: &str = "a default scrollbar appeared or left";
+const BAR_ANIMATION_SALTS: [&str; 2] = ["h", "v"];
 const VISIBILITY_TRANSITION_SECONDS: f32 = 0.2;
 const STATE_KEY: &str = "ui-overlay-scrollbar";
 const VERTICAL: usize = 1;
 const HORIZONTAL: usize = 0;
 const HALF: f32 = 0.5;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct DefaultBars {
+    area: Option<egui::Id>,
+    is_overflowing: [bool; 2],
+}
 
 /// The pure geometry of `scrollbar-metrics.ts` and the constants of `constants/scrollbar.ts`.
 pub mod metrics {
@@ -285,6 +298,98 @@ pub fn show_rows<R>(
     show_area(ui, id_salt, tracks.into(), area, |area, ui| {
         area.show_rows(ui, row_height, total_rows, add_contents)
     })
+}
+
+/// An `overflow-*-auto` element without `scrollbar-hidden`: `area` scrolling along
+/// `orientation` with the `::-webkit-scrollbar` bars of `global.css`. A bar shows only while its
+/// axis overflows, from the frame the overflow starts, and then takes [`DEFAULT_BAR_SIZE`] from
+/// the viewport: a round `scrollbar.thumb` thumb, `scrollbar.thumbHover` while hovered or
+/// dragged, on a `scrollbar.track` track, with a `scrollbar.track` corner where two bars meet.
+pub fn show_default<R>(
+    ui: &mut Ui,
+    id_salt: impl Hash + Debug + Copy,
+    orientation: Orientation,
+    area: ScrollArea,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> ScrollAreaOutput<R> {
+    let context = ui.ctx().clone();
+    let key = ui.make_persistent_id(id_salt).with(DEFAULT_BARS_KEY);
+    let shown = context
+        .data(|data| data.get_temp::<DefaultBars>(key))
+        .unwrap_or_default();
+    if let Some(id) = shown.area {
+        for axis in [HORIZONTAL, VERTICAL] {
+            context.animate_bool_with_time(
+                id.with(BAR_ANIMATION_SALTS[axis]),
+                shown.is_overflowing[axis],
+                0.0,
+            );
+        }
+    }
+    let tokens = Tokens::resolve(&context);
+    let style = ui.style().clone();
+    default_bar_style(ui.style_mut(), &tokens);
+    let enabled: [bool; 2] = std::array::from_fn(|axis| orientation.axes().contains(&axis));
+    let output = area
+        .id_salt(id_salt)
+        .scroll(enabled)
+        .scroll_bar_visibility(ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            ui.set_style(style.clone());
+            add_contents(ui)
+        });
+    ui.set_style(style);
+    let is_overflowing = std::array::from_fn(|axis| {
+        enabled[axis] && output.inner_rect.size()[axis].ceil() < output.content_size[axis]
+    });
+    if shown.is_overflowing.iter().all(|is_shown| *is_shown) {
+        ui.painter().rect_filled(
+            Rect::from_min_size(
+                output.inner_rect.right_bottom(),
+                Vec2::splat(DEFAULT_BAR_SIZE),
+            ),
+            0.0,
+            tokens.scrollbar_track,
+        );
+    }
+    if is_overflowing != shown.is_overflowing {
+        context.request_discard(DEFAULT_BARS_DISCARD_REASON);
+    }
+    context.data_mut(|data| {
+        data.insert_temp(
+            key,
+            DefaultBars {
+                area: Some(output.id),
+                is_overflowing,
+            },
+        )
+    });
+    output
+}
+
+fn default_bar_style(style: &mut Style, tokens: &Tokens) {
+    style.spacing.scroll = ScrollStyle {
+        floating: false,
+        foreground_color: false,
+        bar_width: DEFAULT_BAR_SIZE,
+        bar_inner_margin: 0.0,
+        bar_outer_margin: 0.0,
+        fade: ScrollFadeStyle {
+            strength: 0.0,
+            ..style.spacing.scroll.fade
+        },
+        ..style.spacing.scroll
+    };
+    style.visuals.extreme_bg_color = tokens.scrollbar_track;
+    let widgets = &mut style.visuals.widgets;
+    for (visuals, fill) in [
+        (&mut widgets.inactive, tokens.scrollbar_thumb),
+        (&mut widgets.hovered, tokens.scrollbar_thumb_hover),
+        (&mut widgets.active, tokens.scrollbar_thumb_hover),
+    ] {
+        visuals.bg_fill = fill;
+        visuals.corner_radius = CornerRadius::same(DEFAULT_THUMB_RADIUS);
+    }
 }
 
 fn show_area<R>(

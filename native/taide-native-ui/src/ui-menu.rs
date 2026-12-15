@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use egui::containers::menu::{MenuState, SubMenu, menu_style};
 use egui::{
-    Color32, Event, FontId, Frame, Galley, Id, InnerResponse, Key, Popup, Rect, Response, Sense,
-    Shadow, Stroke, Style, Ui, UiBuilder, Vec2, Widget, WidgetInfo, WidgetType, accesskit, pos2,
-    vec2,
+    Color32, Event, FontId, Frame, Galley, Id, InnerResponse, Key, PointerButton, Popup,
+    PopupCloseBehavior, Rect, Response, Sense, Shadow, Stroke, Style, Ui, UiBuilder, Vec2, Widget,
+    WidgetInfo, WidgetType, accesskit, pos2, vec2,
 };
 use std::sync::Arc;
 
@@ -91,6 +91,38 @@ pub fn context_menu<R>(
     popup(Popup::context_menu(response), &tokens).show(|ui| content(ui, add))
 }
 
+/// The secondary press that opened a context menu on press, like the original `contextmenu`
+/// event, until that press is released: its release is not a click outside the menu, wherever
+/// the menu placed itself around the pointer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OpeningPress {
+    is_release_pending: bool,
+}
+
+impl OpeningPress {
+    pub fn pressed() -> Self {
+        Self {
+            is_release_pending: true,
+        }
+    }
+
+    /// Closes on a click outside the menu, except the release of the opening press.
+    pub fn close_behavior(self) -> PopupCloseBehavior {
+        if self.is_release_pending {
+            PopupCloseBehavior::IgnoreClicks
+        } else {
+            PopupCloseBehavior::CloseOnClickOutside
+        }
+    }
+
+    /// Ends the pass the menu was shown in: the opening press is over once the secondary button
+    /// is up.
+    pub fn finish_pass(&mut self, context: &egui::Context) {
+        self.is_release_pending &=
+            context.input(|input| input.pointer.button_down(PointerButton::Secondary));
+    }
+}
+
 /// A trigger's dropdown (`Popup::menu`) with the shared menu chrome, the `DropdownMenuContent`
 /// `sideOffset` and keyboard behavior.
 pub fn dropdown<R>(
@@ -112,7 +144,6 @@ pub enum Variant {
 #[derive(Clone, Copy)]
 pub struct Item<'a> {
     label: &'a str,
-    icon: Option<Lucide>,
     shortcut: Option<&'a str>,
     variant: Variant,
     inset: bool,
@@ -125,7 +156,6 @@ impl<'a> Item<'a> {
     pub fn new(label: &'a str) -> Self {
         Self {
             label,
-            icon: None,
             shortcut: None,
             variant: Variant::Default,
             inset: false,
@@ -133,17 +163,6 @@ impl<'a> Item<'a> {
             is_open: false,
             is_trigger: false,
         }
-    }
-
-    pub fn icon(self, icon: Lucide) -> Self {
-        Self {
-            icon: Some(icon),
-            ..self
-        }
-    }
-
-    pub fn icon_if(self, icon: Option<Lucide>) -> Self {
-        Self { icon, ..self }
     }
 
     pub fn shortcut(self, shortcut: &'a str) -> Self {
@@ -205,16 +224,12 @@ impl Item<'_> {
         );
         let shortcut = self.shortcut.map(|text| shortcut_galley(ui, text));
         let left = if self.inset { INSET } else { ITEM_PADDING.x };
-        let icon_width = self.icon.map_or(0.0, |_| ICON_SIZE + ITEM_GAP);
         let trailing = match (&shortcut, self.is_trigger) {
             (Some(galley), _) => ITEM_GAP + galley.size().x,
             (None, true) => ITEM_GAP + ICON_SIZE,
             (None, false) => 0.0,
         };
-        let desired = vec2(
-            left + icon_width + label.size().x + trailing + ITEM_PADDING.x,
-            HEIGHT,
-        );
+        let desired = vec2(left + label.size().x + trailing + ITEM_PADDING.x, HEIGHT);
         Layout {
             label,
             shortcut,
@@ -270,14 +285,13 @@ fn paint_layout(ui: &Ui, rect: Rect, response: &Response, item: &Item<'_>, layou
         };
         ui.painter().rect_filled(rect, RADIUS_SM, fill);
     }
-    let (text, icon) = if is_destructive {
-        (tokens.destructive, tokens.destructive)
+    let text = if is_destructive {
+        tokens.destructive
     } else {
-        (tokens.foreground, tokens.muted_foreground)
+        tokens.foreground
     };
-    let (text, icon, muted) = (
+    let (text, muted) = (
         text.gamma_multiply(fade),
-        icon.gamma_multiply(fade),
         tokens.muted_foreground.gamma_multiply(fade),
     );
     let Layout {
@@ -288,20 +302,11 @@ fn paint_layout(ui: &Ui, rect: Rect, response: &Response, item: &Item<'_>, layou
     } = layout;
     {
         let painter = ui.painter();
-        let mut x = rect.left() + left;
-        if let Some(lucide) = item.icon {
-            lucide_icons::paint(
-                painter,
-                Rect::from_min_size(
-                    pos2(x, rect.center().y - ICON_SIZE / 2.0),
-                    Vec2::splat(ICON_SIZE),
-                ),
-                lucide,
-                icon,
-            );
-            x += ICON_SIZE + ITEM_GAP;
-        }
-        painter.galley(pos2(x, rect.center().y - label.size().y / 2.0), label, text);
+        painter.galley(
+            pos2(rect.left() + left, rect.center().y - label.size().y / 2.0),
+            label,
+            text,
+        );
         let right = rect.right() - ITEM_PADDING.x;
         if let Some(galley) = shortcut {
             painter.galley(

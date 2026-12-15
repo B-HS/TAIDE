@@ -145,7 +145,7 @@ lane `fix-desktop-10`, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix
 | Shell·oMLX 글자 칸의 개별 단언(리뷰 반영에서 해소) | 두 칸의 26px 칸 | UI `글자_입력_행은_원본_text_field처럼_224x26_…`가 Rulers·Shell·oMLX base URL 세 칸을 단언(10절) | 없음 | — |
 | 연필·제거 버튼 14px의 수정 전 실패 | `.small()` 없는 코드에서 새 단언 실행 | 단언을 수정과 함께 씀, 되돌림 금지 | 낮음(벤더 315-318과 1차 수정 뒤 실패로 확인) | — |
 | 토스트 닫기 래스터 픽셀 | 배율 2에서 둥근 끝 | 하네스는 텍스처 자리·크기·색만 봄 | 낮음 | 배치 31 실기 |
-| Welcome 등 기본 스크롤 막대 폭(2.5절) | 내용이 넘치는 낮은 창 | 공용 규칙 결정 필요(deferred) | 넘칠 때 내용 가운데가 5px 다름, 막대 색·모양 다름 | 스크롤 막대 공용 규칙을 정할 때 |
+| Welcome 등 기본 스크롤 막대 폭(2.5절) | 내용이 넘치는 낮은 창 | 공용 규칙 결정 필요(deferred) | 넘칠 때 내용 가운데가 5px 다름, 막대 색·모양 다름 | 스크롤 막대 공용 규칙을 정할 때. 갱신(2026-12-15 fix-desktop-12 scrollbar): 공용 `ui_scroll::show_default` 로 여섯 곳(native 다섯 곳)에 적용, 검사 추가. 같은 막대가 나오는 곳이 더 있어(코드 블록·시트 탭 줄·breadcrumbs·textarea) 그 QA 7절에 남김 |
 
 ## 9. 담당 파일 밖 변경
 
@@ -197,5 +197,5 @@ lane `fix-desktop-10`, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix
 
 ### 10.4 남은 것
 
-- 같은 VSIX 대화상자의 `small` 글자(빈 테마 문구 `p text-xs`, 문법 성공·오류 문구 `p text-xs`)는 egui 기본 줄 높이(14)라 원본 16보다 2px 낮습니다. `small`은 `settings-sections-view.rs` 여러 section이 함께 쓰는 함수라 바꾸면 이번 리뷰 항목 밖의 여러 화면 배치가 움직입니다. 후보로 남깁니다(필요해지는 시점: 설정 section 글자 줄 높이를 함께 맞출 때).
+- 같은 VSIX 대화상자의 `small` 글자(빈 테마 문구 `p text-xs`, 문법 성공·오류 문구 `p text-xs`)는 egui 기본 줄 높이(14)라 원본 16보다 2px 낮습니다. `small`은 `settings-sections-view.rs` 여러 section이 함께 쓰는 함수라 바꾸면 이번 리뷰 항목 밖의 여러 화면 배치가 움직입니다. 후보로 남깁니다(필요해지는 시점: 설정 section 글자 줄 높이를 함께 맞출 때). 갱신(2026-12-15 fix-desktop-12 cursor): `small`의 모든 호출이 원본 `text-xs`(16)임을 대조한 뒤 줄 높이 16으로 고쳤고, 6절의 토스트 닫기 사각형 판정도 둥근 단추 안으로 고쳤습니다. `2026-12-15-native-lane-fix-desktop-12-cursor.md` 2.4·2.5절.
 - 사용자 실기 항목 추가: 설정 → Plugins → VSIX 가져오기 대화상자에서 "Themes"·"Grammars" 제목 아래 내용이 원본처럼 8px 아래에서 시작하는지(2px 차이라 창 캡처 대조).

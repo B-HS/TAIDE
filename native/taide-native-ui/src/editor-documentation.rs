@@ -987,6 +987,7 @@ fn popup(
                     };
                 });
             ui.interact(ui.min_rect(), id, egui::Sense::focusable_noninteractive());
+            markup::keep_default_cursor(ui, ui.min_rect());
             ui.memory_mut(|memory| memory.set_focus_lock_filter(id, HOVER_FILTER));
             if resizable {
                 resize_hover(ui, id, ui.min_rect(), above, maximum.min(bounds.size()));
@@ -1000,7 +1001,9 @@ fn popup(
 fn signature_button(ui: &mut Ui, id: Id, down: bool, colors: Colors) -> bool {
     const CHEVRON_RATIO: f32 = 0.2;
     let (_, rect) = ui.allocate_space(vec2(BUTTON_SIZE, BUTTON_SIZE));
-    let response = ui.interact(rect, id, egui::Sense::CLICK);
+    let response = ui
+        .interact(rect, id, egui::Sense::CLICK)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     ui.ctx()
         .register_pointer_preserves_keyboard_focus(response.id);
     let center = rect.center();

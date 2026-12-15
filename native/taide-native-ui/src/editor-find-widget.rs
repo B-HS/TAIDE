@@ -1094,7 +1094,7 @@ pub fn paint(
                 glyph,
                 label,
                 false,
-                has_matches && !read_only,
+                !find.search.is_empty() && !read_only,
                 appearance,
             )
             .clicked()
