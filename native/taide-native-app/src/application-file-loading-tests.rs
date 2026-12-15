@@ -1,5 +1,6 @@
 use super::inlay_hints_tests::{
-    body_view, fixture_with_view_state, paint, settle_startup_observations, wait,
+    body_view, fixture_with_view_state, has_no_file_observation, paint, quiesce_file_observations,
+    settle_startup_observations, wait,
 };
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +10,61 @@ const TEXT: &str = "class\n  body\nend";
 const BINARY: &[u8] = b"synthetic\0binary";
 const AUXILIARY_SLOT: u32 = 1;
 const TIER_LINE_WIDTH: usize = 1023;
-const WATCHER_STOP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+const RESTORE_PAUSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+
+struct RescanPause {
+    forward: Arc<dyn EventSink>,
+    entered: std::sync::mpsc::Sender<()>,
+    release: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl EventSink for RescanPause {
+    fn publish(&self, event: AppEvent) {
+        if matches!(event, AppEvent::FsRescanRequired { .. })
+            && let Some(release) = self.release.lock().unwrap().take()
+        {
+            let _ = self.entered.send(());
+            let _ = release.recv_timeout(RESTORE_PAUSE_DEADLINE);
+        }
+        self.forward.publish(event);
+    }
+}
+
+fn restore_with_paused_rescan(
+    application: &NativeApplication,
+) -> (
+    tokio::task::JoinHandle<AppResult<()>>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (entered, paused) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let services = &application.services;
+    let restoring = Arc::new(AppServices::new(
+        services.state.clone(),
+        services.tasks.clone(),
+        services.remote_dispatch_limiter.clone(),
+        services.platform.clone(),
+        services.secrets.clone(),
+        services.ide_save_file.clone(),
+        Arc::new(RescanPause {
+            forward: services.events.clone(),
+            entered,
+            release: std::sync::Mutex::new(Some(released)),
+        }),
+    ));
+    let restore = application.runtime.spawn(async move {
+        crate::projects::NativeProjects::with_hook_reconcile(
+            restoring,
+            Arc::new(|_| Box::pin(async {})),
+        )
+        .restore_watchers()
+        .await
+    });
+    paused
+        .recv_timeout(RESTORE_PAUSE_DEADLINE)
+        .expect("the slowed watcher restore reached its rescan");
+    (restore, release)
+}
 
 #[test]
 fn 실제_파일_크기_등급은_host_로딩과_본문_입력에서_편집_읽기전용을_구분한다() {
@@ -94,22 +149,7 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
         fixture_with_view_state("--native-inlay-hints", false, |_, _, _| true, None, TEXT);
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
-    settle_startup_observations(application, context, &fixture.project);
-    drop(
-        application
-            .services
-            .state
-            .watchers
-            .write()
-            .remove(&fixture.project),
-    );
-    let stops = application.services.state.watcher_stops.clone();
-    application
-        .runtime
-        .block_on(async {
-            tokio::time::timeout(WATCHER_STOP_DEADLINE, stops.wait_for_idle()).await
-        })
-        .expect("project watcher stopped");
+    quiesce_file_observations(application, context, &fixture.project);
     std::fs::write(&fixture.peek_path, BINARY).unwrap();
     assert!(application.submit(HostCommand::Editor(
         crate::domains::editor::Command::OpenFileTab {
@@ -271,6 +311,47 @@ fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트
     );
     assert_eq!(std::fs::read(&rejected).unwrap(), BINARY);
     assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), TEXT);
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+#[test]
+fn 실제_느린_감시자_복원은_재검사를_알린_뒤에만_잠금을_놓아_정착_뒤_재검사_관찰이_없다() {
+    let mut fixture =
+        fixture_with_view_state("--native-inlay-hints", false, |_, _, _| true, None, TEXT);
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    quiesce_file_observations(application, context, &fixture.project);
+    let (restore, release) = restore_with_paused_rescan(application);
+    let is_watcher_restored = application
+        .services
+        .state
+        .watchers
+        .read()
+        .contains_key(&fixture.project);
+    let can_settle_before_rescan =
+        futures_util::FutureExt::now_or_never(application.services.state.begin_mutation())
+            .is_some();
+    release.send(()).unwrap();
+    application.runtime.block_on(restore).unwrap().unwrap();
+    assert!(is_watcher_restored);
+    assert!(
+        !can_settle_before_rescan,
+        "the watcher restore released the mutation lock before publishing its rescan, so settle_startup_observations could finish before that rescan's file observation"
+    );
+    settle_startup_observations(application, context, &fixture.project);
+    wait(
+        application,
+        context,
+        "frame after settled observations",
+        |_| true,
+    );
+    assert!(
+        has_no_file_observation(application),
+        "a rescan observation arrived after the startup observations settled: pending={:?}; observing={:?}",
+        application.editor_state.pending_file_observations,
+        application.editor_state.observing_files
+    );
     eframe::App::on_exit(application);
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }

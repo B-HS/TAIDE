@@ -1,4 +1,6 @@
-use super::inlay_hints_tests::{body_view, fixture_with_view_state, paint, wait};
+use super::inlay_hints_tests::{
+    body_view, fixture_with_view_state, paint, quiesce_file_observations, wait,
+};
 use super::*;
 
 const HEADER: &str = "fn source() {";
@@ -104,6 +106,7 @@ fn sticky_definition(side: bool, header: &str, read_only: bool) {
     );
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
+    quiesce_file_observations(application, context, &fixture.project);
     application
         .services
         .state

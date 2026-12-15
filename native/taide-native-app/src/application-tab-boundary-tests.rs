@@ -3493,6 +3493,11 @@ fn 실제_app의_peek_내장_편집기에서_읽기전용_편집을_시도하면
     let (mut panes, view, _) = scss_editor_ready("peek-message");
     let context = panes.context.clone();
     let application = panes.fixture.application.as_mut().unwrap();
+    crate::application::inlay_hints_tests::quiesce_file_observations(
+        application,
+        &context,
+        &panes.ids.project,
+    );
     let left_pane = egui::Id::new(&panes.ids.panes[0]);
     let message = taide_native_ui::editor_message::READ_ONLY_EDITOR;
     let preview = peek_focused_preview(application, &context, &panes.ids, view);

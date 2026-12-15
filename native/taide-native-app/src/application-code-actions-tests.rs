@@ -912,6 +912,7 @@ fn 실제_app의_비활성_자동수정_안내는_본문과_peek에서_사유와
     let mut fixture = fixture("--native-code-actions-disabled");
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
+    super::inlay_hints_tests::quiesce_file_observations(application, context, &fixture.project);
     let document = application.files[&fixture.path].id;
     let view = application
         .store

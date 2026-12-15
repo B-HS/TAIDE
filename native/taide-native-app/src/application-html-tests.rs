@@ -1,4 +1,6 @@
-use super::super::inlay_hints_tests::{body_view, fixture_with_language, paint, wait};
+use super::super::inlay_hints_tests::{
+    body_view, fixture_with_language, paint, quiesce_file_observations, wait,
+};
 use super::super::selection_ranges_tests::run_palette;
 use super::*;
 use taide_native_editor::folding::FoldRegion;
@@ -741,6 +743,7 @@ fn actual_app의_html은_경로_속성_링크를_기본_링크와_합쳐_보이�
     let context = fixture.context.clone();
     let path = fixture.path.clone();
     let application = fixture.application.as_mut().unwrap();
+    quiesce_file_observations(application, &context, &fixture.project);
     let view = body_view(application, &path, &fixture.tab);
     let document = application.store.views().get(view).unwrap().document;
     let uri = url::Url::from_file_path(&path).unwrap().to_string();
