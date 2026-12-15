@@ -1,6 +1,7 @@
 use super::*;
 
-const CATALOG_COUNT: usize = 41;
+const ORIGINAL_CATALOG_COUNT: usize = 41;
+const CATALOG_COUNT: usize = ORIGINAL_CATALOG_COUNT + ADDED_SHORTCUTS.len();
 const BEFORE_TIMEOUT: Duration = Duration::from_millis(4999);
 
 fn key(key: &str, is_mac: bool) -> KeyEvent<'_> {
@@ -87,7 +88,7 @@ fn keymap_override는_keymap_id없는_명령행을_앱_keymap_다음_순위와_�
         editor: true,
         terminal: false,
     };
-    map.update(Some(r#"[{"actionId":"app.openSettingsFile","key":"j","mods":["mod"]},{"actionId":"settings.open","key":"j","mods":["mod"]},{"actionId":"settings.open","key":"u","mods":["mod"]},{"actionId":"sync.uploadNow","key":"p","mods":["mod"]},{"actionId":"sync.downloadNow","key":"y","mods":["mod"],"chord":{"key":"s","mods":["mod"]}},{"actionId":"task.runTask","key":"","mods":[]},{"actionId":"monaco.deleteAllLeft","key":"i","mods":["mod"]},{"actionId":"editor.save","key":"o","mods":["mod"]}]"#));
+    map.update(Some(r#"[{"actionId":"app.openSettingsFile","key":"j","mods":["mod"]},{"actionId":"settings.open","key":"j","mods":["mod"]},{"actionId":"settings.open","key":"u","mods":["mod"]},{"actionId":"sync.uploadNow","key":"p","mods":["mod"]},{"actionId":"sync.downloadNow","key":"y","mods":["mod"],"chord":{"key":"s","mods":["mod"]}},{"actionId":"task.runTask","key":"","mods":[]},{"actionId":"monaco.deleteAllLeft","key":"i","mods":["mod"]},{"actionId":"editor.save","key":"l","mods":["mod"]}]"#));
     for context in [Context::default(), terminal, editor] {
         assert_eq!(
             map.decide(&key("j", true), context, true, now),
@@ -102,7 +103,7 @@ fn keymap_override는_keymap_id없는_명령행을_앱_keymap_다음_순위와_�
         map.decide(&key("p", true), Context::default(), true, now),
         Decision::Dispatch("quick-open".into())
     );
-    for unbound in ["y", "i", "o"] {
+    for unbound in ["y", "i", "l"] {
         assert_eq!(
             map.decide(&key(unbound, true), Context::default(), true, now),
             Decision::None,

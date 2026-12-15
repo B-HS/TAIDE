@@ -709,7 +709,10 @@ mod tests {
         ("command-palette", PaletteEntry::Commands),
         ("workspace-symbol", PaletteEntry::WorkspaceSymbols),
     ];
-    const KEYMAP_ACTIONS: [&str; 39] = [
+    const ADDED_KEYMAP_ACTIONS: [&str; 2] = ["open-folder", "settings.open"];
+    const KEYMAP_ACTIONS: [&str; 41] = [
+        "open-folder",
+        "settings.open",
         "quick-open",
         "command-palette",
         "workspace-symbol",
@@ -750,7 +753,9 @@ mod tests {
         "move-tab-to-group-left",
         "move-tab-to-group-right",
     ];
-    const PROJECTLESS_KEYMAP_ACTIONS: [&str; 12] = [
+    const PROJECTLESS_KEYMAP_ACTIONS: [&str; 14] = [
+        "open-folder",
+        "settings.open",
         "quick-open",
         "command-palette",
         "workspace-symbol",
@@ -765,7 +770,8 @@ mod tests {
         "toggle-zen-mode",
     ];
     const KEYMAP_DEFAULTS: &str = include_str!("../../taide-native-ui/src/keymap-defaults.json");
-    const KEYMAP_DEFAULT_COUNT: usize = 41;
+    const ORIGINAL_KEYMAP_DEFAULT_COUNT: usize = 41;
+    const KEYMAP_DEFAULT_COUNT: usize = ORIGINAL_KEYMAP_DEFAULT_COUNT + ADDED_KEYMAP_ACTIONS.len();
     const TERMINAL_JUMP_ACTIONS: [&str; 2] = [
         "terminal-jump-to-previous-command",
         "terminal-jump-to-next-command",

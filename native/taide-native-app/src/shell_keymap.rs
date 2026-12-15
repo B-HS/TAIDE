@@ -69,6 +69,7 @@ pub(crate) fn runs_without_focused_project(action: &str) -> bool {
         keymap_run(action),
         Some(
             Run::OpenPalette(_)
+                | Run::OpenFolder
                 | Run::ToggleSidebar
                 | Run::ShowExplorer
                 | Run::ShowGit
@@ -104,6 +105,7 @@ pub(crate) fn intent(
                 intents::commands::Intent::OpenPalette(entry),
             ));
         }
+        Run::OpenFolder => return Some(ShellIntent::OpenFolder),
         Run::OpenKeybindingsEditor => {
             return Some(ShellIntent::Commands(
                 intents::commands::Intent::OpenKeybindings,

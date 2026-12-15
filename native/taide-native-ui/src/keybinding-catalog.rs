@@ -322,10 +322,10 @@ pub fn rows(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<Row>> {
                 Some(id) => Some(map.base.iter().find(|entry| entry.id == id).ok_or_else(
                     || AppError::Internal(format!("native command has unknown keymap: {id}")),
                 )?),
-                None => None,
+                None => map.base.iter().find(|entry| entry.id == command.id),
             };
-        if let Some(id) = &command.keymap_id {
-            represented.insert(id.clone());
+        if let Some(entry) = entry {
+            represented.insert(entry.id.clone());
         }
         rows.push(Row {
             id: command
@@ -357,6 +357,7 @@ pub fn rows(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<Row>> {
         }
         let category = match entry.id.as_str() {
             "command-palette" => Some("keymap.category.app"),
+            "open-folder" => Some("keymap.category.file"),
             "font-size-up" | "font-size-down" => Some("keymap.category.editor"),
             "terminal-jump-to-previous-command" | "terminal-jump-to-next-command" => {
                 Some("keymap.category.terminal")
@@ -560,6 +561,48 @@ mod tests {
 
     const FIXTURE: &str =
         include_str!("../../taide-native-app/tests/fixtures/keybinding-catalog.json");
+    const ADDED_KEYMAP_ROW: &str = r#"{"id":"open-folder","titleKey":"app.openFolder","titleDefaultValue":null,"categoryKey":"keymap.category.file","commandId":null,"keymapId":"open-folder","key":"o","mods":["mod"],"isOverridden":false,"runsViaCommand":false,"source":"app","defaultBindingLabel":null}"#;
+
+    struct Expected {
+        rows: Value,
+        conflicts: Value,
+        unassigned: Value,
+    }
+
+    fn with_added_shortcuts(fixture: &Value) -> Expected {
+        let mut rows = fixture["rows"].as_array().unwrap().clone();
+        let mut conflicts = fixture["conflicts"].as_array().unwrap().clone();
+        let mut defaulted = Vec::new();
+        for (id, _, binding) in super::super::ADDED_SHORTCUTS {
+            let binding: Value = serde_json::from_str(binding).unwrap();
+            match rows.iter_mut().find(|row| row["id"] == id) {
+                Some(row) if row["isOverridden"] == false => {
+                    row["key"] = binding["key"].clone();
+                    row["mods"] = binding["mods"].clone();
+                    defaulted.push(id);
+                }
+                Some(_) => (),
+                None => {
+                    let added: Value = serde_json::from_str(ADDED_KEYMAP_ROW).unwrap();
+                    assert_eq!(added["id"], id);
+                    rows.push(added);
+                    conflicts.push(Value::Null);
+                }
+            }
+        }
+        let unassigned = fixture["unassigned"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|id| !defaulted.iter().any(|added| *id == added))
+            .cloned()
+            .collect();
+        Expected {
+            rows: Value::Array(rows),
+            conflicts: Value::Array(conflicts),
+            unassigned: Value::Array(unassigned),
+        }
+    }
 
     fn row_json(row: &Row) -> Value {
         let mut value = row.binding.json();
@@ -597,9 +640,10 @@ mod tests {
             let raw = fixture["json"].as_str();
             let overrides = Overrides::parse(raw);
             let rows = rows(&overrides, is_mac).unwrap();
+            let expected = with_added_shortcuts(&fixture);
             assert_eq!(
                 json!(rows.iter().map(row_json).collect::<Vec<_>>()),
-                fixture["rows"],
+                expected.rows,
                 "{name}: rows"
             );
             assert_eq!(
@@ -614,7 +658,7 @@ mod tests {
                         .map(|row| index.find(row).map(|other| other.id.as_str()))
                         .collect::<Vec<_>>()
                 ),
-                fixture["conflicts"],
+                expected.conflicts,
                 "{name}: conflicts"
             );
             assert_eq!(
@@ -624,7 +668,7 @@ mod tests {
                         .map(|row| row.id.as_str())
                         .collect::<Vec<_>>()
                 ),
-                fixture["unassigned"],
+                expected.unassigned,
                 "{name}: unassigned"
             );
             for filter in fixture["filters"].as_array().unwrap() {
