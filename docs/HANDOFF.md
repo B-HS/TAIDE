@@ -1,4 +1,4 @@
-# HANDOFF — 2026-12-15 스냅샷 (native 원격 삭제, 흔들리는 검사 수정, 사용자 보고 화면·동작 수정)
+# HANDOFF — 2026-12-15 밤 스냅샷 (native 원격 삭제, 흔들리는 검사 수정, 사용자 보고 화면·동작 수정, AI provider 추가 진행 중)
 
 > 최종 갱신일: 2026-12-15 밤 · 브랜치 `to_rust_native` · 마지막 게이트 통과는 `gate-1215d`(`864ef33b`, `fix-desktop-12`~`15` 병합 뒤, 3.1절 끝 줄)
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다.
@@ -46,25 +46,33 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | `fix-desktop-10` | 편집기 겹침 위젯·색 상자의 마우스 커서, markdown 미리보기 글자 선택을 원본대로 끔, 설정 입력 행·검색 묶음 배치, toast 닫기 아이콘, rail 최근 프로젝트 글꼴 | lane `bc469006` | `2026-12-15-native-lane-fix-desktop-10-cursor.md`, `-visual.md` |
 | `fix-desktop-9` | 시작 감시자 복원이 재검사를 알린 뒤에 잠금을 놓도록 순서 수정(제품), 늦은 재검사에 노출된 검사 9개와 CI 에서 실패하던 "열고 이동" 검사의 원인 두 가지 수정 | lane `1f3d6b8d` | `2026-12-15-native-lane-fix-desktop-9-restore.md`, `-remaining.md` |
 | 의존 정리 | 앱 `Cargo.toml`의 쓰지 않는 `taide-font` 의존 삭제(사용자 답 "쓰지않는 font삭제") | `3c1d6579` | `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 5절 |
+| `fix-desktop-14` | 프로젝트·pane·Markdown 분할선의 크기 조절 커서와 hover 색·누름 우선(user-9), 손잡이 전수 대조(Problems·Git 그래프 분리선, diff sash), slot 헤더를 끌어 재배치하는 새 기능(user-10, 닫은 뒤 놓는 두 단계 이동) | lane `1d892990`, 병합 `b079365b` | `2026-12-15-native-lane-fix-desktop-14-dividers.md`, `-slot-drag.md` |
+| `fix-desktop-13` | 공용 버튼 helper 의 내용 가운데 정렬(user-8), `currentColor` SVG 아이콘 색(user-14), 버튼 훑기 검사 16개 화면, 가운데 안내 화면 공용 `centered_stack`(user-11)과 같은 종류 전수 대조 | lane `0fda1d6e`, 병합 `47fbd6e4` | `2026-12-15-native-lane-fix-desktop-13-buttons.md`, `-empty-states.md` |
+| `fix-desktop-15` | 앱 단축키 41개 × 포커스 조건 4개 전수 단언, 제품 결함 2건(재지정한 편집기 위젯 기본 키, egui 키보드 배율), ⌘O 폴더 열기와 ⌘, 설정 열기 추가(user-16) | lane `73e1930a`, 병합 `78b3e4b4` | `2026-12-15-native-lane-fix-desktop-15-audit.md`, `-additions.md` |
+| `fix-desktop-12` | 제자리 우클릭에 메뉴가 닫히던 결함(user-12, 편집기와 터미널), 모든 메뉴의 항목 아이콘 제거(user-13), 원본 기본 스크롤 막대의 공용 규칙과 다섯 곳 적용, 편집기 겹침 위젯 커서·찾기 위젯 바꾸기 버튼·small 글자 줄 높이·toast 닫기 판정 | lane `6db669ed`, 병합 `864ef33b` | `2026-12-15-native-lane-fix-desktop-12-context-menu.md`, `-scrollbar.md`, `-cursor.md` |
 
 게이트: `gate-1215d`(`864ef33b`, 사용자 보고 lane `fix-desktop-12`~`15` 를 모두 병합한 뒤, `ai-providers` lane 하나가 도는 중에 실행) 21단계 모두 0: 앱 1680·inspection 18·UI 1176·editor 492·syntax 187·terminal 172·retained 10·공용 512, 실패 0, clippy 7·fmt 5. 그 앞 `gate-1215c`(`78796e6f`, lane 14·13·15 병합 뒤)는 앱 1677·UI 1151, `gate-1215b`(`fix-desktop-9`·`10` 병합과 앱의 `taide-font` 의존 삭제 뒤)는 앱 1654·UI 1110 이었습니다. 그 앞 `gate-1215a`(`d6f32254`)는 앱 1648·UI 1094 였습니다. 직전 `gate-1214a`(`6c281fe9`)는 앱 1623·UI 1070이었습니다. 같은 커밋에서 TS `typecheck`·`lint`·`format:check` 통과, `bun run test` 2980 통과. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1215a`입니다. CI `native` job은 `6c281fe9`의 코드로 세 번 돌아 두 번 실패(새 검사 2건, 1건)·한 번 통과했고(run 49309628024), 실패한 검사는 `fix-desktop-8`이 고쳤습니다. `d6f32254` 뒤의 CI 결과는 `docs/PROCESS.md`에 적습니다.
 
 ### 3.2 진행 중
 
-2026-12-15 저녁에 사용자가 띄워 둔 빌드를 직접 써 보며 알려 준 아홉 건(user-8~16, 원문과 해석은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 6절)을 lane 4개로 돌리고 있습니다. 기준 커밋은 모두 `59b4f4c8`, worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`, QA 문서 날짜는 `2026-12-15`, 지시문은 `docs/utils/2026-12-13-native-fix-lanes/<lane>.json`, 작업자 지시문 전문은 `prompts/<lane>.md`입니다. 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다.
+2026-12-15 밤에 lane 4개를 돌리고 있습니다. worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`, 지시문은 `docs/utils/2026-12-13-native-fix-lanes/<lane>.json`, 작업자 지시문 전문은 `prompts/<lane>.md`입니다. 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다. 실행 ID는 `docs/PROCESS.md`에 있습니다.
 
-| lane | 묶음(직렬) → 리뷰 → 수정 | 내용 |
-| --- | --- | --- |
-| `fix-desktop-12` | context-menu → scrollbar → cursor | 끝남(2026-12-15, 리뷰 pass). lane `6db669ed`, 메인 병합 `864ef33b`(기능표 네 행과 `terminal_surface.rs` import 충돌 해소). 제자리 우클릭에 메뉴가 닫히던 결함(user-12, 편집기와 터미널), 모든 메뉴의 항목 아이콘 제거(user-13), 원본 기본 스크롤 막대의 공용 규칙과 다섯 곳 적용, 편집기 겹침 위젯 커서와 찾기 위젯 바꾸기 버튼·small 글자 줄 높이·toast 닫기 판정. 남은 것은 `fix-desktop-16`·`17` 로 넘김 |
-| `fix-desktop-13` | buttons → empty-states | 끝남(2026-12-15, 리뷰 pass). lane `0fda1d6e`, 메인 로컬 병합 `47fbd6e4`(`tests/workbench.rs` 충돌은 양쪽 검사 유지로 해소), 병합 뒤 `cargo check --all-targets` 종료 코드 0. 게이트와 푸시는 남은 lane 과 함께. 공용 버튼 helper 의 내용 가운데 정렬(user-8), `currentColor` SVG 아이콘 색(user-14), 버튼 훑기 검사 16개 화면, 가운데 안내 화면 공용 `centered_stack`(user-11)과 같은 종류 전수 대조. 다음 lane 에 넣을 것: 훑기가 닿지 않은 화면, 파일 적재 중 spinner 위치 등 안내 화면 네 곳(`docs/PROCESS.md` 2026-12-15 줄) |
-| `fix-desktop-14` | dividers → slot-drag | 끝남(2026-12-15, 리뷰 pass). lane `1d892990`, 메인 로컬 병합 `b079365b`, 병합 뒤 UI·앱·앱 inspection `cargo check --all-targets` 종료 코드 0. 게이트와 푸시는 남은 lane 과 함께. 프로젝트·pane·Markdown 분할선의 크기 조절 커서와 hover 색·누름 우선(user-9), 손잡이 전수 대조, slot 헤더를 끌어 재배치하는 새 기능(user-10). 다음 lane 에 넣을 것: 자기 slot 가장자리에 놓으면 무동작, 분할선을 누를 때 초점, 편집기 겹침 위젯 손잡이 커서 세 곳 |
-| `ai-providers` | core → native-ui | 2026-12-15 23:08 시작, 기준 `b079365b`. Anthropic·Gemini provider 추가(user-15). 공용 crate 를 고치므로 병합 때 게이트 외에 루트 workspace 검사와 TS 검사가 필요(아래 대기 중 항목의 목록) |
-| `fix-desktop-15` | audit → additions | 끝남(2026-12-15, 리뷰 pass). lane `73e1930a`, 메인 로컬 병합(충돌 없음). 게이트와 푸시는 남은 lane 과 함께. 앱 단축키 41개 × 포커스 조건 4개 전수 단언, 제품 결함 2건 수정(재지정한 편집기 위젯 기본 키가 계속 실행됨, egui 키보드 배율), ⌘O 폴더 열기와 ⌘, 설정 열기 추가(user-16). 새 명령이 필요해 더하지 않은 후보 목록과 실기 항목은 `docs/PROCESS.md` 2026-12-15 줄 |
+| lane | 기준 | 묶음(직렬) → 리뷰 → 수정 | 내용 |
+| --- | --- | --- | --- |
+| `ai-providers` | `b079365b` | core → native-ui | Anthropic·Gemini provider 추가(user-15). 메인이 정한 범위와 API 선택은 `docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md`. QA 날짜 `2026-12-15` |
+| `fix-desktop-16` | `13141dd0` | menus → slot-drag → cursors-keys | 우클릭 메뉴의 여닫는 동작(밖 누름에 닫기, 다른 자리 우클릭에 다시 열기, macOS 에서 누를 때 열기), 쓰이지 않는 메뉴 아이콘 자산 제거, 헤더를 자기 slot 에 놓으면 무동작, 분할선 누를 때 초점, 겹침 위젯 손잡이 커서, 자동완성 단축키 수식 키, 보조 창 단축키 순회. QA 날짜 `2026-12-16` |
+| `fix-desktop-17` | `13141dd0` | button-sweep → centered-states → scrollbars | 버튼 훑기 검사가 닿지 않은 화면, 가운데 안내 화면의 남은 것, 기본 스크롤 막대의 남은 적용처. QA 날짜 `2026-12-16` |
+| `fix-desktop-11` | `13141dd0` | typescript → remaining | 흔들리는 검사 4차: 내장 TS 검사의 지연 실측과 직렬화, 원인 미확정 검사 7건. QA 날짜 `2026-12-16` |
 
-- 대기 중(동시 4개 상한 때문에 자리가 나면 실행): `fix-desktop-11`(흔들리는 검사 4차. 지시문 `fix-desktop-11.json`은 써 두었고 `base`가 `BASE_PENDING`이므로 그때의 HEAD 를 넣고 `lanes`와 경계 문장을 그때 도는 lane 에 맞춘 뒤 생성), user-15 AI provider 추가는 `fix-desktop-14` 자리에서 실행 중(Anthropic, Gemini. 지시문 `ai-providers.json`, 기준 `b079365b`. 묶음은 core(공용 crate 와 생성 바인딩)와 native-ui(설정 화면과 편집기 경로). 메인이 정한 범위와 API 선택은 `docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md`. 공용 crate 를 고치므로 병합 때 게이트 외에 루트 workspace 의 `taide-ai`·`taide-locale`·`taide-settings`·`taide-sync`·`taide-runtime` 검사, `cargo check -p taide --all-targets`, TS typecheck·test 를 메인이 돌림). 자리가 나면 AI provider 를 먼저, 그다음 `fix-desktop-11`.
-- 실행: Claude Code에서는 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js"})`입니다. `target/`은 git이 무시하므로 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-13-native-fix-lanes/<lane>.json docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js --prompts docs/utils/2026-12-13-native-fix-lanes/prompts/<lane>.md`로 다시 만듭니다. 실행 ID는 `docs/PROCESS.md`에 적습니다. 끊기면 `resumeFromRunId`로 이어 가고(사용 한도로 끊긴 단계는 한도가 풀리면 스스로 다시 시작하며 worktree의 미커밋 변경을 이어받습니다), 다른 실행 환경에서는 `prompts/<lane>.md`의 끊긴 단계부터 실행합니다.
-- 끝나면 `docs/GUIDE.md` 4.3·4.4절대로 검수 → lane 브랜치 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets`(앱은 `--features inspection`도) → 게이트 → TS 검사 → 푸시 → 회수 순서입니다. 네 lane이 같은 파일의 다른 부분을 고칩니다: `shell.rs`(12는 Welcome 스크롤 영역, 13은 Welcome 버튼과 버튼 helper, 14는 분할선과 slot 헤더), 설정 화면 파일(12는 small 글자, 13은 버튼), 기능표와 `20-gates-31-33.md`. 병합 때 충돌을 확인합니다.
-- 사용자 확인용 앱: 병합된 개발 빌드를 격리 데이터 `/private/tmp/taide-live-1214`와 세션 임시 폴더의 표본 프로젝트로 띄워 둡니다(7절의 명령). lane을 병합할 때마다 다시 빌드해 창을 바꿔 띄웁니다(메인이 띄운 프로세스만 종료).
+- 메인이 정한 후속 결정(`fix-desktop-16`·`17` 의 근거)은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 7절입니다.
+- `ai-providers` 는 공용 crate 를 고칩니다. 병합 때 게이트 외에 루트 workspace 에서 `cargo test -p taide-ai -p taide-model -p taide-infra -p taide-locale -p taide-settings -p taide-sync -p taide-runtime`, `cargo check -p taide --all-targets`, 루트 `cargo clippy`·`cargo fmt --all --check`(CI `rust` job 이 보는 것), TS `typecheck`·`lint`·`format:check`·`test` 를 메인이 돌립니다. 생성 파일 `src/shared/api/bindings.ts` 의 diff 가 `AiProviderId` 와 `AiTokenStatus` 뿐인지 확인합니다.
+- `fix-desktop-16` 이 결과의 unresolved 에 '메인이 지울 파일:' 목록을 돌려주면 그 SVG 들을 `git rm` 합니다(참조가 남지 않았는지 `cargo check` 로 확인).
+- 실행: Claude Code에서는 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js"})`입니다. `target/`은 git이 무시하므로 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-13-native-fix-lanes/<lane>.json docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js --prompts docs/utils/2026-12-13-native-fix-lanes/prompts/<lane>.md`로 다시 만듭니다. 끊기면 `resumeFromRunId`로 이어 가고(사용 한도로 끊긴 단계는 한도가 풀리면 스스로 다시 시작하며 worktree의 미커밋 변경을 이어받습니다), 다른 실행 환경에서는 `prompts/<lane>.md`의 끊긴 단계부터 실행합니다.
+- 끝나면 `docs/GUIDE.md` 4.3·4.4절대로 검수 → lane 브랜치 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets`(앱은 `--features inspection`도) → 게이트 → TS 검사 → 푸시 → 회수 순서입니다. 같은 파일의 다른 부분을 고치는 곳: `shell.rs`(16은 메뉴와 slot 끌기·분할선, 17은 버튼 훑기), `explorer.rs`·`git-*.rs`(16은 메뉴, 17은 도구 줄·머리 버튼), 설정 화면 파일(`ai-providers` 는 AI 구역, 17은 `detail_row`), 앱 검사 파일(11이 기존 파일, 16·17은 새 파일), 기능표. 병합 때 충돌을 확인합니다. 기능표 행 충돌은 양쪽 갱신 문장을 모두 유지합니다.
+- 사용자 확인용 앱: 병합된 개발 빌드를 격리 데이터 `/private/tmp/taide-live-1214`와 세션 임시 폴더의 표본 프로젝트로 띄워 둡니다(7절의 명령). 지금 떠 있는 것은 `13141dd0` 빌드입니다. lane을 병합할 때마다 다시 빌드해 창을 바꿔 띄웁니다(메인이 띄운 프로세스만 종료).
+- 메인 native 빌드 캐시(`experiments/native-shell-spike/target`)는 2026-12-15 에 203GiB 까지 쌓여 한 번 비웠습니다. 디스크 여유가 줄면 `cargo clean --target-dir` 로 다시 비웁니다(그 뒤 게이트는 전체 빌드를 한 번 하며 9분쯤 걸렸습니다).
+
+사용자에게 답을 기다리는 것(진행을 막지 않음): 새 명령이 필요한 단축키 후보(⌘N, ⇧⌘N, ⇧⌘S, ⌥⌘S, 탭 고정, ⇧⌘W, ⌃⌘F, ⌥Z, ⇧⌘M, ⌘J, ⌃-·⌃⇧-) 가운데 무엇을 넣을지, 한글 조합 중 ⌘키가 먹는지의 실기 결과.
 
 ### 3.3 미착수 (순서는 8절)
 
@@ -153,9 +161,9 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ## 8. 다음 TODO (우선순위 순)
 
-1. 3.2절의 lane 2개를 끝내고 검수 → 병합 → 게이트 → TS 검사 → 푸시 → 회수. 병합한 뒤 앱을 다시 빌드해 사용자 확인용 창을 바꿔 띄웁니다.
+1. 3.2절의 lane 4개를 끝내고 검수 → 병합 → 게이트 → TS 검사 → 푸시 → 회수. 병합한 뒤 앱을 다시 빌드해 사용자 확인용 창을 바꿔 띄웁니다. `ai-providers` 는 3.2절에 적은 루트 workspace 검사를 더 돌립니다.
 2. lane이 도는 동안 메인이 하는 확인.
-    - CI: `d6f32254` 뒤 push의 `native` job 결과를 모읍니다(같은 코드로 여러 번 돌면 표본이 늘어남. 새 push는 앞 실행을 취소하므로 실행 중에는 푸시를 미룸). 실패하면 artifact의 `app.log`에서 실패 검사와 메시지를 뽑아 `fix-desktop-9`의 대상과 대조하고, 새 검사면 다음 lane 지시문에 넣습니다.
+    - CI: `13141dd0` 뒤 push의 `native` job 결과를 모읍니다(같은 코드로 여러 번 돌면 표본이 늘어남. 새 push는 앞 실행을 취소하므로 실행 중에는 푸시를 미룸). 실패하면 artifact의 `app.log`에서 실패 검사와 메시지를 뽑아 `fix-desktop-11`의 대상과 대조하고, 새 검사면 다음 lane 지시문에 넣습니다.
     - 화면: 사용자가 띄워 둔 빌드를 써 보며 알려 주는 것을 lane으로 넣습니다. 메인은 창 캡처로 배치만 확인할 수 있습니다(클릭·키 입력 없음).
 3. 31-B2 판정: CI `native` job이 재시도 없이 연속으로 통과하면 complete로 올립니다(`20-gates-31-33.md`).
 4. 데스크톱 화면 점검(3.3절), release 확인(3.3절).

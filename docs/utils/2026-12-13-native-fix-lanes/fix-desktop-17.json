@@ -1,0 +1,58 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "13141dd0",
+    "date": "2026-12-16",
+    "lanes": [
+        "fix-desktop-17",
+        "fix-desktop-11",
+        "fix-desktop-16",
+        "ai-providers"
+    ],
+    "lane": {
+        "key": "fix-desktop-17",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-17",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-17",
+        "docs": [
+            "16-remaining-commands-ui.md",
+            "10-remaining-shell.md",
+            "11-remaining-editor-preview.md",
+            "14-remaining-git.md",
+            "15-remaining-settings.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격(native/taide-remote-web 과 앱의 원격 서버)은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "exceptions": "수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다(04-rules-and-conventions.md 1.3). 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 셸 명령에 파이프를 쓰지 않습니다. 고치기 전에 UI crate 전체와 관련 앱 필터의 통과 수를 먼저 적습니다. 새 실제 App 검사는 fix-desktop-9 가 정리한 방식(관찰이 끝나길 기다림, 단언할 상태 자체를 기다림, 프레임을 멈출 때 잠금을 쥔 응답이 없음을 전제 단언)으로 흔들리지 않게 씁니다. scrollbars 묶음의 s17-default-scrollbar-rest 는 메인 채택 결정이므로 그대로 구현합니다. 새 기능·새 화면·새 문구는 만들지 않습니다.",
+        "note": "\n# 이 lane(fix-desktop-17)의 범위\n2026-12-15 사용자 보고 lane(fix-desktop-12, 13)이 시작한 세 가지 전수 점검의 남은 화면을 마무리합니다: 버튼 안 내용의 정렬, 영역 가운데에 놓여야 하는 안내 화면, 원본 기본 스크롤 막대. 사용자는 정렬 어긋남을 여러 번 짚었고(\"이런 자잘한 button align 문제도 좀 잘 해결해두고\", \"이런게 계속 나오네 align 제대로 안맞춰?\") 한 곳씩이 아니라 종류 전체가 맞기를 요구했습니다. 출발점은 docs/quality-assurance/2026-12-15-native-lane-fix-desktop-13-buttons.md(4절 표면 표, 7절, 11절), -empty-states.md(2절 표, 6절, 10절), 2026-12-15-native-lane-fix-desktop-12-scrollbar.md(7절), -cursor.md(5절)입니다. 먼저 읽습니다. 앞 lane 이 만든 공용 도구(UI crate 의 button_audit 검사 모듈, centered_stack, 기본 스크롤 막대 show_default)를 그대로 쓰고 같은 일을 하는 새 helper 를 만들지 않습니다.\n\n검토 finding 전문 파일이 없으므로 묶음 지시에 단서를 적었습니다. 공통 배경의 검사 원칙과 규칙은 그대로 적용합니다. 대상은 기능표 행이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 묶음 지시가 가리키는 QA 절을 읽습니다. 원격 사양·원격 진입 경로는 해당 없습니다(원격은 삭제됨). GUI 는 실행하지 않습니다. 항목마다 원본(src/ 와 메인 작업 트리의 node_modules 에 있는 라이브러리 소스)을 먼저 확인하고, 앞 lane 의 QA 가 적은 내용이 원본이나 지금 코드와 다르면 원본과 지금 코드를 따릅니다.\n\n## 경계\n- 같은 시간에 fix-desktop-16 lane 이 우클릭 메뉴를 여닫는 코드(ui-menu.rs, explorer.rs·git-*.rs·shell.rs 의 메뉴 부분), slot 헤더 끌기와 분할선(shell.rs, project-drag.rs, split.rs), 편집기 겹침 위젯 손잡이 커서(editor-completion.rs, editor-documentation.rs, editor-locations.rs), lucide-icons.rs 를 고칩니다. 이 lane 은 그 부분을 건드리지 않습니다. toast.rs 는 이 lane 이 맡습니다.\n- fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다. 기존 검사 파일(application-git-graph-tests.rs, application-git-changes-tests.rs, application-inlay-hints-tests.rs, typescript·startup·settings_plugins·json·terminal_agent 검사 파일)은 그 lane 이 고칠 수 있으므로, 이 lane 은 새 단언을 새 검사 파일에 두고 그 파일들은 꼭 필요한 최소 변경만 합니다.\n- ai-providers lane 이 설정 화면의 AI 구역(settings-sections-view.rs 의 토큰 행과 provider·model 선택)을 고칩니다. 이 lane 은 설정 화면에서 AI 구역을 건드리지 않습니다.",
+        "bundles": [
+            {
+                "key": "button-sweep",
+                "ids": [
+                    "b17-sweep-rest",
+                    "b17-search-header",
+                    "b17-missing-draft-band",
+                    "b17-toast-action-cursor"
+                ],
+                "brief": "버튼 훑기 검사(button_audit)가 아직 닿지 않은 화면을 훑고, 나온 어긋남을 고칩니다. buttons QA 4절(훑은 표면), 7절과 11절(남긴 후보)을 먼저 읽어 이미 훑은 화면과 남은 화면을 표로 정리합니다.\n\nb17-sweep-rest: 남은 표면은 git 커밋·저장소 만들기 버튼(UI git-scm.rs), 누락 원본 초안 저장(앱 domains/editor.rs), 설정 code view 언어 트리거(UI settings-code-view.rs), toast 닫기·동작 버튼, 명령 팔레트, 상태바 항목, git 패널 머리 아이콘, 탐색기 도구 줄, VSIX 대화상자 본문, 터미널 실패·재시작 화면, 미리보기 도구 줄, 경로로 열기·충돌·삭제·닫기 확인·그룹 대화상자, 테마 편집기입니다(이 가운데 앞 lane 의 리뷰 수정이 이미 훑은 것은 QA 11절로 확인해 빼고, 원본에 버튼이 있는데 목록에 없는 화면을 원본 rg 로 찾아 더함). 화면마다 실제로 그려지는 진입 경로(UI 하네스, 하네스가 없으면 실제 App 검사)에서 button_audit 로 재고, 잰 버튼 수의 하한을 단언합니다(0개를 재고 통과하는 검사를 만들지 않음). 버튼이 아닌 누름 대상(탐색기 행, 탭, 상태바 항목처럼 원본이 button 요소가 아닌 것)은 원본의 정렬 규칙(items-center 등)을 화면별로 확인해 같은 방식으로 단언합니다.\nb17-search-header: 검색 패널 머리 버튼이 원본 items-start 보다 2px 아래에 있다는 후보(buttons QA 7절)를 원본과 대조해 판정하고 다르면 고칩니다.\nb17-missing-draft-band: 누락 원본 초안 화면이 원본(src/widgets/editor-pane/editor-pane.tsx 383-393: bg-status-error/15 띠, TriangleAlert 아이콘, 글이 flex-1 이라 버튼이 오른쪽 끝)과 다릅니다(buttons QA 11절). 원본 구성으로 맞춥니다.\nb17-toast-action-cursor: toast 액션 버튼 위에서 원본은 cursor:pointer 입니다(cursor QA 5절). native 는 화살표입니다. 닫기 버튼과 함께 원본 값을 확인해 맞춥니다.\n\n완료 조건: 표면별 판정 표(훑음, 고침, 원본과 다르게 둠과 근거), 실패 검사 → 통과 기록, 고치기 전후 통과 수. UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(-- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 관련 필터(-- --test-threads=2)와 string_audit, UI·앱 clippy -D warnings, fmt --check 종료 코드 0. 제품 결함은 원인 단위로 docs/bug/2026-12-16-native-button-<주제>.md. 기능표 commands-ui-68 행의 근거를 고칩니다(상단 합계 표는 건드리지 않음).\nQA 문서: docs/quality-assurance/2026-12-16-native-lane-fix-desktop-17-button-sweep.md(사용자 실기 항목 포함)"
+            },
+            {
+                "key": "centered-states",
+                "ids": [
+                    "e17-loading-spinner",
+                    "e17-rail-fallback-overflow",
+                    "e17-font-and-line",
+                    "e17-measure-pattern-only"
+                ],
+                "brief": "영역 가운데에 놓여야 하는 안내 화면의 남은 것을 고칩니다. empty-states QA 2절 표와 6절·10절을 먼저 읽습니다.\n\ne17-loading-spinner: 파일 적재 중에 native 는 영역 왼쪽 위에 spinner 를 그리고 원본(editor-pane.tsx 363 부근)은 빈 배경만 그립니다. spinner 의 repaint 요청이 적재 완료 갱신에 필요한지 코드로 확인한 뒤(필요하면 그리지 않고 repaint 만 요청하는 방식으로) 원본과 같게 합니다.\ne17-rail-fallback-overflow: 좁은 rail(56px)의 오류 경계 fallback 에서 글이 가로로 넘칩니다(원본은 p-4 안에서 줄바꿈). 원본처럼 줄바꿈되게 하고 workbench 의 assert_fallback 이 이 경우도 가운데와 넘침 없음을 단언하게 합니다.\ne17-font-and-line: 앱 파일 열기 실패 글꼴 13(원본 14), git 저장소 아님 글의 줄 높이(원본 20)를 원본 값으로 맞춥니다.\ne17-measure-pattern-only: 앞 lane 이 코드 pattern 이나 계산으로만 판정한 화면(파일 없음, 프로젝트 선택, 편집기 아닌 탭, 앱 파일 열기 실패, 이미지 해독 실패, diff 실패, git 저장소 아님, 검색 안내, 끌어 놓기 덮개)을 실제로 그려 가운데 위치·글꼴·줄 높이·간격을 재는 검사를 더합니다. 다른 것이 나오면 고칩니다.\n\n완료 조건: 화면별 판정 표, 실패 검사 → 통과 기록, 고치기 전후 통과 수. UI·앱 check, UI 전체 검사(-- --skip snippet_ --skip 설치된_monaco), 앱 lib 의 관련 필터(-- --test-threads=2), UI·앱 clippy -D warnings, fmt --check 종료 코드 0. 제품 결함은 docs/bug/2026-12-16-native-centered-<주제>.md.\nQA 문서: docs/quality-assurance/2026-12-16-native-lane-fix-desktop-17-centered-states.md(사용자 실기 항목 포함)"
+            },
+            {
+                "key": "scrollbars",
+                "ids": [
+                    "s17-default-scrollbar-rest",
+                    "s17-detail-row-line-height"
+                ],
+                "brief": "원본 기본 스크롤 막대의 남은 적용처와 설정 화면의 글자 줄 높이를 고칩니다. scrollbar QA 7절과 cursor QA 5절을 먼저 읽습니다.\n\ns17-default-scrollbar-rest(메인 채택 결정): 원본에서 기본 막대(global.css 의 ::-webkit-scrollbar, scrollbar-hidden 없음)가 나오는 곳에는 모두 같은 막대를 적용합니다. 남은 곳은 마크다운 미리보기 코드 블록(UI editor-markup-preview.rs, 여백을 Frame.inner_margin 에서 ScrollArea 쪽 여백으로 옮겨야 원본 자리가 됨), 스프레드시트 시트 탭 줄(앱 preview_spreadsheet_surface.rs), breadcrumbs(앱 breadcrumbs.rs, 막대가 높이 안에서 자리를 차지하도록 배치 변경 필요), textarea 두 곳입니다. 곳마다 원본 요소의 overflow 와 높이·여백을 확인하고, 넘칠 때만 막대가 나오고 막대가 차지하는 자리와 색(scrollbar.thumb, thumbHover, track)이 원본과 같은지 검사합니다. 원본 rg 로 같은 조건의 요소가 더 있는지 한 번 더 확인해 표에 적습니다.\ns17-detail-row-line-height: 설정 화면 detail_row 의 값 label 줄 높이가 14 입니다(원본 text-xs 는 16). 설정 화면의 AI 구역은 다른 lane 이 고치므로 detail_row helper 와 그 검사만 고칩니다.\n\n완료 조건: 적용처별 표(원본 근거, 고침, 원본과 다르게 둠), 실패 검사 → 통과 기록, 고치기 전후 통과 수. UI·앱 check, UI 전체 검사(-- --skip snippet_ --skip 설치된_monaco), 앱 lib 의 preview·breadcrumbs·settings 관련 필터(-- --test-threads=2), UI·앱 clippy -D warnings, fmt --check 종료 코드 0.\nQA 문서: docs/quality-assurance/2026-12-16-native-lane-fix-desktop-17-scrollbars.md(사용자 실기 항목 포함)"
+            }
+        ]
+    }
+}
