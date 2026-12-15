@@ -791,7 +791,9 @@ impl State {
             vec2(BUTTON_SIZE, BUTTON_SIZE),
         );
         let close_id = frame.id.with("location-close");
-        let response = ui.interact(close, close_id, Sense::click());
+        let response = ui
+            .interact(close, close_id, Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         ui.ctx()
             .register_pointer_preserves_keyboard_focus(response.id);
         let mut hits = vec![Hit {
@@ -822,17 +824,6 @@ impl State {
             .unwrap_or_default();
         let title_rect = Rect::from_min_max(header.min, pos2(close.left(), header.bottom()))
             .intersect(ui.clip_rect());
-        if target.is_some() {
-            let title_id = frame.id.with("location-title");
-            let title_response = ui.interact(title_rect, title_id, Sense::click());
-            ui.ctx()
-                .register_pointer_preserves_keyboard_focus(title_response.id);
-            hits.push(Hit {
-                id: title_id,
-                rect: title_rect,
-                action: Action::Command(Command::OpenSelected { side: false }),
-            });
-        }
         let description = target
             .map(|target| provider.file_description(target))
             .unwrap_or_default();
@@ -860,6 +851,24 @@ impl State {
             },
         );
         let galley = ui.painter().layout_job(job);
+        if target.is_some() {
+            let title_id = frame.id.with("location-title");
+            let title_hit = Rect::from_min_max(
+                pos2(header.left() + MARGIN, header.top()),
+                pos2(header.left() + MARGIN + galley.size().x, header.bottom()),
+            )
+            .intersect(title_rect);
+            let title_response = ui
+                .interact(title_hit, title_id, Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            ui.ctx()
+                .register_pointer_preserves_keyboard_focus(title_response.id);
+            hits.push(Hit {
+                id: title_id,
+                rect: title_hit,
+                action: Action::Command(Command::OpenSelected { side: false }),
+            });
+        }
         ui.painter().with_clip_rect(title_rect).galley(
             pos2(
                 header.left() + MARGIN,
@@ -905,7 +914,13 @@ impl State {
             pos2(sash_x - SASH_WIDTH / 2.0, body.top()),
             pos2(sash_x + SASH_WIDTH / 2.0, body.bottom()),
         );
-        let split = ui.interact(sash, frame.id.with("location-sash"), Sense::drag());
+        let split = ui
+            .interact(sash, frame.id.with("location-sash"), Sense::drag())
+            .on_hover_and_drag_cursor(if ui.ctx().os().is_mac() {
+                egui::CursorIcon::ResizeColumn
+            } else {
+                egui::CursorIcon::ResizeHorizontal
+            });
         if split.dragged()
             && let Some(pointer) = split.interact_pointer_pos()
         {
@@ -1069,7 +1084,9 @@ impl State {
                 (String::new(), None)
             };
             let id = frame.id.with(("location-row", index));
-            let response = ui.interact(row.intersect(tree_rect), id, Sense::click());
+            let response = ui
+                .interact(row.intersect(tree_rect), id, Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
             ui.ctx().register_pointer_preserves_keyboard_focus(id);
             hits.push(Hit {
                 id,
@@ -1145,14 +1162,20 @@ impl State {
         area: PreviewArea,
         preview: Vec<Id>,
     ) -> Result<(), EditorError> {
-        let resize = ui.interact(
-            Rect::from_min_max(
-                pos2(frame.rect.left(), frame.rect.bottom() - SASH_WIDTH),
-                frame.rect.max,
-            ),
-            frame.id.with("location-height"),
-            Sense::drag(),
-        );
+        let resize = ui
+            .interact(
+                Rect::from_min_max(
+                    pos2(frame.rect.left(), frame.rect.bottom() - SASH_WIDTH),
+                    frame.rect.max,
+                ),
+                frame.id.with("location-height"),
+                Sense::drag(),
+            )
+            .on_hover_and_drag_cursor(if ui.ctx().os().is_mac() {
+                egui::CursorIcon::ResizeRow
+            } else {
+                egui::CursorIcon::ResizeVertical
+            });
         if resize.dragged() {
             self.lines =
                 (self.lines + resize.drag_delta().y / frame.line_height).max(MINIMUM_LINES);

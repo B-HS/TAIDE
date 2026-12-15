@@ -465,6 +465,298 @@ fn thumb_drag는_원본_비율로_옮기고_track_누름은_thumb_중심이_누�
     );
 }
 
+const ORIGINAL_BAR_SIZE: f32 = 10.0;
+const ORIGINAL_THUMB_RADIUS: u8 = 5;
+const DEFAULT_SALT: &str = "default-scroll-test";
+
+struct DefaultBarFrame {
+    area: Rect,
+    content: Vec2,
+    output: egui::FullOutput,
+}
+
+fn default_bar_frame(
+    context: &egui::Context,
+    frame: usize,
+    orientation: Orientation,
+    content: Vec2,
+    events: Vec<Event>,
+) -> DefaultBarFrame {
+    let mut area = Rect::NOTHING;
+    let mut viewport = Vec2::ZERO;
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                Pos2::ZERO,
+                egui::vec2(SCREEN[0], SCREEN[1]),
+            )),
+            time: Some(frame as f64 * FRAME_SECONDS),
+            focused: true,
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            area = ui
+                .allocate_ui(egui::vec2(AREA[0], AREA[1]), |ui| {
+                    ui.set_min_size(egui::vec2(AREA[0], AREA[1]));
+                    let scroll = egui::ScrollArea::both().auto_shrink([false, false]);
+                    show_default(ui, DEFAULT_SALT, orientation, scroll, |ui| {
+                        viewport = ui.max_rect().size();
+                        ui.allocate_space(content);
+                    });
+                })
+                .response
+                .rect;
+        },
+    );
+    output.textures_delta.clear();
+    DefaultBarFrame {
+        area,
+        content: viewport,
+        output,
+    }
+}
+
+fn default_bar_context() -> egui::Context {
+    let context = egui::Context::default();
+    Tokens {
+        scrollbar_thumb: THUMB,
+        scrollbar_thumb_hover: THUMB_HOVER,
+        scrollbar_track: TRACK,
+        ..Tokens::from_visuals(&egui::Visuals::dark())
+    }
+    .store(&context);
+    context
+}
+
+fn rects_filled(output: &egui::FullOutput, fill: Color32) -> Vec<egui::epaint::RectShape> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == fill => Some(rect.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn close(left: f32, right: f32) -> bool {
+    (left - right).abs() < TOLERANCE
+}
+
+#[test]
+fn 기본_막대는_넘치지_않으면_그리지_않고_내용_폭을_줄이지_않으며_넘치는_같은_frame에_10px을_차지했다가_다시_줄면_같은_frame에_사라진다()
+ {
+    let context = default_bar_context();
+    let short = Vec2::new(0.0, SHORT_CONTENT);
+    let tall = Vec2::new(0.0, CONTENT);
+    let fitting = default_bar_frame(&context, 0, Orientation::Vertical, short, Vec::new());
+    assert!(
+        rects_filled(&fitting.output, THUMB).is_empty(),
+        "no bar while the content fits"
+    );
+    assert!(
+        fitting.content == Vec2::new(AREA[0], AREA[1]),
+        "the content keeps the whole area: {:?}",
+        fitting.content
+    );
+
+    let overflowing = default_bar_frame(&context, 1, Orientation::Vertical, tall, Vec::new());
+    let area = overflowing.area;
+    let thumbs = rects_filled(&overflowing.output, THUMB);
+    let [thumb] = thumbs.as_slice() else {
+        let painted = overflowing
+            .output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        panic!(
+            "one vertical thumb in the first overflowing frame: {thumbs:?}, painted {painted:?}"
+        );
+    };
+    assert!(
+        close(thumb.rect.left(), area.right() - ORIGINAL_BAR_SIZE)
+            && close(thumb.rect.right(), area.right())
+            && close(thumb.rect.top(), area.top()),
+        "the 10px bar sits on the right edge: {thumb:?} {area:?}"
+    );
+    assert!(
+        (thumb.rect.height() - AREA[1] / CONTENT * AREA[1]).abs() <= 1.0,
+        "the thumb length is the visible share of the track: {thumb:?}"
+    );
+    assert_eq!(
+        thumb.corner_radius,
+        egui::CornerRadius::same(ORIGINAL_THUMB_RADIUS),
+        "a round thumb"
+    );
+    assert!(
+        close(overflowing.content.x, AREA[0] - ORIGINAL_BAR_SIZE)
+            && close(overflowing.content.y, AREA[1]),
+        "the bar takes its width from the content: {:?}",
+        overflowing.content
+    );
+    let tracks = rects_filled(&overflowing.output, TRACK);
+    assert!(
+        tracks.iter().any(|track| track.rect
+            == Rect::from_min_max(
+                Pos2::new(area.right() - ORIGINAL_BAR_SIZE, area.top()),
+                area.right_bottom()
+            )),
+        "the scrollbar.track track spans the bar: {tracks:?}"
+    );
+    assert!(
+        !overflowing
+            .output
+            .shapes
+            .iter()
+            .any(|clipped| matches!(clipped.shape, egui::Shape::Mesh(_))),
+        "no edge fade, as an overflow-auto element has none"
+    );
+
+    let shrunk = default_bar_frame(&context, 2, Orientation::Vertical, short, Vec::new());
+    assert!(
+        rects_filled(&shrunk.output, THUMB).is_empty(),
+        "the bar leaves in the frame the content fits again"
+    );
+    assert!(
+        shrunk.content == Vec2::new(AREA[0], AREA[1]),
+        "{:?}",
+        shrunk.content
+    );
+}
+
+#[test]
+fn 기본_막대_thumb은_hover와_drag에_scrollbar_thumb_hover색이고_떠나면_돌아온다() {
+    let context = default_bar_context();
+    let tall = Vec2::new(0.0, CONTENT);
+    let first = default_bar_frame(&context, 0, Orientation::Vertical, tall, Vec::new());
+    let thumb = rects_filled(&first.output, THUMB)
+        .first()
+        .expect("thumb")
+        .rect;
+    let hovered = default_bar_frame(
+        &context,
+        1,
+        Orientation::Vertical,
+        tall,
+        vec![Event::PointerMoved(thumb.center())],
+    );
+    assert!(
+        rects_filled(&hovered.output, THUMB).is_empty()
+            && rects_filled(&hovered.output, THUMB_HOVER)
+                .iter()
+                .any(|rect| rect.rect == thumb),
+        "a hovered thumb is scrollbar.thumbHover"
+    );
+    let below_thumb = Pos2::new(thumb.center().x, first.area.bottom() - 1.0);
+    let track_hovered = default_bar_frame(
+        &context,
+        2,
+        Orientation::Vertical,
+        tall,
+        vec![Event::PointerMoved(below_thumb)],
+    );
+    assert!(
+        rects_filled(&track_hovered.output, THUMB)
+            .iter()
+            .any(|rect| rect.rect == thumb),
+        "hovering the track below the thumb keeps scrollbar.thumb"
+    );
+    default_bar_frame(
+        &context,
+        3,
+        Orientation::Vertical,
+        tall,
+        press(thumb.center(), true),
+    );
+    let dragged = default_bar_frame(
+        &context,
+        4,
+        Orientation::Vertical,
+        tall,
+        vec![Event::PointerMoved(thumb.center() + Vec2::Y * DRAG_DELTA)],
+    );
+    assert!(
+        !rects_filled(&dragged.output, THUMB_HOVER).is_empty()
+            && rects_filled(&dragged.output, THUMB).is_empty(),
+        "a dragged thumb stays scrollbar.thumbHover"
+    );
+    default_bar_frame(
+        &context,
+        5,
+        Orientation::Vertical,
+        tall,
+        press(thumb.center() + Vec2::Y * DRAG_DELTA, false),
+    );
+    let left = default_bar_frame(
+        &context,
+        6,
+        Orientation::Vertical,
+        tall,
+        vec![Event::PointerMoved(
+            Pos2::new(SCREEN[0], SCREEN[1]) - Vec2::splat(1.0),
+        )],
+    );
+    assert!(
+        !rects_filled(&left.output, THUMB).is_empty()
+            && rects_filled(&left.output, THUMB_HOVER).is_empty(),
+        "leaving the thumb restores scrollbar.thumb"
+    );
+}
+
+#[test]
+fn 기본_막대는_두_방향이_넘치면_각자_10px을_차지하고_만나는_모서리를_scrollbar_track색으로_채운다()
+{
+    let context = default_bar_context();
+    let both = default_bar_frame(
+        &context,
+        0,
+        Orientation::Both,
+        Vec2::splat(CONTENT),
+        Vec::new(),
+    );
+    let area = both.area;
+    let thumbs = rects_filled(&both.output, THUMB);
+    let vertical = thumbs
+        .iter()
+        .find(|thumb| close(thumb.rect.width(), ORIGINAL_BAR_SIZE))
+        .expect("vertical thumb");
+    let horizontal = thumbs
+        .iter()
+        .find(|thumb| close(thumb.rect.height(), ORIGINAL_BAR_SIZE))
+        .expect("horizontal thumb");
+    assert!(
+        close(vertical.rect.right(), area.right())
+            && vertical.rect.bottom() <= area.bottom() - ORIGINAL_BAR_SIZE + TOLERANCE,
+        "the vertical bar stops above the corner: {vertical:?} {area:?}"
+    );
+    assert!(
+        close(horizontal.rect.bottom(), area.bottom())
+            && horizontal.rect.right() <= area.right() - ORIGINAL_BAR_SIZE + TOLERANCE,
+        "the horizontal bar stops left of the corner: {horizontal:?} {area:?}"
+    );
+    assert!(
+        close(both.content.x, AREA[0] - ORIGINAL_BAR_SIZE)
+            && close(both.content.y, AREA[1] - ORIGINAL_BAR_SIZE),
+        "each bar takes its size from the content: {:?}",
+        both.content
+    );
+    let corner = Rect::from_min_max(
+        area.right_bottom() - Vec2::splat(ORIGINAL_BAR_SIZE),
+        area.right_bottom(),
+    );
+    assert!(
+        rects_filled(&both.output, TRACK)
+            .iter()
+            .any(|track| track.rect == corner),
+        "::-webkit-scrollbar-corner is scrollbar.track"
+    );
+}
+
 #[test]
 fn 스크롤할_수_없으면_track이_포인터를_받지_않고_그리지도_않는다() {
     let mut scene = Scene::new(SHORT_CONTENT);

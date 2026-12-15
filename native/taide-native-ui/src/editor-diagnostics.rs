@@ -122,7 +122,7 @@ pub(crate) fn paint(ui: &Ui, frame: DiagnosticFrame<'_>) {
             egui::Tooltip::for_enabled(&response)
                 .width(HOVER_MAX_WIDTH)
                 .show(|ui| {
-                    egui::Frame::NONE
+                    let hover = egui::Frame::NONE
                         .fill(frame.colors.background)
                         .stroke(Stroke::new(BORDER_WIDTH, frame.colors.border))
                         .inner_margin(HOVER_PADDING)
@@ -139,6 +139,7 @@ pub(crate) fn paint(ui: &Ui, frame: DiagnosticFrame<'_>) {
                                 show_message(ui, &marker.message, frame.font, frame.colors);
                             }
                         });
+                    crate::editor_markup::keep_default_cursor(ui, hover.response.rect);
                 });
         }
     }

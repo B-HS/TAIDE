@@ -2435,6 +2435,9 @@ const WELCOME_EMPTY_NARROW_WINDOW: [f32; 2] = [320.0, 800.0];
 const WELCOME_PANE_NARROW_WINDOW: [f32; 2] = [600.0, 800.0];
 const WELCOME_LOW_WINDOW: [f32; 2] = [1100.0, 380.0];
 const WELCOME_SCROLL_DELTA: f32 = -4000.0;
+const WELCOME_SCROLLBAR_SIZE: f32 = 10.0;
+const WELCOME_SCROLLBAR_THUMB_RADIUS: u8 = 5;
+const WELCOME_SCROLLBAR_THUMB: Color32 = Color32::from_rgb(37, 38, 39);
 const WELCOME_MUTED: Color32 = Color32::from_rgb(31, 32, 33);
 const WELCOME_SECTION_HEADER: Color32 = Color32::from_rgb(34, 35, 36);
 const WELCOME_TITLE_TEXT: &str = "TAIDE";
@@ -2766,7 +2769,14 @@ fn welcome_열은_두_사용처_모두_원본처럼_384px로_영역_가운데에
             Vec::new(),
         );
         let measure = welcome_measure(&output, area);
-        assert_welcome_column(&format!("{usage:?} low"), &measure);
+        let beside_scrollbar = WelcomeMeasure {
+            area: area.with_max_x(area.right() - WELCOME_SCROLLBAR_SIZE),
+            ..measure
+        };
+        assert_welcome_column(
+            &format!("{usage:?} low, centered beside the 10px scrollbar"),
+            &beside_scrollbar,
+        );
         assert!(
             measure.card.bottom() - measure.title.top() + WELCOME_COLUMN_PADDING_Y * 2.0
                 > area.height(),
@@ -2806,6 +2816,67 @@ fn welcome_열은_두_사용처_모두_원본처럼_384px로_영역_가운데에
             && welcome_near(tab.card.bottom(), pane.card.bottom()),
         "a welcome tab and an empty pane draw the same column: {tab:#?} {pane:#?}"
     );
+}
+
+fn welcome_scrollbar_thumbs(output: &egui::FullOutput, area: Rect) -> Vec<egui::epaint::RectShape> {
+    flat_shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect.fill == WELCOME_SCROLLBAR_THUMB && area.intersects(rect.rect) =>
+            {
+                Some(rect.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn welcome이_넘치면_원본_기본_스크롤_막대처럼_영역_오른쪽_10px에_둥근_scrollbar_thumb를_그리고_넘치지_않으면_막대가_없다()
+ {
+    use taide_native_ui::ui_tokens::Tokens;
+    let content = welcome_shortcut_content();
+    for usage in [
+        WelcomeUse::NoProjects,
+        WelcomeUse::ProjectTab,
+        WelcomeUse::EmptyPane,
+    ] {
+        for (window, is_overflowing) in [(WELCOME_WIDE_WINDOW, false), (WELCOME_LOW_WINDOW, true)] {
+            let context = welcome_context();
+            Tokens {
+                scrollbar_thumb: WELCOME_SCROLLBAR_THUMB,
+                ..Tokens::resolve(&context)
+            }
+            .store(&context);
+            let (snapshot, area) = welcome_snapshot(usage, window);
+            let (_, _, output) =
+                welcome_render(&context, &snapshot, &content, window, 0.0, Vec::new());
+            let thumbs = welcome_scrollbar_thumbs(&output, area);
+            if !is_overflowing {
+                assert!(
+                    thumbs.is_empty(),
+                    "{usage:?}: no scrollbar while the column fits: {thumbs:?}"
+                );
+                continue;
+            }
+            let [thumb] = thumbs.as_slice() else {
+                panic!("{usage:?}: one vertical thumb in the first frame: {thumbs:?} {area:?}");
+            };
+            assert!(
+                welcome_near(thumb.rect.left(), area.right() - WELCOME_SCROLLBAR_SIZE)
+                    && welcome_near(thumb.rect.right(), area.right())
+                    && welcome_near(thumb.rect.top(), area.top()),
+                "{usage:?}: the overflow-y-auto bar takes the right 10px of the area: {thumb:?} \
+                 {area:?}"
+            );
+            assert_eq!(
+                thumb.corner_radius,
+                CornerRadius::same(WELCOME_SCROLLBAR_THUMB_RADIUS),
+                "{usage:?}: border-radius 9999px"
+            );
+        }
+    }
 }
 
 fn assert_welcome_text_xs(label: &str, rect: Rect, galley: &egui::Galley, color: Color32) {
@@ -3168,6 +3239,62 @@ fn texts_of(output: &egui::FullOutput) -> Vec<String> {
         .collect()
 }
 
+const MENU_LABEL_TOLERANCE: f32 = 0.01;
+
+fn assert_menu_items_without_icons(output: &egui::FullOutput, labels: &[&str]) {
+    let rows = labels
+        .iter()
+        .map(|label| {
+            output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.text() == *label => {
+                        Some(Rect::from_min_size(text.pos, text.galley.size()))
+                    }
+                    _ => None,
+                })
+                .next_back()
+                .unwrap_or_else(|| panic!("{label}: {:?}", texts_of(output)))
+        })
+        .collect::<Vec<_>>();
+    let left = rows[0].left();
+    for (label, row) in labels.iter().zip(&rows) {
+        assert!(
+            (row.left() - left).abs() <= MENU_LABEL_TOLERANCE,
+            "{label} starts at {} instead of {left}",
+            row.left()
+        );
+    }
+    let icon_span = taide_native_ui::ui_menu::ITEM_PADDING.x
+        + taide_native_ui::ui_menu::ICON_SIZE
+        + taide_native_ui::ui_menu::ITEM_GAP;
+    let before_labels = Rect::from_x_y_ranges(
+        left - icon_span..=left,
+        rows.iter()
+            .map(|row| row.top())
+            .fold(f32::INFINITY, f32::min)
+            ..=rows
+                .iter()
+                .map(|row| row.bottom())
+                .fold(f32::NEG_INFINITY, f32::max),
+    )
+    .expand2(egui::vec2(
+        MENU_LABEL_TOLERANCE,
+        taide_native_ui::ui_menu::ITEM_PADDING.y,
+    ));
+    let icons = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Mesh(mesh) => Some(mesh.calc_bounds()),
+            _ => None,
+        })
+        .filter(|bounds| before_labels.contains_rect(*bounds))
+        .collect::<Vec<_>>();
+    assert!(icons.is_empty(), "icons before the menu labels: {icons:?}");
+}
+
 fn pointer(position: egui::Pos2, button: egui::PointerButton) -> Vec<egui::Event> {
     vec![
         egui::Event::PointerMoved(position),
@@ -3250,6 +3377,19 @@ fn 탭_메뉴와_빈공간_메뉴는_원본_항목과_고정탭_제외_닫기와
     ] {
         assert!(menu.iter().any(|text| text == key), "{key}: {menu:?}");
     }
+    assert_menu_items_without_icons(
+        &output2,
+        &[
+            "tab.close",
+            "tab.closeOthers",
+            "tab.pin",
+            "explorer.copyPath",
+            "explorer.revealInFinder",
+            "git.fileHistory",
+            "tab.split",
+            "tab.moveToNewWindow",
+        ],
+    );
     drop(output);
     let choose = |snapshot: &ShellSnapshot, key: &str, time: &mut f64| {
         let (_, output) = tab_menu_frame(&context, snapshot, *time, Vec::new());
@@ -3345,6 +3485,16 @@ fn 탭_메뉴와_빈공간_메뉴는_원본_항목과_고정탭_제외_닫기와
     ] {
         assert!(menu.iter().any(|text| text == key), "{key}: {menu:?}");
     }
+    assert_menu_items_without_icons(
+        &output,
+        &[
+            "tab.newUntitledFile",
+            "tab.newTerminal",
+            "tab.closeSaved",
+            "tab.split",
+            "tab.openWelcome",
+        ],
+    );
     assert!(!menu.iter().any(|text| text == "keymap.reopenClosedTab"));
     let intents = choose(&snapshot, "tab.openWelcome", &mut time);
     assert!(intents.iter().any(|intent| matches!(
@@ -4124,6 +4274,7 @@ fn rail_추가메뉴는_경로_finder_최근프로젝트와_root누락_비활성
     ] {
         assert!(texts.iter().any(|text| text == key), "{key}: {texts:?}");
     }
+    assert_menu_items_without_icons(&output, &["sidebar.openByPath", "sidebar.openViaFinder"]);
     recent_row_lines(&output, "gamma", "/work/gamma");
     assert_root_missing_icon(
         &context,
@@ -5408,6 +5559,15 @@ fn 프로젝트_rail_메뉴는_원본_순서의_닫기_슬롯열기_그룹_경�
     let mut time = 0.0;
 
     let output = open_project_menu(&context, &snapshot, &mut time, "alpha");
+    assert_menu_items_without_icons(
+        &output,
+        &[
+            "project.close",
+            "shellSlot.openToTheRight",
+            "projectGroup.addTo",
+            "project.copyPath",
+        ],
+    );
     let order = [
         "project.close",
         "shellSlot.openToTheRight",
@@ -5773,6 +5933,7 @@ fn 프로젝트_그룹_헤더는_그룹색_tint와_접힘_chevron과_44px_말줄
         "projectGroup.edit",
         "projectGroup.delete",
     ];
+    assert_menu_items_without_icons(&output, &order);
     let tops: Vec<f32> = order
         .iter()
         .map(|key| {
@@ -10040,6 +10201,7 @@ fn 탭바_더하기_버튼은_원본_순서의_새_파일과_새_터미널_두_�
     let file = welcome_text_rect(&menu, "tab.newUntitledFile").expect("new file entry");
     let terminal = welcome_text_rect(&menu, "tab.newTerminal").expect("new terminal entry");
     assert!(file.top() < terminal.top(), "{file:?} {terminal:?}");
+    assert_menu_items_without_icons(&menu, &["tab.newUntitledFile", "tab.newTerminal"]);
     for absent in [
         "keymap.reopenClosedTab",
         "tab.closeSaved",
@@ -10052,7 +10214,7 @@ fn 탭바_더하기_버튼은_원본_순서의_새_파일과_새_터미널_두_�
     for (icon, entry) in [(Lucide::FilePlus, file), (Lucide::Terminal, terminal)] {
         let icons = lucide_rects(&context, &menu, icon, ORIGINAL_MENU_ICON_PX);
         assert!(
-            icons
+            !icons
                 .iter()
                 .any(|rect| rect.y_range().contains(entry.center().y)
                     && rect.right() <= entry.left()),

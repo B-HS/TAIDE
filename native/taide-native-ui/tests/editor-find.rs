@@ -33,6 +33,8 @@ const CLOSE_GLYPH: char = '\u{ea76}';
 const NEXT_GLYPH: char = '\u{ea9a}';
 const REPLACE_TOGGLE_GLYPH: char = '\u{eab6}';
 const MATCH_CASE_GLYPH: char = '\u{eab1}';
+const REPLACE_GLYPH: char = '\u{eb3d}';
+const REPLACE_ALL_GLYPH: char = '\u{eb3c}';
 const SASH_INSET: f32 = 0.5;
 const UNMATCHED_SEARCH: &str = "fish";
 const SASH_DRAG: f32 = 30.0;
@@ -933,6 +935,92 @@ fn 찾기_위젯_버튼과_옵션은_손가락이고_비활성_탐색은_화살�
             view,
         );
     }
+}
+
+#[test]
+fn 바꾸기와_모두_바꾸기는_원본처럼_검색어만_있으면_일치가_없어도_활성이고_누르면_문서와_오류를_바꾸지_않는다()
+ {
+    let (mut store, view, mut find) = fixture("cat dog cat", false);
+    let compiler = RejectCompiler::default();
+    let context = context();
+    let mut history = FindHistory::default();
+    find.replacement = "bird".into();
+    find.execute(FindCommand::OpenReplace, &mut store, view, &compiler, None)
+        .unwrap();
+    assert!(find.search.is_empty());
+    let (_, _, empty) = frame_output(
+        &context,
+        Vec::new(),
+        &mut find,
+        &mut history,
+        &mut store,
+        view,
+    );
+    let mut failures = Vec::new();
+    for glyph in [REPLACE_GLYPH, REPLACE_ALL_GLYPH] {
+        let cursor = hover_cursor(
+            &context,
+            glyph_center(&empty, glyph),
+            &mut find,
+            &mut history,
+            &mut store,
+            view,
+        );
+        if cursor != egui::CursorIcon::Default {
+            failures.push(format!(
+                "{glyph:?} with an empty search shows {cursor:?}, expected the disabled arrow"
+            ));
+        }
+    }
+    find.search = UNMATCHED_SEARCH.into();
+    let (_, _, unmatched) = frame_output(
+        &context,
+        Vec::new(),
+        &mut find,
+        &mut history,
+        &mut store,
+        view,
+    );
+    assert!(find.results().matches.is_empty());
+    for glyph in [REPLACE_GLYPH, REPLACE_ALL_GLYPH] {
+        let position = glyph_center(&unmatched, glyph);
+        let cursor = hover_cursor(
+            &context,
+            position,
+            &mut find,
+            &mut history,
+            &mut store,
+            view,
+        );
+        if cursor != egui::CursorIcon::PointingHand {
+            failures.push(format!(
+                "{glyph:?} with an unmatched search shows {cursor:?}, expected the enabled pointer"
+            ));
+        }
+        for pressed in [true, false] {
+            frame(
+                &context,
+                vec![Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+                &mut find,
+                &mut history,
+                &mut store,
+                view,
+            );
+        }
+        if text(&store, view) != "cat dog cat" || find.error.is_some() {
+            failures.push(format!(
+                "pressing {glyph:?} without a match left {:?} and error {:?}",
+                text(&store, view),
+                find.error
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]

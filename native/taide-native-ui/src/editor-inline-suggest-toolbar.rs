@@ -178,7 +178,11 @@ fn interact(ui: &mut Ui, id: Id, size: Vec2, enabled: bool) -> (Rect, bool) {
     );
     ui.ctx()
         .register_pointer_preserves_keyboard_focus(response.id);
-    (rect, enabled && response.clicked())
+    let clicked = enabled && response.clicked();
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
+    (rect, clicked)
 }
 
 fn chevron(ui: &mut Ui, id: Id, right: bool, enabled: bool, colors: Colors) -> bool {
@@ -376,10 +380,13 @@ pub(crate) fn show(ui: &Ui, body: Id, request: Request<'_>) -> Output {
                         command = Some(Command::ShowPreviousInline);
                     }
                     if let Some(count) = request.count {
-                        ui.label(
-                            egui::RichText::new(format!("1/{count}"))
-                                .size(FONT_SIZE)
-                                .color(colors.foreground),
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(format!("1/{count}"))
+                                    .size(FONT_SIZE)
+                                    .color(colors.foreground),
+                            )
+                            .selectable(false),
                         );
                     }
                     if chevron(ui, body.with(NEXT), true, cycle, colors) {

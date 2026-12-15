@@ -444,7 +444,9 @@ pub(crate) fn paint(ui: &mut Ui, frame: Frame<'_>) -> Output {
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
         });
-        response.on_hover_text(label);
+        response
+            .on_hover_text(label)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
     }
     let content = Rect::from_min_max(
         pos2(body.left() + BODY_LEFT, header.bottom() + BODY_TOP),

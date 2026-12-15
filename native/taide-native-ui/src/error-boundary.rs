@@ -464,11 +464,15 @@ fn fallback(
                     ui.add(egui::Label::new(label).selectable(false));
                     ui.add(egui::Label::new(description).selectable(false));
                     if let Some(stack) = stack {
-                        egui::ScrollArea::both()
-                            .id_salt(STACK_KEY)
-                            .max_height(STACK_MAX_HEIGHT)
-                            .max_width(rect.width())
-                            .show(ui, |ui| ui.add(egui::Label::new(stack).selectable(false)));
+                        crate::ui_scroll::show_default(
+                            ui,
+                            STACK_KEY,
+                            crate::ui_scroll::Orientation::Both,
+                            egui::ScrollArea::both()
+                                .max_height(STACK_MAX_HEIGHT)
+                                .max_width(rect.width()),
+                            |ui| ui.add(egui::Label::new(stack).selectable(false)),
+                        );
                     }
                     crate::ui_button::show(
                         ui,

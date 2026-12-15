@@ -21,6 +21,10 @@ const UNDO_LIMIT: usize = 4;
 const SCREEN: egui::Vec2 = vec2(700.0, 450.0);
 const POINTER_OFFSET: f32 = 1.0;
 const SCROLL_TEXT_REPEATS: usize = 80;
+const RELEASE_GAP_FRAMES: usize = 3;
+const KEPT_OPEN_FRAMES: usize = 4;
+const DISPLAY_SCALES: [f32; 2] = [1.0, 2.0];
+const SUBPIXEL_OFFSETS: [f32; 5] = [0.0, 0.2, 0.4, 0.6, 0.8];
 
 #[test]
 fn 키보드_메뉴_요청_뒤_같은_프레임의_문자와_실행은_본문에_새지_않는다() {
@@ -664,4 +668,242 @@ fn 우클릭과_메뉴_키가_같은_프레임에_와도_본문_입력으로_새
         fixture.selection().selections,
         [Selection { anchor: 9, head: 9 }]
     );
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Release {
+    SameFrame,
+    NextFrame,
+    AfterFrames,
+}
+
+const RELEASES: [Release; 3] = [Release::SameFrame, Release::NextFrame, Release::AfterFrames];
+
+fn pointer(position: Pos2, button: PointerButton, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos: position,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+const IN_PLACE_TARGETS: usize = 3;
+
+fn in_place_targets(shown: &EditorOutput) -> [(&'static str, Pos2, usize); IN_PLACE_TARGETS] {
+    let content = shown.geometry.content_rect;
+    let first_line = shown.geometry.caret_rect(0).unwrap().center().y;
+    [
+        (
+            "below the last line",
+            pos2(content.center().x, content.bottom() - LINE_HEIGHT),
+            TEXT.len(),
+        ),
+        (
+            "right of the first line end",
+            pos2(content.right() - LINE_HEIGHT, first_line),
+            TEXT.find('\n').unwrap(),
+        ),
+        ("on text", shown.geometry.caret_rect(6).unwrap().center(), 6),
+    ]
+}
+
+impl Fixture {
+    fn right_click_in_place(&mut self, position: Pos2, release: Release) -> (bool, Output) {
+        let mut press = vec![
+            Event::PointerMoved(position),
+            pointer(position, PointerButton::Secondary, true),
+        ];
+        let up = pointer(position, PointerButton::Secondary, false);
+        if let Release::SameFrame = release {
+            press.push(up);
+            let (_, both, _) = self.frame(press, false);
+            return (both.opened, both);
+        }
+        let (_, opened, _) = self.frame(press, false);
+        if let Release::AfterFrames = release {
+            for _ in 0..RELEASE_GAP_FRAMES {
+                self.frame(Vec::new(), false);
+            }
+        }
+        let (_, released, _) = self.frame(vec![up], false);
+        (opened.opened, released)
+    }
+}
+
+#[test]
+fn 제자리_우클릭의_놓기는_빈_부분과_줄_끝_오른쪽과_글자_위의_메뉴를_닫지_않는다() {
+    let mut closed = Vec::new();
+    for scale in DISPLAY_SCALES {
+        for offset in SUBPIXEL_OFFSETS {
+            for release in RELEASES {
+                for target in 0..IN_PLACE_TARGETS {
+                    let mut fixture = Fixture::new();
+                    fixture.context.set_zoom_factor(scale);
+                    fixture.frame(Vec::new(), false);
+                    let (shown, _, _) = fixture.frame(Vec::new(), false);
+                    let (place, base, caret) = in_place_targets(&shown)[target];
+                    let position = base + vec2(offset, offset);
+                    let case = format!("{place}, scale {scale}, offset {offset}, {release:?}");
+                    let (opened, released) = fixture.right_click_in_place(position, release);
+                    assert!(opened, "{case}: the menu did not open");
+                    let mut kept_frames = usize::from(released.geometry.rect.is_some());
+                    for _ in 0..KEPT_OPEN_FRAMES {
+                        let (_, kept, _) = fixture.frame(Vec::new(), false);
+                        if kept_frames == 0 || kept.geometry.rect.is_none() {
+                            break;
+                        }
+                        kept_frames += 1;
+                    }
+                    if kept_frames <= KEPT_OPEN_FRAMES {
+                        closed.push(format!("{case}: open {kept_frames} frames"));
+                    }
+                    assert_eq!(
+                        fixture.selection().selections,
+                        [Selection {
+                            anchor: caret,
+                            head: caret
+                        }],
+                        "{case}"
+                    );
+                    assert_eq!(fixture.text(), TEXT);
+                }
+            }
+        }
+    }
+    assert!(
+        closed.is_empty(),
+        "the release of the opening right click closed the menu:\n{}",
+        closed.join("\n")
+    );
+}
+
+#[test]
+fn 제자리_우클릭_뒤_다른_자리_우클릭은_그_자리에_다시_열고_메뉴_밖_누름과_escape는_닫는다() {
+    for closing in ["primary outside", "secondary outside", "escape"] {
+        let mut fixture = Fixture::new();
+        let (shown, _, _) = fixture.frame(Vec::new(), false);
+        let [(_, below, _), _, (_, on_text, text_caret)] = in_place_targets(&shown);
+        let (_, first) = fixture.right_click_in_place(below, Release::NextFrame);
+        let first_rect = first.geometry.rect.unwrap();
+        let (reopened, released) = fixture.right_click_in_place(on_text, Release::NextFrame);
+        assert!(
+            reopened,
+            "{closing}: a right click elsewhere did not reopen"
+        );
+        let second_rect = released.geometry.rect.unwrap();
+        assert_ne!(first_rect.min, second_rect.min, "{closing}");
+        assert!(
+            second_rect.expand(POINTER_OFFSET).contains(on_text),
+            "{closing}: {second_rect:?} is not anchored at {on_text:?}"
+        );
+        assert_eq!(
+            fixture.selection().selections,
+            [Selection {
+                anchor: text_caret,
+                head: text_caret
+            }]
+        );
+        let (_, kept, _) = fixture.frame(Vec::new(), false);
+        assert!(kept.geometry.rect.is_some(), "{closing}");
+        let elsewhere = pos2(
+            shown.geometry.gutter_rect.center().x,
+            shown.geometry.caret_rect(0).unwrap().center().y,
+        );
+        assert!(!first_rect.contains(elsewhere) && !second_rect.contains(elsewhere));
+        let events = match closing {
+            "primary outside" => vec![
+                Event::PointerMoved(elsewhere),
+                pointer(elsewhere, PointerButton::Primary, true),
+                pointer(elsewhere, PointerButton::Primary, false),
+            ],
+            "secondary outside" => vec![
+                Event::PointerMoved(elsewhere),
+                pointer(elsewhere, PointerButton::Secondary, true),
+                pointer(elsewhere, PointerButton::Secondary, false),
+            ],
+            _ => vec![key(Key::Escape)],
+        };
+        fixture.frame(events, false);
+        let (_, closed, _) = fixture.frame(Vec::new(), false);
+        assert!(closed.geometry.rect.is_none(), "{closing}");
+        assert!(closed.invocation.is_none(), "{closing}");
+        assert_eq!(fixture.text(), TEXT);
+    }
+}
+
+#[test]
+fn 편집기_메뉴_항목은_아이콘_없이_같은_왼쪽에서_글자를_시작한다() {
+    let mut fixture = Fixture::new();
+    fixture.menu.definition = true;
+    fixture.frame(Vec::new(), false);
+    fixture.frame(Vec::new(), true);
+    let (_, menu, painted) = fixture.frame(Vec::new(), false);
+    let rows = menu
+        .geometry
+        .items
+        .iter()
+        .map(|(_, rect)| *rect)
+        .chain(menu.geometry.submenus.iter().copied())
+        .collect::<Vec<_>>();
+    assert!(rows.len() > 1);
+    let lefts = rows
+        .iter()
+        .map(|row| {
+            painted
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if row.contains(text.pos) => Some(text.pos.x),
+                    _ => None,
+                })
+                .fold(f32::INFINITY, f32::min)
+        })
+        .collect::<Vec<_>>();
+    for (row, left) in rows.iter().zip(&lefts) {
+        assert_eq!(*left, lefts[0], "{row:?}");
+        let before_label = Rect::from_x_y_ranges(row.left()..=*left, row.y_range());
+        assert!(!painted.shapes.iter().any(|clipped| matches!(
+            &clipped.shape,
+            egui::Shape::Mesh(mesh) if before_label.contains_rect(mesh.calc_bounds())
+        )));
+    }
+}
+
+#[test]
+fn 제자리_우클릭으로_연_메뉴의_항목_클릭은_그_명령을_한_번_실행하고_닫는다() {
+    for release in RELEASES {
+        let mut fixture = Fixture::new();
+        let (shown, _, _) = fixture.frame(Vec::new(), false);
+        let [(_, below, _), _, _] = in_place_targets(&shown);
+        fixture.right_click_in_place(below, release);
+        let (_, menu, _) = fixture.frame(Vec::new(), false);
+        let copy = menu
+            .geometry
+            .items
+            .iter()
+            .find(|(action, _)| *action == Action::Copy)
+            .unwrap_or_else(|| panic!("{release:?}: the menu closed before the click"))
+            .1
+            .center();
+        let (_, selected, _) = fixture.frame(
+            vec![
+                Event::PointerMoved(copy),
+                pointer(copy, PointerButton::Primary, true),
+                pointer(copy, PointerButton::Primary, false),
+            ],
+            false,
+        );
+        assert_eq!(
+            selected
+                .invocation
+                .as_ref()
+                .map(|invocation| invocation.action),
+            Some(Action::Copy),
+            "{release:?}"
+        );
+        let (_, closed, _) = fixture.frame(Vec::new(), false);
+        assert!(closed.geometry.rect.is_none(), "{release:?}");
+        assert!(closed.invocation.is_none(), "{release:?}");
+    }
 }

@@ -10,7 +10,6 @@ use taide_model::tree::{TreeEntryKind, TreeRow, TreeRowPage};
 
 use crate::explorer_git_decorations::Decoration;
 use crate::icons::glyphs::{FileColor, Glyph, file, folder};
-use crate::lucide_icons::Lucide;
 use crate::ui_menu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1659,23 +1658,16 @@ impl Explorer {
                             let can_compare = self.compare_source.is_some();
                             ui_menu::context_menu(&response, |ui, entries| {
                                 let label = |key| crate::presentation::message(locale, key, &[]);
-                                for (key, kind, icon, shortcut) in [
-                                    (
-                                        "explorer.newFile",
-                                        TreeEntryKind::File,
-                                        Lucide::FilePlus,
-                                        SHORTCUT_NEW_FILE,
-                                    ),
+                                for (key, kind, shortcut) in [
+                                    ("explorer.newFile", TreeEntryKind::File, SHORTCUT_NEW_FILE),
                                     (
                                         "explorer.newFolder",
                                         TreeEntryKind::Directory,
-                                        Lucide::FolderPlus,
                                         SHORTCUT_NEW_FOLDER,
                                     ),
                                 ] {
                                     let text = label(key);
-                                    let item =
-                                        ui_menu::Item::new(&text).icon(icon).shortcut(shortcut);
+                                    let item = ui_menu::Item::new(&text).shortcut(shortcut);
                                     let response = entries.item(ui, item);
                                     if response.clicked() {
                                         context_create = Some((row.path.clone(), kind));
@@ -1686,7 +1678,7 @@ impl Explorer {
                                 if is_file {
                                     ui_menu::separator(ui);
                                     let text = label("explorer.openToTheSide");
-                                    let item = ui_menu::Item::new(&text).icon(Lucide::Columns2);
+                                    let item = ui_menu::Item::new(&text);
                                     let response = entries.item(ui, item);
                                     if response.clicked() {
                                         output.actions.push(Action::OpenToSide(row.clone()));
@@ -1728,7 +1720,7 @@ impl Explorer {
                                     })
                                 {
                                     let text = label("explorer.openInBrowser");
-                                    let item = ui_menu::Item::new(&text).icon(Lucide::Globe);
+                                    let item = ui_menu::Item::new(&text);
                                     let browser = entries.item(ui, item);
                                     if browser.clicked() {
                                         output
@@ -1739,7 +1731,7 @@ impl Explorer {
                                 }
                                 if is_file {
                                     let text = label("explorer.selectForCompare");
-                                    let item = ui_menu::Item::new(&text).icon(Lucide::FileDiff);
+                                    let item = ui_menu::Item::new(&text);
                                     let select = entries.item(ui, item);
                                     if select.clicked() {
                                         output
@@ -1748,9 +1740,7 @@ impl Explorer {
                                     }
                                     output.menu.insert("explorer.selectForCompare", select);
                                     let text = label("explorer.compareWithSelected");
-                                    let item = ui_menu::Item::new(&text)
-                                        .icon(Lucide::GitCompare)
-                                        .enabled(can_compare);
+                                    let item = ui_menu::Item::new(&text).enabled(can_compare);
                                     let compare = entries.item(ui, item);
                                     if compare.clicked() {
                                         output
@@ -1759,7 +1749,7 @@ impl Explorer {
                                     }
                                     output.menu.insert("explorer.compareWithSelected", compare);
                                     let text = label("git.fileHistory");
-                                    let item = ui_menu::Item::new(&text).icon(Lucide::History);
+                                    let item = ui_menu::Item::new(&text);
                                     let history = entries.item(ui, item);
                                     if history.clicked() {
                                         output.actions.push(Action::FileHistory(row.path.clone()));
@@ -1768,16 +1758,15 @@ impl Explorer {
                                 }
                                 ui_menu::separator(ui);
                                 let text = label("explorer.revealInFinder");
-                                let item = ui_menu::Item::new(&text)
-                                    .icon(Lucide::FolderOpen)
-                                    .shortcut(SHORTCUT_REVEAL_IN_FINDER);
+                                let item =
+                                    ui_menu::Item::new(&text).shortcut(SHORTCUT_REVEAL_IN_FINDER);
                                 let reveal = entries.item(ui, item);
                                 if reveal.clicked() {
                                     output.actions.push(Action::RevealPath(row.path.clone()));
                                 }
                                 output.menu.insert("explorer.revealInFinder", reveal);
                                 let text = label("explorer.openInTerminal");
-                                let item = ui_menu::Item::new(&text).icon(Lucide::SquareTerminal);
+                                let item = ui_menu::Item::new(&text);
                                 let terminal = entries.item(ui, item);
                                 if terminal.clicked() {
                                     output.actions.push(Action::OpenInTerminal(row.clone()));
@@ -1785,7 +1774,7 @@ impl Explorer {
                                 output.menu.insert("explorer.openInTerminal", terminal);
                                 if row.kind == TreeEntryKind::Directory {
                                     let text = label("explorer.findInFolder");
-                                    let item = ui_menu::Item::new(&text).icon(Lucide::Search);
+                                    let item = ui_menu::Item::new(&text);
                                     let find = entries.item(ui, item);
                                     if find.clicked()
                                         && let Some(path) = self.relative_path(&row.path)
@@ -1795,23 +1784,12 @@ impl Explorer {
                                     output.menu.insert("explorer.findInFolder", find);
                                 }
                                 ui_menu::separator(ui);
-                                for (key, mode, icon, shortcut) in [
-                                    (
-                                        "explorer.cut",
-                                        ClipboardMode::Cut,
-                                        Lucide::Scissors,
-                                        SHORTCUT_CUT,
-                                    ),
-                                    (
-                                        "explorer.copy",
-                                        ClipboardMode::Copy,
-                                        Lucide::Copy,
-                                        SHORTCUT_COPY,
-                                    ),
+                                for (key, mode, shortcut) in [
+                                    ("explorer.cut", ClipboardMode::Cut, SHORTCUT_CUT),
+                                    ("explorer.copy", ClipboardMode::Copy, SHORTCUT_COPY),
                                 ] {
                                     let text = label(key);
-                                    let item =
-                                        ui_menu::Item::new(&text).icon(icon).shortcut(shortcut);
+                                    let item = ui_menu::Item::new(&text).shortcut(shortcut);
                                     let response = entries.item(ui, item);
                                     if response.clicked() {
                                         self.capture_clipboard(row, mode);
@@ -1847,15 +1825,12 @@ impl Explorer {
                                     .insert("explorer.copyRelativePath", copy_relative);
                                 ui_menu::separator(ui);
                                 let text = label("explorer.rename");
-                                let item = ui_menu::Item::new(&text)
-                                    .icon(Lucide::Pencil)
-                                    .shortcut(SHORTCUT_RENAME);
+                                let item = ui_menu::Item::new(&text).shortcut(SHORTCUT_RENAME);
                                 if entries.item(ui, item).clicked() {
                                     start_rename = Some(row.clone());
                                 }
                                 let text = label("explorer.delete");
                                 let item = ui_menu::Item::new(&text)
-                                    .icon(Lucide::Trash2)
                                     .shortcut(SHORTCUT_DELETE)
                                     .destructive();
                                 let delete = entries.item(ui, item);
@@ -1892,23 +1867,16 @@ impl Explorer {
                 output.actions.push(action);
             }
             ui_menu::context_menu(&response, |ui, entries| {
-                for (key, kind, icon, shortcut) in [
-                    (
-                        "explorer.newFile",
-                        TreeEntryKind::File,
-                        Lucide::FilePlus,
-                        SHORTCUT_NEW_FILE,
-                    ),
+                for (key, kind, shortcut) in [
+                    ("explorer.newFile", TreeEntryKind::File, SHORTCUT_NEW_FILE),
                     (
                         "explorer.newFolder",
                         TreeEntryKind::Directory,
-                        Lucide::FolderPlus,
                         SHORTCUT_NEW_FOLDER,
                     ),
                 ] {
                     let text = crate::presentation::message(locale, key, &[]);
-                    let button =
-                        entries.item(ui, ui_menu::Item::new(&text).icon(icon).shortcut(shortcut));
+                    let button = entries.item(ui, ui_menu::Item::new(&text).shortcut(shortcut));
                     if button.clicked() {
                         self.select_only(None);
                         if let Some(action) = self.start_create(kind, page) {
@@ -1985,7 +1953,6 @@ impl Explorer {
     ) {
         let text = crate::presentation::message(locale, "explorer.paste", &[]);
         let item = ui_menu::Item::new(&text)
-            .icon(Lucide::ClipboardPaste)
             .shortcut(SHORTCUT_PASTE)
             .enabled(self.clipboard.is_some());
         let response = entries.item(ui, item);

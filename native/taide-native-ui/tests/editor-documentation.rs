@@ -447,6 +447,8 @@ struct Fixture {
     body: Option<Id>,
     popups: taide_native_ui::editor_documentation::Geometry,
     painted: Vec<String>,
+    painted_rects: Vec<(String, Rect)>,
+    cursor: egui::CursorIcon,
 }
 
 impl Fixture {
@@ -504,6 +506,8 @@ impl Fixture {
             body: None,
             popups: Default::default(),
             painted: Vec::new(),
+            painted_rects: Vec::new(),
+            cursor: egui::CursorIcon::Default,
         }
     }
 
@@ -582,6 +586,18 @@ impl Fixture {
                 }
             })
             .collect();
+        self.painted_rects = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some((
+                    text.galley.job.text.clone(),
+                    Rect::from_min_size(text.pos, text.galley.size()),
+                )),
+                _ => None,
+            })
+            .collect();
+        self.cursor = output.platform_output.cursor_icon;
         output.textures_delta.clear();
         let rendered = rendered.unwrap();
         assert_eq!(rendered.errors, expected);
@@ -880,6 +896,94 @@ fn 시그니처_다음_버튼은_본문_focus를_보존하고_같은_frame_입�
         panic!("expected signature")
     };
     assert_eq!(model.index(), 1);
+}
+
+#[test]
+fn 호버와_시그니처_본문은_원본_monaco_hover처럼_끌어_선택되지만_커서는_화살표이고_시그니처_이전_다음은_손가락이다()
+ {
+    let text_rect = |fixture: &Fixture, text: &str| {
+        fixture
+            .painted_rects
+            .iter()
+            .find(|(painted, _)| painted == text)
+            .map(|(_, rect)| *rect)
+            .unwrap_or_else(|| panic!("{text} was not painted"))
+    };
+    let pointer = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let mut fixture = Fixture::new();
+    let mut failures = Vec::new();
+    fixture.frame(0.0, Vec::new(), &[]);
+    fixture.frame(0.1, Vec::new(), &[Command::ShowHover]);
+    fixture.frame(0.2, Vec::new(), &[]);
+    fixture.frame(0.3, Vec::new(), &[]);
+    let hover_text = text_rect(&fixture, "hover documentation");
+    fixture.frame(0.4, vec![Event::PointerMoved(hover_text.center())], &[]);
+    fixture.frame(0.5, Vec::new(), &[]);
+    if fixture.cursor != egui::CursorIcon::Default {
+        failures.push(format!("hover text shows {:?}", fixture.cursor));
+    }
+    let start = hover_text.left_center();
+    let end = hover_text.right_center();
+    fixture.frame(
+        0.6,
+        vec![Event::PointerMoved(start), pointer(start, true)],
+        &[],
+    );
+    fixture.frame(0.7, vec![Event::PointerMoved(end)], &[]);
+    if fixture.cursor != egui::CursorIcon::Default {
+        failures.push(format!(
+            "dragging over hover text shows {:?}",
+            fixture.cursor
+        ));
+    }
+    fixture.frame(0.8, vec![pointer(end, false)], &[]);
+    if !fixture
+        .context
+        .plugin::<egui::text_selection::LabelSelectionState>()
+        .lock()
+        .has_selection()
+    {
+        failures.push("dragging over hover text did not select it".into());
+    }
+    if fixture.popup(Kind::Hover).is_none() {
+        failures.push("selecting hover text closed the hover".into());
+    }
+    fixture.frame(
+        0.9,
+        Vec::new(),
+        &[Command::Signature(SignatureCommand::Trigger)],
+    );
+    fixture.frame(1.0, Vec::new(), &[]);
+    fixture.frame(1.1, Vec::new(), &[]);
+    let label = text_rect(&fixture, "f(x)");
+    fixture.frame(1.2, vec![Event::PointerMoved(label.center())], &[]);
+    fixture.frame(1.3, Vec::new(), &[]);
+    if fixture.cursor != egui::CursorIcon::Default {
+        failures.push(format!("signature label shows {:?}", fixture.cursor));
+    }
+    let signature = fixture.body.unwrap().with("documentation-signature");
+    for (time, button) in [(1.4, "previous"), (1.6, "next")] {
+        let center = fixture
+            .context
+            .read_response(signature.with(button))
+            .unwrap()
+            .rect
+            .center();
+        fixture.frame(time, vec![Event::PointerMoved(center)], &[]);
+        fixture.frame(time + 0.1, Vec::new(), &[]);
+        if fixture.cursor != egui::CursorIcon::PointingHand {
+            failures.push(format!(
+                "signature {button} button shows {:?}",
+                fixture.cursor
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]

@@ -201,6 +201,7 @@ struct Fixture {
     body: Option<Id>,
     time: f64,
     underlines: Vec<[egui::Pos2; 2]>,
+    cursor: egui::CursorIcon,
 }
 
 impl Fixture {
@@ -358,6 +359,7 @@ impl Fixture {
             body: None,
             time: 0.0,
             underlines: Vec::new(),
+            cursor: egui::CursorIcon::Default,
         }
     }
     fn frame(&mut self, events: Vec<Event>, focus: Option<Id>) -> (EditorGeometry, Vec<String>) {
@@ -427,6 +429,7 @@ impl Fixture {
             text_in(&shape.shape, &mut text);
             definition_underlines(&shape.shape, &mut self.underlines);
         }
+        self.cursor = output.platform_output.cursor_icon;
         output.textures_delta.clear();
         (geometry.unwrap(), text)
     }
@@ -493,6 +496,56 @@ fn 참조_zone은_원본_제목과_미리보기와_행을_표시하고_다음_�
     f.provider.widget = None;
     let (geometry, _) = f.frame(Vec::new(), None);
     assert!(geometry.caret_rect("source\n".len()).unwrap().top() < LINE_HEIGHT * 2.0);
+}
+
+#[test]
+fn 참조_peek의_목록_행과_제목_글자와_닫기는_원본처럼_손가락이고_제목_밖_머리는_화살표이며_분할선과_높이_조절은_mac_크기_조절_커서다()
+ {
+    const TITLE_PROBE: f32 = 12.0;
+    let mut f = Fixture::new(false);
+    f.context.set_os(egui::os::OperatingSystem::Mac);
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let body = f.body.unwrap();
+    let rect = |f: &Fixture, id: Id| {
+        f.context
+            .read_response(id)
+            .unwrap_or_else(|| panic!("{id:?} was not shown"))
+            .rect
+    };
+    let close = rect(&f, body.with("location-close"));
+    let title = rect(&f, body.with("location-title"));
+    let row = rect(&f, body.with(("location-row", 1_usize)));
+    let sash = rect(&f, body.with("location-sash"));
+    let height = rect(&f, body.with("location-height"));
+    let mut failures = Vec::new();
+    for (name, position, expected) in [
+        (
+            "reference row",
+            row.center(),
+            egui::CursorIcon::PointingHand,
+        ),
+        (
+            "title text",
+            pos2(title.left() + TITLE_PROBE, title.center().y),
+            egui::CursorIcon::PointingHand,
+        ),
+        (
+            "header after the title",
+            pos2(close.left() - close.width(), close.center().y),
+            egui::CursorIcon::Default,
+        ),
+        ("close", close.center(), egui::CursorIcon::PointingHand),
+        ("split sash", sash.center(), egui::CursorIcon::ResizeColumn),
+        ("height sash", height.center(), egui::CursorIcon::ResizeRow),
+    ] {
+        f.frame(vec![Event::PointerMoved(position)], None);
+        f.frame(Vec::new(), None);
+        if f.cursor != expected {
+            failures.push(format!("{name}: {:?}, expected {expected:?}", f.cursor));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]

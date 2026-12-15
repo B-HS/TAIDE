@@ -15,9 +15,7 @@ use taide_native_terminal::{
     input::{InputAction, Key, Modifiers, MouseAction, MouseButton, MouseInput, NativeInput},
     session::Phase,
 };
-use taide_native_ui::{
-    centered_stack, lucide_icons::Lucide, ui_button, ui_menu, ui_tokens::Tokens,
-};
+use taide_native_ui::{centered_stack, ui_button, ui_menu, ui_tokens::Tokens};
 
 #[cfg(test)]
 use taide_native_terminal::Rgb;
@@ -1200,6 +1198,7 @@ struct MenuSnapshot {
     root_items: Vec<egui::Id>,
     root_search: ui_menu::Search,
     split_search: ui_menu::Search,
+    opening_press: ui_menu::OpeningPress,
 }
 
 #[derive(Clone, Copy)]
@@ -1267,7 +1266,12 @@ fn terminal_context_menu(
             .clicked()
             .then_some(egui::SetOpenCommand::Bool(false))
     })
-    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    .close_behavior(
+        view.menu
+            .as_ref()
+            .map_or_else(ui_menu::OpeningPress::default, |menu| menu.opening_press)
+            .close_behavior(),
+    );
     if let Some(position) = opening.or_else(|| view.menu.as_ref().map(|menu| menu.position)) {
         popup = popup.at_position(position);
     }
@@ -1323,6 +1327,11 @@ fn terminal_context_menu(
             root_items: Vec::new(),
             root_search: ui_menu::Search::default(),
             split_search: ui_menu::Search::default(),
+            opening_press: if opening.is_some() {
+                ui_menu::OpeningPress::pressed()
+            } else {
+                ui_menu::OpeningPress::default()
+            },
         });
     }
     let Some(menu) = &mut view.menu else {
@@ -1375,31 +1384,13 @@ fn terminal_context_menu(
                 );
                 let mut menu_items = Vec::new();
                 let mut choices = Vec::new();
-                for (key, enabled, choice, icon) in [
-                    (
-                        "terminal.copy",
-                        menu.can_copy,
-                        MenuAction::Copy,
-                        Lucide::Copy,
-                    ),
-                    (
-                        "terminal.paste",
-                        true,
-                        MenuAction::Paste,
-                        Lucide::ClipboardPaste,
-                    ),
-                    (
-                        "terminal.selectAll",
-                        true,
-                        MenuAction::SelectAll,
-                        Lucide::SquareDashedMousePointer,
-                    ),
+                for (key, enabled, choice) in [
+                    ("terminal.copy", menu.can_copy, MenuAction::Copy),
+                    ("terminal.paste", true, MenuAction::Paste),
+                    ("terminal.selectAll", true, MenuAction::SelectAll),
                 ] {
                     let text = label(key);
-                    let item = ui_menu::item(
-                        menu_ui,
-                        ui_menu::Item::new(&text).icon(icon).enabled(enabled),
-                    );
+                    let item = ui_menu::item(menu_ui, ui_menu::Item::new(&text).enabled(enabled));
                     menu_items.push((item.id, item.enabled(), text));
                     choices.push((item.id, choice));
                     if item.clicked() {
@@ -1408,10 +1399,7 @@ fn terminal_context_menu(
                     }
                 }
                 ui_menu::separator(menu_ui);
-                let clear = ui_menu::item(
-                    menu_ui,
-                    ui_menu::Item::new(&label("terminal.clear")).icon(Lucide::Eraser),
-                );
+                let clear = ui_menu::item(menu_ui, ui_menu::Item::new(&label("terminal.clear")));
                 menu_items.push((clear.id, clear.enabled(), label("terminal.clear")));
                 choices.push((clear.id, MenuAction::Clear));
                 if clear.clicked() {
@@ -1447,7 +1435,7 @@ fn terminal_context_menu(
                     });
                 }
                 let split_label = label("tab.split");
-                let split_trigger = ui_menu::Item::new(&split_label).icon(Lucide::GitCompare);
+                let split_trigger = ui_menu::Item::new(&split_label);
                 let (split, submenu) =
                     ui_menu::submenu(menu_ui, split_trigger, open_override, |submenu| {
                         use taide_model::layout::DropEdge;
@@ -1473,36 +1461,16 @@ fn terminal_context_menu(
                         submenu.scope_builder(
                             egui::UiBuilder::new().accessibility_parent(split_owner),
                             |submenu| {
-                                for (edge, key, enabled, icon) in [
-                                    (
-                                        DropEdge::Left,
-                                        "editorArea.splitLeft",
-                                        menu.horizontal,
-                                        Lucide::PanelLeft,
-                                    ),
-                                    (
-                                        DropEdge::Right,
-                                        "editorArea.splitRight",
-                                        menu.horizontal,
-                                        Lucide::PanelRight,
-                                    ),
-                                    (
-                                        DropEdge::Top,
-                                        "editorArea.splitTop",
-                                        menu.vertical,
-                                        Lucide::PanelTop,
-                                    ),
-                                    (
-                                        DropEdge::Bottom,
-                                        "editorArea.splitBottom",
-                                        menu.vertical,
-                                        Lucide::PanelBottom,
-                                    ),
+                                for (edge, key, enabled) in [
+                                    (DropEdge::Left, "editorArea.splitLeft", menu.horizontal),
+                                    (DropEdge::Right, "editorArea.splitRight", menu.horizontal),
+                                    (DropEdge::Top, "editorArea.splitTop", menu.vertical),
+                                    (DropEdge::Bottom, "editorArea.splitBottom", menu.vertical),
                                 ] {
                                     let text = label(key);
                                     let item = ui_menu::item(
                                         submenu,
-                                        ui_menu::Item::new(&text).icon(icon).enabled(enabled),
+                                        ui_menu::Item::new(&text).enabled(enabled),
                                     );
                                     if menu.split_focus_pending && item.enabled() {
                                         item.request_focus();
@@ -1545,10 +1513,7 @@ fn terminal_context_menu(
                         node.set_controls([split_owner.accesskit_id()]);
                     }
                 });
-                let new = ui_menu::item(
-                    menu_ui,
-                    ui_menu::Item::new(&label("tab.newTerminal")).icon(Lucide::SquareTerminal),
-                );
+                let new = ui_menu::item(menu_ui, ui_menu::Item::new(&label("tab.newTerminal")));
                 menu_items.push((new.id, new.enabled(), label("tab.newTerminal")));
                 choices.push((new.id, MenuAction::New));
                 if new.clicked() {
@@ -1556,10 +1521,7 @@ fn terminal_context_menu(
                     menu_ui.close();
                 }
                 ui_menu::separator(menu_ui);
-                let kill = ui_menu::item(
-                    menu_ui,
-                    ui_menu::Item::new(&label("terminal.kill")).icon(Lucide::Trash2),
-                );
+                let kill = ui_menu::item(menu_ui, ui_menu::Item::new(&label("terminal.kill")));
                 menu_items.push((kill.id, kill.enabled(), label("terminal.kill")));
                 choices.push((kill.id, MenuAction::Kill));
                 if kill.clicked() {
@@ -1577,6 +1539,7 @@ fn terminal_context_menu(
             },
         );
     });
+    menu.opening_press.finish_pass(ui.ctx());
     let effect = action.map(|action| MenuEffect {
         action,
         target,

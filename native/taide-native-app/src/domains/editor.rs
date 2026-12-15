@@ -6446,11 +6446,15 @@ impl EditorSurfaces for AppSurfaces<'_> {
                         ui_button::show(ui, spec, &tokens).clicked()
                     })
                     .inner;
-                egui::ScrollArea::vertical()
-                    .id_salt(("native-missing-draft", &tab.id))
-                    .show(ui, |ui| {
+                taide_native_ui::ui_scroll::show_default(
+                    ui,
+                    ("native-missing-draft", &tab.id),
+                    taide_native_ui::ui_scroll::Orientation::Vertical,
+                    egui::ScrollArea::vertical().auto_shrink([false, false]),
+                    |ui| {
                         ui.label(egui::RichText::new(&draft.mirror.content).monospace());
-                    });
+                    },
+                );
                 saved
             });
             if saved == Some(true) {
@@ -7733,6 +7737,9 @@ mod editor_auto_save_tests;
 #[path = "../application-editor-boundary-tests.rs"]
 mod editor_boundary_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-editor-context-menu-release-tests.rs"]
+mod editor_context_menu_release_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-editor-cursor-tests.rs"]
 mod editor_cursor_tests;
 #[cfg(all(test, unix))]
@@ -7747,6 +7754,9 @@ mod file_loading_layout_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-minimap-tests.rs"]
 mod minimap_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-missing-draft-scrollbar-tests.rs"]
+mod missing_draft_scrollbar_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-open-and-go-tests.rs"]
 mod open_and_go_tests;

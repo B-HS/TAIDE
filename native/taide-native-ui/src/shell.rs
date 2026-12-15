@@ -101,6 +101,7 @@ const WELCOME_RECENT_ROW_PADDING: Vec2 = vec2(8.0, 4.0);
 const WELCOME_COLUMN_HEIGHT_ATOM: &str = "welcome-column-height";
 const WELCOME_COLUMN_HEIGHT_SETTLE: f32 = 0.5;
 const WELCOME_COLUMN_DISCARD_REASON: &str = "Welcome column height changed";
+const WELCOME_SCROLL_SALT: &str = "welcome-scroll";
 const LUCIDE_VIEWBOX: f32 = 24.0;
 const LUCIDE_STROKE: f32 = 2.0;
 const LUCIDE_KEYBOARD_FRAME: [f32; 5] = [2.0, 4.0, 20.0, 16.0, 2.0];
@@ -1459,20 +1460,10 @@ impl NativeShell {
             .align(egui::RectAlign::RIGHT_START)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         ui_menu::dropdown(menu, |ui, entries| {
-            if menu_item(
-                ui,
-                entries,
-                Some(Lucide::FolderInput),
-                surfaces.text("sidebar.openByPath"),
-            ) {
+            if menu_item(ui, entries, surfaces.text("sidebar.openByPath")) {
                 intents.push(ShellIntent::OpenProjectByPath);
             }
-            if menu_item(
-                ui,
-                entries,
-                Some(Lucide::FolderOpen),
-                surfaces.text("sidebar.openViaFinder"),
-            ) {
+            if menu_item(ui, entries, surfaces.text("sidebar.openViaFinder")) {
                 intents.push(ShellIntent::OpenFolder);
             }
             let recent = surfaces.rail_recent_projects();
@@ -2210,12 +2201,7 @@ impl NativeShell {
                         let add_menu =
                             egui::Popup::menu(&response).align(egui::RectAlign::BOTTOM_END);
                         ui_menu::dropdown(add_menu, |ui, entries| {
-                            if menu_item(
-                                ui,
-                                entries,
-                                Some(Lucide::FilePlus),
-                                surfaces.text("tab.newUntitledFile"),
-                            ) {
+                            if menu_item(ui, entries, surfaces.text("tab.newUntitledFile")) {
                                 intents.push(ShellIntent::Editor(
                                     crate::intents::editor::Intent::NewUntitled {
                                         project: project.clone(),
@@ -2223,12 +2209,7 @@ impl NativeShell {
                                     },
                                 ));
                             }
-                            if menu_item(
-                                ui,
-                                entries,
-                                Some(Lucide::Terminal),
-                                surfaces.text("tab.newTerminal"),
-                            ) {
+                            if menu_item(ui, entries, surfaces.text("tab.newTerminal")) {
                                 intents.push(ShellIntent::TerminalAgent(
                                     crate::intents::terminal_agent::Intent::NewTerminal {
                                         project: project.clone(),
@@ -2514,9 +2495,12 @@ impl NativeShell {
         child(ui, rect, "welcome", |ui| {
             let measured = ui.id().with(WELCOME_COLUMN_HEIGHT_ATOM);
             let previous = ui.data(|data| data.get_temp::<f32>(measured));
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
+            crate::ui_scroll::show_default(
+                ui,
+                WELCOME_SCROLL_SALT,
+                crate::ui_scroll::Orientation::Vertical,
+                egui::ScrollArea::vertical().auto_shrink([false, false]),
+                |ui| {
                     let area = ui.max_rect();
                     let width = WELCOME_WIDTH.min(area.width());
                     let top = previous.map_or(WELCOME_PADDING_Y, |height| {
@@ -2544,7 +2528,8 @@ impl NativeShell {
                         ui.data_mut(|data| data.insert_temp(measured, height));
                         ui.ctx().request_discard(WELCOME_COLUMN_DISCARD_REASON);
                     }
-                });
+                },
+            );
         });
     }
 
@@ -2734,38 +2719,25 @@ struct TabMenuContext<'a> {
     has_closed_tabs: bool,
 }
 
-const SPLIT_EDGES: [(DropEdge, &str, Lucide); 4] = [
-    (DropEdge::Left, "editorArea.splitLeft", Lucide::PanelLeft),
-    (DropEdge::Right, "editorArea.splitRight", Lucide::PanelRight),
-    (DropEdge::Top, "editorArea.splitTop", Lucide::PanelTop),
-    (
-        DropEdge::Bottom,
-        "editorArea.splitBottom",
-        Lucide::PanelBottom,
-    ),
+const SPLIT_EDGES: [(DropEdge, &str); 4] = [
+    (DropEdge::Left, "editorArea.splitLeft"),
+    (DropEdge::Right, "editorArea.splitRight"),
+    (DropEdge::Top, "editorArea.splitTop"),
+    (DropEdge::Bottom, "editorArea.splitBottom"),
 ];
 
-fn menu_item(
-    ui: &mut Ui,
-    entries: &mut ui_menu::Menu,
-    icon: Option<Lucide>,
-    label: String,
-) -> bool {
-    enabled_menu_item(ui, entries, icon, true, label)
+fn menu_item(ui: &mut Ui, entries: &mut ui_menu::Menu, label: String) -> bool {
+    enabled_menu_item(ui, entries, true, label)
 }
 
 fn enabled_menu_item(
     ui: &mut Ui,
     entries: &mut ui_menu::Menu,
-    icon: Option<Lucide>,
     is_enabled: bool,
     label: String,
 ) -> bool {
     entries
-        .item(
-            ui,
-            ui_menu::Item::new(&label).icon_if(icon).enabled(is_enabled),
-        )
+        .item(ui, ui_menu::Item::new(&label).enabled(is_enabled))
         .clicked()
 }
 
@@ -2799,18 +2771,13 @@ fn project_menu(
         .iter()
         .rev()
         .find(|group| group.members.contains(project));
-    if menu_item(ui, entries, None, surfaces.text("project.close")) {
+    if menu_item(ui, entries, surfaces.text("project.close")) {
         intents.push(ShellIntent::CloseProject(project.clone()));
     }
     ui_menu::separator(ui);
     for (edge, key) in SHELL_SLOT_OPEN_EDGES {
-        if enabled_menu_item(
-            ui,
-            entries,
-            None,
-            menu.focused_slot.is_some(),
-            surfaces.text(key),
-        ) && let Some(slot) = menu.focused_slot
+        if enabled_menu_item(ui, entries, menu.focused_slot.is_some(), surfaces.text(key))
+            && let Some(slot) = menu.focused_slot
         {
             intents.push(ShellIntent::OpenProjectInSlot {
                 project: project.clone(),
@@ -2824,7 +2791,7 @@ fn project_menu(
     entries.submenu(ui, ui_menu::Item::new(&add_to), |ui, entries| {
         for group in menu.groups {
             let is_member = current.is_some_and(|current| current.id == group.id);
-            if enabled_menu_item(ui, entries, None, !is_member, group.name.clone()) {
+            if enabled_menu_item(ui, entries, !is_member, group.name.clone()) {
                 let mut members = group.members.clone();
                 if !members.contains(project) {
                     members.push(project.clone());
@@ -2838,14 +2805,13 @@ fn project_menu(
         if !menu.groups.is_empty() {
             ui_menu::separator(ui);
         }
-        if menu_item(ui, entries, None, surfaces.text("projectGroup.newGroup")) {
+        if menu_item(ui, entries, surfaces.text("projectGroup.newGroup")) {
             intents.push(ShellIntent::NewProjectGroup(project.clone()));
         }
     });
     if enabled_menu_item(
         ui,
         entries,
-        None,
         current.is_some(),
         surfaces.text("projectGroup.removeFrom"),
     ) && let Some(group) = current
@@ -2861,25 +2827,19 @@ fn project_menu(
         });
     }
     ui_menu::separator(ui);
-    if menu_item(
-        ui,
-        entries,
-        None,
-        surfaces.text("project.openInFileManager"),
-    ) {
+    if menu_item(ui, entries, surfaces.text("project.openInFileManager")) {
         intents.push(ShellIntent::OpenPath(menu.project.root.clone()));
     }
-    if menu_item(ui, entries, None, surfaces.text("project.copyPath")) {
+    if menu_item(ui, entries, surfaces.text("project.copyPath")) {
         intents.push(ShellIntent::CopyText(menu.project.root.clone()));
     }
     ui_menu::separator(ui);
-    if menu_item(ui, entries, None, surfaces.text("project.displayMenu")) {
+    if menu_item(ui, entries, surfaces.text("project.displayMenu")) {
         intents.push(ShellIntent::EditProjectDisplay(project.clone()));
     }
     if enabled_menu_item(
         ui,
         entries,
-        None,
         is_project_display_customized(menu.display),
         surfaces.text("project.displayReset"),
     ) {
@@ -2898,14 +2858,14 @@ fn group_menu(
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
 ) {
-    if menu_item(ui, entries, None, surfaces.text("projectGroup.open")) {
+    if menu_item(ui, entries, surfaces.text("projectGroup.open")) {
         intents.push(ShellIntent::OpenProjectGroup(group.clone()));
     }
     ui_menu::separator(ui);
-    if menu_item(ui, entries, None, surfaces.text("projectGroup.edit")) {
+    if menu_item(ui, entries, surfaces.text("projectGroup.edit")) {
         intents.push(ShellIntent::EditProjectGroup(group.clone()));
     }
-    if menu_item(ui, entries, None, surfaces.text("projectGroup.delete")) {
+    if menu_item(ui, entries, surfaces.text("projectGroup.delete")) {
         intents.push(ShellIntent::DeleteProjectGroup(group.clone()));
     }
 }
@@ -2921,12 +2881,12 @@ fn close_saved_and_all(
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
 ) {
-    if menu_item(ui, entries, None, surfaces.text("tab.closeSaved")) {
+    if menu_item(ui, entries, surfaces.text("tab.closeSaved")) {
         intents.push(close_requests(
             menu.tabs.iter().filter(|tab| !tab.dirty).cloned(),
         ));
     }
-    if menu_item(ui, entries, None, surfaces.text("tab.closeAll")) {
+    if menu_item(ui, entries, surfaces.text("tab.closeAll")) {
         intents.push(close_requests(menu.tabs.iter().cloned()));
     }
 }
@@ -2940,10 +2900,10 @@ fn split_menu(
     intents: &mut Vec<ShellIntent>,
 ) {
     let split = surfaces.text("tab.split");
-    let trigger = ui_menu::Item::new(&split).icon(Lucide::GitCompare);
+    let trigger = ui_menu::Item::new(&split);
     entries.submenu(ui, trigger, |ui, entries| {
-        for (edge, key, icon) in SPLIT_EDGES {
-            if menu_item(ui, entries, Some(icon), surfaces.text(key)) {
+        for (edge, key) in SPLIT_EDGES {
+            if menu_item(ui, entries, surfaces.text(key)) {
                 intents.push(ShellIntent::Mutate(ShellMutation::SplitTab {
                     pane: pane.clone(),
                     edge,
@@ -2964,33 +2924,29 @@ fn tab_menu(
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
 ) {
-    if menu_item(ui, entries, Some(Lucide::X), surfaces.text("tab.close")) {
+    if menu_item(ui, entries, surfaces.text("tab.close")) {
         intents.push(ShellIntent::RequestCloseTab(tab.id.clone()));
     }
-    if menu_item(ui, entries, None, surfaces.text("tab.closeOthers")) {
+    if menu_item(ui, entries, surfaces.text("tab.closeOthers")) {
         intents.push(close_requests(
             menu.tabs.iter().filter(|other| other.id != tab.id).cloned(),
         ));
     }
-    if menu_item(ui, entries, None, surfaces.text("tab.closeToRight"))
+    if menu_item(ui, entries, surfaces.text("tab.closeToRight"))
         && let Some(index) = menu.tabs.iter().position(|other| other.id == tab.id)
     {
         intents.push(close_requests(menu.tabs[index + 1..].iter().cloned()));
     }
     close_saved_and_all(ui, entries, menu, surfaces, intents);
     ui_menu::separator(ui);
-    let (pin_key, pin_icon) = if tab.pinned {
-        ("tab.unpin", Lucide::PinOff)
-    } else {
-        ("tab.pin", Lucide::Pin)
-    };
-    if menu_item(ui, entries, Some(pin_icon), surfaces.text(pin_key)) {
+    let pin_key = if tab.pinned { "tab.unpin" } else { "tab.pin" };
+    if menu_item(ui, entries, surfaces.text(pin_key)) {
         intents.push(ShellIntent::Mutate(ShellMutation::PinTab {
             tab: tab.id.clone(),
             pinned: !tab.pinned,
         }));
     }
-    if tab.preview && menu_item(ui, entries, None, surfaces.text("tab.keepOpen")) {
+    if tab.preview && menu_item(ui, entries, surfaces.text("tab.keepOpen")) {
         intents.push(ShellIntent::Mutate(ShellMutation::KeepTab(tab.id.clone())));
     }
     if surfaces.can_manage_agent_hooks()
@@ -3011,7 +2967,7 @@ fn tab_menu(
                 crate::intents::terminal_agent::HookAction::Uninstall,
             ),
         ] {
-            if menu_item(ui, entries, None, surfaces.text(key)) {
+            if menu_item(ui, entries, surfaces.text(key)) {
                 intents.push(ShellIntent::TerminalAgent(
                     crate::intents::terminal_agent::Intent::AgentHooks {
                         project: menu.project.clone(),
@@ -3024,21 +2980,16 @@ fn tab_menu(
     }
     if let TabKind::File { path } = &tab.kind {
         ui_menu::separator(ui);
-        if menu_item(ui, entries, None, surfaces.text("explorer.copyPath")) {
+        if menu_item(ui, entries, surfaces.text("explorer.copyPath")) {
             intents.push(ShellIntent::CopyText(path.clone()));
         }
         if let Some(root) = menu.root
-            && menu_item(ui, entries, None, surfaces.text("tab.copyRelativePath"))
+            && menu_item(ui, entries, surfaces.text("tab.copyRelativePath"))
         {
             intents.push(ShellIntent::CopyText(relative_path(root, path).to_owned()));
         }
         ui_menu::separator(ui);
-        if menu_item(
-            ui,
-            entries,
-            Some(Lucide::FolderOpen),
-            surfaces.text("explorer.revealInFinder"),
-        ) {
+        if menu_item(ui, entries, surfaces.text("explorer.revealInFinder")) {
             intents.push(ShellIntent::RevealPath(path.clone()));
         }
         let reveal = |rename| match (menu.slot, menu.window) {
@@ -3061,16 +3012,13 @@ fn tab_menu(
             (None, None) => None,
         };
         if menu.slot.is_some() || menu.window.is_some() {
-            for (key, rename, icon) in [
-                ("tab.revealInExplorerView", false, Lucide::FolderTree),
-                ("tab.rename", true, Lucide::Pencil),
-            ] {
-                if menu_item(ui, entries, Some(icon), surfaces.text(key)) {
+            for (key, rename) in [("tab.revealInExplorerView", false), ("tab.rename", true)] {
+                if menu_item(ui, entries, surfaces.text(key)) {
                     intents.extend(reveal(rename));
                 }
             }
         }
-        if menu_item(ui, entries, None, surfaces.text("tab.openChanges")) {
+        if menu_item(ui, entries, surfaces.text("tab.openChanges")) {
             intents.push(ShellIntent::Git(
                 crate::intents::git::Intent::OpenTabChanges {
                     project: menu.project.clone(),
@@ -3080,12 +3028,7 @@ fn tab_menu(
                 },
             ));
         }
-        if menu_item(
-            ui,
-            entries,
-            Some(Lucide::History),
-            surfaces.text("git.fileHistory"),
-        ) {
+        if menu_item(ui, entries, surfaces.text("git.fileHistory")) {
             intents.push(ShellIntent::Git(
                 crate::intents::git::Intent::OpenFileHistory {
                     project: menu.project.clone(),
@@ -3100,7 +3043,7 @@ fn tab_menu(
                     ("explorer.openWithEditor", false),
                     ("explorer.openWithPreview", true),
                 ] {
-                    if menu_item(ui, entries, None, surfaces.text(key)) {
+                    if menu_item(ui, entries, surfaces.text(key)) {
                         intents.push(ShellIntent::Preview(
                             crate::intents::preview::Intent::ReopenWith {
                                 path: path.clone(),
@@ -3119,22 +3062,10 @@ fn tab_menu(
         tab: tab.id.clone(),
         target,
     };
-    if menu_item(
-        ui,
-        entries,
-        Some(Lucide::AppWindow),
-        surfaces.text("tab.moveToNewWindow"),
-    ) {
+    if menu_item(ui, entries, surfaces.text("tab.moveToNewWindow")) {
         intents.push(move_to(TabWindowTarget::NewAuxiliary));
     }
-    if menu.window.is_some()
-        && menu_item(
-            ui,
-            entries,
-            Some(Lucide::ArrowLeftToLine),
-            surfaces.text("tab.moveToMainWindow"),
-        )
-    {
+    if menu.window.is_some() && menu_item(ui, entries, surfaces.text("tab.moveToMainWindow")) {
         intents.push(move_to(TabWindowTarget::Main));
     }
     for slot in menu
@@ -3147,7 +3078,7 @@ fn tab_menu(
             "tab.moveToWindowNumbered",
             &[("slot", slot.to_string().as_str())],
         );
-        if menu_item(ui, entries, None, label) {
+        if menu_item(ui, entries, label) {
             intents.push(move_to(TabWindowTarget::Existing { slot }));
         }
     }
@@ -3161,12 +3092,7 @@ fn tab_bar_menu(
     surfaces: &impl ShellSurfaces,
     intents: &mut Vec<ShellIntent>,
 ) {
-    if menu_item(
-        ui,
-        entries,
-        Some(Lucide::FilePlus),
-        surfaces.text("tab.newUntitledFile"),
-    ) {
+    if menu_item(ui, entries, surfaces.text("tab.newUntitledFile")) {
         intents.push(ShellIntent::Editor(
             crate::intents::editor::Intent::NewUntitled {
                 project: menu.project.clone(),
@@ -3174,12 +3100,7 @@ fn tab_bar_menu(
             },
         ));
     }
-    if menu_item(
-        ui,
-        entries,
-        Some(Lucide::Terminal),
-        surfaces.text("tab.newTerminal"),
-    ) {
+    if menu_item(ui, entries, surfaces.text("tab.newTerminal")) {
         intents.push(ShellIntent::TerminalAgent(
             crate::intents::terminal_agent::Intent::NewTerminal {
                 project: menu.project.clone(),
@@ -3189,12 +3110,7 @@ fn tab_bar_menu(
     }
     if menu.has_closed_tabs {
         ui_menu::separator(ui);
-        if menu_item(
-            ui,
-            entries,
-            Some(Lucide::RotateCcw),
-            surfaces.text("keymap.reopenClosedTab"),
-        ) {
+        if menu_item(ui, entries, surfaces.text("keymap.reopenClosedTab")) {
             intents.push(ShellIntent::Mutate(ShellMutation::ReopenClosed(
                 menu.project.clone(),
             )));
@@ -3209,12 +3125,7 @@ fn tab_bar_menu(
         split_menu(ui, entries, menu.pane, active, surfaces, intents);
     }
     ui_menu::separator(ui);
-    if menu_item(
-        ui,
-        entries,
-        Some(Lucide::Sparkles),
-        surfaces.text("tab.openWelcome"),
-    ) {
+    if menu_item(ui, entries, surfaces.text("tab.openWelcome")) {
         intents.push(ShellIntent::OpenWelcome {
             project: menu.project.clone(),
             pane: menu.pane.clone(),

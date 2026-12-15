@@ -18,6 +18,10 @@ enum Seen {
 }
 
 fn render(context: &egui::Context, viewport: ViewportId) -> Seen {
+    rendered(context, viewport).0
+}
+
+fn rendered(context: &egui::Context, viewport: ViewportId) -> (Seen, egui::FullOutput) {
     let mut seen = None;
     let mut output = context.run_ui(
         RawInput {
@@ -48,7 +52,59 @@ fn render(context: &egui::Context, viewport: ViewportId) -> Seen {
         },
     );
     output.textures_delta.clear();
-    seen.expect("boundary was drawn")
+    (seen.expect("boundary was drawn"), output)
+}
+
+const ORIGINAL_SCROLLBAR_SIZE: f32 = 10.0;
+const ORIGINAL_SCROLLBAR_THUMB_RADIUS: u8 = 5;
+const SCROLLBAR_THUMB: Color32 = Color32::from_rgb(45, 46, 47);
+const TOLERANCE: f32 = 0.01;
+
+#[test]
+fn 개발_빌드의_stack이_넘치면_원본_pre_overflow_auto처럼_오른쪽_10px_둥근_세로_막대를_그린다() {
+    let context = egui::Context::default();
+    crate::ui_tokens::Tokens {
+        scrollbar_thumb: SCROLLBAR_THUMB,
+        ..crate::ui_tokens::Tokens::resolve(&context)
+    }
+    .store(&context);
+    assert_eq!(render(&context, ViewportId::ROOT), Seen::Shown);
+    inject_panic(&context, Region::SidebarPanel);
+    assert_ne!(render(&context, ViewportId::ROOT), Seen::Shown);
+    let (seen, output) = rendered(&context, ViewportId::ROOT);
+    assert_eq!(seen, Seen::Fallback);
+    let description = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == DESCRIPTION_KEY => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .expect("description");
+    let thumbs = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == SCROLLBAR_THUMB => Some(rect.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let vertical = thumbs
+        .iter()
+        .find(|thumb| (thumb.rect.width() - ORIGINAL_SCROLLBAR_SIZE).abs() < TOLERANCE)
+        .unwrap_or_else(|| panic!("a vertical thumb on the stack: {thumbs:?}"));
+    assert!(
+        (vertical.rect.right() - SCREEN[0]).abs() < TOLERANCE
+            && (vertical.rect.top() - (description.bottom() + GAP)).abs() < TOLERANCE,
+        "the bar takes the right 10px of the max-w-full stack box below the description: \
+         {vertical:?} {description:?}"
+    );
+    assert_eq!(
+        vertical.corner_radius,
+        egui::CornerRadius::same(ORIGINAL_SCROLLBAR_THUMB_RADIUS)
+    );
 }
 
 #[test]

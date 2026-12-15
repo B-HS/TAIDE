@@ -1862,6 +1862,7 @@ impl State {
                             }
                         });
                     let rect = frame.response.rect;
+                    editor_markup::keep_default_cursor(ui, rect);
                     let mut actual = layout;
                     actual.rect = rect;
                     self.resize_details(ui, id, actual, colors.resize);

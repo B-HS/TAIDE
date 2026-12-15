@@ -676,6 +676,8 @@ shell-21 complete(기능표 114행) — 작업 없음.
 
 - Git 병합 완료.
 
+갱신(2026-12-15): 사용자 결정(`docs/acknowledge/2026-12-15-native-menu-icons-removed.md`)으로 탭 메뉴·탭 막대 메뉴 항목 아이콘을 없앴습니다(`ui_menu::Item` 아이콘 필드 삭제, `shell.rs` `menu_item`·`enabled_menu_item` 아이콘 인자 삭제). 근거 `docs/quality-assurance/2026-12-15-native-lane-fix-desktop-12-context-menu.md`.
+
 ---
 
 ### 3.8 shell-89 탭 콘텐츠: diff/commit diff/claudeDiff/searchEditor

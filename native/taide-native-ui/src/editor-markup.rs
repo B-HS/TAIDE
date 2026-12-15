@@ -73,6 +73,51 @@ impl<T: crate::editor_documentation::Provider + ?Sized> Provider for T {
     }
 }
 
+pub(crate) fn keep_default_cursor(ui: &Ui, rect: egui::Rect) {
+    let context = ui.ctx();
+    if context
+        .with_plugin(|_: &mut DefaultTextCursor| ())
+        .is_none()
+    {
+        context.add_plugin(DefaultTextCursor::default());
+    }
+    let layer = ui.layer_id();
+    context.with_plugin(|plugin: &mut DefaultTextCursor| plugin.regions.push((layer, rect)));
+}
+
+#[derive(Default)]
+struct DefaultTextCursor {
+    regions: Vec<(egui::LayerId, egui::Rect)>,
+}
+
+impl egui::plugin::Plugin for DefaultTextCursor {
+    fn debug_name(&self) -> &'static str {
+        "DefaultTextCursor"
+    }
+
+    fn on_begin_pass(&mut self, _: &mut Ui) {
+        self.regions.clear();
+    }
+
+    fn on_end_pass(&mut self, ui: &mut Ui) {
+        let context = ui.ctx();
+        if context.output(|output| output.cursor_icon) != egui::CursorIcon::Text {
+            return;
+        }
+        let Some(pointer) = context.pointer_latest_pos() else {
+            return;
+        };
+        let layer = context.layer_id_at(pointer);
+        if self
+            .regions
+            .iter()
+            .any(|(region, rect)| layer == Some(*region) && rect.contains(pointer))
+        {
+            context.set_cursor_icon(egui::CursorIcon::Default);
+        }
+    }
+}
+
 pub fn show(
     ui: &mut Ui,
     document: &RichDocument,

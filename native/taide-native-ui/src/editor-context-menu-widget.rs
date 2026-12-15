@@ -1,15 +1,13 @@
 use std::time::Duration;
 
-use egui::{
-    Button, Event, EventFilter, Id, Key, Popup, PopupCloseBehavior, Rect, Response, Sense,
-    SetOpenCommand, Ui,
-};
+use egui::{Button, Event, EventFilter, Id, Key, Popup, Rect, Response, Sense, SetOpenCommand, Ui};
 use taide_native_editor::document::EditorError;
 use taide_native_editor::store::EditorStore;
 use taide_native_editor::view::ViewId;
 
 use super::{Action, Entry, Group, Item, Session, right_click};
 use crate::editor_geometry::EditorGeometry;
+use crate::ui_menu::OpeningPress;
 
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(1);
 const FOCUS_FILTER: EventFilter = EventFilter {
@@ -68,6 +66,7 @@ struct Navigation {
 struct State {
     session: Option<Session>,
     opened_frame: Option<u64>,
+    opening_press: OpeningPress,
     pending_focus: Option<Id>,
     root_ids: Vec<Id>,
     submenu_ids: Vec<Id>,
@@ -426,6 +425,11 @@ pub fn open(
                 groups(store, source),
             )?),
             opened_frame: Some(ui.ctx().cumulative_frame_nr()),
+            opening_press: if head.is_some() {
+                OpeningPress::pressed()
+            } else {
+                OpeningPress::default()
+            },
             ..State::default()
         };
         ui.ctx().data_mut(|data| data.insert_temp(state_id, state));
@@ -507,7 +511,7 @@ pub fn paint(
     let popup = popup
         .open_memory(opened.then_some(SetOpenCommand::Bool(true)))
         .at_position(session.anchor)
-        .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        .close_behavior(state.opening_press.close_behavior());
     let mut action = None;
     let entries = session
         .groups
@@ -709,6 +713,7 @@ pub fn paint(
             menu_ui.close();
         }
     });
+    state.opening_press.finish_pass(ui.ctx());
     if let Some(shown) = shown {
         output.geometry.rect = Some(shown.response.rect);
     }

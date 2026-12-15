@@ -1947,6 +1947,69 @@ fn completion_목록_행과_더보기와_상세_닫기는_손가락이다() {
     );
 }
 
+#[test]
+fn completion_상세_본문_글자는_원본_suggest_details처럼_화살표이고_ai_inline_edit_단추는_원본_button처럼_화살표다()
+ {
+    let mut fixture = Fixture::new();
+    fixture.open();
+    fixture.frame(0.3, Vec::new(), &[Command::ToggleDetails]);
+    fixture.frame(0.4, Vec::new(), &[]);
+    let details = fixture.geometry.details.expect("details pane");
+    let close = fixture
+        .geometry
+        .details_close
+        .expect("details close button");
+    let texts = fixture
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => {
+                let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
+                (details.contains_rect(rect)
+                    && !close.intersects(rect)
+                    && !text.galley.job.text.trim().is_empty())
+                .then_some(rect)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(!texts.is_empty(), "details text");
+    let mut failures = Vec::new();
+    for (index, text) in texts.iter().enumerate() {
+        let cursor = fixture.hover(0.5 + index as f64, text.center());
+        if cursor != egui::CursorIcon::Default {
+            failures.push(format!("details text {text:?} shows {cursor:?}"));
+        }
+    }
+    for (loading, labels) in [
+        (
+            false,
+            ["ai.inlineEditReject", "ai.inlineEditAccept"].as_slice(),
+        ),
+        (true, ["common.cancel"].as_slice()),
+    ] {
+        let mut fixture = Fixture::new();
+        open_ai_edit(&mut fixture, (!loading).then_some(EDIT_PREVIEW), loading);
+        for (index, label) in labels.iter().enumerate() {
+            let text = fixture
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == *label => {
+                        Some(text.pos + text.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("visible AI edit button: {label}"));
+            let cursor = fixture.hover(0.3 + index as f64, text);
+            if cursor != egui::CursorIcon::Default {
+                failures.push(format!("AI edit {label} button shows {cursor:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 fn open_ai_edit(fixture: &mut Fixture, preview: Option<&str>, loading: bool) {
     fixture.completion.edit = Some(taide_native_ui::editor_ai_edit::Session {
         token: 1,
@@ -2326,6 +2389,85 @@ fn inline_suggest_toolbar는_hover_지연_뒤_표시하고_항목을_inline_명�
             .selections,
         vec![Selection { anchor: 2, head: 2 }]
     );
+}
+
+#[test]
+fn inline_suggest_toolbar의_활성_항목과_메뉴_행은_원본_action_item처럼_손가락이고_하나뿐인_제안의_이전_다음과_개수는_화살표다()
+ {
+    use taide_native_ui::editor_inline_suggest_toolbar::{
+        ACCEPT, ACCEPT_LINE, ACCEPT_WORD, ALWAYS_SHOW_TOOLBAR, inspect, toggle_always_shown,
+    };
+    const MORE_BUTTON_OFFSET: f32 = 12.0;
+    const PREVIOUS_BUTTON_OFFSET: f32 = 12.0;
+    let mut fixture = Fixture::new();
+    fixture.completion.inline = Some(INLINE_GHOST.into());
+    toggle_always_shown(&fixture.context);
+    for time in [0.0, FRAME_STEP, FRAME_STEP * 2.0] {
+        fixture.frame(time, Vec::new(), &[]);
+    }
+    let body = fixture.body.unwrap();
+    let (toolbar, _) = inspect(&fixture.context, body).unwrap();
+    let mut failures = Vec::new();
+    let mut check = |fixture: &mut Fixture, time: f64, name: &str, position, expected| {
+        let cursor = fixture.hover(time, position);
+        if cursor != expected {
+            failures.push(format!("{name}: {cursor:?}, expected {expected:?}"));
+        }
+    };
+    let accept = painted_text_rect(&fixture, ACCEPT).center();
+    check(
+        &mut fixture,
+        1.0,
+        ACCEPT,
+        accept,
+        egui::CursorIcon::PointingHand,
+    );
+    let word = painted_text_rect(&fixture, ACCEPT_WORD).center();
+    check(
+        &mut fixture,
+        2.0,
+        ACCEPT_WORD,
+        word,
+        egui::CursorIcon::PointingHand,
+    );
+    let previous = pos2(toolbar.left() + PREVIOUS_BUTTON_OFFSET, toolbar.center().y);
+    check(
+        &mut fixture,
+        3.0,
+        "previous",
+        previous,
+        egui::CursorIcon::Default,
+    );
+    let count = painted_text_rect(&fixture, "1/1").center();
+    check(&mut fixture, 4.0, "count", count, egui::CursorIcon::Default);
+    let more = pos2(toolbar.right() - MORE_BUTTON_OFFSET, toolbar.center().y);
+    check(
+        &mut fixture,
+        5.0,
+        "more",
+        more,
+        egui::CursorIcon::PointingHand,
+    );
+    click(&mut fixture, 6.0, more);
+    fixture.frame(7.0, Vec::new(), &[]);
+    let line = painted_text_rect(&fixture, ACCEPT_LINE).center();
+    check(
+        &mut fixture,
+        8.0,
+        ACCEPT_LINE,
+        line,
+        egui::CursorIcon::PointingHand,
+    );
+    let always = painted_text_rect(&fixture, ALWAYS_SHOW_TOOLBAR).center();
+    check(
+        &mut fixture,
+        9.0,
+        ALWAYS_SHOW_TOOLBAR,
+        always,
+        egui::CursorIcon::PointingHand,
+    );
+    toggle_always_shown(&fixture.context);
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]
