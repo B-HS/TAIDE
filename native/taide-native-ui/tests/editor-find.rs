@@ -29,6 +29,13 @@ const VIEW_HEIGHT: f32 = 400.0;
 const LINE_HEIGHT: f32 = 21.0;
 const FONT_SIZE: f32 = 14.0;
 const PADDING: f32 = 8.0;
+const CLOSE_GLYPH: char = '\u{ea76}';
+const NEXT_GLYPH: char = '\u{ea9a}';
+const REPLACE_TOGGLE_GLYPH: char = '\u{eab6}';
+const MATCH_CASE_GLYPH: char = '\u{eab1}';
+const SASH_INSET: f32 = 0.5;
+const UNMATCHED_SEARCH: &str = "fish";
+const SASH_DRAG: f32 = 30.0;
 
 #[derive(Default)]
 struct RejectCompiler(Cell<usize>);
@@ -385,7 +392,20 @@ fn frame_with_shapes(
     store: &mut EditorStore,
     view: ViewId,
 ) -> (bool, Vec<egui::epaint::ClippedShape>) {
+    let (editor_focused, _, output) = frame_output(context, events, find, history, store, view);
+    (editor_focused, output.shapes)
+}
+
+fn frame_output(
+    context: &egui::Context,
+    events: Vec<Event>,
+    find: &mut EditorFind,
+    history: &mut FindHistory,
+    store: &mut EditorStore,
+    view: ViewId,
+) -> (bool, Option<egui::Rect>, egui::FullOutput) {
     let mut editor_focused = false;
+    let mut widget_rect = None;
     let mut output = context.run_ui(
         RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -409,6 +429,7 @@ fn frame_with_shapes(
                 |_, _, _| false,
             )
             .unwrap();
+            widget_rect = widget.rect;
             ui.allocate_space(Vec2::new(ui.available_width(), widget.reserved_height));
             let editor = NativeEditor {
                 appearance: EditorAppearance {
@@ -470,7 +491,42 @@ fn frame_with_shapes(
         },
     );
     output.textures_delta.clear();
-    (editor_focused, output.shapes)
+    (editor_focused, widget_rect, output)
+}
+
+fn hover_cursor(
+    context: &egui::Context,
+    position: egui::Pos2,
+    find: &mut EditorFind,
+    history: &mut FindHistory,
+    store: &mut EditorStore,
+    view: ViewId,
+) -> egui::CursorIcon {
+    frame(
+        context,
+        vec![Event::PointerMoved(position)],
+        find,
+        history,
+        store,
+        view,
+    );
+    frame_output(context, Vec::new(), find, history, store, view)
+        .2
+        .platform_output
+        .cursor_icon
+}
+
+fn glyph_center(output: &egui::FullOutput, glyph: char) -> egui::Pos2 {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.job.text == glyph.to_string() => {
+                Some(egui::Rect::from_min_size(text.pos, text.galley.size()).center())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{glyph:?} 를 그리지 않았습니다"))
 }
 
 fn key(key: Key, modifiers: Modifiers) -> Event {
@@ -766,6 +822,117 @@ fn 범위_추적이_유실되면_전체_문서로_넓혀_치환하지_않고_범
     assert!(find.error.is_none());
     assert!(find.scopes().is_empty());
     assert_eq!(find.results().matches.len(), 1);
+}
+
+#[test]
+fn 찾기_위젯_버튼과_옵션은_손가락이고_비활성_탐색은_화살표이며_크기_조절_띠는_os별_크기_조절_커서다()
+ {
+    for (os, resize) in [
+        (
+            egui::os::OperatingSystem::Mac,
+            egui::CursorIcon::ResizeColumn,
+        ),
+        (
+            egui::os::OperatingSystem::Windows,
+            egui::CursorIcon::ResizeHorizontal,
+        ),
+    ] {
+        let (mut store, view, mut find) = fixture("cat dog cat", false);
+        let compiler = RejectCompiler::default();
+        let context = context();
+        context.set_os(os);
+        let mut history = FindHistory::default();
+        find.execute(FindCommand::Open, &mut store, view, &compiler, None)
+            .unwrap();
+        frame(
+            &context,
+            vec![Event::Text(UNMATCHED_SEARCH.into())],
+            &mut find,
+            &mut history,
+            &mut store,
+            view,
+        );
+        assert!(find.results().matches.is_empty());
+        let (_, rect, painted) = frame_output(
+            &context,
+            Vec::new(),
+            &mut find,
+            &mut history,
+            &mut store,
+            view,
+        );
+        let rect = rect.expect("visible find widget");
+        for glyph in [CLOSE_GLYPH, REPLACE_TOGGLE_GLYPH, MATCH_CASE_GLYPH] {
+            assert_eq!(
+                hover_cursor(
+                    &context,
+                    glyph_center(&painted, glyph),
+                    &mut find,
+                    &mut history,
+                    &mut store,
+                    view
+                ),
+                egui::CursorIcon::PointingHand,
+                "{glyph:?}"
+            );
+        }
+        assert_eq!(
+            hover_cursor(
+                &context,
+                glyph_center(&painted, NEXT_GLYPH),
+                &mut find,
+                &mut history,
+                &mut store,
+                view
+            ),
+            egui::CursorIcon::Default
+        );
+        let sash = egui::pos2(rect.left() + SASH_INSET, rect.center().y);
+        assert_eq!(
+            hover_cursor(&context, sash, &mut find, &mut history, &mut store, view),
+            resize,
+            "{os:?}"
+        );
+        let button = |pressed| Event::PointerButton {
+            pos: sash,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(
+            &context,
+            vec![button(true)],
+            &mut find,
+            &mut history,
+            &mut store,
+            view,
+        );
+        frame(
+            &context,
+            vec![Event::PointerMoved(sash - Vec2::new(SASH_DRAG, 0.0))],
+            &mut find,
+            &mut history,
+            &mut store,
+            view,
+        );
+        let (_, _, dragged) = frame_output(
+            &context,
+            Vec::new(),
+            &mut find,
+            &mut history,
+            &mut store,
+            view,
+        );
+        assert_eq!(dragged.platform_output.cursor_icon, resize, "{os:?}");
+        frame(
+            &context,
+            vec![button(false)],
+            &mut find,
+            &mut history,
+            &mut store,
+            view,
+        );
+    }
 }
 
 #[test]

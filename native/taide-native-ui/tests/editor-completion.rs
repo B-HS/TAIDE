@@ -56,6 +56,7 @@ const INLINE_SUGGESTION_COUNT: usize = 1;
 const INLINE_GHOST: &str = "obar baz\nqux";
 const TOOLBAR_SHOW_DELAY: f64 = 0.3;
 const GHOST_HOVER_OFFSET: f32 = 4.0;
+const ROW_LEFT_INSET: f32 = 4.0;
 
 fn limits() -> ParseLimits {
     ParseLimits {
@@ -466,6 +467,7 @@ struct Fixture {
     formatting_inputs: Vec<taide_native_ui::editor_formatting_input::Input>,
     shapes: Vec<egui::epaint::ClippedShape>,
     color_decorations: Option<taide_native_ui::editor_color_decorators::ColorDecorations>,
+    cursor: egui::CursorIcon,
 }
 
 impl Fixture {
@@ -545,6 +547,7 @@ impl Fixture {
             formatting_inputs: Vec::new(),
             shapes: Vec::new(),
             color_decorations: None,
+            cursor: egui::CursorIcon::Default,
         }
     }
 
@@ -596,6 +599,7 @@ impl Fixture {
             rendered = Some(self.editor.show_request(ui, &mut self.store, self.view, EditorRequest { request_focus: self.body.is_none(), keymap: |_: &Ui, event: &Event, _: bool| matches!(event, Event::Key { key, pressed: true, .. } if Some(*key) == self.intercepted), route: |response: &egui::Response| response.ctx.keyboard_input_route(response.id), presentation: &presentation, tokens: |_: &EditorStore| None, language: None, decorations: &[], fold_commands: &[], fold_controls: None, problems: None, locations: None, documentation: None, documentation_commands: &[], completion: Some(&mut self.completion), completion_commands: commands, syntax_folds: None }).unwrap());
         });
         self.shapes = output.shapes.clone();
+        self.cursor = output.platform_output.cursor_icon;
         self.rectangles = output
             .shapes
             .iter()
@@ -640,6 +644,12 @@ impl Fixture {
         self.frame(0.0, Vec::new(), &[]);
         self.frame(0.1, vec![key(Key::Space, Modifiers::CTRL)], &[]);
         self.frame(0.2, Vec::new(), &[]);
+    }
+
+    fn hover(&mut self, time: f64, position: egui::Pos2) -> egui::CursorIcon {
+        self.frame(time, vec![Event::PointerMoved(position)], &[]);
+        self.frame(time + FRAME_STEP, Vec::new(), &[]);
+        self.cursor
     }
 
     fn drag(&mut self, time: f64, start: egui::Pos2, delta: Vec2) {
@@ -1904,6 +1914,37 @@ fn completion_마우스_상세버튼은_선택한_행에서만_보이고_후보�
     fixture.completion.build(&fixture.store, fixture.view);
     fixture.frame(1.0, vec![Event::PointerMoved(selected)], &[]);
     assert!(fixture.geometry.details_toggle.is_none());
+}
+
+#[test]
+fn completion_목록_행과_더보기와_상세_닫기는_손가락이다() {
+    let mut fixture = Fixture::new();
+    fixture.open();
+    let other = fixture.geometry.rows[1].1;
+    assert_eq!(
+        fixture.hover(0.3, other.center()),
+        egui::CursorIcon::PointingHand
+    );
+    let selected = fixture.geometry.rows[0].1;
+    assert_eq!(
+        fixture.hover(0.5, selected.left_center() + vec2(ROW_LEFT_INSET, 0.0)),
+        egui::CursorIcon::PointingHand
+    );
+    let more = fixture.geometry.details_toggle.expect("Read More button");
+    assert_eq!(
+        fixture.hover(0.7, more.center()),
+        egui::CursorIcon::PointingHand
+    );
+    fixture.frame(0.9, Vec::new(), &[Command::ToggleDetails]);
+    fixture.frame(1.0, Vec::new(), &[]);
+    let close = fixture
+        .geometry
+        .details_close
+        .expect("details close button");
+    assert_eq!(
+        fixture.hover(1.1, close.center()),
+        egui::CursorIcon::PointingHand
+    );
 }
 
 fn open_ai_edit(fixture: &mut Fixture, preview: Option<&str>, loading: bool) {

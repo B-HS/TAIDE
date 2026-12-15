@@ -335,6 +335,18 @@ impl Fixture {
             .unwrap();
     }
 
+    fn hover(&mut self, id: Id) -> egui::CursorIcon {
+        let position = self
+            .context
+            .read_response(id)
+            .expect("visible code action control")
+            .rect
+            .center();
+        self.frame(vec![Event::PointerMoved(position)], TEXT);
+        self.frame(Vec::new(), TEXT);
+        self.output.as_ref().unwrap().platform_output.cursor_icon
+    }
+
     fn drawn(&self, text: &str) -> usize {
         self.output.as_ref().map_or(0, |output| {
             output
@@ -685,6 +697,46 @@ fn 현재_전구를_클릭하면_본문_편집_없이_같은_공급자_목록을
         fixture.frame(vec![key(Key::Enter)], TEXT);
         assert_eq!(fixture.actions.selected, [(4, false)]);
     }
+}
+
+#[test]
+fn 전구와_사용_가능한_항목과_비활성_표시_전환은_손가락이고_비활성_항목은_화살표다() {
+    for (line_numbers, gutter) in [(false, true), (true, true), (true, false)] {
+        let mut fixture = Fixture::new();
+        fixture.editor.appearance.line_numbers = line_numbers;
+        let editor = fixture.open().response.id;
+        fixture.frame(vec![key(Key::Escape)], TEXT);
+        fixture.actions.session = Some(Session {
+            token: TOKEN,
+            anchor: 6,
+            menu_open: false,
+            include_disabled: false,
+            show_headers: true,
+            actions: candidates(),
+            bulb: Some(Bulb { anchor: 6, gutter }),
+            labels: Labels::default(),
+        });
+        fixture.frame(Vec::new(), TEXT);
+        assert_eq!(
+            fixture.hover(editor_code_actions::bulb_id(editor, TOKEN)),
+            egui::CursorIcon::PointingHand,
+            "line_numbers={line_numbers}, gutter={gutter}"
+        );
+    }
+    let mut fixture = Fixture::new();
+    let editor = fixture.open().response.id;
+    assert_eq!(
+        fixture.hover(editor_code_actions::action_id(editor, TOKEN, 0)),
+        egui::CursorIcon::PointingHand
+    );
+    let toggle = editor_code_actions::disabled_toggle_id(editor, TOKEN);
+    assert_eq!(fixture.hover(toggle), egui::CursorIcon::PointingHand);
+    fixture.click(toggle);
+    fixture.frame(Vec::new(), TEXT);
+    assert_eq!(
+        fixture.hover(editor_code_actions::action_id(editor, TOKEN, 1)),
+        egui::CursorIcon::Default
+    );
 }
 
 #[test]

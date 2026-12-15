@@ -18,6 +18,7 @@ const FADE_SECONDS: f64 = 0.1;
 const SPIN_SECONDS: f64 = 1.5;
 const SPIN_STEPS: f64 = 30.0;
 const DISABLED_OPACITY: f32 = 0.4;
+const DECORATION_END_PADDING_EM: f32 = 0.5;
 
 static CODICONS: LazyLock<BTreeMap<String, u32>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("editor-code-lens-codicons.json"))
@@ -119,6 +120,9 @@ pub(crate) fn layout(
 pub struct Geometry {
     pub zones: Vec<Rect>,
     pub commands: Vec<(usize, Rect)>,
+    /// The `.codelens-decoration` box of each line: its commands, the separators between them
+    /// and the end padding.
+    pub decorations: Vec<Rect>,
 }
 
 #[derive(Default)]
@@ -327,6 +331,7 @@ impl State {
                 .map(char::len_utf8)
                 .sum::<usize>();
             let mut x = row.caret_rect(bytes.start + indent).left();
+            let decoration_left = x;
             let opacity = state.appeared.map_or(1.0, |started| {
                 ((time - started) / FADE_SECONDS).clamp(0.0, 1.0) as f32
             });
@@ -416,6 +421,18 @@ impl State {
                     );
                     x += galley.size().x;
                 }
+            }
+            let top = frame.rect.top() + zone.start - frame.scroll.y;
+            let decoration = Rect::from_min_max(
+                pos2(decoration_left, top),
+                pos2(
+                    x + font.size * DECORATION_END_PADDING_EM,
+                    top + zone.end - zone.start,
+                ),
+            )
+            .intersect(frame.text_rect);
+            if decoration.is_positive() {
+                output.geometry.decorations.push(decoration);
             }
         }
         output

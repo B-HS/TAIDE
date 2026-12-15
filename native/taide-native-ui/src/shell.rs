@@ -3306,10 +3306,17 @@ fn welcome_recent_row(
     intents: &mut Vec<ShellIntent>,
 ) -> bool {
     let is_welcome = place == RecentRowPlace::Welcome;
-    let padding = if is_welcome {
-        WELCOME_RECENT_ROW_PADDING
-    } else {
-        Vec2::ZERO
+    let (padding, name_font, name_line_height) = match place {
+        RecentRowPlace::Welcome => (
+            WELCOME_RECENT_ROW_PADDING,
+            egui::TextStyle::Body.resolve(ui.style()),
+            WELCOME_BODY_LINE_HEIGHT,
+        ),
+        RecentRowPlace::RailMenu => (
+            ui_menu::ITEM_PADDING,
+            egui::FontId::proportional(ui_menu::FONT_SIZE),
+            ui_menu::LINE_HEIGHT,
+        ),
     };
     let row_width = ui.available_width();
     let width = (row_width - padding.x * 2.0).max(0.0);
@@ -3342,20 +3349,15 @@ fn welcome_recent_row(
     };
     let name = layout(
         &project.name,
-        egui::TextStyle::Body.resolve(ui.style()),
-        is_welcome.then_some(WELCOME_BODY_LINE_HEIGHT),
+        name_font,
+        Some(name_line_height),
         colors.foreground,
         name_wrap,
     );
-    let detail_font = if is_welcome {
-        egui::FontId::proportional(WELCOME_TEXT_XS_SIZE)
-    } else {
-        egui::TextStyle::Small.resolve(ui.style())
-    };
     let detail_galley = layout(
         &detail,
-        detail_font,
-        is_welcome.then_some(WELCOME_TEXT_XS_LINE_HEIGHT),
+        egui::FontId::proportional(WELCOME_TEXT_XS_SIZE),
+        Some(WELCOME_TEXT_XS_LINE_HEIGHT),
         colors.muted,
         egui::text::TextWrapping::truncate_at_width((width - warning_space).max(0.0)),
     );
@@ -3370,12 +3372,22 @@ fn welcome_recent_row(
                 .frame(false)
                 .min_size(vec2(row_width, 0.0))
                 .atom_ui(ui);
-            if is_welcome && row.response.contains_pointer() {
-                ui.painter().rect_filled(
-                    row.response.rect,
-                    crate::ui_tokens::RADIUS_MD,
-                    colors.rail.item_hover,
-                );
+            let highlight = match place {
+                RecentRowPlace::Welcome => row
+                    .response
+                    .contains_pointer()
+                    .then_some((crate::ui_tokens::RADIUS_MD, colors.rail.item_hover)),
+                RecentRowPlace::RailMenu => (ui.is_enabled()
+                    && (row.response.hovered() || row.response.has_focus()))
+                .then(|| {
+                    (
+                        crate::ui_tokens::RADIUS_SM,
+                        crate::ui_tokens::Tokens::resolve(ui.ctx()).menu_item_hover,
+                    )
+                }),
+            };
+            if let Some((radius, fill)) = highlight {
+                ui.painter().rect_filled(row.response.rect, radius, fill);
             }
             if let Some(rect) = row.rect(content).map(|rect| rect.shrink2(padding)) {
                 let painter = ui.painter();

@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use egui::{Color32, Context, Event, FontId, FullOutput, Modifiers, RawInput, Rect, Ui};
+use egui::{
+    Color32, Context, CursorIcon, Event, FontId, FullOutput, Modifiers, RawInput, Rect, Ui, pos2,
+};
 use taide_model::ids::{PaneId, TabId};
 use taide_native_editor::document::DocumentId;
 use taide_native_editor::store::{EditorLimits, EditorStore};
@@ -22,6 +24,8 @@ const SCREEN: egui::Vec2 = egui::vec2(800.0, 600.0);
 const LENS_HEIGHT: f32 = 17.0;
 const REVEAL_LINE: f64 = 1.0;
 const REVEAL_COLUMN: f64 = 8.0;
+const LENS_END_PADDING_INSET: f32 = 2.0;
+const BEYOND_LENS: f32 = 40.0;
 
 struct Fixture {
     context: Context,
@@ -168,6 +172,36 @@ fn lens_클릭과_빈_zone은_본문_선택을_바꾸지_않고_hover_색과_명
     assert_eq!(
         fixture.store.views().get(fixture.view).unwrap().selection,
         before
+    );
+}
+
+#[test]
+fn lens_명령은_손가락이고_명령_사이_구분자와_끝_여백은_화살표이며_lens_밖_zone은_i자다() {
+    let mut fixture = Fixture::new();
+    let (shown, _) = fixture.frame(Vec::new(), false);
+    let run = shown.code_lenses.geometry.commands[0].1;
+    let refs = shown.code_lenses.geometry.commands[1].1;
+    assert_eq!(run.center().y, refs.center().y);
+    let mut hover = |position| {
+        fixture.frame(vec![Event::PointerMoved(position)], false);
+        fixture
+            .frame(Vec::new(), false)
+            .1
+            .platform_output
+            .cursor_icon
+    };
+    assert_eq!(hover(run.center()), CursorIcon::PointingHand);
+    assert_eq!(
+        hover(pos2((run.right() + refs.left()) / 2.0, run.center().y)),
+        CursorIcon::Default
+    );
+    assert_eq!(
+        hover(pos2(refs.right() + LENS_END_PADDING_INSET, refs.center().y)),
+        CursorIcon::Default
+    );
+    assert_eq!(
+        hover(pos2(refs.right() + BEYOND_LENS, refs.center().y)),
+        CursorIcon::Text
     );
 }
 

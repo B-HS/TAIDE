@@ -1114,7 +1114,7 @@ fn flow_blocks_with_prefix(
                                             .line_height(Some(LINE_HEIGHT))
                                             .color(colors.foreground),
                                     )
-                                    .selectable(true)
+                                    .selectable(false)
                                     .halign(ui.layout().horizontal_align())
                                     .extend(),
                                 );
@@ -1352,6 +1352,7 @@ pub(super) fn show(
     }
     ui.scope_builder(egui::UiBuilder::new().ui_stack_info(stack), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
+        ui.style_mut().interaction.selectable_labels = false;
         let mut block_rects = Vec::with_capacity(document.blocks.len());
         flow_blocks_with_prefix(
             ui,

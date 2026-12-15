@@ -829,6 +829,13 @@ pub fn paint(
             find.replace_visible = !find.replace_visible;
         }
     }
+    if resize.hovered() || resize.dragged() {
+        widget.ctx().set_cursor_icon(if widget.ctx().os().is_mac() {
+            egui::CursorIcon::ResizeColumn
+        } else {
+            egui::CursorIcon::ResizeHorizontal
+        });
+    }
     let pending_focus = if widget.is_enabled() {
         find.focus.take()
     } else {
@@ -1339,5 +1346,9 @@ fn icon_button(
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled && ui.is_enabled(), label)
     });
-    response.on_hover_text(label)
+    let response = response.on_hover_text(label);
+    if !enabled {
+        return response;
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

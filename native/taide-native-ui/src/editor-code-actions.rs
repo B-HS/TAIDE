@@ -450,7 +450,8 @@ impl State {
                 );
                 let response = ui
                     .interact(rect, bulb_id(editor, session.token), Sense::CLICK)
-                    .on_hover_text(&session.labels.lightbulb);
+                    .on_hover_text(&session.labels.lightbulb)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                 ui.ctx()
                     .register_pointer_preserves_keyboard_focus(response.id);
                 if response.clicked() {
@@ -732,6 +733,10 @@ impl State {
                                             let clicked = response.clicked();
                                             if let Some(reason) = &action.disabled {
                                                 response.on_hover_text(reason);
+                                            } else {
+                                                response.on_hover_cursor(
+                                                    egui::CursorIcon::PointingHand,
+                                                );
                                             }
                                             if clicked && action.disabled.is_none() {
                                                 selection = Some((index, false));
@@ -766,6 +771,7 @@ impl State {
                                 font.clone(),
                                 colors.foreground,
                             );
+                            let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                             if response.clicked() {
                                 self.show_disabled = !self.show_disabled;
                                 ui.memory_mut(|memory| {

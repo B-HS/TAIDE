@@ -137,6 +137,8 @@ lane `fix-desktop-5`, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-
 | 토스트 닫기 X(`toast.rs` 1253) | 직접 그린 X | 이번 대상 파일(`shell.rs`) 밖, 원본 크기·모양 확인 안 함 |
 | 설정 숫자 행(`numeric`) | 행 안 입력칸·글자가 행 위끝보다 1px 아래에 그려짐(측정 중 관찰) | 원본 `NumericField`와 대조하지 않음. 스위치 검사는 다음 줄이 숫자 행이면 측정에서 뺌(대신 단위 검사가 스위치가 차지하는 높이를 단언) |
 
+갱신(2026-12-15 fix-desktop-10 visual): 위 넷을 모두 고쳤고(검색 묶음·프롬프트 경계, 숫자·글자 입력 행 26px 칸, 토스트 닫기 위치·글리프), 전체 화면 스위치 검사가 `ZenHideStatusBar`·`aiAutoTabToggle`와 다음 줄이 Switch·Button이 아닌 행까지 잽니다. QA `2026-12-15-native-lane-fix-desktop-10-visual.md`.
+
 ## 8. 사용자 실기 항목
 
 | 조작 | 기대 결과 | 근거 |

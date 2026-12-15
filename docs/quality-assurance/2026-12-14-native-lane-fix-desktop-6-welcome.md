@@ -147,6 +147,8 @@ UI 하네스(`tests/workbench.rs`의 `welcome_render`, 글꼴은 egui 기본에 
 | 사용자 테마·스니펫·프로젝트 없음 `themeEditor.noCustomThemes`, `snippetEditor.noFiles`·`noSnippets`, `app.noProjectOpen` | 설정·스니펫 화면 목록 자리 | 각 목록 자리의 `span text-xs` | 원본도 가운데 아님 |
 | 레일 `+` 메뉴 최근 행 경로 글자 | egui Small 9px | `text-xs` 12px | 다른 원인(글자 크기), 이번 범위 밖 |
 
+갱신(2026-12-15 fix-desktop-10 visual): 레일 메뉴 최근 행(경로 12/16, 이름 14/20, 항목 여백·hover)을 고쳤고, 6절의 스크롤 막대 폭은 공용 규칙이 없고 Welcome만의 문제가 아니라 deferred로 범위를 적었습니다. QA `2026-12-15-native-lane-fix-desktop-10-visual.md` 2.3·2.5절.
+
 ## 9. 테스트 부채
 
 - 스크롤 막대 폭(6절): 재현 조건 = 내용이 넘치는 낮은 창. 생략 이유 = 원본 브라우저 막대 동작이고 native 공용 스크롤 정책 결정이 필요. 남은 위험 = 넘칠 때 열 가운데 5px 차이. 실행 시점 = 스크롤 막대 정책을 정할 때.

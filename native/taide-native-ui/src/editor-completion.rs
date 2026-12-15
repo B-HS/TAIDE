@@ -1541,6 +1541,8 @@ impl State {
                                     );
                                     ui.ctx()
                                         .register_pointer_preserves_keyboard_focus(response.id);
+                                    let response =
+                                        response.on_hover_cursor(egui::CursorIcon::PointingHand);
                                     self.geometry.rows.push((ranked[row], rect));
                                     if selected {
                                         ui.painter().rect_filled(
@@ -1877,6 +1879,7 @@ impl State {
                         colors.documentation.foreground,
                     );
                     close_details = close.clicked();
+                    close.on_hover_cursor(egui::CursorIcon::PointingHand);
                     self.geometry.details_close = Some(close_rect);
                     ui.interact(ui.min_rect(), id, egui::Sense::focusable_noninteractive());
                     ui.memory_mut(|memory| memory.set_focus_lock_filter(id, FILTER));

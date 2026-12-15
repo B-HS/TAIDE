@@ -514,6 +514,25 @@ fn 수정_쪽_lane_칸을_누르면_그_줄의_hunk_범위를_돌려주고_범�
     );
 }
 
+#[test]
+fn 수정_쪽_stage_lane_칸은_손가락이고_hunk_밖_lane은_화살표다() {
+    let mut fixture = Fixture::new(WIDE);
+    let (shown, _) = fixture.frame(Vec::new());
+    let rect = shown.modified.geometry.rect;
+    let at_line = |line: f32| {
+        pos2(
+            rect.left() + LANE_INSET,
+            rect.top() + (line + HALF) * LINE_HEIGHT,
+        )
+    };
+    let mut hover = |position| {
+        fixture.frame(vec![Event::PointerMoved(position)]);
+        fixture.frame(Vec::new()).1.platform_output.cursor_icon
+    };
+    assert_eq!(hover(at_line(2.0)), egui::CursorIcon::PointingHand);
+    assert_eq!(hover(at_line(5.0)), egui::CursorIcon::Default);
+}
+
 fn long_text(changed: Option<&str>) -> String {
     (1..=LONG_LINES)
         .map(|line| match changed {
