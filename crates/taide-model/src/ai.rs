@@ -7,6 +7,8 @@ pub enum AiProviderId {
     OllamaCloud,
     Codex,
     Omlx,
+    Anthropic,
+    Gemini,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -15,6 +17,8 @@ pub struct AiTokenStatus {
     pub ollama_cloud: bool,
     pub codex: bool,
     pub omlx: bool,
+    pub anthropic: bool,
+    pub gemini: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -173,15 +177,32 @@ mod tests {
     }
 
     #[test]
+    fn 새_provider_아이디는_anthropic_gemini로_직렬화되고_기존_값은_그대로_읽힌다() {
+        assert_eq!(serde_json::to_string(&AiProviderId::Anthropic).unwrap(), "\"anthropic\"");
+        assert_eq!(serde_json::to_string(&AiProviderId::Gemini).unwrap(), "\"gemini\"");
+        for (raw, provider) in [
+            ("\"ollamaCloud\"", AiProviderId::OllamaCloud),
+            ("\"codex\"", AiProviderId::Codex),
+            ("\"omlx\"", AiProviderId::Omlx),
+            ("\"anthropic\"", AiProviderId::Anthropic),
+            ("\"gemini\"", AiProviderId::Gemini),
+        ] {
+            assert_eq!(serde_json::from_str::<AiProviderId>(raw).unwrap(), provider);
+        }
+    }
+
+    #[test]
     fn 토큰_상태는_provider_아이디와_같은_키로_직렬화된다() {
         let status = AiTokenStatus {
             ollama_cloud: true,
             codex: false,
             omlx: true,
+            anthropic: false,
+            gemini: true,
         };
         assert_eq!(
             serde_json::to_string(&status).unwrap(),
-            r#"{"ollamaCloud":true,"codex":false,"omlx":true}"#
+            r#"{"ollamaCloud":true,"codex":false,"omlx":true,"anthropic":false,"gemini":true}"#
         );
     }
 

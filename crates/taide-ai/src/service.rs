@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::prompt;
+use crate::providers::anthropic::{AnthropicProvider, ANTHROPIC_BASE_URL};
 use crate::providers::codex::CodexProvider;
+use crate::providers::gemini::{GeminiProvider, GEMINI_BASE_URL};
 use crate::providers::ollama::OllamaCloudProvider;
 use crate::providers::omlx::OmlxProvider;
 use crate::providers::AiProviderClient;
@@ -17,7 +19,7 @@ const CODEX_WHOAMI_URL: &str = "https://auth.openai.com/api/accounts/v1/user-aut
 
 /// Codex needs both the access token and the `chatgpt-account-id` for every API call, so the
 /// credential JSON-encodes both fields into the single `ai-codex` keyring entry rather than
-/// adding a fourth `SecretAccount` variant.
+/// adding a second Codex `SecretAccount` variant.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CodexCredential {
     access_token: String,
@@ -34,6 +36,8 @@ fn provider_account(provider: AiProviderId) -> SecretAccount {
         AiProviderId::OllamaCloud => SecretAccount::AiOllamaCloud,
         AiProviderId::Codex => SecretAccount::AiCodex,
         AiProviderId::Omlx => SecretAccount::AiOmlx,
+        AiProviderId::Anthropic => SecretAccount::AiAnthropic,
+        AiProviderId::Gemini => SecretAccount::AiGemini,
     }
 }
 
@@ -46,6 +50,8 @@ pub fn token_status(secret: &dyn SecretStore, omlx_base_url: Option<&str>) -> Ap
         ollama_cloud: secret.get(SecretAccount::AiOllamaCloud)?.is_some(),
         codex: secret.get(SecretAccount::AiCodex)?.is_some(),
         omlx: omlx_base_url.is_some(),
+        anthropic: secret.get(SecretAccount::AiAnthropic)?.is_some(),
+        gemini: secret.get(SecretAccount::AiGemini)?.is_some(),
     })
 }
 
@@ -93,6 +99,7 @@ pub async fn set_token(secret: &dyn SecretStore, client: &reqwest::Client, provi
             secret.set(SecretAccount::AiCodex, &encoded)
         }
         AiProviderId::Omlx => secret.set(SecretAccount::AiOmlx, &token),
+        AiProviderId::Anthropic | AiProviderId::Gemini => secret.set(provider_account(provider), &token),
     }
 }
 
@@ -111,6 +118,18 @@ fn load_ollama_api_key(secret: &dyn SecretStore) -> AppResult<String> {
     secret
         .get(SecretAccount::AiOllamaCloud)?
         .ok_or_else(|| AppError::InvalidArgument("Ollama Cloud API key is not configured".to_string()))
+}
+
+fn load_anthropic_api_key(secret: &dyn SecretStore) -> AppResult<String> {
+    secret
+        .get(SecretAccount::AiAnthropic)?
+        .ok_or_else(|| AppError::InvalidArgument("Anthropic API key is not configured".to_string()))
+}
+
+fn load_gemini_api_key(secret: &dyn SecretStore) -> AppResult<String> {
+    secret
+        .get(SecretAccount::AiGemini)?
+        .ok_or_else(|| AppError::InvalidArgument("Gemini API key is not configured".to_string()))
 }
 
 fn codex_provider(credential: CodexCredential) -> CodexProvider {
@@ -132,7 +151,7 @@ fn omlx_provider(secret: &dyn SecretStore, base_url: Option<String>) -> AppResul
     })
 }
 
-/// The three provider clients [`AiProviderClient`] can't be `dyn`-dispatched over (its methods
+/// The provider clients [`AiProviderClient`] can't be `dyn`-dispatched over (its methods
 /// return `impl Future`, which is not object-safe), so every call site that needs "the concrete
 /// client for this `AiProviderId`" resolved credentials via its own copy of this exact match
 /// (R6#13) — [`resolve_provider`] now does that once, and this enum's own [`AiProviderClient`]
@@ -141,6 +160,8 @@ enum ResolvedAiProvider {
     OllamaCloud(OllamaCloudProvider),
     Codex(CodexProvider),
     Omlx(OmlxProvider),
+    Anthropic(AnthropicProvider),
+    Gemini(GeminiProvider),
 }
 
 fn resolve_provider(secret: &dyn SecretStore, provider: AiProviderId, omlx_base_url: Option<String>) -> AppResult<ResolvedAiProvider> {
@@ -150,6 +171,14 @@ fn resolve_provider(secret: &dyn SecretStore, provider: AiProviderId, omlx_base_
         })),
         AiProviderId::Codex => Ok(ResolvedAiProvider::Codex(codex_provider(load_codex_credential(secret)?))),
         AiProviderId::Omlx => Ok(ResolvedAiProvider::Omlx(omlx_provider(secret, omlx_base_url)?)),
+        AiProviderId::Anthropic => Ok(ResolvedAiProvider::Anthropic(AnthropicProvider {
+            api_key: load_anthropic_api_key(secret)?,
+            base_url: ANTHROPIC_BASE_URL.to_string(),
+        })),
+        AiProviderId::Gemini => Ok(ResolvedAiProvider::Gemini(GeminiProvider {
+            api_key: load_gemini_api_key(secret)?,
+            base_url: GEMINI_BASE_URL.to_string(),
+        })),
     }
 }
 
@@ -159,6 +188,8 @@ impl AiProviderClient for ResolvedAiProvider {
             ResolvedAiProvider::OllamaCloud(provider) => provider.list_models(client).await,
             ResolvedAiProvider::Codex(provider) => provider.list_models(client).await,
             ResolvedAiProvider::Omlx(provider) => provider.list_models(client).await,
+            ResolvedAiProvider::Anthropic(provider) => provider.list_models(client).await,
+            ResolvedAiProvider::Gemini(provider) => provider.list_models(client).await,
         }
     }
 
@@ -172,6 +203,8 @@ impl AiProviderClient for ResolvedAiProvider {
             ResolvedAiProvider::OllamaCloud(provider) => provider.complete(client, request, template).await,
             ResolvedAiProvider::Codex(provider) => provider.complete(client, request, template).await,
             ResolvedAiProvider::Omlx(provider) => provider.complete(client, request, template).await,
+            ResolvedAiProvider::Anthropic(provider) => provider.complete(client, request, template).await,
+            ResolvedAiProvider::Gemini(provider) => provider.complete(client, request, template).await,
         }
     }
 
@@ -180,6 +213,8 @@ impl AiProviderClient for ResolvedAiProvider {
             ResolvedAiProvider::OllamaCloud(provider) => provider.instruct(client, model, system, user).await,
             ResolvedAiProvider::Codex(provider) => provider.instruct(client, model, system, user).await,
             ResolvedAiProvider::Omlx(provider) => provider.instruct(client, model, system, user).await,
+            ResolvedAiProvider::Anthropic(provider) => provider.instruct(client, model, system, user).await,
+            ResolvedAiProvider::Gemini(provider) => provider.instruct(client, model, system, user).await,
         }
     }
 }
@@ -307,6 +342,69 @@ mod tests {
         assert!(status.ollama_cloud);
         assert!(!status.codex);
         assert!(!status.omlx);
+    }
+
+    #[test]
+    fn anthropic과_gemini_키는_각자의_상태_필드에만_반영된다() {
+        let store = InMemorySecretStore::default();
+        let empty = token_status(&store, None).unwrap();
+        assert!(!empty.anthropic && !empty.gemini);
+
+        store.set(SecretAccount::AiAnthropic, "anthropic-fixture").unwrap();
+        let anthropic_only = token_status(&store, None).unwrap();
+        assert!(anthropic_only.anthropic);
+        assert!(!anthropic_only.gemini && !anthropic_only.ollama_cloud && !anthropic_only.codex && !anthropic_only.omlx);
+
+        store.set(SecretAccount::AiGemini, "gemini-fixture").unwrap();
+        assert!(token_status(&store, None).unwrap().gemini);
+    }
+
+    #[test]
+    fn anthropic과_gemini_키는_서버_확인_없이_원문_그대로_자기_계정에_저장되고_빈_값은_거부된다() {
+        let client = reqwest::Client::new();
+        for (provider, account) in [
+            (AiProviderId::Anthropic, SecretAccount::AiAnthropic),
+            (AiProviderId::Gemini, SecretAccount::AiGemini),
+        ] {
+            let store = InMemorySecretStore::default();
+
+            let rejected = crate::test_runtime::block_on(set_token(&store, &client, provider, "  ".to_string()));
+            assert!(matches!(rejected, Err(AppError::InvalidArgument(_))), "{provider:?}");
+            assert_eq!(store.get(account).unwrap(), None);
+
+            crate::test_runtime::block_on(set_token(&store, &client, provider, "raw-fixture-key".to_string())).unwrap();
+            assert_eq!(store.get(account).unwrap(), Some("raw-fixture-key".to_string()));
+
+            clear_token(&store, provider).unwrap();
+            assert_eq!(store.get(account).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn anthropic과_gemini_clear_token은_자기_계정만_지운다() {
+        let store = InMemorySecretStore::default();
+        store.set(SecretAccount::AiAnthropic, "anthropic-fixture").unwrap();
+        store.set(SecretAccount::AiGemini, "gemini-fixture").unwrap();
+        store.set(SecretAccount::AiOllamaCloud, "ollama-fixture").unwrap();
+
+        clear_token(&store, AiProviderId::Anthropic).unwrap();
+
+        assert_eq!(store.get(SecretAccount::AiAnthropic).unwrap(), None);
+        assert!(store.get(SecretAccount::AiGemini).unwrap().is_some());
+        assert!(store.get(SecretAccount::AiOllamaCloud).unwrap().is_some());
+    }
+
+    #[test]
+    fn anthropic과_gemini_키가_없으면_모델_조회와_요청은_설정_필요_에러를_반환한다() {
+        let store = InMemorySecretStore::default();
+        let client = reqwest::Client::new();
+        for provider in [AiProviderId::Anthropic, AiProviderId::Gemini] {
+            let listed = crate::test_runtime::block_on(list_models(&store, &client, provider, None));
+            assert!(matches!(listed, Err(AppError::InvalidArgument(_))), "{provider:?}");
+
+            let instructed = crate::test_runtime::block_on(instruct(&store, &client, provider, "model", "system", "user", None));
+            assert!(matches!(instructed, Err(AppError::InvalidArgument(_))), "{provider:?}");
+        }
     }
 
     #[test]

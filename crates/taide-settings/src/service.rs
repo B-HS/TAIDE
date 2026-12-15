@@ -649,10 +649,22 @@ mod tests {
     /// [`sanitize_legacy_settings_values`] normalizes before typed parse.
     #[test]
     fn 허용목록_밖의_ai_provider는_raw_json_단계에서_null로_보정된다() {
-        let mut value: serde_json::Value = serde_json::json!({ "aiProvider": "anthropic" });
+        let mut value: serde_json::Value = serde_json::json!({ "aiProvider": "notAProvider" });
         sanitize_legacy_settings_values(value.as_object_mut().expect("object"));
 
         assert_eq!(value.get("aiProvider"), Some(&serde_json::Value::Null));
+    }
+
+    #[test]
+    fn anthropic과_gemini_ai_provider는_raw_json_보정에서_그대로_남아_설정으로_읽힌다() {
+        for (raw, provider) in [("anthropic", AiProviderId::Anthropic), ("gemini", AiProviderId::Gemini)] {
+            let mut value: serde_json::Value = serde_json::json!({ "aiProvider": raw, "aiModel": "fixture-model" });
+            sanitize_legacy_settings_values(value.as_object_mut().expect("object"));
+
+            assert_eq!(value.get("aiProvider"), Some(&serde_json::json!(raw)));
+            let patch: SettingsPatch = serde_json::from_value(value).expect("새 provider 값은 SettingsPatch로 파싱되어야 함");
+            assert_eq!(patch.ai_provider, Some(provider));
+        }
     }
 
     #[test]
@@ -1510,7 +1522,7 @@ mod tests {
                 "editorCursorStyle": "vertical",
                 "editorCursorBlinking": "",
                 "editorRenderWhitespace": "trailing",
-                "aiProvider": "anthropic",
+                "aiProvider": "notAProvider",
                 "editorTabSize": 0,
                 "terminalScrollback": 99999999,
                 "editorFontSize": 0,

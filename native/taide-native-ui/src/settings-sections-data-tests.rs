@@ -46,6 +46,8 @@ fn 조회는_mount와_신선도와_무효화에서만_다시_요청한다() {
                 ollama_cloud: true,
                 codex: false,
                 omlx: false,
+                anthropic: false,
+                gemini: false,
             }),
         },
         start,
@@ -265,6 +267,8 @@ fn ai_토큰_저장중은_마지막_요청만_따르고_성공하면_상태와_�
                     ollama_cloud: false,
                     codex: false,
                     omlx: false,
+                    anthropic: false,
+                    gemini: false,
                 }),
             },
             Query::AiModels(provider) => Reply::AiModels {
@@ -321,6 +325,111 @@ fn ai_토큰_저장중은_마지막_요청만_따르고_성공하면_상태와_�
 }
 
 #[test]
+fn anthropic과_gemini_모델_목록은_다른_provider와_섞이지_않는_자기_칸에_받는다() {
+    let mut data = Data::default();
+    let now = Instant::now();
+    data.observe(Query::AiModels(AiProviderId::Anthropic), true, now);
+    data.observe(Query::AiModels(AiProviderId::Gemini), true, now);
+    let generations = fetches(&mut data);
+    assert_eq!(
+        generations,
+        vec![
+            (Query::AiModels(AiProviderId::Anthropic), 1),
+            (Query::AiModels(AiProviderId::Gemini), 1),
+        ]
+    );
+    for (query, generation) in generations {
+        let Query::AiModels(provider) = query else {
+            unreachable!()
+        };
+        data.accept(
+            Reply::AiModels {
+                provider,
+                generation,
+                result: Ok(vec![AiModelInfo {
+                    model_id: format!("{provider:?}"),
+                    display_name: None,
+                }]),
+            },
+            now,
+        );
+    }
+
+    assert!(
+        matches!(data.ai_models(AiProviderId::Anthropic), Status::Ready(models) if models[0].model_id == "Anthropic")
+    );
+    assert!(
+        matches!(data.ai_models(AiProviderId::Gemini), Status::Ready(models) if models[0].model_id == "Gemini")
+    );
+    for other in [
+        AiProviderId::OllamaCloud,
+        AiProviderId::Codex,
+        AiProviderId::Omlx,
+    ] {
+        assert!(
+            matches!(data.ai_models(other), Status::Pending),
+            "{other:?}"
+        );
+    }
+}
+
+#[test]
+fn ai_토큰_저장과_해제_성공은_그_provider의_모델_칸만_무효화한다() {
+    const PROVIDERS: [AiProviderId; 5] = [
+        AiProviderId::OllamaCloud,
+        AiProviderId::Codex,
+        AiProviderId::Anthropic,
+        AiProviderId::Gemini,
+        AiProviderId::Omlx,
+    ];
+    for target in PROVIDERS {
+        for is_cleared in [false, true] {
+            let mut data = Data::default();
+            let now = Instant::now();
+            for provider in PROVIDERS {
+                data.observe(Query::AiModels(provider), true, now);
+            }
+            for (query, generation) in fetches(&mut data) {
+                let Query::AiModels(provider) = query else {
+                    unreachable!()
+                };
+                data.accept(
+                    Reply::AiModels {
+                        provider,
+                        generation,
+                        result: Ok(Vec::new()),
+                    },
+                    now,
+                );
+            }
+            let reply = if is_cleared {
+                Reply::AiTokenCleared {
+                    provider: target,
+                    result: Ok(()),
+                }
+            } else {
+                data.save_ai_token(target, Secret::new("fixture".into()));
+                data.take_requests();
+                Reply::AiTokenSaved {
+                    provider: target,
+                    sequence: 1,
+                    result: Ok(()),
+                }
+            };
+            assert!(data.accept(reply, now).is_none());
+            for provider in PROVIDERS {
+                data.observe(Query::AiModels(provider), false, now);
+            }
+            assert_eq!(
+                fetches(&mut data),
+                vec![(Query::AiModels(target), 2)],
+                "{target:?} cleared={is_cleared}"
+            );
+        }
+    }
+}
+
+#[test]
 fn omlx_base_url_변경은_토큰상태와_omlx_모델을_무효화한다() {
     let mut data = Data::default();
     let now = Instant::now();
@@ -336,6 +445,8 @@ fn omlx_base_url_변경은_토큰상태와_omlx_모델을_무효화한다() {
                     ollama_cloud: false,
                     codex: false,
                     omlx: false,
+                    anthropic: false,
+                    gemini: false,
                 }),
             },
             Query::AiModels(provider) => Reply::AiModels {

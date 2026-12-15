@@ -474,6 +474,8 @@ const MESSAGE_NAMESPACES: &[(&str, &[&str])] = &[
             "aiProviderLabel",
             "aiProviderOllamaCloud",
             "aiProviderCodex",
+            "aiProviderAnthropic",
+            "aiProviderGemini",
             "aiTokenPlaceholder",
             "aiTokenSave",
             "aiTokenSaved",

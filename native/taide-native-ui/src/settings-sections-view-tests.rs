@@ -15,6 +15,16 @@ const OUTSIDE: egui::Pos2 = egui::pos2(2.0, 2.0);
 const RATIO_TOLERANCE: f32 = 0.01;
 const DOWNLOAD_RATIO: f32 = 0.25;
 const UNFORMATTED_TIME: &str = "unformatted";
+const AI_PROVIDER_ORDER: [AiProviderId; 5] = [
+    AiProviderId::OllamaCloud,
+    AiProviderId::Codex,
+    AiProviderId::Anthropic,
+    AiProviderId::Gemini,
+    AiProviderId::Omlx,
+];
+const ANTHROPIC_ROW: usize = 2;
+const GEMINI_ROW: usize = 3;
+const OMLX_ROW: usize = 4;
 
 fn formatted_time(at: &str) -> Option<String> {
     (at != UNFORMATTED_TIME).then(|| format!("local {at}"))
@@ -294,7 +304,28 @@ fn tokens(ollama_cloud: bool, codex: bool, omlx: bool) -> AiTokenStatus {
         ollama_cloud,
         codex,
         omlx,
+        anthropic: false,
+        gemini: false,
     }
+}
+
+fn keyed(anthropic: bool, gemini: bool) -> AiTokenStatus {
+    AiTokenStatus {
+        anthropic,
+        gemini,
+        ..tokens(true, true, true)
+    }
+}
+
+fn row_top(drawing: &egui::FullOutput, value: &str) -> f32 {
+    flat_shapes(drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.job.text == value => Some(text.pos.y),
+            _ => None,
+        })
+        .min_by(f32::total_cmp)
+        .unwrap_or_else(|| panic!("text not painted: {value}"))
 }
 
 #[test]
@@ -550,7 +581,7 @@ fn ai_토큰_행은_상태_경고_저장중_비활성과_입력비움_해제를_
             .iter()
             .map(|trace| trace.enabled)
             .collect::<Vec<_>>(),
-        vec![false, false, false]
+        vec![false; AI_PROVIDER_ORDER.len()]
     );
     let input = traces(&output, "settings.aiTokenPlaceholder")[0].rect;
     scene.frame(click(input.center()));
@@ -621,7 +652,7 @@ fn ai_omlx_행은_base_url을_blur에서_trim해_패치하고_키를_저장한�
     scene.frame(click(key_input.center()));
     scene.frame(vec![egui::Event::Text("omlx-key".into())]);
     let (output, _) = scene.frame(Vec::new());
-    let save = traces(&output, "settings.aiTokenSave")[2];
+    let save = traces(&output, "settings.aiTokenSave")[OMLX_ROW];
     assert!(save.enabled);
     scene.frame(click(save.rect.center()));
     assert!(scene.state().omlx_key.is_empty());
@@ -757,7 +788,9 @@ fn ai_provider와_모델_선택은_키보드로_패치를_만들고_빈_모델�
     let (output, _) = scene.frame(key(egui::Key::Enter));
     assert_eq!(
         output.changes,
-        vec![Change::Hosted(HostedChange::AiProvider(AiProviderId::Omlx))]
+        vec![Change::Hosted(HostedChange::AiProvider(
+            AiProviderId::Anthropic
+        ))]
     );
 }
 
@@ -788,7 +821,9 @@ fn ai_provider_선택은_cmdk_목록처럼_ctrl_n과_cmd_화살표로도_움직�
     let (output, _) = scene.frame(key(egui::Key::Enter));
     assert_eq!(
         output.changes,
-        vec![Change::Hosted(HostedChange::AiProvider(AiProviderId::Omlx))]
+        vec![Change::Hosted(HostedChange::AiProvider(
+            AiProviderId::Anthropic
+        ))]
     );
     for _ in 0..3 {
         scene.frame(Vec::new());
@@ -802,7 +837,7 @@ fn ai_provider_선택은_cmdk_목록처럼_ctrl_n과_cmd_화살표로도_움직�
     assert_eq!(
         output.changes,
         vec![Change::Hosted(HostedChange::AiProvider(
-            AiProviderId::Codex
+            AiProviderId::Gemini
         ))]
     );
 }
@@ -854,6 +889,283 @@ fn section_상태_초기화는_입력을_비우고_다음_그리기를_새_mount
     assert!(view.host.codex_token.is_empty());
     assert!(view.host.mount());
     assert!(!view.host.mount());
+}
+
+#[test]
+fn ai_토큰_행은_ollama_cloud_codex_anthropic_gemini_omlx_순서이고_입력_id는_행마다_다르며_상태_도착에도_그대로다()
+ {
+    let mut scene = Scene::new();
+    let input_ids = |output: &Output| {
+        traces(output, "settings.aiTokenPlaceholder")
+            .into_iter()
+            .chain(traces(output, "settings.aiOmlxApiKeyOptional"))
+            .map(|trace| trace.id)
+            .collect::<Vec<_>>()
+    };
+    let (pending, _) = scene.frame(Vec::new());
+    let pending_ids = input_ids(&pending);
+    assert_eq!(pending_ids.len(), AI_PROVIDER_ORDER.len());
+    assert_eq!(
+        pending_ids
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        AI_PROVIDER_ORDER.len()
+    );
+    scene.answer(|query, generation| {
+        (query == Query::AiTokens).then(|| Reply::AiTokens {
+            generation,
+            result: Ok(keyed(true, false)),
+        })
+    });
+    let (output, drawing) = scene.frame(Vec::new());
+    assert_eq!(input_ids(&output), pending_ids);
+    let tops = [
+        "settings.aiProviderOllamaCloud",
+        "settings.aiProviderCodex",
+        "settings.aiProviderAnthropic",
+        "settings.aiProviderGemini",
+        "settings.aiOmlxBaseUrlLabel",
+    ]
+    .map(|key| row_top(&drawing, &scene.text(key)));
+    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+    let not_set = row_top(&drawing, &scene.text("settings.aiTokenNotSet"));
+    let gemini_row = (tops[ANTHROPIC_ROW] + tops[GEMINI_ROW]) * HALF
+        ..(tops[GEMINI_ROW] + tops[GEMINI_ROW + 1]) * HALF;
+    assert!(gemini_row.contains(&not_set), "{not_set} {tops:?}");
+    assert_eq!(count(&drawing, &scene.text("settings.aiTokenSaved")), 3);
+    assert_eq!(count(&drawing, &scene.text("settings.aiTokenNotSet")), 1);
+    assert_eq!(
+        count(&drawing, &scene.text("settings.aiCodexUnofficialWarning")),
+        1
+    );
+    assert_eq!(
+        traces(&output, "settings.aiTokenSave").len(),
+        AI_PROVIDER_ORDER.len()
+    );
+    assert_eq!(traces(&output, "settings.aiTokenClear").len(), 4);
+}
+
+#[test]
+fn ai_anthropic과_gemini_행은_자기_provider로_저장과_해제를_요청하고_저장중은_그_행에만_붙는다() {
+    let mut scene = Scene::new();
+    scene.tokens(keyed(true, true));
+    let (output, _) = scene.frame(Vec::new());
+    let inputs = traces(&output, "settings.aiTokenPlaceholder")
+        .iter()
+        .map(|trace| trace.rect)
+        .collect::<Vec<_>>();
+    let saves = traces(&output, "settings.aiTokenSave")
+        .iter()
+        .map(|trace| trace.rect)
+        .collect::<Vec<_>>();
+    let enabled = |output: &Output| {
+        traces(output, "settings.aiTokenSave")
+            .iter()
+            .map(|trace| trace.enabled)
+            .collect::<Vec<_>>()
+    };
+    for (row, text) in [
+        (ANTHROPIC_ROW, "anthropic-draft"),
+        (GEMINI_ROW, "gemini-draft"),
+    ] {
+        scene.frame(click(inputs[row].center()));
+        scene.frame(vec![egui::Event::Text(text.into())]);
+    }
+    let (output, _) = scene.frame(Vec::new());
+    assert_eq!(enabled(&output), vec![false, false, true, true, false]);
+
+    scene.frame(click(saves[ANTHROPIC_ROW].center()));
+    assert!(scene.state().anthropic_token.is_empty());
+    assert_eq!(scene.state().gemini_token, "gemini-draft");
+    let actions = scene.answer(|_, _| None);
+    assert!(matches!(
+        &actions[..],
+        [Action::AiSetToken {
+            provider: AiProviderId::Anthropic,
+            sequence: 1,
+            ..
+        }]
+    ));
+    assert!(!format!("{actions:?}").contains("anthropic-draft"));
+    scene.frame(click(inputs[ANTHROPIC_ROW].center()));
+    scene.frame(vec![egui::Event::Text("again".into())]);
+    let (output, _) = scene.frame(Vec::new());
+    assert!(scene.data().is_saving_ai_token(AiProviderId::Anthropic));
+    assert_eq!(enabled(&output), vec![false, false, false, true, false]);
+
+    scene.frame(click(saves[GEMINI_ROW].center()));
+    let actions = scene.answer(|_, _| None);
+    assert!(matches!(
+        &actions[..],
+        [Action::AiSetToken {
+            provider: AiProviderId::Gemini,
+            sequence: 2,
+            ..
+        }]
+    ));
+    assert!(!format!("{actions:?}").contains("gemini-draft"));
+    let (output, _) = scene.frame(Vec::new());
+    assert!(scene.data().is_saving_ai_token(AiProviderId::Gemini));
+    assert!(!scene.data().is_saving_ai_token(AiProviderId::Anthropic));
+    assert_eq!(enabled(&output), vec![false, false, true, false, false]);
+    scene.data().accept(
+        Reply::AiTokenSaved {
+            provider: AiProviderId::Gemini,
+            sequence: 2,
+            result: Ok(()),
+        },
+        web_time::Instant::now(),
+    );
+    let (output, _) = scene.frame(Vec::new());
+    assert!(!scene.data().is_saving_ai_token(AiProviderId::Gemini));
+    assert_eq!(enabled(&output), vec![false, false, true, false, false]);
+
+    let clears = traces(&output, "settings.aiTokenClear")
+        .iter()
+        .map(|trace| trace.rect)
+        .collect::<Vec<_>>();
+    assert_eq!(clears.len(), AI_PROVIDER_ORDER.len());
+    for (row, provider) in [
+        (ANTHROPIC_ROW, AiProviderId::Anthropic),
+        (GEMINI_ROW, AiProviderId::Gemini),
+    ] {
+        scene.frame(click(clears[row].center()));
+        let actions = scene.answer(|_, _| None);
+        assert!(
+            matches!(&actions[..], [Action::AiClearToken(cleared)] if *cleared == provider),
+            "{actions:?}"
+        );
+    }
+}
+
+#[test]
+fn ai_provider_선택_상자는_ollama_cloud_codex_anthropic_gemini_omlx_순서로_고른다() {
+    let mut scene = Scene::new();
+    scene.tokens(tokens(false, false, false));
+    let choose = |scene: &mut Scene, downs: usize| {
+        let provider = traces(&scene.frame(Vec::new()).0, "settings.aiProviderLabel")[0].rect;
+        scene.frame(click(provider.center()));
+        scene.frame(Vec::new());
+        for _ in 0..downs {
+            scene.frame(key(egui::Key::ArrowDown));
+        }
+        let (output, _) = scene.frame(key(egui::Key::Enter));
+        for _ in 0..DIALOG_EXIT_FRAMES {
+            scene.frame(Vec::new());
+        }
+        output.changes
+    };
+    for (downs, expected) in AI_PROVIDER_ORDER.into_iter().enumerate().skip(1) {
+        assert_eq!(
+            choose(&mut scene, downs),
+            vec![Change::Hosted(HostedChange::AiProvider(expected))],
+            "{downs}"
+        );
+    }
+    scene.settings.ai_provider = Some(AiProviderId::Omlx);
+    assert_eq!(
+        choose(&mut scene, 0),
+        vec![Change::Hosted(HostedChange::AiProvider(
+            AiProviderId::OllamaCloud
+        ))]
+    );
+}
+
+#[test]
+fn ai_anthropic과_gemini는_키가_없으면_모델을_요청하지_않고_있으면_자기_모델을_요청해_오류_빈목록_선택을_그린다()
+ {
+    let model_queries =
+        |scene: &mut Scene, result: &dyn Fn() -> Result<Vec<AiModelInfo>, AppError>| {
+            let mut queried = Vec::new();
+            scene.answer(|query, generation| {
+                let Query::AiModels(provider) = query else {
+                    return None;
+                };
+                queried.push(provider);
+                Some(Reply::AiModels {
+                    provider,
+                    generation,
+                    result: result(),
+                })
+            });
+            queried
+        };
+    let listed = || {
+        Ok(vec![AiModelInfo {
+            model_id: "fixture-model".into(),
+            display_name: Some("Fixture Model".into()),
+        }])
+    };
+    for provider in [AiProviderId::Anthropic, AiProviderId::Gemini] {
+        let is_anthropic = provider == AiProviderId::Anthropic;
+        let launch = |status: AiTokenStatus| {
+            let mut scene = Scene::new();
+            scene.settings.ai_provider = Some(provider);
+            scene.tokens(status);
+            scene
+        };
+
+        let mut scene = launch(keyed(!is_anthropic, is_anthropic));
+        let (output, _) = scene.frame(Vec::new());
+        assert!(
+            model_queries(&mut scene, &listed).is_empty(),
+            "{provider:?}"
+        );
+        assert!(traces(&output, "settings.aiModelLabel").is_empty());
+        assert!(!traces(&output, "settings.aiAutoTabToggle")[0].enabled);
+
+        let mut scene = launch(keyed(is_anthropic, !is_anthropic));
+        scene.frame(Vec::new());
+        assert_eq!(model_queries(&mut scene, &listed), vec![provider]);
+        let (output, drawing) = scene.frame(Vec::new());
+        assert!(traces(&output, "settings.aiAutoTabToggle")[0].enabled);
+        assert_eq!(
+            color_of(&drawing, &scene.text("settings.aiModelSelectPlaceholder")),
+            scene.appearance.muted
+        );
+        let model = traces(&output, "settings.aiModelLabel")[0].rect;
+        scene.frame(click(model.center()));
+        scene.frame(Vec::new());
+        let (output, _) = scene.frame(key(egui::Key::Enter));
+        assert_eq!(
+            output.changes,
+            vec![Change::Hosted(HostedChange::AiModel {
+                provider,
+                model: "fixture-model".into(),
+            })]
+        );
+
+        let mut scene = launch(keyed(is_anthropic, !is_anthropic));
+        scene.frame(Vec::new());
+        assert_eq!(
+            model_queries(&mut scene, &|| Err(AppError::Internal("refused".into()))),
+            vec![provider]
+        );
+        let (output, drawing) = scene.frame(Vec::new());
+        assert!(traces(&output, "settings.aiModelLabel").is_empty());
+        assert_eq!(
+            color_of(&drawing, &scene.text("settings.aiModelLoadFailed")),
+            scene.appearance.sections.error
+        );
+        assert_eq!(
+            count(&drawing, &scene.text("settings.aiOmlxConnectFailed")),
+            0
+        );
+
+        let mut scene = launch(keyed(is_anthropic, !is_anthropic));
+        scene.frame(Vec::new());
+        assert_eq!(
+            model_queries(&mut scene, &|| Ok(Vec::new())),
+            vec![provider]
+        );
+        let (output, drawing) = scene.frame(Vec::new());
+        assert!(traces(&output, "settings.aiModelLabel").is_empty());
+        assert_eq!(
+            color_of(&drawing, &scene.text("settings.aiModelSelectPlaceholder")),
+            scene.appearance.muted
+        );
+    }
 }
 
 fn plugin(id: &str, enabled: bool, error: Option<PluginErrorCode>) -> LoadedPlugin {

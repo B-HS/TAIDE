@@ -25,6 +25,7 @@ pub(super) const BLANK: egui::Pos2 = egui::pos2(1390.0, 8990.0);
 const DEADLINE: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(5);
 const MODELS: &str = r#"{"data":[{"id":"alpha"},{"id":"beta"}]}"#;
+const AI_TOKEN_ROWS: usize = 4;
 
 pub(super) struct Scene {
     fixture: Fixture,
@@ -588,6 +589,8 @@ fn account_key(account: SecretAccount) -> &'static str {
         SecretAccount::AiOllamaCloud => "ollamaCloud",
         SecretAccount::AiCodex => "codex",
         SecretAccount::AiOmlx => "omlx",
+        SecretAccount::AiAnthropic => "anthropic",
+        SecretAccount::AiGemini => "gemini",
         SecretAccount::GithubSync => "github",
         SecretAccount::RemoteAccess => "remote",
     }
@@ -630,7 +633,7 @@ fn 실제_ai_토큰은_가짜_keychain에_저장_해제되고_실패는_원본_�
     let save = scene.text("settings.aiTokenSave");
     let clear = scene.text("settings.aiTokenClear");
     let output = scene.until("token rows", |_, output| {
-        texts_of(output, &not_set).len() == 2
+        texts_of(output, &not_set).len() == AI_TOKEN_ROWS
     });
     let input = texts_of(&output, &placeholder)[0];
     scene.type_into(input.center(), "  fixture-token  ");
@@ -641,11 +644,13 @@ fn 실제_ai_토큰은_가짜_keychain에_저장_해제되고_실패는_원본_�
         keychain.values.lock().unwrap().get("ollamaCloud").cloned(),
         Some("fixture-token".into())
     );
-    assert_eq!(texts_of(&output, &placeholder).len(), 2);
+    assert_eq!(texts_of(&output, &placeholder).len(), AI_TOKEN_ROWS);
     let clears = nodes(&output, &clear);
     assert_eq!(clears.len(), 2);
     scene.click(clears[0].center());
-    scene.until("cleared", |_, output| texts_of(output, &not_set).len() == 2);
+    scene.until("cleared", |_, output| {
+        texts_of(output, &not_set).len() == AI_TOKEN_ROWS
+    });
     assert!(keychain.values.lock().unwrap().is_empty());
 
     keychain.refuse.store(true, Ordering::SeqCst);
@@ -658,6 +663,181 @@ fn 실제_ai_토큰은_가짜_keychain에_저장_해제되고_실패는_원본_�
         errors(application) == vec!["fixture keychain refused".to_string()]
     });
     assert!(keychain.values.lock().unwrap().is_empty());
+}
+
+#[test]
+fn 실제_anthropic과_gemini_토큰은_자기_keychain_계정에_저장_해제되고_고른_provider는_settings_json에_남는다()
+ {
+    const ANTHROPIC_POSITION: usize = 2;
+    const GEMINI_POSITION: usize = 3;
+    let keychain = Arc::new(Keychain::default());
+    let mut scene = Scene::launch(Some(SecretStoreState::with_store(keychain.clone())), |_| {});
+    let not_set = scene.text("settings.aiTokenNotSet");
+    let saved = scene.text("settings.aiTokenSaved");
+    let placeholder = scene.text("settings.aiTokenPlaceholder");
+    let save = scene.text("settings.aiTokenSave");
+    let clear = scene.text("settings.aiTokenClear");
+    let names = [
+        "settings.aiProviderOllamaCloud",
+        "settings.aiProviderCodex",
+        "settings.aiProviderAnthropic",
+        "settings.aiProviderGemini",
+    ]
+    .map(|key| scene.text(key));
+    let output = scene.until("token rows", |_, output| {
+        texts_of(output, &not_set).len() == AI_TOKEN_ROWS
+    });
+    let tops = names
+        .iter()
+        .map(|name| texts_of(&output, name)[0].top())
+        .collect::<Vec<_>>();
+    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+
+    for (row, token, account) in [
+        (ANTHROPIC_POSITION, "anthropic-fixture", "anthropic"),
+        (GEMINI_POSITION, "gemini-fixture", "gemini"),
+    ] {
+        let output = scene.step(Vec::new());
+        scene.type_into(texts_of(&output, &placeholder)[row].center(), token);
+        let output = scene.step(Vec::new());
+        scene.click(nodes(&output, &save)[row].center());
+        scene.until("saved", |_, _| {
+            keychain
+                .values
+                .lock()
+                .unwrap()
+                .get(account)
+                .map(String::as_str)
+                == Some(token)
+        });
+    }
+    let output = scene.until("both saved", |_, output| {
+        texts_of(output, &saved).len() == 2
+    });
+    let mut accounts = keychain
+        .values
+        .lock()
+        .unwrap()
+        .keys()
+        .copied()
+        .collect::<Vec<_>>();
+    accounts.sort_unstable();
+    assert_eq!(accounts, ["anthropic", "gemini"]);
+
+    let clears = nodes(&output, &clear);
+    assert_eq!(clears.len(), 3);
+    scene.click(clears[0].center());
+    scene.until("anthropic cleared", |_, output| {
+        texts_of(output, &saved).len() == 1
+            && !keychain.values.lock().unwrap().contains_key("anthropic")
+    });
+    assert!(keychain.values.lock().unwrap().contains_key("gemini"));
+    let output = scene.step(Vec::new());
+    scene.click(nodes(&output, &clear)[0].center());
+    scene.until("gemini cleared", |_, output| {
+        texts_of(output, &not_set).len() == AI_TOKEN_ROWS
+    });
+    assert!(keychain.values.lock().unwrap().is_empty());
+
+    let provider_label = scene.text("settings.aiProviderLabel");
+    let required = scene.text("settings.aiAutoTabProviderRequired");
+    let omlx_choice = scene.text("settings.aiProviderOmlx");
+    for (downs, provider, written) in [
+        (ANTHROPIC_POSITION, AiProviderId::Anthropic, "anthropic"),
+        (GEMINI_POSITION, AiProviderId::Gemini, "gemini"),
+    ] {
+        let output = scene.step(Vec::new());
+        let picker = *nodes(&output, &provider_label)
+            .iter()
+            .max_by(|left, right| left.left().total_cmp(&right.left()))
+            .unwrap();
+        scene.click(picker.center());
+        let mut keys = vec![egui::Key::ArrowDown; downs];
+        keys.push(egui::Key::Enter);
+        scene.keys(&keys);
+        let settings_file = scene.application().services.state.paths.settings_file();
+        scene.until("provider chosen", |application, output| {
+            application.services.state.settings.read().ai_provider == Some(provider)
+                && std::fs::read_to_string(&settings_file)
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                    .is_some_and(|json| json["aiProvider"] == serde_json::json!(written))
+                && !texts_of(output, &required).is_empty()
+                && texts_of(output, &omlx_choice).is_empty()
+        });
+    }
+}
+
+const UNSENDABLE_KEY: &str = "fixture\nkey";
+
+#[test]
+fn 실제_키가_있는_anthropic과_gemini를_고르면_host_모델_목록_요청이_자기_provider_client에서_실패해_오류를_그린다()
+ {
+    let keychain = Arc::new(Keychain::default());
+    keychain.values.lock().unwrap().extend([
+        ("anthropic", UNSENDABLE_KEY.to_owned()),
+        ("gemini", UNSENDABLE_KEY.to_owned()),
+    ]);
+    let mut scene = Scene::launch(Some(SecretStoreState::with_store(keychain.clone())), |_| {});
+    let saved = scene.text("settings.aiTokenSaved");
+    let failed = scene.text("settings.aiModelLoadFailed");
+    let provider_label = scene.text("settings.aiProviderLabel");
+    let omlx_choice = scene.text("settings.aiProviderOmlx");
+    scene.until("saved keys", |_, output| {
+        texts_of(output, &saved).len() == 2
+    });
+    for (downs, provider, name) in [
+        (2, AiProviderId::Anthropic, "anthropic"),
+        (3, AiProviderId::Gemini, "gemini"),
+    ] {
+        let output = scene.step(Vec::new());
+        let picker = *nodes(&output, &provider_label)
+            .iter()
+            .max_by(|left, right| left.left().total_cmp(&right.left()))
+            .unwrap();
+        scene.click(picker.center());
+        let mut keys = vec![egui::Key::ArrowDown; downs];
+        keys.push(egui::Key::Enter);
+        scene.keys(&keys);
+        let unsendable = format!("{name} API key contains characters an HTTP header cannot carry");
+        scene.until("provider models failed", |application, output| {
+            application.services.state.settings.read().ai_provider == Some(provider)
+                && matches!(
+                    application
+                        .settings_state
+                        .settings_views
+                        .sections_data()
+                        .ai_models(provider),
+                    sections::Status::Failed(AppError::InvalidArgument(message)) if *message == unsendable
+                )
+                && texts_of(output, &failed).len() == 1
+                && texts_of(output, &omlx_choice).is_empty()
+        });
+    }
+    for provider in [
+        AiProviderId::OllamaCloud,
+        AiProviderId::Codex,
+        AiProviderId::Omlx,
+    ] {
+        assert!(matches!(
+            scene
+                .application()
+                .settings_state
+                .settings_views
+                .sections_data()
+                .ai_models(provider),
+            sections::Status::Pending
+        ));
+    }
+    let mut accounts = keychain
+        .values
+        .lock()
+        .unwrap()
+        .keys()
+        .copied()
+        .collect::<Vec<_>>();
+    accounts.sort_unstable();
+    assert_eq!(accounts, ["anthropic", "gemini"]);
 }
 
 async fn models(

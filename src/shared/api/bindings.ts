@@ -1118,7 +1118,7 @@ export type AiModelInfo = {
 	displayName: string | null,
 };
 
-export type AiProviderId = "ollamaCloud" | "codex" | "omlx";
+export type AiProviderId = "ollamaCloud" | "codex" | "omlx" | "anthropic" | "gemini";
 
 /**
  *  Shared response shape for every AI text-generation command — auto-tab inline completion
@@ -1142,6 +1142,8 @@ export type AiTokenStatus = {
 	ollamaCloud: boolean,
 	codex: boolean,
 	omlx: boolean,
+	anthropic: boolean,
+	gemini: boolean,
 };
 
 export type AppDataPathKind = "plugins" | "themes" | "locales" | "snippets";
