@@ -74,7 +74,6 @@ taide-infra = { path = "../../crates/taide-infra" }
 taide-plugin = { path = "../../crates/taide-plugin" }
 taide-ide = { path = "../../crates/taide-ide" }
 taide-file = { path = "../../crates/taide-file" }
-taide-font = { path = "../../crates/taide-font" }
 taide-git = { path = "../../crates/taide-git" }
 taide-system = { path = "../../crates/taide-system" }
 taide-window = { path = "../../crates/taide-window" }
