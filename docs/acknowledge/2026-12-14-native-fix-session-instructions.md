@@ -62,3 +62,48 @@
 | "\"시작은 오후 7시부터\"를 어떻게 적용할까요? 어젯밤 00:58경 사용 한도에 걸려 멈췄던 lane 2개(`fix-desktop-4`, `fix-desktop-8`)가 한도가 풀리면서 10:01에 자동으로 다시 돌기 시작했습니다(지금 10시)." | "지금 계속 진행"(2026-12-15 18:52경에 답함). 적용: 자동으로 다시 시작된 lane 2개를 그대로 두었고, 끝난 뒤 병합·게이트·푸시를 이어서 함 |
 
 | "앱의 `native/taide-native-app/Cargo.toml`에서 쓰지 않게 된 `taide-font` 의존 한 줄을 지우고 `Cargo.lock`을 갱신해도 될까요? 지금은 cargo 경고 1건으로 남아 있고 게이트 통과에는 영향이 없습니다."(2026-12-15 에 세 번 물음) | "쓰지않는 font삭제"(2026-12-15 20:40경). 적용: 앱 `Cargo.toml`의 `taide-font` 한 줄과 `Cargo.lock`의 그 패키지 항목만 삭제. `crates/taide-font`는 Tauri 앱이 쓰므로 그대로 둠 |
+
+## 6. 2026-12-15 저녁의 지시
+
+> "쓰지않는 font삭제"
+
+> "이제 얼마남았어 ?"
+
+> "[Image #4] 이런 자잘한 button align 문제도 좀 잘 해결해두고"
+
+적용(메인 해석):
+
+- 의존 삭제는 5절 표에 적었습니다.
+- 소요 시간 질문은 정보 요청이므로 단계별 표로 답하고 실행 중인 것은 그대로 두었습니다.
+- user-8 버튼 정렬: 사용자가 붙인 캡처(보관 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/shots-1214/user-report-button-align.png`)는 Welcome 화면이고, 버튼 세 개 안의 아이콘과 글자가 버튼 세로 가운데보다 위에 있습니다(메인이 같은 빌드의 창 캡처에서 잰 값은 버튼 높이 약 36에 글자 중심이 약 8px 위). "이런 자잘한"은 이 한 곳이 아니라 같은 종류를 가리키는 것으로 해석해, Welcome 버튼을 고치고 UI 전체의 버튼을 접근성 노드 트리로 훑어 같은 어긋남을 찾아 고치는 lane `fix-desktop-13`을 돌립니다.
+
+> "그리고 프로젝트 | 프로젝트일떄 | 에 갖다대면 <|> 커서가나와야하는데 여기선 안나오고"
+
+- user-9 분할선 커서: 프로젝트(셸 slot) 두 개를 나란히 둔 화면의 분할선에 올리면 원본은 `cursor-col-resize`(`src/features/split/pane-separator.tsx` 18행)인데 native 는 커서를 내지 않습니다(`shell.rs`에서 크기 조절 커서를 내는 곳은 사이드바와 Problems 분리선뿐). pane 분할선도 같습니다. lane `fix-desktop-13`의 dividers 묶음에서 고치고 크기 조절 손잡이 전체를 원본과 대조합니다.
+
+> "그리고 이미 배치된 프로젝트창의 프로젝트이름을 드래그하면 다시 위치조정이 가능해야하는데 그것도안되고"
+
+> "[Image #5] 그리고 이런게 계쏙나오네 align 제대로 안맞춰 ?"
+
+> "그리고 editor에서 우클릭하면 나오는 context메뉴가 제자리에서 우클릭하면 켜지자마자 바로 꺼지고 키자마자 바로 움직여야 context menu가 안꺼지고 켜져있는 버그가있어"
+
+> "방금 버그는 에디터의 빈부분을 우클릭했을떄야"
+
+- user-10 헤더 끌기: 원본은 slot 헤더를 끌 수 없고 rail 아이콘을 끌어 놓는 방식입니다. 선택형으로 물었고 답은 "헤더 끌기 추가". 결정 문서 `docs/acknowledge/2026-12-15-native-slot-header-drag.md`, lane `fix-desktop-14`의 slot-drag 묶음(같은 lane 의 dividers 묶음이 user-9).
+- user-11 안내 화면 정렬: 캡처(Image #5)는 바이너리 파일을 연 탭이고 "This file cannot be opened in the editor" 안내가 영역 위쪽에 붙어 있습니다. 원본은 `editor-pane.tsx` 398~411행에서 가로·세로 가운데입니다. "계속 나온다"는 지적이므로 원본에서 가운데에 놓는 화면을 전부 찾아 대조합니다. lane `fix-desktop-13`(묶음 buttons 가 user-8, empty-states 가 user-11).
+- user-12 편집기 우클릭 메뉴: 편집기의 빈 부분을 제자리에서 우클릭하면 메뉴가 열리자마자 닫힘. lane `fix-desktop-12`의 첫 묶음 context-menu.
+
+> "[Image #6] 그리고 아이콘 없애려면 다 없애던가 애매하게 몇개만 넣는건 대체 무슨보버이야 일관성을 위해 그냥 다 없애는것도 나빠보이지않아"
+
+> "[Image #7] 얘는 왜 검은색 아이콘이고"
+
+> "[Image #8] AI provider는 왜 ollama cloud, codex밖에없지 ? anthrophic 이랑 gemini도 넣어"
+
+- user-13 메뉴 아이콘: 원본도 일부 항목에만 아이콘이 있습니다. 선택형 답은 "모든 메뉴에서 제거". 결정 문서 `docs/acknowledge/2026-12-15-native-menu-icons-removed.md`, lane `fix-desktop-12`의 context-menu 묶음.
+- user-14 버튼 아이콘 색: 설정 Plugins 의 Open Plugins Folder 버튼 아이콘이 검은색. lane `fix-desktop-13`의 buttons 묶음(버튼 훑기 검사에 아이콘 색 추가).
+- user-15 AI provider 추가: Anthropic 과 Gemini 를 더하라는 지시. 원본에 없는 새 기능이고 Tauri 와 함께 쓰는 공용 crate 에 닿을 수 있어, 기존 provider 구조와 두 API 의 공식 문서를 확인해 지시문을 쓴 뒤 lane 자리가 나면 돌립니다(동시 4개 상한).
+
+> "keyboard shortcut에 command + o 누르면 open 창이 나와야하는데 그것도없고 shortcut도 다 확인해서 수정 및 고도화해두고"
+
+- user-16 단축키: 원본 키맵(`src/shared/lib/keymap/keymap.ts`의 APP_KEYMAP)과 Tauri 메뉴에는 Cmd+O 가 없습니다. 메인 해석: (1) 정의된 단축키가 실제 앱에서 모두 동작하는지 전수 확인하고 고침, (2) Cmd+O 로 폴더 열기(새 단축키, 기존 명령 사용), (3) "고도화"는 이미 있는 명령인데 키가 없는 것에 VS Code·macOS 표준 키를 붙이는 것으로 한정(겹치지 않고 문구가 이미 있을 때만, 나머지는 후보 표로 남겨 사용자에게 보여 줌). lane `fix-desktop-15`(묶음 audit·additions).
+- 동시 lane 상한(4개) 때문에 이번 차수는 사용자 보고 건을 다루는 `fix-desktop-12`·`13`·`14`·`15`를 먼저 돌리고, 흔들리는 검사 4차(`fix-desktop-11`)와 AI provider 추가(user-15)는 자리가 나면 돌립니다.
