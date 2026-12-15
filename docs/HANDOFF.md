@@ -1,6 +1,6 @@
 # HANDOFF — 2026-12-15 스냅샷 (native 원격 삭제, 흔들리는 검사 수정, 사용자 보고 화면·동작 수정)
 
-> 최종 갱신일: 2026-12-15 밤 · 브랜치 `to_rust_native` · 마지막 게이트 통과는 `gate-1215b`(`fix-desktop-9` 병합 커밋, 3.1절 끝 줄)
+> 최종 갱신일: 2026-12-15 밤 · 브랜치 `to_rust_native` · 마지막 게이트 통과는 `gate-1215d`(`864ef33b`, `fix-desktop-12`~`15` 병합 뒤, 3.1절 끝 줄)
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다.
 > 이전 HANDOFF는 git에 있습니다: 2026-12-13 스냅샷(저가 모델 구간 검토와 수정 lane 2차까지)은 `git show bd7c1390:docs/HANDOFF.md`, 2026-12-04 스냅샷(배치 31 게이트, 메인 채택 결정 표, 시도했다가 버린 것 목록)은 `git show a6f3c010:docs/HANDOFF.md`.
 > 사용자 지시(2026-12-14): "시작해봐 subagent 사용금지 너는 orchestrator, workflow로 opus, sonnet을 적절하게 사용하여 구현". 같은 날 사용자 결정: native 원격 전체 삭제("원격브라우저등 remote 관련은 폐기"). 원문은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md`, `docs/acknowledge/2026-12-14-native-remote-removal.md`입니다.
@@ -47,7 +47,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | `fix-desktop-9` | 시작 감시자 복원이 재검사를 알린 뒤에 잠금을 놓도록 순서 수정(제품), 늦은 재검사에 노출된 검사 9개와 CI 에서 실패하던 "열고 이동" 검사의 원인 두 가지 수정 | lane `1f3d6b8d` | `2026-12-15-native-lane-fix-desktop-9-restore.md`, `-remaining.md` |
 | 의존 정리 | 앱 `Cargo.toml`의 쓰지 않는 `taide-font` 의존 삭제(사용자 답 "쓰지않는 font삭제") | `3c1d6579` | `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 5절 |
 
-게이트: `gate-1215b`(`fix-desktop-9`·`10` 병합과 앱의 `taide-font` 의존 삭제 뒤, 다른 lane 없이 실행) 21단계 모두 0: 앱 1654·inspection 18·UI 1110·editor 492·syntax 187·terminal 172·retained 10·공용 512, 실패 0, clippy 7·fmt 5. 그 앞 `gate-1215a`(`d6f32254`)는 앱 1648·UI 1094 였습니다. 직전 `gate-1214a`(`6c281fe9`)는 앱 1623·UI 1070이었습니다. 같은 커밋에서 TS `typecheck`·`lint`·`format:check` 통과, `bun run test` 2980 통과. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1215a`입니다. CI `native` job은 `6c281fe9`의 코드로 세 번 돌아 두 번 실패(새 검사 2건, 1건)·한 번 통과했고(run 49309628024), 실패한 검사는 `fix-desktop-8`이 고쳤습니다. `d6f32254` 뒤의 CI 결과는 `docs/PROCESS.md`에 적습니다.
+게이트: `gate-1215d`(`864ef33b`, 사용자 보고 lane `fix-desktop-12`~`15` 를 모두 병합한 뒤, `ai-providers` lane 하나가 도는 중에 실행) 21단계 모두 0: 앱 1680·inspection 18·UI 1176·editor 492·syntax 187·terminal 172·retained 10·공용 512, 실패 0, clippy 7·fmt 5. 그 앞 `gate-1215c`(`78796e6f`, lane 14·13·15 병합 뒤)는 앱 1677·UI 1151, `gate-1215b`(`fix-desktop-9`·`10` 병합과 앱의 `taide-font` 의존 삭제 뒤)는 앱 1654·UI 1110 이었습니다. 그 앞 `gate-1215a`(`d6f32254`)는 앱 1648·UI 1094 였습니다. 직전 `gate-1214a`(`6c281fe9`)는 앱 1623·UI 1070이었습니다. 같은 커밋에서 TS `typecheck`·`lint`·`format:check` 통과, `bun run test` 2980 통과. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1215a`입니다. CI `native` job은 `6c281fe9`의 코드로 세 번 돌아 두 번 실패(새 검사 2건, 1건)·한 번 통과했고(run 49309628024), 실패한 검사는 `fix-desktop-8`이 고쳤습니다. `d6f32254` 뒤의 CI 결과는 `docs/PROCESS.md`에 적습니다.
 
 ### 3.2 진행 중
 
@@ -55,7 +55,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | lane | 묶음(직렬) → 리뷰 → 수정 | 내용 |
 | --- | --- | --- |
-| `fix-desktop-12` | context-menu → scrollbar → cursor | 편집기 빈 부분을 제자리 우클릭하면 메뉴가 바로 닫히는 버그(user-12), 모든 메뉴의 항목 아이콘 제거(user-13, 사용자 결정), 원본 기본 스크롤 막대의 공용 규칙과 여섯 곳 적용, 편집기 겹침 위젯 안쪽 커서와 찾기 위젯 바꾸기 버튼·small 글자 줄 높이·toast 닫기 판정 |
+| `fix-desktop-12` | context-menu → scrollbar → cursor | 끝남(2026-12-15, 리뷰 pass). lane `6db669ed`, 메인 병합 `864ef33b`(기능표 네 행과 `terminal_surface.rs` import 충돌 해소). 제자리 우클릭에 메뉴가 닫히던 결함(user-12, 편집기와 터미널), 모든 메뉴의 항목 아이콘 제거(user-13), 원본 기본 스크롤 막대의 공용 규칙과 다섯 곳 적용, 편집기 겹침 위젯 커서와 찾기 위젯 바꾸기 버튼·small 글자 줄 높이·toast 닫기 판정. 남은 것은 `fix-desktop-16`·`17` 로 넘김 |
 | `fix-desktop-13` | buttons → empty-states | 끝남(2026-12-15, 리뷰 pass). lane `0fda1d6e`, 메인 로컬 병합 `47fbd6e4`(`tests/workbench.rs` 충돌은 양쪽 검사 유지로 해소), 병합 뒤 `cargo check --all-targets` 종료 코드 0. 게이트와 푸시는 남은 lane 과 함께. 공용 버튼 helper 의 내용 가운데 정렬(user-8), `currentColor` SVG 아이콘 색(user-14), 버튼 훑기 검사 16개 화면, 가운데 안내 화면 공용 `centered_stack`(user-11)과 같은 종류 전수 대조. 다음 lane 에 넣을 것: 훑기가 닿지 않은 화면, 파일 적재 중 spinner 위치 등 안내 화면 네 곳(`docs/PROCESS.md` 2026-12-15 줄) |
 | `fix-desktop-14` | dividers → slot-drag | 끝남(2026-12-15, 리뷰 pass). lane `1d892990`, 메인 로컬 병합 `b079365b`, 병합 뒤 UI·앱·앱 inspection `cargo check --all-targets` 종료 코드 0. 게이트와 푸시는 남은 lane 과 함께. 프로젝트·pane·Markdown 분할선의 크기 조절 커서와 hover 색·누름 우선(user-9), 손잡이 전수 대조, slot 헤더를 끌어 재배치하는 새 기능(user-10). 다음 lane 에 넣을 것: 자기 slot 가장자리에 놓으면 무동작, 분할선을 누를 때 초점, 편집기 겹침 위젯 손잡이 커서 세 곳 |
 | `ai-providers` | core → native-ui | 2026-12-15 23:08 시작, 기준 `b079365b`. Anthropic·Gemini provider 추가(user-15). 공용 crate 를 고치므로 병합 때 게이트 외에 루트 workspace 검사와 TS 검사가 필요(아래 대기 중 항목의 목록) |
