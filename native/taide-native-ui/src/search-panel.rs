@@ -621,11 +621,18 @@ impl Panel {
         Ok(response)
     }
 
-    fn paint_centered(ui: &Ui, center_x: f32, top: f32, width: f32, text: String, color: Color32) {
+    fn centered_message(
+        ui: &Ui,
+        text: String,
+        width: f32,
+        color: Color32,
+    ) -> std::sync::Arc<egui::Galley> {
         let mut job = LayoutJob::simple(text, FontId::proportional(TEXT_SIZE), color, width);
         job.halign = egui::Align::Center;
-        let galley = ui.painter().layout_job(job);
-        ui.painter().galley(pos2(center_x, top), galley, color);
+        for section in &mut job.sections {
+            section.format.line_height = Some(LINE_HEIGHT);
+        }
+        ui.painter().layout_job(job)
     }
 
     fn show_message(
@@ -1247,12 +1254,7 @@ impl Panel {
                     "search.pressEnterHint"
                 });
                 let width = (body.width() - HINT_PADDING_X * 2.0).max(0.0);
-                let galley = ui.painter().layout_job({
-                    let mut job =
-                        LayoutJob::simple(text.clone(), font.clone(), colors.muted, width);
-                    job.halign = egui::Align::Center;
-                    job
-                });
+                let galley = Self::centered_message(ui, text, width, colors.muted);
                 let height = HINT_ICON_SIZE + HINT_GAP + galley.size().y;
                 Self::show_message(ui, id, body, height, |ui, area| {
                     let icon_top = area.center().y - height / 2.0;
@@ -1267,12 +1269,9 @@ impl Panel {
                         colors.muted.gamma_multiply(HINT_ICON_OPACITY),
                         0.0,
                     )?;
-                    Self::paint_centered(
-                        ui,
-                        area.center().x,
-                        icon_top + HINT_ICON_SIZE + HINT_GAP,
-                        width,
-                        text,
+                    ui.painter().galley(
+                        pos2(area.center().x, icon_top + HINT_ICON_SIZE + HINT_GAP),
+                        galley,
                         colors.muted,
                     );
                     Ok(())
@@ -1285,13 +1284,12 @@ impl Panel {
                     (_, false) => "searchEditor.noResults",
                 });
                 let width = (body.width() - HINT_PADDING_X * 2.0).max(0.0);
-                Self::show_message(ui, id, body, LINE_HEIGHT, |ui, area| {
-                    Self::paint_centered(
-                        ui,
-                        area.center().x,
-                        area.center().y - LINE_HEIGHT / 2.0,
-                        width,
-                        text,
+                let galley = Self::centered_message(ui, text, width, colors.muted);
+                let height = galley.size().y;
+                Self::show_message(ui, id, body, height, |ui, area| {
+                    ui.painter().galley(
+                        pos2(area.center().x, area.center().y - height / 2.0),
+                        galley,
                         colors.muted,
                     );
                     Ok(())

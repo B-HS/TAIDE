@@ -544,7 +544,7 @@ impl Editor {
                                             self.state.selected_file_name() == Some(&name);
                                         ui.push_id(&name, |ui| {
                                             ui.spacing_mut().button_padding =
-                                                egui::vec2(BUTTON_X, FILE_ROW_Y);
+                                                egui::vec2(BUTTON_X + BORDER, FILE_ROW_Y);
                                             ui.ctx().accesskit_node_builder(
                                                 ui.unique_id(),
                                                 |node| {

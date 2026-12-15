@@ -23,6 +23,7 @@ const TRIGGER_PADDING: f32 = 6.0;
 const TRIGGER_PADDING_COUNT: f32 = 3.0;
 const TRIGGER_RADIUS: u8 = 2;
 const BORDER_WIDTH: f32 = 1.0;
+const BORDER_SIDES: f32 = 2.0;
 const VALUE_FONT: f32 = 11.0;
 const SLIDER_SEGMENTS: usize = 6;
 const HSV_GREEN_OFFSET: f64 = 2.0;
@@ -170,6 +171,7 @@ impl Picker {
             .x
             + SWATCH_SIZE
             + TRIGGER_PADDING * TRIGGER_PADDING_COUNT
+            + BORDER_WIDTH * BORDER_SIDES
     }
 
     pub fn new(value: String) -> Self {
@@ -212,7 +214,10 @@ impl Picker {
                 .layout_no_wrap(label, font, appearance.foreground);
             let response = ui.allocate_response(
                 egui::vec2(
-                    galley.size().x + SWATCH_SIZE + TRIGGER_PADDING * TRIGGER_PADDING_COUNT,
+                    galley.size().x
+                        + SWATCH_SIZE
+                        + TRIGGER_PADDING * TRIGGER_PADDING_COUNT
+                        + BORDER_WIDTH * BORDER_SIDES,
                     TRIGGER_HEIGHT,
                 ),
                 Sense::click(),
@@ -229,7 +234,7 @@ impl Picker {
             );
             let swatch = Rect::from_min_size(
                 Pos2::new(
-                    response.rect.left() + TRIGGER_PADDING,
+                    response.rect.left() + BORDER_WIDTH + TRIGGER_PADDING,
                     response.rect.center().y - SWATCH_SIZE * HALF,
                 ),
                 egui::vec2(SWATCH_SIZE, SWATCH_SIZE),

@@ -175,3 +175,106 @@ pub fn show_empty(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance,
         );
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use taide_model::error::AppError;
+
+    const SCREEN: egui::Vec2 = vec2(1000.0, 700.0);
+    const AREAS: [egui::Rect; 2] = [
+        egui::Rect {
+            min: egui::pos2(40.0, 60.0),
+            max: egui::pos2(940.0, 660.0),
+        },
+        egui::Rect {
+            min: egui::pos2(10.0, 20.0),
+            max: egui::pos2(330.0, 240.0),
+        },
+    ];
+
+    fn english() -> ResolvedLocale {
+        ResolvedLocale {
+            id: "en".into(),
+            name: "English".into(),
+            warnings: Vec::new(),
+            messages: serde_json::from_str(include_str!(
+                "../../../crates/taide-locale/resources/locales/en.json"
+            ))
+            .unwrap(),
+        }
+    }
+
+    fn appearance() -> Appearance {
+        Appearance {
+            background: Color32::BLACK,
+            border: Color32::DARK_GRAY,
+            foreground: Color32::from_rgb(220, 220, 220),
+            muted: Color32::from_rgb(140, 140, 140),
+        }
+    }
+
+    #[test]
+    fn preview_상태와_지원_안_함과_빈_화면은_원본_preview_status처럼_아이콘_글_버튼_묶음을_영역_가운데에_둔다()
+     {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let locale = english();
+        let tab = TabId::new();
+        let failures_of = [
+            (
+                "read",
+                Some(Failure::Read(AppError::Internal("synthetic".into()))),
+            ),
+            (
+                "decode",
+                Some(Failure::Decode(AppError::Internal("synthetic".into()))),
+            ),
+            ("empty", None),
+        ];
+        let mut failures = Vec::new();
+        for (name, failure) in &failures_of {
+            for area in AREAS {
+                let mut output = egui::FullOutput::default();
+                for _ in 0..2 {
+                    output = context.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                                match failure {
+                                    Some(failure) => {
+                                        show(
+                                            ui,
+                                            &tab,
+                                            Some(failure),
+                                            "synthetic.xlsx",
+                                            &locale,
+                                            &appearance(),
+                                            "preview.decodeFailed",
+                                        );
+                                    }
+                                    None => show_empty(
+                                        ui,
+                                        &locale,
+                                        &appearance(),
+                                        "preview.notSupported",
+                                    ),
+                                }
+                            });
+                        },
+                    );
+                    output.textures_delta.clear();
+                }
+                failures.extend(
+                    taide_native_ui::button_audit::empty_state_findings(&output, area)
+                        .into_iter()
+                        .map(|finding| format!("{name} {area:?}: {finding}")),
+                );
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+}

@@ -19,6 +19,7 @@ const DEADLINE: Duration = Duration::from_secs(10);
 const WINDOW: egui::Vec2 = egui::vec2(1100.0, 800.0);
 const COLUMN_WIDTH: f32 = 384.0;
 const BUTTON_GAP: f32 = 8.0;
+const BUTTON_HEIGHT: f32 = 36.0;
 const TITLE_FONT_SIZE: f32 = 24.0;
 const TITLE_LETTER_SPACING: f32 = -0.6;
 const CARD_RADIUS: u8 = 8;
@@ -343,4 +344,42 @@ fn 실제_app_프로젝트_안_welcome_탭은_탭_줄_바로_아래_pane_가운�
             directory: root.to_str().unwrap().to_owned()
         }]
     );
+}
+
+#[test]
+fn 실제_app_welcome_버튼_세_개는_원본_button_items_center처럼_아이콘과_글자를_36px_상자_세로_가운데에_글자색으로_그린다()
+ {
+    let mut fixture = fixture("buttons");
+    let state = isolated_state(fixture.directory.join("data"));
+    let context = launch(&mut fixture, state);
+    let application = fixture.application.as_mut().unwrap();
+    let body = egui::Rect::from_min_max(
+        egui::pos2(0.0, TITLE_HEIGHT),
+        egui::pos2(WINDOW.x, WINDOW.y - STATUS_HEIGHT),
+    );
+    let output = paint_until(application, &context, "welcome", |application, output| {
+        column(application, output, body).is_some()
+    });
+    let buttons = taide_native_ui::button_audit::buttons(&output, body);
+    let mut failures = taide_native_ui::button_audit::findings(&buttons, |_| true);
+    for key in BUTTON_KEYS {
+        let name = label(application, key);
+        let Some(button) = buttons.iter().find(|button| button.label == name) else {
+            failures.push(format!("{key}: no button in {buttons:#?}"));
+            continue;
+        };
+        let kinds = [
+            taide_native_ui::button_audit::Kind::Icon,
+            taide_native_ui::button_audit::Kind::Text,
+        ];
+        for kind in kinds {
+            match button.of_kind(kind).next() {
+                Some(content)
+                    if near(button.rect.height(), BUTTON_HEIGHT, TOLERANCE)
+                        && near(content.rect.center().y, button.rect.center().y, TOLERANCE) => {}
+                content => failures.push(format!("{key} {kind:?}: {content:?} in {button:?}")),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

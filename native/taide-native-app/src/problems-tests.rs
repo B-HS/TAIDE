@@ -2771,3 +2771,87 @@ fn problems_상태_버튼은_오류만_센_숫자를_오류가_있을때만_오�
         }
     }
 }
+
+#[test]
+fn problems_빈_목록_안내는_원본_problems_panel처럼_아이콘과_글을_8px_간격으로_머리_아래_본문_가운데에_둔다()
+ {
+    let (appearance, locale) = batch_appearance_locale();
+    let context = egui::Context::default();
+    let mut failures = Vec::new();
+    for screen in [vec2(WIDTH, 420.0), vec2(320.0, 160.0)] {
+        let slot = ShellSlotId::new();
+        let mut views = Views::new("en-US").unwrap();
+        views.toggle(&slot);
+        let mut output = egui::FullOutput::default();
+        for _ in 0..2 {
+            output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, screen)),
+                    ..Default::default()
+                },
+                |ui| {
+                    show_panel(
+                        &mut views,
+                        ui,
+                        &slot,
+                        &Store::default(),
+                        &locale,
+                        &appearance,
+                    )
+                    .unwrap();
+                },
+            );
+            output.textures_delta.clear();
+        }
+        let divider = output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::LineSegment { points, .. }
+                    if points[0].y == points[1].y
+                        && points[0].x.min(points[1].x) <= 0.0
+                        && points[0].x.max(points[1].x) >= screen.x =>
+                {
+                    Some(points[0].y)
+                }
+                _ => None,
+            });
+        let Some(divider) = divider else {
+            failures.push(format!("{screen:?}: no header divider"));
+            continue;
+        };
+        let body = Rect::from_min_max(egui::pos2(0.0, divider), screen.to_pos2());
+        failures.extend(
+            taide_native_ui::button_audit::empty_state_findings(&output, body)
+                .into_iter()
+                .map(|finding| format!("{screen:?}: {finding}")),
+        );
+        let message = crate::presentation::message(&locale, "problems.empty", &[]);
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == message => {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            });
+        let icon = text.and_then(|text| {
+            taide_native_ui::button_audit::content_block(
+                &output,
+                Rect::from_x_y_ranges(body.x_range(), body.top()..=text.top()),
+            )
+        });
+        match (text, icon) {
+            (Some(text), Some(icon))
+                if (text.top() - icon.bottom() - EMPTY_GAP).abs() <= EMPTY_TOLERANCE
+                    && (text.height() - EMPTY_LINE_HEIGHT).abs() <= EMPTY_TOLERANCE => {}
+            pieces => failures.push(format!("{screen:?}: gap-2 text-xs {pieces:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const EMPTY_GAP: f32 = 8.0;
+const EMPTY_LINE_HEIGHT: f32 = 16.0;
+const EMPTY_TOLERANCE: f32 = 0.5;

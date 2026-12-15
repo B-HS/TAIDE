@@ -421,3 +421,58 @@ fn outline_목록은_스크롤하면_오른쪽_끝에_원본_10px_overlay_track�
     assert!(close(thumb.width(), track.width()));
     assert!(thumb.top() > track.top(), "{thumb:?} {track:?}");
 }
+
+#[test]
+fn 빈_outline_안내는_원본_outline_panel처럼_아이콘과_글을_8px_간격으로_패널_가로세로_가운데에_둔다()
+{
+    let h = Harness::new();
+    let mut failures = Vec::new();
+    for screen in [vec2(360.0, 520.0), vec2(240.0, 120.0)] {
+        for key in [
+            None,
+            Some(taide_native_editor::document::DocumentKey::File(
+                "/synthetic/current.rs".into(),
+            )),
+        ] {
+            let mut panel = Panel::default();
+            let mut icons = Icons::new().unwrap();
+            let mut full = egui::FullOutput::default();
+            for _ in 0..2 {
+                full = h.context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, screen)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        panel
+                            .show(
+                                ui,
+                                Id::new(TREE_ID),
+                                Scope {
+                                    key: key.clone(),
+                                    symbols: SymbolIndex {
+                                        document: None,
+                                        entries: Some(&[]),
+                                        generation: GENERATION,
+                                        is_pending: false,
+                                    },
+                                },
+                                &h.locale,
+                                &h.appearance,
+                                &mut icons,
+                            )
+                            .unwrap();
+                    },
+                );
+                full.textures_delta.clear();
+            }
+            let area = Rect::from_min_size(egui::Pos2::ZERO, screen);
+            failures.extend(
+                crate::button_audit::empty_state_findings(&full, area)
+                    .into_iter()
+                    .map(|finding| format!("{screen:?} {}: {finding}", key.is_some())),
+            );
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

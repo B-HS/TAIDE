@@ -103,3 +103,54 @@ fn hunk가_지금_revision으로_계산된_뒤에만_revert를_적용한다() {
         "실패한 계산은 이전 hunk 를 남기므로 적용하지 않음"
     );
 }
+
+const BAR_TEST_WIDTH: f32 = 640.0;
+const BAR_BUTTONS: usize = 2;
+const BAR_SETTLE_FRAMES: usize = 2;
+
+#[test]
+fn claude_diff_막대의_거절_수락_버튼은_원본_items_center_justify_center처럼_글자가_상자_가운데이고_나란한_버튼은_가운데와_높이가_같다()
+ {
+    use eframe::egui::{self, Color32, Pos2, Rect};
+
+    let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(BAR_TEST_WIDTH, super::BAR_HEIGHT));
+    let appearance = super::Appearance {
+        background: Color32::BLACK,
+        border: Color32::GRAY,
+        foreground: Color32::WHITE,
+    };
+    let mut failures = Vec::new();
+    for is_resolving in [false, true] {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut output = None;
+        for _ in 0..BAR_SETTLE_FRAMES {
+            let mut frame = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(rect),
+                    ..Default::default()
+                },
+                |ui| {
+                    super::bar(ui, rect, appearance, ["Reject", "Accept"], is_resolving);
+                },
+            );
+            frame.textures_delta.clear();
+            output = Some(frame);
+        }
+        let output = output.expect("a rendered frame");
+        let buttons = taide_native_ui::button_audit::buttons(&output, rect);
+        let measured = buttons
+            .iter()
+            .filter(|button| button.block().is_some())
+            .count();
+        if measured != BAR_BUTTONS {
+            failures.push(format!("resolving {is_resolving}: {buttons:#?}"));
+        }
+        failures.extend(
+            taide_native_ui::button_audit::findings(&buttons, |_| true)
+                .into_iter()
+                .map(|finding| format!("resolving {is_resolving}: {finding}")),
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

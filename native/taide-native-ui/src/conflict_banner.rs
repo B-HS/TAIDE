@@ -137,3 +137,7 @@ pub fn show(
         rect: response.response.rect,
     }
 }
+
+#[cfg(test)]
+#[path = "conflict-banner-tests.rs"]
+mod tests;

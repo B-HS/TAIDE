@@ -259,19 +259,33 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
         icon.tint(foreground)
             .fit_to_exact_size(Vec2::splat(spec.icon_size.unwrap_or(spec.size.icon())))
     });
-    let button = match (icon, text, spec.width) {
-        (Some(icon), Some(text), _) => egui::Button::new((icon, text)),
-        (Some(icon), None, _) => egui::Button::new(icon),
-        (None, Some(text), Some(width)) => {
-            let frame = padding + spec.variant.border();
-            egui::Button::new(
-                text.atom_size(egui::vec2((width - frame * SIDES).max(0.0), line_height)),
-            )
-        }
-        (None, Some(text), None) => egui::Button::new(text),
-        (None, None, _) => egui::Button::new(()),
+    let gap = if icon.is_some() && text.is_some() {
+        spec.size.gap()
+    } else {
+        0.0
     };
-    let button = button
+    let has_icon = icon.is_some();
+    let mut atoms = egui::Atoms::new(egui::Atom::grow());
+    if let Some(icon) = icon {
+        atoms.push_right(icon);
+    }
+    atoms.push_right(egui::Atom {
+        size: Some(egui::vec2(
+            gap,
+            spec.size.height() - spec.variant.border() * SIDES,
+        )),
+        ..Default::default()
+    });
+    match (text, spec.width) {
+        (Some(text), Some(width)) if !has_icon => {
+            let frame = padding + spec.variant.border();
+            atoms.push_right(text.atom_max_width((width - frame * SIDES).max(0.0)));
+        }
+        (Some(text), _) => atoms.push_right(text),
+        (None, _) => {}
+    }
+    atoms.push_right(egui::Atom::grow());
+    let button = egui::Button::new(atoms)
         .wrap_mode(egui::TextWrapMode::Extend)
         .fill(fill)
         .stroke(if spec.variant == Variant::Outline {
@@ -280,7 +294,7 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
             Stroke::NONE
         })
         .corner_radius(RADIUS_MD)
-        .gap(spec.size.gap())
+        .gap(0.0)
         .min_size(egui::vec2(
             spec.width.unwrap_or_default(),
             spec.size.height(),

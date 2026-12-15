@@ -362,3 +362,65 @@ pub fn show(
     })
     .inner
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spreadsheet_빈_화면은_원본_preview_status처럼_아이콘과_글을_영역_가로세로_가운데에_둔다() {
+        let context = egui::Context::default();
+        let locale = ResolvedLocale {
+            id: "en".into(),
+            name: "English".into(),
+            warnings: Vec::new(),
+            messages: Default::default(),
+        };
+        let gray = Color32::from_rgb(140, 140, 140);
+        let appearance = Appearance {
+            status: crate::preview_status::Appearance {
+                background: Color32::BLACK,
+                border: gray,
+                foreground: Color32::from_rgb(220, 220, 220),
+                muted: gray,
+            },
+            header: gray,
+            selected_background: gray,
+            selected_foreground: gray,
+            inactive_foreground: gray,
+            hover: gray,
+            cell_border: gray,
+            warning: gray,
+        };
+        let mut failures = Vec::new();
+        for area in [
+            egui::Rect::from_min_size(egui::pos2(40.0, 60.0), vec2(900.0, 600.0)),
+            egui::Rect::from_min_size(egui::pos2(10.0, 20.0), vec2(320.0, 100.0)),
+        ] {
+            let mut output = egui::FullOutput::default();
+            for _ in 0..2 {
+                output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            vec2(1000.0, 700.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                            empty(ui, &locale, &appearance, "preview.spreadsheet.emptySheet")
+                        });
+                    },
+                );
+                output.textures_delta.clear();
+            }
+            failures.extend(
+                taide_native_ui::button_audit::empty_state_findings(&output, area)
+                    .into_iter()
+                    .map(|finding| format!("{area:?}: {finding}")),
+            );
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+}

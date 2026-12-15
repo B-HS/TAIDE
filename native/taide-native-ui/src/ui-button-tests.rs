@@ -519,6 +519,106 @@ fn paint_frame은_트리거_rect에_outline_채움_테두리와_hover_accent와_
     );
 }
 
+fn parent_layouts() -> [(&'static str, egui::Layout); 3] {
+    [
+        ("top_down(Min)", egui::Layout::top_down(egui::Align::Min)),
+        (
+            "left_to_right(Min) wrapped",
+            egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
+        ),
+        (
+            "top_down(Min) cross_justify",
+            egui::Layout::top_down(egui::Align::Min).with_cross_justify(true),
+        ),
+    ]
+}
+const PIXELS_PER_POINT: [f32; 2] = [1.0, 2.0];
+
+#[test]
+fn show와_고정_id_버튼은_부모_layout과_배율과_무관하게_원본_items_center_justify_center처럼_아이콘과_글자를_상자_가운데에_둔다()
+ {
+    let mut failures = Vec::new();
+    for (layout_name, layout) in parent_layouts() {
+        for scale in PIXELS_PER_POINT {
+            for variant in VARIANTS {
+                for (size, ..) in SIZES {
+                    for fixed in [false, true] {
+                        let context = egui::Context::default();
+                        context.enable_accesskit();
+                        context.set_pixels_per_point(scale);
+                        let tokens = Scene::new(variant, size, true).tokens;
+                        let mut output = None;
+                        for _ in 0..2 {
+                            if let Some(previous) = output.as_mut() {
+                                let previous: &mut egui::FullOutput = previous;
+                                previous.textures_delta.clear();
+                            }
+                            output = Some(context.run_ui(
+                                RawInput {
+                                    screen_rect: Some(Rect::from_min_size(
+                                        Pos2::ZERO,
+                                        egui::vec2(SCREEN[0], SCREEN[1]),
+                                    )),
+                                    ..Default::default()
+                                },
+                                |ui| {
+                                    ui.with_layout(layout, |ui| {
+                                        let image = crate::lucide_icons::image(
+                                            ui.ctx(),
+                                            Lucide::ChevronLeft,
+                                            size.icon(),
+                                            Color32::WHITE,
+                                        );
+                                        let label = match size {
+                                            Size::IconXs => None,
+                                            _ => Some(LABEL),
+                                        };
+                                        let spec = Spec {
+                                            label,
+                                            ..Spec::new(LABEL, variant, size)
+                                        }
+                                        .icon(image, None);
+                                        if fixed {
+                                            show_with_id(
+                                                ui,
+                                                Id::new(FIXED_ID),
+                                                NAME,
+                                                spec,
+                                                &tokens,
+                                            );
+                                        } else {
+                                            show(ui, spec, &tokens);
+                                        }
+                                    });
+                                },
+                            ));
+                        }
+                        let mut output = output.unwrap();
+                        output.textures_delta.clear();
+                        let screen =
+                            Rect::from_min_size(Pos2::ZERO, egui::vec2(SCREEN[0], SCREEN[1]));
+                        let buttons = crate::button_audit::buttons(&output, screen);
+                        let case =
+                            format!("{layout_name} ppp {scale} {variant:?} {size:?} fixed {fixed}");
+                        if buttons.len() != 1
+                            || buttons[0].of_kind(crate::button_audit::Kind::Icon).count() != 1
+                        {
+                            failures.push(format!("{case}: {buttons:?}"));
+                            continue;
+                        }
+                        failures.extend(
+                            crate::button_audit::findings(&buttons, |_| true)
+                                .into_iter()
+                                .map(|finding| format!("{case}: {finding}")),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 #[test]
 fn 아이콘과_글자_버튼은_show와_고정_id_모두_has_svg_padding과_gap에_아이콘_크기를_그대로_둔다() {
     for mut labeled in [

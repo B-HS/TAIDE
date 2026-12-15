@@ -174,3 +174,33 @@ fn 경로_열기는_공용_대화상자로_x와_바깥_클릭과_취소로_닫�
         assert!(!dialog.is_open(), "{close:?} closes the dialog");
     }
 }
+
+#[test]
+fn 경로_열기_대화상자의_버튼은_원본_items_center_justify_center처럼_내용이_상자_가운데이고_나란한_버튼은_가운데와_높이가_같다()
+ {
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut dialog = OpenPathDialog::default();
+    dialog.open();
+    let _ = frame(&context, &mut dialog, SETTLE_SECONDS, Vec::new());
+    let (_, output) = frame(&context, &mut dialog, SETTLE_SECONDS * 2.0, Vec::new());
+    let buttons = crate::button_audit::buttons(
+        &output,
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(SCREEN[0], SCREEN[1])),
+    );
+    let locale = locale();
+    let missing = ["common.cancel", "app.openProject"]
+        .into_iter()
+        .map(|key| crate::presentation::message(&locale, key, &[]))
+        .filter(|label| {
+            !buttons
+                .iter()
+                .any(|button| button.label == *label && button.block().is_some())
+        })
+        .collect::<Vec<_>>();
+    let findings = crate::button_audit::findings(&buttons, |_| true);
+    assert!(
+        missing.is_empty() && findings.is_empty(),
+        "unmeasured {missing:?} in {buttons:#?}: {findings:#?}"
+    );
+}

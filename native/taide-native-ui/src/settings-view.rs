@@ -1277,21 +1277,24 @@ impl View {
                                             Sense::hover(),
                                         );
                                         let duplicate = !matches!(group, ThemeGroup::Taide);
-                                        let action_width = if duplicate {
-                                            ICON_BUTTON_SIZE + POSITION_GAP
-                                        } else {
-                                            0.0
-                                        } + if selected {
-                                            CHECK_SIZE + POSITION_GAP
-                                        } else {
-                                            0.0
-                                        };
+                                        let action_width =
+                                            if duplicate { ICON_BUTTON_SIZE } else { 0.0 }
+                                                + if selected { CHECK_SIZE } else { 0.0 }
+                                                + if duplicate && selected {
+                                                    POSITION_GAP
+                                                } else {
+                                                    0.0
+                                                };
+                                        let inner = rect.shrink2(egui::vec2(
+                                            BORDER_WIDTH + CONTROL_GAP,
+                                            BORDER_WIDTH + PICKER_GAP,
+                                        ));
+                                        let actions_left = inner.right() - action_width;
                                         let select_rect = Rect::from_min_max(
-                                            rect.min + egui::vec2(CONTROL_GAP, PICKER_GAP),
+                                            inner.min,
                                             egui::pos2(
-                                                (rect.right() - CONTROL_GAP - action_width)
-                                                    .max(rect.left()),
-                                                rect.bottom() - PICKER_GAP,
+                                                (actions_left - PICKER_GAP).max(inner.left()),
+                                                inner.bottom(),
                                             ),
                                         );
                                         let response = ui.interact(
@@ -1327,14 +1330,12 @@ impl View {
                                             ),
                                             egui::StrokeKind::Inside,
                                         );
-                                        let inset = egui::vec2(CONTROL_GAP, PICKER_GAP);
-                                        let text_width =
-                                            (width - CONTROL_GAP / HALF - action_width).max(0.0);
-                                        text(
+                                        family_text(
                                             ui,
                                             &theme.name,
-                                            rect.min + inset,
-                                            text_width,
+                                            crate::font_families::medium(ui),
+                                            inner.min,
+                                            select_rect.width(),
                                             appearance.foreground,
                                         );
                                         let kind = match theme.theme_type {
@@ -1344,8 +1345,8 @@ impl View {
                                         text(
                                             ui,
                                             &message(locale, kind, &[]),
-                                            rect.min + inset + egui::vec2(0.0, LINE_HEIGHT),
-                                            text_width,
+                                            inner.min + egui::vec2(0.0, LINE_HEIGHT),
+                                            select_rect.width(),
                                             appearance.muted,
                                         );
                                         if selected {
@@ -1353,9 +1354,7 @@ impl View {
                                                 ui,
                                                 Rect::from_center_size(
                                                     egui::pos2(
-                                                        rect.right()
-                                                            - CONTROL_GAP
-                                                            - CHECK_SIZE * HALF,
+                                                        inner.right() - CHECK_SIZE * HALF,
                                                         rect.center().y,
                                                     ),
                                                     egui::Vec2::splat(CHECK_SIZE),
@@ -1368,10 +1367,9 @@ impl View {
                                             output.changes.push(Change::Theme(theme.id.clone()));
                                         }
                                         if duplicate {
-                                            let left = rect.right() - CONTROL_GAP - action_width;
                                             let button = Rect::from_center_size(
                                                 egui::pos2(
-                                                    left + ICON_BUTTON_SIZE * HALF,
+                                                    actions_left + ICON_BUTTON_SIZE * HALF,
                                                     rect.center().y,
                                                 ),
                                                 egui::Vec2::splat(ICON_BUTTON_SIZE),
@@ -2041,14 +2039,35 @@ fn leading_row_button<'a>(
 }
 
 fn text(ui: &Ui, value: &str, position: egui::Pos2, width: f32, foreground: Color32) {
+    family_text(
+        ui,
+        value,
+        egui::FontFamily::Proportional,
+        position,
+        width,
+        foreground,
+    );
+}
+
+fn family_text(
+    ui: &Ui,
+    value: &str,
+    family: egui::FontFamily,
+    position: egui::Pos2,
+    width: f32,
+    foreground: Color32,
+) {
     let mut job = egui::text::LayoutJob::simple(
         value.into(),
-        FontId::proportional(TEXT_SIZE),
+        FontId::new(TEXT_SIZE, family),
         foreground,
         width,
     );
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
+    for section in &mut job.sections {
+        section.format.line_height = Some(LINE_HEIGHT);
+    }
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     ui.painter().galley(position, galley, foreground);
 }

@@ -410,3 +410,37 @@ fn 그룹_삭제_확인은_취소에서_시작하고_바깥_클릭으로_닫히�
     assert_eq!(deleted, Some(stored.id.clone()));
     assert!(!harness.delete.is_open());
 }
+
+#[test]
+fn 그룹_dialog와_삭제_확인의_버튼은_원본_items_center_justify_center처럼_내용이_상자_가운데이고_나란한_버튼은_가운데와_높이가_같다()
+ {
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(SCREEN[0], SCREEN[1]));
+    let mut failures = Vec::new();
+    for (id, footer) in [
+        (DIALOG_ID, ["common.cancel", "projectGroup.create"]),
+        (DELETE_DIALOG_ID, ["common.cancel", "projectGroup.delete"]),
+    ] {
+        let mut harness = Harness::new();
+        if id == DIALOG_ID {
+            harness.dialog.create(ProjectId::new());
+        } else {
+            harness.delete.open(&group("team", None));
+        }
+        let output = harness.settle(id);
+        let buttons = crate::button_audit::buttons(&output, screen);
+        for label in footer {
+            if !buttons
+                .iter()
+                .any(|button| button.label == label && button.block().is_some())
+            {
+                failures.push(format!("{id}: {label} is not measured in {buttons:#?}"));
+            }
+        }
+        failures.extend(
+            crate::button_audit::findings(&buttons, |_| true)
+                .into_iter()
+                .map(|finding| format!("{id}: {finding}")),
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

@@ -15,7 +15,9 @@ use taide_native_terminal::{
     input::{InputAction, Key, Modifiers, MouseAction, MouseButton, MouseInput, NativeInput},
     session::Phase,
 };
-use taide_native_ui::{lucide_icons::Lucide, ui_button, ui_menu, ui_tokens::Tokens};
+use taide_native_ui::{
+    centered_stack, lucide_icons::Lucide, ui_button, ui_menu, ui_tokens::Tokens,
+};
 
 #[cfg(test)]
 use taide_native_terminal::Rgb;
@@ -57,7 +59,7 @@ const FOCUS_QUEUE_BYTES: usize = FOCUS_REPORT_BYTES + INPUT_RECEIPTS * size_of::
 const RECEIPT_POLL: Duration = Duration::from_millis(16);
 const CURSOR_WIDTH: f32 = 1.0;
 const PENDING_INPUT_UNITS: usize = 4096;
-const STATUS_HEIGHT: f32 = 64.0;
+const STATUS_LINE_HEIGHT: f32 = 20.0;
 const STATUS_TEXT_SIZE: f32 = 14.0;
 const STATUS_GAP: f32 = 8.0;
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(600);
@@ -4308,19 +4310,19 @@ fn status(
             .id_salt(id.with("status")),
         |ui| {
             ui.visuals_mut().override_text_color = None;
-            ui.spacing_mut().item_spacing.y = STATUS_GAP;
-            ui.vertical_centered(|ui| {
-                ui.add_space((rect.height() - STATUS_HEIGHT).max(0.0) / 2.0);
-                ui.label(
-                    egui::RichText::new(message)
-                        .size(STATUS_TEXT_SIZE)
-                        .color(text),
-                );
-                let (variant, size) = (ui_button::Variant::Outline, ui_button::Size::Sm);
-                let spec = ui_button::Spec::new(restart, variant, size).color(Some(text));
+            let line = egui::RichText::new(message)
+                .size(STATUS_TEXT_SIZE)
+                .line_height(Some(STATUS_LINE_HEIGHT))
+                .color(text);
+            let line = centered_stack::galley(ui, line, rect.width());
+            let (variant, size) = (ui_button::Variant::Outline, ui_button::Size::Sm);
+            let [message_row, button_row] =
+                centered_stack::rows(rect, [line.size().y, size.height()], STATUS_GAP);
+            centered_stack::place(ui, message_row, |ui| ui.add(egui::Label::new(line)));
+            let spec = ui_button::Spec::new(restart, variant, size).color(Some(text));
+            centered_stack::place(ui, button_row, |ui| {
                 ui_button::show(ui, spec, &Tokens::resolve(ui.ctx())).clicked()
             })
-            .inner
         },
     )
     .inner
@@ -10160,5 +10162,79 @@ mod tests {
             String::from_utf16_lossy(&units),
             "\x1be\x1bU\x1bi\x1bn\x1b`"
         );
+    }
+
+    #[test]
+    fn terminal_실패와_종료_화면은_원본_terminal_session처럼_text_sm_글과_outline_sm_재시작을_8px_간격으로_영역_가운데에_둔다()
+     {
+        const SCREEN: egui::Vec2 = vec2(1000.0, 700.0);
+        const LINE_HEIGHT: f32 = 20.0;
+        const TOLERANCE: f32 = 0.5;
+        let message = "Process exited (3)";
+        let restart = "Restart";
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut failures = Vec::new();
+        for (name, kind) in [
+            ("failed", StatusKind::Failed),
+            ("exited", StatusKind::Exited),
+        ] {
+            for area in [
+                Rect::from_min_size(egui::pos2(40.0, 60.0), vec2(900.0, 600.0)),
+                Rect::from_min_size(egui::pos2(10.0, 20.0), vec2(240.0, 110.0)),
+            ] {
+                let mut output = egui::FullOutput::default();
+                for _ in 0..2 {
+                    output = context.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            status(
+                                ui,
+                                area,
+                                egui::Id::new("terminal-status-test"),
+                                &appearance(),
+                                message,
+                                restart,
+                                kind,
+                            );
+                        },
+                    );
+                    output.textures_delta.clear();
+                }
+                let case = format!("{name} {area:?}");
+                failures.extend(
+                    taide_native_ui::button_audit::empty_state_findings(&output, area)
+                        .into_iter()
+                        .map(|finding| format!("{case}: {finding}")),
+                );
+                let line = output
+                    .shapes
+                    .iter()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) if text.galley.text() == message => Some((
+                            text.galley.rect.translate(text.pos.to_vec2()),
+                            text.galley.job.sections[0].format.font_id.size,
+                        )),
+                        _ => None,
+                    });
+                let button = taide_native_ui::button_audit::buttons(&output, area)
+                    .into_iter()
+                    .find(|button| button.label == restart);
+                match (line, button) {
+                    (Some((line, size)), Some(button))
+                        if size == STATUS_TEXT_SIZE
+                            && (line.height() - LINE_HEIGHT).abs() <= TOLERANCE
+                            && (button.rect.top() - line.bottom() - STATUS_GAP).abs()
+                                <= TOLERANCE
+                            && (button.rect.height() - ui_button::Size::Sm.height()).abs()
+                                <= TOLERANCE => {}
+                    pieces => failures.push(format!("{case}: text-sm gap-2 sm {pieces:?}")),
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 }

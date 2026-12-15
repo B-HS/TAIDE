@@ -542,3 +542,48 @@ fn 탐색기_머리_제목은_원본_px_2_font_medium_tracking_wide처럼_패널
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const MISSING_SCREENS: [egui::Vec2; 2] = [vec2(320.0, 520.0), vec2(220.0, 200.0)];
+
+#[test]
+fn root_누락_안내는_원본_explorer_panel처럼_머리_아래_본문의_가로세로_가운데에_묶음을_둔다() {
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let appearance = appearance();
+    let project = ProjectId::new();
+    let mut failures = Vec::new();
+    for screen in MISSING_SCREENS {
+        let mut explorer = Explorer::default();
+        let mut glyphs = Icons::new().unwrap();
+        let mut full = egui::FullOutput::default();
+        for _ in 0..2 {
+            full = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), screen)),
+                    ..Default::default()
+                },
+                |ui| {
+                    explorer.show_missing(
+                        ui,
+                        &project,
+                        Some(ROOT),
+                        &locale(),
+                        RowIcons {
+                            glyphs: &mut glyphs,
+                            appearance: &appearance,
+                            decorations: None,
+                        },
+                    );
+                },
+            );
+            full.textures_delta.clear();
+        }
+        let body = Rect::from_min_max(pos2(0.0, ORIGINAL_HEADER_HEIGHT), screen.to_pos2());
+        failures.extend(
+            crate::button_audit::empty_state_findings(&full, body)
+                .into_iter()
+                .map(|finding| format!("{screen:?}: {finding}")),
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

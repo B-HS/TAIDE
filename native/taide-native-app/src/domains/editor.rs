@@ -6469,16 +6469,11 @@ impl EditorSurfaces for AppSurfaces<'_> {
         }
         if let Some(error) = self.failed.get(path) {
             self.area_stage().paint(ui, rect, |ui| {
-                ui.allocate_ui_with_layout(
-                    ui.available_size(),
-                    egui::Layout::top_down(egui::Align::Center)
-                        .with_main_align(egui::Align::Center),
-                    |ui| {
-                        ui.colored_label(
-                            ui.visuals().error_fg_color,
-                            crate::toast::describe_error(locale, error),
-                        );
-                    },
+                let color = ui.visuals().error_fg_color;
+                crate::file_loading::show_failed(
+                    ui,
+                    crate::toast::describe_error(locale, error),
+                    color,
                 );
             });
             return;
@@ -7746,6 +7741,9 @@ mod editor_drag_drop_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-editor-message-tests.rs"]
 mod editor_message_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-file-loading-layout-tests.rs"]
+mod file_loading_layout_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-minimap-tests.rs"]
 mod minimap_tests;

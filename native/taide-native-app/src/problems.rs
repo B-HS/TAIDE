@@ -25,6 +25,9 @@ const BUTTON_RADIUS: u8 = 4;
 const ICON_SIZE: f32 = 12.0;
 const PROBLEM_ICON_SIZE: f32 = 14.0;
 const EMPTY_ICON_SIZE: f32 = 20.0;
+const EMPTY_GAP: f32 = 8.0;
+const EMPTY_LINE_HEIGHT: f32 = 16.0;
+const EMPTY_PADDING_X: f32 = 16.0;
 const PADDING: f32 = 8.0;
 const GAP: f32 = 4.0;
 const HEADER_PADDING: f32 = 6.0;
@@ -513,29 +516,33 @@ impl Views {
         if panel.rows.is_empty() {
             let rect = ui.available_rect_before_wrap();
             ui.allocate_rect(rect, Sense::hover());
-            let icon = Rect::from_center_size(
-                rect.center() - vec2(0.0, TEXT_SIZE),
-                vec2(EMPTY_ICON_SIZE, EMPTY_ICON_SIZE),
-            );
-            icons.paint(
-                ui,
-                icon,
-                Glyph::CircleCheck,
-                appearance.muted.gamma_multiply(INACTIVE_OPACITY),
-                0.0,
-            )?;
             let key = if store.counts().iter().any(|count| *count > 0) {
                 "problems.emptyFiltered"
             } else {
                 "problems.empty"
             };
-            ui.painter().text(
-                rect.center() + vec2(0.0, PADDING),
-                egui::Align2::CENTER_TOP,
-                crate::presentation::message(locale, key, &[]),
-                FontId::proportional(TEXT_SIZE),
-                appearance.muted,
+            let text = taide_native_ui::centered_stack::galley(
+                ui,
+                egui::RichText::new(crate::presentation::message(locale, key, &[]))
+                    .size(TEXT_SIZE)
+                    .line_height(Some(EMPTY_LINE_HEIGHT))
+                    .color(appearance.muted),
+                (rect.width() - EMPTY_PADDING_X * 2.0).max(0.0),
             );
+            let [icon_row, text_row] = taide_native_ui::centered_stack::rows(
+                rect,
+                [EMPTY_ICON_SIZE, text.size().y],
+                EMPTY_GAP,
+            );
+            icons.paint(
+                ui,
+                Rect::from_center_size(icon_row.center(), vec2(EMPTY_ICON_SIZE, EMPTY_ICON_SIZE)),
+                Glyph::CircleCheck,
+                appearance.muted.gamma_multiply(INACTIVE_OPACITY),
+                0.0,
+            )?;
+            ui.painter()
+                .galley(text_row.center_top(), text, appearance.muted);
         } else {
             ui.spacing_mut().item_spacing.y = 0.0;
             let viewport_mount = panel.viewport.as_ref().map(|viewport| viewport.mount);

@@ -27,7 +27,7 @@ const DIALOG_INSETS: f32 = 50.0;
 const FOOTER_HEIGHT: f32 = 36.0;
 const SMALL_DIALOG_WIDTH: f32 = 320.0;
 const FILE_GAP: f32 = 4.0;
-const FILE_PADDING: f32 = 12.0;
+const FILE_PADDING: f32 = 13.0;
 const FILE_CONTENT_WIDTH: f32 = 223.0;
 const EDITOR_NON_CARD_WIDTH: f32 = 304.0;
 const INPUT_RADIUS: u8 = 4;
@@ -1707,3 +1707,54 @@ fn 새_파일_dialog의_실제_picker_전역_입력_ime_escape와_disabled가_�
             .open
     );
 }
+
+const SWEEP_MIN_MEASURED: usize = 3;
+
+#[test]
+fn 스니펫_편집기의_버튼은_원본_items_center_justify_center처럼_내용이_상자_가운데이고_아이콘은_글자색이며_나란한_버튼은_가운데와_높이가_같다()
+ {
+    let mut scene = Scene::new();
+    let request = scene.enter();
+    assert!(scene.views.accept_snippet(Reply {
+        request,
+        result: Ok(Outcome::Listed(vec![file(
+            SWEEP_FILE,
+            r#"{"Entry":{"prefix":"entry","body":"line","description":"desc"}}"#
+        )]))
+    }));
+    let (output, _) = scene.frame(Vec::new(), true);
+    scene.frame(
+        click(scene.point(&output, &format!("file:{SWEEP_FILE}"), 0)),
+        true,
+    );
+    scene.frame(Vec::new(), true);
+    let (_, drawing) = scene.frame(Vec::new(), true);
+    let buttons = taide_native_ui::button_audit::buttons(
+        &drawing,
+        Rect::from_min_size(Pos2::ZERO, egui::vec2(scene.screen[0], scene.screen[1])),
+    );
+    let measured = buttons
+        .iter()
+        .filter(|button| button.block().is_some())
+        .count();
+    let mut findings =
+        taide_native_ui::button_audit::findings(&buttons, |button| button.label != SWEEP_FILE);
+    match buttons
+        .iter()
+        .find(|button| button.label == SWEEP_FILE)
+        .and_then(|row| Some((row.rect, row.block()?)))
+    {
+        Some((row, text))
+            if (text.left() - row.left() - FILE_ROW_INSET_X).abs()
+                <= taide_native_ui::button_audit::TOLERANCE => {}
+        row => findings.push(format!("border px-3 text-left file row: {row:?}")),
+    }
+    assert!(
+        measured >= SWEEP_MIN_MEASURED && findings.is_empty(),
+        "{measured} of {} measured: {findings:#?}",
+        buttons.len()
+    );
+}
+
+const SWEEP_FILE: &str = "rust.json";
+const FILE_ROW_INSET_X: f32 = 13.0;

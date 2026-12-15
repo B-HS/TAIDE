@@ -62,6 +62,70 @@ fn lucide_아이콘은_모두_배율별로_비지_않은_서로_다른_raster를
     }
 }
 
+const RESOURCE_DIRECTORIES: [&str; 8] = [
+    "icons",
+    "keybindings",
+    "problems",
+    "project-icons",
+    "snippets",
+    "status",
+    "themes",
+    "toasts",
+];
+const RASTER_SIDE: f32 = 32.0;
+const MEASURED_ALPHA: u8 = 16;
+const WHITE_CHANNEL: u8 = 250;
+
+#[test]
+fn native_resource의_svg는_모두_흰색_raster라_tint한_색이_원본_current_color처럼_그대로_칠해진다() {
+    use resvg::{tiny_skia, usvg};
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../taide-native-app/resources");
+    let mut failures = Vec::new();
+    let mut measured = 0;
+    for directory in RESOURCE_DIRECTORIES {
+        let mut paths = std::fs::read_dir(root.join(directory))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "svg"))
+            .collect::<Vec<_>>();
+        paths.sort();
+        for path in paths {
+            let tree =
+                usvg::Tree::from_data(&std::fs::read(&path).unwrap(), &usvg::Options::default())
+                    .unwrap();
+            let mut pixmap =
+                tiny_skia::Pixmap::new(RASTER_SIDE as u32, RASTER_SIDE as u32).unwrap();
+            resvg::render(
+                &tree,
+                tiny_skia::Transform::from_scale(
+                    RASTER_SIDE / tree.size().width(),
+                    RASTER_SIDE / tree.size().height(),
+                ),
+                &mut pixmap.as_mut(),
+            );
+            let colored = pixmap
+                .take_demultiplied()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|[red, green, blue, alpha]| {
+                    *alpha >= MEASURED_ALPHA
+                        && [red, green, blue]
+                            .into_iter()
+                            .any(|channel| *channel < WHITE_CHANNEL)
+                })
+                .count();
+            if colored > 0 {
+                failures.push(format!("{}: {colored} non-white pixels", path.display()));
+            }
+            measured += 1;
+        }
+    }
+    assert!(measured > Lucide::ALL.len(), "{measured} svg files");
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 fn icon_uploads(output: &egui::FullOutput) -> usize {
     let side = ICON_SIDE as usize;
     output
