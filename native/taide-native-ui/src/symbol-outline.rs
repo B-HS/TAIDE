@@ -18,6 +18,8 @@ const ICON_SIZE: f32 = 14.0;
 const EMPTY_ICON_SIZE: f32 = 20.0;
 const GAP: f32 = 6.0;
 const EMPTY_GAP: f32 = 8.0;
+const EMPTY_LINE_HEIGHT: f32 = 16.0;
+const EMPTY_PADDING_X: f32 = 16.0;
 const EMPTY_OPACITY: f32 = 0.6;
 const EXPANDED_ANGLE: f32 = std::f32::consts::FRAC_PI_2;
 
@@ -182,29 +184,30 @@ impl Panel {
         let rect = ui.available_rect_before_wrap();
         ui.painter().rect_filled(rect, 0.0, appearance.panel);
         if self.rows.is_empty() {
-            let icon = Rect::from_center_size(
-                rect.center() - vec2(0.0, EMPTY_ICON_SIZE / 2.0 + EMPTY_GAP / 2.0),
-                vec2(EMPTY_ICON_SIZE, EMPTY_ICON_SIZE),
-            );
-            icons.paint(
-                ui,
-                icon,
-                Icon::ListTree,
-                appearance.muted.gamma_multiply(EMPTY_OPACITY),
-                0.0,
-            )?;
             let key = if scope.key.is_some() {
                 "outline.empty"
             } else {
                 "outline.noActiveFile"
             };
-            ui.painter().text(
-                rect.center() + vec2(0.0, EMPTY_GAP / 2.0),
-                egui::Align2::CENTER_TOP,
-                crate::presentation::message(locale, key, &[]),
-                FontId::proportional(TEXT_SIZE),
-                appearance.muted,
+            let text = crate::centered_stack::galley(
+                ui,
+                egui::RichText::new(crate::presentation::message(locale, key, &[]))
+                    .size(TEXT_SIZE)
+                    .line_height(Some(EMPTY_LINE_HEIGHT))
+                    .color(appearance.muted),
+                (rect.width() - EMPTY_PADDING_X * 2.0).max(0.0),
             );
+            let [icon_row, text_row] =
+                crate::centered_stack::rows(rect, [EMPTY_ICON_SIZE, text.size().y], EMPTY_GAP);
+            icons.paint(
+                ui,
+                Rect::from_center_size(icon_row.center(), vec2(EMPTY_ICON_SIZE, EMPTY_ICON_SIZE)),
+                Icon::ListTree,
+                appearance.muted.gamma_multiply(EMPTY_OPACITY),
+                0.0,
+            )?;
+            ui.painter()
+                .galley(text_row.center_top(), text, appearance.muted);
             ui.allocate_rect(rect, Sense::hover());
             return Ok(output);
         }

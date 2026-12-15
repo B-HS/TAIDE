@@ -2,8 +2,13 @@ pub(crate) use web_time::Instant;
 
 pub use egui;
 
+#[cfg(any(test, feature = "inspection"))]
+#[path = "button-audit.rs"]
+pub mod button_audit;
 #[path = "button-color-motion.rs"]
 mod button_color_motion;
+#[path = "centered-stack.rs"]
+pub mod centered_stack;
 
 #[path = "close-dialog.rs"]
 pub mod close_dialog;

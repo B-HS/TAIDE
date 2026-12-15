@@ -304,3 +304,117 @@ fn preview_tooltip은_pdf4_hwp2의_actual_button_owner와_disabled_unmount를_�
         }
     }
 }
+
+const PDF_TOOLBAR_BUTTONS: usize = 4;
+const HWP_TOOLBAR_BUTTONS: usize = 2;
+
+#[test]
+fn 미리보기_pdf_hwp_도구_줄_버튼은_원본_items_center_justify_center처럼_아이콘이_상자_가운데이고_나란한_버튼은_가운데와_높이가_같다()
+ {
+    use crate::{preview_hwp, preview_hwp_surface, preview_pdf, preview_pdf_surface};
+
+    let state = AppState::new(AppPaths::new(
+        std::env::temp_dir().join(format!("taide-preview-toolbar-{}", ProjectId::new())),
+    ));
+    let locale = taide_runtime::locale_actions::locale_get(&state, "en".into()).unwrap();
+    let theme =
+        taide_runtime::theme_actions::theme_get(&state, "vscode-dark-modern".into()).unwrap();
+    let color = |key| crate::presentation::color(&theme, key).unwrap();
+    let appearance = preview_pdf_surface::Appearance {
+        background: color("editor.background"),
+        header: color("editor.widgetBackground"),
+        border: color("editor.widgetBorder"),
+        foreground: color("editor.foreground"),
+        muted: color("appSidebar.iconDefault"),
+    };
+    let mut failures = Vec::new();
+    for (is_pdf, expected) in [(true, PDF_TOOLBAR_BUTTONS), (false, HWP_TOOLBAR_BUTTONS)] {
+        let context = Context::default();
+        context.enable_accesskit();
+        let tab = TabId::new();
+        let mut pdf = preview_pdf::Cache::default();
+        let mut hwp = preview_hwp::Cache::default();
+        let path = if is_pdf {
+            "synthetic.pdf"
+        } else {
+            "synthetic.hwp"
+        };
+        if is_pdf {
+            let request = pdf.begin(&tab, path, MAX_SIDE).unwrap();
+            pdf.accept(
+                &context,
+                request,
+                Ok(preview_pdf::Page::new(
+                    PAGES,
+                    crate::preview::Raster {
+                        size: [1, 1],
+                        rgba: Color32::WHITE.to_array().to_vec(),
+                        animation: None,
+                    },
+                )),
+                0,
+            );
+        } else {
+            let request = hwp.begin(&tab, path, MAX_SIDE).unwrap();
+            hwp.accept(
+                &context,
+                request,
+                Ok(preview_hwp::Page::new(PAGES, None)),
+                0,
+            );
+        }
+        let mut output = None;
+        for time in [0.0, SETTLED] {
+            let mut frame = context.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                    ..Default::default()
+                },
+                |ui| {
+                    if is_pdf {
+                        preview_pdf_surface::show_with_tooltips(
+                            ui,
+                            &mut pdf,
+                            &tab,
+                            path,
+                            path,
+                            &locale,
+                            &appearance,
+                        );
+                    } else {
+                        preview_hwp_surface::show_with_tooltips(
+                            ui,
+                            &mut hwp,
+                            &tab,
+                            path,
+                            path,
+                            &locale,
+                            &appearance,
+                        );
+                    }
+                },
+            );
+            frame.textures_delta.clear();
+            output = Some(frame);
+        }
+        let output = output.expect("a rendered frame");
+        let buttons = taide_native_ui::button_audit::buttons(
+            &output,
+            Rect::from_min_size(Pos2::ZERO, SCREEN),
+        );
+        let measured = buttons
+            .iter()
+            .filter(|button| button.block().is_some())
+            .count();
+        if measured < expected {
+            failures.push(format!("{path}: {measured} measured in {buttons:#?}"));
+        }
+        failures.extend(
+            taide_native_ui::button_audit::findings(&buttons, |_| true)
+                .into_iter()
+                .map(|finding| format!("{path}: {finding}")),
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

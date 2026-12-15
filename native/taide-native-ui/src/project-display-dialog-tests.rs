@@ -509,6 +509,28 @@ fn 표시_대화상자는_공용_dialog로_x와_바깥_클릭에_닫히고_tab�
     assert!(!harness.dialog.is_open(), "a click outside closes");
 }
 
+#[test]
+fn 표시_대화상자의_버튼은_원본_items_center_justify_center처럼_내용이_상자_가운데이고_나란한_버튼은_가운데와_높이가_같다()
+ {
+    let mut harness = Harness::new();
+    harness.open(&project(ProjectDisplay::default()));
+    let output = harness.settle();
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(SCREEN[0], SCREEN[1]));
+    let buttons = crate::button_audit::buttons(&output, screen);
+    let measured = buttons
+        .iter()
+        .filter(|button| button.block().is_some())
+        .count();
+    let findings = crate::button_audit::findings(&buttons, |_| true);
+    assert!(
+        measured >= DISPLAY_FOOTER_BUTTONS && findings.is_empty(),
+        "{measured} of {} buttons measured: {buttons:#?} {findings:#?}",
+        buttons.len()
+    );
+}
+
+const DISPLAY_FOOTER_BUTTONS: usize = 2;
+
 fn painted_text(
     output: &egui::FullOutput,
     value: &str,

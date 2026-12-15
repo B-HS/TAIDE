@@ -398,6 +398,38 @@ fn 알림_버튼은_cancel_outline_뒤에_action을_오른쪽_정렬하고_destr
 }
 
 #[test]
+fn 알림_대화상자_drawer의_버튼은_원본_items_center_justify_center처럼_내용이_상자_가운데이고_나란한_버튼은_가운데와_높이가_같다()
+ {
+    let mut failures = Vec::new();
+    let mut measured = 0;
+    for (screen, shown) in [
+        (SCREEN, Shown::Alert(Size::Default)),
+        (SCREEN, Shown::Alert(Size::Small)),
+        (NARROW_SCREEN, Shown::Alert(Size::Default)),
+        (SCREEN, Shown::Dialog),
+        (SCREEN, Shown::Drawer),
+    ] {
+        let mut scene = Scene::new(screen);
+        let output = scene.open(shown);
+        let area = Rect::from_min_size(Pos2::ZERO, egui::vec2(screen[0], screen[1]));
+        let buttons = crate::button_audit::buttons(&output, area);
+        measured += buttons
+            .iter()
+            .filter(|button| button.block().is_some())
+            .count();
+        failures.extend(
+            crate::button_audit::findings(&buttons, |_| true)
+                .into_iter()
+                .map(|finding| format!("{screen:?}: {finding}")),
+        );
+    }
+    assert!(
+        measured > ACTIONS.len() && failures.is_empty(),
+        "{measured} measured: {failures:#?}"
+    );
+}
+
+#[test]
 fn 작은_알림은_320px이고_두_버튼을_같은_폭의_두_열로_둔다() {
     let mut scene = Scene::new(SCREEN);
     let output = scene.open(Shown::Alert(Size::Small));

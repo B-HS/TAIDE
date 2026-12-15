@@ -13,6 +13,7 @@ use taide_model::project::{
     ProjectDisplay, ProjectGroup, ProjectRef, SessionShellState, ShellSlotEdge, ShellSlotTree,
     WindowChrome,
 };
+use taide_native_ui::button_audit;
 use taide_native_ui::commands::{ShellIntent, ShellMutation, dispatch, request_close_tab};
 use taide_native_ui::error_boundary::Region;
 use taide_native_ui::intents::explorer_search;
@@ -7080,6 +7081,28 @@ fn assert_fallback(output: &egui::FullOutput, label: &str, region: Rect) {
         "{bounds:?}"
     );
     assert!(is_focused);
+    let overflowing = [label, "errorBoundary.description", "common.retry"]
+        .into_iter()
+        .flat_map(|key| text_rects_named(output, key))
+        .any(|rect| !region.contains_rect(rect));
+    let findings = if overflowing {
+        assert_eq!(
+            label, NARROW_RAIL_FALLBACK,
+            "only the 56px rail fallback is narrower than its text: {region:?}"
+        );
+        let mut findings = button_audit::findings(&button_audit::buttons(output, region), |_| true);
+        match button_audit::content_block(output, region) {
+            Some(block)
+                if (block.center().y - region.center().y).abs() <= button_audit::TOLERANCE => {}
+            block => findings.push(format!(
+                "content {block:?} is off the vertical center of {region:?}"
+            )),
+        }
+        findings
+    } else {
+        button_audit::empty_state_findings(output, region)
+    };
+    assert!(findings.is_empty(), "{label}: {findings:#?}");
     let update = output.platform_output.accesskit_update.as_ref().unwrap();
     assert!(update.nodes.iter().any(|(_, node)| {
         node.role() == egui::accesskit::Role::Alert
@@ -10486,4 +10509,145 @@ fn 슬롯_헤더_내용은_원본_h_6_border_b_items_center처럼_하단선_위_
     }
     assert!(failures.is_empty(), "{failures:#?}");
     assert_eq!((warnings.len(), warned_headers), (1, 1), "{warnings:?}");
+}
+
+const TAB_CLOSE_LABEL_PREFIX: &str = "tab.closeAriaLabel";
+const NARROW_RAIL_FALLBACK: &str = "errorBoundary.sidebar";
+const SHELL_SWEEP_MIN_MEASURED: usize = 11;
+const WELCOME_BUTTON_HEIGHT: f32 = 36.0;
+const WELCOME_BUTTON_ICON: f32 = 16.0;
+const WELCOME_BUTTON_PADDING_X: f32 = 12.0;
+const WELCOME_BUTTON_GAP: f32 = 8.0;
+const WELCOME_OUTLINE_BORDER: f32 = 1.0;
+
+fn welcome_button_failures(case: &str, index: usize, button: &button_audit::Button) -> Vec<String> {
+    let mut failures = Vec::new();
+    let mut check = |name: &str, actual: f32, expected: f32| {
+        if !welcome_near(actual, expected) {
+            failures.push(format!(
+                "{case} {}: {name} {actual} instead of {expected}: {button:?}",
+                button.label
+            ));
+        }
+    };
+    let (Some(icon), Some(text)) = (
+        button.of_kind(button_audit::Kind::Icon).next(),
+        button.of_kind(button_audit::Kind::Text).next(),
+    ) else {
+        return vec![format!("{case}: no icon or text in {button:?}")];
+    };
+    let border = if index == 0 {
+        0.0
+    } else {
+        WELCOME_OUTLINE_BORDER
+    };
+    let rect = button.rect;
+    check("h-9 height", rect.height(), WELCOME_BUTTON_HEIGHT);
+    check("size-4 icon width", icon.rect.width(), WELCOME_BUTTON_ICON);
+    check(
+        "size-4 icon height",
+        icon.rect.height(),
+        WELCOME_BUTTON_ICON,
+    );
+    check("icon center y", icon.rect.center().y, rect.center().y);
+    check("text line center y", text.rect.center().y, rect.center().y);
+    check(
+        "has-[>svg]:px-3 left inset",
+        icon.rect.left() - rect.left(),
+        WELCOME_BUTTON_PADDING_X + border,
+    );
+    check(
+        "gap-2 icon to text",
+        text.rect.left() - icon.rect.right(),
+        WELCOME_BUTTON_GAP,
+    );
+    check(
+        "has-[>svg]:px-3 right inset",
+        rect.right() - text.rect.right(),
+        WELCOME_BUTTON_PADDING_X + border,
+    );
+    failures
+}
+
+#[test]
+fn welcome_버튼_세_개는_배율_1과_2와_비활성에서도_원본_button_default처럼_36px_상자_세로_가운데에_16px_아이콘과_글자를_여백_12_간격_8로_그린다()
+ {
+    let content = welcome_shortcut_content();
+    let mut failures = Vec::new();
+    for usage in [WelcomeUse::NoProjects, WelcomeUse::ProjectTab] {
+        for scale in [1.0, RETINA_PIXELS_PER_POINT] {
+            let context = welcome_context();
+            context.set_pixels_per_point(scale);
+            let (snapshot, area) = welcome_snapshot(usage, WELCOME_WIDE_WINDOW);
+            let mut output = None;
+            for step in 0..2 {
+                output = Some(
+                    welcome_render(
+                        &context,
+                        &snapshot,
+                        &content,
+                        WELCOME_WIDE_WINDOW,
+                        FRAME_SECONDS * f64::from(step),
+                        Vec::new(),
+                    )
+                    .2,
+                );
+            }
+            let output = output.expect("a rendered frame");
+            let case = format!("{usage:?} ppp {scale}");
+            let buttons = button_audit::buttons(&output, area);
+            let welcome = WELCOME_BUTTON_KEYS
+                .iter()
+                .filter_map(|key| buttons.iter().find(|button| button.label == *key))
+                .cloned()
+                .collect::<Vec<_>>();
+            if welcome.len() != WELCOME_BUTTON_KEYS.len() {
+                failures.push(format!("{case}: the three buttons in {buttons:#?}"));
+                continue;
+            }
+            for (index, button) in welcome.iter().enumerate() {
+                failures.extend(welcome_button_failures(&case, index, button));
+            }
+            failures.extend(
+                button_audit::findings(&buttons, |_| true)
+                    .into_iter()
+                    .map(|finding| format!("{case}: {finding}")),
+            );
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 두_slot_shell의_rail_탭_slot_헤더_버튼은_배율_1과_2에서_원본_items_center처럼_내용이_상자_가운데이고_나란한_버튼은_가운데와_높이가_같다()
+ {
+    let mut failures = Vec::new();
+    let window = Rect::from_min_size(pos2(0.0, 0.0), vec2(WINDOW_SIZE[0], WINDOW_SIZE[1]));
+    for scale in [1.0, RETINA_PIXELS_PER_POINT] {
+        let context = welcome_context();
+        context.set_pixels_per_point(scale);
+        let shell = shell(WindowScope::Main);
+        let snapshot = fixture();
+        frame(&context, &shell, &snapshot, 0.0, Vec::new());
+        let (_, output) = frame(&context, &shell, &snapshot, FRAME_SECONDS, Vec::new());
+        let buttons = button_audit::buttons(&output, window);
+        let measured = buttons
+            .iter()
+            .filter(|button| button.block().is_some())
+            .count();
+        failures.extend(
+            button_audit::findings(&buttons, |_| true)
+                .into_iter()
+                .filter(|finding| {
+                    !(finding.ends_with("with different heights")
+                        && finding.contains(TAB_CLOSE_LABEL_PREFIX))
+                })
+                .map(|finding| format!("ppp {scale} ({measured}/{}): {finding}", buttons.len())),
+        );
+        assert!(
+            measured >= SHELL_SWEEP_MIN_MEASURED,
+            "ppp {scale}: {measured} measured buttons in {buttons:#?}"
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

@@ -542,6 +542,36 @@ fn keybinding_modal_frame은_테마_scrim과_원본_그림자를_사용한다() 
 }
 
 #[test]
+fn keybinding_편집기의_버튼은_원본_items_center_justify_center처럼_내용이_상자_가운데이고_아이콘은_글자색이며_나란한_버튼은_가운데와_높이가_같다()
+ {
+    let context = egui::Context::default();
+    let locale = locale("en");
+    let theme = theme();
+    let mut editor = Editor::new(&theme, "en-US", true).unwrap();
+    Tokens::new(&theme).unwrap().store(&context);
+    context.enable_accesskit();
+    editor.open(&context);
+    frame(&mut editor, &context, &locale, raw(Vec::new()), None, true);
+    let mut settled = raw(Vec::new());
+    settled.time = Some(1.0);
+    let (_, drawing) = frame(&mut editor, &context, &locale, settled, None, true);
+    let buttons = crate::button_audit::buttons(
+        &drawing,
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(SCREEN[0], SCREEN[1])),
+    );
+    let measured = buttons
+        .iter()
+        .filter(|button| button.block().is_some())
+        .count();
+    let findings = crate::button_audit::findings(&buttons, |_| true);
+    assert!(
+        measured > 0 && findings.is_empty(),
+        "{measured} of {} measured: {findings:#?}",
+        buttons.len()
+    );
+}
+
+#[test]
 fn keybinding_modal_frame은_query와_마지막_close_사이에서_tab을_순환한다() {
     let context = egui::Context::default();
     let locale = locale("en");

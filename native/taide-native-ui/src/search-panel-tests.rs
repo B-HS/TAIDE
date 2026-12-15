@@ -49,6 +49,7 @@ struct Harness {
     replaces: Vec<Replace>,
     editors: Vec<SearchQuery>,
     cleared: usize,
+    icon_caches: Option<(crate::icons::glyphs::Icons, crate::navigation_icons::Icons)>,
 }
 
 impl Harness {
@@ -77,8 +78,18 @@ impl Harness {
             replaces: Vec::new(),
             editors: Vec::new(),
             cleared: 0,
+            icon_caches: None,
         };
         harness.frame(Vec::new());
+        harness
+    }
+
+    fn with_icons(is_live: bool) -> Self {
+        let mut harness = Self::new(is_live);
+        harness.icon_caches = Some((
+            crate::icons::glyphs::Icons::new().unwrap(),
+            crate::navigation_icons::Icons::new().unwrap(),
+        ));
         harness
     }
 
@@ -112,6 +123,9 @@ impl Harness {
                         )
                         .unwrap(),
                 );
+                if let Some((glyphs, navigation)) = self.icon_caches.as_mut() {
+                    icons.fill(glyphs, navigation).unwrap();
+                }
             },
         );
         output.textures_delta.clear();
@@ -1094,4 +1108,148 @@ fn 검색_편집기_본문은_컨텍스트_줄을_받고_바꾸기_범위_칩_�
             .count(),
         2
     );
+}
+
+const SIDEBAR_TOOLBAR_BUTTONS: usize = 7;
+
+#[test]
+fn 검색_패널_도구_줄_버튼은_원본_items_center_justify_center처럼_내용이_상자_가운데이고_나란한_버튼은_가운데와_높이가_같다()
+ {
+    let mut harness = Harness::with_icons(true);
+    harness.frame(Vec::new());
+    let output = harness.frame(Vec::new());
+    let buttons =
+        crate::button_audit::buttons(output, egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN));
+    let measured = buttons
+        .iter()
+        .filter(|button| button.block().is_some())
+        .count();
+    let header_editor = message(&harness.locale, "searchEditor.title");
+    let findings = crate::button_audit::findings(&buttons, |_| true)
+        .into_iter()
+        .filter(|finding| {
+            !(finding.starts_with(&format!("{header_editor} "))
+                && finding.ends_with("off each other's vertical center"))
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        measured >= SIDEBAR_TOOLBAR_BUTTONS && findings.is_empty(),
+        "{measured} of {} buttons measured: {buttons:#?} {findings:#?}",
+        buttons.len()
+    );
+}
+
+fn results_body(harness: &Harness, output: &egui::FullOutput) -> egui::Rect {
+    let border = harness.appearance.search().border;
+    let separator = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.color == border
+                    && points[0].y == points[1].y
+                    && points[0].x.min(points[1].x) <= 0.0
+                    && points[0].x.max(points[1].x) >= SCREEN.x =>
+            {
+                Some(points[0].y)
+            }
+            _ => None,
+        })
+        .next_back()
+        .expect("the separator under the search header");
+    egui::Rect::from_min_max(pos2(0.0, separator + BORDER_WIDTH), SCREEN.to_pos2())
+}
+
+fn text_box(
+    output: &egui::FullOutput,
+    text: &str,
+    area: egui::Rect,
+) -> Option<(egui::Rect, usize)> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+                area.contains(rect.center())
+                    .then_some((rect, shape.galley.rows.len()))
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn 검색_안내와_결과_없음과_실패_글은_원본_search_panel처럼_본문_가로세로_가운데에_text_xs_16px_줄로_그리고_안내_아이콘과_8px_띄운다()
+ {
+    let mut failures = Vec::new();
+    for (surface, outcome) in [
+        ("sidebar", None),
+        ("sidebar", Some(Ok(0))),
+        ("sidebar", Some(Err(()))),
+        ("editor", None),
+        ("editor", Some(Ok(0))),
+    ] {
+        let mut harness = Harness::with_icons(false);
+        if surface == "editor" {
+            harness.panel = Panel::editor(harness.panel.session.clone(), &panel_query());
+        }
+        let key = match (surface, outcome) {
+            (_, None) => "search.pressEnterHint",
+            (_, Some(Err(()))) => "search.failed",
+            ("sidebar", Some(Ok(_))) => "search.noResults",
+            _ => "searchEditor.noResults",
+        };
+        if let Some(outcome) = outcome {
+            harness.typed("needle");
+            harness.enter();
+            let generation = harness.runs.last().unwrap().generation;
+            harness.panel.finish(
+                &harness.streams,
+                generation,
+                outcome.map_err(|()| AppError::InvalidArgument("regex parse error".into())),
+            );
+        }
+        harness.frame(Vec::new());
+        let output = harness.frame(Vec::new()).clone();
+        let case = format!("{surface} {key}");
+        let body = results_body(&harness, &output);
+        failures.extend(
+            crate::button_audit::empty_state_findings(&output, body)
+                .into_iter()
+                .map(|finding| format!("{case}: {finding}")),
+        );
+        let Some((text, rows)) = text_box(&output, &message(&harness.locale, key), body) else {
+            failures.push(format!("{case}: the message is not drawn"));
+            continue;
+        };
+        if text.height() != LINE_HEIGHT * rows as f32 {
+            failures.push(format!(
+                "{case}: text-xs lines of {text:?} are not {LINE_HEIGHT}"
+            ));
+        }
+        if outcome.is_none() {
+            let icon = output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Mesh(mesh)
+                        if mesh.texture_id != egui::TextureId::default()
+                            && body.contains_rect(mesh.calc_bounds()) =>
+                    {
+                        Some(mesh.calc_bounds())
+                    }
+                    _ => None,
+                });
+            match icon {
+                Some(icon)
+                    if icon.size() == vec2(HINT_ICON_SIZE, HINT_ICON_SIZE)
+                        && (text.top() - icon.bottom() - HINT_GAP).abs()
+                            <= crate::button_audit::TOLERANCE => {}
+                icon => failures.push(format!(
+                    "{case}: size-5 icon {icon:?} and gap-2 to {text:?}"
+                )),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

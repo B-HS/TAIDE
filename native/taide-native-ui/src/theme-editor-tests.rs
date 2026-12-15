@@ -737,3 +737,72 @@ fn native_theme_editor_reset_아이콘은_원본_icon_button처럼_쉴때_sideba
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const HEADER_BUTTONS: usize = 2;
+const PICK_TRIGGER_HEIGHT: f32 = 24.0;
+const PICK_TRIGGER_INSET: f32 = 7.0;
+const PICK_SWATCH_SIZE: f32 = 16.0;
+
+#[test]
+fn native_theme_editor의_버튼은_원본_items_center_justify_center처럼_내용이_상자_가운데이고_아이콘은_글자색이며_나란한_버튼은_가운데와_높이가_같다()
+ {
+    let mut fixture = Fixture::new();
+    fixture.context.enable_accesskit();
+    let mut editor = fixture.editor();
+    fixture.ready(&mut editor);
+    fixture.frame(&mut editor, Vec::new());
+    let (output, drawing) = fixture.frame(&mut editor, Vec::new());
+    let buttons = crate::button_audit::buttons(
+        &drawing,
+        Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(SCREEN[0], SCREEN[1])),
+    );
+    let header = [target(&output, "back"), target(&output, "save")];
+    let measured_header = buttons
+        .iter()
+        .filter(|button| header.contains(&button.rect) && button.block().is_some())
+        .count();
+    let pick = message(&fixture.locale, "themeEditor.pickColor", &[]);
+    let mut failures = crate::button_audit::findings(&buttons, |button| button.label != pick);
+    let swatches = drawing
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes.clone(),
+            shape => vec![shape.clone()],
+        })
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(shape)
+                if shape.rect.size() == egui::Vec2::splat(PICK_SWATCH_SIZE)
+                    && shape.fill != Color32::TRANSPARENT =>
+            {
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let triggers = buttons
+        .iter()
+        .filter(|button| button.label == pick)
+        .collect::<Vec<_>>();
+    for trigger in &triggers {
+        let rect = trigger.rect;
+        let text = trigger.of_kind(crate::button_audit::Kind::Text).next();
+        let swatch = swatches.iter().find(|swatch| rect.contains_rect(**swatch));
+        let is_original =
+            |actual: f32| (actual - PICK_TRIGGER_INSET).abs() <= crate::button_audit::TOLERANCE;
+        match (text, swatch) {
+            (Some(text), Some(swatch))
+                if rect.height() == PICK_TRIGGER_HEIGHT
+                    && is_original(swatch.left() - rect.left())
+                    && is_original(rect.right() - text.rect.right()) => {}
+            (text, swatch) => failures.push(format!(
+                "border + px-1.5 trigger {rect:?}: swatch {swatch:?}, text {text:?}"
+            )),
+        }
+    }
+    assert!(
+        measured_header == HEADER_BUTTONS && !triggers.is_empty() && failures.is_empty(),
+        "{measured_header} header buttons measured, {} triggers: {failures:#?}",
+        triggers.len()
+    );
+}

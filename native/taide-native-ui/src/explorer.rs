@@ -164,6 +164,7 @@ const GIT_DIRECTORY_DOT_RADIUS: f32 = 3.0;
 const MISSING_PADDING_X: f32 = 16.0;
 const MISSING_GAP: f32 = 8.0;
 const MISSING_ICON_SIZE: f32 = 20.0;
+const MISSING_LINE_HEIGHT: f32 = 16.0;
 const ROW_INDENT: f32 = 12.0;
 const ROW_FONT_SIZE: f32 = 12.0;
 const CHEVRON_SLOT_SIZE: f32 = 16.0;
@@ -1126,26 +1127,50 @@ impl Explorer {
         self.header(ui, project, None, locale, border, &mut output);
         let area = ui.available_rect_before_wrap();
         let width = (area.width() - MISSING_PADDING_X * 2.0).max(0.0);
-        let font = egui::FontId::proportional(ROW_FONT_SIZE);
-        let message = crate::presentation::message(locale, "explorer.projectRootMissing", &[]);
-        let reopen = crate::presentation::message(locale, "explorer.reopenProject", &[]);
-        let height = |text: &str| {
-            ui.painter()
-                .layout(text.to_owned(), font.clone(), Color32::PLACEHOLDER, width)
-                .size()
-                .y
+        let text = |text: String| {
+            egui::RichText::new(text)
+                .size(ROW_FONT_SIZE)
+                .line_height(Some(MISSING_LINE_HEIGHT))
         };
-        let texts = [Some(message.as_str()), root, Some(reopen.as_str())];
-        let heights = texts.map(|text| text.map(height));
-        let total = MISSING_ICON_SIZE
-            + heights
-                .iter()
-                .flatten()
-                .map(|height| height + MISSING_GAP)
-                .sum::<f32>();
-        let mut top = (area.center().y - total / 2.0).max(area.top());
-        let icon = egui::Rect::from_min_size(
-            egui::pos2(area.center().x - MISSING_ICON_SIZE / 2.0, top),
+        let message = crate::centered_stack::galley(
+            ui,
+            text(crate::presentation::message(
+                locale,
+                "explorer.projectRootMissing",
+                &[],
+            ))
+            .color(icons.appearance.foreground),
+            width,
+        );
+        let root = root.map(|root| {
+            crate::centered_stack::galley(
+                ui,
+                text(root.to_owned()).color(icons.appearance.muted),
+                width,
+            )
+        });
+        let reopen = text(crate::presentation::message(
+            locale,
+            "explorer.reopenProject",
+            &[],
+        ))
+        .underline()
+        .color(icons.appearance.foreground);
+        let heights = [
+            Some(MISSING_ICON_SIZE),
+            Some(message.size().y),
+            root.as_ref().map(|root| root.size().y),
+            Some(MISSING_LINE_HEIGHT),
+        ];
+        let heights = heights.into_iter().flatten().collect::<Vec<_>>();
+        let mut top = crate::centered_stack::top(area, &heights, MISSING_GAP);
+        let mut next = |height: f32| {
+            let row = egui::Rect::from_x_y_ranges(area.x_range(), top..=top + height);
+            top = row.bottom() + MISSING_GAP;
+            row
+        };
+        let icon = egui::Rect::from_center_size(
+            next(MISSING_ICON_SIZE).center(),
             egui::Vec2::splat(MISSING_ICON_SIZE),
         );
         if let Err(error) =
@@ -1155,57 +1180,16 @@ impl Explorer {
         {
             output.icon_error = Some(error);
         }
-        top = icon.bottom() + MISSING_GAP;
-        let mut place = |ui: &mut Ui, height: f32, widget: egui::Label| {
-            let rect = egui::Rect::from_min_size(
-                egui::pos2(area.left() + MISSING_PADDING_X, top),
-                egui::vec2(width, height),
-            );
-            top = rect.bottom() + MISSING_GAP;
-            ui.put(rect, widget)
-        };
-        if let Some(height) = heights[0] {
-            place(
-                ui,
-                height,
-                egui::Label::new(
-                    egui::RichText::new(message)
-                        .size(ROW_FONT_SIZE)
-                        .color(icons.appearance.foreground),
-                )
-                .wrap(),
-            );
+        for line in std::iter::once(message).chain(root) {
+            let row = next(line.size().y);
+            crate::centered_stack::place(ui, row, |ui| ui.add(egui::Label::new(line)));
         }
-        if let (Some(root), Some(height)) = (root, heights[1]) {
-            place(
-                ui,
-                height,
-                egui::Label::new(
-                    egui::RichText::new(root)
-                        .size(ROW_FONT_SIZE)
-                        .color(icons.appearance.muted),
-                )
-                .wrap(),
-            );
-        }
-        if let Some(height) = heights[2] {
-            let rect = egui::Rect::from_min_size(
-                egui::pos2(area.left() + MISSING_PADDING_X, top),
-                egui::vec2(width, height),
-            );
-            output.reopen = Some(
-                ui.put(
-                    rect,
-                    egui::Button::new(
-                        egui::RichText::new(reopen)
-                            .size(ROW_FONT_SIZE)
-                            .underline()
-                            .color(icons.appearance.foreground),
-                    )
-                    .frame(false),
-                ),
-            );
-        }
+        let row = next(MISSING_LINE_HEIGHT);
+        output.reopen = Some(crate::centered_stack::place(ui, row, |ui| {
+            ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+            ui.spacing_mut().interact_size.y = MISSING_LINE_HEIGHT;
+            ui.add(egui::Button::new(reopen).frame(false))
+        }));
         ui.allocate_rect(area, egui::Sense::hover());
         output
     }

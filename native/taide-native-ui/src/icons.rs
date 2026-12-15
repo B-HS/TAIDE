@@ -272,6 +272,9 @@ impl Icons {
 mod tests {
     use super::*;
 
+    const MEASURED_ALPHA: u8 = 16;
+    const WHITE_CHANNEL: u8 = 250;
+
     #[test]
     fn keybinding_icons는_원본벡터의_배율별_크기와_캐시_교체수명을_보존한다() {
         let context = egui::Context::default();
@@ -351,5 +354,45 @@ mod tests {
                 .all(|id| output.textures_delta.free.contains(id))
         );
         output.textures_delta.clear();
+    }
+
+    #[test]
+    fn 아이콘_raster는_모두_흰색이라_버튼이_준_글자색_tint가_원본_current_color처럼_그대로_칠해진다()
+     {
+        let mut failures = Vec::new();
+        for scale in [1.0, 2.0] {
+            let context = egui::Context::default();
+            context.set_pixels_per_point(scale);
+            let mut icons = Icons::new().unwrap();
+            let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+                icons.prepare(ui.ctx()).unwrap();
+            });
+            for icon in ICONS {
+                let Some(egui::ImageData::Color(image)) = icons
+                    .texture_id(*icon)
+                    .and_then(|id| output.textures_delta.set.get(&id))
+                    .and_then(|deltas| deltas.last())
+                    .map(|delta| &delta.image)
+                else {
+                    failures.push(format!("{icon:?} at {scale}: no raster"));
+                    continue;
+                };
+                let colored = image
+                    .pixels
+                    .iter()
+                    .filter(|pixel| {
+                        pixel.a() >= MEASURED_ALPHA
+                            && pixel.to_srgba_unmultiplied()[..3]
+                                .iter()
+                                .any(|channel| *channel < WHITE_CHANNEL)
+                    })
+                    .count();
+                if colored > 0 {
+                    failures.push(format!("{icon:?} at {scale}: {colored} non-white pixels"));
+                }
+            }
+            output.textures_delta.clear();
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 }

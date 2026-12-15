@@ -435,7 +435,7 @@ fn fallback(
                 .layout_no_wrap(retry.clone(), retry_font.clone(), colors.foreground)
                 .size()
                 .x
-                + RETRY_PADDING_X * 2.0;
+                + (RETRY_PADDING_X + crate::ui_tokens::BORDER_WIDTH) * 2.0;
             let content = if region.is_row() {
                 vec2(
                     label.size().x + description.size().x + retry_width + GAP * 2.0,

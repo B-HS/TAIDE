@@ -4268,3 +4268,222 @@ fn 테마_복제와_편집_아이콘은_원본_icon_button처럼_쉴때_sidebar_
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const SWEEP_THEME_NAME: &str = "Sweep";
+
+fn button_sweep_scene() -> Scene {
+    let themes = vec![taide_model::theme::ThemeSummary {
+        id: "synthetic-custom-sweep".into(),
+        name: SWEEP_THEME_NAME.into(),
+        theme_type: taide_model::theme::ThemeType::Dark,
+        builtin: false,
+    }];
+    let (mut scene, _) = catalog_scene(themes);
+    scene.is_macos = true;
+    scene.plugins(vec![plugin("alpha", true, None)]);
+    scene
+}
+
+fn button_sweep(scene: &mut Scene, events: Vec<egui::Event>) -> Vec<crate::button_audit::Button> {
+    scene.frame(events);
+    let (_, drawing) = scene.frame(Vec::new());
+    crate::button_audit::buttons(
+        &drawing,
+        Rect::from_min_size(egui::Pos2::ZERO, scene.screen),
+    )
+}
+
+#[test]
+fn 설정_모든_section의_버튼은_원본_items_center_justify_center처럼_내용이_상자_가운데이고_아이콘은_글자색이며_나란한_버튼은_위끝과_높이가_같다()
+ {
+    let mut scene = button_sweep_scene();
+    let buttons = button_sweep(&mut scene, Vec::new());
+    let measured = buttons
+        .iter()
+        .filter(|button| button.block().is_some())
+        .count();
+    let theme_row = SWEEP_THEME_NAME;
+    let different_sizes = [
+        (
+            theme_row.to_owned(),
+            scene.text("themeEditor.duplicateTheme"),
+        ),
+        (
+            scene.text("settings.snippetsOpenFolder"),
+            scene.text("settings.snippetsManage"),
+        ),
+    ];
+    let findings = crate::button_audit::findings(&buttons, |button| {
+        button.rect.left() >= super::super::TOC_WIDTH && button.label != theme_row
+    })
+    .into_iter()
+    .filter(|finding| {
+        !finding.ends_with("with different heights")
+            || !different_sizes.iter().any(|(a, b)| {
+                finding.starts_with(&format!("{a} ")) && finding.contains(&format!(" and {b} "))
+                    || finding.starts_with(&format!("{b} "))
+                        && finding.contains(&format!(" and {a} "))
+            })
+    })
+    .collect::<Vec<_>>();
+    assert!(
+        measured >= SETTINGS_SWEEP_MIN_MEASURED && findings.is_empty(),
+        "{measured} of {} buttons measured: {findings:#?}",
+        buttons.len()
+    );
+}
+
+const SETTINGS_SWEEP_MIN_MEASURED: usize = 39;
+
+#[test]
+fn 플러그인_폴더_열기_버튼의_아이콘은_원본_current_color처럼_쉴때와_hover에_글자와_같은_색이다() {
+    let mut scene = button_sweep_scene();
+    let label = scene.text("settings.pluginsOpenFolder");
+    let resting = button_sweep(&mut scene, Vec::new());
+    let folder = resting
+        .iter()
+        .find(|button| button.label == label)
+        .cloned()
+        .expect("the open plugins folder button");
+    let hovered = button_sweep(
+        &mut scene,
+        vec![egui::Event::PointerMoved(folder.rect.center())],
+    );
+    let mut failures = Vec::new();
+    for (state, buttons) in [("resting", resting), ("hovered", hovered)] {
+        let Some(button) = buttons.into_iter().find(|button| button.label == label) else {
+            failures.push(format!("{state}: no button"));
+            continue;
+        };
+        let colors = |kind| {
+            button
+                .of_kind(kind)
+                .map(|content| content.color)
+                .collect::<Vec<_>>()
+        };
+        let (icons, texts) = (
+            colors(crate::button_audit::Kind::Icon),
+            colors(crate::button_audit::Kind::Text),
+        );
+        if icons.len() != 1 || texts.len() != 1 || icons != texts {
+            failures.push(format!("{state}: icons {icons:?}, texts {texts:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const PICKER_ROW_INSET_X: f32 = 13.0;
+const PICKER_ROW_GAP: f32 = 8.0;
+const PICKER_ACTION_GAP: f32 = 4.0;
+const PICKER_DUPLICATE_SIZE: f32 = 24.0;
+const PICKER_CHECK_SIZE: f32 = 16.0;
+
+#[test]
+fn 테마_고르기_행은_원본_border_px_3_gap_2처럼_선택_칸과_이름을_테두리_안_13px에서_font_medium으로_시작하고_복제_체크를_오른쪽_13px에_붙인다()
+ {
+    let summary = |id: &str, name: &str, builtin| taide_model::theme::ThemeSummary {
+        id: id.into(),
+        name: name.into(),
+        theme_type: taide_model::theme::ThemeType::Dark,
+        builtin,
+    };
+    let rows = [
+        ("taide-light", "Builtin Row", true, false),
+        ("synthetic-custom-resting", "Resting Row", false, true),
+        ("synthetic-custom-chosen", "Chosen Row", false, true),
+    ];
+    let (mut scene, _) = catalog_scene(
+        rows.iter()
+            .map(|(id, name, builtin, _)| summary(id, name, *builtin))
+            .collect(),
+    );
+    scene.settings.theme_id = "synthetic-custom-chosen".into();
+    let medium = register_medium_family(&scene.context);
+    scene.frame(Vec::new());
+    let (_, drawing) = scene.frame(Vec::new());
+    let (border, focus) = (scene.appearance.border, scene.appearance.focus);
+    let kind = scene.text("settings.themeDark");
+    let duplicates = node_rects(&drawing, &scene.text("themeEditor.duplicateTheme"));
+    let mut failures = Vec::new();
+    for (id, name, _, has_duplicate) in rows {
+        let selected = id == scene.settings.theme_id;
+        let Some(select) = node_rects(&drawing, name).into_iter().next() else {
+            failures.push(format!("{name}: no select button"));
+            continue;
+        };
+        let Some(frame) = flat_shapes(&drawing)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect)
+                    if (rect.stroke.color == border || rect.stroke.color == focus)
+                        && rect.rect.contains_rect(select) =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .min_by(|left, right| left.area().total_cmp(&right.area()))
+        else {
+            failures.push(format!("{name}: no bordered row around {select:?}"));
+            continue;
+        };
+        let (inner_left, inner_right) = (
+            frame.left() + PICKER_ROW_INSET_X,
+            frame.right() - PICKER_ROW_INSET_X,
+        );
+        let duplicate_width = if has_duplicate {
+            PICKER_DUPLICATE_SIZE
+        } else {
+            0.0
+        };
+        let actions = duplicate_width
+            + if selected { PICKER_CHECK_SIZE } else { 0.0 }
+            + if has_duplicate && selected {
+                PICKER_ACTION_GAP
+            } else {
+                0.0
+            };
+        let mut measures = vec![
+            ("select left", select.left(), inner_left),
+            (
+                "select right",
+                select.right(),
+                inner_right - actions - PICKER_ROW_GAP,
+            ),
+        ];
+        match text_format_in(&drawing, name, frame) {
+            Some((text, _, family)) => {
+                measures.push(("name left", text.left(), inner_left));
+                if family != medium {
+                    failures.push(format!("{name}: name family {family:?} is not font-medium"));
+                }
+            }
+            None => failures.push(format!("{name}: no name text")),
+        }
+        match text_format_in(&drawing, &kind, frame) {
+            Some((text, ..)) => measures.push(("kind left", text.left(), inner_left)),
+            None => failures.push(format!("{name}: no kind text")),
+        }
+        let duplicate = duplicates
+            .iter()
+            .find(|duplicate| frame.contains_rect(**duplicate));
+        match (has_duplicate, duplicate) {
+            (true, Some(duplicate)) => measures.extend([
+                ("duplicate left", duplicate.left(), inner_right - actions),
+                ("duplicate width", duplicate.width(), PICKER_DUPLICATE_SIZE),
+                ("duplicate center y", duplicate.center().y, frame.center().y),
+            ]),
+            (false, None) => {}
+            (_, duplicate) => failures.push(format!("{name}: duplicate {duplicate:?}")),
+        }
+        failures.extend(
+            measures
+                .into_iter()
+                .filter(|(_, actual, expected)| (actual - expected).abs() > TOC_TEXT_TOLERANCE)
+                .map(|(what, actual, expected)| {
+                    format!("{name}: {what} {actual} instead of {expected} in {frame:?}")
+                }),
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
