@@ -2,7 +2,7 @@
 set -u
 
 if [ "$#" -lt 5 ]; then
-  echo "usage: $0 <manifest-path> <target-dir> <test-filter> <count> <test-threads> [extra libtest args...]" >&2
+  echo "usage: $0 <manifest-path> <target-dir> <test-filter> <count> <test-threads> [--features=<list>] [extra libtest args...]" >&2
   exit 2
 fi
 
@@ -13,12 +13,22 @@ count="$4"
 threads="$5"
 shift 5
 
+cargo_args=()
+test_args=()
+for arg in "$@"; do
+  case "$arg" in
+    --features=*) cargo_args+=("$arg") ;;
+    *) test_args+=("$arg") ;;
+  esac
+done
+
 log="$target/test-repeat-last.log"
 failed=0
 for run in $(seq 1 "$count"); do
   started=$(date +%s)
   cargo test --quiet --manifest-path "$manifest" --lib --locked --offline --target-dir "$target" \
-    -- "$filter" --test-threads="$threads" "$@" >"$log" 2>&1
+    ${cargo_args[@]+"${cargo_args[@]}"} -- "$filter" --test-threads="$threads" \
+    ${test_args[@]+"${test_args[@]}"} >"$log" 2>&1
   status=$?
   elapsed=$(( $(date +%s) - started ))
   result=$(grep -E "^test result:" "$log" | tail -n 1)

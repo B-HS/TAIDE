@@ -60,6 +60,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
     use taide_native_editor::view::{Selection, SelectionSet};
     const TEXT: &str = "class\n  \u{1f600}method\nend";
     const EXECUTABLE_MODE: u32 = 0o700;
+    const INVALID_UTF8_SUFFIX: &[u8] = b"\xff";
     let mut fixture = Fixture {
         directory: std::env::temp_dir()
             .join(format!("taide-native-rename-app-{}", ProjectId::new())),
@@ -549,14 +550,29 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
             .to_string(),
         TEXT
     );
-    let mut readonly =
-        taide_file::service::open_file(std::path::Path::new(&path), &[], false).unwrap();
-    readonly.read_only = true;
+    wait_for(
+        application,
+        &context,
+        "rename-observations-before-readonly-write",
+        |application| {
+            application
+                .editor_state
+                .pending_file_observations
+                .is_empty()
+                && application.editor_state.observing_files.is_empty()
+        },
+    );
+    let mut readonly_disk = std::fs::read(&file).unwrap();
+    readonly_disk.extend_from_slice(INVALID_UTF8_SUFFIX);
+    std::fs::write(&file, &readonly_disk).unwrap();
+    let readonly = taide_file::service::open_file(std::path::Path::new(&path), &[], false).unwrap();
+    assert!(readonly.read_only && readonly.encoding_lossy);
     application
         .store
         .observe_file(document, std::path::Path::new(&path), readonly)
         .unwrap();
     let owner_before = application.store.documents().snapshot(document).unwrap();
+    assert!(owner_before.metadata.read_only && owner_before.metadata.lossy);
     context.memory_mut(|memory| memory.request_focus(focus));
     application.commands_state.palette.open(
         &context,
@@ -640,7 +656,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
             owner_before.metadata.read_only
         )
     );
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), TEXT);
+    assert_eq!(std::fs::read(&file).unwrap(), readonly_disk);
     assert_eq!(std::fs::read_to_string(&peek_file).unwrap(), TEXT);
     assert!(application.store.undo(peek_document).unwrap());
     application
@@ -716,7 +732,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
             .to_string(),
         TEXT
     );
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), TEXT);
+    assert_eq!(std::fs::read(&file).unwrap(), readonly_disk);
     assert_eq!(std::fs::read_to_string(&peek_file).unwrap(), TEXT);
     assert!(application.store.undo(peek_document).unwrap());
     for (mode, needs_name, key) in [
@@ -836,7 +852,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
         assert_eq!(after.rope, before.rope);
         assert_eq!(after.revision, before.revision);
         assert_eq!(after.dirty, before.dirty);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), TEXT);
+        assert_eq!(std::fs::read(&file).unwrap(), readonly_disk);
         assert_eq!(std::fs::read_to_string(&peek_file).unwrap(), TEXT);
     }
     const RESOURCE_NAME: &str = "renamed_名";
@@ -976,7 +992,7 @@ fn actual_app의_rename은_f2와_peek에서_현재_문서만_편집하고_undo�
             ))
             .is_none()
     );
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), TEXT);
+    assert_eq!(std::fs::read(&file).unwrap(), readonly_disk);
     assert_eq!(std::fs::read_to_string(&peek_file).unwrap(), TEXT);
     let owner_after = application.store.documents().snapshot(document).unwrap();
     assert_eq!(owner_after.rope, owner_before.rope);
@@ -1589,6 +1605,18 @@ fn actual_app의_문서_선택_peek와_저장_포맷은_현재_편집_폭과_소
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), disk);
     assert_eq!(std::fs::read_to_string(&peek_file).unwrap(), peek_text);
+    wait_for(
+        application,
+        &context,
+        "observations-before-readonly-write",
+        |application| {
+            application
+                .editor_state
+                .pending_file_observations
+                .is_empty()
+                && application.editor_state.observing_files.is_empty()
+        },
+    );
     let mut readonly_disk = std::fs::read(&file).unwrap();
     readonly_disk.extend_from_slice(INVALID_UTF8_SUFFIX);
     std::fs::write(&file, &readonly_disk).unwrap();

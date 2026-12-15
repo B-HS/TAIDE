@@ -1,14 +1,14 @@
-use std::path::Path;
-
 use super::*;
 use crate::application::inlay_hints_tests::{
-    body_view, fixture_with_language, fixture_with_view_state, key, paint, text_contains, wait,
+    body_view, fixture_with_language, fixture_with_lossy_css, fixture_with_view_state, key, paint,
+    text_contains, wait,
 };
 use taide_native_editor::symbol_locations::{Command, Kind, Mode};
 use taide_native_editor::view::{Selection, SelectionSet};
 use taide_native_ui::editor_message::READ_ONLY_EDITOR;
 
 const CSS: &str = ".a { margin: 0; }\n.b { padding: 0; }\n";
+const LOSSY_CSS: &[u8] = b".a { margin: 0; }\n.b { padding: 0; }\n/* \xff */\n";
 const MARGIN: &str = "margin";
 const WORD_OFFSET: usize = 2;
 const FADE_FRAMES: usize = 12;
@@ -79,18 +79,23 @@ fn request(application: &mut NativeApplication, tab: &TabId, kind: Kind, mode: M
 
 #[test]
 fn 실제_app의_읽기전용_문서에_입력하면_커서에_원본_문구_말풍선을_띄우고_이동과_escape에_닫는다() {
-    let mut fixture = fixture_with_language(CSS, "css");
+    let mut fixture = fixture_with_lossy_css(CSS, LOSSY_CSS);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
     let application = fixture.application.as_mut().unwrap();
     let view = body_view(application, &path, &fixture.tab);
     let document = application.store.views().get(view).unwrap().document;
-    let mut file = taide_file::service::open_file(Path::new(&path), &[], false).unwrap();
-    file.read_only = true;
-    application
-        .store
-        .observe_file(document, Path::new(&path), file)
-        .unwrap();
+    let disk = String::from_utf8_lossy(LOSSY_CSS).into_owned();
+    assert!(
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .metadata
+            .read_only
+    );
+    assert_eq!(text(application, view), disk);
     let caret = CSS.find(MARGIN).unwrap();
     place_cursor(application, view, caret);
     focus_body(application, &context, view);
@@ -100,7 +105,7 @@ fn 실제_app의_읽기전용_문서에_입력하면_커서에_원본_문구_말
     );
 
     paint(application, &context, vec![egui::Event::Text("x".into())]);
-    assert_eq!(text(application, view), CSS);
+    assert_eq!(text(application, view), disk);
     assert_eq!(
         application.editor_state.surface.message.visible_text(view),
         Some(READ_ONLY_EDITOR)
@@ -163,7 +168,7 @@ fn 실제_app의_읽기전용_문서에_입력하면_커서에_원본_문구_말
         application.store.views().get(view).unwrap().selection,
         selected
     );
-    assert_eq!(text(application, view), CSS);
+    assert_eq!(text(application, view), disk);
     assert!(!logged(application, "ReadOnly"));
 }
 

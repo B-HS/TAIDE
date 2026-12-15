@@ -98,6 +98,18 @@ fn 실제_emmet의_다른파일_html_peek는_source만_수락하고_owner_디스
         .clone();
     assert_eq!(request.owner, owner);
     assert_eq!(request.snapshot.id, document);
+    wait(
+        application,
+        context,
+        "Emmet HTML peek built-in completion settled",
+        |application| {
+            !application
+                .editor_state
+                .editor_completion
+                .pending(&application.store, source)
+        },
+    );
+    paint(application, context, Vec::new());
     paint(
         application,
         context,

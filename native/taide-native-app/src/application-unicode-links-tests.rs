@@ -25,6 +25,7 @@ const LINE_TOLERANCE: f32 = 0.5;
 const TOGGLE_TOOLBAR: &str = "monaco.editor.action.inlineSuggest.toggleAlwaysShowToolbar";
 const NBSP_HOVER: &str = "The character U+00a0 is invisible.";
 const HOVER_POINT_FRACTION: f32 = 0.25;
+const TOOLTIP_SETTLE_SECONDS: f64 = 1.0;
 const FILE_LINK_PREFIX: &str = "see ";
 
 fn shapes(output: &egui::FullOutput) -> Vec<&egui::Shape> {
@@ -87,6 +88,16 @@ fn frame(
     events: Vec<egui::Event>,
     modifiers: egui::Modifiers,
 ) -> egui::FullOutput {
+    frame_at(application, context, events, modifiers, None)
+}
+
+fn frame_at(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+    time: Option<f64>,
+) -> egui::FullOutput {
     eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
     let mut output = context.run_ui(
         egui::RawInput {
@@ -94,6 +105,7 @@ fn frame(
             events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
                 .chain(events)
                 .collect(),
+            time,
             ..Default::default()
         },
         |ui| eframe::App::ui(application, ui, &mut eframe::Frame::_new_kittest()),
@@ -164,6 +176,16 @@ fn 실제_app_보이지_않는_문자는_테두리로_강조하고_주석_안은
         &context,
         vec![egui::Event::PointerMoved(point)],
         egui::Modifiers::NONE,
+    );
+    let still = context.input(|input| input.time)
+        + f64::from(context.global_style().interaction.tooltip_delay)
+        + TOOLTIP_SETTLE_SECONDS;
+    frame_at(
+        application,
+        &context,
+        Vec::new(),
+        egui::Modifiers::NONE,
+        Some(still),
     );
     frame_until(application, &context, "unicode hover 문구", |output| {
         text_rect(output, NBSP_HOVER).is_some()

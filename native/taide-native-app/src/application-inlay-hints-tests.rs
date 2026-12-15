@@ -291,6 +291,16 @@ pub(super) fn fixture_with_language_and_setup(
     )
 }
 
+pub(super) fn fixture_with_lossy_css(text: &str, lossy: &[u8]) -> Fixture {
+    fixture_with_language_and_setup(text, "css", |application, path, _, _| {
+        application
+            .preview_state
+            .open_with
+            .set(path.into(), crate::open_with::Mode::Editor);
+        std::fs::write(path, lossy).unwrap();
+    })
+}
+
 #[cfg(feature = "inspection")]
 pub(super) fn fixture_with_emmet_peek() -> Fixture {
     fixture_with_peek(
