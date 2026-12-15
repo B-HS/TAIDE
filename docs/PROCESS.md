@@ -157,6 +157,7 @@
         - `fix-desktop-17`: button-sweep 끝남(toast 액션 커서·누락 원본 초안 띠 fixed, 검색 머리 버튼 refuted, 남은 화면 훑기 partial), centered-states 진행 중, 미커밋 31개 파일
         - `fix-desktop-11`: typescript 진행 중, 미커밋 10개 파일
         - 이어받기: 각 lane 지시문(`<lane>.json`, `prompts/<lane>.md`)에 "다시 시작할 때" 절을 넣어 다시 생성. `resumeFromRunId` 는 같은 세션에서만 되므로 새 세션은 script 를 새로 실행(작업자가 worktree 의 변경과 QA 를 읽고 이어서 함). 방법은 `docs/HANDOFF.md` 3.2절, 새 세션 프롬프트는 `docs/handoff/native-completion/90-new-session-prompt.md`
+    - [x] 마무리(2026-12-16 00:33): `ai-providers` 병합분과 인계 문서 푸시(`ddf3e8be`), `ai-providers` worktree·브랜치·target 회수(28.4GiB), 확인용 앱을 `f24db059` 빌드로 바꿔 띄움(pid 91704, 창 캡처 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/shots-1215/live-f24db059.png`). 남은 빌드·검사 프로세스 없음
     - [ ] 새 세션: 정지된 lane 4개를 다시 시작(동시에 몇 개를 돌릴지 사용자에게 먼저 물음) → 끝나는 대로 검수·병합·게이트·푸시. 순서는 `fix-desktop-18` → `16` → `17` → `11`
     - 취소(2026-12-14 원격 삭제 결정): 4차 `rw-fix-closing`(remote-web clippy·fmt를 게이트에 편입. 1건)
     - [ ] 차수마다 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트 → 푸시 → worktree·브랜치·target 회수
