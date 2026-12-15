@@ -2051,6 +2051,18 @@ fn 실제_app_보조_창_html_편집기도_emmet_축약식을_공급_수락하�
                 })
         },
     );
+    step_until(
+        application,
+        &context,
+        "auxiliary built-in completion settled",
+        |application, _| {
+            !application
+                .editor_state
+                .editor_completion
+                .pending(&application.store, view)
+        },
+    );
+    step(application, &context, Vec::new());
     assert_eq!(
         application
             .editor_state

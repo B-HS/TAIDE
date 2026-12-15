@@ -1,7 +1,7 @@
-use std::path::PathBuf;
-
 use super::*;
-use crate::application::inlay_hints_tests::{body_view, fixture_with_language, key};
+use crate::application::inlay_hints_tests::{
+    body_view, fixture_with_language, fixture_with_lossy_css, key,
+};
 use crate::application::selection_ranges_tests::run_palette;
 use taide_native_editor::view::{ScrollPosition, Selection, SelectionSet};
 use taide_native_ui::editor_color_picker::Kind;
@@ -11,6 +11,7 @@ const POLL: Duration = Duration::from_millis(20);
 const FRAME_SIZE: egui::Vec2 = egui::vec2(1000.0, 700.0);
 const SETTLE_FRAMES: usize = 4;
 const CSS: &str = "a { color: #ff0000; }\n";
+const LOSSY_CSS: &[u8] = b"a { color: #ff0000; }\n/* \xff */\n";
 const TYPESCRIPT: &str = "const accent = \"#00ff00\";\n";
 const JSON: &str = "{\n  \"color\": \"#00ff00\"\n}\n";
 const RED: [u8; 4] = [255, 0, 0, 255];
@@ -414,23 +415,20 @@ fn 실제_app_ts는_기본_공급자로_문자열_안_색에도_견본을_그리
 
 #[test]
 fn 실제_app_읽기_전용_문서는_견본과_선택기를_보이지만_색을_바꿔도_편집하지_않는다() {
-    let mut fixture = fixture_with_language(CSS, "css");
+    let mut fixture = fixture_with_lossy_css(CSS, LOSSY_CSS);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
     let application = fixture.application.as_mut().unwrap();
     let view = body_view(application, &path, &fixture.tab);
     let document = application.store.views().get(view).unwrap().document;
+    let disk = String::from_utf8_lossy(LOSSY_CSS).into_owned();
     let snapshot = application.store.documents().snapshot(document).unwrap();
-    let mut metadata = snapshot.metadata.clone();
-    metadata.read_only = true;
-    application
-        .store
-        .retarget_file(&snapshot, PathBuf::from(&path), metadata)
-        .unwrap();
+    assert!(snapshot.metadata.read_only);
+    assert_eq!(text(application, document), disk);
     let picker = open_from_swatch(application, &context, view);
     click(application, &context, picker.min + PICKED_POINT);
     assert_eq!(label(application, view), "hsl(0, 100%, 50%)");
-    assert_eq!(text(application, document), CSS);
+    assert_eq!(text(application, document), disk);
 }
 
 #[test]

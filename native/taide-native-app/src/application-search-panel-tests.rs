@@ -526,6 +526,18 @@ fn 실제_app_보조_창_검색_보기의_일치는_그_창의_pane에_preview�
     step_until(application, &context, "auxiliary panel", |_, _| {
         aux_output().is_some_and(|output| texts(&output).contains(&hint))
     });
+    step_until(
+        application,
+        &context,
+        "auxiliary editor initial focus",
+        |application, _| {
+            application
+                .shell_state
+                .auxiliary_windows
+                .focused_editor(auxiliary)
+                .is_some()
+        },
+    );
     let placeholder = message(application, "search.placeholder", &[]);
     let input = role_rect(
         &aux_output().unwrap(),
