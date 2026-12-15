@@ -56,7 +56,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | lane | 묶음(직렬) → 리뷰 → 수정 | 내용 |
 | --- | --- | --- |
 | `fix-desktop-12` | context-menu → scrollbar → cursor | 편집기 빈 부분을 제자리 우클릭하면 메뉴가 바로 닫히는 버그(user-12), 모든 메뉴의 항목 아이콘 제거(user-13, 사용자 결정), 원본 기본 스크롤 막대의 공용 규칙과 여섯 곳 적용, 편집기 겹침 위젯 안쪽 커서와 찾기 위젯 바꾸기 버튼·small 글자 줄 높이·toast 닫기 판정 |
-| `fix-desktop-13` | buttons → empty-states | Welcome 버튼 안 내용의 세로 가운데(user-8)와 버튼 아이콘 색(user-14), 접근성 노드 트리로 모든 버튼을 훑는 검사, 바이너리 파일 안내 등 영역 가운데에 놓여야 하는 화면 전수 대조(user-11) |
+| `fix-desktop-13` | buttons → empty-states | 끝남(2026-12-15, 리뷰 pass). lane `0fda1d6e`, 메인 로컬 병합 `47fbd6e4`(`tests/workbench.rs` 충돌은 양쪽 검사 유지로 해소), 병합 뒤 `cargo check --all-targets` 종료 코드 0. 게이트와 푸시는 남은 lane 과 함께. 공용 버튼 helper 의 내용 가운데 정렬(user-8), `currentColor` SVG 아이콘 색(user-14), 버튼 훑기 검사 16개 화면, 가운데 안내 화면 공용 `centered_stack`(user-11)과 같은 종류 전수 대조. 다음 lane 에 넣을 것: 훑기가 닿지 않은 화면, 파일 적재 중 spinner 위치 등 안내 화면 네 곳(`docs/PROCESS.md` 2026-12-15 줄) |
 | `fix-desktop-14` | dividers → slot-drag | 끝남(2026-12-15, 리뷰 pass). lane `1d892990`, 메인 로컬 병합 `b079365b`, 병합 뒤 UI·앱·앱 inspection `cargo check --all-targets` 종료 코드 0. 게이트와 푸시는 남은 lane 과 함께. 프로젝트·pane·Markdown 분할선의 크기 조절 커서와 hover 색·누름 우선(user-9), 손잡이 전수 대조, slot 헤더를 끌어 재배치하는 새 기능(user-10). 다음 lane 에 넣을 것: 자기 slot 가장자리에 놓으면 무동작, 분할선을 누를 때 초점, 편집기 겹침 위젯 손잡이 커서 세 곳 |
 | `ai-providers` | core → native-ui | 2026-12-15 23:08 시작, 기준 `b079365b`. Anthropic·Gemini provider 추가(user-15). 공용 crate 를 고치므로 병합 때 게이트 외에 루트 workspace 검사와 TS 검사가 필요(아래 대기 중 항목의 목록) |
 | `fix-desktop-15` | audit → additions | 정의된 단축키의 전수 동작 확인과 수정, Cmd+O 로 폴더 열기와 이미 있는 명령에 표준 키 붙이기(user-16) |
