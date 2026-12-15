@@ -3397,3 +3397,222 @@ fn 미리보기_details_summary는_줄_전체_클릭과_키보드로_토글하�
         (Some(DETAILS_SUMMARY.to_owned()), Some(false))
     );
 }
+
+const CURSOR_PLAIN: &str = "plain words ";
+const CURSOR_LINKED: &str = "linked";
+const CURSOR_CODE: &str = "code block";
+const CURSOR_IMAGE_ALT: &str = "linked image";
+const CURSOR_TARGET: &str = "https://example.com/preview-cursor";
+const SELECT_INSET: f32 = 1.0;
+
+#[derive(Default)]
+struct OpenedLinks(Vec<String>);
+
+impl Provider for OpenedLinks {
+    fn open_link(&mut self, _: &Ui, target: &str) -> bool {
+        self.0.push(target.into());
+        true
+    }
+}
+
+fn cursor_document() -> RichDocument {
+    use taide_native_editor::documentation::{Link, Style};
+    RichDocument {
+        blocks: vec![
+            Block::Paragraph(vec![
+                Inline::Text(Span {
+                    text: CURSOR_PLAIN.into(),
+                    ..Default::default()
+                }),
+                Inline::Text(Span {
+                    text: CURSOR_LINKED.into(),
+                    link: Some(Link {
+                        target: CURSOR_TARGET.into(),
+                        title: String::new(),
+                    }),
+                    ..Default::default()
+                }),
+            ]),
+            Block::Code {
+                language: String::new(),
+                text: CURSOR_CODE.into(),
+                style: Style::default(),
+            },
+            Block::Paragraph(vec![Inline::Image {
+                source: String::new(),
+                title: String::new(),
+                alt: CURSOR_IMAGE_ALT.into(),
+                link: Some(Link {
+                    target: CURSOR_TARGET.into(),
+                    title: String::new(),
+                }),
+                dimensions: Default::default(),
+            }]),
+        ],
+    }
+}
+
+fn paint_markup(
+    context: &Context,
+    document: &RichDocument,
+    is_preview: bool,
+    links: &mut OpenedLinks,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            if is_preview {
+                show_preview(ui, document, &appearance(), colors(), links);
+            } else {
+                show(ui, document, &appearance(), colors(), links);
+            }
+        },
+    );
+    output.textures_delta.clear();
+    output
+}
+
+fn markup_hover(
+    context: &Context,
+    document: &RichDocument,
+    is_preview: bool,
+    position: egui::Pos2,
+) -> egui::CursorIcon {
+    let mut links = OpenedLinks::default();
+    paint_markup(
+        context,
+        document,
+        is_preview,
+        &mut links,
+        vec![egui::Event::PointerMoved(position)],
+    );
+    paint_markup(context, document, is_preview, &mut links, Vec::new())
+        .platform_output
+        .cursor_icon
+}
+
+fn markup_drag_copy(
+    context: &Context,
+    document: &RichDocument,
+    is_preview: bool,
+    label: &str,
+) -> Vec<String> {
+    let mut links = OpenedLinks::default();
+    let output = paint_markup(context, document, is_preview, &mut links, Vec::new());
+    let glyphs = glyph_rects(&output, label);
+    let start = glyphs.first().unwrap().left_center() + egui::vec2(SELECT_INSET, 0.0);
+    let end = glyphs.last().unwrap().right_center() - egui::vec2(SELECT_INSET, 0.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [
+        vec![egui::Event::PointerMoved(start), button(start, true)],
+        vec![egui::Event::PointerMoved(end)],
+        vec![button(end, false)],
+    ] {
+        paint_markup(context, document, is_preview, &mut links, events);
+    }
+    paint_markup(
+        context,
+        document,
+        is_preview,
+        &mut links,
+        vec![egui::Event::Copy],
+    )
+    .platform_output
+    .commands
+    .into_iter()
+    .filter_map(|command| match command {
+        egui::OutputCommand::CopyText(text) => Some(text),
+        _ => None,
+    })
+    .collect()
+}
+
+fn label_center(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
+    glyph_rects(output, label)
+        .into_iter()
+        .reduce(Rect::union)
+        .unwrap_or_else(|| panic!("{label}"))
+        .center()
+}
+
+#[test]
+fn 미리보기_글자와_코드_블록은_선택되지_않는_화살표이고_링크만_손가락이며_눌러_연다() {
+    let document = cursor_document();
+    let context = Context::default();
+    let mut links = OpenedLinks::default();
+    let output = paint_markup(&context, &document, true, &mut links, Vec::new());
+    let [plain, linked, code, image] = [CURSOR_PLAIN, CURSOR_LINKED, CURSOR_CODE, CURSOR_IMAGE_ALT]
+        .map(|label| label_center(&output, label));
+    assert_eq!(
+        markup_hover(&context, &document, true, plain),
+        egui::CursorIcon::Default
+    );
+    assert_eq!(
+        markup_hover(&context, &document, true, code),
+        egui::CursorIcon::Default
+    );
+    for link in [linked, image] {
+        assert_eq!(
+            markup_hover(&context, &document, true, link),
+            egui::CursorIcon::PointingHand
+        );
+    }
+    for label in [CURSOR_PLAIN, CURSOR_CODE] {
+        assert_eq!(
+            markup_drag_copy(&context, &document, true, label),
+            Vec::<String>::new(),
+            "{label}"
+        );
+    }
+    for pressed in [true, false] {
+        paint_markup(
+            &context,
+            &document,
+            true,
+            &mut links,
+            vec![
+                egui::Event::PointerMoved(linked),
+                egui::Event::PointerButton {
+                    pos: linked,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    assert_eq!(links.0, [CURSOR_TARGET]);
+}
+
+#[test]
+fn 일반_markup_표시의_링크는_손가락이고_글자_선택과_복사는_유지한다() {
+    let document = cursor_document();
+    let context = Context::default();
+    let output = paint_markup(
+        &context,
+        &document,
+        false,
+        &mut OpenedLinks::default(),
+        Vec::new(),
+    );
+    let linked = label_center(&output, CURSOR_LINKED);
+    assert_eq!(
+        markup_hover(&context, &document, false, linked),
+        egui::CursorIcon::PointingHand
+    );
+    let copied = markup_drag_copy(&context, &document, false, CURSOR_PLAIN);
+    assert!(
+        copied.iter().any(|text| !text.trim().is_empty()),
+        "{copied:?}"
+    );
+}

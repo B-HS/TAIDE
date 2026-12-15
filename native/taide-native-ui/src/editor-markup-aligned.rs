@@ -135,7 +135,7 @@ pub(super) fn show_with_prefix(
         galley
     };
     let has_links = !links.is_empty();
-    let mut label = Label::new(galley.clone()).selectable(true);
+    let mut label = Label::new(galley.clone()).selectable(false);
     if has_links {
         label = label.sense(egui::Sense::click())
     }

@@ -40,9 +40,10 @@ const ICON_RIGHT_MARGIN: f32 = 4.0;
 const CONTENT_GAP: f32 = 6.0;
 const MAX_RASTER_SIDE: f32 = 1024.0;
 const CLOSE_SIZE: f32 = 20.0;
-const CLOSE_SHIFT: f32 = 7.0;
-const CLOSE_GLYPH_INSET: f32 = 7.0;
-const CLOSE_GLYPH_STROKE: f32 = 0.75;
+const CLOSE_TRANSLATE: f32 = 0.35;
+const CLOSE_SHIFT: f32 = CLOSE_SIZE * CLOSE_TRANSLATE - BORDER;
+const CLOSE_ICON_SIZE: f32 = 12.0;
+const CLOSE_ICON: usize = 4;
 const CLOSE_LABEL: &str = "Close toast";
 const LIST_ID: &str = "native-notification-list";
 const LIST_LABEL: &str = "Notifications altKey+T";
@@ -270,6 +271,7 @@ impl Assets {
             include_bytes!("../../taide-native-app/resources/toasts/error.svg").as_slice(),
             include_bytes!("../../taide-native-app/resources/toasts/success.svg").as_slice(),
             include_bytes!("../../taide-native-app/resources/toasts/info.svg").as_slice(),
+            include_bytes!("../../taide-native-app/resources/toasts/close.svg").as_slice(),
         ]
         .into_iter()
         .map(|source| {
@@ -289,22 +291,27 @@ impl Assets {
         if self.scale == Some(scale) {
             return Ok(());
         }
-        let pixels = (ICON_SIZE * scale).ceil();
-        if !pixels.is_finite() || !(1.0..=MAX_RASTER_SIDE).contains(&pixels) {
-            return Err(AppError::Internal(
-                "native toast icon scale is out of range".into(),
-            ));
-        }
-        let side = pixels as u32;
         let mut textures = Vec::new();
         for (index, tree) in self.trees.iter().enumerate() {
+            let size = if index == CLOSE_ICON {
+                CLOSE_ICON_SIZE
+            } else {
+                ICON_SIZE
+            };
+            let pixels = (size * scale).ceil();
+            if !pixels.is_finite() || !(1.0..=MAX_RASTER_SIDE).contains(&pixels) {
+                return Err(AppError::Internal(
+                    "native toast icon scale is out of range".into(),
+                ));
+            }
+            let side = pixels as u32;
             let mut pixmap = tiny_skia::Pixmap::new(side, side)
                 .ok_or_else(|| AppError::Internal("native toast icon allocation failed".into()))?;
             resvg::render(
                 tree,
                 tiny_skia::Transform::from_scale(
-                    ICON_SIZE * scale / tree.size().width(),
-                    ICON_SIZE * scale / tree.size().height(),
+                    size * scale / tree.size().width(),
+                    size * scale / tree.size().height(),
                 ),
                 &mut pixmap.as_mut(),
             );
@@ -1248,15 +1255,17 @@ impl<A: Clone> Toasts<A> {
                         close_background,
                         Stroke::new(BORDER, close_border),
                     );
-                    let glyph = close_rect.shrink(CLOSE_GLYPH_INSET);
-                    controls_ui.painter().line_segment(
-                        [glyph.left_top(), glyph.right_bottom()],
-                        Stroke::new(CLOSE_GLYPH_STROKE, foreground),
-                    );
-                    controls_ui.painter().line_segment(
-                        [glyph.right_top(), glyph.left_bottom()],
-                        Stroke::new(CLOSE_GLYPH_STROKE, foreground),
-                    );
+                    if let Some(texture) = self.assets.textures.get(CLOSE_ICON) {
+                        egui::Image::new((texture.id(), egui::Vec2::splat(CLOSE_ICON_SIZE)))
+                            .tint(foreground)
+                            .paint_at(
+                                &controls_ui,
+                                Rect::from_center_size(
+                                    close_rect.center(),
+                                    egui::Vec2::splat(CLOSE_ICON_SIZE),
+                                ),
+                            );
+                    }
                     close.widget_info(|| {
                         egui::WidgetInfo::labeled(
                             egui::WidgetType::Button,
@@ -1687,7 +1696,7 @@ mod tests {
         }
         let context = egui::Context::default();
         toasts.assets.prepare(&context).unwrap();
-        assert_eq!(toasts.assets.textures.len(), 4);
+        assert_eq!(toasts.assets.textures.len(), CLOSE_ICON + 1);
         assert_ne!(
             toasts.assets.textures[Kind::Success.index()].id(),
             toasts.assets.textures[Kind::Error.index()].id()
@@ -2824,6 +2833,90 @@ mod tests {
             assert_eq!(circle(&output), (background, border));
             assert!(toasts.entries[0].dismissed_at.is_none());
         }
+    }
+
+    #[test]
+    fn native_toast_닫기는_원본_sonner처럼_padding_box에서_35퍼센트_밖의_20px_원과_가운데_12px_close_icon_raster이고_직접_그린_선이_없다()
+     {
+        const ORIGINAL_CLOSE_TRANSLATE: f32 = 0.35;
+        const ORIGINAL_CLOSE_ICON_SIZE: f32 = 12.0;
+        const GEOMETRY_TOLERANCE: f32 = 0.001;
+        let context = egui::Context::default();
+        let now = Instant::now();
+        let mut toasts = Toasts::new().unwrap();
+        toasts.warning("close synthetic".into(), now);
+        frame(&mut toasts, &context, now, Vec::new());
+        let settled = now + Duration::from_millis(400);
+        frame(&mut toasts, &context, settled, Vec::new());
+        let output = frame(&mut toasts, &context, settled, Vec::new());
+        let card = toasts.hit_targets[0].card;
+        let expected = Rect::from_min_size(
+            card.min + egui::Vec2::splat(BORDER - CLOSE_SIZE * ORIGINAL_CLOSE_TRANSLATE),
+            egui::Vec2::splat(CLOSE_SIZE),
+        );
+        let (_, _, foreground) = colors(ThemeType::Dark, Kind::Warning);
+        let shapes = output
+            .shapes
+            .iter()
+            .map(|shape| &shape.shape)
+            .collect::<Vec<_>>();
+        let mut failures = Vec::new();
+        let circles = shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Circle(circle) if circle.radius == CLOSE_SIZE * 0.5 => {
+                    Some(circle.center)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if !circles
+            .iter()
+            .any(|center| (*center - expected.center()).length() <= GEOMETRY_TOLERANCE)
+        {
+            failures.push(format!(
+                "close circle centers {circles:?}, expected {:?} (card {card:?})",
+                expected.center()
+            ));
+        }
+        let glyphs = shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect)
+                    if rect.brush.is_some() && expected.contains(rect.rect.center()) =>
+                {
+                    Some((rect.rect, rect.fill))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let is_original_glyph = |(rect, tint): &(Rect, Color32)| {
+            (rect.size() - egui::Vec2::splat(ORIGINAL_CLOSE_ICON_SIZE)).length()
+                <= GEOMETRY_TOLERANCE
+                && (rect.center() - expected.center()).length() <= GEOMETRY_TOLERANCE
+                && *tint == foreground
+        };
+        if !(glyphs.len() == 1 && glyphs.iter().all(is_original_glyph)) {
+            failures.push(format!(
+                "close glyph rasters {glyphs:?}, expected one {ORIGINAL_CLOSE_ICON_SIZE}px tinted {foreground:?} at {:?}",
+                expected.center()
+            ));
+        }
+        let lines = shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::LineSegment { points, .. }
+                    if points.iter().all(|point| expected.contains(*point)) =>
+                {
+                    Some(*points)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if !lines.is_empty() {
+            failures.push(format!("hand-drawn close lines {lines:?}"));
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 
     #[test]

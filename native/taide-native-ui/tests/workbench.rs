@@ -4213,6 +4213,178 @@ fn rail_추가메뉴의_finder와_최근_프로젝트_항목은_폴더_선택과
 }
 
 #[test]
+fn rail_추가메뉴의_최근_행은_원본_dropdown_menu_item처럼_px_2_py_1_5에_text_sm_이름과_text_xs_경로를_한줄로_말줄임하고_hover에만_menu_item_hover를_깐다()
+ {
+    const ITEM_PADDING: egui::Vec2 = vec2(8.0, 6.0);
+    const NAME_FONT_SIZE: f32 = 14.0;
+    const NAME_LINE_HEIGHT: f32 = 20.0;
+    const DETAIL_FONT_SIZE: f32 = 12.0;
+    const DETAIL_LINE_HEIGHT: f32 = 16.0;
+    const ITEM_MAX_WIDTH: f32 = 288.0;
+    const ITEM_RADIUS: u8 = 4;
+    const LONG_REPEAT: usize = 40;
+    const FADED_IN_SECONDS: f64 = 1.0;
+    const NAME_COLOR: Color32 = Color32::from_rgb(0xcd, 0xd6, 0xf4);
+    const DETAIL_COLOR: Color32 = Color32::from_rgb(0xa6, 0xad, 0xc8);
+    let recent = vec![
+        WelcomeRecent {
+            id: ProjectId::new(),
+            name: "gamma".into(),
+            root: "/work/gamma".into(),
+            root_missing: false,
+        },
+        WelcomeRecent {
+            id: ProjectId::new(),
+            name: "delta".into(),
+            root: "/work/delta".into(),
+            root_missing: true,
+        },
+        WelcomeRecent {
+            id: ProjectId::new(),
+            name: "long-project-name-".repeat(LONG_REPEAT),
+            root: format!("/work/{}", "deep/".repeat(LONG_REPEAT)),
+            root_missing: false,
+        },
+    ];
+    let snapshot = fixture();
+    let mut shell = shell(WindowScope::Main);
+    shell.colors.foreground = NAME_COLOR;
+    shell.colors.muted = DETAIL_COLOR;
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let run = |time: f64, events: Vec<egui::Event>| {
+        let mut surfaces = Surfaces {
+            rail: recent.clone(),
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(WINDOW_SIZE[0], WINDOW_SIZE[1]),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            shell.show(ui, &snapshot, &mut surfaces);
+        });
+        output.textures_delta.clear();
+        output
+    };
+    let output = run(0.0, Vec::new());
+    let (add, _) = access_node(&output, "sidebar.addProjectMenu").expect("add menu button");
+    run(
+        FRAME_SECONDS,
+        pointer(add.center(), egui::PointerButton::Primary),
+    );
+    let output = run(FRAME_SECONDS * 2.0, Vec::new());
+    let mut failures = Vec::new();
+    let mut rows = Vec::new();
+    for project in &recent {
+        let detail = if project.root_missing {
+            format!("app.recentProjectRootMissing {}", project.root)
+        } else {
+            project.root.clone()
+        };
+        let (Some((row, _)), Some((name_position, name)), Some((detail_position, path))) = (
+            access_node(&output, &format!("{}\n{detail}", project.name)),
+            text_galley(&output, &project.name),
+            text_galley(&output, &detail),
+        ) else {
+            failures.push(format!("{}: row or lines missing", project.name));
+            continue;
+        };
+        let name_rect = name.rect.translate(name_position.to_vec2());
+        let detail_rect = path.rect.translate(detail_position.to_vec2());
+        let name_format = &name.job.sections[0].format;
+        let detail_format = &path.job.sections[0].format;
+        let looks = (
+            name_format.font_id.size,
+            name_rect.height(),
+            name_format.color,
+            detail_format.font_id.size,
+            detail_rect.height(),
+            detail_format.color,
+        );
+        let expected = (
+            NAME_FONT_SIZE,
+            NAME_LINE_HEIGHT,
+            NAME_COLOR,
+            DETAIL_FONT_SIZE,
+            DETAIL_LINE_HEIGHT,
+            DETAIL_COLOR,
+        );
+        if looks != expected {
+            failures.push(format!(
+                "{}: (name size, line, color, path size, line, color) {looks:?}, expected {expected:?}",
+                project.name
+            ));
+        }
+        let near = |actual: f32, expected: f32| (actual - expected).abs() <= RECENT_ROW_TOLERANCE;
+        if !(near(name_rect.left(), row.left() + ITEM_PADDING.x)
+            && near(name_rect.top(), row.top() + ITEM_PADDING.y)
+            && near(detail_rect.top(), name_rect.bottom())
+            && near(row.bottom(), detail_rect.bottom() + ITEM_PADDING.y)
+            && row.width() <= ITEM_MAX_WIDTH + RECENT_ROW_TOLERANCE
+            && name_rect.right() <= row.right() - ITEM_PADDING.x + RECENT_ROW_TOLERANCE
+            && detail_rect.right() <= row.right() - ITEM_PADDING.x + RECENT_ROW_TOLERANCE)
+        {
+            failures.push(format!(
+                "{}: row {row:?}, name {name_rect:?}, path {detail_rect:?}",
+                project.name
+            ));
+        }
+        if project.name.len() > ITEM_MAX_WIDTH as usize && !(name.elided && path.elided) {
+            failures.push(format!(
+                "{}: name elided {}, path elided {}",
+                project.name, name.elided, path.elided
+            ));
+        }
+        rows.push((project.root_missing, row));
+    }
+    let hover = taide_native_ui::ui_tokens::Tokens::resolve(&context).menu_item_hover;
+    for (index, (is_disabled, row)) in rows.iter().enumerate() {
+        let time = FADED_IN_SECONDS + FRAME_SECONDS * (index * 2) as f64;
+        run(time, vec![egui::Event::PointerMoved(row.center())]);
+        let output = run(time + FRAME_SECONDS, Vec::new());
+        let highlights = flat_shapes(&output)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill == hover
+                        && (rect.rect.min - row.min).length() <= RECENT_ROW_TOLERANCE
+                        && (rect.rect.max - row.max).length() <= RECENT_ROW_TOLERANCE =>
+                {
+                    Some(rect.corner_radius)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let expected = if *is_disabled {
+            Vec::new()
+        } else {
+            vec![CornerRadius::same(ITEM_RADIUS)]
+        };
+        if highlights != expected {
+            let under = flat_shapes(&output)
+                .into_iter()
+                .filter_map(|shape| match shape {
+                    egui::Shape::Rect(rect) if rect.rect.contains(row.center()) => {
+                        Some((rect.rect, rect.fill))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            failures.push(format!(
+                "row {index} {row:?} hovered: highlights {highlights:?}, expected {expected:?} ({hover:?}), fills under the pointer {under:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
 fn rail_설정_버튼은_추가메뉴_아래_40px_톱니_아이콘에_오른쪽_tooltip을_달고_클릭하면_설정을_연다() {
     const SETTINGS_ICON_SIDE: f32 = 20.0;
     const SETTINGS_LABEL: &str = "sidebar.settingsAriaLabel";

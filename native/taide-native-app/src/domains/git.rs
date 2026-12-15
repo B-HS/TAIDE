@@ -3416,3 +3416,7 @@ pub(crate) use editor::{EditorFrame, ShownEditor};
 #[cfg(test)]
 #[path = "../application-git-editor-tests.rs"]
 mod editor_tests;
+
+#[cfg(test)]
+#[path = "../application-git-gutter-cursor-tests.rs"]
+mod gutter_cursor_tests;

@@ -1,13 +1,19 @@
 #![cfg(feature = "native-host")]
 
+use std::sync::Arc;
+
 use egui::{
     Color32, Context, CursorIcon, Event, FontId, Id, Modifiers, PointerButton, Pos2, RawInput,
     Rect, pos2, vec2,
 };
 use taide_model::file::{EditorConfigOptions, FileSizeTier, OpenedFile};
 use taide_model::ids::{PaneId, TabId};
+use taide_native_editor::decoration::{
+    Decoration, DecorationKind, DecorationLayer, InlineStyle, Stickiness,
+};
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
+use taide_native_ui::editor_color_decorators::ColorDecorations;
 use taide_native_ui::editor_geometry::EditorGeometry;
 use taide_native_ui::editor_minimap::EditorMinimapColors;
 use taide_native_ui::editor_overview::OverviewColors;
@@ -43,6 +49,10 @@ const LONG_LINE: usize = 200;
 const TALL_LINE_COUNT: usize = 40;
 const ZONE_LINES: f32 = 2.0;
 const PLACEHOLDER_INSET: f32 = 4.0;
+const COLOR_TEXT: &str = "color: #ff0000;";
+const COLOR: &str = "#ff0000";
+const RED: [u8; 4] = [255, 0, 0, 255];
+const SWATCH_MARGIN_INSET: f32 = 1.0;
 
 struct Fixture {
     context: Context,
@@ -416,4 +426,43 @@ fn 줄_사이_view_zone은_글자_층이_덮어_i자이고_거터는_화살표�
         )),
         CursorIcon::Default
     );
+}
+
+#[test]
+fn 인라인_색_장식_상자는_손가락이고_상자_옆_여백과_색_글자는_i자다() {
+    let mut fixture = Fixture::new(COLOR_TEXT, false);
+    let document = fixture.store.views().get(fixture.view).unwrap().document;
+    let revision = fixture
+        .store
+        .documents()
+        .snapshot(document)
+        .unwrap()
+        .revision;
+    let start = COLOR_TEXT.find(COLOR).unwrap();
+    fixture.presentation.options.color_decorations = Some(ColorDecorations {
+        document,
+        layer: Arc::new(DecorationLayer::new(
+            revision,
+            0,
+            vec![Decoration {
+                bytes: start..start + COLOR.len(),
+                kind: DecorationKind::Inline(InlineStyle {
+                    background: Some(RED),
+                    ..Default::default()
+                }),
+                stickiness: Stickiness::AlwaysGrowsWhenTypingAtEdges,
+            }],
+        )),
+    });
+    fixture.frame(Vec::new());
+    let swatches = fixture.geometry().color_swatches();
+    assert_eq!(swatches.len(), 1);
+    let (_, _, swatch) = swatches[0];
+    assert_eq!(fixture.hover(swatch.center()), CursorIcon::PointingHand);
+    assert_eq!(
+        fixture.hover(pos2(swatch.left() - SWATCH_MARGIN_INSET, swatch.center().y)),
+        CursorIcon::Text
+    );
+    assert_eq!(fixture.hover(fixture.point(start + 1)), CursorIcon::Text);
+    assert_eq!(fixture.hover(fixture.point(0)), CursorIcon::Text);
 }

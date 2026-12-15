@@ -3499,32 +3499,26 @@ fn 설정_section마다_스위치_행_다음_줄은_원본_card_content_gap_3_�
         })
         .unwrap_or_default();
     let follow_system = scene.text(super::super::Switch::FollowSystemTheme.label());
-    let separated = [
-        scene.text(super::super::Switch::ZenHideStatusBar.label()),
-        scene.text("settings.aiAutoTabToggle"),
-    ];
+    let rules = horizontal_rules(&drawing, scene.appearance.border);
     let mut checked = Vec::new();
     let mut failures = Vec::new();
     for (_, label, switch) in nodes
         .iter()
         .filter(|(role, ..)| *role == egui::accesskit::Role::Switch)
     {
-        if separated.contains(label) {
-            continue;
-        }
         let Some(frame) = cards.iter().find(|frame| frame.contains_rect(*switch)) else {
             failures.push(format!("{label}: no card around {switch:?}"));
             continue;
         };
-        let below = nodes
+        let is_below = |rect: &Rect| {
+            frame.contains_rect(*rect) && rect.top() >= switch.bottom() - LAYOUT_TOLERANCE
+        };
+        let Some(next) = nodes
             .iter()
-            .filter(|(_, _, rect)| {
-                frame.contains_rect(*rect) && rect.top() >= switch.bottom() - LAYOUT_TOLERANCE
-            })
-            .collect::<Vec<_>>();
-        let Some(next) = below
-            .iter()
-            .map(|(_, _, rect)| rect.top())
+            .map(|(_, _, rect)| rect)
+            .chain(rules.iter())
+            .filter(|rect| is_below(rect))
+            .map(|rect| rect.top())
             .min_by(f32::total_cmp)
         else {
             let expected = switch.bottom() + ORIGINAL_CARD_PADDING_Y + ORIGINAL_BORDER_WIDTH;
@@ -3537,16 +3531,6 @@ fn 설정_section마다_스위치_행_다음_줄은_원본_card_content_gap_3_�
             checked.push(label.clone());
             continue;
         };
-        let is_row = below.iter().any(|(role, _, rect)| {
-            (rect.top() - next).abs() <= LAYOUT_TOLERANCE
-                && matches!(
-                    role,
-                    egui::accesskit::Role::Switch | egui::accesskit::Role::Button
-                )
-        });
-        if !is_row {
-            continue;
-        }
         let gap = if *label == follow_system {
             ORIGINAL_CUSTOM_THEMES_TOP
         } else {
@@ -3567,10 +3551,449 @@ fn 설정_section마다_스위치_행_다음_줄은_원본_card_content_gap_3_�
         super::super::Switch::NotifyError.label(),
         "settings.editorDiffShowMoves",
         "settings.terminalCursorBlink",
+        super::super::Switch::ZenHideStatusBar.label(),
+        super::super::Switch::SearchOnType.label(),
+        "settings.aiAutoTabToggle",
     ] {
         if !checked.contains(&scene.text(key)) {
             failures.push(format!("{key} was not measured among {checked:?}"));
         }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const ORIGINAL_BORDER_TOP_PADDING: f32 = 12.0;
+const ORIGINAL_TEXT_XS_SIZE: f32 = 12.0;
+const ORIGINAL_TEXT_XS_LINE_HEIGHT: f32 = 16.0;
+const ORIGINAL_NUMERIC_DESCRIPTION_GAP: f32 = 4.0;
+const ORIGINAL_NUMERIC_SIZE: egui::Vec2 = egui::vec2(80.0, 26.0);
+const ORIGINAL_NUMERIC_INSET_X: f32 = 9.0;
+const ORIGINAL_NUMERIC_RADIUS: u8 = 4;
+const ORIGINAL_TEXT_FIELD_SIZE: egui::Vec2 = egui::vec2(224.0, 26.0);
+const ORIGINAL_VSIX_SECTION_GAP: f32 = 8.0;
+const TEXT_TOLERANCE: f32 = 0.25;
+
+fn horizontal_rules(drawing: &egui::FullOutput, color: Color32) -> Vec<Rect> {
+    flat_shapes(drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.color == color
+                    && (points[0].y - points[1].y).abs() <= LAYOUT_TOLERANCE =>
+            {
+                let half = stroke.width / 2.0;
+                Some(Rect::from_x_y_ranges(
+                    points[0].x.min(points[1].x)..=points[0].x.max(points[1].x),
+                    points[0].y - half..=points[0].y + half,
+                ))
+            }
+            egui::Shape::Rect(rect)
+                if rect.fill == color
+                    && rect.rect.height() <= ORIGINAL_BORDER_WIDTH + LAYOUT_TOLERANCE
+                    && rect.rect.width() > ORIGINAL_BORDER_WIDTH =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn role_rect(drawing: &egui::FullOutput, role: egui::accesskit::Role, label: &str) -> Option<Rect> {
+    drawing
+        .platform_output
+        .accesskit_update
+        .as_ref()?
+        .nodes
+        .iter()
+        .find_map(|(_, node)| {
+            let bounds = (node.role() == role && node.label() == Some(label))
+                .then(|| node.bounds())
+                .flatten()?;
+            Some(Rect::from_min_max(
+                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+            ))
+        })
+}
+
+fn text_with_format(drawing: &egui::FullOutput, value: &str) -> Option<(Rect, egui::TextFormat)> {
+    flat_shapes(drawing)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.job.text == value => Some((
+                text.galley.rect.translate(text.pos.to_vec2()),
+                text.galley.job.sections.first()?.format.clone(),
+            )),
+            _ => None,
+        })
+}
+
+#[test]
+fn interface_검색_묶음은_원본_border_t_pt_3처럼_위끝_1px_app_border_선과_13px_아래_text_xs_font_medium_제목이고_숫자_설명은_gap_1_아래다()
+ {
+    let (mut scene, _) = catalog_scene(Vec::new());
+    let medium = register_medium_family(&scene.context);
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let switch = egui::accesskit::Role::Switch;
+    let zen = role_rect(
+        &drawing,
+        switch,
+        &scene.text(super::super::Switch::ZenHideStatusBar.label()),
+    )
+    .expect("zen status bar switch");
+    let search = role_rect(
+        &drawing,
+        switch,
+        &scene.text(super::super::Switch::SearchOnType.label()),
+    )
+    .expect("search on type switch");
+    let mut failures = Vec::new();
+    let group_top = zen.bottom() + ORIGINAL_CARD_CONTENT_GAP;
+    let expected_rule =
+        Rect::from_x_y_ranges(zen.x_range(), group_top..=group_top + ORIGINAL_BORDER_WIDTH);
+    let rules = horizontal_rules(&drawing, scene.appearance.border)
+        .into_iter()
+        .filter(|rule| {
+            rule.top() >= zen.bottom() - LAYOUT_TOLERANCE && rule.bottom() <= search.top()
+        })
+        .collect::<Vec<_>>();
+    let is_expected_rule = |rule: &Rect| {
+        (rule.min - expected_rule.min).length() <= LAYOUT_TOLERANCE
+            && (rule.max - expected_rule.max).length() <= LAYOUT_TOLERANCE
+    };
+    if !(rules.len() == 1 && rules.iter().all(is_expected_rule)) {
+        failures.push(format!(
+            "border-t rules {rules:?}, expected {expected_rule:?}"
+        ));
+    }
+    let title_top = expected_rule.bottom() + ORIGINAL_BORDER_TOP_PADDING;
+    match text_with_format(&drawing, &scene.text("search.title")) {
+        Some((rect, format)) => {
+            let looks = (
+                format.font_id.size,
+                format.font_id.family.clone(),
+                format.color,
+            );
+            let expected = (
+                ORIGINAL_TEXT_XS_SIZE,
+                medium.clone(),
+                scene.appearance.foreground,
+            );
+            if looks != expected
+                || (rect.top() - title_top).abs() > TEXT_TOLERANCE
+                || (rect.height() - ORIGINAL_TEXT_XS_LINE_HEIGHT).abs() > TEXT_TOLERANCE
+            {
+                failures.push(format!(
+                    "title {rect:?} {looks:?}, expected top {title_top} height {ORIGINAL_TEXT_XS_LINE_HEIGHT} {expected:?}"
+                ));
+            }
+        }
+        None => failures.push("search title is not painted".into()),
+    }
+    let search_top = title_top + ORIGINAL_TEXT_XS_LINE_HEIGHT + ORIGINAL_CARD_CONTENT_GAP;
+    if (search.top() - search_top).abs() > TEXT_TOLERANCE {
+        failures.push(format!(
+            "search on type {search:?}, expected top {search_top}"
+        ));
+    }
+    let debounce = traces(&output, super::super::Numeric::SearchOnTypeDebounce.label())[0].rect;
+    let description_top = debounce.bottom() + ORIGINAL_NUMERIC_DESCRIPTION_GAP;
+    match text_with_format(
+        &drawing,
+        &scene.text("settings.searchOnTypeDebounceMsDescription"),
+    ) {
+        Some((rect, _)) if (rect.top() - description_top).abs() <= TEXT_TOLERANCE => {}
+        other => failures.push(format!(
+            "description {other:?}, expected top {description_top} below input {debounce:?}"
+        )),
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn ai_프롬프트_목록과_vsix_문법_묶음은_원본_border_t_pt_3처럼_위끝_1px_선_아래_12px에서_내용이_시작한다()
+ {
+    let (mut scene, _) = catalog_scene(Vec::new());
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let mut failures = Vec::new();
+    let auto_tab = role_rect(
+        &drawing,
+        egui::accesskit::Role::Switch,
+        &scene.text("settings.aiAutoTabToggle"),
+    )
+    .expect("auto tab switch");
+    let list_top = auto_tab.bottom() + ORIGINAL_CARD_CONTENT_GAP;
+    let expected_rule = Rect::from_x_y_ranges(
+        auto_tab.x_range(),
+        list_top..=list_top + ORIGINAL_BORDER_WIDTH,
+    );
+    let first = text_with_format(&drawing, &scene.text("prompts.autoTabTitle"))
+        .expect("first prompt row")
+        .0;
+    let rules = horizontal_rules(&drawing, scene.appearance.border)
+        .into_iter()
+        .filter(|rule| {
+            rule.top() >= auto_tab.bottom() - LAYOUT_TOLERANCE && rule.bottom() <= first.top()
+        })
+        .collect::<Vec<_>>();
+    let is_expected_rule = |rule: &Rect| {
+        (rule.min - expected_rule.min).length() <= LAYOUT_TOLERANCE
+            && (rule.max - expected_rule.max).length() <= LAYOUT_TOLERANCE
+    };
+    if !(rules.len() == 1 && rules.iter().all(is_expected_rule)) {
+        failures.push(format!(
+            "prompt list border-t rules {rules:?}, expected {expected_rule:?}"
+        ));
+    }
+    let row_center =
+        expected_rule.bottom() + ORIGINAL_BORDER_TOP_PADDING + ORIGINAL_TEXT_XS_LINE_HEIGHT / 2.0;
+    if (first.center().y - row_center).abs() > TEXT_TOLERANCE {
+        failures.push(format!(
+            "first prompt label {first:?}, expected row center {row_center}"
+        ));
+    }
+    let pencils = PROMPTS
+        .iter()
+        .map(|(_, key)| traces(&output, key)[0].rect)
+        .collect::<Vec<_>>();
+    for (index, pencil) in pencils.iter().enumerate() {
+        let center = row_center + index as f32 * (ORIGINAL_TEXT_XS_LINE_HEIGHT + LIST_GAP);
+        if (pencil.size() - egui::Vec2::splat(ACTION_ICON_SIZE)).length() > LAYOUT_TOLERANCE
+            || (pencil.center().y - center).abs() > TEXT_TOLERANCE
+        {
+            failures.push(format!(
+                "prompt row {index} pencil {pencil:?}, expected {ACTION_ICON_SIZE}px centered at {center}"
+            ));
+        }
+    }
+
+    let mut scene = Scene::new();
+    open_vsix(
+        &mut scene,
+        vec![candidate(
+            0,
+            "Night",
+            "fixture-night",
+            false,
+            VSIX_WARNINGS,
+            None,
+        )],
+        &[],
+    );
+    scene.frame(Vec::new());
+    scene.frame(Vec::new());
+    let (_, drawing) = scene.frame(Vec::new());
+    let heading = text_with_format(
+        &drawing,
+        &scene.text("settings.pluginImportVsixGrammarsSection"),
+    )
+    .expect("grammars heading")
+    .0;
+    let rule = horizontal_rules(&drawing, scene.appearance.sections.separator)
+        .into_iter()
+        .filter(|rule| rule.bottom() <= heading.top() + LAYOUT_TOLERANCE)
+        .max_by(|left, right| left.top().total_cmp(&right.top()));
+    match rule {
+        Some(rule)
+            if (rule.height() - ORIGINAL_BORDER_WIDTH).abs() <= LAYOUT_TOLERANCE
+                && (heading.top() - (rule.bottom() + ORIGINAL_BORDER_TOP_PADDING)).abs()
+                    <= TEXT_TOLERANCE => {}
+        other => failures.push(format!(
+            "grammars border-t {other:?}, heading {heading:?}, expected the heading {ORIGINAL_BORDER_TOP_PADDING}px below a {ORIGINAL_BORDER_WIDTH}px rule"
+        )),
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 플러그인_행의_제거_아이콘_버튼은_원본_icon_button처럼_14px이라_text_xs_행보다_높지_않다() {
+    let mut scene = Scene::new();
+    scene.plugins(vec![plugin("fixture.one", true, None)]);
+    let (output, _) = scene.frame(Vec::new());
+    let trash = traces(&output, "settings.pluginUninstallButton")[0].rect;
+    assert!(
+        (trash.size() - egui::Vec2::splat(ACTION_ICON_SIZE)).length() <= LAYOUT_TOLERANCE,
+        "{trash:?}"
+    );
+}
+
+#[test]
+fn 숫자_행은_원본_numeric_field처럼_80x26_panel_input_칸이_행_높이이고_이름은_세로_가운데이며_값은_오른쪽_9px_안쪽이다()
+ {
+    let (mut scene, _) = catalog_scene(Vec::new());
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let mut failures = Vec::new();
+    for field in [
+        super::super::Numeric::ResizerThickness,
+        super::super::Numeric::SearchOnTypeDebounce,
+        super::super::Numeric::EditorFontSize,
+        super::super::Numeric::AutoSaveDelay,
+        super::super::Numeric::EditorTabSize,
+        super::super::Numeric::TerminalFontSize,
+        super::super::Numeric::TerminalScrollback,
+    ] {
+        let input = traces(&output, field.label())[0].rect;
+        failures.extend(panel_input_row_failures(
+            &drawing,
+            &scene,
+            field.label(),
+            input,
+            ORIGINAL_NUMERIC_SIZE,
+        ));
+        let value = field.value(&scene.settings).to_string();
+        let shown = flat_shapes(&drawing)
+            .into_iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(text)
+                    if text.galley.job.text == value
+                        && input.contains(text.pos + text.galley.rect.center().to_vec2()) =>
+                {
+                    Some(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            });
+        match shown {
+            Some(text)
+                if (text.right() - (input.right() - ORIGINAL_NUMERIC_INSET_X)).abs()
+                    <= TEXT_TOLERANCE
+                    && (text.center().y - input.center().y).abs() <= TEXT_TOLERANCE => {}
+            other => failures.push(format!(
+                "{field:?}: value {value} at {other:?}, expected right edge {} centered in {input:?}",
+                input.right() - ORIGINAL_NUMERIC_INSET_X
+            )),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+fn panel_input_row_failures(
+    drawing: &egui::FullOutput,
+    scene: &Scene,
+    label_key: &str,
+    input: Rect,
+    size: egui::Vec2,
+) -> Vec<String> {
+    let code = &scene.appearance.code;
+    let mut failures = Vec::new();
+    if (input.size() - size).length() > LAYOUT_TOLERANCE {
+        failures.push(format!("{label_key}: input {input:?}, expected {size:?}"));
+    }
+    let frames = rect_shapes(drawing)
+        .into_iter()
+        .filter(|rect| {
+            (rect.rect.min - input.min).length() <= TEXT_TOLERANCE
+                && (rect.rect.max - input.max).length() <= TEXT_TOLERANCE
+        })
+        .map(|rect| (rect.fill, rect.stroke, rect.corner_radius))
+        .collect::<Vec<_>>();
+    let expected_frame = (
+        code.input_background,
+        Stroke::new(ORIGINAL_BORDER_WIDTH, code.input_border),
+        egui::CornerRadius::same(ORIGINAL_NUMERIC_RADIUS),
+    );
+    if frames != vec![expected_frame] {
+        failures.push(format!(
+            "{label_key}: input frames {frames:?}, expected {expected_frame:?}"
+        ));
+    }
+    let name = scene.text(label_key);
+    let label = flat_shapes(drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.job.text == name => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .min_by(|left, right| {
+            (left.center().y - input.center().y)
+                .abs()
+                .total_cmp(&(right.center().y - input.center().y).abs())
+        });
+    match label {
+        Some(label) if (label.center().y - input.center().y).abs() <= TEXT_TOLERANCE => {}
+        other => failures.push(format!(
+            "{label_key}: label {other:?} is not centered on the input {input:?}"
+        )),
+    }
+    failures
+}
+
+#[test]
+fn 글자_입력_행은_원본_text_field처럼_224x26_panel_input_칸이_행_높이이고_이름은_세로_가운데다() {
+    let (mut scene, _) = catalog_scene(Vec::new());
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let mut failures = Vec::new();
+    for label_key in [
+        crate::settings_code_controls::Text::Rulers.label(),
+        crate::settings_code_controls::Text::Shell.label(),
+        "settings.aiOmlxBaseUrlLabel",
+    ] {
+        match traces(&output, label_key).first() {
+            Some(trace) => failures.extend(panel_input_row_failures(
+                &drawing,
+                &scene,
+                label_key,
+                trace.rect,
+                ORIGINAL_TEXT_FIELD_SIZE,
+            )),
+            None => failures.push(format!("{label_key}: text field is not painted")),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn vsix_대화상자의_테마와_문법_묶음_제목은_원본_h3_text_xs처럼_줄_16이고_내용은_gap_2_아래다() {
+    let mut scene = Scene::new();
+    open_vsix(&mut scene, Vec::new(), &[]);
+    scene.frame(Vec::new());
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let mut failures = Vec::new();
+    let themes = text_with_format(
+        &drawing,
+        &scene.text("settings.pluginImportVsixThemesSection"),
+    )
+    .expect("themes heading")
+    .0;
+    let empty = text_with_format(&drawing, &scene.text("settings.pluginImportVsixNoThemes"))
+        .expect("no themes text")
+        .0;
+    let empty_top = themes.top() + ORIGINAL_TEXT_XS_LINE_HEIGHT + ORIGINAL_VSIX_SECTION_GAP;
+    if (themes.height() - ORIGINAL_TEXT_XS_LINE_HEIGHT).abs() > TEXT_TOLERANCE
+        || (empty.top() - empty_top).abs() > TEXT_TOLERANCE
+    {
+        failures.push(format!(
+            "themes heading {themes:?}, no themes text {empty:?}, expected a {ORIGINAL_TEXT_XS_LINE_HEIGHT}px heading and the text top at {empty_top}"
+        ));
+    }
+    let grammars = text_with_format(
+        &drawing,
+        &scene.text("settings.pluginImportVsixGrammarsSection"),
+    )
+    .expect("grammars heading")
+    .0;
+    let rule = horizontal_rules(&drawing, scene.appearance.sections.separator)
+        .into_iter()
+        .filter(|rule| rule.bottom() <= grammars.top() + LAYOUT_TOLERANCE)
+        .max_by(|left, right| left.top().total_cmp(&right.top()))
+        .expect("grammars border-t");
+    let heading_top = rule.bottom() + ORIGINAL_BORDER_TOP_PADDING;
+    let button_top = heading_top + ORIGINAL_TEXT_XS_LINE_HEIGHT + ORIGINAL_VSIX_SECTION_GAP;
+    let button = traces(&output, "settings.pluginImportVsixGrammars")[0].rect;
+    if (grammars.height() - ORIGINAL_TEXT_XS_LINE_HEIGHT).abs() > TEXT_TOLERANCE
+        || (grammars.top() - heading_top).abs() > TEXT_TOLERANCE
+        || (button.top() - button_top).abs() > TEXT_TOLERANCE
+    {
+        failures.push(format!(
+            "grammars heading {grammars:?}, import button {button:?}, expected a {ORIGINAL_TEXT_XS_LINE_HEIGHT}px heading at {heading_top} and the button top at {button_top}"
+        ));
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }

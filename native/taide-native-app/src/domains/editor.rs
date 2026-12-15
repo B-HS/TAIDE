@@ -7737,6 +7737,9 @@ mod editor_auto_save_tests;
 #[path = "../application-editor-boundary-tests.rs"]
 mod editor_boundary_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-editor-cursor-tests.rs"]
+mod editor_cursor_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-editor-drag-drop-tests.rs"]
 mod editor_drag_drop_tests;
 #[cfg(all(test, unix))]

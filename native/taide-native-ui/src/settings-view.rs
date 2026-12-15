@@ -42,6 +42,14 @@ pub const POSITION_WIDTH: f32 = 160.0;
 pub const POSITION_HEIGHT: f32 = 36.0;
 const POSITION_COLUMNS: usize = 3;
 const NUMERIC_WIDTH: f32 = 80.0;
+const PANEL_INPUT_INSET: egui::Margin = egui::Margin::symmetric(
+    code_view::INPUT_PADDING_X + BORDER_WIDTH as i8,
+    code_view::INPUT_PADDING_Y + BORDER_WIDTH as i8,
+);
+const PANEL_INPUT_HEIGHT: f32 =
+    LINE_HEIGHT + (PANEL_INPUT_INSET.top + PANEL_INPUT_INSET.bottom) as f32;
+const NUMERIC_DESCRIPTION_GAP: f32 = 4.0;
+const GROUP_BORDER_TOP_PADDING: i8 = 12;
 const COMBO_HEIGHT: f32 = 192.0;
 const COMBO_TRIGGER_HEIGHT: f32 = 32.0;
 const TEXT_SIZE: f32 = 12.0;
@@ -1887,37 +1895,56 @@ impl View {
                 );
             }
         }
-        ui.separator();
-        ui.label(
-            RichText::new(message(locale, "search.title", &[]))
-                .size(TEXT_SIZE)
-                .color(appearance.foreground),
-        );
-        switch(
-            ui,
-            Switch::SearchOnType,
-            settings,
-            locale,
-            appearance,
-            output,
-        );
-        numeric(
-            ui,
-            Numeric::SearchOnTypeDebounce,
-            &mut self.debounce,
-            settings,
-            locale,
-            appearance,
-            output,
-        );
-        ui.label(
-            RichText::new(message(
-                locale,
-                "settings.searchOnTypeDebounceMsDescription",
-                &[],
-            ))
-            .size(TEXT_SIZE)
-            .color(appearance.muted),
+        let search = egui::Frame::NONE
+            .inner_margin(egui::Margin {
+                top: BORDER_WIDTH as i8 + GROUP_BORDER_TOP_PADDING,
+                ..egui::Margin::ZERO
+            })
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                let title_family = crate::font_families::medium(ui);
+                ui.label(
+                    RichText::new(message(locale, "search.title", &[]))
+                        .size(TEXT_SIZE)
+                        .line_height(Some(LINE_HEIGHT))
+                        .family(title_family)
+                        .color(appearance.foreground),
+                );
+                switch(
+                    ui,
+                    Switch::SearchOnType,
+                    settings,
+                    locale,
+                    appearance,
+                    output,
+                );
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = NUMERIC_DESCRIPTION_GAP;
+                    numeric(
+                        ui,
+                        Numeric::SearchOnTypeDebounce,
+                        &mut self.debounce,
+                        settings,
+                        locale,
+                        appearance,
+                        output,
+                    );
+                    ui.label(
+                        RichText::new(message(
+                            locale,
+                            "settings.searchOnTypeDebounceMsDescription",
+                            &[],
+                        ))
+                        .size(TEXT_SIZE)
+                        .color(appearance.muted),
+                    );
+                });
+            });
+        let rect = search.response.rect;
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top() + BORDER_WIDTH / 2.0,
+            Stroke::new(BORDER_WIDTH, appearance.border),
         );
     }
 }
@@ -2161,29 +2188,22 @@ fn numeric(
     draft.sync(stored);
     ui.push_id(field.label(), |ui| {
         let width = ui.available_width();
-        ui.horizontal(|ui| {
-            ui.allocate_ui_with_layout(
-                egui::vec2((width - NUMERIC_WIDTH - CONTROL_GAP).max(0.0), LINE_HEIGHT),
-                egui::Layout::top_down(Align::Min),
-                |ui| {
-                    ui.set_min_width((width - NUMERIC_WIDTH - CONTROL_GAP).max(0.0));
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(message(locale, field.label(), &[]))
-                                .size(TEXT_SIZE)
-                                .color(appearance.foreground),
-                        )
-                        .truncate(),
-                    );
-                },
+        input_row(ui, width, |ui| {
+            code_view::left_label(
+                ui,
+                (width - NUMERIC_WIDTH - CONTROL_GAP).max(0.0),
+                field.label(),
+                locale,
+                appearance,
             );
-            let response = ui.add_sized(
-                [NUMERIC_WIDTH, LINE_HEIGHT],
+            let response = panel_input(
+                ui,
+                NUMERIC_WIDTH,
                 egui::TextEdit::singleline(&mut draft.text)
                     .id_salt((field.label(), stored))
                     .return_key(None)
-                    .font(FontId::proportional(TEXT_SIZE))
                     .horizontal_align(Align::Max),
+                appearance,
             );
             #[cfg(any(test, feature = "inspection"))]
             output.traces.push(Trace::capture(field.label(), &response));
@@ -2196,6 +2216,46 @@ fn numeric(
             }
         });
     });
+}
+
+fn input_row<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, PANEL_INPUT_HEIGHT),
+        egui::Layout::left_to_right(Align::Center),
+        add,
+    )
+    .inner
+}
+
+fn panel_input(
+    ui: &mut Ui,
+    width: f32,
+    edit: egui::TextEdit<'_>,
+    appearance: &Appearance,
+) -> egui::Response {
+    ui.scope(|ui| {
+        let stroke = Stroke::new(BORDER_WIDTH, appearance.code.input_border);
+        let widgets = &mut ui.visuals_mut().widgets;
+        for state in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+        ] {
+            state.bg_stroke = stroke;
+            state.corner_radius = crate::ui_tokens::RADIUS_SM.into();
+            state.expansion = 0.0;
+        }
+        let size = egui::vec2(width, PANEL_INPUT_HEIGHT);
+        ui.add_sized(
+            size,
+            edit.font(FontId::proportional(TEXT_SIZE))
+                .background_color(appearance.code.input_background)
+                .margin(PANEL_INPUT_INSET)
+                .vertical_align(Align::Center)
+                .min_size(size),
+        )
+    })
+    .inner
 }
 
 impl Request {

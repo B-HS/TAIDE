@@ -610,13 +610,21 @@ fn span_text(
     text
 }
 
-fn show_span(ui: &mut Ui, span: &Span, text: RichText, provider: &mut (impl Provider + ?Sized)) {
-    let label = egui::Label::new(text).selectable(true);
+fn show_span(
+    ui: &mut Ui,
+    span: &Span,
+    text: RichText,
+    provider: &mut (impl Provider + ?Sized),
+    is_preview: bool,
+) {
+    let label = egui::Label::new(text).selectable(!is_preview);
     let Some(link) = &span.link else {
         ui.add(label);
         return;
     };
-    let response = ui.add(label.sense(egui::Sense::click()));
+    let response = ui
+        .add(label.sense(egui::Sense::click()))
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     ui.ctx()
         .register_pointer_preserves_keyboard_focus(response.id);
     if response.clicked() {
@@ -673,7 +681,7 @@ fn inlines(
                         is_preview,
                     );
                     let (origin, galley) = code::wrapped_galley(ui, &text);
-                    show_span(ui, span, text, provider);
+                    show_span(ui, span, text, provider, is_preview);
                     code::rows(origin, &galley)
                 };
                 code::show(
@@ -699,7 +707,7 @@ fn inlines(
                         code_frame,
                         is_preview,
                     );
-                    show_span(ui, span, text, provider);
+                    show_span(ui, span, text, provider, is_preview);
                 }
                 Inline::Input {
                     kind,
@@ -728,12 +736,17 @@ fn inlines(
                             .unwrap_or_else(|| {
                                 ui.add(
                                     egui::Label::new(alt)
-                                        .selectable(true)
+                                        .selectable(!is_preview)
                                         .sense(egui::Sense::click()),
                                 )
                             });
                     ui.ctx()
                         .register_pointer_preserves_keyboard_focus(response.id);
+                    let response = if link.is_some() {
+                        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+                    } else {
+                        response
+                    };
                     if let Some(link) = link
                         && response.clicked()
                     {

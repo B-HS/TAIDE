@@ -3746,9 +3746,9 @@ impl NativeEditor {
                                     || layout.zone().is_some_and(|zone| zone.contains(&offset))
                                     || code_lens_output
                                         .geometry
-                                        .commands
+                                        .decorations
                                         .iter()
-                                        .any(|(_, command)| command.contains(pointer));
+                                        .any(|decoration| decoration.contains(pointer));
                                 if is_covered {
                                     return None;
                                 }
@@ -3765,7 +3765,17 @@ impl NativeEditor {
                                 }) {
                                     return Some(egui::CursorIcon::PointingHand);
                                 }
-                                (pointer.x >= text_rect.left()).then_some(egui::CursorIcon::Text)
+                                if pointer.x < text_rect.left() {
+                                    return None;
+                                }
+                                if rows
+                                    .iter()
+                                    .flat_map(Row::swatches)
+                                    .any(|(_, _, swatch)| swatch.contains(pointer))
+                                {
+                                    return Some(egui::CursorIcon::PointingHand);
+                                }
+                                Some(egui::CursorIcon::Text)
                             })
                     };
                     if let Some(cursor) = cursor {

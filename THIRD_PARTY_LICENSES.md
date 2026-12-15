@@ -1010,6 +1010,12 @@ Except as contained in this notice, the names of Gnome, the Gnome Foundation, an
   `lucide-react` 1.28.0 (ISC, Copyright (c) Lucide Icons and Contributors); the
   ISC text is retained in the adjacent `resources/project-icons/LICENSE.txt`.
 
+- The toast type icons `success.svg`, `info.svg`, `warning.svg`, `error.svg`
+  and the close button icon `close.svg` in
+  `native/taide-native-app/resources/toasts` carry geometry from `sonner`
+  2.0.7 (MIT, Copyright (c) 2023 Emil Kowalski); the MIT text is retained in
+  the adjacent `resources/toasts/LICENSE.md`.
+
 - `native/taide-native-editor/src/symbol-locations.rs`,
   `native/taide-native-ui/src/editor-locations.rs`,
   `native/taide-native-ui/src/editor-definition-link.rs` and

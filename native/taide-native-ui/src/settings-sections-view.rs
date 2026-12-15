@@ -85,6 +85,7 @@ const PROMPTS: [(PromptTemplateId, &str); 3] = [
     ),
 ];
 const PROMPT_LIST_TOP: i8 = 12;
+const BORDER_TOP_INSET: i8 = BORDER_WIDTH as i8 + PROMPT_LIST_TOP;
 const ACTION_ICON_SIZE: f32 = 14.0;
 const PLUGIN_ROW_GAP: f32 = 2.0;
 const PLUGIN_INLINE_GAP: f32 = 8.0;
@@ -1589,7 +1590,7 @@ pub(super) fn ai(
     });
     let prompts = egui::Frame::NONE
         .inner_margin(egui::Margin {
-            top: PROMPT_LIST_TOP,
+            top: BORDER_TOP_INSET,
             ..egui::Margin::ZERO
         })
         .show(ui, |ui| {
@@ -1623,7 +1624,7 @@ pub(super) fn ai(
     let top = prompts.response.rect.top();
     ui.painter().hline(
         prompts.response.rect.x_range(),
-        top,
+        top + BORDER_WIDTH / 2.0,
         Stroke::new(BORDER_WIDTH, appearance.border),
     );
 }
@@ -1645,7 +1646,8 @@ fn tooltip_icon_button(
                     .map(|image| image.fit_to_exact_size(egui::Vec2::splat(ACTION_ICON_SIZE))),
                 None,
             )
-            .frame(false),
+            .frame(false)
+            .small(),
         )
     });
     response.widget_info(|| {
@@ -2155,7 +2157,7 @@ fn vsix_dialog(
             });
             let grammars_section = egui::Frame::NONE
                 .inner_margin(egui::Margin {
-                    top: PROMPT_LIST_TOP,
+                    top: BORDER_TOP_INSET,
                     ..egui::Margin::ZERO
                 })
                 .show(ui, |ui| {
@@ -2218,7 +2220,7 @@ fn vsix_dialog(
             let rect = grammars_section.response.rect;
             ui.painter().hline(
                 rect.x_range(),
-                rect.top(),
+                rect.top() + BORDER_WIDTH / 2.0,
                 Stroke::new(BORDER_WIDTH, appearance.sections.separator),
             );
         },
@@ -2284,6 +2286,7 @@ fn section_heading(
     ui.label(
         RichText::new(message(locale, key, &[]))
             .size(TEXT_SIZE)
+            .line_height(Some(LINE_HEIGHT))
             .family(crate::font_families::medium(ui))
             .color(appearance.muted),
     );

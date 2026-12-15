@@ -396,7 +396,7 @@ pub(crate) fn labeled_text(
     draft.sync(stored.clone());
     ui.push_id(label_key, |ui| {
         let width = ui.available_width();
-        ui.horizontal(|ui| {
+        input_row(ui, width, |ui| {
             left_label(
                 ui,
                 (width - TEXT_WIDTH - CONTROL_GAP).max(0.0),
@@ -404,20 +404,19 @@ pub(crate) fn labeled_text(
                 locale,
                 appearance,
             );
-            let response = ui.add_sized(
-                [TEXT_WIDTH, LINE_HEIGHT],
+            let response = panel_input(
+                ui,
+                TEXT_WIDTH,
                 egui::TextEdit::singleline(&mut draft.text)
                     .id_salt((label_key, &stored))
                     .return_key(None)
-                    .font(FontId::proportional(TEXT_SIZE))
-                    .hint_text(placeholder)
-                    .margin(egui::Margin::symmetric(INPUT_PADDING_X, INPUT_PADDING_Y)),
+                    .hint_text(placeholder),
+                appearance,
             );
             #[cfg(any(test, feature = "inspection"))]
             _output.traces.push(Trace::capture(label_key, &response));
             response
         })
-        .inner
     })
     .inner
 }
