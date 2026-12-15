@@ -137,15 +137,50 @@ fn paint_until(
     phase: &str,
     ready: impl Fn(&NativeApplication, &egui::FullOutput) -> bool,
 ) -> egui::FullOutput {
+    paint_until_described(application, context, phase, ready, |_| String::new())
+}
+
+fn paint_until_described(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    phase: &str,
+    ready: impl Fn(&NativeApplication, &egui::FullOutput) -> bool,
+    describe: impl Fn(&NativeApplication) -> String,
+) -> egui::FullOutput {
     let deadline = Instant::now() + DEADLINE;
+    let mut frames = 0usize;
     loop {
         let output = step(application, context, Vec::new());
+        frames += 1;
         if ready(application, &output) {
             return output;
         }
-        assert!(Instant::now() < deadline, "phase={phase}");
+        assert!(
+            Instant::now() < deadline,
+            "phase={phase}; frames={frames}; {}",
+            describe(application)
+        );
         std::thread::yield_now();
     }
+}
+
+fn input_blockers(application: &NativeApplication) -> String {
+    format!(
+        "closing={} usage_detail={} entry_delete={} deleting={} workspace_busy={} shutting_down={} tab_close={} missing_draft={} untitled={} disk_choice={}",
+        application.closing.is_some(),
+        application.shell_state.system_usage.detail_open,
+        application
+            .explorer_search_state
+            .pending_entry_delete
+            .is_some(),
+        application.explorer_search_state.deleting_entry,
+        application.workspace_busy(),
+        application.services.state.is_shutting_down(),
+        application.editor_state.pending_tab_close.is_some(),
+        application.editor_state.saving_missing_draft.is_some(),
+        application.editor_state.saving_untitled.is_some(),
+        application.editor_state.pending_disk_choice.is_some(),
+    )
 }
 
 /// Paints until the shell snapshot shows the session's slot tree and `project`'s layout revision,
@@ -191,17 +226,33 @@ fn primary(position: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
 fn drag_by(
     application: &mut NativeApplication,
     context: &egui::Context,
+    divider: egui::Id,
     from: egui::Pos2,
     distance: egui::Vec2,
-) {
-    step(application, context, vec![egui::Event::PointerMoved(from)]);
-    step(application, context, primary(from, true));
-    step(
-        application,
-        context,
+) -> Vec<String> {
+    [
+        vec![egui::Event::PointerMoved(from)],
+        primary(from, true),
         vec![egui::Event::PointerMoved(from + distance)],
-    );
-    step(application, context, primary(from + distance, false));
+        primary(from + distance, false),
+    ]
+    .into_iter()
+    .map(|events| {
+        let output = step(application, context, events);
+        let divider = context.read_response(divider);
+        format!(
+            "(dragged_id={:?} divider_rect={:?} hovered={:?} dragged={:?} drag_stopped={:?} blockers=[{}] toasts={} passes={})",
+            context.dragged_id(),
+            divider.as_ref().map(|response| response.rect),
+            divider.as_ref().map(egui::Response::hovered),
+            divider.as_ref().map(egui::Response::dragged),
+            divider.as_ref().map(egui::Response::drag_stopped),
+            input_blockers(application),
+            application.toasts.inspection().len(),
+            output.platform_output.num_completed_passes,
+        )
+    })
+    .collect()
 }
 
 fn slot_sizes(application: &NativeApplication) -> Vec<f32> {
@@ -263,22 +314,55 @@ fn 실제_app_슬롯과_pane_분할선_끌기는_runtime_크기에_저장되고_
 
     settle(application, &context, &projects[0]);
     let start = context.read_response(slot_divider).unwrap().rect.center();
-    drag_by(application, &context, start, egui::vec2(DRAG_DISTANCE, 0.0));
-    paint_until(
+    let trace = drag_by(
+        application,
+        &context,
+        slot_divider,
+        start,
+        egui::vec2(DRAG_DISTANCE, 0.0),
+    );
+    paint_until_described(
         application,
         &context,
         "slot sizes saved",
         |application, _| is_widened(&slot_sizes(application)),
+        |application| {
+            format!(
+                "start={start:?}; slot_sizes={:?}; drag={trace:?}; error_toasts={:?}",
+                slot_sizes(application),
+                error_toasts(application)
+            )
+        },
     );
 
     settle(application, &context, &projects[0]);
     let start = context.read_response(pane_divider).unwrap().rect.center();
-    drag_by(application, &context, start, egui::vec2(DRAG_DISTANCE, 0.0));
-    paint_until(
+    let trace = drag_by(
+        application,
+        &context,
+        pane_divider,
+        start,
+        egui::vec2(DRAG_DISTANCE, 0.0),
+    );
+    paint_until_described(
         application,
         &context,
         "pane sizes saved",
         |application, _| is_widened(&pane_sizes(application, &projects[0])),
+        |application| {
+            format!(
+                "start={start:?}; pane_sizes={:?}; snapshot_revision={:?}; runtime_revision={:?}; drag={trace:?}; error_toasts={:?}",
+                pane_sizes(application, &projects[0]),
+                application
+                    .controller
+                    .snapshot()
+                    .layouts
+                    .get(&projects[0])
+                    .map(|layout| layout.revision),
+                application.services.state.layouts.read()[&projects[0]].revision,
+                error_toasts(application)
+            )
+        },
     );
     assert!(is_widened(&slot_sizes(application)));
 
@@ -421,6 +505,7 @@ fn 실제_app_탐색기_분리선을_끌거나_enter와_더블클릭으로_접�
     drag_by(
         application,
         &context,
+        separator,
         start,
         egui::vec2(-EXPLORER_DEFAULT_WIDTH, 0.0),
     );
@@ -434,6 +519,7 @@ fn 실제_app_탐색기_분리선을_끌거나_enter와_더블클릭으로_접�
     drag_by(
         application,
         &context,
+        separator,
         start,
         egui::vec2(EXPLORER_MIN_WIDTH, 0.0),
     );

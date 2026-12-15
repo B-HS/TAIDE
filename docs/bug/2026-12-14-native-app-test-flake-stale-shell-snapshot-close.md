@@ -43,3 +43,4 @@
 
 - 스냅샷 작업 task가 멈추면(소유자 종료) 닫힘 정리가 계속 미뤄집니다. 이때 앱은 종료 중이므로 영향이 없다고 보고 따로 처리하지 않았습니다.
 - 같은 모양의 경합(입력 경로가 스냅샷보다 먼저 상태를 지우고, 그 프레임이 낡은 스냅샷으로 다시 만드는 것)이 다른 domain에 있는지는 전수 조사하지 않았습니다. QA 문서 테스트 부채에 적었습니다.
+- 갱신(2026-12-14, fix-desktop-4 exit): 미룬 정리가 종료 대기(`closing`) 중의 `consume_provider_events`에서 버려지고, 종료가 실패하면 닫힌 프로젝트 문서가 남는 경로를 재현해 고쳤습니다(`docs/bug/2026-12-14-native-project-close-lost-during-pending-exit.md`). 재현 검사의 전제 단언(스냅샷이 아직 프로젝트를 보여 줌)은 mutation guard를 잡기 전에 무관한 이벤트가 스냅샷을 새로 읽게 하면 반대로 실패했으므로, shell 작업자를 `set_before_mutation` 문에 붙잡는 방식으로 바꿨습니다. QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-exit.md` 3절.

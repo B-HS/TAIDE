@@ -130,7 +130,6 @@ impl Fixture {
             project: self.project.clone(),
             pane: destination(layout, &self.project, &self.scope, &path).unwrap(),
             focused: focused.clone(),
-            revision: layout.revision,
             scope: self.scope.clone(),
             path,
             line: 2,
@@ -154,6 +153,19 @@ async fn workspace_host는_현재창의_기존_고정탭과_preview_및_utf16_re
         let before = f.services.state.layouts.read()[&f.project].clone();
         let request = f.request(f.target.clone());
         assert_eq!(request.pane, f.other);
+        {
+            let mut layouts = f.services.state.layouts.write();
+            let layout = layouts.get_mut(&f.project).unwrap();
+            let revision = layout.revision;
+            let (root, focused) =
+                crate::symbol_sidebar::window_tree(&f.project, layout, &f.scope).unwrap();
+            let current = taide_native_ui::snapshot::active_tab(root, focused)
+                .unwrap()
+                .id
+                .clone();
+            taide_layout::service::activate_tab(layout, &current).unwrap();
+            assert!(layout.revision > revision);
+        }
         let opened = open(&f.services, request).await.unwrap();
         assert_eq!(opened.tab, f.target_tab);
         assert_eq!((opened.line, opened.column), (2.0, 5.0));
@@ -196,16 +208,15 @@ async fn workspace_host는_현재창의_기존_고정탭과_preview_및_utf16_re
             &preview,
             &f.services.state.layouts.read()
         ));
-        f.services
-            .state
-            .layouts
-            .write()
-            .get_mut(&f.project)
-            .unwrap()
-            .revision += 1;
+        let mut layouts = f.services.state.layouts.read().clone();
+        let layout = layouts.get_mut(&f.project).unwrap();
+        taide_layout::service::activate_tab(layout, &preview.tab).unwrap();
+        assert_ne!(layout, &preview.layout);
+        assert!(crate::editor_problems::reply_is_current(&preview, &layouts));
+        let layout = layouts.get_mut(&f.project).unwrap();
+        taide_layout::service::close_tab(layout, &preview.tab).unwrap();
         assert!(!crate::editor_problems::reply_is_current(
-            &preview,
-            &f.services.state.layouts.read()
+            &preview, &layouts
         ));
         tokio::time::timeout(DEADLINE, f.services.tasks.shutdown())
             .await
@@ -214,7 +225,8 @@ async fn workspace_host는_현재창의_기존_고정탭과_preview_및_utf16_re
 }
 
 #[tokio::test]
-async fn workspace_host는_잠금대기후_바뀐_pane_세대_프로젝트_창_슬롯과_경계밖_파일을_거절한다() {
+async fn workspace_host는_잠금대기후_닫힌_대상_pane_바뀐_포커스_프로젝트_창_슬롯과_경계밖_파일을_거절한다()
+ {
     for change in 0..STALE_CASES {
         let f = Fixture::new(change == 2);
         let request = f.request(f.target.clone());
@@ -226,13 +238,11 @@ async fn workspace_host는_잠금대기후_바뀐_pane_세대_프로젝트_창_�
         ));
         match change {
             0 => {
-                f.services
-                    .state
-                    .layouts
-                    .write()
-                    .get_mut(&f.project)
+                let mut layouts = f.services.state.layouts.write();
+                let layout = layouts.get_mut(&f.project).unwrap();
+                layout.root = taide_layout::service::find_leaf(&layout.root, &f.focused)
                     .unwrap()
-                    .revision += 1
+                    .clone();
             }
             1 => {
                 f.services

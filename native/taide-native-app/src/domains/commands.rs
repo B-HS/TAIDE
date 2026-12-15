@@ -855,7 +855,6 @@ impl NativeApplication {
                                 project: project.clone(),
                                 pane,
                                 focused: focused.clone(),
-                                revision: layout.revision,
                                 scope: self.shell.scope.clone(),
                                 path: symbol.path,
                                 line: symbol.line,

@@ -35,6 +35,8 @@ const MISSING_REV: &str = "0123456789abcdef0123456789abcdef01234567";
 const CARET_INSET: f32 = 1.0;
 const SAME_RECT: f32 = 1.0;
 const TEXT_XS: f32 = 12.0;
+const IDE_CONNECTION_TASK: &str = "native-ide-connection";
+const EXIT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn real(path: &std::path::Path) -> String {
     path.parent()
@@ -116,8 +118,19 @@ fn commit_kind(path: &str, rev: &str, parent: Option<&str>) -> TabKind {
     }
 }
 
+struct IdeCall {
+    task: tokio::task::JoinHandle<()>,
+    answer: tokio::sync::oneshot::Receiver<Value>,
+}
+
+impl IdeCall {
+    fn is_finished(&self) -> bool {
+        self.task.is_finished()
+    }
+}
+
 /// Runs the IDE `openDiff` tool the way an agent does, answering with its outcome text.
-fn open_diff(application: &NativeApplication, path: &str) -> tokio::task::JoinHandle<Value> {
+fn open_diff(application: &NativeApplication, path: &str) -> IdeCall {
     ide_tool(
         application,
         "openDiff",
@@ -125,60 +138,68 @@ fn open_diff(application: &NativeApplication, path: &str) -> tokio::task::JoinHa
     )
 }
 
-fn ide_tool(
-    application: &NativeApplication,
-    name: &'static str,
-    arguments: Value,
-) -> tokio::task::JoinHandle<Value> {
+fn ide_tool(application: &NativeApplication, name: &'static str, arguments: Value) -> IdeCall {
     let services = application.services.clone();
-    application.runtime.spawn(async move {
-        let actions = crate::ide_tools::LayoutActions {
-            view_states: Arc::default(),
-            wait_markers: Arc::default(),
-            open_file_tab: |services, project, path, title, preview| {
-                Box::pin(async move {
-                    layout_actions::layout_open_tab(
-                        services.events.as_ref(),
-                        &services.state,
-                        project,
-                        TabKind::File { path },
-                        title,
-                        None,
-                        preview,
-                    )
-                    .await
-                    .map(|_| ())
-                })
-            },
-            close_tab: Arc::new(|services, tab| {
-                Box::pin(async move {
-                    layout_actions::close_tab_and_finish(
-                        services.events.as_ref(),
-                        &services.state,
-                        &tab,
-                        |tab| services.ide.reconcile_closed_tab(tab),
-                    )
-                    .await
-                    .map(|(_, closed, _)| closed.tab)
-                })
-            }),
-        };
-        match crate::ide_tools::dispatch(services, &actions, name, &arguments).await {
-            Ok(value) => value,
-            Err(error) => panic!("{}", error.message),
-        }
-    })
+    let (sender, answer) = tokio::sync::oneshot::channel();
+    let task = application
+        .services
+        .tasks
+        .spawn_transient_handle(IDE_CONNECTION_TASK, async move {
+            let actions = crate::ide_tools::LayoutActions {
+                view_states: Arc::default(),
+                wait_markers: Arc::default(),
+                open_file_tab: |services, project, path, title, preview| {
+                    Box::pin(async move {
+                        layout_actions::layout_open_tab(
+                            services.events.as_ref(),
+                            &services.state,
+                            project,
+                            TabKind::File { path },
+                            title,
+                            None,
+                            preview,
+                        )
+                        .await
+                        .map(|_| ())
+                    })
+                },
+                close_tab: Arc::new(|services, tab| {
+                    Box::pin(async move {
+                        layout_actions::close_tab_and_finish(
+                            services.events.as_ref(),
+                            &services.state,
+                            &tab,
+                            |tab| services.ide.reconcile_closed_tab(tab),
+                        )
+                        .await
+                        .map(|(_, closed, _)| closed.tab)
+                    })
+                }),
+            };
+            let value = match crate::ide_tools::dispatch(services, &actions, name, &arguments).await
+            {
+                Ok(value) => value,
+                Err(error) => panic!("{}", error.message),
+            };
+            sender.send(value).ok();
+        });
+    IdeCall {
+        task: task.unwrap(),
+        answer,
+    }
 }
 
 fn answered(
     application: &mut NativeApplication,
     context: &egui::Context,
-    pending: tokio::task::JoinHandle<Value>,
+    pending: IdeCall,
 ) -> Value {
     until(application, context, "ide answer", |_, _| {
         pending.is_finished()
     });
-    application.runtime.block_on(pending).unwrap()
+    let IdeCall { task, mut answer } = pending;
+    application.runtime.block_on(task).unwrap();
+    answer.try_recv().unwrap()
 }
 
 fn claude_tab(application: &NativeApplication, project: &ProjectId) -> Option<Tab> {
@@ -438,9 +459,16 @@ fn 실제_app_claude_diff_revert_block은_수정_쪽_hunk를_원본으로_되돌
             }))
             .unwrap()
     };
+    let double_click_delay =
+        context.options(|options| options.input_options.max_double_click_delay);
     let revert = |application: &mut NativeApplication| {
-        let output = until(application, &context, "hunk", |application, output| {
+        until(application, &context, "hunk", |application, output| {
             application.git_state.claude.hunks(&tab.id) == hunk && has_text(output, "GAMMA")
+        });
+        let output = until(application, &context, "double click window", |_, output| {
+            has_text(output, "GAMMA")
+                && f64::from(context.input(|input| input.pointer.time_since_last_click()))
+                    >= double_click_delay
         });
         click(application, &context, rightmost(&output, "GAMMA"));
         let output = until(application, &context, "cursor hunk button", |_, output| {
@@ -487,6 +515,50 @@ fn 실제_app_claude_diff_revert_block은_수정_쪽_hunk를_원본으로_되돌
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
         reverted
     );
+}
+
+#[test]
+fn 실제_app_종료는_답하지_않은_claude_diff_도구_요청을_취소하고_끝난다() {
+    let mut workspace = Workspace::new("claude-pending-exit", &["alpha"]);
+    let root = workspace.roots[0].clone();
+    std::fs::write(root.join("a.txt"), DISK).unwrap();
+    let context = launch_git(&mut workspace);
+    let project = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let path = real(&root.join("a.txt"));
+    let pending = open_diff(application, &path);
+    until(
+        application,
+        &context,
+        "claude diff tab",
+        |application, _| claude_tab(application, &project).is_some(),
+    );
+    assert!(!pending.is_finished());
+    let services = application.services.clone();
+    let (exited, exit_signal) = std::sync::mpsc::channel::<()>();
+    let watchdog = std::thread::spawn(move || {
+        let is_stuck = exit_signal.recv_timeout(EXIT_DEADLINE).is_err();
+        if is_stuck {
+            services
+                .ide
+                .resolve_pending_for_missing_projects(&std::collections::HashSet::new());
+        }
+        is_stuck
+    });
+    eframe::App::on_exit(application);
+    exited.send(()).ok();
+    assert!(
+        !watchdog.join().unwrap(),
+        "앱 종료는 답하지 않은 IDE diff 요청을 기다리지 않습니다"
+    );
+    assert!(
+        application
+            .runtime
+            .block_on(pending.task)
+            .unwrap_err()
+            .is_cancelled()
+    );
+    drop(workspace.fixture.application.take());
 }
 
 #[test]

@@ -44,3 +44,4 @@ Shift+F4 반복에서 `set_before_mutation`을 검사가 쥔 문으로 바꾸고
 ## 남은 위험
 
 - 제품 경쟁(사용자 결정 필요): 정의·참조 이동과 같은 "열고 이동" 응답은 그 사이 무관한 layout 변경(탭 활성화, view state 캡처, dirty 표시 등)이 하나라도 끼면 열기를 실패시키거나 응답을 조용히 버립니다. 응답을 버린 경우 layout은 이미 바뀌어(대상 탭 열림·포커스) 이동과 peek 이전만 빠진 반쪽 상태가 됩니다. 사용자는 느린 기기에서 탭을 누르자마자 F4·F12를 누를 때 겪을 수 있습니다. 같은 판정을 문서 링크·breadcrumb 응답(`application.rs` `apply_current_file_link_reply`의 `reply_is_current`), 문서 위치 응답(`document_reply_is_current`), 요청 revision 비교(`workspace-symbol-host.rs`, `symbol-location-host.rs`)가 함께 쓰므로 기준을 바꾸는 것은 이 묶음 범위를 넘는 설계 결정입니다.
+- 갱신(2026-12-14, fix-desktop-4 navigation): 위 제품 경쟁은 원본 기준으로 고쳤습니다(요청 revision 비교 삭제, 응답은 연 탭 존재만 판정). `docs/bug/2026-12-14-native-open-and-go-reply-race.md`, QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-navigation.md`.

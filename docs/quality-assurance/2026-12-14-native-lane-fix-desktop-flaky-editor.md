@@ -84,6 +84,7 @@
 ### 5.1 진단 실행(16-thread, 진단 출력 포함, emmet·AI 인라인은 수정 뒤, 아웃라인은 수정 전)
 
 저우선순위 `--test-threads=16`(E-core 한정이라 CI보다 훨씬 무거움)에서 대상 세 검사는 모두 통과했고(아웃라인 실패는 이 실행에서 재현되지 않아 3.2절의 지연 주입으로 확인) 다음 검사가 실패했습니다: `editor_boundary_tests::실제_app은_팔레트_그리기_panic을…`, `typescript_tests` 12개, `file_loading_tests::실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트_종료를_따른다`, `markdown_tests::실제_markdown_두_뷰는…`. 앞 묶음 5절의 부하 실행 1 목록과 거의 같고, `file_loading_tests` 하나가 새로 보였습니다. 실행 끝의 실패 메시지는 아래 매달림 때문에 출력되기 전에 실행을 멈춰 남지 않았습니다.
+- 갱신(2026-12-14, fix-desktop-4 overload): `file_loading_tests::실제_거절_캐시는_…`는 실제 파일 감시자 이벤트(쓰기 debounce 300 ms 뒤 `FsChanged`, 시작 복원의 `FsRescanRequired`)가 거절 캐시를 정상 무효화한 검사 결함이었고 고쳤습니다. 단, 시작 복원이 잠금을 놓은 뒤 rescan을 publish하는 이론상 경합이 남아 판정은 partial입니다(리뷰 반영, 같은 QA 10절). 팔레트 panic·markdown·`typescript_tests`는 같은 QA에 판정이 있습니다. QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-overload.md`.
 
 ### 5.2 `claude_history_tests::실제_app_claude_diff_revert_block은…` 종료 매달림(미해결)
 
@@ -91,10 +92,12 @@
 - 확인한 것: 검사 본문은 끝까지 지났고(490행 `}`에서 `Workspace` drop), `project_rail_tests::Fixture::drop` → `on_exit` → `exit_application` → `shutdown` → `drain_services` → `ExitDrain::wait_for_owned_resources` → `TaskSupervisor::shutdown`(task_supervisor.rs 204~207행, 추적 handle이나 operation lease가 남으면 끝없이 polling)에서 멈춰 있었습니다. tokio 작업자는 모두 park 상태였고 blocking pool 스레드는 없었습니다. 그러므로 남은 것은 끝나지 않는 async handle이 아니라 어딘가에 붙잡힌 operation lease(예: 소비되지 않은 `PreparedDocument`)일 가능성이 큽니다.
 - 배제: host 응답 채널의 응답은 `HostBridge::disconnect`가 receiver를 버릴 때 함께 버려집니다(tokio mpsc Rx drop은 남은 값을 비움).
 - 다음에 볼 곳: 종료 시점에 `TaskSupervisor`의 `operations` 이름 목록을 찍는 임시 출력, IDE diff 수락 직후 시작되는 관찰·mirror 작업의 lease 보관 위치. 제품의 앱 종료에도 같은 매달림이 있을 수 있으므로 우선순위가 높습니다. 이 묶음 대상이 아니고 시간 안에 원인을 찾지 못해 unresolved로 넘깁니다.
+- 갱신(2026-12-14, fix-desktop-4 exit): 남은 lease는 `native-ide-tool`이었습니다. 검사 본문이 diff에 답하기 전에 실패하면, 감독자 밖에서 돌던 검사 helper의 `openDiff`가 600초를 기다려 종료가 끝나지 않았습니다(검사 결함, 제품 종료는 기다리지 않음). helper를 감독자 task로 바꿔 고쳤습니다. 이 실행에서 매달림 뒤에 숨은 원래 실패 메시지는 남지 않았고, 같은 흐름의 과부하 재현(임시 진단)에서는 `phase=reverted` 대기 초과가 드러나 다음 묶음으로 넘겼습니다. QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-exit.md` 2절, `docs/bug/2026-12-14-native-app-test-flake-claude-exit-hang.md`.
 
 ### 5.3 F4 이동 응답의 제품 경쟁 창(사용자 결정)
 
 2.3절의 첫 원인은 검사 결함이지만 같은 창이 제품에도 있습니다. 탭을 누르자마자(활성화 변이가 끝나기 전) F4·F12를 누르면, 열기가 `native location source pane changed`로 실패하거나 응답을 조용히 버립니다. 응답을 버리면 layout은 이미 바뀌어 대상 탭이 열리고 포커스되지만 이동과 peek 이전이 빠집니다. 같은 판정을 문서 링크·breadcrumb·문서 위치·workspace symbol 응답이 함께 쓰므로 기준 변경은 설계 결정입니다(needsUserDecision).
+- 갱신(2026-12-14, fix-desktop-4 navigation): 메인 채택 결정(원본 기준)으로 고쳤습니다. 요청 때 revision 비교를 지우고 원본 pane·탭만 확인하며, 응답 판정은 `editor-problems.rs` `destination_is_current` 한 곳에서 연 탭이 아직 있는지만 봅니다. 실제 App 순서 주입 검사 7개(`application-open-and-go-tests.rs`)가 고치기 전 5개 실패·고친 뒤 7개 통과, 단독 30회 0 실패입니다. 그 뒤 16-thread에서 이 검사들이 잠금 대기로 실패하던 검사 결함(프레임을 멈춘 동안 파일 관찰 응답이 잠금을 쥠)을 결정적으로 재현해 고쳤습니다(리뷰 반영, 같은 QA 11절). QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-navigation.md`, 버그 `docs/bug/2026-12-14-native-open-and-go-reply-race.md`.
 
 ## 6. 같은 패턴 검사
 
@@ -114,7 +117,7 @@
 
 ## 8. 사용자 실기 항목
 
-- 느린 기기(또는 무거운 작업 중)에서 다른 파일을 참조하는 참조 peek을 연 상태로 탭을 누르자마자 F4: 다음 참조 파일로 이동하고 peek이 따라와야 합니다. 지금은 드물게 이동이 빠지거나 오류 toast가 뜰 수 있습니다(5.3절, 사용자 결정 대기).
+- 느린 기기(또는 무거운 작업 중)에서 다른 파일을 참조하는 참조 peek을 연 상태로 탭을 누르자마자 F4: 다음 참조 파일로 이동하고 peek이 따라와야 합니다. 지금은 드물게 이동이 빠지거나 오류 toast가 뜰 수 있습니다(5.3절, 사용자 결정 대기). 갱신(2026-12-14, fix-desktop-4 navigation): 고쳤으므로 이 항목은 `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-navigation.md` 9절에서 확인합니다.
 
 ## 9. 테스트 부채
 

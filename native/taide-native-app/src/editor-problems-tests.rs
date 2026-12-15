@@ -393,7 +393,7 @@ fn 문제_응답의_대상탭이_이미_닫힌_layout이면_뷰를_열지_않는
 }
 
 #[test]
-fn 문제_응답은_현재_layout과_같을_때만_적용하고_보조창의_입력원을_확인한다() {
+fn 문제_응답은_연_탭이_현재_layout에_남아_있을_때만_적용하고_보조창의_입력원을_확인한다() {
     use taide_model::layout::{AuxWindowLayout, PaneNode};
     let mut fixture = Fixture::new(false);
     let source = fixture.source;
@@ -404,7 +404,12 @@ fn 문제_응답은_현재_layout과_같을_때만_적용하고_보조창의_입
     let opened = fixture.opened(&request);
     let mut layouts = HashMap::from([(opened.project.clone(), opened.layout.clone())]);
     assert!(document_reply_is_current(&opened, &layouts));
-    layouts.get_mut(&opened.project).unwrap().revision += 1;
+    let layout = layouts.get_mut(&opened.project).unwrap();
+    taide_layout::service::activate_tab(layout, &opened.tab).unwrap();
+    assert_ne!(layout, &opened.layout);
+    assert!(document_reply_is_current(&opened, &layouts));
+    let layout = layouts.get_mut(&opened.project).unwrap();
+    taide_layout::service::close_tab(layout, &opened.tab).unwrap();
     assert!(!document_reply_is_current(&opened, &layouts));
     layouts.clear();
     assert!(!document_reply_is_current(&opened, &layouts));

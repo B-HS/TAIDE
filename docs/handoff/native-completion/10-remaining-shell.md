@@ -816,6 +816,8 @@ Git 영역 코드(`diff-view.rs`, `domains/git.rs`)입니다. 구현 정본은 `
 
 - Git 병합 완료.
 
+갱신(2026-12-14): `consume_provider_events`(`APP/domains/shell.rs`)는 종료 대기(`closing`) 중에도 `ProjectClosed`를 버리지 않고 inbox에 다시 남겨, 종료가 실패하면 닫힌 프로젝트 정리를 이어갑니다. `application-ipc-sync-tests.rs`(지금 7건)에 종료 대기 중 닫힘 검사가 더해졌고, 스냅샷 지연 검사는 mutation guard 대신 shell 작업자를 `set_before_mutation` 문에 붙잡아 전제를 고정합니다. QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-exit.md`.
+
 ---
 
 ## 4. 이 영역에서 반복된 함정과 주의

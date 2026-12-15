@@ -83,6 +83,7 @@
     - layouts 덮어쓰기: `state.layouts`를 쓰는 앱 경로(`tabs.rs`, `terminal_tabs.rs`, `editor-view-state.rs`, `untitled.rs`, `missing_draft.rs` 등)는 모두 mutation guard 안에서 읽고 씁니다.
     - `flush_dirty` 실패로 그 프레임 intent 버림(`application.rs` 2198~2206행): 이 검사는 문서를 편집하지 않아 `pending_dirty`가 비어 있습니다.
 - 남은 후보와 다음에 볼 곳: (1) 끌기 중 한 프레임이라도 `is_enabled`가 false면 `response.dragged()`가 꺼져 `live`가 넓어지지 않은 채 커밋됩니다(`application.rs` 1725~1734행의 조건 중 비동기로 바뀌는 것). (2) CI 러너의 "동작 줄이기"가 켜져 있으면 toast가 있는 프레임이 2 pass가 됩니다(`docs/bug/2026-12-13-native-ci-popup-and-paint-assertions.md`). (3) 문서 적재가 끌기 프레임과 겹칠 때 분할선 hit 영역(`RESIZE_HIT_SIZE`)과 편집기 위젯의 hit 순서. 다음 단계는 CI와 같은 3코어 VM에서 press·move·release 프레임마다 `dragged_id`, `is_enabled`, pass 수를 남기는 임시 출력입니다.
+- 갱신(2026-12-14, fix-desktop-4 overload): 후보 주입 다섯 가운데 "이동 프레임 동안 `is_enabled` 거짓"만 같은 실패(`[50.0, 50.0]`)를 냈고, 2 pass 프레임(누름·이동·놓음)과 toast는 재현되지 않았습니다. 이 검사 경로에서 차단 조건이 켜질 곳은 찾지 못해 deferred로 두고, 실패 메시지에 프레임별 끌기 상태·차단 조건·pass 수를 넣었습니다. QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-overload.md` 5절.
 
 ## 5. 다른 검사의 실패(이 묶음 밖)
 
@@ -98,6 +99,8 @@
 | `claude_history_tests::실제_app_claude_diff_revert_block은…` | `phase=cursor hunk button` | 미확인 |
 
 다음 묶음 대상 세 검사(`startup_tests` 아웃라인, `emmet_tests` 기존후보, `native_ai_inline은_선택후보만…`)도 부하 실행 1과 최종 실행 1에서 실패했습니다. 다음 묶음에서 다룹니다.
+
+갱신(2026-12-14, fix-desktop-4 overload): 위 표의 minimap(TextMate 줄당 시간 제한, 원본과 같음, 결정 필요), 팔레트 panic(toast 수명, 고침), markdown(검사 도우미 대기, 고침), claude revert(같은 자리 두 번 누름, `phase=cursor hunk button`을 고침. exit 묶음의 `phase=reverted`는 다른 단계라 남음), `typescript_tests`(내장 TS 서비스가 과부하에서 약 20배 느림, 결정 필요)의 원인을 확인했습니다. QA `docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-overload.md`.
 
 ### 5.1 최종 실행 2
 

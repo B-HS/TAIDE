@@ -180,7 +180,6 @@ impl Fixture {
             layout.focused_pane = pane.clone();
             WindowScope::Main
         };
-        let revision = layout.revision;
         state.layouts.write().insert(project.clone(), layout);
         let mut store = EditorStore::new(EditorLimits {
             max_documents: 2,
@@ -246,7 +245,6 @@ impl Fixture {
             },
             side: false,
             keep_peek: false,
-            revision,
             scope,
             viewport: eframe::egui::ViewportId::ROOT,
         };
@@ -471,13 +469,12 @@ async fn peek_위치_host는_소유_닫힘과_늦은_레이아웃의_파일_열�
                 assert!(f.request.is_cancelled());
                 assert!(!f.locations.is_current_open(&f.request));
             } else {
-                f.services
-                    .state
-                    .layouts
-                    .write()
-                    .get_mut(&f.request.source.project)
-                    .unwrap()
-                    .revision += 1;
+                let mut layouts = f.services.state.layouts.write();
+                let layout = layouts.get_mut(&f.request.source.project).unwrap();
+                match layout.auxiliary_windows.first_mut() {
+                    Some(window) if auxiliary => window.focused_pane = PaneId::new(),
+                    _ => layout.focused_pane = PaneId::new(),
+                }
             }
             let before = f.services.state.layouts.read().clone();
             assert!(open(&f.services, &f.request).await.is_err());
@@ -488,6 +485,35 @@ async fn peek_위치_host는_소유_닫힘과_늦은_레이아웃의_파일_열�
             assert!(f.store.views().get(f.request.source.owner).is_some());
             f.services.tasks.shutdown().await;
         }
+    }
+}
+
+#[tokio::test]
+async fn 위치_host와_응답_판정은_원본_pane과_탭이_그대로면_무관한_레이아웃_변경을_넘기고_연_탭이_닫히면_버린다()
+ {
+    for auxiliary in [false, true] {
+        let f = Fixture::new(auxiliary);
+        let project = f.request.source.project.clone();
+        {
+            let mut layouts = f.services.state.layouts.write();
+            let layout = layouts.get_mut(&project).unwrap();
+            let before = layout.revision;
+            taide_layout::service::activate_tab(layout, &f.request.source.owner_key.tab).unwrap();
+            assert!(layout.revision > before);
+        }
+        let opened = open(&f.services, &f.request).await.unwrap();
+        assert_eq!(opened.pane, f.request.source.owner_key.pane);
+        let mut layouts = f.services.state.layouts.read().clone();
+        let layout = layouts.get_mut(&project).unwrap();
+        taide_layout::service::activate_tab(layout, &opened.tab).unwrap();
+        assert_ne!(layout, &opened.layout);
+        assert!(crate::editor_problems::reply_is_current(&opened, &layouts));
+        let layout = layouts.get_mut(&project).unwrap();
+        taide_layout::service::close_tab(layout, &opened.tab).unwrap();
+        assert!(!crate::editor_problems::reply_is_current(&opened, &layouts));
+        layouts.clear();
+        assert!(!crate::editor_problems::reply_is_current(&opened, &layouts));
+        f.services.tasks.shutdown().await;
     }
 }
 
@@ -559,7 +585,7 @@ async fn 위치_host는_취소_프로젝트_닫힘_탭_교체_레이아웃_변�
                     .write()
                     .get_mut(&f.request.source.project)
                     .unwrap()
-                    .revision += 1
+                    .focused_pane = PaneId::new()
             }
             _ => {
                 let outside = f.directory.join("outside.rs");

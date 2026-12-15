@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use taide_model::ids::{PaneId, ProjectId, TabId};
-use taide_model::layout::{ProjectLayout, TabKind};
+use taide_model::layout::{ProjectLayout, Tab, TabKind};
 use taide_native_editor::diagnostics::MarkerSet;
 use taide_native_editor::document::{DocumentId, DocumentKey, EditorError};
 use taide_native_editor::problem_navigation::{Command, Coordinate, Navigation};
@@ -120,19 +120,41 @@ fn pane_is_focused(layout: &ProjectLayout, pane: &taide_model::ids::PaneId) -> b
     })
 }
 
-fn destination_is_active(opened: &Opened) -> bool {
-    pane_is_focused(&opened.layout, &opened.pane)
-        && taide_layout::service::all_roots(&opened.layout).any(|root| {
-            taide_native_ui::snapshot::active_tab(root, &opened.pane).is_some_and(|tab| {
-                tab.id == opened.tab
-                    && match (&tab.kind, &opened.key) {
-                        (TabKind::File { path }, DocumentKey::File(key)) => {
-                            std::path::Path::new(path) == key
-                        }
-                        (TabKind::Untitled { .. }, DocumentKey::Untitled(key)) => &tab.id == key,
-                        _ => false,
-                    }
-            })
+fn holds_document(tab: &Tab, id: &TabId, key: &DocumentKey) -> bool {
+    tab.id == *id
+        && match (&tab.kind, key) {
+            (TabKind::File { path }, DocumentKey::File(key)) => std::path::Path::new(path) == key,
+            (TabKind::Untitled { .. }, DocumentKey::Untitled(key)) => &tab.id == key,
+            _ => false,
+        }
+}
+
+fn destination_is_active(
+    layout: &ProjectLayout,
+    pane: &PaneId,
+    tab: &TabId,
+    key: &DocumentKey,
+) -> bool {
+    pane_is_focused(layout, pane)
+        && taide_layout::service::all_roots(layout).any(|root| {
+            taide_native_ui::snapshot::active_tab(root, pane)
+                .is_some_and(|active| holds_document(active, tab, key))
+        })
+}
+
+fn destination_is_current(
+    project: &ProjectId,
+    pane: &PaneId,
+    tab: &TabId,
+    key: &DocumentKey,
+    opened: &ProjectLayout,
+    layouts: &HashMap<ProjectId, ProjectLayout>,
+) -> bool {
+    destination_is_active(opened, pane, tab, key)
+        && layouts.get(project).is_some_and(|layout| {
+            taide_layout::service::all_roots(layout)
+                .flat_map(crate::tabs::tabs_in)
+                .any(|candidate| holds_document(candidate, tab, key))
         })
 }
 
@@ -140,26 +162,28 @@ pub(crate) fn reply_is_current(
     opened: &crate::terminal_tabs::OpenedFileLink,
     layouts: &HashMap<ProjectId, ProjectLayout>,
 ) -> bool {
-    pane_is_focused(&opened.layout, &opened.pane)
-        && taide_layout::service::all_roots(&opened.layout).any(|root| {
-            taide_native_ui::snapshot::active_tab(root, &opened.pane).is_some_and(|tab| {
-                tab.id == opened.tab
-                    && matches!(&tab.kind, TabKind::File { path } if path == &opened.path)
-            })
-        })
-        && layouts
-            .get(&opened.project)
-            .is_some_and(|layout| layout == &opened.layout)
+    destination_is_current(
+        &opened.project,
+        &opened.pane,
+        &opened.tab,
+        &DocumentKey::File(opened.path.clone().into()),
+        &opened.layout,
+        layouts,
+    )
 }
 
 pub(crate) fn document_reply_is_current(
     opened: &Opened,
     layouts: &HashMap<ProjectId, ProjectLayout>,
 ) -> bool {
-    destination_is_active(opened)
-        && layouts
-            .get(&opened.project)
-            .is_some_and(|layout| layout == &opened.layout)
+    destination_is_current(
+        &opened.project,
+        &opened.pane,
+        &opened.tab,
+        &opened.key,
+        &opened.layout,
+        layouts,
+    )
 }
 
 struct Shown {
@@ -222,7 +246,7 @@ impl State {
             || matches!(request.key, DocumentKey::File(_)) && opened.project != request.project
             || opened.key != request.key
             || opened.viewport != request.viewport
-            || !destination_is_active(opened)
+            || !destination_is_active(&opened.layout, &opened.pane, &opened.tab, &opened.key)
         {
             return Ok(false);
         }
