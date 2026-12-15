@@ -60,7 +60,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | `fix-desktop-14` | dividers → slot-drag | 프로젝트·pane 분할선 위의 크기 조절 커서(user-9)와 크기 조절 손잡이 전수 대조, slot 헤더를 끌어 재배치하는 새 기능(user-10, 사용자 결정) |
 | `fix-desktop-15` | audit → additions | 정의된 단축키의 전수 동작 확인과 수정, Cmd+O 로 폴더 열기와 이미 있는 명령에 표준 키 붙이기(user-16) |
 
-- 대기 중(동시 4개 상한 때문에 자리가 나면 실행): `fix-desktop-11`(흔들리는 검사 4차. 지시문 `fix-desktop-11.json`은 써 두었고 `base`가 `BASE_PENDING`이므로 그때의 HEAD 를 넣고 `lanes`와 경계 문장을 그때 도는 lane 에 맞춘 뒤 생성), user-15 AI provider 추가(Anthropic, Gemini. 원본에 없는 새 기능이고 Tauri 와 함께 쓰는 `crates/taide-ai`에 닿을 수 있어, 기존 provider 구조와 두 API 의 공식 문서를 확인해 지시문을 쓴 뒤 실행).
+- 대기 중(동시 4개 상한 때문에 자리가 나면 실행): `fix-desktop-11`(흔들리는 검사 4차. 지시문 `fix-desktop-11.json`은 써 두었고 `base`가 `BASE_PENDING`이므로 그때의 HEAD 를 넣고 `lanes`와 경계 문장을 그때 도는 lane 에 맞춘 뒤 생성), user-15 AI provider 추가(Anthropic, Gemini. 지시문 `ai-providers.json`을 써 두었고 `base`가 `BASE_PENDING`. 묶음은 core(공용 crate 와 생성 바인딩)와 native-ui(설정 화면과 편집기 경로). 메인이 정한 범위와 API 선택은 `docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md`. 공용 crate 를 고치므로 병합 때 게이트 외에 루트 workspace 의 `taide-ai`·`taide-locale`·`taide-settings`·`taide-sync`·`taide-runtime` 검사, `cargo check -p taide --all-targets`, TS typecheck·test 를 메인이 돌림). 자리가 나면 AI provider 를 먼저, 그다음 `fix-desktop-11`.
 - 실행: Claude Code에서는 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js"})`입니다. `target/`은 git이 무시하므로 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-13-native-fix-lanes/<lane>.json docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js --prompts docs/utils/2026-12-13-native-fix-lanes/prompts/<lane>.md`로 다시 만듭니다. 실행 ID는 `docs/PROCESS.md`에 적습니다. 끊기면 `resumeFromRunId`로 이어 가고(사용 한도로 끊긴 단계는 한도가 풀리면 스스로 다시 시작하며 worktree의 미커밋 변경을 이어받습니다), 다른 실행 환경에서는 `prompts/<lane>.md`의 끊긴 단계부터 실행합니다.
 - 끝나면 `docs/GUIDE.md` 4.3·4.4절대로 검수 → lane 브랜치 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets`(앱은 `--features inspection`도) → 게이트 → TS 검사 → 푸시 → 회수 순서입니다. 네 lane이 같은 파일의 다른 부분을 고칩니다: `shell.rs`(12는 Welcome 스크롤 영역, 13은 Welcome 버튼과 버튼 helper, 14는 분할선과 slot 헤더), 설정 화면 파일(12는 small 글자, 13은 버튼), 기능표와 `20-gates-31-33.md`. 병합 때 충돌을 확인합니다.
 - 사용자 확인용 앱: 병합된 개발 빌드를 격리 데이터 `/private/tmp/taide-live-1214`와 세션 임시 폴더의 표본 프로젝트로 띄워 둡니다(7절의 명령). lane을 병합할 때마다 다시 빌드해 창을 바꿔 띄웁니다(메인이 띄운 프로세스만 종료).
@@ -92,7 +92,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 기본 열기 | html·htm·svg·csv는 코드 편집기가 기본("텍스트 형식 모두"). 원본과 다른 동작. `docs/acknowledge/2026-12-14-native-text-preview-default-editor.md` |
 | 헤더 끌기(2026-12-15) | 배치된 프로젝트의 이름 줄을 끌어 재배치하는 기능 추가(원본에 없음). `docs/acknowledge/2026-12-15-native-slot-header-drag.md` |
 | 메뉴 아이콘(2026-12-15) | 모든 우클릭·드롭다운 메뉴에서 항목 아이콘 제거(원본과 다름). `docs/acknowledge/2026-12-15-native-menu-icons-removed.md` |
-| AI provider(2026-12-15) | Anthropic 과 Gemini 를 더하라는 지시(원본에 없는 새 기능, 지시문 준비 중) |
+| AI provider(2026-12-15) | Anthropic 과 Gemini 를 더하라는 지시(원본에 없는 새 기능). 메인이 정한 것: Tauri 화면은 생성 바인딩만 갱신, API key 를 Keychain 에 저장, Anthropic 은 Messages API 직접 호출(서버 쪽 거절 fallback 은 켜지 않음), Gemini 는 `generateContent`(Interactions API 가 아님). `docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md` |
 | 단축키(2026-12-15) | Cmd+O 와 단축키 전수 점검·고도화 지시. 메인 해석은 acknowledge 6절 |
 | 한도 뒤 재개(2026-12-15) | "시작은 오후 7시부터"의 뜻을 물었고 답은 "지금 계속 진행". `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 5절 |
 

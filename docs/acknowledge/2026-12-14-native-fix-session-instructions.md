@@ -101,7 +101,7 @@
 
 - user-13 메뉴 아이콘: 원본도 일부 항목에만 아이콘이 있습니다. 선택형 답은 "모든 메뉴에서 제거". 결정 문서 `docs/acknowledge/2026-12-15-native-menu-icons-removed.md`, lane `fix-desktop-12`의 context-menu 묶음.
 - user-14 버튼 아이콘 색: 설정 Plugins 의 Open Plugins Folder 버튼 아이콘이 검은색. lane `fix-desktop-13`의 buttons 묶음(버튼 훑기 검사에 아이콘 색 추가).
-- user-15 AI provider 추가: Anthropic 과 Gemini 를 더하라는 지시. 원본에 없는 새 기능이고 Tauri 와 함께 쓰는 공용 crate 에 닿을 수 있어, 기존 provider 구조와 두 API 의 공식 문서를 확인해 지시문을 쓴 뒤 lane 자리가 나면 돌립니다(동시 4개 상한).
+- user-15 AI provider 추가: Anthropic 과 Gemini 를 더하라는 지시. 원본에 없는 새 기능이고 Tauri 와 함께 쓰는 공용 crate 에 닿을 수 있어, 기존 provider 구조와 두 API 의 공식 문서를 확인해 지시문을 쓴 뒤 lane 자리가 나면 돌립니다(동시 4개 상한). 확인 결과와 메인이 정한 범위·API 선택은 `docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md`, 지시문은 `docs/utils/2026-12-13-native-fix-lanes/ai-providers.json`입니다.
 
 > "keyboard shortcut에 command + o 누르면 open 창이 나와야하는데 그것도없고 shortcut도 다 확인해서 수정 및 고도화해두고"
 
