@@ -25,3 +25,11 @@ lane `fix-desktop-14`(지시문 `docs/utils/2026-12-13-native-fix-lanes/fix-desk
 ## 5. 기각된 대안
 
 - 원본대로 rail 아이콘 끌기만 둠: 사용자가 고르지 않았습니다.
+
+## 6. 구현 결과와 3절에서 달라진 점 (2026-12-15, lane `fix-desktop-14`)
+
+- 3절은 "rail 아이콘을 끌 때와 같은 요청"이라고 적었지만, 그 요청(`project_open_in_slot`)은 이미 어떤 slot에 놓인 프로젝트를 서버가 거절합니다(`crates/taide-project/src/service.rs` 175~209행, `error.shellSlot.projectAlreadyInSlot`). 원본과 native의 rail 끌기도 같은 경우에 거절 toast만 띄웁니다. 메인이 결정을 쓸 때 이 규칙을 확인하지 못했습니다.
+- 사용자가 고른 것은 "옮겨짐"이므로, 헤더에서 시작한 끌기를 다른 slot에 놓을 때는 원래 slot을 닫은 뒤 같은 자리에 놓는 host 명령(`MoveProjectToSlot` = `shell_slot_close` 다음 `project_open_in_slot`)으로 구현했습니다. 새 서버 명령은 없습니다. 두 번의 호출이라 원자적이지 않아, 두 번째 호출이 IO 오류로 실패하면 프로젝트가 열린 채 어느 slot에도 없게 됩니다(rail에서 다시 끌어 놓으면 됨). 원자적 이동은 Tauri와 함께 쓰는 서버 명령을 새로 둬야 하므로 하지 않았습니다.
+- 메인 채택(다음 lane에서 반영): 헤더를 자기 slot의 가장자리에 놓으면 지금은 rail과 같은 요청이 나가 "이미 다른 슬롯에 열려 있는 프로젝트입니다" 오류 toast가 뜹니다. 바뀌는 것이 없는 놓기이므로 무동작으로 바꿉니다.
+- 판정, 놓기 영역, 미리보기, 4px 문턱, Escape·창 크기 변경 취소, web preview 숨김은 rail 코드를 그대로 씁니다.
+- QA: `docs/quality-assurance/2026-12-15-native-lane-fix-desktop-14-slot-drag.md`(사용자 실기 항목 7절).
