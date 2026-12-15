@@ -1,6 +1,7 @@
 use super::*;
 use crate::application::inlay_hints_tests::{
-    Fixture, body_view, fixture_with_provider, key, paint, settle_startup_observations, wait,
+    Fixture, body_view, fixture_with_provider, has_no_file_observation, key, paint,
+    quiesce_file_observations, wait,
 };
 use crate::application::selection_ranges_tests::run_palette;
 use taide_native_editor::symbol_locations::{Kind, Mode};
@@ -16,6 +17,9 @@ const WORKSPACE_QUERY: &str = "query";
 const WORKSPACE_SYMBOL_COUNT: usize = 2;
 const PEEK_DEFINITION: &str = "monaco.editor.action.peekDefinition";
 const NO_MODIFIERS: egui::Modifiers = egui::Modifiers::NONE;
+const MARKER_MODE: &str = "--native-code-actions";
+const MARKER_BYTE: usize = 12;
+const MARKER_TARGET_POSITION: u64 = 1;
 
 #[derive(Clone, Copy, Debug)]
 enum Activation {
@@ -34,34 +38,6 @@ fn location_fixture() -> Fixture {
             .is_empty()
         })
     })
-}
-
-fn has_no_file_observation(application: &NativeApplication) -> bool {
-    application
-        .editor_state
-        .pending_file_observations
-        .is_empty()
-        && application.editor_state.observing_files.is_empty()
-}
-
-fn quiesce_file_observations(
-    application: &mut NativeApplication,
-    context: &egui::Context,
-    project: &ProjectId,
-) {
-    settle_startup_observations(application, context, project);
-    drop(application.services.state.watchers.write().remove(project));
-    let stops = application.services.state.watcher_stops.clone();
-    application
-        .runtime
-        .block_on(async { tokio::time::timeout(DEADLINE, stops.wait_for_idle()).await })
-        .expect("project watcher stopped");
-    wait(
-        application,
-        context,
-        "file observations after the project watcher stopped",
-        has_no_file_observation,
-    );
 }
 
 fn acquire_mutation(
@@ -125,16 +101,40 @@ fn paint_until(
     assert!(result.is_ok(), "phase={phase}");
 }
 
+fn wait_before_paint(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    phase: &str,
+    ready: impl Fn(&NativeApplication) -> bool,
+) {
+    let runtime = application.runtime.handle().clone();
+    let result = runtime.block_on(async {
+        tokio::time::timeout(DEADLINE, async {
+            loop {
+                eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+                if ready(application) {
+                    return;
+                }
+                paint(application, context, Vec::new());
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+    });
+    assert!(result.is_ok(), "phase={phase}");
+}
+
 fn settle_without_frames(
     application: &NativeApplication,
     phase: &str,
     ready: impl Fn(&NativeApplication) -> bool,
 ) {
     assert!(
-        has_no_file_observation(application),
-        "phase={phase}; a file observation would hold the mutation lock while frames stop: pending={:?}; observing={:?}",
+        has_no_file_observation(application) && application.editor_state.loading.is_empty(),
+        "phase={phase}; a file observation or document load would hold the mutation lock while frames stop: pending={:?}; observing={:?}; loading={}",
         application.editor_state.pending_file_observations,
-        application.editor_state.observing_files
+        application.editor_state.observing_files,
+        application.editor_state.loading.len()
     );
     let runtime = application.runtime.handle().clone();
     let result = runtime.block_on(async {
@@ -235,6 +235,25 @@ fn layout_revision(application: &NativeApplication, project: &ProjectId) -> u32 
     application.services.state.layouts.read()[project].revision
 }
 
+fn shell_snapshot_shows(
+    application: &NativeApplication,
+    project: &ProjectId,
+    pane: &PaneId,
+    tab: &TabId,
+) -> bool {
+    application
+        .controller
+        .snapshot()
+        .layouts
+        .get(project)
+        .is_some_and(|layout| {
+            layout.revision == layout_revision(application, project)
+                && taide_layout::service::all_roots(layout)
+                    .find_map(|root| taide_native_ui::snapshot::active_tab(root, pane))
+                    .is_some_and(|active| &active.id == tab)
+        })
+}
+
 fn activate_holding_lock(application: &NativeApplication, project: &ProjectId, tab: &TabId) {
     let mut layouts = application.services.state.layouts.read().clone();
     let layout = layouts.get_mut(project).unwrap();
@@ -255,11 +274,15 @@ fn activate_after_open(application: &NativeApplication, project: &ProjectId, tab
         .block_on(async { tokio::time::timeout(DEADLINE, state.begin_mutation()).await })
         .unwrap_or_else(|elapsed| {
             panic!(
-                "mutation lock after open: {elapsed:?}; pending_replies={:?}",
+                "mutation lock after open: {elapsed:?}; pending_replies={:?}; loading={}; pending_observations={:?}; observing={:?}; tasks={}",
                 application
                     .bridge
                     .as_ref()
-                    .map(crate::host::HostBridge::pending_replies)
+                    .map(crate::host::HostBridge::pending_replies),
+                application.editor_state.loading.len(),
+                application.editor_state.pending_file_observations,
+                application.editor_state.observing_files,
+                application.services.tasks.tracked_count()
             )
         });
     activate_holding_lock(application, project, tab);
@@ -327,7 +350,7 @@ fn 실제_정의_이동은_열기_앞뒤에_낀_탭_활성화와_무관하게_�
         let guard = matches!(activation, Activation::BeforeOpen)
             .then(|| acquire_mutation(application, context, "mutation lock before open"));
         paint(application, context, key(egui::Key::F12, NO_MODIFIERS));
-        wait(
+        wait_before_paint(
             application,
             context,
             "definition open submitted",
@@ -638,7 +661,7 @@ fn 실제_정의_이동의_열기가_잠금을_기다리는_동안_같은_원본
     focus_body(application, context, source);
     let guard = acquire_mutation(application, context, "mutation lock before open");
     paint(application, context, key(egui::Key::F12, NO_MODIFIERS));
-    wait(
+    wait_before_paint(
         application,
         context,
         "definition open submitted",
@@ -697,7 +720,7 @@ fn 실제_정의_이동은_응답_적용_전에_대상_탭이_닫히면_이동�
     place_caret(application, source, 0);
     focus_body(application, context, source);
     paint(application, context, key(egui::Key::F12, NO_MODIFIERS));
-    wait(
+    wait_before_paint(
         application,
         context,
         "definition open submitted",
@@ -751,4 +774,232 @@ fn 실제_정의_이동은_응답_적용_전에_대상_탭이_닫히면_이동�
             .is_none()
     );
     assert_eq!(visible_toasts(application), toasts);
+}
+
+fn has_focus(context: &egui::Context, view: ViewId) -> bool {
+    crate::editor_context_menu::body(context, view)
+        .is_some_and(|body| context.memory(|memory| memory.has_focus(body)))
+}
+
+#[test]
+fn 실제_정의_이동의_응답_전에_사용자가_원본_탭으로_옮기면_탭과_포커스를_그대로_두고_대상_탭을_다시_열면_정의로_이동한다()
+ {
+    let mut fixture = location_fixture();
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    quiesce_file_observations(application, context, &fixture.project);
+    let source = body_view(application, &fixture.path, &fixture.tab);
+    let pane = application
+        .store
+        .views()
+        .get(source)
+        .unwrap()
+        .key
+        .pane
+        .clone();
+    let toasts = visible_toasts(application);
+    place_caret(application, source, 0);
+    focus_body(application, context, source);
+    paint(application, context, key(egui::Key::F12, NO_MODIFIERS));
+    wait_before_paint(
+        application,
+        context,
+        "definition open submitted",
+        |application| {
+            application
+                .editor_state
+                .editor_locations
+                .current(source)
+                .is_some_and(|session| session.model.is_some())
+        },
+    );
+    settle_without_frames(application, "definition opened", |application| {
+        active_file_tab(application, &fixture.project, &pane, &fixture.peek_path).is_some()
+    });
+    let destination =
+        active_file_tab(application, &fixture.project, &pane, &fixture.peek_path).unwrap();
+    activate_after_open(application, &fixture.project, &fixture.tab);
+    settle_without_frames(
+        application,
+        "shell snapshot after the user returned to the source tab",
+        |application| shell_snapshot_shows(application, &fixture.project, &pane, &fixture.tab),
+    );
+    wait(
+        application,
+        context,
+        "definition reply after the user returned to the source tab",
+        |application| {
+            application
+                .editor_state
+                .editor_locations
+                .current(source)
+                .is_none()
+        },
+    );
+    assert_eq!(
+        active_tab(application, &fixture.project, &pane).map(|tab| tab.id),
+        Some(fixture.tab.clone())
+    );
+    assert!(caret_is(application, &fixture.path, &pane, &fixture.tab, 0));
+    assert!(has_focus(context, source));
+    assert!(has_tab(application, &fixture.project, &destination));
+    assert!(!caret_is(
+        application,
+        &fixture.peek_path,
+        &pane,
+        &destination,
+        DEFINITION_BYTE
+    ));
+    assert_eq!(visible_toasts(application), toasts);
+
+    let guard = acquire_mutation(
+        application,
+        context,
+        "mutation lock to reopen the destination",
+    );
+    activate_holding_lock(application, &fixture.project, &destination);
+    drop(guard);
+    wait(
+        application,
+        context,
+        "definition navigation after reopening the destination",
+        |application| {
+            active_file_tab(application, &fixture.project, &pane, &fixture.peek_path).as_ref()
+                == Some(&destination)
+                && caret_is(
+                    application,
+                    &fixture.peek_path,
+                    &pane,
+                    &destination,
+                    DEFINITION_BYTE,
+                )
+        },
+    );
+    let target = view_in(application, &fixture.peek_path, &pane, &destination).unwrap();
+    assert!(has_focus(context, target));
+    assert_eq!(visible_toasts(application), toasts);
+}
+
+fn has_problem(application: &NativeApplication, path: &str) -> bool {
+    application.files.get(path).is_some_and(|file| {
+        application
+            .editor_state
+            .lsp_diagnostics
+            .problems(&application.store)
+            .iter()
+            .any(|problem| problem.document == file.id)
+    })
+}
+
+fn shows_marker(application: &mut NativeApplication, view: ViewId, project: &ProjectId) -> bool {
+    let mut provider = crate::editor_problems::Provider {
+        scope: &application.shell.scope,
+        state: &mut application.editor_state.editor_problems,
+        diagnostics: &application.editor_state.lsp_diagnostics,
+        project: Some(project.clone()),
+        commands: &mut Vec::new(),
+        viewport: egui::ViewportId::ROOT,
+    };
+    taide_native_ui::editor_problems::Provider::current(&mut provider, &application.store, view)
+        .is_some()
+}
+
+fn marker_fixture() -> (Fixture, PaneId, TabId) {
+    let mut fixture = fixture_with_provider(MARKER_MODE, false, |application, _, document| {
+        application
+            .editor_state
+            .lsp_diagnostics
+            .problems(&application.store)
+            .iter()
+            .any(|problem| problem.document == document)
+    });
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    quiesce_file_observations(application, context, &fixture.project);
+    let source = body_view(application, &fixture.path, &fixture.tab);
+    let pane = application
+        .store
+        .views()
+        .get(source)
+        .unwrap()
+        .key
+        .pane
+        .clone();
+    assert!(
+        application.submit(HostCommand::Editor(super::Command::OpenProblem {
+            project: fixture.project.clone(),
+            path: fixture.peek_path.clone(),
+            line: MARKER_TARGET_POSITION,
+            column: MARKER_TARGET_POSITION,
+            viewport: egui::ViewportId::ROOT,
+        }))
+    );
+    wait(
+        application,
+        context,
+        "marker target problem",
+        |application| has_problem(application, &fixture.peek_path),
+    );
+    let target = active_file_tab(application, &fixture.project, &pane, &fixture.peek_path).unwrap();
+    let guard = acquire_mutation(
+        application,
+        context,
+        "mutation lock to return to the source",
+    );
+    activate_holding_lock(application, &fixture.project, &fixture.tab);
+    drop(guard);
+    wait(application, context, "source tab again", |application| {
+        active_tab(application, &fixture.project, &pane).is_some_and(|tab| tab.id == fixture.tab)
+            && has_problem(application, &fixture.peek_path)
+    });
+    (fixture, pane, target)
+}
+
+#[test]
+fn 실제_f8의_다른_파일_문제_이동은_열기_앞뒤에_낀_탭_활성화와_무관하게_대상_탭에_문제를_보인다() {
+    for activation in [Activation::BeforeOpen, Activation::AfterOpen] {
+        let (mut fixture, pane, target) = marker_fixture();
+        let application = fixture.application.as_mut().unwrap();
+        let context = &fixture.context;
+        let source = body_view(application, &fixture.path, &fixture.tab);
+        let toasts = visible_toasts(application);
+        let end = application
+            .store
+            .documents()
+            .snapshot(application.store.views().get(source).unwrap().document)
+            .unwrap()
+            .rope
+            .to_string()
+            .len();
+        place_caret(application, source, end);
+        focus_body(application, context, source);
+        let guard = matches!(activation, Activation::BeforeOpen)
+            .then(|| acquire_mutation(application, context, "mutation lock before open"));
+        paint(application, context, key(egui::Key::F8, NO_MODIFIERS));
+        match activation {
+            Activation::BeforeOpen => {
+                activate_holding_lock(application, &fixture.project, &fixture.tab);
+                drop(guard);
+            }
+            Activation::AfterOpen => {
+                settle_without_frames(application, "marker opened", |application| {
+                    active_file_tab(application, &fixture.project, &pane, &fixture.peek_path)
+                        .as_ref()
+                        == Some(&target)
+                });
+                activate_after_open(application, &fixture.project, &target);
+            }
+        }
+        wait(application, context, "marker navigation", |application| {
+            active_file_tab(application, &fixture.project, &pane, &fixture.peek_path).as_ref()
+                == Some(&target)
+                && caret_is(application, &fixture.peek_path, &pane, &target, MARKER_BYTE)
+        });
+        let view = view_in(application, &fixture.peek_path, &pane, &target).unwrap();
+        assert!(
+            shows_marker(application, view, &fixture.project),
+            "{activation:?}"
+        );
+        assert_eq!(visible_toasts(application), toasts, "{activation:?}");
+    }
 }

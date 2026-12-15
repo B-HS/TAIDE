@@ -1,5 +1,6 @@
 use super::inlay_hints_tests::{
-    body_view, fixture_with_provider, key, paint, settle_startup_observations, wait,
+    body_view, fixture_with_provider, key, paint, quiesce_file_observations,
+    settle_startup_observations, wait,
 };
 use super::selection_ranges_tests::run_palette;
 use super::*;
@@ -110,7 +111,7 @@ fn 실제_ide_선택은_초기_reveal을_제외하고_utf16과_readonly_본문_�
     let mut fixture = fixture_with_provider("--native-inlay-hints", false, |_, _, _| true);
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
-    settle_startup_observations(application, context, &fixture.project);
+    quiesce_file_observations(application, context, &fixture.project);
     let view = body_view(application, &fixture.path, &fixture.tab);
     let current = application.store.views().get(view).unwrap().clone();
     let document = current.document;

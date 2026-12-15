@@ -848,6 +848,14 @@ fn 실제_app_보조_창_window_reload는_그_창_toaster와_팔레트만_비우
         .auxiliary(viewport)
         .expect("the auxiliary window toaster")
         .error(RELOAD_AUXILIARY_TOAST.into(), Instant::now());
+    events
+        .borrow_mut()
+        .insert(viewport, key(egui::Key::T, egui::Modifiers::ALT));
+    step(
+        application,
+        &context,
+        key(egui::Key::T, egui::Modifiers::ALT),
+    );
     settle(application, &context);
     assert_eq!(
         toast_titles(application.toasts.auxiliary(viewport).unwrap()),

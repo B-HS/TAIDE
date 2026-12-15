@@ -75,12 +75,13 @@ impl NativeProjects {
             let Some(project) = project else {
                 continue;
             };
-            match self.attach(&project).await {
-                Ok(()) => {
+            match self.attach_holding_mutation(&project).await {
+                Ok(guard) => {
                     self.services.git.invalidate_status(&id);
                     self.services
                         .events
                         .publish(AppEvent::FsRescanRequired { project_id: id });
+                    drop(guard);
                 }
                 Err(error) if first_error.is_none() => first_error = Some(error),
                 Err(_) => {}
@@ -90,6 +91,13 @@ impl NativeProjects {
     }
 
     async fn attach(&self, project: &Project) -> AppResult<()> {
+        self.attach_holding_mutation(project).await.map(drop)
+    }
+
+    async fn attach_holding_mutation(
+        &self,
+        project: &Project,
+    ) -> AppResult<tokio::sync::MutexGuard<'_, ()>> {
         let services = self.services.clone();
         let pending_project = project.clone();
         let reconcile_hooks = self.reconcile_hooks.clone();
@@ -174,8 +182,7 @@ impl NativeProjects {
                 project_id: project.id.clone(),
             });
         }
-        drop(guard);
-        Ok(())
+        Ok(guard)
     }
 }
 

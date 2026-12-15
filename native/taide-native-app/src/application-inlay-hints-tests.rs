@@ -161,13 +161,35 @@ pub(super) fn settle_startup_observations(
         application,
         context,
         "startup rescan observations",
-        |application| {
-            application
-                .editor_state
-                .pending_file_observations
-                .is_empty()
-                && application.editor_state.observing_files.is_empty()
-        },
+        has_no_file_observation,
+    );
+}
+
+pub(super) fn has_no_file_observation(application: &NativeApplication) -> bool {
+    application
+        .editor_state
+        .pending_file_observations
+        .is_empty()
+        && application.editor_state.observing_files.is_empty()
+}
+
+pub(super) fn quiesce_file_observations(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    project: &ProjectId,
+) {
+    settle_startup_observations(application, context, project);
+    drop(application.services.state.watchers.write().remove(project));
+    let stops = application.services.state.watcher_stops.clone();
+    application
+        .runtime
+        .block_on(async { tokio::time::timeout(DEADLINE, stops.wait_for_idle()).await })
+        .expect("project watcher stopped");
+    wait(
+        application,
+        context,
+        "file observations after the project watcher stopped",
+        has_no_file_observation,
     );
 }
 
@@ -670,6 +692,7 @@ fn 실제_app의_본문과_peek에_서버_힌트를_표시하고_편집_readonly
     let mut fixture = fixture("--native-inlay-hints", false);
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
+    quiesce_file_observations(application, context, &fixture.project);
     let document = application.files[&fixture.path].id;
     let view = body_view(application, &fixture.path, &fixture.tab);
     wait(application, context, "body hints", |application| {

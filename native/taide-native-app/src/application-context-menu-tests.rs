@@ -1,5 +1,6 @@
 use super::inlay_hints_tests::{
-    Fixture, body_view, fixture_with_provider, key, paint, text_contains, wait,
+    Fixture, body_view, fixture_with_provider, key, paint, quiesce_file_observations,
+    text_contains, wait,
 };
 use super::selection_ranges_tests::run_palette;
 use super::*;
@@ -766,6 +767,7 @@ fn 실제_터미널_실행의_추가_문서종류와_readonly는_내용을_보�
     let mut fixture = fixture();
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
+    quiesce_file_observations(application, context, &fixture.project);
     application.services.state.settings.write().shell_override = Some("/bin/cat".into());
     let owner = body_view(application, &fixture.path, &fixture.tab);
     let pane = application

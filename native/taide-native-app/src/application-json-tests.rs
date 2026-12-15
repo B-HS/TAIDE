@@ -950,6 +950,7 @@ fn actual_app의_json은_외부서버없이_심볼_접기와_변경된_결과를
                     .is_some()
             })
     });
+    super::inlay_hints_tests::quiesce_file_observations(application, &context, &project);
     let document = application.files[&path].id;
     let initial_view = application
         .store
@@ -2430,6 +2431,7 @@ fn actual_app의_json_hover는_내장_schema_설명을_표시하고_readonly_허
     let mut fixture = harness::fixture_with_language(&original, "json");
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
+    harness::quiesce_file_observations(application, context, &fixture.project);
     let view = harness::body_view(application, &fixture.path, &fixture.tab);
     let document = application.store.views().get(view).unwrap().document;
     let snapshot = application.store.documents().snapshot(document).unwrap();
