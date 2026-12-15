@@ -486,6 +486,53 @@ fn 가운데_분할선을_끌면_원본_폭이_바뀐다() {
 }
 
 #[test]
+fn 가운데_분할선은_monaco_sash처럼_mac에서_col_resize_그밖에서_ew_resize_커서를_hover와_끄는_동안_낸다()
+ {
+    let press = |position: Pos2, pressed| {
+        vec![
+            Event::PointerMoved(position),
+            Event::PointerButton {
+                pos: position,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            },
+        ]
+    };
+    for (os, expected) in [
+        (
+            egui::os::OperatingSystem::Mac,
+            egui::CursorIcon::ResizeColumn,
+        ),
+        (
+            egui::os::OperatingSystem::Windows,
+            egui::CursorIcon::ResizeHorizontal,
+        ),
+    ] {
+        let mut fixture = Fixture::new(WIDE);
+        fixture.context.set_os(os);
+        let (shown, _) = fixture.frame(Vec::new());
+        let sash = shown.sash.expect("분할선");
+        fixture.frame(vec![Event::PointerMoved(sash.center())]);
+        let hovered = fixture.frame(Vec::new()).1.platform_output.cursor_icon;
+        let leave = pos2(LANE_INSET, sash.center().y);
+        fixture.frame(press(sash.center(), true));
+        fixture.frame(vec![Event::PointerMoved(leave)]);
+        let (held_shown, held) = fixture.frame(Vec::new());
+        fixture.frame(press(leave, false));
+        let moved = held_shown.sash.expect("분할선");
+        assert!(
+            moved.center().x < sash.center().x && !moved.contains(leave),
+            "{sash:?} -> {moved:?}, pointer {leave:?}"
+        );
+        assert_eq!(
+            (os, [hovered, held.platform_output.cursor_icon]),
+            (os, [expected, expected])
+        );
+    }
+}
+
+#[test]
 fn 수정_쪽_lane_칸을_누르면_그_줄의_hunk_범위를_돌려주고_범위_밖은_무시한다() {
     let mut fixture = Fixture::new(WIDE);
     let (shown, painted) = fixture.frame(Vec::new());

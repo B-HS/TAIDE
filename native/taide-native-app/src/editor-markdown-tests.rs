@@ -1,6 +1,7 @@
 use super::*;
 
 const SCREEN: egui::Vec2 = egui::vec2(800.0, 600.0);
+const DIVIDER_COLORS: (egui::Color32, egui::Color32) = (egui::Color32::GRAY, egui::Color32::GRAY);
 
 fn frame(context: &egui::Context, state: &mut State, pane: &PaneId, events: Vec<egui::Event>) {
     let mut output = context.run_ui(
@@ -11,7 +12,7 @@ fn frame(context: &egui::Context, state: &mut State, pane: &PaneId, events: Vec<
         },
         |ui| {
             state.toolbar(ui, pane, "markdown", "Preview");
-            state.regions(ui, pane, "markdown", 1.0, egui::Color32::GRAY);
+            state.regions(ui, pane, "markdown", 1.0, DIVIDER_COLORS);
         },
     );
     output.textures_delta.clear();
@@ -111,10 +112,10 @@ fn 분할_토글은_언어별로_표시하고_기존_폭과_비활성_상태를_
         },
         |ui| {
             state.toolbar(ui, &pane, "markdown", "Preview");
-            let whole = state.regions(ui, &pane, "markdown", 1.0, egui::Color32::GRAY);
+            let whole = state.regions(ui, &pane, "markdown", 1.0, DIVIDER_COLORS);
             assert!(whole.1.is_none());
             state.entries.get_mut(&key).unwrap().enabled = true;
-            let (editor, preview) = state.regions(ui, &pane, "markdown", 1.0, egui::Color32::GRAY);
+            let (editor, preview) = state.regions(ui, &pane, "markdown", 1.0, DIVIDER_COLORS);
             let preview = preview.unwrap();
             assert!((editor.width() - preview.width()).abs() < 1.0);
             assert_eq!(editor.right() + 1.0, preview.left());
@@ -122,14 +123,14 @@ fn 분할_토글은_언어별로_표시하고_기존_폭과_비활성_상태를_
             state.toolbar(ui, &pane, "rust", "Preview");
             assert!(
                 state
-                    .regions(ui, &pane, "rust", 1.0, egui::Color32::GRAY)
+                    .regions(ui, &pane, "rust", 1.0, DIVIDER_COLORS)
                     .1
                     .is_none()
             );
             state.toolbar(ui, &pane, "markdown", "Preview");
             assert!(
                 state
-                    .regions(ui, &pane, "markdown", 1.0, egui::Color32::GRAY)
+                    .regions(ui, &pane, "markdown", 1.0, DIVIDER_COLORS)
                     .1
                     .is_some()
             );

@@ -989,9 +989,48 @@ fn drag_rail_entry(
     label: &str,
     target: impl Fn(&egui::FullOutput) -> egui::Pos2,
 ) {
+    drag_from(
+        application,
+        context,
+        (
+            |output: &egui::FullOutput| {
+                node_rect(output, label, rail_area()).unwrap_or_else(|| panic!("{label}"))
+            },
+            target,
+        ),
+        |_| {},
+    );
+}
+
+fn slot_header_name(output: &egui::FullOutput, name: &str) -> egui::Rect {
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape)
+                if shape.galley.text() == name
+                    && shape.pos.x >= taide_native_ui::shell::PROJECT_RAIL_WIDTH =>
+            {
+                Some(shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .min_by(|left, right| left.top().total_cmp(&right.top()))
+        .unwrap_or_else(|| panic!("slot header {name}"))
+}
+
+fn drag_from(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    (source, target): (
+        impl Fn(&egui::FullOutput) -> egui::Rect,
+        impl Fn(&egui::FullOutput) -> egui::Pos2,
+    ),
+    held: impl FnOnce(&NativeApplication),
+) {
     settle_snapshot(application, context);
     let output = step(application, context, Vec::new());
-    let source = node_rect(&output, label, rail_area()).unwrap_or_else(|| panic!("{label}"));
+    let source = source(&output);
     let target = target(&output);
     step(application, context, primary_button(source.center(), true));
     for point in [
@@ -1000,6 +1039,7 @@ fn drag_rail_entry(
     ] {
         step(application, context, vec![egui::Event::PointerMoved(point)]);
     }
+    held(application);
     step(application, context, primary_button(target, false));
 }
 
@@ -1133,6 +1173,229 @@ fn 실제_app_rail_drag는_프로젝트_순서_그룹_순서와_슬롯_분할을
         },
     );
     assert!(!taide_native_ui::project_drag::is_dragging(&context));
+}
+
+fn side_by_side(tree: Option<&ShellSlotTree>) -> Option<(&ProjectId, &ProjectId)> {
+    match tree? {
+        ShellSlotTree::Split { children, .. } => match children.as_slice() {
+            [
+                ShellSlotTree::Leaf {
+                    project_id: left, ..
+                },
+                ShellSlotTree::Leaf {
+                    project_id: right, ..
+                },
+            ] => Some((left, right)),
+            _ => None,
+        },
+        ShellSlotTree::Leaf { .. } => None,
+    }
+}
+
+fn alpha_beta_side_by_side(name: &str) -> (Fixture, egui::Context, [ProjectId; 2]) {
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir().join(format!("taide-native-{name}-{}", ProjectId::new())),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let names = ["alpha", "beta"];
+    let roots = names.map(|name| fixture.directory.join(name));
+    std::fs::create_dir_all(&data).unwrap();
+    for root in &roots {
+        std::fs::create_dir_all(root).unwrap();
+    }
+    let ids = [ProjectId::new(), ProjectId::new()];
+    let slots = [ShellSlotId::new(), ShellSlotId::new()];
+    let state = isolated_state(data);
+    for ((id, root), name) in ids.iter().zip(&roots).zip(names) {
+        insert_project(&state, id, root, name, false);
+    }
+    {
+        let mut session = state.session.write();
+        session.projects = ids
+            .iter()
+            .zip(&roots)
+            .zip(names)
+            .map(|((id, root), name)| project_ref(id, root, name))
+            .collect();
+        session.active_project = Some(ids[0].clone());
+        session.shell_slots = Some(ShellSlotTree::Split {
+            dir: taide_model::layout::SplitDir::Horizontal,
+            children: ids
+                .iter()
+                .zip(&slots)
+                .map(|(id, slot)| ShellSlotTree::Leaf {
+                    slot_id: slot.clone(),
+                    project_id: id.clone(),
+                })
+                .collect(),
+            sizes: vec![50.0, 50.0],
+        });
+        session.focused_shell_slot = Some(slots[0].clone());
+    }
+    let context = launch(&mut fixture, state);
+    paint_until(
+        fixture.application.as_mut().unwrap(),
+        &context,
+        "two slots",
+        |_| {},
+        |output| has_text(output, "alpha") && has_text(output, "beta"),
+    );
+    (fixture, context, ids)
+}
+
+fn right_edge_of(context: &egui::Context) -> impl Fn(&egui::FullOutput) -> egui::Pos2 + '_ {
+    |_| {
+        let screen = context.content_rect();
+        egui::pos2(screen.right() - SLOT_EDGE_INSET, screen.center().y)
+    }
+}
+
+#[test]
+fn 실제_app_이미_놓인_프로젝트의_rail_끌기는_거절되고_슬롯_헤더를_다른_슬롯_반대편_가장자리에_놓으면_좌우가_바뀌어_세션에_저장된다()
+ {
+    let (mut fixture, context, ids) = alpha_beta_side_by_side("slot-header-drag");
+    let application = fixture.application.as_mut().unwrap();
+    let services = application.services.clone();
+    let session = || services.state.session.read().clone();
+    let right_edge = right_edge_of(&context);
+
+    drag_rail_entry(application, &context, "alpha", &right_edge);
+    let refused = presentation::message(
+        &application.locale,
+        "error.shellSlot.projectAlreadyInSlot",
+        &[],
+    );
+    let deadline = Instant::now() + DEADLINE;
+    while !application
+        .toasts
+        .is_showing(taide_native_ui::toast::Kind::Error, &refused)
+    {
+        assert!(Instant::now() < deadline, "rail drop refusal toast");
+        step(application, &context, Vec::new());
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        side_by_side(session().shell_slots.as_ref()),
+        Some((&ids[0], &ids[1])),
+        "a project already in a slot stays where it is when dropped from the rail"
+    );
+
+    drag_from(
+        application,
+        &context,
+        (
+            |output: &egui::FullOutput| slot_header_name(output, "alpha"),
+            &right_edge,
+        ),
+        |_| {},
+    );
+    paint_until(
+        application,
+        &context,
+        "header move",
+        |_| {},
+        |_| side_by_side(session().shell_slots.as_ref()) == Some((&ids[1], &ids[0])),
+    );
+    let persisted: taide_model::project::SessionState =
+        serde_json::from_slice(&std::fs::read(services.state.paths.session_file()).unwrap())
+            .unwrap();
+    assert_eq!(
+        side_by_side(persisted.shell_slots.as_ref()),
+        Some((&ids[1], &ids[0])),
+        "the swapped layout is saved"
+    );
+    assert_eq!(persisted.focused_shell_slot, session().focused_shell_slot);
+    assert_eq!(session().active_project.as_ref(), Some(&ids[0]));
+    assert_eq!(
+        session().projects.len(),
+        2,
+        "moving a slot closes no project"
+    );
+    assert!(!taide_native_ui::project_drag::is_dragging(&context));
+}
+
+fn error_toasts(application: &NativeApplication) -> usize {
+    application
+        .toasts
+        .inspection()
+        .iter()
+        .filter(|toast| toast.kind == taide_native_ui::toast::Kind::Error)
+        .count()
+}
+
+#[test]
+fn 실제_app_슬롯_헤더를_끄는_동안_web_preview를_숨기고_그_프로젝트를_보이지_않는_slot에서_온_이동_요청은_어느_slot도_닫지_않고_거절된다()
+ {
+    let (mut fixture, context, ids) = alpha_beta_side_by_side("slot-header-stale-move");
+    let application = fixture.application.as_mut().unwrap();
+    let services = application.services.clone();
+    let session = || services.state.session.read().clone();
+    let right_edge = right_edge_of(&context);
+    assert!(
+        application.is_web_view_unobstructed(&context),
+        "nothing hides a web preview before the drag"
+    );
+
+    let mut was_web_view_hidden = false;
+    drag_from(
+        application,
+        &context,
+        (
+            |output: &egui::FullOutput| slot_header_name(output, "alpha"),
+            &right_edge,
+        ),
+        |application| {
+            was_web_view_hidden = taide_native_ui::project_drag::is_dragging(&context)
+                && !application.is_web_view_unobstructed(&context);
+        },
+    );
+    assert!(
+        was_web_view_hidden,
+        "a running header drag hides web previews like a rail drag"
+    );
+    paint_until(
+        application,
+        &context,
+        "header move",
+        |_| {},
+        |_| side_by_side(session().shell_slots.as_ref()) == Some((&ids[1], &ids[0])),
+    );
+    assert!(
+        application.is_web_view_unobstructed(&context),
+        "the drop shows web previews again"
+    );
+
+    let Some(ShellSlotTree::Split { children, .. }) = session().shell_slots else {
+        panic!("two slots after the move")
+    };
+    let slots: Vec<ShellSlotId> = children
+        .iter()
+        .filter_map(|child| match child {
+            ShellSlotTree::Leaf { slot_id, .. } => Some(slot_id.clone()),
+            ShellSlotTree::Split { .. } => None,
+        })
+        .collect();
+    let (errors, layout) = (error_toasts(application), session().shell_slots);
+    assert!(application.submit(HostCommand::Shell(
+        crate::domains::shell::Command::MoveProjectToSlot {
+            project: ids[0].clone(),
+            from: slots[0].clone(),
+            slot: slots[1].clone(),
+            edge: taide_model::project::ShellSlotEdge::Left,
+        }
+    )));
+    let deadline = Instant::now() + DEADLINE;
+    while error_toasts(application) == errors {
+        assert!(Instant::now() < deadline, "stale move refusal toast");
+        step(application, &context, Vec::new());
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        session().shell_slots,
+        layout,
+        "a move from a slot that no longer shows the project closes no slot"
+    );
 }
 
 fn step_until_state(

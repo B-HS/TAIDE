@@ -134,6 +134,7 @@ struct Entry {
     toggle: Rect,
     editor: Rect,
     preview: Option<Rect>,
+    divider: Option<taide_native_ui::split::DividerPointer>,
 }
 
 impl Default for Entry {
@@ -152,6 +153,7 @@ impl Default for Entry {
             toggle: Rect::NOTHING,
             editor: Rect::NOTHING,
             preview: None,
+            divider: None,
         }
     }
 }
@@ -302,7 +304,7 @@ impl State {
         pane: &PaneId,
         language: &str,
         thickness: f32,
-        border: egui::Color32,
+        (border, ring): (egui::Color32, egui::Color32),
     ) -> (Rect, Option<Rect>) {
         let rect = ui.available_rect_before_wrap();
         let key = (ui.ctx().viewport_id(), pane.clone());
@@ -312,21 +314,27 @@ impl State {
         if !entry.enabled || language != "markdown" {
             entry.editor = rect;
             entry.preview = None;
+            entry.divider = None;
             return (rect, None);
         }
         let gap = thickness.max(0.0).min(rect.width());
         let extent = (rect.width() - gap).max(0.0);
         let center = rect.left() + extent * entry.fraction + gap * INITIAL_FRACTION;
-        let response = ui.interact(
-            Rect::from_center_size(
-                egui::pos2(center, rect.center().y),
-                egui::vec2(taide_native_ui::split::RESIZE_HIT_SIZE, rect.height()),
-            ),
-            egui::Id::new(("markdown-divider", &key)),
-            egui::Sense::click_and_drag(),
+        let hit = Rect::from_center_size(
+            egui::pos2(center, rect.center().y),
+            egui::vec2(taide_native_ui::split::RESIZE_HIT_SIZE, rect.height()),
         );
-        if response.dragged() && extent > 0.0 {
-            entry.fraction = (entry.fraction + response.drag_delta().x / extent)
+        let handle = egui::Id::new(("markdown-divider", &key));
+        let response = ui.interact(hit, handle, egui::Sense::focusable_noninteractive());
+        let (pointer, raised) = taide_native_ui::split::divider_pointer(
+            ui,
+            handle,
+            hit,
+            taide_native_ui::split::divider_cursor(taide_model::layout::SplitDir::Horizontal),
+        );
+        entry.divider = Some(raised);
+        if pointer.dragged() && extent > 0.0 {
+            entry.fraction = (entry.fraction + pointer.drag_delta().x / extent)
                 .clamp(MIN_FRACTION, MAX_FRACTION);
         }
         if response.has_focus() && extent > 0.0 {
@@ -345,7 +353,14 @@ impl State {
         ui.painter().vline(
             edge + gap * INITIAL_FRACTION,
             rect.y_range(),
-            egui::Stroke::new(gap, border),
+            egui::Stroke::new(
+                gap,
+                if pointer.hovered() || pointer.dragged() {
+                    ring
+                } else {
+                    border
+                },
+            ),
         );
         entry.editor = Rect::from_min_max(rect.min, egui::pos2(edge, rect.bottom()));
         entry.preview = Some(Rect::from_min_max(
@@ -353,6 +368,16 @@ impl State {
             rect.max,
         ));
         (entry.editor, entry.preview)
+    }
+
+    pub(crate) fn raise_divider(&self, ui: &Ui, pane: &PaneId) {
+        if let Some(divider) = self
+            .entries
+            .get(&(ui.ctx().viewport_id(), pane.clone()))
+            .and_then(|entry| entry.divider)
+        {
+            divider.raise(ui);
+        }
     }
 
     /// The preview's input before it paints: the source follows `snapshot` after the update delay

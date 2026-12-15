@@ -1368,7 +1368,9 @@ fn graph_separator(
             id,
             Sense::drag(),
         )
-        .on_hover_cursor(egui::CursorIcon::ResizeVertical);
+        .on_hover_cursor(crate::split::divider_cursor(
+            taide_model::layout::SplitDir::Vertical,
+        ));
     response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ResizeHandle));
     let max = (area.height() - layout.separator.height()).max(0.0);
     let dragged = ui.data(|data| data.get_temp::<f32>(id));

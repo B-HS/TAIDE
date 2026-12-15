@@ -1,10 +1,68 @@
-use egui::{Rect, pos2};
+use egui::{CursorIcon, Id, InteractOptions, Rect, Response, Sense, Ui, pos2};
 use taide_model::layout::SplitDir;
 
 pub const MIN_PANE_SIZE: f32 = 120.0;
 pub const RESIZE_HIT_SIZE: f32 = 8.0;
 pub const PERCENT_TOTAL: f32 = 100.0;
 pub const KEYBOARD_RESIZE_STEP: f32 = 8.0;
+const DIVIDER_POINTER_SALT: &str = "divider-pointer";
+
+/// The original `PaneSeparator` cursor (`pane-separator.tsx` 18): `col-resize` between panes side
+/// by side, `row-resize` between stacked panes.
+pub fn divider_cursor(dir: SplitDir) -> CursorIcon {
+    match dir {
+        SplitDir::Horizontal => CursorIcon::ResizeColumn,
+        SplitDir::Vertical => CursorIcon::ResizeRow,
+    }
+}
+
+/// The pointer side of a divider, kept apart from its focusable keyboard handle so it can sit
+/// above the panes drawn after it, like react-resizable-panels hit-testing its separators' 8px
+/// regions before any panel content.
+#[derive(Clone, Copy)]
+pub struct DividerPointer {
+    id: Id,
+    hit: Rect,
+    cursor: Option<CursorIcon>,
+}
+
+/// Senses pointer hover and drags over `hit` for the divider whose keyboard handle is `handle`.
+/// Call [`DividerPointer::raise`] once the panes around it are drawn.
+pub fn divider_pointer(
+    ui: &Ui,
+    handle: Id,
+    hit: Rect,
+    cursor: CursorIcon,
+) -> (Response, DividerPointer) {
+    let id = handle.with(DIVIDER_POINTER_SALT);
+    let response = ui.interact(hit, id, Sense::DRAG);
+    let is_active = response.hovered() || response.dragged();
+    (
+        response,
+        DividerPointer {
+            id,
+            hit,
+            cursor: is_active.then_some(cursor),
+        },
+    )
+}
+
+impl DividerPointer {
+    /// Puts the target above everything drawn since [`divider_pointer`] for the next frame's hit
+    /// test, and shows the divider cursor while it is hovered or dragged, the drag included after
+    /// the pointer leaves the target (the library sets the cursor on the whole document then).
+    pub fn raise(self, ui: &Ui) {
+        ui.interact_opt(
+            self.hit,
+            self.id,
+            Sense::DRAG,
+            InteractOptions { move_to_top: true },
+        );
+        if let Some(cursor) = self.cursor {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+    }
+}
 
 pub fn normalized_sizes(sizes: &[f32], count: usize) -> Vec<f32> {
     if count == 0 {

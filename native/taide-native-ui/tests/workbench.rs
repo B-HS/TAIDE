@@ -18,7 +18,9 @@ use taide_native_ui::error_boundary::Region;
 use taide_native_ui::intents::explorer_search;
 use taide_native_ui::lucide_icons::{self, Lucide};
 use taide_native_ui::presentation::{apply_visuals, visuals};
-use taide_native_ui::project_drag::{DRAGGING_OPACITY, is_dragging, slot_drop_preview};
+use taide_native_ui::project_drag::{
+    DRAGGING_OPACITY, is_dragging, shell_slot_edge, slot_drop_preview,
+};
 use taide_native_ui::project_rail::{RailColors, RailIcon};
 use taide_native_ui::shell::{
     EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_FRACTION, EXPLORER_MIN_WIDTH, ExplorerMount, NativeShell,
@@ -8873,6 +8875,229 @@ fn pane_분할선은_놓을때_그_분할의_퍼센트를_요청하고_포인터
     );
 }
 
+const DIVIDER_BORDER: Color32 = Color32::from_rgb(81, 82, 83);
+const DIVIDER_RING: Color32 = Color32::from_rgb(91, 92, 93);
+const DIVIDER_GRIP_OFFSET: f32 = 3.0;
+const DIVIDER_EDGE_PROBE: f32 = 2.0;
+const DIVIDER_TAB_PROBE: f32 = 24.0;
+const DIVIDER_LINE_TOLERANCE: f32 = 0.01;
+const _: () = assert!(DIVIDER_GRIP_OFFSET < taide_native_ui::split::RESIZE_HIT_SIZE / 2.0);
+
+fn divider_line_colors(output: &egui::FullOutput, dir: SplitDir, at: f32) -> Vec<Color32> {
+    flat_shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if [DIVIDER_BORDER, DIVIDER_RING].contains(&stroke.color)
+                    && match dir {
+                        SplitDir::Horizontal => {
+                            points[0].x == points[1].x
+                                && (points[0].x - at).abs() <= DIVIDER_LINE_TOLERANCE
+                        }
+                        SplitDir::Vertical => {
+                            points[0].y == points[1].y
+                                && (points[0].y - at).abs() <= DIVIDER_LINE_TOLERANCE
+                        }
+                    } =>
+            {
+                Some(stroke.color)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn divider_findings(
+    snapshot: &ShellSnapshot,
+    divider: egui::Id,
+    dir: SplitDir,
+    grip: impl Fn(Rect) -> egui::Pos2,
+) -> Vec<String> {
+    let mut shell = shell(WindowScope::Main);
+    shell.colors.border = DIVIDER_BORDER;
+    shell.colors.focus_border = DIVIDER_RING;
+    let context = egui::Context::default();
+    let mut time = 0.0;
+    let mut step = |events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        frame(&context, &shell, snapshot, time, events).1
+    };
+    let axis = |rect: Rect| match dir {
+        SplitDir::Horizontal => rect.center().x,
+        SplitDir::Vertical => rect.center().y,
+    };
+    let expected = match dir {
+        SplitDir::Horizontal => egui::CursorIcon::ResizeColumn,
+        SplitDir::Vertical => egui::CursorIcon::ResizeRow,
+    };
+    step(Vec::new());
+    let mut findings = Vec::new();
+    let resting = step(vec![egui::Event::PointerMoved(pos2(
+        WINDOW_SIZE[0] / 2.0,
+        TITLE_HEIGHT / 2.0,
+    ))]);
+    let target = context.read_response(divider).expect("the divider").rect;
+    let line = divider_line_colors(&resting, dir, axis(target));
+    if line != [DIVIDER_BORDER] {
+        findings.push(format!("resting line {line:?}"));
+    }
+    for (label, position) in [("center", target.center()), ("grip", grip(target))] {
+        assert!(
+            target.contains(position),
+            "{label} {position:?} in {target:?}"
+        );
+        step(vec![egui::Event::PointerMoved(position)]);
+        let hovered = step(Vec::new());
+        let cursor = hovered.platform_output.cursor_icon;
+        if cursor != expected {
+            findings.push(format!("{label} hover cursor {cursor:?}"));
+        }
+        let line = divider_line_colors(&hovered, dir, axis(target));
+        if line != [DIVIDER_RING] {
+            findings.push(format!("{label} hover line {line:?}"));
+        }
+    }
+    let start = grip(target);
+    let leave = match dir {
+        SplitDir::Horizontal => pos2(WINDOW_SIZE[0] - DIVIDER_EDGE_PROBE, start.y),
+        SplitDir::Vertical => pos2(start.x, WINDOW_SIZE[1] - STATUS_HEIGHT - DIVIDER_EDGE_PROBE),
+    };
+    step(primary_button(start, true));
+    step(vec![egui::Event::PointerMoved(leave)]);
+    let held = step(Vec::new());
+    if is_dragging(&context) || tab_drag::is_dragging(&context) {
+        findings.push("grip press also drags the neighbor's header or tab".to_owned());
+    }
+    step(Vec::new());
+    let moved = context.read_response(divider).expect("the divider").rect;
+    assert!(
+        axis(moved) != axis(target) && !moved.contains(leave),
+        "the divider moves and stops short of the pointer: {target:?} -> {moved:?}, pointer {leave:?}"
+    );
+    let cursor = held.platform_output.cursor_icon;
+    if cursor != expected {
+        findings.push(format!("dragged outside cursor {cursor:?}"));
+    }
+    let line = divider_line_colors(&held, dir, axis(moved));
+    if line != [DIVIDER_RING] {
+        findings.push(format!("dragged outside line {line:?}"));
+    }
+    step(primary_button(leave, false));
+    findings
+}
+
+fn with_slot_dir(mut snapshot: ShellSnapshot, dir: SplitDir) -> ShellSnapshot {
+    if let Some(ShellSlotTree::Split { dir: tree_dir, .. }) = &mut snapshot.shell.tree {
+        *tree_dir = dir;
+    }
+    snapshot
+}
+
+#[test]
+fn 슬롯_분할선은_좌우면_col_resize_위아래면_row_resize_커서와_ring_색을_hover와_끄는_동안_분할선을_벗어나도_낸다()
+ {
+    let root: &[u32] = &[];
+    let divider = egui::Id::new(("shell-split", root)).with(0usize);
+    let side_by_side = divider_findings(
+        &with_slot_dir(fixture(), SplitDir::Horizontal),
+        divider,
+        SplitDir::Horizontal,
+        |target| {
+            pos2(
+                target.center().x + DIVIDER_GRIP_OFFSET,
+                target.top() + SLOT_HEADER_HEIGHT / 2.0,
+            )
+        },
+    );
+    let stacked = divider_findings(
+        &with_slot_dir(fixture(), SplitDir::Vertical),
+        divider,
+        SplitDir::Vertical,
+        |target| pos2(target.center().x, target.center().y + DIVIDER_GRIP_OFFSET),
+    );
+    assert!(
+        side_by_side.is_empty() && stacked.is_empty(),
+        "side by side {side_by_side:#?}, stacked {stacked:#?}"
+    );
+}
+
+#[test]
+fn pane_분할선은_좌우면_col_resize_위아래면_row_resize_커서와_ring_색을_옆_pane_탭_위_누름영역과_끄는_동안에도_낸다()
+ {
+    let (snapshot, project, split, _) = split_pane_snapshot();
+    let divider = egui::Id::new(("pane-split", &project, &split)).with(0usize);
+    let side_by_side = divider_findings(&snapshot, divider, SplitDir::Horizontal, |target| {
+        pos2(
+            target.center().x + DIVIDER_GRIP_OFFSET,
+            target.top() + TAB_HEIGHT / 2.0,
+        )
+    });
+    let mut stacked_snapshot = snapshot;
+    if let Some(PaneNode::Split { dir, .. }) = stacked_snapshot
+        .layouts
+        .get_mut(&project)
+        .map(|layout| &mut layout.root)
+    {
+        *dir = SplitDir::Vertical;
+    }
+    let stacked = divider_findings(&stacked_snapshot, divider, SplitDir::Vertical, |target| {
+        pos2(
+            target.left() + DIVIDER_TAB_PROBE,
+            target.center().y + DIVIDER_GRIP_OFFSET,
+        )
+    });
+    assert!(
+        side_by_side.is_empty() && stacked.is_empty(),
+        "side by side {side_by_side:#?}, stacked {stacked:#?}"
+    );
+}
+
+#[test]
+fn problems_분리선은_원본_세로_분할의_row_resize_커서를_hover와_끄는_동안_분리선을_벗어나도_낸다() {
+    let snapshot = fixture();
+    let slot = snapshot.shell.focused.clone().unwrap();
+    let divider = egui::Id::new(("problems-divider", &slot));
+    let context = egui::Context::default();
+    let mut time = 0.0;
+    let mut cursor = |events: Vec<egui::Event>| {
+        time += FRAME_SECONDS;
+        let surfaces = Surfaces {
+            problems_open: std::collections::HashSet::from([slot.clone()]),
+            ..Default::default()
+        };
+        rail_frame(&context, &snapshot, surfaces, time, events)
+            .2
+            .platform_output
+            .cursor_icon
+    };
+    cursor(Vec::new());
+    cursor(Vec::new());
+    let target = context
+        .read_response(divider)
+        .expect("the problems divider")
+        .rect;
+    cursor(vec![egui::Event::PointerMoved(target.center())]);
+    let hovered = cursor(Vec::new());
+    let leave = pos2(
+        target.center().x,
+        WINDOW_SIZE[1] - STATUS_HEIGHT - DIVIDER_EDGE_PROBE,
+    );
+    cursor(primary_button(target.center(), true));
+    cursor(vec![egui::Event::PointerMoved(leave)]);
+    let held = cursor(Vec::new());
+    cursor(Vec::new());
+    let moved = context.read_response(divider).unwrap().rect;
+    cursor(primary_button(leave, false));
+    assert!(
+        moved.center().y > target.center().y && !moved.contains(leave),
+        "{target:?} -> {moved:?}, pointer {leave:?}"
+    );
+    assert_eq!(
+        [hovered, held],
+        [egui::CursorIcon::ResizeRow, egui::CursorIcon::ResizeRow]
+    );
+}
+
 #[test]
 fn 슬롯_탐색기는_기본_240px이고_끌면_180px과_슬롯의_40퍼센트_사이에서_멈춘다() {
     assert_eq!(EXPLORER_DEFAULT_WIDTH, ORIGINAL_EXPLORER_DEFAULT_PX);
@@ -10486,4 +10711,493 @@ fn 슬롯_헤더_내용은_원본_h_6_border_b_items_center처럼_하단선_위_
     }
     assert!(failures.is_empty(), "{failures:#?}");
     assert_eq!((warnings.len(), warned_headers), (1, 1), "{warnings:?}");
+}
+
+fn header_drag_context() -> egui::Context {
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    taide_native_ui::presentation::disable_label_text_selection(&context);
+    context
+}
+
+fn side_by_side_slot_areas() -> Vec<Rect> {
+    let body = Rect::from_min_max(
+        pos2(PROJECT_RAIL_WIDTH, TITLE_HEIGHT),
+        pos2(WINDOW_SIZE[0], WINDOW_SIZE[1] - STATUS_HEIGHT),
+    );
+    child_rects(body, SplitDir::Horizontal, &[50.0, 50.0], SPLIT_THICKNESS)
+}
+
+fn below_slot_header(area: Rect) -> Rect {
+    Rect::from_min_max(pos2(area.left(), area.top() + SLOT_HEADER_HEIGHT), area.max)
+}
+
+fn header_name(output: &egui::FullOutput, name: &str) -> Rect {
+    text_rects_named(output, name)
+        .into_iter()
+        .find(|rect| rect.left() >= PROJECT_RAIL_WIDTH)
+        .unwrap_or_else(|| panic!("{name}"))
+}
+
+fn is_drop_preview(output: &egui::FullOutput, preview: Rect) -> bool {
+    output.shapes.iter().any(|clipped| {
+        matches!(&clipped.shape,
+            egui::Shape::Rect(shape)
+                if shape.fill == DROP_TARGET.gamma_multiply(DROP_PREVIEW_FILL_OPACITY)
+                    && shape.stroke == Stroke::new(CSS_BORDER_WIDTH, DROP_TARGET)
+                    && (shape.rect.min - preview.min).length() < PIXEL_SNAP_TOLERANCE
+                    && (shape.rect.max - preview.max).length() < PIXEL_SNAP_TOLERANCE)
+    })
+}
+
+fn is_drag_tile_at(output: &egui::FullOutput, center: egui::Pos2) -> bool {
+    output.shapes.iter().any(|clipped| {
+        matches!(&clipped.shape,
+            egui::Shape::Rect(shape)
+                if shape.fill == RAIL_ACTIVE.gamma_multiply(DRAG_PREVIEW_OPACITY)
+                    && (shape.rect.center() - center).length() < PIXEL_SNAP_TOLERANCE
+                    && (shape.rect.size() - egui::Vec2::splat(RAIL_BUTTON_SIDE)).length()
+                        < PIXEL_SNAP_TOLERANCE)
+    })
+}
+
+#[test]
+fn 슬롯_헤더의_프로젝트_이름을_4px_넘게_끌면_rail_끌기처럼_놓기_영역_미리보기와_끌기_타일을_그리고_rail_아이콘을_흐린다()
+ {
+    let snapshot = fixture();
+    let context = header_drag_context();
+    let mut time = 0.0;
+    let (_, output) = menu_step(&context, &snapshot, &mut time, Vec::new());
+    let name = header_name(&output, &snapshot.projects[0].name);
+    let icon = rail_node(&output, &snapshot.projects[0].name);
+    let target = below_slot_header(side_by_side_slot_areas()[1]);
+    let right_zone = pos2(target.right() - SLOT_EDGE_INSET, target.center().y);
+
+    let (_, surfaces, held, was_dragging) = drag_rail(
+        &context,
+        &snapshot,
+        &mut time,
+        (
+            name.center(),
+            &[
+                name.center() + vec2(ABOVE_ACTIVATION_DISTANCE, 0.0),
+                right_zone,
+            ],
+        ),
+        Vec::new(),
+    );
+
+    assert!(
+        was_dragging,
+        "a press on a slot header's name carried past 4px is the project's drag"
+    );
+    let preview = slot_drop_preview(target, DropEdge::Right);
+    assert!(
+        is_drop_preview(&held, preview),
+        "the hovered slot previews its right half like a rail drag: {preview:?}"
+    );
+    assert!(
+        is_drag_tile_at(&held, right_zone),
+        "the rail drag's 40px tile follows the pointer"
+    );
+    let faded: Vec<f32> = surfaces
+        .rail_icons
+        .iter()
+        .filter(|(_, rect, ..)| (rect.center() - icon.center()).length() < PIXEL_SNAP_TOLERANCE)
+        .map(|(.., opacity)| *opacity)
+        .collect();
+    assert_eq!(
+        faded,
+        vec![DRAGGING_OPACITY],
+        "the project's rail icon stays in place faded like the source of a rail drag"
+    );
+}
+
+type SlotRequest = (Option<ShellSlotId>, ProjectId, ShellSlotId, ShellSlotEdge);
+
+fn slot_requests(intents: &[ShellIntent]) -> Vec<SlotRequest> {
+    intents
+        .iter()
+        .filter_map(|intent| match intent {
+            ShellIntent::OpenProjectInSlot {
+                project,
+                slot,
+                edge,
+            } => Some((None, project.clone(), slot.clone(), *edge)),
+            ShellIntent::Shell(taide_native_ui::intents::shell::Intent::MoveProjectToSlot {
+                project,
+                from,
+                slot,
+                edge,
+            }) => Some((Some(from.clone()), project.clone(), slot.clone(), *edge)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn side_by_side_slot_ids(snapshot: &ShellSnapshot) -> Vec<ShellSlotId> {
+    let Some(ShellSlotTree::Split { children, .. }) = &snapshot.shell.tree else {
+        panic!("fixture splits two slots")
+    };
+    children
+        .iter()
+        .filter_map(|child| match child {
+            ShellSlotTree::Leaf { slot_id, .. } => Some(slot_id.clone()),
+            ShellSlotTree::Split { .. } => None,
+        })
+        .collect()
+}
+
+fn drop_points(body: Rect) -> [(DropEdge, egui::Pos2); 5] {
+    let center = body.center();
+    [
+        (
+            DropEdge::Left,
+            pos2(body.left() + SLOT_EDGE_INSET, center.y),
+        ),
+        (
+            DropEdge::Right,
+            pos2(body.right() - SLOT_EDGE_INSET, center.y),
+        ),
+        (DropEdge::Top, pos2(center.x, body.top() + SLOT_EDGE_INSET)),
+        (
+            DropEdge::Bottom,
+            pos2(center.x, body.bottom() - SLOT_EDGE_INSET),
+        ),
+        (DropEdge::Center, center),
+    ]
+}
+
+#[test]
+fn 슬롯_헤더를_다른_슬롯의_네_가장자리와_가운데에_놓으면_rail_끌기와_같은_자리로_그_프로젝트를_옮기길_요청한다()
+ {
+    let snapshot = fixture();
+    let projects: Vec<_> = snapshot
+        .projects
+        .iter()
+        .map(|project| project.id.clone())
+        .collect();
+    let slots = side_by_side_slot_ids(&snapshot);
+    let context = header_drag_context();
+    let mut time = 0.0;
+    let (_, output) = menu_step(&context, &snapshot, &mut time, Vec::new());
+    let name = header_name(&output, &snapshot.projects[0].name);
+    let icon = rail_node(&output, &snapshot.projects[0].name);
+    let target = below_slot_header(side_by_side_slot_areas()[1]);
+    let mut failures = Vec::new();
+    for (edge, point) in drop_points(target) {
+        let (rail, ..) = drag_rail(
+            &context,
+            &snapshot,
+            &mut time,
+            (
+                icon.center(),
+                &[icon.center() + vec2(ABOVE_ACTIVATION_DISTANCE, 0.0), point],
+            ),
+            Vec::new(),
+        );
+        let (header, ..) = drag_rail(
+            &context,
+            &snapshot,
+            &mut time,
+            (
+                name.center(),
+                &[name.center() + vec2(ABOVE_ACTIVATION_DISTANCE, 0.0), point],
+            ),
+            Vec::new(),
+        );
+        let rail = slot_requests(&rail);
+        let header = slot_requests(&header);
+        let landed = |requests: &[SlotRequest]| {
+            requests
+                .iter()
+                .map(|(_, project, slot, edge)| (project.clone(), slot.clone(), *edge))
+                .collect::<Vec<_>>()
+        };
+        let is_expected = rail.len() == 1
+            && rail[0].0.is_none()
+            && landed(&rail)
+                == vec![(projects[0].clone(), slots[1].clone(), shell_slot_edge(edge))]
+            && landed(&header) == landed(&rail)
+            && header
+                .iter()
+                .all(|request| request.0.as_ref() == Some(&slots[0]));
+        if !is_expected {
+            failures.push(format!("{edge:?}: rail {rail:?}, header {header:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 슬롯_헤더를_자기_슬롯_가운데에_놓으면_요청이_없고_자기_슬롯_가장자리에는_rail_끌기와_같은_요청을_보낸다()
+ {
+    let snapshot = fixture();
+    let slots = side_by_side_slot_ids(&snapshot);
+    let context = header_drag_context();
+    let mut time = 0.0;
+    let (_, output) = menu_step(&context, &snapshot, &mut time, Vec::new());
+    let name = header_name(&output, &snapshot.projects[0].name);
+    let icon = rail_node(&output, &snapshot.projects[0].name);
+    let own = below_slot_header(side_by_side_slot_areas()[0]);
+    let start = name.center() + vec2(0.0, ABOVE_ACTIVATION_DISTANCE);
+
+    let (intents, _, _, was_dragging) = drag_rail(
+        &context,
+        &snapshot,
+        &mut time,
+        (name.center(), &[start, own.center()]),
+        Vec::new(),
+    );
+    assert!(was_dragging);
+    assert!(
+        slot_requests(&intents).is_empty() && !intents.iter().any(is_reorder),
+        "a project dropped on the centre of its own slot asks for nothing: {intents:?}"
+    );
+
+    let right_edge = pos2(own.right() - SLOT_EDGE_INSET, own.center().y);
+    let (header, ..) = drag_rail(
+        &context,
+        &snapshot,
+        &mut time,
+        (name.center(), &[start, right_edge]),
+        Vec::new(),
+    );
+    let (rail, ..) = drag_rail(
+        &context,
+        &snapshot,
+        &mut time,
+        (
+            icon.center(),
+            &[
+                icon.center() + vec2(ABOVE_ACTIVATION_DISTANCE, 0.0),
+                right_edge,
+            ],
+        ),
+        Vec::new(),
+    );
+    assert_eq!(
+        slot_requests(&header),
+        vec![(
+            None,
+            snapshot.projects[0].id.clone(),
+            slots[0].clone(),
+            ShellSlotEdge::Right
+        )],
+        "its own slot's edge sends the rail's request, which the server refuses for a project \
+         already in a slot"
+    );
+    assert_eq!(slot_requests(&header), slot_requests(&rail));
+}
+
+fn sized_rail_step(
+    context: &egui::Context,
+    snapshot: &ShellSnapshot,
+    time: &mut f64,
+    size: egui::Vec2,
+    events: Vec<egui::Event>,
+) -> (Vec<ShellIntent>, egui::FullOutput) {
+    *time += FRAME_SECONDS;
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)),
+        time: Some(*time),
+        events,
+        ..Default::default()
+    };
+    let mut surfaces = Surfaces::default();
+    let mut intents = Vec::new();
+    let mut output = context.run_ui(input, |ui| {
+        intents.extend(shell(WindowScope::Main).show(ui, snapshot, &mut surfaces));
+    });
+    output.textures_delta.clear();
+    (intents, output)
+}
+
+const RESIZED_WINDOW_WIDTH: f32 = 1200.0;
+
+#[test]
+fn 슬롯_헤더_끌기는_escape와_창_크기_변경에_취소되어_놓아도_요청이_없다() {
+    let snapshot = fixture();
+    let context = header_drag_context();
+    let mut time = 0.0;
+    let (_, output) = menu_step(&context, &snapshot, &mut time, Vec::new());
+    let name = header_name(&output, &snapshot.projects[0].name);
+    let target = below_slot_header(side_by_side_slot_areas()[1]);
+    let right_zone = pos2(target.right() - SLOT_EDGE_INSET, target.center().y);
+    let path = [
+        name.center() + vec2(ABOVE_ACTIVATION_DISTANCE, 0.0),
+        right_zone,
+    ];
+
+    let escape = [true, false]
+        .map(|pressed| egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        })
+        .to_vec();
+    let (intents, _, _, was_dragging) = drag_rail(
+        &context,
+        &snapshot,
+        &mut time,
+        (name.center(), &path),
+        escape,
+    );
+    assert!(was_dragging);
+    assert!(
+        slot_requests(&intents).is_empty(),
+        "Escape cancels the header drag: {intents:?}"
+    );
+
+    let window = vec2(WINDOW_SIZE[0], WINDOW_SIZE[1]);
+    let mut intents = Vec::new();
+    let mut step = |size: egui::Vec2, events: Vec<egui::Event>| {
+        let (frame_intents, output) = sized_rail_step(&context, &snapshot, &mut time, size, events);
+        intents.extend(frame_intents);
+        output
+    };
+    step(window, primary_button(name.center(), true));
+    for point in path {
+        step(window, vec![egui::Event::PointerMoved(point)]);
+    }
+    assert!(is_dragging(&context), "the header drag is running");
+    let resized = step(
+        vec2(RESIZED_WINDOW_WIDTH, WINDOW_SIZE[1]),
+        vec![egui::Event::PointerMoved(right_zone)],
+    );
+    assert!(!is_dragging(&context), "a window resize cancels the drag");
+    assert!(
+        !resized.shapes.iter().any(|clipped| matches!(&clipped.shape,
+            egui::Shape::Rect(shape) if shape.stroke.color == DROP_TARGET)),
+        "no zone is previewed once the drag is cancelled"
+    );
+    step(
+        vec2(RESIZED_WINDOW_WIDTH, WINDOW_SIZE[1]),
+        primary_button(right_zone, false),
+    );
+    step(vec2(RESIZED_WINDOW_WIDTH, WINDOW_SIZE[1]), Vec::new());
+    assert!(
+        slot_requests(&intents).is_empty(),
+        "a release after the resize asks for nothing: {intents:?}"
+    );
+}
+
+#[test]
+fn 슬롯_헤더를_4px_안에서_놓으면_끌기가_아니라_그_슬롯_포커스만_요청한다() {
+    let snapshot = fixture();
+    let slots = side_by_side_slot_ids(&snapshot);
+    assert_eq!(snapshot.shell.focused.as_ref(), Some(&slots[1]));
+    let context = header_drag_context();
+    let mut time = 0.0;
+    let (_, output) = menu_step(&context, &snapshot, &mut time, Vec::new());
+    let name = header_name(&output, &snapshot.projects[0].name);
+
+    let (intents, _, _, was_dragging) = drag_rail(
+        &context,
+        &snapshot,
+        &mut time,
+        (
+            name.center(),
+            &[name.center() + vec2(BELOW_ACTIVATION_DISTANCE, 0.0)],
+        ),
+        Vec::new(),
+    );
+
+    assert!(!was_dragging, "within 4px the press is still pending");
+    assert!(
+        intents.iter().any(|intent| matches!(
+            intent,
+            ShellIntent::Mutate(ShellMutation::FocusSlot(slot)) if slot == &slots[0]
+        )),
+        "the press focuses the header's slot as before: {intents:?}"
+    );
+    assert!(slot_requests(&intents).is_empty(), "{intents:?}");
+}
+
+const HEADER_DIVIDER_PROBE: f32 = 2.0;
+const _: () =
+    assert!(HEADER_DIVIDER_PROBE + SPLIT_THICKNESS < taide_native_ui::split::RESIZE_HIT_SIZE / 2.0);
+
+#[test]
+fn 슬롯_헤더의_닫기_버튼과_root누락_경고와_옆_분할선에서_시작한_누름은_헤더_끌기가_되지_않는다() {
+    let mut snapshot = fixture();
+    snapshot.projects[0].root_missing = true;
+    let context = header_drag_context();
+    let mut time = 0.0;
+    let mut intents = Vec::new();
+    let (surfaces, output) = rail_step(&context, &snapshot, &mut time, Vec::new(), &mut intents);
+    let header = side_by_side_slot_areas()[0];
+    let header = Rect::from_min_size(header.min, vec2(header.width(), SLOT_HEADER_HEIGHT));
+    let root_missing = format!("{:?}", RailIcon::RootMissing);
+    let warning = surfaces
+        .rail_icons
+        .iter()
+        .find(|(icon, rect, ..)| icon == &root_missing && header.contains_rect(*rect))
+        .map(|(_, rect, ..)| *rect)
+        .expect("root missing warning in the first header");
+    let close = node_rects(&output, "shellSlot.close")
+        .into_iter()
+        .find(|rect| header.contains_rect(*rect))
+        .expect("first header close button");
+    let target = below_slot_header(side_by_side_slot_areas()[1]);
+    let right_zone = pos2(target.right() - SLOT_EDGE_INSET, target.center().y);
+
+    for (part, start) in [("close", close), ("warning", warning)] {
+        let (intents, _, _, was_dragging) = drag_rail(
+            &context,
+            &snapshot,
+            &mut time,
+            (
+                start.center(),
+                &[
+                    start.center() + vec2(0.0, ABOVE_ACTIVATION_DISTANCE),
+                    right_zone,
+                ],
+            ),
+            Vec::new(),
+        );
+        assert!(!was_dragging, "a press on the {part} never drags");
+        assert!(
+            slot_requests(&intents).is_empty()
+                && !intents.iter().any(|intent| matches!(
+                    intent,
+                    ShellIntent::Mutate(ShellMutation::CloseSlot(_))
+                )),
+            "{part}: {intents:?}"
+        );
+    }
+
+    let [left, right] = [0, 1].map(|index| side_by_side_slot_areas()[index]);
+    let inside_headers = [
+        (
+            "left header",
+            pos2(left.right() - HEADER_DIVIDER_PROBE, header.center().y),
+        ),
+        (
+            "right header",
+            pos2(right.left() + HEADER_DIVIDER_PROBE, header.center().y),
+        ),
+    ];
+    for (side, start) in inside_headers {
+        let (intents, _, _, was_dragging) = drag_rail(
+            &context,
+            &snapshot,
+            &mut time,
+            (
+                start,
+                &[start + vec2(ABOVE_ACTIVATION_DISTANCE, 0.0), right_zone],
+            ),
+            Vec::new(),
+        );
+        assert!(
+            !was_dragging && slot_requests(&intents).is_empty(),
+            "{side}: the slot divider's 8px target keeps a press inside the header: {intents:?}"
+        );
+        assert!(
+            !slot_resizes(&intents).is_empty(),
+            "{side}: the divider resizes the slots instead: {intents:?}"
+        );
+    }
 }

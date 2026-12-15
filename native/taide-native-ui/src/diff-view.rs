@@ -3838,9 +3838,13 @@ fn show_staged<'r, Skipped: Copy>(
 /// A split sash (monaco `DiffEditorSash`); dragging it puts the split at the pointer plus
 /// `offset`, the gutter sash's distance from the split.
 fn drag_split(ui: &Ui, id: Id, sash: Rect, rect: Rect, offset: f32, split: &mut f32) {
-    let response = ui
-        .interact(sash, id, Sense::drag())
-        .on_hover_cursor(CursorIcon::ResizeHorizontal);
+    let response =
+        ui.interact(sash, id, Sense::drag())
+            .on_hover_cursor(if ui.ctx().os().is_mac() {
+                CursorIcon::ResizeColumn
+            } else {
+                CursorIcon::ResizeHorizontal
+            });
     if response.dragged()
         && let Some(position) = response.interact_pointer_pos()
         && rect.width() > 0.0

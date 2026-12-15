@@ -650,7 +650,7 @@ impl NativeApplication {
             .collect()
     }
 
-    fn is_web_view_unobstructed(&self, context: &egui::Context) -> bool {
+    pub(in crate::application) fn is_web_view_unobstructed(&self, context: &egui::Context) -> bool {
         !self.commands_state.keybindings.is_open()
             && !self.commands_state.palette.is_open()
             && self.editor_state.pending_tab_close.is_none()
