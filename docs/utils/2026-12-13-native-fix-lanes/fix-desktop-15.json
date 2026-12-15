@@ -1,0 +1,45 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-common-note.md",
+    "base": "59b4f4c8",
+    "date": "2026-12-15",
+    "lanes": [
+        "fix-desktop-15",
+        "fix-desktop-12",
+        "fix-desktop-13",
+        "fix-desktop-14"
+    ],
+    "lane": {
+        "key": "fix-desktop-15",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-15",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-15",
+        "docs": [
+            "16-remaining-commands-ui.md",
+            "10-remaining-shell.md",
+            "11-remaining-editor-preview.md",
+            "13-remaining-terminal-agent.md",
+            "20-gates-31-33.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격(native/taide-remote-web 과 앱의 원격 서버)은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "exceptions": "수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다(04-rules-and-conventions.md 1.3). 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 셸 명령에 파이프를 쓰지 않습니다. 고치기 전에 UI crate 전체와 관련 앱 필터의 통과 수를 먼저 적습니다. additions 묶음은 사용자 지시(\"shortcut도 다 확인해서 수정 및 고도화해두고\")로 원본에 없는 단축키를 더합니다. 그 묶음이 정한 범위 밖의 새 명령이나 새 화면은 만들지 않습니다. 새 실제 App 검사는 fix-desktop-9 가 정리한 방식(관찰이 끝나길 기다림, 단언할 상태 자체를 기다림, 프레임을 멈출 때 잠금을 쥔 응답이 없음을 전제 단언)으로 흔들리지 않게 씁니다.",
+        "note": "\n# 이 lane(fix-desktop-15)의 범위\n사용자가 2026-12-15 에 병합된 개발 빌드를 직접 써 보며 알려 준 단축키 건입니다(user-16). 사용자 문장: \"keyboard shortcut에 command + o 누르면 open 창이 나와야하는데 그것도없고 shortcut도 다 확인해서 수정 및 고도화해두고\". 메인 해석: (1) 지금 정의된 단축키가 실제 앱에서 모두 동작하는지 전수 확인하고 안 되는 것을 고칩니다, (2) Cmd+O 로 폴더 열기 창이 나오게 합니다(원본 키맵에 없는 새 단축키), (3) '고도화'는 이미 있는 명령인데 키가 없는 것에 macOS·VS Code 의 표준 키를 붙이는 것으로 한정합니다. 검토 finding 전문 파일이 없으므로 묶음 지시에 단서를 적었습니다. 공통 배경의 검사 원칙과 규칙은 그대로 적용합니다. 대상은 기능표 행이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 묶음 지시를 읽습니다. 원격 사양·원격 진입 경로는 해당 없습니다(원격은 삭제됨). GUI 는 실행하지 않습니다.\n\n원본의 단축키는 src/shared/lib/keymap/keymap.ts 의 APP_KEYMAP(앱 단축키 id: quick-open, command-palette, workspace-symbol, close-tab, toggle-sidebar, find, search, search-replace, explorer, git, split, tab-cycle-next·prev, editor-previous·next, reopen-closed-tab, save, toggle-terminal, new-terminal, terminal-jump-to-previous·next-command, font-size-up·down, open-keybindings-editor, toggle-zen-mode, focus-group-left·right·up·down, move-tab-to-group-left·right, close-all-tabs, focus-group-1~9)와 그 dispatch(src/widgets/app-shell/app-shell.tsx, use-window-chrome.ts, src/widgets/editor-area/editor-area.tsx 의 useGlobalKeymap, src/app/providers/keybindings-runtime-provider.tsx), 편집기 단축키(Monaco 기본과 원본이 등록한 action), 터미널이 가로채거나 넘기는 키 규칙입니다. native 는 native/taide-native-ui/src/keymap.rs, keymap-defaults.json, keybinding-catalog.rs, keybinding-commands.json, editor-*-keymap-defaults.json 열두 개, command-registry.rs 와 앱의 command-dispatch.rs·domains/commands.rs 입니다. 기능표의 근거 묶음은 commands-keymap 입니다.\n\n## 경계\n- fix-desktop-12 lane 이 편집기 컨텍스트 메뉴(editor-context-menu.rs, ui-menu.rs: 제자리 우클릭 닫힘 버그와 메뉴 항목 아이콘 제거), 스크롤 막대, 편집기 겹침 위젯 커서, 찾기 위젯의 바꾸기 버튼을 고칩니다. fix-desktop-13 lane 이 버튼 정렬과 가운데 안내 화면을, fix-desktop-14 lane 이 shell.rs 의 분할선과 slot 헤더 끌기를 고칩니다. 이 lane 은 키맵 정의·판정·dispatch 와 그 검사만 고치고, 위 lane 들이 고치는 그리기 코드는 건드리지 않습니다. 단축키가 안 되는 원인이 그 파일들에 있으면 고치지 말고 unresolved 에 적습니다.\n- 메뉴에 표시되는 단축키 글자(컨텍스트 메뉴 항목 오른쪽의 키 표기)는 표기만 확인하고, 메뉴 그리기 코드는 fix-desktop-12 가 고치므로 건드리지 않습니다.",
+        "bundles": [
+            {
+                "key": "audit",
+                "ids": [
+                    "user-16-audit"
+                ],
+                "brief": "지금 정의된 단축키를 전수 확인하고 동작하지 않는 것을 고칩니다.\n\n할 일:\n1. 표를 만듭니다. 행은 native 가 정의한 단축키 전부(keymap-defaults.json 의 앱 단축키와 editor-*-keymap-defaults.json 의 편집기 단축키, keybinding-catalog.rs 가 키 바인딩 편집기에 보여 주는 항목)이고, 열은 원본의 대응 항목(APP_KEYMAP id 또는 Monaco action 과 기본 키), macOS 기본 키, 원본에서 그 키가 동작하는 포커스 조건(편집기, 터미널, 탐색기·사이드바, 입력칸, 대화상자·팔레트가 열림, 미리보기), native 의 대응 명령과 dispatch 위치입니다. 원본에 있는데 native 정의에 없는 것과 native 에만 있는 것도 표에 적습니다.\n2. 행마다 실제 App 경로로 확인합니다. 키 입력을 넣었을 때 기대한 명령이 실행되는지를 포커스 조건별로 단언하는 검사를 표에서 만들어 돌립니다(표를 자료로 두고 검사가 그 자료를 순회하는 형태를 우선하고, 명령마다 '실행됨'을 판정하는 관찰 가능한 상태를 정해 둡니다: 탭 수, 포커스, 사이드바 view, 패널 열림, 글꼴 크기, 대화상자·팔레트 열림 등). 이미 같은 것을 단언하는 기존 검사가 있으면 그것을 근거로 적고 중복해 만들지 않습니다.\n3. 실패한 행마다 원인을 찾아 고칩니다. 후보: 정의는 있는데 dispatch 가 없음, 포커스 조건 판정이 원본과 다름(예: 터미널에 포커스가 있을 때 앱 단축키가 먹지 않거나 반대로 터미널로 가야 할 키를 앱이 가로챔, 입력칸에 포커스가 있을 때 편집 키를 앱이 가로챔), 수식 키 정규화(mac 의 Cmd·Ctrl·Option), chord(두 단계 키)의 두 번째 키 처리, 사용자 override 가 적용되지 않음, 키 바인딩 편집기에 보이는 키와 실제 판정 키가 다름.\n4. 한글 입력기가 켜진 상태에서도 앱 단축키가 동작해야 합니다. 원본 브라우저가 물리 키 코드로 판정하는지 문자로 판정하는지 src/ 에서 확인하고 같게 합니다. egui 가 주는 키 이벤트에서 물리 키를 얻는 방법은 native/vendor 의 egui·winit 소스로 확인합니다.\n5. 키 바인딩 편집기(원본 open-keybindings-editor)에서 override 를 걸었을 때 새 키로 동작하고 옛 키는 동작하지 않는지, 충돌 표시가 원본과 같은지 확인합니다.\n\n완료 조건: 전수 표(행마다 판정: 동작, 고침, 원본과 다르게 둠과 근거, 보류), 실패 검사 → 통과 기록, 고치기 전후 통과 수. UI crate cargo check --quiet --all-targets --features native-host,inspection 와 UI 전체 검사(-- --skip snippet_ --skip 설치된_monaco. 이 두 가지는 worktree 에 node_modules 가 없어 실행하지 못함), 앱 cargo check --quiet --all-targets, 앱 lib 의 commands·keymap·terminal·editor 관련 필터(-- --test-threads=2)와 string_audit, UI·앱 clippy -D warnings(앱은 --features inspection 도), fmt --check 종료 코드 0. 제품 결함은 원인 단위로 docs/bug/2026-12-15-native-shortcut-<주제>.md. 기능표는 근거가 바뀐 행만 고칩니다.\nQA 문서: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-audit.md(사용자 실기 항목에 고친 단축키를 포커스 조건과 함께 적음)"
+            },
+            {
+                "key": "additions",
+                "ids": [
+                    "user-16-open",
+                    "user-16-additions"
+                ],
+                "brief": "원본에 없는 단축키를 더합니다(사용자 지시). 앞 묶음의 QA(전수 표)를 먼저 읽습니다.\n\nuser-16-open: Cmd+O(다른 OS 는 Ctrl+O)로 폴더 열기 창이 나오게 합니다. 원본 APP_KEYMAP 과 Tauri 메뉴에는 이 단축키가 없습니다. 기존 명령을 씁니다: Welcome 의 Open Folder 버튼과 명령 팔레트의 폴더 열기가 부르는 것과 같은 경로(원본 useOpenFolderDialog, native 의 대응 intent)입니다. 키맵 항목 id 는 원본 이름 규칙대로 open-folder 로 두고, 설명 문구는 카탈로그에 이미 있는 키(Welcome 버튼의 app.openFolder)를 씁니다(카탈로그에 새 문구를 만들지 않음. 맞는 키가 없으면 구현하지 말고 needsUserDecision 에 적음). 키 바인딩 편집기에 보이고 override 할 수 있어야 하며, 터미널이나 입력칸에 포커스가 있을 때의 동작은 같은 성격의 원본 항목(quick-open)과 같은 규칙을 씁니다. 실제 OS 대화상자는 검사에서 열지 않고 주입 포트로 '폴더 고르기가 요청됐다'를 단언합니다.\n\nuser-16-additions(메인 채택 결정, '고도화'의 범위): 이미 있는 명령인데 키가 없는 것에 표준 키를 붙입니다.\n1. 후보 표를 만듭니다: native 명령 등록부(command-registry.rs, keybinding-commands.json)에 있는 명령 가운데 기본 키가 없는 것마다, VS Code 의 macOS 기본 키와 macOS 앱의 관례 키(있으면)를 적습니다. VS Code 기본 키는 추측으로 적지 말고 확실한 것만 적습니다(확실하지 않으면 '미확인'으로 두고 후보에서 뺌).\n2. 다음 조건을 모두 만족하는 것만 더합니다: (a) 명령이 이미 있고 팔레트나 메뉴에서 실행됨, (b) 그 키가 지금 정의된 어떤 단축키(앱, 편집기, 터미널이 쓰는 키, chord 의 첫 키)와도 겹치지 않음, (c) 편집기·터미널의 글자 입력이나 macOS 의 시스템 단축키(Cmd+Q, Cmd+H, Cmd+M, Cmd+Tab, Cmd+Space, Cmd+backtick)를 가리지 않음, (d) 설명 문구로 쓸 카탈로그 키가 이미 있음. 예로 볼 것: 설정 열기(Cmd+쉼표), 새 untitled 파일(Cmd+N), 새 창이 있으면 그것, 저장 계열에 빠진 것, 탭 고정 등. 예시는 후보일 뿐이고 조건으로 판정합니다.\n3. 조건을 만족하지 않는 후보(새 명령이 필요함, 키가 겹침, 문구가 없음)는 더하지 말고 표에 이유와 함께 남깁니다. 메인이 사용자에게 보여 줄 목록입니다.\n4. 더한 항목은 모두 키 바인딩 편집기에 보이고 override 할 수 있어야 하며, 앞 묶음의 전수 검사 자료에 넣어 같은 방식으로 단언합니다. 원본과 다른 점이므로 QA 의 '원본과 다르게 둔 점' 절과 기능표 commands-ui 영역의 새 행(원본 근거 칸에 '원본에 없음, 2026-12-15 사용자 지시')에 적습니다. 상단 합계 표는 건드리지 않습니다.\n\n완료 조건: Cmd+O 의 실패 검사 → 통과 기록, 후보 표(더한 것과 남긴 것, 조건별 판정), 더한 항목의 전수 검사 통과, 고치기 전후 통과 수, UI·앱 check·clippy -D warnings·fmt --check 종료 코드 0, UI 전체 검사와 앱 lib 의 commands·keymap 필터·string_audit 통과.\nQA 문서: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(사용자 실기 항목에 Cmd+O 와 더한 단축키를 적음)"
+            }
+        ]
+    }
+}

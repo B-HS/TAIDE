@@ -1,6 +1,6 @@
 # HANDOFF — 2026-12-15 스냅샷 (native 원격 삭제, 흔들리는 검사 수정, 사용자 보고 화면·동작 수정)
 
-> 최종 갱신일: 2026-12-15 · 브랜치 `to_rust_native` · 마지막 게이트 통과 커밋 `d6f32254`(게이트 `gate-1215a`, 3.1절 끝 줄)
+> 최종 갱신일: 2026-12-15 밤 · 브랜치 `to_rust_native` · 마지막 게이트 통과는 `gate-1215b`(`fix-desktop-9` 병합 커밋, 3.1절 끝 줄)
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다.
 > 이전 HANDOFF는 git에 있습니다: 2026-12-13 스냅샷(저가 모델 구간 검토와 수정 lane 2차까지)은 `git show bd7c1390:docs/HANDOFF.md`, 2026-12-04 스냅샷(배치 31 게이트, 메인 채택 결정 표, 시도했다가 버린 것 목록)은 `git show a6f3c010:docs/HANDOFF.md`.
 > 사용자 지시(2026-12-14): "시작해봐 subagent 사용금지 너는 orchestrator, workflow로 opus, sonnet을 적절하게 사용하여 구현". 같은 날 사용자 결정: native 원격 전체 삭제("원격브라우저등 remote 관련은 폐기"). 원문은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md`, `docs/acknowledge/2026-12-14-native-remote-removal.md`입니다.
@@ -43,21 +43,27 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | `fix-desktop-5` | 설정에서 비동기 상태가 도착한 프레임의 클릭이 버려지던 곳 세 군데, 설정 글꼴 목록의 글꼴 파일 전체 읽기, 사이드바 전환 줄 아래 3px 틈, 설정 스위치 행 간격, 테마 버튼 hover, 언어 팝업 잘림, slot 닫기 글리프 | lane `20232cbe`, 병합 `8bb06afd` | `2026-12-14-native-lane-fix-desktop-5-settings.md`, `-visual.md` |
 | `fix-desktop-8` | CI에서 새로 실패한 두 검사와 저우선순위 반복 실행으로 모은 흔들리는 검사 여섯 개(모두 검사 결함, 제품 코드 변경 없음) | lane `200c3d6d`, 병합 `92c3a316` | `2026-12-14-native-lane-fix-desktop-8-ci.md`, `-sweep.md` |
 | `fix-desktop-4` | "열고 이동" 응답이 무관한 layout 변경에 버려지던 제품 경합(F12·F4·peek·문서 링크·breadcrumb·workspace symbol·F8), 종료 대기 중 닫힘 정리 유실, 종료 매달림(검사 helper 결함으로 판명), 부하에서만 실패하던 검사 네 종 | lane `da4fe692`, 병합 `d6f32254` | `2026-12-14-native-lane-fix-desktop-4-exit.md`, `-navigation.md`, `-overload.md` |
+| `fix-desktop-10` | 편집기 겹침 위젯·색 상자의 마우스 커서, markdown 미리보기 글자 선택을 원본대로 끔, 설정 입력 행·검색 묶음 배치, toast 닫기 아이콘, rail 최근 프로젝트 글꼴 | lane `bc469006` | `2026-12-15-native-lane-fix-desktop-10-cursor.md`, `-visual.md` |
+| `fix-desktop-9` | 시작 감시자 복원이 재검사를 알린 뒤에 잠금을 놓도록 순서 수정(제품), 늦은 재검사에 노출된 검사 9개와 CI 에서 실패하던 "열고 이동" 검사의 원인 두 가지 수정 | lane `1f3d6b8d` | `2026-12-15-native-lane-fix-desktop-9-restore.md`, `-remaining.md` |
+| 의존 정리 | 앱 `Cargo.toml`의 쓰지 않는 `taide-font` 의존 삭제(사용자 답 "쓰지않는 font삭제") | `3c1d6579` | `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 5절 |
 
-게이트: `gate-1215a`(`d6f32254`, lane 5개 병합 뒤, 다른 lane 없이 실행) 21단계 모두 0: 앱 1648·inspection 18·UI 1094·editor 492·syntax 187·terminal 172·retained 10·공용 512, 실패 0, clippy 7·fmt 5. 직전 `gate-1214a`(`6c281fe9`)는 앱 1623·UI 1070이었습니다. 같은 커밋에서 TS `typecheck`·`lint`·`format:check` 통과, `bun run test` 2980 통과. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1215a`입니다. CI `native` job은 `6c281fe9`의 코드로 세 번 돌아 두 번 실패(새 검사 2건, 1건)·한 번 통과했고(run 49309628024), 실패한 검사는 `fix-desktop-8`이 고쳤습니다. `d6f32254` 뒤의 CI 결과는 `docs/PROCESS.md`에 적습니다.
+게이트: `gate-1215b`(`fix-desktop-9`·`10` 병합과 앱의 `taide-font` 의존 삭제 뒤, 다른 lane 없이 실행) 21단계 모두 0: 앱 1654·inspection 18·UI 1110·editor 492·syntax 187·terminal 172·retained 10·공용 512, 실패 0, clippy 7·fmt 5. 그 앞 `gate-1215a`(`d6f32254`)는 앱 1648·UI 1094 였습니다. 직전 `gate-1214a`(`6c281fe9`)는 앱 1623·UI 1070이었습니다. 같은 커밋에서 TS `typecheck`·`lint`·`format:check` 통과, `bun run test` 2980 통과. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1215a`입니다. CI `native` job은 `6c281fe9`의 코드로 세 번 돌아 두 번 실패(새 검사 2건, 1건)·한 번 통과했고(run 49309628024), 실패한 검사는 `fix-desktop-8`이 고쳤습니다. `d6f32254` 뒤의 CI 결과는 `docs/PROCESS.md`에 적습니다.
 
 ### 3.2 진행 중
 
-2026-12-15에 lane 2개를 동시에 시작했습니다. 기준 커밋은 `docs/PROCESS.md`의 2026-12-15 줄에 있고, worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`, QA 문서 날짜는 `2026-12-15`, 지시문은 `docs/utils/2026-12-13-native-fix-lanes/<lane>.json`, 작업자 지시문 전문은 `prompts/<lane>.md`입니다. 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다.
+2026-12-15 저녁에 사용자가 띄워 둔 빌드를 직접 써 보며 알려 준 아홉 건(user-8~16, 원문과 해석은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 6절)을 lane 4개로 돌리고 있습니다. 기준 커밋은 모두 `59b4f4c8`, worktree는 `/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`(브랜치 `lane/<lane>`), cargo target은 `/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`, QA 문서 날짜는 `2026-12-15`, 지시문은 `docs/utils/2026-12-13-native-fix-lanes/<lane>.json`, 작업자 지시문 전문은 `prompts/<lane>.md`입니다. 구현·수정 opus·xhigh, 리뷰 sonnet·xhigh입니다.
 
 | lane | 묶음(직렬) → 리뷰 → 수정 | 내용 |
 | --- | --- | --- |
-| `fix-desktop-9` | restore → remaining | 흔들리는 앱 검사 3차. 시작 감시자 복원이 mutation 잠금을 놓은 뒤 재검사를 알리는 순서(제품 코드, 잠금을 놓기 전에 알리도록)와 그 경로에 노출된 검사 16곳, 원인을 확정하지 못한 검사(설정 plugins, JSON peek hover, 보조 창 task runner·reload toast, claude revert, peek), "열고 이동"의 남은 검사 부채(F8, 사용자가 다른 탭으로 옮긴 뒤의 응답) |
-| `fix-desktop-10` | cursor → visual | 편집기 겹침 위젯 안쪽 커서(완성 목록, 찾기 위젯, 전구, 색 상자, git 거터), markdown 미리보기 글자 선택을 원본대로 끔, 설정의 남은 배치 차이, toast 닫기 아이콘, rail 최근 프로젝트 글꼴, 설정 밖의 egui id 이동 후보 여섯 파일, Welcome 스크롤 막대 폭 |
+| `fix-desktop-12` | context-menu → scrollbar → cursor | 편집기 빈 부분을 제자리 우클릭하면 메뉴가 바로 닫히는 버그(user-12), 모든 메뉴의 항목 아이콘 제거(user-13, 사용자 결정), 원본 기본 스크롤 막대의 공용 규칙과 여섯 곳 적용, 편집기 겹침 위젯 안쪽 커서와 찾기 위젯 바꾸기 버튼·small 글자 줄 높이·toast 닫기 판정 |
+| `fix-desktop-13` | buttons → empty-states | Welcome 버튼 안 내용의 세로 가운데(user-8)와 버튼 아이콘 색(user-14), 접근성 노드 트리로 모든 버튼을 훑는 검사, 바이너리 파일 안내 등 영역 가운데에 놓여야 하는 화면 전수 대조(user-11) |
+| `fix-desktop-14` | dividers → slot-drag | 프로젝트·pane 분할선 위의 크기 조절 커서(user-9)와 크기 조절 손잡이 전수 대조, slot 헤더를 끌어 재배치하는 새 기능(user-10, 사용자 결정) |
+| `fix-desktop-15` | audit → additions | 정의된 단축키의 전수 동작 확인과 수정, Cmd+O 로 폴더 열기와 이미 있는 명령에 표준 키 붙이기(user-16) |
 
+- 대기 중(동시 4개 상한 때문에 자리가 나면 실행): `fix-desktop-11`(흔들리는 검사 4차. 지시문 `fix-desktop-11.json`은 써 두었고 `base`가 `BASE_PENDING`이므로 그때의 HEAD 를 넣고 `lanes`와 경계 문장을 그때 도는 lane 에 맞춘 뒤 생성), user-15 AI provider 추가(Anthropic, Gemini. 원본에 없는 새 기능이고 Tauri 와 함께 쓰는 `crates/taide-ai`에 닿을 수 있어, 기존 provider 구조와 두 API 의 공식 문서를 확인해 지시문을 쓴 뒤 실행).
 - 실행: Claude Code에서는 `Workflow({scriptPath: "<저장소>/docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js"})`입니다. `target/`은 git이 무시하므로 없으면 `bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-13-native-fix-lanes/<lane>.json docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js --prompts docs/utils/2026-12-13-native-fix-lanes/prompts/<lane>.md`로 다시 만듭니다. 실행 ID는 `docs/PROCESS.md`에 적습니다. 끊기면 `resumeFromRunId`로 이어 가고(사용 한도로 끊긴 단계는 한도가 풀리면 스스로 다시 시작하며 worktree의 미커밋 변경을 이어받습니다), 다른 실행 환경에서는 `prompts/<lane>.md`의 끊긴 단계부터 실행합니다.
-- 끝나면 `docs/GUIDE.md` 4.3·4.4절대로 검수 → lane 브랜치 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets`(앱은 `--features inspection`도) → 게이트 → TS 검사 → 푸시 → 회수 순서입니다. 두 lane이 함께 고치는 문서는 `20-gates-31-33.md`(같은 위치에 갱신 줄, 양쪽을 모두 남김)와 기능표입니다.
-- 사용자 확인용 앱: 병합된 개발 빌드를 격리 데이터 `/private/tmp/taide-live-1214`와 세션 임시 폴더의 표본 프로젝트로 띄워 둡니다(7절의 명령). 사용자가 직접 써 보고 알려 준 것이 user-5·6·7이었습니다. lane을 병합할 때마다 다시 빌드해 창을 바꿔 띄웁니다(메인이 띄운 프로세스만 종료).
+- 끝나면 `docs/GUIDE.md` 4.3·4.4절대로 검수 → lane 브랜치 커밋 → `--no-ff` 병합 → 앱·UI `cargo check --all-targets`(앱은 `--features inspection`도) → 게이트 → TS 검사 → 푸시 → 회수 순서입니다. 네 lane이 같은 파일의 다른 부분을 고칩니다: `shell.rs`(12는 Welcome 스크롤 영역, 13은 Welcome 버튼과 버튼 helper, 14는 분할선과 slot 헤더), 설정 화면 파일(12는 small 글자, 13은 버튼), 기능표와 `20-gates-31-33.md`. 병합 때 충돌을 확인합니다.
+- 사용자 확인용 앱: 병합된 개발 빌드를 격리 데이터 `/private/tmp/taide-live-1214`와 세션 임시 폴더의 표본 프로젝트로 띄워 둡니다(7절의 명령). lane을 병합할 때마다 다시 빌드해 창을 바꿔 띄웁니다(메인이 띄운 프로세스만 종료).
 
 ### 3.3 미착수 (순서는 8절)
 
@@ -84,6 +90,10 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 원격 삭제 | native 원격 전체 삭제. Tauri와 함께 쓰는 공용 crate, 원본 TS·Tauri 앱은 건드리지 않음 |
 | 원격 lane 잔재 | 2026-12-04의 원격 lane worktree 5개와 브랜치 삭제("ㅇㅇ") |
 | 기본 열기 | html·htm·svg·csv는 코드 편집기가 기본("텍스트 형식 모두"). 원본과 다른 동작. `docs/acknowledge/2026-12-14-native-text-preview-default-editor.md` |
+| 헤더 끌기(2026-12-15) | 배치된 프로젝트의 이름 줄을 끌어 재배치하는 기능 추가(원본에 없음). `docs/acknowledge/2026-12-15-native-slot-header-drag.md` |
+| 메뉴 아이콘(2026-12-15) | 모든 우클릭·드롭다운 메뉴에서 항목 아이콘 제거(원본과 다름). `docs/acknowledge/2026-12-15-native-menu-icons-removed.md` |
+| AI provider(2026-12-15) | Anthropic 과 Gemini 를 더하라는 지시(원본에 없는 새 기능, 지시문 준비 중) |
+| 단축키(2026-12-15) | Cmd+O 와 단축키 전수 점검·고도화 지시. 메인 해석은 acknowledge 6절 |
 | 한도 뒤 재개(2026-12-15) | "시작은 오후 7시부터"의 뜻을 물었고 답은 "지금 계속 진행". `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 5절 |
 
 ### 4.2 메인 채택 결정 (2026-12-14)
