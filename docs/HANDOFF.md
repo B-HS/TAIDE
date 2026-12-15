@@ -96,7 +96,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | "열고 이동" 응답의 판정은 원본 기준으로 좁힘(원본은 layout revision 같은 전역 변화로 이동을 버리지 않는다고 보고, lane이 원본을 확인해 같게 맞춤) | `fix-desktop-4.json` navigation 묶음 |
 | 설정 글꼴 목록의 메모리는 공용 crate(`crates/taide-font`)를 바꾸지 않고 앱 쪽에서 `system_fonts` DB를 다시 쓰는 안 | `fix-desktop-5.json` settings 묶음 |
 | 표 병합 색인은 거절 범위(병합 수 상한)를 바꾸지 않고 자료구조 메모리를 줄임(결과: 결함 아님으로 판정, 진행 중 병합은 열마다 하나) | `fix-desktop-5.json` visual 묶음 |
-| minimap의 TextMate 줄당 시간 제한은 원본 그대로 둠, 내장 TS 검사는 게이트를 나누지 않고 테스트 부채로 둠(CI 표본에서 실패 없음) | `docs/PROCESS.md` 2026-12-15 줄, `2026-12-14-native-lane-fix-desktop-4-overload.md` 4절 |
+| minimap의 TextMate 줄당 시간 제한은 원본 그대로 둠. 내장 TS 검사는 2026-12-15 CI에서 3건 실패해 "그대로 둠"을 철회했고, 엔진을 띄우는 검사끼리만 검사 전용 잠금으로 직렬화하는 안을 후속 lane에서 원인 실측과 함께 판정(대기 시간과 게이트 설정은 그대로) | `docs/PROCESS.md` 2026-12-15 줄, `2026-12-14-native-lane-fix-desktop-4-overload.md` 4절 |
 | 시작 감시자 복원의 재검사 알림은 잠금을 놓기 전에 하도록 고침(남은 경합의 근원) | `fix-desktop-9.json` restore 묶음 |
 | markdown 미리보기 글자는 원본대로 선택을 끔 | `fix-desktop-10.json` cursor 묶음 |
 
@@ -118,7 +118,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 1. user-1(탐색기 행 클릭)의 "아이콘 위에서도 클릭이 안 된다"는 부분은 수정 전 코드에서도 재현되지 않았습니다. 사용자가 수정된 앱에서 확인해 주기로 했습니다(2026-12-13).
 2. 글꼴 공유 버퍼의 상한 384MiB와, CoreText 호출에 남는 자동 검사가 없는 점(`2026-12-13-native-lane-fix-desktop-2-fonts.md`). 메인은 그대로 두기로 했습니다.
 3. egui 기본 글꼴 고지에서 Ubuntu-Light·NotoEmoji의 저작권자 줄을 crate에서 찾지 못해 적지 않았습니다(`THIRD_PARTY_LICENSES.md`, 출시 고지 검토 때 원문 확인. 31-B6).
-4. 앱 `native/taide-native-app/Cargo.toml`에서 쓰지 않게 된 `taide-font` 의존을 지우고 `Cargo.lock`을 갱신해도 되는지(2026-12-15에 두 번 물었고 답을 받지 못함). 지금은 cargo의 `unused dependency` 경고 1건으로 남아 있고 게이트 통과에는 영향이 없습니다.
+4. (닫힘, 2026-12-15) 앱 `Cargo.toml`의 쓰지 않는 `taide-font` 의존은 사용자 답 "쓰지않는 font삭제"로 지웠습니다.
 5. 우클릭 메뉴 문구 "다른 프로그램으로 열기…"는 앱 안의 에디터·미리보기 선택인데 외부 프로그램처럼 읽힙니다. Tauri 앱과 함께 쓰는 번역 파일이라 그대로 두었습니다.
 6. 2026-12-04 HANDOFF 6절의 남은 질문(beta 기간과 대상, HTML 미리보기 두 행의 원본 동작, GPU 장치 손실 대응 범위, terminal-agent-19의 Option+E, 시험 알림 확인, 임시 폴더 정리, 실험 crate lockfile)은 그대로 열려 있습니다.
 
