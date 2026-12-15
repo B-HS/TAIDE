@@ -48,3 +48,17 @@
 - user-5 Welcome 화면: 원본은 폭 384px 의 열을 영역의 가로·세로 가운데에 둡니다(`src/features/welcome/welcome-screen.tsx` 47~48행). native 는 왼쪽 위에 그립니다. lane `fix-desktop-6`의 welcome 묶음.
 - user-6 기본 열기: 우클릭의 열기 방식 선택은 원본과 native 에 이미 있고, 기본을 코드 편집기로 바꾸는 것은 원본과 다른 사용자 결정입니다. 선택형 답은 "텍스트 형식 모두"(html·htm·svg·csv). 결정 문서 `docs/acknowledge/2026-12-14-native-text-preview-default-editor.md`, lane `fix-desktop-7`.
 - user-7 편집기 마우스 커서: 편집기 글자 영역 위에서 I자 커서가 아니라 화살표입니다(native UI·앱 crate 에 `CursorIcon::Text`를 쓰는 곳이 없음). 원본 Monaco 의 영역별 커서를 확인해 같게 합니다. lane `fix-desktop-6`의 cursor 묶음.
+
+## 5. 사용 한도 뒤의 재개 (2026-12-15)
+
+2026-12-15 00:58경 사용 한도에 걸려 멈췄고 10:01에 풀렸습니다. 그때 들어온 사용자 메시지입니다.
+
+> "시작은 오후 7시부터"
+
+뜻이 두 가지로 읽혀(19시에 시작하라는 지시인지, 다른 말인지) 선택형으로 물었습니다.
+
+| 질문 | 답 |
+| --- | --- |
+| "\"시작은 오후 7시부터\"를 어떻게 적용할까요? 어젯밤 00:58경 사용 한도에 걸려 멈췄던 lane 2개(`fix-desktop-4`, `fix-desktop-8`)가 한도가 풀리면서 10:01에 자동으로 다시 돌기 시작했습니다(지금 10시)." | "지금 계속 진행"(2026-12-15 18:52경에 답함). 적용: 자동으로 다시 시작된 lane 2개를 그대로 두었고, 끝난 뒤 병합·게이트·푸시를 이어서 함 |
+
+아직 답을 받지 못한 질문: 앱 `native/taide-native-app/Cargo.toml`에서 쓰지 않게 된 `taide-font` 의존을 지우고 `Cargo.lock`을 갱신해도 되는지(2026-12-15 00:55경에 물음).
