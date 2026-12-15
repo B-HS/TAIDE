@@ -297,6 +297,7 @@ fn 해제_프레임은_escape를_먼저_판정하고_대상_밖에서_놓으면_
     let frame = collision_frame(&projects[0], &slots[0]);
     let held = Press {
         item: project(&projects[2]),
+        source: None,
         origin: RAIL_ICON.center(),
         rect: RAIL_ICON,
         content: SCREEN,
@@ -321,6 +322,67 @@ fn 해제_프레임은_escape를_먼저_판정하고_대상_밖에서_놓으면_
         release(&snapshot, &frame, &held, SLOT_CENTER, true),
         None,
         "Escape in the release frame cancels before the drop"
+    );
+}
+
+#[test]
+fn 슬롯_헤더에서_시작한_끌기는_다른_슬롯에_놓으면_이동이고_자기_슬롯과_나머지는_rail_결과를_그대로_쓴다()
+ {
+    let Fixture {
+        snapshot,
+        projects,
+        slots,
+        ..
+    } = fixture();
+    let open = |slot: &ShellSlotId, edge: ShellSlotEdge| {
+        Some(DropRequest::OpenInSlot {
+            project: projects[0].clone(),
+            slot: slot.clone(),
+            edge,
+        })
+    };
+    assert_eq!(
+        resolve_header_drop(&slots[0], open(&slots[1], ShellSlotEdge::Right)),
+        Some(DropRequest::MoveToSlot {
+            project: projects[0].clone(),
+            from: slots[0].clone(),
+            slot: slots[1].clone(),
+            edge: ShellSlotEdge::Right,
+        })
+    );
+    assert_eq!(
+        resolve_header_drop(&slots[0], open(&slots[0], ShellSlotEdge::Left)),
+        open(&slots[0], ShellSlotEdge::Left),
+        "its own slot's edge keeps the rail's request"
+    );
+    assert_eq!(resolve_header_drop(&slots[0], None), None);
+    let reorder = Some(DropRequest::ReorderProjects(projects.to_vec()));
+    assert_eq!(resolve_header_drop(&slots[0], reorder.clone()), reorder);
+
+    let frame = collision_frame(&projects[2], &slots[1]);
+    let held = Press {
+        item: project(&projects[0]),
+        source: Some(slots[0].clone()),
+        origin: SLOT_HEADER,
+        rect: Rect::from_center_size(SLOT_HEADER, Vec2::splat(ITEM_SIZE)),
+        content: SCREEN,
+        phase: Phase::Active,
+        over: None,
+        layout: frame.items.clone(),
+    };
+    assert_eq!(
+        release(&snapshot, &frame, &held, SLOT_CENTER, false),
+        Some(DropRequest::MoveToSlot {
+            project: projects[0].clone(),
+            from: slots[0].clone(),
+            slot: slots[1].clone(),
+            edge: ShellSlotEdge::Replace,
+        })
+    );
+    assert_eq!(
+        release(&snapshot, &frame, &held, SLOT_CENTER, true),
+        None,
+        "Escape in the release frame cancels a header drag too"
     );
 }
 
@@ -437,6 +499,7 @@ fn 눌린_항목의_보기는_활성화_뒤에만_흐려지고_클릭을_막는�
     };
     let mut press = Press {
         item: project(&projects[0]),
+        source: None,
         origin: pos2(28.0, 20.0),
         rect: Rect::from_min_size(pos2(8.0, 0.0), Vec2::splat(ITEM_SIZE)),
         content: Rect::EVERYTHING,

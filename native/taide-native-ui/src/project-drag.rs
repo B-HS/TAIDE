@@ -1,4 +1,4 @@
-use egui::{Context, Id, Key, Pos2, Rect, Response, Ui, pos2, vec2};
+use egui::{Context, Id, Key, Pos2, Rect, Response, Ui, Vec2, pos2, vec2};
 use taide_model::ids::{ProjectGroupId, ProjectId, ShellSlotId};
 use taide_model::layout::DropEdge;
 use taide_model::project::ShellSlotEdge;
@@ -45,6 +45,12 @@ pub enum DropRequest {
     ReorderGroups(Vec<ProjectGroupId>),
     OpenInSlot {
         project: ProjectId,
+        slot: ShellSlotId,
+        edge: ShellSlotEdge,
+    },
+    MoveToSlot {
+        project: ProjectId,
+        from: ShellSlotId,
         slot: ShellSlotId,
         edge: ShellSlotEdge,
     },
@@ -101,6 +107,7 @@ pub(crate) enum Gesture {
 #[derive(Clone, Debug)]
 struct Press {
     item: RailItem,
+    source: Option<ShellSlotId>,
     origin: Pos2,
     rect: Rect,
     content: Rect,
@@ -399,6 +406,25 @@ pub fn resolve_drop(
     }
 }
 
+pub(crate) fn resolve_header_drop(
+    source: &ShellSlotId,
+    request: Option<DropRequest>,
+) -> Option<DropRequest> {
+    match request? {
+        DropRequest::OpenInSlot {
+            project,
+            slot,
+            edge,
+        } if &slot != source => Some(DropRequest::MoveToSlot {
+            project,
+            from: source.clone(),
+            slot,
+            edge,
+        }),
+        request => Some(request),
+    }
+}
+
 impl Press {
     fn dragged(&self, pointer: Pos2) -> Rect {
         self.rect.translate(pointer - self.origin)
@@ -494,6 +520,44 @@ pub(crate) fn register_slot(context: &Context, slot: &ShellSlotId, body: Rect) {
     });
 }
 
+fn press_origin(ui: &Ui, response: &Response) -> Option<Pos2> {
+    let origin = ui.input(|input| {
+        input
+            .pointer
+            .primary_pressed()
+            .then(|| input.pointer.press_origin())
+            .flatten()
+    });
+    origin.filter(|_| response.is_pointer_button_down_on())
+}
+
+pub(crate) fn slot_header(
+    ui: &Ui,
+    response: &Response,
+    (slot, project): (&ShellSlotId, &ProjectId),
+    ignored: &[Rect],
+    preview: Vec2,
+) {
+    let Some(origin) = press_origin(ui, response)
+        .filter(|origin| !ignored.iter().any(|rect| rect.contains(*origin)))
+    else {
+        return;
+    };
+    let content = ui.ctx().content_rect();
+    with_memory(ui.ctx(), |memory| {
+        memory.press = Some(Press {
+            item: RailItem::Project(project.clone()),
+            source: Some(slot.clone()),
+            origin,
+            rect: Rect::from_center_size(origin, preview),
+            content,
+            phase: Phase::Pending,
+            over: None,
+            layout: memory.frame.items.clone(),
+        });
+    });
+}
+
 /// Records a rail entry for this frame's collisions, starts a press on a primary button press,
 /// and says how the entry draws while a drag is pending or running.
 pub(crate) fn rail_item(
@@ -502,14 +566,7 @@ pub(crate) fn rail_item(
     item: RailItem,
     tier: RailTier,
 ) -> RailItemView {
-    let origin = ui.input(|input| {
-        input
-            .pointer
-            .primary_pressed()
-            .then(|| input.pointer.press_origin())
-            .flatten()
-    });
-    let origin = origin.filter(|_| response.is_pointer_button_down_on());
+    let origin = press_origin(ui, response);
     let content = ui.ctx().content_rect();
     let visible = response.rect.intersect(ui.clip_rect());
     with_memory(ui.ctx(), |memory| {
@@ -522,6 +579,7 @@ pub(crate) fn rail_item(
         if let Some(origin) = origin {
             memory.press = Some(Press {
                 item: item.clone(),
+                source: None,
                 origin,
                 rect: response.rect,
                 content,
@@ -555,7 +613,11 @@ pub(crate) fn end_frame(context: &Context, snapshot: &ShellSnapshot) -> DragFeed
                         }
                         None => current.over,
                     };
-                    resolve_drop(&current.item, over.as_ref(), snapshot)
+                    let request = resolve_drop(&current.item, over.as_ref(), snapshot);
+                    match &current.source {
+                        Some(source) => resolve_header_drop(source, request),
+                        None => request,
+                    }
                 });
             return DragFeedback {
                 request,

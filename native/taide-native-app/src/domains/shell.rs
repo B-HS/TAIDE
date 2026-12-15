@@ -43,6 +43,12 @@ pub enum Command {
         slot: taide_model::ids::ShellSlotId,
         edge: taide_model::project::ShellSlotEdge,
     },
+    MoveProjectToSlot {
+        project: ProjectId,
+        from: taide_model::ids::ShellSlotId,
+        slot: taide_model::ids::ShellSlotId,
+        edge: taide_model::project::ShellSlotEdge,
+    },
     SetProjectGroupMembers {
         group: taide_model::ids::ProjectGroupId,
         members: Vec<ProjectId>,
@@ -327,6 +333,34 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             .await;
             result.err().map(HostReply::Failed)
         }
+        Command::MoveProjectToSlot {
+            project,
+            from,
+            slot,
+            edge,
+        } => {
+            let result = async {
+                project_actions::get_project(&services.state.projects.read(), &project)?;
+                ensure_slot_move_allowed(&services.state.session.read(), &project, (&from, &slot))?;
+                integrations.flush_view_states(services).await?;
+                project_actions::shell_slot_close(services.events.as_ref(), &services.state, from)
+                    .await?;
+                project_actions::project_open_in_slot(
+                    services.events.as_ref(),
+                    &services.state,
+                    &integrations.projects(services),
+                    taide_model::project::OpenProjectInSlotRequest {
+                        path: None,
+                        project_id: Some(project),
+                        target_slot: slot,
+                        edge,
+                    },
+                )
+                .await
+            }
+            .await;
+            result.err().map(HostReply::Failed)
+        }
         Command::SetProjectGroupMembers { group, members } => {
             project_actions::project_group_set_members(
                 services.events.as_ref(),
@@ -520,6 +554,27 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
     }
 }
 
+fn ensure_slot_move_allowed(
+    session: &taide_model::project::SessionState,
+    project: &ProjectId,
+    (from, slot): (
+        &taide_model::ids::ShellSlotId,
+        &taide_model::ids::ShellSlotId,
+    ),
+) -> AppResult<()> {
+    let tree = session.shell_slots.as_ref();
+    let shown = tree.and_then(|tree| taide_native_ui::snapshot::slot_project(tree, from));
+    if from == slot || shown != Some(project) {
+        return Err(AppError::InvalidArgument(format!(
+            "shell slot {from} does not show project {project} apart from slot {slot}"
+        )));
+    }
+    if !tree.is_some_and(|tree| project_actions::contains_slot(tree, slot)) {
+        return Err(AppError::NotFound(format!("shell slot not found: {slot}")));
+    }
+    Ok(())
+}
+
 async fn open_dropped_paths(
     services: &Arc<AppServices>,
     integrations: &HostIntegrations,
@@ -685,7 +740,21 @@ impl NativeApplication {
         snapshot: &taide_native_ui::snapshot::ShellSnapshot,
     ) {
         match intent {
-            ShellIntent::Shell(intent) => match intent {},
+            ShellIntent::Shell(intent) => match intent {
+                taide_native_ui::intents::shell::Intent::MoveProjectToSlot {
+                    project,
+                    from,
+                    slot,
+                    edge,
+                } => {
+                    self.submit(HostCommand::Shell(Command::MoveProjectToSlot {
+                        project,
+                        from,
+                        slot,
+                        edge,
+                    }));
+                }
+            },
             ShellIntent::OpenWelcome { project, pane } => {
                 self.submit(HostCommand::Shell(Command::OpenWelcome { project, pane }));
             }
@@ -1785,6 +1854,9 @@ mod ipc_sync_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-notifications-tests.rs"]
 pub(in crate::application) mod notifications_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-shell-dividers-tests.rs"]
+mod shell_dividers_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-shell-layout-tests.rs"]
 mod shell_layout_tests;

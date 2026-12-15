@@ -25,7 +25,8 @@ use crate::snapshot::{
     ShellSnapshot, active_tab, project_group_sections, slot_count, slot_project,
 };
 use crate::split::{
-    KEYBOARD_RESIZE_STEP, RESIZE_HIT_SIZE, child_rects, normalized_sizes, resized_pair,
+    DividerPointer, KEYBOARD_RESIZE_STEP, RESIZE_HIT_SIZE, child_rects, divider_cursor,
+    divider_pointer, normalized_sizes, resized_pair,
 };
 use crate::surfaces::editor::EditorArea;
 use crate::tab_drag::{self, TabArea};
@@ -387,6 +388,7 @@ struct PaneViewContext<'a> {
 struct SplitStyle {
     thickness: f32,
     border: Color32,
+    ring: Color32,
 }
 
 #[derive(Clone, Copy)]
@@ -978,6 +980,17 @@ impl NativeShell {
                 slot,
                 edge,
             },
+            DropRequest::MoveToSlot {
+                project,
+                from,
+                slot,
+                edge,
+            } => ShellIntent::Shell(crate::intents::shell::Intent::MoveProjectToSlot {
+                project,
+                from,
+                slot,
+                edge,
+            }),
         }));
     }
 
@@ -1689,7 +1702,7 @@ impl NativeShell {
                 sizes,
             } => {
                 let id = Id::new(("shell-split", path));
-                let (rects, resized) = split_regions(
+                let (rects, resized, pointers) = split_regions(
                     ui,
                     rect,
                     id,
@@ -1699,6 +1712,7 @@ impl NativeShell {
                     SplitStyle {
                         thickness: snapshot.resizer_thickness,
                         border: self.colors.border,
+                        ring: self.colors.focus_border,
                     },
                 );
                 if let Some(sizes) = resized {
@@ -1718,6 +1732,9 @@ impl NativeShell {
                         surfaces,
                         intents,
                     );
+                }
+                for pointer in pointers {
+                    pointer.raise(ui);
                 }
             }
         }
@@ -1750,6 +1767,8 @@ impl NativeShell {
                     (rect.top() + SLOT_HEADER_HEIGHT).min(rect.bottom()),
                 ),
             );
+            let grip = ui.interact(header, Id::new(("slot-header-grip", slot)), Sense::CLICK);
+            let mut grip_ignored = Vec::new();
             ui.painter().rect_filled(header, 0.0, self.colors.sidebar);
             ui.painter().hline(
                 header.x_range(),
@@ -1776,6 +1795,7 @@ impl NativeShell {
                             response.widget_info(|| {
                                 egui::WidgetInfo::labeled(egui::WidgetType::Image, true, &warning)
                             });
+                            grip_ignored.push(rect);
                             let painter = ui.painter();
                             let icon = painter.add(egui::Shape::Noop);
                             surfaces.rail_icon(
@@ -1821,6 +1841,7 @@ impl NativeShell {
                                 vec![TooltipLine::text(label)],
                             );
                             focus_ignored = Some(close.rect);
+                            grip_ignored.push(close.rect);
                             if close.clicked() {
                                 intents.push(ShellIntent::Mutate(ShellMutation::CloseSlot(
                                     slot.clone(),
@@ -1829,6 +1850,13 @@ impl NativeShell {
                         });
                     });
                 },
+            );
+            project_drag::slot_header(
+                ui,
+                &grip,
+                (slot, project),
+                &grip_ignored,
+                Vec2::splat(RAIL_BUTTON_SIZE),
             );
             rect.min.y = header.bottom();
         }
@@ -2003,7 +2031,7 @@ impl NativeShell {
                 children,
                 sizes,
             } => {
-                let (rects, resized) = split_regions(
+                let (rects, resized, pointers) = split_regions(
                     ui,
                     rect,
                     Id::new(("pane-split", project, id)),
@@ -2013,6 +2041,7 @@ impl NativeShell {
                     SplitStyle {
                         thickness: resizer_thickness,
                         border: self.colors.border,
+                        ring: self.colors.focus_border,
                     },
                 );
                 if let Some(sizes) = resized {
@@ -2023,6 +2052,9 @@ impl NativeShell {
                 }
                 for (child_node, child_rect) in children.iter().zip(rects) {
                     self.pane_tree(ui, child_rect, child_node, context, surfaces, intents);
+                }
+                for pointer in pointers {
+                    pointer.raise(ui);
                 }
             }
             PaneNode::Leaf { id, tabs, active } => {
@@ -3863,7 +3895,7 @@ fn problems_resize(
             id,
             Sense::drag(),
         )
-        .on_hover_cursor(egui::CursorIcon::ResizeVertical);
+        .on_hover_cursor(divider_cursor(SplitDir::Vertical));
     response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ResizeHandle));
     if response.drag_started() {
         response.request_focus();
@@ -3952,14 +3984,19 @@ fn split_regions(
     sizes: &[f32],
     count: usize,
     style: SplitStyle,
-) -> (Vec<Rect>, Option<Vec<f32>>) {
-    let SplitStyle { thickness, border } = style;
+) -> (Vec<Rect>, Option<Vec<f32>>, Vec<DividerPointer>) {
+    let SplitStyle {
+        thickness,
+        border,
+        ring,
+    } = style;
     let normalized = normalized_sizes(sizes, count);
     let mut live = ui
         .data_mut(|data| data.get_temp::<Vec<f32>>(id))
         .filter(|sizes| sizes.len() == count)
         .unwrap_or(normalized);
     let mut committed = None;
+    let mut pointers = Vec::new();
     let rects = child_rects(rect, dir, &live, thickness);
     let extent = match dir {
         SplitDir::Horizontal => rect.width(),
@@ -3974,34 +4011,40 @@ fn split_regions(
             SplitDir::Horizontal => vec2(RESIZE_HIT_SIZE, rect.height()),
             SplitDir::Vertical => vec2(rect.width(), RESIZE_HIT_SIZE),
         };
-        let response = ui.interact(
-            Rect::from_center_size(center, hit_size),
-            id.with(index),
-            Sense::drag(),
+        let hit = Rect::from_center_size(center, hit_size);
+        let handle = id.with(index);
+        let response = ui.interact(hit, handle, Sense::focusable_noninteractive());
+        let (pointer, raised) = divider_pointer(ui, handle, hit, divider_cursor(dir));
+        pointers.push(raised);
+        let stroke = Stroke::new(
+            thickness,
+            if pointer.hovered() || pointer.dragged() {
+                ring
+            } else {
+                border
+            },
         );
         match dir {
             SplitDir::Horizontal => {
-                ui.painter()
-                    .vline(center.x, rect.y_range(), Stroke::new(thickness, border));
+                ui.painter().vline(center.x, rect.y_range(), stroke);
             }
             SplitDir::Vertical => {
-                ui.painter()
-                    .hline(rect.x_range(), center.y, Stroke::new(thickness, border));
+                ui.painter().hline(rect.x_range(), center.y, stroke);
             }
         }
         let delta = match dir {
-            SplitDir::Horizontal => response.drag_delta().x,
-            SplitDir::Vertical => response.drag_delta().y,
+            SplitDir::Horizontal => pointer.drag_delta().x,
+            SplitDir::Vertical => pointer.drag_delta().y,
         };
-        if response.dragged()
+        if pointer.dragged()
             && let Some(resized) = resized_pair(&live, index, delta, extent)
         {
             live = resized;
         }
-        if response.drag_stopped() {
+        if pointer.drag_stopped() {
             committed = Some(live.clone());
             ui.data_mut(|data| data.remove::<Vec<f32>>(id));
-        } else if response.dragged() {
+        } else if pointer.dragged() {
             ui.data_mut(|data| data.insert_temp(id, live.clone()));
         }
         if response.has_focus() {
@@ -4023,5 +4066,9 @@ fn split_regions(
             }
         }
     }
-    (child_rects(rect, dir, &live, thickness), committed)
+    (
+        child_rects(rect, dir, &live, thickness),
+        committed,
+        pointers,
+    )
 }

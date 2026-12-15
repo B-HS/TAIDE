@@ -6886,7 +6886,7 @@ impl AppSurfaces<'_> {
                     let (editor_rect, _) = self.editor_markdown.regions(ui, pane,
                         &snapshot.metadata.language_id,
                         resizer_thickness,
-                        self.editor_markdown_colors.border);
+                        (self.editor_markdown_colors.border, self.editor_problem_colors.focus));
                     #[cfg(any(test, feature = "inspection"))]
                     taide_native_ui::error_boundary::paint_point_at(&context, MARKDOWN_TOOLBAR_PAINT_POINT);
                     editor_rect
@@ -7422,6 +7422,7 @@ impl AppSurfaces<'_> {
                     taide_native_ui::error_boundary::paint_point_at(&context, MARKDOWN_PREVIEW_PAINT_POINT);
                     preview
                 });
+                self.editor_markdown.raise_divider(parent_ui, pane);
                 let git_frame = match (editor_project, path, blame_footer) {
                     (Some(project), Some(path), Some(footer)) => Some(super::git::EditorFrame {
                         project, pane, tab: &tab.id, path, view, footer: Some(footer), geometry: &output.geometry, response: &output.response,

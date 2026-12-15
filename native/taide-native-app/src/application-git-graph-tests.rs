@@ -427,6 +427,49 @@ fn 실제_app_그래프_분리선은_끌면_120ms_뒤_높이를_저장하고_최
 }
 
 #[test]
+fn 실제_app_그래프_분리선은_원본_세로_분할의_row_resize_커서를_hover와_끄는_동안_분리선을_벗어나도_낸다()
+ {
+    let mut workspace = Workspace::new("graph-cursor", &["alpha"]);
+    let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
+    fixture::repository(&root, &empty, &[("a.txt", ONE)]);
+    let context = launch_graph(&mut workspace);
+    let application = workspace.fixture.application.as_mut().unwrap();
+    let graph = text(application, "git.graph");
+    let output = until(application, &context, "graph header", |_, output| {
+        commit_row(output, FIRST).is_some() && button(output, &graph).is_some()
+    });
+    let (header, _) = button(&output, &graph).unwrap();
+    let start = egui::pos2(header.center().x, header.top() - 0.5);
+    frame(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(start)],
+    );
+    let hovered = frame(application, &context, Vec::new())
+        .platform_output
+        .cursor_icon;
+    let leave = egui::pos2(start.x, 0.0);
+    frame(application, &context, primary(start, true));
+    frame(
+        application,
+        &context,
+        vec![egui::Event::PointerMoved(leave)],
+    );
+    let held = frame(application, &context, Vec::new());
+    let (raised, _) = button(&held, &graph).unwrap();
+    frame(application, &context, primary(leave, false));
+    assert!(
+        raised.top() < header.top()
+            && raised.top() - leave.y > taide_native_ui::split::RESIZE_HIT_SIZE,
+        "{header:?} -> {raised:?}, pointer {leave:?}"
+    );
+    assert_eq!(
+        [hovered, held.platform_output.cursor_icon],
+        [egui::CursorIcon::ResizeRow, egui::CursorIcon::ResizeRow]
+    );
+}
+
+#[test]
 fn 실제_app_그래프_메뉴_revert는_성공_충돌_실패를_toast로_알리고_충돌이면_첫_파일을_연다() {
     let mut workspace = Workspace::new("graph-revert", &["alpha"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
