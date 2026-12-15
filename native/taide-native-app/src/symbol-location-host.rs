@@ -14,7 +14,6 @@ pub struct Request {
     pub(crate) target: Target,
     pub(crate) side: bool,
     pub(crate) keep_peek: bool,
-    pub(crate) revision: u32,
     pub(crate) scope: WindowScope,
     pub(crate) viewport: eframe::egui::ViewportId,
 }
@@ -68,12 +67,7 @@ pub(crate) async fn open(
     let layout = layouts
         .get_mut(&request.source.project)
         .filter(|layout| {
-            layout.revision == request.revision
-                && crate::symbol_sidebar::window_tree(
-                    &request.source.project,
-                    layout,
-                    &request.scope,
-                )
+            crate::symbol_sidebar::window_tree(&request.source.project, layout, &request.scope)
                 .is_some_and(|(root, focused)| {
                     *focused == request.source.owner_key.pane
                         && taide_native_ui::snapshot::active_tab(root, focused)

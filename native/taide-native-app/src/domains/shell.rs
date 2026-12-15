@@ -1166,7 +1166,19 @@ impl NativeApplication {
     pub(crate) fn consume_provider_events(&mut self, context: &egui::Context, now: Instant) {
         use crate::provider_events::Event;
         let pending = self.shell_state.provider_events.take();
-        if self.closing.is_some() || self.is_exit_ready || self.services.state.is_shutting_down() {
+        if self.is_exit_ready || self.services.state.is_shutting_down() {
+            return;
+        }
+        if self.closing.is_some() {
+            for event in pending.events {
+                if let Event::ProjectClosed(project) = event {
+                    self.shell_state.provider_events.record(
+                        &taide_model::app_event::AppEvent::ProjectClosed {
+                            project_id: project,
+                        },
+                    );
+                }
+            }
             return;
         }
         if pending.raise_main_window {

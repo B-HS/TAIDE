@@ -217,17 +217,14 @@ async fn breadcrumb_실제_preview와_기존탭_1대1_reveal은_보조창과_다
             .unwrap();
         assert!(active.preview);
         assert_eq!(active.id, next.tab);
-        f.services
-            .state
-            .layouts
-            .write()
-            .get_mut(&source.project)
-            .unwrap()
-            .revision += 1;
-        assert!(!crate::editor_problems::reply_is_current(
-            &next,
-            &f.services.state.layouts.read()
-        ));
+        let mut layouts = f.services.state.layouts.read().clone();
+        let layout = layouts.get_mut(&source.project).unwrap();
+        taide_layout::service::activate_tab(layout, &next.tab).unwrap();
+        assert_ne!(layout, &next.layout);
+        assert!(crate::editor_problems::reply_is_current(&next, &layouts));
+        let layout = layouts.get_mut(&source.project).unwrap();
+        taide_layout::service::close_tab(layout, &next.tab).unwrap();
+        assert!(!crate::editor_problems::reply_is_current(&next, &layouts));
         tokio::time::timeout(DEADLINE, f.services.tasks.shutdown())
             .await
             .unwrap();

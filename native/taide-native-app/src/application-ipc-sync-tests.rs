@@ -17,6 +17,8 @@ const QUIET_FRAMES: usize = 8;
 const FILE_NAME: &str = "notes.txt";
 const DISK_TEXT: &str = "disk";
 const LATE_TREE_FAILURE: &str = "synthetic late tree failure";
+const SNAPSHOT_HOLD_DEADLINE: Duration = Duration::from_secs(10);
+const SYNTHETIC_EXIT_FAILURE: &str = "synthetic exit failure";
 
 pub(super) struct Opened {
     pub(super) fixture: Fixture,
@@ -261,6 +263,69 @@ impl taide_runtime::EventSink for HeldEvents {
     }
 }
 
+fn hold_shell_snapshot(application: &mut NativeApplication) -> tokio::sync::oneshot::Sender<()> {
+    let (entered, held) = std::sync::mpsc::channel();
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let released = std::sync::Mutex::new(Some(released));
+    application
+        .controller
+        .set_before_mutation(Arc::new(move |_, _| {
+            let entered = entered.clone();
+            let released = released.lock().unwrap().take();
+            Box::pin(async move {
+                entered.send(()).ok();
+                if let Some(released) = released {
+                    drop(released.await);
+                }
+                Ok(())
+            })
+        }));
+    let tab = application
+        .controller
+        .snapshot()
+        .focused_tab()
+        .unwrap()
+        .id
+        .clone();
+    application
+        .controller
+        .submit(taide_native_ui::commands::ShellMutation::ActivateTab(tab))
+        .unwrap();
+    held.recv_timeout(SNAPSHOT_HOLD_DEADLINE).unwrap();
+    release
+}
+
+fn release_shell_snapshot(
+    application: &mut NativeApplication,
+    release: tokio::sync::oneshot::Sender<()>,
+) {
+    let view_states = application.application_ports.view_states.clone();
+    application
+        .controller
+        .set_before_mutation(Arc::new(move |state, events| {
+            let capture = view_states.clone();
+            Box::pin(async move { capture.flush_state(&state, events.as_ref()).await })
+        }));
+    release.send(()).unwrap();
+}
+
+fn close_with_held_events(application: &mut NativeApplication, project: &ProjectId) {
+    let services = application.services.clone();
+    let held = HeldEvents::default();
+    application
+        .runtime
+        .block_on(taide_runtime::project_actions::project_close(
+            &held,
+            &services.state,
+            &crate::projects::NativeProjects::new(services.clone()),
+            project.clone(),
+        ))
+        .unwrap();
+    for event in held.0.into_inner().unwrap() {
+        services.events.publish(event);
+    }
+}
+
 #[test]
 fn 실제_app은_shell_스냅샷이_닫힘을_늦게_따라와도_닫힌_프로젝트의_문서와_탐색기를_되살리지_않는다()
 {
@@ -284,23 +349,8 @@ fn 실제_app은_shell_스냅샷이_닫힘을_늦게_따라와도_닫힌_프로�
                 .contains_key(&project)
         },
     );
-    let services = application.services.clone();
-    let held = HeldEvents::default();
-    application
-        .runtime
-        .block_on(taide_runtime::project_actions::project_close(
-            &held,
-            &services.state,
-            &crate::projects::NativeProjects::new(services.clone()),
-            project.clone(),
-        ))
-        .unwrap();
-    let snapshot_reads = application
-        .runtime
-        .block_on(services.state.begin_mutation());
-    for event in held.0.into_inner().unwrap() {
-        services.events.publish(event);
-    }
+    let release = hold_shell_snapshot(application);
+    close_with_held_events(application, &project);
     frame(application, &context, true);
     assert!(
         application
@@ -330,7 +380,7 @@ fn 실제_app은_shell_스냅샷이_닫힘을_늦게_따라와도_닫힌_프로�
                 .is_none(),
         "문서를 놓은 프로젝트의 탐색기를 다시 만들지 않습니다"
     );
-    drop(snapshot_reads);
+    release_shell_snapshot(application, release);
     frame_until(application, &context, true, "released", |application| {
         !application.files.contains_key(&paths[0])
     });
@@ -346,6 +396,81 @@ fn 실제_app은_shell_스냅샷이_닫힘을_늦게_따라와도_닫힌_프로�
     assert!(explorer.explorers.of_project(&project).next().is_none());
     assert!(!explorer.tree_loading.contains(&project));
     assert!(!application.editor_state.loading.contains(&paths[0]));
+}
+
+#[test]
+fn 실제_app은_종료_대기_중에_미룬_닫힌_프로젝트_정리를_종료가_실패한_뒤_이어간다() {
+    let Opened {
+        mut fixture,
+        context,
+        project,
+        paths,
+        ..
+    } = open_project("close-deferral-exit", &[(FILE_NAME, DISK_TEXT.as_bytes())]);
+    let application = fixture.application.as_mut().unwrap();
+    frame_until(
+        application,
+        &context,
+        true,
+        "explorer tree",
+        |application| {
+            application
+                .explorer_search_state
+                .trees
+                .contains_key(&project)
+        },
+    );
+    let release = hold_shell_snapshot(application);
+    close_with_held_events(application, &project);
+    frame(application, &context, true);
+    assert!(
+        application
+            .controller
+            .snapshot()
+            .project(&project)
+            .is_some()
+    );
+    assert!(
+        application.files.contains_key(&paths[0]),
+        "스냅샷이 닫힘을 따라오기 전에는 정리를 미룹니다"
+    );
+    let (exit, closing) = tokio::sync::oneshot::channel();
+    application.closing = Some(closing);
+    frame(application, &context, true);
+    release_shell_snapshot(application, release);
+    frame_until(
+        application,
+        &context,
+        true,
+        "snapshot without the closed project",
+        |application| {
+            application
+                .controller
+                .snapshot()
+                .project(&project)
+                .is_none()
+        },
+    );
+    assert!(
+        application.files.contains_key(&paths[0]),
+        "종료를 기다리는 동안에는 정리하지 않습니다"
+    );
+    exit.send(Err(taide_model::error::AppError::Internal(
+        SYNTHETIC_EXIT_FAILURE.into(),
+    )))
+    .unwrap();
+    frame_until(
+        application,
+        &context,
+        true,
+        "released after the failed exit",
+        |application| application.closing.is_none() && !application.files.contains_key(&paths[0]),
+    );
+    assert!(!application.is_exit_ready);
+    let explorer = &application.explorer_search_state;
+    assert!(!explorer.trees.contains_key(&project));
+    assert!(explorer.explorers.of_project(&project).next().is_none());
+    assert!(!explorer.tree_loading.contains(&project));
 }
 
 #[test]

@@ -1,4 +1,6 @@
-use super::inlay_hints_tests::{body_view, fixture_with_view_state, paint, wait};
+use super::inlay_hints_tests::{
+    body_view, fixture_with_view_state, paint, settle_startup_observations, wait,
+};
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use taide_model::layout::PaneNode;
@@ -7,6 +9,7 @@ const TEXT: &str = "class\n  body\nend";
 const BINARY: &[u8] = b"synthetic\0binary";
 const AUXILIARY_SLOT: u32 = 1;
 const TIER_LINE_WIDTH: usize = 1023;
+const WATCHER_STOP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[test]
 fn 실제_파일_크기_등급은_host_로딩과_본문_입력에서_편집_읽기전용을_구분한다() {
@@ -89,9 +92,25 @@ fn 실제_파일_크기_등급은_host_로딩과_본문_입력에서_편집_읽�
 fn 실제_거절_캐시는_보조_mirror의_수명_파일_변경과_프로젝트_종료를_따른다() {
     let mut fixture =
         fixture_with_view_state("--native-inlay-hints", false, |_, _, _| true, None, TEXT);
-    std::fs::write(&fixture.peek_path, BINARY).unwrap();
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
+    settle_startup_observations(application, context, &fixture.project);
+    drop(
+        application
+            .services
+            .state
+            .watchers
+            .write()
+            .remove(&fixture.project),
+    );
+    let stops = application.services.state.watcher_stops.clone();
+    application
+        .runtime
+        .block_on(async {
+            tokio::time::timeout(WATCHER_STOP_DEADLINE, stops.wait_for_idle()).await
+        })
+        .expect("project watcher stopped");
+    std::fs::write(&fixture.peek_path, BINARY).unwrap();
     assert!(application.submit(HostCommand::Editor(
         crate::domains::editor::Command::OpenFileTab {
             project: fixture.project.clone(),

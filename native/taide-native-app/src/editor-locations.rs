@@ -1219,9 +1219,9 @@ impl Provider<'_, '_> {
             }
             return Ok(true);
         }
-        let Some(layout) = self.layout else {
+        if self.layout.is_none() {
             return Ok(false);
-        };
+        }
         let (source, token, cancelled) = self.state.begin_open(store, view)?;
         self.commands.push(crate::host::HostCommand::Editor(
             crate::domains::editor::Command::OpenSymbolLocation(Box::new(
@@ -1232,7 +1232,6 @@ impl Provider<'_, '_> {
                     target,
                     side,
                     keep_peek,
-                    revision: layout.revision,
                     scope: self.scope.clone(),
                     viewport: self.viewport,
                 },

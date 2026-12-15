@@ -3305,7 +3305,7 @@ impl NativeApplication {
             self.editor_state.editor_locations.show(source);
             return;
         }
-        let Some((revision, scope)) = self.request_window(&request) else {
+        let Some(scope) = self.request_window(&request) else {
             return;
         };
         let Ok((source, token, cancelled)) = self
@@ -3329,23 +3329,19 @@ impl NativeApplication {
                 target,
                 side: false,
                 keep_peek: true,
-                revision,
                 scope,
                 viewport,
             },
         ))));
     }
 
-    fn request_window(
-        &self,
-        request: &crate::editor_locations::Request,
-    ) -> Option<(u32, WindowScope)> {
+    fn request_window(&self, request: &crate::editor_locations::Request) -> Option<WindowScope> {
         let layouts = self.services.state.layouts.read();
         let layout = layouts.get(&request.project)?;
-        let scope = self
-            .active_window_scope(|scope| request.is_active(layout, scope))
-            .unwrap_or_else(|| self.shell.scope.clone());
-        Some((layout.revision, scope))
+        Some(
+            self.active_window_scope(|scope| request.is_active(layout, scope))
+                .unwrap_or_else(|| self.shell.scope.clone()),
+        )
     }
 
     fn consume_location_model(
@@ -3447,7 +3443,7 @@ impl NativeApplication {
             self.editor_state.editor_locations.close(request.source);
             return;
         }
-        if let Some((revision, scope)) = self.request_window(&request) {
+        if let Some(scope) = self.request_window(&request) {
             let viewport = request.viewport;
             let side = request.mode == Mode::Aside;
             if let Ok((source, token, cancelled)) = self
@@ -3463,7 +3459,6 @@ impl NativeApplication {
                         target,
                         side,
                         keep_peek: false,
-                        revision,
                         scope,
                         viewport,
                     },
@@ -7750,6 +7745,9 @@ mod editor_message_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-minimap-tests.rs"]
 mod minimap_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-open-and-go-tests.rs"]
+mod open_and_go_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-selection-highlight-tests.rs"]
 mod selection_highlight_tests;

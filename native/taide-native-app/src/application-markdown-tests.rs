@@ -923,6 +923,25 @@ fn 실제_markdown_토글은_편집기_식별자와_입력_undo_최신_본문을
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
 
+fn render_later_pane_edit(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    earlier: &PaneId,
+    edited: &PaneId,
+) -> egui::FullOutput {
+    let viewport = context.viewport_id();
+    application
+        .editor_state
+        .editor_markdown
+        .expire_update(viewport, edited);
+    paint(application, context, Vec::new());
+    application
+        .editor_state
+        .editor_markdown
+        .expire_update(viewport, earlier);
+    paint(application, context, Vec::new())
+}
+
 #[test]
 fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하고_mirror_undo를_공유한다() {
     let text = (0..SCROLL_PARAGRAPHS)
@@ -1090,14 +1109,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
         context,
         vec![egui::Event::Paste("# Mirror update\n\n".into())],
     );
-    paint(application, context, Vec::new());
-    for pane in [&main.key.pane, &mirror.key.pane] {
-        application
-            .editor_state
-            .editor_markdown
-            .expire_update(context.viewport_id(), pane);
-    }
-    let output = paint(application, context, Vec::new());
+    let output = render_later_pane_edit(application, context, &main.key.pane, &mirror.key.pane);
     assert!(preview_text_contains(
         application,
         context,
@@ -1135,14 +1147,7 @@ fn 실제_markdown_두_뷰는_토글과_본문_미리보기_scroll을_분리하�
             egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND,
         ),
     );
-    paint(application, context, Vec::new());
-    for pane in [&main.key.pane, &mirror.key.pane] {
-        application
-            .editor_state
-            .editor_markdown
-            .expire_update(context.viewport_id(), pane);
-    }
-    paint(application, context, Vec::new());
+    render_later_pane_edit(application, context, &main.key.pane, &mirror.key.pane);
     assert_eq!(
         application
             .store

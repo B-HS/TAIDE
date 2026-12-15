@@ -908,6 +908,11 @@ fn 실제_app은_팔레트_그리기_panic을_창_전체_fallback으로_바꾸�
     };
     let was_collapsed = collapsed();
     application.toasts.error(ROOT_TOAST.into(), Instant::now());
+    step(
+        application,
+        &context,
+        key(egui::Key::T, egui::Modifiers::ALT),
+    );
     step_until(application, &context, "toast", |_, output| {
         has_text(output, ROOT_TOAST)
     });

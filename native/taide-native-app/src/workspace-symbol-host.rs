@@ -13,7 +13,6 @@ pub struct Request {
     pub(crate) project: ProjectId,
     pub(crate) pane: PaneId,
     pub(crate) focused: PaneId,
-    pub(crate) revision: u32,
     pub(crate) scope: WindowScope,
     pub(crate) path: String,
     pub(crate) line: u32,
@@ -73,12 +72,11 @@ pub(crate) async fn open(services: &AppServices, request: Request) -> AppResult<
     let layout = layouts
         .get_mut(&request.project)
         .filter(|layout| {
-            layout.revision == request.revision
-                && crate::symbol_sidebar::window_tree(&request.project, layout, &request.scope)
-                    .is_some_and(|(root, focused)| {
-                        *focused == request.focused
-                            && taide_layout::service::find_leaf(root, &request.pane).is_some()
-                    })
+            crate::symbol_sidebar::window_tree(&request.project, layout, &request.scope)
+                .is_some_and(|(root, focused)| {
+                    *focused == request.focused
+                        && taide_layout::service::find_leaf(root, &request.pane).is_some()
+                })
         })
         .ok_or_else(|| {
             AppError::NotFound("native workspace symbol pane is closed or changed".into())
