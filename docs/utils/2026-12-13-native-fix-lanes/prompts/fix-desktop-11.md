@@ -91,6 +91,13 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 31-B2 의 상태는 docs/handoff/native-completion/20-gates-31-33.md 의 31-B2 절 끝에 '갱신(2026-12-16, fix-desktop-11 <묶음>)' 한 줄로 적습니다. 기능표는 제품 결함을 고쳐 근거가 바뀐 행만 고칩니다.
 - 두 lane(16, 17)은 기존 실제 App 검사 파일을 되도록 건드리지 않고 새 파일에 검사를 더합니다. 이 lane 은 그 lane 들이 새로 만드는 파일을 고치지 않습니다.
 
+## 다시 시작할 때 (2026-12-16 00:25 사용자 지시로 정지됨)
+이 lane 은 실행 도중에 사용자 지시로 정지됐습니다(취침, 팬 소음). worktree 에는 정지 전 작업자의 미커밋 변경과 QA·버그 문서 초안이 그대로 있습니다. 다시 시작한 작업자는 다음을 지킵니다.
+- 맨 먼저 git status 와 git diff 로 worktree 의 미커밋 변경을 읽고, docs/quality-assurance 와 docs/bug 에 있는 이 lane 의 2026-12-16 문서를 끝까지 읽습니다. 앞 작업자가 한 일을 버리거나 처음부터 다시 하지 않고 이어서 합니다.
+- 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
+- 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
+- 정지 시점: 첫 묶음 typescript 진행 중(끝난 묶음 없음). 변경 10개 파일(application-typescript-tests.rs, editor-typescript.rs, editor-typescript-tests.rs, application-colors·git-diff·minimap·settings-editor-display·unicode-links 검사 파일)과 QA 초안 docs/quality-assurance/2026-12-16-native-lane-fix-desktop-11-typescript.md, 버그 문서 초안 docs/bug/2026-12-16-native-app-test-flake-typescript-engine-contention.md 가 있습니다. typescript 묶음부터 이어서 합니다.
+
 
 # 절대 규칙
 - 파일 수정은 Edit·Write 로만. 셸은 절대 경로 한 줄 단순 명령만(grep, rg, ls, wc, sed -n, cat, diff, git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-11 status/diff/log/show, cargo check/test/build/fmt). cd·파이프·&&·;·루프·변수 대입·heredoc·python·sed -i·rm·npm 금지. 저장소 밖 탐색 금지(예외: cargo registry 의 crate 소스 읽기).
@@ -219,6 +226,13 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 31-B2 의 상태는 docs/handoff/native-completion/20-gates-31-33.md 의 31-B2 절 끝에 '갱신(2026-12-16, fix-desktop-11 <묶음>)' 한 줄로 적습니다. 기능표는 제품 결함을 고쳐 근거가 바뀐 행만 고칩니다.
 - 두 lane(16, 17)은 기존 실제 App 검사 파일을 되도록 건드리지 않고 새 파일에 검사를 더합니다. 이 lane 은 그 lane 들이 새로 만드는 파일을 고치지 않습니다.
 
+## 다시 시작할 때 (2026-12-16 00:25 사용자 지시로 정지됨)
+이 lane 은 실행 도중에 사용자 지시로 정지됐습니다(취침, 팬 소음). worktree 에는 정지 전 작업자의 미커밋 변경과 QA·버그 문서 초안이 그대로 있습니다. 다시 시작한 작업자는 다음을 지킵니다.
+- 맨 먼저 git status 와 git diff 로 worktree 의 미커밋 변경을 읽고, docs/quality-assurance 와 docs/bug 에 있는 이 lane 의 2026-12-16 문서를 끝까지 읽습니다. 앞 작업자가 한 일을 버리거나 처음부터 다시 하지 않고 이어서 합니다.
+- 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
+- 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
+- 정지 시점: 첫 묶음 typescript 진행 중(끝난 묶음 없음). 변경 10개 파일(application-typescript-tests.rs, editor-typescript.rs, editor-typescript-tests.rs, application-colors·git-diff·minimap·settings-editor-display·unicode-links 검사 파일)과 QA 초안 docs/quality-assurance/2026-12-16-native-lane-fix-desktop-11-typescript.md, 버그 문서 초안 docs/bug/2026-12-16-native-app-test-flake-typescript-engine-contention.md 가 있습니다. typescript 묶음부터 이어서 합니다.
+
 
 # 절대 규칙
 - 파일 수정은 Edit·Write 로만. 셸은 절대 경로 한 줄 단순 명령만(grep, rg, ls, wc, sed -n, cat, diff, git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-11 status/diff/log/show, cargo check/test/build/fmt). cd·파이프·&&·;·루프·변수 대입·heredoc·python·sed -i·rm·npm 금지. 저장소 밖 탐색 금지(예외: cargo registry 의 crate 소스 읽기).
@@ -335,6 +349,13 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 같은 시간에 fix-desktop-16 lane 이 우클릭 메뉴를 여닫는 코드(UI ui-menu.rs, explorer.rs·git-*.rs·shell.rs 의 메뉴 부분), slot 헤더 끌기와 분할선, 편집기 겹침 위젯 손잡이 커서, 자동완성 위젯 단축키 판정, application-shortcut-audit-tests.rs 의 보조 창 열을 고칩니다. fix-desktop-17 lane 이 버튼 훑기 검사의 남은 화면, 가운데 안내 화면, 기본 스크롤 막대의 남은 적용처, toast.rs 를 고칩니다. ai-providers lane 이 공용 crate 의 AI provider 와 설정 화면 AI 구역, 편집기 AI 경로를 고칩니다. 이 lane 이 UI crate 를 고쳐야 하면(예: 설정 plugins 의 위젯 id) settings-sections-view.rs 의 Plugins section 과 그 검사로 한정하고, 그 밖의 UI crate 파일은 고치지 말고 unresolved 에 적습니다.
 - 31-B2 의 상태는 docs/handoff/native-completion/20-gates-31-33.md 의 31-B2 절 끝에 '갱신(2026-12-16, fix-desktop-11 <묶음>)' 한 줄로 적습니다. 기능표는 제품 결함을 고쳐 근거가 바뀐 행만 고칩니다.
 - 두 lane(16, 17)은 기존 실제 App 검사 파일을 되도록 건드리지 않고 새 파일에 검사를 더합니다. 이 lane 은 그 lane 들이 새로 만드는 파일을 고치지 않습니다.
+
+## 다시 시작할 때 (2026-12-16 00:25 사용자 지시로 정지됨)
+이 lane 은 실행 도중에 사용자 지시로 정지됐습니다(취침, 팬 소음). worktree 에는 정지 전 작업자의 미커밋 변경과 QA·버그 문서 초안이 그대로 있습니다. 다시 시작한 작업자는 다음을 지킵니다.
+- 맨 먼저 git status 와 git diff 로 worktree 의 미커밋 변경을 읽고, docs/quality-assurance 와 docs/bug 에 있는 이 lane 의 2026-12-16 문서를 끝까지 읽습니다. 앞 작업자가 한 일을 버리거나 처음부터 다시 하지 않고 이어서 합니다.
+- 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
+- 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
+- 정지 시점: 첫 묶음 typescript 진행 중(끝난 묶음 없음). 변경 10개 파일(application-typescript-tests.rs, editor-typescript.rs, editor-typescript-tests.rs, application-colors·git-diff·minimap·settings-editor-display·unicode-links 검사 파일)과 QA 초안 docs/quality-assurance/2026-12-16-native-lane-fix-desktop-11-typescript.md, 버그 문서 초안 docs/bug/2026-12-16-native-app-test-flake-typescript-engine-contention.md 가 있습니다. typescript 묶음부터 이어서 합니다.
 작업자 요약: [{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]},{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]}]
 확인: (1) 원본 TS 동작과 화면·상태·상호작용 일치(빠진 분기: 오류·빈 상태·비활성·취소·수명), 새로 만든 동작, (2) 실제 앱 경로 도달(unwired 아님), (3) 정확성 버그(상태 수명·동시성·오래된 응답·패닉·성능 급락), (4) 테스트가 실제로 동작을 단언하는지, 동결 remote-web·Cargo 변경, 주석·매직넘버·#[allow]·하드코딩 문자열, (5) 대응표 complete 근거 충분성, (6) 공용 파일 영역 블록 규칙 위반(다른 lane 과 병합 충돌을 키우는 변경), (7) 허락 항목 침범(실제 휴지통·OS·사용자 데이터·네트워크). blocking 은 실제 결함만(재현 시나리오 포함).
 ````
@@ -418,6 +439,13 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 같은 시간에 fix-desktop-16 lane 이 우클릭 메뉴를 여닫는 코드(UI ui-menu.rs, explorer.rs·git-*.rs·shell.rs 의 메뉴 부분), slot 헤더 끌기와 분할선, 편집기 겹침 위젯 손잡이 커서, 자동완성 위젯 단축키 판정, application-shortcut-audit-tests.rs 의 보조 창 열을 고칩니다. fix-desktop-17 lane 이 버튼 훑기 검사의 남은 화면, 가운데 안내 화면, 기본 스크롤 막대의 남은 적용처, toast.rs 를 고칩니다. ai-providers lane 이 공용 crate 의 AI provider 와 설정 화면 AI 구역, 편집기 AI 경로를 고칩니다. 이 lane 이 UI crate 를 고쳐야 하면(예: 설정 plugins 의 위젯 id) settings-sections-view.rs 의 Plugins section 과 그 검사로 한정하고, 그 밖의 UI crate 파일은 고치지 말고 unresolved 에 적습니다.
 - 31-B2 의 상태는 docs/handoff/native-completion/20-gates-31-33.md 의 31-B2 절 끝에 '갱신(2026-12-16, fix-desktop-11 <묶음>)' 한 줄로 적습니다. 기능표는 제품 결함을 고쳐 근거가 바뀐 행만 고칩니다.
 - 두 lane(16, 17)은 기존 실제 App 검사 파일을 되도록 건드리지 않고 새 파일에 검사를 더합니다. 이 lane 은 그 lane 들이 새로 만드는 파일을 고치지 않습니다.
+
+## 다시 시작할 때 (2026-12-16 00:25 사용자 지시로 정지됨)
+이 lane 은 실행 도중에 사용자 지시로 정지됐습니다(취침, 팬 소음). worktree 에는 정지 전 작업자의 미커밋 변경과 QA·버그 문서 초안이 그대로 있습니다. 다시 시작한 작업자는 다음을 지킵니다.
+- 맨 먼저 git status 와 git diff 로 worktree 의 미커밋 변경을 읽고, docs/quality-assurance 와 docs/bug 에 있는 이 lane 의 2026-12-16 문서를 끝까지 읽습니다. 앞 작업자가 한 일을 버리거나 처음부터 다시 하지 않고 이어서 합니다.
+- 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
+- 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
+- 정지 시점: 첫 묶음 typescript 진행 중(끝난 묶음 없음). 변경 10개 파일(application-typescript-tests.rs, editor-typescript.rs, editor-typescript-tests.rs, application-colors·git-diff·minimap·settings-editor-display·unicode-links 검사 파일)과 QA 초안 docs/quality-assurance/2026-12-16-native-lane-fix-desktop-11-typescript.md, 버그 문서 초안 docs/bug/2026-12-16-native-app-test-flake-typescript-engine-contention.md 가 있습니다. typescript 묶음부터 이어서 합니다.
 
 
 # 절대 규칙

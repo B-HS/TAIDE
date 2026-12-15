@@ -45,6 +45,14 @@
 - 이 provider 를 켜면 편집 중인 코드의 앞뒤 일부와 선택 영역이 해당 회사 API 로 전송됩니다. 기존 Ollama Cloud·Codex 와 같은 성격입니다.
 - Tauri 앱의 설정 화면에서는 두 provider 를 고를 수 없습니다. native 에서 고른 값이 같은 설정 파일에 저장되면 Tauri 화면의 선택 상자에는 목록에 없는 값으로 보입니다.
 
+## 구현 결과 (2026-12-16, lane `ai-providers`)
+
+- 위 결정대로 구현됐고 리뷰는 차단 없이 통과했습니다. 병합 커밋 `f24db059`.
+- Cargo 파일은 바뀌지 않았습니다(새 의존 없음).
+- 생성 바인딩 `src/shared/api/bindings.ts` 는 `AiProviderId` 와 `AiTokenStatus` 두 곳만 바뀌었고, TS 쪽에서 타입이 깨지는 곳이 없어 `src/` 의 다른 파일은 고치지 않았습니다. 병합 뒤 TS typecheck·test 통과.
+- 기능표에는 settings-84(설정 화면), settings-85(편집기·커밋 메시지 경로)로 들어갔고 판정은 partial 입니다. 실제 API 를 한 번도 호출해 보지 않았기 때문이며, 실제 키로 하는 사용자 실기(`docs/quality-assurance/2026-12-15-native-lane-ai-providers-native-ui.md` 10절)가 끝나면 complete 로 올립니다.
+- 기록만 한 위험: HTTP redirect 가 다른 호스트로 갈 때 `x-api-key`·`x-goog-api-key` 헤더가 지워지지 않습니다. 두 API 주소가 코드에 상수로 박혀 있어 지금은 노출 경로가 없고, 공용 HTTP 클라이언트의 redirect 정책을 바꾸는 일이라 이번 범위에서 뺐습니다.
+
 ## 근거 문서
 
 - Anthropic: API 버전 `https://platform.claude.com/docs/en/api/versioning`, 2026-10-21 이전 안내 `https://platform.claude.com/docs/en/api/migration-2026-10-21`, 거절과 fallback `https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback`
