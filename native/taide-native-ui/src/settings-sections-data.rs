@@ -21,7 +21,7 @@ use crate::settings_controls::HostedChange;
 const STALE_TIME: Duration = Duration::from_secs(60);
 const GC_TIME: Duration = Duration::from_secs(600);
 const INSTALL_CANCELLED_KEY: &str = "error.lsp.installCancelled";
-const PROVIDER_COUNT: usize = 3;
+const PROVIDER_COUNT: usize = 5;
 const VSIX_EVENT_LIMIT: usize = 16;
 const OWNER_EVENT_LIMIT: usize = 16;
 const JSON_INDENT: &[u8] = b"  ";
@@ -590,6 +590,8 @@ fn provider_index(provider: AiProviderId) -> usize {
         AiProviderId::OllamaCloud => 0,
         AiProviderId::Codex => 1,
         AiProviderId::Omlx => 2,
+        AiProviderId::Anthropic => 3,
+        AiProviderId::Gemini => 4,
     }
 }
 

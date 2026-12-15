@@ -686,3 +686,104 @@ fn 실제_app_ai_커밋_메시지는_정리한_응답과_안내를_넣고_취소
     assert_eq!(draft(application, &alpha), "feat: generated");
     assert!(!has_text(&output, "feat: wrong project"));
 }
+
+#[derive(Default)]
+struct EmptyKeychain(Mutex<Vec<taide_infra::secret::SecretAccount>>);
+
+impl taide_infra::secret::SecretStore for EmptyKeychain {
+    fn set(&self, _: taide_infra::secret::SecretAccount, _: &str) -> AppResult<()> {
+        panic!("commit message fixture must not store credentials");
+    }
+    fn get(&self, account: taide_infra::secret::SecretAccount) -> AppResult<Option<String>> {
+        self.0.lock().unwrap().push(account);
+        Ok(None)
+    }
+    fn delete(&self, _: taide_infra::secret::SecretAccount) -> AppResult<()> {
+        panic!("commit message fixture must not delete credentials");
+    }
+}
+
+#[test]
+fn 실제_app_ai_커밋_메시지는_설정의_anthropic과_gemini를_runtime_경로로_쓰고_키가_없으면_그_provider_오류를_알린다()
+ {
+    let mut workspace = Workspace::new("ai-provider", &["alpha"]);
+    let root = workspace.roots[0].clone();
+    fixture::repository(&root, &workspace.empty, &[("a.txt", ORIGINAL)]);
+    std::fs::write(root.join("a.txt"), EDITED).unwrap();
+    let state = single_slot(&workspace);
+    let keychain = Arc::new(EmptyKeychain::default());
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let tasks = taide_runtime::TaskSupervisor::new(runtime.handle().clone());
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    workspace.fixture.application = Some(
+        NativeApplication::new_with_overrides(
+            &eframe::CreationContext::_new_kittest(context.clone()),
+            runtime,
+            state,
+            tasks,
+            workspace.fixture.directory.join("bin/taide"),
+            Vec::new(),
+            crate::application::Overrides {
+                secret_store: Some(taide_infra::secret::SecretStoreState::with_store(
+                    keychain.clone(),
+                )),
+                platform: None,
+            },
+        )
+        .unwrap(),
+    );
+    let alpha = workspace.projects[0].clone();
+    let application = workspace.fixture.application.as_mut().unwrap();
+    settle(application, &context);
+    show_git(application, &context);
+    let generate = text(application, "git.generateCommitMessage");
+    let failed = text(application, "git.generateCommitMessageFailed");
+    for (provider, model, account, error) in [
+        (
+            taide_model::ai::AiProviderId::Anthropic,
+            "claude-fixture",
+            taide_infra::secret::SecretAccount::AiAnthropic,
+            "Anthropic API key is not configured",
+        ),
+        (
+            taide_model::ai::AiProviderId::Gemini,
+            "gemini-fixture",
+            taide_infra::secret::SecretAccount::AiGemini,
+            "Gemini API key is not configured",
+        ),
+    ] {
+        {
+            let mut settings = application.services.state.settings.write();
+            settings.ai_provider = Some(provider);
+            settings.ai_model = Some(model.into());
+        }
+        let output = until(
+            application,
+            &context,
+            "generate enabled",
+            |application, output| {
+                is_enabled(output, &generate) && application.git_state.cache.log(&alpha).len() == 1
+            },
+        );
+        click(application, &context, button(&output, &generate).unwrap().0);
+        until(
+            application,
+            &context,
+            "provider failure",
+            |application, output| {
+                description(application, Kind::Error, &failed).as_deref() == Some(error)
+                    && is_enabled(output, &generate)
+            },
+        );
+        assert!(
+            keychain.0.lock().unwrap().contains(&account),
+            "{provider:?}"
+        );
+        away(application, &context);
+    }
+    assert_eq!(draft(application, &alpha), "");
+}

@@ -224,6 +224,8 @@ mod tests {
         ("eyJhbGciOiJIUzI1NiJ9.", "eyJzdWIiOiIxIn0.dBjftJeZ4CVPmB92K27u", "jwt"),
     ];
 
+    const GEMINI_KEY_FIXTURE_LEN: usize = 39;
+
     fn fixture(prefix: &str, body: &str) -> String {
         format!("{prefix}{body}")
     }
@@ -434,6 +436,24 @@ mod tests {
         assert!(!masked.contains("at-thisisaverylongopaquetoken1234567890"));
         assert!(masked.contains("[redacted]"));
         assert!(masked.starts_with(r#"{"error":{"message""#));
+    }
+
+    #[test]
+    fn provider_오류에_담긴_anthropic과_gemini_키는_마스킹된다() {
+        let anthropic = fixture("sk-ant-", "api03-fixturefixturefixturefixturefixture-fixture_AA");
+        let gemini = fixture("AIza", "SyFixtureFixtureFixtureFixture12345");
+        assert_eq!(gemini.len(), GEMINI_KEY_FIXTURE_LEN);
+
+        for (secret, label) in [(&anthropic, "anthropic"), (&gemini, "google")] {
+            let echoed = format!(r#"{{"error":{{"message":"invalid x-api-key {secret} was rejected"}}}}"#);
+            let masked = mask_provider_error(&echoed);
+
+            assert!(!masked.contains(secret.as_str()), "{label} 키가 남아 있습니다: {masked}");
+            assert!(
+                masked.contains(&format!("[redacted:{label}]")),
+                "{label} 이름으로 치환되지 않았습니다: {masked}"
+            );
+        }
     }
 
     #[test]

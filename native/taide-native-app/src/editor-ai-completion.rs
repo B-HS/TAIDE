@@ -247,6 +247,8 @@ impl Default for State {
                         AiProviderId::OllamaCloud => status.ollama_cloud,
                         AiProviderId::Codex => status.codex,
                         AiProviderId::Omlx => status.omlx,
+                        AiProviderId::Anthropic => status.anthropic,
+                        AiProviderId::Gemini => status.gemini,
                     };
                     if !configured {
                         return Ok(AiTextResponse {
@@ -277,6 +279,11 @@ impl State {
             complete,
             ..Self::default()
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn runtime_complete() -> Complete {
+        Self::default().complete
     }
     pub(crate) fn observe(
         &mut self,
@@ -664,6 +671,8 @@ fn account(provider: AiProviderId) -> taide_infra::secret::SecretAccount {
         AiProviderId::OllamaCloud => taide_infra::secret::SecretAccount::AiOllamaCloud,
         AiProviderId::Codex => taide_infra::secret::SecretAccount::AiCodex,
         AiProviderId::Omlx => taide_infra::secret::SecretAccount::AiOmlx,
+        AiProviderId::Anthropic => taide_infra::secret::SecretAccount::AiAnthropic,
+        AiProviderId::Gemini => taide_infra::secret::SecretAccount::AiGemini,
     }
 }
 

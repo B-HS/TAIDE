@@ -1255,9 +1255,9 @@ mod tests {
         assert_forbidden_denial(&value, "lsp_install");
     }
 
-    /// d-38 — `docs/acknowledge/2026-08-25-d38-remote-policy-contract.md` §1. 키링 5계정
-    /// (`SecretAccount`) 중 `RemoteAccess` 를 뺀 나머지 4계정(`AiOllamaCloud`/`AiCodex`/`AiOmlx`
-    /// 는 `ai_set_token`/`ai_clear_token` 이 `provider` 로 선택, `GithubSync` 는
+    /// d-38 — `docs/acknowledge/2026-08-25-d38-remote-policy-contract.md` §1. 키링 7계정
+    /// (`SecretAccount`) 중 `RemoteAccess` 를 뺀 나머지 6계정(`AiOllamaCloud`/`AiCodex`/`AiOmlx`/
+    /// `AiAnthropic`/`AiGemini` 는 `ai_set_token`/`ai_clear_token` 이 `provider` 로 선택, `GithubSync` 는
     /// `sync_connect`/`sync_disconnect` 가 직접)을 원격에서 바꾸거나 지울 수 있던 표면을 전부
     /// 거부로 전환한다 — 값이 세션 종료 후에도 살아남는 자격증명이라 `agent_hooks_install` 의
     /// User 스코프와 같은 "지속 백도어" 위험이다.

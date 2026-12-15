@@ -68,9 +68,11 @@ const BYTES_PER_MIB: f64 = BYTES_PER_KIB * 1024.0;
 const ONE_DECIMAL_SCALE: f64 = 10.0;
 const EXPERIMENTAL_SERVERS: [&str; 1] = ["expert"];
 const DEFAULT_AI_PROVIDER: AiProviderId = AiProviderId::OllamaCloud;
-const AI_PROVIDERS: [(AiProviderId, &str); 3] = [
+const AI_PROVIDERS: [(AiProviderId, &str); 5] = [
     (AiProviderId::OllamaCloud, "settings.aiProviderOllamaCloud"),
     (AiProviderId::Codex, "settings.aiProviderCodex"),
+    (AiProviderId::Anthropic, "settings.aiProviderAnthropic"),
+    (AiProviderId::Gemini, "settings.aiProviderGemini"),
     (AiProviderId::Omlx, "settings.aiProviderOmlx"),
 ];
 const PROMPTS: [(PromptTemplateId, &str); 3] = [
@@ -162,6 +164,8 @@ pub struct OwnerState {
     mounted: bool,
     ollama_cloud_token: String,
     codex_token: String,
+    anthropic_token: String,
+    gemini_token: String,
     omlx_key: String,
     omlx_url: Option<TextDraft>,
     is_omlx_url_committed: bool,
@@ -1339,6 +1343,8 @@ pub(super) fn ai(
             AiProviderId::OllamaCloud => tokens.ollama_cloud,
             AiProviderId::Codex => tokens.codex,
             AiProviderId::Omlx => tokens.omlx,
+            AiProviderId::Anthropic => tokens.anthropic,
+            AiProviderId::Gemini => tokens.gemini,
         })
     };
     let selected = settings.ai_provider.unwrap_or(DEFAULT_AI_PROVIDER);
@@ -1363,6 +1369,18 @@ pub(super) fn ai(
                 "settings.aiProviderCodex",
                 Some("settings.aiCodexUnofficialWarning"),
                 &mut state.codex_token,
+            ),
+            (
+                AiProviderId::Anthropic,
+                "settings.aiProviderAnthropic",
+                None,
+                &mut state.anthropic_token,
+            ),
+            (
+                AiProviderId::Gemini,
+                "settings.aiProviderGemini",
+                None,
+                &mut state.gemini_token,
             ),
         ] {
             ui.push_id(label, |ui| {

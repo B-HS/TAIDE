@@ -44,6 +44,8 @@ impl Config {
                     AiProviderId::OllamaCloud => taide_infra::secret::SecretAccount::AiOllamaCloud,
                     AiProviderId::Codex => taide_infra::secret::SecretAccount::AiCodex,
                     AiProviderId::Omlx => taide_infra::secret::SecretAccount::AiOmlx,
+                    AiProviderId::Anthropic => taide_infra::secret::SecretAccount::AiAnthropic,
+                    AiProviderId::Gemini => taide_infra::secret::SecretAccount::AiGemini,
                 };
                 services.secrets.0.revision(account)
             }),

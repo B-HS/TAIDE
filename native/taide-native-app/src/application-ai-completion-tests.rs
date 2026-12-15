@@ -866,6 +866,239 @@ fn 실제_ai_inline의_자격증명_삭제는_표시를_회수하고_원문과_�
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
 
+struct ProviderCredentials;
+
+impl taide_infra::secret::SecretStore for ProviderCredentials {
+    fn set(&self, _: taide_infra::secret::SecretAccount, _: &str) -> AppResult<()> {
+        panic!("provider credential fixture must not store values");
+    }
+    fn get(&self, _: taide_infra::secret::SecretAccount) -> AppResult<Option<String>> {
+        panic!("provider credential fixture must not read values");
+    }
+    fn delete(&self, _: taide_infra::secret::SecretAccount) -> AppResult<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn 실제_ai_inline은_anthropic과_gemini를_설정의_provider_model로_요청하고_그_자격증명_삭제에_표시를_회수한다()
+ {
+    let secrets = taide_infra::secret::SecretStoreState::with_store(Arc::new(ProviderCredentials));
+    let mut fixture = fixture_with_view_state_and_secrets(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        ORIGINAL,
+        secrets,
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = body_view(application, &fixture.path, &fixture.tab);
+    let document = application.files[&fixture.path].id;
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+    application.editor_state.editor_completion.inline =
+        crate::editor_ai_completion::State::with_complete(Arc::new(move |_, request, _| {
+            recorded.lock().unwrap().push(request.clone());
+            Box::pin(async move {
+                Ok(taide_model::ai::AiTextResponse {
+                    request_id: request.request_id,
+                    text: Some(GENERATED.into()),
+                })
+            })
+        }));
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    paint(
+        application,
+        context,
+        key(egui::Key::End, egui::Modifiers::COMMAND),
+    );
+    let mut typed = ORIGINAL.to_owned();
+    for (provider, model, account) in [
+        (
+            taide_model::ai::AiProviderId::Anthropic,
+            "claude-fixture",
+            taide_infra::secret::SecretAccount::AiAnthropic,
+        ),
+        (
+            taide_model::ai::AiProviderId::Gemini,
+            "gemini-fixture",
+            taide_infra::secret::SecretAccount::AiGemini,
+        ),
+    ] {
+        {
+            let mut settings = application.services.state.settings.write();
+            settings.ai_auto_tab_enabled = true;
+            settings.ai_provider = Some(provider);
+            settings.ai_model = Some(model.into());
+        }
+        context.memory_mut(|memory| memory.request_focus(body));
+        typed.push(';');
+        paint(application, context, vec![egui::Event::Text(";".into())]);
+        wait(application, context, "provider completion request", |_| {
+            requests.lock().unwrap().last().is_some_and(|request| {
+                request.provider == provider && request.model == model && request.prefix == typed
+            })
+        });
+        let deadline = Instant::now() + PAINT_DEADLINE;
+        loop {
+            eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+            let output = paint(application, context, Vec::new());
+            if text_contains(&output, "native_generated") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{provider:?} ghost was not painted"
+            );
+            std::thread::yield_now();
+        }
+        assert_eq!(application.services.secrets.0.revision(account), None);
+        application
+            .runtime
+            .block_on(taide_runtime::ai_actions::ai_clear_token(
+                &application.services.secrets,
+                provider,
+            ))
+            .unwrap();
+        assert!(application.services.secrets.0.revision(account).is_some());
+        eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+        let output = paint(application, context, Vec::new());
+        assert!(!text_contains(&output, "native_generated"), "{provider:?}");
+        assert!(
+            application
+                .editor_state
+                .editor_completion
+                .inline
+                .poll(&application.store, view)
+                .is_empty()
+        );
+    }
+    assert_eq!(
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string(),
+        typed
+    );
+    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), ORIGINAL);
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
+const UNSENDABLE_KEY: &str = "fixture\nkey";
+
+struct UnsendableKeys(std::sync::Mutex<Vec<taide_infra::secret::SecretAccount>>);
+
+impl taide_infra::secret::SecretStore for UnsendableKeys {
+    fn set(&self, _: taide_infra::secret::SecretAccount, _: &str) -> AppResult<()> {
+        panic!("unsendable key fixture must not store values");
+    }
+    fn get(&self, account: taide_infra::secret::SecretAccount) -> AppResult<Option<String>> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .contains(&account)
+            .then(|| UNSENDABLE_KEY.to_owned()))
+    }
+    fn delete(&self, _: taide_infra::secret::SecretAccount) -> AppResult<()> {
+        panic!("unsendable key fixture must not delete values");
+    }
+}
+
+#[test]
+fn 실제_ai_inline_기본_포트는_키가_있는_anthropic과_gemini만_자기_provider_client로_보낸다() {
+    use taide_infra::secret::SecretAccount::{AiAnthropic, AiGemini};
+    use taide_model::ai::AiProviderId::{Anthropic, Gemini};
+    let keys = Arc::new(UnsendableKeys(std::sync::Mutex::new(Vec::new())));
+    let mut fixture = fixture_with_view_state_and_secrets(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        ORIGINAL,
+        taide_infra::secret::SecretStoreState::with_store(keys.clone()),
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = body_view(application, &fixture.path, &fixture.tab);
+    let results = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = results.clone();
+    let runtime = crate::editor_ai_completion::State::runtime_complete();
+    application.editor_state.editor_completion.inline =
+        crate::editor_ai_completion::State::with_complete(Arc::new(
+            move |services, request, cached| {
+                let provider = request.provider;
+                let completion = runtime(services, request, cached);
+                let recorded = recorded.clone();
+                Box::pin(async move {
+                    let result = completion.await;
+                    let outcome = match &result {
+                        Ok(response) => Ok(response.text.clone()),
+                        Err(error) => Err(error.to_string()),
+                    };
+                    recorded.lock().unwrap().push((provider, outcome));
+                    result
+                })
+            },
+        ));
+    let body = crate::editor_context_menu::body(context, view).unwrap();
+    context.memory_mut(|memory| memory.request_focus(body));
+    paint(
+        application,
+        context,
+        key(egui::Key::End, egui::Modifiers::COMMAND),
+    );
+    let unsendable = |provider: &str| -> Result<Option<String>, String> {
+        Err(format!(
+            "invalid argument: {provider} API key contains characters an HTTP header cannot carry"
+        ))
+    };
+    for (provider, stored, expected) in [
+        (Anthropic, vec![AiAnthropic], unsendable("anthropic")),
+        (Gemini, vec![AiAnthropic], Ok(None)),
+        (Gemini, vec![AiGemini], unsendable("gemini")),
+        (Anthropic, vec![AiGemini], Ok(None)),
+    ] {
+        *keys.0.lock().unwrap() = stored;
+        {
+            let mut settings = application.services.state.settings.write();
+            settings.ai_auto_tab_enabled = true;
+            settings.ai_provider = Some(provider);
+            settings.ai_model = Some("fixture-model".into());
+        }
+        let count = results.lock().unwrap().len();
+        context.memory_mut(|memory| memory.request_focus(body));
+        paint(application, context, vec![egui::Event::Text(";".into())]);
+        wait(application, context, "runtime completion result", |_| {
+            results.lock().unwrap()[count..]
+                .iter()
+                .any(|(recorded, _)| *recorded == provider)
+        });
+        let settled = results.lock().unwrap()[count..].to_vec();
+        assert!(
+            settled
+                .iter()
+                .all(|entry| entry == &(provider, expected.clone())),
+            "{settled:?}"
+        );
+    }
+    assert!(
+        application
+            .editor_state
+            .editor_completion
+            .inline
+            .poll(&application.store, view)
+            .is_empty()
+    );
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
 #[test]
 fn 실제_ai_inline은_주입된_응답을_표시하고_수락전_디스크와_원문을_보존한다() {
     let mut fixture = fixture_with_view_state(

@@ -11,6 +11,8 @@ pub enum SecretAccount {
     AiOllamaCloud,
     AiCodex,
     AiOmlx,
+    AiAnthropic,
+    AiGemini,
     GithubSync,
     RemoteAccess,
 }
@@ -21,6 +23,8 @@ impl SecretAccount {
             Self::AiOllamaCloud => "ai-ollama-cloud",
             Self::AiCodex => "ai-codex",
             Self::AiOmlx => "ai-omlx",
+            Self::AiAnthropic => "ai-anthropic",
+            Self::AiGemini => "ai-gemini",
             Self::GithubSync => "github-sync",
             Self::RemoteAccess => "remote-access",
         }
@@ -218,6 +222,12 @@ mod tests {
         assert_eq!(SecretAccount::AiOllamaCloud.as_str(), "ai-ollama-cloud");
         assert_eq!(SecretAccount::AiCodex.as_str(), "ai-codex");
         assert_eq!(SecretAccount::GithubSync.as_str(), "github-sync");
+    }
+
+    #[test]
+    fn anthropic과_gemini_계정은_자기_keychain_계정_이름을_쓴다() {
+        assert_eq!(SecretAccount::AiAnthropic.as_str(), "ai-anthropic");
+        assert_eq!(SecretAccount::AiGemini.as_str(), "ai-gemini");
     }
 
     #[test]

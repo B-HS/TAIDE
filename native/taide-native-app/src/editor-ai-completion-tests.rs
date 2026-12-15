@@ -67,3 +67,18 @@ fn ai_inline의_설정은_활성화_provider_model을_모두_요구한다() {
     settings.ai_model = Some(String::new());
     assert!(Config::new(&settings).is_none());
 }
+
+#[test]
+fn ai_inline의_keychain_계정은_provider마다_자기_계정이다() {
+    use taide_infra::secret::SecretAccount;
+
+    for (provider, expected) in [
+        (AiProviderId::OllamaCloud, SecretAccount::AiOllamaCloud),
+        (AiProviderId::Codex, SecretAccount::AiCodex),
+        (AiProviderId::Omlx, SecretAccount::AiOmlx),
+        (AiProviderId::Anthropic, SecretAccount::AiAnthropic),
+        (AiProviderId::Gemini, SecretAccount::AiGemini),
+    ] {
+        assert_eq!(account(provider), expected, "{provider:?}");
+    }
+}

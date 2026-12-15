@@ -780,6 +780,160 @@ impl taide_infra::secret::SecretStore for EditCredentials {
     }
 }
 
+struct ProviderEditCredentials;
+
+impl taide_infra::secret::SecretStore for ProviderEditCredentials {
+    fn set(&self, _: taide_infra::secret::SecretAccount, _: &str) -> AppResult<()> {
+        panic!("AI edit provider fixture must not store credentials");
+    }
+    fn get(&self, _: taide_infra::secret::SecretAccount) -> AppResult<Option<String>> {
+        panic!("AI edit provider fixture must not read credentials");
+    }
+    fn delete(&self, _: taide_infra::secret::SecretAccount) -> AppResult<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn 실제_ai_edit은_anthropic과_gemini를_설정의_provider_model로_요청하고_그_자격증명_삭제에_세션을_회수한다()
+ {
+    let secrets =
+        taide_infra::secret::SecretStoreState::with_store(Arc::new(ProviderEditCredentials));
+    let mut fixture = super::inlay_hints_tests::fixture_with_view_state_and_secrets(
+        "--native-inlay-hints",
+        false,
+        |_, _, _| true,
+        ORIGINAL,
+        secrets,
+    );
+    let application = fixture.application.as_mut().unwrap();
+    let context = &fixture.context;
+    let view = body_view(application, &fixture.path, &fixture.tab);
+    let document = application.files[&fixture.path].id;
+    let (send, receive) = std::sync::mpsc::channel();
+    application.editor_state.editor_completion.inline_edit =
+        crate::editor_ai_edit::State::with_complete(Arc::new(move |_, request| {
+            let send = send.clone();
+            Box::pin(async move {
+                let (reply, result) = tokio::sync::oneshot::channel();
+                send.send((request, reply)).unwrap();
+                result
+                    .await
+                    .unwrap_or_else(|_| Err(AppError::Internal("fixture closed".into())))
+            })
+        }));
+    for (provider, model, account) in [
+        (
+            taide_model::ai::AiProviderId::Anthropic,
+            "claude-fixture",
+            taide_infra::secret::SecretAccount::AiAnthropic,
+        ),
+        (
+            taide_model::ai::AiProviderId::Gemini,
+            "gemini-fixture",
+            taide_infra::secret::SecretAccount::AiGemini,
+        ),
+    ] {
+        {
+            let mut settings = application.services.state.settings.write();
+            settings.ai_provider = Some(provider);
+            settings.ai_model = Some(model.into());
+        }
+        paint(application, context, Vec::new());
+        let body = crate::editor_context_menu::body(context, view).unwrap();
+        context.memory_mut(|memory| memory.request_focus(body));
+        paint(
+            application,
+            context,
+            key(egui::Key::Home, egui::Modifiers::COMMAND),
+        );
+        paint(
+            application,
+            context,
+            key(
+                egui::Key::I,
+                egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND,
+            ),
+        );
+        wait(
+            application,
+            context,
+            "AI edit provider input",
+            |application| {
+                application
+                    .editor_state
+                    .editor_completion
+                    .inline_edit
+                    .is_open(&application.store, &application.services, view)
+            },
+        );
+        paint(
+            application,
+            context,
+            vec![egui::Event::Text("rename".into())],
+        );
+        paint(
+            application,
+            context,
+            key(egui::Key::Enter, egui::Modifiers::NONE),
+        );
+        let deadline = Instant::now() + DEADLINE;
+        let (request, reply) = loop {
+            if let Ok(reply) = receive.try_recv() {
+                break reply;
+            }
+            eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+            paint(application, context, Vec::new());
+            assert!(Instant::now() < deadline, "{provider:?} AI edit request");
+            std::thread::yield_now();
+        };
+        assert_eq!(request.provider, Some(provider));
+        assert_eq!(request.model.as_deref(), Some(model));
+        assert_eq!(request.selection, "old");
+        assert_eq!(request.instruction, "rename");
+        assert_eq!(application.services.secrets.0.revision(account), None);
+        application
+            .runtime
+            .block_on(taide_runtime::ai_actions::ai_clear_token(
+                &application.services.secrets,
+                provider,
+            ))
+            .unwrap();
+        assert!(application.services.secrets.0.revision(account).is_some());
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
+            paint(application, context, Vec::new());
+            let is_closed = !application
+                .editor_state
+                .editor_completion
+                .inline_edit
+                .is_open(&application.store, &application.services, view);
+            if is_closed && reply.is_closed() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{provider:?} AI edit credential cancellation"
+            );
+            std::thread::yield_now();
+        }
+    }
+    assert_eq!(
+        application
+            .store
+            .documents()
+            .snapshot(document)
+            .unwrap()
+            .rope
+            .to_string(),
+        ORIGINAL
+    );
+    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), ORIGINAL);
+    eframe::App::on_exit(application);
+    assert_eq!(application.services.tasks.tracked_count(), 0);
+}
+
 #[test]
 fn 실제_ai_edit의_설정_credential_문서변경은_loading과_preview를_수락없이_회수한다() {
     let secrets = taide_infra::secret::SecretStoreState::with_store(Arc::new(EditCredentials));
