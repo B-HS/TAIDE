@@ -9,6 +9,7 @@ use taide_model::error::{AppError, AppResult};
 
 const DEFAULTS: &str = include_str!("keymap-defaults.json");
 const EDITOR_DEFAULTS: &str = include_str!("editor-keymap-defaults.json");
+const EDITOR_WIDGET_DEFAULTS: &str = include_str!("editor-widget-keymap-defaults.json");
 #[path = "keybinding-catalog.rs"]
 pub mod catalog;
 const CHORD_TIMEOUT: Duration = Duration::from_secs(5);
@@ -33,6 +34,19 @@ const MODIFIER_ONLY: [&str; 10] = [
     "ScrollLock",
     "OS",
     "Fn",
+];
+#[cfg(test)]
+pub(crate) const ADDED_SHORTCUTS: [(&str, &str, &str); 2] = [
+    (
+        "open-folder",
+        "app.openFolder",
+        r#"{"key":"o","mods":["mod"]}"#,
+    ),
+    (
+        "settings.open",
+        "settings.title",
+        r#"{"key":",","mods":["mod"]}"#,
+    ),
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -97,6 +111,14 @@ impl Stage {
                 shift: self.shift,
                 alt: self.alt,
             }
+    }
+
+    fn same_keys(&self, other: &Stage) -> bool {
+        canonical(&self.key) == canonical(&other.key)
+            && self.command == other.command
+            && self.control == other.control
+            && self.shift == other.shift
+            && self.alt == other.alt
     }
 }
 
@@ -180,6 +202,9 @@ pub enum Decision {
     ResolveChord(String),
     ObserveEditorPrefix,
     DeferToEditor,
+    /// The built-in default of an editor action the user rebound: swallowed so the editor's own
+    /// fallback shortcut for that action no longer runs it, like Monaco's `-command` unbind rule.
+    Unbound,
 }
 
 pub struct Keymap {
@@ -194,6 +219,8 @@ pub struct Keymap {
     command_bindings: Vec<CommandBinding>,
     editor_base: Vec<EditorBinding>,
     editor_bindings: Vec<EditorBinding>,
+    editor_widget_defaults: Vec<EditorBinding>,
+    editor_unbound: Vec<EditorBinding>,
 }
 
 struct Window {
@@ -618,34 +645,11 @@ impl Keymap {
         } else {
             editor_parsed
         };
-        let editor_base = editor_parsed
-            .as_array()
-            .ok_or_else(|| AppError::Internal("native editor keymap is not an array".into()))?
-            .iter()
-            .map(|value| {
-                Ok(EditorBinding {
-                    entry: Entry {
-                        id: value
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| {
-                                AppError::Internal("native editor keymap id is invalid".into())
-                            })?
-                            .into(),
-                        first: Stage::parse(value).ok_or_else(|| {
-                            AppError::Internal("native editor keymap stage is invalid".into())
-                        })?,
-                        second: value.get("chord").and_then(Stage::parse),
-                        when: Some("editorTextFocus".into()),
-                    },
-                    platform: value
-                        .get("platform")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    overridden: false,
-                })
-            })
-            .collect::<AppResult<Vec<_>>>()?;
+        let editor_base = editor_bindings(&editor_parsed)?;
+        let editor_widget_defaults = editor_bindings(
+            &serde_json::from_str(EDITOR_WIDGET_DEFAULTS)
+                .map_err(|error| AppError::Internal(error.to_string()))?,
+        )?;
         Ok(Self {
             entries: base.clone(),
             base,
@@ -658,6 +662,8 @@ impl Keymap {
             command_bindings: Vec::new(),
             editor_bindings: editor_base.clone(),
             editor_base,
+            editor_widget_defaults,
+            editor_unbound: Vec::new(),
         })
     }
 
@@ -670,10 +676,12 @@ impl Keymap {
         self.editor_prefixes.clear();
         self.command_bindings.clear();
         self.editor_bindings = self.editor_base.clone();
+        self.editor_unbound.clear();
         let Some(Value::Array(overrides)) = json.and_then(|json| serde_json::from_str(json).ok())
         else {
             return;
         };
+        self.editor_unbound = self.unbound_editor_defaults(&overrides);
         for entry in &mut self.entries {
             let Some(value) = overrides.iter().find(|value| {
                 let id = value.get("actionId").and_then(Value::as_str);
@@ -736,6 +744,35 @@ impl Keymap {
                 })
             })
             .collect();
+    }
+
+    fn unbound_editor_defaults(&self, overrides: &[Value]) -> Vec<EditorBinding> {
+        let rebound = overrides
+            .iter()
+            .filter_map(|value| value.get("actionId")?.as_str())
+            .filter(|id| id.starts_with("monaco."))
+            .collect::<std::collections::HashSet<_>>();
+        let kept = self
+            .editor_base
+            .iter()
+            .chain(&self.editor_widget_defaults)
+            .filter(|binding| {
+                binding.entry.second.is_none() && !rebound.contains(binding.entry.id.as_str())
+            })
+            .collect::<Vec<_>>();
+        self.editor_widget_defaults
+            .iter()
+            .filter(|binding| rebound.contains(binding.entry.id.as_str()))
+            .filter(|binding| {
+                !kept.iter().any(|other| {
+                    other.entry.first.same_keys(&binding.entry.first)
+                        && (other.platform.is_none()
+                            || binding.platform.is_none()
+                            || other.platform == binding.platform)
+                })
+            })
+            .cloned()
+            .collect()
     }
 
     pub fn decide(
@@ -1020,8 +1057,52 @@ impl Keymap {
             });
             return Decision::EnterChord;
         }
+        if self
+            .editor_unbound
+            .iter()
+            .filter(|binding| {
+                binding
+                    .platform
+                    .as_deref()
+                    .is_none_or(|target| target == platform)
+            })
+            .any(|binding| matches(&binding.entry.first))
+        {
+            return Decision::Unbound;
+        }
         Decision::None
     }
+}
+
+fn editor_bindings(parsed: &Value) -> AppResult<Vec<EditorBinding>> {
+    parsed
+        .as_array()
+        .ok_or_else(|| AppError::Internal("native editor keymap is not an array".into()))?
+        .iter()
+        .map(|value| {
+            Ok(EditorBinding {
+                entry: Entry {
+                    id: value
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            AppError::Internal("native editor keymap id is invalid".into())
+                        })?
+                        .into(),
+                    first: Stage::parse(value).ok_or_else(|| {
+                        AppError::Internal("native editor keymap stage is invalid".into())
+                    })?,
+                    second: value.get("chord").and_then(Stage::parse),
+                    when: Some("editorTextFocus".into()),
+                },
+                platform: value
+                    .get("platform")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                overridden: false,
+            })
+        })
+        .collect()
 }
 
 fn editor_key(key: &str) -> bool {
@@ -1165,3 +1246,7 @@ mod tests;
 #[cfg(test)]
 #[path = "keymap-chord-status-tests.rs"]
 mod chord_status_tests;
+
+#[cfg(test)]
+#[path = "keymap-audit-tests.rs"]
+mod audit_tests;

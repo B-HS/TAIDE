@@ -184,7 +184,7 @@ fn last_segment(value: &Ranked) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::catalog::{Overrides, rows};
+    use crate::keymap::catalog::{Binding, Overrides, rows};
     use serde_json::{Value, json};
 
     const FIXTURE: &str =
@@ -224,7 +224,24 @@ mod tests {
                 case["query"]
             );
         }
-        let rows = rows(&Overrides::default(), true).unwrap();
+        let all_rows = rows(&Overrides::default(), true).unwrap();
+        let added = |id: &str| {
+            crate::keymap::ADDED_SHORTCUTS
+                .iter()
+                .any(|(added, _, _)| *added == id)
+        };
+        let unbound = Binding::parse(&json!({"key": "", "mods": []})).unwrap();
+        let rows = all_rows
+            .iter()
+            .filter(|row| !added(&row.id) || row.command_id.is_some())
+            .map(|row| {
+                let mut original = row.clone();
+                if added(&row.id) {
+                    original.binding = unbound.clone();
+                }
+                original
+            })
+            .collect::<Vec<_>>();
         for catalog in fixture["catalogs"].as_array().unwrap() {
             let language = catalog["language"].as_str().unwrap();
             let pack = match language {
@@ -276,6 +293,53 @@ mod tests {
                     "{language}: query {}",
                     query["query"]
                 );
+            }
+            let order = search.ordered_indices(&all_rows, &locale);
+            let sorted = order
+                .iter()
+                .map(|index| all_rows[*index].id.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                json!(sorted.iter().filter(|id| !added(id)).collect::<Vec<_>>()),
+                json!(
+                    catalog["sorted"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|id| !added(id.as_str().unwrap()))
+                        .collect::<Vec<_>>()
+                ),
+                "{language}: the additions keep the original order of every other row"
+            );
+            let first_unbound = order
+                .iter()
+                .position(|index| all_rows[*index].binding.key().is_empty())
+                .unwrap();
+            for (id, _, _) in crate::keymap::ADDED_SHORTCUTS {
+                let position = sorted.iter().position(|other| *other == id).unwrap();
+                assert!(
+                    position < first_unbound,
+                    "{language}: {id} sorts with the bound rows"
+                );
+            }
+            let searchable = order
+                .iter()
+                .map(|index| {
+                    format!(
+                        "{} {}",
+                        label(&all_rows[*index], &locale),
+                        all_rows[*index].id
+                    )
+                })
+                .collect::<Vec<_>>();
+            for (id, _, _) in crate::keymap::ADDED_SHORTCUTS {
+                let row = all_rows.iter().find(|row| row.id == id).unwrap();
+                let found = search
+                    .filter(&label(row, &locale), &searchable)
+                    .iter()
+                    .map(|ranked| all_rows[order[ranked.index]].id.as_str())
+                    .collect::<Vec<_>>();
+                assert!(found.contains(&id), "{language}: {id} in {found:?}");
             }
         }
         assert!(Search::new("not/a/locale").is_err());

@@ -214,6 +214,7 @@ pub enum GitRun {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Run {
     OpenPalette(PaletteEntry),
+    OpenFolder,
     OpenSettingsTab,
     OpenSettingsFile,
     OpenKeybindingsEditor,
@@ -806,6 +807,7 @@ pub fn keymap_run(keymap_id: &str) -> Option<Run> {
         "quick-open" => Run::OpenPalette(PaletteEntry::Files),
         "command-palette" => Run::OpenPalette(PaletteEntry::Commands),
         "workspace-symbol" => Run::OpenPalette(PaletteEntry::WorkspaceSymbols),
+        "open-folder" => Run::OpenFolder,
         "open-keybindings-editor" => Run::OpenKeybindingsEditor,
         "close-tab" => Run::CloseTab,
         "toggle-sidebar" => Run::ToggleSidebar,
@@ -1198,8 +1200,10 @@ mod tests {
         "editor.action.moveCarretLeftAction",
         "editor.action.moveCarretRightAction",
     ];
-    const KEYMAP_COUNT: usize = 41;
-    const NATIVE_KEYMAP_COUNT: usize = 38 + EDITOR_FIND_AVAILABLE as usize;
+    const ORIGINAL_KEYMAP_COUNT: usize = 41;
+    const KEYMAP_COUNT: usize = ORIGINAL_KEYMAP_COUNT + crate::keymap::ADDED_SHORTCUTS.len();
+    const ADDED_KEYMAP_RUN_COUNT: usize = 1;
+    const NATIVE_KEYMAP_COUNT: usize = 38 + ADDED_KEYMAP_RUN_COUNT + EDITOR_FIND_AVAILABLE as usize;
     const FOLD_COMMAND_COUNT: usize = if cfg!(feature = "native-host") {
         19
     } else {
@@ -1880,6 +1884,7 @@ mod tests {
         ] {
             assert_eq!(keymap_run(id), Some(Run::OpenPalette(entry)), "{id}");
         }
+        assert_eq!(keymap_run("open-folder"), Some(Run::OpenFolder));
         for pending in [
             "find",
             "terminal-jump-to-previous-command",

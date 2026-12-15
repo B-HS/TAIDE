@@ -300,5 +300,17 @@
         "mods": ["mod"],
         "when": "!terminalFocus",
         "descriptionKey": "keymap.focusGroup9"
+    },
+    {
+        "id": "open-folder",
+        "key": "o",
+        "mods": ["mod"],
+        "descriptionKey": "app.openFolder"
+    },
+    {
+        "id": "settings.open",
+        "key": ",",
+        "mods": ["mod"],
+        "descriptionKey": "settings.title"
     }
 ]

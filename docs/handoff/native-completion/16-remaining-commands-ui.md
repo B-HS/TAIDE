@@ -554,6 +554,9 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - (g) 없음.
 - 갱신(2026-11-09): `command_dispatch::tests::키맵_기본값의_모든_id는_실행경로가_있거나_터미널_점프다` 추가(41개·중복 없음, 기존 `KEYMAP_ACTIONS` 39개 또는 터미널 점프 2개로 배타), `command_dispatch::tests` 10·`keymap::compatibility` 16 통과, 행 complete. 87의 git 항목 근거 `git::editor_tests` 5건도 같은 실행에서 통과했습니다(87 행은 scrim 단언이 남아 이번에 바꾸지 않음). QA `docs/quality-assurance/2026-11-09-native-lane-commands-ui-evidence-git.md`.
 - 갱신(2026-11-09, 리뷰 반영): 터미널 점프 2개의 실제 PTY 검사 `tests/terminal-host.rs` `terminal_commands는_실제_pty_marker_gutter와_mod_이동을_연결한다`(fixture 셸 `native-terminal-queue-fixture`)를 실행해 통과, 기능표 행 비고에 더함. QA evidence-git 수정 절 2.
+- 갱신(2026-12-15): 사용자 보고 user-16 전수 확인. 41개 전부 실제 App 에서 포커스 없음·편집기·터미널·팔레트 입력칸 네 조건으로 동작(`APP/application-shortcut-audit-tests.rs`), 고친 것은 재지정한 편집기 동작의 옛 기본 키(`UI/keymap.rs` `Decision::Unbound`)와 egui 기본 화면 배율 키 끄기(`APP/application.rs`). QA `docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-audit.md`.
+- 갱신(2026-12-15, additions): 사용자 지시로 원본 41개 뒤에 `open-folder`(⌘O, Welcome 의 Open Folder 와 같은 `ShellIntent::OpenFolder`)와 `settings.open`(⌘,, 기존 명령에 기본 키)을 더해 `UI/keymap-defaults.json` 은 43개입니다(원본 41개는 그대로). 전수 검사 `APP/application-shortcut-audit-tests.rs` 4건과 UI `keymap::audit_tests` 가 43개를 같은 방식으로 단언하고, 기능표 commands-ui-103·104 가 추가분입니다. 후보 표와 남긴 후보는 QA `docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md` 4절.
+- 갱신(2026-12-15, 리뷰 반영): 재지정한 위젯 처리 편집기 동작(자동완성, 문제 이동 네 명령)의 해제 키를 원본 소스에서 생성한 플랫폼별 주·보조 기본 키(`UI/editor-widget-keymap-defaults.json`)로 바꿔 Win/Linux Ctrl+Space, mac ⌥Esc, Linux Ctrl+I 가 남던 것을 고침. user-16-audit 은 partial(편집기 본문 고유 키의 원본 동작 미확정, 한글 조합 중 ⌘키, ⌃Tab 의 OS 전달). QA audit 9절.
 
 ### 3.3 묶음 4: settings 소유 동작을 부르는 명령
 

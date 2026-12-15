@@ -1106,7 +1106,7 @@ fn application_keymap_decision(
             actions.push(id.clone());
             true
         }
-        KeymapDecision::EnterChord | KeymapDecision::NoMatch => true,
+        KeymapDecision::EnterChord | KeymapDecision::NoMatch | KeymapDecision::Unbound => true,
         KeymapDecision::ResolveChord(_) => consume_unhandled_chord,
         _ => false,
     }

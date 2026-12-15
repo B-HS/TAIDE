@@ -855,7 +855,8 @@ fn 명령_모드는_등록된_전체_명령을_보이고_실행할_수_없는_�
     assert!(!row("terminal.copyImeDebug").is_enabled);
     assert!(row("settings.open").is_enabled);
     assert_eq!(row("settings.open").label, "App: Settings");
-    assert_eq!(row("settings.open").shortcut, None);
+    assert_eq!(row("settings.open").shortcut.as_deref(), Some("⌘,"));
+    assert_eq!(row("app.openSettingsFile").shortcut, None);
     assert_eq!(row("file.quickOpen").shortcut.as_deref(), Some("⌘P"));
     assert_eq!(row("keybindings.open").shortcut.as_deref(), Some("⌘K ⌘S"));
     assert_eq!(row("settings.open").rect.height(), SINGLE_LINE_ROW_HEIGHT);
@@ -865,7 +866,7 @@ fn 명령_모드는_등록된_전체_명령을_보이고_실행할_수_없는_�
         "첫 활성 항목이 선택된다"
     );
 
-    scene.overrides = Some(r#"[{"actionId":"settings.open","key":",","mods":["mod"]}]"#.into());
+    scene.overrides = Some(r#"[{"actionId":"settings.open","key":"j","mods":["mod"]}]"#.into());
     scene.frame(Vec::new());
     assert_eq!(
         scene
@@ -876,7 +877,7 @@ fn 명령_모드는_등록된_전체_명령을_보이고_실행할_수_없는_�
             .unwrap()
             .shortcut
             .as_deref(),
-        Some("⌘,")
+        Some("⌘J")
     );
 
     scene.type_text("app settings");

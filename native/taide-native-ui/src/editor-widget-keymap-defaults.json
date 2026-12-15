@@ -1,0 +1,151 @@
+[
+    {
+        "id": "monaco.editor.action.triggerSuggest",
+        "platform": "mac",
+        "key": "Space",
+        "mods": [
+            "ctrl"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.triggerSuggest",
+        "platform": "mac",
+        "key": "Escape",
+        "mods": [
+            "alt"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.triggerSuggest",
+        "platform": "mac",
+        "key": "I",
+        "mods": [
+            "mod"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.triggerSuggest",
+        "platform": "win",
+        "key": "Space",
+        "mods": [
+            "mod"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.triggerSuggest",
+        "platform": "win",
+        "key": "I",
+        "mods": [
+            "mod"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.triggerSuggest",
+        "platform": "linux",
+        "key": "Space",
+        "mods": [
+            "mod"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.triggerSuggest",
+        "platform": "linux",
+        "key": "I",
+        "mods": [
+            "mod"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.marker.next",
+        "platform": "mac",
+        "key": "F8",
+        "mods": [
+            "alt"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.marker.next",
+        "platform": "win",
+        "key": "F8",
+        "mods": [
+            "alt"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.marker.next",
+        "platform": "linux",
+        "key": "F8",
+        "mods": [
+            "alt"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.marker.prev",
+        "platform": "mac",
+        "key": "F8",
+        "mods": [
+            "shift",
+            "alt"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.marker.prev",
+        "platform": "win",
+        "key": "F8",
+        "mods": [
+            "shift",
+            "alt"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.marker.prev",
+        "platform": "linux",
+        "key": "F8",
+        "mods": [
+            "shift",
+            "alt"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.marker.nextInFiles",
+        "platform": "mac",
+        "key": "F8",
+        "mods": []
+    },
+    {
+        "id": "monaco.editor.action.marker.nextInFiles",
+        "platform": "win",
+        "key": "F8",
+        "mods": []
+    },
+    {
+        "id": "monaco.editor.action.marker.nextInFiles",
+        "platform": "linux",
+        "key": "F8",
+        "mods": []
+    },
+    {
+        "id": "monaco.editor.action.marker.prevInFiles",
+        "platform": "mac",
+        "key": "F8",
+        "mods": [
+            "shift"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.marker.prevInFiles",
+        "platform": "win",
+        "key": "F8",
+        "mods": [
+            "shift"
+        ]
+    },
+    {
+        "id": "monaco.editor.action.marker.prevInFiles",
+        "platform": "linux",
+        "key": "F8",
+        "mods": [
+            "shift"
+        ]
+    }
+]
