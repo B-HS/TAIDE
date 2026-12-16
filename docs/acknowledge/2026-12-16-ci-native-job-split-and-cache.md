@@ -62,6 +62,7 @@ run 49799055865(`e86dbb55`)의 `native` job, 게이트 단계 35분 31초. 단�
 - workflow: `actionlint` 종료 코드 0, prettier 통과. 문서 전용 판정 식은 표본 파일 목록 여섯 가지(문서만, 게이트 script 포함, docs 자산, native 코드, workflow, 루트 md)로 확인.
 - CI 실측 1회차(run 49814905849, 캐시 없음): `changes` 3초, `frontend` 1분 14초, `rust` 2분 14초, `native (crates)` 9분 35초, `native (ui)` 8분 37초, `native (app-extra)` 24분 7초, `native (app)` 20분 22초. 전체 벽시계 24분(바꾸기 전 36~43분). 캐시 크기: app-extra 728MiB, ui 376MiB, crates 124MiB, 저장소 합계 2.6GiB(한도 10GB)라 C 를 유지합니다. `app-extra` 가 가장 긴 것은 캐시가 없을 때 검사용과 clippy 용 의존성을 둘 다 처음부터 컴파일하기 때문이고, 캐시가 채워진 뒤의 수치는 `docs/PROCESS.md` 에 적습니다.
 - CI 실측 2회차(run 49820915145, `ui`·`crates`·`app-extra` 는 캐시 복원): `ui` 1분 38초, `crates` 3분 48초, `app-extra` 6분 32초, `app` 22분 12초(캐시 없음), `rust` 5분 46초. 이 수치는 저장소 안 crate 를 다시 빌드하지 않은 상태의 것이라 쓰지 않습니다(위 정정). touch 단계를 넣은 뒤의 수치가 기준입니다.
+- CI 실측 3회차(run 49826785944, touch 단계 포함, 네 묶음 모두 캐시 복원, 전체 success): `changes` 6초, `frontend` 1분 9초, `rust` 5분 57초, `native (ui)` 5분 53초, `native (app-extra)` 8분 30초, `native (crates)` 9분 41초, `native (app)` 16분 12초. 전체 벽시계 16분(바꾸기 전 36~43분). `app` 묶음 안에서는 의존성 첫 빌드가 7분 25초에서 1분 49초로 줄었고, 남은 14분은 저장소 안 crate 의 컴파일(약 6분)과 앱 검사 실행(약 7분)입니다. 캐시 합계 3.2GiB. 더 줄이려면 앱 검사 실행 시간을 줄여야 하고, 그 후보가 대기 방식 수정(`fix-desktop-21`)입니다.
 
 ## 영향
 
