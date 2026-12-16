@@ -16,6 +16,35 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
+    # A push or pull request that only touches docs/**/*.md or docs/utils/**/*.json skips the two
+    # macOS jobs. frontend always runs because its format check covers the docs. Anything this
+    # step cannot compare (first push, force push, 300 or more files, manual run) counts as code.
+    changes:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        outputs:
+            code: ${{ steps.filter.outputs.code }}
+        steps:
+            - id: filter
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  EVENT: ${{ github.event_name }}
+                  REPOSITORY: ${{ github.repository }}
+                  BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+                  HEAD: ${{ github.sha }}
+              run: |
+                  code=true
+                  if [ "$EVENT" != workflow_dispatch ] && [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ]; then
+                      if files=$(gh api "repos/$REPOSITORY/compare/$BASE...$HEAD" --jq '.files[].filename') && [ -n "$files" ]; then
+                          count=$(printf '%s\n' "$files" | wc -l)
+                          if [ "$count" -lt 300 ] && ! printf '%s\n' "$files" | grep -qvE '^docs/.*\.md$|^docs/utils/.*\.json$'; then
+                              code=false
+                          fi
+                      fi
+                  fi
+                  echo "code=$code" >> "$GITHUB_OUTPUT"
+                  echo "code=$code"
+
     # Same ladder as `bun run verify` minus the rust half, plus the e2e project's typecheck.
     # ubuntu is safe because dom-preload.ts pins a macOS user agent, so IS_MAC-gated tests
     # do not depend on the host platform.
@@ -51,6 +80,8 @@ jobs:
     # macOS backend) do not build on linux. dtolnay/rust-toolchain installs `--profile minimal`,
     # so rustfmt/clippy have to be requested explicitly.
     rust:
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: macos-latest
         timeout-minutes: 45
         steps:
@@ -77,15 +108,33 @@ jobs:
               run: cargo test --workspace
 
     # The native (Rust UI) crates are one workspace per crate outside the root workspace, so the
-    # `rust` job does not build them. This runs the local merge gate script as is. Targets are not
-    # cached: one set of native test targets is larger than the repository cache budget.
+    # `rust` job does not build them. This runs the local merge gate script, one group of its steps
+    # per job; the four groups together are every step of the gate. Each group caches the registry
+    # dependencies of its largest workspace. Decision and measurements:
+    # docs/acknowledge/2026-12-16-ci-native-job-split-and-cache.md
     native:
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
+        name: native (${{ matrix.group }})
         runs-on: macos-latest
-        timeout-minutes: 120
+        timeout-minutes: 90
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - group: app
+                      workspace: native/taide-native-app
+                    - group: app-extra
+                      workspace: native/taide-native-app
+                    - group: ui
+                      workspace: native/taide-native-ui
+                    - group: crates
+                      workspace: native/taide-native-editor
         env:
             CARGO_INCREMENTAL: 0
             CARGO_PROFILE_DEV_DEBUG: 0
             TAIDE_NATIVE_GATE_ONLINE: 1
+            TAIDE_NATIVE_GATE_GROUPS: ${{ matrix.group }}
             TAIDE_NATIVE_TARGET_DIR: ${{ github.workspace }}/target-native
         steps:
             - uses: actions/checkout@v4
@@ -105,9 +154,8 @@ jobs:
             - uses: Swatinem/rust-cache@v2
               with:
                   workspaces: |
-                      native/taide-native-app -> ../../target-native
-                  shared-key: native
-                  cache-targets: false
+                      ${{ matrix.workspace }} -> ../../target-native
+                  shared-key: native-${{ matrix.group }}
                   save-if: ${{ github.event_name == 'push' }}
 
             - name: Native merge gate
@@ -117,5 +165,5 @@ jobs:
               if: failure()
               uses: actions/upload-artifact@v4
               with:
-                  name: native-gate-logs
+                  name: native-gate-logs-${{ matrix.group }}
                   path: ${{ runner.temp }}/native-gate

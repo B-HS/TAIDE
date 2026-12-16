@@ -1,0 +1,65 @@
+# CI native job 단축: 문서 전용 push 건너뛰기, 병렬 4묶음, 의존성 캐시 (2026-12-16)
+
+## 사용자 지시
+
+> (2026-12-16 22:57경) "그리고 무슨 CI 가 36분이나 걸리는데 어떻게 최적화는못하는거야 ?"
+
+측정 결과와 방법 네 가지(A 문서 전용 push 건너뛰기, B 병렬 job 4개, C 의존성 빌드 캐시, D 검사 실행 방식 변경)를 보여 주고 선택형으로 물었습니다.
+
+| 질문 | 답 |
+| --- | --- |
+| "CI native job(지금 36~43분)을 어디까지 줄일까요? 측정 결과 검사 실행은 약 10분 30초이고 나머지 약 25분은 캐시 없는 컴파일입니다. 검사 항목과 명령은 어느 안에서도 그대로입니다." | "A+B (Recommended)" |
+
+같은 때에 들어온 추가 문장입니다.
+
+> "githuc action의 cache도이용할수잇으면 이요하고 뭐 여러가지 기법 많을듯한데"
+
+적용(메인 해석): A 와 B 를 하고, C(GitHub Actions 캐시)도 함께 켭니다. 그 밖의 기법은 아래 "검토한 기법" 표대로 판단했습니다. D 는 하지 않습니다.
+
+## 측정 (바꾸기 전)
+
+run 49799055865(`e86dbb55`)의 `native` job, 게이트 단계 35분 31초. 단계 시각은 job 로그의 `<단계> <종료 코드>` 줄에서, 검사 실행 시간은 run 49771122329 의 로그 artifact 의 `finished in` 합에서 뽑았습니다.
+
+| 구간 | 시간 | 그 가운데 검사 실행 |
+| --- | --- | --- |
+| 의존성과 앱 첫 빌드(`lsp-mock`) | 7분 25초 | 없음 |
+| 앱 검사(`app`) | 11분 54초 | 7분 37초(lib 하나가 6분 47초) |
+| 앱 inspection | 2분 57초 | 8초 |
+| UI | 3분 36초 | 52초 |
+| editor·syntax·terminal·retained·공용 | 4분 22초 | 1분 57초 |
+| clippy 7종 | 5분 6초 | 없음 |
+| fmt 5종 | 10초 | 없음 |
+
+검사 실행은 합쳐 약 10분 30초이고 나머지 약 25분은 컴파일입니다. 원인은 셋입니다: 빌드 산출물 캐시를 꺼 둠(`cache-targets: false`), 21단계가 한 job 에서 직렬, 문서만 바꾼 push 도 전체 실행(2026-12-16 저녁 커밋 25개 가운데 17개가 문서뿐).
+
+## 바꾼 것
+
+| 항목 | 내용 |
+| --- | --- |
+| A. 문서 전용 변경 | 새 `changes` job 이 push·PR 의 바뀐 파일을 GitHub compare API 로 받아, 전부 `docs/**/*.md` 또는 `docs/utils/**/*.json` 이면 `rust`·`native` job 을 건너뜁니다. `frontend` job 은 언제나 돕니다(prettier 검사가 문서를 덮음). 비교할 수 없는 경우(첫 push, force push, 파일 300개 이상, 수동 실행, API 오류)는 코드 변경으로 봅니다 |
+| 문서로 치지 않는 것 | `docs/quality-assurance/assets/*.json`(native 검사가 `include_str!` 로 읽는 원본 대조 자료 2개가 있음), `docs/utils/` 의 script(게이트 script 포함), 저장소 루트의 md |
+| B. 병렬 4묶음 | 게이트 script 에 환경 변수 `TAIDE_NATIVE_GATE_GROUPS`(공백으로 구분, 기본은 네 묶음 전부)를 더했습니다. 묶음: `app`(lsp-mock, 앱 검사), `app-extra`(lsp-mock, 앱 inspection, 앱 clippy 2종, 앱 fmt), `ui`(UI 검사·clippy·fmt), `crates`(editor·syntax·terminal·retained·공용 검사, clippy 4종, fmt 3종). 네 묶음을 합치면 기존 21단계 전부이고 명령은 한 글자도 바뀌지 않았습니다. 모르는 묶음 이름과 빈 선택은 종료 코드 2 로 거절합니다(이름을 잘못 적어 아무것도 돌지 않고 통과하는 일을 막음) |
+| 로컬 게이트 | 변수를 주지 않으면 지금까지와 같은 순서로 21단계 전부를 돕니다 |
+| C. 캐시 | `Swatinem/rust-cache` 의 target 캐시를 켜고 묶음마다 키를 나눴습니다(`native-<묶음>`). 이 action 은 registry 의존성의 산출물만 남기고 저장하므로, 저장소 안의 crate 와 vendored fork 는 매번 다시 컴파일됩니다 |
+| 실패 로그 | artifact 이름이 `native-gate-logs` 에서 `native-gate-logs-<묶음>` 으로 바뀝니다 |
+
+## 검토한 기법
+
+| 기법 | 판단 | 이유 |
+| --- | --- | --- |
+| 문서 전용 건너뛰기, 병렬 묶음, registry 의존성 캐시 | 적용 | 검사 내용이 바뀌지 않음 |
+| 파일 수정 시각을 git 기록으로 되돌려 저장소 안 crate 까지 캐시 | 하지 않음 | cargo 는 저장소 안 crate 의 최신 여부를 수정 시각으로 판단합니다. lane 커밋은 병합보다 먼저 만들어지므로, 캐시보다 오래된 시각을 가진 바뀐 파일이 "최신"으로 판정돼 옛 코드를 검사할 수 있습니다. 게이트가 틀린 통과를 낼 수 있는 방법은 쓰지 않습니다 |
+| sccache(내용 기준 캐시) | 보류 | 내용 기준이라 위 위험은 없지만 저장소 안 crate 는 거의 매 push 마다 바뀌고, GitHub 캐시에 작은 항목을 수천 개 올려 요청 제한에 걸리는 사례가 있습니다. A·B·C 의 실측을 본 뒤 앱 묶음이 여전히 길면 시험합니다 |
+| 앱 검사 thread 수 변경, 다른 실행기, 검사 나눠 돌리기 | 하지 않음 | 검사끼리의 동시 실행 조합이 달라져 "재시도 없는 게이트"로 모아 온 흔들림 판정 기준이 바뀝니다 |
+| 더 큰 runner | 하지 않음 | 유료입니다. 필요하면 따로 묻습니다 |
+
+## 확인
+
+- 로컬: `bash -n`, 모르는 묶음(`nope`)과 빈 선택 → 종료 코드 2, `TAIDE_NATIVE_GATE_GROUPS=crates` 실행 → 자기 12단계만 돌고 종료 코드 0(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-group-crates-1216.out`).
+- workflow: `actionlint` 종료 코드 0, prettier 통과. 문서 전용 판정 식은 표본 파일 목록 여섯 가지(문서만, 게이트 script 포함, docs 자산, native 코드, workflow, 루트 md)로 확인.
+- CI 실측(push 뒤): 묶음별 소요 시간과 캐시 크기는 `docs/PROCESS.md` 에 적습니다. 캐시 합계가 저장소 한도(10GB)에 가까우면 C 를 되돌립니다.
+
+## 영향
+
+- 31-B2 의 연속 통과 표본은 새 구조(네 묶음이 모두 success)에서 다시 셉니다. 기준은 그대로입니다(`fix-desktop-11` 병합 뒤 연속 2회).
+- 병합 게이트(로컬)는 바뀌지 않습니다.
