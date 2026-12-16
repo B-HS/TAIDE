@@ -1861,5 +1861,8 @@ mod shell_dividers_tests;
 #[path = "../application-shell-layout-tests.rs"]
 mod shell_layout_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-status-bar-layout-tests.rs"]
+mod status_bar_layout_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-welcome-layout-tests.rs"]
 mod welcome_layout_tests;

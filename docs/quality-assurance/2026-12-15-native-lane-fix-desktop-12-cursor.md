@@ -148,7 +148,7 @@ egui hit 판정은 사각형이라 닫기 위젯은 그대로 20×20 `Sense::cli
 | 참조 peek 분할선이 최소·최대일 때 | `sash.css` 25-31 `e-resize`·`w-resize`, 37-43 `s-resize`·`n-resize` | 항상 양방향 커서 | egui `CursorIcon`에 같은 한쪽 커서(`ResizeEast` 등)가 있으나 분할 비율이 끝에 닿았는지의 상태 판정을 새로 만들어야 해 후보로 남김 |
 | toast 액션 단추 | `cursor:pointer`(sonner 주입 CSS에서 `--toast-button-margin-start`를 쓰는 단추 규칙, `grep -o`로 확인) | 화살표 | 이번 묶음 대상(닫기 판정) 밖에서 새로 찾은 차이. 후보 |
 | egui 전역 hit 확장 | 브라우저는 요소 경계 그대로 | egui `interact_radius`(기본 5)로 가까운 위젯을 잡음 | egui 전역 동작, 이번 범위 밖 |
-| 설정 세부 행의 값 글자 | `text-xs` 16 | `detail_row` 값 label은 `small`이 아니라 줄 높이 14(행 높이 16 안 가운데 정렬) | `small`을 쓰지 않는 별도 label이라 이번 함수 수정 범위 밖. 후보 |
+| 설정 세부 행의 값 글자 | `text-xs` 16 | `detail_row` 값 label은 `small`이 아니라 줄 높이 14(행 높이 16 안 가운데 정렬) | `small`을 쓰지 않는 별도 label이라 이번 함수 수정 범위 밖. 후보. 갱신(2026-12-16): fix-desktop-17 scrollbars 가 16 으로 고침(그 QA 3절) |
 
 ## 6. 테스트 부채
 

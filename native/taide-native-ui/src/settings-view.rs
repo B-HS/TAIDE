@@ -1606,15 +1606,19 @@ impl View {
                     ui,
                     active,
                     egui::pos2(
-                        rect.left() + CONTROL_GAP,
+                        rect.left() + code_view::COMBO_INSET_X,
                         rect.center().y - LINE_HEIGHT * HALF,
                     ),
-                    (rect.width() - CONTROL_GAP / HALF - CHECK_SIZE).max(0.0),
+                    (rect.width()
+                        - code_view::COMBO_INSET_X / HALF
+                        - CHECK_SIZE
+                        - code_view::COMBO_ICON_GAP)
+                        .max(0.0),
                     foreground,
                 );
                 let icon = Rect::from_center_size(
                     egui::pos2(
-                        rect.right() - CONTROL_GAP - CHECK_SIZE * HALF,
+                        rect.right() - code_view::COMBO_INSET_X - CHECK_SIZE * HALF,
                         rect.center().y,
                     ),
                     egui::Vec2::splat(CHECK_SIZE),

@@ -3616,3 +3616,153 @@ fn 일반_markup_표시의_링크는_손가락이고_글자_선택과_복사는_
         "{copied:?}"
     );
 }
+
+const ORIGINAL_SCROLLBAR_SIZE: f32 = 10.0;
+const ORIGINAL_PRE_PADDING: f32 = 12.0;
+const ORIGINAL_CODE_LINE_HEIGHT: f32 = 20.0;
+const SCROLLBAR_THUMB: Color32 = Color32::from_rgb(0x21, 0x43, 0x65);
+const SCROLLBAR_THUMB_HOVER: Color32 = Color32::from_rgb(0x87, 0x65, 0x43);
+const SCROLLBAR_TRACK: Color32 = Color32::from_rgb(0x13, 0x57, 0x9b);
+const SCROLLBAR_TOLERANCE: f32 = 0.5;
+const OVERFLOWING_CODE_REPEAT: usize = 100;
+const FITTING_CODE: &str = "short code";
+
+fn code_document(text: &str) -> RichDocument {
+    RichDocument {
+        blocks: vec![Block::Code {
+            style: Default::default(),
+            language: String::new(),
+            text: text.into(),
+        }],
+    }
+}
+
+fn paint_code(
+    context: &Context,
+    document: &RichDocument,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            show_preview(ui, document, &appearance(), colors(), &mut Preview);
+        },
+    );
+    output.textures_delta.clear();
+    output
+}
+
+fn filled(output: &egui::FullOutput, fill: Color32) -> Vec<Rect> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+fn galley_rect(output: &egui::FullOutput, text: &str) -> Option<Rect> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn 미리보기_코드_블록이_가로로_넘치면_원본_pre_p_3_overflow_x_auto처럼_padding_상자_아래에_배경_전체_폭의_10px_기본_막대를_두고_넘치지_않으면_막대가_없다()
+ {
+    let context = Context::default();
+    taide_native_ui::ui_tokens::Tokens {
+        scrollbar_thumb: SCROLLBAR_THUMB,
+        scrollbar_thumb_hover: SCROLLBAR_THUMB_HOVER,
+        scrollbar_track: SCROLLBAR_TRACK,
+        ..taide_native_ui::ui_tokens::Tokens::from_visuals(&egui::Visuals::dark())
+    }
+    .store(&context);
+    let near = |actual: f32, expected: f32| (actual - expected).abs() <= SCROLLBAR_TOLERANCE;
+
+    let fitting = paint_code(&context, &code_document(FITTING_CODE), Vec::new());
+    let [pre] = filled(&fitting, colors().code_background)[..] else {
+        panic!("one code background");
+    };
+    assert!(
+        filled(&fitting, SCROLLBAR_THUMB).is_empty(),
+        "no bar while the code fits"
+    );
+    assert!(
+        near(
+            pre.height(),
+            2.0 * ORIGINAL_PRE_PADDING + ORIGINAL_CODE_LINE_HEIGHT
+        ),
+        "p-3 around one 20px line: {pre:?}"
+    );
+
+    let long = "long_code_".repeat(OVERFLOWING_CODE_REPEAT);
+    let overflowing = paint_code(&context, &code_document(&long), Vec::new());
+    let [pre] = filled(&overflowing, colors().code_background)[..] else {
+        panic!("one code background");
+    };
+    let text = galley_rect(&overflowing, &long).expect("the code text");
+    let thumbs = filled(&overflowing, SCROLLBAR_THUMB);
+    let [thumb] = thumbs[..] else {
+        panic!(
+            "one horizontal scrollbar.thumb thumb in the first overflowing frame: {thumbs:?} {pre:?}"
+        );
+    };
+    assert!(
+        near(thumb.height(), ORIGINAL_SCROLLBAR_SIZE)
+            && near(thumb.bottom(), pre.bottom())
+            && near(thumb.left(), pre.left()),
+        "the 10px bar sits at the bottom of the pre's padding box, from its left edge: {thumb:?} {pre:?}"
+    );
+    let bar = Rect::from_min_max(
+        egui::pos2(pre.left(), pre.bottom() - ORIGINAL_SCROLLBAR_SIZE),
+        pre.right_bottom(),
+    );
+    let tracks = filled(&overflowing, SCROLLBAR_TRACK);
+    assert!(
+        tracks.iter().any(|track| near(track.left(), bar.left())
+            && near(track.right(), bar.right())
+            && near(track.top(), bar.top())
+            && near(track.bottom(), bar.bottom())),
+        "the scrollbar.track track spans the whole pre width: {tracks:?} {bar:?}"
+    );
+    assert!(
+        near(text.left(), pre.left() + ORIGINAL_PRE_PADDING)
+            && near(text.top(), pre.top() + ORIGINAL_PRE_PADDING)
+            && near(text.height(), ORIGINAL_CODE_LINE_HEIGHT)
+            && near(bar.top() - text.bottom(), ORIGINAL_PRE_PADDING),
+        "p-3 stays around the code and the bar comes below the bottom padding: {text:?} {pre:?}"
+    );
+
+    let hovered = paint_code(
+        &context,
+        &code_document(&long),
+        vec![egui::Event::PointerMoved(thumb.center())],
+    );
+    assert!(
+        filled(&hovered, SCROLLBAR_THUMB).is_empty()
+            && filled(&hovered, SCROLLBAR_THUMB_HOVER)
+                .iter()
+                .any(|rect| near(rect.left(), thumb.left()) && near(rect.top(), thumb.top())),
+        "a hovered thumb is scrollbar.thumbHover"
+    );
+
+    let shrunk = paint_code(&context, &code_document(FITTING_CODE), Vec::new());
+    assert!(
+        filled(&shrunk, SCROLLBAR_THUMB).is_empty()
+            && filled(&shrunk, SCROLLBAR_THUMB_HOVER).is_empty(),
+        "the bar leaves in the frame the code fits again"
+    );
+}

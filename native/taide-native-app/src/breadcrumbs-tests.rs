@@ -626,3 +626,193 @@ fn breadcrumb_접근성_선택은_실제_현재_메뉴_파일에만_전달된다
         matches!(selected.actions.as_slice(), [Action::OpenFile { source: selected_source, path }] if selected_source == &source && path == "/project/src/other.rs")
     );
 }
+
+const ORIGINAL_SCROLLBAR_SIZE: f32 = 10.0;
+const ORIGINAL_PADDING_X: f32 = 8.0;
+const ORIGINAL_BORDER_WIDTH: f32 = 1.0;
+const SCROLLBAR_THUMB: egui::Color32 = egui::Color32::from_rgb(0x21, 0x43, 0x65);
+const SCROLLBAR_THUMB_HOVER: egui::Color32 = egui::Color32::from_rgb(0x87, 0x65, 0x43);
+const SCROLLBAR_TRACK: egui::Color32 = egui::Color32::from_rgb(0x13, 0x57, 0x9b);
+const LONG_PATH_DIRECTORIES: usize = 12;
+const LAYOUT_TOLERANCE: f32 = 0.25;
+const CARET: usize = 22;
+
+fn filled(output: &egui::FullOutput, fill: egui::Color32) -> Vec<Rect> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+fn long_source(source: &Source) -> Source {
+    let directories = (0..LONG_PATH_DIRECTORIES)
+        .map(|index| format!("directory_segment_{index:02}"))
+        .collect::<Vec<_>>()
+        .join("/");
+    Source {
+        path: format!("{ROOT}/{directories}/current.rs"),
+        ..source.clone()
+    }
+}
+
+#[test]
+fn breadcrumb_경로가_가로로_넘치면_원본_h_8_overflow_x_auto_border_b처럼_테두리_바로_위_10px_기본_막대가_높이_안에서_자리를_차지하고_항목은_남은_21px의_가운데로_올라간다()
+ {
+    let (_, _, source) = document();
+    let symbols = symbols();
+    let rows = rows();
+    let mut h = Harness::new();
+    taide_native_ui::ui_tokens::Tokens {
+        scrollbar_thumb: SCROLLBAR_THUMB,
+        scrollbar_thumb_hover: SCROLLBAR_THUMB_HOVER,
+        scrollbar_track: SCROLLBAR_TRACK,
+        ..taide_native_ui::ui_tokens::Tokens::from_visuals(&egui::Visuals::dark())
+    }
+    .store(&h.ctx);
+    let near = |actual: f32, expected: f32| (actual - expected).abs() <= LAYOUT_TOLERANCE;
+    let editor = h.appearance.editor;
+    let border = h.appearance.border;
+    let strip = |output: &egui::FullOutput| {
+        let strips = filled(output, editor)
+            .into_iter()
+            .filter(|rect| near(rect.height(), HEIGHT))
+            .collect::<Vec<_>>();
+        let [strip] = strips[..] else {
+            panic!("one h-8 bg-editor-background strip: {strips:?}");
+        };
+        strip
+    };
+    let mut failures = Vec::new();
+    let check_items = |what: &str, shown: &Output, strip: Rect, center: f32| {
+        let mut failures = shown
+            .segments
+            .iter()
+            .filter(|segment| !near(segment.rect.center().y, center))
+            .map(|segment| {
+                format!(
+                    "{what}: segment {:?} is off the items-center line {center}",
+                    segment.rect
+                )
+            })
+            .collect::<Vec<_>>();
+        match shown.segments.first() {
+            Some(first) if near(first.rect.left(), strip.left() + ORIGINAL_PADDING_X) => {}
+            first => failures.push(format!(
+                "{what}: the first segment starts px-2 inside {strip:?}: {:?}",
+                first.map(|first| first.rect)
+            )),
+        }
+        failures
+    };
+
+    let mut bar = Bar::default();
+    let (fitting, painted) = h.frame(&mut bar, scope(&source, &symbols, &rows, CARET), Vec::new());
+    let fitting_strip = strip(&painted);
+    assert!(
+        filled(&painted, SCROLLBAR_THUMB).is_empty(),
+        "no bar while the path fits"
+    );
+    failures.extend(check_items(
+        "fitting",
+        &fitting,
+        fitting_strip,
+        fitting_strip.top() + (HEIGHT - ORIGINAL_BORDER_WIDTH) / 2.0,
+    ));
+    let borders = painted
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == border => Some(*points),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if !borders.iter().any(|[start, end]| {
+        near(
+            start.y,
+            fitting_strip.bottom() - ORIGINAL_BORDER_WIDTH / 2.0,
+        ) && near(end.y, start.y)
+            && near(start.x, fitting_strip.left())
+            && near(end.x, fitting_strip.right())
+    }) {
+        failures.push(format!(
+            "border-b is the last 1px row of the 32px box {fitting_strip:?}: {borders:?}"
+        ));
+    }
+
+    let long = long_source(&source);
+    let (overflowing, painted) =
+        h.frame(&mut bar, scope(&long, &symbols, &rows, CARET), Vec::new());
+    let strip_rect = strip(&painted);
+    let thumbs = filled(&painted, SCROLLBAR_THUMB);
+    let [thumb] = thumbs[..] else {
+        panic!(
+            "one horizontal scrollbar.thumb thumb in the first overflowing frame: {thumbs:?} {strip_rect:?} {failures:#?}"
+        );
+    };
+    let bar_rect = Rect::from_min_max(
+        egui::pos2(
+            strip_rect.left(),
+            strip_rect.bottom() - ORIGINAL_BORDER_WIDTH - ORIGINAL_SCROLLBAR_SIZE,
+        ),
+        egui::pos2(
+            strip_rect.right(),
+            strip_rect.bottom() - ORIGINAL_BORDER_WIDTH,
+        ),
+    );
+    if !(near(thumb.top(), bar_rect.top())
+        && near(thumb.bottom(), bar_rect.bottom())
+        && near(thumb.left(), bar_rect.left()))
+    {
+        failures.push(format!(
+            "the 10px bar sits right above border-b from the left edge: {thumb:?} {bar_rect:?}"
+        ));
+    }
+    let tracks = filled(&painted, SCROLLBAR_TRACK);
+    if !tracks.iter().any(|track| {
+        near(track.left(), bar_rect.left())
+            && near(track.right(), bar_rect.right())
+            && near(track.top(), bar_rect.top())
+            && near(track.bottom(), bar_rect.bottom())
+    }) {
+        failures.push(format!(
+            "the scrollbar.track track spans the whole strip: {tracks:?} {bar_rect:?}"
+        ));
+    }
+    failures.extend(check_items(
+        "overflowing",
+        &overflowing,
+        strip_rect,
+        strip_rect.top() + (HEIGHT - ORIGINAL_BORDER_WIDTH - ORIGINAL_SCROLLBAR_SIZE) / 2.0,
+    ));
+
+    let (_, hovered) = h.frame(
+        &mut bar,
+        scope(&long, &symbols, &rows, CARET),
+        vec![egui::Event::PointerMoved(thumb.center())],
+    );
+    if !filled(&hovered, SCROLLBAR_THUMB_HOVER)
+        .iter()
+        .any(|rect| near(rect.left(), thumb.left()) && near(rect.top(), thumb.top()))
+    {
+        failures.push("a hovered thumb is scrollbar.thumbHover".into());
+    }
+
+    let (shrunk, painted) = h.frame(&mut bar, scope(&source, &symbols, &rows, CARET), Vec::new());
+    let shrunk_strip = strip(&painted);
+    if !filled(&painted, SCROLLBAR_THUMB).is_empty()
+        || !filled(&painted, SCROLLBAR_THUMB_HOVER).is_empty()
+    {
+        failures.push("the bar leaves in the frame the path fits again".into());
+    }
+    failures.extend(check_items(
+        "shrunk",
+        &shrunk,
+        shrunk_strip,
+        shrunk_strip.top() + (HEIGHT - ORIGINAL_BORDER_WIDTH) / 2.0,
+    ));
+    assert!(failures.is_empty(), "{failures:#?}");
+}

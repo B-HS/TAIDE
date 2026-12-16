@@ -20,7 +20,7 @@ use crate::{
 };
 
 const HEIGHT: f32 = 32.0;
-const PADDING: f32 = 8.0;
+const PADDING: i8 = 8;
 const GAP: f32 = 2.0;
 const TEXT_SIZE: f32 = 12.0;
 const SEPARATOR_SIZE: f32 = 14.0;
@@ -246,24 +246,28 @@ impl Bar {
         ui.painter().rect_filled(rect, 0.0, appearance.editor);
         ui.painter().hline(
             rect.x_range(),
-            rect.bottom(),
+            rect.bottom() - BORDER_WIDTH / 2.0,
             egui::Stroke::new(BORDER_WIDTH, appearance.border),
         );
-        let inner = rect.shrink2(vec2(PADDING, 0.0));
+        let padding_box = rect.with_max_y(rect.bottom() - BORDER_WIDTH);
         let mut child = ui.new_child(
             UiBuilder::new()
                 .id_salt(id)
-                .max_rect(inner)
+                .max_rect(padding_box)
                 .layout(Layout::left_to_right(Align::Center)),
         );
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
         let mut output = Output::default();
-        egui::ScrollArea::horizontal()
-            .id_salt(id.with("scroll"))
-            .max_height(HEIGHT)
-            .show(&mut child, |ui| -> AppResult<()> {
+        taide_native_ui::ui_scroll::show_default(
+            &mut child,
+            id.with("scroll"),
+            taide_native_ui::ui_scroll::Orientation::Horizontal,
+            egui::ScrollArea::horizontal()
+                .max_height(padding_box.height())
+                .content_margin(egui::Margin::symmetric(PADDING, 0)),
+            |ui| -> AppResult<()> {
                 ui.spacing_mut().item_spacing.x = GAP;
-                ui.set_height(HEIGHT);
+                ui.set_height(ui.available_height());
                 if scope.source.is_none() {
                     ui.label(
                         egui::RichText::new(crate::presentation::message(
@@ -363,8 +367,9 @@ impl Bar {
                     }
                 }
                 Ok(())
-            })
-            .inner?;
+            },
+        )
+        .inner?;
         Ok(output)
     }
 }

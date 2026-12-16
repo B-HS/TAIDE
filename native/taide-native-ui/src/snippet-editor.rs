@@ -1299,11 +1299,16 @@ fn field(
             }
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
+        let padding = egui::Margin::symmetric(INPUT_X, INPUT_Y);
         let input_frame = egui::Frame::NONE
             .fill(appearance.input)
             .stroke(Stroke::new(BORDER, appearance.input_border))
             .corner_radius(INPUT_RADIUS)
-            .inner_margin(egui::Margin::symmetric(INPUT_X, INPUT_Y));
+            .inner_margin(if multiline {
+                egui::Margin::ZERO
+            } else {
+                padding
+            });
         let response = input_frame
             .show(ui, |ui| {
                 let edit = if multiline {
@@ -1320,13 +1325,19 @@ fn field(
                     .frame(egui::Frame::NONE)
                     .layouter(&mut layouter);
                 if multiline {
-                    return egui::ScrollArea::vertical()
-                        .id_salt("body-scroll")
-                        .min_scrolled_height(BODY_HEIGHT)
-                        .max_height(BODY_HEIGHT)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| ui.add(edit))
-                        .inner;
+                    let height = BODY_HEIGHT + padding.sum().y;
+                    return crate::ui_scroll::show_default(
+                        ui,
+                        "body-scroll",
+                        crate::ui_scroll::Orientation::Vertical,
+                        egui::ScrollArea::vertical()
+                            .min_scrolled_height(height)
+                            .max_height(height)
+                            .auto_shrink([false, false])
+                            .content_margin(padding),
+                        |ui| ui.add(edit),
+                    )
+                    .inner;
                 }
                 ui.add(edit)
             })

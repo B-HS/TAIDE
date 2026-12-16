@@ -17,7 +17,6 @@ use taide_native_ui::editor_surface::{EditorRequest, EditorTokens, FoldControl};
 use taide_native_ui::intents::editor::Intent;
 use taide_native_ui::shell::WindowScope;
 use taide_native_ui::surfaces::editor::{EditorArea, EditorSurfaces};
-use taide_native_ui::ui_button::{self, Size, Spec, Variant};
 use taide_runtime::{AppServices, layout_actions, native_file_actions};
 
 use crate::application::{
@@ -6433,29 +6432,12 @@ impl EditorSurfaces for AppSurfaces<'_> {
         let rect = ui.available_rect_before_wrap();
         if let Some(draft) = self.missing_drafts.get(path) {
             let saved = self.area_stage().paint(ui, rect, |ui| {
-                let saved = ui
-                    .horizontal(|ui| {
-                        ui.colored_label(
-                            ui.visuals().error_fg_color,
-                            presentation::message(locale, "editor.sourceDeleted", &[]),
-                        );
-                        let label = presentation::message(locale, "editor.saveDraftAs", &[]);
-                        let spec = Spec::new(&label, Variant::Outline, Size::Xs)
-                            .color(Some(ui.visuals().error_fg_color));
-                        let tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
-                        ui_button::show(ui, spec, &tokens).clicked()
-                    })
-                    .inner;
-                taide_native_ui::ui_scroll::show_default(
+                crate::file_loading::show_missing_draft(
                     ui,
+                    locale,
                     ("native-missing-draft", &tab.id),
-                    taide_native_ui::ui_scroll::Orientation::Vertical,
-                    egui::ScrollArea::vertical().auto_shrink([false, false]),
-                    |ui| {
-                        ui.label(egui::RichText::new(&draft.mirror.content).monospace());
-                    },
-                );
-                saved
+                    &draft.mirror.content,
+                )
             });
             if saved == Some(true) {
                 self.save_missing_drafts.push(tab.id.clone());
@@ -6486,9 +6468,7 @@ impl EditorSurfaces for AppSurfaces<'_> {
             if !self.loading.contains(path) {
                 self.load_files.push((path.clone(), tab.id.clone()));
             }
-            self.area_stage().paint(ui, rect, |ui| {
-                ui.spinner();
-            });
+            self.area_stage().paint(ui, rect, |_| ());
             return;
         };
         self.show_document(ui, pane, tab, document.id, Some(path), intents);
@@ -7730,6 +7710,9 @@ where
 #[cfg(all(test, unix))]
 #[path = "../application-colors-tests.rs"]
 mod colors_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-default-scrollbar-tests.rs"]
+mod default_scrollbar_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-editor-auto-save-tests.rs"]
 mod editor_auto_save_tests;

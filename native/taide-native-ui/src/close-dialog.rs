@@ -69,3 +69,7 @@ pub fn show_titles(
         AlertChoice::Action(_) => Some(CloseChoice::Save),
     }
 }
+
+#[cfg(test)]
+#[path = "close-dialog-tests.rs"]
+mod tests;

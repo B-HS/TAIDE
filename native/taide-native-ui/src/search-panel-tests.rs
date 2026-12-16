@@ -1139,6 +1139,62 @@ fn 검색_패널_도구_줄_버튼은_원본_items_center_justify_center처럼_�
     );
 }
 
+const ORIGINAL_HEADER_BUTTON_MARGIN_TOP: f32 = 2.0;
+const ORIGINAL_TEXT_XS: f32 = 12.0;
+
+#[test]
+fn 검색_패널_머리_버튼은_원본_items_start와_icon_button_mt_0_5처럼_입력_상자_위끝보다_2px_아래에서_시작하고_입력_안_토글은_입력_상자_가운데다()
+ {
+    let mut harness = Harness::with_icons(true);
+    harness.frame(Vec::new());
+    let output = harness.frame(Vec::new()).clone();
+    let query_box = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape)
+                if shape.stroke.width == BORDER_WIDTH && shape.rect.height() == INPUT_HEIGHT =>
+            {
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+        .min_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("the query input box");
+    let mut failures = Vec::new();
+    for key in ["search.replaceToggle", "searchEditor.title"] {
+        let label = message(&harness.locale, key);
+        match harness.node(&label) {
+            Some((rect, ..))
+                if (rect.top() - (query_box.top() + ORIGINAL_HEADER_BUTTON_MARGIN_TOP)).abs()
+                    <= crate::button_audit::TOLERANCE => {}
+            node => failures.push(format!(
+                "{key}: {:?} is not mt-0.5 below the query box top {}",
+                node.map(|(rect, ..)| rect),
+                query_box.top()
+            )),
+        }
+    }
+    for key in [
+        "search.caseSensitive",
+        "search.wholeWord",
+        "search.regex",
+        "search.respectGitignore",
+    ] {
+        let label = message(&harness.locale, key);
+        match harness.node(&label) {
+            Some((rect, ..))
+                if (rect.center().y - query_box.center().y).abs()
+                    <= crate::button_audit::TOLERANCE => {}
+            node => failures.push(format!(
+                "{key}: {:?} is off the query box {query_box:?} center",
+                node.map(|(rect, ..)| rect)
+            )),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 fn results_body(harness: &Harness, output: &egui::FullOutput) -> egui::Rect {
     let border = harness.appearance.search().border;
     let separator = output
@@ -1226,6 +1282,24 @@ fn 검색_안내와_결과_없음과_실패_글은_원본_search_panel처럼_본
             failures.push(format!(
                 "{case}: text-xs lines of {text:?} are not {LINE_HEIGHT}"
             ));
+        }
+        let sizes = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shape)
+                    if shape.galley.text() == message(&harness.locale, key)
+                        && body.contains(
+                            shape.galley.rect.translate(shape.pos.to_vec2()).center(),
+                        ) =>
+                {
+                    Some(shape.galley.job.sections[0].format.font_id.size)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if sizes != [ORIGINAL_TEXT_XS] {
+            failures.push(format!("{case}: text-xs font sizes {sizes:?}"));
         }
         if outcome.is_none() {
             let icon = output

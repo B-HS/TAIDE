@@ -1315,6 +1315,9 @@ impl<A: Clone> Toasts<A> {
                             action_id,
                             egui::Sense::click(),
                         );
+                        if button.hovered() {
+                            context.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
                         let (action_background, action_foreground) = action_colors(theme);
                         if button.has_focus() {
                             action_ui.painter().rect_stroke(
@@ -3714,5 +3717,88 @@ mod tests {
         assert_eq!(toasts.next_id, next_id);
         toasts.warning("after reload".into(), now);
         assert_eq!(toasts.inspection().len(), 1);
+    }
+
+    #[test]
+    fn toast_닫기와_액션_버튼은_원본_sonner처럼_내용이_상자_가운데이고_액션_위에서도_cursor_pointer다()
+     {
+        const ENTERED: Duration = Duration::from_millis(400);
+        const HOVER_SETTLE: Duration = Duration::from_millis(300);
+        const MEASURED_BUTTONS: usize = 2;
+        let mut failures = Vec::new();
+        for has_description in [false, true] {
+            let case = format!("description {has_description}");
+            let context = egui::Context::default();
+            context.enable_accesskit();
+            let now = Instant::now();
+            let mut toasts = Toasts::<Probe>::with_actions().unwrap();
+            toasts.notify(
+                Kind::Error,
+                "Synthetic create failure".into(),
+                Options {
+                    description: has_description.then(|| "Synthetic description".into()),
+                    action: Some(Action {
+                        label: "Retry".into(),
+                        id: Probe::Retry,
+                    }),
+                },
+                now,
+            );
+            action_frame(&mut toasts, &context, now, Vec::new());
+            let settled = now + ENTERED;
+            let output = action_frame(&mut toasts, &context, settled, Vec::new());
+            let screen = context.content_rect();
+            let buttons = crate::button_audit::buttons(&output, screen);
+            let measured = buttons
+                .iter()
+                .filter(|button| button.block().is_some())
+                .count();
+            if measured < MEASURED_BUTTONS {
+                failures.push(format!("{case}: {measured} measured in {buttons:#?}"));
+            }
+            failures.extend(
+                crate::button_audit::findings(&buttons, |_| true)
+                    .into_iter()
+                    .map(|finding| format!("{case}: {finding}")),
+            );
+            let Some(action) = toasts.hit_targets.first().and_then(|target| target.action) else {
+                failures.push(format!("{case}: no action button"));
+                continue;
+            };
+            let hovered_at = settled + Duration::from_secs(1);
+            action_frame(
+                &mut toasts,
+                &context,
+                hovered_at,
+                vec![egui::Event::PointerMoved(action.center())],
+            );
+            let output = action_frame(&mut toasts, &context, hovered_at + HOVER_SETTLE, Vec::new());
+            if output.platform_output.cursor_icon != egui::CursorIcon::PointingHand {
+                failures.push(format!(
+                    "{case}: action {action:?} hover shows {:?}, expected the [data-button] cursor:pointer",
+                    output.platform_output.cursor_icon
+                ));
+            }
+            let body = toasts.hit_targets[0].card.center();
+            action_frame(
+                &mut toasts,
+                &context,
+                hovered_at + HOVER_SETTLE * 2,
+                vec![egui::Event::PointerMoved(body)],
+            );
+            let output = action_frame(
+                &mut toasts,
+                &context,
+                hovered_at + HOVER_SETTLE * 3,
+                Vec::new(),
+            );
+            if output.platform_output.cursor_icon != egui::CursorIcon::Default {
+                failures.push(format!(
+                    "{case}: card body {body:?} shows {:?}, expected the arrow",
+                    output.platform_output.cursor_icon
+                ));
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 }
