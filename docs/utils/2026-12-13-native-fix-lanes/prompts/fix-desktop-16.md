@@ -4,7 +4,7 @@
 
 Workflow 도구가 없는 실행 환경에서도 같은 lane을 그대로 돌릴 수 있게, 작업자에게 주는 지시문을 단계 순서대로 적었습니다. 절차는 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다.
 
-- 기준 커밋: `13141dd0`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16`(브랜치 `lane/fix-desktop-16`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-16`.
+- 기준 커밋: `ca8c5f62`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16`(브랜치 `lane/fix-desktop-16`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-16`.
 - 단계마다 새 작업자 세션 하나를 worktree 에서 실행하고, 아래 지시문 전체를 그대로 줍니다. 구현 묶음은 적힌 순서대로 하나씩 합니다(동시에 돌리지 않음).
 - 리뷰 단계 지시문의 "작업자 요약" JSON 과 수정 단계 지시문의 "차단"·"과대 판정"·"비차단" JSON 은 자리표시자입니다. 앞 단계가 실제로 돌려준 값으로 바꿔 넣습니다.
 - 수정 단계는 리뷰의 verdict 가 "needs-fix"이거나 statusOverclaims 가 비어 있지 않을 때만 실행합니다.
@@ -19,7 +19,7 @@ Workflow 도구가 없는 실행 환경에서도 같은 lane을 그대로 돌릴
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 (브랜치 lane/fix-desktop-16) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-16 만 씁니다.
-- 다른 lane(fix-desktop-11, fix-desktop-17, ai-providers)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(fix-desktop-11, fix-desktop-17)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -85,7 +85,8 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
-- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(경계는 그대로 지킵니다: ai-providers 가 고친 파일을 건드리지 않음).
+- 2026-12-16 저녁에 바뀐 것(기준 커밋): 메인이 이 worktree 를 최신 메인(ca8c5f62) 위로 올렸습니다. 미커밋 변경과 새 파일은 그대로 다시 적용돼 있습니다. 새 기준에는 정지 뒤에 병합된 ai-providers(AI provider Anthropic·Gemini: 공용 crate, 설정 화면 AI 구역, 편집기 AI 경로)와 fix-desktop-18(오류 화면 stack 상자, button_audit 측정 변경)이 들어 있습니다. git diff 는 이 lane 의 변경만 보여 줍니다. 기준이 바뀌었으므로 앞 작업자가 QA 에 적은 통과 수는 옛 기준의 값입니다. 끝난 묶음의 검증 명령을 다시 돌려 지금 기준의 통과 수를 QA 에 함께 적습니다(달라진 수는 새 기준에 더해진 검사 때문인지 확인). 같은 시간에 도는 lane 은 fix-desktop-16, fix-desktop-17, fix-desktop-11 셋입니다(ai-providers 와 fix-desktop-18 은 이미 병합됨).
 
 
 # 절대 규칙
@@ -140,7 +141,7 @@ QA 묶음키는 "menus" 입니다.
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 (브랜치 lane/fix-desktop-16) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-16 만 씁니다.
-- 다른 lane(fix-desktop-11, fix-desktop-17, ai-providers)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(fix-desktop-11, fix-desktop-17)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -206,7 +207,8 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
-- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(경계는 그대로 지킵니다: ai-providers 가 고친 파일을 건드리지 않음).
+- 2026-12-16 저녁에 바뀐 것(기준 커밋): 메인이 이 worktree 를 최신 메인(ca8c5f62) 위로 올렸습니다. 미커밋 변경과 새 파일은 그대로 다시 적용돼 있습니다. 새 기준에는 정지 뒤에 병합된 ai-providers(AI provider Anthropic·Gemini: 공용 crate, 설정 화면 AI 구역, 편집기 AI 경로)와 fix-desktop-18(오류 화면 stack 상자, button_audit 측정 변경)이 들어 있습니다. git diff 는 이 lane 의 변경만 보여 줍니다. 기준이 바뀌었으므로 앞 작업자가 QA 에 적은 통과 수는 옛 기준의 값입니다. 끝난 묶음의 검증 명령을 다시 돌려 지금 기준의 통과 수를 QA 에 함께 적습니다(달라진 수는 새 기준에 더해진 검사 때문인지 확인). 같은 시간에 도는 lane 은 fix-desktop-16, fix-desktop-17, fix-desktop-11 셋입니다(ai-providers 와 fix-desktop-18 은 이미 병합됨).
 
 
 # 절대 규칙
@@ -260,7 +262,7 @@ QA 묶음키는 "slot-drag" 입니다.
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 (브랜치 lane/fix-desktop-16) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-16 만 씁니다.
-- 다른 lane(fix-desktop-11, fix-desktop-17, ai-providers)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(fix-desktop-11, fix-desktop-17)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -326,7 +328,8 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
-- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(경계는 그대로 지킵니다: ai-providers 가 고친 파일을 건드리지 않음).
+- 2026-12-16 저녁에 바뀐 것(기준 커밋): 메인이 이 worktree 를 최신 메인(ca8c5f62) 위로 올렸습니다. 미커밋 변경과 새 파일은 그대로 다시 적용돼 있습니다. 새 기준에는 정지 뒤에 병합된 ai-providers(AI provider Anthropic·Gemini: 공용 crate, 설정 화면 AI 구역, 편집기 AI 경로)와 fix-desktop-18(오류 화면 stack 상자, button_audit 측정 변경)이 들어 있습니다. git diff 는 이 lane 의 변경만 보여 줍니다. 기준이 바뀌었으므로 앞 작업자가 QA 에 적은 통과 수는 옛 기준의 값입니다. 끝난 묶음의 검증 명령을 다시 돌려 지금 기준의 통과 수를 QA 에 함께 적습니다(달라진 수는 새 기준에 더해진 검사 때문인지 확인). 같은 시간에 도는 lane 은 fix-desktop-16, fix-desktop-17, fix-desktop-11 셋입니다(ai-providers 와 fix-desktop-18 은 이미 병합됨).
 
 
 # 절대 규칙
@@ -376,7 +379,7 @@ QA 묶음키는 "cursors-keys" 입니다.
 
 ````text
 당신은 TAIDE Rust-native 전환 "fix-desktop-16" lane 의 읽기 전용 리뷰어입니다. 한국어. 파일 수정·git 상태 변경·cargo 실행 금지(Read·Grep·Glob 과 git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 diff/show/log/status 한 줄 명령만).
-대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 의 기준 커밋 13141dd0 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 diff 13141dd0 --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/10-remaining-shell.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/11-remaining-editor-preview.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/12-remaining-explorer-search.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/14-remaining-git.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/16-remaining-commands-ui.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/03-architecture.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/30-pending-permissions.md.
+대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 의 기준 커밋 ca8c5f62 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 diff ca8c5f62 --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/10-remaining-shell.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/11-remaining-editor-preview.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/12-remaining-explorer-search.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/14-remaining-git.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/16-remaining-commands-ui.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/03-architecture.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/30-pending-permissions.md.
 lane 지시(메인 채택 결정 포함): # 저가 모델 구간 수정 lane 의 공통 배경 (2026-12-13, 아래 경로는 이 lane worktree 기준 상대 경로)
 
 2026-12-04 이후 저가 모델이 구현한 구간(62694902..3b5fdeef)을 2026-12-13 에 독립 검토했고, finding 192건 중 confirmed 180건과 uncertain 7건이 나왔습니다. 이 lane 은 그 결함을 고칩니다. 새 기능을 만들지 않습니다.
@@ -434,7 +437,8 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
-- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(경계는 그대로 지킵니다: ai-providers 가 고친 파일을 건드리지 않음).
+- 2026-12-16 저녁에 바뀐 것(기준 커밋): 메인이 이 worktree 를 최신 메인(ca8c5f62) 위로 올렸습니다. 미커밋 변경과 새 파일은 그대로 다시 적용돼 있습니다. 새 기준에는 정지 뒤에 병합된 ai-providers(AI provider Anthropic·Gemini: 공용 crate, 설정 화면 AI 구역, 편집기 AI 경로)와 fix-desktop-18(오류 화면 stack 상자, button_audit 측정 변경)이 들어 있습니다. git diff 는 이 lane 의 변경만 보여 줍니다. 기준이 바뀌었으므로 앞 작업자가 QA 에 적은 통과 수는 옛 기준의 값입니다. 끝난 묶음의 검증 명령을 다시 돌려 지금 기준의 통과 수를 QA 에 함께 적습니다(달라진 수는 새 기준에 더해진 검사 때문인지 확인). 같은 시간에 도는 lane 은 fix-desktop-16, fix-desktop-17, fix-desktop-11 셋입니다(ai-providers 와 fix-desktop-18 은 이미 병합됨).
 작업자 요약: [{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]},{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]},{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]}]
 확인: (1) 원본 TS 동작과 화면·상태·상호작용 일치(빠진 분기: 오류·빈 상태·비활성·취소·수명), 새로 만든 동작, (2) 실제 앱 경로 도달(unwired 아님), (3) 정확성 버그(상태 수명·동시성·오래된 응답·패닉·성능 급락), (4) 테스트가 실제로 동작을 단언하는지, 동결 remote-web·Cargo 변경, 주석·매직넘버·#[allow]·하드코딩 문자열, (5) 대응표 complete 근거 충분성, (6) 공용 파일 영역 블록 규칙 위반(다른 lane 과 병합 충돌을 키우는 변경), (7) 허락 항목 침범(실제 휴지통·OS·사용자 데이터·네트워크). blocking 은 실제 결함만(재현 시나리오 포함).
 ````
@@ -447,7 +451,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 (브랜치 lane/fix-desktop-16) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-16 만 씁니다.
-- 다른 lane(fix-desktop-11, fix-desktop-17, ai-providers)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(fix-desktop-11, fix-desktop-17)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -513,7 +517,8 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
-- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(경계는 그대로 지킵니다: ai-providers 가 고친 파일을 건드리지 않음).
+- 2026-12-16 저녁에 바뀐 것(기준 커밋): 메인이 이 worktree 를 최신 메인(ca8c5f62) 위로 올렸습니다. 미커밋 변경과 새 파일은 그대로 다시 적용돼 있습니다. 새 기준에는 정지 뒤에 병합된 ai-providers(AI provider Anthropic·Gemini: 공용 crate, 설정 화면 AI 구역, 편집기 AI 경로)와 fix-desktop-18(오류 화면 stack 상자, button_audit 측정 변경)이 들어 있습니다. git diff 는 이 lane 의 변경만 보여 줍니다. 기준이 바뀌었으므로 앞 작업자가 QA 에 적은 통과 수는 옛 기준의 값입니다. 끝난 묶음의 검증 명령을 다시 돌려 지금 기준의 통과 수를 QA 에 함께 적습니다(달라진 수는 새 기준에 더해진 검사 때문인지 확인). 같은 시간에 도는 lane 은 fix-desktop-16, fix-desktop-17, fix-desktop-11 셋입니다(ai-providers 와 fix-desktop-18 은 이미 병합됨).
 
 
 # 절대 규칙
