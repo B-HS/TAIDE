@@ -58,6 +58,13 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ### 3.2 진행 중 (정지된 lane 4개)
 
+2026-12-16 저녁 새 세션의 진행(이 문단이 아래 표보다 새 사실입니다):
+
+- 사용자 답(19:00, `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 9절): `fix-desktop-18` 하나를 먼저 돌리고 병합·게이트·푸시 뒤 `16`·`17`·`11` 을 함께 돌립니다(동시 실행은 셋까지). 단축키 후보 11개는 모두 넣습니다(새 lane `fix-desktop-19`, `fix-desktop-16` 병합 뒤 실행). AI provider 의 두 선택은 그대로 둡니다.
+- 새 사용자 보고 user-17: 분할선을 끌었다 놓으면 색이 기본으로 돌아오지 않습니다. `fix-desktop-16` 의 slot-drag 묶음에 `sd16-divider-release-color` 로 더합니다.
+- CI `rust` job 이 `77440f98`(run 49577297328)에서 새로 실패했습니다. `ai-providers` 가 바꾼 생성 바인딩의 해시가 계약 manifest 에 반영되지 않은 것이고 메인이 해시를 갱신합니다(`docs/PROCESS.md` 2026-12-16 줄).
+- 실행 상태는 `docs/PROCESS.md` 의 "새 세션" 줄 아래 체크리스트가 정본입니다.
+
 2026-12-16 00:25 에 사용자 지시로 lane 4개를 실행 도중 정지했습니다. worktree(`/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`, 브랜치 `lane/<lane>`)와 cargo target(`/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`)은 그대로 두었고, 정지 전 작업자의 변경은 커밋하지 않은 채 worktree 에 있습니다. 지시문(`docs/utils/2026-12-13-native-fix-lanes/<lane>.json`)과 작업자 지시문 전문(`prompts/<lane>.md`)에는 정지 시점의 상태와 이어받는 방법을 "다시 시작할 때" 절로 넣어 다시 생성해 두었습니다. QA 문서 날짜는 `2026-12-16` 입니다.
 
 | lane | 기준 | 묶음(직렬) → 리뷰 → 수정 | 정지 시점 | worktree 의 미커밋 변경 |

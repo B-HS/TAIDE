@@ -159,6 +159,13 @@
         - 이어받기: 각 lane 지시문(`<lane>.json`, `prompts/<lane>.md`)에 "다시 시작할 때" 절을 넣어 다시 생성. `resumeFromRunId` 는 같은 세션에서만 되므로 새 세션은 script 를 새로 실행(작업자가 worktree 의 변경과 QA 를 읽고 이어서 함). 방법은 `docs/HANDOFF.md` 3.2절, 새 세션 프롬프트는 `docs/handoff/native-completion/90-new-session-prompt.md`
     - [x] 마무리(2026-12-16 00:33): `ai-providers` 병합분과 인계 문서 푸시(`ddf3e8be`), `ai-providers` worktree·브랜치·target 회수(28.4GiB), 확인용 앱을 `f24db059` 빌드로 바꿔 띄움(pid 91704, 창 캡처 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/shots-1215/live-f24db059.png`). 남은 빌드·검사 프로세스 없음
     - [ ] 새 세션: 정지된 lane 4개를 다시 시작(동시에 몇 개를 돌릴지 사용자에게 먼저 물음) → 끝나는 대로 검수·병합·게이트·푸시. 순서는 `fix-desktop-18` → `16` → `17` → `11`
+        - 새 세션 시작(2026-12-16 18:55): 상태가 문서와 같음을 확인. HEAD `77440f98`(원격과 같음), worktree 4개의 미커밋 변경 4·23·31·10개, 기능표 619행·complete 584·partial 9·not-applicable 26, 확인용 앱은 꺼져 있었음, 남은 빌드 프로세스 없음, 디스크 여유 180GiB. lane 4개의 실행 script 를 다시 만듦(지시문 전문 `prompts/<lane>.md` 는 바뀌지 않음)
+        - 사용자 답(2026-12-16 19:00, 원문은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 9절): 동시 lane 은 "18 먼저, 이어서 3개", 단축키 후보는 세 묶음 모두(11개), 실기는 "거의 다 정상"과 새 보고 user-17(분할선을 끌었다 놓으면 색이 돌아오지 않음), AI provider 의 두 선택은 그대로
+        - CI(2026-12-16 00:32 push `77440f98`, run 49577297328): `frontend` success, `native` failure, `rust` failure. `rust` 는 새 실패: `src-tauri/tests/rust_native_phase0_contract.rs:479` `bindings_해시와_command_이름이_현재_파일과_일치한다`. `ai-providers` 가 생성 바인딩 `src/shared/api/bindings.ts` 를 바꿨는데 계약 manifest(`src-tauri/tests/fixtures/rust-native/ipc-contract-manifest.json`)의 `generatedBindings.sha256` 이 옛 값(`f874269e…`)으로 남음. 실제 값은 `shasum -a 256` 으로 `9e8cc2ff…95bc`(CI 메시지의 오른쪽 값과 같음). 어젯밤 병합 뒤 루트 workspace 검사가 `-p taide` 의 AI 관련 통합 검사 4개만 돌려 이 검사를 실행하지 않았음(`docs/GUIDE.md` 4.5절은 `cargo test --workspace`)
+        - [ ] manifest 해시 갱신(메인, 병합 뒤 정리) → `cargo test --workspace --no-fail-fast --locked --offline` 로 다른 실패가 없는지 확인 → `docs/bug/` 기록, HANDOFF 7절의 루트 workspace 검사 목록을 `--workspace` 전체로 고침
+        - [ ] `fix-desktop-18` 다시 실행(기준 `27328e5e`) → 검수·병합·게이트·푸시 → CI `native` 확인
+        - [ ] `fix-desktop-16`·`17`·`11` 동시 실행(`fix-desktop-18` 병합 뒤). `fix-desktop-16` 의 slot-drag 묶음에 user-17(`sd16-divider-release-color`)을 더함
+        - [ ] 단축키 lane `fix-desktop-19`(새 명령 11개): 결정 문서와 지시문 작성 → `fix-desktop-16` 병합 뒤 실행(키·명령 등록부가 겹침, 동시 실행은 셋까지)
     - 취소(2026-12-14 원격 삭제 결정): 4차 `rw-fix-closing`(remote-web clippy·fmt를 게이트에 편입. 1건)
     - [ ] 차수마다 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트 → 푸시 → worktree·브랜치·target 회수
 - 취소(2026-12-14 원격 삭제 결정, 아래 하위 항목 포함): 자동 실기: 사용자 답 "격리 데이터로 자동 실기". `start.sh` 격리 데이터로 native 앱을 띄우고 원격 접속을 켠 뒤 Chrome 자동화로 `2026-12-04-native-remote-web-user-checklist.md`의 U-1~U-H2를 가능한 만큼 실행
