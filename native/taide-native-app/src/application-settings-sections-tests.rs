@@ -210,6 +210,15 @@ impl Scene {
         phase: &str,
         ready: impl Fn(&NativeApplication, &egui::FullOutput) -> bool,
     ) -> egui::FullOutput {
+        self.until_diagnosed(phase, ready, |_, _| String::new())
+    }
+
+    pub(super) fn until_diagnosed(
+        &mut self,
+        phase: &str,
+        ready: impl Fn(&NativeApplication, &egui::FullOutput) -> bool,
+        diagnose: impl Fn(&NativeApplication, &egui::FullOutput) -> String,
+    ) -> egui::FullOutput {
         let deadline = Instant::now() + DEADLINE;
         loop {
             let output = self.step(Vec::new());
@@ -218,7 +227,14 @@ impl Scene {
             }
             assert!(
                 Instant::now() < deadline,
-                "phase={phase}, painted={:?}",
+                "phase={phase}{}, painted={:?}",
+                Some(diagnose(
+                    self.fixture.application.as_ref().unwrap(),
+                    &output
+                ))
+                .filter(|diagnosis| !diagnosis.is_empty())
+                .map(|diagnosis| format!(", {diagnosis}"))
+                .unwrap_or_default(),
                 painted(&output)
                     .into_iter()
                     .map(|(text, rect)| (text, rect.top()))

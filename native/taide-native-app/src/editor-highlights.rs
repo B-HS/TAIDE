@@ -49,7 +49,7 @@ fn builtin_highlights(request: &Request, byte: usize) -> BuiltinResult {
 const TEXT_KIND: usize = 0;
 const READ_KIND: usize = 1;
 const REQUEST_DEBOUNCE: Duration = Duration::from_millis(50);
-const TRIGGER_DELAY: Duration = Duration::from_millis(250);
+pub(crate) const TRIGGER_DELAY: Duration = Duration::from_millis(250);
 const BORDER_WIDTH: f32 = 1.0;
 const READ_DARK: Color32 = Color32::from_rgba_unmultiplied_const(0x57, 0x57, 0x57, 0xb8);
 const READ_LIGHT: Color32 = Color32::from_rgba_unmultiplied_const(0x57, 0x57, 0x57, 0x40);

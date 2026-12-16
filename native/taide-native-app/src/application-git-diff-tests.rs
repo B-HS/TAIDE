@@ -788,6 +788,8 @@ fn show_moves(application: &mut NativeApplication, enabled: bool) {
 
 #[test]
 fn 실제_app_이동_표시_설정은_열린_diff_탭에_바로_반영되고_inline이면_보이지_않는다() {
+    #[cfg(target_os = "macos")]
+    let _turn = crate::editor_typescript::tests::exclusive_engine_test();
     let mut workspace = Workspace::new("diff-moves", &["alpha"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
     fixture::repository(&root, &empty, &[("moved.js", MOVE_COMMITTED)]);
@@ -1473,6 +1475,7 @@ fn outline_typescript(rows: usize, changed: u32) -> String {
 #[cfg(target_os = "macos")]
 #[test]
 fn 실제_app_ts_diff_탭의_숨긴_영역_막대는_가상_문서의_내장_ts_심볼로_breadcrumb를_그린다() {
+    let _turn = crate::editor_typescript::tests::exclusive_engine_test();
     let mut workspace = Workspace::new("diff-typescript-breadcrumb", &["alpha"]);
     let (root, empty) = (workspace.roots[0].clone(), workspace.empty.clone());
     let committed = outline_typescript(OUTLINE_ROWS, 1);

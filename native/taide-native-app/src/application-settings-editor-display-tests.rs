@@ -237,6 +237,8 @@ fn shows(output: &egui::FullOutput, text: &str) -> usize {
 
 #[test]
 fn 실제_diff_이동_표시는_settings_경로로_켜면_열린_diff_탭에_그리고_끄면_지운다() {
+    #[cfg(target_os = "macos")]
+    let _turn = crate::editor_typescript::tests::exclusive_engine_test();
     let mut scene = launch();
     let (project, root) = {
         let state = &scene.application().services.state;

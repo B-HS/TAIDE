@@ -1832,14 +1832,69 @@ fn auxiliary_until(
     ready: impl Fn(&NativeApplication, &RoutedViewports) -> bool,
 ) -> egui::FullOutput {
     let deadline = Instant::now() + DEADLINE;
+    let mut frames = 0usize;
     loop {
         let output = unfocused_main_step(application, context);
+        frames += 1;
         if ready(application, &viewports.borrow()) {
             return output;
         }
-        assert!(Instant::now() < deadline, "phase={phase}");
+        assert!(
+            Instant::now() < deadline,
+            "phase={phase}; {}",
+            auxiliary_diagnosis(application, context, &viewports.borrow(), frames)
+        );
         std::thread::yield_now();
     }
+}
+
+fn auxiliary_diagnosis(
+    application: &NativeApplication,
+    context: &egui::Context,
+    viewports: &RoutedViewports,
+    frames: usize,
+) -> String {
+    let palette = application.commands_state.palette.inspection();
+    let windows = application
+        .shell_state
+        .auxiliary_windows
+        .windows()
+        .iter()
+        .map(|window| {
+            (
+                window.viewport,
+                context.input_for(window.viewport, |input| input.raw.focused),
+                application
+                    .shell_state
+                    .auxiliary_windows
+                    .focused_editor(window.viewport),
+                viewports
+                    .outputs
+                    .get(&window.viewport)
+                    .map(|output| text_shapes(output).len()),
+            )
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "frames={frames}; palette_open={}; palette_input_focus={}; palette_rows={}; overlay_viewport={:?}; main_focused={}; unsent_events={:?}; windows(viewport, focused, focused_editor, painted_texts)={windows:?}; pending_dirty={}; pending_replies={:?}; toasts={}; tasks={}",
+        application.commands_state.palette.is_open(),
+        palette.has_input_focus,
+        palette.rows.len(),
+        application.shell_state.overlay_viewport,
+        context.input(|input| input.raw.focused),
+        viewports
+            .events
+            .iter()
+            .map(|(viewport, events)| (*viewport, events.len()))
+            .collect::<Vec<_>>(),
+        application.editor_state.pending_dirty.len(),
+        application
+            .bridge
+            .as_ref()
+            .map(crate::host::HostBridge::pending_replies),
+        application.toasts.inspection().len(),
+        application.services.tasks.tracked_count(),
+    )
 }
 
 #[test]

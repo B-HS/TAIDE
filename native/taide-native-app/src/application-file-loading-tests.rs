@@ -14,30 +14,39 @@ const RESTORE_PAUSE_DEADLINE: std::time::Duration = std::time::Duration::from_se
 
 struct RescanPause {
     forward: Arc<dyn EventSink>,
-    entered: std::sync::mpsc::Sender<()>,
+    state: AppState,
+    entered: std::sync::mpsc::Sender<bool>,
     release: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    announced: Arc<AtomicBool>,
 }
 
 impl EventSink for RescanPause {
     fn publish(&self, event: AppEvent) {
-        if matches!(event, AppEvent::FsRescanRequired { .. })
-            && let Some(release) = self.release.lock().unwrap().take()
-        {
-            let _ = self.entered.send(());
+        let is_rescan = matches!(event, AppEvent::FsRescanRequired { .. });
+        if is_rescan && let Some(release) = self.release.lock().unwrap().take() {
+            let is_lock_free =
+                futures_util::FutureExt::now_or_never(self.state.begin_mutation()).is_some();
+            let _ = self.entered.send(is_lock_free);
             let _ = release.recv_timeout(RESTORE_PAUSE_DEADLINE);
         }
         self.forward.publish(event);
+        if is_rescan {
+            self.announced.store(true, Ordering::SeqCst);
+        }
     }
 }
 
-fn restore_with_paused_rescan(
-    application: &NativeApplication,
-) -> (
-    tokio::task::JoinHandle<AppResult<()>>,
-    std::sync::mpsc::Sender<()>,
-) {
+struct PausedRestore {
+    restore: tokio::task::JoinHandle<AppResult<()>>,
+    release: std::sync::mpsc::Sender<()>,
+    is_lock_free_at_rescan: bool,
+    announced: Arc<AtomicBool>,
+}
+
+fn restore_with_paused_rescan(application: &NativeApplication) -> PausedRestore {
     let (entered, paused) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel();
+    let announced = Arc::new(AtomicBool::new(false));
     let services = &application.services;
     let restoring = Arc::new(AppServices::new(
         services.state.clone(),
@@ -48,8 +57,10 @@ fn restore_with_paused_rescan(
         services.ide_save_file.clone(),
         Arc::new(RescanPause {
             forward: services.events.clone(),
+            state: services.state.clone(),
             entered,
             release: std::sync::Mutex::new(Some(released)),
+            announced: announced.clone(),
         }),
     ));
     let restore = application.runtime.spawn(async move {
@@ -60,10 +71,34 @@ fn restore_with_paused_rescan(
         .restore_watchers()
         .await
     });
-    paused
+    let is_lock_free_at_rescan = paused
         .recv_timeout(RESTORE_PAUSE_DEADLINE)
         .expect("the slowed watcher restore reached its rescan");
-    (restore, release)
+    PausedRestore {
+        restore,
+        release,
+        is_lock_free_at_rescan,
+        announced,
+    }
+}
+
+fn is_rescan_announced_before_settle_lock(
+    application: &NativeApplication,
+    paused: &PausedRestore,
+) -> bool {
+    let mut settle_lock = Box::pin(application.services.state.begin_mutation());
+    if futures_util::FutureExt::now_or_never(&mut settle_lock).is_some() {
+        paused.release.send(()).unwrap();
+        return false;
+    }
+    paused.release.send(()).unwrap();
+    let guard = application
+        .runtime
+        .block_on(async { tokio::time::timeout(RESTORE_PAUSE_DEADLINE, &mut settle_lock).await })
+        .expect("the lock requested while the restore paused was granted");
+    let is_announced = paused.announced.load(Ordering::SeqCst);
+    drop(guard);
+    is_announced
 }
 
 #[test]
@@ -322,22 +357,33 @@ fn 실제_느린_감시자_복원은_재검사를_알린_뒤에만_잠금을_놓
     let application = fixture.application.as_mut().unwrap();
     let context = &fixture.context;
     quiesce_file_observations(application, context, &fixture.project);
-    let (restore, release) = restore_with_paused_rescan(application);
+    let paused = restore_with_paused_rescan(application);
     let is_watcher_restored = application
         .services
         .state
         .watchers
         .read()
         .contains_key(&fixture.project);
-    let can_settle_before_rescan =
-        futures_util::FutureExt::now_or_never(application.services.state.begin_mutation())
-            .is_some();
-    release.send(()).unwrap();
-    application.runtime.block_on(restore).unwrap().unwrap();
+    let is_announced_at_pause = paused.announced.load(Ordering::SeqCst);
+    let is_announced_before_settle_lock =
+        is_rescan_announced_before_settle_lock(application, &paused);
+    application
+        .runtime
+        .block_on(paused.restore)
+        .unwrap()
+        .unwrap();
     assert!(is_watcher_restored);
     assert!(
-        !can_settle_before_rescan,
+        !is_announced_at_pause,
+        "the paused restore must not have announced its rescan yet"
+    );
+    assert!(
+        !paused.is_lock_free_at_rescan,
         "the watcher restore released the mutation lock before publishing its rescan, so settle_startup_observations could finish before that rescan's file observation"
+    );
+    assert!(
+        is_announced_before_settle_lock,
+        "a mutation lock requested while the restore paused at its rescan was granted before the rescan was announced, so settle_startup_observations could finish before that rescan's file observation"
     );
     settle_startup_observations(application, context, &fixture.project);
     wait(
