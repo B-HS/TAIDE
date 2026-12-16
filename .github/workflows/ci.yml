@@ -111,6 +111,13 @@ jobs:
                   # shares the entry cache-warm.yml warms on main; PR-scoped saves are discarded anyway
                   save-if: ${{ github.event_name == 'push' }}
 
+            # cargo decides whether a crate of this repository is fresh by file modification time,
+            # and a restored artifact can look newer than the checked out sources. Touching every
+            # tracked file after the restore makes each local crate rebuild; registry dependencies
+            # stay cached. docs/bug/2026-12-16-ci-target-cache-stale-local-crates.md
+            - name: Mark local sources newer than restored artifacts
+              run: git ls-files -z | xargs -0 touch
+
             - name: Rust format check
               run: cargo fmt --all --check
 
@@ -171,6 +178,9 @@ jobs:
                   shared-key: native-${{ matrix.group }}
                   cache-on-failure: true
                   save-if: ${{ github.event_name == 'push' }}
+
+            - name: Mark local sources newer than restored artifacts
+              run: git ls-files -z | xargs -0 touch
 
             - name: Native merge gate
               run: bash docs/utils/2026-11-03-native-merge-gate.sh "$RUNNER_TEMP/native-gate"

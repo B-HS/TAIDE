@@ -41,7 +41,8 @@ run 49799055865(`e86dbb55`)의 `native` job, 게이트 단계 35분 31초. 단�
 | 문서로 치지 않는 것 | `docs/quality-assurance/assets/*.json`(native 검사가 `include_str!` 로 읽는 원본 대조 자료 2개가 있음), `docs/utils/` 의 script(게이트 script 포함), 저장소 루트의 md |
 | B. 병렬 4묶음 | 게이트 script 에 환경 변수 `TAIDE_NATIVE_GATE_GROUPS`(공백으로 구분, 기본은 네 묶음 전부)를 더했습니다. 묶음: `app`(lsp-mock, 앱 검사), `app-extra`(lsp-mock, 앱 inspection, 앱 clippy 2종, 앱 fmt), `ui`(UI 검사·clippy·fmt), `crates`(editor·syntax·terminal·retained·공용 검사, clippy 4종, fmt 3종). 네 묶음을 합치면 기존 21단계 전부이고 명령은 한 글자도 바뀌지 않았습니다. 모르는 묶음 이름과 빈 선택은 종료 코드 2 로 거절합니다(이름을 잘못 적어 아무것도 돌지 않고 통과하는 일을 막음) |
 | 로컬 게이트 | 변수를 주지 않으면 지금까지와 같은 순서로 21단계 전부를 돕니다 |
-| C. 캐시 | `Swatinem/rust-cache` 의 target 캐시를 켜고 묶음마다 키를 나눴습니다(`native-<묶음>`). 이 action 은 registry 의존성의 산출물만 남기고 저장하므로, 저장소 안의 crate 와 vendored fork 는 매번 다시 컴파일됩니다 |
+| C. 캐시 | `Swatinem/rust-cache` 의 target 캐시를 켜고 묶음마다 키를 나눴습니다(`native-<묶음>`). 캐시 복원 바로 뒤에 추적 파일 전부의 수정 시각을 새로 고쳐(`git ls-files -z \| xargs -0 touch`) 저장소 안의 crate 와 vendored fork 는 매번 다시 컴파일되고, registry 의존성만 캐시에서 옵니다 |
+| C 의 정정(23:58) | 처음에는 위 touch 단계가 없었습니다. 이 action 이 저장소 안 crate 의 산출물을 남기지 않는다고 본 것이 틀렸고(workspace 밖 path 의존성은 남김), cargo 는 수정 시각으로 최신 여부를 판단하므로 바뀐 코드가 다시 빌드되지 않을 수 있었습니다. 캐시를 켠 지 55분 뒤, 캐시를 복원해 돈 실행 하나(49820915145)의 소요 시간이 이상해 찾았습니다. 그 실행을 근거로 한 판정은 없습니다. `docs/bug/2026-12-16-ci-target-cache-stale-local-crates.md` |
 | 실패 로그 | artifact 이름이 `native-gate-logs` 에서 `native-gate-logs-<묶음>` 으로 바뀝니다 |
 | 캐시 저장 | 검사가 실패한 job 도 의존성 캐시를 저장합니다(`cache-on-failure: true`). 캐시에는 registry 의존성 산출물만 들어 검사 결과와 무관합니다 |
 
@@ -60,6 +61,7 @@ run 49799055865(`e86dbb55`)의 `native` job, 게이트 단계 35분 31초. 단�
 - 로컬: `bash -n`, 모르는 묶음(`nope`)과 빈 선택 → 종료 코드 2, `TAIDE_NATIVE_GATE_GROUPS=crates` 실행 → 자기 12단계만 돌고 종료 코드 0(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-group-crates-1216.out`).
 - workflow: `actionlint` 종료 코드 0, prettier 통과. 문서 전용 판정 식은 표본 파일 목록 여섯 가지(문서만, 게이트 script 포함, docs 자산, native 코드, workflow, 루트 md)로 확인.
 - CI 실측 1회차(run 49814905849, 캐시 없음): `changes` 3초, `frontend` 1분 14초, `rust` 2분 14초, `native (crates)` 9분 35초, `native (ui)` 8분 37초, `native (app-extra)` 24분 7초, `native (app)` 20분 22초. 전체 벽시계 24분(바꾸기 전 36~43분). 캐시 크기: app-extra 728MiB, ui 376MiB, crates 124MiB, 저장소 합계 2.6GiB(한도 10GB)라 C 를 유지합니다. `app-extra` 가 가장 긴 것은 캐시가 없을 때 검사용과 clippy 용 의존성을 둘 다 처음부터 컴파일하기 때문이고, 캐시가 채워진 뒤의 수치는 `docs/PROCESS.md` 에 적습니다.
+- CI 실측 2회차(run 49820915145, `ui`·`crates`·`app-extra` 는 캐시 복원): `ui` 1분 38초, `crates` 3분 48초, `app-extra` 6분 32초, `app` 22분 12초(캐시 없음), `rust` 5분 46초. 이 수치는 저장소 안 crate 를 다시 빌드하지 않은 상태의 것이라 쓰지 않습니다(위 정정). touch 단계를 넣은 뒤의 수치가 기준입니다.
 
 ## 영향
 
