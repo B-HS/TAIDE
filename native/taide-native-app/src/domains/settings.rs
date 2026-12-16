@@ -1826,15 +1826,10 @@ impl AppSurfaces<'_> {
         crate::domains::editor::PaintStage::paint(&mut self.area_stage(), ui, rect, |ui| {
             ui.painter().rect_filled(rect, 0.0, background);
             if failed {
-                ui.allocate_ui_with_layout(
-                    rect.size(),
-                    egui::Layout::centered_and_justified(egui::Direction::TopDown),
-                    |ui| {
-                        ui.colored_label(
-                            error,
-                            presentation::message(locale, "editor.openFailed", &[]),
-                        );
-                    },
+                crate::file_loading::show_failed(
+                    ui,
+                    presentation::message(locale, "editor.openFailed", &[]),
+                    error,
                 );
             } else {
                 ui.allocate_rect(rect, egui::Sense::hover());

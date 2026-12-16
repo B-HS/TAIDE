@@ -30,7 +30,7 @@ fn png(size: [u32; 2]) -> Vec<u8> {
     bytes
 }
 
-fn file_tab(path: &std::path::Path) -> Tab {
+pub(super) fn file_tab(path: &std::path::Path) -> Tab {
     Tab {
         id: TabId::new(),
         kind: TabKind::File {
@@ -44,7 +44,7 @@ fn file_tab(path: &std::path::Path) -> Tab {
     }
 }
 
-fn leaf(tabs: Vec<Tab>) -> PaneNode {
+pub(super) fn leaf(tabs: Vec<Tab>) -> PaneNode {
     PaneNode::Leaf {
         id: PaneId::new(),
         active: tabs.first().map(|tab| tab.id.clone()),
@@ -86,7 +86,7 @@ fn texture_meshes(output: &egui::FullOutput, texture: egui::TextureId) -> usize 
         .count()
 }
 
-fn open(
+pub(super) fn open(
     name: &str,
     layout: impl FnOnce(&std::path::Path) -> PaneNode,
 ) -> (Fixture, egui::Context, ProjectId) {
@@ -134,7 +134,7 @@ fn open(
     (fixture, context, project)
 }
 
-fn wait(
+pub(super) fn wait(
     application: &mut NativeApplication,
     context: &egui::Context,
     phase: &str,

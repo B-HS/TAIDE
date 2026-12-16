@@ -4955,3 +4955,250 @@ fn 테마_고르기_행은_원본_border_px_3_gap_2처럼_선택_칸과_이름�
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const ORIGINAL_SM_TRIGGER_HEIGHT: f32 = 32.0;
+const ORIGINAL_SM_TRIGGER_INSET_X: f32 = 11.0;
+const ORIGINAL_TRIGGER_CHEVRON_SIZE: f32 = 16.0;
+const SETTINGS_MIN_TRIGGERS: usize = 4;
+
+fn path_center_in(drawing: &egui::FullOutput, area: Rect) -> Option<egui::Pos2> {
+    flat_shapes(drawing)
+        .into_iter()
+        .find_map(|shape| match shape {
+            egui::Shape::Path(path) if !path.points.is_empty() => {
+                let center = Rect::from_points(&path.points).center();
+                area.contains(center).then_some(center)
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn 설정의_combobox_트리거는_원본_button_outline_sm_justify_between처럼_글자를_테두리_안_11px에서_시작하고_16px_chevron을_오른쪽_11px_안쪽_세로_가운데에_둔다()
+ {
+    let mut scene = button_sweep_scene();
+    scene.frame(Vec::new());
+    let (_, drawing) = scene.frame(Vec::new());
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, scene.screen);
+    let triggers =
+        crate::button_audit::controls(&drawing, screen, &[egui::accesskit::Role::ComboBox]);
+    let measured = triggers
+        .iter()
+        .filter(|trigger| trigger.block().is_some())
+        .count();
+    let mut failures = crate::button_audit::findings(&triggers, |_| false);
+    if measured < SETTINGS_MIN_TRIGGERS {
+        failures.push(format!("{measured} triggers measured: {triggers:#?}"));
+    }
+    for trigger in &triggers {
+        let label = &trigger.label;
+        let rect = trigger.rect;
+        let mut measures = vec![("height", rect.height(), ORIGINAL_SM_TRIGGER_HEIGHT)];
+        match trigger.block() {
+            Some(text) => {
+                measures.push((
+                    "text left",
+                    text.left(),
+                    rect.left() + ORIGINAL_SM_TRIGGER_INSET_X,
+                ));
+            }
+            None => failures.push(format!("{label}: no text in {rect:?}")),
+        }
+        match path_center_in(&drawing, rect) {
+            Some(chevron) => measures.extend([
+                (
+                    "chevron center x",
+                    chevron.x,
+                    rect.right()
+                        - ORIGINAL_SM_TRIGGER_INSET_X
+                        - ORIGINAL_TRIGGER_CHEVRON_SIZE / 2.0,
+                ),
+                ("chevron center y", chevron.y, rect.center().y),
+            ]),
+            None => failures.push(format!("{label}: no chevron in {rect:?}")),
+        }
+        failures.extend(
+            measures
+                .into_iter()
+                .filter(|(_, actual, expected)| {
+                    (actual - expected).abs() > crate::button_audit::TOLERANCE
+                })
+                .map(|(what, actual, expected)| {
+                    format!("{label}: {what} {actual} instead of {expected} in {rect:?}")
+                }),
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const VSIX_DIALOG_MIN_MEASURED: usize = 3;
+
+#[test]
+fn vsix_대화상자_본문의_버튼은_원본처럼_내용이_상자_가운데이고_후보_행_체크박스는_items_center로_두_줄_글과_세로_가운데가_같다()
+ {
+    let mut scene = Scene::new();
+    scene.context.enable_accesskit();
+    open_vsix(
+        &mut scene,
+        vec![
+            candidate(0, "Night", "fixture-night", false, VSIX_WARNINGS, None),
+            candidate(1, "Day", "fixture-day", true, 0, None),
+            candidate(
+                2,
+                "Broken",
+                "fixture-broken",
+                false,
+                0,
+                Some(VsixThemeImportFailure::Contrast),
+            ),
+        ],
+        &["fixture-day"],
+    );
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let save = traces(&output, "common.save")[0].rect;
+    let dialog = flat_shapes(&drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(frame)
+                if frame.fill == scene.appearance.tokens.modal_background
+                    && frame.rect.contains_rect(save) =>
+            {
+                Some(frame.rect)
+            }
+            _ => None,
+        })
+        .max_by(|a, b| a.area().total_cmp(&b.area()))
+        .expect("the vsix dialog surface");
+    let buttons = crate::button_audit::buttons(&drawing, dialog);
+    let measured = buttons
+        .iter()
+        .filter(|button| button.block().is_some())
+        .count();
+    let mut failures = crate::button_audit::findings(&buttons, |_| true);
+    if measured < VSIX_DIALOG_MIN_MEASURED {
+        failures.push(format!("{measured} buttons measured: {buttons:#?}"));
+    }
+    let checkboxes =
+        crate::button_audit::controls(&drawing, dialog, &[egui::accesskit::Role::CheckBox]);
+    if checkboxes.len() != VSIX_CANDIDATE_ROWS {
+        failures.push(format!("candidate checkboxes {checkboxes:#?}"));
+    }
+    let failed_border = scene.appearance.border.gamma_multiply(FAILED_ROW_OPACITY);
+    let rows = flat_shapes(&drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(frame)
+                if frame.stroke.width == ORIGINAL_BORDER_WIDTH
+                    && (frame.stroke.color == scene.appearance.border
+                        || frame.stroke.color == failed_border) =>
+            {
+                Some(frame.rect)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let failure = message(
+        &scene.locale,
+        failure_key(VsixThemeImportFailure::Contrast),
+        &[],
+    );
+    match text_with_format(&drawing, &failure).map(|(text, _)| text) {
+        Some(text) => match rows
+            .iter()
+            .filter(|row| row.contains_rect(text))
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+        {
+            Some(row)
+                if (text.center().y - row.center().y).abs() <= crate::button_audit::TOLERANCE => {}
+            row => failures.push(format!(
+                "failure reason {text:?} is off the items-center row center {row:?}"
+            )),
+        },
+        None => failures.push(format!("failure reason {failure:?} is not painted")),
+    }
+    for checkbox in &checkboxes {
+        let Some(row) = rows
+            .iter()
+            .filter(|row| row.contains_rect(checkbox.rect))
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+        else {
+            failures.push(format!("checkbox {:?} has no bordered row", checkbox.rect));
+            continue;
+        };
+        let text = crate::button_audit::content(&drawing, *row)
+            .into_iter()
+            .map(|content| content.rect)
+            .reduce(|block, rect| block.union(rect));
+        for (what, center) in [
+            ("checkbox", Some(checkbox.rect.center().y)),
+            ("text block", text.map(|text| text.center().y)),
+        ] {
+            if center.is_none_or(|center| {
+                (center - row.center().y).abs() > crate::button_audit::TOLERANCE
+            }) {
+                failures.push(format!(
+                    "row {row:?}: {what} center {center:?} is off the items-center row center (checkbox {:?}, text {text:?})",
+                    checkbox.rect
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const VSIX_CANDIDATE_ROWS: usize = 3;
+const SYNC_GIST_ID: &str = "gist-fixture";
+
+#[test]
+fn sync_세부_행의_이름과_값은_원본_text_xs처럼_둘_다_16px_줄에_놓이고_세로_가운데가_같다() {
+    let mut scene = Scene::new();
+    scene.settings.sync_gist_id = Some(SYNC_GIST_ID.into());
+    scene.statuses(Some(synced(None, Some(SYNCED_AT))));
+    let (_, drawing) = scene.frame(Vec::new());
+    let shapes = flat_shapes(&drawing);
+    let line = |text: &str| {
+        shapes.iter().find_map(|shape| match shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => Some((
+                shape.galley.rect.translate(shape.pos.to_vec2()),
+                shape.galley.job.sections[0].format.font_id.size,
+                shape.galley.rows.len(),
+            )),
+            _ => None,
+        })
+    };
+    let mut failures = Vec::new();
+    for (label_key, value) in [
+        ("settings.syncGistIdLabel", SYNC_GIST_ID.to_owned()),
+        (
+            "settings.syncLastSyncedLabel",
+            formatted_time(SYNCED_AT).unwrap(),
+        ),
+    ] {
+        let label = scene.text(label_key);
+        match (line(&label), line(&value)) {
+            (Some(label_line), Some(value_line)) => {
+                for (what, (rect, size, rows)) in [(&label, label_line), (&value, value_line)] {
+                    if size != ORIGINAL_TEXT_XS_SIZE
+                        || (rect.height() - ORIGINAL_TEXT_XS_LINE_HEIGHT * rows as f32).abs()
+                            > crate::button_audit::TOLERANCE
+                    {
+                        failures.push(format!(
+                            "{what}: text-xs is 12px on a 16px line, got {size}px in {rect:?} over {rows} rows"
+                        ));
+                    }
+                }
+                if (label_line.0.center().y - value_line.0.center().y).abs()
+                    > crate::button_audit::TOLERANCE
+                {
+                    failures.push(format!(
+                        "{label_key}: items-center puts {:?} and {:?} on one center line",
+                        label_line.0, value_line.0
+                    ));
+                }
+            }
+            pieces => failures.push(format!("{label_key}: missing {pieces:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

@@ -15,6 +15,7 @@ const PADDING_X: f32 = 8.0;
 const PADDING_Y: f32 = 4.0;
 const HEADER_PADDING_X: i8 = 8;
 const HEADER_PADDING_Y: i8 = 4;
+const HEADER_BORDER: i8 = 1;
 const NOTICE_PADDING_X: i8 = 12;
 const GAP: f32 = 4.0;
 const BORDER: f32 = 1.0;
@@ -146,13 +147,22 @@ pub fn show(
         let selected = cache.selected(tab).unwrap_or_default();
         egui::Frame::NONE
             .fill(appearance.header)
-            .inner_margin(egui::Margin::symmetric(HEADER_PADDING_X, HEADER_PADDING_Y))
+            .inner_margin(egui::Margin {
+                bottom: HEADER_BORDER,
+                ..egui::Margin::ZERO
+            })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.x = GAP;
-                egui::ScrollArea::horizontal()
-                    .id_salt(("native-spreadsheet-sheet-scroll", tab))
-                    .show(ui, |ui| {
+                taide_native_ui::ui_scroll::show_default(
+                    ui,
+                    ("native-spreadsheet-sheet-scroll", tab),
+                    taide_native_ui::ui_scroll::Orientation::Horizontal,
+                    egui::ScrollArea::horizontal().content_margin(egui::Margin::symmetric(
+                        HEADER_PADDING_X,
+                        HEADER_PADDING_Y,
+                    )),
+                    |ui| {
                         ui.horizontal(|ui| {
                             for (index, sheet) in workbook.sheets.iter().enumerate() {
                                 let is_selected = index == selected;
@@ -225,7 +235,8 @@ pub fn show(
                                 node.set_role(egui::accesskit::Role::TabList)
                             });
                         });
-                    });
+                    },
+                );
             });
         ui.painter().hline(
             ui.min_rect().x_range(),

@@ -2855,3 +2855,72 @@ fn problems_빈_목록_안내는_원본_problems_panel처럼_아이콘과_글을
 const EMPTY_GAP: f32 = 8.0;
 const EMPTY_LINE_HEIGHT: f32 = 16.0;
 const EMPTY_TOLERANCE: f32 = 0.5;
+const HEADER_MIN_BUTTONS: usize = 5;
+const ORIGINAL_HEADER_PADDING_Y: f32 = 6.0;
+const ORIGINAL_HEADER_CONTENT_HEIGHT: f32 = 20.0;
+
+#[test]
+fn problems_머리의_심각도_필터와_닫기_버튼은_원본_items_center처럼_내용이_상자_가운데이고_머리_내용은_구분선_위_머리_세로_가운데다()
+ {
+    let (appearance, locale) = batch_appearance_locale();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let screen = vec2(WIDTH, 420.0);
+    let slot = ShellSlotId::new();
+    let mut views = Views::new("en-US").unwrap();
+    views.toggle(&slot);
+    let mut output = egui::FullOutput::default();
+    for _ in 0..2 {
+        output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, screen)),
+                ..Default::default()
+            },
+            |ui| {
+                show_panel(
+                    &mut views,
+                    ui,
+                    &slot,
+                    &Store::default(),
+                    &locale,
+                    &appearance,
+                )
+                .unwrap();
+            },
+        );
+        output.textures_delta.clear();
+    }
+    let header = Rect::from_min_max(
+        egui::Pos2::ZERO,
+        egui::pos2(
+            screen.x,
+            ORIGINAL_HEADER_PADDING_Y * 2.0 + ORIGINAL_HEADER_CONTENT_HEIGHT,
+        ),
+    );
+    let line = ORIGINAL_HEADER_PADDING_Y + ORIGINAL_HEADER_CONTENT_HEIGHT / 2.0;
+    let buttons = taide_native_ui::button_audit::buttons(&output, header);
+    let mut failures = taide_native_ui::button_audit::findings(&buttons, |_| true)
+        .into_iter()
+        .filter(|finding| !finding.contains(": icon "))
+        .collect::<Vec<_>>();
+    if buttons.len() < HEADER_MIN_BUTTONS {
+        failures.push(format!("header buttons {buttons:#?}"));
+    }
+    for button in &buttons {
+        if (button.rect.center().y - line).abs() > EMPTY_TOLERANCE {
+            failures.push(format!(
+                "button {} {:?} is off the header line {line}",
+                button.label, button.rect
+            ));
+        }
+    }
+    for content in taide_native_ui::button_audit::content(&output, header) {
+        if (content.rect.center().y - line).abs() > EMPTY_TOLERANCE {
+            failures.push(format!(
+                "{:?} {:?} is off the header line {line}",
+                content.kind, content.rect
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

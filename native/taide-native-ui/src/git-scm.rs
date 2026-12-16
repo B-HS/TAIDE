@@ -44,6 +44,7 @@ const ACTION_RADIUS: u8 = 2;
 const DIRECTORY_OPACITY: f32 = 0.7;
 const EMPTY_PADDING_Y: f32 = 6.0;
 const NOTICE_TEXT_SIZE: f32 = 14.0;
+const NOTICE_LINE_HEIGHT: f32 = 20.0;
 const NOTICE_GAP: f32 = 12.0;
 const NOTICE_PADDING: f32 = 16.0;
 const BUTTON_HEIGHT: f32 = 32.0;
@@ -70,9 +71,9 @@ const COMMIT_PADDING_Y: f32 = 6.0;
 const COMMIT_GAP: f32 = 6.0;
 const COMMIT_ROWS: usize = 3;
 const COMMIT_LINE_HEIGHT: f32 = 16.0;
-const COMMIT_INPUT_PADDING_LEFT: f32 = 8.0;
-const COMMIT_INPUT_PADDING_RIGHT: f32 = 28.0;
-const COMMIT_INPUT_PADDING_Y: f32 = 6.0;
+const COMMIT_INPUT_PADDING_LEFT: i8 = 8;
+const COMMIT_INPUT_PADDING_RIGHT: i8 = 28;
+const COMMIT_INPUT_PADDING_Y: i8 = 6;
 const INPUT_RADIUS: u8 = 4;
 const AI_BUTTON_INSET: f32 = 6.0;
 const REASON_TEXT_SIZE: f32 = 11.0;
@@ -734,8 +735,8 @@ fn commit_box(
             width,
         )
     });
-    let input_height =
-        COMMIT_ROWS as f32 * COMMIT_LINE_HEIGHT + 2.0 * (COMMIT_INPUT_PADDING_Y + BORDER_WIDTH);
+    let input_height = COMMIT_ROWS as f32 * COMMIT_LINE_HEIGHT
+        + 2.0 * (f32::from(COMMIT_INPUT_PADDING_Y) + BORDER_WIDTH);
     let reason_height = reason
         .as_ref()
         .map_or(0.0, |galley| galley.size().y + COMMIT_GAP);
@@ -795,23 +796,24 @@ fn commit_box(
         ),
         egui::StrokeKind::Inside,
     );
-    let text_rect = Rect::from_min_max(
-        pos2(
-            input.left() + BORDER_WIDTH + COMMIT_INPUT_PADDING_LEFT,
-            input.top() + BORDER_WIDTH + COMMIT_INPUT_PADDING_Y,
-        ),
-        pos2(
-            input.right() - BORDER_WIDTH - COMMIT_INPUT_PADDING_RIGHT,
-            input.bottom() - BORDER_WIDTH - COMMIT_INPUT_PADDING_Y,
-        ),
-    );
+    let padding_box = input.shrink(BORDER_WIDTH);
     let mut message = view.commit.message.to_owned();
-    let mut field = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
-    let edited = egui::ScrollArea::vertical()
-        .id_salt(input_id.with("scroll"))
-        .auto_shrink([false, false])
-        .max_height(text_rect.height())
-        .show(&mut field, |ui| {
+    let mut field = ui.new_child(egui::UiBuilder::new().max_rect(padding_box));
+    let edited = crate::ui_scroll::show_default(
+        &mut field,
+        input_id.with("scroll"),
+        crate::ui_scroll::Orientation::Vertical,
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .min_scrolled_height(padding_box.height())
+            .max_height(padding_box.height())
+            .content_margin(egui::Margin {
+                left: COMMIT_INPUT_PADDING_LEFT,
+                right: COMMIT_INPUT_PADDING_RIGHT,
+                top: COMMIT_INPUT_PADDING_Y,
+                bottom: COMMIT_INPUT_PADDING_Y,
+            }),
+        |ui| {
             ui.add(
                 egui::TextEdit::multiline(&mut message)
                     .id(input_id)
@@ -826,8 +828,9 @@ fn commit_box(
                             .color(appearance.muted),
                     ),
             )
-        })
-        .inner;
+        },
+    )
+    .inner;
     if edited.changed() {
         intents.push(ShellIntent::Git(Intent::SetCommitMessage {
             project: view.project.clone(),
@@ -926,14 +929,14 @@ fn not_a_repository(ui: &mut Ui, view: &View<'_>, intents: &mut Vec<ShellIntent>
     let appearance = view.appearance;
     let rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(rect, 0.0, appearance.panel);
-    let mut job = egui::text::LayoutJob::simple(
-        view.text("git.notARepository"),
-        FontId::proportional(NOTICE_TEXT_SIZE),
-        appearance.muted,
+    let message = crate::centered_stack::galley(
+        ui,
+        egui::RichText::new(view.text("git.notARepository"))
+            .size(NOTICE_TEXT_SIZE)
+            .line_height(Some(NOTICE_LINE_HEIGHT))
+            .color(appearance.muted),
         (rect.width() - 2.0 * NOTICE_PADDING).max(0.0),
     );
-    job.halign = egui::Align::Center;
-    let message = ui.painter().layout_job(job);
     let message_height = message.size().y;
     let top = rect.center().y - (message_height + NOTICE_GAP + BUTTON_HEIGHT) / 2.0;
     ui.painter()
@@ -2139,3 +2142,7 @@ fn paint_path(
         directory_color,
     );
 }
+
+#[cfg(all(test, feature = "native-host"))]
+#[path = "git-scm-tests.rs"]
+mod tests;

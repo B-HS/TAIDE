@@ -1,6 +1,7 @@
 use std::any::Any;
 use std::backtrace::Backtrace;
 use std::cell::Cell;
+use std::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, PanicHookInfo};
 use std::sync::{Arc, Once};
 
@@ -29,6 +30,19 @@ const STACK_MAX_HEIGHT: f32 = 128.0;
 const RETRY_FONT_SIZE: f32 = 12.0;
 const RETRY_HEIGHT: f32 = 24.0;
 const RETRY_PADDING_X: f32 = 8.0;
+const FALLBACK_PADDING: f32 = 16.0;
+const CJK_BREAKABLE: [RangeInclusive<char>; 10] = [
+    '\u{4E00}'..='\u{9FFF}',
+    '\u{3400}'..='\u{4DBF}',
+    '\u{2B740}'..='\u{2B81F}',
+    '\u{3040}'..='\u{309F}',
+    '\u{30A0}'..='\u{30FF}',
+    '\u{AC00}'..='\u{D7A3}',
+    '\u{1100}'..='\u{11FF}',
+    '\u{3130}'..='\u{318F}',
+    '\u{A960}'..='\u{A97F}',
+    '\u{D7B0}'..='\u{D7FF}',
+];
 #[cfg(any(test, feature = "inspection"))]
 const INJECTION_KEY: &str = "native-error-boundary-injection";
 #[cfg(any(test, feature = "inspection"))]
@@ -346,6 +360,22 @@ fn layout(
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
+fn line_box(ui: &Ui, text: &str, font_id: &FontId, width: f32) -> f32 {
+    text.split_whitespace()
+        .filter(|word| {
+            !word
+                .chars()
+                .any(|chr| CJK_BREAKABLE.iter().any(|range| range.contains(&chr)))
+        })
+        .map(|word| {
+            ui.painter()
+                .layout_no_wrap(word.to_owned(), font_id.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+        .fold((width - FALLBACK_PADDING * 2.0).max(0.0), f32::max)
+}
+
 fn stack_box_size(content: Vec2, max: Vec2) -> Vec2 {
     let bar = crate::ui_scroll::DEFAULT_BAR_SIZE;
     let is_wide = content.x > max.x;
@@ -399,32 +429,30 @@ fn fallback(
                 alert.request_focus();
                 failure.is_focus_pending = ui.ctx().will_discard();
             }
-            let wrap_width = if region.is_row() {
-                f32::INFINITY
-            } else {
-                rect.width()
+            let wrap_width = |text: &str, font_id: &FontId| {
+                if region.is_row() {
+                    f32::INFINITY
+                } else {
+                    line_box(ui, text, font_id, rect.width())
+                }
             };
+            let label_font = FontId::proportional(LABEL_FONT_SIZE);
+            let label_width = wrap_width(&name, &label_font);
             let label = layout(
                 ui,
                 name,
-                format(
-                    FontId::proportional(LABEL_FONT_SIZE),
-                    LABEL_LINE_HEIGHT,
-                    colors.foreground,
-                ),
+                format(label_font, LABEL_LINE_HEIGHT, colors.foreground),
                 Align::Center,
-                wrap_width,
+                label_width,
             );
+            let description_font = FontId::proportional(DESCRIPTION_FONT_SIZE);
+            let description_width = wrap_width(&explanation, &description_font);
             let description = layout(
                 ui,
                 explanation,
-                format(
-                    FontId::proportional(DESCRIPTION_FONT_SIZE),
-                    DESCRIPTION_LINE_HEIGHT,
-                    colors.muted,
-                ),
+                format(description_font, DESCRIPTION_LINE_HEIGHT, colors.muted),
                 Align::Center,
-                wrap_width,
+                description_width,
             );
             let stack = failure
                 .stack

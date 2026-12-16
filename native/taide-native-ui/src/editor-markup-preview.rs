@@ -1091,12 +1091,15 @@ fn flow_blocks_with_prefix(
                 egui::Frame::new()
                     .fill(colors.code_background)
                     .corner_radius(CORNER_RADIUS)
-                    .inner_margin(CODE_PADDING)
                     .show(ui, |ui| {
-                        egui::ScrollArea::horizontal()
-                            .id_salt("code-scroll")
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| {
+                        crate::ui_scroll::show_default(
+                            ui,
+                            "code-scroll",
+                            crate::ui_scroll::Orientation::Horizontal,
+                            egui::ScrollArea::horizontal()
+                                .auto_shrink([false, true])
+                                .content_margin(CODE_PADDING),
+                            |ui| {
                                 if text.is_empty() {
                                     return;
                                 }
@@ -1118,7 +1121,8 @@ fn flow_blocks_with_prefix(
                                     .halign(ui.layout().horizontal_align())
                                     .extend(),
                                 );
-                            });
+                            },
+                        );
                     });
             }
             Block::Table {

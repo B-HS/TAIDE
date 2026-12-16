@@ -6,8 +6,8 @@ use crate::settings_resources::Resources;
 
 const TEXT_WIDTH: f32 = 224.0;
 pub(crate) const OPTION_WIDTH: f32 = 128.0;
-const COMBO_INSET_X: f32 = 11.0;
-const COMBO_ICON_GAP: f32 = 6.0;
+pub(crate) const COMBO_INSET_X: f32 = 11.0;
+pub(crate) const COMBO_ICON_GAP: f32 = 6.0;
 pub(crate) const INPUT_PADDING_X: i8 = 8;
 pub(crate) const INPUT_PADDING_Y: i8 = 4;
 const LIST_PADDING: i8 = 4;

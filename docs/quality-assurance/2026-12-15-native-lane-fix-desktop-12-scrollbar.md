@@ -108,6 +108,8 @@ partial 인 이유: 메인이 확인한 여섯 곳(native 대응 다섯 곳)은 
 | `breadcrumbs-bar.tsx` 183 `h-8 overflow-x-auto border-b px-2` | 앱 `breadcrumbs.rs` 261 | 원본은 높이 32 안에서 막대가 10 을 차지하고 항목이 남은 21 의 가운데로 올라갑니다. native 는 내용이 `set_height(HEIGHT)` 라 막대가 32 밖으로 나가 잘립니다. 막대를 넣으려면 배치(내용 높이)를 함께 바꿔야 합니다 |
 | `textarea` 2곳(rg 클래스 밖) | `TextEdit` | 원본 기본 `overflow: auto`. egui `TextEdit` 의 스크롤 구조가 달라 따로 판단 필요 |
 
+갱신(2026-12-16): 위 네 행은 fix-desktop-17 scrollbars 묶음이 모두 `show_default` 와 `content_margin` 으로 적용했습니다(`2026-12-16-native-lane-fix-desktop-17-scrollbars.md` 2절).
+
 ## 8. 테스트 부채
 
 | 항목 | 재현 조건 | 생략 이유 | 남은 위험 | 필요해지는 시점 |

@@ -1758,3 +1758,149 @@ fn 스니펫_편집기의_버튼은_원본_items_center_justify_center처럼_내
 
 const SWEEP_FILE: &str = "rust.json";
 const FILE_ROW_INSET_X: f32 = 13.0;
+const ORIGINAL_SCROLLBAR_SIZE: f32 = 10.0;
+const ORIGINAL_BODY_PADDING_X: f32 = 8.0;
+const ORIGINAL_BODY_PADDING_Y: f32 = 4.0;
+const ORIGINAL_BODY_ROWS: f32 = 4.0;
+const ORIGINAL_TEXT_XS_LINE: f32 = 16.0;
+const ORIGINAL_BORDER_WIDTH: f32 = 1.0;
+const OVERFLOWING_BODY_LINES: usize = 10;
+const SCROLLBAR_THUMB: egui::Color32 = egui::Color32::from_rgb(0x21, 0x43, 0x65);
+const SCROLLBAR_THUMB_HOVER: egui::Color32 = egui::Color32::from_rgb(0x87, 0x65, 0x43);
+const SCROLLBAR_TRACK: egui::Color32 = egui::Color32::from_rgb(0x13, 0x57, 0x9b);
+
+fn filled(drawing: &egui::FullOutput, fill: egui::Color32) -> Vec<Rect> {
+    drawing
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 스니펫_본문_textarea가_세로로_넘치면_원본_textarea_overflow_auto처럼_테두리_안_오른쪽에_padding_상자_높이의_10px_기본_막대를_두고_넘치지_않으면_막대가_없다()
+ {
+    let mut scene = Scene::new();
+    taide_native_ui::ui_tokens::Tokens {
+        scrollbar_thumb: SCROLLBAR_THUMB,
+        scrollbar_thumb_hover: SCROLLBAR_THUMB_HOVER,
+        scrollbar_track: SCROLLBAR_TRACK,
+        ..taide_native_ui::ui_tokens::Tokens::resolve(&scene.context)
+    }
+    .store(&scene.context);
+    let near = |actual: f32, expected: f32| {
+        (actual - expected).abs() <= taide_native_ui::button_audit::TOLERANCE
+    };
+    let lines = (0..OVERFLOWING_BODY_LINES)
+        .map(|line| format!("line {line}"))
+        .collect::<Vec<_>>()
+        .join("\\n");
+    let request = scene.enter();
+    assert!(scene.views.accept_snippet(Reply {
+        request,
+        result: Ok(Outcome::Listed(vec![file(
+            SWEEP_FILE,
+            &format!(
+                r#"{{"Fits":{{"prefix":"fits","body":"line"}},"Overflows":{{"prefix":"overflows","body":"{lines}"}}}}"#
+            )
+        )]))
+    }));
+    let (output, _) = scene.frame(Vec::new(), true);
+    scene.frame(
+        click(scene.point(&output, &format!("file:{SWEEP_FILE}"), 0)),
+        true,
+    );
+    let (output, drawing) = scene.frame(Vec::new(), true);
+    let thumbs = filled(&drawing, SCROLLBAR_THUMB);
+    let textarea_height = ORIGINAL_BODY_ROWS * ORIGINAL_TEXT_XS_LINE
+        + 2.0 * (ORIGINAL_BODY_PADDING_Y + ORIGINAL_BORDER_WIDTH);
+    let bodies = output
+        .editor_traces
+        .iter()
+        .filter(|(name, _, _)| name == "body")
+        .map(|(_, _, field)| {
+            let textarea = drawing
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.stroke.width == ORIGINAL_BORDER_WIDTH
+                            && rect.corner_radius == egui::CornerRadius::same(INPUT_RADIUS)
+                            && rect.rect.contains(field.left_top()) =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .min_by(|left, right| left.area().total_cmp(&right.area()))
+                .unwrap_or_else(|| panic!("a bordered textarea around {field:?}"));
+            (*field, textarea)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(bodies.len(), 2, "{bodies:?}");
+    let mut overflowing = None;
+    for (field, textarea) in bodies {
+        assert!(
+            near(textarea.height(), textarea_height),
+            "rows=4 text-xs py-1 border: {textarea:?}"
+        );
+        let inside = thumbs
+            .iter()
+            .filter(|thumb| textarea.intersects(**thumb))
+            .copied()
+            .collect::<Vec<_>>();
+        let padding_right = textarea.right() - ORIGINAL_BORDER_WIDTH;
+        match inside[..] {
+            [] => assert!(
+                near(field.right(), padding_right - ORIGINAL_BODY_PADDING_X),
+                "a fitting body keeps the whole content width: {field:?} {textarea:?}"
+            ),
+            [thumb] => overflowing = Some((field, textarea, thumb)),
+            _ => panic!("at most one thumb per body: {inside:?}"),
+        }
+    }
+    let Some((field, textarea, thumb)) = overflowing else {
+        panic!("one vertical scrollbar.thumb thumb in the overflowing body: {thumbs:?}");
+    };
+    let bar = Rect::from_min_max(
+        egui::pos2(
+            textarea.right() - ORIGINAL_BORDER_WIDTH - ORIGINAL_SCROLLBAR_SIZE,
+            textarea.top() + ORIGINAL_BORDER_WIDTH,
+        ),
+        textarea.right_bottom() - egui::Vec2::splat(ORIGINAL_BORDER_WIDTH),
+    );
+    assert!(
+        near(thumb.left(), bar.left())
+            && near(thumb.right(), bar.right())
+            && near(thumb.top(), bar.top()),
+        "the 10px bar sits inside the right border from the top of the padding box: {thumb:?} {bar:?}"
+    );
+    let tracks = filled(&drawing, SCROLLBAR_TRACK);
+    assert!(
+        tracks.iter().any(|track| near(track.left(), bar.left())
+            && near(track.right(), bar.right())
+            && near(track.top(), bar.top())
+            && near(track.bottom(), bar.bottom())),
+        "the scrollbar.track track spans the padding box height: {tracks:?} {bar:?}"
+    );
+    assert!(
+        near(
+            field.left(),
+            textarea.left() + ORIGINAL_BORDER_WIDTH + ORIGINAL_BODY_PADDING_X
+        ) && near(
+            field.top(),
+            textarea.top() + ORIGINAL_BORDER_WIDTH + ORIGINAL_BODY_PADDING_Y
+        ) && near(field.right(), bar.left() - ORIGINAL_BODY_PADDING_X),
+        "the body wraps in the content box left of the bar: {field:?} {bar:?}"
+    );
+    let (_, hovered) = scene.frame(vec![Event::PointerMoved(thumb.center())], true);
+    assert!(
+        filled(&hovered, SCROLLBAR_THUMB_HOVER)
+            .iter()
+            .any(|rect| near(rect.left(), thumb.left()) && near(rect.top(), thumb.top())),
+        "a hovered thumb is scrollbar.thumbHover"
+    );
+}

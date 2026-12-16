@@ -2019,3 +2019,100 @@ fn 일치_글자는_원본_mark처럼_semibold와_match_highlight_색으로_그�
         assert!(has_plain, "{}", row.key);
     }
 }
+
+const PALETTE_SWEEP_MIN_ROWS: usize = 2;
+const PALETTE_SWEEP_MIN_SHORTCUT_ROWS: usize = 1;
+
+#[test]
+fn 팔레트_항목은_원본_command_item_items_center처럼_아이콘과_한두_줄_글과_단축키를_행_세로_가운데에_둔다()
+ {
+    let mut scene = Scene::new().with_project(&["src/main.rs", "README.md"]);
+    let mut failures = Vec::new();
+    for (entry, min_shortcut_rows) in [
+        (PaletteEntry::Files, 0),
+        (PaletteEntry::Commands, PALETTE_SWEEP_MIN_SHORTCUT_ROWS),
+    ] {
+        scene.open(entry);
+        settle(&mut scene);
+        let inspection = scene.inspection();
+        let list = inspection.list.expect("the palette list viewport");
+        let rows = inspection
+            .rows
+            .iter()
+            .filter(|row| list.contains_rect(row.rect))
+            .collect::<Vec<_>>();
+        let drawing = egui::FullOutput {
+            shapes: scene.shapes.clone(),
+            ..Default::default()
+        };
+        let targets = crate::button_audit::targets(
+            &drawing,
+            rows.iter().map(|row| (row.key.clone(), row.rect)),
+        );
+        let measured = targets
+            .iter()
+            .filter(|target| target.block().is_some())
+            .count();
+        if measured < PALETTE_SWEEP_MIN_ROWS {
+            failures.push(format!(
+                "{entry:?}: {measured} of {} rows inside the list viewport {list:?} measured",
+                rows.len()
+            ));
+        }
+        let measured_shortcut_rows = targets
+            .iter()
+            .filter(|target| {
+                target.block().is_some()
+                    && rows
+                        .iter()
+                        .any(|row| row.key == target.label && row.shortcut.is_some())
+            })
+            .count();
+        if measured_shortcut_rows < min_shortcut_rows {
+            failures.push(format!(
+                "{entry:?}: {measured_shortcut_rows} rows with a shortcut measured"
+            ));
+        }
+        let two_line_rows = targets
+            .iter()
+            .filter_map(|target| {
+                let mut lines = target
+                    .of_kind(crate::button_audit::Kind::Text)
+                    .map(|text| text.rect)
+                    .collect::<Vec<_>>();
+                lines.sort_by(|a, b| a.top().total_cmp(&b.top()));
+                let [label, detail] = lines.as_slice() else {
+                    return None;
+                };
+                (detail.top() >= label.bottom() - crate::button_audit::TOLERANCE)
+                    .then(|| (target, label.union(*detail)))
+            })
+            .collect::<Vec<_>>();
+        for (target, block) in &two_line_rows {
+            for icon in target.of_kind(crate::button_audit::Kind::Icon) {
+                if (icon.rect.center().y - block.center().y).abs() > crate::button_audit::TOLERANCE
+                {
+                    failures.push(format!(
+                        "{entry:?}: {} icon {:?} is off the flex-col text block {block:?} center",
+                        target.label, icon.rect
+                    ));
+                }
+            }
+        }
+        failures.extend(
+            crate::button_audit::findings(&targets, |_| false)
+                .into_iter()
+                .filter(|finding| !finding.contains(": icon "))
+                .filter(|finding| {
+                    !finding.contains(" on one line ")
+                        || !two_line_rows
+                            .iter()
+                            .any(|(target, _)| finding.starts_with(&format!("{}: ", target.label)))
+                })
+                .map(|finding| format!("{entry:?}: {finding}")),
+        );
+        scene.press(Key::Escape);
+        settle(&mut scene);
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

@@ -135,6 +135,7 @@ const PROBLEMS_KEYBOARD_STEP: f32 = 0.05;
 const EXPLORER_KEYBOARD_STEP: f32 = 0.05;
 const PANEL_PERCENT_PRECISION: f32 = 1000.0;
 const EMPTY_EDITOR_FONT_SIZE: f32 = 14.0;
+const EMPTY_EDITOR_LINE_HEIGHT: f32 = 20.0;
 const EMPTY_EDITOR_TEXT_OPACITY: f32 = 0.4;
 const RAIL_BUTTON_RADIUS: f32 = 6.0;
 const RAIL_ACTIVE_INDICATOR_SIZE: Vec2 = vec2(2.0, 20.0);
@@ -809,7 +810,9 @@ impl NativeShell {
         let Some(tree) = snapshot.shell.tree.as_ref() else {
             child(ui, body, "select-project", |ui| {
                 ui.centered_and_justified(|ui| {
-                    ui.label(surfaces.text("app.selectProject"));
+                    ui.label(
+                        RichText::new(surfaces.text("app.selectProject")).color(self.colors.muted),
+                    );
                 });
             });
             return;
@@ -2274,6 +2277,7 @@ impl NativeShell {
                             ui.label(
                                 RichText::new(surfaces.text("editor.noFileOpen"))
                                     .size(EMPTY_EDITOR_FONT_SIZE)
+                                    .line_height(Some(EMPTY_EDITOR_LINE_HEIGHT))
                                     .color(
                                         self.colors
                                             .editor_foreground

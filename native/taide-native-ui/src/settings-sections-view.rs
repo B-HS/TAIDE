@@ -103,6 +103,7 @@ const VSIX_SECTION_GAP: f32 = 8.0;
 const VSIX_DETAIL_GAP: f32 = 6.0;
 const VSIX_WARNING_GAP: f32 = 2.0;
 const VSIX_WARNING_ICON: f32 = 12.0;
+const VSIX_ROW_CONTENT_HEIGHT: f32 = LINE_HEIGHT * 2.0;
 const FAILED_ROW_OPACITY: f32 = 0.5;
 const DUPLICATE_SEPARATOR: &str = " / ";
 const GITHUB_TOKEN_CREATE_URL: &str =
@@ -2115,48 +2116,58 @@ fn vsix_dialog(
                                         ))
                                         .show(ui, |ui| {
                                             ui.set_min_width(ui.available_width());
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = PLUGIN_INLINE_GAP;
-                                                let check = crate::ui_checkbox::show(
-                                                    ui,
-                                                    selected.contains(&candidate.key),
-                                                    candidate.failure.is_none(),
-                                                    "",
-                                                );
-                                                if check.enabled() {
-                                                    order.push(check.id);
-                                                }
-                                                if check.clicked() {
-                                                    toggled.push(candidate.key.clone());
-                                                }
-                                                ui.with_layout(
-                                                    egui::Layout::right_to_left(Align::Center),
-                                                    |ui| {
-                                                        if let Some(failure) = candidate.failure {
-                                                            small(
-                                                                ui,
-                                                                message(
-                                                                    locale,
-                                                                    failure_key(failure),
-                                                                    &[],
-                                                                ),
-                                                                appearance.sections.error,
-                                                            );
-                                                        }
-                                                        ui.with_layout(
-                                                            egui::Layout::top_down(Align::Min),
-                                                            |ui| {
-                                                                ui.spacing_mut().item_spacing.y =
-                                                                    0.0;
-                                                                candidate_detail(
-                                                                    ui, candidate, locale,
-                                                                    appearance, icons,
+                                            ui.allocate_ui_with_layout(
+                                                egui::vec2(
+                                                    ui.available_width(),
+                                                    VSIX_ROW_CONTENT_HEIGHT,
+                                                ),
+                                                egui::Layout::left_to_right(Align::Center),
+                                                |ui| {
+                                                    ui.spacing_mut().item_spacing.x =
+                                                        PLUGIN_INLINE_GAP;
+                                                    let check = crate::ui_checkbox::show(
+                                                        ui,
+                                                        selected.contains(&candidate.key),
+                                                        candidate.failure.is_none(),
+                                                        "",
+                                                    );
+                                                    if check.enabled() {
+                                                        order.push(check.id);
+                                                    }
+                                                    if check.clicked() {
+                                                        toggled.push(candidate.key.clone());
+                                                    }
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(Align::Center),
+                                                        |ui| {
+                                                            if let Some(failure) = candidate.failure
+                                                            {
+                                                                small(
+                                                                    ui,
+                                                                    message(
+                                                                        locale,
+                                                                        failure_key(failure),
+                                                                        &[],
+                                                                    ),
+                                                                    appearance.sections.error,
                                                                 );
-                                                            },
-                                                        );
-                                                    },
-                                                );
-                                            });
+                                                            }
+                                                            ui.with_layout(
+                                                                egui::Layout::top_down(Align::Min),
+                                                                |ui| {
+                                                                    ui.spacing_mut()
+                                                                        .item_spacing
+                                                                        .y = 0.0;
+                                                                    candidate_detail(
+                                                                        ui, candidate, locale,
+                                                                        appearance, icons,
+                                                                    );
+                                                                },
+                                                            );
+                                                        },
+                                                    );
+                                                },
+                                            );
                                         });
                                 });
                             });
@@ -2336,52 +2347,57 @@ fn candidate_detail(
         egui::Label::new(
             RichText::new(&candidate.label)
                 .size(TEXT_SIZE)
+                .line_height(Some(LINE_HEIGHT))
                 .color(appearance.foreground),
         )
         .truncate(),
     );
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = VSIX_DETAIL_GAP;
-        small(
-            ui,
-            message(
-                locale,
-                match candidate.theme_type {
-                    ThemeType::Dark => "settings.themeDark",
-                    ThemeType::Light => "settings.themeLight",
-                },
-                &[],
-            ),
-            appearance.muted,
-        );
-        if candidate.failure.is_some() {
-            return;
-        }
-        if candidate.warning_count > 0 {
-            ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.x = VSIX_WARNING_GAP;
-                if let Some(image) = icons.image(Icon::Warning, appearance.sections.warning) {
-                    ui.add(image.fit_to_exact_size(egui::Vec2::splat(VSIX_WARNING_ICON)));
-                }
-                small(
-                    ui,
-                    candidate.warning_count.to_string(),
-                    appearance.sections.warning,
-                );
-            });
-        }
-        if candidate.id_collides {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), LINE_HEIGHT),
+        egui::Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = VSIX_DETAIL_GAP;
             small(
                 ui,
                 message(
                     locale,
-                    "settings.themeImportDuplicate",
-                    &[("name", &candidate.id)],
+                    match candidate.theme_type {
+                        ThemeType::Dark => "settings.themeDark",
+                        ThemeType::Light => "settings.themeLight",
+                    },
+                    &[],
                 ),
-                appearance.sections.warning,
+                appearance.muted,
             );
-        }
-    });
+            if candidate.failure.is_some() {
+                return;
+            }
+            if candidate.warning_count > 0 {
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.x = VSIX_WARNING_GAP;
+                    if let Some(image) = icons.image(Icon::Warning, appearance.sections.warning) {
+                        ui.add(image.fit_to_exact_size(egui::Vec2::splat(VSIX_WARNING_ICON)));
+                    }
+                    small(
+                        ui,
+                        candidate.warning_count.to_string(),
+                        appearance.sections.warning,
+                    );
+                });
+            }
+            if candidate.id_collides {
+                small(
+                    ui,
+                    message(
+                        locale,
+                        "settings.themeImportDuplicate",
+                        &[("name", &candidate.id)],
+                    ),
+                    appearance.sections.warning,
+                );
+            }
+        },
+    );
 }
 
 fn token_input(
@@ -2557,6 +2573,7 @@ fn detail_row(ui: &mut Ui, label: String, value: String, appearance: &super::App
                     egui::Label::new(
                         RichText::new(value)
                             .size(TEXT_SIZE)
+                            .line_height(Some(LINE_HEIGHT))
                             .color(appearance.foreground),
                     )
                     .truncate(),

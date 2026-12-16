@@ -386,122 +386,133 @@ impl Views {
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(PADDING as i8, HEADER_PADDING as i8))
             .show(ui, |ui| -> AppResult<()> {
-                ui.horizontal(|ui| -> AppResult<()> {
-                    ui.spacing_mut().item_spacing.x = PADDING;
-                    ui.label(
-                        egui::RichText::new(crate::presentation::message(
-                            locale,
-                            "problems.title",
-                            &[],
-                        ))
-                        .font(FontId::new(TEXT_SIZE, crate::ui_fonts::medium(ui)))
-                        .color(appearance.foreground),
-                    );
-                    let filters = ui.horizontal(|ui| -> AppResult<()> {
-                        ui.spacing_mut().item_spacing.x = GAP;
-                        for (severity, key) in SEVERITY_KEYS.iter().enumerate() {
-                            let label = crate::presentation::message(
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), ROW_HEIGHT),
+                    Layout::left_to_right(Align::Center),
+                    |ui| -> AppResult<()> {
+                        ui.spacing_mut().item_spacing.x = PADDING;
+                        ui.label(
+                            egui::RichText::new(crate::presentation::message(
                                 locale,
-                                &format!("problems.severity.{key}"),
+                                "problems.title",
                                 &[],
-                            );
-                            icons.prepare(
-                                ui.ctx(),
-                                vec2(ICON_SIZE, ICON_SIZE),
-                                problems_icons::SEVERITIES[severity],
-                            )?;
-                            let response = icon_count_button(
-                                ui,
-                                appearance,
-                                icons,
-                                tooltips,
-                                CountButton {
-                                    label: &label,
-                                    count: store.counts()[severity],
-                                    severity,
-                                    selected: panel.active[severity],
-                                    icon_color: appearance.severities[severity],
-                                    text_color: if panel.active[severity] {
-                                        appearance.foreground
-                                    } else {
-                                        appearance.muted
-                                    },
-                                    opacity: if panel.active[severity] {
-                                        1.0
-                                    } else {
-                                        INACTIVE_OPACITY
-                                    },
-                                    size: TEXT_SIZE,
-                                    padding: HEADER_PADDING,
-                                    height: ROW_HEIGHT,
-                                    tooltip_align: egui::RectAlign::BOTTOM,
-                                },
-                            )?;
-                            let activations = inputs.activate(
-                                ui,
-                                &response,
-                                SpaceActivation::Release(&mut panel.spaces),
-                            );
-                            for order in activations {
-                                actions.push((order, PanelAction::Filter(severity)));
-                            }
-                        }
-                        Ok(())
-                    });
-                    filters.inner?;
-                    let filter_label =
-                        crate::presentation::message(locale, "problems.filterAriaLabel", &[]);
-                    ui.ctx()
-                        .accesskit_node_builder(filters.response.id, |node| {
-                            node.set_role(egui::accesskit::Role::Group);
-                            node.set_label(filter_label);
-                        });
-                    ui.with_layout(
-                        Layout::right_to_left(Align::Center),
-                        |ui| -> AppResult<()> {
-                            let label = crate::presentation::message(locale, "common.close", &[]);
-                            let (rect, response) = ui
-                                .allocate_exact_size(vec2(ROW_HEIGHT, ROW_HEIGHT), Sense::click());
-                            response.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::WidgetType::Button,
-                                    ui.is_enabled(),
-                                    &label,
-                                )
+                            ))
+                            .font(FontId::new(TEXT_SIZE, crate::ui_fonts::medium(ui)))
+                            .color(appearance.foreground),
+                        );
+                        let filters = ui.allocate_ui_with_layout(
+                            vec2(ui.available_width(), ROW_HEIGHT),
+                            Layout::left_to_right(Align::Center),
+                            |ui| -> AppResult<()> {
+                                ui.spacing_mut().item_spacing.x = GAP;
+                                for (severity, key) in SEVERITY_KEYS.iter().enumerate() {
+                                    let label = crate::presentation::message(
+                                        locale,
+                                        &format!("problems.severity.{key}"),
+                                        &[],
+                                    );
+                                    icons.prepare(
+                                        ui.ctx(),
+                                        vec2(ICON_SIZE, ICON_SIZE),
+                                        problems_icons::SEVERITIES[severity],
+                                    )?;
+                                    let response = icon_count_button(
+                                        ui,
+                                        appearance,
+                                        icons,
+                                        tooltips,
+                                        CountButton {
+                                            label: &label,
+                                            count: store.counts()[severity],
+                                            severity,
+                                            selected: panel.active[severity],
+                                            icon_color: appearance.severities[severity],
+                                            text_color: if panel.active[severity] {
+                                                appearance.foreground
+                                            } else {
+                                                appearance.muted
+                                            },
+                                            opacity: if panel.active[severity] {
+                                                1.0
+                                            } else {
+                                                INACTIVE_OPACITY
+                                            },
+                                            size: TEXT_SIZE,
+                                            padding: HEADER_PADDING,
+                                            height: ROW_HEIGHT,
+                                            tooltip_align: egui::RectAlign::BOTTOM,
+                                        },
+                                    )?;
+                                    let activations = inputs.activate(
+                                        ui,
+                                        &response,
+                                        SpaceActivation::Release(&mut panel.spaces),
+                                    );
+                                    for order in activations {
+                                        actions.push((order, PanelAction::Filter(severity)));
+                                    }
+                                }
+                                Ok(())
+                            },
+                        );
+                        filters.inner?;
+                        let filter_label =
+                            crate::presentation::message(locale, "problems.filterAriaLabel", &[]);
+                        ui.ctx()
+                            .accesskit_node_builder(filters.response.id, |node| {
+                                node.set_role(egui::accesskit::Role::Group);
+                                node.set_label(filter_label);
                             });
-                            if response.hovered() {
-                                ui.painter()
-                                    .rect_filled(rect, BUTTON_RADIUS, appearance.hover);
-                            }
-                            icons.paint(
-                                ui,
-                                Rect::from_center_size(
-                                    rect.center(),
-                                    vec2(PROBLEM_ICON_SIZE, PROBLEM_ICON_SIZE),
-                                ),
-                                Glyph::X,
-                                appearance.muted,
-                                0.0,
-                            )?;
-                            for order in inputs.activate(
-                                ui,
-                                &response,
-                                SpaceActivation::Release(&mut panel.spaces),
-                            ) {
-                                actions.push((order, PanelAction::Close));
-                            }
-                            tooltips.show(
-                                &response,
-                                &label,
-                                egui::RectAlign::BOTTOM,
-                                &appearance.tooltip,
-                            );
-                            Ok(())
-                        },
-                    )
-                    .inner?;
-                    Ok(())
-                })
+                        ui.with_layout(
+                            Layout::right_to_left(Align::Center),
+                            |ui| -> AppResult<()> {
+                                let label =
+                                    crate::presentation::message(locale, "common.close", &[]);
+                                let (rect, response) = ui.allocate_exact_size(
+                                    vec2(ROW_HEIGHT, ROW_HEIGHT),
+                                    Sense::click(),
+                                );
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::WidgetType::Button,
+                                        ui.is_enabled(),
+                                        &label,
+                                    )
+                                });
+                                if response.hovered() {
+                                    ui.painter()
+                                        .rect_filled(rect, BUTTON_RADIUS, appearance.hover);
+                                }
+                                icons.paint(
+                                    ui,
+                                    Rect::from_center_size(
+                                        rect.center(),
+                                        vec2(PROBLEM_ICON_SIZE, PROBLEM_ICON_SIZE),
+                                    ),
+                                    Glyph::X,
+                                    appearance.muted,
+                                    0.0,
+                                )?;
+                                for order in inputs.activate(
+                                    ui,
+                                    &response,
+                                    SpaceActivation::Release(&mut panel.spaces),
+                                ) {
+                                    actions.push((order, PanelAction::Close));
+                                }
+                                tooltips.show(
+                                    &response,
+                                    &label,
+                                    egui::RectAlign::BOTTOM,
+                                    &appearance.tooltip,
+                                );
+                                Ok(())
+                            },
+                        )
+                        .inner?;
+                        Ok(())
+                    },
+                )
                 .inner?;
                 Ok(())
             })

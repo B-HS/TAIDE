@@ -7244,27 +7244,29 @@ fn assert_fallback(output: &egui::FullOutput, label: &str, region: Rect) {
         "{bounds:?}"
     );
     assert!(is_focused);
-    let overflowing = [label, "errorBoundary.description", "common.retry"]
-        .into_iter()
-        .flat_map(|key| text_rects_named(output, key))
-        .any(|rect| !region.contains_rect(rect));
-    let findings = if overflowing {
-        assert_eq!(
-            label, NARROW_RAIL_FALLBACK,
-            "only the 56px rail fallback is narrower than its text: {region:?}"
-        );
-        let mut findings = button_audit::findings(&button_audit::buttons(output, region), |_| true);
-        match button_audit::content_block(output, region) {
-            Some(block)
-                if (block.center().y - region.center().y).abs() <= button_audit::TOLERANCE => {}
-            block => findings.push(format!(
-                "content {block:?} is off the vertical center of {region:?}"
-            )),
+    let mut findings = button_audit::empty_state_findings(output, region);
+    let is_column = label != Region::StatusBar.label_key();
+    for text in [label, "errorBoundary.description"] {
+        for (rect, rows) in text_rows_named(output, text) {
+            if is_column && (rect.center().x - region.center().x).abs() > button_audit::TOLERANCE {
+                findings.push(format!("{text} {rect:?} is off the items-center line"));
+            }
+            let is_one_word = rows.iter().all(|row| row.split_whitespace().count() <= 1);
+            if !region.contains_rect(rect) && !is_one_word {
+                findings.push(format!(
+                    "{text} {rect:?} overflows {region:?} with a line it could break: {rows:?}"
+                ));
+            }
         }
-        findings
-    } else {
-        button_audit::empty_state_findings(output, region)
-    };
+    }
+    for retry in node_rects(output, "common.retry")
+        .into_iter()
+        .filter(|rect| rect.intersects(region))
+    {
+        if is_column && (retry.center().x - region.center().x).abs() > button_audit::TOLERANCE {
+            findings.push(format!("retry {retry:?} is off the items-center line"));
+        }
+    }
     assert!(findings.is_empty(), "{label}: {findings:#?}");
     let update = output.platform_output.accesskit_update.as_ref().unwrap();
     assert!(update.nodes.iter().any(|(_, node)| {
@@ -10797,6 +10799,23 @@ fn 상태바_상단선은_원본_h_6_border_t처럼_상태바_안_첫_1px에_app
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+fn text_rows_named(output: &egui::FullOutput, value: &str) -> Vec<(Rect, Vec<String>)> {
+    flat_shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.text() == value => Some((
+                text.galley.rect.translate(text.pos.to_vec2()),
+                text.galley
+                    .rows
+                    .iter()
+                    .map(|row| row.glyphs.iter().map(|glyph| glyph.chr).collect())
+                    .collect(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
 fn text_rects_named(output: &egui::FullOutput, value: &str) -> Vec<Rect> {
     flat_shapes(output)
         .into_iter()
@@ -11388,7 +11407,6 @@ fn 슬롯_헤더의_닫기_버튼과_root누락_경고와_옆_분할선에서_�
 }
 
 const TAB_CLOSE_LABEL_PREFIX: &str = "tab.closeAriaLabel";
-const NARROW_RAIL_FALLBACK: &str = "errorBoundary.sidebar";
 const SHELL_SWEEP_MIN_MEASURED: usize = 11;
 const WELCOME_BUTTON_HEIGHT: f32 = 36.0;
 const WELCOME_BUTTON_ICON: f32 = 16.0;
@@ -11526,4 +11544,108 @@ fn 두_slot_shell의_rail_탭_slot_헤더_버튼은_배율_1과_2에서_원본_i
         );
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+const CENTERED_MUTED: Color32 = Color32::from_rgb(31, 32, 33);
+const CENTERED_EDITOR_BACKGROUND: Color32 = Color32::from_rgb(34, 35, 36);
+const CENTERED_EDITOR_FOREGROUND: Color32 = Color32::from_rgb(37, 38, 39);
+const ORIGINAL_TEXT_SM: f32 = 14.0;
+const ORIGINAL_TEXT_SM_LINE: f32 = 20.0;
+const ORIGINAL_BODY_TEXT: f32 = 13.0;
+const ORIGINAL_NO_FILE_OPACITY: f32 = 0.4;
+
+fn centered_shell() -> NativeShell {
+    let mut shell = shell(WindowScope::Main);
+    shell.colors.muted = CENTERED_MUTED;
+    shell.colors.editor_background = CENTERED_EDITOR_BACKGROUND;
+    shell.colors.editor_foreground = CENTERED_EDITOR_FOREGROUND;
+    shell
+}
+
+fn text_lines_named(
+    output: &egui::FullOutput,
+    value: &str,
+) -> Vec<(Rect, egui::epaint::text::TextFormat, usize)> {
+    flat_shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) if text.galley.text() == value => Some((
+                text.galley.rect.translate(text.pos.to_vec2()),
+                text.galley.job.sections[0].format.clone(),
+                text.galley.rows.len(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn 빈_pane의_파일없음_안내는_원본_pane_node_view처럼_pane_내용_가로세로_가운데에_text_sm_20px_줄_opacity_40으로_그린다()
+ {
+    let shell = centered_shell();
+    let mut snapshot = fixture();
+    snapshot.welcome_on_empty_editor = false;
+    for layout in snapshot.layouts.values_mut() {
+        let PaneNode::Leaf { tabs, active, .. } = &mut layout.root else {
+            panic!("expected leaf")
+        };
+        tabs.clear();
+        *active = None;
+    }
+    let context = egui::Context::default();
+    frame(&context, &shell, &snapshot, 0.0, Vec::new());
+    let (_, output) = frame(&context, &shell, &snapshot, FRAME_SECONDS, Vec::new());
+    let contents = flat_shapes(&output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) if rect.fill == CENTERED_EDITOR_BACKGROUND => Some(rect.rect),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let lines = text_lines_named(&output, "editor.noFileOpen");
+    assert_eq!(lines.len(), snapshot.projects.len(), "{contents:?}");
+    let mut failures = Vec::new();
+    for (rect, format, rows) in lines {
+        let Some(content) = contents
+            .iter()
+            .find(|content| content.contains(rect.center()))
+        else {
+            failures.push(format!(
+                "{rect:?} is outside every pane content {contents:?}"
+            ));
+            continue;
+        };
+        if (rect.center() - content.center()).length() > PIXEL_SNAP_TOLERANCE {
+            failures.push(format!("{rect:?} is off the center of {content:?}"));
+        }
+        if format.font_id.size != ORIGINAL_TEXT_SM
+            || (rect.height() - ORIGINAL_TEXT_SM_LINE * rows as f32).abs() > PIXEL_SNAP_TOLERANCE
+            || format.color != CENTERED_EDITOR_FOREGROUND.gamma_multiply(ORIGINAL_NO_FILE_OPACITY)
+        {
+            failures.push(format!("text-sm opacity-40 {rect:?} {format:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 슬롯이_없을_때_프로젝트_선택_안내는_원본_m_auto처럼_rail_오른쪽_본문_가로세로_가운데에_본문_글꼴_사이드바_아이콘색으로_그린다()
+ {
+    let shell = centered_shell();
+    let mut snapshot = fixture();
+    snapshot.shell.tree = None;
+    let context = egui::Context::default();
+    frame(&context, &shell, &snapshot, 0.0, Vec::new());
+    let (_, output) = frame(&context, &shell, &snapshot, FRAME_SECONDS, Vec::new());
+    let body = window_body();
+    let main = Rect::from_min_max(pos2(PROJECT_RAIL_WIDTH, body.top()), body.max);
+    match text_lines_named(&output, "app.selectProject").as_slice() {
+        [(rect, format, _)] => assert!(
+            (rect.center() - main.center()).length() <= PIXEL_SNAP_TOLERANCE
+                && format.font_id.size == ORIGINAL_BODY_TEXT
+                && format.color == CENTERED_MUTED,
+            "m-auto text-app-sidebar-icon-default in {main:?}: {rect:?} {format:?}"
+        ),
+        lines => panic!("one select-project line: {lines:?}"),
+    }
 }

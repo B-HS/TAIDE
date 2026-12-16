@@ -49,9 +49,29 @@ impl Button {
 /// The buttons of `output`'s accessibility tree that lie inside `area`. Each painted text and icon
 /// raster belongs to the smallest button containing its center.
 pub fn buttons(output: &FullOutput, area: Rect) -> Vec<Button> {
-    let mut buttons = nodes(output, Role::Button)
+    controls(output, area, &[Role::Button])
+}
+
+/// The nodes of any of `roles` in `output`'s accessibility tree that lie inside `area`, measured
+/// like [`buttons`]: press targets the original draws as other elements than `<button>` (a
+/// `role='combobox'` trigger, a tab) keep the same `items-center` checks.
+pub fn controls(output: &FullOutput, area: Rect, roles: &[Role]) -> Vec<Button> {
+    targets(
+        output,
+        nodes(output, roles)
+            .into_iter()
+            .filter(|(_, rect)| rect.is_positive() && area.contains_rect(*rect)),
+    )
+}
+
+/// Press targets drawn without an accessibility node (a list row the original renders as a
+/// `cmdk` item), each a labeled rect, with the painted content attributed like [`buttons`].
+pub fn targets(
+    output: &FullOutput,
+    rects: impl IntoIterator<Item = (String, Rect)>,
+) -> Vec<Button> {
+    let mut targets = rects
         .into_iter()
-        .filter(|(_, rect)| rect.is_positive() && area.contains_rect(*rect))
         .map(|(label, rect)| Button {
             label,
             rect,
@@ -59,15 +79,23 @@ pub fn buttons(output: &FullOutput, area: Rect) -> Vec<Button> {
         })
         .collect::<Vec<_>>();
     for content in painted(output) {
-        if let Some(owner) = buttons
+        if let Some(owner) = targets
             .iter_mut()
-            .filter(|button| button.rect.contains(content.rect.center()))
+            .filter(|target| target.rect.contains(content.rect.center()))
             .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
         {
             owner.content.push(content);
         }
     }
-    buttons
+    targets
+}
+
+/// Every text line and icon raster painted with its center inside `area`.
+pub fn content(output: &FullOutput, area: Rect) -> Vec<Content> {
+    painted(output)
+        .into_iter()
+        .filter(|content| area.contains(content.rect.center()))
+        .collect()
 }
 
 /// The box around every visible text line and icon raster, button and scroll bar whose center lies
@@ -84,7 +112,7 @@ pub fn content_block(output: &FullOutput, area: Rect) -> Option<Rect> {
                 .map(|button| button.rect),
         )
         .chain(
-            nodes(output, Role::ScrollBar)
+            nodes(output, &[Role::ScrollBar])
                 .into_iter()
                 .map(|(_, rect)| rect),
         )
@@ -110,7 +138,7 @@ pub fn empty_state_findings(output: &FullOutput, area: Rect) -> Vec<String> {
     found
 }
 
-fn nodes(output: &FullOutput, role: Role) -> Vec<(String, Rect)> {
+fn nodes(output: &FullOutput, roles: &[Role]) -> Vec<(String, Rect)> {
     output
         .platform_output
         .accesskit_update
@@ -119,7 +147,7 @@ fn nodes(output: &FullOutput, role: Role) -> Vec<(String, Rect)> {
             update
                 .nodes
                 .iter()
-                .filter(|(_, node)| node.role() == role)
+                .filter(|(_, node)| roles.contains(&node.role()))
                 .filter_map(|(_, node)| {
                     let bounds = node.bounds()?;
                     Some((

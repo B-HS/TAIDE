@@ -707,3 +707,118 @@ fn root_누락_안내는_원본_explorer_panel처럼_머리_아래_본문의_가
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const ORIGINAL_TOOLBAR_BUTTON_SIZE: f32 = 24.0;
+const ORIGINAL_TOOLBAR_GAP: f32 = 2.0;
+const SWEEP_ROWS: usize = 3;
+
+#[test]
+fn 탐색기_도구_줄_버튼과_트리_행은_원본_h_8_items_center와_gap_0_5처럼_머리_세로_가운데에_같은_24px_버튼을_2px_간격으로_두고_행_내용을_행_세로_가운데에_둔다()
+ {
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let appearance = appearance();
+    let project = ProjectId::new();
+    let mount = ShellSlotId::new();
+    let page = page(vec![
+        row("src", TreeEntryKind::Directory, 0),
+        row("src/main.rs", TreeEntryKind::File, 1),
+        row("README.md", TreeEntryKind::File, 0),
+    ]);
+    let mut explorer = Explorer {
+        title: Some(SHORT_PROJECT_NAME.into()),
+        ..Explorer::default()
+    };
+    let inputs = (&project, &mount);
+    draw(
+        &context,
+        &mut explorer,
+        inputs,
+        &page,
+        (&appearance, None),
+        Vec::new(),
+    );
+    let frame = draw(
+        &context,
+        &mut explorer,
+        inputs,
+        &page,
+        (&appearance, None),
+        Vec::new(),
+    );
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(SCREEN_WIDTH, SCREEN_HEIGHT));
+    let locale = locale();
+    let labels =
+        crate::explorer_toolbar::KEYS.map(|key| crate::presentation::message(&locale, key, &[]));
+    let mut toolbar = crate::button_audit::buttons(&frame.full, screen)
+        .into_iter()
+        .filter(|button| labels.contains(&button.label))
+        .collect::<Vec<_>>();
+    toolbar.sort_by(|a, b| a.rect.left().total_cmp(&b.rect.left()));
+    let mut failures = crate::button_audit::findings(&toolbar, |_| true);
+    if toolbar.len() != labels.len() {
+        failures.push(format!("toolbar buttons {toolbar:#?}"));
+    }
+    let header_center = (ORIGINAL_HEADER_HEIGHT - ORIGINAL_BORDER_WIDTH) / 2.0;
+    let mut measures = Vec::new();
+    for (index, button) in toolbar.iter().enumerate() {
+        let rect = button.rect;
+        measures.extend([
+            (
+                format!("{} width", button.label),
+                rect.width(),
+                ORIGINAL_TOOLBAR_BUTTON_SIZE,
+            ),
+            (
+                format!("{} height", button.label),
+                rect.height(),
+                ORIGINAL_TOOLBAR_BUTTON_SIZE,
+            ),
+            (
+                format!("{} center y", button.label),
+                rect.center().y,
+                header_center,
+            ),
+        ]);
+        if let Some(next) = toolbar.get(index + 1) {
+            measures.push((
+                format!("{} gap", button.label),
+                next.rect.left() - rect.right(),
+                ORIGINAL_TOOLBAR_GAP,
+            ));
+        }
+    }
+    if let Some(last) = toolbar.last() {
+        measures.push((
+            "toolbar right".into(),
+            last.rect.right(),
+            SCREEN_WIDTH - ORIGINAL_HEADER_PADDING_X,
+        ));
+    }
+    failures.extend(
+        measures
+            .into_iter()
+            .filter(|(_, actual, expected)| {
+                (actual - expected).abs() > crate::button_audit::TOLERANCE
+            })
+            .map(|(what, actual, expected)| format!("{what} {actual} instead of {expected}")),
+    );
+    let rows = crate::button_audit::targets(
+        &frame.full,
+        frame
+            .output
+            .rows
+            .iter()
+            .map(|(path, response)| (path.clone(), response.rect)),
+    );
+    let measured = rows.iter().filter(|row| row.block().is_some()).count();
+    if measured < SWEEP_ROWS {
+        failures.push(format!("{measured} rows measured: {rows:#?}"));
+    }
+    failures.extend(
+        crate::button_audit::findings(&rows, |_| false)
+            .into_iter()
+            .filter(|finding| !finding.contains(": icon ")),
+    );
+    assert!(failures.is_empty(), "{failures:#?}");
+}

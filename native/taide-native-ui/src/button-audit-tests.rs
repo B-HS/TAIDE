@@ -121,6 +121,57 @@ fn 위에_붙은_내용과_글자와_다른_색의_아이콘과_나란한_버튼
 }
 
 #[test]
+fn 버튼이_아닌_누름_대상은_고른_역할이나_rect로_재고_버튼_훑기는_그_대상을_세지_않는다() {
+    const TRIGGER: &str = "Trigger";
+    const PRESS: &str = "Press";
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let trigger = Rect::from_min_size(Pos2::ZERO, BOX);
+    let press = Rect::from_min_size(egui::pos2(BOX.x + GAP, 0.0), BOX);
+    let mut output = context.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            ..Default::default()
+        },
+        |ui| {
+            for (label, rect, widget) in [
+                (TRIGGER, trigger, WidgetType::ComboBox),
+                (PRESS, press, WidgetType::Button),
+            ] {
+                let response = ui.interact(rect, ui.id().with(label), Sense::click());
+                response.widget_info(|| WidgetInfo::labeled(widget, true, label));
+                let galley = ui.painter().layout_no_wrap(
+                    label.to_owned(),
+                    FontId::proportional(FONT),
+                    TEXT_COLOR,
+                );
+                ui.painter()
+                    .galley(rect.center() - galley.size() / 2.0, galley, TEXT_COLOR);
+            }
+        },
+    );
+    output.textures_delta.clear();
+    let screen = Rect::from_min_size(Pos2::ZERO, SCREEN);
+    let labels = |found: &[Button]| {
+        found
+            .iter()
+            .map(|button| (button.label.clone(), button.content.len()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&buttons(&output, screen)), [(PRESS.to_owned(), 1)]);
+    let triggers = controls(&output, screen, &[Role::ComboBox]);
+    assert_eq!(labels(&triggers), [(TRIGGER.to_owned(), 1)]);
+    assert!(findings(&triggers, |_| true).is_empty());
+    let rows = targets(&output, [(TRIGGER.to_owned(), trigger)]);
+    assert_eq!(labels(&rows), [(TRIGGER.to_owned(), 1)]);
+    let painted = content(&output, press);
+    assert!(
+        painted.len() == 1 && painted[0].kind == Kind::Text && press.contains_rect(painted[0].rect),
+        "{painted:#?}"
+    );
+}
+
+#[test]
 fn 큰_버튼_안의_작은_버튼_내용은_작은_버튼에만_속한다() {
     let inner = painted("Inner", egui::pos2(20.0, 2.0), vec2(80.0, SMALL_HEIGHT));
     let outer = Painted {

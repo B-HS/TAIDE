@@ -61,3 +61,7 @@ impl Confirmation {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "delete-dialog-tests.rs"]
+mod tests;

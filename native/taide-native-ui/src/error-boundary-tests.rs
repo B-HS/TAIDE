@@ -362,6 +362,244 @@ fn 개발_빌드의_stack_줄_수와_줄_길이가_달라도_상자는_영역_�
     );
 }
 
+const RAIL: Rect = Rect {
+    min: pos2(0.0, 0.0),
+    max: pos2(56.0, 600.0),
+};
+const ORIGINAL_FALLBACK_PADDING: f32 = 16.0;
+const CJK_FONT_NAME: &str = "cjk-fixture";
+const KOREAN_FONT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../taide-native-app/tests/fixtures/fonts/NotoSansKR-Variable.ttf"
+);
+const JAPANESE_FONT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../taide-native-app/tests/fixtures/fonts/NotoSansJP-Variable.ttf"
+);
+
+type Catalog = std::sync::OnceLock<std::collections::BTreeMap<String, String>>;
+
+fn translated(catalog: &'static Catalog, source: &str, key: &str) -> String {
+    catalog
+        .get_or_init(|| serde_json::from_str(source).unwrap())
+        .get(key)
+        .cloned()
+        .unwrap_or_else(|| key.to_owned())
+}
+
+fn english(key: &str) -> String {
+    static CATALOG: Catalog = Catalog::new();
+    translated(
+        &CATALOG,
+        include_str!("../../../crates/taide-locale/resources/locales/en.json"),
+        key,
+    )
+}
+
+fn korean(key: &str) -> String {
+    static CATALOG: Catalog = Catalog::new();
+    translated(
+        &CATALOG,
+        include_str!("../../../crates/taide-locale/resources/locales/ko.json"),
+        key,
+    )
+}
+
+fn japanese(key: &str) -> String {
+    static CATALOG: Catalog = Catalog::new();
+    translated(
+        &CATALOG,
+        include_str!("../../../crates/taide-locale/resources/locales/ja.json"),
+        key,
+    )
+}
+
+fn with_cjk_font(context: &egui::Context, path: &str) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        CJK_FONT_NAME.to_owned(),
+        Arc::new(egui::FontData::from_owned(std::fs::read(path).unwrap())),
+    );
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .push(CJK_FONT_NAME.to_owned());
+    context.set_fonts(fonts);
+}
+
+fn rail_fallback(context: &egui::Context, text: &dyn Fn(&str) -> String) -> egui::FullOutput {
+    context.enable_accesskit();
+    let (id, mut state) = mounted_state(context, Region::ActivityBar, egui::Id::NULL);
+    state.failure = Some(Failure {
+        stack: None,
+        is_focus_pending: false,
+    });
+    context.data_mut(|data| data.insert_temp(id, state));
+    let mut output = egui::FullOutput::default();
+    for _ in 0..SETTLE_FRAMES {
+        let mut seen = None;
+        output = context.run_ui(
+            RawInput {
+                screen_rect: Some(RAIL.union(screen())),
+                ..Default::default()
+            },
+            |ui| {
+                seen = Some(matches!(
+                    show(ui, RAIL, Region::ActivityBar, COLORS, text, |_| ()),
+                    Outcome::Fallback
+                ));
+            },
+        );
+        output.textures_delta.clear();
+        assert_eq!(seen, Some(true));
+    }
+    output
+}
+
+fn painted_text<'a>(
+    output: &'a egui::FullOutput,
+    text: &str,
+) -> Option<&'a egui::epaint::TextShape> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => Some(shape),
+            _ => None,
+        })
+}
+
+fn galley_rows(galley: &Galley) -> Vec<String> {
+    galley
+        .rows
+        .iter()
+        .map(|row| row.glyphs.iter().map(|glyph| glyph.chr).collect())
+        .collect()
+}
+
+fn widest_word(context: &egui::Context, text: &str, font_id: &FontId) -> f32 {
+    text.split_whitespace()
+        .map(|word| {
+            context.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(word.to_owned(), font_id.clone(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        })
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn 좁은_rail의_fallback_글은_원본_p_4_text_center처럼_단어_사이에서만_줄을_바꾸고_rail_안_가운데에_놓인다()
+ {
+    let context = egui::Context::default();
+    let output = rail_fallback(&context, &english);
+    let mut failures = crate::button_audit::empty_state_findings(&output, RAIL);
+    for key in [Region::ActivityBar.label_key(), DESCRIPTION_KEY] {
+        let text = english(key);
+        let Some(shape) = painted_text(&output, &text) else {
+            failures.push(format!("{text:?} is not painted"));
+            continue;
+        };
+        let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+        let rows = galley_rows(&shape.galley);
+        let font_id = &shape.galley.job.sections[0].format.font_id;
+        let widest = widest_word(&context, &text, font_id);
+        let words = rows
+            .iter()
+            .flat_map(|row| row.split_whitespace().map(str::to_owned))
+            .collect::<Vec<_>>();
+        if words != text.split_whitespace().collect::<Vec<_>>() {
+            failures.push(format!("{text:?} breaks inside a word: {rows:?}"));
+        }
+        let line_box = (RAIL.width() - ORIGINAL_FALLBACK_PADDING * 2.0).max(widest);
+        if rows.len() < 2 || rect.width() > line_box + PIXEL {
+            failures.push(format!(
+                "{text:?} {rect:?} does not wrap at the p-4 line box {line_box}: {rows:?}"
+            ));
+        }
+        let is_spilling_word = widest > RAIL.width();
+        if (!is_spilling_word && !RAIL.contains_rect(rect))
+            || (rect.center().x - RAIL.center().x).abs() > PIXEL
+        {
+            failures.push(format!(
+                "{text:?} {rect:?} is not centered inside {RAIL:?} (widest word {widest})"
+            ));
+        }
+    }
+    let retry = english(RETRY_KEY);
+    let buttons = crate::button_audit::buttons(&output, RAIL);
+    match buttons.iter().find(|button| button.label == retry) {
+        Some(button) if (button.rect.center().x - RAIL.center().x).abs() <= PIXEL => {}
+        button => failures.push(format!("{retry} button inside the rail: {button:?}")),
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+fn cjk_rail_findings(
+    font: &str,
+    text: &dyn Fn(&str) -> String,
+    line_box: Option<f32>,
+) -> Vec<String> {
+    let context = egui::Context::default();
+    with_cjk_font(&context, font);
+    let output = rail_fallback(&context, text);
+    let mut failures = crate::button_audit::empty_state_findings(&output, RAIL);
+    for key in [Region::ActivityBar.label_key(), DESCRIPTION_KEY] {
+        let label = text(key);
+        let Some(shape) = painted_text(&output, &label) else {
+            failures.push(format!("{label:?} is not painted"));
+            continue;
+        };
+        if key == DESCRIPTION_KEY {
+            let font_id = &shape.galley.job.sections[0].format.font_id;
+            assert!(
+                widest_word(&context, &label, font_id) > RAIL.width(),
+                "{label:?} has a space-separated word wider than the rail"
+            );
+        }
+        let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+        let rows = galley_rows(&shape.galley);
+        if rows.len() < 2 || line_box.is_some_and(|line_box| rect.width() > line_box + PIXEL) {
+            failures.push(format!(
+                "{label:?} {rect:?} does not wrap between characters at {line_box:?}: {rows:?}"
+            ));
+        }
+        if !RAIL.contains_rect(rect) || (rect.center().x - RAIL.center().x).abs() > PIXEL {
+            failures.push(format!(
+                "{label:?} {rect:?} is not centered inside {RAIL:?}: {rows:?}"
+            ));
+        }
+    }
+    let retry = text(RETRY_KEY);
+    let nowrap_spill = RAIL.expand2(vec2(RAIL.width(), 0.0));
+    let buttons = crate::button_audit::buttons(&output, nowrap_spill);
+    match buttons.iter().find(|button| button.label == retry) {
+        Some(button) if (button.rect.center().x - RAIL.center().x).abs() <= PIXEL => {}
+        button => failures.push(format!("{retry} button centered on the rail: {button:?}")),
+    }
+    failures
+}
+
+#[test]
+fn 좁은_rail의_ko_fallback_글은_원본처럼_한글_음절_사이에서_p_4_줄_상자로_줄을_바꿔_rail_안_가운데에_놓인다()
+ {
+    let failures = cjk_rail_findings(
+        KOREAN_FONT,
+        &korean,
+        Some(RAIL.width() - ORIGINAL_FALLBACK_PADDING * 2.0),
+    );
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 좁은_rail의_ja_fallback_글은_한자_가나_사이에서_줄을_바꿔_rail_안_가운데에_놓인다() {
+    let failures = cjk_rail_findings(JAPANESE_FONT, &japanese, None);
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 #[test]
 fn reset_viewport는_그_창의_fallback만_지우고_다른_창은_유지한다() {
     let context = egui::Context::default();
