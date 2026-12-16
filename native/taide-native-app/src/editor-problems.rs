@@ -203,6 +203,7 @@ struct Session {
 pub(crate) struct State {
     sessions: HashMap<ViewId, Session>,
     pending: HashMap<ViewId, Request>,
+    pub(crate) jumps: crate::navigation_history::TabMarks,
 }
 
 impl State {
@@ -287,6 +288,7 @@ impl State {
         session.navigation = navigation;
         session.all_files = request.all_files;
         show(store, view, session, coordinate, diagnostics)?;
+        self.jumps.note(&opened.tab);
         Ok(true)
     }
 
@@ -406,6 +408,7 @@ impl taide_native_ui::editor_problems::Provider for Provider<'_> {
         };
         if coordinate.problem.document == document.id {
             show(store, view, session, coordinate, self.diagnostics)?;
+            self.state.jumps.note(&current.key.tab);
             return Ok(true);
         }
         let Some(project) = self.project.clone() else {

@@ -246,6 +246,26 @@ pub enum Run {
     #[cfg(feature = "native-host")]
     ToggleEditorMinimap,
     #[cfg(feature = "native-host")]
+    ToggleEditorWordWrap,
+    #[cfg(feature = "native-host")]
+    ToggleProblems,
+    #[cfg(feature = "native-host")]
+    NewUntitled,
+    #[cfg(feature = "native-host")]
+    SaveActiveTabAs,
+    #[cfg(feature = "native-host")]
+    SaveAllTabs,
+    #[cfg(feature = "native-host")]
+    CloseWindow,
+    #[cfg(feature = "native-host")]
+    ToggleFullScreen,
+    #[cfg(feature = "native-host")]
+    TogglePinTab,
+    #[cfg(feature = "native-host")]
+    NavigateHistory {
+        forward: bool,
+    },
+    #[cfg(feature = "native-host")]
     ChooseIndentation(IndentationCommand),
     #[cfg(feature = "native-host")]
     FormatEditor(taide_native_editor::formatting::Command),
@@ -432,7 +452,7 @@ fn enablement(id: &str) -> Enablement {
         "tab.close" | "editor.find" => Enablement::Never,
         "terminal.copyImeDebug" | "app.showPerfSnapshot" => Enablement::WebviewDiagnostics,
         "tab.moveToMainWindow" => Enablement::AuxiliaryWindow,
-        "view.toggleZenMode" => Enablement::MainWindow,
+        "view.toggleZenMode" | "view.toggleProblems" | "view.togglePanel" => Enablement::MainWindow,
         "ai.inlineEdit" => Enablement::ActiveEditor,
         "git.revertHead" | "git.createTagOnHead" | "task.runTask" => Enablement::ActiveProject,
         _ => match id.strip_prefix(EDITOR_ACTION_PREFIX) {
@@ -638,6 +658,26 @@ fn execution(id: &str, keymap_id: Option<&str>) -> Execution {
         "sync.downloadNow" => Some(Run::Sync(SyncRun::Download)),
         #[cfg(feature = "native-host")]
         "window.reload" => Some(Run::ReloadWindow),
+        #[cfg(feature = "native-host")]
+        "view.toggleWordWrap" => Some(Run::ToggleEditorWordWrap),
+        #[cfg(feature = "native-host")]
+        "view.toggleProblems" | "view.togglePanel" => Some(Run::ToggleProblems),
+        #[cfg(feature = "native-host")]
+        "file.newUntitled" => Some(Run::NewUntitled),
+        #[cfg(feature = "native-host")]
+        "file.saveAs" => Some(Run::SaveActiveTabAs),
+        #[cfg(feature = "native-host")]
+        "file.saveAll" => Some(Run::SaveAllTabs),
+        #[cfg(feature = "native-host")]
+        "window.close" => Some(Run::CloseWindow),
+        #[cfg(feature = "native-host")]
+        "window.toggleFullScreen" => Some(Run::ToggleFullScreen),
+        #[cfg(feature = "native-host")]
+        "tab.togglePin" => Some(Run::TogglePinTab),
+        #[cfg(feature = "native-host")]
+        "navigation.back" => Some(Run::NavigateHistory { forward: false }),
+        #[cfg(feature = "native-host")]
+        "navigation.forward" => Some(Run::NavigateHistory { forward: true }),
         _ => id
             .strip_prefix(EDITOR_ACTION_PREFIX)
             .and_then(fold_command)
@@ -994,7 +1034,14 @@ mod tests {
     const FIXTURE: &str =
         include_str!("../../taide-native-app/tests/fixtures/keybinding-catalog.json");
     const KEYMAP_DEFAULTS: &str = include_str!("keymap-defaults.json");
-    const COMMAND_COUNT: usize = 212;
+    const ORIGINAL_COMMAND_COUNT: usize = 212;
+
+    fn appended_commands() -> Vec<&'static crate::keymap::NativeAddition> {
+        crate::keymap::NATIVE_ADDITIONS
+            .iter()
+            .filter(|addition| addition.command == crate::keymap::AddedCommand::Appended)
+            .collect()
+    }
     #[cfg(feature = "native-host")]
     const UNAVAILABLE_EDITOR_ACTIONS: &[&str] = &[
         "monaco.editor.action.decreaseHoverVerbosityLevel",
@@ -1201,7 +1248,7 @@ mod tests {
         "editor.action.moveCarretRightAction",
     ];
     const ORIGINAL_KEYMAP_COUNT: usize = 41;
-    const KEYMAP_COUNT: usize = ORIGINAL_KEYMAP_COUNT + crate::keymap::ADDED_SHORTCUTS.len();
+    const KEYMAP_COUNT: usize = ORIGINAL_KEYMAP_COUNT + crate::keymap::NATIVE_ADDITIONS.len();
     const ADDED_KEYMAP_RUN_COUNT: usize = 1;
     const NATIVE_KEYMAP_COUNT: usize = 38 + ADDED_KEYMAP_RUN_COUNT + EDITOR_FIND_AVAILABLE as usize;
     const FOLD_COMMAND_COUNT: usize = if cfg!(feature = "native-host") {
@@ -1484,7 +1531,9 @@ mod tests {
     fn command_registry는_원본_전체명령의_등록순서_메타데이터와_플랫폼등록을_보존한다() {
         let fixtures: Vec<Value> = serde_json::from_str(FIXTURE).unwrap();
         let registry = registry().unwrap();
-        assert_eq!(registry.commands().len(), COMMAND_COUNT);
+        let appended = appended_commands();
+        let command_count = ORIGINAL_COMMAND_COUNT + appended.len();
+        assert_eq!(registry.commands().len(), command_count);
         assert_eq!(
             registry
                 .commands()
@@ -1492,7 +1541,42 @@ mod tests {
                 .map(|command| command.id.as_str())
                 .collect::<HashSet<_>>()
                 .len(),
-            COMMAND_COUNT
+            command_count
+        );
+        let (original, tail) = registry.commands().split_at(ORIGINAL_COMMAND_COUNT);
+        assert_eq!(
+            json!(
+                tail.iter()
+                    .map(|command| json!({
+                        "id": command.id,
+                        "titleKey": command.title_key,
+                        "titleDefaultValue": command.title_default_value,
+                        "categoryKey": command.category_key,
+                        "keymapId": command.keymap_id,
+                        "defaultBindingLabel": command.default_binding_label,
+                        "runsViaCommand": command.runs_via_command(),
+                        "isMacOnly": command.is_mac_only,
+                        "isUnavailable": command.execution == Execution::Unavailable,
+                    }))
+                    .collect::<Vec<_>>()
+            ),
+            json!(
+                appended
+                    .iter()
+                    .map(|addition| json!({
+                        "id": addition.id,
+                        "titleKey": addition.title_key,
+                        "titleDefaultValue": null,
+                        "categoryKey": addition.category_key,
+                        "keymapId": null,
+                        "defaultBindingLabel": null,
+                        "runsViaCommand": true,
+                        "isMacOnly": false,
+                        "isUnavailable": !cfg!(feature = "native-host"),
+                    }))
+                    .collect::<Vec<_>>()
+            ),
+            "native additions after the original registry"
         );
         for name in ["default-mac", "default-non-mac"] {
             let fixture = fixtures
@@ -1518,8 +1602,7 @@ mod tests {
                     })
                 })
                 .collect::<Vec<_>>();
-            let actual = registry
-                .commands()
+            let actual = original
                 .iter()
                 .filter(|command| command.is_registered(is_mac))
                 .map(|command| {
@@ -1544,6 +1627,164 @@ mod tests {
                 .is_mac_only
         );
         assert!(registry.command("unknown.future").is_none());
+    }
+
+    #[cfg(feature = "native-host")]
+    #[test]
+    fn 보기_전환_세_명령은_같은_id의_기본_키로_실행되고_문제_보기와_패널_토글은_한_실행경로를_메인창에서만_쓴다()
+     {
+        let registry = registry().unwrap();
+        let main = CommandContext::default();
+        let auxiliary = CommandContext {
+            window: WindowKind::Auxiliary,
+            ..Default::default()
+        };
+        let word_wrap = registry.command("view.toggleWordWrap").unwrap();
+        assert_eq!(word_wrap.enablement, Enablement::Always);
+        for context in [&main, &auxiliary] {
+            assert_eq!(word_wrap.runnable(context), Some(Run::ToggleEditorWordWrap));
+        }
+        for id in ["view.toggleProblems", "view.togglePanel"] {
+            let command = registry.command(id).unwrap();
+            assert_eq!(command.enablement, Enablement::MainWindow, "{id}");
+            assert_eq!(command.runnable(&main), Some(Run::ToggleProblems), "{id}");
+            assert_eq!(command.runnable(&auxiliary), None, "{id}");
+        }
+        for addition in appended_commands() {
+            let command = registry.command(addition.id).unwrap();
+            assert!(command.runs_via_command(), "{}", addition.id);
+            assert_eq!(keymap_run(addition.id), None, "{}", addition.id);
+        }
+    }
+
+    #[cfg(feature = "native-host")]
+    #[test]
+    fn 파일_세_명령은_같은_id의_기본_키로_실행되고_프로젝트와_창에_상관없이_실행경로가_있다() {
+        let registry = registry().unwrap();
+        let contexts = [
+            CommandContext::default(),
+            CommandContext {
+                window: WindowKind::Auxiliary,
+                active_project: Some(ProjectId::new()),
+                ..Default::default()
+            },
+            CommandContext {
+                active_project: Some(ProjectId::new()),
+                ..Default::default()
+            },
+        ];
+        for (id, run) in [
+            ("file.newUntitled", Run::NewUntitled),
+            ("file.saveAs", Run::SaveActiveTabAs),
+            ("file.saveAll", Run::SaveAllTabs),
+        ] {
+            let command = registry.command(id).unwrap();
+            assert_eq!(command.enablement, Enablement::Always, "{id}");
+            assert_eq!(
+                command.category_key.as_deref(),
+                Some("keymap.category.file"),
+                "{id}"
+            );
+            for context in &contexts {
+                assert_eq!(command.runnable(context), Some(run), "{id}");
+            }
+        }
+    }
+
+    #[cfg(feature = "native-host")]
+    #[test]
+    fn 창과_탭_고정_세_명령과_새_창_명령은_같은_id의_기본_키로_실행되고_프로젝트와_창에_상관없이_실행경로가_있다()
+     {
+        let registry = registry().unwrap();
+        let contexts = [
+            CommandContext::default(),
+            CommandContext {
+                window: WindowKind::Auxiliary,
+                active_project: Some(ProjectId::new()),
+                ..Default::default()
+            },
+            CommandContext {
+                active_project: Some(ProjectId::new()),
+                ..Default::default()
+            },
+        ];
+        let keymap_ids = serde_json::from_str::<Vec<Value>>(KEYMAP_DEFAULTS)
+            .unwrap()
+            .into_iter()
+            .filter_map(|entry| entry["id"].as_str().map(str::to_owned))
+            .collect::<HashSet<_>>();
+        for (id, run, category) in [
+            ("window.close", Run::CloseWindow, "keymap.category.window"),
+            (
+                "window.toggleFullScreen",
+                Run::ToggleFullScreen,
+                "keymap.category.window",
+            ),
+            ("tab.togglePin", Run::TogglePinTab, "keymap.category.tab"),
+            (
+                "tab.moveToNewWindow",
+                Run::MoveFocusedTab(WindowMove::NewWindow),
+                "keymap.category.tab",
+            ),
+        ] {
+            let command = registry.command(id).unwrap();
+            assert_eq!(command.enablement, Enablement::Always, "{id}");
+            assert!(command.keymap_id.is_none(), "{id}");
+            assert!(
+                keymap_ids.contains(id),
+                "{id}: no keymap entry of the same id"
+            );
+            assert_eq!(command.category_key.as_deref(), Some(category), "{id}");
+            for context in &contexts {
+                assert_eq!(command.runnable(context), Some(run), "{id}");
+            }
+        }
+    }
+
+    #[cfg(feature = "native-host")]
+    #[test]
+    fn 뒤로와_앞으로_명령은_같은_id의_기본_키로_실행되고_프로젝트와_창에_상관없이_한_이동_실행경로를_방향만_달리_쓴다()
+     {
+        let registry = registry().unwrap();
+        let contexts = [
+            CommandContext::default(),
+            CommandContext {
+                window: WindowKind::Auxiliary,
+                active_project: Some(ProjectId::new()),
+                ..Default::default()
+            },
+            CommandContext {
+                active_project: Some(ProjectId::new()),
+                ..Default::default()
+            },
+        ];
+        let keymap_ids = serde_json::from_str::<Vec<Value>>(KEYMAP_DEFAULTS)
+            .unwrap()
+            .into_iter()
+            .filter_map(|entry| entry["id"].as_str().map(str::to_owned))
+            .collect::<HashSet<_>>();
+        for (id, forward) in [("navigation.back", false), ("navigation.forward", true)] {
+            let command = registry.command(id).unwrap();
+            assert_eq!(command.enablement, Enablement::Always, "{id}");
+            assert!(command.keymap_id.is_none(), "{id}");
+            assert!(!command.is_mac_only, "{id}");
+            assert!(
+                keymap_ids.contains(id),
+                "{id}: no keymap entry of the same id"
+            );
+            assert_eq!(
+                command.category_key.as_deref(),
+                Some("keymap.category.editorNavigation"),
+                "{id}"
+            );
+            for context in &contexts {
+                assert_eq!(
+                    command.runnable(context),
+                    Some(Run::NavigateHistory { forward }),
+                    "{id}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1719,6 +1960,18 @@ mod tests {
                 Execution::Native(Run::ToggleEditorStickyScroll) => None,
                 #[cfg(feature = "native-host")]
                 Execution::Native(Run::ToggleEditorMinimap) => None,
+                #[cfg(feature = "native-host")]
+                Execution::Native(Run::ToggleEditorWordWrap | Run::ToggleProblems) => None,
+                #[cfg(feature = "native-host")]
+                Execution::Native(Run::NewUntitled | Run::SaveActiveTabAs | Run::SaveAllTabs) => {
+                    None
+                }
+                #[cfg(feature = "native-host")]
+                Execution::Native(Run::CloseWindow | Run::ToggleFullScreen | Run::TogglePinTab) => {
+                    None
+                }
+                #[cfg(feature = "native-host")]
+                Execution::Native(Run::NavigateHistory { .. }) => None,
                 #[cfg(feature = "native-host")]
                 Execution::Native(Run::OpenTaskRunner) => None,
                 #[cfg(feature = "native-host")]

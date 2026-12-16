@@ -14,11 +14,12 @@ use crate::application::auxiliary_window_tests::{Viewports, install_viewports};
 use crate::application::project_rail_tests::{
     Fixture, insert_project, isolated_state, launch, project_ref, step,
 };
-use crate::file_dialogs::ProjectPathRequest;
+use crate::file_dialogs::{ProjectPathRequest, SaveRequest};
 use crate::symbol_sidebar::View;
 use taide_native_ui::command_registry::PaletteEntry;
 
 type FolderRequests = Arc<Mutex<Vec<ProjectPathRequest>>>;
+type SaveRequests = Arc<Mutex<Vec<SaveRequest>>>;
 
 const DEFAULTS: &str = include_str!("../../taide-native-ui/src/keymap-defaults.json");
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -35,11 +36,16 @@ const BOTTOM_FILE: &str = "d.txt";
 const CLOSED_FILE: &str = "e.txt";
 const SENTINEL_KEY: &str = "toggle-sidebar";
 const PICKED_FOLDER: &str = "picked";
-const REBOUND_OPEN_FOLDER: &str = r#"[{"actionId":"open-folder","key":"j","mods":["mod"]}]"#;
-const ADDED_ROWS: [&str; 2] = ["open-folder", "settings.open"];
+const REBOUND_OPEN_FOLDER: &str = r#"[{"actionId":"open-folder","key":"y","mods":["mod"]}]"#;
 const AUXILIARY_SLOT: u32 = 1;
+const OPTION_TEXT: [(&str, &str); 1] = [("z", "Ω")];
+const MAIN_WINDOW_ONLY: [&str; 2] = ["view.toggleProblems", "view.togglePanel"];
 const MAIN_WINDOW_FILE: &str = "main.txt";
+const SAVING_ROWS: [&str; 2] = ["save", "file.saveAll"];
 const MAIN_WINDOW_SCREEN: [f32; 2] = [1000.0, 700.0];
+const NAVIGATION_ROWS: [&str; 2] = ["navigation.back", "navigation.forward"];
+const NAVIGATION_TARGET: &str = LEFT_FILES[1];
+const NAVIGATION_LINE: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
@@ -86,6 +92,16 @@ enum Expect {
     ClosesAll,
     PicksFolder,
     OpensSettings,
+    TogglesWordWrap,
+    TogglesProblems,
+    OpensUntitled,
+    AsksSavePath,
+    MovesToNewWindow,
+    ClosesWindow,
+    EntersFullScreen,
+    TogglesPin,
+    Navigates(&'static str),
+    TypesInPalette(&'static str),
     Unchanged,
 }
 
@@ -112,6 +128,13 @@ struct Probe {
     document: Option<String>,
     folder_requests: usize,
     settings: bool,
+    word_wrap: bool,
+    problems: bool,
+    untitled: Vec<PaneId>,
+    save_requests: usize,
+    windows: Vec<(u32, Vec<TabId>)>,
+    pinned: Vec<TabId>,
+    window_commands: Vec<(egui::ViewportId, egui::ViewportCommand)>,
     main_window: Option<(Vec<Leaf>, bool, View)>,
 }
 
@@ -129,10 +152,15 @@ struct Scene {
     panes: [PaneId; 3],
     first_file: std::path::PathBuf,
     folder_requests: FolderRequests,
+    save_requests: SaveRequests,
     auxiliary: Option<Auxiliary>,
+    window_commands: Vec<(egui::ViewportId, egui::ViewportCommand)>,
 }
 
 fn expectation(id: &str, focus: Focus) -> (Start, Expect) {
+    if focus == Focus::AuxiliaryEditor && MAIN_WINDOW_ONLY.contains(&id) {
+        return (Start::Left, Expect::Unchanged);
+    }
     if focus == Focus::AuxiliaryEditor {
         return expectation(id, Focus::Editor);
     }
@@ -188,8 +216,33 @@ fn expectation(id: &str, focus: Focus) -> (Start, Expect) {
         | "focus-group-9" => left(Expect::Unchanged),
         "open-folder" => left(Expect::PicksFolder),
         "settings.open" => left(Expect::OpensSettings),
+        "view.toggleWordWrap" if focus == Focus::Editor => left(Expect::TogglesWordWrap),
+        "view.toggleWordWrap" if focus == Focus::Palette => {
+            left(Expect::TypesInPalette(option_text("z")))
+        }
+        "view.toggleWordWrap" => left(Expect::Unchanged),
+        "view.toggleProblems" | "view.togglePanel" => left(Expect::TogglesProblems),
+        "file.newUntitled" => left(Expect::OpensUntitled),
+        "file.saveAs" | "file.saveAll" if terminal => left(Expect::Unchanged),
+        "file.saveAs" => left(Expect::AsksSavePath),
+        "file.saveAll" => left(Expect::Saves),
+        "tab.moveToNewWindow" => left(Expect::MovesToNewWindow),
+        "window.close" => left(Expect::ClosesWindow),
+        "window.toggleFullScreen" => left(Expect::EntersFullScreen),
+        "tab.togglePin" if terminal => left(Expect::Unchanged),
+        "tab.togglePin" => left(Expect::TogglesPin),
+        "navigation.back" | "navigation.forward" if terminal => left(Expect::Unchanged),
+        "navigation.back" | "navigation.forward" => left(Expect::Navigates(NAVIGATION_TARGET)),
         other => panic!("no audit expectation for {other}"),
     }
+}
+
+fn option_text(key: &str) -> &'static str {
+    OPTION_TEXT
+        .iter()
+        .find(|(name, _)| *name == key)
+        .map(|(_, text)| *text)
+        .unwrap_or_else(|| panic!("no macOS option text for {key:?}"))
 }
 
 fn stage_events(stage: &Value) -> Vec<egui::Event> {
@@ -212,8 +265,13 @@ fn stage_events(stage: &Value) -> Vec<egui::Event> {
         mac_cmd: has("mod") && is_mac,
         command: has("mod"),
     };
-    let typed = (modifiers.is_none() && name.chars().count() == 1)
-        .then(|| egui::Event::Text(name.to_lowercase()));
+    let typed = if modifiers.is_none() && name.chars().count() == 1 {
+        Some(egui::Event::Text(name.to_lowercase()))
+    } else if is_mac && modifiers == egui::Modifiers::ALT {
+        Some(egui::Event::Text(option_text(name).into()))
+    } else {
+        None
+    };
     let mut events = key_events(key, modifiers);
     events.splice(1..1, typed);
     events
@@ -224,6 +282,21 @@ fn strokes(entry: &Value) -> Vec<Vec<egui::Event>> {
         .chain(entry.get("chord"))
         .map(stage_events)
         .collect()
+}
+
+fn default_strokes(id: &str) -> Vec<Vec<egui::Event>> {
+    let entries: Vec<Value> = serde_json::from_str(DEFAULTS).unwrap();
+    let entry = entries
+        .iter()
+        .find(|entry| entry["id"] == id)
+        .unwrap_or_else(|| panic!("{id} has no default key"));
+    strokes(entry)
+}
+
+fn press_default(application: &mut NativeApplication, context: &egui::Context, id: &str) {
+    for stroke in default_strokes(id) {
+        step(application, context, stroke);
+    }
 }
 
 fn tab(root: &std::path::Path, name: &str) -> Tab {
@@ -250,6 +323,33 @@ fn scripted_picker(application: &mut NativeApplication, answer: Option<PathBuf>)
         answer.clone()
     });
     requests
+}
+
+fn scripted_save_picker(
+    application: &mut NativeApplication,
+    answers: Vec<Option<PathBuf>>,
+) -> SaveRequests {
+    let requests = SaveRequests::default();
+    let recorded = requests.clone();
+    let answers = Mutex::new(answers.into_iter());
+    application.editor_state.save_picker = Arc::new(move |_, request| {
+        recorded.lock().unwrap().push(request);
+        answers.lock().unwrap().next().flatten()
+    });
+    requests
+}
+
+fn untitled_panes(node: &PaneNode, panes: &mut Vec<PaneId>) {
+    match node {
+        PaneNode::Leaf { id, tabs, .. } => panes.extend(
+            tabs.iter()
+                .filter(|tab| matches!(tab.kind, TabKind::Untitled { .. }))
+                .map(|_| id.clone()),
+        ),
+        PaneNode::Split { children, .. } => children
+            .iter()
+            .for_each(|child| untitled_panes(child, panes)),
+    }
 }
 
 fn leaf(id: &PaneId, tabs: Vec<Tab>) -> PaneNode {
@@ -351,6 +451,7 @@ fn launch_scene(focus: Focus, start: Start) -> Scene {
     let application = fixture.application.as_mut().unwrap();
     application.services.state.settings.write().shell_override = Some(CAT_SHELL.into());
     let folder_requests = scripted_picker(application, None);
+    let save_requests = scripted_save_picker(application, Vec::new());
     let auxiliary = (focus == Focus::AuxiliaryEditor).then(|| {
         let window = application
             .shell_state
@@ -371,8 +472,29 @@ fn launch_scene(focus: Focus, start: Start) -> Scene {
         panes,
         first_file: root.join(LEFT_FILES[0]),
         folder_requests,
+        save_requests,
         auxiliary,
+        window_commands: Vec::new(),
     }
+}
+
+fn window_commands(output: &egui::FullOutput) -> Vec<(egui::ViewportId, egui::ViewportCommand)> {
+    output
+        .viewport_output
+        .iter()
+        .flat_map(|(viewport, output)| {
+            output
+                .commands
+                .iter()
+                .filter(|command| {
+                    matches!(
+                        command,
+                        egui::ViewportCommand::Close | egui::ViewportCommand::Fullscreen(_)
+                    )
+                })
+                .map(|command| (*viewport, command.clone()))
+        })
+        .collect()
 }
 
 fn collect_leaves(node: &PaneNode, leaves: &mut Vec<Leaf>) {
@@ -403,7 +525,8 @@ impl Scene {
             .as_ref()
             .map(|auxiliary| (auxiliary.viewports.clone(), auxiliary.viewport))
         else {
-            step(self.application(), &context, events);
+            let output = step(self.application(), &context, events);
+            self.window_commands.extend(window_commands(&output));
             return;
         };
         viewports.borrow_mut().events.insert(viewport, events);
@@ -425,6 +548,7 @@ impl Scene {
             |ui| eframe::App::ui(application, ui, &mut eframe::Frame::_new_kittest()),
         );
         output.textures_delta.clear();
+        self.window_commands.extend(window_commands(&output));
     }
 
     fn window_viewport(&self) -> egui::ViewportId {
@@ -474,8 +598,10 @@ impl Scene {
         let layout = &layouts[&self.project];
         let window = self.window_tree(layout);
         let mut leaves = Vec::new();
+        let mut untitled = Vec::new();
         if let Some((root, _)) = window {
             collect_leaves(root, &mut leaves);
+            untitled_panes(root, &mut untitled);
         }
         let palette = &application.commands_state.palette;
         let sidebars = &application.explorer_search_state.symbol_sidebars;
@@ -525,6 +651,28 @@ impl Scene {
                     .into_iter()
                     .any(|tab| tab.kind == TabKind::Settings)
             }),
+            word_wrap: state.settings.read().editor_word_wrap,
+            problems: application.editor_state.problems.is_open(&self.slot),
+            untitled,
+            save_requests: self.save_requests.lock().unwrap().len(),
+            windows: layout
+                .auxiliary_windows
+                .iter()
+                .map(|window| {
+                    let tabs = crate::tabs::tabs_in(&window.root)
+                        .into_iter()
+                        .map(|tab| tab.id.clone())
+                        .collect();
+                    (window.slot, tabs)
+                })
+                .collect(),
+            pinned: std::iter::once(&layout.root)
+                .chain(layout.auxiliary_windows.iter().map(|window| &window.root))
+                .flat_map(crate::tabs::tabs_in)
+                .filter(|tab| tab.pinned)
+                .map(|tab| tab.id.clone())
+                .collect(),
+            window_commands: self.window_commands.clone(),
             main_window,
         }
     }
@@ -678,6 +826,74 @@ impl Scene {
             Expect::ClosesAll => start_after.is_none_or(|leaf| leaf.tabs.is_empty()),
             Expect::PicksFolder => after.folder_requests == before.folder_requests + 1,
             Expect::OpensSettings => after.settings && !before.settings,
+            Expect::TogglesWordWrap => {
+                after.word_wrap != before.word_wrap && after.document == before.document
+            }
+            Expect::TogglesProblems => after.problems != before.problems,
+            Expect::OpensUntitled => {
+                let pane = &self.panes[start as usize];
+                let in_start = |probe: &Probe| {
+                    probe
+                        .untitled
+                        .iter()
+                        .filter(|untitled| *untitled == pane)
+                        .count()
+                };
+                let is_new_active = start_after
+                    .and_then(|leaf| leaf.active.as_ref())
+                    .is_some_and(|active| {
+                        start_before
+                            .is_none_or(|leaf| !leaf.tabs.iter().any(|(id, _)| id == active))
+                    });
+                after.untitled.len() == before.untitled.len() + 1
+                    && in_start(after) == in_start(before) + 1
+                    && is_new_active
+            }
+            Expect::AsksSavePath => after.save_requests == before.save_requests + 1,
+            Expect::MovesToNewWindow => active_before.as_ref().is_some_and(|moved| {
+                after.windows.len() == before.windows.len() + 1
+                    && after.windows.iter().any(|(slot, tabs)| {
+                        !before.windows.iter().any(|(old, _)| old == slot)
+                            && tabs.as_slice() == std::slice::from_ref(moved)
+                    })
+            }),
+            Expect::ClosesWindow => {
+                after.window_commands[before.window_commands.len()..]
+                    == [(self.window_viewport(), egui::ViewportCommand::Close)]
+            }
+            Expect::EntersFullScreen => {
+                after.window_commands[before.window_commands.len()..]
+                    == [(
+                        self.window_viewport(),
+                        egui::ViewportCommand::Fullscreen(true),
+                    )]
+            }
+            Expect::TogglesPin => active_before.as_ref().is_some_and(|pinned| {
+                !before.pinned.contains(pinned)
+                    && after.pinned.contains(pinned)
+                    && after.pinned.len() == before.pinned.len() + 1
+            }),
+            Expect::Navigates(name) => {
+                let path = self.first_file.with_file_name(name);
+                let application = self.fixture.application.as_ref().unwrap();
+                let layouts = application.services.state.layouts.read();
+                let active = start_after.and_then(|leaf| leaf.active.as_ref());
+                self.window_tree(&layouts[&self.project])
+                    .is_some_and(|(root, _)| {
+                        crate::tabs::tabs_in(root).into_iter().any(|tab| {
+                            Some(&tab.id) == active
+                                && matches!(&tab.kind, TabKind::File { path: candidate } if std::path::Path::new(candidate) == path)
+                        })
+                    })
+            }
+            Expect::TypesInPalette(text) => {
+                after.palette
+                    == before
+                        .palette
+                        .as_ref()
+                        .map(|query| format!("{query}{text}"))
+                    && after.word_wrap == before.word_wrap
+            }
             Expect::Unchanged => unreachable!("an unchanged row is judged by its sentinel"),
         }
     }
@@ -714,7 +930,7 @@ fn prepare(scene: &mut Scene, focus: Focus, start: Start, id: &str) -> Result<()
         .symbol_sidebars
         .entry(&project, &explorer)
         .view = View::Outline;
-    if id == "save" && focus != Focus::Terminal {
+    if SAVING_ROWS.contains(&id) && focus != Focus::Terminal {
         scene.step(vec![egui::Event::Text(TYPED.into())]);
         if !scene.wait(Scene::is_first_file_dirty) {
             return Err("typing never dirtied the file".into());
@@ -753,7 +969,38 @@ fn prepare(scene: &mut Scene, focus: Focus, start: Start, id: &str) -> Result<()
         }
     }
     scene.settle();
+    if NAVIGATION_ROWS.contains(&id) {
+        seed_navigation(scene, id == NAVIGATION_ROWS[1]);
+    }
     Ok(())
+}
+
+fn seed_navigation(scene: &mut Scene, is_forward: bool) {
+    let location = |name: &str| crate::navigation_history::Location {
+        project: scene.project.clone(),
+        path: scene
+            .first_file
+            .with_file_name(name)
+            .to_str()
+            .unwrap()
+            .into(),
+        line: NAVIGATION_LINE,
+        column: NAVIGATION_LINE,
+    };
+    let (start, target) = (location(LEFT_FILES[0]), location(NAVIGATION_TARGET));
+    let viewport = scene.window_viewport();
+    let now = Instant::now();
+    let history = scene.application().navigation.history(viewport);
+    let settle = crate::navigation_history::Cause::Settle;
+    if !is_forward {
+        history.record(target, settle, now);
+        history.record(start, settle, now);
+        return;
+    }
+    history.record(start.clone(), settle, now);
+    history.record(target, settle, now);
+    history.go(crate::navigation_history::Direction::Back, now);
+    history.record(start, crate::navigation_history::Cause::Jump, now);
 }
 
 fn audit_row(focus: Focus, entry: &Value, sentinel: &Value) -> Result<(), String> {
@@ -871,7 +1118,7 @@ fn 실제_app은_원본에_없는_화면_배율_키로_전체_ui를_확대하거
 #[test]
 fn 실제_app은_재지정한_자동완성_키로만_제안을_열고_옛_기본_키는_무시한다() {
     const REBOUND: &str =
-        r#"[{"actionId":"monaco.editor.action.triggerSuggest","key":"j","mods":["mod"]}]"#;
+        r#"[{"actionId":"monaco.editor.action.triggerSuggest","key":"y","mods":["mod"]}]"#;
     let mut scene = launch_scene(Focus::Editor, Start::Left);
     prepare(&mut scene, Focus::Editor, Start::Left, "").unwrap();
     let path = scene.first_file.to_str().unwrap().to_owned();
@@ -900,7 +1147,7 @@ fn 실제_app은_재지정한_자동완성_키로만_제안을_열고_옛_기본
         !requested(&scene),
         "the old default still opens suggestions"
     );
-    scene.step(key_events(egui::Key::J, command(false)));
+    scene.step(key_events(egui::Key::Y, command(false)));
     assert!(
         scene.wait(requested),
         "the rebound key never opened suggestions"
@@ -1031,7 +1278,7 @@ fn 실제_app은_재지정한_폴더_열기_키로만_폴더_고르기를_요청
     step(
         application,
         &context,
-        key_events(egui::Key::J, command(false)),
+        key_events(egui::Key::Y, command(false)),
     );
     let observed = requests.clone();
     step_until(
@@ -1054,8 +1301,12 @@ fn 실제_app은_재지정한_폴더_열기_키로만_폴더_고르기를_요청
         .commands_state
         .keybindings
         .inspection_visible_row_ids(&application.locale);
-    for id in ADDED_ROWS {
-        assert!(visible.contains(&id), "{id}: {visible:?}");
+    for addition in taide_native_ui::keymap::NATIVE_ADDITIONS {
+        assert!(
+            visible.contains(&addition.id),
+            "{}: {visible:?}",
+            addition.id
+        );
     }
 }
 
@@ -1083,3 +1334,15 @@ fn 실제_app의_모든_앱_단축키는_팔레트_입력칸에_포커스가_있
 fn 실제_app의_모든_앱_단축키는_보조_창_편집기_포커스에서_그_창에만_원본_동작을_한다() {
     audit(Focus::AuxiliaryEditor);
 }
+
+#[path = "application-view-toggle-shortcut-tests.rs"]
+mod view_toggle_tests;
+
+#[path = "application-file-command-shortcut-tests.rs"]
+mod file_command_tests;
+
+#[path = "application-window-tab-shortcut-tests.rs"]
+mod window_tab_tests;
+
+#[path = "application-navigation-history-tests.rs"]
+mod navigation_history_tests;

@@ -312,5 +312,85 @@
         "key": ",",
         "mods": ["mod"],
         "descriptionKey": "settings.title"
+    },
+    {
+        "id": "view.toggleWordWrap",
+        "key": "z",
+        "mods": ["alt"],
+        "when": "editorTextFocus",
+        "descriptionKey": "keymap.toggleWordWrap"
+    },
+    {
+        "id": "view.toggleProblems",
+        "key": "m",
+        "mods": ["mod", "shift"],
+        "descriptionKey": "problems.toggleAriaLabel"
+    },
+    {
+        "id": "view.togglePanel",
+        "key": "j",
+        "mods": ["mod"],
+        "descriptionKey": "keymap.togglePanel"
+    },
+    {
+        "id": "file.newUntitled",
+        "key": "n",
+        "mods": ["mod"],
+        "descriptionKey": "tab.newUntitledFile"
+    },
+    {
+        "id": "file.saveAs",
+        "key": "s",
+        "mods": ["mod", "shift"],
+        "descriptionKey": "tab.saveAsTitle"
+    },
+    {
+        "id": "file.saveAll",
+        "key": "s",
+        "mods": ["mod", "alt"],
+        "descriptionKey": "keymap.saveAll"
+    },
+    {
+        "id": "tab.moveToNewWindow",
+        "key": "n",
+        "mods": ["mod", "shift"],
+        "descriptionKey": "tab.moveToNewWindow"
+    },
+    {
+        "id": "window.close",
+        "key": "w",
+        "mods": ["mod", "shift"],
+        "descriptionKey": "keymap.closeWindow"
+    },
+    {
+        "id": "window.toggleFullScreen",
+        "key": "f",
+        "mods": ["ctrl", "mod"],
+        "descriptionKey": "keymap.toggleFullScreen"
+    },
+    {
+        "id": "tab.togglePin",
+        "key": "k",
+        "mods": ["mod"],
+        "chord": {
+            "key": "Enter",
+            "mods": ["shift"]
+        },
+        "when": "!terminalFocus",
+        "descriptionKey": "keymap.togglePinTab"
+    },
+    {
+        "id": "navigation.back",
+        "key": "-",
+        "mods": ["ctrl"],
+        "when": "!terminalFocus",
+        "descriptionKey": "keymap.navigateBack"
+    },
+    {
+        "id": "navigation.forward",
+        "key": "-",
+        "mods": ["ctrl", "shift"],
+        "when": "!terminalFocus",
+        "descriptionKey": "keymap.navigateForward"
     }
 ]

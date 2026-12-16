@@ -10,7 +10,21 @@ const SCREEN: [f32; 2] = [640.0, 240.0];
 const FOCUSES: [Focus; 3] = [Focus::Nothing, Focus::Editor, Focus::Terminal];
 const EDITOR_CHORD_PREFIX: &str = "open-keybindings-editor";
 const REPLACEMENT: &str = r#"{"key":"F9","mods":["mod","alt","shift"]}"#;
-const MAC_SYSTEM_KEYS: [&str; 6] = ["q", "h", "m", "tab", "space", "`"];
+const MAC_SYSTEM_SHORTCUTS: [&str; 8] = [
+    r#"{"key":"q","mods":["mod"]}"#,
+    r#"{"key":"h","mods":["mod"]}"#,
+    r#"{"key":"m","mods":["mod"]}"#,
+    r#"{"key":"tab","mods":["mod"]}"#,
+    r#"{"key":"tab","mods":["mod","shift"]}"#,
+    r#"{"key":"space","mods":["mod"]}"#,
+    r#"{"key":"`","mods":["mod"]}"#,
+    r#"{"key":"`","mods":["mod","shift"]}"#,
+];
+const NON_MAC_LIST_KEY_OVERLAPS: [(&str, crate::ui_command_list::Navigation); 2] = [
+    ("view.togglePanel", crate::ui_command_list::Navigation::Next),
+    ("file.newUntitled", crate::ui_command_list::Navigation::Next),
+];
+const EDITOR_TEXT_FOCUS: &str = "editorTextFocus";
 #[cfg(feature = "native-host")]
 const MONACO_WIDGET_DEFAULTS: &str = include_str!("editor-widget-keymap-defaults.json");
 #[cfg(feature = "native-host")]
@@ -36,7 +50,7 @@ impl Focus {
     }
 
     fn home(row: &Row) -> Self {
-        if row.is_monaco {
+        if row.is_monaco || row.when.as_deref() == Some(EDITOR_TEXT_FOCUS) {
             return Focus::Editor;
         }
         if row.when.as_deref() == Some("terminalFocus") {
@@ -100,22 +114,6 @@ fn platform_stage_event(stage: &Value, pressed: bool, is_mac: bool) -> egui::Eve
 struct Press {
     decisions: Vec<Decision>,
     handled: bool,
-}
-
-fn press(
-    windows: &mut Windows,
-    context: &egui::Context,
-    stage: &Value,
-    focus: Focus,
-    overrides: Option<&str>,
-) -> Press {
-    press_event(
-        windows,
-        context,
-        &stage_event(stage, true),
-        focus,
-        overrides,
-    )
 }
 
 fn press_event(
@@ -183,8 +181,24 @@ fn outcome(
     focus: Focus,
     overrides: Option<&str>,
 ) -> Outcome {
+    platform_outcome(context, binding, focus, overrides, IS_MAC)
+}
+
+fn platform_outcome(
+    context: &egui::Context,
+    binding: &Value,
+    focus: Focus,
+    overrides: Option<&str>,
+    is_mac: bool,
+) -> Outcome {
     let mut windows = Windows::default();
-    let first = press(&mut windows, context, binding, focus, overrides);
+    let first = press_event(
+        &mut windows,
+        context,
+        &platform_stage_event(binding, true, is_mac),
+        focus,
+        overrides,
+    );
     if let Some(id) = resolved(&first.decisions) {
         return Outcome::Runs(id);
     }
@@ -201,7 +215,13 @@ fn outcome(
             Outcome::Passes
         };
     };
-    let second = press(&mut windows, context, second, focus, overrides);
+    let second = press_event(
+        &mut windows,
+        context,
+        &platform_stage_event(second, true, is_mac),
+        focus,
+        overrides,
+    );
     match resolved(&second.decisions) {
         Some(id) => Outcome::Runs(id),
         None if second.decisions.contains(&Decision::NoMatch) => Outcome::ChordNoMatch,
@@ -263,6 +283,14 @@ fn editor_widget_command(event: &egui::Event, is_mac: bool, visible: bool) -> Op
                 && matches!(command.execution, Execution::Native(native) if native == run)
         })
         .map(|command| command.id.clone())
+}
+
+fn command_list_step(binding: &Value, is_mac: bool) -> Option<crate::ui_command_list::Navigation> {
+    let egui::Event::Key { key, modifiers, .. } = platform_stage_event(binding, true, is_mac)
+    else {
+        return None;
+    };
+    crate::ui_command_list::navigation(key, modifiers)
 }
 
 fn with_editor_widgets(row: &Row, binding: &Value, focus: Focus, outcome: Outcome) -> Outcome {
@@ -327,7 +355,7 @@ fn expected(row: &Row, focus: Focus) -> Expected {
             return Expected::NotThisRow;
         }
         if focus == Focus::Editor && has_chord {
-            return if EDITOR_GROUPS.contains(&row.id.as_str()) {
+            return if is_editor_group(&row.id) {
                 runs()
             } else {
                 Expected::Exactly(Outcome::ChordNoMatch)
@@ -366,8 +394,16 @@ fn audited_rows() -> Vec<Row> {
 }
 
 fn mac_context() -> egui::Context {
+    platform_context(IS_MAC)
+}
+
+fn platform_context(is_mac: bool) -> egui::Context {
     let context = egui::Context::default();
-    context.set_os(egui::os::OperatingSystem::Mac);
+    context.set_os(if is_mac {
+        egui::os::OperatingSystem::Mac
+    } else {
+        egui::os::OperatingSystem::Windows
+    });
     context
 }
 
@@ -503,37 +539,157 @@ fn 재지정한_모든_행은_새_키로만_실행되고_옛_기본_키는_편�
 }
 
 #[test]
+fn 처리한_option_키_바로_뒤에_오는_그_키의_글자는_삼키고_넘긴_option_키의_글자는_그대로_둔다() {
+    const OPTION_Z: &str = r#"{"key":"z","mods":["alt"]}"#;
+    const OPTION_Z_TEXT: &str = "Ω";
+    let context = mac_context();
+    let binding: Value = serde_json::from_str(OPTION_Z).unwrap();
+    let key = stage_event(&binding, true);
+    let text = egui::Event::Text(OPTION_Z_TEXT.into());
+    for (focus, handled) in [
+        (Focus::Editor, true),
+        (Focus::Terminal, false),
+        (Focus::Nothing, false),
+    ] {
+        let mut windows = Windows::default();
+        let mut outcomes = Vec::new();
+        let mut output = context.run_ui(
+            egui::RawInput {
+                events: vec![key.clone(), text.clone()],
+                ..Default::default()
+            },
+            |ui| {
+                let events = ui.input(|input| input.events.clone());
+                for (index, event) in events.iter().enumerate() {
+                    outcomes.push(
+                        windows
+                            .route(
+                                Route {
+                                    context: ui.ctx(),
+                                    event,
+                                    index,
+                                    scope: focus.scope(),
+                                    composing: false,
+                                    overrides: None,
+                                },
+                                |decision| matches!(decision, Decision::Dispatch(_)),
+                            )
+                            .unwrap(),
+                    );
+                }
+            },
+        );
+        output.textures_delta.clear();
+        assert_eq!(outcomes, [handled, handled], "{focus:?}");
+    }
+}
+
+#[test]
 fn 추가한_단축키는_키바인딩_편집기에_보이고_정의된_다른_어떤_단축키와도_겹치지_않는다() {
     let now = Instant::now();
+    let replacement: Value = serde_json::from_str(REPLACEMENT).unwrap();
+    let system_shortcuts = MAC_SYSTEM_SHORTCUTS
+        .map(|shortcut| Stage::parse(&serde_json::from_str(shortcut).unwrap()).unwrap());
     for is_mac in [true, false] {
+        let context = platform_context(is_mac);
         let rows = rows(&Overrides::default(), is_mac).unwrap();
-        for (id, title, binding) in ADDED_SHORTCUTS {
-            let value: Value = serde_json::from_str(binding).unwrap();
+        for addition in NATIVE_ADDITIONS {
+            let id = addition.id;
+            let value: Value = serde_json::from_str(addition.binding).unwrap();
             let row = rows
                 .iter()
                 .find(|row| row.id == id)
                 .unwrap_or_else(|| panic!("{id}: the keybinding editor has no row"));
-            assert_eq!(row.title_key, title, "{id}");
-            assert!(!row.is_unavailable && !row.is_monaco, "{id}");
-            assert_eq!(row.effective_binding().json(), value, "{id} mac={is_mac}");
-            let stage = Stage::parse(&value).unwrap();
-            assert!(
-                stage.command && !MAC_SYSTEM_KEYS.contains(&canonical(&stage.key).as_str()),
-                "{id}: a command chord that neither types text nor shadows a macOS system key"
+            assert_eq!(row.title_key, addition.title_key, "{id}");
+            assert_eq!(
+                row.category_key.as_deref(),
+                Some(addition.category_key),
+                "{id}"
             );
-            let event = row.effective_binding().event(is_mac);
-            let mut map = Keymap::new().unwrap();
+            assert_eq!(row.when.as_deref(), addition.when, "{id}");
+            assert_eq!(
+                row.command_id.is_some(),
+                addition.command != AddedCommand::KeymapOnly,
+                "{id}"
+            );
+            assert!(!row.is_unavailable && !row.is_monaco, "{id}");
+            let has_key = is_mac || !addition.is_mac_only;
+            if has_key {
+                assert_eq!(row.effective_binding().json(), value, "{id} mac={is_mac}");
+            } else {
+                assert!(row.is_unassigned(), "{id}: no default key outside macOS");
+            }
+            let stage = Stage::parse(&value).unwrap();
+            let chord = value.get("chord").and_then(Stage::parse);
+            assert!(
+                stage.command || stage.control || addition.when == Some(EDITOR_TEXT_FOCUS),
+                "{id}: a key that types text outside the code editor"
+            );
+            assert!(
+                !system_shortcuts
+                    .iter()
+                    .any(|system| system.same_keys(&stage)),
+                "{id}: shadows a macOS system shortcut"
+            );
+            let runs = Outcome::Runs(id.into());
+            let enabled = |when: Option<&str>, focus: Focus| {
+                Entry {
+                    id: id.into(),
+                    first: stage.clone(),
+                    second: None,
+                    when: when.map(str::to_owned),
+                }
+                .enabled(focus.scope())
+            };
             for focus in FOCUSES {
+                let actual = platform_outcome(&context, &value, focus, None, is_mac);
                 assert_eq!(
-                    map.decide(&event, focus.scope(), is_mac, now),
-                    Decision::Dispatch(id.into()),
-                    "{id} {focus:?} mac={is_mac}"
+                    actual == runs,
+                    has_key && enabled(addition.when, focus),
+                    "{id} {focus:?} mac={is_mac}: {actual:?}"
                 );
             }
+            let rebound = Overrides::default()
+                .assign(id, &Binding::parse(&replacement).unwrap())
+                .json()
+                .unwrap();
+            let rebound_row = super::catalog::rows(&Overrides::parse(Some(&rebound)), is_mac)
+                .unwrap()
+                .into_iter()
+                .find(|row| row.id == id)
+                .unwrap();
+            assert_eq!(rebound_row.effective_binding().json(), replacement, "{id}");
+            for focus in FOCUSES {
+                let actual =
+                    platform_outcome(&context, &replacement, focus, Some(&rebound), is_mac);
+                assert_eq!(
+                    actual == runs,
+                    enabled(rebound_row.when.as_deref(), focus),
+                    "{id} rebound {focus:?} mac={is_mac}: {actual:?}"
+                );
+                assert_ne!(
+                    platform_outcome(&context, &value, focus, Some(&rebound), is_mac),
+                    runs,
+                    "{id} old key after rebinding {focus:?} mac={is_mac}"
+                );
+            }
+            if !has_key {
+                continue;
+            }
+            let shares_second = |other: Option<&Stage>| match (&chord, other) {
+                (Some(added), Some(other)) => added.same_keys(other),
+                _ => true,
+            };
+            let event = row.effective_binding().event(is_mac);
+            let mut map = Keymap::new().unwrap();
             let app_owners = map
                 .base
                 .iter()
-                .filter(|entry| entry.id != id && entry.first.matches(&event, is_mac))
+                .filter(|entry| {
+                    entry.id != id
+                        && entry.first.matches(&event, is_mac)
+                        && shares_second(entry.second.as_ref())
+                })
                 .map(|entry| entry.id.as_str())
                 .collect::<Vec<_>>();
             assert!(app_owners.is_empty(), "{id} mac={is_mac}: {app_owners:?}");
@@ -561,34 +717,252 @@ fn 추가한_단축키는_키바인딩_편집기에_보이고_정의된_다른_�
                         .as_deref()
                         .is_none_or(|target| (target == "mac") == is_mac)
                 })
-                .filter(|binding| binding.entry.first.matches(&editor_event, true))
+                .filter(|binding| {
+                    binding.entry.first.matches(&editor_event, true)
+                        && shares_second(binding.entry.second.as_ref())
+                })
                 .map(|binding| binding.entry.id.as_str())
                 .collect::<Vec<_>>();
             assert!(
                 editor_owners.is_empty(),
                 "{id} mac={is_mac}: {editor_owners:?}"
             );
-            assert_eq!(
-                map.decide_editor(&event, is_mac, now),
-                Decision::None,
-                "{id} mac={is_mac}"
-            );
+            if chord.is_none() {
+                assert_eq!(
+                    map.decide_editor(&event, is_mac, now),
+                    Decision::None,
+                    "{id} mac={is_mac}"
+                );
+            }
             let row_owners = rows
                 .iter()
                 .filter(|other| {
+                    let binding = other.effective_binding();
                     other.id != id
-                        && !other.effective_binding().key().is_empty()
-                        && other.effective_binding().matches(&event, is_mac)
+                        && !binding.key().is_empty()
+                        && binding.matches(&event, is_mac)
+                        && shares_second(
+                            binding.json().get("chord").and_then(Stage::parse).as_ref(),
+                        )
                 })
                 .map(|other| other.id.as_str())
                 .collect::<Vec<_>>();
-            assert!(row_owners.is_empty(), "{id} mac={is_mac}: {row_owners:?}");
+            let label_overlaps = NON_MAC_LABEL_OVERLAPS
+                .iter()
+                .filter(|(added, _)| !is_mac && *added == id)
+                .map(|(_, row)| *row)
+                .collect::<Vec<_>>();
+            assert_eq!(row_owners, label_overlaps, "{id} mac={is_mac}");
+            for overlap in &label_overlaps {
+                let row = rows.iter().find(|row| row.id == *overlap).unwrap();
+                assert!(row.is_monaco && row.binding.key().is_empty(), "{overlap}");
+                assert!(
+                    row.default_binding_label
+                        .as_deref()
+                        .is_some_and(|label| label.starts_with('⌃')),
+                    "{overlap}: a macOS-only label read as Ctrl elsewhere"
+                );
+            }
             assert!(
                 !editor_widget_takes(&value, is_mac),
                 "{id} mac={is_mac}: an editor widget shortcut"
             );
         }
     }
+}
+
+#[test]
+fn 추가한_단축키가_앱_키로_가리는_명령_목록_키는_다른_os의_ctrl_n과_ctrl_j_다음_키뿐이다() {
+    let map = Keymap::new().unwrap();
+    for is_mac in [true, false] {
+        let context = platform_context(is_mac);
+        let rows = rows(&Overrides::default(), is_mac).unwrap();
+        let mut shadowed = Vec::new();
+        for addition in NATIVE_ADDITIONS {
+            let id = addition.id;
+            if !is_mac && addition.is_mac_only {
+                continue;
+            }
+            let value: Value = serde_json::from_str(addition.binding).unwrap();
+            let Some(step) = command_list_step(&value, is_mac) else {
+                continue;
+            };
+            if value.get("chord").is_some() {
+                let event = rows
+                    .iter()
+                    .find(|row| row.id == id)
+                    .unwrap()
+                    .effective_binding()
+                    .event(is_mac);
+                assert!(
+                    map.base.iter().any(|entry| {
+                        entry.second.is_some()
+                            && entry.first.matches(&event, is_mac)
+                            && NATIVE_ADDITIONS.iter().all(|added| added.id != entry.id)
+                    }),
+                    "{id} mac={is_mac}: no original chord starts with this command list key"
+                );
+                continue;
+            }
+            assert_eq!(
+                platform_outcome(&context, &value, Focus::Nothing, None, is_mac),
+                Outcome::Runs(id.into()),
+                "{id} mac={is_mac}: the app keymap takes the key before the command list"
+            );
+            shadowed.push((id, step));
+        }
+        let expected = if is_mac {
+            Vec::new()
+        } else {
+            NON_MAC_LIST_KEY_OVERLAPS.to_vec()
+        };
+        assert_eq!(shadowed, expected, "mac={is_mac}");
+    }
+}
+
+#[test]
+fn 창과_탭_네_기본_키는_원본_표기_규칙대로_보이고_전체_화면만_mac_밖에서_키가_없다() {
+    for (id, mac, other) in [
+        ("tab.moveToNewWindow", "⇧⌘N", "Ctrl+Shift+N"),
+        ("window.close", "⇧⌘W", "Ctrl+Shift+W"),
+        ("window.toggleFullScreen", "⌃⌘F", ""),
+        ("tab.togglePin", "⌘K ⇧ENTER", "Ctrl+K Shift+ENTER"),
+    ] {
+        for (is_mac, expected) in [(true, mac), (false, other)] {
+            let rows = rows(&Overrides::default(), is_mac).unwrap();
+            let binding = rows
+                .iter()
+                .find(|row| row.id == id)
+                .unwrap()
+                .effective_binding();
+            let label = if binding.key().is_empty() {
+                String::new()
+            } else {
+                binding.label(is_mac)
+            };
+            assert_eq!(label, expected, "{id} mac={is_mac}");
+        }
+    }
+}
+
+#[test]
+fn 뒤로_앞으로_기본_키는_mac에서만_ctrl_빼기이고_cmd_빼기와_다른_os의_ctrl_빼기는_글꼴_줄이기로_남으며_터미널에서는_넘긴다()
+ {
+    const BACK: &str = "navigation.back";
+    const FORWARD: &str = "navigation.forward";
+    const FONT_SIZE_DOWN: &str = "font-size-down";
+    let control_minus: Value = serde_json::from_str(r#"{"key":"-","mods":["ctrl"]}"#).unwrap();
+    let control_shift_minus: Value =
+        serde_json::from_str(r#"{"key":"-","mods":["ctrl","shift"]}"#).unwrap();
+    let command_minus: Value = serde_json::from_str(r#"{"key":"-","mods":["mod"]}"#).unwrap();
+    for (id, mac) in [(BACK, "⌃-"), (FORWARD, "⌃⇧-")] {
+        for (is_mac, expected) in [(true, mac), (false, "")] {
+            let rows = rows(&Overrides::default(), is_mac).unwrap();
+            let binding = rows
+                .iter()
+                .find(|row| row.id == id)
+                .unwrap()
+                .effective_binding();
+            let label = if binding.key().is_empty() {
+                String::new()
+            } else {
+                binding.label(is_mac)
+            };
+            assert_eq!(label, expected, "{id} mac={is_mac}");
+        }
+    }
+    let mac = platform_context(true);
+    for focus in [Focus::Nothing, Focus::Editor] {
+        for (binding, id) in [
+            (&control_minus, BACK),
+            (&control_shift_minus, FORWARD),
+            (&command_minus, FONT_SIZE_DOWN),
+        ] {
+            assert_eq!(
+                platform_outcome(&mac, binding, focus, None, true),
+                Outcome::Runs(id.into()),
+                "{id} {focus:?}"
+            );
+        }
+    }
+    for binding in [&control_minus, &control_shift_minus] {
+        assert_eq!(
+            platform_outcome(&mac, binding, Focus::Terminal, None, true),
+            Outcome::Passes,
+            "{binding}"
+        );
+    }
+    let other = platform_context(false);
+    for focus in FOCUSES {
+        assert_eq!(
+            platform_outcome(&other, &control_minus, focus, None, false),
+            Outcome::Runs(FONT_SIZE_DOWN.into()),
+            "{focus:?}"
+        );
+        assert!(
+            !matches!(
+                platform_outcome(&other, &control_shift_minus, focus, None, false),
+                Outcome::Runs(id) if id == BACK || id == FORWARD
+            ),
+            "{focus:?}"
+        );
+    }
+}
+
+#[test]
+fn 탭_고정_chord는_다른_cmd_k_chord와_같은_대기_표시를_보이고_편집기에서도_실행되며_터미널에서는_cmd_k를_넘긴다()
+ {
+    const PIN: &str = "tab.togglePin";
+    const WAITING: &str = "⌘K";
+    let context = mac_context();
+    let defaults: Vec<Value> = serde_json::from_str(DEFAULTS).unwrap();
+    let binding = |id: &str| {
+        defaults
+            .iter()
+            .find(|entry| entry["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    let pin = binding(PIN);
+    for focus in [Focus::Nothing, Focus::Editor] {
+        let waiting = ["toggle-zen-mode", PIN].map(|id| {
+            let mut windows = Windows::default();
+            let first = press_event(
+                &mut windows,
+                &context,
+                &stage_event(&binding(id), true),
+                focus,
+                None,
+            );
+            assert_eq!(resolved(&first.decisions), None, "{id} {focus:?}");
+            windows
+                .chord_status(&context, Instant::now(), IS_MAC)
+                .shortcut
+        });
+        assert_eq!(waiting[0].as_deref(), Some(WAITING), "{focus:?}");
+        assert_eq!(waiting[1], waiting[0], "{focus:?}");
+        assert_eq!(
+            outcome(&context, &pin, focus, None),
+            Outcome::Runs(PIN.into()),
+            "{focus:?}"
+        );
+    }
+    let mut windows = Windows::default();
+    let first = press_event(
+        &mut windows,
+        &context,
+        &stage_event(&pin, true),
+        Focus::Terminal,
+        None,
+    );
+    assert!(!first.handled);
+    assert_eq!(first.decisions, [Decision::None]);
+    assert_eq!(
+        windows
+            .chord_status(&context, Instant::now(), IS_MAC)
+            .shortcut,
+        None
+    );
 }
 
 #[cfg(feature = "native-host")]

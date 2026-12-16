@@ -210,6 +210,8 @@ pub mod missing_draft;
 mod motion_preference;
 #[path = "native-notifications.rs"]
 pub mod native_notifications;
+#[path = "navigation-history.rs"]
+mod navigation_history;
 #[path = "navigation-icons.rs"]
 mod navigation_icons;
 mod open_path_dialog;
