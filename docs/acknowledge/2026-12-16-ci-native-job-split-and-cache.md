@@ -36,12 +36,14 @@ run 49799055865(`e86dbb55`)의 `native` job, 게이트 단계 35분 31초. 단�
 
 | 항목 | 내용 |
 | --- | --- |
-| A. 문서 전용 변경 | 새 `changes` job 이 push·PR 의 바뀐 파일을 GitHub compare API 로 받아, 전부 `docs/**/*.md` 또는 `docs/utils/**/*.json` 이면 `rust`·`native` job 을 건너뜁니다. `frontend` job 은 언제나 돕니다(prettier 검사가 문서를 덮음). 비교할 수 없는 경우(첫 push, force push, 파일 300개 이상, 수동 실행, API 오류)는 코드 변경으로 봅니다 |
+| A. 문서 전용 변경 | 새 `changes` job 이 바뀐 파일을 GitHub compare API 로 받아, 전부 `docs/**/*.md` 또는 `docs/utils/**/*.json` 이면 `rust`·`native` job 을 건너뜁니다. `frontend` job 은 언제나 돕니다(prettier 검사가 문서를 덮음). 비교할 수 없는 경우(첫 실행, 파일 300개 이상, 수동 실행, API 오류)는 코드 변경으로 봅니다 |
+| A 의 비교 기준 | push 는 직전 push 가 아니라 "이 브랜치에서 끝까지 돈(취소되지 않은) 마지막 CI 실행의 커밋"과 비교합니다. 새 push 가 앞 실행을 취소하므로, 직전 push 와만 비교하면 코드 push 의 실행을 문서 push 가 취소한 뒤 건너뛰어 그 코드가 검사되지 않는 구멍이 생깁니다(2026-12-16 23:35 에 메인이 찾아 같은 날 고침). PR 은 PR 의 base 와 비교합니다 |
 | 문서로 치지 않는 것 | `docs/quality-assurance/assets/*.json`(native 검사가 `include_str!` 로 읽는 원본 대조 자료 2개가 있음), `docs/utils/` 의 script(게이트 script 포함), 저장소 루트의 md |
 | B. 병렬 4묶음 | 게이트 script 에 환경 변수 `TAIDE_NATIVE_GATE_GROUPS`(공백으로 구분, 기본은 네 묶음 전부)를 더했습니다. 묶음: `app`(lsp-mock, 앱 검사), `app-extra`(lsp-mock, 앱 inspection, 앱 clippy 2종, 앱 fmt), `ui`(UI 검사·clippy·fmt), `crates`(editor·syntax·terminal·retained·공용 검사, clippy 4종, fmt 3종). 네 묶음을 합치면 기존 21단계 전부이고 명령은 한 글자도 바뀌지 않았습니다. 모르는 묶음 이름과 빈 선택은 종료 코드 2 로 거절합니다(이름을 잘못 적어 아무것도 돌지 않고 통과하는 일을 막음) |
 | 로컬 게이트 | 변수를 주지 않으면 지금까지와 같은 순서로 21단계 전부를 돕니다 |
 | C. 캐시 | `Swatinem/rust-cache` 의 target 캐시를 켜고 묶음마다 키를 나눴습니다(`native-<묶음>`). 이 action 은 registry 의존성의 산출물만 남기고 저장하므로, 저장소 안의 crate 와 vendored fork 는 매번 다시 컴파일됩니다 |
 | 실패 로그 | artifact 이름이 `native-gate-logs` 에서 `native-gate-logs-<묶음>` 으로 바뀝니다 |
+| 캐시 저장 | 검사가 실패한 job 도 의존성 캐시를 저장합니다(`cache-on-failure: true`). 캐시에는 registry 의존성 산출물만 들어 검사 결과와 무관합니다 |
 
 ## 검토한 기법
 
@@ -57,7 +59,7 @@ run 49799055865(`e86dbb55`)의 `native` job, 게이트 단계 35분 31초. 단�
 
 - 로컬: `bash -n`, 모르는 묶음(`nope`)과 빈 선택 → 종료 코드 2, `TAIDE_NATIVE_GATE_GROUPS=crates` 실행 → 자기 12단계만 돌고 종료 코드 0(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-group-crates-1216.out`).
 - workflow: `actionlint` 종료 코드 0, prettier 통과. 문서 전용 판정 식은 표본 파일 목록 여섯 가지(문서만, 게이트 script 포함, docs 자산, native 코드, workflow, 루트 md)로 확인.
-- CI 실측(push 뒤): 묶음별 소요 시간과 캐시 크기는 `docs/PROCESS.md` 에 적습니다. 캐시 합계가 저장소 한도(10GB)에 가까우면 C 를 되돌립니다.
+- CI 실측 1회차(run 49814905849, 캐시 없음): `changes` 3초, `frontend` 1분 14초, `rust` 2분 14초, `native (crates)` 9분 35초, `native (ui)` 8분 37초, `native (app-extra)` 24분 7초, `native (app)` 20분 22초. 전체 벽시계 24분(바꾸기 전 36~43분). 캐시 크기: app-extra 728MiB, ui 376MiB, crates 124MiB, 저장소 합계 2.6GiB(한도 10GB)라 C 를 유지합니다. `app-extra` 가 가장 긴 것은 캐시가 없을 때 검사용과 clippy 용 의존성을 둘 다 처음부터 컴파일하기 때문이고, 캐시가 채워진 뒤의 수치는 `docs/PROCESS.md` 에 적습니다.
 
 ## 영향
 

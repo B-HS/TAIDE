@@ -16,12 +16,17 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
-    # A push or pull request that only touches docs/**/*.md or docs/utils/**/*.json skips the two
-    # macOS jobs. frontend always runs because its format check covers the docs. Anything this
-    # step cannot compare (first push, force push, 300 or more files, manual run) counts as code.
+    # Changes that only touch docs/**/*.md or docs/utils/**/*.json skip the two macOS jobs.
+    # frontend always runs because its format check covers the docs. A push is compared with the
+    # head of the last run on this branch that ran to the end, not with the previous push, so a
+    # docs push that cancels a running code push still runs them. Anything this step cannot
+    # compare (first run, API error, 300 or more files, manual run) counts as code.
     changes:
         runs-on: ubuntu-latest
         timeout-minutes: 5
+        permissions:
+            contents: read
+            actions: read
         outputs:
             code: ${{ steps.filter.outputs.code }}
         steps:
@@ -30,12 +35,20 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   EVENT: ${{ github.event_name }}
                   REPOSITORY: ${{ github.repository }}
-                  BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+                  BRANCH: ${{ github.ref_name }}
+                  PULL_BASE: ${{ github.event.pull_request.base.sha }}
                   HEAD: ${{ github.sha }}
               run: |
                   code=true
-                  if [ "$EVENT" != workflow_dispatch ] && [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ]; then
-                      if files=$(gh api "repos/$REPOSITORY/compare/$BASE...$HEAD" --jq '.files[].filename') && [ -n "$files" ]; then
+                  base=
+                  if [ "$EVENT" = pull_request ]; then
+                      base=$PULL_BASE
+                  elif [ "$EVENT" = push ]; then
+                      base=$(gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=$BRANCH&status=completed&per_page=30" --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .head_sha][0] // empty') || base=
+                  fi
+                  echo "base=$base head=$HEAD"
+                  if [ -n "$base" ]; then
+                      if files=$(gh api "repos/$REPOSITORY/compare/$base...$HEAD" --jq '.files[].filename') && [ -n "$files" ]; then
                           count=$(printf '%s\n' "$files" | wc -l)
                           if [ "$count" -lt 300 ] && ! printf '%s\n' "$files" | grep -qvE '^docs/.*\.md$|^docs/utils/.*\.json$'; then
                               code=false
