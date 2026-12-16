@@ -156,6 +156,7 @@ jobs:
                   workspaces: |
                       ${{ matrix.workspace }} -> ../../target-native
                   shared-key: native-${{ matrix.group }}
+                  cache-on-failure: true
                   save-if: ${{ github.event_name == 'push' }}
 
             - name: Native merge gate
