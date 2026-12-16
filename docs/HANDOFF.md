@@ -76,7 +76,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - `fix-desktop-17` 은 21:31 에 끝나 병합했습니다(`d9eb9a5d`, `gate-1216c` 통과). 아래 표의 `fix-desktop-17` 행은 정지 시점의 기록입니다.
 - `fix-desktop-16` 은 21:56 에 끝나 병합했습니다(`df610f12`, SVG 삭제 `aefe7b3d`, `gate-1216d` 통과). 아래 표의 `fix-desktop-16` 행도 정지 시점의 기록입니다. `fix-desktop-11` 은 23:19 에 끝나 병합했습니다(`f29a8538`, `gate-1216e` 통과). 아래 표의 네 행은 모두 정지 시점의 기록이고 지금은 네 lane 모두 병합·회수됐습니다.
 - CI 의 `native` 는 2026-12-16 밤 두 번 연속 앱 검사의 시간 초과로 실패했습니다(내장 TS 2건, 이어서 peek 닫힘 단언과 폴더 터미널 대기). 원인 후보는 앱 검사의 대기 반복 175곳이 기다리는 동안 CPU 를 계속 쓰는 것이고, lane `fix-desktop-21` 이 고칩니다(`docs/PROCESS.md`). 31-B2 는 partial 입니다.
-- 실행 중이거나 대기 중인 lane: `fix-desktop-19`(새 단축키 11개, 실행 중), `fix-desktop-21`(대기 도우미), `fix-desktop-20`(남은 원본 대조 항목, 지시문만 있음).
+- 2026-12-16 23:45 사용자 정지 지시("지금 1시간 30분 넘게도는 lane을 마지막으로 나머지 workflow는 끄고 멈춰"): `fix-desktop-19`(새 단축키 11개)만 끝까지 두고 끝나면 병합까지 한 뒤 멈춥니다. `fix-desktop-21`(앱 검사 대기 방식)은 23:46 에 정지했고 worktree 가 남아 있습니다(코드 변경 없음, 지시문에 "다시 시작할 때" 절). `fix-desktop-20`(남은 원본 대조 항목)은 지시문만 있고 시작하지 않았습니다.
 - lane 결과에서 메인이 정한 것(분할선 hover 색 범위 등)은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 10절입니다.
 - 실행 상태는 `docs/PROCESS.md` 의 "새 세션" 줄 아래 체크리스트가 정본입니다.
 

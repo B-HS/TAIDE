@@ -19,7 +19,7 @@ Workflow 도구가 없는 실행 환경에서도 같은 lane을 그대로 돌릴
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 (브랜치 lane/fix-desktop-21) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-21 만 씁니다.
-- 다른 lane(fix-desktop-19)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(없음)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -97,6 +97,12 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 ## 경계
 - 같은 시간에 fix-desktop-19 lane 이 새 단축키와 명령을 더합니다(새 검사 파일 여러 개와 application-shortcut-audit-tests.rs, application-editor-actions-tests.rs 의 일부). 이 lane 은 검사의 대기 반복 안에서 쉬는 줄만 바꾸므로 같은 파일이라도 줄이 겹치지 않게 최소로 고칩니다. fix-desktop-19 가 새로 만든 검사 파일은 이 worktree 에 없으므로, 병합 뒤 남는 yield_now 반복이 있을 수 있습니다. 끝날 때 남은 곳을 세는 명령과 수를 QA 에 적습니다.
 - fix-desktop-11 이 넣은 내장 TS 엔진 차례 잠금(editor-typescript-tests.rs 의 exclusive_engine_test, assert_engine_turn)은 바꾸지 않습니다.
+
+## 다시 시작할 때 (2026-12-16 23:46 사용자 지시로 정지됨)
+이 lane 은 첫 묶음 idle-step 을 시작한 지 15분 만에 사용자 지시로 정지됐습니다(다른 lane 하나만 남기고 나머지를 끄라는 지시). worktree 에는 정지 전 작업자가 쓰던 두 파일만 있고 코드 변경은 없습니다: docs/quality-assurance/2026-12-17-native-lane-fix-desktop-21-idle-step.md(QA 초안)와 docs/utils/2026-12-17-native-idle-step-inventory.mjs(대기 반복 목록을 만드는 script). 다시 시작한 작업자는 다음을 지킵니다.
+- 맨 먼저 git status 로 worktree 를 확인하고 위 두 파일을 끝까지 읽습니다. 쓸 수 있는 내용은 이어서 쓰고, QA 초안에 적힌 측정값은 실행이 끝난 것인지(명령과 종료 코드, 결과 수가 함께 있는지) 확인한 뒤 끝난 것만 믿습니다. 끊긴 측정은 다시 실행합니다.
+- 이 worktree 의 기준 커밋은 fb1c6450 이고 그 뒤에 fix-desktop-19(새 단축키와 명령, 새 검사 파일 여러 개)가 병합됐을 수 있습니다. 메인이 worktree 를 새 기준으로 올렸으면 지시문의 base 가 그 커밋입니다. 새 기준에 더해진 검사 파일의 대기 반복도 대상에 넣습니다.
+- 같은 시간에 도는 다른 lane 이 있는지는 메인이 실행할 때의 상태에 따릅니다. note 의 경계 절에 적힌 fix-desktop-19 는 병합된 뒤라면 경계가 아니라 기준에 든 코드입니다.
 
 
 # 절대 규칙
@@ -149,7 +155,7 @@ QA 묶음키는 "idle-step" 입니다.
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 (브랜치 lane/fix-desktop-21) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-21 만 씁니다.
-- 다른 lane(fix-desktop-19)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(없음)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -227,6 +233,12 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 ## 경계
 - 같은 시간에 fix-desktop-19 lane 이 새 단축키와 명령을 더합니다(새 검사 파일 여러 개와 application-shortcut-audit-tests.rs, application-editor-actions-tests.rs 의 일부). 이 lane 은 검사의 대기 반복 안에서 쉬는 줄만 바꾸므로 같은 파일이라도 줄이 겹치지 않게 최소로 고칩니다. fix-desktop-19 가 새로 만든 검사 파일은 이 worktree 에 없으므로, 병합 뒤 남는 yield_now 반복이 있을 수 있습니다. 끝날 때 남은 곳을 세는 명령과 수를 QA 에 적습니다.
 - fix-desktop-11 이 넣은 내장 TS 엔진 차례 잠금(editor-typescript-tests.rs 의 exclusive_engine_test, assert_engine_turn)은 바꾸지 않습니다.
+
+## 다시 시작할 때 (2026-12-16 23:46 사용자 지시로 정지됨)
+이 lane 은 첫 묶음 idle-step 을 시작한 지 15분 만에 사용자 지시로 정지됐습니다(다른 lane 하나만 남기고 나머지를 끄라는 지시). worktree 에는 정지 전 작업자가 쓰던 두 파일만 있고 코드 변경은 없습니다: docs/quality-assurance/2026-12-17-native-lane-fix-desktop-21-idle-step.md(QA 초안)와 docs/utils/2026-12-17-native-idle-step-inventory.mjs(대기 반복 목록을 만드는 script). 다시 시작한 작업자는 다음을 지킵니다.
+- 맨 먼저 git status 로 worktree 를 확인하고 위 두 파일을 끝까지 읽습니다. 쓸 수 있는 내용은 이어서 쓰고, QA 초안에 적힌 측정값은 실행이 끝난 것인지(명령과 종료 코드, 결과 수가 함께 있는지) 확인한 뒤 끝난 것만 믿습니다. 끊긴 측정은 다시 실행합니다.
+- 이 worktree 의 기준 커밋은 fb1c6450 이고 그 뒤에 fix-desktop-19(새 단축키와 명령, 새 검사 파일 여러 개)가 병합됐을 수 있습니다. 메인이 worktree 를 새 기준으로 올렸으면 지시문의 base 가 그 커밋입니다. 새 기준에 더해진 검사 파일의 대기 반복도 대상에 넣습니다.
+- 같은 시간에 도는 다른 lane 이 있는지는 메인이 실행할 때의 상태에 따릅니다. note 의 경계 절에 적힌 fix-desktop-19 는 병합된 뒤라면 경계가 아니라 기준에 든 코드입니다.
 
 
 # 절대 규칙
@@ -345,6 +357,12 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 ## 경계
 - 같은 시간에 fix-desktop-19 lane 이 새 단축키와 명령을 더합니다(새 검사 파일 여러 개와 application-shortcut-audit-tests.rs, application-editor-actions-tests.rs 의 일부). 이 lane 은 검사의 대기 반복 안에서 쉬는 줄만 바꾸므로 같은 파일이라도 줄이 겹치지 않게 최소로 고칩니다. fix-desktop-19 가 새로 만든 검사 파일은 이 worktree 에 없으므로, 병합 뒤 남는 yield_now 반복이 있을 수 있습니다. 끝날 때 남은 곳을 세는 명령과 수를 QA 에 적습니다.
 - fix-desktop-11 이 넣은 내장 TS 엔진 차례 잠금(editor-typescript-tests.rs 의 exclusive_engine_test, assert_engine_turn)은 바꾸지 않습니다.
+
+## 다시 시작할 때 (2026-12-16 23:46 사용자 지시로 정지됨)
+이 lane 은 첫 묶음 idle-step 을 시작한 지 15분 만에 사용자 지시로 정지됐습니다(다른 lane 하나만 남기고 나머지를 끄라는 지시). worktree 에는 정지 전 작업자가 쓰던 두 파일만 있고 코드 변경은 없습니다: docs/quality-assurance/2026-12-17-native-lane-fix-desktop-21-idle-step.md(QA 초안)와 docs/utils/2026-12-17-native-idle-step-inventory.mjs(대기 반복 목록을 만드는 script). 다시 시작한 작업자는 다음을 지킵니다.
+- 맨 먼저 git status 로 worktree 를 확인하고 위 두 파일을 끝까지 읽습니다. 쓸 수 있는 내용은 이어서 쓰고, QA 초안에 적힌 측정값은 실행이 끝난 것인지(명령과 종료 코드, 결과 수가 함께 있는지) 확인한 뒤 끝난 것만 믿습니다. 끊긴 측정은 다시 실행합니다.
+- 이 worktree 의 기준 커밋은 fb1c6450 이고 그 뒤에 fix-desktop-19(새 단축키와 명령, 새 검사 파일 여러 개)가 병합됐을 수 있습니다. 메인이 worktree 를 새 기준으로 올렸으면 지시문의 base 가 그 커밋입니다. 새 기준에 더해진 검사 파일의 대기 반복도 대상에 넣습니다.
+- 같은 시간에 도는 다른 lane 이 있는지는 메인이 실행할 때의 상태에 따릅니다. note 의 경계 절에 적힌 fix-desktop-19 는 병합된 뒤라면 경계가 아니라 기준에 든 코드입니다.
 작업자 요약: [{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]},{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]}]
 확인: (1) 원본 TS 동작과 화면·상태·상호작용 일치(빠진 분기: 오류·빈 상태·비활성·취소·수명), 새로 만든 동작, (2) 실제 앱 경로 도달(unwired 아님), (3) 정확성 버그(상태 수명·동시성·오래된 응답·패닉·성능 급락), (4) 테스트가 실제로 동작을 단언하는지, Cargo.toml·Cargo.lock 변경, 대기 제한 시간(DEADLINE 등)이나 게이트의 test-threads·게이트 script·CI yml 을 바꾼 곳, 단언을 지우거나 약하게 한 곳, 대기 조건을 '단언할 상태'가 아닌 고정 시간 대기로 바꾼 곳, 검사 밖 제품 동작을 바꾼 곳(이 lane 은 검사 하네스만 고침), 쉬는 구간이 끝나지 않아 검사가 멈출 수 있는 경로(깨울 신호를 놓쳤을 때 상한 없이 잠드는 대기), 주석·매직넘버·#[allow]·하드코딩 문자열, (5) 대응표 complete 근거 충분성, (6) 공용 파일 영역 블록 규칙 위반(다른 lane 과 병합 충돌을 키우는 변경), (7) 허락 항목 침범(실제 휴지통·OS·사용자 데이터·네트워크). blocking 은 실제 결함만(재현 시나리오 포함).
 ````
@@ -357,7 +375,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 (브랜치 lane/fix-desktop-21) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-21 만 씁니다.
-- 다른 lane(fix-desktop-19)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(없음)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -435,6 +453,12 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 ## 경계
 - 같은 시간에 fix-desktop-19 lane 이 새 단축키와 명령을 더합니다(새 검사 파일 여러 개와 application-shortcut-audit-tests.rs, application-editor-actions-tests.rs 의 일부). 이 lane 은 검사의 대기 반복 안에서 쉬는 줄만 바꾸므로 같은 파일이라도 줄이 겹치지 않게 최소로 고칩니다. fix-desktop-19 가 새로 만든 검사 파일은 이 worktree 에 없으므로, 병합 뒤 남는 yield_now 반복이 있을 수 있습니다. 끝날 때 남은 곳을 세는 명령과 수를 QA 에 적습니다.
 - fix-desktop-11 이 넣은 내장 TS 엔진 차례 잠금(editor-typescript-tests.rs 의 exclusive_engine_test, assert_engine_turn)은 바꾸지 않습니다.
+
+## 다시 시작할 때 (2026-12-16 23:46 사용자 지시로 정지됨)
+이 lane 은 첫 묶음 idle-step 을 시작한 지 15분 만에 사용자 지시로 정지됐습니다(다른 lane 하나만 남기고 나머지를 끄라는 지시). worktree 에는 정지 전 작업자가 쓰던 두 파일만 있고 코드 변경은 없습니다: docs/quality-assurance/2026-12-17-native-lane-fix-desktop-21-idle-step.md(QA 초안)와 docs/utils/2026-12-17-native-idle-step-inventory.mjs(대기 반복 목록을 만드는 script). 다시 시작한 작업자는 다음을 지킵니다.
+- 맨 먼저 git status 로 worktree 를 확인하고 위 두 파일을 끝까지 읽습니다. 쓸 수 있는 내용은 이어서 쓰고, QA 초안에 적힌 측정값은 실행이 끝난 것인지(명령과 종료 코드, 결과 수가 함께 있는지) 확인한 뒤 끝난 것만 믿습니다. 끊긴 측정은 다시 실행합니다.
+- 이 worktree 의 기준 커밋은 fb1c6450 이고 그 뒤에 fix-desktop-19(새 단축키와 명령, 새 검사 파일 여러 개)가 병합됐을 수 있습니다. 메인이 worktree 를 새 기준으로 올렸으면 지시문의 base 가 그 커밋입니다. 새 기준에 더해진 검사 파일의 대기 반복도 대상에 넣습니다.
+- 같은 시간에 도는 다른 lane 이 있는지는 메인이 실행할 때의 상태에 따릅니다. note 의 경계 절에 적힌 fix-desktop-19 는 병합된 뒤라면 경계가 아니라 기준에 든 코드입니다.
 
 
 # 절대 규칙
