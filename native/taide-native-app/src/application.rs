@@ -176,6 +176,7 @@ pub struct NativeApplication {
     untitled: HashMap<TabId, UntitledDocument>,
     git_state: domains::git::State,
     reveals: crate::editor_reveal::Reveals,
+    navigation: crate::navigation_history::Windows,
     failure_log: FailureLog,
     closing: Option<oneshot::Receiver<AppResult<()>>>,
     close_request_active: bool,
@@ -681,6 +682,7 @@ impl NativeApplication {
                 editors: Default::default(),
             },
             reveals: Default::default(),
+            navigation: Default::default(),
             failure_log: FailureLog::default(),
             closing: None,
             close_request_active: false,
@@ -1977,6 +1979,7 @@ impl NativeApplication {
             target: target.as_ref(),
             focused: &mut new_focus,
             reveals: &mut self.reveals,
+            navigation: &mut self.navigation,
             failure_log: &mut self.failure_log,
             is_reduced_motion: self.motion_preference.current().unwrap_or(false),
             status_ready: StatusReady::default(),
@@ -1990,6 +1993,7 @@ impl NativeApplication {
                 |ui| self.shell.show(ui, &snapshot, &mut surfaces),
             )
             .inner;
+        self.observe_navigation(&context, &snapshot);
         let is_root_shown = !is_root_failed
             && !taide_native_ui::error_boundary::is_fallback_shown(&context, root_boundary);
         if !is_root_shown {
@@ -2708,6 +2712,7 @@ struct AppSurfaces<'a> {
     target: Option<&'a PaneId>,
     focused: &'a mut Option<(PaneId, TabId)>,
     reveals: &'a mut crate::editor_reveal::Reveals,
+    navigation: &'a mut crate::navigation_history::Windows,
     failure_log: &'a mut FailureLog,
     is_reduced_motion: bool,
     status_ready: StatusReady,

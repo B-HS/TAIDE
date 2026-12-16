@@ -301,6 +301,12 @@ impl NativeApplication {
             Intent::SyncUpload => self.submit_sync_upload(),
             Intent::SyncDownload { force } => self.submit_sync_download(force),
             Intent::ReloadWindow => self.reload_window(context),
+            Intent::CloseWindow => context.send_viewport_cmd(egui::ViewportCommand::Close),
+            Intent::ToggleFullScreen => {
+                let is_fullscreen =
+                    context.input(|input| input.viewport().fullscreen) == Some(true);
+                context.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!is_fullscreen));
+            }
         }
     }
 

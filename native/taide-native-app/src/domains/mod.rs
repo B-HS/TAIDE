@@ -2,6 +2,7 @@ pub mod commands;
 pub mod editor;
 pub mod explorer_search;
 pub mod git;
+pub mod navigation;
 pub mod preview;
 pub mod settings;
 pub mod shell;

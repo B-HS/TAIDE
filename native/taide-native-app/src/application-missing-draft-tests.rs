@@ -342,6 +342,61 @@ fn 실제_초안_저장_버튼은_취소와_다른_동일_경로_저장_재열�
 }
 
 #[test]
+fn 실제_원본이_사라진_초안_탭의_shift_cmd_s는_초안_저장_버튼과_같은_저장_대화상자와_저장을_탄다() {
+    const SHIFT_COMMAND: egui::Modifiers = egui::Modifiers {
+        shift: true,
+        mac_cmd: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    let (mut fixture, tab) = main_fixture();
+    let destination = fixture.directory.join("project/recovered.txt");
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let picker_calls = calls.clone();
+    let selected = destination.clone();
+    let application = fixture.application.as_mut().unwrap();
+    application.editor_state.save_picker = Arc::new(move |_, request| {
+        picker_calls.lock().unwrap().push(request);
+        Some(selected.clone())
+    });
+    let context = &fixture.context;
+    paint(
+        application,
+        context,
+        super::inlay_hints_tests::key(egui::Key::S, SHIFT_COMMAND),
+    );
+    wait(
+        application,
+        context,
+        "the draft saved by the key",
+        |application| {
+            application.editor_state.saving_missing_draft.is_none()
+                && application
+                    .files
+                    .contains_key(destination.to_str().unwrap())
+        },
+    );
+    let requests = calls.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].directory,
+        PathBuf::from(&fixture.peek_path).parent().unwrap()
+    );
+    assert_eq!(requests[0].name, "peek.rs");
+    assert_eq!(
+        requests[0].title,
+        presentation::message(&application.locale, "tab.saveAsTitle", &[])
+    );
+    assert_eq!(std::fs::read_to_string(&destination).unwrap(), DRAFT);
+    let layout = application.services.state.layouts.read()[&fixture.project].clone();
+    assert!(
+        crate::tabs::tabs_in(&layout.root)
+            .iter()
+            .any(|candidate| candidate.id == tab && !candidate.dirty)
+    );
+}
+
+#[test]
 fn 실제_초안_저장_오류는_목적지와_최신_mirror를_보호하고_새_초안을_다시_표시한다() {
     let (mut fixture, _) = main_fixture();
     let application = fixture.application.as_mut().unwrap();

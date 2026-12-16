@@ -1,4 +1,4 @@
-use taide_model::ids::{PaneId, ProjectId, TabId};
+use taide_model::ids::{PaneId, ProjectId, ShellSlotId, TabId};
 
 use crate::command_registry::{DocumentEdit, FoldCommand};
 
@@ -25,6 +25,8 @@ pub enum Intent {
     },
     ToggleEditorStickyScroll,
     RequestSaveTab(TabId),
+    RequestSaveTabAs(TabId),
+    SaveAllTabs,
     EditDocument {
         tab: TabId,
         edit: DocumentEdit,
@@ -37,6 +39,12 @@ pub enum Intent {
     FontZoom(crate::command_registry::FontZoom),
     ToggleInlineSuggestToolbar,
     ToggleTabFocusMode,
+    ToggleProblems {
+        slot: ShellSlotId,
+    },
+    NavigateHistory {
+        forward: bool,
+    },
     ShowOrFocusStandaloneColorPicker {
         tab: TabId,
     },

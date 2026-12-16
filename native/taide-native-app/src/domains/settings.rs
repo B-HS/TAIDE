@@ -1178,6 +1178,16 @@ impl NativeApplication {
             Intent::ToggleEditorMinimap => {
                 self.submit(HostCommand::Settings(Command::ToggleEditorMinimap));
             }
+            Intent::ToggleEditorWordWrap => {
+                use taide_native_ui::settings_code_controls::{Change, Switch};
+                let wrapped = !self.services.state.settings.read().editor_word_wrap;
+                self.submit(HostCommand::Settings(Command::UpdateSettings(
+                    crate::settings_controls::Change::Code(Change::Switch(
+                        Switch::EditorWordWrap,
+                        wrapped,
+                    )),
+                )));
+            }
             Intent::ChangeEditorFontSize { increase } => {
                 let current = self.services.state.settings.read().editor_font_size;
                 self.submit(HostCommand::Settings(Command::SetEditorFontSize(

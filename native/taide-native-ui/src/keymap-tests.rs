@@ -1,7 +1,7 @@
 use super::*;
 
 const ORIGINAL_CATALOG_COUNT: usize = 41;
-const CATALOG_COUNT: usize = ORIGINAL_CATALOG_COUNT + ADDED_SHORTCUTS.len();
+const CATALOG_COUNT: usize = ORIGINAL_CATALOG_COUNT + NATIVE_ADDITIONS.len();
 const BEFORE_TIMEOUT: Duration = Duration::from_millis(4999);
 
 fn key(key: &str, is_mac: bool) -> KeyEvent<'_> {
@@ -58,15 +58,15 @@ fn keymap_catalog와_override는_첫_우선순위_scope_chord제거와_legacy를
         Decision::Dispatch("quick-open".into())
     );
     map.update(Some(
-        r#"[{"actionId":"keybindings.open","key":"j","mods":["mod"],"chord":{"key":1,"mods":[]}}]"#,
+        r#"[{"actionId":"keybindings.open","key":"g","mods":["mod"],"chord":{"key":1,"mods":[]}}]"#,
     ));
     assert_eq!(
-        map.decide(&key("j", true), terminal, true, now),
+        map.decide(&key("g", true), terminal, true, now),
         Decision::Dispatch("open-keybindings-editor".into())
     );
     map.update(Some("not json"));
     assert_eq!(
-        map.decide(&key("j", true), terminal, true, now),
+        map.decide(&key("g", true), terminal, true, now),
         Decision::None
     );
     map.update(None);
@@ -74,6 +74,45 @@ fn keymap_catalog와_override는_첫_우선순위_scope_chord제거와_legacy를
         map.decide(&key("ArrowUp", true), terminal, true, now),
         Decision::Dispatch("terminal-jump-to-previous-command".into())
     );
+}
+
+#[test]
+fn 원본_뒤의_키맵_항목은_native_추가_목록과_순서_키_포커스조건_문구가_같다() {
+    let defaults: Vec<Value> = serde_json::from_str(DEFAULTS).unwrap();
+    assert_eq!(defaults.len(), CATALOG_COUNT);
+    let appended = defaults[ORIGINAL_CATALOG_COUNT..]
+        .iter()
+        .map(|entry| {
+            serde_json::json!({
+                "id": entry["id"],
+                "key": entry["key"],
+                "mods": entry["mods"],
+                "chord": entry.get("chord"),
+                "when": entry.get("when"),
+                "descriptionKey": entry["descriptionKey"],
+            })
+        })
+        .collect::<Vec<_>>();
+    let declared = NATIVE_ADDITIONS
+        .iter()
+        .map(|addition| {
+            let binding: Value = serde_json::from_str(addition.binding).unwrap();
+            serde_json::json!({
+                "id": addition.id,
+                "key": binding["key"],
+                "mods": binding["mods"],
+                "chord": binding.get("chord"),
+                "when": addition.when,
+                "descriptionKey": addition.title_key,
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(appended, declared);
+    assert!(defaults[..ORIGINAL_CATALOG_COUNT].iter().all(|entry| {
+        !NATIVE_ADDITIONS
+            .iter()
+            .any(|addition| entry["id"] == addition.id)
+    }));
 }
 
 #[test]
@@ -127,14 +166,14 @@ fn keymap_override는_keymap_id없는_명령행을_앱_keymap_다음_순위와_�
         Decision::DeferToEditor
     );
     map.update(Some(
-        r#"[{"actionId":"cli.installShellCommand","key":"j","mods":["mod"]}]"#,
+        r#"[{"actionId":"cli.installShellCommand","key":"g","mods":["mod"]}]"#,
     ));
     assert_eq!(
-        map.decide(&key("j", true), Context::default(), true, now),
+        map.decide(&key("g", true), Context::default(), true, now),
         Decision::Dispatch("cli.installShellCommand".into())
     );
     assert_eq!(
-        map.decide(&key("j", false), Context::default(), false, now),
+        map.decide(&key("g", false), Context::default(), false, now),
         Decision::None
     );
     map.update(Some(
@@ -237,7 +276,7 @@ fn keymap_physical키와_정확한_mod_ime_명령조합을_보존한다() {
         map.decide(&event, Context::default(), true, now),
         Decision::Dispatch("quick-open".into())
     );
-    event.key = "j";
+    event.key = "g";
     assert_eq!(
         map.decide(&event, Context::default(), true, now),
         Decision::None

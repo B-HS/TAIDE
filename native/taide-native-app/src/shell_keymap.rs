@@ -136,7 +136,38 @@ pub(crate) fn intent(
                 intents::settings::Intent::ChangeEditorFontSize { increase },
             ));
         }
-        Run::OpenTerminalTab if project.is_none() => {
+        Run::ToggleEditorWordWrap => {
+            return Some(ShellIntent::Settings(
+                intents::settings::Intent::ToggleEditorWordWrap,
+            ));
+        }
+        Run::ToggleProblems => {
+            return match scope {
+                WindowScope::Main => snapshot.shell.focused.clone().map(|slot| {
+                    ShellIntent::Editor(intents::editor::Intent::ToggleProblems { slot })
+                }),
+                WindowScope::Auxiliary { .. } => None,
+            };
+        }
+        Run::SaveAllTabs => {
+            return Some(ShellIntent::Editor(intents::editor::Intent::SaveAllTabs));
+        }
+        Run::CloseWindow => {
+            return Some(ShellIntent::Commands(
+                intents::commands::Intent::CloseWindow,
+            ));
+        }
+        Run::ToggleFullScreen => {
+            return Some(ShellIntent::Commands(
+                intents::commands::Intent::ToggleFullScreen,
+            ));
+        }
+        Run::NavigateHistory { forward } => {
+            return Some(ShellIntent::Editor(
+                intents::editor::Intent::NavigateHistory { forward },
+            ));
+        }
+        Run::OpenTerminalTab | Run::NewUntitled if project.is_none() => {
             return Some(ShellIntent::ShowOpenProjectNotice);
         }
         Run::OpenTaskRunner => {
@@ -325,6 +356,12 @@ pub(crate) fn intent(
                 pane: focused.clone(),
             });
         }
+        Run::NewUntitled => {
+            return Some(ShellIntent::Editor(intents::editor::Intent::NewUntitled {
+                project: project.clone(),
+                pane: focused.clone(),
+            }));
+        }
         _ => (),
     }
     let PaneNode::Leaf { tabs, active, .. } = taide_layout::service::find_leaf(root, focused)?
@@ -403,6 +440,15 @@ pub(crate) fn intent(
         Run::SaveActiveTab if has_document => Some(ShellIntent::Editor(
             intents::editor::Intent::RequestSaveTab(tab.id.clone()),
         )),
+        Run::SaveActiveTabAs => match tab.kind {
+            TabKind::File { .. } => Some(ShellIntent::Editor(
+                intents::editor::Intent::RequestSaveTabAs(tab.id.clone()),
+            )),
+            TabKind::Untitled { .. } => Some(ShellIntent::Editor(
+                intents::editor::Intent::RequestSaveTab(tab.id.clone()),
+            )),
+            _ => None,
+        },
         Run::ToggleEditorStickyScroll if has_document => Some(ShellIntent::Editor(
             intents::editor::Intent::ToggleEditorStickyScroll,
         )),
@@ -450,6 +496,10 @@ pub(crate) fn intent(
             }))
         }
         Run::CloseTab => Some(ShellIntent::RequestCloseTab(tab.id.clone())),
+        Run::TogglePinTab => Some(ShellIntent::Mutate(ShellMutation::PinTab {
+            tab: tab.id.clone(),
+            pinned: !tab.pinned,
+        })),
         Run::Split => Some(ShellIntent::Mutate(ShellMutation::SplitTab {
             pane: focused.clone(),
             edge: DropEdge::Right,
@@ -885,29 +935,29 @@ mod tests {
         };
         for (overrides, expected) in [
             (
-                r#"[{"actionId":"settings.open","key":"j","mods":["mod"]}]"#,
+                r#"[{"actionId":"settings.open","key":"g","mods":["mod"]}]"#,
                 Some("settings.open"),
             ),
             (
-                r#"[{"actionId":"app.openSettingsFile","key":"j","mods":["mod"]}]"#,
+                r#"[{"actionId":"app.openSettingsFile","key":"g","mods":["mod"]}]"#,
                 Some("app.openSettingsFile"),
             ),
             (
-                r#"[{"actionId":"sync.uploadNow","key":"j","mods":["mod"]}]"#,
+                r#"[{"actionId":"sync.uploadNow","key":"g","mods":["mod"]}]"#,
                 Some("sync.uploadNow"),
             ),
             (
-                r#"[{"actionId":"window.reload","key":"j","mods":["mod"]}]"#,
+                r#"[{"actionId":"window.reload","key":"g","mods":["mod"]}]"#,
                 Some("window.reload"),
             ),
             (
-                r#"[{"actionId":"app.showPerfSnapshot","key":"j","mods":["mod"]}]"#,
+                r#"[{"actionId":"app.showPerfSnapshot","key":"g","mods":["mod"]}]"#,
                 None,
             ),
         ] {
             let event = Event::Key {
-                key: Key::J,
-                physical_key: Some(Key::J),
+                key: Key::G,
+                physical_key: Some(Key::G),
                 pressed: true,
                 repeat: false,
                 modifiers,

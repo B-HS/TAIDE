@@ -1763,6 +1763,7 @@ impl NativeApplication {
         }
         self.forget_window_appearances(window.viewport);
         self.forget_auxiliary_web_views(window.viewport);
+        self.navigation.forget(window.viewport);
         self.toasts.retain(|viewport| viewport != window.viewport);
         self.terminal_agent_state
             .option_as_alt

@@ -888,7 +888,7 @@ fn 실제_app_보조_창_window_reload는_그_창_toaster와_팔레트만_비우
 }
 
 const RELOAD_OTHER_PROJECT: &str = "beta";
-const RELOAD_KEYMAP: &str = r#"[{"actionId":"window.reload","key":"j","mods":["mod"]}]"#;
+const RELOAD_KEYMAP: &str = r#"[{"actionId":"window.reload","key":"y","mods":["mod"]}]"#;
 
 fn command_modifiers() -> egui::Modifiers {
     if cfg!(target_os = "macos") {
@@ -1005,7 +1005,7 @@ fn 실제_app_overlay가_아닌_보조_창의_window_reload는_그_창_프로젝
 
     events
         .borrow_mut()
-        .insert(viewport, key(egui::Key::J, command_modifiers()));
+        .insert(viewport, key(egui::Key::Y, command_modifiers()));
     let deadline = Instant::now() + DEADLINE;
     while !toast_titles(application.toasts.auxiliary(viewport).unwrap()).is_empty() {
         assert!(Instant::now() < deadline, "auxiliary key reload");

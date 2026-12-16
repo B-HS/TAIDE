@@ -7,4 +7,6 @@ pub enum Intent {
     },
     #[cfg(feature = "native-host")]
     ToggleEditorMinimap,
+    #[cfg(feature = "native-host")]
+    ToggleEditorWordWrap,
 }

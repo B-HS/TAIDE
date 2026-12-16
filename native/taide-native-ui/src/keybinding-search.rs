@@ -184,6 +184,7 @@ fn last_segment(value: &Ranked) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keymap::AddedCommand;
     use crate::keymap::catalog::{Binding, Overrides, rows};
     use serde_json::{Value, json};
 
@@ -225,15 +226,17 @@ mod tests {
             );
         }
         let all_rows = rows(&Overrides::default(), true).unwrap();
-        let added = |id: &str| {
-            crate::keymap::ADDED_SHORTCUTS
+        let addition = |id: &str| {
+            crate::keymap::NATIVE_ADDITIONS
                 .iter()
-                .any(|(added, _, _)| *added == id)
+                .find(|addition| addition.id == id)
+                .map(|addition| addition.command)
         };
+        let added = |id: &str| addition(id).is_some();
         let unbound = Binding::parse(&json!({"key": "", "mods": []})).unwrap();
         let rows = all_rows
             .iter()
-            .filter(|row| !added(&row.id) || row.command_id.is_some())
+            .filter(|row| addition(&row.id).is_none_or(|kind| kind == AddedCommand::Original))
             .map(|row| {
                 let mut original = row.clone();
                 if added(&row.id) {
@@ -315,7 +318,7 @@ mod tests {
                 .iter()
                 .position(|index| all_rows[*index].binding.key().is_empty())
                 .unwrap();
-            for (id, _, _) in crate::keymap::ADDED_SHORTCUTS {
+            for id in crate::keymap::NATIVE_ADDITIONS.map(|addition| addition.id) {
                 let position = sorted.iter().position(|other| *other == id).unwrap();
                 assert!(
                     position < first_unbound,
@@ -332,7 +335,7 @@ mod tests {
                     )
                 })
                 .collect::<Vec<_>>();
-            for (id, _, _) in crate::keymap::ADDED_SHORTCUTS {
+            for id in crate::keymap::NATIVE_ADDITIONS.map(|addition| addition.id) {
                 let row = all_rows.iter().find(|row| row.id == id).unwrap();
                 let found = search
                     .filter(&label(row, &locale), &searchable)

@@ -189,6 +189,7 @@ pub(crate) struct State {
     pending_peeks: Vec<PendingPeek>,
     /// The inline message of each peek's embedded editor (its own monaco `MessageController`).
     pub(crate) messages: taide_native_ui::editor_message::Messages,
+    pub(crate) jumps: crate::navigation_history::TabMarks,
 }
 
 impl State {
@@ -321,13 +322,9 @@ impl State {
         now: Instant,
     ) -> Result<(), EditorError> {
         reveal(store, view, target)?;
-        let document = store.documents().snapshot(
-            store
-                .views()
-                .get(view)
-                .ok_or(EditorError::NotFound)?
-                .document,
-        )?;
+        let current = store.views().get(view).ok_or(EditorError::NotFound)?;
+        self.jumps.note(&current.key.tab);
+        let document = store.documents().snapshot(current.document)?;
         let bytes = taide_native_editor::lsp::range_to_bytes(&document, target.selection)?;
         store.request_selection_reveal_near_top(view, bytes.start..bytes.start)?;
         self.highlights.insert(

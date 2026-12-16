@@ -1,10 +1,105 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use taide_infra::root_guard;
 use taide_model::{
+    error::{AppError, AppResult},
+    file::{OpenedFile, REFUSED_FILE_BYTES},
     ids::TabId,
     layout::{Tab, TabKind},
 };
 use taide_native_editor::document::{DocumentId, DocumentKey, EditorError};
 pub use taide_native_editor::save_preparation::{PreparedSave, prepare};
 use taide_native_editor::store::{EditorStore, SaveSnapshot};
+use taide_runtime::AppServices;
+
+const SAVE_AS_OPERATION: &str = "native-file-save-as";
+const HOT_EXIT_DESTINATION_REFUSED: &str =
+    "resolve the destination's hot-exit draft before replacing it";
+
+pub struct SavedCopy {
+    pub canonical: PathBuf,
+    pub opened: OpenedFile,
+}
+
+pub async fn save_copy(
+    services: &Arc<AppServices>,
+    destination: String,
+    snapshot: SaveSnapshot,
+) -> AppResult<SavedCopy> {
+    let operation = services
+        .tasks
+        .begin_operation(SAVE_AS_OPERATION)
+        .ok_or_else(stopped)?;
+    let guard = services.state.begin_owned_mutation().await;
+    let services = services.clone();
+    let tasks = services.tasks.clone();
+    tasks
+        .run_blocking_result(SAVE_AS_OPERATION, move || {
+            let _operation = operation;
+            let _guard = guard;
+            let state = &services.state;
+            if state.is_shutting_down() {
+                return Err(stopped());
+            }
+            if snapshot.rope().len_bytes() as u64 >= REFUSED_FILE_BYTES {
+                return Err(AppError::Forbidden(
+                    "native save as exceeds the file size policy".into(),
+                ));
+            }
+            let projects = state.projects.read().clone();
+            let (owner, canonical) =
+                root_guard::resolve_owning_project(&projects, Path::new(&destination))?;
+            let root = root_guard::project_root(&projects, &owner)?;
+            let names_destination = |path: &str| {
+                root_guard::canonicalize_lenient(Path::new(path))
+                    .is_ok_and(|path| path == canonical)
+            };
+            if taide_file::service::list_mirrors(&state.paths, &owner)?
+                .into_iter()
+                .any(|mirror| {
+                    root_guard::ensure_within_root(&root, Path::new(&mirror.path))
+                        .is_ok_and(|path| path == canonical)
+                })
+            {
+                return Err(AppError::Forbidden(HOT_EXIT_DESTINATION_REFUSED.into()));
+            }
+            if state
+                .layouts
+                .read()
+                .values()
+                .flat_map(taide_layout::service::all_roots)
+                .flat_map(crate::tabs::tabs_in)
+                .any(|tab| {
+                    tab.dirty
+                        && matches!(&tab.kind, TabKind::File { path } if names_destination(path))
+                })
+            {
+                return Err(AppError::Forbidden(
+                    crate::application::domains::editor::DIRTY_SAVE_DESTINATION_REFUSED.into(),
+                ));
+            }
+            taide_runtime::file_actions::save_file_within_open_projects(
+                state,
+                &canonical,
+                &snapshot.rope().to_string(),
+            )?;
+            let overlays = taide_plugin::service::language_overlays(
+                &taide_plugin::service::ensure_loaded(&services.plugin, &state.paths.plugins_dir()),
+            );
+            let opened = taide_file::service::open_file(
+                &canonical,
+                &overlays,
+                state.settings.read().editor_config_enabled,
+            )?;
+            Ok(SavedCopy { canonical, opened })
+        })
+        .await
+}
+
+fn stopped() -> AppError {
+    AppError::Forbidden("native save as is stopping".into())
+}
 
 pub enum KeymapSave {
     File {
@@ -283,7 +378,11 @@ mod tests {
                 rebound,
             );
             draw(
-                vec![key(Key::S, command | egui::Modifiers::SHIFT, true)],
+                vec![key(
+                    Key::S,
+                    command | egui::Modifiers::SHIFT | egui::Modifiers::ALT,
+                    true,
+                )],
                 None,
             );
             draw(

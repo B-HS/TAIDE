@@ -3,7 +3,7 @@ use crate::application::inlay_hints_tests::{
     body_view, fixture_with_language, fixture_with_view_state, key, paint, text_contains, wait,
 };
 use crate::application::selection_ranges_tests::run_palette;
-use crate::host::{HostBridge, HostCommand};
+use crate::host::HostBridge;
 use eframe::egui;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -449,33 +449,41 @@ fn 실제_app_구문_강조_복사는_주입_클립보드에_html과_평문을_�
 }
 
 #[test]
-fn 실제_app_편집기_본문의_cmd_n은_원본처럼_새_untitled_탭을_만들지_않는다() {
+fn 실제_app_편집기_본문의_cmd_n은_같은_pane에_새_untitled_탭을_하나_열어_활성으로_두고_본문을_바꾸지_않는다()
+ {
     let mut fixture = fixture_with_language(TEXT, "txt");
     let context = fixture.context.clone();
     let path = fixture.path.clone();
     let project = fixture.project.clone();
+    let source = fixture.tab.clone();
     let application = fixture.application.as_mut().unwrap();
-    let view = body_view(application, &path, &fixture.tab);
+    let view = body_view(application, &path, &source);
     let existing = untitled_tabs(application, &project);
+    let pane_of = |application: &NativeApplication, tab: &TabId| {
+        let layout = application.controller.snapshot().layouts[&project].clone();
+        taide_layout::service::find_tab(&layout.root, tab).map(|(pane, _)| pane.clone())
+    };
+    let pane = pane_of(application, &source).unwrap();
     focus_body(application, &context, view);
     paint(application, &context, key(egui::Key::N, COMMAND));
-    paint(application, &context, Vec::new());
-    let barrier = TabId::new();
-    assert!(application.submit(HostCommand::Editor(
-        crate::domains::editor::Command::OpenUntitled(barrier.clone())
-    )));
     wait(
         application,
         &context,
-        "serial worker barrier",
-        |application| {
-            application
-                .editor_state
-                .untitled_failed
-                .contains_key(&barrier)
-        },
+        "one untitled tab opens",
+        |application| untitled_tabs(application, &project).len() == existing.len() + 1,
     );
-    assert_eq!(untitled_tabs(application, &project), existing);
+    let opened = untitled_tabs(application, &project)
+        .into_iter()
+        .find(|tab| !existing.contains(tab))
+        .unwrap();
+    assert_eq!(pane_of(application, &opened), Some(pane.clone()));
+    let layout = application.controller.snapshot().layouts[&project].clone();
+    let Some(taide_model::layout::PaneNode::Leaf { active, .. }) =
+        taide_layout::service::find_leaf(&layout.root, &pane)
+    else {
+        panic!("the source pane is gone");
+    };
+    assert_eq!(active.as_ref(), Some(&opened));
     assert_eq!(text(application, view), TEXT);
 }
 

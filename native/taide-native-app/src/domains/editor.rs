@@ -98,6 +98,12 @@ pub enum Command {
         destination: String,
         snapshot: SaveSnapshot,
     },
+    SaveFileAs {
+        project: ProjectId,
+        pane: PaneId,
+        destination: String,
+        snapshot: SaveSnapshot,
+    },
     CleanupUntitledMirror {
         project: ProjectId,
         tab: TabId,
@@ -129,6 +135,7 @@ pub enum Command {
         viewport: eframe::egui::ViewportId,
     },
     OpenMarker(crate::editor_problems::Request),
+    OpenHistoryLocation(Box<super::navigation::Request>),
     OpenBreadcrumbFile {
         source: crate::breadcrumbs::Source,
         path: String,
@@ -174,6 +181,10 @@ pub enum Reply {
         request: Box<crate::editor_problems::Request>,
         result: AppResult<crate::editor_problems::Opened>,
     },
+    HistoryLocationOpened {
+        request: Box<super::navigation::Request>,
+        result: AppResult<Option<crate::terminal_tabs::OpenedFileLink>>,
+    },
     CompletionClipboard {
         request: Box<crate::editor_completion::Request>,
         result: AppResult<String>,
@@ -200,6 +211,11 @@ pub enum Reply {
     UntitledSaved {
         tab: TabId,
         result: AppResult<crate::untitled::PreparedUntitledSave>,
+    },
+    FileSavedAs {
+        project: ProjectId,
+        pane: PaneId,
+        result: AppResult<crate::save::SavedCopy>,
     },
     MissingDraft {
         path: String,
@@ -570,6 +586,19 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
                 crate::untitled::prepare_save(services, tab.clone(), destination, snapshot).await;
             Some(HostReply::Editor(Reply::UntitledSaved { tab, result }))
         }
+        Command::SaveFileAs {
+            project,
+            pane,
+            destination,
+            snapshot,
+        } => {
+            let result = crate::save::save_copy(services, destination, snapshot).await;
+            Some(HostReply::Editor(Reply::FileSavedAs {
+                project,
+                pane,
+                result,
+            }))
+        }
         Command::CleanupUntitledMirror {
             project,
             tab,
@@ -637,6 +666,13 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
             let result = open_marker(services, &request).await;
             Some(HostReply::Editor(Reply::MarkerOpened {
                 request: Box::new(request),
+                result,
+            }))
+        }
+        Command::OpenHistoryLocation(request) => {
+            let result = super::navigation::open(services, &request).await;
+            Some(HostReply::Editor(Reply::HistoryLocationOpened {
+                request,
                 result,
             }))
         }
@@ -739,7 +775,7 @@ pub(crate) async fn dispatch(worker: &HostWorker<'_>, command: Command) -> Optio
     }
 }
 
-async fn open_problem(
+pub(super) async fn open_problem(
     services: &AppServices,
     project: ProjectId,
     pane: Option<PaneId>,
@@ -955,6 +991,9 @@ impl NativeApplication {
                 }
             }
             Reply::ProblemOpened { result } => self.apply_file_link_reply(context, result),
+            Reply::HistoryLocationOpened { request, result } => {
+                self.apply_history_location_reply(context, *request, result)
+            }
             Reply::DocumentationFileOpened { result } | Reply::BreadcrumbOpened { result } => {
                 self.apply_current_file_link_reply(context, result)
             }
@@ -1301,6 +1340,33 @@ impl NativeApplication {
                     }
                 }
             }
+            Reply::FileSavedAs {
+                project,
+                pane,
+                result,
+            } => match result {
+                Ok(saved) => {
+                    let key =
+                        taide_native_editor::document::DocumentKey::File(saved.canonical.clone());
+                    if let Some(document) = self.store.documents().find(&key)
+                        && let Err(error) =
+                            self.store
+                                .refresh_clean_file(document, &saved.canonical, saved.opened)
+                    {
+                        self.failure_log
+                            .warn(format!("native saved copy refresh failed: {error:?}"));
+                    }
+                    if let Some(path) = saved.canonical.to_str() {
+                        self.submit(HostCommand::Editor(Command::OpenFileTab {
+                            project,
+                            pane: Some(pane),
+                            path: path.into(),
+                            preview: false,
+                        }));
+                    }
+                }
+                Err(error) => self.report(&error),
+            },
             Reply::MissingDraft { path, prepared } => {
                 self.editor_state.loading.remove(&path);
                 self.editor_state.loading_file_tabs.remove(&path);
@@ -1778,6 +1844,10 @@ impl NativeApplication {
                 taide_native_ui::editor_surface::toggle_tab_focus_mode(context);
                 context.request_repaint();
             }
+            Intent::ToggleProblems { slot } => {
+                self.editor_state.problems.toggle(&slot);
+                context.request_repaint();
+            }
             Intent::ShowOrFocusStandaloneColorPicker { tab } => {
                 let Some((_, owner)) =
                     self.focused_editor_source(context, &tab, keymap_documents.get(&tab).copied())
@@ -1799,6 +1869,16 @@ impl NativeApplication {
                 let document = keymap_documents.get(&tab).copied();
                 self.request_tab_save(tab, document, frame);
             }
+            Intent::RequestSaveTabAs(tab) => self.save_file_tab_as(&tab, frame),
+            Intent::SaveAllTabs => self.save_all_file_tabs(frame),
+            Intent::NavigateHistory { forward } => self.navigate_history(
+                context,
+                if forward {
+                    crate::navigation_history::Direction::Forward
+                } else {
+                    crate::navigation_history::Direction::Back
+                },
+            ),
         }
     }
 
@@ -5321,6 +5401,139 @@ impl NativeApplication {
         }
     }
 
+    pub(crate) fn save_file_tab_as(&mut self, tab: &TabId, frame: &eframe::Frame) {
+        let snapshot = self.controller.snapshot();
+        let located = snapshot.layouts.iter().find_map(|(project, layout)| {
+            taide_layout::service::all_roots(layout).find_map(|root| {
+                let (pane, _) = taide_layout::service::find_tab(root, tab)?;
+                crate::tabs::tabs_in(root)
+                    .into_iter()
+                    .find(|candidate| &candidate.id == tab)
+                    .map(|candidate| (project.clone(), pane.clone(), candidate.kind.clone()))
+            })
+        });
+        let Some((project, pane, TabKind::File { path })) = located else {
+            return;
+        };
+        if self.editor_state.missing_drafts.contains_key(&path) {
+            self.save_missing_draft(tab, frame);
+            return;
+        }
+        let Some(document) = self.files.get(&path).map(|file| file.id) else {
+            return;
+        };
+        let original = std::path::Path::new(&path);
+        let (Some(directory), Some(name)) = (
+            original.parent(),
+            original.file_name().and_then(|name| name.to_str()),
+        ) else {
+            return;
+        };
+        let selected = (self.editor_state.save_picker)(
+            frame,
+            crate::file_dialogs::SaveRequest {
+                directory: directory.into(),
+                name: name.into(),
+                title: presentation::message(&self.locale, "tab.saveAsTitle", &[]),
+            },
+        );
+        let Some(selected) = selected else {
+            return;
+        };
+        let target = match taide_infra::root_guard::resolve_owning_project(
+            &self.services.state.projects.read(),
+            &selected,
+        ) {
+            Ok((_, target)) => target,
+            Err(error) => {
+                self.toasts.ipc_error(&self.locale, &error, Instant::now());
+                return;
+            }
+        };
+        if taide_infra::root_guard::canonicalize_lenient(original)
+            .is_ok_and(|source| source == target)
+        {
+            self.request_tab_save(tab.clone(), Some(document), frame);
+            return;
+        }
+        if let Some(existing) =
+            self.store
+                .documents()
+                .find(&taide_native_editor::document::DocumentKey::File(
+                    target.clone(),
+                ))
+            && self
+                .store
+                .documents()
+                .snapshot(existing)
+                .is_ok_and(|snapshot| snapshot.dirty)
+        {
+            self.report(&AppError::Forbidden(DIRTY_SAVE_DESTINATION_REFUSED.into()));
+            return;
+        }
+        let Some(destination) = target.to_str().map(str::to_owned) else {
+            self.failure_log
+                .warn("native save as destination is not UTF-8".into());
+            return;
+        };
+        if !self.flush_dirty() {
+            return;
+        }
+        match self.store.save_snapshot(document) {
+            Ok(snapshot) => {
+                self.submit(HostCommand::Editor(Command::SaveFileAs {
+                    project,
+                    pane,
+                    destination,
+                    snapshot,
+                }));
+            }
+            Err(error) => self.report_save_failure(error, false),
+        }
+    }
+
+    pub(crate) fn save_all_file_tabs(&mut self, frame: &eframe::Frame) {
+        let snapshot = self.controller.snapshot();
+        let file_tabs = snapshot
+            .layouts
+            .values()
+            .flat_map(taide_layout::service::all_roots)
+            .flat_map(crate::tabs::tabs_in)
+            .filter_map(|tab| {
+                let TabKind::File { path } = &tab.kind else {
+                    return None;
+                };
+                if self.editor_state.missing_drafts.contains_key(path) {
+                    return None;
+                }
+                Some((tab.id.clone(), self.files.get(path)?.id))
+            })
+            .collect::<Vec<_>>();
+        let conflicts = file_tabs
+            .iter()
+            .filter(|(tab, document)| {
+                self.store.has_disk_conflict(*document).unwrap_or(false)
+                    || self.editor_state.restore_notices.get(tab)
+                        == Some(&BannerVariant::MirrorRestoredConflict)
+            })
+            .map(|(_, document)| *document)
+            .collect::<HashSet<_>>();
+        let mut requested = HashSet::new();
+        for (tab, document) in file_tabs {
+            if conflicts.contains(&document)
+                || !requested.insert(document)
+                || !self
+                    .store
+                    .documents()
+                    .snapshot(document)
+                    .is_ok_and(|current| current.dirty)
+            {
+                continue;
+            }
+            self.request_tab_save(tab, Some(document), frame);
+        }
+    }
+
     pub(crate) fn save_missing_draft(&mut self, tab: &TabId, frame: &eframe::Frame) {
         if self.editor_state.saving_missing_draft.is_some() {
             return;
@@ -6944,6 +7157,7 @@ impl AppSurfaces<'_> {
                         )
                         .map_err(editor_error)?;
                     }
+                    self.navigation.jumps.note(&tab.id);
                     focus = true;
                 }
                 if let Some(path) = path && let Some(project) = editor_project {
@@ -7142,6 +7356,7 @@ impl AppSurfaces<'_> {
                     }
                 }
                 let mut replaced_values = Vec::new();
+                let navigation_commands = &mut self.navigation.commands;
                 let edited = ui.is_enabled()
                     && crate::command_dispatch::apply_document_edits_with_cursor(
                         self.store,
@@ -7164,6 +7379,7 @@ impl AppSurfaces<'_> {
                             replaced_values: &mut replaced_values,
                         },
                         |store, command, context| {
+                            navigation_commands.note(&tab.id);
                             if matches!(command, taide_native_editor::cursor_commands::CursorCommand::Expand | taide_native_editor::cursor_commands::CursorCommand::Shrink) {
                                 selection_range_consumer.queue(store, editor_project, view, selection_range_source,
                                     command == taide_native_editor::cursor_commands::CursorCommand::Expand)?;
@@ -7567,7 +7783,7 @@ impl AppSurfaces<'_> {
                 if let Some(owner) = &link_owner {
                     for url in clicked_link.into_iter().chain(requested_links) {
                         match crate::editor_links::reveal_own(self.store, view, &url) {
-                            Ok(true) => {}
+                            Ok(true) => self.navigation.jumps.note(&tab.id),
                             Ok(false) => { crate::editor_links::open(ui, &url, editor_project, owner, ui.ctx().viewport_id(), self.commands); }
                             Err(error) => self.failure_log.warn(format!("native link reveal failed: {error:?}")),
                         }

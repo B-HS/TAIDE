@@ -2,12 +2,14 @@ use eframe::egui::{self, Event, Key};
 
 pub(crate) struct Fullscreen {
     applied: bool,
+    was_fullscreen: bool,
 }
 
 impl Fullscreen {
     pub(crate) fn new(zen: bool, enabled: bool) -> Self {
         Self {
             applied: zen && enabled,
+            was_fullscreen: false,
         }
     }
 
@@ -17,6 +19,11 @@ impl Fullscreen {
             return;
         }
         self.applied = desired;
+        if desired {
+            self.was_fullscreen = context.input(|input| input.viewport().fullscreen) == Some(true);
+        } else if self.was_fullscreen {
+            return;
+        }
         context.send_viewport_cmd(egui::ViewportCommand::Fullscreen(desired));
     }
 }

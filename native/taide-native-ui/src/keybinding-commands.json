@@ -1411,5 +1411,60 @@
         "id": "task.runTask",
         "titleKey": "task.runTask",
         "categoryKey": "keymap.category.terminal"
+    },
+    {
+        "id": "view.toggleWordWrap",
+        "titleKey": "keymap.toggleWordWrap",
+        "categoryKey": "keymap.category.view"
+    },
+    {
+        "id": "view.toggleProblems",
+        "titleKey": "problems.toggleAriaLabel",
+        "categoryKey": "keymap.category.view"
+    },
+    {
+        "id": "view.togglePanel",
+        "titleKey": "keymap.togglePanel",
+        "categoryKey": "keymap.category.view"
+    },
+    {
+        "id": "file.newUntitled",
+        "titleKey": "tab.newUntitledFile",
+        "categoryKey": "keymap.category.file"
+    },
+    {
+        "id": "file.saveAs",
+        "titleKey": "tab.saveAsTitle",
+        "categoryKey": "keymap.category.file"
+    },
+    {
+        "id": "file.saveAll",
+        "titleKey": "keymap.saveAll",
+        "categoryKey": "keymap.category.file"
+    },
+    {
+        "id": "window.close",
+        "titleKey": "keymap.closeWindow",
+        "categoryKey": "keymap.category.window"
+    },
+    {
+        "id": "window.toggleFullScreen",
+        "titleKey": "keymap.toggleFullScreen",
+        "categoryKey": "keymap.category.window"
+    },
+    {
+        "id": "tab.togglePin",
+        "titleKey": "keymap.togglePinTab",
+        "categoryKey": "keymap.category.tab"
+    },
+    {
+        "id": "navigation.back",
+        "titleKey": "keymap.navigateBack",
+        "categoryKey": "keymap.category.editorNavigation"
+    },
+    {
+        "id": "navigation.forward",
+        "titleKey": "keymap.navigateForward",
+        "categoryKey": "keymap.category.editorNavigation"
     }
 ]

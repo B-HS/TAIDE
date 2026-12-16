@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use super::Instant;
@@ -23,6 +23,7 @@ const EDITOR_GROUPS: [&str; 7] = [
     "move-tab-to-group-right",
     "close-all-tabs",
 ];
+const NATIVE_EDITOR_GROUPS: [&str; 1] = ["tab.togglePin"];
 const MODIFIER_ONLY: [&str; 10] = [
     "Shift",
     "Control",
@@ -35,19 +36,181 @@ const MODIFIER_ONLY: [&str; 10] = [
     "OS",
     "Fn",
 ];
+/// How a [`NativeAddition`] relates to the original command registry (`keybinding-commands.json`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddedCommand {
+    /// A keymap row of the keybinding editor without a command.
+    KeymapOnly,
+    /// An original command that gains this default key through a keymap entry of the same id.
+    Original,
+    /// A command appended after the original registry, run through a keymap entry of the same id.
+    Appended,
+}
+
+/// A default shortcut appended after the original app keymap (`keymap-defaults.json`).
+#[derive(Clone, Copy, Debug)]
+pub struct NativeAddition {
+    pub id: &'static str,
+    pub title_key: &'static str,
+    pub category_key: &'static str,
+    pub binding: &'static str,
+    pub when: Option<&'static str>,
+    pub command: AddedCommand,
+    /// Whether [`NativeAddition::binding`] is the default only on macOS; elsewhere the row starts
+    /// unassigned because the `mod` to Ctrl substitution would land on an existing app key.
+    pub is_mac_only: bool,
+}
+
 #[cfg(test)]
-pub(crate) const ADDED_SHORTCUTS: [(&str, &str, &str); 2] = [
+pub(crate) const NON_MAC_LABEL_OVERLAPS: [(&str, &str); 3] = [
     (
-        "open-folder",
-        "app.openFolder",
-        r#"{"key":"o","mods":["mod"]}"#,
+        "view.toggleProblems",
+        "monaco.editor.action.toggleTabFocusMode",
     ),
-    (
-        "settings.open",
-        "settings.title",
-        r#"{"key":",","mods":["mod"]}"#,
-    ),
+    ("view.togglePanel", "monaco.editor.action.joinLines"),
+    ("tab.togglePin", "monaco.deleteAllRight"),
 ];
+
+/// Every shortcut and command added on top of the original app keymap and command registry, in
+/// the order they follow the original entries of both catalogs.
+pub const NATIVE_ADDITIONS: [NativeAddition; 14] = [
+    NativeAddition {
+        id: "open-folder",
+        title_key: "app.openFolder",
+        category_key: "keymap.category.file",
+        binding: r#"{"key":"o","mods":["mod"]}"#,
+        when: None,
+        command: AddedCommand::KeymapOnly,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "settings.open",
+        title_key: "settings.title",
+        category_key: "keymap.category.app",
+        binding: r#"{"key":",","mods":["mod"]}"#,
+        when: None,
+        command: AddedCommand::Original,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "view.toggleWordWrap",
+        title_key: "keymap.toggleWordWrap",
+        category_key: "keymap.category.view",
+        binding: r#"{"key":"z","mods":["alt"]}"#,
+        when: Some("editorTextFocus"),
+        command: AddedCommand::Appended,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "view.toggleProblems",
+        title_key: "problems.toggleAriaLabel",
+        category_key: "keymap.category.view",
+        binding: r#"{"key":"m","mods":["mod","shift"]}"#,
+        when: None,
+        command: AddedCommand::Appended,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "view.togglePanel",
+        title_key: "keymap.togglePanel",
+        category_key: "keymap.category.view",
+        binding: r#"{"key":"j","mods":["mod"]}"#,
+        when: None,
+        command: AddedCommand::Appended,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "file.newUntitled",
+        title_key: "tab.newUntitledFile",
+        category_key: "keymap.category.file",
+        binding: r#"{"key":"n","mods":["mod"]}"#,
+        when: None,
+        command: AddedCommand::Appended,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "file.saveAs",
+        title_key: "tab.saveAsTitle",
+        category_key: "keymap.category.file",
+        binding: r#"{"key":"s","mods":["mod","shift"]}"#,
+        when: None,
+        command: AddedCommand::Appended,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "file.saveAll",
+        title_key: "keymap.saveAll",
+        category_key: "keymap.category.file",
+        binding: r#"{"key":"s","mods":["mod","alt"]}"#,
+        when: None,
+        command: AddedCommand::Appended,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "tab.moveToNewWindow",
+        title_key: "tab.moveToNewWindow",
+        category_key: "keymap.category.tab",
+        binding: r#"{"key":"n","mods":["mod","shift"]}"#,
+        when: None,
+        command: AddedCommand::Original,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "window.close",
+        title_key: "keymap.closeWindow",
+        category_key: "keymap.category.window",
+        binding: r#"{"key":"w","mods":["mod","shift"]}"#,
+        when: None,
+        command: AddedCommand::Appended,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "window.toggleFullScreen",
+        title_key: "keymap.toggleFullScreen",
+        category_key: "keymap.category.window",
+        binding: r#"{"key":"f","mods":["ctrl","mod"]}"#,
+        when: None,
+        command: AddedCommand::Appended,
+        is_mac_only: true,
+    },
+    NativeAddition {
+        id: "tab.togglePin",
+        title_key: "keymap.togglePinTab",
+        category_key: "keymap.category.tab",
+        binding: r#"{"key":"k","mods":["mod"],"chord":{"key":"Enter","mods":["shift"]}}"#,
+        when: Some("!terminalFocus"),
+        command: AddedCommand::Appended,
+        is_mac_only: false,
+    },
+    NativeAddition {
+        id: "navigation.back",
+        title_key: "keymap.navigateBack",
+        category_key: "keymap.category.editorNavigation",
+        binding: r#"{"key":"-","mods":["ctrl"]}"#,
+        when: Some("!terminalFocus"),
+        command: AddedCommand::Appended,
+        is_mac_only: true,
+    },
+    NativeAddition {
+        id: "navigation.forward",
+        title_key: "keymap.navigateForward",
+        category_key: "keymap.category.editorNavigation",
+        binding: r#"{"key":"-","mods":["ctrl","shift"]}"#,
+        when: Some("!terminalFocus"),
+        command: AddedCommand::Appended,
+        is_mac_only: true,
+    },
+];
+
+fn is_mac_only_default(id: &str) -> bool {
+    NATIVE_ADDITIONS
+        .iter()
+        .any(|addition| addition.is_mac_only && addition.id == id)
+}
+
+fn is_editor_group(id: &str) -> bool {
+    EDITOR_GROUPS.contains(&id) || NATIVE_EDITOR_GROUPS.contains(&id)
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
@@ -210,6 +373,7 @@ pub enum Decision {
 pub struct Keymap {
     base: Vec<Entry>,
     entries: Vec<Entry>,
+    rebound: HashSet<String>,
     overrides: Option<String>,
     pending: Option<Pending>,
     editor_deferral: Option<Instant>,
@@ -228,7 +392,7 @@ struct Window {
     frame: u64,
     decisions: HashMap<usize, Decision>,
     editor_decisions: HashMap<(usize, bool), (Decision, bool)>,
-    claimed_text: Option<(usize, egui::Key)>,
+    claimed_text: Option<(usize, egui::Key, bool)>,
     no_match_until: Option<Instant>,
 }
 
@@ -299,10 +463,10 @@ impl Windows {
             window.editor_decisions.clear();
             window.claimed_text = None;
         }
-        if let Some((previous, key)) = window.claimed_text
+        if let Some((previous, key, is_option)) = window.claimed_text
             && let Event::Text(text) = event
             && previous.checked_add(1) == Some(index)
-            && egui::Key::from_name(text) == Some(key)
+            && (is_option || egui::Key::from_name(text) == Some(key))
         {
             return Ok(true);
         }
@@ -370,7 +534,7 @@ impl Windows {
             && !modifiers.command
             && index != usize::MAX
         {
-            window.claimed_text = Some((index, *key));
+            window.claimed_text = Some((index, *key, modifiers.alt));
         }
         Ok(handled)
     }
@@ -653,6 +817,7 @@ impl Keymap {
         Ok(Self {
             entries: base.clone(),
             base,
+            rebound: HashSet::new(),
             overrides: None,
             pending: None,
             editor_deferral: None,
@@ -673,6 +838,7 @@ impl Keymap {
         }
         self.overrides = json.map(str::to_owned);
         self.entries = self.base.clone();
+        self.rebound.clear();
         self.editor_prefixes.clear();
         self.command_bindings.clear();
         self.editor_bindings = self.editor_base.clone();
@@ -694,6 +860,7 @@ impl Keymap {
                 continue;
             };
             entry.apply_override(value);
+            self.rebound.insert(entry.id.clone());
         }
         for value in &overrides {
             if let Some(id) = value
@@ -729,7 +896,9 @@ impl Keymap {
             .commands
             .commands()
             .iter()
-            .filter(|command| command.runs_via_command())
+            .filter(|command| {
+                command.runs_via_command() && !self.base.iter().any(|entry| entry.id == command.id)
+            })
             .filter_map(|command| {
                 overrides.iter().find_map(|value| {
                     if value.get("actionId").and_then(Value::as_str) != Some(command.id.as_str()) {
@@ -773,6 +942,10 @@ impl Keymap {
             })
             .cloned()
             .collect()
+    }
+
+    fn has_platform_key(&self, entry: &Entry, is_mac: bool) -> bool {
+        is_mac || self.rebound.contains(&entry.id) || !is_mac_only_default(&entry.id)
     }
 
     pub fn decide(
@@ -831,6 +1004,7 @@ impl Keymap {
                 !context.editor
                     && entry.second.is_some()
                     && entry.enabled(context)
+                    && self.has_platform_key(entry, is_mac)
                     && entry.first.matches(event, is_mac)
             })
             .map(|(index, _)| index)
@@ -861,6 +1035,7 @@ impl Keymap {
             .find(|entry| {
                 entry.second.is_none()
                     && entry.enabled(context)
+                    && self.has_platform_key(entry, is_mac)
                     && entry.first.matches(event, is_mac)
             })
             .map(|entry| entry.id.as_str())
@@ -981,7 +1156,7 @@ impl Keymap {
             return Decision::Ignore;
         }
         let supported_group = |entry: &Entry| {
-            EDITOR_GROUPS.contains(&entry.id.as_str())
+            is_editor_group(&entry.id)
                 && entry
                     .second
                     .as_ref()

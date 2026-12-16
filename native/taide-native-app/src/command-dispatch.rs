@@ -709,10 +709,7 @@ mod tests {
         ("command-palette", PaletteEntry::Commands),
         ("workspace-symbol", PaletteEntry::WorkspaceSymbols),
     ];
-    const ADDED_KEYMAP_ACTIONS: [&str; 2] = ["open-folder", "settings.open"];
-    const KEYMAP_ACTIONS: [&str; 41] = [
-        "open-folder",
-        "settings.open",
+    const ORIGINAL_KEYMAP_ACTIONS: [&str; 39] = [
         "quick-open",
         "command-palette",
         "workspace-symbol",
@@ -753,9 +750,21 @@ mod tests {
         "move-tab-to-group-left",
         "move-tab-to-group-right",
     ];
-    const PROJECTLESS_KEYMAP_ACTIONS: [&str; 14] = [
+    const PROJECTLESS_KEYMAP_ACTIONS: [&str; 26] = [
         "open-folder",
         "settings.open",
+        "view.toggleWordWrap",
+        "view.toggleProblems",
+        "view.togglePanel",
+        "file.newUntitled",
+        "file.saveAs",
+        "file.saveAll",
+        "tab.moveToNewWindow",
+        "window.close",
+        "window.toggleFullScreen",
+        "tab.togglePin",
+        "navigation.back",
+        "navigation.forward",
         "quick-open",
         "command-palette",
         "workspace-symbol",
@@ -771,7 +780,16 @@ mod tests {
     ];
     const KEYMAP_DEFAULTS: &str = include_str!("../../taide-native-ui/src/keymap-defaults.json");
     const ORIGINAL_KEYMAP_DEFAULT_COUNT: usize = 41;
-    const KEYMAP_DEFAULT_COUNT: usize = ORIGINAL_KEYMAP_DEFAULT_COUNT + ADDED_KEYMAP_ACTIONS.len();
+    const KEYMAP_DEFAULT_COUNT: usize =
+        ORIGINAL_KEYMAP_DEFAULT_COUNT + taide_native_ui::keymap::NATIVE_ADDITIONS.len();
+
+    fn keymap_actions() -> Vec<&'static str> {
+        taide_native_ui::keymap::NATIVE_ADDITIONS
+            .iter()
+            .map(|addition| addition.id)
+            .chain(ORIGINAL_KEYMAP_ACTIONS)
+            .collect()
+    }
     const TERMINAL_JUMP_ACTIONS: [&str; 2] = [
         "terminal-jump-to-previous-command",
         "terminal-jump-to-next-command",
@@ -834,7 +852,7 @@ mod tests {
     #[test]
     fn 명령_gate는_keymap액션의_무프로젝트_허용목록과_명령의_enabled판정을_보존한다() {
         let context = CommandContext::default();
-        for action in KEYMAP_ACTIONS {
+        for action in keymap_actions() {
             assert!(accepts(action, true, &context), "{action}");
             assert_eq!(
                 accepts(action, false, &context),
@@ -917,8 +935,9 @@ mod tests {
     fn 키맵_기본값의_모든_id는_실행경로가_있거나_터미널_점프다() {
         let defaults: Vec<serde_json::Value> = serde_json::from_str(KEYMAP_DEFAULTS).unwrap();
         assert_eq!(defaults.len(), KEYMAP_DEFAULT_COUNT);
+        let keymap_actions = keymap_actions();
         assert_eq!(
-            KEYMAP_ACTIONS.len() + TERMINAL_JUMP_ACTIONS.len(),
+            keymap_actions.len() + TERMINAL_JUMP_ACTIONS.len(),
             KEYMAP_DEFAULT_COUNT
         );
         let ids = defaults
@@ -930,7 +949,7 @@ mod tests {
         for id in ids {
             let is_terminal_jump = TERMINAL_JUMP_ACTIONS.contains(&id);
             assert_ne!(accepts(id, true, &context), is_terminal_jump, "{id}");
-            assert_ne!(KEYMAP_ACTIONS.contains(&id), is_terminal_jump, "{id}");
+            assert_ne!(keymap_actions.contains(&id), is_terminal_jump, "{id}");
         }
     }
 
@@ -1075,6 +1094,52 @@ mod tests {
             Some(ShellIntent::ExplorerSearch(taide_native_ui::intents::explorer_search::Intent::OpenAuxiliarySearch { project: target, slot: AUXILIARY_SLOT, replace: true }))
                 if target == project
         ));
+        for scope in [&snapshot, &unfocused] {
+            assert!(matches!(
+                intent("view.toggleWordWrap", &main, scope),
+                Some(ShellIntent::Settings(
+                    taide_native_ui::intents::settings::Intent::ToggleEditorWordWrap
+                ))
+            ));
+        }
+        for id in ["view.toggleProblems", "view.togglePanel"] {
+            assert!(
+                matches!(
+                    intent(id, &main, &snapshot),
+                    Some(ShellIntent::Editor(taide_native_ui::intents::editor::Intent::ToggleProblems { slot: target })) if target == slot
+                ),
+                "{id}"
+            );
+            assert!(intent(id, &main, &unfocused).is_none(), "{id}");
+            let auxiliary_context = context(&with_auxiliary, &auxiliary_scope, None);
+            assert!(!accepts(id, true, &auxiliary_context), "{id}");
+            assert!(
+                super::intent(id, &auxiliary_context, &with_auxiliary, &auxiliary_scope).is_none(),
+                "{id}"
+            );
+        }
+        assert!(matches!(
+            intent("file.newUntitled", &main, &snapshot),
+            Some(ShellIntent::Editor(taide_native_ui::intents::editor::Intent::NewUntitled { project: target, pane: target_pane }))
+                if target == project && target_pane == pane
+        ));
+        assert!(matches!(
+            intent("file.newUntitled", &main, &unfocused),
+            Some(ShellIntent::ShowOpenProjectNotice)
+        ));
+        assert!(matches!(
+            intent("file.saveAs", &main, &snapshot),
+            Some(ShellIntent::Editor(taide_native_ui::intents::editor::Intent::RequestSaveTab(tab)))
+                if tab == editor.id
+        ));
+        for scope in [&snapshot, &unfocused] {
+            assert!(matches!(
+                intent("file.saveAll", &main, scope),
+                Some(ShellIntent::Editor(
+                    taide_native_ui::intents::editor::Intent::SaveAllTabs
+                ))
+            ));
+        }
         assert!(open_search("search", &main, false).is_some());
         assert!(
             intent_with_editor("search", &main, &unfocused, None, false, &WindowScope::Main)
@@ -1160,6 +1225,42 @@ mod tests {
         ));
         assert!(intent("tab.moveToNewWindow", &main, &unfocused).is_none());
         assert!(intent("tab.moveToMainWindow", &main, &snapshot).is_none());
+        for scope in [&snapshot, &unfocused] {
+            for command_context in [&main, &auxiliary] {
+                assert!(matches!(
+                    intent("window.close", command_context, scope),
+                    Some(ShellIntent::Commands(
+                        taide_native_ui::intents::commands::Intent::CloseWindow
+                    ))
+                ));
+                assert!(matches!(
+                    intent("window.toggleFullScreen", command_context, scope),
+                    Some(ShellIntent::Commands(
+                        taide_native_ui::intents::commands::Intent::ToggleFullScreen
+                    ))
+                ));
+            }
+        }
+        assert!(matches!(
+            intent("tab.togglePin", &main, &snapshot),
+            Some(ShellIntent::Mutate(ShellMutation::PinTab { tab, pinned: true })) if tab == editor.id
+        ));
+        assert!(intent("tab.togglePin", &main, &unfocused).is_none());
+        for scope in [&snapshot, &unfocused] {
+            for command_context in [&main, &auxiliary] {
+                for (id, expected) in [("navigation.back", false), ("navigation.forward", true)] {
+                    assert!(
+                        matches!(
+                            intent(id, command_context, scope),
+                            Some(ShellIntent::Editor(
+                                taide_native_ui::intents::editor::Intent::NavigateHistory { forward }
+                            )) if forward == expected
+                        ),
+                        "{id}"
+                    );
+                }
+            }
+        }
         for (id, entry) in PALETTE_ENTRIES
             .into_iter()
             .chain([("file.quickOpen", PaletteEntry::Files)])

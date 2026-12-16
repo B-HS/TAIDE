@@ -14,4 +14,8 @@ pub enum Intent {
     },
     #[cfg(feature = "native-host")]
     ReloadWindow,
+    #[cfg(feature = "native-host")]
+    CloseWindow,
+    #[cfg(feature = "native-host")]
+    ToggleFullScreen,
 }

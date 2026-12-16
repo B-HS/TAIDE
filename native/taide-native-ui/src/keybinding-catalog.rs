@@ -337,7 +337,7 @@ pub fn rows(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<Row>> {
             category_key: command.category_key.clone(),
             command_id: Some(command.id.clone()),
             keymap_id: command.keymap_id.clone(),
-            binding: binding(entry),
+            binding: platform_binding(entry, is_mac),
             when: entry.and_then(|entry| entry.when.clone()),
             is_overridden: false,
             runs_via_command: command.runs_via_command(),
@@ -371,7 +371,7 @@ pub fn rows(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<Row>> {
             category_key: category.map(str::to_owned),
             command_id: None,
             keymap_id: Some(entry.id.clone()),
-            binding: binding(Some(entry)),
+            binding: platform_binding(Some(entry), is_mac),
             when: entry.when.clone(),
             is_overridden: false,
             runs_via_command: false,
@@ -392,6 +392,10 @@ pub fn rows(overrides: &Overrides, is_mac: bool) -> AppResult<Vec<Row>> {
         }
     }
     Ok(rows)
+}
+
+fn platform_binding(entry: Option<&Entry>, is_mac: bool) -> Binding {
+    binding(entry.filter(|entry| is_mac || !super::is_mac_only_default(&entry.id)))
 }
 
 fn binding(entry: Option<&Entry>) -> Binding {
@@ -561,7 +565,33 @@ mod tests {
 
     const FIXTURE: &str =
         include_str!("../../taide-native-app/tests/fixtures/keybinding-catalog.json");
-    const ADDED_KEYMAP_ROW: &str = r#"{"id":"open-folder","titleKey":"app.openFolder","titleDefaultValue":null,"categoryKey":"keymap.category.file","commandId":null,"keymapId":"open-folder","key":"o","mods":["mod"],"isOverridden":false,"runsViaCommand":false,"source":"app","defaultBindingLabel":null}"#;
+    const TAB_FOCUS_MODE: &str = "monaco.editor.action.toggleTabFocusMode";
+    const JOIN_LINES: &str = "monaco.editor.action.joinLines";
+    const KEYBINDINGS_EDITOR: &str = "open-keybindings-editor";
+    const NON_MAC_OVERRIDES: &str = "non-mac-control-space-and-chord-gate-removal";
+    const DELETE_ALL_RIGHT: &str = "monaco.deleteAllRight";
+    const ADDED_CONFLICTS: [(&str, &str, &str); 12] = [
+        ("default-non-mac", "tab.togglePin", DELETE_ALL_RIGHT),
+        ("scope-and-shared-prefix", "tab.togglePin", "new-terminal"),
+        (NON_MAC_OVERRIDES, "tab.togglePin", DELETE_ALL_RIGHT),
+        (NON_MAC_OVERRIDES, TAB_FOCUS_MODE, "view.toggleProblems"),
+        (NON_MAC_OVERRIDES, "view.toggleProblems", TAB_FOCUS_MODE),
+        (NON_MAC_OVERRIDES, "view.togglePanel", KEYBINDINGS_EDITOR),
+        ("default-non-mac", TAB_FOCUS_MODE, "view.toggleProblems"),
+        ("default-non-mac", JOIN_LINES, "view.togglePanel"),
+        ("default-non-mac", "view.toggleProblems", TAB_FOCUS_MODE),
+        ("default-non-mac", "view.togglePanel", JOIN_LINES),
+        (
+            "legacy-first-invalid-chord-and-future-fields",
+            KEYBINDINGS_EDITOR,
+            "view.togglePanel",
+        ),
+        (
+            "legacy-first-invalid-chord-and-future-fields",
+            "view.togglePanel",
+            KEYBINDINGS_EDITOR,
+        ),
+    ];
 
     struct Expected {
         rows: Value,
@@ -569,34 +599,93 @@ mod tests {
         unassigned: Value,
     }
 
+    fn added_row(addition: &super::super::NativeAddition, is_mac: bool) -> Value {
+        let is_command = addition.command == super::super::AddedCommand::Appended;
+        let mut row = json!({
+            "id": addition.id,
+            "titleKey": addition.title_key,
+            "titleDefaultValue": null,
+            "categoryKey": addition.category_key,
+            "commandId": is_command.then_some(addition.id),
+            "keymapId": (!is_command).then_some(addition.id),
+            "isOverridden": false,
+            "runsViaCommand": is_command,
+            "source": "app",
+            "defaultBindingLabel": null,
+        });
+        let binding = default_binding(addition, is_mac);
+        row["key"] = binding["key"].clone();
+        row["mods"] = binding["mods"].clone();
+        if let Some(chord) = binding.get("chord") {
+            row["chord"] = chord.clone();
+        }
+        if let Some(when) = addition.when {
+            row["when"] = json!(when);
+        }
+        row
+    }
+
+    fn default_binding(addition: &super::super::NativeAddition, is_mac: bool) -> Value {
+        if is_mac || !addition.is_mac_only {
+            return serde_json::from_str(addition.binding).unwrap();
+        }
+        json!({"key": "", "mods": []})
+    }
+
     fn with_added_shortcuts(fixture: &Value) -> Expected {
+        use super::super::{AddedCommand, NATIVE_ADDITIONS};
+        let is_mac = fixture["mac"].as_bool().unwrap();
         let mut rows = fixture["rows"].as_array().unwrap().clone();
         let mut conflicts = fixture["conflicts"].as_array().unwrap().clone();
         let mut defaulted = Vec::new();
-        for (id, _, binding) in super::super::ADDED_SHORTCUTS {
-            let binding: Value = serde_json::from_str(binding).unwrap();
+        let mut unbound_additions = Vec::new();
+        let mut commands_end = rows
+            .iter()
+            .rposition(|row| !row["commandId"].is_null())
+            .map_or(0, |index| index + 1);
+        for addition in NATIVE_ADDITIONS {
+            let id = addition.id;
+            let binding = default_binding(&addition, is_mac);
+            if binding["key"] == "" {
+                unbound_additions.push(id);
+            }
             match rows.iter_mut().find(|row| row["id"] == id) {
                 Some(row) if row["isOverridden"] == false => {
+                    assert_eq!(addition.command, AddedCommand::Original, "{id}");
                     row["key"] = binding["key"].clone();
                     row["mods"] = binding["mods"].clone();
                     defaulted.push(id);
                 }
-                Some(_) => (),
+                Some(_) => assert_eq!(addition.command, AddedCommand::Original, "{id}"),
+                None if addition.command == AddedCommand::Appended => {
+                    rows.insert(commands_end, added_row(&addition, is_mac));
+                    conflicts.insert(commands_end, Value::Null);
+                    commands_end += 1;
+                }
                 None => {
-                    let added: Value = serde_json::from_str(ADDED_KEYMAP_ROW).unwrap();
-                    assert_eq!(added["id"], id);
-                    rows.push(added);
+                    assert_eq!(addition.command, AddedCommand::KeymapOnly, "{id}");
+                    rows.push(added_row(&addition, is_mac));
                     conflicts.push(Value::Null);
                 }
             }
         }
-        let unassigned = fixture["unassigned"]
+        for (name, id, conflict) in ADDED_CONFLICTS {
+            if fixture["name"] != name {
+                continue;
+            }
+            let index = rows.iter().position(|row| row["id"] == id).unwrap();
+            assert_ne!(conflicts[index], json!(conflict), "{name}: {id}");
+            conflicts[index] = json!(conflict);
+        }
+        let mut unassigned = fixture["unassigned"]
             .as_array()
             .unwrap()
             .iter()
             .filter(|id| !defaulted.iter().any(|added| *id == added))
             .cloned()
-            .collect();
+            .chain(unbound_additions.into_iter().map(|id| json!(id)))
+            .collect::<Vec<_>>();
+        unassigned.sort_by_key(|id| rows.iter().position(|row| row["id"] == *id));
         Expected {
             rows: Value::Array(rows),
             conflicts: Value::Array(conflicts),
@@ -673,14 +762,32 @@ mod tests {
             );
             for filter in fixture["filters"].as_array().unwrap() {
                 let binding = Binding::parse(filter).unwrap();
+                let event = binding.event(is_mac);
+                let original = filter["ids"].as_array().unwrap();
+                let expected_ids = expected
+                    .rows
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|row| {
+                        original.contains(&row["id"])
+                            || super::super::NATIVE_ADDITIONS
+                                .iter()
+                                .any(|addition| row["id"] == addition.id)
+                                && Binding::parse(row).is_some_and(|added| {
+                                    !added.key().is_empty() && added.matches(&event, is_mac)
+                                })
+                    })
+                    .map(|row| row["id"].clone())
+                    .collect::<Vec<_>>();
                 assert_eq!(
                     json!(
-                        filter_by_key(&rows, &binding.event(is_mac), is_mac)
+                        filter_by_key(&rows, &event, is_mac)
                             .iter()
                             .map(|row| row.id.as_str())
                             .collect::<Vec<_>>()
                     ),
-                    filter["ids"],
+                    json!(expected_ids),
                     "{name}: filter"
                 );
             }
@@ -688,12 +795,12 @@ mod tests {
             map.update(raw);
             for entry in &map.entries {
                 let row = rows.iter().find(|row| row.id == entry.id).unwrap();
-                assert_eq!(
-                    row.binding,
-                    binding(Some(entry)),
-                    "{name}: shared parser {}",
-                    entry.id
-                );
+                let shared = if row.is_overridden {
+                    binding(Some(entry))
+                } else {
+                    platform_binding(Some(entry), is_mac)
+                };
+                assert_eq!(row.binding, shared, "{name}: shared parser {}", entry.id);
                 assert_eq!(row.when, entry.when, "{name}: shared scope {}", entry.id);
             }
         }
@@ -762,10 +869,16 @@ mod tests {
             let rows = rows(&Overrides::parse(raw), is_mac).unwrap();
             let mut map = Keymap::new().unwrap();
             map.update(raw);
-            for row in rows
+            let keymap_ids = map
+                .base
                 .iter()
-                .filter(|row| row.runs_via_command && !row.binding.key().is_empty())
-            {
+                .map(|entry| entry.id.clone())
+                .collect::<HashSet<_>>();
+            for row in rows.iter().filter(|row| {
+                row.runs_via_command
+                    && !row.binding.key().is_empty()
+                    && !keymap_ids.contains(&row.id)
+            }) {
                 let event = row.binding.event(is_mac);
                 let expected = runnable_command(&rows, &event, is_mac)
                     .and_then(|row| row.command_id.as_deref());
