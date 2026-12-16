@@ -1651,7 +1651,7 @@ impl Explorer {
                                     }
                                 }
                             }
-                            if response.secondary_clicked() {
+                            if ui_menu::context_requested(&response) {
                                 self.select_only(Some(row.path.clone()));
                                 ui.memory_mut(|memory| memory.request_focus(tree_id));
                             }
@@ -1857,7 +1857,7 @@ impl Explorer {
                 Id::new(("native-tree-blank", project)),
                 egui::Sense::click(),
             );
-            if response.secondary_clicked() || response.double_clicked() {
+            if ui_menu::context_requested(&response) || response.double_clicked() {
                 self.select_only(None);
                 ui.memory_mut(|memory| memory.request_focus(tree_id));
             }

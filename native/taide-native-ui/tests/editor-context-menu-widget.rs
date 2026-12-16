@@ -1,15 +1,21 @@
 #![cfg(feature = "native-host")]
 
+use std::sync::Arc;
+
+use egui::os::OperatingSystem;
 use egui::{
     Color32, Event, FontId, FullOutput, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2,
     vec2,
 };
 use taide_model::ids::{PaneId, TabId};
+use taide_native_editor::sticky_model::{StickyModel, StickyScope};
 use taide_native_editor::store::{EditorLimits, EditorStore};
 use taide_native_editor::view::{Selection, SelectionSet, ViewId, ViewKey};
 use taide_native_ui::editor_context_menu::{self, Action, Context, Output, Request};
+use taide_native_ui::editor_sticky_scroll::EditorStickyColors;
 use taide_native_ui::editor_surface::{
-    EditorAppearance, EditorInput, EditorOutput, EditorPresentation, NativeEditor,
+    EditorAppearance, EditorDisplayOptions, EditorInput, EditorOutput, EditorPresentation,
+    NativeEditor,
 };
 
 const TEXT: &str = "ab\u{1f600}cd\nword\nlast";
@@ -25,6 +31,9 @@ const RELEASE_GAP_FRAMES: usize = 3;
 const KEPT_OPEN_FRAMES: usize = 4;
 const DISPLAY_SCALES: [f32; 2] = [1.0, 2.0];
 const SUBPIXEL_OFFSETS: [f32; 5] = [0.0, 0.2, 0.4, 0.6, 0.8];
+const STICKY_LABEL: &str = "Sticky Scroll";
+const STICKY_BODY_LINES: usize = 30;
+const STICKY_SCROLLED_LINES: f32 = 5.0;
 
 #[test]
 fn 키보드_메뉴_요청_뒤_같은_프레임의_문자와_실행은_본문에_새지_않는다() {
@@ -78,6 +87,7 @@ struct Fixture {
     menu: Context,
     enabled: bool,
     excluded: Vec<Rect>,
+    presentation: EditorPresentation,
 }
 
 impl Fixture {
@@ -115,6 +125,7 @@ impl Fixture {
             menu: Context::default(),
             enabled: true,
             excluded: Vec::new(),
+            presentation: EditorPresentation::default(),
             editor: NativeEditor {
                 appearance: EditorAppearance {
                     font: FontId::monospace(FONT_SIZE),
@@ -172,7 +183,7 @@ impl Fixture {
                                 response.ctx.keyboard_input_route(response.id)
                             },
                         },
-                        &EditorPresentation::default(),
+                        &self.presentation,
                     )
                     .unwrap();
                 let context = self.menu;
@@ -871,6 +882,45 @@ fn 편집기_메뉴_항목은_아이콘_없이_같은_왼쪽에서_글자를_시
 }
 
 #[test]
+fn 누름으로_연_편집기_메뉴는_누른_채_항목에서_놓으면_그_명령을_고르고_제자리_놓기는_고르지_않는다()
+{
+    let mut fixture = Fixture::new();
+    fixture.context.set_os(egui::os::OperatingSystem::Mac);
+    let (shown, _, _) = fixture.frame(Vec::new(), false);
+    let [(_, below, _), _, _] = in_place_targets(&shown);
+    let (opened, in_place) = fixture.right_click_in_place(below, Release::NextFrame);
+    assert!(opened && in_place.invocation.is_none() && in_place.geometry.rect.is_some());
+    fixture.frame(vec![key(Key::Escape)], false);
+    fixture.frame(
+        vec![
+            Event::PointerMoved(below),
+            pointer(below, PointerButton::Secondary, true),
+        ],
+        false,
+    );
+    let (_, held, _) = fixture.frame(Vec::new(), false);
+    let copy = held
+        .geometry
+        .items
+        .iter()
+        .find(|(action, _)| *action == Action::Copy)
+        .expect("the held menu shows Copy")
+        .1
+        .center();
+    let (_, moved, _) = fixture.frame(vec![Event::PointerMoved(copy)], false);
+    assert!(moved.invocation.is_none(), "chosen before the release");
+    let (_, released, _) =
+        fixture.frame(vec![pointer(copy, PointerButton::Secondary, false)], false);
+    assert_eq!(
+        released.invocation.map(|invocation| invocation.action),
+        Some(Action::Copy)
+    );
+    let (_, closed, _) = fixture.frame(Vec::new(), false);
+    assert!(closed.geometry.rect.is_none() && closed.invocation.is_none());
+    assert_eq!(fixture.text(), TEXT);
+}
+
+#[test]
 fn 제자리_우클릭으로_연_메뉴의_항목_클릭은_그_명령을_한_번_실행하고_닫는다() {
     for release in RELEASES {
         let mut fixture = Fixture::new();
@@ -906,4 +956,184 @@ fn 제자리_우클릭으로_연_메뉴의_항목_클릭은_그_명령을_한_�
         assert!(closed.geometry.rect.is_none(), "{release:?}");
         assert!(closed.invocation.is_none(), "{release:?}");
     }
+}
+
+fn sticky_text() -> String {
+    format!(
+        "outer\n{}\nlast",
+        (1..STICKY_BODY_LINES)
+            .map(|line| format!("    body{line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    )
+}
+
+fn sticky_fixture(os: OperatingSystem) -> (Fixture, Pos2) {
+    let mut fixture = Fixture::with_text(&sticky_text());
+    fixture.context.set_os(os);
+    let view = fixture.store.views().get(fixture.view).unwrap().clone();
+    let snapshot = fixture.store.documents().snapshot(view.document).unwrap();
+    fixture.presentation.options = EditorDisplayOptions {
+        sticky_scroll: true,
+        sticky_colors: Some(EditorStickyColors {
+            background: Color32::BLACK,
+            border: Color32::GRAY,
+            hover: Color32::DARK_GRAY,
+            shadow: Color32::TRANSPARENT,
+        }),
+        sticky_model: Some(Arc::new(StickyModel::new(
+            &snapshot,
+            &[StickyScope {
+                start_line: 0,
+                end_line: STICKY_BODY_LINES,
+            }],
+        ))),
+        sticky_toggle_label: Some(STICKY_LABEL.into()),
+        ..EditorDisplayOptions::default()
+    };
+    let mut scroll = view.scroll.clone();
+    scroll.y = LINE_HEIGHT * STICKY_SCROLLED_LINES;
+    fixture
+        .store
+        .set_view_state(fixture.view, view.selection.clone(), scroll, view.folds)
+        .unwrap();
+    fixture.frame(Vec::new(), false);
+    let (shown, _, painted) = fixture.frame(Vec::new(), false);
+    let band = Rect::from_min_size(
+        shown.geometry.content_rect.left_top(),
+        vec2(shown.geometry.content_rect.width(), LINE_HEIGHT),
+    );
+    assert!(
+        painted.shapes.iter().any(|clipped| matches!(
+            &clipped.shape,
+            egui::Shape::Text(text) if text.galley.job.text == "outer" && band.contains(text.pos)
+        )),
+        "{os:?}: the sticky line is not shown"
+    );
+    (fixture, band.left_center() + vec2(LINE_HEIGHT, 0.0))
+}
+
+fn sticky_label(painted: &FullOutput) -> Option<Pos2> {
+    painted
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.job.text == STICKY_LABEL => {
+                Some(Rect::from_min_size(text.pos, text.galley.size()).center())
+            }
+            _ => None,
+        })
+}
+
+#[test]
+fn 고정_줄_우클릭은_macos에서_누를_때_다른_os에서_놓을_때_고정_줄_메뉴만_열고_편집기_메뉴와_선택은_그대로다()
+ {
+    let mut failures = Vec::new();
+    for os in [OperatingSystem::Mac, OperatingSystem::Windows] {
+        let (mut fixture, band) = sticky_fixture(os);
+        let before = fixture.selection();
+        let (_, pressed, _) = fixture.frame(
+            vec![
+                Event::PointerMoved(band),
+                pointer(band, PointerButton::Secondary, true),
+            ],
+            false,
+        );
+        let (_, held, held_painted) = fixture.frame(Vec::new(), false);
+        if sticky_label(&held_painted).is_some() != (os == OperatingSystem::Mac) {
+            failures.push(format!(
+                "{os:?}: the sticky line menu open after the press is {}",
+                sticky_label(&held_painted).is_some()
+            ));
+        }
+        let (released_editor, released, _) =
+            fixture.frame(vec![pointer(band, PointerButton::Secondary, false)], false);
+        let (kept_editor, kept, kept_painted) = fixture.frame(Vec::new(), false);
+        if sticky_label(&kept_painted).is_none() {
+            failures.push(format!(
+                "{os:?}: the sticky line menu is closed after the release"
+            ));
+        }
+        for (stage, menu) in [
+            ("press", &pressed),
+            ("held", &held),
+            ("release", &released),
+            ("after the release", &kept),
+        ] {
+            if menu.opened || menu.geometry.rect.is_some() {
+                failures.push(format!(
+                    "{os:?}, {stage}: the editor menu opened over the sticky line"
+                ));
+            }
+        }
+        if fixture.selection() != before {
+            failures.push(format!(
+                "{os:?}: the right click moved the selection to {:?}",
+                fixture.selection().selections
+            ));
+        }
+        assert!(!released_editor.toggle_sticky_scroll && !kept_editor.toggle_sticky_scroll);
+        assert_eq!(fixture.text(), sticky_text());
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn 고정_줄_메뉴는_메뉴_밖_누름에_놓기_전에_닫고_누른_채_항목에서_놓으면_토글을_한번_요청한다() {
+    let (mut fixture, band) = sticky_fixture(OperatingSystem::Mac);
+    let (shown, _, _) = fixture.frame(Vec::new(), false);
+    let outside = pos2(
+        shown.geometry.content_rect.center().x,
+        shown.geometry.content_rect.bottom() - LINE_HEIGHT,
+    );
+    fixture.frame(
+        vec![
+            Event::PointerMoved(band),
+            pointer(band, PointerButton::Secondary, true),
+        ],
+        false,
+    );
+    fixture.frame(vec![pointer(band, PointerButton::Secondary, false)], false);
+    let (_, _, opened) = fixture.frame(Vec::new(), false);
+    let label = sticky_label(&opened).expect("the sticky line menu is open");
+    assert!(outside.y > label.y + LINE_HEIGHT);
+    fixture.frame(
+        vec![
+            Event::PointerMoved(outside),
+            pointer(outside, PointerButton::Primary, true),
+        ],
+        false,
+    );
+    let (held_editor, _, held) = fixture.frame(Vec::new(), false);
+    assert!(
+        sticky_label(&held).is_none(),
+        "a press outside the sticky line menu kept it open until the release"
+    );
+    let (released_editor, _, _) =
+        fixture.frame(vec![pointer(outside, PointerButton::Primary, false)], false);
+    assert!(!held_editor.toggle_sticky_scroll && !released_editor.toggle_sticky_scroll);
+    fixture.frame(
+        vec![
+            Event::PointerMoved(band),
+            pointer(band, PointerButton::Secondary, true),
+        ],
+        false,
+    );
+    let (_, _, held_open) = fixture.frame(Vec::new(), false);
+    let item = sticky_label(&held_open).expect("the held press opened the sticky line menu");
+    let (moved, _, _) = fixture.frame(vec![Event::PointerMoved(item)], false);
+    assert!(!moved.toggle_sticky_scroll, "chosen before the release");
+    let (released, _, _) =
+        fixture.frame(vec![pointer(item, PointerButton::Secondary, false)], false);
+    assert!(
+        released.toggle_sticky_scroll,
+        "the release over the item did not choose it"
+    );
+    let (after, _, closed) = fixture.frame(Vec::new(), false);
+    assert!(!after.toggle_sticky_scroll);
+    assert!(
+        sticky_label(&closed).is_none(),
+        "the chosen item left the menu open"
+    );
+    assert_eq!(fixture.text(), sticky_text());
 }

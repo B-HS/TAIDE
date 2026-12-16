@@ -246,12 +246,12 @@ fn editor_widget_takes(_: &Value, _: bool) -> bool {
 }
 
 #[cfg(feature = "native-host")]
-fn editor_widget_command(event: &egui::Event, is_mac: bool) -> Option<String> {
+fn editor_widget_command(event: &egui::Event, is_mac: bool, visible: bool) -> Option<String> {
     use command_registry::{DocumentEdit, Execution, Run};
-    let run = crate::editor_problems::shortcut(event, false, false)
+    let run = crate::editor_problems::shortcut(event, false, visible)
         .map(|command| Run::EditDocument(DocumentEdit::Problem(command)))
         .or_else(|| {
-            crate::editor_completion::shortcut(event, is_mac, false)
+            crate::editor_completion::shortcut(event, is_mac, visible)
                 .map(|command| Run::EditDocument(DocumentEdit::Completion(command)))
         })?;
     command_registry::registry()
@@ -631,7 +631,7 @@ fn 재지정한_위젯_처리_편집기_동작은_모든_플랫폼에서_monaco�
             .collect::<Vec<_>>();
         for value in &platform_defaults {
             assert_eq!(
-                editor_widget_command(&platform_stage_event(value, true, is_mac), is_mac)
+                editor_widget_command(&platform_stage_event(value, true, is_mac), is_mac, false)
                     .as_deref(),
                 value["id"].as_str(),
                 "{platform} {value}: the editor widget runs this Monaco default"
@@ -680,6 +680,76 @@ fn 재지정한_위젯_처리_편집기_동작은_모든_플랫폼에서_monaco�
                 let reaches_widget = !after.handled;
                 if reaches_widget || resolved(&after.decisions).as_deref() == Some(owner) {
                     failures.push(format!("{label}: still runs {owner} {:?}", after.decisions));
+                }
+            }
+        }
+    }
+    assert!(checked > 0);
+    assert!(
+        failures.is_empty(),
+        "{} failures of {checked}: {failures:#?}",
+        failures.len()
+    );
+}
+
+#[cfg(feature = "native-host")]
+#[test]
+fn 편집기_위젯의_고정_단축키는_monaco_기본_키와_수식_키가_정확히_같을_때만_그_명령을_실행한다() {
+    const EXTRA_MODIFIERS: [&str; 4] = ["alt", "shift", "ctrl", "mod"];
+    let defaults: Vec<Value> = serde_json::from_str(MONACO_WIDGET_DEFAULTS).unwrap();
+    let key_and_modifiers = |event: egui::Event| match event {
+        egui::Event::Key { key, modifiers, .. } => (key, modifiers),
+        other => panic!("not a key event: {other:?}"),
+    };
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for (os, platform) in PLATFORMS {
+        let is_mac = os == egui::os::OperatingSystem::Mac;
+        let platform_defaults = defaults
+            .iter()
+            .filter(|value| value["platform"] == platform)
+            .collect::<Vec<_>>();
+        for value in &platform_defaults {
+            let id = value["id"].as_str().unwrap();
+            let mods = value["mods"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|modifier| modifier.as_str().unwrap())
+                .collect::<Vec<_>>();
+            let extras = EXTRA_MODIFIERS
+                .into_iter()
+                .filter(|modifier| !mods.contains(modifier))
+                .collect::<Vec<_>>();
+            for mask in 1..1_u32 << extras.len() {
+                let widened_mods = mods
+                    .iter()
+                    .copied()
+                    .chain(
+                        extras
+                            .iter()
+                            .enumerate()
+                            .filter(|(bit, _)| mask & (1 << bit) != 0)
+                            .map(|(_, modifier)| *modifier),
+                    )
+                    .collect::<Vec<_>>();
+                let widened = serde_json::json!({ "key": value["key"], "mods": widened_mods });
+                let event = platform_stage_event(&widened, true, is_mac);
+                let pressed = key_and_modifiers(event.clone());
+                let is_own_default = platform_defaults.iter().any(|other| {
+                    other["id"] == id
+                        && key_and_modifiers(platform_stage_event(other, true, is_mac)) == pressed
+                });
+                if is_own_default {
+                    continue;
+                }
+                for visible in [false, true] {
+                    checked += 1;
+                    if editor_widget_command(&event, is_mac, visible).as_deref() == Some(id) {
+                        failures.push(format!(
+                            "{platform} default={value} widened={widened_mods:?} visible={visible}: still runs {id}"
+                        ));
+                    }
                 }
             }
         }

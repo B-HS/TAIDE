@@ -361,9 +361,28 @@ fn resize_edges(
         vec2(rect.width(), RESIZE_HANDLE_WIDTH),
     );
     let corner = Rect::from_center_size(pos2(x, y), Vec2::splat(RESIZE_HANDLE_WIDTH));
+    let is_mac = ui.ctx().os().is_mac();
     [
-        (true, false, horizontal, egui::CursorIcon::ResizeHorizontal),
-        (false, true, vertical, egui::CursorIcon::ResizeVertical),
+        (
+            true,
+            false,
+            horizontal,
+            if is_mac {
+                egui::CursorIcon::ResizeColumn
+            } else {
+                egui::CursorIcon::ResizeHorizontal
+            },
+        ),
+        (
+            false,
+            true,
+            vertical,
+            if is_mac {
+                egui::CursorIcon::ResizeRow
+            } else {
+                egui::CursorIcon::ResizeVertical
+            },
+        ),
         (
             true,
             true,
@@ -376,13 +395,17 @@ fn resize_edges(
         ),
     ]
     .map(|(width, height, rect, cursor)| {
-        let response = ui
-            .interact(
-                rect,
-                id.with(("resize", width, height)),
-                egui::Sense::click_and_drag(),
-            )
-            .on_hover_and_drag_cursor(cursor);
+        let response = ui.interact(
+            rect,
+            id.with(("resize", width, height)),
+            egui::Sense::click_and_drag(),
+        );
+        let cursor = if width && height && response.dragged() {
+            egui::CursorIcon::AllScroll
+        } else {
+            cursor
+        };
+        let response = response.on_hover_and_drag_cursor(cursor);
         ui.ctx()
             .register_pointer_preserves_keyboard_focus(response.id);
         if response.hovered() || response.dragged() {
@@ -1928,7 +1951,8 @@ pub fn shortcut(event: &Event, mac: bool, visible: bool) -> Option<Command> {
     } else {
         modifiers.ctrl || modifiers.command
     };
-    let primary = modifiers.command && !modifiers.alt && !modifiers.shift;
+    let primary =
+        modifiers.command && !modifiers.alt && !modifiers.shift && !(mac && modifiers.ctrl);
     if *key == Key::Space && control && !modifiers.shift {
         return Some(if modifiers.alt && visible {
             Command::ToggleDetailsFocus

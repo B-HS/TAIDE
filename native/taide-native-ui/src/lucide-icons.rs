@@ -13,48 +13,21 @@ const CACHE_KEY: &str = "taide-lucide-icons";
 /// Each variant is the original `lucide-react` component of the same name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lucide {
-    AppWindow,
-    ArrowLeftToLine,
     ChevronLeft,
     ChevronRight,
-    ClipboardPaste,
     Clock,
-    Columns2,
-    Copy,
-    Eraser,
     ExternalLink,
-    FileDiff,
-    FilePlus,
     FileQuestion,
     FileText,
     FileWarning,
-    FolderInput,
     FolderOpen,
-    FolderPlus,
-    FolderTree,
-    GitCompare,
-    Globe,
-    History,
     Music,
-    PanelBottom,
-    PanelLeft,
-    PanelRight,
-    PanelTop,
-    Pencil,
     Pin,
-    PinOff,
-    RotateCcw,
-    Scissors,
     Search,
     Settings,
-    Sparkles,
-    SquareDashedMousePointer,
     SquareTerminal,
     TableProperties,
-    Tag,
-    Tags,
     Terminal,
-    Trash2,
     TriangleAlert,
     Type,
     X,
@@ -63,49 +36,22 @@ pub enum Lucide {
 }
 
 impl Lucide {
-    pub const ALL: [Self; 47] = [
-        Self::AppWindow,
-        Self::ArrowLeftToLine,
+    pub const ALL: [Self; 20] = [
         Self::ChevronLeft,
         Self::ChevronRight,
-        Self::ClipboardPaste,
         Self::Clock,
-        Self::Columns2,
-        Self::Copy,
-        Self::Eraser,
         Self::ExternalLink,
-        Self::FileDiff,
-        Self::FilePlus,
         Self::FileQuestion,
         Self::FileText,
         Self::FileWarning,
-        Self::FolderInput,
         Self::FolderOpen,
-        Self::FolderPlus,
-        Self::FolderTree,
-        Self::GitCompare,
-        Self::Globe,
-        Self::History,
         Self::Music,
-        Self::PanelBottom,
-        Self::PanelLeft,
-        Self::PanelRight,
-        Self::PanelTop,
-        Self::Pencil,
         Self::Pin,
-        Self::PinOff,
-        Self::RotateCcw,
-        Self::Scissors,
         Self::Search,
         Self::Settings,
-        Self::Sparkles,
-        Self::SquareDashedMousePointer,
         Self::SquareTerminal,
         Self::TableProperties,
-        Self::Tag,
-        Self::Tags,
         Self::Terminal,
-        Self::Trash2,
         Self::TriangleAlert,
         Self::Type,
         Self::X,
@@ -115,35 +61,15 @@ impl Lucide {
 
     fn source(self) -> &'static [u8] {
         match self {
-            Self::AppWindow => {
-                include_bytes!("../../taide-native-app/resources/project-icons/app-window.svg")
-            }
-            Self::ArrowLeftToLine => {
-                include_bytes!("../../taide-native-app/resources/icons/arrow-left-to-line.svg")
-            }
             Self::ChevronLeft => {
                 include_bytes!("../../taide-native-app/resources/icons/chevron-left.svg")
             }
             Self::ChevronRight => {
                 include_bytes!("../../taide-native-app/resources/problems/chevron-right.svg")
             }
-            Self::ClipboardPaste => {
-                include_bytes!("../../taide-native-app/resources/icons/clipboard-paste.svg")
-            }
             Self::Clock => include_bytes!("../../taide-native-app/resources/icons/clock.svg"),
-            Self::Columns2 => {
-                include_bytes!("../../taide-native-app/resources/icons/columns-2.svg")
-            }
-            Self::Copy => include_bytes!("../../taide-native-app/resources/themes/copy.svg"),
-            Self::Eraser => include_bytes!("../../taide-native-app/resources/icons/eraser.svg"),
             Self::ExternalLink => {
                 include_bytes!("../../taide-native-app/resources/icons/external-link.svg")
-            }
-            Self::FileDiff => {
-                include_bytes!("../../taide-native-app/resources/icons/file-diff.svg")
-            }
-            Self::FilePlus => {
-                include_bytes!("../../taide-native-app/resources/icons/file-plus.svg")
             }
             Self::FileQuestion => {
                 include_bytes!("../../taide-native-app/resources/icons/file-question-mark.svg")
@@ -154,63 +80,24 @@ impl Lucide {
             Self::FileWarning => {
                 include_bytes!("../../taide-native-app/resources/icons/file-exclamation-point.svg")
             }
-            Self::FolderInput => {
-                include_bytes!("../../taide-native-app/resources/icons/folder-input.svg")
-            }
             Self::FolderOpen => {
                 include_bytes!("../../taide-native-app/resources/icons/folder-open.svg")
             }
-            Self::FolderPlus => {
-                include_bytes!("../../taide-native-app/resources/icons/folder-plus.svg")
-            }
-            Self::FolderTree => {
-                include_bytes!("../../taide-native-app/resources/icons/folder-tree.svg")
-            }
-            Self::GitCompare => {
-                include_bytes!("../../taide-native-app/resources/icons/git-compare.svg")
-            }
-            Self::Globe => include_bytes!("../../taide-native-app/resources/problems/globe.svg"),
-            Self::History => include_bytes!("../../taide-native-app/resources/icons/history.svg"),
             Self::Music => include_bytes!("../../taide-native-app/resources/icons/music.svg"),
-            Self::PanelBottom => {
-                include_bytes!("../../taide-native-app/resources/icons/panel-bottom.svg")
-            }
-            Self::PanelLeft => {
-                include_bytes!("../../taide-native-app/resources/icons/panel-left.svg")
-            }
-            Self::PanelRight => {
-                include_bytes!("../../taide-native-app/resources/icons/panel-right.svg")
-            }
-            Self::PanelTop => {
-                include_bytes!("../../taide-native-app/resources/icons/panel-top.svg")
-            }
-            Self::Pencil => include_bytes!("../../taide-native-app/resources/themes/pencil.svg"),
             Self::Pin => include_bytes!("../../taide-native-app/resources/icons/pin.svg"),
-            Self::PinOff => include_bytes!("../../taide-native-app/resources/icons/pin-off.svg"),
-            Self::RotateCcw => {
-                include_bytes!("../../taide-native-app/resources/icons/rotate-ccw.svg")
-            }
-            Self::Scissors => include_bytes!("../../taide-native-app/resources/icons/scissors.svg"),
             Self::Search => include_bytes!("../../taide-native-app/resources/icons/search.svg"),
             Self::Settings => {
                 include_bytes!("../../taide-native-app/resources/icons/settings.svg")
             }
-            Self::Sparkles => include_bytes!("../../taide-native-app/resources/icons/sparkles.svg"),
-            Self::SquareDashedMousePointer => include_bytes!(
-                "../../taide-native-app/resources/icons/square-dashed-mouse-pointer.svg"
-            ),
             Self::SquareTerminal => {
                 include_bytes!("../../taide-native-app/resources/icons/square-terminal.svg")
             }
             Self::TableProperties => {
                 include_bytes!("../../taide-native-app/resources/icons/table-properties.svg")
             }
-            Self::Tag => include_bytes!("../../taide-native-app/resources/icons/tag.svg"),
-            Self::Tags => include_bytes!("../../taide-native-app/resources/icons/tags.svg"),
             Self::Terminal => {
                 include_bytes!("../../taide-native-app/resources/problems/terminal.svg")
             }
-            Self::Trash2 => include_bytes!("../../taide-native-app/resources/icons/trash-2.svg"),
             Self::TriangleAlert => {
                 include_bytes!("../../taide-native-app/resources/problems/triangle-alert.svg")
             }

@@ -8946,10 +8946,11 @@ fn 슬롯_분할선은_끄는_동안_크기만_바꾸고_놓을때와_화살표�
     assert!(
         is_split_of(
             sizes,
-            EQUAL_HALF_PERCENT
+            EQUAL_HALF_PERCENT + RESIZE_DELTA / extent * PERCENT_TOTAL
                 - taide_native_ui::split::KEYBOARD_RESIZE_STEP / extent * PERCENT_TOTAL
         ),
-        "{sizes:?}"
+        "the arrow continues from the released sizes the snapshot has not caught up with: \
+         {sizes:?}"
     );
 }
 
@@ -9127,7 +9128,10 @@ fn divider_findings(
     if line != [DIVIDER_BORDER] {
         findings.push(format!("resting line {line:?}"));
     }
-    for (label, position) in [("center", target.center()), ("grip", grip(target))] {
+    for (label, position, color) in [
+        ("center", target.center(), DIVIDER_RING),
+        ("grip", grip(target), DIVIDER_BORDER),
+    ] {
         assert!(
             target.contains(position),
             "{label} {position:?} in {target:?}"
@@ -9139,7 +9143,7 @@ fn divider_findings(
             findings.push(format!("{label} hover cursor {cursor:?}"));
         }
         let line = divider_line_colors(&hovered, dir, axis(target));
-        if line != [DIVIDER_RING] {
+        if line != [color] {
             findings.push(format!("{label} hover line {line:?}"));
         }
     }
@@ -9168,7 +9172,20 @@ fn divider_findings(
     if line != [DIVIDER_RING] {
         findings.push(format!("dragged outside line {line:?}"));
     }
-    step(primary_button(leave, false));
+    let released = step(primary_button(leave, false));
+    let after = step(Vec::new());
+    for (label, output) in [
+        ("released outside", &released),
+        ("after the release", &after),
+    ] {
+        let line = divider_line_colors(output, dir, axis(moved));
+        if line != [DIVIDER_BORDER] {
+            findings.push(format!("{label} line {line:?}"));
+        }
+    }
+    if !context.memory(|memory| memory.has_focus(divider)) {
+        findings.push("the press left the divider unfocused".to_owned());
+    }
     findings
 }
 
@@ -10213,16 +10230,14 @@ fn 탭바_더하기_버튼은_원본_순서의_새_파일과_새_터미널_두_�
     ] {
         assert!(welcome_text_rect(&menu, absent).is_none(), "{absent}");
     }
-    for (icon, entry) in [(Lucide::FilePlus, file), (Lucide::Terminal, terminal)] {
-        let icons = lucide_rects(&context, &menu, icon, ORIGINAL_MENU_ICON_PX);
-        assert!(
-            !icons
-                .iter()
-                .any(|rect| rect.y_range().contains(entry.center().y)
-                    && rect.right() <= entry.left()),
-            "{icon:?}: {icons:?} {entry:?}"
-        );
-    }
+    let icons = lucide_rects(&context, &menu, Lucide::Terminal, ORIGINAL_MENU_ICON_PX);
+    assert!(
+        !icons
+            .iter()
+            .any(|rect| rect.y_range().contains(terminal.center().y)
+                && rect.right() <= terminal.left()),
+        "{icons:?} {terminal:?}"
+    );
     let created = choose(&mut time, &menu, "tab.newUntitledFile");
     assert!(
         created.iter().any(|intent| matches!(
@@ -11133,8 +11148,15 @@ fn 슬롯_헤더를_다른_슬롯의_네_가장자리와_가운데에_놓으면_
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+fn has_drop_preview(output: &egui::FullOutput) -> bool {
+    output.shapes.iter().any(|clipped| {
+        matches!(&clipped.shape,
+            egui::Shape::Rect(shape) if shape.stroke.color == DROP_TARGET)
+    })
+}
+
 #[test]
-fn 슬롯_헤더를_자기_슬롯_가운데에_놓으면_요청이_없고_자기_슬롯_가장자리에는_rail_끌기와_같은_요청을_보낸다()
+fn 슬롯_헤더를_자기_슬롯의_네_가장자리와_가운데에_놓으면_미리보기도_요청도_없고_rail_끌기는_그대로_요청한다()
  {
     let snapshot = fixture();
     let slots = side_by_side_slot_ids(&snapshot);
@@ -11145,53 +11167,54 @@ fn 슬롯_헤더를_자기_슬롯_가운데에_놓으면_요청이_없고_자기
     let icon = rail_node(&output, &snapshot.projects[0].name);
     let own = below_slot_header(side_by_side_slot_areas()[0]);
     let start = name.center() + vec2(0.0, ABOVE_ACTIVATION_DISTANCE);
-
-    let (intents, _, _, was_dragging) = drag_rail(
-        &context,
-        &snapshot,
-        &mut time,
-        (name.center(), &[start, own.center()]),
-        Vec::new(),
-    );
-    assert!(was_dragging);
+    let mut failures = Vec::new();
+    for (edge, point) in drop_points(own) {
+        let (header, _, held, was_dragging) = drag_rail(
+            &context,
+            &snapshot,
+            &mut time,
+            (name.center(), &[start, point]),
+            Vec::new(),
+        );
+        if !was_dragging {
+            failures.push(format!("{edge:?}: the header press never dragged"));
+        }
+        if has_drop_preview(&held) {
+            failures.push(format!("{edge:?}: its own slot previews a drop"));
+        }
+        if !slot_requests(&header).is_empty() || header.iter().any(is_reorder) {
+            failures.push(format!("{edge:?}: header {:?}", slot_requests(&header)));
+        }
+        let (rail, ..) = drag_rail(
+            &context,
+            &snapshot,
+            &mut time,
+            (
+                icon.center(),
+                &[icon.center() + vec2(ABOVE_ACTIVATION_DISTANCE, 0.0), point],
+            ),
+            Vec::new(),
+        );
+        let expected = (edge != DropEdge::Center)
+            .then(|| {
+                (
+                    None,
+                    snapshot.projects[0].id.clone(),
+                    slots[0].clone(),
+                    shell_slot_edge(edge),
+                )
+            })
+            .into_iter()
+            .collect::<Vec<_>>();
+        if slot_requests(&rail) != expected {
+            failures.push(format!("{edge:?}: rail {:?}", slot_requests(&rail)));
+        }
+    }
     assert!(
-        slot_requests(&intents).is_empty() && !intents.iter().any(is_reorder),
-        "a project dropped on the centre of its own slot asks for nothing: {intents:?}"
+        failures.is_empty(),
+        "a header dropped anywhere on its own slot changes nothing, while the rail keeps the \
+         original request the server refuses: {failures:#?}"
     );
-
-    let right_edge = pos2(own.right() - SLOT_EDGE_INSET, own.center().y);
-    let (header, ..) = drag_rail(
-        &context,
-        &snapshot,
-        &mut time,
-        (name.center(), &[start, right_edge]),
-        Vec::new(),
-    );
-    let (rail, ..) = drag_rail(
-        &context,
-        &snapshot,
-        &mut time,
-        (
-            icon.center(),
-            &[
-                icon.center() + vec2(ABOVE_ACTIVATION_DISTANCE, 0.0),
-                right_edge,
-            ],
-        ),
-        Vec::new(),
-    );
-    assert_eq!(
-        slot_requests(&header),
-        vec![(
-            None,
-            snapshot.projects[0].id.clone(),
-            slots[0].clone(),
-            ShellSlotEdge::Right
-        )],
-        "its own slot's edge sends the rail's request, which the server refuses for a project \
-         already in a slot"
-    );
-    assert_eq!(slot_requests(&header), slot_requests(&rail));
 }
 
 fn sized_rail_step(
@@ -11273,8 +11296,7 @@ fn 슬롯_헤더_끌기는_escape와_창_크기_변경에_취소되어_놓아도
     );
     assert!(!is_dragging(&context), "a window resize cancels the drag");
     assert!(
-        !resized.shapes.iter().any(|clipped| matches!(&clipped.shape,
-            egui::Shape::Rect(shape) if shape.stroke.color == DROP_TARGET)),
+        !has_drop_preview(&resized),
         "no zone is previewed once the drag is cancelled"
     );
     step(
@@ -11385,6 +11407,8 @@ fn 슬롯_헤더의_닫기_버튼과_root누락_경고와_옆_분할선에서_�
         ),
     ];
     for (side, start) in inside_headers {
+        let context = egui::Context::default();
+        rail_step(&context, &snapshot, &mut time, Vec::new(), &mut Vec::new());
         let (intents, _, _, was_dragging) = drag_rail(
             &context,
             &snapshot,

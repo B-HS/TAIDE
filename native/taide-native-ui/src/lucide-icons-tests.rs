@@ -142,12 +142,12 @@ fn lucide_아이콘은_같은_배율에서_다시_그려도_texture를_새로_�
     let context = egui::Context::default();
     let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(ICON_SIDE));
     let mut first = context.run_ui(egui::RawInput::default(), |ui| {
-        paint(ui.painter(), rect, Lucide::Scissors, Color32::WHITE);
+        paint(ui.painter(), rect, Lucide::Search, Color32::WHITE);
     });
     assert_eq!(icon_uploads(&first), 1);
     first.textures_delta.clear();
     let mut second = context.run_ui(egui::RawInput::default(), |ui| {
-        paint(ui.painter(), rect, Lucide::Scissors, Color32::WHITE);
+        paint(ui.painter(), rect, Lucide::Search, Color32::WHITE);
     });
     assert_eq!(icon_uploads(&second), 0);
     second.textures_delta.clear();

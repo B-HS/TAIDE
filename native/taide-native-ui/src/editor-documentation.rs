@@ -1032,9 +1032,26 @@ fn resize_hover(ui: &Ui, id: Id, rect: Rect, above: bool, maximum: Vec2) {
         ),
         vec2(rect.width(), RESIZE_HANDLE_WIDTH),
     );
+    let is_mac = ui.ctx().os().is_mac();
     for (edge, handle, cursor) in [
-        (true, right, egui::CursorIcon::ResizeHorizontal),
-        (false, vertical, egui::CursorIcon::ResizeVertical),
+        (
+            true,
+            right,
+            if is_mac {
+                egui::CursorIcon::ResizeColumn
+            } else {
+                egui::CursorIcon::ResizeHorizontal
+            },
+        ),
+        (
+            false,
+            vertical,
+            if is_mac {
+                egui::CursorIcon::ResizeRow
+            } else {
+                egui::CursorIcon::ResizeVertical
+            },
+        ),
     ] {
         let response = ui
             .interact(handle, id.with(("resize", edge)), egui::Sense::DRAG)

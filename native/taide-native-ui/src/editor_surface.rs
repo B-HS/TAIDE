@@ -4463,6 +4463,7 @@ impl NativeEditor {
                     visible_rows: visible,
                     scroll: vec2(state.scroll.x, state.scroll.y),
                     minimap_rect,
+                    sticky_rect: (sticky_rect.height() > 0.0).then_some(sticky_rect),
                     rows: rows.into(),
                 };
                 #[cfg(any(test, feature = "inspection"))]

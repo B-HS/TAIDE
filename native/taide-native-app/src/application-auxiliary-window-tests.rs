@@ -35,7 +35,7 @@ const RENAMED_FILE: &str = "renamed.txt";
 pub(super) struct Viewports {
     pub(super) events: HashMap<egui::ViewportId, Vec<egui::Event>>,
     close: HashSet<egui::ViewportId>,
-    focus: HashMap<egui::ViewportId, egui::Id>,
+    pub(super) focus: HashMap<egui::ViewportId, egui::Id>,
     pub(super) outputs: HashMap<egui::ViewportId, egui::FullOutput>,
 }
 

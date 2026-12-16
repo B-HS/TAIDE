@@ -4,8 +4,8 @@ use std::time::Duration;
 use egui::containers::menu::{MenuState, SubMenu, menu_style};
 use egui::{
     Color32, Event, FontId, Frame, Galley, Id, InnerResponse, Key, PointerButton, Popup,
-    PopupCloseBehavior, Rect, Response, Sense, Shadow, Stroke, Style, Ui, UiBuilder, Vec2, Widget,
-    WidgetInfo, WidgetType, accesskit, pos2, vec2,
+    PopupCloseBehavior, Pos2, Rect, Response, Sense, SetOpenCommand, Shadow, Stroke, Style, Ui,
+    UiBuilder, Vec2, Widget, WidgetInfo, WidgetType, accesskit, pos2, vec2,
 };
 use std::sync::Arc;
 
@@ -37,6 +37,8 @@ const SIDES: f32 = 2.0;
 const CONTENT_CHROME: f32 = (PADDING as f32 + BORDER_WIDTH) * SIDES;
 const OWNER_SALT: &str = "menu-keyboard-owner";
 const SUBMENU_OWNER_SALT: &str = "submenu-keyboard-owner";
+const CONTEXT_MENU_KEY: &str = "ui-menu-context-menu";
+const MAX_SUBMENU_DEPTH: usize = 8;
 
 /// The `ContextMenuContent`/`DropdownMenuContent` chrome: `bg-menu-background`, a 1px
 /// `menu-border`, `rounded-md`, `p-1` and `shadow-overlay` (`shadow-overlay-lg` for a submenu).
@@ -82,45 +84,218 @@ pub fn popup<'a>(popup: Popup<'a>, tokens: &Tokens) -> Popup<'a> {
     popup.style(style(*tokens)).frame(frame(tokens, false))
 }
 
-/// `Response::context_menu` with the shared menu chrome and keyboard behavior.
+/// `Response::context_menu` with the shared menu chrome and keyboard behavior, opened when
+/// [`context_requested`] and closed like [`show_context`].
 pub fn context_menu<R>(
     response: &Response,
     add: impl FnOnce(&mut Ui, &mut Menu) -> R,
 ) -> Option<InnerResponse<R>> {
     let tokens = Tokens::resolve(&response.ctx);
-    popup(Popup::context_menu(response), &tokens).show(|ui| content(ui, add))
+    let (menu, is_opening) = context_popup(response);
+    show_context(popup(menu, &tokens), is_opening, |ui| content(ui, add))
 }
 
-/// The secondary press that opened a context menu on press, like the original `contextmenu`
-/// event, until that press is released: its release is not a click outside the menu, wherever
-/// the menu placed itself around the pointer.
+/// `Popup::context_menu` of `response`, opened when [`context_requested`] and closed by its
+/// click, with whether it opens this pass, for [`show_context`].
+pub fn context_popup(response: &Response) -> (Popup<'_>, bool) {
+    let is_opening = context_requested(response);
+    let menu = Popup::context_menu(response).open_memory(if is_opening {
+        Some(SetOpenCommand::Bool(true))
+    } else {
+        response.clicked().then_some(SetOpenCommand::Bool(false))
+    });
+    (menu, is_opening)
+}
+
+/// Whether context menus open on the secondary press: the browser fires `contextmenu` on
+/// mousedown on macOS and on mouseup elsewhere.
+pub fn opens_on_press(context: &egui::Context) -> bool {
+    context.os().is_mac()
+}
+
+/// Whether `response` asks for its context menu this pass: the secondary press on it where
+/// [`opens_on_press`], its secondary click elsewhere. A press that starts a drag at once (a
+/// drag-only widget over a tab) still belongs to the widget it went down on.
+pub fn context_requested(response: &Response) -> bool {
+    if !opens_on_press(&response.ctx) {
+        return response.secondary_clicked();
+    }
+    response
+        .ctx
+        .input(|input| input.pointer.button_pressed(PointerButton::Secondary))
+        && response.contains_pointer()
+        && (response.is_pointer_button_down_on() || response.secondary_clicked())
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpeningPress {
+struct OpeningPress {
     is_release_pending: bool,
 }
 
 impl OpeningPress {
-    pub fn pressed() -> Self {
+    fn pressed() -> Self {
         Self {
             is_release_pending: true,
         }
     }
 
-    /// Closes on a click outside the menu, except the release of the opening press.
-    pub fn close_behavior(self) -> PopupCloseBehavior {
-        if self.is_release_pending {
-            PopupCloseBehavior::IgnoreClicks
-        } else {
-            PopupCloseBehavior::CloseOnClickOutside
-        }
+    fn is_released(self, context: &egui::Context) -> bool {
+        self.is_release_pending
+            && context.input(|input| input.pointer.button_released(PointerButton::Secondary))
     }
 
-    /// Ends the pass the menu was shown in: the opening press is over once the secondary button
-    /// is up.
-    pub fn finish_pass(&mut self, context: &egui::Context) {
-        self.is_release_pending &=
-            context.input(|input| input.pointer.button_down(PointerButton::Secondary));
+    fn finish_pass(&mut self, is_secondary_down: bool) {
+        self.is_release_pending &= is_secondary_down;
     }
+}
+
+#[derive(Clone, Default)]
+struct OpenContextMenu {
+    popup: Option<Id>,
+    press: OpeningPress,
+    is_showing: bool,
+    choices: Vec<(Id, Rect)>,
+}
+
+fn open_context_menu_id(context: &egui::Context) -> Id {
+    Id::new(CONTEXT_MENU_KEY).with(context.viewport_id())
+}
+
+/// Records an enabled leaf item of the context menu being shown, so the release of the press that
+/// opened the menu chooses the item under it.
+pub fn register_choice(response: &Response) {
+    if !response.enabled() {
+        return;
+    }
+    let key = open_context_menu_id(&response.ctx);
+    response.ctx.data_mut(|data| {
+        let menu = data.get_temp_mut_or_default::<OpenContextMenu>(key);
+        if menu.is_showing {
+            menu.choices.push((response.id, response.interact_rect));
+        }
+    });
+}
+
+/// Shows the context menu `popup`, opened this pass when `is_opening`. A click never closes it;
+/// a pointer press outside it and its open submenus does (Radix `DismissableLayer`
+/// `pointerdown`, Monaco `contextMenuHandler` `mousedown`), except in the pass that opened it.
+/// While the secondary press that opened it is held, the item under the pointer takes focus, and
+/// its release over an item chooses that item (Radix `MenuItem` `pointerup`).
+pub fn show_context<R>(
+    popup: Popup<'_>,
+    is_opening: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
+    let context = popup.ctx().clone();
+    let id = popup.get_id();
+    let key = open_context_menu_id(&context);
+    let previous = context
+        .data(|data| data.get_temp::<OpenContextMenu>(key))
+        .unwrap_or_default();
+    let popup = popup.close_behavior(PopupCloseBehavior::IgnoreClicks);
+    if !is_opening && previous.popup != Some(id) {
+        let shown = popup.show(add);
+        close_on_press_outside(&context, id, shown.is_some());
+        return shown;
+    }
+    let press = if is_opening {
+        let is_pressed =
+            context.input(|input| input.pointer.button_pressed(PointerButton::Secondary));
+        is_pressed.then(OpeningPress::pressed).unwrap_or_default()
+    } else {
+        previous.press
+    };
+    let choice = (!is_opening && Popup::is_id_open(&context, id))
+        .then(|| follow_opening_press(&context, press, &previous.choices))
+        .flatten();
+    context.data_mut(|data| {
+        data.insert_temp(
+            key,
+            OpenContextMenu {
+                popup: Some(id),
+                press,
+                is_showing: true,
+                choices: Vec::new(),
+            },
+        );
+    });
+    let shown = popup.show(add);
+    if let Some(choice) = &choice {
+        context.input_mut(|input| input.events.retain(|event| event != choice));
+    }
+    let is_secondary_down =
+        context.input(|input| input.pointer.button_down(PointerButton::Secondary));
+    context.data_mut(|data| {
+        let menu = data.get_temp_mut_or_default::<OpenContextMenu>(key);
+        menu.is_showing = false;
+        menu.press.finish_pass(is_secondary_down);
+    });
+    close_on_press_outside(&context, id, shown.is_some() && !is_opening);
+    shown
+}
+
+fn follow_opening_press(
+    context: &egui::Context,
+    press: OpeningPress,
+    choices: &[(Id, Rect)],
+) -> Option<Event> {
+    let pointer = context.input(|input| input.pointer.latest_pos())?;
+    let (item, _) = choices.iter().find(|(_, rect)| rect.contains(pointer))?;
+    if press.is_released(context) {
+        let request = Event::AccessKitActionRequest(accesskit::ActionRequest {
+            action: accesskit::Action::Click,
+            target_tree: accesskit::TreeId::ROOT,
+            target_node: item.accesskit_id(),
+            data: None,
+        });
+        context.input_mut(|input| input.events.push(request.clone()));
+        return Some(request);
+    }
+    let is_held_moving = press.is_release_pending
+        && context.input(|input| {
+            input.pointer.button_down(PointerButton::Secondary)
+                && input.pointer.delta() != Vec2::ZERO
+        });
+    if is_held_moving {
+        context.memory_mut(|memory| memory.request_focus(*item));
+    }
+    None
+}
+
+fn close_on_press_outside(context: &egui::Context, popup: Id, is_shown: bool) {
+    if is_shown && pressed_outside(context, popup) {
+        Popup::close_id(context, popup);
+    }
+}
+
+fn pressed_outside(context: &egui::Context, popup: Id) -> bool {
+    let presses: Vec<Pos2> = context.input(|input| {
+        input
+            .raw
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::PointerButton {
+                    pos, pressed: true, ..
+                } => Some(*pos),
+                _ => None,
+            })
+            .collect()
+    });
+    presses
+        .into_iter()
+        .any(|position| !is_inside_menu(context, popup, position))
+}
+
+fn is_inside_menu(context: &egui::Context, popup: Id, position: Pos2) -> bool {
+    let Some(layer) = context.layer_id_at(position) else {
+        return false;
+    };
+    std::iter::successors(Some(popup), |menu| {
+        MenuState::from_id(context, *menu, |state| state.open_item)
+    })
+    .take(MAX_SUBMENU_DEPTH)
+    .any(|menu| layer.id == menu)
 }
 
 /// A trigger's dropdown (`Popup::menu`) with the shared menu chrome, the `DropdownMenuContent`
@@ -334,7 +509,11 @@ fn paint_layout(ui: &Ui, rect: Rect, response: &Response, item: &Item<'_>, layou
 /// Draws a menu item; a disabled item is drawn through the disabled painter (egui
 /// `disabled_alpha`, 50% like `opacity-50`) and does not take pointer or focus.
 pub fn item(ui: &mut Ui, item: Item<'_>) -> Response {
-    ui.add_enabled(item.enabled, item)
+    let response = ui.add_enabled(item.enabled, item);
+    if !item.is_trigger {
+        register_choice(&response);
+    }
+    response
 }
 
 /// `ContextMenuSeparator`: 1px `menu-separator`, 4px above and below, bleeding over the 4px

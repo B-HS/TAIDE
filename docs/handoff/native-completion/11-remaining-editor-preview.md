@@ -473,6 +473,7 @@ CSS `[A]` + E6(또는 결정 4가 정한 축소 범위) `[A]`. 결정 4가 TS �
 editor-57 C1·C2(선행), E6(사용자 허락).
 갱신(2026-11-09): C1·C2 완료로 CSS 부분 완료(CSS 고정 줄 `[A]` 통과). 남은 것은 E6(허락 P16)과 전체 게이트라 partial.
 갱신(2026-11-30): complete. lane ts-service engine-symbols가 E6 문서 심볼(navigation tree, 메인 채택 결정으로 P16 해소)을 `editor_symbols.install_builtin`으로 공급해 TS/JS 고정 줄이 심볼 모델을 씁니다(실제 App `실제_app_ts_파일은_외부서버없이_navigation_tree_심볼로_outline과_고정줄을_공급한다`, `QA/2026-11-30-native-lane-ts-service-engine-symbols.md`).
+갱신(2026-12-16): lane fix-desktop-16 menus 리뷰 반영. 고정 줄 우클릭 메뉴(설정 토글 한 항목)가 다른 우클릭 메뉴와 같은 `ui_menu::context_popup`·`show_context` 를 써서 macOS 에서 누를 때 열고 메뉴 밖 누름에 닫으며 누른 채 놓아 고릅니다. 고정 줄 위 우클릭은 본문 메뉴를 열거나 커서를 옮기지 않습니다(`EditorGeometry::sticky_rect`, 원본 `contextmenu.js` 83-85). `QA/2026-12-16-native-lane-fix-desktop-16-menus.md` 12절.
 
 ### 3.4 editor-32 formatOnType·formatOnPaste
 
@@ -1067,6 +1068,7 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 갱신(2026-12-14): 사용자 보고 user-7(편집기 글자 위 커서가 화살표)로 "영역별 마우스 커서"를 기능표 editor-97(partial)에 등록했습니다. UI `editor_surface.rs` 포인터 처리 뒤 커서 블록(글자 칸 I자, 접기·고정 줄 손가락, 누른 채 끄는 동안 I자, 다른 층·`overlay_widgets` 제외), `editor-pointer.rs` `has_grabbed_text`(editor-94 "본문 I-beam 없음" 차이 해소). 같은 원인의 터미널은 `terminal_surface.rs` `pointer_cursor`. 남은 것은 겹침 위젯 안쪽 손가락(완성 목록 행, 찾기 위젯 버튼·sash, 전구), 인라인 색 장식 상자 손가락(`colorPicker.css` 14-23), markdown 미리보기 글자 선택 여부. `QA/2026-12-14-native-lane-fix-desktop-6-cursor.md`(리뷰 반영 10절).
 갱신(2026-12-15): lane fix-desktop-10 cursor 묶음이 위 남은 것 중 지시가 든 갈래를 고쳤습니다(완성 행·세부 닫기, 찾기 위젯 단추·옵션 손가락·비활성 화살표·sash `col-resize`, 전구·코드 액션 목록 행, 코드 렌즈 구분자 화살표, 색 상자 손가락, 미리보기 선택 끔·링크 손가락, git 거터는 이미 같음). editor-97은 partial 유지: hover·완성 세부 본문 글자(원본 `cursor: default`, native I자), 색 선택기·인라인 제안 도구 모음·peek 목록·AI 인라인 편집·signature help 안쪽 커서, 실기. `QA/2026-12-15-native-lane-fix-desktop-10-cursor.md`.
 갱신(2026-12-15): lane fix-desktop-12 cursor 묶음이 위 남은 것을 원본 CSS대로 고쳤습니다(색 선택기 손가락·grab·grabbing, 도구 모음·메뉴 행·peek 행·제목·닫기·문제 peek 단추·signature 위아래 손가락, peek 분할선·높이 조절 크기 조절 커서, hover·signature·완성 세부·진단 hover 글자 화살표(선택 유지), 찾기 바꾸기 활성 조건, AI 인라인 편집 단추는 이미 같음). editor-97은 partial 유지: 참조 peek 분할선·높이 조절의 최소·최대 한쪽 커서, 실기. `QA/2026-12-15-native-lane-fix-desktop-12-cursor.md`.
+갱신(2026-12-16): lane fix-desktop-16 cursors-keys 묶음이 완성 목록·세부·hover 문서 가장자리 크기 조절을 mac `col/row-resize`(그 밖 `ew/ns-resize`), 완성 모서리 끌기를 `all-scroll` 로, 참조 peek 분할선의 최소·최대 한쪽 커서(`e/w-resize`)를 고쳤습니다. 높이 조절은 원본도 한계 상태가 없어(`zoneWidget.js` 352-389) 그대로입니다. 위젯 고정 단축키 ⌘I 의 ctrl 관대 판정도 고침(editor-41). editor-97은 partial 유지: 실기, hover 문서 모서리 손잡이 없음·peek 한계 위치 비율 차이(후보). `QA/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md`.
 
 ---
 

@@ -1,4 +1,4 @@
-use egui::{CursorIcon, Id, InteractOptions, Rect, Response, Sense, Ui, pos2};
+use egui::{CursorIcon, Id, InteractOptions, PointerButton, Rect, Response, Sense, Ui, pos2};
 use taide_model::layout::SplitDir;
 
 pub const MIN_PANE_SIZE: f32 = 120.0;
@@ -26,8 +26,20 @@ pub struct DividerPointer {
     cursor: Option<CursorIcon>,
 }
 
-/// Senses pointer hover and drags over `hit` for the divider whose keyboard handle is `handle`.
-/// Call [`DividerPointer::raise`] once the panes around it are drawn.
+/// Whether a divider shows its ring color: while it is dragged, or while the pointer is over the
+/// painted `line` itself. The original `PaneSeparator` (`pane-separator.tsx` 18) colors only its
+/// own `thickness` box on `:hover`; the wider resize target around it changes the cursor alone.
+pub fn is_divider_ring(response: &Response, line: Rect) -> bool {
+    response.dragged()
+        || response
+            .hover_pos()
+            .is_some_and(|pointer| line.contains(pointer))
+}
+
+/// Senses pointer hover and drags over `hit` for the divider whose keyboard handle is `handle`,
+/// focusing the handle when the primary button presses the divider like the original separator's
+/// `pointerdown` (react-resizable-panels) and keeping it through the release, so the arrow keys
+/// resize it afterwards. Call [`DividerPointer::raise`] once the panes around it are drawn.
 pub fn divider_pointer(
     ui: &Ui,
     handle: Id,
@@ -36,6 +48,11 @@ pub fn divider_pointer(
 ) -> (Response, DividerPointer) {
     let id = handle.with(DIVIDER_POINTER_SALT);
     let response = ui.interact(hit, id, Sense::DRAG);
+    if response.drag_started_by(PointerButton::Primary)
+        || response.drag_stopped_by(PointerButton::Primary)
+    {
+        ui.memory_mut(|memory| memory.request_focus(handle));
+    }
     let is_active = response.hovered() || response.dragged();
     (
         response,

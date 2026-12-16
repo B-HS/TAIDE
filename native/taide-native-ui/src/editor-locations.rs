@@ -914,13 +914,7 @@ impl State {
             pos2(sash_x - SASH_WIDTH / 2.0, body.top()),
             pos2(sash_x + SASH_WIDTH / 2.0, body.bottom()),
         );
-        let split = ui
-            .interact(sash, frame.id.with("location-sash"), Sense::drag())
-            .on_hover_and_drag_cursor(if ui.ctx().os().is_mac() {
-                egui::CursorIcon::ResizeColumn
-            } else {
-                egui::CursorIcon::ResizeHorizontal
-            });
+        let split = ui.interact(sash, frame.id.with("location-sash"), Sense::drag());
         if split.dragged()
             && let Some(pointer) = split.interact_pointer_pos()
         {
@@ -928,6 +922,15 @@ impl State {
                 ((pointer.x - body.left()) / body.width()).clamp(MINIMUM_RATIO, MAXIMUM_RATIO);
             ui.ctx().request_repaint();
         }
+        split.on_hover_and_drag_cursor(if self.ratio <= MINIMUM_RATIO {
+            egui::CursorIcon::ResizeEast
+        } else if self.ratio >= MAXIMUM_RATIO {
+            egui::CursorIcon::ResizeWest
+        } else if ui.ctx().os().is_mac() {
+            egui::CursorIcon::ResizeColumn
+        } else {
+            egui::CursorIcon::ResizeHorizontal
+        });
         let preview_rect = Rect::from_min_max(body.min, pos2(sash_x - BORDER_WIDTH, body.bottom()));
         let tree_rect = Rect::from_min_max(pos2(sash_x + BORDER_WIDTH, body.top()), body.max);
         ui.painter()

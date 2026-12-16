@@ -538,9 +538,12 @@ pub(crate) fn paint(
         );
         ui.ctx().register_pointer_keyboard_focus(response.id);
         if let Some(label) = frame.options.sticky_toggle_label.as_deref() {
-            response.context_menu(|ui| {
+            let (menu, is_opening) = crate::ui_menu::context_popup(&response);
+            crate::ui_menu::show_context(menu, is_opening, |ui| {
                 let mut enabled = true;
-                if ui.checkbox(&mut enabled, label).changed() {
+                let item = ui.checkbox(&mut enabled, label);
+                crate::ui_menu::register_choice(&item);
+                if item.changed() {
                     toggle = true;
                     ui.close();
                 }

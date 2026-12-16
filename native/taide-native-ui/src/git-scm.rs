@@ -1349,8 +1349,9 @@ fn graph_layout(
     }
 }
 
-/// The separator between the two panes (`PaneSeparator`): app border, focus border while hovered
-/// or dragged, an 8px drag target. Releasing reports the new height, or the collapse.
+/// The separator between the two panes (`PaneSeparator`): app border, focus border while the
+/// pointer is on the painted line or dragging, an 8px drag target. Releasing reports the new
+/// height, or the collapse.
 fn graph_separator(
     ui: &Ui,
     view: &View<'_>,
@@ -1377,7 +1378,7 @@ fn graph_separator(
     response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ResizeHandle));
     let max = (area.height() - layout.separator.height()).max(0.0);
     let dragged = ui.data(|data| data.get_temp::<f32>(id));
-    let color = if response.hovered() || response.dragged() {
+    let color = if crate::split::is_divider_ring(&response, layout.separator) {
         view.appearance.focus_border
     } else {
         view.appearance.border
@@ -1544,7 +1545,7 @@ impl List<'_, '_> {
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)));
         let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
-        ui_menu::popup(popup, &tokens).show(|ui| {
+        ui_menu::show_context(ui_menu::popup(popup, &tokens), is_opening, |ui| {
             ui_menu::content(ui, |ui, entries| {
                 for entry in model::row_menu(target.section) {
                     let Some(action) = *entry else {
@@ -1872,7 +1873,8 @@ impl List<'_, '_> {
             egui::RectAlign::BOTTOM,
             view.tooltip_appearance,
         );
-        let mut is_menu_requested = item.secondary_clicked() || button.secondary_clicked();
+        let mut is_menu_requested =
+            ui_menu::context_requested(&item) || ui_menu::context_requested(&button);
         if shows_actions {
             let mut left = right - trailing;
             for ((icon, action), action_id) in actions.iter().zip(&action_ids) {
@@ -1914,7 +1916,7 @@ impl List<'_, '_> {
                 if pressed.clicked() {
                     intents.push(view.row_intent(section, change.row, *action));
                 }
-                is_menu_requested |= pressed.secondary_clicked();
+                is_menu_requested |= ui_menu::context_requested(&pressed);
                 left += ACTION_SIZE + ACTION_GAP;
             }
         } else {

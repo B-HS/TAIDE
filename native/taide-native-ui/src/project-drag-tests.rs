@@ -326,7 +326,7 @@ fn 해제_프레임은_escape를_먼저_판정하고_대상_밖에서_놓으면_
 }
 
 #[test]
-fn 슬롯_헤더에서_시작한_끌기는_다른_슬롯에_놓으면_이동이고_자기_슬롯과_나머지는_rail_결과를_그대로_쓴다()
+fn 슬롯_헤더에서_시작한_끌기는_다른_슬롯에_놓으면_이동이고_자기_슬롯_위에는_대상이_없어_요청하지_않는다()
  {
     let Fixture {
         snapshot,
@@ -350,19 +350,13 @@ fn 슬롯_헤더에서_시작한_끌기는_다른_슬롯에_놓으면_이동이�
             edge: ShellSlotEdge::Right,
         })
     );
-    assert_eq!(
-        resolve_header_drop(&slots[0], open(&slots[0], ShellSlotEdge::Left)),
-        open(&slots[0], ShellSlotEdge::Left),
-        "its own slot's edge keeps the rail's request"
-    );
     assert_eq!(resolve_header_drop(&slots[0], None), None);
     let reorder = Some(DropRequest::ReorderProjects(projects.to_vec()));
     assert_eq!(resolve_header_drop(&slots[0], reorder.clone()), reorder);
 
-    let frame = collision_frame(&projects[2], &slots[1]);
-    let held = Press {
+    let header_press = |source: &ShellSlotId, frame: &Frame| Press {
         item: project(&projects[0]),
-        source: Some(slots[0].clone()),
+        source: Some(source.clone()),
         origin: SLOT_HEADER,
         rect: Rect::from_center_size(SLOT_HEADER, Vec2::splat(ITEM_SIZE)),
         content: SCREEN,
@@ -370,8 +364,10 @@ fn 슬롯_헤더에서_시작한_끌기는_다른_슬롯에_놓으면_이동이�
         over: None,
         layout: frame.items.clone(),
     };
+    let other = collision_frame(&projects[2], &slots[1]);
+    let held = header_press(&slots[0], &other);
     assert_eq!(
-        release(&snapshot, &frame, &held, SLOT_CENTER, false),
+        release(&snapshot, &other, &held, SLOT_CENTER, false),
         Some(DropRequest::MoveToSlot {
             project: projects[0].clone(),
             from: slots[0].clone(),
@@ -380,10 +376,42 @@ fn 슬롯_헤더에서_시작한_끌기는_다른_슬롯에_놓으면_이동이�
         })
     );
     assert_eq!(
-        release(&snapshot, &frame, &held, SLOT_CENTER, true),
+        release(&snapshot, &other, &held, SLOT_CENTER, true),
         None,
         "Escape in the release frame cancels a header drag too"
     );
+
+    let own = collision_frame(&projects[2], &slots[0]);
+    let held = header_press(&slots[0], &own);
+    for (edge, zone) in slot_drop_zones(SLOT_BODY) {
+        let at = zone.center();
+        assert_eq!(
+            resolve_target(&own, &held.item, at, held.dragged(at)),
+            Some(slot_target(&slots[0], edge)),
+            "a rail drag of the same project still targets its slot's {edge:?} zone"
+        );
+        let mut press = Some(held.clone());
+        advance(
+            &mut press,
+            &own,
+            PointerInput {
+                pointer: Some(at),
+                is_down: true,
+                is_escape: false,
+                content: SCREEN,
+            },
+        );
+        assert_eq!(
+            press.and_then(|press| press.over),
+            None,
+            "a header drag over its own slot's {edge:?} zone has no target to preview"
+        );
+        assert_eq!(
+            release(&snapshot, &own, &held, at, false),
+            None,
+            "a header dropped on its own slot's {edge:?} zone asks for nothing"
+        );
+    }
 }
 
 #[test]
