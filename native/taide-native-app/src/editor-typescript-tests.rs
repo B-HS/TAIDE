@@ -31,6 +31,51 @@ const MONACO_TRIGGER_CONTENT: u64 = 3;
 const MONACO_INLAY_TYPE: u64 = 1;
 const MONACO_INLAY_PARAMETER: u64 = 2;
 
+const ENGINE_TURN_MISSING: &str =
+    "a test started the built-in TypeScript engine without exclusive_engine_test";
+
+static ENGINE_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static ENGINE_TURN_HOLDER: std::sync::Mutex<Option<std::thread::ThreadId>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) struct EngineTurn {
+    _turn: tokio::sync::MutexGuard<'static, ()>,
+}
+
+impl EngineTurn {
+    fn holding(turn: tokio::sync::MutexGuard<'static, ()>) -> Self {
+        *engine_turn_holder() = Some(std::thread::current().id());
+        Self { _turn: turn }
+    }
+}
+
+impl Drop for EngineTurn {
+    fn drop(&mut self) {
+        *engine_turn_holder() = None;
+    }
+}
+
+fn engine_turn_holder() -> std::sync::MutexGuard<'static, Option<std::thread::ThreadId>> {
+    ENGINE_TURN_HOLDER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(crate) fn exclusive_engine_test() -> EngineTurn {
+    EngineTurn::holding(ENGINE_TESTS.blocking_lock())
+}
+
+pub(super) fn assert_engine_turn() {
+    let current = std::thread::current();
+    if std::thread::panicking() || *engine_turn_holder() == Some(current.id()) {
+        return;
+    }
+    panic!(
+        "{ENGINE_TURN_MISSING}: {}",
+        current.name().unwrap_or_default()
+    );
+}
+
 #[repr(C)]
 #[derive(Default)]
 struct RusageInfoV0 {
@@ -180,6 +225,7 @@ fn native_severity(monaco: u64) -> Severity {
 
 #[test]
 fn 원본_서비스와_어댑터_oracle과_문서_심볼_syntax_진단이_같다() {
+    let _turn = exclusive_engine_test();
     let compared = on_service_thread(|| {
         let mut engine = Engine::start().unwrap();
         let mut store = store();
@@ -459,6 +505,7 @@ fn expected_navigation(op: &str, expected: Value) -> Value {
 
 #[test]
 fn 원본_어댑터_oracle과_완성_세부_signature_hover_하이라이트_정의_참조가_같다() {
+    let _turn = exclusive_engine_test();
     let (compared, lib_locations) = on_service_thread(|| {
         let mut engine = Engine::start().unwrap();
         let mut store = store();
@@ -647,6 +694,7 @@ fn expected_edit(op: &str, expected: Value) -> Value {
 
 #[test]
 fn 원본_어댑터_oracle과_포맷_입력포맷_rename_quick_fix_inlay_hint가_같다() {
+    let _turn = exclusive_engine_test();
     let compared = on_service_thread(|| {
         let mut engine = Engine::start().unwrap();
         let mut store = store();
@@ -752,6 +800,7 @@ fn is_settled(state: &State) -> bool {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn 작업_스레드는_보이는_ts_js_문서에만_심볼과_진단을_주고_편집과_세션_소유와_종료를_따른다() {
+    let _turn = EngineTurn::holding(ENGINE_TESTS.lock().await);
     let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
     let mut store = store();
     let (typescript, typescript_view) = open(&mut store, BROKEN, "typescript");
@@ -870,8 +919,32 @@ async fn 작업_스레드는_보이는_ts_js_문서에만_심볼과_진단을_�
     .unwrap();
 }
 
+#[tokio::test]
+async fn 차례_없이_내장_엔진을_띄우려는_검사는_엔진을_띄우기_전에_실패한다() {
+    let tasks = TaskSupervisor::new(tokio::runtime::Handle::current());
+    let mut store = store();
+    open(&mut store, BROKEN, "typescript");
+    let mut state = State::default();
+    let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        state.tick(
+            &store,
+            &tasks,
+            &Context::default(),
+            &HashSet::new(),
+            Instant::now(),
+        )
+    }));
+    let message = started
+        .err()
+        .and_then(|panic| panic.downcast::<String>().ok())
+        .unwrap();
+    assert!(message.starts_with(ENGINE_TURN_MISSING), "{message}");
+    assert_eq!(tasks.tracked_count(), 0);
+}
+
 #[test]
 fn 측정_엔진_시작과_첫_요청의_시간과_메모리() {
+    let _turn = exclusive_engine_test();
     let report = on_service_thread(|| {
         let before = memory();
         let started = Instant::now();

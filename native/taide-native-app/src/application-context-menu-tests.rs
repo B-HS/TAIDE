@@ -1060,12 +1060,41 @@ fn 실제_터미널_실행의_추가_peek와_보조창은_원래_본문과_pane�
                     .selections,
                 vec![Selection { anchor: 0, head: 5 }]
             );
+            let owner_pane = application
+                .store
+                .views()
+                .get(owner)
+                .unwrap()
+                .key
+                .pane
+                .clone();
+            let active_in_owner_pane = |layout: &taide_model::layout::ProjectLayout| {
+                (
+                    layout.revision,
+                    taide_native_ui::snapshot::active_tab(&layout.root, &owner_pane)
+                        .map(|tab| tab.title.clone()),
+                )
+            };
             assert!(
                 application
                     .editor_state
                     .editor_locations
                     .current(owner)
-                    .is_none()
+                    .is_none(),
+                "terminal peek closes the owner peek: ui(revision, owner pane active)={:?}; host(revision, owner pane active)={:?}",
+                application
+                    .controller
+                    .snapshot()
+                    .layouts
+                    .get(&fixture.project)
+                    .map(active_in_owner_pane),
+                application
+                    .services
+                    .state
+                    .layouts
+                    .read()
+                    .get(&fixture.project)
+                    .map(active_in_owner_pane),
             );
             assert!(application.store.views().get(preview).is_none());
         }

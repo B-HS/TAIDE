@@ -13,7 +13,7 @@ use taide_model::system::AppDataPathKind;
 use taide_native_ui::commands::ShellMutation;
 use zip::write::SimpleFileOptions;
 
-use super::settings_sections_tests::{Scene, errors, nodes, successes, texts_of};
+use super::settings_sections_tests::{Scene, errors, nodes, painted, successes, texts_of};
 use super::*;
 use crate::application::project_rail_tests::{
     Fixture, insert_project, isolated_state, launch, node_rect, pointer, project_ref, step,
@@ -135,6 +135,35 @@ fn brief(
     }
 }
 
+fn labelled_nodes(
+    output: &egui::FullOutput,
+    label: &str,
+) -> Vec<(egui::accesskit::NodeId, egui::Rect)> {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map(|update| {
+            update
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.label() == Some(label))
+                .filter_map(|(id, node)| {
+                    node.bounds().map(|bounds| {
+                        (
+                            *id,
+                            egui::Rect::from_min_max(
+                                egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                                egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                            ),
+                        )
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn themes(application: &NativeApplication) -> Vec<taide_model::theme::ThemeSummary> {
     taide_runtime::theme_actions::theme_list(&application.services.state).unwrap()
 }
@@ -222,20 +251,61 @@ fn 실제_plugins_section은_목록_zip_설치_새로고침_제거와_폴더_경
                 .total_cmp(&(right.center().y - row.center().y).abs())
         })
         .unwrap();
-    scene.click(trash.center());
+    let read_frame = (
+        labelled_nodes(&output, &uninstall),
+        painted(&output)
+            .into_iter()
+            .filter(|(text, _)| text.ends_with(" Plugin"))
+            .map(|(text, rect)| (text, rect.top()))
+            .collect::<Vec<_>>(),
+    );
+    let press = scene.step(pointer(trash.center(), egui::PointerButton::Primary));
+    let after_press = scene.step(Vec::new());
+    let click_frames = [&press, &after_press].map(|output| {
+        (
+            labelled_nodes(output, &uninstall),
+            painted(output)
+                .into_iter()
+                .filter(|(text, _)| text.ends_with(" Plugin"))
+                .map(|(text, rect)| (text, rect.top()))
+                .collect::<Vec<_>>(),
+        )
+    });
     let title = presentation::message(
         &scene_locale(&mut scene),
         "settings.pluginUninstallConfirmTitle",
         &[("name", "Zipped Plugin")],
     );
-    let output = scene.until("uninstall dialog", |_, output| {
-        !texts_of(output, &title).is_empty()
-    });
+    let context = scene.context().clone();
+    let output = scene.until_diagnosed(
+        "uninstall dialog",
+        |_, output| !texts_of(output, &title).is_empty(),
+        |_, output| {
+            format!(
+                "trash={trash:?}; read_frame(nodes, rows)={read_frame:?}; click_frames(nodes, rows)={click_frames:?}; now_nodes={:?}; modal={:?}; focused={:?}",
+                labelled_nodes(output, &uninstall),
+                context.memory(|memory| memory.top_modal_layer()),
+                context.memory(|memory| memory.focused()),
+            )
+        },
+    );
     scene.click(lowest(&output, &uninstall).center());
     let removed = scene.text("settings.pluginUninstallSuccess");
-    scene.until("uninstalled", |application, output| {
-        successes(application).contains(&removed) && texts_of(output, "Zipped Plugin").is_empty()
-    });
+    scene.until_diagnosed(
+        "uninstalled",
+        |application, output| {
+            successes(application).contains(&removed)
+                && texts_of(output, "Zipped Plugin").is_empty()
+        },
+        |application, _| {
+            format!(
+                "errors={:?}; successes={:?}; zipped_on_disk={}",
+                errors(application),
+                successes(application),
+                plugins_dir.join("zipped").exists()
+            )
+        },
+    );
     assert!(!plugins_dir.join("zipped").exists());
 
     std::fs::remove_dir_all(plugins_dir.join("later")).unwrap();

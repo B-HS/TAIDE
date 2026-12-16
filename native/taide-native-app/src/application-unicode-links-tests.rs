@@ -1,5 +1,6 @@
 use super::*;
 use crate::application::inlay_hints_tests::{body_view, fixture_with_language, key, paint};
+use crate::application::json_tests::{pointer_diagnosis, response_diagnosis, visible_overlays};
 use crate::application::selection_ranges_tests::run_palette;
 use taide_native_editor::view::{Selection, SelectionSet};
 
@@ -120,15 +121,85 @@ fn frame_until(
     phase: &str,
     ready: impl Fn(&egui::FullOutput) -> bool,
 ) -> egui::FullOutput {
+    frame_until_diagnosed(application, context, phase, ready, |_, _| String::new())
+}
+
+fn frame_until_diagnosed(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    phase: &str,
+    ready: impl Fn(&egui::FullOutput) -> bool,
+    diagnose: impl Fn(&NativeApplication, &egui::FullOutput) -> String,
+) -> egui::FullOutput {
     let deadline = std::time::Instant::now() + DEADLINE;
     loop {
         let output = frame(application, context, Vec::new(), egui::Modifiers::NONE);
         if ready(&output) {
             return output;
         }
-        assert!(std::time::Instant::now() < deadline, "{phase}");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{phase}; {}",
+            diagnose(application, &output)
+        );
         std::thread::sleep(POLL);
     }
+}
+
+fn painted_texts(output: &egui::FullOutput) -> Vec<String> {
+    shapes(output)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn hover_diagnosis(
+    application: &NativeApplication,
+    context: &egui::Context,
+    output: &egui::FullOutput,
+    view: ViewId,
+    point: egui::Pos2,
+) -> String {
+    let body = crate::editor_context_menu::body(context, view);
+    let body_response = body.and_then(|body| response_diagnosis(context, body));
+    let body_tooltip = body.map(|body| egui::Tooltip::was_tooltip_open_last_frame(context, body));
+    let byte = application
+        .editor_state
+        .surface
+        .links
+        .geometry(view)
+        .and_then(|geometry| geometry.content_byte_at(point));
+    let documentation = (
+        application
+            .editor_state
+            .editor_documentation
+            .request(
+                &application.store,
+                view,
+                crate::editor_documentation::Kind::Hover,
+            )
+            .is_some(),
+        application
+            .editor_state
+            .editor_documentation
+            .payload(
+                &application.store,
+                view,
+                crate::editor_documentation::Kind::Hover,
+            )
+            .is_some(),
+    );
+    format!(
+        "point={point:?}; {}; layer_at_point={:?}; body={body:?}; body_response(rect, hovered, contains, layer)={body_response:?}; body_tooltip_open_last_frame={body_tooltip:?}; popup_open={}; visible_overlays={:?}; byte_at_point={byte:?}; documentation(request, payload)={documentation:?}; painted={:?}",
+        pointer_diagnosis(context),
+        context.layer_id_at(point),
+        egui::Popup::is_any_open(context),
+        visible_overlays(context),
+        painted_texts(output),
+    )
 }
 
 fn focus_body(context: &egui::Context, view: ViewId) {
@@ -138,6 +209,8 @@ fn focus_body(context: &egui::Context, view: ViewId) {
 
 #[test]
 fn 실제_app_보이지_않는_문자는_테두리로_강조하고_주석_안은_숨기며_disable_명령으로_끈다() {
+    #[cfg(target_os = "macos")]
+    let _turn = crate::editor_typescript::tests::exclusive_engine_test();
     let mut fixture = fixture_with_language(UNICODE_TEXT, "ts");
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -187,9 +260,13 @@ fn 실제_app_보이지_않는_문자는_테두리로_강조하고_주석_안은
         egui::Modifiers::NONE,
         Some(still),
     );
-    frame_until(application, &context, "unicode hover 문구", |output| {
-        text_rect(output, NBSP_HOVER).is_some()
-    });
+    frame_until_diagnosed(
+        application,
+        &context,
+        "unicode hover 문구",
+        |output| text_rect(output, NBSP_HOVER).is_some(),
+        |application, output| hover_diagnosis(application, &context, output, view, point),
+    );
     frame(
         application,
         &context,
@@ -248,6 +325,8 @@ fn 실제_app_강조가_천개를_넘으면_배너를_띄우고_배너_버튼으
 
 #[test]
 fn 실제_app_링크는_밑줄을_긋고_cmd_hover는_활성색이며_cmd_클릭과_open_link는_url을_연다() {
+    #[cfg(target_os = "macos")]
+    let _turn = crate::editor_typescript::tests::exclusive_engine_test();
     let mut fixture = fixture_with_language(LINK_TEXT, "ts");
     let context = fixture.context.clone();
     let path = fixture.path.clone();

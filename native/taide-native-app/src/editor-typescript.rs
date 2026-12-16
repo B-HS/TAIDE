@@ -402,6 +402,8 @@ impl State {
         if let Some(jobs) = &self.jobs {
             return Some(jobs.clone());
         }
+        #[cfg(test)]
+        tests::assert_engine_turn();
         let (sender, receiver) = mpsc::channel();
         let failed = self.failed.clone();
         let repaint = context.clone();
@@ -1816,4 +1818,4 @@ fn symbols(
 
 #[cfg(test)]
 #[path = "editor-typescript-tests.rs"]
-mod tests;
+pub(crate) mod tests;

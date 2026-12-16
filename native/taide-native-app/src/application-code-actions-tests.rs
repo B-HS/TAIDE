@@ -75,9 +75,35 @@ fn wait(
         })
         .await
     });
+    let tab_titles = |layout: &taide_model::layout::ProjectLayout| {
+        crate::tabs::tabs_in(&layout.root)
+            .into_iter()
+            .map(|tab| tab.title.clone())
+            .collect::<Vec<_>>()
+    };
+    let ui_tabs = application
+        .controller
+        .snapshot()
+        .layouts
+        .values()
+        .map(tab_titles)
+        .collect::<Vec<_>>();
+    let host_tabs = application
+        .services
+        .state
+        .layouts
+        .read()
+        .values()
+        .map(tab_titles)
+        .collect::<Vec<_>>();
     assert!(
         result.is_ok(),
-        "phase={phase}; tasks={}; request={:?}; applying={}; focus={:?}; source={:?}; lsp={:?}; documents={:?}; loading={}",
+        "phase={phase}; pending_replies={:?}; ui_tabs={ui_tabs:?}; host_tabs={host_tabs:?}; files={:?}; tasks={}; request={:?}; applying={}; focus={:?}; source={:?}; lsp={:?}; documents={:?}; loading={}",
+        application
+            .bridge
+            .as_ref()
+            .map(crate::host::HostBridge::pending_replies),
+        application.files.keys().collect::<Vec<_>>(),
         application.services.tasks.tracked_count(),
         application
             .editor_state

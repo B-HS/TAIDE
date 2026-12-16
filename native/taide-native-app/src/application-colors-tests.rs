@@ -357,6 +357,8 @@ fn 실제_app_색_위에_머물면_선택기가_열리고_벗어나면_닫히며
 #[test]
 fn 실제_app_ts는_기본_공급자로_문자열_안_색에도_견본을_그리고_json은_내장_공급자가_있어_기본_견본이_없다()
  {
+    #[cfg(target_os = "macos")]
+    let _turn = crate::editor_typescript::tests::exclusive_engine_test();
     let mut fixture = fixture_with_language(TYPESCRIPT, "ts");
     let context = fixture.context.clone();
     let path = fixture.path.clone();

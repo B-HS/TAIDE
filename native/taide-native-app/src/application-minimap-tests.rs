@@ -52,6 +52,8 @@ fn settle(
 
 #[test]
 fn 실제_app_ts_파일의_mark와_region은_미니맵_section_header로_그리고_문자열_안_mark는_숨긴다() {
+    #[cfg(target_os = "macos")]
+    let _turn = crate::editor_typescript::tests::exclusive_engine_test();
     let mut fixture = fixture_with_language(TEXT, "ts");
     let context = fixture.context.clone();
     let tab = fixture.tab.clone();

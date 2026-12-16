@@ -1,7 +1,9 @@
 use super::*;
 use crate::application::inlay_hints_tests::{
-    body_view, fixture_with_language_and_setup, key, paint, text_contains, wait,
+    body_view, fixture_with_language_and_setup, key, paint, quiesce_file_observations,
+    text_contains, wait,
 };
+use crate::editor_typescript::tests::exclusive_engine_test;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use taide_native_editor::diagnostics::Severity;
@@ -94,6 +96,7 @@ fn text(application: &NativeApplication, document: DocumentId) -> String {
 
 #[test]
 fn 실제_app_ts_파일은_외부서버없이_syntax_진단을_문제와_밑줄로_게시하고_고치면_지운다() {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(BROKEN, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -170,6 +173,7 @@ fn 실제_app_ts_파일은_외부서버없이_syntax_진단을_문제와_밑줄�
 
 #[test]
 fn 실제_app_ts_파일은_외부서버없이_navigation_tree_심볼로_outline과_고정줄을_공급한다() {
+    let _turn = exclusive_engine_test();
     let statements = "            flag = !flag;\n".repeat(IF_ROWS);
     let source = format!(
         "export class Service {{\n    run(flag: boolean) {{\n        if (flag) {{\n{statements}        }}\n    }}\n}}\n"
@@ -293,6 +297,7 @@ fn 실제_app_ts_파일은_외부서버없이_navigation_tree_심볼로_outline�
 
 #[test]
 fn 실제_app_js_파일은_javascript_서비스의_문법으로_진단하고_tsx는_내장_공급을_받지_않는다() {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(JAVASCRIPT, "js", isolate);
     let context = fixture.context.clone();
     let application = fixture.application.as_mut().unwrap();
@@ -492,6 +497,7 @@ fn hover(
 
 #[test]
 fn 실제_app_ts_파일은_외부서버없이_완성_세부_hover_signature_하이라이트를_공급한다() {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(NAVIGATION, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -693,6 +699,7 @@ fn 실제_app_ts_파일은_외부서버없이_완성_세부_hover_signature_하�
 fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_따르고_peek_닫힘이_완성을_취소한다()
  {
     use taide_native_editor::symbol_locations::{Command, Kind, Mode};
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(PEEK, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -883,6 +890,7 @@ fn 실제_app_ts_정의_참조_peek_완성과_untitled_readonly_large_조건을_
 #[test]
 fn 실제_app_vtsls_세션이_typescript를_소유하는_동안_내장_서비스를_모두_멈추고_끝나면_다시_공급한다()
 {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(BROKEN, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -1105,6 +1113,7 @@ fn rename_with_f2(
 
 #[test]
 fn 실제_app_ts_파일은_외부서버없이_문서_선택_입력_붙여넣기_저장_포맷을_공급한다() {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(FORMAT_SOURCE, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -1272,6 +1281,7 @@ fn 실제_app_ts_파일은_외부서버없이_문서_선택_입력_붙여넣기_
 
 #[test]
 fn 실제_app_ts_f2_rename은_열린_ts_문서를_함께_바꾸고_lib_이름은_거절한다() {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(RENAME_FILE, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -1405,6 +1415,7 @@ fn 실제_app_ts_f2_rename은_열린_ts_문서를_함께_바꾸고_lib_이름은
 #[test]
 fn 실제_app_ts_빠른수정은_syntax_marker의_수정을_적용하고_inlay_hint와_readonly_large_조건을_따른다()
  {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(QUICK_FIX, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -1533,6 +1544,7 @@ fn 실제_app_ts_빠른수정은_syntax_marker의_수정을_적용하고_inlay_h
 
 #[test]
 fn 실제_app_js_파일은_javascript_서비스로_문서_포맷과_f2_rename을_공급한다() {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(SCRIPT, "js", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -1655,6 +1667,7 @@ fn observe_tier(
 
 #[test]
 fn 실제_app_ts_본문_메뉴는_내장_포맷의_문서_선택_포맷을_보이고_실행하며_json_내장_포맷도_같다() {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(FORMAT_SOURCE, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -1729,6 +1742,7 @@ fn 실제_app_ts_본문_메뉴는_내장_포맷의_문서_선택_포맷을_보�
 #[test]
 fn 실제_app_js_파일은_javascript_서비스로_hover_완성_정의_참조와_메뉴_포맷을_공급한다() {
     use taide_native_editor::symbol_locations::{Command, Kind, Mode};
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(SCRIPT_NAVIGATION, "js", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
@@ -1859,11 +1873,13 @@ fn 실제_app_js_파일은_javascript_서비스로_hover_완성_정의_참조와
 #[test]
 fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않고_normal로_돌아오면_다시_공급한다() {
     use taide_model::file::FileSizeTier;
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(BROKEN, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();
     let tab = fixture.tab.clone();
     let application = fixture.application.as_mut().unwrap();
+    quiesce_file_observations(application, &context, &fixture.project);
     let view = body_view(application, &path, &tab);
     let document = application.store.views().get(view).unwrap().document;
     wait(
@@ -2040,6 +2056,7 @@ fn 실제_app_ts_large_등급_문서는_내장_서비스_요청을_보내지_않
 
 #[test]
 fn 실제_app_ts_섞인_줄바꿈_문서의_진단_심볼_포맷_rename_위치는_원문_줄바꿈과_맞는다() {
+    let _turn = exclusive_engine_test();
     let mut fixture = fixture_with_language_and_setup(MIXED_BROKEN, "ts", isolate);
     let context = fixture.context.clone();
     let path = fixture.path.clone();

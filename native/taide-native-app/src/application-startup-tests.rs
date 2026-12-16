@@ -31,6 +31,16 @@ fn wait_for(
     phase: &str,
     ready: impl Fn(&mut NativeApplication) -> bool,
 ) {
+    wait_for_diagnosed(application, context, phase, ready, |_| String::new());
+}
+
+fn wait_for_diagnosed(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    phase: &str,
+    ready: impl Fn(&mut NativeApplication) -> bool,
+    diagnose: impl Fn(&NativeApplication) -> String,
+) {
     let runtime = application.runtime.handle().clone();
     let result = runtime.block_on(async {
         tokio::time::timeout(DEADLINE, async {
@@ -46,11 +56,12 @@ fn wait_for(
     });
     assert!(
         result.is_ok(),
-        "phase={phase}; shutting_down={}; closing={}; host={}; tasks={}",
+        "phase={phase}; shutting_down={}; closing={}; host={}; tasks={}; {}",
         application.services.state.is_shutting_down(),
         application.closing.is_some(),
         application.bridge.is_some(),
         application.services.tasks.tracked_count(),
+        diagnose(application),
     );
 }
 
@@ -2666,6 +2677,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .editor_state
         .editor_highlights
         .close(egui::ViewportId::ROOT);
+    let before_trigger = Instant::now();
     paint(
         application,
         vec![
@@ -2698,8 +2710,9 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .rendering_deadline(egui::ViewportId::ROOT)
         .unwrap();
     assert!(
-        trigger_deadline > Instant::now(),
-        "actual F8 must dispatch the delayed explicit trigger"
+        trigger_deadline >= before_trigger + crate::editor_highlights::TRIGGER_DELAY,
+        "actual F8 must dispatch the delayed explicit trigger: deadline is {:?} after the key",
+        trigger_deadline.saturating_duration_since(before_trigger)
     );
     runtime.block_on(async {
         tokio::time::timeout(DEADLINE, async {
@@ -3554,6 +3567,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .editor_state
         .editor_highlights
         .close(egui::ViewportId::ROOT);
+    let before_peek_trigger = Instant::now();
     paint(
         application,
         vec![
@@ -3579,7 +3593,11 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .editor_highlights
         .rendering_deadline(egui::ViewportId::ROOT)
         .unwrap();
-    assert!(peek_trigger_deadline > Instant::now());
+    assert!(
+        peek_trigger_deadline >= before_peek_trigger + crate::editor_highlights::TRIGGER_DELAY,
+        "actual F8 in the peek must dispatch the delayed explicit trigger: deadline is {:?} after the key",
+        peek_trigger_deadline.saturating_duration_since(before_peek_trigger)
+    );
     wait_for(
         application,
         &context,
@@ -4848,12 +4866,76 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
         .unwrap()
         .id
         .clone();
+    let documentation_state = |application: &NativeApplication| {
+        let current = application
+            .store
+            .views()
+            .get(destination_view)
+            .map(|view| view.selection.clone());
+        let snapshot = application.store.documents().snapshot(peek_document).ok();
+        format!(
+            "request={}; pending={}; hover_providers_and_lsp={:?}; focused_tab_is_readonly={}; workspace_busy={}; disk_choice={}; tab_close={}; revision={:?}; read_only={:?}; selection={current:?}; observations(pending, observing)=({}, {}); loading={}; pending_replies={:?}; pending_dirty={}; toasts={}; failure_log={:?}",
+            application
+                .editor_state
+                .editor_documentation
+                .request(
+                    &application.store,
+                    destination_view,
+                    crate::editor_documentation::Kind::Hover,
+                )
+                .is_some(),
+            application.editor_state.editor_documentation.pending(
+                &application.store,
+                destination_view,
+                crate::editor_documentation::Kind::Hover,
+            ),
+            snapshot.as_ref().map(|snapshot| {
+                (
+                    crate::editor_documentation::providers(
+                        application.editor_state.lsp.as_ref(),
+                        &project,
+                        snapshot,
+                        crate::editor_documentation::Kind::Hover,
+                    ),
+                    application
+                        .editor_state
+                        .lsp
+                        .as_ref()
+                        .and_then(|lsp| lsp.summary(&project)),
+                )
+            }),
+            application
+                .controller
+                .snapshot()
+                .focused_tab()
+                .is_some_and(|tab| tab.id == readonly_tab),
+            application.workspace_busy(),
+            application.editor_state.pending_disk_choice.is_some(),
+            application.editor_state.pending_tab_close.is_some(),
+            snapshot.as_ref().map(|snapshot| snapshot.revision),
+            snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.metadata.read_only),
+            application.editor_state.pending_file_observations.len(),
+            application.editor_state.observing_files.len(),
+            application.editor_state.loading.len(),
+            application
+                .bridge
+                .as_ref()
+                .map(crate::host::HostBridge::pending_replies),
+            application.editor_state.pending_dirty.len(),
+            application.toasts.inspection().len(),
+            application.failure_log.logged,
+        )
+    };
+    let is_closing_tab_readonly = closing_tab == readonly_tab;
     application.editor_state.document_edits.push((
         closing_tab,
         DocumentEdit::Documentation(taide_native_editor::documentation::Command::ShowHover),
     ));
     paint(application, Vec::new());
-    wait_for(
+    let after_show_hover = documentation_state(application);
+    wait_for_diagnosed(
         application,
         &context,
         "active-documentation-before-exit",
@@ -4867,6 +4949,12 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                     crate::editor_documentation::Kind::Hover,
                 )
                 .is_some()
+        },
+        |application| {
+            format!(
+                "closing_tab_is_readonly={is_closing_tab_readonly}; after_show_hover=[{after_show_hover}]; now=[{}]",
+                documentation_state(application)
+            )
         },
     );
     paint(application, Vec::new());

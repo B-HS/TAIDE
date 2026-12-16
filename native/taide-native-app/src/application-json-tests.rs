@@ -1723,6 +1723,47 @@ fn actual_app의_json_미저장_저장취소는_파일을_쓰지않고_재시도
     assert_eq!(application.services.tasks.tracked_count(), 0);
 }
 
+pub(super) fn pointer_diagnosis(context: &egui::Context) -> String {
+    context.input(|input| {
+        format!(
+            "pointer(hover, still, time, since_movement, since_click)=({:?}, {}, {:.3}, {:.3}, {:.3})",
+            input.pointer.hover_pos(),
+            input.pointer.is_still(),
+            input.time,
+            input.pointer.time_since_last_movement(),
+            input.pointer.time_since_last_click(),
+        )
+    })
+}
+
+pub(super) fn response_diagnosis(
+    context: &egui::Context,
+    id: egui::Id,
+) -> Option<(egui::Rect, bool, bool, egui::LayerId)> {
+    context.read_response(id).map(|response| {
+        (
+            response.rect,
+            response.hovered(),
+            response.contains_pointer(),
+            response.layer_id,
+        )
+    })
+}
+
+pub(super) fn visible_overlays(context: &egui::Context) -> Vec<(egui::Order, Option<egui::Rect>)> {
+    context.memory(|memory| {
+        let mut layers = memory
+            .areas()
+            .visible_layer_ids()
+            .into_iter()
+            .filter(|layer| layer.order != egui::Order::Background)
+            .map(|layer| (layer.order, memory.area_rect(layer.id)))
+            .collect::<Vec<_>>();
+        layers.sort_by_key(|(order, _)| *order);
+        layers
+    })
+}
+
 fn assert_json_peek(read_only: bool) {
     use super::inlay_hints_tests::{body_view, fixture_with_view_state_and_setup, key};
     use taide_native_editor::symbol_locations::{Command, Kind, Mode};
@@ -1895,9 +1936,18 @@ fn assert_json_peek(read_only: bool) {
             _ => {}
         }
     }
+    let marker_id = body.with(("diagnostic-hover", 0usize, "/*note*/".len(), 0usize));
     assert!(
         has_message,
-        "actual peek hover must display the current JSON diagnostic: {rendered_text:?}"
+        "actual peek hover must display the current JSON diagnostic: {rendered_text:?}; point={point:?}; marker_before={:?}; marker_now(rect, hovered, contains, layer)={:?}; marker_tooltip_open_last_frame={}; body_tooltip_open_last_frame={}; layer_at_point={:?}; popup_open={}; {}; visible_overlays={:?}",
+        marker.rect,
+        response_diagnosis(context, marker_id),
+        egui::Tooltip::was_tooltip_open_last_frame(context, marker_id),
+        egui::Tooltip::was_tooltip_open_last_frame(context, body),
+        context.layer_id_at(point),
+        egui::Popup::is_any_open(context),
+        pointer_diagnosis(context),
+        visible_overlays(context),
     );
     let owner_snapshot = application
         .store
