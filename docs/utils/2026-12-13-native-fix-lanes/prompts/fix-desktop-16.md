@@ -85,6 +85,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
 
 
 # 절대 규칙
@@ -205,6 +206,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
 
 
 # 절대 규칙
@@ -228,14 +230,15 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 이 lane 에만 적용되는 예외(위 규칙과 다르면 이 줄이 우선): 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다(04-rules-and-conventions.md 1.3). 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 셸 명령에 파이프를 쓰지 않습니다. 고치기 전에 UI crate 전체와 관련 앱 필터의 통과 수를 먼저 적습니다. 새 실제 App 검사는 fix-desktop-9 가 정리한 방식(관찰이 끝나길 기다림, 단언할 상태 자체를 기다림, 프레임을 멈출 때 잠금을 쥔 응답이 없음을 전제 단언)으로 흔들리지 않게 씁니다. slot-drag 묶음의 sd16-self-slot-noop 과 menus 묶음의 m16-open-timing 은 메인 채택 결정이므로 그대로 구현합니다. 그 밖의 새 기능·새 화면·새 문구는 만들지 않습니다.
 
 # 이번 묶음 (fix-desktop-16 2/3: slot-drag)
-대상 ID: sd16-self-slot-noop, sd16-divider-press-focus, sd16-move-test-debt
+대상 ID: sd16-self-slot-noop, sd16-divider-press-focus, sd16-divider-release-color, sd16-move-test-debt
 slot 헤더 끌기와 분할선의 남은 것을 고칩니다. docs/acknowledge/2026-12-15-native-slot-header-drag.md 6절과 slot-drag QA 10.3절, dividers QA 12.3절을 먼저 읽습니다.
 
 sd16-self-slot-noop(메인 채택 결정): 헤더를 자기 slot 의 가장자리에 놓으면 지금은 rail 과 같은 요청이 나가 '이미 다른 슬롯에 열려 있는 프로젝트입니다' 오류 toast 가 뜹니다. 헤더에서 시작한 끌기를 자기 slot 의 어느 영역(가장자리 넷, 가운데)에 놓아도 요청을 보내지 않고 toast 도 띄우지 않게 합니다. 끄는 동안 자기 slot 위에서는 놓기 미리보기(강조 영역)도 보이지 않아야 일관됩니다. rail 아이콘 끌기의 동작(원본과 같음)은 바꾸지 않습니다. 이 동작을 고정했던 기존 검사(자기 slot 가장자리에는 rail 끌기와 같은 요청을 보낸다)는 새 결정에 맞게 고칩니다.
 sd16-divider-press-focus: 원본은 분할선을 누를 때 그 분할선에 초점을 줍니다(react-resizable-panels 의 separator pointerdown, dividers QA 12.3절이 줄 번호를 적음). native 는 끌어도 초점을 주지 않고, 초점을 가진 분할선을 끌지 않고 클릭하면 초점이 풀립니다. slot·pane 분할선과 Markdown 편집기·미리보기 분할선이 누를 때 초점을 받고, 초점을 받은 뒤 화살표 키로 크기 조절이 이어지는지(원본의 키보드 크기 조절) 검사합니다. 사이드바·Problems·Git 그래프 분리선도 원본이 같은 구성요소면 같게 합니다.
 sd16-move-test-debt: 헤더 끌기 이동(MoveProjectToSlot = 닫은 뒤 놓기)에서 놓기가 실패하는 경로는 자동 검사가 없습니다(slot-drag QA 8절). 기존 주입 포트로 두 번째 호출의 실패를 만들 수 있으면 그때의 화면 상태(프로젝트가 열린 채 어느 slot 에도 없음, rail 에서 다시 끌어 놓을 수 있음)와 오류 toast 를 검사로 고정합니다. 새 실패 주입 포트를 제품 코드에 넣어야만 가능하면 하지 말고 unresolved 에 적습니다.
+sd16-divider-release-color(user-17, 2026-12-16 저녁 사용자 보고. 정지 뒤에 더한 항목이라 앞 작업자의 변경과 QA 에는 없습니다): 사용자 문장은 "divider 드래그했다가 놓으면 색이 원래대로 안돌아왔다가 다시 드래그해야 원래대로 돌아가" 입니다. fix-desktop-14 의 분할선 hover 색·누름 우선이 들어간 빌드에서 분할선을 끌었다 놓으면 선이 ring 색(app.focusBorder)으로 남고, 다시 끌었다 놓아야 기본 색(app.border)으로 돌아옵니다. 어느 분할선인지는 문장에 없습니다(프로젝트 slot 사이일 가능성이 큽니다. 추정). 원본은 pane-separator.tsx 18행 hover:bg-ring 이라, 놓은 뒤 포인터가 분리선 위에 없으면 기본 색이고 놓은 자리가 분리선 위면 hover 색입니다. 먼저 실제 화면 경로의 검사로 결정적으로 재현합니다. 누름 → 끌기 → 놓기를 (가) 놓는 자리가 분할선 누름 영역 안, (나) 크기 한계에 닿아 포인터가 분할선에서 벗어난 자리, (다) 놓은 뒤 입력이 더 없는 경우(다음 프레임이 그려지는지와 repaint 요청), (라) 놓은 뒤 포인터를 분할선 밖으로 옮긴 경우로 나누고, 놓은 뒤 이어지는 프레임들의 선 색을 단언합니다. 원인 후보는 셋입니다(모두 추정이므로 재현으로 가릅니다): split.rs 의 divider_pointer·DividerPointer::raise 가 초점 손잡이와 포인터 대상을 나눈 뒤 끌기가 끝난 프레임의 dragged·hover 상태가 다음 프레임에 남음, 놓은 뒤 repaint 가 요청되지 않아 마지막 프레임이 화면에 남음, 누름이 준 초점 상태가 선 색에 반영됨. 원인을 확정해 고치고 docs/bug/2026-12-16-native-divider-release-color.md 에 적습니다. 같은 종류 전수: slot·pane 분할선, Markdown 편집기·미리보기 분할선, 사이드바(보조 창 탐색기 포함)·Problems·Git 그래프 분리선, diff sash 를 같은 검사 도우미로 '끌었다 놓은 뒤의 색'을 단언하고 다른 것을 고칩니다. sd16-divider-press-focus 로 누를 때 초점을 주게 되면 포인터로 받은 초점이 선 색을 바꾸지 않는지도 같은 검사에 넣습니다(원본 Separator 의 className 에는 focus 색 규칙이 없습니다. src/ 의 전역 css 에 separator focus 규칙이 있는지 확인해 원본과 같게 합니다).
 
-완료 조건: 실패 검사 → 통과 기록, 고치기 전후 통과 수. UI check·전체 검사(-- --skip snippet_ --skip 설치된_monaco), 앱 check(기본과 --features inspection), 앱 lib 의 shell_layout·project_rail·shell_dividers·auxiliary·markdown 필터(-- --test-threads=2), UI·앱 clippy -D warnings, fmt --check 종료 코드 0. 기능표 shell-101 행의 근거를 고칩니다(상단 합계 표는 건드리지 않음).
+완료 조건: 실패 검사 → 통과 기록(sd16-divider-release-color 는 분할선 7종 × 놓는 경우 넷), 고치기 전후 통과 수. UI check·전체 검사(-- --skip snippet_ --skip 설치된_monaco), 앱 check(기본과 --features inspection), 앱 lib 의 shell_layout·project_rail·shell_dividers·auxiliary·markdown 필터(-- --test-threads=2), UI·앱 clippy -D warnings, fmt --check 종료 코드 0. 기능표 shell-101 행의 근거를 고칩니다(상단 합계 표는 건드리지 않음).
 QA 문서: docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-slot-drag.md(사용자 실기 항목 포함)
 실행 순서: 1) git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-16 status 로 미커밋 변경 확인(앞 묶음 작업자의 변경이면 유지하고 이어서 작업) 2) 기능표에서 대상 행의 현재 판정·잔여를 읽고, 영역 문서의 대상 행 절을 읽음 3) 실패 테스트 → 구현 → 검증 4) QA·대응표·영역 문서 갱신 후 반환.
 
@@ -323,6 +326,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
 
 
 # 절대 규칙
@@ -430,6 +434,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
 작업자 요약: [{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]},{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]},{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]}]
 확인: (1) 원본 TS 동작과 화면·상태·상호작용 일치(빠진 분기: 오류·빈 상태·비활성·취소·수명), 새로 만든 동작, (2) 실제 앱 경로 도달(unwired 아님), (3) 정확성 버그(상태 수명·동시성·오래된 응답·패닉·성능 급락), (4) 테스트가 실제로 동작을 단언하는지, 동결 remote-web·Cargo 변경, 주석·매직넘버·#[allow]·하드코딩 문자열, (5) 대응표 complete 근거 충분성, (6) 공용 파일 영역 블록 규칙 위반(다른 lane 과 병합 충돌을 키우는 변경), (7) 허락 항목 침범(실제 휴지통·OS·사용자 데이터·네트워크). blocking 은 실제 결함만(재현 시나리오 포함).
 ````
@@ -508,6 +513,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 - 앞 작업자가 끝냈다고 적은 것도 그대로 믿지 않습니다. 그 묶음의 완료 조건에 있는 검증 명령을 다시 실행해 지금 worktree 에서 통과하는지 확인합니다. 중간에 끊긴 편집(컴파일되지 않는 코드, 넣다 만 임시 출력 eprintln, 임시 검사)이 있으면 먼저 정리합니다.
 - 실패 검사 → 통과 기록 가운데 앞 작업자가 이미 실행해 QA 에 적은 것은 다시 만들지 않습니다(제품 코드를 되돌려 실패를 재현하지 않음). QA 에 없는 것만 새로 확인합니다.
 - 정지 시점: 첫 묶음 menus 는 끝났고(QA docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-menus.md, 버그 문서 3개, 판정: m16-press-outside·m16-reopen·m16-open-timing·m16-git-menu-icons fixed, m16-unused-icons 는 SVG 파일 삭제만 메인 몫으로 남음), 둘째 묶음 slot-drag 진행 중이었습니다(project-drag.rs, project-drag-tests.rs 등에 미커밋 변경). menus 묶음 단계는 다시 구현하지 말고 QA 와 diff 를 읽은 뒤 완료 조건의 검증 명령만 다시 돌려 확인하고 QA 의 판정을 그대로 돌려줍니다. slot-drag 묶음부터 이어서 구현합니다.
+- 2026-12-16 저녁에 더한 것: slot-drag 묶음에 sd16-divider-release-color(user-17, 분할선을 끌었다 놓은 뒤의 색)가 새로 들어갔습니다. 앞 작업자의 변경과 QA 초안에는 이 항목이 없으므로 처음부터 합니다. 같은 시간에 도는 lane 은 fix-desktop-17 과 fix-desktop-11 이고, ai-providers lane 은 이미 병합됐습니다(이 worktree 의 기준 커밋에는 들어 있지 않으므로 경계는 그대로 지킵니다).
 
 
 # 절대 규칙
