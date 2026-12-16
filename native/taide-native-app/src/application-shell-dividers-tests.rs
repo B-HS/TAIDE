@@ -1,5 +1,5 @@
 use crate::application::NativeApplication;
-use crate::application::inlay_hints_tests::{body_view, fixture_with_language, paint};
+use crate::application::inlay_hints_tests::{body_view, fixture_with_language, key, paint};
 use crate::application::project_rail_tests::{
     Fixture, insert_project, isolated_state, launch, project_ref, step,
 };
@@ -17,6 +17,9 @@ const EDGE_PROBE: f32 = 2.0;
 const LINE_TOLERANCE: f32 = 0.01;
 const GEOMETRY_FRAMES: usize = 16;
 const MARKDOWN: &str = "# Divider\n\nplain words beside the preview\n";
+const RELEASE_DELTA: f32 = 30.0;
+const AWAY_DISTANCE: f32 = 60.0;
+const MIN_LINE_LENGTH: f32 = 300.0;
 
 fn hover(
     application: &mut NativeApplication,
@@ -234,10 +237,18 @@ fn 실제_app_markdown_편집기와_미리보기_사이_분할선은_hover와_�
     if !line.contains(&colors.border) {
         findings.push(format!("resting line {line:?}"));
     }
-    for (label, position) in [
-        ("center", center),
-        ("editor side", center - egui::vec2(GRIP_OFFSET, 0.0)),
-        ("preview side", center + egui::vec2(GRIP_OFFSET, 0.0)),
+    for (label, position, color) in [
+        ("center", center, colors.focus_border),
+        (
+            "editor side",
+            center - egui::vec2(GRIP_OFFSET, 0.0),
+            colors.border,
+        ),
+        (
+            "preview side",
+            center + egui::vec2(GRIP_OFFSET, 0.0),
+            colors.border,
+        ),
     ] {
         let output = hover(application, &context, position);
         if output.platform_output.cursor_icon != egui::CursorIcon::ResizeColumn {
@@ -247,7 +258,7 @@ fn 실제_app_markdown_편집기와_미리보기_사이_분할선은_hover와_�
             ));
         }
         let line = vertical_line_colors(&output, x);
-        if !line.contains(&colors.focus_border) {
+        if !line.contains(&color) {
             findings.push(format!("{label} hover line {line:?}"));
         }
     }
@@ -266,5 +277,306 @@ fn 실제_app_markdown_편집기와_미리보기_사이_분할선은_hover와_�
         ));
     }
     paint(application, &context, primary(leave, false));
+    assert!(findings.is_empty(), "{findings:#?}");
+}
+
+type Painted = Option<(egui::Rect, egui::Color32)>;
+
+#[derive(Clone, Copy)]
+enum Release {
+    By(f32),
+    At(f32),
+}
+
+type Locate<'a> = &'a dyn Fn(&NativeApplication, &egui::FullOutput) -> Painted;
+type IsSettled<'a> = &'a dyn Fn(&NativeApplication) -> bool;
+
+fn tall_dividers(
+    output: &egui::FullOutput,
+    colors: [egui::Color32; 2],
+    is_line: bool,
+) -> Vec<(egui::Rect, egui::Color32)> {
+    output
+        .shapes
+        .iter()
+        .flat_map(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes.iter().collect::<Vec<_>>(),
+            shape => vec![shape],
+        })
+        .filter_map(|shape| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if is_line && points[0].x == points[1].x =>
+            {
+                Some((
+                    egui::Rect::from_x_y_ranges(
+                        points[0].x - stroke.width / 2.0..=points[0].x + stroke.width / 2.0,
+                        points[0].y.min(points[1].y)..=points[0].y.max(points[1].y),
+                    ),
+                    stroke.color,
+                ))
+            }
+            egui::Shape::Rect(shape) if !is_line && shape.rect.width() < shape.rect.height() => {
+                Some((shape.rect, shape.fill))
+            }
+            _ => None,
+        })
+        .filter(|(rect, color)| {
+            colors.contains(color)
+                && rect.height() > MIN_LINE_LENGTH
+                && rect.left() > taide_native_ui::shell::PROJECT_RAIL_WIDTH
+        })
+        .collect()
+}
+
+fn leftmost(dividers: Vec<(egui::Rect, egui::Color32)>) -> Painted {
+    dividers
+        .into_iter()
+        .min_by(|left, right| left.0.left().total_cmp(&right.0.left()))
+}
+
+fn settled_slots(application: &NativeApplication) -> bool {
+    application.controller.snapshot().shell.tree
+        == application.services.state.session.read().shell_slots
+}
+
+fn release_findings(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    (locate, is_settled): (Locate<'_>, IsSettled<'_>),
+    ([border, ring], handle): ([egui::Color32; 2], egui::Id),
+    (label, offset, release): (&str, f32, Release),
+) -> Vec<String> {
+    let mut findings = Vec::new();
+    let check = |findings: &mut Vec<String>,
+                 phase: &str,
+                 application: &NativeApplication,
+                 output: &egui::FullOutput,
+                 pointer: egui::Pos2| {
+        let Some((line, color)) = locate(application, output) else {
+            findings.push(format!("{label} {phase}: no divider painted"));
+            return None;
+        };
+        let expected = if line.contains(pointer) { ring } else { border };
+        if color != expected {
+            findings.push(format!(
+                "{label} {phase}: {color:?} for pointer {pointer:?} and line {line:?}"
+            ));
+        }
+        Some((line, color))
+    };
+    let resting = step(application, context, Vec::new());
+    let (line, _) = locate(application, &resting).expect("the divider is painted");
+    let press = egui::pos2(line.center().x + offset, line.center().y);
+    let release = match release {
+        Release::By(delta) => press + egui::vec2(delta, 0.0),
+        Release::At(x) => egui::pos2(x, press.y),
+    };
+    hover(application, context, press);
+    step(application, context, primary(press, true));
+    step(
+        application,
+        context,
+        vec![egui::Event::PointerMoved(release)],
+    );
+    step(application, context, Vec::new());
+    let mut output = step(application, context, primary(release, false));
+    let mut drawn = check(
+        &mut findings,
+        "release frame",
+        application,
+        &output,
+        release,
+    );
+    let deadline = Instant::now() + DEADLINE;
+    let mut frames = 0;
+    while output
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .is_some_and(|viewport| viewport.repaint_delay.is_zero())
+        || !is_settled(application)
+    {
+        assert!(
+            Instant::now() < deadline,
+            "{label}: frames after the release"
+        );
+        output = step(application, context, Vec::new());
+        frames += 1;
+        drawn = check(
+            &mut findings,
+            &format!("frame {frames} after the release"),
+            application,
+            &output,
+            release,
+        );
+        std::thread::yield_now();
+    }
+    let extra = step(application, context, Vec::new());
+    let next = check(&mut findings, "next frame", application, &extra, release);
+    if drawn.map(|(_, color)| color) != next.map(|(_, color)| color) {
+        findings.push(format!(
+            "{label}: the last frame drawn shows {drawn:?} but the next one {next:?}"
+        ));
+    }
+    if !context.memory(|memory| memory.has_focus(handle)) {
+        findings.push(format!("{label}: the press left the divider unfocused"));
+    }
+    let before = next.map(|(line, _)| line.center().x);
+    step(
+        application,
+        context,
+        key(egui::Key::ArrowLeft, egui::Modifiers::NONE),
+    );
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let output = step(application, context, Vec::new());
+        let now = locate(application, &output).map(|(line, _)| line.center().x);
+        if now.zip(before).is_some_and(|(now, before)| now < before) && is_settled(application) {
+            break;
+        }
+        if Instant::now() >= deadline {
+            findings.push(format!(
+                "{label}: ArrowLeft after the release did not resize from {before:?}"
+            ));
+            break;
+        }
+        std::thread::yield_now();
+    }
+    let output = step(application, context, Vec::new());
+    let Some((line, _)) = locate(application, &output) else {
+        findings.push(format!("{label}: no divider after ArrowLeft"));
+        return findings;
+    };
+    let away = egui::pos2(line.left() - AWAY_DISTANCE, release.y);
+    let output = hover(application, context, away);
+    check(
+        &mut findings,
+        "pointer moved away",
+        application,
+        &output,
+        away,
+    );
+    findings
+}
+
+fn release_cases(far: f32) -> [(&'static str, f32, Release); 3] {
+    [
+        ("off the line", GRIP_OFFSET, Release::By(RELEASE_DELTA)),
+        ("on the line", 0.0, Release::By(RELEASE_DELTA)),
+        ("past the limit", 0.0, Release::At(far)),
+    ]
+}
+
+#[test]
+fn 실제_app_프로젝트_사이_분할선과_탐색기_분리선은_끌었다_놓으면_포인터가_선_위일때만_ring_색이고_누름이_준_초점으로_화살표_조절이_이어진다()
+ {
+    let (mut fixture, context) = two_projects_side_by_side("shell-divider-release");
+    let application = fixture.application.as_mut().unwrap();
+    let deadline = Instant::now() + DEADLINE;
+    while !settled_slots(application) {
+        assert!(Instant::now() < deadline, "the two slots are shown");
+        step(application, &context, Vec::new());
+    }
+    let colors = [
+        application.shell.colors.border,
+        application.shell.colors.focus_border,
+    ];
+    let root: &[u32] = &[];
+    let slot_divider = egui::Id::new(("shell-split", root)).with(0usize);
+    let alpha_slot = application
+        .controller
+        .snapshot()
+        .shell
+        .focused
+        .clone()
+        .unwrap();
+    let explorer_separator = egui::Id::new(("explorer-separator", &alpha_slot));
+    let far = context.content_rect().right() - EDGE_PROBE;
+    let slot_line = |_: &NativeApplication, output: &egui::FullOutput| {
+        leftmost(tall_dividers(output, colors, true))
+    };
+    let separator = |_: &NativeApplication, output: &egui::FullOutput| {
+        leftmost(tall_dividers(output, colors, false))
+    };
+    let always = |_: &NativeApplication| true;
+    let mut findings = Vec::new();
+    for case in release_cases(far) {
+        findings.extend(release_findings(
+            application,
+            &context,
+            (&slot_line, &settled_slots),
+            (colors, slot_divider),
+            case,
+        ));
+    }
+    for case in release_cases(far) {
+        findings.extend(release_findings(
+            application,
+            &context,
+            (&separator, &always),
+            (colors, explorer_separator),
+            case,
+        ));
+    }
+    assert!(findings.is_empty(), "{findings:#?}");
+}
+
+#[test]
+fn 실제_app_markdown_편집기와_미리보기_사이_분할선은_끌었다_놓으면_포인터가_선_위일때만_ring_색이고_누름이_준_초점으로_화살표_조절이_이어진다()
+ {
+    let mut fixture = fixture_with_language(MARKDOWN, "md");
+    let context = fixture.context.clone();
+    let path = fixture.path.clone();
+    let application = fixture.application.as_mut().unwrap();
+    let view = body_view(application, &path, &fixture.tab);
+    let pane = application
+        .store
+        .views()
+        .get(view)
+        .unwrap()
+        .key
+        .pane
+        .clone();
+    assert!(
+        (0..GEOMETRY_FRAMES).any(|_| {
+            paint(application, &context, Vec::new());
+            application
+                .editor_state
+                .surface
+                .links
+                .geometry(view)
+                .is_some()
+        }),
+        "the editor is laid out"
+    );
+    toggle_preview(application, &context, &pane);
+    let colors = [
+        application.shell.colors.border,
+        application.shell.colors.focus_border,
+    ];
+    let viewport = context.viewport_id();
+    let divider = |application: &NativeApplication, output: &egui::FullOutput| {
+        let (_, editor, preview) = application
+            .editor_state
+            .editor_markdown
+            .geometry(viewport, &pane);
+        let line = egui::Rect::from_x_y_ranges(editor.right()..=preview?.left(), editor.y_range());
+        let [color] = vertical_line_colors(output, line.center().x)[..] else {
+            return None;
+        };
+        Some((line, color))
+    };
+    let handle = egui::Id::new(("markdown-divider", (viewport, pane.clone())));
+    let far = context.content_rect().right() - EDGE_PROBE;
+    let always = |_: &NativeApplication| true;
+    let mut findings = Vec::new();
+    for case in release_cases(far) {
+        findings.extend(release_findings(
+            application,
+            &context,
+            (&divider, &always),
+            (colors, handle),
+            case,
+        ));
+    }
     assert!(findings.is_empty(), "{findings:#?}");
 }

@@ -1,13 +1,16 @@
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::Value;
 use taide_model::ids::{ShellSlotId, TabId};
-use taide_model::layout::{ClosedTab, PaneNode, SplitDir, Tab};
+use taide_model::layout::{AuxWindowLayout, ClosedTab, PaneNode, ProjectLayout, SplitDir, Tab};
 use taide_model::project::ShellSlotTree;
 
 use super::*;
+use crate::application::auxiliary_window_tests::{Viewports, install_viewports};
 use crate::application::project_rail_tests::{
     Fixture, insert_project, isolated_state, launch, project_ref, step,
 };
@@ -34,6 +37,9 @@ const SENTINEL_KEY: &str = "toggle-sidebar";
 const PICKED_FOLDER: &str = "picked";
 const REBOUND_OPEN_FOLDER: &str = r#"[{"actionId":"open-folder","key":"j","mods":["mod"]}]"#;
 const ADDED_ROWS: [&str; 2] = ["open-folder", "settings.open"];
+const AUXILIARY_SLOT: u32 = 1;
+const MAIN_WINDOW_FILE: &str = "main.txt";
+const MAIN_WINDOW_SCREEN: [f32; 2] = [1000.0, 700.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
@@ -41,6 +47,7 @@ enum Focus {
     Editor,
     Terminal,
     Palette,
+    AuxiliaryEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,8 +100,9 @@ struct Leaf {
 struct Probe {
     palette: Option<String>,
     keybindings: bool,
+    overlay: egui::ViewportId,
     leaves: Vec<Leaf>,
-    focused_pane: PaneId,
+    focused_pane: Option<PaneId>,
     collapsed: bool,
     view: View,
     find: bool,
@@ -104,6 +112,13 @@ struct Probe {
     document: Option<String>,
     folder_requests: usize,
     settings: bool,
+    main_window: Option<(Vec<Leaf>, bool, View)>,
+}
+
+struct Auxiliary {
+    viewports: Rc<RefCell<Viewports>>,
+    viewport: egui::ViewportId,
+    explorer: ShellSlotId,
 }
 
 struct Scene {
@@ -114,9 +129,13 @@ struct Scene {
     panes: [PaneId; 3],
     first_file: std::path::PathBuf,
     folder_requests: FolderRequests,
+    auxiliary: Option<Auxiliary>,
 }
 
 fn expectation(id: &str, focus: Focus) -> (Start, Expect) {
+    if focus == Focus::AuxiliaryEditor {
+        return expectation(id, Focus::Editor);
+    }
     let terminal = focus == Focus::Terminal;
     let group = |start, expect| {
         if terminal {
@@ -281,7 +300,7 @@ fn launch_scene(focus: Focus, start: Start) -> Scene {
     {
         let mut layouts = state.layouts.write();
         let layout = layouts.get_mut(&project).unwrap();
-        layout.root = PaneNode::Split {
+        let tree = PaneNode::Split {
             id: PaneId::new(),
             dir: SplitDir::Vertical,
             children: vec![
@@ -298,7 +317,19 @@ fn launch_scene(focus: Focus, start: Start) -> Scene {
             ],
             sizes: vec![HALF, HALF],
         };
-        layout.focused_pane = panes[start as usize].clone();
+        if focus == Focus::AuxiliaryEditor {
+            let main_pane = PaneId::new();
+            layout.root = leaf(&main_pane, vec![tab(&root, MAIN_WINDOW_FILE)]);
+            layout.focused_pane = main_pane;
+            layout.auxiliary_windows = vec![AuxWindowLayout {
+                slot: AUXILIARY_SLOT,
+                root: tree,
+                focused_pane: panes[start as usize].clone(),
+            }];
+        } else {
+            layout.root = tree;
+            layout.focused_pane = panes[start as usize].clone();
+        }
         layout.closed_tabs = vec![ClosedTab {
             tab: tab(&root, CLOSED_FILE),
             pane_id: panes[0].clone(),
@@ -320,6 +351,18 @@ fn launch_scene(focus: Focus, start: Start) -> Scene {
     let application = fixture.application.as_mut().unwrap();
     application.services.state.settings.write().shell_override = Some(CAT_SHELL.into());
     let folder_requests = scripted_picker(application, None);
+    let auxiliary = (focus == Focus::AuxiliaryEditor).then(|| {
+        let window = application
+            .shell_state
+            .auxiliary_windows
+            .find(&project, AUXILIARY_SLOT)
+            .expect("the auxiliary window is restored");
+        Auxiliary {
+            viewports: install_viewports(&context),
+            viewport: window.viewport,
+            explorer: window.explorer.clone(),
+        }
+    });
     Scene {
         fixture,
         context,
@@ -328,6 +371,7 @@ fn launch_scene(focus: Focus, start: Start) -> Scene {
         panes,
         first_file: root.join(LEFT_FILES[0]),
         folder_requests,
+        auxiliary,
     }
 }
 
@@ -354,7 +398,53 @@ impl Scene {
 
     fn step(&mut self, events: Vec<egui::Event>) {
         let context = self.context.clone();
-        step(self.application(), &context, events);
+        let Some((viewports, viewport)) = self
+            .auxiliary
+            .as_ref()
+            .map(|auxiliary| (auxiliary.viewports.clone(), auxiliary.viewport))
+        else {
+            step(self.application(), &context, events);
+            return;
+        };
+        viewports.borrow_mut().events.insert(viewport, events);
+        let application = self.application();
+        eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(MAIN_WINDOW_SCREEN[0], MAIN_WINDOW_SCREEN[1]),
+                )),
+                focused: false,
+                viewports: [egui::ViewportId::ROOT, viewport]
+                    .into_iter()
+                    .map(|id| (id, egui::ViewportInfo::default()))
+                    .collect(),
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(application, ui, &mut eframe::Frame::_new_kittest()),
+        );
+        output.textures_delta.clear();
+    }
+
+    fn window_viewport(&self) -> egui::ViewportId {
+        self.auxiliary
+            .as_ref()
+            .map_or(egui::ViewportId::ROOT, |auxiliary| auxiliary.viewport)
+    }
+
+    fn window_tree<'layout>(
+        &self,
+        layout: &'layout ProjectLayout,
+    ) -> Option<(&'layout PaneNode, &'layout PaneId)> {
+        if self.auxiliary.is_none() {
+            return Some((&layout.root, &layout.focused_pane));
+        }
+        layout
+            .auxiliary_windows
+            .iter()
+            .find(|window| window.slot == AUXILIARY_SLOT)
+            .map(|window| (&window.root, &window.focused_pane))
     }
 
     fn settle(&mut self) {
@@ -382,21 +472,40 @@ impl Scene {
         let state = &application.services.state;
         let layouts = state.layouts.read();
         let layout = &layouts[&self.project];
+        let window = self.window_tree(layout);
         let mut leaves = Vec::new();
-        collect_leaves(&layout.root, &mut leaves);
+        if let Some((root, _)) = window {
+            collect_leaves(root, &mut leaves);
+        }
         let palette = &application.commands_state.palette;
+        let sidebars = &application.explorer_search_state.symbol_sidebars;
+        let main_view = sidebars.view(&self.project, &self.slot);
+        let main_window = self.auxiliary.as_ref().map(|_| {
+            let mut main_leaves = Vec::new();
+            collect_leaves(&layout.root, &mut main_leaves);
+            (main_leaves, layout.shell_view.sidebar_collapsed, main_view)
+        });
+        let (collapsed, view) = match &self.auxiliary {
+            Some(auxiliary) => (
+                !application
+                    .shell_state
+                    .auxiliary_windows
+                    .find(&self.project, AUXILIARY_SLOT)
+                    .is_some_and(|window| window.is_explorer_open),
+                sidebars.view(&self.project, &auxiliary.explorer),
+            ),
+            None => (layout.shell_view.sidebar_collapsed, main_view),
+        };
         Probe {
             palette: palette
                 .is_open()
                 .then(|| palette.inspection().query.clone()),
             keybindings: application.commands_state.keybindings.is_open(),
+            overlay: application.shell_state.overlay_viewport,
             leaves,
-            focused_pane: layout.focused_pane.clone(),
-            collapsed: layout.shell_view.sidebar_collapsed,
-            view: application
-                .explorer_search_state
-                .symbol_sidebars
-                .view(&self.project, &self.slot),
+            focused_pane: window.map(|(_, focused)| focused.clone()),
+            collapsed,
+            view,
             find: application
                 .editor_state
                 .editor_find
@@ -411,9 +520,12 @@ impl Scene {
                 Some(snapshot.rope.to_string())
             }),
             folder_requests: self.folder_requests.lock().unwrap().len(),
-            settings: crate::tabs::tabs_in(&layout.root)
-                .into_iter()
-                .any(|tab| tab.kind == TabKind::Settings),
+            settings: window.is_some_and(|(root, _)| {
+                crate::tabs::tabs_in(root)
+                    .into_iter()
+                    .any(|tab| tab.kind == TabKind::Settings)
+            }),
+            main_window,
         }
     }
 
@@ -428,14 +540,38 @@ impl Scene {
             .start_leaf(&probe, start)
             .and_then(|leaf| leaf.active.clone());
         let application = self.fixture.application.as_ref().unwrap();
+        let is_start_tab = |(pane, tab): &(PaneId, TabId)| {
+            pane == &self.panes[start as usize] && Some(tab) == active.as_ref()
+        };
+        if let Some(auxiliary) = &self.auxiliary {
+            return application
+                .shell_state
+                .auxiliary_windows
+                .focused_editor(auxiliary.viewport)
+                .is_some_and(|focused| is_start_tab(&focused));
+        }
         application
             .editor_state
             .focused
             .as_ref()
-            .is_some_and(|(pane, tab)| {
-                pane == &self.panes[start as usize] && Some(tab) == active.as_ref()
-            })
+            .is_some_and(is_start_tab)
             && self.context.memory(|memory| memory.focused()).is_some()
+    }
+
+    fn auxiliary_editor_target(&self, start: Start) -> Option<egui::Id> {
+        let viewport = self.auxiliary.as_ref()?.viewport;
+        let probe = self.probe();
+        let active = self.start_leaf(&probe, start)?.active.clone()?;
+        let pane = &self.panes[start as usize];
+        let application = self.fixture.application.as_ref().unwrap();
+        application
+            .editor_state
+            .editor_keymap_targets
+            .iter()
+            .find_map(|((target, id), (view, _))| {
+                let key = &application.store.views().get(*view)?.key;
+                (*target == viewport && &key.pane == pane && key.tab == active).then_some(*id)
+            })
     }
 
     fn is_terminal_focused(&self) -> bool {
@@ -456,9 +592,12 @@ impl Scene {
         let active = self
             .start_leaf(&probe, Start::Left)
             .and_then(|leaf| leaf.active.clone());
-        crate::tabs::tabs_in(&layouts[&self.project].root)
-            .into_iter()
-            .any(|tab| Some(&tab.id) == active.as_ref() && tab.dirty)
+        self.window_tree(&layouts[&self.project])
+            .is_some_and(|(root, _)| {
+                crate::tabs::tabs_in(root)
+                    .into_iter()
+                    .any(|tab| Some(&tab.id) == active.as_ref() && tab.dirty)
+            })
     }
 
     fn holds(&self, expect: Expect, start: Start, before: &Probe, after: &Probe) -> bool {
@@ -485,9 +624,10 @@ impl Scene {
                 .iter()
                 .any(|(id, is_terminal)| *is_terminal && Some(id) == leaf.active.as_ref())
         };
+        let is_overlay_here = after.overlay == self.window_viewport();
         match expect {
-            Expect::Palette(query) => after.palette.as_deref() == Some(query),
-            Expect::Keybindings => after.keybindings,
+            Expect::Palette(query) => after.palette.as_deref() == Some(query) && is_overlay_here,
+            Expect::Keybindings => after.keybindings && is_overlay_here,
             Expect::ClosesActive => start_after.is_none_or(|leaf| {
                 !leaf
                     .tabs
@@ -523,7 +663,9 @@ impl Scene {
             Expect::GrowsFont => after.font > before.font,
             Expect::ShrinksFont => after.font < before.font,
             Expect::TogglesZen => after.zen != before.zen,
-            Expect::Focuses(target) => after.focused_pane == self.panes[target as usize],
+            Expect::Focuses(target) => {
+                after.focused_pane.as_ref() == Some(&self.panes[target as usize])
+            }
             Expect::MovesActiveTo(target) => after
                 .leaves
                 .iter()
@@ -543,6 +685,17 @@ impl Scene {
 
 fn prepare(scene: &mut Scene, focus: Focus, start: Start, id: &str) -> Result<(), String> {
     scene.settle();
+    if let Some((viewports, viewport)) = scene
+        .auxiliary
+        .as_ref()
+        .map(|auxiliary| (auxiliary.viewports.clone(), auxiliary.viewport))
+    {
+        if !scene.wait(|scene| scene.auxiliary_editor_target(start).is_some()) {
+            return Err("the auxiliary editor never registered its keymap target".into());
+        }
+        let editor = scene.auxiliary_editor_target(start).unwrap();
+        viewports.borrow_mut().focus.insert(viewport, editor);
+    }
     if focus == Focus::Terminal {
         if !scene.wait(Scene::is_terminal_focused) {
             return Err("terminal never took keyboard focus".into());
@@ -551,12 +704,15 @@ fn prepare(scene: &mut Scene, focus: Focus, start: Start, id: &str) -> Result<()
         return Err("editor never took keyboard focus".into());
     }
     let project = scene.project.clone();
-    let slot = scene.slot.clone();
+    let explorer = scene.auxiliary.as_ref().map_or_else(
+        || scene.slot.clone(),
+        |auxiliary| auxiliary.explorer.clone(),
+    );
     scene
         .application()
         .explorer_search_state
         .symbol_sidebars
-        .entry(&project, &slot)
+        .entry(&project, &explorer)
         .view = View::Outline;
     if id == "save" && focus != Focus::Terminal {
         scene.step(vec![egui::Event::Text(TYPED.into())]);
@@ -627,12 +783,13 @@ fn audit_row(focus: Focus, entry: &Value, sentinel: &Value) -> Result<(), String
             ))
         };
     }
-    if scene.wait(|scene| scene.holds(expect, start, &before, &scene.probe())) {
+    let held = scene.wait(|scene| scene.holds(expect, start, &before, &scene.probe()));
+    let after = scene.probe();
+    if held && after.main_window == before.main_window {
         return Ok(());
     }
     Err(format!(
-        "expected {expect:?}\nbefore={before:?}\nafter={:?}",
-        scene.probe()
+        "expected {expect:?} only in this window, held={held}\nbefore={before:?}\nafter={after:?}"
     ))
 }
 
@@ -747,6 +904,48 @@ fn 실제_app은_재지정한_자동완성_키로만_제안을_열고_옛_기본
     assert!(
         scene.wait(requested),
         "the rebound key never opened suggestions"
+    );
+}
+
+#[test]
+fn 실제_app은_자동완성_기본_키_cmd_i에_ctrl이_더해진_키로는_제안을_열지_않는다() {
+    let mut scene = launch_scene(Focus::Editor, Start::Left);
+    prepare(&mut scene, Focus::Editor, Start::Left, "").unwrap();
+    let path = scene.first_file.to_str().unwrap().to_owned();
+    let application = scene.application();
+    let document = application.files[&path].id;
+    let view = application
+        .store
+        .views()
+        .for_document(document)
+        .next()
+        .unwrap()
+        .id;
+    let requested = |scene: &Scene| {
+        let application = scene.fixture.application.as_ref().unwrap();
+        application
+            .editor_state
+            .editor_completion
+            .request(&application.store, view)
+            .is_some()
+    };
+    scene.settle();
+    scene.step(key_events(
+        egui::Key::I,
+        egui::Modifiers {
+            ctrl: true,
+            ..command(false)
+        },
+    ));
+    scene.settle();
+    assert!(
+        !requested(&scene),
+        "a key Monaco does not bind still opens suggestions"
+    );
+    scene.step(key_events(egui::Key::Space, egui::Modifiers::CTRL));
+    assert!(
+        scene.wait(requested),
+        "the default key never opened suggestions"
     );
 }
 
@@ -878,4 +1077,9 @@ fn 실제_app의_모든_앱_단축키는_터미널_포커스에서_원본_동작
 #[test]
 fn 실제_app의_모든_앱_단축키는_팔레트_입력칸에_포커스가_있어도_원본_동작을_한다() {
     audit(Focus::Palette);
+}
+
+#[test]
+fn 실제_app의_모든_앱_단축키는_보조_창_편집기_포커스에서_그_창에만_원본_동작을_한다() {
+    audit(Focus::AuxiliaryEditor);
 }

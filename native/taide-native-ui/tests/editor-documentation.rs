@@ -1150,3 +1150,95 @@ fn hide_hover_명령은_열린_hover만_닫고_닫혀_있으면_무동작이다(
     );
     assert_eq!(fixture.text(), TEXT);
 }
+
+#[test]
+fn 호버의_크기조절_가장자리는_monaco_sash처럼_mac에서_col_row_resize_그밖에서_ew_ns_resize를_hover와_끄는_동안_낸다()
+ {
+    const FRAME_STEP: f64 = 0.1;
+    const AWAY: Vec2 = vec2(-60.0, 0.0);
+    let mut failures = Vec::new();
+    for (os, column, row) in [
+        (
+            egui::os::OperatingSystem::Mac,
+            egui::CursorIcon::ResizeColumn,
+            egui::CursorIcon::ResizeRow,
+        ),
+        (
+            egui::os::OperatingSystem::Windows,
+            egui::CursorIcon::ResizeHorizontal,
+            egui::CursorIcon::ResizeVertical,
+        ),
+    ] {
+        let mut fixture = Fixture::new();
+        fixture.context.set_os(os);
+        fixture.frame(0.0, Vec::new(), &[]);
+        fixture.frame(0.1, Vec::new(), &[Command::ShowHover]);
+        fixture
+            .documentation
+            .widgets
+            .get_mut(&(fixture.view, Kind::Hover))
+            .unwrap()
+            .content = Some(Content::Hover(vec![Part {
+            range: 0..5,
+            documents: vec![rich(&"long documentation ".repeat(40))],
+        }]));
+        fixture.frame(0.2, Vec::new(), &[]);
+        fixture.frame(0.3, Vec::new(), &[]);
+        let popup = fixture.popup(Kind::Hover).unwrap();
+        assert!(
+            popup.top() >= LINE_HEIGHT - 1.0,
+            "{os:?}: the first line hover opens below its line {popup:?}"
+        );
+        let mut time = 1.0;
+        for (name, position, expected) in [
+            ("right edge", popup.right_center(), column),
+            ("bottom edge", popup.center_bottom(), row),
+        ] {
+            fixture.frame(time, vec![Event::PointerMoved(position)], &[]);
+            fixture.frame(time + FRAME_STEP, Vec::new(), &[]);
+            if fixture.cursor != expected {
+                failures.push(format!(
+                    "{os:?} {name}: {:?}, expected {expected:?}",
+                    fixture.cursor
+                ));
+            }
+            time += 1.0;
+        }
+        let start = popup.right_center();
+        fixture.frame(
+            time,
+            vec![
+                Event::PointerMoved(start),
+                Event::PointerButton {
+                    pos: start,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+            &[],
+        );
+        fixture.frame(
+            time + FRAME_STEP,
+            vec![Event::PointerMoved(start + AWAY)],
+            &[],
+        );
+        if fixture.cursor != column {
+            failures.push(format!(
+                "{os:?} dragging the right edge: {:?}, expected {column:?}",
+                fixture.cursor
+            ));
+        }
+        fixture.frame(
+            time + FRAME_STEP * 2.0,
+            vec![Event::PointerButton {
+                pos: start + AWAY,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+            &[],
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

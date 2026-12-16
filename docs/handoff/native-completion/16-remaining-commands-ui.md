@@ -557,6 +557,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-12-15): 사용자 보고 user-16 전수 확인. 41개 전부 실제 App 에서 포커스 없음·편집기·터미널·팔레트 입력칸 네 조건으로 동작(`APP/application-shortcut-audit-tests.rs`), 고친 것은 재지정한 편집기 동작의 옛 기본 키(`UI/keymap.rs` `Decision::Unbound`)와 egui 기본 화면 배율 키 끄기(`APP/application.rs`). QA `docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-audit.md`.
 - 갱신(2026-12-15, additions): 사용자 지시로 원본 41개 뒤에 `open-folder`(⌘O, Welcome 의 Open Folder 와 같은 `ShellIntent::OpenFolder`)와 `settings.open`(⌘,, 기존 명령에 기본 키)을 더해 `UI/keymap-defaults.json` 은 43개입니다(원본 41개는 그대로). 전수 검사 `APP/application-shortcut-audit-tests.rs` 4건과 UI `keymap::audit_tests` 가 43개를 같은 방식으로 단언하고, 기능표 commands-ui-103·104 가 추가분입니다. 후보 표와 남긴 후보는 QA `docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md` 4절.
 - 갱신(2026-12-15, 리뷰 반영): 재지정한 위젯 처리 편집기 동작(자동완성, 문제 이동 네 명령)의 해제 키를 원본 소스에서 생성한 플랫폼별 주·보조 기본 키(`UI/editor-widget-keymap-defaults.json`)로 바꿔 Win/Linux Ctrl+Space, mac ⌥Esc, Linux Ctrl+I 가 남던 것을 고침. user-16-audit 은 partial(편집기 본문 고유 키의 원본 동작 미확정, 한글 조합 중 ⌘키, ⌃Tab 의 OS 전달). QA audit 9절.
+- 갱신(2026-12-16): lane fix-desktop-16 cursors-keys 가 audit QA 8절 부채 둘을 닫음. 보조 창 편집기 포커스 열(43행, 그 창에만 원본 동작, 메인 창 무변화)을 `APP/application-shortcut-audit-tests.rs` 에 더했고 제품 결함은 없었습니다. 자동완성 위젯의 ⌃⌘I 관대 판정은 `UI/editor-completion.rs` `shortcut` 의 ⌘ 판정을 정확히 해 고침(`editor-widget-keymap-defaults.json` 19행 전수 단언). QA `docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md`.
 
 ### 3.3 묶음 4: settings 소유 동작을 부르는 명령
 
@@ -827,6 +828,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-11-09): 두 행 partial, 미착수(layered 묶음에서 67·71·75를 먼저 처리). menu 토큰 4개(`menu_background`·`menu_border`·`menu_item_hover`·`menu_separator`)는 `ui_tokens::Tokens`에 이미 있음.
 - 갱신(2026-11-30): 두 행 complete. `UI/ui-menu.rs`는 사양의 `label(ui, text)` 대신 `label(ui, text, font, line_height)`(사이드바의 `text-xs font-normal` 덮어쓰기 때문), 아이콘은 `Item::icon(Lucide)`(새 `UI/lucide-icons.rs`), 상태 없는 메뉴용 `context_menu`·`dropdown`·`content`·`Menu`를 더 둡니다. 터미널 메뉴 검사는 앱 lib가 아니라 `tests/terminal-host.rs`에 있습니다(55건 통과). breadcrumb는 가상 행·자체 키보드를 유지하고 틀·행 그림·typeahead만 공용입니다. QA `2026-11-30-native-lane-commands-widgets-menus-icons.md`.
 - 갱신(2026-11-30, 리뷰 수정): complete 유지. 처음에 빠졌던 Content 넘침 스크롤(`max-h-available-height overflow-y-auto scrollbar-hidden`)을 `content`에 넣었습니다(창 높이 안, 하위 메뉴 제외, 키보드 focus 항목을 보이게). context menu는 원본처럼 창 전체 높이를 쓰고, 남은 차이는 dropdown도 열린 쪽 공간 대신 창 전체 높이를 쓰는 점과 열기·닫기 zoom·slide 없음. QA menus-icons 8.2절.
+- 갱신(2026-12-16): 항목 아이콘(`Item::icon`)은 2026-12-15 사용자 결정으로 없어졌고 쓰이지 않게 된 `Lucide` 27종을 지웠습니다(47 → 20). 우클릭 메뉴는 `ui_menu::show_context`(메뉴 밖 누름에 닫기, macOS 누름 열기, 누른 채 놓아 고르기)로 그립니다. dropdown 은 바뀌지 않았습니다. QA `2026-12-16-native-lane-fix-desktop-16-menus.md`.
 
 ### 3.6 묶음 7: 전역·재적재·감사
 

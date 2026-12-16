@@ -1198,7 +1198,6 @@ struct MenuSnapshot {
     root_items: Vec<egui::Id>,
     root_search: ui_menu::Search,
     split_search: ui_menu::Search,
-    opening_press: ui_menu::OpeningPress,
 }
 
 #[derive(Clone, Copy)]
@@ -1265,17 +1264,11 @@ fn terminal_context_menu(
         response
             .clicked()
             .then_some(egui::SetOpenCommand::Bool(false))
-    })
-    .close_behavior(
-        view.menu
-            .as_ref()
-            .map_or_else(ui_menu::OpeningPress::default, |menu| menu.opening_press)
-            .close_behavior(),
-    );
+    });
     if let Some(position) = opening.or_else(|| view.menu.as_ref().map(|menu| menu.position)) {
         popup = popup.at_position(position);
     }
-    if view.menu.is_none() && (opening.is_some() || popup.is_open()) && ui.is_enabled() {
+    if (opening.is_some() || view.menu.is_none() && popup.is_open()) && ui.is_enabled() {
         let Some(position) = opening.or_else(|| popup.get_anchor_rect().map(|rect| rect.min))
         else {
             return Ok(None);
@@ -1327,11 +1320,6 @@ fn terminal_context_menu(
             root_items: Vec::new(),
             root_search: ui_menu::Search::default(),
             split_search: ui_menu::Search::default(),
-            opening_press: if opening.is_some() {
-                ui_menu::OpeningPress::pressed()
-            } else {
-                ui_menu::OpeningPress::default()
-            },
         });
     }
     let Some(menu) = &mut view.menu else {
@@ -1353,7 +1341,7 @@ fn terminal_context_menu(
     let paste = menu.paste.clone();
     let menu_owner = response.id.with("context-menu-keyboard-owner");
     let mut action = None;
-    popup.show(|menu_ui| {
+    ui_menu::show_context(popup, opening.is_some(), |menu_ui| {
         let owner = menu_ui.interact(
             menu_ui.max_rect(),
             menu_owner,
@@ -1539,7 +1527,6 @@ fn terminal_context_menu(
             },
         );
     });
-    menu.opening_press.finish_pass(ui.ctx());
     let effect = action.map(|action| MenuEffect {
         action,
         target,
@@ -3305,7 +3292,7 @@ impl Views {
         );
         let menu_was_open =
             self.view_mut(ui, pane, tab).menu.is_some() || response.context_menu_opened();
-        let menu_open = if !menu_was_open && ui.is_enabled() && running {
+        let menu_open = if ui.is_enabled() && running {
             let transform = ui
                 .ctx()
                 .layer_transform_to_global(ui.layer_id())
@@ -3337,7 +3324,7 @@ impl Views {
         if (focused || has_owned_input)
             && ui.is_enabled()
             && running
-            && (!menu_active || menu_open_index.is_some())
+            && (!menu_active || menu_open_index.is_some() && !menu_was_open)
         {
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(

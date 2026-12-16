@@ -482,27 +482,27 @@ fn pointer_button(button: PointerButton, pressed: bool) -> Event {
     }
 }
 
-fn press_opened_menu(
-    harness: &mut Harness,
-    press: &mut OpeningPress,
-    events: Vec<Event>,
-    is_opening: bool,
-) -> bool {
+fn press_opened_menu(harness: &mut Harness, events: Vec<Event>, is_opening: bool) -> bool {
     let id = Id::new("press-opened-menu");
     harness.frame(events, |ui| {
-        Popup::new(
+        let menu = Popup::new(
             id,
             ui.ctx().clone(),
             PRESS_POSITION + MENU_OFFSET_FROM_PRESS,
             ui.layer_id(),
         )
         .kind(egui::PopupKind::Menu)
-        .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)))
-        .close_behavior(press.close_behavior())
-        .show(|ui| ui.label("Item"));
-        press.finish_pass(ui.ctx());
+        .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)));
+        show_context(menu, is_opening, |ui| ui.label("Item"));
     });
     Popup::is_id_open(&harness.context, id)
+}
+
+fn opening_press(context: &egui::Context) -> OpeningPress {
+    context
+        .data(|data| data.get_temp::<OpenContextMenu>(open_context_menu_id(context)))
+        .unwrap_or_default()
+        .press
 }
 
 #[test]
@@ -511,7 +511,6 @@ fn 누름에_연_메뉴는_그_누름의_놓기를_메뉴_밖_클릭으로_보�
         for is_same_frame in [false, true] {
             let case = format!("{later:?}, release in the same frame: {is_same_frame}");
             let mut harness = Harness::new();
-            let mut press = OpeningPress::pressed();
             let mut opening = vec![
                 Event::PointerMoved(PRESS_POSITION),
                 pointer_button(PointerButton::Secondary, true),
@@ -519,26 +518,25 @@ fn 누름에_연_메뉴는_그_누름의_놓기를_메뉴_밖_클릭으로_보�
             if is_same_frame {
                 opening.push(pointer_button(PointerButton::Secondary, false));
             }
-            assert!(press_opened_menu(&mut harness, &mut press, opening, true));
+            assert!(press_opened_menu(&mut harness, opening, true));
             if !is_same_frame {
-                assert_eq!(press.close_behavior(), PopupCloseBehavior::IgnoreClicks);
+                assert_eq!(opening_press(&harness.context), OpeningPress::pressed());
                 let released = vec![pointer_button(PointerButton::Secondary, false)];
                 assert!(
-                    press_opened_menu(&mut harness, &mut press, released, false),
+                    press_opened_menu(&mut harness, released, false),
                     "{case}: the opening release closed the menu"
                 );
             }
-            assert_eq!(press, OpeningPress::default(), "{case}");
-            assert!(press_opened_menu(
-                &mut harness,
-                &mut press,
-                Vec::new(),
-                false
-            ));
+            assert_eq!(
+                opening_press(&harness.context),
+                OpeningPress::default(),
+                "{case}"
+            );
+            assert!(press_opened_menu(&mut harness, Vec::new(), false));
             let click = vec![pointer_button(later, true), pointer_button(later, false)];
-            press_opened_menu(&mut harness, &mut press, click, false);
+            press_opened_menu(&mut harness, click, false);
             assert!(
-                !press_opened_menu(&mut harness, &mut press, Vec::new(), false),
+                !press_opened_menu(&mut harness, Vec::new(), false),
                 "{case}: a later click outside kept the menu"
             );
         }
@@ -654,21 +652,348 @@ fn 놓을_때_여는_공용_우클릭_메뉴와_행_메뉴는_제자리_우클�
     );
 }
 
+const TRIGGER_COUNT: usize = 2;
+const TRIGGERS: [(Rect, &str); TRIGGER_COUNT] = [
+    (
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(SCREEN / 2.0, SCREEN / 2.0)),
+        "Left",
+    ),
+    (
+        Rect::from_min_max(
+            Pos2::new(SCREEN / 2.0, 0.0),
+            Pos2::new(SCREEN, SCREEN / 2.0),
+        ),
+        "Right",
+    ),
+];
+const LEFT_PRESS: Pos2 = Pos2::new(SCREEN / 8.0, SCREEN / 8.0);
+const RIGHT_PRESS: Pos2 = Pos2::new(SCREEN * 5.0 / 8.0, SCREEN / 8.0);
+const RIGHT_AGAIN: Pos2 = Pos2::new(SCREEN * 9.0 / 16.0, SCREEN * 3.0 / 8.0);
+const BACKGROUND: Pos2 = Pos2::new(SCREEN / 4.0, SCREEN * 7.0 / 8.0);
+const ANCHOR_TOLERANCE: f32 = 1.0;
+const INSIDE_FRAME: Vec2 = Vec2::splat(PADDING as f32 / 2.0);
+const SECOND_ITEM: &str = "Second";
+const SUBMENU_TRIGGER: &str = "More";
+const NESTED_ITEM: &str = "Nested";
+const HOVER_FRAMES: usize = 3;
+const OPERATING_SYSTEMS: [(egui::os::OperatingSystem, bool); 3] = [
+    (egui::os::OperatingSystem::Mac, true),
+    (egui::os::OperatingSystem::Windows, false),
+    (egui::os::OperatingSystem::Nix, false),
+];
+
+#[derive(Default)]
+struct ContextMenus {
+    open: [bool; TRIGGER_COUNT],
+    menus: [Option<Rect>; TRIGGER_COUNT],
+    items: Vec<(String, Id, Rect)>,
+    submenu: Option<Rect>,
+    chosen: Vec<String>,
+}
+
+impl ContextMenus {
+    fn item(&self, label: &str) -> (Id, Rect) {
+        self.items
+            .iter()
+            .rev()
+            .find(|(name, _, _)| name == label)
+            .map(|(_, id, rect)| (*id, *rect))
+            .unwrap_or_else(|| panic!("missing menu item {label}"))
+    }
+}
+
+fn pointer_at(position: Pos2, button: PointerButton, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos: position,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+fn press_at(position: Pos2, button: PointerButton) -> Vec<Event> {
+    vec![
+        Event::PointerMoved(position),
+        pointer_at(position, button, true),
+    ]
+}
+
+fn record(shown: &mut ContextMenus, name: &str, item: &Response) {
+    shown.items.push((name.to_owned(), item.id, item.rect));
+    if item.clicked() {
+        shown.chosen.push(name.to_owned());
+    }
+}
+
+fn context_menus(harness: &mut Harness, events: Vec<Event>) -> ContextMenus {
+    let mut shown = ContextMenus::default();
+    let mut popups = Vec::new();
+    harness.frame(events, |ui| {
+        for (index, (rect, label)) in TRIGGERS.into_iter().enumerate() {
+            let response = ui.interact(rect, Id::new(("context-trigger", index)), Sense::click());
+            context_menu(&response, |ui, entries| {
+                for name in [label, SECOND_ITEM] {
+                    let item = entries.item(ui, Item::new(name));
+                    record(&mut shown, name, &item);
+                }
+                let (trigger, _) =
+                    entries.submenu(ui, Item::new(SUBMENU_TRIGGER), |ui, entries| {
+                        let item = entries.item(ui, Item::new(NESTED_ITEM));
+                        record(&mut shown, NESTED_ITEM, &item);
+                    });
+                shown
+                    .items
+                    .push((SUBMENU_TRIGGER.to_owned(), trigger.id, trigger.rect));
+                let submenu = SubMenu::id_from_widget_id(trigger.id);
+                if MenuState::from_ui(ui, |state, _| state.open_item == Some(submenu)) {
+                    shown.submenu = ui
+                        .ctx()
+                        .read_response(submenu)
+                        .map(|response| response.rect);
+                }
+            });
+            popups.push(Popup::default_response_id(&response));
+        }
+        for (index, popup) in popups.iter().enumerate() {
+            shown.open[index] = Popup::is_id_open(ui.ctx(), *popup);
+            shown.menus[index] = shown.open[index]
+                .then(|| ui.ctx().read_response(*popup).map(|response| response.rect))
+                .flatten();
+        }
+    });
+    shown
+}
+
+fn open_left(harness: &mut Harness) -> ContextMenus {
+    context_menus(harness, Vec::new());
+    let mut events = press_at(LEFT_PRESS, PointerButton::Secondary);
+    events.push(pointer_at(LEFT_PRESS, PointerButton::Secondary, false));
+    context_menus(harness, events);
+    let shown = context_menus(harness, Vec::new());
+    assert!(shown.open[0], "the left menu did not open");
+    shown
+}
+
+fn is_anchored_at(menu: Option<Rect>, position: Pos2) -> bool {
+    menu.is_some_and(|menu| (menu.min - position).length() <= ANCHOR_TOLERANCE)
+}
+
+#[test]
+fn 우클릭_메뉴는_macos에서_보조_버튼을_누를_때_열고_다른_os에서는_놓을_때_연다() {
+    for (os, opens_on_press) in OPERATING_SYSTEMS {
+        let mut harness = Harness::new();
+        harness.context.set_os(os);
+        context_menus(&mut harness, Vec::new());
+        let pressed = context_menus(&mut harness, press_at(LEFT_PRESS, PointerButton::Secondary));
+        assert_eq!(
+            pressed.open[0], opens_on_press,
+            "{os:?}: open after the press"
+        );
+        let released = context_menus(
+            &mut harness,
+            vec![pointer_at(LEFT_PRESS, PointerButton::Secondary, false)],
+        );
+        assert!(released.open[0], "{os:?}: open after the release");
+        let kept = context_menus(&mut harness, Vec::new());
+        assert!(kept.open[0], "{os:?}: kept open");
+        assert!(
+            is_anchored_at(kept.menus[0], LEFT_PRESS),
+            "{os:?}: {:?} is not at the press {LEFT_PRESS:?}",
+            kept.menus[0]
+        );
+        assert!(kept.chosen.is_empty(), "{os:?}: {:?}", kept.chosen);
+    }
+}
+
+#[test]
+fn 우클릭_메뉴는_메뉴_밖을_누르면_놓기_전에_닫고_메뉴와_열린_하위_메뉴_안을_누르면_닫지_않는다() {
+    for (os, _) in OPERATING_SYSTEMS {
+        for button in [
+            PointerButton::Primary,
+            PointerButton::Secondary,
+            PointerButton::Middle,
+        ] {
+            let case = format!("{os:?}, {button:?}");
+            let mut harness = Harness::new();
+            harness.context.set_os(os);
+            let shown = open_left(&mut harness);
+            let inside = shown.menus[0].unwrap().min + INSIDE_FRAME;
+            context_menus(&mut harness, press_at(inside, button));
+            let released = context_menus(&mut harness, vec![pointer_at(inside, button, false)]);
+            assert!(
+                released.open[0],
+                "{case}: a press inside the menu frame closed it"
+            );
+            let (_, trigger) = released.item(SUBMENU_TRIGGER);
+            context_menus(&mut harness, vec![Event::PointerMoved(trigger.center())]);
+            let mut hovered = context_menus(&mut harness, Vec::new());
+            for _ in 0..HOVER_FRAMES {
+                hovered = context_menus(&mut harness, Vec::new());
+            }
+            let submenu = hovered
+                .submenu
+                .unwrap_or_else(|| panic!("{case}: the submenu did not open"));
+            let inside_submenu = submenu.min + INSIDE_FRAME;
+            context_menus(&mut harness, press_at(inside_submenu, button));
+            let kept = context_menus(
+                &mut harness,
+                vec![pointer_at(inside_submenu, button, false)],
+            );
+            assert!(
+                kept.open[0],
+                "{case}: a press inside the submenu closed the menu"
+            );
+            assert!(kept.submenu.is_some(), "{case}: the submenu closed");
+            context_menus(&mut harness, press_at(BACKGROUND, button));
+            let held = context_menus(&mut harness, Vec::new());
+            assert!(
+                !held.open[0] && !held.open[1],
+                "{case}: the press outside did not close the menu before the release"
+            );
+            let released = context_menus(&mut harness, vec![pointer_at(BACKGROUND, button, false)]);
+            assert!(!released.open[0] && !released.open[1], "{case}");
+            assert!(released.chosen.is_empty(), "{case}: {:?}", released.chosen);
+        }
+    }
+}
+
+#[test]
+fn 우클릭_메뉴가_열린_채_다른_대상이나_같은_대상의_다른_자리를_보조_누름하면_앞_메뉴를_닫고_그_자리에_새_메뉴를_연다()
+ {
+    for (os, opens_on_press) in OPERATING_SYSTEMS {
+        let mut harness = Harness::new();
+        harness.context.set_os(os);
+        open_left(&mut harness);
+        for (place, position, previous) in [
+            ("another target", RIGHT_PRESS, 0),
+            ("the same target elsewhere", RIGHT_AGAIN, 1),
+        ] {
+            let case = format!("{os:?}, {place}");
+            let pressed = context_menus(&mut harness, press_at(position, PointerButton::Secondary));
+            if previous == 0 {
+                assert!(
+                    !pressed.open[previous],
+                    "{case}: the previous menu stayed open"
+                );
+            }
+            if opens_on_press {
+                assert!(
+                    pressed.open[1] && !pressed.open[0],
+                    "{case}: not reopened on the press"
+                );
+            } else {
+                assert!(
+                    !pressed.open[0] && !pressed.open[1],
+                    "{case}: open before the release"
+                );
+            }
+            context_menus(
+                &mut harness,
+                vec![pointer_at(position, PointerButton::Secondary, false)],
+            );
+            let kept = context_menus(&mut harness, Vec::new());
+            assert!(kept.open[1] && !kept.open[0], "{case}: {:?}", kept.open);
+            assert!(
+                is_anchored_at(kept.menus[1], position),
+                "{case}: {:?} is not at {position:?}",
+                kept.menus[1]
+            );
+            assert!(
+                kept.items.iter().any(|(name, _, _)| name == TRIGGERS[1].1),
+                "{case}"
+            );
+            assert!(
+                !kept.items.iter().any(|(name, _, _)| name == TRIGGERS[0].1),
+                "{case}"
+            );
+            assert!(kept.chosen.is_empty(), "{case}: {:?}", kept.chosen);
+        }
+    }
+}
+
+#[test]
+fn macos에서_누름으로_연_우클릭_메뉴는_누른_채_항목에서_놓으면_그_항목을_고르고_제자리에서_놓으면_고르지_않는다()
+ {
+    let mut harness = Harness::new();
+    harness.context.set_os(egui::os::OperatingSystem::Mac);
+    context_menus(&mut harness, Vec::new());
+    context_menus(&mut harness, press_at(LEFT_PRESS, PointerButton::Secondary));
+    context_menus(&mut harness, Vec::new());
+    let in_place = context_menus(
+        &mut harness,
+        vec![pointer_at(LEFT_PRESS, PointerButton::Secondary, false)],
+    );
+    assert!(in_place.open[0], "the in-place release closed the menu");
+    assert!(in_place.chosen.is_empty(), "{:?}", in_place.chosen);
+    context_menus(&mut harness, key(Key::Escape));
+    assert!(!context_menus(&mut harness, Vec::new()).open[0]);
+
+    for (target, path) in [
+        (SECOND_ITEM, vec![SECOND_ITEM]),
+        (NESTED_ITEM, vec![SUBMENU_TRIGGER, NESTED_ITEM]),
+    ] {
+        context_menus(&mut harness, press_at(LEFT_PRESS, PointerButton::Secondary));
+        let mut held = context_menus(&mut harness, Vec::new());
+        for step in path {
+            let (id, rect) = held.item(step);
+            context_menus(&mut harness, vec![Event::PointerMoved(rect.center())]);
+            for _ in 0..HOVER_FRAMES {
+                held = context_menus(&mut harness, Vec::new());
+            }
+            if step == target {
+                assert_eq!(
+                    harness.focused(),
+                    Some(id),
+                    "{target}: the item under the held pointer is not highlighted"
+                );
+            }
+        }
+        let (_, rect) = held.item(target);
+        assert!(
+            held.chosen.is_empty(),
+            "{target}: chosen before the release"
+        );
+        let released = context_menus(
+            &mut harness,
+            vec![pointer_at(rect.center(), PointerButton::Secondary, false)],
+        );
+        assert_eq!(
+            released.chosen,
+            [target],
+            "{target}: the release over it did not choose it"
+        );
+        let closed = context_menus(&mut harness, Vec::new());
+        assert!(!closed.open[0], "{target}: the menu stayed open");
+        assert!(closed.chosen.is_empty(), "{target}: chosen twice");
+    }
+}
+
+fn egui_click_outside_menu(harness: &mut Harness, events: Vec<Event>, is_opening: bool) -> bool {
+    let id = Id::new("egui-click-outside-menu");
+    harness.frame(events, |ui| {
+        Popup::new(
+            id,
+            ui.ctx().clone(),
+            PRESS_POSITION + MENU_OFFSET_FROM_PRESS,
+            ui.layer_id(),
+        )
+        .kind(egui::PopupKind::Menu)
+        .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)))
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| ui.label("Item"));
+    });
+    Popup::is_id_open(&harness.context, id)
+}
+
 #[test]
 fn 누름_대기_없이_연_메뉴는_같은_누름의_놓기를_메뉴_밖_클릭으로_닫는다() {
     let mut harness = Harness::new();
-    let mut press = OpeningPress::default();
     let opening = vec![
         Event::PointerMoved(PRESS_POSITION),
         pointer_button(PointerButton::Secondary, true),
     ];
-    assert!(press_opened_menu(&mut harness, &mut press, opening, true));
+    assert!(egui_click_outside_menu(&mut harness, opening, true));
     let released = vec![pointer_button(PointerButton::Secondary, false)];
-    press_opened_menu(&mut harness, &mut press, released, false);
-    assert!(!press_opened_menu(
-        &mut harness,
-        &mut press,
-        Vec::new(),
-        false
-    ));
+    egui_click_outside_menu(&mut harness, released, false);
+    assert!(!egui_click_outside_menu(&mut harness, Vec::new(), false));
 }

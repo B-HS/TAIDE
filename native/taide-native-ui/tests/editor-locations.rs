@@ -1162,3 +1162,89 @@ fn 닫기_버튼의_키_동작은_후속_본문_입력에_포커스를_돌려준
         assert_eq!(f.text(f.source), "xsource\nsecond\nthird\nend");
     }
 }
+
+#[test]
+fn 참조_peek_분할선은_원본_splitview_sash처럼_최소에서_e_resize_최대에서_w_resize를_끄는_동안과_놓은_뒤_hover에서_내고_그_사이에서는_양방향이다()
+ {
+    let far_left = pos2(0.0, 0.0);
+    let far_right = pos2(SCREEN.x - 1.0, 0.0);
+    let mut failures = Vec::new();
+    for (os, middle) in [
+        (
+            egui::os::OperatingSystem::Mac,
+            egui::CursorIcon::ResizeColumn,
+        ),
+        (
+            egui::os::OperatingSystem::Windows,
+            egui::CursorIcon::ResizeHorizontal,
+        ),
+    ] {
+        let mut f = Fixture::new(false);
+        f.context.set_os(os);
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        let sash_id = f.body.unwrap().with("location-sash");
+        let sash = |f: &Fixture| {
+            f.context
+                .read_response(sash_id)
+                .expect("the split sash is shown")
+                .rect
+        };
+        let mut check = |f: &Fixture, name: &str, expected: egui::CursorIcon| {
+            if f.cursor != expected {
+                failures.push(format!(
+                    "{os:?} {name}: {:?}, expected {expected:?}",
+                    f.cursor
+                ));
+            }
+        };
+        let start = sash(&f).center();
+        f.frame(vec![Event::PointerMoved(start)], None);
+        f.frame(Vec::new(), None);
+        check(&f, "hover between the limits", middle);
+        f.frame(vec![pointer(start, true, Modifiers::NONE)], None);
+        for (name, x, expected) in [
+            (
+                "dragged past the minimum",
+                far_left.x,
+                egui::CursorIcon::ResizeEast,
+            ),
+            ("dragged back between the limits", start.x, middle),
+            (
+                "dragged past the maximum",
+                far_right.x,
+                egui::CursorIcon::ResizeWest,
+            ),
+        ] {
+            f.frame(vec![Event::PointerMoved(pos2(x, start.y))], None);
+            check(&f, name, expected);
+        }
+        let released = pos2(far_right.x, start.y);
+        f.frame(vec![pointer(released, false, Modifiers::NONE)], None);
+        f.frame(Vec::new(), None);
+        let at_maximum = sash(&f).center();
+        f.frame(vec![Event::PointerMoved(at_maximum)], None);
+        f.frame(Vec::new(), None);
+        check(
+            &f,
+            "hover after a release at the maximum",
+            egui::CursorIcon::ResizeWest,
+        );
+        f.frame(vec![pointer(at_maximum, true, Modifiers::NONE)], None);
+        f.frame(vec![Event::PointerMoved(pos2(far_left.x, start.y))], None);
+        f.frame(
+            vec![pointer(pos2(far_left.x, start.y), false, Modifiers::NONE)],
+            None,
+        );
+        f.frame(Vec::new(), None);
+        let at_minimum = sash(&f).center();
+        f.frame(vec![Event::PointerMoved(at_minimum)], None);
+        f.frame(Vec::new(), None);
+        check(
+            &f,
+            "hover after a release at the minimum",
+            egui::CursorIcon::ResizeEast,
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

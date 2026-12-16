@@ -2574,3 +2574,110 @@ fn inline_suggest_toolbar의_hover_영역은_색_시작_바이트의_견본을_�
     );
     assert!(inspect(&fixture.context, body).is_some());
 }
+
+#[test]
+fn completion_목록과_상세창의_크기조절_가장자리는_monaco_sash처럼_mac에서_col_row_resize_그밖에서_ew_ns_resize이고_모서리는_대각선이며_모서리를_끄는_동안_all_scroll이다()
+ {
+    const HANDLE_COUNT: usize = 6;
+    const CORNER_DRAG: Vec2 = vec2(12.0, 12.0);
+    const AWAY: Vec2 = vec2(60.0, 40.0);
+    let diagonal = |rect: Rect, corner: egui::Pos2| {
+        let is_left = (corner.x - rect.left()).abs() < (corner.x - rect.right()).abs();
+        let is_top = (corner.y - rect.top()).abs() < (corner.y - rect.bottom()).abs();
+        if is_left == is_top {
+            egui::CursorIcon::ResizeNwSe
+        } else {
+            egui::CursorIcon::ResizeNeSw
+        }
+    };
+    let mut failures = Vec::new();
+    for (os, column, row) in [
+        (
+            egui::os::OperatingSystem::Mac,
+            egui::CursorIcon::ResizeColumn,
+            egui::CursorIcon::ResizeRow,
+        ),
+        (
+            egui::os::OperatingSystem::Windows,
+            egui::CursorIcon::ResizeHorizontal,
+            egui::CursorIcon::ResizeVertical,
+        ),
+    ] {
+        let mut fixture = Fixture::new();
+        fixture.context.set_os(os);
+        fixture.open();
+        fixture.frame(0.3, Vec::new(), &[Command::ToggleDetails]);
+        fixture.frame(0.4, Vec::new(), &[]);
+        let list = fixture.geometry.list.unwrap();
+        let details = fixture.geometry.details.expect("details are open");
+        let handles = fixture.geometry.resize_handles.clone();
+        assert_eq!(handles.len(), HANDLE_COUNT, "{os:?}: {handles:?}");
+        let mut time = 1.0;
+        for (name, handle, expected) in [
+            ("list side", handles[0], column),
+            ("list top or bottom", handles[1], row),
+            (
+                "list corner",
+                handles[2],
+                diagonal(list, handles[2].center()),
+            ),
+            ("details side", handles[3], column),
+            ("details top or bottom", handles[4], row),
+            (
+                "details corner",
+                handles[5],
+                diagonal(details, handles[5].center()),
+            ),
+        ] {
+            let cursor = fixture.hover(time, handle.center());
+            if cursor != expected {
+                failures.push(format!("{os:?} {name}: {cursor:?}, expected {expected:?}"));
+            }
+            time += 1.0;
+        }
+        let corner = handles[2].center();
+        let hover = diagonal(list, corner);
+        fixture.hover(time, corner);
+        fixture.frame(
+            time + FRAME_STEP * 2.0,
+            vec![Event::PointerButton {
+                pos: corner,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+            &[],
+        );
+        for (step, offset) in [CORNER_DRAG, CORNER_DRAG + AWAY].into_iter().enumerate() {
+            fixture.frame(
+                time + FRAME_STEP * (3.0 + step as f64),
+                vec![Event::PointerMoved(corner + offset)],
+                &[],
+            );
+            if fixture.cursor != egui::CursorIcon::AllScroll {
+                failures.push(format!(
+                    "{os:?} dragging the list corner by {offset:?}: {:?}, expected AllScroll",
+                    fixture.cursor
+                ));
+            }
+        }
+        fixture.frame(
+            time + FRAME_STEP * 5.0,
+            vec![Event::PointerButton {
+                pos: corner + CORNER_DRAG + AWAY,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+            &[],
+        );
+        let resized = fixture.geometry.resize_handles[2].center();
+        let cursor = fixture.hover(time + 1.0, resized);
+        if cursor != hover {
+            failures.push(format!(
+                "{os:?} list corner after the drag: {cursor:?}, expected {hover:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

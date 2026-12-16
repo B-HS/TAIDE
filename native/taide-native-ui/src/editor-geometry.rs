@@ -32,6 +32,8 @@ pub struct EditorGeometry {
     pub visible_rows: Range<usize>,
     pub scroll: Vec2,
     pub minimap_rect: Option<Rect>,
+    /// The sticky scroll lines over the top of the editor (a monaco overlay widget), if shown.
+    pub sticky_rect: Option<Rect>,
     pub(crate) rows: Arc<[Row]>,
 }
 
@@ -101,7 +103,11 @@ impl EditorGeometry {
     }
 
     pub fn context_menu_byte_at(&self, position: Pos2, document_end: usize) -> Option<usize> {
-        if !self.content_rect.contains(position) {
+        if !self.content_rect.contains(position)
+            || self
+                .sticky_rect
+                .is_some_and(|sticky| sticky.contains(position))
+        {
             return None;
         }
         if let Some(byte) = self.byte_at(position) {

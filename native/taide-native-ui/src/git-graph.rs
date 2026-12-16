@@ -436,7 +436,7 @@ fn row(
             commit: Some(commit.id.clone()),
         }));
     }
-    if response.secondary_clicked() {
+    if ui_menu::context_requested(&response) {
         intents.push(ShellIntent::Git(Intent::GraphMenu {
             project: view.project.clone(),
             slot: view.slot.clone(),
@@ -472,7 +472,7 @@ fn menu(ui: &Ui, view: &View<'_>, opened: Option<String>, intents: &mut Vec<Shel
     .layout(egui::Layout::top_down_justified(egui::Align::Min))
     .open_memory(is_opening.then_some(egui::SetOpenCommand::Bool(true)));
     let tokens = crate::ui_tokens::Tokens::resolve(ui.ctx());
-    ui_menu::popup(popup, &tokens).show(|ui| {
+    ui_menu::show_context(ui_menu::popup(popup, &tokens), is_opening, |ui| {
         ui_menu::content(ui, |ui, entries| {
             let revert = view.text("git.revert");
             let item = ui_menu::Item::new(&revert);

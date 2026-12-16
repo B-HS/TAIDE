@@ -3396,6 +3396,10 @@ mod header_tests;
 mod commit_tests;
 
 #[cfg(test)]
+#[path = "../application-git-context-menu-tests.rs"]
+mod context_menu_tests;
+
+#[cfg(test)]
 #[path = "../application-git-graph-tests.rs"]
 mod graph_tests;
 

@@ -3723,6 +3723,263 @@ async fn terminal_menu는_제자리_우클릭의_놓기로_닫히지_않고_esca
 }
 
 #[tokio::test]
+async fn terminal_menu는_메뉴_밖_누름에_놓기_전에_닫고_다른_자리_보조_누름에_그_자리로_다시_열고_누른_채_항목에서_놓으면_그_항목을_고른다()
+ {
+    use eframe::egui::{self, Event, Rect, pos2, vec2};
+    use taide_model::{
+        ids::{PaneId, TabId},
+        layout::{PaneNode, Tab, TabKind},
+    };
+    use taide_native_app::{
+        host::HostCommand,
+        terminal_surface::{Request, Views},
+    };
+    const SCREEN: [f32; 2] = [640.0, 320.0];
+    const EDGE_INSET: f32 = 24.0;
+    const ANCHOR_TOLERANCE: f32 = 1.0;
+    const HELD_FRAMES: usize = 3;
+    const NEW_TERMINAL: &str = "tab.newTerminal";
+    let fixture = Fixture::new();
+    let hub = Hub::new(fixture.services.clone(), limits()).unwrap();
+    let output = Output::default();
+    let id = hub
+        .spawn(
+            fixture.opts(),
+            HISTORY,
+            async { Vec::new() },
+            output.ports(),
+        )
+        .await
+        .unwrap();
+    output.wait_ready().await;
+    let pane = PaneId::new();
+    let tab = TabId::new();
+    let mut layout = taide_layout::service::default_layout();
+    layout.focused_pane = pane.clone();
+    layout.root = PaneNode::Leaf {
+        id: pane.clone(),
+        tabs: vec![Tab {
+            id: tab.clone(),
+            kind: TabKind::Terminal {
+                session_id: id.clone(),
+                cwd: None,
+            },
+            title: "terminal".into(),
+            pinned: false,
+            preview: false,
+            dirty: false,
+            view_state: None,
+        }],
+        active: Some(tab.clone()),
+    };
+    fixture
+        .services
+        .state
+        .layouts
+        .write()
+        .insert(fixture.project.clone(), layout);
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Mac);
+    let appearance = terminal_appearance();
+    let locale = taide_model::locale::ResolvedLocale {
+        id: "en".into(),
+        name: "English".into(),
+        messages: Default::default(),
+        warnings: Vec::new(),
+    };
+    let mut views = Views::default();
+    let mut commands = Vec::new();
+    let mut focus_once = true;
+    let menu_is_open = std::cell::Cell::new(false);
+    let mut frame = |events: Vec<Event>, views: &mut Views, commands: &mut Vec<HostCommand>| {
+        let mut raw = egui::RawInput {
+            events,
+            screen_rect: Some(Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(SCREEN[0], SCREEN[1]),
+            )),
+            ..Default::default()
+        };
+        views.raw_input(&context, &mut raw);
+        let mut rendered = context.run_ui(raw, |ui| {
+            let response = views
+                .show(
+                    ui,
+                    Request {
+                        pane: &pane,
+                        tab: &tab,
+                        session_id: &id,
+                        hub: &hub,
+                        services: &fixture.services,
+                        appearance: &appearance,
+                        locale: &locale,
+                        request_focus: focus_once,
+                        commands,
+                    },
+                )
+                .unwrap();
+            menu_is_open.set(response.context_menu_opened());
+            views
+                .finish_frame(&hub, &fixture.services, ui.ctx())
+                .unwrap();
+        });
+        focus_once = false;
+        rendered.textures_delta.clear();
+        rendered
+    };
+    let button = |position, button, pressed| Event::PointerButton {
+        pos: position,
+        button,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(Vec::new(), &mut views, &mut commands);
+    let terminal_id = context.memory(|memory| memory.focused()).unwrap();
+    frame(Vec::new(), &mut views, &mut commands);
+    let terminal = context.read_response(terminal_id).unwrap().rect;
+    let popup = egui::Popup::default_response_id(&context.read_response(terminal_id).unwrap());
+    let menu_rect = || context.read_response(popup).map(|response| response.rect);
+    let first = terminal.min + vec2(EDGE_INSET, EDGE_INSET);
+    let second = terminal.center();
+    let elsewhere = pos2(terminal.right() - EDGE_INSET, terminal.top() + EDGE_INSET);
+    let secondary = egui::PointerButton::Secondary;
+
+    frame(
+        vec![Event::PointerMoved(first), button(first, secondary, true)],
+        &mut views,
+        &mut commands,
+    );
+    assert!(menu_is_open.get(), "the press did not open the menu");
+    frame(
+        vec![button(first, secondary, false)],
+        &mut views,
+        &mut commands,
+    );
+    frame(Vec::new(), &mut views, &mut commands);
+    assert!(menu_is_open.get(), "the in-place release closed the menu");
+    let opened_at = menu_rect().unwrap();
+    assert!(!opened_at.contains(elsewhere) && !opened_at.contains(second));
+    for outside in [egui::PointerButton::Primary, secondary] {
+        if !menu_is_open.get() {
+            frame(
+                vec![Event::PointerMoved(first), button(first, secondary, true)],
+                &mut views,
+                &mut commands,
+            );
+            frame(
+                vec![button(first, secondary, false)],
+                &mut views,
+                &mut commands,
+            );
+            frame(Vec::new(), &mut views, &mut commands);
+            assert!(
+                menu_is_open.get(),
+                "{outside:?}: reopening for the next case"
+            );
+        }
+        let press = if outside == secondary {
+            pos2(terminal.left() + EDGE_INSET, terminal.bottom() - EDGE_INSET)
+        } else {
+            elsewhere
+        };
+        frame(
+            vec![Event::PointerMoved(press), button(press, outside, true)],
+            &mut views,
+            &mut commands,
+        );
+        if outside != secondary {
+            frame(Vec::new(), &mut views, &mut commands);
+            assert!(
+                !menu_is_open.get(),
+                "{outside:?}: the press outside the menu did not close it before the release"
+            );
+        }
+        frame(
+            vec![button(press, outside, false)],
+            &mut views,
+            &mut commands,
+        );
+        frame(Vec::new(), &mut views, &mut commands);
+        if outside == secondary {
+            assert!(
+                menu_is_open.get(),
+                "the right press elsewhere did not reopen the menu"
+            );
+            let reopened = menu_rect().unwrap();
+            assert!(
+                (reopened.min - press).length() <= ANCHOR_TOLERANCE
+                    || (reopened.left_bottom() - press).length() <= ANCHOR_TOLERANCE,
+                "the reopened menu {reopened:?} is not at the press {press:?}"
+            );
+        }
+    }
+    frame(
+        vec![Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        &mut views,
+        &mut commands,
+    );
+    frame(Vec::new(), &mut views, &mut commands);
+    assert!(!menu_is_open.get(), "escape kept the menu");
+    commands.clear();
+
+    frame(
+        vec![Event::PointerMoved(first), button(first, secondary, true)],
+        &mut views,
+        &mut commands,
+    );
+    let held = frame(Vec::new(), &mut views, &mut commands);
+    let item = held
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == NEW_TERMINAL => {
+                Some(Rect::from_min_size(text.pos, text.galley.size()).center())
+            }
+            _ => None,
+        })
+        .expect("the held menu shows New Terminal");
+    frame(vec![Event::PointerMoved(item)], &mut views, &mut commands);
+    for _ in 0..HELD_FRAMES {
+        frame(Vec::new(), &mut views, &mut commands);
+    }
+    assert!(
+        menu_is_open.get() && commands.is_empty(),
+        "chosen before the release"
+    );
+    frame(
+        vec![button(item, secondary, false)],
+        &mut views,
+        &mut commands,
+    );
+    frame(Vec::new(), &mut views, &mut commands);
+    let chosen = commands.iter().any(|command| {
+        matches!(
+            command,
+            HostCommand::TerminalAgent(terminal_agent::Command::TerminalMenu {
+                operation: taide_native_app::terminal_tabs::MenuOperation::New,
+                ..
+            })
+        )
+    });
+    hub.close(&id).await.unwrap();
+    views.cancel_inputs();
+    drop(hub);
+    fixture.finish().await;
+    assert!(
+        chosen,
+        "the release over New Terminal did not choose it: {} commands",
+        commands.len()
+    );
+    assert!(!menu_is_open.get(), "the chosen item kept the menu open");
+}
+
+#[tokio::test]
 async fn mouse_surface는_actual_pty의_binary_ff와_live_sgr_전환을_보존하고_join한다() {
     use eframe::egui::{self, Event, Rect, pos2, vec2};
     use taide_native_app::terminal_surface::{Request, Views};

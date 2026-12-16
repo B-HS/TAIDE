@@ -350,12 +350,16 @@ impl State {
             entry.fraction = (entry.fraction + delta / extent).clamp(MIN_FRACTION, MAX_FRACTION);
         }
         let edge = rect.left() + extent * entry.fraction;
+        let line = Rect::from_min_max(
+            egui::pos2(edge, rect.top()),
+            egui::pos2(edge + gap, rect.bottom()),
+        );
         ui.painter().vline(
-            edge + gap * INITIAL_FRACTION,
+            line.center().x,
             rect.y_range(),
             egui::Stroke::new(
                 gap,
-                if pointer.hovered() || pointer.dragged() {
+                if taide_native_ui::split::is_divider_ring(&pointer, line) {
                     ring
                 } else {
                     border

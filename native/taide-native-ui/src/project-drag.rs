@@ -415,7 +415,7 @@ pub(crate) fn resolve_header_drop(
             project,
             slot,
             edge,
-        } if &slot != source => Some(DropRequest::MoveToSlot {
+        } => Some(DropRequest::MoveToSlot {
             project,
             from: source.clone(),
             slot,
@@ -428,6 +428,13 @@ pub(crate) fn resolve_header_drop(
 impl Press {
     fn dragged(&self, pointer: Pos2) -> Rect {
         self.rect.translate(pointer - self.origin)
+    }
+
+    fn target(&self, frame: &Frame, pointer: Pos2) -> Option<DropTarget> {
+        resolve_target(frame, &self.item, pointer, self.dragged(pointer)).filter(|target| {
+            !matches!((target, &self.source),
+                (DropTarget::Slot { slot, .. }, Some(source)) if slot == source)
+        })
     }
 
     fn tier_of(&self, item: &RailItem) -> Option<&RailTier> {
@@ -485,7 +492,7 @@ fn advance(press: &mut Option<Press>, frame: &Frame, input: PointerInput) {
         Gesture::Cancelled => current.over = None,
         Gesture::Held => {}
         Gesture::Dragging(pointer) => {
-            current.over = resolve_target(frame, &current.item, pointer, current.dragged(pointer));
+            current.over = current.target(frame, pointer);
         }
     }
 }
@@ -608,9 +615,7 @@ pub(crate) fn end_frame(context: &Context, snapshot: &ShellSnapshot) -> DragFeed
                 .filter(|current| current.phase == Phase::Active && !input.cancels(current.content))
                 .and_then(|current| {
                     let over = match input.pointer {
-                        Some(pointer) => {
-                            resolve_target(frame, &current.item, pointer, current.dragged(pointer))
-                        }
+                        Some(pointer) => current.target(frame, pointer),
                         None => current.over,
                     };
                     let request = resolve_drop(&current.item, over.as_ref(), snapshot);

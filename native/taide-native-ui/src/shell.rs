@@ -26,7 +26,7 @@ use crate::snapshot::{
 };
 use crate::split::{
     DividerPointer, KEYBOARD_RESIZE_STEP, RESIZE_HIT_SIZE, child_rects, divider_cursor,
-    divider_pointer, normalized_sizes, resized_pair,
+    divider_pointer, is_divider_ring, normalized_sizes, resized_pair,
 };
 use crate::surfaces::editor::EditorArea;
 use crate::tab_drag::{self, TabArea};
@@ -134,6 +134,7 @@ const PROBLEMS_MAX_FRACTION: f32 = 0.7;
 const PROBLEMS_KEYBOARD_STEP: f32 = 0.05;
 const EXPLORER_KEYBOARD_STEP: f32 = 0.05;
 const PANEL_PERCENT_PRECISION: f32 = 1000.0;
+const SPLIT_RELEASED_SALT: &str = "released";
 const EMPTY_EDITOR_FONT_SIZE: f32 = 14.0;
 const EMPTY_EDITOR_TEXT_OPACITY: f32 = 0.4;
 const RAIL_BUTTON_RADIUS: f32 = 6.0;
@@ -3721,12 +3722,18 @@ fn explorer_resize(
             node.set_max_numeric_value(f64::from(maximum / extent * crate::split::PERCENT_TOTAL));
         }
     });
-    let is_active = response.hovered() || response.dragged();
-    if is_active {
+    if response.hovered() || response.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
     }
-    ui.painter()
-        .rect_filled(separator, 0.0, if is_active { colors.1 } else { colors.0 });
+    ui.painter().rect_filled(
+        separator,
+        0.0,
+        if is_divider_ring(&response, separator) {
+            colors.1
+        } else {
+            colors.0
+        },
+    );
     (is_changed && state.is_collapsed != is_preference_collapsed).then_some(state.is_collapsed)
 }
 
@@ -3879,7 +3886,7 @@ fn problems_resize(
     ui.painter().rect_filled(
         divider,
         0.0,
-        if response.hovered() || response.dragged() {
+        if is_divider_ring(&response, divider) {
             colors.1
         } else {
             colors.0
@@ -3902,10 +3909,19 @@ fn split_regions(
         ring,
     } = style;
     let normalized = normalized_sizes(sizes, count);
+    let released_id = id.with(SPLIT_RELEASED_SALT);
+    let released = ui
+        .data_mut(|data| data.get_temp::<(Vec<f32>, Vec<f32>)>(released_id))
+        .filter(|(base, sizes)| *base == normalized && sizes.len() == count)
+        .map(|(_, sizes)| sizes);
+    if released.is_none() {
+        ui.data_mut(|data| data.remove::<(Vec<f32>, Vec<f32>)>(released_id));
+    }
     let mut live = ui
         .data_mut(|data| data.get_temp::<Vec<f32>>(id))
         .filter(|sizes| sizes.len() == count)
-        .unwrap_or(normalized);
+        .or(released)
+        .unwrap_or_else(|| normalized.clone());
     let mut committed = None;
     let mut pointers = Vec::new();
     let rects = child_rects(rect, dir, &live, thickness);
@@ -3927,9 +3943,16 @@ fn split_regions(
         let response = ui.interact(hit, handle, Sense::focusable_noninteractive());
         let (pointer, raised) = divider_pointer(ui, handle, hit, divider_cursor(dir));
         pointers.push(raised);
+        let line = Rect::from_center_size(
+            center,
+            match dir {
+                SplitDir::Horizontal => vec2(thickness, rect.height()),
+                SplitDir::Vertical => vec2(rect.width(), thickness),
+            },
+        );
         let stroke = Stroke::new(
             thickness,
-            if pointer.hovered() || pointer.dragged() {
+            if is_divider_ring(&pointer, line) {
                 ring
             } else {
                 border
@@ -3954,7 +3977,10 @@ fn split_regions(
         }
         if pointer.drag_stopped() {
             committed = Some(live.clone());
-            ui.data_mut(|data| data.remove::<Vec<f32>>(id));
+            ui.data_mut(|data| {
+                data.remove::<Vec<f32>>(id);
+                data.insert_temp(released_id, (normalized.clone(), live.clone()));
+            });
         } else if pointer.dragged() {
             ui.data_mut(|data| data.insert_temp(id, live.clone()));
         }

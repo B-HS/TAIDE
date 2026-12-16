@@ -13,6 +13,7 @@ const DIALOG_SETTLE_FRAMES: usize = 8;
 const MIRROR_DEBOUNCE_HOLD: Duration = Duration::from_secs(60);
 const UNSAVED_DRAFT: &str = "unsaved beta draft";
 const ISOLATED_TRASH_DIR: &str = "synthetic-trash";
+const PROJECT_FILE_BLOCKER: &str = "blocker";
 
 pub(super) struct Fixture {
     pub(super) directory: PathBuf,
@@ -1395,6 +1396,91 @@ fn 실제_app_슬롯_헤더를_끄는_동안_web_preview를_숨기고_그_프로
         session().shell_slots,
         layout,
         "a move from a slot that no longer shows the project closes no slot"
+    );
+}
+
+#[test]
+fn 실제_app_슬롯_헤더_이동에서_닫은_뒤_놓기가_실패하면_오류_toast를_띄우고_프로젝트는_열린_채_어느_slot에도_없으며_rail에서_다시_놓을_수_있다()
+ {
+    let (mut fixture, context, ids) = alpha_beta_side_by_side("slot-header-move-failure");
+    let application = fixture.application.as_mut().unwrap();
+    let services = application.services.clone();
+    let session = || services.state.session.read().clone();
+    let right_edge = right_edge_of(&context);
+    let alpha_file = services.state.paths.project_file(&ids[0]);
+    let blocker = alpha_file.join(PROJECT_FILE_BLOCKER);
+    let _ = std::fs::remove_file(&alpha_file);
+    std::fs::create_dir_all(&blocker).unwrap();
+    let errors = error_toasts(application);
+
+    drag_from(
+        application,
+        &context,
+        (
+            |output: &egui::FullOutput| slot_header_name(output, "alpha"),
+            &right_edge,
+        ),
+        |_| {},
+    );
+    let deadline = Instant::now() + DEADLINE;
+    while error_toasts(application) == errors {
+        assert!(Instant::now() < deadline, "failed move toast");
+        step(application, &context, Vec::new());
+        std::thread::yield_now();
+    }
+    let placed = |tree: Option<&ShellSlotTree>| match tree {
+        Some(ShellSlotTree::Leaf { project_id, .. }) => vec![project_id.clone()],
+        Some(ShellSlotTree::Split { children, .. }) => children
+            .iter()
+            .filter_map(|child| match child {
+                ShellSlotTree::Leaf { project_id, .. } => Some(project_id.clone()),
+                ShellSlotTree::Split { .. } => None,
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    assert_eq!(error_toasts(application), errors + 1, "one error toast");
+    assert_eq!(
+        placed(session().shell_slots.as_ref()),
+        vec![ids[1].clone()],
+        "the closed slot is gone and the drop placed nothing"
+    );
+    assert_eq!(
+        session()
+            .projects
+            .iter()
+            .map(|project| project.id.clone())
+            .collect::<Vec<_>>(),
+        ids.to_vec(),
+        "the moved project stays open"
+    );
+    loop {
+        let output = step(application, &context, Vec::new());
+        if node_rect(&output, "alpha", rail_area()).is_some()
+            && placed(application.controller.snapshot().shell.tree.as_ref()) == [ids[1].clone()]
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "beta alone on screen, alpha still on the rail"
+        );
+        std::thread::yield_now();
+    }
+
+    std::fs::remove_dir_all(&alpha_file).unwrap();
+    drag_rail_entry(application, &context, "alpha", &right_edge);
+    paint_until(
+        application,
+        &context,
+        "rail drop again",
+        |_| {},
+        |_| side_by_side(session().shell_slots.as_ref()) == Some((&ids[1], &ids[0])),
+    );
+    assert_eq!(
+        error_toasts(application),
+        errors + 1,
+        "the rail drop succeeds"
     );
 }
 

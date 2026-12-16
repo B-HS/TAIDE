@@ -7,7 +7,7 @@ use taide_native_editor::view::ViewId;
 
 use super::{Action, Entry, Group, Item, Session, right_click};
 use crate::editor_geometry::EditorGeometry;
-use crate::ui_menu::OpeningPress;
+use crate::ui_menu;
 
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(1);
 const FOCUS_FILTER: EventFilter = EventFilter {
@@ -66,7 +66,6 @@ struct Navigation {
 struct State {
     session: Option<Session>,
     opened_frame: Option<u64>,
-    opening_press: OpeningPress,
     pending_focus: Option<Id>,
     root_ids: Vec<Id>,
     submenu_ids: Vec<Id>,
@@ -158,6 +157,7 @@ fn item(ui: &mut Ui, item: &Item, output: &mut Output) -> Response {
         button = button.shortcut_text(shortcut);
     }
     let response = ui.add(button);
+    ui_menu::register_choice(&response);
     response.ctx.accesskit_node_builder(response.id, |node| {
         node.set_role(egui::accesskit::Role::MenuItem)
     });
@@ -425,11 +425,6 @@ pub fn open(
                 groups(store, source),
             )?),
             opened_frame: Some(ui.ctx().cumulative_frame_nr()),
-            opening_press: if head.is_some() {
-                OpeningPress::pressed()
-            } else {
-                OpeningPress::default()
-            },
             ..State::default()
         };
         ui.ctx().data_mut(|data| data.insert_temp(state_id, state));
@@ -510,8 +505,7 @@ pub fn paint(
     let session = state.session.clone().ok_or(EditorError::NotFound)?;
     let popup = popup
         .open_memory(opened.then_some(SetOpenCommand::Bool(true)))
-        .at_position(session.anchor)
-        .close_behavior(state.opening_press.close_behavior());
+        .at_position(session.anchor);
     let mut action = None;
     let entries = session
         .groups
@@ -554,7 +548,7 @@ pub fn paint(
         }
     }
     let mut sizing = false;
-    let shown = popup.show(|menu_ui| {
+    let shown = ui_menu::show_context(popup, opened, |menu_ui| {
         sizing = menu_ui.is_sizing_pass();
         let owner_response = menu_owner(menu_ui, menu_owner_id, &mut output);
         if opened {
@@ -713,7 +707,6 @@ pub fn paint(
             menu_ui.close();
         }
     });
-    state.opening_press.finish_pass(ui.ctx());
     if let Some(shown) = shown {
         output.geometry.rect = Some(shown.response.rect);
     }
