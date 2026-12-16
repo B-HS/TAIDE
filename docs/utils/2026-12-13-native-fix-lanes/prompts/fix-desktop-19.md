@@ -4,7 +4,7 @@
 
 Workflow 도구가 없는 실행 환경에서도 같은 lane을 그대로 돌릴 수 있게, 작업자에게 주는 지시문을 단계 순서대로 적었습니다. 절차는 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다.
 
-- 기준 커밋: `a3b0430c`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19`(브랜치 `lane/fix-desktop-19`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-19`.
+- 기준 커밋: `a9e6a314`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19`(브랜치 `lane/fix-desktop-19`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-19`.
 - 단계마다 새 작업자 세션 하나를 worktree 에서 실행하고, 아래 지시문 전체를 그대로 줍니다. 구현 묶음은 적힌 순서대로 하나씩 합니다(동시에 돌리지 않음).
 - 리뷰 단계 지시문의 "작업자 요약" JSON 과 수정 단계 지시문의 "차단"·"과대 판정"·"비차단" JSON 은 자리표시자입니다. 앞 단계가 실제로 돌려준 값으로 바꿔 넣습니다.
 - 수정 단계는 리뷰의 verdict 가 "needs-fix"이거나 statusOverclaims 가 비어 있지 않을 때만 실행합니다.
@@ -19,7 +19,7 @@ Workflow 도구가 없는 실행 환경에서도 같은 lane을 그대로 돌릴
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 (브랜치 lane/fix-desktop-19) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-19 만 씁니다.
-- 다른 lane(fix-desktop-17, fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -72,7 +72,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 # 이 lane(fix-desktop-19)의 범위
 사용자가 2026-12-16 에 고른 단축키 11개를 새 명령과 함께 더합니다. 근거와 메인 채택 결정은 docs/acknowledge/2026-12-16-native-shortcut-new-commands.md 에 있고 이 문서가 정본입니다. 먼저 끝까지 읽습니다. 표의 '동작'과 '이유' 칸은 메인 채택 결정이므로 다시 판단하지 않고 그대로 구현합니다. 표의 명령 id 는 제안이고, 명령 등록부의 기존 관례와 어긋나면 관례에 맞춰 확정한 뒤 QA 에 적습니다.
 
-출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)가 있으면 함께 읽습니다(보조 창 포커스 열을 전수 검사에 더한 lane 입니다).
+출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)도 함께 읽습니다. 그 lane 이 단축키 전수 검사에 보조 창 편집기 포커스 열(43행)을 더했으므로 이 lane 이 더하는 행은 그 열에도 들어가야 합니다. 그 QA 9절의 테스트 부채 둘은 이 lane 에서도 그대로입니다: 보조 창에서 편집기 밖에 초점이 있을 때의 열은 하네스가 보조 창 초점을 비울 수 없어 없고, 기존 보조 창 검사 도우미 main_unfocused_step 은 메인 창 입력의 viewports 를 비워 둡니다(이 도우미로 보조 창 chord 를 단언하면 실제 앱과 다르게 실패할 수 있으므로, fix-desktop-16 이 전수 검사에서 쓴 방식을 따릅니다).
 
 검토 finding 전문 파일이 없으므로 묶음 지시에 단서를 적었습니다. 공통 배경의 검사 원칙과 규칙은 그대로 적용합니다. 대상은 기능표의 기존 행이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 결정 문서와 위 QA 를 읽습니다. 원격 사양·원격 진입 경로는 해당 없습니다(원격은 삭제됨). GUI 는 실행하지 않습니다.
 
@@ -99,8 +99,9 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 9. 기존 검사가 '이 키는 아무 일도 하지 않는다'를 고정하고 있으면(예: 실제_app_편집기_본문의_cmd_n은_원본처럼_새_untitled_탭을_만들지_않는다) 새 결정에 맞게 고치고, 고친 검사와 이유를 QA 의 '기존 검사를 바꾼 이유'에 적습니다.
 
 ## 경계
-- 같은 시간에 fix-desktop-17 lane 이 버튼 훑기·가운데 안내 화면·기본 스크롤 막대를 고칩니다(command-palette-tests.rs, settings-*.rs, toast.rs, close-dialog.rs, delete-dialog.rs, git-scm.rs, 앱 domains/shell.rs·domains/editor.rs 의 버튼·안내 화면 부분). 이 lane 은 버튼 정렬·안내 화면·스크롤 막대를 건드리지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 하며 새 단언은 새 검사 파일에 둡니다.
-- fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다.
+- fix-desktop-16·17·18 은 이미 병합돼 이 lane 의 기준에 들어 있습니다. 16 은 우클릭 메뉴를 공용 ui_menu 경로로 모으고 분할선의 색·초점 규칙을 바꿨으며 단축키 전수 검사를 넓혔습니다. 17 은 problems.rs 의 머리 줄, file-loading.rs 의 누락 초안 띠, 설정 화면 여러 곳, breadcrumbs 의 스크롤 막대를 고쳤습니다. 이 lane 은 그 동작과 검사를 바꾸지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 합니다.
+- 같은 시간에 fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent·git_graph·git_changes·inlay_hints 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다. 그 파일들의 검사 도우미를 새로 가져다 쓸 때는 서명이 바뀔 수 있으므로 가져오는 도우미 목록을 QA 에 적습니다.
+- 부하에서 흔들린 적이 있는 기존 검사: auxiliary_window_tests 의 보조 창 theme preview 검사가 필터 실행에서 10초 시간 초과로 실패하고 단독 재실행에서는 통과한 기록이 있습니다(fix-desktop-16 cursors-keys QA 11절). 이 lane 의 실행에서 같은 실패가 나오면 고치지 말고, 단독 재실행 결과와 이 lane 의 변경이 원인이 아닌 근거를 unresolved 에 적습니다.
 
 
 # 절대 규칙
@@ -154,7 +155,7 @@ QA 묶음키는 "registry-view" 입니다.
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 (브랜치 lane/fix-desktop-19) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-19 만 씁니다.
-- 다른 lane(fix-desktop-17, fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -207,7 +208,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 # 이 lane(fix-desktop-19)의 범위
 사용자가 2026-12-16 에 고른 단축키 11개를 새 명령과 함께 더합니다. 근거와 메인 채택 결정은 docs/acknowledge/2026-12-16-native-shortcut-new-commands.md 에 있고 이 문서가 정본입니다. 먼저 끝까지 읽습니다. 표의 '동작'과 '이유' 칸은 메인 채택 결정이므로 다시 판단하지 않고 그대로 구현합니다. 표의 명령 id 는 제안이고, 명령 등록부의 기존 관례와 어긋나면 관례에 맞춰 확정한 뒤 QA 에 적습니다.
 
-출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)가 있으면 함께 읽습니다(보조 창 포커스 열을 전수 검사에 더한 lane 입니다).
+출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)도 함께 읽습니다. 그 lane 이 단축키 전수 검사에 보조 창 편집기 포커스 열(43행)을 더했으므로 이 lane 이 더하는 행은 그 열에도 들어가야 합니다. 그 QA 9절의 테스트 부채 둘은 이 lane 에서도 그대로입니다: 보조 창에서 편집기 밖에 초점이 있을 때의 열은 하네스가 보조 창 초점을 비울 수 없어 없고, 기존 보조 창 검사 도우미 main_unfocused_step 은 메인 창 입력의 viewports 를 비워 둡니다(이 도우미로 보조 창 chord 를 단언하면 실제 앱과 다르게 실패할 수 있으므로, fix-desktop-16 이 전수 검사에서 쓴 방식을 따릅니다).
 
 검토 finding 전문 파일이 없으므로 묶음 지시에 단서를 적었습니다. 공통 배경의 검사 원칙과 규칙은 그대로 적용합니다. 대상은 기능표의 기존 행이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 결정 문서와 위 QA 를 읽습니다. 원격 사양·원격 진입 경로는 해당 없습니다(원격은 삭제됨). GUI 는 실행하지 않습니다.
 
@@ -234,8 +235,9 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 9. 기존 검사가 '이 키는 아무 일도 하지 않는다'를 고정하고 있으면(예: 실제_app_편집기_본문의_cmd_n은_원본처럼_새_untitled_탭을_만들지_않는다) 새 결정에 맞게 고치고, 고친 검사와 이유를 QA 의 '기존 검사를 바꾼 이유'에 적습니다.
 
 ## 경계
-- 같은 시간에 fix-desktop-17 lane 이 버튼 훑기·가운데 안내 화면·기본 스크롤 막대를 고칩니다(command-palette-tests.rs, settings-*.rs, toast.rs, close-dialog.rs, delete-dialog.rs, git-scm.rs, 앱 domains/shell.rs·domains/editor.rs 의 버튼·안내 화면 부분). 이 lane 은 버튼 정렬·안내 화면·스크롤 막대를 건드리지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 하며 새 단언은 새 검사 파일에 둡니다.
-- fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다.
+- fix-desktop-16·17·18 은 이미 병합돼 이 lane 의 기준에 들어 있습니다. 16 은 우클릭 메뉴를 공용 ui_menu 경로로 모으고 분할선의 색·초점 규칙을 바꿨으며 단축키 전수 검사를 넓혔습니다. 17 은 problems.rs 의 머리 줄, file-loading.rs 의 누락 초안 띠, 설정 화면 여러 곳, breadcrumbs 의 스크롤 막대를 고쳤습니다. 이 lane 은 그 동작과 검사를 바꾸지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 합니다.
+- 같은 시간에 fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent·git_graph·git_changes·inlay_hints 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다. 그 파일들의 검사 도우미를 새로 가져다 쓸 때는 서명이 바뀔 수 있으므로 가져오는 도우미 목록을 QA 에 적습니다.
+- 부하에서 흔들린 적이 있는 기존 검사: auxiliary_window_tests 의 보조 창 theme preview 검사가 필터 실행에서 10초 시간 초과로 실패하고 단독 재실행에서는 통과한 기록이 있습니다(fix-desktop-16 cursors-keys QA 11절). 이 lane 의 실행에서 같은 실패가 나오면 고치지 말고, 단독 재실행 결과와 이 lane 의 변경이 원인이 아닌 근거를 unresolved 에 적습니다.
 
 
 # 절대 규칙
@@ -288,7 +290,7 @@ QA 묶음키는 "files" 입니다.
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 (브랜치 lane/fix-desktop-19) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-19 만 씁니다.
-- 다른 lane(fix-desktop-17, fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -341,7 +343,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 # 이 lane(fix-desktop-19)의 범위
 사용자가 2026-12-16 에 고른 단축키 11개를 새 명령과 함께 더합니다. 근거와 메인 채택 결정은 docs/acknowledge/2026-12-16-native-shortcut-new-commands.md 에 있고 이 문서가 정본입니다. 먼저 끝까지 읽습니다. 표의 '동작'과 '이유' 칸은 메인 채택 결정이므로 다시 판단하지 않고 그대로 구현합니다. 표의 명령 id 는 제안이고, 명령 등록부의 기존 관례와 어긋나면 관례에 맞춰 확정한 뒤 QA 에 적습니다.
 
-출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)가 있으면 함께 읽습니다(보조 창 포커스 열을 전수 검사에 더한 lane 입니다).
+출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)도 함께 읽습니다. 그 lane 이 단축키 전수 검사에 보조 창 편집기 포커스 열(43행)을 더했으므로 이 lane 이 더하는 행은 그 열에도 들어가야 합니다. 그 QA 9절의 테스트 부채 둘은 이 lane 에서도 그대로입니다: 보조 창에서 편집기 밖에 초점이 있을 때의 열은 하네스가 보조 창 초점을 비울 수 없어 없고, 기존 보조 창 검사 도우미 main_unfocused_step 은 메인 창 입력의 viewports 를 비워 둡니다(이 도우미로 보조 창 chord 를 단언하면 실제 앱과 다르게 실패할 수 있으므로, fix-desktop-16 이 전수 검사에서 쓴 방식을 따릅니다).
 
 검토 finding 전문 파일이 없으므로 묶음 지시에 단서를 적었습니다. 공통 배경의 검사 원칙과 규칙은 그대로 적용합니다. 대상은 기능표의 기존 행이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 결정 문서와 위 QA 를 읽습니다. 원격 사양·원격 진입 경로는 해당 없습니다(원격은 삭제됨). GUI 는 실행하지 않습니다.
 
@@ -368,8 +370,9 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 9. 기존 검사가 '이 키는 아무 일도 하지 않는다'를 고정하고 있으면(예: 실제_app_편집기_본문의_cmd_n은_원본처럼_새_untitled_탭을_만들지_않는다) 새 결정에 맞게 고치고, 고친 검사와 이유를 QA 의 '기존 검사를 바꾼 이유'에 적습니다.
 
 ## 경계
-- 같은 시간에 fix-desktop-17 lane 이 버튼 훑기·가운데 안내 화면·기본 스크롤 막대를 고칩니다(command-palette-tests.rs, settings-*.rs, toast.rs, close-dialog.rs, delete-dialog.rs, git-scm.rs, 앱 domains/shell.rs·domains/editor.rs 의 버튼·안내 화면 부분). 이 lane 은 버튼 정렬·안내 화면·스크롤 막대를 건드리지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 하며 새 단언은 새 검사 파일에 둡니다.
-- fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다.
+- fix-desktop-16·17·18 은 이미 병합돼 이 lane 의 기준에 들어 있습니다. 16 은 우클릭 메뉴를 공용 ui_menu 경로로 모으고 분할선의 색·초점 규칙을 바꿨으며 단축키 전수 검사를 넓혔습니다. 17 은 problems.rs 의 머리 줄, file-loading.rs 의 누락 초안 띠, 설정 화면 여러 곳, breadcrumbs 의 스크롤 막대를 고쳤습니다. 이 lane 은 그 동작과 검사를 바꾸지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 합니다.
+- 같은 시간에 fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent·git_graph·git_changes·inlay_hints 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다. 그 파일들의 검사 도우미를 새로 가져다 쓸 때는 서명이 바뀔 수 있으므로 가져오는 도우미 목록을 QA 에 적습니다.
+- 부하에서 흔들린 적이 있는 기존 검사: auxiliary_window_tests 의 보조 창 theme preview 검사가 필터 실행에서 10초 시간 초과로 실패하고 단독 재실행에서는 통과한 기록이 있습니다(fix-desktop-16 cursors-keys QA 11절). 이 lane 의 실행에서 같은 실패가 나오면 고치지 말고, 단독 재실행 결과와 이 lane 의 변경이 원인이 아닌 근거를 unresolved 에 적습니다.
 
 
 # 절대 규칙
@@ -423,7 +426,7 @@ QA 묶음키는 "windows-tabs" 입니다.
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 (브랜치 lane/fix-desktop-19) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-19 만 씁니다.
-- 다른 lane(fix-desktop-17, fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -476,7 +479,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 # 이 lane(fix-desktop-19)의 범위
 사용자가 2026-12-16 에 고른 단축키 11개를 새 명령과 함께 더합니다. 근거와 메인 채택 결정은 docs/acknowledge/2026-12-16-native-shortcut-new-commands.md 에 있고 이 문서가 정본입니다. 먼저 끝까지 읽습니다. 표의 '동작'과 '이유' 칸은 메인 채택 결정이므로 다시 판단하지 않고 그대로 구현합니다. 표의 명령 id 는 제안이고, 명령 등록부의 기존 관례와 어긋나면 관례에 맞춰 확정한 뒤 QA 에 적습니다.
 
-출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)가 있으면 함께 읽습니다(보조 창 포커스 열을 전수 검사에 더한 lane 입니다).
+출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)도 함께 읽습니다. 그 lane 이 단축키 전수 검사에 보조 창 편집기 포커스 열(43행)을 더했으므로 이 lane 이 더하는 행은 그 열에도 들어가야 합니다. 그 QA 9절의 테스트 부채 둘은 이 lane 에서도 그대로입니다: 보조 창에서 편집기 밖에 초점이 있을 때의 열은 하네스가 보조 창 초점을 비울 수 없어 없고, 기존 보조 창 검사 도우미 main_unfocused_step 은 메인 창 입력의 viewports 를 비워 둡니다(이 도우미로 보조 창 chord 를 단언하면 실제 앱과 다르게 실패할 수 있으므로, fix-desktop-16 이 전수 검사에서 쓴 방식을 따릅니다).
 
 검토 finding 전문 파일이 없으므로 묶음 지시에 단서를 적었습니다. 공통 배경의 검사 원칙과 규칙은 그대로 적용합니다. 대상은 기능표의 기존 행이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 결정 문서와 위 QA 를 읽습니다. 원격 사양·원격 진입 경로는 해당 없습니다(원격은 삭제됨). GUI 는 실행하지 않습니다.
 
@@ -503,8 +506,9 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 9. 기존 검사가 '이 키는 아무 일도 하지 않는다'를 고정하고 있으면(예: 실제_app_편집기_본문의_cmd_n은_원본처럼_새_untitled_탭을_만들지_않는다) 새 결정에 맞게 고치고, 고친 검사와 이유를 QA 의 '기존 검사를 바꾼 이유'에 적습니다.
 
 ## 경계
-- 같은 시간에 fix-desktop-17 lane 이 버튼 훑기·가운데 안내 화면·기본 스크롤 막대를 고칩니다(command-palette-tests.rs, settings-*.rs, toast.rs, close-dialog.rs, delete-dialog.rs, git-scm.rs, 앱 domains/shell.rs·domains/editor.rs 의 버튼·안내 화면 부분). 이 lane 은 버튼 정렬·안내 화면·스크롤 막대를 건드리지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 하며 새 단언은 새 검사 파일에 둡니다.
-- fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다.
+- fix-desktop-16·17·18 은 이미 병합돼 이 lane 의 기준에 들어 있습니다. 16 은 우클릭 메뉴를 공용 ui_menu 경로로 모으고 분할선의 색·초점 규칙을 바꿨으며 단축키 전수 검사를 넓혔습니다. 17 은 problems.rs 의 머리 줄, file-loading.rs 의 누락 초안 띠, 설정 화면 여러 곳, breadcrumbs 의 스크롤 막대를 고쳤습니다. 이 lane 은 그 동작과 검사를 바꾸지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 합니다.
+- 같은 시간에 fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent·git_graph·git_changes·inlay_hints 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다. 그 파일들의 검사 도우미를 새로 가져다 쓸 때는 서명이 바뀔 수 있으므로 가져오는 도우미 목록을 QA 에 적습니다.
+- 부하에서 흔들린 적이 있는 기존 검사: auxiliary_window_tests 의 보조 창 theme preview 검사가 필터 실행에서 10초 시간 초과로 실패하고 단독 재실행에서는 통과한 기록이 있습니다(fix-desktop-16 cursors-keys QA 11절). 이 lane 의 실행에서 같은 실패가 나오면 고치지 말고, 단독 재실행 결과와 이 lane 의 변경이 원인이 아닌 근거를 unresolved 에 적습니다.
 
 
 # 절대 규칙
@@ -563,7 +567,7 @@ QA 묶음키는 "navigation" 입니다.
 
 ````text
 당신은 TAIDE Rust-native 전환 "fix-desktop-19" lane 의 읽기 전용 리뷰어입니다. 한국어. 파일 수정·git 상태 변경·cargo 실행 금지(Read·Grep·Glob 과 git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 diff/show/log/status 한 줄 명령만).
-대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 의 기준 커밋 a3b0430c 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 diff a3b0430c --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/10-remaining-shell.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/11-remaining-editor-preview.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/16-remaining-commands-ui.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/03-architecture.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/30-pending-permissions.md.
+대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 의 기준 커밋 a9e6a314 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 diff a9e6a314 --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/10-remaining-shell.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/11-remaining-editor-preview.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/16-remaining-commands-ui.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/03-architecture.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/30-pending-permissions.md.
 lane 지시(메인 채택 결정 포함): # 저가 모델 구간 수정 lane 의 공통 배경 (2026-12-13, 아래 경로는 이 lane worktree 기준 상대 경로)
 
 2026-12-04 이후 저가 모델이 구현한 구간(62694902..3b5fdeef)을 2026-12-13 에 독립 검토했고, finding 192건 중 confirmed 180건과 uncertain 7건이 나왔습니다. 이 lane 은 그 결함을 고칩니다. 새 기능을 만들지 않습니다.
@@ -608,7 +612,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 # 이 lane(fix-desktop-19)의 범위
 사용자가 2026-12-16 에 고른 단축키 11개를 새 명령과 함께 더합니다. 근거와 메인 채택 결정은 docs/acknowledge/2026-12-16-native-shortcut-new-commands.md 에 있고 이 문서가 정본입니다. 먼저 끝까지 읽습니다. 표의 '동작'과 '이유' 칸은 메인 채택 결정이므로 다시 판단하지 않고 그대로 구현합니다. 표의 명령 id 는 제안이고, 명령 등록부의 기존 관례와 어긋나면 관례에 맞춰 확정한 뒤 QA 에 적습니다.
 
-출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)가 있으면 함께 읽습니다(보조 창 포커스 열을 전수 검사에 더한 lane 입니다).
+출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)도 함께 읽습니다. 그 lane 이 단축키 전수 검사에 보조 창 편집기 포커스 열(43행)을 더했으므로 이 lane 이 더하는 행은 그 열에도 들어가야 합니다. 그 QA 9절의 테스트 부채 둘은 이 lane 에서도 그대로입니다: 보조 창에서 편집기 밖에 초점이 있을 때의 열은 하네스가 보조 창 초점을 비울 수 없어 없고, 기존 보조 창 검사 도우미 main_unfocused_step 은 메인 창 입력의 viewports 를 비워 둡니다(이 도우미로 보조 창 chord 를 단언하면 실제 앱과 다르게 실패할 수 있으므로, fix-desktop-16 이 전수 검사에서 쓴 방식을 따릅니다).
 
 검토 finding 전문 파일이 없으므로 묶음 지시에 단서를 적었습니다. 공통 배경의 검사 원칙과 규칙은 그대로 적용합니다. 대상은 기능표의 기존 행이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 결정 문서와 위 QA 를 읽습니다. 원격 사양·원격 진입 경로는 해당 없습니다(원격은 삭제됨). GUI 는 실행하지 않습니다.
 
@@ -635,8 +639,9 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 9. 기존 검사가 '이 키는 아무 일도 하지 않는다'를 고정하고 있으면(예: 실제_app_편집기_본문의_cmd_n은_원본처럼_새_untitled_탭을_만들지_않는다) 새 결정에 맞게 고치고, 고친 검사와 이유를 QA 의 '기존 검사를 바꾼 이유'에 적습니다.
 
 ## 경계
-- 같은 시간에 fix-desktop-17 lane 이 버튼 훑기·가운데 안내 화면·기본 스크롤 막대를 고칩니다(command-palette-tests.rs, settings-*.rs, toast.rs, close-dialog.rs, delete-dialog.rs, git-scm.rs, 앱 domains/shell.rs·domains/editor.rs 의 버튼·안내 화면 부분). 이 lane 은 버튼 정렬·안내 화면·스크롤 막대를 건드리지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 하며 새 단언은 새 검사 파일에 둡니다.
-- fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다.
+- fix-desktop-16·17·18 은 이미 병합돼 이 lane 의 기준에 들어 있습니다. 16 은 우클릭 메뉴를 공용 ui_menu 경로로 모으고 분할선의 색·초점 규칙을 바꿨으며 단축키 전수 검사를 넓혔습니다. 17 은 problems.rs 의 머리 줄, file-loading.rs 의 누락 초안 띠, 설정 화면 여러 곳, breadcrumbs 의 스크롤 막대를 고쳤습니다. 이 lane 은 그 동작과 검사를 바꾸지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 합니다.
+- 같은 시간에 fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent·git_graph·git_changes·inlay_hints 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다. 그 파일들의 검사 도우미를 새로 가져다 쓸 때는 서명이 바뀔 수 있으므로 가져오는 도우미 목록을 QA 에 적습니다.
+- 부하에서 흔들린 적이 있는 기존 검사: auxiliary_window_tests 의 보조 창 theme preview 검사가 필터 실행에서 10초 시간 초과로 실패하고 단독 재실행에서는 통과한 기록이 있습니다(fix-desktop-16 cursors-keys QA 11절). 이 lane 의 실행에서 같은 실패가 나오면 고치지 말고, 단독 재실행 결과와 이 lane 의 변경이 원인이 아닌 근거를 unresolved 에 적습니다.
 작업자 요약: [{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]},{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]},{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]},{"bundle":"<이 묶음의 이름>","idStatus":[{"id":"<ID>","status":"<판정>","remaining":"<남은 것>"}],"unresolved":["<구현 단계가 돌려준 미해결 항목>"]}]
 확인: (1) 원본 TS 동작과 화면·상태·상호작용 일치(빠진 분기: 오류·빈 상태·비활성·취소·수명), 새로 만든 동작, (2) 실제 앱 경로 도달(unwired 아님), (3) 정확성 버그(상태 수명·동시성·오래된 응답·패닉·성능 급락), (4) 테스트가 실제로 동작을 단언하는지, Cargo.toml·Cargo.lock 변경, 결정 문서(docs/acknowledge/2026-12-16-native-shortcut-new-commands.md)의 표에 없는 새 명령·새 키·새 화면, 기존 원본 키맵 41개와 fix-desktop-15 가 더한 2개의 키·포커스 규칙이 바뀐 곳, 새 키가 편집기·터미널·탐색기의 기존 키를 가리는 곳, 모두 저장·다른 이름으로 저장이 사용자 내용을 잃거나 프로젝트 밖 경로에 검증 없이 쓰는 경로, 위치 이력이 닫힌 프로젝트·없어진 파일을 가리켜 panic 하거나 오류 toast 를 반복하는 경로, 주석·매직넘버·#[allow]·하드코딩 문자열, (5) 대응표 complete 근거 충분성, (6) 공용 파일 영역 블록 규칙 위반(다른 lane 과 병합 충돌을 키우는 변경), (7) 허락 항목 침범(실제 휴지통·OS·사용자 데이터·네트워크). blocking 은 실제 결함만(재현 시나리오 포함).
 ````
@@ -649,7 +654,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 # 작업 위치 (가장 중요)
 - 이 lane 의 저장소는 git worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19 (브랜치 lane/fix-desktop-19) 입니다. 모든 읽기·수정·빌드는 이 경로 아래에서만 합니다. /Users/hyunseokbyun/development/TAIDE 은 메인 작업 트리이므로 절대 수정하지 않습니다(예외: /Users/hyunseokbyun/development/TAIDE/node_modules 는 원본 Monaco·라이브러리 소스 읽기 전용으로 허용, worktree 에는 node_modules 가 없습니다).
 - cargo target 은 이 lane 전용 /Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-19 만 씁니다.
-- 다른 lane(fix-desktop-17, fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
+- 다른 lane(fix-desktop-11)이 동시에 다른 worktree 에서 작업합니다. 공용 파일은 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/research/2026-10-28-native-lane-seams.md 의 공용 파일 규칙대로 자기 영역 블록 끝에 추가만 합니다.
 
 # 기준 문서 (이 순서로, 필요한 절만)
 1. /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/handoff/native-completion/00-README.md 1절(최신 사실, 다른 문서보다 우선). 단 그 뒤에도 진행이 있었으므로 행의 현재 상태는 항상 기능표 /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-19/docs/quality-assurance/2026-10-09-native-function-matrix.md 의 해당 행과 실제 코드로 확인합니다.
@@ -702,7 +707,7 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 # 이 lane(fix-desktop-19)의 범위
 사용자가 2026-12-16 에 고른 단축키 11개를 새 명령과 함께 더합니다. 근거와 메인 채택 결정은 docs/acknowledge/2026-12-16-native-shortcut-new-commands.md 에 있고 이 문서가 정본입니다. 먼저 끝까지 읽습니다. 표의 '동작'과 '이유' 칸은 메인 채택 결정이므로 다시 판단하지 않고 그대로 구현합니다. 표의 명령 id 는 제안이고, 명령 등록부의 기존 관례와 어긋나면 관례에 맞춰 확정한 뒤 QA 에 적습니다.
 
-출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)가 있으면 함께 읽습니다(보조 창 포커스 열을 전수 검사에 더한 lane 입니다).
+출발점은 fix-desktop-15 의 QA 두 개입니다: docs/quality-assurance/2026-12-15-native-lane-fix-desktop-15-additions.md(2절 원본 근거, 3절 ⌘O·⌘, 를 더한 방법, 4절 후보 판정 조건, 5절 원본과 다르게 둔 점)와 2026-12-15-native-lane-fix-desktop-15-audit.md(단축키 전수 검사의 구조, 8절). fix-desktop-16 의 cursors-keys QA(docs/quality-assurance/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md)도 함께 읽습니다. 그 lane 이 단축키 전수 검사에 보조 창 편집기 포커스 열(43행)을 더했으므로 이 lane 이 더하는 행은 그 열에도 들어가야 합니다. 그 QA 9절의 테스트 부채 둘은 이 lane 에서도 그대로입니다: 보조 창에서 편집기 밖에 초점이 있을 때의 열은 하네스가 보조 창 초점을 비울 수 없어 없고, 기존 보조 창 검사 도우미 main_unfocused_step 은 메인 창 입력의 viewports 를 비워 둡니다(이 도우미로 보조 창 chord 를 단언하면 실제 앱과 다르게 실패할 수 있으므로, fix-desktop-16 이 전수 검사에서 쓴 방식을 따릅니다).
 
 검토 finding 전문 파일이 없으므로 묶음 지시에 단서를 적었습니다. 공통 배경의 검사 원칙과 규칙은 그대로 적용합니다. 대상은 기능표의 기존 행이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 결정 문서와 위 QA 를 읽습니다. 원격 사양·원격 진입 경로는 해당 없습니다(원격은 삭제됨). GUI 는 실행하지 않습니다.
 
@@ -729,8 +734,9 @@ idStatus 의 id 는 finding id(예: base-protocol-1)를 그대로 쓰고, status
 9. 기존 검사가 '이 키는 아무 일도 하지 않는다'를 고정하고 있으면(예: 실제_app_편집기_본문의_cmd_n은_원본처럼_새_untitled_탭을_만들지_않는다) 새 결정에 맞게 고치고, 고친 검사와 이유를 QA 의 '기존 검사를 바꾼 이유'에 적습니다.
 
 ## 경계
-- 같은 시간에 fix-desktop-17 lane 이 버튼 훑기·가운데 안내 화면·기본 스크롤 막대를 고칩니다(command-palette-tests.rs, settings-*.rs, toast.rs, close-dialog.rs, delete-dialog.rs, git-scm.rs, 앱 domains/shell.rs·domains/editor.rs 의 버튼·안내 화면 부분). 이 lane 은 버튼 정렬·안내 화면·스크롤 막대를 건드리지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 하며 새 단언은 새 검사 파일에 둡니다.
-- fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다.
+- fix-desktop-16·17·18 은 이미 병합돼 이 lane 의 기준에 들어 있습니다. 16 은 우클릭 메뉴를 공용 ui_menu 경로로 모으고 분할선의 색·초점 규칙을 바꿨으며 단축키 전수 검사를 넓혔습니다. 17 은 problems.rs 의 머리 줄, file-loading.rs 의 누락 초안 띠, 설정 화면 여러 곳, breadcrumbs 의 스크롤 막대를 고쳤습니다. 이 lane 은 그 동작과 검사를 바꾸지 않고, 그 파일들에는 명령 실행에 필요한 최소 변경만 합니다.
+- 같은 시간에 fix-desktop-11 lane 이 앱의 흔들리는 실제 App 검사를 고칩니다(application-typescript-tests.rs, application-colors-tests.rs, application-git-diff-tests.rs, application-minimap-tests.rs, application-settings-editor-display-tests.rs, application-unicode-links-tests.rs, editor-typescript*.rs 와 startup·settings_plugins·json·terminal_agent·git_graph·git_changes·inlay_hints 검사 파일). 이 lane 은 그 파일들을 고치지 않고 새 단언은 새 검사 파일에 둡니다. 줄 바꿈 설정의 기존 검사가 application-settings-editor-display-tests.rs 에 있더라도 그 파일은 읽기만 합니다. 그 파일들의 검사 도우미를 새로 가져다 쓸 때는 서명이 바뀔 수 있으므로 가져오는 도우미 목록을 QA 에 적습니다.
+- 부하에서 흔들린 적이 있는 기존 검사: auxiliary_window_tests 의 보조 창 theme preview 검사가 필터 실행에서 10초 시간 초과로 실패하고 단독 재실행에서는 통과한 기록이 있습니다(fix-desktop-16 cursors-keys QA 11절). 이 lane 의 실행에서 같은 실패가 나오면 고치지 말고, 단독 재실행 결과와 이 lane 의 변경이 원인이 아닌 근거를 unresolved 에 적습니다.
 
 
 # 절대 규칙
