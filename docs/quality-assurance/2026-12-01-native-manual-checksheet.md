@@ -426,6 +426,7 @@ fallback 화면의 구성은 영역 이름, "문제가 발생했습니다."(`err
 - [ ] R-3 `./start.sh --fallback sidebarPanel --log R /private/tmp/taide-checksheet/project` → 실행 직후 탐색기 자리에 "사이드바 패널" fallback, 편집기와 상태 표시줄은 그대로임. "다시 시도"로 탐색기가 돌아옴.
 - [ ] R-4 `./start.sh --fallback statusBar --log R /private/tmp/taide-checksheet/project` → 실행 직후 상태 표시줄 자리에 "상태 표시줄" fallback, 나머지 화면은 그대로임.
 - [ ] R-5 `./start.sh --fallback app --log R /private/tmp/taide-checksheet/project` → ⌘⇧P로 명령 팔레트를 처음 열 때 창 전체가 "애플리케이션" fallback으로 바뀌고 팔레트가 보이지 않음. fallback 동안 ⌘⇧P 같은 창 단축키와 파일 끌어 놓기가 동작하지 않음. "다시 시도"로 창이 돌아옴. toast가 떠 있는 상태에서 팔레트를 열었다면 toast도 함께 숨음.
+- [ ] R-6 (2026-12-16 `fix-desktop-18` 추가) R-3 이나 R-5 의 fallback 화면에서 stack 상자를 봄 → 각 줄이 상자 왼쪽 끝에서 `panicked at …`·frame 번호부터 보임(고치기 전에는 글이 가로 가운데로 놓여 줄 머리가 잘림). 상자는 영역 폭(stack 이 더 좁으면 그 폭)과 최대 128px 높이로 영역 가로 가운데에 놓임. 트랙패드·휠과 막대 끌기로 가장 긴 줄의 끝과 마지막 frame 까지 스크롤됨. 근거: `docs/quality-assurance/2026-12-16-native-lane-fix-desktop-18-fallback-stack.md` 8절.
 - 아직 경계 밖인 것(shell-12·commands-ui-82가 partial인 이유): Diff·ClaudeDiff 탭 내용과 파일 이력의 diff 본문, 텍스트 편집기의 peek·popup(완성·hover·이름 바꾸기 등), 텍스트 편집기 주변 chrome(브레드크럼·배너·찾기 위젯 등). 이 부분의 그리기 오류는 지금도 앱 종료 뒤 복구입니다.
 - `--fallback`으로 실행한 뒤에는 실행 파일이 검사 기능이 든 빌드로 바뀌어 있습니다. 옵션 없이 `./start.sh`를 실행하면 일반 개발 빌드로 다시 빌드됩니다.
 

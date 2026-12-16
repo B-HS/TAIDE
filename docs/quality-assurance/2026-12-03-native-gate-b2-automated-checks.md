@@ -186,5 +186,6 @@ clippy-native lane 병합(`b22c58fc`) 뒤 메인 게이트를 실행했습니다
 | `gate-1215c` | `78796e6f` | 21 | 1677 | 18 | 1151 | 492 | 187 | 172 | 10 | 512 | 단계 없음 | `fix-desktop-14`·`13`·`15` 병합 뒤(분할선 커서와 slot 헤더 끌기, 버튼 정렬과 가운데 안내 화면, 단축키). 빌드 캐시를 비운 직후의 전체 빌드. 실패 0, clippy 7·fmt 5 |
 | `gate-1215d` | `864ef33b` | 21 | 1680 | 18 | 1176 | 492 | 187 | 172 | 10 | 512 | 단계 없음 | `fix-desktop-12` 병합 뒤(우클릭 메뉴, 메뉴 아이콘 제거, 기본 스크롤 막대, 겹침 위젯 커서). 실패 0, clippy 7·fmt 5 |
 | `gate-1216a` | `f24db059` | 21 | 1687 | 18 | 1182 | 492 | 187 | 172 | 10 | 515 | 단계 없음 | `ai-providers` 병합 뒤(AI provider Anthropic·Gemini). 같은 커밋에서 루트 workspace 검사(공용 crate 865 통과, Tauri 컴파일, clippy, fmt)와 TS 검사 통과. 실패 0, clippy 7·fmt 5 |
+| `gate-1216b` | `51d3e685` | 21 | 1687 | 18 | 1187 | 492 | 187 | 172 | 10 | 515 | 단계 없음 | `fix-desktop-18` 병합 뒤(오류 화면 stack 상자의 왼쪽 정렬과 크기, 버튼 훑기 측정을 보이는 부분 기준으로). 같은 커밋에서 CI 빌드 설정(`CARGO_PROFILE_DEV_DEBUG=0`)의 UI `--test workbench` 100 통과, TS typecheck·lint·format:check 통과. 실패 0, clippy 7·fmt 5 |
 
 `gate-1214a`의 앱 통과 수 감소는 원격 서버 검사 83개 삭제 때문이고 그 뒤 새 검사 15개가 더해졌습니다. UI 는 원격 전용 검사 10개가 빠지고 새 검사 9개가 들어왔습니다. 같은 커밋에서 TS `typecheck`·`lint`(오류 0)·`format:check` 통과, `bun run test` 2980 통과입니다. CI `native` job 의 결과는 `docs/PROCESS.md`에 적습니다(2026-12-13 의 세 번은 앱 검사 흔들림으로 실패, 원인 일곱 가지 가운데 여섯을 2026-12-14 `fix-desktop-flaky` lane 이 고침).

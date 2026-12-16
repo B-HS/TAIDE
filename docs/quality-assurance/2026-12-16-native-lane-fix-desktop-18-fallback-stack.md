@@ -184,3 +184,20 @@ UI crate 전체(두 설정)와 앱의 `button_audit` 사용 검사 전부(`appli
 - 충돌 위치: (a) 기능표 commands-ui-82 행의 셀 끝에 이 lane 의 "갱신(2026-12-16, fix-desktop-18 fallback-stack)" 문장을 붙였습니다. fix-desktop-17 이 같은 행을 고치면 같은 줄이 충돌하므로 두 문장을 모두 남깁니다. (b) 16 문서 commands-ui-82 절의 마지막 갱신 줄 뒤와 20 문서 31-B2 의 마지막 갱신 문단 뒤에 한 줄·한 문단씩 붙였습니다. 같은 자리에 다른 lane 의 줄이 오면 둘 다 남깁니다. (c) `error-boundary.rs` `fallback`에서 이 lane 은 stack galley 와 상자 크기 묶음, `stack_height = size.y + GAP`, stack 그리기 블록(`allocate_ui_with_layout` + `min_scrolled_*`)을 바꿨습니다. fix-desktop-17 이 같은 함수의 label·description 줄바꿈과 `content` 높이 식을 바꾸면 이웃 hunk 가 충돌하므로, 높이 식에는 이 lane 의 `stack_height`를 넣고 label·description 쪽은 fix-desktop-17 것을 씁니다.
 - `button_audit` 측정 변경: `content_block`은 이제 보이는 부분(rect ∩ clip)과 egui 기본 막대 노드를 잽니다. fix-desktop-17 의 `button_audit` 훑기 검사가 옛 측정(잘리지 않은 rect)에서 만들어졌다면, 병합 뒤 그 검사를 다시 실행하고 clip 밖으로 넘친 글을 `content_block`으로 잡으려던 단언이 있으면 그 화면 전용 단언으로 옮겨야 합니다(7절).
 - 9절 부채를 닫는 방법: 별도 worktree 에서 27328e5e 의 `native/taide-native-ui/src/error-boundary.rs`·`button-audit.rs`와 이 lane 의 검사 파일 2개로 `cargo test … --lib -- error_boundary button_audit`를 실행합니다. 코드 읽기로 예상한 첫 실패 지점: `스크롤_영역이_…`는 "the visible text ends one bar short" 단언(옛 `collect`가 잘리지 않은 rect 를 돌려줌), (가)는 "the box is the size of its text"(옛 상자의 64px 최소 높이), (나)는 "the first glyph starts at the box's left edge"(CI 가 잰 옛 글 왼쪽 −758.8 과 같은 원인), (다)는 "the text starts at the box's top left"(옛 상자는 왼쪽, 글은 가운데), stack 크기 검사는 좁은 stack 경우의 `empty_state_findings`(옛 상자가 영역 왼쪽에 놓임). 다섯 검사 모두 실행 기록이 아니라 예상입니다.
+
+## 11. 메인 확인 (2026-12-16 19:45, 병합 뒤)
+
+9절의 부채(새 lib 검사 5건을 옛 제품 코드로 실행한 실패 기록이 없음)를 10.4절의 방법으로 닫았습니다.
+
+- 방법: 병합 커밋 `51d3e685` 로 임시 worktree 를 만들고 `native/taide-native-ui/src/error-boundary.rs` 와 `button-audit.rs` 두 파일만 `27328e5e` 의 내용으로 바꾼 뒤(검사 파일은 이 lane 의 것 그대로) `cargo test --quiet --manifest-path <임시 worktree>/native/taide-native-ui/Cargo.toml --features native-host,inspection --locked --offline --target-dir <lane target> --lib --no-fail-fast -- error_boundary button_audit` 를 실행했습니다. 임시 worktree 는 실행 뒤 지웠습니다.
+- 결과: 종료 코드 101, 7 통과·5 실패. 실패한 다섯이 새 검사 다섯과 같습니다(로그 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/fix-desktop-18-before.log`).
+
+| 검사 | 옛 코드에서의 실패 메시지 |
+| --- | --- |
+| `개발_빌드의_stack이_좁고_낮으면_…` (가) | `error-boundary-tests.rs:227` `the box is the size of its text and starts where it does`: 글 `[[100.7 146.0] - [299.3 174.0]]`, 상자 `[[0.0 146.0] - [400.0 210.0]]`(상자가 영역 폭이고 64px 높이) |
+| `개발_빌드의_stack이_영역보다_넓으면_…` (나) | `error-boundary-tests.rs:262` `the first glyph starts at the box's left edge`: 글 `[[-161.2 139.0] - [561.2 181.0]]`(왼쪽이 음수 x) |
+| `개발_빌드의_stack이_128px보다_높으면_…` (다) | `error-boundary-tests.rs:304` `max-h-32 box of the text's width and its bar`: 글 `[[140.8 96.0] - [249.2 376.0]]`, 상자 `[[0.0 96.0] - [390.0 224.0]]`. 10.4절이 예상한 단언(`the text starts at the box's top left`)보다 앞의 단언에서 먼저 실패했습니다 |
+| `개발_빌드의_stack_줄_수와_줄_길이가_달라도_…` | `error-boundary-tests.rs:348` `content [[-95.0 101.0] - [495.0 209.0]] is [0.0 5.0] off the center of [[0.0 0.0] - [400.0 300.0]]` |
+| `스크롤_영역이_자른_글은_…` | `button-audit-tests.rs:204` `the visible text ends one bar short of the box's right and bottom edges`: 잰 값 `[[100.0 40.0] - [654.1 340.0]]`(잘리지 않은 전체 rect), 기대 `[[100.0 40.0] - [300.0 160.0]]` |
+
+같은 검사들은 최종 코드에서 통과합니다(10.3절). 이로써 새 검사 다섯 모두 "고치기 전 실패 → 고친 뒤 통과"가 실행으로 확인됐습니다.
