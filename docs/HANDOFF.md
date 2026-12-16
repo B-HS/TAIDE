@@ -66,7 +66,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 항목 | 내용 |
 | --- | --- |
 | CI 확인(31-B2) | `native` 가 재시도 없이 연속 통과하는지. 2026-12-16 밤의 표본: `f56d440c`·`69ab2c55`·`e86dbb55` 통과(구조 변경 전), `b65fcef1` 실패(내장 TS 2건), `7dd9e2e0` 실패(peek 닫힘 단언, 폴더 터미널 대기), `6da9f0f3` 실패(같은 터미널 검사의 `phase=file terminal`), `f3d6ee89` 통과(새 구조, `fix-desktop-11` 병합 코드). 31-B2 는 partial. `fix-desktop-21` 병합 뒤의 push 부터 연속 2회 통과하면 complete 로 올립니다 |
-| `fix-desktop-19` 병합분의 CI | 이 스냅샷의 마지막 push 가 `fix-desktop-19` 코드의 첫 CI 표본입니다. 결과는 `docs/PROCESS.md` 의 마지막 줄에 적었거나, 적혀 있지 않으면 새 세션에서 확인합니다 |
+| `fix-desktop-19` 병합분의 CI | run 49898831176(`683a4456`): `native` 네 묶음과 `rust` 는 success(앱 검사 전부 통과, `app` 묶음 16분 7초). `frontend` 는 TS 단위 검사 1건의 실패로 failure: `src/widgets/search-panel/search-panel-container.test.tsx:199` 의 `Enter 실행의 실패는 토스트로 알린다` 가 오류 toast 를 하나 더 받음(`settings.saveFailed`). 이 세션은 `src/` 를 바꾸지 않았고 로컬 단독 20회는 모두 통과해 원본 TS 검사의 시점 의존으로 봅니다(원인 미확정). 다시 나오면 진단합니다 |
 | 흔들림 후보 | 터미널을 띄우는 `explorer_search_tests::실제_app_터미널에서_열기는_…` 가 CI 에서 두 번 연속 시간 초과(다음 실행에서는 통과), 16-thread 에서 `shortcut_audit_tests` 의 팔레트 입력칸 포커스 검사 1회 실패, 아웃라인 시작 검사의 hover 문서 단계(LSP mock 전송 끊김, 원인 미확정), 보조 창 theme preview 검사의 부하 시간 초과, 보조 창 전수 검사의 시스템 글꼴 읽기 NULL 1회. `fix-desktop-21` 뒤에도 남는 것을 다음 흔들림 lane 으로 다룹니다 |
 | pane 분할선 끌기 검사 | CI에서 한 번 실패, 로컬 미재현. 실패 메시지에 진단 값이 들어 있습니다 |
 | 데스크톱 화면 점검 | 주요 화면을 캡처해 원본과 비교. 사용자가 직접 써 보며 알려 주는 방식이 가장 잘 잡았습니다 |
@@ -153,7 +153,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ## 8. 다음 TODO (우선순위 순)
 
-1. 0절의 상태 확인 뒤, 이 스냅샷의 마지막 push(`fix-desktop-19` 병합분)의 CI 결과를 확인합니다. `native` 가 실패했으면 묶음별 artifact 에서 실패 검사를 뽑아, 새 검사의 결함인지 알려진 시간 초과 계열인지 가릅니다.
+1. 0절의 상태 확인 뒤 최근 CI 결과를 봅니다. `fix-desktop-19` 병합분(`683a4456`)은 `native`·`rust` 통과, `frontend` 는 TS 단위 검사 1건의 흔들림으로 실패였습니다(3.3절). 그 뒤의 문서 push 에서 `frontend` 가 다시 실패했으면 그 TS 검사를 먼저 진단합니다(Enter 실행이 검색 이력을 설정에 저장하는 호출과 오류 toast 수집의 순서).
 2. 사용자에게 6절 1~3번을 묻습니다. 확인용 앱을 `fix-desktop-19` 가 든 빌드로 바꿔 띄웁니다(7절).
 3. `fix-desktop-21`(대기 방식)을 다시 시작합니다(3.2절). 끝나면 검수 → 병합 → 게이트 → 푸시 → 회수. 병합 뒤 CI 연속 2회 통과면 31-B2 를 complete 로 올립니다. 앱 검사 실행 시간(CI 에서 약 7분, 로컬 약 2분 40초)이 줄었는지도 적습니다.
 4. `fix-desktop-20`(남은 원본 대조 항목)을 실행합니다. `fix-desktop-21` 을 먼저 병합한 뒤 그 기준에서 시작하면 충돌이 적습니다.
