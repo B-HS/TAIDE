@@ -10,7 +10,7 @@
     "generatedBindings": {
         "path": "src/shared/api/bindings.ts",
         "algorithm": "sha256",
-        "sha256": "f874269e742c9ac204c0b35085a41815743211b18ee33aabd48384f353a5975a"
+        "sha256": "9e8cc2ff85ec41c2c1ea25632ef30b08a1f6827e842561adfb5ba6288f4a95bc"
     },
     "spectaCommands": [
         "app_get_info",
