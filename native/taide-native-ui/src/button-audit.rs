@@ -13,7 +13,8 @@ pub enum Kind {
     Icon,
 }
 
-/// One text line box or icon raster painted inside a button, with its painted color.
+/// The visible part (inside its clip rect) of one painted text line box or icon raster, with its
+/// painted color.
 #[derive(Clone, Copy, Debug)]
 pub struct Content {
     pub kind: Kind,
@@ -48,30 +49,15 @@ impl Button {
 /// The buttons of `output`'s accessibility tree that lie inside `area`. Each painted text and icon
 /// raster belongs to the smallest button containing its center.
 pub fn buttons(output: &FullOutput, area: Rect) -> Vec<Button> {
-    let mut buttons = output
-        .platform_output
-        .accesskit_update
-        .as_ref()
-        .map(|update| {
-            update
-                .nodes
-                .iter()
-                .filter(|(_, node)| node.role() == Role::Button)
-                .filter_map(|(_, node)| {
-                    let bounds = node.bounds()?;
-                    let rect = Rect::from_min_max(
-                        pos2(bounds.x0 as f32, bounds.y0 as f32),
-                        pos2(bounds.x1 as f32, bounds.y1 as f32),
-                    );
-                    (rect.is_positive() && area.contains_rect(rect)).then(|| Button {
-                        label: node.label().unwrap_or_default().to_owned(),
-                        rect,
-                        content: Vec::new(),
-                    })
-                })
-                .collect::<Vec<_>>()
+    let mut buttons = nodes(output, Role::Button)
+        .into_iter()
+        .filter(|(_, rect)| rect.is_positive() && area.contains_rect(*rect))
+        .map(|(label, rect)| Button {
+            label,
+            rect,
+            content: Vec::new(),
         })
-        .unwrap_or_default();
+        .collect::<Vec<_>>();
     for content in painted(output) {
         if let Some(owner) = buttons
             .iter_mut()
@@ -84,9 +70,10 @@ pub fn buttons(output: &FullOutput, area: Rect) -> Vec<Button> {
     buttons
 }
 
-/// The box around every text line, icon raster and button whose center lies inside `area` (`None`
-/// when nothing does): the content block a centered empty state (`items-center justify-center`)
-/// centers, including lines wider than a narrow `area`.
+/// The box around every visible text line and icon raster, button and scroll bar whose center lies
+/// inside `area` (`None` when nothing does): the content block a centered empty state
+/// (`items-center justify-center`) centers, including lines wider than a narrow `area` and an
+/// `overflow-auto` box whose bars take part of it.
 pub fn content_block(output: &FullOutput, area: Rect) -> Option<Rect> {
     painted(output)
         .into_iter()
@@ -95,6 +82,11 @@ pub fn content_block(output: &FullOutput, area: Rect) -> Option<Rect> {
             buttons(output, Rect::EVERYTHING)
                 .into_iter()
                 .map(|button| button.rect),
+        )
+        .chain(
+            nodes(output, Role::ScrollBar)
+                .into_iter()
+                .map(|(_, rect)| rect),
         )
         .filter(|rect| area.contains(rect.center()))
         .reduce(|block, rect| block.union(rect))
@@ -116,6 +108,31 @@ pub fn empty_state_findings(output: &FullOutput, area: Rect) -> Vec<String> {
         None => found.push(format!("nothing is drawn inside {area:?}")),
     }
     found
+}
+
+fn nodes(output: &FullOutput, role: Role) -> Vec<(String, Rect)> {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map(|update| {
+            update
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() == role)
+                .filter_map(|(_, node)| {
+                    let bounds = node.bounds()?;
+                    Some((
+                        node.label().unwrap_or_default().to_owned(),
+                        Rect::from_min_max(
+                            pos2(bounds.x0 as f32, bounds.y0 as f32),
+                            pos2(bounds.x1 as f32, bounds.y1 as f32),
+                        ),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn painted(output: &FullOutput) -> Vec<Content> {
@@ -156,7 +173,13 @@ fn collect(shape: &Shape, clip: Rect, content: &mut Vec<Content>) {
         }
         _ => None,
     };
-    content.extend(item.filter(|item| clip.intersects(item.rect)));
+    content.extend(item.and_then(|item| {
+        let visible = item.rect.intersect(clip);
+        visible.is_positive().then_some(Content {
+            rect: visible,
+            ..item
+        })
+    }));
 }
 
 fn text_content(text: &TextShape) -> Option<Content> {

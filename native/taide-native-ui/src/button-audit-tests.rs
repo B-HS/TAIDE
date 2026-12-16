@@ -137,3 +137,85 @@ fn 큰_버튼_안의_작은_버튼_내용은_작은_버튼에만_속한다() {
     assert_eq!(count("Inner"), Some(2));
     assert_eq!(count("Outer"), Some(1));
 }
+
+const SCROLL_BOX: Vec2 = vec2(200.0, 120.0);
+const SCROLL_SALT: &str = "synthetic-audit-scroll";
+const SCROLLED_LINES: usize = 20;
+const SCROLLED_COLUMNS: usize = 80;
+const SCROLLED_GLYPH: &str = "x";
+const SETTLE_PASSES: usize = 2;
+
+#[test]
+fn 스크롤_영역이_자른_글은_보이는_부분만_재고_스크롤_막대는_내용_묶음에_든다() {
+    let text = (0..SCROLLED_LINES)
+        .map(|line| format!("{line} {}", SCROLLED_GLYPH.repeat(SCROLLED_COLUMNS)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let screen = Rect::from_min_size(Pos2::ZERO, SCREEN);
+    let scroll_box = Rect::from_center_size(screen.center(), SCROLL_BOX);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut settled = None;
+    for _ in 0..SETTLE_PASSES {
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(scroll_box)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                    |ui| {
+                        crate::ui_scroll::show_default(
+                            ui,
+                            SCROLL_SALT,
+                            crate::ui_scroll::Orientation::Both,
+                            egui::ScrollArea::both(),
+                            |ui| ui.add(egui::Label::new(text.as_str()).extend()),
+                        )
+                    },
+                );
+            },
+        );
+        output.textures_delta.clear();
+        settled = Some(output);
+    }
+    let output = settled.expect("the scroll box is drawn");
+    let whole_text = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Text(shape) => Some(shape.galley.rect.translate(shape.pos.to_vec2())),
+            _ => None,
+        })
+        .expect("the text is painted");
+    assert!(
+        whole_text.width() > scroll_box.width() && whole_text.height() > scroll_box.height(),
+        "the whole text overflows the box, so a block of whole shapes is not the box: \
+         {whole_text:?} {scroll_box:?}"
+    );
+    let visible_text = super::painted(&output)
+        .into_iter()
+        .map(|content| content.rect)
+        .reduce(Rect::union)
+        .expect("the visible text");
+    assert!(
+        (visible_text.min - scroll_box.min).abs().max_elem() <= TOLERANCE
+            && (scroll_box.max
+                - visible_text.max
+                - Vec2::splat(crate::ui_scroll::DEFAULT_BAR_SIZE))
+            .abs()
+            .max_elem()
+                <= TOLERANCE,
+        "the visible text ends one bar short of the box's right and bottom edges, so the bars \
+         complete the block: {visible_text:?} {scroll_box:?}"
+    );
+    let block = content_block(&output, screen).expect("the scroll box is drawn");
+    assert!(
+        (block.min - scroll_box.min).abs().max_elem() <= TOLERANCE
+            && (block.max - scroll_box.max).abs().max_elem() <= TOLERANCE,
+        "the visible text and both bars fill the box: {block:?} {scroll_box:?}"
+    );
+}

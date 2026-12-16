@@ -5,7 +5,9 @@ use std::panic::{AssertUnwindSafe, PanicHookInfo};
 use std::sync::{Arc, Once};
 
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{Align, Color32, FontId, Galley, Layout, Rect, Sense, TextFormat, Ui, UiBuilder, vec2};
+use egui::{
+    Align, Color32, FontId, Galley, Layout, Rect, Sense, TextFormat, Ui, UiBuilder, Vec2, vec2,
+};
 
 const STATE_KEY: &str = "native-error-boundary";
 const EPOCH_KEY: &str = "native-error-boundary-epoch";
@@ -344,6 +346,19 @@ fn layout(
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
+fn stack_box_size(content: Vec2, max: Vec2) -> Vec2 {
+    let bar = crate::ui_scroll::DEFAULT_BAR_SIZE;
+    let is_wide = content.x > max.x;
+    let is_tall = content.y > max.y;
+    let is_scrolled_x = is_wide || (is_tall && content.x > max.x - bar);
+    let is_scrolled_y = is_tall || (is_wide && content.y > max.y - bar);
+    let gutter = vec2(
+        if is_scrolled_y { bar } else { 0.0 },
+        if is_scrolled_x { bar } else { 0.0 },
+    );
+    (content + gutter).min(max)
+}
+
 fn format(font_id: FontId, line_height: f32, color: Color32) -> TextFormat {
     TextFormat {
         font_id,
@@ -416,7 +431,7 @@ fn fallback(
                 .clone()
                 .filter(|_| !region.is_row())
                 .map(|stack| {
-                    layout(
+                    let galley = layout(
                         ui,
                         stack,
                         format(
@@ -426,7 +441,9 @@ fn fallback(
                         ),
                         Align::Min,
                         f32::INFINITY,
-                    )
+                    );
+                    let size = stack_box_size(galley.size(), vec2(rect.width(), STACK_MAX_HEIGHT));
+                    (galley, size)
                 });
             let retry_font = FontId::new(RETRY_FONT_SIZE, crate::font_families::medium(ui));
             let retry = text(RETRY_KEY);
@@ -442,9 +459,7 @@ fn fallback(
                     RETRY_HEIGHT.max(label.size().y),
                 )
             } else {
-                let stack_height = stack
-                    .as_ref()
-                    .map_or(0.0, |stack| stack.size().y.min(STACK_MAX_HEIGHT) + GAP);
+                let stack_height = stack.as_ref().map_or(0.0, |(_, size)| size.y + GAP);
                 vec2(
                     rect.width(),
                     label.size().y + description.size().y + stack_height + RETRY_HEIGHT + GAP * 2.0,
@@ -463,16 +478,20 @@ fn fallback(
                     ui.spacing_mut().item_spacing = vec2(GAP, GAP);
                     ui.add(egui::Label::new(label).selectable(false));
                     ui.add(egui::Label::new(description).selectable(false));
-                    if let Some(stack) = stack {
-                        crate::ui_scroll::show_default(
-                            ui,
-                            STACK_KEY,
-                            crate::ui_scroll::Orientation::Both,
-                            egui::ScrollArea::both()
-                                .max_height(STACK_MAX_HEIGHT)
-                                .max_width(rect.width()),
-                            |ui| ui.add(egui::Label::new(stack).selectable(false)),
-                        );
+                    if let Some((stack, size)) = stack {
+                        ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                            crate::ui_scroll::show_default(
+                                ui,
+                                STACK_KEY,
+                                crate::ui_scroll::Orientation::Both,
+                                egui::ScrollArea::both()
+                                    .max_height(STACK_MAX_HEIGHT)
+                                    .max_width(rect.width())
+                                    .min_scrolled_width(0.0)
+                                    .min_scrolled_height(0.0),
+                                |ui| ui.add(egui::Label::new(stack).selectable(false)),
+                            )
+                        });
                     }
                     crate::ui_button::show(
                         ui,
