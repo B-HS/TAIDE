@@ -6,7 +6,7 @@ complete는 구현·실제 앱 경로·해당 동작 묶음의 자동 검사 근
 
 같은 구현을 참조해도 화면/명령 진입·소비자가 다른 요구사항은 유지합니다. 이 표는 중복 참조를 포함하고 규모가 다른 요구사항의 분류입니다. 행 수로 전체 전환율을 계산하지 않습니다.
 
-현재(2026-12-16, 행 직접 집계 `bun docs/utils/2026-11-30-native-matrix-count.ts --areas --remote`) 619행 중 not-applicable 26행을 제외한 593행이 기능 분모입니다. 완료 584행(98.5%)·미완료 9행(모두 partial: shell-100, shell-101, editor-97, terminal-agent-19, terminal-agent-79, preview-14, preview-15, settings-84, settings-85)입니다. 2026-12-16 에 더한 행: AI provider Anthropic·Gemini 의 설정 화면 settings-84 와 편집기·커밋 메시지 경로 settings-85(partial, 원본에 없는 기능이며 실제 키로 하는 사용자 실기 확인이 남음). 2026-12-15 에 더한 행: 영역별 마우스 커서 editor-97(partial, 겹침 위젯 손잡이의 일부 커서와 실기 확인이 남음), slot 헤더 끌기 shell-101(partial, 원본에 없는 기능이며 사용자 실기 확인이 남음), ⌘O 폴더 열기 commands-ui-103 과 ⌘, 설정 열기 commands-ui-104(complete, 원본에 없는 단축키). 2026-12-13 이후 바뀐 것: UI 글꼴 스택 행 shell-100 추가(partial, 실제 앱의 시작 직후 메모리 확인이 남음), 2026-12-14 사용자 결정(native 원격 전체 삭제, `docs/acknowledge/2026-12-14-native-remote-removal.md`)으로 settings-49~53(설정의 Remote 항목)과 preview-39(원격 브라우저 미리보기, 이전 frozen)를 not-applicable 로 바꿨습니다. 원격 30행(remote-\*)도 모두 not-applicable 이고 위 분모에 들어가지 않습니다.
+현재(2026-12-17, 행 직접 집계 `bun docs/utils/2026-11-30-native-matrix-count.ts --areas --remote`) 630행 중 not-applicable 26행을 제외한 604행이 기능 분모입니다. 완료 588행(97.4%)·미완료 16행(모두 partial: shell-100, shell-101, editor-97, terminal-agent-19, terminal-agent-79, preview-14, preview-15, settings-84, settings-85, commands-ui-106, 107, 108, 110, 113, 114, 115)입니다. 2026-12-17 에 더한 행(`fix-desktop-19`, 원본에 없는 단축키와 명령, 2026-12-16 사용자 지시): commands-ui-105 줄 바꿈 토글(complete), 106 문제 보기·107 패널 토글(partial, 다른 OS 의 키 겹침 표시), 108 새 파일(partial, 다른 OS 에서 명령 목록의 다음 키를 가림), 109 다른 이름으로 저장(complete), 110 모두 저장(partial, 한 번도 표시되지 않은 복원 초안 탭은 저장하지 않음), 111 새 창·112 창 닫기(complete), 113 전체 화면(partial, mac 의 실제 키는 앱 메뉴 항목이 받음), 114 탭 고정(partial, 다른 OS 의 키 겹침 표시), 115 뒤로·앞으로(partial, 기록 경로 일부는 코드 대조로만 확인). 2026-12-16 에 더한 행: AI provider Anthropic·Gemini 의 설정 화면 settings-84 와 편집기·커밋 메시지 경로 settings-85(partial, 원본에 없는 기능이며 실제 키로 하는 사용자 실기 확인이 남음). 2026-12-15 에 더한 행: 영역별 마우스 커서 editor-97(partial, 겹침 위젯 손잡이의 일부 커서와 실기 확인이 남음), slot 헤더 끌기 shell-101(partial, 원본에 없는 기능이며 사용자 실기 확인이 남음), ⌘O 폴더 열기 commands-ui-103 과 ⌘, 설정 열기 commands-ui-104(complete, 원본에 없는 단축키). 2026-12-13 이후 바뀐 것: UI 글꼴 스택 행 shell-100 추가(partial, 실제 앱의 시작 직후 메모리 확인이 남음), 2026-12-14 사용자 결정(native 원격 전체 삭제, `docs/acknowledge/2026-12-14-native-remote-removal.md`)으로 settings-49~53(설정의 Remote 항목)과 preview-39(원격 브라우저 미리보기, 이전 frozen)를 not-applicable 로 바꿨습니다. 원격 30행(remote-\*)도 모두 not-applicable 이고 위 분모에 들어가지 않습니다.
 
 이전(2026-12-03, 행 직접 집계) 612행 중 not-applicable 20행과 동결 1행을 제외한 591행이 기능 분모입니다. 완료 587행(99.3%)·미완료 4행(모두 partial: terminal-agent-19, terminal-agent-79, preview-14, preview-15)입니다. followups-4 lane 병합으로 shell-57이 complete가 됐고, 터미널 굵은·기울임 글꼴을 새 행 terminal-agent-79(partial)로 등록해 행과 분모가 1씩 늘었습니다. 재감사 직후 527행이었고, boundary-4 병합으로 shell-12·commands-ui-82·editor-95가, 재감사 수정 lane 4개(audit-shell·terminal·settings·misc) 병합으로 내린 57행 중 56행이 complete로 돌아왔습니다. 2026-12-03의 재감사(31-B1, `2026-12-03-native-gate-b1-matrix-audit.md`)가 complete 584행 전부를 코드로 다시 확인해, 자동 검사 근거를 찾지 못한 54행을 partial로, 제품 경로에서 불리지 않는 1행을 unwired로, 구현을 찾지 못한 2행을 missing·partial로 내렸습니다(그 전 집계는 완료 584행·99.0%). 내린 행은 비고 끝의 "재감사(2026-12-03, 31-B1)" 문장으로 찾을 수 있고 영역별 수정 lane이 닫습니다. 아래 표는 `bun docs/utils/2026-11-30-native-matrix-count.ts --areas`의 출력이고, 행을 바꾸면 이 명령으로 다시 만듭니다. 2026-10-14 뒤로 editor-88~96과 git-66~68이 등록됐습니다.
 
@@ -19,8 +19,8 @@ complete는 구현·실제 앱 경로·해당 동작 묶음의 자동 검사 근
 | preview | 40 | 35 | 2 | 0 | 0 | 3 | 0 |
 | git | 68 | 67 | 0 | 0 | 0 | 1 | 0 |
 | settings | 85 | 77 | 2 | 0 | 0 | 6 | 0 |
-| commands-ui | 104 | 100 | 0 | 0 | 0 | 4 | 0 |
-| 합계 | 619 | 584 | 9 | 0 | 0 | 26 | 0 |
+| commands-ui | 115 | 104 | 7 | 0 | 0 | 4 | 0 |
+| 합계 | 630 | 588 | 16 | 0 | 0 | 26 | 0 |
 
 ## 현재 근거 지도
 
