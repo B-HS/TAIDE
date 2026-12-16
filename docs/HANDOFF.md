@@ -1,6 +1,6 @@
 # HANDOFF — 2026-12-16 저녁 갱신 (새 세션이 `fix-desktop-18` 을 병합, 나머지 lane 3개와 단축키 lane 진행. 아래 본문은 새벽 스냅샷에 저녁의 사실을 덧붙인 상태)
 
-> 최종 갱신일: 2026-12-16 22:10 · 브랜치 `to_rust_native` · 마지막 게이트는 `gate-1216d`(`aefe7b3d`, `fix-desktop-16` 병합과 SVG 17개 삭제 뒤 21단계 통과). CI `native` 는 `fix-desktop-18` 병합 뒤 재시도 없이 연속 2회 통과했습니다(run 49780275418, 49787002403). 31-B2 는 `fix-desktop-11` 병합 뒤 연속 2회 통과하면 올립니다
+> 최종 갱신일: 2026-12-16 23:35 · 브랜치 `to_rust_native` · 마지막 게이트는 `gate-1216e`(`f29a8538`, `fix-desktop-11` 병합 뒤 21단계 통과). 2026-12-16 새벽에 정지됐던 lane 4개(`18`·`17`·`16`·`11`)는 모두 병합됐습니다. CI `native` 는 `fix-desktop-18` 병합 뒤 재시도 없이 연속 2회 통과했습니다(run 49780275418, 49787002403). 31-B2 는 `fix-desktop-11` 병합 뒤 연속 2회 통과하면 올립니다
 > 지금 실행 상태의 정본은 `docs/PROCESS.md` 의 "새 세션" 줄 아래 체크리스트입니다.
 > 멈춘 이유: 사용자 지시("지금 도는거까지만 하고 멈춰 이제 자야한느데 쿨러소리가 매우 시끄럽네 / 멈추고 새세션용 프롬프트와 문서 다고도화해놓고 새세션에서 정확하게 이어갈수있도록 프롬프트 준비해놔"). 선택형 질문에 "지금 멈춤"을 골라 실행 중이던 lane 4개를 정지했습니다. 새 세션 프롬프트는 `docs/handoff/native-completion/90-new-session-prompt.md` 입니다.
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다.
@@ -74,7 +74,9 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - `fix-desktop-18` 은 19:42 에 끝나 병합했습니다(`51d3e685`, `gate-1216b` 통과). 아래 표의 `fix-desktop-18` 행은 정지 시점의 기록입니다.
 - 남은 lane 3개(`16`·`17`·`11`)는 메인이 worktree 를 최신 메인(`ca8c5f62`) 위로 올린 뒤(미커밋 변경을 다시 적용, 겹치는 곳은 `fix-desktop-17` 의 `button-audit.rs` 하나) 19:56 에 함께 실행했습니다.
 - `fix-desktop-17` 은 21:31 에 끝나 병합했습니다(`d9eb9a5d`, `gate-1216c` 통과). 아래 표의 `fix-desktop-17` 행은 정지 시점의 기록입니다.
-- `fix-desktop-16` 은 21:56 에 끝나 병합했습니다(`df610f12`, SVG 삭제 `aefe7b3d`, `gate-1216d` 통과). 아래 표의 `fix-desktop-16` 행도 정지 시점의 기록입니다. `fix-desktop-11` 은 실행 중입니다.
+- `fix-desktop-16` 은 21:56 에 끝나 병합했습니다(`df610f12`, SVG 삭제 `aefe7b3d`, `gate-1216d` 통과). 아래 표의 `fix-desktop-16` 행도 정지 시점의 기록입니다. `fix-desktop-11` 은 23:19 에 끝나 병합했습니다(`f29a8538`, `gate-1216e` 통과). 아래 표의 네 행은 모두 정지 시점의 기록이고 지금은 네 lane 모두 병합·회수됐습니다.
+- CI 의 `native` 는 2026-12-16 밤 두 번 연속 앱 검사의 시간 초과로 실패했습니다(내장 TS 2건, 이어서 peek 닫힘 단언과 폴더 터미널 대기). 원인 후보는 앱 검사의 대기 반복 175곳이 기다리는 동안 CPU 를 계속 쓰는 것이고, lane `fix-desktop-21` 이 고칩니다(`docs/PROCESS.md`). 31-B2 는 partial 입니다.
+- 실행 중이거나 대기 중인 lane: `fix-desktop-19`(새 단축키 11개, 실행 중), `fix-desktop-21`(대기 도우미), `fix-desktop-20`(남은 원본 대조 항목, 지시문만 있음).
 - lane 결과에서 메인이 정한 것(분할선 hover 색 범위 등)은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 10절입니다.
 - 실행 상태는 `docs/PROCESS.md` 의 "새 세션" 줄 아래 체크리스트가 정본입니다.
 
