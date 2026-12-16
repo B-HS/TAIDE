@@ -1,6 +1,6 @@
 # HANDOFF — 2026-12-16 저녁 갱신 (새 세션이 `fix-desktop-18` 을 병합, 나머지 lane 3개와 단축키 lane 진행. 아래 본문은 새벽 스냅샷에 저녁의 사실을 덧붙인 상태)
 
-> 최종 갱신일: 2026-12-16 19:55 · 브랜치 `to_rust_native` · 마지막 게이트는 `gate-1216b`(`51d3e685`, `fix-desktop-18` 병합 뒤 21단계 통과). CI `native` 의 UI 4건 실패는 `fix-desktop-18` 병합으로 원인이 고쳐졌고 push 뒤의 결과는 `docs/PROCESS.md` 에 적습니다
+> 최종 갱신일: 2026-12-16 21:45 · 브랜치 `to_rust_native` · 마지막 게이트는 `gate-1216c`(`d9eb9a5d`, `fix-desktop-17` 병합 뒤 21단계 통과). CI `native` 는 `fix-desktop-18` 병합 뒤 재시도 없이 연속 2회 통과했습니다(run 49780275418, 49787002403). 31-B2 는 `fix-desktop-11` 병합 뒤 연속 2회 통과하면 올립니다
 > 지금 실행 상태의 정본은 `docs/PROCESS.md` 의 "새 세션" 줄 아래 체크리스트입니다.
 > 멈춘 이유: 사용자 지시("지금 도는거까지만 하고 멈춰 이제 자야한느데 쿨러소리가 매우 시끄럽네 / 멈추고 새세션용 프롬프트와 문서 다고도화해놓고 새세션에서 정확하게 이어갈수있도록 프롬프트 준비해놔"). 선택형 질문에 "지금 멈춤"을 골라 실행 중이던 lane 4개를 정지했습니다. 새 세션 프롬프트는 `docs/handoff/native-completion/90-new-session-prompt.md` 입니다.
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다.
@@ -53,11 +53,12 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | `fix-desktop-13` | 공용 버튼 helper 의 내용 가운데 정렬(user-8), `currentColor` SVG 아이콘 색(user-14), 버튼 훑기 검사 16개 화면, 가운데 안내 화면 공용 `centered_stack`(user-11)과 같은 종류 전수 대조 | lane `0fda1d6e`, 병합 `47fbd6e4` | `2026-12-15-native-lane-fix-desktop-13-buttons.md`, `-empty-states.md` |
 | `fix-desktop-15` | 앱 단축키 41개 × 포커스 조건 4개 전수 단언, 제품 결함 2건(재지정한 편집기 위젯 기본 키, egui 키보드 배율), ⌘O 폴더 열기와 ⌘, 설정 열기 추가(user-16) | lane `73e1930a`, 병합 `78b3e4b4` | `2026-12-15-native-lane-fix-desktop-15-audit.md`, `-additions.md` |
 | `fix-desktop-12` | 제자리 우클릭에 메뉴가 닫히던 결함(user-12, 편집기와 터미널), 모든 메뉴의 항목 아이콘 제거(user-13), 원본 기본 스크롤 막대의 공용 규칙과 다섯 곳 적용, 편집기 겹침 위젯 커서·찾기 위젯 바꾸기 버튼·small 글자 줄 높이·toast 닫기 판정 | lane `6db669ed`, 병합 `864ef33b` | `2026-12-15-native-lane-fix-desktop-12-context-menu.md`, `-scrollbar.md`, `-cursor.md` |
+| `fix-desktop-17` | 버튼 훑기의 남은 화면(설정 언어 트리거, VSIX 후보 행, Problems 머리, toast 동작 버튼 커서, 원본이 사라진 초안의 안내 띠), 가운데 안내 화면(적재 중 spinner 제거, rail fallback 글의 줄바꿈과 한글 잘림, 글꼴·줄 높이), 기본 스크롤 막대의 남은 적용처(마크다운 코드 블록, 시트 탭 줄, breadcrumbs, 커밋 textarea, 스니펫 편집기). 남은 화면 훑기와 일부 측정은 partial | lane `5c37abe9`, 병합 `d9eb9a5d` | `2026-12-16-native-lane-fix-desktop-17-button-sweep.md`, `-centered-states.md`, `-scrollbars.md`, `docs/bug/2026-12-16-native-button-*.md`·`-centered-*.md`·`-default-scrollbar-rest.md` |
 | `fix-desktop-18` | CI `native` 실패 4건의 원인: 오류 화면 stack 글이 가로 가운데로 놓여 줄 머리가 잘리던 제품 결함(원본처럼 왼쪽 정렬, 상자는 내용 크기·최대 128px), 버튼 훑기 측정이 잘린 글의 전체 rect 를 재던 검사 결함(보이는 부분만 잼). 새 검사 5건은 옛 코드에서 실패함을 메인이 확인 | lane `c64f7560`, 병합 `51d3e685` | `2026-12-16-native-lane-fix-desktop-18-fallback-stack.md`, `docs/bug/2026-12-16-native-error-boundary-stack.md`, `2026-12-16-native-ui-test-build-dependent-measure.md` |
 | 계약 manifest | AI provider 로 바뀐 생성 바인딩의 해시를 IPC 계약 manifest 에 반영(CI `rust` 실패 원인) | `eb65d442` | `docs/bug/2026-12-16-ipc-contract-manifest-bindings-hash.md` |
 | `ai-providers` | AI provider 에 Anthropic·Gemini 추가(user-15, 원본에 없는 기능): 공용 crate 의 provider 식별자·Keychain 계정·provider 구현, native 설정 화면의 토큰 행과 provider 선택, 자동 완성·인라인 편집·커밋 메시지 경로. 실제 API 호출은 사용자 실기로 남아 기능표 settings-84·85 는 partial | lane `7453f425`, 병합 `f24db059` | `2026-12-15-native-lane-ai-providers-core.md`, `-native-ui.md`, `docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md` |
 
-게이트(최신): `gate-1216b`(`51d3e685`, `fix-desktop-18` 병합 뒤, 실행 중인 lane 없음) 21단계 모두 0: 앱 1687·inspection 18·UI 1187·editor 492·syntax 187·terminal 172·retained 10·공용 515. 같은 커밋에서 CI 빌드 설정의 UI `--test workbench` 100 통과, TS 검사 통과. 그 앞 `gate-1216a`(`f24db059`)는 UI 1182 였습니다.
+게이트(최신): `gate-1216c`(`d9eb9a5d`, `fix-desktop-17` 병합 뒤, lane 2개가 도는 중) 21단계 모두 0: 앱 1700·inspection 18·UI 1208·editor 492·syntax 187·terminal 172·retained 10·공용 515. 같은 커밋에서 CI 빌드 설정의 UI crate 전체 1208 통과, TS 검사 통과. 그 앞 `gate-1216b`(`51d3e685`, `fix-desktop-18` 병합 뒤)는 앱 1687·UI 1187, `gate-1216a`(`f24db059`)는 UI 1182 였습니다.
 
 게이트(이전): `gate-1215d`(`864ef33b`, 사용자 보고 lane `fix-desktop-12`~`15` 를 모두 병합한 뒤, `ai-providers` lane 하나가 도는 중에 실행) 21단계 모두 0: 앱 1680·inspection 18·UI 1176·editor 492·syntax 187·terminal 172·retained 10·공용 512, 실패 0, clippy 7·fmt 5. 그 앞 `gate-1215c`(`78796e6f`, lane 14·13·15 병합 뒤)는 앱 1677·UI 1151, `gate-1215b`(`fix-desktop-9`·`10` 병합과 앱의 `taide-font` 의존 삭제 뒤)는 앱 1654·UI 1110 이었습니다. 그 앞 `gate-1215a`(`d6f32254`)는 앱 1648·UI 1094 였습니다. 직전 `gate-1214a`(`6c281fe9`)는 앱 1623·UI 1070이었습니다. 같은 커밋에서 TS `typecheck`·`lint`·`format:check` 통과, `bun run test` 2980 통과. 로그는 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-1215a`입니다. CI `native` job은 `6c281fe9`의 코드로 세 번 돌아 두 번 실패(새 검사 2건, 1건)·한 번 통과했고(run 49309628024), 실패한 검사는 `fix-desktop-8`이 고쳤습니다. `d6f32254` 뒤의 CI 결과는 `docs/PROCESS.md`에 적습니다.
 
@@ -70,7 +71,8 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 - CI `rust` job 이 `77440f98`(run 49577297328)에서 새로 실패했습니다. `ai-providers` 가 바꾼 생성 바인딩의 해시가 계약 manifest 에 반영되지 않은 것이고 메인이 해시를 갱신해 푸시했습니다(`eb65d442`, `docs/bug/2026-12-16-ipc-contract-manifest-bindings-hash.md`).
 - 단축키 lane `fix-desktop-19` 의 지시문(`docs/utils/2026-12-13-native-fix-lanes/fix-desktop-19.json`)은 써 두었고 worktree 는 아직 없습니다. `fix-desktop-16` 을 병합한 뒤 `base` 를 그때의 HEAD 로 채워 실행합니다.
 - `fix-desktop-18` 은 19:42 에 끝나 병합했습니다(`51d3e685`, `gate-1216b` 통과). 아래 표의 `fix-desktop-18` 행은 정지 시점의 기록입니다.
-- 남은 lane 3개(`16`·`17`·`11`)는 메인이 worktree 를 최신 메인 위로 올린 뒤(미커밋 변경을 다시 적용, 겹치는 곳은 `fix-desktop-17` 의 `button-audit.rs` 하나) 함께 실행합니다. 올린 뒤의 기준 커밋은 각 지시문의 `base` 와 `docs/PROCESS.md` 에 있습니다.
+- 남은 lane 3개(`16`·`17`·`11`)는 메인이 worktree 를 최신 메인(`ca8c5f62`) 위로 올린 뒤(미커밋 변경을 다시 적용, 겹치는 곳은 `fix-desktop-17` 의 `button-audit.rs` 하나) 19:56 에 함께 실행했습니다.
+- `fix-desktop-17` 은 21:31 에 끝나 병합했습니다(`d9eb9a5d`, `gate-1216c` 통과). 아래 표의 `fix-desktop-17` 행은 정지 시점의 기록입니다. `fix-desktop-16`·`11` 은 실행 중입니다.
 - 실행 상태는 `docs/PROCESS.md` 의 "새 세션" 줄 아래 체크리스트가 정본입니다.
 
 2026-12-16 00:25 에 사용자 지시로 lane 4개를 실행 도중 정지했습니다. worktree(`/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`, 브랜치 `lane/<lane>`)와 cargo target(`/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`)은 그대로 두었고, 정지 전 작업자의 변경은 커밋하지 않은 채 worktree 에 있습니다. 지시문(`docs/utils/2026-12-13-native-fix-lanes/<lane>.json`)과 작업자 지시문 전문(`prompts/<lane>.md`)에는 정지 시점의 상태와 이어받는 방법을 "다시 시작할 때" 절로 넣어 다시 생성해 두었습니다. QA 문서 날짜는 `2026-12-16` 입니다.
