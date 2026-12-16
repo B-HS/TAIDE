@@ -62,7 +62,8 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 - 사용자 답(19:00, `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 9절): `fix-desktop-18` 하나를 먼저 돌리고 병합·게이트·푸시 뒤 `16`·`17`·`11` 을 함께 돌립니다(동시 실행은 셋까지). 단축키 후보 11개는 모두 넣습니다(새 lane `fix-desktop-19`, `fix-desktop-16` 병합 뒤 실행). AI provider 의 두 선택은 그대로 둡니다.
 - 새 사용자 보고 user-17: 분할선을 끌었다 놓으면 색이 기본으로 돌아오지 않습니다. `fix-desktop-16` 의 slot-drag 묶음에 `sd16-divider-release-color` 로 더합니다.
-- CI `rust` job 이 `77440f98`(run 49577297328)에서 새로 실패했습니다. `ai-providers` 가 바꾼 생성 바인딩의 해시가 계약 manifest 에 반영되지 않은 것이고 메인이 해시를 갱신합니다(`docs/PROCESS.md` 2026-12-16 줄).
+- CI `rust` job 이 `77440f98`(run 49577297328)에서 새로 실패했습니다. `ai-providers` 가 바꾼 생성 바인딩의 해시가 계약 manifest 에 반영되지 않은 것이고 메인이 해시를 갱신해 푸시했습니다(`eb65d442`, `docs/bug/2026-12-16-ipc-contract-manifest-bindings-hash.md`).
+- 단축키 lane `fix-desktop-19` 의 지시문(`docs/utils/2026-12-13-native-fix-lanes/fix-desktop-19.json`)은 써 두었고 worktree 는 아직 없습니다. `fix-desktop-16` 을 병합한 뒤 `base` 를 그때의 HEAD 로 채워 실행합니다.
 - 실행 상태는 `docs/PROCESS.md` 의 "새 세션" 줄 아래 체크리스트가 정본입니다.
 
 2026-12-16 00:25 에 사용자 지시로 lane 4개를 실행 도중 정지했습니다. worktree(`/Users/hyunseokbyun/development/TAIDE-lanes/<lane>`, 브랜치 `lane/<lane>`)와 cargo target(`/Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>`)은 그대로 두었고, 정지 전 작업자의 변경은 커밋하지 않은 채 worktree 에 있습니다. 지시문(`docs/utils/2026-12-13-native-fix-lanes/<lane>.json`)과 작업자 지시문 전문(`prompts/<lane>.md`)에는 정지 시점의 상태와 이어받는 방법을 "다시 시작할 때" 절로 넣어 다시 생성해 두었습니다. QA 문서 날짜는 `2026-12-16` 입니다.
@@ -124,6 +125,9 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 | 메뉴 아이콘(2026-12-15) | 모든 우클릭·드롭다운 메뉴에서 항목 아이콘 제거(원본과 다름). `docs/acknowledge/2026-12-15-native-menu-icons-removed.md` |
 | AI provider(2026-12-15) | Anthropic 과 Gemini 를 더하라는 지시(원본에 없는 새 기능). 메인이 정한 것: Tauri 화면은 생성 바인딩만 갱신, API key 를 Keychain 에 저장, Anthropic 은 Messages API 직접 호출(서버 쪽 거절 fallback 은 켜지 않음), Gemini 는 `generateContent`(Interactions API 가 아님). `docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md` |
 | 단축키(2026-12-15) | Cmd+O 와 단축키 전수 점검·고도화 지시. 메인 해석은 acknowledge 6절 |
+| 동시 lane 수(2026-12-16) | 정지된 lane 은 `fix-desktop-18` 하나를 먼저, 이어서 세 개를 함께. 동시 실행은 셋까지. `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 9절 |
+| 새 단축키 11개(2026-12-16) | 새 명령이 필요한 후보를 모두 넣음(원본에 없음). 메인이 정한 동작과 키는 `docs/acknowledge/2026-12-16-native-shortcut-new-commands.md` |
+| AI provider 선택 유지(2026-12-16) | 서버 쪽 거절 fallback 을 켜지 않고 Gemini 는 `generateContent` 유지 |
 | 한도 뒤 재개(2026-12-15) | "시작은 오후 7시부터"의 뜻을 물었고 답은 "지금 계속 진행". `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 5절 |
 
 ### 4.2 메인 채택 결정 (2026-12-14)
@@ -162,12 +166,12 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 5. 우클릭 메뉴 문구 "다른 프로그램으로 열기…"는 앱 안의 에디터·미리보기 선택인데 외부 프로그램처럼 읽힙니다. Tauri 앱과 함께 쓰는 번역 파일이라 그대로 두었습니다.
 6. 2026-12-04 HANDOFF 6절의 남은 질문(beta 기간과 대상, HTML 미리보기 두 행의 원본 동작, GPU 장치 손실 대응 범위, terminal-agent-19의 Option+E, 시험 알림 확인, 임시 폴더 정리, 실험 crate lockfile)은 그대로 열려 있습니다.
 
-7. (2026-12-15) 단축키 후보 가운데 새 명령이 필요해 더하지 않은 것: ⌘N 새 파일(탐색기 ⌘N 과 겹침), ⇧⌘N 새 창, ⇧⌘S 다른 이름으로 저장, ⌥⌘S 모두 저장, 탭 고정, ⇧⌘W 창 닫기, ⌃⌘F 전체 화면, ⌥Z 줄 바꿈, ⇧⌘M 문제 보기, ⌘J 패널, ⌃-·⌃⇧- 뒤로·앞으로. 2026-12-15 응답에서 표로 보여 주었고 답은 아직 없습니다(`2026-12-15-native-lane-fix-desktop-15-additions.md` 4.2절).
-8. (2026-12-15~16) 사용자 실기로만 확인되는 것. 새 세션을 시작할 때 결과를 물어봅니다.
+7. (닫힘, 2026-12-16) 사용자 답: 세 묶음 모두 넣음(11개). 결정과 설계는 `docs/acknowledge/2026-12-16-native-shortcut-new-commands.md`, lane `fix-desktop-19`. 아래는 물었던 내용입니다. 단축키 후보 가운데 새 명령이 필요해 더하지 않은 것: ⌘N 새 파일(탐색기 ⌘N 과 겹침), ⇧⌘N 새 창, ⇧⌘S 다른 이름으로 저장, ⌥⌘S 모두 저장, 탭 고정, ⇧⌘W 창 닫기, ⌃⌘F 전체 화면, ⌥Z 줄 바꿈, ⇧⌘M 문제 보기, ⌘J 패널, ⌃-·⌃⇧- 뒤로·앞으로. 2026-12-15 응답에서 표로 보여 주었고 답은 아직 없습니다(`2026-12-15-native-lane-fix-desktop-15-additions.md` 4.2절).
+8. (2026-12-15~16) 사용자 실기로만 확인되는 것. 2026-12-16 저녁의 답은 "다 테스트는안해봤지만 거의다 정상"과 새 보고 user-17(분할선을 끌었다 놓으면 색이 돌아오지 않음, `fix-desktop-16` 에 넣음)입니다. 항목별 확인이 아니므로 아래는 그대로 미확인(실기)이고, 한글 조합과 AI provider 는 답에 없었습니다.
     - 화면: Welcome 버튼 정렬, 분할선 커서, 헤더 끌기, 바이너리 파일 안내 가운데, 편집기 빈 부분 제자리 우클릭, 메뉴 아이콘 없음, Open Plugins Folder 아이콘 색, ⌘O·⌘,
     - 한글 조합 중 ⌘P 같은 단축키가 먹는지(안 먹으면 winit vendor patch 가 필요해 Cargo 변경 허락을 구함)
     - AI provider: 설정 AI 구역에 Anthropic·Gemini 키를 넣어 모델 목록이 뜨는지, 자동 완성·인라인 편집·커밋 메시지가 되는지, 잘못된 키의 오류 문구(실제 호출은 과금). 확인되면 settings-84·85 를 complete 로 올림
-9. (2026-12-16) Anthropic 의 서버 쪽 거절 fallback 을 켤지, Gemini 를 Interactions API 로 옮길지(`docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md`). 메인은 둘 다 하지 않기로 정했고 사용자가 바꾸길 원하면 lane 으로 넣습니다.
+9. (닫힘, 2026-12-16) 사용자 답 "그대로 둠". Anthropic 의 서버 쪽 거절 fallback 을 켤지, Gemini 를 Interactions API 로 옮길지(`docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md`). 메인은 둘 다 하지 않기로 정했고 사용자가 바꾸길 원하면 lane 으로 넣습니다.
 
 원격에 관한 이전 질문(터미널 동기화 출력, 브라우저 기본 키 동작, 원격 에이전트 diff 화면, 원격 상태바 IDE 표시, wasm 검사 실행기, `lane/rw-preview`의 HWP 커밋)은 원격 삭제로 닫혔습니다.
 
