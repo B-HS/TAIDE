@@ -78,7 +78,7 @@ fn paint_until(
             return output;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 

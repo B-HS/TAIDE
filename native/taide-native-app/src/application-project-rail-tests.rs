@@ -65,7 +65,7 @@ fn paint_until(
             return output;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -248,7 +248,7 @@ fn settle_snapshot(application: &mut NativeApplication, context: &egui::Context)
             return;
         }
         assert!(Instant::now() < deadline, "shell snapshot catches up");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -612,7 +612,7 @@ fn 실제_app_rail_메뉴는_슬롯열기_그룹제거_표시초기화_표시dia
     while application.shell_state.project_display_dialog.is_open() {
         assert!(Instant::now() < deadline, "saved display dialog closes");
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
 
     let pane = services.state.layouts.read()[&beta].focused_pane.clone();
@@ -642,7 +642,7 @@ fn 실제_app_rail_메뉴는_슬롯열기_그룹제거_표시초기화_표시dia
             break tab;
         }
         assert!(Instant::now() < deadline, "beta untitled tab");
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     };
     let document = application
         .store
@@ -651,7 +651,7 @@ fn 실제_app_rail_메뉴는_슬롯열기_그룹제거_표시초기화_표시dia
     while !application.untitled.contains_key(&tab) {
         assert!(Instant::now() < deadline, "beta untitled document");
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     let revision = application
         .store
@@ -683,7 +683,7 @@ fn 실제_app_rail_메뉴는_슬롯열기_그룹제거_표시초기화_표시dia
             "closed project releases its documents"
         );
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     assert!(application.store.documents().snapshot(document).is_err());
     assert!(
@@ -863,7 +863,7 @@ fn 실제_app_그룹은_새그룹_생성_그룹추가_수정_열기결과_toast�
     while application.shell_state.project_group_dialog.is_open() {
         assert!(Instant::now() < deadline, "created group dialog closes");
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     let group = groups()[0].id.clone();
 
@@ -897,7 +897,7 @@ fn 실제_app_그룹은_새그룹_생성_그룹추가_수정_열기결과_toast�
     while application.shell_state.project_group_dialog.is_open() {
         assert!(Instant::now() < deadline, "edited group dialog closes");
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
 
     assert!(application.submit(HostCommand::Shell(
@@ -942,7 +942,7 @@ fn 실제_app_그룹은_새그룹_생성_그룹추가_수정_열기결과_toast�
             services.state.projects.read().len()
         );
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     assert!(services.state.projects.read().contains_key(&ids[2]));
     assert!(services.state.watchers.read().contains_key(&ids[2]));
@@ -1274,7 +1274,7 @@ fn 실제_app_이미_놓인_프로젝트의_rail_끌기는_거절되고_슬롯_�
     {
         assert!(Instant::now() < deadline, "rail drop refusal toast");
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     assert_eq!(
         side_by_side(session().shell_slots.as_ref()),
@@ -1390,7 +1390,7 @@ fn 실제_app_슬롯_헤더를_끄는_동안_web_preview를_숨기고_그_프로
     while error_toasts(application) == errors {
         assert!(Instant::now() < deadline, "stale move refusal toast");
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     assert_eq!(
         session().shell_slots,
@@ -1426,7 +1426,7 @@ fn 실제_app_슬롯_헤더_이동에서_닫은_뒤_놓기가_실패하면_오�
     while error_toasts(application) == errors {
         assert!(Instant::now() < deadline, "failed move toast");
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     let placed = |tree: Option<&ShellSlotTree>| match tree {
         Some(ShellSlotTree::Leaf { project_id, .. }) => vec![project_id.clone()],
@@ -1465,7 +1465,7 @@ fn 실제_app_슬롯_헤더_이동에서_닫은_뒤_놓기가_실패하면_오�
             Instant::now() < deadline,
             "beta alone on screen, alpha still on the rail"
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
 
     std::fs::remove_dir_all(&alpha_file).unwrap();
@@ -1494,7 +1494,7 @@ fn step_until_state(
     while !ready(application) {
         assert!(Instant::now() < deadline, "phase={phase}");
         step(application, context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 

@@ -100,7 +100,7 @@ async fn 저장으로_html이_된_문서는_편집없이_곧바로_html_링크�
             {
                 return links;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await
@@ -115,7 +115,7 @@ async fn 저장으로_html이_된_문서는_편집없이_곧바로_html_링크�
     drop(state);
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await

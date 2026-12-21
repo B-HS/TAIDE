@@ -299,7 +299,7 @@ async fn supplied(state: &mut State, store: &EditorStore, request: &Request) {
             {
                 return;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await
@@ -441,7 +441,7 @@ fn completion_종료는_대기중인_단어worker와_늦은결과를_회수한�
         worker.await.unwrap();
         tokio::time::timeout(TIMEOUT, async {
             while tasks.tracked_count() > 0 {
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(None).await;
             }
         })
         .await
@@ -496,7 +496,7 @@ fn completion_공급자변경_재요청은_취소된_단어worker의_빈결과�
         blocker.await.unwrap();
         tokio::time::timeout(TIMEOUT, async {
             while tasks.tracked_count() > 0 {
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(None).await;
             }
         })
         .await

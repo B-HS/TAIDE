@@ -41,7 +41,7 @@ fn step_until(
             return;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -260,7 +260,7 @@ fn 실제_app_태스크_실행은_팔레트_명령에서_포커스_프로젝트_
     {
         assert!(Instant::now() < deadline, "task terminal delivery");
         eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     let delivery = application
         .editor_state

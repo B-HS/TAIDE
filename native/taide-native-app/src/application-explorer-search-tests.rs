@@ -622,6 +622,20 @@ fn choose_row_menu(
     );
 }
 
+fn terminal_session_attached(
+    application: &NativeApplication,
+    project: &ProjectId,
+    cwd: &str,
+) -> bool {
+    let layouts = application.services.state.layouts.read();
+    crate::tabs::tabs_in(&layouts[project].root)
+        .into_iter()
+        .any(|tab| {
+            matches!(&tab.kind, TabKind::Terminal { session_id, cwd: Some(tab_cwd) }
+                if !session_id.is_empty() && tab_cwd == cwd)
+        })
+}
+
 fn active_terminal_cwd(
     application: &NativeApplication,
     project: &ProjectId,
@@ -632,7 +646,7 @@ fn active_terminal_cwd(
     taide_native_ui::snapshot::active_tab(&layout.root, &layout.focused_pane).and_then(|tab| {
         (!tab.preview && tab.title == title)
             .then(|| match &tab.kind {
-                TabKind::Terminal { session_id, cwd } if session_id.is_empty() => cwd.clone(),
+                TabKind::Terminal { cwd, .. } => cwd.clone(),
                 _ => None,
             })
             .flatten()
@@ -673,6 +687,16 @@ fn 실제_app_터미널에서_열기는_그_폴더를_cwd로_한_고정_터미�
                 && active_terminal_cwd(application, &project, &title).as_deref()
                     == Some(folder_text.as_str())
         },
+    );
+    step_until(
+        application,
+        &context,
+        "folder terminal session",
+        |application, _| terminal_session_attached(application, &project, &folder_text),
+    );
+    assert_eq!(
+        active_terminal_cwd(application, &project, &title).as_deref(),
+        Some(folder_text.as_str())
     );
 
     choose_row_menu(application, &context, "note.txt", &open_in_terminal);

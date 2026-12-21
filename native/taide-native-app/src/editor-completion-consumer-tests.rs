@@ -111,7 +111,7 @@ fn native_ai_edit의_cmdi_지시입력_미리보기_cmdenter_수락은_원문과
             break;
         }
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     assert_eq!(fixture.text(fixture.document), "old\nkeep");
     assert!(fixture.frame(
@@ -140,7 +140,7 @@ fn native_ai_edit의_loading_escape는_요청을_취소하고_취소알림과_�
     let deadline = std::time::Instant::now() + CLIPBOARD_DEADLINE;
     while !reply.is_closed() {
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     assert!(
         fixture
@@ -191,7 +191,7 @@ fn native_ai_edit의_preview_escape는_수락없이_닫고_반복명령은_지�
             break;
         }
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     fixture.frame(vec![key(Key::Escape, Modifiers::NONE)], &[]);
     assert!(
@@ -400,7 +400,7 @@ fn native_ai_inline의_후보확장_캐시는_응답이_도착하면_갱신하�
             break;
         }
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     let preview = fixture.state.entries[&fixture.view]
         .preview
@@ -504,7 +504,7 @@ fn native_ai_inline은_최초포커스에서_요청하지않고_커서이동에�
     {
         fixture.frame(Vec::new(), &[]);
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     assert_eq!(count.load(Ordering::Acquire), 1);
     fixture.frame(vec![key(Key::ArrowLeft, Modifiers::NONE)], &[]);
@@ -656,7 +656,7 @@ fn native_ai_inline의_mirror_편집은_이전뷰_응답을_거절하고_현재�
     let deadline = std::time::Instant::now() + CLIPBOARD_DEADLINE;
     while !reply.is_closed() {
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     assert!(fixture.state.inline.poll(&fixture.store, first).is_empty());
     let new = ai_respond(&mut fixture, &receive, "current");
@@ -812,7 +812,7 @@ fn native_ai_inline은_자격증명_변경에서_대기요청을_취소한다() 
     let deadline = std::time::Instant::now() + CLIPBOARD_DEADLINE;
     while !reply.is_closed() {
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     assert!(
         fixture
@@ -848,7 +848,7 @@ fn ai_respond(
             break;
         }
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     request
 }
@@ -903,7 +903,7 @@ fn native_ai_inline은_새입력에서_이전요청을_취소하고_늦은응답
     let deadline = std::time::Instant::now() + CLIPBOARD_DEADLINE;
     while !reply.is_closed() {
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     let new = ai_respond(&mut fixture, &receive, "new");
     assert_ne!(new.request_id, old.request_id);
@@ -976,7 +976,7 @@ fn native_ai_inline의_캐시는_같은문맥만_재사용하고_설정교체는
         .is_empty()
     {
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     assert!(receive.try_recv().is_err());
     fixture.services.state.settings.write().ai_model = Some("another".into());
@@ -1655,7 +1655,7 @@ impl Fixture {
                     if let Some(reply) = bridge.poll() {
                         return reply;
                     }
-                    tokio::task::yield_now().await;
+                    crate::idle_step::idle_async(None).await;
                 }
             })
             .await

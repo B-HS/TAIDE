@@ -273,7 +273,7 @@ async fn 입력_오류는_성공한_후속_입력과_write_뒤에_해제된다()
             if is_drained {
                 break;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

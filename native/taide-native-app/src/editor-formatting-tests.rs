@@ -106,7 +106,7 @@ async fn json_저장_포맷은_최신_문서와_편집기_작업_슬롯을_공�
                 }
                 waiting => (saved, editor) = waiting,
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await
@@ -230,7 +230,7 @@ async fn native_response(
             if let Some(result) = state.tick_native(tasks).pop() {
                 return result;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

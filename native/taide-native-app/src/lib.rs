@@ -187,6 +187,9 @@ pub mod ide_server;
 mod ide_sync;
 #[path = "ide-tools.rs"]
 pub mod ide_tools;
+#[cfg(test)]
+#[path = "../tests/support/idle-step.rs"]
+mod idle_step;
 #[cfg(target_os = "macos")]
 #[path = "javascript-core.rs"]
 mod javascript_core;

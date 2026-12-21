@@ -120,7 +120,7 @@ pub(super) fn step_until(
             return output;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -516,7 +516,7 @@ pub(super) fn choose_tab_menu(
             break tab;
         }
         assert!(Instant::now() < deadline, "tab {title}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     };
     send(
         application,
@@ -533,7 +533,7 @@ pub(super) fn choose_tab_menu(
             "menu item {item}: {:?}",
             labels(&output)
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     };
     send(
         application,
@@ -1221,7 +1221,7 @@ fn 실제_app_제목줄은_프로젝트_git_branch를_읽고_git_변경_뒤_다�
                 return;
             }
             assert!(Instant::now() < deadline, "branch {branch}");
-            std::thread::yield_now();
+            crate::idle_step::idle(&context);
         }
     };
 
@@ -1869,7 +1869,7 @@ fn 실제_app_보조_창_파일_탭_메뉴의_다시열기는_편집기와_미�
                 return rect;
             }
             assert!(Instant::now() < deadline, "phase={phase}");
-            std::thread::yield_now();
+            crate::idle_step::idle(&context);
         }
     };
     let submenu_label = presentation::message(&application.locale, "tab.reopenEditorWith", &[]);
@@ -2111,7 +2111,7 @@ fn 실제_app_보조_창에서_탭을_끄는_동안에는_모든_창의_web_view
             break tab;
         }
         assert!(Instant::now() < deadline, "auxiliary tab");
-        std::thread::yield_now();
+        crate::idle_step::idle(&window.context);
     };
     let button = |pos, pressed| egui::Event::PointerButton {
         pos,
@@ -2166,7 +2166,7 @@ fn unfocused_until(
             return output;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -2354,7 +2354,7 @@ fn 실제_app_보조_창_html_미리보기는_그_창_pass의_배치로_그_창_
             Instant::now() < deadline,
             "phase=auxiliary web parent unavailable"
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     assert!(
         application
@@ -2585,7 +2585,7 @@ fn main_unfocused_until(
     while !ready(application) {
         assert!(Instant::now() < deadline, "phase={phase}");
         main_unfocused_step(application, context);
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 

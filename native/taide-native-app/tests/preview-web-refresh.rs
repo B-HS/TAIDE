@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/idle-step.rs"]
+mod idle_step;
+
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use taide_model::{app_event::AppEvent, ids::ProjectId, paths::AppPaths, project::Project};
@@ -80,7 +83,7 @@ async fn prepared(bridge: &mut Bridge, expected: &Request) -> Prepared {
                     assert_eq!(&request, expected);
                     return result.unwrap();
                 }
-                None => tokio::task::yield_now().await,
+                None => crate::idle_step::idle_async(None).await,
             }
         }
     })

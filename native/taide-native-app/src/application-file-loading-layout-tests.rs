@@ -162,7 +162,7 @@ fn frame_until(
             return output;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -448,7 +448,7 @@ fn 실제_app_앱_파일을_열지_못한_탭은_원본_app_file_pane처럼_오�
             break output;
         }
         assert!(Instant::now() < deadline, "app file failure");
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     };
     let area = pane(&output, &new_tab).unwrap();
     let findings = centered_text_findings(

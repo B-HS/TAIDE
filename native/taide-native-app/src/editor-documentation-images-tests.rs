@@ -98,7 +98,7 @@ async fn settle(cache: &mut Cache, context: &Context, fixture: &Fixture, documen
             {
                 return;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(context).await;
         }
     })
     .await
@@ -108,7 +108,7 @@ async fn settle(cache: &mut Cache, context: &Context, fixture: &Fixture, documen
 async fn drained(tasks: &TaskSupervisor) {
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

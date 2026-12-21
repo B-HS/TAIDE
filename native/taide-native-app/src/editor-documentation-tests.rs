@@ -708,7 +708,7 @@ fn untitled_json_호버는_lsp_뒤에_병합되고_교체된_요청의_늦은_�
     let deadline = std::time::Instant::now() + DEADLINE;
     while !state.poll_builtin(&store) {
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(None);
     }
     assert!(!state.pending(&store, view, Kind::Hover));
     let Some(Payload::Hover(parts)) = state.payload(&store, view, Kind::Hover) else {
@@ -776,7 +776,7 @@ fn lsp_호버_오류는_먼저_도착한_내장_호버를_유지하고_늦은_�
         let deadline = std::time::Instant::now() + DEADLINE;
         while !state.poll_builtin(&store) {
             assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
+            crate::idle_step::idle(None);
         }
     };
     let builtin_ranges = |state: &State| {

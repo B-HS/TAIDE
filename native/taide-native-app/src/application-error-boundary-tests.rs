@@ -52,7 +52,7 @@ fn step_until(
             return output;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -283,7 +283,7 @@ fn 실제_app은_사이드바_패널_panic을_그_패널만_fallback으로_바�
             break output;
         }
         assert!(Instant::now() < deadline, "phase=opened editor focus");
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     };
     let row = node_rect(&output, "a.txt", panel).unwrap();
     step(

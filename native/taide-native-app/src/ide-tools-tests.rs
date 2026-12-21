@@ -271,7 +271,7 @@ impl Fixture {
                     return events.remove(index);
                 }
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     }
 

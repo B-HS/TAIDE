@@ -70,7 +70,7 @@ fn wait(
                 if ready(application) {
                     return;
                 }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(context).await;
             }
         })
         .await

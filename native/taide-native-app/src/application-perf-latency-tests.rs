@@ -99,7 +99,7 @@ fn open_with(name: &str, text: &str) -> Typed {
             break body;
         }
         assert!(Instant::now() < deadline, "editor body was not mounted");
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     };
     step(application, &context, Vec::new());
     Typed {

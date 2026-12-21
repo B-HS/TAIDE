@@ -79,7 +79,7 @@ fn 실제_app_상태_표시줄_항목은_원본_status_bar_h_6_border_t_items_ce
             break output;
         }
         assert!(Instant::now() < deadline, "status bar items drawn");
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     };
     let bar = status_bar();
     let line = bar.top() + ORIGINAL_BORDER_WIDTH + (STATUS_HEIGHT - ORIGINAL_BORDER_WIDTH) / 2.0;

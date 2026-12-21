@@ -85,7 +85,7 @@ async fn welcome_최근목록은_자기를_제외하고_상한과_root누락과_
     state.tick(&snapshot, &app, &tasks, &context);
     tokio::time::timeout(DEADLINE, async {
         while state.recent.is_none() {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
             state.tick(&snapshot, &app, &tasks, &context);
         }
     })
@@ -106,7 +106,7 @@ async fn welcome_최근목록은_자기를_제외하고_상한과_root누락과_
     state.clear();
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await
@@ -190,7 +190,7 @@ async fn welcome_invalidate는_진행중_조회_결과를_버리고_같은_snaps
     state.clear();
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await

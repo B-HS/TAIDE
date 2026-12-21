@@ -222,7 +222,7 @@ fn 실제_app_터미널_글꼴_적재_실패는_상태줄_없이_한_번만_기�
             "{:?}",
             application.failure_log.logged
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     (0..SETTLE_FRAMES).for_each(|_| {
         step(application, &context, Vec::new());
@@ -249,7 +249,7 @@ fn 실제_app_호스트_실패_응답은_오류_toast로_보이고_실패_기록
     while error_toasts(application) == errors {
         step(application, &context, Vec::new());
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     assert_eq!(error_toasts(application), errors + 1);
     assert_eq!(application.failure_log.logged, logged);

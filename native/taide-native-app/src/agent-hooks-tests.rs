@@ -200,7 +200,7 @@ async fn native_agent_hooks는_실제_loopback_인증_상태_이벤트와_stop_�
             .await
             .unwrap();
         while services.tasks.tracked_count() < ACCEPTED_TASKS {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
         stop(services);
         assert!(services.agent_hooks.server_info().is_none());

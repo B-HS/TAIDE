@@ -73,7 +73,7 @@ fn frame_until(
     while !ready(application) {
         frame(application, context);
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 

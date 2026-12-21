@@ -43,7 +43,7 @@ fn request_save(
             return saved;
         }
         assert!(Instant::now() < deadline, "save answer for {path}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 

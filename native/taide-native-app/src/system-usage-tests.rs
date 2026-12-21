@@ -279,7 +279,7 @@ async fn settle(
             if sampler.summary.pending.is_none() && sampler.detail.pending.is_none() {
                 break;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(context).await;
         }
     })
     .await
@@ -347,7 +347,7 @@ async fn system_usage는_실제감독수집기를_비차단_단일요청_주기_
     tokio::time::timeout(DEADLINE, async {
         while sampler.detail.data.is_none() {
             sampler.tick(&services, &context, false, now);
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await
@@ -395,7 +395,7 @@ async fn system_usage는_실제감독수집기를_비차단_단일요청_주기_
     sampler.tick(&services, &context, true, due + POLL_INTERVAL);
     tokio::time::timeout(DEADLINE, async {
         while samples.usage_calls.load(Ordering::SeqCst) != 5 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await

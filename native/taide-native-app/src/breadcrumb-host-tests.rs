@@ -318,7 +318,7 @@ async fn breadcrumb_실제_host_tree_reveal은_현재파일의_형제를_공급�
             if let Some(reply) = bridge.poll() {
                 break reply;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

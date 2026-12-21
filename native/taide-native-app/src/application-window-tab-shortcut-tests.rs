@@ -95,7 +95,7 @@ impl OsWindow {
                 return;
             }
             assert!(Instant::now() < deadline, "phase={phase}");
-            std::thread::yield_now();
+            crate::idle_step::idle(&scene.context);
         }
     }
 
@@ -254,7 +254,7 @@ fn 실제_app_shift_cmd_w는_메인_창에_닫기_요청을_한번_보내_닫기
     while scene.window_commands.len() < 2 {
         root_frame(&mut scene, egui::ViewportInfo::default(), Vec::new());
         assert!(Instant::now() < deadline, "phase=the exit finishes");
-        std::thread::yield_now();
+        crate::idle_step::idle(&scene.context);
     }
     assert!(scene.application().is_exit_ready);
     assert_eq!(scene.window_commands, [close.clone(), close]);

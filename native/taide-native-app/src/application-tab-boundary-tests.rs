@@ -174,7 +174,7 @@ fn step_until(
             return output;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -1839,7 +1839,7 @@ fn 실제_app은_diff_탭_그리기_panic을_그_pane만_fallback으로_바꾸�
         let output = step(application, &context, Vec::new());
         assert!(alert(&output).is_some());
         assert!(!has_text(&output, DIFF_CHANGED));
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     assert_eq!(
         diff_staged_names(&panes),
@@ -3268,7 +3268,7 @@ fn open_conflict_resolve(
     let settled = Instant::now() + DIALOG_SETTLE;
     while Instant::now() < settled {
         output = step(application, context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     (inside, output)
 }
