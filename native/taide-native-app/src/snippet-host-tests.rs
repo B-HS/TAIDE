@@ -132,7 +132,7 @@ fn snippet_host의_승인된_실제_저장은_큐_대기중_unmount에도_보존
                     if let Some(reply) = bridge.poll() {
                         return reply;
                     }
-                    tokio::task::yield_now().await;
+                    crate::idle_step::idle_async(&context).await;
                 }
             })
             .await
@@ -327,7 +327,7 @@ fn snippet_전역_catalog는_settings없이_실제_host를_조회하고_변경_�
                     if let Some(reply) = bridge.poll() {
                         return reply;
                     }
-                    tokio::task::yield_now().await;
+                    crate::idle_step::idle_async(None).await;
                 }
             })
             .await

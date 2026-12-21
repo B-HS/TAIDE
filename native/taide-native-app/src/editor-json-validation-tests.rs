@@ -103,7 +103,7 @@ async fn json_구문작업은_변경을_지연하고_이전_응답과_닫힌_문
             if !completed.is_empty() {
                 break completed;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await
@@ -126,7 +126,7 @@ async fn json_구문작업은_변경을_지연하고_이전_응답과_닫힌_문
     state.clear();
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await

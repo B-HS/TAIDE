@@ -28,7 +28,7 @@ fn settle_builtin(fixture: &mut Fixture) {
         .is_some_and(|entry| entry.json.is_some())
     {
         assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
         fixture.frame(Vec::new(), &[]);
     }
 }

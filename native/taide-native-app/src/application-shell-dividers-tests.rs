@@ -408,7 +408,7 @@ fn release_findings(
             &output,
             release,
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     let extra = step(application, context, Vec::new());
     let next = check(&mut findings, "next frame", application, &extra, release);
@@ -439,7 +439,7 @@ fn release_findings(
             ));
             break;
         }
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     let output = step(application, context, Vec::new());
     let Some((line, _)) = locate(application, &output) else {

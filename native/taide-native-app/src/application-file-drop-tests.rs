@@ -69,7 +69,7 @@ fn frame_until(
     while !ready(application) {
         run(application, context, input(&[], &[]));
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -365,7 +365,7 @@ fn 실제_app은_루트_fallback_동안_drop_안내와_로드_오류_배너를_�
             break;
         }
         assert!(Instant::now() < deadline, "phase=retried overlays");
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     run(application, &context, input(&[], &[&loose]));
     frame_until(

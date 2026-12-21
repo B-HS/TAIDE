@@ -118,7 +118,7 @@ async fn settled(
             {
                 return found;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await
@@ -273,7 +273,7 @@ async fn 새_계산은_이전_응답을_버리고_저장으로_언어가_바뀌�
     assert!(closed_answer.is_closed());
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await

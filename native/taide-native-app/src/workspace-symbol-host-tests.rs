@@ -322,7 +322,7 @@ async fn workspace_실제_host_bridge는_검색파일을_열고_현재_응답만
             if let Some(reply) = bridge.poll() {
                 break reply;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

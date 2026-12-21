@@ -93,7 +93,7 @@ fn paint_until(
                 if ready(application) {
                     return;
                 }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(context).await;
             }
         })
         .await
@@ -116,7 +116,7 @@ fn wait_before_paint(
                     return;
                 }
                 paint(application, context, Vec::new());
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(context).await;
             }
         })
         .await
@@ -140,7 +140,7 @@ fn settle_without_frames(
     let result = runtime.block_on(async {
         tokio::time::timeout(DEADLINE, async {
             while !ready(application) {
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(None).await;
             }
         })
         .await
@@ -320,7 +320,7 @@ fn breadcrumb_reveal(
                     ) {
                         return position;
                     }
-                    tokio::task::yield_now().await;
+                    crate::idle_step::idle_async(context).await;
                 }
             })
             .await

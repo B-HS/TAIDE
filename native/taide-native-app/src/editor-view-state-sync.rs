@@ -134,7 +134,7 @@ mod tests {
         let (first, second, ()) = tokio::time::timeout(TIMEOUT, async {
             tokio::join!(shared.request(), shared.request(), async {
                 while repaint.load(Ordering::SeqCst) < REQUEST_COUNT {
-                    tokio::task::yield_now().await;
+                    crate::idle_step::idle_async(None).await;
                 }
                 assert!(shared.has_pending());
                 shared.publish(Ok(captures.clone()));
@@ -156,12 +156,12 @@ mod tests {
             shared.bind(Arc::new(move || { counter.fetch_add(1, Ordering::SeqCst); }));
             tokio::select! {
                 _ = shared.request() => panic!("capture must wait for its UI owner"),
-                _ = async { while repaint.load(Ordering::SeqCst) == 0 { tokio::task::yield_now().await; } } => {}
+                _ = async { while repaint.load(Ordering::SeqCst) == 0 { crate::idle_step::idle_async(None).await; } } => {}
             }
             shared.publish(Ok(Arc::from([])));
             assert!(!shared.has_pending());
             let (pending, ()) = tokio::join!(shared.request(), async {
-                while repaint.load(Ordering::SeqCst) < REQUEST_COUNT { tokio::task::yield_now().await; }
+                while repaint.load(Ordering::SeqCst) < REQUEST_COUNT { crate::idle_step::idle_async(None).await; }
                 shared.finish(Err(AppError::InvalidArgument("synthetic capture failure".into())));
             });
             assert!(matches!(pending, Err(AppError::InvalidArgument(_))));
@@ -169,7 +169,7 @@ mod tests {
             assert!(!shared.has_pending());
             shared.resume();
             let (resumed, ()) = tokio::join!(shared.request(), async {
-                while !shared.has_pending() { tokio::task::yield_now().await; }
+                while !shared.has_pending() { crate::idle_step::idle_async(None).await; }
                 shared.publish(Ok(Arc::from([])));
             });
             assert!(resumed.unwrap().is_empty());

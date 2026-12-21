@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/idle-step.rs"]
+mod idle_step;
+
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use taide_model::{
     app_event::AppEvent,
@@ -42,7 +45,7 @@ async fn reply(bridge: &mut Bridge) -> Reply {
             if let Some(reply) = bridge.poll() {
                 return reply;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

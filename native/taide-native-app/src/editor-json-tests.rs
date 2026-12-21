@@ -47,7 +47,7 @@ async fn settle(
             if state.entries.values().all(|entry| entry.complete) {
                 return results;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await
@@ -57,7 +57,7 @@ async fn settle(
 async fn drained(tasks: &TaskSupervisor) {
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

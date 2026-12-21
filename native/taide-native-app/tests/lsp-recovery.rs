@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+#[path = "support/idle-step.rs"]
+mod idle_step;
 #[path = "support/lsp-mock.rs"]
 mod lsp_mock;
 
@@ -335,7 +337,7 @@ async fn 실제_editor_bridge는_child_crash후_같은_session의_문서를_repl
     bridge.retain_projects(&Default::default()).unwrap();
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 1 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

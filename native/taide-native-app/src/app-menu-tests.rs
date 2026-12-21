@@ -80,7 +80,7 @@ impl Drawing<'_> {
                         .tick(self.locale, self.app, self.tasks, self.context)
                         .is_empty()
                 );
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(self.context).await;
             }
         })
         .await
@@ -386,7 +386,7 @@ async fn 연결된_메뉴바는_최근_목록을_그리고_변경에_다시_그�
     );
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await
@@ -424,7 +424,7 @@ async fn 설치할_때_그린_최근_목록과_첫_조회가_같으면_다시_�
     tokio::time::timeout(DEADLINE, async {
         while !loaded(&state) {
             state.tick(&locale, &app, &tasks, &context);
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await
@@ -448,7 +448,7 @@ async fn 설치할_때_그린_최근_목록과_첫_조회가_같으면_다시_�
     assert_eq!(bar.count(), 1);
     tokio::time::timeout(DEADLINE, async {
         while tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await

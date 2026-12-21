@@ -124,7 +124,7 @@ async fn publish(loading: &mut Loading, service: &mut Service<'_>) -> Result<(),
             if let Some(result) = loading.try_publish(service, LOAD_LIMITS) {
                 return result;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await
@@ -134,7 +134,7 @@ async fn publish(loading: &mut Loading, service: &mut Service<'_>) -> Result<(),
 async fn drained(fixture: &Fixture) {
     tokio::time::timeout(DEADLINE, async {
         while fixture.services.tasks.tracked_count() != 0 {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await
@@ -640,7 +640,7 @@ async fn 공유_scope의_응답_대기_상한과_decode_실패는_ticket을_회�
                 assert_eq!(result, Err(EditorError::Capacity));
                 break;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

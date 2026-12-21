@@ -240,7 +240,7 @@ impl Scene {
                     .map(|(text, rect)| (text, rect.top()))
                     .collect::<Vec<_>>()
             );
-            std::thread::sleep(POLL);
+            crate::idle_step::idle(&self.context);
         }
     }
 

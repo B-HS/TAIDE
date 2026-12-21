@@ -587,7 +587,7 @@ impl Scene {
             if Instant::now() >= deadline {
                 return false;
             }
-            std::thread::yield_now();
+            crate::idle_step::idle(&self.context);
         }
     }
 
@@ -1224,7 +1224,7 @@ fn step_until(
             return;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 

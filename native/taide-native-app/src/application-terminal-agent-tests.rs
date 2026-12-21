@@ -191,7 +191,7 @@ fn step_until(
             return output;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -802,7 +802,7 @@ fn step_until_collecting(
             return;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -822,7 +822,7 @@ fn call_ide_tool(
     while !call.is_finished() {
         record_commands(step(application, context, Vec::new()), commands);
         assert!(Instant::now() < deadline, "ide tool {name}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     application.runtime.block_on(call).unwrap()
 }
@@ -1496,7 +1496,7 @@ fn 실제_app_닫힌_프로젝트의_대기_diff는_reconcile_주기_안에_tab_
     let kept_until = Instant::now() + IDE_RECONCILE_INTERVAL * 2;
     while Instant::now() < kept_until {
         step(application, &context, Vec::new());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     assert!(!kept_diff.is_finished());
     let registered = application.services.tasks.tracked_count();
@@ -1844,7 +1844,7 @@ fn auxiliary_until(
             "phase={phase}; {}",
             auxiliary_diagnosis(application, context, &viewports.borrow(), frames)
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -2072,7 +2072,7 @@ fn 실제_app_보조창_task_runner는_그_창에_세_출처를_보이고_그_�
             "auxiliary task terminal delivery"
         );
         eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
     let delivery = application
         .editor_state
@@ -2381,7 +2381,7 @@ fn live_auxiliary_until(
             return;
         }
         assert!(Instant::now() < deadline, "phase={phase}");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 

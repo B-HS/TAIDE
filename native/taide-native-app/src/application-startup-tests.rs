@@ -49,7 +49,7 @@ fn wait_for_diagnosed(
                 if ready(application) {
                     return;
                 }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(context).await;
             }
         })
         .await
@@ -2450,7 +2450,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                     assert_eq!(index.entries.unwrap()[1].name, "Workspace:query");
                     break;
                 }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(&context).await;
             }
         })
         .await
@@ -2481,7 +2481,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 if selections.selections[selections.primary].head == WORKSPACE_CARET {
                     break;
                 }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(&context).await;
             }
         })
         .await
@@ -2516,7 +2516,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 {
                     break;
                 }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(&context).await;
             }
         })
         .await
@@ -2560,7 +2560,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 {
                     break;
                 }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(&context).await;
             }
         })
         .await
@@ -2726,7 +2726,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 ) {
                     break;
                 }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(&context).await;
             }
         })
         .await
@@ -2882,7 +2882,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 if output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text)
                     if text.galley.job.text == "fn primary() {}"
                     && text.galley.job.sections.iter().map(|section| section.format.color).collect::<HashSet<_>>().len() > 1)) { break; }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(&context).await;
             }
         }).await.expect("actual main-body documentation code did not receive TextMate colors");
     });
@@ -4116,7 +4116,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                 }) {
                     break;
                 }
-                tokio::task::yield_now().await;
+                crate::idle_step::idle_async(&context).await;
             }
         })
         .await
@@ -4280,7 +4280,7 @@ fn actual_app의_아웃라인_workspace_심볼과_구문_접기는_현재_pane�
                     {
                         break;
                     }
-                    tokio::task::yield_now().await;
+                    crate::idle_step::idle_async(&context).await;
                 }
             })
             .await

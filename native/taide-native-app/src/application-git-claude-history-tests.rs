@@ -1164,7 +1164,7 @@ fn 실제_app_claude_diff_탭을_보조_창으로_옮기면_응답_없이_유지
             break center;
         }
         assert!(std::time::Instant::now() < deadline, "보조 창 accept 버튼");
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     };
     viewports
         .borrow_mut()

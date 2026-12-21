@@ -151,7 +151,7 @@ impl Fixture {
                     return request_id;
                 }
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     }
 
@@ -192,7 +192,7 @@ fn client_request(port: u32, token: Option<&str>, offer_mcp: bool) -> Request {
 
 async fn wait_until(mut condition: impl FnMut() -> bool) {
     while !condition() {
-        tokio::task::yield_now().await;
+        crate::idle_step::idle_async(None).await;
     }
 }
 

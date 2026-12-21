@@ -160,7 +160,7 @@ fn paint_until_described(
             "phase={phase}; frames={frames}; {}",
             describe(application)
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 

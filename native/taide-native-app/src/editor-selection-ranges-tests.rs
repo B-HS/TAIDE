@@ -157,7 +157,7 @@ async fn await_native(
             {
                 return;
             }
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(&context).await;
         }
     })
     .await

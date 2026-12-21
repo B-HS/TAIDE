@@ -206,7 +206,7 @@ impl Fixture {
                 break;
             }
             assert!(Instant::now() < deadline);
-            std::thread::yield_now();
+            crate::idle_step::idle(&self.context);
         }
     }
 
@@ -529,7 +529,7 @@ fn ai_edit의_빈지시와_잘못된_응답은_삽입하지않는다() {
                 break result;
             }
             assert!(Instant::now() < deadline);
-            std::thread::yield_now();
+            crate::idle_step::idle(&fixture.context);
         };
         if response == Some("new") {
             assert!(result.is_err());
@@ -713,7 +713,7 @@ fn ai_edit의_실패응답과_종료된_supervisor는_원문을_보존한다() {
             break;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(&fixture.context);
     }
     assert!(
         fixture

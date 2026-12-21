@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/idle-step.rs"]
+mod idle_step;
+
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use taide_model::{app_event::AppEvent, ids::ProjectId, paths::AppPaths, project::Project};
@@ -68,7 +71,7 @@ async fn request(address: SocketAddr, url: &Url, method: &str, extra: &str) -> (
 async fn connections(server: &Server, count: usize) {
     tokio::time::timeout(TIMEOUT, async {
         while server.active_connections() != count {
-            tokio::task::yield_now().await;
+            crate::idle_step::idle_async(None).await;
         }
     })
     .await

@@ -51,7 +51,7 @@ impl Scene {
                 return;
             }
             assert!(Instant::now() < deadline, "phase={phase}");
-            std::thread::yield_now();
+            crate::idle_step::idle(&self.context);
         }
     }
 

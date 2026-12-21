@@ -167,7 +167,7 @@ pub(super) fn wait(
                 })
                 .collect::<Vec<_>>()
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
 }
 
@@ -728,7 +728,7 @@ fn 실제_app_html_미리보기는_외부_수정_뒤_결과를_무효화하고_�
         } else {
             0
         };
-        std::thread::yield_now();
+        crate::idle_step::idle(&context);
     }
 
     std::fs::write(root.join(PAGE_FILE), "<p>next</p>").unwrap();

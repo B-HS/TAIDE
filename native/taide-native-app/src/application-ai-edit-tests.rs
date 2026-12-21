@@ -141,7 +141,7 @@ fn ai_edit_peek(from_palette: bool) {
             break;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     let request = captured.lock().unwrap().last().unwrap().clone();
     assert_eq!(request.file_path, fixture.peek_path);
@@ -244,7 +244,7 @@ fn ai_edit_peek(from_palette: bool) {
             Instant::now() < deadline,
             "closed peek retained AI edit future"
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     assert!(
         !application
@@ -460,7 +460,7 @@ fn ai_edit_body(with_ime_and_mouse: bool, with_split: bool) {
             break;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     let requests = captured.lock().unwrap();
     assert_eq!(requests.len(), 1);
@@ -637,7 +637,7 @@ fn 실제_ai_edit의_재정의_명령은_입력에_도달하고_loading_escape�
     let deadline = Instant::now() + DEADLINE;
     while !reply.is_closed() {
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
     paint(application, context, Vec::new());
@@ -739,7 +739,7 @@ fn 실제_ai_edit의_백틱만_있는_응답은_panic없이_빈응답_toast를_�
         eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
         paint(application, context, Vec::new());
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     assert_eq!(captured.lock().unwrap().len(), 1);
     assert!(
@@ -885,7 +885,7 @@ fn 실제_ai_edit은_anthropic과_gemini를_설정의_provider_model로_요청�
             eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
             paint(application, context, Vec::new());
             assert!(Instant::now() < deadline, "{provider:?} AI edit request");
-            std::thread::yield_now();
+            crate::idle_step::idle(context);
         };
         assert_eq!(request.provider, Some(provider));
         assert_eq!(request.model.as_deref(), Some(model));
@@ -916,7 +916,7 @@ fn 실제_ai_edit은_anthropic과_gemini를_설정의_provider_model로_요청�
                 Instant::now() < deadline,
                 "{provider:?} AI edit credential cancellation"
             );
-            std::thread::yield_now();
+            crate::idle_step::idle(context);
         }
     }
     assert_eq!(
@@ -1013,7 +1013,7 @@ fn 실제_ai_edit의_설정_credential_문서변경은_loading과_preview를_수
                 eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
                 paint(application, context, Vec::new());
                 assert!(Instant::now() < deadline, "AI edit lifetime request");
-                std::thread::yield_now();
+                crate::idle_step::idle(context);
             };
             assert_eq!(request.selection, "old");
             assert_eq!(request.instruction, "rename");
@@ -1031,7 +1031,7 @@ fn 실제_ai_edit의_설정_credential_문서변경은_loading과_preview를_수
                         break;
                     }
                     assert!(Instant::now() < deadline, "AI edit lifetime preview");
-                    std::thread::yield_now();
+                    crate::idle_step::idle(context);
                 }
                 None
             } else {
@@ -1071,7 +1071,7 @@ fn 실제_ai_edit의_설정_credential_문서변경은_loading과_preview를_수
                     Instant::now() < deadline,
                     "AI edit lifetime cancellation: {mutation}"
                 );
-                std::thread::yield_now();
+                crate::idle_step::idle(context);
             }
             let expected = if mutation == "document" {
                 "xold\nkeep"

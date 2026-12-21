@@ -100,7 +100,7 @@ fn ai_inline_candidate_extension(is_provider_late: bool) {
             break;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     if is_provider_late {
         connect_lsp_mock(
@@ -275,7 +275,7 @@ fn ai_inline_tab_under_suggest_message(mode: &str, original: &str, message: &str
             break;
         }
         assert!(Instant::now() < deadline, "AI ghost was not painted");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     paint(
         application,
@@ -290,7 +290,7 @@ fn ai_inline_tab_under_suggest_message(mode: &str, original: &str, message: &str
             break;
         }
         assert!(Instant::now() < deadline, "{message} was not painted");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     assert!(
         application
@@ -440,7 +440,7 @@ fn 실제_ai_inline의_split은_활성뷰만_표시하고_mirror_수락과_undo�
                 break;
             }
             assert!(Instant::now() < deadline, "split AI ghost was not painted");
-            std::thread::yield_now();
+            crate::idle_step::idle(context);
         }
         let other = if source == first { second } else { first };
         assert!(
@@ -607,7 +607,7 @@ fn ai_inline_peek(from_palette: bool) {
             break;
         }
         assert!(Instant::now() < deadline, "peek AI ghost was not painted");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     let request = requests.lock().unwrap().last().unwrap().clone();
     assert_eq!(request.file_path, fixture.peek_path);
@@ -736,7 +736,7 @@ fn 실제_ai_inline의_명시_키_재정의는_입력없이_요청하고_수락�
             Instant::now() < deadline,
             "explicit AI ghost was not painted"
         );
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     let request = requests.lock().unwrap().last().unwrap().clone();
     assert_eq!(request.prefix, ORIGINAL);
@@ -831,7 +831,7 @@ fn 실제_ai_inline의_자격증명_삭제는_표시를_회수하고_원문과_�
             break;
         }
         assert!(Instant::now() < deadline, "AI ghost was not painted");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     application
         .runtime
@@ -952,7 +952,7 @@ fn 실제_ai_inline은_anthropic과_gemini를_설정의_provider_model로_요청
                 Instant::now() < deadline,
                 "{provider:?} ghost was not painted"
             );
-            std::thread::yield_now();
+            crate::idle_step::idle(context);
         }
         assert_eq!(application.services.secrets.0.revision(account), None);
         application
@@ -1158,7 +1158,7 @@ fn 실제_ai_inline은_주입된_응답을_표시하고_수락전_디스크와_�
             break;
         }
         assert!(Instant::now() < deadline, "AI ghost was not painted");
-        std::thread::yield_now();
+        crate::idle_step::idle(context);
     }
     assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), ORIGINAL);
     let request = requests.lock().unwrap().last().unwrap().clone();
