@@ -247,8 +247,8 @@
                 - CI 실패 네 검사: 탐색기 '터미널에서 열기'는 대기 조건이 PTY 연결 전의 짧은 구간에서만 참인 검사 결함으로 확정(결정적 재현 2회 중 2회)해 고침. 내장 TS 2건은 모든 실행에서 통과. context menu 의 peek 닫힘 단언은 로컬 16회 미재현이라 그대로
                 - 메인 결정(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 16절): 쉬는 줄이 없는 대기 반복 11곳은 다음 흔들림 lane 에서 도우미를 넣음, 즉시 다시 그리기 중의 최소 간격은 넣지 않음, `lib.rs` 모듈 위치 반박은 받아들임, 과부하 재현은 보통 우선순위 16-thread 를 먼저 씀
                 - QA `2026-12-17-native-lane-fix-desktop-21-idle-step.md`·`-apply-rest.md`, 버그 문서 `docs/bug/2026-12-17-native-app-test-wait-busy-spin.md`
-            - [ ] 병합(`--no-ff`) → 앱 `cargo check --all-targets` → 게이트 `gate-1222a` → 푸시 → worktree·브랜치·target 회수 → CI 연속 2회 확인
-        - [ ] `fix-desktop-20`(남은 원본 대조 항목): `fix-desktop-21` 병합 뒤의 HEAD 를 기준으로 실행
+            - [ ] 병합(`--no-ff`) → 앱 `cargo check --all-targets` → 게이트 `gate-1222a` → 푸시 → worktree·브랜치·target 회수 → CI 연속 2회 확인. 병합 명령은 02:26 에 보냈으나 사용자 설정의 `git merge` 확인 규칙으로 승인 창에서 2시간 대기하다 닫힘(04:26). 다시 보내 승인을 기다림
+        - [ ] `fix-desktop-20`(남은 원본 대조 항목): 준비 완료(2026-12-22 04:27). worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-20`(브랜치 `lane/fix-desktop-20`, 기준 `5cf6e5ff` = `047344cc` + `fix-desktop-21` 의 lane 커밋. 메인 병합이 승인을 기다리는 동안 준비하려고 lane 커밋을 기준으로 잡았고, 병합 뒤의 메인과 코드가 같음), 지시문 갱신(날짜 `2026-12-22`, 경계 절, 새 대기 반복은 `idle_step` 도우미), script·지시문 전문 재생성. 실행은 사용자가 auto 모드를 벗어나야 함
         - [ ] release 확인: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤)
         - [x] `docs/PROCESS.md` 가 300줄을 넘어, 2026-12-04 원격 클라이언트 lane 절(2026-12-14 에 삭제된 기능의 기록) 네 개를 `docs/history/2026-12-21-process-archive-remote-client-lanes.md` 로 옮김
     - 취소(2026-12-14 원격 삭제 결정): 4차 `rw-fix-closing`(remote-web clippy·fmt를 게이트에 편입. 1건)
