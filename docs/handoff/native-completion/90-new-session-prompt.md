@@ -1,35 +1,33 @@
-# 새 세션 프롬프트 (2026-12-17 새벽 세션 뒤)
+# 새 세션 프롬프트 (2026-12-22 아침 세션 뒤)
 
-아래 "프롬프트" 절 전체를 새 세션의 첫 메시지로 붙여 넣습니다. 특정 모델·도구에 기대지 않게 썼고, Claude Code에서 쓸 때의 보조 설명만 따로 표시했습니다. 이전 프롬프트는 git 에 있습니다: 2026-12-16 새벽 세션 뒤의 것은 `git show 77440f98:docs/handoff/native-completion/90-new-session-prompt.md`, 2026-12-13 세션 뒤의 것은 `git show 13141dd0:docs/handoff/native-completion/90-new-session-prompt.md`, 2026-12-01 의 범용 프롬프트는 `git show a6f3c010:docs/handoff/native-completion/90-new-session-prompt.md`.
+아래 "프롬프트" 절 전체를 새 세션의 첫 메시지로 붙여 넣습니다. 특정 모델·도구에 기대지 않게 썼고, Claude Code에서 쓸 때의 보조 설명만 따로 표시했습니다. 이전 프롬프트는 git 에 있습니다: 2026-12-17 새벽 세션 뒤의 것은 `git show bca1eabf:docs/handoff/native-completion/90-new-session-prompt.md`, 2026-12-16 새벽 세션 뒤의 것은 `git show 77440f98:docs/handoff/native-completion/90-new-session-prompt.md`, 2026-12-13 세션 뒤의 것은 `git show 13141dd0:docs/handoff/native-completion/90-new-session-prompt.md`, 2026-12-01 의 범용 프롬프트는 `git show a6f3c010:docs/handoff/native-completion/90-new-session-prompt.md`.
 
 ## 프롬프트
 
 ```text
-TAIDE 저장소(/Users/hyunseokbyun/development/TAIDE, 브랜치 to_rust_native)의 Rust-native 전환 작업을 이어서 진행해 주세요. 2026-12-16 저녁~17 새벽 세션이 정지돼 있던 lane 4개(fix-desktop-18, 17, 16, 11)와 새 단축키 11개(fix-desktop-19)를 병합했고 CI 를 단축했습니다. 사용자 지시로 fix-desktop-21(앱 검사의 대기 방식)은 실행 15분 만에 정지했고 fix-desktop-20(남은 원본 대조 항목)은 지시문만 써 둔 상태입니다.
+TAIDE 저장소(/Users/hyunseokbyun/development/TAIDE, 브랜치 to_rust_native)의 Rust-native 전환 작업을 이어서 진행해 주세요. 2026-12-21 저녁~22 아침 세션이 fix-desktop-21(앱 검사의 대기 방식)을 병합했고(병합 b18ad1af, 게이트 gate-1222a, CI native 통과 1회), lane 두 개(fix-frontend-1, fix-desktop-20)를 실행 직전까지 준비한 상태에서 사용자의 인터넷이 끊길 예정이라 멈췄습니다. 실행 중이던 작업은 없습니다.
 
 # 먼저 읽을 것 (이 순서대로)
 1. docs/GUIDE.md 전체: 역할, 규칙, lane 한 번의 절차, 결과를 받아들이는 기준.
-2. docs/HANDOFF.md 전체: 지금 상태(3절), 정지된 lane 과 다시 시작하는 방법(3.2절), 결정(4절), 미해결 질문(6절), 환경과 명령·CI 구조(7절), 다음 할 일(8절).
-3. docs/PROCESS.md 의 "진행 중: 저가 모델 구간 전체 검토·테스트" 절 가운데 "새 세션" 줄 아래(2026-12-16 저녁~17 새벽).
-4. docs/acknowledge/2026-12-14-native-fix-session-instructions.md 9~14절: 사용자 문장과 답 원문, 메인이 정한 결정, 정지 지시(13절).
-5. docs/acknowledge/2026-12-16-native-shortcut-new-commands.md(새 단축키의 결정과 구현 결과)와 docs/acknowledge/2026-12-16-ci-native-job-split-and-cache.md(CI 구조와 캐시).
+2. docs/HANDOFF.md 전체: 맨 위 갱신 줄(2026-12-22), 준비된 lane 두 개와 실행 방법(3.2절), 미착수 항목(3.3절), 환경과 명령·CI 구조(7절), 다음 할 일(8절).
+3. docs/PROCESS.md 의 "진행 중: 저가 모델 구간 전체 검토·테스트" 절 가운데 "새 세션(2026-12-21 20:50" 줄 아래.
+4. docs/acknowledge/2026-12-14-native-fix-session-instructions.md 15~16절: 사용자 답 원문과 fix-desktop-21 결과에서 메인이 정한 것.
 
 # 상태 확인 (문서와 다르면 실제 파일을 믿고 문서를 고침)
 - git status(깨끗해야 함), git log --oneline -8, git worktree list, git branch --list 'lane/*'
-- 남아 있어야 하는 worktree: /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 하나(기준 fb1c6450). git status --short 로 새 파일 두 개(QA 초안, 대기 반복 목록 script)만 있고 코드 변경이 없는지 확인합니다.
+- 남아 있어야 하는 worktree 두 개: /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-20(기준 5cf6e5ff), /Users/hyunseokbyun/development/TAIDE-lanes/fix-frontend-1(기준 b18ad1af, node_modules 는 메인 작업 트리의 node_modules 를 가리키는 링크이고 git 이 무시). 둘 다 미커밋 변경이 없어야 합니다.
 - bun docs/utils/2026-11-30-native-matrix-count.ts --areas --remote → 630행, complete 588, partial 16, not-applicable 26
-- gh run list --branch to_rust_native --limit 3 과 gh run view <id> --json jobs → 마지막 코드 push(fix-desktop-19 병합분)의 CI 결과. native 는 묶음 4개(app, app-extra, ui, crates)의 job 이고 넷 모두 success 여야 통과입니다. 실패했으면 gh run download <id> -n native-gate-logs-<묶음> 으로 로그를 받아 실패 검사를 뽑습니다.
-- pgrep -fl taide-native-app → 사용자 확인용 앱이 떠 있으면 그대로 둡니다.
+- gh run list --branch to_rust_native --limit 3 → frontend job 이 TS 단위 검사 1건(search-panel-container.test.tsx 의 'Enter 실행의 실패는 토스트로 알린다')으로 실패하는 것이 알려진 상태입니다. 다른 실패가 있으면 먼저 진단합니다.
+- pgrep -fl taide-native-app → 사용자 확인용 앱(047344cc 빌드, 새 단축키 포함)이 떠 있으면 그대로 둡니다.
 
 # 할 일 (docs/HANDOFF.md 8절의 순서)
-1. 시작하면서 사용자에게 한 번에 모아 선택형으로 묻습니다(추천안을 첫 번째에 둠). 답을 기다리는 동안 답과 무관한 일은 진행합니다.
-   - 정지한 fix-desktop-21 과 시작하지 않은 fix-desktop-20 을 다시 돌릴지, 동시에 몇 개를 돌릴지(추천: fix-desktop-21 먼저 혼자, 이어서 fix-desktop-20. 측정 lane 이라 다른 lane 의 부하에 흔들림)
-   - HANDOFF 6절 1번: 새 빌드에서 직접 확인한 결과(분할선 색 user-17, 새 단축키 11개, 우클릭 메뉴와 커서, 한글 조합 중 단축키, AI provider 실제 키)
-   - HANDOFF 6절 2번: 단축키에서 메인이 정한 동작 가운데 바꿀 것(메인 창의 ⇧⌘W 가 확인 없이 앱을 종료함, ⌃⌘F 의 메뉴 키, ⌥⌘S 가 건너뛰는 탭, ⌥Z, ⇧⌘N)
-2. 확인용 앱을 fix-desktop-19 가 든 빌드로 다시 빌드해 바꿔 띄웁니다(HANDOFF 7절의 명령. 메인이 띄운 프로세스만 pid 로 종료).
-3. fix-desktop-21 을 다시 시작합니다(HANDOFF 3.2절: worktree 를 최신 메인으로 fast-forward → 지시문의 base 갱신 → script 재생성 → 실행). 끝나면 검수 → lane 브랜치 커밋 → --no-ff 병합 → 앱·UI cargo check → 병합 게이트 → TS 검사 → 푸시 → worktree·브랜치·target 회수 → 문서 갱신.
-4. fix-desktop-21 병합 뒤 push 의 CI native 가 재시도 없이 연속 2회 통과하면 31-B2 를 complete 로 올립니다(20-gates-31-33.md). 실패하면 실패 검사가 대기 시간 초과 계열인지 다른 원인인지 가르고 다음 흔들림 lane 을 정합니다.
-5. fix-desktop-20 을 실행합니다(지시문의 base 를 그때의 HEAD 로 채움). 그 뒤는 HANDOFF 8절 5번 이후(남은 후보, 데스크톱 화면 점검, release 확인, 배치 31-B4·B7, 32, 33).
+1. lane 두 개를 함께 실행합니다(고치는 파일이 겹치지 않음): fix-frontend-1(CI frontend 를 깨는 TS 검사 파일 사이의 간섭 수정)과 fix-desktop-20(fix-desktop-16·17 이 남긴 원본 대조 항목). 실행 script 는 docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js 이고 git 이 무시하므로, 없으면 "bun docs/utils/2026-12-03-native-lane-script.ts docs/utils/2026-12-13-native-fix-lanes/<lane>.json docs/utils/2026-12-13-native-fix-lanes/target/<lane>.js --prompts docs/utils/2026-12-13-native-fix-lanes/prompts/<lane>.md" 로 다시 만듭니다.
+2. fix-frontend-1 이 끝나면: 검수 → lane 브랜치 커밋 → --no-ff 병합(사용자 승인 창) → TS 검사(bun run typecheck, lint, format:check, test. Rust 변경이 없어 native 게이트는 돌리지 않음) → 푸시 → CI 확인(frontend 가 통과하는지, native 가 통과하면 31-B2 의 둘째 표본) → 회수(git worktree remove 전에 worktree 안의 node_modules 링크만 지움. 메인 작업 트리의 node_modules 는 건드리지 않음).
+3. fix-desktop-20 이 끝나면: 검수 → lane 브랜치 커밋 → --no-ff 병합(사용자 승인 창) → 앱·UI cargo check → 병합 게이트 → CI 빌드 설정 재현(UI crate 변경) → 푸시 → 회수 → 문서 갱신.
+4. CI native 가 b18ad1af 뒤로 재시도 없이 연속 2회 통과하면 31-B2 를 complete 로 올립니다(20-gates-31-33.md). 첫 표본은 run 50915099723 입니다.
+5. release 확인: release.yml 의 native job 을 workflow_dispatch 로 한 번 실행하고 번들의 LSMinimumSystemVersion 11.0 을 확인합니다(2026-12-21 사용자 답: lane 작업 뒤 실행. 태그와 release 는 만들지 않음).
+6. 다음 흔들림 lane(fix-desktop-22)의 지시문을 씁니다. 후보는 docs/acknowledge/2026-12-14-native-fix-session-instructions.md 16절 끝에 있습니다(쉬는 줄이 없는 대기 반복 11곳, minimap 과부하 흔들림, context menu 의 peek 닫힘 단언 등).
+7. 그 뒤는 HANDOFF 8절 5번 이후(데스크톱 화면 점검, 배치 31-B4·B7, 32, 33)이고, 사용자 실기(새 단축키 11개, 한글 조합 중 단축키, AI provider 실제 키)는 미확인(실기)로 남아 있습니다.
 
 # 일하는 방식
 - 메인 세션은 분해, 지시문 작성, 검수, 병합과 충돌 해결, 게이트, 푸시, 문서만 합니다. 구현·리뷰·수정은 작업자가 lane worktree 에서 합니다. 메인이 직접 하는 것은 병합, 충돌 해소, git rm, 문서, CI 실패의 진단과 재현, 병합된 생성 파일을 따라가는 기계적인 정리(계약 manifest 의 해시 같은 것), 사용자가 지시한 CI workflow·게이트 script 변경까지입니다.
@@ -43,6 +41,11 @@ TAIDE 저장소(/Users/hyunseokbyun/development/TAIDE, 브랜치 to_rust_native)
 - CI 의 캐시나 빌드 설정을 바꿀 때는 "바뀐 코드가 반드시 다시 빌드되는가"를 먼저 확인합니다. cargo 는 저장소 안 crate 의 최신 여부를 파일 수정 시각으로 판단합니다(docs/bug/2026-12-16-ci-target-cache-stale-local-crates.md). ci.yml 의 캐시 복원 뒤 touch 단계를 지우지 않습니다. 소요 시간이 예상과 크게 다르면 의심합니다.
 - 원본 재현이 기준입니다. 판단이 필요하면 원본 TS(src/, src-tauri/)를 확인해 원본과 같은 안을 고르고 docs/acknowledge/ 에 적습니다. 사용자가 정한 "원본과 다름"(html 기본 열기, slot 헤더 끌기, 메뉴 아이콘 제거, ⌘O·⌘, 단축키, AI provider 추가, 새 단축키 11개)은 그대로 둡니다. 원본 기능을 없애거나 범위를 넓히는 일, Cargo.toml·Cargo.lock 변경, vendored fork 수정, 네트워크·도구 설치, 되돌리기 어려운 작업은 사용자에게 묻습니다.
 - 사용자는 같은 종류의 어긋남 전체가 맞기를 요구합니다(정렬, 커서, 메뉴 일관성, 분할선 색). 한 곳을 고칠 때 같은 종류의 화면을 전수 대조하는 검사로 지시합니다.
+
+- push 한 뒤에는 다음 push 전에 그 실행의 CI 결론을 봅니다(gh run list --branch to_rust_native --limit 1). 문서만 바꾼 push 도 frontend job 은 돕니다. 2026-12-21~22 에 이것을 건너뛰어 연속 실패를 10시간 뒤에 발견했습니다. CI 에서만 실패하고 로컬 단독 실행이 통과하면 순서·조합 의존부터 의심합니다.
+- 메인 작업 트리의 git merge 는 사용자 전역 설정의 확인 규칙 때문에 승인 창에서 기다립니다(답이 없으면 2시간 뒤 닫히므로 다시 보냄). 다른 모양의 명령으로 비켜 가지 않습니다. 사용자가 자리에 없을 때 lane 이 끝나면 병합과 무관한 준비를 먼저 끝내고, 돌아왔을 때 필요한 일(병합 승인, lane 실행을 위한 모드 전환)을 한 번에 말합니다.
+  (Claude Code 보조 설명: auto 모드에서는 Workflow 로 lane 을 띄우는 호출이 거절됩니다. 저장소의 .claude/settings.local.json 에 Allow 규칙 Workflow 가 있고, 사용자가 Shift+Tab 으로 auto 모드를 잠깐 벗어난 상태에서 scriptPath 호출을 보내면 실행됩니다. 실행이 시작되면 auto 로 되돌리라고 바로 알립니다. script 전문을 호출에 적어 보내거나 거절된 호출을 그대로 다시 보내지 않습니다. HANDOFF 3.2절 3번의 갱신.)
+- 사용자가 직접 해야 하는 일은 그대로 붙여 넣을 명령 한 줄로 알립니다. 보지 않은 화면의 버튼이나 탭이 있다고 단정하지 않습니다.
 
 # 하지 않는 것
 - --data-dir 없이 native 실행 파일을 켜지 않습니다. .env, secrets/, 키 파일을 읽거나 쓰거나 출력하지 않습니다. 실제 API key 로 Anthropic·Gemini 를 호출하지 않습니다(사용자 실기 항목, 과금).
@@ -62,8 +65,7 @@ TAIDE 저장소(/Users/hyunseokbyun/development/TAIDE, 브랜치 to_rust_native)
 | 문서 | 내용 |
 | --- | --- |
 | `docs/GUIDE.md` | 운영 가이드(역할, 규칙, lane 절차, 결과를 받아들이는 기준, 지시문 쓰는 법) |
-| `docs/HANDOFF.md` | 2026-12-17 새벽 스냅샷. 정지된 lane 과 다시 시작하는 방법(3.2절), 환경과 명령·CI 구조(7절), 다음 할 일(8절) |
-| `docs/PROCESS.md` | 체크리스트와 진행 기록("새 세션" 줄 아래가 2026-12-16 저녁~17 새벽: lane 결과, 게이트, CI, 정지 기록) |
-| `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` | 2026-12-14~17 의 사용자 문장과 답, 메인이 정한 결정, 정지 지시(9~14절이 이번 세션) |
-| `docs/acknowledge/2026-12-16-native-shortcut-new-commands.md`, `2026-12-16-ci-native-job-split-and-cache.md` | 새 단축키의 결정과 구현 결과, CI 구조와 캐시 |
-| `docs/utils/2026-12-13-native-fix-lanes/<lane>.json`, `prompts/<lane>.md` | lane 지시문과 작업자 지시문 전문(정지된 `fix-desktop-21` 은 "다시 시작할 때" 절 포함, `fix-desktop-20` 은 실행 전) |
+| `docs/HANDOFF.md` | 2026-12-17 새벽 스냅샷에 2026-12-21~22 의 갱신을 더한 것. 준비된 lane 두 개와 실행 방법(3.2절), 환경과 명령·CI 구조(7절), 다음 할 일(8절) |
+| `docs/PROCESS.md` | 체크리스트와 진행 기록("새 세션(2026-12-21 20:50" 줄 아래가 이번 세션: lane 결과, 게이트, CI, 진단) |
+| `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` | 사용자 문장과 답, 메인이 정한 결정(15~16절이 이번 세션) |
+| `docs/utils/2026-12-13-native-fix-lanes/<lane>.json`, `prompts/<lane>.md` | lane 지시문과 작업자 지시문 전문(`fix-frontend-1`, `fix-desktop-20` 은 실행 전) |

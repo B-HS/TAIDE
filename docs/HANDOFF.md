@@ -1,7 +1,7 @@
 # HANDOFF — 2026-12-17 새벽 스냅샷 (정지됐던 lane 4개와 새 단축키 11개 병합, CI 단축, lane 하나 정지·하나 미시작)
 
 > 최종 갱신일: 2026-12-22 07:40 · 브랜치 `to_rust_native` · 마지막 게이트는 `gate-1222a`(`b18ad1af`, `fix-desktop-21` 병합 뒤 21단계 통과).
-> 갱신(2026-12-22 07:40): 2026-12-21 저녁에 사용자 지시 "이제 이어서 쭉 해봐"로 새 세션이 시작됐습니다. 6절 1~3번은 답을 받았습니다(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 15절). `fix-desktop-21` 은 병합·게이트(`gate-1222a`)·푸시(`b18ad1af`)·회수까지 끝났습니다. 다음은 lane 두 개(`fix-desktop-20`, `fix-frontend-1`)의 실행이고 둘 다 준비돼 있으며, 실행은 사용자가 auto 모드를 벗어나야 합니다(3.2절). CI `frontend` 가 TS 검사 파일 사이의 간섭으로 push 마다 실패하는 중이고 `fix-frontend-1` 이 그 수정입니다(3.3절). 아래 본문은 2026-12-17 새벽 스냅샷이고 이 세션에서 바뀐 곳에는 날짜를 적었습니다.
+> 갱신(2026-12-22 07:40): 2026-12-21 저녁에 사용자 지시 "이제 이어서 쭉 해봐"로 새 세션이 시작됐습니다. 6절 1~3번은 답을 받았습니다(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 15절). `fix-desktop-21` 은 병합·게이트(`gate-1222a`)·푸시(`b18ad1af`)·회수까지 끝났습니다. 다음은 lane 두 개(`fix-desktop-20`, `fix-frontend-1`)의 실행이고 둘 다 준비돼 있으며, 실행은 사용자가 auto 모드를 벗어나야 합니다(3.2절). CI `frontend` 가 TS 검사 파일 사이의 간섭으로 push 마다 실패하는 중이고 `fix-frontend-1` 이 그 수정입니다(3.3절). 07:50 에 사용자가 인터넷이 곧 끊긴다고 알려 lane 을 띄우지 않고 멈췄습니다(실행 중인 작업 없음, 모두 푸시됨). 이어받는 순서는 8절이고 새 세션 프롬프트는 `docs/handoff/native-completion/90-new-session-prompt.md` 입니다. 아래 본문은 2026-12-17 새벽 스냅샷이고 이 세션에서 바뀐 곳에는 날짜를 적었습니다.
 > 멈춘 이유: 사용자 지시(2026-12-16 23:45 "지금 1시간 30분 넘게도는 lane을 마지막으로 나머지 workflow는 끄고 멈춰"). 그때 돌던 `fix-desktop-19` 만 끝까지 두어 병합했고, `fix-desktop-21` 은 실행 15분 만에 정지했으며 `fix-desktop-20` 은 시작하지 않았습니다. 새 세션 프롬프트는 `docs/handoff/native-completion/90-new-session-prompt.md` 입니다.
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다.
 > 이전 HANDOFF는 git에 있습니다: 2026-12-16 새벽 스냅샷(2026-12-14~15 의 완료 표와 결정 표 전문)은 `git show 77440f98:docs/HANDOFF.md`, 2026-12-13 스냅샷은 `git show bd7c1390:docs/HANDOFF.md`, 2026-12-04 스냅샷(배치 31 게이트, 메인 채택 결정 표, 시도했다가 버린 것 목록)은 `git show a6f3c010:docs/HANDOFF.md`.
@@ -156,9 +156,9 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 1. (완료, 2026-12-21) 상태 확인과 최근 CI: 문서와 같았고, 마지막 문서 push `047344cc` 의 CI(run 49902469775)는 `frontend` 까지 success 였습니다. `fix-desktop-19` 병합분(`683a4456`)의 `frontend` 실패(TS 단위 검사 1건, 3.3절)는 다음 실행에서 재발하지 않았습니다. 다시 나오면 그 TS 검사를 진단합니다(Enter 실행이 검색 이력을 설정에 저장하는 호출과 오류 toast 수집의 순서).
 2. (완료, 2026-12-21) 사용자에게 6절 1~3번을 물어 답을 받았고 확인용 앱을 `fix-desktop-19` 가 든 빌드로 바꿔 띄웠습니다.
-3. `fix-desktop-21`(대기 방식)을 다시 시작합니다(3.2절). 끝나면 검수 → 병합 → 게이트 → 푸시 → 회수. 병합 뒤 CI 연속 2회 통과면 31-B2 를 complete 로 올립니다. 앱 검사 실행 시간(CI 에서 약 7분, 로컬 약 2분 40초)이 줄었는지도 적습니다.
-4. `fix-desktop-20`(남은 원본 대조 항목)을 실행합니다. `fix-desktop-21` 을 먼저 병합한 뒤 그 기준에서 시작하면 충돌이 적습니다.
-5. 남은 후보(lane 으로 넣을지 판단): 3.3절의 흔들림 후보, 보조 창에서 편집기 밖 포커스의 단축키 열과 `main_unfocused_step` 도우미, 공용 HTTP 클라이언트의 redirect 때 API key 헤더 처리(공용 crate), 위치 이력의 기록 경로별 실제 App 검사, 모두 저장이 복원 초안 탭도 저장할지, 다른 OS 의 키 겹침(OS 별 기본 키 형식).
+3. (완료, 2026-12-22) `fix-desktop-21` 병합 `b18ad1af`, 게이트 `gate-1222a`, 푸시, 회수. CI run 50915099723 에서 `native` 통과(31-B2 의 첫 표본). `native (app)` 묶음은 16분 18초로 병합 전과 같아 CI 시간은 줄지 않았습니다.
+4. (다음 한 걸음) lane 두 개를 함께 실행합니다: `fix-frontend-1`(CI `frontend` 를 깨는 TS 검사 파일 사이의 간섭)과 `fix-desktop-20`(남은 원본 대조 항목). 둘 다 worktree·지시문·script 가 준비돼 있습니다(3.2절). Claude Code 에서는 사용자가 auto 모드를 벗어나야 실행됩니다. `fix-frontend-1` 병합 push 의 CI 에서 `frontend` 통과와 `native` 통과(둘째 표본, 31-B2 complete 판정)를 확인합니다. 병합은 사용자 승인 창을 거칩니다.
+5. 다음 흔들림 lane(`fix-desktop-22`) 지시문 작성(후보는 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 16절 끝). 그 밖의 남은 후보(lane 으로 넣을지 판단): 3.3절의 흔들림 후보, 보조 창에서 편집기 밖 포커스의 단축키 열과 `main_unfocused_step` 도우미, 공용 HTTP 클라이언트의 redirect 때 API key 헤더 처리(공용 crate), 위치 이력의 기록 경로별 실제 App 검사, 모두 저장이 복원 초안 탭도 저장할지, 다른 OS 의 키 겹침(OS 별 기본 키 형식).
 6. release 확인(3.3절. 2026-12-21 사용자 답: lane 작업 뒤 실행), 데스크톱 화면 점검.
 7. 그 뒤는 2026-12-04 HANDOFF의 순서입니다: 31-B4 측정·판정, 31-B7 실제 앱 왕복, 배치 32(beta), 배치 33(TS 제거).
 
