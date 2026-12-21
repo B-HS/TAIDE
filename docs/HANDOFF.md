@@ -1,6 +1,7 @@
 # HANDOFF — 2026-12-17 새벽 스냅샷 (정지됐던 lane 4개와 새 단축키 11개 병합, CI 단축, lane 하나 정지·하나 미시작)
 
-> 최종 갱신일: 2026-12-17 05:40 · 브랜치 `to_rust_native` · 마지막 게이트는 `gate-1217a`(`1f8777ad`, `fix-desktop-19` 병합 뒤 21단계 통과).
+> 최종 갱신일: 2026-12-21 21:00 · 브랜치 `to_rust_native` · 마지막 게이트는 `gate-1217a`(`1f8777ad`, `fix-desktop-19` 병합 뒤 21단계 통과).
+> 갱신(2026-12-21): 새 세션이 사용자 지시 "이제 이어서 쭉 해봐"로 시작됐습니다. 6절 1~3번은 답을 받았고(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 15절), 그 답에 따라 `fix-desktop-21` 을 혼자 다시 실행합니다(3.2절). 끝나면 `fix-desktop-20`, 이어서 release 확인입니다. 아래 본문은 2026-12-17 새벽 스냅샷이고 이 세션에서 바뀐 곳에는 날짜를 적었습니다.
 > 멈춘 이유: 사용자 지시(2026-12-16 23:45 "지금 1시간 30분 넘게도는 lane을 마지막으로 나머지 workflow는 끄고 멈춰"). 그때 돌던 `fix-desktop-19` 만 끝까지 두어 병합했고, `fix-desktop-21` 은 실행 15분 만에 정지했으며 `fix-desktop-20` 은 시작하지 않았습니다. 새 세션 프롬프트는 `docs/handoff/native-completion/90-new-session-prompt.md` 입니다.
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`이고, 어떤 실행 환경과 모델로 이어받든 그 문서를 먼저 읽습니다.
 > 이전 HANDOFF는 git에 있습니다: 2026-12-16 새벽 스냅샷(2026-12-14~15 의 완료 표와 결정 표 전문)은 `git show 77440f98:docs/HANDOFF.md`, 2026-12-13 스냅샷은 `git show bd7c1390:docs/HANDOFF.md`, 2026-12-04 스냅샷(배치 31 게이트, 메인 채택 결정 표, 시도했다가 버린 것 목록)은 `git show a6f3c010:docs/HANDOFF.md`.
@@ -50,7 +51,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | lane | 상태 | 위치 | 다시 시작하는 방법 |
 | --- | --- | --- | --- |
-| `fix-desktop-21`(앱 검사의 대기 방식) | 2026-12-16 23:31 시작, 23:46 사용자 지시로 정지. 첫 묶음 idle-step 의 측정을 시작한 단계 | worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21`(브랜치 `lane/fix-desktop-21`, 기준 `fb1c6450`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-21`. 새 파일 두 개(QA 초안 `docs/quality-assurance/2026-12-17-native-lane-fix-desktop-21-idle-step.md`, 목록 script `docs/utils/2026-12-17-native-idle-step-inventory.mjs`), 코드 변경 없음 | 아래 1~3 |
+| `fix-desktop-21`(앱 검사의 대기 방식) | 2026-12-16 23:31 시작, 23:46 사용자 지시로 정지. 2026-12-21 21:00경 사용자 답("21 먼저 혼자, 이어서 20")에 따라 다시 시작: worktree 를 `047344cc` 로 fast-forward, 지시문 `base` 를 `047344cc` 로 갱신, script 재생성. 첫 묶음 idle-step 부터 다시 실행 | worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21`(브랜치 `lane/fix-desktop-21`, 기준 `047344cc`), target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-21`. 시작 시점의 미커밋 파일은 새 파일 두 개(QA 초안 `docs/quality-assurance/2026-12-17-native-lane-fix-desktop-21-idle-step.md`, 목록 script `docs/utils/2026-12-17-native-idle-step-inventory.mjs`) | 끊기면 아래 2~3(worktree 는 이미 최신 기준). 같은 세션이면 `resumeFromRunId` |
 | `fix-desktop-20`(`fix-desktop-16`·`17` 이 남긴 원본 대조 항목) | 지시문만 있음. worktree 없음 | `docs/utils/2026-12-13-native-fix-lanes/fix-desktop-20.json` | `base` 를 그때의 HEAD 로 채우고 `docs/GUIDE.md` 4.1절대로 worktree 와 script 를 만들어 실행 |
 
 `fix-desktop-21` 을 다시 시작하는 방법:
@@ -115,13 +116,12 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 새 세션을 시작할 때 1~3번을 한 번에 모아 묻습니다.
 
-1. 새 빌드에서 직접 확인한 결과. 확인용 앱은 `aefe7b3d` 빌드(분할선 색 수정과 메뉴 변경 포함, 단축키는 아직 없음)로 떠 있었고, `fix-desktop-19` 병합 뒤의 빌드로는 바꾸지 않았습니다(7절). 물을 것:
-    - user-17: 분할선을 끌었다 놓은 뒤 색이 돌아오는지. 자동 검사로는 "놓은 뒤 포인터가 선 근처에 있으면 색이 남는다"까지만 재현했고 "다시 끌어야 돌아온다"는 그대로 재현하지 못했습니다. 여전히 남으면 어떤 조작이었는지(창 가장자리 밖에서 놓기 등)
-    - 새 단축키 11개(체크시트 W절), 우클릭 메뉴와 커서(V절), 버튼·안내 화면·스크롤 막대(U절)
+1. (2026-12-21 답 받음) 새 빌드에서 직접 확인한 결과: "분할선 색 정상, 우클릭 메뉴·커서 정상, 4번(한글 조합 중 단축키)은 체크 안 해봤지만 잘 되겠지". user-17 은 해결로 닫았습니다(체크시트 V-1·V-5 확인됨). 확인용 앱은 2026-12-21 20:56 에 `047344cc` 빌드(새 단축키 11개 포함)로 다시 띄웠습니다(pid 93929). 남은 미확인(실기):
+    - 새 단축키 11개(체크시트 W절), 버튼·안내 화면·스크롤 막대(U절), V절의 나머지(V-2~4, V-6~8)
     - 한글 조합 중 ⌘P 같은 단축키가 먹는지(안 먹으면 winit vendor patch 가 필요해 Cargo 변경 허락을 구함)
     - AI provider: Anthropic·Gemini 키를 넣어 모델 목록, 자동 완성, 인라인 편집, 커밋 메시지가 되는지(실제 호출은 과금). 확인되면 settings-84·85 를 complete 로 올림
-2. 단축키에서 메인이 정한 것 가운데 바꿀 것이 있는지(`docs/acknowledge/2026-12-16-native-shortcut-new-commands.md` "구현 결과"): 메인 창의 ⇧⌘W 가 확인 없이 앱을 종료함, ⌃⌘F 는 앱 메뉴 항목이 받아 키를 바꿔도 메뉴 키가 남음, ⌥⌘S 가 건너뛰는 탭, ⌥Z 로 글자를 넣는 배열, ⇧⌘N 이 "활성 탭을 새 보조 창으로"인 것. 2026-12-17 응답에서 알렸고 답은 아직 없습니다.
-3. 정지한 `fix-desktop-21` 과 시작하지 않은 `fix-desktop-20` 을 다시 돌릴지와 동시에 몇 개를 돌릴지(추천: `fix-desktop-21` 먼저 혼자, 이어서 `fix-desktop-20`).
+2. (2026-12-21 답 받음) 단축키에서 메인이 정한 동작은 "그대로 둠"입니다(메인 창의 ⇧⌘W 가 확인 없이 앱을 종료함, ⌃⌘F 의 메뉴 키, ⌥⌘S 가 건너뛰는 탭, ⌥Z, ⇧⌘N 이 "활성 탭을 새 보조 창으로"인 것).
+3. (2026-12-21 답 받음) lane 은 "21 먼저 혼자, 이어서 20"입니다. release 확인(`release.yml` 의 workflow_dispatch)은 "lane 작업 뒤 실행"입니다.
 4. 헤더 끌기 이동이 "닫은 뒤 놓기" 두 단계인 점과 오래된 요청의 영어 문구(2026-12-15 부터 열려 있음. 원자적으로 만들려면 Tauri 와 함께 쓰는 서버 명령이 필요).
 5. user-1(탐색기 행 클릭)의 "아이콘 위에서도 클릭이 안 된다"는 부분은 수정 전 코드에서도 재현되지 않았습니다. 사용자가 확인해 주기로 했습니다(2026-12-13).
 6. 글꼴 공유 버퍼의 상한 384MiB, egui 기본 글꼴 고지의 저작권자 줄, 우클릭 메뉴 문구 "다른 프로그램으로 열기…", 2026-12-04 HANDOFF 6절의 남은 질문(beta 기간과 대상, HTML 미리보기 두 행의 원본 동작, GPU 장치 손실 대응 범위, terminal-agent-19의 Option+E 등)은 그대로 열려 있습니다.
@@ -153,12 +153,12 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 ## 8. 다음 TODO (우선순위 순)
 
-1. 0절의 상태 확인 뒤 최근 CI 결과를 봅니다. `fix-desktop-19` 병합분(`683a4456`)은 `native`·`rust` 통과, `frontend` 는 TS 단위 검사 1건의 흔들림으로 실패였습니다(3.3절). 그 뒤의 문서 push 에서 `frontend` 가 다시 실패했으면 그 TS 검사를 먼저 진단합니다(Enter 실행이 검색 이력을 설정에 저장하는 호출과 오류 toast 수집의 순서).
-2. 사용자에게 6절 1~3번을 묻습니다. 확인용 앱을 `fix-desktop-19` 가 든 빌드로 바꿔 띄웁니다(7절).
+1. (완료, 2026-12-21) 상태 확인과 최근 CI: 문서와 같았고, 마지막 문서 push `047344cc` 의 CI(run 49902469775)는 `frontend` 까지 success 였습니다. `fix-desktop-19` 병합분(`683a4456`)의 `frontend` 실패(TS 단위 검사 1건, 3.3절)는 다음 실행에서 재발하지 않았습니다. 다시 나오면 그 TS 검사를 진단합니다(Enter 실행이 검색 이력을 설정에 저장하는 호출과 오류 toast 수집의 순서).
+2. (완료, 2026-12-21) 사용자에게 6절 1~3번을 물어 답을 받았고 확인용 앱을 `fix-desktop-19` 가 든 빌드로 바꿔 띄웠습니다.
 3. `fix-desktop-21`(대기 방식)을 다시 시작합니다(3.2절). 끝나면 검수 → 병합 → 게이트 → 푸시 → 회수. 병합 뒤 CI 연속 2회 통과면 31-B2 를 complete 로 올립니다. 앱 검사 실행 시간(CI 에서 약 7분, 로컬 약 2분 40초)이 줄었는지도 적습니다.
 4. `fix-desktop-20`(남은 원본 대조 항목)을 실행합니다. `fix-desktop-21` 을 먼저 병합한 뒤 그 기준에서 시작하면 충돌이 적습니다.
 5. 남은 후보(lane 으로 넣을지 판단): 3.3절의 흔들림 후보, 보조 창에서 편집기 밖 포커스의 단축키 열과 `main_unfocused_step` 도우미, 공용 HTTP 클라이언트의 redirect 때 API key 헤더 처리(공용 crate), 위치 이력의 기록 경로별 실제 App 검사, 모두 저장이 복원 초안 탭도 저장할지, 다른 OS 의 키 겹침(OS 별 기본 키 형식).
-6. 데스크톱 화면 점검, release 확인(3.3절).
+6. release 확인(3.3절. 2026-12-21 사용자 답: lane 작업 뒤 실행), 데스크톱 화면 점검.
 7. 그 뒤는 2026-12-04 HANDOFF의 순서입니다: 31-B4 측정·판정, 31-B7 실제 앱 왕복, 배치 32(beta), 배치 33(TS 제거).
 
 lane이 남긴 테스트 부채와 후보는 각 QA 문서의 "테스트 부채"·"남은 후보" 절과 `docs/PROCESS.md`의 "남은 후보" 줄에 있습니다.

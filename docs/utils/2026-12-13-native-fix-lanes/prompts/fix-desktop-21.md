@@ -4,7 +4,7 @@
 
 Workflow 도구가 없는 실행 환경에서도 같은 lane을 그대로 돌릴 수 있게, 작업자에게 주는 지시문을 단계 순서대로 적었습니다. 절차는 `docs/memory/2026-10-28-native-lane-operations.md` 8절입니다.
 
-- 기준 커밋: `fb1c6450`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21`(브랜치 `lane/fix-desktop-21`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-21`.
+- 기준 커밋: `047344cc`. worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21`(브랜치 `lane/fix-desktop-21`), cargo target `/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-21`.
 - 단계마다 새 작업자 세션 하나를 worktree 에서 실행하고, 아래 지시문 전체를 그대로 줍니다. 구현 묶음은 적힌 순서대로 하나씩 합니다(동시에 돌리지 않음).
 - 리뷰 단계 지시문의 "작업자 요약" JSON 과 수정 단계 지시문의 "차단"·"과대 판정"·"비차단" JSON 은 자리표시자입니다. 앞 단계가 실제로 돌려준 값으로 바꿔 넣습니다.
 - 수정 단계는 리뷰의 verdict 가 "needs-fix"이거나 statusOverclaims 가 비어 있지 않을 때만 실행합니다.
@@ -287,7 +287,7 @@ QA 묶음키는 "apply-rest" 입니다.
 
 ````text
 당신은 TAIDE Rust-native 전환 "fix-desktop-21" lane 의 읽기 전용 리뷰어입니다. 한국어. 파일 수정·git 상태 변경·cargo 실행 금지(Read·Grep·Glob 과 git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 diff/show/log/status 한 줄 명령만).
-대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 의 기준 커밋 fb1c6450 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 diff fb1c6450 --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/03-architecture.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/30-pending-permissions.md.
+대상: worktree /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 의 기준 커밋 047344cc 대비 전체 변경(git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 diff 047344cc --stat, git -C /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21 status 의 새 파일). 기준 문서: /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/20-gates-31-33.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/03-architecture.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/04-rules-and-conventions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/06-decisions.md, /Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-21/docs/handoff/native-completion/30-pending-permissions.md.
 lane 지시(메인 채택 결정 포함): # 저가 모델 구간 수정 lane 의 공통 배경 (2026-12-13, 아래 경로는 이 lane worktree 기준 상대 경로)
 
 2026-12-04 이후 저가 모델이 구현한 구간(62694902..3b5fdeef)을 2026-12-13 에 독립 검토했고, finding 192건 중 confirmed 180건과 uncertain 7건이 나왔습니다. 이 lane 은 그 결함을 고칩니다. 새 기능을 만들지 않습니다.
