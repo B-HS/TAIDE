@@ -239,6 +239,7 @@
     - [ ] 새 세션(2026-12-21 20:50, 사용자 "이제 이어서 쭉 해봐"): 상태가 문서와 같음을 확인. HEAD `047344cc`(원격과 같음), worktree 는 정지된 `fix-desktop-21` 하나(새 파일 두 개, 코드 변경 없음), 기능표 630행·complete 588·partial 16·not-applicable 26, 마지막 문서 push 의 CI(run 49902469775) success, 확인용 앱은 꺼져 있었음, 디스크 여유 440GiB. 선택형 질문 네 개의 답(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 15절): lane 은 "21 먼저 혼자, 이어서 20", 실기는 "분할선 색 정상, 우클릭 메뉴·커서 정상"(user-17 닫음, 한글 조합 중 단축키는 미확인), 단축키 동작은 "그대로 둠", release 확인은 "lane 작업 뒤 실행"
         - [x] 확인용 앱을 `047344cc` 빌드(새 단축키 11개 포함)로 다시 띄움(20:56, pid 93929, 격리 데이터 `/private/tmp/taide-live-1214`, 창 캡처 `/Users/hyunseokbyun/development/TAIDE-lanes/logs/shots-1221/live-047344cc.png`)
         - [ ] `fix-desktop-21` 다시 시작(혼자 실행): worktree 를 `047344cc` 로 fast-forward(새 파일 두 개 그대로), 지시문 `base` 를 `047344cc` 로 고치고 script·지시문 전문 재생성(전문에서 바뀐 것은 기준 커밋 두 곳). 끝나면 검수 → lane 커밋 → `--no-ff` 병합 → 앱·UI `cargo check` → 게이트 → 푸시 → 회수 → CI 연속 2회 확인(31-B2)
+            - 준비 완료(21:00). auto 모드에서 workflow 실행 호출(`scriptPath`, 이어서 script 전문을 적은 호출)이 거절되어 사용자 승인을 기다림(21:02). 작업자는 아직 돌지 않음. 전문을 적은 호출의 글이 생성된 script 파일과 글자 단위로 같음을 세션 기록에서 확인
         - [ ] `fix-desktop-20`(남은 원본 대조 항목): `fix-desktop-21` 병합 뒤의 HEAD 를 기준으로 실행
         - [ ] release 확인: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤)
         - [ ] `docs/PROCESS.md` 가 300줄을 넘어, 2026-12-04 원격 클라이언트 lane 절(2026-12-14 에 삭제된 기능의 기록)을 `docs/history/` 로 옮김
