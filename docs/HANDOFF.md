@@ -161,9 +161,9 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 4. (진행 중, 2026-12-22 09:28 시작. 실행 ID 는 `docs/PROCESS.md` 의 "새 기기에서 이어감" 줄 아래. 31-B2 의 둘째 표본은 run 50934457532 에서 이미 얻음) lane 두 개를 함께 실행합니다: `fix-frontend-1`(CI `frontend` 를 깨는 TS 검사 파일 사이의 간섭)과 `fix-desktop-20`(남은 원본 대조 항목). 둘 다 worktree·지시문·script 가 준비돼 있습니다(3.2절). Claude Code 에서는 사용자가 auto 모드를 벗어나야 실행됩니다. `fix-frontend-1` 병합 push 의 CI 에서 `frontend` 통과와 `native` 통과(둘째 표본, 31-B2 complete 판정)를 확인합니다. 병합은 사용자 승인 창을 거칩니다.
 5. 다음 흔들림 lane(`fix-desktop-22`) 지시문 작성(후보는 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 16절 끝). 그 밖의 남은 후보(lane 으로 넣을지 판단): 3.3절의 흔들림 후보, 보조 창에서 편집기 밖 포커스의 단축키 열과 `main_unfocused_step` 도우미, 공용 HTTP 클라이언트의 redirect 때 API key 헤더 처리(공용 crate), 위치 이력의 기록 경로별 실제 App 검사, 모두 저장이 복원 초안 탭도 저장할지, 다른 OS 의 키 겹침(OS 별 기본 키 형식).
 6. release 확인(3.3절. 2026-12-21 사용자 답: lane 작업 뒤 실행), 데스크톱 화면 점검.
-    - 사용자 실기의 시점(2026-12-22 사용자 답): `fix-desktop-20` 마무리, release 확인, `fix-desktop-22`, 화면 점검이 끝난 뒤 한 번에 실사용하며 피드백을 줌. 그 전에 실기를 나눠 요청하지 않음. 넘길 때 실기 항목을 실사용 순서의 목록 하나로 모아 함께 줌(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 17절)
+    - 사용자 실기의 시점(2026-12-22 사용자 답): native 정식 release 뒤에 한 번. 그 전에 실기를 요청하거나 확인용 앱을 넘기지 않음(`docs/acknowledge/2026-12-22-native-direct-release-without-beta.md`)
 7. 그 뒤는 2026-12-04 HANDOFF의 순서입니다: 31-B4 측정·판정, 31-B7 실제 앱 왕복, 배치 32(beta), 배치 33(TS 제거).
-    - 갱신(2026-12-22 사용자 결정): beta 없이 바로 출시합니다. 사용자 직접 확인 → 피드백 수정 → native 정식 release. Windows·Linux 단축키 겹침은 고치지 않습니다. 배치 33(기존 코드 제거)은 출시 뒤 따로 묻습니다(`docs/acknowledge/2026-12-22-native-direct-release-without-beta.md`)
+    - 갱신(2026-12-22 사용자 결정): beta 와 출시 전 직접 확인 없이 바로 출시합니다. 화면 점검 → native 정식 release → 사용자가 출시된 앱을 실사용하며 직접 확인 → 다음 버전에서 수정. Windows·Linux 단축키 겹침은 고치지 않습니다. 배치 33(기존 코드 제거)은 출시 뒤 따로 묻습니다(`docs/acknowledge/2026-12-22-native-direct-release-without-beta.md`)
 
 lane이 남긴 테스트 부채와 후보는 각 QA 문서의 "테스트 부채"·"남은 후보" 절과 `docs/PROCESS.md`의 "남은 후보" 줄에 있습니다.
 
