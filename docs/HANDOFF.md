@@ -27,7 +27,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 ## 2. 현재 목표
 
 - 최종 목표는 그대로입니다: 원본 TS 화면·상태·상호작용을 재현한 native 앱으로 전환하고, 게이트와 beta를 거친 뒤 TS·Tauri·Monaco·xterm 코드를 제거합니다(`docs/handoff/native-completion/01-product-and-goal.md`, `20-gates-31-33.md`). 예외는 원격 접속 기능과, 사용자가 정한 "원본과 다름" 항목들입니다(4절).
-- 가장 가까운 목표: 재시도 없는 게이트로 CI `native` 가 안정적으로 통과하는 것(31-B2). 2026-12-16 밤의 CI 는 통과와 시간 초과 실패가 섞였고, 원인 후보(앱 검사의 대기 방식)를 고치는 lane `fix-desktop-21` 이 정지된 채 남아 있습니다.
+- 가장 가까운 목표: 재시도 없는 게이트로 CI `native` 가 안정적으로 통과하는 것(31-B2)은 2026-12-22 에 채웠습니다(run 50915099723, 50934457532). 지금은 CI `frontend` 를 깨는 TS 검사 1건(`fix-frontend-1`)과 남은 원본 대조 항목(`fix-desktop-20`)이 다음 목표입니다.
 - 지금까지 얻은 결론: 자동 검사가 모두 통과해도 화면 배치와 클릭, 느린 기기에서의 순서 경합은 잡히지 않습니다. 사용자가 띄워 둔 빌드를 직접 써 보며 알려 주는 방식이 화면 결함을 가장 잘 잡았습니다.
 
 ## 3. 완료 / 진행 중 / 미착수
@@ -158,7 +158,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 1. (완료, 2026-12-21) 상태 확인과 최근 CI: 문서와 같았고, 마지막 문서 push `047344cc` 의 CI(run 49902469775)는 `frontend` 까지 success 였습니다. `fix-desktop-19` 병합분(`683a4456`)의 `frontend` 실패(TS 단위 검사 1건, 3.3절)는 다음 실행에서 재발하지 않았습니다. 다시 나오면 그 TS 검사를 진단합니다(Enter 실행이 검색 이력을 설정에 저장하는 호출과 오류 toast 수집의 순서).
 2. (완료, 2026-12-21) 사용자에게 6절 1~3번을 물어 답을 받았고 확인용 앱을 `fix-desktop-19` 가 든 빌드로 바꿔 띄웠습니다.
 3. (완료, 2026-12-22) `fix-desktop-21` 병합 `b18ad1af`, 게이트 `gate-1222a`, 푸시, 회수. CI run 50915099723 에서 `native` 통과(31-B2 의 첫 표본). `native (app)` 묶음은 16분 18초로 병합 전과 같아 CI 시간은 줄지 않았습니다.
-4. (다음 한 걸음) lane 두 개를 함께 실행합니다: `fix-frontend-1`(CI `frontend` 를 깨는 TS 검사 파일 사이의 간섭)과 `fix-desktop-20`(남은 원본 대조 항목). 둘 다 worktree·지시문·script 가 준비돼 있습니다(3.2절). Claude Code 에서는 사용자가 auto 모드를 벗어나야 실행됩니다. `fix-frontend-1` 병합 push 의 CI 에서 `frontend` 통과와 `native` 통과(둘째 표본, 31-B2 complete 판정)를 확인합니다. 병합은 사용자 승인 창을 거칩니다.
+4. (진행 중, 2026-12-22 09:28 시작. 실행 ID 는 `docs/PROCESS.md` 의 "새 기기에서 이어감" 줄 아래. 31-B2 의 둘째 표본은 run 50934457532 에서 이미 얻음) lane 두 개를 함께 실행합니다: `fix-frontend-1`(CI `frontend` 를 깨는 TS 검사 파일 사이의 간섭)과 `fix-desktop-20`(남은 원본 대조 항목). 둘 다 worktree·지시문·script 가 준비돼 있습니다(3.2절). Claude Code 에서는 사용자가 auto 모드를 벗어나야 실행됩니다. `fix-frontend-1` 병합 push 의 CI 에서 `frontend` 통과와 `native` 통과(둘째 표본, 31-B2 complete 판정)를 확인합니다. 병합은 사용자 승인 창을 거칩니다.
 5. 다음 흔들림 lane(`fix-desktop-22`) 지시문 작성(후보는 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 16절 끝). 그 밖의 남은 후보(lane 으로 넣을지 판단): 3.3절의 흔들림 후보, 보조 창에서 편집기 밖 포커스의 단축키 열과 `main_unfocused_step` 도우미, 공용 HTTP 클라이언트의 redirect 때 API key 헤더 처리(공용 crate), 위치 이력의 기록 경로별 실제 App 검사, 모두 저장이 복원 초안 탭도 저장할지, 다른 OS 의 키 겹침(OS 별 기본 키 형식).
 6. release 확인(3.3절. 2026-12-21 사용자 답: lane 작업 뒤 실행), 데스크톱 화면 점검.
 7. 그 뒤는 2026-12-04 HANDOFF의 순서입니다: 31-B4 측정·판정, 31-B7 실제 앱 왕복, 배치 32(beta), 배치 33(TS 제거).

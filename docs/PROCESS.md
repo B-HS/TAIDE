@@ -35,7 +35,7 @@
 그 뒤(순서대로, 2026-12-04 사용자 지시로 계속 진행):
 
 - [x] 31-B2의 최종 구조 재실행(2026-12-03 밤, `b71d11ef`, 로그 `gate-1203n`): 루트 workspace 전체 테스트 197개 실행 파일 2561 통과·실패 0, remote-web inspection 53 통과, `taide-native-retained` 10 통과, 앱 release profile의 경계 검사 16개는 부하 없이 23회와 루트 workspace 테스트 부하 중 10회 모두 통과. 기록 `docs/quality-assurance/2026-12-03-native-gate-b2-automated-checks.md` 10절
-- [ ] 31-B2 마무리: 병합 게이트 `gate-1204b`·`gate-1204c`·`gate-1204d` 통과. CI `native` job 첫 실행 확인만 남음. `.github/workflows/ci.yml`은 `dev`·`main` push와 PR에서만 트리거되어 `to_rust_native` push로는 실행되지 않음. 첫 실행은 dev/main 통합 또는 PR 시점
+- [x] 31-B2 마무리(2026-12-22 complete, `20-gates-31-33.md` 31-B2 절 끝의 갱신 줄): 병합 게이트 `gate-1204b`·`gate-1204c`·`gate-1204d` 통과. CI `native` job 첫 실행 확인만 남음. `.github/workflows/ci.yml`은 `dev`·`main` push와 PR에서만 트리거되어 `to_rust_native` push로는 실행되지 않음. 첫 실행은 dev/main 통합 또는 PR 시점
 - [x] gate-b4 lane(2026-12-04 마감): 31-B4의 계측·로컬 span·fixture·판정 script·측정 절차. lane `61e9343d`, 병합 `2143e41a`, `gate-1204d` 21단계 0, 푸시, worktree·브랜치·target(12.9GiB) 회수. 31-B4는 실제 release 측정·판정이 남아 partial. QA `2026-12-03-native-gate-b4-instrumentation.md`, `…-measurement.md`
 - [x] followups-5 lane(2026-12-04 마감): shell-settings·terminal-fonts·completion-tab·editor-extract 구현, 리뷰 pass(차단 0), lane `bf881429`, 병합 `46301320`, 게이트 `gate-1204c` 21단계 0, 푸시, worktree·브랜치·target(23.7GiB) 회수. terminal-agent-79는 굵기 합성 미확인으로 partial. QA 5개와 리뷰 테스트 부채 `2026-12-04-native-lane-followups-5-review.md`
 - [ ] 원격 브라우저 클라이언트 구현 lane 9개(A → B → C~I). 2026-12-04에 사용자가 동결 해제, beta는 원격 없이 먼저, 글꼴 Noto Sans KR + JP를 정함. lane A(`rw-entry`)를 2026-12-04에 시작(기준 `9714b8d9`). lane 지시문 `docs/utils/2026-12-03-native-lanes/rw-*.json` 9개와 작업자 지시문 전문 `prompts/rw-*.md`. 시작 전 메인 준비 일은 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md` "실행 순서"
@@ -258,8 +258,10 @@
             - [x] CI `frontend` 실패의 재현을 새 기기에서도 확인: 두 파일을 함께 돌리면 종료 1(13 통과·1 실패), 뒤 파일만 돌리면 종료 0(12 통과)
             - [x] lane 실행 script 생성기(`docs/utils/2026-12-03-native-lane-script.ts`)와 기계 확인 script 가 저장소 위치를 스스로 찾게 고침. 지시문 JSON 은 바꾸지 않음
             - [x] worktree 두 개를 새로 만듦: `/Users/woka/personal-repo/TAIDE-lanes/fix-frontend-1`(기준 `b18ad1af`, `node_modules` 링크), `/Users/woka/personal-repo/TAIDE-lanes/fix-desktop-20`(기준 `5cf6e5ff`). 이전 기기의 같은 이름 worktree 는 작업자가 돌기 전이라 버려도 됨
-            - [ ] 기준 게이트: lane 이 고치기 전 코드가 새 기기와 Rust 1.100.1 에서 21단계를 통과하는지 먼저 확인(로그 `/Users/woka/personal-repo/TAIDE-lanes/logs/gate-1222b`)
-            - [ ] `fix-frontend-1` 실행, `fix-desktop-20` 은 기준 게이트를 확인한 뒤 실행
+            - [x] 기준 게이트 `gate-1222b`(2026-12-22 09:23~09:43, `e611c7a4`, 로그 `/Users/woka/personal-repo/TAIDE-lanes/logs/gate-1222b`): 21단계 모두 0. 앱 1812·inspection 18·UI 1229·editor 492(무시 1)·syntax 187(무시 3)·terminal 172·retained 10·공용 515, 실패 0. `gate-1222a` 와 같은 수. 중간부터 lane 2개와 함께 돌았고 앱 lib 은 305.60초(이전 기기 162.42초)
+            - [x] CI(09:23 push `e611c7a4`, run 50934457532): `native` 네 묶음과 `rust` success(`app` 16분 46초), `frontend` 는 알려진 TS 검사 1건으로 failure(2979 통과). `native` 가 `b18ad1af` 뒤 재시도 없이 연속 2회 통과해 31-B2 를 complete 로 올림(`20-gates-31-33.md`)
+            - [ ] lane 두 개 실행(2026-12-22 09:29 무렵, 사용자가 auto 모드를 벗어나 "실행"이라고 답한 뒤): `fix-frontend-1` `wf_ef574d5b-5cd`(task `wls4i592i`), `fix-desktop-20` `wf_6c0efbc8-9cb`(task `w2y12rot5`). 모드를 바꾸는 횟수를 줄이려고 기준 게이트가 도는 중에 함께 시작함(게이트의 시간 초과 실패는 부하 여부를 따로 확인)
+            - 사용자 지시(2026-12-22): 이 세션에서는 opencode 를 쓰지 않음. 메인과 lane 작업자 모두 해당
         - [ ] release 확인: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤)
         - [x] `docs/PROCESS.md` 가 300줄을 넘어, 2026-12-04 원격 클라이언트 lane 절(2026-12-14 에 삭제된 기능의 기록) 네 개를 `docs/history/2026-12-21-process-archive-remote-client-lanes.md` 로 옮김
     - 취소(2026-12-14 원격 삭제 결정): 4차 `rw-fix-closing`(remote-web clippy·fmt를 게이트에 편입. 1건)
