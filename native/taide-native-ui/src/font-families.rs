@@ -1,4 +1,4 @@
-use egui::{FontFamily, Ui};
+use egui::{Context, FontFamily, Ui};
 
 pub const MEDIUM_FAMILY: &str = "taide-ui-medium";
 pub const SEMIBOLD_FAMILY: &str = "taide-ui-semibold";
@@ -10,19 +10,23 @@ pub const EDITOR_BOLD_FAMILY: &str = "taide-editor-bold";
 pub const CODICON_FAMILY: &str = "taide-monaco-codicons";
 
 pub fn codicons(ui: &Ui) -> FontFamily {
-    available(ui, CODICON_FAMILY)
+    available(ui.ctx(), CODICON_FAMILY)
 }
 
 pub fn medium(ui: &Ui) -> FontFamily {
-    available(ui, MEDIUM_FAMILY)
+    medium_in(ui.ctx())
+}
+
+pub fn medium_in(context: &Context) -> FontFamily {
+    available(context, MEDIUM_FAMILY)
 }
 
 pub fn semibold(ui: &Ui) -> FontFamily {
-    available(ui, SEMIBOLD_FAMILY)
+    available(ui.ctx(), SEMIBOLD_FAMILY)
 }
 
 pub fn bold(ui: &Ui) -> FontFamily {
-    available(ui, BOLD_FAMILY)
+    available(ui.ctx(), BOLD_FAMILY)
 }
 
 pub fn editor_bold(ui: &Ui) -> FontFamily {
@@ -49,9 +53,9 @@ pub fn code_semibold(ui: &Ui) -> FontFamily {
     FontFamily::Monospace
 }
 
-fn available(ui: &Ui, name: &str) -> FontFamily {
+fn available(context: &Context, name: &str) -> FontFamily {
     let family = FontFamily::Name(name.into());
-    if ui.fonts(|fonts| fonts.definitions().families.contains_key(&family)) {
+    if context.fonts(|fonts| fonts.definitions().families.contains_key(&family)) {
         family
     } else {
         FontFamily::Proportional

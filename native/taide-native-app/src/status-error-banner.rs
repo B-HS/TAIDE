@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, FontId, Id, LayerId, Rect, Sense, Stroke, Vec2
 use taide_model::{
     error::AppResult, locale::ResolvedLocale, settings::Settings, theme::ResolvedTheme,
 };
+use taide_native_ui::line_text;
 use taide_runtime::{AppState, locale_actions, theme_actions};
 
 use crate::presentation_refresh::{Appearances, Resolved};
@@ -210,7 +211,7 @@ fn banner(
     );
     ui.put(
         message_rect,
-        egui::Label::new(message_text).selectable(false),
+        line_text::Label::new(message_text).selectable(false),
     );
     let retry_rect = Rect::from_min_size(
         pos2(
@@ -222,7 +223,7 @@ fn banner(
     let response = ui.interact(retry_rect, ui.id().with("retry"), Sense::click());
     let is_enabled = ui.is_enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, is_enabled, retry));
-    ui.painter().galley(retry_rect.min, retry_text, color);
+    line_text::paint(ui.painter(), retry_rect.min, retry_text, color);
     Ok(response.clicked())
 }
 

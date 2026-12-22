@@ -1859,6 +1859,9 @@ mod layout_autosave_tests;
 #[path = "../application-lifecycle-parity-tests.rs"]
 mod lifecycle_parity_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-modal-backdrop-tests.rs"]
+mod modal_backdrop_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-notifications-tests.rs"]
 pub(in crate::application) mod notifications_tests;
 #[cfg(all(test, unix))]
@@ -1879,3 +1882,6 @@ mod status_bar_layout_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-welcome-layout-tests.rs"]
 mod welcome_layout_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-widget-foundation-tests.rs"]
+mod widget_foundation_tests;

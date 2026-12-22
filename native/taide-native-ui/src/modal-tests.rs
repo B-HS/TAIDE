@@ -476,10 +476,11 @@ fn 전환이_없는_레이어는_테마_scrim과_그림자_테두리를_그대�
     let output = scene.frame(Vec::new(), Step::Open, None);
     assert!(covers_screen_with(&output, CHROME.scrim(1.0)));
     let rects = rects(&output);
+    let shadow = css_shadow(SHADOW_OFFSET, SHADOW_BLUR, CHROME.shadow);
     assert!(
         rects
             .iter()
-            .any(|rect| rect.blur_width == f32::from(SHADOW_BLUR) && rect.fill == CHROME.shadow)
+            .any(|rect| rect.blur_width == f32::from(shadow.blur) && rect.fill == CHROME.shadow)
     );
     assert!(rects.iter().any(|rect| {
         rect.fill == CHROME.background

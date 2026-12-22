@@ -201,7 +201,7 @@ pub(crate) fn show_prepared(
                     .tint(color),
             );
             ui.add(
-                egui::Label::new(
+                taide_native_ui::line_text::Label::new(
                     egui::RichText::new(crate::presentation::message(locale, state.label(), &[]))
                         .font(FontId::proportional(TEXT_SIZE))
                         .color(color),

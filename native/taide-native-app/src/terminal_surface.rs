@@ -1363,7 +1363,7 @@ fn terminal_context_menu(
         menu_ui.scope_builder(
             egui::UiBuilder::new().accessibility_parent(menu_owner),
             |menu_ui| {
-                menu_ui.set_min_width(ui_menu::MIN_WIDTH);
+                menu_ui.set_min_width(ui_menu::MIN_CONTENT_WIDTH);
                 ui_menu::prepare_search(
                     menu_ui,
                     menu_owner,
@@ -1427,7 +1427,7 @@ fn terminal_context_menu(
                 let (split, submenu) =
                     ui_menu::submenu(menu_ui, split_trigger, open_override, |submenu| {
                         use taide_model::layout::DropEdge;
-                        submenu.set_min_width(ui_menu::MIN_WIDTH);
+                        submenu.set_min_width(ui_menu::MIN_CONTENT_WIDTH);
                         ui_menu::prepare_search(
                             submenu,
                             split_owner,

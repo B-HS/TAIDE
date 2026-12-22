@@ -2773,6 +2773,44 @@ fn problems_상태_버튼은_오류만_센_숫자를_오류가_있을때만_오�
 }
 
 #[test]
+fn problems_상태_버튼은_원본처럼_키보드_초점에만_app_focus_border_테두리를_그린다() {
+    let state = taide_runtime::AppState::new(taide_model::paths::AppPaths::new(
+        std::env::temp_dir().join(format!(
+            "taide-problems-focus-{}",
+            taide_model::ids::ProjectId::new()
+        )),
+    ));
+    let theme =
+        taide_runtime::theme_actions::theme_get(&state, "vscode-dark-modern".into()).unwrap();
+    let focus = crate::presentation::color(&theme, "app.focusBorder").unwrap();
+    let appearance = Appearance::new(&theme).unwrap();
+    let (_, locale) = batch_appearance_locale();
+    let context = egui::Context::default();
+    taide_native_ui::ui_focus::install(&context);
+    let slot = ShellSlotId::new();
+    let mut views = Views::new("en-US").unwrap();
+    let mut outlines = |events| {
+        let mut output = context.run_ui(input(events), |ui| {
+            views
+                .show_status(ui, Some(&slot), &Store::default(), &locale, &appearance)
+                .unwrap();
+        });
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Rect(rect)
+                    if rect.stroke == egui::Stroke::new(1.0, focus))
+            })
+            .count()
+    };
+    assert_eq!(outlines(Vec::new()), 0);
+    outlines(batch_keys(&[(egui::Key::Tab, true, false)]));
+    assert_eq!(outlines(Vec::new()), 1);
+}
+
+#[test]
 fn problems_빈_목록_안내는_원본_problems_panel처럼_아이콘과_글을_8px_간격으로_머리_아래_본문_가운데에_둔다()
  {
     let (appearance, locale) = batch_appearance_locale();

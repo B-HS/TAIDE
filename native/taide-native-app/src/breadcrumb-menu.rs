@@ -140,6 +140,7 @@ impl Menu {
         }
         let opened = !was_open && Popup::is_id_open(ui.ctx(), id);
         if !Popup::is_id_open(ui.ctx(), id) {
+            ui_menu::show(Popup::menu(&trigger).id(id).open_memory(None), |_| ());
             self.was_focused = false;
             self.search.clear();
             ui.ctx().accesskit_node_builder(trigger.id, |node| {
@@ -286,97 +287,97 @@ impl Menu {
         let width = entries
             .iter()
             .map(|entry| Item::new(&entry.label).width(ui))
-            .fold(ui_menu::MIN_WIDTH, f32::max)
+            .fold(ui_menu::MIN_CONTENT_WIDTH, f32::max)
             .min(ui.ctx().content_rect().width());
         let tokens = taide_native_ui::ui_tokens::Tokens::resolve(ui.ctx());
-        Popup::menu(&trigger)
+        let popup = Popup::menu(&trigger)
             .id(id)
             .open_memory(None)
             .gap(ui_menu::SIDE_OFFSET)
             .width(width)
-            .frame(ui_menu::frame(&tokens, false))
-            .show(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let scroll = egui::ScrollArea::vertical()
-                    .id_salt(id.with("scroll"))
-                    .vertical_scroll_offset(self.offset)
-                    .max_height(ui.ctx().content_rect().height() - MENU_ROW_HEIGHT)
-                    .show_rows(ui, MENU_ROW_HEIGHT, entries.len(), |ui, range| {
-                        for index in range {
-                            let entry = &entries[index];
-                            let (rect, _) = ui
-                                .allocate_exact_size(vec2(width, MENU_ROW_HEIGHT), Sense::hover());
-                            let row = ui.interact(
-                                rect,
-                                id.with(&entry.key),
-                                if entry.target.is_some() {
-                                    Sense::click()
-                                } else {
-                                    Sense::hover()
-                                },
-                            );
-                            if focus == Some(index) && ui.is_enabled() {
-                                row.request_focus();
-                            }
-                            if row.has_focus() {
-                                ui.ctx().memory_mut(|memory| {
-                                    memory.set_focus_lock_filter(
-                                        row.id,
-                                        egui::EventFilter {
-                                            tab: true,
-                                            vertical_arrows: true,
-                                            ..Default::default()
-                                        },
-                                    )
-                                });
-                            }
-                            ui_menu::paint(
-                                ui,
-                                rect,
-                                &row,
-                                &Item::new(&entry.label).enabled(entry.target.is_some()),
-                            );
-                            row.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::WidgetType::Button,
-                                    ui.is_enabled() && entry.target.is_some(),
-                                    &entry.label,
+            .frame(ui_menu::frame(&tokens, false));
+        ui_menu::show(popup, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let scroll = egui::ScrollArea::vertical()
+                .id_salt(id.with("scroll"))
+                .vertical_scroll_offset(self.offset)
+                .max_height(ui.ctx().content_rect().height() - MENU_ROW_HEIGHT)
+                .show_rows(ui, MENU_ROW_HEIGHT, entries.len(), |ui, range| {
+                    for index in range {
+                        let entry = &entries[index];
+                        let (rect, _) =
+                            ui.allocate_exact_size(vec2(width, MENU_ROW_HEIGHT), Sense::hover());
+                        let row = ui.interact(
+                            rect,
+                            id.with(&entry.key),
+                            if entry.target.is_some() {
+                                Sense::click()
+                            } else {
+                                Sense::hover()
+                            },
+                        );
+                        if focus == Some(index) && ui.is_enabled() {
+                            row.request_focus();
+                        }
+                        if row.has_focus() {
+                            ui.ctx().memory_mut(|memory| {
+                                memory.set_focus_lock_filter(
+                                    row.id,
+                                    egui::EventFilter {
+                                        tab: true,
+                                        vertical_arrows: true,
+                                        ..Default::default()
+                                    },
                                 )
                             });
-                            ui.ctx().accesskit_node_builder(row.id, |node| {
-                                node.set_role(egui::accesskit::Role::MenuItem)
-                            });
-                            let activated = keyboard
-                                && row.has_focus()
-                                && ui.is_enabled()
-                                && ui.input_mut(|input| {
-                                    input.consume_key(egui::Modifiers::NONE, Key::Enter)
-                                        || (!space_typing
-                                            && input.consume_key(egui::Modifiers::NONE, Key::Space))
-                                });
-                            if (row.clicked_by(egui::PointerButton::Primary)
-                                || (keyboard && !space_typing && row.clicked())
-                                || activated)
-                                && let Some(target) = &entry.target
-                            {
-                                selected = Some(match target {
-                                    Target::File(path) => Target::File(path.clone()),
-                                    Target::Symbol(index) => Target::Symbol(*index),
-                                });
-                                ui.close();
-                                trigger.request_focus();
-                            }
-                            if entry.target.is_some()
-                                && row.hovered()
-                                && ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO)
-                            {
-                                row.request_focus();
-                            }
-                            responses.push(row);
                         }
-                    });
-                self.offset = scroll.state.offset.y;
-            });
+                        ui_menu::paint(
+                            ui,
+                            rect,
+                            &row,
+                            &Item::new(&entry.label).enabled(entry.target.is_some()),
+                        );
+                        row.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Button,
+                                ui.is_enabled() && entry.target.is_some(),
+                                &entry.label,
+                            )
+                        });
+                        ui.ctx().accesskit_node_builder(row.id, |node| {
+                            node.set_role(egui::accesskit::Role::MenuItem)
+                        });
+                        let activated = keyboard
+                            && row.has_focus()
+                            && ui.is_enabled()
+                            && ui.input_mut(|input| {
+                                input.consume_key(egui::Modifiers::NONE, Key::Enter)
+                                    || (!space_typing
+                                        && input.consume_key(egui::Modifiers::NONE, Key::Space))
+                            });
+                        if (row.clicked_by(egui::PointerButton::Primary)
+                            || (keyboard && !space_typing && row.clicked())
+                            || activated)
+                            && let Some(target) = &entry.target
+                        {
+                            selected = Some(match target {
+                                Target::File(path) => Target::File(path.clone()),
+                                Target::Symbol(index) => Target::Symbol(*index),
+                            });
+                            ui.close();
+                            trigger.request_focus();
+                        }
+                        if entry.target.is_some()
+                            && row.hovered()
+                            && ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO)
+                        {
+                            row.request_focus();
+                        }
+                        responses.push(row);
+                    }
+                });
+            self.offset = scroll.state.offset.y;
+        });
         self.was_focused = trigger.has_focus() || responses.iter().any(Response::has_focus);
         Output {
             opened,

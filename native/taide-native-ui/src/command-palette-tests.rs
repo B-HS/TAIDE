@@ -2116,3 +2116,67 @@ fn 팔레트_항목은_원본_command_item_items_center처럼_아이콘과_한�
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn 항목의_이름과_둘째_줄과_단축키는_원본_줄_상자의_세로_가운데에_그린다() {
+    let mut scene = Scene::new().with_project(&["src/main.rs"]);
+    scene.open(PaletteEntry::Files);
+    settle(&mut scene);
+    let row = scene.inspection().rows[0].clone();
+    assert_eq!(row.rect.height(), TWO_LINE_ROW_HEIGHT);
+    let top = row.rect.top() + ITEM_PADDING_Y;
+    let off = |scene: &Scene, value: &str, center: f32| {
+        let (position, galley) = scene.painted_text(value);
+        let text = egui::epaint::TextShape::new(position, galley, Color32::WHITE);
+        (crate::line_text::content_area(&text).center().y - center).abs()
+    };
+    let half_pixel = crate::line_text::tests::HALF_PIXEL;
+    assert!(off(&scene, &row.label, top + BODY_LINE_HEIGHT / 2.0) <= half_pixel);
+    let detail = top + BODY_LINE_HEIGHT + DETAIL_LINE_HEIGHT / 2.0;
+    assert!(off(&scene, row.detail.as_deref().unwrap(), detail) <= half_pixel);
+
+    let mut scene = Scene::new();
+    scene.open(PaletteEntry::Commands);
+    scene.type_text("quick open");
+    let row = scene
+        .inspection()
+        .rows
+        .into_iter()
+        .find(|row| row.key == "file.quickOpen")
+        .unwrap();
+    assert!(off(&scene, &row.label, row.rect.center().y) <= half_pixel);
+    assert!(off(&scene, "⌘P", row.rect.center().y) <= half_pixel);
+}
+
+#[test]
+#[cfg(feature = "native-host")]
+fn 작업_실행_목록은_원본_task_runner_dialog처럼_검색어와_일치한_글자를_강조하지_않는다() {
+    let mut scene = Scene::new().with_project(&["README.md"]);
+    let highlight = scene.palette.appearance.match_highlight;
+    scene.palette.open_tasks(&scene.context, 1);
+    scene.palette.show_tasks(
+        1,
+        vec![
+            synthetic_task("test all", TaskSource::Npm),
+            synthetic_task("test one", TaskSource::Cargo),
+            synthetic_task("lint", TaskSource::Make),
+        ],
+    );
+    scene.frame(Vec::new());
+    scene.frame(Vec::new());
+    scene.type_text("tes");
+    let rows = scene.inspection().rows;
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        let (_, galley) = scene.painted_text(&row.label);
+        assert!(
+            galley.job.sections.iter().all(|section| {
+                section.format.color != highlight
+                    && section.format.font_id.family == egui::FontFamily::Proportional
+            }),
+            "{}: {:?}",
+            row.label,
+            galley.job.sections
+        );
+    }
+}

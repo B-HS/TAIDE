@@ -557,6 +557,68 @@ pub mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn 시스템_ui_글꼴의_한글은_line_text로_그리면_원본_css처럼_라틴_글자와_같은_baseline에_놓인다()
+    {
+        const SIZES: [(f32, f32); 7] = [
+            (10.0, 15.0),
+            (11.0, 16.5),
+            (12.0, 16.0),
+            (13.0, 19.5),
+            (14.0, 20.0),
+            (18.0, 18.0),
+            (18.0, 28.0),
+        ];
+        const SAMPLE: &str = "x\u{AC00}";
+        let prepared = crate::terminal_fonts::load(&default_families()).unwrap();
+        let mut failures = Vec::new();
+        for scale in [1.0, 2.0] {
+            let context = egui::Context::default();
+            context.set_pixels_per_point(scale);
+            context.set_fonts(prepared.definitions.clone());
+            context
+                .run_ui(egui::RawInput::default(), |_| ())
+                .textures_delta
+                .clear();
+            let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+                let families = [
+                    FontFamily::Proportional,
+                    medium(ui),
+                    taide_native_ui::font_families::semibold(ui),
+                ];
+                for (family, (size, line_height)) in families
+                    .into_iter()
+                    .flat_map(|family| SIZES.map(|line| (family.clone(), line)))
+                {
+                    let mut job = egui::text::LayoutJob::simple_singleline(
+                        SAMPLE.into(),
+                        egui::FontId::new(size, family.clone()),
+                        egui::Color32::WHITE,
+                    );
+                    job.sections[0].format.line_height = Some(line_height);
+                    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                    let glyphs = &taide_native_ui::line_text::centered(galley).rows[0].glyphs;
+                    let [latin, hangul] = &glyphs[..] else {
+                        panic!("two glyphs");
+                    };
+                    let baseline =
+                        (line_height - latin.font_height) / 2.0 + latin.font_ascent;
+                    if latin.pos.y != hangul.pos.y
+                        || (latin.pos.y - baseline).abs() > 0.5 / scale + f32::EPSILON
+                    {
+                        failures.push(format!(
+                            "{family:?} {size}/{line_height} at {scale}: latin {} hangul {} css {baseline}",
+                            latin.pos.y, hangul.pos.y
+                        ));
+                    }
+                }
+            });
+            output.textures_delta.clear();
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
     #[test]
     fn ui_fonts는_터미널이_적재한_정적_cjk_face를_다시_읽지_않고_가까운_굵기로_ui_family에_공유한다()
      {

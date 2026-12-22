@@ -299,3 +299,65 @@ fn 대화상자_입력은_빈칸의_안내_글도_입력_글과_같은_줄에_�
     );
     assert_eq!(value, TYPED);
 }
+
+#[test]
+fn 대화상자_입력의_안내_글은_원본_placeholder처럼_글자색의_절반이고_입력_글과_함께_줄_상자_가운데다()
+ {
+    const HINT: &str = "Synthetic hint";
+    let theme = theme();
+    let tokens = crate::ui_tokens::Tokens::new(&theme).unwrap();
+    for value in ["", TYPED] {
+        let mut text = value.to_owned();
+        let mut input = Rect::NOTHING;
+        let output = typed_nothing(&theme, |ui| {
+            tokens.store(ui.ctx());
+            input = crate::ui_dialog::input(
+                ui,
+                &mut text,
+                crate::ui_command_list::TextSize::Sm,
+                egui::Align::Min,
+                HINT,
+                |edit| edit,
+            )
+            .rect;
+        });
+        let shown = if value.is_empty() { HINT } else { value };
+        let painted = crate::line_text::tests::painted(&output, shown);
+        assert!(
+            (painted.center().y - input.center().y).abs()
+                <= crate::line_text::tests::HALF_PIXEL / SCALE,
+            "{shown}: {painted:?} in {input:?}"
+        );
+        if value.is_empty() {
+            let color = output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.text() == HINT => {
+                        Some(text.galley.job.sections[0].format.color)
+                    }
+                    _ => None,
+                });
+            assert_eq!(color, Some(tokens.foreground.gamma_multiply(0.5)));
+        }
+    }
+}
+
+fn typed_nothing(theme: &ResolvedTheme, mut show: impl FnMut(&mut egui::Ui)) -> egui::FullOutput {
+    let context = egui::Context::default();
+    context.set_pixels_per_point(SCALE);
+    presentation::apply_visuals(&context, &presentation::visuals(theme).unwrap());
+    let mut last = None;
+    for _ in 0..2 {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            },
+            &mut show,
+        );
+        output.textures_delta.clear();
+        last = Some(output);
+    }
+    last.unwrap()
+}

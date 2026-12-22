@@ -1,11 +1,15 @@
+use std::sync::Arc;
+
 use egui::{
-    AtomExt, Color32, Id, Image, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
+    Color32, Galley, Id, Image, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
     WidgetInfo, WidgetText, WidgetType,
 };
 
 use crate::button_color_motion::{animate, animate_amount};
+use crate::line_text;
 use crate::ui_tokens::{
-    BORDER_WIDTH, DISABLED_OPACITY, FOCUS_RING_OPACITY, FOCUS_RING_WIDTH, RADIUS_MD, Tokens,
+    BORDER_WIDTH, BoxOpacity, DISABLED_OPACITY, FOCUS_RING_OPACITY, FOCUS_RING_WIDTH, RADIUS_MD,
+    Tokens, backdrop,
 };
 
 const HOVER_OPACITY: f32 = 0.9;
@@ -111,6 +115,7 @@ pub struct Spec<'a> {
     pub enabled: bool,
     pub width: Option<f32>,
     pub color: Option<Color32>,
+    pub backdrop: Option<Color32>,
 }
 
 impl<'a> Spec<'a> {
@@ -124,7 +129,15 @@ impl<'a> Spec<'a> {
             enabled: true,
             width: None,
             color: None,
+            backdrop: None,
         }
+    }
+
+    /// The opaque color behind the button, which a disabled one lets through. Without it the
+    /// button takes [`backdrop`], so a screen that paints its background itself passes it here.
+    pub fn backdrop(mut self, backdrop: Color32) -> Self {
+        self.backdrop = Some(backdrop);
+        self
     }
 
     /// The `currentColor` an outline or ghost button inherits from its parent until hovered,
@@ -194,7 +207,11 @@ pub fn paint_frame(
             .add(shadow_xs().as_shape(response.rect, RADIUS_MD));
     }
     ui.painter().rect_filled(response.rect, RADIUS_MD, fill);
-    paint_focus(ui, response, variant, tokens);
+    let opacity = BoxOpacity {
+        opacity: 1.0,
+        backdrop: tokens.background,
+    };
+    paint_focus(ui, response, variant, tokens, (opacity, fill));
     foreground
 }
 
@@ -204,6 +221,76 @@ fn shadow_xs() -> egui::epaint::Shadow {
         blur: SHADOW_XS_BLUR,
         spread: 0,
         color: Color32::from_black_alpha(SHADOW_XS_ALPHA),
+    }
+}
+
+struct Fade {
+    parent: f32,
+    is_inherited: bool,
+}
+
+impl Fade {
+    fn new(ui: &Ui) -> Self {
+        let disabled = ui.visuals().disabled_alpha;
+        let is_inherited = !ui.is_enabled() && disabled > 0.0 && ui.opacity() <= disabled;
+        Self {
+            parent: if is_inherited {
+                ui.opacity() / disabled
+            } else {
+                ui.opacity()
+            },
+            is_inherited,
+        }
+    }
+}
+
+struct Paint {
+    parent_opacity: f32,
+    opacity: BoxOpacity,
+    fill: Color32,
+    foreground: Color32,
+}
+
+impl Paint {
+    fn new(ui: &Ui, id: Id, spec: &Spec<'_>, tokens: &Tokens) -> Self {
+        let hovered = spec.enabled
+            && ui.is_enabled()
+            && ui
+                .ctx()
+                .read_response(id)
+                .is_some_and(|response| response.hovered());
+        let foreground = animate(
+            ui.ctx(),
+            id.with(("ui-button-color", "foreground")),
+            foreground(spec, hovered, tokens),
+        );
+        let fill = animate(
+            ui.ctx(),
+            id.with(("ui-button-color", "background")),
+            fill(spec.variant, hovered, tokens),
+        );
+        let fade = Fade::new(ui);
+        let target = if !spec.enabled {
+            DISABLED_OPACITY
+        } else if fade.is_inherited {
+            ui.visuals().disabled_alpha
+        } else {
+            1.0
+        };
+        let opacity = BoxOpacity {
+            opacity: if ui.is_sizing_pass() {
+                target
+            } else {
+                animate_amount(ui.ctx(), id.with("ui-button-opacity"), target)
+            },
+            backdrop: spec.backdrop.unwrap_or_else(|| backdrop(ui, tokens)),
+        };
+        Self {
+            parent_opacity: fade.parent,
+            opacity,
+            fill,
+            foreground: opacity.content(foreground, fill),
+        }
     }
 }
 
@@ -226,37 +313,21 @@ fn fill(variant: Variant, hovered: bool, tokens: &Tokens) -> Color32 {
 /// and stroke the surrounding visuals carry.
 pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
     let next = ui.next_auto_id();
-    let hovered = spec.enabled
-        && ui.is_enabled()
-        && ui
-            .ctx()
-            .read_response(next)
-            .is_some_and(|response| response.hovered());
-    let foreground = animate(
-        ui.ctx(),
-        next.with(("ui-button-color", "foreground")),
-        foreground(&spec, hovered, tokens),
-    );
-    let fill = animate(
-        ui.ctx(),
-        next.with(("ui-button-color", "background")),
-        fill(spec.variant, hovered, tokens),
-    );
+    let paint = Paint::new(ui, next, &spec, tokens);
     let previous_padding = ui.spacing().button_padding;
     let padding = spec
         .size
         .padding(spec.icon.is_some() && spec.label.is_some());
     ui.spacing_mut().button_padding = egui::vec2(padding, 0.0);
-    let (font, line_height) = spec.size.text();
-    let text = spec.label.map(|label| {
-        RichText::new(label)
-            .size(font)
-            .line_height(Some(line_height))
-            .family(crate::font_families::medium(ui))
-            .color(foreground)
+    let text_width = spec.width.filter(|_| spec.icon.is_none()).map(|width| {
+        let frame = padding + spec.variant.border();
+        (width - frame * SIDES).max(0.0)
     });
+    let text = spec
+        .label
+        .map(|label| label_galley(ui, label, spec.size, paint.foreground, text_width));
     let icon = spec.icon.map(|icon| {
-        icon.tint(foreground)
+        icon.tint(paint.foreground)
             .fit_to_exact_size(Vec2::splat(spec.icon_size.unwrap_or(spec.size.icon())))
     });
     let gap = if icon.is_some() && text.is_some() {
@@ -264,7 +335,6 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
     } else {
         0.0
     };
-    let has_icon = icon.is_some();
     let mut atoms = egui::Atoms::new(egui::Atom::grow());
     if let Some(icon) = icon {
         atoms.push_right(icon);
@@ -276,18 +346,13 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
         )),
         ..Default::default()
     });
-    match (text, spec.width) {
-        (Some(text), Some(width)) if !has_icon => {
-            let frame = padding + spec.variant.border();
-            atoms.push_right(text.atom_max_width((width - frame * SIDES).max(0.0)));
-        }
-        (Some(text), _) => atoms.push_right(text),
-        (None, _) => {}
+    if let Some(text) = text {
+        atoms.push_right(WidgetText::from(line_text::centered(text)));
     }
     atoms.push_right(egui::Atom::grow());
     let button = egui::Button::new(atoms)
         .wrap_mode(egui::TextWrapMode::Extend)
-        .fill(fill)
+        .fill(paint.opacity.fill(paint.fill))
         .stroke(if spec.variant == Variant::Outline {
             Stroke::new(BORDER_WIDTH, Color32::TRANSPARENT)
         } else {
@@ -316,7 +381,7 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
         visuals.expansion = 0.0;
         visuals.bg_stroke = Stroke::NONE;
     }
-    let response = add(ui, next, enabled, spec.variant, tokens, |ui| {
+    let response = add(ui, &paint, spec.variant, tokens, |ui| {
         ui.add_enabled(enabled, button)
     });
     ui.visuals_mut().widgets = previous_widgets;
@@ -324,43 +389,37 @@ pub fn show(ui: &mut Ui, spec: Spec<'_>, tokens: &Tokens) -> Response {
     response
 }
 
+fn label_galley(
+    ui: &Ui,
+    label: &str,
+    size: Size,
+    color: Color32,
+    max_width: Option<f32>,
+) -> Arc<Galley> {
+    let (font, line_height) = size.text();
+    let (wrap, width) = match max_width {
+        Some(width) => (egui::TextWrapMode::Truncate, width),
+        None => (egui::TextWrapMode::Extend, f32::INFINITY),
+    };
+    WidgetText::from(
+        RichText::new(label)
+            .size(font)
+            .line_height(Some(line_height))
+            .family(crate::font_families::medium(ui))
+            .color(color),
+    )
+    .into_galley(ui, Some(wrap), width, egui::TextStyle::Button)
+}
+
 /// Draws the same button as [`show`] under the caller's fixed `id`, for controls that focus
 /// return, tooltips and tests address by id (preview toolbars and status actions). `name` is the
 /// accessible label: the text, or the `aria-label` of an icon-only button. The content is
 /// centered like `justify-center`.
 pub fn show_with_id(ui: &mut Ui, id: Id, name: &str, spec: Spec<'_>, tokens: &Tokens) -> Response {
-    let hovered = spec.enabled
-        && ui.is_enabled()
-        && ui
-            .ctx()
-            .read_response(id)
-            .is_some_and(|response| response.hovered());
-    let foreground = animate(
-        ui.ctx(),
-        id.with(("ui-button-color", "foreground")),
-        foreground(&spec, hovered, tokens),
-    );
-    let fill = animate(
-        ui.ctx(),
-        id.with(("ui-button-color", "background")),
-        fill(spec.variant, hovered, tokens),
-    );
-    let (font, line_height) = spec.size.text();
-    let galley = spec.label.map(|label| {
-        WidgetText::from(
-            RichText::new(label)
-                .size(font)
-                .line_height(Some(line_height))
-                .family(crate::font_families::medium(ui))
-                .color(foreground),
-        )
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::TextStyle::Button,
-        )
-    });
+    let paint = Paint::new(ui, id, &spec, tokens);
+    let galley = spec
+        .label
+        .map(|label| label_galley(ui, label, spec.size, paint.foreground, None));
     let icon_side = spec
         .icon
         .as_ref()
@@ -382,7 +441,7 @@ pub fn show_with_id(ui: &mut Ui, id: Id, name: &str, spec: Spec<'_>, tokens: &To
     };
     let size = egui::vec2((content + padding * SIDES).max(minimum), spec.size.height());
     let (enabled, icon) = (spec.enabled, spec.icon);
-    add(ui, id, enabled, spec.variant, tokens, |ui| {
+    add(ui, &paint, spec.variant, tokens, |ui| {
         ui.scope(|ui| {
             if !enabled {
                 ui.disable();
@@ -395,10 +454,11 @@ pub fn show_with_id(ui: &mut Ui, id: Id, name: &str, spec: Spec<'_>, tokens: &To
             {
                 ui.ctx().set_cursor_icon(cursor);
             }
-            ui.painter().rect_filled(rect, RADIUS_MD, fill);
+            ui.painter()
+                .rect_filled(rect, RADIUS_MD, paint.opacity.fill(paint.fill));
             let mut left = rect.center().x - content / 2.0;
             if let (Some(icon), Some(side)) = (icon, icon_side) {
-                icon.tint(foreground).paint_at(
+                icon.tint(paint.foreground).paint_at(
                     ui,
                     Rect::from_min_size(
                         egui::pos2(left, rect.center().y - side / 2.0),
@@ -409,8 +469,12 @@ pub fn show_with_id(ui: &mut Ui, id: Id, name: &str, spec: Spec<'_>, tokens: &To
             }
             if let Some(galley) = galley {
                 let top = rect.center().y - galley.size().y / 2.0;
-                ui.painter()
-                    .galley(egui::pos2(left, top), galley, foreground);
+                line_text::paint(
+                    ui.painter(),
+                    egui::pos2(left, top),
+                    galley,
+                    paint.foreground,
+                );
             }
             response
         })
@@ -420,46 +484,38 @@ pub fn show_with_id(ui: &mut Ui, id: Id, name: &str, spec: Spec<'_>, tokens: &To
 
 fn add(
     ui: &mut Ui,
-    id: Id,
-    enabled: bool,
+    paint: &Paint,
     variant: Variant,
     tokens: &Tokens,
     widget: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
     let old_opacity = ui.opacity();
     let old_disabled_alpha = ui.visuals().disabled_alpha;
-    let parent_opacity = if !ui.is_enabled() && old_disabled_alpha > 0.0 {
-        old_opacity / old_disabled_alpha
-    } else {
-        old_opacity
-    };
-    let target_opacity = if !enabled {
-        DISABLED_OPACITY
-    } else if !ui.is_enabled() {
-        old_disabled_alpha
-    } else {
-        1.0
-    };
-    let opacity = if ui.is_sizing_pass() {
-        target_opacity
-    } else {
-        animate_amount(ui.ctx(), id.with("ui-button-opacity"), target_opacity)
-    };
     ui.visuals_mut().disabled_alpha = 1.0;
-    ui.set_opacity(parent_opacity * opacity);
+    ui.set_opacity(paint.parent_opacity);
     let shadow_index = (variant == Variant::Outline).then(|| ui.painter().add(egui::Shape::Noop));
     let response = widget(ui);
     if let Some(shadow_index) = shadow_index {
+        let shadow = egui::epaint::Shadow {
+            color: paint.opacity.fill(shadow_xs().color),
+            ..shadow_xs()
+        };
         ui.painter()
-            .set(shadow_index, shadow_xs().as_shape(response.rect, RADIUS_MD));
+            .set(shadow_index, shadow.as_shape(response.rect, RADIUS_MD));
     }
-    paint_focus(ui, &response, variant, tokens);
+    paint_focus(ui, &response, variant, tokens, (paint.opacity, paint.fill));
     ui.set_opacity(old_opacity);
     ui.visuals_mut().disabled_alpha = old_disabled_alpha;
     response
 }
 
-fn paint_focus(ui: &Ui, response: &Response, variant: Variant, tokens: &Tokens) {
+fn paint_focus(
+    ui: &Ui,
+    response: &Response,
+    variant: Variant,
+    tokens: &Tokens,
+    (opacity, fill): (BoxOpacity, Color32),
+) {
     let visible = crate::ui_focus::is_visible(ui, response);
     if variant == Variant::Outline {
         let color = animate(
@@ -470,7 +526,7 @@ fn paint_focus(ui: &Ui, response: &Response, variant: Variant, tokens: &Tokens) 
         ui.painter().rect_stroke(
             response.rect,
             RADIUS_MD,
-            Stroke::new(BORDER_WIDTH, color),
+            Stroke::new(BORDER_WIDTH, opacity.content(color, fill)),
             StrokeKind::Inside,
         );
     }
@@ -496,7 +552,7 @@ fn paint_focus(ui: &Ui, response: &Response, variant: Variant, tokens: &Tokens) 
     ui.painter().rect_stroke(
         response.rect,
         RADIUS_MD,
-        Stroke::new(width, color),
+        Stroke::new(width, opacity.fill(color)),
         StrokeKind::Outside,
     );
 }

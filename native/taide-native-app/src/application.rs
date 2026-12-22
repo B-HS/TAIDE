@@ -328,6 +328,7 @@ impl NativeApplication {
         presentation::apply_visuals(&egui, &appearances.visuals);
         presentation::apply_text_styles(&egui);
         presentation::disable_label_text_selection(&egui);
+        taide_native_ui::ui_focus::install(&egui);
         appearances.tokens.store(&egui);
         let shell = NativeShell {
             scope: WindowScope::Main,
@@ -1043,8 +1044,9 @@ impl NativeApplication {
 
     fn background_tick(&mut self, context: &egui::Context) {
         self.tick_shell_menus(context);
-        self.toasts
-            .set_reduced_motion(self.motion_preference.current().unwrap_or(false));
+        let is_reduced_motion = self.motion_preference.current().unwrap_or(false);
+        taide_native_ui::css_motion::set_reduced_motion(context, is_reduced_motion);
+        self.toasts.set_reduced_motion(is_reduced_motion);
         let toast_enabled = self.toast_interaction_enabled();
         let toast_position = self.services.state.settings.read().toast_position.clone();
         let toast_now = Instant::now();
@@ -1991,14 +1993,17 @@ impl NativeApplication {
             is_reduced_motion: self.motion_preference.current().unwrap_or(false),
             status_ready: StatusReady::default(),
         };
+        let is_covered = !is_root_failed
+            && (!is_enabled
+                || self.commands_state.keybindings.is_open()
+                || self.commands_state.palette.is_open());
         let mut intents = ui
-            .add_enabled_ui(
-                is_root_failed
-                    || is_enabled
-                        && !self.commands_state.keybindings.is_open()
-                        && !self.commands_state.palette.is_open(),
-                |ui| self.shell.show(ui, &snapshot, &mut surfaces),
-            )
+            .scope(|ui| {
+                if is_covered {
+                    taide_native_ui::modal::cover(ui);
+                }
+                self.shell.show(ui, &snapshot, &mut surfaces)
+            })
             .inner;
         self.observe_navigation(&context, &snapshot);
         let is_root_shown = !is_root_failed

@@ -217,13 +217,29 @@ pub(super) fn pointer(position: egui::Pos2, button: egui::PointerButton) -> Vec<
         )
 }
 
+/// Paints until no menu is in its open or close transition, so an item is pressed where it stays.
+pub(super) fn settle_menus(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+) -> egui::FullOutput {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let output = step(application, context, Vec::new());
+        if !taide_native_ui::ui_menu::is_moving(context) {
+            return output;
+        }
+        assert!(Instant::now() < deadline, "the menu settles");
+        crate::idle_step::idle(context);
+    }
+}
+
 pub(super) fn click_label(
     application: &mut NativeApplication,
     context: &egui::Context,
     label: &str,
     within: impl Fn(&egui::Context) -> egui::Rect,
 ) {
-    let output = step(application, context, Vec::new());
+    let output = settle_menus(application, context);
     let target = node_rect(&output, label, within(context)).unwrap_or_else(|| panic!("{label}"));
     step(
         application,
@@ -742,20 +758,21 @@ fn choose_group_submenu(
         pointer(button.center(), egui::PointerButton::Secondary),
     );
     let add_to = label(application, "projectGroup.addTo");
-    let output = step(application, context, Vec::new());
+    let output = settle_menus(application, context);
     let trigger = menu_entry(&output, &add_to).expect("group submenu trigger");
     step(
         application,
         context,
         vec![egui::Event::PointerMoved(trigger.center())],
     );
-    let output = paint_until(
+    paint_until(
         application,
         context,
         "group submenu",
         |_| {},
         |output| menu_entry(output, entry).is_some(),
     );
+    let output = settle_menus(application, context);
     let target = menu_entry(&output, entry).unwrap();
     step(
         application,

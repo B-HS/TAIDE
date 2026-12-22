@@ -613,6 +613,7 @@ fn choose_row_menu(
     );
     let output = step_until(application, context, item, |_, output| {
         node_rect(output, item, egui::Rect::EVERYTHING).is_some()
+            && !taide_native_ui::ui_menu::is_moving(context)
     });
     let item_rect = node_rect(&output, item, egui::Rect::EVERYTHING).unwrap();
     step(

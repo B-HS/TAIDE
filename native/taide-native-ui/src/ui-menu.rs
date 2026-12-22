@@ -4,16 +4,28 @@ use std::time::Duration;
 use egui::containers::menu::{MenuState, SubMenu, menu_style};
 use egui::{
     Color32, Event, FontId, Frame, Galley, Id, InnerResponse, Key, PointerButton, Popup,
-    PopupCloseBehavior, Pos2, Rect, Response, Sense, SetOpenCommand, Shadow, Stroke, Style, Ui,
-    UiBuilder, Vec2, Widget, WidgetInfo, WidgetType, accesskit, pos2, vec2,
+    PopupCloseBehavior, Pos2, Rect, RectAlign, Response, Sense, SetOpenCommand, Shadow, Stroke,
+    Style, Ui, UiBuilder, Vec2, Widget, WidgetInfo, WidgetType, accesskit, pos2, vec2,
 };
 use std::sync::Arc;
 
+use crate::line_text;
 use crate::lucide_icons::{self, Lucide};
-use crate::ui_tokens::{BORDER_WIDTH, DISABLED_OPACITY, RADIUS_MD, RADIUS_SM, Tokens};
+use crate::ui_tokens::{BORDER_WIDTH, DISABLED_OPACITY, RADIUS_MD, RADIUS_SM, Tokens, css_shadow};
 
+#[path = "ui-menu-motion.rs"]
+mod motion;
+use motion::Placement;
+pub use motion::is_moving;
+pub(crate) use motion::unmount;
+
+/// The `min-w-[8rem]` of the menu box, its border and padding included.
 pub const MIN_WIDTH: f32 = 128.0;
+/// The narrowest the items of a menu get: [`MIN_WIDTH`] less the border and padding.
+pub const MIN_CONTENT_WIDTH: f32 = MIN_WIDTH - CONTENT_CHROME;
 pub const SIDE_OFFSET: f32 = 4.0;
+/// The `sideOffset` Radix gives a context menu, which opens to the right of the pointer.
+pub const CONTEXT_SIDE_OFFSET: f32 = 2.0;
 pub const PADDING: i8 = 4;
 pub const ITEM_PADDING: Vec2 = vec2(8.0, 6.0);
 pub const ITEM_GAP: f32 = 8.0;
@@ -24,6 +36,7 @@ pub const HEIGHT: f32 = ITEM_PADDING.y * 2.0 + LINE_HEIGHT;
 pub const ICON_SIZE: f32 = 16.0;
 pub const INSET: f32 = 32.0;
 pub const SHORTCUT_FONT_SIZE: f32 = 12.0;
+pub const SHORTCUT_LINE_HEIGHT: f32 = 16.0;
 pub const SHORTCUT_LETTER_SPACING: f32 = SHORTCUT_FONT_SIZE * 0.1;
 pub const SEPARATOR_MARGIN: f32 = 4.0;
 pub const SEPARATOR_HEIGHT: f32 = 1.0;
@@ -37,7 +50,9 @@ const SIDES: f32 = 2.0;
 const CONTENT_CHROME: f32 = (PADDING as f32 + BORDER_WIDTH) * SIDES;
 const OWNER_SALT: &str = "menu-keyboard-owner";
 const SUBMENU_OWNER_SALT: &str = "submenu-keyboard-owner";
-const CONTEXT_MENU_KEY: &str = "ui-menu-context-menu";
+const PRESSED_MENU_KEY: &str = "ui-menu-pressed-menu";
+const DROPDOWN_KEY: &str = "ui-menu-dropdown";
+const SHOWN_KEY: &str = "ui-menu-shown";
 const MAX_SUBMENU_DEPTH: usize = 8;
 
 /// The `ContextMenuContent`/`DropdownMenuContent` chrome: `bg-menu-background`, a 1px
@@ -57,12 +72,7 @@ fn shadow(tokens: &Tokens, is_sub: bool) -> Shadow {
     } else {
         (SHADOW_OFFSET, SHADOW_BLUR)
     };
-    Shadow {
-        offset,
-        blur,
-        spread: 0,
-        color: tokens.shadow,
-    }
+    css_shadow(offset, blur, tokens.shadow)
 }
 
 /// The menu style: egui's menu defaults, adjacent items, and the submenu chrome egui derives
@@ -96,15 +106,34 @@ pub fn context_menu<R>(
 }
 
 /// `Popup::context_menu` of `response`, opened when [`context_requested`] and closed by its
-/// click, with whether it opens this pass, for [`show_context`].
+/// click, with whether it opens this pass, for [`show_context`]. It opens where Radix puts it:
+/// [`CONTEXT_SIDE_OFFSET`] right of the pointer, or left of it when only that side has room, with
+/// its top at the pointer unless the window ends too soon.
 pub fn context_popup(response: &Response) -> (Popup<'_>, bool) {
     let is_opening = context_requested(response);
-    let menu = Popup::context_menu(response).open_memory(if is_opening {
-        Some(SetOpenCommand::Bool(true))
+    let menu = Popup::context_menu(response)
+        .gap(CONTEXT_SIDE_OFFSET)
+        .open_memory(if is_opening {
+            Some(SetOpenCommand::Bool(true))
+        } else {
+            response.clicked().then_some(SetOpenCommand::Bool(false))
+        });
+    let side = context_side(&menu);
+    (menu.align(side).align_alternatives(&[]), is_opening)
+}
+
+fn context_side(menu: &Popup<'_>) -> RectAlign {
+    let (Some(pointer), Some(size)) = (menu.get_anchor_rect(), menu.get_expected_size()) else {
+        return RectAlign::RIGHT_START;
+    };
+    let screen = menu.ctx().content_rect();
+    let needed = size.x + CONTEXT_SIDE_OFFSET;
+    let is_right_short = pointer.right() + needed > screen.right();
+    if is_right_short && pointer.left() - needed >= screen.left() {
+        RectAlign::LEFT_START
     } else {
-        response.clicked().then_some(SetOpenCommand::Bool(false))
-    });
-    (menu, is_opening)
+        RectAlign::RIGHT_START
+    }
 }
 
 /// Whether context menus open on the secondary press: the browser fires `contextmenu` on
@@ -129,79 +158,159 @@ pub fn context_requested(response: &Response) -> bool {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct OpeningPress {
-    is_release_pending: bool,
+    held: Option<(PointerButton, Pos2)>,
 }
 
 impl OpeningPress {
-    fn pressed() -> Self {
+    fn pressed(button: PointerButton, position: Pos2) -> Self {
         Self {
-            is_release_pending: true,
+            held: Some((button, position)),
         }
     }
 
-    fn is_released(self, context: &egui::Context) -> bool {
-        self.is_release_pending
-            && context.input(|input| input.pointer.button_released(PointerButton::Secondary))
+    fn is_released(self, context: &egui::Context, pointer: Pos2) -> bool {
+        let click_distance = context.options(|options| options.input_options.max_click_dist);
+        self.held.is_some_and(|(button, position)| {
+            position.distance(pointer) > click_distance
+                && context.input(|input| input.pointer.button_released(button))
+        })
     }
 
-    fn finish_pass(&mut self, is_secondary_down: bool) {
-        self.is_release_pending &= is_secondary_down;
+    fn is_held_moving(self, context: &egui::Context) -> bool {
+        self.held.is_some_and(|(button, _)| {
+            context.input(|input| {
+                input.pointer.button_down(button) && input.pointer.delta() != Vec2::ZERO
+            })
+        })
+    }
+
+    fn finish_pass(&mut self, context: &egui::Context) {
+        self.held = self
+            .held
+            .filter(|(button, _)| context.input(|input| input.pointer.button_down(*button)));
     }
 }
 
 #[derive(Clone, Default)]
-struct OpenContextMenu {
+struct OpenPressedMenu {
     popup: Option<Id>,
     press: OpeningPress,
     is_showing: bool,
     choices: Vec<(Id, Rect)>,
 }
 
-fn open_context_menu_id(context: &egui::Context) -> Id {
-    Id::new(CONTEXT_MENU_KEY).with(context.viewport_id())
+fn open_pressed_menu_id(context: &egui::Context) -> Id {
+    Id::new(PRESSED_MENU_KEY).with(context.viewport_id())
 }
 
-/// Records an enabled leaf item of the context menu being shown, so the release of the press that
-/// opened the menu chooses the item under it.
+/// Records an enabled leaf item of the menu being shown, so the release of the press that opened
+/// the menu chooses the item under it.
 pub fn register_choice(response: &Response) {
     if !response.enabled() {
         return;
     }
-    let key = open_context_menu_id(&response.ctx);
+    let key = open_pressed_menu_id(&response.ctx);
+    let transform = response
+        .ctx
+        .layer_transform_to_global(response.layer_id)
+        .unwrap_or_default();
     response.ctx.data_mut(|data| {
-        let menu = data.get_temp_mut_or_default::<OpenContextMenu>(key);
+        let menu = data.get_temp_mut_or_default::<OpenPressedMenu>(key);
         if menu.is_showing {
-            menu.choices.push((response.id, response.interact_rect));
+            menu.choices
+                .push((response.id, transform * response.interact_rect));
         }
     });
 }
 
+/// Shows `popup` with the open and close transition of the Radix menu contents: 150ms of fade, zoom
+/// and slide in, 150ms of fade and zoom out. The popup keeps its open state in egui's memory, and
+/// its owner calls this every pass, open or not, so the menu can close with its transition.
+pub fn show<R>(popup: Popup<'_>, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
+    show_moving(popup, false, add)
+}
+
+fn show_moving<R>(
+    popup: Popup<'_>,
+    is_reopened: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
+    let context = popup.ctx().clone();
+    let id = popup.get_id();
+    let measured_align = context
+        .read_response(id)
+        .is_some()
+        .then(|| popup.get_best_align());
+    let shown = popup.fade_in(false).show(add);
+    match (&shown, measured_align) {
+        (Some(shown), Some(align)) => motion::present(
+            &shown.response,
+            id,
+            Placement {
+                align,
+                parent: None,
+                is_reopened,
+            },
+        ),
+        (Some(_), None) => motion::measure(&context),
+        (None, _) => motion::close(&context, id),
+    }
+    shown
+}
+
 /// Shows the context menu `popup`, opened this pass when `is_opening`. A click never closes it;
 /// a pointer press outside it and its open submenus does (Radix `DismissableLayer`
-/// `pointerdown`, Monaco `contextMenuHandler` `mousedown`), except in the pass that opened it.
-/// While the secondary press that opened it is held, the item under the pointer takes focus, and
-/// its release over an item chooses that item (Radix `MenuItem` `pointerup`).
+/// `pointerdown`), except in the pass that opened it. While the secondary press that opened it is
+/// held, the item under the pointer takes focus, and its release over an item chooses that item
+/// (Radix `MenuItem` `pointerup`). It opens and closes like [`show`].
 pub fn show_context<R>(
     popup: Popup<'_>,
     is_opening: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
+    let press = is_opening.then_some(PointerButton::Secondary);
+    show_pressed(popup, press, |popup| show_moving(popup, is_opening, add))
+}
+
+/// [`show_context`] for a menu Monaco draws, which closes at once (Monaco `contextMenuHandler`
+/// `mousedown`).
+pub fn show_monaco_context<R>(
+    popup: Popup<'_>,
+    is_opening: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
+    let press = is_opening.then_some(PointerButton::Secondary);
+    show_pressed(popup, press, |popup| popup.show(add))
+}
+
+fn show_pressed<R>(
+    popup: Popup<'_>,
+    opening: Option<PointerButton>,
+    show: impl FnOnce(Popup<'_>) -> Option<InnerResponse<R>>,
+) -> Option<InnerResponse<R>> {
     let context = popup.ctx().clone();
     let id = popup.get_id();
-    let key = open_context_menu_id(&context);
+    let is_opening = opening.is_some();
+    let key = open_pressed_menu_id(&context);
     let previous = context
-        .data(|data| data.get_temp::<OpenContextMenu>(key))
+        .data(|data| data.get_temp::<OpenPressedMenu>(key))
         .unwrap_or_default();
     let popup = popup.close_behavior(PopupCloseBehavior::IgnoreClicks);
     if !is_opening && previous.popup != Some(id) {
-        let shown = popup.show(add);
+        let shown = show(popup);
         close_on_press_outside(&context, id, shown.is_some());
         return shown;
     }
-    let press = if is_opening {
-        let is_pressed =
-            context.input(|input| input.pointer.button_pressed(PointerButton::Secondary));
-        is_pressed.then(OpeningPress::pressed).unwrap_or_default()
+    let press = if let Some(button) = opening {
+        context
+            .input(|input| {
+                input
+                    .pointer
+                    .latest_pos()
+                    .filter(|_| input.pointer.button_pressed(button))
+            })
+            .map(|position| OpeningPress::pressed(button, position))
+            .unwrap_or_default()
     } else {
         previous.press
     };
@@ -211,7 +320,7 @@ pub fn show_context<R>(
     context.data_mut(|data| {
         data.insert_temp(
             key,
-            OpenContextMenu {
+            OpenPressedMenu {
                 popup: Some(id),
                 press,
                 is_showing: true,
@@ -219,16 +328,16 @@ pub fn show_context<R>(
             },
         );
     });
-    let shown = popup.show(add);
+    let shown = show(popup);
     if let Some(choice) = &choice {
         context.input_mut(|input| input.events.retain(|event| event != choice));
     }
-    let is_secondary_down =
-        context.input(|input| input.pointer.button_down(PointerButton::Secondary));
+    let mut press = press;
+    press.finish_pass(&context);
     context.data_mut(|data| {
-        let menu = data.get_temp_mut_or_default::<OpenContextMenu>(key);
+        let menu = data.get_temp_mut_or_default::<OpenPressedMenu>(key);
         menu.is_showing = false;
-        menu.press.finish_pass(is_secondary_down);
+        menu.press = press;
     });
     close_on_press_outside(&context, id, shown.is_some() && !is_opening);
     shown
@@ -241,7 +350,7 @@ fn follow_opening_press(
 ) -> Option<Event> {
     let pointer = context.input(|input| input.pointer.latest_pos())?;
     let (item, _) = choices.iter().find(|(_, rect)| rect.contains(pointer))?;
-    if press.is_released(context) {
+    if press.is_released(context, pointer) {
         let request = Event::AccessKitActionRequest(accesskit::ActionRequest {
             action: accesskit::Action::Click,
             target_tree: accesskit::TreeId::ROOT,
@@ -251,12 +360,7 @@ fn follow_opening_press(
         context.input_mut(|input| input.events.push(request.clone()));
         return Some(request);
     }
-    let is_held_moving = press.is_release_pending
-        && context.input(|input| {
-            input.pointer.button_down(PointerButton::Secondary)
-                && input.pointer.delta() != Vec2::ZERO
-        });
-    if is_held_moving {
+    if press.is_held_moving(context) {
         context.memory_mut(|memory| memory.request_focus(*item));
     }
     None
@@ -298,14 +402,45 @@ fn is_inside_menu(context: &egui::Context, popup: Id, position: Pos2) -> bool {
     .any(|menu| layer.id == menu)
 }
 
-/// A trigger's dropdown (`Popup::menu`) with the shared menu chrome, the `DropdownMenuContent`
-/// `sideOffset` and keyboard behavior.
+fn trigger_change(trigger: &Response, popup: Id) -> Option<bool> {
+    let context = &trigger.ctx;
+    let (is_pressed, is_released) = context.input(|input| {
+        (
+            input.pointer.button_pressed(PointerButton::Primary) && !input.modifiers.ctrl,
+            input.pointer.button_released(PointerButton::Primary),
+        )
+    });
+    if is_pressed
+        && trigger.contains_pointer()
+        && (trigger.is_pointer_button_down_on() || trigger.clicked())
+    {
+        return (!is_open(context)).then_some(true);
+    }
+    (trigger.clicked() && !is_released).then(|| !Popup::is_id_open(context, popup))
+}
+
+/// The dropdown of `trigger` (`DropdownMenuContent`) on its side `align`, with the shared menu
+/// chrome, `sideOffset` and keyboard behavior. It opens on the press; releasing that press over an
+/// item chooses the item, and it closes and moves like [`show_context`].
 pub fn dropdown<R>(
-    menu: Popup<'_>,
+    trigger: &Response,
+    align: RectAlign,
     add: impl FnOnce(&mut Ui, &mut Menu) -> R,
 ) -> Option<InnerResponse<R>> {
-    let tokens = Tokens::resolve(menu.ctx());
-    popup(menu.gap(SIDE_OFFSET), &tokens).show(|ui| content(ui, add))
+    let tokens = Tokens::resolve(&trigger.ctx);
+    let menu = Popup::menu(trigger).id(trigger.id.with(DROPDOWN_KEY));
+    let change = trigger_change(trigger, menu.get_id());
+    let is_opening = change == Some(true);
+    let menu = popup(
+        menu.align(align)
+            .gap(SIDE_OFFSET)
+            .open_memory(change.map(SetOpenCommand::Bool)),
+        &tokens,
+    );
+    let press = is_opening.then_some(PointerButton::Primary);
+    show_pressed(menu, press, |menu| {
+        show_moving(menu, is_opening, |ui| content(ui, add))
+    })
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -370,17 +505,24 @@ impl<'a> Item<'a> {
     }
 }
 
+fn line_galley(ui: &Ui, text: String, format: egui::TextFormat) -> Arc<Galley> {
+    let mut job = egui::text::LayoutJob::single_section(text, format);
+    job.wrap = egui::text::TextWrapping::no_max_width();
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
 fn shortcut_galley(ui: &Ui, text: &str) -> Arc<Galley> {
-    let job = egui::text::LayoutJob::single_section(
+    line_galley(
+        ui,
         text.to_owned(),
         egui::TextFormat {
             font_id: FontId::proportional(SHORTCUT_FONT_SIZE),
+            line_height: Some(SHORTCUT_LINE_HEIGHT),
             color: Color32::PLACEHOLDER,
             extra_letter_spacing: SHORTCUT_LETTER_SPACING,
             ..Default::default()
         },
-    );
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
+    )
 }
 
 struct Layout {
@@ -392,10 +534,15 @@ struct Layout {
 
 impl Item<'_> {
     fn layout(&self, ui: &Ui) -> Layout {
-        let label = ui.painter().layout_no_wrap(
+        let label = line_galley(
+            ui,
             self.label.replace(['\n', '\r'], " "),
-            FontId::proportional(FONT_SIZE),
-            Color32::PLACEHOLDER,
+            egui::TextFormat {
+                font_id: FontId::proportional(FONT_SIZE),
+                line_height: Some(LINE_HEIGHT),
+                color: Color32::PLACEHOLDER,
+                ..Default::default()
+            },
         );
         let shortcut = self.shortcut.map(|text| shortcut_galley(ui, text));
         let left = if self.inset { INSET } else { ITEM_PADDING.x };
@@ -477,14 +624,16 @@ fn paint_layout(ui: &Ui, rect: Rect, response: &Response, item: &Item<'_>, layou
     } = layout;
     {
         let painter = ui.painter();
-        painter.galley(
+        line_text::paint(
+            painter,
             pos2(rect.left() + left, rect.center().y - label.size().y / 2.0),
             label,
             text,
         );
         let right = rect.right() - ITEM_PADDING.x;
         if let Some(galley) = shortcut {
-            painter.galley(
+            line_text::paint(
+                painter,
                 pos2(
                     right - galley.size().x,
                     rect.center().y - galley.size().y / 2.0,
@@ -538,9 +687,16 @@ pub fn separator(ui: &mut Ui) -> Response {
 /// `DropdownMenuLabel`: `px-2 py-1.5` text in `font` over `line_height`.
 pub fn label(ui: &mut Ui, text: &str, font: FontId, line_height: f32) -> Response {
     let tokens = Tokens::resolve(ui.ctx());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font, tokens.foreground);
+    let galley = line_galley(
+        ui,
+        text.to_owned(),
+        egui::TextFormat {
+            font_id: font,
+            line_height: Some(line_height),
+            color: tokens.foreground,
+            ..Default::default()
+        },
+    );
     let (rect, response) = ui.allocate_at_least(
         vec2(
             galley.size().x + ITEM_PADDING.x * 2.0,
@@ -549,7 +705,8 @@ pub fn label(ui: &mut Ui, text: &str, font: FontId, line_height: f32) -> Respons
         Sense::hover(),
     );
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
-    ui.painter().galley(
+    line_text::paint(
+        ui.painter(),
         pos2(
             rect.left() + ITEM_PADDING.x,
             rect.center().y - galley.size().y / 2.0,
@@ -587,10 +744,54 @@ pub fn submenu<R>(
             ..trigger
         },
     );
-    let popup = SubMenu::new()
-        .open_override(open_override)
-        .show(ui, &response, content);
+    let popup = show_submenu(ui, &response, (is_open, open_override), content);
     (response, popup)
+}
+
+fn show_submenu<R>(
+    ui: &Ui,
+    trigger: &Response,
+    (is_open, open_override): (bool, Option<bool>),
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
+    let context = ui.ctx();
+    let id = SubMenu::id_from_widget_id(trigger.id);
+    let is_measured = context.read_response(id).is_some();
+    let animation_time = context.global_style().animation_time;
+    let set_animation_time = |seconds: f32| {
+        if is_open {
+            context.global_style_mut(|style| style.animation_time = seconds);
+        }
+    };
+    set_animation_time(0.0);
+    let shown = SubMenu::new()
+        .open_override(open_override)
+        .show(ui, trigger, |ui| {
+            set_animation_time(animation_time);
+            content(ui)
+        });
+    set_animation_time(animation_time);
+    match &shown {
+        Some(shown) if is_measured => {
+            let is_right = shown.response.rect.center().x >= trigger.rect.center().x;
+            motion::present(
+                &shown.response,
+                id,
+                Placement {
+                    align: if is_right {
+                        RectAlign::RIGHT_START
+                    } else {
+                        RectAlign::LEFT_START
+                    },
+                    parent: Some(ui.layer_id().id),
+                    is_reopened: false,
+                },
+            );
+        }
+        Some(_) => motion::measure(context),
+        None => motion::close(context, id),
+    }
+    shown
 }
 
 /// Typeahead state of one menu level (Radix `useTypeahead`): the query typed within
@@ -1069,7 +1270,7 @@ fn scope<R>(
         level.focus_owner = false;
     }
     ui.scope_builder(UiBuilder::new().accessibility_parent(owner), |ui| {
-        ui.set_min_width(MIN_WIDTH);
+        ui.set_min_width(MIN_CONTENT_WIDTH);
         prepare_search(ui, owner, &level.items, &mut level.search);
         let focused = ui.memory(|memory| memory.focused());
         let mut menu = Menu {
@@ -1110,6 +1311,20 @@ fn scope<R>(
     .inner
 }
 
+fn shown_id(context: &egui::Context) -> Id {
+    Id::new(SHOWN_KEY).with(context.viewport_id())
+}
+
+/// Whether this window showed a menu's [`content`] in this pass or the last one. Radix menus are
+/// modal: while one is open the page behind it gets no pointer events.
+pub fn is_open(context: &egui::Context) -> bool {
+    let id = shown_id(context);
+    let pass = context.cumulative_pass_nr();
+    context
+        .data(|data| data.get_temp::<u64>(id))
+        .is_some_and(|shown| shown.saturating_add(1) >= pass)
+}
+
 /// The content of an open menu: the keyboard owner that takes focus when the menu opens (Radix
 /// focuses the content), typeahead and arrow navigation over the items `add` draws, and focus
 /// returned to the control focused before opening when an item is chosen or Escape closes it.
@@ -1117,9 +1332,10 @@ fn scope<R>(
 /// item is scrolled into view (`max-h-(--radix-…-available-height) overflow-y-auto scrollbar-hidden`).
 pub fn content<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, &mut Menu) -> R) -> R {
     let owner = ui.id().with(OWNER_SALT);
+    let level_id = owner.with(ui.ctx().viewport_id());
     let pass = ui.ctx().cumulative_pass_nr();
     let mut level = ui
-        .data(|data| data.get_temp::<Level>(owner))
+        .data(|data| data.get_temp::<Level>(level_id))
         .unwrap_or_default();
     let is_opening = level
         .shown_pass
@@ -1132,6 +1348,8 @@ pub fn content<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, &mut Menu) -> R) -> R {
         };
     }
     level.shown_pass = Some(pass);
+    let shown = shown_id(ui.ctx());
+    ui.data_mut(|data| data.insert_temp(shown, pass));
     if ui.input(|input| input.key_pressed(Key::Escape))
         && let Some(id) = level.restore
     {
@@ -1139,7 +1357,7 @@ pub fn content<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, &mut Menu) -> R) -> R {
     }
     let restore = level.restore;
     let inner = scope(ui, owner, &mut level, restore, true, add);
-    ui.data_mut(|data| data.insert_temp(owner, level));
+    ui.data_mut(|data| data.insert_temp(level_id, level));
     inner
 }
 

@@ -168,7 +168,10 @@ pub(super) fn show_with_prefix(
         );
         child.spacing_mut().icon_width = size;
         child.spacing_mut().interact_size.y = size;
-        child.add_enabled(false, egui::Checkbox::without_text(&mut checked.clone()));
+        crate::ui_tokens::add_disabled(
+            &mut child,
+            egui::Checkbox::without_text(&mut checked.clone()),
+        );
     }
     if !has_links {
         return true;

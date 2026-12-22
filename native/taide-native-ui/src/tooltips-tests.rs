@@ -648,3 +648,59 @@ fn reset_viewport는_열린_tooltip을_닫고_다음_tooltip은_skip없이_지�
         [false, true]
     );
 }
+
+#[test]
+fn 열린_메뉴_뒤의_trigger는_원본_modal_menu처럼_tooltip을_열지_않고_메뉴가_닫히면_다시_연다() {
+    const LABEL: &str = "Synthetic tooltip behind a menu";
+    const ITEM: &str = "Synthetic item";
+    const STEP: f64 = 0.5;
+    let context = Context::default();
+    context.set_os(egui::os::OperatingSystem::Mac);
+    let provider = Provider::default();
+    let appearance = Appearance::inspection_new(Color32::BLACK, Color32::GRAY, Color32::WHITE);
+    let mut time = 0.0;
+    let mut render = |events: Vec<Event>| {
+        time += STEP;
+        let mut is_menu_open = false;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN_SIZE)),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                provider.begin_frame(ui.ctx());
+                let response =
+                    ui.interact(FIRST_RECT, Id::new("menu-trigger"), egui::Sense::click());
+                provider.show(&response, LABEL, egui::RectAlign::BOTTOM, &appearance);
+                is_menu_open = crate::ui_menu::context_menu(&response, |ui, menu| {
+                    menu.item(ui, crate::ui_menu::Item::new(ITEM));
+                })
+                .is_some();
+                provider.finish_frame(ui.ctx());
+            },
+        );
+        output.textures_delta.clear();
+        (is_menu_open, provider.inspection_open(&context).len())
+    };
+    let button = |pressed| Event::PointerButton {
+        pos: FIRST_RECT.center(),
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    render(Vec::new());
+    render(vec![Event::PointerMoved(FIRST_RECT.center()), button(true)]);
+    render(vec![button(false)]);
+    for _ in 0..4 {
+        assert_eq!(render(Vec::new()), (true, 0));
+    }
+    render(escape());
+    render(Vec::new());
+    render(vec![Event::PointerMoved(SECOND_RECT.center())]);
+    for _ in 0..3 {
+        render(vec![Event::PointerMoved(FIRST_RECT.center())]);
+    }
+    assert_eq!(render(Vec::new()), (false, 1));
+}

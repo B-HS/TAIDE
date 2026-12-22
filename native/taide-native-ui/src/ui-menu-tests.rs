@@ -1,4 +1,8 @@
-use egui::{Color32, Event, Id, Key, Modifiers, Pos2, RawInput, Rect, Shape, Visuals};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use egui::{Color32, Event, Id, Key, Modifiers, Pos2, RawInput, Rect, Shape, ViewportId, Visuals};
 
 use super::*;
 use crate::ui_tokens::{DISABLED_OPACITY, Tokens};
@@ -201,9 +205,9 @@ fn 구분선과_label과_틀은_원본_토큰과_간격을_쓴다() {
     assert_eq!(root.stroke.color, harness.tokens.menu_border);
     assert_eq!(root.corner_radius, egui::CornerRadius::same(6));
     assert_eq!(root.inner_margin, egui::Margin::same(PADDING));
-    assert_eq!((root.shadow.offset, root.shadow.blur), ([0, 2], 8));
+    assert_eq!((root.shadow.offset, root.shadow.blur), ([0, 2], 10));
     let sub = frame(&harness.tokens, true);
-    assert_eq!((sub.shadow.offset, sub.shadow.blur), ([0, 8], 24));
+    assert_eq!((sub.shadow.offset, sub.shadow.blur), ([0, 8], 30));
     let mut styled = Style::default();
     style(harness.tokens)(&mut styled);
     assert_eq!(egui::Frame::menu(&styled), sub);
@@ -238,7 +242,8 @@ fn draw_menu(harness: &mut Harness, labels: &mut Labels, events: Vec<Event>, ope
             .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)));
         labels.ids.clear();
         labels.ids.push(("trigger".into(), trigger.id));
-        dropdown(popup, |ui, menu| {
+        let popup = super::popup(popup.gap(SIDE_OFFSET), &Tokens::resolve(ui.ctx()));
+        let draw = |ui: &mut Ui, menu: &mut Menu| {
             for (label, enabled) in [
                 ("Alpha", true),
                 ("Beta", false),
@@ -255,7 +260,8 @@ fn draw_menu(harness: &mut Harness, labels: &mut Labels, events: Vec<Event>, ope
                 }
             });
             labels.ids.push(("Split".into(), trigger.id));
-        });
+        };
+        show_context(popup, opening, |ui| content(ui, draw));
     });
 }
 
@@ -335,10 +341,13 @@ fn 창보다_긴_메뉴는_창_높이_안에서_세로로_스크롤하고_키보
             let popup = egui::Popup::menu(&trigger)
                 .id(Id::new(MENU))
                 .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)));
-            dropdown(popup, |ui, menu| {
-                for label in &labels {
-                    menu.item(ui, Item::new(label));
-                }
+            let popup = super::popup(popup.gap(SIDE_OFFSET), &Tokens::resolve(ui.ctx()));
+            show_context(popup, opening, |ui| {
+                content(ui, |ui, menu| {
+                    for label in &labels {
+                        menu.item(ui, Item::new(label));
+                    }
+                })
             });
         })
     };
@@ -410,10 +419,13 @@ fn 포인터가_올라간_항목은_focus만_받고_메뉴를_스크롤하지_�
             let popup = egui::Popup::menu(&trigger)
                 .id(Id::new(MENU))
                 .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)));
-            dropdown(popup, |ui, menu| {
-                for label in &labels {
-                    menu.item(ui, Item::new(label));
-                }
+            let popup = super::popup(popup.gap(SIDE_OFFSET), &Tokens::resolve(ui.ctx()));
+            show_context(popup, opening, |ui| {
+                content(ui, |ui, menu| {
+                    for label in &labels {
+                        menu.item(ui, Item::new(label));
+                    }
+                })
             });
         })
     };
@@ -425,6 +437,9 @@ fn 포인터가_올라간_항목은_focus만_받고_메뉴를_스크롤하지_�
             .expect("first item")
     };
     draw(&mut harness, Vec::new(), true);
+    for _ in 0..SETTLE_FRAMES {
+        draw(&mut harness, Vec::new(), false);
+    }
     let output = draw(&mut harness, Vec::new(), false);
     let before = first_top(&output);
     let opened_focus = harness.focused();
@@ -500,7 +515,7 @@ fn press_opened_menu(harness: &mut Harness, events: Vec<Event>, is_opening: bool
 
 fn opening_press(context: &egui::Context) -> OpeningPress {
     context
-        .data(|data| data.get_temp::<OpenContextMenu>(open_context_menu_id(context)))
+        .data(|data| data.get_temp::<OpenPressedMenu>(open_pressed_menu_id(context)))
         .unwrap_or_default()
         .press
 }
@@ -520,7 +535,10 @@ fn 누름에_연_메뉴는_그_누름의_놓기를_메뉴_밖_클릭으로_보�
             }
             assert!(press_opened_menu(&mut harness, opening, true));
             if !is_same_frame {
-                assert_eq!(opening_press(&harness.context), OpeningPress::pressed());
+                assert_eq!(
+                    opening_press(&harness.context),
+                    OpeningPress::pressed(PointerButton::Secondary, PRESS_POSITION)
+                );
                 let released = vec![pointer_button(PointerButton::Secondary, false)];
                 assert!(
                     press_opened_menu(&mut harness, released, false),
@@ -775,7 +793,8 @@ fn open_left(harness: &mut Harness) -> ContextMenus {
 }
 
 fn is_anchored_at(menu: Option<Rect>, position: Pos2) -> bool {
-    menu.is_some_and(|menu| (menu.min - position).length() <= ANCHOR_TOLERANCE)
+    let corner = position + vec2(CONTEXT_SIDE_OFFSET, 0.0);
+    menu.is_some_and(|menu| (menu.min - corner).length() <= ANCHOR_TOLERANCE)
 }
 
 #[test]
@@ -996,4 +1015,668 @@ fn 누름_대기_없이_연_메뉴는_같은_누름의_놓기를_메뉴_밖_클�
     let released = vec![pointer_button(PointerButton::Secondary, false)];
     egui_click_outside_menu(&mut harness, released, false);
     assert!(!egui_click_outside_menu(&mut harness, Vec::new(), false));
+}
+
+#[test]
+fn 항목과_단축키와_머리글은_배율과_무관하게_원본_text_sm과_text_xs_줄_상자_가운데에_그린다() {
+    const LABEL: &str = "Synthetic item";
+    const SHORTCUT: &str = "K";
+    const HEADER: &str = "Synthetic header";
+    for scale in [1.0, 2.0] {
+        let mut harness = Harness::new();
+        harness.context.set_pixels_per_point(scale);
+        let mut rects = [Rect::NOTHING; 2];
+        harness.frame(Vec::new(), |_| ());
+        let output = harness.frame(Vec::new(), |ui| {
+            rects = [
+                item(ui, Item::new(LABEL).shortcut(SHORTCUT)).rect,
+                label(ui, HEADER, FontId::proportional(FONT_SIZE), LINE_HEIGHT).rect,
+            ];
+        });
+        for (text, rect) in [(LABEL, rects[0]), (SHORTCUT, rects[0]), (HEADER, rects[1])] {
+            let painted = crate::line_text::tests::painted(&output, text).center().y;
+            assert!(
+                (painted - rect.center().y).abs() <= crate::line_text::tests::HALF_PIXEL / scale,
+                "{text} at {scale}: {painted} in {rect:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn 우클릭_메뉴는_원본_side_offset_2처럼_포인터_오른쪽_2px에서_시작하고_오른쪽이_좁으면_왼쪽_2px에_열며_아래가_좁으면_위로_민다()
+ {
+    const LABEL: &str = "Synthetic item";
+    const MIDDLE: f32 = 300.0;
+    const NEAR_EDGE: f32 = SCREEN - 20.0;
+    for (at, is_flipped, is_shifted) in [
+        (Pos2::new(MIDDLE, MIDDLE), false, false),
+        (Pos2::new(NEAR_EDGE, MIDDLE), true, false),
+        (Pos2::new(MIDDLE, NEAR_EDGE), false, true),
+    ] {
+        let mut harness = Harness::new();
+        let mut menu = Rect::NOTHING;
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        for events in [
+            Vec::new(),
+            vec![Event::PointerMoved(at), button(true)],
+            vec![button(false)],
+            Vec::new(),
+            Vec::new(),
+        ] {
+            harness.frame(events, |ui| {
+                let response = ui.interact(ui.max_rect(), Id::new("page"), Sense::click());
+                if let Some(shown) = context_menu(&response, |ui, menu| {
+                    menu.item(ui, Item::new(LABEL));
+                }) {
+                    menu = shown.response.rect;
+                }
+            });
+        }
+        if is_flipped {
+            assert_eq!(menu.right(), at.x - CONTEXT_SIDE_OFFSET, "{at:?}");
+        } else {
+            assert_eq!(menu.left(), at.x + CONTEXT_SIDE_OFFSET, "{at:?}");
+        }
+        if is_shifted {
+            assert!(menu.top() < at.y && menu.bottom() > at.y, "{menu:?}");
+            assert!(menu.bottom() <= SCREEN, "{menu:?}");
+        } else {
+            assert_eq!(menu.top(), at.y, "{at:?}");
+        }
+    }
+}
+
+const MOTION_SECONDS: f64 = 0.15;
+const MOTION_STEPS: [f64; 3] = [0.03, 0.075, 0.12];
+const MOVING_TRIGGER: &str = "moving-menu-trigger";
+const MOVING_AT: Pos2 = Pos2::new(SCREEN / 4.0, SCREEN / 4.0);
+const COLOR_STEPS: u8 = 1;
+const COLOR_SLACK: u8 = 24;
+const TRANSFORM_TOLERANCE: f32 = 0.01;
+
+struct Moving {
+    fill: Option<Color32>,
+    transform: Option<egui::emath::TSTransform>,
+    menu: Option<Rect>,
+    is_open: bool,
+}
+
+fn moving_frame(harness: &mut Harness, time: f64, events: Vec<Event>) -> Moving {
+    harness.time = time - FRAME_SECONDS;
+    let popup = Id::new(MOVING_TRIGGER).with("popup");
+    let background = harness.tokens.menu_background;
+    let mut menu = None;
+    let output = harness.frame(events, |ui| {
+        let response = ui.interact(ui.max_rect(), Id::new(MOVING_TRIGGER), Sense::click());
+        assert_eq!(Popup::default_response_id(&response), popup);
+        menu = context_menu(&response, |ui, entries| {
+            entries.item(ui, Item::new("Item"));
+        })
+        .map(|shown| shown.response.rect);
+    });
+    let fill = painted_menu(&output, background).map(|rect| rect.fill);
+    let layer = egui::LayerId::new(egui::Order::Foreground, popup);
+    Moving {
+        fill,
+        transform: harness.context.layer_transform_to_global(layer),
+        menu,
+        is_open: Popup::is_id_open(&harness.context, popup),
+    }
+}
+
+fn painted_rects(output: &egui::FullOutput) -> Vec<egui::epaint::RectShape> {
+    fn collect(shape: &Shape, rects: &mut Vec<egui::epaint::RectShape>) {
+        match shape {
+            Shape::Rect(rect) if rect.blur_width == 0.0 => rects.push(rect.clone()),
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, rects)),
+            _ => {}
+        }
+    }
+    let mut rects = Vec::new();
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut rects);
+    }
+    rects
+}
+
+fn painted_menu(output: &egui::FullOutput, background: Color32) -> Option<egui::epaint::RectShape> {
+    painted_rects(output)
+        .into_iter()
+        .filter(|rect| {
+            let [red, green, blue, _] = rect.fill.to_srgba_unmultiplied();
+            let [wanted_red, wanted_green, wanted_blue, _] = background.to_srgba_unmultiplied();
+            rect.stroke.width > 0.0
+                && (rect.fill.a() == 0
+                    || red.abs_diff(wanted_red) <= COLOR_SLACK
+                        && green.abs_diff(wanted_green) <= COLOR_SLACK
+                        && blue.abs_diff(wanted_blue) <= COLOR_SLACK)
+        })
+        .max_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
+}
+
+fn open_moving(harness: &mut Harness, time: f64) -> Moving {
+    moving_frame(harness, time - MOTION_SECONDS, Vec::new());
+    moving_frame(
+        harness,
+        time - FRAME_SECONDS,
+        vec![
+            Event::PointerMoved(MOVING_AT),
+            pointer_at(MOVING_AT, PointerButton::Secondary, true),
+            pointer_at(MOVING_AT, PointerButton::Secondary, false),
+        ],
+    );
+    moving_frame(harness, time, Vec::new())
+}
+
+fn assert_moving(
+    moving: &Moving,
+    expected: &crate::tooltips::motion::Sample,
+    origin: Pos2,
+    case: &str,
+    background: Color32,
+) {
+    let fill = moving.fill.unwrap_or_else(|| panic!("{case}: no menu"));
+    let wanted = background.gamma_multiply(expected.opacity);
+    assert!(
+        fill.to_array()
+            .into_iter()
+            .zip(wanted.to_array())
+            .all(|(actual, wanted)| actual.abs_diff(wanted) <= COLOR_STEPS),
+        "{case}: {fill:?} instead of {wanted:?}"
+    );
+    let transform = moving
+        .transform
+        .unwrap_or_else(|| panic!("{case}: the menu does not move"));
+    let wanted = expected.transform(origin);
+    assert!(
+        (transform.scaling - wanted.scaling).abs() <= TRANSFORM_TOLERANCE
+            && (transform.translation - wanted.translation).length() <= TRANSFORM_TOLERANCE,
+        "{case}: {transform:?} instead of {wanted:?}"
+    );
+}
+
+#[test]
+fn 메뉴는_원본_animate_in처럼_150ms_동안_95퍼센트에서_커지고_8px_미끄러지며_나타나고_닫히면_150ms_동안_흐려지며_작아진다()
+ {
+    use crate::tooltips::motion::Motion;
+    const OPENED: f64 = 1.0;
+    const CLOSED: f64 = 2.0;
+    let mut harness = Harness::new();
+    let background = harness.tokens.menu_background;
+    let opened = open_moving(&mut harness, OPENED);
+    assert!(opened.is_open);
+    assert!(
+        opened.fill.is_none_or(|fill| fill.a() == 0),
+        "the first frame is transparent: {:?}",
+        opened.fill
+    );
+    let opening = Motion::new(true, OPENED);
+    for elapsed in MOTION_STEPS {
+        let now = OPENED + elapsed;
+        let moving = moving_frame(&mut harness, now, Vec::new());
+        let origin = moving.menu.expect("an open menu").left_top();
+        let expected = opening.sample(now, egui::RectAlign::RIGHT);
+        assert_moving(
+            &moving,
+            &expected,
+            origin,
+            &format!("open {elapsed}"),
+            background,
+        );
+    }
+    let settled = moving_frame(&mut harness, OPENED + MOTION_SECONDS * 2.0, Vec::new());
+    assert_eq!(settled.fill, Some(background));
+    assert!(settled.transform.is_none(), "{:?}", settled.transform);
+    let origin = settled.menu.expect("an open menu").left_top();
+
+    let escaped = moving_frame(&mut harness, CLOSED, key(Key::Escape));
+    assert!(!escaped.is_open);
+    let closing = Motion::new(false, CLOSED);
+    for elapsed in MOTION_STEPS {
+        let now = CLOSED + elapsed;
+        let moving = moving_frame(&mut harness, now, Vec::new());
+        assert!(
+            moving.menu.is_none(),
+            "{elapsed}: a closing menu takes no input"
+        );
+        let expected = closing.sample(now, egui::RectAlign::RIGHT);
+        assert_moving(
+            &moving,
+            &expected,
+            origin,
+            &format!("close {elapsed}"),
+            background,
+        );
+        assert!(
+            harness
+                .context
+                .layer_id_at(origin + INSIDE_FRAME)
+                .is_none_or(|layer| layer.order != egui::Order::Foreground),
+            "{elapsed}: the closing menu still covers the page"
+        );
+    }
+    let gone = moving_frame(&mut harness, CLOSED + MOTION_SECONDS * 2.0, Vec::new());
+    assert!(gone.fill.is_none() && gone.transform.is_none());
+}
+
+#[test]
+fn 메뉴의_전환은_동작_줄이기에서_바로_바뀌고_주인이_사라지면_남지_않는다() {
+    const OPENED: f64 = 1.0;
+    const CLOSED: f64 = 2.0;
+    let mut harness = Harness::new();
+    let background = harness.tokens.menu_background;
+    crate::css_motion::set_reduced_motion(&harness.context, true);
+    let opened = open_moving(&mut harness, OPENED);
+    assert_eq!(opened.fill, Some(background));
+    assert!(opened.transform.is_none());
+    moving_frame(&mut harness, CLOSED, key(Key::Escape));
+    let closed = moving_frame(&mut harness, CLOSED + FRAME_SECONDS, Vec::new());
+    assert!(closed.fill.is_none() && closed.transform.is_none());
+
+    let mut harness = Harness::new();
+    open_moving(&mut harness, OPENED);
+    harness.time = CLOSED;
+    let output = harness.frame(Vec::new(), |_| ());
+    assert!(
+        painted_rects(&output).is_empty(),
+        "an unmounted menu is gone"
+    );
+    let layer = egui::LayerId::new(
+        egui::Order::Foreground,
+        Id::new(MOVING_TRIGGER).with("popup"),
+    );
+    assert!(harness.context.layer_transform_to_global(layer).is_none());
+}
+
+#[test]
+fn 하위_메뉴도_옆으로_미끄러지며_나타나고_부모_메뉴와_함께_흐려진다() {
+    const SETTLE_FRAMES: usize = 30;
+    let mut harness = Harness::new();
+    let nested = |shown: &ContextMenus| {
+        let trigger = shown.item(SUBMENU_TRIGGER).0;
+        egui::LayerId::new(egui::Order::Foreground, SubMenu::id_from_widget_id(trigger))
+    };
+    open_left(&mut harness);
+    let mut shown = ContextMenus::default();
+    for _ in 0..SETTLE_FRAMES {
+        shown = context_menus(&mut harness, Vec::new());
+    }
+    let layer = nested(&shown);
+    let (_, trigger) = shown.item(SUBMENU_TRIGGER);
+    context_menus(&mut harness, vec![Event::PointerMoved(trigger.center())]);
+    let mut scales = Vec::new();
+    for _ in 0..SETTLE_FRAMES {
+        shown = context_menus(&mut harness, Vec::new());
+        scales.push(
+            harness
+                .context
+                .layer_transform_to_global(layer)
+                .map(|transform| (transform.scaling, transform.translation.x)),
+        );
+    }
+    assert!(shown.submenu.is_some());
+    let moving: Vec<_> = scales.iter().flatten().collect();
+    assert!(moving.len() > 2, "{scales:?}");
+    assert!(moving.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+    assert!(scales.last().unwrap().is_none(), "{scales:?}");
+    assert_eq!(
+        harness.context.global_style().animation_time,
+        Style::default().animation_time
+    );
+
+    context_menus(&mut harness, press_at(BACKGROUND, PointerButton::Primary));
+    let closing = context_menus(&mut harness, Vec::new());
+    assert!(!closing.open[0]);
+    let root = egui::LayerId::new(
+        egui::Order::Foreground,
+        Id::new(("context-trigger", 0_usize)).with("popup"),
+    );
+    for layer in [root, layer] {
+        assert!(
+            harness
+                .context
+                .layer_transform_to_global(layer)
+                .is_some_and(|transform| transform.scaling < 1.0),
+            "{layer:?} does not close with its menu"
+        );
+    }
+    for _ in 0..SETTLE_FRAMES {
+        context_menus(&mut harness, Vec::new());
+    }
+    for layer in [root, layer] {
+        assert!(harness.context.layer_transform_to_global(layer).is_none());
+    }
+}
+
+#[test]
+fn 메뉴_상자의_최소_폭은_원본_min_w_8rem처럼_테두리와_안쪽_여백을_넣어_128px다() {
+    let mut harness = Harness::new();
+    let mut menu = None;
+    open_moving(&mut harness, 1.0);
+    for step in 1..20 {
+        menu = moving_frame(
+            &mut harness,
+            1.0 + f64::from(step) * FRAME_SECONDS,
+            Vec::new(),
+        )
+        .menu;
+    }
+    assert_eq!(menu.map(|rect| rect.width()), Some(MIN_WIDTH));
+}
+
+#[test]
+fn 더하기_메뉴의_단추는_키보드로_열고_닫으며_ctrl을_누른_누름에는_열리지_않는다() {
+    const TRIGGER: &str = "dropdown-trigger";
+    const AT: Pos2 = Pos2::new(20.0, 20.0);
+    let popup = Id::new(TRIGGER).with(DROPDOWN_KEY);
+    let mut harness = Harness::new();
+    let mut frame = |events: Vec<Event>, is_focused: bool| {
+        harness.frame(events, |ui| {
+            let response = ui.interact(
+                Rect::from_center_size(AT, Vec2::splat(LINE_HEIGHT)),
+                Id::new(TRIGGER),
+                Sense::click(),
+            );
+            if is_focused {
+                response.request_focus();
+            }
+            dropdown(&response, RectAlign::BOTTOM_START, |ui, menu| {
+                menu.item(ui, Item::new("Item"));
+            });
+        });
+        Popup::is_id_open(&harness.context, popup)
+    };
+    let press = |pressed, modifiers| Event::PointerButton {
+        pos: AT,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers,
+    };
+    frame(Vec::new(), true);
+    assert!(frame(key(Key::Enter), false), "Enter opens it");
+    for _ in 0..HOVER_FRAMES {
+        assert!(frame(Vec::new(), false));
+    }
+    frame(key(Key::Escape), false);
+    assert!(!frame(Vec::new(), false), "Escape closes it");
+
+    let control = Modifiers::CTRL;
+    frame(
+        vec![
+            Event::PointerMoved(AT),
+            Event::ModifiersChanged(control),
+            press(true, control),
+        ],
+        false,
+    );
+    assert!(!frame(vec![press(false, control)], false));
+    frame(vec![Event::ModifiersChanged(Modifiers::NONE)], false);
+    assert!(frame(vec![press(true, Modifiers::NONE)], false));
+}
+
+const OTHER_WINDOW: &str = "ui-menu-other-window";
+const WINDOW_SETTLE_FRAMES: usize = 30;
+
+#[derive(Default)]
+struct WindowMenu {
+    painted: Option<egui::epaint::RectShape>,
+    menu: Option<Rect>,
+    focused: Option<Id>,
+}
+
+struct Windows {
+    harness: Harness,
+    shown: Rc<RefCell<HashMap<ViewportId, WindowMenu>>>,
+}
+
+impl Windows {
+    fn new() -> Self {
+        let harness = Harness::new();
+        harness.context.set_embed_viewports(false);
+        Self {
+            harness,
+            shown: Rc::default(),
+        }
+    }
+
+    fn other() -> ViewportId {
+        ViewportId::from_hash_of(OTHER_WINDOW)
+    }
+
+    fn all() -> [ViewportId; 2] {
+        [ViewportId::ROOT, Self::other()]
+    }
+
+    fn draw(ui: &mut Ui, shown: &RefCell<HashMap<ViewportId, WindowMenu>>) {
+        let response = ui.interact(ui.max_rect(), Id::new(MOVING_TRIGGER), Sense::click());
+        let menu = context_menu(&response, |ui, entries| {
+            entries.item(ui, Item::new("Item"));
+        })
+        .map(|shown| shown.response.rect);
+        let focused = ui.memory(|memory| memory.focused());
+        shown.borrow_mut().insert(
+            ui.ctx().viewport_id(),
+            WindowMenu {
+                painted: None,
+                menu,
+                focused,
+            },
+        );
+    }
+
+    fn frame(
+        &self,
+        time: f64,
+        sent: Option<(ViewportId, Vec<Event>)>,
+    ) -> HashMap<ViewportId, WindowMenu> {
+        let input = move |viewport: ViewportId| RawInput {
+            viewport_id: viewport,
+            viewports: Self::all()
+                .map(|id| (id, egui::ViewportInfo::default()))
+                .into_iter()
+                .collect(),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(SCREEN))),
+            time: Some(time),
+            focused: true,
+            events: sent
+                .iter()
+                .filter(|(id, _)| *id == viewport)
+                .flat_map(|(_, events)| events.clone())
+                .collect(),
+            ..Default::default()
+        };
+        let background = self.harness.tokens.menu_background;
+        let keep = move |shown: &RefCell<HashMap<ViewportId, WindowMenu>>,
+                         viewport: ViewportId,
+                         mut output: egui::FullOutput| {
+            output.textures_delta.clear();
+            shown.borrow_mut().entry(viewport).or_default().painted =
+                painted_menu(&output, background);
+        };
+        let root_input = input(ViewportId::ROOT);
+        let shown = self.shown.clone();
+        egui::Context::set_immediate_viewport_renderer(move |context, mut viewport| {
+            let id = viewport.ids.this;
+            let output = context.run_ui(input(id), |ui| (viewport.viewport_ui_cb)(ui));
+            keep(&shown, id, output);
+        });
+        let output = self.harness.context.run_ui(root_input, |ui| {
+            Self::draw(ui, &self.shown);
+            ui.ctx().show_viewport_immediate(
+                Self::other(),
+                egui::ViewportBuilder::default(),
+                |ui, _| Self::draw(ui, &self.shown),
+            );
+        });
+        keep(&self.shown, ViewportId::ROOT, output);
+        self.shown.take()
+    }
+
+    fn open(&self, viewport: ViewportId, time: f64) -> HashMap<ViewportId, WindowMenu> {
+        self.frame(
+            time - FRAME_SECONDS,
+            Some((
+                viewport,
+                vec![
+                    Event::PointerMoved(MOVING_AT),
+                    pointer_at(MOVING_AT, PointerButton::Secondary, true),
+                    pointer_at(MOVING_AT, PointerButton::Secondary, false),
+                ],
+            )),
+        );
+        self.frame(time, None)
+    }
+
+    fn settle(&self, time: f64) -> HashMap<ViewportId, WindowMenu> {
+        (1..WINDOW_SETTLE_FRAMES).for_each(|step| {
+            self.frame(time + step as f64 * FRAME_SECONDS, None);
+        });
+        self.frame(time + WINDOW_SETTLE_FRAMES as f64 * FRAME_SECONDS, None)
+    }
+}
+
+#[test]
+fn 다른_창이_같은_메뉴를_닫은_채_그려도_연_창의_메뉴는_끝까지_나타나고_다시_그리기를_멈춘다() {
+    const OPENED: f64 = 1.0;
+    let mut failures = Vec::new();
+    for opened in Windows::all() {
+        let windows = Windows::new();
+        windows.frame(OPENED - MOTION_SECONDS, None);
+        windows.open(opened, OPENED);
+        let shown = windows.settle(OPENED);
+        let context = &windows.harness.context;
+        for viewport in Windows::all() {
+            let fill = shown[&viewport].painted.as_ref().map(|rect| rect.fill);
+            let expected = (viewport == opened).then_some(windows.harness.tokens.menu_background);
+            if fill != expected || context.has_requested_repaint_for(&viewport) {
+                failures.push(format!(
+                    "opened in {opened:?}, {viewport:?}: {fill:?} instead of {expected:?}, repaints: {}",
+                    context.has_requested_repaint_for(&viewport)
+                ));
+            }
+        }
+        if is_moving(context) {
+            failures.push(format!("opened in {opened:?}: the menu still moves"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 두_창이_같은_메뉴를_함께_열어도_각_창의_전환은_자기_모양과_자리를_지킨다() {
+    use crate::tooltips::motion::Motion;
+    const FIRST_OPENED: f64 = 1.0;
+    const SECOND_OPENED: f64 = 1.05;
+    const BOTH_MOVING: f64 = 1.1;
+    const CLOSED: f64 = 2.0;
+    const EDGE_TOLERANCE: f32 = 0.05;
+    let assert_painted = |window: &WindowMenu,
+                          settled: &egui::epaint::RectShape,
+                          motion: Motion,
+                          now: f64,
+                          origin: Pos2,
+                          case: &str| {
+        let expected = motion.sample(now, RectAlign::RIGHT);
+        let painted = window
+            .painted
+            .as_ref()
+            .unwrap_or_else(|| panic!("{case}: no menu"));
+        let wanted = expected.transform(origin) * settled.rect;
+        assert!(
+            (painted.rect.min - wanted.min).length() <= EDGE_TOLERANCE
+                && (painted.rect.max - wanted.max).length() <= EDGE_TOLERANCE,
+            "{case}: {:?} instead of {wanted:?}",
+            painted.rect
+        );
+        let wanted = settled.fill.gamma_multiply(expected.opacity);
+        assert!(
+            painted
+                .fill
+                .to_array()
+                .into_iter()
+                .zip(wanted.to_array())
+                .all(|(actual, wanted)| actual.abs_diff(wanted) <= COLOR_STEPS),
+            "{case}: {:?} instead of {wanted:?}",
+            painted.fill
+        );
+    };
+    let [root, other] = Windows::all();
+    for (first, second) in [(root, other), (other, root)] {
+        let windows = Windows::new();
+        windows.frame(FIRST_OPENED - MOTION_SECONDS, None);
+        windows.open(first, FIRST_OPENED);
+        windows.open(second, SECOND_OPENED);
+        let moving = windows.frame(BOTH_MOVING, None);
+        let settled = windows.settle(BOTH_MOVING);
+        let shape = |viewport| settled[&viewport].painted.as_ref().expect("an open menu");
+        let origin = |viewport| settled[&viewport].menu.expect("an open menu").left_top();
+        for (viewport, opened) in [(first, FIRST_OPENED), (second, SECOND_OPENED)] {
+            assert_painted(
+                &moving[&viewport],
+                shape(viewport),
+                Motion::new(true, opened),
+                BOTH_MOVING,
+                origin(viewport),
+                &format!("{first:?} opened first, {viewport:?} opens"),
+            );
+        }
+
+        windows.frame(CLOSED, Some((first, key(Key::Escape))));
+        for elapsed in MOTION_STEPS {
+            let now = CLOSED + elapsed;
+            let closing = windows.frame(now, None);
+            assert!(closing[&first].menu.is_none());
+            assert_painted(
+                &closing[&first],
+                shape(first),
+                Motion::new(false, CLOSED),
+                now,
+                origin(first),
+                &format!("{first:?} closes at {elapsed}"),
+            );
+            let kept = closing[&second].painted.as_ref().expect("an open menu");
+            assert_eq!(
+                (kept.rect, kept.fill),
+                (shape(second).rect, shape(second).fill),
+                "{second:?} stays open at {elapsed}"
+            );
+        }
+        let gone = windows.settle(CLOSED + MOTION_SECONDS);
+        assert!(gone[&first].painted.is_none());
+        assert!(gone[&second].painted.is_some());
+        assert!(!is_moving(&windows.harness.context));
+    }
+}
+
+#[test]
+fn 한_창에서_닫은_메뉴를_다른_창에서_열어도_그_창의_메뉴_내용이_focus를_받는다() {
+    const EARLIER_FRAMES: usize = 100;
+    const FIRST_OPENED: f64 = 1.0;
+    const CLOSED: f64 = 2.0;
+    const SECOND_OPENED: f64 = 3.0;
+    let [root, other] = Windows::all();
+    for (first, second) in [(root, other), (other, root)] {
+        let mut windows = Windows::new();
+        for _ in 0..EARLIER_FRAMES {
+            windows.harness.frame(Vec::new(), |_| ());
+        }
+        windows.frame(FIRST_OPENED - MOTION_SECONDS, None);
+        windows.open(first, FIRST_OPENED);
+        assert!(windows.settle(FIRST_OPENED)[&first].focused.is_some());
+        windows.frame(CLOSED, Some((first, key(Key::Escape))));
+        windows.settle(CLOSED);
+        windows.open(second, SECOND_OPENED);
+        let shown = windows.settle(SECOND_OPENED);
+        assert!(shown[&second].menu.is_some());
+        assert!(
+            shown[&second].focused.is_some(),
+            "the menu opened in {second:?} after {first:?} takes no keyboard focus"
+        );
+    }
 }

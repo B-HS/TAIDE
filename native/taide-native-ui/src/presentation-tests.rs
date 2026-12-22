@@ -214,3 +214,31 @@ fn 편집기_기본_색은_원본_monaco_theme_매핑의_토큰에서_읽는다(
         );
     }
 }
+
+#[test]
+fn 모든_내장_테마와_가져온_테마의_글자는_원본_antialiased처럼_덮인_만큼만_칠한다() {
+    let state = taide_runtime::AppState::new(taide_model::paths::AppPaths::new(
+        std::env::temp_dir().join(format!(
+            "taide-text-weight-{}",
+            taide_model::ids::ProjectId::new()
+        )),
+    ));
+    let themes = taide_runtime::theme_actions::theme_list(&state).unwrap();
+    let types = themes
+        .iter()
+        .map(|summary| {
+            let theme =
+                taide_runtime::theme_actions::theme_get(&state, summary.id.clone()).unwrap();
+            let visuals = visuals(&theme).unwrap();
+            assert_eq!(
+                visuals.text_options.color_transfer_function,
+                egui::epaint::FontColorTransferFunction::Off,
+                "{}",
+                summary.id
+            );
+            assert!(visuals.text_options.font_hinting, "{}", summary.id);
+            matches!(theme.theme_type, ThemeType::Dark)
+        })
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(types.len(), 2);
+}

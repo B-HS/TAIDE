@@ -311,6 +311,8 @@
 
 설계(사양 2.0.3): 새 `UI/ui-tokens.rs`(`#[path = "ui-tokens.rs"] pub mod ui_tokens;`를 `UI/lib.rs`에 추가)에 `pub struct Tokens { … }`와 `impl Tokens { pub fn new(theme: &ResolvedTheme) -> AppResult<Self>; pub fn store(&self, ctx: &egui::Context); pub fn get(ctx: &egui::Context) -> Option<Self> }`. 값은 `presentation::color(theme, "<키>")?`(59)로 읽습니다. 앱은 테마가 바뀔 때 `APP/presentation-refresh.rs` `Appearances::new`(230)에서 함께 만들고, `presentation::apply_visuals`를 부르는 두 곳(`APP/application.rs` 395 시작 시, `APP/domains/settings.rs` 1263 `apply_presentation_appearances`)에서 `tokens.store(ctx)`를 부릅니다. 공용 위젯은 `Tokens::get(ui.ctx())`만 읽고, `None`(UI 단위 검사에서 store 전)이면 egui 현재 `Visuals` 값으로 그립니다(패닉 금지).
 
+갱신(2026-12-22): 줄 높이가 있는 글은 `UI/line-text.rs`(`paint`·`Label`·`centered`·`InputLine`), 비활성 색은 `ui_tokens::BoxOpacity`와 `ui_button::Spec::backdrop`, 키보드 초점 테두리는 `ui_focus::paint_outline`, 안내 글 색은 `Tokens::placeholder`를 씁니다. 서명과 쓰는 예는 QA `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-26-foundation.md` 1절에 있습니다.
+
 ### 2.6 공용 위젯 행의 완료 기준(결정 6 A, 사양 2.0.4)
 
 - (a) 원본 소비 화면이 실제로 쓰는 variant·state 조합을 native 공용 모듈 하나가 모두 그립니다. 원본에 소비자가 없는 variant(button `secondary`·`link`, size `lg`·`icon`·`icon-sm`·`icon-lg`, 메뉴 checkbox·radio 항목, `CommandDialog`, `CommandSeparator`, `scroll-area.tsx`)는 대상이 아닙니다.
@@ -836,6 +838,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-11-30): 두 행 complete. `UI/ui-menu.rs`는 사양의 `label(ui, text)` 대신 `label(ui, text, font, line_height)`(사이드바의 `text-xs font-normal` 덮어쓰기 때문), 아이콘은 `Item::icon(Lucide)`(새 `UI/lucide-icons.rs`), 상태 없는 메뉴용 `context_menu`·`dropdown`·`content`·`Menu`를 더 둡니다. 터미널 메뉴 검사는 앱 lib가 아니라 `tests/terminal-host.rs`에 있습니다(55건 통과). breadcrumb는 가상 행·자체 키보드를 유지하고 틀·행 그림·typeahead만 공용입니다. QA `2026-11-30-native-lane-commands-widgets-menus-icons.md`.
 - 갱신(2026-11-30, 리뷰 수정): complete 유지. 처음에 빠졌던 Content 넘침 스크롤(`max-h-available-height overflow-y-auto scrollbar-hidden`)을 `content`에 넣었습니다(창 높이 안, 하위 메뉴 제외, 키보드 focus 항목을 보이게). context menu는 원본처럼 창 전체 높이를 쓰고, 남은 차이는 dropdown도 열린 쪽 공간 대신 창 전체 높이를 쓰는 점과 열기·닫기 zoom·slide 없음. QA menus-icons 8.2절.
 - 갱신(2026-12-16): 항목 아이콘(`Item::icon`)은 2026-12-15 사용자 결정으로 없어졌고 쓰이지 않게 된 `Lucide` 27종을 지웠습니다(47 → 20). 우클릭 메뉴는 `ui_menu::show_context`(메뉴 밖 누름에 닫기, macOS 누름 열기, 누른 채 놓아 고르기)로 그립니다. dropdown 은 바뀌지 않았습니다. QA `2026-12-16-native-lane-fix-desktop-16-menus.md`.
+- 갱신(2026-12-22): 여닫는 전환(`UI/ui-menu-motion.rs`)이 들어가 `ui_menu`로 그리는 메뉴는 `show_context`·`dropdown`·`submenu`·`show`가 전환까지 맡습니다. `dropdown(trigger: &Response, align, add)`는 누르는 순간 열리고, Monaco 메뉴(편집기 우클릭, sticky scroll)는 `show_monaco_context`를 씁니다. 메뉴를 누르는 검사는 `ui_menu::is_moving`이 거짓일 때까지 기다립니다. 전환과 메뉴 초점은 창마다 따로라 두 창이 같은 popup id를 써도 됩니다. QA `2026-12-22-native-lane-fix-desktop-26-common.md`.
 
 ### 3.6 묶음 7: 전역·재적재·감사
 

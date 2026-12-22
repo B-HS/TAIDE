@@ -6,6 +6,7 @@ use egui::{
     StrokeKind, Ui, UiBuilder, Vec2, pos2,
 };
 
+use crate::line_text;
 use crate::lucide_icons::{self, Lucide};
 use crate::ui_tokens::{BORDER_WIDTH, RADIUS_SM, Tokens};
 
@@ -180,13 +181,18 @@ pub fn empty(ui: &mut Ui, text: &str, style: Empty, color: Color32) -> Rect {
         ),
         Sense::hover(),
     );
-    ui.painter()
-        .galley(pos2(rect.center().x, rect.top() + padding_y), galley, color);
+    line_text::paint(
+        ui.painter(),
+        pos2(rect.center().x, rect.top() + padding_y),
+        galley,
+        color,
+    );
     rect
 }
 
 /// Text in the `[cmdk-group-heading]` style (`text-xs font-medium`), truncated to `max_width`.
-/// Content a heading carries along (the palette's refreshing label) uses it too.
+/// Content a heading carries along (the palette's refreshing label) uses it too, painted with
+/// [`line_text::paint`].
 pub fn heading_text(ui: &Ui, text: &str, max_width: f32, color: Color32) -> Arc<Galley> {
     let mut job = LayoutJob::single_section(
         text.to_owned(),
@@ -217,7 +223,7 @@ pub fn paint_heading(ui: &Ui, rect: Rect, text: &str, color: Color32) -> Rect {
     );
     let title = heading_text(ui, text, line.width(), color);
     let title_right = (line.left() + title.size().x).min(line.right());
-    ui.painter().galley(line.min, title, color);
+    line_text::paint(ui.painter(), line.min, title, color);
     Rect::from_min_max(pos2(title_right, line.top()), line.max)
 }
 
@@ -253,7 +259,7 @@ pub fn paint_shortcut(
         ),
         galley.size(),
     );
-    painter.galley(rect.min, galley, color);
+    line_text::paint(painter, rect.min, galley, color);
     rect
 }
 

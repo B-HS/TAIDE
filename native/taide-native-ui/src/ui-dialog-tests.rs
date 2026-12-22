@@ -50,6 +50,7 @@ impl Scene {
     fn new(screen: [f32; 2]) -> Self {
         let context = egui::Context::default();
         context.enable_accesskit();
+        crate::ui_focus::install(&context);
         Tokens {
             destructive: Color32::from_rgb(200, 20, 20),
             primary: Color32::from_rgb(20, 20, 200),
@@ -570,23 +571,18 @@ fn 대화상자는_바깥_클릭과_x로_닫히고_ime_조합중_escape는_무�
         None,
         "DialogClose has no data-state, so no fill"
     );
-    let mut shapes = Vec::new();
-    output
+    let icon = output
         .shapes
         .iter()
-        .for_each(|clipped| flatten(&clipped.shape, &mut shapes));
-    let strokes = shapes
-        .iter()
-        .filter_map(|shape| match shape {
-            egui::Shape::LineSegment { points, stroke } if corner.contains(points[0]) => {
-                Some(stroke.color)
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Mesh(mesh) if corner.expand(1.0).contains_rect(mesh.calc_bounds()) => {
+                Some(mesh.vertices[0].color)
             }
             _ => None,
-        })
-        .collect::<Vec<_>>();
+        });
     assert_eq!(
-        strokes,
-        vec![scene.tokens().foreground.gamma_multiply(CLOSE_OPACITY); 2],
+        icon,
+        Some(scene.tokens().foreground.gamma_multiply(CLOSE_OPACITY)),
         "the lucide X in the current text color at opacity-70"
     );
     assert!(shown.footer.is_none());
@@ -965,5 +961,125 @@ fn 오른쪽_drawer는_열리면_첫_tabbable에_focus를_주고_tab은_drawer_�
         scene.focused(),
         Some(close),
         "reopening focuses the first tabbable again"
+    );
+}
+
+#[test]
+fn 제목과_설명과_단추_글은_원본_줄_상자의_세로_가운데에_그린다() {
+    const ORIGINAL_CONTENT_TOP: f32 = 25.0;
+    for (shown, title_line, header_gap) in [
+        (Shown::Alert(Size::Default), 28.0, 6.0),
+        (Shown::Dialog, 18.0, 8.0),
+    ] {
+        let mut scene = Scene::new(SCREEN);
+        let output = scene.open(shown);
+        let top = modal_frame(&output, &scene.tokens()).rect.top() + ORIGINAL_CONTENT_TOP;
+        for (text, center) in [
+            (TITLE, top + title_line / 2.0),
+            (
+                DESCRIPTION,
+                top + title_line + header_gap + DESCRIPTION_LINE_HEIGHT / 2.0,
+            ),
+        ] {
+            let painted = crate::line_text::tests::painted(&output, text).center().y;
+            assert!(
+                (painted - center).abs() <= crate::line_text::tests::HALF_PIXEL,
+                "{text}: {painted} instead of {center}"
+            );
+        }
+    }
+}
+
+fn focus_rings(output: &egui::FullOutput) -> Vec<Rect> {
+    rects(output)
+        .into_iter()
+        .filter(|rect| {
+            rect.stroke.width == crate::ui_tokens::FOCUS_RING_WIDTH && rect.stroke.color.a() > 0
+        })
+        .map(|rect| rect.rect)
+        .collect()
+}
+
+#[test]
+fn 마우스로_연_대화상자는_첫_단추에_초점만_주고_테두리를_그리지_않으며_tab부터_그린다() {
+    let mut scene = Scene::new(SCREEN);
+    scene.frame(Shown::Nothing, Vec::new());
+    scene.frame(Shown::Nothing, click(OUTSIDE));
+    scene.frame(Shown::Nothing, Vec::new());
+    let output = scene.open(Shown::Alert(Size::Default));
+    let alert = scene.alert.as_ref().unwrap();
+    assert_eq!(scene.focused(), Some(alert.cancel.id));
+    assert_eq!(focus_rings(&output), Vec::<Rect>::new());
+
+    scene.frame(Shown::Alert(Size::Default), key(Key::Tab, Modifiers::NONE));
+    let output = scene.open(Shown::Alert(Size::Default));
+    let alert = scene.alert.as_ref().unwrap();
+    assert_eq!(scene.focused(), Some(alert.actions[0].id));
+    assert_eq!(focus_rings(&output), vec![alert.actions[0].rect]);
+}
+
+#[test]
+fn 키보드로_연_대화상자는_첫_단추에_초점_테두리를_그린다() {
+    let mut scene = Scene::new(SCREEN);
+    scene.frame(Shown::Nothing, click(OUTSIDE));
+    scene.frame(Shown::Nothing, key(Key::Enter, Modifiers::NONE));
+    let output = scene.open(Shown::Alert(Size::Default));
+    let alert = scene.alert.as_ref().unwrap();
+    assert_eq!(scene.focused(), Some(alert.cancel.id));
+    assert_eq!(focus_rings(&output), vec![alert.cancel.rect]);
+}
+
+#[test]
+fn 닫기_x는_원본_lucide_x_icon을_16px로_그린다() {
+    let mut scene = Scene::new(SCREEN);
+    let output = scene.open(Shown::Dialog);
+    let corner = scene.dialog.as_ref().unwrap().corner.as_ref().unwrap().rect;
+    let texture =
+        crate::lucide_icons::texture(&scene.context, crate::lucide_icons::Lucide::X, CLOSE_SIZE);
+    let color = scene.tokens().foreground.gamma_multiply(CLOSE_OPACITY);
+    assert!(output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::Mesh(mesh) if Some(mesh.texture_id) == texture
+            && (mesh.calc_bounds().center() - corner.center()).length() <= 1.0
+            && mesh.vertices.iter().all(|vertex| vertex.color == color)
+    )));
+    assert!(!output.shapes.iter().any(|clipped| matches!(
+        &clipped.shape,
+        egui::Shape::LineSegment { points, .. } if corner.contains(points[0])
+    )));
+}
+
+#[test]
+fn 닫기_x가_첫_초점이면_원본_focus_ring_2처럼_마우스로_열어도_고리를_그린다() {
+    let mut scene = Scene::new(SCREEN);
+    scene.frame(Shown::Nothing, click(OUTSIDE));
+    scene.is_other_shown = true;
+    let output = scene.open(Shown::Nothing);
+    let corner = scene.other.as_ref().unwrap().corner.as_ref().unwrap();
+    assert_eq!(scene.focused(), Some(corner.id));
+    let ring = scene.tokens().ring.gamma_multiply(CLOSE_OPACITY);
+    assert!(rects(&output).iter().any(|rect| {
+        rect.rect == corner.rect.expand(CLOSE_RING_WIDTH)
+            && rect.stroke == Stroke::new(CLOSE_RING_WIDTH, ring)
+    }));
+}
+
+#[test]
+fn 동작_줄이기에서_대화상자는_전환_없이_바로_나타나고_사라진다() {
+    let mut scene = Scene::new(SCREEN);
+    crate::css_motion::set_reduced_motion(&scene.context, true);
+    scene.frame(Shown::Alert(Size::Default), Vec::new());
+    let output = scene.frame(Shown::Alert(Size::Default), Vec::new());
+    let tokens = scene.tokens();
+    let frame = modal_frame(&output, &tokens);
+    assert!((frame.rect.width() - DEFAULT_WIDTH).abs() < TOLERANCE);
+    let output = scene.frame(Shown::Nothing, Vec::new());
+    assert_eq!(fill_count(&output, tokens.modal_background), 0);
+    scene.frame(Shown::Nothing, Vec::new());
+    assert!(
+        scene
+            .context
+            .memory(|memory| memory.top_modal_layer())
+            .is_none()
     );
 }

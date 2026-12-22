@@ -291,9 +291,12 @@ fn input(
                 ui.spacing_mut().interact_size.y = preview::TASK_ICON_SIZE;
             }
             if kind == InputKind::Checkbox {
-                ui.add_enabled(false, egui::Checkbox::without_text(&mut checked.clone()));
+                crate::ui_tokens::add_disabled(
+                    ui,
+                    egui::Checkbox::without_text(&mut checked.clone()),
+                );
             } else {
-                ui.add_enabled(false, egui::RadioButton::new(checked, ()));
+                crate::ui_tokens::add_disabled(ui, egui::RadioButton::new(checked, ()));
             }
         });
         return;
@@ -530,8 +533,8 @@ fn blocks(
                     ui.push_id(index, |ui| {
                         ui.horizontal_top(|ui| {
                             if let Some(checked) = item.checked {
-                                ui.add_enabled(
-                                    false,
+                                crate::ui_tokens::add_disabled(
+                                    ui,
                                     egui::Checkbox::without_text(&mut checked.clone()),
                                 );
                             } else if let Some(marker) = item.marker(*start, index) {

@@ -98,7 +98,7 @@ pub fn show(
             ui,
             response.rect,
             selection.is_selected,
-            response.enabled(),
+            true,
             ui_focus::is_visible(ui, response),
         );
         output.selections = inputs.activate(ui, response, SpaceActivation::Press);

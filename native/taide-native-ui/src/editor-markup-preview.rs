@@ -1053,8 +1053,8 @@ fn flow_blocks_with_prefix(
                                             ui.spacing_mut().item_spacing.x = space_width(ui);
                                             ui.spacing_mut().icon_width = TASK_ICON_SIZE;
                                             ui.spacing_mut().interact_size.y = TASK_ICON_SIZE;
-                                            ui.add_enabled(
-                                                false,
+                                            crate::ui_tokens::add_disabled(
+                                                ui,
                                                 egui::Checkbox::without_text(&mut checked.clone()),
                                             );
                                             ui.with_layout(

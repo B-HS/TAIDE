@@ -1056,6 +1056,12 @@ Two libraries have no license text next to the code:
   geometry from `lucide-react` 1.28.0 (ISC, Copyright (c) Lucide Icons and
   Contributors) under the same adjacent `resources/icons/LICENSE.txt`.
 
+- The shared widget icon SVG files `chevron-down.svg`, `chevrons-down-up.svg`,
+  `columns-2.svg`, `file-plus.svg` and `folder-plus.svg` in
+  `native/taide-native-app/resources/icons` carry geometry from `lucide-react`
+  1.28.0 (ISC, Copyright (c) Lucide Icons and Contributors) under the same
+  adjacent `resources/icons/LICENSE.txt`.
+
 - The project display icon SVG files in
   `native/taide-native-app/resources/project-icons` carry geometry from
   `lucide-react` 1.28.0 (ISC, Copyright (c) Lucide Icons and Contributors); the

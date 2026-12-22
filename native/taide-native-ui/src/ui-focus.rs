@@ -2,6 +2,8 @@ use egui::{Color32, Context, Id, Rect, Response, Stroke, StrokeKind, Ui};
 
 use crate::ui_tokens::{BORDER_WIDTH, FOCUS_RING_WIDTH};
 
+const OBSERVER_NAME: &str = "ui-focus-visible";
+
 #[derive(Clone)]
 struct Modality {
     frame: Option<u64>,
@@ -84,6 +86,25 @@ pub fn update(context: &Context) {
     });
 }
 
+struct Observer;
+
+impl egui::plugin::Plugin for Observer {
+    fn debug_name(&self) -> &'static str {
+        OBSERVER_NAME
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut Ui) {
+        update(ui.ctx());
+    }
+}
+
+/// Follows the input modality of every window from its first frame, so a dialog that takes focus
+/// when it opens knows whether a pointer press or a key opened it. A host calls it once at
+/// startup.
+pub fn install(context: &Context) {
+    context.add_plugin(Observer);
+}
+
 /// CSS `:focus-visible` for an egui widget: focused and reached by keyboard (or an assistive
 /// focus request) rather than by a pointer press.
 pub fn is_visible(ui: &Ui, response: &Response) -> bool {
@@ -102,6 +123,21 @@ pub fn is_visible(ui: &Ui, response: &Response) -> bool {
         })
 }
 
+/// The browser's default `:focus-visible` outline of a `button` or `tabIndex` element that sets no
+/// focus style of its own (list rows, icon buttons), in `color` (`app.focusBorder`) along the
+/// inside of `rect` so a scrolled list does not clip it. Paints nothing for a pointer focus.
+pub fn paint_outline(ui: &Ui, response: &Response, rect: Rect, radius: f32, color: Color32) {
+    if !is_visible(ui, response) {
+        return;
+    }
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        Stroke::new(BORDER_WIDTH, color),
+        StrokeKind::Inside,
+    );
+}
+
 /// Paints `focus-visible:border-ring focus-visible:ring-[3px]`: the 1px ring border inside
 /// `rect` and the translucent 3px halo outside it.
 pub fn paint_ring(ui: &Ui, rect: Rect, radius: f32, border: Color32, halo: Color32) {
@@ -118,3 +154,7 @@ pub fn paint_ring(ui: &Ui, rect: Rect, radius: f32, border: Color32, halo: Color
         StrokeKind::Outside,
     );
 }
+
+#[cfg(test)]
+#[path = "ui-focus-tests.rs"]
+mod tests;

@@ -716,3 +716,24 @@ fn catch_outside는_panic을_그_경계의_실패로_기록해_같은_frame_다�
     assert!(escaped.is_err_and(|payload| is_uncaught(&*payload)));
     assert!(!is_fallback_shown(&context, other));
 }
+
+#[test]
+fn fallback의_이름과_설명은_원본_text_sm과_text_xs_줄_상자의_세로_가운데에_그린다() {
+    let context = egui::Context::default();
+    let output = rail_fallback(&context, &|key| key.to_owned());
+    let buttons = crate::button_audit::buttons(&output, egui::Rect::EVERYTHING);
+    let [retry] = &buttons[..] else {
+        panic!("one retry button: {buttons:?}");
+    };
+    let mut bottom = retry.rect.top() - GAP;
+    for text in [DESCRIPTION_KEY, Region::ActivityBar.label_key()] {
+        let shape = painted_text(&output, text).unwrap();
+        let height = shape.galley.size().y;
+        let painted = crate::line_text::content_area(shape).center().y;
+        assert!(
+            (painted - bottom + height / 2.0).abs() <= crate::line_text::tests::HALF_PIXEL,
+            "{text}: {painted} in a {height} box ending at {bottom}"
+        );
+        bottom -= height + GAP;
+    }
+}

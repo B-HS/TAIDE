@@ -152,3 +152,53 @@ fn lucide_아이콘은_같은_배율에서_다시_그려도_texture를_새로_�
     assert_eq!(icon_uploads(&second), 0);
     second.textures_delta.clear();
 }
+
+#[test]
+fn 화면이_함께_쓰는_아이콘은_원본_lucide_react의_도형을_그대로_담는다() {
+    for (icon, shapes) in [
+        (Lucide::Check, &[r#"<path d="M20 6 9 17l-5-5"/>"#][..]),
+        (Lucide::ChevronDown, &[r#"<path d="m6 9 6 6 6-6"/>"#]),
+        (
+            Lucide::ChevronsDownUp,
+            &[
+                r#"<path d="m7 20 5-5 5 5"/>"#,
+                r#"<path d="m7 4 5 5 5-5"/>"#,
+            ],
+        ),
+        (
+            Lucide::CircleCheck,
+            &[
+                r#"<circle cx="12" cy="12" r="10"/>"#,
+                r#"<path d="m9 12 2 2 4-4"/>"#,
+            ],
+        ),
+        (
+            Lucide::Columns2,
+            &[
+                r#"<rect width="18" height="18" x="3" y="3" rx="2"/>"#,
+                r#"<path d="M12 3v18"/>"#,
+            ],
+        ),
+        (Lucide::Minus, &[r#"<path d="M5 12h14"/>"#]),
+        (
+            Lucide::Plus,
+            &[r#"<path d="M5 12h14"/>"#, r#"<path d="M12 5v14"/>"#],
+        ),
+        (
+            Lucide::X,
+            &[r#"<path d="M18 6 6 18"/>"#, r#"<path d="m6 6 12 12"/>"#],
+        ),
+    ] {
+        let source = std::str::from_utf8(icon.source()).unwrap();
+        assert!(
+            source.contains(r#"stroke-width="2" stroke-linecap="round" stroke-linejoin="round""#),
+            "{icon:?}"
+        );
+        let body = source.split_once('>').unwrap().1;
+        assert_eq!(
+            body.trim(),
+            format!("{}</svg>", shapes.concat()),
+            "{icon:?}"
+        );
+    }
+}

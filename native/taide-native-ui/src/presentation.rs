@@ -1,4 +1,4 @@
-use egui::epaint::Shadow;
+use egui::epaint::FontColorTransferFunction;
 use egui::style::Selection;
 use egui::{Color32, CornerRadius, FontId, Stroke, Visuals};
 use taide_model::error::{AppError, AppResult};
@@ -190,6 +190,7 @@ pub fn visuals(theme: &ResolvedTheme) -> AppResult<Visuals> {
         ThemeType::Dark => Visuals::dark(),
         ThemeType::Light => Visuals::light(),
     };
+    visuals.text_options.color_transfer_function = FontColorTransferFunction::Off;
     let foreground = color(theme, "app.foreground")?;
     let background = color(theme, "app.background")?;
     let button_foreground = color(theme, "button.foreground")?;
@@ -253,19 +254,11 @@ pub fn visuals(theme: &ResolvedTheme) -> AppResult<Visuals> {
     visuals.window_fill = color(theme, "menu.background")?;
     visuals.window_stroke = Stroke::new(BORDER_WIDTH, color(theme, "menu.border")?);
     visuals.window_corner_radius = CornerRadius::same(DIALOG_CORNER_RADIUS);
-    visuals.window_shadow = Shadow {
-        offset: DIALOG_SHADOW_OFFSET,
-        blur: DIALOG_SHADOW_BLUR,
-        spread: 0,
-        color: shadow,
-    };
+    visuals.window_shadow =
+        crate::ui_tokens::css_shadow(DIALOG_SHADOW_OFFSET, DIALOG_SHADOW_BLUR, shadow);
     visuals.menu_corner_radius = corner_radius;
-    visuals.popup_shadow = Shadow {
-        offset: OVERLAY_SHADOW_OFFSET,
-        blur: OVERLAY_SHADOW_BLUR,
-        spread: 0,
-        color: shadow,
-    };
+    visuals.popup_shadow =
+        crate::ui_tokens::css_shadow(OVERLAY_SHADOW_OFFSET, OVERLAY_SHADOW_BLUR, shadow);
     Ok(visuals)
 }
 

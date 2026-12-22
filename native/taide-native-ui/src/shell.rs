@@ -1462,10 +1462,7 @@ impl NativeShell {
             align: egui::RectAlign::RIGHT,
             lines: vec![TooltipLine::text(label)],
         });
-        let menu = egui::Popup::menu(&response)
-            .align(egui::RectAlign::RIGHT_START)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        ui_menu::dropdown(menu, |ui, entries| {
+        ui_menu::dropdown(&response, egui::RectAlign::RIGHT_START, |ui, entries| {
             if menu_item(ui, entries, surfaces.text("sidebar.openByPath")) {
                 intents.push(ShellIntent::OpenProjectByPath);
             }
@@ -2200,9 +2197,7 @@ impl NativeShell {
                                 intents,
                             )
                         });
-                        let add_menu =
-                            egui::Popup::menu(&response).align(egui::RectAlign::BOTTOM_END);
-                        ui_menu::dropdown(add_menu, |ui, entries| {
+                        ui_menu::dropdown(&response, egui::RectAlign::BOTTOM_END, |ui, entries| {
                             if menu_item(ui, entries, surfaces.text("tab.newUntitledFile")) {
                                 intents.push(ShellIntent::Editor(
                                     crate::intents::editor::Intent::NewUntitled {
@@ -3372,6 +3367,9 @@ fn welcome_recent_row(
         .on_disabled_hover_text(&project.root);
     if is_welcome && project.root_missing && response.contains_pointer() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
+    }
+    if place == RecentRowPlace::RailMenu {
+        ui_menu::register_choice(&response);
     }
     let clicked = response.clicked();
     if clicked {

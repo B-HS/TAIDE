@@ -127,3 +127,82 @@ fn 번들_테마는_shadcn_별칭을_원본_테마_키로_해석하고_키가_�
     }
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn placeholder는_원본_preflight처럼_입력_글자색의_절반이다() {
+    let tokens = Tokens {
+        foreground: Color32::from_rgb(0xcd, 0xd6, 0xf4),
+        ..Tokens::from_visuals(&Visuals::dark())
+    };
+    let shown = Color32::from_rgb(0x1e, 0x1e, 0x2e).blend(tokens.placeholder());
+    for (shown, original) in shown.to_array().into_iter().zip([0x76, 0x7a, 0x91]) {
+        assert!(
+            shown.abs_diff(original) <= 1,
+            "{shown} instead of {original}"
+        );
+    }
+}
+
+#[test]
+fn box_opacity는_상자를_먼저_합성한_뒤_배경과_섞은_색을_돌려준다() {
+    let [backdrop, fill, text] = [
+        Color32::from_rgb(20, 40, 60),
+        Color32::from_rgb(120, 140, 160),
+        Color32::from_rgb(220, 0, 100),
+    ];
+    let half = BoxOpacity {
+        opacity: DISABLED_OPACITY,
+        backdrop,
+    };
+    let is_mix = |shown: Color32, top: Color32| {
+        shown
+            .to_array()
+            .into_iter()
+            .zip(top.to_array())
+            .zip(backdrop.to_array())
+            .all(|((shown, top), under)| {
+                (f32::from(shown) - (f32::from(top) + f32::from(under)) / 2.0).abs() <= 1.5
+            })
+    };
+    assert!(is_mix(backdrop.blend(half.fill(fill)), fill));
+    let on_fill = half.content(text, fill);
+    assert!(on_fill.is_opaque() && is_mix(on_fill, text), "{on_fill:?}");
+    let without_fill = half.content(text, Color32::TRANSPARENT);
+    assert_eq!(without_fill, text.gamma_multiply(DISABLED_OPACITY));
+    let full = BoxOpacity {
+        opacity: 1.0,
+        backdrop,
+    };
+    assert_eq!(full.content(text, fill), text);
+}
+
+#[test]
+fn css_shadow는_원본_box_shadow의_gaussian_가장자리를_가장_가까운_곧은_경사로_옮긴다() {
+    const BLURS: [u8; 3] = [8, 12, 24];
+    const STEPS: usize = 48;
+    const INTEGRATION: usize = 200;
+    const LARGEST_GAP: f32 = 0.11;
+    let gaussian = |distance: f32, deviation: f32| {
+        let width = distance / INTEGRATION as f32;
+        let area: f32 = (0..INTEGRATION)
+            .map(|index| {
+                let at = (index as f32 + 0.5) * width / deviation;
+                (-at * at / 2.0).exp() * width / deviation
+            })
+            .sum();
+        0.5 - area / std::f32::consts::TAU.sqrt()
+    };
+    for blur in BLURS {
+        let shadow = css_shadow([0, 2], blur, Color32::BLACK);
+        assert_eq!((shadow.offset, shadow.spread), ([0, 2], 0));
+        for step in 0..=STEPS {
+            let distance = f32::from(blur) * 2.0 * step as f32 / STEPS as f32;
+            let ramp = (0.5 - distance / f32::from(shadow.blur)).max(0.0);
+            let wanted = gaussian(distance, f32::from(blur) / 2.0);
+            assert!(
+                (ramp - wanted).abs() <= LARGEST_GAP,
+                "blur {blur} at {distance}: {ramp} instead of {wanted}"
+            );
+        }
+    }
+}

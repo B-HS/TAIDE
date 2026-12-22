@@ -3,6 +3,7 @@ use taide_model::ids::ProjectId;
 use taide_model::project::{ProjectDisplay, ProjectDisplayPatch, ProjectRef};
 
 use crate::icons::glyphs::PROJECT_ICONS;
+use crate::line_text;
 use crate::modal::Composition;
 use crate::project_rail::{
     PROJECT_COLOR_TOKENS, PROJECT_LABEL_MAX_CODEPOINTS, ProjectDisplayResolution, ProjectGlyph,
@@ -13,6 +14,8 @@ use crate::shell::ShellColors;
 use crate::ui_button::{Size, Spec, Variant};
 use crate::ui_command_list::{Navigation, TextSize};
 use crate::ui_dialog;
+use crate::ui_radio;
+use crate::ui_tokens::paint_disc;
 
 pub const DIALOG_ID: &str = "native-project-display";
 const SEARCH_ID: &str = "native-project-display-icon-search";
@@ -21,7 +24,6 @@ const ICON_LIST_ID: &str = "native-project-display-icons";
 pub(crate) const ROW_GAP: f32 = 12.0;
 const MODE_GAP: f32 = 16.0;
 const COLOR_LABEL_GAP: f32 = 8.0;
-pub(crate) const SMALL_TEXT_SIZE: f32 = 12.0;
 const ICON_COLUMNS: usize = 8;
 const ICON_GAP: f32 = 4.0;
 const ICON_LIST_PADDING: f32 = 4.0;
@@ -32,6 +34,7 @@ const SWATCH_SIZE: f32 = 24.0;
 const SWATCH_GAP: f32 = 6.0;
 const SWATCH_RING_WIDTH: f32 = 2.0;
 const SWATCH_RING_OFFSET: f32 = 1.0;
+const SWATCH_RING_OFFSET_COLOR: Color32 = Color32::WHITE;
 const PREVIEW_SIZE: f32 = 40.0;
 const BOX_RADIUS: f32 = 6.0;
 const ITEM_RADIUS: f32 = 4.0;
@@ -156,13 +159,16 @@ impl ProjectDisplayDialog {
                 enabled: true,
             },
             |ui, order| {
-                ui.horizontal(|ui| {
+                row(ui, TextSize::Xs.line_height(), |ui| {
                     ui.spacing_mut().item_spacing.x = MODE_GAP;
                     for (mode, key) in DISPLAY_MODES {
-                        let label = RichText::new(text(key))
-                            .size(SMALL_TEXT_SIZE)
-                            .color(colors.foreground);
-                        let radio = ui.radio(self.mode == mode, label);
+                        let radio = ui_radio::show(
+                            ui,
+                            self.mode == mode,
+                            &text(key),
+                            TextSize::Xs,
+                            colors.foreground,
+                        );
                         order.push(radio.id);
                         if radio.clicked() && self.mode != mode {
                             self.select_mode(mode);
@@ -409,11 +415,8 @@ impl ProjectDisplayDialog {
     fn label_field(&mut self, ui: &mut Ui, colors: &ShellColors, text: &dyn Fn(&str) -> String) {
         ui_dialog::input_row(ui, TextSize::Xs, |ui| {
             ui.spacing_mut().item_spacing.x = ROW_GAP;
-            ui.label(
-                RichText::new(text("project.displayLabelField"))
-                    .size(SMALL_TEXT_SIZE)
-                    .color(colors.foreground),
-            );
+            let mut is_focused =
+                input_label(ui, &text("project.displayLabelField"), colors.foreground);
             let response = ui_dialog::input(
                 ui,
                 &mut self.label,
@@ -429,14 +432,10 @@ impl ProjectDisplayDialog {
             if response.changed() {
                 self.label = clamp_project_label(&self.label);
             }
-            if std::mem::take(&mut self.focus_label) {
+            is_focused |= input_label(ui, &text("project.displayLabelHint"), colors.muted);
+            if std::mem::take(&mut self.focus_label) || is_focused {
                 response.request_focus();
             }
-            ui.label(
-                RichText::new(text("project.displayLabelHint"))
-                    .size(SMALL_TEXT_SIZE)
-                    .color(colors.muted),
-            );
         });
     }
 
@@ -447,13 +446,9 @@ impl ProjectDisplayDialog {
         text: &dyn Fn(&str) -> String,
         icon: &mut dyn FnMut(&Ui, Rect, RailIcon<'_>, Color32),
     ) {
-        ui.horizontal(|ui| {
+        row(ui, PREVIEW_SIZE, |ui| {
             ui.spacing_mut().item_spacing.x = ROW_GAP;
-            ui.label(
-                RichText::new(text("project.displayPreview"))
-                    .size(SMALL_TEXT_SIZE)
-                    .color(colors.muted),
-            );
+            ui.add(small_text(&text("project.displayPreview"), colors.muted));
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(PREVIEW_SIZE), Sense::hover());
             let painter = ui.painter().clone();
             painter.rect_filled(rect, BOX_RADIUS, colors.sidebar);
@@ -462,16 +457,39 @@ impl ProjectDisplayDialog {
                 .lane
                 .map_or(colors.muted, |lane| colors.rail.lanes[lane]);
             paint_project_glyph(ui, &painter, rect, &preview, color, icon);
-            ui.add(
-                egui::Label::new(
-                    RichText::new(&self.name)
-                        .size(SMALL_TEXT_SIZE)
-                        .color(colors.foreground),
-                )
-                .truncate(),
-            );
+            ui.add(small_text(&self.name, colors.foreground).truncate());
         });
     }
+}
+
+fn row<R>(ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), height),
+        egui::Layout::left_to_right(Align::Center),
+        content,
+    )
+    .inner
+}
+
+fn small_text(text: &str, color: Color32) -> line_text::Label {
+    line_text::Label::new(
+        RichText::new(text)
+            .size(TextSize::Xs.font_size())
+            .line_height(Some(TextSize::Xs.line_height()))
+            .color(color),
+    )
+}
+
+/// The text beside an input inside its `<label>` and whether it was clicked, which focuses the
+/// input. The caller requests that focus after drawing the input, which drops its focus on a click
+/// elsewhere.
+pub(crate) fn input_label(ui: &mut Ui, text: &str, color: Color32) -> bool {
+    ui.add(
+        small_text(text, color)
+            .selectable(false)
+            .sense(Sense::CLICK),
+    )
+    .clicked()
 }
 
 /// The twelve `PROJECT_COLOR_TOKENS` swatches the display and group dialogs share: a press toggles
@@ -485,11 +503,7 @@ pub(crate) fn color_picker(
     let mut swatches = Vec::new();
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = COLOR_LABEL_GAP;
-        ui.label(
-            RichText::new(title)
-                .size(SMALL_TEXT_SIZE)
-                .color(colors.foreground),
-        );
+        ui.add(small_text(title, colors.foreground));
         swatch_row(ui, colors, title, selected, &mut swatches);
     });
     swatches
@@ -517,19 +531,17 @@ fn swatch_row(
             }
             let radius = SWATCH_SIZE / 2.0;
             let painter = ui.painter();
-            painter.circle_filled(rect.center(), radius, fill);
-            painter.circle_stroke(
-                rect.center(),
-                radius - BORDER_WIDTH / 2.0,
-                Stroke::new(BORDER_WIDTH, colors.border),
-            );
+            let offset_radius = radius + SWATCH_RING_OFFSET;
+            let disc = |radius: f32, fill: Color32| {
+                paint_disc(painter, rect.center(), radius, fill);
+            };
             if *selected == Some(lane) {
-                painter.circle_stroke(
-                    rect.center(),
-                    radius + SWATCH_RING_OFFSET + SWATCH_RING_WIDTH / 2.0,
-                    Stroke::new(SWATCH_RING_WIDTH, colors.rail.accent),
-                );
+                disc(offset_radius + SWATCH_RING_WIDTH, colors.rail.accent);
+                disc(offset_radius, SWATCH_RING_OFFSET_COLOR);
             }
+            disc(radius, colors.border);
+            disc(radius - BORDER_WIDTH, fill);
+            crate::ui_focus::paint_outline(ui, &response, rect, radius, colors.focus_border);
         }
     });
 }

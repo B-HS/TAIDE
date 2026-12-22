@@ -289,6 +289,7 @@ fn git_데코레이션은_이름_chevron_색과_배지와_디렉터리_점과_�
 }
 
 const MENU_LABEL_TOLERANCE: f32 = 0.01;
+const MENU_SETTLE_FRAMES: usize = 20;
 
 fn secondary_click(point: egui::Pos2) -> Vec<Event> {
     [true, false]
@@ -332,6 +333,9 @@ fn 행과_빈_영역_우클릭_메뉴_항목은_아이콘_없이_항목_왼쪽_�
             colors,
             secondary_click(point),
         );
+        for _ in 0..MENU_SETTLE_FRAMES {
+            draw(&context, &mut explorer, inputs, &page, colors, Vec::new());
+        }
         let menu = draw(&context, &mut explorer, inputs, &page, colors, Vec::new());
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(SCREEN_WIDTH, SCREEN_HEIGHT));
         let shown = menu

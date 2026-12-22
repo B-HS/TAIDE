@@ -400,6 +400,71 @@ fn 경로_메뉴는_tree를_준비하고_직계_파일만_열며_directory와_�
 }
 
 #[test]
+fn 열린_메뉴의_앞이나_뒤_단추를_눌러_다른_메뉴를_열면_앞서_연_메뉴는_닫는_전환으로_사라진다() {
+    const PATH_TRIGGER: usize = 1;
+    const SYMBOL_TRIGGER: usize = 3;
+    const SETTLE_FRAMES: usize = 8;
+    const PATH_ENTRY: &str = "other.rs";
+    const SYMBOL_ENTRY: &str = "second";
+    let (_, _, source) = document();
+    let symbols = symbols();
+    let rows = rows();
+    let shows = |output: &egui::FullOutput, text: &str| {
+        output.shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
+        })
+    };
+    let click = |position: egui::Pos2| {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        vec![
+            egui::Event::PointerMoved(position),
+            button(true),
+            button(false),
+        ]
+    };
+    for (opened, next) in [
+        ((SYMBOL_TRIGGER, SYMBOL_ENTRY), (PATH_TRIGGER, PATH_ENTRY)),
+        ((PATH_TRIGGER, PATH_ENTRY), (SYMBOL_TRIGGER, SYMBOL_ENTRY)),
+    ] {
+        let mut h = Harness::new();
+        let mut bar = Bar::default();
+        let (initial, _) = h.frame(&mut bar, scope(&source, &symbols, &rows, CARET), Vec::new());
+        let press = |trigger: usize| click(initial.segments[trigger].rect.center());
+        h.frame(
+            &mut bar,
+            scope(&source, &symbols, &rows, CARET),
+            press(opened.0),
+        );
+        let mut output = egui::FullOutput::default();
+        for _ in 0..SETTLE_FRAMES {
+            (_, output) = h.frame(&mut bar, scope(&source, &symbols, &rows, CARET), Vec::new());
+        }
+        assert!(shows(&output, opened.1) && !shows(&output, next.1));
+
+        h.frame(
+            &mut bar,
+            scope(&source, &symbols, &rows, CARET),
+            press(next.0),
+        );
+        let (_, closing) = h.frame(&mut bar, scope(&source, &symbols, &rows, CARET), Vec::new());
+        assert!(
+            shows(&closing, opened.1),
+            "{} vanished without its close transition",
+            opened.1
+        );
+        for _ in 0..SETTLE_FRAMES {
+            (_, output) = h.frame(&mut bar, scope(&source, &symbols, &rows, CARET), Vec::new());
+        }
+        assert!(shows(&output, next.1) && !shows(&output, opened.1));
+    }
+}
+
+#[test]
 fn 열린_메뉴는_편집_세대_커서_체인_탭과_프로젝트_만료에서_닫힌다() {
     let (_, _, source) = document();
     let symbols = symbols();

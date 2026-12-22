@@ -507,7 +507,7 @@ fn 실제_app_파일_탭_메뉴의_변경_열기는_focus_pane에_preview_diff_�
     );
     let label = text(application, "tab.openChanges");
     let output = until(application, &context, "menu", |_, output| {
-        node(output, &label).is_some()
+        node(output, &label).is_some() && !taide_native_ui::ui_menu::is_moving(&context)
     });
     let (item, _) = node(&output, &label).unwrap();
     frame(

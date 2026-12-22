@@ -813,13 +813,13 @@ impl Appearance {
                         lines
                             .iter()
                             .map(|line| {
-                                let text = egui::Label::new(
+                                let text = crate::line_text::Label::new(
                                     egui::RichText::new(&line.text)
                                         .font(FontId::proportional(FONT_SIZE))
                                         .color(self.foreground.gamma_multiply(line.opacity))
                                         .line_height(Some(LINE_HEIGHT)),
                                 )
-                                .wrap_mode(egui::TextWrapMode::Extend)
+                                .extend()
                                 .selectable(false);
                                 let Some(icon) = &line.icon else {
                                     return ui.add(text);
@@ -1176,7 +1176,9 @@ impl Provider {
         controlled: Option<bool>,
     ) -> bool {
         self.begin_frame(&response.ctx);
-        let hovered = response.contains_pointer();
+        let is_behind_menu = response.layer_id.order < egui::Order::Foreground
+            && crate::ui_menu::is_open(&response.ctx);
+        let hovered = response.contains_pointer() && !is_behind_menu;
         let focused = response.has_focus()
             || focus_target.is_some_and(|id| response.ctx.memory(|memory| memory.has_focus(id)));
         let was_focused = response.ctx.memory(|memory| {
