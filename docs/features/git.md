@@ -1,5 +1,11 @@
 # 기능 — Git 통합
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-git`, `native/taide-native-ui/src/git-scm.rs`, `native/taide-native-ui/src/git-graph.rs`, `native/taide-native-ui/src/git-diff.rs`, `native/taide-native-ui/src/diff-view.rs`, `native/taide-native-app/src/git-cache.rs`, `native/taide-native-app/src/domains/git.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 git 영역에 있습니다.
+
 > FR-F. SCM 패널(changes·commit·push)·diff·그래프. 백엔드 결정은 ADR-0006,
 > API 확정 근거는 `docs/research/git2.md`, UI 참조 동작은 `docs/research/vscode-behaviors.md` §1~§7.
 > 에디터 쪽 git 표시(gutter·inline blame)는 `editor.md` 가 정본이고 데이터 소스만 여기(git 도메인)다.
@@ -50,7 +56,7 @@
 
 - **가시성 판정 단일 출처는 순수 함수 `widgets/git-panel/git-sections.ts` 의 `buildGitSections`**
   (+ `git-sections.test.ts`). 렌더 쪽은 `git-panel.test.tsx`(RTL)가 보지만 happy-dom 에는 레이아웃이
-  없어 가상화된 행이 하나도 마운트되지 않으므로(`docs/memory/test-conventions.md` §5), "무엇을
+  없어 가상화된 행이 하나도 마운트되지 않으므로(`docs/history/2026-12-22-test-conventions-frontend.md` §5), "무엇을
   그릴지"의 회귀는 여전히 이 순수 함수에 모여 있다.
 - **빈 섹션은 그리지 않는다.** 변경 그룹 3종은 0건이면 미렌더(기존), `Stashes` 는
   `stashes.length > 0` 일 때만 렌더한다. 이전에는 stash 섹션 조건이 `stashes.length > 0 || canStash`
@@ -61,7 +67,7 @@
   결정 §2 #3 — 그전까지는 프로세스 수명 모듈 메모리였다). 읽기·쓰기 변환은 순수 함수
   `entities/git/git-section.ts`(`toGitSectionCollapsedMap`/`toGitSectionCollapsedIds`)가 담당하고,
   **값 집합(`GitSectionId`)의 소유자는 프론트**다 — Rust 는 목록 길이만 제한하는 passthrough이므로
-  모르는 id 는 읽는 쪽에서 무시한다(`docs/ipc-contract.md`). 기본값(필드가 아직 없을 때)은 **Stashes 만
+  모르는 id 는 읽는 쪽에서 무시한다(`docs/history/2026-12-22-ipc-contract-tauri.md`). 기본값(필드가 아직 없을 때)은 **Stashes 만
   접힘**. **정본은 패널의 로컬 state**(설정은 마운트 초기값 + 늦게 도착하면 사용자가 토글하기 전 1회만
   반영)이고 `Settings` 는 토글할 때마다 맵 전체를 싣는 write-through 미러다 — 설정 캐시를 되읽던 이전
   방식은 `settings_update` 왕복이 끝나기 전의 연속 토글이 서로를 덮어썼다(d-58 렌즈 검토 G-2). 사이드바
@@ -255,7 +261,7 @@
   커지지 않았으며 접은 섹션이 양보한 공간도 받지 못했다. 이제 높이는 pane 이 정하고, 상세 패널이
   길어져도 그래프를 0 으로 밀어내지 않는다.
 
-## 6. IPC (상세: `docs/ipc-contract.md`)
+## 6. IPC (상세: `docs/history/2026-12-22-ipc-contract-tauri.md`)
 
 - query: `git_status`, `git_diff_file(path, mode)`, `git_diff_staged_text(projectId)`(Wave G,
   staged 0건 시 워킹트리 폴백은 Wave H — 상세는 `ai.md` §7),
@@ -264,9 +270,9 @@
 - mutation: `git_stage(paths)`, `git_unstage(paths)`, `git_discard(paths)`, `git_commit(message, opts)`,
   `git_push`, `git_pull`, `git_fetch`, `git_stash_push/apply/drop`, `git_undo_last_commit`
 - 위 목록은 대표 발췌다 — 브랜치/태그/훙크·라인 스테이징/충돌 해석/리버트/파일 로그 등 **전체
-  커맨드 표면은 `ipc-contract.md` 가 전수 정본**이다.
+  커맨드 표면은 `docs/history/2026-12-22-ipc-contract-tauri.md` 가 전수 정본**이다.
 - event: `git:status-changed`, `git:refs-changed` — 이 2종이 전부다(진행/완료 이벤트 없음, §3)
-- **부팅 워처 재부착 직후 합성 `git:status-changed` 1회(d-25)**: 상세는 `ipc-contract.md` 의 같은
+- **부팅 워처 재부착 직후 합성 `git:status-changed` 1회(d-25)**: 상세는 `docs/history/2026-12-22-ipc-contract-tauri.md` 의 같은
   항목 참조 — attach 공백 구간 git 상태 정체 보정, 실제 변경 여부 무관.
 
 ## 7. 수명주기 · 성능
@@ -305,7 +311,7 @@
 
 ## 9. 커밋 diff — 에디터 탭 승격 (손 QA 1차 수정, 2026-08-18)
 
-> 계약: `docs/acknowledge/2026-08-18-hand-qa-fix-contract.md` §2.6·§3. `ipc-contract.md`(§3 "손 QA
+> 계약: `docs/acknowledge/2026-08-18-hand-qa-fix-contract.md` §2.6·§3. `docs/history/2026-12-22-ipc-contract-tauri.md`(§3 "손 QA
 > 1차 발견 6건 수정")·`data-model.md`(§12) 교차 참조.
 
 - **증상·원인**: Wave C 구현은 커밋 상세 패널(`commit-detail-panel.tsx`) 내부에 `h-80` 고정 높이

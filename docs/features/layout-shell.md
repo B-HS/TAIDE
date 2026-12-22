@@ -1,5 +1,11 @@
 # 기능 — 앱 레이아웃 셸 · 멀티 프로젝트
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-layout`, `crates/taide-project`, `native/taide-native-ui/src/shell.rs`, `native/taide-native-ui/src/split.rs`, `native/taide-native-ui/src/project-rail.rs`, `native/taide-native-ui/src/controller.rs`, `native/taide-native-app/src/domains/shell.rs`, `native/taide-native-app/src/auxiliary-windows.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 shell 영역에 있습니다.
+
 > FR-A. 앱 최상위 구조와 프로젝트 수명주기. 탭·스플릿은 `tabs.md`, 탐색 사이드바는 `explorer-sidebar.md`.
 
 ## 1. 레이아웃 구조
@@ -100,7 +106,7 @@ Welcome 화면(`widgets/welcome/welcome-container.tsx` — 최근 프로젝트 +
 
 프로젝트마다 아이콘·짧은 라벨·색을 지정할 수 있다. 영속 스키마는 `data-model.md` §20
 (`ProjectDisplay { icon, label, color }` — `project.json` 정본 + `session.json` 의 `ProjectRef` 미러),
-커맨드는 `ipc-contract.md` 의 `project_set_display` 다.
+커맨드는 `docs/history/2026-12-22-ipc-contract-tauri.md` 의 `project_set_display` 다.
 
 **폴백 사다리 (배타 3택)** — 정본은 `shared/lib/project-display.ts` 의 `resolveProjectDisplay` **한 함수**다.
 specta 가 `display?:` 로 내보내므로 소비처마다 `??` 를 적으면 값이 갈린다(감사 R5#5). 컴포넌트는 이
@@ -173,7 +179,7 @@ specta 가 `display?:` 로 내보내므로 소비처마다 `??` 를 적으면 �
 
 프로젝트를 이름 있는 그룹으로 묶어 레일에서 접고 펼치고 한 번에 열 수 있다. 영속 스키마는
 `data-model.md` §23(`ProjectGroup { id, name, color, members, collapsed }` — `session.json` 정본),
-커맨드는 `ipc-contract.md` 의 "project group" 절이다.
+커맨드는 `docs/history/2026-12-22-ipc-contract-tauri.md` 의 "project group" 절이다.
 
 **두 축은 분리돼 있다.**
 
@@ -235,7 +241,7 @@ specta 가 `display?:` 로 내보내므로 소비처마다 `??` 를 적으면 �
   (d-27) — 재열기 분기 포함 `project_open` 과 `project_activate` 둘 다. Welcome 화면의 "최근
   프로젝트" 정렬 기준이며, `project_list_recent`(§4)가 이 값의 내림차순으로 반환한다.
 
-## 4. IPC (상세: `docs/ipc-contract.md`)
+## 4. IPC (상세: `docs/history/2026-12-22-ipc-contract-tauri.md`)
 
 - query: `project_list`, `project_get(projectId)`, `project_list_recent()`(d-27 — 디스크의 영속
   프로젝트 기록 전수를 `last_opened_at` 내림차순으로 반환, Welcome 화면 "최근 프로젝트" 전용, 원격
@@ -272,7 +278,7 @@ specta 가 `display?:` 로 내보내므로 소비처마다 `??` 를 적으면 �
 ## 7. 멀티 윈도우 — 보조 편집 창 (Wave I, 완전 구현)
 
 > 계약: `docs/acknowledge/2026-08-16-wave-i-shell-workspace-contract.md` §3.1/§3.2. 스키마:
-> `data-model.md` §8. IPC: `docs/ipc-contract.md` "Wave I 계약 확정 추가". 사용자 지시: "MVP 가
+> `data-model.md` §8. IPC: `docs/history/2026-12-22-ipc-contract-tauri.md` "Wave I 계약 확정 추가". 사용자 지시: "MVP 가
 > 아니라 제대로 완벽하게" — 이 절에서 **§3 갭 분석 문서(`research/2026-08-13-vscode-cursor-gap.md`)가
 > P1 로 남겨뒀던 "멀티 윈도우 / Move into New Window"는 종결됐다.**
 
@@ -375,7 +381,7 @@ specta 가 `display?:` 로 내보내므로 소비처마다 `??` 를 적으면 �
 
 > 계약 `docs/acknowledge/2026-09-15-d62-project-split-groups-contract.md` §1.A·§1.B + §0.1.
 > Rust 스키마·연산은 `data-model.md` §22 와 `domain::project::shell_slots`, IPC 는
-> `ipc-contract.md` 의 "session — 셸 슬롯·창 크롬" 절이 정본이다. 창 크롬(Zen·레일)은
+> `docs/history/2026-12-22-ipc-contract-tauri.md` 의 "session — 셸 슬롯·창 크롬" 절이 정본이다. 창 크롬(Zen·레일)은
 > `window-chrome.md` §6.
 >
 > **이름 주의**: 여기서 말하는 "슬롯"은 `ShellSlotId`(한 창 *안*의 영역)다. `AuxWindowLayout.slot`

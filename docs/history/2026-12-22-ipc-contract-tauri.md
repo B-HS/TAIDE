@@ -1,3 +1,10 @@
+# 이전 IPC 계약: Tauri command 와 event
+
+> 옮긴 날짜: 2026-12-22. `docs/ipc-contract.md` 를 그대로 옮긴 기록입니다. 지금 앱은 화면과 코어가 한 프로세스라 IPC 계약이 없습니다. 현행 호출과 이벤트 구조는 `docs/architecture.md` 4절입니다.
+> 이 문서가 가리키는 `src/`·`src-tauri/`·`e2e/`·`node_modules/` 경로와 `bun` 명령은 v0.3.0 까지의 Tauri + React 앱의 것이고, 원격 브랜치 `old-taide` 에 남아 있습니다.
+
+---
+
 # IPC 계약 (view ↔ Rust)
 
 > 아키텍처 §4 의 상세. 타입 생성은 ADR-0011(tauri-specta), 전송 원칙 근거는

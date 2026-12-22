@@ -1,5 +1,11 @@
 # 기능 — 키맵 엔진: chord · when (Wave H)
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `native/taide-native-ui/src/keymap.rs`, `native/taide-native-ui/src/keymap-defaults.json`, `native/taide-native-ui/src/editor-keymap-defaults.json`, `native/taide-native-ui/src/keybinding-editor.rs`, `native/taide-native-app/src/shell_keymap.rs`, `native/taide-native-app/src/keymap.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 commands-ui 영역에 있습니다.
+
 > Wave I(F2) 추가: `toggle-zen-mode`(⌘K Z)가 `open-keybindings-editor`(⌘K ⌘S)와 같은 1단(⌘K)을
 > 공유하는 두 번째 실제 chord 엔트리로 들어오면서, §1·§2 가 서술하던 "pending 은 엔트리 하나만
 > 기억한다" 전제가 깨졌다. `KeymapChordPendingState.entryId`(단수) → `entryIds`(복수,

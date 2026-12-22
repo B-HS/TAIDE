@@ -1,5 +1,11 @@
 # 기능 — 윈도우 크롬 (타이틀바 · footer · 기동 연출)
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `native/taide-native-ui/src/shell.rs`, `native/taide-native-app/src/window-state.rs`, `native/taide-native-app/src/app-menu.rs`, `native/taide-native-app/src/app-menu-bar.rs`, `native/taide-native-app/src/status-editor.rs`, `native/taide-native-app/src/native-notifications.rs`, `native/taide-native-app/src/domains/shell.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 shell 영역에 있습니다.
+
 > Phase 7.5 신규. 사용자 지적 4·15·17·18번. 색 토큰은 `theme-system.md` §3 을 따른다.
 
 ## 1. 타이틀바 (헤더)
@@ -81,7 +87,7 @@
 
 - `tauri.conf.json` `app.windows[0]` 은 `"create": false` 이고, 실제 생성은 `lib.rs` `.setup` 의
   첫 문장 `create_main_window` 가 `WebviewWindowBuilder::from_config` 로 **같은 config 를 그대로**
-  재생한다. 이유는 웹뷰 네비게이션 가드(`architecture.md` §4.1)의 두 핸들러가 빌더에만 붙기
+  재생한다. 이유는 웹뷰 네비게이션 가드(`docs/history/2026-12-22-architecture-tauri-react.md` §4.1)의 두 핸들러가 빌더에만 붙기
   때문이고, 크롬 관점에서 바뀌는 것은 없다 — `backgroundColor`·`visible:false`·Overlay
   타이틀바·`hiddenTitle` 이 전부 config 에서 오므로 위 §2·§2.1 의 FOUC 정책과 `useRevealWindow`
   게이트는 그대로다.

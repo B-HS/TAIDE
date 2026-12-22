@@ -1,5 +1,11 @@
 # 기능 — 커맨드 팔레트 · 퀵오픈
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `native/taide-native-ui/src/command-registry.rs`, `native/taide-native-ui/src/command-palette.rs`, `native/taide-native-ui/src/command-palette-query.rs`, `native/taide-native-app/src/command-palette.rs`, `native/taide-native-app/src/command-dispatch.rs`, `native/taide-native-app/src/domains/commands.rs`, `crates/taide-search`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 commands-ui 영역에 있습니다.
+
 > Phase 7.5 에서 확장(사용자 지적 10번). 기존 `⌘⇧P`/`⌘P` 구현을 **확장 가능한 레지스트리**로 바꾼다.
 > 키 선언 정본은 `shared/lib/keymap/keymap.ts`, 키 계층 규칙은 `editor.md` §6.
 

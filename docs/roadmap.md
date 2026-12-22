@@ -1,5 +1,7 @@
 # 로드맵 · 전체 구현 체크리스트
 
+> **2026-12-22: 이전 Tauri + React 앱의 구현 기록입니다.** native 전환의 순서와 게이트는 `docs/roadmap-rust-native.md` 입니다.
+>
 > 구현 순서의 정본. 각 항목의 상세 스펙은 `docs/features/*.md`, 검증 항목은
 > `docs/quality-assurance/`. 구현 세션에서는 이 체크리스트를 `docs/PROCESS.md` 로 복사·세분화해
 > 진행 상태를 기록한다. 각 Phase 는 "동작하는 상태"로 끝난다(수직 슬라이스).
@@ -11,7 +13,7 @@
 
 ## Phase 0 — 스캐폴딩
 
-- [x] Tauri 2 + Vite 8 + React 19 프로젝트 생성 (bun, `tech-stack.md` 버전 고정)
+- [x] Tauri 2 + Vite 8 + React 19 프로젝트 생성 (bun, `docs/history/2026-12-22-tech-stack-tauri-react.md` 버전 고정)
 - [x] React Compiler 설정 + 적용 검증 (DevTools `Memo` 배지 / 산출물 `compiler-runtime` grep — research 함정)
 - [x] Tailwind 4.3 + shadcn init (`shared/ui`, components.json aliases — FSD)
 - [x] FSD 디렉토리 골격 (`app/widgets/features/entities/shared`) + path alias
@@ -19,7 +21,7 @@
 - [x] tauri-specta 배선 + `bindings.ts` 생성 파이프라인 (ADR-0011 확정 시)
 - [x] `useTauriEvent` 훅, QueryClient 기본값(networkMode 등 — ADR-0008), 에러 토스트(sonner)
 - [x] 검증 스크립트: `typecheck`·`test`·`lint`(eslint react-hooks) + `cargo clippy`
-- [x] capabilities 최소 구성 + CSP 계획 (Monaco 요구 반영 — `ipc-contract.md` §4)
+- [x] capabilities 최소 구성 + CSP 계획 (Monaco 요구 반영 — `docs/history/2026-12-22-ipc-contract-tauri.md` §4)
 
 ## Phase 1 — 셸: 프로젝트·레이아웃·탭·테마·영속화
 
@@ -106,7 +108,7 @@
 ### 7.5-B 기술 검토 — **완료 (2026-08-06)**
 
 - [x] remote-control 실현 가능성 — `docs/research/remote-control.md` (374줄),
-      결론 요약 `features/remote-control.md`
+      결론 요약 `docs/history/2026-12-22-feature-remote-control.md`
       → **잠자기 중 동작 불가**(뚜껑 닫힘·배터리). **잠금은 가능**.
       "화면 그대로"는 **픽셀 스트리밍이 아니라 상태 미러링**(ADR-0004 가 이점).
       **Phase 7.5 에서는 구현 안 함** — 사용자와 범위 재합의 필요.
@@ -193,7 +195,7 @@
 
 - [x] 검토 완료 → 잠자기 중 동작이 OS 정책상 불가. 사용자 기대와 다르므로 **범위 재합의 필요**.
 - [ ] **지금 지켜야 할 것 1건**: IPC 계약에 "전송 수단 = Tauri IPC" 가정을 **넣지 않는다**.
-      (`features/remote-control.md` §2 — 소급하면 entities 전 도메인을 다시 만져야 함)
+      (`docs/history/2026-12-22-feature-remote-control.md` §2 — 소급하면 entities 전 도메인을 다시 만져야 함)
 - [ ] 구현 자체는 Phase 8 이후 또는 별도 기획
 
 ## Phase 7.6 — IDE 핵심 루프 보강 (2026-08-06 착수)

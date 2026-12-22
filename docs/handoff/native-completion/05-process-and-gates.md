@@ -63,7 +63,7 @@ git -C /Users/hyunseokbyun/development/TAIDE worktree add -b lane/<lane> /Users/
 cargo build --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE-lanes/<lane>/native/taide-native-app/Cargo.toml --example native-lsp-mock --locked --offline --target-dir /Users/hyunseokbyun/development/TAIDE-lanes/targets/<lane>
 ```
 
-5. worktree에는 `node_modules`가 없습니다. 원본 Monaco·xterm 소스는 메인 저장소 `/Users/hyunseokbyun/development/TAIDE/node_modules`를 읽기 전용으로 읽게 합니다.
+5. worktree에는 `node_modules`가 없습니다. 원본 Monaco·xterm 소스는 메인 저장소 `/Users/hyunseokbyun/development/TAIDE/node_modules`를 읽기 전용으로 읽게 합니다. 갱신(2026-12-22): 원본 `src/`·`src-tauri/`는 `old-taide` 브랜치에서 읽고, `node_modules`는 메인 저장소에 남아 있을 때만 읽을 수 있습니다(04 문서 1.10절).
 6. 디스크 여유를 확인합니다. 여유가 100GB 아래로 내려가면 lane을 늘리기 전에 정리를 제안합니다(16절).
 
 ## 3. lane workflow 실행
@@ -135,7 +135,7 @@ Workflow 도구가 없거나 사용자가 workflow를 쓰지 않기로 하면, �
 3. **실제 코드 위치 확인**: `rg -n "<심볼>" <worktree>/native`로 사용처를 확인합니다. 사양과 실제 코드가 다르면 실제 코드를 따르고 QA에 "사양과 실제 코드가 달라 실제 코드를 따른 곳"으로 적습니다.
 4. **실패 테스트 먼저**: 원본 동작을 단언하는 검사를 씁니다. 위치는 crate 단위(`<파일>-tests.rs`), 실제 App(`application-<주제>-tests.rs`, 영역 파일 끝에 선언), UI egui 하네스(`native/taide-native-ui/tests/*.rs`, `--features native-host,inspection`). 구현 전에 실패하는지 실행해 확인했는지 여부를 QA에 그대로 적습니다(확인하지 않았으면 "따로 실행하지 않았음"이라고 씀).
 5. **구현**: 영역 경계 규칙(04 문서 1.9절)대로 넣습니다. 공용 파일은 자기 영역 블록 끝에 추가만 합니다.
-6. **실제 앱 경로 확인**: `main.rs`의 `eframe::create_native(.. NativeApplication::new(..))`부터 해당 기능까지 호출 체인이 이어지는지 확인합니다. 프레임 흐름은 `background_tick`(호스트 응답 `poll` → `apply_<영역>_reply`, provider 이벤트 소비) → 키맵·`command-dispatch` → `shell.show`(UI) → intent 루프의 `apply_<영역>_intent` → 오버레이 → `HostCommand` 제출입니다(`docs/architecture.md` 9.2절). 모듈만 있고 이 체인에서 닿지 않으면 `unwired`입니다. 실제 App 검사(`launch` + `step`)로 그 경로를 한 번 이상 지나가게 합니다.
+6. **실제 앱 경로 확인**: `main.rs`의 `eframe::create_native(.. NativeApplication::new(..))`부터 해당 기능까지 호출 체인이 이어지는지 확인합니다. 프레임 흐름은 `background_tick`(호스트 응답 `poll` → `apply_<영역>_reply`, provider 이벤트 소비) → 키맵·`command-dispatch` → `shell.show`(UI) → intent 루프의 `apply_<영역>_intent` → 오버레이 → `HostCommand` 제출입니다(`docs/architecture.md` 5.3절). 모듈만 있고 이 체인에서 닿지 않으면 `unwired`입니다. 실제 App 검사(`launch` + `step`)로 그 경로를 한 번 이상 지나가게 합니다.
 7. **검사**: 변경 crate마다 아래를 실행합니다(lane이면 target은 lane target).
 
 ```

@@ -11,7 +11,7 @@
 
 - 독자는 이 저장소를 처음 보는 AI 모델이라고 가정합니다. 모든 사실에 근거 파일을 붙였습니다. 줄 번호는 바뀔 수 있으므로 심볼 이름·절 번호를 함께 적었습니다. 줄 번호가 안 맞으면 `rg -n "<심볼>" <파일>`로 다시 찾습니다.
 - 수치는 2026-11-04에 기능표 행을 직접 세어 얻었습니다(3절). 과거 문서의 수치를 현재 상태로 옮겨 쓰지 마십시오. 과거 문서의 "통과" 기록이 실제와 달랐던 사례가 있습니다(`docs/memory/2026-10-07-native-transition-operations.md` 6절 "이전 에이전트의 QA 문서 PASS").
-- `docs/HANDOFF.md`(2026-10-09 스냅샷, 첫머리 3줄에 스스로 "낡았습니다"라고 적음)와 `docs/architecture.md` 9절(최종 갱신 2026-10-09)은 일부가 낡았습니다. 예: architecture 9.3절 표는 "창: 단일 창(보조 창 미구현)"이라고 적지만 보조 창은 구현됐습니다(기능표 `shell-4` complete, `docs/quality-assurance/2026-10-27-native-auxiliary-window.md`). architecture 9.2절은 시작을 `eframe::run_native`로 적지만 지금 `native/taide-native-app/src/main.rs` `main`은 `eframe::create_native`와 직접 만든 winit 이벤트 루프를 씁니다(03 문서 7절). 현재 상태의 정본은 `docs/PROCESS.md` 맨 위 절과 기능표 행입니다.
+- `docs/HANDOFF.md`(2026-10-09 스냅샷, 첫머리 3줄에 스스로 "낡았습니다"라고 적음)와 `docs/architecture.md` 9절(최종 갱신 2026-10-09)은 일부가 낡았습니다. 예: architecture 9.3절 표는 "창: 단일 창(보조 창 미구현)"이라고 적지만 보조 창은 구현됐습니다(기능표 `shell-4` complete, `docs/quality-assurance/2026-10-27-native-auxiliary-window.md`). architecture 9.2절은 시작을 `eframe::run_native`로 적지만 지금 `native/taide-native-app/src/main.rs` `main`은 `eframe::create_native`와 직접 만든 winit 이벤트 루프를 씁니다(03 문서 7절). 현재 상태의 정본은 `docs/PROCESS.md` 맨 위 절과 기능표 행입니다. 갱신(2026-12-22): `docs/architecture.md`는 현행 구조로 다시 썼고(1~8절), 이전 1~8절은 `docs/history/2026-12-22-architecture-tauri-react.md`에 있습니다.
 
 ## 1. 제품: TAIDE
 
@@ -275,5 +275,5 @@ TAIDE는 macOS(Apple Silicon)용 개인 IDE입니다. 프로젝트·탭·분할�
 | `docs/utils/2026-11-03-native-merge-gate.sh` | 병합 게이트 스크립트(31줄) | `34fb88d7`부터 휴지통 검사 3개 `--skip` 포함, 루트 workspace 4개는 별도(00-README 1절 2번) |
 | `docs/utils/2026-11-02-native-lane-workflow.js` | lane workflow 스크립트(작업자 지시 `BACKGROUND`·`RULES`·`DONE`, 리뷰 형식) | 다음 lane 실행 때 재사용 |
 | `docs/roadmap-rust-native.md` | Phase 0~9, 10절 삭제 게이트 | 유효 |
-| `docs/architecture.md` 9절 | native 구조 요약 | 2026-10-09 기준이라 일부 낡음. 03 문서가 대체 |
+| `docs/architecture.md` | 현행 구조 요약 | 2026-12-22에 다시 씀. 앱 안의 자세한 연결 순서는 03 문서 |
 | `docs/HANDOFF.md` | 2026-10-09 스냅샷 | 낡음(파일 첫머리에 스스로 명시). 3.3절 구조 정리 목록과 6절 미결 결정 목록만 참고 |

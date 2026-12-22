@@ -1,168 +1,126 @@
 # 배포 (Deployment) — 정본
 
-> TAIDE 의 릴리스는 GitHub Actions `.github/workflows/release.yml` 단일 파이프라인으로 완결된다.
-> macOS(Apple Silicon) Tauri dmg 와 native 앱 zip(`TAIDE-native.zip`)이 산출물이며, 서명·공증까지 CI 가 수행한다.
-> 서명 secrets 의 등재 내역·근거는 `docs/acknowledge/2026-08-19-phase8-signing-secrets.md` 정본.
+> 최종 갱신일: 2026-12-22. TAIDE 의 릴리스는 GitHub Actions `.github/workflows/release.yml` 하나로 끝납니다.
+> 산출물은 macOS(Apple Silicon) 앱을 압축한 `TAIDE-native.zip` 과 `SHA256SUMS-native.txt` 이고, 서명과 공증도 CI 가 합니다.
+> `v0.3.0` 까지의 Tauri dmg 파이프라인 설명은 원격 브랜치 `old-taide` 의 이 문서에 있습니다.
+> 서명 secrets 의 등재 내역은 `docs/acknowledge/2026-08-19-phase8-signing-secrets.md` 가 정본입니다.
 
 ## 1. 트리거
 
-| 방식 | 조건 | 비고 |
-|------|------|------|
-| 태그 푸시 | `v*` 패턴 (예: `v0.1.0`) | 정식 릴리스 경로 — draft GitHub Release 생성까지 수행 |
-| 수동 실행 | Actions 탭 workflow_dispatch | 빌드·검증만 필요할 때. 태그 가드 스텝은 스킵되고 Release 도 만들지 않음 |
+| 방식 | 조건 | 결과 |
+| --- | --- | --- |
+| 태그 푸시 | `v*` 패턴 (예: `v0.5.0`) | 정식 릴리스 경로. draft GitHub Release 까지 만듭니다 |
+| 수동 실행 | Actions 탭 workflow_dispatch | 빌드와 검증만 합니다. 태그 가드 3개와 secrets 필수 확인은 건너뛰고 Release 를 만들지 않습니다 |
 
-- main/dev/to_rust_native 브랜치의 일반 푸시는 릴리스를 트리거하지 않는다 — 대신 검증 전용 `ci.yml` 이 돈다(§4.1).
+브랜치 푸시는 릴리스를 시작하지 않습니다. 대신 검증 전용 `ci.yml` 이 돕니다(§4.1).
 
 ## 2. 절대 규칙 — 태그에 숫자 4 금지
 
-- **릴리스 태그와 앱 버전에 숫자 `4` 를 절대 포함하지 않는다.** 자리 무관 전면 금지이며,
-  4 를 포함하는 버전은 통째로 건너뛴다(`0.3.x` 다음은 `0.5.0`, patch 도 `x.y.3` 다음 `x.y.5`).
-- CI 가드 "Verify tag contains no digit 4" 가 버전 일치 검증보다 먼저 실행되어 위반 태그를
-  즉시 실패시킨다. 정본: `docs/acknowledge/2026-08-28-release-tag-no-digit-4.md` (재론 금지).
+- **릴리스 태그와 앱 버전에 숫자 `4` 를 넣지 않습니다.** 자리와 관계없이 전부 금지이고, 4 가 들어가는 버전은 통째로 건너뜁니다(`0.3.x` 다음은 `0.5.0`, patch 도 `x.y.3` 다음은 `x.y.5`).
+- CI 의 "Verify tag contains no digit 4" 단계가 버전 일치 확인보다 먼저 돌아 위반 태그를 바로 실패시킵니다. 정본: `docs/acknowledge/2026-08-28-release-tag-no-digit-4.md` (재론 금지).
 
 ## 3. 릴리스 절차 (사람이 하는 일)
 
-1. 버전 결정 — 숫자 4 미포함 확인(§2).
-2. **`src-tauri/tauri.conf.json` 과 `src-tauri/Cargo.toml` 의 `version` 을 동시 갱신**·커밋
-   (CI 가드가 태그와 두 파일 모두의 일치를 강제 — 앱 자가 보고 버전 드리프트 방지) +
-   `package.json` version 도 동기.
-3. **릴리스 노트 작성 — `docs/release-notes/v<version>.md`** (CI release job 이 이 파일을
-   Release 본문으로 사용하며, **없으면 릴리스가 실패**한다. 하이라이트·수정 사항·설치 안내 구성
-   — v0.1.2 파일이 표본).
-4. 검증 사다리 통과 확인 — `bun run verify` + `bunx vite build`.
-5. 태그 생성·푸시: `git tag v<version> && git push origin v<version>`.
-6. Actions 에서 Release 런 완주 확인(job 별 타임아웃: test-frontend 20분·test-rust 30분·build 40분·native 60분·release 15분)
-   → draft Release 검토 후 수동 공개.
+1. 버전을 정합니다. 숫자 4 가 없는지 확인합니다(§2).
+2. `native/taide-native-app/Cargo.toml` 의 `[package]` `version` 을 올립니다. 앱 정보(Info.plist)의 버전도 이 값에서 나옵니다. 빌드가 `--locked` 라서 `native/taide-native-app/Cargo.lock` 의 `taide-native-app` 항목도 같은 값이어야 합니다.
+3. **릴리스 노트 `docs/release-notes/v<version>.md` 를 씁니다.** 이 파일이 Release 본문이 되고, 없으면 릴리스가 실패합니다. 하이라이트, 수정 사항, 설치 안내로 구성합니다(`docs/release-notes/v0.3.0.md` 참고).
+4. 로컬에서 포장까지 확인합니다: `bash scripts/package-native.sh` (§6). 브랜치 CI 가 성공했는지도 봅니다.
+5. 태그를 만들어 푸시합니다: `git tag v<version>`, `git push origin v<version>`.
+6. Actions 의 Release 런이 끝나는지 확인합니다(제한 시간: test-rust 30분, native 60분, release 15분). draft Release 를 검토한 뒤 사람이 공개합니다.
 
 ## 4. CI 파이프라인
 
-워크플로는 3개다. **`ci.yml`(브랜치·PR 게이트, §4.1)** · **`release.yml`(태그 릴리스, §4.2)** ·
-`cache-warm.yml`(main 푸시로 rust-cache `tests`/`release` 엔트리를 데워 태그 런이 복원할 수 있게 함 —
-GitHub 캐시 스코핑상 태그 ref 는 main 에서 만들어진 캐시만 본다).
+workflow 는 3개입니다. **`ci.yml`(브랜치·PR 검증, §4.1)**, **`release.yml`(태그 릴리스, §4.2)**, `cache-warm.yml`(main 푸시에서 `cargo test --workspace --no-run` 으로 rust-cache `tests` 항목을 데움)입니다. GitHub 캐시는 태그 런이 main 에서 만든 캐시만 볼 수 있어서 마지막 것이 필요합니다.
 
-### 4.1 브랜치·PR 게이트 (ci.yml — 2026-09-04 신설)
+### 4.1 브랜치·PR 검증 (`ci.yml`)
 
-트리거는 `push`(dev·main·to_rust_native) + `pull_request` + `workflow_dispatch`. 동시성 그룹 `ci-${{ github.ref }}` 로 같은 ref 의 이전 런은 취소된다.
-권한은 `contents: read` 뿐이다.
+트리거는 `push`(dev·main·to_rust_native), `pull_request`, `workflow_dispatch` 입니다. 같은 ref 의 이전 런은 취소됩니다(`ci-${{ github.ref }}`).
 
 | job | 러너 | 내용 |
-|-----|------|------|
-| `frontend` | ubuntu-latest (20분) | `bun install --frozen-lockfile` → `typecheck` → `lint` → `format:check` → `bun test` → `typecheck:e2e` |
+| --- | --- | --- |
+| `changes` | ubuntu-latest (5분) | 마지막으로 끝까지 돈 런과 비교해 `docs/**/*.md`, `docs/utils/**/*.json` 만 바뀌었으면 아래 두 job 을 건너뜁니다. 비교할 수 없으면 코드가 바뀐 것으로 봅니다 |
 | `rust` | macos-latest (45분) | `cargo fmt --all --check` → `cargo clippy --workspace --all-targets -- -D warnings` → `cargo test --workspace` |
-| `native` | macos-latest (120분) | `bun install --frozen-lockfile`(UI snippet 검사가 node_modules 의 Monaco 원본을 읽음) → toolchain(rustfmt·clippy) → `bash docs/utils/2026-11-03-native-merge-gate.sh "$RUNNER_TEMP/native-gate"` → 실패하면 게이트 로그를 artifact `native-gate-logs` 로 올림 |
+| `native` | macos-latest (90분) | 묶음 4개(`app`, `app-extra`, `ui`, `crates`)로 나눠 `bash docs/utils/2026-11-03-native-merge-gate.sh "$RUNNER_TEMP/native-gate"` 를 돌립니다. 실패하면 로그를 `native-gate-logs-<묶음>` artifact 로 올립니다 |
 
-- 세 job 은 병렬이다. `frontend`·`rust` 는 `bun run verify` 사다리와 같은 명령을 그대로 쓴다(+ e2e 프로젝트 타입체크).
-- `native` job 은 루트 workspace 밖의 native crate(crate 마다 workspace)를 로컬 병합 게이트 script 그대로 검사한다:
-  LSP mock 빌드 → 앱 전체 테스트(`--test-threads=4`, 자동 재시도 없음 — 흔들리는 검사는 원인을 고친다) → 앱
-  `--features inspection` 일부 → UI(`native-host,inspection`) → editor·syntax·terminal·retained 테스트 → 공용 crate 4개
-  테스트 → clippy 7단계 → fmt 5단계(2026-12-14 native 원격 삭제로 remote-web 3단계를 뺌, 21단계). env 는
-  `TAIDE_NATIVE_GATE_ONLINE=1`(cargo 를 온라인으로)·`TAIDE_NATIVE_TARGET_DIR=$GITHUB_WORKSPACE/target-native`·
-  `CARGO_INCREMENTAL=0`·`CARGO_PROFILE_DEV_DEBUG=0`. rust-cache 는 `shared-key: native`·`cache-targets: false`
-  (native test target 이 캐시 예산보다 크다).
-  e2e(Playwright) 실행과 `tauri build` 는 CI 게이트에 포함하지 않는다 — 앱 번들·WKWebView 가 필요해
-  릴리스 파이프라인(§4.2)과 로컬 검증의 몫이다. 커버리지 임계도 두지 않는다.
-- **frontend job 이 ubuntu 인데도 macOS 전용 분기가 검증되는 이유**: `src/shared/testing/dom-preload.ts` 가
-  happy-dom 을 macOS WKWebView user agent 로 등록해 `IS_MAC`(`shared/constants/platform.ts`)이 호스트와
-  무관하게 참이 된다. 이 고정을 풀면 macOS 전용 커맨드 카탈로그 테스트가 ubuntu 에서만 깨진다.
-- **rust·native job 은 macOS**: 앱이 macOS 전용(tauri·`mac-notification-sys` 등 플랫폼 의존)이라 리눅스에서는
-  컴파일 자체가 성립하지 않는다.
-- `dtolnay/rust-toolchain` 은 `--profile minimal` 로 설치하므로 `components: rustfmt, clippy` 를 명시한다.
-- 캐시는 `Swatinem/rust-cache@v2` `shared-key: tests` — `cache-warm.yml`·release.yml `test-rust` 와 같은
-  엔트리를 공유한다. `save-if: ${{ github.event_name == 'push' }}` 로 PR 런은 복원만 한다(PR 스코프 캐시는
-  머지 후 버려지므로 저장이 낭비).
-- 워크플로 문법 검증: `bunx actionlint .github/workflows/ci.yml`.
+- `rust` 는 루트 workspace(`crates/`)를, `native` 는 그 밖의 native crate 를 검사합니다. 로컬 병합 게이트와 같은 script 를 쓰고, 묶음 4개를 합치면 게이트의 모든 단계입니다. 묶음은 `TAIDE_NATIVE_GATE_GROUPS` 로 고릅니다. 자동 재시도는 없습니다. 흔들리는 검사는 원인을 고칩니다.
+- macOS 러너를 쓰는 이유는 앱이 macOS 전용이고 공용 crate 도 Keychain 과 휴지통 같은 macOS API 를 부르기 때문입니다.
+- 캐시를 복원한 뒤 `git ls-files -z | xargs -0 touch` 로 소스의 수정 시각을 올립니다. 복원된 산출물이 checkout 한 소스보다 새것으로 보여 고친 코드가 다시 빌드되지 않던 일을 막습니다(`docs/bug/2026-12-16-ci-target-cache-stale-local-crates.md`).
+- 캐시 key 는 `rust` job 이 `tests`(`cache-warm.yml`, 릴리스의 `test-rust` 와 공유), `native` job 이 `native-<묶음>` 입니다. PR 런은 복원만 합니다.
+- job 을 나눈 이유와 측정값은 `docs/acknowledge/2026-12-16-ci-native-job-split-and-cache.md` 에 있습니다.
 
-### 4.2 릴리스 파이프라인 (release.yml — 4-job 병렬 + release, 2026-08-28 재편, native job 2026-12-04 추가)
+### 4.2 릴리스 파이프라인 (`release.yml`)
 
-| job | 내용 | 비고 |
-|-----|------|------|
-| `test-frontend` (동시) | `bun install --frozen-lockfile` → `bun run test` | e2e 는 매처 밖이라 미포함 |
-| `test-rust` (동시) | `cargo test --workspace` — **debug 프로필**(릴리스 프로필 검증은 build job 의 `tauri build` 컴파일 게이트가 담당. 최적화 민감 코드를 넣게 되면 `--release` job 복원 검토) | 자체 rust-cache(shared-key: tests) |
-| `build` (동시) | 태그 가드 2종(숫자 4 금지 → `tauri.conf.json`+`Cargo.toml` 버전 일치) → 서명 구성(.p12 임시 키체인·아이덴티티 자동 추출) → 공증 구성(3종 secrets 전부 있으면 활성·아니면 명시 스킵) → `bun run tauri build` → 자립성 검증(`otool -L` — homebrew//usr/local 링크 발견 시 실패) → dmg 수집·공백→점 리네임·`SHA256SUMS.txt` → artifact(`taide-dmg`) 업로드 | rust-cache(shared-key: release) |
-| `native` (동시) | 태그 푸시면 서명·공증 secrets 5종(`MACOS_CERTIFICATE_P12`·`MACOS_CERTIFICATE_PASSWORD`·`APPLE_ID`·`APPLE_APP_SPECIFIC_PASSWORD`·`APPLE_TEAM_ID`)이 모두 있는지 먼저 확인하고 하나라도 없으면 **실패** → `cargo fetch` → `bun scripts/package-native.ts --target-dir "$TAIDE_NATIVE_TARGET_DIR"`(release 빌드·`TAIDE.app` 조립·ad-hoc 서명·hardened runtime·entitlement·링크·내용·smoke 검증, `LSMinimumSystemVersion` 11.0) → Developer ID 서명(임시 키체인·임의 암호, .p12 는 import 직후 삭제, 아이덴티티는 override 또는 .p12 에서 추출) → 키체인 삭제(`if: always()`) → `TAIDE-native.zip` → 공증(3종 secrets 전부 있으면 `notarytool submit --wait` → `stapler staple` → 다시 zip, 아니면 명시 스킵) → `SHA256SUMS-native.txt` → artifact(`taide-native`) 업로드 | rust-cache(shared-key: native-release, `cache-targets: false`). secrets 는 필요한 step 의 `env` 로만 받고 `GITHUB_ENV` 에 쓰지 않는다 |
-| `release` (needs: build·native·test-frontend·test-rust) | 태그 푸시일 때만 — 두 artifact 를 `dist-release` 에 다운로드(dmg·`SHA256SUMS.txt`·`TAIDE-native.zip`·`SHA256SUMS-native.txt`) → 릴리스 노트 확인 → **draft** GitHub Release 생성 | 테스트·native 실패 시 draft 미생성 |
+| job | 내용 |
+| --- | --- |
+| `test-rust` | `cargo test --workspace` (debug 프로필) |
+| `native` | 아래 표의 단계 |
+| `release` (needs: `native`, `test-rust`) | 태그 푸시일 때만 돕니다. `taide-native` artifact 를 `dist-release` 에 내려받고, 릴리스 노트가 있는지 다시 확인한 뒤 **draft** Release 를 만듭니다 |
 
-- wall-clock ≈ max(build, native, 테스트) — 이전 단일 job 직렬 대비 테스트 시간만큼 단축.
-- 체크섬 검증: 내려받은 디렉터리에서 `shasum -a 256 -c SHA256SUMS.txt`(dmg), `shasum -a 256 -c SHA256SUMS-native.txt`(native zip). 두 파일은 이름이 달라 서로 덮지 않고, 각 줄은 경로 접두 없이 파일 이름만 적는다.
-- native job 은 `docs/acknowledge/2026-12-03-native-release-bundle.md` 결정 6의 순서(사용자 실기 뒤)보다 먼저 들어왔다. 태그 릴리스에 포함해 둘지는 같은 문서의 2026-12-13 갱신 항목에 남긴 사용자 결정이다.
+`test-rust` 와 `native` 는 동시에 돌고, 하나라도 실패하면 draft 가 생기지 않습니다. `native` job 의 단계는 순서대로 다음과 같습니다.
+
+| 단계 | 하는 일 |
+| --- | --- |
+| Require Developer ID signing and notarization on tag releases | 태그 릴리스에서 secrets 5개(§5)가 모두 있는지 확인합니다. 하나라도 없으면 실패합니다 |
+| Verify tag contains no digit 4 | §2 |
+| Verify tag matches app version | 태그가 `native/taide-native-app/Cargo.toml` 의 `[package]` version 앞에 `v` 를 붙인 값과 같은지 봅니다 |
+| Verify release notes exist | `docs/release-notes/<태그>.md` 가 있는지 빌드 전에 봅니다 |
+| Fetch native dependencies | 루트와 앱의 lockfile 기준으로 `cargo fetch --locked` |
+| Package native app | `bash scripts/package-native.sh --target-dir "$TAIDE_NATIVE_TARGET_DIR"`. 릴리스 빌드, `TAIDE.app` 조립, ad-hoc 서명, 검증까지 합니다(§6) |
+| Sign native app with Developer ID | .p12 를 임시 키체인에 넣고 hardened runtime 으로 다시 서명합니다. `taide-cli` 를 먼저, entitlements 를 붙인 앱을 나중에 서명합니다 |
+| Remove signing keychain | 앞 단계가 실패해도 임시 키체인과 .p12 를 지웁니다 |
+| Zip and notarize native app | `TAIDE-native.zip` 을 만들어 `notarytool submit --wait` 로 공증하고, `stapler staple` 한 앱으로 다시 압축한 뒤 `SHA256SUMS-native.txt` 를 씁니다 |
+
+- 수동 실행에서는 인증서나 공증 secrets 가 없으면 그 단계를 건너뛰었다고 기록하고 계속합니다.
+- secrets 는 필요한 단계의 `env` 로만 받고 `GITHUB_ENV` 에 쓰지 않습니다.
+- 캐시 key 는 `native-release` 이고 의존 crate 내려받기만 담습니다(`cache-targets: false`). 태그 런은 캐시를 저장하지 않습니다.
+- 내려받은 zip 은 두 파일을 같은 폴더에 두고 `shasum -a 256 -c SHA256SUMS-native.txt` 로 확인합니다.
 
 ## 5. Secrets (이름만 — 값은 어디에도 기록하지 않는다)
 
-GitHub 레포 secrets 5건 등재 완료(2026-08-19, raw-viewer 선례 이식):
-`MACOS_CERTIFICATE_P12` · `MACOS_CERTIFICATE_PASSWORD` · `APPLE_ID` ·
-`APPLE_APP_SPECIFIC_PASSWORD` · `APPLE_TEAM_ID`(팀 `SN98P5V7J4`).
+GitHub 레포 secrets 5개를 씁니다(2026-08-19 등재):
+`MACOS_CERTIFICATE_P12` · `MACOS_CERTIFICATE_PASSWORD` · `APPLE_ID` · `APPLE_APP_SPECIFIC_PASSWORD` · `APPLE_TEAM_ID`(팀 `SN98P5V7J4`).
 
-- `APPLE_SIGNING_IDENTITY` 는 secret 이 아니라 .p12 에서 자동 추출(선택적 override 만 지원).
-- `build`·`native` job 이 같은 5건을 쓴다. `native` job 은 태그 릴리스에서 5건이 모두 있어야 진행한다(§4.2).
-- tauri-plugin-updater 미사용이므로 updater 서명 키는 없다(도입 시 재론).
+- `APPLE_SIGNING_IDENTITY` 는 선택입니다. 없으면 .p12 에서 이름을 읽습니다.
+- 앱에 자동 업데이트 기능이 없어 업데이트 서명 키도 없습니다.
 
-## 6. 로컬 빌드·미서명 배포
+## 6. 로컬 빌드
 
-- 로컬 프로덕션 빌드: `bun run tauri build` → **루트** `target/release/bundle/{macos,dmg}/`
-  (워크스페이스라 src-tauri 하위가 아님 — §8 "no .app bundle found" 참조).
-- 로컬 빌드 .app 을 기존 설치본 위에 덮어쓸 때 `cp` 가 `Operation not permitted` 로 막히면
-  macOS 앱 관리 보호(TCC)다 — dmg 를 열어 Finder 드래그("대치")가 정공.
-- 미서명 빌드를 배포받은 경우 최초 실행 전 격리 해제: `xattr -cr "/Applications/TAIDE.app"`
-  (로컬에서 직접 빌드한 .app 은 격리 속성이 없어 불필요).
+```sh
+bash scripts/package-native.sh
+```
 
-## 7. 도메인 `taide.gumyo.net` — 원격 접속 공개 서빙 준비물 (2026-08-28 문답 정본)
+- 결과는 `experiments/native-shell-spike/target/native-bundle/TAIDE.app` 입니다. 빌드 폴더를 바꾸려면 `--target-dir <절대 경로>` 를 붙입니다. 번들 위치는 그대로입니다.
+- cargo 를 `--locked --offline` 으로 부르므로, 의존 crate 를 처음 받는 기기에서는 먼저 `cargo fetch --manifest-path Cargo.toml --locked` 와 `cargo fetch --manifest-path native/taide-native-app/Cargo.toml --locked` 를 실행합니다.
+- 기본은 ad-hoc 서명입니다. `APPLE_SIGNING_IDENTITY` 환경 변수를 주면 그 이름으로 서명합니다.
+- 실패하면 단계 이름과 종료 코드로 원인을 알 수 있습니다.
 
-앱 도메인이 `taide.gumyo.net` 으로 확정(identifier `net.gumyo.taide` 개명의 근거 —
-`acknowledge/2026-08-29-bundle-identifier-rename.md`). 이 도메인으로 원격 접속을 서빙하려면:
+| 종료 코드 | 단계 | 종료 코드 | 단계 |
+| --- | --- | --- | --- |
+| 2 | arguments | 14 | sign |
+| 10 | preflight | 15 | verify-signature |
+| 11 | build-app | 16 | verify-linkage |
+| 12 | build-cli | 17 | verify-contents |
+| 13 | assemble | 18 | smoke-run |
 
-> 2026-12-14: 이 절은 Tauri 앱(`src-tauri`)의 원격 접속 기준입니다. Rust-native 앱(`TAIDE-native`)에는 사용자 결정
-> (`acknowledge/2026-12-14-native-remote-removal.md`)으로 원격 접속 기능과 설정 Remote 섹션이 없습니다.
+- 공증하지 않은 앱을 다른 기기에서 받았다면 처음 실행하기 전에 `xattr -cr "/Applications/TAIDE.app"` 로 격리를 풉니다. 같은 기기에서 빌드한 앱에는 필요하지 않습니다.
+- 설치된 앱 위에 `cp` 로 덮어쓰다가 `Operation not permitted` 가 나오면 macOS 의 앱 관리 보호입니다. Finder 에서 끌어 놓고 "대치"를 고릅니다.
 
-1. 앱 설정 → Remote → **허용 호스트에 `taide.gumyo.net` 등재** — 미등재 Host 는 서버가 전
-   요청 거부(DNS 리바인딩 방어, `remote/server.rs`). `*.` 접두 와일드카드 지원.
-2. **HTTPS 종단 리버스 프록시**(Caddy/nginx/Cloudflare Tunnel 등) + `X-Forwarded-Proto: https`
-   전달 + **WebSocket 업그레이드** 지원 — 허용 호스트라도 이 헤더가 없으면 평문 취급.
-3. DNS 를 해당 머신(고정 IP/터널)으로, TLS 인증서는 프록시가 담당(앱 서버는 127.0.0.1 평문).
+## 7. 이전 버전으로 되돌아가기
 
-- GitHub 동기화(sync)는 **도메인과 무관** — Gist + `gist` 스코프 PAT 방식(OAuth 콜백 없음).
-  할 일은 설정 Sync 섹션에 PAT 연결뿐.
-- 기록: 원격 페이지 자체는 CSP 헤더 미부착(d-48 계약 §4 후속 후보 — 비밀번호 게이트 뒤라 기록만).
+- 되돌아갈 버전은 `v0.3.0` dmg(Tauri 앱)입니다. 두 앱은 같은 데이터 폴더(`~/Library/Application Support/net.gumyo.taide`)와 Keychain 이름을 씁니다.
+- 새 버전을 처음 열기 전에 데이터 폴더를 복사해 두면 그대로 되돌릴 수 있습니다: `ditto "$HOME/Library/Application Support/net.gumyo.taide" "$HOME/Desktop/taide-backup"`.
 
 ## 8. 트러블슈팅
 
-- **"Configure Apple code signing" 에서 `base64: error decoding base64 input stream`**:
-  `MACOS_CERTIFICATE_P12` 등록값이 유효한 base64 가 아닌 경우다 — 2026-08-28 v0.1.0 1차 런이
-  이걸로 실패했다. 붙여넣기 중 base64 밖 문자(따옴표·헤더 줄)·잘림·개행 혼입이 후보다.
-  **로컬 선검증: `bash scripts/verify-signing-cert.sh <cert.p12 | base64.txt>`** — CI 와 동일한
-  임시 키체인 임포트까지 재현하고, .p12 원본을 주면 secret 용 한 줄 base64 를 클립보드에
-  만들어 준다(비밀번호는 `CERT_PASSWORD` 환경변수 또는 프롬프트). 워크플로는 디코드 전
-  공백·개행 제거 내성이 있다. 등록 절차 정본: `acknowledge/2026-08-19-phase8-signing-secrets.md`.
-- **공증 자격 3종(APPLE_ID·APPLE_APP_SPECIFIC_PASSWORD·APPLE_TEAM_ID) 선검증**:
-  `bash scripts/verify-notary-credentials.sh` — `xcrun notarytool history` 로 Apple 공증 서버에
-  실제 인증(제출 없음)해 3종을 한 번에 판정한다. 값은 프롬프트 또는 동명 환경변수로 입력,
-  실패 시 Apple 원문 오류(401 등)와 원인 후보를 출력한다.
-- **`cargo test --release` 의 output filename collision / dead_code 경고**(v0.1.0 1차 런 관측):
-  근본 = `[profile.release] panic="abort"` 와 테스트 하네스(unwind 필수)가 lib 를 한 그래프에서
-  2회 컴파일하는데, 모바일용 `crate-type`(staticlib·cdylib)의 비해시 산출물이 충돌 —
-  데스크톱에 불요한 crate-type 제거로 해소(모바일 빌드 재개 시 `[lib] crate-type` 복원 필요).
-  `BINDINGS_PATH` dead_code 는 사용처와 동일한 `#[cfg(any(debug_assertions, test))]` 게이트로 해소.
-- **"no .app bundle found" (자립성 검증 스텝)**: 루트 워크스페이스라 cargo 산출물은
-  `<repo>/target/` 이다 — `src-tauri/target/...` 을 보던 초기 경로 결함으로 v0.1.0 2차 런이
-  실패했다(2026-08-28 수정: 검증·수집 경로와 rust-cache workspaces 를 루트 기준으로 정정,
-  구식 `src-tauri/Cargo.lock` 중복 락 제거). 이 런에서 **서명·공증 포함 빌드 자체는 통과** —
-  시크릿·빌드 경로는 검증 완료 상태다.
-- **"non-system dylib linkage" (자립성 검증 스텝)**: 바이너리가 Homebrew dylib 를 동적
-  링크한 경우다 — v0.1.0 3차 런이 `libssl/libcrypto`(git2 ssh/https 의 libssh2 계열)와
-  `liblzma`(xz2)로 실패했다. 수정: git2 `vendored-openssl`·xz2 `static`(2026-08-28, 로컬
-  otool 로 외부 링크 0 확증). **새 네이티브 의존을 추가할 때는 vendored/static 여부를 반드시
-  확인**하라 — 이 게이트가 최종 방어선이다.
-  - **확인 절차**: 릴리스 빌드 후
-    `otool -L <repo>/target/release/bundle/macos/TAIDE.app/Contents/MacOS/TAIDE` 를 돌려
-    `/usr/lib/`·`/System/Library/` 밖의 링크가 0인지 본다.
-  - [x] `tauri-plugin-notification`(사용성 배치 4, 2026-09-04) — 전이 의존
-    `mac-notification-sys` 가 `build.rs` 로 ObjC 를 `cc` 정적 컴파일하고 `framework=AppKit` 만
-    링크한다. debug 빌드에 이어 **v0.2.5 Release 런 `35695586141`의 자립성 검증도 통과**해
-    릴리스 앱 번들의 비시스템 dylib 링크가 없음을 확정했다.
-- 태그 재시도: 실패한 태그 런의 재실행(rerun)은 **태그 시점의 워크플로**로 돈다 — 워크플로
-  수정을 반영하려면 태그를 새 커밋으로 다시 발행해야 한다(미발행 draft 상태라면 태그
-  삭제·재푸시 가능 — 사용자 승인 필수).
+- **서명 단계에서 `base64: error decoding base64 input stream`**: `MACOS_CERTIFICATE_P12` 등록값이 올바른 base64 가 아닙니다. 붙여 넣을 때 따옴표나 머리 줄이 섞였거나 잘렸을 수 있습니다. **`bash scripts/verify-signing-cert.sh <cert.p12 | base64.txt>`** 로 먼저 확인합니다. CI 와 같은 임시 키체인 가져오기를 해 보고, .p12 를 주면 등록용 한 줄 base64 를 클립보드에 넣어 줍니다(비밀번호는 `CERT_PASSWORD` 환경 변수나 프롬프트).
+- **공증 자격 3종 확인**: `bash scripts/verify-notary-credentials.sh` 가 `xcrun notarytool history` 로 Apple 서버에 인증만 해 봅니다. 제출은 하지 않습니다.
+- **`verify-linkage`(종료 코드 16)**: 실행 파일이 Homebrew 의 dylib 를 동적 링크했습니다. `v0.1.0` 때 `libssl`/`libcrypto`(git2)와 `liblzma`(xz2)가 걸려, git2 는 `vendored-openssl`, xz2 는 `static` 으로 바꿨습니다. **네이티브 라이브러리를 쓰는 의존을 더할 때는 vendored 나 static 기능이 있는지 먼저 확인합니다.** 직접 보려면 `otool -L <번들>/Contents/MacOS/TAIDE` 를 실행해 `/usr/lib/` 와 `/System/Library/` 밖의 줄이 없는지 봅니다.
+- **실패한 태그 런 다시 돌리기**: 재실행은 태그 시점의 workflow 로 돕니다. workflow 를 고친 뒤에는 태그를 새 커밋으로 다시 만들어야 합니다. 공개하지 않은 draft 라면 태그를 지우고 다시 푸시할 수 있지만 사용자 승인이 필요합니다.
+- workflow 문법은 `actionlint .github/workflows/release.yml` 로 확인할 수 있습니다(따로 설치).
 
 ## 9. 릴리스 이력
+
+`v0.3.0` 까지는 Tauri 앱의 dmg 릴리스입니다. 비고에 나오는 job 이름과 절 번호는 그때의 것입니다.
 
 | 태그 | 일자 | 비고 |
 |------|------|------|

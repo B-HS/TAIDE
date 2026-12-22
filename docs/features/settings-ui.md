@@ -1,5 +1,11 @@
 # 기능 — 설정 화면 · 알림(앱 toast · OS 알림)
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-settings`, `native/taide-native-ui/src/settings-view.rs`, `native/taide-native-ui/src/settings-sections-view.rs`, `native/taide-native-ui/src/settings-controls.rs`, `native/taide-native-app/src/domains/settings.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 settings 영역에 있습니다.
+
 > Phase 7.5. 사용자 지적 11·12·13번. 설정 데이터 모델은 `settings` 도메인,
 > 테마 편집기는 `theme-system.md` §7.3.
 

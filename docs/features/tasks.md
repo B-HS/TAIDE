@@ -1,12 +1,11 @@
-# 기능 — 태스크 러너 · Run Selected Text (Wave E)
+# 기능 — 태스크 러너 · Run Selected Text
 
-> 계약: `docs/acknowledge/2026-08-15-wave-e-terminal-tasks-contract.md`.
-> IPC 정본: `docs/ipc-contract.md` §3 "task". 실행 전달 경로는 `terminal.md` §9 재사용.
+> 최종 갱신일: 2026-12-22. 계약: `docs/acknowledge/2026-08-15-wave-e-terminal-tasks-contract.md`.
+> 구현: 감지 `crates/taide-task/src/service.rs`, 선택 창 `native/taide-native-app/src/domains/commands.rs`, 실행 `native/taide-native-app/src/domains/terminal_agent.rs`.
 
-## 1. 태스크 감지 (Rust, `domain/task/service.rs`)
+## 1. 태스크 감지
 
-`detect_tasks(projectId)` query 가 프로젝트 루트를 훑어 `Task[]`(`{ label, command, source, cwd }`)
-를 반환한다. 부수효과 없음 — 실행은 하지 않는다.
+프로젝트 루트를 훑어 태스크 목록(`label`, `command`, `source`, `cwd`)을 돌려준다. 실행은 하지 않는다.
 
 - **npm 계열** (`source: 'npm'`): `package.json` 의 `scripts` 키를 `serde_json` 으로 파싱.
   패키지 매니저는 락파일로 판별한다 — `bun.lockb`/`bun.lock` → bun, `pnpm-lock.yaml` → pnpm,
@@ -26,42 +25,30 @@
 
 ## 2. 실행 — 팔레트 "Run Task"
 
-- `command-registry` 의 `task.runTask` 커맨드(카테고리: TERMINAL) → `task-runner-bridge` 로
-  `TaskRunnerDialog` 를 연다. `activeProjectId` 가 없으면 커맨드 비활성.
-- 다이얼로그가 열릴 때만 `detect_tasks` 쿼리를 활성화(`enabled: open && !!activeProjectId`) —
-  팔레트를 열지 않는 한 매 프로젝트 활성화마다 파일시스템을 훑지 않는다.
-- 목록은 `fuzzyFilter` 로 라벨 기준 필터링, 소스별 라벨(`task.sourceNpm`/`Make`/`Cargo`) 배지 표시.
-- 태스크 선택 시 `editor-pane-command-bridge` 로 `{ type: 'run-in-terminal', text: task.command,
-  cwd: task.cwd }` 를 보낸다 — 아래 §3 의 공통 전달 경로.
-- 전용 태스크 패널·problem matcher(출력→Problems 연동)는 이번 범위 밖(경량 quick-pick, 계약 §4).
+- 명령 `task.runTask` 가 태스크 선택 창을 연다. 활성 프로젝트가 없으면 실행할 수 없다.
+- 태스크는 이 창을 열 때만 감지한다. 프로젝트를 바꿀 때마다 파일시스템을 훑지 않기 위해서다.
+- 라벨로 걸러 찾고, 출처(npm / Make / Cargo)를 함께 보여 준다.
+- 고르면 §3 의 경로로 터미널에서 실행한다.
+- 전용 태스크 패널과 problem matcher 는 두지 않는다(계약 §4).
 
-## 3. 실행 전달 — `run-in-terminal` (widgets/editor-area, 공통 경로)
+## 3. 실행 전달
 
-Run Task 와 Run Selected Text 가 공유하는 단일 전달 로직(`editor-area.tsx::runInTerminal`):
+Run Task 와 Run Selected Text 가 같은 경로를 쓴다.
 
-1. 포커스된 pane 에 터미널 탭이 있으면 그 탭을 활성화하고 재사용한다. **활성 탭이 터미널이면 그것을 우선**
-   하고(d-67 #16), 아니면 탭 스트립의 첫 터미널을 쓴다(`widgets/editor-area/terminal-tab-targets.ts` 의
-   `resolveRunTargetTerminalTab`). 그전에는 위치만 보는 `find` 라 pane 에 터미널이 둘 이상이면 **보고 있던
-   터미널이 아니라 맨 왼쪽 터미널**에 명령이 들어갔다 — 그쪽에 전경 프로세스(`npm run dev`·REPL·pager)가
-   있으면 텍스트가 그 stdin 으로 조용히 삼켜지고 화면은 사용자가 고른 터미널에서 떠난다.
+1. 포커스된 pane 에 터미널 탭이 있으면 그 탭을 활성화하고 재사용한다. **활성 탭이 터미널이면 그것을 먼저** 쓰고(d-67 #16),
+   아니면 탭 줄의 첫 터미널을 쓴다. 위치만 보면 보고 있던 터미널이 아니라 맨 왼쪽 터미널의 전경 프로세스에 텍스트가 들어갈 수 있다.
 2. 없으면 새 터미널 탭을 연다(`cwd` 전달).
-3. 텍스트에 개행을 붙여 `terminal-write-bridge`(`shared/lib/bridge/terminal-write-bridge.ts`) 로 쓴다.
-   `pty_write` 를 직접 부르지 않는 이유: 방금 연 탭은 `TerminalSession` 이 비동기로 크기 측정 후
-   spawn 하므로, pty 준비 전에 온 쓰기 요청을 탭별 큐에 쌓아 두었다가 세션이
-   `registerTerminalWriteHandler` 로 핸들러를 등록하는 순간 순서대로 흘려보낸다(레이스 방지).
+3. 텍스트에 개행을 붙여 쓴다. 방금 연 탭은 셸이 준비될 때까지 입력을 모아 두었다가 순서대로 보낸다.
 
-## 4. Run Selected Text in Terminal (프론트 전용, `editor-area.tsx`)
+## 4. Run Selected Text in Terminal
 
-- 커맨드: `terminal.runSelectedText` — 팔레트 + 에디터 컨텍스트 메뉴 진입.
-- 포커스된 파일 에디터의 선택 텍스트를 가져오되, **선택이 없으면 현재 줄**(VS Code 동일 정책,
-  `resolveSelectedTextOrCurrentLine`)로 폴백한다. 포커스된 에디터가 없으면 no-op.
-- 얻은 텍스트를 §3 의 공통 `runInTerminal(text, cwd: null)` 로 전달한다(cwd 는 지정하지 않음 —
-  기존 활성 터미널 재사용이 기본이라 새 탭을 여는 경우에만 프로젝트 기본 cwd 로 열림).
+- 명령 `terminal.runSelectedText`. 팔레트와 편집기 컨텍스트 메뉴에서 실행한다.
+- 선택한 텍스트를 보내고, **선택이 없으면 현재 줄**을 보낸다(VS Code 와 같음). 포커스된 편집기가 없으면 아무 일도 하지 않는다.
 
-## 5. 범위 밖 (계약 §4)
+## 5. 하지 않는 것 (계약 §4)
 
 | 항목 | 처리 |
 |------|------|
-| Cargo.toml `[[bin]]`/workspace members/alias 정밀 파싱 | backlog — `toml` 크레이트 미도입 |
-| problem matcher(태스크 출력 → Problems 패널) | P1 보류 |
-| 전용 태스크 패널(팔레트 아닌 상시 UI) | 보류 — quick-pick 로 충분 판단 |
+| Cargo.toml `[[bin]]`/workspace members/alias 정밀 파싱 | backlog |
+| problem matcher(태스크 출력 → Problems 패널) | 보류 |
+| 전용 태스크 패널 | 보류 — 선택 창으로 충분 |

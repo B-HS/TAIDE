@@ -1,5 +1,11 @@
 # 기능 — 탭 · 스플릿 뷰
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-layout`, `native/taide-native-ui/src/shell.rs`, `native/taide-native-ui/src/tab-drag.rs`, `native/taide-native-ui/src/close-dialog.rs`, `native/taide-native-ui/src/tab-close-batch.rs`, `native/taide-native-app/src/tabs.rs`, `native/taide-native-app/src/domains/shell.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 shell 영역에 있습니다.
+
 > FR-B. 탭 바, DND 재정렬, content 드래그 스플릿, 복원. 데이터 구조는 `docs/data-model.md` §3(PaneNode 트리).
 > VSCode 참조 동작 근거: `docs/research/vscode-behaviors.md` §10.
 
@@ -83,7 +89,7 @@
   `Terminal { sessionId: '' }` 는 서로 전부 같은 kind 라, 그대로 두면 두 번째 "새 터미널" 이 첫 탭을 다시 활성화할 뿐이고
   spawn 에 실패해 id 가 영원히 빈 탭이 있으면 그 pane 에서 새 터미널이 아예 열리지 않았다. 이제 `is_dedupable` 가드가
   **빈 세션 id 인 터미널만** dedupe 대상에서 뺀다(세션 id 가 채워진 터미널과 다른 모든 kind 는 종전대로).
-  `layout_open_tab_in_split` 은 원래부터 dedupe 를 하지 않는다(`ipc-contract.md`).
+  `layout_open_tab_in_split` 은 원래부터 dedupe 를 하지 않는다(`docs/history/2026-12-22-ipc-contract-tauri.md`).
 - **보조 창 탭 회수도 같은 dedupe 를 탄다**(d-67): 보조 창을 닫아 탭이 main 으로 복귀할 때
   (`return_auxiliary_window_tabs`), 대상 leaf 에 `kind` 가 같고 `is_dedupable` 인 탭이 이미 있으면 **합친다** —
   생존 탭이 `dirty |= 회수 탭의 dirty` 로 미저장 상태만 승계하고 새 탭은 만들지 않는다. 그전에는 무조건 push 해
@@ -258,7 +264,7 @@ dnd-kit 사용(구현 세부: `docs/research/react-frontend-stack.md`). 드래�
 - `file_rename` 성공 직후 `layout_apply_path_change(projectId, {kind:'renamed', from, to})` 가
   **열린 File 탭의 경로·제목**을 새 경로로 치환한다. 폴더 개명이면 그 아래 **모든 창·페인**의 탭이
   대상이고, 닫은 탭 스택(재열기)도 같이 옮긴다. 경로 비교는 성분 단위라 `src` 개명이 `src-old` 를
-  건드리지 않는다. Diff·ClaudeDiff 탭은 비교 뷰라 제외한다(`ipc-contract.md` d-50 S8 절).
+  건드리지 않는다. Diff·ClaudeDiff 탭은 비교 뷰라 제외한다(`docs/history/2026-12-22-ipc-contract-tauri.md` d-50 S8 절).
 - 프론트는 같은 왕복에서 그 경로가 들고 있던 상태를 전부 새 경로로 옮긴다 —
   monaco 모델(버퍼·뷰 상태·부착 중인 에디터), 핫엑시트 미러, `FILE.CONTENT` 캐시,
   "reopen with" 오버라이드. **미저장 편집은 미러 경유로 살아남는다**: `EditorPane` 은 경로가 바뀌면

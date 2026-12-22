@@ -1,5 +1,11 @@
 # 기능 — LSP
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-lsp`, `crates/taide-runtime/src/lsp_install_actions.rs`, `crates/taide-runtime/src/native_lsp_actions.rs`, `native/taide-native-app/src/lsp.rs`, `native/taide-native-app/src/lsp_workspace.rs`, `native/taide-native-app/src/editor-typescript.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 editor·settings 영역에 있습니다.
+
 > FR-E. 서버 수명주기(Rust)·에디터 연결(view)·언어별 설정. 결정 근거: ADR-0007,
 > `docs/research/lsp-servers.md`(서버별 capabilities·함정 표가 구현 체크리스트),
 > `docs/research/monaco.md` §10(transport 구현 예시).

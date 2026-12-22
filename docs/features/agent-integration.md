@@ -1,5 +1,11 @@
 # 기능 — AI 에이전트 연동 (Claude Code 중심)
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-agent`, `crates/taide-ide`, `crates/taide-cli`, `crates/taide-runtime/src/agent_host.rs`, `crates/taide-runtime/src/agent_hook_server.rs`, `native/taide-native-app/src/agent-cli.rs`, `native/taide-native-app/src/agent-hooks.rs`, `native/taide-native-app/src/ide-server.rs`, `native/taide-native-app/src/ide-sync.rs`, `native/taide-native-app/src/domains/terminal_agent.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 terminal-agent 영역에 있습니다.
+
 > FR-H. 에이전트 감지·외부 에디터(ctrl+g) 왕복·IDE MCP 서버.
 > 확정 근거: `docs/research/claude-code-integration.md` — 공식/커뮤니티 출처 구분이 표기되어 있으며
 > **[커뮤니티 출처] 항목은 구현 시 실측 검증 후 채택**한다(문서 함정 13).
@@ -350,7 +356,7 @@ HTTP 로)은 이 표의 **필드 하나**다.
 
 설치는 전부 `agentHooksEnabled` opt-in 토글 + 동의 UI 를 전제로 하고, Claude 만 프로젝트 파일에,
 나머지는 사용자 레벨 파일에만 쓴다(§7.5 "설치 스코프는 에이전트 정체성으로 결정" — 팀 설정 오염
-금지, 함정 15). 사용자 레벨은 원격 세션에서 거부된다(`ipc-contract.md` 스코프 조건부 거부).
+금지, 함정 15). 사용자 레벨은 원격 세션에서 거부된다(`docs/history/2026-12-22-ipc-contract-tauri.md` 스코프 조건부 거부).
 
 ### 4.1 Claude — 인밴드 command hook (d-54)
 
@@ -622,7 +628,7 @@ statusline 바이너리: fire-and-forget POST 후 즉시 종료(300ms 디바운�
   `ideIntegrationEnabled` 토글-off(`ide::commands::apply_ide_integration_toggle` — `lib.rs` 가
   `SettingsToggleObservers` 로 등록하는 관찰자) 공용 정리
   경로(과거엔 `ide_stop` 커맨드도 이 함수를 불렀으나, X-A 배치(2026-08-19)에서 두 경로만 남고
-  중복 커맨드로 제거됐다 — `docs/ipc-contract.md` §"ide" 절). pending
+  중복 커맨드로 제거됐다 — `docs/history/2026-12-22-ipc-contract-tauri.md` §"ide" 절). pending
   요청을 전부 해소하고 lockfile 을 지운 뒤 accept 루프와 커넥션 태스크를 즉시 종료(abort)한다.
   `openDiff`/`saveDocument` 는 무기한 블로킹 커맨드이므로, 이 경로에서 pending 요청이 반드시
   해소되어야 좀비 대기가 남지 않는다.
@@ -718,7 +724,7 @@ statusline 바이너리: fire-and-forget POST 후 즉시 종료(300ms 디바운�
   hooks 서버도 필요 없다. 이 전제는 `AgentHooksStatus.requiresTaideCli`
   (`service::requires_taide_cli`)로 훅 상태 IPC 에 실려 나간다 — 설정 UI 가 표를 복제하지 않고 서버
   값을 읽게 해서, `delivery` 를 되돌릴 때 UI 가 따라오게 하기 위함이다(렌즈 검토 B-1,
-  `ipc-contract.md` agent 절).
+  `docs/history/2026-12-22-ipc-contract-tauri.md` agent 절).
 - **uninstall 은 taide 항목이 없으면 파일을 새로 만들지 않는다** (`commands.rs::agent_hooks_uninstall`):
   프로젝트·사용자 레벨 양쪽 모두 기록된 taide 마커가 있을 때만 쓰기를 수행한다. 존재하지 않는
   파일(설치한 적 없는 상태)에 uninstall 을 호출해도 빈 JSON 파일이 새로 생기지 않는다. 소유 파일도

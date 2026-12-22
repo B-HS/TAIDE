@@ -115,7 +115,7 @@ let notice = presentation::message(&application.locale, "app.openProjectFirst", 
 
 (`native/taide-native-app/src/application-commands-tests.rs`; 함수 정의 `native/taide-native-ui/src/presentation.rs` 538줄 `pub fn message(locale: &ResolvedLocale, key: &str, arguments: &[(&str, &str)]) -> String`)
 
-- 카탈로그는 Tauri 앱과 공유하는 crate의 `crates/taide-locale/resources/locales/{en,ko,ja}.json`(평면 JSON, 키 정렬)이고, 원본 TS가 쓰는 키와 같은 키 체계입니다(예: `app.openProjectFirst`가 `src/widgets/app-shell/app-shell.tsx`, `src/app/providers/agent-external-open-provider.tsx`에서도 쓰임). 그래서 원본에 있는 키를 먼저 찾아(`rg -n "<키>" /Users/hyunseokbyun/development/TAIDE/src`) 재사용하고, 새 키가 꼭 필요하면 세 언어 파일에 같은 키를 정렬 위치에 함께 추가합니다. 공유 crate이므로 기존 키의 값을 바꾸면 Tauri 앱 화면도 함께 바뀐다는 점을 확인하고 QA에 적습니다.
+- 카탈로그는 Tauri 앱과 공유하는 crate의 `crates/taide-locale/resources/locales/{en,ko,ja}.json`(평면 JSON, 키 정렬)이고, 원본 TS가 쓰는 키와 같은 키 체계입니다(예: `app.openProjectFirst`가 `src/widgets/app-shell/app-shell.tsx`, `src/app/providers/agent-external-open-provider.tsx`에서도 쓰임). 그래서 원본에 있는 키를 먼저 찾아(`git grep -n "<키>" origin/old-taide -- src`, 1.10절) 재사용하고, 새 키가 꼭 필요하면 세 언어 파일에 같은 키를 정렬 위치에 함께 추가합니다. 공유 crate이므로 기존 키의 값을 바꾸면 Tauri 앱 화면도 함께 바뀐다는 점을 확인하고 QA에 적습니다. 갱신(2026-12-22): Tauri 앱을 지우므로 이 확인은 더 필요하지 않습니다.
 - 키 접두사와 소유 영역(seams 1.4절): `project.*`·`projectGroup.*`·`welcome.*`·`zen.*`·`window.*`·`systemUsage.*` → shell, `palette.*`·`keybindings.*`·`task*` → commands, `editor.*` → editor, `explorer.*`·`search.*`·`problems.*`·`outline.*` → explorer_search, `git.*` → git, `terminal.*`·`agent.*`·`ide.*` → terminal_agent, `settings.*`·`theme.*`·`snippet*` → settings, `preview.*` → preview. 목록에 없는 접두사를 처음 쓰는 lane은 seams 문서 1.4절에 한 줄 추가합니다.
 - 예외: 찾기 위젯의 정규식 엔진 오류 문장은 영어 원문을 그대로 표시합니다(결정 2026-10-09, `docs/acknowledge/2026-10-09-native-find-regex-decisions.md` 6번).
 
@@ -196,7 +196,8 @@ mod notifications_tests;
 
 ### 1.10 동작 기준은 원본 TS
 
-- 기준은 원본 TS 화면·상태·상호작용입니다: TS `src/`, Tauri `src-tauri/`, 공유 코어 `crates/`, 원본이 쓰던 Monaco·xterm·Shiki 소스(`node_modules/`, worktree에는 없으므로 메인 저장소의 것을 읽기 전용으로 읽음).
+- 기준은 원본 TS 화면·상태·상호작용입니다: TS `src/`, Tauri `src-tauri/`, 공유 코어 `crates/`, 원본이 쓰던 Monaco·xterm·Shiki 소스(`node_modules/`).
+- 갱신(2026-12-22): `src/`·`src-tauri/`·`e2e/`는 이 저장소에서 지웁니다. 원본은 원격 브랜치 `old-taide`(`326d5a35` = `v0.3.0`)에 있으므로 `git show origin/old-taide:<경로>`와 `git grep -n "<문자열>" origin/old-taide -- <폴더>`로 읽습니다. 10~16 문서의 약어 표가 가리키는 `src/`·`src-tauri/` 경로도 같습니다. `node_modules/`는 추적하지 않아 그 브랜치에도 없습니다. 메인 저장소에 남아 있으면 읽기 전용으로 읽고, 없으면 `old-taide`의 `package.json`·`bun.lock`으로 설치해야 하므로 메인에 요청합니다(작업자는 네트워크를 쓰지 않음).
 - 새 기능·새 디자인을 추가하지 않습니다(`docs/HANDOFF.md` 5절 1번, `docs/acknowledge/2026-10-09-native-full-resume.md`). 원본에 없는 동작이 필요하면 사용자 결정으로 올립니다.
 - 원본 근거는 QA 문서에 `경로 줄-줄` 형태로 적습니다(예: `src/app/providers/native-notification-provider.tsx` 57-204).
 - 기준 자료(oracle)를 구현 출력에 맞춰 만들지 않습니다. 원본 라이브러리를 직접 실행한 결과를 씁니다(예: `docs/utils/2026-10-10-monaco-*-oracle.js`, `bun <절대경로>` 한 줄 실행).
@@ -212,7 +213,7 @@ mod notifications_tests;
 | 보호 대상 | 금지 | 테스트에서 대신 쓰는 것(실제 심볼) |
 | --- | --- | --- |
 | GUI 실행 | 작업자는 앱 창을 띄우지 않음 | headless 실제 App: `eframe::CreationContext::_new_kittest(context)`로 `NativeApplication::new(..)`를 만들고 `eframe::App::logic` + `context.run_ui(..)`로 프레임을 돌림(`application-project-rail-tests.rs`의 `launch`·`step`). 화면 위치는 AccessKit 노드로 찾음(`node_rect`, `context.enable_accesskit()`) |
-| 사용자 실제 데이터 | 실제 앱 데이터 경로·실제 프로젝트 파일에 쓰지 않음 | `isolated_state(<임시 디렉터리>/data)`(`AppState::new(AppPaths::new(data))`, IDE 서버·agent hooks 끔), 임시 디렉터리 `std::env::temp_dir().join(format!("taide-native-<이름>-{}", ProjectId::new()))`. 앱 실행은 `--data-dir` 필수, Keychain 서비스명은 격리용 `net.gumyo.taide.native-isolated`(`docs/architecture.md` 9.3절) |
+| 사용자 실제 데이터 | 실제 앱 데이터 경로·실제 프로젝트 파일에 쓰지 않음 | `isolated_state(<임시 디렉터리>/data)`(`AppState::new(AppPaths::new(data))`, IDE 서버·agent hooks 끔), 임시 디렉터리 `std::env::temp_dir().join(format!("taide-native-<이름>-{}", ProjectId::new()))`. 앱 실행은 `--data-dir` 필수, Keychain 서비스명은 격리용 `net.gumyo.taide.native-isolated`(`docs/architecture.md` 5.2절) |
 | OS 설정·OS 알림·시스템 설정 앱·Finder | osascript·알림 전송·`open` 호출 없음 | `Overrides { platform: Some(Arc<FakePlatform>) }`(`application.rs` `Overrides`), `domains::shell::notifications_tests::FakePlatform`(`src/application-notifications-tests.rs` 26줄)이 `send_notification`을 기록하고 `open_path`·`reveal_item_in_dir`·`open_url`은 `AppError::Forbidden`, 진입은 `launch_with_platform` |
 | 클립보드 | arboard 실제 클립보드 읽기·쓰기 없음 | `HostBridge::connect_with_clipboard`·`connect_with_clipboard_ports`(`host.rs`)에 가짜 `ClipboardWriter`(`Arc<dyn Fn(&str) -> AppResult<()> + Send + Sync>`)·`ClipboardReader`를 넣음. UI 검사는 실행 대신 `ShellIntent::CopyText(..)` 생성만 단언(`docs/quality-assurance/2026-11-02-native-lane-git-g2-changes.md` 81줄) |
 | Keychain | AI 토큰·GitHub PAT·원격 비밀번호를 실제 키체인에 쓰지 않음 | `Overrides.secret_store`에 `taide_infra::secret::test_support::InMemorySecretStore`(`crates/taide-infra/src/secret.rs` 153줄, `cfg(test)` 또는 feature `test-support`) |
@@ -223,7 +224,7 @@ mod notifications_tests;
 | 실행 중인 사용자 TAIDE 앱 | `taide <인자>` CLI 실행 금지(인자를 파일 경로로 바꿔 실행 중 앱에 열기 요청을 보냄) | CLI 동작은 `crates/taide-cli/src/main.rs`를 읽어 파악(`docs/feedback/2026-09-16-taide-cli-probe-opens-file-in-app.md`). native 단일 인스턴스 중계는 격리 data dir과 직접 argv·소켓으로만 검사 |
 | 시크릿 파일 | `.env`, `.env.*`, 키 파일, lockfile 토큰 읽기·출력 금지 | 없음. 2026-09-29 IDE lockfile 1개 예외는 그 검사 한정이었음(`docs/acknowledge/2026-09-29-m7-isolated-ide-lockfile-exception.md`) |
 | 실기용 번들 | 지우지 않음 | `experiments/native-shell-spike/target/TAIDE M8 Egui Spike.app`, `TAIDE M8 Iced Spike.app`. `cargo clean --profile dev`는 `debug`만 지워 번들이 남음 |
-| 저장소 밖 | 작업자는 저장소 밖을 탐색하지 않음 | 예외: cargo registry의 crate 소스 읽기, 메인 저장소 `node_modules` 읽기 |
+| 저장소 밖 | 작업자는 저장소 밖을 탐색하지 않음 | 예외: cargo registry의 crate 소스 읽기, 메인 저장소 `node_modules` 읽기(남아 있을 때, 1.10절) |
 
 병합 게이트 스크립트는 34fb88d7부터 앱 휴지통 검사 3개를 `--skip`합니다(사고 기록 `docs/feedback/2026-11-04-merge-gate-trash-tests.md`). 필터 없는 앱 테스트는 이 스크립트로만 실행합니다.
 
@@ -243,7 +244,7 @@ cargo check --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE/native
 ```
 
 3. 그래서 지켜야 할 구조 규칙:
-    - 정규식·구문 엔진 의존은 `native/taide-native-syntax`(앱만 의존)에만 둡니다. `taide-native-editor`나 `taide-native-ui`에 정규식 crate를 넣으면 remote-web의 의존 그래프와 lockfile이 바뀝니다(`docs/architecture.md` 9.1절, 결정 2026-10-06 기각 표).
+    - 정규식·구문 엔진 의존은 `native/taide-native-syntax`(앱만 의존)에만 둡니다. `taide-native-editor`나 `taide-native-ui`에 정규식 crate를 넣으면 remote-web의 의존 그래프와 lockfile이 바뀝니다(`docs/architecture.md` 5.1절, 결정 2026-10-06 기각 표).
     - UI crate의 새 모듈은 `native-host` feature 없이도 `taide-model`·`egui`만으로 컴파일돼야 합니다(`docs/research/2026-10-28-lane-settings-spec.md` 0절 5번).
     - `taide_native_ui::commands::ShellMutation`의 정의와 경로, remote-web이 import하는 UI 모듈 경로를 바꾸지 않습니다. 옮겨야 하면 옛 경로에 `pub use`를 남깁니다(seams 1.3절). remote-web은 `ShellIntent`·`ShellSurfaces`를 쓰지 않습니다(`rg -n "ShellIntent|ShellSurfaces" native/taide-remote-web/src` 결과 없음).
     - 구조체 literal 소비처를 깨는 필드 추가 대신 새 진입 함수를 둡니다(선례: `EditorAppearance`에 필드를 넣지 않고 `show_presented`·`show_tokenized`·`show_request` 추가, 결정 2026-10-06).
@@ -258,7 +259,7 @@ cargo check --quiet --manifest-path /Users/hyunseokbyun/development/TAIDE/native
 4. 이미 lock에 있는 crate를 앱의 직접 의존으로 올리는 것은 사용자 결정으로 처리한 선례가 있습니다(`winit =0.30.13`, 단계 E 결정 2026-10-27).
 5. 새 path 의존성으로 lockfile을 갱신해야 할 때만 `--locked`를 빼고 `--offline`으로 한 번 실행합니다(`docs/HANDOFF.md` 7절).
 6. 의존성을 늘리기 전에 표준 라이브러리·기존 의존으로 되는지 확인합니다. 원본 자료(CSS/HTML data 등)는 bun 스크립트로 Rust 소스를 생성해 넣고 MIT 출처를 붙이는 방식이 기본입니다(`docs/research/2026-10-28-lane-editor-preview-spec.md` 3절).
-7. 새 자산·문법을 넣으면 `THIRD_PARTY_LICENSES.md`를 갱신합니다. 생성·추출한 JSON 자산은 `.prettierignore`에 넣습니다(루트 `prettier --check .`가 `native/`를 포함함, memory 2026-10-07 6절).
+7. 새 자산·문법을 넣으면 `THIRD_PARTY_LICENSES.md`를 갱신합니다. 생성·추출한 JSON 자산은 `.prettierignore`에 넣습니다(루트 `prettier --check .`가 `native/`를 포함함, memory 2026-10-07 6절). 갱신(2026-12-22): CI의 `frontend` job과 함께 `prettier --check .`를 돌리는 곳이 없어졌으므로 `.prettierignore` 추가는 더 필요하지 않습니다(QA `docs/quality-assurance/2026-12-22-native-lane-remove-tauri-build-package-ci.md`).
 8. vendored eframe 수정은 허용(shell 사양 결정 6 A, 선례 `render_immediate_viewport` drain 수정), epaint vendor 패치는 허용하지 않음(editor-preview 사양 결정 1 A).
 
 지금까지 승인된 의존성 목록은 06 문서 3절에 있습니다.

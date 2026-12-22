@@ -1,9 +1,15 @@
 # 기능 — VSCode 테마 임포트 (7.10-W5)
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-vsix`, `crates/taide-runtime/src/vsix_actions.rs`, `crates/taide-theme/src/convert`, `native/taide-native-ui/src/settings-sections-view.rs`, `native/taide-native-app/src/domains/settings.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 settings 영역에 있습니다.
+
 > 결정 근거: `docs/acknowledge/2026-08-11-qa5-batch-decisions.md` — "extension: 테마/문법/스니펫
 > 임포트로 명명. 이번 단계는 VSIX 로컬 임포트 + 테마 추출". **extension host 실행(코드 실행형)은
 > 미지원 공식 선언**, MS Marketplace 연동은 약관상 금지(로컬 `.vsix` 파일만 받는다).
-> IPC 계약 정본은 `ipc-contract.md` "vsix" 절.
+> IPC 계약 정본은 `docs/history/2026-12-22-ipc-contract-tauri.md` "vsix" 절.
 
 ## 1. 범위 (이 웨이브)
 
@@ -134,7 +140,7 @@ JSON 은 통상 수십~수백 KB 라 여유 있게 잡았다). zip 메타데이�
 `vsixPath` 는 `resolve_within_open_project` 를 거치지 않는다. 프론트 `dialog` 로 사용자가
 명시적으로 고른 파일이고, Rust 는 그 경로를 **읽기만** 한다(쓰기·삭제 없음). `project_open(path)`
 가 이미 같은 성격의 예외다 — 프로젝트 루트를 정하는 진입점 자체이므로 검증할 기존 "루트"가
-없다. 상세는 `ipc-contract.md` "vsix" 절 참고.
+없다. 상세는 `docs/history/2026-12-22-ipc-contract-tauri.md` "vsix" 절 참고.
 
 ## 9. 완료한 것과 다음 단계
 

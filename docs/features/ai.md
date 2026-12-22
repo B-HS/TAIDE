@@ -1,17 +1,23 @@
 # 기능 — AI (자동완성 · Inline Edit · 커밋 메시지 생성)
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-ai`, `crates/taide-runtime/src/ai_actions.rs`, `native/taide-native-app/src/editor-ai-completion.rs`, `native/taide-native-app/src/editor-ai-edit.rs`, `native/taide-native-app/src/git-commit.rs`, `native/taide-native-ui/src/editor-ai-edit.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 editor·git·settings 영역에 있습니다.
+
 > 계약: `docs/acknowledge/2026-08-16-wave-g-ai-contract.md`(Inline Edit·커밋 메시지·공통 기반 리네임).
-> IPC 정본: `docs/ipc-contract.md` §3 "ai"/"git"(`git_diff_staged_text`). 설정 필드는 `docs/data-model.md`.
+> IPC 정본: `docs/history/2026-12-22-ipc-contract-tauri.md` §3 "ai"/"git"(`git_diff_staged_text`). 설정 필드는 `docs/data-model.md`.
 > 세 기능(자동완성·Inline Edit·커밋 메시지)은 provider·토큰·기본 provider/model 설정을 공유한다
 > (아래 §1). 자동완성 자체는 Wave G 이전부터 존재했으나 이번 문서에서 처음 정리한다.
 
 ## 1. Provider · 토큰 · 기본 provider/model (공통 기반)
 
-- 지원 provider 3종(`AiProviderId`): `ollamaCloud`(Ollama Cloud API 키) · `codex`(비공식,
+- 지원 provider 5종(`AiProviderId`): `anthropic`·`gemini`(API 키, native 에서 추가) · `ollamaCloud`(Ollama Cloud API 키) · `codex`(비공식,
   ChatGPT/Codex 자격증명 — 설정 UI 에 경고 문구) · `omlx`(로컬 OpenAI 호환 서버, base URL 설정 가능).
-- 토큰은 OS 시크릿 스토어(`SecretStore`, `SecretAccount::Ai{OllamaCloud,Codex,Omlx}`)에 저장한다.
+- 토큰은 OS 시크릿 스토어(`SecretStore`, `SecretAccount` 의 provider 별 계정)에 저장한다.
   설정 화면(AI 섹션)에서 provider 별로 저장/삭제(`ai_set_token`/`ai_clear_token`), 저장 여부는
-  `ai_token_status` → `AiTokenStatus{ ollamaCloud, codex, omlx }` 로 조회한다.
+  `ai_token_status` → `AiTokenStatus`(provider 별 저장 여부) 로 조회한다.
 - **기본 provider/model**은 `Settings.aiProvider`/`Settings.aiModel`(문자열, 미설정 시 `null`) 이
   단일 출처다. 설정 화면의 provider 선택 → `ai_list_models(provider)` 로 모델 목록 조회 →
   모델 선택까지 하나의 흐름으로 이 두 필드에 반영된다. 세 기능(자동완성·Inline Edit·커밋 메시지) 모두
@@ -237,7 +243,7 @@
 - 신규 커맨드 3종(`ai_inline_edit`·`ai_commit_message`·`git_diff_staged_text`)과 리네임된
   `ai_request_cancel` 은 전부 원격 dispatch 허용 목록(`src-tauri/src/remote_gateway.rs`)에 등록돼
   있다 — 다만 `ai_set_token`/`ai_clear_token` 은 **d-38(2026-08-25)** 에서
-  `RemoteDenialPolicy::CredentialStoreTampering` 거부로 전환됐다(근거는 `ipc-contract.md`
+  `RemoteDenialPolicy::CredentialStoreTampering` 거부로 전환됐다(근거는 `docs/history/2026-12-22-ipc-contract-tauri.md`
   §"원격 dispatch 정책" 참조). 원격 세션에서도 Inline Edit·커밋 메시지·자동완성은 그대로 쓸 수 있고,
   토큰 저장/삭제만 막힌다.
 
