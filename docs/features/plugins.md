@@ -1,5 +1,11 @@
 # 기능 — 플러그인 (선언적 매니페스트)
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-plugin`, `crates/taide-vsix`, `crates/taide-infra/src/archive.rs`, `native/taide-native-syntax/src/plugin-grammars.rs`, `native/taide-native-app/src/domains/settings.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 settings 영역에 있습니다.
+
 > FR-E3·FR-J1. 결정 근거: ADR-0010(선언적, 코드 실행 없음). 1차 유스케이스 = LSP 언어 추가.
 
 ## 1. 구조
@@ -83,7 +89,7 @@
   문서화한다.
 - 프론트는 grammar 파일 본문을 매니페스트 스캔 결과에 인라인으로 받지 않는다. 온디맨드 IPC
   query `plugin_read_grammar(pluginId, languageId)` 로 필요한 시점(highlighter 생성)에만
-  가져온다(`docs/ipc-contract.md` "plugin" 절).
+  가져온다(`docs/history/2026-12-22-ipc-contract-tauri.md` "plugin" 절).
 
 ## 5. capability(코어 확장)와의 구분
 

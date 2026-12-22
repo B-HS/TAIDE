@@ -1,5 +1,11 @@
 # 기능 — 코드 에디터 (codeview)
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `native/taide-native-editor/src`, `native/taide-native-syntax/src`, `native/taide-native-ui/src/editor_surface.rs`, `native/taide-native-app/src/domains/editor.rs`, `native/taide-native-app/src/editor-syntax.rs`, `native/taide-native-app/src/persistence.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 editor 영역에 있습니다.
+
 > FR-D. Monaco 기반 에디터, git gutter, 인라인 blame, 키바인딩, 모델/상태 관리.
 > API 확정 근거: `docs/research/monaco.md` (0.56 기준 — 경로·API 가 구버전 자료와 다름. 반드시 이 문서 기준).
 > LSP 연결은 `lsp.md`, diff 뷰는 `git.md` §4.
@@ -45,7 +51,7 @@
   읽지 않고 refused 상태를 반환**하며, 바이너리 판정(`is_binary`)도 크기와 무관하게 즉시
   refused 다(`domain/file/service.rs`). **UTF-8 이 아닌 바이트가 섞인 파일**(EUC-KR 등)은 손실
   디코딩(U+FFFD)이 감지되어 크기와 무관하게 열람 전용 + `encodingLossy` 표식으로 열린다 — 되쓰면
-  원본이 파손되므로 저장 경로가 막힌다(d-50 S2, `ipc-contract.md` file 절). **디스크에 쓰는 경로 3곳이
+  원본이 파손되므로 저장 경로가 막힌다(d-50 S2, `docs/history/2026-12-22-ipc-contract-tauri.md` file 절). **디스크에 쓰는 경로 3곳이
   모두 `readOnly` 를 거른다**: `handleSave`(⌘S·자동 저장), LSP `WorkspaceEdit` 의 파일 경로
   (`shared/lib/lsp/workspace-edit-applier.ts`), Claude Code 저장 요청(`ide:save-requested`). 미러 복원·
   백그라운드 모델 편집으로 read-only 탭이 dirty 가 될 수 있어 셋 다 필요하다. ⌘S 는 무음으로 무시하지
@@ -471,7 +477,7 @@
   `shared/lib/editor-rulers.ts`(`parseEditorRulers`/`formatEditorRulers`)가 담당하고, 정규화 규칙
   (1~1000 범위 밖 버림 · 중복 제거 · 오름차순 · 16개 상한)은 백엔드
   `settings::service::sanitize_editor_rulers` 와 **양쪽 거울**이다. 정렬까지 하는 이유는 화면이
-  저장값을 그대로 다시 그리기 때문 — 상세는 `ipc-contract.md` d-53 U1 절.
+  저장값을 그대로 다시 그리기 때문 — 상세는 `docs/history/2026-12-22-ipc-contract-tauri.md` d-53 U1 절.
 - diff 에디터 쪽 2건(`editorDiffHideUnchangedRegions`·`editorDiffShowMoves`)은 `git.md` §4.
 
 ## 16. on-save 정리 2건 (d-53 U2 — `docs/acknowledge/2026-08-29-d53-ux-batch-contract.md` §1 U2)
@@ -530,7 +536,7 @@ on-save 묶음 바로 뒤 토글) — VS Code 도 코어에 EditorConfig 를 갖
 - **해석은 Rust**(`domain::file::editorconfig`)가 하고 결과는 `OpenedFile.editorConfig` 에 실려
   온다. 별도 커맨드를 두지 않은 이유는 **파일 열기와 같은 왕복**이어야 에디터가 첫 렌더부터 올바른
   들여쓰기로 모델을 붙이기 때문이다 — 쿼리를 하나 더 두면 틀린 들여쓰기로 붙었다가 한 틱 뒤에
-  교정되는 깜빡임이 생긴다. 체인 규칙·글롭 문법·상한은 `ipc-contract.md` d-53 U3 절이 정본이다.
+  교정되는 깜빡임이 생긴다. 체인 규칙·글롭 문법·상한은 `docs/history/2026-12-22-ipc-contract-tauri.md` d-53 U3 절이 정본이다.
 - **들여쓰기는 모델에 건다.** `tabSize`/`insertSpaces`/`detectIndentation` 은 monaco 의 **전역**
   에디터 옵션(`IGlobalEditorOptions`)이라 `editor.updateOptions` 로 보내면
   `StandaloneConfigurationService` → `ModelService._updateModelOptions` 를 거쳐 **열려 있는 모든

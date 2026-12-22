@@ -199,7 +199,7 @@
 - 각 native crate는 독립 workspace이고 각자 `Cargo.lock`이 있습니다. 새 의존성은 이 영역 어느 묶음에도 필요 없습니다(사양 3절). `serde_json`은 두 crate 모두 이미 의존합니다.
 - feature: UI crate `default = ["native-host"]`, `inspection`(검사용 조회 API, `UI/Cargo.toml` 11~14). 앱 crate의 dev-dependency가 UI를 `features = ["inspection"]`로 켜므로(앱 `Cargo.toml` 106) 앱 검사에서 `palette.inspection()`·`toasts.inspection()`을 쓸 수 있습니다. 동결 crate `native/taide-remote-web`은 UI crate를 `default-features = false`로 씁니다. 그래서 native 전용 변형은 `#[cfg(feature = "native-host")]`로 막아야 remote-web의 컴파일 표면이 바뀌지 않습니다(`UI/command-registry.rs` `Run::OpenTaskRunner`·`Cli`·`OpenWelcomeTab` 선례). git lane은 `Run::ShowGit`·`Run::Git(GitRun)`을 cfg 없이 넣었습니다(`UI/command-registry.rs` 172~173). UI crate를 바꾸면 remote-web Wasm check를 반드시 돌립니다.
 - 앱 crate의 `APP/command-registry.rs`는 `pub use taide_native_ui::command_registry::*;`, `APP/modal.rs`는 `pub use taide_native_ui::modal::*;`입니다. 반면 `APP/keymap.rs`·`APP/keybinding-editor.rs`·`APP/tooltips.rs` 등은 `cfg(test)`에서 `include!("../../taide-native-ui/src/<파일>.rs")`로 UI 소스를 복제 컴파일합니다(`APP/tooltips.rs` 1~14 예). 이 파일들의 앱 검사는 배포 코드와 다른 컴파일 단위를 검증한다는 점을 기억합니다.
-- 한 프레임 흐름(`docs/architecture.md` 9.2): `background_tick`(호스트 응답 수신) → 키맵 → `shell.show` → 오버레이(팔레트·키바인딩 편집기·대화상자·toast) → `ShellMutation`·`HostCommand` 제출. 호스트는 worker 1개 직렬, 큐 용량 64(`APP/host.rs` 10 `HOST_COMMAND_CAPACITY`).
+- 한 프레임 흐름(`docs/architecture.md` 5.3절): `background_tick`(호스트 응답 수신) → 키맵 → `shell.show` → 오버레이(팔레트·키바인딩 편집기·대화상자·toast) → `ShellMutation`·`HostCommand` 제출. 호스트는 worker 1개 직렬, 큐 용량 64(`APP/host.rs` 10 `HOST_COMMAND_CAPACITY`).
 
 ### 2.2 명령 실행 흐름(실제 심볼)
 

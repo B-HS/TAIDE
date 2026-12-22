@@ -59,7 +59,7 @@ git lane 병합은 `f3a5b5d0`으로 완료됐습니다. 연결 결과: git-7은 
 - 이 저장소의 egui는 crates.io 0.36.2를 고친 fork입니다(`native/taide-native-app/Cargo.toml`의 `egui = { path = "vendor/egui-input" }`, `vendor/egui-input/Cargo.toml` `version = "0.36.2"`, 차이 기록 `vendor/egui-input/UPSTREAM.md`). 검사에 영향을 주는 차이: `RawInput::default()`의 `focused`는 `true`입니다(`vendor/egui-input/src/data/input/raw_input.rs` 106줄 `focused: true, // integrations opt into global focus tracking`). 그래서 알림 설정 `notifications_only_when_unfocused`를 끄지 않으면 검사에서 알림이 모두 `WindowFocused`로 억제됩니다.
 - 앱 crate의 파일 이름은 kebab-case이고 모듈은 `#[path = "git-cache.rs"] mod git_cache;` 형태로 등록합니다(`APP/lib.rs`). 검사 파일도 `#[cfg(test)] #[path = "../application-git-base-tests.rs"] mod base_tests;`처럼 영역 파일(`APP/domains/git.rs` 끝, 2989-3027줄)에 등록해야 컴파일됩니다(4절 함정 4).
 - Rust 2024 edition입니다(`native/taide-native-editor/Cargo.toml` 4줄 `edition = "2024"`, 5줄 `rust-version = "1.95"`). 코드는 `let ... else`, `if let ... && let ...`(let chain), `Option::is_none_or`/`is_some_and`를 씁니다. 예: `UI/diff-view.rs` `show`의 `if sash_response.dragged() && let Some(position) = sash_response.interact_pointer_pos() && rect.width() > 0.0 { .. }`.
-- 각 native crate는 루트 workspace 밖의 독립 workspace라 모든 cargo 명령에 `--manifest-path`가 필요합니다(`docs/architecture.md` 9.1절).
+- 각 native crate는 루트 workspace 밖의 독립 workspace라 모든 cargo 명령에 `--manifest-path`가 필요합니다(`docs/architecture.md` 1절).
 - 코드 규칙(lane workflow `RULES`): 새 코드 주석 금지(공개 API 영어 `///`만 예외), 의미 있는 리터럴은 `const`, `#[allow]`·테스트 기대값 조작 같은 우회 금지, 사용자 문자열은 원본과 같은 locale 카탈로그 키, 요청 밖 리팩터링·리네임·재포맷 금지, `Cargo.toml`·`Cargo.lock` 변경 금지(새 의존성 없음).
 
 ---

@@ -1,5 +1,11 @@
 # 기능 — 터미널
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `native/taide-native-terminal/src`, `native/taide-native-terminal/emulator`, `crates/taide-terminal`, `crates/taide-infra/src/pty.rs`, `crates/taide-infra/src/shell_integration.rs`, `native/taide-native-app/src/terminal_host.rs`, `native/taide-native-app/src/terminal_surface.rs`, `native/taide-native-app/src/terminal_links.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 terminal-agent 영역에 있습니다.
+
 > FR-G. pty 세션·셸 감지·flow control·블록(OSC 133)·파일 링크·폰트 크기·복원.
 > API 확정 근거: `docs/research/xterm-pty.md` (xterm 6.0 breaking·portable-pty 0.9 시그니처·
 > Channel Raw 전송 — 구버전 자료와 다르므로 반드시 이 문서 기준). ADR-0005.
@@ -52,7 +58,7 @@
 - **d-50 S4(2026-08-29)**: 링버퍼가 `VecDeque` 기반이 되어(§2 M-5) 리플레이는 링의 두 조각을
   앞→뒤 순서로 최대 2청크에 나눠 보낸다(되감기기 전에는 1청크). 리플레이와 구독자 등록은 하나의
   락 아래 원자적이라 그 경계에서 청크가 중복되거나 유실되지 않는다 — 계약은
-  `docs/ipc-contract.md` "d-50 S4" 절.
+  `docs/history/2026-12-22-ipc-contract-tauri.md` "d-50 S4" 절.
 - **축출은 개행 경계로 정렬한다(d-56 T2-F8, 2026-09-07)**. 2MB 를 넘긴 링은 넘치는 만큼을 바이트
   단위로 버렸고, 그래서 재부착 첫 화면이 잘린 OSC/CSI 한가운데에서 시작해 이스케이프 잔여가 텍스트로
   찍혔다(§12.2-C 가 남은 한계로 적어 두었던 것). 이제 `ScrollbackRing::append` 가 축출 지점을
@@ -311,7 +317,7 @@
   거부한다(`remote/dispatch.rs`). 반대로 데스크톱에서 `window.open` 을 쓰지 않는 이유가 위 폐기
   사유다. 원격에서 브라우저가 팝업을 거부하면 더 시도할 곳이 없으므로 throw 한다.
 - Rust 측은 `system_open_external_url` 이 http(s) 화이트리스트로 스킴을 재검증한다
-  (`ipc-contract.md`). 프론트 판정과 2중 방어다.
+  (`docs/history/2026-12-22-ipc-contract-tauri.md`). 프론트 판정과 2중 방어다.
 
 **터미널 링크 3종이 같은 게이트·같은 오프너를 탄다.** 수식어 게이트
 `shouldActivateTerminalLink`(`event.altKey || (isMac ? event.metaKey : event.ctrlKey)` — ⌘/Ctrl
@@ -358,7 +364,7 @@
 메뉴와 기존 인앱 핸들러가 그대로 동작한다. 실패 시 `toast.error(t('common.openExternalLinkFailed'))`.
 
 **WebView 레벨 가드.** JS 경로가 어떤 이유로든 새더라도 앱 창이 오리진 밖으로 이동하지 못하게
-`on_navigation`/`on_new_window` 가드를 둔다 — 상세는 `docs/architecture.md` 의 "WebView 네비게이션
+`on_navigation`/`on_new_window` 가드를 둔다 — 상세는 `docs/history/2026-12-22-architecture-tauri-react.md` 4.1절 "WebView 네비게이션
 가드" 절.
 
 ### 6.2 우클릭 컨텍스트 메뉴 (사용성 배치 4, 2026-09-04)
@@ -409,7 +415,7 @@
 
 - `resolveTerminalClipboardAvailability({ hasWriteText, hasReadText })` 로 복사/붙여넣기 가능
   여부를 따로 판정한다. async clipboard API 는 secure context 에만 노출되고 원격 미러는 LAN 평문
-  HTTP(`remote-control.md`)라 `navigator.clipboard` 자체가 없을 수 있다 — 두 메서드 존재 확인이
+  HTTP(`docs/history/2026-12-22-feature-remote-control.md`)라 `navigator.clipboard` 자체가 없을 수 있다 — 두 메서드 존재 확인이
   곧 secure context 판정이라 별도 `isSecureContext` 검사는 두지 않는다. 눌러도 아무 일이 없는
   항목 대신 비활성 항목을 보여 준다.
 - 붙여넣기는 `writePty` 가 아니라 **`term.paste()`** 로 넣는다. CRLF 정규화와 bracketed paste

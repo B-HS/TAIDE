@@ -1,7 +1,7 @@
 # 03. native 앱 구조와 새 기능을 끝까지 연결하는 방법
 
 > 작성일: 2026-11-04(2026-11-03 판을 실제 코드로 다시 확인해 갱신) · 기준: `to_rust_native` `7be1ad14`. Git 예시는 `f3a5b5d0`에서 병합된 메인 트리 코드입니다.
-> 근거는 "경로 + 심볼 이름"으로 적었습니다. 줄 번호는 기준 커밋의 값이며 바뀔 수 있습니다. 구조 이동의 설계 정본은 `docs/research/2026-10-28-native-lane-seams.md`(이하 "seams 문서")입니다. `docs/architecture.md` 9절은 2026-10-09 기준이라 이 문서가 대체합니다(예: 9.2절의 `eframe::run_native` 시작과 "제출이 overlay 뒤" 순서는 현재 코드와 다릅니다).
+> 근거는 "경로 + 심볼 이름"으로 적었습니다. 줄 번호는 기준 커밋의 값이며 바뀔 수 있습니다. 구조 이동의 설계 정본은 `docs/research/2026-10-28-native-lane-seams.md`(이하 "seams 문서")입니다. `docs/architecture.md` 9절은 2026-10-09 기준이라 이 문서가 대체합니다(예: 9.2절의 `eframe::run_native` 시작과 "제출이 overlay 뒤" 순서는 현재 코드와 다릅니다). 갱신(2026-12-22): 9절은 없어졌고, `docs/architecture.md` 전체를 현행 구조로 다시 썼습니다.
 > 경로 약어: "앱 `x.rs`" = `native/taide-native-app/src/x.rs`, "UI `x.rs`" = `native/taide-native-ui/src/x.rs`.
 
 ## 1. crate 책임과 의존 방향

@@ -14,7 +14,7 @@
 | 렌즈 검토 | sonnet + xhigh | 관점(렌즈)별 코드 검토 — 근본성·회귀·경계. 소형 배치는 1렌즈로 축소 가능하되 축소 근거를 기록. (2026-09-04 이전: opus + xhigh) |
 | 적대적 검증 | sonnet + xhigh | 렌즈 major 발견 건별 반박 시도. **생략 가능 조건**: 다렌즈 수렴 / 실행 재현 / 기계(grep) 재현 + 메인 직접 확인 — 생략 시 근거를 계약에 기록 |
 | e2e·테스트 작성 | sonnet + high | e2e 스펙·단위 테스트 코드 생성. (2026-09-15 이전: fable + medium — 사용자 지시 "항상 workflow + opus/sonnet" 으로 갱신, `acknowledge/2026-09-15-usability-batch5-user-decisions.md` §0) |
-| 사용자 | - | 앱 실행·재시작(`tauri dev`/`build`) 전담, 실기 확증, 커밋·푸시·릴리스 지시, 결정 |
+| 사용자 | - | 앱 실행·재시작(`./start.sh`, 설치한 앱) 전담, 실기 확증, 커밋·푸시·릴리스 지시, 결정 |
 
 - 위임은 **Workflow 도구로만** 한다(Agent 단발 호출 금지 — 리서치·Explore 포함. **Agent 도구는 세션 모델(Fable)을 상속하므로 어떤 용도로도 쓰지 않는다**(2026-09-15 재확인).
   `docs/feedback/2026-08-11-use-workflow-not-agent-tool.md` ·
@@ -40,7 +40,7 @@
 ## 3. 에이전트 보고 불신 원칙
 
 - 에이전트의 "완료·통과" 보고를 그대로 믿지 않는다. **메인이 실물 재검증**한다: 변경 파일
-  직접 열람, 수치 재실측(grep·wc), `bun run verify` 직접 재실행.
+  직접 열람, 수치 재실측(grep·wc), `cargo test` 와 병합 게이트(`docs/utils/2026-11-03-native-merge-gate.sh`) 직접 재실행.
 - 검토·수정의 원문 JSON 은 태스크 출력 파일(`.../tasks/*.output`)에 보존하고 fixer 에는
   경로로 전달한다(요약 전달 시 정보 손실). 파일은 세션 소멸 가능 — **판정 요지는 계약 § 에
   실시간 반영**해 정본화한다.
@@ -76,7 +76,6 @@
 
 ## 7. 실행 경계 (에이전트가 하면 안 되는 것)
 
-- 앱 실행·재시작(`tauri dev`/`tauri build`/`cargo run`)은 사용자만. `bun run e2e` 는 에이전트
-  가능(비밀번호는 사용자 공급).
+- 앱 실행·재시작(`./start.sh`/`cargo run`/설치한 앱)은 사용자만.
 - `.env` 접근 금지·시크릿 값 기록 금지(이름만). HACK·검사기 끄기(`#[allow]`·`@ts-ignore`·
   `eslint-disable`) 금지 — 근본 해결만.

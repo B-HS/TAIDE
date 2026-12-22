@@ -4,16 +4,19 @@ TAIDE itself is released under the MIT License — see `LICENSE` at the reposito
 root. Everything below is about code and data TAIDE bundles or fetches that
 belongs to someone else.
 
-This file covers five kinds of third-party code TAIDE distributes notices for:
-bundled color themes (shipped inside the app), bundled TextMate grammars used
-for syntax highlighting (shipped inside the app via the `shiki` package, and
-embedded as the same files in the Rust-native build), fonts compiled into the
-Rust-native app or kept as its test fixtures, language servers that the in-app
-LSP installer downloads on demand (not bundled — fetched from the upstream project's own
-release infrastructure at install time, and cached under the user's app-data
-directory), and a small number of bundled npm libraries whose non-trivial
-internal licensing (a transitive dependency, or non-obvious authorship)
-warrants its own notice rather than relying on `package.json`/`bun.lock` alone.
+This file covers four kinds of third-party material TAIDE distributes notices
+for: bundled color themes and TextMate grammars (compiled into the app), fonts
+compiled into the app or kept as its test fixtures, code and assets ported or
+vendored into `native/` and the Rust crates the app links, and language servers
+that the in-app LSP installer downloads on demand (not bundled — fetched from
+the upstream project's own release infrastructure at install time, and cached
+under the user's app-data directory).
+
+TAIDE no longer has npm dependencies. Some bundled files are still taken from
+npm packages, such as the TextMate grammars (`@shikijs/langs`), the TypeScript
+language service and `codicon.ttf` (`monaco-editor`); each has its notice in a
+section below. Until v0.3.0 the app was a Tauri and React application; its npm
+and Tauri notices are in this file on the `old-taide` branch.
 
 ## Bundled Themes
 
@@ -25,9 +28,9 @@ all copies or substantial portions of the Software").
 
 Color/syntax/terminal values were extracted from each project's published VS
 Code theme JSON and mechanically converted into TAIDE's own theme schema
-(`docs/theme-system.md` §2) by `scripts/convert-vscode-theme.ts`. No source
-code from these projects is included in TAIDE — only the resulting color
-values, which are re-expressed under TAIDE's own token names.
+(`docs/theme-system.md` §2) by the conversion script of the former TypeScript
+app. No source code from these projects is included in TAIDE — only the
+resulting color values, which are re-expressed under TAIDE's own token names.
 
 ## One Dark Pro
 
@@ -228,30 +231,26 @@ THE SOFTWARE.
 
 ## Bundled TextMate Grammars
 
-TAIDE renders syntax highlighting via [shiki](https://shiki.style) 4.4.3
-(`@shikijs/core`, `@shikijs/engine-javascript`, `@shikijs/langs`,
-`@shikijs/monaco`, `@shikijs/vscode-textmate`), which bundles TextMate
-grammar files (`.tmLanguage.json`) sourced from upstream editor/extension
-projects. **Unlike the color themes above, grammar files are redistributed
-as-is** — shiki repackages the upstream TextMate grammar JSON largely
-unmodified, so this is closer to "including the file" than "extracting
-values from the file." TAIDE imports 30 of these grammars individually
-(never the full `@shikijs/langs` barrel — see "Individual subpath imports
-only" below).
+TAIDE highlights syntax with TextMate grammar files (`.tmLanguage.json`)
+taken from `@shikijs/langs` 4.4.3, the grammar package of
+[shiki](https://shiki.style), which collects them from upstream
+editor/extension projects. **Unlike the color themes above, grammar files are
+redistributed as-is** — shiki repackages the upstream TextMate grammar JSON
+largely unmodified, so this is closer to "including the file" than "extracting
+values from the file."
 
-**The Rust-native build ships the same grammar files.**
 `native/taide-native-syntax/grammars/` holds 37 `.tmLanguage.json` files — the
 30 grammars below plus the 7 grammar modules they import (see "Embedded
-grammar modules" below). They are extracted from `@shikijs/langs` 4.4.3 by
+grammar modules" below). They were extracted by
 `docs/utils/2026-10-06-extract-shiki-grammars.ts`, which writes out the JSON
 text of each module as is, without parsing and re-serializing it, and they are
-compiled into the native binary with `include_str!`. Every notice in this
-section therefore applies to the native binary as well as to the web bundle.
+compiled into the app binary with `include_str!`. No shiki package is a
+dependency of the app.
 
-### shiki packages (MIT)
+### shiki (MIT)
 
-- `@shikijs/core`, `@shikijs/langs`, `@shikijs/monaco`,
-  `@shikijs/engine-javascript`, `@shikijs/vscode-textmate` — MIT.
+- The grammar files come from `@shikijs/langs` 4.4.3. Code ported from other
+  shiki packages is listed in "Ported source in `native/taide-native-syntax`".
 - Copyright (c) 2021 Pine Wu
 - Copyright (c) 2023 Anthony Fu and Shiki contributors
 - Full MIT text: see `## Full MIT License Text` above.
@@ -292,8 +291,8 @@ section therefore applies to the native binary as well as to the web bundle.
 | `hcl`             | `hcl`             | github.com/hashicorp/syntax               | MPL-2.0 (see below)                      |
 
 `heex` (`.heex` files) has **no bundled grammar** — `@shikijs/langs` 4.4.3 does
-not ship a `heex` TextMate grammar. TAIDE maps `.heex` files to the shiki
-`html` grammar as a partial fallback (HTML tags/attributes/strings render
+not ship a `heex` TextMate grammar. TAIDE maps `.heex` files to the `html`
+grammar as a partial fallback (HTML tags/attributes/strings render
 correctly; the `<%= %>` EEx expression syntax does not). `plaintext` has no
 grammar by design.
 
@@ -306,11 +305,10 @@ license text.
 ### Embedded grammar modules — 7
 
 The `@shikijs/langs` modules of `cpp` and `ruby` statically import further
-grammar modules, so loading those two languages also loads the grammars
-below. They are part of both the web bundle and the native binary (37 grammar
-files in total: the 30 above plus these 7). The module list is produced by
-`docs/utils/2026-10-06-extract-shiki-grammars.ts` and recorded in
-`native/taide-native-syntax/grammars/manifest.json`.
+grammar modules, so those two languages also need the grammars below. The app
+binary holds 37 grammar files in total: the 30 above plus these 7. The module
+list was produced by `docs/utils/2026-10-06-extract-shiki-grammars.ts` and is
+recorded in `native/taide-native-syntax/grammars/manifest.json`.
 
 | shiki language id | Scope name                  | Imported by        | Upstream source                       | License (see note)     |
 | ----------------- | --------------------------- | ------------------ | ------------------------------------- | ---------------------- |
@@ -327,9 +325,8 @@ upstream source and license columns were checked on 2026-10-07 against the
 grammar table of the `tm-grammars` package README on the `main` branch of
 github.com/shikijs/textmate-grammars-themes, not against the exact revision
 that `@shikijs/langs` 4.4.3 was built from. That table lists no license for
-`glsl`, so it is a gray-area entry like the four below; it already ships in
-the web bundle through the `cpp` module. None of the seven is one of the
-GPL-3.0 grammars listed under "Individual subpath imports only".
+`glsl`, so it is a gray-area entry like the four below. None of the seven is
+one of the GPL-3.0 grammars listed under "No GPL-3.0 grammars".
 
 ### Haskell grammar — BSD-3-Clause
 
@@ -372,9 +369,9 @@ POSSIBILITY OF SUCH DAMAGE.
 - License: MPL-2.0 (Mozilla Public License 2.0) — full text:
   https://www.mozilla.org/en-US/MPL/2.0/
 - Copyright (c) HashiCorp, Inc.
-- **MPL-2.0 is file-level copyleft.** TAIDE imports this grammar file
-  unmodified via `@shikijs/langs/hcl` and does not patch or re-derive it.
-  TAIDE's policy is to **never modify** shiki-provided grammar files — doing
+- **MPL-2.0 is file-level copyleft.** TAIDE ships this grammar file as
+  extracted from `@shikijs/langs/hcl` and does not patch or re-derive it.
+  TAIDE's policy is to **never modify** the extracted grammar files — doing
   so would trigger the obligation to publish the modified file's source.
   Unmodified redistribution is satisfied by pointing to the source above.
 
@@ -403,31 +400,27 @@ were presented to and approved by the user on 2026-08-12
 1. These exact grammar files have been redistributed by VS Code, GitHub
    Linguist, and shiki itself (as an MIT-licensed package) for years,
    establishing a widely-relied-upon industry practice.
-2. shiki — the package TAIDE depends on — already redistributes them under
-   its own MIT license without separately relicensing the grammar content.
+2. shiki — the package the files are taken from — already redistributes them
+   under its own MIT license without separately relicensing the grammar content.
 3. This is not a legal determination; if any of these upstream projects
    later publish a license that conflicts with redistribution, TAIDE will
    remove or replace the affected grammar.
 
-### Individual subpath imports only
+### No GPL-3.0 grammars
 
-TAIDE imports each grammar via its own `@shikijs/langs/<id>` subpath (e.g.
-`@shikijs/langs/rust`) and never imports the `@shikijs/langs` package root
-(barrel import). This is a deliberate license-hygiene measure: `@shikijs/langs`
-as a whole also ships several GPL-3.0 grammars (`ada`, `gnuplot`, `nginx`,
-`org`, `racket`) that TAIDE does not use and must not pull in incidentally.
-
-The native extraction script follows the same rule. It starts from the
-grammar modules named in `src/shared/lib/shiki/lang-map.ts`, follows only
-their static imports, and aborts if any of the five GPL-3.0 grammar ids
-appears in that closure.
+`@shikijs/langs` as a whole also ships several GPL-3.0 grammars (`ada`,
+`gnuplot`, `nginx`, `org`, `racket`) that TAIDE does not use and must not pull
+in incidentally. The extraction script therefore started from the 30 grammar
+modules listed above, followed only their static imports, and aborted if any of
+the five GPL-3.0 grammar ids appeared in that closure. `manifest.json` lists
+the 37 modules it wrote.
 
 ---
 
 ## Native syntax highlighting engine
 
-The Rust-native build tokenizes the grammars above with two crates that
-`native/taide-native-syntax` depends on. Neither is part of the web bundle.
+TAIDE tokenizes the grammars above with two crates that
+`native/taide-native-syntax` depends on.
 
 ### ferriki-textmate 0.12.0
 
@@ -781,6 +774,64 @@ THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
 
 Except as contained in this notice, the names of Gnome, the Gnome Foundation, and Bitstream Inc., shall not be used in advertising or otherwise to promote the sale, use or other dealings in this Font Software without prior written authorization from the Gnome Foundation or Bitstream Inc., respectively. For further information, contact: fonts at gnome dot org.
 ```
+
+### Notices kept next to the native code
+
+These files hold the license text of code or assets that `native/` adapted from
+the libraries named here. The libraries themselves are not dependencies of the
+app.
+
+| File                                               | Library                                                                                 | License |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------- | ------- |
+| `native/taide-native-app/LICENSE-FLOATING-UI`      | `@floating-ui/core` (tooltip geometry)                                                  | MIT     |
+| `native/taide-native-app/LICENSE-RADIX-TOOLTIP`    | `@radix-ui/react-tooltip`, `@radix-ui/react-popper`                                     | MIT     |
+| `native/taide-native-app/LICENSE-RADIX-MENU`       | `@radix-ui/react-menu`                                                                  | MIT     |
+| `native/taide-native-app/LICENSE-SONNER`           | `sonner` (toast icons and presentation constants)                                       | MIT     |
+| `native/taide-native-app/LICENSE-LUCIDE`           | `lucide` icons; the icon folders in `native/taide-native-app/resources` keep the same text | ISC     |
+| `native/taide-native-app/LICENSE-MARKED`           | `marked` (GFM autolink and punctuation expressions)                                     | MIT     |
+| `native/taide-native-app/LICENSE-XTERM-LINKS`      | xterm.js 6.0.0 (terminal links, key encoding and scrollbar, see below)                  | MIT     |
+| `native/taide-native-ui/license-command-score.txt` | the command-score algorithm distributed with `cmdk`, Copyright (c) 2022 Paco Coursey    | MIT     |
+| `native/taide-native-editor/emmet-license.txt`     | Emmet and `emmet-monaco-es`, see "Emmet" below                                          | MIT     |
+| `native/taide-native-editor/json-language-license.txt` | node-jsonc-parser, the VS Code JSON language service and vscode-uri                 | MIT     |
+
+`LICENSE-XTERM-LINKS` covers the terminal code that follows xterm.js:
+
+- Links: `native/taide-native-app/src/terminal_links.rs`.
+- Key encoding: `native/taide-native-terminal/emulator/src/input.rs` and
+  `native/taide-native-app/src/terminal_surface.rs` follow
+  `src/common/input/Keyboard.ts`.
+- Scrollbar: `native/taide-native-app/src/terminal_scrollbar.rs` adapts
+  `ScrollbarState` of `src/vs/base/browser/ui/scrollbar/scrollbarState.ts`,
+  which xterm.js includes from VS Code (MIT, Copyright (c) Microsoft
+  Corporation). The same MIT text is retained in
+  `native/taide-native-ui/LICENSE-MONACO-FIND`.
+
+Two libraries have no license text next to the code:
+
+- `native/taide-native-ui/src/tab-drag.rs` and
+  `native/taide-native-ui/src/project-drag.rs` adapt the sorting strategies, the
+  pointer collision rule and the automatic scrolling of `@dnd-kit/core` 6.3.1
+  and `@dnd-kit/sortable` 10.0.0 (MIT, Copyright (c) 2021 Claudéric Demers; MIT
+  text: see `## Full MIT License Text` above).
+- The spreadsheet preview reproduces the cell display of SheetJS (`xlsx`
+  0.18.5, Apache-2.0, Copyright (C) 2012-present SheetJS LLC, full text:
+  https://www.apache.org/licenses/LICENSE-2.0). The reference results in
+  `native/taide-native-app/tests/fixtures` were produced with that library.
+
+### Emmet
+
+- Source: https://github.com/emmetio/emmet and
+  https://github.com/troy351/emmet-monaco-es
+- License: MIT (see `## Full MIT License Text` above)
+- Copyright (c) 2020 Sergey Chikuyonok (`emmet`)
+- Copyright (c) 2017 Troy (`troy351`) — the `LICENSE` of `emmet-monaco-es`
+  carries no name (`Copyright (c) 2017` only); attributed here from the
+  `author`/`repository` fields of its `package.json`.
+- The abbreviation engine and the completion rules in
+  `native/taide-native-editor/src/emmet-*.rs` are adapted from `emmet` 2.4.11,
+  `@emmetio/abbreviation` 2.3.3, `@emmetio/css-abbreviation` 2.1.8 and
+  `emmet-monaco-es` 5.7.0. `native/taide-native-editor/emmet-license.txt` lists
+  which file comes from which package.
 
 ### Ported source in `native/taide-native-ui`
 
@@ -1327,46 +1378,13 @@ redistributes those.
 
 ---
 
-## Bundled npm Libraries
-
-### emmet-monaco-es
-
-- Bundled as: an npm runtime dependency (`emmet-monaco-es` in `package.json`),
-  compiled into the app bundle — not downloaded on demand like the language
-  servers above.
-- Source: https://github.com/troy351/emmet-monaco-es
-- License: MIT (see `## Full MIT License Text` above)
-- Copyright (c) 2017 Troy (`troy351`) — the package's own `LICENSE` carries no
-  name (`Copyright (c) 2017` only); attributed here from `package.json`'s
-  `author`/`repository` fields.
-- Note: wires monaco's editor to
-  [Emmet](https://github.com/emmetio/emmet)'s abbreviation-expansion engine
-  (`docs/features/editor.md` — Emmet). `emmet-monaco-es`'s own `emmet`
-  transitive dependency is also MIT licensed.
-- Copyright (c) Sergey Chikuyonok (`emmet`)
-
----
-
 ## Runtime Dependencies (summary)
 
-The full dependency inventory is `bun.lock` (npm) and `Cargo.lock` (Rust); this
-section records the license classes found there so the Apache-2.0 notice
-requirement is met and any non-permissive terms are visible at a glance.
-Surveyed 2026-09-05 from `package.json` `license` fields (production
-dependency closure, 171 packages) and `cargo metadata
---filter-platform aarch64-apple-darwin` (392 crates) —
-`docs/acknowledge/2026-09-05-license-mit-decision.md`.
-
-### npm (bundled into the app)
-
-- MIT, ISC, 0BSD — the large majority, including `monaco-editor`, `@xterm/*`,
-  `react`, `radix-ui`, `@tanstack/*`, `@dnd-kit/*`, `i18next`, `cmdk`,
-  `@rhwp/core` (HWP/HWPX rendering, Copyright (c) 2025-2026 Edward Kim),
-  `lucide-react` (ISC).
-- Apache-2.0 — `pdfjs-dist` (Mozilla), `xlsx` (SheetJS) and its helper packages
-  (`cfb`, `ssf`, `codepage`, `crc-32`, `adler-32`, `frac`, `wmf`, `word`),
-  `class-variance-authority`. Full text: https://www.apache.org/licenses/LICENSE-2.0
-- `dompurify` — MPL-2.0 OR Apache-2.0; TAIDE takes it under Apache-2.0.
+The full dependency inventory is `native/taide-native-app/Cargo.lock` (app) and
+the root `Cargo.lock` (`taide-cli`); this section records the license classes
+found there so the Apache-2.0 notice requirement is met and any non-permissive
+terms are visible at a glance. Surveyed 2026-12-22 with `cargo tree -e normal
+--target aarch64-apple-darwin` over both manifests.
 
 ### Native editor documentation Markdown
 
@@ -1383,7 +1401,7 @@ texts are retained in `native/taide-native-app/LICENSE-MARKED` and
 `native/taide-native-editor/LICENSE-MONACO-SNIPPET`, with the original
 package notices retained as well.
 
-The Rust-native app uses unmodified `pulldown-cmark` 0.13.4 (MIT) and
+The app uses unmodified `pulldown-cmark` 0.13.4 (MIT) and
 `unicase` 2.10.0 (MIT OR Apache-2.0) for LSP documentation Markdown parsing.
 The parser is confined to `native/taide-native-app/src/editor-markup.rs`;
 its HTML output and CLI features are disabled. The editor and UI consume
@@ -1393,19 +1411,30 @@ Upstream license: https://github.com/pulldown-cmark/pulldown-cmark/blob/v0.13.4/
 ### Rust crates (compiled into the app binary)
 
 - MIT and/or Apache-2.0 (dual or either) — the large majority, including
-  `tauri` and its plugins, `tokio`, `serde`, `git2`/`libgit2-sys`, `notify`
-  (CC0-1.0), `portable-pty`, `reqwest`, `rustls` (Apache-2.0 OR ISC OR MIT),
-  `ring` (Apache-2.0 AND ISC), `keyring`, `fontdb`, `sysinfo`.
+  `egui`/`eframe`, `wgpu`, `winit` (Apache-2.0), `alacritty_terminal`
+  (Apache-2.0), `wry`, `rhwp` (MIT, Copyright (c) 2025-2026 Edward Kim),
+  `calamine` (MIT), `tokio`, `serde`, `git2`/`libgit2-sys`, `portable-pty`,
+  `reqwest`, `rustls` (Apache-2.0 OR ISC OR MIT), `ring` (Apache-2.0 AND ISC),
+  `keyring`, `fontdb`, `sysinfo`. Apache-2.0 full text:
+  https://www.apache.org/licenses/LICENSE-2.0
+- Eight of them are modified copies in `native/vendor` (`eframe`, `egui`,
+  `vte`, `alacritty_terminal`, `wry`, `rhwp`, `cfb`, `zip`). Each folder keeps
+  the upstream license file; `native/vendor/README.md` lists the upstream
+  versions and `native/vendor/rhwp/THIRD_PARTY_LICENSES.md` the notices of
+  `rhwp` itself.
 - Unicode-3.0 — the ICU4X crates (`icu_*`, `zerovec`, `yoke`, `tinystr`, …).
 - CDLA-Permissive-2.0 — `webpki-roots` (Mozilla CA bundle).
+- ISC — `libloading`, `untrusted`, `rustls-webpki`.
 - Zlib, BSD-2-Clause, BSD-3-Clause, Unlicense, CC0-1.0 — a handful of small
-  crates (`foldhash`, `slotmap`, `subtle`, `Inflector`, `walkdir`, `notify`).
-- `ferriki-textmate` (MIT OR Apache-2.0) and `ferroni` (BSD-2-Clause) — the
-  Rust-native build only; see "Native syntax highlighting engine" above.
+  crates (`foldhash`, `slotmap`, `arrayref`, `tiny-skia`, `subtle`,
+  `walkdir`, `notify`).
+- `ferriki-textmate` (MIT OR Apache-2.0) and `ferroni` (BSD-2-Clause) — see
+  "Native syntax highlighting engine" above.
+- `epaint_default_fonts` — its fonts are covered by "egui default fonts" above.
 - **MPL-2.0 (file-level copyleft)** — `cssparser`, `cssparser-macros`,
-  `selectors`, `dtoa-short`, `option-ext`. TAIDE uses them unmodified, as it
-  does the HCL grammar above; modifying any of these files would require
-  publishing that file's source.
+  `selectors`, `dtoa-short` (through `dom_query`) and `option-ext` (through
+  `dirs`). TAIDE uses them unmodified, as it does the HCL grammar above;
+  modifying any of these files would require publishing that file's source.
 
 ### Vendored native libraries (statically linked)
 

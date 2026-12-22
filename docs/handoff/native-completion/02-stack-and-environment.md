@@ -157,7 +157,7 @@ vendored 소스는 라이선스상 원본 주석·저작권을 보존합니다. 
 | 그 밖 | radix-ui 1.6.7, lucide-react 1.28.0, sonner 2.0.7, cmdk ^1.1.1, i18next ^26.3.6, @tanstack/react-query 5.101.4, react-resizable-panels 4.12.2, @dnd-kit/core 6.3.1, emmet-monaco-es 5.7.0, pdfjs-dist ^6.2.108, xlsx ^0.18.5, @rhwp/core ^0.8.2 | 같은 파일 |
 
 - 원본 스크립트(`package.json` `scripts`): `bun test`, `tsc --noEmit`(typecheck), `eslint .`, `prettier --check .`(format:check), `cargo fmt --all --check`·`cargo clippy --workspace --all-targets -- -D warnings`·`cargo test --workspace`(루트 workspace, native 제외).
-- 원본 동작을 확인할 때는 메인 작업 트리의 `node_modules`(Monaco·Shiki·xterm 실제 소스)를 읽습니다. lane worktree에는 `node_modules`가 없어 메인 트리 것을 읽기 전용으로 씁니다(`docs/utils/2026-11-02-native-lane-workflow.js` `BACKGROUND` 30줄).
+- 원본 동작을 확인할 때는 메인 작업 트리의 `node_modules`(Monaco·Shiki·xterm 실제 소스)를 읽습니다. lane worktree에는 `node_modules`가 없어 메인 트리 것을 읽기 전용으로 씁니다(`docs/utils/2026-11-02-native-lane-workflow.js` `BACKGROUND` 30줄). 갱신(2026-12-22): 이 절의 `package.json`과 6절의 `src/`·`src-tauri/`는 `old-taide` 브랜치의 것이고, 읽는 방법은 04 문서 1.10절에 있습니다.
 - 원본 동작의 기준값(oracle)을 만드는 스크립트는 `docs/utils/2026-10-09-monaco-*-oracle.js`, `2026-10-10-monaco-completion-*-oracle.js` 같은 파일로 남아 있고 `bun <절대 경로>` 한 줄로 실행합니다(`docs/memory/2026-10-07-native-transition-operations.md` 6절 "bun 스크립트").
 
 ## 6. 디렉터리 구조

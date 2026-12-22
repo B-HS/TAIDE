@@ -1,5 +1,11 @@
 # 기능 — 탐색 사이드바 (파일 / 검색 / Git 전환)
 
+> **읽는 법(2026-12-22)**: 이 문서는 동작 명세이고 지금의 native 앱이 같은 동작을 재현합니다. 본문에 나오는 `.ts`·`.tsx`·`.css` 파일,
+> `src-tauri`·`domain/` 경로, Monaco·xterm·React·IPC 커맨드·원격 dispatch 이야기는 v0.3.0 까지의 앱이 그 동작을 구현한 방법이며,
+> 코드는 원격 브랜치 `old-taide` 에 있습니다(`git show origin/old-taide:<경로>`).
+> 지금의 구현: `crates/taide-tree`, `crates/taide-search`, `native/taide-native-ui/src/explorer.rs`, `native/taide-native-ui/src/search-panel.rs`, `native/taide-native-ui/src/symbol-sidebar.rs`, `native/taide-native-app/src/explorer.rs`, `native/taide-native-app/src/domains/explorer_search.rs`.
+> 동작별 구현 상태와 원본과 다른 점은 `docs/quality-assurance/2026-10-09-native-function-matrix.md` 의 explorer-search 영역에 있습니다.
+
 > FR-C. content 좌측 사이드바 — Cursor/VSCode 구성. Git 뷰 내용은 `git.md`,
 > 성능 전략 근거: `docs/research/performance-memory.md` §4, `docs/research/react-frontend-stack.md` §5.
 
@@ -60,7 +66,7 @@ VS Code `explorer.autoReveal` 파리티. 활성 에디터 탭이 파일이면 �
   `widgets/explorer/explorer-auto-reveal.ts` 의 순수 함수 `decideAutoReveal`(`skip`/`select-only`/
   `reveal-then-select`)이 전담하고, 훅은 입력 공급과 실행만 한다.
 - **이미 보이는 행은 IPC 0** — `visiblePaths` 에 있으면 `select-only` 로 기존 `selectPathRequest`
-  경로만 태운다. `tree_reveal` 은 성공 시 트리 페이지 전체를 재직렬화·교체하므로(`ipc-contract.md`
+  경로만 태운다. `tree_reveal` 은 성공 시 트리 페이지 전체를 재직렬화·교체하므로(`docs/history/2026-12-22-ipc-contract-tauri.md`
   "응답 형태 불변"), 스크롤만 필요한 경우까지 왕복시키지 않는다.
 - **중복 억제** — 마지막으로 처리한 경로를 훅의 ref 에 기록해 같은 파일로는 다시 reveal 하지 않는다.
   `skip` 은 기록하지 않으므로, 사이드바를 접은 채 파일을 바꾼 뒤 다시 펼치면 그때 reveal 된다.
@@ -116,15 +122,15 @@ VS Code `explorer.autoReveal` 파리티. 활성 에디터 탭이 파일이면 �
   무시 목록(`constants::IGNORED_DIR_NAMES` — `.git`, `node_modules`, `target`, `dist`, `.next` 등)을
   쓰는 곳은 이제 **워처(`infra::watcher`)와 검색·퀵오픈(`domain::search`) 둘뿐**이고, 성능 근거는
   그대로다. 적용 방식도 둘이 다르다 — 워처는 경로의 **조상 성분에만** 적용한다(마지막 성분 제외 —
-  d-50 S6, `ipc-contract.md`). 그래서 루트에 `build` 라는 이름의 **파일**이 있으면 트리에 보이고 그
+  d-50 S6, `docs/history/2026-12-22-ipc-contract-tauri.md`). 그래서 루트에 `build` 라는 이름의 **파일**이 있으면 트리에 보이고 그
   변경 이벤트도 도착한다.
 - **그에 따른 절충 두 가지**:
   - 워처가 무시 디렉토리 **내부**를 감시하지 않으므로, `node_modules/` 를 펼쳐 둔 상태에서 그 안의
     파일이 바뀌어도 트리 행이 실시간으로 갱신되지 않을 수 있다(무시 디렉토리 **자신**의 생성·삭제
-    이벤트 1건은 통과 — `ipc-contract.md` §4-A-4). 최신 목록이 필요하면 그 폴더를 새로고침한다
+    이벤트 1건은 통과 — `docs/history/2026-12-22-ipc-contract-tauri.md` §4-A-4). 최신 목록이 필요하면 그 폴더를 새로고침한다
     (`tree_refresh`). VS Code 의 `files.watcherExclude` 기본값과 같은 절충이다.
   - 퀵오픈(`search_list_files`)·검색은 여전히 무시 디렉토리를 건너뛰므로, **트리가 보여주는 파일
-    집합과 검색이 찾는 파일 집합이 더는 일치하지 않는다**(`ipc-contract.md` 의 `search_list_files`
+    집합과 검색이 찾는 파일 집합이 더는 일치하지 않는다**(`docs/history/2026-12-22-ipc-contract-tauri.md` 의 `search_list_files`
     항목이 근거로 들던 등식은 트리 쪽이 넓어진 만큼 깨졌다 — 검색 쪽 동작은 미변경). 실제 관계는
     `트리 ⊋ 퀵오픈` 이고, 그 비대칭은 의도된 것이다(의존성 파일 전부를 ⌘P 인덱스에 넣으면 인덱스가 익사한다).
     `domain::search::service::list_project_files` 의 주석이 반대로 "인덱스가 트리의 상위집합" 이라 적고 있던
@@ -137,7 +143,7 @@ VS Code `explorer.autoReveal` 파리티. 활성 에디터 탭이 파일이면 �
 - **워처가 이벤트를 흘리면 `fs:rescan-required(projectId)` 를 먼저 1회 보낸다**(d-57). FSEvents 큐
   오버플로(대형 checkout·`npm install`·슬립 웨이크)에서 `notify` 가 세우는 rescan 플래그를 그대로
   전달하는 신호로, 경로 목록이 없어 프론트는 퀵오픈 인덱스·git·열린 파일 캐시를 통째로
-  무효화한다(한 감시당 최소 간격 2초 — `ipc-contract.md` §d-57). 그전에는 이 플래그가 통째로
+  무효화한다(한 감시당 최소 간격 2초 — `docs/history/2026-12-22-ipc-contract-tauri.md` §d-57). 그전에는 이 플래그가 통째로
   버려져 다음 변경이 오기 전까지 트리·인덱스가 틀린 채로 남았다.
   - **트리만은 무효화가 아니라 실제 재조회다**(d-66 — d-57 F4 의 "기록만" 결정을 대체). `tree_rows` 는 Rust 트리
     스토어를 재직렬화할 뿐 이미 캐시된 디렉토리를 디스크에서 다시 읽지 않으므로, `TREE.ROWS` 무효화로는 **이미

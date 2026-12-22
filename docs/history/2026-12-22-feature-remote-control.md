@@ -1,3 +1,10 @@
+# 이전 기능 문서: 원격 접속
+
+> 옮긴 날짜: 2026-12-22. `docs/features/remote-control.md` 를 그대로 옮긴 기록입니다. 원격 접속은 2026-12-14 사용자 결정(`docs/acknowledge/2026-12-14-native-remote-removal.md`)으로 앱에서 없앴습니다.
+> 이 문서가 가리키는 `src/`·`src-tauri/`·`e2e/`·`node_modules/` 경로와 `bun` 명령은 v0.3.0 까지의 Tauri + React 앱의 것이고, 원격 브랜치 `old-taide` 에 남아 있습니다.
+
+---
+
 # 기능 — remote-control (프로젝트 원격 보기)
 
 > Phase 7.5-F. 사용자 지적 5번. **기술 검토 완료** — 정본은 `docs/research/remote-control.md`.

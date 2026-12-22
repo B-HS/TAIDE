@@ -1,3 +1,10 @@
+# 이전 테스트 규범: bun test DOM 하네스
+
+> 옮긴 날짜: 2026-12-22. `docs/memory/test-conventions.md` 를 그대로 옮긴 기록입니다. 현행 검사 규칙은 `docs/handoff/native-completion/04-rules-and-conventions.md` 입니다.
+> 이 문서가 가리키는 `src/`·`src-tauri/`·`e2e/`·`node_modules/` 경로와 `bun` 명령은 v0.3.0 까지의 Tauri + React 앱의 것이고, 원격 브랜치 `old-taide` 에 남아 있습니다.
+
+---
+
 # 테스트 규범 — DOM 하네스 사용법과 커버 범위 한계
 
 > 사용성 배치 4 H.2-1 에서 DOM 렌더 하네스를 도입하며 신설(2026-09-04).

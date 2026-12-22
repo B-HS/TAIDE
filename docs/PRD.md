@@ -1,14 +1,14 @@
-# PRD — TAIDE (Tauri AI-integrated Development Environment)
+# PRD — TAIDE
 
 > 제품 요구사항의 정본. 기능 상세는 `docs/features/`, 기술 결정 근거는 `docs/adr/`, 구현 순서는 `docs/roadmap.md`.
 > 결정·합의 이력: `docs/acknowledge/`.
+> 2026-12-22 부터 앱은 Rust-native(egui) 하나입니다. 아래 요구사항은 그대로 유효하고, 구현 기술을 적은 곳만 고쳤습니다.
 
 ## 1. 비전
 
 터미널 AI 에이전트(Claude Code 등) 시대에 맞는 **가볍고 누수 없는 개인용 커스텀 IDE**.
-VSCode/Cursor 의 핵심 편집·Git 경험과 warp 수준의 터미널을 하나의 Tauri 앱에 담되,
-Electron 의 무게 없이, 데이터는 Rust 코어가 소유하고 view 는 표시만 하는 구조로 만든다.
-프로젝트를 잘 추상화해 두어 추후 프로젝트별 remote-control(자체 서버 + 웹 패널) 등
+VSCode/Cursor 의 핵심 편집·Git 경험과 warp 수준의 터미널을 하나의 네이티브 앱에 담되,
+Electron 과 WebView 의 무게 없이, 데이터는 Rust 코어가 소유하고 화면은 표시만 하는 구조로 만든다.
 기능을 계속 부착할 수 있는 **개인 개발 플랫폼의 기반**이 되는 것이 최종 목표다.
 
 ## 2. 목표 / 비목표
@@ -16,12 +16,12 @@ Electron 의 무게 없이, 데이터는 Rust 코어가 소유하고 view 는 �
 ### 목표
 
 - 폴더 단위 프로젝트를 여러 개 동시에 열고 오가는 멀티 프로젝트 IDE
-- VSCode 기본 단축키가 그대로 통하는 코드 편집(Monaco) + LSP(JS/TS·Rust·Python·Markdown)
+- VSCode 기본 단축키가 그대로 통하는 코드 편집 + LSP(JS/TS·Rust·Python·Markdown)
 - VSCode 수준의 Git 통합(gutter, inline blame, changes, split diff, graph, commit/push GUI)
 - 사용자 기본 셸을 그대로 쓰는 터미널 + AI 에이전트 감지·연동(Claude Code ctrl+g 외부 편집 등)
 - 색상을 세밀하게 나눈 테마 시스템 — 앱 전체와 codeview 가 같은 테마를 따름
 - 탭·스플릿·프로젝트 상태가 재시작 후 완전 복원
-- 메모리 누수 없는 장시간 구동 — 상태는 Rust 소유, view reload 로도 유실 없음
+- 메모리 누수 없는 장시간 구동 — 상태는 Rust 코어가 소유하고 화면은 언제든 다시 그릴 수 있음
 
 ### 비목표 (현 단계에서 하지 않음)
 
@@ -30,8 +30,8 @@ Electron 의 무게 없이, 데이터는 Rust 코어가 소유하고 view 는 �
 - 5개 언어 외 LSP 내장 — 플러그인으로 확장
 - ~~앱 자체의 AI 기능 내장 — 자체 AI 는 추후~~ → **이후 구현됨**(Wave G — 자동완성·Inline
   Edit·커밋 메시지, provider 3종. 정본: `features/ai.md`. 채팅 패널은 여전히 비목표)
-- ~~remote-control 실제 구현 — 추상화까지만 설계~~ → **이후 구현됨**(W6~ — `domain/remote`
-  WS 서버·인증·정책. 정본: `features/remote-control.md`·d-38 계약)
+- 원격 접속(remote-control) — v0.3.0 까지 있었고, 2026-12-14 사용자 결정으로 없앴습니다
+  (`docs/acknowledge/2026-12-14-native-remote-removal.md`)
 
 ## 3. 참조 제품
 
@@ -47,25 +47,25 @@ Electron 의 무게 없이, 데이터는 Rust 코어가 소유하고 view 는 �
 ## 4. 사용자
 
 - 1차 사용자: 개발자 본인(단일 사용자). 다중 사용자·계정·동기화는 고려하지 않는다.
-- macOS 를 주 환경으로 개발하되, Windows/Linux 에서 동작 가능한 설계를 유지한다.
+- macOS 에서만 배포한다. Windows/Linux 는 지금 다루지 않는다(2026-12-22 사용자 결정).
 
 ## 5. 핵심 설계 원칙
 
 1. **Rust 소유 상태**: 프로젝트·탭·터미널·Git·LSP 등 모든 도메인 상태의 단일 출처는 Rust 코어다.
-   view(React)는 조회·표시·입력 전달만 한다. view 를 리로드해도 Rust 상태로부터 즉시 복원된다.
+   화면은 조회·표시·입력 전달만 한다. 앱을 다시 켜면 코어가 저장한 상태에서 화면이 복원된다.
    → `docs/adr/0004-rust-owned-state.md`
 2. **프로젝트 추상화**: 프로젝트는 "폴더 + 부착 가능한 기능(capability) 집합"으로 모델링한다.
-   파일뷰·터미널·Git·LSP·(미래의) remote-control 은 모두 프로젝트에 부착되는 capability 다.
-   → `docs/architecture.md` §프로젝트 추상화
+   파일뷰·터미널·Git·LSP 는 모두 프로젝트에 부착되는 capability 다.
+   → `docs/architecture.md` 3절
 3. **누수 금지**: 모든 구독(이벤트 리스너, watcher, pty, LSP 세션)은 소유자와 수명이 명확해야 하고,
-   해제 경로가 코드 리뷰에서 확인 가능해야 한다. → `docs/features/` 각 문서의 "수명주기" 절
+   해제 경로가 코드 리뷰에서 확인 가능해야 한다. → `docs/architecture.md` 6절
 4. **VSCode 관성 존중**: 단축키·UI 동작은 사용자가 이미 아는 VSCode 동작을 기본값으로 한다.
    임의로 새 UX 를 발명하지 않는다.
 
 ## 6. 기능 요구사항 (FR)
 
 > FR A~J 는 기획 시점 분류이고 **전항 구현 완료**됐다. 이후 추가 구현된 대형 기능(AI 3종·IDE
-> MCP 서버·remote-control·작업 러너·멀티 윈도우·Zen 모드·VSIX 임포트·스니펫 등)은 FR 로 소급
+> MCP 서버·작업 러너·멀티 윈도우·Zen 모드·VSIX 임포트·스니펫 등)은 FR 로 소급
 > 등재하지 않았다 — 각 `features/*.md` 와 `docs/acknowledge/` 계약이 정본이다.
 
 상세 스펙은 각 `docs/features/*.md` 가 정본이다. 여기서는 요구사항 전량을 번호로 고정한다.
@@ -104,17 +104,17 @@ Electron 의 무게 없이, 데이터는 Rust 코어가 소유하고 view 는 �
 
 ### D. 코드 에디터 (`features/editor.md`)
 
-- **FR-D1** Monaco 기반 codeview. 앱 테마를 그대로 따른다(토큰 색까지 테마 시스템에서 파생).
+- **FR-D1** VS Code 수준의 codeview. 앱 테마를 그대로 따른다(토큰 색까지 테마 시스템에서 파생).
 - **FR-D2** git 연동 gutter: 추가/수정/삭제 라인을 VSCode 와 같은 규칙으로 표시한다.
 - **FR-D3** 커서가 있는 줄에 인라인 blame 을 표시한다. 형식: `HS, 4 days ago, {commit message}`
   (author 축약, 상대 시각, 커밋 메시지 — GitLens 참조).
 - **FR-D4** VSCode 기본 단축키를 전부 지원한다(멀티커서·라인 조작·찾기/바꾸기·go to definition 등).
-  Monaco 내장 키맵 + 부족분 보강. 목록: `docs/research/vscode-behaviors.md`.
+  목록: `docs/research/vscode-behaviors.md`.
 - **FR-D5** 파일 저장/dirty 표시, 탭 전환 시 편집 상태(커서·스크롤·selection) 보존.
 
 ### E. LSP (`features/lsp.md`)
 
-- **FR-E1** 1차 내장 지원: JS/TS, Rust, Python, Markdown (+ JSON 등 Monaco 내장 수준).
+- **FR-E1** 1차 내장 지원: JS/TS, Rust, Python, Markdown (+ JSON·CSS·HTML 내장 언어 서비스).
 - **FR-E2** 자동완성, 진단(에러/경고), hover, go to definition/references, rename, 포맷 등
   LSP 표준 기능을 에디터에 연결한다.
 - **FR-E3** 그 외 언어는 플러그인 설치로 LSP 를 추가할 수 있는 구조로 만든다(`features/plugins.md`).
@@ -137,7 +137,7 @@ Electron 의 무게 없이, 데이터는 Rust 코어가 소유하고 view 는 �
 - **FR-G2** 터미널 출력의 파일 경로를 cmd(ctrl)+click 하면 해당 프로젝트의 새 탭으로 파일이 열린다.
 - **FR-G3** cmd(ctrl) + `+` / `-` 로 터미널 글자 크기를 조절한다.
 - **FR-G4** iTerm 수준의 편의 기능(스크롤백 검색, 링크, 복사 등)을 가능한 범위에서 지원한다.
-- **FR-G5** 터미널 세션은 탭 전환·view reload 에도 유지된다(pty 는 Rust 가 소유).
+- **FR-G5** 터미널 세션은 탭 전환에도 유지된다(pty 는 Rust 코어가 소유).
 
 ### H. AI 에이전트 연동 (`features/agent-integration.md`)
 
@@ -154,23 +154,22 @@ Electron 의 무게 없이, 데이터는 Rust 코어가 소유하고 view 는 �
 ### J. 플러그인 / 확장 포인트 (`features/plugins.md`)
 
 - **FR-J1** LSP 추가를 1차 유스케이스로 하는 플러그인 체계를 설계한다.
-- **FR-J2** 프로젝트 capability 추상화에 remote-control 등 미래 기능을 부착할 수 있어야 한다.
+- **FR-J2** 프로젝트 capability 추상화에 새 기능을 부착할 수 있어야 한다.
 
 ## 7. 비기능 요구사항 (NFR)
 
-- **NFR-1 (무게)** Electron 배제. 설치 용량·상주 메모리를 최소화한다(Monaco·xterm 자산 포함 합리적 수준).
+- **NFR-1 (무게)** Electron 과 앱 화면용 WebView 배제. 설치 용량·상주 메모리를 최소화한다.
 - **NFR-2 (누수)** 장시간(수일) 구동에도 메모리가 단조 증가하지 않는다. 모든 구독·프로세스·모델의
   해제 경로를 문서·코드에서 추적 가능해야 한다.
-- **NFR-3 (복원력)** view 프로세스가 리로드되어도 Rust 상태에서 전체 UI 가 복원된다.
+- **NFR-3 (복원력)** 한 영역의 화면이 실패해도 그 영역만 다시 그리고 나머지는 계속 쓴다.
   앱 재시작 시 프로젝트·탭·스플릿·(가능한 범위의) 터미널 표시 내용이 복원된다.
 - **NFR-4 (반응성)** 입력 지연 체감 없음: 에디터 타이핑, 터미널 echo, 탭 전환은 즉각 반응해야 한다.
   터미널 대량 출력 시 UI 가 멎지 않아야 한다(flow control).
 - **NFR-5 (규모)** 수만 파일 프로젝트에서 파일 트리·검색·git status 가 실용적으로 동작한다
   (가상화, lazy load, 캐시).
-- **NFR-6 (크로스플랫폼)** macOS 우선 개발. Windows/Linux 에서 컴파일·동작 가능한 추상화를 유지하고
-  플랫폼 분기는 Rust 코어에 격리한다.
-- **NFR-7 (보안)** Tauri capabilities 최소 권한. 렌더러에 임의 fs/셸 접근을 열지 않고
-  정의된 IPC 명령만 노출한다(`docs/ipc-contract.md`).
+- **NFR-6 (플랫폼)** macOS 전용으로 배포한다. 플랫폼 분기는 `docs/architecture.md` 7절의 위치에 격리한다.
+- **NFR-7 (보안)** 앱이 여는 로컬 서버(Claude Code IDE 연동, 에이전트 hook, 미리보기)는 127.0.0.1 에서만 듣고
+  토큰이나 프로젝트 경계로 요청을 거른다. HTML 미리보기 WebView 에는 앱 기능을 노출하지 않는다.
 
 ## 8. 성공 기준 (문서화 이후 구현 단계에서 검증)
 
@@ -184,9 +183,7 @@ Electron 의 무게 없이, 데이터는 Rust 코어가 소유하고 view 는 �
 
 | 리스크 | 대응 |
 |--------|------|
-| monaco-languageclient 의 Tauri(비 WebSocket) 브릿지 복잡도 | `docs/research/monaco.md` 결과 기반으로 ADR-0007 에서 전송 계층 확정. 실패 시 WebSocket 로컬 서버 fallback |
-| Windows 터미널(ConPTY)·셸 다양성 | portable-pty 가 흡수. macOS 우선 개발 원칙으로 리스크를 뒤로 배치 |
 | git push 인증(ssh agent/PAT) 엣지 케이스 | 1차는 ssh-agent·credential helper 위임. 실패 UX 를 명확히 |
 | Git graph 렌더 자체 구현 비용 | 레인 배치 알고리즘을 research 로 확보, MVP 는 단순 레인부터 |
 | Claude Code ctrl+g 동작의 버전 변화 | 표준 $EDITOR + `--wait` 규약에만 의존(특정 앱 내부 구현에 비의존) |
-| 대형 파일에서 Monaco 성능 | VSCode 정책 참조한 크기 임계값·기능 축소 정책(`features/editor.md`) |
+| 대형 파일에서 편집기 성능 | VSCode 정책 참조한 크기 임계값·기능 축소 정책(`features/editor.md`) |

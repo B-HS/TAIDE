@@ -24,7 +24,7 @@
 | **에디터 설정 확장** | ~~word wrap · minimap 토글 · 줄 번호~~ · 들여쓰기 가이드 | word wrap·minimap·줄 번호는 **구현 완료 확인(2026-08-28 감사)** — settings 필드(`editor_minimap`·`editor_word_wrap` 등)+설정 UI. 잔여는 들여쓰기 가이드 토글뿐 |
 | **접근성** | 키보드만으로 전체 조작, 포커스 트랩, 스크린리더 라벨 | Radix 가 상당 부분 제공. 전수 점검이 필요한 성격 |
 | **pptx LibreOffice 폴백** | 외부 `soffice` 감지 후 PDF 변환 | **제외 확정**(2026-08-06). 재검토 시에만 되살린다 |
-| ~~remote-control~~ | 웹에서 프로젝트 접근 | ~~보류 확정~~ → **W6(2026-08-12)부터 범위 재합의 후 구현 완료** — `domain/remote` WS 서버·비밀번호 인증·허용/거부 정책(d-38). 정본: `features/remote-control.md` |
+| ~~remote-control~~ | 웹에서 프로젝트 접근 | ~~보류 확정~~ → **W6(2026-08-12)부터 범위 재합의 후 구현 완료** — `domain/remote` WS 서버·비밀번호 인증·허용/거부 정책(d-38). 2026-12-14 에 앱에서 제거(`docs/acknowledge/2026-12-14-native-remote-removal.md`). 이전 문서: `docs/history/2026-12-22-feature-remote-control.md` |
 
 ## Phase 7.7 검토에서 보류된 후속 후보 (2026-08-07)
 
@@ -168,7 +168,7 @@
 ### OS 네이티브 알림(사용성 배치 4 A, 2026-09-04)에서 이월된 후보
 
 > 계약 §A.2-8 이 지정한 등재분. 정본 `docs/features/settings-ui.md` §2.1 ·
-> `docs/ipc-contract.md` "사용성 배치 4 — OS 네이티브 알림" 절.
+> `docs/history/2026-12-22-ipc-contract-tauri.md` "사용성 배치 4 — OS 네이티브 알림" 절.
 
 | 항목 | 내용 |
 |------|------|
@@ -206,7 +206,7 @@
 | `.git` 워처 캐시의 `objects/**` 프루닝 | 하류 `classify_git_change` 가 `objects/**` 를 전부 떨구므로 캐시에서 프루닝해도 짝짓기 손실이 없고, 루스 오브젝트가 많은 저장소에서 절감이 크다. | 계약 §C.2-6 ② 가 `WatchScope::GitDir` 는 무필터로 확정 — 계약 밖 신규 결정이라 보류 |
 | sniff 공유 리더의 `infra` 승격 | `domain/file/service.rs::read_text_bytes` 와 `domain/search/service.rs::read_scannable_bytes` 가 같은 형태의 "sniff 창 = 첫 청크" 리더를 각자 갖고 있다(`is_binary`/`BINARY_SNIFF_BYTES` 중복도 선행 상태). | 소비처가 2곳이 되는 시점이 승격 시점이다 — 배치 4 는 file 쪽만 소유해 한쪽만 고쳤다 |
 | `read_children` 의 `directory_has_children` 지연화 | 엔트리 타입 판정은 `file_type()` 로 내렸으나(C.2-5), 하위 디렉토리마다 `read_dir` 1회는 남는다 — 디렉토리 D개면 D회 추가 open/getdirentries/close. | `Entry.has_children` → `TreeRow` 의 의미를 바꾸므로 "안전 수정(회귀 위험 0)" 범위 밖 |
-| 트리 mutation 응답 재설계 (H-4 후반) | 위 "Rust 성능·설계" 표에 이미 있음 — `full_page` 전체 반환 → revision + 영향 구간 축소. | `docs/ipc-contract.md` 가 트리 응답 형태를 **불변**으로 못박고 있어 FE 동시 개정이 선행 |
+| 트리 mutation 응답 재설계 (H-4 후반) | 위 "Rust 성능·설계" 표에 이미 있음 — `full_page` 전체 반환 → revision + 영향 구간 축소. | `docs/history/2026-12-22-ipc-contract-tauri.md` 가 트리 응답 형태를 **불변**으로 못박고 있어 FE 동시 개정이 선행 |
 | 팔레트 결과 가상화 | C.2-7 에서 **미적용 확정**(계약이 허용한 폴백). cmdk 1.1.1 이 가상화를 지원하지 않고(README "Good performance up to 2,000-3,000 items"), 방향키 이동·선택 유지·`CommandEmpty` 카운트가 전부 마운트된 항목 수에 묶여 있다. 현재 상한 200 은 상류 권장 구간의 1/10. | 재검토 조건은 `FILE_RESULT_LIMIT` 을 1000 이상으로 올리거나 cmdk 가 가상화를 지원할 때. 사유 정본 `docs/features/command-palette.md` §4.1 |
 
 ### d-66 편집 표면 전수조사 수정(2026-09-17)에서 분리된 후속 후보
@@ -220,7 +220,7 @@
 | `openedFileTabIdOf` 의 `target: null` 재계산 (#9 잔여) | `withCurrentWindowTarget` 이 뮤테이션 시점의 캐시 레이아웃으로 확정해 보낸 pane 과, `onSuccess` 가 신선한 레이아웃에서 다시 읽는 pane 이 그 사이 다른 IPC 로 갈릴 수 있다. 그 pane 의 active 탭이 우연히 같은 경로면 kind/path 검사를 통과해 좁은 레이스로 #9 증상이 재현된다. 근본 해법은 `mutationFn` 이 실제로 보낸 `paneId` 를 `onSuccess` 까지 관통시켜 재계산 자체를 없애는 것. |
 | 탭 드래그 미리보기의 pinned 클램프 보정 | `move_tab` 이 최종 위치를 핀 구역으로 클램프하므로 결과는 항상 옳지만(`features/tabs.md` §3), 프런트의 자체 클램프는 추출 **전** 카운트라 드래그 중 미리보기가 한 칸 어긋나 보일 수 있다. 미리보기 전용으로 남기되 `pinnedCount - 1` 보정이 필요한지 실기 확인 후 판단. |
 | `currentWindowActiveFileTab` 공용 헬퍼 승격 | d-66 에서 `command-palette.tsx`·`outline-panel-container.tsx` 가 "자기 창 포커스 pane 의 file 탭 id" 를 `resolveWindowPaneTree` + `findActiveTab` 2줄로 각각 유도한다(파일 소유 경계 때문에 중복). `shared/lib/pane-tree.ts` 에 `currentWindowActiveFilePath` 와 대칭인 헬퍼를 올리고 두 곳을 치환한다. |
-| 테스트 하네스의 보조 창 컨텍스트 헬퍼 | d-66 이 추가한 보조 창 테스트 4개 파일이 `window.history.replaceState` 로 `location.search` 를 바꾸는 2줄 헬퍼를 각자 갖고 있다(공용 하네스 `shared/testing/render.tsx` 가 소유 밖이었다). 전역 URL 을 건드리는 규약이라 `docs/memory/test-conventions.md` §4 갱신과 함께 하나로 올린다. |
+| 테스트 하네스의 보조 창 컨텍스트 헬퍼 | d-66 이 추가한 보조 창 테스트 4개 파일이 `window.history.replaceState` 로 `location.search` 를 바꾸는 2줄 헬퍼를 각자 갖고 있다(공용 하네스 `shared/testing/render.tsx` 가 소유 밖이었다). 전역 URL 을 건드리는 규약이라 `docs/history/2026-12-22-test-conventions-frontend.md` §4 갱신과 함께 하나로 올린다. |
 
 ### d-67 편집 표면 2차 조사 수정(2026-09-17)에서 분리된 후속 후보
 

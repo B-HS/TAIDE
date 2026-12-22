@@ -152,7 +152,7 @@
 #### 2.3.1 host 명령(`HostCommand::Shell`)
 
 1. 앱 코드가 `self.submit(HostCommand::Shell(Command::X { .. }))`를 부릅니다(`APP/application.rs` 918행). 큐가 차면 `false`를 돌려주므로 호출부가 재시도 플래그를 남깁니다(예: `APP/domains/shell.rs` 1124행 `request_external_opens`).
-2. `APP/host.rs`의 직렬 worker(큐 용량 64, `ROOT/docs/architecture.md` 9.2절)가 `domains::shell::dispatch(worker, command)`(136행)를 부릅니다.
+2. `APP/host.rs`의 직렬 worker(큐 용량 64, `ROOT/docs/architecture.md` 4절)가 `domains::shell::dispatch(worker, command)`(136행)를 부릅니다.
 3. 결과가 있으면 `Some(HostReply::Shell(Reply::X))`를 돌려주고 다음 frame의 `poll()`이 `apply_shell_reply(context, reply)`(560행)로 반영합니다.
 4. 새 명령은 `Command`·`Reply` 끝, `dispatch` match, `apply_shell_reply` match 세 곳에만 추가합니다. `host.rs`·`application.rs`의 라우팅 줄은 손대지 않습니다.
 
