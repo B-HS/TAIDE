@@ -1,6 +1,10 @@
 use std::cell::RefCell;
+#[cfg(unix)]
+use std::path::Path;
 use std::rc::Rc;
 
+#[cfg(unix)]
+use taide_infra::login_path;
 use taide_native_app::application::NativeApplication;
 use taide_native_app::bootstrap::{Launch, product_data_dir, product_log_dir, restore};
 use taide_native_app::file_log;
@@ -13,6 +17,19 @@ use taide_runtime::TaskSupervisor;
 compile_error!(
     "taide_native_ui::error_boundary recovers panicked regions with catch_unwind, so the native app must build with panic = \"unwind\""
 );
+
+#[cfg(unix)]
+fn apply_login_path(home: Option<&Path>) {
+    let shell = login_path::shell_or_default(std::env::var_os("SHELL"));
+    match login_path::read(&shell, home, login_path::LOGIN_SHELL_LIMIT) {
+        Ok(path) => {
+            let entries = std::env::split_paths(&path).count();
+            unsafe { std::env::set_var("PATH", path) };
+            log::info!("native login shell PATH applied: {entries} entries");
+        }
+        Err(error) => log::warn!("native login shell PATH was not applied: {error}"),
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     taide_native_app::stderr_log::install();
@@ -59,7 +76,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ) else {
         return Ok(());
     };
-    file_log::attach(&scope.log_dir(&config.data_dir, || product_log_dir(home))?)?;
+    file_log::attach(&scope.log_dir(&config.data_dir, || product_log_dir(home.clone()))?)?;
+    #[cfg(unix)]
+    apply_login_path(home.as_deref());
     let monitors = window_state::Monitors::default();
     let window_builder = window_state::main_window_hook(config.data_dir.clone(), monitors.clone());
     let helper_executable = std::env::current_exe()?;
@@ -105,3 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let outcome = startup.borrow_mut().take();
     window_state::exit_result(outcome, probe.take_result())
 }
+
+#[cfg(all(test, unix))]
+#[path = "main-tests.rs"]
+mod tests;
