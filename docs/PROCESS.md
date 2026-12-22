@@ -40,7 +40,7 @@
 - [x] followups-5 lane(2026-12-04 마감): shell-settings·terminal-fonts·completion-tab·editor-extract 구현, 리뷰 pass(차단 0), lane `bf881429`, 병합 `46301320`, 게이트 `gate-1204c` 21단계 0, 푸시, worktree·브랜치·target(23.7GiB) 회수. terminal-agent-79는 굵기 합성 미확인으로 partial. QA 5개와 리뷰 테스트 부채 `2026-12-04-native-lane-followups-5-review.md`
 - [ ] 원격 브라우저 클라이언트 구현 lane 9개(A → B → C~I). 2026-12-04에 사용자가 동결 해제, beta는 원격 없이 먼저, 글꼴 Noto Sans KR + JP를 정함. lane A(`rw-entry`)를 2026-12-04에 시작(기준 `9714b8d9`). lane 지시문 `docs/utils/2026-12-03-native-lanes/rw-*.json` 9개와 작업자 지시문 전문 `prompts/rw-*.md`. 시작 전 메인 준비 일은 `docs/acknowledge/2026-12-04-native-remote-web-decisions.md` "실행 순서"
 - [ ] 사용자 실기 결과가 오면: 실패 항목 수정 또는 차이 기록, 실기 3행과 31-B3·B4·B7 판정, 에이전트 명령 표의 남은 6건, 체크시트 S-1·S-2 결과로 preview-23·24 판정, T절 결과 반영
-- [ ] 서명·공증(31-B6의 남은 부분): Developer ID 서명, 공증, `release.yml`의 native job. 결정 `docs/acknowledge/2026-12-03-native-release-bundle.md`
+- [x] 서명·공증(31-B6): `release.yml` 의 native job 이 `v0.3.0` 까지의 배포와 같은 GitHub secrets 로 Developer ID 서명·공증·staple 을 함. 2026-12-04 run 47365104201 에서 서명 `valid on disk`, 공증 `Accepted`, staple 성공을 로그로 확인(2026-12-22 재확인). 사용자가 새로 준비할 것은 없음. 그 뒤 바뀐 `release.yml` 의 재실행과 내려받은 앱의 `spctl` 평가는 release 확인에서 함. 결정 `docs/acknowledge/2026-12-03-native-release-bundle.md`
 - [ ] 배치 32(기본 앱 전환·beta), 배치 33(TS·Tauri·Monaco·xterm 제거) — 진입 조건이 채워진 뒤
 - 그때 물을 것: beta 기간과 대상, GPU 장치 손실 대응 범위, 성능 게이트의 측정 횟수·통계 기준, 출시 전 의존성 정리(zip·calamine 갱신과 취약점 재대조), PDF 미리보기(브라우저 내장 보기 실기 뒤)(`docs/HANDOFF.md` 6절)
 
@@ -272,7 +272,7 @@
                 - `fix-desktop-20` 진행: 묶음 1/4 git-panels 완료(09:28~10:05, 37분. 다섯 항목 모두 fixed, UI 1195 → 1210·앱 필터 195 → 201 통과, 작업자 보고 기준이고 메인 검수 전), 묶음 2/4 dialogs-previews 실행 중
             - 사용자 지시(2026-12-22): 이 세션에서는 opencode 를 쓰지 않음. 메인과 lane 작업자 모두 해당
             - 사용자 답(2026-12-22): 직접 확인은 화면 점검까지 끝난 뒤 한 번에 실사용하며 피드백. 그 전의 순서는 `fix-desktop-20` 마무리 → release 확인 → `fix-desktop-22`(흔들리는 검사) → 주요 화면 원본 비교 → 실기 항목을 목록 하나로 모아 확인용 앱과 함께 넘김
-        - [ ] release 확인: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤)
+        - [ ] release 확인: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤). 2026-12-22 에 찾은 것: 같은 workflow 의 Tauri `build` job 이 2026-12-04 의 3회 모두 실패했고 태그 release 를 막음. 서명과 무관하고 cargo 1.100 의 빌드 폴더 배치와 `tauri-build` 2.6.3 의 경로 계산이 어긋난 것으로 추정(`docs/bug/2026-12-22-release-tauri-build-cargo-layout.md`). 이 단계에서 재현하고 고침
         - [x] `docs/PROCESS.md` 가 300줄을 넘어, 2026-12-04 원격 클라이언트 lane 절(2026-12-14 에 삭제된 기능의 기록) 네 개를 `docs/history/2026-12-21-process-archive-remote-client-lanes.md` 로 옮김
     - 취소(2026-12-14 원격 삭제 결정): 4차 `rw-fix-closing`(remote-web clippy·fmt를 게이트에 편입. 1건)
     - [ ] 차수마다 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트 → 푸시 → worktree·브랜치·target 회수
