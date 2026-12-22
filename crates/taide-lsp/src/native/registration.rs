@@ -277,10 +277,10 @@ impl Registry {
                 register_options,
             } = registration;
             let Some((base, field, provider, domain)) = feature(&method) else {
-                return Err(Failure::UnsupportedCapability);
+                continue;
             };
             if base != method || client[domain][field]["dynamicRegistration"] != true {
-                return Err(Failure::UnsupportedCapability);
+                continue;
             }
             if id.is_empty() || self.entries.contains_key(&id) || staged.contains_key(&id) {
                 return Err(Failure::MalformedResponse);
@@ -390,17 +390,16 @@ impl Registry {
     }
 
     pub(crate) fn unregister(&mut self, params: UnregistrationParams) -> Result<(), Failure> {
-        let mut ids = BTreeSet::new();
-        for registration in params.unregisterations {
-            if !ids.insert(registration.id.clone())
-                || self
-                    .entries
+        let ids = params
+            .unregisterations
+            .into_iter()
+            .filter(|registration| {
+                self.entries
                     .get(&registration.id)
-                    .is_none_or(|entry| entry.method != registration.method)
-            {
-                return Err(Failure::MalformedResponse);
-            }
-        }
+                    .is_some_and(|entry| entry.method == registration.method)
+            })
+            .map(|registration| registration.id)
+            .collect::<BTreeSet<_>>();
         if ids.is_empty() {
             return Ok(());
         }
@@ -446,6 +445,39 @@ mod tests {
             assert_eq!(registry.count(), 0);
             assert_eq!(registry.revision(), 0);
         }
+    }
+
+    #[test]
+    fn 선언하지_않은_등록과_모르는_해제는_받고_무시하며_선언한_등록은_남긴다() {
+        let client = json!({"textDocument":{"completion":{"dynamicRegistration":true},"hover":{}}});
+        let mut registry = Registry::default();
+        let registrations = serde_json::from_value(json!({"registrations":[
+            {"id":"watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[]}},
+            {"id":"configuration","method":"workspace/didChangeConfiguration"},
+            {"id":"hover","method":"textDocument/hover","registerOptions":{"documentSelector":null}},
+            {"id":"completion","method":"textDocument/completion","registerOptions":{"documentSelector":null}}
+        ]}))
+        .unwrap();
+        assert_eq!(registry.register(registrations, &client), Ok(()));
+        assert_eq!(registry.count(), 1);
+        assert!(registry.supports("textDocument/completion", None, None, true));
+        assert!(!registry.supports("textDocument/hover", None, None, true));
+        let ignored = serde_json::from_value(json!({"unregisterations":[
+            {"id":"watch","method":"workspace/didChangeWatchedFiles"},
+            {"id":"hover","method":"textDocument/hover"}
+        ]}))
+        .unwrap();
+        assert_eq!(registry.unregister(ignored), Ok(()));
+        assert_eq!(registry.count(), 1);
+        assert_eq!(registry.revision(), 1);
+        let removed = serde_json::from_value(json!({"unregisterations":[
+            {"id":"watch","method":"workspace/didChangeWatchedFiles"},
+            {"id":"completion","method":"textDocument/completion"}
+        ]}))
+        .unwrap();
+        assert_eq!(registry.unregister(removed), Ok(()));
+        assert_eq!(registry.count(), 0);
+        assert_eq!(registry.revision(), 2);
     }
 
     #[test]

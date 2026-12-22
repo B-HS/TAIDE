@@ -22,7 +22,7 @@ fn fixture(mode: &str) -> Fixture {
     })
 }
 
-fn lenses(
+pub(super) fn lenses(
     application: &NativeApplication,
     context: &egui::Context,
     view: ViewId,
@@ -35,7 +35,7 @@ fn lenses(
     )
 }
 
-fn diagnostic(application: &NativeApplication, message: &str) -> bool {
+pub(super) fn diagnostic(application: &NativeApplication, message: &str) -> bool {
     application
         .editor_state
         .lsp_diagnostics
@@ -43,7 +43,7 @@ fn diagnostic(application: &NativeApplication, message: &str) -> bool {
         .any(|batch| batch.diagnostics.iter().any(|item| item.message == message))
 }
 
-fn point(output: &egui::FullOutput, title: &str) -> egui::Pos2 {
+pub(super) fn point(output: &egui::FullOutput, title: &str) -> egui::Pos2 {
     output
         .shapes
         .iter()
@@ -56,7 +56,11 @@ fn point(output: &egui::FullOutput, title: &str) -> egui::Pos2 {
         .unwrap_or_else(|| panic!("label missing: {title}"))
 }
 
-fn click(application: &mut NativeApplication, context: &egui::Context, position: egui::Pos2) {
+pub(super) fn click(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    position: egui::Pos2,
+) {
     paint(
         application,
         context,

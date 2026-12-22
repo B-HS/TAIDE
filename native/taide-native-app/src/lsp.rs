@@ -31,10 +31,23 @@ use tokio::task::JoinHandle;
 
 const COMMAND_CAPACITY: usize = 64;
 const HEADER_BYTES: usize = 4 * 1024;
+const MAX_INCOMING_MESSAGES: usize = 64 * 1024;
 const REQUEST_TIMEOUT_MS: u64 = 15_000;
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const SAVE_ACTION_TIMEOUT: Duration = Duration::from_secs(5);
+const LAST_SYMBOL_KIND: u32 = 26;
+const CODE_ACTION_KINDS: [&str; 9] = [
+    "",
+    "quickfix",
+    "refactor",
+    "refactor.extract",
+    "refactor.inline",
+    "refactor.rewrite",
+    "source",
+    "source.organizeImports",
+    "source.fixAll",
+];
 const SEMANTIC_TOKEN_TYPES: [&str; 23] = [
     "namespace",
     "type",
@@ -115,6 +128,9 @@ mod syntax_folding;
 #[path = "lsp-workspace-symbols.rs"]
 mod workspace_symbols;
 
+#[cfg(test)]
+#[path = "lsp-capabilities-tests.rs"]
+mod capabilities_tests;
 #[cfg(all(test, unix))]
 #[path = "lsp-diagnostics-tests.rs"]
 mod diagnostics_tests;
@@ -475,7 +491,6 @@ pub enum Reply {
     Diagnostics {
         owner: crate::diagnostics::Owner,
         document: DocumentId,
-        revision: u64,
         diagnostics: lsp_types::PublishDiagnosticsParams,
     },
     Failed {
@@ -1588,7 +1603,7 @@ fn options() -> Result<SessionOptions, Failure> {
             .map_err(|_| Failure::Capacity)?,
         command_capacity: MAX_PENDING_REQUESTS,
         command_bytes: MAX_MIRROR_BYTES,
-        incoming_capacity: MAX_PENDING_REQUESTS,
+        incoming_capacity: MAX_INCOMING_MESSAGES,
         incoming_bytes: MAX_MIRROR_BYTES,
         outgoing_capacity: MAX_PENDING_REQUESTS,
         outgoing_bytes: MAX_MIRROR_BYTES,
@@ -1598,30 +1613,78 @@ fn options() -> Result<SessionOptions, Failure> {
     })
 }
 
+fn client_capabilities() -> Value {
+    let symbol_kinds = (1..=LAST_SYMBOL_KIND).collect::<Vec<_>>();
+    json!({
+        "general":{"positionEncodings":["utf-16"]},
+        "experimental":{"commands":{"commands":[
+            editor_code_actions::RUST_ANALYZER_SHOW_REFERENCES,
+            editor_code_actions::RUST_ANALYZER_GOTO_LOCATION
+        ]}},
+        "workspace":{
+            "workspaceFolders":true,
+            "configuration":true,
+            "applyEdit":true,
+            "executeCommand":{},
+            "workspaceEdit":{
+                "documentChanges":true,
+                "resourceOperations":["create","rename","delete"],
+                "failureHandling":"abort"
+            },
+            "codeLens":{"refreshSupport":true},
+            "semanticTokens":{"refreshSupport":true},
+            "symbol":{"dynamicRegistration":false,"symbolKind":{"valueSet":symbol_kinds}}
+        },
+        "textDocument":{
+            "synchronization":{"dynamicRegistration":false,"didSave":true},
+            "completion":{"completionItem":{"snippetSupport":true},"contextSupport":true,"dynamicRegistration":true},
+            "hover":{"contentFormat":["markdown","plaintext"]},
+            "signatureHelp":{},
+            "definition":{"linkSupport":true},
+            "references":{},
+            "documentSymbol":{"hierarchicalDocumentSymbolSupport":true,"symbolKind":{"valueSet":symbol_kinds}},
+            "formatting":{},
+            "rangeFormatting":{},
+            "onTypeFormatting":{},
+            "publishDiagnostics":{"relatedInformation":true},
+            "rename":{"prepareSupport":true,"dynamicRegistration":true},
+            "inlayHint":{},
+            "semanticTokens":{
+                "requests":{"full":{"delta":true}},
+                "tokenTypes":SEMANTIC_TOKEN_TYPES,
+                "tokenModifiers":SEMANTIC_TOKEN_MODIFIERS,
+                "formats":["relative"],
+                "overlappingTokenSupport":false,
+                "multilineTokenSupport":false,
+                "serverCancelSupport":false,
+                "augmentsSyntaxTokens":true
+            },
+            "codeAction":{
+                "codeActionLiteralSupport":{"codeActionKind":{"valueSet":CODE_ACTION_KINDS}},
+                "isPreferredSupport":true,
+                "disabledSupport":true,
+                "dataSupport":true,
+                "resolveSupport":{"properties":["edit"]}
+            },
+            "codeLens":{},
+            "foldingRange":{"dynamicRegistration":false,"lineFoldingOnly":true,"rangeLimit":taide_native_editor::folding::MAX_FOLDING_REGIONS},
+            "selectionRange":{"dynamicRegistration":false},
+            "implementation":{"linkSupport":true},
+            "typeDefinition":{"linkSupport":true},
+            "declaration":{"linkSupport":true}
+        }
+    })
+}
+
 fn initialize(plan: &Plan) -> Value {
     let root = &plan.key.root;
+    let root_uri = taide_lsp::service::workspace_folder_uri(root);
     let mut params = json!({
         "processId":null, "clientInfo":{"name":"TAIDE"},
-        "rootUri":taide_lsp::service::workspace_folder_uri(root), "rootPath":root,
-        "workspaceFolders":[{"uri":taide_lsp::service::workspace_folder_uri(root),"name":Path::new(root).file_name().and_then(|name| name.to_str()).unwrap_or(root)}],
-        "capabilities":{
-            "general":{"positionEncodings":["utf-16"]},
-            "workspace":{"workspaceFolders":true,"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},"symbol":{"dynamicRegistration":false,"symbolKind":{"valueSet":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26]}}},
-            "textDocument":{"hover":{"contentFormat":["markdown","plaintext"]},"completion":{"completionItem":{"snippetSupport":true},"contextSupport":true,"dynamicRegistration":true},"signatureHelp":{},"definition":{"linkSupport":true},"declaration":{"linkSupport":true},"typeDefinition":{"linkSupport":true},"implementation":{"linkSupport":true},"references":{},"foldingRange":{"dynamicRegistration":false,"lineFoldingOnly":true,"rangeLimit":taide_native_editor::folding::MAX_FOLDING_REGIONS},"synchronization":{"dynamicRegistration":false,"didSave":true},"documentSymbol":{"hierarchicalDocumentSymbolSupport":true,"symbolKind":{"valueSet":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26]}},"formatting":{},"inlayHint":{},"codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},"resolveSupport":{"properties":["edit"]},"isPreferredSupport":true,"disabledSupport":true,"dataSupport":true}}
-        }
+        "rootUri":root_uri, "rootPath":root,
+        "workspaceFolders":[{"uri":root_uri,"name":Path::new(root).file_name().and_then(|name| name.to_str()).unwrap_or(root)}],
+        "capabilities":client_capabilities()
     });
-    params["capabilities"]["textDocument"]["rename"] =
-        json!({"prepareSupport":true,"dynamicRegistration":true});
-    params["capabilities"]["textDocument"]["codeLens"] = json!({});
-    params["capabilities"]["textDocument"]["selectionRange"] = json!({"dynamicRegistration":false});
-    params["capabilities"]["workspace"]["codeLens"] = json!({"refreshSupport":true});
-    params["capabilities"]["textDocument"]["semanticTokens"] = json!({
-        "requests":{"full":{"delta":true}},
-        "tokenTypes":SEMANTIC_TOKEN_TYPES, "tokenModifiers":SEMANTIC_TOKEN_MODIFIERS,
-        "formats":["relative"], "overlappingTokenSupport":false, "multilineTokenSupport":false,
-        "serverCancelSupport":false, "augmentsSyntaxTokens":true
-    });
-    params["capabilities"]["workspace"]["semanticTokens"] = json!({"refreshSupport":true});
     if let Some(initialization) = &plan.spec.initialization_options {
         params["initializationOptions"] = initialization.clone();
     }
@@ -2106,17 +2169,6 @@ async fn notice(
             session
                 .raw_diagnostics
                 .publish(&diagnostics.uri, &diagnostics.diagnostics);
-            let document = session
-                .documents
-                .values()
-                .find(|document| raw_diagnostics::matches(&document.uri, &diagnostics.uri));
-            if document.is_some_and(|document| {
-                diagnostics.version.is_some_and(|version| {
-                    u64::try_from(version).ok() != Some(document.protocol_revision)
-                })
-            }) {
-                return None;
-            }
             let model = models.values().find(|model| {
                 matches!(&model.key, DocumentKey::File(path) if path.to_str().is_some_and(|path| {
                     raw_diagnostics::matches(&taide_lsp::service::workspace_folder_uri(path), &diagnostics.uri)
@@ -2128,7 +2180,6 @@ async fn notice(
             return Some(Reply::Diagnostics {
                 owner: session.owner,
                 document: model.id,
-                revision: document.map_or(model.revision, |document| document.snapshot.revision),
                 diagnostics,
             });
         }

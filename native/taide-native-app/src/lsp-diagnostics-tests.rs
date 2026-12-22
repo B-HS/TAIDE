@@ -376,11 +376,9 @@ async fn receive_diagnostics(
             Some(Reply::Diagnostics {
                 owner,
                 document,
-                revision,
                 diagnostics,
             }) => {
                 let model = editor.documents().snapshot(document).unwrap();
-                assert_eq!(model.revision, revision);
                 if let Some(bindings) = bridge.diagnostic_bindings() {
                     markers.reconcile(bindings);
                 }
@@ -471,7 +469,6 @@ async fn 실제_child는_비활성_모델_marker와_5초_유예_재사용_만료
                 Some(Reply::Diagnostics {
                     owner: incoming_owner,
                     document: incoming_document,
-                    revision,
                     diagnostics,
                 }) => {
                     assert_eq!(incoming_owner, owner);
@@ -480,8 +477,12 @@ async fn 실제_child는_비활성_모델_marker와_5초_유예_재사용_만료
                         diagnostics.diagnostics[0].message,
                         "synthetic stale diagnostic"
                     );
-                    assert_eq!(revision, model.revision);
-                    assert_ne!(revision, current.revision);
+                    markers.publish(owner, &current, diagnostics.diagnostics);
+                    assert!(markers.batches().any(|batch| {
+                        batch.document == document
+                            && batch.revision() == current.revision
+                            && batch.diagnostics[0].message == "synthetic stale diagnostic"
+                    }));
                     break;
                 }
                 Some(Reply::Synced { .. }) => {}
@@ -623,11 +624,9 @@ async fn receive_provider_diagnostics(
                 if let Some(Reply::Diagnostics {
                     owner,
                     document,
-                    revision,
                     diagnostics,
                 }) = reply
                 {
-                    assert_eq!(revision, models[&document].revision);
                     reconcile_provider_markers(sessions, markers);
                     markers.publish(owner, &models[&document], diagnostics.diagnostics);
                     expected.remove(&(owner, document));

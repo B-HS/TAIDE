@@ -907,7 +907,6 @@ impl SessionRunner {
                 if let Some(result) = registration {
                     let response = match result {
                         Ok(()) => serde_json::json!({"jsonrpc":"2.0","id":id,"result":null}),
-                        Err(Failure::UnsupportedCapability) => Rejection::Unsupported.response(&id),
                         Err(Failure::Capacity | Failure::CounterOverflow) => {
                             Rejection::Unavailable.response(&id)
                         }

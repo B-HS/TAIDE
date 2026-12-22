@@ -40,6 +40,7 @@
 - `[U]` UI 하네스: `UIT/*.rs`. egui `Context`를 직접 만들어 `NativeEditor`·위젯을 한 프레임씩 돌리고 `FullOutput.shapes`·accesskit 노드로 단언합니다. `--features native-host,inspection`이 필요합니다.
 - `[A]` 실제 App: `APP/application-*-tests.rs`. `NativeApplication`을 egui kittest 프레임(`eframe::Frame::_new_kittest()`)으로 돌리는 앱 lib 검사입니다(`--lib`). 진짜 창·GUI를 띄우지 않습니다.
 - `[L]` 실제 LSP child: `MOCK`에 `--native-<기능>` 모드를 추가하고, 임시 bin 디렉터리에 서버 이름의 셸 스크립트(`exec '<mock 경로>' <모드>`)를 써서 `LspBridge::connect`로 실제 자식 프로세스를 띄웁니다.
+    - 갱신(2026-12-22): `MOCK`은 클라이언트가 선언한 능력을 보고 행동합니다. `textDocument.publishDiagnostics`를 선언하지 않으면 진단을 보내지 않습니다. 능력은 `APP/lsp.rs` `client_capabilities`에 모여 있고, 원본 능력 표(`native/taide-native-app/tests/fixtures/lsp-client-capabilities.json`)와 다르면 `APP/lsp-capabilities-tests.rs`가 실패합니다. 서버가 능력을 보고 보내는 응답을 재현하는 모드는 능력을 확인한 뒤 보내게 만듭니다(QA `2026-12-22-native-lane-fix-desktop-25-client-capabilities.md`).
 
 ### 0.3 실행 명령
 
