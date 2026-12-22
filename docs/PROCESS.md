@@ -287,9 +287,14 @@
             - 원본 참조 worktree: `/Users/woka/personal-repo/TAIDE-lanes/old-taide`(`326d5a35`, detached, 읽기 전용으로 씀)
             - 시간 제한(2026-12-22 14:50 사용자 "작업은 5시 30분까지가 마지노선이야 … 넘어갈것같으면 그전에 작업을 멈춰야해"): 17:00 뒤에는 새 작업을 시작하지 않고 17:30 전에 푸시와 인계 기록까지 마침. 주요 화면 비교와 정식 release 는 다음으로 미룸
             - [ ] `fix-desktop-22`(주기 배치 저장, 생명 주기 동작 대조) `wf_9a00e1be-d1f`(task `w6wohl237`), `fix-desktop-23`(흔들리는 검사) `wf_65877912-bb5`(task `wspw00oh2`): 14:53 시작, 기준 `3f6b2323`, 지시문 `docs/utils/2026-12-13-native-fix-lanes/fix-desktop-22.json`·`fix-desktop-23.json`. 16:20 에 끝난 것만 병합
+                - 중단(2026-12-22 15:35): 두 lane 이 앱 검사를 돌리던 중 기기가 강제로 다시 시작됨. 사용자는 메모리 부족으로 보고 이 기기에서 빌드를 이어 가지 않기로 함(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 18절). 둘 다 첫 구현 단계에서 끊겨 리뷰 결과가 없음
+                - [x] 작업자의 미커밋 변경을 lane 브랜치에 커밋하고 원격에 푸시: `lane/fix-desktop-22` `066e9772`(10개 파일), `lane/fix-desktop-23` `cf0eda89`(20개 파일). 병합하지 않음. 다른 기기에서 미커밋 상태로 되살리는 절차를 임시 worktree 로 시험해 같은 트리를 확인
+                - [x] 지시문 두 개에 "다시 시작할 때" 절을 넣고 실행 script 재생성, `docs/HANDOFF.md` 와 새 세션 프롬프트 재작성
+                - [ ] `fix-desktop-22` 재개: 마지막 수정 뒤의 컴파일·검사 결과가 없음. 검사 통과 확인, rustfmt, 문서, `lifecycle-parity` 묶음, 리뷰가 남음
+                - [ ] `fix-desktop-23` 재개: 코드 완료(앱 lib 4-thread 1509 통과, clippy·fmt 0). 16-thread 1회, 문서, 리뷰가 남음
             - 사용자 결정(2026-12-22): beta 없이 바로 출시, Windows·Linux 단축키 겹침은 경고로만 두고 고치지 않음(`docs/acknowledge/2026-12-22-native-direct-release-without-beta.md`)
             - [x] 기능표 commands-ui-106·107·108·114 재판정(2026-12-22 13:10): 네 행 모두 남은 것이 다른 OS 의 키 겹침뿐임을 행마다 읽고 확인해 complete 로 올림. 630행, complete 592, partial 12, not-applicable 26(98.0%)
-        - [ ] release 확인: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤). 2026-12-22 에 찾은 것: 같은 workflow 의 Tauri `build` job 이 2026-12-04 의 3회 모두 실패했고 태그 release 를 막음. 서명과 무관하고 cargo 1.100 의 빌드 폴더 배치와 `tauri-build` 2.6.3 의 경로 계산이 어긋난 것으로 추정(`docs/bug/2026-12-22-release-tauri-build-cargo-layout.md`). 이 단계에서 재현하고 고침
+        - [x] release 확인(2026-12-22 15:15 완료, run 50985973799, `14f35cd2`): `test-rust`·`native` 통과, 서명 `valid on disk`, 공증 `Accepted`, staple 성공, `TAIDE-native.zip` 28,706,103 bytes. `LSMinimumSystemVersion` 11.0 은 같은 포장 script 의 로컬 번들에서 확인한 값이고 이 실행의 산출물을 내려받아 보지는 않음. 같은 커밋의 CI run 50985974795 도 전체 통과. 아래는 실행 전에 적은 내용: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤). 2026-12-22 에 찾은 것: 같은 workflow 의 Tauri `build` job 이 2026-12-04 의 3회 모두 실패했고 태그 release 를 막음. 서명과 무관하고 cargo 1.100 의 빌드 폴더 배치와 `tauri-build` 2.6.3 의 경로 계산이 어긋난 것으로 추정(`docs/bug/2026-12-22-release-tauri-build-cargo-layout.md`). 이 단계에서 재현하고 고침
         - [x] `docs/PROCESS.md` 가 300줄을 넘어, 2026-12-04 원격 클라이언트 lane 절(2026-12-14 에 삭제된 기능의 기록) 네 개를 `docs/history/2026-12-21-process-archive-remote-client-lanes.md` 로 옮김
     - 취소(2026-12-14 원격 삭제 결정): 4차 `rw-fix-closing`(remote-web clippy·fmt를 게이트에 편입. 1건)
     - [ ] 차수마다 병합 → 앱·UI `cargo check --all-targets` → 병합 게이트 → 푸시 → worktree·브랜치·target 회수
