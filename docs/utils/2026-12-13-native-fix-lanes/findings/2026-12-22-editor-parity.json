@@ -1,0 +1,1399 @@
+{
+ "source": "docs/utils/2026-12-22-native-editor-parity-audit.js",
+ "areas": [
+  {
+   "area": "editorBody",
+   "coverage": [
+    {
+     "screen": "02-editor-ts (어두운 테마, TypeScript, 기본 상태)",
+     "elementsCompared": 20,
+     "note": "breadcrumb 위치·구분 아이콘, 줄 번호 크기·색·오른쪽 정렬, 여백 칸 폭, 줄 높이 20, 현재 줄 강조, 구문 색(원본 JSON 의 토큰 색과 native 그림을 눈으로 대조), 굵은 Date·기울임, 괄호 3단계 색(#ffd700, #da70d6, #179fff), 들여쓰기 안내선을 비교했습니다. 글자 세로 위치는 원본 y 99.3, native 102 입니다. 줄 상자 3px 차이가 원인이고 줄 안에서의 차이는 0.3px 입니다. 본문 왼쪽 시작 1px 차이는 배율 1 의 글자 폭 반올림(24 대 23)이라 적지 않았습니다."
+    },
+    {
+     "screen": "03-editor-rust (Rust, 같은 글자 강조, Git 변경 막대)",
+     "elementsCompared": 10,
+     "note": "1행 use 의 단어 강조 배경, semantic 색, 문자열 안 괄호 색, 주석 기울임, 안내선이 같습니다. 단어 강조와 선택 강조의 색 계산은 native editor-highlights.rs 와 Monaco 기본값을 코드로 대조했습니다."
+    },
+    {
+     "screen": "50-markdown-source",
+     "elementsCompared": 8,
+     "note": "제목·목록·인용·굵게·기울임·괄호 색이 같습니다. 첫 줄은 도구 줄이 하나 더 있어 6px 아래입니다(editorBody-4). 도구 줄의 버튼 모양과 아래 테두리는 기존 terminalPreview-5 라 적지 않았습니다."
+    },
+    {
+     "screen": "54-json",
+     "elementsCompared": 7,
+     "note": "키·숫자·true/null 색이 다릅니다(editorBody-6). native 의 캐럿, 괄호 짝 상자, 밝은 안내선은 native 만 포커스와 커서 이벤트가 있어서 생긴 상태 차이입니다. 괄호 짝 테두리 1px 안쪽, 배경 #0064001a, 활성 안내선 색(editor.whitespace)은 코드로 확인해 같습니다."
+    },
+    {
+     "screen": "70-light-editor (밝은 테마 구문 색)",
+     "elementsCompared": 8,
+     "note": "원본 캡처에서 키워드·문자열·숫자가 본문색인 것은 앱을 켠 채 테마를 바꾼 뒤에만 나는 원본 결함으로 판단했습니다. @shikijs/primitive dist/index.mjs 416행은 테마 이름이 바뀔 때만 색표를 다시 만드는데, TAIDE 는 늘 'taide' 라는 이름을 씁니다(build-shiki-theme.ts). 그래서 예전 어두운 색표의 색을 밝은 규칙에서 찾지 못해 기본색이 됩니다. 밝은 테마로 앱을 새로 켜면 정상 색입니다. native 는 키워드·문자열·숫자에 구문 색이 칠해지므로 차이로 적지 않았습니다. 괄호 색(#0431fa, #319331, #7b3814)은 같습니다."
+    },
+    {
+     "screen": "65-split-right",
+     "elementsCompared": 4,
+     "note": "나뉜 칸의 breadcrumb, 현재 줄 강조, 줄 번호를 비교했습니다. 오른쪽 칸은 열린 파일이 달라 구문 색을 비교하지 않았습니다."
+    },
+    {
+     "screen": "선택·여러 커서·캐럿·IME 조합 (코드만)",
+     "elementsCompared": 14,
+     "note": "선택 폭·모서리·비활성 색, 캐럿 2px 폭과 1px 왼쪽 이동, 깜박임 0.5초와 20회, 부드러운 이동 80ms, block·underline 모양, 읽기 전용의 고정 캐럿을 editor-caret.rs 와 viewCursors.css 등으로 대조했습니다. 캐럿은 같습니다."
+    },
+    {
+     "screen": "접기 단추와 접힌 줄 (코드만)",
+     "elementsCompared": 8,
+     "note": "자리(줄 번호 끝에서 15px 가 중심), 크기 상자 18.2px, 0.5초 fade, 여백 칸 hover 때만 표시, 접힌 것은 늘 표시, 색(appSidebar.iconDefault), 접힌 줄 배경 0.3, 말줄임표 #808080, 손가락 커서가 같습니다. 아이콘 종류만 다릅니다(editorBody-7)."
+    },
+    {
+     "screen": "공백 표시와 rulers (코드만)",
+     "elementsCompared": 5,
+     "note": "점 반지름(칸 폭/7), 탭 화살표, 색, ruler 색 #5a5a5a/#d3d3d3 상수를 확인했고 차이를 찾지 못했습니다."
+    },
+    {
+     "screen": "breadcrumb hover (코드만)",
+     "elementsCompared": 6,
+     "note": "높이 32, 간격 2, 안쪽 여백 4/2, 구분 아이콘 14px 과 불투명도 0.6 이 같습니다. 굵기(editorBody-5)와 hover 모서리·색(editorBody-9)이 다릅니다."
+    }
+   ],
+   "notCovered": [
+    "선택, 여러 커서, 접기 단추 hover, 접힌 줄, 공백 표시, IME 조합, breadcrumb hover 는 캡처가 없어 코드로만 비교했습니다. 실제 그림은 보지 못했습니다.",
+    "codicon 쉐브론의 정확한 윤곽은 codicon.ttf 를 풀지 못해 재지 않았습니다(editorBody-7 의 원본 px 는 추정).",
+    "breadcrumb 드롭다운 목록의 모양과 동작, 심볼 구간이 여러 개일 때와 좁은 폭에서의 가로 스크롤은 비교하지 않았습니다.",
+    "rust, typescript, markdown, json 밖의 언어(css, html, python 등)의 구문 색은 비교하지 않았습니다. 밝은 테마의 native 구문 색도 테마 파일 값과 하나씩 대조하지 않고 그림으로만 봤습니다.",
+    "기본 어두운·밝은 테마 밖의 번들 테마에서 본문 색은 확인하지 않았습니다.",
+    "괄호 쌍 안내선(기본 꺼짐)은 native 코드만 읽었고 원본 계산식과 줄 단위로 대조하지 않았습니다.",
+    "줄바꿈을 켠 상태, 아주 긴 줄, 큰 파일에서의 본문 표시는 비교하지 않았습니다.",
+    "untitled 탭과 앱 설정 파일 탭의 본문 위쪽 간격은 확인하지 않았습니다.",
+    "editorMarks 영역 몫으로 보여 findings 에 넣지 않은 것: 65-split-right 에서 글이 minimap 밑으로 넘칠 때 native 는 minimap 왼쪽에 6px 어두운 그림자를 그립니다(editor-minimap.rs 462행 부근). 원본 캡처에는 그림자가 없고, 그 색 변수 --vscode-shadow-md 는 monaco 소스에서 minimap.css 28행의 사용만 찾았고 정의는 찾지 못했습니다. 원본은 넘친 글이 minimap 아래로 아주 옅게 비치고 native 는 잘립니다. overview ruler 왼쪽 선도 native 가 더 밝습니다."
+   ],
+   "findings": [
+    {
+     "id": "editorBody-1",
+     "screen": "편집기 본문(모든 파일 탭)",
+     "element": "여러 줄 선택에서 줄 끝을 넘는 부분의 폭",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/viewParts/viewLines/viewLines.js",
+      "line": 358,
+      "value": "다음 줄로 이어지는 선택은 줄의 글 끝에서 typicalHalfwidthCharacterWidth(13px 글꼴에서 약 7.8px) 한 칸만 더 칠함. 빈 줄은 약 7.8px 조각만 보임"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-paint.rs",
+      "line": 176,
+      "value": "end > bytes.end 이고 감긴 줄이 아니면 right_x = text_rect.right(). 글 끝부터 본문 오른쪽 끝(minimap 앞)까지 전부 칠함"
+     },
+     "visibleEffect": "두 줄 이상 끌어서 선택하거나 ⌘A 를 누르면 원본은 글자 길이를 따라 들쭉날쭉한 모양인데 native 는 마지막 줄을 뺀 모든 줄이 화면 오른쪽 끝까지 띠로 칠해집니다. 1400px 창에서 짧은 줄은 수백 px 이 더 칠해집니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "선택 그리기",
+     "fix": "native/taide-native-ui/src/editor-paint.rs selection() 의 right_x 를 text_rect.right() 대신 right.left() + 반각 글자 폭('n' 의 advance, 13px 에서 약 7.8)으로 바꿉니다. 감긴 줄의 이어지는 행은 지금처럼 글 끝까지만 칠합니다. editorBody-8 의 모서리 규칙과 함께 고치는 편이 좋습니다."
+    },
+    {
+     "id": "editorBody-2",
+     "screen": "편집기 본문(모든 파일 탭)",
+     "element": "현재 줄 강조의 범위와 선택 중 표시",
+     "kind": "state",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/viewParts/currentLineHighlight/currentLineHighlight.js",
+      "line": 150,
+      "value": "renderLineHighlight 기본값 'line': 본문 영역에만 칠하고 줄 번호 칸은 제외(캡처에서 x 347 부터), 모든 선택이 비어 있을 때만 칠함, 커서가 여러 개면 모든 커서 줄"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-paint.rs",
+      "line": 155,
+      "value": "self.rect.left()(캡처에서 x 297)부터 전체 폭을 칠함. 109행은 primary 커서 줄인지만 보고 선택 여부를 보지 않음"
+     },
+     "visibleEffect": "커서 줄의 띠가 줄 번호 칸 약 50px 까지 이어집니다. 글자를 선택해도 띠가 남아 반투명 선택 색과 겹쳐 그 줄만 더 밝아집니다. 여러 커서에서는 첫 커서 줄만 강조됩니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "",
+     "fix": "native/taide-native-ui/src/editor-paint.rs: 모든 선택이 비어 있을 때만, text_rect.left() 부터 text_rect 폭으로, 커서가 있는 모든 줄(감긴 줄은 그 줄의 모든 행)에 칠합니다. 현재 줄 번호 색은 지금처럼 primary 줄만 바꿉니다."
+    },
+    {
+     "id": "editorBody-3",
+     "screen": "편집기 본문에 한글을 입력하는 동안",
+     "element": "조합 중인 글자의 표시와 캐럿",
+     "kind": "behavior",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/controller/editContext/textArea/textAreaEditContext.js",
+      "line": 232,
+      "value": "onType 이 조합 중에도 글자를 바로 문서에 넣음(compositionType 또는 type). 뒤 글자가 오른쪽으로 밀리고 토큰 색이 칠해짐. WKWebView 는 조합 이벤트를 주지 않아(old-taide src/shared/lib/ime-composition.ts 6행) 조합 중 숨김 상태로 들어가지 않으므로 캐럿도 보이는 것으로 판단"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-paint.rs",
+      "line": 360,
+      "value": "composition(): 문서에 넣지 않고 캐럿 자리에 editor.background 로 채운 상자를 덮은 뒤 본문색 글자와 캐럿 색 1px 밑줄을 그림. 뒤 글자는 밀리지 않음. editor-caret.rs 261행에서 조합 중에는 캐럿을 그리지 않음"
+     },
+     "visibleEffect": "줄 가운데에 한글을 치면 조합이 끝날 때까지 뒤 글자가 상자에 가려집니다(한글 한 글자 약 11px, 영문 1.4자). 현재 줄 강조 위에서는 배경색 상자가 어둡게 뜨고, 글자마다 밑줄이 나타났다 사라지며 캐럿이 없어집니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "native/taide-native-ui/src/editor_surface.rs 4281-4291행과 editor-geometry.rs 의 행 배치: preedit 을 그 행의 글에 끼워 넣어 배치하고(인라인 제안에 쓰는 injection 경로 활용) 뒤 글자를 밀어냅니다. 배경 상자와 밑줄은 없애고, 캐럿은 preedit 끝에 계속 그립니다. 원본 WKWebView 에서 시스템 밑줄이 보이는지는 실제 화면으로 확인하지 못했습니다."
+    },
+    {
+     "id": "editorBody-4",
+     "screen": "편집기 본문의 첫 줄(모든 파일 탭)",
+     "element": "breadcrumb 과 본문 사이의 간격",
+     "kind": "layout",
+     "original": {
+      "file": "old-taide/src/widgets/editor-pane/editor-pane.tsx",
+      "line": 513,
+      "value": "flex-col 에 gap 없음. breadcrumb(h-8, 아래 테두리 y 96) 바로 아래 y 97 에서 첫 줄 상자가 시작. 글자 y 99.3"
+     },
+     "native": {
+      "file": "native/taide-native-app/src/domains/editor.rs",
+      "line": 7019,
+      "value": "같은 ui 에 breadcrumb, 도구 줄, 본문을 차례로 놓으면서 egui 기본 item_spacing.y 3 이 끼는 것으로 보임(이 경로에서 y 간격을 0 으로 정하는 곳이 없음). 첫 줄 상자가 y 100, 글자 y 102 에서 시작. 마크다운은 도구 줄이 있어 두 번 끼어 6px"
+     },
+     "visibleEffect": "breadcrumb 아래 선과 첫 줄 사이에 배경색 틈 3px(마크다운 파일은 6px)이 보이고 본문 전체가 그만큼 내려갑니다. 첫 줄이 현재 줄일 때 띠가 선에서 떨어져 보여 눈에 띕니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "egui 기본 item_spacing.y 3",
+     "fix": "native/taide-native-app/src/domains/editor.rs 에서 breadcrumb 을 그리기 전에 ui.spacing_mut().item_spacing.y = 0.0 을 넣습니다. 읽기 전용 띠와 충돌 띠도 원본은 간격 0 이라 함께 맞습니다. 고친 뒤 줄 안에서 남는 글자 차이는 약 0.3px 입니다."
+    },
+    {
+     "id": "editorBody-5",
+     "screen": "편집기 breadcrumb",
+     "element": "마지막(강조) 구간의 굵기",
+     "kind": "typography",
+     "original": {
+      "file": "old-taide/src/features/editor/breadcrumb-segment.tsx",
+      "line": 24,
+      "value": "text-editor-foreground font-medium. 캡처의 index.ts 는 12px, 굵기 500, 폭 45.6"
+     },
+     "native": {
+      "file": "native/taide-native-app/src/breadcrumb-menu.rs",
+      "line": 68,
+      "value": "emphasized 여도 FontId::proportional(12) 라 굵기 400, 폭 44.1. 색만 바뀜"
+     },
+     "visibleEffect": "경로 끝의 현재 파일이나 심볼 이름이 원본처럼 조금 굵게 강조되지 않습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "font-medium 빠짐",
+     "fix": "native/taide-native-app/src/breadcrumb-menu.rs 68행: emphasized 일 때 앱의 medium(500) 글꼴 family 로 galley 를 만듭니다."
+    },
+    {
+     "id": "editorBody-6",
+     "screen": "JSON 파일",
+     "element": "키·숫자·true/null·따옴표·쉼표의 구문 색",
+     "kind": "color",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/languages/features/json/jsonMode.js",
+      "line": 85,
+      "value": "JSON 파일을 처음 열면 Monaco 내장 JSON 토크나이저가 앱이 등록한 shiki 토크나이저를 덮는 것으로 판단. 캡처에서 키와 문자열 #a6e3a1, 숫자와 쉼표·콜론 #cdd6f4, true/null #cba6f7. 처음 여는 다른 언어의 파일을 열거나 테마를 바꾸면 shiki 가 다시 등록됨(old-taide shiki-monaco.ts attachShikiTokensProvider)"
+     },
+     "native": {
+      "file": "native/taide-native-app/src/editor-syntax.rs",
+      "line": 1,
+      "value": "늘 TextMate 문법 색(그림 기준): 키 연보라, 따옴표 회색, 숫자와 true/null 주황, 쉼표·콜론 하늘색. 파일 첫 줄은 자리 표시이고 정확한 줄은 확인하지 않음"
+     },
+     "visibleEffect": "package.json 같은 파일의 키가 원본 캡처에서는 초록, native 에서는 연보라입니다. 원본도 세션 중 다른 언어 파일을 열면 native 와 같은 색으로 바뀔 수 있습니다.",
+     "prominence": "medium",
+     "certainty": "uncertain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "고치지 않는 쪽을 권합니다. 원본은 의도한 shiki 색이 등록 순서 때문에 덮이는 결함으로 보이고, native 는 의도한 색입니다. '원본과 다름'으로 결정 문서에 적어 두면 됩니다. 원본에서 다른 파일을 연 뒤 JSON 색이 바뀌는지는 실행해 보지 못했습니다."
+    },
+    {
+     "id": "editorBody-7",
+     "screen": "편집기 줄 번호 옆 여백 칸(hover, 접힌 줄)",
+     "element": "접기 단추 아이콘의 모양과 굵기",
+     "kind": "icon",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/folding/browser/foldingDecorations.js",
+      "line": 26,
+      "value": "codicon chevron-down / chevron-right 글리프, 글꼴 크기 140%(18.2px). 획 약 1.1px, 긴 쪽 약 11px 로 추정(글꼴 파일을 재지 않음)"
+     },
+     "native": {
+      "file": "native/taide-native-app/src/domains/editor.rs",
+      "line": 7497,
+      "value": "Lucide chevron-right(24 격자, 선 2, 둥근 끝)를 18.2px 상자에 그려 회전. 획 약 1.5px, 긴 쪽 약 9.1px(선 끝 포함 약 10.6px)"
+     },
+     "visibleEffect": "여백 칸에 마우스를 올렸을 때 나오는 화살표가 원본보다 굵고 끝이 둥글며 조금 작습니다. 자리와 색은 같습니다.",
+     "prominence": "medium",
+     "certainty": "uncertain",
+     "knownCandidate": false,
+     "sharedCause": "codicon 대신 Lucide",
+     "fix": "native/taide-native-app/src/domains/editor.rs 의 paint_fold_control 에서 이미 등록된 codicon 글꼴(taide_native_ui::font_families::codicons)로 접힘 U+EAB6, 펼침 U+EAB4 를 글꼴 크기의 1.4배로 rect 가운데에 그립니다. 고정 줄(sticky scroll)의 접기 단추도 같은 아이콘인지 함께 확인합니다."
+    },
+    {
+     "id": "editorBody-8",
+     "screen": "편집기 본문",
+     "element": "선택 영역의 모서리와 여러 선택의 위아래 1px",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/viewParts/selections/selections.css",
+      "line": 22,
+      "value": "roundedSelection 기본값으로 바깥 모서리 3px 둥글림, 이웃 줄과 만나는 안쪽 모서리는 반대로 둥글림(selections.js). 선택이 둘 이상이면 첫 줄 위와 마지막 줄 아래를 1px 줄임"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-paint.rs",
+      "line": 180,
+      "value": "selection() 의 rect_filled 모서리 0.0. 줄마다 각진 사각형이고 1px 줄임도 없음"
+     },
+     "visibleEffect": "선택의 모서리가 원본과 달리 각져 보입니다. editorBody-1 을 고치면 줄마다 끝이 달라져 모서리가 지금보다 더 잘 보입니다.",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "선택 그리기",
+     "fix": "native/taide-native-ui/src/editor-paint.rs: 줄별 사각형의 바깥 모서리를 3px 로 둥글리고, 이웃 줄과 끝이 (반각 글자 폭/4) 안에서 같으면 평평하게, 안쪽이면 3px 반대 모서리를 그리는 selections.js 규칙을 옮깁니다."
+    },
+    {
+     "id": "editorBody-9",
+     "screen": "편집기 breadcrumb",
+     "element": "구간 hover 배경의 모서리와 색",
+     "kind": "color",
+     "original": {
+      "file": "old-taide/src/features/editor/breadcrumb-segment.tsx",
+      "line": 27,
+      "value": "hover:bg-app-sidebar-item-hover, rounded-sm 4px(--radius 6px 에서 2px 뺌)"
+     },
+     "native": {
+      "file": "native/taide-native-app/src/breadcrumb-menu.rs",
+      "line": 10,
+      "value": "RADIUS 2. 88행의 hover 색은 presentation-refresh.rs 338·347행의 explorer.itemHover 로 보임"
+     },
+     "visibleEffect": "hover 배경이 덜 둥급니다. 앞선 대조 기록에 따르면 번들 테마 47개 중 11개는 배경색도 원본과 다릅니다(이번에 다시 세지 않음).",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "rounded-sm 을 2로 옮김",
+     "fix": "native/taide-native-app/src/breadcrumb-menu.rs: RADIUS 를 ui_tokens::RADIUS_SM(4)으로, breadcrumb 의 hover 색을 appSidebar.itemHover 로 바꿉니다. 같은 Appearance 를 쓰는 심볼 목록의 색은 그대로 둡니다."
+    }
+   ]
+  },
+  {
+   "area": "editorMarks",
+   "coverage": [
+    {
+     "screen": "02-editor-ts, 65-split-right (minimap, overview ruler, 스크롤 막대)",
+     "elementsCompared": 14,
+     "note": "minimap 폭·글자·slider 색·전체 줄 강조, overview ruler 칸 나누기·최소 높이 6px·커서 표시, 스크롤 막대 두께 14/12와 나타나고 사라지는 시간은 같음. 테두리 선, 그림자, 현재 줄 강조 폭, 반투명, 가로 스크롤 끝이 다름."
+    },
+    {
+     "screen": "03-editor-rust, 70-light-editor (Git 변경 막대, 밝은 테마의 표시)",
+     "elementsCompared": 5,
+     "note": "변경 막대 3px·줄 번호 칸 바로 오른쪽·색 키, 삭제 삼각형 6x8px는 같음. 70-light-editor는 원본이 두 칸으로 나뉜 상태라 막대와 선만 비교함."
+    },
+    {
+     "screen": "04-problems, 02-editor-ts (문제 밑줄)",
+     "elementsCompared": 6,
+     "note": "오류·경고·정보 물결 모양(6x3px, 굵기 1px)과 색 키는 코드 값이 같음. 힌트 점은 다름. native 캡처에는 TypeScript 문제가 없어(다른 lane이 고치는 중) 밑줄은 코드로만 비교함. 불필요한 코드 흐리게 하기는 원본도 marker에 tags를 넘기지 않아(diagnostics.ts 40-46) 표시하지 않으므로 차이가 아님."
+    },
+    {
+     "screen": "46-find-replace (찾기 일치 강조, 찾기 창을 열었을 때의 본문 위치)",
+     "elementsCompared": 6,
+     "note": "일치 색 키, overview ruler 가운데 칸, minimap 표시는 같음. 본문이 내려가는 것, 현재 일치 줄 강조, 색 겹침, 위쪽 그림자가 다름. 캡처에는 일치가 없어(No results) 강조색은 코드로만 비교함."
+    },
+    {
+     "screen": "고정 줄(sticky scroll)",
+     "elementsCompared": 9,
+     "note": "코드 비교만. 바탕·아래 선·그림자·hover 색, 줄 번호 색, 접기 단추, 마지막 줄 1px 이동, 누름 동작이 같음."
+    },
+    {
+     "screen": "code lens, inlay hint",
+     "elementsCompared": 10,
+     "note": "코드 비교만. 글자 크기 0.9배, 줄 높이, 구분자, 오른쪽 여백, hover 색, 나타나는 시간 0.1초, inlay hint 색과 바탕 10%가 같음."
+    },
+    {
+     "screen": "인라인 AI 제안과 도구 줄",
+     "elementsCompared": 8,
+     "note": "코드 비교만. 제안 글자의 기본 색 키는 테마 값과 기본값을 쓰는 구조까지 봄. 도구 줄의 글자 크기, 키 상자, 모서리가 다름."
+    },
+    {
+     "screen": "인라인 AI 편집 칸(입력, 생성 중, 미리보기)",
+     "elementsCompared": 12,
+     "note": "코드 비교만. 입력 틀, 위치, 단추, 회전 표시, 미리보기 여백이 다름."
+    },
+    {
+     "screen": "snippet 자리 표시",
+     "elementsCompared": 2,
+     "note": "코드 비교만. native에는 강조가 없음."
+    },
+    {
+     "screen": "충돌 구역 표시",
+     "elementsCompared": 4,
+     "note": "코드 비교만. 현재·들어오는 쪽 바탕색 키, 시작 줄의 3px 막대, 충돌 파일에서 변경 막대를 숨기는 것이 같음."
+    },
+    {
+     "screen": "적재 중, 열 수 없는 파일, 열기 실패, 오류 경계",
+     "elementsCompared": 9,
+     "note": "코드 비교만. 빈 화면, 글자 14/12px, 불투명도 0.7, 간격 8px, 초안 띠의 여백 12x6이 같음. 새 파일 탭의 적재 중 화면만 다름."
+    },
+    {
+     "screen": "작업 방식 참고",
+     "elementsCompared": 0,
+     "note": "JSON 목록을 읽을 때 허용 목록에 없는 python3 한 줄을 두 번 썼습니다. 읽기만 했고 바꾼 파일은 없습니다. 쓴 파일은 editor-audit/editorMarks.json과 compare/ 아래 그림뿐입니다."
+    }
+   ],
+   "notCovered": [
+    "읽기 전용·큰 파일 안내 띠(terminalPreview-17)와 blame 줄(git-18): 지시에 따라 적지 않음",
+    "충돌·복원 안내 띠(conflict_banner.rs): 2026-12-22-screen-parity.json의 git-7·8·9에 이미 있어 다시 재지 않음",
+    "메시지 풍선(editor-message.rs): editorWidgets 영역이라 보지 않음",
+    "찾기 창 자체의 위치·모서리·입력 칸: editorWidgets 영역이라 보지 않음",
+    "46-find-replace에서 원본은 커서가 있는 import가 강조되고 native는 강조되지 않는 것: 커서 열이 서로 다르고(1열, 2열) 같은 글자 강조는 editorBody 영역이라 원인을 확인하지 않음",
+    "스크롤 막대를 끌거나 빈 곳을 눌렀을 때, minimap slider hover, 휠 스크롤의 실제 움직임: 그림이 없어 코드의 상수만 확인함",
+    "배율 2(레티나)에서의 실제 모습: 캡처가 배율 1이라 overview ruler 테두리의 레티나 값은 코드로 계산함",
+    "제안 글자의 구문 색(syntax-highlighted 0.7)과 여러 줄 제안의 줄 간격",
+    "snippet 자리 표시, AI 제안, AI 편집 칸, code lens, inlay hint, 고정 줄, 충돌 구역의 실제 화면: 캡처가 없어 코드로만 비교함",
+    "minimap 구역 제목(MARK 주석)의 글꼴 굵기 500과 글자 간격",
+    "세로 자(rulers)와 접힌 줄 표시의 색"
+   ],
+   "findings": [
+    {
+     "id": "editorMarks-1",
+     "screen": "찾기 창을 열었을 때의 편집기",
+     "element": "본문의 세로 위치",
+     "kind": "behavior",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findWidget.js",
+      "line": 546,
+      "value": "첫 줄 위에 찾기 창 높이만큼 빈 구역을 넣고 scrollTop도 같은 만큼 더함. 본문은 화면에서 움직이지 않고 찾기 창이 본문 위에 겹침. 캡처에서 1행 y 107 그대로"
+     },
+     "native": {
+      "file": "native/taide-native-app/src/domains/editor.rs",
+      "line": 7442,
+      "value": "ui.allocate_space로 찾기 창 높이 + 4px를 편집기 위에 떼어 둠. 캡처에서 1행이 y 109에서 178로 내려가고 편집기 높이도 그만큼 줄어듦"
+     },
+     "visibleEffect": "⌘F를 누르면 본문 전체가 약 70px 아래로 내려가고 닫으면 다시 올라옵니다. 원본은 보고 있던 줄이 제자리에 있습니다. 바꾸기 줄을 펼칠 때도 같습니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "find-reserved-height",
+     "fix": "domains/editor.rs 7441-7443의 allocate_space를 없애고 찾기 창을 편집기 위에 겹쳐 그립니다. 편집기에는 SurfaceExtras.zones에 after_line None, height = reserved_height인 구역을 넣고, 구역이 생기거나 높이가 바뀐 만큼 scroll.y를 더하고 닫을 때 뺍니다. 선택이 찾기 창 뒤에 가려지거나 여러 줄이면 원본(findWidget.js 444-468)처럼 더하지 않습니다. editor-locations.rs 1815-1819도 같은 방식입니다. 찾기 창 위치를 고치는 editorWidgets 항목과 함께 고쳐야 합니다."
+    },
+    {
+     "id": "editorMarks-2",
+     "screen": "긴 줄이 있는 편집기, 나눈 편집기",
+     "element": "minimap 왼쪽 그림자",
+     "kind": "extra",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/viewParts/minimap/minimap.css",
+      "line": 28,
+      "value": "box-shadow: var(--vscode-shadow-md). 이 변수는 monaco-editor와 old-taide 어디에도 정의가 없어 그림자가 그려지지 않음. 65-split-right 캡처에도 없음"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-minimap.rs",
+      "line": 457,
+      "value": "본문이 오른쪽으로 넘치면 폭 6px에 투명에서 app.shadow(기본 테마 #00000066)까지의 세로 그림자를 그림"
+     },
+     "visibleEffect": "화면보다 긴 줄이 하나라도 있으면 본문과 minimap 사이에 위아래로 긴 어두운 띠가 생깁니다. 편집기를 나누면 거의 늘 보입니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "monaco-undefined-css-variable",
+     "fix": "editor-minimap.rs 457-469의 그림자 mesh와 SHADOW_WIDTH, MinimapFrame.horizontal_overflow, EditorMinimapColors.shadow를 지웁니다. editor_surface.rs 4257의 전달도 지웁니다."
+    },
+    {
+     "id": "editorMarks-3",
+     "screen": "모든 편집기",
+     "element": "overview ruler(세로 스크롤 막대 자리)의 테두리 선",
+     "kind": "color",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/viewParts/overviewRuler/decorationsOverviewRuler.js",
+      "line": 407,
+      "value": "canvas 가장자리 x=0에 lineWidth 1로 그려 절반이 잘림. #7f7f7f4d가 기기 픽셀 하나에 절반 농도로 나옴(배율 1 캡처에서 바탕과의 차이 14). 위쪽 가장자리에도 같은 선이 있음"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-overview.rs",
+      "line": 183,
+      "value": "폭 1.0pt를 #7f7f7f4d 그대로 채움(캡처에서 바탕과의 차이 27.7). 위쪽 선은 없음"
+     },
+     "visibleEffect": "minimap 오른쪽의 세로선이 원본보다 두 배 진합니다. 레티나에서는 폭도 두 배라 더 두드러집니다. 모든 파일에서 늘 보입니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-overview.rs의 BORDER_WIDTH 1.0 대신 기기 픽셀 하나(unit = 1.0 / pixels_per_point)를 쓰고 색에 gamma_multiply(0.5)를 적용합니다. rect 위쪽에도 높이 unit, 왼쪽 unit부터 오른쪽 끝까지 같은 색 선을 그립니다."
+    },
+    {
+     "id": "editorMarks-4",
+     "screen": "모든 편집기",
+     "element": "현재 줄 강조의 오른쪽 끝",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/viewParts/currentLineHighlight/currentLineHighlight.js",
+      "line": 162,
+      "value": "폭 = max(scrollWidth, contentWidth). contentWidth는 minimap 폭을 뺀 값이라 긴 줄이 없으면 minimap 아래에서 끝나고 스크롤 막대 자리(x 1386~1400)에는 칠해지지 않음"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-paint.rs",
+      "line": 156,
+      "value": "self.rect.width() 전체. minimap 오른쪽의 스크롤 막대 자리 14px에도 강조색이 칠해짐"
+     },
+     "visibleEffect": "minimap 오른쪽 스크롤 막대 자리에 현재 줄 높이만 한 색 조각이 따로 떨어져 보입니다. 밝은 테마에서 더 뚜렷합니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "current-line-extent",
+     "fix": "editor-paint.rs current_line의 오른쪽 끝을 min(rect.right, max(rect.right - minimap 폭, text_rect.left - scroll.x + content_width))로 둡니다. minimap이 꺼져 있으면 지금처럼 오른쪽 끝까지 칠합니다. 왼쪽 끝을 고치는 editorBody-2와 같은 함수이므로 함께 고칩니다."
+    },
+    {
+     "id": "editorMarks-5",
+     "screen": "snippet이 든 완성 항목을 넣은 뒤",
+     "element": "자리 표시(tabstop) 강조",
+     "kind": "missing",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/snippet/browser/snippetSession.css",
+      "line": 6,
+      "value": "자리마다 바탕 rgba(124,124,124,0.3)(밝은 테마 rgba(10,50,100,0.2)), 최소 폭 2px. 마지막 자리는 1px 외곽선 #525252(밝은 테마 rgba(10,50,100,0.5))"
+     },
+     "native": {
+      "file": "native/taide-native-editor/src/snippet-session.rs",
+      "line": 255,
+      "value": "Session::decorations가 범위를 계산하지만 앱과 UI에서 부르는 곳이 없어 아무것도 그리지 않음"
+     },
+     "visibleEffect": "함수 완성을 받아들이면 원본은 채워야 할 인자마다 회색 바탕이 보입니다. native는 지금 선택된 자리만 보이고 Tab으로 갈 다음 자리와 끝 자리를 알 수 없습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-completion-provider.rs에서 활성 snippet session의 decorations()를 DecorationLayer로 만들어 domains/editor.rs의 find_layers 옆에 넘깁니다. is_final이 아니면 바탕색(어두움 [124,124,124,77], 밝음 [10,50,100,51]), is_final이면 1px 외곽선(어두움 #525252, 밝음 [10,50,100,128])입니다. InlineStyle에 외곽선이 없어 border 항목을 추가해야 합니다."
+    },
+    {
+     "id": "editorMarks-6",
+     "screen": "아래로 스크롤한 편집기",
+     "element": "본문 위쪽 그림자(scroll-decoration)",
+     "kind": "missing",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/viewParts/scrollDecoration/scrollDecoration.css",
+      "line": 10,
+      "value": "scrollTop > 0이면 위쪽 6px에 scrollbar.shadow(= app.shadow, 기본 #00000066) 0 6px 6px -6px inset. 폭은 편집기 폭 - 14px. 46-find-replace 캡처의 y 97~101에서 보임"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor_surface.rs",
+      "line": 4306,
+      "value": "그리는 코드가 없음. docs/quality-assurance/2026-11-09-native-lane-git-diff-revert.md 87행에도 native 편집기에 이 그림자가 없다고 적혀 있음"
+     },
+     "visibleEffect": "스크롤해도 breadcrumb 아래에 그림자가 생기지 않아 위에 내용이 더 있다는 표시가 없습니다. 고정 줄이 떠 있는 동안에는 가려져 차이가 없습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor_surface.rs에서 minimap을 그린 뒤 overview ruler를 그리기 전에, state.scroll.y > 0이고 고정 줄이 없으면 rect.top부터 약 4~6px에 app.shadow에서 투명으로 가는 세로 그라데이션을 그립니다. 가로 범위는 rect.left부터 rect.right - 14입니다. 색은 EditorDisplayColors에 app.shadow를 추가해 넘깁니다."
+    },
+    {
+     "id": "editorMarks-7",
+     "screen": "찾기에서 일치 항목으로 옮겼을 때",
+     "element": "현재 일치가 있는 줄 전체의 강조",
+     "kind": "missing",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findDecorations.js",
+      "line": 298,
+      "value": "현재 일치의 줄 전체에 rangeHighlight 바탕. editor.rangeHighlightBackground 어두움 #ffffff0b, 밝음 #fdff0033. TAIDE 테마가 이 키를 덮어쓰지 않아 기본값이 쓰임"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find.rs",
+      "line": 655,
+      "value": "현재 일치 글자 범위의 바탕(current)만 만들고 줄 전체 강조는 없음"
+     },
+     "visibleEffect": "Enter나 F3으로 다음 일치로 갈 때 원본은 그 줄 전체에 옅은 띠가 생깁니다. 밝은 테마에서는 노란 띠라 눈에 띕니다. native는 글자 자리만 칠해져 줄을 찾기 어렵습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-find.rs decorations에서 현재 일치가 있으면 그 범위에 DecorationKind::LineBackground를 하나 더 만들어 MATCH_LAYER보다 아래에 둡니다. 색은 FindAppearance에 range 항목을 더해 어두움 [255,255,255,11], 밝음 [253,255,0,51]로 둡니다. 일치가 다음 줄 1열에서 끝나면 앞줄까지만 칠합니다."
+    },
+    {
+     "id": "editorMarks-8",
+     "screen": "힌트 문제가 있는 편집기",
+     "element": "힌트 표시 점 세 개",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/widget/codeEditor/codeEditorWidget.js",
+      "line": 1870,
+      "value": "반지름 1px 점의 중심 x 1, 5, 9, 줄 바닥에서 2px 위. 여러 줄에 걸친 힌트도 첫 줄의 두 글자에만 그림(markerDecorationsService.js _createDecorationRange)"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-diagnostics.rs",
+      "line": 10,
+      "value": "HINT_DOT_SPACING 2.0이라 중심 x 1, 3, 5, 줄 바닥에서 1.5px 위. 힌트가 걸친 모든 줄에 그림"
+     },
+     "visibleEffect": "쓰지 않는 변수 같은 힌트의 점 세 개가 서로 붙어 약 6px짜리 짧은 밑줄처럼 보입니다. 여러 줄 힌트는 줄마다 표시됩니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-diagnostics.rs의 HINT_DOT_SPACING을 4.0, HINT_BOTTOM_OFFSET을 2.0으로 바꿉니다. 힌트는 marker 시작이 있는 행에서만 그립니다."
+    },
+    {
+     "id": "editorMarks-9",
+     "screen": "인라인 AI 편집(⌘I)",
+     "element": "지시 입력 칸의 틀과 폭",
+     "kind": "layout",
+     "original": {
+      "file": "old-taide/src/features/editor/ai-inline-edit.ts",
+      "line": 83,
+      "value": "입력은 bg-transparent outline-none이라 테두리와 바탕이 없음. 입력 폭 288px에 좌우 여백 8px씩과 테두리를 더해 전체 약 306px"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-ai-edit.rs",
+      "line": 321,
+      "value": "TextEdit::singleline을 기본 틀 그대로 써서 input.background 바탕과 초점 테두리가 있는 상자가 칸 안에 하나 더 생김. 전체 폭 288px"
+     },
+     "visibleEffect": "⌘I를 누르면 둥근 칸 안에 네모 입력 상자가 또 들어 있는 모양이 됩니다. 원본은 칸 하나에 글자만 있습니다. 폭도 약 18px 좁습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "ai-edit-egui-default-widgets",
+     "fix": "editor-ai-edit.rs 321행의 TextEdit에 틀 없음(frame 없음)과 margin 0을 주고 desired_width를 288로 둡니다. 안내 글 색은 input.placeholder로 지정합니다. MIN_WIDTH는 입력 상태에서 288 + 16 + 2 = 306이 되게 합니다."
+    },
+    {
+     "id": "editorMarks-10",
+     "screen": "인라인 AI 편집(⌘I)",
+     "element": "편집 칸의 세로 위치",
+     "kind": "layout",
+     "original": {
+      "file": "old-taide/src/features/editor/ai-inline-edit.ts",
+      "line": 133,
+      "value": "content widget의 ABOVE 배치. 실제로 그려진 높이를 재서 칸의 바닥이 대상 줄의 위쪽에 맞음"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-ai-edit.rs",
+      "line": 244,
+      "value": "높이를 12 + 12 + 2 = 26px로 가정하고 위로 올림. 실제 내용은 egui 행 높이 18px 이상이라 전체가 최소 32px"
+     },
+     "visibleEffect": "편집 칸의 아래쪽이 고치려는 줄의 윗부분을 6px 이상 덮어 글자가 가려집니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "ai-edit-egui-default-widgets",
+     "fix": "editor-ai-edit.rs에서 Area의 pivot을 LEFT_BOTTOM으로 두고 위치를 anchor.top으로 줍니다. 위에 자리가 없을 때만 LEFT_TOP과 anchor.bottom을 씁니다. 자리 판단에는 지난 프레임에 잰 높이를 씁니다(editor-inline-suggest-toolbar.rs의 above 계산과 같은 방식)."
+    },
+    {
+     "id": "editorMarks-11",
+     "screen": "인라인 AI 편집(생성 중, 미리보기)",
+     "element": "회전 표시, 취소·거절·적용 단추",
+     "kind": "layout",
+     "original": {
+      "file": "old-taide/src/features/editor/ai-inline-edit.ts",
+      "line": 91,
+      "value": "회전 표시는 14px 고리(테두리 2px, 바탕 30%). 안내 글은 12px, 농도 80%. 취소는 오른쪽 끝의 × 글자(농도 70%, 바탕 없음). 거절은 바탕 없는 12px 글자. 적용은 12px, 여백 8x2, 모서리 4px"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-ai-edit.rs",
+      "line": 307,
+      "value": "egui 기본 ui.spinner(), 안내 글은 농도 100%, 취소는 안내 글 바로 옆의 바탕과 테두리가 있는 '취소' 단추(309행), 거절도 바탕과 테두리가 있는 기본 단추(302행), 적용은 기본 글자 크기와 여백(287행)"
+     },
+     "visibleEffect": "생성 중에는 오른쪽 끝의 × 대신 상자 모양 '취소' 단추가 글 옆에 붙습니다. 미리보기에서는 거절과 적용이 둘 다 상자로 보여 원본보다 무겁고 앱의 다른 단추와 모양이 다릅니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "ai-edit-egui-default-widgets",
+     "fix": "editor-ai-edit.rs 285-318행을 ui_button의 바탕 없는 모양과 기본 강조 모양으로 바꿉니다. 글자 12px, 여백 8x2, 모서리 4px입니다. 취소는 오른쪽 정렬한 ×(여백 6x2, 농도 0.7, hover 바탕 list.hoverBackground)로, 회전 표시는 지름 14px·선 2px의 고정 길이 호로 그립니다. 안내 글 농도는 0.8입니다."
+    },
+    {
+     "id": "editorMarks-12",
+     "screen": "인라인 AI 제안에 포인터를 올렸을 때",
+     "element": "제안 도구 줄(Previous, Next, Accept, Accept Word)",
+     "kind": "typography",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/base/browser/ui/actionbar/actionbar.css",
+      "line": 48,
+      "value": "글자 11px. 단축키는 8px 글자를 여백 2x3, 1px 테두리, 모서리 3px 상자에 넣고 농도 0.6. 바깥 상자의 모서리는 --vscode-cornerRadius-large가 정의되지 않아 0"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-inline-suggest-toolbar.rs",
+      "line": 33,
+      "value": "FONT_SIZE 12.0, CORNER_RADIUS 3(21행), 단축키는 테두리 없는 8px 글자"
+     },
+     "visibleEffect": "도구 줄의 글자가 1px 크고, Tab 같은 단축키가 키 모양 상자 없이 작은 글자로만 나오며, 바깥 모서리가 둥급니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "monaco-undefined-css-variable",
+     "fix": "editor-inline-suggest-toolbar.rs의 FONT_SIZE를 11.0, CORNER_RADIUS를 0으로 바꿉니다. labeled()에서 단축키마다 여백 3x2, 1px 테두리(글자색), 모서리 3px 상자를 그리고 상자 사이는 4px로 둡니다."
+    },
+    {
+     "id": "editorMarks-13",
+     "screen": "긴 줄이 있는 편집기, 나눈 편집기",
+     "element": "minimap에 가려진 본문",
+     "kind": "color",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/viewParts/minimap/minimap.css",
+      "line": 66,
+      "value": "canvas opacity 0.9라 minimap 아래로 이어지는 글자가 10% 농도로 비침(65-split-right와 70-light-editor의 원본 캡처에서 보임)"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-minimap.rs",
+      "line": 397,
+      "value": "minimap 자리를 편집기 바탕색으로 완전히 채운 뒤 그 위에 그려 글자가 경계에서 잘림"
+     },
+     "visibleEffect": "긴 줄이 minimap 경계에서 뚝 끊깁니다. 원본은 아주 옅게 이어져 줄이 더 있다는 것을 알 수 있습니다.",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "본문 행의 clip을 minimap 오른쪽(rect.right - 14)까지 넓혀 그리고, editor-minimap.rs 397행의 채우기를 없애거나 바탕색에 gamma_multiply(0.9)를 적용합니다. 이때 지금의 image 농도 0.9와 겹쳐 두 번 섞이지 않게 한쪽만 남깁니다."
+    },
+    {
+     "id": "editorMarks-14",
+     "screen": "긴 줄이 있는 편집기",
+     "element": "가로 스크롤의 범위",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/common/viewLayout/viewLayout.js",
+      "line": 225,
+      "value": "내용 폭 = 가장 긴 줄 + 4글자 + 14px, 보이는 폭 = 편집기 폭 - 여백 칸 - minimap 폭(세로 막대 14px 포함)"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor_surface.rs",
+      "line": 3240,
+      "value": "내용 폭에는 14px를 더하지만 보이는 폭(text_rect)에서는 이미 14px를 뺐음(2040행). 14px가 두 번 계산됨"
+     },
+     "visibleEffect": "오른쪽 끝까지 스크롤하면 원본보다 14px 더 밀립니다. 줄이 화면에 거의 들어맞을 때 원본에는 없는 가로 막대가 나옵니다.",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor_surface.rs 3240행에서 VERTICAL_SCROLLBAR_SIZE를 더하지 않습니다. 또는 보이는 폭에 14px를 더해 비교합니다. 줄바꿈이 켜진 분기는 그대로 둡니다."
+    },
+    {
+     "id": "editorMarks-15",
+     "screen": "인라인 AI 편집 미리보기",
+     "element": "제안 코드의 왼쪽 여백",
+     "kind": "layout",
+     "original": {
+      "file": "old-taide/src/features/editor/ai-inline-edit.ts",
+      "line": 220,
+      "value": "px-3이라 본문 왼쪽 끝에서 12px 들어가 시작하고 편집기의 가로 스크롤과 따로 스크롤됨"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-ai-edit.rs",
+      "line": 431,
+      "value": "본문 왼쪽 끝 - 가로 스크롤 값에서 시작(여백 0)"
+     },
+     "visibleEffect": "제안된 코드가 원본보다 12px 왼쪽에서 시작합니다. native는 위아래 코드와 줄이 맞아 더 자연스러워 보이므로 바꿀지는 메인이 정하는 것이 좋습니다.",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "원본대로 맞추려면 editor-ai-edit.rs 431행의 x에 12.0을 더합니다. 지금대로 두면 원본과 다르게 둔 점으로 기록합니다."
+    },
+    {
+     "id": "editorMarks-16",
+     "screen": "새 파일 탭",
+     "element": "내용을 불러오는 동안과 실패했을 때의 화면",
+     "kind": "state",
+     "original": {
+      "file": "old-taide/src/widgets/editor-pane/untitled-pane.tsx",
+      "line": 192,
+      "value": "적재 화면 없이 바로 빈 편집기를 그리고 초안을 나중에 채움. 실패 화면도 없음"
+     },
+     "native": {
+      "file": "native/taide-native-app/src/domains/editor.rs",
+      "line": 6616,
+      "value": "왼쪽 위에 egui 기본 회전 표시. 실패하면 가운데 정렬 없이 왼쪽 위에 error.to_string() 원문(6613행 근처)"
+     },
+     "visibleEffect": "새 파일 탭을 열 때 왼쪽 위에 회전 표시가 잠깐 비칠 수 있습니다. 얼마나 오래 보이는지는 실행해 보지 않아 확인하지 못했습니다.",
+     "prominence": "low",
+     "certainty": "uncertain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "domains/editor.rs 6616행의 ui.spinner()를 없애고 파일 탭처럼 빈 바탕만 그립니다. 실패는 file_loading::show_failed에 toast::describe_error 문구와 오류 색을 넘겨 가운데에 표시합니다."
+    },
+    {
+     "id": "editorMarks-17",
+     "screen": "찾기에서 일치 항목으로 옮겼을 때(반투명 색 테마)",
+     "element": "현재 일치의 바탕색",
+     "kind": "color",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findDecorations.js",
+      "line": 113,
+      "value": "현재 일치는 장식을 바꿔 끼우므로 editor.findMatch 한 겹만 칠함"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find.rs",
+      "line": 643,
+      "value": "모든 일치에 findMatchHighlight를 칠하고 현재 일치에는 findMatch를 그 위에 한 번 더 칠함"
+     },
+     "visibleEffect": "두 색이 반투명한 테마에서 현재 일치가 원본보다 진합니다. 예: github-dark는 #ffd33d의 농도가 27% 대신 약 36%입니다. 기본 테마는 불투명한 색이라 차이가 없습니다.",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-find.rs decorations에서 matches를 만들 때 현재 일치와 범위가 같은 항목을 뺍니다."
+    }
+   ]
+  },
+  {
+   "area": "editorWidgets",
+   "coverage": [
+    {
+     "screen": "찾기·바꾸기 창 (캡처 46, 코드)",
+     "elementsCompared": 22,
+     "note": "위치, 폭, 높이, 모서리, 그림자, 입력 칸 여백·테두리·초점, 토글 3개, 대소문자 유지, 개수 문구, 이전·다음·선택 영역·닫기·바꾸기 단추, 펼치기 단추, 색, 툴팁, 여닫기를 비교했습니다. 높이 62px, 입력 칸 25px, 편집기 위 여백 4px, 문구, 빈 검색의 No results 는 같습니다. 창이 3px 아래인 것은 편집기 본문이 3px 아래에서 시작하는 editorBody-4 와 같은 원인입니다. 그것을 빼면 창 자체의 세로 위치는 같습니다."
+    },
+    {
+     "screen": "제안 목록 (코드)",
+     "elementsCompared": 14,
+     "note": "기본 폭 430, 12행, 불러오는 중·결과 없음 문구와 22px 들여쓰기, 굵은 일치 글자는 같습니다. 모서리, 그림자, hover, 아이콘·글자 위치가 다릅니다."
+    },
+    {
+     "screen": "제안 설명 칸 (코드)",
+     "elementsCompared": 6,
+     "note": "기본 크기 330 x 2행과 문서 여백은 1px 이내입니다. 종류 줄의 농도와 닫기 아이콘이 다릅니다."
+    },
+    {
+     "screen": "hover 문서와 문제 hover (코드)",
+     "elementsCompared": 10,
+     "note": "최대 폭(max(0.66 x 편집기, 750))과 위쪽 우선 배치는 같습니다. 상자 모양, 복사 단추, 문제 hover 구성이 다릅니다."
+    },
+    {
+     "screen": "서명 도움말 (코드)",
+     "elementsCompared": 7,
+     "note": "폭 440, 활성 인자의 굵기와 색은 같습니다."
+    },
+    {
+     "screen": "이름 바꾸기 입력 (코드)",
+     "elementsCompared": 6,
+     "note": "최소 폭 200, 글자 수 x 1.1, 최소 20칸 규칙은 같습니다."
+    },
+    {
+     "screen": "참조·정의 peek (코드)",
+     "elementsCompared": 13,
+     "note": "비율 0.7, 최소 폭 200/100, 행 높이 23, 머리글 1.2줄, 묶음이 하나일 때 파일 행을 생략하는 규칙은 같습니다."
+    },
+    {
+     "screen": "전구와 코드 동작 메뉴 (코드)",
+     "elementsCompared": 10,
+     "note": "행 높이 24, 여백 4, 글자 13px, 묶음 순서와 이름, 전구 글리프와 색은 같습니다."
+    },
+    {
+     "screen": "편집기 우클릭 메뉴 (코드)",
+     "elementsCompared": 11,
+     "note": "아이콘이 없는 것은 결정 사항이라 적지 않았습니다. 묶음 구성은 native 코드만 읽었고, 원본과의 항목 순서는 하나하나 대조하지 않았습니다."
+    },
+    {
+     "screen": "줄 이동 (코드)",
+     "elementsCompared": 3,
+     "note": "여는 화면, 안내 문구, 입력 중 미리 이동만 비교했습니다."
+    },
+    {
+     "screen": "메시지 풍선 (코드)",
+     "elementsCompared": 8,
+     "note": "여백 2/4, 모서리 3, 테두리, 꼭지 8px, 왼쪽 2px, 나타남 150ms, 사라짐 100ms 가 모두 같습니다."
+    },
+    {
+     "screen": "키 입력 대기 표시 (코드)",
+     "elementsCompared": 5,
+     "note": "글자 11px, 아이콘 12px, 간격 4px, 경고·오류 색이 같습니다. 표시가 사라지는 시간(원본 1500ms)은 native 쪽에서 확인하지 않았습니다."
+    }
+   ],
+   "notCovered": [
+    "찾기 창 말고는 캡처가 없습니다. 제안, hover, 서명, 이름 바꾸기, peek, 코드 동작, 우클릭, 풍선은 코드로만 비교했고 그려진 화면은 보지 못했습니다.",
+    "밝은 테마에서 이 영역의 모든 창",
+    "찾기 창: 정규식 오류 풍선의 자리와 모양, 여러 줄 입력의 줄 높이와 스크롤, 좁은 폭 단계의 실제 화면, 일치 번호로 이동하는 입력창, 폭 조절",
+    "제안 목록: 스크롤 막대 모양, 종류별 아이콘 색, 색 상자, AI 인라인 제안과 함께 보일 때",
+    "hover: 제목·목록·표·코드 블록·이미지의 세부 간격, 구분선, 색 hover",
+    "서명 도움말: 설명 구역의 여백과 구분선 농도",
+    "peek: 미리보기 편집기 안쪽(일치 강조 테두리, 줄 번호, 스크롤), 꼭지 세로 위치, 초점이 없을 때의 선택 색, 불러오는 중",
+    "전구: 자리 판단 규칙(위아래 줄, 거터)의 경우별 결과",
+    "우클릭 메뉴: 항목 순서, 하위 메뉴 위치, 비활성 항목, 고정 줄(sticky scroll) 메뉴",
+    "줄 이동: 앱 팔레트 화면 자체(다른 묶음), 문자 위치 이동(:: 표기)",
+    "native 앱을 실행하지 않아 툴팁 지연과 모양, 실제 hover 동작은 보지 못했습니다."
+   ],
+   "findings": [
+    {
+     "id": "editorWidgets-1",
+     "screen": "찾기·바꾸기 창",
+     "element": "창의 가로 위치와 폭 단계",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/browser/viewParts/overlayWidgets/overlayWidgets.js",
+      "line": 122,
+      "value": "오른쪽 여백 = 2 x 14 + minimap 폭. 캡처에서 창은 x 833~1252, minimap 폭 120 이라 오른쪽 여백 148px. 최대 폭과 좁은 폭 단계(findWidget.js 591~610)도 minimap 폭을 뺌"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 750,
+      "value": "bounds.right() - 28 - width. 캡처에서 창은 x 953~1372, 오른쪽 여백 28px. 723~726줄의 max_width·narrow·reduced 와 is_collapsed 도 minimap 폭을 빼지 않음"
+     },
+     "visibleEffect": "찾기 창이 원본보다 120px 오른쪽에 있어 minimap 을 덮습니다. 좁은 분할에서는 개수 문구와 단추가 줄어드는 시점도 다릅니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "find-widget-minimap-width",
+     "fix": "editor-find-widget.rs 의 paint 에 minimap 폭을 넘깁니다. x 는 bounds.right() - 28 - minimap - width, max_width 는 bounds.width() - 28 - minimap - 15 로 하고, narrow·reduced·collapsed 기준에도 minimap 폭을 더합니다. minimap 이 꺼져 있으면 0 입니다."
+    },
+    {
+     "id": "editorWidgets-2",
+     "screen": "찾기·바꾸기 창",
+     "element": "Find·Replace 입력 글자의 자리",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/base/browser/ui/inputbox/inputBox.css",
+      "line": 21,
+      "value": "왼쪽 여백 6px + 테두리 1px = 입력 칸에서 7px(캡처: 칸 x 860, 글자 x 867). 위아래 여백은 findWidget.css 에서 2px, 줄 높이 19px 이라 25px 칸의 세로 가운데"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 1302,
+      "value": ".frame(Frame::NONE) 뒤의 .margin(4, 1) 이 적용되지 않음. native/vendor/egui-input/src/widgets/text_edit/builder.rs 713줄이 frame 이 있으면 margin 을 버림. 캡처 JSON: 칸 왼쪽 위와 글자 왼쪽 위가 모두 (975, 108), 글자 높이 15px"
+     },
+     "visibleEffect": "입력 글자와 커서가 입력 칸 왼쪽 위 모서리에 붙어 테두리와 겹쳐 보입니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "textedit-frame-drops-margin",
+     "fix": "text_input 에서 .margin 을 지우고 .frame(Frame::NONE.inner_margin(Margin { left: 7, right: 6, top: 3, bottom: 3 })) 를 씁니다. 글자 줄 높이를 19px 로 맞추고 한 줄일 때 vertical_align(Center) 로 둡니다. ui·app 소스에서 frame(NONE) 과 margin 을 함께 쓰는 다른 곳은 모두 margin 이 0 이라 고칠 것이 없습니다."
+    },
+    {
+     "id": "editorWidgets-3",
+     "screen": "문제 hover",
+     "element": "오류·경고 위에 마우스를 올렸을 때의 창",
+     "kind": "missing",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/hover/browser/markerHoverParticipant.js",
+      "line": 180,
+      "value": "문제 문구와 형식 정보가 hover 한 개에 함께 나옴. 아래에 View Problem 과 Quick Fix... 단추 줄(12px, 줄 높이 22). 출처(코드)는 문구 바로 뒤에 농도 0.6, 왼쪽 6px. 관련 정보 줄도 있음"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-diagnostics.rs",
+      "line": 121,
+      "value": "문서 hover 와 별개인 egui Tooltip. 문구와 출처만 두 줄로 나누어 그리고 단추 줄이 없음(View Problem, Quick Fix... 문자열이 native 소스에 없음). 여백 8px 네 방향, 최대 폭 500"
+     },
+     "visibleEffect": "오류에 마우스를 올려도 빠른 수정과 문제 보기를 누를 수 없습니다. 형식 정보가 있으면 창이 두 개로 따로 뜹니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-diagnostics.rs 의 툴팁을 없애고 editor-documentation.rs 의 hover 에 문제 구역을 넣습니다. 문구 뒤에 6px 띄워 출처를 농도 0.6 으로 같은 줄에 그리고, 아래에 배경 editor.widgetBackground 인 단추 줄(View Problem, Quick Fix..., 글자 12px, 줄 높이 22, 좌우 8, 간격 16, 색 terminal.linkForeground)을 둡니다. 기존 문제 이동과 빠른 수정 명령에 연결합니다. 읽기 전용이면 Quick Fix 를 빼고, 고칠 것이 없으면 No quick fixes available 을 보입니다."
+    },
+    {
+     "id": "editorWidgets-4",
+     "screen": "편집기 우클릭 메뉴",
+     "element": "메뉴의 행 높이, 글자, 여백, 모서리, 그림자",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/base/browser/ui/menu/menu.js",
+      "line": 1022,
+      "value": "행 24px, 글자 13px, 글자 좌우 여백 26px(2em) + 행 바깥 여백 4px, 최소 폭 160, 단축키 13px 농도 0.7, 구분선 위아래 5px, 모서리 0(변수가 정의되지 않음), 그림자 0 0 12px app.shadow"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/ui-menu.rs",
+      "line": 23,
+      "value": "공용 메뉴 값: 행 32px, 글자 14px, 좌우 여백 8px + 4px, 최소 폭 128, 단축키 12px, 구분선 위아래 4px, 모서리 6, 그림자 0 2 8"
+     },
+     "visibleEffect": "편집기 우클릭 메뉴가 원본보다 행마다 8px 높고 글자가 큽니다. 14개 항목이면 약 110px 더 길고, 왼쪽 들여쓰기는 18px 좁으며 모서리가 둥급니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-context-menu-widget.rs 에 편집기 메뉴 전용 모양을 둡니다. 행 24, 글자 13, 행 바깥 여백 4, 글자 좌우 26, 최소 폭 160, 단축키 13 농도 0.7, 구분선 위아래 5, 모서리 0, 그림자 offset 0 blur 12. 탭·탐색기 메뉴의 ui-menu.rs 값은 그대로 둡니다. 원본도 두 메뉴의 모양이 다릅니다."
+    },
+    {
+     "id": "editorWidgets-5",
+     "screen": "찾기·바꾸기 창",
+     "element": "창 모서리와 그림자",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findWidget.css",
+      "line": 21,
+      "value": "모서리와 그림자가 --vscode-cornerRadius-large, --vscode-shadow-lg 인데 monaco 패키지와 앱 CSS 어디에도 정의가 없어 모서리 0, 그림자 없음. 캡처에서도 네 모서리가 직각"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 773,
+      "value": "window_corner_radius = 8, 그림자 0 2 8 (760~768줄). 왼쪽 파란 막대도 1242줄 paint_resize_bar 에서 둥글게 잘림"
+     },
+     "visibleEffect": "찾기 창의 네 모서리가 둥글고 둘레에 그림자가 보입니다. 왼쪽 파란 막대의 위아래 끝도 휘어 보입니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "monaco-undefined-radius-shadow",
+     "fix": "editor-find-widget.rs 의 rect, paint_resize_bar 모서리를 0 으로 하고 그림자를 지웁니다."
+    },
+    {
+     "id": "editorWidgets-6",
+     "screen": "찾기·바꾸기 창",
+     "element": "단추 크기와 간격, 개수 문구 정렬, 닫기·펼치기 단추 자리",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findWidget.css",
+      "line": 127,
+      "value": "단추 16x16(Tailwind 의 border-box 로 padding 포함), 왼쪽 여백 3 이라 간격 19px. 캡처의 중심: 이전 1171, 다음 1190, 선택 영역 1212(22x22). 개수 문구는 69px 칸의 왼쪽 정렬(입력 칸 끝 + 5). 닫기 중심은 창 오른쪽에서 13px, 창 위에서 14px 이고 다른 단추보다 2.5px 위. 펼치기 단추는 왼쪽 5·위아래 4 여백, 중심이 창 왼쪽에서 15px. 토글 20x20, 간격 22. 입력 칸 폭 228, 두 줄 사이 3px"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 797,
+      "value": "단추 모두 22x22, 간격 25px(중심 1282, 1307, 1332). 개수 문구는 69px 칸의 가운데 정렬(입력 칸 끝 + 9). 닫기 중심은 오른쪽에서 15px, 다른 단추와 같은 높이. 펼치기 중심은 왼쪽에서 9px. 토글 22x22, 간격 23. 입력 칸 폭 224, 두 줄 사이 4px"
+     },
+     "visibleEffect": "단추 사이가 넓게 벌어지고, 펼치기 화살표가 파란 막대에 붙으며, 1 of 5 같은 짧은 문구가 칸 가운데로 밀립니다. hover 배경도 6px 큽니다.",
+     "prominence": "high",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "",
+     "fix": "editor-find-widget.rs 에서 이전·다음·바꾸기·모두 바꾸기·닫기를 16x16, 간격 3 으로 하고 선택 영역 단추만 앞 간격 2 의 22x22 로 둡니다. 개수 문구는 입력 칸 끝 + 5 에서 왼쪽 정렬, 닫기는 오른쪽 안쪽 4·위 안쪽 5, 펼치기는 왼쪽 안쪽 5·위아래 4 여백의 폭 18, 토글은 20x20·간격 2·오른쪽 안쪽 2, 둘째 줄은 첫 줄 아래 3px 로 바꿉니다. 단추 모서리는 5, 토글 모서리는 3 입니다."
+    },
+    {
+     "id": "editorWidgets-7",
+     "screen": "찾기·바꾸기 창",
+     "element": "입력 칸 테두리와 초점 테두리의 모서리",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/base/browser/ui/inputbox/inputBox.css",
+      "line": 11,
+      "value": "모서리 4px, 테두리 1px input.border, 초점일 때 1px app.focusBorder 가 같은 모서리 4px 를 따라감"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 1271,
+      "value": "모서리에 BORDER_WIDTH = 1 을 넘김. 초점 테두리와 오류 테두리도 1"
+     },
+     "visibleEffect": "입력 칸과 파란 초점 테두리가 직각으로 보입니다. 원본은 모서리가 둥급니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": true,
+     "sharedCause": "",
+     "fix": "editor-find-widget.rs 에 INPUT_RADIUS = 4 를 두고 text_input 의 배경·테두리·초점 테두리와 오류 테두리에 씁니다."
+    },
+    {
+     "id": "editorWidgets-8",
+     "screen": "제안 목록",
+     "element": "목록 상자의 모서리와 그림자",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/suggest/browser/media/suggest.css",
+      "line": 13,
+      "value": "모서리 0, 그림자 없음(정의되지 않은 변수), 테두리 1px editor.widgetBorder"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-completion.rs",
+      "line": 1444,
+      "value": "모서리 6, popup_shadow 그림자. 선택 행은 직각으로 채워 첫 행과 끝 행에서 둥근 모서리와 어긋남"
+     },
+     "visibleEffect": "제안 목록이 둥근 상자에 그림자가 진 모양입니다. 원본은 직각이고 그림자가 없습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "monaco-undefined-radius-shadow",
+     "fix": "editor-completion.rs 의 CORNER_RADIUS 를 0 으로 하고 .shadow 를 지웁니다."
+    },
+    {
+     "id": "editorWidgets-9",
+     "screen": "제안 목록",
+     "element": "마우스를 올린 행의 배경",
+     "kind": "state",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/base/browser/ui/list/listWidget.js",
+      "line": 757,
+      "value": "선택되지 않은 행에 마우스를 올리면 list.hoverBackground 로 칠함"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-completion.rs",
+      "line": 1504,
+      "value": "selected 인 행만 칠하고 hover 배경이 없음"
+     },
+     "visibleEffect": "제안 목록에서 마우스를 움직여도 어느 행 위에 있는지 표시되지 않습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "monaco-list-hover-background",
+     "fix": "editor-completion.rs 의 Colors 에 hover_background(list.hoverBackground)를 더하고, 선택되지 않은 행의 response.hovered() 일 때 칠합니다."
+    },
+    {
+     "id": "editorWidgets-10",
+     "screen": "제안 목록",
+     "element": "종류 아이콘과 이름의 왼쪽 자리, 오른쪽 설명 끝",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/suggest/browser/media/suggest.css",
+      "line": 129,
+      "value": "왼쪽 여백 2, 아이콘 16, 간격 4. 아이콘 중심 10px, 글자 시작 22px. 행 오른쪽 여백 10px(109줄)"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-completion.rs",
+      "line": 1545,
+      "value": "아이콘 중심 4 + 11 = 15px, 글자 시작 22 + 4 = 26px(1598줄). 오른쪽 여백 4px"
+     },
+     "visibleEffect": "아이콘이 5px, 이름이 4px 오른쪽에서 시작하고 오른쪽 설명은 테두리에 6px 더 붙습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-completion.rs 에서 아이콘 중심을 rect.left() + 10, 글자 시작을 rect.left() + 22 로 하고 오른쪽 여백을 10 으로 바꿉니다. 이름과 설명의 최대 폭 계산도 같은 값으로 고칩니다."
+    },
+    {
+     "id": "editorWidgets-11",
+     "screen": "코드 동작 메뉴",
+     "element": "상자, 행 아이콘, 머리글, 글자 굵기, 색",
+     "kind": "icon",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/platform/actionWidget/browser/actionList.js",
+      "line": 131,
+      "value": "아이콘이 없는 묶음(Quick Fix, More Actions...)의 행에 노란 전구를 그림. 아이콘 12px(actionWidget.css 135). 행 글자는 보통 굵기 13px. 머리글 11px 굵기 500, 색 panel.sectionHeader. 테두리 editor.widgetBorder, 선택 배경 list.hoverBackground, 모서리와 행 모서리 0, 그림자 없음"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-code-actions.rs",
+      "line": 207,
+      "value": "QuickFix 와 Other 는 아이콘이 None 이라 빈칸. 아이콘 16px. 행 글자 medium(581줄). 머리글 semibold, 색 app.foreground. 테두리 menu.border(863줄), 선택 배경 menu.itemHover(860줄). 모서리 8, 행 모서리 4, 그림자 0 4 8"
+     },
+     "visibleEffect": "빠른 수정 메뉴의 각 행 앞에 있어야 할 노란 전구가 없고 빈칸만 보입니다. 상자가 둥글고 글자가 굵으며, catppuccin-mocha 에서는 선택 행이 원본(#31324480)보다 밝은 회색(#585b70)입니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "monaco-undefined-radius-shadow",
+     "fix": "editor-code-actions.rs 에서 QuickFix·Other 에 U+EA61 을 colors.lightbulb 색으로 그리고 ICON_SIZE 를 메뉴 행에서 12 로 합니다(본문 전구는 16 유지). 행 글자는 보통 굵기, 머리글은 medium 에 panel.sectionHeader, border 는 editor.widgetBorder, selected_background 와 hover_background 는 list.hoverBackground, CORNER_RADIUS 와 ROW_RADIUS 는 0, 그림자는 지웁니다."
+    },
+    {
+     "id": "editorWidgets-12",
+     "screen": "hover 문서",
+     "element": "상자의 모서리, 그림자, 안쪽 여백",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/base/browser/ui/hover/hoverWidget.css",
+      "line": 30,
+      "value": "안쪽 여백 위아래 4px, 좌우 8px. 모서리 0, 그림자 없음(contrib/hover/browser/hover.css 25, 28 의 정의되지 않은 변수)"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-documentation.rs",
+      "line": 882,
+      "value": "모서리 6, 네 방향 여백 5, popup_shadow 그림자"
+     },
+     "visibleEffect": "hover 상자가 둥글고 그림자가 있으며, 글자가 왼쪽 테두리에 3px 더 붙습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "monaco-undefined-radius-shadow",
+     "fix": "editor-documentation.rs 의 CORNER_RADIUS 를 0 으로 하고 그림자를 지웁니다. hover 의 inner_margin 은 Margin::symmetric(8, 4), 서명은 symmetric(5, 4) 로 나누고 frame_padding 계산을 축마다 따로 합니다."
+    },
+    {
+     "id": "editorWidgets-13",
+     "screen": "hover 문서",
+     "element": "구역마다 나오는 복사 단추",
+     "kind": "missing",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/hover/browser/contentHoverRendered.js",
+      "line": 233,
+      "value": "구역에 마우스를 올리면 오른쪽 위 4px 자리에 16px 복사 아이콘이 나오고, 누르면 그 구역 내용을 복사함. 구역 오른쪽 여백 20px(hover.css 46)"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-documentation.rs",
+      "line": 905,
+      "value": "구역을 markup::show 로 그리기만 하고 복사 단추와 오른쪽 20px 여백이 없음"
+     },
+     "visibleEffect": "hover 안에서 내용을 한 번에 복사하는 단추가 보이지 않습니다. 글자를 끌어 복사하는 것은 됩니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-documentation.rs 의 구역마다 오른쪽에 20px 을 비우고, 구역 hover 때 오른쪽 위 4px 에 codicon copy 16px 단추(여백 2/4, 모서리 3, hover 배경 list.hoverBackground, 툴팁 Copy)를 그려 구역의 원문을 복사합니다."
+    },
+    {
+     "id": "editorWidgets-14",
+     "screen": "서명 도움말",
+     "element": "여러 서명일 때의 개수 문구와 상자",
+     "kind": "text",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/parameterHints/browser/parameterHintsWidget.js",
+      "line": 199,
+      "value": "1/3 처럼 현재/전체. 전체가 두 자리면 01/12. 고정폭 글꼴, 높이 12px. 화살표는 16x16 codicon. 상자 모서리 0, 그림자 없음"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-documentation.rs",
+      "line": 974,
+      "value": "현재 번호만 1 로 표시. 비례 글꼴, 화살표 칸 22x22 에 선으로 그린 화살표. 상자 모서리 6 과 그림자"
+     },
+     "visibleEffect": "서명이 몇 개인지 알 수 없습니다. 원본의 1/3 자리에 1 만 보입니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "monaco-undefined-radius-shadow",
+     "fix": "editor-documentation.rs 974줄을 전체 자릿수에 맞춰 0 을 채운 현재/전체 형식으로 바꾸고 고정폭 글꼴, 줄 높이 12 로 그립니다. BUTTON_SIZE 를 16 으로 하고 codicon chevron 을 씁니다. 모서리와 그림자는 editorWidgets-12 와 함께 고칩니다."
+    },
+    {
+     "id": "editorWidgets-15",
+     "screen": "이름 바꾸기 입력",
+     "element": "바깥 상자와 초점 테두리",
+     "kind": "state",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/rename/browser/renameWidget.js",
+      "line": 657,
+      "value": "바깥 상자(배경 editor.widgetBackground, 1px editor.widgetBorder, 모서리 4, 그림자 0 0 8px 2px) 안에 입력 칸(배경 input.background, 1px input.border, 여백 3, 모서리 4, 폭 100% - 8px). 입력에 초점이 있으면 1px app.focusBorder"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-rename.rs",
+      "line": 222,
+      "value": "상자 하나뿐(배경 input.background, 1px input.border, 모서리 4, 여백 3, 그림자 0 2 8). 초점 테두리 없음"
+     },
+     "visibleEffect": "F2 를 누르면 원본은 초점 색 테두리가 있는 입력 칸이 뜨는데, native 는 어두운 테두리뿐이라 입력 상태가 눈에 덜 띕니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-rename.rs 의 Colors 에 widget_background, widget_border, focus 를 더합니다. 바깥 Frame 은 widget 색과 그림자(offset 0, blur 8, spread 2), 안쪽 Frame 은 input.background 에 1px focus 테두리, 여백 3, 모서리 4, 오른쪽 8px 여유로 그립니다."
+    },
+    {
+     "id": "editorWidgets-16",
+     "screen": "참조·정의 peek",
+     "element": "바깥 테두리, 가운데 분할선, 제목 아래 선",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/gotoSymbol/browser/peek/referencesWidget.css",
+      "line": 8,
+      "value": "app.accent 1px 선은 위와 아래, 제목과 본문 사이(peekViewWidget.css 75)에만 있음. 좌우 테두리 없음. 미리보기와 목록 사이에는 선이 없음(SplitView 에 separatorBorder 를 주지 않음)"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-locations.rs",
+      "line": 777,
+      "value": "네 변 모두 accent 1px 테두리, 미리보기와 목록 사이에 accent 세로선(970줄). 제목 아래 선은 없음"
+     },
+     "visibleEffect": "peek 좌우와 가운데에 원본에 없는 파란 세로선이 보이고, 제목 아래 파란 가로선은 없습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-locations.rs 의 rect_stroke 를 위·아래 가로선 두 개로 바꾸고 970줄의 세로선을 지웁니다. header.bottom() 에 1px colors.border 가로선을 그리고 body 를 그 아래에서 시작합니다."
+    },
+    {
+     "id": "editorWidgets-17",
+     "screen": "참조·정의 peek",
+     "element": "제목 줄 글자",
+     "kind": "typography",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/peekView/browser/media/peekViewWidget.css",
+      "line": 21,
+      "value": "왼쪽 여백 20px, 파일 이름 13px, 폴더 11.7px(0.9em)이고 앞 간격 약 6px, 그 뒤에 '- References (3)' 처럼 붙임표와 좌우 0.3em 여백"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-locations.rs",
+      "line": 860,
+      "value": "왼쪽 여백 8px. 이름·폴더·개수 모두 편집기 글자 크기, 빈칸 두 개와 네 개로 띄우고 붙임표 없음"
+     },
+     "visibleEffect": "제목이 12px 왼쪽에서 시작하고, 폴더 경로가 이름과 같은 크기이며, 개수 앞의 붙임표가 없습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-locations.rs 의 제목 LayoutJob 을 이름 13px, 폴더 11.7px(앞 간격 5.85), ' - ' 와 개수 13px(좌우 3.9) 세 조각으로 나누고, 875·876·892줄의 왼쪽 시작을 header.left() + 20 으로 바꿉니다."
+    },
+    {
+     "id": "editorWidgets-18",
+     "screen": "참조·정의 peek",
+     "element": "파일 묶음 행",
+     "kind": "missing",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/gotoSymbol/browser/peek/referencesTree.js",
+      "line": 103,
+      "value": "펼침 화살표, 파일 이름, 흐린 폴더 경로, 오른쪽 끝(여백 12px)의 둥근 개수 배지(11px, 여백 3/5, 모서리 11)"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-locations.rs",
+      "line": 1018,
+      "value": "'이름 (개수)' 글자 한 줄. 화살표, 폴더 경로, 배지가 없음"
+     },
+     "visibleEffect": "여러 파일의 참조를 볼 때 접고 펼 수 있다는 표시가 없고, 이름이 같은 파일은 폴더로 구별할 수 없습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-locations.rs 의 묶음 행에 접힘 상태에 따른 chevron(codicon 16px), 이름, provider.file_description 의 흐린 경로, 오른쪽 12px 안쪽의 개수 배지(배경 appSidebar.badge, 글자 button.primaryForeground)를 그립니다."
+    },
+    {
+     "id": "editorWidgets-19",
+     "screen": "참조·정의 peek",
+     "element": "참조 행의 글꼴과 hover 배경",
+     "kind": "typography",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/standalone/browser/standalone-tokens.css",
+      "line": 9,
+      "value": "목록 글꼴을 따로 정하지 않아 화면 글꼴(system-ui, body 13px)을 물려받음. 글자색 panel.sectionHeader. 마우스를 올린 행은 list.hoverBackground"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-locations.rs",
+      "line": 1138,
+      "value": "frame.font = 편집기 고정폭 글꼴과 편집기 글자 크기. 선택 행만 칠하고(1134줄) hover 배경 없음"
+     },
+     "visibleEffect": "참조 목록이 고정폭 글꼴로 크게 보여 한 행에 들어가는 글자가 적고, 마우스를 올려도 행이 표시되지 않습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "monaco-list-hover-background",
+     "fix": "editor-locations.rs 의 행 글꼴을 FontId::proportional(13.0) 으로 바꾸고, 선택되지 않은 행의 response.hovered() 때 list.hoverBackground 를 칠합니다. 참조 행의 글자색은 colors.detail 입니다."
+    },
+    {
+     "id": "editorWidgets-20",
+     "screen": "찾기·바꾸기 창",
+     "element": "선택 영역에서 찾기 단추의 비활성 상태",
+     "kind": "state",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findWidget.js",
+      "line": 386,
+      "value": "편집기에 선택이 없고 켜져 있지도 않으면 비활성: 농도 0.4, 누를 수 없음(toggle.css). 캡처에서도 흐리게 보임"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 1049,
+      "value": "enabled 인자가 항상 true. 캡처 JSON 의 색 #cdd6f4ff"
+     },
+     "visibleEffect": "선택이 없는데도 단추가 밝게 보이고 눌리는 것처럼 보입니다. 찾기 창을 열면 바로 보입니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-find-widget.rs 의 scope 단추 enabled 에 (primary.anchor != primary.head || !find.scopes().is_empty()) 를 넘기고, 비활성 농도는 0.4 로 합니다."
+    },
+    {
+     "id": "editorWidgets-21",
+     "screen": "찾기·바꾸기 창",
+     "element": "단추 툴팁의 단축키",
+     "kind": "text",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findWidget.js",
+      "line": 857,
+      "value": "이름 뒤에 지정된 단축키를 괄호로 붙임(Previous Match, Next Match, Find in Selection, Close, Replace, Replace All, 토글 3개)"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 1379,
+      "value": "on_hover_text(label) 로 이름만 표시"
+     },
+     "visibleEffect": "찾기 창 단추에 마우스를 올려도 단축키를 볼 수 없습니다.",
+     "prominence": "medium",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-find-widget.rs 의 paint 에 FindCommand 별 단축키 표기를 받는 함수를 넘기고, 있으면 툴팁을 '이름 (단축키)' 로 만듭니다. 접근성 이름은 지금처럼 이름만 둡니다."
+    },
+    {
+     "id": "editorWidgets-22",
+     "screen": "편집기 우클릭 메뉴",
+     "element": "Command Palette 항목",
+     "kind": "missing",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/standalone/browser/quickAccess/standaloneCommandsQuickAccess.js",
+      "line": 66,
+      "value": "메뉴 맨 아래 z_commands 묶음에 Command Palette(F1)를 등록. 원본 앱 소스에 이 항목을 빼는 코드가 없음"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-context-menu.rs",
+      "line": 212,
+      "value": "마지막 묶음이 9_terminal(Run Selected Text in Terminal)이고 Command Palette 항목이 없음"
+     },
+     "visibleEffect": "편집기 우클릭 메뉴 맨 아래의 명령 팔레트 항목과 그 위 구분선이 없습니다.",
+     "prominence": "medium",
+     "certainty": "uncertain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "원본 화면 캡처가 없어 등록 코드로만 확인했습니다. 넣는다면 editor-context-menu.rs 끝에 z_commands 묶음을 더해 앱 명령 팔레트를 엽니다. 2026-08-13 계약은 팔레트 중복을 피하려고 이 명령을 노출 목록에서 뺐으므로, 넣지 않으려면 원본과 다른 점으로 기록합니다."
+    },
+    {
+     "id": "editorWidgets-23",
+     "screen": "줄 이동",
+     "element": "Go to Line/Column 화면과 입력 중 미리 이동",
+     "kind": "behavior",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/quickAccess/browser/gotoLineQuickAccess.js",
+      "line": 158,
+      "value": "편집기 위쪽에 Monaco 입력창이 뜨고 'Type a line number to go to (from 1 to N).' 을 보임. 숫자를 입력하는 동안 편집기가 그 줄로 미리 이동함"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/command-registry.rs",
+      "line": 539,
+      "value": "앱 명령 팔레트를 ':' 모드로 엶. 줄 이동은 항목을 실행할 때의 RevealLine 하나뿐이고 입력 중 미리 이동하는 코드를 찾지 못함"
+     },
+     "visibleEffect": "편집기 위의 작은 입력창 대신 화면 가운데의 앱 팔레트가 뜨고, 숫자를 입력하는 동안 편집기가 움직이지 않으며, 줄 수 안내가 없습니다.",
+     "prominence": "medium",
+     "certainty": "uncertain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "command-palette.rs 의 줄 모드에서 값이 바뀔 때마다 대상 줄을 화면 가운데로 보이고 취소하면 원래 자리로 되돌립니다. 빈 입력에는 1~N 범위 안내를 둡니다. 별도 입력창까지 되살릴지는 사용자가 정할 일입니다. 미리 이동이 없는지는 rg 로 확인한 범위이며 실행해 보지 않았습니다."
+    },
+    {
+     "id": "editorWidgets-24",
+     "screen": "제안 설명 칸",
+     "element": "종류 줄의 농도와 닫기 아이콘",
+     "kind": "color",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/suggest/browser/media/suggest.css",
+      "line": 395,
+      "value": "종류 줄 농도 0.7, 문서가 함께 있으면 아래 여백 12px. 닫기 아이콘 14px, 위 6·오른쪽 2"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-completion.rs",
+      "line": 1794,
+      "value": "종류 줄을 농도 1.0 으로 그리고 아래 12px 여백이 없음. 닫기 아이콘 16px, 위 1·오른쪽 1(1826줄)"
+     },
+     "visibleEffect": "설명 칸 첫 줄이 문서 글자와 같은 밝기로 붙어 보이고 닫기 아이콘이 조금 큽니다.",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-completion.rs 의 detail 글자를 foreground.gamma_multiply(0.7) 로 하고 문서가 있으면 아래에 12px 을 띄웁니다. 닫기 아이콘은 14px, 위 6·오른쪽 2 로 옮깁니다."
+    },
+    {
+     "id": "editorWidgets-25",
+     "screen": "찾기·바꾸기 창",
+     "element": "비활성 단추의 색",
+     "kind": "color",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findWidget.css",
+      "line": 175,
+      "value": "disabledForeground. 앱 테마가 바꾸지 않아 Monaco 기본값인 어두운 테마 #cccccc80, 밝은 테마 #61616180. 캡처에서도 회색"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 39,
+      "value": "editor.foreground 의 농도 0.5. 캡처 JSON #cdd5f380 으로 푸른빛"
+     },
+     "visibleEffect": "비활성 화살표와 바꾸기 단추가 회색이 아니라 푸른빛을 띱니다.",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-find-widget.rs 의 FindAppearance 에 disabled 를 더해 editor-code-actions.rs 의 DISABLED_DARK·DISABLED_LIGHT 와 같은 값을 넣고 비활성 단추에 씁니다."
+    },
+    {
+     "id": "editorWidgets-26",
+     "screen": "찾기 옵션 작은 창",
+     "element": "찾기 창을 닫은 채 옵션을 바꿀 때 나오는 세 단추",
+     "kind": "layout",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findOptionsWidget.css",
+      "line": 6,
+      "value": "직각 상자, 안쪽 여백 없음, 그림자 없음, 20x20 단추에 왼쪽 여백 2. 오른쪽 여백 28 + minimap 폭"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 620,
+      "value": "모서리 8, 안쪽 여백 4, 그림자, 22x22 단추. 오른쪽 여백 28 이라 minimap 을 덮음"
+     },
+     "visibleEffect": "단축키로 옵션을 바꿀 때 잠깐 뜨는 작은 창이 120px 오른쪽에, 더 크고 둥글게 나옵니다.",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "find-widget-minimap-width",
+     "fix": "editor-find-widget.rs 612~640줄에서 minimap 폭을 빼고, 크기를 66x20(단추 20, 왼쪽 여백 2), 모서리 0, 그림자 없음으로 바꿉니다."
+    },
+    {
+     "id": "editorWidgets-27",
+     "screen": "찾기·바꾸기 창",
+     "element": "여닫을 때의 움직임",
+     "kind": "behavior",
+     "original": {
+      "file": "node_modules/monaco-editor/esm/vs/editor/contrib/find/browser/findWidget.css",
+      "line": 13,
+      "value": "200ms 동안 위에서 내려오고 위로 올라감(transform 200ms linear). 동작 줄이기에서는 0ms"
+     },
+     "native": {
+      "file": "native/taide-native-ui/src/editor-find-widget.rs",
+      "line": 607,
+      "value": "보임 여부에 따라 바로 그리거나 그리지 않음"
+     },
+     "visibleEffect": "찾기 창이 미끄러져 내려오지 않고 한 번에 나타났다가 사라집니다.",
+     "prominence": "low",
+     "certainty": "certain",
+     "knownCandidate": false,
+     "sharedCause": "",
+     "fix": "editor-find-widget.rs 에서 visible 값을 200ms 선형으로 움직여 세로 위치를 -(높이 + 10) 에서 0 으로 옮기고 편집기 영역으로 자릅니다. 동작 줄이기 설정이면 바로 그립니다."
+    }
+   ]
+  }
+ ]
+}

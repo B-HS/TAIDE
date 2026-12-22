@@ -7,7 +7,8 @@
         "fix-desktop-28",
         "fix-desktop-30",
         "fix-desktop-31",
-        "fix-desktop-32"
+        "fix-desktop-32",
+        "fix-desktop-33"
     ],
     "lane": {
         "key": "fix-desktop-30",

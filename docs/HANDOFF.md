@@ -129,7 +129,7 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 4. 원격의 `lane/fix-desktop-22`·`lane/fix-desktop-23` 을 지워도 되는지 사용자에게 묻고 지웁니다(두 lane 모두 병합됨).
 5. (진행 중) 주요 화면을 원본(`old-taide`)과 비교하고 고칩니다. 결과와 lane 배정은 `docs/quality-assurance/2026-12-22-native-screen-parity-audit.md`, 비교 도구는 `docs/utils/2026-12-22-native-screen-driver/README.md`, 진행은 `docs/PROCESS.md` 의 "주요 화면 원본 대조" 줄입니다.
     - 1차: `fix-desktop-25`(LSP 능력 누락. TypeScript 문제가 나오지 않는 결함이라 출시를 막음), `fix-desktop-26`(공통 부품), `fix-desktop-29`(큰 이미지·HWP), 편집기 재대조(읽기 전용)
-    - 2차(1차 병합 뒤 지시문 작성): 27 셸, 28 설정, 30 사이드바·Git, 31 미리보기 화면·터미널, 32 편집기
+    - 2차(1차 병합 뒤 지시문 작성): 27 셸, 28 설정, 30 사이드바·Git, 31 미리보기 화면·터미널, 32 편집기 본문, 33 편집기 위젯
     - 고친 뒤 같은 화면을 다시 찍어 비교하고, 끝나면 비교에 쓴 것(원본 실행용 worktree `old-taide-run` 과 target, `~/Library/Application Support/net.gumyo.taide.parity`, Vite 개발 서버)을 정리
 6. 출시 준비: `native/taide-native-app/Cargo.toml` 의 version(지금 0.1.0)과 lockfile 을 출시 버전으로 올리고, 노트 초안 `docs/release-notes/v0.5.0.md` 를 확정합니다. 버전 0.5.0 은 메인의 제안이고 사용자 확인 전입니다.
 7. 버전과 노트를 사용자에게 보여 주고 확인받은 뒤 태그를 올려 정식 release 를 공개합니다. 이어서 6절의 직접 확인 목록을 하나로 모아 넘깁니다.
