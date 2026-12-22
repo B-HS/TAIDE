@@ -1,0 +1,39 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-parity-common-note.md",
+    "base": "aae96cd8",
+    "date": "2026-12-22",
+    "lanes": [
+        "fix-desktop-25",
+        "fix-desktop-26",
+        "fix-desktop-29"
+    ],
+    "lane": {
+        "key": "fix-desktop-29",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-29",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-29",
+        "docs": [
+            "04-rules-and-conventions.md",
+            "11-remaining-editor-preview.md",
+            "03-architecture.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "reviewScopeRule": "Cargo.toml·Cargo.lock·native/vendor 변경, 그림 하나 때문에 메모리가 원본 화소 수만큼 두 번 잡히는 곳, UI thread 에서 해석하거나 크기를 줄이는 곳, 탭을 바꿀 때마다 다시 읽어 깜박이는 곳, 닫힌 탭의 텍스처가 남는 곳, 깨진 파일이나 악의적으로 큰 머리글(폭·높이 값)로 메모리를 다 쓰는 경로",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'와 '기준 문서'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 공통 배경의 '원본과 native 를 나란히 보는 도구'에 적힌 명령(드라이버 cargo build, shot.sh, compare.py)과 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/fix-desktop-29/ 아래의 파일 쓰기, /Users/hyunseokbyun/development/TAIDE-lanes/parity/shots/ 의 PNG·JSON 읽기는 허용됩니다. 드라이버 crate 는 /Users/hyunseokbyun/development/TAIDE-lanes/parity/drivers/fix-desktop-29 에 이미 만들어 두었습니다. python3 은 compare.py 실행에만 씁니다. 큰 그림과 프레임이 많은 그림은 검사 안에서 코드로 만들어 임시 디렉터리에 둡니다(저장소에 큰 파일을 넣지 않음).",
+        "note": "\n# 이 lane(fix-desktop-29)의 범위\n이미지·SVG·HWP 미리보기가 원본보다 못한 점 여섯 가지를 고칩니다. 큰 사진과 긴 움직이는 그림이 아예 열리지 않는 것, HWP 가 레티나에서 흐린 것이 핵심입니다. 이 lane 은 fix-desktop-26(공통 부품)과 같은 기준 커밋에서 동시에 돌고, UI crate 의 공용 부품은 고치지 않습니다.\n이 lane 이 고치는 파일: native/taide-native-app/src/preview.rs, preview_macos.rs, preview_animation.rs, preview_svg.rs, preview_hwp.rs, preview_hwp_surface.rs(그림을 그리는 부분만. 도구 줄은 다른 lane), domains/preview.rs 와 그 검사.\n",
+        "bundles": [
+            {
+                "key": "image",
+                "ids": [
+                    "terminalPreview-1",
+                    "terminalPreview-2",
+                    "terminalPreview-3",
+                    "terminalPreview-4",
+                    "terminalPreview-15",
+                    "terminalPreview-16"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-29-image.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- terminalPreview-1·16·15·4 는 한 가지 구조로 풉니다: 해석 결과를 '표시할 물리 픽셀 크기'에 맞춰 만들고, 그릴 때의 크기는 원래 크기(point)를 씁니다. 영역 크기나 배율이 바뀌어 지금 텍스처가 부족하거나 두 배 넘게 크면 background 에서 다시 만들고, 새 것이 올 때까지 지금 것을 계속 그립니다(빈 화면 없음). 분할선을 끄는 동안 매 프레임 다시 만들지 않게 크기를 단계로 묶거나 끝난 뒤 한 번 만듭니다.\n- 원본보다 큰 상한은 필요 없습니다. 머리글의 폭·높이만 보고 거부하지 않되, 해석에 드는 메모리에는 상한을 둡니다. macOS 는 ImageIO 축소본(이미 쓰는 경로)으로 원본 크기 버퍼 없이 줄입니다. 화면보다 작은 그림은 지금처럼 원본 화소 그대로 올립니다(확대하지 않음).\n- terminalPreview-2: 모든 프레임을 미리 풀지 않고 재생하면서 필요한 프레임을 풉니다(앞으로 몇 프레임만 미리). 프레임 시간·반복 횟수·투명 처리·이전 프레임 되돌리기는 지금 구현의 결과와 같아야 합니다. 보이지 않는 탭은 풀지 않고 다시 그리지도 않습니다(유휴 전력).\n- terminalPreview-3: 텍스처 합계 상한에 닿으면 보이지 않는 탭의 것부터 비우고, 그 탭이 다시 보이면 다시 만듭니다. 합계 부족으로 실패한 상태가 남지 않게 합니다.\n- terminalPreview-4: HWP 쪽 그림은 화면 배율로 굽습니다. 쪽이 많은 문서에서 보이는 쪽만 굽는 지금 방식을 유지하고, 배율이 바뀌면 다시 굽습니다. 글자와 선이 1배로 구운 것과 같은 자리에 있어야 합니다(크기만 커짐).\n- 파일 이름만 보이는 화면(06-decisions 의 결정 8 A)은 정말 깨진 그림에만 씁니다.\n\n비교 캡처: 52-svg, 53-png(배율 1), 그리고 시나리오의 \"scale\": 2 로 찍은 HWP·SVG(표본에 HWP 가 없으면 기존 검사의 fixture 를 lane 폴더에 복사해 엽니다. 표본 프로젝트에는 넣지 않고 시나리오의 open 인자로 엽니다).\n완료 조건: 실패 검사 → 통과 기록(1,677만 화소를 넘는 PNG·JPEG, 프레임 합이 64MiB 를 넘는 GIF·APNG·WebP, 큰 그림 탭 다섯 개, 배율 2 의 HWP·SVG 화소 크기, 8000px 그림을 줄였을 때의 품질). 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 preview·image·svg·hwp·animation 필터(-- --test-threads=2), 앱 clippy -D warnings(기본과 inspection), fmt --check 종료 코드 0. 큰 그림을 여는 동안의 최대 메모리를 재어 QA 에 적습니다(고치기 전후).\nQA 문서: docs/quality-assurance/2026-12-22-native-lane-fix-desktop-29-image.md. 제품 결함은 docs/bug/2026-12-22-native-large-image-preview.md 에 적습니다."
+            }
+        ]
+    }
+}
