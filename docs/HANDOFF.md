@@ -54,6 +54,7 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 | --- | --- |
 | `fix-desktop-20`, `fix-frontend-1` | 병합 `4e1b6c59`, `ec0f0336` |
 | TS·Tauri 코드 제거 | 병합 `1988093b`, `da1a7e30`. 게이트 `gate-1222d`(`3f6b2323`) 21단계 0, 앱 1826·UI 1275·공용 579 통과, 루트 workspace 2211 통과 |
+| `fix-desktop-23`(2026-12-22 저녁, 원래 기기) | 병합 `fb30fb50`. 쉬지 않던 대기 반복 11곳, minimap·peek 닫힘 검사의 흔들림 수정(제품 코드 변경 없음). 게이트 `gate-1222e` 21단계 0, 앱 1778·UI 1275·공용 579 통과 |
 | `14f35cd2` 의 CI | run 50985974795 전체 통과(`rust`, `native` 묶음 4개) |
 | release 용 빌드 확인 | run 50985973799(`workflow_dispatch`, `14f35cd2`) 통과. 서명 확인, 공증 `Accepted`, staple 까지 로그로 확인. `TAIDE-native.zip` 약 29MB. 태그와 release 는 만들지 않음 |
 | 기능표 | 630행: 완료 592, partial 12, 해당 없음 26 |
@@ -67,7 +68,7 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 | lane | 원격 브랜치 | 상태 | 남은 것 |
 | --- | --- | --- | --- |
 | `fix-desktop-22`(2초 주기 배치 저장, 원본과 생명 주기 동작 대조) | `lane/fix-desktop-22` `066e9772` | 두 묶음 중 첫 묶음의 코드와 검사 13개를 썼음. **마지막 수정 뒤의 컴파일과 검사 결과가 없음** | 검사 통과 확인, rustfmt, 버그·QA 문서, 기능표 행 shell-102, 둘째 묶음 `lifecycle-parity` 전체, 리뷰 |
-| `fix-desktop-23`(흔들리는 앱 검사) | `lane/fix-desktop-23` `cf0eda89` | 코드 완료. 앱 lib 4-thread 1509 통과, clippy·fmt 0, 통합 검사 6개 통과. 제품 코드 변경 없음 | 앱 lib 16-thread 1회, QA·버그 문서, 리뷰 |
+| `fix-desktop-23`(흔들리는 앱 검사) | `lane/fix-desktop-23` `cf0eda89`(원격에 남아 있음) | 2026-12-22 21:18 병합 완료(`fb30fb50`, 게이트 `gate-1222e`). 이 표에서 빠질 항목 | 원격 브랜치 삭제(사용자에게 물은 뒤) |
 
 `fix-desktop-22` 가 출시를 막는 항목입니다. 지금 `to_rust_native` 의 앱은 정상 종료나 프로젝트 닫기 때만 탭과 분할 배치를 저장하므로, 강제 종료되면 마지막 저장 뒤의 배치 변경을 잃습니다.
 
