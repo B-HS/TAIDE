@@ -271,7 +271,9 @@
             - [ ] lane 두 개 실행(2026-12-22 09:29 무렵, 사용자가 auto 모드를 벗어나 "실행"이라고 답한 뒤): `fix-frontend-1` `wf_ef574d5b-5cd`(task `wls4i592i`), `fix-desktop-20` `wf_6c0efbc8-9cb`(task `w2y12rot5`). 모드를 바꾸는 횟수를 줄이려고 기준 게이트가 도는 중에 함께 시작함(게이트의 시간 초과 실패는 부하 여부를 따로 확인)
                 - `fix-desktop-20` 진행: 묶음 1/4 git-panels 완료(09:28~10:05, 37분. 다섯 항목 모두 fixed, UI 1195 → 1210·앱 필터 195 → 201 통과, 작업자 보고 기준이고 메인 검수 전), 묶음 2/4 dialogs-previews 실행 중
             - 사용자 지시(2026-12-22): 이 세션에서는 opencode 를 쓰지 않음. 메인과 lane 작업자 모두 해당
-            - 사용자 답(2026-12-22): 직접 확인은 정식 출시 뒤에 한 번. 순서는 `fix-desktop-20` 마무리 → release 빌드 확인 → `fix-desktop-22`(흔들리는 검사) → 주요 화면 원본 비교와 수정 → TS·Tauri 코드 제거(배치 33. 2026-12-22 허락, 기존 코드는 원격 브랜치 `old-taide` 에 보존) → 출시 준비와 정식 release → 사용자가 실사용하며 직접 확인
+            - 사용자 답(2026-12-22): 직접 확인은 정식 출시 뒤에 한 번. 순서는 `fix-desktop-20` → TS·Tauri 코드 제거(배치 33) → release 빌드 확인 → `fix-desktop-22`(흔들리는 검사) → 주요 화면 원본 비교와 수정 → 출시 준비와 정식 release → 사용자가 실사용하며 직접 확인. TS·Tauri 제거를 앞으로 당긴 것은 사용자 지적("어차피 제거할거면 미리제거해야지"), 기존 코드는 원격 브랜치 `old-taide` 에 보존
+            - 제거 범위 조사(2026-12-22 10:31, `5370ac78`): 추적 파일은 `src/` 876개·93,681줄, `src-tauri/` 353개·34,587줄, `e2e/` 46개·2,615줄. native 와 공용 crate 에서 컴파일 때 그 파일을 읽는 곳은 검사 23곳(파일 15개: `taide-runtime` 검사 10, `taide-theme` 2, UI 검사 3). native 가 쓰지 않고 Tauri 만 쓰는 공용 crate 는 `taide-font` 하나. `scripts/package-native.ts` 는 TS 라 셸 script 등으로 옮길지 제거 lane 지시문에서 정함
+            - [ ] TS·Tauri 제거 lane 지시문 작성(`fix-desktop-20` 병합 뒤 기준 커밋을 채워 실행)
             - 사용자 결정(2026-12-22): beta 없이 바로 출시, Windows·Linux 단축키 겹침은 경고로만 두고 고치지 않음(`docs/acknowledge/2026-12-22-native-direct-release-without-beta.md`)
             - [ ] `fix-desktop-20` 병합 뒤 기능표 commands-ui-106·107·108·114 재판정(남은 것이 다른 OS 겹침뿐인지 행마다 확인)
         - [ ] release 확인: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤). 2026-12-22 에 찾은 것: 같은 workflow 의 Tauri `build` job 이 2026-12-04 의 3회 모두 실패했고 태그 release 를 막음. 서명과 무관하고 cargo 1.100 의 빌드 폴더 배치와 `tauri-build` 2.6.3 의 경로 계산이 어긋난 것으로 추정(`docs/bug/2026-12-22-release-tauri-build-cargo-layout.md`). 이 단계에서 재현하고 고침

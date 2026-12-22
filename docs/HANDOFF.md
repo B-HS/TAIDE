@@ -163,7 +163,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 6. release 확인(3.3절. 2026-12-21 사용자 답: lane 작업 뒤 실행), 데스크톱 화면 점검.
     - 사용자 실기의 시점(2026-12-22 사용자 답): native 정식 release 뒤에 한 번. 그 전에 실기를 요청하거나 확인용 앱을 넘기지 않음(`docs/acknowledge/2026-12-22-native-direct-release-without-beta.md`)
 7. 그 뒤는 2026-12-04 HANDOFF의 순서입니다: 31-B4 측정·판정, 31-B7 실제 앱 왕복, 배치 32(beta), 배치 33(TS 제거).
-    - 갱신(2026-12-22 사용자 결정): beta 와 출시 전 직접 확인 없이 바로 출시합니다. 화면 점검 → TS·Tauri 코드 제거(배치 33) → native 정식 release → 사용자가 출시된 앱을 실사용하며 직접 확인 → 다음 버전에서 수정. Windows·Linux 단축키 겹침은 고치지 않습니다. 배치 33(기존 코드 제거)은 사용자가 허락했고 기존 코드는 원격 브랜치 `old-taide` 에 보존했습니다(`docs/acknowledge/2026-12-22-native-direct-release-without-beta.md`)
+    - 갱신(2026-12-22 사용자 결정): beta 와 출시 전 직접 확인 없이 바로 출시합니다. `fix-desktop-20` → TS·Tauri 코드 제거(배치 33) → release 빌드 확인 → `fix-desktop-22` → 화면 점검 → native 정식 release → 사용자가 출시된 앱을 실사용하며 직접 확인 → 다음 버전에서 수정. Windows·Linux 단축키 겹침은 고치지 않습니다. 배치 33(기존 코드 제거)은 사용자가 허락했고 기존 코드는 원격 브랜치 `old-taide` 에 보존했습니다(`docs/acknowledge/2026-12-22-native-direct-release-without-beta.md`)
 
 lane이 남긴 테스트 부채와 후보는 각 QA 문서의 "테스트 부채"·"남은 후보" 절과 `docs/PROCESS.md`의 "남은 후보" 줄에 있습니다.
 
