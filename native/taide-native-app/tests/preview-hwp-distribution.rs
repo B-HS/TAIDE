@@ -3,7 +3,7 @@ use std::io::{Cursor, Read, Write};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use flate2::read::DeflateDecoder;
 use serde_json::Value;
-use taide_native_app::{preview_hwp::Document, preview_hwp_preflight::admit};
+use taide_native_app::{preview::Display, preview_hwp::Document, preview_hwp_preflight::admit};
 
 const BLANK: &[u8] = include_bytes!("../../vendor/rhwp/saved/blank2010.hwp");
 const FLAGS_OFFSET: usize = 36;
@@ -12,7 +12,7 @@ const EXTENDED_SIZE: u32 = 0xfff;
 const DISTRIBUTE_BYTES: usize = 256;
 const COMPRESSED: u32 = 1;
 const DISTRIBUTION: u32 = 4;
-const MAX_SIDE: usize = 4096;
+const DISPLAY: Display = Display::natural(4096);
 
 fn reference() -> Value {
     serde_json::from_str(include_str!("fixtures/hwp-distribution-reference.json")).unwrap()
@@ -105,7 +105,7 @@ fn distribution_extended_record의_실제_aes_본문_시작을_검사한다() {
 fn distribution_native는_원본_blank_본문의_plain_deflate_zlib와_거절을_연결한다() {
     let fixture = reference();
     let plain = Document::load(BLANK).unwrap();
-    let baseline = plain.render(0, MAX_SIDE).unwrap().unwrap();
+    let baseline = plain.render(0, DISPLAY).unwrap().unwrap().raster;
     for (name, compressed) in [("plain", false), ("deflate", true), ("zlib", true)] {
         for extended in [false, true] {
             let flags = if compressed {
@@ -117,7 +117,7 @@ fn distribution_native는_원본_blank_본문의_plain_deflate_zlib와_거절을
             assert!(admit(&bytes).is_ok());
             let decoded = Document::load(&bytes).unwrap();
             assert_eq!(decoded.page_count(), plain.page_count());
-            let rendered = decoded.render(0, MAX_SIDE).unwrap().unwrap();
+            let rendered = decoded.render(0, DISPLAY).unwrap().unwrap().raster;
             assert_eq!(rendered.size, baseline.size);
             assert_eq!(rendered.rgba, baseline.rgba);
         }

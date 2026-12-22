@@ -11,12 +11,13 @@ use taide_model::paths::AppPaths;
 use taide_model::project::Project;
 use taide_native_app::bootstrap::services;
 use taide_native_app::host::{HostBridge, HostCommand, HostReply};
-use taide_native_app::preview::{Cache, Raster, Request, decode, show_image};
+use taide_native_app::preview::{Cache, Display, Picture, Raster, Request, decode, show_image};
 use taide_runtime::{AppState, EventSink, TaskSupervisor};
 use tokio::sync::Notify;
 
 const TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_SIDE: usize = 32;
+const DISPLAY: Display = Display::natural(MAX_SIDE);
 const WIDTH: f32 = 100.0;
 const HEIGHT: f32 = 80.0;
 const PIXELS: [u8; 8] = [255, 0, 0, 255, 0, 255, 0, 128];
@@ -76,8 +77,8 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
     let context = Context::default();
     let mut cache = Cache::default();
     runtime.block_on(async {
-        let request = cache.begin(&path, MAX_SIDE).unwrap();
-        assert!(cache.begin(&outside, MAX_SIDE).is_none());
+        let request = cache.begin(&path, DISPLAY).unwrap();
+        assert!(cache.begin(&outside, DISPLAY).is_none());
         host.submit(HostCommand::Preview(
             taide_native_app::domains::preview::Command::ReadPreview(request.clone()),
         ))
@@ -100,10 +101,11 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
             panic!("wrong preview reply");
         };
         assert_eq!(returned, request);
-        let raster = result.unwrap();
-        assert_eq!(raster.size, [2, 1]);
-        assert_eq!(raster.rgba, PIXELS);
-        cache.accept(&context, returned, Ok(raster));
+        let preview = result.unwrap();
+        assert_eq!(preview.natural, [2, 1]);
+        assert_eq!(preview.raster.size, [2, 1]);
+        assert_eq!(preview.raster.rgba, PIXELS);
+        cache.accept(&context, returned, Ok(preview));
         let texture = cache.texture(&path).unwrap();
         assert_eq!(texture.size(), [2, 1]);
         let texture_id = texture.id();
@@ -116,7 +118,8 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
                 ..Default::default()
             },
             |ui| {
-                show_image(ui, cache.texture(&path).unwrap(), "合成.png");
+                let picture = cache.advance(&path, ui.ctx()).unwrap();
+                show_image(ui, picture, "合成.png");
             },
         );
         let painted = output
@@ -146,7 +149,7 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
         );
         cache.retain(&HashSet::new());
         assert!(cache.texture(&path).is_none());
-        let stale = cache.begin(&path, MAX_SIDE).unwrap();
+        let stale = cache.begin(&path, DISPLAY).unwrap();
         cache.invalidate(&path);
         cache.accept(
             &context,
@@ -155,10 +158,11 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
                 size: [2, 1],
                 rgba: PIXELS.to_vec(),
                 animation: None,
-            }),
+            }
+            .into()),
         );
         assert!(cache.texture(&path).is_none());
-        let fresh = cache.begin(&path, MAX_SIDE).unwrap();
+        let fresh = cache.begin(&path, DISPLAY).unwrap();
         assert!(fresh.token > stale.token);
         cache.accept(
             &context,
@@ -167,7 +171,8 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
                 size: [2, 1],
                 rgba: PIXELS.to_vec(),
                 animation: None,
-            }),
+            }
+            .into()),
         );
         assert!(cache.texture(&path).is_none());
         cache.accept(
@@ -177,25 +182,27 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
                 size: [2, 1],
                 rgba: vec![0],
                 animation: None,
-            }),
+            }
+            .into()),
         );
         assert!(cache.error(&path).is_some());
         cache.invalidate(&path);
-        let pending = cache.begin(&path, MAX_SIDE).unwrap();
+        let pending = cache.begin(&path, DISPLAY).unwrap();
         cache.cancelled(&pending);
-        assert!(cache.begin(&path, MAX_SIDE).is_some());
+        assert!(cache.begin(&path, DISPLAY).is_some());
         cache.reset_pending();
-        for (path, max_side) in [
-            (outside, MAX_SIDE),
-            ("relative.png".into(), MAX_SIDE),
-            (malformed, MAX_SIDE),
-            (path.clone(), 1),
+        for (path, max_side, shrunk) in [
+            (outside, MAX_SIDE, None),
+            ("relative.png".into(), MAX_SIDE, None),
+            (malformed, MAX_SIDE, None),
+            (path.clone(), 1, Some([1, 1])),
         ] {
             host.submit(HostCommand::Preview(
                 taide_native_app::domains::preview::Command::ReadPreview(Request {
                     path,
                     token: 0,
-                    max_side,
+                    display: Display::natural(max_side),
+                    resume: None,
                 }),
             ))
             .unwrap();
@@ -209,13 +216,14 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
             })
             .await
             .unwrap();
-            assert!(matches!(
-                response,
-                HostReply::Preview(taide_native_app::domains::preview::Reply::Preview {
-                    result: Err(_),
-                    ..
-                })
-            ));
+            let HostReply::Preview(taide_native_app::domains::preview::Reply::Preview {
+                result,
+                ..
+            }) = response
+            else {
+                panic!("wrong preview reply");
+            };
+            assert_eq!(result.ok().map(|preview| preview.raster.size), shrunk);
         }
         state.projects.write().remove(&project);
         assert!(
@@ -224,7 +232,8 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
                 &Request {
                     path: path.clone(),
                     token: 0,
-                    max_side: MAX_SIDE
+                    display: DISPLAY,
+                    resume: None
                 }
             )
             .await
@@ -237,7 +246,8 @@ fn 실제_host_png는_승인경로와_픽셀_상한_stale_close_및_texture표�
                 &Request {
                     path,
                     token: 0,
-                    max_side: MAX_SIDE
+                    display: DISPLAY,
+                    resume: None
                 }
             )
             .await
@@ -273,13 +283,17 @@ fn 이미지_미리보기는_뷰포트보다_큰_이미지를_패딩_16_안에_�
             egui::ColorImage::filled(size, egui::Color32::RED),
             egui::TextureOptions::default(),
         );
+        let picture = Picture {
+            texture: texture.clone(),
+            natural: size,
+        };
         let mut output = context.run_ui(
             RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, viewport)),
                 ..Default::default()
             },
             |ui| {
-                show_image(ui, &texture, "synthetic.png");
+                show_image(ui, &picture, "synthetic.png");
             },
         );
         output.textures_delta.clear();

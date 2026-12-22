@@ -105,6 +105,7 @@ grep -n -E '^\| (editor|preview)-' /Users/hyunseokbyun/development/TAIDE/docs/qu
 갱신(2026-12-14): 사용자 결정(`docs/acknowledge/2026-12-14-native-text-preview-default-editor.md`)으로 preview-1·2·3의 기본 열기가 바뀌었습니다. html·htm·svg·csv는 일반 열기에서 코드 편집기로 열고(UI `explorer.rs` `TEXT_PREVIEW_EXTENSIONS`·`default_open_mode`), `open_with::Registry`가 탐색기·탭 메뉴에서 고른 방식을 양쪽으로 기억합니다(기본과 같은 선택은 지움, 수명은 원본 그대로). 메뉴·문구·미리보기 화면은 원본 그대로입니다. 근거 `QA/2026-12-14-native-lane-fix-desktop-7-open-default.md`.
 
 갱신(2026-12-22): 발표 미리보기의 안내 띠(preview-34)와 시트 미리보기의 탭 모서리·잘림 안내(preview-28·29)를 원본 크기에 맞췄습니다. 두 화면의 배치는 실제 App `application-preview-toolbars-tests.rs`가 단언합니다. 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md`.
+갱신(2026-12-22): 이미지·SVG·HWP 미리보기가 표시할 물리 픽셀 크기로 해석합니다(preview-7·8·11·12·35). 큰 사진과 긴 애니메이션을 거절하지 않고, 합계 상한에서는 가려진 탭부터 비웁니다. 구조는 앱 `preview.rs` `Display`·`Fitted`·`Cache`, `preview_animation.rs` `Reel`입니다. 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-29-image.md`.
 
 이 영역에는 기능표에 행이 없지만 원본 Monaco 기본값으로 켜져 있는 기능이 있습니다. `DEC` "채택" 7줄(4.1절 결정은 추천안)과 `SPEC` 4.1 결정 2 A에 따라 "새 행(editor-88~)으로 추가하고 구현"합니다. 3.16절에서 같은 형식으로 다룹니다: A. Unicode 강조, B. 텍스트 링크 감지, C. 선택 텍스트 발생 강조, D. 색 장식·색 선택기. 이번 확인에서 사양 1.4 목록 밖의 기본 기능 3개(E. 선택 텍스트 끌어 옮기기, 읽기 전용 편집 시도 안내, 비정상 줄 끝 문자 확인 대화상자)를 더 찾았습니다. 이 셋은 결정 2의 범위가 아니므로 메인 확인 대상입니다(3.16 E).
 
@@ -1095,7 +1096,7 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 8. **판정 방식**: 미리보기 `[A]`는 accesskit label보다 본문 글자 shape와 `Shape::Mesh`의 `texture_id`로 판정해야 안정적입니다. 보조 창 검사는 view 생성 전에 조회하면 실패하므로 생성 대기를 넣습니다. 팔레트 첫 행이 기대 명령이 아닐 수 있으므로 키 경로(F12 등)를 직접 쓰는 편이 안전합니다(`QA/…-display-commands.md` 70줄).
 9. **UI 하네스의 텍스처**: 텍스처를 만드는 `[U]`는 프레임 사이에 `textures_delta.clear()`가 없으면 panic합니다(preview QA 94줄).
 10. **브라우저 기준**: 원본은 macOS WKWebView(WebKit)입니다. 배치 23 Markdown 비교는 headless Chrome으로 했습니다(`QA/2026-10-12-native-batch23-markdown.md` 143·171·227줄). input·details 같은 기본 모양은 엔진마다 다르므로 WebKit(Safari) 기준으로 기대값을 만드십시오.
-11. **이미지 Decode 범위**: `Failure::Decode`에는 깨진 이미지뿐 아니라 자원 한도 초과(파일 크기 예산, 64MiB 픽셀 예산, 애니메이션 예산, 텍스처 캐시 가득)도 들어가 파일 이름만 보입니다(preview QA 111줄). 6000×4000 JPEG처럼 원본(브라우저)은 정상 표시하는 경우가 있습니다. 여러 decoder에 한도 오류 분류가 필요해 메인 결정으로 넘어가 있습니다. 미리보기를 고칠 때 이 결정이 났는지 먼저 확인하십시오.
+11. **이미지 Decode 범위**: `Failure::Decode`에는 깨진 이미지뿐 아니라 자원 한도 초과(파일 크기 예산, 64MiB 픽셀 예산, 애니메이션 예산, 텍스처 캐시 가득)도 들어가 파일 이름만 보입니다(preview QA 111줄). 6000×4000 JPEG처럼 원본(브라우저)은 정상 표시하는 경우가 있습니다. 여러 decoder에 한도 오류 분류가 필요해 메인 결정으로 넘어가 있습니다. 미리보기를 고칠 때 이 결정이 났는지 먼저 확인하십시오. 갱신(2026-12-22): 결정이 났고 고쳤습니다. 큰 그림은 표시 크기로 줄여 읽고 애니메이션·텍스처 합계 때문에 실패하지 않습니다. 파일 이름만 보이는 경우는 깨진 파일과, 원본 화소 수를 RGBA로 센 크기가 통째로 풀어야 하는 형식(인터레이스 PNG·WebP·AVIF 등)에서 256MiB, 그 밖의 형식에서 1GiB를 넘을 때뿐입니다.
 12. **Alt 조합 글자**: macOS에서 Option 키 조합은 키 이벤트 뒤에 별도 `Event::Text`(예: `‘`)가 옵니다. 키를 소비하면 다음 index의 Text도 소비해야 합니다(`UI/editor-completion.rs` `State.inline_claimed_text`, `QA/…-display-commands.md` 95~107줄). 새 단축키(inPlaceReplace ⇧⌘, 등은 ⌘ 조합이라 해당 없음, ⌥ 계열 추가 시 해당)도 확인하십시오.
 13. **`evaluate_script` 성공 판정**: wry `evaluate_script`의 `Ok`는 JS 실행 결과가 아닙니다(3.14 (c)). 결과가 필요하면 `evaluate_script_with_callback`을 쓰고 콜백 값이 JSON 직렬화 문자열임에 주의하십시오.
 14. **경로 정규화**: macOS 임시 디렉터리는 `/var`와 `/private/var`가 섞여 탐색기 행 경로·git 경로 비교가 실패합니다. fixture들은 `canonicalize()`한 경로를 씁니다(`APP/application-inlay-hints-tests.rs` 291~293줄). 단언도 canonicalize한 경로로 하십시오.

@@ -9,7 +9,7 @@ use taide_model::paths::AppPaths;
 use taide_model::project::Project;
 use taide_native_app::bootstrap::services;
 use taide_native_app::host::{HostBridge, HostCommand, HostReply};
-use taide_native_app::preview::{Request, decode};
+use taide_native_app::preview::{Display, Request, decode};
 use taide_runtime::{AppState, EventSink, TaskSupervisor};
 use tokio::sync::Notify;
 
@@ -230,7 +230,8 @@ fn 실제_host는_jpeg_gif_webp_bmp_svg와_exif_및_비신뢰_svg_경계를_읽�
                 taide_native_app::domains::preview::Command::ReadPreview(Request {
                     path,
                     token: 1,
-                    max_side: MAX_SIDE,
+                    display: Display::natural(MAX_SIDE),
+                    resume: None,
                 }),
             ))
             .unwrap();
@@ -251,7 +252,7 @@ fn 실제_host는_jpeg_gif_webp_bmp_svg와_exif_및_비신뢰_svg_경계를_읽�
             else {
                 panic!("wrong format reply");
             };
-            let raster = result.unwrap();
+            let raster = result.unwrap().raster;
             assert_eq!(raster.size, [2, 1], "{extension}");
             assert_eq!(raster.rgba, expected, "{extension}");
             assert!(decode(&bytes, 1).is_err(), "limit {extension}");

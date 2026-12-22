@@ -15,7 +15,7 @@ use taide_model::paths::AppPaths;
 use taide_model::project::Project;
 use taide_native_app::bootstrap::services;
 use taide_native_app::host::{HostBridge, HostCommand, HostReply};
-use taide_native_app::preview::{Request, decode};
+use taide_native_app::preview::{Display, Request, decode};
 use taide_runtime::{AppState, EventSink, TaskSupervisor};
 use tokio::sync::Notify;
 
@@ -195,7 +195,8 @@ fn 실제_host는_avif와_icc_srgb_alpha_orientation_및_손상을_검사한다(
                 taide_native_app::domains::preview::Command::ReadPreview(Request {
                     path,
                     token: 1,
-                    max_side: MAX_SIDE,
+                    display: Display::natural(MAX_SIDE),
+                    resume: None,
                 }),
             ))
             .unwrap();
@@ -216,7 +217,7 @@ fn 실제_host는_avif와_icc_srgb_alpha_orientation_및_손상을_검사한다(
             else {
                 panic!("wrong ImageIO reply");
             };
-            let raster = result.unwrap();
+            let raster = result.unwrap().raster;
             assert_eq!(raster.size, size, "{extension}");
             assert_pixels(&raster.rgba, &expected, extension);
             assert!(raster.animation.is_none());

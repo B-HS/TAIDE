@@ -4,6 +4,7 @@ use taide_native_ui::lucide_icons::Lucide;
 use taide_native_ui::ui_button::Size;
 
 use crate::presentation::message;
+use crate::preview::Display;
 use crate::preview_hwp::Cache;
 pub use crate::preview_pdf_surface::Appearance;
 use crate::preview_pdf_surface::Toolbar;
@@ -151,7 +152,7 @@ pub(crate) fn show_with_tooltips(
                 frame.response.rect.bottom(),
                 Stroke::new(DIVIDER_WIDTH, appearance.border),
             );
-            if let Some(texture) = cache.texture(tab) {
+            if let Some(picture) = cache.picture(tab) {
                 taide_native_ui::ui_scroll::show(
                     ui,
                     ("native-hwp-scroll", tab, cache.scroll_generation(tab)),
@@ -159,15 +160,15 @@ pub(crate) fn show_with_tooltips(
                     egui::ScrollArea::both(),
                     |ui| {
                         let available = ui.available_width();
-                        let natural = texture.size_vec2();
-                        let size = natural * (available / natural.x).min(1.0);
+                        let size = Display::page(available, ui.ctx()).drawn(picture.natural);
                         ui.add_space(CANVAS_MARGIN);
                         ui.allocate_ui_with_layout(
                             vec2(available, size.y),
                             egui::Layout::top_down(egui::Align::Center),
                             |ui| {
                                 ui.add(
-                                    egui::Image::new(texture)
+                                    egui::Image::new(&picture.texture)
+                                        .maintain_aspect_ratio(false)
                                         .fit_to_exact_size(size)
                                         .alt_text(&label),
                                 );

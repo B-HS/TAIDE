@@ -5,7 +5,7 @@ use super::project_rail_tests::{
 use super::*;
 use taide_model::app_event::AppEvent;
 use taide_model::file::{FsChange, FsChangeKind};
-use taide_model::layout::{PaneNode, SplitDir};
+use taide_model::layout::{AuxWindowLayout, PaneNode, SplitDir};
 use taide_model::project::ShellSlotTree;
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -90,6 +90,13 @@ pub(super) fn open(
     name: &str,
     layout: impl FnOnce(&std::path::Path) -> PaneNode,
 ) -> (Fixture, egui::Context, ProjectId) {
+    open_windows(name, |root| (layout(root), Vec::new()))
+}
+
+pub(super) fn open_windows(
+    name: &str,
+    layout: impl FnOnce(&std::path::Path) -> (PaneNode, Vec<AuxWindowLayout>),
+) -> (Fixture, egui::Context, ProjectId) {
     let mut fixture = Fixture {
         directory: std::fs::canonicalize(std::env::temp_dir())
             .unwrap()
@@ -101,7 +108,7 @@ pub(super) fn open(
     for directory in [&data, &root] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let root_pane = layout(&root);
+    let (root_pane, auxiliary_windows) = layout(&root);
     let project = ProjectId::new();
     let slot = ShellSlotId::new();
     let state = isolated_state(data);
@@ -118,6 +125,7 @@ pub(super) fn open(
             layout.focused_pane = id.clone();
         }
         layout.root = root_pane;
+        layout.auxiliary_windows = auxiliary_windows;
         layout.shell_view.sidebar_collapsed = true;
     }
     {
@@ -513,7 +521,7 @@ fn 실제_app_미리보기는_외부_수정과_삭제와_프로젝트_닫힘을_
 
 const PDF_FILE: &str = "pages.pdf";
 
-fn pdf(pages: &[(&str, &str)]) -> Vec<u8> {
+pub(super) fn pdf(pages: &[(&str, &str)]) -> Vec<u8> {
     use std::fmt::Write;
     let kids = pages
         .iter()

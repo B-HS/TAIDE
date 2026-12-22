@@ -1,15 +1,15 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use eframe::egui::{self, ColorImage, TextureHandle};
+use eframe::egui::{self, TextureHandle};
 use taide_model::ids::TabId;
 
-use crate::preview::{Failure, invalid};
+use crate::preview::{Display, Failure, Fitted, Picture, Preview, invalid, is_hidden};
 use crate::preview_hwp::{MAX_PAGES, Page, Request, Snapshot};
 
 struct Ready {
     page: usize,
-    texture: Option<TextureHandle>,
+    fitted: Option<Fitted>,
     bytes: usize,
 }
 
@@ -24,6 +24,7 @@ struct View {
     is_outdated: bool,
     failed: Option<Failure>,
     scroll_generation: u64,
+    shown: u64,
 }
 
 impl View {
@@ -39,6 +40,7 @@ impl View {
             is_outdated: false,
             failed: None,
             scroll_generation: 0,
+            shown: 0,
         }
     }
 
@@ -54,12 +56,37 @@ pub struct Cache {
     views: HashMap<TabId, View>,
     active: Option<Request>,
     token: u64,
+    frame: u64,
 }
 
 impl Cache {
+    pub(crate) fn begin_frame(&mut self) {
+        self.frame += 1;
+    }
+
     pub(crate) fn ensure(&mut self, tab: &TabId, path: &str) {
         if self.views.get(tab).is_none_or(|view| view.path != path) {
             self.views.insert(tab.clone(), View::new(path.into()));
+        }
+        if let Some(view) = self.views.get_mut(tab) {
+            view.shown = self.frame;
+        }
+    }
+
+    pub(crate) fn make_room(&mut self, bytes: usize) {
+        while self.retained_bytes() > bytes {
+            let frame = self.frame;
+            let Some(view) = self
+                .views
+                .values_mut()
+                .filter(|view| view.ready.is_some() || view.snapshot.is_some())
+                .filter(|view| is_hidden(view.shown, frame))
+                .min_by_key(|view| view.shown)
+            else {
+                return;
+            };
+            view.ready = None;
+            view.snapshot = None;
         }
     }
 
@@ -151,17 +178,12 @@ impl Cache {
         true
     }
 
-    pub fn begin(&mut self, tab: &TabId, path: &str, max_side: usize) -> Option<Request> {
+    pub fn begin(&mut self, tab: &TabId, path: &str, display: Display) -> Option<Request> {
         self.ensure(tab, path);
         if self.active.is_some() {
             return None;
         }
-        let snapshot = self
-            .views
-            .values()
-            .find(|view| view.path == path && view.snapshot.is_some())
-            .and_then(|view| view.snapshot.clone());
-        let view = self.views.get_mut(tab)?;
+        let view = self.views.get(tab)?;
         if view.loading.is_some()
             || (!view.is_outdated
                 && (view.failed.is_some()
@@ -172,6 +194,39 @@ impl Cache {
         {
             return None;
         }
+        self.request(tab, path, display)
+    }
+
+    pub(crate) fn refresh(
+        &mut self,
+        context: &egui::Context,
+        tab: &TabId,
+        path: &str,
+        display: Display,
+    ) -> Option<Request> {
+        if self.active.is_some() {
+            return None;
+        }
+        let view = self.views.get_mut(tab)?;
+        if view.loading.is_some() || view.is_outdated || view.failed.is_some() {
+            return None;
+        }
+        view.ready
+            .as_mut()
+            .filter(|ready| ready.page == view.page)
+            .and_then(|ready| ready.fitted.as_mut())
+            .is_some_and(|fitted| fitted.is_due(context, display))
+            .then(|| self.request(tab, path, display))
+            .flatten()
+    }
+
+    fn request(&mut self, tab: &TabId, path: &str, display: Display) -> Option<Request> {
+        let snapshot = self
+            .views
+            .values()
+            .find(|view| view.path == path && view.snapshot.is_some())
+            .and_then(|view| view.snapshot.clone());
+        let view = self.views.get_mut(tab)?;
         self.token = self.token.checked_add(1)?;
         view.has_source |= snapshot.is_some();
         let request = Request {
@@ -179,7 +234,7 @@ impl Cache {
             path: path.into(),
             token: self.token,
             page: if view.is_outdated { 0 } else { view.page },
-            max_side,
+            display,
             snapshot,
         };
         view.loading = Some(request.token);
@@ -221,6 +276,27 @@ impl Cache {
             .fold(0, usize::saturating_add)
     }
 
+    fn is_held(&self, snapshot: &Snapshot) -> bool {
+        self.views
+            .values()
+            .any(|view| view.snapshot.as_ref() == Some(snapshot))
+    }
+
+    pub(crate) fn growth(&self, request: &Request, page: &Page) -> usize {
+        let replaced = self
+            .views
+            .get(&request.tab)
+            .and_then(|view| view.ready.as_ref())
+            .map_or(0, |ready| ready.bytes);
+        let pixels = page.preview.as_ref().map_or(0, Preview::retained_bytes);
+        let source = page
+            .snapshot
+            .as_ref()
+            .filter(|snapshot| !self.is_held(snapshot))
+            .map_or(0, Snapshot::retained_bytes);
+        pixels.saturating_add(source).saturating_sub(replaced)
+    }
+
     pub fn accept(
         &mut self,
         context: &egui::Context,
@@ -240,6 +316,11 @@ impl Cache {
             return;
         }
         view.loading = None;
+        let is_refresh = !view.is_outdated
+            && view
+                .ready
+                .as_ref()
+                .is_some_and(|ready| ready.page == request.page && ready.fitted.is_some());
         if view.is_outdated {
             view.page = request.page;
             view.is_outdated = false;
@@ -247,7 +328,8 @@ impl Cache {
         if view.page != request.page {
             return;
         }
-        let released = view.ready.take().map_or(0, |ready| ready.bytes);
+        let mut old_ready = view.ready.take();
+        let released = old_ready.as_ref().map_or(0, |ready| ready.bytes);
         let old_snapshot = view.snapshot.take();
         let shared = self
             .views
@@ -259,44 +341,26 @@ impl Cache {
             .map_or(0, Snapshot::retained_bytes);
         let result = result.and_then(|page| {
             if page.total_pages > MAX_PAGES
-                || (page.total_pages == 0 && (request.page != 0 || page.raster.is_some()))
+                || (page.total_pages == 0 && (request.page != 0 || page.preview.is_some()))
                 || (page.total_pages > 0 && request.page >= page.total_pages)
             {
                 return Err(Failure::Decode(invalid(
                     "HWP reply has invalid page metadata",
                 )));
             }
-            let bytes = match page.raster.as_ref() {
-                Some(raster) => {
-                    if raster.animation.is_some() {
-                        return Err(Failure::Decode(invalid(
-                            "HWP page cannot contain raster animation",
-                        )));
-                    }
-                    let renderer_side = context.input(|input| input.max_texture_side);
-                    let bytes = crate::preview::rgba_bytes(
-                        raster.size,
-                        renderer_side.min(request.max_side),
-                    )
-                    .map_err(Failure::Decode)?;
-                    if raster.rgba.len() != bytes {
-                        return Err(Failure::Decode(invalid(
-                            "HWP reply has an invalid pixel length",
-                        )));
-                    }
-                    bytes
-                }
-                None => 0,
-            };
+            if page.preview.as_ref().is_some_and(Preview::is_animated) {
+                return Err(Failure::Decode(invalid(
+                    "HWP page cannot contain raster animation",
+                )));
+            }
+            if is_refresh && page.preview.is_none() {
+                return Err(Failure::Decode(invalid("HWP page could not be redrawn")));
+            }
+            let bytes = page.preview.as_ref().map_or(0, Preview::retained_bytes);
             let source_bytes = page
                 .snapshot
                 .as_ref()
-                .filter(|snapshot| {
-                    !self
-                        .views
-                        .values()
-                        .any(|view| view.snapshot.as_ref() == Some(snapshot))
-                })
+                .filter(|snapshot| !self.is_held(snapshot))
                 .map_or(0, Snapshot::retained_bytes);
             if used
                 .checked_sub(released + source_released)
@@ -305,22 +369,21 @@ impl Cache {
                 .and_then(|used| used.checked_add(source_bytes))
                 .is_none_or(|total| total > crate::preview::MAX_TEXTURE_BYTES)
             {
-                if let Some(snapshot) = &page.snapshot {
+                if !is_refresh && let Some(snapshot) = &page.snapshot {
                     snapshot.discard();
                 }
                 return Err(Failure::Decode(invalid("native HWP preview cache is full")));
             }
-            let texture = page.raster.map(|raster| {
-                context.load_texture(
-                    format!("native-hwp-{}", request.token),
-                    ColorImage::from_rgba_unmultiplied(raster.size, &raster.rgba),
-                    egui::TextureOptions::LINEAR,
-                )
-            });
+            let name = format!("native-hwp-{}", request.token);
+            let fitted = page
+                .preview
+                .map(|preview| Fitted::load(context, name, &preview, request.display))
+                .transpose()
+                .map_err(Failure::Decode)?;
             Ok((
                 Ready {
                     page: request.page,
-                    texture,
+                    fitted,
                     bytes,
                 },
                 page.total_pages,
@@ -341,15 +404,27 @@ impl Cache {
                 view.snapshot = snapshot;
                 view.failed = None;
             }
+            Err(_) if is_refresh => {
+                if let Some(fitted) = old_ready.as_mut().and_then(|ready| ready.fitted.as_mut()) {
+                    fitted.refuse(request.display);
+                }
+                view.ready = old_ready;
+                view.snapshot = old_snapshot;
+            }
             Err(error) => view.failed = Some(error),
         }
     }
 
     pub fn texture(&self, tab: &TabId) -> Option<&TextureHandle> {
+        self.picture(tab).map(|picture| &picture.texture)
+    }
+
+    pub(crate) fn picture(&self, tab: &TabId) -> Option<&Picture> {
         self.views
             .get(tab)
             .and_then(|view| view.ready.as_ref())
-            .and_then(|ready| ready.texture.as_ref())
+            .and_then(|ready| ready.fitted.as_ref())
+            .map(|fitted| &fitted.picture)
     }
 
     pub fn error(&self, tab: &TabId) -> Option<&Failure> {

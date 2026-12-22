@@ -4,11 +4,55 @@ use image::ImageDecoder;
 use resvg::{tiny_skia, usvg};
 use taide_model::error::AppResult;
 
-use crate::preview::{MAX_RGBA_BYTES, Raster, invalid, raster_decoder, rgba_bytes};
+use crate::preview::{
+    Display, MAX_RGBA_BYTES, Preview, Raster, bounded, invalid, raster_decoder, rgba_bytes,
+};
 
 const MAX_SVG_DEPTH: usize = 16;
 
+struct Drawing {
+    tree: usvg::Tree,
+    size: [usize; 2],
+    canvases: usize,
+    embedded_bytes: usize,
+}
+
 pub(crate) fn decode(bytes: &[u8], max_side: usize) -> AppResult<Raster> {
+    let drawing = parse(bytes, max_side)?;
+    rgba_bytes(drawing.size, max_side)?
+        .checked_mul(drawing.canvases)
+        .and_then(|bytes| bytes.checked_add(drawing.embedded_bytes))
+        .filter(|bytes| *bytes <= MAX_RGBA_BYTES)
+        .ok_or_else(|| invalid("SVG embedded images exceed the aggregate pixel budget"))?;
+    paint(&drawing, drawing.size)
+}
+
+pub(crate) fn prepare(bytes: &[u8], display: Display) -> AppResult<Preview> {
+    let drawing = parse(bytes, display.max_side)?;
+    let size = bounded(
+        display.texels(drawing.size, true),
+        display.max_side,
+        MAX_RGBA_BYTES / drawing.canvases,
+    );
+    Ok(Preview::still(drawing.size, true, paint(&drawing, size)?))
+}
+
+fn paint(drawing: &Drawing, size: [usize; 2]) -> AppResult<Raster> {
+    let mut pixmap = tiny_skia::Pixmap::new(size[0] as u32, size[1] as u32)
+        .ok_or_else(|| invalid("native SVG preview could not allocate its raster"))?;
+    let scale = tiny_skia::Transform::from_scale(
+        size[0] as f32 / drawing.size[0] as f32,
+        size[1] as f32 / drawing.size[1] as f32,
+    );
+    resvg::render(&drawing.tree, scale, &mut pixmap.as_mut());
+    Ok(Raster {
+        size,
+        rgba: pixmap.take_demultiplied(),
+        animation: None,
+    })
+}
+
+fn parse(bytes: &[u8], max_side: usize) -> AppResult<Drawing> {
     let source = std::str::from_utf8(bytes).map_err(|error| invalid(error.to_string()))?;
     let xml = usvg::roxmltree::Document::parse_with_options(
         source,
@@ -82,19 +126,10 @@ pub(crate) fn decode(bytes: &[u8], max_side: usize) -> AppResult<Raster> {
     let tree =
         usvg::Tree::from_xmltree(&xml, &options).map_err(|error| invalid(error.to_string()))?;
     let size = tree.size().to_int_size();
-    let dimensions = [size.width() as usize, size.height() as usize];
-    let canvas_bytes = rgba_bytes(dimensions, max_side)?;
-    canvas_bytes
-        .checked_mul(peak_depth.load(Ordering::Relaxed) + 1)
-        .and_then(|bytes| bytes.checked_add(embedded_bytes.load(Ordering::Relaxed)))
-        .filter(|bytes| *bytes <= MAX_RGBA_BYTES)
-        .ok_or_else(|| invalid("SVG embedded images exceed the aggregate pixel budget"))?;
-    let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height())
-        .ok_or_else(|| invalid("native SVG preview could not allocate its raster"))?;
-    resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
-    Ok(Raster {
-        size: dimensions,
-        rgba: pixmap.take_demultiplied(),
-        animation: None,
+    Ok(Drawing {
+        tree,
+        size: [size.width() as usize, size.height() as usize],
+        canvases: peak_depth.load(Ordering::Relaxed) + 1,
+        embedded_bytes: embedded_bytes.load(Ordering::Relaxed),
     })
 }
