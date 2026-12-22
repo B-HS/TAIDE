@@ -233,6 +233,16 @@ fn key(key: Key, modifiers: Modifiers) -> Event {
     }
 }
 
+fn faded_as_one(
+    theme: &ResolvedTheme,
+    fill: egui::Color32,
+    content: egui::Color32,
+    opacity: f32,
+) -> egui::Color32 {
+    let backdrop = taide_native_ui::presentation::color(theme, "app.background").unwrap();
+    backdrop.blend(fill.blend(content).gamma_multiply(opacity))
+}
+
 fn dialog_layer(output: &Output) -> egui::LayerId {
     let (_, id, _) = output
         .editor_traces
@@ -529,7 +539,11 @@ fn snippet_outline은_반투명_border를_한_번만_그리고_modal중에도_�
     let (_, drawing) = scene.frame(Vec::new(), true);
     assert!(is_exiting(&scene.context, modal));
     let opacity = 1.0 - (1.0 - DISABLED_OPACITY) * BUTTON_MOTION_HALF_EASED;
-    assert_eq!(borders(&drawing), vec![border.gamma_multiply(opacity)]);
+    let background = taide_native_ui::presentation::color(&scene.theme, "app.background").unwrap();
+    assert_eq!(
+        borders(&drawing),
+        vec![faded_as_one(&scene.theme, background, border, opacity)]
+    );
     assert_eq!(
         shadow(&drawing),
         egui::Color32::from_black_alpha(OUTLINE_SHADOW_ALPHA).gamma_multiply(opacity)
@@ -537,7 +551,12 @@ fn snippet_outline은_반투명_border를_한_번만_그리고_modal중에도_�
     let (_, drawing) = scene.frame(Vec::new(), true);
     assert_eq!(
         borders(&drawing),
-        vec![border.gamma_multiply(DISABLED_OPACITY)]
+        vec![faded_as_one(
+            &scene.theme,
+            background,
+            border,
+            DISABLED_OPACITY
+        )]
     );
     assert_eq!(
         shadow(&drawing),
@@ -617,12 +636,15 @@ fn snippet_save는_즉시_입력을_차단하며_버튼과_문자_투명도는_1
     let (_, drawing) = scene.frame(Vec::new(), true);
     let opacity = 1.0 - (1.0 - DISABLED_OPACITY) * BUTTON_MOTION_HALF_EASED;
     assert_eq!(fill(&drawing), background.gamma_multiply(opacity));
-    assert_eq!(text_color(&drawing), foreground.gamma_multiply(opacity));
+    assert_eq!(
+        text_color(&drawing),
+        faded_as_one(&scene.theme, background, foreground, opacity)
+    );
     let (_, drawing) = scene.frame(Vec::new(), true);
     assert_eq!(fill(&drawing), background.gamma_multiply(DISABLED_OPACITY));
     assert_eq!(
         text_color(&drawing),
-        foreground.gamma_multiply(DISABLED_OPACITY)
+        faded_as_one(&scene.theme, background, foreground, DISABLED_OPACITY)
     );
     let (output, _) = scene.frame(click(rect.center()), true);
     assert!(output.snippets.is_empty());

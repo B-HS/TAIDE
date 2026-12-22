@@ -662,7 +662,10 @@ fn 실제_app_행_메뉴의_경로_복사와_reveal은_절대_경로_intent를_�
             .git_state
             .panels
             .open_menu(&project, &slot, target);
-        let (output, _) = run(application, Vec::new());
+        let (mut output, _) = run(application, Vec::new());
+        while taide_native_ui::ui_menu::is_moving(&surface) {
+            (output, _) = run(application, Vec::new());
+        }
         let (item, _) = node(&output, &label).unwrap_or_else(|| panic!("{key}"));
         let (_, intents) = run(
             application,

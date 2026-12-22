@@ -959,7 +959,7 @@ fn 실제_app_파일_이력은_명령_탭_메뉴로_열리고_항목을_inline_d
         ),
     );
     let output = until(application, &context, "tab menu", |_, output| {
-        node(output, &title).is_some()
+        node(output, &title).is_some() && !taide_native_ui::ui_menu::is_moving(&context)
     });
     click(
         application,
