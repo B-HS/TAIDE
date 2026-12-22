@@ -31,6 +31,7 @@ called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenie
 
 ## 해결 (아직 하지 않음, release 확인 단계에서 진행)
 
-- 먼저 로컬에서 `bun run tauri build` 로 재현해 추정을 확정합니다.
+- 갱신(2026-12-22, 사용자 "그냥 바로 출시"): native 를 바로 정식 release 로 내므로 Tauri dmg 를 더 만들지 않는다면 `build` job 을 빼는 것이 가장 간단합니다. 출시 준비 때 이 안을 먼저 보고, Tauri dmg 도 계속 내기로 하면 아래 순서로 고칩니다.
+- 로컬에서 `bun run tauri build` 로 재현해 추정을 확정합니다.
 - 후보 1: `tauri-build` 가 새 배치를 다루는 버전이 있으면 올립니다(Cargo.lock 변경이라 사용자 허락 필요).
 - 후보 2: Tauri `build` job 의 Rust 만 성공했던 버전으로 고정합니다(`release.yml` 한 곳. 배치 33 에서 Tauri 를 지우면 함께 없어짐).
