@@ -2,6 +2,7 @@
 
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`, 날짜별 기록은 `docs/PROCESS.md`("새 기기에서 이어감" 줄 아래)입니다.
 > 이전 HANDOFF 는 git 에 있습니다: `git show 14f35cd2:docs/HANDOFF.md`(2026-12-17 스냅샷에 갱신을 더한 것. 완료 표와 결정 표 전문).
+> 갱신(2026-12-22 20:15): 원래 기기(`/Users/hyunseokbyun/development/TAIDE`, 18코어, 메모리 128GiB)에서 이어받았습니다. 0.1절의 준비(worktree 세 개, `cargo fetch --locked`)를 마쳤고, 메인이 `fix-desktop-22` 의 앱 검사 멈춤이 부하가 아니라 실제 멈춤임을 확인했습니다(3.2절 끝). 두 lane 은 실행 준비가 끝났고 사용자가 auto 모드를 벗어나면 함께 띄웁니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -72,6 +73,8 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 
 이 lane 의 앱 검사 2건이 주기 저장만 연결한 상태에서 60초를 넘겨 끝나지 않았고, 마지막 수정 뒤의 공용 검사도 504초 동안 끝나지 않은 채 기록이 끊겼습니다. 교착인지 기기 부하인지 가려지지 않았습니다. 다른 빌드가 없는 상태에서 공용 검사부터 돌려 가립니다.
 
+갱신(2026-12-22 20:07, 원래 기기에서 다른 빌드 없이 확인): 공용 검사 `periodic_layout_flush_recovery` 는 6개 모두 통과합니다(5회 연속, 0.14초). 504초 미종료는 재현되지 않았습니다. 앱 검사 `layout_autosave` 7개는 5 통과, 1 실패, 1 멈춤입니다. 실패(`실제_app_저장에_실패한_배치는_…`)는 단독으로도 `application-layout-autosave-tests.rs:367` 에서 `left: 2, right: 1` 입니다. 멈춤(`실제_app_정상_종료가_없어도_…`)은 40분이 지나도 끝나지 않았고, 스택에서 검사 thread 가 `hold_changes` → `block_on(begin_owned_mutation)` 에서 기다립니다(`/Users/hyunseokbyun/development/TAIDE-lanes/logs/fix-desktop-22-hang/sample-1.txt`). mutation guard 를 쥔 쪽이 놓지 않는 실제 멈춤입니다. 지시문 note 끝의 "2026-12-22 20:10 원래 기기에서 메인이 확인한 것" 절에 할 일의 순서가 있습니다.
+
 ## 4. 사용자 결정 (이번 세션)
 
 | 결정 | 기록 |
@@ -103,6 +106,7 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 ## 7. 환경과 명령
 
 - 아래 경로와 시간은 `/Users/woka` 기기의 것입니다. 다른 기기에서는 경로를 바꿔 읽습니다(0.1절). 이 기기의 worktree 와 `targets/`(약 19GB), `logs/` 는 남아 있고, 이어받는 데 필요하지 않습니다.
+- 원래 기기(2026-12-22 저녁부터 여기서 작업): macOS 27.2, 18코어, 메모리 128GiB. 저장소 `/Users/hyunseokbyun/development/TAIDE`, lane 작업 공간 `/Users/hyunseokbyun/development/TAIDE-lanes/`(`old-taide`, `fix-desktop-22`, `fix-desktop-23`, `logs/`, `targets/`). cargo 는 PATH 에 있습니다(1.100.0, `env PATH=…` 불필요, 기기 메모도 불필요). 게이트는 이 기기에서 6~8분입니다. `.claude/settings.local.json` 에 `Workflow` 허용이 있습니다.
 - 기기: macOS 27.2.1, Apple M3 Pro 11코어, 메모리 18GiB. 저장소 `/Users/woka/personal-repo/TAIDE`, 브랜치 `to_rust_native`, lane 작업 공간 `/Users/woka/personal-repo/TAIDE-lanes/`(`logs/`, `targets/`).
 - cargo 는 셸 PATH 에 없습니다. 앞에 `env PATH=/opt/homebrew/opt/rustup/bin:/Users/woka/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin` 를 붙입니다(Homebrew `rustup`, Rust 1.100.1).
 - 병합 게이트: `bash docs/utils/2026-11-03-native-merge-gate.sh <로그 디렉터리>`(21단계, 이 기기에서 13~20분. 다음 로그 이름은 `gate-<월일><순번>`).
@@ -117,9 +121,9 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 
 ## 8. 다음 할 일
 
-1. 0.1절대로 새 기기를 준비합니다.
-2. `fix-desktop-22` 를 다시 실행합니다. 메모리가 넉넉한지 확인되기 전에는 lane 을 하나씩만 돌립니다.
-3. `fix-desktop-23` 을 다시 실행합니다(남은 것은 16-thread 실행, 문서, 리뷰).
+1. (완료, 2026-12-22 20:15) 원래 기기에서 0.1절의 준비를 마쳤습니다.
+2. (다음 한 걸음) `fix-desktop-22` 와 `fix-desktop-23` 을 함께 실행합니다. 이 기기는 메모리가 넉넉합니다. 실행 script 는 `docs/utils/2026-12-13-native-fix-lanes/target/fix-desktop-22.js`, `fix-desktop-23.js` 이고 사용자가 auto 모드를 벗어나야 실행됩니다.
+3. (2번과 함께) `fix-desktop-23` 의 남은 것은 이 기기에서의 4-thread 재확인, 16-thread 실행, 문서, 리뷰입니다.
 4. 끝난 lane 마다 검수 → lane 커밋 → `--no-ff` 병합 → 게이트 → 푸시 → CI 확인 → 회수. `fix-desktop-22` 는 공용 crate 를 고치므로 루트 workspace 검사도 돌립니다(7절). 병합이 끝나면 원격의 `lane/fix-desktop-22`·`lane/fix-desktop-23` 을 지워도 되는지 사용자에게 묻고 지웁니다.
 5. 주요 화면을 원본(`old-taide`)과 비교하고 고칩니다. 먼저 볼 후보는 `docs/PROCESS.md` 의 "고치지 않고 남긴 후보(주요 화면 원본 비교 때 다룸)" 줄입니다. 원본 앱을 빌드해 함께 띄워야 합니다.
 6. 출시 준비: `native/taide-native-app/Cargo.toml` 의 version(지금 0.1.0)과 lockfile 을 출시 버전으로 올리고, 노트 초안 `docs/release-notes/v0.5.0.md` 를 확정합니다. 버전 0.5.0 은 메인의 제안이고 사용자 확인 전입니다.
