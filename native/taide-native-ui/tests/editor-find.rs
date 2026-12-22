@@ -38,6 +38,7 @@ const REPLACE_ALL_GLYPH: char = '\u{eb3c}';
 const SASH_INSET: f32 = 0.5;
 const UNMATCHED_SEARCH: &str = "fish";
 const SASH_DRAG: f32 = 30.0;
+const SASH_CLEARANCE: f32 = 4.0;
 
 #[derive(Default)]
 struct RejectCompiler(Cell<usize>);
@@ -1088,4 +1089,94 @@ fn 길이가_없는_정규식_일치도_입력창에_포커스가_있을_때_문
     let (_, shapes) =
         frame_with_shapes(&context, vec![], &mut find, &mut history, &mut store, view);
     assert!(shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == Color32::YELLOW && rect.rect.width() > 0.0)));
+}
+
+fn sash_layers(output: &egui::FullOutput, widget: egui::Rect) -> Vec<(f32, f32, u8)> {
+    let focus = appearance().focus;
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect)
+                if rect.fill.b() > 0
+                    && [rect.fill.r(), rect.fill.g()] == [focus.r(), focus.g()] =>
+            {
+                Some((clipped.clip_rect.intersect(rect.rect), rect.fill.a()))
+            }
+            _ => None,
+        })
+        .filter(|(rect, _)| rect.height() > widget.height() - SASH_CLEARANCE)
+        .map(|(rect, alpha)| {
+            (
+                rect.left() - widget.left(),
+                rect.right() - widget.left(),
+                alpha,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn 찾기_위젯의_크기_조절_띠는_원본처럼_늘_2px이고_300ms_머문_뒤와_끄는_동안에만_3px로_넓어진다() {
+    const REST: (f32, f32, u8) = (1.0, 3.0, u8::MAX);
+    const HOVERED: (f32, f32, u8) = (1.0, 4.0, u8::MAX);
+    const FRAMES_200_MS: usize = 12;
+    const FRAMES_500_MS: usize = 30;
+    let (mut store, view, mut find) = fixture("cat dog cat", false);
+    let context = context();
+    let mut history = FindHistory::default();
+    find.execute(
+        FindCommand::Open,
+        &mut store,
+        view,
+        &RejectCompiler::default(),
+        None,
+    )
+    .unwrap();
+    let mut frames = |events: Vec<Event>, count: usize| {
+        let mut shown = frame_output(&context, events, &mut find, &mut history, &mut store, view);
+        for _ in 0..count {
+            shown = frame_output(
+                &context,
+                Vec::new(),
+                &mut find,
+                &mut history,
+                &mut store,
+                view,
+            );
+        }
+        let widget = shown.1.expect("visible find widget");
+        (widget, sash_layers(&shown.2, widget))
+    };
+    let (widget, rest) = frames(Vec::new(), 1);
+    let sash = egui::pos2(widget.left() + REST.0 + 1.0, widget.center().y);
+    let away = widget.center_bottom() + Vec2::new(0.0, SASH_DRAG);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let entered = frames(vec![Event::PointerMoved(sash)], FRAMES_200_MS).1;
+    let hovered = frames(Vec::new(), FRAMES_500_MS).1;
+    let left = frames(vec![Event::PointerMoved(away)], FRAMES_200_MS).1;
+    let pressed = frames(
+        vec![Event::PointerMoved(sash), button(sash, true)],
+        FRAMES_200_MS,
+    )
+    .1;
+    let dragged = frames(vec![Event::PointerMoved(away)], FRAMES_200_MS).1;
+    let released = frames(vec![button(away, false)], FRAMES_200_MS).1;
+    assert_eq!(
+        [rest, entered, hovered, left, pressed, dragged, released],
+        [
+            vec![REST],
+            vec![REST],
+            vec![REST, HOVERED],
+            vec![REST],
+            vec![REST, HOVERED],
+            vec![REST, HOVERED],
+            vec![REST],
+        ]
+    );
 }

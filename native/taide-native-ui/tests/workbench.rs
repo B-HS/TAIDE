@@ -39,6 +39,9 @@ use taide_native_ui::surfaces::terminal_agent::TerminalAgentSurfaces;
 use taide_native_ui::tab_drag;
 use taide_runtime::{AppState, EventSink, theme_actions};
 
+#[path = "workbench/shell-tabs-rail.rs"]
+mod shell_tabs_rail;
+
 const WINDOW_SIZE: [f32; 2] = [1280.0, 800.0];
 const AUX_SLOT: u32 = 1;
 const SPLIT_THICKNESS: f32 = 1.0;
@@ -3283,8 +3286,19 @@ fn assert_menu_items_without_icons(output: &egui::FullOutput, labels: &[&str]) {
         MENU_LABEL_TOLERANCE,
         taide_native_ui::ui_menu::ITEM_PADDING.y,
     ));
-    let icons = output
+    let is_menu_box = |shape: &egui::Shape| {
+        matches!(shape, egui::Shape::Rect(shape) if shape.fill.a() > 0
+            && rows.iter().all(|row| shape.rect.contains_rect(*row)))
+    };
+    let menu = output
         .shapes
+        .iter()
+        .rposition(|clipped| match &clipped.shape {
+            egui::Shape::Vec(shapes) => shapes.iter().any(is_menu_box),
+            shape => is_menu_box(shape),
+        })
+        .expect("the menu box under its labels");
+    let icons = output.shapes[menu..]
         .iter()
         .filter_map(|clipped| match &clipped.shape {
             egui::Shape::Mesh(mesh) => Some(mesh.calc_bounds()),

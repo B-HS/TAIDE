@@ -19,7 +19,7 @@ const HEADER_BORDER: i8 = 1;
 const NOTICE_PADDING_X: i8 = 12;
 const GAP: f32 = 4.0;
 const BORDER: f32 = 1.0;
-const CORNER: u8 = 2;
+const CORNER: u8 = 4;
 const ICON_SIZE: f32 = 20.0;
 const STATUS_TEXT_SIZE: f32 = 14.0;
 const STATUS_GAP: f32 = 12.0;
@@ -247,7 +247,10 @@ pub fn show(
         if sheet.truncated {
             egui::Frame::NONE
                 .fill(appearance.header)
-                .inner_margin(egui::Margin::symmetric(NOTICE_PADDING_X, HEADER_PADDING_Y))
+                .inner_margin(egui::Margin {
+                    bottom: HEADER_PADDING_Y + HEADER_BORDER,
+                    ..egui::Margin::symmetric(NOTICE_PADDING_X, HEADER_PADDING_Y)
+                })
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.add(

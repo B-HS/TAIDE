@@ -2,6 +2,7 @@ use egui;
 use taide_model::locale::ResolvedLocale;
 
 use crate::ui_button::{Size, Spec, Variant};
+use crate::ui_command_list::TextSize;
 use crate::ui_dialog::{self, Focus};
 use crate::ui_tokens::Tokens;
 
@@ -82,11 +83,13 @@ impl OpenPathDialog {
                 enabled: true,
             },
             |ui, order| {
-                let input = ui.add(
-                    egui::TextEdit::singleline(path)
-                        .id(egui::Id::new(INPUT_ID))
-                        .hint_text(placeholder.as_str())
-                        .desired_width(f32::INFINITY),
+                let input = ui_dialog::input(
+                    ui,
+                    path,
+                    TextSize::Sm,
+                    egui::Align::Min,
+                    &placeholder,
+                    |edit| edit.id(egui::Id::new(INPUT_ID)),
                 );
                 order.push(input.id);
                 if std::mem::take(refocus) {

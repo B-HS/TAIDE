@@ -18,7 +18,7 @@ use crate::{
     settings_owner::Owner,
     settings_view::{
         self,
-        code_view::{Choice, Picker, PickerRequest},
+        code_view::{Choice, OPTION_WIDTH, Picker, PickerRequest, left_label},
     },
     snippet_draft::{Draft, LANGUAGE_IDS, Validation},
     snippet_edit::{Kind, Outcome, Reply, Request},
@@ -61,6 +61,8 @@ const BODY_HEIGHT: f32 = 64.0;
 const TRASH_TOP: f32 = 20.0;
 const TITLE_LINE_HEIGHT: f32 = 20.0;
 const DISABLED_OPACITY: f32 = 0.5;
+const OPTION_GAP: f32 = 12.0;
+const NEW_FILE_LANGUAGE: &str = "snippetEditor.newFileLanguagePlaceholder";
 
 pub struct Appearance {
     tokens: Tokens,
@@ -971,30 +973,42 @@ impl Editor {
                         .find(|choice| choice.value == active)
                         .map(|choice| choice.label.as_str())
                         .unwrap_or_default();
-                    if let Some(option) = picker.show(
-                        ui,
-                        PickerRequest {
-                            label_key: "snippetEditor.newFileLanguagePlaceholder",
-                            active_text: text,
-                            active: &active,
-                            choices: &choices,
-                            active_font: None,
-                            font_previews: None,
-                            searchable: false,
-                            align: egui::emath::RectAlign::BOTTOM_END,
+                    let width = ui.available_width();
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(width, BUTTON_HEIGHT),
+                        egui::Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = OPTION_GAP;
+                            left_label(
+                                ui,
+                                (width - OPTION_WIDTH - OPTION_GAP).max(0.0),
+                                NEW_FILE_LANGUAGE,
+                                locale,
+                                settings_appearance,
+                            );
+                            if let Some(option) = picker.show(
+                                ui,
+                                PickerRequest {
+                                    label_key: NEW_FILE_LANGUAGE,
+                                    active_text: text,
+                                    active: &active,
+                                    choices: &choices,
+                                    active_font: None,
+                                    font_previews: None,
+                                    searchable: false,
+                                    align: egui::emath::RectAlign::BOTTOM_END,
+                                },
+                                settings_view::ViewContext {
+                                    locale,
+                                    appearance: settings_appearance,
+                                    output: &mut picker_output,
+                                },
+                            ) {
+                                state.new_file.select(&option);
+                            }
+                            order.push(ui.make_persistent_id((NEW_FILE_LANGUAGE, "picker")));
                         },
-                        settings_view::ViewContext {
-                            locale,
-                            appearance: settings_appearance,
-                            output: &mut picker_output,
-                        },
-                    ) {
-                        state.new_file.select(&option);
-                    }
-                    order.push(ui.make_persistent_id((
-                        "snippetEditor.newFileLanguagePlaceholder",
-                        "picker",
-                    )));
+                    );
                     #[cfg(any(test, feature = "inspection"))]
                     for trace in picker_output.traces.drain(..) {
                         if trace.enabled {

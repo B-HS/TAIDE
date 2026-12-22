@@ -39,6 +39,10 @@ pub struct Widget {
     pub title: String,
 }
 
+pub(crate) fn maximum_lines(line_height: f32, viewport_height: f32) -> f32 {
+    MINIMUM_MAX_LINES.max(viewport_height / line_height * MAX_VIEWPORT_RATIO)
+}
+
 impl Widget {
     pub(crate) fn height(&self, line_height: f32, viewport_height: f32) -> f32 {
         let lines = self
@@ -50,8 +54,8 @@ impl Widget {
             .split('\n')
             .count()
             .clamp(1, MESSAGE_LINES);
-        let maximum = MINIMUM_MAX_LINES.max(viewport_height / line_height * MAX_VIEWPORT_RATIO);
-        ((DECORATION_LINES + lines) as f32).min(maximum) * line_height
+        ((DECORATION_LINES + lines) as f32).min(maximum_lines(line_height, viewport_height))
+            * line_height
     }
 }
 

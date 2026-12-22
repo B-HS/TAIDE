@@ -1904,3 +1904,231 @@ fn 스니펫_본문_textarea가_세로로_넘치면_원본_textarea_overflow_aut
         "a hovered thumb is scrollbar.thumbHover"
     );
 }
+
+const NEW_FILE_SCALE: f32 = 2.0;
+const NEW_FILE_PRECISION: f32 = 0.3;
+const NEW_FILE_WINDOWS: [[f32; 2]; 2] = [SCREEN, [500.0, 900.0]];
+const NEW_FILE_OPENING_FRAMES: usize = 4;
+const NEW_FILE_MEASURED: usize = 32;
+const ORIGINAL_NARROW_MARGIN: f32 = 32.0;
+const ORIGINAL_DIALOG_INSET: f32 = 25.0;
+const ORIGINAL_DIALOG_GAP: f32 = 16.0;
+const ORIGINAL_SMALL_GAP: f32 = 8.0;
+const ORIGINAL_TITLE_LINE: f32 = 18.0;
+const ORIGINAL_TRIGGER: [f32; 2] = [128.0, 32.0];
+const ORIGINAL_TRIGGER_GAP: f32 = 12.0;
+const ORIGINAL_TRIGGER_INSET: f32 = 11.0;
+const ORIGINAL_CORNER_INSET: f32 = 17.0;
+const ORIGINAL_CORNER_CLOSE: f32 = 16.0;
+const GLOBAL_NAME: &str = "synthetic";
+const LANGUAGE_FIELD: &str = "snippetEditor.newFileLanguagePlaceholder";
+
+fn text_in(drawing: &egui::FullOutput, area: Rect, wanted: &str) -> Option<Rect> {
+    drawing
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == wanted => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .find(|rect| area.contains(rect.center()))
+}
+
+#[test]
+fn 스니펫_새_파일_대화상자는_원본_option_picker처럼_이름은_왼쪽_128x32_고르기는_오른쪽_끝에_두고_전역_입력과_footer를_8px_16px_아래에_쌓는다()
+ {
+    let mut found = Vec::new();
+    let mut measured = 0;
+    for window in NEW_FILE_WINDOWS {
+        let mut scene = Scene::new();
+        scene.context.set_pixels_per_point(NEW_FILE_SCALE);
+        let request = scene.enter();
+        assert!(scene.views.accept_snippet(Reply {
+            request,
+            result: Ok(Outcome::Listed(Vec::new()))
+        }));
+        scene.screen = window;
+        scene.frame(Vec::new(), true);
+        let (output, _) = scene.frame(Vec::new(), true);
+        scene.frame(click(scene.point(&output, "new-file", 0)), true);
+        for is_global in [false, true] {
+            if is_global {
+                let (output, _) = scene.frame(Vec::new(), true);
+                scene.frame(click(scene.point(&output, LANGUAGE_FIELD, 0)), true);
+                scene.frame(vec![key(Key::Home, Modifiers::NONE)], true);
+                scene.frame(vec![key(Key::Enter, Modifiers::NONE)], true);
+                scene.time += SLOW_FRAME_STEP;
+                scene.frame(Vec::new(), true);
+                scene.frame(vec![Event::Text(GLOBAL_NAME.into())], true);
+            }
+            for _ in 0..NEW_FILE_OPENING_FRAMES {
+                scene.frame(Vec::new(), true);
+            }
+            let (output, drawing) = scene.frame(Vec::new(), true);
+            let traced = |field: &str| {
+                output
+                    .editor_traces
+                    .iter()
+                    .find(|(name, _, _)| name == field)
+                    .map(|(_, id, rect)| (*id, *rect))
+                    .unwrap_or_else(|| panic!("missing {field}"))
+            };
+            let text = |key: &str| taide_native_ui::presentation::message(&scene.locale, key, &[]);
+            let what = format!("{} global {is_global}", window[0]);
+            let mut expect = |side: &str, actual: f32, wanted: f32| {
+                measured += 1;
+                if (actual - wanted).abs() > NEW_FILE_PRECISION {
+                    found.push(format!("{what} {side}: {actual} instead of {wanted}"));
+                }
+            };
+            let is_wide = window[0] >= RESPONSIVE_BREAKPOINT;
+            let (_, frame) = traced("dialog-content");
+            let inner = frame.shrink(ORIGINAL_DIALOG_INSET);
+            let body_top = inner.top() + ORIGINAL_TITLE_LINE + ORIGINAL_DIALOG_GAP;
+            let input_height = if is_global {
+                ORIGINAL_SMALL_GAP + GLOBAL_INPUT_HEIGHT
+            } else {
+                0.0
+            };
+            let footer_top = body_top + ORIGINAL_TRIGGER[1] + input_height + ORIGINAL_DIALOG_GAP;
+            let footer_height = if is_wide {
+                FOOTER_HEIGHT
+            } else {
+                2.0 * FOOTER_HEIGHT + ORIGINAL_SMALL_GAP
+            };
+            expect(
+                "dialog width",
+                frame.width(),
+                if is_wide {
+                    DIALOG_VIEWPORTS[1].1
+                } else {
+                    window[0] - ORIGINAL_NARROW_MARGIN
+                },
+            );
+            expect(
+                "dialog height",
+                frame.height(),
+                footer_top + footer_height + ORIGINAL_DIALOG_INSET - frame.top(),
+            );
+            let title = text_in(&drawing, inner, &text("snippetEditor.newFileDialogTitle"))
+                .expect("the dialog title");
+            expect(
+                "title center",
+                title.center().y,
+                inner.top() + ORIGINAL_TITLE_LINE / 2.0,
+            );
+
+            let (trigger_id, trigger) = traced(LANGUAGE_FIELD);
+            expect("trigger right", trigger.right(), inner.right());
+            expect("trigger width", trigger.width(), ORIGINAL_TRIGGER[0]);
+            expect("trigger top", trigger.top(), body_top);
+            expect("trigger height", trigger.height(), ORIGINAL_TRIGGER[1]);
+            let row = Rect::from_x_y_ranges(inner.x_range(), trigger.y_range());
+            match text_in(&drawing, row, &text(LANGUAGE_FIELD)) {
+                Some(label) => {
+                    expect("label left", label.left(), inner.left());
+                    expect("label center", label.center().y, trigger.center().y);
+                    assert!(label.right() <= trigger.left() - ORIGINAL_TRIGGER_GAP);
+                }
+                None => found.push(format!("{what}: no label beside the trigger")),
+            }
+            let chosen = if is_global {
+                text("snippetEditor.newFileGlobalOption")
+            } else {
+                assert_eq!(
+                    scene.context.memory(|memory| memory.focused()),
+                    Some(trigger_id),
+                    "the trigger is the first tab stop of the dialog"
+                );
+                scene.views.inspection()[&scene.owner]
+                    .snippets
+                    .as_ref()
+                    .unwrap()
+                    .state()
+                    .new_file
+                    .option()
+                    .to_owned()
+            };
+            let mut expect = |side: &str, actual: f32, wanted: f32| {
+                measured += 1;
+                if (actual - wanted).abs() > NEW_FILE_PRECISION {
+                    found.push(format!("{what} {side}: {actual} instead of {wanted}"));
+                }
+            };
+            let value = text_in(&drawing, trigger, &chosen).expect("the chosen option");
+            expect(
+                "value left",
+                value.left(),
+                trigger.left() + ORIGINAL_TRIGGER_INSET,
+            );
+            expect("value center", value.center().y, trigger.center().y);
+
+            if is_global {
+                let (_, input) = traced("new-global-name");
+                expect("input left", input.left(), inner.left());
+                expect("input right", input.right(), inner.right());
+                expect(
+                    "input top",
+                    input.top(),
+                    trigger.bottom() + ORIGINAL_SMALL_GAP,
+                );
+                expect("input height", input.height(), GLOBAL_INPUT_HEIGHT);
+                let name = text_in(&drawing, input, GLOBAL_NAME).expect("the typed name");
+                expect(
+                    "input text left",
+                    name.left(),
+                    input.left() + FIELD_INPUT_INSET,
+                );
+                expect("input text center", name.center().y, input.center().y);
+                expect("input text line", name.height(), GLOBAL_LINE_HEIGHT);
+            }
+
+            let (_, cancel) = traced("dialog-cancel");
+            let (_, confirm) = traced("dialog-confirm");
+            expect("confirm right", confirm.right(), inner.right());
+            expect("confirm top", confirm.top(), footer_top);
+            expect("cancel height", cancel.height(), FOOTER_HEIGHT);
+            expect("confirm height", confirm.height(), FOOTER_HEIGHT);
+            if is_wide {
+                expect("cancel top", cancel.top(), footer_top);
+                expect(
+                    "cancel right",
+                    cancel.right(),
+                    confirm.left() - ORIGINAL_SMALL_GAP,
+                );
+            } else {
+                expect(
+                    "cancel top",
+                    cancel.top(),
+                    confirm.bottom() + ORIGINAL_SMALL_GAP,
+                );
+                expect("cancel left", cancel.left(), inner.left());
+                expect("confirm left", confirm.left(), inner.left());
+            }
+            let (_, close) = traced("dialog-close");
+            expect(
+                "close right",
+                close.right(),
+                frame.right() - ORIGINAL_CORNER_INSET,
+            );
+            expect(
+                "close top",
+                close.top(),
+                frame.top() + ORIGINAL_CORNER_INSET,
+            );
+            expect("close size", close.height(), ORIGINAL_CORNER_CLOSE);
+
+            let buttons = taide_native_ui::button_audit::buttons(&drawing, frame);
+            let footer = buttons
+                .into_iter()
+                .filter(|button| button.rect == cancel || button.rect == confirm)
+                .collect::<Vec<_>>();
+            assert_eq!(footer.len(), 2, "{footer:#?}");
+            found.extend(taide_native_ui::button_audit::findings(&footer, |_| true));
+        }
+    }
+    assert!(measured >= NEW_FILE_MEASURED, "{measured}");
+    assert!(found.is_empty(), "{found:#?}");
+}

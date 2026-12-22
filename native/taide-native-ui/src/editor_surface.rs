@@ -143,6 +143,8 @@ pub struct EditorDisplayOptions {
     pub location_colors: Option<crate::editor_locations::Colors>,
     pub documentation_colors: Option<crate::editor_documentation::Colors>,
     pub completion_colors: Option<crate::editor_completion::Colors>,
+    /// A hovered or dragged sash of the peek and hover widgets (monaco `sash.hoverBorder`).
+    pub sash_hover: Option<Color32>,
     pub semantic: Option<taide_native_editor::semantic_tokens::Overlay>,
     pub section_headers:
         Option<std::sync::Arc<Vec<taide_native_editor::section_headers::SectionHeader>>>,
@@ -4555,6 +4557,7 @@ impl NativeEditor {
                     line_height: appearance.line_height,
                     font: &appearance.font,
                     colors,
+                    sash_color: presentation.options.sash_hover,
                 },
                 rejoin.boundary(),
             )?;
@@ -4686,7 +4689,10 @@ impl NativeEditor {
                         ui,
                         widget_frame(),
                         appearance,
-                        colors,
+                        crate::editor_documentation::PopupColors {
+                            markup: colors,
+                            sash: presentation.options.sash_hover,
+                        },
                         provider,
                         definition_active,
                     )

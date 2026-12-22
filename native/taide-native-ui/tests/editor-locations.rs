@@ -30,6 +30,9 @@ const STICKY_SCROLL_TOP: f32 = 100.0;
 const STICKY_COLUMN: usize = 2;
 const STICKY_POINTER_OFFSET: f32 = 5.0;
 const UNDERLINE_TOLERANCE: f32 = 0.1;
+const FRAME_SECONDS: f64 = 1.0;
+const PEEK_BORDER: f32 = 1.0;
+const SASH_HOVER: Color32 = Color32::from_rgb(12, 34, 56);
 
 struct Preview {
     editor: NativeEditor,
@@ -199,9 +202,12 @@ struct Fixture {
     provider: Preview,
     presentation: EditorPresentation,
     body: Option<Id>,
+    screen: Vec2,
     time: f64,
+    frame_seconds: f64,
     underlines: Vec<[egui::Pos2; 2]>,
     cursor: egui::CursorIcon,
+    fills: Vec<(Rect, Color32)>,
 }
 
 impl Fixture {
@@ -357,9 +363,12 @@ impl Fixture {
             provider,
             presentation,
             body: None,
+            screen: SCREEN,
             time: 0.0,
+            frame_seconds: FRAME_SECONDS,
             underlines: Vec::new(),
             cursor: egui::CursorIcon::Default,
+            fills: Vec::new(),
         }
     }
     fn frame(&mut self, events: Vec<Event>, focus: Option<Id>) -> (EditorGeometry, Vec<String>) {
@@ -375,11 +384,11 @@ impl Fixture {
             self.context
                 .memory_mut(|memory| memory.request_focus(focus));
         }
-        self.time += 1.0;
+        self.time += self.frame_seconds;
         let mut geometry = None;
         let mut output = self.context.run_ui(
             RawInput {
-                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), SCREEN)),
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), self.screen)),
                 time: Some(self.time),
                 events: std::iter::once(Event::ModifiersChanged(modifiers))
                     .chain(events)
@@ -429,9 +438,39 @@ impl Fixture {
             text_in(&shape.shape, &mut text);
             definition_underlines(&shape.shape, &mut self.underlines);
         }
+        self.fills = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
+                _ => None,
+            })
+            .collect();
         self.cursor = output.platform_output.cursor_icon;
         output.textures_delta.clear();
         (geometry.unwrap(), text)
+    }
+    fn response(&self, name: &str) -> Option<egui::Response> {
+        self.context.read_response(self.body.unwrap().with(name))
+    }
+    fn shown(&self, name: &str) -> Rect {
+        self.response(name)
+            .unwrap_or_else(|| panic!("{name} was not shown"))
+            .rect
+    }
+    fn peek_body(&self) -> Rect {
+        let frame = self.shown("location-height");
+        Rect::from_x_y_ranges(
+            frame.left() + PEEK_BORDER..=frame.right() - PEEK_BORDER,
+            self.shown("location-tree").y_range(),
+        )
+    }
+    fn sash_fills(&self) -> Vec<Rect> {
+        self.fills
+            .iter()
+            .filter(|(_, fill)| *fill == SASH_HOVER)
+            .map(|(rect, _)| *rect)
+            .collect()
     }
     fn text(&self, view: ViewId) -> String {
         self.store
@@ -1245,6 +1284,230 @@ fn 참조_peek_분할선은_원본_splitview_sash처럼_최소에서_e_resize_�
             "hover after a release at the minimum",
             egui::CursorIcon::ResizeEast,
         );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 참조_peek_분할선은_원본_splitview처럼_미리보기_200px과_목록_100px에서_멈추고_폭이_300px_이하면_꺼진다()
+ {
+    const PREVIEW_MINIMUM: f32 = 200.0;
+    const TREE_MINIMUM: f32 = 100.0;
+    const PIXEL: f32 = 1.0;
+    let mut failures = Vec::new();
+    for width in [1000.0, SCREEN.x, 340.0] {
+        let mut f = Fixture::new(false);
+        f.context.set_os(egui::os::OperatingSystem::Mac);
+        f.screen.x = width;
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        let body = f.peek_body();
+        assert!(
+            body.width() > PREVIEW_MINIMUM + TREE_MINIMUM,
+            "{width}: {body:?}"
+        );
+        for (name, x, expected, cursor) in [
+            (
+                "minimum",
+                0.0,
+                body.left() + PREVIEW_MINIMUM,
+                egui::CursorIcon::ResizeEast,
+            ),
+            (
+                "maximum",
+                width - PIXEL,
+                body.right() - TREE_MINIMUM,
+                egui::CursorIcon::ResizeWest,
+            ),
+        ] {
+            let start = f.shown("location-sash").center();
+            let end = pos2(x, start.y);
+            f.frame(vec![Event::PointerMoved(start)], None);
+            f.frame(vec![pointer(start, true, Modifiers::NONE)], None);
+            f.frame(vec![Event::PointerMoved(end)], None);
+            f.frame(Vec::new(), None);
+            f.frame(Vec::new(), None);
+            let sash = f.shown("location-sash").center().x;
+            if (sash - expected).abs() >= PIXEL {
+                failures.push(format!("{width} {name}: {sash}, expected {expected}"));
+            }
+            if f.cursor != cursor {
+                failures.push(format!(
+                    "{width} {name}: {:?}, expected {cursor:?}",
+                    f.cursor
+                ));
+            }
+            f.frame(vec![pointer(end, false, Modifiers::NONE)], None);
+        }
+    }
+    let mut f = Fixture::new(false);
+    f.context.set_os(egui::os::OperatingSystem::Mac);
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let before = f.shown("location-sash");
+    f.screen.x = PREVIEW_MINIMUM + TREE_MINIMUM;
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let body = f.peek_body();
+    assert!(
+        body.width() <= PREVIEW_MINIMUM + TREE_MINIMUM,
+        "{body:?} still fits both minimums"
+    );
+    let tree = f.shown("location-tree");
+    let divider = pos2(body.left() + PREVIEW_MINIMUM, body.center().y);
+    if (tree.left() - divider.x).abs() > PIXEL || tree.right() > body.right() {
+        failures.push(format!("narrow tree: {tree:?} in {body:?}"));
+    }
+    if f.response("location-sash").is_some() {
+        failures.push("narrow: the split sash is still enabled".into());
+    }
+    f.frame(vec![Event::PointerMoved(divider)], None);
+    f.frame(Vec::new(), None);
+    if f.cursor == egui::CursorIcon::ResizeColumn
+        || f.cursor == egui::CursorIcon::ResizeEast
+        || f.cursor == egui::CursorIcon::ResizeWest
+    {
+        failures.push(format!("narrow: {:?}", f.cursor));
+    }
+    f.frame(vec![pointer(divider, true, Modifiers::NONE)], None);
+    let end = pos2(body.left(), divider.y);
+    f.frame(vec![Event::PointerMoved(end)], None);
+    f.frame(vec![pointer(end, false, Modifiers::NONE)], None);
+    f.screen.x = SCREEN.x;
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    f.frame(Vec::new(), None);
+    let after = f.shown("location-sash");
+    if after != before {
+        failures.push(format!(
+            "narrow drag moved the ratio: {before:?} -> {after:?}"
+        ));
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 참조_peek_높이_조절은_원본_zone_widget처럼_줄_단위로_6줄에서_34줄까지만_바뀐다() {
+    const TALL: f32 = 900.0;
+    const SHORT_LINES: f32 = 15.0;
+    const GROWN_LINES: f32 = 8.0;
+    const START: f32 = taide_native_ui::editor_locations::DEFAULT_LINES;
+    let lines = |f: &Fixture| f.shown("location-height").bottom() / LINE_HEIGHT - 1.0;
+    let mut failures = Vec::new();
+    for (name, moves) in [
+        ("less than a line", vec![(0.9, START), (-0.9, START)]),
+        ("whole lines", vec![(1.5, START + 1.0), (-1.5, START - 1.0)]),
+        ("up to 34", vec![(16.0, 34.0), (17.0, 34.0), (40.0, 34.0)]),
+        ("down to 6", vec![(-12.0, 6.0), (-13.0, 6.0), (-40.0, 6.0)]),
+        ("past the maximum at once", vec![(17.0, START)]),
+        ("past the minimum at once", vec![(-13.0, START)]),
+    ] {
+        let mut f = Fixture::new(false);
+        f.screen.y = TALL;
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        assert_eq!(lines(&f), START);
+        let start = f.shown("location-height").center();
+        f.frame(vec![Event::PointerMoved(start)], None);
+        f.frame(vec![pointer(start, true, Modifiers::NONE)], None);
+        for (offset, expected) in moves {
+            let to = start + vec2(0.0, offset * LINE_HEIGHT);
+            f.frame(vec![Event::PointerMoved(to)], None);
+            f.frame(Vec::new(), None);
+            f.frame(Vec::new(), None);
+            let shown = lines(&f);
+            if (shown - expected).abs() > UNDERLINE_TOLERANCE {
+                failures.push(format!(
+                    "{name}: dragged {offset} lines shows {shown}, expected {expected}"
+                ));
+            }
+        }
+    }
+    for (editor_lines, opened) in [(20.0, 16.0), (SHORT_LINES, 12.0)] {
+        let mut f = Fixture::new(false);
+        f.screen.y = editor_lines * LINE_HEIGHT;
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        let shown = lines(&f);
+        if shown != opened {
+            failures.push(format!(
+                "an editor of {editor_lines} lines opens it with {shown}, expected {opened}"
+            ));
+        }
+        let start = f.shown("location-height").center();
+        f.frame(vec![Event::PointerMoved(start)], None);
+        f.frame(vec![pointer(start, true, Modifiers::NONE)], None);
+        let to = start + vec2(0.0, GROWN_LINES * LINE_HEIGHT);
+        f.frame(vec![Event::PointerMoved(to)], None);
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        let shown = lines(&f);
+        if shown != opened + GROWN_LINES {
+            failures.push(format!(
+                "an editor of {editor_lines} lines: dragged {GROWN_LINES} lines shows {shown}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 참조_peek의_분할선과_높이_조절은_원본_sash처럼_300ms_머문_뒤와_끄는_동안에만_hover_색이다() {
+    const STEP: f64 = 0.1;
+    const SETTLE_FRAMES: usize = 5;
+    const NEAR: f32 = 3.0;
+    let mut failures = Vec::new();
+    for (name, across) in [
+        ("location-sash", vec2(1.0, 0.0)),
+        ("location-height", vec2(0.0, 1.0)),
+    ] {
+        let mut f = Fixture::new(false);
+        f.presentation.options.sash_hover = Some(SASH_HOVER);
+        f.frame_seconds = STEP;
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        let sash = f.shown(name);
+        let away = f.peek_body().left_top() + vec2(4.0, 4.0);
+        let mut expect = |f: &Fixture, phase: &str, expected: &[Rect]| {
+            let fills = f.sash_fills();
+            if fills != expected {
+                failures.push(format!("{name} {phase}: {fills:?}, expected {expected:?}"));
+            }
+        };
+        expect(&f, "at rest", &[]);
+        f.frame(
+            vec![Event::PointerMoved(sash.center() - across * NEAR)],
+            None,
+        );
+        for _ in 0..SETTLE_FRAMES {
+            f.frame(Vec::new(), None);
+        }
+        expect(&f, "beside the sash", &[]);
+        f.frame(vec![Event::PointerMoved(sash.center())], None);
+        expect(&f, "entered", &[]);
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        expect(&f, "200ms after entering", &[]);
+        for _ in 0..SETTLE_FRAMES {
+            f.frame(Vec::new(), None);
+        }
+        expect(&f, "hovered", &[sash]);
+        f.frame(vec![Event::PointerMoved(away)], None);
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        expect(&f, "left", &[]);
+        f.frame(vec![Event::PointerMoved(sash.center())], None);
+        f.frame(vec![pointer(sash.center(), true, Modifiers::NONE)], None);
+        f.frame(Vec::new(), None);
+        expect(&f, "pressed for 100ms", &[f.shown(name)]);
+        f.frame(vec![Event::PointerMoved(away)], None);
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        expect(&f, "dragged past its limit", &[f.shown(name)]);
+        f.frame(vec![pointer(away, false, Modifiers::NONE)], None);
+        f.frame(Vec::new(), None);
+        f.frame(Vec::new(), None);
+        expect(&f, "released away from it", &[]);
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }

@@ -28,6 +28,8 @@ const FONT_SIZE: f32 = 14.0;
 const LINE_HEIGHT: f32 = 20.0;
 const BYTE_LIMIT: usize = 4096;
 const TEXT: &str = "first\nmethod(x,\nend";
+const SASH_HOVER: Color32 = Color32::from_rgb(12, 34, 56);
+const SASH_SIZE: f32 = 4.0;
 
 #[derive(Default)]
 struct Documentation {
@@ -448,11 +450,16 @@ struct Fixture {
     popups: taide_native_ui::editor_documentation::Geometry,
     painted: Vec<String>,
     painted_rects: Vec<(String, Rect)>,
+    sash_fills: Vec<Rect>,
     cursor: egui::CursorIcon,
 }
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_text(TEXT)
+    }
+
+    fn with_text(text: &str) -> Self {
         let context = Context::default();
         context.set_os(egui::os::OperatingSystem::Mac);
         let mut fonts = egui::FontDefinitions::default();
@@ -469,7 +476,7 @@ impl Fixture {
         })
         .unwrap();
         let document = store
-            .open_untitled(TabId::new(), TEXT, "rust".into())
+            .open_untitled(TabId::new(), text, "rust".into())
             .unwrap();
         let view = store
             .attach_view(
@@ -507,6 +514,7 @@ impl Fixture {
             popups: Default::default(),
             painted: Vec::new(),
             painted_rects: Vec::new(),
+            sash_fills: Vec::new(),
             cursor: egui::CursorIcon::Default,
         }
     }
@@ -533,6 +541,7 @@ impl Fixture {
             code_background: Color32::BLACK,
             shadow: Color32::BLACK,
         });
+        presentation.options.sash_hover = Some(SASH_HOVER);
         let initial = self.body.is_none();
         let mut output = self.context.run_ui(
             RawInput {
@@ -597,6 +606,14 @@ impl Fixture {
                 _ => None,
             })
             .collect();
+        self.sash_fills = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.fill == SASH_HOVER => Some(rect.rect),
+                _ => None,
+            })
+            .collect();
         self.cursor = output.platform_output.cursor_icon;
         output.textures_delta.clear();
         let rendered = rendered.unwrap();
@@ -615,12 +632,76 @@ impl Fixture {
             .rope
             .to_string()
     }
+    fn open_long_hover(&mut self, line: usize) -> Rect {
+        self.open_hover(0.0, line, &"long documentation ".repeat(40))
+    }
+
+    fn open_hover(&mut self, time: f64, line: usize, text: &str) -> Rect {
+        let head = self
+            .store
+            .documents()
+            .snapshot(self.document)
+            .unwrap()
+            .rope
+            .line_to_byte(line);
+        let current = self.store.views().get(self.view).unwrap().clone();
+        self.store
+            .set_view_state(
+                self.view,
+                taide_native_editor::view::SelectionSet {
+                    primary: 0,
+                    selections: vec![taide_native_editor::view::Selection { anchor: head, head }],
+                },
+                current.scroll,
+                current.folds,
+            )
+            .unwrap();
+        self.frame(time, Vec::new(), &[]);
+        self.frame(time + 0.1, Vec::new(), &[Command::ShowHover]);
+        self.answer_hover(text);
+        self.frame(time + 0.2, Vec::new(), &[]);
+        self.frame(time + 0.3, Vec::new(), &[]);
+        self.popup(Kind::Hover).unwrap()
+    }
+
+    fn answer_hover(&mut self, text: &str) {
+        let widget = self
+            .documentation
+            .widgets
+            .get_mut(&(self.view, Kind::Hover))
+            .unwrap();
+        widget.pending = false;
+        widget.content = Some(Content::Hover(vec![Part {
+            range: widget.byte..widget.byte,
+            documents: vec![rich(text)],
+        }]));
+    }
+
+    fn drag(&mut self, time: f64, start: egui::Pos2, end: egui::Pos2) {
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(time, vec![Event::PointerMoved(start)], &[]);
+        self.frame(time + 0.1, vec![button(start, true)], &[]);
+        self.frame(time + 0.2, vec![Event::PointerMoved(end)], &[]);
+        self.frame(time + 0.3, vec![button(end, false)], &[]);
+        self.frame(time + 0.4, Vec::new(), &[]);
+    }
+
     fn popup(&self, kind: Kind) -> Option<Rect> {
         match kind {
             Kind::Hover => self.popups.hover,
             Kind::Signature => self.popups.signature,
         }
     }
+}
+
+fn is_same_rect(left: Rect, right: Rect) -> bool {
+    const PIXEL: f32 = 1.0;
+    (left.min - right.min).length() <= PIXEL && (left.max - right.max).length() <= PIXEL
 }
 
 fn key(key: Key, modifiers: Modifiers) -> Event {
@@ -1241,4 +1322,341 @@ fn 호버의_크기조절_가장자리는_monaco_sash처럼_mac에서_col_row_re
         );
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 호버의_모서리_손잡이는_줄_아래와_위_어느_쪽에_떠도_대각선_커서이고_끄는_동안_all_scroll로_가로와_세로를_함께_조절한다()
+ {
+    const LINES: usize = 20;
+    const LOW_LINE: usize = 15;
+    const SHRINK: Vec2 = vec2(100.0, 40.0);
+    const GROW: Vec2 = vec2(30.0, 20.0);
+    const LONG_HOVER_HEIGHT: f32 = 100.0;
+    const OUTSIDE: f32 = 3.0;
+    const PIXEL: f32 = 1.0;
+    const MINIMUM_WIDTH: f32 = 150.0;
+    const MINIMUM_HEIGHT_PADDING: f32 = 8.0;
+    let mut failures = Vec::new();
+    for (name, line, hover) in [
+        ("below its line", 0, egui::CursorIcon::ResizeNwSe),
+        ("above its line", LOW_LINE, egui::CursorIcon::ResizeNeSw),
+    ] {
+        let mut fixture = Fixture::with_text(&"method\n".repeat(LINES));
+        let before = fixture.open_long_hover(line);
+        if before.height() < LONG_HOVER_HEIGHT {
+            failures.push(format!("{name}: the grown content is cut to {before:?}"));
+        }
+        let is_above = before.top() < line as f32 * LINE_HEIGHT;
+        assert_eq!(is_above, line == LOW_LINE, "{name}: {before:?}");
+        let outward = if is_above { -1.0 } else { 1.0 };
+        let corner = |rect: Rect| {
+            if is_above {
+                rect.right_top()
+            } else {
+                rect.right_bottom()
+            }
+        };
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let start = corner(before) + vec2(OUTSIDE, OUTSIDE * outward);
+        let end = start - vec2(SHRINK.x, SHRINK.y * outward);
+        fixture.frame(1.0, vec![Event::PointerMoved(start)], &[]);
+        fixture.frame(1.1, Vec::new(), &[]);
+        if fixture.cursor != hover {
+            failures.push(format!(
+                "{name} corner: {:?}, expected {hover:?}",
+                fixture.cursor
+            ));
+        }
+        fixture.frame(1.2, vec![button(start, true)], &[]);
+        fixture.frame(1.3, vec![Event::PointerMoved(end)], &[]);
+        if fixture.cursor != egui::CursorIcon::AllScroll {
+            failures.push(format!(
+                "{name} dragging the corner: {:?}, expected AllScroll",
+                fixture.cursor
+            ));
+        }
+        fixture.frame(1.4, vec![button(end, false)], &[]);
+        fixture.frame(1.5, Vec::new(), &[]);
+        let Some(after) = fixture.popup(Kind::Hover) else {
+            failures.push(format!("{name}: pressing the corner closed the hover"));
+            continue;
+        };
+        let shrunk = before.size() - after.size() - SHRINK;
+        if shrunk.x.abs() > PIXEL || shrunk.y.abs() > PIXEL {
+            failures.push(format!("{name}: {before:?} became {after:?}"));
+        }
+        let fixed = |rect: Rect| if is_above { rect.bottom() } else { rect.top() };
+        if (fixed(before) - fixed(after)).abs() > PIXEL {
+            failures.push(format!("{name}: the edge at its line moved, {after:?}"));
+        }
+        fixture.frame(1.6, vec![Event::PointerMoved(corner(after))], &[]);
+        fixture.frame(1.7, Vec::new(), &[]);
+        if fixture.cursor != hover {
+            failures.push(format!(
+                "{name} corner after the drag: {:?}, expected {hover:?}",
+                fixture.cursor
+            ));
+        }
+        let start = corner(after);
+        let grown = start + vec2(GROW.x, GROW.y * outward);
+        let far = start - vec2(SCREEN.x, SCREEN.y * outward);
+        fixture.frame(1.8, vec![button(start, true)], &[]);
+        fixture.frame(1.9, vec![Event::PointerMoved(grown)], &[]);
+        fixture.frame(2.0, Vec::new(), &[]);
+        let larger = fixture.popup(Kind::Hover).unwrap();
+        let growth = larger.size() - after.size() - GROW;
+        if growth.x.abs() > PIXEL || growth.y.abs() > PIXEL {
+            failures.push(format!("{name}: {after:?} grew to {larger:?}"));
+        }
+        fixture.frame(2.1, vec![Event::PointerMoved(far)], &[]);
+        fixture.frame(2.2, vec![button(far, false)], &[]);
+        fixture.frame(2.3, Vec::new(), &[]);
+        let least = fixture.popup(Kind::Hover).unwrap();
+        let excess = least.size() - vec2(MINIMUM_WIDTH, LINE_HEIGHT + MINIMUM_HEIGHT_PADDING);
+        if excess.x.abs() > PIXEL || excess.y.abs() > PIXEL {
+            failures.push(format!("{name}: the smallest hover is {least:?}"));
+        }
+        if (fixed(before) - fixed(least)).abs() > PIXEL {
+            failures.push(format!("{name}: the edge at its line moved, {least:?}"));
+        }
+        assert_eq!(fixture.text(), "method\n".repeat(LINES));
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 호버의_sash는_원본처럼_300ms_머문_뒤와_끄는_동안에만_hover_색이고_모서리에서는_두_변이_함께_물든다()
+ {
+    const STEP: f64 = 0.1;
+    let mut failures = Vec::new();
+    for name in ["side", "end", "corner"] {
+        let mut fixture = Fixture::new();
+        let popup = fixture.open_long_hover(0);
+        let edges = |popup: Rect| {
+            let side =
+                Rect::from_center_size(popup.right_center(), vec2(SASH_SIZE, popup.height()));
+            let end = Rect::from_center_size(popup.center_bottom(), vec2(popup.width(), SASH_SIZE));
+            match name {
+                "side" => vec![side],
+                "end" => vec![end],
+                _ => vec![side, end],
+            }
+        };
+        let handle = match name {
+            "side" => popup.right_center(),
+            "end" => popup.center_bottom(),
+            _ => popup.right_bottom(),
+        };
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let mut step = 10;
+        let mut frame = |fixture: &mut Fixture, events: Vec<Event>| {
+            step += 1;
+            fixture.frame(f64::from(step) * STEP, events, &[]);
+        };
+        let mut expect = |fixture: &Fixture, phase: &str, expected: Vec<Rect>| {
+            let near = |left: &Rect, right: &Rect| {
+                (left.min - right.min).length() < 1.0 && (left.max - right.max).length() < 1.0
+            };
+            let fills = &fixture.sash_fills;
+            if fills.len() != expected.len()
+                || !fills
+                    .iter()
+                    .zip(&expected)
+                    .all(|(left, right)| near(left, right))
+            {
+                failures.push(format!("{name} {phase}: {fills:?}, expected {expected:?}"));
+            }
+        };
+        frame(&mut fixture, vec![Event::PointerMoved(handle)]);
+        frame(&mut fixture, Vec::new());
+        frame(&mut fixture, Vec::new());
+        expect(&fixture, "200ms after entering", Vec::new());
+        for _ in 0..4 {
+            frame(&mut fixture, Vec::new());
+        }
+        expect(&fixture, "hovered", edges(popup));
+        frame(&mut fixture, vec![Event::PointerMoved(popup.center())]);
+        frame(&mut fixture, Vec::new());
+        frame(&mut fixture, Vec::new());
+        expect(&fixture, "left", Vec::new());
+        frame(&mut fixture, vec![Event::PointerMoved(handle)]);
+        frame(&mut fixture, vec![button(handle, true)]);
+        frame(&mut fixture, Vec::new());
+        expect(&fixture, "pressed for 100ms", edges(popup));
+        frame(&mut fixture, vec![Event::PointerMoved(popup.min)]);
+        frame(&mut fixture, Vec::new());
+        frame(&mut fixture, Vec::new());
+        let resized = fixture.popup(Kind::Hover).unwrap();
+        expect(&fixture, "dragged past its limit", edges(resized));
+        frame(&mut fixture, vec![button(popup.min, false)]);
+        frame(
+            &mut fixture,
+            vec![Event::PointerMoved(popup.min - vec2(0.0, 10.0))],
+        );
+        frame(&mut fixture, Vec::new());
+        frame(&mut fixture, Vec::new());
+        expect(&fixture, "released away from it", Vec::new());
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 크기를_바꾼_호버를_닫고_다시_열면_원본처럼_내용에_맞는_크기로_열린다() {
+    const LINES: usize = 20;
+    const LOW_LINE: usize = 15;
+    const MINIMUM_HEIGHT: f32 = 100.0;
+    const PIXEL: f32 = 1.0;
+    let long = "long documentation ".repeat(40);
+    let mut failures = Vec::new();
+    for line in [0, LOW_LINE] {
+        let corner = |rect: Rect| {
+            if line == LOW_LINE {
+                rect.right_top()
+            } else {
+                rect.right_bottom()
+            }
+        };
+        let mut check = |name: &str, natural: Rect, reopened: Rect| {
+            if !is_same_rect(natural, reopened) {
+                failures.push(format!("line {line} {name}: {reopened:?}, not {natural:?}"));
+            }
+        };
+        let natural = Fixture::with_text(&"method\n".repeat(LINES)).open_hover(0.0, line, &long);
+        assert!(natural.height() > MINIMUM_HEIGHT, "{natural:?}");
+
+        let mut pressed = Fixture::with_text(&"method\n".repeat(LINES));
+        let short = pressed.open_hover(0.0, line, "short");
+        assert!(short.height() < MINIMUM_HEIGHT, "{short:?}");
+        let sash = if line == LOW_LINE {
+            short.center_top()
+        } else {
+            short.center_bottom()
+        };
+        pressed.drag(1.0, sash, sash);
+        assert!(is_same_rect(pressed.popup(Kind::Hover).unwrap(), short));
+        pressed.frame(2.0, vec![Event::PointerGone], &[Command::HideHover]);
+        assert_eq!(pressed.popup(Kind::Hover), None);
+        let reopened = pressed.open_hover(3.0, line, &long);
+        check("after pressing the short hover's sash", natural, reopened);
+
+        let mut shrunk = Fixture::with_text(&"method\n".repeat(LINES));
+        let before = shrunk.open_hover(0.0, line, &long);
+        shrunk.drag(1.0, corner(before), before.center());
+        let smaller = shrunk.popup(Kind::Hover).unwrap();
+        assert!(smaller.height() < before.height() - PIXEL, "{smaller:?}");
+        assert!(smaller.width() < before.width() - PIXEL, "{smaller:?}");
+        shrunk.frame(2.0, vec![Event::PointerGone], &[Command::HideHover]);
+        let reopened = shrunk.open_hover(3.0, line, &long);
+        check("after shrinking the hover", natural, reopened);
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn 크기를_바꾼_호버에서_다른_심볼로_포인터를_옮기면_내용에_맞는_크기로_열린다() {
+    const LINES: usize = 20;
+    const FIRST_LINE: usize = 1;
+    const SECOND_LINE: usize = 17;
+    const MINIMUM_HEIGHT: f32 = 100.0;
+    let long = "long documentation ".repeat(40);
+    let hovered = |fixture: &mut Fixture, time: f64, line: usize| {
+        let point = fixture
+            .geometry
+            .as_ref()
+            .unwrap()
+            .caret_rect("method\n".len() * line + "me".len())
+            .unwrap()
+            .center()
+            + vec2(1.0, 0.0);
+        fixture.frame(time, vec![Event::PointerMoved(point)], &[]);
+        fixture.frame(time + 0.2, Vec::new(), &[]);
+        fixture.answer_hover(&long);
+        for step in 1..5 {
+            fixture.frame(time + 0.3 + f64::from(step) * 0.1, Vec::new(), &[]);
+        }
+        fixture.popup(Kind::Hover).unwrap()
+    };
+    let mut untouched = Fixture::with_text(&"method\n".repeat(LINES));
+    untouched.frame(0.0, Vec::new(), &[]);
+    let natural = hovered(&mut untouched, 0.1, SECOND_LINE);
+    assert!(natural.height() > MINIMUM_HEIGHT, "{natural:?}");
+
+    let mut fixture = Fixture::with_text(&"method\n".repeat(LINES));
+    fixture.frame(0.0, Vec::new(), &[]);
+    let first = hovered(&mut fixture, 0.1, FIRST_LINE);
+    fixture.drag(1.0, first.right_bottom(), first.min);
+    let least = fixture.popup(Kind::Hover).unwrap();
+    assert!(least.height() < MINIMUM_HEIGHT, "{least:?}");
+    let second = hovered(&mut fixture, 2.0, SECOND_LINE);
+    assert_eq!(fixture.documentation.requests.len(), 2);
+    assert!(is_same_rect(second, natural), "{second:?}, not {natural:?}");
+}
+
+#[test]
+fn 대기표시_호버의_크기를_바꿔도_도착한_문서는_내용에_맞는_크기로_보인다() {
+    const LOADING: f64 = 1.0;
+    let long = "long documentation ".repeat(40);
+    let natural = Fixture::new().open_hover(0.0, 0, &long);
+    let mut fixture = Fixture::new();
+    fixture.documentation.pending = true;
+    fixture.frame(0.0, Vec::new(), &[]);
+    fixture.frame(0.1, Vec::new(), &[Command::ShowHover]);
+    fixture.frame(LOADING, Vec::new(), &[]);
+    fixture.frame(LOADING + 0.1, Vec::new(), &[]);
+    assert!(fixture.painted.iter().any(|text| text == "Loading..."));
+    let loading = fixture.popup(Kind::Hover).unwrap();
+    fixture.drag(1.5, loading.center_bottom(), loading.center_bottom());
+    assert!(is_same_rect(fixture.popup(Kind::Hover).unwrap(), loading));
+    fixture.answer_hover(&long);
+    fixture.frame(2.0, Vec::new(), &[]);
+    fixture.frame(2.1, Vec::new(), &[]);
+    let answered = fixture.popup(Kind::Hover).unwrap();
+    assert!(
+        is_same_rect(answered, natural),
+        "{answered:?}, not {natural:?}"
+    );
+}
+
+#[test]
+fn 크게_늘린_호버_뒤에는_원본처럼_그_크기까지만_내용에_맞춰_열린다() {
+    const GROWTH: f32 = 60.0;
+    const PIXEL: f32 = 1.0;
+    let overflowing = "long documentation ".repeat(200);
+    let mut fixture = Fixture::new();
+    let before = fixture.open_hover(0.0, 0, &overflowing);
+    let end = before.center_bottom() + vec2(0.0, GROWTH);
+    fixture.drag(1.0, before.center_bottom(), end);
+    let grown = fixture.popup(Kind::Hover).unwrap();
+    assert!(
+        (grown.height() - before.height() - GROWTH).abs() <= PIXEL,
+        "{before:?} -> {grown:?}"
+    );
+    fixture.frame(2.0, vec![Event::PointerGone], &[Command::HideHover]);
+    let short = fixture.open_hover(3.0, 0, "short");
+    let natural = Fixture::new().open_hover(0.0, 0, "short");
+    assert!(is_same_rect(short, natural), "{short:?}, not {natural:?}");
+    fixture.frame(4.0, vec![Event::PointerGone], &[Command::HideHover]);
+    let reopened = fixture.open_hover(5.0, 0, &overflowing);
+    assert!(
+        (reopened.height() - grown.height()).abs() <= PIXEL,
+        "{reopened:?}, not {grown:?}"
+    );
+    let end = reopened.center_bottom() - vec2(0.0, GROWTH * 2.0);
+    fixture.drag(6.0, reopened.center_bottom(), end);
+    fixture.frame(7.0, vec![Event::PointerGone], &[Command::HideHover]);
+    let reopened = fixture.open_hover(8.0, 0, &overflowing);
+    assert!(
+        (reopened.height() - before.height()).abs() <= PIXEL,
+        "{reopened:?}, not {before:?}"
+    );
 }

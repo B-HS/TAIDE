@@ -58,12 +58,12 @@ const TITLE_BRANCH_MAX_WIDTH: f32 = 96.0;
 const ICON_SIZE: f32 = 16.0;
 const SLOT_CLOSE_ICON_SIZE: f32 = 12.0;
 const RAIL_BUTTON_SIZE: f32 = 40.0;
+const RAIL_GAP: f32 = 4.0;
 const PADDING: f32 = 8.0;
 const WELCOME_WIDTH: f32 = 384.0;
 const WELCOME_GAP: f32 = 24.0;
 const TAB_BAR_FILLER_MIN_WIDTH: f32 = 32.0;
 const RAIL_ADD_ICON_SIZE: f32 = 20.0;
-const RAIL_ADD_ICON_STROKE: f32 = 1.5;
 const RAIL_SETTINGS_ICON_SIZE: f32 = 20.0;
 const RAIL_UNGROUPED_PADDING_TOP: f32 = 4.0;
 const RAIL_RECENT_MAX_WIDTH: f32 = 288.0;
@@ -118,6 +118,7 @@ const LUCIDE_KEYBOARD_SPACE: [[f32; 2]; 2] = [[7.0, 16.0], [17.0, 16.0]];
 const BORDER_WIDTH: f32 = 1.0;
 const DIRTY_RADIUS: f32 = 4.0;
 const TAB_ACTION_ICON_SIZE: f32 = 12.0;
+const TAB_FONT_SIZE: f32 = 12.0;
 const TAB_ICON_SIZE: f32 = 14.0;
 const TAB_ICON_GAP: f32 = 6.0;
 const TAB_PADDING_X: i8 = 12;
@@ -125,6 +126,7 @@ const TAB_BORDER_RIGHT: i8 = 1;
 const TAB_HORIZONTAL_INSET: f32 = (2 * TAB_PADDING_X + TAB_BORDER_RIGHT) as f32;
 const TAB_ACTIVE_INDICATOR_HEIGHT: f32 = 2.0;
 const ADD_MENU_SIZE: f32 = 24.0;
+const ADD_MENU_PADDING_X: f32 = 4.0;
 const ADD_MENU_ICON_SIZE: f32 = 14.0;
 const TAB_BAR_TRACK_THICKNESS: f32 = 3.0;
 const TAB_BAR_SCROLL: &str = "tab-bar-scroll";
@@ -1074,7 +1076,7 @@ impl NativeShell {
                 ),
                 Vec2::splat(ICON_SIZE),
             );
-            let mut title = RichText::new(&tab.title);
+            let mut title = RichText::new(&tab.title).size(TAB_FONT_SIZE);
             if tab.preview {
                 title = title.italics();
             }
@@ -1250,8 +1252,9 @@ impl NativeShell {
                 rect.left(),
                 (rect.bottom() - RAIL_BUTTON_SIZE - PADDING).max(rect.top()),
             ),
-            rect.max,
+            pos2(rect.right() - BORDER_WIDTH, rect.bottom()),
         );
+        let column = egui::Rangef::point(footer.center().x).expand(RAIL_BUTTON_SIZE / 2.0);
         child(ui, footer, "rail-settings", |ui| {
             ui.with_layout(Layout::top_down(Align::Center), |ui| {
                 let label = surfaces.text("sidebar.settingsAriaLabel");
@@ -1287,9 +1290,10 @@ impl NativeShell {
         });
         child(
             ui,
-            Rect::from_min_max(rect.min, pos2(rect.right(), footer.top())).shrink(PADDING),
+            Rect::from_x_y_ranges(column, rect.top() + PADDING..=footer.top() - PADDING),
             "project-rail",
             |ui| {
+                ui.spacing_mut().item_spacing.y = RAIL_GAP;
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let rail = project_group_sections(&snapshot.projects, &snapshot.groups);
                     let has_ungrouped_divider =
@@ -1328,7 +1332,7 @@ impl NativeShell {
                             ));
                             painter.hline(
                                 rect.x_range(),
-                                top,
+                                top + BORDER_WIDTH / 2.0,
                                 Stroke::new(BORDER_WIDTH, self.colors.border),
                             );
                             ui.add_space(BORDER_WIDTH + RAIL_UNGROUPED_PADDING_TOP);
@@ -1367,23 +1371,19 @@ impl NativeShell {
         let rect =
             Rect::from_center_size(row.center(), vec2(GROUP_HEADER_WIDTH, GROUP_HEADER_HEIGHT));
         let clip = Rect::from_x_y_ranges(rail, ui.clip_rect().y_range());
-        let (response, drag) = ui
-            .scope(|ui| {
-                ui.set_clip_rect(clip);
-                let response = ui.interact(
-                    rect,
-                    Id::new(("rail-group", &group.id)),
-                    Sense::click_and_drag(),
-                );
-                let drag = project_drag::rail_item(
-                    ui,
-                    &response,
-                    RailItem::Group(group.id.clone()),
-                    RailTier::Groups,
-                );
-                (response, drag)
-            })
-            .inner;
+        let mut header = ui.new_child(UiBuilder::new());
+        header.set_clip_rect(clip);
+        let response = header.interact(
+            rect,
+            Id::new(("rail-group", &group.id)),
+            Sense::click_and_drag(),
+        );
+        let drag = project_drag::rail_item(
+            &header,
+            &response,
+            RailItem::Group(group.id.clone()),
+            RailTier::Groups,
+        );
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &group.name)
         });
@@ -1451,10 +1451,12 @@ impl NativeShell {
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
         });
-        let icon = Rect::from_center_size(response.rect.center(), Vec2::splat(RAIL_ADD_ICON_SIZE));
-        let stroke = Stroke::new(RAIL_ADD_ICON_STROKE, self.colors.muted);
-        ui.painter().hline(icon.x_range(), icon.center().y, stroke);
-        ui.painter().vline(icon.center().x, icon.y_range(), stroke);
+        crate::lucide_icons::paint(
+            ui.painter(),
+            Rect::from_center_size(response.rect.center(), Vec2::splat(RAIL_ADD_ICON_SIZE)),
+            Lucide::Plus,
+            self.colors.muted,
+        );
         output.tooltips.push(DeferredTooltip {
             response: response.clone(),
             align: egui::RectAlign::RIGHT,
@@ -2065,16 +2067,22 @@ impl NativeShell {
                     );
                     ui.painter().rect_filled(bar, 0.0, self.colors.inactive_tab);
                     let add_width = ADD_MENU_SIZE.min(bar.width());
-                    let add_right = (bar.right() - PADDING)
+                    let add_right = (bar.right() - ADD_MENU_PADDING_X)
                         .max(bar.left() + add_width)
                         .min(bar.right());
                     let add_rect = Rect::from_center_size(
-                        pos2(add_right - add_width / 2.0, bar.center().y),
+                        pos2(
+                            add_right - add_width / 2.0,
+                            bar.center().y - BORDER_WIDTH / 2.0,
+                        ),
                         vec2(add_width, ADD_MENU_SIZE.min(bar.height())),
                     );
                     let tabs_rect = Rect::from_min_max(
                         bar.min,
-                        pos2((add_rect.left() - PADDING).max(bar.left()), bar.bottom()),
+                        pos2(
+                            (add_rect.left() - ADD_MENU_PADDING_X).max(bar.left()),
+                            bar.bottom(),
+                        ),
                     );
                     let agents = surfaces.project_agents(project);
                     child(ui, bar, ("tab-bar", project, id), |ui| {
@@ -2158,24 +2166,14 @@ impl NativeShell {
                                 &label,
                             )
                         });
-                        let icon = Rect::from_center_size(
-                            response.rect.center(),
-                            Vec2::splat(ADD_MENU_ICON_SIZE),
-                        );
-                        let stroke = Stroke::new(BORDER_WIDTH, self.colors.muted);
-                        ui.painter().line_segment(
-                            [
-                                pos2(icon.left(), icon.center().y),
-                                pos2(icon.right(), icon.center().y),
-                            ],
-                            stroke,
-                        );
-                        ui.painter().line_segment(
-                            [
-                                pos2(icon.center().x, icon.top()),
-                                pos2(icon.center().x, icon.bottom()),
-                            ],
-                            stroke,
+                        crate::lucide_icons::paint(
+                            ui.painter(),
+                            Rect::from_center_size(
+                                response.rect.center(),
+                                Vec2::splat(ADD_MENU_ICON_SIZE),
+                            ),
+                            Lucide::Plus,
+                            self.colors.muted,
                         );
                         surfaces.tooltip(
                             &response,
@@ -2373,7 +2371,7 @@ impl NativeShell {
                         ui.spacing_mut().item_spacing.x = TAB_ICON_GAP;
                         let icon_left = ui.cursor().left();
                         ui.add_space(TAB_ICON_SIZE + TAB_ICON_GAP);
-                        let mut text = RichText::new(&tab.title);
+                        let mut text = RichText::new(&tab.title).size(TAB_FONT_SIZE);
                         if tab.preview {
                             text = text.italics();
                         }

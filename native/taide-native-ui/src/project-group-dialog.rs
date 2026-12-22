@@ -1,4 +1,4 @@
-use egui::{FontId, Id, Key, Modifiers, RichText};
+use egui::{Id, Key, Modifiers, RichText};
 use taide_model::ids::{ProjectGroupId, ProjectId};
 use taide_model::project::ProjectGroup;
 
@@ -10,6 +10,7 @@ use crate::project_rail::{
 };
 use crate::shell::ShellColors;
 use crate::ui_button::{Size, Spec, Variant};
+use crate::ui_command_list::TextSize;
 use crate::ui_dialog;
 
 pub const DIALOG_ID: &str = "native-project-group";
@@ -175,7 +176,7 @@ impl ProjectGroupDialog {
                 enabled: true,
             },
             |ui, order| {
-                ui.horizontal(|ui| {
+                ui_dialog::input_row(ui, TextSize::Xs, |ui| {
                     ui.spacing_mut().item_spacing.x = ROW_GAP;
                     ui.label(
                         RichText::new(text("projectGroup.nameField"))
@@ -189,14 +190,12 @@ impl ProjectGroupDialog {
                     is_confirmed = has_focus
                         && !is_composing
                         && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
-                    let input = ui.add(
-                        egui::TextEdit::singleline(name)
-                            .id(name_id)
-                            .char_limit(PROJECT_GROUP_NAME_MAX_CODEPOINTS)
-                            .font(FontId::proportional(SMALL_TEXT_SIZE))
-                            .return_key(None)
-                            .desired_width(f32::INFINITY),
-                    );
+                    let input =
+                        ui_dialog::input(ui, name, TextSize::Xs, egui::Align::Min, "", |edit| {
+                            edit.id(name_id)
+                                .char_limit(PROJECT_GROUP_NAME_MAX_CODEPOINTS)
+                                .return_key(None)
+                        });
                     if input.changed() {
                         *name = clamp_project_group_name(name);
                     }

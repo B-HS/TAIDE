@@ -69,7 +69,7 @@
 
 ## 5. 남은 범위와 관찰
 
-- 분리선 키보드 크기 조절 없음(원본 Separator는 화살표 키로 조절 가능). 필요하면 shell 분할선의 `KEYBOARD_RESIZE_STEP` 방식으로 추가할 수 있습니다.
+- 분리선 키보드 크기 조절 없음(원본 Separator는 화살표 키로 조절 가능). 필요하면 shell 분할선의 `KEYBOARD_RESIZE_STEP` 방식으로 추가할 수 있습니다. 갱신(2026-12-22): fix-desktop-20 git-panels에서 추가했습니다(`2026-12-22-native-lane-fix-desktop-20-git-panels.md` 5절).
 - 그래프 행 Enter/Space 선택과 상세 파일 행 Enter/Space 열기는 egui 클릭(focus된 위젯의 키 활성)으로 같은 분기를 타지만 키 입력 검사는 따로 두지 않았습니다(클릭 검사가 같은 코드 경로).
 - 관찰(다른 lane): shell의 slot focus 판정(`UI/shell.rs` `pointer_in_body`)이 모달 위 클릭도 그 아래 slot 영역 클릭으로 봅니다. 두 slot 화면에서 대화상자 버튼이 다른 slot 위에 있으면 클릭 뒤 focus slot이 바뀝니다(원본은 portal 대화상자라 바뀌지 않음). discard·stage-all 대화상자도 같습니다. 이 묶음 검사는 명령 순서를 바꿔 영향을 피했고, 수정은 shell 영역입니다.
 - git-26 행 갱신(그래프 머리말 정거장 연결)은 병합 때 반영할 근거만 남겼습니다(1절).

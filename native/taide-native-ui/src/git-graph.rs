@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::commands::ShellIntent;
 use crate::intents::git::Intent;
 use crate::ui_button::{Size, Spec, Variant};
+use crate::ui_command_list::TextSize;
 use crate::{ui_dialog, ui_menu};
 use egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use taide_model::error::AppResult;
@@ -552,13 +553,10 @@ pub fn tag_dialog(
                     (&mut draft.0, "name", &name_hint),
                     (&mut draft.1, "message", &message_hint),
                 ] {
-                    let input = ui.add(
-                        egui::TextEdit::singleline(text)
-                            .id(id.with(field))
-                            .hint_text(hint.as_str())
-                            .return_key(None)
-                            .desired_width(f32::INFINITY),
-                    );
+                    let input =
+                        ui_dialog::input(ui, text, TextSize::Sm, egui::Align::Min, hint, |edit| {
+                            edit.id(id.with(field)).return_key(None)
+                        });
                     order.push(input.id);
                 }
             });

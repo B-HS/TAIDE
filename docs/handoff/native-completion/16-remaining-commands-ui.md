@@ -784,6 +784,7 @@ pub(super) fn run_palette(application: &mut NativeApplication, context: &egui::C
 - 갱신(2026-11-30): partial. 프로젝트 표시·그룹 생성/편집·경로로 열기·키바인딩 편집기·시스템 사용량·git 태그·충돌 비교 이전, 전환·`Role::Dialog`, 모서리 X를 원본대로(Radix `DialogClose`에 `data-state`가 없어 채움 없는 글자색 X). 남은 것: 새 스니펫 파일 대화상자, 파일 이력 drawer(`APP/git-history.rs`, 위치·크기 덮어쓰기 필요). QA `2026-11-30-native-lane-commands-widgets-dialogs.md`.
 - 갱신(2026-11-30, widgets-2 dialog-exit): complete. 새 스니펫 파일 대화상자를 `ui_dialog::dialog`로, 파일 이력 drawer를 새 `ui_dialog::drawer`(`modal::Placement`/`Layer::show_placed`, 오른쪽 전체 높이·왼쪽 둥근 모서리·자기 중심 전환·`Role::Dialog`+sr-only 제목)로 이전. drawer 열림 직후 자동 focus는 없음. QA `2026-11-30-native-lane-widgets-2-dialog-exit.md`.
 - 갱신(2026-11-30, widgets-2 리뷰 반영): drawer도 열린 직후 첫 tabbable(파일 이력 닫기 버튼)에 focus를 줌(`drawer` content가 Tab 순서를 받음). 원본처럼 그 focus가 닫기 tooltip을 열어 첫 Escape는 tooltip, 두 번째 Escape가 panel을 닫음(QA dialog-exit 8.1절).
+- 갱신(2026-12-22): 대화상자의 한 줄 입력을 `ui_dialog::input`(`text-sm` 30px, `text-xs` 26px, 초점에도 같은 테두리)으로 모았고 태그 만들기·경로로 열기·프로젝트 그룹·프로젝트 표시 편집이 씁니다. QA `2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md`.
 
 #### commands-ui-75 popover
 

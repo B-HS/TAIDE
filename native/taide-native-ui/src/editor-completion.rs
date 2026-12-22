@@ -15,6 +15,7 @@ use taide_native_editor::view::ViewId;
 
 use crate::editor_markup;
 use crate::editor_surface::{EditorAppearance, WidgetFrame};
+use crate::sash;
 
 const QUICK_DELAY: f64 = 0.010;
 const LOADING_DELAY: f64 = 0.050;
@@ -27,7 +28,6 @@ const SHORT_INLINE_LENGTH: usize = 5;
 const MINIMUM_WIDTH: f32 = 220.0;
 const HORIZONTAL_PADDING: f32 = 14.0;
 const VERTICAL_PADDING: f32 = 22.0;
-const RESIZE_HANDLE_WIDTH: f32 = 4.0;
 const MINIMUM_STORED_ROWS: f32 = 4.3;
 const MIN_ROW_HEIGHT: f32 = 8.0;
 const MAX_ROW_HEIGHT: f32 = 1000.0;
@@ -342,79 +342,6 @@ struct DetailsResize {
     current: DetailsLayout,
 }
 
-fn resize_edges(
-    ui: &Ui,
-    id: Id,
-    rect: Rect,
-    above: bool,
-    left: bool,
-    color: Color32,
-) -> [(bool, bool, egui::Response); 3] {
-    let x = if left { rect.left() } else { rect.right() };
-    let y = if above { rect.top() } else { rect.bottom() };
-    let horizontal = Rect::from_center_size(
-        pos2(x, rect.center().y),
-        vec2(RESIZE_HANDLE_WIDTH, rect.height()),
-    );
-    let vertical = Rect::from_center_size(
-        pos2(rect.center().x, y),
-        vec2(rect.width(), RESIZE_HANDLE_WIDTH),
-    );
-    let corner = Rect::from_center_size(pos2(x, y), Vec2::splat(RESIZE_HANDLE_WIDTH));
-    let is_mac = ui.ctx().os().is_mac();
-    [
-        (
-            true,
-            false,
-            horizontal,
-            if is_mac {
-                egui::CursorIcon::ResizeColumn
-            } else {
-                egui::CursorIcon::ResizeHorizontal
-            },
-        ),
-        (
-            false,
-            true,
-            vertical,
-            if is_mac {
-                egui::CursorIcon::ResizeRow
-            } else {
-                egui::CursorIcon::ResizeVertical
-            },
-        ),
-        (
-            true,
-            true,
-            corner,
-            if above != left {
-                egui::CursorIcon::ResizeNeSw
-            } else {
-                egui::CursorIcon::ResizeNwSe
-            },
-        ),
-    ]
-    .map(|(width, height, rect, cursor)| {
-        let response = ui.interact(
-            rect,
-            id.with(("resize", width, height)),
-            egui::Sense::click_and_drag(),
-        );
-        let cursor = if width && height && response.dragged() {
-            egui::CursorIcon::AllScroll
-        } else {
-            cursor
-        };
-        let response = response.on_hover_and_drag_cursor(cursor);
-        ui.ctx()
-            .register_pointer_preserves_keyboard_focus(response.id);
-        if response.hovered() || response.dragged() {
-            ui.painter().rect_filled(rect, 0.0, color);
-        }
-        (width, height, response)
-    })
-}
-
 fn details_layout(
     bounds: Rect,
     list: Rect,
@@ -617,7 +544,9 @@ impl State {
         appearance: &EditorAppearance,
     ) -> bool {
         let mut consumed = false;
-        for (width, height, response) in resize_edges(ui, id, rect, above, false, color) {
+        let corner = sash::Corner { above, left: false };
+        let sense = egui::Sense::click_and_drag();
+        for (width, height, response) in sash::edges(ui, id, rect, corner, sense, Some(color)) {
             self.geometry.resize_handles.push(response.rect);
             if response.is_pointer_button_down_on() {
                 self.resize_focus = ui.memory(|memory| memory.focused());
@@ -699,8 +628,13 @@ impl State {
     }
 
     fn resize_details(&mut self, ui: &Ui, id: Id, layout: DetailsLayout, color: Color32) {
+        let corner = sash::Corner {
+            above: layout.above,
+            left: layout.left,
+        };
+        let sense = egui::Sense::click_and_drag();
         for (width, height, response) in
-            resize_edges(ui, id, layout.rect, layout.above, layout.left, color)
+            sash::edges(ui, id, layout.rect, corner, sense, Some(color))
         {
             self.geometry.resize_handles.push(response.rect);
             if response.is_pointer_button_down_on() {

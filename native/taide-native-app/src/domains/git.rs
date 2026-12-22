@@ -2695,6 +2695,8 @@ impl NativeApplication {
                     let Some(key) = &diff_key else {
                         return Ok(crate::git_history::list(ui, body, &view).or(action));
                     };
+                    ui.painter()
+                        .rect_filled(body, 0.0, diff_appearance.background);
                     if loaded_diff(ui, git, &self.locale, &project, key, body, diff_appearance)
                         .is_none()
                     {
@@ -3402,6 +3404,10 @@ mod context_menu_tests;
 #[cfg(test)]
 #[path = "../application-git-graph-tests.rs"]
 mod graph_tests;
+
+#[cfg(all(test, unix))]
+#[path = "../application-git-panels-tests.rs"]
+mod panels_tests;
 
 #[cfg(test)]
 #[path = "../application-git-diff-tests.rs"]

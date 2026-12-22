@@ -1456,7 +1456,7 @@ fn 실제_app_보조_창에서만_열린_파일도_lsp_동기화와_응답_수�
 pub(super) struct SingleWindow {
     pub(super) fixture: Fixture,
     pub(super) context: egui::Context,
-    viewports: Rc<RefCell<Viewports>>,
+    pub(super) viewports: Rc<RefCell<Viewports>>,
     pub(super) project: ProjectId,
     main: Tab,
     pub(super) notes: Tab,

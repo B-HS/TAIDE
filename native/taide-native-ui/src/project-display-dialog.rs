@@ -1,4 +1,4 @@
-use egui::{Align, Color32, FontId, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
+use egui::{Align, Color32, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
 use taide_model::ids::ProjectId;
 use taide_model::project::{ProjectDisplay, ProjectDisplayPatch, ProjectRef};
 
@@ -11,7 +11,7 @@ use crate::project_rail::{
 };
 use crate::shell::ShellColors;
 use crate::ui_button::{Size, Spec, Variant};
-use crate::ui_command_list::Navigation;
+use crate::ui_command_list::{Navigation, TextSize};
 use crate::ui_dialog;
 
 pub const DIALOG_ID: &str = "native-project-display";
@@ -407,20 +407,24 @@ impl ProjectDisplayDialog {
     }
 
     fn label_field(&mut self, ui: &mut Ui, colors: &ShellColors, text: &dyn Fn(&str) -> String) {
-        ui.horizontal(|ui| {
+        ui_dialog::input_row(ui, TextSize::Xs, |ui| {
             ui.spacing_mut().item_spacing.x = ROW_GAP;
             ui.label(
                 RichText::new(text("project.displayLabelField"))
                     .size(SMALL_TEXT_SIZE)
                     .color(colors.foreground),
             );
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut self.label)
-                    .id(Id::new(LABEL_ID))
-                    .char_limit(PROJECT_LABEL_MAX_CODEPOINTS)
-                    .horizontal_align(Align::Center)
-                    .font(FontId::proportional(SMALL_TEXT_SIZE))
-                    .desired_width(LABEL_INPUT_WIDTH),
+            let response = ui_dialog::input(
+                ui,
+                &mut self.label,
+                TextSize::Xs,
+                Align::Center,
+                "",
+                |edit| {
+                    edit.id(Id::new(LABEL_ID))
+                        .char_limit(PROJECT_LABEL_MAX_CODEPOINTS)
+                        .desired_width(LABEL_INPUT_WIDTH)
+                },
             );
             if response.changed() {
                 self.label = clamp_project_label(&self.label);

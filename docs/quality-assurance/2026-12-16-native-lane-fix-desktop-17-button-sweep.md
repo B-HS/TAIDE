@@ -82,16 +82,16 @@ buttons QA 7절 후보는 "원본 `items-start`라 위끝"이라 적었지만, �
 
 | 화면 | 원본 | native | 남긴 이유 |
 | --- | --- | --- | --- |
-| git stash 목록·커밋 상세·파일 이력 | `stash-list.tsx`, `commit-detail-panel.tsx`, `file-history-panel.tsx` | `UI/git-scm.rs`(stash 구역), `git-commit-detail.rs`, `git-history.rs` | stash 행은 이번 하네스에 stash 데이터가 없어 안 그려짐, 상세·이력은 하네스 없음 |
-| git 태그 만들기 대화상자 | `create-tag-dialog.tsx` | `UI/git-graph.rs` `tag_dialog`(`ui_dialog`) | 같은 `ui_dialog` footer(ui_dialog 훑기가 덮는 함수)지만 화면 하네스 없음 |
-| 새 스니펫 파일 대화상자 | `new-snippet-file-dialog.tsx` | `UI/snippet-editor.rs` | 스니펫 편집기 훑기(`--test snippet-editor`)는 목록·머리만 잼 |
-| 플러그인 관리자·설치 버튼 | `plugin-manager.tsx`, `plugin-install-button.tsx`, `plugin-list-body.tsx` | 설정 Plugins section | 설정 전체 section 훑기가 Plugins section 버튼을 이미 잼(buttons QA 4절). 별도 관리자 화면은 native에 대응 화면이 있는지 확인하지 못함 |
-| 상태 오류 띠 | `status-error-banner.tsx`(밑줄 `<button>`) | 미확인 | 대응 native 화면 확인 못 함 |
-| 미리보기 presentation·spreadsheet 도구 줄 | `presentation-preview.tsx`, `spreadsheet-preview.tsx` | `APP/preview_presentation*`, `preview_spreadsheet_surface.rs` | 앱 하네스 확인 못 함 |
-| outline 행 | `outline-symbol-row.tsx` | `UI/symbol-outline.rs` | 빈 상태만 잼(empty-states) |
-| rail 프로젝트 아이콘·그룹 머리·추가 메뉴 | `sortable-project-icon.tsx`, `sortable-project-group-header.tsx`, `sidebar-add-project-menu.tsx` | `UI/project-rail.rs` | 두 slot shell 훑기(buttons QA 4절)가 rail 버튼을 잼. 그룹 머리·추가 메뉴는 다른 lane(fix-desktop-16, 메뉴) 파일과 겹쳐 손대지 않음 |
-| git 변경 행 hover 동작 아이콘, 구역 머리 hover 동작 | `status-row-item.tsx` 78-90, `git-section-header.tsx` 103-111 | `UI/git-scm.rs` | 이번 하네스는 hover 없이 그려 동작 아이콘이 없음 |
-| 편집기 탭 줄(탭 안 아이콘·이름·닫기) | 탭 줄 원본(이번에 원본 정렬 규칙을 확인하지 않음) | `UI/shell.rs` | 2026-12-16 저녁 재확인에서 추가(10.4절). fix-desktop-16이 같은 파일의 slot 머리 끌기를 고치는 중이라 손대지 않음 |
+| git stash 목록·커밋 상세·파일 이력 | `stash-list.tsx`, `commit-detail-panel.tsx`, `file-history-panel.tsx` | `UI/git-scm.rs`(stash 구역), `git-commit-detail.rs`, `git-history.rs` | stash 행은 이번 하네스에 stash 데이터가 없어 안 그려짐, 상세·이력은 하네스 없음. 갱신(2026-12-22): 훑음(`2026-12-22-native-lane-fix-desktop-20-git-panels.md` 3절) |
+| git 태그 만들기 대화상자 | `create-tag-dialog.tsx` | `UI/git-graph.rs` `tag_dialog`(`ui_dialog`) | 같은 `ui_dialog` footer(ui_dialog 훑기가 덮는 함수)지만 화면 하네스 없음. 갱신(2026-12-22): 훑음. 입력 두 줄의 높이가 결함이라 고침(`2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md` 3절) |
+| 새 스니펫 파일 대화상자 | `new-snippet-file-dialog.tsx` | `UI/snippet-editor.rs` | 스니펫 편집기 훑기(`--test snippet-editor`)는 목록·머리만 잼. 갱신(2026-12-22): 훑음. 언어 이름이 없고 고르기 버튼이 폭 전체를 차지하던 결함을 고침(`2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md` 3절) |
+| 플러그인 관리자·설치 버튼 | `plugin-manager.tsx`, `plugin-install-button.tsx`, `plugin-list-body.tsx` | 설정 Plugins section | 설정 전체 section 훑기가 Plugins section 버튼을 이미 잼(buttons QA 4절). 별도 관리자 화면은 native에 대응 화면이 있는지 확인하지 못함. 갱신(2026-12-22): 원본도 설정 Plugins section에서만 관리자를 띄우므로 이 section이 대응 화면의 전부임. 목록 행과 빈 안내 상자의 결함을 고침(`2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md` 3.1절) |
+| 상태 오류 띠 | `status-error-banner.tsx`(밑줄 `<button>`) | 미확인 | 대응 native 화면 확인 못 함. 갱신(2026-12-22): 대응 화면은 `APP/status-error-banner.rs`이고 훑은 결과 결함 없음(`2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md` 3.2절) |
+| 미리보기 presentation·spreadsheet 도구 줄 | `presentation-preview.tsx`, `spreadsheet-preview.tsx` | `APP/preview_presentation*`, `preview_spreadsheet_surface.rs` | 앱 하네스 확인 못 함. 갱신(2026-12-22): 실제 App으로 훑음. 발표 안내 띠, 시트 잘림 안내, 시트 탭 모서리의 결함을 고침(`2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md` 3절) |
+| outline 행 | `outline-symbol-row.tsx` | `UI/symbol-outline.rs` | 빈 상태만 잼(empty-states). 갱신(2026-12-22): 심볼이 있는 상태로 훑은 결과 결함 없음(`2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md` 3절) |
+| rail 프로젝트 아이콘·그룹 머리·추가 메뉴 | `sortable-project-icon.tsx`, `sortable-project-group-header.tsx`, `sidebar-add-project-menu.tsx` | `UI/project-rail.rs` | 두 slot shell 훑기(buttons QA 4절)가 rail 버튼을 잼. 그룹 머리·추가 메뉴는 다른 lane(fix-desktop-16, 메뉴) 파일과 겹쳐 손대지 않음. 갱신(2026-12-22): 훑음. 그룹 머리 안과 추가 메뉴는 결함 없음, rail의 간격·가로 가운데·구분선·더하기 그림의 결함을 고침(`2026-12-22-native-lane-fix-desktop-20-shell-tabs-rail.md` 3.2절) |
+| git 변경 행 hover 동작 아이콘, 구역 머리 hover 동작 | `status-row-item.tsx` 78-90, `git-section-header.tsx` 103-111 | `UI/git-scm.rs` | 이번 하네스는 hover 없이 그려 동작 아이콘이 없음. 갱신(2026-12-22): hover 상태로 훑음(`2026-12-22-native-lane-fix-desktop-20-git-panels.md` 3절) |
+| 편집기 탭 줄(탭 안 아이콘·이름·닫기) | 탭 줄 원본(이번에 원본 정렬 규칙을 확인하지 않음) | `UI/shell.rs` | 2026-12-16 저녁 재확인에서 추가(10.4절). fix-desktop-16이 같은 파일의 slot 머리 끌기를 고치는 중이라 손대지 않음. 갱신(2026-12-22): 훑음. 탭 안의 배치는 결함 없음, 제목 글자 크기와 더하기 버튼의 결함을 고침(`2026-12-22-native-lane-fix-desktop-20-shell-tabs-rail.md` 3.1절) |
 
 ## 4. 실패 검사 → 통과 기록
 

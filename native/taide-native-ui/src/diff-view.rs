@@ -26,6 +26,7 @@ use crate::editor_surface::{
     JoinedBoundary, NativeEditor, SurfaceExtras,
 };
 use crate::error_boundary::Region;
+use crate::sash;
 
 /// Widths at or below this render inline (monaco `renderSideBySideInlineBreakpoint`).
 pub const INLINE_BREAKPOINT: f32 = 900.0;
@@ -33,7 +34,6 @@ pub const INLINE_BREAKPOINT: f32 = 900.0;
 pub const DEFAULT_SPLIT: f32 = 0.5;
 pub const MIN_SPLIT: f32 = 0.1;
 pub const MAX_SPLIT: f32 = 0.9;
-const SASH_WIDTH: f32 = 4.0;
 const BORDER_WIDTH: f32 = 1.0;
 const DIAGONAL_FILL_PERIOD: f32 = 8.0;
 const DIAGONAL_FILL_STROKE: f32 = std::f32::consts::SQRT_2;
@@ -205,7 +205,8 @@ pub struct Colors {
     pub gutter_separator: Color32,
     /// A hovered revert button (monaco `toolbar.hoverBackground`).
     pub toolbar_hover: Color32,
-    /// A hovered or dragged collapsed region edge (monaco `focusBorder`).
+    /// A hovered or dragged collapsed region edge (monaco `focusBorder`) or split sash (monaco
+    /// `sash.hoverBorder`, which defaults to it).
     pub focus_border: Color32,
     /// The collapsed region bar's inner shadows (monaco `diffEditor.unchangedRegionShadow`).
     pub unchanged_region_shadow: Color32,
@@ -3761,14 +3762,23 @@ fn show_staged<'r, Skipped: Copy>(
                 request.colors.border,
             );
             let sash = Rect::from_center_size(
-                pos2(split_x + BORDER_WIDTH / CENTER_DIVISOR, rect.center().y),
-                vec2(SASH_WIDTH, rect.height()),
+                pos2(split_x, rect.center().y),
+                vec2(sash::SIZE, rect.height()),
             );
-            drag_split(ui, memory.with("sash"), sash, rect, 0.0, &mut state.split);
+            let sash_color = request.colors.focus_border;
+            drag_split(
+                ui,
+                memory.with("sash"),
+                sash,
+                rect,
+                0.0,
+                &mut state.split,
+                sash_color,
+            );
             if request.modified_writable {
                 let revert_sash = Rect::from_center_size(
                     pos2(revert_gutter_rect.left(), rect.center().y),
-                    vec2(SASH_WIDTH, rect.height()),
+                    vec2(sash::SIZE, rect.height()),
                 );
                 drag_split(
                     ui,
@@ -3777,6 +3787,7 @@ fn show_staged<'r, Skipped: Copy>(
                     rect,
                     revert_width,
                     &mut state.split,
+                    sash_color,
                 );
             }
             let [original_scroll, modified_scroll] =
@@ -3836,10 +3847,18 @@ fn show_staged<'r, Skipped: Copy>(
 }
 
 /// A split sash (monaco `DiffEditorSash`); dragging it puts the split at the pointer plus
-/// `offset`, the gutter sash's distance from the split.
-fn drag_split(ui: &Ui, id: Id, sash: Rect, rect: Rect, offset: f32, split: &mut f32) {
+/// `offset`, the gutter sash's distance from the split. Hovered or dragged it shows `color`.
+fn drag_split(
+    ui: &Ui,
+    id: Id,
+    rect: Rect,
+    bounds: Rect,
+    offset: f32,
+    split: &mut f32,
+    color: Color32,
+) {
     let response =
-        ui.interact(sash, id, Sense::drag())
+        ui.interact(rect, id, Sense::drag())
             .on_hover_cursor(if ui.ctx().os().is_mac() {
                 CursorIcon::ResizeColumn
             } else {
@@ -3847,11 +3866,13 @@ fn drag_split(ui: &Ui, id: Id, sash: Rect, rect: Rect, offset: f32, split: &mut 
             });
     if response.dragged()
         && let Some(position) = response.interact_pointer_pos()
-        && rect.width() > 0.0
+        && bounds.width() > 0.0
     {
-        *split = ((position.x + offset - rect.left()) / rect.width()).clamp(MIN_SPLIT, MAX_SPLIT);
+        *split =
+            ((position.x + offset - bounds.left()) / bounds.width()).clamp(MIN_SPLIT, MAX_SPLIT);
         ui.ctx().request_repaint();
     }
+    sash::paint(ui.painter(), rect, color, sash::opacity(&response));
 }
 
 /// The overview ruler's inputs once both editors are shown.

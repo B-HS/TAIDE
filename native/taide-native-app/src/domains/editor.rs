@@ -7110,6 +7110,7 @@ impl AppSurfaces<'_> {
                 editor_presentation.options.location_colors = Some(self.editor_location_colors);
                 editor_presentation.options.documentation_colors = Some(self.editor_documentation_colors);
                 editor_presentation.options.completion_colors = Some(self.editor_completion_colors);
+                editor_presentation.options.sash_hover = Some(self.editor_completion_colors.resize);
                 editor_presentation.options.sticky_scroll = self.editor_sticky_scroll;
                 editor_presentation.options.sticky_toggle_label = Some(presentation::message(self.locale, "settings.editorStickyScroll", &[]));
                 drop(settings);

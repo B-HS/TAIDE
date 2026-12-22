@@ -81,6 +81,8 @@ const STAGE_ALL_ID: &str = "git-stage-all-confirmation";
 const GRAPH_MIN_HEIGHT: f32 = 120.0;
 const GRAPH_RESIZE_COMMIT_DELAY: Duration = Duration::from_millis(120);
 const GRAPH_SEPARATOR_ID: &str = "git-graph-separator";
+const GRAPH_KEYBOARD_STEP: f32 = 0.05;
+const HEADER_TRACKING_EM: f32 = 0.025;
 pub const ARROWS: egui::EventFilter = egui::EventFilter {
     tab: false,
     horizontal_arrows: true,
@@ -798,6 +800,20 @@ fn commit_box(
     );
     let padding_box = input.shrink(BORDER_WIDTH);
     let mut message = view.commit.message.to_owned();
+    let font = FontId::proportional(TEXT_SIZE);
+    let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, width: f32| {
+        let mut job = egui::text::LayoutJob::simple(
+            buffer.as_str().to_owned(),
+            font.clone(),
+            appearance.foreground,
+            width,
+        );
+        job.keep_trailing_whitespace = true;
+        for section in &mut job.sections {
+            section.format.line_height = Some(COMMIT_LINE_HEIGHT);
+        }
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
     let mut field = ui.new_child(egui::UiBuilder::new().max_rect(padding_box));
     let edited = crate::ui_scroll::show_default(
         &mut field,
@@ -821,10 +837,13 @@ fn commit_box(
                     .margin(egui::Margin::ZERO)
                     .desired_width(f32::INFINITY)
                     .desired_rows(COMMIT_ROWS)
-                    .font(FontId::proportional(TEXT_SIZE))
-                    .text_color(appearance.foreground)
+                    .min_size(vec2(0.0, COMMIT_ROWS as f32 * COMMIT_LINE_HEIGHT))
+                    .font(font.clone())
+                    .layouter(&mut layouter)
                     .hint_text(
                         egui::RichText::new(view.text("git.commitMessagePlaceholder"))
+                            .font(font.clone())
+                            .line_height(Some(COMMIT_LINE_HEIGHT))
                             .color(appearance.muted),
                     ),
             )
@@ -976,7 +995,7 @@ fn header(
     let available = ui.available_rect_before_wrap();
     let rect = Rect::from_min_size(available.min, vec2(available.width(), HEADER_HEIGHT));
     ui.painter().rect_filled(rect, 0.0, appearance.sidebar);
-    let center = rect.center().y;
+    let center = rect.top() + (HEADER_HEIGHT - BORDER_WIDTH) / 2.0;
     let has_remote = status.is_some_and(|status| status.has_remote);
     let remote = view.remotes.first().map(|remote| {
         ui.painter().layout_no_wrap(
@@ -1169,6 +1188,7 @@ fn change_list(
     let mut opened_menu = None;
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut changes = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let changes_id = changes.unique_id();
     let count = list.items.len();
     let list_height = count as f32 * ROW_HEIGHT;
     let notice_height = if sections.shows_no_changes {
@@ -1201,6 +1221,10 @@ fn change_list(
             let end = ((viewport.max.y / ROW_HEIGHT).ceil().max(0.0) as usize + 1).min(count);
             let range = first..end.max(first);
             let stash_top = top + list_height + notice_height;
+            let clip = ui.clip_rect();
+            let pinned_stash = at(stash_top
+                .max(clip.top())
+                .min(stash_top + stash_height - ROW_HEIGHT));
             if let Some(target) = scroll_to {
                 let target = if target < count {
                     Rect::from_x_y_ranges(
@@ -1208,14 +1232,24 @@ fn change_list(
                         natural(target) - STICKY_PADDING..=natural(target) + ROW_HEIGHT,
                     )
                 } else {
-                    at(stash_top)
+                    pinned_stash
                 };
                 ui.scroll_to_rect(target, None);
             }
-            let sticky =
-                model::sticky_header_index(&headers, range.start).filter(|_| !range.is_empty());
-            let clip_top = ui.clip_rect().top();
+            let sticky = model::sticky_header_index(&headers, range.start)
+                .filter(|_| !range.is_empty())
+                .map(|index| {
+                    let y = natural(index)
+                        .max(clip.top())
+                        .min(top + list_height - ROW_HEIGHT);
+                    (index, at(y))
+                });
+            let is_sticky =
+                |index: usize| sticky.is_some_and(|(sticky_index, _)| sticky_index == index);
             let is_row = |index: &usize| matches!(list.items[*index], ListRow::Row(..));
+            if let Some((_, pinned)) = sticky {
+                ui.set_clip_rect(clip.with_min_y(pinned.bottom()));
+            }
             for index in range.clone().filter(is_row) {
                 list.item(
                     ui,
@@ -1226,13 +1260,16 @@ fn change_list(
                     &mut opened_menu,
                 )?;
             }
-            if let Some(index) = sticky {
-                let y = natural(index)
-                    .max(clip_top)
-                    .min(top + list_height - ROW_HEIGHT);
-                list.item(ui, index, at(y), icons, intents, &mut opened_menu)?;
+            if let Some((index, pinned)) = sticky {
+                let covered_from = headers
+                    .iter()
+                    .find(|header| **header > index)
+                    .map_or(clip.bottom(), |next| natural(*next).min(clip.bottom()));
+                ui.set_clip_rect(clip.with_max_y(covered_from));
+                list.item(ui, index, pinned, icons, intents, &mut opened_menu)?;
             }
-            for index in range.filter(|index| !is_row(index) && Some(*index) != sticky) {
+            ui.set_clip_rect(clip);
+            for index in range.filter(|index| !is_row(index) && !is_sticky(*index)) {
                 list.item(
                     ui,
                     index,
@@ -1253,14 +1290,8 @@ fn change_list(
             }
             if let Some(stash_id) = list.stash_header {
                 list.take_pending_focus(ui, stash_id);
-                list.header(
-                    ui,
-                    at(stash_top),
-                    stash_id,
-                    Section::Stashes,
-                    icons,
-                    intents,
-                )?;
+                list.header(ui, pinned_stash, stash_id, Section::Stashes, icons, intents)?;
+                ui.set_clip_rect(clip.with_min_y(pinned_stash.bottom()));
                 for (row, entry) in stash_rows.iter().enumerate() {
                     let row_top = stash_top + ROW_HEIGHT + row as f32 * STASH_ROW_HEIGHT;
                     list.stash_row(
@@ -1274,6 +1305,7 @@ fn change_list(
                         intents,
                     )?;
                 }
+                ui.set_clip_rect(clip);
             }
             Ok(())
         },
@@ -1286,7 +1318,7 @@ fn change_list(
         if let Some(body) = layout.body {
             crate::git_graph::show_pane(ui, body, view, icons, intents)?;
         }
-        graph_separator(ui, view, area, layout, separator_id, intents);
+        graph_separator(ui, view, area, layout, (separator_id, changes_id), intents);
     }
     ui.advance_cursor_after_rect(area);
     Ok(())
@@ -1302,6 +1334,7 @@ struct GraphLayout {
     header: Rect,
     body: Option<Rect>,
     height: f32,
+    settled: f32,
 }
 
 /// `react-resizable-panels` collapsible clamping: below the minimum a size snaps to the collapsed
@@ -1317,6 +1350,18 @@ fn snap_graph_height(height: f32, max: f32) -> f32 {
     snapped.min(max)
 }
 
+fn keyboard_graph_height(height: f32, delta: f32, max: f32) -> f32 {
+    let span = GRAPH_MIN_HEIGHT - GRAPH_COLLAPSED_HEIGHT;
+    let delta = if height <= GRAPH_COLLAPSED_HEIGHT && delta > 0.0 {
+        delta.max(span)
+    } else if height > GRAPH_COLLAPSED_HEIGHT && height <= GRAPH_MIN_HEIGHT && delta < 0.0 {
+        delta.min(-span)
+    } else {
+        delta
+    };
+    snap_graph_height(height + delta, max)
+}
+
 fn graph_layout(
     ui: &Ui,
     view: &View<'_>,
@@ -1326,17 +1371,18 @@ fn graph_layout(
 ) -> GraphLayout {
     let thickness = view.graph.resizer_thickness;
     let max = (area.height() - thickness).max(0.0);
-    let dragged = ui.data(|data| data.get_temp::<f32>(separator_id));
-    let height = match dragged {
-        Some(height) => snap_graph_height(height, max),
-        None if is_collapsed => GRAPH_COLLAPSED_HEIGHT.min(max),
-        None => view
-            .panel
+    let settled = if is_collapsed {
+        GRAPH_COLLAPSED_HEIGHT.min(max)
+    } else {
+        view.panel
             .and_then(|panel| panel.graph_height)
             .unwrap_or(view.graph.size)
             .max(GRAPH_MIN_HEIGHT)
-            .min(max),
+            .min(max)
     };
+    let height = ui
+        .data(|data| data.get_temp::<f32>(separator_id))
+        .map_or(settled, |dragged| snap_graph_height(dragged, max));
     let top = area.bottom() - height;
     let header = Rect::from_x_y_ranges(area.x_range(), top..=top + ROW_HEIGHT);
     let body = (!is_collapsed && height > ROW_HEIGHT)
@@ -1346,18 +1392,20 @@ fn graph_layout(
         header,
         body,
         height,
+        settled,
     }
 }
 
 /// The separator between the two panes (`PaneSeparator`): app border, focus border while the
-/// pointer is on the painted line or dragging, an 8px drag target. Releasing reports the new
-/// height, or the collapse.
+/// pointer is on the painted line or dragging, an 8px drag target. Pressing it takes the focus, and
+/// the arrow keys, Home and End then resize the pane. A release or a key that changed the height
+/// reports the new height, or the collapse.
 fn graph_separator(
     ui: &Ui,
     view: &View<'_>,
     area: Rect,
     layout: GraphLayout,
-    id: Id,
+    (id, changes): (Id, Id),
     intents: &mut Vec<ShellIntent>,
 ) {
     let response = ui
@@ -1376,6 +1424,9 @@ fn graph_separator(
             taide_model::layout::SplitDir::Vertical,
         ));
     response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ResizeHandle));
+    if response.drag_started_by(egui::PointerButton::Primary) {
+        response.request_focus();
+    }
     let max = (area.height() - layout.separator.height()).max(0.0);
     let dragged = ui.data(|data| data.get_temp::<f32>(id));
     let color = if crate::split::is_divider_ring(&response, layout.separator) {
@@ -1389,12 +1440,55 @@ fn graph_separator(
         ui.data_mut(|data| data.insert_temp(id, height));
         ui.ctx().request_repaint();
     }
+    let mut height = layout.settled;
     if response.drag_stopped() {
         ui.data_mut(|data| data.remove::<f32>(id));
-        let height = snap_graph_height(
+        height = snap_graph_height(
             dragged.unwrap_or(layout.height) - response.drag_delta().y,
             max,
         );
+    }
+    if response.has_focus() {
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, ARROWS));
+        let step = max * GRAPH_KEYBOARD_STEP;
+        ui.input_mut(|input| {
+            for (key, delta) in [
+                (Key::ArrowUp, step),
+                (Key::ArrowDown, -step),
+                (Key::Home, max),
+                (Key::End, -max),
+            ] {
+                if input.consume_key(egui::Modifiers::NONE, key) {
+                    height = keyboard_graph_height(height, delta, max);
+                }
+            }
+            for key in [Key::Enter, Key::ArrowLeft, Key::ArrowRight] {
+                input.consume_key(egui::Modifiers::NONE, key);
+            }
+            input.events.retain(|event| {
+                !matches!(
+                    event,
+                    egui::Event::Key {
+                        key: Key::F6,
+                        pressed: true,
+                        ..
+                    }
+                )
+            });
+        });
+    }
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_controls(vec![changes.accesskit_id()]);
+        node.set_orientation(egui::accesskit::Orientation::Horizontal);
+        if max > 0.0 {
+            let changes_percent =
+                |graph: f32| f64::from((1.0 - graph / max) * crate::split::PERCENT_TOTAL);
+            node.set_numeric_value(changes_percent(layout.height));
+            node.set_min_numeric_value(0.0);
+            node.set_max_numeric_value(changes_percent(GRAPH_COLLAPSED_HEIGHT.min(max)));
+        }
+    });
+    if height != layout.settled {
         intents.push(ShellIntent::Git(Intent::ResizeGraph {
             project: view.project.clone(),
             slot: view.slot.clone(),
@@ -1634,6 +1728,26 @@ fn truncated(ui: &Ui, text: String, font: FontId, color: Color32, width: f32) ->
     ui.painter().layout_job(job)
 }
 
+pub(crate) fn heading(ui: &Ui, text: &str, color: Color32, width: f32) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_uppercase(),
+        egui::TextFormat {
+            extra_letter_spacing: HEADER_TEXT_SIZE * HEADER_TRACKING_EM,
+            ..egui::TextFormat::simple(
+                FontId::new(HEADER_TEXT_SIZE, crate::font_families::semibold(ui)),
+                color,
+            )
+        },
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: width.max(0.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some(ELLIPSIS),
+    };
+    ui.painter().layout_job(job)
+}
+
 fn header_action(section: Section) -> Option<(Icon, &'static str)> {
     match section {
         Section::Staged => Some((Icon::Minus, "git.unstageAll")),
@@ -1653,6 +1767,7 @@ impl List<'_, '_> {
         intents: &mut Vec<ShellIntent>,
     ) -> AppResult<()> {
         let view = self.view;
+        let center = rect.top() + (rect.height() + BORDER_WIDTH) / 2.0;
         let response = ui.interact(rect, id, Sense::click());
         let action_id = id.with("group-action");
         let is_focus_within =
@@ -1663,7 +1778,7 @@ impl List<'_, '_> {
                 let button = Rect::from_min_size(
                     pos2(
                         rect.right() - PADDING_X - ACTION_SIZE,
-                        rect.center().y - ACTION_SIZE / 2.0,
+                        center - ACTION_SIZE / 2.0,
                     ),
                     vec2(ACTION_SIZE, ACTION_SIZE),
                 );
@@ -1685,15 +1800,13 @@ impl List<'_, '_> {
             appearance.sidebar
         };
         ui.painter().rect_filled(rect, 0.0, background);
-        ui.painter().line_segment(
-            [rect.left_top(), rect.right_top()],
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top() + BORDER_WIDTH / 2.0,
             Stroke::new(BORDER_WIDTH, appearance.border),
         );
         let chevron = Rect::from_center_size(
-            pos2(
-                rect.left() + PADDING_X + CHEVRON_SIZE / 2.0,
-                rect.center().y,
-            ),
+            pos2(rect.left() + PADDING_X + CHEVRON_SIZE / 2.0, center),
             vec2(CHEVRON_SIZE, CHEVRON_SIZE),
         );
         icons.paint_git_icon(
@@ -1714,24 +1827,20 @@ impl List<'_, '_> {
         );
         let badge_width = (count.size().x + 2.0 * BADGE_PADDING_X).max(BADGE_HEIGHT);
         let left = chevron.right() + GAP;
-        let title = truncated(
+        let title = heading(
             ui,
-            title.to_uppercase(),
-            FontId::new(HEADER_TEXT_SIZE, crate::font_families::semibold(ui)),
+            &title,
             appearance.header,
             rect.right() - PADDING_X - trailing - badge_width - GAP - left,
         );
         let title_width = title.size().x;
         ui.painter().galley(
-            pos2(left, rect.center().y - title.size().y / 2.0),
+            pos2(left, center - title.size().y / 2.0),
             title,
             appearance.header,
         );
         let badge = Rect::from_min_size(
-            pos2(
-                left + title_width + GAP,
-                rect.center().y - BADGE_HEIGHT / 2.0,
-            ),
+            pos2(left + title_width + GAP, center - BADGE_HEIGHT / 2.0),
             vec2(badge_width, BADGE_HEIGHT),
         );
         ui.painter()

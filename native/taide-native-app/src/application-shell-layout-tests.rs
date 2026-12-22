@@ -22,12 +22,12 @@ const PERCENT_TOLERANCE: f32 = 0.001;
 const PROJECT_NAMES: [&str; 2] = ["alpha", "beta"];
 const PANE_FILES: [&str; 2] = ["left.txt", "right.txt"];
 
-struct TwoSlots {
-    fixture: Fixture,
-    context: egui::Context,
-    projects: [ProjectId; 2],
-    slots: [ShellSlotId; 2],
-    split: PaneId,
+pub(super) struct TwoSlots {
+    pub(super) fixture: Fixture,
+    pub(super) context: egui::Context,
+    pub(super) projects: [ProjectId; 2],
+    pub(super) slots: [ShellSlotId; 2],
+    pub(super) split: PaneId,
     panes: [PaneId; 2],
 }
 
@@ -58,7 +58,7 @@ fn pane_id(node: &PaneNode) -> PaneId {
 
 /// Two projects side by side in two slots, the first focused and its editor split into two file
 /// panes.
-fn two_slots(name: &str) -> TwoSlots {
+pub(super) fn two_slots(name: &str) -> TwoSlots {
     let mut fixture = Fixture {
         directory: std::env::temp_dir().join(format!("taide-native-{name}-{}", ProjectId::new())),
         application: None,

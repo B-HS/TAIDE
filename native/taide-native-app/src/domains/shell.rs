@@ -1856,11 +1856,17 @@ mod ipc_sync_tests;
 #[path = "../application-notifications-tests.rs"]
 pub(in crate::application) mod notifications_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-shell-dividers-release-tests.rs"]
+pub(in crate::application) mod shell_dividers_release_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-shell-dividers-tests.rs"]
-mod shell_dividers_tests;
+pub(in crate::application) mod shell_dividers_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-shell-layout-tests.rs"]
 mod shell_layout_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-shell-tabs-rail-tests.rs"]
+mod shell_tabs_rail_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-status-bar-layout-tests.rs"]
 mod status_bar_layout_tests;

@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, Event, FontFamily, FontId, Id, Key, PointerButton, Rect, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, pos2, vec2,
+    Align2, Color32, Event, FontFamily, FontId, Id, InteractOptions, Key, PointerButton, Rect,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
 };
 use taide_native_editor::document::{DocumentId, EditorError};
 use taide_native_editor::store::EditorStore;
@@ -11,6 +11,7 @@ use taide_native_editor::symbol_locations::{Command, Locations, Target};
 use taide_native_editor::view::ViewId;
 
 use crate::editor_surface::JoinedBoundary;
+use crate::sash;
 
 pub const DEFAULT_LINES: f32 = 18.0;
 /// The [`crate::error_boundary::paint_point_at`] name inside the peek widget's paint, before its
@@ -22,8 +23,8 @@ pub const PAINT_POINT: &str = "editor.peek";
 #[cfg(any(test, feature = "inspection"))]
 pub const LINK_PAINT_POINT: &str = "editor.definitionLink";
 const DEFAULT_RATIO: f32 = 0.7;
-const MINIMUM_RATIO: f32 = 0.2;
-const MAXIMUM_RATIO: f32 = 0.8;
+const PREVIEW_MINIMUM_WIDTH: f32 = 200.0;
+const TREE_MINIMUM_WIDTH: f32 = 100.0;
 const ROW_HEIGHT: f32 = 23.0;
 const HEADER_LINES: f32 = 1.2;
 const BORDER_WIDTH: f32 = 1.0;
@@ -31,8 +32,8 @@ const BUTTON_SIZE: f32 = 22.0;
 const MARGIN: f32 = 8.0;
 const INDENT: f32 = 16.0;
 const CONTEXT_UNITS: u32 = 8;
-const SASH_WIDTH: f32 = 4.0;
 const MINIMUM_LINES: f32 = 5.0;
+const MAXIMUM_LINES: f32 = 35.0;
 const ICON_SIZE: f32 = 16.0;
 const ARROW_RATIO: f32 = 1.0 / 3.0;
 const CLOSE_ICON: char = '\u{ea76}';
@@ -184,6 +185,8 @@ pub(crate) struct State {
     collapsed: HashSet<usize>,
     ratio: f32,
     lines: f32,
+    is_resized: bool,
+    resized_from: f32,
     scroll: f32,
     chord: bool,
     focus_preview: bool,
@@ -213,6 +216,8 @@ impl Default for State {
             collapsed: HashSet::new(),
             ratio: DEFAULT_RATIO,
             lines: DEFAULT_LINES,
+            is_resized: false,
+            resized_from: DEFAULT_LINES,
             scroll: 0.0,
             chord: false,
             focus_preview: false,
@@ -266,9 +271,20 @@ fn owns_event(context: &egui::Context, id: Id, index: usize) -> bool {
     })
 }
 
+fn preview_width(width: f32, ratio: f32) -> f32 {
+    (width * ratio)
+        .round()
+        .min((width - TREE_MINIMUM_WIDTH).floor())
+        .max(PREVIEW_MINIMUM_WIDTH)
+}
+
 impl State {
     pub(crate) fn height(&self, line_height: f32, viewport_height: f32) -> f32 {
-        (self.lines * line_height).min(viewport_height.max(line_height * MINIMUM_LINES))
+        if self.is_resized {
+            return self.lines * line_height;
+        }
+        let maximum = crate::editor_problems::maximum_lines(line_height, viewport_height);
+        self.lines.min(maximum) * line_height
     }
 
     pub(crate) fn focus_ids(&self) -> Vec<Id> {
@@ -284,6 +300,7 @@ impl State {
         self.scene = None;
         self.pressed = None;
         self.collapsed.clear();
+        self.is_resized = false;
         self.scroll = 0.0;
         self.chord = false;
         self.applied_focus = None;
@@ -750,6 +767,7 @@ impl State {
             .is_none_or(|scene| scene.token != frame.widget.token);
         if fresh {
             self.collapsed.clear();
+            self.is_resized = false;
             self.scroll = 0.0;
             self.focus_preview = false;
             self.tree_focus = None;
@@ -909,36 +927,50 @@ impl State {
             });
             return Ok(None);
         }
-        let sash_x = body.left() + body.width() * self.ratio;
-        let sash = Rect::from_min_max(
-            pos2(sash_x - SASH_WIDTH / 2.0, body.top()),
-            pos2(sash_x + SASH_WIDTH / 2.0, body.bottom()),
-        );
-        let split = ui.interact(sash, frame.id.with("location-sash"), Sense::drag());
-        if split.dragged()
-            && let Some(pointer) = split.interact_pointer_pos()
-        {
-            self.ratio =
-                ((pointer.x - body.left()) / body.width()).clamp(MINIMUM_RATIO, MAXIMUM_RATIO);
-            ui.ctx().request_repaint();
-        }
-        split.on_hover_and_drag_cursor(if self.ratio <= MINIMUM_RATIO {
-            egui::CursorIcon::ResizeEast
-        } else if self.ratio >= MAXIMUM_RATIO {
-            egui::CursorIcon::ResizeWest
-        } else if ui.ctx().os().is_mac() {
-            egui::CursorIcon::ResizeColumn
-        } else {
-            egui::CursorIcon::ResizeHorizontal
+        let sash_x = body.left() + preview_width(body.width(), self.ratio);
+        let split = (body.width() > PREVIEW_MINIMUM_WIDTH + TREE_MINIMUM_WIDTH).then(|| Split {
+            id: frame.id.with("location-sash"),
+            rect: Rect::from_x_y_ranges(
+                sash_x - sash::SIZE / 2.0..=sash_x + sash::SIZE / 2.0,
+                body.y_range(),
+            ),
         });
-        let preview_rect = Rect::from_min_max(body.min, pos2(sash_x - BORDER_WIDTH, body.bottom()));
-        let tree_rect = Rect::from_min_max(pos2(sash_x + BORDER_WIDTH, body.top()), body.max);
+        if let Some(Split { id, rect }) = split {
+            let response = ui.interact(rect, id, Sense::drag());
+            if response.dragged()
+                && let Some(pointer) = response.interact_pointer_pos()
+            {
+                let ratio = (pointer.x - body.left()) / body.width();
+                self.ratio = preview_width(body.width(), ratio) / body.width();
+                ui.ctx().request_repaint();
+            }
+            let preview = preview_width(body.width(), self.ratio);
+            response.on_hover_and_drag_cursor(if preview <= PREVIEW_MINIMUM_WIDTH {
+                egui::CursorIcon::ResizeEast
+            } else if preview >= (body.width() - TREE_MINIMUM_WIDTH).floor() {
+                egui::CursorIcon::ResizeWest
+            } else if ui.ctx().os().is_mac() {
+                egui::CursorIcon::ResizeColumn
+            } else {
+                egui::CursorIcon::ResizeHorizontal
+            });
+        }
+        let preview_rect = Rect::from_min_max(
+            body.min,
+            pos2((sash_x - BORDER_WIDTH).min(body.right()), body.bottom()),
+        );
+        let tree_rect = Rect::from_min_max(
+            pos2((sash_x + BORDER_WIDTH).min(body.right()), body.top()),
+            body.max,
+        );
         ui.painter()
             .rect_filled(tree_rect, 0.0, colors.tree_background);
-        ui.painter().line_segment(
-            [pos2(sash_x, body.top()), pos2(sash_x, body.bottom())],
-            Stroke::new(BORDER_WIDTH, colors.border),
-        );
+        ui.painter()
+            .with_clip_rect(body.intersect(ui.clip_rect()))
+            .line_segment(
+                [pos2(sash_x, body.top()), pos2(sash_x, body.bottom())],
+                Stroke::new(BORDER_WIDTH, colors.border),
+            );
         let tree = frame.id.with("location-tree");
         ui.interact(tree_rect, tree, Sense::focusable_noninteractive());
         if fresh {
@@ -1151,6 +1183,7 @@ impl State {
         crate::error_boundary::paint_point_at(ui.ctx(), PAINT_POINT);
         Ok(Some(PreviewArea {
             rect: preview_rect,
+            split,
             tree,
             hits,
         }))
@@ -1165,10 +1198,14 @@ impl State {
         area: PreviewArea,
         preview: Vec<Id>,
     ) -> Result<(), EditorError> {
+        let split = area.split.map(|Split { id, rect }| {
+            let options = InteractOptions { move_to_top: true };
+            ui.interact_opt(rect, id, Sense::drag(), options)
+        });
         let resize = ui
             .interact(
                 Rect::from_min_max(
-                    pos2(frame.rect.left(), frame.rect.bottom() - SASH_WIDTH),
+                    pos2(frame.rect.left(), frame.rect.bottom() - sash::SIZE),
                     frame.rect.max,
                 ),
                 frame.id.with("location-height"),
@@ -1179,10 +1216,22 @@ impl State {
             } else {
                 egui::CursorIcon::ResizeVertical
             });
-        if resize.dragged() {
-            self.lines =
-                (self.lines + resize.drag_delta().y / frame.line_height).max(MINIMUM_LINES);
-            ui.ctx().request_repaint();
+        if resize.drag_started() {
+            self.resized_from = frame.rect.height() / frame.line_height;
+        }
+        if let Some(delta) = resize.total_drag_delta() {
+            let lines = self.resized_from + (delta.y / frame.line_height).trunc();
+            let is_changed = !self.is_resized || lines != self.lines;
+            if is_changed && lines > MINIMUM_LINES && lines < MAXIMUM_LINES {
+                self.lines = lines;
+                self.is_resized = true;
+                ui.ctx().request_repaint();
+            }
+        }
+        if let Some(color) = frame.sash_color {
+            for sash in split.iter().chain([&resize]) {
+                sash::paint(ui.painter(), sash.rect, color, sash::opacity(sash));
+            }
         }
         let current = store.views().get(view).ok_or(EditorError::NotFound)?;
         let document = store.documents().snapshot(current.document)?;
@@ -1202,8 +1251,15 @@ impl State {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Split {
+    id: Id,
+    rect: Rect,
+}
+
 struct PreviewArea {
     rect: Rect,
+    split: Option<Split>,
     tree: Id,
     hits: Vec<Hit>,
 }
@@ -1219,4 +1275,5 @@ pub(crate) struct Frame<'a> {
     pub(crate) line_height: f32,
     pub(crate) font: &'a FontId,
     pub(crate) colors: Colors,
+    pub(crate) sash_color: Option<Color32>,
 }
