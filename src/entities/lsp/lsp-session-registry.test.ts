@@ -210,6 +210,8 @@ const TEST_GRACE_MS = 20
  */
 const REINIT_TEST_SETTLE_MS = 300
 
+const SPAWN_FLUSH_MAX_HOPS = 20
+
 describe('acquireLspSession / releaseLspSession — dispose 유예', () => {
     test('유예 기간 내 재획득하면 동일 record 를 반환하고 dispose 되지 않는다', async () => {
         const { acquireLspSession, releaseLspSession, peekLspSessionForRoot } = await importRegistry()
@@ -228,7 +230,7 @@ describe('acquireLspSession / releaseLspSession — dispose 유예', () => {
 
         await new Promise((resolve) => setTimeout(resolve, TEST_GRACE_MS * 3))
         expect(peekLspSessionForRoot(PROJECT_ID, SERVER_ID, root)).toBe(first.record)
-        expect(fakeLspIpc.stopCalls).toHaveLength(0)
+        expect(fakeLspIpc.stopCalls.filter((call) => call.root === root)).toHaveLength(0)
 
         releaseLspSession(second.key, second.record, TEST_GRACE_MS)
         await new Promise((resolve) => setTimeout(resolve, TEST_GRACE_MS * 3))
@@ -353,18 +355,25 @@ describe('createSession — workspace/applyEdit 세션 핸들러 등록 시점 (
     test('initialize 왕복이 끝나기 전에 도착한 workspace/applyEdit 요청도 이 세션의 root 스코프 핸들러가 처리한다', async () => {
         const { acquireLspSession } = await importRegistry()
 
+        const spawnCountBefore = fakeLspIpc.spawns.length
         const handle = acquireLspSession(PROJECT_ID, `${SERVER_ID}-early-apply-edit`, '/tmp/project-early')
+        for (let hop = 0; hop < SPAWN_FLUSH_MAX_HOPS && fakeLspIpc.spawns.length === spawnCountBefore; hop += 1) await Promise.resolve()
+        expect(fakeLspIpc.spawns.length).toBe(spawnCountBefore + 1)
         /**
-         * `spawnLspSession` (the fake below) pushes onto `fakeLspIpc.spawns` synchronously, before
+         * `spawnLspSession` (the fake above) pushes onto `fakeLspIpc.spawns` synchronously, before
          * returning its already-resolved promise — so by the time `acquireLspSession` returns
-         * control here (still before `createSession`'s `await spawnLspSession(...)` has actually
-         * suspended the caller), the spawn for this session is already captured. Firing an inbound
-         * `workspace/applyEdit` request through it *here* — before ever awaiting `handle.record.ready`
-         * — simulates a server response that outraces the `initialize` round-trip. Only the fix for
-         * contract #6 (registering the root-scoped handler on `client` before `spawnLspSession` is
-         * even called) makes this resolve as a handled edit instead of `-32601 MethodNotFound` —
-         * there is deliberately no rootless process-wide fallback left to catch it (see
-         * `workspace-edit-apply-handler.ts`).
+         * control here, the spawn for this session is already captured and the loop above never
+         * awaits. Only once a test has published a remote reconnect does `createSession` first wait
+         * for that recovery; the loop then yields one microtask at a time and stops at the first one
+         * that sees the spawn. In both cases `createSession` is still suspended on
+         * `await spawnLspSession(...)` at this point. The loop has to stay inline for that: returning
+         * from an async helper yields once more, which is enough for `createSession` to resume first.
+         * Firing an inbound `workspace/applyEdit` request through it *here* — before ever awaiting
+         * `handle.record.ready` — simulates a server request that outraces the `initialize`
+         * round-trip. Only the fix for contract #6 (registering the root-scoped handler on `client`
+         * before `createSession` waits for the spawn) makes this resolve as a handled edit instead of
+         * `-32601 MethodNotFound` — there is deliberately no rootless process-wide fallback left to
+         * catch it (see `workspace-edit-apply-handler.ts`).
          */
         const latestSpawn = fakeLspIpc.spawns.at(-1)
         latestSpawn?.onMessage(
@@ -934,7 +943,9 @@ describe('createSession — sibling.ready 대기 타임아웃 (correctness minor
         const serverId = `${SERVER_ID}-sibling-timeout` as typeof SERVER_ID
 
         fakeLspIpc.suppressNextInitializeResponses(1)
+        const spawnCountBeforeFirst = fakeLspIpc.spawns.length
         const first = acquireLspSession(PROJECT_ID, serverId, '/tmp/sibling-timeout-root-a')
+        for (let hop = 0; hop < SPAWN_FLUSH_MAX_HOPS && fakeLspIpc.spawns.length === spawnCountBeforeFirst; hop += 1) await Promise.resolve()
 
         const spawnCountBeforeSecond = fakeLspIpc.spawns.length
         const second = acquireLspSession(PROJECT_ID, serverId, '/tmp/sibling-timeout-root-b', undefined, TEST_GRACE_MS)

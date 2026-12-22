@@ -1,6 +1,9 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import type { CommitFile, LogEntry } from '@shared/api/bindings'
-import { buildCommitFileDiffOpenTabInput } from '@widgets/git-panel/commit-detail-panel'
+
+mock.module('@shared/lib/monaco/setup', () => ({ monaco: { Uri: { file: () => ({ toString: () => '' }) }, editor: {} } }))
+
+const { buildCommitFileDiffOpenTabInput } = await import('@widgets/git-panel/commit-detail-panel')
 
 const commit = (id: string, parents: string[]): LogEntry => ({ id, parents, summary: 's', author: 'a', timeUnix: null, refs: [] })
 

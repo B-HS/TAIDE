@@ -1,14 +1,14 @@
-import { describe, expect, mock, test } from 'bun:test'
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import type { Settings, SettingsPatch } from '@shared/api/bindings'
 import { QUERY_KEY } from '@shared/constants/query-key'
 import { createTestQueryClient, renderHookWithProviders, waitFor } from '@shared/testing/render'
+import * as settingsIpc from '@entities/settings/settings.ipc'
 
 /**
- * `settings.ipc.ts` is a Tauri command binding that cannot load under `bun:test`, so it is stubbed
- * before `settings.query` is pulled in through a *dynamic* `import()`; `mock.module` is
- * process-global and last-registration-wins (`docs/memory/test-conventions.md` §3), so this fake
- * carries the module's whole export surface — including `emptySettingsPatch`, which callers outside
- * the query module import from here.
+ * `settings.ipc.ts` calls Tauri commands that have no backend under `bun:test`, so its three commands
+ * are replaced with `spyOn` before every test rather than with `mock.module`: the spies are undone by
+ * the preload after each test, while a module mock would stay installed for every file that runs
+ * later in the process (`docs/memory/test-conventions.md` §3).
  *
  * The two mutations write the returned `Settings` straight into the cache and then invalidate only
  * the derived caches the patch can actually have changed (contract F1#3/F5#10). That selectivity is
@@ -25,18 +25,17 @@ const EMPTY_PATCH_FIELDS = ['themeId', 'followSystemTheme', 'language', 'remoteA
 
 const emptyPatch = () => Object.fromEntries(EMPTY_PATCH_FIELDS.map((field) => [field, null])) as unknown as SettingsPatch
 
-mock.module('@entities/settings/settings.ipc', () => ({
-    emptySettingsPatch: emptyPatch,
-    getSettings: () => Promise.resolve(SETTINGS_FROM_BACKEND),
-    updateSettings: (patch: SettingsPatch) => {
+beforeEach(() => {
+    spyOn(settingsIpc, 'getSettings').mockImplementation(() => Promise.resolve(SETTINGS_FROM_BACKEND))
+    spyOn(settingsIpc, 'updateSettings').mockImplementation((patch) => {
         capturedUpdateCalls.push(patch)
         return updateImpl.current()
-    },
-    setThemeId: (themeId: string) => {
+    })
+    spyOn(settingsIpc, 'setThemeId').mockImplementation((themeId) => {
         capturedSetThemeIdCalls.push(themeId)
         return Promise.resolve(SETTINGS_FROM_BACKEND)
-    },
-}))
+    })
+})
 
 const importSettingsQuery = () => import('@entities/settings/settings.query')
 

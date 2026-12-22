@@ -31,9 +31,9 @@ const pressKey = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardE
 const FONT_SIZE_UP_KEY: KeyboardEventInit = { key: '=', code: 'Equal', metaKey: true }
 
 const renderStatusBar = async () => {
+    const { StatusBarContent } = await importStatusBar()
     const queryClient = createTestQueryClient()
     queryClient.setQueryData<Partial<Settings>>(QUERY_KEY.SETTINGS.CURRENT, { editorFontSize: SEEDED_EDITOR_FONT_SIZE })
-    const { StatusBarContent } = await importStatusBar()
     const rendered = renderWithProviders(
         <TooltipProvider>
             <StatusBarContent projectId={PROJECT_ID} isProblemsOpen={false} onToggleProblems={() => undefined} />
@@ -51,7 +51,7 @@ describe('StatusBarContent 폰트 크기', () => {
     })
 
     afterAll(() => {
-        window.__TAURI_INTERNALS__ = undefined
+        Reflect.deleteProperty(window, '__TAURI_INTERNALS__')
         Reflect.deleteProperty(window, TAURI_EVENT_PLUGIN_INTERNALS_KEY)
     })
 

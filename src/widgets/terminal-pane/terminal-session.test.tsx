@@ -181,7 +181,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
-    window.__TAURI_INTERNALS__ = undefined
+    Reflect.deleteProperty(window, '__TAURI_INTERNALS__')
     Reflect.deleteProperty(window, TAURI_EVENT_PLUGIN_INTERNALS_KEY)
 })
 

@@ -4,12 +4,6 @@ import type { MirrorEntry, OpenedFile, PaneNode, ProjectLayout, Tab, TabPathChan
 import { QUERY_KEY } from '@shared/constants/query-key'
 
 mock.module('@shared/lib/monaco/setup', () => ({ monaco: { Uri: { file: () => ({ toString: () => '' }) }, editor: {} } }))
-mock.module('@entities/layout/layout.ipc', () => ({ applyTabPathChange: () => Promise.resolve(null) }))
-mock.module('@entities/file/file.ipc', () => ({
-    openFile: () => Promise.resolve(null),
-    mirrorDirty: () => Promise.resolve(null),
-    clearMirror: () => Promise.resolve(null),
-}))
 const importTabPathChange = () => import('@entities/layout/tab-path-change')
 
 const PROJECT_ID = 'project-1'

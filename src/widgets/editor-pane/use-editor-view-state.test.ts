@@ -1,5 +1,8 @@
-import { describe, expect, test } from 'bun:test'
-import { captureChangedViewState, hasRestorableModel, parsePersistedViewState } from '@widgets/editor-pane/use-editor-view-state'
+import { describe, expect, mock, test } from 'bun:test'
+
+mock.module('@shared/lib/monaco/setup', () => ({ monaco: { Uri: { file: () => ({ toString: () => '' }) }, editor: {} } }))
+
+const { captureChangedViewState, hasRestorableModel, parsePersistedViewState } = await import('@widgets/editor-pane/use-editor-view-state')
 
 describe('parsePersistedViewState', () => {
     test('null·undefined 는 복원할 것이 없으므로 null 이다', () => {

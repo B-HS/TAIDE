@@ -1,8 +1,9 @@
-import { describe, expect, mock, test } from 'bun:test'
+import { beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import type { ProjectLayout, Settings, Tab } from '@shared/api/bindings'
 import type { FileTreeRow } from '@features/explorer/file-tree-row'
 import { QUERY_KEY } from '@shared/constants/query-key'
 import { act, createTestQueryClient, renderHookWithProviders, waitFor } from '@shared/testing/render'
+import * as settingsIpc from '@entities/settings/settings.ipc'
 
 /**
  * The live half of `explorer.autoReveal`: `decideAutoReveal` already owns the rules (and has its own
@@ -10,11 +11,12 @@ import { act, createTestQueryClient, renderHookWithProviders, waitFor } from '@s
  * active file, refusing a path outside the project root, claiming a path before the async reveal so
  * a re-render mid-flight cannot fire it twice, and never selecting when the reveal itself failed.
  *
- * The hook reads layout and settings through `useQuery`, so both entity `.ipc` modules are stubbed
- * before it is pulled in through a *dynamic* `import()`; each fake covers its module's whole export
- * surface because `mock.module` is process-global and last-registration-wins
+ * The hook reads layout and settings through `useQuery`, so `layout.ipc` is stubbed before the hook
+ * is pulled in through a *dynamic* `import()`; the fake covers the module's whole export surface
+ * because `mock.module` is process-global and last-registration-wins
  * (`docs/memory/test-conventions.md` §3). `layout.ipc` additionally reaches monaco through
- * `layout.query.ts` → `tab-path-change.ts`, which is stubbed the same way.
+ * `layout.query.ts` → `tab-path-change.ts`, which is stubbed the same way. `settings.ipc` is spied on
+ * per test instead, so its fake is gone again before the next file runs.
  */
 mock.module('@shared/lib/monaco/setup', () => ({ monaco: { Uri: { file: () => ({ toString: () => '' }) }, editor: {} } }))
 
@@ -46,12 +48,9 @@ mock.module('@entities/layout/layout.ipc', () => ({
     applyTabPathChange: rejectLikeUnavailableIpc,
 }))
 
-mock.module('@entities/settings/settings.ipc', () => ({
-    emptySettingsPatch: () => ({}),
-    getSettings: () => Promise.resolve(settingsImpl.current),
-    updateSettings: rejectLikeUnavailableIpc,
-    setThemeId: rejectLikeUnavailableIpc,
-}))
+beforeEach(() => {
+    spyOn(settingsIpc, 'getSettings').mockImplementation(() => Promise.resolve(settingsImpl.current))
+})
 
 const importUseExplorerAutoReveal = () => import('@widgets/explorer/use-explorer-auto-reveal')
 
@@ -127,13 +126,9 @@ const renderAutoReveal = async ({
     settingsImpl.current = settings as Settings
 
     /**
-     * Both queries are seeded *and* backed by the stubs above. The seed is what makes the test
-     * independent of module load order: bun caches a module the first time it is imported, so a
-     * `mock.module` registered here can be bypassed entirely when an earlier test file already
-     * pulled `settings.query`/`layout.query` in against the real `.ipc` (the hazard
-     * `docs/memory/test-conventions.md` §3 describes). With the cache seeded, that only means the
-     * mount refetch rejects instead of resolving — and React Query keeps the cached data on a
-     * failed refetch, so the hook still sees exactly these inputs either way.
+     * Both queries are seeded *and* backed by the fakes above. The seed is what the first render
+     * reads; the fakes only answer the mount refetch. React Query keeps the cached data when that
+     * refetch fails, so the hook sees exactly these inputs either way.
      */
     const queryClient = createTestQueryClient()
     queryClient.setQueryData(QUERY_KEY.LAYOUT.DETAIL(PROJECT_ID), layout)

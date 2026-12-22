@@ -35,13 +35,6 @@ mock.module('@entities/search/search.ipc', () => ({
     listProjectFiles: () => Promise.resolve([]),
 }))
 
-mock.module('@entities/settings/settings.ipc', () => ({
-    emptySettingsPatch: () => ({}),
-    getSettings: () => Promise.resolve(buildSettings()),
-    updateSettings: () => Promise.resolve(buildSettings()),
-    setThemeId: rejectLikeUnavailableIpc,
-}))
-
 mock.module('@entities/layout/layout.ipc', () => ({
     getLayout: () => Promise.resolve(null as ProjectLayout | null),
     openTab: rejectLikeUnavailableIpc,
@@ -80,13 +73,23 @@ const buildSettings = (searchOnType = true): Settings => ({
     recentSearches: [],
 })
 
+const resolveSettings = () => Promise.resolve(buildSettings())
+
+const resetFixtures = () => {
+    searchRunCalls.length = 0
+    errorMessages.length = 0
+    searchRunOutcome.shouldFail = false
+    spyOn(settingsIpc, 'getSettings').mockImplementation(resolveSettings)
+    spyOn(settingsIpc, 'updateSettings').mockImplementation(resolveSettings)
+}
+
 const importContainer = () => import('@widgets/search-panel/search-panel-container')
 
 const renderPanel = async (searchOnType = true, scopeDir: string | null = null) => {
+    const { SearchPanelContainer } = await importContainer()
     const queryClient = createTestQueryClient()
     queryClient.setQueryData(QUERY_KEY.SETTINGS.CURRENT, buildSettings(searchOnType))
 
-    const { SearchPanelContainer } = await importContainer()
     const view = renderWithProviders(
         <TooltipProvider>
             <SearchPanelContainer
@@ -111,11 +114,7 @@ const typeQuery = (input: HTMLElement, value: string) => fireEvent.change(input,
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, SETTLE_MS)))
 
 describe('SearchPanelContainer 실시간 검색 (d-58 §1.B B4)', () => {
-    beforeEach(() => {
-        searchRunCalls.length = 0
-        errorMessages.length = 0
-        searchRunOutcome.shouldFail = false
-    })
+    beforeEach(resetFixtures)
 
     test('설정이 켜져 있으면 입력이 멈춘 뒤에야 검색이 돈다', async () => {
         const { input } = await renderPanel()
@@ -226,11 +225,7 @@ describe('SearchPanelContainer 실시간 검색 (d-58 §1.B B4)', () => {
  * 조용히 0건을 반환했다(audit wave 2 #23).
  */
 describe('SearchPanelContainer 폴더 범위 (d-67 #23)', () => {
-    beforeEach(() => {
-        searchRunCalls.length = 0
-        errorMessages.length = 0
-        searchRunOutcome.shouldFail = false
-    })
+    beforeEach(resetFixtures)
 
     test('폴더 범위는 includeGlob 이 아니라 scopeDir 로 실행된다', async () => {
         const { input } = await renderPanel(false, IGNORED_SCOPE_DIR)

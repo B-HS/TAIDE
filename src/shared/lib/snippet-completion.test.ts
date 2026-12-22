@@ -101,11 +101,20 @@ const fakeModel = {
 
 const fakePosition = { lineNumber: 1, column: 1 } as Parameters<NonNullable<CompletionProviderArg['provideCompletionItems']>>[1]
 
+const requestedPluginLanguageIds = new Set<string>()
+
+const requestPluginLanguages = (languageIds: string[]) => {
+    languageIds.forEach((languageId) => requestedPluginLanguageIds.add(languageId))
+    registerSnippetCompletionsForLanguages(languageIds)
+}
+
+const expectedLanguageIds = () => [...TAIDE_LANGUAGE_IDS, ...requestedPluginLanguageIds]
+
 describe('registerSnippetCompletions', () => {
     test('TAIDE_LANGUAGE_IDS 각각에 대해 정확한 languageId 로 provider 를 등록한다 (* 금지)', () => {
         const { monaco, providersByLanguageId } = createFakeMonaco()
         registerSnippetCompletions(monaco, { getSnippetFiles: () => [] })
-        expect([...providersByLanguageId.keys()].toSorted()).toEqual([...TAIDE_LANGUAGE_IDS].toSorted())
+        expect([...providersByLanguageId.keys()].toSorted()).toEqual(expectedLanguageIds().toSorted())
         expect(providersByLanguageId.has('*')).toBe(false)
     })
 
@@ -135,7 +144,7 @@ describe('registerSnippetCompletions', () => {
         const { monaco, getDisposeCallCount } = createFakeMonaco()
         const disposable = registerSnippetCompletions(monaco, { getSnippetFiles: () => [] })
         disposable.dispose()
-        expect(getDisposeCallCount()).toBe(TAIDE_LANGUAGE_IDS.length)
+        expect(getDisposeCallCount()).toBe(expectedLanguageIds().length)
     })
 })
 
@@ -143,13 +152,13 @@ describe('registerSnippetCompletionsForLanguages — 플러그인 언어 스니�
     test('설치 이후 등록된 플러그인 언어에도 provider 를 붙인다(재현: 플러그인 언어에는 스니펫 완성 전무)', () => {
         const { monaco, providersByLanguageId } = createFakeMonaco()
         const disposable = registerSnippetCompletions(monaco, {
-            getSnippetFiles: () => [languageFile('mylang.json', { Hello: { prefix: 'hi', body: 'hello' } })],
+            getSnippetFiles: () => [languageFile('late-lang.json', { Hello: { prefix: 'hi', body: 'hello' } })],
         })
-        expect(providersByLanguageId.has('mylang')).toBe(false)
+        expect(providersByLanguageId.has('late-lang')).toBe(false)
 
-        registerSnippetCompletionsForLanguages(['mylang'])
+        requestPluginLanguages(['late-lang'])
 
-        expect(providersByLanguageId.has('mylang')).toBe(true)
+        expect(providersByLanguageId.has('late-lang')).toBe(true)
         disposable.dispose()
     })
 
@@ -168,15 +177,15 @@ describe('registerSnippetCompletionsForLanguages — 플러그인 언어 스니�
         } as unknown as Monaco
 
         const disposable = registerSnippetCompletions(countingMonaco, { getSnippetFiles: () => [] })
-        registerSnippetCompletionsForLanguages(['mylang'])
-        registerSnippetCompletionsForLanguages(['mylang'])
+        requestPluginLanguages(['mylang'])
+        requestPluginLanguages(['mylang'])
 
         expect(registerCallCount).toBe(1)
         disposable.dispose()
     })
 
     test('설치 전에 요청된 플러그인 언어도 이후 설치에서 함께 등록된다(부트스트랩 순서 무관)', () => {
-        registerSnippetCompletionsForLanguages(['early-lang'])
+        requestPluginLanguages(['early-lang'])
         const { monaco, providersByLanguageId } = createFakeMonaco()
 
         const disposable = registerSnippetCompletions(monaco, { getSnippetFiles: () => [] })

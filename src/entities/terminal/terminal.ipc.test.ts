@@ -4,10 +4,8 @@ import { IpcError } from '@shared/api/unwrap-result'
 
 const REJECTED_APP_ERROR = { code: 'NotFound', message: 'project not open: prj-1' }
 const SPAWN_OPTIONS = { projectId: 'project-1', shell: '/bin/zsh', cwd: '/tmp', cols: 80, rows: 24 }
-let originalInternals = window.__TAURI_INTERNALS__
 
 beforeEach(() => {
-    originalInternals = window.__TAURI_INTERNALS__
     window.__TAURI_INTERNALS__ = {
         transformCallback: () => 1,
         invoke: () => Promise.reject(REJECTED_APP_ERROR),
@@ -15,7 +13,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-    window.__TAURI_INTERNALS__ = originalInternals
+    Reflect.deleteProperty(window, '__TAURI_INTERNALS__')
 })
 
 describe('spawnPty', () => {
