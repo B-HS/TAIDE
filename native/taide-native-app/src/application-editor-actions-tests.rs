@@ -152,6 +152,7 @@ fn first_token_color(
             let [red, green, blue, _] = tokens.styles.style(*style).foreground;
             return format!("#{red:02x}{green:02x}{blue:02x}");
         }
+        crate::idle_step::idle(context);
     }
     panic!("syntax tokens of {document:?} were not ready");
 }
@@ -365,6 +366,7 @@ fn 실제_app_tab_focus_모드의_tab은_원본처럼_ai_inline_제안을_수락
             "AI ghost was not painted"
         );
         eframe::App::logic(application, &context, &mut eframe::Frame::_new_kittest());
+        crate::idle_step::idle(&context);
     }
     taide_native_ui::editor_surface::toggle_tab_focus_mode(&context);
     paint(

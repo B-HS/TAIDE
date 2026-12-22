@@ -1,4 +1,6 @@
+use super::asynchronous::idle_async_within;
 use super::*;
+use std::time::Instant;
 
 const SIGNAL_AFTER: Duration = Duration::from_millis(200);
 const REQUESTED_DELAY: Duration = Duration::from_millis(300);
