@@ -1,7 +1,7 @@
 {
     "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-parity-common-note.md",
-    "base": "@BASE@",
-    "date": "2026-12-22",
+    "base": "wave2-base",
+    "date": "2026-12-23",
     "lanes": [
         "fix-desktop-27",
         "fix-desktop-28",
@@ -44,7 +44,7 @@
                     "terminalPreview-27",
                     "missed-terminalPreview-1"
                 ],
-                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-31-surfaces.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- terminalPreview-8: 남는 폭은 열의 내용 폭에 비례해 나눕니다. 51-csv 캡처의 열 위치로 확인합니다.\n- terminalPreview-12: 메뉴·끌기 중에 web view 를 숨기는 지금 방식은 유지합니다. toast 가 미리보기 영역과 겹칠 때도 숨기거나 toast 가 보이게 하는 것만 고칩니다.\n- terminalPreview-26: fix-desktop-26 의 줄 상자 도우미를 씁니다. 표·목록·인용·제목 모두 봅니다.\n- terminalPreview-27: 원본 캡처(50-markdown-preview)에 할 일 목록이 보이면 그 모양을 재어 맞춥니다. 보이지 않으면 13px 상자에 흰 체크로 그리고 실기 항목으로 적습니다.\n\n비교 캡처: 50-markdown-preview, 50-markdown-source(도구 줄), 51-csv, 54-json.\n완료 조건: 실패 검사 → 통과 기록, 캡처 전후 rows·columns 값. UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection -- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 preview·markdown·markup·spreadsheet·pdf·hwp·presentation·html 필터(-- --test-threads=2), UI·앱 clippy -D warnings(앱은 기본과 inspection), fmt --check 종료 코드 0. 근거가 바뀐 기능표 행을 고칩니다.\nQA 문서: docs/quality-assurance/2026-12-22-native-lane-fix-desktop-31-surfaces.md"
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-31-surfaces.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- terminalPreview-8: 남는 폭은 열의 내용 폭에 비례해 나눕니다. 51-csv 캡처의 열 위치로 확인합니다.\n- terminalPreview-12: 메뉴·끌기 중에 web view 를 숨기는 지금 방식은 유지합니다. toast 가 미리보기 영역과 겹칠 때도 숨기거나 toast 가 보이게 하는 것만 고칩니다.\n- terminalPreview-26: fix-desktop-26 의 줄 상자 도우미를 씁니다. 표·목록·인용·제목 모두 봅니다.\n- terminalPreview-27: 원본 캡처(50-markdown-preview)에 할 일 목록이 보이면 그 모양을 재어 맞춥니다. 보이지 않으면 13px 상자에 흰 체크로 그리고 실기 항목으로 적습니다.\n\n비교 캡처: 50-markdown-preview, 50-markdown-source(도구 줄), 51-csv, 54-json.\n완료 조건: 실패 검사 → 통과 기록, 캡처 전후 rows·columns 값. UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection -- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 preview·markdown·markup·spreadsheet·pdf·hwp·presentation·html 필터(-- --test-threads=2), UI·앱 clippy -D warnings(앱은 기본과 inspection), fmt --check 종료 코드 0. 근거가 바뀐 기능표 행을 고칩니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-31-surfaces.md"
             },
             {
                 "key": "terminal",
@@ -57,7 +57,7 @@
                     "terminalPreview-24",
                     "terminalPreview-25"
                 ],
-                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-31-terminal.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- terminalPreview-6: 상자 그리기(U+2500-257F), 블록(U+2580-259F), powerline(U+E0A0-E0D4 가운데 원본이 그리는 것)을 글꼴 대신 칸 크기에 맞춘 도형으로 그립니다. 이웃 칸과 틈 없이 이어지고 물리 픽셀에 맞아야 합니다. 원본은 xterm 의 customGlyphs(node_modules 의 CustomGlyphs)이고 도형의 비율을 거기서 확인합니다. 굵기·점선 변형도 원본의 목록만큼 합니다. 에이전트 CLI 화면이 이 글자를 많이 쓰므로 한 화면이 전부 상자 글자일 때의 그리기 시간을 재고(고치기 전후), 도형을 재사용해 크게 늘지 않게 합니다.\n- terminalPreview-25: 칸 폭은 물리 픽셀로 내리고 높이는 올립니다. 열·행 수가 원본과 같아야 합니다(55-terminal 캡처의 줄 위치와 stty 크기로 확인).\n- 이미 정한 굵은·기울임 글꼴 결정(docs/acknowledge/2026-12-13-native-terminal-bold-italic-face.md)은 바꾸지 않습니다.\n\n비교 캡처: 55-terminal. 상자 글자와 powerline 은 검사용 출력으로 native 를 배율 1 과 2 로 찍어 이음새를 봅니다(터미널에 printf 로 출력하는 단계는 시나리오에서 허용).\n완료 조건: 실패 검사 → 통과 기록, 캡처 전후 rows·columns 값. UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection -- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 terminal·agent 필터(-- --test-threads=2), UI·앱 clippy -D warnings(앱은 기본과 inspection), fmt --check 종료 코드 0. 근거가 바뀐 기능표 행을 고칩니다. native/taide-native-terminal 을 고쳤으면 그 crate 의 전체 검사도 실행합니다.\nQA 문서: docs/quality-assurance/2026-12-22-native-lane-fix-desktop-31-terminal.md"
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-31-terminal.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- terminalPreview-6: 상자 그리기(U+2500-257F), 블록(U+2580-259F), powerline(U+E0A0-E0D4 가운데 원본이 그리는 것)을 글꼴 대신 칸 크기에 맞춘 도형으로 그립니다. 이웃 칸과 틈 없이 이어지고 물리 픽셀에 맞아야 합니다. 원본은 xterm 의 customGlyphs(node_modules 의 CustomGlyphs)이고 도형의 비율을 거기서 확인합니다. 굵기·점선 변형도 원본의 목록만큼 합니다. 에이전트 CLI 화면이 이 글자를 많이 쓰므로 한 화면이 전부 상자 글자일 때의 그리기 시간을 재고(고치기 전후), 도형을 재사용해 크게 늘지 않게 합니다.\n- terminalPreview-25: 칸 폭은 물리 픽셀로 내리고 높이는 올립니다. 열·행 수가 원본과 같아야 합니다(55-terminal 캡처의 줄 위치와 stty 크기로 확인).\n- 이미 정한 굵은·기울임 글꼴 결정(docs/acknowledge/2026-12-13-native-terminal-bold-italic-face.md)은 바꾸지 않습니다.\n\n비교 캡처: 55-terminal. 상자 글자와 powerline 은 검사용 출력으로 native 를 배율 1 과 2 로 찍어 이음새를 봅니다(터미널에 printf 로 출력하는 단계는 시나리오에서 허용).\n완료 조건: 실패 검사 → 통과 기록, 캡처 전후 rows·columns 값. UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection -- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 terminal·agent 필터(-- --test-threads=2), UI·앱 clippy -D warnings(앱은 기본과 inspection), fmt --check 종료 코드 0. 근거가 바뀐 기능표 행을 고칩니다. native/taide-native-terminal 을 고쳤으면 그 crate 의 전체 검사도 실행합니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-31-terminal.md"
             }
         ]
     }

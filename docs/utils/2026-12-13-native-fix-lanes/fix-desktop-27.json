@@ -1,7 +1,7 @@
 {
     "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-parity-common-note.md",
-    "base": "@BASE@",
-    "date": "2026-12-22",
+    "base": "wave2-base",
+    "date": "2026-12-23",
     "lanes": [
         "fix-desktop-27",
         "fix-desktop-28",
@@ -49,7 +49,7 @@
                     "shell-32",
                     "seen-welcome-offsets"
                 ],
-                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-27-shell.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- shell-2 와 sidebarPanels-1 은 같은 결함입니다. 사이드바 본문 바탕을 보기마다 원본의 색 키로 칠합니다(탐색기 explorer.background, 나머지는 원본 각 패널의 바탕 class).\n- shell-14: 사이드바 폭은 원본처럼 slot 폭에 대한 비율을 유지합니다. 최소 180px, 최대 40% 도 원본대로입니다. 저장 형식을 바꾸지 않고, 창 크기를 바꾼 뒤 다시 켰을 때의 폭도 원본과 같은지 확인합니다. 접었다 펴기와 두 번 클릭의 동작은 그대로 둡니다.\n- shell-12: 끄는 동안 옆 항목은 200ms, 놓은 뒤 미리보기는 250ms 로 움직입니다. 동작 줄이기 설정에서는 즉시.\n- shell-28: rail 의 스크롤은 유지하고 막대만 원본처럼 보이지 않게 합니다.\n- shell-10: 환영 화면의 제목과 이름은 pane 안이면 editor.foreground, 단축키 카드와 rail 메뉴는 app.foreground 입니다.\n- seen-welcome-offsets(메인이 캡처에서 찾음): 01-welcome 에서 제목 글자 y 345(원본 346), 부제 376(378), 버튼 줄 419(417), 단축키 줄 527·549·571(529·551·573). 원본의 간격 class 를 풀어 모두 맞춥니다.\n\n비교 캡처: 01-welcome, 02-editor-ts(제목 줄·탭 줄·rail), 57-tab-menu-split, 58-new-tab-menu, 61-project-menu, 62-project-context, 63-tooltip, 65-split-right, 70-light-editor.\n완료 조건: 실패 검사 → 통과 기록, 캡처 전후 rows·columns 값. UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection -- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 shell·rail·tab·split·welcome·sidebar·slot·theme 필터(-- --test-threads=2), UI·앱 clippy -D warnings(앱은 기본과 inspection), fmt --check 종료 코드 0. 근거가 바뀐 기능표 행을 고칩니다.\nQA 문서: docs/quality-assurance/2026-12-22-native-lane-fix-desktop-27-shell.md"
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-27-shell.md(처음에 끝까지 읽음).\n\n메인 채택 결정:\n- shell-2 와 sidebarPanels-1 은 같은 결함입니다. 사이드바 본문 바탕을 보기마다 원본의 색 키로 칠합니다(탐색기 explorer.background, 나머지는 원본 각 패널의 바탕 class).\n- shell-14: 사이드바 폭은 원본처럼 slot 폭에 대한 비율을 유지합니다. 최소 180px, 최대 40% 도 원본대로입니다. 저장 형식을 바꾸지 않고, 창 크기를 바꾼 뒤 다시 켰을 때의 폭도 원본과 같은지 확인합니다. 접었다 펴기와 두 번 클릭의 동작은 그대로 둡니다.\n- shell-12: 끄는 동안 옆 항목은 200ms, 놓은 뒤 미리보기는 250ms 로 움직입니다. 동작 줄이기 설정에서는 즉시.\n- shell-28: rail 의 스크롤은 유지하고 막대만 원본처럼 보이지 않게 합니다.\n- shell-10: 환영 화면의 제목과 이름은 pane 안이면 editor.foreground, 단축키 카드와 rail 메뉴는 app.foreground 입니다.\n- seen-welcome-offsets(메인이 캡처에서 찾음): 01-welcome 에서 제목 글자 y 345(원본 346), 부제 376(378), 버튼 줄 419(417), 단축키 줄 527·549·571(529·551·573). 원본의 간격 class 를 풀어 모두 맞춥니다.\n\n비교 캡처: 01-welcome, 02-editor-ts(제목 줄·탭 줄·rail), 57-tab-menu-split, 58-new-tab-menu, 61-project-menu, 62-project-context, 63-tooltip, 65-split-right, 70-light-editor.\n완료 조건: 실패 검사 → 통과 기록, 캡처 전후 rows·columns 값. UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection -- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 shell·rail·tab·split·welcome·sidebar·slot·theme 필터(-- --test-threads=2), UI·앱 clippy -D warnings(앱은 기본과 inspection), fmt --check 종료 코드 0. 근거가 바뀐 기능표 행을 고칩니다.\nQA 문서: docs/quality-assurance/2026-12-23-native-lane-fix-desktop-27-shell.md"
             }
         ]
     }
