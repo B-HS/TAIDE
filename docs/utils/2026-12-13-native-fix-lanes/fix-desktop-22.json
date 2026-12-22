@@ -1,0 +1,44 @@
+{
+    "base": "3f6b2323",
+    "date": "2026-12-22",
+    "lanes": [
+        "fix-desktop-22",
+        "fix-desktop-23"
+    ],
+    "lane": {
+        "key": "fix-desktop-22",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-22",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-22",
+        "docs": [
+            "03-architecture.md",
+            "04-rules-and-conventions.md",
+            "20-gates-31-33.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "reviewScopeRule": "배치 저장이 종료·프로젝트 닫기·저장 실패와 겹칠 때 데이터를 잃지 않는지, 새 검사가 실제 App 경로를 지나는지, 흔들림 수정이 제한 시간 늘리기·재시도·단언 약화로 되지 않았는지, 대조표에서 누락을 과소 보고하지 않았는지, Cargo 변경",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. crates/ 는 layout-autosave 묶음이 필요한 최소 변경만 허용합니다. Cargo.toml·Cargo.lock 은 고치지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다.",
+        "note": "\n# 이 lane(fix-desktop-22)의 범위\n정식 출시 전에 (1) v0.3.0 에 있던 주기 배치 저장이 native 앱에 없는 결함을 고치고 (2) 같은 종류의 누락이 더 있는지 원본의 시작·주기·창 닫기·종료 동작을 모두 대조하고. 기능표의 행을 새로 구현하는 lane 이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 묶음 지시를 읽습니다. 사용자는 출시한 뒤에야 직접 확인하므로(docs/acknowledge/2026-12-22-native-direct-release-without-beta.md) 자동 검사가 마지막 확인입니다.\n\n## 메인의 진단(2026-12-22, 소스로 확인)\n- 원본 src-tauri/src/lib.rs 1091~1098행은 감독자 task \"layout-flush\" 로 taide_runtime::layout_actions::flush_layouts_periodically 를 LAYOUT_FLUSH_INTERVAL_MS(2,000 ms, src-tauri/src/domain/layout/service.rs 14행)마다 돌립니다. native 에는 이 함수를 부르는 곳이 없고 layout 저장은 native/taide-native-app/src/host.rs 의 flush_layouts 뿐이며, 부르는 곳은 정상 종료(application.rs)와 프로젝트 닫기(projects.rs, domains/shell.rs)입니다. 강제 종료나 충돌 때 마지막 정상 저장 뒤의 탭·분할·보조 창 변경을 잃습니다.\n- 다른 주기 task(agent-poll, ide-reconcile)는 native/taide-native-app/src/application-ports.rs 에 있고 application.rs 가 시작할 때 부릅니다.\n\n## 메인 채택 결정\n1. 같은 자리(application-ports.rs, application.rs 의 두 호출 옆)에서 공용 함수 flush_layouts_periodically 를 원본과 같은 2,000 ms 간격으로 돌립니다. 간격 상수는 이름 있는 상수로 둡니다.\n2. 공용 flush_dirty_layouts 는 dirty 표시를 먼저 비우고 저장하므로 저장이 실패하면 그 변경이 다음 변경 전까지 다시 저장되지 않습니다. 원본 결함은 재현하지 않는다는 규칙에 따라, 저장에 실패한 프로젝트는 dirty 로 되돌려 다음 주기나 종료 때 다시 저장하게 합니다. 저장하는 사이에 닫힌 프로젝트를 되살리지 않습니다.\n3. 주기 저장과 종료·프로젝트 닫기 저장이 겹쳐도 오래된 snapshot 이 새 내용을 덮지 않아야 합니다. 지금의 잠금(mutation guard)과 저장 순서를 먼저 읽고, 덮을 수 있으면 순서 주입 검사로 재현한 뒤 고칩니다.\n4. 대조에서 찾은 누락 가운데 데이터 보존·정리(남는 프로세스나 lockfile)·보안에 관한 것은 이 lane 에서 고칩니다. 그 밖의 것은 고치지 않고 표에 적어 메인에 돌려줍니다.\n\n## 경계\n같은 시간에 fix-desktop-23 lane 이 앱 crate 의 흔들리는 검사 파일(대기 반복, minimap, context menu, 탐색기)을 고칩니다. 새 검사는 새 검사 파일에 두고 그 파일들을 고치지 않습니다. UI crate 의 제품 코드는 고치지 않습니다.\n\n## 시간 제한\n이 lane 은 2026-12-22 16:20 까지 리뷰와 수정이 끝나야 병합할 수 있습니다. 데이터 보존에 관한 것부터 하고, 대조표는 데이터 보존·정리·보안 항목을 먼저 채웁니다. 시간이 모자라면 컴파일과 검사가 통과하는 상태로 마무리하고 남은 것을 unresolved 에 적습니다.\n",
+        "bundles": [
+            {
+                "key": "layout-autosave",
+                "ids": [
+                    "a22-periodic-layout-save",
+                    "a22-failed-save-retry",
+                    "a22-save-ordering"
+                ],
+                "brief": "메인 채택 결정 1~3. 검사는 실제 App 경로로 씁니다: 임시 데이터 폴더로 NativeApplication 을 띄우고 탭을 열거나 분할한 뒤, 정상 종료를 거치지 않고 디스크의 layout 파일이 바뀌는 것을 확인합니다(고치기 전 실패 → 고친 뒤 통과). 이어서 그 파일로 새 NativeApplication 을 띄워 탭이 복원되는 것까지 단언합니다. 저장 실패 뒤 다시 저장하는 것, 종료와 주기 저장이 겹치는 순서, 닫힌 프로젝트를 되살리지 않는 것도 검사합니다. 2초를 실제로 기다리는 검사를 늘리지 않도록 간격을 주입할 수 있게 하거나 tokio 의 시간 제어를 씁니다. 변경이 없을 때 디스크에 쓰지 않는 것도 확인합니다. 공용 crate 를 고치면 루트 workspace 의 fmt·clippy·test(-p taide-runtime -p taide-layout)를 돌립니다.\n버그 문서 docs/bug/2026-12-22-native-periodic-layout-save-missing.md. 기능표에 이 동작을 다루는 행이 없으면 shell 영역 표 끝에 새 행 shell-102(주기 배치 저장)를 더합니다."
+            },
+            {
+                "key": "lifecycle-parity",
+                "ids": [
+                    "a22-startup-parity",
+                    "a22-window-close-parity",
+                    "a22-exit-parity",
+                    "a22-event-parity"
+                ],
+                "brief": "원본의 생명 주기 동작을 처음부터 끝까지 목록으로 만들고 native 의 대응 코드를 찾아 표로 대조합니다. 대상: src-tauri/src/lib.rs 의 setup(플러그인 등록, 상태 관리, 복원, 백그라운드 task, 서버 자동 시작), on_window_event(Destroyed, CloseRequested), run 의 ExitRequested·Exit 처리와 ExitDrain, 메뉴 처리, src-tauri/src/domain 의 각 모듈이 관찰자로 등록한 것(탭 닫힘, 설정 변경, 프로젝트 열기·닫기, PTY 세션 관찰자, 언어 overlay), 프런트엔드의 앱 전역 provider(src/app, src/app/providers)가 시작할 때나 주기적으로 하는 일(hot-exit mirror, 창 상태 저장, 알림, 외부 열기, 설정 동기화). 한 줄에 하나씩: 원본 파일과 줄, 하는 일, native 의 파일과 줄, 그 동작의 자동 검사 이름, 판정(같음 / 다르지만 같은 결과 / 없음 / 해당 없음과 이유). 없음 판정은 메인 채택 결정 4번대로 고치거나 돌려줍니다. 추측으로 '같음'을 적지 않고 호출 경로를 읽어 확인합니다.\n원격 접속은 삭제된 기능이므로 해당 없음입니다. 이미 사용자가 원본과 다르게 정한 것(docs/acknowledge)은 다르다고 적고 고치지 않습니다."
+            }
+        ]
+    }
+}

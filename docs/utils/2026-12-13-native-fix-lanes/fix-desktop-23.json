@@ -1,0 +1,33 @@
+{
+    "base": "3f6b2323",
+    "date": "2026-12-22",
+    "lanes": [
+        "fix-desktop-22",
+        "fix-desktop-23"
+    ],
+    "lane": {
+        "key": "fix-desktop-23",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-23",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-23",
+        "docs": [
+            "04-rules-and-conventions.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "reviewScopeRule": "흔들림 수정이 제한 시간 늘리기·재시도·sleep·단언 약화로 되지 않았는지, 제품 코드를 바꾸지 않았는지, 재현하지 못한 것을 고쳤다고 적지 않았는지, Cargo 변경",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. crates/ 와 제품 코드는 고치지 않습니다. Cargo.toml·Cargo.lock 은 고치지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다.",
+        "note": "\n# 이 lane(fix-desktop-23)의 범위\n정식 출시 전에 알려진 흔들리는 앱 검사를 정리합니다. 검사 파일만 고치고 제품 코드는 고치지 않습니다. 기능표의 행을 구현하는 lane 이 아니므로 실행 순서 2번의 '기능표에서 대상 행' 대신 묶음 지시를 읽습니다. 배경과 후보 목록은 docs/acknowledge/2026-12-14-native-fix-session-instructions.md 16절 끝에 있습니다.\n\n## 메인 채택 결정\n1. 흔들림은 순서·지연 주입으로 결정적으로 재현한 것만 고칩니다. 제한 시간 늘리기, 재시도, sleep 으로 맞추기, 단언 약화를 하지 않습니다. 재현하지 못한 것은 실패 메시지에 원인을 가를 값을 넣고 deferred 로 둡니다.\n2. 제품 결함을 찾으면 고치지 말고 결정적 재현과 함께 unresolved 에 적습니다.\n\n## 경계와 시간 제한\n같은 시간에 fix-desktop-22 lane 이 앱 crate 의 배치 저장(application-ports.rs, application.rs, host.rs, projects.rs)과 새 검사 파일을 고칩니다. 그 파일은 고치지 않습니다. 두 lane 이 함께 빌드하므로 측정값에 부하가 섞입니다(부하 평균을 함께 적음).\n이 lane 은 2026-12-22 16:20 까지 리뷰와 수정이 끝나야 병합할 수 있습니다. f22-busy-waits 와 f22-minimap 을 먼저 하고, 앱 lib 전체 실행은 4-thread 1회와 16-thread 1회로 줄입니다. 시간이 모자라면 검사가 통과하는 상태로 마무리하고 남은 것을 unresolved 에 적습니다.\n",
+        "bundles": [
+            {
+                "key": "flaky-tests",
+                "ids": [
+                    "f22-busy-waits",
+                    "f22-minimap",
+                    "f22-peek-close",
+                    "f22-order-dependence"
+                ],
+                "brief": "f22-busy-waits: 쉬는 줄이 없는 대기 반복 11곳(docs/quality-assurance/2026-12-17-native-lane-fix-desktop-21-apply-rest.md 3.5절과 10절)에 crate::idle_step 도우미를 넣습니다. minimap 의 settle 은 f22-minimap 과 함께 다룹니다. 통합 검사 6개 실행 파일에서 도우미 단위 검사가 중복으로 도는 것도 한 곳에서만 돌게 정리합니다.\nf22-minimap: 과부하에서 실패하는 minimap_tests::실제_app_ts_파일의_mark와_region은_…. 원인 후보는 TextMate 의 줄당 시간 제한 500 ms 가 과부하에서 걸려 다음 줄이 주석으로 분류되는 것(docs/quality-assurance/2026-12-14-native-lane-fix-desktop-4-overload.md)입니다. 시간 제한은 원본과 같은 제품 동작이므로 바꾸지 않고, 검사가 그 시간에 기대지 않게 합니다.\nf22-peek-close: context_menu_tests::실제_터미널_실행의_추가_peek와_보조창은_… 의 peek 닫힘 단언. 결정적 재현을 시도하고, 못 하면 진단 값을 보강합니다.\nf22-order-dependence: max_blocking_threads(1) runtime 의 순서 의존, 탐색기 검사의 folder terminal session 단계, Scene::until_diagnosed 의 호출 빈도를 읽고 CI(3코어, 4-thread)에서 실패할 수 있는 순서가 있으면 주입으로 확인합니다.\n끝에 앱 lib 전체를 보통 우선순위 --test-threads=4 로 1회, --test-threads=16 으로 1회 돌려(휴지통 검사 3개 skip) 통과·실패 수를 표로 적습니다."
+            }
+        ]
+    }
+}
