@@ -320,6 +320,7 @@
                     - [ ] 3단계, 확인된 차이를 고치는 lane. 1차: `fix-desktop-25`(LSP 능력), `fix-desktop-26`(공통 부품), `fix-desktop-29`(이미지·HWP), 편집기 재대조(`docs/utils/2026-12-22-native-editor-parity-audit.js`, 읽기 전용). 2차(1차 병합 뒤): 27 셸, 28 설정, 30 사이드바·Git, 31 미리보기 화면·터미널, 32 편집기 본문, 33 편집기 위젯. 27·28·30·31·32·33 의 지시문 초안을 미리 써 둠(`base` 가 `@BASE@` 인 상태. 1차 병합 뒤 커밋 번호를 채우고 `fix-desktop-26` 의 결과에 맞게 고침). 지시문은 `docs/utils/2026-12-13-native-fix-lanes/fix-desktop-<번호>.json`, 공통 배경은 같은 폴더의 `fix-parity-common-note.md`
                         - [ ] 1차 실행(22:48 시작, 기준 `aae96cd8`, 사용자 "바꿧어" 뒤 한 번에): `fix-desktop-25` `wf_83198836-c28`, `fix-desktop-26` `wf_f04f07cb-71e`, `fix-desktop-29` `wf_555eeee1-b80`, 편집기 재대조 `wf_7d8b30b4-5ec`
                             - [x] 편집기 재대조(23:10 완료, 22분, 작업자 3명·토큰 약 107만): 53건(높음 11). 지시문 `fix-desktop-32`(본문, 표시)와 `fix-desktop-33`(찾기 창, 위젯)으로 나눔
+                    - [ ] 흔들리는 검사: 문서 커밋 `e6d8e429`(코드는 `4e557d6c` 와 같음)의 CI run 51073773328 에서 앱 검사 `실제_auto_tab_토글은_편집기_자동완성_요청_경로를_켠다` 1건 실패. 로컬 120회(24개 동시) 통과라 재현되지 않음. 실패 문구가 CI 화면에 나오지 않아, 게이트 요약이 panic 문구를 함께 출력하도록 고침(`docs/utils/2026-11-03-native-merge-gate.sh`). 원인 확정은 `fix-desktop-28` 의 `flaky-auto-tab` 항목
                     - [ ] 4단계, 고친 뒤 같은 화면을 다시 찍어 비교
                 - 관찰: TS 제거로 prettier 설정 파일이 없어져 `./node_modules/.bin/prettier --check` 가 손대지 않은 문서도 경고함(`docs/GUIDE.md` 221행의 안내가 낡음). 문서 형식은 기존 모양을 따라 맞춤
             - 사용자 결정(2026-12-22): beta 없이 바로 출시, Windows·Linux 단축키 겹침은 경고로만 두고 고치지 않음(`docs/acknowledge/2026-12-22-native-direct-release-without-beta.md`)

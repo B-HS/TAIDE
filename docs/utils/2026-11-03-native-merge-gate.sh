@@ -8,6 +8,9 @@ if [ "${TAIDE_NATIVE_GATE_ONLINE:-0}" != 1 ]; then
 fi
 APP_TIMEOUT_SECONDS=7200
 CRATE_TIMEOUT_SECONDS=3600
+PANIC_CONTEXT_LINES=4
+PANIC_LINE_WIDTH=2000
+PANIC_REPORT_LINES=60
 STATUS=0
 KNOWN_GROUPS=" app app-extra ui crates "
 SELECTED=" ${TAIDE_NATIVE_GATE_GROUPS:-app app-extra ui crates} "
@@ -109,5 +112,6 @@ for log in "$OUT"/*.log; do
     [ -e "$log" ] || continue
     echo "== $(basename "$log") ok=$(grep -c '^test result: ok' "$log")"
     grep -E ' \.\.\. FAILED$|^error(\[|:)| has been running for over ' "$log" | sort -u
+    grep -A "$PANIC_CONTEXT_LINES" -E "^thread '.*panicked at " "$log" | cut -c "1-$PANIC_LINE_WIDTH" | head -n "$PANIC_REPORT_LINES"
 done
 exit "$STATUS"
