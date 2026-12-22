@@ -2,11 +2,12 @@ use std::borrow::Cow;
 
 use rhwp::{DocumentCore, parser::hml};
 use taide_native_app::{
+    preview::Display,
     preview_hwp::Document,
     preview_hwp_preflight::{MAX_DEPTH, MAX_NODES, admit},
 };
 
-const MAX_SIDE: usize = 4096;
+const DISPLAY: Display = Display::natural(4096);
 const CHANNELS: usize = 4;
 const BLACK_THRESHOLD: u8 = 96;
 const TEXT: &str = "Synthetic HML 한글 日本語 中文 &amp; &#x1d11e;";
@@ -27,7 +28,7 @@ fn hml_admission은_표_sparse_resource와_xml_할당_경계를_엔진전에_검
     let normal = document("", &format!("<P><TEXT>{table}</TEXT></P>"));
     let loaded = Document::load(normal.as_bytes()).unwrap();
     assert!(loaded.page_count() >= 1);
-    assert!(loaded.render(0, MAX_SIDE).unwrap().is_some());
+    assert!(loaded.render(0, DISPLAY).unwrap().is_some());
     assert!(admit(normal.replace("2.91", "2.9").as_bytes()).is_ok());
     let huge = document(
         "",
@@ -160,7 +161,7 @@ fn hml_native는_원본_utf8_bom_utf16의_본문과_같은_페이지를_렌더�
         assert_eq!(accepted.as_ref(), bytes);
         let loaded = Document::load(&bytes).unwrap();
         assert_eq!(loaded.page_count(), pages);
-        let raster = loaded.render(0, MAX_SIDE).unwrap().unwrap();
+        let raster = loaded.render(0, DISPLAY).unwrap().unwrap().raster;
         assert_eq!(
             raster.rgba.len(),
             raster.size[0] * raster.size[1] * CHANNELS

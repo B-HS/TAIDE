@@ -1,3 +1,6 @@
+#[path = "support/idle-step-async.rs"]
+mod idle_step;
+
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Cursor;
@@ -12,12 +15,15 @@ use taide_model::paths::AppPaths;
 use taide_model::project::Project;
 use taide_native_app::bootstrap::services;
 use taide_native_app::host::{HostBridge, HostCommand, HostReply};
-use taide_native_app::preview::{Animation, Cache, Failure, Frame, Raster, decode, show_image};
+use taide_native_app::preview::{
+    Animation, Cache, Display, Failure, Frame, Raster, decode, prepare, show_image,
+};
 use taide_runtime::{AppState, EventSink, TaskSupervisor};
 use tokio::sync::Notify;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_SIDE: usize = 32;
+const DISPLAY: Display = Display::natural(MAX_SIDE);
 const RED: [u8; 8] = [255, 0, 0, 255, 255, 0, 0, 255];
 const BLUE: [u8; 8] = [0, 0, 255, 255, 0, 0, 255, 255];
 const PALETTE: [u8; 9] = [255, 0, 0, 0, 255, 0, 0, 0, 255];
@@ -161,8 +167,8 @@ fn painted(cache: &mut Cache, context: &Context, path: &str, time: f64) -> Vec<e
             ..Default::default()
         },
         |ui| {
-            let texture = cache.advance(path, ui.ctx()).unwrap();
-            show_image(ui, texture, "synthetic animation");
+            let picture = cache.advance(path, ui.ctx()).unwrap();
+            show_image(ui, picture, "synthetic animation");
         },
     );
     let mut pixels = Vec::new();
@@ -177,6 +183,23 @@ fn painted(cache: &mut Cache, context: &Context, path: &str, time: f64) -> Vec<e
     }
     output.textures_delta.clear();
     pixels
+}
+
+async fn painted_when_decoded(
+    cache: &mut Cache,
+    context: &Context,
+    path: &str,
+    time: f64,
+) -> Vec<egui::Color32> {
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    loop {
+        let pixels = painted(cache, context, path, time);
+        if !pixels.is_empty() {
+            return pixels;
+        }
+        assert!(std::time::Instant::now() < deadline, "{path} at {time}");
+        idle_step::idle_async(context).await;
+    }
 }
 
 #[test]
@@ -226,7 +249,7 @@ fn 실제_host의_gif_apng_webp는_frame과_repeat_texture_close를_연결한다
             std::fs::write(&path, &bytes).unwrap();
             let context = Context::default();
             let mut cache = Cache::default();
-            let request = cache.begin(&path, MAX_SIDE).unwrap();
+            let request = cache.begin(&path, DISPLAY).unwrap();
             host.submit(HostCommand::Preview(
                 taide_native_app::domains::preview::Command::ReadPreview(request.clone()),
             ))
@@ -249,7 +272,12 @@ fn 실제_host의_gif_apng_webp는_frame과_repeat_texture_close를_연결한다
                 panic!("wrong reply");
             };
             assert_eq!(returned, request);
-            let raster = result.unwrap();
+            let preview = result.unwrap();
+            assert_eq!(preview.natural, [2, 1]);
+            assert_eq!(preview.raster.size, [2, 1]);
+            assert_eq!(preview.raster.rgba, RED);
+            assert!(preview.is_animated());
+            let raster = decode(&bytes, MAX_SIDE).unwrap();
             assert_eq!(raster.size, [2, 1]);
             assert_eq!(raster.rgba, RED);
             let animation = raster.animation.as_ref().unwrap();
@@ -257,25 +285,23 @@ fn 실제_host의_gif_apng_webp는_frame과_repeat_texture_close를_연결한다
             assert_eq!(animation.first_delay, FIRST_DELAY);
             assert_eq!(animation.frames[0].delay, SECOND_DELAY);
             assert_eq!(animation.frames[0].rgba, BLUE);
-            cache.accept(&context, request, Ok(raster));
+            cache.accept(&context, request, Ok(preview));
             let id = cache.texture(&path).unwrap().id();
             assert_eq!(
                 painted(&mut cache, &context, &path, 0.0),
                 vec![egui::Color32::RED; 2]
             );
             assert!(painted(&mut cache, &context, &path, 0.04).is_empty());
-            assert_eq!(
-                painted(&mut cache, &context, &path, 0.06),
-                vec![egui::Color32::BLUE; 2]
-            );
-            assert_eq!(
-                painted(&mut cache, &context, &path, 0.16),
-                vec![egui::Color32::RED; 2]
-            );
-            assert_eq!(
-                painted(&mut cache, &context, &path, 0.21),
-                vec![egui::Color32::BLUE; 2]
-            );
+            for (time, color) in [
+                (0.06, egui::Color32::BLUE),
+                (0.16, egui::Color32::RED),
+                (0.21, egui::Color32::BLUE),
+            ] {
+                assert_eq!(
+                    painted_when_decoded(&mut cache, &context, &path, time).await,
+                    vec![color; 2]
+                );
+            }
             assert!(painted(&mut cache, &context, &path, 0.31).is_empty());
             assert!(painted(&mut cache, &context, &path, 10.0).is_empty());
             assert_eq!(cache.texture(&path).unwrap().id(), id);
@@ -321,7 +347,7 @@ fn partial_disposal와_무반복_무한반복_짧은지연_및_불량회신을_�
     }
     let context = Context::default();
     let mut cache = Cache::default();
-    let request = cache.begin("/root/animation.gif", MAX_SIDE).unwrap();
+    let request = cache.begin("/root/animation.gif", DISPLAY).unwrap();
     cache.accept(
         &context,
         request,
@@ -336,7 +362,8 @@ fn partial_disposal와_무반복_무한반복_짧은지연_및_불량회신을_�
                     delay: SECOND_DELAY,
                 }],
             }),
-        }),
+        }
+        .into()),
     );
     assert!(cache.texture("/root/animation.gif").is_none());
     assert!(cache.error("/root/animation.gif").is_some());
@@ -352,7 +379,7 @@ fn animation_admission은_프레임상한_zero_metadata_stale를_거절한다() 
         let context = Context::default();
         let mut cache = Cache::default();
         let path = "/root/rejected.gif";
-        let request = cache.begin(path, MAX_SIDE).unwrap();
+        let request = cache.begin(path, DISPLAY).unwrap();
         cache.accept(
             &context,
             request,
@@ -369,22 +396,23 @@ fn animation_admission은_프레임상한_zero_metadata_stale를_거절한다() 
                         })
                         .collect(),
                 }),
-            }),
+            }
+            .into()),
         );
         assert!(cache.texture(path).is_none());
         assert!(cache.error(path).is_some());
-        assert!(cache.begin("/root/next.gif", MAX_SIDE).is_some());
+        assert!(cache.begin("/root/next.gif", DISPLAY).is_some());
     }
     let context = Context::default();
     let mut cache = Cache::default();
     let path = "/root/stale.gif";
-    let request = cache.begin(path, MAX_SIDE).unwrap();
+    let request = cache.begin(path, DISPLAY).unwrap();
     cache.retain(&HashSet::new());
     cache.accept(
         &context,
         request,
-        decode(&gif(None, 5, false), MAX_SIDE).map_err(Failure::Decode),
+        prepare(gif(None, 5, false), DISPLAY, None).map_err(Failure::Decode),
     );
     assert!(cache.advance(path, &context).is_none());
-    assert!(cache.begin(path, MAX_SIDE).is_some());
+    assert!(cache.begin(path, DISPLAY).is_some());
 }

@@ -20,6 +20,7 @@ use crate::open_with::PreviewKind;
 
 pub(crate) const AUXILIARY_WEB_PARENT_UNAVAILABLE: &str =
     "auxiliary preview window has no native parent";
+const WEB_DOCUMENT_OVERHEAD: usize = 64 * 1024;
 const WEB_CONNECTIONS: usize = 16;
 const WEB_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 const WEB_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -56,7 +57,7 @@ pub enum Reply {
     },
     Preview {
         request: crate::preview::Request,
-        result: Result<crate::preview::Raster, crate::preview::Failure>,
+        result: Result<crate::preview::Preview, crate::preview::Failure>,
     },
 }
 
@@ -79,9 +80,9 @@ pub(crate) struct State {
 
 #[derive(Default)]
 pub(crate) struct FrameOutput {
-    load_previews: Vec<(String, usize)>,
+    load_previews: Vec<(String, crate::preview::Display)>,
     load_pdf_previews: Vec<(TabId, String, usize)>,
-    load_hwp_previews: Vec<(TabId, String, usize)>,
+    load_hwp_previews: Vec<(TabId, String, crate::preview::Display)>,
     load_presentation_previews: Vec<(TabId, String)>,
     load_spreadsheet_previews: Vec<(TabId, String)>,
     load_web_previews: Vec<String>,
@@ -215,6 +216,10 @@ impl NativeApplication {
                     if self.closing.is_some() || self.services.state.is_shutting_down() {
                         self.preview_state.web_previews.cancelled(&request);
                     } else {
+                        let incoming = result.as_ref().map_or(0, |prepared| {
+                            prepared.html.capacity() + WEB_DOCUMENT_OVERHEAD
+                        });
+                        self.make_preview_room(incoming);
                         let other_bytes = self
                             .preview_state
                             .previews
@@ -249,6 +254,10 @@ impl NativeApplication {
                 if self.closing.is_some() || self.services.state.is_shutting_down() {
                     self.preview_state.hwp_previews.cancelled(&request);
                 } else {
+                    let incoming = result.as_ref().map_or(0, |page| {
+                        self.preview_state.hwp_previews.growth(&request, page)
+                    });
+                    self.make_preview_room(incoming);
                     self.preview_state.hwp_previews.accept(
                         context,
                         request,
@@ -280,6 +289,10 @@ impl NativeApplication {
                 if self.closing.is_some() || self.services.state.is_shutting_down() {
                     self.preview_state.spreadsheet_previews.cancelled(&request);
                 } else {
+                    let incoming = result
+                        .as_ref()
+                        .map_or(0, crate::preview_spreadsheet::Workbook::retained_bytes);
+                    self.make_preview_room(incoming);
                     self.preview_state.spreadsheet_previews.accept(
                         request,
                         result,
@@ -308,6 +321,10 @@ impl NativeApplication {
                 if self.closing.is_some() || self.services.state.is_shutting_down() {
                     self.preview_state.presentation_previews.cancelled(&request);
                 } else {
+                    let incoming = result
+                        .as_ref()
+                        .map_or(0, crate::preview_presentation::Outline::retained_bytes);
+                    self.make_preview_room(incoming);
                     self.preview_state.presentation_previews.accept(
                         request,
                         result,
@@ -334,6 +351,15 @@ impl NativeApplication {
                 if self.closing.is_some() || self.services.state.is_shutting_down() {
                     self.preview_state.pdf_previews.cancelled(&request);
                 } else {
+                    let source = if request.snapshot.is_some() {
+                        0
+                    } else {
+                        taide_model::file::READ_ONLY_FILE_BYTES as usize
+                    };
+                    let incoming = result
+                        .as_ref()
+                        .map_or(0, |page| page.raster.rgba.len() + source);
+                    self.make_preview_room(incoming);
                     self.preview_state.pdf_previews.accept(
                         context,
                         request,
@@ -357,25 +383,32 @@ impl NativeApplication {
                 if self.closing.is_some() || self.services.state.is_shutting_down() {
                     self.preview_state.previews.cancelled(&request);
                 } else {
-                    self.preview_state.previews.accept_with_other_bytes(
-                        context,
-                        request,
-                        result,
-                        self.preview_state
-                            .pdf_previews
-                            .retained_bytes()
-                            .saturating_add(
-                                self.preview_state.presentation_previews.retained_bytes(),
-                            )
-                            .saturating_add(
-                                self.preview_state.spreadsheet_previews.retained_bytes(),
-                            )
-                            .saturating_add(self.preview_state.hwp_previews.retained_bytes())
-                            .saturating_add(self.preview_state.web_previews.retained_bytes()),
-                    );
+                    let incoming = result.as_ref().map_or(0, |preview| {
+                        self.preview_state.previews.growth(&request.path, preview)
+                    });
+                    self.make_preview_room(incoming);
+                    self.preview_state.previews.accept(context, request, result);
                 }
             }
         }
+    }
+
+    fn make_preview_room(&mut self, incoming: usize) {
+        let state = &mut self.preview_state;
+        let rest = state
+            .pdf_previews
+            .retained_bytes()
+            .saturating_add(state.presentation_previews.retained_bytes())
+            .saturating_add(state.spreadsheet_previews.retained_bytes())
+            .saturating_add(state.web_previews.retained_bytes())
+            .saturating_add(incoming);
+        let room = crate::preview::MAX_TEXTURE_BYTES.saturating_sub(rest);
+        state
+            .previews
+            .make_room(room.saturating_sub(state.hwp_previews.retained_bytes()));
+        state
+            .hwp_previews
+            .make_room(room.saturating_sub(state.previews.retained_bytes()));
     }
 
     pub(crate) fn apply_preview_intent(&mut self, intent: Intent, context: &egui::Context) {
@@ -605,6 +638,8 @@ impl NativeApplication {
     }
 
     pub(crate) fn tick_preview_media(&mut self) {
+        self.preview_state.previews.begin_frame();
+        self.preview_state.hwp_previews.begin_frame();
         let appearance = media_appearance(&self.preview_state.pdf_appearance);
         if let Some(bridge) = &self.preview_state.web_bridge
             && bridge.set_media_appearance(appearance)
@@ -760,14 +795,18 @@ impl NativeApplication {
         }
     }
 
+    pub(crate) fn load_image_previews(&mut self, context: &egui::Context) {
+        if let Some(request) = self.preview_state.previews.request_wanted(context)
+            && !self.submit(HostCommand::Preview(Command::ReadPreview(request.clone())))
+        {
+            self.preview_state.previews.cancelled(&request);
+            context.request_repaint();
+        }
+    }
+
     pub(crate) fn load_preview_requests(&mut self, context: &egui::Context, output: FrameOutput) {
-        for (path, max_side) in output.load_previews {
-            if let Some(request) = self.preview_state.previews.begin(&path, max_side)
-                && !self.submit(HostCommand::Preview(Command::ReadPreview(request.clone())))
-            {
-                self.preview_state.previews.cancelled(&request);
-                context.request_repaint();
-            }
+        for (path, display) in output.load_previews {
+            self.preview_state.previews.want(path, display);
         }
         for (tab, path, max_side) in output.load_pdf_previews {
             if let Some(request) = self.preview_state.pdf_previews.begin(&tab, &path, max_side)
@@ -779,8 +818,11 @@ impl NativeApplication {
                 context.request_repaint();
             }
         }
-        for (tab, path, max_side) in output.load_hwp_previews {
-            if let Some(request) = self.preview_state.hwp_previews.begin(&tab, &path, max_side)
+        for (tab, path, display) in output.load_hwp_previews {
+            let previews = &mut self.preview_state.hwp_previews;
+            if let Some(request) = previews
+                .begin(&tab, &path, display)
+                .or_else(|| previews.refresh(context, &tab, &path, display))
                 && !self.submit(HostCommand::Preview(Command::ReadHwpPreview(
                     request.clone(),
                 )))
@@ -849,15 +891,17 @@ impl AppSurfaces<'_> {
             *self.focused = None;
         }
         let max_side = ui.input(|input| input.max_texture_side);
+        let rect = ui.available_rect_before_wrap();
         let image = (kind == PreviewKind::Image && self.previews.error(path).is_none())
             .then(|| self.previews.advance(path, ui.ctx()).cloned())
             .flatten();
         let load = &mut *self.preview_output;
         match kind {
-            PreviewKind::Hwp => {
-                load.load_hwp_previews
-                    .push((tab.id.clone(), path.to_owned(), max_side))
-            }
+            PreviewKind::Hwp => load.load_hwp_previews.push((
+                tab.id.clone(),
+                path.to_owned(),
+                crate::preview::Display::page(rect.width(), ui.ctx()),
+            )),
             PreviewKind::Pdf => {
                 load.load_pdf_previews
                     .push((tab.id.clone(), path.to_owned(), max_side))
@@ -869,8 +913,11 @@ impl AppSurfaces<'_> {
                 .load_spreadsheet_previews
                 .push((tab.id.clone(), path.to_owned())),
             PreviewKind::Image => {
-                if image.is_none() && self.previews.error(path).is_none() {
-                    load.load_previews.push((path.to_owned(), max_side));
+                if self.previews.error(path).is_none() {
+                    load.load_previews.push((
+                        path.to_owned(),
+                        crate::preview::Display::image(rect.size(), ui.ctx()),
+                    ));
                 }
             }
             PreviewKind::Video | PreviewKind::Audio | PreviewKind::Html => {
@@ -879,7 +926,6 @@ impl AppSurfaces<'_> {
                 }
             }
         }
-        let rect = ui.available_rect_before_wrap();
         let mut stage = self.area_stage();
         let hwp = &mut *self.hwp_previews;
         let pdf = &mut *self.pdf_previews;
@@ -995,8 +1041,8 @@ impl AppSurfaces<'_> {
                         }
                         None => {}
                     }
-                    if let Some(texture) = &image {
-                        crate::preview::show_image(ui, texture, file_name(path));
+                    if let Some(picture) = &image {
+                        crate::preview::show_image(ui, picture, file_name(path));
                     }
                 })
                 .response;
@@ -1043,6 +1089,9 @@ struct PreviewPaint {
 #[cfg(all(test, unix))]
 #[path = "../application-open-default-tests.rs"]
 mod open_default_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-preview-images-tests.rs"]
+mod preview_images_tests;
 #[cfg(all(test, unix))]
 #[path = "../application-preview-toolbars-tests.rs"]
 mod preview_toolbar_tests;

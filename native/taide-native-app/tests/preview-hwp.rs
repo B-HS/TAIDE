@@ -1,8 +1,9 @@
+use eframe::egui;
 use rhwp::DocumentCore;
-use taide_native_app::preview_hwp::Document;
+use taide_native_app::{preview::Display, preview_hwp::Document};
 
 const BLANK: &[u8] = include_bytes!("../../vendor/rhwp/saved/blank2010.hwp");
-const MAX_SIDE: usize = 4096;
+const DISPLAY: Display = Display::natural(4096);
 const CHANNELS: usize = 4;
 const BLACK_THRESHOLD: u8 = 96;
 const RETAINED_BYTES: usize = 64 * 1024 * 1024;
@@ -165,7 +166,7 @@ fn hwp_native는_원본_engine의_hwp_hwpx_페이지_svg와_픽셀을_연결한�
     for bytes in [&core_check, &hwpx] {
         let document = Document::load(bytes).unwrap();
         assert!(document.page_count() >= 1);
-        let page = document.render(0, MAX_SIDE).unwrap().unwrap();
+        let page = document.render(0, DISPLAY).unwrap().unwrap().raster;
         assert!(!page.size.contains(&0));
         assert_eq!(page.rgba.len(), page.size[0] * page.size[1] * CHANNELS);
         assert!(
@@ -182,10 +183,72 @@ fn hwp_native는_원본_engine의_hwp_hwpx_페이지_svg와_픽셀을_연결한�
             assert_eq!(page.size, size);
         }
         size = Some(page.size);
-        assert!(document.render(document.page_count(), MAX_SIDE).is_err());
-        assert!(document.render(0, 1).unwrap().is_none());
+        assert!(document.render(document.page_count(), DISPLAY).is_err());
+        let small = document.render(0, Display::natural(1)).unwrap().unwrap();
+        assert_eq!(small.natural, page.size);
+        assert_eq!(small.raster.size, [1, 1]);
     }
     core_check.truncate(1);
     assert!(Document::load(&core_check).is_err());
     assert!(Document::load(b"not a document").is_err());
+}
+
+#[test]
+fn 배율_2로_구운_쪽은_크기만_두_배이고_글자와_선이_같은_자리에_있다() {
+    const INK: u8 = 128;
+    const NEAR: usize = 1;
+    const SCALE: usize = 2;
+    const A4_PAGE: [usize; 2] = [794, 1122];
+    let mut core = DocumentCore::from_bytes(BLANK).unwrap();
+    core.insert_text_native(0, 0, 0, "Synthetic HWP 한글 日本語")
+        .unwrap();
+    let document = Document::load(&core.export_hwp_native().unwrap()).unwrap();
+    let display = |pixels_per_point| Display {
+        pixels_per_point,
+        ..DISPLAY
+    };
+    let single = document.render(0, display(1.0)).unwrap().unwrap();
+    let double = document.render(0, display(2.0)).unwrap().unwrap();
+    assert_eq!(single.raster.size, A4_PAGE);
+    assert_eq!(single.natural, single.raster.size);
+    assert_eq!(double.natural, single.natural);
+    assert_eq!(
+        double.raster.size,
+        single.raster.size.map(|side| side * SCALE)
+    );
+    let ink = |raster: &taide_native_app::preview::Raster| {
+        let mut lines = [Vec::new(), Vec::new()];
+        for (index, pixel) in raster.rgba.as_chunks::<CHANNELS>().0.iter().enumerate() {
+            if pixel[0] < INK && pixel[3] > INK {
+                lines[0].push(index % raster.size[0]);
+                lines[1].push(index / raster.size[0]);
+            }
+        }
+        lines.map(|mut line| {
+            line.sort_unstable();
+            line.dedup();
+            [line[0], line[line.len() - 1]]
+        })
+    };
+    for (single, double) in ink(&single.raster).into_iter().zip(ink(&double.raster)) {
+        for (single, double) in single.into_iter().zip(double) {
+            assert!(
+                (double / SCALE).abs_diff(single) <= NEAR,
+                "{single} {double}"
+            );
+        }
+    }
+    let narrow = document
+        .render(
+            0,
+            Display {
+                room: egui::vec2(400.0, f32::INFINITY),
+                pixels_per_point: 2.0,
+                ..DISPLAY
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(narrow.raster.size[0], 400);
+    assert_eq!(narrow.natural, single.natural);
 }

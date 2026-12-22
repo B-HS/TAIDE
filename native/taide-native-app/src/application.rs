@@ -2320,6 +2320,7 @@ impl NativeApplication {
             ..
         } = frame_pass;
         self.flush_persistence(context);
+        self.load_image_previews(context);
         self.show_preview_web_views(
             context,
             frame,

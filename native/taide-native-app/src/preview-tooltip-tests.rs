@@ -8,6 +8,7 @@ use taide_runtime::AppState;
 
 const SCREEN: egui::Vec2 = egui::vec2(640.0, 480.0);
 const MAX_SIDE: usize = 64;
+const DISPLAY: crate::preview::Display = crate::preview::Display::natural(MAX_SIDE);
 const FOCUSED: f64 = 1.0;
 const SETTLED: f64 = 2.0;
 const CLOSED: f64 = 3.0;
@@ -83,7 +84,7 @@ fn preview_tooltip은_pdf4_hwp2의_actual_button_owner와_disabled_unmount를_�
                     }
                     pdf.change(&tab, selection);
                 } else {
-                    let request = hwp.begin(&tab, path, MAX_SIDE).unwrap();
+                    let request = hwp.begin(&tab, path, DISPLAY).unwrap();
                     hwp.accept(
                         &context,
                         request,
@@ -279,7 +280,7 @@ fn preview_tooltip은_pdf4_hwp2의_actual_button_owner와_disabled_unmount를_�
                     pdf.source_ready(&reload);
                 } else {
                     hwp.invalidate(path);
-                    let reload = hwp.begin(&tab, path, MAX_SIDE).unwrap();
+                    let reload = hwp.begin(&tab, path, DISPLAY).unwrap();
                     hwp.accept(
                         &context,
                         reload,
@@ -355,7 +356,7 @@ fn 미리보기_pdf_hwp_도구_줄_버튼은_원본_items_center_justify_center�
                 0,
             );
         } else {
-            let request = hwp.begin(&tab, path, MAX_SIDE).unwrap();
+            let request = hwp.begin(&tab, path, DISPLAY).unwrap();
             hwp.accept(
                 &context,
                 request,

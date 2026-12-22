@@ -1,20 +1,28 @@
+use image::ImageFormat;
+use image::metadata::Orientation;
 use objc2_core_foundation::{
-    CFBoolean, CFData, CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect, CGSize,
+    CFBoolean, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect,
+    CGSize,
 };
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGDataProvider, CGImage, CGImageAlphaInfo,
     CGImageByteOrderInfo, kCGColorSpaceSRGB,
 };
 use objc2_image_io::{
-    CGImageSource, CGImageSourceStatus, kCGImagePropertyPixelHeight, kCGImagePropertyPixelWidth,
-    kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform,
-    kCGImageSourceShouldAllowFloat, kCGImageSourceShouldCache, kCGImageSourceThumbnailMaxPixelSize,
+    CGImageSource, CGImageSourceStatus, kCGImagePropertyOrientation, kCGImagePropertyPixelHeight,
+    kCGImagePropertyPixelWidth, kCGImageSourceCreateThumbnailFromImageAlways,
+    kCGImageSourceCreateThumbnailWithTransform, kCGImageSourceShouldAllowFloat,
+    kCGImageSourceShouldCache, kCGImageSourceThumbnailMaxPixelSize,
 };
 use taide_model::error::AppResult;
 
-use crate::preview::{Raster, invalid, rgba_bytes};
+use crate::preview::{
+    CHANNELS, Display, MAX_DECODE_BYTES, Preview, Raster, invalid, long_side, rgba_bytes, turned,
+};
 
-const CHANNELS: usize = 4;
+const MAX_STREAMED_BYTES: usize = 1024 * 1024 * 1024;
+const PNG_INTERLACE_OFFSET: usize = 28;
+const PNG_NOT_INTERLACED: u8 = 0;
 const ALPHA_CHANNEL: usize = 3;
 const BITS_PER_COMPONENT: usize = 8;
 const MAX_COMPONENT: u16 = u8::MAX as u16;
@@ -100,36 +108,62 @@ pub(crate) fn render(
     })
 }
 
-pub(crate) fn decode(bytes: &[u8], max_side: usize) -> AppResult<Raster> {
+struct Source {
+    image: CFRetained<CGImageSource>,
+    index: usize,
+    count: usize,
+    size: [usize; 2],
+    orientation: Orientation,
+}
+
+impl Source {
+    fn is_streamed(&self, bytes: &[u8]) -> bool {
+        let is_row_ordered = match image::guess_format(bytes) {
+            Ok(ImageFormat::Jpeg) => true,
+            Ok(ImageFormat::Png) => bytes.get(PNG_INTERLACE_OFFSET) == Some(&PNG_NOT_INTERLACED),
+            _ => false,
+        };
+        self.count == 1 && is_row_ordered
+    }
+}
+
+fn open(bytes: &[u8]) -> AppResult<Source> {
     let data = CFData::from_bytes(bytes);
     let disabled = CFBoolean::new(false);
     let source_options = CFDictionary::<CFString, CFType>::from_slices(
         &[unsafe { kCGImageSourceShouldCache }],
         &[disabled.as_ref()],
     );
-    let source = unsafe { CGImageSource::with_data(&data, Some(source_options.as_opaque())) }
+    let image = unsafe { CGImageSource::with_data(&data, Some(source_options.as_opaque())) }
         .ok_or_else(|| invalid("ImageIO could not read this image format"))?;
-    if unsafe { source.status() } != CGImageSourceStatus::StatusComplete {
+    if unsafe { image.status() } != CGImageSourceStatus::StatusComplete {
         return Err(invalid("ImageIO rejected an incomplete image"));
     }
-    if unsafe { source.count() } != 1 {
-        return Err(invalid(
-            "ImageIO animated or multi-image preview is not connected yet",
-        ));
-    }
-    let index = unsafe { source.primary_image_index() };
-    let properties = unsafe { source.properties_at_index(index, Some(source_options.as_opaque())) }
+    let index = unsafe { image.primary_image_index() };
+    let properties = unsafe { image.properties_at_index(index, Some(source_options.as_opaque())) }
         .ok_or_else(|| invalid("ImageIO could not read image dimensions"))?;
-    let size = [
-        dimension(&properties, unsafe { kCGImagePropertyPixelWidth })?,
-        dimension(&properties, unsafe { kCGImagePropertyPixelHeight })?,
-    ];
-    rgba_bytes(size, max_side)?;
+    Ok(Source {
+        index,
+        count: unsafe { image.count() },
+        size: [
+            dimension(&properties, unsafe { kCGImagePropertyPixelWidth })?,
+            dimension(&properties, unsafe { kCGImagePropertyPixelHeight })?,
+        ],
+        orientation: dimension(&properties, unsafe { kCGImagePropertyOrientation })
+            .ok()
+            .and_then(|value| u8::try_from(value).ok())
+            .and_then(Orientation::from_exif)
+            .unwrap_or(Orientation::NoTransforms),
+        image,
+    })
+}
+
+fn read(source: &Source, side: usize, max_side: usize) -> AppResult<Raster> {
     let max_size = CFNumber::new_isize(
-        isize::try_from(size[0].max(size[1]))
-            .map_err(|_| invalid("ImageIO image dimension overflow"))?,
+        isize::try_from(side).map_err(|_| invalid("ImageIO image dimension overflow"))?,
     );
     let enabled = CFBoolean::new(true);
+    let disabled = CFBoolean::new(false);
     let options = CFDictionary::<CFString, CFType>::from_slices(
         &[
             unsafe { kCGImageSourceCreateThumbnailFromImageAlways },
@@ -146,7 +180,41 @@ pub(crate) fn decode(bytes: &[u8], max_side: usize) -> AppResult<Raster> {
             disabled.as_ref(),
         ],
     );
-    let image = unsafe { source.thumbnail_at_index(index, Some(options.as_opaque())) }
-        .ok_or_else(|| invalid("ImageIO could not decode the image"))?;
+    let image = unsafe {
+        source
+            .image
+            .thumbnail_at_index(source.index, Some(options.as_opaque()))
+    }
+    .ok_or_else(|| invalid("ImageIO could not decode the image"))?;
     rasterize(&image, max_side)
+}
+
+pub(crate) fn decode(bytes: &[u8], max_side: usize) -> AppResult<Raster> {
+    let source = open(bytes)?;
+    if source.count != 1 {
+        return Err(invalid(
+            "ImageIO animated or multi-image preview is not connected yet",
+        ));
+    }
+    rgba_bytes(source.size, max_side)?;
+    read(&source, long_side(source.size), max_side)
+}
+
+pub(crate) fn prepare(bytes: &[u8], display: Display) -> AppResult<Preview> {
+    let source = open(bytes)?;
+    let decoded = source.size[0]
+        .checked_mul(source.size[1])
+        .and_then(|pixels| pixels.checked_mul(CHANNELS));
+    let budget = if source.is_streamed(bytes) {
+        MAX_STREAMED_BYTES
+    } else {
+        MAX_DECODE_BYTES
+    };
+    if decoded.is_none_or(|decoded| decoded > budget) {
+        return Err(invalid("preview decoding exceeds the memory budget"));
+    }
+    let natural = turned(source.size, source.orientation);
+    let texels = display.texels(natural, false);
+    let raster = read(&source, long_side(texels), display.max_side)?;
+    Ok(Preview::still(natural, false, raster))
 }

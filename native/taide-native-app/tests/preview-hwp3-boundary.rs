@@ -57,7 +57,8 @@ const TABLE_PADDING_OFFSET: usize = 26;
 const BORDER_MARGIN_OFFSET: usize = 112;
 const BORDER_TYPE_OFFSET: usize = 120;
 const MAX_BORDER_MARGIN: u16 = i16::MAX as u16 / 4;
-const MAX_SIDE: usize = 4096;
+const DISPLAY: taide_native_app::preview::Display =
+    taide_native_app::preview::Display::natural(4096);
 const CHANNELS: usize = 4;
 const INK_THRESHOLD: u8 = 96;
 const OLE_SIGNATURE: u32 = 0xf8995568;
@@ -239,7 +240,7 @@ fn hwp_initializer는_bounded_core의_worker_stack과_hml_metadata를_보존한�
         .spawn(move || {
             let loaded = taide_native_app::preview_hwp::Document::load(&bytes).unwrap();
             assert!(loaded.page_count() > 0);
-            assert!(loaded.render(0, MAX_SIDE).unwrap().is_some());
+            assert!(loaded.render(0, DISPLAY).unwrap().is_some());
         })
         .unwrap()
         .join();
@@ -379,20 +380,20 @@ fn hwp3_host는_승인된_worker와_snapshot_재승인_종료를_연결한다() 
     runtime.block_on(async {
         let context = eframe::egui::Context::default();
         let mut cache = Cache::default();
-        let request = cache.begin(&TabId::new(), &path, MAX_SIDE).unwrap();
+        let request = cache.begin(&TabId::new(), &path, DISPLAY).unwrap();
         let page = hwp3_host_reply(&mut host, &ready, request.clone())
             .await
             .unwrap();
         assert!(page.total_pages >= 1);
-        let expected = page.raster.as_ref().unwrap().rgba.clone();
+        let expected = page.preview.as_ref().unwrap().raster.rgba.clone();
         cache.accept(&context, request, Ok(page), 0);
-        let request = cache.begin(&TabId::new(), &path, MAX_SIDE).unwrap();
+        let request = cache.begin(&TabId::new(), &path, DISPLAY).unwrap();
         assert!(request.snapshot.is_some());
         std::fs::write(&path, b"replaced synthetic source").unwrap();
         let page = hwp3_host_reply(&mut host, &ready, request.clone())
             .await
             .unwrap();
-        assert_eq!(page.raster.unwrap().rgba, expected);
+        assert_eq!(page.preview.unwrap().raster.rgba, expected);
         state.projects.write().remove(&project);
         let Err(Failure::Read(error)) = hwp3_host_reply(&mut host, &ready, request).await else {
             panic!("closed project must reject the cached source")
@@ -441,7 +442,7 @@ fn hwp3_native는_plain_deflate의_원본_page와_실제_rgba를_보존한다() 
         let original = DocumentCore::from_bytes(&bytes).unwrap();
         let loaded = taide_native_app::preview_hwp::Document::load(&bytes).unwrap();
         assert_eq!(loaded.page_count(), original.page_count() as usize);
-        let raster = loaded.render(0, MAX_SIDE).unwrap().unwrap();
+        let raster = loaded.render(0, DISPLAY).unwrap().unwrap().raster;
         assert_eq!(
             raster.rgba.len(),
             raster.size[0] * raster.size[1] * CHANNELS
@@ -525,7 +526,7 @@ fn hwp3_native는_정확한_ole를_검사하고_재포장_예산을_할당전에
     assert!(
         taide_native_app::preview_hwp::Document::load(&bytes)
             .unwrap()
-            .render(0, MAX_SIDE)
+            .render(0, DISPLAY)
             .unwrap()
             .is_some()
     );

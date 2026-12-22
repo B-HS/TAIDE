@@ -13,7 +13,7 @@ use taide_model::{
 use taide_native_app::{
     bootstrap::services,
     host::{HostBridge, HostCommand, HostReply},
-    preview::{MAX_TEXTURE_BYTES, Raster},
+    preview::{Display, MAX_TEXTURE_BYTES, Raster},
     preview_hwp::{Cache, Failure, Page, Request},
     preview_hwp_surface::{self, Appearance, control_id},
 };
@@ -22,7 +22,7 @@ use tokio::sync::Notify;
 
 const BLANK: &[u8] = include_bytes!("../../vendor/rhwp/saved/blank2010.hwp");
 const TIMEOUT: Duration = Duration::from_secs(20);
-const MAX_SIDE: usize = 4096;
+const DISPLAY: Display = Display::natural(4096);
 const WIDTH: f32 = 300.0;
 const HEIGHT: f32 = 220.0;
 const CHANNELS: usize = 4;
@@ -127,16 +127,16 @@ fn hwp의_실제_host_승인_snapshot_page_교체와_stale_close를_검사한다
     let tab = TabId::new();
     let second = TabId::new();
     runtime.block_on(async {
-        let request = cache.begin(&tab, &path, MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, &path, DISPLAY).unwrap();
         assert_eq!(request.page, 0);
-        assert!(cache.begin(&second, &path, MAX_SIDE).is_none());
+        assert!(cache.begin(&second, &path, DISPLAY).is_none());
         let page = reply(&mut host, &ready, request.clone()).await.unwrap();
         assert_eq!(page.total_pages, 2);
-        let pixels = page.raster.as_ref().unwrap().rgba.len();
+        let pixels = page.preview.as_ref().unwrap().raster.rgba.len();
         cache.accept(&context, request, Ok(page), 0);
         let source_cost = cache.retained_bytes() - pixels;
         assert!(source_cost > bytes.len());
-        let shared = cache.begin(&second, &path, MAX_SIDE).unwrap();
+        let shared = cache.begin(&second, &path, DISPLAY).unwrap();
         let snapshot = shared.snapshot.clone();
         assert!(snapshot.is_some());
         let page = reply(&mut host, &ready, shared.clone()).await.unwrap();
@@ -145,7 +145,7 @@ fn hwp의_실제_host_승인_snapshot_page_교체와_stale_close를_검사한다
         assert_eq!(cache.selection(&second), Some(0));
         assert!(cache.change(&tab, 1));
         let old_texture = cache.texture(&tab).unwrap().id();
-        let request = cache.begin(&tab, &path, MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, &path, DISPLAY).unwrap();
         assert_eq!(request.snapshot, snapshot);
         std::fs::write(&path, BLANK).unwrap();
         let page = reply(&mut host, &ready, request.clone()).await.unwrap();
@@ -167,7 +167,7 @@ fn hwp의_실제_host_승인_snapshot_page_교체와_stale_close를_검사한다
             Err(Failure::Read(AppError::Forbidden(_)))
         ));
         assert!(cache.change(&tab, 0));
-        let stale = cache.begin(&tab, &path, MAX_SIDE).unwrap();
+        let stale = cache.begin(&tab, &path, DISPLAY).unwrap();
         let page = reply(&mut host, &ready, stale.clone()).await.unwrap();
         let shown = cache.texture(&tab).unwrap().id();
         let texture_bytes = |cache: &Cache, tab: &TabId| {
@@ -186,7 +186,7 @@ fn hwp의_실제_host_승인_snapshot_page_교체와_stale_close를_검사한다
         assert_eq!(cache.texture(&tab).unwrap().id(), shown);
         cache.accept(&context, stale, Ok(page), 0);
         assert_eq!(cache.texture(&tab).unwrap().id(), shown);
-        let fresh = cache.begin(&tab, &path, MAX_SIDE).unwrap();
+        let fresh = cache.begin(&tab, &path, DISPLAY).unwrap();
         assert!(fresh.snapshot.is_none());
         assert_eq!(fresh.page, 0);
         let page = reply(&mut host, &ready, fresh.clone()).await.unwrap();
@@ -208,7 +208,7 @@ fn hwp의_실제_host_승인_snapshot_page_교체와_stale_close를_검사한다
                 path,
                 token: 1,
                 page: 0,
-                max_side: MAX_SIDE,
+                display: DISPLAY,
                 snapshot: None,
             };
             match (reply(&mut host, &ready, request).await, is_read) {
@@ -221,7 +221,7 @@ fn hwp의_실제_host_승인_snapshot_page_교체와_stale_close를_검사한다
                 result => panic!("wrong failure stage: {result:?}"),
             }
         }
-        let pending = cache.begin(&second, &path, MAX_SIDE).unwrap();
+        let pending = cache.begin(&second, &path, DISPLAY).unwrap();
         state.projects.write().remove(&project);
         let Err(Failure::Read(error)) = reply(&mut host, &ready, pending.clone()).await else {
             panic!("closed project must reject the cached HWP snapshot");
@@ -334,11 +334,14 @@ fn activate(
 fn page(total: usize) -> Page {
     Page::new(
         total,
-        Some(Raster {
-            size: [2, 1],
-            rgba: vec![255; 2 * CHANNELS],
-            animation: None,
-        }),
+        Some(
+            Raster {
+                size: [2, 1],
+                rgba: vec![255; 2 * CHANNELS],
+                animation: None,
+            }
+            .into(),
+        ),
     )
 }
 
@@ -421,7 +424,7 @@ fn hwp_surface는_소스_전_빈화면_로딩_스피너와_loadfailed_외부열�
             "{id} {texts:?}"
         );
 
-        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
         cache.source_ready(&request);
         let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
         assert!(spinner, "{id}");
@@ -437,7 +440,7 @@ fn hwp_surface는_소스_전_빈화면_로딩_스피너와_loadfailed_외부열�
         );
 
         cache.invalidate_all();
-        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
         cache.accept(&context, request, Ok(Page::new(0, None)), 0);
         let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
         assert!(!spinner);
@@ -445,7 +448,7 @@ fn hwp_surface는_소스_전_빈화면_로딩_스피너와_loadfailed_외부열�
         assert!(!texts.contains(&external) && !texts.contains(&loading));
 
         cache.invalidate_all();
-        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
         cache.accept(
             &context,
             request,
@@ -488,16 +491,16 @@ fn hwp_surface는_외부수정_재읽기중_이전쪽을_두고_새문서로_바
         "preview.hwp.pageIndicator",
         &[("current", "1"), ("total", "2")],
     );
-    let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
     cache.source_ready(&request);
     cache.accept(&context, request, Ok(page(3)), 0);
     assert!(cache.change(&tab, 1));
-    let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
     cache.accept(&context, request, Ok(page(3)), 0);
     let shown = cache.texture(&tab).unwrap().id();
 
     cache.invalidate("synthetic.hwp");
-    let reload = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    let reload = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
     assert_eq!(reload.page, 0);
     assert!(reload.snapshot.is_none());
     for has_progress in [false, true] {
@@ -519,7 +522,7 @@ fn hwp_surface는_외부수정_재읽기중_이전쪽을_두고_새문서로_바
     assert_eq!(cache.selection(&tab), Some(0));
 
     cache.invalidate("synthetic.hwp");
-    let reload = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    let reload = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
     cache.source_ready(&reload);
     let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
     assert!(!spinner && texts.contains(&new_page), "{texts:?}");
@@ -535,7 +538,7 @@ fn hwp_surface는_외부수정_재읽기중_이전쪽을_두고_새문서로_바
     assert!(!spinner && texts.contains(&failed) && texts.contains(&external));
 
     cache.invalidate("synthetic.hwp");
-    let reload = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    let reload = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
     cache.accept(
         &context,
         reload,
@@ -550,7 +553,7 @@ fn hwp_surface는_외부수정_재읽기중_이전쪽을_두고_새문서로_바
     assert!(cache.texture(&tab).is_none());
 
     cache.invalidate("synthetic.hwp");
-    let reload = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+    let reload = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
     let (texts, spinner) = status_frame(&context, &mut cache, &tab, &locale);
     assert!(!spinner && texts.contains(&unsupported), "{texts:?}");
     cache.source_ready(&reload);
@@ -570,7 +573,7 @@ fn hwp_surface의_locale_키보드_빈_page와_cache_상한을_검사한다() {
     for id in ["en", "ko", "ja"] {
         let locale = locale(id);
         surface(&context, &mut cache, &tab, &locale, Vec::new());
-        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
         cache.source_ready(&request);
         surface(&context, &mut cache, &tab, &locale, Vec::new());
         cache.accept(&context, request, Ok(page(2)), 0);
@@ -587,16 +590,16 @@ fn hwp_surface의_locale_키보드_빈_page와_cache_상한을_검사한다() {
         assert_eq!(cache.selection(&tab), Some(1));
         activate(&context, &mut cache, &tab, &locale, "preview.hwp.nextPage");
         assert_eq!(cache.selection(&tab), Some(1));
-        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
         cache.accept(&context, request, Ok(Page::new(2, None)), 0);
         assert!(cache.texture(&tab).is_none());
-        assert!(cache.begin(&tab, "synthetic.hwp", MAX_SIDE).is_none());
+        assert!(cache.begin(&tab, "synthetic.hwp", DISPLAY).is_none());
         surface(&context, &mut cache, &tab, &locale, Vec::new());
         cache.invalidate_all();
-        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
         cache.accept(&context, request, Ok(Page::new(0, None)), 0);
         assert!(!surface(&context, &mut cache, &tab, &locale, Vec::new()));
-        assert!(cache.begin(&tab, "synthetic.hwp", MAX_SIDE).is_none());
+        assert!(cache.begin(&tab, "synthetic.hwp", DISPLAY).is_none());
         assert!(!activate(
             &context,
             &mut cache,
@@ -605,7 +608,7 @@ fn hwp_surface의_locale_키보드_빈_page와_cache_상한을_검사한다() {
             "preview.openExternally"
         ));
         cache.invalidate_all();
-        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
         cache.accept(
             &context,
             request,
@@ -624,7 +627,7 @@ fn hwp_surface의_locale_키보드_빈_page와_cache_상한을_검사한다() {
         cache.invalidate_all();
     }
     for other_bytes in [MAX_TEXTURE_BYTES - 2 * CHANNELS, MAX_TEXTURE_BYTES] {
-        let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
         cache.accept(&context, request, Ok(page(1)), other_bytes);
         assert_eq!(
             cache.error(&tab).is_some(),
@@ -632,7 +635,7 @@ fn hwp_surface의_locale_키보드_빈_page와_cache_상한을_검사한다() {
         );
         cache.invalidate_all();
     }
-    let request = cache.begin(&tab, "synthetic.hwp", MAX_SIDE).unwrap();
-    cache.accept(&context, request, Ok(Page::new(0, page(1).raster)), 0);
+    let request = cache.begin(&tab, "synthetic.hwp", DISPLAY).unwrap();
+    cache.accept(&context, request, Ok(Page::new(0, page(1).preview)), 0);
     assert!(cache.error(&tab).is_some());
 }

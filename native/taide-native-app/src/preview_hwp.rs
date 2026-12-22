@@ -15,7 +15,7 @@ use taide_model::{
 use taide_native_retained::{Limits, RetainedBytes, measure};
 use taide_runtime::AppServices;
 
-use crate::preview::{Raster, invalid};
+use crate::preview::{Display, Preview, invalid};
 
 pub use crate::preview::Failure;
 pub use crate::preview_hwp_cache::Cache;
@@ -62,7 +62,8 @@ impl Document {
             .map_err(|error| invalid(error.to_string()))
     }
 
-    pub fn render(&self, page: usize, max_side: usize) -> AppResult<Option<Raster>> {
+    /// Draws a page at the pixels `display` covers. Its natural size stays the page size in points.
+    pub fn render(&self, page: usize, display: Display) -> AppResult<Option<Preview>> {
         if page >= self.pages {
             return Err(invalid("HWP page selection is outside the document"));
         }
@@ -72,7 +73,7 @@ impl Document {
         if svg.len() > MAX_SVG_BYTES {
             return Ok(None);
         }
-        Ok(crate::preview_svg::decode(svg.as_bytes(), max_side).ok())
+        Ok(crate::preview_svg::prepare(svg.as_bytes(), display).ok())
     }
 }
 
@@ -133,7 +134,7 @@ impl Source {
         self.retained.store(self.base, Ordering::Release);
     }
 
-    fn render(&self, page: usize, max_side: usize) -> AppResult<(usize, Option<Raster>)> {
+    fn render(&self, page: usize, display: Display) -> AppResult<(usize, Option<Preview>)> {
         let mut guard = match self.document.lock() {
             Ok(guard) => guard,
             Err(error) => {
@@ -149,7 +150,7 @@ impl Source {
         let result = if total_pages == 0 && page == 0 {
             Ok(None)
         } else {
-            document.render(page, max_side)
+            document.render(page, display)
         };
         match Self::cost(self.base, document) {
             Ok(cost) => self.retained.store(cost, Ordering::Release),
@@ -159,7 +160,7 @@ impl Source {
                 return Err(error);
             }
         }
-        result.map(|raster| (total_pages, raster))
+        result.map(|preview| (total_pages, preview))
     }
 }
 
@@ -197,28 +198,28 @@ impl Snapshot {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Request {
     pub tab: TabId,
     pub path: String,
     pub token: u64,
     pub page: usize,
-    pub max_side: usize,
+    pub display: Display,
     pub snapshot: Option<Snapshot>,
 }
 
 #[derive(Debug)]
 pub struct Page {
     pub total_pages: usize,
-    pub raster: Option<Raster>,
+    pub preview: Option<Preview>,
     pub(crate) snapshot: Option<Snapshot>,
 }
 
 impl Page {
-    pub fn new(total_pages: usize, raster: Option<Raster>) -> Self {
+    pub fn new(total_pages: usize, preview: Option<Preview>) -> Self {
         Self {
             total_pages,
-            raster,
+            preview,
             snapshot: None,
         }
     }
@@ -248,10 +249,10 @@ pub async fn read(
                 }
             };
             let result = snapshot.and_then(|snapshot| {
-                let (total_pages, raster) = snapshot.0.render(request.page, request.max_side)?;
+                let (total_pages, preview) = snapshot.0.render(request.page, request.display)?;
                 Ok(Page {
                     total_pages,
-                    raster,
+                    preview,
                     snapshot: Some(snapshot),
                 })
             });
@@ -273,7 +274,7 @@ mod tests {
     use super::*;
 
     const BLANK: &[u8] = include_bytes!("../../vendor/rhwp/saved/blank2010.hwp");
-    const MAX_SIDE: usize = 4096;
+    const DISPLAY: Display = Display::natural(4096);
 
     #[test]
     fn hwp_persistent_core는_실제_비용_재사용_budget_폐기와_마지막_owner를_검사한다() {
@@ -283,13 +284,13 @@ mod tests {
             measure(&source, retained_limits()).unwrap().bytes
         );
         let before = source.retained.load(Ordering::Acquire);
-        let (pages, raster) = source.render(0, MAX_SIDE).unwrap();
+        let (pages, preview) = source.render(0, DISPLAY).unwrap();
         assert_eq!(pages, 1);
-        assert!(raster.is_some());
+        assert!(preview.is_some());
         let after = source.retained.load(Ordering::Acquire);
         assert!(after >= before);
         assert_eq!(after, measure(&source, retained_limits()).unwrap().bytes);
-        source.render(0, MAX_SIDE).unwrap();
+        source.render(0, DISPLAY).unwrap();
         assert_eq!(source.retained.load(Ordering::Acquire), after);
         let snapshot = Snapshot(source.clone());
         let weak = Arc::downgrade(&source);
@@ -298,18 +299,18 @@ mod tests {
         let mut cache = Cache::default();
         let first = TabId::new();
         let second = TabId::new();
-        let request = cache.begin(&first, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&first, "synthetic.hwp", DISPLAY).unwrap();
         cache.accept(
             &context,
             request,
             Ok(Page {
                 total_pages: pages,
-                raster,
+                preview,
                 snapshot: Some(snapshot.clone()),
             }),
             0,
         );
-        let request = cache.begin(&second, "synthetic.hwp", MAX_SIDE).unwrap();
+        let request = cache.begin(&second, "synthetic.hwp", DISPLAY).unwrap();
         assert_eq!(request.snapshot, Some(snapshot.clone()));
         let source_cost = snapshot.retained_bytes();
         cache.accept(
@@ -317,7 +318,7 @@ mod tests {
             request,
             Ok(Page {
                 total_pages: pages,
-                raster: None,
+                preview: None,
                 snapshot: Some(snapshot.clone()),
             }),
             0,
@@ -349,39 +350,39 @@ mod tests {
                 data: BinDataBytes::Loaded(Vec::with_capacity(MAX_RETAINED_BYTES)),
                 extension: "dat".to_owned(),
             });
-        assert!(source.render(0, MAX_SIDE).is_err());
+        assert!(source.render(0, DISPLAY).is_err());
         assert!(source.document.lock().unwrap().is_none());
         assert_eq!(
             source.retained.load(Ordering::Acquire),
             measure(&source, retained_limits()).unwrap().bytes
         );
-        assert!(source.render(0, MAX_SIDE).is_err());
+        assert!(source.render(0, DISPLAY).is_err());
 
         let source = Source::load(PathBuf::from("synthetic-global-budget.hwp"), BLANK).unwrap();
         let snapshot = Snapshot(source.clone());
         let mut cache = Cache::default();
         let request = cache
-            .begin(&first, "synthetic-global-budget.hwp", MAX_SIDE)
+            .begin(&first, "synthetic-global-budget.hwp", DISPLAY)
             .unwrap();
         cache.accept(
             &context,
             request,
             Ok(Page {
                 total_pages: 1,
-                raster: None,
+                preview: None,
                 snapshot: Some(snapshot.clone()),
             }),
             0,
         );
         let request = cache
-            .begin(&second, "synthetic-global-budget.hwp", MAX_SIDE)
+            .begin(&second, "synthetic-global-budget.hwp", DISPLAY)
             .unwrap();
         cache.accept(
             &context,
             request,
             Ok(Page {
                 total_pages: 1,
-                raster: None,
+                preview: None,
                 snapshot: Some(snapshot),
             }),
             crate::preview::MAX_TEXTURE_BYTES,
@@ -393,5 +394,114 @@ mod tests {
         let mut path = PathBuf::from("synthetic-overhead.hwp");
         path.reserve(MAX_RETAINED_BYTES);
         assert!(Source::load(path, BLANK).is_err());
+    }
+
+    #[test]
+    fn 다시_굽기가_실패해도_보이던_쪽과_문서를_두고_같은_크기로는_다시_요청하지_않는다() {
+        const PATH: &str = "synthetic.hwp";
+        const PAGES: usize = 3;
+        const SETTLED: f64 = 1.0;
+        let context = Context::default();
+        let mut cache = Cache::default();
+        let tab = TabId::new();
+        let source = Source::load(PathBuf::from(PATH), BLANK).unwrap();
+        let snapshot = Snapshot(source.clone());
+        let drawn = |display| Page {
+            total_pages: PAGES,
+            preview: source.render(0, display).unwrap().1,
+            snapshot: Some(snapshot.clone()),
+        };
+        let mut time = 0.0;
+        let mut due = |cache: &mut Cache, display| {
+            [0.0, SETTLED].into_iter().find_map(|wait| {
+                time += wait;
+                let input = eframe::egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                };
+                let mut request = None;
+                let mut output = context.run_ui(input, |_| {
+                    request = cache.refresh(&context, &tab, PATH, display);
+                });
+                output.textures_delta.clear();
+                request
+            })
+        };
+        let request = cache.begin(&tab, PATH, DISPLAY).unwrap();
+        cache.accept(&context, request, Ok(drawn(DISPLAY)), 0);
+        let shown = cache.texture(&tab).unwrap().id();
+        let retained = cache.retained_bytes();
+        let decode_failure = || Failure::Decode(invalid("synthetic refresh failure"));
+        let read_failure = || Failure::Read(AppError::Forbidden("synthetic".into()));
+        let mut density = DISPLAY.pixels_per_point;
+        for failure in ["full", "undrawn", "decode", "read"] {
+            density += 1.0;
+            let display = Display {
+                pixels_per_point: density,
+                ..DISPLAY
+            };
+            let request = due(&mut cache, display).unwrap();
+            assert_eq!(request.snapshot.as_ref(), Some(&snapshot));
+            let (result, other_bytes) = match failure {
+                "full" => (Ok(drawn(display)), crate::preview::MAX_TEXTURE_BYTES),
+                "undrawn" => (
+                    Ok(Page {
+                        preview: None,
+                        ..drawn(display)
+                    }),
+                    0,
+                ),
+                "decode" => (Err(decode_failure()), 0),
+                _ => (Err(read_failure()), 0),
+            };
+            cache.accept(&context, request, result, other_bytes);
+            assert!(cache.error(&tab).is_none(), "{failure}");
+            assert_eq!(
+                cache.texture(&tab).map(|texture| texture.id()),
+                Some(shown),
+                "{failure}"
+            );
+            assert_eq!(cache.retained_bytes(), retained, "{failure}");
+            assert!(due(&mut cache, display).is_none(), "{failure}");
+        }
+        assert!(cache.change(&tab, 1));
+        let request = cache.begin(&tab, PATH, DISPLAY).unwrap();
+        assert_eq!(request.snapshot, Some(snapshot.clone()));
+        assert!(source.render(0, DISPLAY).is_ok());
+        cache.accept(&context, request, Err(decode_failure()), 0);
+        assert!(cache.error(&tab).is_some());
+    }
+
+    #[test]
+    fn 가려진_탭의_쪽부터_비우고_다시_보이면_보던_쪽을_다시_요청한다() {
+        const PATHS: [&str; 2] = ["hidden.hwp", "shown.hwp"];
+        const PAGES: usize = 3;
+        let context = Context::default();
+        let mut cache = Cache::default();
+        let tabs = [TabId::new(), TabId::new()];
+        let source = Source::load(PathBuf::from("synthetic.hwp"), BLANK).unwrap();
+        for (tab, path) in tabs.iter().zip(PATHS) {
+            for page in [0, 1] {
+                cache.change(tab, page);
+                let request = cache.begin(tab, path, DISPLAY).unwrap();
+                assert_eq!(request.page, page);
+                let (_, preview) = source.render(0, DISPLAY).unwrap();
+                cache.accept(&context, request, Ok(Page::new(PAGES, preview)), 0);
+            }
+        }
+        let drawn = cache.retained_bytes() / tabs.len();
+        for _ in 0..3 {
+            cache.begin_frame();
+            cache.ensure(&tabs[1], PATHS[1]);
+        }
+        cache.make_room(drawn * 2);
+        assert!(tabs.iter().all(|tab| cache.texture(tab).is_some()));
+        cache.make_room(0);
+        assert!(cache.texture(&tabs[0]).is_none());
+        assert!(cache.texture(&tabs[1]).is_some());
+        assert!(tabs.iter().all(|tab| cache.error(tab).is_none()));
+        let request = cache.begin(&tabs[0], PATHS[0], DISPLAY).unwrap();
+        assert_eq!(request.page, 1);
+        assert_eq!(cache.total_pages(&tabs[0]), Some(PAGES));
     }
 }
