@@ -37,11 +37,11 @@ impl Preference {
     }
 
     pub(crate) fn current(&self) -> Option<bool> {
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", not(test)))]
         {
             Some(NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion())
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(any(not(target_os = "macos"), test))]
         {
             None
         }
