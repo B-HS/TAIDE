@@ -1685,7 +1685,7 @@ fn launch_sync(
             secret_store: Some(taide_infra::secret::SecretStoreState::with_store(
                 secrets.clone(),
             )),
-            platform: None,
+            ..Default::default()
         },
     )
     .unwrap();

@@ -731,7 +731,7 @@ fn 실제_app_ai_커밋_메시지는_설정의_anthropic과_gemini를_runtime_�
                 secret_store: Some(taide_infra::secret::SecretStoreState::with_store(
                     keychain.clone(),
                 )),
-                platform: None,
+                ..Default::default()
             },
         )
         .unwrap(),

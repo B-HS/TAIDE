@@ -501,15 +501,7 @@ pub async fn flush_layouts(services: &AppServices) -> AppResult<()> {
         .run_blocking_result("native-close-layout-flush", move || {
             let _operation = operation;
             let _guard = guard;
-            let dirty: Vec<_> = state.dirty_layouts.read().iter().cloned().collect();
-            for project in dirty {
-                let layout = state.layouts.read().get(&project).cloned().ok_or_else(|| {
-                    AppError::Internal("native dirty layout snapshot is missing".into())
-                })?;
-                taide_layout::service::save_layout(&state.paths, &project, &layout)?;
-                state.dirty_layouts.write().remove(&project);
-            }
-            Ok(())
+            layout_actions::save_dirty_layouts(&state)
         })
         .await
 }

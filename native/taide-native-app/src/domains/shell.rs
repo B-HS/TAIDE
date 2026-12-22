@@ -1853,6 +1853,12 @@ mod ide_sync_tests;
 #[path = "../application-ipc-sync-tests.rs"]
 mod ipc_sync_tests;
 #[cfg(all(test, unix))]
+#[path = "../application-layout-autosave-tests.rs"]
+mod layout_autosave_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-lifecycle-parity-tests.rs"]
+mod lifecycle_parity_tests;
+#[cfg(all(test, unix))]
 #[path = "../application-notifications-tests.rs"]
 pub(in crate::application) mod notifications_tests;
 #[cfg(all(test, unix))]
