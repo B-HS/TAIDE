@@ -258,7 +258,7 @@
                 - 전수 점검: 설정 IPC 를 쓰는 검사 파일 7개의 조합 21개 가운데 고치기 전 6개 실패 → 모두 통과, 섞은 순서 seed 1~5 는 고치기 전 다섯 번 모두 실패(3~237건) → 모두 2980 통과
                 - 병합 뒤 메인 검사(10:10): `typecheck`·`lint`(오류 0, 경고 11)·`format:check` 0, `bun run test` 2980 통과·실패 0, 재현 명령 14 통과. Rust 변경이 없어 native 게이트는 돌리지 않음
                 - 메인 결정은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 17절(`--isolate` 는 넣지 않음). 버그 문서 `docs/bug/2026-12-22-frontend-test-cross-file-mock-leak.md`, QA `2026-12-22-native-lane-fix-frontend-1-test-isolation.md`
-                - [x] CI `frontend` 통과(2026-12-22 10:10 push `7d99643a`, run 50942152494, ubuntu·bun 1.3.14). 2026-12-21 부터 push 마다 실패하던 job 이 처음 success. 같은 실행의 `rust`·`native` 는 기록 시점에 실행 중
+                - [x] CI `frontend` 통과(2026-12-22 10:10 push `7d99643a`, run 50942152494, ubuntu·bun 1.3.14). 2026-12-21 부터 push 마다 실패하던 job 이 처음 success. 같은 실행의 `rust` 와 `native` 네 묶음도 success 로, 실행 전체가 통과함(10:28 확인. `native` 는 `b18ad1af` 뒤 재시도 없이 연속 3회 통과)
                 - [x] 회수(10:10): worktree 의 `node_modules` 링크를 지운 뒤 worktree 와 브랜치 `lane/fix-frontend-1` 삭제
         - 멈춤(2026-12-22 07:50): 사용자가 "인터넷 곧 끊긴다"고 알려 lane 두 개를 띄우지 않음(작업자와 메인 모두 모델 호출에 인터넷이 필요해, 띄운 채 끊기면 미커밋 변경만 남음). 실행 중인 작업 없음, 작업 트리 깨끗, 모두 푸시됨. 새 세션 프롬프트 `docs/handoff/native-completion/90-new-session-prompt.md` 를 이 시점 상태로 다시 씀. 이어받는 첫 걸음은 lane 두 개 실행(사용자가 auto 모드를 벗어난 뒤)
         - 새 기기에서 이어감(2026-12-22 09:20, 사용자 "계속해봐", 설치 질문의 답 "A": 전부 설치하고 두 lane 모두 진행). 저장소 `/Users/woka/personal-repo/TAIDE`(HEAD `6872789e`, 원격과 같음, 깨끗함), macOS 27.2.1, Apple M3 Pro 11코어, 메모리 18GiB, 디스크 여유 347GiB
