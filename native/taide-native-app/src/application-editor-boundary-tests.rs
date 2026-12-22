@@ -452,6 +452,7 @@ fn 실제_app은_편집기_그리기_panic에서_그_pane_view의_문제_위젯�
     {
         assert!(Instant::now() < deadline);
         step(application, &context, Vec::new());
+        crate::idle_step::idle(&context);
     }
     for (view, path) in views.iter().zip(&split.paths) {
         application

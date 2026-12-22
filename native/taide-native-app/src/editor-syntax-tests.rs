@@ -16,13 +16,13 @@ use taide_native_editor::store::{EditorLimits, EditorStore, Transaction};
 use taide_native_editor::syntax::{Token, TokenKind};
 use taide_native_editor::view::{ViewId, ViewKey};
 use taide_native_syntax::{
-    PluginGrammar, TextmateTokenizer, TokenTheme, TokenizerLimits, UNSTYLED_STYLE_ID,
-    bundled_grammar_set, token_worker,
+    PluginGrammar, TextmateTokenizer, TokenPipeline, TokenTheme, TokenizerLimits,
+    UNSTYLED_STYLE_ID, bundled_grammar_set, token_worker,
 };
 use taide_plugin::service::PluginStore;
 use taide_runtime::{AppState, TaskSupervisor, plugin_actions};
 
-use super::{EditorSyntax, SyntaxLease, language_rules};
+use super::{EditorSyntax, SyntaxLease, WORKER_NAME, language_rules};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const DOCUMENT_COUNT: usize = 8;
@@ -65,6 +65,25 @@ fn 표시프레임이_토큰을_빌린뒤에도_같은_revision의_정확한종�
     apply(&mut store, document, 0..0, "x");
     let edited = store.documents().snapshot(document).unwrap();
     assert_eq!(lease.accurate_tokens(&edited, RUST_COMMENT_LINE), None);
+}
+
+impl EditorSyntax {
+    pub(crate) fn restart_without_line_time_limit(&mut self, tasks: &TaskSupervisor) {
+        assert!(self.documents.is_empty() && self.theme.is_none());
+        let (client, task) = token_worker(self.wake.clone());
+        let worker = tasks
+            .spawn_blocking_transient_handle(WORKER_NAME, move || task.run())
+            .unwrap();
+        drop(self.disconnect());
+        self.pipeline = TokenPipeline::with_limits(
+            client,
+            TokenizerLimits {
+                line_time_limit_millis: None,
+                ..TokenizerLimits::default()
+            },
+        );
+        self.worker = Some(worker);
+    }
 }
 
 struct Harness {

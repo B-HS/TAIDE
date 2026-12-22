@@ -1010,6 +1010,7 @@ fn 실제_app_overlay가_아닌_보조_창의_window_reload는_그_창_프로젝
     while !toast_titles(application.toasts.auxiliary(viewport).unwrap()).is_empty() {
         assert!(Instant::now() < deadline, "auxiliary key reload");
         unfocused_main_step(application, &context);
+        crate::idle_step::idle(&context);
     }
     assert_eq!(
         application.shell_state.overlay_viewport,

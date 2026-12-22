@@ -1,5 +1,7 @@
 use super::*;
-use crate::application::inlay_hints_tests::{body_view, fixture_with_language, key, paint};
+use crate::application::inlay_hints_tests::{
+    body_view, fixture_with_language_and_setup, key, paint,
+};
 use std::time::{Duration, Instant};
 
 const CONTENT_CHANGE_DELAY: Duration = Duration::from_millis(250);
@@ -46,6 +48,7 @@ fn settle(
         if texts.len() >= count {
             break;
         }
+        crate::idle_step::idle(context);
     }
     texts
 }
@@ -54,7 +57,16 @@ fn settle(
 fn 실제_app_ts_파일의_mark와_region은_미니맵_section_header로_그리고_문자열_안_mark는_숨긴다() {
     #[cfg(target_os = "macos")]
     let _turn = crate::editor_typescript::tests::exclusive_engine_test();
-    let mut fixture = fixture_with_language(TEXT, "ts");
+    let mut fixture = fixture_with_language_and_setup(TEXT, "ts", |application, path, _, _| {
+        application
+            .preview_state
+            .open_with
+            .set(path.into(), crate::open_with::Mode::Editor);
+        application
+            .editor_state
+            .editor_syntax
+            .restart_without_line_time_limit(&application.services.tasks);
+    });
     let context = fixture.context.clone();
     let tab = fixture.tab.clone();
     let application = fixture.application.as_mut().unwrap();

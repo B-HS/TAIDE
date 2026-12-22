@@ -56,3 +56,4 @@
 - 도우미 단위 검사 `마지막_프레임이_요청한_지연이_상한보다_짧으면_그_지연에서_돌아온다`는 측정 시작을 요청 뒤에 잡아 하한 단언에 여유가 없었습니다(결정적 재현 `margin=283.317541ms, at_least=283.333332ms`). 측정 시작을 요청 앞으로 옮겨 고쳤습니다(apply-rest QA 10.2·10.3절).
 - 앱이 매 프레임 즉시 다시 그리기를 요청하는 동안은 결정 1의 (가)대로 쉬지 않고 돕니다.
 - `taskpolicy -b` 저우선순위는 타이머 여유가 커서(10 ms 쉼이 조각 대기로도 13~16 ms) 쉬는 검사에 불리합니다. CI 는 보통 우선순위입니다.
+- 갱신(2026-12-22, `fix-desktop-23`): 쉬는 줄이 없는 대기 반복 11곳에 같은 도우미를 넣었고, context menu peek 닫힘 단언은 주입으로 재현해 검사 대기를 고쳤습니다(`docs/quality-assurance/2026-12-22-native-lane-fix-desktop-23-flaky-tests.md` 3·5절, `docs/bug/2026-12-22-native-app-test-flake-peek-close-stale-window-layout.md`).
