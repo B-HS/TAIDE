@@ -2,7 +2,7 @@
 
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`, 날짜별 기록은 `docs/PROCESS.md`("새 기기에서 이어감" 줄 아래)입니다.
 > 이전 HANDOFF 는 git 에 있습니다: `git show 14f35cd2:docs/HANDOFF.md`(2026-12-17 스냅샷에 갱신을 더한 것. 완료 표와 결정 표 전문).
-> 갱신(2026-12-22 20:15): 원래 기기(`/Users/hyunseokbyun/development/TAIDE`, 18코어, 메모리 128GiB)에서 이어받았습니다. 0.1절의 준비(worktree 세 개, `cargo fetch --locked`)를 마쳤고, 메인이 `fix-desktop-22` 의 앱 검사 멈춤이 부하가 아니라 실제 멈춤임을 확인했습니다(3.2절 끝). 두 lane 은 실행 준비가 끝났고 사용자가 auto 모드를 벗어나면 함께 띄웁니다.
+> 갱신(2026-12-22 20:15): 원래 기기(`/Users/hyunseokbyun/development/TAIDE`, 18코어, 메모리 128GiB)에서 이어받았습니다. 0.1절의 준비(worktree 세 개, `cargo fetch --locked`)를 마쳤고, 메인이 `fix-desktop-22` 의 앱 검사 멈춤이 부하가 아니라 실제 멈춤임을 확인했습니다(3.2절 끝). 두 lane 은 20:12 에 함께 실행을 시작했습니다: `fix-desktop-22` `wf_198c789c-9da`(task `w2x56xy83`), `fix-desktop-23` `wf_e8179b70-f9f`(task `ww86pe147`). 끊기면 3.2절과 각 지시문의 note 끝 절을 따라 같은 worktree 에서 script 를 새로 실행합니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
