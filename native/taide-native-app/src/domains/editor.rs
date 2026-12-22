@@ -4256,7 +4256,6 @@ impl NativeApplication {
                 crate::lsp::Reply::Diagnostics {
                     owner,
                     document,
-                    revision,
                     diagnostics,
                 } => {
                     if let Some(bindings) = self
@@ -4267,9 +4266,7 @@ impl NativeApplication {
                     {
                         self.editor_state.lsp_diagnostics.reconcile(bindings);
                     }
-                    if let Ok(snapshot) = self.store.documents().snapshot(document)
-                        && snapshot.revision == revision
-                    {
+                    if let Ok(snapshot) = self.store.documents().snapshot(document) {
                         self.editor_state.lsp_diagnostics.publish(
                             owner,
                             &snapshot,

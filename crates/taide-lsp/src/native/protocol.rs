@@ -1,9 +1,11 @@
 use lsp_types::{
-    ApplyWorkspaceEditParams, ApplyWorkspaceEditResponse, CancelParams, ConfigurationParams,
-    LogMessageParams, MessageActionItem, NumberOrString, PublishDiagnosticsParams,
+    ApplyWorkspaceEditParams, ApplyWorkspaceEditResponse, CancelParams, ConfigurationItem,
+    ConfigurationParams, Diagnostic, DiagnosticRelatedInformation, Location, LogMessageParams,
+    MessageActionItem, NumberOrString, Position, PublishDiagnosticsParams, Range,
     RegistrationParams, ShowMessageParams, ShowMessageRequestParams, UnregistrationParams,
     WorkDoneProgress, WorkDoneProgressCreateParams, WorkspaceFolder,
 };
+use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use super::Failure;
@@ -17,7 +19,7 @@ const REQUEST_FAILED: i32 = -32803;
 const REQUEST_CANCELLED: i32 = -32800;
 const MAX_PERCENTAGE: u64 = 100;
 const MAX_SEVERITY: u64 = 4;
-const MAX_DIAGNOSTIC_TAG: u64 = 2;
+const MAX_OFFSET: u32 = i32::MAX as u32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefreshKind {
@@ -196,22 +198,19 @@ fn decode_request(method: &str, params: &Value) -> Result<ServerRequestKind, Rej
             params!(params, UnregistrationParams, ServerRequestKind::Unregister)
         }
         "workspace/configuration" => {
-            if !params
+            let items = params
                 .get("items")
                 .and_then(Value::as_array)
-                .is_some_and(|items| {
-                    items.iter().all(|item| {
-                        item.is_object() && has_nonnull_fields(item, &["scopeUri", "section"])
-                    })
+                .ok_or(Rejection::InvalidParams)?
+                .iter()
+                .map(|item| ConfigurationItem {
+                    scope_uri: decode_field(item, "scopeUri"),
+                    section: decode_field(item, "section"),
                 })
-            {
-                return Err(Rejection::InvalidParams);
-            }
-            params!(
-                params,
-                ConfigurationParams,
-                ServerRequestKind::Configuration
-            )
+                .collect();
+            Ok(ServerRequestKind::Configuration(ConfigurationParams {
+                items,
+            }))
         }
         "workspace/applyEdit" => {
             let edit = params.get("edit").ok_or(Rejection::InvalidParams)?;
@@ -282,62 +281,77 @@ fn decode_request(method: &str, params: &Value) -> Result<ServerRequestKind, Rej
     }
 }
 
+fn decode_field<T: DeserializeOwned>(value: &Value, field: &str) -> Option<T> {
+    serde_json::from_value(value.get(field)?.clone()).ok()
+}
+
+fn decode_position(value: &Value) -> Option<Position> {
+    let offset = |field| {
+        let offset = value.get(field)?.as_u64()?.min(MAX_OFFSET.into());
+        u32::try_from(offset).ok()
+    };
+    Some(Position::new(offset("line")?, offset("character")?))
+}
+
+fn decode_range(value: &Value) -> Option<Range> {
+    let start = decode_position(value.get("start")?)?;
+    let end = decode_position(value.get("end")?)?;
+    Some(Range::new(start, end.max(start)))
+}
+
+fn decode_related(value: &Value) -> Option<DiagnosticRelatedInformation> {
+    let location = value.get("location")?;
+    Some(DiagnosticRelatedInformation {
+        location: Location::new(
+            decode_field(location, "uri")?,
+            decode_range(location.get("range")?)?,
+        ),
+        message: decode_field(value, "message")?,
+    })
+}
+
+fn decode_diagnostic(value: &Value) -> Option<Diagnostic> {
+    let related = value
+        .get("relatedInformation")
+        .and_then(Value::as_array)
+        .map(|related| {
+            related
+                .iter()
+                .filter_map(decode_related)
+                .collect::<Vec<_>>()
+        })
+        .filter(|related| !related.is_empty());
+    Some(Diagnostic {
+        range: decode_range(value.get("range")?)?,
+        severity: decode_field(value, "severity"),
+        code: decode_field(value, "code"),
+        code_description: decode_field(value, "codeDescription"),
+        source: decode_field(value, "source"),
+        message: decode_field(value, "message")?,
+        related_information: related,
+        tags: decode_field(value, "tags"),
+        data: value.get("data").filter(|data| !data.is_null()).cloned(),
+    })
+}
+
+fn decode_diagnostics(params: &Value) -> Option<PublishDiagnosticsParams> {
+    Some(PublishDiagnosticsParams {
+        uri: decode_field(params, "uri")?,
+        version: decode_field(params, "version"),
+        diagnostics: params
+            .get("diagnostics")?
+            .as_array()?
+            .iter()
+            .filter_map(decode_diagnostic)
+            .collect(),
+    })
+}
+
 fn decode_notification(method: &str, params: &Value) -> Result<ServerNotification, Rejection> {
     match method {
-        "textDocument/publishDiagnostics" => {
-            if !has_nonnull_fields(params, &["version"])
-                || !params
-                    .get("diagnostics")
-                    .and_then(Value::as_array)
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().all(|diagnostic| {
-                            diagnostic.get("range").is_some_and(is_range)
-                                && has_nonnull_fields(
-                                    diagnostic,
-                                    &[
-                                        "severity",
-                                        "code",
-                                        "codeDescription",
-                                        "source",
-                                        "tags",
-                                        "relatedInformation",
-                                    ],
-                                )
-                                && diagnostic.get("severity").is_none_or(|value| {
-                                    value
-                                        .as_u64()
-                                        .is_some_and(|value| (1..=MAX_SEVERITY).contains(&value))
-                                })
-                                && diagnostic.get("tags").is_none_or(|value| {
-                                    value.as_array().is_some_and(|tags| {
-                                        tags.iter().all(|tag| {
-                                            tag.as_u64().is_some_and(|tag| {
-                                                (1..=MAX_DIAGNOSTIC_TAG).contains(&tag)
-                                            })
-                                        })
-                                    })
-                                })
-                                && diagnostic.get("relatedInformation").is_none_or(|value| {
-                                    value.as_array().is_some_and(|related| {
-                                        related.iter().all(|related| {
-                                            related
-                                                .get("location")
-                                                .and_then(|location| location.get("range"))
-                                                .is_some_and(is_range)
-                                        })
-                                    })
-                                })
-                        })
-                    })
-            {
-                return Err(Rejection::InvalidParams);
-            }
-            params!(
-                params,
-                PublishDiagnosticsParams,
-                ServerNotification::Diagnostics
-            )
-        }
+        "textDocument/publishDiagnostics" => decode_diagnostics(params)
+            .map(ServerNotification::Diagnostics)
+            .ok_or(Rejection::InvalidParams),
         "window/logMessage" => {
             if !is_message(params) {
                 return Err(Rejection::InvalidParams);
@@ -434,7 +448,96 @@ pub fn decode(message: &Value) -> Result<IncomingMessage, Failure> {
     if !is_valid_envelope || !is_valid_params {
         return Err(Failure::MalformedResponse);
     }
-    decode_notification(method, params)
-        .map(IncomingMessage::Notification)
-        .map_err(|_| Failure::MalformedResponse)
+    Ok(IncomingMessage::Notification(
+        decode_notification(method, params).unwrap_or(ServerNotification::Extension),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DOCUMENT_URI: &str = "file:///synthetic/protocol.rs";
+
+    fn diagnostics(params: Value) -> PublishDiagnosticsParams {
+        let message =
+            json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":params});
+        match decode(&message) {
+            Ok(IncomingMessage::Notification(ServerNotification::Diagnostics(params))) => params,
+            other => panic!("diagnostics must decode: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn 진단은_관련위치와_태그를_보존하고_버전은_없어도_된다() {
+        let range = json!({"start":{"line":0,"character":0},"end":{"line":0,"character":5}});
+        let item = json!({
+            "range":range, "severity":1, "code":2322, "source":"ts", "message":"synthetic",
+            "tags":[1], "data":{"kept":true},
+            "relatedInformation":[{"location":{"uri":DOCUMENT_URI,"range":range},"message":"related"}]
+        });
+        let versioned = diagnostics(json!({"uri":DOCUMENT_URI,"version":3,"diagnostics":[item]}));
+        assert_eq!(versioned.version, Some(3));
+        assert_eq!(
+            serde_json::to_value(&versioned.diagnostics).unwrap(),
+            json!([item])
+        );
+        let cleared = diagnostics(json!({"uri":DOCUMENT_URI,"diagnostics":[]}));
+        assert_eq!(cleared.version, None);
+        assert!(cleared.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn 진단의_null_필드와_뒤집힌_범위와_깨진_항목은_나머지_진단을_버리지_않는다() {
+        let decoded = diagnostics(json!({"uri":DOCUMENT_URI,"version":null,"diagnostics":[
+            {"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":0}},"message":"reversed",
+                "severity":null,"code":null,"codeDescription":null,"source":null,"tags":null,"relatedInformation":null,"data":null},
+            {"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":u64::MAX}},"message":"line end",
+                "relatedInformation":[{"location":{"uri":"not a uri"},"message":"broken"}]},
+            {"message":"without range"}
+        ]}));
+        assert_eq!(decoded.version, None);
+        let [reversed, line_end] = decoded.diagnostics.as_slice() else {
+            panic!("only the item without a range is dropped");
+        };
+        assert_eq!(reversed.range.end, reversed.range.start);
+        assert_eq!(
+            (&reversed.severity, &reversed.code, &reversed.source),
+            (&None, &None, &None)
+        );
+        assert_eq!(line_end.range.end.character, i32::MAX as u32);
+        assert_eq!(line_end.related_information, None);
+    }
+
+    #[test]
+    fn 읽을_수_없는_알림은_오류가_아니라_무시한다() {
+        for (method, params) in [
+            (
+                "textDocument/publishDiagnostics",
+                json!({"uri":"not a uri","diagnostics":[]}),
+            ),
+            ("window/logMessage", json!({"type":5,"message":"debug"})),
+        ] {
+            assert_eq!(
+                decode(&json!({"jsonrpc":"2.0","method":method,"params":params})),
+                Ok(IncomingMessage::Notification(ServerNotification::Extension)),
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
+    fn 설정_요청은_항목_모양과_무관하게_항목마다_답할_수_있다() {
+        let message = json!({"jsonrpc":"2.0","id":1,"method":"workspace/configuration","params":{"items":[
+            {"section":"synthetic"}, {}, {"scopeUri":null,"section":null}, {"scopeUri":"","section":"python"}
+        ]}});
+        let Ok(IncomingMessage::Request {
+            request: Ok(ServerRequestKind::Configuration(params)),
+            ..
+        }) = decode(&message)
+        else {
+            panic!("configuration must decode");
+        };
+        assert_eq!(params.items.len(), 4);
+    }
 }

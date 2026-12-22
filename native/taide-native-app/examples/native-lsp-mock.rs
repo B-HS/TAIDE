@@ -17,6 +17,11 @@ const INITIALIZE_TRANSIENT_FAILURES: usize = 2;
 const INITIALIZE_EXHAUSTED_FAILURES: usize = 3;
 const INITIALIZE_FAILURE_CODE: i64 = -32002;
 const RENAME_ERROR_CODE: i64 = -32603;
+const PUBLISH_DIAGNOSTICS: &str = "textDocument/publishDiagnostics";
+const DIAGNOSTIC_BURST_FILES: usize = 2_000;
+const SHOW_REFERENCES_COMMAND: &str = "rust-analyzer.showReferences";
+const GOTO_LOCATION_COMMAND: &str = "rust-analyzer.gotoLocation";
+const RUN_COMMANDS: [&str; 2] = ["rust-analyzer.runSingle", "rust-analyzer.debugSingle"];
 const SEMANTIC_WORDS: [&str; 3] = ["main", "value", "Self"];
 const SEMANTIC_TYPES: [&str; 3] = ["function", "variable", "constructor"];
 
@@ -81,6 +86,11 @@ struct MockServer {
     pending_action_command: Option<Value>,
     held_progress: BTreeMap<u64, Value>,
     has_dynamic_registration: bool,
+    diagnostic_feed: Option<&'static str>,
+    has_request_probe: bool,
+    pending_probe: Option<(usize, String)>,
+    client_commands: Vec<String>,
+    resource_operations: Vec<String>,
     unregister_trigger: Option<Value>,
     documents: BTreeMap<String, Value>,
     methods: Vec<String>,
@@ -197,22 +207,34 @@ fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
         .map_err(|_| invalid("body must be valid JSON"))
 }
 
-fn write_response(output: &mut impl Write, id: &Value, result: Value) -> io::Result<()> {
+struct ClientOutput<W> {
+    stream: W,
+    accepts_diagnostics: bool,
+}
+
+fn write_response(
+    output: &mut ClientOutput<impl Write>,
+    id: &Value,
+    result: Value,
+) -> io::Result<()> {
     if id.as_u64().is_none() {
         return Err(invalid("fixture request ID must be an unsigned integer"));
     }
     write_payload(output, &json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
 
-fn write_payload(output: &mut impl Write, payload: &Value) -> io::Result<()> {
+fn write_payload(output: &mut ClientOutput<impl Write>, payload: &Value) -> io::Result<()> {
+    if payload["method"] == PUBLISH_DIAGNOSTICS && !output.accepts_diagnostics {
+        return Ok(());
+    }
     let body = payload.to_string();
-    write!(output, "Content-Length: {}\r\n\r\n", body.len())?;
-    output.write_all(body.as_bytes())?;
-    output.flush()
+    write!(output.stream, "Content-Length: {}\r\n\r\n", body.len())?;
+    output.stream.write_all(body.as_bytes())?;
+    output.stream.flush()
 }
 
 fn write_document_diagnostic(
-    output: &mut impl Write,
+    output: &mut ClientOutput<impl Write>,
     uri: &str,
     version: &Value,
     message: &str,
@@ -228,11 +250,184 @@ fn write_document_diagnostic(
     )
 }
 
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+fn diagnostic_feed(uri: &str, version: i64, text: &str) -> Value {
+    let word = json!({"start":{"line":0,"character":0},"end":{"line":0,"character":5}});
+    let name = json!({"start":{"line":1,"character":4},"end":{"line":1,"character":10}});
+    if text.starts_with("fixed ") {
+        return json!({"uri":uri,"version":version - 1,"diagnostics":[]});
+    }
+    if text.starts_with("late ") {
+        return json!({"uri":uri,"version":version - 1,"diagnostics":[
+            {"range":word,"severity":2,"message":"synthetic late warning"}
+        ]});
+    }
+    if text.starts_with("current ") {
+        return json!({"uri":uri,"version":version,"diagnostics":[
+            {"range":word,"severity":3,"message":"synthetic current information"}
+        ]});
+    }
+    if text.starts_with("loose ") {
+        return json!({"uri":uri,"version":null,"diagnostics":[
+            {"range":word,"severity":null,"code":null,"codeDescription":null,"source":null,"tags":null,"relatedInformation":null,"data":null,"message":"synthetic nullable error"},
+            {"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":0}},"severity":2,"message":"synthetic reversed warning",
+                "relatedInformation":[{"location":{"uri":"not a uri","range":word},"message":"synthetic broken relation"}]},
+            {"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":u64::from(u32::MAX)}},"severity":3,"message":"synthetic line information"},
+            {"severity":1,"message":"synthetic error without range"}
+        ]});
+    }
+    json!({"uri":uri,"diagnostics":[
+        {"range":word,"severity":1,"code":2322,"source":"ts","message":"synthetic typed error",
+            "relatedInformation":[{"location":{"uri":uri,"range":name},"message":"synthetic related location"}]},
+        {"range":name,"severity":4,"code":"6133","source":"ts","message":"synthetic unused hint","tags":[1]}
+    ]})
+}
+
+fn request_probe(step: usize, uri: &str, version: &Value) -> Option<Value> {
+    let (id, method, params) = match step {
+        0 => (
+            "configuration",
+            "workspace/configuration",
+            json!({"items":[{"section":"synthetic"},{},{"scopeUri":null,"section":null}]}),
+        ),
+        1 => (
+            "register",
+            "client/registerCapability",
+            json!({"registrations":[
+                {"id":"watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*"}]}},
+                {"id":"configuration","method":"workspace/didChangeConfiguration"},
+                {"id":"hover","method":"textDocument/hover","registerOptions":{"documentSelector":null}},
+                {"id":"completion","method":"textDocument/completion","registerOptions":{"documentSelector":null,"triggerCharacters":["."]}}
+            ]}),
+        ),
+        2 => (
+            "unregister",
+            "client/unregisterCapability",
+            json!({"unregisterations":[
+                {"id":"watch","method":"workspace/didChangeWatchedFiles"},
+                {"id":"hover","method":"textDocument/hover"}
+            ]}),
+        ),
+        3 => (
+            "progress",
+            "window/workDoneProgress/create",
+            json!({"token":"probe"}),
+        ),
+        4 => (
+            "message",
+            "window/showMessageRequest",
+            json!({"type":3,"message":"synthetic choice","actions":[{"title":"Open"}]}),
+        ),
+        5 => (
+            "edit",
+            "workspace/applyEdit",
+            json!({"label":"synthetic probe","edit":{"documentChanges":[
+                {"textDocument":{"uri":uri,"version":version},"edits":[
+                    {"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"probed:"}
+                ]}
+            ]}}),
+        ),
+        _ => return None,
+    };
+    Some(json!({"jsonrpc":"2.0","id":format!("probe-{id}"),"method":method,"params":params}))
+}
+
+fn is_expected_probe_reply(message: &Value) -> bool {
+    match message["id"].as_str() {
+        Some("probe-configuration") => message["result"] == json!([null, null, null]),
+        Some("probe-register" | "probe-unregister" | "probe-progress") => {
+            message.get("result") == Some(&Value::Null)
+        }
+        Some("probe-message") => message["error"].is_object(),
+        Some("probe-edit") => message["result"]["applied"] == true,
+        _ => false,
+    }
+}
+
 impl MockServer {
+    fn handle_probe_reply(
+        &mut self,
+        message: &Value,
+        output: &mut ClientOutput<impl Write>,
+    ) -> io::Result<()> {
+        let (step, uri) = self
+            .pending_probe
+            .take()
+            .ok_or_else(|| invalid("unexpected probe reply"))?;
+        if !is_expected_probe_reply(message) {
+            return Err(invalid("server request must be answered like the original"));
+        }
+        let version = self.documents[&uri]["version"].clone();
+        let next = step + 1;
+        if let Some(request) = request_probe(next, &uri, &version) {
+            self.pending_probe = Some((next, uri));
+            return write_payload(output, &request);
+        }
+        write_document_diagnostic(output, &uri, &version, "synthetic requests answered")
+    }
+
+    fn handle_rust_analyzer_lens(
+        &self,
+        method: &str,
+        message: &Value,
+        output: &mut ClientOutput<impl Write>,
+    ) -> io::Result<()> {
+        let id = &message["id"];
+        let params = &message["params"];
+        let name = json!({"start":{"line":1,"character":4},"end":{"line":1,"character":10}});
+        let has_command = |command: &str| self.client_commands.iter().any(|known| known == command);
+        if method == "textDocument/codeLens" {
+            let uri = &params["textDocument"]["uri"];
+            let line = |line: u64| json!({"start":{"line":line,"character":0},"end":{"line":line,"character":0}});
+            let mut lenses = Vec::new();
+            if RUN_COMMANDS.iter().any(|command| has_command(command)) {
+                lenses.push(json!({"range":line(0),"command":{"title":"Run","command":RUN_COMMANDS[0],"arguments":[]}}));
+            }
+            if has_command(SHOW_REFERENCES_COMMAND) {
+                lenses.push(json!({"range":line(0),"data":{"uri":uri,"kind":"implementations"}}));
+                lenses.push(json!({"range":line(1),"data":{"uri":uri,"kind":"references"}}));
+            }
+            if has_command(GOTO_LOCATION_COMMAND) {
+                lenses.push(json!({"range":line(2),"data":{"uri":uri,"kind":"goto"}}));
+            }
+            return write_response(output, id, json!(lenses));
+        }
+        if method != "codeLens/resolve" {
+            return Err(invalid("client commands must not reach the server"));
+        }
+        let uri = params["data"]["uri"]
+            .as_str()
+            .ok_or_else(|| invalid("lens resolve requires raw data"))?;
+        let peer = uri.replace("/current.rs", "/peek.rs");
+        let command = match params["data"]["kind"].as_str() {
+            Some("implementations") => {
+                json!({"title":"1 implementation","command":SHOW_REFERENCES_COMMAND,"arguments":[uri,name["start"],[{"uri":peer,"range":name}]]})
+            }
+            Some("references") => {
+                json!({"title":"2 references","command":SHOW_REFERENCES_COMMAND,"arguments":[uri,name["start"],[{"uri":uri,"range":name},{"uri":peer,"range":name}]]})
+            }
+            _ => {
+                json!({"title":"Go to parent","command":GOTO_LOCATION_COMMAND,"arguments":[{"targetUri":peer,"targetRange":name,"targetSelectionRange":name}]})
+            }
+        };
+        let mut resolved = params.clone();
+        resolved["command"] = command;
+        write_response(output, id, resolved)
+    }
+
     fn handle_selection_ranges(
         &mut self,
         message: &Value,
-        output: &mut impl Write,
+        output: &mut ClientOutput<impl Write>,
     ) -> io::Result<()> {
         let mode = self
             .selection_ranges
@@ -322,7 +517,7 @@ impl MockServer {
         &mut self,
         method: &str,
         message: &Value,
-        output: &mut impl Write,
+        output: &mut ClientOutput<impl Write>,
     ) -> io::Result<()> {
         let mode = self
             .semantic_tokens
@@ -399,11 +594,14 @@ impl MockServer {
         &mut self,
         method: &str,
         message: &Value,
-        output: &mut impl Write,
+        output: &mut ClientOutput<impl Write>,
     ) -> io::Result<()> {
         let mode = self
             .code_lenses
             .ok_or_else(|| invalid("CodeLens mode missing"))?;
+        if mode == "rust-analyzer" {
+            return self.handle_rust_analyzer_lens(method, message, output);
+        }
         let id = message
             .get("id")
             .ok_or_else(|| invalid("CodeLens ID required"))?;
@@ -502,7 +700,11 @@ impl MockServer {
         write_response(output, id, result)
     }
 
-    fn handle(&mut self, message: Value, output: &mut impl Write) -> io::Result<Option<ExitCode>> {
+    fn handle(
+        &mut self,
+        message: Value,
+        output: &mut ClientOutput<impl Write>,
+    ) -> io::Result<Option<ExitCode>> {
         if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
             return Err(invalid("fixture requires JSON-RPC 2.0"));
         }
@@ -528,6 +730,10 @@ impl MockServer {
                 .take()
                 .ok_or_else(|| invalid("unexpected action edit reply"))?;
             write_response(output, &id, Value::Null)?;
+            return Ok(None);
+        }
+        if self.has_request_probe && message.get("method").is_none() {
+            self.handle_probe_reply(&message, output)?;
             return Ok(None);
         }
         if message.get("method").is_none()
@@ -648,6 +854,8 @@ impl MockServer {
                 || self.rename.is_some()
                 || self.code_actions.is_some()
                 || self.semantic_tokens.is_some()
+                || self.diagnostic_feed.is_some()
+                || self.has_request_probe
             {
                 params["rootUri"]
                     .as_str()
@@ -668,6 +876,13 @@ impl MockServer {
                     "fixture requires valid roots and client capabilities",
                 ));
             }
+            output.accepts_diagnostics =
+                params["capabilities"]["textDocument"]["publishDiagnostics"].is_object();
+            self.client_commands =
+                strings(&params["capabilities"]["experimental"]["commands"]["commands"]);
+            self.resource_operations = strings(
+                &params["capabilities"]["workspace"]["workspaceEdit"]["resourceOperations"],
+            );
             self.initialize_count += 1;
             if self.initialize_count <= self.initialize_failures {
                 write_payload(
@@ -767,7 +982,9 @@ impl MockServer {
                 if mode != "unsupported" {
                     capabilities["codeLensProvider"] = json!({"resolveProvider":true});
                 }
-                capabilities["executeCommandProvider"] = json!({"commands":["synthetic.lens"]});
+                if mode != "rust-analyzer" {
+                    capabilities["executeCommandProvider"] = json!({"commands":["synthetic.lens"]});
+                }
             }
             if let Some(mode) = self.semantic_tokens {
                 let client = &params["capabilities"]["textDocument"]["semanticTokens"];
@@ -1839,6 +2056,42 @@ impl MockServer {
                     return Err(invalid("didOpen requires one balanced, valid mirror"));
                 }
                 self.documents.insert(uri.into(), document.clone());
+                if self.diagnostic_feed == Some("burst") {
+                    let mut burst = Vec::new();
+                    for index in 0..DIAGNOSTIC_BURST_FILES {
+                        write_document_diagnostic(
+                            &mut ClientOutput {
+                                stream: &mut burst,
+                                accepts_diagnostics: output.accepts_diagnostics,
+                            },
+                            &format!("file:///synthetic/burst-{index}.rs"),
+                            &json!(0),
+                            "synthetic burst",
+                        )?;
+                    }
+                    output.stream.write_all(&burst)?;
+                    output.stream.flush()?;
+                    write_document_diagnostic(
+                        output,
+                        uri,
+                        &document["version"],
+                        "synthetic burst finished",
+                    )?;
+                }
+                if self.diagnostic_feed == Some("text") {
+                    let text = document["text"].as_str().unwrap_or_default();
+                    let version = document["version"].as_i64().unwrap_or_default();
+                    write_payload(
+                        output,
+                        &json!({"jsonrpc":"2.0","method":PUBLISH_DIAGNOSTICS,"params":diagnostic_feed(uri, version, text)}),
+                    )?;
+                }
+                if self.has_request_probe && self.pending_probe.is_none() {
+                    let request = request_probe(0, uri, &document["version"])
+                        .ok_or_else(|| invalid("probe requires a request"))?;
+                    self.pending_probe = Some((0, uri.into()));
+                    write_payload(output, &request)?;
+                }
                 if self.code_actions.is_some() {
                     let diagnostics = if self.code_actions == Some("nearby") {
                         json!([
@@ -1910,6 +2163,12 @@ impl MockServer {
                     .ok_or_else(|| invalid("full change requires text"))?;
                 current["version"] = json!(version);
                 current["text"] = json!(text);
+                if self.diagnostic_feed == Some("text") {
+                    write_payload(
+                        output,
+                        &json!({"jsonrpc":"2.0","method":PUBLISH_DIAGNOSTICS,"params":diagnostic_feed(uri, version, text)}),
+                    )?;
+                }
                 if self.highlights == Some("dynamic") && text.starts_with("enable ") {
                     write_payload(
                         output,
@@ -2090,6 +2349,22 @@ impl MockServer {
                             {"textDocument":{"uri":created,"version":null},"edits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":name}]},
                             {"kind":"rename","oldUri":created,"newUri":moved}
                         ]})
+                    } else if mode == "file" {
+                        let (directory, _) = uri
+                            .rsplit_once('/')
+                            .ok_or_else(|| invalid("rename fixture requires a file URI"))?;
+                        let mut changes = vec![
+                            source,
+                            json!({"textDocument":{"uri":format!("{directory}/peek.rs"),"version":null},"edits":[{"range":range,"newText":name}]}),
+                        ];
+                        if self
+                            .resource_operations
+                            .iter()
+                            .any(|operation| operation == "rename")
+                        {
+                            changes.push(json!({"kind":"rename","oldUri":uri,"newUri":format!("{directory}/{name}.rs")}));
+                        }
+                        json!({"documentChanges":changes})
                     } else {
                         json!({"documentChanges":[source]})
                     }
@@ -2416,7 +2691,10 @@ fn main() -> io::Result<ExitCode> {
         return Err(invalid("unsupported synthetic server argument"));
     }
     let mut input = io::stdin().lock();
-    let mut output = io::stdout().lock();
+    let mut output = ClientOutput {
+        stream: io::stdout().lock(),
+        accepts_diagnostics: false,
+    };
     let mut server = MockServer::default();
     match args.first().map(String::as_str) {
         None => {}
@@ -2430,6 +2708,7 @@ fn main() -> io::Result<ExitCode> {
             | "--native-rename-error"
             | "--native-rename-edit-error"
             | "--native-rename-workspace"
+            | "--native-rename-file"
             | "--native-rename-default"
             | "--native-rename-wait"
             | "--native-rename-wait-edits"
@@ -2444,6 +2723,7 @@ fn main() -> io::Result<ExitCode> {
                 "--native-rename-error" => "error",
                 "--native-rename-edit-error" => "edit-error",
                 "--native-rename-workspace" => "workspace",
+                "--native-rename-file" => "file",
                 "--native-rename-default" => "default",
                 "--native-rename-wait" => "wait",
                 "--native-rename-wait-edits" => "wait-edits",
@@ -2560,7 +2840,8 @@ fn main() -> io::Result<ExitCode> {
             | "--native-code-lenses-wait"
             | "--native-code-lenses-resolve-error"
             | "--native-code-lenses-resolve-wait"
-            | "--native-code-lenses-refresh"),
+            | "--native-code-lenses-refresh"
+            | "--native-code-lenses-rust-analyzer"),
         ) => {
             server.should_track_saves = true;
             server.locations = Some("normal");
@@ -2574,6 +2855,7 @@ fn main() -> io::Result<ExitCode> {
                 "--native-code-lenses-resolve-error" => "resolve-error",
                 "--native-code-lenses-resolve-wait" => "resolve-wait",
                 "--native-code-lenses-refresh" => "refresh",
+                "--native-code-lenses-rust-analyzer" => "rust-analyzer",
                 _ => "normal",
             });
         }
@@ -2799,10 +3081,25 @@ fn main() -> io::Result<ExitCode> {
                 server.initialize_failures = INITIALIZE_EXHAUSTED_FAILURES;
             }
         }
+        Some("--native-diagnostics") => {
+            server.should_track_saves = true;
+            server.diagnostic_feed = Some("text");
+        }
+        Some("--native-diagnostics-burst") => {
+            server.should_track_saves = true;
+            server.diagnostic_feed = Some("burst");
+        }
+        Some("--native-server-requests") => {
+            server.should_track_saves = true;
+            server.has_request_probe = true;
+        }
         Some("--dynamic-registration") => server.has_dynamic_registration = true,
         Some("--oversized-output") => {
-            write!(output, "Content-Length: {OVERSIZED_BODY_LENGTH}\r\n\r\n")?;
-            output.flush()?;
+            write!(
+                output.stream,
+                "Content-Length: {OVERSIZED_BODY_LENGTH}\r\n\r\n"
+            )?;
+            output.stream.flush()?;
             loop {
                 std::thread::park();
             }
@@ -2819,8 +3116,8 @@ fn main() -> io::Result<ExitCode> {
             }
         }
         Some("--truncated-output") => {
-            output.write_all(b"Content-Length: 10\r\n\r\n{")?;
-            output.flush()?;
+            output.stream.write_all(b"Content-Length: 10\r\n\r\n{")?;
+            output.stream.flush()?;
             return Ok(ExitCode::SUCCESS);
         }
         Some(_) => return Err(invalid("unsupported synthetic server argument")),

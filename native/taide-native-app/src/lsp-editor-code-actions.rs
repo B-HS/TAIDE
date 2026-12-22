@@ -10,6 +10,9 @@ use tokio::task::JoinSet;
 const METHOD: &str = "textDocument/codeAction";
 const RESOLVE_METHOD: &str = "codeAction/resolve";
 const FALLBACK_KINDS: [&str; 3] = ["quickfix", "refactor", "source"];
+const SHOW_REFERENCES: &str = "editor.action.showReferences";
+pub(super) const RUST_ANALYZER_SHOW_REFERENCES: &str = "rust-analyzer.showReferences";
+pub(super) const RUST_ANALYZER_GOTO_LOCATION: &str = "rust-analyzer.gotoLocation";
 
 pub(super) fn supports(command: Command, options: &[lsp_types::CodeActionOptions]) -> bool {
     options.iter().any(|option| {
@@ -71,7 +74,7 @@ pub(super) fn client_navigation(
             .ok_or(Failure::MalformedRequest)
     };
     match command.command.as_str() {
-        "editor.action.showReferences" | "rust-analyzer.showReferences" => {
+        SHOW_REFERENCES | RUST_ANALYZER_SHOW_REFERENCES => {
             let uri = arguments
                 .first()
                 .and_then(serde_json::Value::as_str)
@@ -96,7 +99,7 @@ pub(super) fn client_navigation(
                 mode: Mode::Peek,
             }))
         }
-        "rust-analyzer.gotoLocation" => {
+        RUST_ANALYZER_GOTO_LOCATION => {
             let target = target(arguments.first().ok_or(Failure::MalformedRequest)?)?;
             Ok(Some(Navigation {
                 uri: target.uri.clone(),

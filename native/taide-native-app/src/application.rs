@@ -3015,6 +3015,9 @@ mod code_lenses_tests;
 #[path = "application-inlay-hints-tests.rs"]
 mod inlay_hints_tests;
 #[cfg(all(test, unix))]
+#[path = "application-lsp-capabilities-tests.rs"]
+mod lsp_capabilities_tests;
+#[cfg(all(test, unix))]
 #[path = "application-perf-latency-tests.rs"]
 mod perf_latency_tests;
 #[cfg(all(test, unix))]
