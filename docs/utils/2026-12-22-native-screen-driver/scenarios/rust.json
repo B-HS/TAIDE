@@ -1,0 +1,87 @@
+{
+ "open": [
+  "<parity 폴더>/lanes/<이름>/rust-sample"
+ ],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "data_dir": "(shot.sh 가 채움)",
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "settle",
+   "ms": 3000
+  },
+  {
+   "op": "click",
+   "text": "src",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 700,
+   "optional": true
+  },
+  {
+   "op": "click",
+   "text": "main.rs",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 500,
+   "count": 2
+  },
+  {
+   "op": "wait",
+   "text": "implementation"
+  },
+  {
+   "op": "settle",
+   "ms": 6000
+  },
+  {
+   "op": "capture",
+   "name": "rust6-idle",
+   "ms": 200
+  },
+  {
+   "op": "scroll",
+   "at": [
+    700,
+    400
+   ],
+   "delta": [
+    0,
+    -60
+   ],
+   "ms": 3000
+  },
+  {
+   "op": "capture",
+   "name": "rust6-scroll",
+   "ms": 200
+  },
+  {
+   "op": "move",
+   "at": [
+    560,
+    640
+   ],
+   "ms": 3000
+  },
+  {
+   "op": "capture",
+   "name": "rust6-hover",
+   "ms": 200
+  }
+ ]
+}

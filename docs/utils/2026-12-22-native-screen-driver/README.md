@@ -9,6 +9,7 @@
 | `shot.sh <parity 폴더> <이름> <target 폴더> <시나리오>` | 데이터 폴더를 기준 복사본에서 새로 만들고 시나리오를 실행함. 결과는 `<parity 폴더>/lanes/<이름>/shots` |
 | `compare.py <원본 png> <native png> [--box x0,y0,x1,y1] [--spans] [--zoom n] [--out png]` | 두 캡처의 같은 상자를 확대해 붙인 그림과, 글자·선이 있는 행·열의 좌표, 잉크 양을 냄. Pillow 필요 |
 | `scenarios/` | 아래 표의 캡처를 만드는 시나리오 |
+| `rust-sample/` | 실제 rust-analyzer로 진단·렌즈·힌트를 보는 작은 Cargo 프로젝트. `setup.sh`가 `<parity 폴더>/lanes/<이름>/rust-sample`에 복사함 |
 
 parity 폴더는 이 기기에서 `/Users/hyunseokbyun/development/TAIDE-lanes/parity`이고 저장소 밖에 있습니다. 표본 프로젝트(`sample/`), 원본이 저장한 데이터 복사본(`native-data-base/`), 원본 캡처(`shots/old`)와 고치기 전 native 캡처(`shots/native`)가 들어 있습니다.
 
@@ -26,7 +27,7 @@ bash docs/utils/2026-12-22-native-screen-driver/shot.sh <parity> <이름> <targe
 
 `data_dir`과 `out`은 `shot.sh`가 채웁니다. `size`는 point, `scale`은 배율(기본 2, 원본 캡처와 비교할 때는 1), `settings`는 설정 파일에 덮어쓸 값, `text_gamma`·`hinting`은 글자 농도 실험용입니다.
 
-`steps`의 `op`: `settle`(ms 동안 프레임을 돌림), `wait`(글자가 나올 때까지 최대 20초), `move`, `click`(`text`·`label`·`at` 가운데 하나. `exact`, `within`, `nth`, `offset`, `button`, `count`), `drag`(`to`), `leave`, `key`(`key`, `mods`는 "cmd shift alt ctrl"), `type`, `scroll`(`delta`), `capture`(`name`).
+`steps`의 `op`: `settle`(ms 동안 프레임을 돌림), `wait`(글자가 나올 때까지 최대 20초), `move`, `click`(`text`·`label`·`at` 가운데 하나. `exact`, `within`, `nth`, `offset`, `button`, `count`), `drag`(`to`), `leave`, `key`(`key`, `mods`는 "cmd shift alt ctrl"), `type`, `scroll`(`delta`), `capture`(`name`), `cover`(`text`가 든 글자의 자리를 앞뒤로 덮는 도형을 그린 순서대로 출력. 글자가 JSON에는 있는데 그림에 없을 때 씀).
 
 | 시나리오 | 만드는 캡처 |
 | --- | --- |
@@ -42,8 +43,10 @@ bash docs/utils/2026-12-22-native-screen-driver/shot.sh <parity> <이름> <targe
 | `h2.json` | 53-png, 54-json, 55-terminal |
 | `h3.json` | 57-tab-menu-split, 65-split-right |
 | `h4.json` | 70-light-editor, 71-light-git, 72-light-settings |
+| `rust.json` | rust6-idle, rust6-scroll, rust6-hover(실제 rust-analyzer 필요. `open`의 경로를 실제 경로로 바꿔 씀. 원본 캡처는 없음) |
 | `n01.json` | 02-editor-ts, 01-welcome |
 
+- JSON에 글자가 있다고 화면에 보이는 것은 아닙니다. 그린 뒤 다른 도형이 덮을 수 있으므로(2026-12-22에 CodeLens에서 실제로 있었음) PNG도 함께 봅니다.
 - 원본의 `43-palette-commands.png`는 명령 팔레트가 아니라 단축키 편집기가 떠 있는 화면이라 비교에 쓸 수 없습니다. 팔레트는 `44-quick-open`과 `45-quick-open-query`로 봅니다.
 - 원본의 `20-settings-13.png`(성능 진단)는 원본을 개발 모드로 띄워서 나온 항목으로 보이고 native 목차에는 없습니다.
 - `57-tab-menu`는 원본에서 창이 둘로 나뉜 상태라 `57-tab-menu-split`과 비교합니다.

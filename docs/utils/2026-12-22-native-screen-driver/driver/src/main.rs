@@ -17,6 +17,10 @@ struct Scenario {
     #[serde(default = "default_scale")]
     scale: f32,
     out: PathBuf,
+    #[serde(default)]
+    text_gamma: Option<f32>,
+    #[serde(default)]
+    hinting: Option<bool>,
     steps: Vec<Step>,
 }
 
@@ -66,9 +70,12 @@ struct Text {
     clip: Rect,
     size: f32,
     color: egui::Color32,
+    opacity: f32,
 }
 
 struct Driver {
+    text_gamma: Option<f32>,
+    hinting: Option<bool>,
     app: NativeApplication,
     context: egui::Context,
     frame: eframe::Frame,
@@ -104,6 +111,7 @@ fn collect(shape: &egui::Shape, clip: Rect, out: &mut Vec<Text>) {
                     rect,
                     clip,
                     size: section.map_or(0.0, |section| section.format.font_id.size),
+                    opacity: text.opacity_factor,
                     color,
                 });
             }
@@ -144,6 +152,14 @@ impl Driver {
             ..Default::default()
         };
         eframe::App::raw_input_hook(&mut self.app, &self.context, &mut input);
+        if let Some(gamma) = self.text_gamma {
+            self.context.all_styles_mut(|style| {
+                style.visuals.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Gamma(gamma);
+            });
+        }
+        if let Some(hinting) = self.hinting {
+            self.context.all_styles_mut(|style| style.visuals.text_options.font_hinting = hinting);
+        }
         let app = &mut self.app;
         let frame = &mut self.frame;
         let mut output = self.context.run_ui(input, |ui| {
@@ -350,7 +366,7 @@ impl Driver {
             .map(|text| {
                 serde_json::json!({
                     "text": text.text, "rect": round(text.rect), "size": text.size,
-                    "color": text.color.to_hex(),
+                    "color": text.color.to_hex(), "opacity": text.opacity,
                 })
             })
             .collect::<Vec<_>>();
@@ -454,6 +470,31 @@ impl Driver {
                 }]);
                 self.settle(pause);
             }
+            "cover" => {
+                let wanted = step.text.clone().unwrap();
+                let mut flat = Vec::new();
+                fn walk(shape: &egui::Shape, clip: Rect, out: &mut Vec<(egui::Shape, Rect)>) {
+                    match shape {
+                        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, clip, out)),
+                        egui::Shape::Noop => {}
+                        other => out.push((other.clone(), clip)),
+                    }
+                }
+                for shape in &self.shapes {
+                    walk(&shape.shape, shape.clip_rect, &mut flat);
+                }
+                let index = flat.iter().position(|(shape, _)| matches!(shape, egui::Shape::Text(text) if text.galley.text().contains(&wanted))).unwrap();
+                let egui::Shape::Text(text) = &flat[index].0 else { unreachable!() };
+                let center = text.pos + text.galley.size() / 2.0;
+                println!("text index {index} of {} pos {:?} center {center:?} clip {:?} glyphs {:?}", flat.len(), text.pos, flat[index].1, text.galley.rows.first().map(|row| row.visuals.mesh.vertices.len()));
+                println!("family {:?}", text.galley.job.sections.first().map(|section| section.format.font_id.clone()));
+                for (later, (shape, clip)) in flat.iter().enumerate() {
+                    if shape.visual_bounding_rect().contains(center) && clip.contains(center) {
+                        let kind = format!("{shape:?}");
+                        println!("{} {later} clip {clip:?} {}", if later > index { "AFTER" } else { "before" }, &kind.chars().take(220).collect::<String>());
+                    }
+                }
+            }
             "capture" => {
                 let name = step.name.as_deref().unwrap();
                 self.settle(pause);
@@ -515,6 +556,8 @@ fn run_scenario() {
     .unwrap()
     .with_external_open(launch.external_open);
     let mut driver = Driver {
+        text_gamma: scenario.text_gamma,
+        hinting: scenario.hinting,
         app,
         context,
         frame: eframe::Frame::_new_kittest(),

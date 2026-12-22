@@ -14,4 +14,7 @@ mkdir -p "$CRATE/src" "$1/lanes/$2/scenarios" "$1/lanes/$2/shots" "$1/lanes/$2/c
 cp "$SOURCE/src/main.rs" "$CRATE/src/main.rs"
 sed "s|@WORKTREE@|$WORKTREE|g" "$SOURCE/Cargo.toml.template" > "$CRATE/Cargo.toml"
 cp "$WORKTREE/native/taide-native-app/Cargo.lock" "$CRATE/Cargo.lock"
+mkdir -p "$1/lanes/$2/rust-sample/src"
+cp "$(dirname "$SOURCE")/rust-sample/Cargo.toml.template" "$1/lanes/$2/rust-sample/Cargo.toml"
+cp "$(dirname "$SOURCE")/rust-sample/src/main.rs" "$1/lanes/$2/rust-sample/src/main.rs"
 echo "$CRATE"
