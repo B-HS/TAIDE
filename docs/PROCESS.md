@@ -258,7 +258,8 @@
                 - 전수 점검: 설정 IPC 를 쓰는 검사 파일 7개의 조합 21개 가운데 고치기 전 6개 실패 → 모두 통과, 섞은 순서 seed 1~5 는 고치기 전 다섯 번 모두 실패(3~237건) → 모두 2980 통과
                 - 병합 뒤 메인 검사(10:10): `typecheck`·`lint`(오류 0, 경고 11)·`format:check` 0, `bun run test` 2980 통과·실패 0, 재현 명령 14 통과. Rust 변경이 없어 native 게이트는 돌리지 않음
                 - 메인 결정은 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 17절(`--isolate` 는 넣지 않음). 버그 문서 `docs/bug/2026-12-22-frontend-test-cross-file-mock-leak.md`, QA `2026-12-22-native-lane-fix-frontend-1-test-isolation.md`
-                - [ ] CI `frontend` 통과 확인(ubuntu, bun 1.3.14. 이 기록을 담은 push)
+                - [x] CI `frontend` 통과(2026-12-22 10:10 push `7d99643a`, run 50942152494, ubuntu·bun 1.3.14). 2026-12-21 부터 push 마다 실패하던 job 이 처음 success. 같은 실행의 `rust`·`native` 는 기록 시점에 실행 중
+                - [x] 회수(10:10): worktree 의 `node_modules` 링크를 지운 뒤 worktree 와 브랜치 `lane/fix-frontend-1` 삭제
         - 멈춤(2026-12-22 07:50): 사용자가 "인터넷 곧 끊긴다"고 알려 lane 두 개를 띄우지 않음(작업자와 메인 모두 모델 호출에 인터넷이 필요해, 띄운 채 끊기면 미커밋 변경만 남음). 실행 중인 작업 없음, 작업 트리 깨끗, 모두 푸시됨. 새 세션 프롬프트 `docs/handoff/native-completion/90-new-session-prompt.md` 를 이 시점 상태로 다시 씀. 이어받는 첫 걸음은 lane 두 개 실행(사용자가 auto 모드를 벗어난 뒤)
         - 새 기기에서 이어감(2026-12-22 09:20, 사용자 "계속해봐", 설치 질문의 답 "A": 전부 설치하고 두 lane 모두 진행). 저장소 `/Users/woka/personal-repo/TAIDE`(HEAD `6872789e`, 원격과 같음, 깨끗함), macOS 27.2.1, Apple M3 Pro 11코어, 메모리 18GiB, 디스크 여유 347GiB
             - [x] 설치: `bun install --frozen-lockfile`(394개), Homebrew `rustup` 1.29.4, Rust stable 1.100.1 과 rustfmt·clippy(이전 기기는 1.100.0), `cargo fetch --locked` 7개 manifest 모두 종료 코드 0. 셸 설정 파일은 바꾸지 않아 cargo 는 `env PATH=…` 로 부름(`docs/utils/2026-12-22-native-lane-machine-note.md`)
@@ -268,6 +269,7 @@
             - [x] 기준 게이트 `gate-1222b`(2026-12-22 09:23~09:43, `e611c7a4`, 로그 `/Users/woka/personal-repo/TAIDE-lanes/logs/gate-1222b`): 21단계 모두 0. 앱 1812·inspection 18·UI 1229·editor 492(무시 1)·syntax 187(무시 3)·terminal 172·retained 10·공용 515, 실패 0. `gate-1222a` 와 같은 수. 중간부터 lane 2개와 함께 돌았고 앱 lib 은 305.60초(이전 기기 162.42초)
             - [x] CI(09:23 push `e611c7a4`, run 50934457532): `native` 네 묶음과 `rust` success(`app` 16분 46초), `frontend` 는 알려진 TS 검사 1건으로 failure(2979 통과). `native` 가 `b18ad1af` 뒤 재시도 없이 연속 2회 통과해 31-B2 를 complete 로 올림(`20-gates-31-33.md`)
             - [ ] lane 두 개 실행(2026-12-22 09:29 무렵, 사용자가 auto 모드를 벗어나 "실행"이라고 답한 뒤): `fix-frontend-1` `wf_ef574d5b-5cd`(task `wls4i592i`), `fix-desktop-20` `wf_6c0efbc8-9cb`(task `w2y12rot5`). 모드를 바꾸는 횟수를 줄이려고 기준 게이트가 도는 중에 함께 시작함(게이트의 시간 초과 실패는 부하 여부를 따로 확인)
+                - `fix-desktop-20` 진행: 묶음 1/4 git-panels 완료(09:28~10:05, 37분. 다섯 항목 모두 fixed, UI 1195 → 1210·앱 필터 195 → 201 통과, 작업자 보고 기준이고 메인 검수 전), 묶음 2/4 dialogs-previews 실행 중
             - 사용자 지시(2026-12-22): 이 세션에서는 opencode 를 쓰지 않음. 메인과 lane 작업자 모두 해당
         - [ ] release 확인: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤)
         - [x] `docs/PROCESS.md` 가 300줄을 넘어, 2026-12-04 원격 클라이언트 lane 절(2026-12-14 에 삭제된 기능의 기록) 네 개를 `docs/history/2026-12-21-process-archive-remote-client-lanes.md` 로 옮김
