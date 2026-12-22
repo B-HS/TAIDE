@@ -2,7 +2,8 @@
 set -u
 LANE=${1:?lane key}
 BASE=${2:?lane base commit}
-WORKTREE=${3:-/Users/hyunseokbyun/development/TAIDE-lanes/$LANE}
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+WORKTREE=${3:-$ROOT-lanes/$LANE}
 STATUS=0
 section() {
     echo

@@ -1,0 +1,2 @@
+- 이 기기의 환경(2026-12-22 부터, 위 규칙의 명령 모양과 다르면 이 줄이 우선): 저장소 문서에 적힌 `hyunseokbyun` 사용자의 `development/TAIDE` 경로는 이전 기기의 것입니다. 이 기기에서는 `/Users/woka/personal-repo/TAIDE` 와 `/Users/woka/personal-repo/TAIDE-lanes` 로 바꿔 읽습니다. 이전 기기의 `logs/` 와 캡처는 이 기기에 없습니다.
+- cargo 와 rustc 는 셸의 PATH 에 없습니다. cargo 명령은 모두 앞에 env 를 붙여 한 줄로 실행합니다: `env PATH=/opt/homebrew/opt/rustup/bin:/Users/woka/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin cargo <하위 명령> ...`. 이 앞부분은 변수 대입 금지 규칙의 예외입니다. cargo 는 1.100.1 이고 cargo registry 의 crate 소스는 `/Users/woka/.cargo/registry/src` 아래에 있습니다.

@@ -1,3 +1,8 @@
+import { resolve } from 'node:path'
+
+const RECORDED_ROOT = '/Users/hyunseokbyun/development/TAIDE'
+const MACHINE_NOTE_ENV = 'TAIDE_LANE_MACHINE_NOTE'
+const REPOSITORY_ROOT = resolve(import.meta.dir, '../..')
 const LANE_SCRIPT = `${import.meta.dir}/2026-11-09-native-lane-workflow.js`
 const BODY_START = 'const MAIN = '
 const COMMON_ARGS_KEY = 'commonNote'
@@ -32,20 +37,24 @@ if (!argsPath || !outPath || (flag !== undefined && (flag !== PROMPTS_FLAG || !p
     process.exit(1)
 }
 
-const source = await Bun.file(LANE_SCRIPT).text()
+const localize = (text: string) => text.replaceAll(RECORDED_ROOT, REPOSITORY_ROOT)
+
+const source = localize(await Bun.file(LANE_SCRIPT).text())
 const bodyIndex = source.indexOf(BODY_START)
 if (bodyIndex < 0) {
     console.error(`${LANE_SCRIPT}: "${BODY_START}" not found`)
     process.exit(1)
 }
 
-const parsed = await Bun.file(argsPath).json()
-const commonNote = parsed[COMMON_ARGS_KEY] ? await Bun.file(parsed[COMMON_ARGS_KEY]).text() : ''
+const parsed = JSON.parse(localize(await Bun.file(argsPath).text()))
+const commonNote = parsed[COMMON_ARGS_KEY] ? localize(await Bun.file(parsed[COMMON_ARGS_KEY]).text()) : ''
+const machineNotePath = process.env[MACHINE_NOTE_ENV]
+const machineNote = machineNotePath ? `\n${await Bun.file(machineNotePath).text()}` : ''
 const args = {
     base: parsed.base,
     date: parsed.date,
     lanes: parsed.lanes,
-    lane: { ...parsed.lane, note: `${commonNote}${parsed.lane.note ?? ''}` },
+    lane: { ...parsed.lane, note: `${commonNote}${parsed.lane.note ?? ''}`, exceptions: `${parsed.lane.exceptions ?? ''}${machineNote}` },
 }
 const body = `const ARGS = ${JSON.stringify(args)};\n${source.slice(bodyIndex).replaceAll('args.', 'ARGS.')}`
 
