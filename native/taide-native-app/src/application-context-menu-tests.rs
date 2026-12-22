@@ -681,6 +681,28 @@ fn activate_terminal_source(
     paint(application, context, Vec::new());
 }
 
+fn settle_layout(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    project: &ProjectId,
+) {
+    let committed = application.services.state.layouts.read()[project].revision;
+    wait(
+        application,
+        context,
+        "window shows the committed layout",
+        |application| {
+            application
+                .controller
+                .snapshot()
+                .layouts
+                .get(project)
+                .is_some_and(|layout| layout.revision >= committed)
+        },
+    );
+    paint(application, context, Vec::new());
+}
+
 #[test]
 fn 실제_터미널_실행의_팔레트와_재지정_키는_현재줄과_선택을_같은_세션에_전달한다() {
     let mut fixture = fixture();
@@ -1050,6 +1072,7 @@ fn 실제_터미널_실행의_추가_peek와_보조창은_원래_본문과_pane�
                         .is_some_and(|text| text.matches("class").count() > count)
                 },
             );
+            settle_layout(application, context, &fixture.project);
             assert_eq!(
                 application
                     .store

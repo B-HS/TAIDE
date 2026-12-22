@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-#[path = "support/idle-step.rs"]
+#[path = "support/idle-step-async.rs"]
 mod idle_step;
 
 use std::{

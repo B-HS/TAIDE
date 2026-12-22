@@ -1082,6 +1082,7 @@ fn 실제_app_창보다_긴_탐색기_메뉴는_창_안에서_세로로_스크�
     while sidebar_node(&output, "note.txt").is_none() {
         assert!(Instant::now() < deadline, "tree");
         output = frame(application, Vec::new());
+        crate::idle_step::idle(&context);
     }
     let row = sidebar_node(&output, "note.txt").unwrap();
     frame(

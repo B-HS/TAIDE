@@ -130,6 +130,7 @@ fn 실제_app_나란히_연_두_프로젝트_사이_분할선은_hover와_옆_�
     {
         assert!(Instant::now() < deadline, "the two slots are shown");
         step(application, &context, Vec::new());
+        crate::idle_step::idle(&context);
     }
     step(application, &context, Vec::new());
     let target = context.read_response(divider).unwrap().rect;
@@ -550,6 +551,7 @@ fn 실제_app_프로젝트_사이_분할선과_탐색기_분리선은_끌었다_
     while !settled_slots(application) {
         assert!(Instant::now() < deadline, "the two slots are shown");
         step(application, &context, Vec::new());
+        crate::idle_step::idle(&context);
     }
     let colors = [
         application.shell.colors.border,

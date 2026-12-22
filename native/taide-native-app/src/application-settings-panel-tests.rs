@@ -1228,6 +1228,7 @@ fn 실제_프로젝트가_없으면_팔레트_settings_파일_열기는_프로�
     while visible(application).is_empty() {
         assert!(Instant::now() < deadline, "open project notice");
         step(application, &context, Vec::new());
+        crate::idle_step::idle(&context);
     }
     for _ in 0..EMPTY_SETTLE_FRAMES {
         step(application, &context, Vec::new());

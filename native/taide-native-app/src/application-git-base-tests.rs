@@ -780,6 +780,7 @@ fn 실제_app_섹션_접힘은_토글마다_settings에_저장되고_새_app에�
     while stored() != serde_json::json!(["changes", "stashes"]) {
         assert!(Instant::now() < deadline, "first toggle is saved");
         frame(&mut application, &context, Vec::new());
+        crate::idle_step::idle(&context);
     }
 
     let (staged_header, _) = node(&output, &staged).unwrap();
@@ -799,6 +800,7 @@ fn 실제_app_섹션_접힘은_토글마다_settings에_저장되고_새_app에�
     while stored() != serde_json::json!(["staged", "stashes"]) {
         assert!(Instant::now() < deadline, "both quick toggles are saved");
         frame(&mut application, &context, Vec::new());
+        crate::idle_step::idle(&context);
     }
     let output = until(
         &mut application,
