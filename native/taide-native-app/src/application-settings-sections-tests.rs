@@ -148,6 +148,7 @@ impl Scene {
                         SecretStoreState::with_store(Arc::new(Keychain::default()))
                     })),
                     platform,
+                    ..Default::default()
                 },
             )
             .unwrap(),

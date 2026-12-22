@@ -76,6 +76,7 @@ impl EventSink for PaintSink {
 pub(crate) struct Overrides {
     pub(crate) secret_store: Option<taide_infra::secret::SecretStoreState>,
     pub(crate) platform: Option<Arc<dyn taide_runtime::PlatformServices>>,
+    pub(crate) layout_flush_interval: Option<Duration>,
 }
 
 struct FileDocument {
@@ -696,6 +697,12 @@ impl NativeApplication {
         );
         crate::application_ports::start_agent_poll(application.services.clone());
         crate::application_ports::start_ide_reconcile(application.services.clone());
+        crate::application_ports::start_layout_flush(
+            &application.services,
+            overrides
+                .layout_flush_interval
+                .unwrap_or(crate::application_ports::LAYOUT_FLUSH_INTERVAL),
+        );
         Ok(application)
     }
 
@@ -2454,56 +2461,73 @@ async fn shutdown(
             Ok::<_, AppError>(())
         },
     );
-    host_result?;
-    lsp_result?;
-    web_result?;
-    for draft in drafts? {
-        if !services.state.projects.read().contains_key(&draft.project) {
-            log::warn!(
-                "native exit skipped a draft of closed project {}",
-                draft.project
-            );
-            continue;
-        }
-        match draft.target {
-            DraftTarget::File(path) => {
-                file_actions::file_mirror_dirty(
-                    &services.state,
-                    &services.tasks,
-                    draft.project,
-                    path,
-                    draft.content,
-                )
-                .await?;
-            }
-            DraftTarget::Untitled(tab) => {
-                let state = services.state.clone();
-                services
-                    .tasks
-                    .run_blocking_result("native-untitled-exit-mirror", move || {
-                        taide_infra::root_guard::project_root(
-                            &state.projects.read(),
-                            &draft.project,
-                        )?;
-                        taide_infra::root_guard::ensure_safe_component(tab.as_str())?;
-                        taide_file::service::mirror_untitled(
-                            &state.paths,
-                            &draft.project,
-                            &tab,
-                            &draft.content,
-                        )
-                    })
-                    .await?;
-            }
-        }
-    }
+    let workers_result = host_result.and(lsp_result).and(web_result);
+    let drafts_result = mirror_drafts(&services, drafts).await;
     let view_state_result = match view_states {
         Ok(captured) => crate::editor_view_state::apply(&services, &captured).await,
         Err(error) => Err(error),
     };
-    crate::host::flush_layouts(&services).await?;
-    view_state_result?;
+    let layouts_result = crate::host::flush_layouts(&services).await;
+    workers_result
+        .and(drafts_result)
+        .and(layouts_result)
+        .and(view_state_result)?;
     drain_services(&services).await
+}
+
+async fn mirror_drafts(
+    services: &Arc<AppServices>,
+    drafts: AppResult<Vec<Draft>>,
+) -> AppResult<()> {
+    let mut first_error = None;
+    for draft in drafts? {
+        let project = draft.project.clone();
+        if let Err(error) = mirror_draft(services, draft).await {
+            log::warn!(
+                "native exit draft mirror failed for project {project}: {:?}",
+                error.kind()
+            );
+            first_error.get_or_insert(error);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+async fn mirror_draft(services: &Arc<AppServices>, draft: Draft) -> AppResult<()> {
+    if !services.state.projects.read().contains_key(&draft.project) {
+        log::warn!(
+            "native exit skipped a draft of closed project {}",
+            draft.project
+        );
+        return Ok(());
+    }
+    match draft.target {
+        DraftTarget::File(path) => file_actions::file_mirror_dirty(
+            &services.state,
+            &services.tasks,
+            draft.project,
+            path,
+            draft.content,
+        )
+        .await
+        .map(drop),
+        DraftTarget::Untitled(tab) => {
+            let state = services.state.clone();
+            services
+                .tasks
+                .run_blocking_result("native-untitled-exit-mirror", move || {
+                    taide_infra::root_guard::project_root(&state.projects.read(), &draft.project)?;
+                    taide_infra::root_guard::ensure_safe_component(tab.as_str())?;
+                    taide_file::service::mirror_untitled(
+                        &state.paths,
+                        &draft.project,
+                        &tab,
+                        &draft.content,
+                    )
+                })
+                .await
+        }
+    }
 }
 
 async fn finish_direct_exit(services: &Arc<AppServices>, result: AppResult<()>) -> AppResult<()> {

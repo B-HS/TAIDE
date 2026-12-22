@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use taide_agent::constants::{AGENT_POLL_UNIX_MS, AGENT_POLL_WINDOWS_MS};
 use taide_model::app_event::AppEvent;
-use taide_runtime::{AppServices, EventSink, agent_actions, agent_host};
+use taide_runtime::{AppServices, EventSink, agent_actions, agent_host, layout_actions};
 
 use crate::settings_integrations::Reconcile;
 
@@ -15,6 +15,8 @@ const AGENT_POLL_INTERVAL: Duration = Duration::from_millis(if cfg!(windows) {
 });
 const IDE_RECONCILE_TASK: &str = "ide-reconcile";
 pub(crate) const IDE_RECONCILE_INTERVAL: Duration = Duration::from_millis(1_000);
+const LAYOUT_FLUSH_TASK: &str = "layout-flush";
+pub(crate) const LAYOUT_FLUSH_INTERVAL: Duration = Duration::from_millis(2_000);
 
 struct AgentPollEvents(Arc<dyn EventSink>);
 
@@ -60,6 +62,17 @@ pub(crate) fn start_ide_reconcile(services: Arc<AppServices>) {
             crate::ide_server::reconcile_stale_pending(&services);
         }
     });
+}
+
+pub(crate) fn start_layout_flush(services: &AppServices, interval: Duration) {
+    services.tasks.spawn(
+        LAYOUT_FLUSH_TASK,
+        layout_actions::flush_layouts_periodically(
+            services.state.clone(),
+            services.tasks.clone(),
+            interval,
+        ),
+    );
 }
 
 pub struct Ports {

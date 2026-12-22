@@ -149,13 +149,13 @@ async fn 없는_탭_닫기는_상태와_이벤트와_observer를_변경하지_�
 }
 
 #[test]
-fn 저장_실패도_기존처럼_dirty_drain을_되돌리지_않는다() {
+fn 저장_실패는_dirty_drain을_되돌려_다음_저장을_기다린다() {
     let fixture = Fixture::new();
     let path = fixture.state.paths.layout_file(&fixture.project_id);
     std::fs::create_dir_all(&path).expect("저장 실패 fixture");
     fixture.state.dirty_layouts.write().insert(fixture.project_id.clone());
     layout_actions::flush_dirty_layouts(&fixture.state);
-    assert!(fixture.state.dirty_layouts.read().is_empty());
+    assert!(fixture.state.dirty_layouts.read().contains(&fixture.project_id));
     assert!(path.is_dir());
 }
 #[test]

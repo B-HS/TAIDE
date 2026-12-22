@@ -125,6 +125,8 @@
 
 `NativeApplication::new` → `new_with_secret_store` → `new_with_overrides`(`application.rs` 257·290·313줄) 순으로 위임합니다. 실제 생성 본문은 `new_with_overrides`이고, 검사는 `Overrides { secret_store, platform }`(74~79줄)로 Keychain과 OS 플랫폼 포트를 가짜로 바꿔 이 함수를 직접 부릅니다. 생성자 안에서 `bootstrap::connect_shell(state, tasks, Arc::new(PaintSink { .. }), repaint)`가 `AppServices` 조립과 `ShellController` 연결을 합니다(`bootstrap.rs` 104줄).
 
+갱신(2026-12-22, fix-desktop-22 lifecycle-parity): 원본 `src-tauri/src/lib.rs`의 setup·창 이벤트·종료 처리와 앱 전역 provider를 native와 한 줄씩 대조한 표가 QA `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-22-lifecycle-parity.md` 2절입니다. native에는 원본 setup 첫 단계의 PATH 보정(`fix_path_env::fix()`)이 없습니다(같은 문서 6절 1). 창 닫기(`close`)와 직접 종료(`on_exit` → `exit_application`)는 같은 `shutdown`을 부르며, `shutdown`은 worker·초안 mirror·위치·배치 저장을 모두 실행한 뒤 첫 오류를 돌려줍니다.
+
 ## 3. 앱 crate 내부 구조
 
 ### 3.1 파일 규칙
@@ -183,6 +185,8 @@ worker는 직렬이라 한 명령이 오래 걸리면 뒤 명령이 모두 기�
 `TaskSupervisor`(`crates/taide-runtime/src/task_supervisor.rs`)의 `spawn_transient(name, future) -> bool`(94줄)은 감독이 멈췄으면(`is_stopped`) `false`를 돌려줍니다. `run_blocking_result(name, closure)`(132줄)는 blocking 작업을 감독 아래 실행합니다. 감독 밖에서 `tokio::spawn`·`std::thread::spawn`을 새로 쓰지 않습니다. 종료 때 회수되지 않는 작업이 생기기 때문입니다. Git lane은 이 패턴을 `spawn_reply(worker, name, future, refused) -> Option<HostReply>` 보조 함수로 묶었습니다(`lane/git` 커밋 `5195d415`의 `domains/git.rs` 311줄).
 
 LSP는 별도 채널입니다. `crate::lsp::LspBridge`가 자기 worker와 `lsp::Reply` enum을 가지며, `background_tick`의 `poll_lsp`(편집기 영역 메서드)가 꺼냅니다. 탐색기 관련 LSP 응답 5종(`WorkspaceSymbols`, `ExplorerPasted`, `ExplorerCreated`, `ExplorerRenamed`, `ExplorerDeleteFinished`)만 `apply_explorer_search_lsp_reply`로 넘깁니다(seams 2.8절).
+
+갱신(2026-12-22, fix-desktop-22 layout-autosave): 감독 아래 주기 task는 `application-ports.rs`의 `agent-poll`·`ide-reconcile`·`layout-flush`(2,000 ms, 원본 `src-tauri/src/lib.rs` 1090~1097행)이고 `NativeApplication::new_with_overrides`가 이 순서로 시작합니다. 문서 admission(`PreparedDocument`)·app file 읽기(`PreparedRead`)·missing draft·untitled 준비 값은 mutation guard를 응답에 담아 UI frame이 commit할 때 놓으므로, UI thread(앱 검사의 검사 thread 포함)는 frame을 돌리지 않고 guard를 기다리면 안 됩니다. 제품은 종료 때만 기다리며 그 전에 `HostBridge::disconnect`로 대기 응답을 버립니다. QA `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-22-layout-autosave.md` 4.1절.
 
 ## 5. `ShellIntent`·`ShellSurfaces`·`AppSurfaces`·`FrameOutput`
 
