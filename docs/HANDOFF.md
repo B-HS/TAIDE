@@ -1,8 +1,8 @@
-# HANDOFF — 2026-12-22 15:45 (TS·Tauri 제거 뒤, 정식 출시 전. lane 두 개가 중단된 상태)
+# HANDOFF — 2026-12-22 22:30 (정식 출시 전, 화면을 원본과 맞추는 중)
 
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`, 날짜별 기록은 `docs/PROCESS.md`("새 기기에서 이어감" 줄 아래)입니다.
 > 이전 HANDOFF 는 git 에 있습니다: `git show 14f35cd2:docs/HANDOFF.md`(2026-12-17 스냅샷에 갱신을 더한 것. 완료 표와 결정 표 전문).
-> 갱신(2026-12-22 21:40): 원래 기기(`/Users/hyunseokbyun/development/TAIDE`, 18코어, 메모리 128GiB)에서 이어받아 `fix-desktop-23`(`fb30fb50`, 게이트 `gate-1222e`)과 `fix-desktop-22`(`66d8d968`, 게이트 `gate-1222f`, 루트 workspace 2217 통과)를 병합했습니다. 지금 도는 것은 두 가지입니다: `fix-desktop-24`(PATH 보정, `wf_6e685a7b-80f`)와 주요 화면 원본 대조(읽기 전용, `wf_eb8ede27-b55`). 끊기면 앞의 것은 worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-24` 에서 script 를 새로 실행하고, 뒤의 것은 `docs/utils/2026-12-22-native-screen-parity-audit.js` 를 다시 실행합니다(결과가 파일로 남지 않으므로 끝나면 메인이 QA 문서로 옮김).
+> 갱신(2026-12-22 22:30): 원래 기기(`/Users/hyunseokbyun/development/TAIDE`, 18코어, 메모리 128GiB)에서 `fix-desktop-22`·`23`·`24` 를 모두 병합했습니다(마지막 게이트 `gate-1222g`, `4e557d6c`). 화면 원본 대조의 1·2단계가 끝났고(`docs/quality-assurance/2026-12-22-native-screen-parity-audit.md`), 3단계의 1차 lane 세 개(`fix-desktop-25`·`26`·`29`)와 편집기 재대조를 띄울 준비가 됐습니다. 끊기면 `docs/utils/2026-12-13-native-fix-lanes/fix-desktop-<번호>.json` 으로 script 를 다시 만들어 실행합니다. 아래 0.1절의 lane worktree 되살리기와 3.2절은 끝난 일입니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -125,9 +125,12 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 
 1. (완료, 2026-12-22 20:15) 원래 기기에서 0.1절의 준비를 마쳤습니다.
 2. (완료, 2026-12-22 21:36) `fix-desktop-22` 병합, 게이트, 루트 workspace 검사.
-3. (진행 중) `fix-desktop-24`(Finder·Dock 실행 때의 PATH 보정). 지시문 `docs/utils/2026-12-13-native-fix-lanes/fix-desktop-24.json`. 끝나면 검수 → 병합 → 게이트 → 루트 workspace 검사(공용 crate `taide-infra` 변경) → 푸시 → CI → 회수.
-4. 병합이 끝나면 원격의 `lane/fix-desktop-22`·`lane/fix-desktop-23` 을 지워도 되는지 사용자에게 묻고 지웁니다. `fb30fb50`(`fix-desktop-23` 병합분)의 CI run 51055484374 는 멈춘 시점에 실행 중이었고(`rust`·`native (ui)` 통과, 나머지 진행 중), 이 문서 push 가 그 실행을 취소하므로 다음 실행의 결과로 확인합니다.
-5. (진행 중) 주요 화면을 원본(`old-taide`)과 비교하고 고칩니다. 1단계 코드 대조(`wf_eb8ede27-b55`) → 2단계 화면 캡처 비교(실행용 worktree `old-taide-run`) → 3단계 수정 lane. 자세한 순서는 `docs/PROCESS.md` 의 "주요 화면 원본 대조" 줄입니다.
+3. (완료, 2026-12-22 22:25) `fix-desktop-24`(Finder·Dock 실행 때의 PATH 보정) 병합 `4e557d6c`, 게이트 `gate-1222g`, 루트 workspace 2234 통과.
+4. 원격의 `lane/fix-desktop-22`·`lane/fix-desktop-23` 을 지워도 되는지 사용자에게 묻고 지웁니다(두 lane 모두 병합됨).
+5. (진행 중) 주요 화면을 원본(`old-taide`)과 비교하고 고칩니다. 결과와 lane 배정은 `docs/quality-assurance/2026-12-22-native-screen-parity-audit.md`, 비교 도구는 `docs/utils/2026-12-22-native-screen-driver/README.md`, 진행은 `docs/PROCESS.md` 의 "주요 화면 원본 대조" 줄입니다.
+    - 1차: `fix-desktop-25`(LSP 능력 누락. TypeScript 문제가 나오지 않는 결함이라 출시를 막음), `fix-desktop-26`(공통 부품), `fix-desktop-29`(큰 이미지·HWP), 편집기 재대조(읽기 전용)
+    - 2차(1차 병합 뒤 지시문 작성): 27 셸, 28 설정, 30 사이드바·Git, 31 미리보기 화면·터미널, 32 편집기
+    - 고친 뒤 같은 화면을 다시 찍어 비교하고, 끝나면 비교에 쓴 것(원본 실행용 worktree `old-taide-run` 과 target, `~/Library/Application Support/net.gumyo.taide.parity`, Vite 개발 서버)을 정리
 6. 출시 준비: `native/taide-native-app/Cargo.toml` 의 version(지금 0.1.0)과 lockfile 을 출시 버전으로 올리고, 노트 초안 `docs/release-notes/v0.5.0.md` 를 확정합니다. 버전 0.5.0 은 메인의 제안이고 사용자 확인 전입니다.
 7. 버전과 노트를 사용자에게 보여 주고 확인받은 뒤 태그를 올려 정식 release 를 공개합니다. 이어서 6절의 직접 확인 목록을 하나로 모아 넘깁니다.
 

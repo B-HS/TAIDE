@@ -1,0 +1,26 @@
+[package]
+name = "native-screen-driver"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+taide-native-app = { path = "@WORKTREE@/native/taide-native-app" }
+taide-runtime = { path = "@WORKTREE@/crates/taide-runtime" }
+eframe = { version = "=0.36.2", path = "@WORKTREE@/native/vendor/eframe", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "preserve_empty_paste_shortcuts"] }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[patch.crates-io]
+egui = { path = "@WORKTREE@/native/vendor/egui-input" }
+vte = { path = "@WORKTREE@/native/vendor/vte" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

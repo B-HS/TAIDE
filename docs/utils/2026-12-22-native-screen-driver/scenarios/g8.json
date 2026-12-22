@@ -1,0 +1,198 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "click",
+   "text": "index.ts",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "format.ts",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 700,
+   "button": "right"
+  },
+  {
+   "op": "capture",
+   "name": "56-explorer-menu",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "삭제",
+   "exact": true,
+   "ms": 800
+  },
+  {
+   "op": "capture",
+   "name": "59-delete-dialog",
+   "ms": 500
+  },
+  {
+   "op": "key",
+   "key": "Escape",
+   "ms": 350
+  },
+  {
+   "op": "click",
+   "text": "format.ts",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 700,
+   "button": "right"
+  },
+  {
+   "op": "click",
+   "text": "이름 변경",
+   "exact": true,
+   "ms": 700
+  },
+  {
+   "op": "capture",
+   "name": "60-explorer-rename",
+   "ms": 500
+  },
+  {
+   "op": "key",
+   "key": "Escape",
+   "ms": 350
+  },
+  {
+   "op": "click",
+   "text": "format.ts",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "button": "right",
+   "ms": 700
+  },
+  {
+   "op": "capture",
+   "name": "57-tab-menu",
+   "ms": 500
+  },
+  {
+   "op": "key",
+   "key": "Escape",
+   "ms": 350
+  },
+  {
+   "op": "click",
+   "at": [
+    1384,
+    47
+   ],
+   "ms": 700
+  },
+  {
+   "op": "capture",
+   "name": "58-new-tab-menu",
+   "ms": 500
+  },
+  {
+   "op": "key",
+   "key": "Escape",
+   "ms": 350
+  },
+  {
+   "op": "click",
+   "at": [
+    28,
+    101
+   ],
+   "ms": 700
+  },
+  {
+   "op": "capture",
+   "name": "61-project-menu",
+   "ms": 500
+  },
+  {
+   "op": "key",
+   "key": "Escape",
+   "ms": 350
+  },
+  {
+   "op": "click",
+   "at": [
+    28,
+    57
+   ],
+   "button": "right",
+   "ms": 700
+  },
+  {
+   "op": "capture",
+   "name": "62-project-context",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "프로젝트 표시",
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "66-project-display-dialog",
+   "ms": 500
+  },
+  {
+   "op": "key",
+   "key": "Escape",
+   "ms": 350
+  },
+  {
+   "op": "move",
+   "at": [
+    104,
+    47
+   ],
+   "ms": 1500
+  },
+  {
+   "op": "capture",
+   "name": "63-tooltip",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "CPU",
+   "ms": 1500
+  },
+  {
+   "op": "capture",
+   "name": "64-system-usage",
+   "ms": 500
+  }
+ ]
+}

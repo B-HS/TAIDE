@@ -1,0 +1,98 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "click",
+   "at": [
+    28,
+    848
+   ],
+   "ms": 900
+  },
+  {
+   "op": "click",
+   "text": "키맵",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "click",
+   "text": "전체 단축키 편집",
+   "ms": 1200
+  },
+  {
+   "op": "capture",
+   "name": "40-keybindings",
+   "ms": 500
+  },
+  {
+   "op": "key",
+   "key": "Escape",
+   "ms": 350
+  },
+  {
+   "op": "click",
+   "text": "스니펫",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "click",
+   "text": "스니펫 관리",
+   "exact": true,
+   "ms": 1200
+  },
+  {
+   "op": "capture",
+   "name": "41-snippets",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "설정으로 돌아가기",
+   "ms": 900,
+   "optional": true
+  },
+  {
+   "op": "click",
+   "text": "모양",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "click",
+   "text": "새 테마 만들기",
+   "ms": 1500
+  },
+  {
+   "op": "capture",
+   "name": "42-theme-editor",
+   "ms": 500
+  }
+ ]
+}

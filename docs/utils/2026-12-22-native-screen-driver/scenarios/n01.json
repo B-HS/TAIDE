@@ -1,0 +1,37 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "settle",
+   "ms": 1500
+  },
+  {
+   "op": "capture",
+   "name": "02-editor-ts",
+   "ms": 1500
+  },
+  {
+   "op": "click",
+   "text": "Welcome",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 400
+  },
+  {
+   "op": "capture",
+   "name": "01-welcome"
+  }
+ ]
+}

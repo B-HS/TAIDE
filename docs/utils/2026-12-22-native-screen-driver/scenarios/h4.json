@@ -1,0 +1,62 @@
+{
+ "settings": {
+  "themeId": "taide-light"
+ },
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "settle",
+   "ms": 6000
+  },
+  {
+   "op": "capture",
+   "name": "70-light-editor",
+   "ms": 900
+  },
+  {
+   "op": "click",
+   "at": [
+    132,
+    47
+   ],
+   "ms": 1800
+  },
+  {
+   "op": "capture",
+   "name": "71-light-git",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "at": [
+    76,
+    47
+   ],
+   "ms": 600
+  },
+  {
+   "op": "click",
+   "text": "설정",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 500
+  },
+  {
+   "op": "capture",
+   "name": "72-light-settings",
+   "ms": 1200
+  }
+ ]
+}

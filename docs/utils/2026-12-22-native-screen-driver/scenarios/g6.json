@@ -1,0 +1,85 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "settle",
+   "ms": 1500
+  },
+  {
+   "op": "key",
+   "key": "P",
+   "mods": "cmd shift",
+   "ms": 800
+  },
+  {
+   "op": "capture",
+   "name": "43-palette-commands",
+   "ms": 500
+  },
+  {
+   "op": "key",
+   "key": "Escape",
+   "ms": 350
+  },
+  {
+   "op": "key",
+   "key": "P",
+   "mods": "cmd",
+   "ms": 800
+  },
+  {
+   "op": "capture",
+   "name": "44-quick-open",
+   "ms": 500
+  },
+  {
+   "op": "type",
+   "text": "ind",
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "45-quick-open-query",
+   "ms": 500
+  },
+  {
+   "op": "key",
+   "key": "Escape",
+   "ms": 350
+  },
+  {
+   "op": "click",
+   "at": [
+    700,
+    700
+   ],
+   "ms": 400
+  },
+  {
+   "op": "click",
+   "at": [
+    352,
+    108
+   ],
+   "ms": 400
+  },
+  {
+   "op": "key",
+   "key": "F",
+   "mods": "cmd alt",
+   "ms": 800
+  },
+  {
+   "op": "capture",
+   "name": "46-find-replace",
+   "ms": 500
+  }
+ ]
+}

@@ -1,0 +1,161 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "click",
+   "text": "README.md",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 500
+  },
+  {
+   "op": "capture",
+   "name": "50-markdown-source",
+   "ms": 1500
+  },
+  {
+   "op": "click",
+   "at": [
+    1380,
+    113
+   ],
+   "ms": 1500
+  },
+  {
+   "op": "capture",
+   "name": "50-markdown-preview",
+   "ms": 1500
+  },
+  {
+   "op": "click",
+   "at": [
+    1380,
+    113
+   ],
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "sales.csv",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 500
+  },
+  {
+   "op": "capture",
+   "name": "51-csv",
+   "ms": 1200
+  },
+  {
+   "op": "click",
+   "text": "shape.svg",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 500
+  },
+  {
+   "op": "capture",
+   "name": "52-svg",
+   "ms": 1200
+  },
+  {
+   "op": "click",
+   "text": "assets",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 600
+  },
+  {
+   "op": "click",
+   "text": "icon.png",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 1200,
+   "count": 2
+  },
+  {
+   "op": "capture",
+   "name": "53-png",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "data",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 600
+  },
+  {
+   "op": "click",
+   "text": "settings.json",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 1200,
+   "count": 2
+  },
+  {
+   "op": "capture",
+   "name": "54-json",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "Terminal",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 500
+  },
+  {
+   "op": "capture",
+   "name": "55-terminal",
+   "ms": 2500
+  }
+ ]
+}

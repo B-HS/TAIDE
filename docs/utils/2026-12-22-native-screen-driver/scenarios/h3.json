@@ -1,0 +1,83 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "click",
+   "text": "index.ts",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "main.rs",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 900
+  },
+  {
+   "op": "click",
+   "text": "index.ts",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "format.ts",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "button": "right",
+   "ms": 700
+  },
+  {
+   "op": "click",
+   "text": "분할",
+   "exact": true,
+   "ms": 700
+  },
+  {
+   "op": "capture",
+   "name": "57-tab-menu-split",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "오른쪽으로 분할",
+   "exact": true,
+   "ms": 1500
+  },
+  {
+   "op": "capture",
+   "name": "65-split-right",
+   "ms": 900
+  }
+ ]
+}

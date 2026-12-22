@@ -1,0 +1,246 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "click",
+   "at": [
+    28,
+    848
+   ],
+   "ms": 1000
+  },
+  {
+   "op": "capture",
+   "name": "10-settings",
+   "ms": 800
+  },
+  {
+   "op": "click",
+   "text": "모양",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-01",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "언어",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-02",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "인터페이스",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-03",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "알림",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-04",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "에디터",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-05",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "스니펫",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-06",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "터미널",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-07",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "키맵",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-08",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "LSP 서버",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-09",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "AI",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-10",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "플러그인",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-11",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "GitHub 동기화",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-12",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "성능 진단",
+   "exact": true,
+   "within": [
+    296,
+    130,
+    520,
+    600
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "20-settings-13",
+   "ms": 500
+  }
+ ]
+}

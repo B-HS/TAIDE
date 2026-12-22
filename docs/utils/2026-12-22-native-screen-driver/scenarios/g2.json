@@ -1,0 +1,111 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "click",
+   "at": [
+    104,
+    47
+   ],
+   "ms": 500
+  },
+  {
+   "op": "capture",
+   "name": "06-search-empty",
+   "ms": 500
+  },
+  {
+   "op": "type",
+   "text": "user",
+   "ms": 300
+  },
+  {
+   "op": "key",
+   "key": "Enter",
+   "ms": 1500
+  },
+  {
+   "op": "capture",
+   "name": "07-search-results",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "at": [
+    132,
+    47
+   ],
+   "ms": 500
+  },
+  {
+   "op": "settle",
+   "ms": 1500
+  },
+  {
+   "op": "capture",
+   "name": "08-git",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "스태시",
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 700
+  },
+  {
+   "op": "capture",
+   "name": "11-git-stash-open",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "main",
+   "exact": true,
+   "within": [
+    56,
+    600,
+    296,
+    876
+   ],
+   "offset": [
+    60,
+    0
+   ],
+   "ms": 1200
+  },
+  {
+   "op": "capture",
+   "name": "12-git-commit-detail",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "at": [
+    160,
+    47
+   ],
+   "ms": 500
+  },
+  {
+   "op": "settle",
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "09-outline",
+   "ms": 500
+  }
+ ]
+}

@@ -1,0 +1,80 @@
+{
+ "data_dir": "(shot.sh 가 채움)",
+ "open": [],
+ "size": [
+  1400,
+  900
+ ],
+ "scale": 1,
+ "out": "(shot.sh 가 채움)",
+ "steps": [
+  {
+   "op": "settle",
+   "ms": 9000
+  },
+  {
+   "op": "capture",
+   "name": "02-editor-ts",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "text": "main.rs",
+   "exact": true,
+   "within": [
+    56,
+    96,
+    296,
+    876
+   ],
+   "ms": 400
+  },
+  {
+   "op": "capture",
+   "name": "03-editor-rust",
+   "ms": 1500
+  },
+  {
+   "op": "click",
+   "text": "index.ts",
+   "exact": true,
+   "within": [
+    296,
+    28,
+    1400,
+    65
+   ],
+   "ms": 500
+  },
+  {
+   "op": "settle",
+   "ms": 800
+  },
+  {
+   "op": "click",
+   "at": [
+    23,
+    889
+   ],
+   "ms": 900
+  },
+  {
+   "op": "capture",
+   "name": "04-problems",
+   "ms": 500
+  },
+  {
+   "op": "click",
+   "at": [
+    23,
+    889
+   ],
+   "ms": 600
+  },
+  {
+   "op": "capture",
+   "name": "05-problems-closed",
+   "ms": 500
+  }
+ ]
+}
