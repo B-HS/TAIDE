@@ -525,7 +525,9 @@ pub(super) fn choose_tab_menu(
     let deadline = Instant::now() + DEADLINE;
     let (menu, target) = loop {
         let output = send(application, Vec::new());
-        if let Some(target) = node_rect(&output, item, egui::Rect::EVERYTHING) {
+        if let Some(target) = node_rect(&output, item, egui::Rect::EVERYTHING)
+            && !taide_native_ui::ui_menu::is_moving(context)
+        {
             break (labels(&output), target);
         }
         assert!(
@@ -1141,6 +1143,120 @@ fn 실제_app_보조_창_탐색기_reveal_rename은_메인_사이드바가_열�
                 })
         },
     );
+}
+
+#[test]
+fn 실제_app_탐색기_빈_곳_메뉴는_메인_창과_보조_창이_같은_프로젝트를_보여도_연_창에서_끝까지_나타난다()
+ {
+    const FILE: &str = "other.txt";
+    const ROWS_BELOW: f32 = 3.0;
+    let mut fixture = Fixture {
+        directory: std::env::temp_dir().join(format!(
+            "taide-native-auxiliary-blank-menu-{}",
+            ProjectId::new()
+        )),
+        application: None,
+    };
+    let data = fixture.directory.join("data");
+    let root = fixture.directory.join("alpha");
+    for directory in [&data, &root] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    for name in ["notes.txt", FILE] {
+        std::fs::write(root.join(name), "synthetic\n").unwrap();
+    }
+    let alpha = ProjectId::new();
+    let slot = ShellSlotId::new();
+    let state = isolated_state(data);
+    insert_project(&state, &alpha, &root, "alpha", false);
+    {
+        let mut layouts = state.layouts.write();
+        let layout = layouts.get_mut(&alpha).unwrap();
+        layout.shell_view.sidebar_collapsed = false;
+        layout.auxiliary_windows = vec![auxiliary_window(
+            FIRST_SLOT,
+            &file_tab(&root.join("notes.txt")),
+        )];
+    }
+    {
+        let mut session = state.session.write();
+        session.projects = vec![project_ref(&alpha, &root, "alpha")];
+        session.active_project = Some(alpha.clone());
+        session.shell_slots = Some(ShellSlotTree::Leaf {
+            slot_id: slot.clone(),
+            project_id: alpha.clone(),
+        });
+        session.focused_shell_slot = Some(slot);
+    }
+    let context = launch(&mut fixture, state);
+    let viewports = install_viewports(&context);
+    let application = fixture.application.as_mut().unwrap();
+    let auxiliary = viewport_of(application, &alpha, FIRST_SLOT);
+    let new_file = presentation::message(&application.locale, "explorer.newFile", &[]);
+    let send = |application: &mut NativeApplication,
+                window: egui::ViewportId,
+                events: Vec<egui::Event>| {
+        if window == egui::ViewportId::ROOT {
+            return step(application, &context, events);
+        }
+        viewports.borrow_mut().events.insert(window, events);
+        step(application, &context, Vec::new());
+        viewports.borrow().outputs[&window].clone()
+    };
+    let until = |application: &mut NativeApplication,
+                 window: egui::ViewportId,
+                 phase: &str,
+                 ready: &dyn Fn(&egui::FullOutput) -> bool| {
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            let output = send(application, window, Vec::new());
+            if ready(&output) {
+                return output;
+            }
+            assert!(Instant::now() < deadline, "{window:?}: {phase}");
+            crate::idle_step::idle(&context);
+        }
+    };
+    let row = |output: &egui::FullOutput| node_rect(output, FILE, egui::Rect::EVERYTHING);
+    for window in [egui::ViewportId::ROOT, auxiliary] {
+        until(
+            application,
+            window,
+            "both explorers list the file",
+            &|output| row(output).is_some(),
+        );
+    }
+    for window in [egui::ViewportId::ROOT, auxiliary, egui::ViewportId::ROOT] {
+        let output = send(application, window, Vec::new());
+        let file = row(&output).unwrap();
+        let blank = file.center() + egui::vec2(0.0, file.height() * ROWS_BELOW);
+        send(
+            application,
+            window,
+            pointer(blank, egui::PointerButton::Secondary),
+        );
+        let shown = until(application, window, "the blank menu settles", &|output| {
+            paints_text(output, &new_file) && !taide_native_ui::ui_menu::is_moving(&context)
+        });
+        assert!(node_rect(&shown, &new_file, egui::Rect::EVERYTHING).is_some());
+        let others = if window == auxiliary {
+            step(application, &context, Vec::new())
+        } else {
+            viewports.borrow().outputs[&auxiliary].clone()
+        };
+        assert!(
+            !paints_text(&others, &new_file),
+            "the menu opened in {window:?} shows in the other window"
+        );
+        send(
+            application,
+            window,
+            key(egui::Key::Escape, egui::Modifiers::NONE),
+        );
+        until(application, window, "the blank menu closes", &|output| {
+            !paints_text(output, &new_file) && !taide_native_ui::ui_menu::is_moving(&context)
+        });
+    }
 }
 
 fn wide_step(application: &mut NativeApplication, context: &egui::Context) -> egui::FullOutput {
@@ -1865,7 +1981,9 @@ fn 실제_app_보조_창_파일_탭_메뉴의_다시열기는_편집기와_미�
                 ready: &dyn Fn(&egui::FullOutput) -> Option<egui::Rect>| {
         let deadline = Instant::now() + DEADLINE;
         loop {
-            if let Some(rect) = ready(&send(application, Vec::new())) {
+            if let Some(rect) = ready(&send(application, Vec::new()))
+                && !taide_native_ui::ui_menu::is_moving(&context)
+            {
                 return rect;
             }
             assert!(Instant::now() < deadline, "phase={phase}");

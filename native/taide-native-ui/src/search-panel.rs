@@ -846,8 +846,7 @@ impl Panel {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, has_history, &history_label)
         });
         let mut chosen = None;
-        let menu = egui::Popup::menu(&history).align(egui::RectAlign::BOTTOM_START);
-        crate::ui_menu::dropdown(menu, |ui, entries| {
+        crate::ui_menu::dropdown(&history, egui::RectAlign::BOTTOM_START, |ui, entries| {
             for term in inputs.history {
                 if entries.item(ui, crate::ui_menu::Item::new(term)).clicked() {
                     chosen = Some(term.clone());

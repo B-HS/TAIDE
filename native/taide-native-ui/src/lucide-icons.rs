@@ -13,17 +13,30 @@ const CACHE_KEY: &str = "taide-lucide-icons";
 /// Each variant is the original `lucide-react` component of the same name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lucide {
+    Check,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
+    ChevronsDownUp,
+    CircleCheck,
+    CircleX,
     Clock,
+    Columns2,
     ExternalLink,
+    FilePlus,
     FileQuestion,
     FileText,
     FileWarning,
     FolderOpen,
+    FolderPlus,
+    Info,
+    Keyboard,
+    LoaderCircle,
+    Minus,
     Music,
     Pin,
     Plus,
+    RefreshCw,
     Search,
     Settings,
     SquareTerminal,
@@ -37,18 +50,31 @@ pub enum Lucide {
 }
 
 impl Lucide {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 34] = [
+        Self::Check,
+        Self::ChevronDown,
         Self::ChevronLeft,
         Self::ChevronRight,
+        Self::ChevronsDownUp,
+        Self::CircleCheck,
+        Self::CircleX,
         Self::Clock,
+        Self::Columns2,
         Self::ExternalLink,
+        Self::FilePlus,
         Self::FileQuestion,
         Self::FileText,
         Self::FileWarning,
         Self::FolderOpen,
+        Self::FolderPlus,
+        Self::Info,
+        Self::Keyboard,
+        Self::LoaderCircle,
+        Self::Minus,
         Self::Music,
         Self::Pin,
         Self::Plus,
+        Self::RefreshCw,
         Self::Search,
         Self::Settings,
         Self::SquareTerminal,
@@ -63,15 +89,34 @@ impl Lucide {
 
     fn source(self) -> &'static [u8] {
         match self {
+            Self::Check => include_bytes!("../../taide-native-app/resources/icons/check.svg"),
+            Self::ChevronDown => {
+                include_bytes!("../../taide-native-app/resources/icons/chevron-down.svg")
+            }
             Self::ChevronLeft => {
                 include_bytes!("../../taide-native-app/resources/icons/chevron-left.svg")
             }
             Self::ChevronRight => {
                 include_bytes!("../../taide-native-app/resources/problems/chevron-right.svg")
             }
+            Self::ChevronsDownUp => {
+                include_bytes!("../../taide-native-app/resources/icons/chevrons-down-up.svg")
+            }
+            Self::CircleCheck => {
+                include_bytes!("../../taide-native-app/resources/problems/circle-check.svg")
+            }
+            Self::CircleX => {
+                include_bytes!("../../taide-native-app/resources/problems/circle-x.svg")
+            }
             Self::Clock => include_bytes!("../../taide-native-app/resources/icons/clock.svg"),
+            Self::Columns2 => {
+                include_bytes!("../../taide-native-app/resources/icons/columns-2.svg")
+            }
             Self::ExternalLink => {
                 include_bytes!("../../taide-native-app/resources/icons/external-link.svg")
+            }
+            Self::FilePlus => {
+                include_bytes!("../../taide-native-app/resources/icons/file-plus.svg")
             }
             Self::FileQuestion => {
                 include_bytes!("../../taide-native-app/resources/icons/file-question-mark.svg")
@@ -85,9 +130,23 @@ impl Lucide {
             Self::FolderOpen => {
                 include_bytes!("../../taide-native-app/resources/icons/folder-open.svg")
             }
+            Self::FolderPlus => {
+                include_bytes!("../../taide-native-app/resources/icons/folder-plus.svg")
+            }
+            Self::Info => include_bytes!("../../taide-native-app/resources/problems/info.svg"),
+            Self::Keyboard => {
+                include_bytes!("../../taide-native-app/resources/keybindings/keyboard.svg")
+            }
+            Self::LoaderCircle => {
+                include_bytes!("../../taide-native-app/resources/icons/loader-circle.svg")
+            }
+            Self::Minus => include_bytes!("../../taide-native-app/resources/icons/minus.svg"),
             Self::Music => include_bytes!("../../taide-native-app/resources/icons/music.svg"),
             Self::Pin => include_bytes!("../../taide-native-app/resources/icons/pin.svg"),
             Self::Plus => include_bytes!("../../taide-native-app/resources/icons/plus.svg"),
+            Self::RefreshCw => {
+                include_bytes!("../../taide-native-app/resources/icons/refresh-cw.svg")
+            }
             Self::Search => include_bytes!("../../taide-native-app/resources/icons/search.svg"),
             Self::Settings => {
                 include_bytes!("../../taide-native-app/resources/icons/settings.svg")

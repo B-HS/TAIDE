@@ -11,6 +11,8 @@ use taide_model::{
     theme::ThemeType,
 };
 
+use crate::line_text;
+
 #[path = "toast-motion.rs"]
 mod motion;
 
@@ -871,11 +873,12 @@ impl<A: Clone> Toasts<A> {
             .iter_mut()
             .map(|toast| {
                 let (background, border, foreground) = colors(theme, toast.kind);
+                let medium = crate::font_families::medium_in(context);
                 let action = toast.action.as_ref().map(|action| {
                     context.fonts_mut(|fonts| {
                         fonts.layout_no_wrap(
                             action.label.clone(),
-                            FontId::proportional(ACTION_FONT),
+                            FontId::new(ACTION_FONT, medium.clone()),
                             action_colors(theme).1,
                         )
                     })
@@ -888,7 +891,7 @@ impl<A: Clone> Toasts<A> {
                     toast.title.clone(),
                     foreground,
                     text_width,
-                    TITLE_LINE_HEIGHT,
+                    (medium, TITLE_LINE_HEIGHT),
                 );
                 let description = toast.description.as_ref().map(|text| {
                     layout(
@@ -896,7 +899,7 @@ impl<A: Clone> Toasts<A> {
                         text.clone(),
                         foreground,
                         text_width,
-                        DESCRIPTION_LINE_HEIGHT,
+                        (egui::FontFamily::Proportional, DESCRIPTION_LINE_HEIGHT),
                     )
                 });
                 let content_height = title.size().y
@@ -1074,12 +1077,11 @@ impl<A: Clone> Toasts<A> {
                     let start = shape_index(ui);
                     let painter = ui.painter().with_clip_rect(Rect::EVERYTHING);
                     painter.add(
-                        egui::epaint::Shadow {
-                            offset: SHADOW_OFFSET,
-                            blur: SHADOW_BLUR,
-                            spread: 0,
-                            color: Color32::from_black_alpha(SHADOW_ALPHA).gamma_multiply(opacity),
-                        }
+                        crate::ui_tokens::css_shadow(
+                            SHADOW_OFFSET,
+                            SHADOW_BLUR,
+                            Color32::from_black_alpha(SHADOW_ALPHA).gamma_multiply(opacity),
+                        )
                         .as_shape(*rect, RADIUS),
                     );
                     painter.rect(
@@ -1176,9 +1178,15 @@ impl<A: Clone> Toasts<A> {
                                 .as_ref()
                                 .map_or(0.0, |galley| DESCRIPTION_GAP + galley.size().y);
                         let text_y = body.center().y - text_height * 0.5;
-                        painter.galley(egui::pos2(text_x, text_y), title.clone(), foreground);
+                        line_text::paint(
+                            &painter,
+                            egui::pos2(text_x, text_y),
+                            title.clone(),
+                            foreground,
+                        );
                         if let Some(description) = &description {
-                            painter.galley(
+                            line_text::paint(
+                                &painter,
                                 egui::pos2(text_x, text_y + title.size().y + DESCRIPTION_GAP),
                                 description.clone(),
                                 foreground,
@@ -1609,9 +1617,9 @@ fn layout(
     text: String,
     color: Color32,
     width: f32,
-    line_height: f32,
+    (family, line_height): (egui::FontFamily, f32),
 ) -> Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::simple(text, FontId::proportional(FONT), color, width);
+    let mut job = egui::text::LayoutJob::simple(text, FontId::new(FONT, family), color, width);
     for section in &mut job.sections {
         section.format.line_height = Some(line_height);
     }
@@ -3672,7 +3680,7 @@ mod tests {
             "Synthetic info".into(),
             Color32::WHITE,
             WIDTH - (PADDING + BORDER) * 2.0 - icon_space,
-            TITLE_LINE_HEIGHT,
+            (crate::font_families::medium_in(&context), TITLE_LINE_HEIGHT),
         );
         assert!(
             (toasts.hit_targets[0].card.height()
@@ -3694,6 +3702,63 @@ mod tests {
             &shape.shape,
             egui::Shape::Rect(rect) if rect.fill == background
         )));
+    }
+
+    #[test]
+    fn 제목과_설명과_동작_글은_원본_줄_상자와_단추의_세로_가운데에_그린다() {
+        const TITLE: &str = "Synthetic title";
+        const DESCRIPTION: &str = "Synthetic description";
+        const LABEL: &str = "Synthetic action";
+        let context = egui::Context::default();
+        let now = Instant::now();
+        let mut toasts = Toasts::<Probe>::with_actions().unwrap();
+        toasts.notify(
+            Kind::Error,
+            TITLE.into(),
+            Options {
+                description: Some(DESCRIPTION.into()),
+                action: Some(Action {
+                    id: Probe::Retry,
+                    label: LABEL.into(),
+                }),
+            },
+            now,
+        );
+        action_frame(&mut toasts, &context, now, Vec::new());
+        let output = action_frame(
+            &mut toasts,
+            &context,
+            now + Duration::from_millis(400),
+            Vec::new(),
+        );
+        let target = &toasts.hit_targets[0];
+        let heights = [TITLE, DESCRIPTION].map(|value| {
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == value => {
+                        Some(text.galley.size().y)
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        });
+        let top = target.card.center().y - (heights[0] + DESCRIPTION_GAP + heights[1]) / 2.0;
+        for (text, center) in [
+            (TITLE, top + TITLE_LINE_HEIGHT / 2.0),
+            (
+                DESCRIPTION,
+                top + heights[0] + DESCRIPTION_GAP + DESCRIPTION_LINE_HEIGHT / 2.0,
+            ),
+            (LABEL, target.action.unwrap().center().y),
+        ] {
+            let painted = crate::line_text::tests::painted(&output, text).center().y;
+            assert!(
+                (painted - center).abs() <= crate::line_text::tests::HALF_PIXEL,
+                "{text}: {painted} instead of {center}"
+            );
+        }
     }
 
     #[test]
@@ -3800,5 +3865,59 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    fn 제목과_동작_글은_원본_sonner처럼_medium이고_설명은_보통_굵기다() {
+        const TITLE: &str = "Synthetic title";
+        const DESCRIPTION: &str = "Synthetic description";
+        const LABEL: &str = "Synthetic action";
+        let context = egui::Context::default();
+        let medium = egui::FontFamily::Name(crate::font_families::MEDIUM_FAMILY.into());
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.families.insert(
+            medium.clone(),
+            fonts.families[&egui::FontFamily::Proportional].clone(),
+        );
+        context.set_fonts(fonts);
+        let now = Instant::now();
+        let mut toasts = Toasts::<Probe>::with_actions().unwrap();
+        toasts.notify(
+            Kind::Error,
+            TITLE.into(),
+            Options {
+                description: Some(DESCRIPTION.into()),
+                action: Some(Action {
+                    id: Probe::Retry,
+                    label: LABEL.into(),
+                }),
+            },
+            now,
+        );
+        action_frame(&mut toasts, &context, now, Vec::new());
+        let output = action_frame(
+            &mut toasts,
+            &context,
+            now + Duration::from_millis(400),
+            Vec::new(),
+        );
+        for (text, family) in [
+            (TITLE, &medium),
+            (DESCRIPTION, &egui::FontFamily::Proportional),
+            (LABEL, &medium),
+        ] {
+            let galley = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(shape) if shape.galley.text() == text => Some(&shape.galley),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing {text}"));
+            assert_eq!(
+                &galley.job.sections[0].format.font_id.family, family,
+                "{text}"
+            );
+        }
     }
 }

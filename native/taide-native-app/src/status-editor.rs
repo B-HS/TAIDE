@@ -1,4 +1,4 @@
-use eframe::egui::{self, Color32, FontId, Id, Rect, Response, Stroke, Ui, vec2};
+use eframe::egui::{self, Color32, FontId, Id, Rect, Response, Ui, vec2};
 use taide_model::{
     error::AppResult,
     locale::ResolvedLocale,
@@ -6,7 +6,12 @@ use taide_model::{
     theme::ResolvedTheme,
 };
 use taide_native_editor::{store::EditorStore, view::ViewKey};
-use taide_native_ui::lucide_icons::{self, Lucide};
+use taide_native_ui::{
+    line_text,
+    lucide_icons::{self, Lucide},
+    ui_focus,
+    ui_tokens::RADIUS_SM,
+};
 
 use crate::{
     host::HostCommand,
@@ -15,14 +20,11 @@ use crate::{
 
 const TEXT_SIZE: f32 = 11.0;
 const ICON_SIZE: f32 = 12.0;
-const ICON_VIEWBOX: f32 = 24.0;
-const ICON_STROKE: f32 = 2.0;
 const ICON_SLOT: f32 = 14.0;
 const CONTROL_SIDE: f32 = 16.0;
 const VALUE_WIDTH: f32 = 24.0;
 const CONTROL_GAP: f32 = 2.0;
 const STEPPER_WIDTH: f32 = ICON_SLOT + CONTROL_SIDE * 2.0 + VALUE_WIDTH + CONTROL_GAP * 3.0;
-const CORNER_RADIUS: u8 = 2;
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -46,6 +48,13 @@ impl Target {
             Self::Terminal => HostCommand::Settings(
                 crate::domains::settings::Command::SetTerminalFontSize(value),
             ),
+        }
+    }
+
+    fn icon(self) -> Lucide {
+        match self {
+            Self::Editor => Lucide::Type,
+            Self::Terminal => Lucide::SquareTerminal,
         }
     }
 
@@ -86,6 +95,7 @@ pub(crate) struct Appearance {
     foreground: Color32,
     muted: Color32,
     hover: Color32,
+    focus: Color32,
     tooltip: crate::tooltips::Appearance,
 }
 
@@ -95,6 +105,7 @@ impl Appearance {
             foreground: color(theme, "app.foreground")?,
             muted: color(theme, "appSidebar.iconDefault")?,
             hover: color(theme, "appSidebar.itemHover")?,
+            focus: color(theme, "app.focusBorder")?,
             tooltip: crate::tooltips::Appearance::new(theme)?,
         })
     }
@@ -119,7 +130,7 @@ pub(crate) fn show_cursor(
 ) {
     if let Some((line, column)) = position {
         ui.add(
-            egui::Label::new(
+            line_text::Label::new(
                 egui::RichText::new(message(
                     locale,
                     "editor.cursorPosition",
@@ -147,11 +158,7 @@ fn icon_id(context: &egui::Context, target: Target) -> Id {
     Id::new(("native-status-font-icon", context.viewport_id(), target))
 }
 
-fn paint_icon(ui: &Ui, rect: Rect, target: Target, color: Color32) {
-    let icon = match target {
-        Target::Editor => Lucide::Type,
-        Target::Terminal => Lucide::SquareTerminal,
-    };
+fn paint_icon(ui: &Ui, rect: Rect, icon: Lucide, color: Color32) {
     lucide_icons::paint(
         ui.painter(),
         Rect::from_center_size(rect.center(), vec2(ICON_SIZE, ICON_SIZE)),
@@ -188,19 +195,26 @@ fn button(
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
     });
-    let highlighted = response.hovered() || response.has_focus();
+    let highlighted = response.hovered();
     let foreground = if highlighted || operation == Operation::Reset {
         appearance.foreground
     } else {
         appearance.muted
     };
     if highlighted && operation != Operation::Reset {
-        ui.painter().rect_filled(
-            rect,
-            egui::CornerRadius::same(CORNER_RADIUS),
-            appearance.hover,
-        );
+        ui.painter().rect_filled(rect, RADIUS_SM, appearance.hover);
     }
+    ui_focus::paint_outline(
+        ui,
+        &response,
+        rect,
+        if operation == Operation::Reset {
+            0.0
+        } else {
+            RADIUS_SM
+        },
+        appearance.focus,
+    );
     if operation == Operation::Reset {
         let text = ui.painter().layout_no_wrap(
             value.to_string(),
@@ -210,16 +224,12 @@ fn button(
         ui.painter()
             .galley(rect.center() - text.size() / 2.0, text, foreground);
     } else {
-        let scale = ICON_SIZE / ICON_VIEWBOX;
-        let origin = rect.center() - vec2(ICON_SIZE, ICON_SIZE) / 2.0;
-        let point = |[x, y]: [f32; 2]| origin + vec2(x, y) * scale;
-        let stroke = Stroke::new(ICON_STROKE * scale, foreground);
-        ui.painter()
-            .line_segment([point([5.0, 12.0]), point([19.0, 12.0])], stroke);
-        if operation == Operation::Increase {
-            ui.painter()
-                .line_segment([point([12.0, 5.0]), point([12.0, 19.0])], stroke);
-        }
+        let icon = if operation == Operation::Increase {
+            Lucide::Plus
+        } else {
+            Lucide::Minus
+        };
+        paint_icon(ui, rect, icon, foreground);
     }
     tooltips.show(&response, &label, egui::RectAlign::TOP, &appearance.tooltip);
     response
@@ -242,7 +252,7 @@ pub(crate) fn show_font(
             let (rect, _) =
                 ui.allocate_exact_size(vec2(ICON_SLOT, ICON_SLOT), egui::Sense::hover());
             let response = ui.interact(rect, icon_id(ui.ctx(), target), egui::Sense::hover());
-            paint_icon(ui, rect, target, appearance.muted);
+            paint_icon(ui, rect, target.icon(), appearance.muted);
             tooltips.show(
                 &response,
                 &message(locale, target.label(), &[]),
@@ -707,6 +717,102 @@ mod tests {
         }
     }
 
+    #[test]
+    fn 글꼴_단추와_사용량_단추는_원본처럼_키보드_초점에만_app_focus_border_테두리를_그리고_hover_바탕은_칠하지_않는다()
+     {
+        const CONTROLS: usize = 7;
+        let state = AppState::new(AppPaths::new(
+            std::env::temp_dir().join(format!("taide-status-focus-{}", ProjectId::new())),
+        ));
+        let theme =
+            taide_runtime::theme_actions::theme_get(&state, "vscode-dark-modern".into()).unwrap();
+        let focus = color(&theme, "app.focusBorder").unwrap();
+        let appearance = Appearance::new(&theme).unwrap();
+        let system_appearance = crate::system_usage_view::Appearance::new(&theme).unwrap();
+        let mut icon = crate::system_usage_view::Icon::new().unwrap();
+        let locale = taide_runtime::locale_actions::locale_get(&state, "en".into()).unwrap();
+        let context = egui::Context::default();
+        taide_native_ui::ui_focus::install(&context);
+        let tooltips = crate::tooltips::Provider::default();
+        let usage = taide_model::system::SystemUsage {
+            cpu_percent: None,
+            memory_bytes: 0.0,
+        };
+        let mut render = |events: Vec<egui::Event>| {
+            let mut commands = Vec::new();
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(SCREEN_WIDTH * 2.0, SCREEN_HEIGHT),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.horizontal(|ui| {
+                        crate::system_usage_view::show_status(
+                            ui,
+                            &locale,
+                            &system_appearance,
+                            &mut icon,
+                            Some(&usage),
+                            &tooltips,
+                        )
+                        .unwrap();
+                        for target in [Target::Editor, Target::Terminal] {
+                            show_font(
+                                ui,
+                                &locale,
+                                &appearance,
+                                target,
+                                INITIAL_SIZE,
+                                &mut commands,
+                                &tooltips,
+                            );
+                        }
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            let focused = context
+                .memory(|memory| memory.focused())
+                .and_then(|id| context.read_response(id))
+                .map(|response| response.rect);
+            let shapes = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect) if Some(rect.rect) == focused => {
+                        Some((rect.stroke, rect.fill))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (focused, shapes)
+        };
+        render(Vec::new());
+        let mut visited = std::collections::HashSet::new();
+        for _ in 0..CONTROLS {
+            render(vec![egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }]);
+            let (focused, shapes) = render(Vec::new());
+            let focused = focused.expect("a focused status control");
+            visited.insert(focused.left().to_bits());
+            assert_eq!(
+                shapes,
+                vec![(egui::Stroke::new(1.0, focus), Color32::TRANSPARENT)],
+                "{focused:?}"
+            );
+        }
+        assert_eq!(visited.len(), CONTROLS);
+    }
+
     #[tokio::test]
     async fn 실제_글꼴_버튼은_설정_저장_이벤트를_거쳐_두_크기를_독립_변경한다() {
         let directory =
@@ -755,6 +861,7 @@ mod tests {
             foreground: Color32::WHITE,
             muted: Color32::GRAY,
             hover: Color32::DARK_GRAY,
+            focus: Color32::BLUE,
             tooltip: crate::tooltips::Appearance::new(
                 &taide_runtime::theme_actions::theme_get(&state, "vscode-dark-modern".into())
                     .unwrap(),
@@ -864,5 +971,95 @@ mod tests {
         tasks.shutdown().await;
         assert_eq!(tasks.tracked_count(), 0);
         assert!(owner.upgrade().is_none());
+    }
+
+    #[test]
+    fn 줄임과_늘림_단추는_원본_lucide_minus와_plus를_size_3으로_그리고_hover_배경은_rounded_sm_4px다()
+     {
+        const ORIGINAL_RADIUS: u8 = 4;
+        let state = AppState::new(AppPaths::new(
+            std::env::temp_dir().join(format!("taide-status-stepper-{}", ProjectId::new())),
+        ));
+        let theme =
+            taide_runtime::theme_actions::theme_get(&state, "vscode-dark-modern".into()).unwrap();
+        let appearance = Appearance::new(&theme).unwrap();
+        let locale = taide_runtime::locale_actions::locale_get(&state, "en".into()).unwrap();
+        let context = egui::Context::default();
+        let tooltips = crate::tooltips::Provider::default();
+        let draw = |events: Vec<egui::Event>| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(SCREEN_WIDTH, SCREEN_HEIGHT),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    show_font(
+                        ui,
+                        &locale,
+                        &appearance,
+                        Target::Editor,
+                        INITIAL_SIZE,
+                        &mut Vec::new(),
+                        &tooltips,
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let output = draw(Vec::new());
+        assert!(
+            !output
+                .shapes
+                .iter()
+                .any(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }))
+        );
+        for (operation, icon) in [
+            (Operation::Decrease, Lucide::Minus),
+            (Operation::Increase, Lucide::Plus),
+        ] {
+            let button = context
+                .read_response(control_id(&context, Target::Editor, operation))
+                .unwrap()
+                .rect;
+            let texture = lucide_icons::texture(&context, icon, ICON_SIZE).unwrap();
+            let is_icon = |clipped: &egui::epaint::ClippedShape, color: Color32| {
+                matches!(
+                    &clipped.shape,
+                    egui::Shape::Mesh(mesh) if mesh.texture_id == texture
+                        && button.contains_rect(mesh.calc_bounds())
+                        && mesh.calc_bounds().size() == egui::Vec2::splat(ICON_SIZE)
+                        && mesh.vertices.iter().all(|vertex| vertex.color == color)
+                )
+            };
+            assert!(
+                output
+                    .shapes
+                    .iter()
+                    .any(|clipped| is_icon(clipped, appearance.muted)),
+                "{operation:?}"
+            );
+            let hovered = draw(vec![egui::Event::PointerMoved(button.center())]);
+            assert!(
+                hovered
+                    .shapes
+                    .iter()
+                    .any(|clipped| is_icon(clipped, appearance.foreground)),
+                "{operation:?} hovered"
+            );
+            assert!(
+                hovered.shapes.iter().any(|clipped| matches!(
+                    &clipped.shape,
+                    egui::Shape::Rect(rect) if rect.rect == button
+                        && rect.fill == appearance.hover
+                        && rect.corner_radius == egui::CornerRadius::same(ORIGINAL_RADIUS)
+                )),
+                "{operation:?} hover background"
+            );
+        }
     }
 }

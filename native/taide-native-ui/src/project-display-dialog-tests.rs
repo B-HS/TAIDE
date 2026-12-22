@@ -585,7 +585,7 @@ fn 아이콘_검색은_공용_cmdk_입력줄과_좁은_빈_상태로_원본_text
     )));
     let (_, placeholder) = painted_text(&output, "project.displayIconSearch");
     let format = &placeholder.job.sections[0].format;
-    assert_eq!(format.font_id.size, SMALL_TEXT_SIZE);
+    assert_eq!(format.font_id.size, TextSize::Xs.font_size());
     assert_eq!(format.color, MUTED);
 
     let _ = harness.frame(click(field.center()));
@@ -600,6 +600,203 @@ fn 아이콘_검색은_공용_cmdk_입력줄과_좁은_빈_상태로_원본_text
     assert!((position.x - (row_left + row_right) / 2.0).abs() <= f32::EPSILON * row_right);
     assert_eq!(empty.job.halign, egui::Align::Center);
     let format = &empty.job.sections[0].format;
-    assert_eq!(format.font_id.size, SMALL_TEXT_SIZE);
+    assert_eq!(format.font_id.size, TextSize::Xs.font_size());
     assert_eq!(format.color, MUTED);
+}
+
+const RADIO_BOX: f32 = 12.0;
+const RADIO_GAP: f32 = 6.0;
+const LAYOUT_TOLERANCE: f32 = 0.51;
+const RADIO_KEYS: [&str; 3] = [
+    "project.displayModeIcon",
+    "project.displayModeLabel",
+    "project.displayModeDefault",
+];
+
+#[derive(Clone, Copy, Debug)]
+struct Disc {
+    center: egui::Pos2,
+    radius: f32,
+    fill: Color32,
+}
+
+fn discs(output: &egui::FullOutput) -> Vec<Disc> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect)
+                if rect.stroke.is_empty()
+                    && rect.rect.width() == rect.rect.height()
+                    && rect.corner_radius == egui::CornerRadius::from(rect.rect.width() / 2.0) =>
+            {
+                Some(Disc {
+                    center: rect.rect.center(),
+                    radius: rect.rect.width() / 2.0,
+                    fill: rect.fill,
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn text_box(output: &egui::FullOutput, needle: &str) -> Rect {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == needle => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing text {needle}"))
+}
+
+fn open_with_pointer(harness: &mut Harness, project: &ProjectRef) -> egui::FullOutput {
+    crate::ui_focus::install(&harness.context);
+    let _ = harness.frame(click(egui::pos2(1.0, 1.0)));
+    harness.open(project);
+    harness.settle()
+}
+
+#[test]
+fn 표시_방식_라디오는_원본_캡처처럼_12px_흰_원이고_고른_것만_가운데에_어두운_점이_있으며_글은_6px_뒤다()
+ {
+    const CHECKED_DOT: Color32 = Color32::from_rgb(0x25, 0x25, 0x25);
+    const UNCHECKED_FACE: Color32 = Color32::WHITE;
+    const CHECKED_FACE: Color32 = Color32::from_rgb(0xf3, 0xf3, 0xf3);
+    let mut harness = Harness::new();
+    let output = open_with_pointer(&mut harness, &project(ProjectDisplay::default()));
+    let discs = discs(&output);
+    let mut previous_right: Option<f32> = None;
+    for (index, key) in RADIO_KEYS.into_iter().enumerate() {
+        let is_checked = index + 1 == RADIO_KEYS.len();
+        let text = text_box(&output, key);
+        let center = egui::pos2(text.left() - RADIO_GAP - RADIO_BOX / 2.0, text.center().y);
+        let around: Vec<_> = discs
+            .iter()
+            .filter(|disc| (disc.center - center).length() <= LAYOUT_TOLERANCE)
+            .collect();
+        let face = if is_checked {
+            CHECKED_FACE
+        } else {
+            UNCHECKED_FACE
+        };
+        assert!(
+            around.iter().any(|disc| disc.fill == face),
+            "{key}: no face at {center:?} in {discs:?}"
+        );
+        assert_eq!(
+            around.iter().any(|disc| disc.fill == CHECKED_DOT),
+            is_checked,
+            "{key}: {around:?}"
+        );
+        assert!(
+            around.iter().all(|disc| disc.radius <= RADIO_BOX / 2.0),
+            "{key}: {around:?}"
+        );
+        if let Some(right) = previous_right {
+            let left = center.x - RADIO_BOX / 2.0;
+            assert!((left - right - MODE_GAP).abs() <= LAYOUT_TOLERANCE, "{key}");
+        }
+        previous_right = Some(text.right());
+    }
+}
+
+#[test]
+fn 라디오의_초점_테두리는_원본_focus_visible처럼_키보드로_옮긴_초점에만_그린다() {
+    let has_ring = |output: &egui::FullOutput| {
+        output.shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Rect(rect)
+                if rect.stroke.width > 0.0 && rect.rect.size() == Vec2::splat(RADIO_BOX))
+        })
+    };
+    let mut harness = Harness::new();
+    let output = open_with_pointer(&mut harness, &project(ProjectDisplay::default()));
+    assert!(!has_ring(&output));
+    harness.frame(key(Key::Tab));
+    let output = harness.settle();
+    assert!(has_ring(&output));
+}
+
+#[test]
+fn 미리보기_이름과_프로젝트_이름은_원본_items_center처럼_40px_칸의_세로_가운데에_있다() {
+    let mut harness = Harness::new();
+    harness.open(&project(ProjectDisplay::default()));
+    harness.settle();
+    let (_, output, painted) = harness.frame(Vec::new());
+    let preview = painted.last().expect("the preview glyph").1;
+    for text in ["project.displayPreview", "alpha"] {
+        let rect = text_box(&output, text);
+        assert!(
+            (rect.center().y - preview.center().y).abs() <= LAYOUT_TOLERANCE,
+            "{text}: {rect:?} beside {preview:?}"
+        );
+        assert_eq!(rect.height(), TextSize::Xs.line_height(), "{text}");
+    }
+}
+
+#[test]
+fn 라벨_칸은_원본_label처럼_이름_글과_안내_글을_눌러도_입력에_초점을_준다() {
+    for part in ["project.displayLabelField", "project.displayLabelHint"] {
+        let mut harness = Harness::new();
+        harness.open(&project(ProjectDisplay {
+            label: Some("AB".into()),
+            ..Default::default()
+        }));
+        let output = harness.settle();
+        harness.context.memory_mut(|memory| {
+            memory.surrender_focus(Id::new(LABEL_ID));
+        });
+        harness.frame(click(text_box(&output, part).center()));
+        assert!(
+            harness
+                .context
+                .memory(|memory| memory.has_focus(Id::new(LABEL_ID))),
+            "{part}"
+        );
+    }
+}
+
+#[test]
+fn 고른_색_단추는_원본_ring_offset_1처럼_강조색_고리_안쪽에_흰_1px_고리가_있다() {
+    let mut harness = Harness::new();
+    harness.open(&project(ProjectDisplay {
+        color: Some("lane3".into()),
+        ..Default::default()
+    }));
+    let output = harness.settle();
+    let discs = discs(&output);
+    let radius = SWATCH_SIZE / 2.0;
+    let swatch = discs
+        .iter()
+        .find(|disc| disc.fill == Color32::from_rgb(LANE_RED, LANE_THREE as u8, 0))
+        .expect("the chosen swatch");
+    assert_eq!(swatch.radius, radius - BORDER_WIDTH, "border-box of size-6");
+    let at = |wanted: f32, fill: Color32| {
+        discs
+            .iter()
+            .position(|disc| {
+                disc.center == swatch.center && disc.radius == wanted && disc.fill == fill
+            })
+            .unwrap_or_else(|| panic!("no {fill:?} disc of {wanted}: {discs:?}"))
+    };
+    let ring = at(
+        radius + SWATCH_RING_OFFSET + SWATCH_RING_WIDTH,
+        colors().rail.accent,
+    );
+    let gap = at(radius + SWATCH_RING_OFFSET, Color32::WHITE);
+    let border = at(radius, colors().border);
+    assert!(ring < gap && gap < border);
+    assert_eq!(
+        discs
+            .iter()
+            .filter(|disc| disc.fill == Color32::WHITE
+                && disc.radius == radius + SWATCH_RING_OFFSET)
+            .count(),
+        1,
+        "only the pressed swatch has the ring"
+    );
 }

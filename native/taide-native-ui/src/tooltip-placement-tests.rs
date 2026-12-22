@@ -384,3 +384,44 @@ fn tooltip_원본_dom은_16px_line과_10px_gap_arrow를_실제_renderer에_보�
         );
     }
 }
+
+#[test]
+fn tooltip_글은_원본_text_xs_줄_상자의_세로_가운데에_그린다() {
+    const LABEL: &str = "Synthetic tooltip";
+    let context = Context::default();
+    let appearance = Appearance {
+        background: Color32::BLACK,
+        border: Color32::GRAY,
+        foreground: Color32::WHITE,
+    };
+    let mut last = None;
+    for time in [0.0, 0.0, FINAL, FINAL] {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            },
+            |ui| {
+                let response = ui.interact(TRIGGER, Id::new("tooltip-line"), egui::Sense::hover());
+                appearance.show_controlled(&response, LABEL, egui::RectAlign::TOP);
+            },
+        );
+        output.textures_delta.clear();
+        last = Some(output);
+    }
+    let output = last.unwrap();
+    let body = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == Color32::BLACK => Some(rect.rect),
+            _ => None,
+        })
+        .expect("tooltip body");
+    let painted = crate::line_text::tests::painted(&output, LABEL).center().y;
+    assert!(
+        (painted - body.center().y).abs() <= crate::line_text::tests::HALF_PIXEL,
+        "{painted} in {body:?}"
+    );
+}

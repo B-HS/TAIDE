@@ -1,8 +1,8 @@
 use egui::emath::TSTransform;
-use egui::epaint::Shadow;
 use egui::{Color32, Event, Id, Key, Modifiers, Sense, Stroke, Ui};
 
 use crate::tooltips::motion::Motion;
+use crate::ui_tokens::css_shadow;
 
 pub const CORNER_RADIUS: u8 = 8;
 pub const BORDER_WIDTH: f32 = 1.0;
@@ -32,18 +32,23 @@ impl Chrome {
         egui::Frame::NONE
             .fill(self.background)
             .stroke(Stroke::new(BORDER_WIDTH, self.border))
-            .shadow(Shadow {
-                offset: SHADOW_OFFSET,
-                blur: SHADOW_BLUR,
-                spread: 0,
-                color: self.shadow,
-            })
+            .shadow(css_shadow(SHADOW_OFFSET, SHADOW_BLUR, self.shadow))
             .corner_radius(CORNER_RADIUS)
     }
 
     pub fn scrim(&self, opacity: f32) -> Color32 {
         self.shadow.gamma_multiply(SCRIM_OPACITY * opacity)
     }
+}
+
+/// Blocks the input of a page a modal covers. CSS leaves the page as it is and dims it with the
+/// modal's scrim alone, so the page is not faded like a disabled egui `Ui`; what is disabled on its
+/// own keeps its fade when it is drawn with [`crate::ui_button`], `Ui::add_enabled_ui` or
+/// [`crate::ui_tokens::add_disabled`].
+pub fn cover(ui: &mut Ui) {
+    let opacity = ui.opacity();
+    ui.disable();
+    ui.set_opacity(opacity);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

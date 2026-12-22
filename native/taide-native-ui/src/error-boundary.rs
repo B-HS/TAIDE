@@ -224,6 +224,7 @@ pub fn show_instance<T>(
             Ok(value) => Outcome::Shown(value),
             Err(failure) => {
                 state.failure = Some(failure);
+                crate::ui_menu::unmount(ui.ctx());
                 ui.ctx().request_discard(DISCARD_REASON);
                 Outcome::Caught
             }
@@ -306,6 +307,7 @@ pub fn catch_outside<T>(
             let (id, mut state) = mounted_state(context, region, instance);
             state.failure = Some(failure);
             context.data_mut(|data| data.insert_temp(id, state));
+            crate::ui_menu::unmount(context);
             context.request_discard(DISCARD_REASON);
             None
         }
@@ -504,8 +506,8 @@ fn fallback(
                     .layout(arrangement),
                 |ui| {
                     ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-                    ui.add(egui::Label::new(label).selectable(false));
-                    ui.add(egui::Label::new(description).selectable(false));
+                    ui.add(crate::line_text::Label::new(label).selectable(false));
+                    ui.add(crate::line_text::Label::new(description).selectable(false));
                     if let Some((stack, size)) = stack {
                         ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
                             crate::ui_scroll::show_default(
@@ -517,7 +519,7 @@ fn fallback(
                                     .max_width(rect.width())
                                     .min_scrolled_width(0.0)
                                     .min_scrolled_height(0.0),
-                                |ui| ui.add(egui::Label::new(stack).selectable(false)),
+                                |ui| ui.add(crate::line_text::Label::new(stack).selectable(false)),
                             )
                         });
                     }

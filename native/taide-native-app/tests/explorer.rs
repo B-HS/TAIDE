@@ -90,6 +90,9 @@ fn menu_click(
             ],
         ));
     }
+    while button == PointerButton::Secondary && taide_native_ui::ui_menu::is_moving(context) {
+        menu_frame(context, explorer, project, page, Vec::new());
+    }
     output.unwrap()
 }
 

@@ -18,6 +18,7 @@ use crate::command_registry::{CommandContext, PaletteEntry, Run, registry};
 use crate::fuzzy_match::{Matcher, Ranked, highlight_segments};
 use crate::icons::{Icon, Icons};
 use crate::keymap::catalog::{Overrides, rows};
+use crate::line_text;
 use crate::modal::{self, BORDER_WIDTH, Chrome, Composition, FocusReturn, Layer, Presence};
 use crate::presentation::{color, message};
 use crate::ui_command_list::{
@@ -801,7 +802,7 @@ impl Palette {
                             },
                             icon: Icon::Terminal,
                             label: ranked.label,
-                            indices: ranked.matched.indices,
+                            indices: Vec::new(),
                             detail: Some((message(scope.locale, source_key, &[]), Vec::new())),
                             shortcut: None,
                             is_enabled: true,
@@ -1328,8 +1329,12 @@ impl Palette {
         let label_left = spinner.right() + REFRESHING_GAP;
         let label =
             ui_command_list::heading_text(ui, refreshing, trailing.right() - label_left, muted);
-        ui.painter()
-            .galley(egui::pos2(label_left, trailing.top()), label, muted);
+        line_text::paint(
+            ui.painter(),
+            egui::pos2(label_left, trailing.top()),
+            label,
+            muted,
+        );
         self.trace_refreshing(spinner, angle);
         rect
     }
@@ -1531,11 +1536,19 @@ impl Palette {
         } else {
             detail_top
         };
-        ui.painter()
-            .galley(egui::pos2(label_left, content.top()), label, label_color);
+        line_text::paint(
+            ui.painter(),
+            egui::pos2(label_left, content.top()),
+            label,
+            label_color,
+        );
         if let Some(detail) = detail {
-            ui.painter()
-                .galley(egui::pos2(detail_left, detail_top), detail, muted);
+            line_text::paint(
+                ui.painter(),
+                egui::pos2(detail_left, detail_top),
+                detail,
+                muted,
+            );
         }
         if let Some(shortcut) = shortcut {
             ui_command_list::paint_shortcut(ui.painter(), content, shortcut, muted);

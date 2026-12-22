@@ -508,7 +508,7 @@ fn keybinding_modal_frame은_테마_scrim과_원본_그림자를_사용한다() 
     assert!(
         rects
             .iter()
-            .any(|rect| rect.blur_width == 24.0 && rect.fill == shadow)
+            .any(|rect| rect.blur_width == 30.0 && rect.fill == shadow)
     );
     let panel = rects
         .iter()

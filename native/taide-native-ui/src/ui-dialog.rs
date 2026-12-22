@@ -4,6 +4,8 @@ use egui::accesskit::Role;
 use egui::epaint::ClippedShape;
 use egui::{Align, Color32, FontId, Id, Rect, Response, RichText, Shape, Stroke, StrokeKind, Ui};
 
+use crate::line_text;
+use crate::lucide_icons::{self, Lucide};
 use crate::modal::{self, Chrome, Composition, Layer, Presence, Transition};
 use crate::ui_button;
 use crate::ui_command_list::TextSize;
@@ -33,9 +35,6 @@ const INPUT_PADDING_Y: i8 = 4;
 const HOVERED_CLOSE_OPACITY: f32 = 1.0;
 const CLOSE_RING_WIDTH: f32 = 2.0;
 const CLOSE_OPACITY_KEY: &str = "ui-dialog-close-opacity";
-const LUCIDE_VIEWBOX: f32 = 24.0;
-const LUCIDE_STROKE: f32 = 2.0;
-const LUCIDE_X: [[[f32; 2]; 2]; 2] = [[[18.0, 6.0], [6.0, 18.0]], [[6.0, 6.0], [18.0, 18.0]]];
 const RETAINED_KEY: &str = "ui-dialog-retained";
 const CLOSE_KEY: &str = "ui-dialog-close";
 const PRESENCES_NAME: &str = "ui-dialog-presences";
@@ -390,11 +389,7 @@ impl Record {
             );
             for clipped in &self.shapes {
                 let mut shape = clipped.shape.clone();
-                egui::epaint::shape_transform::adjust_colors(&mut shape, move |color| {
-                    if *color != Color32::PLACEHOLDER {
-                        *color = color.gamma_multiply(opacity);
-                    }
-                });
+                crate::css_motion::fade(&mut shape, opacity);
                 list.add(clipped.clip_rect, shape);
             }
         });
@@ -514,6 +509,7 @@ fn present_at(
     let screen = context.content_rect();
     let pass = context.cumulative_pass_nr();
     let viewport = context.viewport_id();
+    let is_reduced_motion = crate::css_motion::is_reduced_motion(context);
     let transition = context
         .with_plugin(|presences: &mut Presences| {
             let is_new = !presences.records.contains_key(&id);
@@ -529,6 +525,7 @@ fn present_at(
                 record.origin = origin();
                 record.mount = mount;
             }
+            record.presence.set_reduced_motion(is_reduced_motion);
             record.viewport = viewport;
             record.pass = pass;
             record.drawn_at = now;
@@ -622,7 +619,7 @@ fn header(
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = gap;
         let title = ui.add(
-            egui::Label::new(
+            line_text::Label::new(
                 RichText::new(title)
                     .size(TITLE_SIZE)
                     .line_height(Some(title_line_height))
@@ -633,7 +630,7 @@ fn header(
         );
         let description = description.map(|description| {
             ui.add(
-                egui::Label::new(
+                line_text::Label::new(
                     RichText::new(description)
                         .size(DESCRIPTION_SIZE)
                         .line_height(Some(DESCRIPTION_LINE_HEIGHT))
@@ -777,8 +774,9 @@ pub fn input_row<R>(ui: &mut Ui, size: TextSize, content: impl FnOnce(&mut Ui) -
 }
 
 /// The single-line input of a dialog (`rounded-sm border bg-panel-input-background px-2 py-1
-/// outline-none`): its border keeps the `panel.inputBorder` color on focus and both the text and
-/// `hint` sit on the line height of `size`. `configure` adds what one input needs on top.
+/// outline-none`): its border keeps the `panel.inputBorder` color on focus, the text and `hint` sit
+/// in the middle of one line box of `size` and `hint` has the [`Tokens::placeholder`] color.
+/// `configure` adds what one input needs on top.
 pub fn input(
     ui: &mut Ui,
     text: &mut String,
@@ -787,9 +785,13 @@ pub fn input(
     hint: &str,
     configure: impl for<'t> FnOnce(egui::TextEdit<'t>) -> egui::TextEdit<'t>,
 ) -> Response {
-    let font = FontId::proportional(size.font_size());
-    let (visuals, line_height) = (ui.visuals(), Some(size.line_height()));
-    let color = visuals.text_color();
+    let visuals = ui.visuals();
+    let line = line_text::InputLine {
+        font: FontId::proportional(size.font_size()),
+        line_height: size.line_height(),
+        color: visuals.text_color(),
+        align,
+    };
     let padding = egui::Margin::symmetric(INPUT_PADDING_X, INPUT_PADDING_Y);
     let frame = egui::Frame::NONE
         .fill(visuals.text_edit_bg_color())
@@ -799,26 +801,17 @@ pub fn input(
         ))
         .corner_radius(RADIUS_SM)
         .inner_margin(padding);
-    let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, _: f32| {
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            buffer.as_str().to_owned(),
-            font.clone(),
-            color,
-        );
-        job.halign = align;
-        job.keep_trailing_whitespace = true;
-        for section in &mut job.sections {
-            section.format.line_height = line_height;
-        }
-        ui.fonts_mut(|fonts| fonts.layout_job(job))
-    };
+    let hint = line.placeholder(
+        ui,
+        hint,
+        Tokens::resolve(ui.ctx()).placeholder(),
+        ui.available_width() - frame.total_margin().sum().x,
+    );
+    let mut layouter =
+        |ui: &Ui, buffer: &dyn egui::TextBuffer, _: f32| line.text(ui, buffer.as_str().to_owned());
     let edit = egui::TextEdit::singleline(text)
-        .font(font.clone())
-        .hint_text(
-            RichText::new(hint)
-                .font(font.clone())
-                .line_height(line_height),
-        )
+        .font(line.font.clone())
+        .hint_text(hint)
         .horizontal_align(align)
         .desired_width(f32::INFINITY)
         .margin(padding)
@@ -1081,17 +1074,12 @@ fn paint_close(ui: &Ui, response: &Response, tokens: &Tokens) {
         },
     );
     let painter = ui.painter();
-    let scale = rect.width() / LUCIDE_VIEWBOX;
-    let stroke = Stroke::new(
-        LUCIDE_STROKE * scale,
+    lucide_icons::paint(
+        painter,
+        rect,
+        Lucide::X,
         tokens.foreground.gamma_multiply(opacity),
     );
-    for [from, to] in LUCIDE_X {
-        painter.add(Shape::line_segment(
-            [from, to].map(|[x, y]| rect.min + egui::vec2(x * scale, y * scale)),
-            stroke,
-        ));
-    }
     if response.has_focus() {
         painter.rect_stroke(
             rect,

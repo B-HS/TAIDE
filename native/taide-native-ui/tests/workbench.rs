@@ -1,6 +1,5 @@
 use std::sync::Mutex;
 
-use egui::epaint::Shadow;
 use egui::{Color32, CornerRadius, Rect, Stroke, Ui, pos2, vec2};
 use taide_model::agent::{AgentActivity, BlockedReason, DetectedAgent};
 use taide_model::app_event::AppEvent;
@@ -37,6 +36,7 @@ use taide_native_ui::surfaces::git::GitSurfaces;
 use taide_native_ui::surfaces::preview::PreviewSurfaces;
 use taide_native_ui::surfaces::terminal_agent::TerminalAgentSurfaces;
 use taide_native_ui::tab_drag;
+use taide_native_ui::ui_tokens::css_shadow;
 use taide_runtime::{AppState, EventSink, theme_actions};
 
 #[path = "workbench/shell-tabs-rail.rs"]
@@ -59,6 +59,7 @@ const PANEL_PERCENT_PRECISION: f32 = 1000.0;
 const CSS_BORDER_WIDTH: f32 = 1.0;
 const CSS_RADIUS_MEDIUM: u8 = 6;
 const CSS_RADIUS_LARGE: u8 = 8;
+const MENU_SETTLE_SECONDS: f64 = 0.2;
 const CSS_SHADOW_OVERLAY: ([i8; 2], u8) = ([0, 2], 8);
 const CSS_SHADOW_OVERLAY_LARGE: ([i8; 2], u8) = ([0, 8], 24);
 const CLICK_INTERVAL_SECONDS: f64 = 0.05;
@@ -1245,21 +1246,15 @@ fn 테마_토큰은_원본_css변수의_egui_visuals로_변환되어_두_테마_
         );
         assert_eq!(
             converted.popup_shadow,
-            Shadow {
-                offset: CSS_SHADOW_OVERLAY.0,
-                blur: CSS_SHADOW_OVERLAY.1,
-                spread: 0,
-                color: shadow,
-            }
+            css_shadow(CSS_SHADOW_OVERLAY.0, CSS_SHADOW_OVERLAY.1, shadow)
         );
         assert_eq!(
             converted.window_shadow,
-            Shadow {
-                offset: CSS_SHADOW_OVERLAY_LARGE.0,
-                blur: CSS_SHADOW_OVERLAY_LARGE.1,
-                spread: 0,
-                color: shadow,
-            }
+            css_shadow(
+                CSS_SHADOW_OVERLAY_LARGE.0,
+                CSS_SHADOW_OVERLAY_LARGE.1,
+                shadow
+            )
         );
         let context = egui::Context::default();
         apply_visuals(&context, &converted);
@@ -3406,6 +3401,8 @@ fn 탭_메뉴와_빈공간_메뉴는_원본_항목과_고정탭_제외_닫기와
     );
     drop(output);
     let choose = |snapshot: &ShellSnapshot, key: &str, time: &mut f64| {
+        tab_menu_frame(&context, snapshot, *time, Vec::new());
+        *time += MENU_SETTLE_SECONDS;
         let (_, output) = tab_menu_frame(&context, snapshot, *time, Vec::new());
         let item = welcome_text_rect(&output, key).unwrap_or_else(|| panic!("{key}"));
         *time += FRAME_SECONDS;
@@ -3455,6 +3452,8 @@ fn 탭_메뉴와_빈공간_메뉴는_원본_항목과_고정탭_제외_닫기와
         ShellIntent::Mutate(ShellMutation::PinTab { tab, pinned: true }) if tab == &ids[2]
     )));
     reopen(&mut time, b_tab, egui::PointerButton::Secondary);
+    tab_menu_frame(&context, &snapshot, time, Vec::new());
+    time += MENU_SETTLE_SECONDS;
     let (_, output) = tab_menu_frame(&context, &snapshot, time, Vec::new());
     let split = welcome_text_rect(&output, "tab.split").unwrap();
     time += FRAME_SECONDS;
@@ -3601,6 +3600,7 @@ impl MenuDriver {
             snapshot,
             pointer(tab.center(), egui::PointerButton::Secondary),
         );
+        self.step(scope, snapshot, Vec::new());
         self.step(scope, snapshot, Vec::new()).2
     }
 
@@ -4279,7 +4279,8 @@ fn rail_추가메뉴는_경로_finder_최근프로젝트와_root누락_비활성
         FRAME_SECONDS,
         pointer(add.center(), egui::PointerButton::Primary),
     );
-    let (_, output) = run(FRAME_SECONDS * 2.0, Vec::new());
+    run(FRAME_SECONDS * 2.0, Vec::new());
+    let (_, output) = run(MENU_SETTLE_SECONDS + FRAME_SECONDS * 2.0, Vec::new());
     let texts = texts_of(&output);
     for key in [
         "sidebar.openByPath",
@@ -4298,7 +4299,7 @@ fn rail_추가메뉴는_경로_finder_최근프로젝트와_root누락_비활성
     );
     let delta = welcome_text_rect(&output, "delta").unwrap();
     let (intents, _) = run(
-        FRAME_SECONDS * 3.0,
+        MENU_SETTLE_SECONDS + FRAME_SECONDS * 3.0,
         pointer(delta.center(), egui::PointerButton::Primary),
     );
     assert!(
@@ -4306,10 +4307,10 @@ fn rail_추가메뉴는_경로_finder_최근프로젝트와_root누락_비활성
             .iter()
             .any(|intent| matches!(intent, ShellIntent::SelectRecentProject { .. }))
     );
-    let (_, output) = run(FRAME_SECONDS * 4.0, Vec::new());
+    let (_, output) = run(MENU_SETTLE_SECONDS + FRAME_SECONDS * 4.0, Vec::new());
     let by_path = welcome_text_rect(&output, "sidebar.openByPath").unwrap();
     let (intents, _) = run(
-        FRAME_SECONDS * 5.0,
+        MENU_SETTLE_SECONDS + FRAME_SECONDS * 5.0,
         pointer(by_path.center(), egui::PointerButton::Primary),
     );
     assert!(
@@ -4446,7 +4447,8 @@ fn rail_추가메뉴의_최근_행은_원본_dropdown_menu_item처럼_px_2_py_1_
         FRAME_SECONDS,
         pointer(add.center(), egui::PointerButton::Primary),
     );
-    let output = run(FRAME_SECONDS * 2.0, Vec::new());
+    run(FRAME_SECONDS * 2.0, Vec::new());
+    let output = run(MENU_SETTLE_SECONDS + FRAME_SECONDS * 2.0, Vec::new());
     let mut failures = Vec::new();
     let mut rows = Vec::new();
     for project in &recent {

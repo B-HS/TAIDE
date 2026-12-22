@@ -444,3 +444,26 @@ fn 그룹_dialog와_삭제_확인의_버튼은_원본_items_center_justify_cente
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn 이름_글을_누르면_원본_label처럼_입력에_초점을_준다() {
+    let mut harness = Harness::new();
+    harness.dialog.create(ProjectId::new());
+    let output = harness.settle(DIALOG_ID);
+    let label = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == "projectGroup.nameField" => {
+                Some(text.galley.rect.translate(text.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .expect("the name label");
+    let name = Id::new(NAME_ID);
+    harness
+        .context
+        .memory_mut(|memory| memory.surrender_focus(name));
+    harness.frame(click(label.center()));
+    assert!(harness.context.memory(|memory| memory.has_focus(name)));
+}

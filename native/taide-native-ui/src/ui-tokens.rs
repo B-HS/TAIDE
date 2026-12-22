@@ -12,7 +12,9 @@ pub const BORDER_WIDTH: f32 = 1.0;
 pub const FOCUS_RING_WIDTH: f32 = 3.0;
 pub const FOCUS_RING_OPACITY: f32 = 0.5;
 pub const DISABLED_OPACITY: f32 = 0.5;
+pub const PLACEHOLDER_OPACITY: f32 = 0.5;
 pub const TRANSITION_SECONDS: f32 = 0.15;
+const SHADOW_RAMP_PER_BLUR: f32 = 1.25;
 
 const STORE_KEY: &str = "taide-ui-tokens";
 
@@ -144,6 +146,13 @@ impl Tokens {
         previous
     }
 
+    /// The hint color of an input without a `placeholder:` class: the `::placeholder` of
+    /// Tailwind's preflight, half of the input's own text color. Inputs with
+    /// `placeholder:text-muted-foreground` (`CommandInput`) use `muted_foreground` instead.
+    pub fn placeholder(&self) -> Color32 {
+        self.foreground.gamma_multiply(PLACEHOLDER_OPACITY)
+    }
+
     /// `ring/50`: the 3px focus-visible halo color.
     pub fn focus_halo(&self) -> Color32 {
         self.ring.gamma_multiply(FOCUS_RING_OPACITY)
@@ -157,6 +166,69 @@ pub fn enabled_color(color: Color32, enabled: bool) -> Color32 {
     } else {
         color.gamma_multiply(DISABLED_OPACITY)
     }
+}
+
+/// Fills a `rounded-full` box of `radius`. epaint draws a small filled circle from a scaled down disc
+/// texture whose edge reaches past the box; a rounded rect keeps the one pixel edge of CSS.
+pub fn paint_disc(painter: &egui::Painter, center: egui::Pos2, radius: f32, fill: Color32) {
+    painter.rect_filled(
+        egui::Rect::from_center_size(center, egui::Vec2::splat(radius * 2.0)),
+        radius,
+        fill,
+    );
+}
+
+/// `Ui::add_enabled(false, widget)` that also fades the widget on a page a modal covers, where egui
+/// adds a widget to an already disabled `Ui` as it is.
+pub fn add_disabled(ui: &mut egui::Ui, widget: impl egui::Widget) -> egui::Response {
+    ui.add_enabled_ui(false, |ui| ui.add(widget)).inner
+}
+
+/// A CSS `box-shadow` of `offset` and `blur` in `color`. CSS fades the edge along a Gaussian whose
+/// deviation is half the blur radius, epaint along a straight ramp as wide as its `blur`: a ramp of
+/// one and a quarter blur radii has the Gaussian's slope at the edge.
+pub fn css_shadow(offset: [i8; 2], blur: u8, color: Color32) -> egui::epaint::Shadow {
+    egui::epaint::Shadow {
+        offset,
+        blur: (f32::from(blur) * SHADOW_RAMP_PER_BLUR).round() as u8,
+        spread: 0,
+        color,
+    }
+}
+
+/// CSS `opacity` on a box drawn shape by shape. CSS composites the box first and fades the
+/// result, so its text ends up as the text color mixed with what lies behind the box, never with
+/// the box's own fill.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoxOpacity {
+    pub opacity: f32,
+    /// The opaque color behind the box; [`backdrop`] when the caller does not know it.
+    pub backdrop: Color32,
+}
+
+impl BoxOpacity {
+    /// The color to paint the box's own `fill` with.
+    pub fn fill(self, fill: Color32) -> Color32 {
+        fill.gamma_multiply(self.opacity)
+    }
+
+    /// The color to paint `content` (text, icon or border) with on top of the faded `fill`.
+    pub fn content(self, content: Color32, fill: Color32) -> Color32 {
+        if self.opacity >= 1.0 {
+            return content;
+        }
+        if fill.a() == 0 {
+            return content.gamma_multiply(self.opacity);
+        }
+        self.backdrop
+            .blend(fill.blend(content).gamma_multiply(self.opacity))
+    }
+}
+
+/// The color behind the widgets of `ui`: the fills of the egui frames around it over the app
+/// background. Backgrounds painted without a frame are not seen; their screens pass the color.
+pub fn backdrop(ui: &egui::Ui, tokens: &Tokens) -> Color32 {
+    tokens.background.blend(ui.stack().bg_color())
 }
 
 #[cfg(test)]

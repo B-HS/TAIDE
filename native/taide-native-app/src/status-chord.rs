@@ -6,9 +6,10 @@ mod tests {
     use crate::keymap::ChordStatus;
     use eframe::egui::{self, Color32};
     use taide_model::{locale::ResolvedLocale, theme::ResolvedTheme};
+    use taide_native_ui::lucide_icons::{self, Lucide};
 
     const EXPECTED_TEXT_SIZE: f32 = 11.0;
-    const EXPECTED_ICON_DOTS: usize = 9;
+    const EXPECTED_ICON_SIZE: f32 = 12.0;
 
     #[test]
     fn chord_status는_원본문구와_불일치우선_글꼴_색상_아이콘을_표시한다() {
@@ -55,6 +56,7 @@ mod tests {
                 assert!(show(ui, &locale, &appearance, &ChordStatus::default()).is_none());
                 assert!(show(ui, &locale, &appearance, &status).is_some());
             });
+            output.textures_delta.clear();
             let text = output
                 .shapes
                 .iter()
@@ -68,8 +70,13 @@ mod tests {
                 text.galley.job.sections[0].format.font_id.size,
                 EXPECTED_TEXT_SIZE
             );
-            assert_eq!(output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Circle(circle) if circle.fill == color)).count(), EXPECTED_ICON_DOTS);
-            output.textures_delta.clear();
+            let keyboard =
+                lucide_icons::texture(&context, Lucide::Keyboard, EXPECTED_ICON_SIZE).unwrap();
+            assert!(output.shapes.iter().any(|shape| matches!(
+                &shape.shape,
+                egui::Shape::Mesh(mesh) if mesh.texture_id == keyboard
+                    && mesh.vertices.iter().all(|vertex| vertex.color == color)
+            )));
         }
     }
 }

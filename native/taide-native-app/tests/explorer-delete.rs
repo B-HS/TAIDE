@@ -135,6 +135,9 @@ fn 탐색기_삭제확인은_context와_정확한_단축키_취소초점_backdro
     let position = first.rows[&row.path].rect.center();
     tree_frame(pointer(position, PointerButton::Secondary, true));
     tree_frame(pointer(position, PointerButton::Secondary, false));
+    while taide_native_ui::ui_menu::is_moving(&context) {
+        tree_frame(Vec::new());
+    }
     let menu = tree_frame(Vec::new());
     let delete_position = menu.menu["explorer.delete"].rect.center();
     tree_frame(pointer(delete_position, PointerButton::Primary, true));

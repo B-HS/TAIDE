@@ -42,6 +42,7 @@ pub(crate) struct Appearance {
     border: Color32,
     selected: Color32,
     hover: Color32,
+    focus: Color32,
     tooltip: crate::tooltips::Appearance,
     severities: [Color32; 4],
     files: HashMap<FileColor, Color32>,
@@ -57,6 +58,7 @@ impl Appearance {
             border: color("app.border")?,
             selected: color("explorer.itemSelected")?,
             hover: color("explorer.itemHover")?,
+            focus: color("app.focusBorder")?,
             tooltip: crate::tooltips::Appearance::new(theme)?,
             severities: [
                 color("statusIndicator.error")?,
@@ -867,6 +869,13 @@ fn icon_count_button(
             .gamma_multiply(button.opacity),
         );
     }
+    taide_native_ui::ui_focus::paint_outline(
+        ui,
+        &response,
+        rect,
+        f32::from(BUTTON_RADIUS),
+        appearance.focus,
+    );
     icons.paint_prepared(
         ui,
         Rect::from_center_size(

@@ -1,14 +1,12 @@
-use eframe::egui::{self, Color32, FontId, Response, Stroke, Ui, vec2};
+use eframe::egui::{self, Color32, FontId, Response, Ui, vec2};
 use taide_lsp::native::{Phase, session::SessionSnapshot};
 use taide_model::{error::AppResult, ids::ProjectId, locale::ResolvedLocale, theme::ResolvedTheme};
+use taide_native_ui::line_text;
+use taide_native_ui::lucide_icons::{self, Lucide};
 
 const TEXT_SIZE: f32 = 11.0;
 const ICON_SIZE: f32 = 12.0;
 const ICON_GAP: f32 = 4.0;
-const ICON_VIEWBOX: f32 = 24.0;
-const ICON_CENTER: f32 = 12.0;
-const ICON_RADIUS: f32 = 10.0;
-const ICON_STROKE: f32 = 2.0;
 pub(crate) const ITEM_GAP: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,28 +72,14 @@ pub(crate) fn show(
             ui.spacing_mut().item_spacing.x = ICON_GAP;
             let (rect, _) =
                 ui.allocate_exact_size(vec2(ICON_SIZE, ICON_SIZE), egui::Sense::hover());
-            let scale = ICON_SIZE / ICON_VIEWBOX;
-            let point = |[x, y]: [f32; 2]| rect.min + vec2(x, y) * scale;
-            let stroke = Stroke::new(ICON_STROKE * scale, color);
-            ui.painter().circle_stroke(
-                point([ICON_CENTER, ICON_CENTER]),
-                ICON_RADIUS * scale,
-                stroke,
-            );
-            let line = |points: &[[f32; 2]]| {
-                ui.painter().add(egui::Shape::line(
-                    points.iter().copied().map(point).collect(),
-                    stroke,
-                ));
-            };
-            if summary.has_crashed {
-                line(&[[15.0, 9.0], [9.0, 15.0]]);
-                line(&[[9.0, 9.0], [15.0, 15.0]]);
+            let icon = if summary.has_crashed {
+                Lucide::CircleX
             } else {
-                line(&[[16.0, 9.0], [10.5, 14.5], [8.0, 12.0]]);
-            }
+                Lucide::CircleCheck
+            };
+            lucide_icons::paint(ui.painter(), rect, icon, color);
             ui.add(
-                egui::Label::new(
+                line_text::Label::new(
                     egui::RichText::new(text)
                         .font(FontId::proportional(TEXT_SIZE))
                         .color(color),
@@ -357,33 +341,35 @@ mod tests {
                     .unwrap();
                 assert_eq!(text.galley.job.sections[0].format.font_id.size, TEXT_SIZE);
                 assert_eq!(text.galley.job.sections[0].format.color, expected_color);
-                let circle = output
+                let icon = if has_crashed {
+                    Lucide::CircleX
+                } else {
+                    Lucide::CircleCheck
+                };
+                let texture = lucide_icons::texture(&context, icon, ICON_SIZE).unwrap();
+                let mesh = output
                     .shapes
                     .iter()
                     .find_map(|shape| match &shape.shape {
-                        egui::Shape::Circle(circle) => Some(circle),
+                        egui::Shape::Mesh(mesh) if mesh.texture_id == texture => Some(mesh),
                         _ => None,
                     })
-                    .unwrap();
-                assert_eq!(circle.radius, ICON_RADIUS * ICON_SIZE / ICON_VIEWBOX);
-                assert_eq!(circle.stroke.color, expected_color);
-                assert_eq!(
-                    text_rect.unwrap().left() - (circle.center.x + ICON_SIZE / 2.0),
-                    ICON_GAP
+                    .expect("the lucide status icon");
+                let bounds = mesh.calc_bounds();
+                assert_eq!(bounds.size(), egui::Vec2::splat(ICON_SIZE));
+                assert!(
+                    mesh.vertices
+                        .iter()
+                        .all(|vertex| vertex.color == expected_color)
                 );
-                let paths = output
-                    .shapes
-                    .iter()
-                    .filter(|shape| matches!(shape.shape, egui::Shape::Path(_)))
-                    .count();
-                assert_eq!(paths, if has_crashed { 2 } else { 1 });
+                assert_eq!(text_rect.unwrap().left() - bounds.right(), ICON_GAP);
                 let mut empty = context.run_ui(Default::default(), |ui| {
                     assert!(show(ui, &locale, &appearance, None).is_none());
                 });
                 empty.textures_delta.clear();
                 assert!(empty.shapes.iter().all(|shape| !matches!(
                     shape.shape,
-                    egui::Shape::Text(_) | egui::Shape::Circle(_) | egui::Shape::Path(_)
+                    egui::Shape::Text(_) | egui::Shape::Mesh(_)
                 )));
             }
         }

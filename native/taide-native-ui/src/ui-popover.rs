@@ -1,7 +1,7 @@
-use egui::{Context, Frame, Key, Modifiers, Shadow, Stroke};
+use egui::{Context, Frame, Key, Modifiers, Stroke};
 
 use crate::modal::Composition;
-use crate::ui_tokens::{BORDER_WIDTH, RADIUS_MD, Tokens};
+use crate::ui_tokens::{BORDER_WIDTH, RADIUS_MD, Tokens, css_shadow};
 
 pub const SIDE_OFFSET: f32 = 4.0;
 pub const PADDING: i8 = 16;
@@ -14,12 +14,7 @@ pub fn frame(tokens: &Tokens) -> Frame {
     Frame::NONE
         .fill(tokens.popover)
         .stroke(Stroke::new(BORDER_WIDTH, tokens.popover_border))
-        .shadow(Shadow {
-            offset: SHADOW_OFFSET,
-            blur: SHADOW_BLUR,
-            spread: 0,
-            color: tokens.shadow,
-        })
+        .shadow(css_shadow(SHADOW_OFFSET, SHADOW_BLUR, tokens.shadow))
         .corner_radius(RADIUS_MD)
         .inner_margin(PADDING)
 }

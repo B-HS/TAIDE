@@ -143,6 +143,8 @@ pub mod keybinding_editor;
 #[path = "keybinding-search.rs"]
 pub mod keybinding_search;
 pub mod keymap;
+#[path = "line-text.rs"]
+pub mod line_text;
 #[path = "lucide-icons.rs"]
 pub mod lucide_icons;
 pub mod modal;
@@ -255,6 +257,8 @@ pub mod ui_menu;
 pub mod ui_popover;
 #[path = "ui-progress.rs"]
 pub mod ui_progress;
+#[path = "ui-radio.rs"]
+pub mod ui_radio;
 #[path = "ui-scroll.rs"]
 pub mod ui_scroll;
 #[path = "ui-switch.rs"]

@@ -992,3 +992,120 @@ fn rail_추가메뉴는_원본_side_right_align_start_p_1처럼_버튼_오른쪽
     checks.near("p-1 below the last item", menu.bottom(), top + MENU_CHROME);
     checks.finish(18);
 }
+
+fn primary(position: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos: position,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+const HELD_FRAMES: usize = 20;
+
+#[test]
+fn rail과_탭_줄의_더하기_메뉴는_원본_dropdown_menu_trigger처럼_누르는_순간_열리고_누른_채_항목에서_놓으면_그_항목을_고른다()
+ {
+    let (snapshot, _, _) = single_slot_snapshot(vec![synthetic_tab("only.rs", TabKind::Settings)]);
+    for (trigger, item) in [
+        ("sidebar.addProjectMenu", "sidebar.openByPath"),
+        ("tab.newTabMenu", "tab.newTerminal"),
+    ] {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut time = 0.0;
+        let mut intents = Vec::new();
+        let mut step = |events: Vec<egui::Event>, intents: &mut Vec<ShellIntent>| {
+            rail_step(&context, &snapshot, &mut time, events, intents).1
+        };
+        step(Vec::new(), &mut intents);
+        let output = step(Vec::new(), &mut intents);
+        let at = access_node(&output, trigger).expect(trigger).0.center();
+        step(
+            vec![egui::Event::PointerMoved(at), primary(at, true)],
+            &mut intents,
+        );
+        let mut held = step(Vec::new(), &mut intents);
+        assert!(
+            has_text(&held, item),
+            "{trigger}: the press did not open it"
+        );
+        for _ in 0..HELD_FRAMES {
+            held = step(Vec::new(), &mut intents);
+        }
+        let released = step(vec![primary(at, false)], &mut intents);
+        assert!(
+            has_text(&released, item),
+            "{trigger}: the release closed it"
+        );
+        assert!(has_text(&step(Vec::new(), &mut intents), item), "{trigger}");
+        step(vec![primary(at, true)], &mut intents);
+        step(vec![primary(at, false)], &mut intents);
+        for _ in 0..HELD_FRAMES {
+            held = step(Vec::new(), &mut intents);
+        }
+        assert!(
+            !has_text(&held, item),
+            "{trigger}: a press on the trigger of an open menu closes it"
+        );
+
+        step(vec![primary(at, true)], &mut intents);
+        for _ in 0..HELD_FRAMES {
+            held = step(Vec::new(), &mut intents);
+        }
+        let row = welcome_text_rect(&held, item).expect(item).center();
+        step(vec![egui::Event::PointerMoved(row)], &mut intents);
+        step(Vec::new(), &mut intents);
+        assert!(intents.is_empty(), "{trigger}: {intents:?}");
+        step(vec![primary(row, false)], &mut intents);
+        let is_chosen = |intent: &ShellIntent| {
+            matches!(
+                intent,
+                ShellIntent::OpenProjectByPath
+                    | ShellIntent::TerminalAgent(
+                        taide_native_ui::intents::terminal_agent::Intent::NewTerminal { .. }
+                    )
+            )
+        };
+        assert_eq!(
+            intents.iter().filter(|intent| is_chosen(intent)).count(),
+            1,
+            "{trigger}: {intents:?}"
+        );
+        for _ in 0..HELD_FRAMES {
+            held = step(Vec::new(), &mut intents);
+        }
+        assert!(!has_text(&held, item), "{trigger}: the menu stayed open");
+    }
+}
+
+#[test]
+fn 탭_줄의_더하기를_우클릭하면_원본처럼_탭_줄_메뉴만_열리고_더하기_메뉴는_열리지_않는다() {
+    let (snapshot, _, _) = single_slot_snapshot(vec![synthetic_tab("only.rs", TabKind::Settings)]);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut time = 0.0;
+    let mut intents = Vec::new();
+    let mut step = |events: Vec<egui::Event>| {
+        rail_step(&context, &snapshot, &mut time, events, &mut intents).1
+    };
+    step(Vec::new());
+    let at = access_node(&step(Vec::new()), "tab.newTabMenu")
+        .expect("the add button")
+        .0
+        .center();
+    step(pointer(at, egui::PointerButton::Secondary));
+    let mut output = step(Vec::new());
+    for _ in 0..HELD_FRAMES {
+        output = step(Vec::new());
+    }
+    let texts = texts_of(&output);
+    for text in ["tab.openWelcome", "tab.newUntitledFile"] {
+        assert_eq!(
+            texts.iter().filter(|shown| *shown == text).count(),
+            1,
+            "{text}: {texts:?}"
+        );
+    }
+}

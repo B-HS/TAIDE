@@ -1,9 +1,9 @@
-use egui::{Id, Key, Modifiers, RichText};
+use egui::{Id, Key, Modifiers};
 use taide_model::ids::{ProjectGroupId, ProjectId};
 use taide_model::project::ProjectGroup;
 
 use crate::modal::Composition;
-use crate::project_display_dialog::{ROW_GAP, SMALL_TEXT_SIZE, color_picker};
+use crate::project_display_dialog::{ROW_GAP, color_picker, input_label};
 use crate::project_rail::{
     PROJECT_COLOR_TOKENS, PROJECT_GROUP_NAME_MAX_CODEPOINTS, clamp_project_group_name,
     normalize_project_group_name, resolve_project_color_lane,
@@ -178,11 +178,8 @@ impl ProjectGroupDialog {
             |ui, order| {
                 ui_dialog::input_row(ui, TextSize::Xs, |ui| {
                     ui.spacing_mut().item_spacing.x = ROW_GAP;
-                    ui.label(
-                        RichText::new(text("projectGroup.nameField"))
-                            .size(SMALL_TEXT_SIZE)
-                            .color(colors.foreground),
-                    );
+                    let is_label_pressed =
+                        input_label(ui, &text("projectGroup.nameField"), colors.foreground);
                     let name_id = Id::new(NAME_ID);
                     let events = ui.input(|input| input.events.clone());
                     let is_composing = composition.observe(&events);
@@ -199,7 +196,7 @@ impl ProjectGroupDialog {
                     if input.changed() {
                         *name = clamp_project_group_name(name);
                     }
-                    if std::mem::take(focus_name) {
+                    if std::mem::take(focus_name) || is_label_pressed {
                         input.request_focus();
                     }
                     order.push(input.id);

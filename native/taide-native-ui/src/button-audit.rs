@@ -90,6 +90,39 @@ pub fn targets(
     targets
 }
 
+/// The texts with a `line_height` inside `area` that are not in the vertical middle of their line
+/// boxes, where CSS puts them. The other checks here compare line boxes, so they miss it.
+pub fn line_box_findings(output: &FullOutput, area: Rect) -> Vec<String> {
+    fn visit(shape: &Shape, area: Rect, found: &mut Vec<String>) {
+        let text = match shape {
+            Shape::Vec(shapes) => {
+                return shapes.iter().for_each(|shape| visit(shape, area, found));
+            }
+            Shape::Text(text) => text,
+            _ => return,
+        };
+        let lines = text.galley.rect.translate(text.pos.to_vec2());
+        let has_line_height = text
+            .galley
+            .job
+            .sections
+            .iter()
+            .any(|section| section.format.line_height.is_some());
+        let off = crate::line_text::content_area(text).center().y - lines.center().y;
+        if has_line_height && area.contains(lines.center()) && off.abs() > TOLERANCE {
+            found.push(format!(
+                "{:?} is {off:+} off the middle of its line boxes {lines:?}",
+                text.galley.text()
+            ));
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &output.shapes {
+        visit(&clipped.shape, area, &mut found);
+    }
+    found
+}
+
 /// Every text line and icon raster painted with its center inside `area`.
 pub fn content(output: &FullOutput, area: Rect) -> Vec<Content> {
     painted(output)

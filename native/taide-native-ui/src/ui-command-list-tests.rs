@@ -359,3 +359,24 @@ fn 단축키는_12px_tracking_widest로_내용칸_오른쪽_끝_세로_가운데
     assert_eq!(format.extra_letter_spacing, SHORTCUT_LETTER_SPACING);
     assert_eq!(format.color, MUTED);
 }
+
+#[test]
+fn 머리글과_단축키와_빈_상태_글은_원본_줄_상자의_세로_가운데에_그린다() {
+    let heading = Rect::from_min_size(LIST.min, Vec2::new(LIST.width(), HEADING_HEIGHT));
+    let mut nothing = Rect::NOTHING;
+    let output = frame(|ui| {
+        paint_heading(ui, heading, HEADING, MUTED);
+        let galley = shortcut(ui, SHORTCUT, ROW.width(), MUTED);
+        paint_shortcut(ui.painter(), ROW, galley, MUTED);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(LIST), |ui| {
+            nothing = empty(ui, EMPTY_TEXT, Empty::Default, MUTED);
+        });
+    });
+    for (text, rect) in [(HEADING, heading), (SHORTCUT, ROW), (EMPTY_TEXT, nothing)] {
+        let painted = crate::line_text::tests::painted(&output, text).center().y;
+        assert!(
+            (painted - rect.center().y).abs() <= crate::line_text::tests::HALF_PIXEL,
+            "{text}: {painted} in {rect:?}"
+        );
+    }
+}

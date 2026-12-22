@@ -2096,11 +2096,14 @@ fn 실제_app_탐색기_삭제_확인은_알림으로_cancel_focus_바깥_클릭
     let cancel = presentation::message(&application.locale, "common.cancel", &[]);
     let output = step_until_output(application, &context, "delete alert", |_, output| {
         text_count(output, &title) == 1
-            && flattened_rects(output).iter().any(|rect| {
-                rect.fill == tokens.modal_background && rect.stroke.color == tokens.modal_border
-            })
+            && context
+                .memory(|memory| memory.top_modal_layer())
+                .is_some_and(|layer| context.layer_transform_to_global(layer).is_none())
     });
     let rects = flattened_rects(&output);
+    assert!(rects.iter().any(|rect| {
+        rect.fill == tokens.modal_background && rect.stroke.color == tokens.modal_border
+    }));
     assert!(
         rects.iter().any(|rect| rect.fill == tokens.destructive),
         "the delete action is a destructive button"

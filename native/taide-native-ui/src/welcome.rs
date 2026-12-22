@@ -25,9 +25,16 @@ pub enum Recent<'a> {
     Loaded(&'a [Project]),
 }
 
+struct CachedShortcuts {
+    overrides: Option<String>,
+    descriptions: Vec<String>,
+    rows: Arc<Vec<WelcomeShortcutRow>>,
+}
+
+/// The shortcut card's rows, rebuilt when the user's shortcuts or the texts of the locale change.
 #[derive(Default)]
 pub struct Shortcuts {
-    cached: Option<(Option<String>, Arc<Vec<WelcomeShortcutRow>>)>,
+    cached: Option<CachedShortcuts>,
 }
 
 impl Shortcuts {
@@ -37,21 +44,35 @@ impl Shortcuts {
         locale: &ResolvedLocale,
         is_mac: bool,
     ) -> AppResult<Arc<Vec<WelcomeShortcutRow>>> {
-        if let Some((source, rows)) = &self.cached
-            && source.as_deref() == overrides
+        let describe = |key: &str| presentation::message(locale, key, &[]);
+        if let Some(cached) = &self.cached
+            && cached.overrides.as_deref() == overrides
+            && cached
+                .descriptions
+                .iter()
+                .zip(cached.rows.iter())
+                .all(|(key, row)| describe(key) == row.description)
         {
-            return Ok(rows.clone());
+            return Ok(cached.rows.clone());
         }
+        let shortcuts = welcome_shortcuts(&Overrides::parse(overrides), is_mac)?;
         let rows: Arc<Vec<WelcomeShortcutRow>> = Arc::new(
-            welcome_shortcuts(&Overrides::parse(overrides), is_mac)?
-                .into_iter()
+            shortcuts
+                .iter()
                 .map(|shortcut| WelcomeShortcutRow {
-                    description: presentation::message(locale, &shortcut.description_key, &[]),
-                    label: shortcut.label,
+                    description: describe(&shortcut.description_key),
+                    label: shortcut.label.clone(),
                 })
                 .collect(),
         );
-        self.cached = Some((overrides.map(str::to_owned), rows.clone()));
+        self.cached = Some(CachedShortcuts {
+            overrides: overrides.map(str::to_owned),
+            descriptions: shortcuts
+                .into_iter()
+                .map(|shortcut| shortcut.description_key)
+                .collect(),
+            rows: rows.clone(),
+        });
         Ok(rows)
     }
 }
@@ -101,3 +122,7 @@ pub fn rail(open: &[ProjectRef], recent: Option<&[Project]>) -> Vec<WelcomeRecen
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "welcome-tests.rs"]
+mod tests;

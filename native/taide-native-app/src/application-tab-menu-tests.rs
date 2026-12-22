@@ -1,6 +1,6 @@
 use super::project_rail_tests::{
     Fixture, click_label, insert_project, isolated_state, launch, node_rect, pointer, project_ref,
-    step,
+    settle_menus, step,
 };
 use super::*;
 use taide_model::agent::{AgentActivity, DetectedAgent};
@@ -190,7 +190,7 @@ fn 실제_app_탭은_에이전트_터미널_glyph와_다시열기_탐색기_reve
     ] {
         open_tab_menu(application, &context, "pic.png");
         let submenu_label = presentation::message(&application.locale, "tab.reopenEditorWith", &[]);
-        let output = step(application, &context, Vec::new());
+        let output = settle_menus(application, &context);
         let submenu =
             submenu_rect(&output, &submenu_label).unwrap_or_else(|| panic!("{submenu_label}"));
         step(
@@ -203,9 +203,10 @@ fn 실제_app_탭은_에이전트_터미널_glyph와_다시열기_탐색기_reve
             egui::pos2(submenu.right(), 0.0),
             egui::pos2(f32::INFINITY, f32::INFINITY),
         );
-        let output = step_until(application, &context, key, |_, output| {
+        step_until(application, &context, key, |_, output| {
             node_rect(output, &label, beside).is_some()
         });
+        let output = settle_menus(application, &context);
         let item = node_rect(&output, &label, beside).unwrap();
         step(
             application,

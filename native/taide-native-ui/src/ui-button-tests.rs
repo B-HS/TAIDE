@@ -648,3 +648,142 @@ fn 아이콘과_글자_버튼은_show와_고정_id_모두_has_svg_padding과_gap
         assert!((labeled.rect.right() - text.right() - padding).abs() < TOLERANCE);
     }
 }
+
+#[test]
+fn 비활성_버튼은_원본_opacity_50처럼_버튼_한_장을_뒤_배경과_반씩_섞은_색으로_글자와_테두리를_그린다()
+ {
+    for fixed in [false, true] {
+        for variant in VARIANTS {
+            let mut scene = if fixed {
+                Scene::fixed(variant, Size::Sm, false)
+            } else {
+                Scene::new(variant, Size::Sm, false)
+            };
+            let backdrop = scene.tokens.background;
+            let output = scene.frame(Vec::new());
+            let half = |color: Color32| {
+                let [r, g, b, _] = color.to_array();
+                let [br, bg, bb, _] = backdrop.to_array();
+                [(r, br), (g, bg), (b, bb)]
+                    .map(|(top, under)| (f32::from(top) + f32::from(under)) / 2.0)
+            };
+            let is_half = |painted: Color32, original: Color32| {
+                let shown = backdrop.blend(painted).to_array();
+                half(original)
+                    .into_iter()
+                    .zip(shown)
+                    .all(|(wanted, shown)| (wanted - f32::from(shown)).abs() <= 1.5)
+            };
+            let text = match variant {
+                Variant::Default => scene.tokens.primary_foreground,
+                Variant::Destructive => Color32::WHITE,
+                Variant::Outline | Variant::Ghost => scene.tokens.foreground,
+            };
+            let painted = text_color(&output).unwrap();
+            assert!(is_half(painted, text), "{variant:?} {fixed} {painted:?}");
+            if variant != Variant::Ghost {
+                assert!(painted.is_opaque(), "{variant:?} {fixed} {painted:?}");
+            }
+            if variant == Variant::Outline {
+                let border = strokes(&output, scene.rect)[0].color;
+                assert!(is_half(border, scene.tokens.border), "{border:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn 버튼_글은_show와_고정_id_모두_원본_줄_상자의_세로_가운데에_그린다() {
+    for scale in PIXELS_PER_POINT {
+        for (size, _, text) in SIZES {
+            if text.is_none() {
+                continue;
+            }
+            for mut scene in [
+                Scene::new(Variant::Outline, size, true),
+                Scene::fixed(Variant::Outline, size, true),
+            ] {
+                scene.context.set_pixels_per_point(scale);
+                scene.frame(Vec::new());
+                let output = scene.frame(Vec::new());
+                let painted = crate::line_text::tests::painted(&output, LABEL);
+                assert!(
+                    (painted.center().y - scene.rect.center().y).abs()
+                        <= crate::line_text::tests::HALF_PIXEL / scale,
+                    "{size:?} at {scale}: {painted:?} in {:?}",
+                    scene.rect
+                );
+                let findings = crate::button_audit::line_box_findings(&output, scene.rect);
+                assert!(findings.is_empty(), "{findings:#?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn 모달이_덮은_화면에서_활성_버튼은_그대로이고_스스로_비활성인_버튼과_위젯은_50퍼센트로_흐린_채다()
+{
+    const CHECKED: &str = "Synthetic checkbox";
+    let paint = |is_covered: bool, enabled: bool, fixed: bool, variant: Variant| {
+        let context = egui::Context::default();
+        let tokens = Tokens::from_visuals(&egui::Visuals::dark());
+        let mut responses = Vec::new();
+        let mut draw = |time: f64| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| {
+                    if is_covered {
+                        crate::modal::cover(ui);
+                    }
+                    let spec = Spec::new(LABEL, variant, Size::Sm).enabled(enabled);
+                    responses.push(if fixed {
+                        show_with_id(ui, Id::new("covered"), LABEL, spec, &tokens)
+                    } else {
+                        show(ui, spec, &tokens)
+                    });
+                    ui.scope(|ui| {
+                        ui.visuals_mut().override_text_color = Some(Color32::WHITE);
+                        crate::ui_tokens::add_disabled(ui, egui::Label::new(CHECKED));
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        draw(0.0);
+        let output = draw(1.0);
+        let checkbox = output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == CHECKED => {
+                    Some(text.fallback_color)
+                }
+                _ => None,
+            })
+            .unwrap();
+        (
+            text_color(&output).unwrap(),
+            checkbox,
+            responses.last().unwrap().enabled(),
+        )
+    };
+    for variant in VARIANTS {
+        for fixed in [false, true] {
+            for enabled in [true, false] {
+                let (open_text, open_widget, is_open_enabled) =
+                    paint(false, enabled, fixed, variant);
+                let (covered_text, covered_widget, is_covered_enabled) =
+                    paint(true, enabled, fixed, variant);
+                let case = format!("{variant:?} fixed {fixed} enabled {enabled}");
+                assert_eq!(open_text, covered_text, "{case}");
+                assert_eq!(open_widget, covered_widget, "{case}");
+                assert_eq!(is_open_enabled, enabled, "{case}");
+                assert!(!is_covered_enabled, "{case}: a covered button takes input");
+            }
+        }
+    }
+}

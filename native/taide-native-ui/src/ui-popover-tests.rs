@@ -30,12 +30,7 @@ fn 틀은_popover_배경과_테두리_6px_반경_overlay_그림자와_16px_안�
     assert_eq!(frame.inner_margin, egui::Margin::same(PADDING));
     assert_eq!(
         frame.shadow,
-        Shadow {
-            offset: SHADOW_OFFSET,
-            blur: SHADOW_BLUR,
-            spread: 0,
-            color: tokens.shadow,
-        }
+        css_shadow(SHADOW_OFFSET, SHADOW_BLUR, tokens.shadow)
     );
     assert_eq!(SIDE_OFFSET, 4.0);
 }

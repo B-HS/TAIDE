@@ -548,7 +548,7 @@ pub fn paint(
         }
     }
     let mut sizing = false;
-    let shown = ui_menu::show_context(popup, opened, |menu_ui| {
+    let shown = ui_menu::show_monaco_context(popup, opened, |menu_ui| {
         sizing = menu_ui.is_sizing_pass();
         let owner_response = menu_owner(menu_ui, menu_owner_id, &mut output);
         if opened {
