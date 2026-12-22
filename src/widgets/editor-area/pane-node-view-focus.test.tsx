@@ -18,7 +18,7 @@ import { act, createTestQueryClient, fireEvent, renderWithProviders, screen } fr
  * `PaneNodeView` statically imports every pane body, monaco included, so `@shared/lib/monaco/setup`
  * is stubbed before it is pulled in through a *dynamic* `import()`
  * (`docs/memory/test-conventions.md` §3). The IPC itself is a `spyOn` rather than a `mock.module`
- * so it is undone by the preload's `beforeEach(mock.restore)` instead of leaking into every other
+ * so it is undone by the preload's `mock.restore()` instead of leaking into every other
  * file's `layout.ipc`.
  */
 mock.module('@shared/lib/monaco/setup', () => ({

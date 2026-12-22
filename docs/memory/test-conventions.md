@@ -12,7 +12,7 @@
 | 파일 | 역할 |
 |------|------|
 | `bunfig.toml` | `[test] preload = ["./src/shared/testing/dom-preload.ts"]` — `bun test` 에만 적용된다(스크립트 실행·빌드는 영향 없음) |
-| `src/shared/testing/dom-preload.ts` | 테스트 프로세스당 1회: happy-dom 전역 등록 + `beforeEach(mock.restore)` + `afterEach(cleanup)` |
+| `src/shared/testing/dom-preload.ts` | 테스트 프로세스당 1회: happy-dom 전역 등록 + `beforeEach(mock.restore)` + `afterEach(cleanup → mock.restore)` |
 | `src/shared/testing/render.tsx` | `renderWithProviders` · `renderHookWithProviders` · `createTestQueryClient` + Testing Library 재수출 |
 | `src/shared/testing/render.test.tsx` | 하네스 자체의 스모크(effect·이벤트·ref·provider) — 여기가 깨지면 컴포넌트/훅 테스트 전부를 믿을 수 없다 |
 
@@ -58,8 +58,10 @@ fireEvent.click(screen.getByRole('button', { name: 'tab.close' }))
 ## 3. 프로세스 전역 규약 (bun 특성)
 
 - **bun 은 테스트 파일 간 모듈을 격리하지 않는다.** 한 프로세스에서 전 파일이 돌아간다.
-- `beforeEach(mock.restore)` 가 preload 에 등록돼 있다 — `spyOn` 으로 만든 스파이는 매 테스트 전에
-  원본으로 되돌아간다. **`mock.restore()` 는 `mock.module()` 을 되돌리지 않는다.** 모듈 목은 등록한
+- `mock.restore()` 가 preload 의 `afterEach` 와 `beforeEach` 에 등록돼 있다 — `spyOn` 으로 만든 스파이는
+  그 테스트가 끝날 때 원본으로 되돌아간다. 2026-12-22 까지는 `beforeEach` 에만 있어서, 앞 파일의 마지막
+  스파이가 뒤 파일의 `mock.module` 등록보다 늦게 되돌려지며 가짜 위에 실제 구현을 다시 썼다
+  (`docs/bug/2026-12-22-frontend-test-cross-file-mock-leak.md`). **`mock.restore()` 는 `mock.module()` 을 되돌리지 않는다.** 모듈 목은 등록한
   파일 밖으로도 남고 마지막 등록이 이긴다. 그래서:
   - `mock.module` 팩토리는 그 모듈의 **export 전체**를 채운다(부분 목은 다른 파일에서
     "named export not found" 를 만든다 — `entities/file/file.query.test.ts` JSDoc 선례).
@@ -73,9 +75,16 @@ fireEvent.click(screen.getByRole('button', { name: 'tab.close' }))
   `afterEach` 에서 `ns.fn` 으로 원복하면 그 `ns.fn` 은 이미 목이라 가짜가 자기 자신을 부른다 — 스위트가
   실패하지 않고 **통째로 멈춘다**(2026-09-04 `shared/lib/window-appearance.test.ts` 에서 실제 발생).
   원본은 `mock.module` **등록 전에** 상수로 붙잡는다.
-- 다른 테스트가 실제 렌더할 UI 컴포넌트 export를 `mock.module`로 프로세스 전체에서 대체하지 않는다. `app-shell.test.tsx`의 AppSidebar·StatusBarContent 목은 CI #88에서 사이드바 4건을 실패시켰다. 조립 테스트 안에서만 대체할 때는 실제 모듈을 import한 뒤 `spyOn(...).mockImplementation(...)`을 등록하고 기존 `beforeEach(mock.restore)`로 다음 테스트 전에 원복한다.
+- 다른 테스트가 실제 렌더할 UI 컴포넌트 export를 `mock.module`로 프로세스 전체에서 대체하지 않는다. `app-shell.test.tsx`의 AppSidebar·StatusBarContent 목은 CI #88에서 사이드바 4건을 실패시켰다. 조립 테스트 안에서만 대체할 때는 실제 모듈을 import한 뒤 `spyOn(...).mockImplementation(...)`을 등록하고 preload의 `mock.restore()`로 그 테스트가 끝날 때 원복한다.
 - UI에서 IPC를 호출하는지 확인할 때는 그 UI가 직접 사용하는 IPC export를 감시한다. CI #89의 상태바 테스트는 `settings.ipc.updateSettings`가 다른 테스트에서 목 처리된 상황에서 그 아래 `commands.settingsUpdate`를 감시해 버튼을 눌러도 호출을 보지 못했다.
 - 다른 파일도 목 처리하는 IPC의 호출을 확인할 때는 특정 파일의 목 구현이 채우는 로컬 배열을 합격 근거로 쓰지 않는다. CI #90의 검색 패널 이력 테스트는 다른 설정 IPC 목이 호출되어도 감지할 수 있도록 실행 시점의 export에 `spyOn`을 등록한다.
+- `settings.ipc`는 `mock.module`로 대체하지 않는다. 실제 모듈을 `import * as settingsIpc`로 가져와 `beforeEach`에서 `spyOn(settingsIpc, ...).mockImplementation(...)`을 건다. 이 방식은 앞 파일이 무엇을 남겼는지와 무관하게 성립하고, 뒤 파일에도 남지 않는다. 다른 ipc 모듈의 가짜를 새로 만들 때도 이 방식을 먼저 쓴다.
+- 검사 파일은 혼자 돌려도 통과해야 한다. monaco에 닿는 모듈을 쓰면 그 파일이 직접 `@shared/lib/monaco/setup`을 대체하고 대상 모듈을 동적 `import()`로 가져온다. 앞 파일의 대체에 기대면 파일 순서가 바뀔 때 로드가 실패하고, 실패한 모듈은 프로세스가 끝날 때까지 다시 로드되지 않아 뒤 파일 수십 개가 함께 실패한다.
+- 하네스에 없는 전역 값을 심었으면 `undefined`를 대입하지 말고 `Reflect.deleteProperty`로 속성을 지운다. 하네스에 있는 전역(`localStorage` 등)을 대체하거나 지웠으면 처음의 `Object.getOwnPropertyDescriptor`를 보관했다가 `afterEach`에서 되돌린다.
+- 두 비동기 흐름 사이의 정해진 시점에 값을 넣는 검사는 기다림을 비동기 도우미로 빼지 않는다. 도우미는 반환하면서 마이크로태스크를 한 번 더 양보하므로 대상 코드가 먼저 이어진다. 반복문을 검사 본문에 두고, 대상 코드의 순서를 바꾼 변이에서 실패하는지 확인한다(`lsp-session-registry.test.ts`의 계약 #6 검사).
+- 캐시를 채운 뒤 동적 `import()`를 기다리지 않는다. `createTestQueryClient`의 `gcTime`이 0이라 기다리는 사이에 시드가 사라진다. import를 먼저 하고 시드와 렌더를 이어서 한다.
+- 모듈이 요청을 보관하면(`create-tag-dialog-bridge`의 `queue-latest`) 그 요청을 만든 검사 파일이 끝날 때 비운다.
+- 파일 순서를 고정해 재현하려면 경로 앞에 `./`를 붙인다. `bun test src/a.test.ts src/b.test.ts`는 인자를 파일 이름 필터로 다루므로 인자 순서가 실행 순서가 되지 않는다. `--randomize --seed=<수>`는 전체 실행에서 파일 순서와 파일 안 검사 순서를 함께 섞는다(bun 1.4.5에서 확인).
 
 ### `createTestQueryClient` 의 `gcTime` 은 0 이다
 

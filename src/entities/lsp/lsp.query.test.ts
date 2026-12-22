@@ -18,6 +18,7 @@ mock.module('@entities/lsp/lsp.ipc', () => ({
     stopLspSession: () => Promise.resolve(),
     restartLspSession: () => Promise.resolve(),
     confirmLspReinitialize: () => Promise.resolve(),
+    reportLspReinitializeFailure: () => Promise.resolve(),
     listLspSessions: () => Promise.resolve([]),
     detectLspServers: () => Promise.resolve([]),
     resolveLspRoot: () => Promise.resolve(null),

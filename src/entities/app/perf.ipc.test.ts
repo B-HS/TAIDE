@@ -13,7 +13,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-    window.__TAURI_INTERNALS__ = undefined
+    Reflect.deleteProperty(window, '__TAURI_INTERNALS__')
     applyNativePerfGate(false)
 })
 

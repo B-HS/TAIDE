@@ -3,8 +3,22 @@ import { clearStaleWaitMarkersOnStartup, registerWaitMarker, takeWaitMarkers } f
 
 const WAIT_MARKER_STORAGE_KEY = 'taide.agent.wait-markers'
 const STARTUP_CLEANUP_DONE_KEY = 'taide.agent.wait-markers.startup-cleanup-done'
+const STORAGE_KEYS = ['localStorage', 'sessionStorage'] as const
+
+const harnessStorageDescriptors = STORAGE_KEYS.map((key) => ({ key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key) }))
+
+afterEach(() => {
+    for (const { key, descriptor } of harnessStorageDescriptors) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+        else Reflect.deleteProperty(globalThis, key)
+    }
+})
 
 describe('agent-wait-marker-registry (localStorage 없는 환경 — 메모리 폴백)', () => {
+    beforeEach(() => {
+        Reflect.deleteProperty(globalThis, 'localStorage')
+    })
+
     test('등록한 마커를 take 로 회수하고, 이후 재조회는 빈 배열을 반환한다', () => {
         registerWaitMarker('/a.ts', 'marker-1')
         expect(takeWaitMarkers('/a.ts')).toEqual(['marker-1'])
@@ -57,10 +71,6 @@ describe('agent-wait-marker-registry (localStorage 가용 환경 — 창 간 공
         Object.defineProperty(globalThis, 'localStorage', { value: fakeLocalStorage, configurable: true, writable: true })
     })
 
-    afterEach(() => {
-        Reflect.deleteProperty(globalThis, 'localStorage')
-    })
-
     test('한 realm 에서 등록한 마커를 다른 realm(같은 origin 의 다른 창)에서 회수할 수 있다', () => {
         registerWaitMarker('/shared.ts', 'marker-from-main-window')
 
@@ -98,11 +108,6 @@ describe('clearStaleWaitMarkersOnStartup — 진짜 재시작에서만 정리, r
         sessionBackingStore.clear()
         Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage(localBackingStore), configurable: true, writable: true })
         Object.defineProperty(globalThis, 'sessionStorage', { value: fakeStorage(sessionBackingStore), configurable: true, writable: true })
-    })
-
-    afterEach(() => {
-        Reflect.deleteProperty(globalThis, 'localStorage')
-        Reflect.deleteProperty(globalThis, 'sessionStorage')
     })
 
     test('이전 실행에서 남은 마커를 앱 시작 시 한 번 비운다', () => {

@@ -17,12 +17,16 @@ describe('terminalWriteBridge / 핸들러가 등록된 상태', () => {
 
     test('등록 해제 후에는 호출되지 않고 다시 대기열에 쌓인다', () => {
         const received: string[] = []
-        const unregister = registerTerminalWriteHandler('tab-1', (data) => received.push(data))
+        const unregister = registerTerminalWriteHandler('tab-unregistered', (data) => received.push(data))
         unregister()
 
-        requestTerminalWrite('tab-1', 'echo hi\n')
+        requestTerminalWrite('tab-unregistered', 'echo hi\n')
+        const flushed: string[] = []
+        const unregisterAgain = registerTerminalWriteHandler('tab-unregistered', (data) => flushed.push(data))
+        unregisterAgain()
 
         expect(received).toEqual([])
+        expect(flushed).toEqual(['echo hi\n'])
     })
 
     test('서로 다른 tabId 의 핸들러는 독립적으로 호출된다', () => {

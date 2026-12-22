@@ -63,7 +63,7 @@ describe('AuxiliaryWindowShell 사이드바', () => {
     })
 
     afterEach(() => {
-        window.__TAURI_INTERNALS__ = undefined
+        Reflect.deleteProperty(window, '__TAURI_INTERNALS__')
     })
 
     test('창의 프로젝트로 탐색기 패널을 마운트한다', async () => {

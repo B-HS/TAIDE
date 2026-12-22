@@ -13,9 +13,12 @@
  *   modifier key and which CLI commands exist. Without the override the suite would answer that
  *   question from whatever host it runs on — bun's own `navigator.platform` is `MacIntel`, an
  *   ubuntu CI runner's is not — and macOS-only catalog entries would vanish there.
- * - **`beforeEach(mock.restore)`**: bun does not isolate modules between test files, so spies
- *   created with `spyOn` are restored before every test instead of leaking into the next one.
- *   `mock.restore()` does NOT undo `mock.module()` — a module mock installed by one file stays
+ * - **`mock.restore()` around every test**: bun does not isolate modules between test files, so spies
+ *   created with `spyOn` are restored after every test (and once more before the next one, for spies
+ *   a file installs outside a test). The *after* half is what keeps files apart: the next file's
+ *   module body runs before its first `beforeEach`, so a spy left by the previous file's last test
+ *   would be restored only after that file's `mock.module()` — writing the real export back over the
+ *   fake. `mock.restore()` does NOT undo `mock.module()` — a module mock installed by one file stays
  *   installed for the rest of the process, so files keep calling `mock.module` in their own scope.
  * - **`afterEach(cleanup)`**: `@testing-library/react` only self-registers auto cleanup when
  *   `afterEach` is a runner global, which it never is under bun (hooks come from `bun:test`), so
@@ -47,4 +50,7 @@ globalThis.WebSocket = NATIVE_WEBSOCKET
 const { cleanup } = await import('@testing-library/react')
 
 beforeEach(() => mock.restore())
-afterEach(() => cleanup())
+afterEach(() => {
+    cleanup()
+    mock.restore()
+})

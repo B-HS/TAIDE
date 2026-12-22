@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 import type { ComponentProps } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import type { GitStashEntry, LogEntry, Settings, SettingsPatch } from '@shared/api/bindings'
 import { QUERY_KEY } from '@shared/constants/query-key'
+import { subscribeOpenCreateTagDialog } from '@shared/lib/bridge/create-tag-dialog-bridge'
 import { TooltipProvider } from '@shared/ui/tooltip'
 import { act, createTestQueryClient, fireEvent, renderWithProviders, screen, waitFor } from '@shared/testing/render'
 
@@ -20,11 +21,8 @@ import { act, createTestQueryClient, fireEvent, renderWithProviders, screen, wai
  * that id carries a per-instance `useId()` prefix (see {@link GRAPH_PANE_TEST_ID}).
  *
  * What a toggle writes is read back from the `MutationCache` rather than from a stubbed
- * `settings.ipc`: that module is already `mock.module`-ed by two other test files, and those
- * registrations are process-global and last-one-wins (`docs/memory/test-conventions.md` §3), so any
- * stub of the transport here would either be overwritten by them or overwrite theirs. The variables
- * a mutation was started with are recorded whether or not its `mutationFn` then fails, which is
- * exactly what an IPC-less harness needs.
+ * `settings.ipc`: the variables a mutation was started with are recorded whether or not its
+ * `mutationFn` then fails, which is exactly what an IPC-less harness needs.
  *
  * The panel reaches monaco through `commit-detail-panel` → `layout.query` → `tab-path-change`, so
  * that module is stubbed before the panel is pulled in through a *dynamic* `import()` (same shape as
@@ -110,9 +108,8 @@ const buildPanel = (props: Partial<ComponentProps<typeof GitPanel>> = {}) => (
 
 /**
  * `null` is the cold start: the panel mounts while the settings query has nothing yet. Fetching is
- * disabled for that case rather than left to fail, because whether `settings.ipc` answers at all
- * depends on which other file's `mock.module` won the process (`docs/memory/test-conventions.md` §3)
- * — the cache is then filled explicitly with {@link deliverSettings}.
+ * disabled for that case rather than left to fail — the cache is then filled explicitly with
+ * {@link deliverSettings}.
  */
 const renderPanel = (settings: Partial<Settings> | null, props: Partial<ComponentProps<typeof GitPanel>> = {}) => {
     const queryClient = createTestQueryClient()
@@ -152,6 +149,8 @@ const deliverSettings = async (queryClient: QueryClient, settings: Partial<Setti
     })
     await act(async () => {})
 }
+
+beforeEach(() => subscribeOpenCreateTagDialog(() => undefined)())
 
 describe('GitPanel 그래프 pane', () => {
     test('그래프는 변경 목록과 다른 pane 에 있다', () => {

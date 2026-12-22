@@ -1,8 +1,11 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import { QueryClient } from '@tanstack/react-query'
 import type { PaneNode, ProjectLayout } from '@shared/api/bindings'
 import { QUERY_KEY } from '@shared/constants/query-key'
-import { applyFreshLayout } from '@entities/layout/layout.query'
+
+mock.module('@shared/lib/monaco/setup', () => ({ monaco: { Uri: { file: () => ({ toString: () => '' }) }, editor: {} } }))
+
+const { applyFreshLayout } = await import('@entities/layout/layout.query')
 
 const EMPTY_ROOT: PaneNode = { node: 'leaf', id: 'leaf', tabs: [], active: null }
 

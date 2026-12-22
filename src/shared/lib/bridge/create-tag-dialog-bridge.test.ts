@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { requestOpenCreateTagDialog, subscribeOpenCreateTagDialog } from '@shared/lib/bridge/create-tag-dialog-bridge'
+
+afterEach(() => subscribeOpenCreateTagDialog(() => undefined)())
 
 describe('createTagDialogBridge / 구독 중 요청', () => {
     test('구독된 상태에서 요청하면 즉시 리스너가 호출된다', () => {
