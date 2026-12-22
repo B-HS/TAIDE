@@ -68,8 +68,8 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 
 | 항목 | 내용 |
 | --- | --- |
-| CI 확인(31-B2) | `native` 가 재시도 없이 연속 통과하는지. 2026-12-16 밤의 표본: `f56d440c`·`69ab2c55`·`e86dbb55` 통과(구조 변경 전), `b65fcef1` 실패(내장 TS 2건), `7dd9e2e0` 실패(peek 닫힘 단언, 폴더 터미널 대기), `6da9f0f3` 실패(같은 터미널 검사의 `phase=file terminal`), `f3d6ee89` 통과(새 구조, `fix-desktop-11` 병합 코드). 31-B2 는 partial. `fix-desktop-21` 병합 뒤의 push 부터 연속 2회 통과하면 complete 로 올립니다  갱신(2026-12-22): `fix-desktop-21` 병합분 `b18ad1af` 의 run 50915099723 이 첫 표본입니다. 문서 전용 push 는 `native` 를 건너뛰므로 둘째 표본은 다음 코드 push(`fix-desktop-20` 병합)나 같은 run 의 재실행으로 얻습니다 |
-| `fix-desktop-19` 병합분의 CI | run 49898831176(`683a4456`): `native` 네 묶음과 `rust` 는 success(앱 검사 전부 통과, `app` 묶음 16분 7초). `frontend` 는 TS 단위 검사 1건의 실패로 failure: `src/widgets/search-panel/search-panel-container.test.tsx:199` 의 `Enter 실행의 실패는 토스트로 알린다` 가 오류 toast 를 하나 더 받음(`settings.saveFailed`). 이 세션은 `src/` 를 바꾸지 않았고 로컬 단독 20회는 모두 통과해 원본 TS 검사의 시점 의존으로 봅니다(원인 미확정). 다시 나오면 진단합니다  갱신(2026-12-22): 흔들림이 아니었습니다. 2026-12-21~22 의 push 7건 모두 같은 검사로 `frontend` 가 실패했고, 검사 파일 사이의 간섭으로 결정적으로 재현됩니다(`bun test src/widgets/window-chrome/status-bar-content.test.tsx src/widgets/search-panel/search-panel-container.test.tsx`). 수정은 `fix-frontend-1`(3.2절) |
+| CI 확인(31-B2) | 2026-12-22 complete. `fix-desktop-21` 병합 뒤 `native` 가 재시도 없이 연속 2회 통과(run 50915099723 `b18ad1af`, run 50934457532 `e611c7a4`). 근거와 되돌리는 조건은 `20-gates-31-33.md` 31-B2 절 끝 |
+| CI `frontend` 의 TS 검사 1건 | 2026-12-22 해결. `fix-frontend-1` 병합 `ec0f0336`, run 50942152494 의 `frontend` success. 원인은 `docs/bug/2026-12-22-frontend-test-cross-file-mock-leak.md` |
 | 흔들림 후보 | 터미널을 띄우는 `explorer_search_tests::실제_app_터미널에서_열기는_…` 가 CI 에서 두 번 연속 시간 초과(다음 실행에서는 통과), 16-thread 에서 `shortcut_audit_tests` 의 팔레트 입력칸 포커스 검사 1회 실패, 아웃라인 시작 검사의 hover 문서 단계(LSP mock 전송 끊김, 원인 미확정), 보조 창 theme preview 검사의 부하 시간 초과, 보조 창 전수 검사의 시스템 글꼴 읽기 NULL 1회. `fix-desktop-21` 뒤에도 남는 것을 다음 흔들림 lane 으로 다룹니다 |
 | pane 분할선 끌기 검사 | CI에서 한 번 실패, 로컬 미재현. 실패 메시지에 진단 값이 들어 있습니다 |
 | 데스크톱 화면 점검 | 주요 화면을 캡처해 원본과 비교. 사용자가 직접 써 보며 알려 주는 방식이 가장 잘 잡았습니다 |
@@ -161,6 +161,7 @@ TAIDE는 Tauri + React/TypeScript로 만든 데스크톱 IDE이고, 지금은 UI
 4. (진행 중, 2026-12-22 09:28 시작. 실행 ID 는 `docs/PROCESS.md` 의 "새 기기에서 이어감" 줄 아래. 31-B2 의 둘째 표본은 run 50934457532 에서 이미 얻음) lane 두 개를 함께 실행합니다: `fix-frontend-1`(CI `frontend` 를 깨는 TS 검사 파일 사이의 간섭)과 `fix-desktop-20`(남은 원본 대조 항목). 둘 다 worktree·지시문·script 가 준비돼 있습니다(3.2절). Claude Code 에서는 사용자가 auto 모드를 벗어나야 실행됩니다. `fix-frontend-1` 병합 push 의 CI 에서 `frontend` 통과와 `native` 통과(둘째 표본, 31-B2 complete 판정)를 확인합니다. 병합은 사용자 승인 창을 거칩니다.
 5. 다음 흔들림 lane(`fix-desktop-22`) 지시문 작성(후보는 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 16절 끝). 그 밖의 남은 후보(lane 으로 넣을지 판단): 3.3절의 흔들림 후보, 보조 창에서 편집기 밖 포커스의 단축키 열과 `main_unfocused_step` 도우미, 공용 HTTP 클라이언트의 redirect 때 API key 헤더 처리(공용 crate), 위치 이력의 기록 경로별 실제 App 검사, 모두 저장이 복원 초안 탭도 저장할지, 다른 OS 의 키 겹침(OS 별 기본 키 형식).
 6. release 확인(3.3절. 2026-12-21 사용자 답: lane 작업 뒤 실행), 데스크톱 화면 점검.
+    - 사용자 실기의 시점(2026-12-22 사용자 답): `fix-desktop-20` 마무리, release 확인, `fix-desktop-22`, 화면 점검이 끝난 뒤 한 번에 실사용하며 피드백을 줌. 그 전에 실기를 나눠 요청하지 않음. 넘길 때 실기 항목을 실사용 순서의 목록 하나로 모아 함께 줌(`docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 17절)
 7. 그 뒤는 2026-12-04 HANDOFF의 순서입니다: 31-B4 측정·판정, 31-B7 실제 앱 왕복, 배치 32(beta), 배치 33(TS 제거).
 
 lane이 남긴 테스트 부채와 후보는 각 QA 문서의 "테스트 부채"·"남은 후보" 절과 `docs/PROCESS.md`의 "남은 후보" 줄에 있습니다.

@@ -271,6 +271,7 @@
             - [ ] lane 두 개 실행(2026-12-22 09:29 무렵, 사용자가 auto 모드를 벗어나 "실행"이라고 답한 뒤): `fix-frontend-1` `wf_ef574d5b-5cd`(task `wls4i592i`), `fix-desktop-20` `wf_6c0efbc8-9cb`(task `w2y12rot5`). 모드를 바꾸는 횟수를 줄이려고 기준 게이트가 도는 중에 함께 시작함(게이트의 시간 초과 실패는 부하 여부를 따로 확인)
                 - `fix-desktop-20` 진행: 묶음 1/4 git-panels 완료(09:28~10:05, 37분. 다섯 항목 모두 fixed, UI 1195 → 1210·앱 필터 195 → 201 통과, 작업자 보고 기준이고 메인 검수 전), 묶음 2/4 dialogs-previews 실행 중
             - 사용자 지시(2026-12-22): 이 세션에서는 opencode 를 쓰지 않음. 메인과 lane 작업자 모두 해당
+            - 사용자 답(2026-12-22): 직접 확인은 화면 점검까지 끝난 뒤 한 번에 실사용하며 피드백. 그 전의 순서는 `fix-desktop-20` 마무리 → release 확인 → `fix-desktop-22`(흔들리는 검사) → 주요 화면 원본 비교 → 실기 항목을 목록 하나로 모아 확인용 앱과 함께 넘김
         - [ ] release 확인: `release.yml` native job 의 workflow_dispatch 실행과 번들의 `LSMinimumSystemVersion` 11.0 확인(lane 작업 뒤)
         - [x] `docs/PROCESS.md` 가 300줄을 넘어, 2026-12-04 원격 클라이언트 lane 절(2026-12-14 에 삭제된 기능의 기록) 네 개를 `docs/history/2026-12-21-process-archive-remote-client-lanes.md` 로 옮김
     - 취소(2026-12-14 원격 삭제 결정): 4차 `rw-fix-closing`(remote-web clippy·fmt를 게이트에 편입. 1건)

@@ -274,6 +274,7 @@ CI 표본으로 확인할 것: 2026-12-16 22:19 push(`b65fcef1`)의 CI 에서 �
 | "A" | 전부 설치하고 두 lane(`fix-frontend-1`, `fix-desktop-20`)을 모두 진행. npm 패키지, Homebrew `rustup`, Rust stable 과 rustfmt·clippy, `cargo fetch --locked` |
 | "실행" | 사용자가 `.claude/settings.local.json` 에 `Workflow` 허용을 넣고 auto 모드를 벗어난 뒤의 답. 두 lane 을 함께 시작 |
 | "참고로 해당세션에서는 opencode를 사용하지 않도록해" | 이 세션에서 메인과 lane 작업자 모두 opencode 를 쓰지 않음 |
+| "직접확인은 4번이 끝나고 한방에 다 테스트해서 실사용하면서 피트백을 줄거야" | 남은 일 설명의 "제가 이어서 할 일" 4번(주요 화면을 원본과 비교해 남은 차이를 찾음)이 끝난 뒤 사용자가 실기를 한 번에 몰아서 함. 그 전에는 실기를 나눠 요청하지 않고 확인용 앱도 중간에 띄우지 않음. 메인은 그때까지 체크시트의 흩어진 실기 항목을 실사용 순서의 목록 하나로 모아 두고, 넘길 때 데이터를 분리할지 기존 TAIDE 데이터를 쓸지 물음 |
 
 `fix-frontend-1` 결과에서 메인이 정한 것:
 
