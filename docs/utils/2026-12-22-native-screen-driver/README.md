@@ -8,6 +8,7 @@
 | `setup.sh <parity 폴더> <이름> <worktree>` | 그 worktree의 코드를 쓰는 드라이버 crate를 `<parity 폴더>/drivers/<이름>`에 만듦 |
 | `shot.sh <parity 폴더> <이름> <target 폴더> <시나리오>` | 데이터 폴더를 기준 복사본에서 새로 만들고 시나리오를 실행함. 결과는 `<parity 폴더>/lanes/<이름>/shots` |
 | `compare.py <원본 png> <native png> [--box x0,y0,x1,y1] [--spans] [--zoom n] [--out png]` | 두 캡처의 같은 상자를 확대해 붙인 그림과, 글자·선이 있는 행·열의 좌표, 잉크 양을 냄. Pillow 필요 |
+| `hidden_text.py <캡처 폴더> [이름 ...]` | JSON에는 있는데 PNG에서는 보이지 않는 글자를 찾음(그린 뒤 다른 도형이 덮은 경우). 열린 메뉴·대화상자 뒤에 가린 것도 나오므로 자리를 보고 가림. Pillow 필요 |
 | `scenarios/` | 아래 표의 캡처를 만드는 시나리오 |
 | `rust-sample/` | 실제 rust-analyzer로 진단·렌즈·힌트를 보는 작은 Cargo 프로젝트. `setup.sh`가 `<parity 폴더>/lanes/<이름>/rust-sample`에 복사함 |
 
