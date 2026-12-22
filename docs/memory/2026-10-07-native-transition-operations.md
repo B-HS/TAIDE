@@ -42,7 +42,7 @@ lib 테스트만 돌리면 통합 테스트 대상의 회귀를 놓칩니다(`do
 
 ## 5. 화면 캡처 방법
 
-1. 캡처용 데이터 디렉터리를 만듭니다. `src-tauri/tests/fixtures/rust-native/persistence-v1.json`의 legacy 형식을 따라 `session.json`, `projects/<id>/project.json`, `projects/<id>/layout.json`을 쓰면 프로젝트와 파일 탭이 열린 상태로 시작합니다. 프로젝트 root는 합성 샘플 디렉터리를 가리키게 합니다.
+1. 캡처용 데이터 디렉터리를 만듭니다. `crates/taide-runtime/tests/fixtures/rust-native/persistence-v1.json`의 legacy 형식을 따라 `session.json`, `projects/<id>/project.json`, `projects/<id>/layout.json`을 쓰면 프로젝트와 파일 탭이 열린 상태로 시작합니다. 프로젝트 root는 합성 샘플 디렉터리를 가리키게 합니다.
 2. `experiments/native-shell-spike/target/debug/taide-native-app --data-dir <디렉터리>`로 실행합니다.
 3. `CGWindowListCopyWindowInfo`에서 owner 이름에 `taide-native-app`이 들어간 창 중 제목이 `TAIDE`인 창의 번호를 얻어(Swift 한 파일로 가능) `screencapture -x -o -l <창 번호> <파일>`로 그 창만 캡처합니다.
 4. `kill -TERM <pid>`로 종료합니다.

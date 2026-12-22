@@ -131,8 +131,8 @@ lane은 "기준 커밋에서 만든 git worktree 하나 + 전용 cargo target �
 | 바뀐 것 | 실행할 것 | 통과 기준 |
 | --- | --- | --- |
 | 항상 | `bash docs/utils/2026-11-03-native-merge-gate.sh /Users/hyunseokbyun/development/TAIDE-lanes/logs/gate-<월일><순번>` | 종료 코드 0, 단계별 줄이 모두 0, 통과 수가 직전 게이트보다 줄지 않음(줄었으면 이유를 설명할 수 있어야 함) |
-| `crates/`나 `src-tauri/` | 루트 workspace: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`, `cargo test --workspace --no-fail-fast --locked --offline` | 모두 종료 코드 0 |
-| `scripts/`나 TS | `bun run lint`, `bun run format:check`(필요하면 `typecheck`, `test`) | 오류 0 |
+| `crates/` | 루트 workspace: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`, `cargo test --workspace --no-fail-fast --locked --offline` | 모두 종료 코드 0 |
+| `scripts/` | `bash -n <script>`과 그 script 의 실제 실행(포장 script 는 `bash scripts/package-native.sh --target-dir <절대 경로>`) | 종료 코드 0 |
 | UI crate | 게이트의 UI 단계가 덮습니다(원격 클라이언트 검사는 2026-12-14 삭제로 없어졌습니다) | 통과 수 유지 |
 | Cargo.lock | 위 전부와 `bash docs/utils/2026-12-03-native-cargo-audit.sh <출력 폴더>`(네트워크 필요), 갱신 뒤 `cargo fetch --locked` | 새 취약점 없음 |
 | release 프로필이나 장애 경계 | `cargo test --release --manifest-path native/taide-native-app/Cargo.toml --lib --locked --offline -- error_boundary_tests:: editor_boundary_tests:: --test-threads=2` | 16 통과 |
@@ -266,7 +266,7 @@ lane은 "기준 커밋에서 만든 git worktree 하나 + 전용 cargo target �
 | 기능표 병합 | `bun docs/utils/2026-12-03-native-matrix-merge.ts lane/<lane> <base>` |
 | 취약점 DB 대조 | `bash docs/utils/2026-12-03-native-cargo-audit.sh <출력 폴더>` → `bun docs/utils/2026-12-03-native-cargo-audit-summary.ts <출력 폴더>` |
 | fork 상류 대조 | `bun docs/utils/2026-12-03-native-vendor-upstream-diff.mjs`, rhwp는 `bun docs/utils/2026-12-03-native-vendor-rhwp-upstream-diff.ts <상류를 푼 폴더>` |
-| 번들 조립 | `bun scripts/package-native.ts` |
+| 번들 조립 | `bash scripts/package-native.sh [--target-dir <절대 경로>]` |
 
 ## 10. 체크리스트
 

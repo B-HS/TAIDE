@@ -636,7 +636,7 @@ fn collect_project_files(root: &Path, query: &SearchQuery) -> Vec<PathBuf> {
 /// intended (an index of every dependency file would drown ⌘P), and it is the same asymmetry
 /// `search` applies, which is why "폴더에서 찾기" on such a folder needs
 /// [`SearchQuery::scope_dir`] to suspend the pruning (audit wave 2 #23). Consequences are written up
-/// in `docs/features/explorer-sidebar.md` §2.3 and `docs/ipc-contract.md`'s `search_list_files`
+/// in `docs/features/explorer-sidebar.md` §2.3 and `docs/history/2026-12-22-ipc-contract-tauri.md`'s `search_list_files`
 /// entry; do not read this function as a licence to turn `respect_gitignore` on.
 pub fn list_project_files(root: &Path) -> Vec<PathBuf> {
     build_walk(root, false)

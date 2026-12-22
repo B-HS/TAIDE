@@ -7,9 +7,6 @@ dist-*
 
 target
 target-native
-src-tauri/target
-src-tauri/gen/schemas
-src-tauri/binaries
 
 .env
 .env.*
@@ -18,7 +15,3 @@ src-tauri/binaries
 .claude/settings.local.json
 .opencode/pen-state/
 
-e2e/.auth/
-e2e/.tmp/
-e2e/test-results/
-e2e/artifacts/
