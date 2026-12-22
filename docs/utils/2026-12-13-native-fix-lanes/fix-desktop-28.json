@@ -1,0 +1,79 @@
+{
+    "commonNote": "/Users/hyunseokbyun/development/TAIDE/docs/utils/2026-12-13-native-fix-lanes/fix-parity-common-note.md",
+    "base": "@BASE@",
+    "date": "2026-12-22",
+    "lanes": [
+        "fix-desktop-27",
+        "fix-desktop-28",
+        "fix-desktop-30",
+        "fix-desktop-31",
+        "fix-desktop-32"
+    ],
+    "lane": {
+        "key": "fix-desktop-28",
+        "root": "/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-28",
+        "target": "/Users/hyunseokbyun/development/TAIDE-lanes/targets/fix-desktop-28",
+        "docs": [
+            "04-rules-and-conventions.md",
+            "15-remaining-settings.md",
+            "16-remaining-commands-ui.md"
+        ],
+        "specs": [],
+        "remoteWebRule": "native 원격은 2026-12-14 사용자 결정으로 삭제됐습니다. 바로 뒤 문장의 remote-web wasm check 는 적용하지 않습니다.",
+        "reviewScopeRule": "Cargo.toml·Cargo.lock·native/vendor 변경, fix-desktop-26 의 공용 도우미가 있는데 같은 일을 하는 함수를 새로 만든 곳, 글자 위치를 바꾸면서 누를 수 있는 범위나 행 높이가 원본과 달라진 곳, 전환이 끝난 뒤에도 계속 다시 그리는 곳(유휴 전력), 동작 줄이기 설정을 무시한 전환, 캡처를 다시 찍어 비교한 기록이 없는 항목을 fixed 로 적은 것",
+        "exceptions": "원본 TS·Tauri 코드는 저장소에서 지워졌습니다. 이 lane 에서 원본이라고 하면 /Users/hyunseokbyun/development/TAIDE-lanes/old-taide(v0.3.0, 326d5a35 의 읽기 전용 worktree)의 src/ 와 src-tauri/ 를 뜻하고, 위 '작업 위치'와 '기준 문서'의 원본 경로 대신 그 경로를 읽습니다. 그 worktree 는 고치지 않습니다. 셸 명령에 파이프를 쓰지 않습니다. 수정 전 실패를 확인하려고 제품 코드를 임시로 되돌리지 않습니다. 실패 검사를 먼저 쓰고 실행한 뒤 고칩니다. 공통 배경의 '원본과 native 를 나란히 보는 도구'에 적힌 명령(드라이버 cargo build, shot.sh, compare.py)과 /Users/hyunseokbyun/development/TAIDE-lanes/parity/lanes/fix-desktop-28/ 아래의 파일 쓰기, /Users/hyunseokbyun/development/TAIDE-lanes/parity/shots/ 의 PNG·JSON 읽기는 허용됩니다. 드라이버 crate 는 /Users/hyunseokbyun/development/TAIDE-lanes/parity/drivers/fix-desktop-28 에 이미 만들어 두었습니다. python3 은 compare.py 실행에만 씁니다.",
+        "note": "\n# 이 lane(fix-desktop-28)의 범위\n설정 화면과 거기서 여는 편집 화면(단축키, 테마, 색 선택기, 스니펫)을 원본과 맞춥니다. 기준 커밋에는 공통 부품 lane(fix-desktop-26)이 들어 있습니다. 먼저 그 QA(2026-12-22-native-lane-fix-desktop-26-foundation.md, -common.md)를 읽습니다.\n이 lane 이 고치는 파일: UI 의 settings-*.rs, keybinding-*.rs, theme-*.rs, snippet-*.rs. theme-editor.rs 의 leading_label 은 탐색기도 쓰므로 서명을 바꾸지 않습니다.\n메인이 잰 것: 10-settings 에서 화면이 아래로 갈수록 원본보다 위로 밀립니다. 제목 글자 y 167(원본 173), 묶음 제목 200(209), 첫 카드 221(230), 두 번째 묶음 제목 284(298), 카드 316·374·432·490(331·389·447·505). 20-settings-05(에디터)는 스위치 행 간격이 원본 45px, native 42px 입니다. 줄 높이(settings-13)와 묶음 간격(settings-28)을 고친 뒤 모든 section 에서 이 좌표가 원본과 같아야 합니다.\n",
+        "bundles": [
+            {
+                "key": "settings",
+                "ids": [
+                    "settings-1",
+                    "settings-2",
+                    "settings-3",
+                    "settings-10",
+                    "settings-11",
+                    "settings-12",
+                    "settings-13",
+                    "settings-14",
+                    "settings-17",
+                    "settings-27",
+                    "settings-28",
+                    "settings-29",
+                    "settings-30",
+                    "settings-38",
+                    "settings-39"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-28-settings.md(처음에 끝까지 읽음). settings-15(Check·ChevronDown)의 화면 적용도 이 묶음이 합니다.\n\n메인 채택 결정:\n- settings-2·13: 세로 가운데 정렬과 줄 높이를 공용 함수 한 곳에서 고칩니다. 설명이 두 줄 이상인 스위치 행에서도 원본의 items-center 와 같아야 합니다.\n- settings-17: 화살표 키 증감과 증감 버튼을 넣습니다. 버튼의 모양은 원본 캡처(20-settings-05, 20-settings-07 의 숫자 입력)에 보이는지 먼저 봅니다. 캡처에 보이지 않으면(초점이나 hover 때만 나오면) 화살표 키만 넣고 이유를 QA 에 적습니다.\n- settings-3: 이름 글을 누르면 원본의 label 처럼 입력은 초점, 고르기는 목록 열기, 스위치는 전환입니다.\n- settings-38: 여닫는 전환은 이미 있는 Motion 을 씁니다.\n\n비교 캡처: 10-settings, 20-settings-01 ~ 20-settings-12, 72-light-settings. 20-settings-13(성능 진단)은 원본을 개발 모드로 띄워 나온 것인지 원본 코드로 확인하고, 제품에서도 보이는 항목이면 unresolved 에 '없는 화면'으로 적습니다.\n완료 조건: 실패 검사 → 통과 기록, 캡처 전후 rows·columns 값. UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection -- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 settings·language·font 필터(-- --test-threads=2), UI·앱 clippy -D warnings(앱은 기본과 inspection), fmt --check 종료 코드 0. 근거가 바뀐 기능표 행을 고칩니다.\nQA 문서: docs/quality-assurance/2026-12-22-native-lane-fix-desktop-28-settings.md"
+            },
+            {
+                "key": "editors",
+                "ids": [
+                    "settings-4",
+                    "settings-5",
+                    "settings-6",
+                    "settings-7",
+                    "settings-8",
+                    "settings-9",
+                    "settings-18",
+                    "settings-19",
+                    "settings-20",
+                    "settings-21",
+                    "settings-22",
+                    "settings-23",
+                    "settings-24",
+                    "settings-25",
+                    "settings-26",
+                    "settings-31",
+                    "settings-32",
+                    "settings-33",
+                    "settings-34",
+                    "settings-35",
+                    "settings-36",
+                    "settings-37",
+                    "settings-41"
+                ],
+                "brief": "전문: docs/utils/2026-12-13-native-fix-lanes/findings/fix-desktop-28-editors.md(처음에 끝까지 읽음). 앞 묶음의 QA 를 먼저 읽고 같은 함수를 씁니다.\n\n비교 캡처: 40-keybindings, 41-snippets, 42-theme-editor. 원본의 43-palette-commands.png 는 이름과 달리 단축키 편집기가 떠 있는 화면이므로 40-keybindings 와 함께 봅니다. 색 선택기는 원본 캡처가 없으므로 코드 값으로 맞추고 native 를 배율 1 과 2 로 찍어 모양을 확인합니다.\n완료 조건: 실패 검사 → 통과 기록, 캡처 전후 rows·columns 값. UI cargo check --quiet --all-targets --features native-host,inspection, UI 전체 검사(--features native-host,inspection -- --skip snippet_ --skip 설치된_monaco), 앱 cargo check --quiet --all-targets(기본과 --features inspection), 앱 lib 의 settings·keybinding·keymap·theme·snippet 필터(-- --test-threads=2), UI·앱 clippy -D warnings(앱은 기본과 inspection), fmt --check 종료 코드 0. 근거가 바뀐 기능표 행을 고칩니다.\nQA 문서: docs/quality-assurance/2026-12-22-native-lane-fix-desktop-28-editors.md"
+            }
+        ]
+    }
+}
