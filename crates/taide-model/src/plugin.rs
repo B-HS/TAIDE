@@ -1,11 +1,10 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 pub const PLUGIN_MANIFEST_VERSION: u32 = 1;
 pub const PLUGIN_MANIFEST_FILE: &str = "taide-plugin.json";
 pub const PLUGIN_GRAMMAR_MAX_BYTES: u64 = 5 * 1024 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginLanguageContribution {
     pub id: String,
@@ -18,7 +17,7 @@ pub struct PluginLanguageContribution {
     pub embedded_languages: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginLspContribution {
     pub language_id: String,
@@ -34,7 +33,7 @@ pub struct PluginLspContribution {
     pub install_instructions: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginContributions {
     #[serde(default)]
@@ -45,14 +44,14 @@ pub struct PluginContributions {
     pub themes: Vec<PluginThemeContribution>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginThemeContribution {
     pub id: String,
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginManifest {
     pub manifest_version: u32,
@@ -63,7 +62,7 @@ pub struct PluginManifest {
     pub contributes: PluginContributions,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PluginErrorCode {
     ParseFailed,
@@ -75,7 +74,7 @@ pub enum PluginErrorCode {
     GrammarConflict,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadedPlugin {
     pub manifest: PluginManifest,

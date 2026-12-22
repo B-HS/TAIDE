@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::ids::ProjectId;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct LspServerId(pub String);
 
@@ -45,7 +44,7 @@ impl PartialEq<&str> for LspServerId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LspSessionStatus {
     Starting,
@@ -96,7 +95,7 @@ impl LspCommandSpec {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LspInstallStrategy {
     Download,
@@ -207,23 +206,7 @@ pub struct LspManifest {
     pub servers: Vec<LanguageServerSpec>,
 }
 
-/// Structural mirror of an arbitrary JSON value, used only as the `#[specta(type = ...)]`
-/// export target for `LspServerDetection::initialization_options`. Specta's built-in
-/// `serde_json::Value` mapping cannot be exported to TypeScript because its number
-/// representation carries `i64`/`u64`, which Specta forbids (precision-loss guard). This type
-/// is never constructed at runtime — the real field keeps `serde_json::Value` so the JSON
-/// payload forwarded from the LSP manifest is unaffected.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-#[serde(untagged)]
-pub enum LspInitializationOptionsValue {
-    Bool(bool),
-    Number(f64),
-    String(String),
-    Array(Vec<Option<LspInitializationOptionsValue>>),
-    Object(BTreeMap<String, Option<LspInitializationOptionsValue>>),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LspServerDetection {
     pub id: LspServerId,
@@ -246,7 +229,6 @@ pub struct LspServerDetection {
     #[serde(default)]
     pub download_available: Option<bool>,
     #[serde(default)]
-    #[specta(type = Option<LspInitializationOptionsValue>)]
     pub initialization_options: Option<serde_json::Value>,
 }
 
@@ -255,7 +237,7 @@ pub struct LspServerDetection {
 /// `owner` (window-scoped session reuse through `taide_lsp::store::LspStore::find_reusable`)
 /// joined `project_id`/`server_id`/`root` as a fourth plain argument. `on_message` (the `Channel`)
 /// stays a separate top-level command parameter, matching `pty_spawn`'s `opts`/`on_data` split.
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LspSpawnRequest {
     pub project_id: ProjectId,
@@ -266,7 +248,7 @@ pub struct LspSpawnRequest {
 
 /// `generation` mirrors `LspSessionStatusChanged.generation` — a poll-based fallback for a renderer that missed the
 /// event (reconnect, hidden tab) to detect an auto-restart it still needs to re-handshake.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LspSessionInfo {
     pub session_id: String,
@@ -279,7 +261,7 @@ pub struct LspSessionInfo {
     pub generation: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LspInstallPhase {
     Downloading,

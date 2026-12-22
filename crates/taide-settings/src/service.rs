@@ -23,10 +23,8 @@ const LEGACY_AI_PROVIDER_KEY_RENAMES: &[(&str, &str)] = &[("aiAutoTabProvider", 
 /// rename via `sync::commands::sync_download`).
 ///
 /// This is a `serde_json::Value` pre-pass rather than `#[serde(alias = "aiAutoTabProvider")]` on
-/// the struct fields directly, because with the `specta` version this project pins, a field alias
-/// makes `Settings`'/`SettingsPatch`'s Serialize and Deserialize shapes diverge — which splits
-/// every TS consumer of those types (including ones with no relation to these two fields) into
-/// `_Serialize`/`_Deserialize`/union type variants.
+/// the struct fields directly, so an object carrying both names keeps the current one instead of
+/// failing as a duplicate field.
 pub fn migrate_legacy_ai_provider_keys(object: &mut serde_json::Map<String, serde_json::Value>) {
     for (legacy_key, current_key) in LEGACY_AI_PROVIDER_KEY_RENAMES {
         if object.contains_key(*current_key) {
@@ -63,10 +61,8 @@ fn sanitize_legacy_enum_field<T: serde::de::DeserializeOwned>(
 /// `editorCursorBlinking`/`terminalCursorStyle` fall back to the field's own default, and
 /// `aiProvider` (no meaningful default provider) falls back to `null` — the same fallback each had
 /// under the old `sanitize_enum`/`sanitize_optional_enum` runtime checks before these fields were
-/// `specta`-narrowed enums. Applied to the raw JSON object *before* typed deserialization — the same boundary
-/// [`migrate_legacy_ai_provider_keys`] uses and for the same reason: a `deserialize_with` on the
-/// typed field would make `Settings`' Serialize and Deserialize shapes diverge, splitting every TS
-/// consumer into `_Serialize`/`_Deserialize` variants (see `Settings::ai_provider`'s doc comment).
+/// narrowed to enums. Applied to the raw JSON object *before* typed deserialization — the same
+/// boundary [`migrate_legacy_ai_provider_keys`] uses.
 /// See `docs/acknowledge/2026-08-18-audit-t1-batch1-contract.md` T1-B. `pub` so
 /// the Tauri sync service's `parse_synced_payload` can apply the same normalization to a
 /// downloaded gist's nested `settings` object, mirroring how it already calls
@@ -310,7 +306,7 @@ fn merge_ai_omlx_base_url(patch_value: Option<&String>, existing: Option<&String
 /// 로드)에서 항상 거친다 — patch 든 손으로 편집한 settings.json 이든 검증되지 않은 값이 Monaco/xterm
 /// 런타임까지 그대로 흘러가는 것을 막는다. `editorRenderWhitespace`/`editorCursorStyle`/
 /// `editorCursorBlinking`/`terminalCursorStyle`/`aiProvider` 는 더 이상 여기서 허용목록을 검사하지
-/// 않는다 — specta 로 좁힌 실제 enum 타입이 유효하지 않은 값을 애초에 표현할 수 없게 됐고(런타임
+/// 않는다 — 실제 enum 타입이 유효하지 않은 값을 애초에 표현할 수 없게 됐고(런타임
 /// patch·프로그램적 구성 경로), 디스크/동기화처럼 타입 밖에서 오는 원시 JSON 값은
 /// [`sanitize_legacy_settings_values`]가 타입 파싱 이전에 정규화한다.
 pub fn sanitize(settings: Settings) -> Settings {

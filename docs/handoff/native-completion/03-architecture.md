@@ -107,6 +107,8 @@
 
 원본 Tauri 앱과 native 앱이 함께 쓰는 Rust 코어입니다. native 앱이 직접 쓰는 것(`native/taide-native-app/Cargo.toml` 66~87줄): `taide-model`(ID·`AppError`·`AppEvent`·DTO·`AppPaths`), `taide-runtime`(`AppServices`, `AppState`, `TaskSupervisor`, `EventSink`, `PlatformServices`, `*_actions.rs` facade), `taide-layout`, `taide-file`, `taide-git`(libgit2), `taide-lsp`, `taide-terminal`, `taide-infra`(PTY·watcher·secret·perf), `taide-settings`, `taide-plugin`, `taide-ide`, `taide-remote`, `taide-font`, `taide-system`, `taide-window`, `taide-agent`. 공용 crate는 edition 2021이며, 바꾸면 Tauri 앱도 같이 검사합니다(02 문서 8.6절). 원칙적으로 native 화면 작업은 공용 crate를 바꾸지 않고, 필요한 facade가 없을 때만 최소로 추가합니다.
 
+갱신(2026-12-22): 원본 Tauri 앱을 저장소에서 지워 공용 crate 는 native 앱만 씁니다. `taide-remote`·`taide-remote-wire`·`taide-font` 는 쓰는 곳이 없어져 workspace 에서 뺐고, `AppServices` 에 원격 store 와 원격 dispatch 제한이 없습니다. 공용 crate 를 바꾸면 루트 workspace 검사와 native 여섯 crate 의 검사만 실행합니다. QA `docs/quality-assurance/2026-12-22-native-lane-remove-tauri-code-dead-crates.md`.
+
 ## 2. 시작 순서(`main.rs`)
 
 `native/taide-native-app/src/main.rs` `main`의 실제 순서입니다.

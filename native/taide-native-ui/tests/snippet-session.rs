@@ -1,6 +1,5 @@
 use std::ops::Range;
 use std::path::PathBuf;
-use std::process::Command;
 
 use serde_json::{Value, json};
 use taide_model::file::{EditorConfigOptions, FileSizeTier, OpenedFile};
@@ -23,6 +22,7 @@ use taide_native_editor::view::{
     Composition, ScrollPosition, Selection, SelectionSet, ViewId, ViewKey,
 };
 
+const REFERENCE: &str = include_str!("fixtures/snippet-session-reference.json");
 const BYTE_LIMIT: usize = 1024 * 1024;
 const NESTING_LIMIT: usize = 64;
 const MARKER_LIMIT: usize = 4096;
@@ -268,23 +268,6 @@ fn snippet_session의_편집후_선택이탈은_다음_동일group과_undo를_�
     );
 }
 
-fn oracle() -> Value {
-    let bun = std::env::var("TAIDE_M8_ORACLE_BUN").unwrap_or_else(|_| "bun".into());
-    let output = Command::new(bun)
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/snippet-session-oracle.mjs"
-        ))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
-}
-
 fn fixture(text: &str) -> (EditorStore, DocumentId, ViewId) {
     let mut store = EditorStore::new(EditorLimits {
         max_documents: 1,
@@ -461,7 +444,7 @@ fn assert_snapshot(
 
 #[test]
 fn snippet_session은_원본_범위stickiness와_실제_편집_tab_choice_transform시점을_보존한다() {
-    let cases = oracle();
+    let cases: Value = serde_json::from_str(REFERENCE).unwrap();
     let mapping = cases["mapping"].as_array().unwrap();
     assert_eq!(mapping.len(), MAPPING_CASE_COUNT);
     for case in mapping {

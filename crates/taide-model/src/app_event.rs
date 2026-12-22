@@ -5,7 +5,6 @@ use crate::ide::IdeStatus;
 use crate::ids::{ProjectId, ShellSlotId};
 use crate::lsp::{LspInstallPhase, LspServerId, LspSessionStatus};
 use crate::project::{Project, ProjectGroup, ProjectRef, ShellSlotTree, WindowChrome};
-use crate::remote::RemoteStatus;
 use crate::settings::Settings;
 use crate::sync::SyncStatus;
 
@@ -49,9 +48,6 @@ pub enum AppEvent {
     },
     SyncStateChanged {
         status: SyncStatus,
-    },
-    RemoteStateChanged {
-        status: RemoteStatus,
     },
     WindowChromeChanged {
         chrome: WindowChrome,

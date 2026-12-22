@@ -225,36 +225,6 @@ async fn 같은_이름의_독립_build는_자기_결과와_owner를_각각_회�
     assert_eq!(tasks.tracked_count(), 0);
 }
 
-#[test]
-fn native_attach와_restore는_등록된_감독자로_build하고_guard_뒤_원래_순서로_commit한다() {
-    let native = include_str!("../../../src-tauri/src/domain/project/commands.rs");
-    let attach = native
-        .split_once("async fn attach_project_capabilities(app:")
-        .unwrap()
-        .1
-        .split_once("\n}\n")
-        .unwrap()
-        .0;
-    let restore = native
-        .split_once("pub(crate) fn restore_project_watchers(")
-        .unwrap()
-        .1
-        .split_once("\n}\n")
-        .unwrap()
-        .0;
-    for body in [attach, restore] {
-        assert!(body.contains("run_project_build("));
-        assert!(body.contains("state::<TaskSupervisor>()"));
-        assert!(!body.contains("tauri::async_runtime::spawn_blocking"));
-        assert!(body.find("run_project_build(").unwrap() < body.find("begin_mutation()").unwrap());
-    }
-    assert!(attach.contains("built.value"));
-    assert!(attach.find("commit_attachments(").unwrap() < attach.find("GitStatusChanged").unwrap());
-    assert!(restore.contains("built.value"));
-    assert!(restore.find("register_file(&state").unwrap() < restore.find("register_git(&state").unwrap());
-    assert!(restore.find("drop(_guard)").unwrap() < restore.find("AppEvent::FsChanged").unwrap());
-}
-
 #[tokio::test]
 async fn 기존_미감독_nested_worker_패턴은_작업이_미완료여도_root를_해제한다() {
     let runtime = tokio::runtime::Handle::current();

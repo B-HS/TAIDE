@@ -113,7 +113,7 @@ impl Request {
                 .current_selection()
                 .is_some_and(|current| published.describes(&current))
             {
-                ide_actions::ide_clear_selection(&services.ide, self.source.key.window).await?;
+                ide_actions::ide_clear_selection(&services.ide).await?;
             }
             *self.published.lock().map_err(|_| unavailable())? = None;
             return Ok(());
@@ -298,7 +298,6 @@ impl State {
                 let start = byte_to_position(&document, start_byte)?;
                 let end = byte_to_position(&document, end_byte)?;
                 Ok(IdeSelectionInput {
-                    owner: current.key.window.clone(),
                     project_id: entry.source.project.clone(),
                     path: entry.source.path.clone(),
                     text: document.rope.byte_slice(start_byte..end_byte).to_string(),

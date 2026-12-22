@@ -1815,7 +1815,6 @@ fn actual_app_constructor는_startup_settings_file_save와_정상_exit_owner를_
     let services = application.services.clone();
     let ports = Arc::downgrade(&application.application_ports);
     let hub = Arc::downgrade(application.terminal_agent_state.terminals.hub());
-    assert!(!services.remote.is_running());
     assert!(!services.ide.is_running());
     assert!(services.agent_hooks.server_info().is_none());
     let read = application
@@ -1878,7 +1877,6 @@ fn actual_app_constructor는_startup_settings_file_save와_정상_exit_owner를_
     assert_eq!(saved, *services.state.settings.read());
     assert!(saved.remote_access_enabled && saved.remote_password_only_login);
     assert_eq!(saved.remote_allowed_hosts, [REMOTE_HOST]);
-    assert!(!services.remote.is_running());
     assert_eq!(
         application.editor_state.pending_dirty.get(&owner.tab),
         Some(&false)

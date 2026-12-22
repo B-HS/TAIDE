@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 /// The closed set of "a piece of work finished" events allowed to reach the OS notification
 /// center. Deliberately an enum rather than a free-form string tag: the settings gate
@@ -8,7 +7,7 @@ use specta::Type;
 /// to turn it off. The user decision that fixes this list to completion events only — no mirroring
 /// of the app's ~150 in-app toasts — is
 /// `docs/acknowledge/2026-09-04-usability-batch4-user-decisions.md` §결정 1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotificationCategory {
     AgentCompleted,
@@ -30,7 +29,7 @@ pub enum NotificationCategory {
 /// — with `tauri-plugin-notification`'s desktop backend reporting neither permission state nor
 /// delivery failure, a silent no-op is otherwise indistinguishable from macOS having notifications
 /// turned off for the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotificationSuppressionReason {
     /// `Settings::notifications_enabled` is off — the master switch.
@@ -49,7 +48,7 @@ pub enum NotificationSuppressionReason {
 /// `let _ = notification.show()`), and its `permission_state()` is a `Granted` stub, so "the user
 /// has notifications turned off for TAIDE" is not observable from inside the app at all — see
 /// `docs/features/settings-ui.md` for the always-visible escape hatch that replaces detection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "outcome", content = "reason")]
 pub enum NotificationDelivery {
     Delivered,

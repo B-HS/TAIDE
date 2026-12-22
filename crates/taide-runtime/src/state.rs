@@ -183,11 +183,9 @@ impl AppState {
     /// This method's own **waiter** side stayed narrow through that same batch — its sole caller
     /// remains `domain::search::commands::search_replace` (no re-entry was introduced by the
     /// holder-side growth above) — but the safety margin that keeps that one waiter from
-    /// deadlocking against the ~20 holders now leans on a fact outside this file: `search_replace`
-    /// is remote-exposed, and `REMOTE_DISPATCH_MAX_CONCURRENT`
-    /// caps how many of it a remote client can have in flight at once at 128 — well under the
-    /// blocking pool's default 512 threads. See that constant's doc for the other half of this
-    /// margin; the two docs must be re-checked together if either side changes.
+    /// deadlocking against the ~20 holders now leans on a fact outside this file: only the app's own
+    /// search panels start `search_replace`, so the ones in flight stay well under the blocking
+    /// pool's default 512 threads. Re-check this doc if anything else starts calling it.
     ///
     /// That margin is a thread count, so it is also spent by blocking work that never touches this
     /// guard at all, and the same batch added several such occupants of the one pool: every `file`

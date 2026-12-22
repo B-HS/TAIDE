@@ -289,34 +289,13 @@ async fn cli_timeout_뒤에도_root는_worker를_기다리고_늦은_답은_캐�
 }
 
 #[test]
-fn native는_같은_등록_감독자와_lazy_os_port를_모든_probe_호출에_주입한다() {
-    let native = include_str!("../../../src-tauri/src/domain/agent/commands.rs");
-    let hooks = include_str!("../../../src-tauri/src/domain/agent/hooks.rs");
+fn agent_host는_모든_probe를_감독되는_agent_probe로_실행하고_emitter는_필요할_때_한번_조회한다() {
     let host = include_str!("../src/agent_host.rs");
-    assert!(!native.contains("tauri::async_runtime::spawn_blocking"));
     assert!(!host.contains("spawn_blocking"));
-    assert!(native.contains("pub use taide_runtime::agent_host::detect_agents_for_pids_blocking;"));
     assert!(host.contains("agent_probe::probe_process_names(tasks, agents, pids, |unresolved| resolve_agent_names(&unresolved)).await"));
     assert!(host.contains("agent_probe::probe_process_tree(tasks, pids, detect_agents_for_pids).await"));
-    assert_eq!(native.matches("detect_agents_for_pids_blocking(&tasks, &agents, pids)").count(), 2);
-    assert_eq!(native.matches("let tasks = app.state::<TaskSupervisor>();").count(), 3);
-    assert!(native.contains("|| resolve_claude_hook_emitter(&tasks)"));
-    assert_eq!(hooks.matches("|| commands::resolve_claude_hook_emitter(&tasks)").count(), 2);
-    assert_eq!(hooks.matches("let tasks = app.state::<TaskSupervisor>();").count(), 5);
-    assert!(hooks
-        .contains("agent_actions::apply_hook_payload(&state, &agents, &agent_hooks, &TauriEventSink(app), &tasks, agent_name, payload)"));
     let reconcile = include_str!("../src/agent_hook_reconcile.rs");
     assert!(reconcile.contains("let emitter = resolve_project_emitter().await;"));
-    assert!(native.contains("Duration::from_secs(CLAUDE_VERSION_TIMEOUT_SECONDS)"));
-    let emitter = native
-        .split("pub(super) async fn resolve_claude_hook_emitter")
-        .nth(1)
-        .unwrap()
-        .split("const CLAUDE_VERSION_FLAG")
-        .next()
-        .unwrap();
-    let compact = emitter.split_whitespace().collect::<String>();
-    assert!(compact.contains("std::process::Command::new(AGENT_NAME_CLAUDE).arg(CLAUDE_VERSION_FLAG).output()"));
 }
 
 #[tokio::test]

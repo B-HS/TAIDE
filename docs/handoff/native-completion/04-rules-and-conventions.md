@@ -200,7 +200,7 @@ mod notifications_tests;
 - 갱신(2026-12-22): `src/`·`src-tauri/`·`e2e/`는 이 저장소에서 지웁니다. 원본은 원격 브랜치 `old-taide`(`326d5a35` = `v0.3.0`)에 있으므로 `git show origin/old-taide:<경로>`와 `git grep -n "<문자열>" origin/old-taide -- <폴더>`로 읽습니다. 10~16 문서의 약어 표가 가리키는 `src/`·`src-tauri/` 경로도 같습니다. `node_modules/`는 추적하지 않아 그 브랜치에도 없습니다. 메인 저장소에 남아 있으면 읽기 전용으로 읽고, 없으면 `old-taide`의 `package.json`·`bun.lock`으로 설치해야 하므로 메인에 요청합니다(작업자는 네트워크를 쓰지 않음).
 - 새 기능·새 디자인을 추가하지 않습니다(`docs/HANDOFF.md` 5절 1번, `docs/acknowledge/2026-10-09-native-full-resume.md`). 원본에 없는 동작이 필요하면 사용자 결정으로 올립니다.
 - 원본 근거는 QA 문서에 `경로 줄-줄` 형태로 적습니다(예: `src/app/providers/native-notification-provider.tsx` 57-204).
-- 기준 자료(oracle)를 구현 출력에 맞춰 만들지 않습니다. 원본 라이브러리를 직접 실행한 결과를 씁니다(예: `docs/utils/2026-10-10-monaco-*-oracle.js`, `bun <절대경로>` 한 줄 실행).
+- 기준 자료(oracle)를 구현 출력에 맞춰 만들지 않습니다. 원본 라이브러리를 직접 실행한 결과를 씁니다(예: `docs/utils/2026-10-10-monaco-*-oracle.js`, `bun <절대경로>` 한 줄 실행). 갱신(2026-12-22): 생성 스크립트는 `docs/utils` 에만 두고, 검사는 bun·node 를 실행하지 않고 고정한 fixture 만 읽습니다.
 
 ### 1.11 참고 출처 비표기
 
@@ -227,6 +227,8 @@ mod notifications_tests;
 | 저장소 밖 | 작업자는 저장소 밖을 탐색하지 않음 | 예외: cargo registry의 crate 소스 읽기, 메인 저장소 `node_modules` 읽기(남아 있을 때, 1.10절) |
 
 병합 게이트 스크립트는 34fb88d7부터 앱 휴지통 검사 3개를 `--skip`합니다(사고 기록 `docs/feedback/2026-11-04-merge-gate-trash-tests.md`). 필터 없는 앱 테스트는 이 스크립트로만 실행합니다.
+
+갱신(2026-12-22): 위 표의 `src-tauri/tests/user-bug-regressions.rs` 는 `crates/taide-runtime/tests/user-bug-regressions.rs` 로 옮겼습니다. 이 검사와 `crates/taide-git/src/service.rs` 의 3개는 이제 `DirectoryTrash`(임시 디렉터리)를 씁니다.
 
 화면 캡처(메인만): 작업자는 GUI를 띄우지 않습니다. 메인이 창 캡처가 필요하면 `docs/memory/2026-10-07-native-transition-operations.md` 5절 절차(격리 data dir로 실행, `screencapture -x -o -l <창 번호>`, `kill -TERM`)만 쓰고 합성 입력은 쓰지 않습니다. 화면이 잠겨 있으면 빈 화면이 캡처됩니다.
 

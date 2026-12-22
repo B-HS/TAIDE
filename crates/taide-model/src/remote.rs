@@ -1,13 +1,4 @@
-use serde::{Deserialize, Serialize};
-use specta::Type;
-
 pub const ALLOWED_HOST_WILDCARD_PREFIX: &str = "*.";
-
-/// Minimum accepted length (in `chars`, after trimming) for a newly set
-/// remote-access password. Only enforced on write (Tauri's `remote_set_password`) —
-/// a password already stored below this length keeps working until the user
-/// changes it.
-pub const REMOTE_PASSWORD_MIN_LEN: usize = 8;
 
 /// RFC 1035 §3.1 length limit of a whole hostname.
 pub const DNS_HOSTNAME_MAX_LEN: usize = 253;
@@ -28,12 +19,11 @@ pub fn is_valid_dns_label(label: &str) -> bool {
 /// Accepts only a bare hostname or IPv4 literal for a `remote_allowed_hosts`
 /// entry — no scheme, userinfo, path/query, whitespace, or port — with one
 /// exception: a leading `*.` marks the entry as an RFC 6125 single-label
-/// wildcard (`remote::service::host_matches_allowed_entry` is the matcher).
-/// `remote::service::is_allowed_host` matches entries against the `Host`
-/// header's hostname alone, and `remote::service::format_issue_link_url`
-/// interpolates the first non-wildcard entry verbatim into `https://{host}/...`;
-/// anything else either never matches (silently disabling the tunnel) or
-/// corrupts the issued link (a scheme yields `https://https://...`, and
+/// wildcard. The setting is kept for a rollback to the v0.3.0 app, which matches
+/// entries against the `Host` header's hostname alone and interpolates the
+/// first non-wildcard entry verbatim into `https://{host}/...`; anything else
+/// either never matches (silently disabling the tunnel) or corrupts the issued
+/// link (a scheme yields `https://https://...`, and
 /// `real.example.com@attacker.example` would make a browser send the link's
 /// one-time token to `attacker.example` as if `real.example.com` were
 /// userinfo). See `docs/acknowledge/2026-08-15-wave-b-hardening-contract.md` §6.
@@ -55,24 +45,6 @@ pub fn is_valid_allowed_host(value: &str) -> bool {
         }
         None => !value.is_empty() && value.len() <= DNS_HOSTNAME_MAX_LEN && value.split('.').all(is_valid_dns_label),
     }
-}
-
-pub use taide_remote_wire::protocol::RemoteRequest;
-pub use taide_remote_wire::REMOTE_OWNER_LABEL;
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteStatus {
-    pub running: bool,
-    pub port: u32,
-    pub client_count: u32,
-    pub password_configured: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteLinkInfo {
-    pub url: String,
 }
 
 #[cfg(test)]
@@ -114,10 +86,5 @@ mod tests {
         assert!(!is_valid_allowed_host("real.example.com@attacker.example"));
         assert!(!is_valid_allowed_host("two words.example.com"));
         assert!(is_valid_allowed_host("192.168.0.10"));
-    }
-
-    #[test]
-    fn 원격_비밀번호_최소_길이는_8자다() {
-        assert_eq!(REMOTE_PASSWORD_MIN_LEN, 8);
     }
 }

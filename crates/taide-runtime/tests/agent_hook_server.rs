@@ -236,13 +236,7 @@ async fn bind_await의_caller_취소까지_정상_root가_operation을_기다린
 }
 
 #[test]
-fn native는_loopback_bind_accept_connection을_유지하고_runtime에_같은_store_supervisor를_전달한다() {
-    let native = include_str!("../../../src-tauri/src/domain/agent/hooks.rs");
-    assert!(native.contains("TcpListener::bind(\"127.0.0.1:0\")"));
-    assert!(native.contains("spawn_transient_handle(\"agent-hooks-accept\""));
-    assert!(native.contains("spawn_transient(\"agent-hooks-connection\""));
-    assert!(native.contains("agent_hook_server::start_hooks_server("));
-    assert!(native.contains("agent_hook_server::stop_hooks_server(&store)"));
+fn 훅_서버_시작은_기존_서버_확인과_감독_작업과_종료_확인을_거쳐_store에_등록한다() {
     let runtime = include_str!("../src/agent_hook_server.rs");
     for step in [
         "store.server_info()",

@@ -366,24 +366,6 @@ async fn 정상_root는_emitter_await의_reconcile_owner를_기다리고_취소�
     assert_eq!(tasks.tracked_count(), 0);
 }
 
-#[test]
-fn native는_동일_state_supervisor와_lazy_port를_주입하고_transport는_유지한다() {
-    let native = include_str!("../../../src-tauri/src/domain/agent/hooks.rs");
-    for name in [
-        "apply_agent_hooks_toggle",
-        "reconcile_installed_hooks",
-        "uninstall_hooks_from_open_projects",
-    ] {
-        assert!(native.contains(&format!("agent_hook_reconcile::{name}(")));
-    }
-    assert!(native.contains("pub use taide_runtime::agent_hook_reconcile::remove_taide_hooks_from_roots;"));
-    assert!(native.contains("|| commands::resolve_claude_hook_emitter(&tasks)"));
-    assert!(native.contains("|| ensure_hooks_server_started(app)"));
-    assert!(native.contains("|| stop_hooks_server(app)"));
-    assert!(native.contains("async fn handle_connection("));
-    assert!(native.contains("TcpListener::bind(\"127.0.0.1:0\")"));
-}
-
 #[tokio::test]
 async fn server_await_취소_전_root는_owner를_기다리고_이미_쓴_인밴드_파일은_유지한다() {
     let fixture = Fixture::new();

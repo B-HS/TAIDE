@@ -3,12 +3,6 @@
 version = 4
 
 [[package]]
-name = "Inflector"
-version = "0.11.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe438c63458706e03479442743baae6c88256498e6431708f6dfc520a26515d3"
-
-[[package]]
 name = "accesskit"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5651,28 +5645,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "specta"
-version = "2.0.0-rc.25"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38f9a30cbcbb7011f1da7d73483983bf838af123883e45f2b36ed76328df9c50"
-dependencies = [
- "rustc_version",
- "specta-macros",
-]
-
-[[package]]
-name = "specta-macros"
-version = "2.0.0-rc.25"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ce14957ecc2897f1f848b8255b6531d13ddf49cbcf506b7c2c9fb1d005593bb"
-dependencies = [
- "Inflector",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "spirv"
 version = "0.4.0+sdk-1.4.341.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6039,8 +6011,6 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "specta",
- "taide-remote-wire",
  "thiserror 2.0.19",
  "uuid",
 ]
@@ -6249,29 +6219,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "taide-remote"
-version = "0.1.0"
-dependencies = [
- "parking_lot",
- "serde_json",
- "sha2",
- "taide-infra",
- "taide-locale",
- "taide-model",
- "taide-remote-wire",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "taide-remote-wire"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "taide-runtime"
 version = "0.1.0"
 dependencies = [
@@ -6293,7 +6240,6 @@ dependencies = [
  "taide-notification",
  "taide-plugin",
  "taide-project",
- "taide-remote",
  "taide-search",
  "taide-settings",
  "taide-snippet",

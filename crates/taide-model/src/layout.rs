@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::app::AppFileTarget;
 use crate::ids::{PaneId, ProjectId, TabId};
@@ -21,14 +20,14 @@ pub fn find_leaf<'a>(node: &'a PaneNode, pane_id: &PaneId) -> Option<&'a PaneNod
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SplitDir {
     Horizontal,
     Vertical,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DropEdge {
     Left,
@@ -38,7 +37,7 @@ pub enum DropEdge {
     Center,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TabKind {
     #[serde(rename_all = "camelCase")]
@@ -103,7 +102,7 @@ pub enum TabKind {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tab {
     pub id: TabId,
@@ -119,7 +118,7 @@ pub struct Tab {
     pub view_state: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "node", rename_all = "camelCase")]
 pub enum PaneNode {
     #[serde(rename_all = "camelCase")]
@@ -139,7 +138,7 @@ pub enum PaneNode {
 /// close returns its tabs to the main tree's tail and drops this entry
 /// (`service::return_auxiliary_window_tabs`) — TAIDE's 0-loss philosophy, unlike VS Code discarding
 /// an auxiliary window's content on close.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuxWindowLayout {
     pub slot: u32,
@@ -149,7 +148,7 @@ pub struct AuxWindowLayout {
 
 /// Per-project display-chrome state for the **main** window only — auxiliary windows are
 /// sidebar/status-bar-less editor chrome by design (contract §3.2), so this isn't per-window.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellViewState {
     #[serde(default)]
@@ -160,7 +159,7 @@ pub struct ShellViewState {
 
 /// Partial update for [`ShellViewState`] — `None` fields are left at their current value, same
 /// merge convention as `settings::types::SettingsPatch`/`settings::service::apply_patch`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellViewPatch {
     pub zen: Option<bool>,
@@ -171,7 +170,7 @@ pub struct ShellViewPatch {
 /// recorded in `ProjectLayout::auxiliary_windows` by its project-scoped `slot`; `NewAuxiliary`
 /// allocates a fresh slot (`service::next_window_slot`) and asks `domain::window` to open a real OS
 /// window for it before the tab lands there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TabWindowTarget {
     Main,
@@ -189,7 +188,7 @@ pub enum TabWindowTarget {
 /// `InvalidArgument` because "open a new tab inside this pane" is `layout_open_tab`'s job.
 /// `preview` defaults to false so a caller that only ever opens permanent tabs (the terminal
 /// context menu's split) can omit it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenTabInSplitRequest {
     pub project_id: ProjectId,
@@ -201,7 +200,7 @@ pub struct OpenTabInSplitRequest {
     pub preview: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectLayout {
     pub version: u32,
@@ -217,7 +216,7 @@ pub struct ProjectLayout {
     pub shell_view: ShellViewState,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClosedTab {
     pub tab: Tab,
@@ -232,7 +231,7 @@ pub struct ClosedTab {
 /// exists on disk, so there is nothing left to canonicalize it against. Both variants address a
 /// whole subtree when they name a directory. See
 /// `docs/acknowledge/2026-08-29-d50-audit-rust-batch-contract.md` §3 S8.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TabPathChange {
     #[serde(rename_all = "camelCase")]
@@ -247,7 +246,7 @@ pub enum TabPathChange {
 /// longer exists. `dirty` is true when any moved tab for `from` had unsaved edits — the frontend
 /// needs that to decide whether a draft has to be re-mirrored under `to` before the pane, which
 /// resets to clean on a path switch, syncs the model back to the new path's disk content.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabPathMove {
     pub from: String,
@@ -258,7 +257,7 @@ pub struct TabPathMove {
 /// `layout_apply_path_change`'s response: the post-change layout (same value every other layout
 /// mutation returns, so the frontend's `applyFreshLayout` revision gate still applies) plus what
 /// the change did to file tabs — `moved` for a rename, `closed_paths` for a delete.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabPathChangeResult {
     pub layout: ProjectLayout,

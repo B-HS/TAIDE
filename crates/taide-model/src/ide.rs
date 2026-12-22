@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::ids::ProjectId;
 
@@ -15,7 +14,7 @@ pub struct IdeLockfileContent {
     pub auth_token: String,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdeStatus {
     pub running: bool,
@@ -24,7 +23,7 @@ pub struct IdeStatus {
     pub client_count: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IdeDiagnosticSeverity {
     Error,
@@ -33,7 +32,7 @@ pub enum IdeDiagnosticSeverity {
     Hint,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdeDiagnostic {
     pub path: String,
@@ -47,7 +46,7 @@ pub struct IdeDiagnostic {
     pub source: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IdeDiffOutcome {
     Saved,
@@ -55,15 +54,9 @@ pub enum IdeDiffOutcome {
     TabClosed,
 }
 
-/// `owner` (`getCurrentWindow().label` on the frontend — `main`/`editor-<n>`, or the remote client's
-/// fixed `domain::remote::types::REMOTE_OWNER_LABEL`) lets `ide_set_selection`
-/// tell a real desktop window's selection apart from a remote session's — see the doc comment there
-/// for why a remote-sourced selection must never reach `IdeStore`'s
-/// desktop-facing slots.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IdeSelectionInput {
-    pub owner: String,
     pub project_id: ProjectId,
     pub path: String,
     pub text: String,

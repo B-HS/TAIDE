@@ -5,7 +5,7 @@ use std::time::Duration;
 use taide_infra::secret::{SecretAccount, SecretStore, SecretStoreState};
 use taide_model::paths::AppPaths;
 use taide_runtime::{
-    AppState, EventSink, IdeSaveFile, PlatformServicesState, RemoteDispatchLimiter, TaskSupervisor,
+    AppState, EventSink, IdeSaveFile, PlatformServicesState, TaskSupervisor,
     save_file_within_open_projects,
 };
 use tokio::sync::Notify;
@@ -13,7 +13,6 @@ use tokio::sync::Notify;
 use super::*;
 
 const DEADLINE: Duration = Duration::from_secs(5);
-const REMOTE_CONCURRENT: usize = 1;
 const SYNTHETIC_IDE_PORT: u32 = 12345;
 
 struct Secrets;
@@ -60,7 +59,6 @@ impl Fixture {
         let services = Arc::new(AppServices::new(
             state,
             TaskSupervisor::new(tokio::runtime::Handle::current()),
-            RemoteDispatchLimiter::new(REMOTE_CONCURRENT),
             PlatformServicesState::new(Arc::new(crate::bootstrap::NativePlatform)),
             SecretStoreState(Arc::new(Secrets)),
             IdeSaveFile(save_file_within_open_projects),

@@ -417,6 +417,56 @@ fn 파일_이벤트는_중복과_self_echo를_합치고_포화는_rescan으로_�
     );
 }
 
+#[test]
+fn git_변경은_index와_head와_refs만_무효화하고_가장_안쪽_git_폴더를_기준으로_나눈다() {
+    for (path, expected) in [
+        ("/root/.git/index", (true, false)),
+        ("/root/.git/HEAD", (false, true)),
+        ("/root/.git/refs/heads/main", (false, true)),
+        ("/root/.git/refs/remotes/origin/main", (false, true)),
+        ("/root/.git/objects/ab/index", (false, false)),
+        ("/root/.git/objects/pack/pack-abc.idx", (false, false)),
+        ("/root/.git/logs/HEAD", (false, false)),
+        ("/root/.git/COMMIT_EDITMSG", (false, false)),
+        ("/root/.git", (false, false)),
+        ("/root/src/index", (false, false)),
+        ("/root/.git/modules/sub/.git/index", (true, false)),
+        ("/root/.git/nested-repo/.git/refs/heads/main", (false, true)),
+        ("/root/.git/refs/nested/.git/objects/ab", (false, false)),
+    ] {
+        let change = WatchNotification::Changes(vec![FsChange {
+            paths: vec![path.into()],
+            kind: FsChangeKind::Modified,
+            from_app: false,
+        }]);
+        assert_eq!(git_invalidation(&change), expected, "{path}");
+    }
+}
+
+#[test]
+fn 한_틱의_git_변경_목록에서_status와_refs_무효화가_함께_모인다() {
+    let changes = vec![
+        FsChange {
+            paths: vec!["/root/.git/index".into(), "/root/.git/objects/ab/cd".into()],
+            kind: FsChangeKind::Modified,
+            from_app: false,
+        },
+        FsChange {
+            paths: vec!["/root/.git/refs/heads/main".into()],
+            kind: FsChangeKind::Created,
+            from_app: false,
+        },
+    ];
+    assert_eq!(
+        git_invalidation(&WatchNotification::Changes(changes[..1].to_vec())),
+        (true, false)
+    );
+    assert_eq!(
+        git_invalidation(&WatchNotification::Changes(changes)),
+        (true, true)
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn project_닫기는_해당_project의_terminal_hub_entry와_admission만_회수한다() {

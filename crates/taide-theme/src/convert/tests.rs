@@ -12,10 +12,7 @@ use super::tables::{
 };
 use super::{convert_vscode_theme, Colors, ConversionResult};
 
-const STATE_PAIRS_SOURCE: &str = include_str!("../../../../src/shared/lib/theme-convert/state-distinctness-pairs.ts");
-const COMPONENT_PAIRS_SOURCE: &str = include_str!("../../../../src/shared/lib/theme-convert/component-contrast-pairs.ts");
-const VOCABULARY_SOURCE: &str = include_str!("../../../../src/shared/lib/theme-convert/ui-token-vocabulary.ts");
-const LABEL_MARKER: &str = "label: '";
+const RELEASED_TABLES: &str = include_str!("../../tests/fixtures/theme-convert-tables-v0.3.0.json");
 
 fn minimal_dark() -> Value {
     json!({
@@ -40,17 +37,12 @@ fn dark(source: Value) -> ConversionResult {
     convert_vscode_theme(&[source], ThemeType::Dark)
 }
 
-fn ts_labels(source: &str, table: &str) -> Vec<String> {
-    let start = source
-        .find(&format!("export const {table}"))
-        .expect("table exists in the TS source");
-    let end = source[start..].find("\n]").map_or(source.len(), |end| start + end);
-    source[start..end]
-        .match_indices(LABEL_MARKER)
-        .map(|(index, _)| {
-            let rest = &source[start + index + LABEL_MARKER.len()..];
-            rest[..rest.find('\'').expect("label ends")].to_owned()
-        })
+fn labels(pairs: &Value) -> Vec<&str> {
+    pairs
+        .as_array()
+        .expect("쌍 배열")
+        .iter()
+        .map(|pair| pair["label"].as_str().expect("쌍 이름"))
         .collect()
 }
 
@@ -98,22 +90,15 @@ fn 어휘와_쌍_표는_rust_필수_키와_ts_정본과_일치한다() {
         syntax.iter().copied().collect::<std::collections::BTreeSet<_>>(),
         crate::service::required_syntax_keys().into_iter().collect()
     );
-    for (token, _) in SYNTAX_SCOPE_CANDIDATES {
-        assert!(VOCABULARY_SOURCE.contains(&format!("    {token}: [")), "{token}");
-    }
+    let released: Value = serde_json::from_str(RELEASED_TABLES).expect("v0.3.0 기준 표");
+    assert_eq!(json!(syntax), released["syntaxScopeTokens"]);
     assert_eq!(
-        STATE_DISTINCTNESS_PAIRS
-            .iter()
-            .map(|pair| pair.label.to_owned())
-            .collect::<Vec<_>>(),
-        ts_labels(STATE_PAIRS_SOURCE, "STATE_DISTINCTNESS_PAIRS")
+        STATE_DISTINCTNESS_PAIRS.iter().map(|pair| pair.label).collect::<Vec<_>>(),
+        labels(&released["stateDistinctnessPairs"])
     );
     assert_eq!(
-        COMPONENT_CONTRAST_PAIRS
-            .iter()
-            .map(|pair| pair.label.to_owned())
-            .collect::<Vec<_>>(),
-        ts_labels(COMPONENT_PAIRS_SOURCE, "COMPONENT_CONTRAST_PAIRS")
+        COMPONENT_CONTRAST_PAIRS.iter().map(|pair| pair.label).collect::<Vec<_>>(),
+        labels(&released["componentContrastPairs"])
     );
 }
 

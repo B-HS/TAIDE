@@ -1,13 +1,12 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 /// A VS Code snippet field that accepts either a single line or an array of
 /// lines (`prefix`, `body`, `description` in the upstream schema all share
 /// this shape). `#[serde(untagged)]` picks whichever variant matches the JSON
 /// value on the wire, so callers don't need a discriminant field.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SnippetStringOrList {
     Single(String),
@@ -23,7 +22,7 @@ pub enum SnippetStringOrList {
 /// intentionally not modeled — unknown JSON fields are dropped silently by
 /// serde's default (non-`deny_unknown_fields`) behavior, matching the
 /// contract's "1차 무시" decision.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnippetEntry {
     pub prefix: SnippetStringOrList,
@@ -42,7 +41,7 @@ pub type SnippetMap = BTreeMap<String, SnippetEntry>;
 /// The frontend's completion provider derives the file's `languageId` from
 /// `file_name` itself (`<languageId>.json` vs. global `*.code-snippets`) —
 /// see the contract §3.3 — so no separate language field is carried here.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnippetFile {
     pub file_name: String,

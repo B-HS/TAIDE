@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::ids::ProjectId;
 
@@ -10,7 +9,7 @@ pub struct HookPayload {
     pub cwd: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentActivity {
     Idle,
@@ -23,7 +22,7 @@ pub enum AgentActivity {
 /// name one of the two instead of listing both. Derived from the latch that produced the state
 /// (`service::blocked_reason`): an in-band event the agent sent names itself, while a
 /// phrase read off the screen only proves some dialog is up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BlockedReason {
     Permission,
@@ -31,7 +30,7 @@ pub enum BlockedReason {
     Dialog,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectedAgent {
     pub session_id: String,
@@ -46,14 +45,14 @@ pub struct DetectedAgent {
     pub blocked_reason: Option<BlockedReason>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HookInstallScope {
     Project,
     User,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentHooksStatus {
     pub agent_name: String,
@@ -65,14 +64,14 @@ pub struct AgentHooksStatus {
     pub requires_taide_cli: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectAgents {
     pub project_id: ProjectId,
     pub agents: Vec<DetectedAgent>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalOpenRequest {
     pub path: String,
@@ -80,7 +79,7 @@ pub struct ExternalOpenRequest {
     pub wait_marker: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CliInstallStatus {
     pub installed: bool,

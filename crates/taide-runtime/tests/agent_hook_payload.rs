@@ -296,31 +296,3 @@ async fn 정상_root는_payload의_동기_event_callback_완료까지_기다린�
     assert_eq!(fixture.tasks.tracked_count(), 0);
     assert!(!fixture.state.paths.data_dir.exists());
 }
-
-#[test]
-fn native는_같은_state_stores_event_sink_supervisor를_주입하고_인증_뒤에만_payload를_적용한다() {
-    let native = include_str!("../../../src-tauri/src/domain/agent/hooks.rs");
-    let wrapper = native.split("fn apply_hook_payload(").nth(1).unwrap();
-    for port in [
-        "app.state::<AppState>()",
-        "app.state::<AgentStore>()",
-        "app.state::<AgentHooksStore>()",
-        "app.state::<TaskSupervisor>()",
-        "&TauriEventSink(app)",
-        "agent_actions::apply_hook_payload(",
-    ] {
-        assert!(wrapper.contains(port));
-    }
-    let connection = native
-        .split("async fn handle_connection(")
-        .nth(1)
-        .unwrap()
-        .split("fn apply_hook_payload(")
-        .next()
-        .unwrap();
-    assert!(connection.find("constant_time_eq").unwrap() < connection.find("serde_json::from_slice").unwrap());
-    assert!(connection.find("serde_json::from_slice").unwrap() < connection.find("apply_hook_payload(&app").unwrap());
-    assert!(connection.contains("HTTP/1.1 403 Forbidden"));
-    assert!(connection.contains("HTTP/1.1 400 Bad Request"));
-    assert!(connection.contains("HTTP/1.1 200 OK"));
-}

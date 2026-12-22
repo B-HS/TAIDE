@@ -189,22 +189,3 @@ async fn 첫_worker가_잠겨_있으면_여러_tick이_지나도_새_dirty를_�
     assert!(fixture.state.paths.layout_file(&fixture.project_id).exists());
     assert_eq!(tasks.tracked_count(), 0);
 }
-
-#[test]
-fn native는_같은_state_supervisor_interval로_runtime_loop를_등록한다() {
-    let native = include_str!("../../../src-tauri/src/lib.rs");
-    let tick = native
-        .split_once("let flush_state =")
-        .unwrap()
-        .1
-        .split_once("log::info!(")
-        .unwrap()
-        .0;
-    assert!(tick.contains("(*app.state::<AppState>()).clone()"));
-    assert!(tick.contains("(*app.state::<TaskSupervisor>()).clone()"));
-    assert!(tick.contains(".spawn(\"layout-flush\""));
-    assert!(tick.contains("layout_actions::flush_layouts_periodically("));
-    assert!(tick.contains("domain::layout::service::LAYOUT_FLUSH_INTERVAL_MS"));
-    assert!(!tick.contains("AppHandle"));
-    assert!(!tick.contains("tauri::async_runtime::spawn_blocking"));
-}

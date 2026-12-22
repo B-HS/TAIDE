@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::ids::ProjectId;
 
@@ -16,7 +15,7 @@ use crate::ids::ProjectId;
 ///
 /// Serialized externally-tagged, which is what gives the frontend the union it reads:
 /// `"all" | { window: label } | { project: projectId }`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FlushScope {
     /// Every window, every project — the app is exiting.

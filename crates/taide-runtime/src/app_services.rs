@@ -7,13 +7,11 @@ use taide_infra::secret::SecretStoreState;
 use taide_lsp::install::LspInstallStore;
 use taide_lsp::store::LspStore;
 use taide_plugin::service::PluginStore;
-use taide_remote::store::RemoteStore;
 use taide_system::store::SystemUsageStore;
 use taide_terminal::store::TerminalStore;
 
 use super::{
-    AiRequestStore, AppState, EventSink, IdeSaveFile, PlatformServicesState, RemoteDispatchLimiter, SearchStore, TaskSupervisor, TreeStore,
-    WindowRegistry,
+    AiRequestStore, AppState, EventSink, IdeSaveFile, PlatformServicesState, SearchStore, TaskSupervisor, TreeStore, WindowRegistry,
 };
 
 pub struct AppServices {
@@ -25,7 +23,6 @@ pub struct AppServices {
     pub plugin: PluginStore,
     pub agents: AgentStore,
     pub git: GitStore,
-    pub remote: RemoteStore,
     pub ide: IdeStore,
     pub secrets: SecretStoreState,
     pub ide_save_file: IdeSaveFile,
@@ -33,7 +30,6 @@ pub struct AppServices {
     pub lsp: LspStore,
     pub lsp_install: LspInstallStore,
     pub system_usage: SystemUsageStore,
-    pub remote_dispatch_limiter: RemoteDispatchLimiter,
     pub platform: PlatformServicesState,
     pub events: Arc<dyn EventSink>,
     pub windows: WindowRegistry,
@@ -44,7 +40,6 @@ impl AppServices {
     pub fn new(
         state: AppState,
         tasks: TaskSupervisor,
-        remote_dispatch_limiter: RemoteDispatchLimiter,
         platform: PlatformServicesState,
         secrets: SecretStoreState,
         ide_save_file: IdeSaveFile,
@@ -59,7 +54,6 @@ impl AppServices {
             plugin: PluginStore::default(),
             agents: AgentStore::default(),
             git: GitStore::default(),
-            remote: RemoteStore::default(),
             ide: IdeStore::default(),
             secrets,
             ide_save_file,
@@ -67,7 +61,6 @@ impl AppServices {
             lsp: LspStore::default(),
             lsp_install: LspInstallStore::default(),
             system_usage: SystemUsageStore::default(),
-            remote_dispatch_limiter,
             platform,
             events,
             windows: WindowRegistry::default(),

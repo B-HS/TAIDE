@@ -1,18 +1,15 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::ai::AiProviderId;
 
 /// `Settings.editorRenderWhitespace` / `SettingsPatch.editorRenderWhitespace`'s value set — mirrors
 /// `EditorRenderWhitespace` (`src/features/editor/code-editor.tsx`), the Monaco `renderWhitespace`
 /// option's own literal union. Was a bare `Option<String>` (audit
-/// `docs/quality-assurance/2026-08-18-architecture-audit.md` C6/T1-B), which forced 9 frontend `as`
-/// casts and let a hand-edited `settings.json`/synced gist carry an arbitrary string. Narrowing to a
-/// real enum makes specta emit the same `"none" | "boundary" | "selection" | "all"` union the
-/// frontend already hand-declared, so those casts collapse to a plain type. A legacy/out-of-range
-/// value is normalized back to the default *before* typed parse — see
+/// `docs/quality-assurance/2026-08-18-architecture-audit.md` C6/T1-B), which let a hand-edited
+/// `settings.json`/synced gist carry an arbitrary string. A legacy/out-of-range value is normalized
+/// back to the default *before* typed parse — see
 /// `domain::settings::service::sanitize_legacy_settings_values`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum EditorRenderWhitespace {
     None,
@@ -24,7 +21,7 @@ pub enum EditorRenderWhitespace {
 /// `Settings.editorCursorStyle` / `SettingsPatch.editorCursorStyle`'s value set — mirrors
 /// `EditorCursorStyle` (`src/features/editor/code-editor.tsx`), Monaco's `cursorStyle` option. See
 /// [`EditorRenderWhitespace`]'s doc comment for why this is a narrowed enum rather than `String`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum EditorCursorStyle {
     #[default]
@@ -37,7 +34,7 @@ pub enum EditorCursorStyle {
 /// `EditorCursorBlinkingStyle` (`src/features/editor/code-editor.tsx`), Monaco's `cursorBlinking`
 /// option. See [`EditorRenderWhitespace`]'s doc comment for why this is a narrowed enum rather than
 /// `String`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum EditorCursorBlinking {
     #[default]
@@ -52,7 +49,7 @@ pub enum EditorCursorBlinking {
 /// `TerminalCursorStyle` (`src/features/terminal/terminal-view.tsx`), xterm.js's `cursorStyle`
 /// option. See [`EditorRenderWhitespace`]'s doc comment for why this is a narrowed enum rather than
 /// `String`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum TerminalCursorStyle {
     #[default]
@@ -79,7 +76,7 @@ pub const DEFAULT_GIT_GRAPH_PANEL_SIZE_PX: u32 = 240;
 /// collapse state is now persisted (`Settings::git_sections_collapsed`) — see that field.
 pub const DEFAULT_GIT_SECTIONS_COLLAPSED: &[&str] = &["stashes"];
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub version: u32,
@@ -266,11 +263,7 @@ pub struct Settings {
     /// generalized. A pre-rename `settings.json`/synced gist payload (`aiAutoTabProvider`) is
     /// migrated to this field name by
     /// `domain::settings::service::migrate_legacy_ai_provider_keys` before
-    /// deserialization — deliberately *not* a `#[serde(alias = ...)]` on this field, since with
-    /// the `specta` version this project pins, an alias makes `Settings`' Serialize and
-    /// Deserialize shapes diverge, splitting every TS consumer of `Settings` (including ones
-    /// unrelated to this field) into `_Serialize`/`_Deserialize`/union type variants. See
-    /// `docs/acknowledge/2026-08-16-wave-g-ai-contract.md` §2-2/§3.1.
+    /// deserialization. See `docs/acknowledge/2026-08-16-wave-g-ai-contract.md` §2-2/§3.1.
     ///
     /// `Option<AiProviderId>` (not a locally-declared enum) reuses the same type the `ai_*`
     /// commands already validate `provider` arguments against (`domain::ai::types::AiProviderId`),
@@ -389,7 +382,7 @@ pub struct Settings {
 /// A partial `Settings` update — every field optional, merged over the current value by
 /// `service::apply_patch` (`None` = leave unchanged). Also the shape a synced gist stores its
 /// nested `settings` object as (`sync::types::SyncPayload`).
-#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
     pub theme_id: Option<String>,

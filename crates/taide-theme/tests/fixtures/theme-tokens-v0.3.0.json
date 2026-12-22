@@ -1,0 +1,300 @@
+{
+  "source": "src/entities/theme/theme-tokens.ts",
+  "commit": "326d5a35",
+  "release": "v0.3.0",
+  "colorNamespaces": [
+    {
+      "id": "app",
+      "tokens": [
+        "background",
+        "foreground",
+        "border",
+        "focusBorder",
+        "shadow",
+        "accent"
+      ]
+    },
+    {
+      "id": "appSidebar",
+      "tokens": [
+        "background",
+        "itemHover",
+        "itemActive",
+        "iconDefault",
+        "iconAgentRunning",
+        "iconAgentWorking",
+        "iconAgentAwaiting",
+        "iconAgentIdle",
+        "iconAgentUnknown",
+        "badge"
+      ]
+    },
+    {
+      "id": "tabBar",
+      "tokens": [
+        "background",
+        "tabActiveBackground",
+        "tabInactiveBackground",
+        "tabActiveForeground",
+        "tabInactiveForeground",
+        "tabBorder",
+        "tabActiveIndicator",
+        "dirtyDot",
+        "previewForeground",
+        "dropTarget"
+      ]
+    },
+    {
+      "id": "explorer",
+      "tokens": [
+        "background",
+        "itemHover",
+        "itemSelected",
+        "itemFocused",
+        "indentGuide",
+        "folderIcon",
+        "gitModified",
+        "gitAdded",
+        "gitDeleted",
+        "gitUntracked",
+        "gitIgnored"
+      ]
+    },
+    {
+      "id": "panel",
+      "tokens": [
+        "background",
+        "sectionHeader",
+        "inputBackground",
+        "inputBorder",
+        "matchHighlight"
+      ]
+    },
+    {
+      "id": "editor",
+      "tokens": [
+        "background",
+        "foreground",
+        "lineHighlight",
+        "cursor",
+        "selection",
+        "inactiveSelection",
+        "lineNumber",
+        "lineNumberActive",
+        "indentGuide",
+        "whitespace",
+        "bracketMatch",
+        "findMatch",
+        "findMatchHighlight",
+        "hoverBackground",
+        "widgetBackground",
+        "widgetBorder"
+      ]
+    },
+    {
+      "id": "editorGutter",
+      "tokens": [
+        "addedBackground",
+        "modifiedBackground",
+        "deletedBackground"
+      ]
+    },
+    {
+      "id": "editorBlame",
+      "tokens": [
+        "foreground",
+        "background"
+      ]
+    },
+    {
+      "id": "diff",
+      "tokens": [
+        "insertedBackground",
+        "insertedLineBackground",
+        "removedBackground",
+        "removedLineBackground",
+        "border"
+      ]
+    },
+    {
+      "id": "terminal",
+      "tokens": [
+        "background",
+        "foreground",
+        "cursor",
+        "selection",
+        "commandBlockBorder",
+        "linkForeground"
+      ]
+    },
+    {
+      "id": "git",
+      "tokens": [
+        "added",
+        "modified",
+        "deleted",
+        "renamed",
+        "untracked",
+        "conflicted",
+        "staged"
+      ]
+    },
+    {
+      "id": "graph",
+      "tokens": [
+        "lane1",
+        "lane2",
+        "lane3",
+        "lane4",
+        "lane5",
+        "lane6",
+        "lane7",
+        "lane8",
+        "lane9",
+        "lane10",
+        "lane11",
+        "lane12",
+        "refBranch",
+        "refTag",
+        "refHead"
+      ]
+    },
+    {
+      "id": "statusIndicator",
+      "tokens": [
+        "info",
+        "warning",
+        "error",
+        "success"
+      ]
+    },
+    {
+      "id": "menu",
+      "tokens": [
+        "background",
+        "border",
+        "itemHover",
+        "separator"
+      ]
+    },
+    {
+      "id": "popover",
+      "tokens": [
+        "background",
+        "border",
+        "itemHover",
+        "separator"
+      ]
+    },
+    {
+      "id": "tooltip",
+      "tokens": [
+        "background",
+        "border",
+        "itemHover",
+        "separator"
+      ]
+    },
+    {
+      "id": "modal",
+      "tokens": [
+        "background",
+        "border",
+        "itemHover",
+        "separator"
+      ]
+    },
+    {
+      "id": "scrollbar",
+      "tokens": [
+        "thumb",
+        "thumbHover",
+        "track"
+      ]
+    },
+    {
+      "id": "input",
+      "tokens": [
+        "background",
+        "foreground",
+        "border",
+        "placeholder",
+        "focusBorder"
+      ]
+    },
+    {
+      "id": "button",
+      "tokens": [
+        "background",
+        "foreground",
+        "hoverBackground",
+        "primaryBackground",
+        "primaryForeground"
+      ]
+    },
+    {
+      "id": "list",
+      "tokens": [
+        "background",
+        "hoverBackground",
+        "activeBackground",
+        "foreground"
+      ]
+    }
+  ],
+  "syntaxTokens": [
+    "keyword",
+    "storage",
+    "operator",
+    "string",
+    "number",
+    "regexp",
+    "comment",
+    "docComment",
+    "function",
+    "method",
+    "variable",
+    "parameter",
+    "property",
+    "type",
+    "class",
+    "interface",
+    "enum",
+    "constant",
+    "namespace",
+    "decorator",
+    "tag",
+    "attribute",
+    "punctuation",
+    "invalid",
+    "link",
+    "markdownHeading",
+    "markdownEmphasis",
+    "markdownStrong",
+    "markdownCode",
+    "markdownQuote",
+    "markdownListMarker"
+  ],
+  "terminalTokens": [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "brightBlack",
+    "brightRed",
+    "brightGreen",
+    "brightYellow",
+    "brightBlue",
+    "brightMagenta",
+    "brightCyan",
+    "brightWhite",
+    "background",
+    "foreground",
+    "cursor",
+    "selection"
+  ]
+}
