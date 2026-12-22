@@ -76,6 +76,7 @@ impl EventSink for PaintSink {
 pub(crate) struct Overrides {
     pub(crate) secret_store: Option<taide_infra::secret::SecretStoreState>,
     pub(crate) platform: Option<Arc<dyn taide_runtime::PlatformServices>>,
+    pub(crate) layout_flush_interval: Option<Duration>,
 }
 
 struct FileDocument {
@@ -696,6 +697,12 @@ impl NativeApplication {
         );
         crate::application_ports::start_agent_poll(application.services.clone());
         crate::application_ports::start_ide_reconcile(application.services.clone());
+        crate::application_ports::start_layout_flush(
+            &application.services,
+            overrides
+                .layout_flush_interval
+                .unwrap_or(crate::application_ports::LAYOUT_FLUSH_INTERVAL),
+        );
         Ok(application)
     }
 

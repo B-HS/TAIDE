@@ -19,10 +19,19 @@ use taide_model::project::Project;
 
 use crate::{AppState, EventSink, TaskSupervisor, WindowRegistry};
 
+/// Saves every dirty layout and logs each failure. See [`save_dirty_layouts`].
 pub fn flush_dirty_layouts(state: &AppState) {
+    let _ = save_dirty_layouts(state);
+}
+
+/// Saves every dirty layout and returns the first failure after trying all of them. A layout that
+/// could not be saved stays dirty for the next flush unless its project has closed. Hosts call this
+/// while holding the mutation guard, so a snapshot can neither miss a change that is still being
+/// committed nor replace a newer layout on disk.
+pub fn save_dirty_layouts(state: &AppState) -> AppResult<()> {
     let dirty: Vec<_> = state.dirty_layouts.write().drain().collect();
     if dirty.is_empty() {
-        return;
+        return Ok(());
     }
 
     let snapshots: Vec<_> = {
@@ -39,20 +48,32 @@ pub fn flush_dirty_layouts(state: &AppState) {
             .collect()
     };
 
+    let mut result = Ok(());
     for (project_id, layout) in snapshots {
         if let Err(error) = save_layout(&state.paths, &project_id, &layout) {
             log::warn!("레이아웃 저장 실패 ({project_id}): {error}");
+            if state.layouts.read().contains_key(&project_id) {
+                state.dirty_layouts.write().insert(project_id);
+            }
+            result = result.and(Err(error));
         }
     }
+    result
 }
 
 /// Flushes shared layouts serially on tracked blocking workers using the host's existing interval.
+/// Each flush holds the mutation guard until its files are written.
 pub async fn flush_layouts_periodically(state: AppState, tasks: TaskSupervisor, interval: Duration) {
     let mut ticker = tokio::time::interval(interval);
     loop {
         ticker.tick().await;
+        if state.dirty_layouts.read().is_empty() {
+            continue;
+        }
+        let guard = state.begin_owned_mutation().await;
         let state = state.clone();
         let Some(worker) = tasks.spawn_blocking_transient_handle("layout-flush-worker", move || {
+            let _guard = guard;
             flush_dirty_layouts(&state);
         }) else {
             return;
