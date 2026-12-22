@@ -5,6 +5,8 @@ pub mod external_url;
 pub mod home;
 pub mod http;
 pub mod language;
+#[cfg(unix)]
+pub mod login_path;
 pub mod lsp_frame;
 pub mod lsp_install;
 pub mod lsp_proc;

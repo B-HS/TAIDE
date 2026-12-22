@@ -20,19 +20,25 @@ fn signalable_child_id(child: &Child) -> io::Result<libc::pid_t> {
 /// Observes an exclusively owned direct child without reaping its PID or consuming its exit status.
 /// Call only before any wait or try_wait; never reuse a cached handle after reaping.
 pub fn has_exited_unreaped(child: &mut Child) -> io::Result<bool> {
+    Ok(exit_success_unreaped(child)?.is_some())
+}
+
+/// Like [`has_exited_unreaped`], but tells whether the child exited with code 0. `None` while it runs.
+/// Call only before any wait or try_wait; never reuse a cached handle after reaping.
+pub fn exit_success_unreaped(child: &mut Child) -> io::Result<Option<bool>> {
     observe_child_exit(child, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT)
 }
 
 /// Blocks until an exclusively owned direct child exits without reaping its PID or exit status.
 /// Call only before any wait or try_wait; never reuse a cached handle after reaping.
 pub fn wait_for_exit_unreaped(child: &mut Child) -> io::Result<()> {
-    if observe_child_exit(child, libc::WEXITED | libc::WNOWAIT)? {
+    if observe_child_exit(child, libc::WEXITED | libc::WNOWAIT)?.is_some() {
         return Ok(());
     }
     Err(io::Error::new(io::ErrorKind::InvalidData, "blocking waitid returned no child exit"))
 }
 
-fn observe_child_exit(child: &mut Child, options: libc::c_int) -> io::Result<bool> {
+fn observe_child_exit(child: &mut Child, options: libc::c_int) -> io::Result<Option<bool>> {
     let pid = signalable_child_id(child)?;
     loop {
         let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
@@ -40,10 +46,10 @@ fn observe_child_exit(child: &mut Child, options: libc::c_int) -> io::Result<boo
         if result == 0 {
             let observed_pid = unsafe { info.si_pid() };
             if observed_pid == 0 {
-                return Ok(false);
+                return Ok(None);
             }
             if observed_pid == pid {
-                return Ok(true);
+                return Ok(Some(info.si_code == libc::CLD_EXITED && unsafe { info.si_status() } == 0));
             }
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -57,7 +63,7 @@ fn observe_child_exit(child: &mut Child, options: libc::c_int) -> io::Result<boo
     }
 }
 
-/// Kills the group of an exclusively owned, unreaped child spawned with process_group(0).
+/// Kills the group of an exclusively owned, unreaped child spawned with process_group(0) or as its own session leader.
 /// Returns an error without signaling when the direct child is no longer waitable.
 /// Call only before any wait or try_wait; never reuse a cached handle after reaping.
 pub fn kill_unreaped_child_group(child: &mut Child) -> io::Result<()> {
@@ -159,6 +165,24 @@ mod tests {
         assert!(!has_exited_unreaped(&mut fixture.0).unwrap());
         kill_unreaped_child_group(&mut fixture.0).unwrap();
         assert_eq!(fixture.0.wait().unwrap().signal(), Some(libc::SIGKILL));
+    }
+
+    #[test]
+    fn 성공_종료_관찰은_실행_중과_0_종료와_0이_아닌_종료와_signal을_회수_없이_구분한다() {
+        for (script, expected) in [
+            ("read token", true),
+            ("read token; exit 7", false),
+            ("read token; kill -KILL $$", false),
+        ] {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", script]).stdin(Stdio::piped());
+            let mut fixture = ChildFixture(command.spawn().unwrap());
+            assert_eq!(exit_success_unreaped(&mut fixture.0).unwrap(), None, "{script}");
+            fixture.0.stdin.take().unwrap().write_all(b"go\n").unwrap();
+            wait_for_exit_unreaped(&mut fixture.0).unwrap();
+            assert_eq!(exit_success_unreaped(&mut fixture.0).unwrap(), Some(expected), "{script}");
+            assert_eq!(fixture.0.wait().unwrap().success(), expected, "{script}");
+        }
     }
 
     #[test]

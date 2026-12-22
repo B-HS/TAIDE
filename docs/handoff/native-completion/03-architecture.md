@@ -127,6 +127,8 @@
 
 갱신(2026-12-22, fix-desktop-22 lifecycle-parity): 원본 `src-tauri/src/lib.rs`의 setup·창 이벤트·종료 처리와 앱 전역 provider를 native와 한 줄씩 대조한 표가 QA `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-22-lifecycle-parity.md` 2절입니다. native에는 원본 setup 첫 단계의 PATH 보정(`fix_path_env::fix()`)이 없습니다(같은 문서 6절 1). 창 닫기(`close`)와 직접 종료(`on_exit` → `exit_application`)는 같은 `shutdown`을 부르며, `shutdown`은 worker·초안 mirror·위치·배치 저장을 모두 실행한 뒤 첫 오류를 돌려줍니다.
 
+갱신(2026-12-22, fix-desktop-24 login-path): 위 문장의 "PATH 보정이 없습니다"는 해소됐습니다. `main.rs` `apply_login_path`가 `file_log::attach` 다음, Tokio runtime을 만들기 전에 `taide_infra::login_path::read`로 login shell의 PATH를 읽어 프로세스 PATH를 바꿉니다(기능표 shell-103, QA `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-24-login-path.md`). `set_var`는 다른 thread가 없을 때만 안전하므로 이 호출 앞에 thread를 만드는 코드를 두지 않습니다.
+
 ## 3. 앱 crate 내부 구조
 
 ### 3.1 파일 규칙

@@ -862,6 +862,7 @@ QA 문서의 실패 기록·흔들림·리뷰 차단 항목과 이번 확인에�
 7. 새 shell intent는 `UI/intents/shell.rs`에, 새 host 명령은 `domains::shell::Command` 끝에 둡니다. 공용 파일 루트 블록을 고치지 마십시오(seams 문서 1.4절).
 8. 경계의 `text` 클로저와 `&mut` surfaces를 같은 시점에 빌리면 컴파일되지 않습니다. 문구를 미리 만들어 넘기십시오(3.3 (d) 2.5).
 9. 단일 인스턴스: 첫 인스턴스 부팅이 `RELAY_ACK_TIMEOUT`(5초, `APP/single-instance.rs` 14행)보다 길면 두 번째가 단독 실행합니다. `Command::Notify`는 osascript를 기한 없이 기다립니다. IDE save 제출 실패 경로에 `ide_sync.saves` 항목이 남을 수 있습니다(providers QA "반영하지 않은 비차단 항목", 후속 과제).
+    - 갱신(2026-12-22): "두 번째가 단독 실행합니다"는 `--data-dir` 격리 실행에만 맞습니다. 제품 실행의 두 번째는 Tauri 형식 소켓으로 넘어가 창 없이 끝나고, 첫 인스턴스가 같은 열기 요청을 두 번 받습니다(QA `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-24-login-path.md` 7절 1·9.1절).
 
 ### 4.4 운영
 
