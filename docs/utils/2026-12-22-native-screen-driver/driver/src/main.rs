@@ -63,6 +63,8 @@ struct Gpu {
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
+const DRAG_PAUSE: Duration = Duration::from_millis(30);
+const TYPE_PAUSE: Duration = Duration::from_millis(15);
 
 struct Text {
     text: String,
@@ -420,10 +422,13 @@ impl Driver {
                 let Some(position) = self.locate(step) else { return };
                 let to = step.to.map(|[x, y]| Pos2::new(x, y)).unwrap();
                 self.step(vec![Event::PointerMoved(position)]);
+                self.settle(DRAG_PAUSE);
                 self.step(vec![Event::PointerButton { pos: position, button: PointerButton::Primary, pressed: true, modifiers: self.modifiers }]);
+                self.settle(DRAG_PAUSE);
                 for index in 1..=8 {
                     let next = position.lerp(to, index as f32 / 8.0);
                     self.step(vec![Event::PointerMoved(next)]);
+                    self.settle(DRAG_PAUSE);
                 }
                 if step.name.as_deref() != Some("hold") {
                     self.step(vec![Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: self.modifiers }]);
@@ -456,7 +461,10 @@ impl Driver {
                 self.settle(pause);
             }
             "type" => {
-                self.step(vec![Event::Text(step.text.clone().unwrap())]);
+                for character in step.text.clone().unwrap().chars() {
+                    self.step(vec![Event::Text(character.to_string())]);
+                    self.settle(TYPE_PAUSE);
+                }
                 self.settle(pause);
             }
             "scroll" => {
