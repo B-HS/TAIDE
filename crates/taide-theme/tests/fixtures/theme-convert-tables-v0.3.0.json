@@ -1,0 +1,592 @@
+{
+  "source": [
+    "src/shared/lib/theme-convert/ui-token-vocabulary.ts",
+    "src/shared/lib/theme-convert/state-distinctness-pairs.ts",
+    "src/shared/lib/theme-convert/component-contrast-pairs.ts",
+    "src/shared/lib/theme-convert/contrast.ts"
+  ],
+  "commit": "326d5a35",
+  "release": "v0.3.0",
+  "syntaxScopeTokens": [
+    "keyword",
+    "storage",
+    "operator",
+    "string",
+    "number",
+    "regexp",
+    "comment",
+    "docComment",
+    "function",
+    "method",
+    "variable",
+    "parameter",
+    "property",
+    "type",
+    "class",
+    "interface",
+    "enum",
+    "constant",
+    "namespace",
+    "decorator",
+    "tag",
+    "attribute",
+    "punctuation",
+    "invalid",
+    "link",
+    "markdownHeading",
+    "markdownEmphasis",
+    "markdownStrong",
+    "markdownCode",
+    "markdownQuote",
+    "markdownListMarker"
+  ],
+  "stateMinDistinctDeltaE": 2.3,
+  "subtleStateMinDistinctDeltaE": 1,
+  "appShadowMinAlpha": 0.149,
+  "stateDistinctnessPairs": [
+    {
+      "label": "editorSelection",
+      "stateKey": "editor.selection",
+      "containerKey": "editor.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "editorInactiveSelection",
+      "stateKey": "editor.inactiveSelection",
+      "containerKey": "editor.background",
+      "minDeltaE": 1
+    },
+    {
+      "label": "editorCurrentLine",
+      "stateKey": "editor.lineHighlight",
+      "containerKey": "editor.background",
+      "minDeltaE": 1
+    },
+    {
+      "label": "editorFindMatch",
+      "stateKey": "editor.findMatch",
+      "containerKey": "editor.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "editorFindMatchHighlight",
+      "stateKey": "editor.findMatchHighlight",
+      "containerKey": "editor.background",
+      "minDeltaE": 1
+    },
+    {
+      "label": "editorBracketMatch",
+      "stateKey": "editor.bracketMatch",
+      "containerKey": "editor.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "editorCursor",
+      "stateKey": "editor.cursor",
+      "containerKey": "editor.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "terminalSelection",
+      "stateKey": "terminal.selection",
+      "containerKey": "terminal.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "terminalCursor",
+      "stateKey": "terminal.cursor",
+      "containerKey": "terminal.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "listHover",
+      "stateKey": "list.hoverBackground",
+      "containerKey": "list.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "listActive",
+      "stateKey": "list.activeBackground",
+      "containerKey": "list.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "listActiveVsHover",
+      "stateKey": "list.activeBackground",
+      "containerKey": "list.hoverBackground",
+      "surfaceKey": "list.background",
+      "sibling": true,
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "listHoverOnActiveTab",
+      "stateKey": "list.hoverBackground",
+      "containerKey": "tabBar.tabActiveBackground",
+      "surfaceKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "listHoverOnInactiveTab",
+      "stateKey": "list.hoverBackground",
+      "containerKey": "tabBar.tabInactiveBackground",
+      "surfaceKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerItemHover",
+      "stateKey": "explorer.itemHover",
+      "containerKey": "explorer.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerItemSelected",
+      "stateKey": "explorer.itemSelected",
+      "containerKey": "explorer.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerItemFocused",
+      "stateKey": "explorer.itemFocused",
+      "containerKey": "explorer.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerSelectedVsHover",
+      "stateKey": "explorer.itemSelected",
+      "containerKey": "explorer.itemHover",
+      "surfaceKey": "explorer.background",
+      "sibling": true,
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerHoverOnPanel",
+      "stateKey": "explorer.itemHover",
+      "containerKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerSelectedOnPanel",
+      "stateKey": "explorer.itemSelected",
+      "containerKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerFocusedOnPanel",
+      "stateKey": "explorer.itemFocused",
+      "containerKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerHoverOnStatusBar",
+      "stateKey": "explorer.itemHover",
+      "containerKey": "appSidebar.background",
+      "surfaceKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerSelectedOnStatusBar",
+      "stateKey": "explorer.itemSelected",
+      "containerKey": "appSidebar.background",
+      "surfaceKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "explorerHoverOnEditorWidget",
+      "stateKey": "explorer.itemHover",
+      "containerKey": "editor.widgetBackground",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarItemHover",
+      "stateKey": "appSidebar.itemHover",
+      "containerKey": "appSidebar.background",
+      "surfaceKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarItemActive",
+      "stateKey": "appSidebar.itemActive",
+      "containerKey": "appSidebar.background",
+      "surfaceKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarActiveVsHover",
+      "stateKey": "appSidebar.itemActive",
+      "containerKey": "appSidebar.itemHover",
+      "surfaceKey": "appSidebar.background",
+      "sibling": true,
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarActiveOnCard",
+      "stateKey": "appSidebar.itemActive",
+      "containerKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarHoverOnCard",
+      "stateKey": "appSidebar.itemHover",
+      "containerKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarHoverOnEditor",
+      "stateKey": "appSidebar.itemHover",
+      "containerKey": "editor.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarHoverOnApp",
+      "stateKey": "appSidebar.itemHover",
+      "containerKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarActiveOnApp",
+      "stateKey": "appSidebar.itemActive",
+      "containerKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarHoverOnTabBar",
+      "stateKey": "appSidebar.itemHover",
+      "containerKey": "tabBar.background",
+      "surfaceKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "sidebarBadge",
+      "stateKey": "appSidebar.badge",
+      "containerKey": "appSidebar.background",
+      "surfaceKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "tabActive",
+      "stateKey": "tabBar.tabActiveBackground",
+      "containerKey": "tabBar.background",
+      "surfaceKey": "app.background",
+      "alternativeStateKey": "tabBar.tabActiveIndicator",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "tabActiveVsInactive",
+      "stateKey": "tabBar.tabActiveBackground",
+      "containerKey": "tabBar.tabInactiveBackground",
+      "surfaceKey": "app.background",
+      "alternativeStateKey": "tabBar.tabActiveIndicator",
+      "sibling": true,
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "switchCheckedTrackOnCard",
+      "stateKey": "button.primaryBackground",
+      "containerKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "switchCheckedTrackVsThumb",
+      "stateKey": "button.primaryBackground",
+      "containerKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "switchUncheckedTrackOnCard",
+      "stateKey": "input.border",
+      "containerKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "switchUncheckedTrackVsThumb",
+      "stateKey": "input.border",
+      "containerKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "switchCheckedVsUncheckedTrack",
+      "stateKey": "button.primaryBackground",
+      "containerKey": "input.border",
+      "surfaceKey": "panel.background",
+      "sibling": true,
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "buttonHover",
+      "stateKey": "button.hoverBackground",
+      "containerKey": "button.background",
+      "surfaceKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "inputBorder",
+      "stateKey": "input.border",
+      "containerKey": "input.background",
+      "surfaceKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "panelInputBorder",
+      "stateKey": "panel.inputBorder",
+      "containerKey": "panel.inputBackground",
+      "surfaceKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "focusBorderOnApp",
+      "stateKey": "app.focusBorder",
+      "containerKey": "app.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "focusBorderOnCard",
+      "stateKey": "app.focusBorder",
+      "containerKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "inputFocusBorder",
+      "stateKey": "input.focusBorder",
+      "containerKey": "input.background",
+      "surfaceKey": "panel.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "menuItemHover",
+      "stateKey": "menu.itemHover",
+      "containerKey": "menu.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "modalItemHover",
+      "stateKey": "modal.itemHover",
+      "containerKey": "modal.background",
+      "minDeltaE": 2.3
+    },
+    {
+      "label": "scrollbarThumb",
+      "stateKey": "scrollbar.thumb",
+      "containerKey": "scrollbar.track",
+      "minDeltaE": 2.3
+    }
+  ],
+  "minContrastRatio": 3,
+  "componentContrastPairs": [
+    {
+      "label": "listRow",
+      "foregroundKey": "list.foreground",
+      "backgroundKey": "list.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "listHoverRow",
+      "foregroundKey": "list.foreground",
+      "backgroundKey": "list.hoverBackground",
+      "surfaceKey": "list.background"
+    },
+    {
+      "label": "explorerGitAdded",
+      "foregroundKey": "explorer.gitAdded",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "explorerGitModified",
+      "foregroundKey": "explorer.gitModified",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "explorerGitDeleted",
+      "foregroundKey": "explorer.gitDeleted",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "explorerGitUntracked",
+      "foregroundKey": "explorer.gitUntracked",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "gitAdded",
+      "foregroundKey": "git.added",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "gitModified",
+      "foregroundKey": "git.modified",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "gitDeleted",
+      "foregroundKey": "git.deleted",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "gitRenamed",
+      "foregroundKey": "git.renamed",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "gitUntracked",
+      "foregroundKey": "git.untracked",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "gitConflicted",
+      "foregroundKey": "git.conflicted",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "gitStaged",
+      "foregroundKey": "git.staged",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "statusBarText",
+      "foregroundKey": "appSidebar.iconDefault",
+      "backgroundKey": "appSidebar.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "panelMutedText",
+      "foregroundKey": "appSidebar.iconDefault",
+      "backgroundKey": "panel.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "explorerMutedText",
+      "foregroundKey": "appSidebar.iconDefault",
+      "backgroundKey": "explorer.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "panelBadge",
+      "foregroundKey": "appSidebar.badge",
+      "backgroundKey": "panel.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "statusBarError",
+      "foregroundKey": "statusIndicator.error",
+      "backgroundKey": "appSidebar.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "statusBarWarning",
+      "foregroundKey": "statusIndicator.warning",
+      "backgroundKey": "appSidebar.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "statusBarSuccess",
+      "foregroundKey": "statusIndicator.success",
+      "backgroundKey": "appSidebar.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "problemError",
+      "foregroundKey": "statusIndicator.error",
+      "backgroundKey": "panel.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "problemWarning",
+      "foregroundKey": "statusIndicator.warning",
+      "backgroundKey": "panel.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "problemInfo",
+      "foregroundKey": "statusIndicator.info",
+      "backgroundKey": "panel.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "problemSuccess",
+      "foregroundKey": "statusIndicator.success",
+      "backgroundKey": "panel.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "inputText",
+      "foregroundKey": "input.foreground",
+      "backgroundKey": "input.background",
+      "surfaceKey": "editor.widgetBackground"
+    },
+    {
+      "label": "inputPlaceholder",
+      "foregroundKey": "input.placeholder",
+      "backgroundKey": "input.background",
+      "surfaceKey": "editor.widgetBackground"
+    },
+    {
+      "label": "buttonPrimary",
+      "foregroundKey": "button.primaryForeground",
+      "backgroundKey": "button.primaryBackground",
+      "surfaceKey": "panel.background"
+    },
+    {
+      "label": "buttonSecondary",
+      "foregroundKey": "button.foreground",
+      "backgroundKey": "button.background",
+      "surfaceKey": "panel.background"
+    },
+    {
+      "label": "buttonSecondaryHover",
+      "foregroundKey": "button.foreground",
+      "backgroundKey": "button.hoverBackground",
+      "surfaceKey": "panel.background"
+    },
+    {
+      "label": "tabActive",
+      "foregroundKey": "tabBar.tabActiveForeground",
+      "backgroundKey": "tabBar.tabActiveBackground",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "tabInactive",
+      "foregroundKey": "tabBar.tabInactiveForeground",
+      "backgroundKey": "tabBar.tabInactiveBackground",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "tabPreview",
+      "foregroundKey": "tabBar.previewForeground",
+      "backgroundKey": "tabBar.tabActiveBackground",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "terminalText",
+      "foregroundKey": "terminal.foreground",
+      "backgroundKey": "terminal.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "editorLink",
+      "foregroundKey": "terminal.linkForeground",
+      "backgroundKey": "editor.background",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "editorWidgetLink",
+      "foregroundKey": "terminal.linkForeground",
+      "backgroundKey": "editor.widgetBackground",
+      "surfaceKey": "app.background"
+    },
+    {
+      "label": "menuItemHoverText",
+      "foregroundKey": "app.foreground",
+      "backgroundKey": "menu.itemHover",
+      "surfaceKey": "menu.background"
+    }
+  ]
+}

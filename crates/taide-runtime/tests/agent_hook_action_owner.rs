@@ -237,25 +237,7 @@ async fn server_대기_뒤에도_http_파일_쓰기와_status_반환까지_owner
 }
 
 #[test]
-fn native는_공개_입력_반환을_유지하고_같은_감독자를_세_action에_주입한다() {
-    let native = include_str!("../../../src-tauri/src/domain/agent/commands.rs");
-    for name in ["agent_hooks_status", "agent_hooks_install", "agent_hooks_uninstall"] {
-        let action = native
-            .split(&format!("pub async fn {name}("))
-            .nth(1)
-            .unwrap()
-            .split("\n}")
-            .next()
-            .unwrap();
-        assert!(action.contains(&format!("agent_hook_actions::{name}(")));
-        assert!(action.contains("&tasks"));
-    }
+fn 훅_status_install_uninstall은_각자_감독_작업을_등록한다() {
     let runtime = include_str!("../src/agent_hook_actions.rs");
     assert_eq!(runtime.matches(".begin_operation(\"agent-hooks-").count(), 3);
-    let bindings = include_str!("../../../src/shared/api/bindings.ts");
-    for name in ["agentHooksStatus", "agentHooksInstall", "agentHooksUninstall"] {
-        assert!(bindings.contains(&format!(
-            "{name}: (projectId: ProjectId, agentName: string) => typedError<AgentHooksStatus, AppError>"
-        )));
-    }
 }

@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::ids::ProjectId;
 
@@ -9,7 +8,7 @@ use crate::ids::ProjectId;
 /// (`editor-<n>`) the frontend needs to address this specific OS window (e.g. to correlate it
 /// against `getAllWebviewWindows()`); `project_id`/`window_slot` echo the request back so the
 /// caller doesn't have to thread its own copies through the async round-trip.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuxiliaryWindowInfo {
     pub label: String,

@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::settings::SettingsPatch;
 
@@ -32,7 +31,7 @@ pub struct SyncPayload {
     pub locales: Vec<SyncLocaleEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
     pub connected: bool,
@@ -41,7 +40,7 @@ pub struct SyncStatus {
     pub remote_newer: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SyncDownloadResult {
     #[serde(rename_all = "camelCase")]

@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::ids::ProjectId;
 
@@ -32,7 +31,7 @@ pub fn resolve_scrollback_bytes(requested: Option<u32>) -> usize {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellProfile {
     pub id: String,
@@ -42,7 +41,7 @@ pub struct ShellProfile {
     pub args: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PtySpawnOptions {
     pub project_id: ProjectId,
@@ -53,10 +52,9 @@ pub struct PtySpawnOptions {
     pub rows: u16,
     /// How many bytes of output this session's scrollback ring keeps, resolved through
     /// [`resolve_scrollback_bytes`]. `None` — every caller that predates this field — keeps the
-    /// previous fixed [`DEFAULT_SCROLLBACK_BYTES`] budget. A `u32` because `specta-typescript`
-    /// refuses BigInt-style types, the same constraint [`PtyAttachResult::replay_bytes`] carries;
-    /// [`MAX_SCROLLBACK_BYTES`] is far below that ceiling. Applies from the next spawn on — there
-    /// is no command to resize a running session's ring.
+    /// previous fixed [`DEFAULT_SCROLLBACK_BYTES`] budget. [`MAX_SCROLLBACK_BYTES`] is far below
+    /// the `u32` ceiling. Applies from the next spawn on — there is no command to resize a running
+    /// session's ring.
     #[serde(default)]
     pub scrollback_bytes: Option<u32>,
 }
@@ -67,17 +65,16 @@ pub struct PtySpawnOptions {
 /// `replay_bytes` exists so the renderer can tell replayed scrollback from live output on a stream
 /// that carries both. It counts them against a budget instead of the write backlog that drives flow
 /// control, which otherwise saw up to a full scrollback land at once and paused a healthy child
-/// process on every terminal tab switch. It is a `u32` because `specta-typescript` refuses to export
-/// BigInt-style types; one replay is bounded by [`MAX_SCROLLBACK_BYTES`] plus a four-byte
-/// preamble, two orders of magnitude below that ceiling.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+/// process on every terminal tab switch. One replay is bounded by [`MAX_SCROLLBACK_BYTES`] plus a
+/// four-byte preamble, two orders of magnitude below the `u32` ceiling.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PtyAttachResult {
     pub subscription_id: u32,
     pub replay_bytes: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalSession {
     pub id: String,
@@ -113,9 +110,6 @@ mod tests {
         assert_eq!(resolve_scrollback_bytes(Some(requested as u32)), requested);
     }
 
-    /// The field has to stay optional on the wire: `bindings.ts` is regenerated from this struct,
-    /// but a remote session's JSON (`remote_gateway`) is hand-written by its client and
-    /// must keep spawning with the pre-field payload shape.
     #[test]
     fn 스폰_옵션은_스크롤백_필드가_없어도_역직렬화된다() {
         let opts: PtySpawnOptions = serde_json::from_str(r#"{"projectId":"prj-1","cwd":"/repo","cols":80,"rows":24}"#)

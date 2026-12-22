@@ -1,10 +1,9 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::ids::{ProjectGroupId, ProjectId, ShellSlotId};
 use crate::layout::SplitDir;
 
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectOpenResult {
     pub project: Project,
@@ -14,7 +13,7 @@ pub struct ProjectOpenResult {
 pub const SESSION_SCHEMA_VERSION: u32 = 1;
 pub const PROJECT_SCHEMA_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CapabilityKind {
     Git,
@@ -30,7 +29,7 @@ pub enum CapabilityKind {
 /// on both owners' fields) reads a record written before this field existed as the all-`None`
 /// default, so this is a decorative field earning its default rather than a schema migration
 /// (`docs/data-model.md` §2's field-addition rule, the same route `last_opened_at` took in d-27).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDisplay {
     #[serde(default)]
@@ -47,7 +46,7 @@ pub struct ProjectDisplay {
 /// replaces it. A plain `Option<String>` per axis could otherwise only express "touch" and
 /// "don't touch", collapsing "reset this axis" and "leave it alone" into the same `None` — so the
 /// display dialog can set an icon, clear a label, and leave the color alone in one call.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDisplayPatch {
     pub icon: Option<String>,
@@ -55,7 +54,7 @@ pub struct ProjectDisplayPatch {
     pub color: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectRef {
     pub id: ProjectId,
@@ -91,7 +90,7 @@ pub struct ProjectRef {
 /// window re-reads its group query on that event, and a clear-recent that touched no membership has
 /// nothing for them to re-read. `skipped_with_drafts` is what the frontend turns into the "초안이
 /// 있는 프로젝트는 남겨 두었습니다" notice, so the user learns why the list did not empty.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ForgetRecentOutcome {
     pub removed: u32,
@@ -99,7 +98,7 @@ pub struct ForgetRecentOutcome {
     pub groups_changed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub id: ProjectId,
@@ -139,7 +138,7 @@ pub struct Project {
 ///
 /// Naming: "shell slot", never "window slot" — `layout::types::AuxWindowLayout::slot` is a
 /// *different* concept (an auxiliary OS window), and contract §0.1 S-8 keeps the two apart.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "node", rename_all = "camelCase")]
 pub enum ShellSlotTree {
     #[serde(rename_all = "camelCase")]
@@ -157,7 +156,7 @@ pub enum ShellSlotTree {
 /// what the sidebar's plain click has always done to the single slot. Distinct from
 /// `layout::types::DropEdge` on purpose: that enum's `Center` means "into this pane's tab strip",
 /// which has no meaning for a slot (a slot holds one project, not a list).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ShellSlotEdge {
     Left,
@@ -172,7 +171,7 @@ pub enum ShellSlotEdge {
 /// keeping them per project made them flicker as the focused slot changed. The per-project struct
 /// keeps its fields for backward compatibility — `service::promote_legacy_window_chrome` reads them
 /// once at boot and clears them — and keeps owning the slot-local axes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowChrome {
     #[serde(default)]
@@ -183,7 +182,7 @@ pub struct WindowChrome {
 
 /// Partial update for [`WindowChrome`] — `None` leaves that axis alone, the same merge convention as
 /// `layout::types::ShellViewPatch` and `settings::types::SettingsPatch`.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowChromePatch {
     pub zen: Option<bool>,
@@ -194,7 +193,7 @@ pub struct WindowChromePatch {
 /// `SessionShellSlotsChanged`/`WindowChromeChanged` deliver on change afterwards. It exists for the
 /// same reason `project_get_active` does: an event only fires at a transition, so a window that
 /// just mounted has no other way to learn the current arrangement.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionShellState {
     pub tree: Option<ShellSlotTree>,
@@ -206,7 +205,7 @@ pub struct SessionShellState {
 /// the sidebar names an already-open project, while "open a folder to the right" names a path that
 /// may not be open yet. Grouped into one struct like `layout::types::OpenTabInSplitRequest` so the
 /// command stays under `clippy::too_many_arguments`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenProjectInSlotRequest {
     #[serde(default)]
@@ -231,7 +230,7 @@ pub struct OpenProjectInSlotRequest {
 /// `service::create_group` take a project away from whatever group held it before. Without that
 /// rule the sidebar would have to render the same project under two headers, and the contract's
 /// own "그룹에서 제거" context-menu item (§0.1 U-6) would have no single group to name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectGroup {
     pub id: ProjectGroupId,
@@ -248,14 +247,14 @@ pub struct ProjectGroup {
 /// the order it opened them (the first of them is the one that took focus), and `skipped` lists the
 /// members it deliberately passed over — already open, record gone from disk, root no longer a
 /// directory, or never reached because a shutdown interrupted the queue.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectGroupOpenResult {
     pub opened: Vec<ProjectId>,
     pub skipped: Vec<ProjectId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionState {
     pub version: u32,

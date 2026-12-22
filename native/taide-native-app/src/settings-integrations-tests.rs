@@ -9,7 +9,7 @@ use taide_model::ids::ProjectId;
 use taide_model::paths::AppPaths;
 use taide_model::settings::{Settings, SettingsPatch};
 use taide_runtime::{
-    AppState, EventSink, IdeSaveFile, PlatformServicesState, RemoteDispatchLimiter, TaskSupervisor,
+    AppState, EventSink, IdeSaveFile, PlatformServicesState, TaskSupervisor,
     save_file_within_open_projects, settings_actions,
 };
 use tokio::sync::Notify;
@@ -71,7 +71,6 @@ impl Fixture {
         let services = Arc::new(AppServices::new(
             state,
             TaskSupervisor::new(tokio::runtime::Handle::current()),
-            RemoteDispatchLimiter::new(1),
             PlatformServicesState::new(Arc::new(crate::bootstrap::NativePlatform)),
             SecretStoreState(Arc::new(Secrets)),
             IdeSaveFile(save_file_within_open_projects),

@@ -300,7 +300,7 @@ const REMOTE_PASSWORD_HASH: &str = "fixture-remote-password-hash";
 const SAVED_TERMINAL_FONT: u32 = 17;
 
 #[test]
-fn 실제_설정_저장은_원격_필드와_keychain_원격_항목을_보존하고_원격_서버를_켜지_않는다() {
+fn 실제_설정_저장은_원격_필드와_keychain_원격_항목을_보존한다() {
     let keychain = Arc::new(Keychain::default());
     keychain
         .values
@@ -349,7 +349,6 @@ fn 실제_설정_저장은_원격_필드와_keychain_원격_항목을_보존하�
         written["remoteAllowedHosts"],
         serde_json::json!([REMOTE_HOST])
     );
-    assert!(!application.services.remote.is_running());
     assert_eq!(
         keychain
             .values

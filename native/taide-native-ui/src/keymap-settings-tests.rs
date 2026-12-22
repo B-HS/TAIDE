@@ -5,10 +5,7 @@ use serde_json::json;
 use super::catalog::{Binding, Overrides, Row, rows};
 use super::*;
 
-const MONACO_KEYBINDING_TS: &str =
-    include_str!("../../../src/shared/lib/monaco/monaco-keybinding.ts");
-const MONACO_KEY_CODE_TABLE: &str = "const MONACO_KEY_CODE";
-const TABLE_END: &str = "\n}";
+const MONACO_KEY_NAMES: &str = include_str!("../tests/fixtures/monaco-key-names-v0.3.0.json");
 const PRINTABLE_ASCII: std::ops::Range<u8> = 0x20..0x7f;
 const PLATFORMS: [bool; 2] = [true, false];
 const SCOPES: [Context; 3] = [
@@ -27,23 +24,12 @@ const SCOPES: [Context; 3] = [
 ];
 
 fn monaco_key_codes() -> BTreeSet<String> {
-    let table = MONACO_KEYBINDING_TS
-        .split_once(MONACO_KEY_CODE_TABLE)
-        .and_then(|(_, rest)| rest.split_once('{'))
-        .and_then(|(_, rest)| rest.split_once(TABLE_END))
-        .map(|(body, _)| body)
-        .expect("monaco-keybinding.ts keeps the MONACO_KEY_CODE table");
-    table
-        .lines()
-        .filter_map(|line| {
-            let (key, _) = line.trim().rsplit_once(':')?;
-            let key = key.trim();
-            let unquoted = ['\'', '"']
-                .into_iter()
-                .find_map(|quote| key.strip_prefix(quote)?.strip_suffix(quote))
-                .unwrap_or(key);
-            Some(unquoted.replace("\\\\", "\\"))
-        })
+    let released: serde_json::Value = serde_json::from_str(MONACO_KEY_NAMES).unwrap();
+    released["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| key.as_str().unwrap().to_owned())
         .collect()
 }
 

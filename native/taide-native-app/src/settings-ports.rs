@@ -32,8 +32,8 @@ pub type DetectLspServers = Arc<dyn Fn(&Path) -> Vec<LspServerDetection> + Send 
 
 pub type ListFontFamilies = Arc<dyn Fn() -> Vec<taide_model::font::FontFamily> + Send + Sync>;
 
-/// Lists font families by the rule of `taide_font::service::list_families`, from the system font
-/// database the app already built at startup instead of reading every font file again.
+/// Lists each font family once, monospaced when any of its faces is, from the system font database
+/// the app already built at startup instead of reading every font file again.
 pub(crate) fn font_families(database: &Database) -> Vec<FontFamily> {
     let mut families = BTreeMap::<String, bool>::new();
     for face in database.faces() {

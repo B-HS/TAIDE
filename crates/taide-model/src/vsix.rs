@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 pub const VSIX_EXTENSION_ROOT: &str = "extension";
 pub const VSIX_MANIFEST_ENTRY: &str = "extension/package.json";
@@ -8,7 +7,7 @@ pub const VSIX_INCLUDE_CHAIN_MAX_DEPTH: usize = 5;
 pub const VSIX_MAX_THEME_CONTRIBUTIONS: usize = 64;
 pub const VSIX_TOTAL_MAX_EXTRACTED_BYTES: u64 = 64 * 1024 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VsixExtensionInfo {
     pub name: String,
@@ -17,14 +16,14 @@ pub struct VsixExtensionInfo {
     pub version: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VsixThemeIncludeEntry {
     pub path: String,
     pub raw_json: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VsixExtractedTheme {
     pub label: String,
@@ -33,7 +32,7 @@ pub struct VsixExtractedTheme {
     pub include_chain: Vec<VsixThemeIncludeEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VsixThemeExtractionResult {
     pub extension: VsixExtensionInfo,

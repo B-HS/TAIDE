@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 use crate::ids::{MirrorWriteId, TabId};
 
@@ -23,7 +22,7 @@ const _: () = assert!(READ_ONLY_FILE_BYTES < REFUSED_FILE_BYTES);
 /// `disk_modified_ms` can be answered against a file that is not there, so both
 /// come back `false`/`None` and the frontend offers "save as" instead of a
 /// restore.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MirrorEntry {
     pub path: String,
@@ -41,7 +40,7 @@ pub struct MirrorWriteReceipt {
     pub entry: MirrorEntry,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UntitledMirrorEntry {
     pub tab_id: TabId,
@@ -49,7 +48,7 @@ pub struct UntitledMirrorEntry {
     pub saved_at_ms: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FileSizeTier {
     Normal,
@@ -59,7 +58,7 @@ pub enum FileSizeTier {
 }
 
 /// `.editorconfig`'s `indent_style`, the only two values it defines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EditorConfigIndentStyle {
     Tab,
@@ -80,7 +79,7 @@ pub enum EditorConfigIndentStyle {
 ///
 /// `charset`/`end_of_line` are not carried — see this module's `editorconfig` sibling and the d-53
 /// contract §5.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorConfigOptions {
     pub indent_style: Option<EditorConfigIndentStyle>,
@@ -90,7 +89,7 @@ pub struct EditorConfigOptions {
     pub trim_trailing_whitespace: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedFile {
     pub path: String,
@@ -117,7 +116,7 @@ pub struct OpenedFile {
     pub editor_config: EditorConfigOptions,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FsChangeKind {
     Created,
@@ -126,7 +125,7 @@ pub enum FsChangeKind {
     Renamed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FsChange {
     pub kind: FsChangeKind,

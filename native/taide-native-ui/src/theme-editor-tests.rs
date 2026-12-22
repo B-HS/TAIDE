@@ -273,31 +273,17 @@ fn native_theme_editor는_background_검색_팝업의_hex_focus와_미리보기�
 
 #[test]
 fn native_theme_editor는_원본_token_순서를_보존한다() {
-    let source = include_str!("../../../src/entities/theme/theme-tokens.ts");
-    let quoted = |marker: &str| {
-        source
-            .split_once(marker)
-            .unwrap()
-            .1
-            .split_once('[')
-            .unwrap()
-            .1
-            .split_once("] as const")
-            .unwrap()
-            .0
-            .split('\'')
-            .enumerate()
-            .filter(|(index, _)| index % 2 == 1)
-            .map(|(_, token)| token)
-            .collect::<Vec<_>>()
-    };
+    let released: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../crates/taide-theme/tests/fixtures/theme-tokens-v0.3.0.json"
+    ))
+    .unwrap();
     let colors = COLORS
         .iter()
-        .flat_map(|(namespace, tokens)| std::iter::once(*namespace).chain(tokens.iter().copied()))
-        .collect::<Vec<_>>();
-    assert_eq!(quoted("export const COLOR_NAMESPACES"), colors);
-    assert_eq!(quoted("export const SYNTAX_TOKENS"), SYNTAX);
-    assert_eq!(quoted("export const TERMINAL_TOKENS"), TERMINAL);
+        .map(|(namespace, tokens)| serde_json::json!({ "id": namespace, "tokens": tokens }))
+        .collect::<serde_json::Value>();
+    assert_eq!(colors, released["colorNamespaces"]);
+    assert_eq!(serde_json::json!(SYNTAX), released["syntaxTokens"]);
+    assert_eq!(serde_json::json!(TERMINAL), released["terminalTokens"]);
     let fixture = Fixture::new();
     let theme = theme_actions::theme_get(&fixture.state, "taide-dark".into()).unwrap();
     for (namespace, tokens) in COLORS {
@@ -624,8 +610,6 @@ fn native_theme_editor는_실제_입력_filter_reset_dialog와_save를_연결한
     );
 }
 
-const REMOTE_CONCURRENT: usize = 128;
-
 struct DeniedPlatform;
 
 impl taide_runtime::PlatformServices for DeniedPlatform {
@@ -659,7 +643,6 @@ fn test_services(
     Arc::new(taide_runtime::AppServices::new(
         state,
         tasks,
-        taide_runtime::RemoteDispatchLimiter::new(REMOTE_CONCURRENT),
         taide_runtime::PlatformServicesState::new(Arc::new(DeniedPlatform)),
         taide_infra::secret::SecretStoreState::new("taide-shared-theme-editor-test".into()),
         taide_runtime::IdeSaveFile(taide_runtime::save_file_within_open_projects),

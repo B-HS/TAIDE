@@ -487,7 +487,6 @@ async fn native_ide_tools는_실제_layout과_경로_gate_선택_진단_조회_�
         );
 
         let input = IdeSelectionInput {
-            owner: "main".into(),
             project_id: fixture.project.clone(),
             path: fixture.file.clone(),
             text: "synthetic selection".into(),
@@ -497,21 +496,14 @@ async fn native_ide_tools는_실제_layout과_경로_gate_선택_진단_조회_�
             end_character: 1,
             is_empty: false,
         };
-        ide_actions::ide_set_selection(&fixture.services.ide, input.clone())
-            .await
-            .unwrap();
-        let current = fixture.call("getCurrentSelection", json!({})).await;
-        let mut remote = input;
-        remote.owner = taide_model::remote::REMOTE_OWNER_LABEL.into();
-        remote.text = "must not replace desktop selection".into();
-        ide_actions::ide_set_selection(&fixture.services.ide, remote)
+        ide_actions::ide_set_selection(&fixture.services.ide, input)
             .await
             .unwrap();
         assert_eq!(
-            fixture.call("getCurrentSelection", json!({})).await,
-            current
+            decoded(fixture.call("getCurrentSelection", json!({})).await)["text"],
+            "synthetic selection"
         );
-        ide_actions::ide_clear_selection(&fixture.services.ide, "main".into())
+        ide_actions::ide_clear_selection(&fixture.services.ide)
             .await
             .unwrap();
         assert_eq!(

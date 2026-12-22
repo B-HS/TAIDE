@@ -6,7 +6,6 @@ use parking_lot::Mutex;
 use taide_model::ide::{IdeDiagnostic, IdeDiffOutcome, IdeStatus};
 use taide_model::ids::ProjectId;
 use taide_model::layout::{Tab, TabKind};
-use taide_model::remote::REMOTE_OWNER_LABEL;
 use tokio::sync::{broadcast, oneshot};
 
 pub use crate::protocol::IdeSelectionSnapshot;
@@ -252,16 +251,6 @@ impl IdeStore {
 
     pub fn clear_selection(&self) {
         self.inner.lock().current_selection = None;
-    }
-
-    /// True when `owner` is not the remote session's fixed label — the gate
-    /// `ide_set_selection`/`ide_clear_selection` use before touching
-    /// [`IdeStore`]'s selection slots or broadcasting a `selection_changed` notification, so a
-    /// remote browser session's editor selection can never be mistaken for the local desktop
-    /// editor's by the IDE server's MCP
-    /// `getCurrentSelection`/`getLatestSelection` tools (R6#12).
-    pub fn is_desktop_owner(owner: &str) -> bool {
-        owner != REMOTE_OWNER_LABEL
     }
 
     pub fn current_selection(&self) -> Option<IdeSelectionSnapshot> {
@@ -542,13 +531,6 @@ mod tests {
         store.clear_selection();
         assert!(store.current_selection().is_none());
         assert!(store.latest_selection().is_some());
-    }
-
-    #[test]
-    fn is_desktop_owner는_원격_고정_라벨만_거부한다() {
-        assert!(!IdeStore::is_desktop_owner(REMOTE_OWNER_LABEL));
-        assert!(IdeStore::is_desktop_owner("main"));
-        assert!(IdeStore::is_desktop_owner("editor-2"));
     }
 
     #[test]

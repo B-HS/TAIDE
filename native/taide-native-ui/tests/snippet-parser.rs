@@ -1,5 +1,3 @@
-use std::process::Command;
-
 use serde_json::{Value, json};
 use taide_model::ids::TabId;
 use taide_native_editor::{
@@ -16,6 +14,13 @@ use taide_native_editor::{
     view::{Selection, SelectionSet},
 };
 
+const SYNTAX_REFERENCE: &str = include_str!("fixtures/snippet-parser-syntax-reference.json");
+const COMPLETE_REFERENCE: &str = include_str!("fixtures/snippet-parser-complete-reference.json");
+const VARIABLES_REFERENCE: &str = include_str!("fixtures/snippet-parser-variables-reference.json");
+const WHITESPACE_REFERENCE: &str =
+    include_str!("fixtures/snippet-parser-whitespace-reference.json");
+const VARIABLE_CONTEXT_REFERENCE: &str =
+    include_str!("fixtures/snippet-variable-context-reference.json");
 const MAX_BYTES: usize = 1024 * 1024;
 const MAX_NESTING: usize = 64;
 const MAX_MARKERS: usize = 4096;
@@ -127,20 +132,7 @@ fn regex_metadata(attempts: &[Value], pattern: &str, options: &str) -> Option<Re
 
 #[test]
 fn snippet_variables는_실제_rope_선택과_원본_커서_문맥_clipboard분배를_보존한다() {
-    let bun = std::env::var("TAIDE_M8_ORACLE_BUN").unwrap_or_else(|_| "bun".into());
-    let oracle = Command::new(bun)
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/snippet-variable-context-oracle.mjs"
-        ))
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    let cases: Value = serde_json::from_slice(&oracle.stdout).unwrap();
+    let cases: Value = serde_json::from_str(VARIABLE_CONTEXT_REFERENCE).unwrap();
     let selections = cases["selectionCases"].as_array().unwrap();
     assert_eq!(selections.len(), SELECTION_VARIABLE_CASE_COUNT);
     let mut store = EditorStore::new(EditorLimits {
@@ -289,22 +281,8 @@ fn snippet_variables는_경계_값예산과_언어_단어_실패를_거절한다
 
 #[test]
 fn snippet_whitespace는_원본_삽입순서_들여쓰기와_eol_ast_범위를_보존한다() {
-    let bun = std::env::var("TAIDE_M8_ORACLE_BUN").unwrap_or_else(|_| "bun".into());
-    let oracle = Command::new(bun)
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/snippet-parser-oracle.mjs"
-        ))
-        .arg("whitespace")
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    let cases: Value = serde_json::from_slice(&oracle.stdout).unwrap();
-    let cases = cases.as_array().unwrap();
+    let cases: Value = serde_json::from_str(WHITESPACE_REFERENCE).unwrap();
+    let cases = cases["cases"].as_array().unwrap();
     assert_eq!(cases.len(), WHITESPACE_CASE_COUNT);
     for case in cases {
         let input = case["input"].as_str().unwrap();
@@ -451,22 +429,8 @@ fn snippet_whitespace는_잘못된_문맥과_확장_예산을_입력변경_없�
 
 #[test]
 fn snippet_expansion은_원본_variable해석_문맥_ast_text_범위와_부모관계를_보존한다() {
-    let bun = std::env::var("TAIDE_M8_ORACLE_BUN").unwrap_or_else(|_| "bun".into());
-    let oracle = Command::new(bun)
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/snippet-parser-oracle.mjs"
-        ))
-        .arg("variables")
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    let cases: Value = serde_json::from_slice(&oracle.stdout).unwrap();
-    let cases = cases.as_array().unwrap();
+    let cases: Value = serde_json::from_str(VARIABLES_REFERENCE).unwrap();
+    let cases = cases["cases"].as_array().unwrap();
     assert_eq!(cases.len(), VARIABLE_CASE_COUNT);
     for case in cases {
         let input = case["input"].as_str().unwrap();
@@ -693,22 +657,8 @@ fn render(markers: &[Marker], text: &mut String, spans: &mut Vec<Value>) {
 
 #[test]
 fn snippet_normalization은_원본_기본값_참조_순환_choice_transform복제와_final_tabstop을_보존한다() {
-    let bun = std::env::var("TAIDE_M8_ORACLE_BUN").unwrap_or_else(|_| "bun".into());
-    let oracle = Command::new(bun)
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/snippet-parser-oracle.mjs"
-        ))
-        .arg("complete")
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    let cases: Value = serde_json::from_slice(&oracle.stdout).unwrap();
-    let cases = cases.as_array().unwrap();
+    let cases: Value = serde_json::from_str(COMPLETE_REFERENCE).unwrap();
+    let cases = cases["cases"].as_array().unwrap();
     assert_eq!(cases.len(), COMPLETE_CASE_COUNT);
     for case in cases {
         let input = case["input"].as_str().unwrap();
@@ -807,21 +757,8 @@ fn snippet_normalization은_기본값_복제의_byte_marker_깊이와_compiler_�
 
 #[test]
 fn 설치된_monaco의_실제_raw문법_ast와_escape_choice_변수_transform을_대조한다() {
-    let bun = std::env::var("TAIDE_M8_ORACLE_BUN").unwrap_or_else(|_| "bun".into());
-    let oracle = Command::new(bun)
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/snippet-parser-oracle.mjs"
-        ))
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    let cases: Value = serde_json::from_slice(&oracle.stdout).unwrap();
-    let cases = cases.as_array().unwrap();
+    let cases: Value = serde_json::from_str(SYNTAX_REFERENCE).unwrap();
+    let cases = cases["cases"].as_array().unwrap();
     assert_eq!(cases.len(), CASE_COUNT);
     for case in cases {
         let input = case["input"].as_str().unwrap();

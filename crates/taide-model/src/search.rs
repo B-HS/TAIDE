@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
 pub const SEARCH_MATCH_LIMIT: u32 = 10_000;
 
@@ -23,7 +22,7 @@ fn default_respect_gitignore() -> bool {
     true
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchQuery {
     pub text: String,
@@ -70,7 +69,7 @@ pub const REPLACE_SKIP_REPORT_LIMIT: usize = 50;
 /// replace that touched nothing (unreadable file, non-UTF-8 encoding, oversized file) reported the
 /// same "0 files changed" as a replace whose query simply had no matches — audit §4-B C10.
 /// A file that was read fine and just had no match is *not* a skip and never appears here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReplaceSkipReason {
     /// At or above `file::REFUSED_FILE_BYTES` — the same ceiling the file service refuses to
@@ -87,14 +86,14 @@ pub enum ReplaceSkipReason {
     WriteFailed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplaceSkippedFile {
     pub path: String,
     pub reason: ReplaceSkipReason,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchReplaceResult {
     pub changed_files: u32,
@@ -108,7 +107,7 @@ pub struct SearchReplaceResult {
 
 /// One match inside a file. Carries no `path`: matches reach the frontend grouped per file inside
 /// [`SearchFileMatches`], so the path is sent once per file instead of once per match.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchLineMatch {
     pub line: u32,
@@ -139,7 +138,7 @@ pub struct SearchLineMatch {
 /// scanned in — so the frontend's context-line de-duplication can rely on it. The order the
 /// *files* themselves arrive in is deliberately unspecified: the walk is parallel
 /// (`search::service::search`), so file arrival order varies run to run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchFileMatches {
     pub path: String,

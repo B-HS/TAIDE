@@ -154,22 +154,3 @@ async fn blocking_panic은_join_오류로_확인하고_추적을_회수한다() 
         .unwrap();
     assert_eq!(supervisor.tracked_count(), 0);
 }
-
-#[test]
-fn 메뉴_listener는_blocking_worker와_결과_waiter를_감독하고_언어_gate를_보존한다() {
-    let app = include_str!("../../../src-tauri/src/lib.rs");
-    let schedule = app.split_once("fn schedule_menu_refresh(").unwrap().1;
-    let schedule = schedule.split_once("fn listen_for_app_menu_refresh(").unwrap().0;
-    let listener = app.split_once("fn listen_for_app_menu_refresh(").unwrap().1;
-    let listener = listener.split_once("/// `pty_spawn`/`pty_attach`").unwrap().0;
-    assert!(schedule.contains("spawn_blocking_transient_handle(name, move || refresh(&handle))"));
-    assert!(schedule.contains("spawn_transient(\"menu-refresh-completion\""));
-    assert!(schedule.contains("refresh.await"));
-    assert!(listener.contains("\"menu-recent-refresh\""));
-    assert!(listener.contains("domain::window::menu::refresh_recent_menu"));
-    assert!(listener.contains("\"menu-language-refresh\""));
-    assert!(listener.contains("domain::window::commands::refresh_app_menu"));
-    assert!(listener.contains("if *drawn == changed.settings.language"));
-    assert!(listener.find("drop(drawn)").unwrap() < listener.find("\"menu-language-refresh\"").unwrap());
-    assert!(!listener.contains("tauri::async_runtime::spawn_blocking("));
-}

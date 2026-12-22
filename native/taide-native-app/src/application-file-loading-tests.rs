@@ -51,7 +51,6 @@ fn restore_with_paused_rescan(application: &NativeApplication) -> PausedRestore 
     let restoring = Arc::new(AppServices::new(
         services.state.clone(),
         services.tasks.clone(),
-        services.remote_dispatch_limiter.clone(),
         services.platform.clone(),
         services.secrets.clone(),
         services.ide_save_file.clone(),

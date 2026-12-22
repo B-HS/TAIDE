@@ -8,10 +8,9 @@ use taide_model::error::{AppError, AppResult};
 use taide_model::paths::AppPaths;
 use taide_runtime::{
     AppServices, AppState, EventSink, IdeSaveFile, PlatformServices, PlatformServicesState,
-    RemoteDispatchLimiter, TaskSupervisor, project_actions, save_file_within_open_projects,
+    TaskSupervisor, project_actions, save_file_within_open_projects,
 };
 
-const REMOTE_CONCURRENT: usize = 128;
 /// The Tauri app's bundle identifier (`src-tauri/tauri.conf.json`), which names its data and log
 /// directories, its keychain service and its single-instance socket.
 pub const PRODUCT_IDENTIFIER: &str = "net.gumyo.taide";
@@ -223,7 +222,6 @@ pub fn assemble(state: AppState, tasks: TaskSupervisor, events: Arc<dyn EventSin
     let mut services = AppServices::new(
         state,
         tasks,
-        RemoteDispatchLimiter::new(REMOTE_CONCURRENT),
         PlatformServicesState::new(Arc::new(NativePlatform)),
         DataScope::Isolated.secret_store(),
         IdeSaveFile(save_file_within_open_projects),

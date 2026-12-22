@@ -489,27 +489,9 @@ async fn probe_완료_뒤에도_root는_event_callback과_마지막_prune까지_
 }
 
 #[test]
-fn native는_동일_state_ports_supervisor를_위임하고_setup_tick은_유지한다() {
-    let native = include_str!("../../../src-tauri/src/domain/agent/commands.rs");
-    let assembly = include_str!("../../../src-tauri/src/lib.rs");
+fn poll_agents는_agent_poll_감독_작업으로_등록한다() {
     let runtime = include_str!("../src/agent_actions.rs");
-    let poll = native
-        .split("pub(crate) async fn poll_agents(")
-        .nth(1)
-        .unwrap()
-        .split("\n}")
-        .next()
-        .unwrap();
-    assert!(poll.contains("agent_actions::poll_agents("));
-    assert!(poll.contains("&TauriEventSink(app)"));
-    assert!(poll.contains("|project_id| (foreground_pids.0)(app, project_id)"));
-    assert!(poll.contains("|pids| detect_agents_for_pids_blocking(&tasks, &agents, pids)"));
-    assert!(!poll.contains("agents.diff("));
     assert!(runtime.contains("tasks.begin_operation(\"agent-poll\")"));
-    assert!(assembly.contains("spawn(\"agent-poll\", async move"));
-    assert!(assembly.contains("domain::agent::commands::poll_agents(&agent_handle).await"));
-    assert!(assembly.contains("domain::agent::types::AGENT_POLL_WINDOWS_MS"));
-    assert!(assembly.contains("domain::agent::types::AGENT_POLL_UNIX_MS"));
 }
 
 #[tokio::test]

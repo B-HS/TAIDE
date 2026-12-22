@@ -435,22 +435,7 @@ fn 순수_service의_방어적_이동_실패는_새_layout_슬롯을_롤백한�
 }
 
 #[test]
-fn 창_생성_close_adapter와_runtime_정책은_원래_순서로_분리된다() {
-    let app = include_str!("../../../src-tauri/src/lib.rs");
-    let command = app.split_once("async fn layout_move_tab_to_window(").unwrap().1;
-    let command = command.split_once("fn plan_return_of_auxiliary_window_tabs(").unwrap().0;
-    assert!(command.contains("layout_actions::layout_move_tab_to_window("));
-    assert!(command.contains("open_auxiliary_window(app, state, windows, project_id, slot).await?"));
-    assert!(command.contains("Ok(info.label)"));
-    assert!(command.contains("app.get_webview_window(label)"));
-    assert!(command.contains("let _ = webview_window.close()"));
-    assert!(!command.contains("state.begin_mutation()"));
-    let returning = app.split_once("fn plan_return_of_auxiliary_window_tabs(").unwrap().1;
-    let returning = returning.split_once("/// Routes one app-menu").unwrap().0;
-    assert!(returning.contains("spawn_transient(\"auxiliary-tab-return\""));
-    assert!(returning.contains("layout_actions::return_auxiliary_window_tabs("));
-    assert!(!returning.contains("begin_mutation()"));
-    assert!(!returning.contains("list_mirrors("));
+fn 탭_창_이동은_창_생성_뒤_탭을_옮기고_빈_창을_정리한_다음_layout을_교체한다() {
     let actions = include_str!("../src/layout_actions.rs");
     let movement = actions.split_once("pub async fn layout_move_tab_to_window<").unwrap().1;
     let movement = movement.split_once("pub async fn return_auxiliary_window_tabs(").unwrap().0;

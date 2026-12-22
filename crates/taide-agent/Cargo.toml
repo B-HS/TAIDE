@@ -12,3 +12,6 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 taide-infra = { path = "../taide-infra" }
 taide-model = { path = "../taide-model" }
 tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }

@@ -13,10 +13,6 @@ pub async fn ide_get_status(ide: &IdeStore) -> AppResult<IdeStatus> {
 
 /// Applies the shared ide set selection policy.
 pub async fn ide_set_selection(ide: &IdeStore, input: IdeSelectionInput) -> AppResult<()> {
-    if !IdeStore::is_desktop_owner(&input.owner) {
-        return Ok(());
-    }
-
     let selection = IdeSelectionSnapshot {
         project_id: input.project_id,
         path: input.path,
@@ -34,10 +30,7 @@ pub async fn ide_set_selection(ide: &IdeStore, input: IdeSelectionInput) -> AppR
 }
 
 /// Applies the shared ide clear selection policy.
-pub async fn ide_clear_selection(ide: &IdeStore, owner: String) -> AppResult<()> {
-    if !IdeStore::is_desktop_owner(&owner) {
-        return Ok(());
-    }
+pub async fn ide_clear_selection(ide: &IdeStore) -> AppResult<()> {
     ide.clear_selection();
     Ok(())
 }

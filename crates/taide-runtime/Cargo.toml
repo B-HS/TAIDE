@@ -23,7 +23,6 @@ taide-model = { path = "../taide-model" }
 taide-notification = { path = "../taide-notification" }
 taide-plugin = { path = "../taide-plugin" }
 taide-project = { path = "../taide-project" }
-taide-remote = { path = "../taide-remote" }
 taide-search = { path = "../taide-search" }
 taide-settings = { path = "../taide-settings" }
 taide-snippet = { path = "../taide-snippet" }
@@ -37,8 +36,12 @@ taide-vsix = { path = "../taide-vsix" }
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+git2 = { version = "0.21", default-features = false, features = ["ssh", "https", "vendored-libgit2", "vendored-openssl"] }
+taide-infra = { path = "../taide-infra", features = ["test-support"] }
 tokio = { version = "1", features = ["io-util", "net"] }
 uuid = { version = "1", features = ["v4"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 sysinfo = "0.39"

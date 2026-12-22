@@ -1019,8 +1019,6 @@ pub fn theme_exists(paths: &AppPaths, theme_id: &str) -> bool {
 mod tests {
     use std::collections::BTreeSet;
 
-    use regex::Regex;
-
     use super::*;
     use crate::convert::color::{contrast_ratio, foreground_contrast_ratio};
     use taide_model::error::AppErrorKind;
@@ -2048,84 +2046,59 @@ mod tests {
         }
     }
 
-    /// Extracts a `[...] as const` array literal's quoted string members, starting at `start_marker`
-    /// (typically an `export const NAME = [` declaration) — the flat-list half of the two token-shape
-    /// extractions [`ts_color_token_keys`] needs.
-    ///
-    /// The member pattern (`'([a-zA-Z0-9]+)'`) only matches single-segment alphanumeric token names —
-    /// a token renamed to include `.`/`-`/`_` (e.g. `variable.parameter`) would either not match at
-    /// all or match only part of itself, silently dropping (or truncating) it from the returned set
-    /// rather than erroring. Every current token name in `theme-tokens.ts` is a single alphanumeric
-    /// segment, so this holds today; [`ts_color_token_keys`]'s `token_pattern` below shares the exact
-    /// same constraint. See `docs/acknowledge/2026-08-18-audit-t1-batch1-contract.md` §1 T1-E.
-    fn extract_flat_string_list(source: &str, start_marker: &str) -> BTreeSet<String> {
-        let start = source
-            .find(start_marker)
-            .unwrap_or_else(|| panic!("{start_marker} 를 찾을 수 없습니다"))
-            + start_marker.len();
-        let end = source[start..]
-            .find("] as const")
-            .unwrap_or_else(|| panic!("{start_marker} 의 끝(] as const)을 찾을 수 없습니다"));
-        let block = &source[start..start + end];
-        Regex::new(r"'([a-zA-Z0-9]+)'")
-            .expect("유효한 정규식")
-            .captures_iter(block)
-            .map(|capture| capture[1].to_string())
+    const RELEASED_TOKENS: &str = include_str!("../tests/fixtures/theme-tokens-v0.3.0.json");
+    const RELEASED_TABLES: &str = include_str!("../tests/fixtures/theme-convert-tables-v0.3.0.json");
+
+    fn released(fixture: &str) -> serde_json::Value {
+        serde_json::from_str(fixture).expect("v0.3.0 기준 표")
+    }
+
+    fn released_names(names: &serde_json::Value) -> BTreeSet<String> {
+        names
+            .as_array()
+            .expect("이름 배열")
+            .iter()
+            .map(|name| name.as_str().expect("이름").to_string())
             .collect()
     }
 
-    /// Extracts `theme-tokens.ts`'s `COLOR_NAMESPACES` into the same flat `"namespace.token"` key
-    /// shape [`required_color_keys`] returns on the Rust side.
-    fn ts_color_token_keys(source: &str) -> BTreeSet<String> {
-        let start = source
-            .find("export const COLOR_NAMESPACES = [")
-            .expect("COLOR_NAMESPACES 시작을 찾을 수 없습니다")
-            + "export const COLOR_NAMESPACES = [".len();
-        let end = source[start..]
-            .find("] as const")
-            .expect("COLOR_NAMESPACES 끝(] as const)을 찾을 수 없습니다");
-        let block = &source[start..start + end];
-
-        let namespace_pattern = Regex::new(r"id:\s*'([a-zA-Z0-9]+)',\s*tokens:\s*\[([^\]]*)\]").expect("유효한 정규식");
-        let token_pattern = Regex::new(r"'([a-zA-Z0-9]+)'").expect("유효한 정규식");
-        let mut keys = BTreeSet::new();
-        for namespace_capture in namespace_pattern.captures_iter(block) {
-            let namespace = &namespace_capture[1];
-            for token_capture in token_pattern.captures_iter(&namespace_capture[2]) {
-                keys.insert(format!("{namespace}.{}", &token_capture[1]));
-            }
-        }
-        keys
-    }
-
     /// `R5#9` — the ~200-token semantic key list (`COLOR_NAMESPACES`/`SYNTAX_TOKENS`/
-    /// `TERMINAL_TOKENS`) is hand-mirrored between this Rust module and
-    /// `src/entities/theme/theme-tokens.ts` with no generator and, until this test, no parity check —
-    /// a token added to one side silently stops being either enforced (`내장_다크_테마는_모든_시맨틱_토큰을_포함한다`
-    /// above) or exposed in the theme editor.
+    /// `TERMINAL_TOKENS`) is pinned to the v0.3.0 `src/entities/theme/theme-tokens.ts` values, so a
+    /// token added or dropped here cannot silently stop being either enforced
+    /// (`내장_다크_테마는_모든_시맨틱_토큰을_포함한다` above) or exposed in the theme editor.
     #[test]
     fn 테마_토큰_목록은_rust와_theme_tokens_ts에서_일치한다() {
-        let ts_source = include_str!("../../../src/entities/theme/theme-tokens.ts");
+        let released = released(RELEASED_TOKENS);
 
         let rust_color_keys: BTreeSet<String> = required_color_keys().into_iter().collect();
-        let ts_color_keys = ts_color_token_keys(ts_source);
+        let released_color_keys: BTreeSet<String> = released["colorNamespaces"]
+            .as_array()
+            .expect("네임스페이스 배열")
+            .iter()
+            .flat_map(|namespace| {
+                let id = namespace["id"].as_str().expect("네임스페이스 이름");
+                released_names(&namespace["tokens"])
+                    .into_iter()
+                    .map(move |token| format!("{id}.{token}"))
+            })
+            .collect();
         assert_eq!(
-            rust_color_keys, ts_color_keys,
-            "색상 토큰 목록이 Rust COLOR_NAMESPACES 와 TS COLOR_NAMESPACES 사이에서 다릅니다"
+            rust_color_keys, released_color_keys,
+            "색상 토큰 목록이 Rust COLOR_NAMESPACES 와 v0.3.0 COLOR_NAMESPACES 사이에서 다릅니다"
         );
 
         let rust_syntax_keys: BTreeSet<String> = required_syntax_keys().into_iter().map(str::to_string).collect();
-        let ts_syntax_keys = extract_flat_string_list(ts_source, "export const SYNTAX_TOKENS = [");
         assert_eq!(
-            rust_syntax_keys, ts_syntax_keys,
-            "구문 강조 토큰 목록이 Rust SYNTAX_TOKENS 와 TS SYNTAX_TOKENS 사이에서 다릅니다"
+            rust_syntax_keys,
+            released_names(&released["syntaxTokens"]),
+            "구문 강조 토큰 목록이 Rust SYNTAX_TOKENS 와 v0.3.0 SYNTAX_TOKENS 사이에서 다릅니다"
         );
 
         let rust_terminal_keys: BTreeSet<String> = required_terminal_keys().into_iter().map(str::to_string).collect();
-        let ts_terminal_keys = extract_flat_string_list(ts_source, "export const TERMINAL_TOKENS = [");
         assert_eq!(
-            rust_terminal_keys, ts_terminal_keys,
-            "터미널 ANSI 토큰 목록이 Rust TERMINAL_ANSI_TOKENS 와 TS TERMINAL_TOKENS 사이에서 다릅니다"
+            rust_terminal_keys,
+            released_names(&released["terminalTokens"]),
+            "터미널 ANSI 토큰 목록이 Rust TERMINAL_ANSI_TOKENS 와 v0.3.0 TERMINAL_TOKENS 사이에서 다릅니다"
         );
     }
 
@@ -2133,8 +2106,8 @@ mod tests {
     /// from TS `STATE_MIN_DISTINCT_DELTA_E` (`src/shared/lib/theme-convert/state-distinctness-pairs.ts`)
     /// — the same 2.3 just-noticeable-difference value `MATCH_HIGHLIGHT_MIN_DISTINCT_DELTA_E`
     /// (`mapping-tables.ts`) already uses, so every distinctness check in the codebase agrees on what
-    /// "a different color" means. `상태색_구별성_쌍_표는_ts_정본과_일치한다` below reads the number back out
-    /// of that TS file and compares it, so the two cannot drift apart silently.
+    /// "a different color" means. `상태색_구별성_쌍_표는_ts_정본과_일치한다` below compares the number
+    /// with the pinned v0.3.0 value, so it cannot drift silently.
     const STATE_MIN_DISTINCT_DELTA_E: f64 = 2.3;
 
     /// Relaxed counterpart of [`STATE_MIN_DISTINCT_DELTA_E`] for the editor overlays upstream themes
@@ -2149,8 +2122,8 @@ mod tests {
     /// ships rather than a value fitted to this catalog. The token colors every floating surface's
     /// drop shadow and, at half strength, the modal scrim, so a zeroed alpha pastes a dialog flat
     /// onto the content behind it with nothing marking it as modal.
-    /// `상태색_구별성_쌍_표는_ts_정본과_일치한다` below reads the number back out of that TS file and
-    /// compares it, so the two cannot drift apart silently.
+    /// `상태색_구별성_쌍_표는_ts_정본과_일치한다` below compares the number with the pinned v0.3.0 value,
+    /// so it cannot drift silently.
     const APP_SHADOW_MIN_ALPHA: f64 = 0.149;
 
     /// The token [`APP_SHADOW_MIN_ALPHA`] bounds. Mirrors TS `SHADOW_KEY` (`state-distinctness.ts`).
@@ -2171,14 +2144,12 @@ mod tests {
         min_delta_e: f64,
     }
 
-    /// Verbatim mirror of TS `STATE_DISTINCTNESS_PAIRS`
-    /// (`src/shared/lib/theme-convert/state-distinctness-pairs.ts`), which is the single source of
-    /// truth: that file derives each pair from the component that renders it and documents the
-    /// provenance of every row, and `상태색_구별성_쌍_표는_ts_정본과_일치한다` below re-parses it and
-    /// compares label, both keys, the surface, the alternative, the sibling flag and the threshold of
-    /// every row in order — the same arrangement `테마_토큰_목록은_rust와_theme_tokens_ts에서_일치한다` uses for the
-    /// semantic token list. Rows carry no per-row comment here on purpose: duplicating the prose
-    /// would give a second place for it to go stale, while the drift test cannot check prose.
+    /// Verbatim mirror of the v0.3.0 TS `STATE_DISTINCTNESS_PAIRS`
+    /// (`src/shared/lib/theme-convert/state-distinctness-pairs.ts`, which documents the provenance of
+    /// every row). `상태색_구별성_쌍_표는_ts_정본과_일치한다` below compares label, both keys, the surface,
+    /// the alternative, the sibling flag and the threshold of every row in order with the pinned
+    /// table — the same arrangement `테마_토큰_목록은_rust와_theme_tokens_ts에서_일치한다` uses for the
+    /// semantic token list.
     const STATE_DISTINCTNESS_PAIRS: &[StateDistinctnessPair] = &[
         StateDistinctnessPair {
             label: "editorSelection",
@@ -3108,8 +3079,8 @@ mod tests {
     /// lint in this module the same way, after a `taide-light` defect shipped because
     /// `bundled_themes()`-only lints never looked at it. Every axis here is repairable by
     /// construction (`repairStateDistinctness` walks the container toward the theme's own body
-    /// foreground), so a failure means `bun run themes:repair-state-distinctness` was not run, not
-    /// that a theme legitimately collapses the state.
+    /// foreground), so a failure means a theme JSON was changed without repairing it, not that a theme
+    /// legitimately collapses the state.
     ///
     /// Covers the pair table plus the one axis that has no container to be compared against
     /// ([`APP_SHADOW_MIN_ALPHA`], d-61 review finding G-2): `app.shadow` is drawn over every surface
@@ -3217,7 +3188,7 @@ mod tests {
     /// 3:1 for non-text UI), same full-catalog iteration source: the table excludes the axes where a
     /// single token cannot satisfy every surface it serves (`docs/theme-system.md` §8.6 records those
     /// with their measurements), so every row left in it is repairable by `repairComponentContrast`
-    /// and a failure normally means `bun run themes:repair-contrast` was not run.
+    /// and a failure normally means a theme JSON was changed without repairing it.
     ///
     /// The exception is the `menuItemHoverText` axis d-61's review added (finding G-3), whose
     /// foreground *is* the shared body color and which is repaired on the background side instead.
@@ -3302,61 +3273,6 @@ mod tests {
         }
     }
 
-    /// Extracts the object literals of a `... = [` table in one of the TS mirror sources, in file
-    /// order. Entries hold no nested braces (the per-row provenance docs are line comments outside
-    /// them), so a non-nesting `{...}` match is exact rather than a heuristic — and if that ever
-    /// stops holding, the drift tests below fail loudly with a row count mismatch instead of
-    /// silently comparing fewer rows.
-    fn ts_table_entries(source: &str, marker: &str) -> Vec<String> {
-        let start = source.find(marker).unwrap_or_else(|| panic!("{marker} 를 찾을 수 없습니다")) + marker.len();
-        let end = source[start..]
-            .find("\n]")
-            .unwrap_or_else(|| panic!("{marker} 의 끝(\\n])을 찾을 수 없습니다"));
-        let block = &source[start..start + end];
-        Regex::new(r"\{([^{}]*)\}")
-            .expect("유효한 정규식")
-            .captures_iter(block)
-            .map(|capture| capture[1].to_string())
-            .collect()
-    }
-
-    /// Reads a quoted string field out of one TS object literal. The leading `(?:^|[\s,{])` keeps
-    /// `stateKey` from also matching inside a longer key that ends with the same letters.
-    fn ts_entry_string(entry: &str, name: &str) -> Option<String> {
-        Regex::new(&format!(r"(?:^|[\s,{{]){name}:\s*'([^']+)'"))
-            .expect("유효한 정규식")
-            .captures(entry)
-            .map(|capture| capture[1].to_string())
-    }
-
-    /// Reads an optional boolean field out of one TS object literal. A row that omits the field is
-    /// `false`, matching the TS type's `sibling?: boolean`; `sibling: false` is never written on the
-    /// TS side, so an explicit `false` reads back the same way an omission does.
-    fn ts_entry_flag(entry: &str, name: &str) -> bool {
-        Regex::new(&format!(r"(?:^|[\s,{{]){name}:\s*true"))
-            .expect("유효한 정규식")
-            .is_match(entry)
-    }
-
-    /// Reads a field whose value is a SCREAMING_CASE constant reference rather than a literal.
-    fn ts_entry_constant(entry: &str, name: &str) -> Option<String> {
-        Regex::new(&format!(r"(?:^|[\s,{{]){name}:\s*([A-Z_]+)"))
-            .expect("유효한 정규식")
-            .captures(entry)
-            .map(|capture| capture[1].to_string())
-    }
-
-    /// Reads a numeric `const NAME = <number>` declaration out of a TS source, so the thresholds
-    /// mirrored into this module are compared against their originals rather than trusted.
-    fn ts_number_constant(source: &str, name: &str) -> f64 {
-        Regex::new(&format!(r"(?m)^\s*(?:export )?const {name} = ([0-9.]+)"))
-            .expect("유효한 정규식")
-            .captures(source)
-            .unwrap_or_else(|| panic!("{name} 상수를 찾을 수 없습니다"))[1]
-            .parse()
-            .expect("숫자 상수")
-    }
-
     /// One comparable line per pair, used for both sides of the state-distinctness drift test so a
     /// mismatch prints as a readable diff of the rows themselves. `sibling` is part of the key
     /// because it changes what the pair measures, not just which tokens it reads: a mirror that kept
@@ -3378,53 +3294,43 @@ mod tests {
         )
     }
 
-    /// d-61 §1.A's drift guard: [`STATE_DISTINCTNESS_PAIRS`] is hand-mirrored from TS with no
-    /// generator, so a row added, reordered, retargeted or re-thresholded on one side would
-    /// otherwise leave the Rust lint quietly checking a different table than the TS gate and the
-    /// repair script.
+    /// d-61 §1.A's drift guard: [`STATE_DISTINCTNESS_PAIRS`] is a hand-written table, so a row added,
+    /// reordered, retargeted or re-thresholded would otherwise leave this lint quietly checking a
+    /// different table than the v0.3.0 one the catalog was repaired against.
     #[test]
     fn 상태색_구별성_쌍_표는_ts_정본과_일치한다() {
-        let ts_source = include_str!("../../../src/shared/lib/theme-convert/state-distinctness-pairs.ts");
-        let state_threshold = ts_number_constant(ts_source, "STATE_MIN_DISTINCT_DELTA_E");
-        let subtle_threshold = ts_number_constant(ts_source, "SUBTLE_STATE_MIN_DISTINCT_DELTA_E");
+        let released = released(RELEASED_TABLES);
+        for (name, rust) in [
+            ("stateMinDistinctDeltaE", STATE_MIN_DISTINCT_DELTA_E),
+            ("subtleStateMinDistinctDeltaE", SUBTLE_STATE_MIN_DISTINCT_DELTA_E),
+            ("appShadowMinAlpha", APP_SHADOW_MIN_ALPHA),
+        ] {
+            assert_eq!(released[name].as_f64(), Some(rust), "{name} 이 Rust 와 v0.3.0 정본에서 다릅니다");
+        }
 
-        assert_eq!(
-            state_threshold, STATE_MIN_DISTINCT_DELTA_E,
-            "STATE_MIN_DISTINCT_DELTA_E 가 Rust 미러와 TS 정본에서 다릅니다"
-        );
-        assert_eq!(
-            subtle_threshold, SUBTLE_STATE_MIN_DISTINCT_DELTA_E,
-            "SUBTLE_STATE_MIN_DISTINCT_DELTA_E 가 Rust 미러와 TS 정본에서 다릅니다"
-        );
-        assert_eq!(
-            ts_number_constant(ts_source, "APP_SHADOW_MIN_ALPHA"),
-            APP_SHADOW_MIN_ALPHA,
-            "APP_SHADOW_MIN_ALPHA 가 Rust 미러와 TS 정본에서 다릅니다"
-        );
-
-        let ts_rows: Vec<String> = ts_table_entries(
-            ts_source,
-            "export const STATE_DISTINCTNESS_PAIRS: readonly StateDistinctnessPair[] = [",
-        )
-        .iter()
-        .map(|entry| {
-            let label = ts_entry_string(entry, "label").unwrap_or_else(|| panic!("label 없는 쌍: {entry}"));
-            let threshold = match ts_entry_constant(entry, "minDeltaE").as_deref() {
-                Some("STATE_MIN_DISTINCT_DELTA_E") => state_threshold,
-                Some("SUBTLE_STATE_MIN_DISTINCT_DELTA_E") => subtle_threshold,
-                other => panic!("'{label}' 의 minDeltaE 상수를 알 수 없습니다: {other:?}"),
-            };
-            describe_state_pair(
-                &label,
-                &ts_entry_string(entry, "stateKey").unwrap_or_else(|| panic!("'{label}' 에 stateKey 가 없습니다")),
-                &ts_entry_string(entry, "containerKey").unwrap_or_else(|| panic!("'{label}' 에 containerKey 가 없습니다")),
-                ts_entry_string(entry, "surfaceKey").as_deref(),
-                ts_entry_string(entry, "alternativeStateKey").as_deref(),
-                ts_entry_flag(entry, "sibling"),
-                threshold,
-            )
-        })
-        .collect();
+        let released_rows: Vec<String> = released["stateDistinctnessPairs"]
+            .as_array()
+            .expect("상태색 쌍 배열")
+            .iter()
+            .map(|pair| {
+                let label = pair["label"].as_str().unwrap_or_else(|| panic!("label 없는 쌍: {pair}"));
+                describe_state_pair(
+                    label,
+                    pair["stateKey"]
+                        .as_str()
+                        .unwrap_or_else(|| panic!("'{label}' 에 stateKey 가 없습니다")),
+                    pair["containerKey"]
+                        .as_str()
+                        .unwrap_or_else(|| panic!("'{label}' 에 containerKey 가 없습니다")),
+                    pair["surfaceKey"].as_str(),
+                    pair["alternativeStateKey"].as_str(),
+                    pair["sibling"].as_bool().unwrap_or_default(),
+                    pair["minDeltaE"]
+                        .as_f64()
+                        .unwrap_or_else(|| panic!("'{label}' 에 minDeltaE 가 없습니다")),
+                )
+            })
+            .collect();
 
         let rust_rows: Vec<String> = STATE_DISTINCTNESS_PAIRS
             .iter()
@@ -3441,40 +3347,38 @@ mod tests {
             })
             .collect();
 
-        assert!(!ts_rows.is_empty(), "TS 정본에서 상태색 구별성 쌍을 한 건도 읽지 못했습니다");
+        assert!(
+            !released_rows.is_empty(),
+            "v0.3.0 정본에서 상태색 구별성 쌍을 한 건도 읽지 못했습니다"
+        );
         assert_eq!(
-            rust_rows, ts_rows,
-            "상태색 구별성 쌍 표가 Rust 미러와 TS 정본(state-distinctness-pairs.ts) 사이에서 다릅니다"
+            rust_rows, released_rows,
+            "상태색 구별성 쌍 표가 Rust 와 v0.3.0 정본(state-distinctness-pairs.ts) 사이에서 다릅니다"
         );
     }
 
     /// d-61 §1.B's drift guard, the component-contrast counterpart of
-    /// `상태색_구별성_쌍_표는_ts_정본과_일치한다` above. Also pins [`MIN_CONTRAST_RATIO`] to the TS
-    /// threshold it claims to mirror.
+    /// `상태색_구별성_쌍_표는_ts_정본과_일치한다` above. Also pins [`MIN_CONTRAST_RATIO`] to the v0.3.0
+    /// threshold.
     #[test]
     fn 컴포넌트_대비_쌍_표는_ts_정본과_일치한다() {
-        let ts_source = include_str!("../../../src/shared/lib/theme-convert/component-contrast-pairs.ts");
-        let contrast_source = include_str!("../../../src/shared/lib/theme-convert/contrast.ts");
-
+        let released = released(RELEASED_TABLES);
         assert_eq!(
-            ts_number_constant(contrast_source, "MIN_CONTRAST_RATIO"),
-            MIN_CONTRAST_RATIO,
-            "MIN_CONTRAST_RATIO 가 Rust 미러와 TS 정본(contrast.ts)에서 다릅니다"
+            released["minContrastRatio"].as_f64(),
+            Some(MIN_CONTRAST_RATIO),
+            "MIN_CONTRAST_RATIO 가 Rust 와 v0.3.0 정본(contrast.ts)에서 다릅니다"
         );
 
-        let ts_rows: Vec<String> = ts_table_entries(
-            ts_source,
-            "export const COMPONENT_CONTRAST_PAIRS: readonly ComponentContrastPair[] = [",
-        )
-        .iter()
-        .map(|entry| {
-            let label = ts_entry_string(entry, "label").unwrap_or_else(|| panic!("label 없는 쌍: {entry}"));
-            let foreground = ts_entry_string(entry, "foregroundKey").unwrap_or_else(|| panic!("'{label}' 에 foregroundKey 가 없습니다"));
-            let background = ts_entry_string(entry, "backgroundKey").unwrap_or_else(|| panic!("'{label}' 에 backgroundKey 가 없습니다"));
-            let surface = ts_entry_string(entry, "surfaceKey").unwrap_or_else(|| panic!("'{label}' 에 surfaceKey 가 없습니다"));
-            format!("{label}|{foreground}|{background}|{surface}")
-        })
-        .collect();
+        let released_rows: Vec<String> = released["componentContrastPairs"]
+            .as_array()
+            .expect("컴포넌트 대비 쌍 배열")
+            .iter()
+            .map(|pair| {
+                ["label", "foregroundKey", "backgroundKey", "surfaceKey"]
+                    .map(|name| pair[name].as_str().unwrap_or_else(|| panic!("{name} 이 없는 쌍: {pair}")))
+                    .join("|")
+            })
+            .collect();
 
         let rust_rows: Vec<String> = COMPONENT_CONTRAST_PAIRS
             .iter()
@@ -3486,10 +3390,13 @@ mod tests {
             })
             .collect();
 
-        assert!(!ts_rows.is_empty(), "TS 정본에서 컴포넌트 대비 쌍을 한 건도 읽지 못했습니다");
+        assert!(
+            !released_rows.is_empty(),
+            "v0.3.0 정본에서 컴포넌트 대비 쌍을 한 건도 읽지 못했습니다"
+        );
         assert_eq!(
-            rust_rows, ts_rows,
-            "컴포넌트 대비 쌍 표가 Rust 미러와 TS 정본(component-contrast-pairs.ts) 사이에서 다릅니다"
+            rust_rows, released_rows,
+            "컴포넌트 대비 쌍 표가 Rust 와 v0.3.0 정본(component-contrast-pairs.ts) 사이에서 다릅니다"
         );
     }
 

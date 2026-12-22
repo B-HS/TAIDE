@@ -11,5 +11,4 @@ taide-infra = { path = "../taide-infra" }
 taide-model = { path = "../taide-model" }
 
 [dev-dependencies]
-regex = "1"
 uuid = { version = "1", features = ["v4"] }
