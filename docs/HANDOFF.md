@@ -2,7 +2,7 @@
 
 > 이 문서는 "지금 어디까지 됐는가"의 단일 진입점입니다. "어떻게 일하는가"는 `docs/GUIDE.md`, 날짜별 기록은 `docs/PROCESS.md`("새 기기에서 이어감" 줄 아래)입니다.
 > 이전 HANDOFF 는 git 에 있습니다: `git show 14f35cd2:docs/HANDOFF.md`(2026-12-17 스냅샷에 갱신을 더한 것. 완료 표와 결정 표 전문).
-> 갱신(2026-12-22 20:15): 원래 기기(`/Users/hyunseokbyun/development/TAIDE`, 18코어, 메모리 128GiB)에서 이어받았습니다. 0.1절의 준비(worktree 세 개, `cargo fetch --locked`)를 마쳤고, 메인이 `fix-desktop-22` 의 앱 검사 멈춤이 부하가 아니라 실제 멈춤임을 확인했습니다(3.2절 끝). 두 lane 은 20:12 에 함께 실행을 시작했습니다: `fix-desktop-22` `wf_198c789c-9da`(task `w2x56xy83`), `fix-desktop-23` `wf_e8179b70-f9f`(task `ww86pe147`). 끊기면 3.2절과 각 지시문의 note 끝 절을 따라 같은 worktree 에서 script 를 새로 실행합니다.
+> 갱신(2026-12-22 21:25): 원래 기기(`/Users/hyunseokbyun/development/TAIDE`, 18코어, 메모리 128GiB)에서 이어받아 두 lane 을 끝냈습니다. `fix-desktop-23` 은 병합·게이트(`gate-1222e`)·푸시(`fb30fb50`)·회수까지 끝났습니다. `fix-desktop-22` 는 실행과 검수가 끝나 lane 커밋 `dd4ffc50`(이 기기의 로컬 브랜치 `lane/fix-desktop-22`, worktree `/Users/hyunseokbyun/development/TAIDE-lanes/fix-desktop-22`)까지 됐고 **병합 전**입니다. 21:23 에 사용자가 모델을 바꾸려고 잠시 멈추라고 해서 여기서 멈췄습니다. 실행 중인 작업은 없습니다. 다음 한 걸음은 8절 2번(병합)입니다.
 
 ## 0. 새 세션이 가장 먼저 할 일
 
@@ -67,7 +67,7 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 
 | lane | 원격 브랜치 | 상태 | 남은 것 |
 | --- | --- | --- | --- |
-| `fix-desktop-22`(2초 주기 배치 저장, 원본과 생명 주기 동작 대조) | `lane/fix-desktop-22` `066e9772` | 두 묶음 중 첫 묶음의 코드와 검사 13개를 썼음. **마지막 수정 뒤의 컴파일과 검사 결과가 없음** | 검사 통과 확인, rustfmt, 버그·QA 문서, 기능표 행 shell-102, 둘째 묶음 `lifecycle-parity` 전체, 리뷰 |
+| `fix-desktop-22`(2초 주기 배치 저장, 원본과 생명 주기 동작 대조) | 원격 `lane/fix-desktop-22` `066e9772` 는 끊긴 시점의 것. 끝난 결과는 이 기기의 로컬 브랜치 `lane/fix-desktop-22` `dd4ffc50`(원격에 올리지 않음: 원격 브랜치와 갈라져 있어 덮어써야 하므로) | 2026-12-22 21:22 실행 완료. 리뷰 pass(차단 0), 기계 확인 통과, lane 커밋 `dd4ffc50`(18개 파일). 주기 저장·저장 실패 재시도·저장 순서, 종료 저장이 첫 실패 뒤에도 남은 저장을 실행. 메인이 찾은 멈춤은 검사 도우미 결함으로 확정되어 고쳐짐 | 메인 작업 트리에서 `git merge --no-ff lane/fix-desktop-22 -m "merge(native): fix-desktop-22 lane 병합"`(사용자 승인 창) → 앱 `cargo check --all-targets`(기본과 `--features inspection`) → 게이트 `gate-1222f` → 루트 workspace 검사(7절, 공용 crate 변경) → 푸시 → CI 확인 → 회수. `fix-desktop-23` 과 같은 검사 파일(`application-commands-tests.rs` 등)을 한 줄씩 고쳐 충돌이 날 수 있음 |
 | `fix-desktop-23`(흔들리는 앱 검사) | `lane/fix-desktop-23` `cf0eda89`(원격에 남아 있음) | 2026-12-22 21:18 병합 완료(`fb30fb50`, 게이트 `gate-1222e`). 이 표에서 빠질 항목 | 원격 브랜치 삭제(사용자에게 물은 뒤) |
 
 `fix-desktop-22` 가 출시를 막는 항목입니다. 지금 `to_rust_native` 의 앱은 정상 종료나 프로젝트 닫기 때만 탭과 분할 배치를 저장하므로, 강제 종료되면 마지막 저장 뒤의 배치 변경을 잃습니다.
@@ -123,9 +123,9 @@ TAIDE 는 Rust(egui)로 만든 macOS 데스크톱 IDE 입니다. 2026-12-22 에 
 ## 8. 다음 할 일
 
 1. (완료, 2026-12-22 20:15) 원래 기기에서 0.1절의 준비를 마쳤습니다.
-2. (다음 한 걸음) `fix-desktop-22` 와 `fix-desktop-23` 을 함께 실행합니다. 이 기기는 메모리가 넉넉합니다. 실행 script 는 `docs/utils/2026-12-13-native-fix-lanes/target/fix-desktop-22.js`, `fix-desktop-23.js` 이고 사용자가 auto 모드를 벗어나야 실행됩니다.
-3. (2번과 함께) `fix-desktop-23` 의 남은 것은 이 기기에서의 4-thread 재확인, 16-thread 실행, 문서, 리뷰입니다.
-4. 끝난 lane 마다 검수 → lane 커밋 → `--no-ff` 병합 → 게이트 → 푸시 → CI 확인 → 회수. `fix-desktop-22` 는 공용 crate 를 고치므로 루트 workspace 검사도 돌립니다(7절). 병합이 끝나면 원격의 `lane/fix-desktop-22`·`lane/fix-desktop-23` 을 지워도 되는지 사용자에게 묻고 지웁니다.
+2. (다음 한 걸음) `fix-desktop-22` 를 병합합니다(3.2절의 순서). 병합 명령은 사용자 승인 창에서 기다립니다. 게이트에서 실패가 나오면 `docs/PROCESS.md` 의 "병합 게이트에서 먼저 의심할 곳" 줄을 봅니다.
+3. `fix-desktop-24`(Finder·Dock 실행 때의 PATH 보정을 새 의존성 없이 재구현)의 지시문을 쓰고 실행합니다. 결정과 근거는 `docs/acknowledge/2026-12-14-native-fix-session-instructions.md` 19절입니다. 기준은 `fix-desktop-22` 병합 뒤의 HEAD 입니다. 출시를 막는 항목으로 봅니다(출시된 앱은 Finder 에서 띄우므로 PATH 로 찾는 LSP 서버와 `claude` CLI 를 찾지 못할 수 있음).
+4. 병합이 끝나면 원격의 `lane/fix-desktop-22`·`lane/fix-desktop-23` 을 지워도 되는지 사용자에게 묻고 지웁니다. `fb30fb50`(`fix-desktop-23` 병합분)의 CI run 51055484374 는 멈춘 시점에 실행 중이었고(`rust`·`native (ui)` 통과, 나머지 진행 중), 이 문서 push 가 그 실행을 취소하므로 다음 실행의 결과로 확인합니다.
 5. 주요 화면을 원본(`old-taide`)과 비교하고 고칩니다. 먼저 볼 후보는 `docs/PROCESS.md` 의 "고치지 않고 남긴 후보(주요 화면 원본 비교 때 다룸)" 줄입니다. 원본 앱을 빌드해 함께 띄워야 합니다.
 6. 출시 준비: `native/taide-native-app/Cargo.toml` 의 version(지금 0.1.0)과 lockfile 을 출시 버전으로 올리고, 노트 초안 `docs/release-notes/v0.5.0.md` 를 확정합니다. 버전 0.5.0 은 메인의 제안이고 사용자 확인 전입니다.
 7. 버전과 노트를 사용자에게 보여 주고 확인받은 뒤 태그를 올려 정식 release 를 공개합니다. 이어서 6절의 직접 확인 목록을 하나로 모아 넘깁니다.
