@@ -121,6 +121,8 @@ cargo check --manifest-path /Users/hyunseokbyun/development/TAIDE/native/taide-r
 
 갱신(2026-12-15, ai-providers native-ui): AI section 의 provider 는 원본의 3개(Ollama Cloud, Codex, oMLX)에 사용자 지시로 Anthropic·Gemini 를 더한 5개입니다(원본에 없는 기능, 결정 `docs/acknowledge/2026-12-15-native-ai-providers-anthropic-gemini.md`). `UI/settings-sections-view.rs` 의 `AI_PROVIDERS` 와 토큰 행 반복이 모두 Ollama Cloud, Codex, Anthropic, Gemini, oMLX 순서이고, 두 새 행은 Ollama Cloud 행과 같은 구성(상태·입력·저장·해제, 경고 줄 없음, 초안 `OwnerState.{anthropic_token, gemini_token}`)입니다. 키는 Keychain 계정 `ai-anthropic`·`ai-gemini` 에 저장하고 저장 때 서버 확인을 하지 않으며, 모델 목록·오류·빈 상태는 기존 `Query::AiModels` 경로(`UI/settings-sections-data.rs` `PROVIDER_COUNT = 5`)를 그대로 씁니다. Tauri 설정 화면에는 행을 더하지 않았습니다. 기능표 행 user-15-settings·user-15-editor, QA `docs/quality-assurance/2026-12-15-native-lane-ai-providers-native-ui.md`(공용 crate 의 provider 구현은 `...-core.md`).
 
+갱신(2026-12-22): Plugins 목록에서 이름이 길 때 판 번호와 상태가 사라지던 결함과 빈 안내 상자의 크기를 고쳤고(settings-40), 새 스니펫 파일 대화상자의 언어 고르기에 이름을 넣었습니다(settings-68). 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md`.
+
 ### 1.3 다른 영역과의 의존·소유 경계
 
 소유 규칙의 정본은 `docs/acknowledge/2026-10-28-native-lane-spec-decisions.md` 채택 2·3번째 항목입니다: 알림 생산자·첫 전달 안내·Sync 테마 재로드·보조 창 수명은 shell, git 알림·IDE diff·diff 설정 소비는 git, reveal·searchOnType·검색 치환 알림은 explorer-search가 만들고 settings는 재사용·확인·행 갱신만 합니다. OS 알림 진입점은 shell의 `notify_event` 하나입니다.

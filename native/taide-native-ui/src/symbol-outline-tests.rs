@@ -476,3 +476,150 @@ fn 빈_outline_안내는_원본_outline_panel처럼_아이콘과_글을_8px_간�
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const SWEEP_SCALE: f32 = 2.0;
+const SWEEP_PRECISION: f32 = 0.3;
+const ORIGINAL_ROW_HEIGHT: f32 = 20.0;
+const ORIGINAL_BASE_INDENT: f32 = 8.0;
+const ORIGINAL_DEPTH_INDENT: f32 = 16.0;
+const ORIGINAL_CHEVRON: f32 = 12.0;
+const ORIGINAL_KIND_ICON: f32 = 14.0;
+const ORIGINAL_ROW_GAP: f32 = 6.0;
+const ORIGINAL_PADDING_RIGHT: f32 = 8.0;
+const ORIGINAL_TEXT_SIZE: f32 = 12.0;
+const LONG_NAME: &str = "synthetic_symbol_with_a_name_longer_than_the_side_panel";
+const LONG_DETAIL: &str = "fn(first: Synthetic, second: Synthetic) -> Synthetic";
+const SWEEP_MEASURED: usize = 28;
+
+fn sweep_symbols() -> Vec<Symbol> {
+    let mut symbols = symbols();
+    symbols[4].name = LONG_NAME.into();
+    symbols[4].detail = String::new();
+    for name in [LONG_NAME, "a"] {
+        symbols.push(Symbol {
+            name: name.into(),
+            detail: LONG_DETAIL.into(),
+            parent: Some(2),
+            ..symbols[3].clone()
+        });
+    }
+    symbols
+}
+
+#[test]
+fn outline_심볼_행은_원본_flex_items_center_gap_1_5처럼_깊이마다_16px_들여쓰고_접기_화살표_12_종류_아이콘_14_이름_세부_글이_20px_행_가운데다()
+ {
+    let symbols = sweep_symbols();
+    let mut h = Harness::new();
+    h.context.set_pixels_per_point(SWEEP_SCALE);
+    let mut panel = Panel::default();
+    let mut found = Vec::new();
+    let mut measured = 0;
+    for is_collapsed in [false, true] {
+        if is_collapsed {
+            panel.toggle(0);
+        }
+        h.frame(&mut panel, scope(&symbols), Vec::new());
+        let (output, drawing) = h.frame(&mut panel, scope(&symbols), Vec::new());
+        let mut previous: Option<Rect> = None;
+        for ((symbol, response), row) in output.rows.iter().zip(&panel.rows) {
+            assert_eq!(*symbol, row.symbol);
+            let symbol = &symbols[*symbol];
+            let area = response.rect;
+            let what = format!(
+                "{} depth {} collapsed {is_collapsed}",
+                symbol.name, row.depth
+            );
+            let mut expect = |side: &str, actual: f32, wanted: f32| {
+                if (actual - wanted).abs() > SWEEP_PRECISION {
+                    found.push(format!("{what} {side}: {actual} instead of {wanted}"));
+                }
+            };
+            expect("height", area.height(), ORIGINAL_ROW_HEIGHT);
+            if let Some(previous) = previous {
+                expect("top", area.top(), previous.bottom());
+            }
+            previous = Some(area);
+            let mut content = crate::button_audit::content(&drawing, area);
+            content.sort_by(|a, b| a.rect.left().total_cmp(&b.rect.left()));
+            let (icons, texts): (Vec<_>, Vec<_>) = content
+                .into_iter()
+                .partition(|content| content.kind == crate::button_audit::Kind::Icon);
+            assert_eq!(icons.len(), 1 + usize::from(row.has_children), "{what}");
+            assert_eq!(
+                texts.len(),
+                1 + usize::from(!symbol.detail.is_empty()),
+                "{what}"
+            );
+            measured += icons.len() + texts.len();
+            let left =
+                area.left() + ORIGINAL_BASE_INDENT + row.depth as f32 * ORIGINAL_DEPTH_INDENT;
+            for item in icons.iter().chain(&texts) {
+                expect(
+                    &format!("{:?} center", item.kind),
+                    item.rect.center().y,
+                    area.center().y,
+                );
+            }
+            if row.has_children {
+                expect("chevron left", icons[0].rect.left(), left);
+                expect("chevron width", icons[0].rect.width(), ORIGINAL_CHEVRON);
+                expect("chevron height", icons[0].rect.height(), ORIGINAL_CHEVRON);
+                assert_eq!(icons[0].color, h.appearance.foreground);
+            }
+            let kind = icons[icons.len() - 1];
+            let kind_left = left + ORIGINAL_CHEVRON + ORIGINAL_ROW_GAP;
+            expect("kind left", kind.rect.left(), kind_left);
+            expect("kind width", kind.rect.width(), ORIGINAL_KIND_ICON);
+            expect("kind height", kind.rect.height(), ORIGINAL_KIND_ICON);
+            assert_eq!(kind.color, h.appearance.muted);
+            let name_left = kind_left + ORIGINAL_KIND_ICON + ORIGINAL_ROW_GAP;
+            let natural = [&symbol.name, &symbol.detail].map(|text| {
+                h.context.fonts_mut(|fonts| {
+                    fonts
+                        .layout_no_wrap(
+                            text.clone(),
+                            FontId::proportional(ORIGINAL_TEXT_SIZE),
+                            Color32::WHITE,
+                        )
+                        .size()
+                        .x
+                })
+            });
+            let limit = area.right() - ORIGINAL_PADDING_RIGHT;
+            let available = limit
+                - name_left
+                - if symbol.detail.is_empty() {
+                    0.0
+                } else {
+                    ORIGINAL_ROW_GAP
+                };
+            let shrink = (available / (natural[0] + natural[1])).min(1.0);
+            expect("name left", texts[0].rect.left(), name_left);
+            assert_eq!(texts[0].color, h.appearance.foreground);
+            let is_cut = shrink < 1.0;
+            for (index, text) in texts.iter().enumerate() {
+                let room = natural[index] * shrink;
+                if text.rect.width() > room + SWEEP_PRECISION {
+                    expect(&format!("text {index} width"), text.rect.width(), room);
+                }
+                if !is_cut {
+                    expect(&format!("text {index} width"), text.rect.width(), room);
+                }
+            }
+            if let Some(detail) = texts.get(1) {
+                expect(
+                    "detail left",
+                    detail.rect.left(),
+                    name_left + natural[0] * shrink + ORIGINAL_ROW_GAP,
+                );
+                assert_eq!(detail.color, h.appearance.muted);
+            }
+            if texts[texts.len() - 1].rect.right() > limit + SWEEP_PRECISION {
+                found.push(format!("{what}: text passes pr-2 {limit}"));
+            }
+        }
+    }
+    assert_eq!(measured, SWEEP_MEASURED);
+    assert!(found.is_empty(), "{found:#?}");
+}

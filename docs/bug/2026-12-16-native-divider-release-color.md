@@ -32,7 +32,7 @@ fix-desktop-14(dividers QA 7절 첫 항목)가 hover 색을 8px 누름 영역 �
 - `native/taide-native-ui/src/split.rs` `is_divider_ring(response, line)`: 끄는 중이거나 포인터가 칠한 선 상자 위일 때만 ring. 커서는 그대로 8px 누름 영역 hover·끄는 중.
 - 같은 규칙을 원본이 `PaneSeparator` 인 모든 곳에 적용: `shell.rs` `split_regions`(slot·pane), `explorer_resize`(사이드바·보조 창 탐색기), `problems_resize`, `git-scm.rs` `graph_separator`, 앱 `editor-markdown.rs` `regions`.
 - `shell.rs` `split_regions`: 놓을 때 놓은 크기를 그때의 snapshot 크기와 함께 `released` 로 남기고, snapshot 크기가 바뀔 때까지 그 크기로 그림(되돌아감·한 프레임 깜빡임 제거).
-- diff 가운데 sash 는 native 에 색이 없어(hover·끄는 중 모두 그대로) 놓은 뒤 남는 색도 없습니다. Monaco sash 의 hover 색(`sash.hoverBorder`)이 native 에 없는 것은 별도 차이로 QA 에 적었습니다.
+- diff 가운데 sash 는 native 에 색이 없어(hover·끄는 중 모두 그대로) 놓은 뒤 남는 색도 없습니다. Monaco sash 의 hover 색(`sash.hoverBorder`)이 native 에 없는 것은 별도 차이로 QA 에 적었습니다. 갱신(2026-12-22): hover 색을 넣었습니다(`docs/quality-assurance/2026-12-22-native-lane-fix-desktop-20-overlays.md`).
 
 ## 검사
 

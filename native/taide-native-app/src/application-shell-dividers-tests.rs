@@ -280,18 +280,93 @@ fn 실제_app_markdown_편집기와_미리보기_사이_분할선은_hover와_�
     assert!(findings.is_empty(), "{findings:#?}");
 }
 
-type Painted = Option<(egui::Rect, egui::Color32)>;
+pub(in crate::application) type Painted = Option<(egui::Rect, egui::Color32)>;
 
 #[derive(Clone, Copy)]
-enum Release {
+pub(in crate::application) enum Release {
     By(f32),
     At(f32),
 }
 
 type Locate<'a> = &'a dyn Fn(&NativeApplication, &egui::FullOutput) -> Painted;
 type IsSettled<'a> = &'a dyn Fn(&NativeApplication) -> bool;
+type Paint<'a> =
+    &'a dyn Fn(&mut NativeApplication, &egui::Context, Vec<egui::Event>) -> egui::FullOutput;
 
-fn tall_dividers(
+#[derive(Clone, Copy)]
+pub(in crate::application) enum Axis {
+    Columns,
+    Rows,
+}
+
+impl Axis {
+    fn of(self, position: egui::Pos2) -> f32 {
+        match self {
+            Self::Columns => position.x,
+            Self::Rows => position.y,
+        }
+    }
+
+    fn offset(self, distance: f32) -> egui::Vec2 {
+        match self {
+            Self::Columns => egui::vec2(distance, 0.0),
+            Self::Rows => egui::vec2(0.0, distance),
+        }
+    }
+
+    fn back_key(self) -> egui::Key {
+        match self {
+            Self::Columns => egui::Key::ArrowLeft,
+            Self::Rows => egui::Key::ArrowUp,
+        }
+    }
+}
+
+pub(in crate::application) struct Surface<'a> {
+    pub(in crate::application) axis: Axis,
+    pub(in crate::application) viewport: egui::ViewportId,
+    pub(in crate::application) paint: Paint<'a>,
+}
+
+impl Surface<'_> {
+    pub(in crate::application) const ROOT_COLUMNS: Self = Surface {
+        axis: Axis::Columns,
+        viewport: egui::ViewportId::ROOT,
+        paint: &step,
+    };
+
+    fn hover(
+        &self,
+        application: &mut NativeApplication,
+        context: &egui::Context,
+        position: egui::Pos2,
+    ) -> egui::FullOutput {
+        (self.paint)(
+            application,
+            context,
+            vec![egui::Event::PointerMoved(position)],
+        );
+        (self.paint)(application, context, Vec::new())
+    }
+
+    fn is_focused(
+        &self,
+        context: &egui::Context,
+        output: &egui::FullOutput,
+        handle: egui::Id,
+    ) -> bool {
+        if self.viewport == egui::ViewportId::ROOT {
+            return context.memory(|memory| memory.has_focus(handle));
+        }
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .is_some_and(|update| update.focus == handle.accesskit_id())
+    }
+}
+
+pub(in crate::application) fn tall_dividers(
     output: &egui::FullOutput,
     colors: [egui::Color32; 2],
     is_line: bool,
@@ -328,7 +403,7 @@ fn tall_dividers(
         .collect()
 }
 
-fn leftmost(dividers: Vec<(egui::Rect, egui::Color32)>) -> Painted {
+pub(in crate::application) fn leftmost(dividers: Vec<(egui::Rect, egui::Color32)>) -> Painted {
     dividers
         .into_iter()
         .min_by(|left, right| left.0.left().total_cmp(&right.0.left()))
@@ -339,14 +414,16 @@ fn settled_slots(application: &NativeApplication) -> bool {
         == application.services.state.session.read().shell_slots
 }
 
-fn release_findings(
+pub(in crate::application) fn release_findings(
     application: &mut NativeApplication,
     context: &egui::Context,
+    surface: &Surface<'_>,
     (locate, is_settled): (Locate<'_>, IsSettled<'_>),
     ([border, ring], handle): ([egui::Color32; 2], egui::Id),
     (label, offset, release): (&str, f32, Release),
 ) -> Vec<String> {
     let mut findings = Vec::new();
+    let (axis, paint) = (surface.axis, surface.paint);
     let check = |findings: &mut Vec<String>,
                  phase: &str,
                  application: &NativeApplication,
@@ -364,22 +441,23 @@ fn release_findings(
         }
         Some((line, color))
     };
-    let resting = step(application, context, Vec::new());
+    let resting = paint(application, context, Vec::new());
     let (line, _) = locate(application, &resting).expect("the divider is painted");
-    let press = egui::pos2(line.center().x + offset, line.center().y);
-    let release = match release {
-        Release::By(delta) => press + egui::vec2(delta, 0.0),
-        Release::At(x) => egui::pos2(x, press.y),
-    };
-    hover(application, context, press);
-    step(application, context, primary(press, true));
-    step(
+    let press = line.center() + axis.offset(offset);
+    let release = press
+        + axis.offset(match release {
+            Release::By(delta) => delta,
+            Release::At(position) => position - axis.of(press),
+        });
+    surface.hover(application, context, press);
+    paint(application, context, primary(press, true));
+    paint(
         application,
         context,
         vec![egui::Event::PointerMoved(release)],
     );
-    step(application, context, Vec::new());
-    let mut output = step(application, context, primary(release, false));
+    paint(application, context, Vec::new());
+    let mut output = paint(application, context, primary(release, false));
     let mut drawn = check(
         &mut findings,
         "release frame",
@@ -391,15 +469,15 @@ fn release_findings(
     let mut frames = 0;
     while output
         .viewport_output
-        .get(&egui::ViewportId::ROOT)
-        .is_some_and(|viewport| viewport.repaint_delay.is_zero())
+        .values()
+        .any(|viewport| viewport.repaint_delay.is_zero())
         || !is_settled(application)
     {
         assert!(
             Instant::now() < deadline,
             "{label}: frames after the release"
         );
-        output = step(application, context, Vec::new());
+        output = paint(application, context, Vec::new());
         frames += 1;
         drawn = check(
             &mut findings,
@@ -410,44 +488,41 @@ fn release_findings(
         );
         crate::idle_step::idle(context);
     }
-    let extra = step(application, context, Vec::new());
+    let extra = paint(application, context, Vec::new());
     let next = check(&mut findings, "next frame", application, &extra, release);
     if drawn.map(|(_, color)| color) != next.map(|(_, color)| color) {
         findings.push(format!(
             "{label}: the last frame drawn shows {drawn:?} but the next one {next:?}"
         ));
     }
-    if !context.memory(|memory| memory.has_focus(handle)) {
+    if !surface.is_focused(context, &extra, handle) {
         findings.push(format!("{label}: the press left the divider unfocused"));
     }
-    let before = next.map(|(line, _)| line.center().x);
-    step(
-        application,
-        context,
-        key(egui::Key::ArrowLeft, egui::Modifiers::NONE),
-    );
+    let before = next.map(|(line, _)| axis.of(line.center()));
+    let back = axis.back_key();
+    paint(application, context, key(back, egui::Modifiers::NONE));
     let deadline = Instant::now() + DEADLINE;
     loop {
-        let output = step(application, context, Vec::new());
-        let now = locate(application, &output).map(|(line, _)| line.center().x);
+        let output = paint(application, context, Vec::new());
+        let now = locate(application, &output).map(|(line, _)| axis.of(line.center()));
         if now.zip(before).is_some_and(|(now, before)| now < before) && is_settled(application) {
             break;
         }
         if Instant::now() >= deadline {
             findings.push(format!(
-                "{label}: ArrowLeft after the release did not resize from {before:?}"
+                "{label}: {back:?} after the release did not resize from {before:?}"
             ));
             break;
         }
         crate::idle_step::idle(context);
     }
-    let output = step(application, context, Vec::new());
+    let output = paint(application, context, Vec::new());
     let Some((line, _)) = locate(application, &output) else {
-        findings.push(format!("{label}: no divider after ArrowLeft"));
+        findings.push(format!("{label}: no divider after {back:?}"));
         return findings;
     };
-    let away = egui::pos2(line.left() - AWAY_DISTANCE, release.y);
-    let output = hover(application, context, away);
+    let away = release + axis.offset(axis.of(line.min) - AWAY_DISTANCE - axis.of(release));
+    let output = surface.hover(application, context, away);
     check(
         &mut findings,
         "pointer moved away",
@@ -458,7 +533,7 @@ fn release_findings(
     findings
 }
 
-fn release_cases(far: f32) -> [(&'static str, f32, Release); 3] {
+pub(in crate::application) fn release_cases(far: f32) -> [(&'static str, f32, Release); 3] {
     [
         ("off the line", GRIP_OFFSET, Release::By(RELEASE_DELTA)),
         ("on the line", 0.0, Release::By(RELEASE_DELTA)),
@@ -503,6 +578,7 @@ fn 실제_app_프로젝트_사이_분할선과_탐색기_분리선은_끌었다_
         findings.extend(release_findings(
             application,
             &context,
+            &Surface::ROOT_COLUMNS,
             (&slot_line, &settled_slots),
             (colors, slot_divider),
             case,
@@ -512,6 +588,7 @@ fn 실제_app_프로젝트_사이_분할선과_탐색기_분리선은_끌었다_
         findings.extend(release_findings(
             application,
             &context,
+            &Surface::ROOT_COLUMNS,
             (&separator, &always),
             (colors, explorer_separator),
             case,
@@ -573,6 +650,7 @@ fn 실제_app_markdown_편집기와_미리보기_사이_분할선은_끌었다_�
         findings.extend(release_findings(
             application,
             &context,
+            &Surface::ROOT_COLUMNS,
             (&divider, &always),
             (colors, handle),
             case,

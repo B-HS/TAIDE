@@ -103,6 +103,8 @@ grep -n -E '^\| (editor|preview)-' /Users/hyunseokbyun/development/TAIDE/docs/qu
 갱신(2026-12-03, 리뷰 반영): preview-20·37의 외부 수정 재로딩 차이(무효화가 이전 쪽을 버려 빈 배경)를 고쳤습니다. PDF·HWP 캐시 무효화는 이전 쪽을 두고 다시 읽으며, PDF는 새 소스에서 spinner, HWP는 새 문서로 바로 바꿉니다(읽기 실패 뒤만 spinner). 같은 QA 6절.
 갱신(2026-12-14): 사용자 결정(`docs/acknowledge/2026-12-14-native-text-preview-default-editor.md`)으로 preview-1·2·3의 기본 열기가 바뀌었습니다. html·htm·svg·csv는 일반 열기에서 코드 편집기로 열고(UI `explorer.rs` `TEXT_PREVIEW_EXTENSIONS`·`default_open_mode`), `open_with::Registry`가 탐색기·탭 메뉴에서 고른 방식을 양쪽으로 기억합니다(기본과 같은 선택은 지움, 수명은 원본 그대로). 메뉴·문구·미리보기 화면은 원본 그대로입니다. 근거 `QA/2026-12-14-native-lane-fix-desktop-7-open-default.md`.
 
+갱신(2026-12-22): 발표 미리보기의 안내 띠(preview-34)와 시트 미리보기의 탭 모서리·잘림 안내(preview-28·29)를 원본 크기에 맞췄습니다. 두 화면의 배치는 실제 App `application-preview-toolbars-tests.rs`가 단언합니다. 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md`.
+
 이 영역에는 기능표에 행이 없지만 원본 Monaco 기본값으로 켜져 있는 기능이 있습니다. `DEC` "채택" 7줄(4.1절 결정은 추천안)과 `SPEC` 4.1 결정 2 A에 따라 "새 행(editor-88~)으로 추가하고 구현"합니다. 3.16절에서 같은 형식으로 다룹니다: A. Unicode 강조, B. 텍스트 링크 감지, C. 선택 텍스트 발생 강조, D. 색 장식·색 선택기. 이번 확인에서 사양 1.4 목록 밖의 기본 기능 3개(E. 선택 텍스트 끌어 옮기기, 읽기 전용 편집 시도 안내, 비정상 줄 끝 문자 확인 대화상자)를 더 찾았습니다. 이 셋은 결정 2의 범위가 아니므로 메인 확인 대상입니다(3.16 E).
 
 ### 1.2 현재 구현 위치
@@ -1069,6 +1071,7 @@ preview-14와 같은 구현·검사·판정·막는 요소입니다. 실기 항�
 갱신(2026-12-15): lane fix-desktop-10 cursor 묶음이 위 남은 것 중 지시가 든 갈래를 고쳤습니다(완성 행·세부 닫기, 찾기 위젯 단추·옵션 손가락·비활성 화살표·sash `col-resize`, 전구·코드 액션 목록 행, 코드 렌즈 구분자 화살표, 색 상자 손가락, 미리보기 선택 끔·링크 손가락, git 거터는 이미 같음). editor-97은 partial 유지: hover·완성 세부 본문 글자(원본 `cursor: default`, native I자), 색 선택기·인라인 제안 도구 모음·peek 목록·AI 인라인 편집·signature help 안쪽 커서, 실기. `QA/2026-12-15-native-lane-fix-desktop-10-cursor.md`.
 갱신(2026-12-15): lane fix-desktop-12 cursor 묶음이 위 남은 것을 원본 CSS대로 고쳤습니다(색 선택기 손가락·grab·grabbing, 도구 모음·메뉴 행·peek 행·제목·닫기·문제 peek 단추·signature 위아래 손가락, peek 분할선·높이 조절 크기 조절 커서, hover·signature·완성 세부·진단 hover 글자 화살표(선택 유지), 찾기 바꾸기 활성 조건, AI 인라인 편집 단추는 이미 같음). editor-97은 partial 유지: 참조 peek 분할선·높이 조절의 최소·최대 한쪽 커서, 실기. `QA/2026-12-15-native-lane-fix-desktop-12-cursor.md`.
 갱신(2026-12-16): lane fix-desktop-16 cursors-keys 묶음이 완성 목록·세부·hover 문서 가장자리 크기 조절을 mac `col/row-resize`(그 밖 `ew/ns-resize`), 완성 모서리 끌기를 `all-scroll` 로, 참조 peek 분할선의 최소·최대 한쪽 커서(`e/w-resize`)를 고쳤습니다. 높이 조절은 원본도 한계 상태가 없어(`zoneWidget.js` 352-389) 그대로입니다. 위젯 고정 단축키 ⌘I 의 ctrl 관대 판정도 고침(editor-41). editor-97은 partial 유지: 실기, hover 문서 모서리 손잡이 없음·peek 한계 위치 비율 차이(후보). `QA/2026-12-16-native-lane-fix-desktop-16-cursors-keys.md`.
+갱신(2026-12-22): lane fix-desktop-20 overlays 묶음이 위 후보 둘을 원본에 맞췄습니다. hover 문서의 모서리 손잡이와 높이 조절(editor-42), 참조 peek 분할선의 200px·100px 최소와 높이 6~34줄(editor-45)입니다. Monaco sash의 hover 색(300ms 뒤, 끄는 동안)은 UI `sash.rs` 하나로 모아 hover·peek·완성 목록·찾기 위젯·diff 분할선이 함께 씁니다. editor-97은 partial 유지: 실기만 남음. `QA/2026-12-22-native-lane-fix-desktop-20-overlays.md`.
 
 ---
 

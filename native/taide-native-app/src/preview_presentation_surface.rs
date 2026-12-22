@@ -45,9 +45,28 @@ fn disclaimer(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance) {
             DISCLAIMER_PADDING_Y,
         ))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let width = ui.available_width();
+            ui.set_width(width);
             ui.spacing_mut().item_spacing.x = GAP;
-            ui.horizontal(|ui| {
+            let text = egui::WidgetText::from(
+                egui::RichText::new(message(
+                    locale,
+                    "preview.presentation.layoutDisclaimer",
+                    &[],
+                ))
+                .size(TEXT_SIZE)
+                .line_height(Some(TEXT_LINE_HEIGHT))
+                .color(appearance.warning),
+            )
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                (width - ICON_SIZE - GAP).max(0.0),
+                egui::TextStyle::Body,
+            );
+            let row = vec2(width, text.size().y);
+            let centered = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(row, centered, |ui| {
                 let (rect, _) =
                     ui.allocate_exact_size(vec2(ICON_SIZE, ICON_SIZE), egui::Sense::hover());
                 let point = |[x, y]: [f32; 2]| rect.min + vec2(x, y) * (ICON_SIZE / ICON_VIEWBOX);
@@ -76,19 +95,7 @@ fn disclaimer(ui: &mut Ui, locale: &ResolvedLocale, appearance: &Appearance) {
                 curve([[20.0, 21.0], [21.54, 21.0], [22.5, 19.33], [21.73, 18.0]]);
                 line(&[[12.0, 9.0], [12.0, 13.0]]);
                 line(&[[12.0, 17.0], [12.01, 17.0]]);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(message(
-                            locale,
-                            "preview.presentation.layoutDisclaimer",
-                            &[],
-                        ))
-                        .size(TEXT_SIZE)
-                        .line_height(Some(TEXT_LINE_HEIGHT))
-                        .color(appearance.warning),
-                    )
-                    .wrap(),
-                );
+                ui.label(text);
             });
         });
 }

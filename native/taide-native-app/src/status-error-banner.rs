@@ -225,3 +225,7 @@ fn banner(
     ui.painter().galley(retry_rect.min, retry_text, color);
     Ok(response.clicked())
 }
+
+#[cfg(test)]
+#[path = "status-error-banner-tests.rs"]
+mod tests;

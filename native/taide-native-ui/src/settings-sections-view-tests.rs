@@ -5202,3 +5202,276 @@ fn sync_세부_행의_이름과_값은_원본_text_xs처럼_둘_다_16px_줄에_
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+const PLUGIN_SWEEP_SCALE: f32 = 2.0;
+const PLUGIN_SWEEP_PRECISION: f32 = 0.3;
+const ORIGINAL_PLUGIN_ROW_INSET_X: f32 = 13.0;
+const ORIGINAL_PLUGIN_ROW_INSET_Y: f32 = 9.0;
+const ORIGINAL_PLUGIN_ERROR_GAP: f32 = 2.0;
+const ORIGINAL_PLUGIN_ROW_GAP: f32 = 6.0;
+const ORIGINAL_PLUGIN_INLINE_GAP: f32 = 8.0;
+const ORIGINAL_PLUGIN_SECTION_GAP: f32 = 12.0;
+const ORIGINAL_PLUGIN_TRASH: f32 = 14.0;
+const ORIGINAL_EMPTY_HEIGHT: f32 = 70.0;
+const ORIGINAL_EMPTY_INSET_Y: f32 = 17.0;
+const ORIGINAL_EMPTY_GAP: f32 = 4.0;
+const ORIGINAL_ROUNDED_MD: f32 = 6.0;
+const LONG_PLUGIN_WORDS: usize = 60;
+const PLUGIN_VERSION: &str = "1.2.3";
+
+fn texts_in(drawing: &egui::FullOutput, area: Rect) -> Vec<(String, Rect)> {
+    flat_shapes(drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) => Some((
+                text.galley.job.text.clone(),
+                text.galley.rect.translate(text.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .filter(|(_, rect)| area.contains(rect.center()))
+        .collect()
+}
+
+#[test]
+fn 플러그인_목록_행은_원본_flex_items_center_gap_2처럼_이름만_줄이고_판_번호_상태_제거_버튼을_16px_줄_가운데에_둔다()
+ {
+    let mut scene = Scene::new();
+    scene.context.set_pixels_per_point(PLUGIN_SWEEP_SCALE);
+    let long = |id: &str, enabled, error| LoadedPlugin {
+        manifest: taide_model::plugin::PluginManifest {
+            name: vec![id; LONG_PLUGIN_WORDS].join(" "),
+            ..plugin(id, enabled, error).manifest
+        },
+        ..plugin(id, enabled, error)
+    };
+    let plugins = vec![
+        plugin("alpha", true, None),
+        long("enabled", true, None),
+        long("broken", false, Some(PluginErrorCode::GrammarMissing)),
+        plugin("omega", false, None),
+    ];
+    scene.plugins(plugins.clone());
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let border = scene.appearance.border;
+    let trashes = traces(&output, "settings.pluginUninstallButton")
+        .into_iter()
+        .map(|trace| trace.rect)
+        .collect::<Vec<_>>();
+    assert_eq!(trashes.len(), plugins.len());
+    let mut found = Vec::new();
+    let mut previous: Option<Rect> = None;
+    for (plugin, trash) in plugins.iter().zip(trashes) {
+        let id = &plugin.manifest.id;
+        let row = flat_shapes(&drawing)
+            .into_iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect)
+                    if rect.stroke == Stroke::new(ORIGINAL_BORDER_WIDTH, border)
+                        && rect.rect.contains(trash.center()) =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+            .expect("a bordered plugin row");
+        let mut expect = |what: &str, actual: f32, wanted: f32| {
+            if (actual - wanted).abs() > PLUGIN_SWEEP_PRECISION {
+                found.push(format!("{id} {what}: {actual} instead of {wanted}"));
+            }
+        };
+        let line_top = row.top() + ORIGINAL_PLUGIN_ROW_INSET_Y;
+        let center = line_top + ORIGINAL_TEXT_XS_LINE_HEIGHT / 2.0;
+        let error_height = if plugin.error.is_some() {
+            ORIGINAL_PLUGIN_ERROR_GAP + ORIGINAL_TEXT_XS_LINE_HEIGHT
+        } else {
+            0.0
+        };
+        expect(
+            "row height",
+            row.height(),
+            2.0 * ORIGINAL_PLUGIN_ROW_INSET_Y + ORIGINAL_TEXT_XS_LINE_HEIGHT + error_height,
+        );
+        if let Some(previous) = previous {
+            expect(
+                "row top",
+                row.top(),
+                previous.bottom() + ORIGINAL_PLUGIN_ROW_GAP,
+            );
+            expect("row width", row.width(), previous.width());
+        }
+        previous = Some(row);
+        let texts = texts_in(
+            &drawing,
+            Rect::from_x_y_ranges(f32::NEG_INFINITY..=f32::INFINITY, row.y_range()),
+        );
+        let named = |wanted: &str| {
+            texts
+                .iter()
+                .find(|(text, _)| text == wanted)
+                .unwrap_or_else(|| panic!("no {wanted:?} in {texts:?}"))
+                .1
+        };
+        let name = named(&plugin.manifest.name);
+        let version = named(PLUGIN_VERSION);
+        let status = named(&scene.text(if plugin.enabled {
+            "settings.pluginEnabled"
+        } else {
+            "settings.pluginDisabled"
+        }));
+        for (what, rect) in [
+            ("name", name),
+            ("version", version),
+            ("status", status),
+            ("trash", trash),
+        ] {
+            expect(&format!("{what} center"), rect.center().y, center);
+        }
+        expect(
+            "name left",
+            name.left(),
+            row.left() + ORIGINAL_PLUGIN_ROW_INSET_X,
+        );
+        expect(
+            "trash right",
+            trash.right(),
+            row.right() - ORIGINAL_PLUGIN_ROW_INSET_X,
+        );
+        expect("trash width", trash.width(), ORIGINAL_PLUGIN_TRASH);
+        expect(
+            "status left",
+            status.left(),
+            version.right() + ORIGINAL_PLUGIN_INLINE_GAP,
+        );
+        if plugin.manifest.name.len() > LONG_PLUGIN_WORDS {
+            expect(
+                "status right before the trash",
+                status.right(),
+                trash.left() - ORIGINAL_PLUGIN_INLINE_GAP,
+            );
+            let limit = version.left() - ORIGINAL_PLUGIN_INLINE_GAP;
+            expect("name right limit", name.right().max(limit), limit);
+        } else {
+            expect(
+                "version left",
+                version.left(),
+                name.right() + ORIGINAL_PLUGIN_INLINE_GAP,
+            );
+        }
+        if let Some(code) = plugin.error {
+            let error = named(&scene.text(plugin_error_key(code)));
+            expect(
+                "error left",
+                error.left(),
+                row.left() + ORIGINAL_PLUGIN_ROW_INSET_X,
+            );
+            expect(
+                "error top",
+                error.top(),
+                line_top + ORIGINAL_TEXT_XS_LINE_HEIGHT + ORIGINAL_PLUGIN_ERROR_GAP,
+            );
+            expect("error line", error.height(), ORIGINAL_TEXT_XS_LINE_HEIGHT);
+        }
+    }
+    let install = traces(&output, "settings.pluginInstallButton")[0].rect;
+    let last = previous.expect("a last row");
+    if (install.top() - last.bottom() - ORIGINAL_PLUGIN_SECTION_GAP).abs() > PLUGIN_SWEEP_PRECISION
+        || (install.left() - last.left()).abs() > PLUGIN_SWEEP_PRECISION
+    {
+        found.push(format!("actions {install:?} gap-3 below {last:?}"));
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn 플러그인이_없는_안내_상자는_원본_border_border_dashed_px_3_py_4처럼_테두리까지_70px이고_글은_테두리_안_여백에서_시작한다()
+ {
+    let mut scene = Scene::new();
+    scene.context.set_pixels_per_point(PLUGIN_SWEEP_SCALE);
+    scene.plugins(Vec::new());
+    scene.frame(Vec::new());
+    let (output, drawing) = scene.frame(Vec::new());
+    let border = Stroke::new(ORIGINAL_BORDER_WIDTH, scene.appearance.border);
+    let whole = Rect::from_min_size(egui::Pos2::ZERO, scene.screen);
+    let texts = texts_in(&drawing, whole);
+    let named = |key: &str| {
+        let wanted = scene.text(key);
+        texts
+            .iter()
+            .find(|(text, _)| *text == wanted)
+            .unwrap_or_else(|| panic!("no {wanted:?}"))
+            .1
+    };
+    let (empty, hint) = (
+        named("settings.pluginsEmpty"),
+        named("settings.pluginsManifestHint"),
+    );
+    let install = traces(&output, "settings.pluginInstallButton")[0].rect;
+    let near = Rect::from_x_y_ranges(
+        whole.x_range(),
+        empty.top() - ORIGINAL_EMPTY_HEIGHT..=install.top(),
+    );
+    let points = flat_shapes(&drawing)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::LineSegment { points, stroke }
+                if stroke == border && points.iter().all(|point| near.contains(*point)) =>
+            {
+                Some(points)
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect::<Vec<_>>();
+    assert!(!points.is_empty(), "a dashed border");
+    let line = Rect::from_points(&points);
+    let dashes = line.expand(ORIGINAL_BORDER_WIDTH / 2.0);
+    let mut found = Vec::new();
+    let round =
+        (ORIGINAL_ROUNDED_MD - ORIGINAL_BORDER_WIDTH / 2.0) * (std::f32::consts::SQRT_2 - 1.0);
+    for corner in [
+        line.left_top(),
+        line.right_top(),
+        line.right_bottom(),
+        line.left_bottom(),
+    ] {
+        let nearest = points
+            .iter()
+            .map(|point| point.distance(corner))
+            .fold(f32::INFINITY, f32::min);
+        if nearest < round - PLUGIN_SWEEP_PRECISION {
+            found.push(format!(
+                "rounded-md keeps the dashes {round} off the corner {corner:?}: {nearest}"
+            ));
+        }
+    }
+    for (what, actual, wanted) in [
+        ("box height", dashes.height(), ORIGINAL_EMPTY_HEIGHT),
+        ("box left", dashes.left(), install.left()),
+        (
+            "text left",
+            empty.left(),
+            dashes.left() + ORIGINAL_PLUGIN_ROW_INSET_X,
+        ),
+        (
+            "text top",
+            empty.top(),
+            dashes.top() + ORIGINAL_EMPTY_INSET_Y,
+        ),
+        ("text line", empty.height(), ORIGINAL_TEXT_XS_LINE_HEIGHT),
+        ("hint left", hint.left(), empty.left()),
+        ("hint top", hint.top(), empty.bottom() + ORIGINAL_EMPTY_GAP),
+        (
+            "actions top",
+            install.top(),
+            dashes.bottom() + ORIGINAL_PLUGIN_SECTION_GAP,
+        ),
+    ] {
+        if (actual - wanted).abs() > PLUGIN_SWEEP_PRECISION {
+            found.push(format!("{what}: {actual} instead of {wanted}"));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}

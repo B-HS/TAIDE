@@ -2,11 +2,12 @@ use std::collections::{HashMap, HashSet};
 
 use egui::accesskit::Role;
 use egui::epaint::ClippedShape;
-use egui::{Align, Color32, Id, Rect, Response, RichText, Shape, Stroke, StrokeKind, Ui};
+use egui::{Align, Color32, FontId, Id, Rect, Response, RichText, Shape, Stroke, StrokeKind, Ui};
 
 use crate::modal::{self, Chrome, Composition, Layer, Presence, Transition};
 use crate::ui_button;
-use crate::ui_tokens::{BORDER_WIDTH, RADIUS_XS, Tokens};
+use crate::ui_command_list::TextSize;
+use crate::ui_tokens::{BORDER_WIDTH, RADIUS_SM, RADIUS_XS, Tokens};
 
 pub const SMALL_WIDTH: f32 = 320.0;
 pub const DEFAULT_WIDTH: f32 = 512.0;
@@ -27,6 +28,8 @@ const DESCRIPTION_SIZE: f32 = 14.0;
 const DESCRIPTION_LINE_HEIGHT: f32 = 20.0;
 const SMALL_FOOTER_COLUMNS: usize = 2;
 const SIDES: f32 = 2.0;
+const INPUT_PADDING_X: i8 = 8;
+const INPUT_PADDING_Y: i8 = 4;
 const HOVERED_CLOSE_OPACITY: f32 = 1.0;
 const CLOSE_RING_WIDTH: f32 = 2.0;
 const CLOSE_OPACITY_KEY: &str = "ui-dialog-close-opacity";
@@ -720,7 +723,8 @@ pub fn drawer<R>(
             node.set_label(drawer.label);
         });
         let mut order = Vec::new();
-        let inner = content(ui, size, &mut order);
+        let padding_box = (size - egui::Vec2::splat(BORDER_WIDTH * SIDES)).max(egui::Vec2::ZERO);
+        let inner = content(ui, padding_box, &mut order);
         focus_first(
             ui,
             &mut retained.is_focus_pending,
@@ -754,6 +758,73 @@ pub fn corner_close(ui: &mut Ui, id: Id, label: &str, tokens: &Tokens) -> Respon
         egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
     });
     response
+}
+
+/// The height of [`input`]: one line of `size` inside `py-1` and the border.
+pub fn input_height(size: TextSize) -> f32 {
+    size.line_height() + (f32::from(INPUT_PADDING_Y) + BORDER_WIDTH) * SIDES
+}
+
+/// A `flex items-center` row as high as an [`input`] of `size`, so the text beside the input shares
+/// its vertical center.
+pub fn input_row<R>(ui: &mut Ui, size: TextSize, content: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), input_height(size)),
+        egui::Layout::left_to_right(Align::Center),
+        content,
+    )
+    .inner
+}
+
+/// The single-line input of a dialog (`rounded-sm border bg-panel-input-background px-2 py-1
+/// outline-none`): its border keeps the `panel.inputBorder` color on focus and both the text and
+/// `hint` sit on the line height of `size`. `configure` adds what one input needs on top.
+pub fn input(
+    ui: &mut Ui,
+    text: &mut String,
+    size: TextSize,
+    align: Align,
+    hint: &str,
+    configure: impl for<'t> FnOnce(egui::TextEdit<'t>) -> egui::TextEdit<'t>,
+) -> Response {
+    let font = FontId::proportional(size.font_size());
+    let (visuals, line_height) = (ui.visuals(), Some(size.line_height()));
+    let color = visuals.text_color();
+    let padding = egui::Margin::symmetric(INPUT_PADDING_X, INPUT_PADDING_Y);
+    let frame = egui::Frame::NONE
+        .fill(visuals.text_edit_bg_color())
+        .stroke(Stroke::new(
+            BORDER_WIDTH,
+            visuals.widgets.inactive.bg_stroke.color,
+        ))
+        .corner_radius(RADIUS_SM)
+        .inner_margin(padding);
+    let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, _: f32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            buffer.as_str().to_owned(),
+            font.clone(),
+            color,
+        );
+        job.halign = align;
+        job.keep_trailing_whitespace = true;
+        for section in &mut job.sections {
+            section.format.line_height = line_height;
+        }
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
+    let edit = egui::TextEdit::singleline(text)
+        .font(font.clone())
+        .hint_text(
+            RichText::new(hint)
+                .font(font.clone())
+                .line_height(line_height),
+        )
+        .horizontal_align(align)
+        .desired_width(f32::INFINITY)
+        .margin(padding)
+        .frame(frame)
+        .layouter(&mut layouter);
+    ui.add(configure(edit))
 }
 
 fn is_narrow(context: &egui::Context) -> bool {
@@ -1182,3 +1253,7 @@ fn show_dialog<R>(
 #[cfg(test)]
 #[path = "ui-dialog-tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ui-dialog-input-tests.rs"]
+mod input_tests;

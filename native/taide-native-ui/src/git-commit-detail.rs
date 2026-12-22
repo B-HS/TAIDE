@@ -22,7 +22,6 @@ const ROW_HEIGHT: f32 = 24.0;
 const NOTICE_HEIGHT: f32 = 28.0;
 const TEXT_SIZE: f32 = 12.0;
 const HASH_TEXT_SIZE: f32 = 10.0;
-const HEADER_TEXT_SIZE: f32 = 11.0;
 const LETTER_WIDTH: f32 = 12.0;
 const BADGE_HEIGHT: f32 = 16.0;
 const BADGE_PADDING_X: f32 = 4.0;
@@ -191,10 +190,9 @@ pub fn show(
                 appearance.header,
             );
             let badge_width = (badge_text.size().x + 2.0 * BADGE_PADDING_X).max(BADGE_HEIGHT);
-            let heading = truncated(
+            let heading = crate::git_scm::heading(
                 ui,
-                view.text("git.changedFiles").to_uppercase(),
-                FontId::new(HEADER_TEXT_SIZE, crate::font_families::semibold(ui)),
+                &view.text("git.changedFiles"),
                 appearance.header,
                 header.right() - PADDING_X - badge_width - GAP - (header.left() + PADDING_X),
             );

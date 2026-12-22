@@ -148,10 +148,19 @@ fn step(
     context: &egui::Context,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
+    step_sized(application, context, SCREEN, events)
+}
+
+fn step_sized(
+    application: &mut NativeApplication,
+    context: &egui::Context,
+    screen: egui::Vec2,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
     eframe::App::logic(application, context, &mut eframe::Frame::_new_kittest());
     let mut output = context.run_ui(
         egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
             events,
             ..Default::default()
         },
@@ -3671,3 +3680,6 @@ fn 실제_app은_충돌_해결_대화상자가_열린_pane의_git_footer_그리�
         CONFLICT_MERGED
     );
 }
+
+#[path = "application-sash-tests.rs"]
+mod sash_tests;

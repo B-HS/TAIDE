@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use egui::EventFilter;
 use egui::{
-    Align2, Color32, Event, FontFamily, FontId, Id, Key, KeyboardShortcut, Layout, Margin,
-    Modifiers, Rect, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2,
+    Align2, Color32, CornerRadius, Event, FontFamily, FontId, Id, Key, KeyboardShortcut, Layout,
+    Margin, Modifiers, Rect, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2,
 };
 use taide_native_editor::find::FindPatternCompiler;
 use taide_native_editor::language_configuration::LanguageRules;
@@ -12,6 +12,7 @@ use taide_native_editor::view::ViewId;
 
 use crate::Instant;
 use crate::editor_find::{EditorFind, FindCommand, FindError, FindFocus, OPTIONS_REVEAL_DELAY};
+use crate::sash;
 
 pub use crate::font_families::CODICON_FAMILY as ICON_FAMILY;
 const INITIAL_WIDTH: f32 = 419.0;
@@ -31,6 +32,7 @@ const BUTTON_SIZE: f32 = 22.0;
 const BUTTON_GAP: f32 = 3.0;
 const TOGGLE_WIDTH: f32 = 18.0;
 const RESIZE_WIDTH: f32 = 2.0;
+const RESIZE_HOVER_WIDTH: f32 = (RESIZE_WIDTH + sash::SIZE) / 2.0;
 const BORDER_WIDTH: f32 = 1.0;
 const SEARCH_CONTROL_COUNT: f32 = 3.0;
 const COLLAPSED_THRESHOLD: f32 = 50.0;
@@ -773,7 +775,11 @@ pub fn paint(
         Stroke::new(BORDER_WIDTH, appearance.border),
         StrokeKind::Inside,
     );
-    let resize_rect = Rect::from_min_size(rect.min, Vec2::new(RESIZE_WIDTH, rect.height()));
+    let inner = rect.shrink(BORDER_WIDTH);
+    let resize_rect = Rect::from_min_size(
+        rect.min,
+        Vec2::new(BORDER_WIDTH + RESIZE_WIDTH, rect.height()),
+    );
     let resize = widget.interact(resize_rect, button_id("resize"), Sense::drag());
     if resize.dragged() {
         find.width =
@@ -829,6 +835,15 @@ pub fn paint(
             find.replace_visible = !find.replace_visible;
         }
     }
+    paint_resize_bar(&widget, inner, appearance.focus, RESIZE_WIDTH, 1.0);
+    let hover_opacity = sash::opacity(&resize);
+    paint_resize_bar(
+        &widget,
+        inner,
+        appearance.focus,
+        RESIZE_HOVER_WIDTH,
+        hover_opacity,
+    );
     if resize.hovered() || resize.dragged() {
         widget.ctx().set_cursor_icon(if widget.ctx().os().is_mac() {
             egui::CursorIcon::ResizeColumn
@@ -1222,6 +1237,21 @@ pub fn paint(
             options: Vec::new(),
         },
     })
+}
+
+fn paint_resize_bar(ui: &Ui, inner: Rect, color: Color32, width: f32, opacity: f32) {
+    if opacity <= 0.0 {
+        return;
+    }
+    let bar = Rect::from_min_size(inner.min, Vec2::new(width, inner.height()));
+    let border = CornerRadius::same(BORDER_WIDTH as u8);
+    ui.painter()
+        .with_clip_rect(bar.intersect(ui.clip_rect()))
+        .rect_filled(
+            inner,
+            ui.visuals().window_corner_radius - border,
+            color.gamma_multiply(opacity),
+        );
 }
 
 fn input_height(text: &str) -> f32 {

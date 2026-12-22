@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use egui::{Event, FontId, Id, Key, Modifiers, Rect, Ui, Vec2, pos2, vec2};
+use egui::{Color32, Event, FontId, Id, Key, Modifiers, Pos2, Rect, Ui, Vec2, pos2, vec2};
 use taide_native_editor::document::{DocumentId, EditorError};
 use taide_native_editor::documentation::{
     Command, Kind, RichDocument, SignatureCommand, SignatureTriggers, Signatures,
@@ -13,6 +13,7 @@ use taide_native_editor::view::{SelectionSet, ViewId};
 
 use crate::editor_geometry::EditorGeometry;
 use crate::editor_surface::{EditorAppearance, WidgetFrame};
+use crate::sash;
 
 use crate::editor_markup as markup;
 pub use crate::editor_markup::Colors;
@@ -32,8 +33,9 @@ const BORDER_WIDTH: f32 = 1.0;
 const PADDING: i8 = 5;
 const CORNER_RADIUS: u8 = 6;
 const BUTTON_SIZE: f32 = 22.0;
-const MINIMUM_HOVER_SIZE: f32 = 10.0;
-const RESIZE_HANDLE_WIDTH: f32 = 4.0;
+const MINIMUM_HOVER_WIDTH: f32 = 150.0;
+const MINIMUM_HOVER_HEIGHT_PADDING: f32 = 8.0;
+const LAST_HOVER_SIZE: &str = "documentation-hover-last-size";
 const SCROLL_PAGE_FRACTION: f32 = 0.9;
 const HOVER_FILTER: egui::EventFilter = egui::EventFilter {
     tab: true,
@@ -129,9 +131,39 @@ struct Hover {
 }
 
 #[derive(Default, Clone)]
+struct HoverResize {
+    size: Option<Vec2>,
+    start: Option<Vec2>,
+    is_loading: bool,
+    documents: Vec<Arc<RichDocument>>,
+}
+
+impl HoverResize {
+    fn show(&mut self, widget: &Widget, is_loading: bool) {
+        let documents: Vec<_> = match &widget.content {
+            Some(Content::Hover(parts)) => parts.iter().flat_map(|part| &part.documents).collect(),
+            _ => Vec::new(),
+        };
+        let is_same = self.is_loading == is_loading
+            && self.documents.len() == documents.len()
+            && self
+                .documents
+                .iter()
+                .zip(&documents)
+                .all(|(shown, document)| Arc::ptr_eq(shown, document));
+        if !is_same {
+            self.size = None;
+            self.is_loading = is_loading;
+            self.documents = documents.into_iter().cloned().collect();
+        }
+    }
+}
+
+#[derive(Default, Clone)]
 pub(crate) struct State {
     scene: Option<Scene>,
     hover: Option<Hover>,
+    hover_resize: HoverResize,
     hover_rect: Option<Rect>,
     hover_focus: Option<Id>,
     focus_requested: bool,
@@ -147,6 +179,12 @@ pub(crate) struct Input {
     pub consumed: HashSet<usize>,
     pub release_at: Option<usize>,
     pub release_from_start: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PopupColors {
+    pub markup: Colors,
+    pub sash: Option<Color32>,
 }
 
 /// The popups' focus ids and the link targets clicked in them, opened after the paint stage
@@ -220,6 +258,7 @@ impl State {
     fn reset_hover(&mut self, provider: &mut dyn Provider, view: ViewId) {
         provider.close(view, Kind::Hover);
         self.hover = None;
+        self.hover_resize = HoverResize::default();
         self.hover_rect = None;
         self.hover_scroll = Vec2::ZERO;
         self.focus_requested = false;
@@ -234,10 +273,17 @@ impl State {
         self.signature_scroll = Vec2::ZERO;
     }
 
+    fn hover_contains(&self, ui: &Ui, position: Pos2) -> bool {
+        self.hover_rect.is_some_and(|rect| rect.contains(position))
+            || self
+                .hover_focus
+                .is_some_and(|id| sash::edges_contain(ui.ctx(), id, position))
+    }
+
     pub(crate) fn contains_pointer(&self, ui: &Ui) -> bool {
         ui.input(|input| input.pointer.hover_pos())
             .is_some_and(|position| {
-                self.hover_rect.is_some_and(|rect| rect.contains(position))
+                self.hover_contains(ui, position)
                     || self
                         .signature_rect
                         .is_some_and(|rect| rect.contains(position))
@@ -367,7 +413,7 @@ impl State {
                 pos, pressed: true, ..
             } = event
             {
-                if self.hover_rect.is_some_and(|rect| rect.contains(*pos)) {
+                if self.hover_contains(ui, *pos) {
                     continue;
                 }
                 self.close_hover(ui, body, provider, view);
@@ -500,7 +546,10 @@ impl State {
             geometry,
         }: WidgetFrame<'_>,
         appearance: &EditorAppearance,
-        colors: Colors,
+        PopupColors {
+            markup: colors,
+            sash: sash_color,
+        }: PopupColors,
         provider: &mut dyn Provider,
         definition_active: bool,
     ) -> Result<Output, EditorError> {
@@ -544,10 +593,7 @@ impl State {
         }
         let popup_hovered = self.contains_pointer(ui)
             || self.hover_focus.is_some_and(|id| {
-                ui.memory(|memory| memory.has_focus(id))
-                    || [true, false]
-                        .into_iter()
-                        .any(|edge| ui.ctx().dragged_id() == Some(id.with(("resize", edge))))
+                ui.memory(|memory| memory.has_focus(id)) || sash::is_edge_dragged(ui.ctx(), id)
             });
         let pointer_byte = ui
             .input(|input| input.pointer.hover_pos())
@@ -624,6 +670,7 @@ impl State {
                 if has_contents || loading {
                     let id = body.with("documentation-hover");
                     self.hover_focus = Some(id);
+                    self.hover_resize.show(&widget, loading);
                     let width = (geometry.rect.width() * HOVER_EDITOR_WIDTH_RATIO)
                         .max(HOVER_MINIMUM_MAX_WIDTH);
                     let (rect, offset) = popup(
@@ -640,22 +687,15 @@ impl State {
                             widget: &widget,
                             scroll: self.hover_scroll,
                             loading,
-                            resizable: true,
+                            resize: Some(&mut self.hover_resize),
+                            sash_color,
                         },
                         provider,
                         &mut links,
                     );
                     self.hover_rect = rect;
                     self.hover_scroll = offset;
-                    if let Some(rect) = rect {
-                        ui.ctx()
-                            .layer_painter(egui::LayerId::new(egui::Order::Tooltip, id))
-                            .rect_stroke(
-                                rect,
-                                CORNER_RADIUS,
-                                egui::Stroke::new(BORDER_WIDTH, colors.border),
-                                egui::StrokeKind::Inside,
-                            );
+                    if rect.is_some() {
                         if std::mem::take(&mut self.focus_requested) {
                             ui.memory_mut(|memory| {
                                 memory.request_focus_with_filter(id, HOVER_FILTER)
@@ -688,7 +728,8 @@ impl State {
                     widget: signature,
                     scroll: self.signature_scroll,
                     loading: false,
-                    resizable: false,
+                    resize: None,
+                    sash_color: None,
                 },
                 provider,
                 &mut links,
@@ -759,7 +800,8 @@ struct Popup<'a> {
     widget: &'a Widget,
     scroll: Vec2,
     loading: bool,
-    resizable: bool,
+    resize: Option<&'a mut HoverResize>,
+    sash_color: Option<Color32>,
 }
 
 fn popup(
@@ -776,7 +818,8 @@ fn popup(
         widget,
         scroll,
         loading,
-        resizable,
+        resize,
+        sash_color,
     }: Popup<'_>,
     provider: &mut dyn Provider,
     links: &mut Vec<String>,
@@ -785,15 +828,21 @@ fn popup(
         return (None, scroll);
     };
     let bounds = ui.ctx().content_rect();
-    let height = (geometry.rect.height() / HEIGHT_DIVISOR)
-        .max(MINIMUM_MAX_HEIGHT)
-        .min(bounds.height());
-    let manual = resizable
+    let frame_padding = (f32::from(PADDING) + BORDER_WIDTH) * 2.0;
+    let last_resized = resize
+        .is_some()
         .then(|| {
             ui.ctx()
-                .data(|data| data.get_temp::<Vec2>(id.with("manual-size")))
+                .data(|data| data.get_temp::<Vec2>(Id::new(LAST_HOVER_SIZE)))
         })
-        .flatten();
+        .flatten()
+        .unwrap_or_default();
+    let width = width.max(last_resized.x - frame_padding);
+    let height = (geometry.rect.height() / HEIGHT_DIVISOR)
+        .max(MINIMUM_MAX_HEIGHT)
+        .max(last_resized.y - frame_padding)
+        .min(bounds.height());
+    let manual = resize.as_ref().and_then(|resize| resize.size);
     let size = manual.unwrap_or_else(|| {
         ui.ctx()
             .data(|data| data.get_temp::<Vec2>(id.with("size")))
@@ -819,7 +868,6 @@ fn popup(
         .order(egui::Order::Tooltip)
         .movable(false)
         .show(ui.ctx(), |ui| {
-            let frame_padding = (f32::from(PADDING) + BORDER_WIDTH) * 2.0;
             let content_width = manual
                 .map_or(width, |size| size.x - frame_padding)
                 .min(bounds.width() - frame_padding)
@@ -842,9 +890,12 @@ fn popup(
                         .map_or(height, |size| size.y - frame_padding)
                         .min(bounds.height() - frame_padding)
                         .max(0.0);
+                    ui.set_max_height(content_height);
                     let mut unwrapped_width = 0.0f32;
                     let output = egui::ScrollArea::both()
                         .id_salt(id.with("scroll"))
+                        .min_scrolled_width(0.0)
+                        .min_scrolled_height(0.0)
                         .max_height(content_height)
                         .auto_shrink([manual.is_none(), true])
                         .scroll_offset(scroll)
@@ -989,8 +1040,21 @@ fn popup(
             ui.interact(ui.min_rect(), id, egui::Sense::focusable_noninteractive());
             markup::keep_default_cursor(ui, ui.min_rect());
             ui.memory_mut(|memory| memory.set_focus_lock_filter(id, HOVER_FILTER));
-            if resizable {
-                resize_hover(ui, id, ui.min_rect(), above, maximum.min(bounds.size()));
+            if let Some(resize) = resize {
+                let rect = ui.min_rect();
+                ui.ctx().layer_painter(ui.layer_id()).rect_stroke(
+                    rect,
+                    CORNER_RADIUS,
+                    egui::Stroke::new(BORDER_WIDTH, colors.border),
+                    egui::StrokeKind::Inside,
+                );
+                let maximum = maximum.min(bounds.size());
+                let minimum = vec2(
+                    MINIMUM_HOVER_WIDTH,
+                    appearance.line_height + MINIMUM_HOVER_HEIGHT_PADDING,
+                );
+                let limits = [minimum.min(maximum), maximum];
+                resize_hover(ui, id, rect, above, limits, sash_color, resize);
             }
         });
     ui.ctx()
@@ -1020,63 +1084,36 @@ fn signature_button(ui: &mut Ui, id: Id, down: bool, colors: Colors) -> bool {
     response.clicked()
 }
 
-fn resize_hover(ui: &Ui, id: Id, rect: Rect, above: bool, maximum: Vec2) {
-    let right = Rect::from_center_size(
-        pos2(rect.right(), rect.center().y),
-        vec2(RESIZE_HANDLE_WIDTH, rect.height()),
-    );
-    let vertical = Rect::from_center_size(
-        pos2(
-            rect.center().x,
-            if above { rect.top() } else { rect.bottom() },
-        ),
-        vec2(rect.width(), RESIZE_HANDLE_WIDTH),
-    );
-    let is_mac = ui.ctx().os().is_mac();
-    for (edge, handle, cursor) in [
-        (
-            true,
-            right,
-            if is_mac {
-                egui::CursorIcon::ResizeColumn
-            } else {
-                egui::CursorIcon::ResizeHorizontal
-            },
-        ),
-        (
-            false,
-            vertical,
-            if is_mac {
-                egui::CursorIcon::ResizeRow
-            } else {
-                egui::CursorIcon::ResizeVertical
-            },
-        ),
-    ] {
-        let response = ui
-            .interact(handle, id.with(("resize", edge)), egui::Sense::DRAG)
-            .on_hover_and_drag_cursor(cursor);
-        ui.ctx()
-            .register_pointer_preserves_keyboard_focus(response.id);
-        if response.dragged() {
-            let mut size = ui
-                .ctx()
-                .data(|data| data.get_temp::<Vec2>(id.with("manual-size")))
-                .unwrap_or(rect.size());
-            let delta = response.drag_delta();
-            if edge {
+fn resize_hover(
+    ui: &Ui,
+    id: Id,
+    rect: Rect,
+    above: bool,
+    [minimum, maximum]: [Vec2; 2],
+    sash_color: Option<Color32>,
+    resize: &mut HoverResize,
+) {
+    let corner = sash::Corner { above, left: false };
+    for (width, height, response) in
+        sash::edges(ui, id, rect, corner, egui::Sense::DRAG, sash_color)
+    {
+        if response.drag_started() {
+            resize.start = Some(rect.size());
+        }
+        if let Some(delta) = response.total_drag_delta()
+            && let Some(start) = resize.start
+        {
+            let mut size = start;
+            if width {
                 size.x += delta.x;
-            } else {
+            }
+            if height {
                 size.y += if above { -delta.y } else { delta.y };
             }
-            size.x = size
-                .x
-                .clamp(MINIMUM_HOVER_SIZE, maximum.x.max(MINIMUM_HOVER_SIZE));
-            size.y = size
-                .y
-                .clamp(MINIMUM_HOVER_SIZE, maximum.y.max(MINIMUM_HOVER_SIZE));
+            let size = size.clamp(minimum, maximum);
+            resize.size = Some(size);
             ui.ctx()
-                .data_mut(|data| data.insert_temp(id.with("manual-size"), size));
+                .data_mut(|data| data.insert_temp(Id::new(LAST_HOVER_SIZE), size));
             ui.ctx().request_repaint();
         }
     }

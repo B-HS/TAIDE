@@ -23,6 +23,7 @@ pub enum Lucide {
     FolderOpen,
     Music,
     Pin,
+    Plus,
     Search,
     Settings,
     SquareTerminal,
@@ -36,7 +37,7 @@ pub enum Lucide {
 }
 
 impl Lucide {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::ChevronLeft,
         Self::ChevronRight,
         Self::Clock,
@@ -47,6 +48,7 @@ impl Lucide {
         Self::FolderOpen,
         Self::Music,
         Self::Pin,
+        Self::Plus,
         Self::Search,
         Self::Settings,
         Self::SquareTerminal,
@@ -85,6 +87,7 @@ impl Lucide {
             }
             Self::Music => include_bytes!("../../taide-native-app/resources/icons/music.svg"),
             Self::Pin => include_bytes!("../../taide-native-app/resources/icons/pin.svg"),
+            Self::Plus => include_bytes!("../../taide-native-app/resources/icons/plus.svg"),
             Self::Search => include_bytes!("../../taide-native-app/resources/icons/search.svg"),
             Self::Settings => {
                 include_bytes!("../../taide-native-app/resources/icons/settings.svg")

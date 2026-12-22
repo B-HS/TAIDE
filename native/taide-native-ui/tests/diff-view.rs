@@ -2901,3 +2901,97 @@ fn 읽기전용_side에_입력하면_그_side_커서에_원본_문구_말풍선�
         assert_eq!(fixture.texts(), texts);
     }
 }
+
+#[test]
+fn 가운데_분할선과_되돌리기_칸_분할선은_원본_sash처럼_300ms_머문_뒤와_끄는_동안에만_4px_hover_색이다()
+ {
+    const SASH_SIZE: f32 = 4.0;
+    const NEAR: f32 = 3.5;
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let fills = |painted: &FullOutput| {
+        painted
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Rect(rect) if rect.fill == COLORS.focus_border => Some(rect.rect),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let border = |painted: &FullOutput| {
+        painted
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Rect(rect) if rect.fill == COLORS.border && rect.rect.width() == 1.0 => {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .expect("수정 쪽 왼쪽 테두리")
+    };
+    let mut failures = Vec::new();
+    for name in ["split", "revert gutter"] {
+        let mut fixture = Fixture::new(WIDE);
+        fixture.modified_writable = true;
+        let sash = |shown: &Output, painted: &FullOutput| {
+            let border = border(painted);
+            let x = if name == "split" {
+                border.left()
+            } else {
+                shown.revert_gutter.expect("되돌리기 칸").left()
+            };
+            Rect::from_x_y_ranges(x - SASH_SIZE / 2.0..=x + SASH_SIZE / 2.0, border.y_range())
+        };
+        fixture.frame(Vec::new());
+        let (shown, painted) = fixture.frame(Vec::new());
+        let start = sash(&shown, &painted);
+        let away = pos2(start.center().x - WIDE.x / 4.0, start.center().y);
+        let mut check = |phase: &str, (shown, painted): (Output, FullOutput), is_colored: bool| {
+            let expected = if is_colored {
+                vec![sash(&shown, &painted)]
+            } else {
+                Vec::new()
+            };
+            let fills = fills(&painted);
+            if fills != expected {
+                failures.push(format!("{name} {phase}: {fills:?}, expected {expected:?}"));
+            }
+        };
+        fixture.frame(vec![Event::PointerMoved(
+            start.center() - egui::vec2(NEAR, 0.0),
+        )]);
+        for _ in 0..5 {
+            fixture.frame(Vec::new());
+        }
+        check("beside the sash", fixture.frame(Vec::new()), false);
+        fixture.frame(vec![Event::PointerMoved(start.center())]);
+        fixture.frame(Vec::new());
+        check("200ms after entering", fixture.frame(Vec::new()), false);
+        for _ in 0..4 {
+            fixture.frame(Vec::new());
+        }
+        check("hovered", fixture.frame(Vec::new()), true);
+        fixture.frame(vec![Event::PointerMoved(away)]);
+        fixture.frame(Vec::new());
+        check("left", fixture.frame(Vec::new()), false);
+        fixture.frame(vec![
+            Event::PointerMoved(start.center()),
+            button(start.center(), true),
+        ]);
+        check("pressed for 100ms", fixture.frame(Vec::new()), true);
+        let beyond = pos2(-1.0, start.center().y);
+        fixture.frame(vec![Event::PointerMoved(beyond)]);
+        fixture.frame(Vec::new());
+        check("dragged past its limit", fixture.frame(Vec::new()), true);
+        fixture.frame(vec![button(beyond, false)]);
+        fixture.frame(Vec::new());
+        check("released away from it", fixture.frame(Vec::new()), false);
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

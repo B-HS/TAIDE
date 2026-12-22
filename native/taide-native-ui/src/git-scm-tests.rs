@@ -281,6 +281,9 @@ impl Harness {
     }
 }
 
+#[path = "git-scm-sweep-tests.rs"]
+mod sweep_tests;
+
 const ORIGINAL_SCROLLBAR_SIZE: f32 = 10.0;
 const ORIGINAL_TEXTAREA_PADDING_LEFT: f32 = 8.0;
 const ORIGINAL_TEXTAREA_PADDING_RIGHT: f32 = 28.0;
@@ -442,4 +445,91 @@ fn 커밋_메시지_textarea가_세로로_넘치면_원본_textarea_overflow_aut
             && filled(&shrunk, SCROLLBAR_THUMB_HOVER).is_empty(),
         "the bar leaves in the frame the message fits again"
     );
+}
+
+const COMMIT_LINES: &str = "feat: first\n\nthird";
+const FITTING_COMMIT_LINES: usize = 3;
+const COMMIT_LINE_PRECISION: f32 = 0.3;
+
+#[test]
+fn 커밋_메시지_입력_줄은_원본_text_xs처럼_16px_간격이고_입력_전_안내도_16px_줄이며_넷째_줄부터_막대가_생긴다()
+ {
+    let mut harness = Harness::new();
+    crate::ui_tokens::Tokens {
+        scrollbar_thumb: SCROLLBAR_THUMB,
+        ..crate::ui_tokens::Tokens::resolve(&harness.context)
+    }
+    .store(&harness.context);
+    let status = status();
+    let mut found = Vec::new();
+    let mut expect = |what: &str, actual: f32, wanted: f32| {
+        if (actual - wanted).abs() > COMMIT_LINE_PRECISION {
+            found.push(format!("{what}: {actual} instead of {wanted}"));
+        }
+    };
+    let galley = |output: &egui::FullOutput, wanted: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == wanted => {
+                    Some((text.pos, text.galley.clone()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no {wanted:?}"))
+    };
+    let placeholder = harness.text_of("git.commitMessagePlaceholder");
+    for message in ["", COMMIT_LINES] {
+        harness.frame_with(Some(Ok(&status)), message, Vec::new());
+        let output = harness.frame_with(Some(Ok(&status)), message, Vec::new());
+        let [field] = multiline_inputs(&output)[..] else {
+            panic!("one multiline input");
+        };
+        let shown = if message.is_empty() {
+            placeholder.as_str()
+        } else {
+            message
+        };
+        let (position, galley) = galley(&output, shown);
+        expect(&format!("{shown:?} top"), position.y, field.top());
+        for (index, row) in galley.rows.iter().enumerate() {
+            expect(
+                &format!("{shown:?} row {index} top"),
+                row.pos.y,
+                index as f32 * ORIGINAL_TEXT_XS_LINE,
+            );
+            expect(
+                &format!("{shown:?} row {index} height"),
+                row.size.y,
+                ORIGINAL_TEXT_XS_LINE,
+            );
+        }
+        expect(
+            &format!("{shown:?} field height"),
+            field.height(),
+            ORIGINAL_TEXTAREA_ROWS * ORIGINAL_TEXT_XS_LINE,
+        );
+    }
+    let client = ORIGINAL_TEXTAREA_ROWS * ORIGINAL_TEXT_XS_LINE + 2.0 * ORIGINAL_TEXTAREA_PADDING_Y;
+    for lines in [FITTING_COMMIT_LINES, FITTING_COMMIT_LINES + 1] {
+        let message = vec!["line"; lines].join("\n");
+        harness.frame_with(Some(Ok(&status)), &message, Vec::new());
+        let output = harness.frame_with(Some(Ok(&status)), &message, Vec::new());
+        let thumbs = filled(&output, SCROLLBAR_THUMB);
+        if lines == FITTING_COMMIT_LINES {
+            assert!(thumbs.is_empty(), "{lines} lines fit rows=3: {thumbs:?}");
+            continue;
+        }
+        let [thumb] = thumbs[..] else {
+            panic!("one thumb for {lines} lines: {thumbs:?}");
+        };
+        let content = lines as f32 * ORIGINAL_TEXT_XS_LINE + 2.0 * ORIGINAL_TEXTAREA_PADDING_Y;
+        expect(
+            &format!("{lines} lines thumb height"),
+            thumb.height(),
+            client * client / content,
+        );
+    }
+    assert!(found.is_empty(), "{found:#?}");
 }

@@ -2681,3 +2681,72 @@ fn completion_목록과_상세창의_크기조절_가장자리는_monaco_sash처
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn completion_목록과_상세창의_sash는_원본처럼_300ms_머문_뒤와_누른_동안에만_hover_색이고_모서리에서는_두_변이_함께_물든다()
+ {
+    const RESIZE_COLOR: Color32 = Color32::LIGHT_BLUE;
+    const SIDE: usize = 0;
+    const END: usize = 1;
+    const CORNER: usize = 2;
+    let mut fixture = Fixture::new();
+    fixture.open();
+    fixture.frame(0.3, Vec::new(), &[Command::ToggleDetails]);
+    fixture.frame(0.4, Vec::new(), &[]);
+    let center = fixture.geometry.details.expect("details are open").center();
+    let handles = fixture.geometry.resize_handles.clone();
+    let mut failures = Vec::new();
+    let mut time = 1.0;
+    let fills = |fixture: &Fixture| {
+        fixture
+            .rectangles
+            .iter()
+            .filter(|shape| shape.fill == RESIZE_COLOR)
+            .map(|shape| shape.rect)
+            .collect::<Vec<_>>()
+    };
+    for (widget, handles) in [("list", &handles[..3]), ("details", &handles[3..])] {
+        for (name, handle, expected) in [
+            ("side", SIDE, vec![handles[SIDE]]),
+            ("end", END, vec![handles[END]]),
+            ("corner", CORNER, vec![handles[SIDE], handles[END]]),
+        ] {
+            let mut expect = |fixture: &Fixture, phase: &str, expected: &[Rect]| {
+                let fills = fills(fixture);
+                if fills != expected {
+                    failures.push(format!(
+                        "{widget} {name} {phase}: {fills:?}, expected {expected:?}"
+                    ));
+                }
+            };
+            let position = handles[handle].center();
+            fixture.hover(time, position);
+            fixture.frame(time + FRAME_STEP * 2.0, Vec::new(), &[]);
+            expect(&fixture, "200ms after entering", &[]);
+            for step in 3..=6 {
+                fixture.frame(time + FRAME_STEP * f64::from(step), Vec::new(), &[]);
+            }
+            expect(&fixture, "hovered", &expected);
+            fixture.hover(time + FRAME_STEP * 7.0, center);
+            fixture.frame(time + FRAME_STEP * 9.0, Vec::new(), &[]);
+            expect(&fixture, "left", &[]);
+            let button = |pressed| Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            fixture.frame(
+                time + FRAME_STEP * 10.0,
+                vec![Event::PointerMoved(position), button(true)],
+                &[],
+            );
+            fixture.frame(time + FRAME_STEP * 11.0, Vec::new(), &[]);
+            expect(&fixture, "pressed for 100ms", &expected);
+            fixture.frame(time + FRAME_STEP * 12.0, vec![button(false)], &[]);
+            fixture.hover(time + FRAME_STEP * 13.0, center);
+            time += 2.0;
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

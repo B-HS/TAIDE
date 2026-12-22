@@ -96,8 +96,8 @@
 | egui 막대 한계 | track 모서리 반지름 5(원본 사각, 기본 테마 track 은 투명이라 안 보임), track 누름 시 thumb 가운데 이동(원본은 한 쪽씩), thumb 최소 길이 12 | 앞 lane QA 6절 그대로. 벤더 fork 를 고칠 때 |
 | 스크롤 끝의 오른쪽 padding | egui `content_margin` 은 오른쪽 여백도 스크롤 내용 크기에 넣어 끝까지 밀면 마지막 글자 뒤에 padding 이 보임. WebKit 이 block `pre`(마크다운 코드 블록)의 inline-end padding 을 scrollable overflow 에 넣는지는 확인하지 못함(flex 인 시트 탭 줄·breadcrumbs 는 넣는 것이 CSS Overflow 3 규칙) | 실기 7절 1행에서 차이가 보이면 코드 블록만 오른쪽 여백을 내용 밖으로 |
 | `pre rounded` 와 막대 | 원본 `rounded`(4px)가 막대 양 끝을 자르는지 확인하지 못함. native 는 자르지 않음(thumb 는 자체 반지름 5) | 실기 7절 1행 |
-| 시트 잘림 안내 줄 | `spreadsheet-preview.tsx` 75 `border-b px-3 py-1 text-xs` 는 원본 높이 25 인데 native 는 border 를 아래 padding 마지막 1px 위에 그려 24. 막대가 없는 줄이라 이번 범위 밖 | 시트 미리보기 배치를 다시 맞출 때(후보) |
-| 커밋 textarea 의 줄 높이 | 원본 `text-xs` 줄 16 이지만 egui `TextEdit` 는 글꼴 행 높이로 줄을 쌓음(이번에 재지 않음). 넘침이 시작되는 줄 수가 원본(4번째 줄)과 다를 수 있음 | 기존 차이, 이번 묶음은 막대 자리만. 후보 |
+| 시트 잘림 안내 줄 | `spreadsheet-preview.tsx` 75 `border-b px-3 py-1 text-xs` 는 원본 높이 25 인데 native 는 border 를 아래 padding 마지막 1px 위에 그려 24. 막대가 없는 줄이라 이번 범위 밖 | 시트 미리보기 배치를 다시 맞출 때(후보). 갱신(2026-12-22): 25로 고침(`2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md` 3절) |
+| 커밋 textarea 의 줄 높이 | 원본 `text-xs` 줄 16 이지만 egui `TextEdit` 는 글꼴 행 높이로 줄을 쌓음(이번에 재지 않음). 넘침이 시작되는 줄 수가 원본(4번째 줄)과 다를 수 있음 | 기존 차이, 이번 묶음은 막대 자리만. 후보. 갱신(2026-12-22): 줄 간격을 16으로 고침. 고치기 전에도 넘침은 원본과 같은 넷째 줄에서 시작했음(`2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md` 3절) |
 | 생성 버튼과 막대 겹침 | 원본처럼 커밋 textarea 오른쪽 위 생성 버튼(`absolute top-1.5 right-1.5`, 20px)이 막대 위쪽에 겹쳐 그려지고 누름은 버튼이 받음 | 원본과 같음(재현) |
 
 ## 7. 사용자 실기 항목

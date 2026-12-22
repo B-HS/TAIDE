@@ -1043,3 +1043,6 @@ struct PreviewPaint {
 #[cfg(all(test, unix))]
 #[path = "../application-open-default-tests.rs"]
 mod open_default_tests;
+#[cfg(all(test, unix))]
+#[path = "../application-preview-toolbars-tests.rs"]
+mod preview_toolbar_tests;

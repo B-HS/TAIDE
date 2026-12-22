@@ -167,6 +167,7 @@ pub mod project_drag;
 pub mod project_group_dialog;
 #[path = "project-rail.rs"]
 pub mod project_rail;
+mod sash;
 #[path = "search-panel.rs"]
 pub mod search_panel;
 #[path = "search-results.rs"]

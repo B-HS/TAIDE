@@ -297,6 +297,10 @@ fn 실제_app_브랜치_스위처는_필터와_그룹과_키보드로_체크아�
         Some(true)
     );
     let tokens = taide_native_ui::ui_tokens::Tokens::resolve(&context);
+    let popover_top = egui::emath::GuiRounding::round_to_pixels(
+        switcher.bottom() + taide_native_ui::ui_popover::SIDE_OFFSET,
+        context.pixels_per_point(),
+    );
     let is_popover_frame = |output: &egui::FullOutput| {
         let mut shapes = output
             .shapes
@@ -317,8 +321,7 @@ fn 실제_app_브랜치_스위처는_필터와_그룹과_키보드로_체크아�
             }
         }
         framed.iter().any(|popover| {
-            (popover.top() - switcher.bottom() - taide_native_ui::ui_popover::SIDE_OFFSET).abs()
-                < POPOVER_TOLERANCE
+            (popover.top() - popover_top).abs() < POPOVER_TOLERANCE
                 && (popover.left() - switcher.left()).abs() < POPOVER_TOLERANCE
         })
     };

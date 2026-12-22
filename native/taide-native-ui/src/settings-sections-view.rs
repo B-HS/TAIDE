@@ -1767,6 +1767,7 @@ pub(super) fn plugins(
         }
         Status::Ready(_) | Status::Failed(_) => {
             let empty = egui::Frame::NONE
+                .stroke(Stroke::new(BORDER_WIDTH, Color32::TRANSPARENT))
                 .inner_margin(egui::Margin::symmetric(ROW_PADDING_X, EMPTY_PADDING_Y))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
@@ -1782,15 +1783,15 @@ pub(super) fn plugins(
                         appearance.muted,
                     );
                 });
-            let rect = empty.response.rect;
+            let mut outline = Vec::new();
+            egui::epaint::tessellator::path::rounded_rectangle(
+                &mut outline,
+                empty.response.rect.shrink(BORDER_WIDTH * HALF),
+                (f32::from(ROW_RADIUS) - BORDER_WIDTH * HALF).into(),
+            );
+            outline.extend(outline.first().copied());
             ui.painter().extend(egui::Shape::dashed_line(
-                &[
-                    rect.left_top(),
-                    rect.right_top(),
-                    rect.right_bottom(),
-                    rect.left_bottom(),
-                    rect.left_top(),
-                ],
+                &outline,
                 Stroke::new(BORDER_WIDTH, appearance.border),
                 DASH_LENGTH,
                 DASH_LENGTH,
@@ -1985,40 +1986,53 @@ fn plugin_list(
                                 ));
                             }
                             ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&plugin.manifest.name)
-                                            .size(TEXT_SIZE)
-                                            .family(crate::font_families::medium(ui))
-                                            .color(appearance.foreground),
+                                let (status, status_color) = if plugin.enabled {
+                                    ("settings.pluginEnabled", appearance.sections.agent_running)
+                                } else {
+                                    ("settings.pluginDisabled", appearance.muted)
+                                };
+                                let shown = |ui: &Ui, text: RichText, wrap, width| {
+                                    egui::WidgetText::from(text.size(TEXT_SIZE)).into_galley(
+                                        ui,
+                                        Some(wrap),
+                                        width,
+                                        egui::TextStyle::Body,
                                     )
-                                    .truncate(),
-                                );
-                                ui.label(
+                                };
+                                let [version, status] = [
                                     RichText::new(&plugin.manifest.version)
                                         .monospace()
-                                        .size(TEXT_SIZE)
                                         .color(appearance.muted),
+                                    RichText::new(message(locale, status, &[])).color(status_color),
+                                ]
+                                .map(|text| {
+                                    shown(ui, text, egui::TextWrapMode::Extend, f32::INFINITY)
+                                });
+                                let name = RichText::new(&plugin.manifest.name)
+                                    .family(crate::font_families::medium(ui))
+                                    .color(appearance.foreground);
+                                let name_width = [&version, &status]
+                                    .iter()
+                                    .fold(ui.available_width(), |width, beside| {
+                                        width - beside.size().x - PLUGIN_INLINE_GAP
+                                    });
+                                let name = shown(
+                                    ui,
+                                    name,
+                                    egui::TextWrapMode::Truncate,
+                                    name_width.max(0.0),
                                 );
-                                ui.label(
-                                    RichText::new(message(
-                                        locale,
-                                        if plugin.enabled {
-                                            "settings.pluginEnabled"
-                                        } else {
-                                            "settings.pluginDisabled"
-                                        },
-                                        &[],
-                                    ))
-                                    .size(TEXT_SIZE)
-                                    .color(
-                                        if plugin.enabled {
-                                            appearance.sections.agent_running
-                                        } else {
-                                            appearance.muted
-                                        },
-                                    ),
-                                );
+                                let name_box = if name.elided {
+                                    name_width.max(0.0)
+                                } else {
+                                    name.size().x
+                                };
+                                ui.allocate_ui(egui::vec2(name_box, LINE_HEIGHT), |ui| {
+                                    ui.set_min_width(name_box);
+                                    ui.label(name);
+                                });
+                                ui.label(version);
+                                ui.label(status);
                             });
                         },
                     );

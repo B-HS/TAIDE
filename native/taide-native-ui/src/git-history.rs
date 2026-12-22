@@ -20,6 +20,9 @@ const BUTTON_RADIUS: u8 = 2;
 const ICON_SIZE: f32 = 14.0;
 const TEXT_SIZE: f32 = 12.0;
 const META_SIZE: f32 = 10.0;
+const BORDER_WIDTH: f32 = 1.0;
+const SUMMARY_LINE_HEIGHT: f32 = 16.0;
+const META_LINE_HEIGHT: f32 = META_SIZE * SUMMARY_LINE_HEIGHT / TEXT_SIZE;
 const ENTRY_LINE_GAP: f32 = 2.0;
 const NOTICE_HEIGHT: f32 = 32.0;
 const ELLIPSIS: char = '…';
@@ -146,10 +149,11 @@ pub fn header(
 ) -> AppResult<(Rect, Option<Action>)> {
     let appearance = view.appearance;
     let header = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_HEIGHT));
+    let center = header.top() + (HEADER_HEIGHT - BORDER_WIDTH) / 2.0;
     ui.painter().hline(
         header.x_range(),
-        header.bottom() - 0.5,
-        Stroke::new(1.0, appearance.border),
+        header.bottom() - BORDER_WIDTH / 2.0,
+        Stroke::new(BORDER_WIDTH, appearance.border),
     );
     let mut action = None;
     let mut left = header.left() + PADDING_X;
@@ -182,7 +186,7 @@ pub fn header(
     };
     let button_rect = |left: f32| {
         Rect::from_min_size(
-            pos2(left, header.center().y - BUTTON_SIZE / 2.0),
+            pos2(left, center - BUTTON_SIZE / 2.0),
             vec2(BUTTON_SIZE, BUTTON_SIZE),
         )
     };
@@ -218,7 +222,7 @@ pub fn header(
         close.left() - GAP - left,
     );
     ui.painter().galley(
-        pos2(left, header.center().y - galley.size().y / 2.0),
+        pos2(left, center - galley.size().y / 2.0),
         galley,
         appearance.foreground,
     );
@@ -245,6 +249,7 @@ pub fn list(ui: &mut Ui, rect: Rect, view: &View<'_>) -> Option<Action> {
         crate::ui_scroll::Orientation::Vertical,
         egui::ScrollArea::vertical().auto_shrink([false, false]),
         |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             let mut action = None;
             if let Some((key, color)) = notice {
                 let (row, _) = ui
@@ -302,20 +307,26 @@ pub fn list(ui: &mut Ui, rect: Rect, view: &View<'_>) -> Option<Action> {
                             .map(|galley| galley.size().x + GAP)
                             .sum::<f32>(),
                 );
-                let height = summary.size().y + ENTRY_LINE_GAP + author.size().y;
-                let top = row.center().y - height / 2.0;
-                let meta_top = top + summary.size().y + ENTRY_LINE_GAP;
+                let height = SUMMARY_LINE_HEIGHT + ENTRY_LINE_GAP + META_LINE_HEIGHT;
+                let summary_center = row.center().y - (height - SUMMARY_LINE_HEIGHT) / 2.0;
+                let meta_center = row.center().y + (height - META_LINE_HEIGHT) / 2.0;
                 ui.painter().galley(
-                    pos2(row.left() + PADDING_X, top),
+                    pos2(
+                        row.left() + PADDING_X,
+                        summary_center - summary.size().y / 2.0,
+                    ),
                     summary,
                     appearance.foreground,
                 );
                 let mut left = row.left() + PADDING_X;
                 for galley in std::iter::once(author).chain(fixed) {
-                    let galley_width = galley.size().x;
-                    ui.painter()
-                        .galley(pos2(left, meta_top), galley, appearance.muted);
-                    left += galley_width + GAP;
+                    let size = galley.size();
+                    ui.painter().galley(
+                        pos2(left, meta_center - size.y / 2.0),
+                        galley,
+                        appearance.muted,
+                    );
+                    left += size.x + GAP;
                 }
                 if response.clicked() {
                     action = Some(Action::Select(entry.clone()));

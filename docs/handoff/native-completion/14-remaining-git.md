@@ -117,6 +117,10 @@ git-61은 요구사항 문구에 `\|`가 있어 이 명령으로는 열이 밀�
 | 줄 hunk 계산 | `CR/taide-git/src/service.rs` `DiffHunk`(628줄), `diff_hunks`(638줄) | — |
 | 백엔드 명령 | `CR/taide-runtime/src/git_actions.rs`(`git_status`, `git_pull`, `git_push`, `git_diff_file`, `git_show_file`, ...), `CR/taide-runtime/src/ide_actions.rs::ide_resolve_diff` | — |
 
+갱신(2026-12-22): 그래프 분리선(`UI/git-scm.rs` `graph_separator`)에 누름 초점과 키보드 크기 조절을 넣었고, git 패널 머리·구역 머리·파일 이력의 크기와 가운데를 원본에 맞췄으며, 고정된 구역 머리 아래 행의 hover와 stash 머리 고정을 고쳤습니다. 파일 이력의 diff 로딩·실패 화면은 편집기 배경 위에 그립니다. 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-20-git-panels.md`.
+
+갱신(2026-12-22, dialogs-previews): 태그 만들기 대화상자의 입력을 원본 높이 30으로, 커밋 메시지 입력의 줄 간격을 16px로 고쳤습니다. 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-20-dialogs-previews.md`.
+
 ### 1.3 다른 영역과의 의존·소유 경계
 
 | 다른 영역 | 그 영역이 소유하는 것 | git 영역이 하는 것 | 근거 |
@@ -397,6 +401,8 @@ git-38 complete(`tick_git_cache`의 `git_decorations.set`, 검사 `실제_app_�
 갱신(2026-11-09, 2차): 3.3.7 완료로 git-40·editor-76 complete. 설계와 달라진 점: ruler 칸은 편집기 안에서 칠하지 않고 편집기가 `EditorOutput.overview_offsets`(요청 줄 범위의 content 위치)·`content_height`를 돌려주면 diff 위젯이 `editor_overview::paint_zones`(기존 투영 재사용)로 칠합니다. inline의 원본 칸은 삭제 줄 띠 위치, 휠은 revert 열 선례대로 수정 편집기 scroll top을 바로 바꿉니다. 3.3.8은 범위 결정을 기다리는 중이라 구현하지 않았습니다(`docs/quality-assurance/2026-11-09-native-lane-git-diff-overview-reveal.md`).
 
 갱신(2026-12-03): git-40은 complete이고, 3.3.8 세 항목은 git-66·67·68 행으로 complete입니다(아래 3.3.8 갱신 줄). 재감사 31-B1이 지적한 git-40 비고의 낡은 "범위 결정 대기·넣으면 partial" 문장을 지웠고, 같은 묶음에서 git-39(rename `before_path` 실제 App 검사)·git-55(편집기 우클릭·`monaco.taide.openFileHistory` 실제 App 검사)를 complete로 되돌리고 git-63 비고(`.json` 충돌 비교 App 검사 있음)를 고쳤습니다(`docs/quality-assurance/2026-12-03-native-lane-audit-misc-git-editor.md`).
+
+갱신(2026-12-22): diff 가운데 분할선과 되돌리기 칸 분할선에 Monaco sash의 hover 색을 넣었습니다(300ms 뒤, 끄는 동안). 분할선의 최소 폭 100px과 두 번 클릭으로 가운데 되돌리기는 원본과 아직 다릅니다. 근거 `docs/quality-assurance/2026-12-22-native-lane-fix-desktop-20-overlays.md` 3·6절.
 
 #### (b) 원본 TS 동작
 
